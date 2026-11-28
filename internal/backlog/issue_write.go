@@ -414,7 +414,7 @@ func (b *Issues) Ready(ref string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readyReasons(hasCriteria(text), note), nil
+	return readyReasons(HasCriteria(text), note), nil
 }
 
 // ---- notes -----------------------------------------------------------------

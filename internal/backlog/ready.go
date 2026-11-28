@@ -21,15 +21,11 @@ var (
 	checkboxRe      = regexp.MustCompile(`(?m)^[ \t]*[-*][ \t]+\[[ xX]\]`)
 )
 
-// hasCriteria is _has_criteria: a heading that mentions acceptance, or a
+// HasCriteria reports whether text has a heading that mentions acceptance, or a
 // markdown checkbox line.
-func hasCriteria(text string) bool {
+func HasCriteria(text string) bool {
 	return acceptHeadingRe.MatchString(text) || checkboxRe.MatchString(text)
 }
-
-// HasCriteria is hasCriteria for callers outside the package, which read
-// criteria from text that is not an item body (an assign brief).
-func HasCriteria(text string) bool { return hasCriteria(text) }
 
 // readyReasons is _ready_reasons: ready when there are criteria or a note.
 // The wording says "issue body" in file mode too, where the criteria live in
@@ -120,7 +116,7 @@ func (f *File) Ready(ref string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readyReasons(hasCriteria(text), f.hasNote(ref)), nil
+	return readyReasons(HasCriteria(text), f.hasNote(ref)), nil
 }
 
 func validCommentKind(kind string) bool {

@@ -30,6 +30,13 @@ func Int(cfg any, key string, min, max int) (int, error) {
 	return int(i), nil
 }
 
+// Bounds is the inclusive range of the schema row name, for readers that cap or
+// check a bounded int key. It panics on a key that has no range.
+func Bounds(name string) (min, max int) {
+	k, _ := SchemaKey(name)
+	return *k.Min, *k.Max
+}
+
 // IntOr is Int for an advisory key a reader must not fail on: a value outside
 // min..max, or one that is not an integer, gives the schema default.
 func IntOr(cfg any, key string, min, max int) int {
