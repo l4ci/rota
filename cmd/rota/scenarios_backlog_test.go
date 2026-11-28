@@ -751,7 +751,7 @@ func suiteBacklog(t *testing.T) {
 		rst("no-counters-file-is-created", ageFx("-"), false),
 		rst("no-since-refactor-key-appended-last", ageFx("{\n  \"bugs\": 4,\n  \"tasks\": 1\n}\n"), false),
 		rst("key-order-kept-and-extra-inner-keys-dropped", ageFx("{\"since_refactor\": {\"tasks\": 9, \"features\": 1, \"bugs\": 1}, \"bugs\": 4}"), true),
-		rst("corrupt-counters-replaced", ageFx("{oops"), false),
+		scn{name: "refactor-reset/corrupt-counters-refused", want: 5, fx: ageFx("{oops"), argv: j("refactor", "reset")},
 		rst("unicode-kept-escaped", ageFx("{\"note\": \"k\u00fc\", \"since_refactor\": {\"features\": 1, \"bugs\": 0}}"), true),
 		rst("umbrella-repo-registered", withFx(umbFx, func(f *fx) { f.counters = stdCounters }), true, "--repo", "api"),
 		scn{name: "refactor-reset/repo-unregistered", goOnly: true, want: 3, fx: umbFx, argv: j("refactor", "reset", "--repo", "x")},
