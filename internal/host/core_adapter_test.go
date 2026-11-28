@@ -81,6 +81,7 @@ type coreFake struct {
 	sendErrorCode      int
 	failMethod         string
 	failAt, failCalls  int
+	failAfterKill      bool
 }
 
 func (f *coreFake) serve(c net.Conn) {
@@ -97,7 +98,7 @@ func (f *coreFake) serve(c net.Conn) {
 			return
 		}
 		f.mu.Lock()
-		if q.Method == f.failMethod {
+		if q.Method == f.failMethod && (!f.failAfterKill || f.kills > 0) {
 			f.failCalls++
 			if f.failAt == 0 || f.failCalls == f.failAt {
 				f.mu.Unlock()
@@ -553,6 +554,50 @@ func TestCoreAdapterKillProvesRetainedChildren(t *testing.T) {
 		t.Fatalf("kills=%d", f.kills)
 	}
 }
+
+func TestCoreKillReportsPostCloseQueryFailure(t *testing.T) {
+	for _, survivor := range []bool{false, true} {
+		t.Run(fmt.Sprintf("survivor=%v", survivor), func(t *testing.T) {
+			h, f, c, tab := corePidFixture(t, 77)
+			tab.set(77, survivor, 100)
+			s := coreSpawn(t, h)
+			f.failMethod, f.failAfterKill = "terminal.get", true
+			err := h.Kill(context.Background(), "dana", s)
+			if f.kills != 1 {
+				t.Fatalf("failure occurred before the close: kills=%d", f.kills)
+			}
+			if err == nil || !strings.Contains(err.Error(), "could not be verified") || !strings.Contains(err.Error(), "query failed after the close") || !strings.Contains(err.Error(), "ownership evidence retained") {
+				t.Fatalf("post-close query error must report an unverified close with retained ownership: %v", err)
+			}
+			if survivor && !strings.Contains(err.Error(), "77") {
+				t.Fatalf("lost surviving pid: %v", err)
+			}
+			v, err := c.owned(s)
+			if err != nil {
+				t.Fatalf("unverified close lost ownership: %v", err)
+			}
+			record, err := c.recordPath(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			intent, err := c.spawnIntentPath(v.Endpoint, v.Core, v.Slot, v.Cwd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{record, record + ".pids", intent} {
+				if _, err := os.Stat(path); err != nil {
+					t.Fatalf("unverified close lost evidence: %v", err)
+				}
+			}
+			f.failMethod = ""
+			tab.set(77, false, 100)
+			if err := h.Kill(context.Background(), "dana", s); err != nil {
+				t.Fatalf("verified retry failed: %v", err)
+			}
+		})
+	}
+}
+
 func TestCoreAdapterConservativePlainComposer(t *testing.T) {
 	for _, screen := range []string{"› Try \"fix tests\"\n", "› Ask Codex to do anything\n", "› 1. Trust folder\nEnter to confirm", "$ \n"} {
 		if e := coreComposer(harness.Codex, screen); e == nil {

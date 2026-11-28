@@ -160,6 +160,61 @@ func (f *orcaFake) handle(t *testing.T) string {
 	}
 	return h
 }
+
+func TestOrcaKillReportsPostCloseQueryFailure(t *testing.T) {
+	for _, survivor := range []bool{false, true} {
+		t.Run(fmt.Sprintf("survivor=%v", survivor), func(t *testing.T) {
+			f := newOrcaFake(t)
+			f.alive[456] = survivor
+			deps := f.deps()
+			queryFails := true
+			deps.Run = func(ctx context.Context, cmd proc.Cmd) (Result, error) {
+				if f.closed && queryFails && cmd.Name == "orca" && len(cmd.Args) > 1 && cmd.Args[1] == "list" {
+					return Result{ExitCode: 1, Stderr: "app stopped"}, nil
+				}
+				return f.run(ctx, cmd)
+			}
+			host := New(Orca, deps)
+			h, err := host.Spawn(context.Background(), SpawnOpts{Session: "r", Slot: "ben", Cwd: f.cwd, Launch: "codex", BootTimeout: 4})
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta, err := decodeOrca(h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if survivor {
+				// Keep the diagnostic for a living process with legacy evidence.
+				if err := os.WriteFile(meta.PIDFile+".tree", []byte("[123,456]"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = host.Kill(context.Background(), "ben", h)
+			if !f.closed {
+				t.Fatal("failure occurred before the close")
+			}
+			if err == nil || !strings.Contains(err.Error(), "could not be verified") || !strings.Contains(err.Error(), "query failed after the close") {
+				t.Fatalf("post-close query error must report an unverified close: %v", err)
+			}
+			if survivor && !strings.Contains(err.Error(), "no recorded start time (legacy or unreadable at observation): 456") {
+				t.Fatalf("lost unknown-start diagnostic: %v", err)
+			}
+			for _, path := range []string{meta.PIDFile + ".json", meta.PIDFile + ".tree"} {
+				if _, err := os.Stat(path); err != nil {
+					t.Fatalf("unverified close lost evidence: %v", err)
+				}
+			}
+			queryFails, f.alive[456] = false, false
+			if err := host.Kill(context.Background(), "ben", h); err != nil {
+				t.Fatalf("verified retry failed: %v", err)
+			}
+			if _, err := os.Stat(meta.PIDFile + ".json"); !os.IsNotExist(err) {
+				t.Fatalf("proven close retained ownership file: %v", err)
+			}
+		})
+	}
+}
+
 func orcaBrief(t *testing.T, text string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "brief")

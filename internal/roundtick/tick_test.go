@@ -1093,6 +1093,21 @@ func TestTickAlreadyMergedPRLogsNoMerge(t *testing.T) {
 	}
 }
 
+// A lone gate that finds its PR merged is as silent as the train (#4443).
+func TestTickGateAlreadyMergedPRIsSilent(t *testing.T) {
+	f := &fake{slots: []Slot{{Name: "a", State: "done", PR: "#1"}}}
+	f.gateOut = func(string) GateRun {
+		return GateRun{Result: landing.GateResult{Verdict: landing.GateAlreadyMerged, Err: "ALREADY-MERGED a"}}
+	}
+	r, err := Run(context.Background(), f.env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Did) != 0 || len(r.NeedsYou) != 0 || len(f.audit) != 0 {
+		t.Fatalf("did %+v needsYou %+v audit %v, want none", r.Did, r.NeedsYou, f.audit)
+	}
+}
+
 // Only the member this train landed is a merge; the already-merged one is not.
 func TestTickTrainLogsOnlyOwnLanding(t *testing.T) {
 	f := &fake{slots: []Slot{{Name: "a", State: "done", PR: "#1"}, {Name: "b", State: "done", PR: "#2"}}}
