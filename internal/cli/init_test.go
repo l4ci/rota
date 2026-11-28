@@ -391,6 +391,18 @@ func TestInitWritesNoMachineKeys(t *testing.T) {
 	}
 }
 
+// lowerMax narrows a schema key's upper bound for one test.
+func lowerMax(t *testing.T, name string, max int) {
+	t.Helper()
+	k, ok := config.SchemaKey(name)
+	if !ok || k.Max == nil {
+		t.Fatalf("%s has no upper bound", name)
+	}
+	old := *k.Max
+	*k.Max = max
+	t.Cleanup(func() { *k.Max = old })
+}
+
 // init seeds an unset global test.slots to the roster size (#4092) and never
 // overwrites a value the machine already has, 1 included.
 func TestInitSeedsGlobalTestSlots(t *testing.T) {
@@ -442,6 +454,13 @@ func TestInitSeedsGlobalTestSlots(t *testing.T) {
 		}
 		return vals["test.slots"]
 	}
+	t.Run("the seed is capped at the schema bound", func(t *testing.T) {
+		lowerMax(t, "test.slots", 2)
+		cfgDir, _ := run(t, "")
+		if got := slots(t, cfgDir); fmt.Sprint(got) != "2" {
+			t.Errorf("test.slots %v, want the bound 2", got)
+		}
+	})
 	t.Run("unset is seeded to the roster size", func(t *testing.T) {
 		cfgDir, out := run(t, "")
 		if got := slots(t, cfgDir); fmt.Sprint(got) != fmt.Sprint(rosterSize) {

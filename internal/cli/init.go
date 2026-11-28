@@ -332,7 +332,7 @@ func initIssueSource(c *Ctx, root string) error {
 		return nil
 	}
 	source := config.SourceFile
-	if _, err := os.Stat(filepath.Join(rotatree.Dir(root), "issue-map.json")); err == nil {
+	if _, err := os.Stat(rotatree.IssueMap(root)); err == nil {
 		if p := c.deps().originProvider(c.Context(), root)(); p != "" {
 			source = p
 		}
@@ -342,12 +342,7 @@ func initIssueSource(c *Ctx, root string) error {
 	return err
 }
 
-// testSlotsKey and testSlotsMax mirror the key registry's test.slots entry and
-// its 1..64 bounds (internal/config/keys.go).
-const (
-	testSlotsKey = "test.slots"
-	testSlotsMax = 64
-)
+const testSlotsKey = "test.slots"
 
 // seedTestSlots fills an unset global test.slots with the effective roster
 // size, so the roster's workers do not queue on a single test slot (#4092).
@@ -387,5 +382,6 @@ func pendingTestSlots(c *Ctx, root string) (dir string, n int) {
 	if !ok || len(settings.Roster) < 2 {
 		return "", 0
 	}
-	return dir, min(len(settings.Roster), testSlotsMax)
+	_, maxSlots := config.Bounds(testSlotsKey)
+	return dir, min(len(settings.Roster), maxSlots)
 }

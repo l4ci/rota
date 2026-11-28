@@ -483,6 +483,19 @@ func TestIssuesMergePR(t *testing.T) {
 	}
 }
 
+func TestIssuesMergePRProofReadError(t *testing.T) {
+	b, f := rrOne(t)
+	want := errors.New("proof comments unavailable")
+	f.Fake.Fail = map[string]error{"comments": want}
+	res, err := b.MergePRGated(20, nil, nil, stubLander)
+	if !errors.Is(err, want) || res.SHA != "" || len(res.Unproven) != 0 {
+		t.Fatalf("merge = %+v, %v; want proof read error, no unproven items", res, err)
+	}
+	if len(f.merged) != 0 || rrIssue(f, 1).State != "open" {
+		t.Fatal("proof read error merged the PR or closed the issue")
+	}
+}
+
 func TestIssuesMergePRHostClosed(t *testing.T) {
 	b, f := rrBackend(t, rrSeed{Cfg: defaultCfg, Issues: rrIssues(), Comments: rrComments(), Native: rrNativeSeed(), PRs: rrPRs(), HostCloses: true})
 	res, err := b.MergePRGated(20, nil, nil, stubLander)
