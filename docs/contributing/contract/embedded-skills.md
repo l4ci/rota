@@ -1,6 +1,8 @@
 ---
 refs:
   - embed.go
+  - internal/cli/skills.go
+  - internal/hvmigrate/hv.go
   - internal/skills
 ---
 
