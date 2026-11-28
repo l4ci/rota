@@ -76,7 +76,7 @@ func (e Env) landIntegration(ctx context.Context, root string, o GateOpts, branc
 		return err
 	}
 	res.Notes = append(notes, res.Notes...)
-	if res.Verdict == landing.GatePass || res.Verdict == landing.GateAlreadyMerged {
+	if res.OnBase() {
 		return integrationLanded(root, rec, res)
 	}
 	return nil

@@ -73,8 +73,22 @@ type GateGap struct {
 	Verdict              string `json:"-"`
 }
 
-// OK reports a successful verdict.
+// OK reports that the gate's own checks passed: fresh under CheckOnly, or pass.
 func (r GateResult) OK() bool { return r.Verdict == GateFresh || r.Verdict == GatePass }
+
+// Succeeded reports an answer the CLI exits 0 with: OK, or a PR found already
+// merged, which changes nothing.
+func (r GateResult) Succeeded() bool { return ClassifyVerdict(r.Verdict).Success }
+
+// Landed reports that this run put the PR on the base: a pass, or
+// merged-remotely with a change, where the gate could not finish afterwards.
+func (r GateResult) Landed() bool {
+	return r.Verdict == GatePass || r.Verdict == GateMergedRemotely && r.Changed
+}
+
+// OnBase reports that the PR is on the base: this run landed it, or it was
+// merged before (already-merged, a retry after a later step failed).
+func (r GateResult) OnBase() bool { return r.Landed() || r.Verdict == GateAlreadyMerged }
 
 // TrainMember is one target of the train, in order.
 type TrainMember struct {
