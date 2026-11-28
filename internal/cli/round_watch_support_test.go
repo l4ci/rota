@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -71,16 +70,8 @@ func (f *swForge) PRView(_ context.Context, n int) (tracker.PRInfo, error) {
 	return tracker.PRInfo{State: "OPEN", HeadSHA: f.heads[n]}, nil
 }
 
-var swClose = regexp.MustCompile(`#(\d+)`)
-
 func (f *swForge) ClosedNumbers(body string) []int {
-	var out []int
-	for _, m := range swClose.FindAllStringSubmatch(body, -1) {
-		var n int
-		fmt.Sscan(m[1], &n)
-		out = append(out, n)
-	}
-	return out
+	return tracker.GitHubClosedNumbers(body)
 }
 func (f *swForge) AddLabels(context.Context, tracker.IssueKey, []string, bool) error { return nil }
 func (f *swForge) RemoveLabels(context.Context, tracker.IssueKey, []string) error    { return nil }
