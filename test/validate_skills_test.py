@@ -54,6 +54,24 @@ class ValidateSkillsImportTest(unittest.TestCase):
         # The shape rota writes passes.
         self.assertEqual(self._manual_only_issues("policy:\n  allow_implicit_invocation: false\n"), [])
 
+    def test_missing_config_key_is_reported_once(self):
+        import os
+        import tempfile
+        argv = sys.argv
+        sys.argv = ["validate-skills.py", "--bogus"]
+        self.addCleanup(setattr, sys, "argv", argv)
+        mod = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = Path(tmp) / "docs" / "reference" / "config-options.md"
+            doc.parent.mkdir(parents=True)
+            doc.write_text("no keys here\n", encoding="utf-8")
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(tmp)
+            issues = []
+            mod.check_prose(issues)
+        for key in ("round.dispatch", "round.slots", "round.commands"):
+            self.assertEqual(issues.count(f"docs/reference/config-options.md: does not document {key}"), 1, key)
+
     def test_manual_only_does_not_import_yaml(self):
         src = (Path(__file__).resolve().parent / "validate-skills.py").read_text(encoding="utf-8")
         self.assertNotIn("import yaml", src)
