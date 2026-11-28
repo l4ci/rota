@@ -43,6 +43,9 @@ sync and doctor, workflow labels, machine pins, review triggers and the gate's `
 check. When PRs and issues live on different services, the issue tracker supplies the rule.
 Labels keep their original spelling.
 
+On GitHub, adding `ready` reuses an existing `Ready` label even when
+`issues.autoCreateLabel` is off. Adding it leaves its description and color unchanged.
+
 Declare project labels with descriptions in `issues.labels.extra`:
 
 ```sh
