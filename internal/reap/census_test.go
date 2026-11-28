@@ -226,3 +226,41 @@ func TestTakeCensusPrunableNoGitRepoIsSilentZero(t *testing.T) {
 		t.Errorf("other git error: %+v, want 0 and one warning", got)
 	}
 }
+
+// One census reads the process table once, however many classes hold entries:
+// on a host without /proc each read is a whole lsof run (#4435).
+func TestTakeCensusReadsProcessTableOnce(t *testing.T) {
+	sys := sysTemp(t, map[string]time.Duration{"rota-smoke.old": 3 * time.Hour})
+	root := t.TempDir()
+	run := func(context.Context, string, ...string) (git.Result, error) {
+		return git.Result{Stdout: "worktree " + root + "\n"}, nil
+	}
+	calls := 0
+	uses := func() ([]ProcUse, error) {
+		calls++
+		return nil, nil
+	}
+	rin := Input{Root: root, Base: "main", Git: run, Report: &round.Report{},
+		TempRoot: tmpRoot(t, map[string]time.Duration{"run-a": 5 * time.Hour}), ProcessUses: uses}
+	got := TakeCensus(context.Background(), CensusInput{Root: root, SystemTemp: sys, Reap: &rin, ProcessUses: uses, Git: run})
+	if got.LeakedTemp.N != 1 || got.StaleTmp.N != 1 {
+		t.Fatalf("census = %+v, want one entry in each temp class", got)
+	}
+	if calls != 1 {
+		t.Errorf("ProcessUses calls = %d, want 1", calls)
+	}
+}
+
+// With the host unreadable reap lists no checkout; the census says why instead
+// of a silent zero (#4435).
+func TestTakeCensusUnreadableHostWarns(t *testing.T) {
+	root := t.TempDir()
+	run := func(context.Context, string, ...string) (git.Result, error) {
+		return git.Result{Stdout: "worktree " + root + "\n\nworktree " + filepath.Join(root, ".worktrees", "gone") + "\nprunable gone\n"}, nil
+	}
+	rin := Input{Root: root, Base: "main", Git: run, Report: &round.Report{Unavailable: []string{round.SourceHost}}}
+	got := TakeCensus(context.Background(), CensusInput{Root: root, Reap: &rin, Git: run})
+	if got.Prunable.N != 0 || len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "host unavailable") {
+		t.Errorf("Prunable=%+v warnings=%q, want 0 and the host warning", got.Prunable, got.Warnings)
+	}
+}
