@@ -678,8 +678,9 @@ whether a watch is currently armed.
 
 With `rota hook install` the orchestrator is held to this. The Stop hook refuses to let a lease-holding
 orchestrator go idle while workers are active and no watch is running, and the prompt hook adds a
-one-line digest of the round (and a reminder when no watch is armed) to every message you send.
-Neither applies to a solo round, which has no panes to watch.
+one-line digest of the round to every message you send. It adds a reminder when no watch is armed
+and a slot or escalation needs one. A solo round has no panes to watch: the Stop hook does not hold
+it, and its digest appears only for a landing freeze or something waiting on you, without the reminder.
 
 ### Worker guard
 

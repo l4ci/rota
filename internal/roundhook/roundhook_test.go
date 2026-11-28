@@ -48,7 +48,7 @@ func TestNeedsWatchAndDigest(t *testing.T) {
 			if need := NeedsWatch(we, noRoot); need != tc.active {
 				t.Errorf("NeedsWatch = %v, want %v", need, tc.active)
 			}
-			d := Digest(we, noRoot, 2, false)
+			d := Digest(we, noRoot, 2, false, true)
 			if strings.Contains(d, "dana") != tc.active || strings.Contains(d, "#31") != tc.active || strings.Contains(d, "ben") {
 				t.Errorf("digest slot visibility: %q", d)
 			}
@@ -61,8 +61,14 @@ func TestNeedsWatchAndDigest(t *testing.T) {
 	if !NeedsWatch(we, noRoot) {
 		t.Fatal("a done slot with an open PR needs a watch")
 	}
-	if d := Digest(we, noRoot, 0, true); !strings.Contains(d, "needs you") || !strings.HasSuffix(d, "Watch armed.") {
+	if d := Digest(we, noRoot, 0, true, true); !strings.Contains(d, "needs you") || !strings.HasSuffix(d, "Watch armed.") {
 		t.Fatalf("digest %q", d)
+	}
+}
+
+func TestDigestOmitsWatchReminderWhenNotAsked(t *testing.T) {
+	if got, want := Digest(fakeEnv(""), noRoot, 0, false, false), "rota round: no active slots"; got != want {
+		t.Errorf("digest %q, want %q", got, want)
 	}
 }
 
@@ -121,7 +127,7 @@ func TestStopBlock(t *testing.T) {
 
 func TestDigestShowsWhyASlotIsUnverifiable(t *testing.T) {
 	we := fakeEnv(`{"slots":[{"name":"ben","state":"unverifiable","reason":"host-unreachable","task":"31"}]}`)
-	if got := Digest(we, noRoot, 1, true); !strings.Contains(got, "ben unverifiable:host-unreachable #31") {
+	if got := Digest(we, noRoot, 1, true, true); !strings.Contains(got, "ben unverifiable:host-unreachable #31") {
 		t.Errorf("digest = %q", got)
 	}
 }
@@ -129,7 +135,7 @@ func TestDigestShowsWhyASlotIsUnverifiable(t *testing.T) {
 // #1843: a done slot whose PR merged is not news for the orchestrator.
 func TestMergedDoneSlotNeedsNoWake(t *testing.T) {
 	we := fakeEnv(`{"slots":[{"name":"dana","state":"done","pr":"https://x/pull/225","prMerged":true}]}`)
-	if d := Digest(we, noRoot, 1, true); strings.Contains(d, "needs you") {
+	if d := Digest(we, noRoot, 1, true, true); strings.Contains(d, "needs you") {
 		t.Fatalf("digest %q", d)
 	}
 	if _, attn := viewOf(we.Registry(noRoot)).needsWatch(); len(attn) != 0 {

@@ -53,6 +53,8 @@ With a statusline already set, plain `install` refuses (exit 4). `--wrap-statusl
   beside it as `rotaWrapped`.
 - The dump records the session state, then runs your command with the same input and output, so your
   bar looks the same.
+- If a higher-precedence settings file than the one being written sets the statusline, it is left alone
+  (`present`), because a wrapper there would never run. Install into that scope to wrap it.
 - `rota hook uninstall` removes the hooks and puts your command back.
 - The file is rewritten as two-space JSON. If it already is, the round trip is byte for byte.
 
