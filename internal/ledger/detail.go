@@ -2,7 +2,8 @@ package ledger
 
 import "github.com/l4ci/rota/internal/jsonx"
 
-// Detail keys. Each entry kind's keys are listed here and nowhere else: the
+// Detail keys. Each entry kind's keys are listed here and nowhere else (the
+// fields of one verification suite are VerificationSuite's tags): the
 // constructors below write them and the accessors on Entry read them, so a
 // rename is a compile error and a typo cannot read as absent. The jsonl spelling
 // is the on-disk format and does not change.
@@ -106,7 +107,7 @@ func MergeRemoteDetail() *jsonx.Object { return detail(keyBy, "remote") }
 func (e Entry) mergedBy() string { return e.detailStr(keyBy) }
 
 // VerificationDetail is the detail of a verification row; prs may be empty.
-func VerificationDetail(tier string, wallSeconds float64, suites any, prs []string) *jsonx.Object {
+func VerificationDetail(tier string, wallSeconds float64, suites []VerificationSuite, prs []string) *jsonx.Object {
 	d := detail(keyTier, tier, keyWall, wallSeconds, keySuites, suites)
 	if len(prs) > 0 {
 		d.Set(keyPRs, prs)
