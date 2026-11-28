@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -220,16 +221,12 @@ func (g *GitHub) EnsureLabels(ctx context.Context, names []string, autoCreate bo
 	if len(names) == 0 {
 		return nil
 	}
-	var have []struct{ Name string }
-	if err := g.list(ctx, []string{"label", "list", "--json", "name"}, ghLimit, ghPaging, &have); err != nil {
+	have, err := g.ListLabels(ctx)
+	if err != nil {
 		return err
 	}
-	set := map[string]bool{}
-	for _, l := range have {
-		set[l.Name] = true
-	}
 	for _, n := range names {
-		if set[n] {
+		if slices.ContainsFunc(have, func(lb Label) bool { return sameLabelName(githubLabelRule, lb.Name, n) }) {
 			continue
 		}
 		if !autoCreate {

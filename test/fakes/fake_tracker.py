@@ -546,7 +546,9 @@ def gh_api(db, args):
         return emit({"total_count": len(runs), "check_runs": runs})
     gm = lambda x: {"number": x["number"], "title": x["title"],
                     "description": x["description"], "state": x["state"]}
-    if rest == "milestones" and method == "GET":
+    if rest == "labels" and method == "GET":
+        emit([{"name": n} for n in db["labels"]])
+    elif rest == "milestones" and method == "GET":
         emit([gm(x) for x in db["milestones"]])
     elif rest == "milestones" and method == "POST":
         x = new_milestone(db, fields.get("title", ""), fields.get("description"), fields.get("state", "open"))
