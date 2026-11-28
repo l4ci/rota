@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/l4ci/rota/internal/milestone"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -144,12 +143,7 @@ func (f remoteForge) PRView(_ context.Context, n int) (tracker.PRInfo, error) {
 }
 
 func (f remoteForge) ClosedNumbers(body string) []int {
-	var out []int
-	for _, m := range regexp.MustCompile(`(?i)closes #(\d+)`).FindAllStringSubmatch(body, -1) {
-		n, _ := strconv.Atoi(m[1])
-		out = append(out, n)
-	}
-	return out
+	return tracker.GitHubClosedNumbers(body)
 }
 
 func (f remoteForge) PRState(_ context.Context, n int) (string, error) {

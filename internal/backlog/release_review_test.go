@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,8 +28,6 @@ type rrFake struct {
 
 const rrSHA = "0123456789abcdef0123456789abcdef01234567"
 
-var rrClosing = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)`)
-
 func (f *rrFake) rec(m string, a ...any) error {
 	f.Fake.Calls = append(f.Fake.Calls, trackertest.Call{Method: m, Args: append([]any{}, a...)})
 	return f.Fake.Fail[m]
@@ -49,14 +46,7 @@ func (f *rrFake) ClosesIssue(key tracker.IssueKey, c tracker.ClosingSource) bool
 }
 
 func (f *rrFake) ClosedNumbers(body string) []int {
-	var out []int
-	for _, m := range rrClosing.FindAllStringSubmatch(body, -1) {
-		n, _ := strconv.Atoi(m[1])
-		if !slices.Contains(out, n) {
-			out = append(out, n)
-		}
-	}
-	return out
+	return tracker.GitHubClosedNumbers(body)
 }
 
 // PRFiles is the merge-approval gate's file list; the parity scenarios never
