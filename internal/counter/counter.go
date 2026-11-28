@@ -45,7 +45,7 @@ func Next(root, kind string) (string, error) {
 		}
 	}
 	var next int
-	err := fsio.UpdateJSON(rota(rotatree.CountersFile), jsonx.NewObject(), func(v any) (any, error) {
+	err := fsio.UpdateJSONStrictBlank(rota(rotatree.CountersFile), jsonx.NewObject(), func(v any) (any, error) {
 		d, ok := v.(*jsonx.Object)
 		if !ok {
 			return nil, errors.New("counters.json is not a JSON object")
