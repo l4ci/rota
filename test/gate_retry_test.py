@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -448,6 +449,28 @@ raise SystemExit(int(os.environ.get("FAIL_EXIT", "1")) if failed else 0)
         self.assertTrue(all(n == 1 for name, n in counts.items() if name != "smoke-shard1"), calls)
         self.assertIn("FLAKY", result.stdout)
         self.assertTrue(all(c["cwd"] == str(self.repo) for c in calls))
+
+
+class RealGateInputsTest(unittest.TestCase):
+    """Files the gate reads as they are in this checkout (#4476)."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.tmp = Path(scratch.name)
+
+    def test_real_shard_weights_partition(self):
+        result = subprocess.run(["python3", str(gate_sandbox.SOURCE / "test/gate-partition.py"),
+                                 str(gate_sandbox.SOURCE), "4", "0", str(self.tmp)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_smoke_wrapper_hands_over_to_the_runner(self):
+        shutil.copy(gate_sandbox.SOURCE / "test/smoke.sh", self.tmp / "smoke.sh")
+        (self.tmp / "runner.sh").write_text('echo "runner $*"\nexit 7\n')
+        result = subprocess.run(["bash", str(self.tmp / "smoke.sh"), "a", "b"],
+                                capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout), (7, "runner a b\n"), result.stderr)
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+# lint-trigger: test/fast.sh test/gate.sh
 echo "section lints are tagged, and the fast tier queues each tagged lint for its trigger paths (#3771)"
 
 fast_plan() { FAST_DRY_RUN=1 bash "$TESTDIR/fast.sh" "$@"; }
@@ -60,4 +61,33 @@ for p in $DOCLINT_SCRIPTS; do
   grep -qx "plan: docs" <<<"$OUT" || fail "doclint runs $p but fast.sh has no docs mapping for it: $OUT"
 done
 
-pass "every tagged section lint is queued for its trigger paths; dedupe and docs-only cost hold"
+# #4476: each gate input plans a check that exercises it.
+for row in \
+  'test/grep-gate.sh|infra' \
+  'test/gofmt.sh|section test/sections/120_fast_mapping.sh' \
+  'test/shard-weights.txt|infra' \
+  'test/fixtures/rota-flaky.golden|infra' \
+  'test/smoke.sh|infra'; do
+  p="${row%|*}" want="${row#*|}"
+  OUT=$(fast_plan "$p")
+  grep -qx "plan: $want" <<<"$OUT" || fail "$p should plan '$want': $OUT"
+done
+# scripts/rota-bin.sh has no table row: its test is a tree scan, which always runs.
+SCANS="$(cd "$REPO" && go run ./test/treescan -list)" || fail "treescan -list failed"
+grep -qE '[(|]TestRotaBinHelper[|)]' <<<"$SCANS" \
+  || fail "the tree scan must run TestRotaBinHelper, the test of scripts/rota-bin.sh: $SCANS"
+
+# Every script test/gate.sh runs or sources must map to a fast-tier check beyond
+# the tree scans, read from gate.sh itself (comment lines skipped).
+GATE_SCRIPTS="$(grep -vE '^[[:space:]]*#' "$TESTDIR/gate.sh" \
+  | grep -oE '(test|scripts)/[A-Za-z0-9_./-]+\.(py|sh)' | sort -u)"
+for p in test/grep-gate.sh test/gofmt.sh; do
+  grep -qxF "$p" <<<"$GATE_SCRIPTS" || fail "could not read $p out of test/gate.sh: $GATE_SCRIPTS"
+done
+for p in $GATE_SCRIPTS; do
+  [ -f "$REPO/$p" ] || continue
+  OUT=$(fast_plan "$p")
+  grep -qvx "plan: tree-scans" <<<"$OUT" || fail "the gate runs $p but fast.sh maps it to no check: $OUT"
+done
+
+pass "every tagged section lint is queued for its trigger paths; dedupe and docs-only cost hold; gate inputs have a fast check"
