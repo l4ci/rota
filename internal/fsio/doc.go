@@ -7,7 +7,8 @@
 // readjson.go offers LoadJSON for ordered jsonx values with a fallback default,
 // or ReadJSON[T] for typed values with explicit read and parse errors.
 // writejson.go provides atomic JSON writes and locked read-modify-write helpers;
-// choose UpdateJSONStrict when unreadable existing state must not be overwritten.
+// choose UpdateJSONStrict when unreadable existing state must not be overwritten,
+// or UpdateJSONStrictBlank when a blank file may also start from the default.
 // marker.go provides guarded marker writes and ownership-checked removal.
 //
 // lock.go provides Locked for waits bounded by a timeout and LockedCtx when

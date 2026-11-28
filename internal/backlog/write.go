@@ -418,6 +418,11 @@ func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
 		if err != nil {
 			return err
 		}
+		if f.countsClose(ref, in.Commit) {
+			if err := fsio.CheckJSONStrictBlank(f.countersPath()); err != nil {
+				return err
+			}
+		}
 		detailPath := DetailPath(f.Root, ref)
 		line := content[m[0]:m[1]]
 		tagged = bulletTagged(line)
@@ -457,14 +462,17 @@ func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
 		return false, err
 	}
 	f.syncMilestonesIf(tagged)
-	if ref != "" && strings.Contains("BF", ref[:1]) {
-		if key := detailDir(ref); key != "" && !f.isRefactor(in.Commit) {
-			if err := f.bumpSinceRefactor(key, 1); err != nil {
-				return true, err
-			}
+	if f.countsClose(ref, in.Commit) {
+		if err := f.bumpSinceRefactor(detailDir(ref), 1); err != nil {
+			return true, err
 		}
 	}
 	return true, nil
+}
+
+// countsClose is whether closing ref at hash bumps since_refactor.
+func (f *File) countsClose(ref, hash string) bool {
+	return ref != "" && strings.Contains("BF", ref[:1]) && detailDir(ref) != "" && !f.isRefactor(hash)
 }
 
 // isRefactor is whether the commit's subject is a `refactor:` form; a hash git
@@ -477,7 +485,7 @@ func (f *File) isRefactor(hash string) bool {
 // bumpSinceRefactor adds delta to counters.json since_refactor[key], never
 // below 0, creating the object with its two default keys when absent.
 func (f *File) bumpSinceRefactor(key string, delta int) error {
-	return fsio.UpdateJSON(f.rota("counters.json"), jsonx.NewObject(), func(v any) (any, error) {
+	return fsio.UpdateJSONStrictBlank(f.countersPath(), jsonx.NewObject(), func(v any) (any, error) {
 		d, ok := v.(*jsonx.Object)
 		if !ok {
 			return nil, errors.New("counters.json is not a JSON object")
@@ -530,6 +538,9 @@ func (f *File) Reopen(ref string) (bool, error) {
 				if content[m[0]:m[0]+lineEnd] == "- "+d.Inner {
 					if strings.HasPrefix(docs.archive[end:], "\n") {
 						end++
+					}
+					if err := f.checkReopenCount(detailDir(ref), d.Hash); err != nil {
+						return err
 					}
 					if err := docs.write(content, docs.archive[:start]+docs.archive[end:], false); err != nil {
 						return err
@@ -607,6 +618,9 @@ func (f *File) Reopen(ref string) (bool, error) {
 				archive = archive[:start] + archive[end:]
 			}
 		}
+		if err := f.checkReopenCount(dirName, done.Hash); err != nil {
+			return err
+		}
 		if err := docs.write(content, archive, false); err != nil {
 			return err
 		}
@@ -617,16 +631,31 @@ func (f *File) Reopen(ref string) (bool, error) {
 		return false, err
 	}
 	f.syncMilestonesIf(tagged)
-	// Mirror Complete's bump in reverse; tasks and refactor commits carry no
-	// count, and a hash git cannot resolve is skipped.
-	if t, _ := TypeByKind(dirName); t.Countable {
-		if subj, ok, err := f.git().Output(context.Background(), "log", "-1", "--format=%s", doneHash); err == nil && ok && !refactorSubject.MatchString(subj) {
-			if err := f.bumpSinceRefactor(dirName, -1); err != nil {
-				return true, err
-			}
+	if f.countsReopen(dirName, doneHash) {
+		if err := f.bumpSinceRefactor(dirName, -1); err != nil {
+			return true, err
 		}
 	}
 	return true, nil
+}
+
+// countsReopen mirrors countsClose: tasks and refactor commits carry no count,
+// and a hash git cannot resolve is skipped.
+func (f *File) countsReopen(dirName, hash string) bool {
+	if t, _ := TypeByKind(dirName); !t.Countable {
+		return false
+	}
+	subj, ok, err := f.git().Output(context.Background(), "log", "-1", "--format=%s", hash)
+	return err == nil && ok && !refactorSubject.MatchString(subj)
+}
+
+// checkReopenCount refuses, before anything moves, a reopen whose count could
+// not be written.
+func (f *File) checkReopenCount(dirName, hash string) error {
+	if !f.countsReopen(dirName, hash) {
+		return nil
+	}
+	return fsio.CheckJSONStrictBlank(f.countersPath())
 }
 
 // findDoneIn finds the Done line of id in text: its offsets (line end

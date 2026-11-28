@@ -114,7 +114,7 @@ func (c *Counter) Init(bugID string) (created bool, err error) {
 }
 
 func (c *Counter) update(mutate func(*jsonx.Object) error) error {
-	return fsio.UpdateJSON(c.Path, c.def(), func(v any) (any, error) {
+	return fsio.UpdateJSONStrictBlank(c.Path, c.def(), func(v any) (any, error) {
 		o := asObj(v)
 		if err := mutate(o); err != nil {
 			return nil, err
