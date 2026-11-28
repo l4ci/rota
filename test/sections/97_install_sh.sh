@@ -31,7 +31,8 @@ export ROTA_RELEASE_BASE_URL="file://$IS/rel"
 OUT=$(sh "$INSTALL" --prefix "$IS/p1" 2>&1) || fail "latest install failed: $OUT"
 [ -x "$IS/p1/bin/rota" ] || fail "latest install left no executable rota"
 [ "$("$IS/p1/bin/rota")" = "rota fake latest" ] || fail "installed rota is not the latest asset"
-case $OUT in *"rota skills install"*) ;; *) fail "install.sh should print the next step: $OUT" ;; esac
+case $OUT in *"Next, only without a rota plugin: rota skills install"*) ;; *) fail "install.sh should limit the next step to users without a plugin: $OUT" ;; esac
+case $OUT in *"With the Claude Code or Codex plugin, skip it"*) ;; *) fail "install.sh should tell plugin users to skip the next step: $OUT" ;; esac
 case $OUT in *"is not on your PATH"*) ;; *) fail "install.sh should say the prefix is off PATH: $OUT" ;; esac
 [ -z "$(ls -A "$IS/p1/bin" | grep -v '^rota$' || true)" ] || fail "install left temp files in the bin dir"
 
