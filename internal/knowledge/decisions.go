@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/topicmatch"
@@ -50,16 +49,19 @@ func queryTopics(content string, topics []string) (string, []string, error) {
 	return strings.Join(matched, "\n"), missing, nil
 }
 
-// DecisionsStats counts bullets and bytes per topic of DECISIONS.md, the list
-// a reader screen offers before a topic is opened. A missing file has none.
+// DecisionsStats counts active decisions ("### " entries) and bytes per topic of
+// DECISIONS.md, the list a reader screen offers before a topic is opened. A
+// missing file has none.
 func (s Store) DecisionsStats() ([]Stat, error) {
 	content, err := ReadFile(s.decisionsPath())
 	if err != nil {
 		return nil, err
 	}
 	var stats = []Stat{}
-	for _, t := range decisionSections(ActiveDecisions(content)) {
-		stats = append(stats, Stat{t.Name, bulletfmt.Count(t.Body), len(t.Body)})
+	content = ActiveDecisions(content)
+	topics := decisionTopics(content)
+	for i, t := range decisionSections(content) {
+		stats = append(stats, Stat{t.Name, len(topics[i].entries), len(t.Body)})
 	}
 	return stats, nil
 }
