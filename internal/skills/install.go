@@ -318,21 +318,29 @@ func (s *Set) Update(roots []Root, o Options) ([]RootResult, error) {
 		if !HasManifest(r.Path) {
 			continue
 		}
-		// Refuse a corrupt manifest whatever the mode: Update only refreshes
-		// what rota recorded, and a manifest it cannot read records nothing.
-		m, _, err := ReadManifest(r.Path)
+		var res RootResult
+		var found bool
+		err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
+			// An uninstall may have removed the manifest while we waited.
+			// Refuse corruption and preserve the mode from this locked read.
+			m, installed, err := ReadManifest(r.Path)
+			if err != nil || !installed {
+				return err
+			}
+			found = true
+			mode := o.Mode
+			if mode == "" {
+				mode = m.EffectiveMode()
+			}
+			res, err = s.installRootLocked(r, o, mode, m, true)
+			return err
+		})
 		if err != nil {
 			return out, fmt.Errorf("%s: %w", r.Path, err)
 		}
-		mode := o.Mode
-		if mode == "" {
-			mode = m.EffectiveMode()
+		if found {
+			out = append(out, res)
 		}
-		res, err := s.installRoot(r, o, mode)
-		if err != nil {
-			return out, fmt.Errorf("%s: %w", r.Path, err)
-		}
-		out = append(out, res)
 	}
 	return out, nil
 }
@@ -346,6 +354,20 @@ func (m Manifest) EffectiveMode() string {
 }
 
 func (full *Set) installRoot(r Root, o Options, mode string) (RootResult, error) {
+	var res RootResult
+	err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
+		// Install repairs a corrupt manifest: it reads as absent here, and
+		// the rewrite replaces it. Update and Uninstall refuse it instead.
+		old, hadManifest, _ := ReadManifest(r.Path)
+		var err error
+		res, err = full.installRootLocked(r, o, mode, old, hadManifest)
+		return err
+	})
+	return res, err
+}
+
+// installRootLocked plans and writes against a manifest read under the root lock.
+func (full *Set) installRootLocked(r Root, o Options, mode string, old Manifest, hadManifest bool) (RootResult, error) {
 	s := full
 	if mode == ModeStub {
 		var err error
@@ -354,19 +376,14 @@ func (full *Set) installRoot(r Root, o Options, mode string) (RootResult, error)
 		}
 	}
 	res := RootResult{Root: r, Version: o.Version, Digest: s.digest, Mode: mode}
-	err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
-		// Install repairs a corrupt manifest: it reads as absent here, and
-		// the rewrite replaces it. Update and Uninstall refuse it first.
-		old, hadManifest, _ := ReadManifest(r.Path)
-		if !hadManifest {
-			old = Manifest{Files: map[string]string{}}
-		}
-		plan, err := s.planRoot(r, o, old)
-		if err != nil {
-			return err
-		}
-		return s.applyPlan(r, o, mode, old, hadManifest, plan, &res)
-	})
+	if !hadManifest {
+		old = Manifest{Files: map[string]string{}}
+	}
+	plan, err := s.planRoot(r, o, old)
+	if err != nil {
+		return res, err
+	}
+	err = s.applyPlan(r, o, mode, old, hadManifest, plan, &res)
 	return res, err
 }
 
@@ -554,12 +571,12 @@ func Uninstall(roots []Root, o Options) ([]UninstallResult, error) {
 			out = append(out, res)
 			continue
 		}
-		res.Installed = true
 		err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
-			m, _, err := ReadManifest(r.Path)
-			if err != nil {
+			m, found, err := ReadManifest(r.Path)
+			if err != nil || !found {
 				return err
 			}
+			res.Installed = true
 			var paths []string
 			for p := range m.Files {
 				paths = append(paths, p)

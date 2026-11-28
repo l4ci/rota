@@ -165,7 +165,7 @@ rota skills uninstall    # removes what rota installed
 brew uninstall rota      # Homebrew; otherwise delete the rota binary
 ```
 
-`rota skills uninstall` keeps files you edited and leaves the empty `.rota-manifest.json.lock` in each root so concurrent installs and uninstalls stay serialized. Your projects' `.rota/` folders are untouched.
+`rota skills uninstall` keeps files you edited and leaves the empty `.rota-manifest.json.lock` in each root so concurrent installs and uninstalls stay serialized. Your projects' `.rota/` folders are untouched. If another uninstall removes the manifest while a command waits for the lock, both `uninstall` and `update` skip that root.
 
 ## Coming from hv-skills
 
