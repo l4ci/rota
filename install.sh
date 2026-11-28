@@ -174,7 +174,10 @@ EOF
     *":$bindir:"*) ;;
     *) printf '\n%s is not on your PATH. Add it:\n  export PATH="%s:$PATH"\n' "$bindir" "$bindir" ;;
   esac
-  printf '\nNext: rota skills install\n'
+  # The rota-install plugin skill runs this script too, and a plugin already
+  # carries the skills: installing them again would list each one twice.
+  printf '\nNext, only without a rota plugin: rota skills install\n'
+  printf 'With the Claude Code or Codex plugin, skip it: the plugin already provides the skills.\n'
 }
 
 main "$@"
