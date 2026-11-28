@@ -181,3 +181,25 @@ func blockedByConsts(t *testing.T) map[string]string {
 	}
 	return out
 }
+
+func TestGateResultOutcome(t *testing.T) {
+	for _, c := range []struct {
+		verdict                          string
+		changed                          bool
+		ok, succeeded, landed, onTheBase bool
+	}{
+		{verdict: GateFresh, ok: true, succeeded: true},
+		{verdict: GatePass, changed: true, ok: true, succeeded: true, landed: true, onTheBase: true},
+		{verdict: GateAlreadyMerged, succeeded: true, onTheBase: true},
+		{verdict: GateMergedRemotely, changed: true, landed: true, onTheBase: true},
+		{verdict: GateMergedRemotely},
+		{verdict: GateVerifyFailed, changed: true},
+		{verdict: "unheard-of"},
+	} {
+		r := GateResult{Verdict: c.verdict, Changed: c.changed}
+		got := [4]bool{r.OK(), r.Succeeded(), r.Landed(), r.OnBase()}
+		if want := [4]bool{c.ok, c.succeeded, c.landed, c.onTheBase}; got != want {
+			t.Errorf("%s changed=%v: ok, succeeded, landed, onBase = %v, want %v", c.verdict, c.changed, got, want)
+		}
+	}
+}
