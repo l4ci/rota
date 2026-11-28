@@ -17,7 +17,7 @@ import (
 func TestEnsureRegistryLabelMetadata(t *testing.T) {
 	var created []string
 	s := &scripted{answer: func(_ string, args []string) (string, string, int) {
-		if len(args) > 1 && args[0] == "label" && args[1] == "list" {
+		if args[0] == "api" && !slices.Contains(args, "-X") {
 			return `[]`, "", 0
 		}
 		created = slices.Clone(args)
@@ -31,6 +31,39 @@ func TestEnsureRegistryLabelMetadata(t *testing.T) {
 		if i < 0 || i+1 >= len(created) || created[i+1] != want {
 			t.Errorf("ASSERTION: registry label creation lacks %s %q metadata: %q", flag, want, created)
 		}
+	}
+}
+
+func TestGitHubAddExistingLabelWithDifferentCase(t *testing.T) {
+	for _, autoCreate := range []bool{false, true} {
+		t.Run(fmt.Sprintf("autoCreate=%t", autoCreate), func(t *testing.T) {
+			attached := false
+			s := &scripted{answer: func(_ string, args []string) (string, string, int) {
+				switch {
+				case args[0] == "label" && args[1] == "list", args[0] == "api" && args[1] == "repos/{owner}/{repo}/labels?per_page=100":
+					return `[{"name":"Ready","description":"Keep me","color":"abcdef"}]`, "", 0
+				case strings.Join(args, " ") == "api -X POST repos/{owner}/{repo}/issues/1/labels --input -":
+					attached = true
+				case args[0] == "api" && args[1] == "repos/{owner}/{repo}/issues/1":
+					if attached {
+						return `{"labels":[{"name":"Ready"}]}`, "", 0
+					}
+					return `{"labels":[]}`, "", 0
+				}
+				return "", "", 0
+			}}
+			if err := newAdapter(t, "github", s).AddLabels(context.Background(), NumKey(1), []string{"ready"}, autoCreate); err != nil {
+				t.Fatalf("adding existing Ready as ready: %v", err)
+			}
+			for _, call := range s.calls {
+				if strings.Contains(call, "label create") {
+					t.Fatalf("existing label must keep its metadata: %q", s.calls)
+				}
+			}
+			if !attached {
+				t.Fatalf("existing label was not attached: %q", s.calls)
+			}
+		})
 	}
 }
 
@@ -192,7 +225,7 @@ func TestEnsureConfiguredLabelMetadata(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var argv []string
 			exec := &scripted{answer: func(_ string, args []string) (string, string, int) {
-				if args[1] == "list" {
+				if args[0] == "api" && !slices.Contains(args, "-X") {
 					return `[]`, "", 0
 				}
 				argv = slices.Clone(args)
@@ -239,28 +272,41 @@ func TestLabelListErrors(t *testing.T) {
 }
 
 func TestGitHubEnsureLabelsBeyondFirstPage(t *testing.T) {
-	reads := 0
 	s := &scripted{answer: func(_ string, args []string) (string, string, int) {
-		if args[1] != "list" {
+		if args[0] != "api" || slices.Contains(args, "-X") {
 			t.Fatalf("created an existing label: %q", args)
 		}
-		reads++
-		n := 1000
-		if slices.Contains(args, "2000") {
-			n = 1001
+		if !slices.Contains(args, "--paginate") {
+			t.Fatal("label listing must paginate")
 		}
-		var rows []map[string]string
-		for i := 0; i < n; i++ {
-			rows = append(rows, map[string]string{"name": fmt.Sprintf("l%d", i)})
-		}
-		b, _ := json.Marshal(rows)
-		return string(b), "", 0
+		return `[{"name":"other"}][{"name":"Ready"}]`, "", 0
 	}}
-	if err := newAdapter(t, "github", s).EnsureLabels(context.Background(), []string{"l1000"}, true); err != nil {
+	if err := newAdapter(t, "github", s).EnsureLabels(context.Background(), []string{"ready"}, true); err != nil {
 		t.Fatal(err)
 	}
-	if reads != 2 {
-		t.Fatalf("reads = %d", reads)
+}
+
+func TestGitHubEnsureLabelsEmptyAndDuplicateNames(t *testing.T) {
+	for _, names := range [][]string{nil, {"", ""}, {"custom", "custom", ""}} {
+		t.Run(fmt.Sprint(names), func(t *testing.T) {
+			creates := 0
+			s := &scripted{answer: func(_ string, args []string) (string, string, int) {
+				if args[0] == "label" && args[1] == "create" {
+					creates++
+				}
+				return `[]`, "", 0
+			}}
+			if err := newAdapter(t, "github", s).EnsureLabels(context.Background(), names, true); err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(names, "custom") {
+				if creates != 1 {
+					t.Fatalf("duplicate name created %d labels, want 1", creates)
+				}
+			} else if len(s.calls) != 0 {
+				t.Fatalf("empty names must be a no-op: %q", s.calls)
+			}
+		})
 	}
 }
 

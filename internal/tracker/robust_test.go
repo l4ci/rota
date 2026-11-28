@@ -419,7 +419,7 @@ func TestGitLabGetNotesOptionalAndErrorsPropagate(t *testing.T) {
 func TestMissingLabelIsNotFound(t *testing.T) {
 	ctx := context.Background()
 	s := &scripted{answer: func(_ string, args []string) (string, string, int) {
-		if args[0] == "label" && args[1] == "list" {
+		if args[0] == "api" && args[1] == "repos/{owner}/{repo}/labels?per_page=100" {
 			return `[{"name":"bug"}]`, "", 0
 		}
 		return "", "", 0
@@ -430,7 +430,7 @@ func TestMissingLabelIsNotFound(t *testing.T) {
 		"AddLabels":    gh.AddLabels(ctx, NumKey(1), []string{"nope"}, false),
 	} {
 		var e *Error
-		if !errors.As(err, &e) || e.Kind != KindNotFound || e.Kind.Exit() != 3 || !strings.Contains(e.Message, "label 'nope' does not exist") {
+		if !errors.As(err, &e) || e.Kind != KindNotFound || e.Kind.Exit() != 3 || e.Code != 1 || e.Message != "label 'nope' does not exist (issues.autoCreateLabel is off)" {
 			t.Errorf("%s: %#v", name, err)
 		}
 	}
@@ -445,6 +445,20 @@ func TestMissingLabelIsNotFound(t *testing.T) {
 	gl := newAdapter(t, "gitlab", &scripted{answer: func(string, []string) (string, string, int) { return "", "", 0 }})
 	if err := gl.AddLabels(ctx, NumKey(1), []string{"nope"}, false); err != nil {
 		t.Fatalf("gitlab: %v", err)
+	}
+}
+
+func TestGitHubEnsureLabelsListingError(t *testing.T) {
+	s := &scripted{answer: func(_ string, _ []string) (string, string, int) {
+		return "", "labels unavailable", 7
+	}}
+	err := newAdapter(t, "github", s).EnsureLabels(context.Background(), []string{"missing"}, true)
+	var e *Error
+	if !errors.As(err, &e) || e.Kind != KindFailed || e.Code != 7 || e.Message != "labels unavailable" {
+		t.Fatalf("listing failure was not returned: %#v", err)
+	}
+	if len(s.calls) != 1 {
+		t.Fatalf("failed listing must not create labels: %q", s.calls)
 	}
 }
 

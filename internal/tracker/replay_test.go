@@ -253,6 +253,10 @@ var pyNotFound = regexp.MustCompile(`(?i)not found|could not resolve|404`)
 // glab merges with auto-merge off, so a pipeline can't turn the merge into a
 // scheduled one that merges nothing.
 func divergeArgv(provider, op string, argv []string) []string {
+	if provider == "github" && len(argv) > 1 && argv[0] == "label" && argv[1] == "list" {
+		// EnsureLabels shares ListLabels' REST pagination (#4487).
+		return []string{"api", "repos/{owner}/{repo}/labels?per_page=100", "--paginate"}
+	}
 	if provider == "github" && op == "ensure_labels" && reflect.DeepEqual(argv, []string{"label", "create", "p1", "--force"}) {
 		// Registry labels now carry metadata at first use (#2136); the
 		// retired Python recording predates the registry.
