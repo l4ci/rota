@@ -77,22 +77,6 @@ func SaveCheckpoint(path string, at time.Time) error {
 	})
 }
 
-type verification struct {
-	Tier        string   `json:"tier"`
-	WallSeconds *float64 `json:"wallSeconds"`
-	Suites      []struct {
-		Command     string   `json:"command"`
-		WallSeconds *float64 `json:"wallSeconds"`
-		ExitCode    *int     `json:"exitCode"`
-	} `json:"suites"`
-}
-type event struct {
-	Kind   string          `json:"kind"`
-	TS     time.Time       `json:"ts"`
-	PR     string          `json:"pr"`
-	Detail json.RawMessage `json:"detail"`
-}
-
 // ReadTelemetry preserves unavailable evidence and rejects damaged measurements.
 // Thresholds count only observations newer than the last complete audit.
 func ReadTelemetry(root string, checkpoint Checkpoint, maxSeconds, prs int) Telemetry {
@@ -107,14 +91,11 @@ func ReadTelemetry(root string, checkpoint Checkpoint, maxSeconds, prs int) Tele
 		}
 		return by[name]
 	}
-	var events []event
+	var events []ledger.Entry
 	missing, err := readLines(ledger.Path(root), func(line []byte) error {
-		var e event
-		if err := json.Unmarshal(line, &e); err != nil {
+		e, err := ledger.DecodeEntry(line)
+		if err != nil {
 			return err
-		}
-		if e.Kind == "" || e.TS.IsZero() {
-			return fmt.Errorf("incomplete ledger event")
 		}
 		events = append(events, e)
 		return nil
@@ -133,11 +114,11 @@ func ReadTelemetry(root string, checkpoint Checkpoint, maxSeconds, prs int) Tele
 					firstMerge[e.PR] = e.TS
 				}
 			}
-			if e.Kind != "verification" {
+			if e.Kind != ledger.KindVerification {
 				continue
 			}
-			var v verification
-			if json.Unmarshal(e.Detail, &v) != nil || v.Tier == "" || v.WallSeconds == nil || *v.WallSeconds < 0 || len(v.Suites) == 0 {
+			v, err := e.Verification()
+			if err != nil || v.Tier == "" || v.WallSeconds == nil || *v.WallSeconds < 0 || len(v.Suites) == 0 {
 				valid = false
 				continue
 			}

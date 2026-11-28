@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -35,20 +36,8 @@ func (m *VerificationMetric) unavailable(reason string) {
 // suiteFailed reports whether any suite of a verification row exited non-zero.
 // A row whose suites cannot be read counts as not red: absent evidence is no failure.
 func suiteFailed(e Entry) bool {
-	if e.Detail == nil {
-		return false
-	}
-	list, _ := e.Detail.Get(keySuites)
-	suites, _ := list.([]any)
-	for _, s := range suites {
-		if o, ok := s.(*jsonx.Object); ok {
-			v, _ := o.Get("exitCode")
-			if n, ok := jsonx.Int(v); ok && n != 0 {
-				return true
-			}
-		}
-	}
-	return false
+	v, _ := e.Verification() // lenient: use whatever could be read
+	return slices.ContainsFunc(v.Suites, func(s VerificationSuite) bool { return s.ExitCode != nil && *s.ExitCode != 0 })
 }
 
 func verificationMetric(entries []Entry, round int) VerificationMetric {
@@ -68,8 +57,8 @@ func verificationMetric(entries []Entry, round int) VerificationMetric {
 				continue
 			}
 			runs++
-			if w, ok := e.detailFloat(keyWall); ok {
-				wall += w
+			if v, _ := e.Verification(); v.WallSeconds != nil {
+				wall += *v.WallSeconds
 			}
 			if suiteFailed(e) {
 				red++

@@ -167,13 +167,14 @@ func TestSummaryMetricEvidence(t *testing.T) {
 	})
 }
 
-func suite(exit int) any {
-	return jsonx.Obj("command", "bash test/gate.sh", "wallSeconds", 1.0, "exitCode", exit)
+func suite(exit int) []VerificationSuite {
+	wall := 1.0
+	return []VerificationSuite{{Command: "bash test/gate.sh", WallSeconds: &wall, ExitCode: &exit}}
 }
 
 func verif(min int, issue string, wall float64, exit int) Entry {
 	return Entry{TS: at(min), Round: 2, Kind: KindVerification, Issue: issue, Slot: "ben",
-		Detail: VerificationDetail("test.full", wall, []any{suite(exit)}, nil)}
+		Detail: VerificationDetail("test.full", wall, suite(exit), nil)}
 }
 
 func rework(min int, kind, issue string) Entry {
@@ -189,8 +190,8 @@ func TestVerificationMetricsCountRunsWallAndRed(t *testing.T) {
 	m := verifMetric(t, []Entry{
 		verif(1, "7", 100, 0),
 		verif(2, "8", 50.5, 1),
-		{TS: at(3), Round: 2, Kind: KindVerification, Detail: VerificationDetail("test.e2e", 9, []any{suite(1)}, nil)}, // not a full run
-		{TS: at(3), Round: 1, Kind: KindVerification, Issue: "9", Detail: VerificationDetail("test.full", 9, []any{suite(1)}, nil)},
+		{TS: at(3), Round: 2, Kind: KindVerification, Detail: VerificationDetail("test.e2e", 9, suite(1), nil)}, // not a full run
+		{TS: at(3), Round: 1, Kind: KindVerification, Issue: "9", Detail: VerificationDetail("test.full", 9, suite(1), nil)},
 	})
 	metricValue(t, m, "unavailable", nil)
 	metricValue(t, m, "runs", 2)
