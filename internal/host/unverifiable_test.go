@@ -25,6 +25,7 @@ func TestTmuxReadPaneTellsAGonePaneFromAnUnreadableOne(t *testing.T) {
 	for stderr, gone := range map[string]bool{
 		"can't find window: w1":                       true,
 		"can't find pane: %3":                         true,
+		"can't find session: rota":                    true,
 		"no server running on /tmp/tmux-1000/default": true,
 		"error connecting to /tmp/tmux-1000/default (No such file or directory)": true,
 		"capture-pane: out of memory":                                            false,
