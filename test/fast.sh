@@ -36,7 +36,8 @@ frozen=0
 
 # The one glob-to-check table: `glob|check`, one glob per row. check is `infra`,
 # `docs` or `section:<file>`. test/sections/179_fast_section_lints.sh asserts that
-# every script test/doclint.sh runs maps to `docs`.
+# every script test/doclint.sh runs maps to `docs` and every script test/gate.sh
+# runs maps to some check.
 FAST_PATH_MAP=(
   'internal/doctor/*|section:83_doctor.sh'
   'internal/host/*|section:51_herdr_dispatch.sh'
@@ -50,6 +51,11 @@ FAST_PATH_MAP=(
   'test/gate-*.py|infra'
   'test/gate_sandbox.py|infra'
   'test/gate-*.txt|infra'
+  'test/grep-gate.sh|infra'
+  'test/shard-weights.txt|infra'
+  'test/smoke.sh|infra'
+  'test/fixtures/rota-flaky.golden|infra'
+  'test/gofmt.sh|section:120_fast_mapping.sh'
   'internal/flakeledger/infrastructure-markers.txt|infra'
   'test/py-tests.*|infra'
   'test/*_test.py|infra'

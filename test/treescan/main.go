@@ -421,7 +421,7 @@ func sourcePath(args []ast.Expr) bool {
 			return true
 		}
 		value, err := strconv.Unquote(lit.Value)
-		if err == nil && (value == ".." || strings.Contains(value, "../") || strings.Contains(value, ".go") || strings.Contains(value, ".md") || value == "VERSION" || strings.HasPrefix(value, "hooks/") || strings.HasPrefix(value, ".github/")) {
+		if err == nil && (value == ".." || strings.Contains(value, "../") || strings.Contains(value, ".go") || strings.Contains(value, ".md") || value == "VERSION" || strings.HasPrefix(value, "hooks/") || strings.HasPrefix(value, "scripts/") || strings.HasPrefix(value, ".github/")) {
 			found = true
 		}
 		return true

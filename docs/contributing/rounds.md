@@ -86,6 +86,7 @@ A source-scanning test joins the tier by being discovered: adding one needs no r
 The discovery follows test helpers across files and finds tests that enumerate directories or
 parse source files from disk. It also recognizes external `grep`, `git grep` and `git ls-files`
 commands, and combines disk reads with repository-root paths reached through helpers.
+A test that runs or reads a path under `scripts/` counts as a scan too.
 Production helpers contribute direct disk reads; the check does not follow their application
 call graphs. The registry holds only `fixtures`: a discovered test that only inspects isolated
 fixtures carries an explicit reason there and stays out of the tier. A fixture entry for a
