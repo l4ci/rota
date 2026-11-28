@@ -31,7 +31,7 @@ rota skills update [--scope user|project] [--agent claude|codex|all] [--overwrit
 repo: none
 data: as `skills install`
 exit: 1 when no root in scope has a manifest (`roots` empty; hint `run: rota skills install`); 5 when a root's manifest is corrupt (it does not parse or records another schema; nothing is rewritten, `skills install` repairs it); otherwise as `skills install`
-note: refreshes only roots that already have a manifest. With no flags, it covers every root in both scopes for the current directory, so `rota skills update` after an upgrade refreshes whatever was installed. Each root keeps the mode its manifest records unless `--stub` or `--full` switches it; `--stub` with `--full` exits 1. It never creates a root.
+note: refreshes only roots that already have a manifest. With no flags, it covers every root in both scopes for the current directory, so `rota skills update` after an upgrade refreshes whatever was installed. Each root keeps the mode its manifest records unless `--stub` or `--full` switches it; `--stub` with `--full` exits 1. It never creates a root. The manifest and its mode are read under the root lock used for the file changes; a root uninstalled while update waits is skipped.
 note: in a git work tree with a `.rota/prompts.json`, data also carries `prompts`: [{"name": string, "status": "changed"|"removed", "revision": int}], one per saved section whose built-in default changed or was removed since its latest revision, and the text adds one line per section naming `rota prompts show`. The report rides on the exit-1 "no skills install found" result too, so a plugin-path project still sees it. It reads the store only: no revision is written and no agent file is activated (#2581).
 
 ### rota prompts list
@@ -109,7 +109,7 @@ rota skills uninstall [--scope user|project] [--agent claude|codex|all] [--overw
 repo: none
 data: {"roots": [{"root": string, "agent": string, "scope": string, "removed": []string, "kept": []string}], "changed": bool}
 exit: 4 when an `edited` path was kept (`blockedBy: "edited"`); the manifest then keeps only the kept paths; 5 when a root's manifest is corrupt (it does not parse or records another schema; nothing is removed, `skills install` repairs it)
-note: removes manifest paths whose hash matches, then the empty directories, then the manifest. Unmanaged paths are never removed, even with `--overwrite`. A root with no manifest is skipped silently.
+note: removes manifest paths whose hash matches, then the empty directories, then the manifest. Unmanaged paths are never removed, even with `--overwrite`. A root with no manifest is skipped silently. The manifest is read under the root lock, so another uninstall removing it while this call waits is also a successful skip.
 
 ### rota skills status
 rota skills status [--scope user|project] [--agent claude|codex|all]
