@@ -85,6 +85,8 @@ By default each `SKILL.md` is a stub: its frontmatter plus a short body that tel
 
 The skills are copies, not symlinks, and `install` writes a `.rota-manifest.json` listing what it put there. A file you edited is kept and reported unless you pass `--overwrite`. A project-scope install can be committed so collaborators get the same skills. `rota-decide` and `rota-release` are manual-only: they carry `disable-model-invocation: true` for Claude Code and an `agents/openai.yaml` (`allow_implicit_invocation: false`) for Codex, so only you start them, by typing `/rota-decide` or `$rota-decide`.
 
+When `install`, `update` or `uninstall` keeps edited files, its retry hint retains your scope, agent, `--current-account` selection and any `--stub` or `--full` mode, then adds `--overwrite`. Run the hint from the same directory and account environment as the original command.
+
 Common route: `npx skills add l4ci/rota` installs the skills with the [`skills` CLI](https://skills.sh), for Claude Code, Codex and other agents, and lists rota on [skills.sh](https://skills.sh/l4ci/rota). The CLI sends anonymous install telemetry. It writes no `.rota-manifest.json`, so `rota skills status` and `rota skills update` do not track those copies. You still need the `rota` binary on your `PATH`.
 
 `rota skills status` compares the installed skills with the binary. For Codex, see [skills in Codex](../usage/codex-skills.md) and, to run Codex as a round worker, [Codex workers](../usage/codex-workers.md).
@@ -177,6 +179,8 @@ rota migrate hv --apply    # makes the changes
 ```
 
 It moves `.hv/` to `.rota/`, rewrites the `.gitignore` entries, the managed blocks in `AGENTS.md` and `CLAUDE.md`, and the config key that stamps the version. It also replaces the installed `/hv-*` skills with `/rota-*`; pass `--skip-skills` to leave your skills installs alone. Commit the result like any other change.
+
+If edited or unmanaged files block a skills reinstall, the migration lists it for manual review with a retry command naming that root's scope and agent.
 
 ## Next
 
