@@ -20,8 +20,8 @@ func decisionsCommands() *Command {
 		{Name: "supersede", Fence: fenceRefused, Summary: "replace an active decision", Verb: decSupersede},
 		{Name: "add", Fence: fenceRefused, Summary: "add a canonical decision entry", Verb: decAdd},
 		{Name: "query", Fence: fenceAllowed, Summary: "print topic sections", Verb: noFlags(decQuery)},
-		{Name: "topics", Fence: fenceAllowed, Summary: "list topic headings with bullet counts", Verb: noFlags(decTopics)},
-		{Name: "stats", Fence: fenceAllowed, Summary: "bullet count and size per topic", Verb: noFlags(decStats), View: decisionsView},
+		{Name: "topics", Fence: fenceAllowed, Summary: "list topic headings with decision counts", Verb: noFlags(decTopics)},
+		{Name: "stats", Fence: fenceAllowed, Summary: "decision count and size per topic", Verb: noFlags(decStats), View: decisionsView},
 	}}
 }
 
@@ -37,7 +37,7 @@ func decStats(c *Ctx, args []string) (Result, error) {
 	if err != nil {
 		return knFail(err)
 	}
-	return statsResult(stats), nil
+	return statsResult(stats, "decisions"), nil
 }
 
 func decTopics(c *Ctx, args []string) (Result, error) {
@@ -52,7 +52,7 @@ func decTopics(c *Ctx, args []string) (Result, error) {
 	if err != nil {
 		return knFail(err)
 	}
-	return topicsResult(stats), nil
+	return topicsResult(stats, "decisions"), nil
 }
 
 func decQuery(c *Ctx, args []string) (Result, error) {

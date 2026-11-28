@@ -13,7 +13,7 @@ func TestTopicStatsCountsSharedFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := topicStats("## Topic\n\n" + string(b))
-	if len(st) != 1 || st[0].Bullets != 3 {
+	if len(st) != 1 || st[0].Count != 3 {
 		t.Fatalf("topicStats = %+v, want one topic with 3 bullets", st)
 	}
 }

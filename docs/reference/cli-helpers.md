@@ -216,8 +216,8 @@ exit codes and repo scope: [verb contract](../contributing/contract/README.md).
 | Usage | What it does |
 |---|---|
 | `rota decisions query <topic>…` | print topic sections |
-| `rota decisions topics` | list topic headings with bullet counts |
-| `rota decisions stats` | bullet count and size per topic |
+| `rota decisions topics` | list topic headings with decision counts |
+| `rota decisions stats` | decision count and size per topic |
 
 All writes target the umbrella `.rota/DECISIONS.md`, reject `--repo`, and refresh the decisions index. The body file for `add` / `supersede` holds the rule, `*Why.*`, `**Forbids.**` and `**Permits.**` in order; inline text and bullet lists are accepted. Existing optional paths comments are preserved. For `amend`, supply only the selected part's contents, without its marker.
 

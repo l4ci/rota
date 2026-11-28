@@ -20,7 +20,9 @@ case "$OUT" in *"Git two"*) ;; *) fail "decisions query should match partially: 
 
 WANT=$'Build & Tooling: Smoke testing: 1 bullets\nBuild & Tooling: Git: 2 bullets\nBuild: 1 bullets'
 [ "$(tpr knowledge topics)" = "$WANT" ] || fail "knowledge topics text wrong: $(tpr knowledge topics)"
-[ "$(tpr decisions topics)" = "$WANT" ] || fail "decisions topics text wrong"
+# DECISIONS.md counts "### " entries, so the copied bullet lists hold none.
+DWANT=$'Build & Tooling: Smoke testing: 0 decisions\nBuild & Tooling: Git: 0 decisions\nBuild: 0 decisions'
+[ "$(tpr decisions topics)" = "$DWANT" ] || fail "decisions topics text wrong: $(tpr decisions topics)"
 OUT=$(tpr --json knowledge topics)
 [ "$(echo "$OUT" | jget 'data.topics[1].bullets')" = "2" ] || fail "knowledge topics --json wrong: $OUT"
 OUT=$(tpr --json decisions topics)
