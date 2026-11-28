@@ -53,7 +53,7 @@ func (o *orca) Kill(ctx context.Context, slot, handle string) error {
 		gone: func() presence {
 			ts, e := o.terminals(ctx)
 			if e != nil {
-				return presentYes
+				return presentUnknown
 			}
 			for _, t := range ts {
 				if t.ID == h.ID && !t.Exited {
@@ -79,6 +79,9 @@ func (o *orca) Kill(ctx context.Context, slot, handle string) error {
 		detail := ""
 		if len(unknown) > 0 {
 			detail = fmt.Sprintf("; no recorded start time (legacy or unreadable at observation):%s; inspect these processes before retrying cleanup", pidList(unknown))
+		}
+		if out.unknown {
+			return fmt.Errorf("orca close could not be verified%s; terminal list query failed after the close%s", pidSuffix(out.alive), detail)
 		}
 		return fmt.Errorf("orca close unproven; surviving processes:%s%s", pidList(out.alive), detail)
 	}

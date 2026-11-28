@@ -8,7 +8,8 @@ import "github.com/l4ci/rota/internal/blockedby"
 // whether a refused target waits for a person, whether a tick holds it at the
 // PR head, and whether an automatic follow-up routes it to a worker.
 type VerdictMeaning struct {
-	// Success: the gate or train passed (fresh under CheckOnly, pass).
+	// Success: nothing is wrong (fresh, pass, already-merged, a train's plan).
+	// Not the same as landed: see GateResult.Landed.
 	Success bool
 	// Refusal: the CLI exits 4 instead of 1 with nothing landed.
 	Refusal bool

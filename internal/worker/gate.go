@@ -398,7 +398,7 @@ func (e Env) Gate(ctx context.Context, root string, o GateOpts) (landing.GateRes
 		err = nil
 	}
 	res.Round = o.Round
-	if rec != nil && err == nil && (res.Verdict == landing.GatePass || res.Verdict == landing.GateAlreadyMerged) {
+	if rec != nil && err == nil && res.OnBase() {
 		res.Notes = append(res.Notes, e.restackDependents(ctx, root, *rec)...)
 	}
 	return res, err

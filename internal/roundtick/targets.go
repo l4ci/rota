@@ -18,9 +18,11 @@ type TrainRun = postgate.TrainRun
 // gateOutcome interprets a gate run for one target. An empty Verdict on a
 // failure reads as "gate-error".
 type gateOutcome struct {
-	Landed  bool
-	Verdict string
-	Detail  string
+	Landed bool
+	// AlreadyMerged: the PR was on the base before this run.
+	AlreadyMerged bool
+	Verdict       string
+	Detail        string
 }
 
 // trainOutcome interprets a train run. Landed names the members that merged,
@@ -70,6 +72,9 @@ func (e Env) gateTarget(ctx context.Context, target, base string) gateOutcome {
 		}
 		if run.Result.OK() {
 			return gateOutcome{Landed: true}
+		}
+		if run.Result.Succeeded() {
+			return gateOutcome{AlreadyMerged: true}
 		}
 		return gateOutcome{Verdict: run.Result.Verdict, Detail: strutil.FirstLine(run.Result.Err)}
 	}

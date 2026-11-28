@@ -1,7 +1,10 @@
 package worker
 
 import (
+	"context"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/tracker"
 	"os"
 	"path/filepath"
 	"slices"
@@ -329,6 +332,49 @@ func TestWorkerGateIntegrationReplaysUnsettledCleanup(t *testing.T) {
 	res, err = w.landPR9()
 	if err != nil || len(res.IntegrationMembers) != 0 {
 		t.Fatalf("a settled landing replays nothing: %+v %v", res, err)
+	}
+}
+
+// fakeMergeSpy is mergeSpy keeping the fake forge's issue reads.
+type fakeMergeSpy struct {
+	*fakeForge
+	merged *bool
+}
+
+func (s fakeMergeSpy) PRRequestMerge(ctx context.Context, pr int, o tracker.MergeOpts) error {
+	err := s.fakeForge.PRRequestMerge(ctx, pr, o)
+	*s.merged = err == nil
+	return err
+}
+
+// merged-remotely put the integration PR on the base: the record is landed and
+// the member issues are named, as on a pass (#4443).
+func TestWorkerGateIntegrationMergedRemotelyLands(t *testing.T) {
+	w := integrationWorld(t)
+	integrationPR(t, w)
+	merged := false
+	e := w.env(false)
+	forge := e.Forge
+	e.Forge = func(provider, dir string, s tracker.Settings) (Forge, error) {
+		f, err := forge(provider, dir, s)
+		return fakeMergeSpy{f.(*fakeForge), &merged}, err
+	}
+	e.Git = func(ctx context.Context, dir string, args ...string) (git.Result, error) {
+		if merged && len(args) > 0 && args[0] == "fetch" {
+			return git.Result{ExitCode: 128, Stderr: "fatal: unable to access the remote\n"}, nil
+		}
+		return git.Exec(ctx, dir, args...)
+	}
+	res, err := e.Gate(bg, w.dir, GateOpts{Slot: "9", Base: "main"})
+	if err != nil || res.Verdict != landing.GateMergedRemotely || !res.Changed {
+		t.Fatalf("landing: %+v %v", res, err)
+	}
+	if !slices.Equal(res.IntegrationMembers, []string{"5", "6"}) {
+		t.Errorf("member issues: %v", res.IntegrationMembers)
+	}
+	reg, _ := LoadRegistry(w.dir)
+	if rec, _ := reg.IntegrationByBranch(intBranch); !rec.Landed {
+		t.Errorf("record not landed: %+v", rec)
 	}
 }
 
