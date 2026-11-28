@@ -75,6 +75,7 @@ func TestLabelGitHub(t *testing.T) {
 	withNew := reply{out: `{"labels": [{"name": "have"}, {"name": "new"}, {"name": "x"}]}`}
 	without := reply{out: `{"labels": []}`}
 	rb := "api repos/{owner}/{repo}/issues/3"
+	labelList := "api repos/{owner}/{repo}/labels?per_page=100"
 	cases := []struct {
 		name        string
 		add         bool
@@ -86,14 +87,14 @@ func TestLabelGitHub(t *testing.T) {
 		wantCalls   []string
 		noCalls     []string
 	}{
-		{"add present", true, "have", true, map[string]reply{"issue view": view, "label list": known, rb: view}, false, false, []string{"gh api -X POST repos/{owner}/{repo}/issues/3/labels"}, nil},
-		{"add new", true, "new", true, map[string]reply{"issue view": view, "label list": known, rb: withNew}, true, false, []string{"gh api -X POST repos/{owner}/{repo}/issues/3/labels"}, nil},
+		{"add present", true, "have", true, map[string]reply{"issue view": view, labelList: known, rb: view}, false, false, []string{"gh api -X POST repos/{owner}/{repo}/issues/3/labels"}, nil},
+		{"add new", true, "new", true, map[string]reply{"issue view": view, labelList: known, rb: withNew}, true, false, []string{"gh api -X POST repos/{owner}/{repo}/issues/3/labels"}, nil},
 		{"remove present", false, "have", true, map[string]reply{"issue view": view, rb: without}, true, false, []string{"gh api -X DELETE repos/{owner}/{repo}/issues/3/labels/have"}, nil},
 		{"remove absent", false, "gone", true, map[string]reply{"issue view": view, rb: view}, false, false, nil, nil},
-		{"unreadable issue", true, "x", true, map[string]reply{"issue view": {code: 1, err: "nope"}, "label list": reply{out: `[{"name": "x"}]`}, rb: withNew}, true, false, []string{"gh api -X POST repos/{owner}/{repo}/issues/3/labels"}, nil},
-		{"create the label", true, "new", true, map[string]reply{"issue view": view, "label list": none, rb: withNew}, true, false, []string{"gh label create new --force", "gh api -X POST repos/{owner}/{repo}/issues/3/labels"}, nil},
-		{"no creation allowed", true, "new", false, map[string]reply{"issue view": view, "label list": none}, false, true, nil, []string{"gh label create", "gh api -X POST"}},
-		{"other failure", true, "new", true, map[string]reply{"issue view": view, "label list": known, "api -X POST": {code: 1, err: "server exploded"}}, false, true, nil, nil},
+		{"unreadable issue", true, "x", true, map[string]reply{"issue view": {code: 1, err: "nope"}, labelList: reply{out: `[{"name": "x"}]`}, rb: withNew}, true, false, []string{"gh api -X POST repos/{owner}/{repo}/issues/3/labels"}, nil},
+		{"create the label", true, "new", true, map[string]reply{"issue view": view, labelList: none, rb: withNew}, true, false, []string{"gh label create new --force", "gh api -X POST repos/{owner}/{repo}/issues/3/labels"}, nil},
+		{"no creation allowed", true, "new", false, map[string]reply{"issue view": view, labelList: none}, false, true, nil, []string{"gh label create", "gh api -X POST"}},
+		{"other failure", true, "new", true, map[string]reply{"issue view": view, labelList: known, "api -X POST": {code: 1, err: "server exploded"}}, false, true, nil, nil},
 	}
 	for _, c := range cases {
 		f := &forge{origin: gh, reply: c.replies}
@@ -526,9 +527,9 @@ func TestSourceWinsOverOrigin(t *testing.T) {
 		{"github", gl, "gh"},
 	} {
 		f := &forge{origin: c.origin, reply: map[string]reply{
-			"issue view": {out: `{"labels": [{"name": "x"}], "state": "open"}`},
-			"api":        {out: `{"labels": [{"name": "x"}], "state": "open"}`},
-			"label list": {out: `[{"name": "x"}]`},
+			"issue view":                                   {out: `{"labels": [{"name": "x"}], "state": "open"}`},
+			"api repos/{owner}/{repo}/issues/3":            {out: `{"labels": [{"name": "x"}], "state": "open"}`},
+			"api repos/{owner}/{repo}/labels?per_page=100": {out: `[{"name": "x"}]`},
 		}}
 		env := f.env(t)
 		cfg, err := jsonx.Decode([]byte(`{"issues":{"source":"` + c.source + `"}}`))
