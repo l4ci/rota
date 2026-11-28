@@ -144,7 +144,8 @@ func ParseGateConfig(cfg any) GateConfig {
 	c.lenses, c.lensesErr = config.LensesOf(cfg)
 	c.change, c.changeErr = config.ChangePolicyOf(cfg)
 	c.isolate, c.isolateErr = config.Bool(cfg, "test.isolate")
-	c.slots, c.slotsErr = config.Int(cfg, "test.slots", 1, 64)
+	minSlots, maxSlots := config.Bounds("test.slots")
+	c.slots, c.slotsErr = config.Int(cfg, "test.slots", minSlots, maxSlots)
 	return c
 }
 
