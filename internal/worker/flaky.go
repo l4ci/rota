@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/flakeledger"
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/testledger"
 )
 
@@ -32,11 +33,12 @@ func (e Env) runGateVerify(ctx context.Context, cmds []string, dir string, led t
 	e = e.WithDefaults()
 	now := e.Now()
 	var flakes []flakeledger.Entry
-	var suites []VerificationSuite
+	var suites []ledger.VerificationSuite
 	shell := func(ctx context.Context, dir, cmd string) (out string, code int) {
 		started := e.Now()
 		defer func() {
-			suites = append(suites, VerificationSuite{Command: cmd, WallSeconds: max(0, e.Now().Sub(started).Seconds()), ExitCode: code})
+			wall, exit := max(0, e.Now().Sub(started).Seconds()), code
+			suites = append(suites, ledger.VerificationSuite{Command: cmd, WallSeconds: &wall, ExitCode: &exit})
 		}()
 		tree := e.cleanVerifyTree(ctx, dir)
 		out, code = e.Shell(ctx, dir, cmd)
