@@ -10,15 +10,9 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/flakeledger"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/testledger"
 )
-
-// VerificationSuite measures one configured command, including any retry.
-type VerificationSuite struct {
-	Command     string  `json:"command"`
-	WallSeconds float64 `json:"wallSeconds"`
-	ExitCode    int     `json:"exitCode"`
-}
 
 // VerifyResult is one verification run. Callers phrase the verdict; the runner
 // owns execution, measurements and logs.
@@ -26,7 +20,7 @@ type VerifyResult struct {
 	// WallSeconds and Suites exist only for measured local gate/train runs.
 	// A nil duration means unknown (CI, cache or no command), never zero.
 	WallSeconds *float64
-	Suites      []VerificationSuite
+	Suites      []ledger.VerificationSuite
 	Flaky       []flakeledger.Entry // assertion failures recovered on one sequential retry
 	NoCommands  bool                // test.full is empty: nothing was run
 	Verified    []string            // commands that passed
