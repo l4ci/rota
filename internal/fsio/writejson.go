@@ -55,16 +55,27 @@ func UpdateJSON(path string, def any, mutate func(any) (any, error)) error {
 // from def and overwrite it. A missing file still starts from def. The write
 // is re-read before it counts as done.
 func UpdateJSONStrict(path string, def any, mutate func(any) (any, error)) error {
+	return updateStrict(path, def, false, mutate)
+}
+
+// UpdateJSONStrictBlank is UpdateJSONStrict, except that a blank file also
+// starts from def: it holds nothing to lose.
+func UpdateJSONStrictBlank(path string, def any, mutate func(any) (any, error)) error {
+	return updateStrict(path, def, true, mutate)
+}
+
+// CheckJSONStrictBlank is the error UpdateJSONStrictBlank would refuse path
+// with before mutating, for a verb that writes something else first.
+func CheckJSONStrictBlank(path string) error {
+	_, err := readStrict(path, nil, true)
+	return err
+}
+
+func updateStrict(path string, def any, blank bool, mutate func(any) (any, error)) error {
 	return Locked(path, LockTimeout, func() error {
-		cur := def
-		raw, err := os.ReadFile(path)
-		switch {
-		case err == nil:
-			if cur, err = jsonx.Decode(raw); err != nil {
-				return fmt.Errorf("%w: %s does not parse (%v); fix or remove it, rota will not overwrite it", ErrUnreadable, path, err)
-			}
-		case !errors.Is(err, os.ErrNotExist):
-			return fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
+		cur, err := readStrict(path, def, blank)
+		if err != nil {
+			return err
 		}
 		v, err := mutate(cur)
 		if err != nil {
@@ -72,6 +83,25 @@ func UpdateJSONStrict(path string, def any, mutate func(any) (any, error)) error
 		}
 		return writeJSONVerified(path, v)
 	})
+}
+
+// readStrict decodes path: def when it is missing (or blank, when blank says
+// so), ErrUnreadable when it cannot be read or does not parse.
+func readStrict(path string, def any, blank bool) (any, error) {
+	raw, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return def, nil
+	case err != nil:
+		return nil, fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
+	case blank && len(bytes.TrimSpace(raw)) == 0:
+		return def, nil
+	}
+	v, err := jsonx.Decode(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s does not parse (%v); fix or remove it, rota will not overwrite it", ErrUnreadable, path, err)
+	}
+	return v, nil
 }
 
 // updateJSON is UpdateJSON with an explicit lock budget, so a test can give a

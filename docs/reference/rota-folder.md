@@ -93,6 +93,8 @@ A managed `## Project Map` block in `CLAUDE.md` surfaces the summary so the mode
 
 You should not need to edit this by hand. Deleting items from `BACKLOG.md` leaves the counters correct; IDs are never reused.
 
+If the file does not parse (for example, merge conflict markers), every verb that would write it exits 5 naming the file and leaves it as it is. Resolve the conflict and run the verb again. A missing or blank file starts from zero. The debug counter session files under `.rota/debug/` follow the same rule.
+
 ## config.json: settings
 
 `config.json` stores project-level preferences: model, isolation, merge handling, the ship/learn/refactor gates and the autonomy level. See [../usage/configuration.md](../usage/configuration.md) for the options and `rota config set`.
