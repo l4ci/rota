@@ -185,6 +185,7 @@ func TestNextIDMatchesPython(t *testing.T) {
 		{backlog, "", str(`{"since_refactor": {"bugs": 2}, "bugs": 5}`), []string{"bugs", "milestones"}},
 		{backlog, "", str(`{"bugs": 99}`), []string{"bugs", "bugs"}},
 		{backlog, "", str("{\n  \"bugs\": 1,\n  \"x\": [1, 2]\n}\n"), []string{"features", "bugs"}},
+		// Unlike Python, an unparseable file is refused and left alone (#4440).
 		{backlog, "", str(`not json`), []string{"bugs"}},
 		{backlog, "", str(`[1, 2]`), []string{"bugs"}},
 		{backlog, "", str(`{"bugs": "7"}`), []string{"bugs"}},

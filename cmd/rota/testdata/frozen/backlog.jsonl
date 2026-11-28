@@ -134,7 +134,7 @@
 {"name":"refactor-age/umbrella-repo-registered","steps":[{"exit":0,"env":{"data":{"bugs":2,"features":1},"ok":true}}]}
 {"name":"refactor-age/works-under-issues-config","steps":[{"exit":0,"env":{"data":{"bugs":2,"features":1},"ok":true}}]}
 {"name":"refactor-reset/already-zero","steps":[{"exit":0,"env":{"data":{"changed":false},"ok":true},"tree":{".rota/counters.json":"72528e3506626cf0"}}]}
-{"name":"refactor-reset/corrupt-counters-replaced","steps":[{"exit":0,"env":{"data":{"changed":false},"ok":true},"tree":{".rota/counters.json":"340d2da84fd53d52"}}]}
+{"name":"refactor-reset/corrupt-counters-refused","steps":[{"exit":5,"env":{"error":{"code":"unavailable","exit":5,"message":"state file unreadable: <T>/.rota/counters.json does not parse (invalid character 'o'); fix or remove it, rota will not overwrite it"},"ok":false}}]}
 {"name":"refactor-reset/key-order-kept-and-extra-inner-keys-dropped","steps":[{"exit":0,"env":{"data":{"changed":true},"ok":true},"tree":{".rota/counters.json":"1d40107aa84453e7"}}]}
 {"name":"refactor-reset/no-counters-file-is-created","steps":[{"exit":0,"env":{"data":{"changed":false},"ok":true},"tree":{".rota/counters.json":"340d2da84fd53d52"}}]}
 {"name":"refactor-reset/no-since-refactor-key-appended-last","steps":[{"exit":0,"env":{"data":{"changed":false},"ok":true},"tree":{".rota/counters.json":"926ef1ac657bd205"}}]}
