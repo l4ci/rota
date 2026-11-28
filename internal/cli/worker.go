@@ -1015,7 +1015,7 @@ func workerGate(fs *flag.FlagSet) RunFunc {
 		ok := false
 		defer func() { st.Finish(ok) }()
 		run := runGate(c, root, gateRunOpts{Slot: slot, Base: *base, CheckOnly: *check, NoVerify: *noVerify, Prune: *prune, FinalSlice: *final, Confirm: conf, Approval: req})
-		ok = run.Err == nil && !run.Refused && run.Result.OK()
+		ok = run.Err == nil && !run.Refused && run.Result.Succeeded()
 		r, err := run.Result, run.Err
 		if run.Refused {
 			return verdictRefusal(r.Verdict, r.Refusal, err, r.Err, r.Hint, gateData(r))
@@ -1035,17 +1035,16 @@ func workerGate(fs *flag.FlagSet) RunFunc {
 				fmt.Fprintln(c.Stderr, "BOUNCE-COUNT "+slot+" — "+run.BookErr.Error())
 			}
 		}
-		if !*check && (r.OK() || r.Verdict == landing.GateAlreadyMerged) && len(r.IntegrationMembers) > 0 { // landed now, or before a retry (#3096)
+		if !*check && r.OnBase() && len(r.IntegrationMembers) > 0 { // landed now, or before a retry (#3096)
 			parkIntegrationMembers(c, root, r.PR, run.BookErr == nil)
 		}
-		if r.Verdict == landing.GateAlreadyMerged {
-			res.Text = r.Err
-			return res, nil
-		}
-		if r.OK() {
-			if r.Verdict == landing.GateFresh {
+		if r.Succeeded() {
+			switch r.Verdict {
+			case landing.GateAlreadyMerged:
+				res.Text = r.Err
+			case landing.GateFresh:
 				res.Text = fmt.Sprintf("fresh: %s %s", slot, r.Branch)
-			} else {
+			default:
 				res.Text = fmt.Sprintf("pass: %s %s -> %s (%s)", slot, r.Branch, r.Base, r.SHA)
 				if !*check {
 					hintHarvest(c, root, append([]string{r.Issue}, r.IntegrationMembers...))

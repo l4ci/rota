@@ -695,6 +695,9 @@ func (e Env) gate(ctx context.Context, target, base string) Merged {
 	if g.Landed {
 		return Merged{Target: target, Landed: true, Detail: "into " + base}
 	}
+	if g.AlreadyMerged {
+		return Merged{Target: target, AlreadyMerged: true} // silent, as in a train
+	}
 	v := g.Verdict
 	if v == "" {
 		v = "gate-error"
