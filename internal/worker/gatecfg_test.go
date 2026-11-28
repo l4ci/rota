@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/roundcfg"
 )
 
@@ -112,5 +113,16 @@ func TestGateConfigLabels(t *testing.T) {
 		if got.InProgressLabel != tc.inProgress || got.SupportLabel != tc.support {
 			t.Errorf("%s: labels = %q, %q; want %q, %q", tc.cfg, got.InProgressLabel, got.SupportLabel, tc.inProgress, tc.support)
 		}
+	}
+}
+
+// The gate reads the test.slots bound from the schema row, not a copy of it.
+func TestParseGateConfigTestSlotsBoundIsTheSchemas(t *testing.T) {
+	k, _ := config.SchemaKey("test.slots")
+	old := *k.Max
+	*k.Max = 2
+	t.Cleanup(func() { *k.Max = old })
+	if n, err := ParseGateConfig(parseCfg(`{"test":{"slots":3}}`)).TestSlots(); err == nil {
+		t.Errorf("test.slots 3 over a bound of 2 read as %d", n)
 	}
 }
