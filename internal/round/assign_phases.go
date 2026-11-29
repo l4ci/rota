@@ -281,7 +281,9 @@ func (e Env) readinessFor(ctx context.Context, root string, be Board, o AssignOp
 				return r, err
 			}
 			for _, h := range held.of(be, items[id], openNums) {
-				r.Checks = append(r.Checks, h.Check)
+				if !o.AcceptNeedsHuman || !e.overridable(h.Name) {
+					r.Checks = append(r.Checks, h.Check)
+				}
 			}
 			return r, nil
 		},

@@ -441,8 +441,11 @@ A directory in an issue's `## Pointers` (`src/app/ui/`) matches every file below
 
 `assign` applies the same holds as `candidates`, to the lead and every bundle member, and refuses
 as `not ready`: the `needs-human` and `on-hold` labels (`candidates` leaves such issues out),
-`needs-info`, and a deferred finding whose source PR is still open. No `--accept-*` flag skips them.
-To give a worker a `needs-human` issue, use `rota round transfer <issue> --to <slot>`.
+`needs-info`, and a deferred finding whose source PR is still open.
+
+`--accept-needs-human` overrides `needs-human`, `needs-info` and the open source PR for that one call.
+It leaves the labels as they are and does not release `on-hold`. To take a `needs-human` issue back
+for good, use `rota round transfer <issue> --to <slot>`, which also removes the label.
 
 ```sh
 rota round assign 59 --check-only             # readiness only; exit 1 when not ready

@@ -22,11 +22,12 @@ func TestHoldsAgreeBetweenCandidatesAndAssign(t *testing.T) {
 		hold, release func(*moveFx)
 		hidden        bool   // candidates leaves the item out
 		reason        string // part of the assign refusal
+		final         bool   // --accept-needs-human does not release it
 	}{
 		{name: "needs-human", hold: label("needs-human"), release: unlabel, hidden: true,
 			reason: "rota round transfer 13 --to <slot>"},
 		{name: "on-hold", hold: label("waiting-for-vendor"), release: unlabel, hidden: true,
-			reason: "a person must remove waiting-for-vendor"},
+			reason: "a person must remove waiting-for-vendor", final: true},
 		{name: "needs-info", hold: label(NeedsInfoLabel), release: unlabel,
 			reason: "triage found it unclear, so it waits for the reporter"},
 		{name: "deferred PR",
@@ -46,7 +47,6 @@ func TestHoldsAgreeBetweenCandidatesAndAssign(t *testing.T) {
 				o := AssignOpts{ID: "13", Agent: "dana", AcceptOverlap: true, SettledAnswers: "approved"}
 				if bundle {
 					f.be.add("15", "Ready lead", "M01", false, "## Acceptance\n- [ ] works\n\n## Touches\n- internal/cli/round.go\n")
-					f.be.items["15"].Number = 15
 					o.ID, o.Bundle = "15", []string{"13"}
 				}
 				candidate := func() *Candidate {
@@ -84,6 +84,14 @@ func TestHoldsAgreeBetweenCandidatesAndAssign(t *testing.T) {
 				}
 				if f.be.claims["13"] != "" || len(f.host.spawned) != spawned {
 					t.Fatal("hold refusal mutated claims or dispatched")
+				}
+				if hinted := strings.Contains(err.Error(), "--accept-needs-human"); hinted == tc.final {
+					t.Fatalf("override hint shown=%v: %v", hinted, err)
+				}
+				override := check
+				override.AcceptNeedsHuman = true
+				if res, err := f.env.Assign(bg, f.root, f.be, override); err != nil || res.Ready() == tc.final {
+					t.Fatalf("override: ready=%v, %v", res.Ready(), err)
 				}
 
 				tc.release(f)

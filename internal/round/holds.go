@@ -8,6 +8,9 @@ import (
 	"github.com/l4ci/rota/internal/tracker"
 )
 
+// deferredCheck names the deferred-PR hold in assign's check list.
+const deferredCheck = "deferred finding"
+
 // The holds keep an otherwise ready item back: a label a person or triage put
 // on it, or the open PR a deferred finding was filed from. This is the one
 // spelling of them; candidates and assign both read it.
@@ -52,9 +55,31 @@ func (h holds) of(be backlog.Backend, it backlog.Item, open map[int]bool) []hold
 		out = append(out, hold{Check: Check{Name: NeedsInfoLabel, Detail: []string{"labelled " + NeedsInfoLabel + ": triage found it unclear, so it waits for the reporter"}}})
 	}
 	if n := deferredDependency(be, it, open); n != 0 {
-		out = append(out, hold{pr: n, Check: Check{Name: "deferred finding", Detail: []string{dependsOnPRText(n)}}})
+		out = append(out, hold{pr: n, Check: Check{Name: deferredCheck, Detail: []string{dependsOnPRText(n)}}})
 	}
 	return out
+}
+
+// overridable says whether --accept-needs-human releases the hold named
+// check: every hold but on-hold, which only a person lifts.
+func (e Env) overridable(check string) bool {
+	return check == e.NeedsHuman || check == NeedsInfoLabel || check == deferredCheck
+}
+
+// overrideHint is what a refusal adds when the flag would lift the holds r
+// failed on, "" when it failed on none of them or is also on hold.
+func (e Env) overrideHint(r Readiness) string {
+	hint := ""
+	for _, c := range r.Checks {
+		switch {
+		case c.OK:
+		case c.Name == e.OnHold:
+			return ""
+		case e.overridable(c.Name):
+			hint = "; --accept-needs-human assigns it anyway"
+		}
+	}
+	return hint
 }
 
 // dependsOnPRText is how candidates and assign word the deferred-PR hold.
