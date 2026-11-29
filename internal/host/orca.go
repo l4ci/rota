@@ -7,6 +7,7 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/shlex"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -264,19 +265,14 @@ func (o *orca) resolve(ctx context.Context, h orcaHandle) (orcaHandle, error) {
 	if e != nil {
 		return h, e
 	}
-	found := []orcaTerminal{}
-	for _, t := range ts {
-		if t.ID == h.ID {
-			found = append(found, t)
-		}
+	// terminals rejects duplicate handles, so there is at most one match.
+	i := slices.IndexFunc(ts, func(t orcaTerminal) bool { return t.ID == h.ID })
+	if i < 0 {
+		return h, fmt.Errorf("unverifiable Orca terminal: native handle matched 0 terminals")
 	}
-	if len(found) != 1 {
-		return h, fmt.Errorf("unverifiable Orca terminal: native handle matched %d terminals", len(found))
-	}
-	if found[0].Exited {
+	if ts[i].Exited {
 		return h, ErrPaneGone
 	}
-	h.ID = found[0].ID
 	return h, nil
 }
 
