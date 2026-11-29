@@ -20,7 +20,7 @@ Colors are six-digit RGB: blue for milestones and sizes, purple for routing and 
 | `released` | Work shipped in a release. | `0e8a16` | state | `issues.labels.released` | release | backlog; release | retained |
 | `not-planned` | Closed without a planned implementation. | `cfd3d7` | state | `issues.labels.notPlanned` | item complete; tracker close | backlog; tracker close reason | reopen or next state |
 | `blocked` | Work is blocked and remains open. | `b60205` | state | `issues.labels.blocked` | item complete --reason blocked | backlog | next state |
-| `needs-human` | Work is handed to the maintainer. | `b60205` | state | `issues.labels.needsHuman` | round transfer --to human | round candidates | return to worker queue |
+| `needs-human` | Work is handed to the maintainer. | `b60205` | state | `issues.labels.needsHuman` | round transfer --to human | round candidates; round assign | return to worker queue |
 | `on-hold` | Valid work waiting until a person releases the hold. | `d4c5f9` | state | `issues.labels.onHold` | maintainer; capture | round candidates; round assign; backlog; /rota-work | person removes label |
 | `milestone-tracker` | Tracking issue for a rota milestone. | `0052cc` | milestone | `issues.labels.milestoneTracker` | milestone create | milestone lookup; backlog filtering | retained |
 | `type:bug` | A defect to fix. | `d73a4a` | type | `issues.labels.types.bug` | item create; migrate | backlog type | type change |
@@ -52,6 +52,6 @@ Colors are six-digit RGB: blue for milestones and sizes, purple for routing and 
 | `review:none` | Cross-harness review routing or explicit opt-out. | `5319e7` | review |  | maintainer | review depth; merge gate | explicit routing change |
 | `partial-slice` | A PR may land one slice without closing this issue. | `fbca04` | round |  | maintainer | merge gate closing check | final slice or explicit removal |
 | `refactor` | Architecture review or refactoring work. | `c5def5` | round |  | round architecture; maintainer | round architecture candidates | retained |
-| `needs-info` | More information is needed before dispatch. | `fbca04` | round |  | maintainer | round candidates | information supplied |
+| `needs-info` | More information is needed before dispatch. | `fbca04` | round |  | maintainer | round candidates; round assign | information supplied |
 | `best-of:2` | Two independent attempts compete for one issue. | `fbca04` | round |  | maintainer | round assign; best-of merge gate | explicit removal |
 | `risk:high` | Require a cross-harness review for high-risk work. | `b60205` | review |  | maintainer | review.crossLabels | explicit removal |

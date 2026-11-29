@@ -439,6 +439,14 @@ A directory in an issue's `## Pointers` (`src/app/ui/`) matches every file below
 
 ## Assigning an issue
 
+`assign` applies the same holds as `candidates`, to the lead and every bundle member, and refuses
+as `not ready`: the `needs-human` and `on-hold` labels (`candidates` leaves such issues out),
+`needs-info`, and a deferred finding whose source PR is still open.
+
+`--accept-needs-human` overrides `needs-human`, `needs-info` and the open source PR for that one call.
+It leaves the labels as they are and does not release `on-hold`. To take a `needs-human` issue back
+for good, use `rota round transfer <issue> --to <slot>`, which also removes the label.
+
 ```sh
 rota round assign 59 --check-only             # readiness only; exit 1 when not ready
 rota round assign 59 --agent ben --settled-file settled.md --siblings 58,60,62 \
@@ -1445,7 +1453,8 @@ in `<!-- rota:handoff <slot>@<round> -->`.
 - **transfer to a slot** checks the pushed branch out in the receiver's worktree and
   dispatches it with a brief that names the handoff; the in-progress label stays on. **To
   `human`** labels the issue `needs-human` (`issues.labels.needsHuman`), claims nothing and
-  dispatches nothing; `candidates` skips it until the human clears the label.
+  dispatches nothing; `candidates` skips it and `assign` refuses it until the human clears the label.
+  `transfer <issue> --to <slot>` takes it back and removes the label.
 - **reclaim** works on a slot that is `dead` or `stalled` (no commit, edit or state change for
   `round.stallMinutes`, default 30, `0` is off). A healthy slot needs `--force`; a live pane is
   killed first, and with no host to ask it is refused as `live agent`. It does not reassign.

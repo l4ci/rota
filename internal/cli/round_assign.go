@@ -52,6 +52,7 @@ func roundAssign(fs *flag.FlagSet) RunFunc {
 	reclaimStale := fs.String("reclaim-stale", "", "reclaim this exact stale claim after maintainer approval")
 	acceptOpenPR := fs.Bool("accept-open-pr", false, "assign an issue an open PR already resolves, for a deliberate redo")
 	acceptCross := fs.Bool("accept-cross-milestone", false, "assign an issue that depends on, or shares a touch with, another active milestone")
+	acceptHuman := fs.Bool("accept-needs-human", false, "assign an item held as needs-human or needs-info, or a deferred finding whose source PR is open")
 	bundle := fs.String("bundle", "", "member issues handed to the same slot beside the lead, comma-separated: one branch, one PR that closes them all (at most round.bundleMax)")
 	acceptBatch := fs.Bool("accept-batch", false, "assign past a full round.batch for this one call")
 	return holderPIDFlag(fs, "orchestrator pid, when its ancestry cannot be read", func(c *Ctx, args []string) (Result, error) {
@@ -89,7 +90,8 @@ func roundAssign(fs *flag.FlagSet) RunFunc {
 		res, err := env.Assign(ctx, root, be, round.AssignOpts{
 			ID: id, Agent: *agent, SettledAnswers: settledAnswers, DecisionTopics: pystr.SplitCSV(*decisionTopics), Siblings: pystr.SplitCSV(*siblings), Bundle: bundleArg(*bundle),
 			ReclaimStale: *reclaimStale, CheckOnly: *checkOnly, AcceptOverlap: *accept, AcceptOpenPR: *acceptOpenPR, AcceptCrossMilestone: *acceptCross, AcceptBatch: *acceptBatch,
-			Tier: *tier, TierReason: *tierReason, Kind: *kind, Model: *model,
+			AcceptNeedsHuman: *acceptHuman,
+			Tier:             *tier, TierReason: *tierReason, Kind: *kind, Model: *model,
 		})
 		for _, w := range res.Warnings {
 			c.Warn("%s", w)

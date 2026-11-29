@@ -76,22 +76,33 @@ func (e Env) issuesOfPRs(prs []tracker.PR, skip string) map[tracker.IssueKey]tra
 // arrive for it, and holding forever would strand the item with no signal. It
 // turns ready for a worker, who can dispute it if the finding is moot.
 func deferredDependency(be backlog.Backend, it backlog.Item, open map[int]bool) int {
-	if len(open) == 0 || it.Fields.Related == "" {
+	if len(open) == 0 {
 		return 0
 	}
-	body, _, _ := be.Detail(it.ID)
-	if !verdict.IsDeferredFinding(body) {
-		return 0
-	}
-	refs := strings.FieldsFunc(it.Fields.Related, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
-	for _, ref := range refs {
-		num, ok := tracker.PRRefNumber(ref)
-		if !ok {
-			continue
-		}
-		if n, _ := strconv.Atoi(num); open[n] {
+	for _, n := range deferredSources(be, it) {
+		if open[n] {
 			return n
 		}
 	}
 	return 0
+}
+
+// deferredSources is the PRs a deferred finding's Related names, none for any
+// other item.
+func deferredSources(be backlog.Backend, it backlog.Item) []int {
+	if it.Fields.Related == "" {
+		return nil
+	}
+	body, _, _ := be.Detail(it.ID)
+	if !verdict.IsDeferredFinding(body) {
+		return nil
+	}
+	var out []int
+	for _, ref := range strings.FieldsFunc(it.Fields.Related, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		if num, ok := tracker.PRRefNumber(ref); ok {
+			n, _ := strconv.Atoi(num)
+			out = append(out, n)
+		}
+	}
+	return out
 }

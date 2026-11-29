@@ -80,6 +80,10 @@ type AssignOpts struct {
 	AcceptOpenPR bool
 	// AcceptCrossMilestone lets the maintainer assign an issue that depends on another active milestone.
 	AcceptCrossMilestone bool
+	// AcceptNeedsHuman is the orchestrator's override of the holds that wait on
+	// a person or on another PR: needs-human, needs-info and a deferred
+	// finding's open source PR. It does not release on-hold.
+	AcceptNeedsHuman bool
 	// AcceptBatch lets one assignment through a full round.batch.
 	AcceptBatch bool
 	// Bundle is --bundle: the member issues handed to the slot beside ID, the
@@ -516,6 +520,7 @@ func (e Env) planAssign(ctx context.Context, root string, be Board, o AssignOpts
 		return run, true, nil
 	}
 	if blk := readinessRefusal(r, memberReadiness); blk != nil {
+		blk.Msg += e.overrideHint(*blk.Readiness)
 		return run, false, blk
 	}
 
