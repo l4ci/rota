@@ -70,6 +70,8 @@ type Candidate struct {
 	// Prunable marks a worktree candidate git lists as prunable (its
 	// directory is gone); doctor counts those through Find.
 	Prunable bool
+	// Size is the bytes under a tmp or systmp candidate, 0 for other kinds.
+	Size int64
 }
 
 // Failure is one deletion that did not happen.

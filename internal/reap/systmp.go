@@ -88,7 +88,7 @@ func findSysTmp(_ context.Context, s *state) ([]Candidate, error) {
 	uses, usesErr := s.findUses()
 	var out []Candidate
 	for _, e := range ents {
-		out = append(out, Candidate{ID: KindSysTmp + ":" + e.name, Kind: KindSysTmp, Name: e.name, Path: e.path,
+		out = append(out, Candidate{ID: KindSysTmp + ":" + e.name, Kind: KindSysTmp, Name: e.name, Path: e.path, Size: e.size,
 			Reason: fmt.Sprintf("%s, last touched %s ago", strutil.HumanBytes(uint64(e.size)), HumanAge(time.Since(e.newest))),
 			Held:   s.heldTmp(e.path, e.newest, e.walkErr, uses, usesErr)})
 	}

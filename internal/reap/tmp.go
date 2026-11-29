@@ -207,7 +207,7 @@ func findTmp(_ context.Context, s *state) ([]Candidate, error) {
 	uses, usesErr := s.findUses()
 	var out []Candidate
 	for _, e := range ents {
-		out = append(out, Candidate{ID: KindTmp + ":" + e.Name, Kind: KindTmp, Name: e.Name, Path: e.Path,
+		out = append(out, Candidate{ID: KindTmp + ":" + e.Name, Kind: KindTmp, Name: e.Name, Path: e.Path, Size: e.Size,
 			Reason: fmt.Sprintf("%s, last touched %s ago", strutil.HumanBytes(uint64(e.Size)), HumanAge(time.Since(e.Newest))),
 			Held:   s.heldTmp(e.Path, e.Newest, e.WalkErr, uses, usesErr)})
 	}
