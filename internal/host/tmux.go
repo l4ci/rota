@@ -296,24 +296,24 @@ func (t *tmux) Status(ctx context.Context, slot, handle string) AgentStatus { re
 // a bare -t target would also take a prefix, so `w1` could be answered by
 // `w10`. Only a successful listing without the window, or tmux saying the
 // session or server does not exist, is presentGone; any other failure is
-// presentUnknown.
-func (t *tmux) windowPID(ctx context.Context, handle string) (int, presence) {
+// presentUnknown. The third result retains a failed query's diagnostic.
+func (t *tmux) windowPID(ctx context.Context, handle string) (int, presence, string) {
 	session, name, _ := strings.Cut(handle, ":")
 	r := t.tmux(ctx, "list-windows", "-t", tmuxTarget(session), "-F", "#{window_name} #{pane_pid}")
 	if r.ExitCode != 0 {
 		if strings.Contains(r.Stderr, "can't find session") || strings.Contains(r.Stderr, "no server running") {
-			return 0, presentGone
+			return 0, presentGone, ""
 		}
-		return 0, presentUnknown
+		return 0, presentUnknown, strings.TrimSpace(r.Stderr)
 	}
 	for _, line := range strings.Split(r.Stdout, "\n") {
 		f := strings.Fields(line)
 		if len(f) >= 2 && f[0] == name {
 			pid, _ := strconv.Atoi(f[1])
-			return pid, presentYes
+			return pid, presentYes, ""
 		}
 	}
-	return 0, presentGone
+	return 0, presentGone, ""
 }
 
 // Kill destroys the slot's window and proves it is gone: it records the pane
@@ -327,7 +327,17 @@ func (t *tmux) Kill(ctx context.Context, slot, handle string) error {
 		return nil
 	}
 	var pids []int
-	pid, before := t.windowPID(ctx, handle)
+	var missingSocket string
+	probe := func() (int, presence) {
+		pid, p, msg := t.windowPID(ctx, handle)
+		if strings.Contains(msg, "error connecting to ") && strings.Contains(msg, "(No such file or directory)") {
+			// A different TMUX_TMPDIR can hide a live server. Keep this
+			// unknown; retain tmux's socket path only for the refusal hint.
+			missingSocket = msg
+		}
+		return pid, p
+	}
+	pid, before := probe()
 	if pid != 0 {
 		pids = t.d.Tree(pid)
 	}
@@ -335,14 +345,18 @@ func (t *tmux) Kill(ctx context.Context, slot, handle string) error {
 		deps: &t.d, pids: pids, unverifiedBefore: before == presentUnknown,
 		close: func() error { t.tmux(ctx, "kill-window", "-t", tmuxTarget(handle)); return nil },
 		gone: func() presence {
-			_, p := t.windowPID(ctx, handle)
+			_, p := probe()
 			return p
 		},
 	})
 	if err != nil {
 		return err
 	}
-	return out.err(slot, "tmux", "window "+handle)
+	err = out.err(slot, "tmux", "window "+handle)
+	if err != nil && missingSocket != "" {
+		return fmt.Errorf("%w; check TMUX_TMPDIR and the socket path tried: %s", err, missingSocket)
+	}
+	return err
 }
 
 func pidSuffix(alive []int) string {

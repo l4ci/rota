@@ -457,6 +457,11 @@ branch `<agent>/<issue>-<slug>`, picks the account and dispatches a short signed
 pointer to the standing contract (`round.brief`, else `skills/references/worker-contract.md`), the
 issue to read and dispute, the item's `## Out of scope` section when it has one, the siblings and the settled answers from `--settled-file`.
 
+If tmux reports a missing socket while replacing a worker, rota refuses to start another
+session. The refusal names `TMUX_TMPDIR` and includes the socket path tmux tried. Check that
+the command uses the same `TMUX_TMPDIR` as the original server; a missing socket alone does
+not prove the old session stopped.
+
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
 
