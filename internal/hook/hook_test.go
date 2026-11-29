@@ -392,6 +392,38 @@ func TestInstallPresentWhenHigherScopeWins(t *testing.T) {
 	}
 }
 
+func TestWrapLeavesShadowedStatusline(t *testing.T) {
+	higher := `{"statusLine":{"type":"command","command":"./foo.sh"}}`
+	for _, c := range []struct{ name, target string }{
+		{"wrap from a lower scope", `{}`},
+		{"target has its own statusline", original},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			local, user := parse(t, higher), parse(t, c.target)
+			before := dump(t, user)
+			own, _, _ := StatusLine(user)
+			var ownBefore string
+			if o, ok := own.(*jsonx.Object); ok {
+				ownBefore = dump(t, o)
+			}
+			out, err := Install(InstallIn{Scope: ScopeUser, Wrap: true, Files: map[Scope]*jsonx.Object{ScopeProjectLocal: local, ScopeUser: user}})
+			if err != nil || out.Blocked || out.Statusline != SLPresent || !out.Changed {
+				t.Fatalf("%+v %v", out, err)
+			}
+			after, _, ok := StatusLine(user)
+			if ok != (ownBefore != "") || (ok && dump(t, after.(*jsonx.Object)) != ownBefore) {
+				t.Errorf("shadowed statusline written:\n%s\nwas\n%s", dump(t, user), before)
+			}
+			if len(MarkedEvents(user)) != 4 {
+				t.Errorf("hooks missing:\n%s", dump(t, user))
+			}
+			if dump(t, local) != dump(t, parse(t, higher)) {
+				t.Error("higher scope touched")
+			}
+		})
+	}
+}
+
 func TestInstallRefusesNonArrayHooks(t *testing.T) {
 	o := parse(t, `{"hooks":{"Stop":"nope"}}`)
 	if _, err := Install(InstallIn{Scope: ScopeProject, Files: map[Scope]*jsonx.Object{ScopeProject: o}}); err == nil {

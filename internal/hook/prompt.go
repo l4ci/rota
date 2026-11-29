@@ -11,20 +11,23 @@ type PromptDigestIn struct {
 
 // PromptDigestDecision is what the prompt hook does for the orchestrator.
 // Silent prints nothing; otherwise the caller prints its digest followed by
-// Suffix.
+// Suffix. AskWatch lets the digest remind the orchestrator of an unarmed watch.
 type PromptDigestDecision struct {
-	Silent bool
-	Suffix string
+	Silent   bool
+	Suffix   string
+	AskWatch bool // an unarmed watch is worth asking for
 }
 
 // DecidePromptDigest is the digest silence rule: a frozen landing or a
 // maintainer wait line always speaks; otherwise a solo round, or one with no
-// workers needing a watch, stays silent.
+// workers needing a watch, stays silent. Only a non-solo round with something
+// to watch is asked for a watch: `rota round watch` refuses a solo round.
 func DecidePromptDigest(in PromptDigestIn) PromptDigestDecision {
 	var d PromptDigestDecision
 	if in.WaitLine != "" {
 		d.Suffix = " " + in.WaitLine + "."
 	}
-	d.Silent = !in.Frozen && in.WaitLine == "" && (in.Solo || !in.NeedsWatch)
+	d.AskWatch = !in.Solo && in.NeedsWatch
+	d.Silent = !in.Frozen && in.WaitLine == "" && !d.AskWatch
 	return d
 }
