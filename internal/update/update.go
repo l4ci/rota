@@ -43,8 +43,9 @@ type Env struct {
 	Commit  string // the commit stamped at link time, as stamped (not shortened); "" when none
 	// Latest returns the latest release version, or "" when it cannot be found.
 	Latest func() string
-	// SkillsNeedUpdate says whether a skill root needs `rota skills update`:
-	// false only when every installed root is a current stub. Nil means yes.
+	// SkillsNeedUpdate says whether a skill root is stale for the running
+	// binary: false only when every installed root is a current stub. Check
+	// asks it only when the running binary is the latest one. Nil means yes.
 	SkillsNeedUpdate func() bool
 }
 
@@ -95,14 +96,17 @@ func Check(e Env) Result {
 		}
 	}
 	r.UpdateCommand = command(kind)
-	if e.SkillsNeedUpdate != nil && !e.SkillsNeedUpdate() {
+	// Only at "current" does the running binary know the skills the printed
+	// command leaves installed; otherwise the new binary has to check.
+	if r.Status == "current" && e.SkillsNeedUpdate != nil && !e.SkillsNeedUpdate() {
 		r.UpdateCommand = strings.TrimSuffix(r.UpdateCommand, refresh)
 	}
 	return r
 }
 
 // refresh is the step after a binary update that refreshes the skills the
-// binary carries; it is dropped when every installed root is a current stub.
+// binary carries; it is dropped when the running binary is the latest and every
+// installed root is a current stub.
 const refresh = " && rota skills update"
 
 func command(kind string) string {

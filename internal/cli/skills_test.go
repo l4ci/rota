@@ -522,6 +522,7 @@ func TestUpdateCommandSkipsSkillsUpdateForCurrentStubs(t *testing.T) {
 	updateEnv := d.UpdateEnv
 	d.UpdateEnv = func() update.Env {
 		e := updateEnv()
+		e.Current = "99.0.0"
 		e.Latest = func() string { return "99.0.0" }
 		return e
 	}
