@@ -87,7 +87,7 @@ repo: none (umbrella `.rota/KNOWLEDGE.md`, like `stats`)
 data: {"topics": [{"name": string, "bullets": number}]}
 exit: 2 on an argument. A missing file gives `{"topics": []}`. With `--external`, 5 when an index or topic file exists but cannot be read.
 old: none (new)
-note: text is one `<heading>: <n> bullets` line per topic, in document order. `decisions topics` is the same over `.rota/DECISIONS.md`. Use it to find the heading text to pass to `query`. It is `stats` without the byte sizes.
+note: text is one `<heading>: <n> bullets` line per topic, in document order. `decisions topics` lists the topics of `.rota/DECISIONS.md` and counts active decisions instead. Use it to find the heading text to pass to `query`. It is `stats` without the byte sizes.
 
 ### rota knowledge add
 rota knowledge add --topic <T> --title <S> --body-file <path|-> [--date YYYY-MM-DD] [--sha <hex>] [--path <glob>]… [--external [--hook <line>] [--seen <tools>]]
@@ -283,18 +283,18 @@ note: validates a replacement body as `add` does, inserts it at the top of the s
 ### rota decisions topics
 rota decisions topics
 repo: none (umbrella `.rota/DECISIONS.md` only)
-data: {"topics": [{"name": string, "bullets": number}]}
+data: {"topics": [{"name": string, "bullets": number, "decisions": number}]}
 exit: 2 on an argument. A missing DECISIONS.md gives `{"topics": []}`.
 old: none (new)
-note: same shape and text as `knowledge topics`.
+note: text is one `<heading>: <n> decisions` line per topic, in document order. `decisions` counts the topic's active `###` entries: retired and superseded entries, list items and headings inside fences do not count, and a topic with no entry shows 0. `bullets` holds the same number; it is kept because the shape only changes additively, so read `decisions`.
 
 ### rota decisions stats
 rota decisions stats
 repo: none (umbrella `.rota/DECISIONS.md` only)
-data: {"topics": [{"name": string, "bullets": number, "bytes": number}]}
+data: {"topics": [{"name": string, "bullets": number, "decisions": number, "bytes": number}]}
 exit: implied only. A missing DECISIONS.md gives `{"topics": []}`.
 old: none
-note: new in #546 so `--ui` has a topic list to show; same shape as `knowledge stats`. It is one of the verbs with a `--ui` view (see cli-conventions.md).
+note: new in #546 so `--ui` has a topic list to show; the text is one `<heading>: <n> decisions, <n> bytes` line per topic. `decisions` and `bullets` are as in `decisions topics`. It is one of the verbs with a `--ui` view (see cli-conventions.md).
 
 ### rota glossary read
 rota glossary read <term>…

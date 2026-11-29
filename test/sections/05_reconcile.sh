@@ -307,11 +307,11 @@ grep -q "Strict TLS" <<<"$OUT_D" || fail "Networking decision missing from query
 grep -q "No background queues" <<<"$OUT_D" && fail "Architecture decision leaked into query"
 pass "decisions query returns only requested topics"
 
-# decisions stats lists the topics with bullet and byte counts, plain and --json
+# decisions stats lists the topics with decision and byte counts, plain and --json
 [ "$(hvj decisions stats | python3 -c "import json,sys; print(' '.join(t['name'] for t in json.load(sys.stdin)['data']['topics']))")" = "Architecture Testing Networking" ] \
   || fail "decisions stats should list the three topics"
 TXT_DS=$("$ROTA_BIN" decisions stats) || vfail
-case "$TXT_DS" in "Architecture: "*" bullets, "*" bytes"*) ;; *) fail "decisions stats text shape: $TXT_DS" ;; esac
+case "$TXT_DS" in "Architecture: "*" decisions, "*" bytes"*) ;; *) fail "decisions stats text shape: $TXT_DS" ;; esac
 [ "$(echo "$TXT_DS" | wc -l)" -eq 3 ] || fail "decisions stats text should be one line per topic: $TXT_DS"
 rc=0; "$ROTA_BIN" decisions stats --repo web >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "decisions stats accepted --repo (rc=$rc)"
