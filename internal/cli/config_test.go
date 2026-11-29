@@ -52,7 +52,7 @@ func TestUpdateOnSupportMatchesMain(t *testing.T) {
 			d := dataOf(env)
 			for key, want := range map[string]string{
 				"status": "behind", "currentVersion": "1.0.0", "latestVersion": "2.0.0",
-				"updateCommand": "brew update && brew upgrade rota",
+				"updateCommand": "brew update && brew upgrade rota && rota skills update",
 			} {
 				if got := get(d, key); got != want {
 					t.Errorf("%s = %v, want %q", key, got, want)
@@ -62,7 +62,7 @@ func TestUpdateOnSupportMatchesMain(t *testing.T) {
 			defer os.Chdir(wd)
 			var out, errb bytes.Buffer
 			code = mainWith(deps, []string{"-C", root, "update"}, strings.NewReader(""), &out, &errb)
-			const want = "rota 1.0.0 (brew), latest 2.0.0: behind\nupdate with: brew update && brew upgrade rota\n"
+			const want = "rota 1.0.0 (brew), latest 2.0.0: behind\nupdate with: brew update && brew upgrade rota && rota skills update\n"
 			if code != ExitOK || out.String() != want {
 				t.Errorf("text update: exit %d, stdout=%q stderr=%s", code, out.String(), errb.String())
 			}

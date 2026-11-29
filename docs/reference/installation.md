@@ -72,7 +72,7 @@ rota skills install
 
 With no flags this writes the skills to the user roots for both agents: `~/.claude/skills` (or `$CLAUDE_CONFIG_DIR/skills`) for Claude Code and `~/.agents/skills` for Codex.
 
-By default each `SKILL.md` is a stub: its frontmatter plus a short body that tells the agent to run `rota skills get <name>`. That command prints the skill text embedded in the installed binary, so upgrading the binary upgrades every skill body with no `rota skills update`. It also extracts the skill's files (siblings, `references/`, linked skills) once per binary version into your user cache (`rota/skills/<version>/` under `$XDG_CACHE_HOME`, `~/.cache` or `~/Library/Caches`; `ROTA_CACHE_DIR` replaces that base) and prints the first line `Base directory for this skill: <dir>` and a `Files this skill links to:` list of absolute paths, so every relative link in the text resolves to a file that matches the binary. `rota reap` removes the trees of other versions.
+By default each `SKILL.md` is a stub: its frontmatter plus a short body that tells the agent to run `rota skills get <name>`. That command prints the skill text embedded in the installed binary, so upgrading the binary upgrades every skill body with no `rota skills update`. It also extracts the skill's files (siblings, `references/`, linked skills) once per binary version and skill digest into your user cache (`rota/skills/<version>-<digest>/` under `$XDG_CACHE_HOME`, `~/.cache` or `~/Library/Caches`; `ROTA_CACHE_DIR` replaces that base) and prints the first line `Base directory for this skill: <dir>` and a `Files this skill links to:` list of absolute paths, so every relative link in the text resolves to a file that matches the binary. Every build, including releases and Go pseudo-versions, includes the first 12 characters of the skill digest in the cache name, so changed skill text gets a fresh tree. `rota reap` keeps the running binary’s tree and can remove older trees.
 
 `--full` writes the full text instead, with the references copied into each root, for a harness that cannot run a command when a skill loads. The root's manifest records `mode: stub` or `mode: full`. `rota skills update` keeps each root's recorded mode unless you pass `--stub` or `--full` (both is an error). A root installed before stubs became the default has no recorded mode and counts as full; it stays full until you reinstall or update it with `--stub`.
 
@@ -84,6 +84,8 @@ By default each `SKILL.md` is a stub: its frontmatter plus a short body that tel
 | `--stub`, `--full` | stub (default) or full text; see above |
 
 The skills are copies, not symlinks, and `install` writes a `.rota-manifest.json` listing what it put there. A file you edited is kept and reported unless you pass `--overwrite`. A project-scope install can be committed so collaborators get the same skills. `rota-decide` and `rota-release` are manual-only: they carry `disable-model-invocation: true` for Claude Code and an `agents/openai.yaml` (`allow_implicit_invocation: false`) for Codex, so only you start them, by typing `/rota-decide` or `$rota-decide`.
+
+When `install`, `update` or `uninstall` keeps edited files, its retry hint retains your scope, agent, `--current-account` selection and any `--stub` or `--full` mode, then adds `--overwrite`. Run the hint from the same directory and account environment as the original command.
 
 Common route: `npx skills add l4ci/rota` installs the skills with the [`skills` CLI](https://skills.sh), for Claude Code, Codex and other agents, and lists rota on [skills.sh](https://skills.sh/l4ci/rota). The CLI sends anonymous install telemetry. It writes no `.rota-manifest.json`, so `rota skills status` and `rota skills update` do not track those copies. You still need the `rota` binary on your `PATH`.
 
@@ -154,7 +156,7 @@ rota update
 - Homebrew: `brew update && brew upgrade rota && rota skills update`
 - install script: the `curl` line above, then `rota skills update`
 
-When every installed skill root is a current stub, the command leaves out `&& rota skills update`.
+When rota is already on the latest release and every installed skill root is a current stub, the command leaves out `&& rota skills update`. Otherwise it keeps the step, because the running binary cannot know which skills the next release carries.
 
 A stub root needs `rota skills update` only when a release adds a skill, removes one or changes a skill's frontmatter (its `description`, which drives when the agent picks it, or `disable-model-invocation`). `rota skills status` and `rota doctor` compare a stub root on exactly that and name the skills that changed. A full root is stale after every release that touches skill text. `rota skills update` refreshes every skill root that has a manifest, in the mode each one recorded. A plugin install skips it: `claude plugin update rota@rota`, then `/rota:rota-install` for the binary. In a project, `rota version --drift` compares the version stamped in `.rota/` with the binary.
 
@@ -177,6 +179,8 @@ rota migrate hv --apply    # makes the changes
 ```
 
 It moves `.hv/` to `.rota/`, rewrites the `.gitignore` entries, the managed blocks in `AGENTS.md` and `CLAUDE.md`, and the config key that stamps the version. It also replaces the installed `/hv-*` skills with `/rota-*`; pass `--skip-skills` to leave your skills installs alone. Commit the result like any other change.
+
+If edited or unmanaged files block a skills reinstall, the migration lists it for manual review with a retry command naming that root's scope and agent.
 
 ## Next
 

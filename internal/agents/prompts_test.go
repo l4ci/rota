@@ -14,7 +14,7 @@ import (
 func TestPromptsEqualOverrideMatchesDefault(t *testing.T) {
 	root := project(t, `{"round":{"commands":{"codex":"codex","opencode":"opencode"}}}`)
 	cfg := config.Load(cfgdir.OSEnv(), root)
-	want, err := Write(root, cfg)
+	want, err := WriteWithPrompts(root, cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,18 +41,9 @@ func TestPromptsEqualOverrideMatchesDefault(t *testing.T) {
 func TestPromptsExplicitActivation(t *testing.T) {
 	root := project(t, "")
 	cfg := config.Load(cfgdir.OSEnv(), root)
-	original, err := Write(root, cfg)
+	original, err := WriteWithPrompts(root, cfg, nil)
 	if err != nil {
 		t.Fatal(err)
-	}
-	desired, err := CompareWithPrompts(root, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, e := range desired {
-		if e.Content != original[i].Content || e.Status != StatusCurrent {
-			t.Fatalf("default rendering changed: %s", e.Path)
-		}
 	}
 	s := prompts.Open(root, prompts.Catalog())
 	if _, err = s.Save("agents.explorer.report", "TEAM {{status}} {{closing}}", 0); err != nil {

@@ -457,6 +457,11 @@ branch `<agent>/<issue>-<slug>`, picks the account and dispatches a short signed
 pointer to the standing contract (`round.brief`, else `skills/references/worker-contract.md`), the
 issue to read and dispute, the item's `## Out of scope` section when it has one, the siblings and the settled answers from `--settled-file`.
 
+If tmux reports a missing socket while replacing a worker, rota refuses to start another
+session. The refusal names `TMUX_TMPDIR` and includes the socket path tmux tried. Check that
+the command uses the same `TMUX_TMPDIR` as the original server; a missing socket alone does
+not prove the old session stopped.
+
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
 
@@ -678,8 +683,9 @@ whether a watch is currently armed.
 
 With `rota hook install` the orchestrator is held to this. The Stop hook refuses to let a lease-holding
 orchestrator go idle while workers are active and no watch is running, and the prompt hook adds a
-one-line digest of the round (and a reminder when no watch is armed) to every message you send.
-Neither applies to a solo round, which has no panes to watch.
+one-line digest of the round to every message you send. It adds a reminder when no watch is armed
+and a slot or escalation needs one. A solo round has no panes to watch: the Stop hook does not hold
+it, and its digest appears only for a landing freeze or something waiting on you, without the reminder.
 
 ### Worker guard
 

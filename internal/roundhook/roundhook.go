@@ -19,12 +19,16 @@ import (
 
 // Digest is the one-line round state the prompt hook shows: each active
 // slot with its issue and PR, the open escalations and whether a watch is armed.
-func Digest(we worker.Env, root string, round int, armed bool) string {
+// An unarmed watch is mentioned only when askWatch says one is worth running.
+func Digest(we worker.Env, root string, round int, armed, askWatch bool) string {
 	line := roundState(we, root, round)
-	if armed {
+	switch {
+	case armed:
 		return line + ". Watch armed."
+	case askWatch:
+		return line + ". NO WATCH ARMED: run `rota round watch` in the background now."
 	}
-	return line + ". NO WATCH ARMED: run `rota round watch` in the background now."
+	return line
 }
 
 // ExitDigest describes the round as its watch returns and must be re-armed.
