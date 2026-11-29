@@ -1,8 +1,8 @@
 ---
 subsystem: cli-dispatch
 summary: the rota command dispatcher, exit-code contract, error translation, per-verb gates and support fence, and the terminal UI (bare-rota palette, --ui screens)
-touched: 2026-11-27
-last_mapped_commit: f5d97a0faf3575c5fa31e8c2306bf31b0ca1562e
+touched: 2026-11-29
+last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
 ---
 
 ## Purpose
@@ -13,10 +13,10 @@ Depends on (by map file): knowledge-and-map, config-and-setup (config, initproj,
 
 ## Entry points
 - cmd/rota/main.go:11 — `main`: `os.Exit(cli.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))`
-- internal/cli/cli.go:311 — `Main`: builds the tree and default deps, calls `run` (cli.go:322, then `runWithContext` at :337)
-- internal/cli/cli.go:28 — `Command`: tree node (groups are `Subs`, verbs `Verb`); `RunFunc` at :74, `Result` at :79, `Ctx` at :88
+- internal/cli/cli.go:313 — `Main`: builds the tree and default deps, calls `run` (cli.go:324, then `runWithContext` at :339)
+- internal/cli/cli.go:28 — `Command`: tree node (groups are `Subs`, verbs `Verb`); `RunFunc` at :76, `Result` at :81, `Ctx` at :90
 - internal/cli/tree.go:14 — `Tree`: the whole command tree
-- internal/cli/tree_gates.go:12 — `applyGates`: applies `gateDecls` (:34, the per-verb pre-verb gate policies) to the tree; the support-fence class is not here but `Command.Fence` (cli.go:50, a `roundcfg.FenceClass`) declared where each verb is registered
+- internal/cli/tree_gates.go:12 — `applyGates`: applies `gateDecls` (:34, the per-verb pre-verb gate policies) to the tree; the support-fence class is not here but `Command.Fence` (cli.go:52, a `roundcfg.FenceClass`) declared where each verb is registered
 - internal/cli/root.go:17 — `findRoot`: the one project-root lookup in cli (masking on or off)
 - internal/cli/deps.go:46 — `Deps`: the injectable seams (clock, env, git, host, forge) verbs reach through `Ctx`
 - internal/exitcode/exitcode.go:12 — exit-code constants (0, 1, 2, 3, 4, 5, 6, 70, 71, 130); `Error` at :42
@@ -37,7 +37,7 @@ Go 1.22, standard library only (`flag`, no cobra). `tui` and `palette` are stdli
 ## Conventions specific here
 - Verb shape: `RunFunc func(c *Ctx, args []string) (Result, error)`; `Result.Data` fills the `--json` envelope, `Result.Text` is the plain output.
 - Invariants: verbs never print the envelope, stderr line or exit code themselves; `exitcode` imports nothing from rota (so cli, artifact and worker share it); `tui` Update and Render are pure, side effects go in a `Cmd`; `palette` core is pure and terminal work lives in `run.go` behind a `Config` tests fill with fakes.
-- Every verb sets its own `Command.Fence` (never inherited; `Gates` has no Fence field, cli.go:464 passes the verb's own `Fence` to `runGates`); a verb with none is `FenceUnclassified` and refused on a support machine, so a new verb fails safe. `gateDecls` names verb paths in the tree and `applyGates` panics on a path that is not there.
+- Every verb sets its own `Command.Fence` (never inherited; `Gates` has no Fence field, cli.go:466 passes the verb's own `Fence` to `runGates`); a verb with none is `FenceUnclassified` and refused on a support machine, so a new verb fails safe. `gateDecls` names verb paths in the tree and `applyGates` panics on a path that is not there.
 - Branch review verbs share one span: `resolveReviewSpan` (internal/cli/review_span.go:39) returns a `reviewSpan` (branch target, `DefaultBase`, name, head, PR number, since); `review_package.go`, `review.go`, `change.go` and `ship_finish.go` read it. `worker.BranchIssue` and `tracker.BranchPR` are the branch-to-issue and branch-to-PR readers used in verdict and watch glue.
 - A state file that is unreadable (`fsio.ErrUnreadable`) is translated to exit 5 by `exitmap` (the `Unreadable` class), not 70.
 - Project root comes from `findRoot`; masked (a stray `.rota/` in a registered sub-repo) and missing roots are different errors (`rotatree.ErrMasked`, `ErrNoRoot`).
@@ -50,5 +50,5 @@ Go 1.22, standard library only (`flag`, no cobra). `tui` and `palette` are stdli
 - `go vet ./...`
 
 ## Concerns
-- `internal/cli` is the largest package (406 files, 148 without tests); adding a verb touches `tree.go`, its `Fence` on registration, plus its own file group.
+- `internal/cli` is the largest package (422 files, 149 without tests); adding a verb touches `tree.go`, its `Fence` on registration, plus its own file group.
 - `internal/cli/doctor.go`, `reap.go`, `migrate*.go`, `hook.go` are thin verbs over packages mapped in other files; the logic is not here.

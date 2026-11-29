@@ -1,8 +1,8 @@
 ---
 subsystem: backlog-items
 summary: backlog item model over file and issue backends, ID counters, plans, designs, spikes, milestones, status.json, debug counter and sessions, work-cycle rules, shared section/artifact helpers, blockedBy vocabulary
-touched: 2026-11-27
-last_mapped_commit: f5d97a0faf3575c5fa31e8c2306bf31b0ca1562e
+touched: 2026-11-29
+last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
 ---
 
 ## Purpose
@@ -14,8 +14,8 @@ Depends on: tracker-issues (tracker, labels, marker, itembody), review-verdicts 
 - internal/backlog/workflow.go:14 — `Workflow` interface (Claim, Release, SetState, Status, Note*)
 - internal/backlog/model.go:15 — `Item`; backends `File` file.go:21, `Issues` issue.go:65
 - internal/itemid/itemid.go:40 — `ParseIssueRef`; `IDPattern` :116, `ValidID` :134, `ItemType` :165, `ResolveItemRef` :55
-- internal/plan/plan.go:212 — `Add`; `Store` interface at :27; `Check` at internal/plan/check.go:78
-- internal/milestone/store.go:42 — `FileStore.Add`; `Store` at :10; `Check` at internal/milestone/check.go:67
+- internal/plan/plan.go:212 — `Add`; `Store` interface at :27; `Check` at internal/plan/check.go:79
+- internal/milestone/store.go:42 — `FileStore.Add`; `Store` at :10; `Check` at internal/milestone/check.go:72
 - internal/artifact/docs.go:15 — `FileDocs` (`Update` :52, `Replace` :44); `section.Append` at internal/section/section.go:97
 - internal/cycle/branch.go:14 — `BranchName`; `Gate` at internal/cycle/gate.go:33, `Classify` at internal/cycle/siblings.go:29
 - internal/debugctr/debugctr.go:34 — `Open`, the fix-attempt counter; sessions: `debugsession.Put` internal/debugsession/session.go:32
@@ -56,6 +56,6 @@ Go 1.22, stdlib only. Markdown with front matter (`frontmatter`); status and cou
 - SECTION_LIST=test/sections/06_backlog.sh bash test/runner.sh (also 55_backend, 61_milestones, 41_plan_validate_docs, 125_plan_check, 151_milestone_check, 36_debug_iron_law, 80_iron_law, 154_debug_session, 01_status)
 
 ## Concerns
-- backlog is ~9.4k non-test lines (17.8k with its 47 test files), still the largest package in this map; file, issue and umbrella backends live side by side in it.
+- backlog is ~9.4k non-test lines (17.9k with its 47 test files), still the largest package in this map; file, issue and umbrella backends live side by side in it.
 - `Umbrella` hands its notice sink and clock to every sub-repo `Issues` (umbrella.go `sub`).
 - backlog imports milestone; plan and design import backlog, milestone imports neither (it uses counter and artifact).

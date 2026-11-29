@@ -1,8 +1,8 @@
 ---
 subsystem: test-infra
 summary: the merge gate, sharded smoke suite, doc lints, fakes, e2e scenarios, evals, test-cost audit and the shared Go test helpers
-touched: 2026-11-27
-last_mapped_commit: f5d97a0faf3575c5fa31e8c2306bf31b0ca1562e
+touched: 2026-11-29
+last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
 ---
 
 ## Purpose
@@ -26,9 +26,9 @@ Depends on (by map file): foundations (`hostenv`, read by `testiso`), cli-dispat
 
 ## Key files / dirs
 - `test/sections/` — numbered `NN_name.sh` smoke sections (161), template in `test/section-template.sh`, helpers in `test/lib.sh`
-- `test/lib/` — `isolate.sh` (env and worktree isolation), `host-env-prefixes` (generated from `hostenv.Prefixes` by `internal/hostenv/gen`), `common.sh`, `forge_state.sh`, `project-tmp.sh`, `gate-lock.sh`, `checkout-guard.py`, `gate-lock-race.py`
-- `test/gate_sandbox.py` — the one owner of what a disposable gate or runner sandbox needs from the checkout (`gate_retry_test.py`, `runner_leak_test.py` build on it; a new runtime dependency of `test/gate.sh` or `test/runner.sh` is declared there only)
-- `test/gate-go.py`, `gate-smoke.py`, `gate-flake.py`, `gate-partition.py`, `shard-weights.txt` — gate parts and shard weights; `gate-smoke-markers.txt` (smoke markers); the Python harness tests (`gate_retry_test.py`, `runner_leak_test.py`, `fast_tree_scans_test.py`, `check_doc_stamps_test.py`, `grep_gate_test.py`, `site_sync_test.py`, `validate_skills_test.py`, `video_catalog_test.py`) are listed in `py-tests.txt` and run by `py-tests.sh`
+- `test/lib/` — `isolate.sh` (env and worktree isolation), `host-env-prefixes` (generated from `hostenv.Prefixes` by `internal/hostenv/gen`), `isolation-env-names` (vars `isolate.sh` unsets), `common.sh`, `forge_state.sh`, `project-tmp.sh`, `gate-lock.sh`, `checkout-guard.py`, `gate-lock-race.py`
+- `test/gate_sandbox.py` — the one owner of what a disposable gate or runner sandbox needs from the checkout (`gate_retry_test.py`, `gate_sandbox_test.py`, `runner_leak_test.py` build on it; a new runtime dependency of `test/gate.sh` or `test/runner.sh` is declared there only)
+- `test/gate-go.py`, `gate-smoke.py`, `gate-flake.py`, `gate-partition.py`, `shard-weights.txt` — gate parts and shard weights; `gate-smoke-markers.txt` (smoke markers); the Python harness tests (`gate_retry_test.py`, `gate_sandbox_test.py`, `runner_leak_test.py`, `fast_tree_scans_test.py`, `check_doc_stamps_test.py`, `grep_gate_test.py`, `site_sync_test.py`, `validate_skills_test.py`, `video_catalog_test.py`) are listed in `py-tests.txt` and run by `py-tests.sh`
 - `test/fakes/` — `gh`, `glab`, `tmux`, `herdr`, `codex`, `opencode`, `stub_worker`, `fake_forge.py`, `fake_tracker.py`, `codex_skill_worker.py`, `codex_quota_server.py`
 - `test/e2e/` — `run.sh`, `lib.sh`, `scenarios/*.sh` (6: watcher, dead worker, slow output, usage limit, train bisect, isolation)
 - `test/evals/` — behavioural skill evals (`run.py`, `test_run.py`, `scenarios/`, `triggers.json`, `baseline/`); `test/fixtures/` — shared fixtures (frontmatter, videos, `rota-flaky.golden`)
@@ -46,7 +46,7 @@ Bash and Python 3 standard library for the suite; Go 1.22 `testing`. Fakes stand
 - The fake `herdr` only appends to a log and prints canned JSON; never put the real `herdr` on a test's PATH. e2e uses poison stand-ins for tmux, herdr, gh and glab.
 - A Go test package that loads config imports `testiso` blank; `gittest` fixes identity, default branch and symlink resolution; tests that need a state dir use `rotastatetest.CommonDir`, not hand-built paths.
 - Source-scan tests (tests that read other packages' files) are registered in `test/treescan/registry.json` so the fast tier still runs them.
-- `--smoke-only` skips the doc lints; they run in the Skill Format workflow.
+- `--smoke-only` skips the doc lints; they run in `.github/workflows/ci.yml` (`validate-skills.py`, `doclint.sh`, `py-tests.sh`, gofmt, vet, `go test ./...`), while `.github/workflows/smoke-shards.yml` runs `gate.sh --smoke-only --random`.
 - Doc contract files name the paths they describe in front matter, with last-verified commits in `docs/contributing/contract/STAMPS` (`check-doc-stamps.py`).
 
 ## Test commands

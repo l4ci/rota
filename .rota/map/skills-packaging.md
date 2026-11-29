@@ -1,8 +1,8 @@
 ---
 subsystem: skills-packaging
 summary: the rota-* skill sources, their embedding in the binary, install into Claude Code and Codex, the plugin manifests, install.sh, the docs generators and the agent prompt-override store
-touched: 2026-11-27
-last_mapped_commit: f5d97a0faf3575c5fa31e8c2306bf31b0ca1562e
+touched: 2026-11-29
+last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
 ---
 
 ## Purpose
@@ -14,18 +14,18 @@ Depends on (by map file): foundations (fsio), cli-dispatch (verbs in `internal/c
 ## Entry points
 - embed.go:14 — `FS`: the embedded skills, Codex `agents/*.yaml` and shared references
 - internal/skills/set.go:38 — `Embedded`: the embedded set; `Load` at :69
-- internal/skills/install.go:297 — `Set.Install`; `Update` at :315, package func `Uninstall` at :549, `Set.Status(roots, unavailable, version)` at :664
+- internal/skills/install.go:297 — `Set.Install`; `Update` at :315, package func `Uninstall` at :566, `Set.Status(roots, unavailable, version)` at :684
 - internal/skills/get.go:116 — `Set.Serve`: one skill or reference by name (read side)
 - internal/cli/skills.go:21 — `skillsCommands`: the `rota skills` verbs
 - internal/prompts/store.go:85 — `Open`; `Save` :252, `Adopt` :263, `Restore` :271; `Catalog` at internal/prompts/catalog.go:8
 - scripts/skills-docs.py:108 — `main`: regenerate the marked blocks from `docs/skills/*.md` (`--check` writes nothing)
-- scripts/site-sync.py:342 — `main`: generate the site's docs pages, nav and skill data
+- scripts/site-sync.py:336 — `main`: generate the site's docs pages, nav and skill data
 - scripts/codex-plugin.sh:1 — builds `<out>/plugins/rota` with references copied as real files
 
 ## Key files / dirs
 - `skills/rota-*/` — 21 skill folders, each `SKILL.md` plus detail files, an optional `agents/*.yaml` (Codex invocation policy) and a `references` symlink to `../references`
 - `skills/references/` — 39 shared reference files (including `README.md`, the index); authoring rules in `authoring-conventions.md`, worker rules in `worker-contract.md`
-- `internal/skills/` — `set.go` (Set, digest), `get.go` (Serve, stubs), `install.go` (roots, manifest, install/update/uninstall/status; `codexSkipped`/`UnavailableAgents` name an agent whose user root was left out, `Status` reports them in `Report.Unavailable` and each root's digest it was judged against in `Want`), `extract.go` (cache dir), `links.go`, `layout.go` (`LayoutViolations`), `plugin.go` (Claude Code plugin roots), `brief.go`, `classify.go`, tests
+- `internal/skills/` — `set.go` (Set, digest), `get.go` (Serve, stubs), `install.go` (roots, manifest, install/update/uninstall/status; `codexSkipped`/`UnavailableAgents` name an agent whose user root was left out, `Status` reports them in `Report.Unavailable` and each root's digest it was judged against in `Want`; manifest checks and changes run under the root lock; unmanaged skill paths are reported), `extract.go` (cache dir; each extracted tree keyed by its digest via `CacheName`), `retry.go` (`OverwriteCommand`: overwrite hint that keeps selections), `links.go` (skips markdown by opening fence length), `layout.go` (`LayoutViolations`), `plugin.go` (Claude Code plugin roots), `brief.go`, `classify.go`, tests
 - `internal/prompts/` — store.go (revisioned `Store`: List, Show, Save, Adopt, Restore; errors `ErrConflict`, `ErrCorrupt`, `ErrNewer`), catalog.go (builtin `Section` templates)
 - `embed.go` — the only Go package at the module root (package `rota`), because `go:embed` cannot reach a parent directory
 - `plugin/skills/rota-install/SKILL.md` — the Claude Code plugin's own skill; `.claude-plugin/{plugin,marketplace}.json`

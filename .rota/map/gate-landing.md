@@ -1,8 +1,8 @@
 ---
 subsystem: gate-landing
 summary: manual-gate registry, landing adapters and freeze, post-gate bookkeeping, footprint overlap, ship and release domain logic
-touched: 2026-11-27
-last_mapped_commit: f5d97a0faf3575c5fa31e8c2306bf31b0ca1562e
+touched: 2026-11-29
+last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
 ---
 
 ## Purpose
@@ -16,7 +16,7 @@ Depends on: review-verdicts (proof, flakeledger, testledger via landing), tracke
 - internal/land/land.go:78 — `MergeLocal`, local merge with one abort attempt on failure
 - internal/land/land.go:152 — `MergeForge`, forge merge pinned to the verified head
 - internal/landfreeze/freeze.go:24 — freeze `Record`; `Decide` at :174 (the one admission rule)
-- internal/postgate/postgate.go:54 — `Gate` (per-item bounce accounting); `Train` at :82; `Book` port at :17
+- internal/postgate/postgate.go:55 — `Gate` (per-item bounce accounting); `Train` at :84; `Book` port at :17
 - internal/landing/verdict.go:84 — `ClassifyVerdict`, the single verdict-to-meaning table
 - internal/ship/merge.go:39 — `MergeBranch`; `MergePR` at :110; undo: `PlanUndo` internal/ship/undo.go:51, `ApplyUndo` :171
 - internal/release/flow.go:157 — `PlanPush`; `Detect` internal/release/version.go:239, `Bump` :314
@@ -50,5 +50,5 @@ Go, stdlib only. Git and forge access through injected ports (`land.Git`, `ship.
 - SECTION_LIST=test/sections/77_manual_gates.sh bash test/runner.sh (also 08_ship, 35_undo, 14_release, 96_release_order, 104_gate_stale_merge, 107_gate_lock, 131_gate_closes, 172_round_freeze)
 
 ## Concerns
-- ship (about 860 non-test lines) mixes unrelated rules (PR body, merge, undo, worktree clearing) in one package.
+- ship (about 885 non-test lines) mixes unrelated rules (PR body, merge, undo, worktree clearing) in one package.
 - overlap.Shared and pathglob.Match both answer "entry vs file" with different `**` semantics, chosen by `pathglob.Flavour`.

@@ -1,8 +1,8 @@
 ---
 subsystem: config-and-setup
 summary: layered config, project seeding and registry, on-disk layout paths, version and update checks, and the one-shot migrations
-touched: 2026-11-27
-last_mapped_commit: f5d97a0faf3575c5fa31e8c2306bf31b0ca1562e
+touched: 2026-11-29
+last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
 ---
 
 ## Purpose
@@ -28,12 +28,12 @@ Depends on (by map file): foundations (fsio, git, jsonx, proc, pystr, strutil, s
 - `internal/config/` — `config.go` (layering), `global.go` (machine-wide layer), `local.go`, `keys.go`, `schema.go`, `types.go`, `typed.go` (typed schema), `scope.go`, `settings.go`, `autonomy.go`, `change.go`, `labels.go`, `lenses.go`, `reviewdepth.go`, `verbs.go`, `fill.go`, `orchestrate.go` (Migrate, Reconcile, Diagnose), `migrate_{round,accounts,merges,scope,source,files}.go` (config key migrations), `refpage.go` + `reference.tmpl.md`, `genref/main.go` (writes the generated config reference), `testdata/`, `divergent/`
 - `internal/initproj/` — `init.go` (Init, `ErrSeed`), `seed.go`, `blocks.go`, `gitignore.go`, `signals.go`, `umbrella.go`, `check.go` (`Check`, preflight), `testdata/golden`
 - `internal/projects/` — `projects.go` (registry in `$XDG_STATE_HOME/rota`, `Register`, `List`, `Cleanup`, `Remove`; `registryPath` has no side effect, `openRegistry` first moves a registry left in the config dir, under the registry lock), `screen.go`
-- `internal/repos/` — `repos.go` (`Load`, `Rels`, `Paths`, `Realpath` for `.rota/repos.json`), `edit.go`, `umbrella.go` (`Umbrella`, `VerdictRepo`: the repo name keying a branch's verdicts)
+- `internal/repos/` — `repos.go` (`Load`, `Rels`, `Paths`, `Realpath` for `.rota/repos.json`), `edit.go` (locked read-modify-write), `umbrella.go` (`Umbrella`, `VerdictRepo`: the repo name keying a branch's verdicts)
 - `internal/rotatree/` — `rotatree.go` in-tree path helpers (`Config`, `Workers`, `Status`, ...), `root.go` (`FindRoot`, `AtUmbrellaRoot`, `ErrNoRoot`, `ErrMasked`), `temproot.go` the project temp root (`FindTempRoot`, `TempRoot`, `EnclosingTempRoot`, `Owned`), `walk.go`
 - `internal/rotastate/` — `rotastate.go` only: the per-checkout runtime dir (`File`, `SessionDir`, `CodexDir`, `OpencodeDir`, `MainCheckout`)
 - `internal/cfgdir/` — `cfgdir.go` only: config, data and state dir lookup over an injected `Env` (`Resolve`, `Dir`, `DataDir`, `StateDir`); imports no rota package, read by `config`, `projects` and the cli
 - `internal/toolver/` — `Detect`, `Newer`: tool versions from manifests, reads files only
-- `internal/update/` — `Check`, `Compare`: install method, latest release; never runs the update
+- `internal/update/` — `Check`, `Compare`: install method, latest release; never runs the update (keeps the skills refresh step unless rota is current)
 - `internal/stalebin/` — `Check`: installed binary behind the source checkout
 - `internal/version/` — `Get`: ldflags `Version`/`Commit`/`Date`, else build info
 - `internal/migrate/` — `migrate.go`, `labels.go`, `milestones.go`, `plan.go`, `testseam_rotatest.go`: file backlog to issues, relabel, milestone bodies
@@ -49,7 +49,8 @@ Go 1.22, standard library; JSON files read and written through `jsonx` and `fsio
 - `config.Migrate` plans every step first on apply, so a refusal in any one step leaves every file untouched; each step has a `*Files` form with an `apply` flag that only reports without it.
 - Packages ask `rotatree` or `rotastate` for a path instead of joining `".rota"` themselves.
 - `rotastate` resolves the git common dir symlink-safe so every worktree and spelling of a path agree.
-- A corrupt global config warns once per process (`WarnWriter`).
+- A corrupt global config warns once per process (`WarnWriter`). A blank project `config.json` or `config.local.json` reads as `{}` through one rule, `config.ReadLayer` (used by check, fill, init, save-global; `SaveLocal` writes through `updateLayer`).
+- `repos.json` edits in `repos/edit.go` hold the file's lock from read to write.
 - The legacy registry move returns its failure (the old file stays, the next call retries); a failed removal of a superseded old copy only warns on stderr.
 - The `autonomy.level` key is named once as `config.AutonomyLevelKey`.
 - `legacystate` is the one live dependency on the old layout and names the old spelling on purpose; `hvmigrate` can be deleted without touching it.

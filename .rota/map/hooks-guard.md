@@ -1,8 +1,8 @@
 ---
 subsystem: hooks-guard
 summary: Claude Code hooks: statusline state dump, Stop/prompt context guard, SessionStart handoff, PreToolUse worker guard, settings merge, plugin hooks/ dir
-touched: 2026-11-27
-last_mapped_commit: f5d97a0faf3575c5fa31e8c2306bf31b0ca1562e
+touched: 2026-11-29
+last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
 ---
 
 ## Purpose
@@ -10,11 +10,11 @@ Logic behind `rota hook` and `rota statusline`: records session state, makes a l
 Depends on: config, fsio, jsonx, keepstate, knowledge, rotastate, rotatree, shlex, stamp, status (the `internal/hook` package imports no round or worker code; the lease identity check lives in cli).
 
 ## Entry points
-- internal/cli/hook.go:38 — `hookCommands`: `rota hook` verbs (stop, prompt, guard, session-start, install); :32 `statuslineCommands`; `hookGuard` at :409; `hookInstall` at internal/cli/hook_install.go:65
+- internal/cli/hook.go:38 — `hookCommands`: `rota hook` verbs (stop, prompt, guard, session-start, install); :32 `statuslineCommands`; `hookGuard` at :409 (`hookGuardFor` :418); `hookInstall` at internal/cli/hook_install.go:65
 - internal/cli/hook_identity.go:19 — `hookIdentify`: is the hook process the orchestrator, from the round lease
 - internal/hook/guard.go:43 — Guard: reason a worker may not run a Bash line, "" if allowed (git rules in guard_git.go, gh rules in guard_gh.go)
 - internal/hook/guard_decide.go:35 — DecideGuard: one PreToolUse payload
-- internal/hook/stop.go:34 — DecideStop; internal/hook/contextguard.go:38 DecideGuardPrompt (`DecideGuardStop` :73); internal/hook/prompt.go:23 `DecidePromptDigest`
+- internal/hook/stop.go:34 — DecideStop; internal/hook/contextguard.go:38 DecideGuardPrompt (`DecideGuardStop` :73); internal/hook/prompt.go:25 `DecidePromptDigest`
 - internal/hook/handoff.go:116 — ShouldInject: SessionStart handoff injection
 - internal/hook/settings.go:51 — LoadSettings; :112 SettingsPath (user/project scopes)
 - internal/hook/state.go:30 — State: per-session statusline record
