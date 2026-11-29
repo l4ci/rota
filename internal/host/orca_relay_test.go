@@ -202,20 +202,6 @@ func TestOrcaRelayIdentityUsesOnlyNativeHandle(t *testing.T) {
 		t.Fatalf("closed replacement terminal: closed=%v error=%v", closed, e)
 	}
 }
-func TestOrcaRelayCurrentPaneAny(t *testing.T) {
-	pane, kind := CurrentPaneAny(func(k string) string {
-		switch k {
-		case "ORCA_TERMINAL_HANDLE":
-			return "native-here"
-		case "TMUX_PANE":
-			return "%inherited"
-		}
-		return ""
-	})
-	if pane != "%inherited" || kind != Tmux {
-		t.Fatalf("current pane=%q kind=%q", pane, kind)
-	}
-}
 func TestOrcaRelayNativePaneOperations(t *testing.T) {
 	calls := 0
 	sent := false

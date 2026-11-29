@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -197,16 +198,26 @@ func TestCurrentPaneByKind(t *testing.T) {
 	}
 }
 
-func TestCurrentPaneAnyPrefersHerdr(t *testing.T) {
+func TestCurrentPaneAnyPrecedence(t *testing.T) {
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	legacy := map[string]string{"HERDR_PANE_ID": "w1:p3", "TMUX_PANE": "%3", "ORCA_TERMINAL_HANDLE": "native-here"}
+	with := func(extra map[string]string) map[string]string {
+		m := maps.Clone(legacy)
+		maps.Copy(m, extra)
+		return m
+	}
 	for _, tc := range []struct {
 		name string
 		env  map[string]string
 		pane string
 		kind Kind
 	}{
-		{"both", map[string]string{"HERDR_PANE_ID": "w1:p3", "TMUX_PANE": "%3"}, "w1:p3", "herdr"},
-		{"tmux only", map[string]string{"TMUX_PANE": "%3"}, "%3", "tmux"},
+		{"core beats inherited legacy markers", with(map[string]string{"HC_TERMINAL_ID": "t1", "HC_TERMINAL_SOCKET": "/app/core.sock"}), "t1", HerdrCore},
+		{"core terminal id alone", with(map[string]string{"HC_TERMINAL_ID": "t1"}), "t1", HerdrCore},
+		{"partial core names no legacy pane", with(map[string]string{"HC_TERMINAL_SOCKET": "/app/core.sock"}), "", ""},
+		{"herdr first", legacy, "w1:p3", Herdr},
+		{"tmux before orca", map[string]string{"TMUX_PANE": "%3", "ORCA_TERMINAL_HANDLE": "native-here"}, "%3", Tmux},
+		{"orca only", map[string]string{"ORCA_TERMINAL_HANDLE": "native-here"}, "native-here", Orca},
 		{"neither", nil, "", ""},
 	} {
 		if pane, kind := CurrentPaneAny(env(tc.env)); pane != tc.pane || kind != tc.kind {
