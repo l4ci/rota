@@ -320,6 +320,25 @@ func TestInitWritesAgentFiles(t *testing.T) {
 	}
 }
 
+func TestInitWarnsForSymlinkedPromptDirectory(t *testing.T) {
+	dir := t.TempDir()
+	state := t.TempDir()
+	if err := os.Symlink(state, filepath.Join(dir, ".rota")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	code, env, errOut := initRun(t, dir, "init")
+	if code != 0 {
+		t.Fatalf("init: %d %v %s", code, env, errOut)
+	}
+	warnings, _ := env.Get("warnings")
+	if got := fmt.Sprint(warnings); !strings.Contains(got, "agent files not written:") || !strings.Contains(got, ".rota is a symlink") {
+		t.Fatalf("missing prompt-store warning: %v", warnings)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".claude", "agents", "rota-explorer.md")); !os.IsNotExist(err) {
+		t.Fatalf("agent file created despite symlinked prompt directory: %v", err)
+	}
+}
+
 // init ends with one line about the empty test.full, and drops it once set (#493).
 func TestInitWarnsEmptyTestFull(t *testing.T) {
 	dir := t.TempDir()
