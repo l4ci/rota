@@ -181,7 +181,7 @@ note: the old `--dump` flag becomes the sub-verb `list`.
 rota item complete <ID> [--commit <hash>] [--reason <done|handed-off|blocked|dropped>] [--note <text>] [--no-proof] [--unmet-reason <text>] [--gist <text>]
 repo: scoped
 data: {"id": string, "type": "B"|"F"|"T", "reason": string, "commit": string, "changed": bool, "decisionLog"?: string}
-exit: 1 when the item is a decision item (`decision:` label, file `Decision:` field) and `--gist` is missing (the message names the flag), when `--gist` is given for any other item, or when the item has a bad `decision:` label; 3 unknown ID or type-letter mismatch; 4 when a `done` close has no `## Proof` row (old rc 3, bypass with `--no-proof`), or when an explicitly numbered `AC-n` criterion is unmet (`blockedBy: "unmet acceptance"`, bypass with `--unmet-reason <text>`); 5 when git has no HEAD to default `--commit`; tracker
+exit: 1 when the item is a decision item (`decision:` label, file `Decision:` field) and `--gist` is missing (the message names the flag), when `--gist` is given for any other item, or when the item has a bad `decision:` label; 3 unknown ID or type-letter mismatch; 4 when a `done` close has no `## Proof` row (old rc 3, bypass with `--no-proof`), or when an explicitly numbered `AC-n` criterion is unmet (`blockedBy: "unmet acceptance"`, bypass with `--unmet-reason <text>`); 5 when git has no HEAD to default `--commit`, or (file mode, a countable B/F close) when `.rota/counters.json` exists but is unreadable or does not parse (refused before the item moves); tracker
 old: hv-complete <ID> [<hash>] [--reason R] [--note N] [--no-proof]
 shim: stdout is empty, so `commit` is `--commit` or `git log -1 --format=%h`, `reason` defaults to `done`, `changed` is false when already completed (stderr says no-op), else true. The shim tells proof-missing from tracker-unavailable (both old rc 3) by the stderr text.
 note: a `done` close requires every explicit `AC-n` criterion to have a current acceptance mark, as `plan pass` records it, backed by PASS proof or by a decision-marker comment from an author with write access. A ticked checkbox alone is not a mark. The refusal names every unmet criterion; `--no-proof` does not bypass it. `--unmet-reason` records the unmet ids, their text and the reason in the close comment (file mode: under `## Completed` in the item detail file). File mode has no acceptance notes, so its explicit AC ids require this override. Items without explicit AC ids and non-done reasons keep their existing behavior.
@@ -193,7 +193,7 @@ note: `--gist` is the one-line summary of a decision item. After the close, `- <
 rota item reopen <ID>
 repo: scoped
 data: {"id": string, "type": "B"|"F"|"T", "changed": bool}
-exit: 3 item unknown; tracker
+exit: 3 item unknown; 5 (file mode, a countable item) when `.rota/counters.json` exists but is unreadable or does not parse (refused before the item moves); tracker
 old: hv-uncomplete <ID>
 shim: `changed` is false when stderr says `noop: ... already active`, else true.
 
@@ -391,7 +391,7 @@ shim: the JSON passes through unchanged (zeros when `since_refactor` is absent).
 rota refactor reset
 repo: scoped
 data: {"changed": bool}
-exit: implied only
+exit: 5 when `.rota/counters.json` exists but is unreadable or does not parse
 old: hv-refactor-reset
 shim: read `hv-refactor-age` first; `changed` is true when either count was non-zero.
 
