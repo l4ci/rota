@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/skills"
+	"github.com/l4ci/rota/internal/version"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -80,6 +81,33 @@ func TestReapSkillCacheStaysUnderTempRoot(t *testing.T) {
 	got := skills.CacheDir(deps.Getenv)
 	if tmp := os.TempDir(); got == "" || !strings.HasPrefix(got, tmp+string(filepath.Separator)) {
 		t.Fatalf("skill cache %q is not under the temp root %q", got, tmp)
+	}
+}
+
+func TestReapKeepsRunningSkillCache(t *testing.T) {
+	root, deps := reapProject(t, nil, true)
+	set, err := skills.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := skills.CacheDir(deps.Getenv)
+	current, err := skills.Extract(set, version.Get().Version, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(cache, "old-build-abcdef012345")
+	if err := os.MkdirAll(stale, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := rotaInWith(t, deps, root, "--json", "reap", "--kind", "skillcache", "--apply")
+	if code != 0 {
+		t.Fatalf("reap: %d %s %s", code, out, errOut)
+	}
+	if _, err := os.Stat(current); err != nil {
+		t.Errorf("running binary's tree was removed: %v", err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale tree remains: %v", err)
 	}
 }
 
