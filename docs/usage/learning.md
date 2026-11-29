@@ -67,7 +67,9 @@ repo root for repo-local knowledge. `*`, `?` and character classes match within 
 path segment; a `**` segment spans zero or more directories. A glob with no leading `/`, no
 braces, no empty segment (one trailing `/` for a directory is fine) and no `**` embedded in a
 segment is valid; `knowledge add` refuses any other (exit 2), so list each brace alternative as its
-own `--path`. No scope means topic
+own `--path`. A trailing `/` acts like `/**`: `internal/storage/` covers files directly
+inside that directory and in nested directories. A bare `internal/storage` stays an
+exact path and does not cover its files. No scope means topic
 consult only. Deprecated learnings and retired or superseded decisions are skipped.
 External knowledge has no project path scope. Re-run `rota hook install` to update
 an older Bash-only installation; `rota hook uninstall` removes the marked hook.

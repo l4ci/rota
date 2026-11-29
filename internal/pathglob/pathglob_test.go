@@ -18,6 +18,14 @@ func TestMatch(t *testing.T) {
 		{"**/*.png", "x/y/a.png", true},
 		{"**/*.png", "a.png.go", false},
 		{"internal/worker/gate*.go", "internal/worker/gate_test.go", true},
+		{"docs/", "docs/a.md", true},
+		{"docs/", "docs/a/b.md", true},
+		{"docs/", "docs", true},
+		{"docs/", "docsx/a.md", false},
+		{"docs", "docs/a.md", false},
+		{"docs", "docs", true},
+		{"internal/*/testdata/", "internal/x/testdata/a/b.json", true},
+		{"internal/*/testdata/", "internal/x/other/a.json", false},
 	} {
 		if got := Match(c.g, c.f); got != c.want {
 			t.Errorf("Match(%q, %q) = %v, want %v", c.g, c.f, got, c.want)
@@ -93,6 +101,8 @@ func TestMatchUnder(t *testing.T) {
 		{"docs", "docs/a.md", true},
 		{"internal/*/testdata", "internal/x/testdata/a.go", true},
 		{"internal/*/testdata", "internal/x/other/a.go", false},
+		{"test/sections/", "test/sections/nested/a.sh", true},
+		{"test/sections/", "test/sections-other/a.sh", false},
 	} {
 		if got := MatchUnder(c.glob, c.file); got != c.want {
 			t.Errorf("MatchUnder(%q, %q) = %v, want %v", c.glob, c.file, got, c.want)
@@ -105,7 +115,8 @@ func TestMatchUnder(t *testing.T) {
 // accepts them, since Match already honours them; a key that accepted a
 // leading /, braces or an empty segment now refuses, since Match never
 // matched those the way the author meant. A single trailing / stays valid: it
-// is the directory marker MatchEntry trims before prefix-matching.
+// is the directory marker Match reads as /** and MatchEntry trims before
+// prefix-matching.
 func TestValid(t *testing.T) {
 	for _, g := range []string{
 		"*.md", "docs/**", "**/*.png", "a/b?.go", "[ab].md",
