@@ -52,9 +52,14 @@ type Report struct {
 	BadCapability          []BadCapability
 }
 
+// Faults counts structural faults. Uncovered criteria are counted separately.
+func (r Report) Faults() int {
+	return len(r.NoChange) + len(r.Unknown) + len(r.NoMigration) + len(r.BadTouches) + len(r.BadCapability)
+}
+
 // Ok is false on any fault; an uncovered criterion is a fault only in strict mode.
 func (r Report) Ok() bool {
-	if len(r.NoChange)+len(r.Unknown)+len(r.NoMigration)+len(r.BadTouches)+len(r.BadCapability) > 0 {
+	if r.Faults() > 0 {
 		return false
 	}
 	return !(r.Strict && len(r.Uncovered) > 0)
