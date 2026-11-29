@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
@@ -181,11 +182,7 @@ func parseReapKinds(s string) ([]string, error) {
 	var out []string
 	for _, k := range strings.Split(s, ",") {
 		k = strings.TrimSpace(k)
-		ok := false
-		for _, known := range reap.Kinds {
-			ok = ok || k == known
-		}
-		if !ok {
+		if !slices.Contains(reap.Kinds, k) {
 			return nil, Usage("unknown --kind %q (want %s)", k, strings.Join(reap.Kinds, ", "))
 		}
 		out = append(out, k)
