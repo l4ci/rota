@@ -224,7 +224,7 @@ func TestBacklogViewSelectionChangeClosesTheReader(t *testing.T) {
 func viewTopicData(names ...string) *jsonx.Object {
 	var ts []any
 	for i, n := range names {
-		ts = append(ts, jsonx.Obj("name", n, "bullets", i+2, "bytes", 400*(i+1)))
+		ts = append(ts, jsonx.Obj("name", n, "bullets", i+2, "decisions", i+2, "bytes", 400*(i+1)))
 	}
 	return jsonx.Obj("topics", ts)
 }

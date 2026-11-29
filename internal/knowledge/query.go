@@ -221,11 +221,12 @@ func uniqueTopics(topics []string) []string {
 	return out
 }
 
-// Stat is one topic's size.
+// Stat is one topic's size. Count is bullets in KNOWLEDGE.md and active
+// decisions in DECISIONS.md.
 type Stat struct {
-	Name    string
-	Bullets int
-	Bytes   int
+	Name  string
+	Count int
+	Bytes int
 }
 
 // Stats counts bullets and bytes per topic of the umbrella KNOWLEDGE.md.

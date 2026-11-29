@@ -62,15 +62,19 @@ func TestQueryMatchesTopicsPartially(t *testing.T) {
 
 func TestTopicsVerbs(t *testing.T) {
 	dir := topicsProject(t)
-	for _, group := range []string{"knowledge", "decisions"} {
+	// The decisions file is a copy of the bullet lists, so it holds no entry.
+	for _, c := range []struct{ group, want, git string }{
+		{"knowledge", "Build & Tooling: Smoke testing: 1 bullets\nBuild & Tooling: Git: 2 bullets\nBuild: 1 bullets\n", `"bullets": 2`},
+		{"decisions", "Build & Tooling: Smoke testing: 0 decisions\nBuild & Tooling: Git: 0 decisions\nBuild: 0 decisions\n", `"bullets": 0, "decisions": 0`},
+	} {
+		group, want := c.group, c.want
 		t.Run(group, func(t *testing.T) {
 			got := knNew(t, dir, "", group, "topics")
-			want := "Build & Tooling: Smoke testing: 1 bullets\nBuild & Tooling: Git: 2 bullets\nBuild: 1 bullets\n"
 			if got.rc != 0 || got.stdout != want {
 				t.Errorf("text: rc=%d %q", got.rc, got.stdout)
 			}
 			j := knNew(t, dir, "", group, "topics", "--json")
-			if !strings.Contains(j.stdout, `"name": "Build & Tooling: Git", "bullets": 2`) {
+			if !strings.Contains(j.stdout, `"name": "Build & Tooling: Git", `+c.git) {
 				t.Errorf("json: %q", j.stdout)
 			}
 			if got := knNew(t, dir, "", group, "topics", "x"); got.rc != 2 {

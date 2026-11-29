@@ -147,18 +147,18 @@ func backlogView(c *Ctx, res Result) (tui.Model, error) {
 	return newBrowser("backlog — / filters by label or milestone", "no open items", rows, false, load), nil
 }
 
-// topicRows turns a stats verb's topics into rows.
-func topicRows(data any) []browseRow {
+// topicRows turns a stats verb's topics into rows; unit is the count's key.
+func topicRows(data any, unit string) []browseRow {
 	var rows []browseRow
 	for _, t := range dataObjs(data, "topics") {
 		name := jsonx.Str(t, "name")
-		v, _ := t.Get("bullets")
-		bullets, _ := jsonx.Int(v)
+		v, _ := t.Get(unit)
+		count, _ := jsonx.Int(v)
 		v, _ = t.Get("bytes")
 		size, _ := jsonx.Int(v)
 		rows = append(rows, browseRow{
-			Label:   fmt.Sprintf("%s (%d)", name, bullets),
-			Preview: fmt.Sprintf("%s\n%d bullets, %d bytes\n\nEnter reads the topic.", name, bullets, size),
+			Label:   fmt.Sprintf("%s (%d)", name, count),
+			Preview: fmt.Sprintf("%s\n%d %s, %d bytes\n\nEnter reads the topic.", name, count, unit, size),
 			Key:     name,
 		})
 	}
@@ -170,7 +170,7 @@ func knowledgeView(c *Ctx, res Result) (tui.Model, error) {
 	load := func(topic string) (string, error) {
 		return runVerbText(c, true, "knowledge", "query", "--", topic)
 	}
-	return newBrowser("knowledge", "no topics in KNOWLEDGE.md", topicRows(res.Data), false, load), nil
+	return newBrowser("knowledge", "no topics in KNOWLEDGE.md", topicRows(res.Data, "bullets"), false, load), nil
 }
 
 // decisionsView lists DECISIONS.md topics; Enter reads one in the reader.
@@ -178,5 +178,5 @@ func decisionsView(c *Ctx, res Result) (tui.Model, error) {
 	load := func(topic string) (string, error) {
 		return runVerbText(c, false, "decisions", "query", "--", topic)
 	}
-	return newBrowser("decisions", "no topics in DECISIONS.md", topicRows(res.Data), false, load), nil
+	return newBrowser("decisions", "no topics in DECISIONS.md", topicRows(res.Data, "decisions"), false, load), nil
 }

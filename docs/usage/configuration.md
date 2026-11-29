@@ -175,6 +175,11 @@ and polling refuse to reconstruct missing history from a PID file. Core keeps
 its existing compatibility rule: legacy bare PIDs count only when independently
 observed in the live terminal's tree.
 
+If Orca's terminal list or Core's `terminal.get` fails after a close, cleanup
+reports that the close could not be verified, even when no recorded PID is
+alive. Restore access to the host and retry cleanup. rota retains ownership
+and process evidence after this refusal.
+
 **Upgrading with Orca slots running:** finish the slots before upgrading when
 possible. A slot with legacy evidence loses tracking of children it starts
 after the upgrade; once the recorded PIDs exit, cleanup can pass while those

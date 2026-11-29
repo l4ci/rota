@@ -7,7 +7,7 @@
 #
 # Usage: bash test/gate.sh [--smoke-only] [--random] [--shards N]
 #   --smoke-only  run only the sharded smoke suite (the CI shard guard); skips
-#                 the doc lints too: they run in the Skill Format workflow
+#                 the doc lints too: they run in the CI workflow
 #   --random      deal the sections to shards at random, so a section
 #                 that quietly needs another's state fails (shard-safety guard)
 #   --shards N    shard count; default ROTA_SMOKE_SHARDS, else one per

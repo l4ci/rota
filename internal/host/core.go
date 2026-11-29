@@ -879,13 +879,19 @@ func (h *coreHost) Kill(ctx context.Context, slot, s string) error {
 			}
 			var now coreTerminal
 			err := c.call("terminal.get", map[string]any{"terminal": v.Address}, &now)
-			return seenBool(err == nil && coreMatch(v, now) && now.State == "finished")
+			if err != nil {
+				return presentUnknown
+			}
+			return seenBool(coreMatch(v, now) && now.State == "finished")
 		},
 	})
 	if e != nil {
 		return e
 	}
 	if !out.ok {
+		if out.unknown {
+			return fmt.Errorf("Core terminal %s close could not be verified%s; terminal.get query failed after the close; ownership evidence retained", v.Address, pidSuffix(out.alive))
+		}
 		return fmt.Errorf("Core terminal %s cleanup unproved; surviving pids:%s; ownership evidence retained", v.Address, pidList(out.alive))
 	}
 	return h.clearSpawnIntent(v)

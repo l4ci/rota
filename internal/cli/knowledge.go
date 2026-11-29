@@ -183,7 +183,7 @@ func knStats(c *Ctx, args []string) (Result, error) {
 	if err != nil {
 		return knFail(err)
 	}
-	return statsResult(stats), nil
+	return statsResult(stats, "bullets"), nil
 }
 
 func knTopics(fs *flag.FlagSet) RunFunc {
@@ -203,30 +203,43 @@ func knTopics(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return knFail(err)
 		}
-		return topicsResult(stats), nil
+		return topicsResult(stats, "bullets"), nil
 	}
 }
 
 // topicsResult is the heading list of knowledge topics and decisions topics.
-func topicsResult(stats []knowledge.Stat) Result {
+// unit names what Stat.Count counts: "bullets" or "decisions".
+func topicsResult(stats []knowledge.Stat, unit string) Result {
 	topics := []any{}
 	var lines []string
 	for _, s := range stats {
-		topics = append(topics, jsonx.Obj("name", s.Name, "bullets", s.Bullets))
-		lines = append(lines, fmt.Sprintf("%s: %d bullets", s.Name, s.Bullets))
+		topics = append(topics, topicObj(s, unit))
+		lines = append(lines, fmt.Sprintf("%s: %d %s", s.Name, s.Count, unit))
 	}
 	return Result{Data: jsonx.Obj("topics", topics), Text: strings.Join(lines, "\n")}
 }
 
 // statsResult is the topic list of knowledge stats and decisions stats.
-func statsResult(stats []knowledge.Stat) Result {
+func statsResult(stats []knowledge.Stat, unit string) Result {
 	topics := []any{}
 	var lines []string
 	for _, s := range stats {
-		topics = append(topics, jsonx.Obj("name", s.Name, "bullets", s.Bullets, "bytes", s.Bytes))
-		lines = append(lines, fmt.Sprintf("%s: %d bullets, %d bytes", s.Name, s.Bullets, s.Bytes))
+		o := topicObj(s, unit)
+		o.Set("bytes", s.Bytes)
+		topics = append(topics, o)
+		lines = append(lines, fmt.Sprintf("%s: %d %s, %d bytes", s.Name, s.Count, unit, s.Bytes))
 	}
 	return Result{Data: jsonx.Obj("topics", topics), Text: strings.Join(lines, "\n")}
+}
+
+// topicObj is one topic's JSON. The count is always under "bullets", which the
+// contract cannot drop; another unit is also named by its own key.
+func topicObj(s knowledge.Stat, unit string) *jsonx.Object {
+	o := jsonx.Obj("name", s.Name, "bullets", s.Count)
+	if unit != "bullets" {
+		o.Set(unit, s.Count)
+	}
+	return o
 }
 
 func knAdd(fs *flag.FlagSet) RunFunc {
