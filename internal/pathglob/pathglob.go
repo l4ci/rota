@@ -5,6 +5,8 @@
 //   - Match: a glob over the whole path. path.Match segments, plus ** as a
 //     whole segment for any number of directories (knowledge path scopes, the
 //     change tier policy).
+//   - MatchLiteral: Match without the directory-marker reading (footprint
+//     overlap, which reads a trailing / itself).
 //   - MatchEntry: a configured entry that is equal to the file, a directory the
 //     file lies under, or a glob whose flavour the caller names: Recursive
 //     (review paths, scope-drift declarations, lens paths,
@@ -86,6 +88,13 @@ func Match(pattern, file string) bool {
 	if strings.HasSuffix(pattern, "/") {
 		pattern += "**"
 	}
+	return MatchLiteral(pattern, file)
+}
+
+// MatchLiteral is Match with no directory marker: a trailing / is an empty
+// last segment, which matches only a file that also ends in /. Footprint
+// overlap uses it, so a directory pointer never counts as a glob over files.
+func MatchLiteral(pattern, file string) bool {
 	return matchSegments(strings.Split(pattern, "/"), strings.Split(file, "/"))
 }
 
