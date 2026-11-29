@@ -47,7 +47,7 @@ func TestPathEntriesTrailingSlashScope(t *testing.T) {
 		{"Directory marker", "internal/gate/"},
 		{"Bare exact path", "internal/gate"},
 	} {
-		if _, err := s.Add(Umbrella, "Architecture", scope.title, "Scoped learning", "2026-01-01", "", scope.pattern); err != nil {
+		if _, err := s.Add(Umbrella, "Arch", scope.title, "Scoped learning", "2026-01-01", "", scope.pattern); err != nil {
 			t.Fatal(err)
 		}
 	}
