@@ -126,6 +126,9 @@ func TestScopeDriftSupportFiles(t *testing.T) {
 		{"golden files are support", cfg, []string{"internal/cli/testdata/golden/a.txt"}, ""},
 		{"other testdata drifts", cfg, []string{"internal/cli/testdata/other/a.txt"}, "internal/cli/testdata/other/a.txt"},
 		{"supportPaths replaces the list", `{"ship":{"review":{"lightBelow":50,"supportPaths":["fixtures/**"]}}}`, []string{"docs/a.md", "fixtures/a.json"}, "docs/a.md"},
+		{"trailing-slash support directory", `{"ship":{"review":{"lightBelow":50,"supportPaths":["test/sections/"]}}}`, []string{"test/sections/a.sh", "test/sections/nested/b.sh"}, ""},
+		{"support directory boundary", `{"ship":{"review":{"lightBelow":50,"supportPaths":["test/sections/"]}}}`, []string{"test/sections-other/a.sh"}, "test/sections-other/a.sh"},
+		{"bare support ancestor stays supported", `{"ship":{"review":{"lightBelow":50,"supportPaths":["fixtures"]}}}`, []string{"fixtures/nested/a.json"}, ""},
 		{"empty supportPaths counts everything", `{"ship":{"review":{"lightBelow":50,"supportPaths":[]}}}`, []string{"docs/a.md"}, "docs/a.md"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

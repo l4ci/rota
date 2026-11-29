@@ -80,8 +80,12 @@ func MatchUnder(pattern, file string) bool {
 
 // Match reports whether file matches the glob pattern. A pattern with no slash
 // matches at the root only (*.md is README.md, not docs/a.md); a ** segment
-// matches zero or more directories.
+// matches zero or more directories. A trailing / is a directory marker and
+// acts like /**; without it a bare directory name remains an exact path.
 func Match(pattern, file string) bool {
+	if strings.HasSuffix(pattern, "/") {
+		pattern += "**"
+	}
 	return matchSegments(strings.Split(pattern, "/"), strings.Split(file, "/"))
 }
 
@@ -104,7 +108,8 @@ func matchSegments(pattern, file []string) bool {
 // separated segments, each a path.Match pattern, or ** as a whole segment for
 // any number of directories (leading, mid-path or trailing, as Match reads
 // it). No leading slash, no empty segment, no braces. One trailing / is the
-// directory marker (docs/) and is allowed, as MatchEntry trims it.
+// directory marker (docs/) and is allowed: Match reads it as /** and MatchEntry
+// trims it before prefix-matching.
 func Valid(glob string) error {
 	if strings.TrimSpace(glob) == "" {
 		return fmt.Errorf("glob must not be empty")
