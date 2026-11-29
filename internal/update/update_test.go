@@ -123,21 +123,30 @@ func TestLatestRunnerFailuresAreUnknown(t *testing.T) {
 	}
 }
 
-func TestUpdateOmitsSkillsUpdateForCurrentStubs(t *testing.T) {
-	for _, exeDir := range []string{"/opt/homebrew/Cellar/rota/1.0.0/bin", "/usr/local/bin", "/home/me/go/bin"} {
-		for _, cur := range []string{"1.0.0", "dev"} {
-			e := env(exeDir, cur, "1.1.0")
-			if got := Check(e).UpdateCommand; !strings.HasSuffix(got, " && rota skills update") {
-				t.Errorf("%s: no seam set keeps the refresh step: %q", exeDir, got)
-			}
-			e.SkillsNeedUpdate = func() bool { return true }
-			if got := Check(e).UpdateCommand; !strings.HasSuffix(got, " && rota skills update") {
-				t.Errorf("%s: a stale root needs the refresh step: %q", exeDir, got)
-			}
-			e.SkillsNeedUpdate = func() bool { return false }
-			if got := Check(e).UpdateCommand; got == "" || strings.Contains(got, "rota skills update") {
-				t.Errorf("%s: current stubs must drop the refresh step: %q", exeDir, got)
+// The callback judges the running binary's skills, so it decides only when that
+// is the latest binary; otherwise the new one must run the refresh itself.
+func TestSkillsRefreshStepByStatus(t *testing.T) {
+	for _, c := range []struct {
+		latest, status string
+		stale, want    bool // callback answer; refresh step expected
+	}{
+		{"1.1.0", "behind", false, true},
+		{"1.1.0", "behind", true, true},
+		{"", "unknown", false, true},
+		{"0.9.0", "ahead", false, true},
+		{"1.0.0", "current", false, false},
+		{"1.0.0", "current", true, true},
+	} {
+		for _, exeDir := range []string{"/opt/homebrew/Cellar/rota/1.0.0/bin", "/usr/local/bin"} {
+			e := env(exeDir, "1.0.0", c.latest)
+			e.SkillsNeedUpdate = func() bool { return c.stale }
+			r := Check(e)
+			if r.Status != c.status || strings.HasSuffix(r.UpdateCommand, " && rota skills update") != c.want {
+				t.Errorf("%s %s stale=%v: %+v", exeDir, c.status, c.stale, r)
 			}
 		}
+	}
+	if got := Check(env("/usr/local/bin", "1.0.0", "1.0.0")).UpdateCommand; !strings.HasSuffix(got, " && rota skills update") {
+		t.Errorf("no callback keeps the refresh step: %q", got)
 	}
 }

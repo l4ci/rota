@@ -156,7 +156,7 @@ rota update
 - Homebrew: `brew update && brew upgrade rota && rota skills update`
 - install script: the `curl` line above, then `rota skills update`
 
-When every installed skill root is a current stub, the command leaves out `&& rota skills update`.
+When rota is already on the latest release and every installed skill root is a current stub, the command leaves out `&& rota skills update`. Otherwise it keeps the step, because the running binary cannot know which skills the next release carries.
 
 A stub root needs `rota skills update` only when a release adds a skill, removes one or changes a skill's frontmatter (its `description`, which drives when the agent picks it, or `disable-model-invocation`). `rota skills status` and `rota doctor` compare a stub root on exactly that and name the skills that changed. A full root is stale after every release that touches skill text. `rota skills update` refreshes every skill root that has a manifest, in the mode each one recorded. A plugin install skips it: `claude plugin update rota@rota`, then `/rota:rota-install` for the binary. In a project, `rota version --drift` compares the version stamped in `.rota/` with the binary.
 
