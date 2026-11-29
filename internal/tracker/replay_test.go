@@ -273,17 +273,6 @@ func divergeArgv(provider, op string, argv []string) []string {
 		}
 		return out
 	}
-	if provider == "github" && len(argv) > 1 && argv[0] == "issue" && argv[1] == "list" {
-		// the adapter's `issue list` also reads the author, for `rota issues list`;
-		// a raw `tracker call` is untouched.
-		out := append([]string(nil), argv...)
-		for i := range out[:len(out)-1] {
-			if out[i] == "--json" && strings.HasSuffix(out[i+1], ",assignees") {
-				out[i+1] += ",author"
-			}
-		}
-		return out
-	}
 	if provider == "gitlab" && op == "pr_merge" && len(argv) > 1 && argv[0] == "mr" && argv[1] == "merge" {
 		return append(append([]string(nil), argv...), "--auto-merge=false")
 	}

@@ -152,7 +152,6 @@ type Issue struct {
 	ClosedAt    string
 	URL         string
 	Assignees   []string
-	Author      string
 	Comments    []Comment
 }
 

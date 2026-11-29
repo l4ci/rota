@@ -227,7 +227,7 @@ type jiraProperty struct {
 
 // ---- issues ------------------------------------------------------------------
 
-const jiraFields = "summary,description,labels,fixVersions,status,assignee,reporter,resolutiondate"
+const jiraFields = "summary,description,labels,fixVersions,status,assignee,resolutiondate"
 
 type jiraIssue struct {
 	Key    string `json:"key"`
@@ -244,7 +244,6 @@ type jiraIssue struct {
 			} `json:"statusCategory"`
 		} `json:"status"`
 		Assignee       *jiraUser `json:"assignee"`
-		Reporter       *jiraUser `json:"reporter"`
 		ResolutionDate string    `json:"resolutiondate"`
 	} `json:"fields"`
 	Properties map[string]json.RawMessage `json:"properties"`
@@ -254,7 +253,7 @@ func (j *Jira) norm(d jiraIssue) Issue {
 	f := d.Fields
 	is := Issue{Key: IssueKey(d.Key), Title: f.Summary, Body: joinProps(j.text(f.Description), d.Properties),
 		Labels: append([]string{}, f.Labels...), State: "open", URL: j.site + "/browse/" + d.Key,
-		Assignees: []string{}, Author: f.Reporter.label()}
+		Assignees: []string{}}
 	if len(f.FixVersions) > 0 {
 		is.Milestone = f.FixVersions[0].Name
 	}

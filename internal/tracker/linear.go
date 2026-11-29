@@ -438,7 +438,7 @@ func (l *Linear) labelIDs(ctx context.Context, names []string, create bool) ([]s
 // linearIssueFields is the selection every issue read asks for; the first
 // page of attachments usually holds the fields block.
 const linearIssueFields = `id identifier title description url completedAt canceledAt state { type } ` +
-	`labels(first: 50) { nodes { name } } assignee { id name displayName } creator { id name displayName } ` +
+	`labels(first: 50) { nodes { name } } assignee { id name displayName } ` +
 	`attachments(first: 50) { nodes { id url metadata } pageInfo { hasNextPage endCursor } }`
 
 type linearAttachment struct {
@@ -485,7 +485,6 @@ type linearIssue struct {
 		} `json:"nodes"`
 	} `json:"labels"`
 	Assignee    *linearUser       `json:"assignee"`
-	Creator     *linearUser       `json:"creator"`
 	Attachments linearAttachments `json:"attachments"`
 }
 
@@ -510,7 +509,7 @@ func (l *Linear) norm(d linearIssue) Issue {
 		}
 	}
 	is := Issue{Key: IssueKey(d.Identifier), Title: d.Title, Body: body, Labels: []string{}, State: "open",
-		URL: d.URL, Assignees: []string{}, Author: d.Creator.label()}
+		URL: d.URL, Assignees: []string{}}
 	for _, lb := range d.Labels.Nodes {
 		is.Labels = append(is.Labels, lb.Name)
 	}

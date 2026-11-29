@@ -45,7 +45,6 @@ type glIssue struct {
 	ClosedAt    string                      `json:"closed_at"`
 	WebURL      string                      `json:"web_url"`
 	Assignees   []struct{ Username string } `json:"assignees"`
-	Author      *struct{ Username string }  `json:"author"`
 }
 
 type glNote struct {
@@ -81,9 +80,6 @@ func (g *GitLab) norm(d glIssue) Issue {
 	}
 	for _, a := range d.Assignees {
 		is.Assignees = append(is.Assignees, a.Username)
-	}
-	if d.Author != nil {
-		is.Author = d.Author.Username
 	}
 	return is
 }

@@ -350,7 +350,7 @@ func (s *Server) issueJSON(i *issue) obj {
 	return obj{"id": i.id, "identifier": i.ident, "title": i.title, "description": i.desc,
 		"url": "https://linear.app/acme/issue/" + i.ident, "completedAt": orNil(i.completed), "canceledAt": orNil(i.canceled),
 		"state": obj{"type": i.state.typ}, "labels": obj{"nodes": lbs}, "assignee": userJSON(s.users[i.assignee]),
-		"creator": userJSON(me), "attachments": obj{"nodes": attJSON(i.atts[lo:hi]), "pageInfo": info}}
+		"attachments": obj{"nodes": attJSON(i.atts[lo:hi]), "pageInfo": info}}
 }
 
 func attJSON(as []*attachment) []obj {
@@ -421,7 +421,7 @@ func init() {
 		viewer teams issueLabels issue issues comment
 		issueCreate issueUpdate issueDelete issueLabelCreate issueLabelUpdate commentCreate commentUpdate commentDelete attachmentCreate attachmentDelete
 		id name displayName key states type position team identifier title description color url completedAt canceledAt
-		state labels assignee creator attachments metadata comments body createdAt user
+		state labels assignee attachments metadata comments body createdAt user
 		success issueLabel nodes pageInfo hasNextPage endCursor
 		filter first after input eq`) {
 		schemaNames[n] = true
