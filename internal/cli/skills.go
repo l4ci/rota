@@ -86,6 +86,12 @@ func (a skillsArgs) mode() string {
 	return ""
 }
 
+func (a skillsArgs) overwriteHint(verb string) string {
+	return "run: " + skills.OverwriteCommand(verb, skills.CommandFlags{
+		Scope: a.scope, Agent: a.agent, Mode: a.mode(), CurrentAccount: a.currentAccount,
+	})
+}
+
 // skillsEnv resolves the roots a verb works on.
 //
 // At user scope the Claude roots cover the current config dir plus every
@@ -210,7 +216,7 @@ func skillsInstall(c *Ctx, a skillsArgs) (Result, error) {
 	if err != nil {
 		return Result{}, skillsErr(err)
 	}
-	out, err := skillsInstallResult(c, "install", res)
+	out, err := skillsInstallResult(c, "install", a, res)
 	return withSkipped(out, skipped), err
 }
 
@@ -232,7 +238,7 @@ func skillsUpdate(c *Ctx, a skillsArgs) (Result, error) {
 		return withSkipped(withPromptsReport(c, Result{Data: jsonx.Obj("roots", []any{}, "changed", false)}), skipped),
 			Failed("no skills install found in scope").WithHint(hint)
 	}
-	out, err := skillsInstallResult(c, "update", res)
+	out, err := skillsInstallResult(c, "update", a, res)
 	return withSkipped(withPromptsReport(c, out), skipped), err
 }
 
@@ -256,7 +262,7 @@ func withPromptsReport(c *Ctx, out Result) Result {
 
 // skillsInstallResult renders install and update results, exit 4 when a path
 // was kept.
-func skillsInstallResult(c *Ctx, verb string, res []skills.RootResult) (Result, error) {
+func skillsInstallResult(c *Ctx, verb string, a skillsArgs, res []skills.RootResult) (Result, error) {
 	rootsData := []any{}
 	var text []string
 	var kept []any
@@ -305,7 +311,7 @@ func skillsInstallResult(c *Ctx, verb string, res []skills.RootResult) (Result, 
 	out := Result{Data: data, Text: strings.Join(text, "\n")}
 	if blockedBy != "" {
 		data.Set("blockedBy", blockedBy)
-		return out, Refused("%d path(s) kept (%s)", len(kept), blockedBy).WithHint("run: rota skills " + verb + " --overwrite")
+		return out, Refused("%d path(s) kept (%s)", len(kept), blockedBy).WithHint(a.overwriteHint(verb))
 	}
 	return out, nil
 }
@@ -339,7 +345,7 @@ func skillsUninstall(c *Ctx, a skillsArgs) (Result, error) {
 	out := Result{Data: data, Text: strings.Join(text, "\n")}
 	if keptAny {
 		data.Set("blockedBy", blockedby.Edited)
-		return withSkipped(out, skipped), Refused("edited files were kept").WithHint("run: rota skills uninstall --overwrite")
+		return withSkipped(out, skipped), Refused("edited files were kept").WithHint(a.overwriteHint("uninstall"))
 	}
 	return withSkipped(out, skipped), nil
 }
