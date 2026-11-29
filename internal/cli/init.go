@@ -158,7 +158,7 @@ func runInit(c *Ctx, noBlocks, seedSlots bool) (Result, error) {
 		// it creates files that are missing (a fresh clone has no gitignored
 		// .codex files) from the saved prompts.
 		if _, statErr := os.Lstat(rotatree.Prompts(dir)); errors.Is(statErr, os.ErrNotExist) {
-			es, err = agents.Write(dir, c.deps().Config(dir))
+			es, err = agents.WriteWithPrompts(dir, c.deps().Config(dir), nil)
 		} else if statErr != nil {
 			err = statErr
 		} else {

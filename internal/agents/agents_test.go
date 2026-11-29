@@ -32,11 +32,8 @@ func load(t *testing.T, root string) (Spec, error) {
 
 func render(t *testing.T, cfg string) map[string]string {
 	t.Helper()
-	sp, err := load(t, project(t, cfg))
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, err := Render(sp)
+	root := project(t, cfg)
+	files, err := CompareWithPrompts(root, config.Load(cfgdir.OSEnv(), root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +92,7 @@ func TestCodexRefusesEffortItCannotExpress(t *testing.T) {
 
 func TestWriteIdempotentAndCheck(t *testing.T) {
 	root := project(t, "")
-	es, err := Write(root, config.Load(cfgdir.OSEnv(), root))
+	es, err := WriteWithPrompts(root, config.Load(cfgdir.OSEnv(), root), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +101,7 @@ func TestWriteIdempotentAndCheck(t *testing.T) {
 			t.Fatalf("first write: %s %s", e.Path, e.Status)
 		}
 	}
-	es, err = Write(root, config.Load(cfgdir.OSEnv(), root))
+	es, err = WriteWithPrompts(root, config.Load(cfgdir.OSEnv(), root), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +113,7 @@ func TestWriteIdempotentAndCheck(t *testing.T) {
 	if p := ProblemsOnly(root, config.Load(cfgdir.OSEnv(), root), nil); len(p) != 0 {
 		t.Fatalf("problems after write: %v", p)
 	}
-	// Config change makes the files drift; Compare writes nothing.
+	// Config change makes the files drift; the comparison writes nothing.
 	os.WriteFile(filepath.Join(root, ".rota", "config.json"), []byte(`{"roles":{"explorer":{"effort":"low"}}}`), 0o644)
 	p := ProblemsOnly(root, config.Load(cfgdir.OSEnv(), root), nil)
 	if len(p) != 1 || !strings.Contains(p[0], "rota-explorer.md: drift") {
@@ -124,9 +121,9 @@ func TestWriteIdempotentAndCheck(t *testing.T) {
 	}
 	b, _ := os.ReadFile(filepath.Join(root, ".claude/agents/rota-explorer.md"))
 	if strings.Contains(string(b), "effort") {
-		t.Fatal("Compare wrote")
+		t.Fatal("comparison wrote")
 	}
-	if _, err := Write(root, config.Load(cfgdir.OSEnv(), root)); err != nil {
+	if _, err := WriteWithPrompts(root, config.Load(cfgdir.OSEnv(), root), nil); err != nil {
 		t.Fatal(err)
 	}
 	if p := ProblemsOnly(root, config.Load(cfgdir.OSEnv(), root), nil); len(p) != 0 {
@@ -139,7 +136,7 @@ func TestWriteRefusesForeignFile(t *testing.T) {
 	foreign := filepath.Join(root, ".claude/agents/rota-reasoner.md")
 	os.MkdirAll(filepath.Dir(foreign), 0o755)
 	os.WriteFile(foreign, []byte("mine\n"), 0o644)
-	_, err := Write(root, config.Load(cfgdir.OSEnv(), root))
+	_, err := WriteWithPrompts(root, config.Load(cfgdir.OSEnv(), root), nil)
 	if !errors.Is(err, ErrForeign) || !strings.Contains(err.Error(), "rota-reasoner.md") {
 		t.Fatalf("got %v", err)
 	}
@@ -158,7 +155,7 @@ func TestWriteRefusesSymlinkedParent(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
-	_, err := Write(root, config.Load(cfgdir.OSEnv(), root))
+	_, err := WriteWithPrompts(root, config.Load(cfgdir.OSEnv(), root), nil)
 	if !errors.Is(err, ErrForeign) || !strings.Contains(err.Error(), ".claude") {
 		t.Fatalf("got %v, want refusal for symlinked parent", err)
 	}
