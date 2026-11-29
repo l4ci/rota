@@ -127,3 +127,23 @@ func TestDirsIdentical(t *testing.T) {
 		t.Errorf("identical file is not a directory clash: %v", got)
 	}
 }
+
+// TestTrailingSlashGlobIsNotExact pins that pathglob.Match reading a trailing
+// `/` as `/**` does not reach footprint overlap, where it would turn a
+// directory pointer into a readiness refusal.
+func TestTrailingSlashGlobIsNotExact(t *testing.T) {
+	for _, c := range []struct{ a, b string }{
+		{"a/", "a"},
+		{"internal/*/", "internal/x/a.go"},
+	} {
+		for _, p := range [][2]string{{c.a, c.b}, {c.b, c.a}} {
+			a, b := []string{p[0]}, []string{p[1]}
+			if got := Exact(a, b); got != nil {
+				t.Errorf("Exact(%v, %v) = %v, want none", a, b, got)
+			}
+			if got := Paths(a, b); got != nil {
+				t.Errorf("Paths(%v, %v) = %v, want none", a, b, got)
+			}
+		}
+	}
+}

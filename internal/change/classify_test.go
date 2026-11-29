@@ -99,6 +99,46 @@ func TestRiskyResultIsFlagged(t *testing.T) {
 	}
 }
 
+func TestClassifyTrailingSlashRiskyPath(t *testing.T) {
+	p := Policy{RiskyPaths: []string{"internal/gate/"}, SmallBelow: 100, SmallPaths: []string{"**"}}
+	got := Classify(Input{Files: []string{"internal/gate/gate.go"}, Lines: 3}, p)
+	if got.Tier != TierFull || !got.Risky {
+		t.Fatalf("trailing-slash risky path: %+v, want full and Risky", got)
+	}
+}
+
+func TestClassifyTrailingSlashPaths(t *testing.T) {
+	p := Policy{DocsPaths: []string{"docs/"}, RiskyPaths: []string{"internal/gate/"}, SmallBelow: 100, SmallPaths: []string{"internal/"}}
+	for _, tc := range []struct {
+		file  string
+		tier  Tier
+		risky bool
+	}{
+		{"internal/gate/sub/gate.go", TierFull, true},
+		{"docs/a.md", TierDocs, false},
+		{"docs/nested/a.md", TierDocs, false},
+		{"docs/build.sh", TierFull, false},
+		{"docs-other/a.md", TierFull, false},
+		{"internal/x.go", TierSmall, false},
+		{"internal/nested/x.go", TierSmall, false},
+		{"internal/gate-other/x.go", TierSmall, false},
+		{"hooks/x.sh", TierFull, false},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			got := Classify(Input{Files: []string{tc.file}, Lines: 3}, p)
+			if got.Tier != tc.tier || got.Risky != tc.risky {
+				t.Fatalf("Classify = %+v, want %s, risky=%v", got, tc.tier, tc.risky)
+			}
+		})
+	}
+	bare := Policy{DocsPaths: []string{"docs"}, RiskyPaths: []string{"internal/gate"}, SmallBelow: 100, SmallPaths: []string{"internal"}}
+	for _, file := range []string{"docs/a.md", "internal/gate/gate.go", "internal/x.go"} {
+		if got := Classify(Input{Files: []string{file}, Lines: 3}, bare); got.Tier != TierFull || got.Risky {
+			t.Errorf("bare directory %s: %+v, want full without a risky match", file, got)
+		}
+	}
+}
+
 func TestHigher(t *testing.T) {
 	for _, c := range []struct{ a, b, want Tier }{
 		{TierDocs, TierDocs, TierDocs}, {TierDocs, TierSmall, TierSmall}, {TierSmall, TierDocs, TierSmall},
