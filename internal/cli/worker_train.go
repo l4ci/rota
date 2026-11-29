@@ -34,7 +34,7 @@ func trainData(r landing.TrainResult) *jsonx.Object {
 		}
 		o.Set("landed", m.Landed)
 		o.Set("culprit", m.Culprit)
-		o.Set("transient", containsStr(r.Transient, m.Target))
+		o.Set("transient", slices.Contains(r.Transient, m.Target))
 		ms = append(ms, o)
 	}
 	d.Set("members", ms)
@@ -457,13 +457,4 @@ func cancelledText(r landing.TrainResult) string {
 		t += "\nlogs: " + r.Log
 	}
 	return t
-}
-
-func containsStr(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

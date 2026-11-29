@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/blockedby"
+	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/hook"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -93,14 +94,14 @@ func signalName(s syscall.Signal) string {
 
 // keepaliveSpawn starts the command in the current directory with the
 // terminal's stdio and the supervisor's process group.
-// A configDir, when set, is the child's CLAUDE_CONFIG_DIR from the first start.
+// A configDir, when set, selects the child's harness account from the first start.
 func keepaliveSpawn(c *Ctx, configDir string) func(argv, extraEnv []string) (keepalive.Child, error) {
 	return func(argv, extraEnv []string) (keepalive.Child, error) {
 		// Inherited stdio and no timeout on purpose: the child owns the
 		// terminal for its whole life, in the supervisor's own process group.
 		env := append([]string{}, c.deps().Environ()...)
 		if configDir != "" {
-			env = append(env, "CLAUDE_CONFIG_DIR="+configDir)
+			env = append(env, harness.OrchestratorAccounts().AccountEnv(harness.Account{ConfigDir: configDir})...)
 		}
 		env = append(env, extraEnv...)
 		stdio := &proc.Stdio{Out: c.Stdout, Err: c.Stderr}
@@ -240,7 +241,7 @@ func keepaliveRun(fs *flag.FlagSet) RunFunc {
 		var gap *atomic.Bool
 		if set.SwitchOnUsage {
 			gap = new(atomic.Bool)
-			dir := c.deps().Getenv("CLAUDE_CONFIG_DIR")
+			dir := harness.OrchestratorAccounts().AmbientAccount(c.deps().Getenv).ConfigDir
 			if *configDir != "" {
 				dir = *configDir
 			}
