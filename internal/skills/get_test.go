@@ -215,6 +215,35 @@ func TestEveryEmbeddedReferenceRetrievable(t *testing.T) {
 	}
 }
 
+func TestExtractTracksSkillContent(t *testing.T) {
+	for _, version := range []string{"1.0.0", "dev", "0.0.0-20261128000000-abcdef123456", "0.0.0-20261128000000-abcdef123456+dirty"} {
+		t.Run(version, func(t *testing.T) {
+			base := t.TempDir()
+			first := loadFake(t, map[string]string{"references/y.md": "first build\n"})
+			second := loadFake(t, map[string]string{"references/y.md": "second build\n"})
+			oldTree, err := Extract(first, version, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			newTree, err := Extract(second, version, base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if oldTree == newTree {
+				t.Errorf("different skill text reused cache tree %q", newTree)
+			}
+			for _, check := range []struct{ tree, want string }{{oldTree, "first build\n"}, {newTree, "second build\n"}} {
+				for _, relative := range []string{"references/y.md", "rota-a/references/y.md"} {
+					got, err := os.ReadFile(filepath.Join(check.tree, relative))
+					if err != nil || string(got) != check.want {
+						t.Errorf("%s: got %q, %v; want %q", filepath.Join(check.tree, relative), got, err, check.want)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestExtractIdempotent(t *testing.T) {
 	s, _ := Load(getFixture())
 	base := t.TempDir()
