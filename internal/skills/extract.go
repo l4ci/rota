@@ -27,6 +27,16 @@ func CacheName(version, digest string) string {
 	return strings.Trim(name+"-"+digest, ".-")
 }
 
+var digestSuffix = regexp.MustCompile(`^-[0-9a-f]{12}$`)
+
+// CacheOfVersion reports whether the tree called name belongs to a binary of
+// that version: CacheName with any digest, or the bare version that releases
+// before the digest suffix used.
+func CacheOfVersion(name, version string) bool {
+	rest, ok := strings.CutPrefix(name, CacheName(version, ""))
+	return ok && (rest == "" || digestSuffix.MatchString(rest))
+}
+
 // CacheDir is where extracted trees live: <user cache>/rota/skills, with
 // ROTA_CACHE_DIR (read through getenv) standing in for the user cache dir.
 // "" when no cache dir is known.
