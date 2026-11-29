@@ -13,7 +13,7 @@ Loaded by `SKILL.md` when the branch is a round worker's (`<agent>/<issue>-<slug
 - **Step 8.6 (docs after-work):** runs, commits its edits on the worker branch and ships them in the same PR (`/rota-docs` D-A5 applies the drafts without a picker). Scaffold and restructure never run here. With no `rota ship finish` data, decide the trigger by hand (*Steps 7 to 9.5 without `rota ship finish`*, below).
 
 - **Step 4 (PR body):** run the learning pass of `skills/references/worker-contract.md` first (post each learning with `--kind learning`), then end the body with `Learnings: none` or `Learnings: <n> posted`. This is before Step 6a, so the PR opens with the line already in it.
-- **Before the push (Step 6a):** merge the moved base first (`git fetch origin <base>`; when the base is past your merge base, `git merge origin/<base>`, never a rebase), resolve conflicts, re-run the targeted checks and record proof at the merged head. The same holds before every relay-fix push (`skills/references/worker-contract.md`).
+- **Before the final proof (Step 6a):** for the first PR push and each relay-fix push, fetch and merge the moved base once, then record proof at the resulting head, following `skills/references/worker-contract.md` (including its remote and base selection). After a green proof, push that proven head even if the base moves again; do not fetch and merge again solely to catch up. A forge-reported merge conflict or a `BASE` relay still requires merging the base and recording fresh proof. The gate and the train verify the integration.
 - **Before reporting done (issue backend):** follow `skills/references/acceptance-marks.md` for the lead and every open bundle member.
 
 ## Issue backend

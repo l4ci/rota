@@ -336,8 +336,8 @@ func guardPrompt(hc hookContext, sid string) string {
 }
 
 // hookPrompt is the UserPromptSubmit hook: a one-line round digest on every
-// maintainer message, so an answer always comes with the slot state and a
-// reminder when no watch is armed. Any other session gets only the context
+// maintainer message, so an answer always comes with the slot state and, when
+// a watch is needed, a reminder that none is armed. Any other session gets only the context
 // guard line (work.contextGuard=warn); the orchestrator is silent when nothing
 // is active.
 func hookPrompt(c *Ctx, args []string) (Result, error) {
@@ -370,7 +370,7 @@ func hookPrompt(c *Ctx, args []string) (Result, error) {
 	if dec.Silent {
 		return Result{}, nil
 	}
-	digest := roundhook.Digest(workerEnvCtx(c, c.Context()), hc.root, hc.who.Lease.Round, armed) + dec.Suffix
+	digest := roundhook.Digest(workerEnvCtx(c, c.Context()), hc.root, hc.who.Lease.Round, armed, dec.AskWatch) + dec.Suffix
 	out := map[string]any{"hookSpecificOutput": map[string]any{
 		"hookEventName":     "UserPromptSubmit",
 		"additionalContext": digest,

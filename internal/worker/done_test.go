@@ -13,6 +13,7 @@ import (
 
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/proof"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -210,6 +211,37 @@ func TestDoneTargetedProof(t *testing.T) {
 	}
 	if len(r.ran) != 1 {
 		t.Errorf("ran %v", r.ran)
+	}
+}
+
+func TestDoneAcceptsProvenHeadBehindCleanMovedBase(t *testing.T) {
+	r := newDoneRig(t, oneSlot, fastCfg)
+	gittest.Init(t, r.root, "main")
+	gittest.Commit(t, r.root, "ignore worker state", ".gitignore", ".rota/\n")
+	gittest.Run(t, r.root, "checkout", "-q", "-b", "ben/7-x")
+	gittest.Commit(t, r.root, "worker change", "worker.txt", "worker\n")
+	head := gittest.Run(t, r.root, "rev-parse", "HEAD")
+	r.rows["7"] = []proof.Row{{Check: proof.FastTierCheck, Result: "PASS", Sha: head}}
+	gittest.Run(t, r.root, "update-ref", "refs/remotes/origin/ben/7-x", head)
+
+	// The base advances after the green proof, with a non-conflicting change.
+	gittest.Run(t, r.root, "checkout", "-q", "main")
+	gittest.Commit(t, r.root, "another worker lands", "base.txt", "base\n")
+	base := gittest.Run(t, r.root, "rev-parse", "HEAD")
+	gittest.Run(t, r.root, "update-ref", "refs/remotes/origin/main", base)
+	gittest.Run(t, r.root, "checkout", "-q", "ben/7-x")
+	if mb := gittest.Run(t, r.root, "merge-base", "HEAD", "origin/main"); mb == base {
+		t.Fatal("fixture must leave the worker behind the moved base")
+	}
+	gittest.Run(t, r.root, "merge-tree", "--write-tree", "HEAD", "origin/main")
+	r.deps.Env.Git = git.Exec
+
+	res, err := r.done(DoneRequest{Base: "origin/main"})
+	if err != nil || res.Head != head || !res.Changed || r.state() != "done" {
+		t.Fatalf("clean moved base must not invalidate proof at the pushed head: result %+v err %v state %s", res, err, r.state())
+	}
+	if got := gittest.Run(t, r.root, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("done changed the proven head: got %s, want %s", got, head)
 	}
 }
 
