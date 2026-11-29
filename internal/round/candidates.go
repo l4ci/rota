@@ -147,15 +147,7 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 		})
 	}
 
-	handed, err := e.handedToHuman(ctx, be)
-	if err != nil {
-		return nil, err
-	}
-	held, err := e.labelled(ctx, be, e.OnHold)
-	if err != nil {
-		return nil, err
-	}
-	unclear, err := e.labelled(ctx, be, NeedsInfoLabel)
+	held, err := e.readHolds(ctx, be)
 	if err != nil {
 		return nil, err
 	}
@@ -181,17 +173,15 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 		}
 	}
 	openPR := e.issuesOfPRs(prs, "")
-	openNums := map[int]bool{}
-	for _, p := range prs {
-		openNums[p.Number] = true
-	}
+	openNums := openNumbers(prs)
 	tracked := e.trackedFiles(ctx, root)
 	inFlight := e.InFlightItems(ctx, root, be, tracked, o.Shared)
 	// Reuse the board snapshot and read milestones only for relevant tags or labels.
 	cross := crossMilestones{root: root, be: be, open: items, openRead: true}
 	var out []Candidate
 	for _, it := range chosen {
-		if handed[it.IssueKey()] || held[it.IssueKey()] {
+		kept := held.of(be, it, openNums)
+		if slices.ContainsFunc(kept, func(h hold) bool { return h.hides }) {
 			continue
 		}
 		if taken != nil && stale[it.ID].Holder == "" && taken(it) {
@@ -203,7 +193,7 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 		}
 		ms := milestone.IDs(it.Fields.Get("milestone"))
 		scopes, src := ItemScopeSource(be, it.ID)
-		c := Candidate{ID: it.ID, Title: it.Title, OpenPR: openPR[it.IssueKey()].Number, DependsOnPR: deferredDependency(be, it, openNums), ScopeSource: src, Tag: it.Tag, Scopes: scopes, Readiness: r, Warnings: append([]string{}, staleWarnings...)}
+		c := Candidate{ID: it.ID, Title: it.Title, OpenPR: openPR[it.IssueKey()].Number, ScopeSource: src, Tag: it.Tag, Scopes: scopes, Readiness: r, Warnings: append([]string{}, staleWarnings...)}
 		if src == SourceTouches {
 			c.Declared = scopes
 		}
@@ -241,8 +231,13 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 			}
 			c.Checks = append(c.Checks, Check{Name: blockedby.Site, Detail: []string{why}})
 		}
-		if unclear[it.IssueKey()] {
-			c.Checks = append(c.Checks, Check{Name: NeedsInfoLabel, Detail: []string{"labelled " + NeedsInfoLabel + ": triage found it unclear, so it waits for the reporter"}})
+		for _, h := range kept {
+			// The deferred-PR hold is its own field, not a check.
+			if h.pr != 0 {
+				c.DependsOnPR = h.pr
+			} else {
+				c.Checks = append(c.Checks, h.Check)
+			}
 		}
 		if len(ms) > 0 {
 			c.Milestone = strings.Join(ms, ",")
@@ -580,7 +575,7 @@ func (c Candidate) NotReady() []string {
 		why = append(why, fmt.Sprintf("waiting on open PR #%d", c.OpenPR))
 	}
 	if c.DependsOnPR != 0 {
-		why = append(why, fmt.Sprintf("depends on PR #%d", c.DependsOnPR))
+		why = append(why, dependsOnPRText(c.DependsOnPR))
 	}
 	for _, o := range c.Overlaps {
 		why = append(why, o.String())
