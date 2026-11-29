@@ -324,6 +324,53 @@ func TestRunHvApplyIsCompleteAndIdempotent(t *testing.T) {
 	}
 }
 
+func TestRunHvBlockedReinstallHintNamesRoot(t *testing.T) {
+	for _, tc := range []struct{ scope, agent, base string }{
+		{"project", "codex", ".agents"},
+		{"user", "claude", ".claude"},
+	} {
+		t.Run(tc.scope+"-"+tc.agent, func(t *testing.T) {
+			dir, home := t.TempDir(), t.TempDir()
+			hvProject(t, dir)
+			base := home
+			if tc.scope == "project" {
+				base = dir
+			}
+			root := filepath.Join(base, tc.base, "skills")
+			hvSkillsRoot(t, root)
+			write(t, filepath.Join(root, "rota-pause", "SKILL.md"), "my unmanaged skill\n")
+			// The migration checks the project tree before applying changes.
+			gittest.Run(t, dir, "add", "AGENTS.md", ".gitignore", ".hv")
+			if tc.scope == "project" {
+				gittest.Run(t, dir, "add", tc.base)
+			}
+			gittest.Run(t, dir, "commit", "--allow-empty", "-qm", "seed skills")
+			o := hvOpts(t, dir, home)
+			o.Apply = true
+			rep, err := RunHv(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rep.Skills) != 1 || rep.Skills[0].Reinstalled {
+				t.Fatalf("blocked reinstall: %+v", rep.Skills)
+			}
+			want := root + ": rota skills not fully installed (unmanaged); run: rota skills install --scope " + tc.scope + " --agent " + tc.agent + " --overwrite"
+			found := false
+			for _, line := range rep.ManualReview {
+				if line == want {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("manual review = %q, want %q", rep.ManualReview, want)
+			}
+			if got := read(t, filepath.Join(root, "rota-pause", "SKILL.md")); got != "my unmanaged skill\n" {
+				t.Fatalf("blocked reinstall overwrote user content: %q", got)
+			}
+		})
+	}
+}
+
 func TestRunHvRefusals(t *testing.T) {
 	blocked := func(err error, want string) {
 		t.Helper()

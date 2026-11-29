@@ -884,7 +884,8 @@ func applyHv(o HvOptions, projs []*hvProj, legacyRoots []skills.Root, settingsEd
 			}
 			rep.Skills[k].Reinstalled = len(res) == 1 && res[0].BlockedBy == ""
 			if len(res) == 1 && res[0].BlockedBy != "" {
-				rep.ManualReview = append(rep.ManualReview, fmt.Sprintf("%s: rota skills not fully installed (%s); run: rota skills install --overwrite", r.Path, res[0].BlockedBy))
+				retry := skills.OverwriteCommand("install", skills.CommandFlags{Scope: r.Scope, Agent: r.Agent})
+				rep.ManualReview = append(rep.ManualReview, fmt.Sprintf("%s: rota skills not fully installed (%s); run: %s", r.Path, res[0].BlockedBy, retry))
 			}
 		}
 	}
