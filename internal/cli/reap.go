@@ -4,11 +4,14 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/reap"
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/rotatree"
@@ -170,10 +173,43 @@ func (d *Deps) reapInput(ctx context.Context, root string, roster []string) (rea
 	if set, err := skills.Embedded(); err == nil {
 		in.SkillCache = skills.CacheDir(d.Getenv)
 		in.SkillCacheKeep = skills.CacheName(version.Get().Version, set.Digest())
+		in.InstalledVersions = d.installedRotaVersions
 	}
 	in.TempRoot, _ = rotatree.FindTempRoot(ctx, d.Git, root)
 	return in, warns, nil
 }
+
+// installedRotaVersions asks every `rota` on PATH for its version. It fails
+// when there is none or one does not answer, so reap keeps what it cannot
+// decide. Relative PATH entries are skipped: they name whatever sits in the cwd.
+func (d *Deps) installedRotaVersions(ctx context.Context) ([]string, error) {
+	var out []string
+	for _, dir := range filepath.SplitList(d.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		bin, err := d.LookPath(filepath.Join(dir, "rota"))
+		if err != nil {
+			continue
+		}
+		res, err := d.Proc(ctx, proc.Cmd{Name: bin, Args: []string{"version"}, Timeout: installedVersionTimeout})
+		if err != nil {
+			return nil, fmt.Errorf("%s version: %w", bin, err)
+		}
+		f := strings.Fields(res.Stdout)
+		if res.ExitCode != 0 || len(f) < 2 || f[0] != "rota" {
+			return nil, fmt.Errorf("%s version: exit %d, no version in its output", bin, res.ExitCode)
+		}
+		out = append(out, f[1])
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no rota on PATH")
+	}
+	return out, nil
+}
+
+// installedVersionTimeout bounds one `rota version` call.
+const installedVersionTimeout = 10 * time.Second
 
 func parseReapKinds(s string) ([]string, error) {
 	if strings.TrimSpace(s) == "" {
