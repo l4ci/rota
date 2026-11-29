@@ -13,8 +13,9 @@ tlrun() { ( cd "$TLP" && env -u ROTA_TEST_LOCK_HELD "$ROTA_BIN" "$@" ); }
 
 # No assertion here depends on how fast a run starts (#4534): the test commands signal
 # through marker files, and each wait ends on a marker or on the awaited run exiting.
-# The commands also stop waiting when the fixture dir is gone, so a failed section
-# leaves no loop behind.
+# Every wait is also bounded (TL_WAIT seconds), since smoke shards have no timeout and a
+# lock bug must fail the gate, not hang it. The commands stop waiting when the fixture
+# dir is gone, so a failed section leaves no loop behind.
 #
 # hold.sh: the first run to arrive marks that it runs (so it holds the lock) and keeps
 # it until released; a later run passes straight through.
@@ -33,18 +34,44 @@ done
 exit 1
 EOF
 says_waiting() { grep -q 'waiting for the test lock' "$@"; }
+TL_WAIT=60
+# tl_until <what> <command...>: poll until the command succeeds; fail after TL_WAIT s.
+# The commands under test are released first, so the failure leaves none waiting.
+tl_until() {
+  local what="$1" end=$((SECONDS + TL_WAIT)); shift
+  until "$@"; do
+    if [ "$SECONDS" -ge "$end" ]; then
+      : > "$TMP_TL/release"; : > "$TMP_TL/abort"
+      fail "timed out after ${TL_WAIT}s waiting for $what: $(cat "$TMP_TL"/*.err 2>/dev/null)"
+    fi
+    sleep 0.1
+  done
+}
+exited() { ! kill -0 "$1" 2>/dev/null; }
+held_or_exited() { [ -d "$TMP_TL/held" ] || exited "$FIRST"; }
+waiting_or_exited() { says_waiting "$TMP_TL/second.err" || exited "$SECOND"; }
+both_inside() { [ "$(ls "$TMP_TL/both" | wc -l)" -ge 2 ]; }
+# A run that queues, or exits before both are inside, ends the test.slots 2 wait. The exit
+# check comes first: a run only passes after both markers exist.
+pair_settled() {
+  says_waiting "$TMP_TL/a.err" "$TMP_TL/b.err" && return 0
+  { exited "$A" || exited "$B"; } && return 0
+  both_inside
+}
 
 # Pin one slot: `rota init` in an earlier section seeds the shared smoke HOME's global
 # test.slots to the roster size (#4092), so the default is not 1 here.
 printf '{"test":{"slots":1,"fast":["sh %s/hold.sh"]}}\n' "$TMP_TL" > "$TLP/.rota/config.json"
 tlrun test run fast >/dev/null 2>"$TMP_TL/first.err" &
 FIRST=$!
-while [ ! -d "$TMP_TL/held" ] && kill -0 "$FIRST" 2>/dev/null; do sleep 0.1; done
+tl_until "the first run to take the test lock" held_or_exited
 [ -d "$TMP_TL/held" ] || fail "the first run never took the test lock: $(cat "$TMP_TL/first.err")"
 tlrun test run fast >/dev/null 2>"$TMP_TL/second.err" &
 SECOND=$!
-while ! says_waiting "$TMP_TL/second.err" && kill -0 "$SECOND" 2>/dev/null; do sleep 0.1; done
+tl_until "the second run to say it waits" waiting_or_exited
 : > "$TMP_TL/release"
+tl_until "the first run to exit" exited "$FIRST"
+tl_until "the second run to exit" exited "$SECOND"
 wait "$FIRST" || fail "the first run should pass"
 RC=0; wait "$SECOND" || RC=$?
 [ "$RC" = "0" ] || fail "the waiting run should pass once it gets the slot, got $RC"
@@ -59,10 +86,12 @@ tlrun test run fast >/dev/null 2>"$TMP_TL/a.err" &
 A=$!
 tlrun test run fast >/dev/null 2>"$TMP_TL/b.err" &
 B=$!
-# A run that queues would leave the other inside forever: release it, then fail below.
-while { kill -0 "$A" 2>/dev/null || kill -0 "$B" 2>/dev/null; } \
-  && ! says_waiting "$TMP_TL/a.err" "$TMP_TL/b.err"; do sleep 0.1; done
-if says_waiting "$TMP_TL/a.err" "$TMP_TL/b.err"; then : > "$TMP_TL/abort"; fi
+# A run that queues or dies early would leave the other inside forever: abort it, then
+# fail below.
+tl_until "two runs inside the test lock" pair_settled
+both_inside && ! says_waiting "$TMP_TL/a.err" "$TMP_TL/b.err" || : > "$TMP_TL/abort"
+tl_until "run a to exit" exited "$A"
+tl_until "run b to exit" exited "$B"
 RC_A=0; wait "$A" || RC_A=$?
 RC_B=0; wait "$B" || RC_B=$?
 [ ! -s "$TMP_TL/a.err" ] && [ ! -s "$TMP_TL/b.err" ] || fail "test.slots 2 should not make either run wait: $(cat "$TMP_TL/a.err" "$TMP_TL/b.err")"
