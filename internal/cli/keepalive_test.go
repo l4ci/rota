@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+	"github.com/l4ci/rota/internal/keepstate"
 	"github.com/l4ci/rota/internal/limits"
 	"os"
 	"path/filepath"
@@ -61,6 +63,42 @@ func TestKeepaliveRunUsageErrors(t *testing.T) {
 	}
 	if code, _, _ := rotaIn(t, t.TempDir(), "keepalive", "status"); code != 3 {
 		t.Errorf("status outside a project: exit %d, want 3", code)
+	}
+}
+
+func TestKeepaliveRunAccountEnvironment(t *testing.T) {
+	for _, switching := range []bool{false, true} {
+		for _, override := range []bool{false, true} {
+			t.Run(fmt.Sprintf("switch=%v/override=%v", switching, override), func(t *testing.T) {
+				ambient, explicit := t.TempDir(), t.TempDir()
+				t.Setenv("CLAUDE_CONFIG_DIR", ambient)
+				dir := kaProject(t, fmt.Sprintf(`{"git":{"baseBranch":"feat/x"},"orchestrator":{"switchOnUsage":%t},"round":{"accounts":[{"kind":"claude","name":"ambient","dir":%q},{"kind":"claude","name":"explicit","dir":%q}]}}`, switching, ambient, explicit))
+				seen := filepath.Join(t.TempDir(), "account")
+				argv := []string{"keepalive", "run", "--no-limits", "--backoff", "0"}
+				wantDir, wantAccount := ambient, "ambient"
+				if override {
+					argv = append(argv, "--config-dir", explicit)
+					wantDir, wantAccount = explicit, "explicit"
+				}
+				argv = append(argv, "--", "sh", "-c", `printf '%s' "$CLAUDE_CONFIG_DIR" > "$1"`, "sh", seen)
+				if code, out, errOut := rotaIn(t, dir, argv...); code != 0 {
+					t.Fatalf("exit %d: %s %s", code, out, errOut)
+				}
+				if got, err := os.ReadFile(seen); err != nil || string(got) != wantDir {
+					t.Fatalf("child account = %q, %v; want %q", got, err, wantDir)
+				}
+				if switching {
+					cd, err := rotastatetest.CommonDir(dir)
+					if err != nil {
+						t.Fatal(err)
+					}
+					st, found, err := keepstate.ReadState(keepstate.StatePath(cd))
+					if err != nil || !found || st.Account != wantAccount {
+						t.Fatalf("usage switch account = %q, found=%v, err=%v; want %q", st.Account, found, err, wantAccount)
+					}
+				}
+			})
+		}
 	}
 }
 

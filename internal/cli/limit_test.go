@@ -116,6 +116,14 @@ func TestLimitStatusReadsTheLogBack(t *testing.T) {
 	if code != 0 || d["watching"] != false || len(d["limits"].([]any)) != 0 {
 		t.Fatalf("empty: %d %v", code, d)
 	}
+	if code, text, errOut := rotaIn(t, dir, "limit", "status"); code != 0 || text != "no usage limits recorded\n" {
+		t.Fatalf("empty text: %d %q %s", code, text, errOut)
+	}
+	cd, _ := rotastatetest.CommonDir(dir)
+	limits.WriteWatching(cd, limits.Watching{PID: os.Getpid(), StartedAt: "x", Mode: limits.ModeWatch})
+	if code, text, errOut := rotaIn(t, dir, "limit", "status"); code != 0 || text != "watching\n" {
+		t.Fatalf("watching without limits: %d %q %s", code, text, errOut)
+	}
 	e := addLimit(t, dir, waitingEntry(time.Date(2026, 10, 3, 15, 0, 0, 0, time.UTC)))
 	code, out, _ = rotaIn(t, dir, "limit", "status", "--json")
 	d = data(t, out)
@@ -130,10 +138,12 @@ func TestLimitStatusReadsTheLogBack(t *testing.T) {
 	if _, text, _ := rotaIn(t, dir, "limit", "status"); !strings.Contains(text, "l1\twaiting\torchestrator\tfive_hour") {
 		t.Errorf("text %q", text)
 	}
-	cd, _ := rotastatetest.CommonDir(dir)
 	limits.WriteWatching(cd, limits.Watching{PID: os.Getpid(), StartedAt: "x", Mode: limits.ModeWatch})
 	if _, out, _ = rotaIn(t, dir, "limit", "status", "--json"); data(t, out)["watching"] != true {
 		t.Errorf("a live watcher record must read as watching: %s", out)
+	}
+	if code, text, errOut := rotaIn(t, dir, "limit", "status"); code != 0 || !strings.HasSuffix(text, "\nwatching\n") {
+		t.Fatalf("watching after limits: %d %q %s", code, text, errOut)
 	}
 	limits.WriteWatching(cd, limits.Watching{PID: 1 << 30, StartedAt: "x", Mode: limits.ModeWatch})
 	if _, out, _ = rotaIn(t, dir, "limit", "status", "--json"); data(t, out)["watching"] != false {
