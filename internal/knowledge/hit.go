@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -84,17 +83,12 @@ func (s Store) storedTitle(scope, topic, title string) (string, error) {
 		return "", err
 	}
 	start, end, ok := section.Find(content, topic)
-	var titles []string
+	var body string
 	if ok {
-		for _, b := range bulletfmt.Bullets(content[start:end]) {
-			titles = append(titles, b.Title)
-		}
+		body = content[start:end]
 	}
-	i, err := bulletfmt.ResolveTitle(titles, title)
-	if err != nil {
-		return "", fmt.Errorf("%w (under %q)", err, topic)
-	}
-	return titles[i], nil
+	hit, err := selectBullet(body, title, fmt.Sprintf("%q", topic))
+	return hit.Title, err
 }
 
 // contraKey is how a queue entry and a bullet meet: the topic exactly, the

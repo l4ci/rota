@@ -10,6 +10,70 @@ import (
 	"github.com/l4ci/rota/internal/bulletfmt"
 )
 
+func TestRenameTopicRefusesInvalidTargetWithoutWriting(t *testing.T) {
+	for _, target := range []string{"", " \t ", "New\nprose", "New\rprose", "New\n"} {
+		t.Run(target, func(t *testing.T) {
+			s := lockedStore(t)
+			if _, err := s.TierSet("", "Arch", "bullet", Deprecated); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Hit("", "Arch", "bullet"); err != nil {
+				t.Fatal(err)
+			}
+			km, _ := s.KnowledgePath("")
+			tp, _ := s.TierPath("")
+			hp, _ := s.HitsPath("")
+			before := []string{mustRead(t, km), mustRead(t, tp), mustRead(t, hp)}
+			res, err := s.RenameTopic("", "Arch", target, "")
+			if !errors.Is(err, ErrInvalid) || res.Changed {
+				t.Errorf("rename to %q = %+v, %v; want invalid target and no change", target, res, err)
+			}
+			for i, path := range []string{km, tp, hp} {
+				if got := mustRead(t, path); got != before[i] {
+					t.Errorf("refused rename changed %s:\n%s", path, got)
+				}
+			}
+		})
+	}
+}
+
+// Missing sources retain each caller's diagnostic rather than making rename
+// report a missing bullet when it cannot find the source topic at all.
+func TestTitleLookupKeepsMissingSourceErrors(t *testing.T) {
+	for _, missingFile := range []bool{false, true} {
+		for name, run := range map[string]func(Store) error{
+			"hit":      func(s Store) error { _, err := s.Hit("", "Missing", "bullet"); return err },
+			"tier get": func(s Store) error { _, _, err := s.TierGet("", "Missing", "bullet"); return err },
+			"tier set": func(s Store) error { _, err := s.TierSet("", "Missing", "bullet", Deprecated); return err },
+			"rename":   func(s Store) error { _, err := s.RenameTopic("", "Missing", "New", "bullet"); return err },
+			"remove":   func(s Store) error { _, err := s.Remove("", "Missing", "bullet"); return err },
+		} {
+			t.Run(name+map[bool]string{false: "/missing topic", true: "/missing file"}[missingFile], func(t *testing.T) {
+				s := lockedStore(t)
+				km, _ := s.KnowledgePath("")
+				if missingFile {
+					if err := os.Remove(km); err != nil {
+						t.Fatal(err)
+					}
+				}
+				want := `(under "Missing")`
+				if name == "rename" {
+					want = "source topic 'Missing' not found in " + km
+					if missingFile {
+						want = km + " not found or empty"
+					}
+				} else if name == "remove" {
+					want = "topic 'Missing' not found in " + km
+				}
+				err := run(s)
+				if !errors.Is(err, ErrNotFound) || !strings.HasSuffix(err.Error(), want) {
+					t.Fatalf("error = %v, want ErrNotFound ending %q", err, want)
+				}
+			})
+		}
+	}
+}
+
 // RenameTopic bullet mode and Remove resolve a title through one rule: case
 // and surrounding space ignored, bulletfmt's title grammar (no "*"), a twin
 // refused as ambiguous. The same typed title must reach the same verdict in
