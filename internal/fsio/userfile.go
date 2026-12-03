@@ -25,11 +25,11 @@ var ErrLinkRefused = errors.New("refusing to write through symlink")
 // WriteFileAtomic, and paths that refuse symlinks must check before they call
 // either writer (SymlinkIn).
 func WriteUserFile(path string, data []byte) error {
-	target, err := resolvePath(path)
+	target, via, err := resolveOrRefuse(path)
 	if err != nil {
 		return err
 	}
-	return writeTarget(path, target, data)
+	return writeTarget(path, target, via, data)
 }
 
 // WriteProjectFile is WriteUserFile for a file inside the project at root (an
@@ -38,11 +38,11 @@ func WriteUserFile(path string, data []byte) error {
 // the way, under root and outside root's .git (CheckProjectFile). root must be
 // set: there is no unbounded project write.
 func WriteProjectFile(root, path string, data []byte) error {
-	target, err := CheckProjectFile(root, path)
+	target, via, err := checkProjectFile(root, path)
 	if err != nil {
 		return err
 	}
-	return writeTarget(path, target, data)
+	return writeTarget(path, target, via, data)
 }
 
 // CheckProjectFile resolves path, through linked parent directories and a
@@ -50,36 +50,46 @@ func WriteProjectFile(root, path string, data []byte) error {
 // ErrLinkRefused a result outside root or inside root's .git. Callers that
 // create directories call it first, so nothing is created outside the project.
 func CheckProjectFile(root, path string) (string, error) {
+	target, _, err := checkProjectFile(root, path)
+	return target, err
+}
+
+func checkProjectFile(root, path string) (target, via string, err error) {
 	if root == "" {
-		return "", fmt.Errorf("fsio: project file %s written without a project root", path)
+		return "", "", fmt.Errorf("fsio: project file %s written without a project root", path)
 	}
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return "", fmt.Errorf("%w: project root %s cannot be resolved: %s", ErrLinkRefused, root, cause(err))
+		return "", "", fmt.Errorf("%w: project root %s cannot be resolved: %s", ErrLinkRefused, root, cause(err))
 	}
-	target, err := resolvePath(path)
-	if err != nil {
-		return "", err
+	if target, via, err = resolveOrRefuse(path); err != nil {
+		return "", "", err
 	}
 	rel, err := filepath.Rel(realRoot, target)
 	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
 	if err != nil || !filepath.IsLocal(rel) || strings.EqualFold(first, ".git") {
-		return "", refuseLink(path, target, "outside the project; rota writes a project file only inside the project")
+		return "", "", refuseLink(path, target, via, "outside the project; rota writes a project file only inside the project")
 	}
-	return target, nil
+	return target, via, nil
+}
+
+// resolveOrRefuse is resolvePath with a path rota cannot resolve (a link
+// loop, an unreadable component) refused as the user's layout.
+func resolveOrRefuse(path string) (target, via string, err error) {
+	target, via, err = resolvePath(path)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: %s cannot be resolved: %s", ErrLinkRefused, path, cause(err))
+	}
+	return target, via, nil
 }
 
 // writeTarget writes target, which path resolves to, keeping its mode. When
-// they differ, a failure is the user's layout and is refused naming both.
-func writeTarget(path, target string, data []byte) error {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return err
-	}
-	linked := target != abs
-	if linked {
+// path went through a link (via), a failure is the user's layout and is
+// refused naming path, the link and the target.
+func writeTarget(path, target, via string, data []byte) error {
+	if via != "" {
 		if _, err := os.Stat(filepath.Dir(target)); errors.Is(err, os.ErrNotExist) {
-			return refuseLink(path, target, "whose directory does not exist; create it or remove the link")
+			return refuseLink(path, target, via, "whose directory does not exist; create it or remove the link")
 		}
 	}
 	fi, err := os.Stat(target)
@@ -88,14 +98,22 @@ func writeTarget(path, target string, data []byte) error {
 	} else if err == nil {
 		err = WriteFileAtomicMode(target, data, fi.Mode().Perm())
 	}
-	if err != nil && linked {
-		return refuseLink(path, target, "which rota cannot write: "+cause(err))
+	if err != nil && via != "" {
+		return refuseLink(path, target, via, "which rota cannot write: "+cause(err))
 	}
 	return err
 }
 
-func refuseLink(path, target, why string) error {
-	return fmt.Errorf("%w: %s links to %s, %s", ErrLinkRefused, path, target, why)
+// refuseLink names path, the link it goes through (path itself or a linked
+// ancestor) and the file it resolves to.
+func refuseLink(path, target, via, why string) error {
+	switch via {
+	case "":
+		return fmt.Errorf("%w: %s resolves to %s, %s", ErrLinkRefused, path, target, why)
+	case filepath.Clean(path):
+		return fmt.Errorf("%w: %s links to %s, %s", ErrLinkRefused, path, target, why)
+	}
+	return fmt.Errorf("%w: %s resolves through the link %s to %s, %s", ErrLinkRefused, path, via, target, why)
 }
 
 // cause is the bare reason of a file-system error, without the temp-file path.
@@ -109,18 +127,19 @@ func cause(err error) string {
 
 // resolvePath is filepath.EvalSymlinks that tolerates missing components: it
 // follows every link in path, a dangling one included, and returns the
-// absolute file path leads to. It walks one component at a time and never
+// absolute file path leads to, and via, the first symlink it followed ("" for
+// none). It walks one component at a time and never
 // cleans the path first, so ".." applies to the directory reached so far,
 // as the kernel applies it. A missing directory stays in the result and is
 // taken as the real directory MkdirAll would create; a ".." after it returns
 // to its resolved parent and resolution goes on from there. A loop is an
 // error.
-func resolvePath(path string) (string, error) {
+func resolvePath(path string) (target, via string, err error) {
 	sep := string(filepath.Separator)
 	if !filepath.IsAbs(path) {
 		wd, err := os.Getwd()
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		path = wd + sep + path
 	}
@@ -143,19 +162,22 @@ func resolvePath(path string) (string, error) {
 			continue
 		}
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if hops++; hops > maxLinkHops {
-			return "", &os.PathError{Op: "readlink", Path: next, Err: syscall.ELOOP}
+			return "", "", &os.PathError{Op: "readlink", Path: next, Err: syscall.ELOOP}
+		}
+		if via == "" {
+			via = next
 		}
 		dest, err := os.Readlink(next)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if filepath.IsAbs(dest) {
 			cur = sep
 		}
 		todo = append(strings.Split(dest, sep), todo...)
 	}
-	return cur, nil
+	return cur, via, nil
 }

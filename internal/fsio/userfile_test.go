@@ -63,8 +63,8 @@ func TestWriteUserFile(t *testing.T) {
 		a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
 		link(t, b, a)
 		link(t, a, b)
-		if err := WriteUserFile(a, []byte("x")); err == nil {
-			t.Fatal("a symlink loop was written")
+		if err := WriteUserFile(a, []byte("x")); !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), a) {
+			t.Fatalf("loop: err = %v, want ErrLinkRefused naming %s", err, a)
 		}
 	})
 
@@ -222,6 +222,38 @@ func TestWriteUserFile(t *testing.T) {
 			if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("%s exists after refused writes: %v", p, err)
 			}
+		}
+	})
+
+	// A path rota cannot resolve or write is the user's layout (exit 5), and
+	// the message names the linked ancestor, not the file, as the link.
+	t.Run("unreadable component and linked ancestor", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root reads a mode 000 directory")
+		}
+		dir := t.TempDir()
+		closed, ro := filepath.Join(dir, "closed"), filepath.Join(dir, "ro")
+		for _, d := range []string{closed, ro} {
+			if err := os.Mkdir(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		link(t, ro, filepath.Join(dir, "alias"))
+		if err := os.Chmod(closed, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(ro, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.Chmod(closed, 0o755); os.Chmod(ro, 0o755) })
+		p := filepath.Join(closed, "sub", "f")
+		if err := WriteProjectFile(dir, p, []byte("x")); !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), p) {
+			t.Errorf("unreadable: err = %v, want ErrLinkRefused naming %s", err, p)
+		}
+		f := filepath.Join(dir, "alias", "f")
+		err := WriteUserFile(f, []byte("x"))
+		if !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), "through the link "+filepath.Join(dir, "alias")) || strings.Contains(err.Error(), f+" links to") {
+			t.Errorf("linked ancestor: err = %v, want the alias named as the link", err)
 		}
 	})
 }
