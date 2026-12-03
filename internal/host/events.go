@@ -45,13 +45,9 @@ type Watch interface {
 
 var reHerdrVersion = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
 
-// HerdrVersion reads the version out of `herdr --version` output. The version
+// herdrVersion reads the version out of `herdr --version` output. The version
 // is "" when none is readable; a readable one that is not a SupportedHerdr
-// release comes back with ErrUnsupportedHerdr.
-func HerdrVersion(out string) (string, error) {
-	return herdrVersion(out, supportedHerdr)
-}
-
+// release comes back with ErrUnsupportedHerdr. supported "" means supportedHerdr.
 func herdrVersion(out, supported string) (string, error) {
 	if supported == "" {
 		supported = supportedHerdr
@@ -69,7 +65,7 @@ func herdrVersion(out, supported string) (string, error) {
 
 // checkHerdrVersion accepts SupportedHerdr output only.
 func checkHerdrVersion(out string) error {
-	_, err := HerdrVersion(out)
+	_, err := herdrVersion(out, supportedHerdr)
 	return err
 }
 
