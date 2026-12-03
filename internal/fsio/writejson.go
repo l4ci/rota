@@ -71,6 +71,13 @@ func CheckJSONStrictBlank(path string) error {
 	return err
 }
 
+// ReadJSONStrictBlank decodes path the way UpdateJSONStrictBlank reads it: def
+// when the file is missing or blank, ErrUnreadable when it cannot be read or
+// does not parse. It never writes.
+func ReadJSONStrictBlank(path string, def any) (any, error) {
+	return readStrict(path, def, true)
+}
+
 func updateStrict(path string, def any, blank bool, mutate func(any) (any, error)) error {
 	return Locked(path, LockTimeout, func() error {
 		cur, err := readStrict(path, def, blank)

@@ -203,7 +203,7 @@ func TestSeedConfigKeepsSchemaOrder(t *testing.T) {
 }
 
 func TestInitRefusesACorruptCounters(t *testing.T) {
-	for _, body := range []string{"{not json", "[]", ""} {
+	for _, body := range []string{"{not json", "[]"} {
 		dir := t.TempDir()
 		writeFixture(t, dir, fixture{".rota/counters.json": body})
 		_, err := Init(dir)
@@ -216,6 +216,21 @@ func TestInitRefusesACorruptCounters(t *testing.T) {
 		// nothing else was written: exit 70 leaves the tree as it was
 		if tree := readTree(t, dir); len(tree) != 2 {
 			t.Errorf("%q: refused init left %v", body, tree)
+		}
+	}
+}
+
+// A blank counters.json reads as empty everywhere else (counter, backlog), so
+// init accepts it and leaves it alone.
+func TestInitAcceptsABlankCounters(t *testing.T) {
+	for _, body := range []string{"", "  \n"} {
+		dir := t.TempDir()
+		writeFixture(t, dir, fixture{".rota/counters.json": body})
+		if _, err := Init(dir); err != nil {
+			t.Fatalf("%q: %v", body, err)
+		}
+		if got := readTree(t, dir)[".rota/counters.json"]; got != body {
+			t.Errorf("%q: counters rewritten to %q", body, got)
 		}
 	}
 }
