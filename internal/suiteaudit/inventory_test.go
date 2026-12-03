@@ -4,8 +4,39 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 )
+
+func TestUniqueStrings(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{"nil", nil, []string{}},
+		{"empty", []string{}, []string{}},
+		{"sorted and deduplicated", []string{"z", "a", "z", "", "a", "é", "Z"}, []string{"", "Z", "a", "z", "é"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := slices.Clone(tc.in)
+			got := uniqueStrings(tc.in)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("uniqueStrings(%q) = %#v, want %#v", tc.in, got, tc.want)
+			}
+			if !slices.Equal(tc.in, before) {
+				t.Fatalf("input changed: %q, want %q", tc.in, before)
+			}
+			if len(got) > 0 {
+				got[0] = "changed"
+				if !slices.Equal(tc.in, before) {
+					t.Fatalf("result aliases input: %q, want %q", tc.in, before)
+				}
+			}
+		})
+	}
+}
 
 func fixture(t *testing.T, files map[string]string) (string, []string) {
 	t.Helper()
