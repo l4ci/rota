@@ -9,33 +9,77 @@ import (
 	"syscall"
 )
 
-// maxLinkHops bounds the walk along a dangling symlink chain.
+// maxLinkHops bounds the symlinks followed while resolving one path.
 const maxLinkHops = 40
 
 // ErrLinkRefused is wrapped by every refusal to write through a symlink: a
-// project file's link that leaves the project, and a link whose target rota
+// project file that resolves outside the project, and a link whose target rota
 // cannot write (its directory is missing or read-only). The message names the
-// link and its target. It is the user's layout, not a rota bug (exit 5).
+// path and its target. It is the user's layout, not a rota bug (exit 5).
 var ErrLinkRefused = errors.New("refusing to write through symlink")
 
-// WriteUserFile atomically rewrites a file the user owns (instruction files,
-// harness settings). A symlink stays in place and its target is written, and an
-// existing file keeps its permission bits; a new file is created as
-// WriteFileAtomic creates it. State rota owns keeps WriteFileAtomic, and paths
-// that refuse symlinks must check before they call either (SymlinkIn).
-//
-// root names the project a project file belongs to: a link there is written
-// through only when its target lies under root and outside root's .git, since
-// a cloned repository chooses its own links. Pass "" for a per-user file (such
-// as ~/.claude/settings.json), whose link may point anywhere.
-func WriteUserFile(root, path string, data []byte) error {
-	target, err := linkTarget(path)
+// WriteUserFile atomically rewrites a per-user file rota manages (such as
+// ~/.claude/settings.json). A symlink stays in place and its target is written,
+// wherever it points, and an existing file keeps its permission bits; a new
+// file is created as WriteFileAtomic creates it. State rota owns keeps
+// WriteFileAtomic, and paths that refuse symlinks must check before they call
+// either writer (SymlinkIn).
+func WriteUserFile(path string, data []byte) error {
+	target, err := resolvePath(path)
 	if err != nil {
 		return err
 	}
-	if target != path {
-		if target, err = checkLink(root, path, target); err != nil {
-			return err
+	return writeTarget(path, target, data)
+}
+
+// WriteProjectFile is WriteUserFile for a file inside the project at root (an
+// instructions file, project settings). A cloned repository chooses its own
+// links, so the path is written only when it resolves, through every link on
+// the way, under root and outside root's .git (CheckProjectFile). root must be
+// set: there is no unbounded project write.
+func WriteProjectFile(root, path string, data []byte) error {
+	target, err := CheckProjectFile(root, path)
+	if err != nil {
+		return err
+	}
+	return writeTarget(path, target, data)
+}
+
+// CheckProjectFile resolves path, through linked parent directories and a
+// linked file alike, and returns the file it leads to. It refuses with
+// ErrLinkRefused a result outside root or inside root's .git. Callers that
+// create directories call it first, so nothing is created outside the project.
+func CheckProjectFile(root, path string) (string, error) {
+	if root == "" {
+		return "", fmt.Errorf("fsio: project file %s written without a project root", path)
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("%w: project root %s cannot be resolved: %s", ErrLinkRefused, root, cause(err))
+	}
+	target, err := resolvePath(path)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(realRoot, target)
+	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+	if err != nil || !filepath.IsLocal(rel) || strings.EqualFold(first, ".git") {
+		return "", refuseLink(path, target, "outside the project; rota writes a project file only inside the project")
+	}
+	return target, nil
+}
+
+// writeTarget writes target, which path resolves to, keeping its mode. When
+// they differ, a failure is the user's layout and is refused naming both.
+func writeTarget(path, target string, data []byte) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	linked := target != abs
+	if linked {
+		if _, err := os.Stat(filepath.Dir(target)); errors.Is(err, os.ErrNotExist) {
+			return refuseLink(path, target, "whose directory does not exist; create it or remove the link")
 		}
 	}
 	fi, err := os.Stat(target)
@@ -44,37 +88,10 @@ func WriteUserFile(root, path string, data []byte) error {
 	} else if err == nil {
 		err = WriteFileAtomicMode(target, data, fi.Mode().Perm())
 	}
-	if err != nil && target != path {
+	if err != nil && linked {
 		return refuseLink(path, target, "which rota cannot write: "+cause(err))
 	}
 	return err
-}
-
-// checkLink resolves the directory of target, which path links to, and returns
-// the resolved target. It refuses a directory it cannot resolve and, when root
-// is set, a target outside root or inside root's .git.
-func checkLink(root, path, target string) (string, error) {
-	dir, err := filepath.EvalSymlinks(filepath.Dir(target))
-	if errors.Is(err, os.ErrNotExist) {
-		return "", refuseLink(path, target, "whose directory does not exist; create it or remove the link")
-	}
-	if err != nil {
-		return "", refuseLink(path, target, "whose directory rota cannot read: "+cause(err))
-	}
-	target = filepath.Join(dir, filepath.Base(target))
-	if root == "" {
-		return target, nil
-	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return "", err
-	}
-	rel, err := filepath.Rel(realRoot, target)
-	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
-	if err != nil || !filepath.IsLocal(rel) || strings.EqualFold(first, ".git") {
-		return "", refuseLink(path, target, "outside the project; rota writes a project file's link only inside the project")
-	}
-	return target, nil
 }
 
 func refuseLink(path, target, why string) error {
@@ -90,36 +107,52 @@ func cause(err error) string {
 	return err.Error()
 }
 
-// linkTarget is the file path leads to: path itself unless it is a symlink. A
-// dangling link yields the missing file it points at; a loop is an error.
-func linkTarget(path string) (string, error) {
-	for range maxLinkHops {
-		fi, err := os.Lstat(path)
+// resolvePath is filepath.EvalSymlinks that tolerates a missing tail: it
+// follows every link in path, a dangling one included, and returns the
+// absolute file path leads to. Components past the first missing one are
+// joined as they are, since a missing entry cannot be a link. A loop is an
+// error.
+func resolvePath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	sep := string(filepath.Separator)
+	todo := strings.Split(abs, sep)
+	cur, hops := sep, 0
+	for len(todo) > 0 {
+		c := todo[0]
+		todo = todo[1:]
+		switch c {
+		case "", ".":
+			continue
+		case "..":
+			cur = filepath.Dir(cur)
+			continue
+		}
+		next := filepath.Join(cur, c)
+		fi, err := os.Lstat(next)
 		if errors.Is(err, os.ErrNotExist) {
-			return path, nil
+			return filepath.Join(append([]string{next}, todo...)...), nil
 		}
 		if err != nil {
 			return "", err
 		}
 		if fi.Mode()&os.ModeSymlink == 0 {
-			return path, nil
+			cur = next
+			continue
 		}
-		next, err := os.Readlink(path)
+		if hops++; hops > maxLinkHops {
+			return "", &os.PathError{Op: "readlink", Path: next, Err: syscall.ELOOP}
+		}
+		dest, err := os.Readlink(next)
 		if err != nil {
 			return "", err
 		}
-		if !filepath.IsAbs(next) {
-			// The link is relative to the directory it really sits in, which
-			// differs from the spelled one when a parent is a link too.
-			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
-			if errors.Is(err, os.ErrNotExist) {
-				dir = filepath.Dir(path)
-			} else if err != nil {
-				return "", err
-			}
-			next = filepath.Join(dir, next)
+		if filepath.IsAbs(dest) {
+			cur = sep
 		}
-		path = next
+		todo = append(strings.Split(dest, sep), todo...)
 	}
-	return "", &os.PathError{Op: "readlink", Path: path, Err: syscall.ELOOP}
+	return cur, nil
 }

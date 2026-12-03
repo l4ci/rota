@@ -36,7 +36,7 @@ func TestWriteUserFile(t *testing.T) {
 		link(t, filepath.Join("alias", "inner"), filepath.Join(root, "outer"))
 		// The chain dangles on the first write and exists on the second.
 		for _, want := range []string{"one", "two"} {
-			if err := WriteUserFile("", filepath.Join(root, "outer"), []byte(want)); err != nil {
+			if err := WriteUserFile(filepath.Join(root, "outer"), []byte(want)); err != nil {
 				t.Fatal(err)
 			}
 			if got := read(t, filepath.Join(root, "real", "file")); got != want {
@@ -50,12 +50,20 @@ func TestWriteUserFile(t *testing.T) {
 		}
 	})
 
+	// writeFor picks the writer a caller with that bound uses.
+	writeFor := func(root, path string, data []byte) error {
+		if root == "" {
+			return WriteUserFile(path, data)
+		}
+		return WriteProjectFile(root, path, data)
+	}
+
 	t.Run("loop", func(t *testing.T) {
 		dir := t.TempDir()
 		a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
 		link(t, b, a)
 		link(t, a, b)
-		if err := WriteUserFile("", a, []byte("x")); err == nil {
+		if err := WriteUserFile(a, []byte("x")); err == nil {
 			t.Fatal("a symlink loop was written")
 		}
 	})
@@ -85,7 +93,7 @@ func TestWriteUserFile(t *testing.T) {
 				}
 				l := filepath.Join(project, "link-"+filepath.Base(tc.target))
 				link(t, tc.target, l)
-				err := WriteUserFile(tc.root, l, []byte("rota"))
+				err := writeFor(tc.root, l, []byte("rota"))
 				got := read(t, tc.target)
 				if tc.refused {
 					if !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), l) || !strings.Contains(err.Error(), tc.target) {
@@ -131,11 +139,59 @@ func TestWriteUserFile(t *testing.T) {
 			l := filepath.Join(project, "link-"+name)
 			link(t, target, l)
 			for _, root := range []string{project, ""} {
-				err := WriteUserFile(root, l, []byte("x"))
+				err := writeFor(root, l, []byte("x"))
 				if !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), l) || !strings.Contains(err.Error(), target) {
 					t.Errorf("%s (root %q): err = %v, want ErrLinkRefused naming link and target", name, root, err)
 				}
 			}
+		}
+	})
+
+	// A linked parent directory counts like a linked file: the resolved
+	// path decides, and a project file's directory link out of the project
+	// is refused (#4438).
+	t.Run("linked parent directory", func(t *testing.T) {
+		project, outside := t.TempDir(), t.TempDir()
+		if err := os.MkdirAll(filepath.Join(project, "docs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link(t, outside, filepath.Join(project, ".claude"))
+		link(t, "docs", filepath.Join(project, "inner"))
+		out := filepath.Join(project, ".claude", "settings.json")
+		if err := WriteProjectFile(project, out, []byte("x")); !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), out) {
+			t.Fatalf("err = %v, want ErrLinkRefused naming %s", err, out)
+		}
+		if _, err := os.Stat(filepath.Join(outside, "settings.json")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("written outside the project: %v", err)
+		}
+		if err := WriteProjectFile(project, filepath.Join(project, "inner", "f"), []byte("in")); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, filepath.Join(project, "docs", "f")); got != "in" {
+			t.Fatalf("docs/f = %q", got)
+		}
+		if err := WriteUserFile(out, []byte("user")); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, filepath.Join(outside, "settings.json")); got != "user" {
+			t.Fatalf("user write = %q", got)
+		}
+	})
+
+	// There is no unbounded project write: an empty root is an error, and a
+	// root that cannot be resolved is a refusal, not exit 70.
+	t.Run("root guard", func(t *testing.T) {
+		dir := t.TempDir()
+		p := filepath.Join(dir, "CLAUDE.md")
+		err := WriteProjectFile("", p, []byte("x"))
+		if err == nil || errors.Is(err, ErrLinkRefused) {
+			t.Fatalf("empty root: err = %v, want a plain error", err)
+		}
+		if _, serr := os.Stat(p); !errors.Is(serr, os.ErrNotExist) {
+			t.Fatal("empty root wrote the file")
+		}
+		if err := WriteProjectFile(filepath.Join(dir, "gone"), p, []byte("x")); !errors.Is(err, ErrLinkRefused) {
+			t.Fatalf("missing root: err = %v, want ErrLinkRefused", err)
 		}
 	})
 }

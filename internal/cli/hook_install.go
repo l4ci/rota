@@ -52,28 +52,31 @@ func settingsTarget(c *Ctx, scopeFlag string) (hook.Scope, string, map[hook.Scop
 	return scope, p, paths, nil
 }
 
-// writeSettings rewrites a settings file, through a symlink if it is one (see
-// fsio.WriteUserFile). root bounds that link: the project root for the project
-// scopes, "" for the user's own file.
-func writeSettings(root, path string, o *jsonx.Object) error {
+// writeSettings rewrites a settings file, through a symlink if it is one. A
+// project scope's file is a project file (fsio.WriteProjectFile), checked
+// before its directory is created so a linked .claude creates nothing outside
+// the project; the user scope's file may link anywhere (fsio.WriteUserFile).
+func writeSettings(c *Ctx, scope hook.Scope, path string, o *jsonx.Object) error {
 	b, err := jsonx.Marshal(o)
 	if err != nil {
 		return err
 	}
+	b = append(b, '\n')
+	write := func() error { return fsio.WriteUserFile(path, b) }
+	if scope != hook.ScopeUser {
+		root, err := c.Root()
+		if err != nil {
+			return err
+		}
+		if _, err := fsio.CheckProjectFile(root, path); err != nil {
+			return err
+		}
+		write = func() error { return fsio.WriteProjectFile(root, path, b) }
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
 	}
-	return fsio.WriteUserFile(root, path, append(b, '\n'))
-}
-
-// settingsRoot is the bound writeSettings takes for scope. settingsTarget has
-// already required a project root for the project scopes.
-func settingsRoot(c *Ctx, scope hook.Scope) string {
-	if scope == hook.ScopeUser {
-		return ""
-	}
-	root, _ := c.Root()
-	return root
+	return write()
 }
 
 func settingsWriteError(err error) error {
@@ -118,7 +121,7 @@ func hookInstall(fs *flag.FlagSet) RunFunc {
 				"scope", string(scope), "settingsPath", path)
 		}
 		if out.Changed {
-			if err := writeSettings(settingsRoot(c, scope), path, files[scope]); err != nil {
+			if err := writeSettings(c, scope, path, files[scope]); err != nil {
 				return Result{}, settingsWriteError(err)
 			}
 		}
@@ -154,7 +157,7 @@ func hookUninstall(fs *flag.FlagSet) RunFunc {
 			removed = []string{}
 		}
 		if len(removed) > 0 {
-			if err := writeSettings(settingsRoot(c, scope), path, o); err != nil {
+			if err := writeSettings(c, scope, path, o); err != nil {
 				return Result{}, settingsWriteError(err)
 			}
 		}

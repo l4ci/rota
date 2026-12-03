@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,6 +129,44 @@ func TestUserFileLinkIntoUnwritableDirIsRefused(t *testing.T) {
 			}
 			if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 				t.Errorf("link replaced: %v", err)
+			}
+		})
+	}
+}
+
+// A repository that links .claude out of the project gets no project-scope
+// settings written or directories created there: the resolved path decides,
+// not only the file's own link (#4438).
+func TestHookInstallRefusesClaudeDirLinkedOutOfProject(t *testing.T) {
+	for name, existing := range map[string]bool{"existing": true, "dangling": false} {
+		t.Run(name, func(t *testing.T) {
+			dir := orchProject(t, false)
+			t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+			outside := filepath.Join(t.TempDir(), "claude")
+			if existing {
+				if err := os.Mkdir(outside, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			claude := filepath.Join(dir, ".claude")
+			os.RemoveAll(claude)
+			if err := os.Symlink(outside, claude); err != nil {
+				t.Fatal(err)
+			}
+			code, out, errOut := rotaIn(t, dir, "hook", "install", "--scope", "project", "--json")
+			all := out + errOut
+			if code != ExitUnavailable {
+				t.Errorf("exit %d, want %d: %s", code, ExitUnavailable, all)
+			}
+			if !strings.Contains(all, filepath.Join(claude, "settings.json")) || !strings.Contains(all, outside) {
+				t.Errorf("message must name the path and its target: %s", all)
+			}
+			entries, err := os.ReadDir(outside)
+			if existing && (err != nil || len(entries) != 0) {
+				t.Errorf("written outside the project: %v %v", entries, err)
+			}
+			if !existing && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("directory created outside the project: %v", err)
 			}
 		})
 	}
