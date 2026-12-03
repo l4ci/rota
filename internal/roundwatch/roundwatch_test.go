@@ -272,3 +272,14 @@ func TestLocalSnapshotReadsThroughEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeNilFirstMap(t *testing.T) {
+	k := Key{ID: "1"}
+	got := merge(nil, Snapshot{k: "x"})
+	if got == nil || got[k] != "x" {
+		t.Fatalf("merge(nil, b) = %v", got)
+	}
+	if out := merge(nil, nil); out == nil {
+		t.Fatal("merge(nil, nil) must be a non-nil snapshot")
+	}
+}

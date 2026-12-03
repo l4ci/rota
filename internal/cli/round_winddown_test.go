@@ -237,7 +237,7 @@ func TestTickStoppedMessagesNameTheReason(t *testing.T) {
 	if got := tick(); !strings.Contains(got, "failed the wind-down verify") || !strings.Contains(got, "rota round wind-down") || strings.Contains(got, "lease") {
 		t.Errorf("red-base tick message wrong:\n%s", got)
 	}
-	if err := roundtick.SetStopped(cd, rnd, true); err != nil {
+	if err := roundtick.SetStop(cd, rnd, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := tick(); !strings.Contains(got, "stopped by `rota round wind-down`") || strings.Contains(got, "failed the wind-down verify") || strings.Contains(got, "round start takes the lease") {
@@ -279,7 +279,7 @@ func TestWatchStoppedNoteNamesTheReason(t *testing.T) {
 	if got := watch(); !strings.Contains(got, "autopilot\tstopped\t") || !strings.Contains(got, "failed the wind-down verify") || strings.Contains(got, "lease") {
 		t.Errorf("red-base watch note wrong:\n%s", got)
 	}
-	if err := roundtick.SetStopped(cd, 1, true); err != nil {
+	if err := roundtick.SetStop(cd, 1, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := watch(); !strings.Contains(got, "stopped by `rota round wind-down`") || strings.Contains(got, "failed the wind-down verify") {

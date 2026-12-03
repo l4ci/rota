@@ -1147,7 +1147,7 @@ func TestStopSeenMidTickStillSavesState(t *testing.T) {
 		t.Fatalf("err %v stopped %v", err, r.Stopped)
 	}
 	cd := t.TempDir()
-	if err := SetStopped(cd, 3, true); err != nil {
+	if err := SetStop(cd, 3, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := SaveState(cd, 3, r); err != nil {

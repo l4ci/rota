@@ -15,7 +15,7 @@ func TestStateRoundTripAndStop(t *testing.T) {
 	if s.Held["ben"] == "" || len(s.Reported) != 1 || s.Stopped {
 		t.Fatalf("%+v", s)
 	}
-	if err := SetStopped(cd, 2, true); err != nil {
+	if err := SetStop(cd, 2, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	// A tick that loaded before the stop must not undo it when it saves.
