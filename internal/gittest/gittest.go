@@ -178,8 +178,13 @@ func Project(t testing.TB, config string) string {
 
 // SetIdentity puts Identity (or ident, when given as KEY=value pairs) in the
 // test process's environment, for a TestMain whose code under test commits or
-// merges itself (the gate, ship).
+// merges itself (the gate, ship). It also turns the user's and system git
+// config off for those children, as Runner does for fixture git, so a
+// developer's signing key or hooks cannot fail a valid merge. A test of git
+// configuration selects its own file with t.Setenv afterwards.
 func SetIdentity(ident ...string) {
+	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	os.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 	if len(ident) == 0 {
 		ident = Identity
 	}
