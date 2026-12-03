@@ -224,8 +224,18 @@ func (e Env) checkStaleClaim(ctx context.Context, root string, be Board, key tra
 	if err != nil {
 		return blocked(blockedby.NotStale, "cannot verify claim %s on %s: %v", holder, key.Ref(), err)
 	}
-	if st == nil || st.Claim != holder {
-		return blocked(blockedby.NotStale, "claim %s is not the current holder of %s", holder, key.Ref())
+	// Judge the claim against every open claim, the set StaleClaims lists from:
+	// a stale later claim (a re-taken or shared issue) is not the earliest one.
+	var open []string
+	if st != nil {
+		open = openClaimsOf(st)
+	}
+	if !slices.Contains(open, holder) {
+		current := "none"
+		if len(open) > 0 {
+			current = strings.Join(open, ", ")
+		}
+		return blocked(blockedby.NotStale, "claim %s is not an open claim of %s (open claims: %s)", holder, key.Ref(), current)
 	}
 	claims, warnings := e.StaleClaims(ctx, root, be, []tracker.IssueKey{key})
 	for _, c := range claims {
