@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -311,6 +313,43 @@ func TestRecordedArgsDropGlobalFlags(t *testing.T) {
 	recs, _ := bugreport.Load(context.Background(), git.Exec, dir)
 	if len(recs) != 1 || !reflectArgs(recs[0].Args, "plain") {
 		t.Errorf("records %+v", recs)
+	}
+}
+
+// TestRecordedArgsFollowParserSpans crosses dispatcher and bug log: the parser
+// decides which tokens a flag consumes, so a value spelled like a global stays
+// recorded while real globals and their values drop.
+func TestRecordedArgsFollowParserSpans(t *testing.T) {
+	tree := testTree()
+	tree.Subs = append(tree.Subs, &Command{Name: "probe", Summary: "value flag, internal error", Verb: func(fs *flag.FlagSet) RunFunc {
+		fs.String("value", "", "a `text` value")
+		fs.Bool("force", false, "a boolean")
+		return func(*Ctx, []string) (Result, error) { return Result{}, errors.New("boom") }
+	}})
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"value spells --json", []string{"--value", "--json", "tail"}, []string{"--value", "--json", "tail"}},
+		{"value spells --cwd", []string{"--value", "--cwd", "tail"}, []string{"--value", "--cwd", "tail"}},
+		{"value spells --repo", []string{"--value", "--repo", "tail"}, []string{"--value", "--repo", "tail"}},
+		{"value spells --help", []string{"--value", "--help", "tail"}, []string{"--value", "--help", "tail"}},
+		{"value spells separator", []string{"--value", "--", "tail", "--json"}, []string{"--value", "--", "tail"}},
+		{"equals forms", []string{"--value=--json", "--json=true", "tail"}, []string{"--value=--json", "tail"}},
+		{"real globals drop", []string{"--force", "--json", "-C", ".", "one", "two"}, []string{"--force", "one", "two"}},
+		{"separator ends parsing", []string{"one", "--", "--json", "-C", "x"}, []string{"one", "--", "--json", "-C", "x"}},
+	} {
+		dir := brProject(t, "{}")
+		chdirForTest(t, dir)
+		var so, se bytes.Buffer
+		if code := run(tree, recordingDeps(), append([]string{"probe"}, tc.args...), strings.NewReader(""), &so, &se); code != 70 {
+			t.Fatalf("%s: exit %d\n%s%s", tc.name, code, so.String(), se.String())
+		}
+		recs, _ := bugreport.Load(context.Background(), git.Exec, dir)
+		if len(recs) != 1 || !reflectArgs(recs[0].Args, tc.want...) {
+			t.Errorf("%s: records %+v, want args %q", tc.name, recs, tc.want)
+		}
 	}
 }
 
