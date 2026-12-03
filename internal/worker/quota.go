@@ -68,35 +68,18 @@ func (q *Quotas) MetersWith(ctx context.Context, root string, kinds []string, ex
 	if q.Options.Now != nil {
 		now = q.Options.Now()
 	}
+	entries, configured := enumerateAccounts(e, cfg, home, kinds, extra, true)
+	extras := extraEntries(extra, home)
 	var refs []QuotaAccount
 	homes := map[QuotaAccount]string{}
-	for _, kind := range kinds {
-		if _, ok := harness.LookupQuotaReporter(kind); !ok {
-			continue
+	for i, entry := range entries {
+		ref := QuotaAccount{entry.Kind, entry.Name}
+		dir := entry.Dir
+		if i >= configured {
+			// Quota extras historically use the last duplicate's expanded dir.
+			dir = extras[ref].Dir
 		}
-		hz, ok := harness.LookupAccounts(kind)
-		if !ok {
-			continue
-		}
-		entries := harness.AccountsFor(cfg, kind, home).Entries
-		for _, entry := range entries {
-			ref := QuotaAccount{kind, entry.Name}
-			refs, homes[ref] = append(refs, ref), entry.Dir
-		}
-		if len(entries) == 0 {
-			ref := QuotaAccount{kind, ""}
-			refs, homes[ref] = append(refs, ref), hz.AmbientAccount(e.Getenv).Home
-		}
-	}
-	extras := extraEntries(extra, home)
-	for _, a := range extra {
-		ref := QuotaAccount{a.Kind, a.Name}
-		if _, ok := harness.LookupQuotaReporter(a.Kind); !ok || a.Name == "" {
-			continue
-		}
-		if _, dup := homes[ref]; !dup {
-			refs, homes[ref] = append(refs, ref), extras[ref].Dir
-		}
+		refs, homes[ref] = append(refs, ref), dir
 	}
 	out := map[QuotaAccount]usagelimit.Meter{}
 	var miss []QuotaAccount
@@ -142,22 +125,16 @@ func (q *Quotas) List(ctx context.Context, root string) []harness.QuotaSnapshot 
 	e := q.Env.WithDefaults()
 	cfg := e.Config(root)
 	home, _ := e.Home()
-	refs := []QuotaAccount{}
+	var kinds []string
 	for _, kind := range harness.Kinds() {
-		if !displayOnly(kind) {
-			continue
+		if displayOnly(kind) {
+			kinds = append(kinds, kind)
 		}
-		_, ok := harness.LookupAccounts(kind)
-		if !ok {
-			continue
-		}
-		entries := harness.AccountsFor(cfg, kind, home).Entries
-		for _, entry := range entries {
-			refs = append(refs, QuotaAccount{kind, entry.Name})
-		}
-		if len(entries) == 0 {
-			refs = append(refs, QuotaAccount{kind, ""})
-		}
+	}
+	entries, _ := enumerateAccounts(e, cfg, home, kinds, nil, true)
+	refs := make([]QuotaAccount, 0, len(entries))
+	for _, entry := range entries {
+		refs = append(refs, QuotaAccount{entry.Kind, entry.Name})
 	}
 	return q.collect(ctx, e, cfg, home, refs, nil)
 }
