@@ -157,8 +157,8 @@ func TestOpenPRClaims(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			open, err := openPRClaims(tc.openPR, tc.listErr, tc.accept, "ben", lead, []*backlog.Item{member})
-			if open != tc.wantOpen {
-				t.Errorf("hasOpenPR = %v", open)
+			if (open.Number != 0) != tc.wantOpen || (tc.wantOpen && open != tc.openPR[lead.IssueKey()]) {
+				t.Errorf("open PR = %+v", open)
 			}
 			if tc.wantContains == "" {
 				if err != nil {
