@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/knowledge"
 )
 
 func fakeGit(dir string, args ...string) (string, error) {
@@ -74,11 +76,11 @@ func TestSlotWorktree(t *testing.T) {
 
 func TestDecideGuardProtectsConfiguredBase(t *testing.T) {
 	p := mustPayload(t, []byte(`{"tool_name":"Bash","tool_input":{"command":"git push origin HEAD:develop"},"cwd":"`+gWork+`"}`))
-	req := GuardRequest{Payload: p, Slot: "dana", DefaultCwd: gWork, Git: fakeGit, Base: "develop"}
+	req := GuardRequest{Payload: p, Slot: "dana", DefaultCwd: gWork, Git: fakeGit, Base: func() string { return "develop" }}
 	if got := DecideGuard(req); got == "" {
 		t.Fatal("push to the configured base passed through DecideGuard")
 	}
-	req.Base = ""
+	req.Base = nil
 	if got := DecideGuard(req); got != "" {
 		t.Fatalf("without Base, develop is an ordinary branch: %q", got)
 	}
@@ -120,5 +122,53 @@ func TestDecideGuardForcePushUpstreamRead(t *testing.T) {
 	}
 	if got := run(upstreamGit("origin/"+gBranch, nil)); got != "" {
 		t.Errorf("own upstream must pass, got %q", got)
+	}
+}
+
+// TestDecidePreToolResolvesLazily pins AC-1: the base and the worktree list
+// cost git runs, so a call that needs neither runs none.
+func TestDecidePreToolResolvesLazily(t *testing.T) {
+	bash := func(cmd string) Payload {
+		return mustPayload(t, []byte(`{"tool_name":"Bash","tool_input":{"command":"`+cmd+`"},"cwd":"/elsewhere"}`))
+	}
+	edit := mustPayload(t, []byte(`{"tool_name":"Edit","tool_input":{"file_path":"/elsewhere/x.go"},"cwd":"/elsewhere"}`))
+	tests := []struct {
+		name   string
+		p      Payload
+		worker bool
+	}{
+		{"edit", edit, true},
+		{"bash without a slot", bash("git reset --hard"), false},
+		{"worker bash without git or gh", bash("go test ./..."), true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gitRuns, baseRuns := 0, 0
+			d := DecidePreTool(PreToolRequest{
+				Payload:     tc.p,
+				CanRecall:   true,
+				Recall:      RecallRequest{Payload: tc.p, Entries: func(string, string) ([]knowledge.PathEntry, error) { return nil, nil }},
+				GuardWorker: tc.worker,
+				Guard: GuardRequest{Payload: tc.p, Slot: "dana", DefaultCwd: "/elsewhere",
+					Git:  func(string, ...string) (string, error) { gitRuns++; return "", errors.New("git ran") },
+					Base: func() string { baseRuns++; return "develop" }},
+			})
+			if d != (PreToolDecision{}) || gitRuns != 0 || baseRuns != 0 {
+				t.Fatalf("decision %+v, git runs %d, base runs %d; want none", d, gitRuns, baseRuns)
+			}
+		})
+	}
+}
+
+func TestDecidePreToolSplitsByTool(t *testing.T) {
+	p := mustPayload(t, []byte(`{"tool_name":"Bash","tool_input":{"command":"gh pr merge 1"},"cwd":"`+gWork+`"}`))
+	d := DecidePreTool(PreToolRequest{Payload: p, GuardWorker: true,
+		Guard: GuardRequest{Payload: p, Slot: "dana", DefaultCwd: gWork, Git: fakeGit}})
+	if !strings.Contains(d.Deny, "merge") || d.Context != "" {
+		t.Fatalf("worker Bash: %+v", d)
+	}
+	d = DecidePreTool(PreToolRequest{Payload: p, Guard: GuardRequest{Payload: p, Slot: "dana", Git: fakeGit}})
+	if d != (PreToolDecision{}) {
+		t.Fatalf("no worker must pass: %+v", d)
 	}
 }
