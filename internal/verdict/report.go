@@ -8,12 +8,18 @@ import (
 	"github.com/l4ci/rota/internal/marker"
 )
 
+const reportBodyHeading = "\n### Verdict body\n\n"
+
+func reportHeader(kind, verdict, sha string) string {
+	return fmt.Sprintf("%s\n### Verdict report\n\nKind: `%s`\n\nVerdict: **%s**\n\nReviewed SHA: `%s`\n", marker.Report(kind, sha), kind, verdict, sha)
+}
+
 // RenderReport renders the durable, human-readable report for a recorded verdict.
 // artifacts names paths the caller has checked exist.
 // The final JSON block has the existing ParseBody shape, not the store's shape.
 func RenderReport(r Record, artifacts []string) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "%s\n### Verdict report\n\nKind: `%s`\n\nVerdict: **%s**\n\nReviewed SHA: `%s`\n", marker.Report(r.Kind, r.Sha), r.Kind, r.Verdict, r.Sha)
+	out.WriteString(reportHeader(r.Kind, r.Verdict, r.Sha))
 	section := "Summary"
 	if r.Kind == QA {
 		section = "Checks run"
@@ -90,7 +96,8 @@ func RenderReport(r Record, artifacts []string) string {
 	// A markdown snippet for a report, not a state file: jsonx byte-compat does not apply.
 	raw, _ := json.MarshalIndent(payload, "", "  ") // these field types cannot fail
 	fence := reportFence(string(raw))
-	fmt.Fprintf(&out, "\n### Verdict body\n\n%sjson\n%s\n%s\n", fence, raw, fence)
+	out.WriteString(reportBodyHeading)
+	fmt.Fprintf(&out, "%sjson\n%s\n%s\n", fence, raw, fence)
 	return out.String()
 }
 

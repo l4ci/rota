@@ -19,11 +19,11 @@ func ParseReport(text string) (Record, bool) {
 	if !ok || !slices.Contains(BranchKinds, kind) {
 		return Record{}, false
 	}
-	at := strings.LastIndex(text, "\n### Verdict body\n\n")
+	at := strings.LastIndex(text, reportBodyHeading)
 	if at < 0 {
 		return Record{}, false
 	}
-	block := text[at+len("\n### Verdict body\n\n"):]
+	block := text[at+len(reportBodyHeading):]
 	opening, raw, ok := strings.Cut(block, "\n")
 	fence := strings.TrimSuffix(opening, "json")
 	if !ok || opening == fence || len(fence) < 3 || strings.Trim(fence, "`") != "" {
@@ -38,8 +38,7 @@ func ParseReport(text string) (Record, bool) {
 	if err != nil || body.Verdict == "" || !accepted {
 		return Record{}, false
 	}
-	header := "\n### Verdict report\n\nKind: `" + kind + "`\n\nVerdict: **" + body.Verdict + "**\n\nReviewed SHA: `" + sha + "`\n"
-	if !strings.HasPrefix(text, line+header) {
+	if !strings.HasPrefix(text, reportHeader(kind, body.Verdict, sha)) {
 		return Record{}, false
 	}
 	return Record{Kind: kind, Verdict: body.Verdict, Sha: sha, Summary: body.Summary, Findings: body.Findings, Items: body.Items, Declined: body.Declined}, true
