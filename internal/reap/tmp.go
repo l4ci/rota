@@ -75,7 +75,7 @@ func tmpName(name string) bool {
 
 // heldTmp returns "" when nothing owns the entry at path, else why it is held.
 // Anything it cannot prove is held. uses and usesErr are one read of the
-// process table (findUses or readUses); walkErr is entryStat's, an unreadable part whose
+// process table (findUses or removeUses); walkErr is entryStat's, an unreadable part whose
 // mtime newest does not cover.
 func (s *state) heldTmp(path string, newest time.Time, walkErr error, uses []ProcUse, usesErr error) string {
 	if walkErr != nil {
@@ -119,12 +119,17 @@ func (s *state) heldTmp(path string, newest time.Time, walkErr error, uses []Pro
 	return ""
 }
 
-// usesRead is one read of the process table, started at at.
+// usesRead is one read of the process table, started at started and
+// returned at done.
 type usesRead struct {
-	uses []ProcUse
-	err  error
-	at   time.Time
+	uses          []ProcUse
+	err           error
+	started, done time.Time
 }
+
+// clock is the time a read of the process table starts and ends at. A var
+// only so a test can make a read slow.
+var clock = time.Now
 
 // applyUsesMaxAge is how long the removers of one Apply share a read of the
 // process table. A var only so a test can force a fresh read per removal.
@@ -134,9 +139,9 @@ var applyUsesMaxAge = 30 * time.Second
 func (s *state) sharedUses() *usesRead {
 	if s.table == nil {
 		s.progress("reading the process table")
-		at := time.Now()
+		started := clock()
 		uses, err := s.readUses()
-		s.table = &usesRead{uses, err, at}
+		s.table = &usesRead{uses, err, started, clock()}
 	}
 	return s.table
 }
@@ -151,11 +156,13 @@ func (s *state) findUses() ([]ProcUse, error) {
 // removeUses is the read a remover checks an entry against, its tree newest
 // at newest. Apply's removers share one read, so a large temp root costs one
 // lsof run, not one per entry (#4559). It reads afresh once the shared read
-// is older than applyUsesMaxAge, and when the entry was written at or after
-// that read started: a process the read did not see may own it. A failed read
+// is older than applyUsesMaxAge, counted from when it returned so a read
+// slower than that still serves the next removal, and when the entry was
+// written at or after that read started: a process the read did not see may
+// own it. A failed read
 // is shared too, holding every entry until it is re-read.
 func (s *state) removeUses(newest time.Time) ([]ProcUse, error) {
-	if s.table != nil && (time.Since(s.table.at) > applyUsesMaxAge || !newest.Before(s.table.at)) {
+	if s.table != nil && (clock().Sub(s.table.done) > applyUsesMaxAge || !newest.Before(s.table.started)) {
 		s.table = nil
 	}
 	r := s.sharedUses()

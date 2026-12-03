@@ -72,6 +72,27 @@ func TestApplyRereadsAStaleProcessTable(t *testing.T) {
 	}
 }
 
+// A read slower than applyUsesMaxAge still serves the removals after it: its
+// age counts from when it returned, not from when it started, or every
+// removal would run its own lsof again.
+func TestApplySlowReadServesTheNextRemovals(t *testing.T) {
+	now := time.Now()
+	old := clock
+	clock = func() time.Time { return now }
+	t.Cleanup(func() { clock = old })
+	in, cands, calls := applyInput(t, func(int) ([]ProcUse, error) {
+		now = now.Add(2 * applyUsesMaxAge)
+		return nil, nil
+	})
+	applied := Apply(bg, in, cands)
+	if len(applied.Reaped) != 7 {
+		t.Fatalf("apply = %+v", applied)
+	}
+	if *calls != 1 {
+		t.Fatalf("ProcessUses calls = %d, want 1", *calls)
+	}
+}
+
 // An entry written after the shared read started may belong to a process that
 // read did not see: it is re-checked against a fresh read, and held by it.
 func TestApplyRechecksAnEntryWrittenAfterTheRead(t *testing.T) {
@@ -83,7 +104,9 @@ func TestApplyRechecksAnEntryWrittenAfterTheRead(t *testing.T) {
 		if call == 1 {
 			// A run starts in b while the first read is in flight.
 			now := time.Now()
-			os.Chtimes(filepath.Join(b, "data"), now, now)
+			if err := os.Chtimes(filepath.Join(b, "data"), now, now); err != nil {
+				t.Error(err)
+			}
 			return nil, nil
 		}
 		return []ProcUse{{PID: 7, Paths: []string{b}}}, nil
