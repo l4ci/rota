@@ -26,6 +26,8 @@ func (g *gridHost) PaneOf(_ context.Context, slot, _ string) string {
 	}
 	return ""
 }
+func (g *gridHost) CapturePane(context.Context, string, int) string { return "" }
+func (g *gridHost) SendPane(context.Context, string, string) error  { return nil }
 func (g *gridHost) LayoutPanes(context.Context) ([]host.LayoutPane, error) {
 	return append([]host.LayoutPane(nil), g.panes...), nil
 }

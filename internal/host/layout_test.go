@@ -144,12 +144,12 @@ func TestHerdrFindsEverySlotAfterPanesChangeWorkspace(t *testing.T) {
 		return Result{Stdout: `{"result":{}}`}
 	}}
 	h := New("herdr", deps(f, herdrEnv, &clock{}))
-	l := h.(Layouter)
+	l, ph := h.(Layouter), h.(PaneHost)
 	handles := map[string]string{"ben": "w9N:t2", "kit": "w9P:t2"}
 	check := func(step string) {
 		t.Helper()
 		for slot, handle := range handles {
-			if got := l.PaneOf(bg, slot, handle); got != pane[AgentName(slot, handle)] || got == "" {
+			if got := ph.PaneOf(bg, slot, handle); got != pane[AgentName(slot, handle)] || got == "" {
 				t.Errorf("%s: PaneOf(%s) = %q", step, slot, got)
 			}
 			if got := h.Status(bg, slot, handle); got != (AgentStatus{State: "working"}) {
@@ -160,7 +160,7 @@ func TestHerdrFindsEverySlotAfterPanesChangeWorkspace(t *testing.T) {
 	check("start")
 	for _, step := range []string{"split", "tabs", "split"} {
 		for _, slot := range []string{"ben", "kit"} {
-			l.ToNewTab(bg, l.PaneOf(bg, slot, handles[slot]), slot)
+			l.ToNewTab(bg, ph.PaneOf(bg, slot, handles[slot]), slot)
 		}
 		check(step)
 	}

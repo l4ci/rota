@@ -57,7 +57,7 @@ func TestFakeGitReachesWorkerAndRoundEnv(t *testing.T) {
 func TestRoundEnvAccountsAndGit(t *testing.T) {
 	d := testDeps()
 	root := t.TempDir()
-	env := d.roundEnv(context.Background(), root)
+	env := d.RoundEnv(context.Background(), root, RoundOpts{Worker: d.workerEnv()})
 	if env.Worker.Accounts() != nil || env.AccountPicking {
 		t.Error("RoundEnv: account picking must stay off")
 	}
@@ -67,7 +67,7 @@ func TestRoundEnvAccountsAndGit(t *testing.T) {
 	}
 	// The verbs that build RoundEnv plus workerEnvCtx (adopt, review relay,
 	// winddown) get the meter reader but never pick.
-	plain := d.roundEnv(context.Background(), root)
+	plain := d.RoundEnv(context.Background(), root, RoundOpts{Worker: d.workerEnv()})
 	plain.Worker = round.FromWorkerEnv(workerEnvCtx(c, context.Background()))
 	if plain.AccountPicking {
 		t.Error("RoundEnv + workerEnvCtx: account picking must stay off")
@@ -174,7 +174,7 @@ func TestCredentialReadsUseDepsClock(t *testing.T) {
 		"credentials":   d.credentials(),
 		"round env":     d.baseRoundEnv().Login,
 		"worker accts":  d.WorkerAccounts().Login,
-		"gate-free env": d.roundEnv(context.Background(), t.TempDir()).Login,
+		"gate-free env": d.RoundEnv(context.Background(), t.TempDir(), RoundOpts{Worker: d.workerEnv()}).Login,
 	} {
 		if c.Now == nil || !c.Now().Equal(want) {
 			t.Errorf("%s: Now does not read Deps.Now", name)

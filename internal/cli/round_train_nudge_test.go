@@ -54,6 +54,14 @@ func TestTrainNudgeAbsentWithOneReviewedPR(t *testing.T) {
 	}
 }
 
+func TestTrainNudgePartialReadyCountUsesSingularVerb(t *testing.T) {
+	n := trainNudge{PRs: []string{"9"}, ReadyCount: 3, Base: "main", Reason: "fill deadline expired"}
+	want := "nudge\ttrain\t1 of 3 ready PRs waits on main (#9); fill deadline expired\trota worker gate 9 --base main"
+	if got := n.trainLine(); got != want {
+		t.Fatalf("trainLine = %q, want %q", got, want)
+	}
+}
+
 // nudgeRepo is a repo with n done slots, each on its own branch at HEAD with a
 // review-spec verdict recorded there, so every PR counts as reviewed.
 func nudgeRepo(t *testing.T, n int) string {

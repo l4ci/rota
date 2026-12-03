@@ -117,7 +117,7 @@ func TestSplitCommandSequence(t *testing.T) {
 	cases[5][1] = mv("p3", "right", "p1", "0.3333333333333333")
 	for n, want := range cases {
 		f, panes, ws := round(n)
-		res, err := ToSplit(bg, f, state(t, f, panes, ws, ""))
+		res, err := ToSplit(bg, f, f, state(t, f, panes, ws, ""))
 		if err != nil {
 			t.Fatalf("n=%d: %v", n, err)
 		}
@@ -169,7 +169,7 @@ func TestSplitWithCLIPutsTheOrchestratorUnderIt(t *testing.T) {
 	if st.CLI == nil || st.Layout() != Tabs {
 		t.Fatalf("cli = %v layout = %s", st.CLI, st.Layout())
 	}
-	res, err := ToSplit(bg, f, st)
+	res, err := ToSplit(bg, f, f, st)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,14 +189,14 @@ func TestSplitWithCLIPutsTheOrchestratorUnderIt(t *testing.T) {
 // A split view that already has the CLI over the orchestrator is left alone.
 func TestSplitWithCLIIsIdempotent(t *testing.T) {
 	f, panes, ws := roundCLI(3)
-	if _, err := ToSplit(bg, f, state(t, f, panes, ws, "c")); err != nil {
+	if _, err := ToSplit(bg, f, f, state(t, f, panes, ws, "c")); err != nil {
 		t.Fatal(err)
 	}
 	f.log = nil
 	st := state(t, f, panes, ws, "c")
 	st.Orch.TabLabel = SplitLabel
 	f.rects = gridRects(st)
-	res, err := ToSplit(bg, f, st)
+	res, err := ToSplit(bg, f, f, st)
 	if err != nil || res.Moves != 0 || len(f.log) != 0 {
 		t.Errorf("re-split moved or renamed: %+v %v %v", res, err, f.log)
 	}
@@ -206,7 +206,7 @@ func TestSplitWithCLIIsIdempotent(t *testing.T) {
 // it is.
 func TestTabsWithCLIEjectsTheOrchestratorAndWorkers(t *testing.T) {
 	f, panes, ws := roundCLI(2)
-	if _, err := ToSplit(bg, f, state(t, f, panes, ws, "c")); err != nil {
+	if _, err := ToSplit(bg, f, f, state(t, f, panes, ws, "c")); err != nil {
 		t.Fatal(err)
 	}
 	f.log = nil
@@ -256,7 +256,7 @@ func TestFindIgnoresAStaleOrWrongCLI(t *testing.T) {
 func TestSplitColumnsComeOutEqual(t *testing.T) {
 	for n := 1; n <= 8; n++ {
 		f, panes, ws := round(n)
-		if _, err := ToSplit(bg, f, state(t, f, panes, ws, "")); err != nil {
+		if _, err := ToSplit(bg, f, f, state(t, f, panes, ws, "")); err != nil {
 			t.Fatal(err)
 		}
 		cols := (n + 1) / 2
@@ -291,7 +291,7 @@ func TestSplitColumnsComeOutEqual(t *testing.T) {
 
 func TestTabsGivesEachWorkerItsOwnTabInSlotOrder(t *testing.T) {
 	f, panes, ws := round(3)
-	if _, err := ToSplit(bg, f, state(t, f, panes, ws, "")); err != nil {
+	if _, err := ToSplit(bg, f, f, state(t, f, panes, ws, "")); err != nil {
 		t.Fatal(err)
 	}
 	f.log = nil
@@ -338,14 +338,14 @@ func gridRects(st State) map[string]host.Rect {
 
 func TestSplitIsIdempotent(t *testing.T) {
 	f, panes, ws := round(4)
-	if _, err := ToSplit(bg, f, state(t, f, panes, ws, "")); err != nil {
+	if _, err := ToSplit(bg, f, f, state(t, f, panes, ws, "")); err != nil {
 		t.Fatal(err)
 	}
 	f.log = nil
 	st := state(t, f, panes, ws, "")
 	st.Orch.TabLabel = SplitLabel // already named by the first split
 	f.rects = gridRects(st)
-	res, err := ToSplit(bg, f, st)
+	res, err := ToSplit(bg, f, f, st)
 	if err != nil || res.Moves != 0 || len(f.log) != 0 {
 		t.Errorf("re-split of a split view moved panes: %+v %v %v", res, err, f.log)
 	}
@@ -353,7 +353,7 @@ func TestSplitIsIdempotent(t *testing.T) {
 
 func TestResplitFoldsInANewWorkerByRebuilding(t *testing.T) {
 	f, panes, ws := round(2)
-	if _, err := ToSplit(bg, f, state(t, f, panes, ws, "")); err != nil {
+	if _, err := ToSplit(bg, f, f, state(t, f, panes, ws, "")); err != nil {
 		t.Fatal(err)
 	}
 	// A third worker was assigned and opened as a tab.
@@ -365,7 +365,7 @@ func TestResplitFoldsInANewWorkerByRebuilding(t *testing.T) {
 	if st.Layout() != Mixed {
 		t.Fatalf("layout = %s", st.Layout())
 	}
-	if _, err := ToSplit(bg, f2, st); err != nil {
+	if _, err := ToSplit(bg, f2, f2, st); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -387,7 +387,7 @@ func TestForeignPaneStaysAndIsListed(t *testing.T) {
 	if len(st.Foreign) != 1 || st.Foreign[0].ID != "sh" {
 		t.Fatalf("foreign = %+v", st.Foreign)
 	}
-	if _, err := ToSplit(bg, f, st); err != nil {
+	if _, err := ToSplit(bg, f, f, st); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ToTabs(bg, f, nil, state(t, f, panes, ws, "")); err != nil {
@@ -443,9 +443,10 @@ func TestSplitOverTheHerdrHost(t *testing.T) {
 		calls = append(calls, cmd.Name+" "+strings.Join(cmd.Args, " "))
 		return host.Result{}, nil
 	}
-	h := host.New("herdr", host.Deps{Run: run}).(host.Layouter)
+	hh := host.New("herdr", host.Deps{Run: run})
+	h := hh.(host.Layouter)
 	f, panes, ws := round(3)
-	if _, err := ToSplit(bg, h, state(t, f, panes, ws, "")); err != nil {
+	if _, err := ToSplit(bg, h, hh.(host.PaneHost), state(t, f, panes, ws, "")); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -561,7 +562,7 @@ func TestSplitFromLinkedWorkspacesMovesThePanesIntoTheGrid(t *testing.T) {
 		st.Workers[i].Tab, st.Workers[i].Workspace = fmt.Sprintf("tx%d", i+1), fmt.Sprintf("wx%d", i+1)
 	}
 	st.Orch.TabLabel = Label
-	if _, err := ToSplit(bg, f, st); err != nil {
+	if _, err := ToSplit(bg, f, f, st); err != nil {
 		t.Fatal(err)
 	}
 	want := append([]string{mv("p1", "right", "p0", "0.4"), mv("p2", "down", "p1", "0.5")}, renames...)
@@ -664,7 +665,7 @@ func splitFromLinked(n int) State {
 func TestSplitResolvesAPaneAgainAfterItChangedWorkspace(t *testing.T) {
 	st := splitFromLinked(4)
 	f := newMoveFake(st)
-	if _, err := ToSplit(bg, f, st); err != nil {
+	if _, err := ToSplit(bg, f, f, st); err != nil {
 		t.Fatal(err)
 	}
 	want := append([]string{
@@ -740,7 +741,7 @@ func TestArrangeTabsOnAGroupedRoundKeepsLinkedWorkspaces(t *testing.T) {
 		ws = append(ws, Worker{Slot: w.Slot, Pane: w.Pane, Path: w.Path})
 	}
 	f := &panesFake{linkFake: &linkFake{fakeHerdr: &fakeHerdr{tab: map[string]string{}}}, panes: panes}
-	_, res, ok, err := Arrange(bg, f, f, root, Tabs, "", ws)
+	_, res, ok, err := Arrange(bg, f, f, f, root, Tabs, "", ws)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}

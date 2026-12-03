@@ -222,7 +222,7 @@ type Result struct {
 // pane's own tab is a no-op), then builds the grid from scratch: columns
 // first, so the left column is still one full-height pane, then the splits
 // inside each column.
-func ToSplit(ctx context.Context, h host.Layouter, st State) (Result, error) {
+func ToSplit(ctx context.Context, h host.Layouter, pr host.PaneResolver, st State) (Result, error) {
 	res := Result{Before: st.Layout()}
 	res.After = res.Before
 	if len(st.Workers) == 0 {
@@ -278,7 +278,7 @@ func ToSplit(ctx context.Context, h host.Layouter, st State) (Result, error) {
 	}
 	landed := func(id string) {
 		if w, ok := placed[id]; ok && w.Workspace != st.Orch.Workspace {
-			if n := h.PaneOf(ctx, w.Slot, w.Handle); n != "" {
+			if n := pr.PaneOf(ctx, w.Slot, w.Handle); n != "" {
 				ids[id] = n
 			}
 		}
@@ -456,7 +456,7 @@ func (r Result) Describe() string {
 // the orchestrator's pane is not among the panes. linked is non-nil when a slot
 // lives in a linked workspace of its own (round.herdrGroupSlots on a host that
 // can group), which `tabs` restores.
-func Arrange(ctx context.Context, h host.Layouter, linked host.LinkedLayouter, root, mode, cli string, workers []Worker) (st State, res Result, ok bool, err error) {
+func Arrange(ctx context.Context, h host.Layouter, pr host.PaneResolver, linked host.LinkedLayouter, root, mode, cli string, workers []Worker) (st State, res Result, ok bool, err error) {
 	panes, err := h.LayoutPanes(ctx)
 	if err != nil {
 		return State{}, Result{}, false, err
@@ -466,7 +466,7 @@ func Arrange(ctx context.Context, h host.Layouter, linked host.LinkedLayouter, r
 		return State{}, Result{}, false, nil
 	}
 	if mode == Split {
-		res, err = ToSplit(ctx, h, st)
+		res, err = ToSplit(ctx, h, pr, st)
 	} else {
 		res, err = ToTabs(ctx, h, linked, st)
 	}

@@ -57,8 +57,11 @@ func TestEscalationForgeBypassesReadCache(t *testing.T) {
 	thread := &fakeThread{}
 	deps := useThread(t, thread)
 	deps.ReadCache = tracker.NewReadCache()
-	c := &Ctx{Deps: deps}
-	fg, err := escalationForge(c)(context.Background(), dir)
+	env := deps.escalationEnv()
+	if env.Forge == nil {
+		t.Fatal("escalation env must supply the default forge")
+	}
+	fg, err := env.Forge(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
