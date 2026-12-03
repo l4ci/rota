@@ -29,6 +29,8 @@ type layoutRig struct {
 }
 
 func (r *layoutRig) PaneOf(_ context.Context, slot, _ string) string { return r.agent[slot] }
+func (r *layoutRig) CapturePane(context.Context, string, int) string { return "" }
+func (r *layoutRig) SendPane(context.Context, string, string) error  { return nil }
 func (r *layoutRig) LayoutPanes(context.Context) ([]host.LayoutPane, error) {
 	return append([]host.LayoutPane(nil), r.panes...), nil
 }
