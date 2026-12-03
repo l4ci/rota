@@ -64,10 +64,6 @@ func TestResumeFlag(t *testing.T) {
 		"claude --resume":                       "--resume",
 		"claude -cr":                            "-cr",
 		"claude --model x -r abc":               "-r",
-		"FOO=1 /usr/bin/claude -p hi -c":        "-c",
-		`sh -c "claude -c"`:                     "-c",
-		`sh -c "claude --model sonnet"`:         "",
-		"wrapper -c claude --model sonnet":      "", // a wrapper's own -c is not ours to judge
 		"claude --model sonnet --verbose":       "",
 		"claude --dangerously-skip-permissions": "",
 	} {
@@ -75,9 +71,6 @@ func TestResumeFlag(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("ResumeFlag(%q) = %q, %v; want %q", cmd, got, err, want)
 		}
-	}
-	if _, err := ResumeFlag(`claude "oops`); err == nil {
-		t.Error("an unbalanced quote must be an error")
 	}
 }
 

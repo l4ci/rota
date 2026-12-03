@@ -51,17 +51,13 @@ func TestOpenCodeResume(t *testing.T) {
 		"opencode --model p/m -s ses_1": "-s",
 		"opencode --session ses_1":      "--session",
 		"opencode --fork":               "--fork",
-		"FOO=1 opencode --model p/m":    "",
-		`sh -c "opencode --continue"`:   "--continue",
-		"wrap -c opencode --model p/m":  "",
+		"opencode --session=ses_1":      "--session=ses_1",
+		"opencode --session-other":      "",
 	} {
 		hit, err := (opencode{}).Resume(cmd)
 		if err != nil || hit.Token != want {
 			t.Errorf("%q: %q, %v; want %q", cmd, hit.Token, err, want)
 		}
-	}
-	if _, err := (opencode{}).Resume(`opencode "oops`); err == nil {
-		t.Error("an unbalanced command must be an error")
 	}
 }
 

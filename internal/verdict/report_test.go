@@ -17,6 +17,10 @@ func TestRenderReportReview(t *testing.T) {
 		Items:    []ItemVerdict{{ID: "2132", Verdict: Concerns}},
 	}, recAt)
 	got := RenderReport(r, nil)
+	const header = "<!-- rota:report review-spec sha=abc1234 -->\n### Verdict report\n\nKind: `review-spec`\n\nVerdict: **CONCERNS**\n\nReviewed SHA: `abc1234`\n"
+	if !strings.HasPrefix(got, header) {
+		t.Fatalf("report header changed:\n%s", got)
+	}
 	for _, want := range []string{
 		"<!-- rota:report review-spec sha=abc1234 -->\n",
 		"Kind: `review-spec`", "Verdict: **CONCERNS**", "Reviewed SHA: `abc1234`",

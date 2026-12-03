@@ -88,30 +88,9 @@ func (codex) Resume(launch string) (ResumeHit, error) {
 
 // CodexResume is Resume's scan of a codex command line.
 func CodexResume(cmd string) (string, error) {
-	toks, err := shlex.Split(cmd)
-	if err != nil {
-		return "", err
-	}
-	seen := false
-	for _, t := range toks {
-		switch {
-		case seen:
-			if t == "resume" || t == "fork" {
-				return t, nil
-			}
-		case filepath.Base(t) == "codex":
-			seen = true
-		case strings.ContainsAny(t, " \t\n\r\f\v"):
-			hit, err := CodexResume(t)
-			if err != nil {
-				return "", err
-			}
-			if hit != "" {
-				return hit, nil
-			}
-		}
-	}
-	return "", nil
+	return scanLaunch(cmd, "codex", func(t string) bool {
+		return t == "resume" || t == "fork"
+	})
 }
 
 // SoloRefusal: solo runs Claude subagents only: a Codex subagent cannot be
@@ -133,10 +112,7 @@ func (codex) PromptAcknowledgement() PromptAcknowledgement {
 // default home is Codex's own. The claude config dir is not its business, and
 // round.accounts is Anthropic's.
 func (codex) AccountEnv(a Account) []string {
-	if a.Home == "" {
-		return nil
-	}
-	return []string{"CODEX_HOME=" + a.Home}
+	return accountEnv("CODEX_HOME", a.Home)
 }
 
 func (codex) AmbientAccount(getenv func(string) string) Account {
@@ -355,10 +331,11 @@ func PickCodexAccount(accts []HomeAccount, current string, load map[string]int) 
 // homeEnv is the shell prefix that runs a command in a Codex home: nothing
 // for the default home.
 func homeEnv(dir string) string {
-	if dir == "" {
+	env := accountEnv("CODEX_HOME", dir)
+	if len(env) == 0 {
 		return ""
 	}
-	return "CODEX_HOME=" + dir + " "
+	return env[0] + " "
 }
 
 // Preflight is everything a codex worker needs before anything is marked or
@@ -433,10 +410,7 @@ func (c codex) Preflight(ctx context.Context, p Probe, o PreflightOpts) (Setup, 
 		case IntegrationUnrunnable:
 			return set, refuse(Unavailable, "herdr integration status could not run: %v", f.Err)
 		case IntegrationStale:
-			var henv []string
-			if home != "" {
-				henv = []string{"CODEX_HOME=" + home}
-			}
+			henv := accountEnv("CODEX_HOME", home)
 			in, err := p.Run(ctx, herdr, []string{"integration", "install", "codex"}, henv)
 			if err != nil || in.ExitCode != 0 {
 				msg := strings.TrimSpace(in.Stderr)

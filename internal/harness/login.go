@@ -26,10 +26,7 @@ func (codex) LoginProblem(ctx context.Context, p Probe, home string) string {
 	if !ok {
 		return "codex is not installed or not runnable"
 	}
-	var env []string
-	if home != "" {
-		env = []string{"CODEX_HOME=" + home}
-	}
+	env := accountEnv("CODEX_HOME", home)
 	if r, err := p.Run(ctx, bin, []string{"login", "status"}, env); err != nil || r.ExitCode != 0 {
 		return "not logged in: run `" + homeEnv(home) + "codex login`"
 	}
