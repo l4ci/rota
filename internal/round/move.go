@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/escalation"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/exitmap"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/labels"
@@ -1541,18 +1542,17 @@ func (e Env) planBranchCheckout(ctx context.Context, root string, be Board, run 
 
 // worktreesOn lists the worktrees of the repository that have branch checked out.
 func (e Env) worktreesOn(ctx context.Context, root, branch string) []string {
+	if branch == "" {
+		return nil
+	}
 	out, _, code := e.gitOut(ctx, root, "worktree", "list", "--porcelain")
 	if code != 0 {
 		return nil
 	}
 	var found []string
-	var wt string
-	for _, l := range strings.Split(out, "\n") {
-		switch {
-		case strings.HasPrefix(l, "worktree "):
-			wt = strings.TrimPrefix(l, "worktree ")
-		case l == "branch refs/heads/"+branch:
-			found = append(found, wt)
+	for _, w := range git.ParseWorktrees(out) {
+		if w.Branch == branch {
+			found = append(found, w.Path)
 		}
 	}
 	return found

@@ -119,6 +119,7 @@ exit: 2 when `--topic`, `--old` or `--new` is missing (`--new ""` is allowed and
 old: none (new in T4)
 note: `--old` is a case-sensitive exact substring. A bullet is its `- ` line plus its indented continuation lines (the one local bullet unit shared by `replace`, `rm`, `rename-topic --title` and path recall), so a wrapped bullet matches as a whole and prose after a blank line or unindented text is never matched or edited. Before, the span ran to the next sibling bullet and swallowed that prose. Every occurrence inside the one matched bullet is replaced. `changed` is false when `--old` equals `--new`. When the edit changes the bullet's bold title, the tier entry is re-keyed to the new title (hits and tier kept). When the edit removes the title, the old tier entry is deleted, unless another bullet in the topic still holds that title. The Glossary topic has no tier entries, so nothing is re-keyed there.
 note: `amend` only appends and `rename-topic` only renames or moves; this is the verb that corrects a stale bullet. Unlike `amend`, ambiguity is exit 4 (the file is intact and the caller can retry with a longer fragment), not 2. The ticket asked for exit 4 on zero matches too; zero matches stays exit 3, as for `amend` and `rename-topic`, because the bullet could not be resolved (unratified).
+note: in the local store, changing a nonempty title to another nonempty title also re-keys its pending contradictions. The queue lock covers the identity edit and queue rewrite, preserving concern text, timestamps, duplicates and queue order alongside concurrent appends. Retitling does not resolve a pending concern.
 
 ### rota knowledge rm
 rota knowledge rm --topic <T> --title <title> [--external]
@@ -137,6 +138,7 @@ old: hv-knowledge-rename-topic [--repo <name>] --from <X> --to <Y> [--title <T>]
 shim: `mode` is `bullet` iff `--title` was passed; `changed` is false only for `--from` equal to `--to` (the old helper printed nothing).
 note: the shim cannot honor the contract's file scope, so `--repo <sub-repo>` runs sidecar-only until the port, and smoke must not assert sub-repo file edits for this verb before then.
 note: one verb keeps both modes, selected by `--title`, instead of splitting out a `move-bullet` verb. With `--title` the moved unit is the bullet's `- ` line plus indented continuations; prose after it stays in the source topic (it used to travel with the bullet up to the next sibling). With `--title` the bullet matches case-insensitively, as for `rm`, and the tier entry is re-keyed by the bullet's stored title.
+note: pending contradictions follow the renamed topic, or only the moved bullet in bullet mode. The queue lock covers the identity edit and queue rewrite, so concurrent appends are retained. The concern text, timestamps, duplicates and queue order stay intact; the concern still blocks automatic promotion under the new identity.
 
 ### rota knowledge harvest
 rota knowledge harvest [--round <n>] [--mark <commentId>]

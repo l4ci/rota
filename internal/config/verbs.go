@@ -454,18 +454,18 @@ func deleteIn(o *jsonx.Object, segs []string) bool {
 // projectPathKeys hold a path relative to the project root.
 var projectPathKeys = map[string]bool{"release.versionFile": true}
 
-func inRange(n json.Number, min, max int) bool {
+func inRange(n interface{ Int64() (int64, error) }, min, max int) bool {
 	i, err := n.Int64()
 	return err == nil && i >= int64(min) && i <= int64(max)
 }
 
-// rangeWant words a bound for the usage error. MaxInt is the "no upper
-// bound" sentinel of the unbounded integer settings.
+// rangeWant words a bound for both range errors, `config set` and Int.
+// MaxInt is the "no upper bound" sentinel of the unbounded integer settings.
 func rangeWant(min, max int) string {
 	if max == MaxInt {
-		return fmt.Sprintf("want an integer of %d or more", min)
+		return fmt.Sprintf("an integer of %d or more", min)
 	}
-	return fmt.Sprintf("want an integer from %d to %d", min, max)
+	return fmt.Sprintf("an integer from %d to %d", min, max)
 }
 
 // strictEnumKeys are enum keys whose Choices are the whole set, so `config set`
@@ -522,7 +522,7 @@ func validateValue(key string, value any) error {
 	}
 	if k, ok := SchemaKey(key); ok && k.Min != nil && k.Max != nil {
 		if n, ok := value.(json.Number); !ok || !inRange(n, *k.Min, *k.Max) {
-			return fmt.Errorf("%w for %s: %s", ErrBadValue, key, rangeWant(*k.Min, *k.Max))
+			return fmt.Errorf("%w for %s: want %s", ErrBadValue, key, rangeWant(*k.Min, *k.Max))
 		}
 		return nil
 	}

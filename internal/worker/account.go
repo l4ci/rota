@@ -116,39 +116,27 @@ func (a *Accounts) MetersWith(ctx context.Context, root string, extra []config.A
 	e := a.Env.WithDefaults()
 	cfg := e.Config(root)
 	home, _ := e.Home()
-	var list []acct
-	for _, k := range kinds {
-		_, ok := harness.LookupAccounts(k)
-		if !ok {
-			continue
-		}
-		for _, en := range harness.AccountsFor(cfg, k, home).Entries {
-			list = append(list, acct{en.Name, en.Dir})
-		}
-	}
-	configured := len(list)
 	var extras []config.Account
 	for _, x := range extra {
-		if !slices.Contains(kinds, x.Kind) || x.Name == "" || slices.ContainsFunc(list, func(c acct) bool { return c.name == x.Name }) {
-			continue
+		if slices.Contains(kinds, x.Kind) {
+			extras = append(extras, x)
 		}
-		extras = append(extras, x)
-		list = append(list, acct{x.Name, ""})
 	}
+	list, configured := enumerateAccounts(e, cfg, home, kinds, extras, false)
 	// Without configured accounts the reader would add the ambient login; this
 	// meters named accounts only.
 	if configured == 0 {
 		kinds = nil
 	}
-	read := a.quotas().MetersWith(ctx, root, kinds, extras)
+	read := a.quotas().MetersWith(ctx, root, kinds, list[configured:])
 	var rows []usagelimit.Meter
 	for _, ac := range list {
-		if ac.name == "" {
+		if ac.Name == "" {
 			continue
 		}
-		m, ok := meterOf(read, ac.name)
+		m, ok := meterOf(read, ac.Name)
 		if !ok {
-			m = usagelimit.Meter{Name: ac.name, Verdict: usagelimit.VerdictUnknown, Reason: "account not read"}
+			m = usagelimit.Meter{Name: ac.Name, Verdict: usagelimit.VerdictUnknown, Reason: "account not read"}
 		}
 		rows = append(rows, m)
 	}

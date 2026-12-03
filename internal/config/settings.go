@@ -23,10 +23,10 @@ func Int(cfg any, key string, min, max int) (int, error) {
 	if !ok {
 		return 0, fmt.Errorf("%s must be an integer (got %v)", key, v)
 	}
-	i, err := n.Int64()
-	if err != nil || i < int64(min) || i > int64(max) {
-		return 0, fmt.Errorf("%s must be an integer from %d to %d (got %v)", key, min, max, v)
+	if !inRange(n, min, max) {
+		return 0, fmt.Errorf("%s must be %s (got %v)", key, rangeWant(min, max), v)
 	}
+	i, _ := n.Int64()
 	return int(i), nil
 }
 

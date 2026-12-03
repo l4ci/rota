@@ -48,6 +48,21 @@ func Clip(s string, n int) string {
 	return s
 }
 
+// Cut bounds s to limit runes and marks a cut with suffix. Text of limit runes
+// or fewer comes back as is. A longer text keeps its first keep runes (never
+// fewer than 0) followed by suffix, so the caller decides whether the suffix
+// counts toward limit. A limit of 0 or less gives "".
+func Cut(s string, limit, keep int, suffix string) string {
+	if limit <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= limit {
+		return s
+	}
+	return string(r[:max(keep, 0)]) + suffix
+}
+
 // ShortSHA abbreviates a commit or tree SHA to 7 characters; a shorter value
 // comes back as is.
 func ShortSHA(sha string) string {
@@ -106,14 +121,7 @@ func StripControls(s string, keep ...rune) string {
 // Display strips control and format runes from untrusted text and bounds it to
 // limit runes, ending a cut text in an ellipsis.
 func Display(s string, limit int) string {
-	r := []rune(StripControls(s))
-	if limit <= 0 {
-		return ""
-	}
-	if len(r) > limit {
-		r = append(r[:limit-1], '…')
-	}
-	return string(r)
+	return Cut(StripControls(s), limit, limit-1, "…")
 }
 
 // HumanBytes is a size in the largest unit that keeps it above 1.

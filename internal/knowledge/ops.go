@@ -362,17 +362,21 @@ func (s Store) renameLocked(scope, km, sidecar, from, to, title, mode string) (R
 	}); err != nil {
 		return RenameResult{}, err
 	}
-	// Buffered hits are keyed by the old names: fold them under the lock,
-	// right before the re-key, so none lands in the gap between the two.
-	if _, err := s.FoldHits(scope); err != nil {
-		return RenameResult{}, err
-	}
-
-	rekey := func(fn func(*Sidecar) (bool, error)) error {
-		if !fileExists(sidecar) {
-			return nil
-		}
-		return Update(sidecar, fn)
+	save := func(next string, rekey func(*Sidecar) (bool, error)) error {
+		return s.rekeyContradictions(from, title, to, "", func() error {
+			// Fold old-identity hits before changing the owner, while both the
+			// markdown and contradiction queue still describe the old identity.
+			if _, err := s.FoldHits(scope); err != nil {
+				return err
+			}
+			if err := writeText(km, next, fsio.WriteFileAtomic); err != nil {
+				return err
+			}
+			if !fileExists(sidecar) {
+				return nil
+			}
+			return Update(sidecar, rekey)
+		})
 	}
 
 	if title == "" {
@@ -385,10 +389,7 @@ func (s Store) renameLocked(scope, km, sidecar, from, to, title, mode string) (R
 			return RenameResult{}, fmt.Errorf("failed to rewrite '## %s' heading", from)
 		}
 		next := content[:loc[0]] + "## " + to + content[loc[1]:]
-		if err := writeText(km, next, fsio.WriteFileAtomic); err != nil {
-			return RenameResult{}, err
-		}
-		if err := rekey(func(sc *Sidecar) (bool, error) { n, err := sc.RekeyTopic(from, to); return n > 0, err }); err != nil {
+		if err := save(next, func(sc *Sidecar) (bool, error) { n, err := sc.RekeyTopic(from, to); return n > 0, err }); err != nil {
 			return RenameResult{}, err
 		}
 		return RenameResult{Mode: mode, Changed: true}, nil
@@ -416,10 +417,7 @@ func (s Store) renameLocked(scope, km, sidecar, from, to, title, mode string) (R
 		newDst += "\n"
 	}
 	next = next[:dstStart] + newDst + next[dstEnd:]
-	if err := writeText(km, next, fsio.WriteFileAtomic); err != nil {
-		return RenameResult{}, err
-	}
-	if err := rekey(func(sc *Sidecar) (bool, error) { return sc.Rekey(from, hit.Title, to) }); err != nil {
+	if err := save(next, func(sc *Sidecar) (bool, error) { return sc.Rekey(from, hit.Title, to) }); err != nil {
 		return RenameResult{}, err
 	}
 	return RenameResult{Mode: mode, Changed: true}, nil
@@ -507,26 +505,36 @@ func (s Store) replaceLocked(scope, km, topic, old, new string) (ReplaceResult, 
 		if err := s.preflightTier(scope, func(sc *Sidecar) error { _, err := retier(sc); return err }); err != nil {
 			return res, err
 		}
-		// Buffered hits are keyed by the old title: fold them before the write.
-		if _, err := s.FoldHits(scope); err != nil {
-			return res, err
+	}
+	edit := func() error {
+		if retier != nil {
+			// Buffered hits are keyed by the old title: fold them before the write.
+			if _, err := s.FoldHits(scope); err != nil {
+				return err
+			}
 		}
-	}
-	next := content[:st] + newBody + content[en:]
-	if err := writeText(km, next, fsio.WriteFileAtomic); err != nil {
-		return res, err
-	}
-	res.Changed = true
+		next := content[:st] + newBody + content[en:]
+		if err := writeText(km, next, fsio.WriteFileAtomic); err != nil {
+			return err
+		}
+		res.Changed = true
 
-	if retier == nil {
-		return res, nil
+		if retier == nil {
+			return nil
+		}
+		sidecar, err := s.TierPath(scope)
+		if err != nil {
+			return err
+		}
+		if fileExists(sidecar) {
+			return Update(sidecar, retier)
+		}
+		return nil
 	}
-	sidecar, err := s.TierPath(scope)
-	if err != nil {
-		return res, err
-	}
-	if fileExists(sidecar) {
-		err = Update(sidecar, retier)
+	if oldTitle != "" && newTitle != "" && oldTitle != newTitle {
+		err = s.rekeyContradictions(topic, oldTitle, topic, newTitle, edit)
+	} else {
+		err = edit()
 	}
 	return res, err
 }

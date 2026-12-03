@@ -15,10 +15,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Counter addresses one session's state file.
@@ -337,9 +337,7 @@ func (s *Session) Summary(failed int, halted bool) (md, bugID string) {
 	}
 	for _, a := range s.Attempts {
 		hyp := a.Hypothesis
-		if utf8.RuneCountInString(hyp) > 120 {
-			hyp = string([]rune(hyp)[:117]) + "..."
-		}
+		hyp = strutil.Cut(hyp, 120, 117, "...")
 		commit := "unknown"
 		if v, ok := a.raw.Get("commit"); ok {
 			commit, _ = v.(string)
