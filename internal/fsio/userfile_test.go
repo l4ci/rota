@@ -2,6 +2,7 @@ package fsio
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -248,12 +249,18 @@ func TestWriteUserFile(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(project, "README.md"), []byte("r\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		link(t, "README.md/../x", filepath.Join(project, "CLAUDE.md"))
-		for name, p := range map[string]string{
-			"link target":   filepath.Join(project, "CLAUDE.md"),
-			"spelled path":  project + "/README.md/../x",
+		paths := map[string]string{
+			"spelled ..":    project + "/README.md/../x",
+			"spelled .":     project + "/README.md/.",
+			"spelled slash": project + "/README.md/",
 			"trailing name": project + "/README.md/x",
-		} {
+		}
+		for i, dest := range []string{"README.md/../x", "README.md/.", "README.md/"} {
+			l := filepath.Join(project, fmt.Sprintf("link%d", i))
+			link(t, dest, l)
+			paths["link to "+dest] = l
+		}
+		for name, p := range paths {
 			for _, root := range []string{project, ""} {
 				if err := writeFor(root, p, []byte("x")); !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), p) {
 					t.Errorf("%s (root %q): err = %v, want ErrLinkRefused naming %s", name, root, err, p)
