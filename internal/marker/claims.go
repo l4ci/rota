@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/l4ci/rota/internal/stamp"
 )
 
 // ClaimComment is one comment as the claim fold reads it.
@@ -65,7 +67,7 @@ func FoldClaims(comments []ClaimComment) ClaimState {
 // before its release deletes it. It rides on the release, never on visible
 // claim text. The original comment id preserves ordering when times tie.
 func ClaimHistory(id string, at time.Time, commentID string) string {
-	return Line("claim-history", id, at.Format(time.RFC3339Nano), commentID)
+	return Line("claim-history", id, stamp.FormatNano(at), commentID)
 }
 
 // ParseClaimHistory reads a release's archived claim, when it names that same
@@ -80,8 +82,8 @@ func ParseClaimHistory(body string) (id string, at time.Time, commentID string, 
 		if len(words) != 6 || words[0] != "<!--" || words[1] != "rota:claim-history" || words[2] != holder || words[5] != "-->" {
 			continue
 		}
-		parsed, err := time.Parse(time.RFC3339Nano, words[3])
-		if err != nil {
+		parsed := stamp.ParseNano(words[3])
+		if parsed.IsZero() {
 			continue
 		}
 		return holder, parsed, words[4], true
