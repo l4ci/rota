@@ -242,6 +242,38 @@ func TestWriteUserFile(t *testing.T) {
 		}
 	})
 
+	// The kernel cannot open "gone/" or "gone/." when gone is missing, so
+	// rota refuses them rather than create a regular file "gone".
+	t.Run("slash or dot after a missing component", func(t *testing.T) {
+		for _, tc := range []struct{ spelled, dest string }{
+			{"/gone/", ""}, {"/gone/.", ""},
+			{"", "gone/"}, {"", "gone/."}, {"", "../%s/gone/"},
+		} {
+			for _, root := range []bool{true, false} {
+				project := t.TempDir()
+				p := project + tc.spelled
+				if tc.dest != "" {
+					p = filepath.Join(project, "link")
+					dest := tc.dest
+					if strings.Contains(dest, "%s") {
+						dest = fmt.Sprintf(dest, filepath.Base(project))
+					}
+					link(t, dest, p)
+				}
+				r := ""
+				if root {
+					r = project
+				}
+				if err := writeFor(r, p, []byte("x")); !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), p) {
+					t.Errorf("%s%s (root %q): err = %v, want ErrLinkRefused naming %s", tc.spelled, tc.dest, r, err, p)
+				}
+				if _, err := os.Lstat(filepath.Join(project, "gone")); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s%s: gone created: %v", tc.spelled, tc.dest, err)
+				}
+			}
+		}
+	})
+
 	// The kernel fails a component after a file (ENOTDIR), so rota refuses
 	// it too rather than treating the file as a directory.
 	t.Run("component after a file", func(t *testing.T) {

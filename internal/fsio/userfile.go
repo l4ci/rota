@@ -125,17 +125,19 @@ func cause(err error) string {
 	return err.Error()
 }
 
-// errDotDotMissing: the kernel fails a ".." under a missing directory, so
-// readers see no file there; resolving it to the parent would let a write
-// replace a file the read never saw.
-var errDotDotMissing = errors.New(`".." after a missing directory`)
+// errAfterMissing: the kernel cannot open a "..", "." or "/" after a missing
+// component, so readers see no file there; resolving it would let a write
+// replace a file the read never saw, or create a file where a directory is
+// named.
+var errAfterMissing = errors.New(`"..", "." or "/" after a missing component`)
 
 // resolvePath is filepath.EvalSymlinks that tolerates a missing tail: it
 // follows every link in path, a dangling one included, and returns the
 // absolute file path leads to, and via, the first symlink it followed ("" for
 // none). It walks one component at a time and never cleans the path first, so
 // ".." applies to the directory reached so far, as the kernel applies it.
-// Components past a missing one are kept as spelled; a ".." among them, in
+// Components past a missing one are kept as spelled; a "..", "." or empty
+// component among them (a trailing "/" included), in
 // the path or a link target, is an error, as it is for the kernel, and so is
 // any component after a file that is not a directory. A loop is an error.
 func resolvePath(path string) (target, via string, err error) {
@@ -153,13 +155,13 @@ func resolvePath(path string) (target, via string, err error) {
 		c := todo[0]
 		todo = todo[1:]
 		switch c {
-		case "", ".":
-			continue
-		case "..":
+		case "", ".", "..":
 			if missing {
-				return "", "", &os.PathError{Op: "resolve", Path: cur, Err: errDotDotMissing}
+				return "", "", &os.PathError{Op: "resolve", Path: cur, Err: errAfterMissing}
 			}
-			cur = filepath.Dir(cur)
+			if c == ".." {
+				cur = filepath.Dir(cur)
+			}
 			continue
 		}
 		next := filepath.Join(cur, c)
