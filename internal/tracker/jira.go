@@ -341,8 +341,12 @@ func (j *Jira) Create(ctx context.Context, title, body string, labels []string, 
 		return "", err
 	}
 	text, fields := fieldsProperty(body)
+	uniqLabels := uniq(labels)
+	if uniqLabels == nil {
+		uniqLabels = []string{}
+	}
 	f := map[string]any{"project": map[string]string{"key": j.project}, "summary": title,
-		"issuetype": map[string]string{"id": typ}, "labels": uniqOrEmpty(labels)}
+		"issuetype": map[string]string{"id": typ}, "labels": uniqLabels}
 	if text != "" {
 		f["description"] = j.wire(text)
 	}
@@ -357,13 +361,6 @@ func (j *Jira) Create(ctx context.Context, title, body string, labels []string, 
 		return "", err
 	}
 	return IssueKey(out.Key), nil
-}
-
-func uniqOrEmpty(names []string) []string {
-	if u := uniq(names); u != nil {
-		return u
-	}
-	return []string{}
 }
 
 // jiraLabels refuses a label Jira cannot hold: labels are single words.

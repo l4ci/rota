@@ -466,15 +466,6 @@ func (g *GitLab) MergedPRs(ctx context.Context, branch string) ([]PR, error) {
 	return out, nil
 }
 
-func (g *GitLab) PRsClosing(ctx context.Context, number int) ([]PR, error) {
-	return g.prsClosing(ctx, g, number)
-}
-
-func (g *GitLab) PRCheckout(ctx context.Context, pr int) error {
-	_, err := g.run(ctx, []string{"mr", "checkout", strconv.Itoa(pr)}, "")
-	return err
-}
-
 func (g *GitLab) PRView(ctx context.Context, pr int) (PRInfo, error) {
 	var d struct {
 		Source      string `json:"source_branch"`

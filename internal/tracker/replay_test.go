@@ -227,10 +227,6 @@ func dispatch(ctx context.Context, a Adapter, op string, args map[string]json.Ra
 		return nil, a.EditMilestone(ctx, in("number"), MilestoneEdit{Title: ptr("title"), Description: ptr("description"), State: ptr("state")})
 	case "open_prs":
 		return pyPRs(a.OpenPRs(ctx))
-	case "prs_closing":
-		return pyPRs(a.PRsClosing(ctx, in("number")))
-	case "pr_checkout":
-		return nil, a.PRCheckout(ctx, in("pr"))
 	case "pr_merge":
 		return a.PRMerge(ctx, in("pr"), MergeOpts{DeleteBranch: true})
 	case "pr_comment":
@@ -262,7 +258,7 @@ func divergeArgv(provider, op string, argv []string) []string {
 		// retired Python recording predates the registry.
 		return append(append([]string(nil), argv...), "--description", "Bug priority; lower numbers are more urgent.", "--color", "d93f0b")
 	}
-	if provider == "github" && (op == "open_prs" || op == "prs_closing") {
+	if provider == "github" && (op == "open_prs") {
 		// Stale-claim detection and report routing request activity and head ownership metadata.
 		out := append([]string(nil), argv...)
 		for i := 0; i+1 < len(out); i++ {
