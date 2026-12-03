@@ -202,17 +202,32 @@ func (b *bootDialogs) next(pane string) ([]string, dialogStep) {
 var startupNotices = []string{"Auto now compacts near"}
 
 // IsStartupNotice reports a pane that shows a known one-time startup notice and
-// no dialog on its prompt line. An unknown screen is never a notice.
+// nothing else that blocks: no dialog on the prompt line, no key hint or option
+// cursor row anywhere on screen, and an empty prompt line to type into. A
+// dialog rota does not recognise next to the banner is therefore not a notice.
 func IsStartupNotice(pane string) bool {
-	if _, dialog := ReadDialog(pane); dialog {
+	known := false
+	for _, n := range startupNotices {
+		known = known || strings.Contains(pane, n)
+	}
+	if !known {
 		return false
 	}
-	for _, n := range startupNotices {
-		if strings.Contains(pane, n) {
-			return true
+	if _, dialog := ReadDialog(pane); dialog || dialogFooter.MatchString(pane) {
+		return false
+	}
+	for _, line := range strings.Split(pane, "\n") {
+		if cursor, _, text, ok := option(strings.TrimFunc(line, func(r rune) bool { return unicode.IsSpace(r) || r == '│' })); ok && cursor && text != "" {
+			return false
 		}
 	}
-	return false
+	i := strings.LastIndexAny(pane, promptMarkers)
+	if i < 0 {
+		return false
+	}
+	_, size := utf8.DecodeRuneInString(pane[i:])
+	line, _, _ := strings.Cut(pane[i+size:], "\n")
+	return strings.TrimFunc(line, func(r rune) bool { return unicode.IsSpace(r) || r == '│' }) == ""
 }
 
 // DialogError is ErrDialogOpen with the dialog's first line, for the refusal message.
