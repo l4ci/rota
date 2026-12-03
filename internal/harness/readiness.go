@@ -14,7 +14,7 @@ import (
 const CodexInstallHint = "install codex-cli and put it on PATH"
 
 // CodexVersion is a parsed `codex --version` result, shown in reports. rota
-// never gates on it: the launch flags are probed instead (CheckCodexFlags).
+// never gates on it: the launch flags are probed instead.
 type CodexVersion struct{ Major, Minor, Patch int }
 
 func (v CodexVersion) String() string { return fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch) }
@@ -134,15 +134,23 @@ func LaunchFlags(launch string) []string {
 	return out
 }
 
-// CheckCodexFlags runs `codex --help` and returns a FlagMissing finding for
-// each of flags it does not list. Codex's version is never consulted: a
-// release that keeps the flags rota launches with needs no rota bump. If help
-// cannot run, every flag counts as missing.
-func CheckCodexFlags(ctx context.Context, p Probe, bin, home string, flags []string) []Finding {
-	return checkFlags(ctx, p, bin, accountEnv("CODEX_HOME", home), flags)
+// missingFlagsRefusal reports the launch capabilities an adapter could not find,
+// preserving its command key and blocker for callers' error translation.
+func missingFlagsRefusal(miss []Finding, kind, commandKey, blocker string) error {
+	if len(miss) == 0 {
+		return nil
+	}
+	names := make([]string, len(miss))
+	for i, m := range miss {
+		names[i] = m.Flag
+	}
+	r := refuse(Refused, "%s --help does not list %s, which the launch line uses; update %s or change %s", kind, strings.Join(names, ", "), kind, commandKey)
+	r.BlockedBy = blocker
+	return r
 }
 
-// checkFlags is CheckCodexFlags for any binary: `bin --help` under env.
+// checkFlags runs `bin --help` under env and returns a FlagMissing finding for
+// each flag it does not list. If help cannot run, every flag counts as missing.
 func checkFlags(ctx context.Context, p Probe, bin string, env, flags []string) []Finding {
 	if len(flags) == 0 {
 		return nil

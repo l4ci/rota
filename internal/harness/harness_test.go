@@ -170,10 +170,10 @@ func TestCheckCodexVersion(t *testing.T) {
 	}
 }
 
-func TestCheckCodexFlags(t *testing.T) {
+func TestCheckFlags(t *testing.T) {
 	run := func(s *scripted, flags ...string) string {
 		var names []string
-		for _, f := range CheckCodexFlags(context.Background(), s.probe(), "/bin/codex", "/h", flags) {
+		for _, f := range checkFlags(context.Background(), s.probe(), "/bin/codex", accountEnv("CODEX_HOME", "/h"), flags) {
 			if f.Code != FlagMissing {
 				t.Errorf("code = %q", f.Code)
 			}

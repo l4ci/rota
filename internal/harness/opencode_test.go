@@ -151,8 +151,9 @@ func TestOpenCodePreflight(t *testing.T) {
 	if !slices.ContainsFunc(o.calls, func(c string) bool { return strings.HasPrefix(c, "opencode --help") }) {
 		t.Errorf("the launch flags are probed through --help: %v", o.calls)
 	}
-	_, err = opencodePreflight(t, &opencodeProbe{help: opencodeHelp}, PreflightOpts{Launch: "opencode --model p/m --new-flag"})
-	if r := refusal(err); r == nil || r.Class != Refused || r.BlockedBy != BlockOpencodeFlags || !strings.Contains(r.Msg, "--new-flag") {
+	_, err = opencodePreflight(t, &opencodeProbe{help: opencodeHelp}, PreflightOpts{Launch: "opencode --model p/m --new-flag --other-flag"})
+	const wantFlags = "opencode --help does not list --new-flag, --other-flag, which the launch line uses; update opencode or change round.commands.opencode"
+	if r := refusal(err); r == nil || r.Class != Refused || r.BlockedBy != BlockOpencodeFlags || r.Msg != wantFlags || r.Hint != "" {
 		t.Errorf("a launch flag --help does not list is refused as %q: %v", BlockOpencodeFlags, err)
 	}
 	_, err = opencodePreflight(t, &opencodeProbe{missing: map[string]bool{"opencode": true}}, PreflightOpts{Launch: "opencode"})

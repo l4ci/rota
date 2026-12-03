@@ -8,7 +8,7 @@ import (
 
 func coreOpts(t *testing.T) PreflightOpts {
 	t.Helper()
-	o := PreflightOpts{Slot: "dana", Launch: "codex --no-alt-screen", Worktree: t.TempDir(), CommonDir: func() (string, error) { return t.TempDir(), nil }}
+	o := PreflightOpts{Slot: "dana", Launch: "codex --no-alt-screen --no-daemon", Worktree: t.TempDir(), CommonDir: func() (string, error) { return t.TempDir(), nil }}
 	o.Host = HostTraits{CodexHost: true, CoreIdentity: true}
 	return o
 }
@@ -33,7 +33,7 @@ func TestCoreCodexPreflight(t *testing.T) {
 					return Result{Stdout: "codex-cli 999.1.0"}, nil
 				case "--help":
 					if !missingFlag {
-						return Result{Stdout: "--no-alt-screen"}, nil
+						return Result{Stdout: "--no-alt-screen --no-daemon"}, nil
 					}
 					return Result{}, nil
 				case "login status":
@@ -44,8 +44,10 @@ func TestCoreCodexPreflight(t *testing.T) {
 			}}
 			set, err := (codex{}).Preflight(context.Background(), p, o)
 			if missingFlag {
-				if err == nil || !strings.Contains(err.Error(), "--no-alt-screen") {
-					t.Fatalf("missing flag must refuse: %v", err)
+				r, ok := err.(*Refusal)
+				const want = "codex --help does not list --no-alt-screen, --no-daemon, which the launch line uses; update codex or change round.commands.codex"
+				if !ok || r.Class != Refused || r.BlockedBy != BlockCodexFlags || r.Msg != want || r.Hint != "" {
+					t.Fatalf("missing flags must keep their refusal details: %+v", err)
 				}
 				return
 			}

@@ -47,20 +47,7 @@ func (codex) CommandKey() string { return config.RoundCommandsCodexKey }
 // nothing to put there, which is a usage error. A custom command without the
 // placeholder runs as written.
 func (c codex) Launch(cfg Config, model string) (string, error) {
-	cmd, custom := DefaultCodexCommand, false
-	if s := cfg.Command; s != "" {
-		cmd, custom = s, true
-	}
-	if model == "" {
-		if custom {
-			if strings.Contains(cmd, ModelPlaceholder) {
-				return "", refuse(Usage, "round.commands.codex holds {model} but no model was chosen: pass a tier model (round assign) or drop the placeholder")
-			}
-			return cmd, nil
-		}
-		cmd = strings.Replace(cmd, "--model "+ModelPlaceholder+" ", "", 1)
-	}
-	return strings.ReplaceAll(cmd, ModelPlaceholder, model), nil
+	return launchDefaultModel(cfg, model, DefaultCodexCommand, "--model "+ModelPlaceholder+" ", c.CommandKey())
 }
 
 // NeedsModel: only a custom round.commands.codex that holds {model} does (Launch
@@ -307,27 +294,6 @@ func codexLaunchArgs(worktree string) []string {
 	return append(out, "-c", "check_for_update_on_startup=false")
 }
 
-// PickCodexAccount is the configured account a slot runs under: the one it
-// ran under last while that is still configured, else the one holding the
-// fewest other slots (ties in config order). Nothing configured is "": the
-// default Codex home. A nameless account is skipped.
-func PickCodexAccount(accts []HomeAccount, current string, load map[string]int) (HomeAccount, bool) {
-	var best HomeAccount
-	found := false
-	for _, a := range accts {
-		if a.Name == "" {
-			continue
-		}
-		if a.Name == current {
-			return a, true
-		}
-		if !found || load[a.Name] < load[best.Name] {
-			best, found = a, true
-		}
-	}
-	return best, found
-}
-
 // homeEnv is the shell prefix that runs a command in a Codex home: nothing
 // for the default home.
 func homeEnv(dir string) string {
@@ -374,7 +340,7 @@ func (c codex) Preflight(ctx context.Context, p Probe, o PreflightOpts) (Setup, 
 	if o.Worktree == "" {
 		return set, refuse(Resolution, "slot '%s' has no worktree to trust", o.Slot)
 	}
-	acct, _ := PickCodexAccount(o.Accounts, o.Account, o.Load)
+	acct, _ := PickHomeAccount(o.Accounts, o.Account, o.Load)
 	home := acct.Home
 	if acct.Name != "" && home == "" {
 		return set, refuse(Usage, "round.accounts codex account '%s' has no dir", acct.Name)
@@ -395,14 +361,9 @@ func (c codex) Preflight(ctx context.Context, p Probe, o PreflightOpts) (Setup, 
 	if v != (CodexVersion{}) {
 		set.Version = v.String()
 	}
-	if miss := CheckCodexFlags(ctx, p, bin, home, LaunchFlags(o.Launch)); len(miss) > 0 {
-		names := make([]string, len(miss))
-		for i, m := range miss {
-			names[i] = m.Flag
-		}
-		r := refuse(Refused, "codex --help does not list %s, which the launch line uses; update codex or change round.commands.codex", strings.Join(names, ", "))
-		r.BlockedBy = BlockCodexFlags
-		return set, r
+	miss := checkFlags(ctx, p, bin, accountEnv("CODEX_HOME", home), LaunchFlags(o.Launch))
+	if err := missingFlagsRefusal(miss, c.Kind(), c.CommandKey(), BlockCodexFlags); err != nil {
+		return set, err
 	}
 
 	for _, f := range CheckCodexHome(ctx, p, bin, herdr, Home{Slot: acct.Name, Dir: home}) {
