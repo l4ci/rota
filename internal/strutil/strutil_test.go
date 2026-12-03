@@ -196,3 +196,29 @@ func TestTailLines(t *testing.T) {
 		}
 	}
 }
+
+func TestCut(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		in           string
+		limit, keep  int
+		suffix, want string
+	}{
+		{"limit zero", "hello", 0, -1, "…", ""},
+		{"limit negative", "hello", -3, -4, "…", ""},
+		{"empty limit zero", "", 0, 0, "…", ""},
+		{"limit one", "hello", 1, 0, "…", "…"},
+		{"exact length", "hello", 5, 4, "…", "hello"},
+		{"one over", "hello!", 5, 4, "…", "hell…"},
+		{"keep apart from limit", "abcdefg", 5, 5, "\n\n…", "abcde\n\n…"},
+		{"keep below zero", "hello", 3, -2, "...", "..."},
+		{"suffix longer than limit", "hello", 2, 1, "...", "h..."},
+		{"multi-byte under", "héllo", 5, 4, "…", "héllo"},
+		{"multi-byte cut", "héllo wörld", 6, 5, "…", "héllo…"},
+		{"empty suffix", "héllo", 3, 3, "", "hél"},
+	} {
+		if got := Cut(tc.in, tc.limit, tc.keep, tc.suffix); got != tc.want {
+			t.Errorf("%s: Cut(%q, %d, %d, %q) = %q, want %q", tc.name, tc.in, tc.limit, tc.keep, tc.suffix, got, tc.want)
+		}
+	}
+}
