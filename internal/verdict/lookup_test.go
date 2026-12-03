@@ -19,11 +19,19 @@ func TestParseReport(t *testing.T) {
 	}
 	for name, text := range map[string]string{
 		"bad kind":                strings.ReplaceAll(report, "review-spec", "gate"),
+		"unknown kind":            strings.ReplaceAll(report, "review-spec", "unknown"),
+		"header heading mismatch": strings.Replace(report, "### Verdict report", "### Review report", 1),
+		"header field order":      strings.Replace(report, "Kind: `review-spec`\n\nVerdict: **FAIL**", "Verdict: **FAIL**\n\nKind: `review-spec`", 1),
 		"header kind mismatch":    strings.Replace(report, "Kind: `review-spec`", "Kind: `qa`", 1),
 		"header sha mismatch":     strings.Replace(report, "Reviewed SHA: `abcdef1234567`", "Reviewed SHA: `1234567`", 1),
 		"header verdict mismatch": strings.Replace(report, "Verdict: **FAIL**", "Verdict: **PASS**", 1),
 		"bad body":                strings.Replace(report, `"severity": "major"`, `"severity": "huge"`, 1),
+		"unsupported verdict":     strings.ReplaceAll(report, "FAIL", "INFRA-FAIL"),
 		"missing body":            strings.Split(report, "### Verdict body")[0],
+		"body heading mismatch":   strings.Replace(report, "### Verdict body", "### Review body", 1),
+		"missing fence language":  strings.Replace(report, "````json\n", "````\n", 1),
+		"short fence":             strings.ReplaceAll(report, "````", "``"),
+		"invalid fence":           strings.ReplaceAll(report, "````", "~~~~"),
 		"unclosed body":           strings.TrimSuffix(report, "````\n"),
 		"trailing prose":          report + "extra",
 	} {
