@@ -31,8 +31,8 @@ func roundWait(fs *flag.FlagSet) RunFunc {
 		defer stop()
 		res, err := workerEnvCtx(c, ctx).Wait(ctx, root, worker.WaitOpts{
 			Slots:             args,
-			Timeout:           time.Duration(*timeout * float64(time.Second)),
-			Settle:            time.Duration(*settle * float64(time.Second)),
+			Timeout:           secs(*timeout),
+			Settle:            secs(*settle),
 			Lines:             *lines,
 			UnverifiableAfter: unverifiableAfter(c, root),
 		})

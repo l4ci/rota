@@ -710,7 +710,7 @@ func workerPoll(fs *flag.FlagSet) RunFunc {
 		ctx, stop := c.workerContext()
 		defer stop()
 		res, err := c.deps().WorkerPoll(ctx, root, worker.PollOpts{
-			Slot: slot, Settle: time.Duration(*settle * float64(time.Second)), Lines: *lines})
+			Slot: slot, Settle: secs(*settle), Lines: *lines})
 		if err != nil {
 			return Result{}, err
 		}

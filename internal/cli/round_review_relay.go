@@ -87,9 +87,6 @@ func reviewOpts(c *Ctx, root string, set roundcfg.Settings, slot string) (round.
 	}
 	o.Escalate = func(ctx context.Context, number int, slot, title, body string) error {
 		env := c.deps().escalationEnv()
-		if env.Forge == nil {
-			env.Forge = escalationForge(c)
-		}
 		_, err := escalation.Send(ctx, env, root, escalation.SendOpts{Number: number, PR: true, Slot: slot, Title: title, Body: body})
 		return err
 	}

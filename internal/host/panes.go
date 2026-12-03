@@ -15,11 +15,16 @@ import (
 // (`w1:p3`, from HERDR_PANE_ID or an agent's pane_id) or a tmux target (a
 // `%3` pane id from TMUX_PANE, or a slot's window target).
 
-// PaneHost is the optional pane-addressed side of a Host.
-type PaneHost interface {
+// PaneResolver maps a slot to its pane.
+type PaneResolver interface {
 	// PaneOf resolves a slot's handle to the pane that runs its session, ""
 	// when it has none.
 	PaneOf(ctx context.Context, slot, handle string) string
+}
+
+// PaneHost is the optional pane-addressed side of a Host.
+type PaneHost interface {
+	PaneResolver
 	// CapturePane returns recent text of a pane, "" when unreadable.
 	CapturePane(ctx context.Context, pane string, lines int) string
 	// SendPane types text into the pane and submits it. It does not wait for

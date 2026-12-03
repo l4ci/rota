@@ -840,7 +840,7 @@ func arrangeNew(ctx context.Context, h host.Host, root string, cfg HostConfig) s
 
 // LiveWorkers are the slots whose agent has a pane, in registry order. A
 // parked slot has no handle and a dead one no agent, so both are left out.
-func LiveWorkers(ctx context.Context, h host.Layouter, reg Registry) []layout.Worker {
+func LiveWorkers(ctx context.Context, h host.PaneResolver, reg Registry) []layout.Worker {
 	var out []layout.Worker
 	for _, s := range reg.Slots() {
 		handle := s.PaneHandle()
@@ -884,8 +884,8 @@ func (e ConfigError) Unwrap() error { return e.Err }
 // ShowRound is where root's panes are now, without moving any: the read-only
 // twin of ArrangeRound, so both find the round's panes the same way. panes is a
 // snapshot the caller already took.
-func ShowRound(ctx context.Context, l host.Layouter, panes []host.LayoutPane, root, cli string, reg Registry) (layout.State, bool) {
-	return layout.Find(panes, root, layout.Label, cli, LiveWorkers(ctx, l, reg))
+func ShowRound(ctx context.Context, pr host.PaneResolver, panes []host.LayoutPane, root, cli string, reg Registry) (layout.State, bool) {
+	return layout.Find(panes, root, layout.Label, cli, LiveWorkers(ctx, pr, reg))
 }
 
 // ArrangeRound puts root's live workers into mode, remembers where the linked
@@ -904,8 +904,8 @@ func ArrangeRound(ctx context.Context, caps host.Capabilities, cfg HostConfig, r
 // mode and CLI pane alone, for the re-split after a spawn, which only
 // re-applies what is already recorded.
 func arrangeRound(ctx context.Context, caps host.Capabilities, cfg HostConfig, root, mode, cli string, reg Registry, recordLayout bool) (Arranged, error) {
-	l := caps.Layouter
-	if l == nil {
+	l, pr := caps.Layouter, caps.PaneHost
+	if l == nil || pr == nil {
 		return Arranged{}, fmt.Errorf("host cannot arrange panes")
 	}
 	group, err := GroupSlots(cfg, caps)
@@ -918,7 +918,7 @@ func arrangeRound(ctx context.Context, caps host.Capabilities, cfg HostConfig, r
 	}
 	a := Arranged{Grouped: group}
 	var before layout.State
-	before, a.Result, a.Found, err = layout.Arrange(ctx, l, linked, root, mode, cli, LiveWorkers(ctx, l, reg))
+	before, a.Result, a.Found, err = layout.Arrange(ctx, l, pr, linked, root, mode, cli, LiveWorkers(ctx, pr, reg))
 	a.State, a.Before = before, before.Layout()
 	if !a.Found {
 		return a, err
@@ -927,7 +927,7 @@ func arrangeRound(ctx context.Context, caps host.Capabilities, cfg HostConfig, r
 	// slot is now, once, for the report and for the workspaces to record.
 	if panes, perr := l.LayoutPanes(ctx); perr == nil {
 		// Reload the registry: a slot assigned during the arrange has a pane now.
-		if st, ok := ShowRound(ctx, l, panes, root, cli, LoadRegistryTolerant(root)); ok {
+		if st, ok := ShowRound(ctx, pr, panes, root, cli, LoadRegistryTolerant(root)); ok {
 			a.State = st
 			if group {
 				a.RecordErr = recordWorkspaces(root, st)

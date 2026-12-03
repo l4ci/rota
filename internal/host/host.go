@@ -75,6 +75,16 @@ func (d *Deps) call(ctx context.Context, name string, args []string) (Result, er
 	return d.Run(ctx, proc.Cmd{Name: name, Args: args, Timeout: CallTimeout})
 }
 
+// callResult is call with a failed launch folded into the Result (exit 127, the
+// error text on stderr), the shape every CLI-driven host method reads.
+func (d *Deps) callResult(ctx context.Context, name string, args []string) Result {
+	r, err := d.call(ctx, name, args)
+	if err != nil {
+		return Result{ExitCode: 127, Stderr: err.Error()}
+	}
+	return r
+}
+
 // Deps is everything a host touches outside its own memory. Tests fill every
 // field with fakes; New fills the zero fields with production values.
 type Deps struct {

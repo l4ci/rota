@@ -198,9 +198,6 @@ func (f approvalForge) Pending(th landing.ApprovalThread) (any, bool, error) {
 	}
 	if e.Delivery != nil && e.Delivery.State != escalation.DeliveryDelivered {
 		env := f.c.deps().escalationEnv()
-		if env.Forge == nil {
-			env.Forge = escalationForge(f.c)
-		}
 		if e.Delivery.State == escalation.DeliveryReady {
 			// Pending is queried only for an explicit merge --escalate. Resume
 			// the saved operation rather than recomposing today's approval ask.
@@ -233,9 +230,6 @@ func (f approvalForge) Send(th landing.ApprovalThread, body string) (any, []stri
 		return nil, nil, err
 	}
 	env := f.c.deps().escalationEnv()
-	if env.Forge == nil {
-		env.Forge = escalationForge(f.c)
-	}
 	res, err := escalation.Send(f.c.Context(), env, root, escalation.SendOpts{
 		Number: th.Number, Key: th.Key, PR: th.Kind == "pr", Slot: th.Slot, Title: th.Title, Body: body,
 	})
