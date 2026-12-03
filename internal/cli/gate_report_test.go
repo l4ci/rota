@@ -82,7 +82,7 @@ func reportTransportFixture(t *testing.T, observe func(context.Context)) (*Ctx, 
 		call := strings.Join(cmd.Args, " ")
 		switch {
 		case strings.HasPrefix(call, "pr view 20 "):
-			return proc.Result{Stdout: `{"body":"Closes #7"}`}, nil
+			return proc.Result{Stdout: `{"headRefName":"nia/7-report","body":"Closes #7"}`}, nil
 		case strings.HasPrefix(call, "api user"):
 			return proc.Result{Stdout: `{"login":"rota-user"}`}, nil
 		case strings.Contains(call, "-X POST"):
