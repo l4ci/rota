@@ -13,6 +13,8 @@ A KNOWLEDGE.md, DECISIONS.md, map, QA or external knowledge file that exists but
 
 Every verb that rewrites S's KNOWLEDGE.md (`knowledge add`, `amend`, `replace`, `rm`, `rename-topic`, `glossary write`, `glossary import`) holds the advisory lock on the sibling `KNOWLEDGE.md.lock` for its whole read-modify-write, and takes the `knowledge-tier.json.lock` inside it, never the reverse. `rename-topic`, `replace`, `rm` and `tier set` fold the buffered hits (see `knowledge hit`) under the `KNOWLEDGE.md` lock before they touch the sidecar. N concurrent calls each land their own change (the parallel rename batch in `rota-learn/topic-size.md` relies on it), and the temp file each write renames over the target is unique per call (`<path>.<pid>.<n>.tmp`), per the Writes rule in `cli-conventions.md`. The empty `.lock` stays behind, so a golden that records a writer's changed files lists it. (#895)
 
+Local `knowledge hit` takes that same markdown lock before the hit-buffer lock and holds both through stored-title validation and append. Identity edits therefore fold every accepted older hit before changing its owner: removal cannot leave a late hit that recreates the deleted tier record, renames and retitles carry hits to the surviving owner, and manual tier overrides follow older hits. A hit that reaches validation after its owner changed refuses the old identity. Standalone `tier fold` keeps its buffer-only locking and takes no lock when nothing is buffered.
+
 ### Local tier identity
 
 The Sidecar module owns tuple encoding, decoding and topic membership. New

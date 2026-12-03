@@ -114,6 +114,8 @@ Three explicit flags bypass the heuristic flow when you already know what you wa
 
 All three operate on `(topic, title)` pairs. `rota knowledge tier get` and `tier set` match the title as `knowledge hit` does: case and surrounding space are ignored, and a title that names no bullet under the topic is refused (exit 3). The tier sidecar is the source of truth for the lifecycle state. `KNOWLEDGE.md` itself stays human-readable without tier annotations.
 
+Local hits are ordered with bullet edits. An accepted hit follows its bullet through a topic move or title change, and removing the bullet discards its hits; reusing that identity starts with no inherited hits. A manual tier override applies after older accepted hits, so a delayed hit cannot undo it. Hits naming an identity that has already changed are refused.
+
 ### Tier identity and legacy repair
 
 Topic and title names may contain `::`. New sidecar writes use schema version 2:

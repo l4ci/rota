@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,103 @@ import (
 
 	"github.com/l4ci/rota/internal/fsio"
 )
+
+// editDuringPausedHit puts an edit after title validation but before append.
+// The existing markdown lock is the synchronization seam: if Hit owns it,
+// release Hit before waiting for the edit; otherwise complete the edit first
+// to reproduce the late append deterministically. No scheduler delay is needed.
+func editDuringPausedHit(t *testing.T, s Store, edit func() error) HitResult {
+	t.Helper()
+	entered, release := make(chan struct{}), make(chan struct{})
+	hitStore := s
+	hitStore.Today = func() time.Time {
+		close(entered)
+		<-release
+		return time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	}
+	type result struct {
+		hit HitResult
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		hit, err := hitStore.Hit(Umbrella, "Arch", "bullet")
+		done <- result{hit, err}
+	}()
+	<-entered
+	var once sync.Once
+	unpause := func() { once.Do(func() { close(release) }) }
+	joined := false
+	defer func() {
+		unpause()
+		if !joined {
+			<-done
+		}
+	}()
+	km, err := s.KnowledgePath(Umbrella)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, available, err := fsio.TryLock(fsio.LockPath(km))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if available {
+		unlock()
+		if err := edit(); err != nil {
+			t.Fatal(err)
+		}
+		unpause()
+	} else {
+		edited := make(chan error, 1)
+		go func() { edited <- edit() }()
+		unpause()
+		if err := <-edited; err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := <-done
+	joined = true
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	return r.hit
+}
+
+func TestHitRacingRemovalDoesNotOutliveOwner(t *testing.T) {
+	s := lockedStore(t)
+	hit := editDuringPausedHit(t, s, func() error {
+		_, err := s.Remove(Umbrella, "Arch", "bullet")
+		return err
+	})
+	if hit.Entry.Hits != 1 || !hit.Changed {
+		t.Fatalf("accepted hit = %+v, want one hit", hit)
+	}
+	if _, err := s.FoldHits(Umbrella); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.TierList(Umbrella, "")
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("removed owner has effective tier records: %+v, err=%v", rows, err)
+	}
+	sc, err := LoadSidecar(mustTier(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := sc.List(""); err != nil || len(rows) != 0 {
+		t.Fatalf("removed owner has persisted tier records: %+v, err=%v", rows, err)
+	}
+	if _, err := s.Hit(Umbrella, "Arch", "bullet"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("hit after removal = %v, want ErrNotFound", err)
+	}
+	if _, err := s.Add(Umbrella, "Arch", "bullet", "replacement", "2026-01-03", ""); err != nil {
+		t.Fatal(err)
+	}
+	e, found, err := s.TierGet(Umbrella, "Arch", "bullet")
+	if err != nil || !found || e.Hits != 0 || e.Tier != Provisional {
+		t.Fatalf("reused identity inherited predecessor: %+v, found=%v err=%v", e, found, err)
+	}
+}
 
 // Contract note (hit, tier set, contradiction add): the port reads the value it
 // reports in the same locked pass as the write, so concurrent writers never see
@@ -186,52 +284,74 @@ func TestGlossaryWriteKeepsEveryTermUnderConcurrency(t *testing.T) {
 	}
 }
 
-// A hit buffered while RenameTopic waits for the KNOWLEDGE.md lock must be
-// folded under that lock, or it lands keyed to the old topic after the re-key.
-func TestRenameTopicFoldsHitsInsideItsLock(t *testing.T) {
-	s := lockedStore(t)
-	km, _ := s.KnowledgePath(Umbrella)
-	if err := os.WriteFile(km, []byte("# Knowledge\n\n## Old\n\n- **b** — body\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Hit(Umbrella, "Old", "b"); err != nil {
-		t.Fatal(err)
-	}
-	hp, _ := s.HitsPath(Umbrella)
-
-	held, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	go func() {
-		done <- fsio.Locked(km, fsio.LockTimeout, func() error {
-			close(held)
-			<-release
-			return nil
+func TestHitRacingIdentityEditFollowsSurvivingOwner(t *testing.T) {
+	for _, tc := range []struct {
+		name, topic, title, tier string
+		priorHits                int
+		edit                     func(Store) error
+	}{
+		{"rename topic", "New", "bullet", Provisional, 0, func(s Store) error {
+			_, err := s.RenameTopic(Umbrella, "Arch", "New", "")
+			return err
+		}},
+		{"move bullet", "Destination", "bullet", Confirmed, 2, func(s Store) error {
+			_, err := s.RenameTopic(Umbrella, "Arch", "Destination", "bullet")
+			return err
+		}},
+		{"retitle", "Arch", "new", Confirmed, 2, func(s Store) error {
+			_, err := s.Replace(Umbrella, "Arch", "**bullet**", "**new**")
+			return err
+		}},
+		{"manual override", "Arch", "bullet", Provisional, 2, func(s Store) error {
+			r, err := s.TierSet(Umbrella, "Arch", "bullet", Provisional)
+			if err == nil && (r.Previous != Confirmed || !r.Changed) {
+				return fmt.Errorf("override = %+v, want previous confirmed and changed", r)
+			}
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := lockedStore(t)
+			km, _ := s.KnowledgePath(Umbrella)
+			if err := os.WriteFile(km, []byte("# K\n\n## Arch\n\n- **bullet** — body\n\n## Destination\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for range tc.priorHits {
+				if _, err := s.Hit(Umbrella, "Arch", "bullet"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.FoldHits(Umbrella); err != nil {
+				t.Fatal(err)
+			}
+			hit := editDuringPausedHit(t, s, func() error { return tc.edit(s) })
+			if hit.Entry.Hits != tc.priorHits+1 || hit.Promoted != (tc.priorHits == 2) {
+				t.Fatalf("accepted hit = %+v, want hits=%d and promotion=%v", hit, tc.priorHits+1, tc.priorHits == 2)
+			}
+			if _, err := s.FoldHits(Umbrella); err != nil {
+				t.Fatal(err)
+			}
+			check := func(rows []Entry, err error) {
+				t.Helper()
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("surviving records = %+v, err=%v, want one owner", rows, err)
+				}
+				e := rows[0]
+				if e.Topic != tc.topic || e.Title != tc.title || e.Hits != tc.priorHits+1 || e.Tier != tc.tier {
+					t.Fatalf("surviving owner = %+v, want %s/%s hits=%d tier=%s", e, tc.topic, tc.title, tc.priorHits+1, tc.tier)
+				}
+			}
+			check(s.TierList(Umbrella, ""))
+			sc, err := LoadSidecar(mustTier(t, s))
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(sc.List(""))
+			if tc.topic != "Arch" || tc.title != "bullet" {
+				if _, err := s.Hit(Umbrella, "Arch", "bullet"); !errors.Is(err, ErrNotFound) {
+					t.Fatalf("hit on old identity = %v, want ErrNotFound", err)
+				}
+			}
 		})
-	}()
-	<-held
-	renamed := make(chan error, 1)
-	go func() {
-		_, err := s.RenameTopic(Umbrella, "Old", "New", "")
-		renamed <- err
-	}()
-	time.Sleep(300 * time.Millisecond)
-	if _, err := os.Stat(hp); err != nil {
-		t.Errorf("RenameTopic folded the hit buffer before taking the lock: %v", err)
-	}
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-renamed; err != nil {
-		t.Fatal(err)
-	}
-	sc, err := LoadSidecar(mustTier(t, s))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok, _ := sc.Get("New", "b"); !ok {
-		t.Error("hit not re-keyed under New")
-	}
-	if _, ok, _ := sc.Get("Old", "b"); ok {
-		t.Error("hit still keyed under Old")
 	}
 }
