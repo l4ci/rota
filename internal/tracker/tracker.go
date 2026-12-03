@@ -462,8 +462,6 @@ type Forge interface {
 	// MergedPRs lists the merged PRs headed by branch, for a branch whose PR
 	// opened and merged between two looks at the open list.
 	MergedPRs(ctx context.Context, branch string) ([]PR, error)
-	PRsClosing(ctx context.Context, number int) ([]PR, error)
-	PRCheckout(ctx context.Context, pr int) error
 	// PRView reads PR pr: branches, head sha, state, merge sha and body.
 	PRView(ctx context.Context, pr int) (PRInfo, error)
 	// PRMergeable asks the forge whether PR pr merges cleanly right now. Only a

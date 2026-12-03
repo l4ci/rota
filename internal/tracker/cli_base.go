@@ -191,23 +191,6 @@ func idText(raw json.RawMessage) string {
 	return string(raw)
 }
 
-func (b *base) prsClosing(ctx context.Context, a Adapter, number int) ([]PR, error) {
-	prs, err := a.OpenPRs(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var out []PR
-	for _, p := range prs {
-		for _, n := range a.ClosedNumbers(p.Body) {
-			if n == number {
-				out = append(out, p)
-				break
-			}
-		}
-	}
-	return out, nil
-}
-
 // numberFromURL reads the issue number off the last line of a create call.
 func numberFromURL(out string) (int, error) {
 	lines := strings.Split(strings.TrimSpace(out), "\n")

@@ -1678,94 +1678,6 @@
    ]
   },
   {
-   "op": "prs_closing",
-   "args": {
-    "number": 1
-   },
-   "result": [
-    {
-     "number": 1,
-     "title": "Fix it",
-     "branch": "feat-1",
-     "url": "https://gitlab.com/fake/repo/-/merge_requests/1",
-     "body": "Implements #1, fixes: #2"
-    }
-   ],
-   "calls": [
-    {
-     "name": "glab",
-     "argv": [
-      "mr",
-      "list",
-      "--output",
-      "json",
-      "--per-page",
-      "100"
-     ],
-     "stdin": "",
-     "stdout": "[{\"iid\": 2, \"title\": \"Other\", \"description\": \"nothing here\", \"source_branch\": \"feat-2\", \"target_branch\": \"main\", \"state\": \"opened\", \"web_url\": \"https://gitlab.com/fake/repo/-/merge_requests/2\"}, {\"iid\": 1, \"title\": \"Fix it\", \"description\": \"Implements #1, fixes: #2\", \"source_branch\": \"feat-1\", \"target_branch\": \"main\", \"state\": \"opened\", \"web_url\": \"https://gitlab.com/fake/repo/-/merge_requests/1\"}]\n",
-     "stderr": "",
-     "code": 0
-    }
-   ]
-  },
-  {
-   "op": "prs_closing",
-   "args": {
-    "number": 2
-   },
-   "result": [
-    {
-     "number": 1,
-     "title": "Fix it",
-     "branch": "feat-1",
-     "url": "https://gitlab.com/fake/repo/-/merge_requests/1",
-     "body": "Implements #1, fixes: #2"
-    }
-   ],
-   "calls": [
-    {
-     "name": "glab",
-     "argv": [
-      "mr",
-      "list",
-      "--output",
-      "json",
-      "--per-page",
-      "100"
-     ],
-     "stdin": "",
-     "stdout": "[{\"iid\": 2, \"title\": \"Other\", \"description\": \"nothing here\", \"source_branch\": \"feat-2\", \"target_branch\": \"main\", \"state\": \"opened\", \"web_url\": \"https://gitlab.com/fake/repo/-/merge_requests/2\"}, {\"iid\": 1, \"title\": \"Fix it\", \"description\": \"Implements #1, fixes: #2\", \"source_branch\": \"feat-1\", \"target_branch\": \"main\", \"state\": \"opened\", \"web_url\": \"https://gitlab.com/fake/repo/-/merge_requests/1\"}]\n",
-     "stderr": "",
-     "code": 0
-    }
-   ]
-  },
-  {
-   "op": "prs_closing",
-   "args": {
-    "number": 9
-   },
-   "result": [],
-   "calls": [
-    {
-     "name": "glab",
-     "argv": [
-      "mr",
-      "list",
-      "--output",
-      "json",
-      "--per-page",
-      "100"
-     ],
-     "stdin": "",
-     "stdout": "[{\"iid\": 2, \"title\": \"Other\", \"description\": \"nothing here\", \"source_branch\": \"feat-2\", \"target_branch\": \"main\", \"state\": \"opened\", \"web_url\": \"https://gitlab.com/fake/repo/-/merge_requests/2\"}, {\"iid\": 1, \"title\": \"Fix it\", \"description\": \"Implements #1, fixes: #2\", \"source_branch\": \"feat-1\", \"target_branch\": \"main\", \"state\": \"opened\", \"web_url\": \"https://gitlab.com/fake/repo/-/merge_requests/1\"}]\n",
-     "stderr": "",
-     "code": 0
-    }
-   ]
-  },
-  {
    "op": "pr_comment",
    "args": {
     "pr": 1,
@@ -1807,27 +1719,6 @@
      ],
      "stdin": "",
      "stdout": "{\"iid\": 1, \"title\": \"Fix it\", \"description\": \"Implements #1, fixes: #2\", \"source_branch\": \"feat-1\", \"target_branch\": \"main\", \"state\": \"opened\", \"web_url\": \"https://gitlab.com/fake/repo/-/merge_requests/1\"}\n",
-     "stderr": "",
-     "code": 0
-    }
-   ]
-  },
-  {
-   "op": "pr_checkout",
-   "args": {
-    "pr": 2
-   },
-   "result": null,
-   "calls": [
-    {
-     "name": "glab",
-     "argv": [
-      "mr",
-      "checkout",
-      "2"
-     ],
-     "stdin": "",
-     "stdout": "",
      "stderr": "",
      "code": 0
     }

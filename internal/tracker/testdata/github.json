@@ -1819,100 +1819,6 @@
    ]
   },
   {
-   "op": "prs_closing",
-   "args": {
-    "number": 1
-   },
-   "result": [
-    {
-     "number": 3,
-     "title": "Fix it",
-     "branch": "feat-1",
-     "url": "https://github.com/fake/repo/pull/3",
-     "body": "Closes #1, fixes: #2"
-    }
-   ],
-   "calls": [
-    {
-     "name": "gh",
-     "argv": [
-      "pr",
-      "list",
-      "--state",
-      "open",
-      "--json",
-      "number,title,body,headRefName,url",
-      "--limit",
-      "1000"
-     ],
-     "stdin": "",
-     "stdout": "[{\"number\": 4, \"title\": \"Other\", \"body\": \"nothing here\", \"headRefName\": \"feat-2\", \"url\": \"https://github.com/fake/repo/pull/4\"}, {\"number\": 3, \"title\": \"Fix it\", \"body\": \"Closes #1, fixes: #2\", \"headRefName\": \"feat-1\", \"url\": \"https://github.com/fake/repo/pull/3\"}]\n",
-     "stderr": "",
-     "code": 0
-    }
-   ]
-  },
-  {
-   "op": "prs_closing",
-   "args": {
-    "number": 2
-   },
-   "result": [
-    {
-     "number": 3,
-     "title": "Fix it",
-     "branch": "feat-1",
-     "url": "https://github.com/fake/repo/pull/3",
-     "body": "Closes #1, fixes: #2"
-    }
-   ],
-   "calls": [
-    {
-     "name": "gh",
-     "argv": [
-      "pr",
-      "list",
-      "--state",
-      "open",
-      "--json",
-      "number,title,body,headRefName,url",
-      "--limit",
-      "1000"
-     ],
-     "stdin": "",
-     "stdout": "[{\"number\": 4, \"title\": \"Other\", \"body\": \"nothing here\", \"headRefName\": \"feat-2\", \"url\": \"https://github.com/fake/repo/pull/4\"}, {\"number\": 3, \"title\": \"Fix it\", \"body\": \"Closes #1, fixes: #2\", \"headRefName\": \"feat-1\", \"url\": \"https://github.com/fake/repo/pull/3\"}]\n",
-     "stderr": "",
-     "code": 0
-    }
-   ]
-  },
-  {
-   "op": "prs_closing",
-   "args": {
-    "number": 9
-   },
-   "result": [],
-   "calls": [
-    {
-     "name": "gh",
-     "argv": [
-      "pr",
-      "list",
-      "--state",
-      "open",
-      "--json",
-      "number,title,body,headRefName,url",
-      "--limit",
-      "1000"
-     ],
-     "stdin": "",
-     "stdout": "[{\"number\": 4, \"title\": \"Other\", \"body\": \"nothing here\", \"headRefName\": \"feat-2\", \"url\": \"https://github.com/fake/repo/pull/4\"}, {\"number\": 3, \"title\": \"Fix it\", \"body\": \"Closes #1, fixes: #2\", \"headRefName\": \"feat-1\", \"url\": \"https://github.com/fake/repo/pull/3\"}]\n",
-     "stderr": "",
-     "code": 0
-    }
-   ]
-  },
-  {
    "op": "pr_comment",
    "args": {
     "pr": 3,
@@ -1954,27 +1860,6 @@
      ],
      "stdin": "",
      "stdout": "{\"state\": \"OPEN\"}\n",
-     "stderr": "",
-     "code": 0
-    }
-   ]
-  },
-  {
-   "op": "pr_checkout",
-   "args": {
-    "pr": 4
-   },
-   "result": null,
-   "calls": [
-    {
-     "name": "gh",
-     "argv": [
-      "pr",
-      "checkout",
-      "4"
-     ],
-     "stdin": "",
-     "stdout": "",
      "stderr": "",
      "code": 0
     }

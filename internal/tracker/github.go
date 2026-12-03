@@ -750,15 +750,6 @@ func (g *GitHub) MergedPRs(ctx context.Context, branch string) ([]PR, error) {
 	return out, nil
 }
 
-func (g *GitHub) PRsClosing(ctx context.Context, number int) ([]PR, error) {
-	return g.prsClosing(ctx, g, number)
-}
-
-func (g *GitHub) PRCheckout(ctx context.Context, pr int) error {
-	_, err := g.run(ctx, []string{"pr", "checkout", strconv.Itoa(pr)}, "")
-	return err
-}
-
 func (g *GitHub) PRView(ctx context.Context, pr int) (PRInfo, error) {
 	var d struct {
 		HeadRefName string `json:"headRefName"`

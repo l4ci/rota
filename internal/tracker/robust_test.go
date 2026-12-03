@@ -183,10 +183,6 @@ func TestListsPageUntilShort(t *testing.T) {
 		if len(s.calls) != 2 || !strings.HasSuffix(s.calls[1], "--limit 2000") {
 			t.Fatalf("calls %q", s.calls)
 		}
-		prs, err := a.PRsClosing(ctx, 1400)
-		if err != nil || len(prs) != 1 || prs[0].Number != 1400 {
-			t.Fatalf("PRsClosing past the first limit: %+v %v", prs, err)
-		}
 	})
 	t.Run("gitlab pages", func(t *testing.T) {
 		s := &scripted{answer: func(_ string, args []string) (string, string, int) {
@@ -206,11 +202,7 @@ func TestListsPageUntilShort(t *testing.T) {
 		if err != nil || len(is) != 207 || is[206].Num() != 207 {
 			t.Fatalf("%d issues, %v", len(is), err)
 		}
-		prs, err := a.PRsClosing(ctx, 150)
-		if err != nil || len(prs) != 1 || prs[0].Number != 150 {
-			t.Fatalf("PRsClosing on page 2: %+v %v", prs, err)
-		}
-		if len(s.calls) != 6 {
+		if len(s.calls) != 3 {
 			t.Fatalf("calls %q", s.calls)
 		}
 	})
