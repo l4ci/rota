@@ -432,3 +432,14 @@ func TestRedactHostnameKeepsWordPrefixes(t *testing.T) {
 		t.Fatalf("Redact = %q, want %q", got, want)
 	}
 }
+
+func TestTruncateGuardsNonPositiveWidth(t *testing.T) {
+	for _, n := range []int{0, -1} {
+		if got := truncate("hello", n); got != "" {
+			t.Errorf("truncate(%q, %d) = %q, want empty", "hello", n, got)
+		}
+	}
+	if got := truncate("hello!", 5); got != "hell…" {
+		t.Errorf("truncate cut = %q", got)
+	}
+}

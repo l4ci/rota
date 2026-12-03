@@ -4,7 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
-	"unicode/utf8"
+
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // VisibleMax caps what Visible returns, in runes, so a posted comment stays
@@ -37,8 +38,5 @@ func Visible(body string) string {
 	if text == "" && first != nil {
 		text = "(rota " + first[1] + ")"
 	}
-	if utf8.RuneCountInString(text) > VisibleMax {
-		text = string([]rune(text)[:VisibleMax]) + "\n\n…"
-	}
-	return text
+	return strutil.Cut(text, VisibleMax, VisibleMax, "\n\n…")
 }

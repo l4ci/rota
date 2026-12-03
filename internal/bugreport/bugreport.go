@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
@@ -505,8 +504,5 @@ func orNone(s string) string {
 
 // truncate cuts s to n runes, the last one an ellipsis when it was cut.
 func truncate(s string, n int) string {
-	if utf8.RuneCountInString(s) > n {
-		return strutil.Clip(s, n-1) + "…"
-	}
-	return s
+	return strutil.Cut(s, n, n-1, "…")
 }
