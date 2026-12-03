@@ -40,7 +40,7 @@ func (h *coreHost) spawnSpace(ctx context.Context, c *coreConn, parent coreTermi
 		return "", fmt.Errorf("Core caller has no herdr.space and the terminal list failed: %w", e)
 	}
 	if listed.Terminals == nil {
-		return "", fmt.Errorf("Core caller has no herdr.space and the terminal list was empty")
+		return "", fmt.Errorf("Core caller has no herdr.space and Core listed no terminals; open a herdr app terminal for the project")
 	}
 	found := map[string]bool{}
 	for _, t := range *listed.Terminals {
