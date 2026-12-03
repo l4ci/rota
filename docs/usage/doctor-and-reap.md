@@ -31,7 +31,7 @@ cannot be read or parsed (`registry`): both fail the run instead of passing on s
 | `stop-hook` | a `Stop` and a `SessionStart` entry marked `# rota-hook`, and the command resolves | hooks not installed (opt-in) |
 | `guard-hook` | a `PreToolUse` entry marked `# rota-hook` in project (`.claude/settings.json`) or user scope, and the command resolves; warns when Codex tiers are set (Codex workers are not guarded) | hooks not installed (opt-in) |
 | `switch` | with `orchestrator.switchOnUsage` on: the Stop hook and two accounts with a `dir` | the key is off |
-| `skills` | every installed skills root (user and project, Claude and Codex) matches the binary's skill set, and has no missing or edited files | no root has a `.rota-manifest.json` (run `rota skills install`) |
+| `skills` | every installed skills root (user and project, Claude and Codex) matches the binary's skill set, and has no missing, edited or unmanaged files | no root has a `.rota-manifest.json` (run `rota skills install`) |
 | `config dir` | the global config dir in use and where it came from (`ROTA_CONFIG_DIR` override, `XDG_CONFIG_HOME` or the default). Warns when a relative `ROTA_CONFIG_DIR` was ignored | never |
 | `state dir` | the state dir that holds the project registry (`projects.json`) | never |
 | `external knowledge` | the path in `knowledge.external` is a git clone with a remote and a `rota-knowledge.json`. Fails when the path is missing, not a git repository or has no remote; warns when the policy file is missing (writes then default to push). See [External knowledge](external-knowledge.md) | nothing to report: the line appears only when `knowledge.external` is set |
@@ -56,7 +56,7 @@ The `codex` integration check uses the same resolved host as worker preflight: a
 
 `disk` also appears only when something is wrong. When the free share of the volume holding the project (else the working directory) is under `doctor.minFreeDiskPercent` (default 10; `0` turns it off), doctor prints `warn disk`, which never fails the run, and its hint names what rota left behind that would give space back: temp dirs a smoke, gate or review run leaked (`rota-smoke.*`, `rota-gate-tmp.*`, `rota-review-<digits>` in the system temp dir; preview with `rota reap --kind systmp`, `--apply` to remove), entries older than 1h under the project temp root (`.rota/tmp/`; preview with `rota reap --kind tmp`, `--apply` to remove) and scratch worktrees whose directory is gone (preview with `rota reap --kind worktree --prunable`, `--apply` to remove only those checkouts). Outside a rota project or Git repository, doctor still counts leaked system temp dirs but asks you to inspect them manually; it gives no reap command that would refuse there. An invalid registry or round config also suppresses cleanup commands until repaired. `rota reap` lists the rest of the stale scratch worktrees. `go-cache-disk` is the same warning for the volume holding the Go build cache (`go env GOCACHE`), under the same threshold; a full cache volume fails a gate with `no space left on device`. Its hint is `go clean -cache`. See [`doctor.minFreeDiskPercent`](configuration.md#doctorminfreediskpercent).
 
-`repo config` also appears only when something is wrong. Linked worktrees share one `.git/config`, so a worker, a test or a tool such as husky that writes repo config changes it for the orchestrator, the gate and every slot. `rota round start` records a baseline of `git config --local --list` (a digest per key, no values) under `<git-common-dir>/rota/`; doctor records one the first time it runs without one. Doctor and `rota round status` then warn when keys were added, changed or removed since, naming the keys, and `round start` warns before it re-records. Rota does not pin program-running keys such as `core.hooksPath` in its own git calls; it only reports the drift.
+`repo config` also appears only when something is wrong. Linked worktrees share one `.git/config`, so a worker, a test or a tool such as husky that writes repo config changes it for the orchestrator, the gate and every slot. `rota round start` records a baseline of `git config --local --list` (a digest per key, no values) under `<git-common-dir>/rota/`; with no baseline yet, doctor lists the program-running and identity keys already set, such as `core.hooksPath`, `core.fsmonitor`, `diff.external` and `user.name`. Doctor never writes the baseline. Once a baseline exists, doctor and `rota round status` warn when keys were added, changed or removed since, naming the keys, and `round start` warns before it re-records. Rota does not pin program-running keys such as `core.hooksPath` in its own git calls; it only reports the drift.
 
 The hooks are opt-in, so `statusline`, `stop-hook` and `guard-hook` skip until `rota hook install` has written
 something, and fail only on a partial or broken install. `skills` is opt-in the same way: it skips until `rota skills install` has written a manifest. `switch` cannot tell whether the orchestrator
@@ -69,6 +69,11 @@ Run it before `rota round start`, and again after changing accounts, hooks or th
 
 Rounds leave behind merged branches, worktrees no slot owns, tabs with no agent in them, and a
 lease whose orchestrator died. `rota reap` finds them.
+
+In a linked worktree, `rota reap` and doctor's leftover hints act on the main checkout when it has
+`.rota/`: its slot registry, round config, worktree list and temp root. The result is the same as from
+the main checkout. So `rota reap --kind worktree --apply`, run from inside a clean worktree that no
+slot owns, removes that worktree, which is your shell's current directory.
 
 ```sh
 rota reap                          # preview: list candidates, delete nothing
@@ -96,7 +101,7 @@ still reads the registry, round status and worktree list to establish ownership 
 | `branch` | a local `<agent>/<issue>-slug` branch checked out nowhere and owned by no registered slot | it is reachable from the base or `origin/<base>`, proven from git alone |
 | `tab` | a herdr tab inside `.worktrees/` whose panes run only plain shells | always (tmux has no agent state, so it yields none) |
 | `lease` | the round lease, when its holder is gone | the staleness is proven again under the lease lock |
-| `skillcache` | an extracted skill tree (`rota/skills/<version>/` in the user cache) of a rota version other than the running one | held while this repository has a live or foreign round lease, or the lease cannot be read; the running version's tree and a tree being written are never listed |
+| `skillcache` | an extracted skill tree (`rota/skills/<version>-<digest>/` in the user cache) that neither the running binary nor an installed `rota` on `PATH` uses | held while this repository has a live or foreign round lease, or the lease cannot be read; or the version of a `rota` on `PATH` cannot be read; the trees in use and a tree being written are never listed |
 | `tmp` | an entry directly under the project temp root (`.rota/tmp/` of the main checkout), listed with its size and how long ago anything in it was written | held while its newest file is under an hour old, a git checkout or host agent lies under it, or any process of the current user has its cwd, executable, an open or memory-mapped file, or `HOME`/`TMPDIR` at or under it. Where `/proc` is absent (macOS) the process table comes from `lsof -w -u <uid> -Fpn` instead, which sees cwd, executable, open and memory-mapped files but not a process's `HOME`/`TMPDIR` environ. When the table cannot be fully read (no `/proc` and `lsof` missing, failing or listing nothing, or a `/proc` read that fails for a reason other than permission) every entry is held; remove entries by hand once no run is active. Reap cannot see three kinds of process: other users' processes, the user's own non-dumpable ones (`ssh-agent`, `gpg-agent`, an sshd session), whose `/proc` entries show as root's, and the user's own capability-holding ones (such as `systemd --user`), whose entries deny the read. It skips all three; a process it could only partly read still holds the entries its readable paths reach. That gap is accepted (maintainer decisions on #2499 and #3306) because the root is `0700` and the user's own, so no other user can work in it; an entry must sit an hour without a write; and `rota reap` only previews until you pass `--apply`. A root that is a symlink, or lacks the root's own `.gitignore`, lists nothing |
 | `systmp` | a `rota-smoke.*`, `rota-gate-tmp.*` or `rota-review-<digits>` directory directly in the system temp dir that the current user owns (never a symlink), listed with its size and how long ago anything in it was written | the same rules as `tmp`: held while its newest nested file is under an hour old, a git checkout or host agent lies under it, any process of the current user uses a path at or under it, or any part of its tree is unreadable. Doctor's leaked-temp count is this kind's unheld candidates |
 
@@ -109,6 +114,12 @@ remain protected.
 Before closing a tab, reap refreshes the live set and checks that the host is still readable.
 If the refreshed report is missing or the host is unavailable, the tab stays open even when
 the host can still list tabs.
+
+The binary that runs reap may not be the installed one (a `go build` of a checkout reports
+`dev`). Reap therefore runs `rota version` on every `rota` in an absolute `PATH` entry and
+keeps all trees of those versions. When no `rota` is on `PATH`, or one does not answer,
+reap holds every tree but the running one. It checks again before each removal. A binary
+installed outside `PATH` is not seen.
 
 An old skill version may still supply absolute paths in a running round's briefs or loaded
 skills after a binary upgrade. Reap holds all old version trees while this repository's

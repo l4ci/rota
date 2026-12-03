@@ -112,7 +112,8 @@ func (h *fakeHost) CloseTab(_ context.Context, id string) error {
 }
 
 func input(g *fakeGit, rows []round.Row, agents []host.Agent, h HostOps) Input {
-	return Input{Root: root, Base: "main", Git: g.run, Report: &round.Report{Rows: rows, Agents: agents}, Host: h, Roster: []string{"ben", "dana", "nia", "kit"}}
+	return Input{Root: root, Base: "main", Git: g.run, Report: &round.Report{Rows: rows, Agents: agents}, Host: h, Roster: []string{"ben", "dana", "nia", "kit"},
+		InstalledVersions: func(context.Context) ([]string, error) { return nil, nil }}
 }
 
 func ids(cs []Candidate) []string {
@@ -886,6 +887,40 @@ func TestApplyRechecksRoundBeforeRemovingSkillCache(t *testing.T) {
 	}
 	if len(got.Reaped) != 0 || len(got.Failed) != 1 || !strings.Contains(got.Failed[0].Error, "round lease") {
 		t.Fatalf("expected round-lease refusal: %+v", got)
+	}
+}
+
+func TestApplyRechecksInstalledVersionBeforeRemovingSkillCache(t *testing.T) {
+	cache := t.TempDir()
+	path := filepath.Join(cache, "0.18.0")
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var versions []string
+	var readErr error
+	in := input(repo(nil, nil), nil, nil, nil)
+	in.SkillCache, in.SkillCacheKeep = cache, "current"
+	in.InstalledVersions = func(context.Context) ([]string, error) { return versions, readErr }
+	found := find(t, in, KindSkillCache)
+	if len(found.Candidates) != 1 || found.Candidates[0].Held != "" {
+		t.Fatalf("expected a removable tree: %+v", found)
+	}
+	for _, tc := range []struct {
+		versions []string
+		err      error
+		want     string
+	}{
+		{[]string{"0.18.0"}, nil, "installed rota uses"},
+		{nil, errors.New("boom"), "cannot tell"},
+	} {
+		versions, readErr = tc.versions, tc.err
+		got := Apply(bg, in, found.Candidates)
+		if len(got.Reaped) != 0 || len(got.Failed) != 1 || !strings.Contains(got.Failed[0].Error, tc.want) {
+			t.Errorf("want refusal %q: %+v", tc.want, got)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("tree disappeared: %v", err)
+		}
 	}
 }
 

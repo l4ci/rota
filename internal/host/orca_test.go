@@ -160,6 +160,61 @@ func (f *orcaFake) handle(t *testing.T) string {
 	}
 	return h
 }
+
+func TestOrcaKillReportsPostCloseQueryFailure(t *testing.T) {
+	for _, survivor := range []bool{false, true} {
+		t.Run(fmt.Sprintf("survivor=%v", survivor), func(t *testing.T) {
+			f := newOrcaFake(t)
+			f.alive[456] = survivor
+			deps := f.deps()
+			queryFails := true
+			deps.Run = func(ctx context.Context, cmd proc.Cmd) (Result, error) {
+				if f.closed && queryFails && cmd.Name == "orca" && len(cmd.Args) > 1 && cmd.Args[1] == "list" {
+					return Result{ExitCode: 1, Stderr: "app stopped"}, nil
+				}
+				return f.run(ctx, cmd)
+			}
+			host := New(Orca, deps)
+			h, err := host.Spawn(context.Background(), SpawnOpts{Session: "r", Slot: "ben", Cwd: f.cwd, Launch: "codex", BootTimeout: 4})
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta, err := decodeOrca(h)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if survivor {
+				// Keep the diagnostic for a living process with legacy evidence.
+				if err := os.WriteFile(meta.PIDFile+".tree", []byte("[123,456]"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err = host.Kill(context.Background(), "ben", h)
+			if !f.closed {
+				t.Fatal("failure occurred before the close")
+			}
+			if err == nil || !strings.Contains(err.Error(), "could not be verified") || !strings.Contains(err.Error(), "query failed after the close") {
+				t.Fatalf("post-close query error must report an unverified close: %v", err)
+			}
+			if survivor && !strings.Contains(err.Error(), "no recorded start time (legacy or unreadable at observation): 456") {
+				t.Fatalf("lost unknown-start diagnostic: %v", err)
+			}
+			for _, path := range []string{meta.PIDFile + ".json", meta.PIDFile + ".tree"} {
+				if _, err := os.Stat(path); err != nil {
+					t.Fatalf("unverified close lost evidence: %v", err)
+				}
+			}
+			queryFails, f.alive[456] = false, false
+			if err := host.Kill(context.Background(), "ben", h); err != nil {
+				t.Fatalf("verified retry failed: %v", err)
+			}
+			if _, err := os.Stat(meta.PIDFile + ".json"); !os.IsNotExist(err) {
+				t.Fatalf("proven close retained ownership file: %v", err)
+			}
+		})
+	}
+}
+
 func orcaBrief(t *testing.T, text string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "brief")
@@ -225,6 +280,55 @@ func TestOrcaEmptyKillAndRelayAfterBannerScrolls(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+func TestOrcaSendPreInputFailures(t *testing.T) {
+	for _, name := range []string{"oversize", "bad handle", "missing branch", "initial read", "draft check read", "input not ready"} {
+		t.Run(name, func(t *testing.T) {
+			f := newOrcaFake(t)
+			handle, text, wantText := f.handle(t), "do work", ""
+			d := f.deps()
+			switch name {
+			case "oversize":
+				text = strings.Repeat("ö", 61441)
+				wantText = "Orca brief is 122882 UTF-8 bytes; limit is 122880 bytes; shorten the brief before resending"
+			case "bad handle":
+				handle = "invalid"
+			case "missing branch":
+				meta, err := decodeOrca(handle)
+				if err != nil {
+					t.Fatal(err)
+				}
+				meta.Branch = ""
+				handle = encodeOrca(meta)
+			case "initial read":
+				f.readFails = true
+			case "draft check read":
+				d.Run = func(ctx context.Context, cmd proc.Cmd) (Result, error) {
+					if len(cmd.Args) > 1 && cmd.Args[1] == "read" && f.reads > 0 {
+						return Result{}, fmt.Errorf("read failed")
+					}
+					return f.run(ctx, cmd)
+				}
+			case "input not ready":
+				f.screens = []string{"Booting the agent…"}
+				wantText = "orca input is not ready; wait for the agent prompt in the Orca terminal, then retry"
+			}
+			err := New(Orca, d).Send(context.Background(), "ben", handle, orcaBrief(t, text))
+			if !errors.Is(err, ErrNotSubmitted) || errors.Is(err, ErrMaybeSubmitted) {
+				t.Fatalf("Send = %v, want not submitted", err)
+			}
+			if wantText != "" && err.Error() != wantText {
+				t.Fatalf("Send message = %q, want %q", err, wantText)
+			}
+			if f.sends != 0 {
+				t.Fatalf("refused send typed input: %d sends", f.sends)
+			}
+			if name == "oversize" && f.calls != 0 {
+				t.Fatalf("oversize brief called the host: %d calls", f.calls)
+			}
+		})
+	}
+}
+
 func TestOrcaGuardsAndFallback(t *testing.T) {
 	for _, tc := range []struct {
 		name, before, after, reply string
@@ -236,7 +340,6 @@ func TestOrcaGuardsAndFallback(t *testing.T) {
 		{"draft only", orcaEmptyReady, "model: gpt-5.3-codex\n› do work", "{}", ErrNotSubmitted, 1},
 		{"submitted echo", orcaEmptyReady, "do work\nresult follows\n› ", "{}", ErrNotSubmitted, 1},
 		{"busy evidence", orcaEmptyReady, "Working… esc to interrupt\n› ", "{}", nil, 1},
-		{"input not ready", "Booting the agent…", "", "{}", ErrMaybeSubmitted, 0},
 		{"malformed receipt", orcaEmptyReady, "", `not-json`, fmt.Errorf("malformed"), 1},
 		{"unchanged", orcaEmptyReady, orcaEmptyReady, "{}", ErrNotSubmitted, 1},
 	} {

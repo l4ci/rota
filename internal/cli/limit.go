@@ -442,13 +442,10 @@ func limitStatus(c *Ctx, args []string) (Result, error) {
 			watching = true
 		}
 	}
+	rows, lines := limitStatusRows(list)
 	d := jsonx.NewObject()
-	d.Set("limits", limitRows(list))
+	d.Set("limits", rows)
 	d.Set("watching", watching)
-	var lines []string
-	for _, e := range list {
-		lines = append(lines, limitLine(e))
-	}
 	if watching {
 		lines = append(lines, "watching")
 	}

@@ -175,6 +175,11 @@ and polling refuse to reconstruct missing history from a PID file. Core keeps
 its existing compatibility rule: legacy bare PIDs count only when independently
 observed in the live terminal's tree.
 
+If Orca's terminal list or Core's `terminal.get` fails after a close, cleanup
+reports that the close could not be verified, even when no recorded PID is
+alive. Restore access to the host and retry cleanup. rota retains ownership
+and process evidence after this refusal.
+
 **Upgrading with Orca slots running:** finish the slots before upgrading when
 possible. A slot with legacy evidence loses tracking of children it starts
 after the upgrade; once the recorded PIDs exit, cleanup can pass while those
@@ -432,7 +437,7 @@ A known-red or flaky test may be passed over by the merge gate and the merge tra
 
 ### test.isolate
 
-`rota test run <tier>` isolates the environment of every command by default (`test.isolate`, bool, default `true`): `HERDR_*`, `TMUX*`, `SSH_AUTH_SOCK` and `SSH_AGENT_PID` are removed, and `HOME` and the `XDG_*` dirs point into a temp root that is deleted when the run ends. The Go caches (`GOCACHE`, `GOMODCACHE`, `GOPATH`, `GOENV`) and pnpm store keep their real locations, so an isolated run can reuse installed dependencies. Automatic store pinning uses `pnpm_config_store_dir`, documented by pnpm 11 and newer; no `npm_config_store_dir` is added. The store is resolved in the caller's environment before isolation. Older pnpm versions can keep their store by setting a legacy override explicitly. Explicit `pnpm_config_store_dir` or `PNPM_CONFIG_STORE_DIR` overrides, and legacy `npm_config_store_dir` or `NPM_CONFIG_STORE_DIR` overrides, pass through unchanged and skip store discovery, including when empty. If pnpm is absent or discovery fails, no store override is added. A project whose tests need the real home or an ssh-agent opts out with `rota config set test.isolate false`. It applies to `rota test run` only, not to the merge gate or train.
+`rota test run <tier>` isolates the environment of every command by default (`test.isolate`, bool, default `true`): `HERDR_*`, `TMUX*`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `ROTA_CONFIG_DIR`, `ROTA_CORE_STATE_DIR`, `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are removed, and `HOME` and the `XDG_*` dirs point into a temp root that is deleted when the run ends. The Go caches (`GOCACHE`, `GOMODCACHE`, `GOPATH`, `GOENV`) and pnpm store keep their real locations, so an isolated run can reuse installed dependencies. Automatic store pinning uses `pnpm_config_store_dir`, documented by pnpm 11 and newer; no `npm_config_store_dir` is added. The store is resolved in the caller's environment before isolation. Older pnpm versions can keep their store by setting a legacy override explicitly. Explicit `pnpm_config_store_dir` or `PNPM_CONFIG_STORE_DIR` overrides, and legacy `npm_config_store_dir` or `NPM_CONFIG_STORE_DIR` overrides, pass through unchanged and skip store discovery, including when empty. If pnpm is absent or discovery fails, no store override is added. A project whose tests need the real home or an ssh-agent opts out with `rota config set test.isolate false`. It applies to `rota test run` only, not to the merge gate or train.
 
 `test.full` replaces `refactor.verifyCommands`. `rota config fill` moves the old key's commands to `test.full` and deletes it. Until then the gate still reads the old key when `test.full` is empty, and warns on stderr that it is deprecated.
 
@@ -565,7 +570,7 @@ How deep a review `/rota-ship` runs before integrating.
 - `labels`: a label on the item's issue or PR maps to a depth and beats the size rule, so `risk:high` forces `full` on a small diff. `best-of:2` and `partial-slice` are ordinary labels here. When several labels match, the strictest depth wins. A label that maps to `none` is final: the rules below never lift it.
 - `paths`: a glob maps (the shared glob rule: `*` within a segment, `**` as a whole segment for any number of directories, no leading `/`, no braces, no empty segment except one trailing `/` for a directory) to the least depth a changed path matching it gets; the strictest match wins and it never lowers a depth.
 - `scopeDrift`: `true` when omitted. A diff that touches files the issue never named (its `## Files` entries and the path entries of its `## Touches`) resolves `full`, and the reason lists them. A directory entry (`internal/gate`, with or without `/` or `/**`) covers the files under it. Support files do not count as drift: a `_test.go` file in the directory of a declared file or under a declared directory, and anything matching `supportPaths`. An issue that declares neither section has no set to drift from. `false` turns the rule off.
-- `supportPaths`: globs (same syntax as `paths`) of files that never count as scope drift. Omitted, it is `docs/**` (the generated `docs/reference/config-options.md` included), `cmd/rota/testdata/frozen/**`, `internal/*/testdata/golden/**` and `test/sections/**`. A list you set replaces these; `[]` makes every undeclared file count.
+- `supportPaths`: globs (same syntax as `paths`) of files that never count as scope drift. A trailing `/` covers everything below that directory; `test/sections/` covers nested files too. These globs also match any ancestor directory, so a bare `test/sections` still covers its files. Omitted, it is `docs/**` (the generated `docs/reference/config-options.md` included), `cmd/rota/testdata/frozen/**`, `internal/*/testdata/golden/**` and `test/sections/**`. A list you set replaces these; `[]` makes every undeclared file count.
 - A PR body line `Door: one-way` (the line every worker PR ends with) resolves `full` whatever the size.
 - A changed file matching `change.riskyPaths` resolves `full` the same way (signal `risky`).
 
@@ -617,6 +622,8 @@ A rename lists both the old and the new path. A diff it cannot read, a line coun
 - `test.docs` and `test.small`: shell command lists, default `[]`. `{files}` in a `test.small` command expands to the changed files, each single-quoted, deleted files included. `test/fast.sh` runs its package and dependents, and runs every Go package when the file's whole directory is gone.
 
 A glob uses `*` within one path segment and `**` as a whole segment for any directories. A pattern with no slash matches the repo root only, so `*.md` is `README.md`, not `docs/a.md` (`**/*.md` covers both). No braces, no leading slash. `rota config set` refuses a bad glob or a negative `change.smallBelow` (exit 2); `rota config check` reports them.
+
+In `change.*`, a trailing `/` marks a directory and acts like `/**`: `internal/gate/` covers files directly inside it and in nested directories. Without `/`, a bare directory name stays an exact path: `internal/gate` does not cover `internal/gate/gate.go`.
 
 `rota worker gate` and `rota worker train` apply the tier. With `test.docs` set, a docs change runs it in place of `test.full` and `test.e2e`; with `test.small` set, a small change runs that instead. An empty list for the tier runs `test.full` and `test.e2e` as before. The note `GATE-TIER <slot|train> — <tier> (<reason>); ran test.docs; skipped test.full, test.e2e` says what happened, and `--json` adds `tier`, `tierReason` (gate only) and `skipped`. A train classifies the union of its members' files with their changed lines summed, and never goes below a member's own tier, so one `full` member makes the whole train `full` and three 90-line members under `smallBelow: 100` are `full` together.
 
@@ -802,6 +809,8 @@ rota agents write --check    # report drift, write nothing, exit 1 on drift
 It writes `.claude/agents/rota-<role>.md` (frontmatter `name`, `description`, `model`, `effort` when set, and `tools: Read, Grep, Glob, Bash` for the explorer only) and, when OpenCode is configured, `.opencode/agents/rota-<role>.md` (frontmatter `description`, `mode: subagent`, `model` when the tier map is set, and `permission: edit: deny, bash: deny` for the explorer; OpenCode has no effort field) and, when Codex is configured, `.codex/agents/rota-<role>.toml` (`name`, `description`, `model`, `model_reasoning_effort` when set, `developer_instructions`, and `sandbox_mode = "read-only"` for the explorer). Codex counts as configured when any `round.tiers.codex.*` is set, `round.commands.codex` is non-empty, `round.accounts` has a `codex` entry, or the first entry of `round.harnesses` is `codex`. With no Codex tier map the Codex files omit `model` and Codex picks its own. The explorer keeps `Bash`, so on Claude it is read-mostly, not strictly read-only.
 
 Each file starts with a "generated by rota, do not edit" header. The verb never overwrites a same-named file without it. Commit the files like other project config. `rota init` runs the verb once (skipped under `--no-blocks`, and a refusal there only warns); `rota skills update` does not, so rerun it after changing a role or a tier map. `rota doctor` warns on a missing or drifted file and names the verb. The [worker contract](../../skills/references/worker-contract.md) tells workers to use these agents and to fall back to the tier table when the files are absent.
+
+Agent generation reads the prompt store even when no prompts have been saved. If `.rota`, `.rota/prompts.json` or its lock is a symlink, it refuses to generate agent files; `rota init` reports this as a warning and continues.
 
 ### Team report overrides
 
@@ -1038,7 +1047,7 @@ The git remote round workers fetch from and push to. `rota worker done` checks t
 | `issues.labels.released` | `"released"` | Label name. |
 | `issues.labels.notPlanned` | `"not-planned"` | Label name. |
 | `issues.labels.blocked` | `"blocked"` | Label name set by `rota item complete --reason blocked`; the issue stays open. |
-| `issues.labels.needsHuman` | `"needs-human"` | Label `rota round transfer --to human` puts on an issue handed to the human. `rota round candidates` skips an issue that carries it; removing the label puts it back in the set. Silent default, not written by `rota init`. |
+| `issues.labels.needsHuman` | `"needs-human"` | Label `rota round transfer --to human` puts on an issue handed to the human. `rota round candidates` skips an issue that carries it and `rota round assign` refuses it without `--accept-needs-human` (`rota round transfer <issue> --to <slot>` takes it back); removing the label puts it back in the set. Silent default, not written by `rota init`. |
 | `issues.labels.onHold` | `"on-hold"` | Label for valid work that must wait. Round candidates, assignment and no-argument `/rota-work` skip it, and the backlog marks it. A person removes it to release the hold. Empty disables the label. Silent default, not written by `rota init`. |
 | `issues.labels.milestoneTracker` | `"milestone-tracker"` | Label name. |
 | `issues.labels.types.bug` / `.feature` / `.task` | `"type:bug"` / `"type:feature"` / `"type:task"` | Label names per item type. |

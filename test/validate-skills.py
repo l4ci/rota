@@ -383,8 +383,6 @@ def check_reference_toc(issues):
 # a tuple, built by the helpers below:
 #   has(path, text, msg)              path must contain text (re=True: a regex)
 #   lacks(path, text, msg)            path must not contain text
-#   count_ge(path, text, n, msg)      text appears at least n times
-#   only_in(glob, text, names, msg)   exactly these skill dirs contain text
 #   paired(glob, trigger, need, msg)  every file with trigger also has need
 # A rule on a missing file fails. --no-prose skips the lint so section
 # 94 can run the spec lint on a fixture tree.
@@ -394,14 +392,6 @@ def has(path, text, msg, re_=False, flags=0):
 
 def lacks(path, text, msg, re_=False, flags=0):
     return ("lacks", path, text, msg, re_, flags)
-
-
-def count_ge(path, text, n, msg):
-    return ("count_ge", path, text, n, msg)
-
-
-def only_in(glob, text, names, msg):
-    return ("only_in", glob, text, names, msg)
 
 
 def paired(glob, trigger, need, msg):
@@ -421,9 +411,8 @@ def prose_rules():
           has("skills/rota-work/no-argument-mode.md", "rota backlog stale", "missing the stale-summary call"),
           has(sk("capture"), "Subsystem:", "missing the Subsystem field")]
     # config verbs and the positional-args doc (F09, F78)
-    for n in ("ship",):
-        r.append(has(sk(n), "rota config set", "missing rota config set call"))
-    r += [has("skills/rota-docs/SKILL.md", r"\| Manual invoke.*after-work.*manual mode",
+    r += [has(sk("ship"), "rota config set", "missing rota config set call"),
+          has("skills/rota-docs/SKILL.md", r"\| Manual invoke.*after-work.*manual mode",
               "Docs Mode Modes row for manual invocation must reflect after-work in manual mode", True),
           has("skills/rota-docs/SKILL.md", "Route to the After-work sub-flow", "Docs Mode Step D1 'Already true' branch must route to the after-work sub-flow"),
           has("skills/rota-docs/SKILL.md", "Manual entry bypasses the gate", "Docs Mode Step D-A1 missing the manual-entry bypass clause"),
@@ -433,8 +422,6 @@ def prose_rules():
     for key in ("orchestrator.model round.tiers.claude.standard work.isolation work.mergeStrategy ship.review learn.verify "
                 "refactor.confirmBeforeExecute autonomy.level docs.path docs.autoCreate "
                 "docs.afterWork git.baseBranch umbrella.enabled round.dispatch round.slots round.commands").split():
-        r.append(has("docs/reference/config-options.md", key, f"does not document {key}"))
-    for key in ("round.dispatch", "round.slots", "round.commands"):
         r.append(has("docs/reference/config-options.md", key, f"does not document {key}"))
     # round-boundary handoff (#3667): wind-down ends with a pause and a fresh session
     r += [has(sk("orchestrate"), "run `/rota-pause`", "wind-down must end with a /rota-pause handoff"),
@@ -508,7 +495,7 @@ def check_prose(issues):
 
     for rule in prose_rules():
         kind = rule[0]
-        if kind in ("has", "lacks", "count_ge"):
+        if kind in ("has", "lacks"):
             path = rule[1]
             text = read(path)
             if text is None:
@@ -522,15 +509,6 @@ def check_prose(issues):
             _, path, pat, msg, re_, flags = rule
             if found(text, pat, re_, flags):
                 issues.append(f"{path}: {msg}")
-        elif kind == "count_ge":
-            _, path, pat, n, msg = rule
-            if text.count(pat) < n:
-                issues.append(f"{path}: {msg} (found {text.count(pat)}, need {n})")
-        elif kind == "only_in":
-            _, glob, pat, names, msg = rule
-            got = {p.parent.name for p in sorted(Path(".").glob(glob)) if pat in p.read_text(encoding="utf-8")}
-            if got != names:
-                issues.append(f"{glob}: {msg}, got {sorted(got)}")
         elif kind == "paired":
             _, glob, trigger, need, msg = rule
             hits = [p for p in sorted(Path(".").glob(glob)) if trigger in p.read_text(encoding="utf-8")]

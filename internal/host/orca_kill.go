@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -28,15 +29,7 @@ func (o *orca) Kill(ctx context.Context, slot, handle string) error {
 	if e != nil {
 		return e
 	}
-	matches := []orcaTerminal{}
-	for _, t := range ts {
-		if t.ID == h.ID {
-			matches = append(matches, t)
-		}
-	}
-	if len(matches) > 1 {
-		return fmt.Errorf("unverifiable Orca close: duplicate native handle")
-	}
+	listed := slices.ContainsFunc(ts, func(t orcaTerminal) bool { return t.ID == h.ID })
 	// A runtime restart can remove the native handle without a prior close.
 	// Absence is not process proof: the retained tree must still be all gone.
 	// Round reclaim owns the --force guard for an unverifiable stale handle.
@@ -44,7 +37,7 @@ func (o *orca) Kill(ctx context.Context, slot, handle string) error {
 	out, e := runKill(killSteps{
 		deps: &probe, pids: evidence.pids(),
 		close: func() error {
-			if len(matches) == 1 {
+			if listed {
 				_, err := o.call(ctx, "terminal", "close", "--terminal", h.ID, "--json")
 				return err
 			}
@@ -53,7 +46,7 @@ func (o *orca) Kill(ctx context.Context, slot, handle string) error {
 		gone: func() presence {
 			ts, e := o.terminals(ctx)
 			if e != nil {
-				return presentYes
+				return presentUnknown
 			}
 			for _, t := range ts {
 				if t.ID == h.ID && !t.Exited {
@@ -79,6 +72,9 @@ func (o *orca) Kill(ctx context.Context, slot, handle string) error {
 		detail := ""
 		if len(unknown) > 0 {
 			detail = fmt.Sprintf("; no recorded start time (legacy or unreadable at observation):%s; inspect these processes before retrying cleanup", pidList(unknown))
+		}
+		if out.unknown {
+			return fmt.Errorf("orca close could not be verified%s; terminal list query failed after the close%s", pidSuffix(out.alive), detail)
 		}
 		return fmt.Errorf("orca close unproven; surviving processes:%s%s", pidList(out.alive), detail)
 	}

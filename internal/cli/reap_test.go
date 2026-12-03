@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/skills"
+	"github.com/l4ci/rota/internal/version"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,6 +61,7 @@ func reapProject(t *testing.T, ops reap.HostOps, hostUp bool) (string, *Deps) {
 		}
 		return e, ops
 	}
+	installedRota(t, d, `echo "rota 0.0.1"`)
 	return root, d
 }
 
@@ -80,6 +83,128 @@ func TestReapSkillCacheStaysUnderTempRoot(t *testing.T) {
 	got := skills.CacheDir(deps.Getenv)
 	if tmp := os.TempDir(); got == "" || !strings.HasPrefix(got, tmp+string(filepath.Separator)) {
 		t.Fatalf("skill cache %q is not under the temp root %q", got, tmp)
+	}
+}
+
+func TestReapKeepsRunningSkillCache(t *testing.T) {
+	root, deps := reapProject(t, nil, true)
+	set, err := skills.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := skills.CacheDir(deps.Getenv)
+	current, err := skills.Extract(set, version.Get().Version, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(cache, "old-build-abcdef012345")
+	if err := os.MkdirAll(stale, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := rotaInWith(t, deps, root, "--json", "reap", "--kind", "skillcache", "--apply")
+	if code != 0 {
+		t.Fatalf("reap: %d %s %s", code, out, errOut)
+	}
+	if _, err := os.Stat(current); err != nil {
+		t.Errorf("running binary's tree was removed: %v", err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("stale tree remains: %v", err)
+	}
+}
+
+// installedRota puts a fake `rota` on deps' PATH that prints script's output
+// for `rota version`, standing in for the installed release binary.
+func installedRota(t *testing.T, deps *Deps, script string) {
+	t.Helper()
+	bin := doctorFakes(t, map[string]string{"rota": script})
+	prev := deps.Getenv
+	deps.Getenv = func(k string) string {
+		if k == "PATH" {
+			return bin
+		}
+		return prev(k)
+	}
+}
+
+// A tree whose use cannot be decided is kept (#4469).
+func TestReapHoldsSkillCacheWhenInstalledVersionUnknown(t *testing.T) {
+	for name, setup := range map[string]func(*testing.T, *Deps){
+		"version fails":  func(t *testing.T, d *Deps) { installedRota(t, d, "exit 1") },
+		"foreign output": func(t *testing.T, d *Deps) { installedRota(t, d, "echo hello") },
+		"no rota on PATH": func(t *testing.T, d *Deps) {
+			prev, empty := d.Getenv, t.TempDir()
+			d.Getenv = func(k string) string {
+				if k == "PATH" {
+					return empty
+				}
+				return prev(k)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, deps := reapProject(t, nil, true)
+			setup(t, deps)
+			tree := filepath.Join(skills.CacheDir(deps.Getenv), "0.37.0")
+			if err := os.MkdirAll(tree, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			code, out, errOut := rotaInWith(t, deps, root, "--json", "reap", "--kind", "skillcache", "--apply")
+			if code != 0 {
+				t.Fatalf("reap: %d %s %s", code, out, errOut)
+			}
+			if got := candIDs(data(t, out)); !reflect.DeepEqual(got, []string{"skillcache:0.37.0 held"}) {
+				t.Errorf("candidates = %v", got)
+			}
+			if _, err := os.Stat(tree); err != nil {
+				t.Errorf("undecidable tree was removed: %v", err)
+			}
+		})
+	}
+}
+
+// A dev build's reap must keep the installed release's tree (#4469).
+func TestReapKeepsInstalledSkillCache(t *testing.T) {
+	root, deps := reapProject(t, nil, true)
+	installedRota(t, deps, `echo "rota 0.38.0 (abc1234, 2026-11-27)"`)
+	cache := skills.CacheDir(deps.Getenv)
+	kept := []string{"dev-aaaaaaaaaaaa", "0.38.0", "0.38.0-bbbbbbbbbbbb"}
+	gone := []string{"0.37.0", "0.37.0-cccccccccccc", "0.38.0-rc1-dddddddddddd"}
+	for _, d := range append(slices.Clone(kept[1:]), gone...) {
+		if err := os.MkdirAll(filepath.Join(cache, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set, err := skills.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	running, err := skills.Extract(set, version.Get().Version, cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept[0] = filepath.Base(running)
+
+	var want []string
+	for _, d := range gone {
+		want = append(want, "skillcache:"+d)
+	}
+	code, out, errOut := rotaInWith(t, deps, root, "--json", "reap", "--kind", "skillcache")
+	if got := candIDs(data(t, out)); code != 0 || !reflect.DeepEqual(got, want) {
+		t.Errorf("preview = %d %v, want %v %s", code, got, want, errOut)
+	}
+	if code, out, errOut = rotaInWith(t, deps, root, "--json", "reap", "--kind", "skillcache", "--apply"); code != 0 {
+		t.Fatalf("apply: %d %s %s", code, out, errOut)
+	}
+	for _, d := range kept {
+		if _, err := os.Stat(filepath.Join(cache, d)); err != nil {
+			t.Errorf("tree in use was removed: %s", d)
+		}
+	}
+	for _, d := range gone {
+		if _, err := os.Stat(filepath.Join(cache, d)); !os.IsNotExist(err) {
+			t.Errorf("unused tree remains: %s", d)
+		}
 	}
 }
 

@@ -1,8 +1,8 @@
 ---
 subsystem: review-verdicts
 summary: typed verdict store and routing, review-depth and change-tier policy, proof rows, acceptance-criteria grammar, test and flake ledgers, the test-audit report, failing-test-name parsing, golden records, Go test-path rules
-touched: 2026-11-27
-last_mapped_commit: f5d97a0faf3575c5fa31e8c2306bf31b0ca1562e
+touched: 2026-11-29
+last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
 ---
 
 ## Purpose
@@ -10,26 +10,26 @@ The evidence side of shipping. `verdict` records review, qa, ship and debug verd
 Depends on: backlog-items (backlog, artifact, section, only `followup` imports backlog), tracker-issues (marker, tracker, itembody), gate-landing (gate, via suiteaudit), round-orchestration (ledger, via suiteaudit), plus acceptance, config, exitcode, fsio, git, gopath, gotestout, jsonx, pathglob, pystr, rotatree, shlex, stamp, strutil. Used by gate-landing (ship, gate) and cli, worker (changetier, reviewdepth, gate), round.
 
 ## Entry points
-- internal/verdict/verdict.go:248 — `ParseBody`, parses a recorded verdict body
-- internal/verdict/verdict.go:543 — `AddBranch`; `AddItem` at :554 (item verdicts, failed-fix counts)
+- internal/verdict/verdict.go:249 — `ParseBody`, parses a recorded verdict body
+- internal/verdict/verdict.go:577 — `AddBranch` (`appendCapped` keeps the newest record per kind/harness past the 20-record cap); `AddItem` at :588 (item verdicts, failed-fix counts)
 - internal/verdict/route.go:74 — `Route`, verdict to next step; `ProducerNext` :38, `DebugNext` :47
 - internal/verdict/missing.go:96 — `CoverageAt`: what a head's recorded reviews leave missing for a `Need`; `missingReviews` :30 is the one owner of the missing-review-verdicts rule by review depth, `CoveredDepth` :42
 - internal/change/classify.go:88 — `Classify`, a diff to a `Tier`; `Policy` at :51
 - internal/reviewpolicy/reviewpolicy.go:73 — `Decide`, review depth; `MatchLenses` at :219
 - internal/proof/proof.go:64 — `Add`; `Proves` at :190, `Mark` at :198
 - internal/acceptance/acceptance.go:88 — `Parse`; `Coverage` at :203
-- internal/suiteaudit/inventory.go:64 — `Inventory`: test placement report; `ReadTelemetry` report.go:98 (recorded test costs); CLI internal/cli/testaudit.go:20 `rota test-audit`
-- internal/testledger/ledger.go:137 — `Ledger.Excuses`; `Load` at :63; it reads failing test names through `gotestout.FailingTests` (internal/gotestout/gotestout.go:31)
+- internal/suiteaudit/inventory.go:64 — `Inventory`: test placement report; `ReadTelemetry` report.go:82 (recorded test costs); CLI internal/cli/testaudit.go:20 `rota test-audit`
+- internal/testledger/ledger.go:137 — `Ledger.Excuses`; `Load` at :63; it reads failing test names through `gotestout.FailingTests` (internal/gotestout/gotestout.go:38)
 
 ## Key files / dirs
 - internal/verdict/ — verdict.go (kinds, verdicts, Finding, Body, Record, Store), route.go, missing.go, lookup.go, head.go (`BindHead`, `ResolveHead`), review_sets.go (reviews at a head), followup.go (the `FollowUpTitlePrefix` and floors), reask.go, check.go, item_identity.go, report.go
-- internal/change/ — classify.go (`Tier`, `Higher`, `Policy`, `Input`, `Result`); a leaf over `pathglob`
+- internal/change/ — classify.go (`Tier`, `Higher`, `Policy`, `Input`, `Result`); a leaf over `pathglob` (trailing-slash globs match as recursive directories)
 - internal/reviewpolicy/ — reviewpolicy.go (`Input`, `Decision`, `Decide`, `MatchLenses`); config owns the settings, itembody the body grammar
 - internal/proof/ — proof.go (Row, Store), files.go (sidecar), notes.go (issue-mode `proof` note), command.go (`{files}` command expansion), testdata/
 - internal/acceptance/ — acceptance.go (pure grammar, no I/O)
 - internal/testledger/ — ledger.go (`.rota/test-ledger.json`)
 - internal/gotestout/ — gotestout.go (`FailingTests`: failing test names out of `go test` output; imported by testledger)
-- internal/suiteaudit/ — report.go (checkpoint, telemetry), inventory.go (test placement, Playwright parsing)
+- internal/suiteaudit/ — report.go (checkpoint, telemetry; reads verification rows through the `ledger` package), inventory.go (test placement, Playwright parsing)
 - internal/flakeledger/ — ledger.go (`.rota/flakes.jsonl`, `Rank`; writes via `fsio.AppendLine`, reads via `fsio.ReadLines`), retry.go, infrastructure-markers.txt
 - internal/followup/ — followup.go (`FileFollowUps`: files deferred review findings as one backlog item; imports acceptance, backlog, verdict, tracker; called by `rota verdict add --file-deferred` in internal/cli/verdict.go)
 - internal/golden/ — golden.go, testdata/; records live in `testdata/golden/<test>.json` of each using package
@@ -39,10 +39,10 @@ Depends on: backlog-items (backlog, artifact, section, only `followup` imports b
 Go 1.22, stdlib only. Verdict store is a jsonx file (`rotatree.Verdicts`), gitignored; flake log is JSONL.
 
 ## Conventions specific here
-- Invariants: verdict kinds and verdicts are fixed sets; verdicts order worst-of (`Worst`); the schema is `docs/contributing/contract/`, "B2: verdicts". `debug-reset` and `work-fix-reset` are written only by their reset verbs.
+- Invariants: verdict kinds and verdicts are fixed sets; verdicts order worst-of (`Worst`); the schema is `docs/contributing/contract/`, "B2: verdicts". `debug-reset` and `work-fix-reset` are written only by their reset verbs. `DebugFails` counts every failed debug-fix record, resets or not.
 - Invariants: proof rows are facts, not acceptance; `Add` skips an identical row (date ignored).
 - Invariants: acceptance is pure; a criterion is met by an `acceptance` item note mark, coverage read from body, marks and proof rows.
-- Invariants: a branch's review span (target branch, head, open PR, since-commit) is resolved once, by `resolveReviewSpan` (internal/cli/review_span.go:39) into a `reviewSpan` with `logSpan`/`diffSpan`; review preview, package, scan, change tier and depth read it and do not resolve a base themselves. The branch's leading issue key is read by `worker.BranchIssue` only (worker/branch.go:64), so review depth, scope, the follow-up guard and verdict reports agree for numeric and Jira/Linear keys.
+- Invariants: a branch's review span (target branch, head, open PR, since-commit) is resolved once, by `resolveReviewSpan` (internal/cli/review_span.go:39) into a `reviewSpan` with `logSpan`/`diffSpan`; review preview, package, scan, change tier and depth read it and do not resolve a base themselves. The branch's leading issue key is read by `worker.BranchIssue` only (internal/worker/branch.go:64), so review depth, scope, the follow-up guard and verdict reports agree for numeric and Jira/Linear keys.
 - Invariants: `change` and `reviewpolicy` do no I/O; callers read the diff, PR body and config and hand the facts in. Glob entries match through `pathglob`.
 - Invariants: an expired testledger entry fails the gate; each entry carries owner, receipt and expiry.
 - Invariants: flakeledger is kept separate from the tracked known-red ledger; one line is one command that passed its retry.

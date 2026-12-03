@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -158,7 +159,6 @@ type ghIssue struct {
 	ClosedAt    string                   `json:"closedAt"`
 	URL         string                   `json:"url"`
 	Assignees   []struct{ Login string } `json:"assignees"`
-	Author      *struct{ Login string }  `json:"author"`
 	Comments    []struct {
 		URL    string                  `json:"url"`
 		Body   string                  `json:"body"`
@@ -191,9 +191,6 @@ func (d ghIssue) norm() Issue {
 	for _, a := range d.Assignees {
 		is.Assignees = append(is.Assignees, a.Login)
 	}
-	if d.Author != nil {
-		is.Author = d.Author.Login
-	}
 	return is
 }
 
@@ -220,16 +217,12 @@ func (g *GitHub) EnsureLabels(ctx context.Context, names []string, autoCreate bo
 	if len(names) == 0 {
 		return nil
 	}
-	var have []struct{ Name string }
-	if err := g.list(ctx, []string{"label", "list", "--json", "name"}, ghLimit, ghPaging, &have); err != nil {
+	have, err := g.ListLabels(ctx)
+	if err != nil {
 		return err
 	}
-	set := map[string]bool{}
-	for _, l := range have {
-		set[l.Name] = true
-	}
 	for _, n := range names {
-		if set[n] {
+		if slices.ContainsFunc(have, func(lb Label) bool { return sameLabelName(githubLabelRule, lb.Name, n) }) {
 			continue
 		}
 		if !autoCreate {
@@ -375,7 +368,7 @@ func (g *GitHub) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 	}
 	var raw []ghIssue
 	err := g.withIssueFields(func(fields string) error {
-		args := []string{"issue", "list", "--state", state, "--json", fields + ",author"}
+		args := []string{"issue", "list", "--state", state, "--json", fields}
 		if f.Mine {
 			args = append(args, "--assignee", "@me")
 		}
@@ -811,7 +804,7 @@ func (g *GitHub) ClosingRefs(ctx context.Context, pr int) ([]int, bool, error) {
 		} `json:"data"`
 	}
 	args := []string{"api", "graphql", "-f", "query=" + q, "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n=" + strconv.Itoa(pr)}
-	if err := g.json(ctx, args, &d); err != nil {
+	if err := g.readJSON(ctx, args, &d); err != nil {
 		return nil, false, err
 	}
 	if d.Data.Repository.PullRequest == nil {
@@ -904,16 +897,10 @@ func (g *GitHub) PRFiles(ctx context.Context, pr int) ([]string, error) {
 		return nil, failed("PR %d lists %d files, the most GitHub's API returns: the list may be incomplete", pr, len(d))
 	}
 	var files []string
-	seen := make(map[string]bool)
 	for _, f := range d {
-		for _, path := range []string{f.New, f.Old} {
-			if path != "" && !seen[path] {
-				seen[path] = true
-				files = append(files, path)
-			}
-		}
+		files = append(files, f.New, f.Old)
 	}
-	return files, nil
+	return uniq(files), nil
 }
 
 func (g *GitHub) PRComment(ctx context.Context, pr int, body string) error {
@@ -1041,7 +1028,7 @@ func (g *GitHub) IssueAuthorship(ctx context.Context, key IssueKey) (Authorship,
 		} `json:"data"`
 	}
 	args := []string{"api", "graphql", "-f", "query=" + q, "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n=" + strconv.Itoa(number)}
-	if err := g.json(ctx, args, &d); err != nil {
+	if err := g.readJSON(ctx, args, &d); err != nil {
 		return Authorship{}, err
 	}
 	i := d.Data.Repository.Issue

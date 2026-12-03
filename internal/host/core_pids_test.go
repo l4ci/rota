@@ -23,11 +23,11 @@ func readProcs(t *testing.T, c *coreHost, s string) processEvidence {
 		t.Fatal(e)
 	}
 	st, _ := c.pidStore(v)
-	procs, _, e := readCorePIDs(st)
+	f, e := readCorePIDs(st)
 	if e != nil {
 		t.Fatal(e)
 	}
-	return procs
+	return f.Procs
 }
 
 func writePIDs(t *testing.T, c *coreHost, s, raw string) {
@@ -129,8 +129,8 @@ func TestCoreKillRefusesFinishedTerminalWhenPidsFileMissing(t *testing.T) {
 	tab.set(77, true, 100)
 	s := coreSpawn(t, h)
 	v, e := c.owned(s)
-	if e != nil || len(v.PIDs) == 0 {
-		t.Fatalf("handle must carry bare pids: %+v %v", v, e)
+	if e != nil || len(v.PIDs) != 0 {
+		t.Fatalf("new handle must carry no pids: %+v %v", v, e)
 	}
 	st, _ := c.pidStore(v)
 	if e = c.d.FS.Remove(st.path); e != nil {
@@ -140,5 +140,23 @@ func TestCoreKillRefusesFinishedTerminalWhenPidsFileMissing(t *testing.T) {
 	err := h.Kill(context.Background(), "dana", s)
 	if err == nil || !strings.Contains(err.Error(), "without process evidence") {
 		t.Fatalf("kill must fail closed on missing evidence: %v", err)
+	}
+}
+
+// Slots spawned before the upgrade hold handles with bare pids. Snapshot
+// re-encodes the stored record, which must still equal the recorded handle.
+func TestCoreSnapshotMatchesHandleWithBarePids(t *testing.T) {
+	h, _, c, _ := corePidFixture(t)
+	v, e := c.owned(coreSpawn(t, h))
+	if e != nil {
+		t.Fatal(e)
+	}
+	v.PIDs = []int{v.PID, 77}
+	if e = c.save(v); e != nil {
+		t.Fatal(e)
+	}
+	agents, e := h.Capabilities().Snapshotter.Snapshot(context.Background())
+	if e != nil || len(agents) != 1 || agents[0].Tab != coreEncode(v) {
+		t.Fatalf("older handle no longer matches: %+v %v", agents, e)
 	}
 }

@@ -158,7 +158,7 @@ func runInit(c *Ctx, noBlocks, seedSlots bool) (Result, error) {
 		// it creates files that are missing (a fresh clone has no gitignored
 		// .codex files) from the saved prompts.
 		if _, statErr := os.Lstat(rotatree.Prompts(dir)); errors.Is(statErr, os.ErrNotExist) {
-			es, err = agents.Write(dir, c.deps().Config(dir))
+			es, err = agents.WriteWithPrompts(dir, c.deps().Config(dir), nil)
 		} else if statErr != nil {
 			err = statErr
 		} else {
@@ -332,7 +332,7 @@ func initIssueSource(c *Ctx, root string) error {
 		return nil
 	}
 	source := config.SourceFile
-	if _, err := os.Stat(filepath.Join(rotatree.Dir(root), "issue-map.json")); err == nil {
+	if _, err := os.Stat(rotatree.IssueMap(root)); err == nil {
 		if p := c.deps().originProvider(c.Context(), root)(); p != "" {
 			source = p
 		}
@@ -342,12 +342,7 @@ func initIssueSource(c *Ctx, root string) error {
 	return err
 }
 
-// testSlotsKey and testSlotsMax mirror the key registry's test.slots entry and
-// its 1..64 bounds (internal/config/keys.go).
-const (
-	testSlotsKey = "test.slots"
-	testSlotsMax = 64
-)
+const testSlotsKey = "test.slots"
 
 // seedTestSlots fills an unset global test.slots with the effective roster
 // size, so the roster's workers do not queue on a single test slot (#4092).
@@ -387,5 +382,6 @@ func pendingTestSlots(c *Ctx, root string) (dir string, n int) {
 	if !ok || len(settings.Roster) < 2 {
 		return "", 0
 	}
-	return dir, min(len(settings.Roster), testSlotsMax)
+	_, maxSlots := config.Bounds(testSlotsKey)
+	return dir, min(len(settings.Roster), maxSlots)
 }

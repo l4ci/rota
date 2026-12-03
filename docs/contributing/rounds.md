@@ -86,6 +86,7 @@ A source-scanning test joins the tier by being discovered: adding one needs no r
 The discovery follows test helpers across files and finds tests that enumerate directories or
 parse source files from disk. It also recognizes external `grep`, `git grep` and `git ls-files`
 commands, and combines disk reads with repository-root paths reached through helpers.
+A test that runs or reads a path under `scripts/` counts as a scan too.
 Production helpers contribute direct disk reads; the check does not follow their application
 call graphs. The registry holds only `fixtures`: a discovered test that only inspects isolated
 fixtures carries an explicit reason there and stays out of the tier. A fixture entry for a
@@ -99,8 +100,11 @@ or set `HOME` or `XDG_CONFIG_HOME` with `t.Setenv`. Tests in `internal/testiso`
 are exempt because they run the isolation init themselves. This is a file-level
 check; it does not prove every test path is isolated. Host-session scrubbing uses
 `internal/hostenv` in Go and its generated `test/lib/host-env-prefixes` list in
-shell. `hostenv.ConfigVars` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) is Go-only: `test/runner.sh` pins its own config dir and `isolate_env` unsets `CODEX_HOME`. After changing the prefixes, regenerate the file from the repo root with
-`go run ./internal/hostenv/gen > test/lib/host-env-prefixes`.
+shell. The exact names both sides drop are `hostenv.IsolationVars`, generated into
+`test/lib/isolation-env-names`. `CLAUDE_CONFIG_DIR` (in `hostenv.ConfigVars`) is Go-only:
+`test/runner.sh` pins its own config dir. After changing either list, regenerate its file
+from the repo root with `go run ./internal/hostenv/gen > test/lib/host-env-prefixes` or
+`go run ./internal/hostenv/gen names > test/lib/isolation-env-names`.
 The fast-tier wiring test runs for scanner changes and in smoke section 175 at the merge gate.
 
 Round 50 measured `go run ./test/treescan` on base `9c89bab1` and the scan changes

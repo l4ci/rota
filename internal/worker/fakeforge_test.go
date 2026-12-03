@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -246,16 +245,19 @@ func (f *fakeForge) OpenPRs(context.Context) ([]tracker.PR, error) {
 	return []tracker.PR{{Number: 7, SameRepository: true, Branch: f.w.forgeWord("head"), URL: ghURL}}, nil
 }
 
-// ClosedNumbers reads `Closes #N` lines. Get and RemoveLabels serve one issue
+func TestFakeForgeClosingKeywords(t *testing.T) {
+	f := &fakeForge{}
+	body := "Resolves #12\nCloses #5\nCloses #5\nSee #7\nencloses #8\nFix:\u00a0#9"
+	if got := f.ClosedNumbers(body); !slices.Equal(got, []int{12, 5, 9}) {
+		t.Fatalf("ClosedNumbers(%q) = %v, want [12 5 9]", body, got)
+	}
+}
+
+// ClosedNumbers uses the GitHub closing grammar. Get and RemoveLabels serve one issue
 // whose state ("issueState", default open) and labels ("issueLabels", comma
 // separated) live in the forge DB; "issueErr" makes both fail.
 func (f *fakeForge) ClosedNumbers(body string) []int {
-	var out []int
-	for _, m := range regexp.MustCompile(`(?i)(?:closes|fixes) #(\d+)`).FindAllStringSubmatch(body, -1) {
-		n, _ := strconv.Atoi(m[1])
-		out = append(out, n)
-	}
-	return out
+	return tracker.GitHubClosedNumbers(body)
 }
 
 // ClosingRefs answers from the forge DB word "closingRefs": unset the forge

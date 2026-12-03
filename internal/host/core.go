@@ -46,7 +46,9 @@ type coreHandle struct {
 	Endpoint, Core, Address, Token, Slot, Cwd string
 	Created                                   uint64
 	PID                                       int
-	PIDs                                      []int
+	// PIDs is no longer filled or read. It stays so that older handles and
+	// records re-encode unchanged.
+	PIDs []int
 }
 type coreRPCError struct {
 	Code    int
@@ -395,9 +397,6 @@ func (h *coreHost) spawnLocked(ctx context.Context, c *coreConn, parent coreTerm
 			return s, e
 		}
 	} else {
-		if t.PID > 0 {
-			v.PIDs = h.d.Tree(t.PID)
-		}
 		if v.PID <= 0 || v.Created == 0 || !coreMatch(v, t) || t.Parent != nil || t.DieWithParent {
 			return h.pendingFor(intent), fmt.Errorf("Core spawn returned incomplete identity; inspect terminal %s", t.Address)
 		}
@@ -669,9 +668,11 @@ func (h *coreHost) send(ctx context.Context, s, file string) error {
 	if text == "" {
 		return ErrNotSubmitted
 	}
-	v, e := h.owned(s)
+	// terminal checks ownership after we read the receipt, so stale ownership
+	// cannot disguise an earlier delivery as a safe-to-resend failure.
+	v, e := coreDecode(s)
 	if e != nil {
-		return e
+		return classifySendAs(e, ErrNotSubmitted)
 	}
 	p, e := h.recordPath(v)
 	if e != nil {
@@ -689,17 +690,21 @@ func (h *coreHost) send(ctx context.Context, s, file string) error {
 		} else if !errors.Is(readErr, os.ErrNotExist) {
 			return readErr
 		}
+		preInputClass := ErrNotSubmitted
+		if prior.State != "" {
+			preInputClass = ErrMaybeSubmitted
+		}
 		v, c, t, e := h.terminal(ctx, s)
 		if e != nil {
-			return e
+			return classifySendAs(e, preInputClass)
 		}
 		defer c.Close()
 		if e = h.checkProgram(v, t); e != nil {
-			return e
+			return classifySendAs(e, preInputClass)
 		}
 		var screen struct{ Text string }
 		if e = c.call("terminal.read", map[string]any{"terminal": v.Address, "lines": 200}, &screen); e != nil {
-			return e
+			return classifySendAs(e, preInputClass)
 		}
 		save := func(state string) error {
 			prior.State = state
@@ -731,17 +736,17 @@ func (h *coreHost) send(ctx context.Context, s, file string) error {
 			}
 			h.d.Sleep(time.Second)
 			if e = c.call("terminal.get", map[string]any{"terminal": v.Address}, &t); e != nil {
-				return e
+				return classifySendAs(e, preInputClass)
 			}
 			if e = c.call("terminal.read", map[string]any{"terminal": v.Address, "lines": 200}, &screen); e != nil {
-				return e
+				return classifySendAs(e, preInputClass)
 			}
 		}
 		if e != nil {
-			return e
+			return classifySendAs(e, preInputClass)
 		}
 		if e = h.guard(ctx, v, t, screen.Text); e != nil {
-			return e
+			return classifySendAs(e, preInputClass)
 		}
 		prior.Before = screen.Text
 		prior.State = "unknown"
@@ -873,13 +878,19 @@ func (h *coreHost) Kill(ctx context.Context, slot, s string) error {
 			}
 			var now coreTerminal
 			err := c.call("terminal.get", map[string]any{"terminal": v.Address}, &now)
-			return seenBool(err == nil && coreMatch(v, now) && now.State == "finished")
+			if err != nil {
+				return presentUnknown
+			}
+			return seenBool(coreMatch(v, now) && now.State == "finished")
 		},
 	})
 	if e != nil {
 		return e
 	}
 	if !out.ok {
+		if out.unknown {
+			return fmt.Errorf("Core terminal %s close could not be verified%s; terminal.get query failed after the close; ownership evidence retained", v.Address, pidSuffix(out.alive))
+		}
 		return fmt.Errorf("Core terminal %s cleanup unproved; surviving pids:%s; ownership evidence retained", v.Address, pidList(out.alive))
 	}
 	return h.clearSpawnIntent(v)
@@ -969,17 +980,7 @@ func (h *coreHost) startupExit(c *coreConn, t coreTerminal, cause error) error {
 	diagnostic += ")"
 	var read struct{ Text string }
 	if e := c.call("terminal.read", map[string]any{"terminal": t.Address, "lines": 20}, &read); e == nil {
-		lines := strings.Split(strings.TrimSpace(read.Text), "\n")
-		if len(lines) > 8 {
-			lines = lines[len(lines)-8:]
-		}
-		tail := strings.Join(lines, "\n")
-		if len(tail) > 2048 {
-			tail = tail[len(tail)-2048:]
-		}
-		if tail != "" {
-			diagnostic += "; terminal output:\n" + tail
-		}
+		diagnostic += coreScreenTail(read.Text)
 	}
 	return fmt.Errorf("%s: %w", diagnostic, cause)
 }
@@ -1003,7 +1004,13 @@ func (h *coreHost) bootScreen(c *coreConn, t coreTerminal, launch string) string
 		}
 		return fmt.Sprintf("; worker is waiting on a dialog (%q): answer it in the worker terminal%s, then retry the assign with the same request id", d.First, recovery)
 	}
-	lines := strings.Split(strings.TrimSpace(read.Text), "\n")
+	return coreScreenTail(read.Text)
+}
+
+// coreScreenTail is the diagnostic suffix for a startup screen: its last 8
+// lines, at most 2048 bytes, or nothing when the screen is blank.
+func coreScreenTail(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
 	if len(lines) > 8 {
 		lines = lines[len(lines)-8:]
 	}

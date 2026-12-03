@@ -252,14 +252,24 @@ func assessReadiness(in readinessIn) (lead Readiness, bundle []Readiness, err er
 // readinessFor gathers the readiness facts from the board and runs assessReadiness.
 func (e Env) readinessFor(ctx context.Context, root string, be Board, o AssignOpts, it *backlog.Item, members []*backlog.Item, resuming, hasOpenPR bool) (Readiness, []Readiness, error) {
 	set := e.Round
-	held, err := e.labelled(ctx, be, e.OnHold)
+	held, err := e.readHolds(ctx, be)
 	if err != nil {
 		return Readiness{}, nil, err
 	}
-	keys := map[string]tracker.IssueKey{it.ID: it.IssueKey()}
-	for _, member := range members {
-		keys[member.ID] = member.IssueKey()
+	items := map[string]backlog.Item{}
+	deferred := false
+	for _, item := range append([]*backlog.Item{it}, members...) {
+		items[item.ID] = *item
+		deferred = deferred || len(deferredSources(be, *item)) > 0
 	}
+	// The PRs are listed only when a deferred finding needs them.
+	var prs []tracker.PR
+	if deferred {
+		if prs, err = e.listOpenPRs(ctx, be); err != nil {
+			return Readiness{}, nil, err
+		}
+	}
+	openNums := openNumbers(prs)
 	tracked := e.trackedFiles(ctx, root)
 	return assessReadiness(readinessIn{
 		lead: it, members: members,
@@ -270,8 +280,10 @@ func (e Env) readinessFor(ctx context.Context, root string, be Board, o AssignOp
 			if err != nil {
 				return r, err
 			}
-			if held[keys[id]] {
-				r.Checks = append(r.Checks, Check{Name: e.OnHold, Detail: []string{"on hold: a person must remove " + e.OnHold + " before work starts"}})
+			for _, h := range held.of(be, items[id], openNums) {
+				if !o.AcceptNeedsHuman || !e.overridable(h.Name) {
+					r.Checks = append(r.Checks, h.Check)
+				}
 			}
 			return r, nil
 		},

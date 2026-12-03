@@ -1,8 +1,8 @@
 ---
 subsystem: knowledge-and-map
 summary: project knowledge, decisions and glossary files, the external knowledge repo, topic-name matching, the subsystem map and QA indexes, staleness listing and the shared frontmatter parser
-touched: 2026-11-27
-last_mapped_commit: f5d97a0faf3575c5fa31e8c2306bf31b0ca1562e
+touched: 2026-11-29
+last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
 ---
 
 ## Purpose
@@ -14,8 +14,8 @@ Depends on (by map file): foundations (fsio, git, jsonx, pystr, stamp, strutil, 
 ## Entry points
 - internal/knowledge/scope.go:30 — `Store`: locates the knowledge files of one project (root plus sub-repo map)
 - internal/knowledge/query.go:26 — `Store.Query`: topic read by scope with tier filtering
-- internal/knowledge/ops.go:72 — `Store.Add`: write a bullet (title, body, date, sha, paths)
-- internal/extknowledge/fresh.go:127 — `Clone.Freshen`: bounded fetch and fast-forward before a read
+- internal/knowledge/ops.go:73 — `Store.Add`: write a bullet (title, body, date, sha, paths); sibling verbs `Amend` :175, `RenameTopic` :301, `Replace` :443, `Remove` :542
+- internal/extknowledge/fresh.go:129 — `Clone.Freshen`: bounded fetch and fast-forward before a read
 - internal/extknowledge/read.go:191 — `Clone.QueryWith`: read external topics; write side is `Clone.Add` at write.go:74
 - internal/topicmatch/topicmatch.go:29 — `Headings`; `ReadIndex` :72, `WriteIndex` :94, `Slugify` :14
 - internal/mapqa/mapqa.go:39 — `Query`: bodies of named `.rota/map` or `.rota/qa` files; `Stats` at :211
@@ -23,7 +23,7 @@ Depends on (by map file): foundations (fsio, git, jsonx, pystr, stamp, strutil, 
 - internal/frontmatter/frontmatter.go:53 — `Parse`: frontmatter map, list keys and body; `Fence` at :28, `SetField` at :126
 
 ## Key files / dirs
-- `internal/knowledge/` — `scope.go` (Store, `Umbrella`, `ErrScope`), `query.go`, `ops.go`, `paths.go` (path-scoped bullets, matched with `pathglob.Match`), `tier.go` (sidecar, tiers provisional/confirmed/deprecated), `bullet.go` (on `bulletfmt`; title lookups go through `bulletfmt.ResolveTitle`, and `Stats` counts bullets with `bulletfmt.Count`), `hit.go` and `hitbuffer.go` (gitignored `knowledge-hits.jsonl`), `decisions.go`/`decisionwrite.go`/`decisionentry.go`, `glossary.go`, `block.go`, `instructions.go` with `skills_block.md`, `which.go`
+- `internal/knowledge/` — `scope.go` (Store, `Umbrella`, `ErrScope`), `query.go`, `ops.go` (Add, Amend, RenameTopic, Replace, Remove; a rename target is checked by `checkMoveTarget`, and Replace drops the tier record of a removed title), `paths.go` (path-scoped bullets, matched with `pathglob.Match`), `tier.go` (sidecar, tiers provisional/confirmed/deprecated), `bullet.go` (on `bulletfmt`; title lookups go through `bulletfmt.ResolveTitle`, and `Stats` counts bullets with `bulletfmt.Count`), `hit.go` and `hitbuffer.go` (gitignored `knowledge-hits.jsonl`), `decisions.go`/`decisionwrite.go`/`decisionentry.go`, `glossary.go` (term names validated before write), `block.go`, `instructions.go` with `skills_block.md`, `which.go`
 - `internal/extknowledge/` — external repo (`README.md`, `topics/<slug>.md`, `rota-knowledge.json`): `read.go`, `write.go`, `edit.go` (Remove, Replace; title lookup through `bulletfmt.ResolveTitle`), `split.go`, `fresh.go`, `hits.go` (per-machine log in the state dir), `state.go`, `stats.go`, `lifecycle.go`, `migrate.go`, `bullet.go`, `extknowledge.go`
 - `internal/topicmatch/` — `topicmatch.go`: heading, read-index and write-index matching; used by `knowledge` (`query.go`, `decisions.go`) and extknowledge read/write
 - `internal/mapqa/` — `mapqa.go`: per-name reads, managed index blocks (`MapIndexBlock`, `QAIndexBlock`, `WriteIndex`), size stats (`Stats`) and stale/cap notes (`StaleNote`, `CapNote`)

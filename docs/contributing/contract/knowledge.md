@@ -9,6 +9,8 @@ refs:
 
 ## A5: knowledge, decisions, glossary, blocks, map, qa
 
+A KNOWLEDGE.md, DECISIONS.md, map, QA or external knowledge file that exists but cannot be read makes the verb that reads it exit 5 with the path in the message; a missing file keeps each verb's own result. In an external clone this also covers a path that is not a regular file or resolves outside the clone. An external write reports the unreadable file even though git also counts it as an uncommitted change. The shared readers decide this (`fsio.ReadUserText`, `knowledge.ReadFile`, the clone's `readRegular`), so callers do not wrap the error themselves.
+
 Every verb that rewrites S's KNOWLEDGE.md (`knowledge add`, `amend`, `replace`, `rm`, `rename-topic`, `glossary write`, `glossary import`) holds the advisory lock on the sibling `KNOWLEDGE.md.lock` for its whole read-modify-write, and takes the `knowledge-tier.json.lock` inside it, never the reverse. `rename-topic`, `replace`, `rm` and `tier set` fold the buffered hits (see `knowledge hit`) under the `KNOWLEDGE.md` lock before they touch the sidecar. N concurrent calls each land their own change (the parallel rename batch in `rota-learn/topic-size.md` relies on it), and the temp file each write renames over the target is unique per call (`<path>.<pid>.<n>.tmp`), per the Writes rule in `cli-conventions.md`. The empty `.lock` stays behind, so a golden that records a writer's changed files lists it. (#895)
 
 ### Local tier identity
@@ -85,7 +87,7 @@ repo: none (umbrella `.rota/KNOWLEDGE.md`, like `stats`)
 data: {"topics": [{"name": string, "bullets": number}]}
 exit: 2 on an argument. A missing file gives `{"topics": []}`. With `--external`, 5 when an index or topic file exists but cannot be read.
 old: none (new)
-note: text is one `<heading>: <n> bullets` line per topic, in document order. `decisions topics` is the same over `.rota/DECISIONS.md`. Use it to find the heading text to pass to `query`. It is `stats` without the byte sizes.
+note: text is one `<heading>: <n> bullets` line per topic, in document order. `decisions topics` lists the topics of `.rota/DECISIONS.md` and counts active decisions instead. Use it to find the heading text to pass to `query`. It is `stats` without the byte sizes.
 
 ### rota knowledge add
 rota knowledge add --topic <T> --title <S> --body-file <path|-> [--date YYYY-MM-DD] [--sha <hex>] [--path <glob>]… [--external [--hook <line>] [--seen <tools>]]
@@ -113,7 +115,7 @@ repo: scoped (scope S); edits S's KNOWLEDGE.md only, with no umbrella/sub-repo f
 data: {"topic": string, "changed": bool}; on exit 4 `{"blockedBy": "ambiguous"|"exists", "changed": false}` (local store)
 exit: 2 when `--topic`, `--old` or `--new` is missing (`--new ""` is allowed and deletes the text); 3 when the topic is not found or `<old>` is in no bullet of it; 4 when `<old>` is in more than one bullet of it (hint: use a longer fragment), when `<new>` spans several lines or holds `-->`, or when it would remove the bullet's `- ` marker, or when it would give the bullet a title another bullet of the topic holds, ignoring case (`blockedBy: exists` locally; nothing is written; a case change in place is allowed)
 old: none (new in T4)
-note: `--old` is a case-sensitive exact substring. A bullet is its `- ` line plus its indented continuation lines (the one local bullet unit shared by `replace`, `rm`, `rename-topic --title` and path recall), so a wrapped bullet matches as a whole and prose after a blank line or unindented text is never matched or edited. Before, the span ran to the next sibling bullet and swallowed that prose. Every occurrence inside the one matched bullet is replaced. `changed` is false when `--old` equals `--new`. When the edit changes the bullet's bold title, the tier entry is re-keyed to the new title (hits and tier kept). The Glossary topic has no tier entries, so nothing is re-keyed there.
+note: `--old` is a case-sensitive exact substring. A bullet is its `- ` line plus its indented continuation lines (the one local bullet unit shared by `replace`, `rm`, `rename-topic --title` and path recall), so a wrapped bullet matches as a whole and prose after a blank line or unindented text is never matched or edited. Before, the span ran to the next sibling bullet and swallowed that prose. Every occurrence inside the one matched bullet is replaced. `changed` is false when `--old` equals `--new`. When the edit changes the bullet's bold title, the tier entry is re-keyed to the new title (hits and tier kept). When the edit removes the title, the old tier entry is deleted, unless another bullet in the topic still holds that title. The Glossary topic has no tier entries, so nothing is re-keyed there.
 note: `amend` only appends and `rename-topic` only renames or moves; this is the verb that corrects a stale bullet. Unlike `amend`, ambiguity is exit 4 (the file is intact and the caller can retry with a longer fragment), not 2. The ticket asked for exit 4 on zero matches too; zero matches stays exit 3, as for `amend` and `rename-topic`, because the bullet could not be resolved (unratified).
 
 ### rota knowledge rm
@@ -128,7 +130,7 @@ note: removes the one bullet with that bold title (matched case-insensitively, a
 rota knowledge rename-topic --from <X> --to <Y> [--title <T>]
 repo: scoped (scope S). The old helper applied `--repo` to the tier sidecar only and always edited the umbrella `.rota/KNOWLEDGE.md`. The contract requires both the heading edit and the sidecar re-key to use S.
 data: {"from": string, "to": string, "title"?: string, "mode": "topic"|"bullet", "changed": bool}
-exit: 2 when `--from` or `--to` is missing; 3 when topic X is not found, when bullet T is not found, or (bullet mode) when topic Y does not exist; 4 when (topic mode) topic Y already exists, or (bullet mode) several bullets share the title up to case (`blockedBy: ambiguous`, nothing is written), or (bullet mode) topic Y already holds a bullet of that title, ignoring case (`blockedBy: exists`, nothing is written)
+exit: 2 when `--from` or `--to` is missing; 3 when topic X is not found, when bullet T is not found, or (bullet mode) when topic Y does not exist; 4 when `--to` is whitespace-only or contains a line break (nothing is written), when (topic mode) topic Y already exists, or (bullet mode) several bullets share the title up to case (`blockedBy: ambiguous`, nothing is written), or (bullet mode) topic Y already holds a bullet of that title, ignoring case (`blockedBy: exists`, nothing is written)
 old: hv-knowledge-rename-topic [--repo <name>] --from <X> --to <Y> [--title <T>]    (same flags)
 shim: `mode` is `bullet` iff `--title` was passed; `changed` is false only for `--from` equal to `--to` (the old helper printed nothing).
 note: the shim cannot honor the contract's file scope, so `--repo <sub-repo>` runs sidecar-only until the port, and smoke must not assert sub-repo file edits for this verb before then.
@@ -281,18 +283,18 @@ note: validates a replacement body as `add` does, inserts it at the top of the s
 ### rota decisions topics
 rota decisions topics
 repo: none (umbrella `.rota/DECISIONS.md` only)
-data: {"topics": [{"name": string, "bullets": number}]}
+data: {"topics": [{"name": string, "bullets": number, "decisions": number}]}
 exit: 2 on an argument. A missing DECISIONS.md gives `{"topics": []}`.
 old: none (new)
-note: same shape and text as `knowledge topics`.
+note: text is one `<heading>: <n> decisions` line per topic, in document order. `decisions` counts the topic's active `###` entries: retired and superseded entries, list items and headings inside fences do not count, and a topic with no entry shows 0. `bullets` holds the same number; it is kept because the shape only changes additively, so read `decisions`.
 
 ### rota decisions stats
 rota decisions stats
 repo: none (umbrella `.rota/DECISIONS.md` only)
-data: {"topics": [{"name": string, "bullets": number, "bytes": number}]}
+data: {"topics": [{"name": string, "bullets": number, "decisions": number, "bytes": number}]}
 exit: implied only. A missing DECISIONS.md gives `{"topics": []}`.
 old: none
-note: new in #546 so `--ui` has a topic list to show; same shape as `knowledge stats`. It is one of the verbs with a `--ui` view (see cli-conventions.md).
+note: new in #546 so `--ui` has a topic list to show; the text is one `<heading>: <n> decisions, <n> bytes` line per topic. `decisions` and `bullets` are as in `decisions topics`. It is one of the verbs with a `--ui` view (see cli-conventions.md).
 
 ### rota glossary read
 rota glossary read <term>…

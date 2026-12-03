@@ -253,6 +253,10 @@ var pyNotFound = regexp.MustCompile(`(?i)not found|could not resolve|404`)
 // glab merges with auto-merge off, so a pipeline can't turn the merge into a
 // scheduled one that merges nothing.
 func divergeArgv(provider, op string, argv []string) []string {
+	if provider == "github" && len(argv) > 1 && argv[0] == "label" && argv[1] == "list" {
+		// EnsureLabels shares ListLabels' REST pagination (#4487).
+		return []string{"api", "repos/{owner}/{repo}/labels?per_page=100", "--paginate"}
+	}
 	if provider == "github" && op == "ensure_labels" && reflect.DeepEqual(argv, []string{"label", "create", "p1", "--force"}) {
 		// Registry labels now carry metadata at first use (#2136); the
 		// retired Python recording predates the registry.
@@ -265,17 +269,6 @@ func divergeArgv(provider, op string, argv []string) []string {
 			if out[i] == "--json" {
 				out[i+1] += ",updatedAt,isCrossRepository"
 				out[i+1] += ",baseRefName" // the target branch, for the train nudge (#3411)
-			}
-		}
-		return out
-	}
-	if provider == "github" && len(argv) > 1 && argv[0] == "issue" && argv[1] == "list" {
-		// the adapter's `issue list` also reads the author, for `rota issues list`;
-		// a raw `tracker call` is untouched.
-		out := append([]string(nil), argv...)
-		for i := range out[:len(out)-1] {
-			if out[i] == "--json" && strings.HasSuffix(out[i+1], ",assignees") {
-				out[i+1] += ",author"
 			}
 		}
 		return out

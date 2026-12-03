@@ -25,6 +25,10 @@ var (
 func closingGH(body string) []int { return closedNumbers(reClosingGH, body) }
 func closingGL(body string) []int { return closedNumbers(reClosingGL, body) }
 
+// GitHubClosedNumbers returns the distinct issue numbers closed by GitHub-style
+// keywords in body, in encounter order. It shares the GitHub adapter's parser.
+func GitHubClosedNumbers(body string) []int { return closingGH(body) }
+
 func closedNumbers(re *regexp.Regexp, body string) []int {
 	var out []int
 	seen := map[int]bool{}

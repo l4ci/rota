@@ -82,7 +82,7 @@ func TestLinearCreateGetEdit(t *testing.T) {
 	if is.Title != "title" || is.State != "open" || is.Body != "text\n\n"+fields || !slices.Equal(is.Labels, []string{"bug", "p1"}) {
 		t.Fatalf("Get = %+v", is)
 	}
-	if is.Author != "Me" || !strings.HasSuffix(is.URL, "/ENG-1") || len(is.Assignees) != 0 {
+	if !strings.HasSuffix(is.URL, "/ENG-1") || len(is.Assignees) != 0 {
 		t.Fatalf("Get = %+v", is)
 	}
 	if d := s.Description(string(k)); strings.TrimSpace(d) != "text" {

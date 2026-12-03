@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -174,7 +175,7 @@ func releaseBump(fs *flag.FlagSet) RunFunc {
 				kind = k
 			}
 		}
-		if !releaseHas(release.KnownKinds(), kind) {
+		if !slices.Contains(release.KnownKinds(), kind) {
 			return Result{}, Usage("--kind must be one of %s", strings.Join(release.KnownKinds(), ", "))
 		}
 		if _, err := os.Stat(filepath.Join(dir, path)); err != nil {
@@ -193,15 +194,6 @@ func releaseBump(fs *flag.FlagSet) RunFunc {
 		}
 		return Result{Data: jsonx.Obj("file", path, "kind", kind, "from", from, "to", next, "changed", true), Text: next}, nil
 	}
-}
-
-func releaseHas(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func releaseHost(c *Ctx, args []string) (Result, error) {
@@ -466,7 +458,7 @@ func releaseCheckLine(c *Ctx, be backlog.IssueBackend, id string) (any, string) 
 		return nil, "check: unavailable"
 	}
 	r := ms.Check(body, kids, false)
-	faults := len(r.NoChange) + len(r.Unknown) + len(r.NoMigration) + len(r.BadTouches) + len(r.BadCapability)
+	faults := r.Faults()
 	bodies, err := be.ReleaseFeatures(id)
 	if err != nil {
 		return nil, "check: unavailable"

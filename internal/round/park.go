@@ -51,28 +51,14 @@ func unavailable(format string, a ...any) error {
 	return &exitcode.Error{Exit: exitcode.ExitUnavailable, Message: fmt.Sprintf(format, a...)}
 }
 
-// dirtyPaths lists the worktree's changed paths by name: modified, deleted,
-// added and untracked (a new directory by its own name), a rename by its new
-// name.
+// dirtyPaths lists the worktree's changed paths as git.StatusPaths reads them.
+// No -uall: an untracked directory is listed, and staged, by its own name.
 func (e Env) dirtyPaths(ctx context.Context, wt string) ([]string, error) {
 	res, err := e.Git(ctx, wt, e.statusArgs("--porcelain", "-z")...)
-	out, errOut, code := res.Stdout, res.Stderr, res.ExitCode
-	if err != nil || code != 0 {
-		return nil, unavailable("git status failed in %s: %s", wt, strings.TrimSpace(errOut))
+	if err != nil || res.ExitCode != 0 {
+		return nil, unavailable("git status failed in %s: %s", wt, strings.TrimSpace(res.Stderr))
 	}
-	var paths []string
-	parts := strings.Split(out, "\x00")
-	for i := 0; i < len(parts); i++ {
-		p := parts[i]
-		if len(p) < 4 {
-			continue
-		}
-		paths = append(paths, p[3:])
-		if p[0] == 'R' || p[0] == 'C' || p[1] == 'R' || p[1] == 'C' {
-			i++ // the original name follows
-		}
-	}
-	return paths, nil
+	return git.StatusPaths(res.Stdout), nil
 }
 
 // Park frees a slot's worktree without losing its work, the sequence return,

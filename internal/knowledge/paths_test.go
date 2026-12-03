@@ -41,6 +41,37 @@ func TestPathEntriesScopeAndLifecycle(t *testing.T) {
 	}
 }
 
+func TestPathEntriesTrailingSlashScope(t *testing.T) {
+	s := lockedStore(t)
+	for _, scope := range []struct{ title, pattern string }{
+		{"Directory marker", "internal/gate/"},
+		{"Bare exact path", "internal/gate"},
+	} {
+		if _, err := s.Add(Umbrella, "Arch", scope.title, "Scoped learning", "2026-01-01", "", scope.pattern); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		file string
+		want int
+	}{
+		{"internal/gate/gate.go", 1},
+		{"internal/gate/nested/gate.go", 1},
+		{"internal/gate-other/gate.go", 0},
+		{"internal/other/gate.go", 0},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			entries, err := s.PathEntries(filepath.Join(s.Root, tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != tc.want || (tc.want > 0 && !strings.Contains(entries[0].Text, "Directory marker")) {
+				t.Fatalf("PathEntries = %+v, want %d directory-marker entries", entries, tc.want)
+			}
+		})
+	}
+}
+
 func TestScopedMatchGlobsAndInvalidFields(t *testing.T) {
 	for _, tc := range []struct {
 		field, file string

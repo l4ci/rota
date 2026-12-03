@@ -364,6 +364,8 @@ func Install(in InstallIn) (InstallOut, error) {
 			return out, nil
 		}
 		out.Statusline = SLPresent // a higher scope's statusline wins; hooks still install
+	case effScope.rank() < in.Scope.rank():
+		out.Statusline = SLPresent // a wrapper here would be shadowed and never run
 	default:
 		orig, origCmd, from := effEntry, effCmd, effScope
 		if hasOwn {

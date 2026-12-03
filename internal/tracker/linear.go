@@ -438,7 +438,7 @@ func (l *Linear) labelIDs(ctx context.Context, names []string, create bool) ([]s
 // linearIssueFields is the selection every issue read asks for; the first
 // page of attachments usually holds the fields block.
 const linearIssueFields = `id identifier title description url completedAt canceledAt state { type } ` +
-	`labels(first: 50) { nodes { name } } assignee { id name displayName } creator { id name displayName } ` +
+	`labels(first: 50) { nodes { name } } assignee { id name displayName } ` +
 	`attachments(first: 50) { nodes { id url metadata } pageInfo { hasNextPage endCursor } }`
 
 type linearAttachment struct {
@@ -485,7 +485,6 @@ type linearIssue struct {
 		} `json:"nodes"`
 	} `json:"labels"`
 	Assignee    *linearUser       `json:"assignee"`
-	Creator     *linearUser       `json:"creator"`
 	Attachments linearAttachments `json:"attachments"`
 }
 
@@ -510,7 +509,7 @@ func (l *Linear) norm(d linearIssue) Issue {
 		}
 	}
 	is := Issue{Key: IssueKey(d.Identifier), Title: d.Title, Body: body, Labels: []string{}, State: "open",
-		URL: d.URL, Assignees: []string{}, Author: d.Creator.label()}
+		URL: d.URL, Assignees: []string{}}
 	for _, lb := range d.Labels.Nodes {
 		is.Labels = append(is.Labels, lb.Name)
 	}
@@ -714,16 +713,19 @@ func (l *Linear) Edit(ctx context.Context, key IssueKey, e IssueEdit) error {
 // made changes nothing. Any other failure to read the labels is returned,
 // never taken for "nothing to remove".
 func (l *Linear) knownLabelIDs(ctx context.Context, names []string) ([]string, error) {
+	ids, err := l.labelIDs(ctx, names, false)
+	if !IsKind(err, KindNotFound) {
+		return ids, err
+	}
+	// labelIDs refreshed the whole list before reporting a missing name.
+	// Keep the known names from that snapshot, skipping all absent names.
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	var out []string
 	for _, n := range uniq(names) {
-		ids, err := l.labelIDs(ctx, []string{n}, false)
-		if IsKind(err, KindNotFound) {
-			continue
+		if lb, ok := l.labels[labelKey(linearLabelRule, n)]; ok {
+			out = append(out, lb.ID)
 		}
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, ids...)
 	}
 	return out, nil
 }

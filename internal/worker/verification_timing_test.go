@@ -209,7 +209,7 @@ func TestVerificationUnavailableForCIAndEmptyTiers(t *testing.T) {
 	e.recordVerification(w.dir, nil, tierFull, GateTarget{}, nil, empty)
 	// Defensive: reused/CI answers must never write even if they carry stale timing.
 	elapsed := 4.0
-	for _, vr := range []VerifyResult{{Cached: true, WallSeconds: &elapsed, Suites: []VerificationSuite{{Command: "old"}}}, {CI: true, WallSeconds: &elapsed, Suites: []VerificationSuite{{Command: "old"}}}} {
+	for _, vr := range []VerifyResult{{Cached: true, WallSeconds: &elapsed, Suites: []ledger.VerificationSuite{{Command: "old"}}}, {CI: true, WallSeconds: &elapsed, Suites: []ledger.VerificationSuite{{Command: "old"}}}} {
 		e.recordVerification(w.dir, nil, tierFull, GateTarget{}, nil, vr)
 	}
 	if events := verificationEvents(t, w.dir); len(events) != 0 {

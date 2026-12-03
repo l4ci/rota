@@ -258,7 +258,7 @@ func nonZero(v any) bool {
 // holds zeros, and created when missing. changed is whether either count was
 // non-zero.
 func (f *File) RefactorReset() (changed bool, err error) {
-	err = fsio.UpdateJSON(f.countersPath(), jsonx.NewObject(), func(v any) (any, error) {
+	err = fsio.UpdateJSONStrictBlank(f.countersPath(), jsonx.NewObject(), func(v any) (any, error) {
 		d, ok := v.(*jsonx.Object)
 		if !ok {
 			return nil, errors.New("counters.json is not a JSON object")

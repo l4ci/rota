@@ -4,10 +4,16 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/reap"
+	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/skills"
@@ -54,6 +60,7 @@ func reapVerb(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
+		root = c.deps().reapRoot(c.Context(), root)
 		// An unreadable registry reads as an empty pool, which strips the
 		// shield from every slot worktree: refuse before listing or deleting.
 		if err := worker.CheckRegistry(root); err != nil {
@@ -134,6 +141,17 @@ func reapCandidateRows(found []reap.Candidate) (rows []any, lines []string) {
 	return rows, lines
 }
 
+// reapRoot is the project reap and doctor's leftover count act on: the main
+// checkout when it holds .rota/, else root. The temp root is always the main
+// checkout's, and a linked worktree has a .rota/ without the gitignored slot
+// registry, so reading the registry there would hold no slot's temp dir.
+func (d *Deps) reapRoot(ctx context.Context, root string) string {
+	if main, ok, err := rotastate.MainCheckoutVia(ctx, d.Git, root); err == nil && ok && fsio.IsDir(rotatree.Dir(main)) {
+		return main
+	}
+	return root
+}
+
 // reapInput builds the one reap.Input both `rota reap` and `rota doctor` list
 // with, so doctor counts through the same held rules. roster is round.roster.
 // The warnings are non-fatal (an unreadable round ledger); an error means the
@@ -155,10 +173,43 @@ func (d *Deps) reapInput(ctx context.Context, root string, roster []string) (rea
 	if set, err := skills.Embedded(); err == nil {
 		in.SkillCache = skills.CacheDir(d.Getenv)
 		in.SkillCacheKeep = skills.CacheName(version.Get().Version, set.Digest())
+		in.InstalledVersions = d.installedRotaVersions
 	}
 	in.TempRoot, _ = rotatree.FindTempRoot(ctx, d.Git, root)
 	return in, warns, nil
 }
+
+// installedRotaVersions asks every `rota` on PATH for its version. It fails
+// when there is none or one does not answer, so reap keeps what it cannot
+// decide. Relative PATH entries are skipped: they name whatever sits in the cwd.
+func (d *Deps) installedRotaVersions(ctx context.Context) ([]string, error) {
+	var out []string
+	for _, dir := range filepath.SplitList(d.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		bin, err := d.LookPath(filepath.Join(dir, "rota"))
+		if err != nil {
+			continue
+		}
+		res, err := d.Proc(ctx, proc.Cmd{Name: bin, Args: []string{"version"}, Timeout: installedVersionTimeout})
+		if err != nil {
+			return nil, fmt.Errorf("%s version: %w", bin, err)
+		}
+		f := strings.Fields(res.Stdout)
+		if res.ExitCode != 0 || len(f) < 2 || f[0] != "rota" {
+			return nil, fmt.Errorf("%s version: exit %d, no version in its output", bin, res.ExitCode)
+		}
+		out = append(out, f[1])
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no rota on PATH")
+	}
+	return out, nil
+}
+
+// installedVersionTimeout bounds one `rota version` call.
+const installedVersionTimeout = 10 * time.Second
 
 func parseReapKinds(s string) ([]string, error) {
 	if strings.TrimSpace(s) == "" {
@@ -167,11 +218,7 @@ func parseReapKinds(s string) ([]string, error) {
 	var out []string
 	for _, k := range strings.Split(s, ",") {
 		k = strings.TrimSpace(k)
-		ok := false
-		for _, known := range reap.Kinds {
-			ok = ok || k == known
-		}
-		if !ok {
+		if !slices.Contains(reap.Kinds, k) {
 			return nil, Usage("unknown --kind %q (want %s)", k, strings.Join(reap.Kinds, ", "))
 		}
 		out = append(out, k)

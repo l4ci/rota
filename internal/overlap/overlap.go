@@ -91,7 +91,7 @@ func dirCover(x, y string) (dir, covered string, ok bool) {
 }
 
 // Paths lists the paths two declared footprints share: equal paths, a path
-// matching the other's glob (pathglob.Match: `**` as a whole segment spans
+// matching the other's glob (pathglob.MatchLiteral: `**` as a whole segment spans
 // any number of directories, unlike Shared's single-level flavour), or a file under the other's directory. For
 // changed-file lists use Both.
 func Paths(a, b []string) []string { return paths(a, b, true) }
@@ -116,9 +116,9 @@ func paths(a, b []string, withDirs bool) []string {
 				if withDirs {
 					hit[covered] = true
 				}
-			} else if pathglob.Match(x, y) {
+			} else if pathglob.MatchLiteral(x, y) {
 				hit[y] = true
-			} else if pathglob.Match(y, x) {
+			} else if pathglob.MatchLiteral(y, x) {
 				hit[x] = true
 			}
 		}

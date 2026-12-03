@@ -1,8 +1,8 @@
 ---
 subsystem: workers
 summary: worker slots, registry, gate/train/done verbs, agent harness adapters and quota reporters, subagent definitions, keepalive supervisor, usage limits
-touched: 2026-11-27
-last_mapped_commit: f5d97a0faf3575c5fa31e8c2306bf31b0ca1562e
+touched: 2026-11-29
+last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
 ---
 
 ## Purpose
@@ -25,17 +25,17 @@ Depends on: terminal-hosts (host, layout), round-orchestration (roundcfg, roundl
 - internal/limits/watcher.go:131 — New: watcher behind `rota limit watch`
 
 ## Key files / dirs
-- internal/worker/ — 94 non-test files (about 22400 lines): registry, pool, dispatch, account*, gate* (gate.go plus gate_run, gate_running, gate_verify, gate_merge, gate_freshness, gate_records, gate_resolve, gate_bookkeeping, gate_closing, gate_integration, gate_milestone, gate_reports, gate_stack, gate_subchecks), postgate.go (`Env.Landing`: adapts round execution to the `postgate` ports), train* (train.go, train_verify.go, train_cancel.go, train_classify.go, traincache.go, train_integration.go), done and done_after, review loop (reviewloop, reviewdepth, reviewinputs), session, pane, isolate, land lock, verify tiers, inbox, adopt, bestof, park, reset (`reset.go`: when a slot is re-pointed at a milestone branch, unmerged commits are filtered with `git cherry` against the slot's home base, so commits already on the project base do not count); the verdict-meaning table lives in `landing`
+- internal/worker/ — 95 non-test files (about 22900 lines): registry, pool, dispatch, account*, gate* (gate.go plus gate_run, gate_running, gate_verify, gate_merge, gate_freshness, gate_records, gate_resolve, gate_bookkeeping, gate_closing, gate_integration, gate_milestone, gate_reports, gate_stack, gate_subchecks), postgate.go (`Env.Landing`: adapts round execution to the `postgate` ports), train* (train.go, train_verify.go, train_cancel.go, train_classify.go, traincache.go, train_integration.go), done and done_after, review loop (reviewloop, reviewdepth, reviewinputs, review_result, crossreviewer), session, pane, isolate, land lock, verify tiers, inbox, adopt, bestof, park, reset (`reset.go`: when a slot is re-pointed at a milestone branch, unmerged commits are filtered with `git cherry` against the slot's home base, so commits already on the project base do not count); the verdict-meaning table lives in `landing`
 - internal/harness/ — adapters claude.go, codex.go, opencode.go (+ opencode_guard.js), promptsig.go (signed prompts), readiness.go, tiers.go, relay.go, panerules.go (`PaneRules`), author.go (`AuthorSources`), config.go (typed per-adapter `Config`), input_syntax.go (`InputSyntax`), quota.go (`QuotaReporter`)/claude_quota.go/claude_credentials.go/codex_quota.go, usage.go, login.go, roundread.go, startup_dialog.go, core_reporting.go and core_shell_environment.go (host-core launch/shell identity)
 - internal/agents/ — renders .claude/agents/rota-<role>.md and .codex/agents/*.toml (agents.go:116 Render); CLI internal/cli/agents.go:15
-- internal/keepalive/ — keepalive.go (supervisor), settings.go, usage.go; the state file, handoff stat and usage handoff marker it shares with the Stop hook live in `internal/keepstate`; CLI internal/cli/keepalive.go:34
+- internal/keepalive/ — keepalive.go (supervisor), settings.go, usage.go; the state file, handoff stat and usage handoff marker it shares with the Stop hook live in `internal/keepstate`; CLI internal/cli/keepalive.go:35
 - internal/keepstate/ — state.go (`StatePath`, `ReadState`, `WriteState`), records.go (handoff and usage records), hold.go (`SupervisedHold`); imports fsio, rotastate, roundlease, stamp, so `hook` and `keepalive` read each other's state without a cycle
 - internal/limits/ — limit parse, cooling, account pick, feed from pane output; `limits` list in workers.json; CLI internal/cli/limit.go:34
 - internal/usagelimit/ — account.go (`SelectAccount`, `SameConfigDirIn`, `ExpandConfigDirIn`), pane.go (`FindLimit`, `RulesFor`, `DialogFor`, `StripRelays`): the pane-text rules for a usage window and the account choice over the meters; a leaf below both `worker` and `limits` (imports config, harness, pystr; used by round, orchestrate and doctor as well)
 - internal/cli/hook_identity.go — `hookIdentify`: who a hook call belongs to (roundlease holder vs slot)
 
 ## Stack
-Go 1.22; Claude Code, Codex and OpenCode CLIs behind the harness concern interfaces (harness.go:28 kinds, `Default` = Claude); accounts via CLAUDE_CONFIG_DIR / CODEX_HOME. Slot worktrees live under `rotatree.WorktreeRoot` (`.worktrees`).
+Go 1.22; Claude Code, Codex and OpenCode CLIs behind the harness concern interfaces (harness.go:55 `Kinds`, :34 `Default` = Claude); accounts via CLAUDE_CONFIG_DIR / CODEX_HOME. Slot worktrees live under `rotatree.WorktreeRoot` (`.worktrees`).
 
 ## Conventions specific here
 - Invariants: callers pick a harness adapter once and never branch on a kind string; agents never overwrites a same-named file lacking the generated header; registry files stay byte-identical to the old helper output; keepalive holds the round lease for its whole life and injects spawn/clock/signals; limits transitions are written under the registry lock.
@@ -51,6 +51,6 @@ Go 1.22; Claude Code, Codex and OpenCode CLIs behind the harness concern interfa
 - bash test/sections/ files 49_worker_dispatch.sh, 91_keepalive.sh, 92_limits.sh, 93_codex_workers.sh, 152_opencode_workers.sh, 111_worker_train.sh (smoke only at integration boundaries)
 
 ## Concerns
-- internal/worker is the largest package (94 non-test files) and mixes registry, gate, train and review concerns; the package comment and several files still describe themselves as a port of the old hv-worker helpers.
+- internal/worker is the largest package (95 non-test files) and mixes registry, gate, train and review concerns; the package comment and several files still describe themselves as a port of the old hv-worker helpers.
 - worker imports about 50 internal packages, including roundcfg, roundlease, ledger and landfreeze, so it sits above the round layer it is also used by.
 - limits imports ledger, host and worker (and `usagelimit` for the shared rules): cross-subsystem coupling; keepalive no longer imports hook.

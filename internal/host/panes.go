@@ -219,9 +219,17 @@ func CurrentPane(kind Kind, getenv func(string) string) string {
 	return ""
 }
 
-// CurrentPaneAny is CurrentPane when the host kind is unknown: herdr first,
-// then tmux, then Orca. It returns the pane and the kind that named it.
+// CurrentPaneAny is CurrentPane when the host kind is unknown: Core when either
+// of its markers is set (as in Resolve, so inherited legacy markers never name
+// the pane there), else herdr, then tmux, then Orca. It returns the pane and the
+// kind that named it.
 func CurrentPaneAny(getenv func(string) string) (pane string, kind Kind) {
+	if coreContext(Deps{Getenv: getenv}) {
+		if p := CurrentPane(HerdrCore, getenv); p != "" {
+			return p, HerdrCore
+		}
+		return "", ""
+	}
 	for _, k := range []Kind{Herdr, Tmux, Orca} {
 		if p := CurrentPane(k, getenv); p != "" {
 			return p, k

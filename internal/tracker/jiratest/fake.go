@@ -439,7 +439,7 @@ func (s *Server) issueJSON(is *issue, fields, props []string) obj {
 	f := obj{
 		"summary": is.summary, "description": is.desc,
 		"labels": append([]string{}, is.labels...), "fixVersions": vs,
-		"status": statusJSON(is.status), "assignee": assignee, "reporter": s.userJSON(s.me()),
+		"status": statusJSON(is.status), "assignee": assignee,
 		"created": is.created, "updated": is.updated, "resolutiondate": resDate, "resolution": res,
 	}
 	if slices.Contains(fields, "comment") || slices.Contains(fields, "*all") {

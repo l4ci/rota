@@ -15,20 +15,26 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9._+-]`)
 // renaming it into place; `rota reap` matches a killed extraction by it.
 const ExtractPrefix = ".extract-"
 
-// CacheName is the directory name of a binary's extracted tree. A release
-// version names it alone; a build with no release version (a checkout build)
-// also carries the set's digest, since one version string then covers
-// different skill text.
+// CacheName is the directory name of a binary's extracted tree. Every version
+// carries the set's short digest, since one version string can cover different
+// skill text (including dirty builds with the same Go pseudo-version).
 func CacheName(version, digest string) string {
 	v := strings.TrimPrefix(strings.TrimSpace(version), "v")
 	name := unsafeName.ReplaceAllString(v, "_")
-	if v == "" || v == "dev" || v == "(devel)" || strings.HasSuffix(v, "-dev") {
-		if len(digest) > 12 {
-			digest = digest[:12]
-		}
-		name += "-" + digest
+	if len(digest) > 12 {
+		digest = digest[:12]
 	}
-	return strings.Trim(name, ".-")
+	return strings.Trim(name+"-"+digest, ".-")
+}
+
+var digestSuffix = regexp.MustCompile(`^-[0-9a-f]{12}$`)
+
+// CacheOfVersion reports whether the tree called name belongs to a binary of
+// that version: CacheName with any digest, or the bare version that releases
+// before the digest suffix used.
+func CacheOfVersion(name, version string) bool {
+	rest, ok := strings.CutPrefix(name, CacheName(version, ""))
+	return ok && (rest == "" || digestSuffix.MatchString(rest))
 }
 
 // CacheDir is where extracted trees live: <user cache>/rota/skills, with

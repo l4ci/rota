@@ -109,7 +109,7 @@ func (h *coreHost) resolvePending(ctx context.Context, s string) (string, error)
 		if !rootFound {
 			return fmt.Errorf("Core pending cleanup lacks root process-tree evidence; evidence retained")
 		}
-		v := coreHandle{Endpoint: pending.Endpoint, Core: pending.Core, Address: t.Address, Token: pending.Token, Slot: pending.Slot, Cwd: pending.Cwd, Created: t.Created, PID: t.PID, PIDs: pids}
+		v := coreHandle{Endpoint: pending.Endpoint, Core: pending.Core, Address: t.Address, Token: pending.Token, Slot: pending.Slot, Cwd: pending.Cwd, Created: t.Created, PID: t.PID}
 		// An earlier reconciliation may have saved identity before its intent write
 		// failed. Preserve that original incarnation and its process evidence.
 		record, e := h.recordPath(v)

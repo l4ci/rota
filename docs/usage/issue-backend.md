@@ -38,9 +38,13 @@ The [label registry](../reference/labels.md) lists every label rota sets or read
 claim prefixes and review triggers. Configured names under `issues.labels.*` are respected.
 
 Issue label checks follow the issue tracker's matching rule: GitHub, Linear and It's a Plan
-ignore case; GitLab and Jira match exactly. This also applies to workflow labels, machine
-pins, review triggers and the gate's `partial-slice` check. When PRs and issues live on
-different services, the issue tracker supplies the rule. Labels keep their original spelling.
+ignore case; GitLab and Jira match exactly. This also applies to registry definitions in
+sync and doctor, workflow labels, machine pins, review triggers and the gate's `partial-slice`
+check. When PRs and issues live on different services, the issue tracker supplies the rule.
+Labels keep their original spelling.
+
+On GitHub, adding `ready` reuses an existing `Ready` label even when
+`issues.autoCreateLabel` is off. Adding it leaves its description and color unchanged.
 
 Declare project labels with descriptions in `issues.labels.extra`:
 
@@ -109,7 +113,7 @@ How rota uses Linear:
 - **Hidden state.** Linear keeps no hidden text in Markdown and has no issue properties, so rota keeps its state in issue attachments titled `rota state`, with the body in the attachment's metadata (`{"v": 1, "body": ...}`; a missing `v` reads as 1). A marker comment (proof, design and plan notes, feedback, handoff) is posted without its markers and kept whole in the attachment at `https://rota.invalid/state/comment/<comment id>`; the fields block of an issue body is at `https://rota.invalid/state/fields`. Every marker comment therefore adds one visible `rota state` attachment to the issue. Do not remove them. Deleting such a comment in Linear's UI leaves its attachment behind (rota's own deletes remove both); the leftover is harmless and can be removed by hand. Linear documents no size limit on attachment metadata, so rota caps each at 64 KiB and refuses the write, before changing anything, above it.
 - **Claims.** A claim is a plain comment, `Claimed by <claim id>`. The earliest one wins by the time Linear recorded it (then by comment id), and a release deletes that claimer's comment.
 - **Status.** Close and reopen pick the team's workflow state by type, never by name: close moves the issue to a `completed` state, a not-planned close to a `canceled` one, and reopen to an `unstarted` state (else a `started` one).
-- **Labels.** Labels are workspace labels or the team's own, matched without case; a missing one is created on the team. Another team's label is never used.
+- **Labels.** Labels are workspace labels or the team's own, matched without case; a missing one is created on the team. Another team's label is never used. Removing labels skips names that do not exist and refreshes the label list at most once for the whole removal; a failed label read is returned as an error.
 - **Milestones.** None: Linear projects and cycles are not rota milestones, and the milestone verbs fail on a Linear source. `rota migrate issues` reports each milestone it skips.
 - **Closing PRs.** A PR counts as closing a Linear issue when its head branch or title names the identifier. rota does not rely on Linear's GitHub or GitLab integration: `rota worker gate` moves the issue to a completed state after the merge and comments with the PR, unless the issue is labelled `partial-slice`. A PR merged any other way leaves the issue open (unless the integration closes it): run `rota issues close ENG-42 --commit <sha>`.
 - **Rate limits and errors.** Linear answers some failures with HTTP 200 and a GraphQL `errors` list; rota reads those like HTTP errors (a rate limit is exit 6, a bad key or an unknown team is exit 5). Reads are retried on a 5xx, writes never are.
@@ -205,7 +209,7 @@ Each sub-repo's items stay on that sub-repo's own tracker; the provider is detec
 
 ## Rate limits
 
-Exit 5 means the tracker is unavailable; exit 6 means rate-limited. Both stop the run and report. On a primary rate limit `rota` waits 60 seconds and retries the call once, then stops with exit 6. A secondary rate limit stops at once, and other failures are not retried. There is no retry loop; wait, then re-run.
+Exit 5 means the tracker is unavailable; exit 6 means rate-limited. Both stop the run and report. On a primary rate limit `rota` waits 60 seconds and retries the call once, then stops with exit 6. A secondary rate limit stops at once. A read that times out or fails with the forge CLI's own context error retries once; this includes GitHub closing-reference and authorship queries, label listing and release lookup. Writes do not retry on timeout, since they may have landed. Other failures are not retried. If the tracker still fails, wait, then re-run.
 
 ## Migrating a file backlog
 

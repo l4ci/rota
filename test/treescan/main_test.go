@@ -243,6 +243,22 @@ func read(name string) { os.ReadFile(name) }
 	}
 }
 
+// #4476: a test that runs or reads a repository script depends on it.
+func TestScriptRunsAreScans(t *testing.T) {
+	root := t.TempDir()
+	writeSource(t, root, "scan_test.go", `package scan
+import ("os/exec"; "testing")
+func TestHelperScript(t *testing.T) { exec.Command("bash", "scripts/x.sh") }
+`)
+	inv, err := discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inv.Candidates["./TestHelperScript"] {
+		t.Error("a test running scripts/ escaped discovery")
+	}
+}
+
 func TestNewMarkedScanJoinsTierWithoutRegistryEdit(t *testing.T) {
 	root := t.TempDir()
 	writeSource(t, root, "scan_test.go", `package scan

@@ -255,6 +255,13 @@ Use this flag alone, without a body file
 or other dispatch flags. Definite Core rejections, including `invalid_params`,
 report not submitted and allow a normal retry without confirmation.
 
+A fresh Core send that fails while checking the terminal, program, screen or
+readiness also reports not submitted. A prior delivery receipt keeps its existing
+delivery classification. Orca reports not submitted for oversize briefs, invalid
+handles, missing saved branches, failed pre-send reads and input that is not ready.
+Dispatch keeps these recovery details when it exits with code 6.
+Failures after the native send begins keep their existing delivery classification.
+
 The orchestrator does not run that itself. To keep a round moving while the
 maintainer has not answered, give the issue to another slot:
 
@@ -432,6 +439,14 @@ A directory in an issue's `## Pointers` (`src/app/ui/`) matches every file below
 
 ## Assigning an issue
 
+`assign` applies the same holds as `candidates`, to the lead and every bundle member, and refuses
+as `not ready`: the `needs-human` and `on-hold` labels (`candidates` leaves such issues out),
+`needs-info`, and a deferred finding whose source PR is still open.
+
+`--accept-needs-human` overrides `needs-human`, `needs-info` and the open source PR for that one call.
+It leaves the labels as they are and does not release `on-hold`. To take a `needs-human` issue back
+for good, use `rota round transfer <issue> --to <slot>`, which also removes the label.
+
 ```sh
 rota round assign 59 --check-only             # readiness only; exit 1 when not ready
 rota round assign 59 --agent ben --settled-file settled.md --siblings 58,60,62 \
@@ -449,6 +464,11 @@ claims the item (`<agent>@<round>`), sets it in progress with a comment, cuts th
 branch `<agent>/<issue>-<slug>`, picks the account and dispatches a short signed brief: a
 pointer to the standing contract (`round.brief`, else `skills/references/worker-contract.md`), the
 issue to read and dispute, the item's `## Out of scope` section when it has one, the siblings and the settled answers from `--settled-file`.
+
+If tmux reports a missing socket while replacing a worker, rota refuses to start another
+session. The refusal names `TMUX_TMPDIR` and includes the socket path tmux tried. Check that
+the command uses the same `TMUX_TMPDIR` as the original server; a missing socket alone does
+not prove the old session stopped.
 
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
@@ -671,8 +691,9 @@ whether a watch is currently armed.
 
 With `rota hook install` the orchestrator is held to this. The Stop hook refuses to let a lease-holding
 orchestrator go idle while workers are active and no watch is running, and the prompt hook adds a
-one-line digest of the round (and a reminder when no watch is armed) to every message you send.
-Neither applies to a solo round, which has no panes to watch.
+one-line digest of the round to every message you send. It adds a reminder when no watch is armed
+and a slot or escalation needs one. A solo round has no panes to watch: the Stop hook does not hold
+it, and its digest appears only for a landing freeze or something waiting on you, without the reminder.
 
 ### Worker guard
 
@@ -812,6 +833,9 @@ Runs only under `autonomy.level: auto`; under `off` or `roundtrip` both verbs ex
    review list. Merge and assign-ahead check the same PR-head holds and train readiness.
    If the PR head cannot be read, the slot keeps its current issue and the tick reports
    the read failure in `needsYou`; it tries again on the next tick.
+   When assign-ahead is refused because of the item (not ready, claimed, an unknown model or harness
+   label, a `best-of:2` issue without two free slots), it offers the next ready item to the same slot.
+   A refusal about the slot, its account or the batch is not retried.
    A refused assign leaves the slot a plain merge target; a PR the queue does not
    hold after the assign is dropped from the tick and shows in `needsYou` as kind `assign-ahead`. Review items
    minted in the same tick go first, and count against the same cap. While every account is cooling
@@ -1429,7 +1453,8 @@ in `<!-- rota:handoff <slot>@<round> -->`.
 - **transfer to a slot** checks the pushed branch out in the receiver's worktree and
   dispatches it with a brief that names the handoff; the in-progress label stays on. **To
   `human`** labels the issue `needs-human` (`issues.labels.needsHuman`), claims nothing and
-  dispatches nothing; `candidates` skips it until the human clears the label.
+  dispatches nothing; `candidates` skips it and `assign` refuses it until the human clears the label.
+  `transfer <issue> --to <slot>` takes it back and removes the label.
 - **reclaim** works on a slot that is `dead` or `stalled` (no commit, edit or state change for
   `round.stallMinutes`, default 30, `0` is off). A healthy slot needs `--force`; a live pane is
   killed first, and with no host to ask it is refused as `live agent`. It does not reassign.

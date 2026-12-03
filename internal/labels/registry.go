@@ -3,6 +3,7 @@
 package labels
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -93,7 +94,7 @@ func definitions() []definition {
 		fixed(Released, "Work shipped in a release.", "0e8a16", "state", "issues.labels.released", "release", "backlog; release", "retained"),
 		fixed(NotPlanned, "Closed without a planned implementation.", "cfd3d7", "state", "issues.labels.notPlanned", "item complete; tracker close", "backlog; tracker close reason", "reopen or next state"),
 		fixed(Blocked, "Work is blocked and remains open.", "b60205", "state", "issues.labels.blocked", "item complete --reason blocked", "backlog", "next state"),
-		fixed(NeedsHuman, "Work is handed to the maintainer.", "b60205", "state", "issues.labels.needsHuman", "round transfer --to human", "round candidates", "return to worker queue"),
+		fixed(NeedsHuman, "Work is handed to the maintainer.", "b60205", "state", "issues.labels.needsHuman", "round transfer --to human", "round candidates; round assign", "return to worker queue"),
 		fixed(OnHold, "Valid work waiting until a person releases the hold.", "d4c5f9", "state", "issues.labels.onHold", "maintainer; capture", "round candidates; round assign; backlog; /rota-work", "person removes label"),
 		fixed(MilestoneTracker, "Tracking issue for a rota milestone.", "0052cc", "milestone", "issues.labels.milestoneTracker", "milestone create", "milestone lookup; backlog filtering", "retained"),
 		fixed(TypeBug, "A defect to fix.", "d73a4a", "type", "issues.labels.types.bug", "item create; migrate", "backlog type", "type change"),
@@ -111,7 +112,7 @@ func definitions() []definition {
 		family(ReviewPrefix, "Cross-harness review routing or explicit opt-out.", "5319e7", "review", "", "maintainer", "review depth; merge gate", "explicit routing change", append(HarnessNames(), "none")...),
 		fixed(PartialSlice, "A PR may land one slice without closing this issue.", "fbca04", "round", "", "maintainer", "merge gate closing check", "final slice or explicit removal"),
 		fixed(Refactor, "Architecture review or refactoring work.", "c5def5", "round", "", "round architecture; maintainer", "round architecture candidates", "retained"),
-		fixed(NeedsInfo, "More information is needed before dispatch.", "fbca04", "round", "", "maintainer", "round candidates", "information supplied"),
+		fixed(NeedsInfo, "More information is needed before dispatch.", "fbca04", "round", "", "maintainer", "round candidates; round assign", "information supplied"),
 		fixed(BestOfTwo, "Two independent attempts compete for one issue.", "fbca04", "round", "", "maintainer", "round assign; best-of merge gate", "explicit removal"),
 		fixed(RiskHigh, "Require a cross-harness review for high-risk work.", "b60205", "review", "", "maintainer", "review.crossLabels", "explicit removal"),
 	}
@@ -164,16 +165,38 @@ func Resolve(get func(string) string) []Entry {
 	return out
 }
 
-// Find returns the exact definition first, then an open-prefix definition
+// NameMatcher supplies the caller's label-name and namespace matching rule.
+// A nil matcher selects exact matching for local registry lookups.
+type NameMatcher interface {
+	HasLabel([]string, string) bool
+	CutPrefix(string, string) (string, bool)
+}
+
+type exactNames struct{}
+
+func (exactNames) HasLabel(names []string, want string) bool { return slices.Contains(names, want) }
+func (exactNames) CutPrefix(name, prefix string) (string, bool) {
+	return strings.CutPrefix(name, prefix)
+}
+
+func nameMatcher(m NameMatcher) NameMatcher {
+	if m == nil {
+		return exactNames{}
+	}
+	return m
+}
+
+// Find returns a fixed definition first, then an open-prefix definition
 // with the actual name substituted. Empty prefix suffixes are not labels.
-func Find(entries []Entry, name string) (Label, bool) {
+func Find(entries []Entry, name string, matcher NameMatcher) (Label, bool) {
+	matcher = nameMatcher(matcher)
 	for _, e := range entries {
-		if !e.Prefix && e.Name == name {
+		if !e.Prefix && matcher.HasLabel([]string{e.Name}, name) {
 			return e.Label, true
 		}
 	}
 	for _, e := range entries {
-		if e.Prefix && strings.HasPrefix(name, e.Name) && len(name) > len(e.Name) {
+		if suffix, ok := matcher.CutPrefix(name, e.Name); e.Prefix && ok && suffix != "" {
 			l := e.Label
 			l.Name = name
 			return l, true
@@ -183,7 +206,7 @@ func Find(entries []Entry, name string) (Label, bool) {
 }
 
 // Lookup resolves a single label, including existing open-prefix names.
-func Lookup(name string, get func(string) string) (Label, bool) { return Find(Resolve(get), name) }
+func Lookup(name string, get func(string) string) (Label, bool) { return Find(Resolve(get), name, nil) }
 
 // WithExtras adds declared project labels; exact registry definitions retain
 // ownership of their metadata. Names inside an open family may be declared.

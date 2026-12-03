@@ -5,6 +5,8 @@
 //   - Match: a glob over the whole path. path.Match segments, plus ** as a
 //     whole segment for any number of directories (knowledge path scopes, the
 //     change tier policy).
+//   - MatchLiteral: Match without the directory-marker reading (footprint
+//     overlap, which reads a trailing / itself).
 //   - MatchEntry: a configured entry that is equal to the file, a directory the
 //     file lies under, or a glob whose flavour the caller names: Recursive
 //     (review paths, scope-drift declarations, lens paths,
@@ -80,8 +82,19 @@ func MatchUnder(pattern, file string) bool {
 
 // Match reports whether file matches the glob pattern. A pattern with no slash
 // matches at the root only (*.md is README.md, not docs/a.md); a ** segment
-// matches zero or more directories.
+// matches zero or more directories. A trailing / is a directory marker and
+// acts like /**; without it a bare directory name remains an exact path.
 func Match(pattern, file string) bool {
+	if strings.HasSuffix(pattern, "/") {
+		pattern += "**"
+	}
+	return MatchLiteral(pattern, file)
+}
+
+// MatchLiteral is Match with no directory marker: a trailing / is an empty
+// last segment, which matches only a file that also ends in /. Footprint
+// overlap uses it, so a directory pointer never counts as a glob over files.
+func MatchLiteral(pattern, file string) bool {
 	return matchSegments(strings.Split(pattern, "/"), strings.Split(file, "/"))
 }
 
@@ -104,7 +117,8 @@ func matchSegments(pattern, file []string) bool {
 // separated segments, each a path.Match pattern, or ** as a whole segment for
 // any number of directories (leading, mid-path or trailing, as Match reads
 // it). No leading slash, no empty segment, no braces. One trailing / is the
-// directory marker (docs/) and is allowed, as MatchEntry trims it.
+// directory marker (docs/) and is allowed: Match reads it as /** and MatchEntry
+// trims it before prefix-matching.
 func Valid(glob string) error {
 	if strings.TrimSpace(glob) == "" {
 		return fmt.Errorf("glob must not be empty")

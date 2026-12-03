@@ -318,21 +318,29 @@ func (s *Set) Update(roots []Root, o Options) ([]RootResult, error) {
 		if !HasManifest(r.Path) {
 			continue
 		}
-		// Refuse a corrupt manifest whatever the mode: Update only refreshes
-		// what rota recorded, and a manifest it cannot read records nothing.
-		m, _, err := ReadManifest(r.Path)
+		var res RootResult
+		var found bool
+		err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
+			// An uninstall may have removed the manifest while we waited.
+			// Refuse corruption and preserve the mode from this locked read.
+			m, installed, err := ReadManifest(r.Path)
+			if err != nil || !installed {
+				return err
+			}
+			found = true
+			mode := o.Mode
+			if mode == "" {
+				mode = m.EffectiveMode()
+			}
+			res, err = s.installRootLocked(r, o, mode, m, true)
+			return err
+		})
 		if err != nil {
 			return out, fmt.Errorf("%s: %w", r.Path, err)
 		}
-		mode := o.Mode
-		if mode == "" {
-			mode = m.EffectiveMode()
+		if found {
+			out = append(out, res)
 		}
-		res, err := s.installRoot(r, o, mode)
-		if err != nil {
-			return out, fmt.Errorf("%s: %w", r.Path, err)
-		}
-		out = append(out, res)
 	}
 	return out, nil
 }
@@ -346,6 +354,20 @@ func (m Manifest) EffectiveMode() string {
 }
 
 func (full *Set) installRoot(r Root, o Options, mode string) (RootResult, error) {
+	var res RootResult
+	err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
+		// Install repairs a corrupt manifest: it reads as absent here, and
+		// the rewrite replaces it. Update and Uninstall refuse it instead.
+		old, hadManifest, _ := ReadManifest(r.Path)
+		var err error
+		res, err = full.installRootLocked(r, o, mode, old, hadManifest)
+		return err
+	})
+	return res, err
+}
+
+// installRootLocked plans and writes against a manifest read under the root lock.
+func (full *Set) installRootLocked(r Root, o Options, mode string, old Manifest, hadManifest bool) (RootResult, error) {
 	s := full
 	if mode == ModeStub {
 		var err error
@@ -354,19 +376,14 @@ func (full *Set) installRoot(r Root, o Options, mode string) (RootResult, error)
 		}
 	}
 	res := RootResult{Root: r, Version: o.Version, Digest: s.digest, Mode: mode}
-	err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
-		// Install repairs a corrupt manifest: it reads as absent here, and
-		// the rewrite replaces it. Update and Uninstall refuse it first.
-		old, hadManifest, _ := ReadManifest(r.Path)
-		if !hadManifest {
-			old = Manifest{Files: map[string]string{}}
-		}
-		plan, err := s.planRoot(r, o, old)
-		if err != nil {
-			return err
-		}
-		return s.applyPlan(r, o, mode, old, hadManifest, plan, &res)
-	})
+	if !hadManifest {
+		old = Manifest{Files: map[string]string{}}
+	}
+	plan, err := s.planRoot(r, o, old)
+	if err != nil {
+		return res, err
+	}
+	err = s.applyPlan(r, o, mode, old, hadManifest, plan, &res)
 	return res, err
 }
 
@@ -554,12 +571,12 @@ func Uninstall(roots []Root, o Options) ([]UninstallResult, error) {
 			out = append(out, res)
 			continue
 		}
-		res.Installed = true
 		err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
-			m, _, err := ReadManifest(r.Path)
-			if err != nil {
+			m, found, err := ReadManifest(r.Path)
+			if err != nil || !found {
 				return err
 			}
+			res.Installed = true
 			var paths []string
 			for p := range m.Files {
 				paths = append(paths, p)
@@ -610,6 +627,9 @@ type RootStatus struct {
 	Current   bool
 	Edited    []string
 	Missing   []string
+	// Unmanaged are wanted paths the manifest does not list and install would
+	// keep: a file of someone else's stands where rota's belongs.
+	Unmanaged []string
 	// Mode is the root's recorded install mode. For a stub root Current is
 	// judged against the stub digest and Changed names what differs: skills
 	// added, removed or whose stub changed, as "<skill> (<what>)".
@@ -621,10 +641,10 @@ type RootStatus struct {
 }
 
 // Damaged says the root is installed but out of step with the binary: another
-// digest, files missing or files edited. A stub root's Current already
+// digest, files missing, edited or unmanaged. A stub root's Current already
 // judges against the stub digest.
 func (r RootStatus) Damaged() bool {
-	return !r.Current || len(r.Edited) > 0 || len(r.Missing) > 0
+	return !r.Current || len(r.Edited) > 0 || len(r.Missing) > 0 || len(r.Unmanaged) > 0
 }
 
 // NeedsUpdate says `rota skills update` has work: some installed root is
@@ -668,7 +688,7 @@ func (s *Set) Status(roots []Root, unavailable []Unavailable, version string) (R
 		rep.StubDigest = stub.digest
 	}
 	for _, r := range roots {
-		st := RootStatus{Root: r, Edited: []string{}, Missing: []string{}}
+		st := RootStatus{Root: r, Edited: []string{}, Missing: []string{}, Unmanaged: []string{}}
 		if r.Plugin {
 			s.pluginStatus(&st)
 			rep.Roots = append(rep.Roots, st)
@@ -682,7 +702,7 @@ func (s *Set) Status(roots []Root, unavailable []Unavailable, version string) (R
 			st.Installed, st.Version, st.Digest, st.Mode = true, m.Version, m.Digest, m.EffectiveMode()
 			st.Current, st.Want = m.Digest == s.digest, s.digest
 			// want is the set install would write for this root's mode, so
-			// Status asks classify the same question planRoot does.
+			// Status reads the paths through the plan install runs.
 			want := s
 			if st.Mode == ModeStub {
 				if stubErr != nil {
@@ -692,27 +712,27 @@ func (s *Set) Status(roots []Root, unavailable []Unavailable, version string) (R
 				st.Changed = stubChanges(m.Files, stub)
 				want = stub
 			}
-			var paths []string
-			for p := range m.Files {
-				paths = append(paths, p)
+			plan, err := want.planRoot(r, Options{}, m)
+			if err != nil {
+				return rep, err
 			}
-			sort.Strings(paths)
-			for _, p := range paths {
-				ps := pathState{Recorded: m.Files[p], Managed: true}
-				if b, ok := want.files[p]; ok {
-					ps.Want, ps.Wanted = hashBytes(b), true
-				}
-				ps, err := readState(r.Path, p, ps, false)
-				if err != nil {
-					return rep, err
-				}
-				switch classify(ps).Action {
-				case actForget, actCreate:
-					st.Missing = append(st.Missing, p)
-				case actKeep:
-					st.Edited = append(st.Edited, p)
+			for _, sp := range plan.steps {
+				switch act := sp.dec.Action; {
+				case !sp.st.Managed:
+					// A path the manifest never listed matters only when
+					// install would leave someone else's file there.
+					if act == actKeep {
+						st.Unmanaged = append(st.Unmanaged, sp.path)
+					}
+				case act == actForget || act == actCreate:
+					st.Missing = append(st.Missing, sp.path)
+				case act == actKeep:
+					st.Edited = append(st.Edited, sp.path)
 				}
 			}
+			sort.Strings(st.Edited)
+			sort.Strings(st.Missing)
+			sort.Strings(st.Unmanaged)
 		}
 		rep.Roots = append(rep.Roots, st)
 	}

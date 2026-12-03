@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -332,22 +331,13 @@ func (f *a8Forge) OpenPRs(context.Context) ([]tracker.PR, error) {
 	return slices.Clone(f.prs), nil
 }
 
-var a8Closing = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)`)
-
 func (f *a8Forge) ClosesIssue(key tracker.IssueKey, c tracker.ClosingSource) bool {
 	n, ok := key.Number()
 	return ok && slices.Contains(f.ClosedNumbers(c.Body), n)
 }
 
 func (f *a8Forge) ClosedNumbers(body string) []int {
-	var out []int
-	for _, m := range a8Closing.FindAllStringSubmatch(body, -1) {
-		n, _ := strconv.Atoi(m[1])
-		if !slices.Contains(out, n) {
-			out = append(out, n)
-		}
-	}
-	return out
+	return tracker.GitHubClosedNumbers(body)
 }
 
 func (f *a8Forge) PRView(context.Context, int) (tracker.PRInfo, error) {

@@ -33,6 +33,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/l4ci/rota/internal/git"
@@ -70,6 +71,8 @@ type Candidate struct {
 	// Prunable marks a worktree candidate git lists as prunable (its
 	// directory is gone); doctor counts those through Find.
 	Prunable bool
+	// Size is the bytes under a tmp or systmp candidate, 0 for other kinds.
+	Size int64
 }
 
 // Failure is one deletion that did not happen.
@@ -119,6 +122,11 @@ type Input struct {
 	// lease may be live. Empty SkillCache finds none.
 	SkillCache     string
 	SkillCacheKeep string
+	// InstalledVersions reads the versions of the installed rota binaries,
+	// whose trees are never listed: the running binary may be another build.
+	// Nil or an error holds every other tree. It is read afresh before each
+	// removal.
+	InstalledVersions func(context.Context) ([]string, error)
 	// TempRoot is the project temp root; each direct child but .gitignore is a
 	// candidate. Empty finds none.
 	TempRoot string
@@ -241,10 +249,26 @@ func (s *state) orphanExtract(name string) bool {
 	return time.Since(fi.ModTime()) > extractMaxAge
 }
 
+// installedSkillCache says whether an installed binary uses the tree called
+// name, and, when that cannot be told, why the tree is held.
+func installedSkillCache(name string, versions []string, err error) (used bool, held string) {
+	if err != nil {
+		return false, "cannot tell which trees installed rota binaries use: " + err.Error()
+	}
+	return slices.ContainsFunc(versions, func(v string) bool { return skills.CacheOfVersion(name, v) }), ""
+}
+
+func (s *state) installedVersions(ctx context.Context) ([]string, error) {
+	if s.in.InstalledVersions == nil {
+		return nil, fmt.Errorf("no reader for installed versions")
+	}
+	return s.in.InstalledVersions(ctx)
+}
+
 // findSkillCache lists the extracted skill trees of other rota versions and
 // the orphaned `.extract-*` dirs of killed extractions. The running version's
-// tree is never listed, and neither is a younger dot directory (an extraction
-// still running).
+// tree is never listed, nor is an installed binary's, nor a younger dot
+// directory (an extraction still running).
 func findSkillCache(ctx context.Context, s *state) ([]Candidate, error) {
 	if s.in.SkillCache == "" {
 		return nil, nil
@@ -256,11 +280,20 @@ func findSkillCache(ctx context.Context, s *state) ([]Candidate, error) {
 		}
 		return nil, nil
 	}
+	installed := sync.OnceValues(func() ([]string, error) { return s.installedVersions(ctx) })
 	var out []Candidate
 	for _, e := range ents {
 		switch {
 		case e.IsDir() && s.skillTree(e.Name()):
-			out = append(out, Candidate{ID: KindSkillCache + ":" + e.Name(), Kind: KindSkillCache, Name: e.Name(), Path: filepath.Join(s.in.SkillCache, e.Name()), Reason: "extracted skills of another rota version", Held: s.heldSkillCache(ctx)})
+			versions, err := installed()
+			used, held := installedSkillCache(e.Name(), versions, err)
+			if used {
+				continue
+			}
+			if lease := s.heldSkillCache(ctx); lease != "" {
+				held = lease
+			}
+			out = append(out, Candidate{ID: KindSkillCache + ":" + e.Name(), Kind: KindSkillCache, Name: e.Name(), Path: filepath.Join(s.in.SkillCache, e.Name()), Reason: "extracted skills of another rota version", Held: held})
 		case s.orphanExtract(e.Name()):
 			out = append(out, Candidate{ID: KindSkillCache + ":" + e.Name(), Kind: KindSkillCache, Name: e.Name(), Path: filepath.Join(s.in.SkillCache, e.Name()), Reason: "temp extract left by a killed `rota skills get`"})
 		}
@@ -656,6 +689,12 @@ func removeSkillCache(ctx context.Context, s *state, c Candidate) error {
 	}
 	if s.skillTree(c.Name) {
 		if held := s.heldSkillCache(ctx); held != "" {
+			return fmt.Errorf("%s is held: %s; left alone", c.Name, held)
+		}
+		versions, err := s.installedVersions(ctx)
+		if used, held := installedSkillCache(c.Name, versions, err); used {
+			return fmt.Errorf("an installed rota uses %s; left alone", c.Name)
+		} else if held != "" {
 			return fmt.Errorf("%s is held: %s; left alone", c.Name, held)
 		}
 	}

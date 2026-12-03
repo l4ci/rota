@@ -139,6 +139,9 @@ func TestIssuesComplete(t *testing.T) {
 	if !errors.Is(err, ErrProofMissing) || !errors.As(err, &ref) || ref.BlockedBy != "proof missing" {
 		t.Fatalf("no proof: %v", err)
 	}
+	if ref.Msg != "[T1] no proof recorded, pass --no-proof to override" {
+		t.Fatalf("no proof message: %q", ref.Msg)
+	}
 	wantCalls(t, tr, `get[1] comments[1]`)
 
 	tr.Calls = nil
@@ -204,12 +207,27 @@ func TestIssuesReopen(t *testing.T) {
 	}
 }
 
+func TestIssuesCompleteProofReadError(t *testing.T) {
+	b, tr := newIssues(t, `{}`, open(1))
+	want := errors.New("proof comments unavailable")
+	tr.Fail = map[string]error{"comments": want}
+	changed, err := b.Complete("1", CompleteInput{Commit: "abc", Reason: "done"})
+	if changed || !errors.Is(err, want) {
+		t.Fatalf("Complete = %v, %v; want unchanged, proof read error", changed, err)
+	}
+	if tr.Issues[0].State != "open" {
+		t.Fatal("proof read error closed the issue")
+	}
+}
+
 func TestIssuesReady(t *testing.T) {
-	crit := Issue{Key: tracker.NumKey(1), State: "open", Body: "## Acceptance\n- [ ] ok"}
+	crit := Issue{Key: tracker.NumKey(1), State: "open", Body: "## Acceptance\n"}
 	bare := open(2)
 	noted := open(3)
 	noted.Comments = []tracker.Comment{{ID: "1", Body: "<!-- rota:plan -->\nsteps"}}
-	b, tr := newIssues(t, `{}`, crit, bare, noted)
+	checkbox := Issue{Key: tracker.NumKey(4), State: "open", Body: "- [ ] works\n"}
+	numbered := Issue{Key: tracker.NumKey(5), State: "open", Body: "- [ ] AC-1: works\n"}
+	b, tr := newIssues(t, `{}`, crit, bare, noted, checkbox, numbered)
 	tr.Issues[2].Comments = noted.Comments
 	for _, c := range []struct {
 		ref   string
@@ -219,6 +237,8 @@ func TestIssuesReady(t *testing.T) {
 		{"1", true, `get[1] comments[1] comments[1]`},
 		{"2", false, `get[2] comments[2] comments[2]`},
 		{"3", true, `get[3] comments[3] comments[3]`},
+		{"4", true, `get[4] comments[4] comments[4]`},
+		{"5", true, `get[5] comments[5] comments[5]`},
 	} {
 		tr.Calls = nil
 		got, err := b.Ready(c.ref)
@@ -468,15 +488,6 @@ func TestIssueItemCarriesLabels(t *testing.T) {
 	}
 	if got := strings.Join(it.Labels, ","); got != "type:task,harness:codex,model:gpt-5.5-codex" {
 		t.Errorf("labels = %q", got)
-	}
-}
-
-// Numbered criteria stay criteria: readiness does not care about the ids.
-func TestHasCriteriaWithAcceptanceIDs(t *testing.T) {
-	for _, body := range []string{"## Acceptance\n\n- [ ] AC-1: works\n", "## Acceptance\n\n- [ ] works\n"} {
-		if !HasCriteria(body) {
-			t.Errorf("no criteria in %q", body)
-		}
 	}
 }
 

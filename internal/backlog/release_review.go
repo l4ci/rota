@@ -205,11 +205,11 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 		if len(unmet) > 0 {
 			return MergeResult{}, AcceptanceRefusal(id, unmet)
 		}
-		ok, err := hasProof(func() (int, error) { return b.proofCount(id) })
+		n, err := b.proofCount(id)
 		if err != nil {
 			return MergeResult{}, err
 		}
-		if !ok {
+		if n <= 0 {
 			unproven = append(unproven, id)
 		}
 	}

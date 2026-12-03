@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,8 +28,6 @@ type rrFake struct {
 
 const rrSHA = "0123456789abcdef0123456789abcdef01234567"
 
-var rrClosing = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)`)
-
 func (f *rrFake) rec(m string, a ...any) error {
 	f.Fake.Calls = append(f.Fake.Calls, trackertest.Call{Method: m, Args: append([]any{}, a...)})
 	return f.Fake.Fail[m]
@@ -49,14 +46,7 @@ func (f *rrFake) ClosesIssue(key tracker.IssueKey, c tracker.ClosingSource) bool
 }
 
 func (f *rrFake) ClosedNumbers(body string) []int {
-	var out []int
-	for _, m := range rrClosing.FindAllStringSubmatch(body, -1) {
-		n, _ := strconv.Atoi(m[1])
-		if !slices.Contains(out, n) {
-			out = append(out, n)
-		}
-	}
-	return out
+	return tracker.GitHubClosedNumbers(body)
 }
 
 // PRFiles is the merge-approval gate's file list; the parity scenarios never
@@ -480,6 +470,19 @@ func TestIssuesMergePR(t *testing.T) {
 	}
 	if slices.Contains(f.merged, "99") {
 		t.Fatal("PR 99 reached the merge")
+	}
+}
+
+func TestIssuesMergePRProofReadError(t *testing.T) {
+	b, f := rrOne(t)
+	want := errors.New("proof comments unavailable")
+	f.Fake.Fail = map[string]error{"comments": want}
+	res, err := b.MergePRGated(20, nil, nil, stubLander)
+	if !errors.Is(err, want) || res.SHA != "" || len(res.Unproven) != 0 {
+		t.Fatalf("merge = %+v, %v; want proof read error, no unproven items", res, err)
+	}
+	if len(f.merged) != 0 || rrIssue(f, 1).State != "open" {
+		t.Fatal("proof read error merged the PR or closed the issue")
 	}
 }
 

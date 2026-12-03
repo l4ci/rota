@@ -258,13 +258,12 @@ type RenameResult struct {
 	Changed bool
 }
 
-// selectBullet is the one title lookup RenameTopic's bullet mode and Remove
-// share: bulletfmt's title grammar and bulletfmt.ResolveTitle's case rule. A
+// selectBullet is the one title lookup hit, tier, rename and rm share:
+// bulletfmt's title grammar and bulletfmt.ResolveTitle's case rule. A
 // miss is ErrNotFound and a title two bullets share is ErrMultiMatch naming
 // every hit (both from bulletfmt.ResolveTitle), so the verbs cannot disagree
-// on what a title is. topic is the heading the bullets sit under, km the file,
-// for the messages.
-func selectBullet(body, title, topic, km string) (bulletfmt.Bullet, error) {
+// on what a title is. where is the caller's topic context for errors.
+func selectBullet(body, title, where string) (bulletfmt.Bullet, error) {
 	all := bulletfmt.Bullets(body)
 	titles := make([]string, len(all))
 	for i, b := range all {
@@ -272,28 +271,9 @@ func selectBullet(body, title, topic, km string) (bulletfmt.Bullet, error) {
 	}
 	i, err := bulletfmt.ResolveTitle(titles, title)
 	if err != nil {
-		return bulletfmt.Bullet{}, fmt.Errorf("%w (under '## %s' in %s)", err, topic, km)
+		return bulletfmt.Bullet{}, fmt.Errorf("%w (under %s)", err, where)
 	}
 	return all[i], nil
-}
-
-// storedTitle resolves a typed bullet title to the title the file stores, so a
-// case-variant reaches the sidecar record. A file or section it cannot read
-// leaves the typed title for renameLocked to report.
-func storedTitle(km, topic, title string) (string, error) {
-	content, err := ReadFile(km)
-	if err != nil {
-		return "", err
-	}
-	st, en, ok := section.Find(content, topic)
-	if !ok {
-		return title, nil
-	}
-	hit, err := selectBullet(content[st:en], title, topic, km)
-	if err != nil {
-		return "", err
-	}
-	return hit.Title, nil
 }
 
 // checkMoveTarget refuses a bullet move into a topic that already holds title.
@@ -319,6 +299,9 @@ func checkMoveTarget(km, topic, title string) error {
 // mode; "## to" must exist and hold no bullet of that title, else
 // ErrExists). from == to is a no-op.
 func (s Store) RenameTopic(scope, from, to, title string) (RenameResult, error) {
+	if strings.TrimSpace(to) == "" || strings.ContainsAny(to, "\r\n") {
+		return RenameResult{}, fmt.Errorf("%w: target topic must be one nonempty line", ErrInvalid)
+	}
 	mode := "topic"
 	if title != "" {
 		mode = "bullet"
@@ -336,40 +319,13 @@ func (s Store) RenameTopic(scope, from, to, title string) (RenameResult, error) 
 	}
 	var res RenameResult
 	err = lockFiles([]string{km}, func() (err error) {
-		// The sidecar is keyed by the stored title, not the typed one.
-		if mode == "bullet" {
-			if title, err = storedTitle(km, from, title); err != nil {
-				return err
-			}
-		}
-		// Before the preflight and the hit fold: a refusal writes nothing.
-		if mode == "bullet" {
-			if err := checkMoveTarget(km, to, title); err != nil {
-				return err
-			}
-		}
-		if err := s.preflightTier(scope, func(sc *Sidecar) error {
-			if title == "" {
-				_, err := sc.RekeyTopic(from, to)
-				return err
-			}
-			_, err := sc.Rekey(from, title, to)
-			return err
-		}); err != nil {
-			return err
-		}
-		// Buffered hits are keyed by the old names: fold them under the lock,
-		// right before the re-key, so none lands in the gap between the two.
-		if _, err := s.FoldHits(scope); err != nil {
-			return err
-		}
-		res, err = s.renameLocked(km, sidecar, from, to, title, mode)
+		res, err = s.renameLocked(scope, km, sidecar, from, to, title, mode)
 		return err
 	})
 	return res, err
 }
 
-func (s Store) renameLocked(km, sidecar, from, to, title, mode string) (RenameResult, error) {
+func (s Store) renameLocked(scope, km, sidecar, from, to, title, mode string) (RenameResult, error) {
 	content, err := ReadFile(km)
 	if err != nil {
 		return RenameResult{}, err
@@ -382,6 +338,35 @@ func (s Store) renameLocked(km, sidecar, from, to, title, mode string) (RenameRe
 		return RenameResult{}, notFound("source topic '%s' not found in %s", from, km)
 	}
 	dstStart, dstEnd, dstOK := section.Find(content, to)
+	srcBody := content[srcStart:srcEnd]
+	var hit bulletfmt.Bullet
+	if title != "" {
+		hit, err = selectBullet(srcBody, title, fmt.Sprintf("'## %s' in %s", from, km))
+		if err != nil {
+			return RenameResult{}, err
+		}
+		// The sidecar is keyed by the stored title, not the typed one.
+		title = hit.Title
+		// Before the preflight and the hit fold: a refusal writes nothing.
+		if err := checkMoveTarget(km, to, title); err != nil {
+			return RenameResult{}, err
+		}
+	}
+	if err := s.preflightTier(scope, func(sc *Sidecar) error {
+		if title == "" {
+			_, err := sc.RekeyTopic(from, to)
+			return err
+		}
+		_, err := sc.Rekey(from, title, to)
+		return err
+	}); err != nil {
+		return RenameResult{}, err
+	}
+	// Buffered hits are keyed by the old names: fold them under the lock,
+	// right before the re-key, so none lands in the gap between the two.
+	if _, err := s.FoldHits(scope); err != nil {
+		return RenameResult{}, err
+	}
 
 	rekey := func(fn func(*Sidecar) (bool, error)) error {
 		if !fileExists(sidecar) {
@@ -411,11 +396,6 @@ func (s Store) renameLocked(km, sidecar, from, to, title, mode string) (RenameRe
 
 	if !dstOK {
 		return RenameResult{}, notFound("target topic '%s' not found in %s — append `## %s` heading before moving bullets", to, km, to)
-	}
-	srcBody := content[srcStart:srcEnd]
-	hit, err := selectBullet(srcBody, title, from, km)
-	if err != nil {
-		return RenameResult{}, err
 	}
 	bStart := hit.Start
 	bEnd := bulletfmt.EndOffset(srcBody, bStart)
@@ -579,7 +559,7 @@ func (s Store) Remove(scope, topic, title string) (RemoveResult, error) {
 			return notFound("topic '%s' not found in %s", topic, km)
 		}
 		body := content[st:en]
-		hit, err := selectBullet(body, title, topic, km)
+		hit, err := selectBullet(body, title, fmt.Sprintf("'## %s' in %s", topic, km))
 		if err != nil {
 			return err
 		}
