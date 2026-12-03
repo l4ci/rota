@@ -217,6 +217,37 @@ func (e Env) claimBranchActivity(ctx context.Context, root string, key tracker.I
 	return last, nil
 }
 
+// reclaimLeavesRoom refuses a --reclaim-stale whose claim would still lose to
+// a live holder after the release: an open claim other than the stale one,
+// this assign's own, another stale one (by the test status uses) and, under
+// --take-over, the support machine's. Every assign needs all of the issue's
+// holder places (one, or two for best-of:2). It runs before the release, so
+// the refused assign leaves the stale claim open. Another stale claim does not
+// refuse: it is released only by its own approved --reclaim-stale.
+func (e Env) reclaimLeavesRoom(ctx context.Context, root string, be Board, key tracker.IssueKey, stale, mine string, takeOver bool) error {
+	st, err := statusOf(be, key.String())
+	if err != nil {
+		return blocked(blockedby.NotStale, "cannot verify the claims on %s: %v", key.Ref(), err)
+	}
+	if st == nil {
+		return nil
+	}
+	claims, warnings := e.StaleClaims(ctx, root, be, []tracker.IssueKey{key})
+	support := e.Round.Support
+	live := slices.DeleteFunc(slices.Clone(openClaimsOf(st)), func(c string) bool {
+		return c == stale || c == mine || (takeOver && support != "" && strings.HasPrefix(c, support+"-")) ||
+			slices.ContainsFunc(claims, func(s StaleClaim) bool { return s.Holder == c })
+	})
+	if len(live) == 0 {
+		return nil
+	}
+	why := ""
+	if len(warnings) > 0 {
+		why = " (" + strings.Join(warnings, "; ") + ")"
+	}
+	return blocked(blockedby.Claimed, "%s is claimed by %s: releasing stale claim %s would not free it%s", key.Ref(), strings.Join(live, ", "), stale, why)
+}
+
 // checkStaleClaim is repeated at the mutation boundary, after any time spent
 // obtaining approval or preparing the worker. It changes no remote state.
 func (e Env) checkStaleClaim(ctx context.Context, root string, be Board, key tracker.IssueKey, holder string) error {
@@ -224,8 +255,18 @@ func (e Env) checkStaleClaim(ctx context.Context, root string, be Board, key tra
 	if err != nil {
 		return blocked(blockedby.NotStale, "cannot verify claim %s on %s: %v", holder, key.Ref(), err)
 	}
-	if st == nil || st.Claim != holder {
-		return blocked(blockedby.NotStale, "claim %s is not the current holder of %s", holder, key.Ref())
+	// Judge the claim against every open claim, the set StaleClaims lists from:
+	// a stale later claim (a re-taken or shared issue) is not the earliest one.
+	var open []string
+	if st != nil {
+		open = openClaimsOf(st)
+	}
+	if !slices.Contains(open, holder) {
+		current := "none"
+		if len(open) > 0 {
+			current = strings.Join(open, ", ")
+		}
+		return blocked(blockedby.NotStale, "claim %s is not an open claim of %s (open claims: %s)", holder, key.Ref(), current)
 	}
 	claims, warnings := e.StaleClaims(ctx, root, be, []tracker.IssueKey{key})
 	for _, c := range claims {
