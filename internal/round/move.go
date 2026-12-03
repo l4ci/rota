@@ -1329,10 +1329,13 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 	}
 	steps = append(steps,
 		// Handing it to the human cleared the in-progress state and added the label:
-		// the receiver's claim puts the first back and the label goes.
-		step{name: "clear needs-human", skip: func() bool { return moved() || !run.fromHuman }, do: func() error {
-			if _, err := be.SetState(id, "in-progress"); err != nil {
-				return wrap(err)
+		// the receiver's claim puts the first back and the label goes. A label a
+		// slot-held issue still carries goes too: the receiver holds it (#4528).
+		step{name: "clear needs-human", skip: func() bool { return moved() || !run.fromHuman && !e.carriesNeedsHuman(be, *run.it) }, do: func() error {
+			if run.fromHuman {
+				if _, err := be.SetState(id, "in-progress"); err != nil {
+					return wrap(err)
+				}
 			}
 			return wrap(e.Forge.RemoveLabels(ctx, run.it.IssueKey(), []string{e.NeedsHuman}))
 		}},

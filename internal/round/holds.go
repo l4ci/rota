@@ -60,6 +60,12 @@ func (h holds) of(be backlog.Backend, it backlog.Item, open map[int]bool) []hold
 	return out
 }
 
+// carriesNeedsHuman says whether it carries the needs-human label on a round
+// with an issue tracker: a slot that takes it clears the label (#4528).
+func (e Env) carriesNeedsHuman(be backlog.Backend, it backlog.Item) bool {
+	return e.NeedsHuman != "" && e.forgeOn(be) && it.HasLabel(e.NeedsHuman)
+}
+
 // overridable says whether --accept-needs-human releases the hold named
 // check: every hold but on-hold, which only a person lifts.
 func (e Env) overridable(check string) bool {
