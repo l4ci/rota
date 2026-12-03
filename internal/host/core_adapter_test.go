@@ -46,6 +46,9 @@ func coreFixtureAt(t *testing.T, dir string) (Host, *coreFake) {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.slept++
+			if f.screenAfter != "" && f.slept >= f.screenAfterAt {
+				f.screen = f.screenAfter
+			}
 			if f.readyAfter > 0 && f.slept >= f.readyAfter {
 				f.status = "idle"
 			}
@@ -56,6 +59,8 @@ func coreFixtureAt(t *testing.T, dir string) (Host, *coreFake) {
 type coreFake struct {
 	readLines          []any // `lines` of each terminal.read, in order
 	mu                 sync.Mutex
+	screenAfter        string // the screen once Sleep has run screenAfterAt times
+	screenAfterAt      int
 	slept, readyAfter  int // Sleep calls so far; the one at which a starting session turns idle
 	screen, status     string
 	pid, turn          int

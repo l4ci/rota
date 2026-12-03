@@ -1898,3 +1898,27 @@ func holdGate(t *testing.T, root, holder string, fn func()) {
 		fn()
 	})
 }
+
+// A dispatch refused at stage dispatch (a dialog on a fresh pane) names the
+// plain re-run in its hint, and that re-run resumes the same claim.
+func TestAssignDispatchRefusalHintsAtPlainRerun(t *testing.T) {
+	f := newAssignFixture(t)
+	f.host.sendErr = host.ErrDialogOpen
+	_, err := f.assign("12", "ben", nil)
+	var we *exitcode.Error
+	if !errors.As(err, &we) || stageOf(t, err).Stage != "dispatch" {
+		t.Fatalf("want a dispatch-stage refusal: %v", err)
+	}
+	if want := "rota round assign 12 --agent ben"; !strings.Contains(we.Hint, want) {
+		t.Fatalf("hint %q must name %q", we.Hint, want)
+	}
+	first := f.be.claims["12"]
+	f.host.sendErr = nil
+	res, err := f.assign("12", "ben", nil)
+	if err != nil || !res.Dispatched {
+		t.Fatalf("plain re-run must resume: %v %+v", err, res)
+	}
+	if got := f.be.claims["12"]; got != first || len(f.be.more["12"]) != 0 {
+		t.Errorf("claim after re-run %q (more %v), want %q alone", got, f.be.more["12"], first)
+	}
+}

@@ -423,12 +423,17 @@ func (h *coreHost) spawnLocked(ctx context.Context, c *coreConn, parent coreTerm
 			}
 			return s, e
 		}
-		if e = coreReady(t); e == nil && t.Status.State != "working" {
+		blocked := errors.Is(coreReady(t), ErrDialogOpen)
+		if e = coreReady(t); (e == nil || blocked) && t.Status.State != "working" {
 			var r struct{ Text string }
 			if e = c.call("terminal.read", map[string]any{"terminal": v.Address, "lines": 0}, &r); e != nil {
 				return s, e
 			}
-			if e = h.guard(ctx, v, t, r.Text); e == nil {
+			// A blocked session that shows only a known startup notice is
+			// waiting for its prompt, not for an answer.
+			if blocked && !IsStartupNotice(r.Text) {
+				e = ErrDialogOpen
+			} else if e = h.guard(ctx, v, t, r.Text); e == nil {
 				if e = h.remember(v, t); e != nil {
 					return s, e
 				}
