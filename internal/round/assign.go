@@ -68,7 +68,10 @@ func (e *BlockedError) Error() string { return e.Msg }
 
 // AssignOpts are the flags of `rota round assign`, with the config read.
 type AssignOpts struct {
-	ReclaimStale   string // exact stale holder approved by the maintainer
+	ReclaimStale string // exact stale holder approved by the maintainer
+	// TakeOver is --take-over on main: after the maintainer's yes, assign
+	// releases the support machine's claims and removes its pin in the claim step.
+	TakeOver       bool
 	ID             string
 	Agent          string
 	SettledAnswers string   // settled answers, verbatim; "" for none
@@ -451,6 +454,12 @@ func (o AssignOpts) checkFlags(set roundcfg.Settings) (tier, reason string, err 
 	if o.Kind != "" && !harness.Valid(o.Kind) {
 		return "", "", usage("--kind must be one of %s", strings.Join(harness.Kinds(), ", "))
 	}
+	if o.TakeOver && set.Support == "" {
+		return "", "", blocked(blockedby.Config, "--take-over takes work back from the support machine, but round.support is empty")
+	}
+	if o.TakeOver && set.Role == roundcfg.RoleSupport {
+		return "", "", blocked(blockedby.Role, "--take-over runs on main: the support machine hands work back with rota round support return")
+	}
 	tier = o.Tier
 	if tier == "" {
 		tier = set.Tier
@@ -712,13 +721,20 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 		holders = 2
 	}
 	var reclaim func() error
-	if o.ReclaimStale != "" {
+	if o.ReclaimStale != "" || o.TakeOver {
 		reclaim = func() error {
-			if err := e.checkStaleClaim(ctx, root, be, it.IssueKey(), o.ReclaimStale); err != nil {
-				return err
+			if o.ReclaimStale != "" {
+				if err := e.checkStaleClaim(ctx, root, be, it.IssueKey(), o.ReclaimStale); err != nil {
+					return err
+				}
+				if _, err := be.Release(id, o.ReclaimStale); err != nil {
+					return err
+				}
 			}
-			_, err := be.Release(id, o.ReclaimStale)
-			return err
+			if o.TakeOver {
+				return e.releaseSupportClaims(be, id, claimID)
+			}
+			return nil
 		}
 	}
 	w := e.Worker
@@ -751,6 +767,10 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 	supportPull := e.Round.Role == roundcfg.RoleSupport && e.Round.Support != ""
 	if supportPull {
 		steps = slices.Insert(steps, afterClaim, e.supportPinStep(ctx, be, it))
+		afterClaim++
+	}
+	if o.TakeOver {
+		steps = slices.Insert(steps, afterClaim, e.takeOverPinStep(ctx, be, it))
 		afterClaim++
 	}
 

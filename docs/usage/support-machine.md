@@ -122,6 +122,17 @@ rota round assign 418 --agent dana --reclaim-stale mac-ben@3
 Assign rechecks the activity first. The old holder's PR is then refused `claim-lost` at the
 gate. See [stale claims on another machine](parallel-rounds.md#stale-claims-on-another-machine).
 
+To take an issue back while the support claim is still live, get the maintainer's yes and
+pass `--take-over`. One call releases the support claim, claims the issue for the main slot
+and removes the `machine:` pin:
+
+```sh
+rota round assign 418 --agent dana --take-over
+```
+
+Without the flag, assign refuses the pinned or claimed issue and names the flag. The flag
+does not override a pin to another machine or a claim held on main.
+
 ## Config
 
 | Key | Where | What it does |

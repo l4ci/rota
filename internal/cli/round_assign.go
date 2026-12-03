@@ -50,6 +50,7 @@ func roundAssign(fs *flag.FlagSet) RunFunc {
 	acceptCodex := fs.Bool("accept-codex-version", false, "deprecated and ignored: rota no longer checks the Codex version")
 	accept := fs.Bool("accept-overlap", false, "skip the file and scope overlap checks")
 	reclaimStale := fs.String("reclaim-stale", "", "reclaim this exact stale claim after maintainer approval")
+	takeOver := fs.Bool("take-over", false, "on main, after maintainer approval: release the support machine's claim and pin and take the issue")
 	acceptOpenPR := fs.Bool("accept-open-pr", false, "assign an issue an open PR already resolves, for a deliberate redo")
 	acceptCross := fs.Bool("accept-cross-milestone", false, "assign an issue that depends on, or shares a touch with, another active milestone")
 	acceptHuman := fs.Bool("accept-needs-human", false, "assign an item held as needs-human or needs-info, or a deferred finding whose source PR is open")
@@ -89,7 +90,7 @@ func roundAssign(fs *flag.FlagSet) RunFunc {
 		env := accountedRoundEnv(c, ctx, root)
 		res, err := env.Assign(ctx, root, be, round.AssignOpts{
 			ID: id, Agent: *agent, SettledAnswers: settledAnswers, DecisionTopics: pystr.SplitCSV(*decisionTopics), Siblings: pystr.SplitCSV(*siblings), Bundle: bundleArg(*bundle),
-			ReclaimStale: *reclaimStale, CheckOnly: *checkOnly, AcceptOverlap: *accept, AcceptOpenPR: *acceptOpenPR, AcceptCrossMilestone: *acceptCross, AcceptBatch: *acceptBatch,
+			ReclaimStale: *reclaimStale, TakeOver: *takeOver, CheckOnly: *checkOnly, AcceptOverlap: *accept, AcceptOpenPR: *acceptOpenPR, AcceptCrossMilestone: *acceptCross, AcceptBatch: *acceptBatch,
 			AcceptNeedsHuman: *acceptHuman,
 			Tier:             *tier, TierReason: *tierReason, Kind: *kind, Model: *model,
 		})

@@ -411,7 +411,7 @@ func TestOfferSupport(t *testing.T) {
 	}
 
 	f.be.claims["12"] = "mac-ben@1"
-	if _, err := f.env.OfferSupport(bg, f.root, f.be, []string{"13", "12"}, true); blockedBy(t, err) != blockedby.Claimed {
+	if _, err := f.env.OfferSupport(bg, f.root, f.be, []string{"13", "12"}, true); blockedBy(t, err) != blockedby.Claimed || !strings.Contains(err.Error(), "--take-over") {
 		t.Errorf("withdraw of an issue a support claim holds: %v", err)
 	}
 	if len(f.be.removed) != 0 {

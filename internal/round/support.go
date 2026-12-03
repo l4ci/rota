@@ -29,9 +29,94 @@ func (e Env) offSite(support, role, legacy string, it backlog.Item) string {
 	}
 	pins := roundcfg.PinsOf(it.Labels, it.CutLabelPrefix)
 	if len(pins) > 0 && !it.HasLabel(roundcfg.MachineLabel(roundcfg.MachineName(support, role))) {
-		return fmt.Sprintf("%s is pinned %s elsewhere: remove the pin to move it; on main, rota round support offer --withdraw %s takes a %s issue back", it.ID, strings.Join(pinLabels(pins), ", "), it.ID, roundcfg.MachineLabel(support))
+		return fmt.Sprintf("%s is pinned %s elsewhere: remove the pin to move it; on main, rota round support offer --withdraw %s takes a %s issue back, or after the maintainer's yes rota round assign %s --take-over takes it with its support claim", it.ID, strings.Join(pinLabels(pins), ", "), it.ID, roundcfg.MachineLabel(support), it.ID)
 	}
 	return ""
+}
+
+// supportPinnedOnly reports an issue that offSite refuses on main only for its
+// support pin, which --take-over removes. A pin to any other machine, or a
+// retired label, still refuses.
+func (e Env) supportPinnedOnly(it backlog.Item) bool {
+	set := e.Round
+	if set.Support == "" || set.Role == roundcfg.RoleSupport || legacySupportWarning(set.Support, set.LegacySupportLabel, it) != "" {
+		return false
+	}
+	pins := roundcfg.PinsOf(it.Labels, it.CutLabelPrefix)
+	return len(pins) > 0 && !slices.ContainsFunc(pins, func(p string) bool { return p != set.Support })
+}
+
+// supportClaims are the open claims the support machine holds on id, seen
+// from main; except is a holder another flag already releases. Support claim
+// ids carry the <round.support>- slot prefix.
+func (e Env) supportClaims(be Board, id, except string) []string {
+	set := e.Round
+	if set.Support == "" || set.Role == roundcfg.RoleSupport {
+		return nil
+	}
+	st, err := statusOf(be, id)
+	if err != nil || st == nil {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(openClaimsOf(st)), func(c string) bool {
+		return c == except || !strings.HasPrefix(c, set.Support+"-")
+	})
+}
+
+// releaseSupportClaims is --take-over's release, run in the claim step: it
+// rereads the claims, so one taken since the plan is released too, the way
+// --reclaim-stale releases its holder. Another holder than mine refuses first,
+// since the claim that follows would lose to it.
+func (e Env) releaseSupportClaims(be Board, id, mine string) error {
+	st, err := statusOf(be, id)
+	if err != nil {
+		return err
+	}
+	if st != nil {
+		prefix := e.Round.Support + "-"
+		if others := slices.DeleteFunc(slices.Clone(openClaimsOf(st)), func(c string) bool { return c == mine || strings.HasPrefix(c, prefix) }); len(others) > 0 {
+			return blocked(blockedby.Claimed, "%s is claimed on main (%s): --take-over takes only the support machine's claim", id, strings.Join(others, ", "))
+		}
+	}
+	for _, c := range e.supportClaims(be, id, "") {
+		if _, err := be.Release(id, c); err != nil {
+			return fmt.Errorf("support claim %s on %s not released: %w", c, tracker.RefOf(id), err)
+		}
+	}
+	return nil
+}
+
+// takeOverPinStep removes the support pin of a taken-over issue right after
+// its claim moved to main; its undo puts the pin back.
+func (e Env) takeOverPinStep(ctx context.Context, be Board, it *backlog.Item) step {
+	label := roundcfg.MachineLabel(e.Round.Support)
+	removed := false
+	return step{
+		name: "remove the support pin " + it.ID,
+		skip: func() bool { return !it.HasLabel(label) },
+		do: func() error {
+			if !e.forgeOn(be) {
+				return blocked(blockedby.Config, "removing the support pin needs an issue tracker with labels")
+			}
+			if err := e.Forge.RemoveLabels(ctx, it.IssueKey(), []string{label}); err != nil {
+				return err
+			}
+			// A best-of sibling plans from the same item: it must not find the pin.
+			it.Labels = slices.DeleteFunc(it.Labels, func(l string) bool { return l == label })
+			removed = true
+			return nil
+		},
+		undo: func() error {
+			if !removed {
+				return nil
+			}
+			it.Labels = append(it.Labels, label)
+			if err := e.Forge.AddLabels(ctx, it.IssueKey(), []string{label}, true); err != nil {
+				return fmt.Errorf("%s lost its support pin and claim: re-add %s by hand (rota issues label %s --add %s): %w", tracker.RefOf(it.ID), label, it.ID, label, err)
+			}
+			return nil
+		},
+	}
 }
 
 // supportPinStep makes pulled work visible to the existing pin-based queue,
@@ -124,7 +209,7 @@ func (e Env) OfferSupport(ctx context.Context, root string, be Board, ids []stri
 		case !withdraw && slices.ContainsFunc(claims, func(c string) bool { return !strings.HasPrefix(c, prefix) }):
 			return nil, blocked(blockedby.Claimed, "%s is claimed on main (%s): it stays with main", it.ID, strings.Join(claims, ", "))
 		case withdraw && slices.ContainsFunc(claims, func(c string) bool { return strings.HasPrefix(c, prefix) }):
-			return nil, blocked(blockedby.Claimed, "%s is claimed by the support machine (%s): it stays there until that claim is released", it.ID, strings.Join(claims, ", "))
+			return nil, blocked(blockedby.Claimed, "%s is claimed by the support machine (%s): it stays there until that claim is released, or after the maintainer's yes rota round assign %s --take-over takes it with its claim", it.ID, strings.Join(claims, ", "), it.ID)
 		}
 		items = append(items, it)
 	}
