@@ -45,6 +45,8 @@ func TestAccountEnv(t *testing.T) {
 		{claude{}, Account{Home: "/h"}, ""},
 		{codex{}, both, "CODEX_HOME=/home/w1"},
 		{codex{}, Account{ConfigDir: "/acct"}, ""},
+		{opencode{}, both, "OPENCODE_CONFIG_DIR=/home/w1"},
+		{opencode{}, Account{ConfigDir: "/acct"}, ""},
 	} {
 		if got := strings.Join(c.h.AccountEnv(c.a), " "); got != c.want {
 			t.Errorf("%s %+v: %q want %q", c.h.Kind(), c.a, got, c.want)

@@ -3,7 +3,6 @@ package harness
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -89,31 +88,10 @@ func (claude) Resume(launch string) (ResumeHit, error) {
 
 // ResumeFlag is Resume's scan of a claude command line.
 func ResumeFlag(cmd string) (string, error) {
-	toks, err := shlex.Split(cmd)
-	if err != nil {
-		return "", err
-	}
-	seen := false
-	for _, t := range toks {
-		switch {
-		case seen:
-			if t == "--continue" || t == "--resume" || strings.HasPrefix(t, "--continue=") ||
-				strings.HasPrefix(t, "--resume=") || shortResume.MatchString(t) {
-				return t, nil
-			}
-		case filepath.Base(t) == "claude":
-			seen = true
-		case strings.ContainsAny(t, " \t\n\r\f\v"):
-			hit, err := ResumeFlag(t)
-			if err != nil {
-				return "", err
-			}
-			if hit != "" {
-				return hit, nil
-			}
-		}
-	}
-	return "", nil
+	return scanLaunch(cmd, "claude", func(t string) bool {
+		return t == "--continue" || t == "--resume" || strings.HasPrefix(t, "--continue=") ||
+			strings.HasPrefix(t, "--resume=") || shortResume.MatchString(t)
+	})
 }
 
 func (claude) SoloRefusal() string { return "" }
@@ -126,10 +104,7 @@ func (claude) PromptAcknowledgement() PromptAcknowledgement { return PromptAckno
 
 // AccountEnv is the pane's CLAUDE_CONFIG_DIR.
 func (claude) AccountEnv(a Account) []string {
-	if a.ConfigDir == "" {
-		return nil
-	}
-	return []string{"CLAUDE_CONFIG_DIR=" + a.ConfigDir}
+	return accountEnv("CLAUDE_CONFIG_DIR", a.ConfigDir)
 }
 
 func (claude) AmbientAccount(getenv func(string) string) Account {
