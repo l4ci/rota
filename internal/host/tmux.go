@@ -338,7 +338,7 @@ func (t *tmux) Kill(ctx context.Context, slot, handle string) error {
 		pids = t.d.Tree(pid)
 	}
 	out, err := runKill(killSteps{
-		deps: &t.d, pids: pids, unverifiedBefore: before == presentUnknown,
+		deps: &t.d, procs: observeProcesses(t.d, pids), unverifiedBefore: before == presentUnknown,
 		close: func() error { t.tmux(ctx, "kill-window", "-t", tmuxTarget(handle)); return nil },
 		gone: func() presence {
 			_, p := probe()

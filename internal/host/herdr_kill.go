@@ -37,7 +37,7 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 	}
 	kind, target := "tab", handle
 	out, err := runKill(killSteps{
-		deps: &h.d, pids: pids, unverifiedBefore: evidenceUnknown,
+		deps: &h.d, procs: observeProcesses(h.d, pids), unverifiedBefore: evidenceUnknown,
 		close: func() error {
 			h.herdr(ctx, "agent", "prompt", name, "/exit")
 			// A handle naming a pane is one that shares its tab with panes rota does
