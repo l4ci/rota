@@ -196,6 +196,25 @@ func (b *bootDialogs) next(pane string) ([]string, dialogStep) {
 	return keys, dialogAnswer
 }
 
+// startupNotices are one-time banners a harness prints on a fresh session. They
+// take no input and carry no option row, but the session can report "blocked"
+// while one shows.
+var startupNotices = []string{"Auto now compacts near"}
+
+// IsStartupNotice reports a pane that shows a known one-time startup notice and
+// no dialog on its prompt line. An unknown screen is never a notice.
+func IsStartupNotice(pane string) bool {
+	if _, dialog := ReadDialog(pane); dialog {
+		return false
+	}
+	for _, n := range startupNotices {
+		if strings.Contains(pane, n) {
+			return true
+		}
+	}
+	return false
+}
+
 // DialogError is ErrDialogOpen with the dialog's first line, for the refusal message.
 type DialogError struct{ First string }
 

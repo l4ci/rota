@@ -423,9 +423,14 @@ func (e Env) assignOne(ctx context.Context, root string, be Board, o AssignOpts,
 	res.Changed = res.Changed || d.Changed
 	var se *StageError
 	var dispatchErr *exitcode.Error
+	// A dispatch that fails leaves the assignment resumable: the same command
+	// picks up the pending claim and receipt instead of starting a second one.
+	if errors.As(err, &se) && se.Stage == "dispatch" && errors.As(err, &dispatchErr) && dispatchErr.Hint == "" {
+		dispatchErr.Hint = fmt.Sprintf("the assignment is kept: re-run `rota round assign %s --agent %s` to resume it", run.id, run.agent)
+	}
 	if errors.As(err, &se) && se.Stage == "dispatch" && errors.As(err, &dispatchErr) && dispatchErr.Exit == exitcode.ExitRetry {
 		res.Changed = true
-		err = &exitcode.Error{Exit: exitcode.ExitUnavailable, Message: dispatchErr.Message,
+		err = &exitcode.Error{Exit: exitcode.ExitUnavailable, Message: dispatchErr.Message, Hint: dispatchErr.Hint,
 			Data: worker.BlockData{BlockedBy: blockedby.Dispatch, Changed: true}, Cause: err}
 	}
 	if err == nil && !run.resuming {
