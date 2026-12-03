@@ -107,7 +107,7 @@ func removeSysTmp(_ context.Context, s *state, c Candidate) error {
 	if !ok {
 		return fmt.Errorf("%s is gone", c.Name)
 	}
-	uses, usesErr := s.readUses()
+	uses, usesErr := s.removeUses(newest)
 	if h := s.heldTmp(path, newest, walkErr, uses, usesErr); h != "" {
 		return fmt.Errorf("%s: %s; left alone", c.Name, h)
 	}

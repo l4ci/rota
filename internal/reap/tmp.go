@@ -75,7 +75,7 @@ func tmpName(name string) bool {
 
 // heldTmp returns "" when nothing owns the entry at path, else why it is held.
 // Anything it cannot prove is held. uses and usesErr are one read of the
-// process table (findUses or readUses); walkErr is entryStat's, an unreadable part whose
+// process table (findUses or removeUses); walkErr is entryStat's, an unreadable part whose
 // mtime newest does not cover.
 func (s *state) heldTmp(path string, newest time.Time, walkErr error, uses []ProcUse, usesErr error) string {
 	if walkErr != nil {
@@ -119,21 +119,54 @@ func (s *state) heldTmp(path string, newest time.Time, walkErr error, uses []Pro
 	return ""
 }
 
-// usesRead is one read of the process table.
+// usesRead is one read of the process table, started at started and
+// returned at done.
 type usesRead struct {
-	uses []ProcUse
-	err  error
+	uses          []ProcUse
+	err           error
+	started, done time.Time
+}
+
+// clock is the time a read of the process table starts and ends at. A var
+// only so a test can make a read slow.
+var clock = time.Now
+
+// applyUsesMaxAge is how long the removers of one Apply share a read of the
+// process table. A var only so a test can force a fresh read per removal.
+var applyUsesMaxAge = 30 * time.Second
+
+// sharedUses reads the process table, or returns the read s already holds.
+func (s *state) sharedUses() *usesRead {
+	if s.table == nil {
+		s.progress("reading the process table")
+		started := clock()
+		uses, err := s.readUses()
+		s.table = &usesRead{uses, err, started, clock()}
+	}
+	return s.table
 }
 
 // findUses is the read every finder of one Find shares: without /proc a read
-// is a whole lsof run. Removers call readUses, never this.
+// is a whole lsof run. Removers call removeUses, never this.
 func (s *state) findUses() ([]ProcUse, error) {
-	if s.found == nil {
-		s.progress("reading the process table")
-		uses, err := s.readUses()
-		s.found = &usesRead{uses, err}
+	r := s.sharedUses()
+	return r.uses, r.err
+}
+
+// removeUses is the read a remover checks an entry against, its tree newest
+// at newest. Apply's removers share one read, so a large temp root costs one
+// lsof run, not one per entry (#4559). It reads afresh once the shared read
+// is older than applyUsesMaxAge, counted from when it returned so a read
+// slower than that still serves the next removal, and when the entry was
+// written at or after that read started: a process the read did not see may
+// own it. A failed read
+// is shared too, holding every entry until it is re-read.
+func (s *state) removeUses(newest time.Time) ([]ProcUse, error) {
+	if s.table != nil && (clock().Sub(s.table.done) > applyUsesMaxAge || !newest.Before(s.table.started)) {
+		s.table = nil
 	}
-	return s.found.uses, s.found.err
+	r := s.sharedUses()
+	return r.uses, r.err
 }
 
 func (s *state) progress(step string) {
@@ -223,7 +256,7 @@ func removeTmp(_ context.Context, s *state, c Candidate) error {
 	if !ok {
 		return fmt.Errorf("%s is gone", c.Name)
 	}
-	uses, usesErr := s.readUses()
+	uses, usesErr := s.removeUses(newest)
 	if h := s.heldTmp(path, newest, walkErr, uses, usesErr); h != "" {
 		return fmt.Errorf("%s: %s; left alone", c.Name, h)
 	}

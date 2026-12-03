@@ -135,11 +135,18 @@ type Input struct {
 	SystemTemp string
 	// ProcessUses lists the paths each live process uses (pidlive.ReadPathUses). Nil
 	// or an error holds every tmp candidate: nothing can prove no process uses
-	// it. Find reads it once; it is read afresh before each tmp removal.
+	// it. Find reads it once; Apply reads it once more after the listing and
+	// shares that read across removals within applyUsesMaxAge, re-reading for
+	// an entry written since the read.
 	ProcessUses func() ([]ProcUse, error)
-	// Progress is told each slow step before Find takes it. Nil says nothing.
+	// Progress is told each slow step before Find or Apply takes it, and every
+	// applyProgressEvery removals of Apply. Nil says nothing.
 	Progress func(step string)
 }
+
+// applyProgressEvery is how many removals Apply makes between progress lines,
+// so a long run on a large temp root shows it is alive. A var only for tests.
+var applyProgressEvery = 100
 
 // LeftoverAge is how long something a run left behind (a temp dir, a skill
 // extraction) must sit untouched before reap offers it and doctor calls it
@@ -184,8 +191,9 @@ type state struct {
 	checkedAt  map[string]string // the path of that worktree
 	live       *ownership
 	warnings   []string
-	// found is Find's one read of the process table (findUses); nil until read.
-	found *usesRead
+	// table is the shared read of the process table (findUses, removeUses);
+	// nil until read.
+	table *usesRead
 }
 
 // A finder names the kind it discovers so Find can select sources before
@@ -598,6 +606,12 @@ func Apply(ctx context.Context, in Input, cands []Candidate) Result {
 		}
 		return res
 	}
+	free := 0
+	for _, c := range cands {
+		if c.Held == "" {
+			free++
+		}
+	}
 	for _, c := range cands {
 		if c.Held != "" {
 			continue
@@ -606,6 +620,9 @@ func Apply(ctx context.Context, in Input, cands []Candidate) Result {
 			res.Failed = append(res.Failed, Failure{c.ID, err.Error()})
 		} else {
 			res.Reaped = append(res.Reaped, c.ID)
+			if n := len(res.Reaped); n%applyProgressEvery == 0 {
+				s.progress(fmt.Sprintf("removed %d of %d candidates", n, free))
+			}
 		}
 	}
 	res.Warnings = s.warnings
