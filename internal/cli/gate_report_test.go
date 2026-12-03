@@ -132,7 +132,8 @@ func TestGateReportTransportPreservesSuppliedContext(t *testing.T) {
 	type contextKey struct{}
 	for _, state := range []string{"live", "cancelled", "deadline exceeded"} {
 		t.Run(state, func(t *testing.T) {
-			deadline := time.Now().Add(time.Hour)
+			// The supplied deadline must win over the forge's two-minute cap.
+			deadline := time.Now().Add(time.Minute)
 			if state == "deadline exceeded" {
 				deadline = time.Now().Add(-time.Hour)
 			}
