@@ -286,15 +286,15 @@ func TestMergePR(t *testing.T) {
 }
 
 func TestVerdictCheck(t *testing.T) {
-	rec := verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Fail, Sha: "abc"}
+	rec := verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Fail, Sha: "abc1234"}
 	store := verdict.Store{Branches: map[string][]verdict.Record{"feat": {rec}}}
-	g := &fakeGit{out: map[string]string{"rev-parse --short feat": "abc"}}
+	g := &fakeGit{out: map[string]string{"rev-parse --short feat": "abc1234"}}
 	err := verdict.Check{Git: g, Store: store}.Block("feat")
 	var vb *verdict.BlockedError
 	if !errors.As(err, &vb) || vb.Stale {
 		t.Fatalf("err = %v", err)
 	}
-	g.out["rev-parse --short feat"] = "def"
+	g.out["rev-parse --short feat"] = "def5678"
 	if err = (verdict.Check{Git: g, Store: store}).Block("feat"); !errors.As(err, &vb) || !vb.Stale {
 		t.Errorf("stale: %v", err)
 	}

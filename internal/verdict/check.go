@@ -74,7 +74,6 @@ func (v Check) BlockAt(branch, head string) error {
 	if !ok && !hasReports {
 		return nil
 	}
-	explicit := head != ""
 	if head == "" {
 		head = v.Head(branch)
 	}
@@ -83,9 +82,5 @@ func (v Check) BlockAt(branch, head string) error {
 	if !ok {
 		return nil
 	}
-	stale := r.Sha != head
-	if explicit {
-		stale = !AtHead(r, head)
-	}
-	return &BlockedError{Branch: branch, Record: r, Stale: stale}
+	return &BlockedError{Branch: branch, Record: r, Stale: !AtHead(r, head)}
 }
