@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/shlex"
@@ -134,6 +135,11 @@ func (o *orca) Spawn(ctx context.Context, s SpawnOpts) (string, error) {
 	}
 	for waited := 0; waited < s.BootTimeout; waited += 2 {
 		p, e := o.ReadPane(ctx, s.Slot, h, 0)
+		if errors.Is(e, ErrPaneGone) {
+			// The terminal exited during boot: nothing will come up, so report
+			// the cause now instead of waiting out the boot timeout.
+			return h, fmt.Errorf("slot %q: Orca terminal exited during boot: %w", s.Slot, e)
+		}
 		if e == nil {
 			if dialog, ok := orcaDialog(p); ok {
 				return h, fmt.Errorf("%w; dismiss it in the Orca terminal, then re-run assign", &DialogError{First: dialog.First})
