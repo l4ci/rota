@@ -224,7 +224,7 @@ func FromConfig(cfg any) (Settings, error) {
 	}
 	seen := map[string]bool{}
 	for _, n := range s.Roster {
-		if err := CheckName("round.roster", n); err != nil {
+		if err := CheckName(config.RoundRosterKey, n); err != nil {
 			return s, err
 		}
 		if seen[n] {
@@ -703,7 +703,7 @@ func CheckMachineName(support, role string) error {
 	if support == RoleMain {
 		return fmt.Errorf("round.support: main is reserved for the main machine")
 	}
-	return CheckName("round.support", support)
+	return CheckName(config.RoundSupportKey, support)
 }
 
 // supportRoster applies round.support to the roster (#1598): the support
