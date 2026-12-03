@@ -41,6 +41,10 @@ type coreTerminal struct {
 	Reported                   bool
 	Status                     *coreStatus
 	Turn                       uint64
+
+	// Foreground is the program in front, with its own cwd; a shell can sit
+	// in one directory while its agent works in another.
+	Foreground *struct{ Cwd string }
 }
 type coreHandle struct {
 	Endpoint, Core, Address, Token, Slot, Cwd string
@@ -362,9 +366,9 @@ func (h *coreHost) Spawn(ctx context.Context, o SpawnOpts) (string, error) {
 		return "", e
 	}
 	defer c.Close()
-	space := parent.Labels["herdr.space"]
-	if space == "" || strings.Contains(space, "/") {
-		return "", fmt.Errorf("Core caller has no local herdr.space; open an app project terminal")
+	space, e := h.spawnSpace(ctx, c, parent, o.Cwd)
+	if e != nil {
+		return "", e
 	}
 	path, e := h.spawnIntentPath(h.d.Getenv(envCoreSocket), c.core, o.Slot, o.Cwd)
 	if e != nil {
@@ -374,11 +378,11 @@ func (h *coreHost) Spawn(ctx context.Context, o SpawnOpts) (string, error) {
 		return "", e
 	}
 	var handle string
-	e = h.d.FS.Locked(path, 30*time.Second, func() error { var err error; handle, err = h.spawnLocked(ctx, c, parent, o, path); return err })
+	e = h.d.FS.Locked(path, 30*time.Second, func() error { var err error; handle, err = h.spawnLocked(ctx, c, parent, space, o, path); return err })
 	return handle, e
 }
-func (h *coreHost) spawnLocked(ctx context.Context, c *coreConn, parent coreTerminal, o SpawnOpts, intentPath string) (result string, failure error) {
-	intent, t, e := h.spawnTerminal(ctx, c, parent, o, intentPath)
+func (h *coreHost) spawnLocked(ctx context.Context, c *coreConn, parent coreTerminal, space string, o SpawnOpts, intentPath string) (result string, failure error) {
+	intent, t, e := h.spawnTerminal(ctx, c, parent, space, o, intentPath)
 	if e != nil {
 		return h.pendingFor(intent), e
 	}

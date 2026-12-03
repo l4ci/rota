@@ -192,7 +192,11 @@ rota orchestrate
 ```
 
 Workers are independent Core terminals carrying the launching terminal's existing
-app space, without its tab label. The app adopts them into separate persistent
+app space, without its tab label. A herdr mobile terminal has no space: workers
+started from it join the one space that the project's live app terminals share
+(a terminal belongs to the project when its or its foreground program's working
+directory is inside the project). With no such space, or several, the assign is
+refused with exit 5; open an app terminal for the project. The app adopts them into separate persistent
 tabs. They survive orchestrator replacement, viewer closure and connection loss.
 Closing a worker's pane/tab explicitly ends its terminal. The app may enable Core
 `keep`, which replaces a lost program with a shell; this is not agent recovery.
