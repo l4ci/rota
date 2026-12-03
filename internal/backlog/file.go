@@ -138,21 +138,13 @@ func (f *File) List(includeClosed bool) ([]Item, error) {
 	if includeClosed {
 		// Oldest to newest, then reversed: the archive holds what left
 		// Completed earlier.
-		done := append(doneIDs(archive), doneIDs(sectionBody(md, "Completed"))...)
+		done := append(doneIDs(archive), doneIDs(section.Body(md, "Completed"))...)
 		slices.Reverse(done)
 		n := len(out)
 		add(done)
 		slices.SortStableFunc(out[n:], func(a, b Item) int { return strings.Compare(b.ClosedAt, a.ClosedAt) })
 	}
 	return out, nil
-}
-
-func sectionBody(content, name string) string {
-	s, e, ok := section.Find(content, name)
-	if !ok {
-		return ""
-	}
-	return content[s:e]
 }
 
 // doneIDs is the IDs of the done lines in text, in order.

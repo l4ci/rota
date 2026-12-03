@@ -27,7 +27,7 @@ type Workflow interface {
 // tracker: the status and the durable notes. Only the issue backends implement
 // it; the file backend keeps that state in BACKLOG.md, status.json and the
 // detail file, so it does not satisfy this interface and a caller goes through
-// ItemTrackerFor (Capabilities.ItemStatus).
+// ItemTrackerFor.
 type ItemTracker interface {
 	// Status is the read-back of the item.
 	Status(ref string) (*Status, error)

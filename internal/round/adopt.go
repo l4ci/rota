@@ -286,7 +286,7 @@ func (e Env) checkAdoptClaim(ctx context.Context, root string, be Board, branch,
 		events []tracker.ClaimEvent
 		have   bool
 	)
-	if hist, ok := backlog.Optional[backlog.ClaimHistorian](be, func(c backlog.Capabilities) bool { return c.ClaimHistory }); ok {
+	if hist, ok := backlog.Optional[backlog.ClaimHistorian](be); ok {
 		events, have, err = hist.ClaimEvents(key)
 	}
 	if !have {

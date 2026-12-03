@@ -14,40 +14,35 @@ import (
 	"github.com/l4ci/rota/internal/worker"
 )
 
-// noStatusBoard has a Status method but reports ItemStatus=false, like a
-// backend that cannot read the tracker: a caller that reads the capability
-// never calls Status, one that asserts ItemTracker would.
+// noStatusBoard exposes Status alone, without the durable note methods
+// needed to satisfy ItemTracker.
 type noStatusBoard struct {
-	*fakeRemote
+	backlog.Backend
 	statusCalls int
-}
-
-func (b *noStatusBoard) Capabilities() backlog.Capabilities {
-	return backlog.Capabilities{IssueIDs: true, ClaimWrites: true, Forge: true, SharedClaims: true}
 }
 
 func (b *noStatusBoard) Status(ref string) (*backlog.Status, error) {
 	b.statusCalls++
-	return b.fakeRemote.Status(ref)
+	return nil, nil
 }
 
-func TestTakenOutsideSkipsStatusWithoutItemStatus(t *testing.T) {
+func TestTakenOutsideSkipsStatusWithoutItemTracker(t *testing.T) {
 	root := newRepo(t, nil)
 	milestoneDoc(t, root, "M01", "active")
 	fr := &fakeRemote{}
 	fr.add("12", "claimed by comment", "M01", false, "")
 	fr.claims = map[string]string{"12": "mac-ben@1"}
-	be := &noStatusBoard{fakeRemote: fr}
+	be := &noStatusBoard{Backend: fr}
 	e := Env{Git: git.Exec, Forge: fr.asForge(), Label: "in-progress", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig})}
 	if _, err := e.Candidates(bg, root, be, CandidateOpts{Scope: roundcfg.ScopeOpen, Support: "mac", Role: roundcfg.RoleMain}); err != nil {
 		t.Fatal(err)
 	}
 	if be.statusCalls != 0 {
-		t.Errorf("Status called %d times on a backend without ItemStatus", be.statusCalls)
+		t.Errorf("Status called %d times on a backend without ItemTracker", be.statusCalls)
 	}
 }
 
-func TestSupportQueueMarksItemsUnknownWithoutItemStatus(t *testing.T) {
+func TestSupportQueueMarksItemsUnknownWithoutItemTracker(t *testing.T) {
 	fr := &fakeRemote{}
 	label := "machine:mac"
 	for _, id := range []string{"1", "2"} {
@@ -55,7 +50,7 @@ func TestSupportQueueMarksItemsUnknownWithoutItemStatus(t *testing.T) {
 		fr.items[id].Labels = []string{label}
 	}
 	fr.claims = map[string]string{"2": "mac-ben"}
-	be := &noStatusBoard{fakeRemote: fr}
+	be := &noStatusBoard{Backend: fr}
 	e := Env{SupportLabel: label, Worker: wk(worker.Env{Config: worker.NoConfig})}
 	got, err := e.SupportQueue(bg, be, "mac")
 	if err != nil {
@@ -77,12 +72,6 @@ func TestSupportQueueMarksItemsUnknownWithoutItemStatus(t *testing.T) {
 type historyBoard struct {
 	*fakeRemote
 	events []tracker.ClaimEvent
-}
-
-func (b *historyBoard) Capabilities() backlog.Capabilities {
-	c := b.fakeRemote.Capabilities()
-	c.ClaimHistory = true
-	return c
 }
 
 func (b *historyBoard) ClaimEvents(_ tracker.IssueKey) ([]tracker.ClaimEvent, bool, error) {
