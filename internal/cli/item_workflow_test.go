@@ -89,11 +89,15 @@ func TestItemStateClaimReleaseShow(t *testing.T) {
 		runOKWith(t, deps, root, ExitUsage, "item", "claim", "7", "--as", as)
 		runOKWith(t, deps, root, ExitUsage, "item", "release", "7", "--as", as)
 	}
-	if d = runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "nobody"); get(d, "changed") != false {
+	if d = runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "nobody"); get(d, "changed") != false ||
+		get(d, "reason") != "nobody holds no open claim on 7 and no orphaned claim label (open claims: alice)" {
 		t.Fatalf("stranger release: %v", d)
 	}
-	if d = runOKWith(t, deps, root, 0, "item", "release", "F7", "--as", "alice"); get(d, "changed") != true || get(d, "id") != "7" {
+	if d = runOKWith(t, deps, root, 0, "item", "release", "F7", "--as", "alice"); get(d, "changed") != true || get(d, "id") != "7" || get(d, "reason") != nil {
 		t.Fatalf("release: %v", d)
+	}
+	if d = runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "alice"); get(d, "reason") != "alice holds no open claim on 7 and no orphaned claim label (open claims: none)" {
+		t.Fatalf("repeat release: %v", d)
 	}
 }
 

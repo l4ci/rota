@@ -765,8 +765,9 @@ func (b *Issues) dropClaim(n tracker.IssueKey, claimID string, byHand bool) erro
 // Release posts the release marker (on a tracker.ClaimStore, drops its claim
 // record), removes its derived claim label when no other claim maps to it
 // (best effort) and drops the in-progress label when no
-// claim remains. It writes nothing and returns false when claimID holds no open
-// claim.
+// claim remains. When claimID holds no open claim but the issue still carries
+// its derived claim label and no open claim maps to that label, it removes the
+// orphaned label and returns true; otherwise it writes nothing and returns false.
 func (b *Issues) Release(ref, claimID string) (bool, error) { return b.release(ref, claimID, false) }
 
 // ReleaseByHand is Release for a person's own release: the comment also
@@ -789,21 +790,27 @@ func (b *Issues) release(ref, claimID string, byHand bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	label, ok := ClaimLabel(b.Cfg, claimID)
+	unshared := ok && tracker.HasLabel(b.Tracker, is.Labels, label) && !slices.ContainsFunc(held, func(other string) bool {
+		otherLabel, ok := ClaimLabel(b.Cfg, other)
+		return other != claimID && ok && otherLabel == label
+	})
 	if !slices.Contains(held, claimID) {
-		return false, nil
+		if !unshared {
+			return false, nil
+		}
+		// An orphaned label: the claim record is gone but its label stayed.
+		if err := tr.RemoveLabels(b.ctx(), is.Key, []string{label}); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
 	if err := b.dropClaim(is.Key, claimID, byHand); err != nil {
 		return false, err
 	}
-	if label, ok := ClaimLabel(b.Cfg, claimID); ok && tracker.HasLabel(b.Tracker, is.Labels, label) {
-		shared := slices.ContainsFunc(held, func(other string) bool {
-			otherLabel, ok := ClaimLabel(b.Cfg, other)
-			return other != claimID && ok && otherLabel == label
-		})
-		if !shared {
-			if err := tr.RemoveLabels(b.ctx(), is.Key, []string{label}); err != nil {
-				b.warn("release claim label for " + claimID + ": " + err.Error())
-			}
+	if unshared {
+		if err := tr.RemoveLabels(b.ctx(), is.Key, []string{label}); err != nil {
+			b.warn("release claim label for " + claimID + ": " + err.Error())
 		}
 	}
 	if len(held) == 1 {
