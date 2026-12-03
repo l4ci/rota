@@ -313,7 +313,7 @@ support claim through `Board.Release`, claims for the receiving slot, then remov
 support pin; undo puts the pin back and releases only the new claim. Without the flag a
 support pin refuses `blockedBy: site` and a support claim `blockedBy: claimed`, both naming
 the support claim holder and `--take-over`; `support offer --withdraw` of a support-claimed
-issue names it too. An undo that cannot put the pin back says to re-add it by hand. With it, a pin to another machine still refuses `site`
+issue releases that claim with the pin (#4565). An undo that cannot put the pin back says to re-add it by hand. With it, a pin to another machine still refuses `site`
 and a main claim `claimed`, before any support claim is released. The flag with
 `round.support` empty exits 4 `blockedBy: config`, on the support machine `blockedBy: role`.
 
@@ -548,7 +548,7 @@ note: the main machine's one step to turn the support orchestrator on (#1774). `
 rota round support offer <ID>… [--withdraw]
 repo: none
 data: {"ids": []string, "withdraw": bool, "changed": bool}
-exit: 4 with `blockedBy` `config` without `round.support` or a tracker, `role` on support, `site` when an offered issue is pinned only to another machine, or `claimed` when main holds an offer or support holds a withdrawal
+exit: 4 with `blockedBy` `config` without `round.support` or a tracker, `role` on support, `site` when an offered issue is pinned only to another machine, or `claimed` when main holds an offer or a withdrawal (a withdraw releases the support machine's own claims)
 old: none (#1598)
 note: main pins an issue to support by adding `machine:<round.support>`, or withdraws it by removing that pin. Offering is optional: support also claims unpinned work. All issues are validated before any labels move. A conflicting pin must be removed first. Newly offered issues receive the support-offer approval comment; repeated offers and withdrawals post no comment.
 

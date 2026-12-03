@@ -117,7 +117,7 @@ func roundSupportOffer(fs *flag.FlagSet) RunFunc {
 			}
 			ids = append(ids, id)
 		}
-		changed, err := env.OfferSupport(c.Context(), root, be, ids, *withdraw)
+		changed, released, err := env.OfferSupportReleased(c.Context(), root, be, ids, *withdraw)
 		if err != nil {
 			return moveFailure(err, len(changed) > 0)
 		}
@@ -132,6 +132,13 @@ func roundSupportOffer(fs *flag.FlagSet) RunFunc {
 		text := "nothing to change: every issue already is " + verb
 		if len(refs) > 0 {
 			text = fmt.Sprintf("%s %s", strings.Join(refs, ", "), verb)
+			if *withdraw {
+				if len(released) > 0 {
+					text += "; support claim released (" + strings.Join(released, ", ") + "), so a plain rota round assign is the next step"
+				} else {
+					text += "; no support claim was held, so a plain rota round assign is the next step"
+				}
+			}
 		}
 		return Result{Data: jsonx.Obj("ids", append([]string{}, changed...), "withdraw", *withdraw, "changed", len(changed) > 0), Text: text}, nil
 	}

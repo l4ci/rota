@@ -170,16 +170,23 @@ func pinLabels(names []string) []string {
 
 // OfferSupport pins ids to the support side, or with withdraw removes the
 // pin, and returns the ids it changed. Support can also pull unpinned work. Every id is checked before any label
-// moves: an issue a main slot or claim holds is not offered, and one a support
-// claim holds is not withdrawn (blockedby.Claimed). It needs round.support
+// moves: an issue a main slot or claim holds is not offered. A withdraw also
+// releases the support machine's claims on the issue. It needs round.support
 // (blockedby.Config) and a tracker.
 func (e Env) OfferSupport(ctx context.Context, root string, be Board, ids []string, withdraw bool) ([]string, error) {
+	changed, _, err := e.OfferSupportReleased(ctx, root, be, ids, withdraw)
+	return changed, err
+}
+
+// OfferSupportReleased is OfferSupport that also returns the support claims a
+// withdraw released, so the verb can say whether one was held.
+func (e Env) OfferSupportReleased(ctx context.Context, root string, be Board, ids []string, withdraw bool) ([]string, []string, error) {
 	support := e.Round.Support
 	if support == "" {
-		return nil, blocked(blockedby.Config, "round.support is empty: set it to the support machine's name first (rota config set round.support <name>)")
+		return nil, nil, blocked(blockedby.Config, "round.support is empty: set it to the support machine's name first (rota config set round.support <name>)")
 	}
 	if !e.forgeOn(be) {
-		return nil, blocked(blockedby.Config, "offering issues to the support machine needs an issue tracker with labels")
+		return nil, nil, blocked(blockedby.Config, "offering issues to the support machine needs an issue tracker with labels")
 	}
 	held := heldIDs(root)
 	prefix := support + "-"
@@ -187,33 +194,33 @@ func (e Env) OfferSupport(ctx context.Context, root string, be Board, ids []stri
 	for _, id := range ids {
 		it, err := be.Get(id)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if it.Closed {
-			return nil, fmt.Errorf("%w: %s is closed", backlog.ErrNotFound, id)
+			return nil, nil, fmt.Errorf("%w: %s is closed", backlog.ErrNotFound, id)
 		}
 		if pins := roundcfg.PinsOf(it.Labels, it.CutLabelPrefix); !withdraw && len(pins) > 0 && !it.HasLabel(roundcfg.MachineLabel(support)) {
-			return nil, blocked(blockedby.Site, "%s is pinned %s: remove that label before offering it to %s", it.ID, strings.Join(pinLabels(pins), ", "), roundcfg.MachineLabel(support))
+			return nil, nil, blocked(blockedby.Site, "%s is pinned %s: remove that label before offering it to %s", it.ID, strings.Join(pinLabels(pins), ", "), roundcfg.MachineLabel(support))
 		}
 		st, err := statusOf(be, it.ID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var claims []string
 		if st != nil {
-			claims = st.Claims
+			claims = openClaimsOf(st)
 		}
 		switch {
 		case !withdraw && held[worker.NormID(it.ID)]:
-			return nil, blocked(blockedby.Claimed, "%s is held by a slot of this round: it stays with main", it.ID)
+			return nil, nil, blocked(blockedby.Claimed, "%s is held by a slot of this round: it stays with main", it.ID)
 		case !withdraw && slices.ContainsFunc(claims, func(c string) bool { return !strings.HasPrefix(c, prefix) }):
-			return nil, blocked(blockedby.Claimed, "%s is claimed on main (%s): it stays with main", it.ID, strings.Join(claims, ", "))
-		case withdraw && slices.ContainsFunc(claims, func(c string) bool { return strings.HasPrefix(c, prefix) }):
-			return nil, blocked(blockedby.Claimed, "%s is claimed by the support machine (%s): it stays there until that claim is released, or after the maintainer's yes rota round assign %s --take-over takes it with its claim", it.ID, strings.Join(claims, ", "), it.ID)
+			return nil, nil, blocked(blockedby.Claimed, "%s is claimed on main (%s): it stays with main", it.ID, strings.Join(claims, ", "))
+		case withdraw && slices.ContainsFunc(claims, func(c string) bool { return !strings.HasPrefix(c, prefix) }):
+			return nil, nil, blocked(blockedby.Claimed, "%s is claimed on main (%s): a withdraw releases only the support machine's claims", it.ID, strings.Join(claims, ", "))
 		}
 		items = append(items, it)
 	}
-	var changed []string
+	var changed, released []string
 	for _, it := range items {
 		has := it.HasLabel(e.SupportLabel)
 		if has != withdraw {
@@ -221,22 +228,29 @@ func (e Env) OfferSupport(ctx context.Context, root string, be Board, ids []stri
 		}
 		var err error
 		if withdraw {
+			// The support claim goes with the pin: left open it would read as
+			// stale and block a plain assign (#4565).
+			held := e.supportClaims(be, it.ID, "")
+			if err := e.releaseSupportClaims(be, it.ID, ""); err != nil {
+				return changed, released, err
+			}
+			released = append(released, held...)
 			err = e.Forge.RemoveLabels(ctx, it.IssueKey(), []string{e.SupportLabel})
 		} else {
 			err = e.Forge.AddLabels(ctx, it.IssueKey(), []string{e.SupportLabel}, true)
 		}
 		if err != nil {
-			return changed, fmt.Errorf("%s: %w", tracker.RefOf(it.ID), err)
+			return changed, released, fmt.Errorf("%s: %w", tracker.RefOf(it.ID), err)
 		}
 		if !withdraw {
 			// The comment is the assignment approval the support PR cites.
 			if _, err := be.AddComment(it.ID, "feedback", marker.SupportOfferLine()+"\n"+fmt.Sprintf("Offered to the support machine %s by main.", support)); err != nil {
-				return changed, fmt.Errorf("%s: %w", tracker.RefOf(it.ID), err)
+				return changed, released, fmt.Errorf("%s: %w", tracker.RefOf(it.ID), err)
 			}
 		}
 		changed = append(changed, it.ID)
 	}
-	return changed, nil
+	return changed, released, nil
 }
 
 // freshBase is the support side's start point (#1598 AC-9): it fetches
