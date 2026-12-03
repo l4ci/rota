@@ -246,3 +246,38 @@ func (s Store) ClearContradiction(topic, title string) (int, error) {
 func (s Store) saveQueue(doc *jsonx.Object) error {
 	return writeJSON(s.queuePath(), doc)
 }
+
+// rekeyContradictions keeps pending concerns with an identity edit. The caller
+// holds the markdown lock; take the queue lock before reading and keep it through
+// the edit and rewrite so an append or selective clear cannot be overwritten.
+// An empty fromTitle selects the whole topic; an empty toTitle keeps each title.
+func (s Store) rekeyContradictions(fromTopic, fromTitle, toTopic, toTitle string, edit func() error) error {
+	return fsio.Locked(s.queuePath(), fsio.LockTimeout, func() error {
+		doc, pending, err := s.loadQueue()
+		if err != nil {
+			return err
+		}
+		if err := edit(); err != nil {
+			return err
+		}
+		changed := false
+		for _, p := range pending {
+			o, ok := p.(*jsonx.Object)
+			if !ok || entryString(o, "topic") != fromTopic {
+				continue
+			}
+			if fromTitle != "" && contraKey(fromTopic, entryString(o, "title")) != contraKey(fromTopic, fromTitle) {
+				continue
+			}
+			o.Set("topic", toTopic)
+			if toTitle != "" {
+				o.Set("title", toTitle)
+			}
+			changed = true
+		}
+		if !changed {
+			return nil
+		}
+		return s.saveQueue(doc)
+	})
+}
