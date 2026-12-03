@@ -475,7 +475,7 @@ func addMigrate(all *[]dsc) {
 	dboth(all, m("map/prepopulated-apply", mfx(map[string]string{".rota/issue-map.json": preMap}), dseed78, mig(0, "--apply")))
 	dboth(all, m("map/array-is-corrupt", mfx(map[string]string{".rota/issue-map.json": "[]\n"}), dseed,
 		mig(70, "--apply"))) // divergence 4
-	dboth(all, m("map/unparseable-restarts", mfx(map[string]string{".rota/issue-map.json": "{not json"}), dseed, mig(0, "--apply")))
+	dboth(all, m("map/unparseable-is-refused", mfx(map[string]string{".rota/issue-map.json": "{not json"}), dseed, mig(70, "--apply")))
 	dboth(all, m("map/empty-object", mfx(map[string]string{".rota/issue-map.json": "{}\n"}), dseed, mig(0)))
 	dboth(all, m("map/foreign-keys-kept", mfx(map[string]string{".rota/issue-map.json": `{"X9": {"id": "X9", "number": 1, "url": "u", "done": []}}`}), dseed, mig(0, "--apply")))
 	fullMap := `{

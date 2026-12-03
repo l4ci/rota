@@ -157,6 +157,11 @@ func Run(o Options) (*Result, error) {
 	m.res.Total = len(m.items)
 	m.imap = jsonx.NewObject()
 	if _, statErr := os.Stat(m.mapRel); statErr == nil {
+		// a file that does not parse is refused, not replaced: its rows hold
+		// the old-ID to issue mapping
+		if err := fsio.CheckJSONStrictBlank(m.mapRel); err != nil {
+			return m.res, err
+		}
 		switch v := fsio.LoadJSON(m.mapRel, jsonx.NewObject()).(type) {
 		case *jsonx.Object:
 			m.imap = v

@@ -351,8 +351,9 @@ func frozenEnvAt(now time.Time, env []string) []string {
 }
 
 var (
-	stampRe   = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)?`)
-	compactRe = regexp.MustCompile(`\b\d{8}T\d{6}\b`)
+	stampRe    = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)?`)
+	compactRe  = regexp.MustCompile(`\b\d{8}T\d{6}\b`)
+	tildeTmpRe = regexp.MustCompile(`~/tmp/[^/"\s]+`)
 )
 
 // normFrozen makes one run's output independent of when and where it ran:
@@ -369,6 +370,9 @@ func normFrozen(s string) string {
 		})
 		s = strings.ReplaceAll(s, harnessTmp, "<TMP>")
 	}
+	// A bug report abbreviates the home dir to ~ before this runs, so its temp
+	// root (named after the test, plus a random suffix) needs its own pass.
+	s = tildeTmpRe.ReplaceAllString(s, "<TP>")
 	if realUTC != startDay {
 		s = strings.ReplaceAll(s, realUTC, startDay)
 	}
