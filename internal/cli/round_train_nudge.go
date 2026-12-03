@@ -111,8 +111,8 @@ func (n trainNudge) trainLine() string {
 		}
 		return fmt.Sprintf("nudge\ttrain\t%s %s %s on %s (%s)%s%s\t%s", count, noun, verb, dash(n.Base), strings.Join(prHashes(n.PRs), " "), reason, n.blockedNote(), command)
 	}
-	return fmt.Sprintf("nudge\ttrain\t%d reviewed PRs wait on %s (%s)%s%s\t%s",
-		len(n.PRs), dash(n.Base), strings.Join(prHashes(n.PRs), " "), reason, n.blockedNote(), command)
+	return fmt.Sprintf("nudge\ttrain\t%d reviewed PRs wait on %s (%s)%s\t%s",
+		len(n.PRs), dash(n.Base), strings.Join(prHashes(n.PRs), " "), n.blockedNote(), command)
 }
 
 // blockedNote lists the order-blocked PRs and the landable PRs each conflicts with.

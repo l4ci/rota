@@ -1,30 +1,17 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/l4ci/rota/internal/escalation"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/tracker"
 )
-
-// escalationEnv is the seam tests replace to inject a clock and a fake host.
-// The forge goes through trackerOptions like every other verb, so a test
-// swaps the executor there.
-func escalationForge(c *Ctx) func(ctx context.Context, root string) (escalation.Forge, error) {
-	return func(ctx context.Context, root string) (escalation.Forge, error) {
-		cfg := c.deps().Config(root)
-		return c.deps().forgeAndIssues(ctx, cfg, root, uncachedReads(
-			"delivery reconciliation must see comments accepted since an earlier read, including within a single watch pass"))
-	}
-}
 
 // fromEscalation maps an escalation.Error onto the exit table, keeping the
 // failure data for exit 1 and 4.
@@ -100,14 +87,11 @@ func roundEscalateSend(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		env := c.deps().escalationEnv()
-		if env.Forge == nil {
-			env.Forge = escalationForge(c)
-		}
 		identity := invocationReceipt(c.Context())
 		res, err := escalation.Send(c.Context(), env, root, escalation.SendOpts{
 			RequestID: identity.ID, Fingerprint: identity.Fingerprint,
 			Number: n, Key: key, PR: *pr, Slot: *slot, Title: strings.TrimSpace(*title), Body: string(raw),
-			Timeout: time.Duration(*timeout * float64(time.Second)),
+			Timeout: secs(*timeout),
 			Choice:  escalation.Choice{Options: trimmed(options), Recommend: *recommend, Cost: strings.TrimSpace(*cost)}.RecommendedFirst(),
 		})
 		for _, w := range res.Warnings {
@@ -133,9 +117,6 @@ func roundEscalateCheck(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		env := c.deps().escalationEnv()
-		if env.Forge == nil {
-			env.Forge = escalationForge(c)
-		}
 		res, err := escalation.Check(c.Context(), env, root, args)
 		for _, w := range res.Warnings {
 			c.Warn("%s", w)
