@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/l4ci/rota/internal/repos"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -190,7 +190,7 @@ func (e Env) resolveAdoptRef(ctx context.Context, root, ref string) (branch, wt 
 	type entry struct{ path, branch string }
 	var all []entry
 	for _, w := range git.ParseWorktrees(res.Stdout) {
-		all = append(all, entry{path: realPath(w.Path), branch: w.Branch})
+		all = append(all, entry{path: repos.Realpath(w.Path), branch: w.Branch})
 	}
 	isBranch := func() bool {
 		r, _ := e.Git(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+ref)
@@ -208,7 +208,7 @@ func (e Env) resolveAdoptRef(ctx context.Context, root, ref string) (branch, wt 
 	// all[0] is the main checkout: a project root is not adoptable work.
 	adoptable := all[min(1, len(all)):]
 	if asPath {
-		abs := realPath(ref)
+		abs := repos.Realpath(ref)
 		for _, w := range adoptable {
 			if w.path != abs {
 				continue
@@ -238,16 +238,6 @@ func (e Env) adoptable(branch, wt string) (string, string, error) {
 		return "", "", usage("%s is the base or a parked branch: adopt a work branch", branch)
 	}
 	return branch, wt, nil
-}
-
-func realPath(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		p = r
-	}
-	if a, err := filepath.Abs(p); err == nil {
-		return a
-	}
-	return p
 }
 
 // checkAdoptClaim protects reclaimed work without inferring ownership from a

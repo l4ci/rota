@@ -21,8 +21,12 @@ type Repo struct {
 
 // Load returns root's registered sub-repos in file order. A missing or
 // unreadable registry is empty.
-func Load(root string) []Repo {
-	reg, ok := fsio.LoadJSON(rotatree.Repos(root), nil).(*jsonx.Object)
+func Load(root string) []Repo { return LoadFile(rotatree.Repos(root), root) }
+
+// LoadFile is Load for a registry file outside root's own state folder (a
+// legacy one); relative entry paths still join root.
+func LoadFile(file, root string) []Repo {
+	reg, ok := fsio.LoadJSON(file, nil).(*jsonx.Object)
 	if !ok {
 		return nil
 	}
