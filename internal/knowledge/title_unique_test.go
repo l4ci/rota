@@ -15,11 +15,16 @@ func TestRetitleAndMoveRefuseATakenTitle(t *testing.T) {
 		"replace other case": func(s Store) error { _, err := s.Replace("", "A", "**One**", "**tWO**"); return err },
 		"replace untitled":   func(s Store) error { _, err := s.Replace("", "A", "plain", "**Two**"); return err },
 		"move":               func(s Store) error { _, err := s.RenameTopic("", "A", "B", "one"); return err },
+		"rename topic":       func(s Store) error { _, err := s.RenameTopic("", "A", "B", ""); return err },
 	}
 	for name, run := range cases {
 		t.Run(name, func(t *testing.T) {
 			s := lockedStore(t)
 			writeBullets(t, s, md)
+			if _, err := s.AddContradiction("A", "One", "pending"); err != nil {
+				t.Fatal(err)
+			}
+			queue := mustRead(t, s.queuePath())
 			for _, b := range [][3]string{{"A", "One", Confirmed}, {"A", "Two", Deprecated}, {"B", "ONE", Deprecated}} {
 				if _, err := s.TierSet("", b[0], b[1], b[2]); err != nil {
 					t.Fatal(err)
@@ -40,6 +45,9 @@ func TestRetitleAndMoveRefuseATakenTitle(t *testing.T) {
 			}
 			if got, err := os.ReadFile(sc); err != nil || string(got) != tiers {
 				t.Errorf("tier sidecar changed (%v):\n%s", err, got)
+			}
+			if got := mustRead(t, s.queuePath()); got != queue {
+				t.Errorf("contradiction queue changed on refused edit:\n%s", got)
 			}
 		})
 	}
