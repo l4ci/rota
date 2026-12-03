@@ -428,7 +428,8 @@ func (d *Deps) workerEnvFor(ctx context.Context) worker.Env {
 	return e
 }
 
-// escalationEnv is the EscalationEnv hook with its host filled from Host.
+// escalationEnv fills the hook's missing dependencies, including the uncached
+// forge used to reconcile delivery and answers.
 func (d *Deps) escalationEnv() escalation.Env {
 	e := d.EscalationEnv()
 	if e.Config == nil {
@@ -439,6 +440,12 @@ func (d *Deps) escalationEnv() escalation.Env {
 	}
 	if e.Now == nil {
 		e.Now = d.Now
+	}
+	if e.Forge == nil {
+		e.Forge = func(ctx context.Context, root string) (escalation.Forge, error) {
+			return d.forgeAndIssues(ctx, d.Config(root), root, uncachedReads(
+				"delivery reconciliation must see comments accepted since an earlier read, including within a single watch pass"))
+		}
 	}
 	return e
 }

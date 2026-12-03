@@ -49,7 +49,7 @@ func TestRoundTickObserveReconcileDoesNotRepair(t *testing.T) {
 				t.Fatal(err)
 			}
 			ctx := context.Background()
-			w := &tickWorld{root: f.root, renv: f.deps.roundEnv(ctx, f.root), observe: true}
+			w := &tickWorld{root: f.root, renv: f.deps.RoundEnv(ctx, f.root, RoundOpts{Worker: f.deps.workerEnv()}), observe: true}
 			if mode == "adapter" {
 				out, err := w.Reconcile(ctx)
 				if err != nil {

@@ -158,9 +158,6 @@ func watchForge(ctx context.Context, c *Ctx, root string, w *watchWarned) roundw
 	out := roundwatch.Snapshot{}
 	c.deps().freshReads()
 	env := c.deps().escalationEnv()
-	if env.Forge == nil {
-		env.Forge = escalationForge(c)
-	}
 	if res, err := escalation.Check(ctx, env, root, nil); err == nil {
 		for _, r := range res.Reports {
 			out[roundwatch.EscalationStatusKey(r.Entry.ID)] = r.Status
