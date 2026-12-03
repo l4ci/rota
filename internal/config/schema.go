@@ -65,7 +65,7 @@ func Value(cfg any, dotted string) (any, error) {
 		v, _ := effectiveValue(cfg, k)
 		return v, nil
 	}
-	return nil, fmt.Errorf("unknown config key %q", dotted)
+	return nil, fmt.Errorf("%w %q", ErrUnknownKey, dotted)
 }
 
 // effectiveValue resolves a schema key from the merged config. The boolean

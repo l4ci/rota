@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -112,6 +113,28 @@ func TestIntRange(t *testing.T) {
 	}
 	if _, err := Int(decode(t, `{}`), "no.such.key", 0, 1); err == nil {
 		t.Error("unknown key: want error")
+	}
+}
+
+// TestIntWordsTheRangeLikeConfigSet pins one wording for the range rule: Int
+// (a hand-edited file) and `config set` share it, including the unbounded case.
+func TestIntWordsTheRangeLikeConfigSet(t *testing.T) {
+	_, err := Int(decode(t, `{"round":{"slots":0}}`), "round.slots", 1, MaxInt)
+	if err == nil || err.Error() != "round.slots must be an integer of 1 or more (got 0)" {
+		t.Errorf("unbounded key = %v", err)
+	}
+	_, err = Int(decode(t, `{"orchestrator":{"usageThreshold":0}}`), "orchestrator.usageThreshold", 1, 100)
+	if err == nil || err.Error() != "orchestrator.usageThreshold must be an integer from 1 to 100 (got 0)" {
+		t.Errorf("bounded key = %v", err)
+	}
+	if err := Validate("round.slots", "0"); err == nil || !strings.Contains(err.Error(), "want an integer of 1 or more") {
+		t.Errorf("config set wording = %v", err)
+	}
+}
+
+func TestValueUnknownKeyIsErrUnknownKey(t *testing.T) {
+	if _, err := Value(nil, "no.such.key"); !errors.Is(err, ErrUnknownKey) || err.Error() != `unknown config key "no.such.key"` {
+		t.Errorf("Value = %v", err)
 	}
 }
 
