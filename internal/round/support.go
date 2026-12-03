@@ -170,8 +170,8 @@ func pinLabels(names []string) []string {
 
 // OfferSupport pins ids to the support side, or with withdraw removes the
 // pin, and returns the ids it changed. Support can also pull unpinned work. Every id is checked before any label
-// moves: an issue a main slot or claim holds is not offered, and one a support
-// claim holds is not withdrawn (blockedby.Claimed). It needs round.support
+// moves: an issue a main slot or claim holds is not offered. A withdraw also
+// releases the support machine's claims on the issue. It needs round.support
 // (blockedby.Config) and a tracker.
 func (e Env) OfferSupport(ctx context.Context, root string, be Board, ids []string, withdraw bool) ([]string, error) {
 	support := e.Round.Support
@@ -201,15 +201,13 @@ func (e Env) OfferSupport(ctx context.Context, root string, be Board, ids []stri
 		}
 		var claims []string
 		if st != nil {
-			claims = st.Claims
+			claims = openClaimsOf(st)
 		}
 		switch {
 		case !withdraw && held[worker.NormID(it.ID)]:
 			return nil, blocked(blockedby.Claimed, "%s is held by a slot of this round: it stays with main", it.ID)
 		case !withdraw && slices.ContainsFunc(claims, func(c string) bool { return !strings.HasPrefix(c, prefix) }):
 			return nil, blocked(blockedby.Claimed, "%s is claimed on main (%s): it stays with main", it.ID, strings.Join(claims, ", "))
-		case withdraw && slices.ContainsFunc(claims, func(c string) bool { return strings.HasPrefix(c, prefix) }):
-			return nil, blocked(blockedby.Claimed, "%s is claimed by the support machine (%s): it stays there until that claim is released, or after the maintainer's yes rota round assign %s --take-over takes it with its claim", it.ID, strings.Join(claims, ", "), it.ID)
 		}
 		items = append(items, it)
 	}
@@ -221,6 +219,11 @@ func (e Env) OfferSupport(ctx context.Context, root string, be Board, ids []stri
 		}
 		var err error
 		if withdraw {
+			// The support claim goes with the pin: left open it would read as
+			// stale and block a plain assign (#4565).
+			if err := e.releaseSupportClaims(be, it.ID, ""); err != nil {
+				return changed, err
+			}
 			err = e.Forge.RemoveLabels(ctx, it.IssueKey(), []string{e.SupportLabel})
 		} else {
 			err = e.Forge.AddLabels(ctx, it.IssueKey(), []string{e.SupportLabel}, true)

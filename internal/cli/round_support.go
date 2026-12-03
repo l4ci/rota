@@ -132,6 +132,9 @@ func roundSupportOffer(fs *flag.FlagSet) RunFunc {
 		text := "nothing to change: every issue already is " + verb
 		if len(refs) > 0 {
 			text = fmt.Sprintf("%s %s", strings.Join(refs, ", "), verb)
+			if *withdraw {
+				text += "; its support claim is released, so a plain rota round assign is the next step"
+			}
 		}
 		return Result{Data: jsonx.Obj("ids", append([]string{}, changed...), "withdraw", *withdraw, "changed", len(changed) > 0), Text: text}, nil
 	}

@@ -410,13 +410,6 @@ func TestOfferSupport(t *testing.T) {
 		t.Errorf("offer of an issue main holds: %v", err)
 	}
 
-	f.be.claims["12"] = "mac-ben@1"
-	if _, err := f.env.OfferSupport(bg, f.root, f.be, []string{"13", "12"}, true); blockedBy(t, err) != blockedby.Claimed || !strings.Contains(err.Error(), "--take-over") {
-		t.Errorf("withdraw of an issue a support claim holds: %v", err)
-	}
-	if len(f.be.removed) != 0 {
-		t.Errorf("a refused withdraw removes nothing: %v", f.be.removed)
-	}
 	if got, err := f.env.OfferSupport(bg, f.root, f.be, []string{"13"}, true); err != nil || !reflect.DeepEqual(got, []string{"13"}) || !reflect.DeepEqual(f.be.removed, []int{13}) {
 		t.Errorf("withdraw: %v %v removed %v", got, err, f.be.removed)
 	}
@@ -424,6 +417,29 @@ func TestOfferSupport(t *testing.T) {
 	f.env.Round.Support = ""
 	if _, err := f.env.OfferSupport(bg, f.root, f.be, []string{"13"}, false); blockedBy(t, err) != blockedby.Config {
 		t.Errorf("offer with round.support unset: %v", err)
+	}
+}
+
+// #4565: a withdraw releases the support machine's claim with the pin, so a
+// plain assign is the next step, with no stale claim to reclaim.
+func TestOfferWithdrawThenAssign(t *testing.T) {
+	f := newAssignFixture(t)
+	f.env.Forge = f.be.asForge()
+	f.env.Round = f.set
+	f.env.Round.Support = "mac"
+	if _, err := f.env.OfferSupport(bg, f.root, f.be, []string{"12"}, false); err != nil {
+		t.Fatal(err)
+	}
+	f.be.claims = map[string]string{"12": "mac-ben@1"}
+	got, err := f.env.OfferSupport(bg, f.root, f.be, []string{"12"}, true)
+	if err != nil || !reflect.DeepEqual(got, []string{"12"}) {
+		t.Fatalf("withdraw: %v %v", got, err)
+	}
+	if c, ok := f.be.claims["12"]; ok {
+		t.Fatalf("support claim %s survived the withdraw", c)
+	}
+	if _, err := f.assign("12", "", nil); err != nil {
+		t.Fatalf("plain assign after withdraw: %v", err)
 	}
 }
 
