@@ -258,6 +258,19 @@ func (g *globals) register(fs *flag.FlagSet, preVerb, repo bool) {
 	}
 }
 
+// globalFlags names every flag register can add.
+var globalFlags = func() *flag.FlagSet {
+	fs := newFlagSet("globals")
+	new(globals).register(fs, true, true)
+	return fs
+}()
+
+// isGlobalFlag: flag token tok (as parseFlag reads it) names a global.
+func isGlobalFlag(tok string) bool {
+	name, _, _ := strings.Cut(strings.TrimLeft(tok, "-"), "=")
+	return globalFlags.Lookup(name) != nil
+}
+
 func (g *globals) merge(o globals) {
 	g.json = g.json || o.json
 	g.ui = g.ui || o.ui
@@ -416,21 +429,28 @@ func execute(ctx context.Context, root *Command, deps *Deps, args []string, stdi
 		}
 		var post globals
 		post.register(verbFlags, false, cmd.Repo)
-		c.verbArgs = stripGlobals(args[i:])
+		c.verbArgs = nil
 		for ; i < len(args); i++ {
 			tok := args[i]
 			if tok == "--" {
 				c.dashAt = len(positional)
 				positional = append(positional, args[i+1:]...)
+				c.verbArgs = append(c.verbArgs, args[i:]...)
 				break
 			}
 			if !isFlag(tok) {
 				positional = append(positional, tok)
+				c.verbArgs = append(c.verbArgs, tok)
 				continue
 			}
 			n, err := parseFlag(verbFlags, args, i)
 			if err != nil {
 				return fail(c, stdout, err)
+			}
+			// The parser's span is the diagnostic's span: a global and its
+			// value drop out, anything else stays as typed.
+			if !isGlobalFlag(tok) {
+				c.verbArgs = append(c.verbArgs, args[i:i+n]...)
 			}
 			i += n - 1
 		}

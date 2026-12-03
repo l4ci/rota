@@ -316,30 +316,3 @@ func recordMistake(c *Ctx, e *Error) {
 	_, _ = bugreport.Add(c.Context(), c.deps().Git, root, brRedactEnv(c, root), bugreport.Record{Source: bugreport.SourceAuto, Verb: verb, Args: c.verbArgs,
 		Exit: e.Exit, Error: e.Message}, c.deps().Now())
 }
-
-// stripGlobals is args without the global flags (and the value of -C, --cwd
-// and --repo), up to a "--" that ends flag parsing.
-func stripGlobals(args []string) []string {
-	var out []string
-	for i := 0; i < len(args); i++ {
-		tok := args[i]
-		if tok == "--" {
-			return append(out, args[i:]...)
-		}
-		name, _, hasVal := strings.Cut(strings.TrimLeft(tok, "-"), "=")
-		if !isFlag(tok) {
-			out = append(out, tok)
-			continue
-		}
-		switch name {
-		case "json", "ui", "h", "help":
-		case "C", "cwd", "repo":
-			if !hasVal {
-				i++
-			}
-		default:
-			out = append(out, tok)
-		}
-	}
-	return out
-}
