@@ -715,11 +715,11 @@ func RunHv(o HvOptions) (*HvReport, error) {
 	projs = append(projs, &hvProj{dir: rootDir, scope: "umbrella"})
 	seen := map[string]bool{rootDir: true}
 	for _, r := range subs {
-		if seen[r.path] || stateOf(r.path) == "" {
+		if seen[r.Path] || stateOf(r.Path) == "" {
 			continue
 		}
-		seen[r.path] = true
-		projs = append(projs, &hvProj{dir: r.path, scope: r.name})
+		seen[r.Path] = true
+		projs = append(projs, &hvProj{dir: r.Path, scope: r.Name})
 	}
 	for _, p := range projs {
 		pl, err := planProject(p.dir, p.scope, stateOf(p.dir), want)
@@ -1101,36 +1101,13 @@ func planSettings(o HvOptions, projs []*hvProj, accounts []string) ([]hvEdit, []
 
 // ---- helpers ---------------------------------------------------------------
 
-type legacyRepo struct{ name, path string }
-
 // legacyRepos reads the sub-repo registry of the project at dir, from
 // whichever state folder holds it.
-func legacyRepos(dir, state string) []legacyRepo {
+func legacyRepos(dir, state string) []repos.Repo {
 	if state == "" {
 		return nil
 	}
-	reg, ok := fsio.LoadJSON(filepath.Join(dir, state, "repos.json"), nil).(*jsonx.Object)
-	if !ok {
-		return nil
-	}
-	list, _ := getAnyVal(reg, "repos").([]any)
-	var out []legacyRepo
-	for _, e := range list {
-		eo, ok := e.(*jsonx.Object)
-		if !ok {
-			continue
-		}
-		name, rel := getString(eo, "name"), getString(eo, "path")
-		if name == "" || rel == "" {
-			continue
-		}
-		p := rel
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(dir, p)
-		}
-		out = append(out, legacyRepo{name, repos.Realpath(p)})
-	}
-	return out
+	return repos.LoadFile(filepath.Join(dir, state, "repos.json"), dir)
 }
 
 // workerBranches lists the local hv-worker/* branches of the repo at dir.

@@ -6,6 +6,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/repos"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,7 +115,7 @@ func (e Env) PoolInit(ctx context.Context, root string, o InitOpts, acc *Account
 		if s := reg.Slot(name); s != nil {
 			regWT = s.Worktree()
 		}
-		if regWT != "" && regWT != realPath(rel) {
+		if regWT != "" && regWT != repos.Realpath(rel) {
 			if _, code := e.git(regWT, "rev-parse", "--git-dir"); code == 0 {
 				// Only a worktree of THIS repository may be adopted: a registry
 				// path that is a checkout of some other repo would be handed to
@@ -146,7 +147,7 @@ func (e Env) PoolInit(ctx context.Context, root string, o InitOpts, acc *Account
 			}
 		}
 
-		abs := realPath(rel)
+		abs := repos.Realpath(rel)
 		// A healthy slot may sit on a per-task branch (rota worker reset);
 		// register what is actually checked out, not the init-time name. A
 		// detached worktree has no branch to register: keep what the registry
@@ -219,16 +220,6 @@ func (e Env) commonDir(dir string) string {
 		return ""
 	}
 	return cd
-}
-
-func realPath(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		p = r
-	}
-	if a, err := filepath.Abs(p); err == nil {
-		return a
-	}
-	return p
 }
 
 // registerSlot adds or updates one slot in .rota/workers.json, idempotent on

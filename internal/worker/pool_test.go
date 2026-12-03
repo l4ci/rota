@@ -4,6 +4,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/golden"
+	"github.com/l4ci/rota/internal/repos"
 	"os"
 	"path/filepath"
 	"strings"
@@ -279,5 +280,34 @@ func TestPoolReapRefusesACorruptRegistry(t *testing.T) {
 	}
 	if _, serr := os.Stat(filepath.Join(b, ".worktrees", "w1")); serr != nil {
 		t.Errorf("worktree removed on a corrupt registry: %v", serr)
+	}
+}
+
+// A project reached through a symlink, with slots not created yet, resolves
+// to the same registered paths as one reached directly: no "stays at" note.
+func TestPoolInitThroughASymlinkedRootAgreesWithTheRegistry(t *testing.T) {
+	b := gittest.Project(t, `{}`)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(b, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, slots := range []int{1, 2} { // the second run adds w2 while w1 is registered
+		res, err := goInit(t, link, InitOpts{Slots: slots, Base: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Warnings) != 0 {
+			t.Errorf("slots=%d warnings = %v, want none", slots, res.Warnings)
+		}
+	}
+	reg, err := LoadRegistry(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"w1", "w2"} {
+		want := repos.Realpath(filepath.Join(b, WorktreeRoot, name))
+		if s := reg.Slot(name); s == nil || s.Worktree() != want {
+			t.Errorf("slot %s worktree = %v, want %s", name, s, want)
+		}
 	}
 }
