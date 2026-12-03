@@ -1,10 +1,13 @@
 package section
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/fsio"
 )
 
 const doc = "# Title\n\n## One\n\n- a\n- b\n\n## Two  \n\n- c\n\n## Three\n"
@@ -200,5 +203,53 @@ func TestHeadingRe(t *testing.T) {
 	}
 	if !HeadingRe("a.b").MatchString("## a.b") || HeadingRe("a.b").MatchString("## axb") {
 		t.Error("HeadingRe must quote the name")
+	}
+}
+
+// A managed-block write on the user's instructions file follows a symlink and
+// keeps the mode (#4438).
+func TestUpsertBlockWritesThroughSymlinkAndKeepsMode(t *testing.T) {
+	dir := t.TempDir()
+	claude, agents := filepath.Join(dir, "CLAUDE.md"), filepath.Join(dir, "AGENTS.md")
+	if err := os.WriteFile(claude, []byte("# Project\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("CLAUDE.md", agents); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpsertManaged(dir, "x", "body"); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(agents); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("AGENTS.md is no longer a symlink: %v %v", fi.Mode(), err)
+	}
+	raw, _ := os.ReadFile(claude)
+	if !strings.Contains(string(raw), "body") {
+		t.Errorf("target not updated: %q", raw)
+	}
+	if fi, _ := os.Stat(claude); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %o, want 600", fi.Mode().Perm())
+	}
+}
+
+// A project's instructions link that leaves the project is refused and its
+// target left alone: a cloned repository chooses its own links (#4438).
+func TestUpsertBlockRefusesLinkOutOfProject(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(t.TempDir(), "CLAUDE.md"), filepath.Join(dir, "AGENTS.md")
+	if err := os.WriteFile(target, []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpsertManaged(dir, "x", "body"); !errors.Is(err, fsio.ErrLinkRefused) {
+		t.Fatalf("err = %v, want fsio.ErrLinkRefused", err)
+	}
+	if raw, _ := os.ReadFile(target); string(raw) != "mine\n" {
+		t.Errorf("target written: %q", raw)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("link replaced: %v", err)
 	}
 }

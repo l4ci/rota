@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -51,15 +52,38 @@ func settingsTarget(c *Ctx, scopeFlag string) (hook.Scope, string, map[hook.Scop
 	return scope, p, paths, nil
 }
 
-func writeSettings(path string, o *jsonx.Object) error {
+// writeSettings rewrites a settings file, through a symlink if it is one. A
+// project scope's file is a project file (fsio.WriteProjectFile), checked
+// before its directory is created so a linked .claude creates nothing outside
+// the project; the user scope's file may link anywhere (fsio.WriteUserFile).
+func writeSettings(c *Ctx, scope hook.Scope, path string, o *jsonx.Object) error {
 	b, err := jsonx.Marshal(o)
 	if err != nil {
 		return err
 	}
+	b = append(b, '\n')
+	write := func() error { return fsio.WriteUserFile(path, b) }
+	if scope != hook.ScopeUser {
+		root, err := c.Root()
+		if err != nil {
+			return err
+		}
+		if _, err := fsio.CheckProjectFile(root, path); err != nil {
+			return err
+		}
+		write = func() error { return fsio.WriteProjectFile(root, path, b) }
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
 	}
-	return fsio.WriteFileAtomic(path, append(b, '\n'))
+	return write()
+}
+
+func settingsWriteError(err error) error {
+	if errors.Is(err, fsio.ErrLinkRefused) {
+		return &Error{Exit: ExitUnavailable, Message: err.Error()}
+	}
+	return &Error{Exit: ExitInternal, Message: err.Error()}
 }
 
 func hookInstall(fs *flag.FlagSet) RunFunc {
@@ -97,8 +121,8 @@ func hookInstall(fs *flag.FlagSet) RunFunc {
 				"scope", string(scope), "settingsPath", path)
 		}
 		if out.Changed {
-			if err := writeSettings(path, files[scope]); err != nil {
-				return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+			if err := writeSettings(c, scope, path, files[scope]); err != nil {
+				return Result{}, settingsWriteError(err)
 			}
 		}
 		guardReach := hook.GuardReachesWorkers(files)
@@ -133,8 +157,8 @@ func hookUninstall(fs *flag.FlagSet) RunFunc {
 			removed = []string{}
 		}
 		if len(removed) > 0 {
-			if err := writeSettings(path, o); err != nil {
-				return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+			if err := writeSettings(c, scope, path, o); err != nil {
+				return Result{}, settingsWriteError(err)
 			}
 		}
 		d := jsonx.Obj("scope", string(scope), "settingsPath", path, "removed", removed, "changed", len(removed) > 0)
