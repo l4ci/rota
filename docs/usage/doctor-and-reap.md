@@ -84,7 +84,8 @@ rota reap --kind branch,lease      # only these kinds
 
 Sizing large temp trees and reading the process table can take a while, so reap names each of those
 steps on stderr before it starts (`rota reap: walking the project temp root`). The process table is
-read once per preview.
+read once per preview. `--apply` reads it again after the listing and shares that read across removals for up to 30
+seconds, re-reading for any entry written since; every 100 removals it prints `rota reap: removed <n> of <total> candidates`.
 
 The default is a preview (`warning: preview only; pass --apply`). `--apply` needs no `--confirm`,
 because everything it deletes is proven unowned and merged, and anything holding work is skipped.
