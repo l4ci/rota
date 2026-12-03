@@ -104,6 +104,8 @@ When `/rota-work` or `/rota-review` consumes a `confirmed` bullet and observes b
 
 Each demoted or kept entry is cleared from the queue as it is handled. Deferred entries stay, so the next session asks again.
 
+Renaming a topic, moving a bullet with `knowledge rename-topic --title`, or changing its title with `knowledge replace` carries pending contradictions to the new identity. The concern keeps blocking automatic promotion until you explicitly resolve it.
+
 ### Manual lifecycle flags
 
 Three explicit flags bypass the heuristic flow when you already know what you want:
