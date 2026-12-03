@@ -372,6 +372,9 @@ func (e Env) placeSlot(ctx context.Context, root string, be Board, o AssignOpts,
 		return placement{}, err
 	}
 	if why := e.offSite(set.Support, set.Role, set.LegacySupportLabel, *it); why != "" && !(o.TakeOver && e.supportPinnedOnly(*it)) {
+		if held := e.supportClaims(be, it.ID, o.ReclaimStale); len(held) > 0 {
+			why += fmt.Sprintf(" (the support machine holds its claim: %s)", strings.Join(held, ", "))
+		}
 		return placement{}, blocked(blockedby.Site, "%s", why)
 	}
 

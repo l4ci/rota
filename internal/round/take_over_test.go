@@ -1,6 +1,7 @@
 package round
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +54,18 @@ func TestAssignTakeOverBestOf(t *testing.T) {
 	}
 }
 
+// A rollback that cannot put the pin back says so, naming the label and issue:
+// the issue is left with neither the support claim nor its pin.
+func TestAssignTakeOverUndoNamesTheLostPin(t *testing.T) {
+	f := takeOverFixture(t)
+	f.be.commentErr = errors.New("comment down")
+	f.be.addErr = errors.New("labels down")
+	_, err := f.assign("12", "dana", func(o *AssignOpts) { o.TakeOver = true })
+	if err == nil || !strings.Contains(err.Error(), "re-add machine:mac") || !strings.Contains(err.Error(), "12") {
+		t.Fatalf("err = %v, want the lost pin named", err)
+	}
+}
+
 // #4523 AC-3, AC-4: without the flag a pinned or a support-claimed issue is
 // refused, the refusal names the flag (and the live holder), and nothing moves.
 func TestAssignWithoutTakeOverRefuses(t *testing.T) {
@@ -72,7 +85,7 @@ func TestAssignWithoutTakeOverRefuses(t *testing.T) {
 			if blockedBy(t, err) != tc.by || !strings.Contains(err.Error(), "--take-over") {
 				t.Fatalf("err = %v, want %s naming --take-over", err, tc.by)
 			}
-			if !tc.pinned && !strings.Contains(err.Error(), "mac-ben@3") {
+			if !strings.Contains(err.Error(), "mac-ben@3") {
 				t.Errorf("refusal does not name the holder: %v", err)
 			}
 			if got := f.be.held("12"); !slices.Equal(got, []string{"mac-ben@3"}) || len(f.be.removed) != 0 || len(f.host.spawned) != 0 {
@@ -91,6 +104,9 @@ func TestAssignTakeOverLimits(t *testing.T) {
 	}{
 		{"pinned elsewhere", blockedby.Site, func(f *assignFixture) {
 			f.be.items["12"].Labels = append(f.be.items["12"].Labels, "machine:other")
+		}},
+		{"pinned only elsewhere", blockedby.Site, func(f *assignFixture) {
+			f.be.items["12"].Labels = append(slices.DeleteFunc(f.be.items["12"].Labels, func(l string) bool { return l == "machine:mac" }), "machine:other")
 		}},
 		{"main claim", blockedby.Claimed, func(f *assignFixture) {
 			f.be.more = map[string][]string{"12": {"kit@1"}}

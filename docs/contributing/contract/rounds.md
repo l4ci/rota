@@ -311,8 +311,9 @@ the maintainer's yes. It lets through an issue pinned only `machine:<round.suppo
 claimed by `<round.support>-` holders, live or stale. In the claim step it releases every
 support claim through `Board.Release`, claims for the receiving slot, then removes the
 support pin; undo puts the pin back and releases only the new claim. Without the flag a
-support pin refuses `blockedBy: site` and a support claim `blockedBy: claimed` naming the
-holder, both naming `--take-over`. With it, a pin to another machine still refuses `site`
+support pin refuses `blockedBy: site` and a support claim `blockedBy: claimed`, both naming
+the support claim holder and `--take-over`; `support offer --withdraw` of a support-claimed
+issue names it too. An undo that cannot put the pin back says to re-add it by hand. With it, a pin to another machine still refuses `site`
 and a main claim `claimed`, before any support claim is released. The flag with
 `round.support` empty exits 4 `blockedBy: config`, on the support machine `blockedBy: role`.
 

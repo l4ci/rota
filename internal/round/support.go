@@ -111,7 +111,10 @@ func (e Env) takeOverPinStep(ctx context.Context, be Board, it *backlog.Item) st
 				return nil
 			}
 			it.Labels = append(it.Labels, label)
-			return e.Forge.AddLabels(ctx, it.IssueKey(), []string{label}, true)
+			if err := e.Forge.AddLabels(ctx, it.IssueKey(), []string{label}, true); err != nil {
+				return fmt.Errorf("%s lost its support pin and claim: re-add %s by hand (rota issues label %s --add %s): %w", tracker.RefOf(it.ID), label, it.ID, label, err)
+			}
+			return nil
 		},
 	}
 }
@@ -206,7 +209,7 @@ func (e Env) OfferSupport(ctx context.Context, root string, be Board, ids []stri
 		case !withdraw && slices.ContainsFunc(claims, func(c string) bool { return !strings.HasPrefix(c, prefix) }):
 			return nil, blocked(blockedby.Claimed, "%s is claimed on main (%s): it stays with main", it.ID, strings.Join(claims, ", "))
 		case withdraw && slices.ContainsFunc(claims, func(c string) bool { return strings.HasPrefix(c, prefix) }):
-			return nil, blocked(blockedby.Claimed, "%s is claimed by the support machine (%s): it stays there until that claim is released", it.ID, strings.Join(claims, ", "))
+			return nil, blocked(blockedby.Claimed, "%s is claimed by the support machine (%s): it stays there until that claim is released, or after the maintainer's yes rota round assign %s --take-over takes it with its claim", it.ID, strings.Join(claims, ", "), it.ID)
 		}
 		items = append(items, it)
 	}
