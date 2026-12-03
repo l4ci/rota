@@ -1,0 +1,338 @@
+package hook
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/shlex"
+)
+
+// MarkedEvents lists the managed events that hold a marked hook command,
+// with that command.
+func MarkedEvents(o *jsonx.Object) map[string]string {
+	out := map[string]string{}
+	if o == nil {
+		return out
+	}
+	rota, _ := o.Get(hooksKey)
+	hooks, _ := rota.(*jsonx.Object)
+	if hooks == nil {
+		return out
+	}
+	for _, spec := range managedHooks {
+		arr, _ := getAny(hooks, spec.event).([]any)
+		for _, g := range arr {
+			for _, h := range groupHooks(g) {
+				if c, _ := getAny(h, "command").(string); HasMarker(c) {
+					out[spec.event] = c
+				}
+			}
+		}
+	}
+	return out
+}
+
+func getAny(o *jsonx.Object, key string) any {
+	if o == nil {
+		return nil
+	}
+	v, _ := o.Get(key)
+	return v
+}
+
+func groupHooks(g any) []*jsonx.Object {
+	go1, _ := g.(*jsonx.Object)
+	arr, _ := getAny(go1, "hooks").([]any)
+	var out []*jsonx.Object
+	for _, h := range arr {
+		if ho, ok := h.(*jsonx.Object); ok {
+			out = append(out, ho)
+		}
+	}
+	return out
+}
+
+// Statusline results of Install.
+const (
+	SLInstalled = "installed"
+	SLWrapped   = "wrapped"
+	SLKept      = "kept"
+	SLPresent   = "present"
+)
+
+// InstallIn is what Install works on. Files holds the parsed settings of
+// every scope (nil for a missing file); Files[Scope] is mutated, and must be
+// non-nil: the caller passes an empty object for a file that does not exist.
+type InstallIn struct {
+	Scope Scope
+	Wrap  bool
+	Files map[Scope]*jsonx.Object
+}
+
+// InstallOut is the outcome. Blocked means nothing was changed because a
+// statusline would be replaced without --wrap-statusline.
+type InstallOut struct {
+	Hooks      []string
+	Statusline string
+	Changed    bool
+	Blocked    bool
+}
+
+// Install merges the hooks and the statusline into Files[Scope]. It never
+// removes or replaces an entry rota did not write.
+func Install(in InstallIn) (InstallOut, error) {
+	out := InstallOut{Hooks: make([]string, 0, len(managedHooks))}
+	for _, spec := range managedHooks {
+		out.Hooks = append(out.Hooks, spec.event)
+	}
+	target := in.Files[in.Scope]
+	if target == nil {
+		return out, errors.New("no target settings object")
+	}
+
+	// Statusline first: it can block, and a block writes nothing.
+	ownEntry, ownCmd, hasOwn := StatusLine(target)
+	effScope, effEntry, effCmd, hasEff := Scope(""), any(nil), "", false
+	for _, sc := range Scopes {
+		if e, c, ok := StatusLine(in.Files[sc]); ok {
+			effScope, effEntry, effCmd, hasEff = sc, e, c, true
+			break
+		}
+	}
+	var apply func()
+	switch {
+	case hasOwn && IsOurStatusLine(ownCmd):
+		out.Statusline = SLKept
+	case !hasOwn && hasEff && IsOurStatusLine(effCmd):
+		out.Statusline = SLPresent
+	case !hasOwn && !hasEff:
+		out.Statusline = SLInstalled
+		apply = func() {
+			o := jsonx.NewObject()
+			o.Set("type", statusLineType)
+			o.Set("command", StatuslineCmd)
+			target.Set(statusLineKey, o)
+		}
+	case !in.Wrap:
+		if hasOwn || in.Scope.rank() <= effScope.rank() {
+			// Plain install would replace or shadow a statusline.
+			out.Blocked = true
+			out.Statusline = ""
+			return out, nil
+		}
+		out.Statusline = SLPresent // a higher scope's statusline wins; hooks still install
+	case effScope.rank() < in.Scope.rank():
+		out.Statusline = SLPresent // a wrapper here would be shadowed and never run
+	default:
+		orig, origCmd, from := effEntry, effCmd, effScope
+		if hasOwn {
+			orig, origCmd, from = ownEntry, ownCmd, in.Scope
+		}
+		oo, isObj := orig.(*jsonx.Object)
+		if !isObj || origCmd == "" {
+			out.Blocked = true
+			return out, nil
+		}
+		out.Statusline = SLWrapped
+		wrapper := StatuslineCmd + " --then " + shlex.QuoteAlways(origCmd)
+		apply = func() {
+			if from == in.Scope {
+				oo.Set("command", wrapper)
+				oo.Set(keyWrapped, origCmd)
+				return
+			}
+			n := jsonx.NewObject()
+			n.Set("type", statusLineType)
+			n.Set("command", wrapper)
+			if p, ok := oo.Get(statusLinePadKey); ok {
+				n.Set(statusLinePadKey, p)
+			}
+			n.Set(keyWrapped, origCmd)
+			n.Set(keyWrappedScope, string(from))
+			target.Set(statusLineKey, n)
+		}
+	}
+
+	hooks, err := childObject(target, hooksKey)
+	if err != nil {
+		return out, err
+	}
+	changed := false
+	for _, spec := range managedHooks {
+		c, err := ensureHook(hooks, spec.event, spec.matcher, spec.command)
+		if err != nil {
+			return out, err
+		}
+		changed = changed || c
+	}
+	out.Changed = changed
+	if apply != nil {
+		apply()
+		out.Changed = true
+	}
+	return out, nil
+}
+
+// childObject returns o[key] as an object, creating it when absent.
+func childObject(o *jsonx.Object, key string) (*jsonx.Object, error) {
+	v, ok := o.Get(key)
+	if !ok || v == nil {
+		c := jsonx.NewObject()
+		o.Set(key, c)
+		return c, nil
+	}
+	c, isObj := v.(*jsonx.Object)
+	if !isObj {
+		return nil, fmt.Errorf("settings %q is not an object; not touching it", key)
+	}
+	return c, nil
+}
+
+// ensureHook makes the event hold exactly one marked entry with command (and
+// matcher, when set): it updates a marked entry in place, else appends a group.
+func ensureHook(hooks *jsonx.Object, event, matcher, command string) (bool, error) {
+	v, ok := hooks.Get(event)
+	var arr []any
+	if ok && v != nil {
+		var isArr bool
+		if arr, isArr = v.([]any); !isArr {
+			return false, fmt.Errorf("settings hooks.%s is not an array; not touching it", event)
+		}
+	}
+	for _, g := range arr {
+		for _, h := range groupHooks(g) {
+			c, _ := getAny(h, "command").(string)
+			if !HasMarker(c) {
+				continue
+			}
+			changed := false
+			if c != command {
+				h.Set("command", command)
+				changed = true
+			}
+			if gobj, _ := g.(*jsonx.Object); matcher != "" && gobj != nil {
+				if m, _ := getAny(gobj, "matcher").(string); m != matcher {
+					if hasUnmarked(gobj) {
+						// The group's matcher also governs commands rota did not
+						// write; give the managed command its own group instead.
+						detachHook(gobj, h)
+						ng := jsonx.NewObject()
+						ng.Set("matcher", matcher)
+						ng.Set("hooks", []any{h})
+						hooks.Set(event, append(arr, ng))
+					} else {
+						gobj.Set("matcher", matcher)
+					}
+					changed = true
+				}
+			}
+			return changed, nil
+		}
+	}
+	entry := jsonx.NewObject()
+	entry.Set("type", hookEntryType)
+	entry.Set("command", command)
+	group := jsonx.NewObject()
+	if matcher != "" {
+		group.Set("matcher", matcher)
+	}
+	group.Set("hooks", []any{entry})
+	hooks.Set(event, append(arr, group))
+	return true, nil
+}
+
+// hasUnmarked reports whether the group holds a command rota did not write.
+func hasUnmarked(g *jsonx.Object) bool {
+	arr, _ := getAny(g, "hooks").([]any)
+	for _, h := range arr {
+		ho, _ := h.(*jsonx.Object)
+		if c, _ := getAny(ho, "command").(string); ho == nil || !HasMarker(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// detachHook removes h from the group's inner hooks.
+func detachHook(g, h *jsonx.Object) {
+	arr, _ := getAny(g, "hooks").([]any)
+	kept := make([]any, 0, len(arr))
+	for _, x := range arr {
+		if xo, _ := x.(*jsonx.Object); xo != h {
+			kept = append(kept, x)
+		}
+	}
+	g.Set("hooks", kept)
+}
+
+// Uninstall removes exactly what Install marked from o and restores a wrapped
+// statusline. It returns what it removed (event names, and "statusLine").
+func Uninstall(o *jsonx.Object) []string {
+	var removed []string
+	if o == nil {
+		return removed
+	}
+	if rota, ok := o.Get(hooksKey); ok {
+		if hooks, isObj := rota.(*jsonx.Object); isObj {
+			for _, spec := range managedHooks {
+				arr, isArr := getAny(hooks, spec.event).([]any)
+				if !isArr {
+					continue
+				}
+				kept := []any{}
+				did := false
+				for _, g := range arr {
+					gobj, isG := g.(*jsonx.Object)
+					inner, _ := getAny(gobj, "hooks").([]any)
+					if !isG || inner == nil {
+						kept = append(kept, g)
+						continue
+					}
+					keepInner := []any{}
+					for _, h := range inner {
+						ho, _ := h.(*jsonx.Object)
+						if c, _ := getAny(ho, "command").(string); ho != nil && HasMarker(c) {
+							did = true
+							continue
+						}
+						keepInner = append(keepInner, h)
+					}
+					if len(keepInner) == 0 && len(inner) > 0 {
+						continue
+					}
+					gobj.Set("hooks", keepInner)
+					kept = append(kept, g)
+				}
+				if !did {
+					continue
+				}
+				removed = append(removed, spec.event)
+				if len(kept) == 0 {
+					hooks.Delete(spec.event)
+				} else {
+					hooks.Set(spec.event, kept)
+				}
+			}
+			if hooks.Len() == 0 {
+				o.Delete(hooksKey)
+			}
+		}
+	}
+	if entry, cmd, ok := StatusLine(o); ok {
+		so, _ := entry.(*jsonx.Object)
+		if orig, has := getAny(so, keyWrapped).(string); has && so != nil {
+			if _, shadow := so.Get(keyWrappedScope); shadow {
+				o.Delete(statusLineKey)
+			} else {
+				so.Set("command", orig)
+				so.Delete(keyWrapped)
+			}
+			removed = append(removed, statusLineKey)
+		} else if IsOurStatusLine(cmd) {
+			o.Delete(statusLineKey)
+			removed = append(removed, statusLineKey)
+		}
+	}
+	return removed
+}
