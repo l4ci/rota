@@ -36,7 +36,7 @@ func layoutHost(d *Deps) (host.Layouter, host.Capabilities, error) {
 		return nil, host.Capabilities{}, err
 	}
 	caps := h.Capabilities()
-	if caps.Layouter == nil {
+	if caps.Layouter == nil || caps.PaneHost == nil {
 		return nil, caps, fmt.Errorf("herdr host cannot arrange panes")
 	}
 	return caps.Layouter, caps, nil
@@ -112,7 +112,7 @@ func runLayout(c *Ctx, mode, project string) (Result, error) {
 		default:
 			cli := cliPane(c, root, reg, panes)
 			if mode == "" {
-				st, ok := worker.ShowRound(ctx, h, panes, root, cli, reg)
+				st, ok := worker.ShowRound(ctx, caps.PaneHost, panes, root, cli, reg)
 				if !ok {
 					if !explicit {
 						continue

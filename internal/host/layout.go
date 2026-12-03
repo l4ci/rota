@@ -24,8 +24,6 @@ type Rect struct{ X, Y, W, H int }
 // Layouter is the optional pane-arranging side of a host (herdr 0.9.3 `pane
 // move`). It moves live panes only: no process restarts, nothing is typed.
 type Layouter interface {
-	// PaneOf resolves a slot's handle to the pane of its agent, "" when none.
-	PaneOf(ctx context.Context, slot, handle string) string
 	// LayoutPanes lists every pane of the server.
 	LayoutPanes(ctx context.Context) ([]LayoutPane, error)
 	// PaneRects is the layout of the tab holding pane, keyed by pane id.
@@ -153,11 +151,26 @@ func (h *herdr) SplitInto(ctx context.Context, pane, tab, target, dir string, ke
 // agent name and its process; the tab is new, so its id is not the slot's
 // recorded handle any more. The tab goes last in the tab bar.
 func (h *herdr) ToNewTab(ctx context.Context, pane, label string) error {
-	r := h.herdr(ctx, "pane", "move", pane, "--new-tab", "--label", label, "--no-focus")
-	if r.ExitCode != 0 {
-		return fmt.Errorf("herdr pane move %s failed: %s", pane, strings.TrimSpace(r.Stderr))
+	return h.moveToNewTab(ctx, pane, "", label)
+}
+
+// moveToNewTab is `herdr pane move --new-tab [--workspace ws] --label`. An empty
+// ws is the pane's own workspace and a failure is a plain error; with ws a
+// failure that means herdr lacks the flag wraps ErrUnsupported.
+func (h *herdr) moveToNewTab(ctx context.Context, pane, ws, label string) error {
+	args := []string{"pane", "move", pane, "--new-tab"}
+	if ws != "" {
+		args = append(args, "--workspace", ws)
 	}
-	return nil
+	r := h.herdr(ctx, append(args, "--label", label, "--no-focus")...)
+	if r.ExitCode == 0 {
+		return nil
+	}
+	err := fmt.Errorf("herdr pane move %s failed: %s", pane, strings.TrimSpace(r.Stderr))
+	if ws != "" {
+		return unsupportedOr(r, err)
+	}
+	return err
 }
 
 // RenameTab: `herdr tab rename <tab> <label>`.
@@ -192,9 +205,5 @@ func (h *herdr) OpenLinked(ctx context.Context, primary, slot, path string) (str
 // ToNewTabIn: `herdr pane move --new-tab --workspace --label`. Like ToNewTab,
 // the pane keeps its id, agent name and process; the tab is new.
 func (h *herdr) ToNewTabIn(ctx context.Context, pane, ws, label string) error {
-	r := h.herdr(ctx, "pane", "move", pane, "--new-tab", "--workspace", ws, "--label", label, "--no-focus")
-	if r.ExitCode != 0 {
-		return unsupportedOr(r, fmt.Errorf("herdr pane move %s failed: %s", pane, strings.TrimSpace(r.Stderr)))
-	}
-	return nil
+	return h.moveToNewTab(ctx, pane, ws, label)
 }

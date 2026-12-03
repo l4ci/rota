@@ -52,11 +52,7 @@ func (t *tmux) Where() string {
 }
 
 func (t *tmux) tmux(ctx context.Context, args ...string) Result {
-	r, err := t.d.call(ctx, "tmux", args)
-	if err != nil {
-		return Result{ExitCode: 127, Stderr: err.Error()}
-	}
-	return r
+	return t.d.callResult(ctx, "tmux", args)
 }
 
 // tmuxTarget makes named sessions and windows exact without changing stored
