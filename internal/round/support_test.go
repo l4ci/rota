@@ -443,6 +443,26 @@ func TestOfferWithdrawThenAssign(t *testing.T) {
 	}
 }
 
+// A withdraw releases only the support machine's claims: a main claim on any
+// id refuses the whole call before a label moves or a claim is released.
+func TestWithdrawRefusesMainClaimChangingNothing(t *testing.T) {
+	f := newAssignFixture(t)
+	f.env.Forge = f.be.asForge()
+	f.env.Round = f.set
+	f.env.Round.Support = "mac"
+	if _, err := f.env.OfferSupport(bg, f.root, f.be, []string{"12", "13"}, false); err != nil {
+		t.Fatal(err)
+	}
+	f.be.claims = map[string]string{"12": "mac-ben@1", "13": "ben@1"}
+	f.be.removed = nil
+	if _, err := f.env.OfferSupport(bg, f.root, f.be, []string{"12", "13"}, true); blockedBy(t, err) != blockedby.Claimed {
+		t.Fatalf("withdraw of an issue main holds: %v", err)
+	}
+	if len(f.be.removed) != 0 || f.be.claims["12"] != "mac-ben@1" || f.be.claims["13"] != "ben@1" {
+		t.Errorf("a refused withdraw changes nothing: removed %v claims %v", f.be.removed, f.be.claims)
+	}
+}
+
 // The overview's support projection: labelled issues are waiting until a claim
 // from the support machine appears, and an unreadable claim never reads as
 // waiting.
