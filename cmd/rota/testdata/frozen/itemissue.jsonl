@@ -97,7 +97,7 @@
 {"name":"fieldset/wrong-letter","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"item not found: F2"},"ok":false},"db":"396d7faf5419e420"}]}
 {"name":"file/claim","steps":[{"exit":0,"env":{"data":{"changed":false,"claimId":"me","id":"B01","type":"B"},"ok":true},"db":"396d7faf5419e420"}]}
 {"name":"file/claim-unknown","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"item not found: B99"},"ok":false},"db":"396d7faf5419e420"}]}
-{"name":"file/release","steps":[{"exit":0,"env":{"data":{"changed":false,"claimId":"me","id":"B01","type":"B"},"ok":true},"db":"396d7faf5419e420"}]}
+{"name":"file/release","steps":[{"exit":0,"env":{"data":{"changed":false,"claimId":"me","id":"B01","reason":null,"type":"B"},"ok":true},"db":"396d7faf5419e420"}]}
 {"name":"file/state","steps":[{"exit":0,"env":{"data":{"changed":false,"id":"B01","state":"in-progress","type":"B"},"ok":true},"db":"396d7faf5419e420"}]}
 {"name":"file/state-unknown","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"item not found: B99"},"ok":false},"db":"396d7faf5419e420"}]}
 {"name":"note-add/bad-kind","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"--kind must be proof|design|plan|acceptance"},"ok":false},"db":"396d7faf5419e420"}]}
@@ -142,13 +142,13 @@
 {"name":"ready/unknown","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"item not found: 99"},"ok":false},"db":"396d7faf5419e420"}]}
 {"name":"ready/wrong-letter","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"item not found: F2"},"ok":false},"db":"396d7faf5419e420"}]}
 {"name":"release/bad-as","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"--as must be a claim ID: non-empty, no whitespace, no -->"},"ok":false},"db":"396d7faf5419e420"}]}
-{"name":"release/closed-item","steps":[{"exit":0,"env":{"data":{"changed":false,"claimId":"me","id":"4","type":"T"},"ok":true},"db":"396d7faf5419e420"}]}
+{"name":"release/closed-item","steps":[{"exit":0,"env":{"data":{"changed":false,"claimId":"me","id":"4","reason":"me holds no open claim on 4 and no orphaned claim label (open claims: none)","type":"T"},"ok":true},"db":"396d7faf5419e420"}]}
 {"name":"release/forge-unavailable","steps":[{"exit":5,"env":{"error":{"code":"unavailable","exit":5,"message":"cannot determine the issue tracker provider (set issues.source to github or gitlab, or forge.provider)"},"ok":false},"db":"396d7faf5419e420"}]}
-{"name":"release/gitlab-match/github","steps":[{"exit":0,"env":{"data":{"changed":true,"claimId":"other","id":"6","type":"F"},"ok":true},"db":"50823aae5853900b"}]}
-{"name":"release/gitlab-match/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"claimId":"other","id":"6","type":"F"},"ok":true},"db":"50823aae5853900b"}]}
-{"name":"release/match-keeps-state","steps":[{"exit":0,"env":{"data":{"changed":true,"claimId":"me","id":"7","type":"T"},"ok":true},"db":"3d072401dd8c06fa"}]}
-{"name":"release/match-last-claim","steps":[{"exit":0,"env":{"data":{"changed":true,"claimId":"other","id":"6","type":"F"},"ok":true},"db":"50823aae5853900b"}]}
-{"name":"release/no-match","steps":[{"exit":0,"env":{"data":{"changed":false,"claimId":"zzz","id":"6","type":"F"},"ok":true},"db":"396d7faf5419e420"}]}
+{"name":"release/gitlab-match/github","steps":[{"exit":0,"env":{"data":{"changed":true,"claimId":"other","id":"6","reason":null,"type":"F"},"ok":true},"db":"50823aae5853900b"}]}
+{"name":"release/gitlab-match/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"claimId":"other","id":"6","reason":null,"type":"F"},"ok":true},"db":"50823aae5853900b"}]}
+{"name":"release/match-keeps-state","steps":[{"exit":0,"env":{"data":{"changed":true,"claimId":"me","id":"7","reason":null,"type":"T"},"ok":true},"db":"3d072401dd8c06fa"}]}
+{"name":"release/match-last-claim","steps":[{"exit":0,"env":{"data":{"changed":true,"claimId":"other","id":"6","reason":null,"type":"F"},"ok":true},"db":"50823aae5853900b"}]}
+{"name":"release/no-match","steps":[{"exit":0,"env":{"data":{"changed":false,"claimId":"zzz","id":"6","reason":"zzz holds no open claim on 6 and no orphaned claim label (open claims: other)","type":"F"},"ok":true},"db":"396d7faf5419e420"}]}
 {"name":"release/rate-limit","steps":[{"exit":6,"env":{"error":{"code":"retry","exit":6,"message":"github secondary rate limit — stopped; wait several minutes before retrying"},"ok":false},"db":"396d7faf5419e420"}]}
 {"name":"release/tracker-issue","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"item not found: 3"},"ok":false},"db":"396d7faf5419e420"}]}
 {"name":"release/unknown","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"item not found: 99"},"ok":false},"db":"396d7faf5419e420"}]}
