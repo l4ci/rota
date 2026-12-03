@@ -217,24 +217,35 @@ func (e Env) claimBranchActivity(ctx context.Context, root string, key tracker.I
 	return last, nil
 }
 
-// reclaimLeavesRoom refuses a --reclaim-stale whose claim would still lose
-// after the release: an open claim other than the stale one, this assign's own
-// and, under --take-over, the support machine's is a live holder, and every
-// assign needs all of the issue's holder places (one, or two for best-of:2). It
-// runs before the release, so the refused assign leaves the stale claim open.
-func (e Env) reclaimLeavesRoom(be Board, id, stale, mine string, takeOver bool) error {
-	st, err := statusOf(be, id)
-	if err != nil || st == nil {
-		return err
+// reclaimLeavesRoom refuses a --reclaim-stale whose claim would still lose to
+// a live holder after the release: an open claim other than the stale one,
+// this assign's own, another stale one (by the test status uses) and, under
+// --take-over, the support machine's. Every assign needs all of the issue's
+// holder places (one, or two for best-of:2). It runs before the release, so
+// the refused assign leaves the stale claim open. Another stale claim does not
+// refuse: it is released only by its own approved --reclaim-stale.
+func (e Env) reclaimLeavesRoom(ctx context.Context, root string, be Board, key tracker.IssueKey, stale, mine string, takeOver bool) error {
+	st, err := statusOf(be, key.String())
+	if err != nil {
+		return blocked(blockedby.NotStale, "cannot verify the claims on %s: %v", key.Ref(), err)
 	}
+	if st == nil {
+		return nil
+	}
+	claims, warnings := e.StaleClaims(ctx, root, be, []tracker.IssueKey{key})
 	support := e.Round.Support
 	live := slices.DeleteFunc(slices.Clone(openClaimsOf(st)), func(c string) bool {
-		return c == stale || c == mine || (takeOver && support != "" && strings.HasPrefix(c, support+"-"))
+		return c == stale || c == mine || (takeOver && support != "" && strings.HasPrefix(c, support+"-")) ||
+			slices.ContainsFunc(claims, func(s StaleClaim) bool { return s.Holder == c })
 	})
-	if len(live) > 0 {
-		return blocked(blockedby.Claimed, "%s is claimed by %s: releasing stale claim %s would not free it", id, strings.Join(live, ", "), stale)
+	if len(live) == 0 {
+		return nil
 	}
-	return nil
+	why := ""
+	if len(warnings) > 0 {
+		why = " (" + strings.Join(warnings, "; ") + ")"
+	}
+	return blocked(blockedby.Claimed, "%s is claimed by %s: releasing stale claim %s would not free it%s", key.Ref(), strings.Join(live, ", "), stale, why)
 }
 
 // checkStaleClaim is repeated at the mutation boundary, after any time spent

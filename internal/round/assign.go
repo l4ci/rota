@@ -727,7 +727,7 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 				if err := e.checkStaleClaim(ctx, root, be, it.IssueKey(), o.ReclaimStale); err != nil {
 					return err
 				}
-				if err := e.reclaimLeavesRoom(be, id, o.ReclaimStale, claimID, o.TakeOver); err != nil {
+				if err := e.reclaimLeavesRoom(ctx, root, be, it.IssueKey(), o.ReclaimStale, claimID, o.TakeOver); err != nil {
 					return err
 				}
 				if _, err := be.Release(id, o.ReclaimStale); err != nil {

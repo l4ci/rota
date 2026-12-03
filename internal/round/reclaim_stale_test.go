@@ -216,6 +216,27 @@ func TestReclaimStaleLaterClaimWithTakeOver(t *testing.T) {
 	}
 }
 
+// Two stale claims on a one-holder issue: a stale claim is not a live holder,
+// so each approved --reclaim-stale releases its claim, and the second assign
+// takes the issue. Only the named claim is released each time.
+func TestReclaimStaleTwoStaleClaims(t *testing.T) {
+	f := staleLaterClaimFixture(t, false)
+	f.be.claimTimes["12"]["mac-kit@2"] = f.be.claimTimes["12"]["mac-ben@3"]
+	_, err := f.assign("12", "dana", func(o *AssignOpts) { o.ReclaimStale = "mac-kit@2" })
+	if err == nil || blockedBy(t, err) != "claimed" || !strings.Contains(err.Error(), "mac-ben@3") {
+		t.Fatalf("first reclaim: err=%v want claimed by the other stale claim mac-ben@3", err)
+	}
+	if got := f.be.held("12"); !slices.Equal(got, []string{"mac-ben@3"}) {
+		t.Fatalf("after first reclaim claims = %v, want [mac-ben@3]", got)
+	}
+	if _, err := f.assign("12", "dana", func(o *AssignOpts) { o.ReclaimStale = "mac-ben@3" }); err != nil {
+		t.Fatalf("second reclaim: %v", err)
+	}
+	if got := f.be.held("12"); !slices.Equal(got, []string{"dana@1"}) {
+		t.Fatalf("claims after = %v, want [dana@1]", got)
+	}
+}
+
 // A claim id that is not open on the issue is refused with the open ones named.
 func TestReclaimStaleNamesOpenClaims(t *testing.T) {
 	f := staleLaterClaimFixture(t, false)
