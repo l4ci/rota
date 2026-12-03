@@ -125,15 +125,19 @@ func cause(err error) string {
 	return err.Error()
 }
 
-// resolvePath is filepath.EvalSymlinks that tolerates missing components: it
+// errDotDotMissing: the kernel fails a ".." under a missing directory, so
+// readers see no file there; resolving it to the parent would let a write
+// replace a file the read never saw.
+var errDotDotMissing = errors.New(`".." after a missing directory`)
+
+// resolvePath is filepath.EvalSymlinks that tolerates a missing tail: it
 // follows every link in path, a dangling one included, and returns the
 // absolute file path leads to, and via, the first symlink it followed ("" for
-// none). It walks one component at a time and never
-// cleans the path first, so ".." applies to the directory reached so far,
-// as the kernel applies it. A missing directory stays in the result and is
-// taken as the real directory MkdirAll would create; a ".." after it returns
-// to its resolved parent and resolution goes on from there. A loop is an
-// error.
+// none). It walks one component at a time and never cleans the path first, so
+// ".." applies to the directory reached so far, as the kernel applies it.
+// Components past a missing one are kept as spelled; a ".." among them, in
+// the path or a link target, is an error, as it is for the kernel. A loop is
+// an error.
 func resolvePath(path string) (target, via string, err error) {
 	sep := string(filepath.Separator)
 	if !filepath.IsAbs(path) {
@@ -144,7 +148,7 @@ func resolvePath(path string) (target, via string, err error) {
 		path = wd + sep + path
 	}
 	todo := strings.Split(path, sep)
-	cur, hops := sep, 0
+	cur, hops, missing := sep, 0, false
 	for len(todo) > 0 {
 		c := todo[0]
 		todo = todo[1:]
@@ -152,12 +156,16 @@ func resolvePath(path string) (target, via string, err error) {
 		case "", ".":
 			continue
 		case "..":
+			if missing {
+				return "", "", &os.PathError{Op: "resolve", Path: cur, Err: errDotDotMissing}
+			}
 			cur = filepath.Dir(cur)
 			continue
 		}
 		next := filepath.Join(cur, c)
 		fi, err := os.Lstat(next)
 		if errors.Is(err, os.ErrNotExist) || err == nil && fi.Mode()&os.ModeSymlink == 0 {
+			missing = missing || err != nil
 			cur = next
 			continue
 		}

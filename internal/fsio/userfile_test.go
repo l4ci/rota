@@ -195,28 +195,44 @@ func TestWriteUserFile(t *testing.T) {
 		}
 	})
 
-	// ".." is applied to the directory reached so far, never by cleaning the
-	// path first: after a missing directory (which MkdirAll would create) it
-	// returns to a real directory whose links still count.
+	// The kernel fails a ".." under a missing directory, so rota refuses it
+	// too, in the path or a link target: resolving it to the parent would
+	// escape through a later link, or replace a file the read never saw.
 	t.Run("dot-dot after a missing directory", func(t *testing.T) {
 		project, outside := t.TempDir(), t.TempDir()
 		if err := os.Mkdir(filepath.Join(outside, "sub"), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		for name, body := range map[string]string{"inner.md": "mine\n", "real.json": "{\"keep\":1}\n"} {
+			if err := os.WriteFile(filepath.Join(project, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 		link(t, outside, filepath.Join(project, "outlink"))
 		link(t, filepath.Join(outside, "sub"), filepath.Join(project, "inlink"))
-		// In a link target: cleans to <project>/outlink/file, which the
-		// kernel follows out of the project.
-		claude := filepath.Join(project, "CLAUDE.md")
-		link(t, "nonexistent/../outlink/file", claude)
-		// In the path itself: cleans to <project>/file, while the kernel
-		// leaves through inlink/.. to <outside>/file.
-		spelled := project + "/missing/../inlink/../file"
-		for name, p := range map[string]string{"link target": claude, "path": spelled} {
-			err := WriteProjectFile(project, p, []byte("x"))
-			if !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), filepath.Join(outside, "file")) {
-				t.Errorf("%s: err = %v, want ErrLinkRefused naming %s", name, err, filepath.Join(outside, "file"))
+		for _, l := range [][2]string{
+			{"nonexistent/../outlink/file", "escape"},
+			{"gone/../inner.md", "CLAUDE.md"},
+			{"gone/../real.json", "settings.json"},
+		} {
+			link(t, l[0], filepath.Join(project, l[1]))
+		}
+		for name, tc := range map[string]struct{ root, path string }{
+			"escape through a link target":   {project, filepath.Join(project, "escape")},
+			"escape in the spelled path":     {project, project + "/missing/../inlink/../file"},
+			"project file read sees nothing": {project, filepath.Join(project, "CLAUDE.md")},
+			"user file read sees nothing":    {"", filepath.Join(project, "settings.json")},
+		} {
+			err := writeFor(tc.root, tc.path, []byte("x"))
+			if !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), tc.path) {
+				t.Errorf("%s: err = %v, want ErrLinkRefused naming %s", name, err, tc.path)
 			}
+		}
+		if got := read(t, filepath.Join(project, "inner.md")); got != "mine\n" {
+			t.Errorf("inner.md replaced: %q", got)
+		}
+		if got := read(t, filepath.Join(project, "real.json")); got != "{\"keep\":1}\n" {
+			t.Errorf("real.json replaced: %q", got)
 		}
 		for _, p := range []string{filepath.Join(outside, "file"), filepath.Join(project, "file"), filepath.Join(project, "nonexistent")} {
 			if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
