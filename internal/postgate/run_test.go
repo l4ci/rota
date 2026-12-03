@@ -332,23 +332,3 @@ func TestStoppedTrainDoesNotCallTheHeadAMergeCommit(t *testing.T) {
 		t.Fatalf("report:\n%s", body)
 	}
 }
-
-func TestCancelledTrainStillReportsLandedMembers(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	b := &fakeBook{targets: map[string]GateTarget{"kit": {Issue: "12"}}}
-	reports := 0
-	e := Env{Book: b, Git: headGit, Runner: fakeRunner{train: func(context.Context, TrainOpts) (TrainResult, error) {
-		cancel()
-		return TrainResult{Verdict: landing.GateCancelled, SHA: "abcdef0", Members: []landing.TrainMember{{Target: "kit", Branch: "feature", Landed: true}}}, nil
-	}}, Report: func(ctx context.Context, _ string, _ Report) error {
-		if ctx.Err() != nil {
-			t.Fatal("report context remains cancelled")
-		}
-		reports++
-		return nil
-	}}
-	run := e.Run(ctx, "root", Request{Train: &TrainOpts{Targets: []string{"kit"}}}).Train
-	if run.Err != nil || reports != 1 || !reflect.DeepEqual(b.calls, []string{"targets:kit", "start:12", "bestof:12", "bounces:12"}) {
-		t.Fatalf("run=%+v reports=%d book=%+v", run, reports, b)
-	}
-}

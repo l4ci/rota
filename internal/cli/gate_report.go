@@ -14,13 +14,16 @@ import (
 
 // gateReportTransport delivers a report prepared by the domain lifecycle.
 func gateReportTransport(c *Ctx) func(context.Context, string, postgate.Report) error {
-	return func(_ context.Context, root string, r postgate.Report) error {
+	return func(ctx context.Context, root string, r postgate.Report) error {
+		// Bind before target resolution builds context-capturing trackers.
+		cc := *c
+		cc.ctx = ctx
 		t := verdictBranch{root: root, branch: r.Gate.Branch, ref: r.Ref, dir: root}
 		var items []verdict.ItemVerdict
 		if r.Gate.Issue != "" {
 			items = append(items, verdict.ItemVerdict{ID: r.Gate.Issue})
 		}
-		return resolveReportTargets(c, t, r.Gate.PR, items).post(c, r.Body)
+		return resolveReportTargets(&cc, t, r.Gate.PR, items).post(&cc, r.Body)
 	}
 }
 
