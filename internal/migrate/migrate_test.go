@@ -14,6 +14,7 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/backlog/trackertest"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
@@ -301,11 +302,23 @@ func TestMigrateRefusals(t *testing.T) {
 	if _, err := Run(o); !errors.Is(err, ErrBadMap) {
 		t.Errorf("array map: %v", err)
 	}
-	// a map that does not parse starts over
-	root = migProject(t, map[string]string{".rota/issue-map.json": "{oops"})
-	o, _, _ = newMig(t, root, false, nil)
-	if _, err := Run(o); err != nil {
-		t.Errorf("unparseable map: %v", err)
+}
+
+// A map that does not parse is refused by name and left as it is, for a
+// preview and an apply alike.
+func TestMigrateRefusesUnparseableMap(t *testing.T) {
+	const corrupt = "<<<<<<< HEAD\n{oops"
+	for _, apply := range []bool{false, true} {
+		root := migProject(t, map[string]string{".rota/issue-map.json": corrupt})
+		o, _, _ := newMig(t, root, apply, nil)
+		_, err := Run(o)
+		if !errors.Is(err, fsio.ErrUnreadable) || !strings.Contains(err.Error(), "issue-map.json") {
+			t.Errorf("apply=%v: want ErrUnreadable naming issue-map.json, got %v", apply, err)
+		}
+		got, _ := os.ReadFile(filepath.Join(root, ".rota/issue-map.json"))
+		if string(got) != corrupt {
+			t.Errorf("apply=%v: map rewritten: %q", apply, got)
+		}
 	}
 }
 
