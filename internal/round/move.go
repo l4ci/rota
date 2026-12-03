@@ -906,8 +906,16 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 	resuming := run.resuming
 	// rec: no slot holds the issue but a queued PR does (its slot moved on, or
 	// a transfer from it was left half done).
+	// A queued PR the forge shows merged or closed is no longer the issue's PR:
+	// a slot must not be bound to it (the human path keeps it as today).
+	var stalePR, staleState string
 	if sender == nil {
 		run.rec = reg.QueuedIssue(id)
+		if run.rec != nil && !toHuman {
+			if st := e.queuedPRState(ctx, run.rec.PR); st == "merged" || st == "closed" {
+				stalePR, staleState, run.rec = run.rec.PR, st, nil
+			}
+		}
 	}
 	// To the human, a lead leaves just like a member: the first remaining
 	// member takes over without moving the worker or its branch. To a slot the
@@ -950,7 +958,11 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 			return nil, wrap(err)
 		}
 		if toHuman || !handed[it.IssueKey()] {
-			return nil, &exitcode.Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("no slot holds %s", id)}
+			msg := fmt.Sprintf("no slot holds %s", id)
+			if stalePR != "" {
+				msg += fmt.Sprintf(" and no open PR exists: its queued PR %s is %s", stalePR, staleState)
+			}
+			return nil, &exitcode.Error{Exit: exitcode.ExitResolution, Message: msg}
 		}
 		run.fromHuman = true
 	}
@@ -1363,6 +1375,20 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 	}
 	steps = append(steps, ds...)
 	return append(steps, step{name: "adopt the queued PR", do: func() error { return wrap(adopt()) }}), d, nil
+}
+
+// queuedPRState is the forge's state of a queued PR ("open", "merged",
+// "closed"), "" when there is no forge or it cannot answer.
+func (e Env) queuedPRState(ctx context.Context, pr string) string {
+	n, ok := worker.PRRefNumber(pr)
+	if !ok || e.Forge == nil {
+		return ""
+	}
+	st, err := e.Forge.PRState(ctx, n)
+	if err != nil {
+		return ""
+	}
+	return st
 }
 
 // queuedHead is the tip of a queued PR's branch: origin's, else the local one.
