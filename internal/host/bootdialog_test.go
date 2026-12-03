@@ -65,7 +65,7 @@ func TestSpawnBootDialogPolicy(t *testing.T) {
 					t.Errorf("err = %v, want %q", err, h.failure)
 				}
 				var de *DialogError
-				if h.name == "tmux" && (!errors.Is(err, ErrDialogOpen) || !errors.As(err, &de)) {
+				if !errors.Is(err, ErrDialogOpen) || !errors.As(err, &de) {
 					t.Errorf("err = %v, want a *DialogError", err)
 				}
 				if n := h.answers(f); n != c.want {

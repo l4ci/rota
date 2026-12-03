@@ -265,7 +265,8 @@ func (h *herdr) Spawn(ctx context.Context, o SpawnOpts) (string, error) {
 			// and the caller records it so the next dispatch reaps it.
 			return tab, fmt.Errorf("slot '%s' is stuck on an unrecognised startup dialog in tab %s", o.Slot, tab)
 		case step == dialogExhausted || step == dialogRedraw && redrawn >= o.BootTimeout:
-			return tab, fmt.Errorf("slot '%s' did not reach idle after its startup dialogs (tab %s)", o.Slot, tab)
+			// The same typed error tmux and orca return, so callers match ErrDialogOpen.
+			return tab, fmt.Errorf("slot '%s' did not reach idle after its startup dialogs (tab %s): %w", o.Slot, tab, &DialogError{First: dialogTitle(text)})
 		case step == dialogRedraw:
 			h.d.settle(2 * time.Second)
 			redrawn += 2

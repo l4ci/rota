@@ -487,3 +487,17 @@ func TestOrcaSendAcceptsLeftoverBriefOnPrompt(t *testing.T) {
 		t.Fatalf("sent %d times want 1", f.sends)
 	}
 }
+
+// An Orca terminal that exits during boot is reported as the gone pane at the
+// first poll, not as a 60s input timeout that hides the cause.
+func TestOrcaSpawnFailsFastWhenPaneGone(t *testing.T) {
+	f := newOrcaFake(t)
+	f.readReply = `{"exited":true}`
+	_, err := New(Orca, f.deps()).Spawn(context.Background(), SpawnOpts{Slot: "ben", Session: "r", Cwd: f.cwd, Launch: "codex", BootTimeout: 60})
+	if !errors.Is(err, ErrPaneGone) {
+		t.Fatalf("err = %v, want ErrPaneGone", err)
+	}
+	if f.reads != 1 {
+		t.Errorf("reads = %d, want 1 (fail within one poll)", f.reads)
+	}
+}
