@@ -10,6 +10,7 @@ import (
 
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -105,6 +106,46 @@ func TestAssignRecordsTheTipOfWorkAlreadyOnTheBranch(t *testing.T) {
 	tip := gitIn(t, f.root, "rev-parse", "origin/"+benBranch)
 	if dana.Attempt() == "" || dana.AttemptBase() != tip {
 		t.Fatalf("attempt %q base %q, want the handed-back tip %s", dana.Attempt(), dana.AttemptBase(), tip)
+	}
+}
+
+// #4525: a redo of an open PR (--accept-open-pr) whose head is another branch
+// records that PR's tip, so the commits the PR had at assign time are not
+// judged once the new holder builds on them; a later push from the earlier
+// attempt still is.
+func TestAcceptOpenPRRecordsTheOpenPRTipAndTheGateKeepsItsCommits(t *testing.T) {
+	f := newMoveFx(t)
+	const prBranch, oldAttempt = "takeover-13", "a-earlier"
+	gittest.Run(t, f.root, "switch", "-q", "-c", prBranch, "main")
+	os.WriteFile(filepath.Join(f.root, "earlier.txt"), []byte("earlier"), 0o644)
+	gittest.Run(t, f.root, "add", "earlier.txt")
+	gittest.Run(t, f.root, "commit", "-q", "-m", "earlier work\n\n"+worker.AttemptTrailer+": "+oldAttempt)
+	gittest.Run(t, f.root, "push", "-q", "origin", prBranch)
+	tip := gitIn(t, f.root, "rev-parse", "HEAD")
+	gittest.Run(t, f.root, "switch", "-q", "main")
+	f.forge.prs = []tracker.PR{{Number: 8, Branch: prBranch, Body: "Closes #13", URL: "https://github.com/o/r/pull/8", SameRepository: true}}
+
+	if _, err := f.env.Assign(bg, f.root, f.be, AssignOpts{ID: "13", Agent: "dana", AcceptOpenPR: true}); err != nil {
+		t.Fatal(err)
+	}
+	dana := f.slot("dana")
+	if dana.Attempt() == "" || dana.Attempt() == oldAttempt || dana.AttemptBase() != tip {
+		t.Fatalf("attempt %q base %q, want a new attempt and the open PR's tip %s", dana.Attempt(), dana.AttemptBase(), tip)
+	}
+	// The new holder builds on the PR's commits, as a take-over does.
+	gittest.Run(t, f.wt("dana"), "merge", "-q", "--no-edit", "origin/"+prBranch)
+	gittest.Run(t, f.wt("dana"), "push", "-q", "origin", "HEAD")
+	worker.UpdateSlot(f.root, "dana", func(s *worker.Slot) { s.SetPR("https://github.com/o/r/pull/9") })
+	gate := func() landing.GateResult {
+		res, _ := f.ws.Gate(bg, f.root, worker.GateOpts{Slot: "dana", Base: "main", CheckOnly: true})
+		return res
+	}
+	if res := gate(); res.Verdict == landing.GateStaleAttempt {
+		t.Fatalf("the open PR's commits are refused after the take-over: %+v", res)
+	}
+	f.stamped(t, "dana", "late.txt", oldAttempt)
+	if res := gate(); res.Verdict != landing.GateStaleAttempt || !strings.Contains(res.Err, oldAttempt) {
+		t.Fatalf("a commit from the earlier attempt after the take-over must be refused: %+v", res)
 	}
 }
 

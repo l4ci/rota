@@ -139,31 +139,34 @@ func openPRRefusal(id string, n int, member bool) *BlockedError {
 }
 
 // openPRClaims refuses an issue or bundle member an open PR heads. openPR is
-// the open PRs by issue and listErr why they could not be listed. hasOpenPR
-// reports a redo of the lead's open PR, which awaits the assigned worker's own done.
-func openPRClaims(openPR map[tracker.IssueKey]tracker.PR, listErr error, acceptOpenPR bool, agent string, it *backlog.Item, members []*backlog.Item) (hasOpenPR bool, err error) {
+// the open PRs by issue and listErr why they could not be listed. open is the
+// lead's open PR a redo takes over (Number 0 for none): the assigned worker
+// awaits its own done, and the PR's commits are the earlier attempt's.
+func openPRClaims(openPR map[tracker.IssueKey]tracker.PR, listErr error, acceptOpenPR bool, agent string, it *backlog.Item, members []*backlog.Item) (open tracker.PR, err error) {
 	if listErr != nil && !acceptOpenPR {
-		return false, listErr
+		return tracker.PR{}, listErr
 	}
-	hasOpenPR = listErr == nil && openPR[it.IssueKey()].Number != 0
+	if listErr == nil {
+		open = openPR[it.IssueKey()]
+	}
 	if acceptOpenPR {
 		for _, item := range append([]*backlog.Item{it}, members...) {
 			pr := openPR[item.IssueKey()]
 			if worker.RoundBranch(pr.Branch) && !strings.HasPrefix(pr.Branch, agent+"/") {
-				return false, blocked(blockedby.OpenPR, "%s has open PR #%d on %s, owned by another agent: rota round transfer %s --to %s picks it up", item.ID, pr.Number, pr.Branch, item.ID, agent)
+				return tracker.PR{}, blocked(blockedby.OpenPR, "%s has open PR #%d on %s, owned by another agent: rota round transfer %s --to %s picks it up", item.ID, pr.Number, pr.Branch, item.ID, agent)
 			}
 		}
-		return hasOpenPR, nil
+		return open, nil
 	}
-	if n := openPR[it.IssueKey()].Number; n != 0 {
-		return false, openPRRefusal(it.ID, n, false)
+	if n := open.Number; n != 0 {
+		return tracker.PR{}, openPRRefusal(it.ID, n, false)
 	}
 	for _, m := range members {
 		if n := openPR[m.IssueKey()].Number; n != 0 {
-			return false, openPRRefusal(m.ID, n, true)
+			return tracker.PR{}, openPRRefusal(m.ID, n, true)
 		}
 	}
-	return hasOpenPR, nil
+	return tracker.PR{}, nil
 }
 
 // checkCrossMilestone refuses ties across milestones: they need a maintainer
@@ -442,37 +445,37 @@ type claimIn struct {
 }
 
 // claimsRefusal refuses an issue another claim already covers: a PR in review,
-// a stale claim to reclaim, an open PR, or a tie across milestones. hasOpenPR
-// is as in openPRClaims.
-func claimsRefusal(in claimIn) (hasOpenPR bool, err error) {
+// a stale claim to reclaim, an open PR, or a tie across milestones. open is
+// as in openPRClaims.
+func claimsRefusal(in claimIn) (open tracker.PR, err error) {
 	it := in.lead
 	if q := in.queued; q != nil && !in.resuming {
-		return false, blocked(blockedby.Claimed, "%s has PR %s in review (from %s): rota round transfer %s --to <slot> picks it up", it.ID, q.PR, q.From, it.ID)
+		return tracker.PR{}, blocked(blockedby.Claimed, "%s has PR %s in review (from %s): rota round transfer %s --to <slot> picks it up", it.ID, q.PR, q.From, it.ID)
 	}
 	if len(in.supportClaims) > 0 && !in.takeOver && !in.resuming {
-		return false, blocked(blockedby.Claimed, "%s is claimed by the support machine (%s): after the maintainer's yes, rota round assign %s --take-over releases that claim and takes it to main", it.ID, strings.Join(in.supportClaims, ", "), it.ID)
+		return tracker.PR{}, blocked(blockedby.Claimed, "%s is claimed by the support machine (%s): after the maintainer's yes, rota round assign %s --take-over releases that claim and takes it to main", it.ID, strings.Join(in.supportClaims, ", "), it.ID)
 	}
 	if in.reclaimStale != "" {
 		if err := in.staleClaim(); err != nil {
-			return false, err
+			return tracker.PR{}, err
 		}
 	}
 	if !in.resuming {
 		openPR, listErr := in.openPRs()
-		if hasOpenPR, err = openPRClaims(openPR, listErr, in.acceptOpenPR, in.agent, it, in.members); err != nil {
-			return false, err
+		if open, err = openPRClaims(openPR, listErr, in.acceptOpenPR, in.agent, it, in.members); err != nil {
+			return tracker.PR{}, err
 		}
 	}
 	if !in.acceptCross && !in.resuming {
 		if err := checkCrossMilestone(in.crossCheck, append([]*backlog.Item{it}, in.members...)); err != nil {
-			return false, err
+			return tracker.PR{}, err
 		}
 	}
-	return hasOpenPR, nil
+	return open, nil
 }
 
 // checkClaims gathers the claim inputs from the board and runs claimsRefusal.
-func (e Env) checkClaims(ctx context.Context, root string, be Board, o AssignOpts, agent string, it *backlog.Item, members []*backlog.Item, reg worker.Registry, bo *bestOfRun, resuming bool) (hasOpenPR bool, err error) {
+func (e Env) checkClaims(ctx context.Context, root string, be Board, o AssignOpts, agent string, it *backlog.Item, members []*backlog.Item, reg worker.Registry, bo *bestOfRun, resuming bool) (open tracker.PR, err error) {
 	cross := &crossMilestones{root: root, be: be}
 	return claimsRefusal(claimIn{
 		agent: agent, lead: it, members: members, resuming: resuming,

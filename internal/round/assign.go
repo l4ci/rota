@@ -371,7 +371,8 @@ func (e Env) Assign(ctx context.Context, root string, be Board, o AssignOpts) (r
 type assignRun struct {
 	id, agent, branch string
 	resuming, queue   bool
-	openPR            bool // an open PR already heads the issue: the slot awaits its own done
+	openPR            bool   // an open PR already heads the issue: the slot awaits its own done
+	openPRBranch      string // that PR's head branch, "" for none
 	kind, kindSource  string
 	model, tier       string
 	reason            string
@@ -514,10 +515,11 @@ func (e Env) planAssign(ctx context.Context, root string, be Board, o AssignOpts
 		return run, false, err
 	}
 
-	hasOpenPR, err := e.checkClaims(ctx, root, be, o, agent, it, members, reg, bo, resuming)
+	open, err := e.checkClaims(ctx, root, be, o, agent, it, members, reg, bo, resuming)
 	if err != nil {
 		return run, false, err
 	}
+	hasOpenPR := open.Number != 0
 
 	// 4. Readiness.
 	r, memberReadiness, err := e.readinessFor(ctx, root, be, o, it, members, resuming, hasOpenPR)
@@ -577,7 +579,7 @@ func (e Env) planAssign(ctx context.Context, root string, be Board, o AssignOpts
 	res.SmokeSection = e.reserveSmokeSection(ctx, root, be, reg, set.SmokeDir, set.Roster, id, agent)
 	return assignRun{id: id, agent: agent, branch: res.Branch, resuming: resuming, queue: queue,
 		kind: pf.Kind, kindSource: pf.KindSource, model: pf.Model, tier: tier, reason: reason,
-		pick: pf.Pick, decision: pf.Decision, decisions: o.SettledAnswers, brief: brief, decisionContext: decisionContext, bo: bo, slot: slot, members: members, from: from, base: msBase, tag: it.Fields.Get("milestone"), placement: pf.Placement, openPR: hasOpenPR}, false, nil
+		pick: pf.Pick, decision: pf.Decision, decisions: o.SettledAnswers, brief: brief, decisionContext: decisionContext, bo: bo, slot: slot, members: members, from: from, base: msBase, tag: it.Fields.Get("milestone"), placement: pf.Placement, openPR: hasOpenPR, openPRBranch: open.Branch}, false, nil
 }
 
 // notReadyBy is the blockedBy of a failed readiness: overlap when only the
@@ -707,6 +709,13 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 		// Read before the slot is reset onto the branch, which cuts a missing one
 		// from the base.
 		attemptBase = e.branchTip(ctx, root, res.Branch)
+		if pb := run.openPRBranch; pb != "" && pb != res.Branch {
+			// A redo of an open PR on another branch (--accept-open-pr): the
+			// commits it had at assign time are the earlier attempt's.
+			if tip := e.branchTip(ctx, root, pb); tip != "" {
+				attemptBase = tip
+			}
+		}
 		if hb := latestHandoffBranch(be, id); hb != "" {
 			// The brief sends the worker to the handed-back branch: its commits
 			// reach the new branch with the earlier attempt's trailers.
