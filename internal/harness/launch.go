@@ -7,6 +7,21 @@ import (
 	"github.com/l4ci/rota/internal/shlex"
 )
 
+// launchDefaultModel substitutes a chosen model, or strips the default's model
+// argument when none was chosen. A custom command must supply its own fallback.
+func launchDefaultModel(cfg Config, model, defaultCommand, strip, commandKey string) (string, error) {
+	cmd := cfg.Command
+	if cmd == "" {
+		cmd = defaultCommand
+		if model == "" {
+			cmd = strings.Replace(cmd, strip, "", 1)
+		}
+	} else if model == "" && strings.Contains(cmd, ModelPlaceholder) {
+		return "", refuse(Usage, "%s holds {model} but no model was chosen: pass a tier model (round assign) or drop the placeholder", commandKey)
+	}
+	return strings.ReplaceAll(cmd, ModelPlaceholder, model), nil
+}
+
 // scanLaunch finds the first matching token after binary. A wrapper's tokens
 // are ignored, but quoted command strings before the binary are scanned too.
 func scanLaunch(cmd, binary string, match func(string) bool) (string, error) {

@@ -41,20 +41,7 @@ func (opencode) CommandKey() string { return config.RoundCommandsOpencodeKey }
 // custom command that still holds {model} then has nothing to put there, which
 // is a usage error. A custom command without the placeholder runs as written.
 func (o opencode) Launch(cfg Config, model string) (string, error) {
-	cmd, custom := DefaultOpencodeCommand, false
-	if s := cfg.Command; s != "" {
-		cmd, custom = s, true
-	}
-	if model == "" {
-		if custom {
-			if strings.Contains(cmd, ModelPlaceholder) {
-				return "", refuse(Usage, "round.commands.opencode holds {model} but no model was chosen: pass a tier model (round assign) or drop the placeholder")
-			}
-			return cmd, nil
-		}
-		cmd = strings.Replace(cmd, " --model "+ModelPlaceholder, "", 1)
-	}
-	return strings.ReplaceAll(cmd, ModelPlaceholder, model), nil
+	return launchDefaultModel(cfg, model, DefaultOpencodeCommand, " --model "+ModelPlaceholder, o.CommandKey())
 }
 
 // NeedsModel: only a custom round.commands.opencode that holds {model} does.
@@ -287,7 +274,7 @@ func (o opencode) Preflight(ctx context.Context, p Probe, po PreflightOpts) (Set
 	}
 	set.StateDir = OpencodeSlotDir(cd, po.Slot)
 	set.Worktree = po.Worktree
-	acct, _ := PickCodexAccount(po.Accounts, po.Account, po.Load)
+	acct, _ := PickHomeAccount(po.Accounts, po.Account, po.Load)
 	if acct.Name != "" && acct.Home == "" {
 		return set, refuse(Usage, "round.accounts opencode account '%s' has no dir", acct.Name)
 	}
@@ -304,14 +291,9 @@ func (o opencode) Preflight(ctx context.Context, p Probe, po PreflightOpts) (Set
 		return set, r
 	}
 	set.Version = v
-	if miss := checkFlags(ctx, p, bin, env, LaunchFlags(po.Launch)); len(miss) > 0 {
-		names := make([]string, len(miss))
-		for i, m := range miss {
-			names[i] = m.Flag
-		}
-		r := refuse(Refused, "opencode --help does not list %s, which the launch line uses; update opencode or change round.commands.opencode", strings.Join(names, ", "))
-		r.BlockedBy = BlockOpencodeFlags
-		return set, r
+	miss := checkFlags(ctx, p, bin, env, LaunchFlags(po.Launch))
+	if err := missingFlagsRefusal(miss, o.Kind(), o.CommandKey(), BlockOpencodeFlags); err != nil {
+		return set, err
 	}
 	if po.Host.HerdrIntegration {
 		if herdr, ok := p.Look("herdr"); ok {
