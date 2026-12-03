@@ -206,25 +206,13 @@ func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.Train
 // trainRun holds invocation dependencies only. Results travel through the
 // typed plan and verification values below, never through this receiver.
 type trainRun struct {
+	Env   // Invocation-bound git helpers; e retains other dependency contexts.
 	e     Env
 	ctx   context.Context
 	root  string
 	o     TrainOpts
 	cache *trainCache
 	gated map[string]bool // members whose landing ran a real gate and wrote a ledger entry
-}
-
-// git runs normal train work on the invocation context. Recovery and member
-// landing choose their cancellation shields at the operation that owns them.
-func (t *trainRun) git(dir string, args ...string) (string, int) {
-	return t.e.runGit(t.ctx, dir, args...)
-}
-
-func (t *trainRun) isAncestor(dir, ancestor, descendant string) (bool, error) {
-	return git.IsAncestorWith(func(args ...string) (int, error) {
-		_, code := t.git(dir, args...)
-		return code, nil
-	}, ancestor, descendant)
 }
 
 // The ledger's lease lookup still takes an Env. Bind only this bookkeeping
@@ -310,7 +298,7 @@ type trainPlanning struct {
 type trainVerified struct{ passing int }
 
 func (e Env) train(ctx context.Context, root string, o TrainOpts, cache *trainCache, gated map[string]bool) (landing.TrainResult, error) {
-	t := &trainRun{e: e, ctx: ctx, root: root, o: o, cache: cache, gated: gated}
+	t := &trainRun{Env: e.withContext(ctx), e: e, ctx: ctx, root: root, o: o, cache: cache, gated: gated}
 	start := landingStageResult[struct{}, landing.TrainResult]{Result: landing.TrainResult{Base: o.Base}}
 	planned := runLandingStage(start, t.plan)
 	defer func() {

@@ -27,6 +27,13 @@ func (e Env) Remote(root string) (string, error) {
 	return config.GitRemote(e.WithDefaults().Config(root))
 }
 
+// withContext binds implicit helpers to an invocation without changing the caller's
+// Env or the context already captured by its tracker factories.
+func (e Env) withContext(ctx context.Context) Env {
+	e.Ctx = ctx
+	return e
+}
+
 // git runs git and trims one trailing newline from stdout, like $(...).
 func (e Env) git(dir string, args ...string) (string, int) {
 	return e.runGit(e.Ctx, dir, args...)

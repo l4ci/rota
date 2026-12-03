@@ -54,7 +54,7 @@ func TestLandedTrainRetriesFlakyE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr := &trainRun{e: e, ctx: bg, root: w.dir}
+	tr := &trainRun{Env: e.withContext(bg), e: e, ctx: bg, root: w.dir}
 	p := trainPlan{in: in, verify: func(dir string) (VerifyResult, error) {
 		return e.RunVerify(bg, in.cfg.Full, dir)
 	}}
