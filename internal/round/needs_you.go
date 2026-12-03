@@ -161,6 +161,11 @@ func (e Env) NeedsYou(ctx context.Context, root string) ([]MaintainerWait, []str
 		} else {
 			for _, issue := range issues {
 				item := issue.Key.Ref()
+				// A slot or queued PR holding it works on it: nothing waits on
+				// the human, whatever the label says (#4528).
+				if hs, hq := reg.BundleHolder(issue.Key.String(), worker.HolderOpts{Lead: true}); hs != nil || hq != nil {
+					continue
+				}
 				if !escalated[item] {
 					out = append(out, MaintainerWait{e.NeedsHuman, item, "Resolve the parked item and clear " + e.NeedsHuman, parkedAt[worker.NormID(issue.Key.String())], "hold"})
 				}

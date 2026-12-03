@@ -782,6 +782,9 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 		steps = slices.Insert(steps, afterClaim, e.takeOverPinStep(ctx, be, it))
 		afterClaim++
 	}
+	if o.AcceptNeedsHuman { // after the in-progress mark at afterClaim
+		steps = slices.Insert(steps, afterClaim+1, e.clearNeedsHumanStep(ctx, be, append([]*backlog.Item{it}, run.members...)))
+	}
 
 	// A bundle's members are claimed and marked like the lead, each with its own
 	// undo; a resume finds them done.
@@ -957,6 +960,35 @@ func stateStep(root string, be Board, id, slot string, resuming bool, changed *b
 		*changed = false
 		_, err := clearState(root, be, id, slot)
 		return err
+	}}
+}
+
+// clearNeedsHumanStep takes the needs-human label off the issues
+// --accept-needs-human assigned over it: the claim taken, a slot holds them and
+// the label would leave them waiting on the human (#4528). Its undo puts back
+// the labels it removed.
+func (e Env) clearNeedsHumanStep(ctx context.Context, be Board, items []*backlog.Item) step {
+	var cleared []tracker.IssueKey
+	return step{name: "clear needs-human", do: func() error {
+		for _, it := range items {
+			if !e.carriesNeedsHuman(be, *it) {
+				continue
+			}
+			if err := e.Forge.RemoveLabels(ctx, it.IssueKey(), []string{e.NeedsHuman}); err != nil {
+				return err
+			}
+			cleared = append(cleared, it.IssueKey())
+		}
+		return nil
+	}, undo: func() error {
+		var errs []error
+		for _, key := range cleared {
+			if err := e.Forge.AddLabels(ctx, key, []string{e.NeedsHuman}, true); err != nil {
+				errs = append(errs, fmt.Errorf("%s label not restored on %s: %w", e.NeedsHuman, key.Ref(), err))
+			}
+		}
+		cleared = nil
+		return errors.Join(errs...)
 	}}
 }
 
