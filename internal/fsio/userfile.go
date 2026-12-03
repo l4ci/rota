@@ -136,8 +136,8 @@ var errDotDotMissing = errors.New(`".." after a missing directory`)
 // none). It walks one component at a time and never cleans the path first, so
 // ".." applies to the directory reached so far, as the kernel applies it.
 // Components past a missing one are kept as spelled; a ".." among them, in
-// the path or a link target, is an error, as it is for the kernel. A loop is
-// an error.
+// the path or a link target, is an error, as it is for the kernel, and so is
+// any component after a file that is not a directory. A loop is an error.
 func resolvePath(path string) (target, via string, err error) {
 	sep := string(filepath.Separator)
 	if !filepath.IsAbs(path) {
@@ -164,6 +164,10 @@ func resolvePath(path string) (target, via string, err error) {
 		}
 		next := filepath.Join(cur, c)
 		fi, err := os.Lstat(next)
+		if err == nil && fi.Mode()&os.ModeSymlink == 0 && !fi.IsDir() && len(todo) > 0 {
+			// The kernel fails any component after a file with ENOTDIR.
+			return "", "", &os.PathError{Op: "resolve", Path: next, Err: syscall.ENOTDIR}
+		}
 		if errors.Is(err, os.ErrNotExist) || err == nil && fi.Mode()&os.ModeSymlink == 0 {
 			missing = missing || err != nil
 			cur = next

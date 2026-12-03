@@ -241,6 +241,33 @@ func TestWriteUserFile(t *testing.T) {
 		}
 	})
 
+	// The kernel fails a component after a file (ENOTDIR), so rota refuses
+	// it too rather than treating the file as a directory.
+	t.Run("component after a file", func(t *testing.T) {
+		project := t.TempDir()
+		if err := os.WriteFile(filepath.Join(project, "README.md"), []byte("r\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		link(t, "README.md/../x", filepath.Join(project, "CLAUDE.md"))
+		for name, p := range map[string]string{
+			"link target":   filepath.Join(project, "CLAUDE.md"),
+			"spelled path":  project + "/README.md/../x",
+			"trailing name": project + "/README.md/x",
+		} {
+			for _, root := range []string{project, ""} {
+				if err := writeFor(root, p, []byte("x")); !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), p) {
+					t.Errorf("%s (root %q): err = %v, want ErrLinkRefused naming %s", name, root, err, p)
+				}
+			}
+		}
+		if _, err := os.Lstat(filepath.Join(project, "x")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("x written: %v", err)
+		}
+		if got := read(t, filepath.Join(project, "README.md")); got != "r\n" {
+			t.Errorf("README.md changed: %q", got)
+		}
+	})
+
 	// A path rota cannot resolve or write is the user's layout (exit 5), and
 	// the message names the linked ancestor, not the file, as the link.
 	t.Run("unreadable component and linked ancestor", func(t *testing.T) {
