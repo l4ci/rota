@@ -16,6 +16,17 @@ import (
 // shaLen is how many characters of a commit SHA the messages show.
 const shaLen = 7
 
+// SortedKeys returns the map's string keys in ascending order, with a non-nil
+// empty slice for a nil or empty map.
+func SortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
 // FirstLine returns the first line of s that has text, stripped of Python
 // whitespace, or "" when there is none. It trims a failed command's stderr to
 // the line worth quoting.

@@ -8,12 +8,12 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Target is one git repo drift walks: a registered sub-repo, or the project
@@ -127,7 +127,7 @@ func (f *File) Drift(targets []Target) ([]DriftItem, []SymbolDrift, error) {
 		}
 	}
 	var drift []DriftItem
-	for _, id := range sortedKeys(hits) {
+	for _, id := range strutil.SortedKeys(hits) {
 		c := hits[id]
 		for i, j := 0, len(c)-1; i < j; i, j = i+1, j-1 {
 			c[i], c[j] = c[j], c[i]
@@ -136,7 +136,7 @@ func (f *File) Drift(targets []Target) ([]DriftItem, []SymbolDrift, error) {
 	}
 
 	var syms []SymbolDrift
-	for _, id := range sortedKeys(since) {
+	for _, id := range strutil.SortedKeys(since) {
 		anchor := since[id]
 		var matched, files []string
 		for _, sym := range ExtractSymbols(bullet[id], id) {
@@ -164,15 +164,6 @@ func (f *File) Drift(targets []Target) ([]DriftItem, []SymbolDrift, error) {
 		}
 	}
 	return drift, syms, nil
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // grepFound lists the files that contain symbol at treeish, with the treeish

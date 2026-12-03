@@ -7,9 +7,12 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 type InventoryReport struct {
@@ -164,12 +167,12 @@ func Inventory(root string, files []string, commands []string, list func(string)
 			}
 		}
 	}
-	for _, module := range sortedKeys(modules) {
-		r.Modules = append(r.Modules, ModuleInventory{Module: module, Tests: sortedKeys(modules[module])})
+	for _, module := range strutil.SortedKeys(modules) {
+		r.Modules = append(r.Modules, ModuleInventory{Module: module, Tests: strutil.SortedKeys(modules[module])})
 	}
-	for _, name := range sortedKeys(helpers) {
+	for _, name := range strutil.SortedKeys(helpers) {
 		if len(helpers[name]) > 1 {
-			r.Helpers = append(r.Helpers, HelperInventory{Name: name, Paths: sortedKeys(helpers[name])})
+			r.Helpers = append(r.Helpers, HelperInventory{Name: name, Paths: strutil.SortedKeys(helpers[name])})
 		}
 	}
 	r.UnwiredScripts = unwiredScripts(bodies, commands)
@@ -195,14 +198,6 @@ func inventoryTest(f string) bool {
 func helperLocation(f string) bool {
 	return strings.HasPrefix(f, "tests/") || (strings.HasPrefix(f, "packages/") && (strings.Contains(f, "/test/") || strings.Contains(f, "/tests/")))
 }
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
 func resolveCandidates(base string) []string {
 	result := []string{base}
 	ext := path.Ext(base)
@@ -215,11 +210,10 @@ func resolveCandidates(base string) []string {
 	return uniqueStrings(result)
 }
 func uniqueStrings(in []string) []string {
-	m := map[string]bool{}
-	for _, s := range in {
-		m[s] = true
-	}
-	return sortedKeys(m)
+	out := make([]string, len(in))
+	copy(out, in)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 type listSpec struct {
@@ -304,7 +298,7 @@ func parseListing(root, config string, b []byte) PlaywrightInventory {
 	for _, s := range data.Suites {
 		visit(s, "", "")
 	}
-	for _, f := range sortedKeys(specs) {
+	for _, f := range strutil.SortedKeys(specs) {
 		p.Specs = append(p.Specs, *specs[f])
 	}
 	return p
@@ -390,8 +384,8 @@ func unwiredScripts(bodies map[string]string, commands []string) []ScriptInvento
 		follow(command, ".")
 	}
 	var result []ScriptInventory
-	for _, dir := range sortedKeys(packages) {
-		for _, name := range sortedKeys(packages[dir]) {
+	for _, dir := range strutil.SortedKeys(packages) {
+		for _, name := range strutil.SortedKeys(packages[dir]) {
 			if (name == "test" || strings.HasPrefix(name, "test:") || strings.HasPrefix(name, "test-")) && !reached[dir+":"+name] {
 				result = append(result, ScriptInventory{Path: path.Join(dir, "package.json"), Name: name, Command: packages[dir][name]})
 			}
