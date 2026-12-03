@@ -192,7 +192,8 @@ func (g *guard) reset(c gitCall) error {
 	if !long["--hard"] {
 		return nil
 	}
-	if g.env.Worktree == "" {
+	worktree := g.worktree()
+	if worktree == "" {
 		return guardErr("could not find this slot's worktree for git reset --hard")
 	}
 	dir := c.dir
@@ -208,8 +209,8 @@ func (g *guard) reset(c gitCall) error {
 	if err != nil {
 		return guardErr("could not resolve the repo for git reset --hard: " + err.Error())
 	}
-	if !fsio.SameDir(top, g.env.Worktree) {
-		g.deny("git reset --hard outside this worktree (%s): it would discard work elsewhere", g.env.Worktree)
+	if !fsio.SameDir(top, worktree) {
+		g.deny("git reset --hard outside this worktree (%s): it would discard work elsewhere", worktree)
 	}
 	return nil
 }
@@ -309,7 +310,22 @@ func pushesHead(spec string) bool {
 // isBase reports a branch workers must never push to: main, master, or the
 // project base the caller passed in GuardEnv.Base.
 func (g *guard) isBase(name string) bool {
-	return name == "main" || name == "master" || (g.env.Base != "" && name == g.env.Base)
+	return name == "main" || name == "master" || (name != "" && g.base() == name)
+}
+
+// worktree and base read the lazy GuardEnv getters; nil reads as unknown.
+func (g *guard) worktree() string {
+	if g.env.Worktree == nil {
+		return ""
+	}
+	return g.env.Worktree()
+}
+
+func (g *guard) base() string {
+	if g.env.Base == nil {
+		return ""
+	}
+	return g.env.Base()
 }
 
 // branches returns the branch checked out at dir and the worker's own branch,
@@ -321,8 +337,8 @@ func (g *guard) branches(dir string) (cur, own string, err error) {
 		return "", "", guardErr("could not read the current branch for a forced push")
 	}
 	own = cur
-	if g.env.Worktree != "" {
-		own, err = g.env.Branch(g.env.Worktree)
+	if wt := g.worktree(); wt != "" {
+		own, err = g.env.Branch(wt)
 		if err != nil || own == "" {
 			return "", "", guardErr("could not read the worker's own branch for a forced push")
 		}

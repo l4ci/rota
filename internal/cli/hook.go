@@ -152,7 +152,6 @@ type hookContext struct {
 	payload   hook.Payload
 	cwd       string
 	slot      string
-	base      string
 	commonDir string
 	who       hookWho
 	root      string
@@ -218,15 +217,19 @@ func hookReadContext(c *Ctx) (hc hookContext, ok bool) {
 	if hc.root != "" {
 		hc.cfg = c.deps().Config(hc.root)
 	}
-	// Resolve from this payload's snapshot, including a registry in the main
-	// checkout when the session runs in a worker worktree.
-	if hc.slot != "" {
-		_, hc.base, _ = resolveSlotBase(c, hc.root, hc.commonDir, hc.slot)
-	}
-	if hc.base == "" {
-		hc.base = hookBase(c.deps(), hc.cwd, hc.cfg)
-	}
 	return hc, true
+}
+
+// hookGuardBase resolves the guard's base branch from this payload's snapshot,
+// including a registry in the main checkout when the session runs in a worker
+// worktree. It costs git runs, so the guard calls it only when a line needs it.
+func hookGuardBase(c *Ctx, hc hookContext) string {
+	if hc.slot != "" {
+		if _, base, _ := resolveSlotBase(c, hc.root, hc.commonDir, hc.slot); base != "" {
+			return base
+		}
+	}
+	return hookBase(c.deps(), hc.cwd, hc.cfg)
 }
 
 // workSessionFacts reads the branch checked out in cwd; "" on a detached HEAD.
@@ -416,33 +419,12 @@ func hookGuard(c *Ctx, args []string) (Result, error) {
 
 // hookGuardFor consumes the setup snapshot without re-reading cwd or identity.
 func hookGuardFor(c *Ctx, hc hookContext) (Result, error) {
-	if tool := hc.payload.String("tool_name"); tool == "Edit" || tool == "Write" {
-		if hc.root == "" || hc.commonDir == "" {
-			return Result{}, nil
+	st := knowledge.Store{Root: hc.root, Repos: repos.Paths(hc.root), Config: func(root string) any {
+		if root == hc.root {
+			return hc.cfg
 		}
-		st := knowledge.Store{Root: hc.root, Repos: repos.Paths(hc.root), Config: func(root string) any {
-			if root == hc.root {
-				return hc.cfg
-			}
-			return c.deps().Config(root)
-		}}
-		context := hook.DecideRecall(hook.RecallRequest{
-			Payload: hc.payload, DefaultCwd: hc.cwd,
-			Entries: func(_, file string) ([]knowledge.PathEntry, error) {
-				return st.PathEntries(file)
-			},
-			CommonDir: func(string) (string, error) { return hc.commonDir, nil }, Now: hc.now,
-		})
-		if context == "" {
-			return Result{}, nil
-		}
-		return hookPrint(map[string]any{"hookSpecificOutput": map[string]any{
-			"hookEventName": "PreToolUse", "additionalContext": context,
-		}}), nil
-	}
-	if hc.slot == "" {
-		return Result{}, nil
-	}
+		return c.deps().Config(root)
+	}}
 	gitOut := func(dir string, a ...string) (string, error) {
 		r, err := c.deps().Git(c.Context(), dir, a...)
 		if err != nil {
@@ -453,12 +435,33 @@ func hookGuardFor(c *Ctx, hc hookContext) (Result, error) {
 		}
 		return strings.TrimSpace(r.Stdout), nil
 	}
-	// An unresolved base ("") leaves only main/master guarded: the guard never
-	// blocks on its own malfunction.
-	if reason := hook.DecideGuard(hook.GuardRequest{Payload: hc.payload, Slot: hc.slot, DefaultCwd: hc.cwd, Base: hc.base, Git: gitOut}); reason != "" {
-		return Result{}, &Error{Exit: ExitUsage, Message: "rota guard: " + reason}
+	d := hook.DecidePreTool(hook.PreToolRequest{
+		Payload:   hc.payload,
+		CanRecall: hc.root != "" && hc.commonDir != "",
+		Recall: hook.RecallRequest{
+			Payload: hc.payload, DefaultCwd: hc.cwd,
+			Entries: func(_, file string) ([]knowledge.PathEntry, error) {
+				return st.PathEntries(file)
+			},
+			CommonDir: func(string) (string, error) { return hc.commonDir, nil }, Now: hc.now,
+		},
+		GuardWorker: hc.slot != "",
+		// An unresolved base ("") leaves only main/master guarded: the guard
+		// never blocks on its own malfunction.
+		Guard: hook.GuardRequest{
+			Payload: hc.payload, Slot: hc.slot, DefaultCwd: hc.cwd, Git: gitOut,
+			Base: func() string { return hookGuardBase(c, hc) },
+		},
+	})
+	if d.Deny != "" {
+		return Result{}, &Error{Exit: ExitUsage, Message: "rota guard: " + d.Deny}
 	}
-	return Result{}, nil
+	if d.Context == "" {
+		return Result{}, nil
+	}
+	return hookPrint(map[string]any{"hookSpecificOutput": map[string]any{
+		"hookEventName": "PreToolUse", "additionalContext": d.Context,
+	}}), nil
 }
 
 // bugreportStopOffer is the solo session's end-of-turn offer (#1175): one

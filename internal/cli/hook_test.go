@@ -2,17 +2,20 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/hook"
@@ -882,6 +885,45 @@ func TestHookSessionStartRoutedWorkerUsesConfiguredProjectBase(t *testing.T) {
 			}
 			if _, err := os.Stat(note + ".consumed"); err != nil {
 				t.Fatalf("configured project handoff not moved: %v", err)
+			}
+		})
+	}
+}
+
+// A PreToolUse call that needs neither the base branch nor the slot worktree
+// runs no git subprocess for them (#4604).
+func TestHookGuardSkipsBaseAndWorktreeLookups(t *testing.T) {
+	dir := orchProject(t, false)
+	cases := []struct{ name, slot, tool, cmd string }{
+		{"edit", "dana", "Edit", ""},
+		{"bash without slot", "", "Bash", "git status"},
+		{"worker bash without git", "dana", "Bash", "go test ./..."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := depsIn(dir)
+			d.Getwd = func() (string, error) { return dir, nil }
+			d.Getenv = func(k string) string {
+				if k == "ROTA_SLOT" {
+					return tc.slot
+				}
+				return ""
+			}
+			real := d.Git
+			var lookups []string
+			d.Git = func(ctx context.Context, cwd string, args ...string) (git.Result, error) {
+				if args[0] == "worktree" || args[0] == "symbolic-ref" || slices.Contains(args, "--verify") {
+					lookups = append(lookups, strings.Join(args, " "))
+				}
+				return real(ctx, cwd, args...)
+			}
+			var out, errOut bytes.Buffer
+			in := guardPayload(dir, tc.tool, tc.cmd)
+			if code := mainWith(d, []string{"hook", "guard"}, strings.NewReader(in), &out, &errOut); code != 0 {
+				t.Fatalf("exit %d %q", code, errOut.String())
+			}
+			if len(lookups) != 0 {
+				t.Fatalf("base or worktree lookups ran: %q", lookups)
 			}
 		})
 	}

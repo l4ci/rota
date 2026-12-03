@@ -10,17 +10,21 @@ import (
 // GuardEnv is what the guard needs from the outside world. Every git question
 // goes through a func so tests need no repository.
 type GuardEnv struct {
-	// Cwd is the working directory of the Bash call; Worktree is the slot's
-	// own worktree ("" when it could not be found).
-	Cwd, Worktree string
+	// Cwd is the working directory of the Bash call.
+	Cwd string
+	// Worktree is the slot's own worktree ("" when it could not be found). It
+	// is a getter because finding it can cost a git run; the guard calls it
+	// only once a line has reached a git check that needs it.
+	Worktree func() string
 	// Branch is the current branch of the repo at dir; Toplevel its worktree
 	// root; Upstream the branch the current branch tracks ("" when none).
 	Branch   func(dir string) (string, error)
 	Toplevel func(dir string) (string, error)
 	Upstream func(dir string) (string, error)
-	// Base is the project base branch ("" when unknown); main and master are
-	// always treated as base branches.
-	Base string
+	// Base returns the project base branch ("" when unknown); main and master
+	// are always treated as base branches. A getter for the same reason as
+	// Worktree. Nil means unknown.
+	Base func() string
 }
 
 const maxGuardDepth = 8

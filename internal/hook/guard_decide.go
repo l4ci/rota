@@ -21,11 +21,12 @@ type GuardRequest struct {
 	Slot string
 	// DefaultCwd is used when the payload carries no cwd.
 	DefaultCwd string
-	// Base is the project base branch the guard protects besides main and
-	// master ("" when unresolved).
-	Base string
-	// Git runs git for the guard. Required: DecideGuard calls it unconditionally
-	// and panics on nil.
+	// Base returns the project base branch the guard protects besides main and
+	// master ("" when unresolved). Called at most once, and only when a line
+	// reaches a check that needs it. Nil means unresolved.
+	Base func() string
+	// Git runs git for the guard. Required whenever a Bash line reaches a git
+	// check; DecideGuard panics on nil there.
 	Git GitFunc
 }
 
@@ -40,8 +41,8 @@ func DecideGuard(r GuardRequest) string {
 	cwd := r.Payload.CwdOr(r.DefaultCwd)
 	return Guard(command, GuardEnv{
 		Cwd:      cwd,
-		Base:     r.Base,
-		Worktree: slotWorktree(cwd, r.Slot, r.Git),
+		Base:     once(r.Base),
+		Worktree: once(func() string { return slotWorktree(cwd, r.Slot, r.Git) }),
 		Branch: func(dir string) (string, error) {
 			return r.Git(dir, "branch", "--show-current")
 		},
@@ -58,6 +59,56 @@ func DecideGuard(r GuardRequest) string {
 			return r.Git(dir, "for-each-ref", "--format=%(upstream:short)", ref)
 		},
 	})
+}
+
+// once memoises a getter; nil stays nil so "no getter" reads as unknown.
+func once(f func() string) func() string {
+	if f == nil {
+		return nil
+	}
+	var v string
+	var done bool
+	return func() string {
+		if !done {
+			v, done = f(), true
+		}
+		return v
+	}
+}
+
+// PreToolRequest is one PreToolUse call. The caller supplies both decisions'
+// inputs; DecidePreTool picks by tool_name and touches only that side.
+type PreToolRequest struct {
+	Payload Payload
+	// Recall serves Edit and Write; CanRecall is false when the session has no
+	// project root or common dir, which passes those calls silently.
+	Recall    RecallRequest
+	CanRecall bool
+	// Guard serves every other tool; GuardWorker is false outside a worker
+	// session (no ROTA_SLOT), which passes silently.
+	Guard       GuardRequest
+	GuardWorker bool
+}
+
+// PreToolDecision is the outcome: Context is recall text to inject, Deny the
+// one-line reason the call may not run. At most one is set.
+type PreToolDecision struct {
+	Context, Deny string
+}
+
+// DecidePreTool is the single tool_name split of the PreToolUse hook.
+func DecidePreTool(r PreToolRequest) PreToolDecision {
+	switch r.Payload.String("tool_name") {
+	case "Edit", "Write":
+		if r.CanRecall {
+			return PreToolDecision{Context: DecideRecall(r.Recall)}
+		}
+	default:
+		if r.GuardWorker {
+			return PreToolDecision{Deny: DecideGuard(r.Guard)}
+		}
+	}
+	return PreToolDecision{}
 }
 
 // slotWorktree is the slot's own worktree: the `.worktrees/<slot>` ancestor of
