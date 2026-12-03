@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	ms "github.com/l4ci/rota/internal/milestone"
+	"github.com/l4ci/rota/internal/section"
 )
 
 // milestoneItems is the open items tagged with mid, in backlog order, as the
@@ -99,7 +100,7 @@ func (f *File) milestoneItems(mid string) ([]ms.ItemRef, error) {
 		}
 		items = milestoneItems(rows, mid)
 		seen := map[string]bool{}
-		items = append(items, closedMilestoneItems(sectionBody(d.backlog, "Completed"), mid, seen)...)
+		items = append(items, closedMilestoneItems(section.Body(d.backlog, "Completed"), mid, seen)...)
 		items = append(items, closedMilestoneItems(d.archive, mid, seen)...)
 		return nil
 	})

@@ -259,12 +259,9 @@ func itemRefs(ids []string) []ItemRef {
 
 // ---- release ---------------------------------------------------------------
 
-// releaseIssues is the issues of milestone mid's native milestone, tracking
-// issue excluded, by number (_release_issues).
-func (b *Issues) releaseIssues(mid string) ([]Issue, error) { return b.releaseIssuesOpt(mid, false) }
-
-// releaseIssuesOpt is releaseIssues; with optional (an umbrella sub-repo
-// other than home) the tracking issue may be absent.
+// releaseIssuesOpt is the issues of milestone mid's native milestone, tracking
+// issue excluded, by number (_release_issues); with optional (an umbrella
+// sub-repo other than home) the tracking issue may be absent.
 func (b *Issues) releaseIssuesOpt(mid string, optional bool) ([]Issue, error) {
 	rt, err := capability[ReleaseTracker](b, noMilestoneSupport)
 	if err != nil {
@@ -338,20 +335,12 @@ func (b *Issues) releaseGate(mid string, optional bool) (blocked []Blocker, warn
 	if err != nil {
 		return nil, nil, err
 	}
-	roles := b.stateLabels("inProgress", "needsReview", "changesRequested")
 	for _, is := range issues {
 		if is.State != "open" {
 			continue
 		}
-		hit := ""
-		for _, l := range roles {
-			if tracker.HasLabel(b.Tracker, is.Labels, l) {
-				hit = l
-				break
-			}
-		}
-		if hit != "" {
-			blocked = append(blocked, Blocker{is, hit})
+		if held := b.heldStateLabels(is, "inProgress", "needsReview", "changesRequested"); len(held) > 0 {
+			blocked = append(blocked, Blocker{is, held[0]})
 		} else {
 			warn = append(warn, is)
 		}
