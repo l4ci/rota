@@ -219,7 +219,7 @@ func (e Env) repair(ctx context.Context, root string, rep *Report, f Finding) er
 		}
 		return e.rearmClaim(root, f)
 	case ClaimLabelDrift:
-		syncer, ok := backlog.Optional[backlog.ClaimLabelSyncer](e.Board, func(c backlog.Capabilities) bool { return c.ClaimLabels })
+		syncer, ok := backlog.Optional[backlog.ClaimLabelSyncer](e.Board)
 		if !ok {
 			return fmt.Errorf("backlog cannot sync claim labels")
 		}

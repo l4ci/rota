@@ -112,7 +112,7 @@ func claimFindings(ctx context.Context, board Board, reg worker.Registry, rows [
 	if !labelsOK {
 		return
 	}
-	if syncer, ok := backlog.Optional[backlog.ClaimLabelSyncer](board, func(c backlog.Capabilities) bool { return c.ClaimLabels }); ok {
+	if syncer, ok := backlog.Optional[backlog.ClaimLabelSyncer](board); ok {
 		refs := map[string]bool{}
 		for id := range held {
 			refs[id] = true
