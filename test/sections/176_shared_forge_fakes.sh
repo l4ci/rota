@@ -22,15 +22,33 @@ OUT=$(sfgh api repos/o/r/pulls/7/comments) || fail "api pulls comments failed"
 [ "$OUT" = "[]" ] || fail "a PR with no inline review comments should list []: $OUT"
 pass "gh fake rejects an unknown call; forge_state seeds the PR, its issue and the pulls routes"
 
-FK="$TMP_SF/tmux"; mkdir -p "$FK"; echo "w1 4194001" > "$FK/windows"
-tm() { FAKE_TMUX="$FK" bash "$TESTDIR/fakes/tmux" "$@"; }
+FK="$TMP_SF/tmux"; mkdir -p "$FK"; SNAP="$TMP_SF/snapshot"
+tm() { FAKE_TMUX="$FK" FAKE_TMUX_SNAPSHOT="$SNAP" bash "$TESTDIR/fakes/tmux" "$@"; }
+# Both public listings (PID and snapshot) must agree on window membership.
+seed_windows() {
+  printf 'w1 4194001\nw2 4194001\nw10 4194001\n' > "$FK/windows"
+  printf 'rota:w1\t/scratch/w1\nrota:w2\t/scratch/w2\nrota:w10\t/scratch/w10\n' > "$SNAP"
+}
+listing() { # pid|snap -> window names, one per line
+  case "$1" in
+    pid)  tm list-windows -t rota -F '#{window_name} #{pane_pid}' | awk '{print $1}' ;;
+    snap) tm list-windows -a -F '#{session_name}:#{window_name}	#{pane_current_path}' | cut -f1 | sed 's/^[^:]*://' ;;
+  esac
+}
 for target in rota:w1 '=rota:=w1'; do
-  echo "w1 4194001" > "$FK/windows"
+  seed_windows
   touch "$FK/kill_fails"; tm kill-window -t "$target"
-  [ -s "$FK/windows" ] || fail "kill_fails must leave the window in place"
+  [ "$(listing pid | tr '\n' ' ')" = "w1 w2 w10 " ] || fail "kill_fails must leave every window in the PID listing: $(listing pid)"
+  [ "$(listing snap | tr '\n' ' ')" = "w1 w2 w10 " ] || fail "kill_fails must leave every window in the snapshot: $(listing snap)"
   rm -f "$FK/kill_fails"; tm kill-window -t "$target"
-  [ ! -s "$FK/windows" ] || fail "without kill_fails the window must go: $(cat "$FK/windows")"
+  [ "$(listing pid | tr '\n' ' ')" = "w2 w10 " ] || fail "kill-window must keep only w2 and w10 in the PID listing: $(listing pid)"
+  [ "$(listing snap | tr '\n' ' ')" = "w2 w10 " ] || fail "kill-window must remove w1 from the snapshot too and keep w2 and w10: $(listing snap)"
 done
+seed_windows; STUB_SLOT_OUT=$(FAKE_TMUX="$FK" FAKE_TMUX_SNAPSHOT="$SNAP" bash "$TESTDIR/fakes/stub_worker" exit w1 2>&1) || fail "stub_worker exit failed: $STUB_SLOT_OUT"
+[ "$(listing pid | tr '\n' ' ')" = "$(listing snap | tr '\n' ' ')" ] || fail "the exit cue must leave both listings in agreement: $(listing pid) / $(listing snap)"
+[ "$(listing snap | tr '\n' ' ')" = "w2 w10 " ] || fail "the exit cue must remove only w1: $(listing snap)"
+rm -f "$SNAP"; seed_windows; rm -f "$SNAP"; tm kill-window -t '=rota:=w1' || fail "kill-window without snapshot state must still succeed"
+[ "$(listing pid | tr '\n' ' ')" = "w2 w10 " ] || fail "kill-window without a snapshot file must still drop w1: $(listing pid)"
 echo "worker pane" > "$FK/pane.w1"; touch "$FK/frozen.w1"
 OUT=$(tm capture-pane -pJ -t '=rota:=w1') || fail "exact target capture failed"
 [ "$OUT" = "worker pane" ] || fail "exact target lost its per-window pane: $OUT"
