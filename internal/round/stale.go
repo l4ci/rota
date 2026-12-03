@@ -217,6 +217,26 @@ func (e Env) claimBranchActivity(ctx context.Context, root string, key tracker.I
 	return last, nil
 }
 
+// reclaimLeavesRoom refuses a --reclaim-stale whose claim would still lose
+// after the release: an open claim other than the stale one, this assign's own
+// and, under --take-over, the support machine's is a live holder, and every
+// assign needs all of the issue's holder places (one, or two for best-of:2). It
+// runs before the release, so the refused assign leaves the stale claim open.
+func (e Env) reclaimLeavesRoom(be Board, id, stale, mine string, takeOver bool) error {
+	st, err := statusOf(be, id)
+	if err != nil || st == nil {
+		return err
+	}
+	support := e.Round.Support
+	live := slices.DeleteFunc(slices.Clone(openClaimsOf(st)), func(c string) bool {
+		return c == stale || c == mine || (takeOver && support != "" && strings.HasPrefix(c, support+"-"))
+	})
+	if len(live) > 0 {
+		return blocked(blockedby.Claimed, "%s is claimed by %s: releasing stale claim %s would not free it", id, strings.Join(live, ", "), stale)
+	}
+	return nil
+}
+
 // checkStaleClaim is repeated at the mutation boundary, after any time spent
 // obtaining approval or preparing the worker. It changes no remote state.
 func (e Env) checkStaleClaim(ctx context.Context, root string, be Board, key tracker.IssueKey, holder string) error {

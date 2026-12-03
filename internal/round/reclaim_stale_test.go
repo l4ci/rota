@@ -5,6 +5,7 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -153,14 +154,16 @@ func TestAssignReclaimStaleBestOf(t *testing.T) {
 // staleLaterClaimFixture seeds #12 with two open claims: a fresh earliest one
 // (mac-kit@2) and a stale later one (mac-ben@3), the shape of a re-taken or
 // shared issue.
-func staleLaterClaimFixture(t *testing.T) *assignFixture {
+func staleLaterClaimFixture(t *testing.T, bestOf bool) *assignFixture {
 	t.Helper()
 	f := newAssignFixture(t)
+	if bestOf {
+		f = bestOfFixture(t)
+	}
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	f.be.claims = map[string]string{"12": "mac-kit@2"}
 	f.be.more = map[string][]string{"12": {"mac-ben@3"}}
 	f.be.claimTimes = map[string]map[string]time.Time{"12": {"mac-kit@2": now.Add(-time.Minute), "mac-ben@3": now.Add(-5 * time.Hour)}}
-	f.be.items["12"].Labels = append(f.be.items["12"].Labels, "claimed:mac-ben@mac")
 	f.env.Forge = f.be.asForge()
 	f.wire(func(w *worker.Env) { w.Now = func() time.Time { return now } })
 	f.env.Git = func(ctx context.Context, dir string, args ...string) (git.Result, error) {
@@ -172,32 +175,50 @@ func staleLaterClaimFixture(t *testing.T) *assignFixture {
 	return f
 }
 
-// The stale claim status lists is one assign accepts, though it is not the
-// earliest open claim (#4524).
-func TestReclaimStaleLaterClaim(t *testing.T) {
-	f := staleLaterClaimFixture(t)
-	ctx, key := context.Background(), f.be.items["12"].IssueKey()
-	listed, warns := f.env.StaleClaims(ctx, f.root, f.be, []tracker.IssueKey{key})
-	if len(listed) != 1 || listed[0].Holder != "mac-ben@3" {
-		t.Fatalf("stale claims = %+v (warnings %v), want only mac-ben@3", listed, warns)
+// The stale claim status lists is one the check accepts, though it is not the
+// earliest open claim. The live earliest claim leaves no holder place (best-of
+// needs both), so the assign refuses before releasing anything and names the
+// live holder (#4524).
+func TestReclaimStaleLaterClaimLiveHolder(t *testing.T) {
+	for _, bestOf := range []bool{false, true} {
+		f := staleLaterClaimFixture(t, bestOf)
+		ctx, key := context.Background(), f.be.items["12"].IssueKey()
+		listed, warns := f.env.StaleClaims(ctx, f.root, f.be, []tracker.IssueKey{key})
+		if len(listed) != 1 || listed[0].Holder != "mac-ben@3" {
+			t.Fatalf("stale claims = %+v (warnings %v), want only mac-ben@3", listed, warns)
+		}
+		if err := f.env.checkStaleClaim(ctx, f.root, f.be, key, listed[0].Holder); err != nil {
+			t.Fatalf("listed stale claim refused: %v", err)
+		}
+		_, err := f.assign("12", "dana", func(o *AssignOpts) { o.ReclaimStale = "mac-ben@3" })
+		if err == nil || blockedBy(t, err) != "claimed" || !strings.Contains(err.Error(), "mac-kit@2") {
+			t.Fatalf("best-of %v: err=%v want claimed by mac-kit@2", bestOf, err)
+		}
+		if got := f.be.held("12"); !slices.Equal(got, []string{"mac-kit@2", "mac-ben@3"}) || len(f.host.spawned) != 0 {
+			t.Fatalf("best-of %v: refusal changed state: claims %v spawned %v", bestOf, got, f.host.spawned)
+		}
 	}
-	if err := f.env.checkStaleClaim(ctx, f.root, f.be, key, listed[0].Holder); err != nil {
-		t.Fatalf("listed stale claim refused: %v", err)
+}
+
+// With the live claim on the support machine, --take-over frees it: the assign
+// with the stale later claim id succeeds and holds the issue alone.
+func TestReclaimStaleLaterClaimWithTakeOver(t *testing.T) {
+	f := staleLaterClaimFixture(t, false)
+	f.env.Round.Support = "mac"
+	f.be.items["12"].Labels = append(f.be.items["12"].Labels, "machine:mac")
+	f.be.claims["12"], f.be.more["12"] = "mac-kit@2", []string{"ben@3"}
+	f.be.claimTimes["12"]["ben@3"] = f.be.claimTimes["12"]["mac-ben@3"]
+	if _, err := f.assign("12", "dana", func(o *AssignOpts) { o.ReclaimStale, o.TakeOver = "ben@3", true }); err != nil {
+		t.Fatalf("reclaim with take-over: %v", err)
 	}
-	// The assign releases only the stale claim; the live earliest one stays
-	// and wins the claim, so the refusal names it.
-	_, err := f.assign("12", "dana", func(o *AssignOpts) { o.ReclaimStale = "mac-ben@3" })
-	if err == nil || blockedBy(t, err) != "claimed" || !strings.Contains(err.Error(), "mac-kit@2") {
-		t.Fatalf("err=%v want claimed by mac-kit@2", err)
-	}
-	if got := f.be.held("12"); len(got) != 1 || got[0] != "mac-kit@2" {
-		t.Fatalf("claims after = %v, want [mac-kit@2]", got)
+	if got := f.be.held("12"); !slices.Equal(got, []string{"dana@1"}) {
+		t.Fatalf("claims after = %v, want [dana@1]", got)
 	}
 }
 
 // A claim id that is not open on the issue is refused with the open ones named.
 func TestReclaimStaleNamesOpenClaims(t *testing.T) {
-	f := staleLaterClaimFixture(t)
+	f := staleLaterClaimFixture(t, false)
 	_, err := f.assign("12", "dana", func(o *AssignOpts) { o.ReclaimStale = "mac-ben@2" })
 	if err == nil || blockedBy(t, err) != "not-stale" || !strings.Contains(err.Error(), "open claims: mac-kit@2, mac-ben@3") {
 		t.Fatalf("err=%v want not-stale naming mac-kit@2, mac-ben@3", err)
