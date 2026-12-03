@@ -57,6 +57,8 @@ func TestPendingContradictionsFollowIdentityEdits(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// An identity edit must retain loggedAt rather than restamp concerns.
+			s.Now = func() time.Time { return time.Date(2026, 1, 3, 3, 4, 5, 0, time.UTC) }
 			if err := tc.edit(s); err != nil {
 				t.Fatal(err)
 			}
