@@ -43,8 +43,14 @@ func (s Store) Hit(scope, topic, title string) (HitResult, error) {
 	if err != nil {
 		return HitResult{}, err
 	}
+	km, err := s.KnowledgePath(scope)
+	if err != nil {
+		return HitResult{}, err
+	}
 	var res HitResult
-	err = fsio.Locked(hp, fsio.LockTimeout, func() error {
+	// Keep the owner in place through append, in the same markdown-then-buffer
+	// lock order as identity edits that fold hits before changing the owner.
+	err = lockFiles([]string{km, hp}, func() error {
 		sc, err := s.effective(scope)
 		if err != nil {
 			return err
