@@ -133,7 +133,7 @@ func (t *trainRun) fullGaps(in gateInput, target string, dropped landing.GateRes
 
 func (t *trainRun) prSectionGate(in gateInput, target string, gt GateTarget) (landing.GateResult, error) {
 	gr := landing.GateResult{Slot: target, Base: t.o.Base, TargetSlot: gt.Name, Issue: gt.Issue}
-	g := gateRun{e: t.e, ctx: t.ctx, root: t.root, in: in, resolved: gt, o: GateOpts{Slot: target, Base: t.o.Base, CheckOnly: true, NoVerdict: true}}
+	g := gateRun{Env: t.Env, e: t.e, ctx: t.ctx, root: t.root, in: in, resolved: gt, o: GateOpts{Slot: target, Base: t.o.Base, CheckOnly: true, NoVerdict: true}}
 	first := landingStageResult[struct{}, landing.GateResult]{Result: gr}
 	forged := runGateStage(first, func(result landing.GateResult) (gateForgeResult, landing.GateResult, bool, error) {
 		return g.stepForge(result, gt)

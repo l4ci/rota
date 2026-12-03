@@ -23,7 +23,7 @@ func TestTrainVerifySuppliedPlan(t *testing.T) {
 		}
 		return "ok", 0
 	}}.WithDefaults()
-	tr := trainRun{e: e, ctx: bg, root: dir, cache: loadTrainCache(dir)}
+	tr := trainRun{Env: e.withContext(bg), e: e, ctx: bg, root: dir, cache: loadTrainCache(dir)}
 	p := trainPlan{
 		in:      gateInput{cfg: ParseGateConfig(decodeCfg(t, `{"test":{"full":["full"],"e2e":["e2e"]}}`))},
 		baseSHA: "base", heads: []string{"head"}, scratch: dir,
@@ -54,7 +54,7 @@ func TestTrainVacuousSuppliedPrefix(t *testing.T) {
 	gittest.Run(t, dir, "add", "work.test")
 	gittest.Commit(t, dir, "second", "second.txt", "second")
 	second := gittest.Run(t, dir, "rev-parse", "HEAD")
-	tr := trainRun{e: Env{Config: diskConfig, Git: git.Exec}.WithDefaults(), ctx: bg, root: dir, o: TrainOpts{LandGreen: true}}
+	tr := trainRun{Env: Env{Config: diskConfig, Git: git.Exec}.WithDefaults().withContext(bg), e: Env{Config: diskConfig, Git: git.Exec}.WithDefaults(), ctx: bg, root: dir, o: TrainOpts{LandGreen: true}}
 	p := trainPlan{tips: []string{base, first, second}, in: gateInput{cfg: ParseGateConfig(decodeCfg(t,
 		`{"test":{"vacuousCheck":true,"filePattern":"\\.test$","vacuousCommand":"sh {files}"}}`))}}
 	answer := landing.TrainResult{Members: []landing.TrainMember{{Target: "first", Culprit: true}, {Target: "second"}}}

@@ -27,7 +27,7 @@ func TestGateVerdictRequiresResolvedHead(t *testing.T) {
 				}
 				return git.Result{Stdout: tc.out, ExitCode: tc.code}, nil
 			}}.WithDefaults()
-			g := gateRun{e: e, ctx: bg, root: t.TempDir(), o: GateOpts{Slot: "nia"}}
+			g := gateRun{Env: e.withContext(bg), e: e, ctx: bg, root: t.TempDir(), o: GateOpts{Slot: "nia"}}
 			answer := landing.GateResult{Branch: "feature"}
 			_, result, done, err := g.stepVerdict(answer, GateTarget{Branch: "feature"}, gateForgeResult{}, gateRefsResult{head: "feature"})
 			if err != nil || !done || result.Verdict != landing.GateCheckBroke || !strings.Contains(result.Err, "feature") {

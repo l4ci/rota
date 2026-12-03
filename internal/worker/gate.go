@@ -443,7 +443,7 @@ func (e Env) gate(ctx context.Context, root string, o GateOpts) (landing.GateRes
 		return res, err
 	}
 	in.cfg.WarnLegacy(e.Stderr)
-	g := gateRun{e: e, ctx: ctx, root: root, o: o, in: in, resolved: t}
+	g := gateRun{Env: e.withContext(ctx), e: e, ctx: ctx, root: root, o: o, in: in, resolved: t}
 	return g.run(t, res)
 }
 
