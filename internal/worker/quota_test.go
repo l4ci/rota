@@ -7,8 +7,46 @@ import (
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/harness"
 )
+
+func TestAccountEnumerationKeepsAmbientPolicy(t *testing.T) {
+	env := Env{Config: memConfig(t, `{}`), Home: func() (string, error) { return "/caller", nil }, Getenv: func(string) string { return "/ambient" }}
+	read := func(_ context.Context, _ harness.QuotaReporter, req harness.QuotaRequest, _ harness.QuotaOptions) harness.QuotaSnapshot {
+		if !req.Ambient || req.Account.Home != "/ambient" {
+			t.Errorf("ambient request = %+v", req)
+		}
+		return harness.QuotaSnapshot{Status: "unavailable", Reason: "fixture"}
+	}
+	if got := (&Quotas{Env: env, Read: read}).Meters(bg, "", []string{harness.Codex}); len(got) != 1 || got[QuotaAccount{harness.Codex, ""}].Reason != "fixture" {
+		t.Fatalf("quota meters = %+v", got)
+	}
+	if got := (&Accounts{Env: env, Read: read}).Meters(bg, ""); len(got) != 0 {
+		t.Fatalf("named meters = %+v, want none", got)
+	}
+}
+
+func TestAccountEnumerationKeepsExtraPrecedence(t *testing.T) {
+	env := Env{Config: memConfig(t, `{"round":{"accounts":[{"name":"configured","configDir":"~/configured"},{"name":""}]}}`), Home: func() (string, error) { return "/caller", nil }, Getenv: func(string) string { return "" }}
+	extra := []config.Account{
+		{Kind: harness.Claude, Name: "configured", Dir: "/ignored"},
+		{Kind: harness.Claude, Name: "extra", Dir: "~/first"},
+		{Kind: harness.Claude, Name: "extra", Dir: "/last"},
+		{Kind: harness.Claude, Name: ""},
+		{Kind: harness.Codex, Name: "extra", Dir: "/codex"},
+		{Kind: harness.OpenCode, Name: "unsupported", Dir: "/unused"},
+	}
+	read := readOf(harness.QuotaSnapshot{Status: "unavailable", Reason: "fixture"})
+	rows := (&Accounts{Env: env, Read: read}).MetersWith(bg, "", extra)
+	if len(rows) != 2 || rows[0].Name != "configured" || rows[0].ConfigDir != "/caller/configured" || rows[1].Name != "extra" || rows[1].ConfigDir != "/caller/first" {
+		t.Fatalf("named meters = %+v", rows)
+	}
+	meters := (&Quotas{Env: env, Read: read}).MetersWith(bg, "", []string{harness.Claude}, extra)
+	if len(meters) != 4 || meters[QuotaAccount{harness.Claude, "configured"}].ConfigDir != "/caller/configured" || meters[QuotaAccount{harness.Claude, "extra"}].ConfigDir != "/last" || meters[QuotaAccount{harness.Codex, "extra"}].ConfigDir != "/codex" {
+		t.Fatalf("quota meters = %+v", meters)
+	}
+}
 
 func TestQuotasNamedHomesStayIsolated(t *testing.T) {
 	q := &Quotas{Env: Env{
