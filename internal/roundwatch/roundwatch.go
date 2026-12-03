@@ -14,7 +14,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -215,7 +216,7 @@ func Run(ctx context.Context, env Env, o Opts) (Result, error) {
 			}
 			return Result{Reason: ReasonHeartbeat, Waited: elapsed}, nil
 		}
-		d := minDur(o.Poll, o.Heartbeat-elapsed)
+		d := min(o.Poll, o.Heartbeat-elapsed)
 		news, err := env.Wait(ctx, d)
 		switch {
 		case ctx.Err() != nil:
@@ -278,21 +279,12 @@ func carry(base Snapshot) Snapshot {
 }
 
 func merge(a, b Snapshot) Snapshot {
-	out := Snapshot{}
-	for k, v := range a {
-		out[k] = v
+	out := maps.Clone(a)
+	if out == nil {
+		out = Snapshot{}
 	}
-	for k, v := range b {
-		out[k] = v
-	}
+	maps.Copy(out, b)
 	return out
-}
-
-func minDur(a, b time.Duration) time.Duration {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // Diff lists the keys whose value differs between two snapshots, sorted.
@@ -308,7 +300,7 @@ func Diff(prev, cur Snapshot) []Change {
 			out = append(out, Change{Key: k, From: p})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key.String() < out[j].Key.String() })
+	slices.SortFunc(out, func(x, y Change) int { return strings.Compare(x.Key.String(), y.Key.String()) })
 	return out
 }
 

@@ -756,3 +756,14 @@ func TestAutoBundleFollowsAutonomyUnlessSet(t *testing.T) {
 		t.Error("a non-boolean round.autoBundle should be refused")
 	}
 }
+
+func TestCheckName(t *testing.T) {
+	if err := CheckName("round.roster", "ben"); err != nil {
+		t.Fatalf("valid name refused: %v", err)
+	}
+	err := CheckName("round.support", "Bad Name")
+	want := `round.support: "Bad Name" is not a lowercase name usable in a branch (letters, digits, -)`
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+}

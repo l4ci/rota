@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/config"
@@ -171,19 +172,10 @@ type Settings struct {
 }
 
 // ValidTier reports whether s is a tier.
-func ValidTier(s string) bool { return indexOf(Tiers, s) >= 0 }
+func ValidTier(s string) bool { return slices.Index(Tiers, s) >= 0 }
 
 // TierRank orders tiers: light 0, standard 1, heavy 2; -1 for a non-tier.
-func TierRank(s string) int { return indexOf(Tiers, s) }
-
-func indexOf(l []string, s string) int {
-	for i, v := range l {
-		if v == s {
-			return i
-		}
-	}
-	return -1
-}
+func TierRank(s string) int { return slices.Index(Tiers, s) }
 
 // Model is the model name for a kind and tier, "" when the kind has no map.
 func (s Settings) Model(kind, tier string) string { return s.Models[kind][tier] }
@@ -196,15 +188,17 @@ var agentRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 // (agentRe).
 func ValidName(n string) bool { return agentRe.MatchString(n) }
 
-// ValidScope reports whether s is a scope.
-func ValidScope(s string) bool {
-	for _, v := range Scopes {
-		if s == v {
-			return true
-		}
+// CheckName returns nil when n is a valid name, else an error that opens with
+// field (the config key or verb that holds it).
+func CheckName(field, n string) error {
+	if ValidName(n) {
+		return nil
 	}
-	return false
+	return fmt.Errorf("%s: %q is not a lowercase name usable in a branch (letters, digits, -)", field, n)
 }
+
+// ValidScope reports whether s is a scope.
+func ValidScope(s string) bool { return slices.Contains(Scopes, s) }
 
 // Lenient is the gate's read of the shared-path, test and label keys: only
 // SharedPaths, Tests and Labels are set, every other field is zero. It never
@@ -230,8 +224,8 @@ func FromConfig(cfg any) (Settings, error) {
 	}
 	seen := map[string]bool{}
 	for _, n := range s.Roster {
-		if !agentRe.MatchString(n) {
-			return s, fmt.Errorf("round.roster: %q is not a lowercase name usable in a branch (letters, digits, -)", n)
+		if err := CheckName("round.roster", n); err != nil {
+			return s, err
 		}
 		if seen[n] {
 			return s, fmt.Errorf("round.roster: %q is listed twice", n)
@@ -380,7 +374,7 @@ func loadRoles(cfg any, s *Settings) error {
 		if !ValidTier(r.Tier) {
 			return fmt.Errorf("roles.%s.tier must be %s (got %q)", name, strings.Join(Tiers, ", "), r.Tier)
 		}
-		if r.Effort != "" && indexOf(ClaudeEfforts, r.Effort) < 0 {
+		if r.Effort != "" && slices.Index(ClaudeEfforts, r.Effort) < 0 {
 			return fmt.Errorf("roles.%s.effort must be %s, or empty (got %q)", name, strings.Join(ClaudeEfforts, ", "), r.Effort)
 		}
 		s.Roles[name] = r
@@ -636,7 +630,7 @@ func Effective(cfg any, kind, tier string) (model, source string) {
 	}
 	if harness.ResolveLauncher(kind).Tiers().Profile {
 		if p, _ := profileOf(cfg); p != "" {
-			if m := Profiles[p][indexOf(Tiers, tier)]; m != "" {
+			if m := Profiles[p][slices.Index(Tiers, tier)]; m != "" {
 				return m, SourceProfile
 			}
 			return "", SourceHarnessDefault
@@ -709,10 +703,7 @@ func CheckMachineName(support, role string) error {
 	if support == RoleMain {
 		return fmt.Errorf("round.support: main is reserved for the main machine")
 	}
-	if !agentRe.MatchString(support) {
-		return fmt.Errorf("round.support: %q is not a lowercase name usable in a branch (letters, digits, -)", support)
-	}
-	return nil
+	return CheckName("round.support", support)
 }
 
 // supportRoster applies round.support to the roster (#1598): the support

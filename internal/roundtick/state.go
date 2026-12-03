@@ -80,15 +80,10 @@ func SaveState(commonDir string, round int, r Result) error {
 	})
 }
 
-// SetStopped stops or resumes the autopilot of a round: wind-down stops it
-// before it re-verifies, keeps it stopped after a red verify, and otherwise
-// restores or resumes it when the lease is kept.
-func SetStopped(commonDir string, round int, stopped bool) error {
-	return SetStop(commonDir, round, stopped, "")
-}
-
-// SetStop is SetStopped with the reason the stop is kept (StopVerifyFailed or
-// empty); a resume passes no reason.
+// SetStop stops or resumes the autopilot of a round: wind-down stops it before
+// it re-verifies, keeps it stopped after a red verify (with the reason,
+// StopVerifyFailed or empty), and otherwise restores or resumes it when the
+// lease is kept. A resume passes no reason.
 func SetStop(commonDir string, round int, stopped bool, reason string) error {
 	if !stopped {
 		reason = ""

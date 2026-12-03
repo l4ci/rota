@@ -35,8 +35,8 @@ func roundSupportEnable(fs *flag.FlagSet) RunFunc {
 			return Result{}, Usage("round support enable takes the support machine's name")
 		}
 		name := args[0]
-		if !roundcfg.ValidName(name) {
-			return Result{}, Usage("round support enable: %q is not a lowercase name usable in a branch (letters, digits, -)", name)
+		if err := roundcfg.CheckName("round support enable", name); err != nil {
+			return Result{}, Usage("%s", err)
 		}
 		if err := config.Validate(config.RoundSupportKey, strconv.Quote(name)); err != nil {
 			return Result{}, Usage("%s", err)
