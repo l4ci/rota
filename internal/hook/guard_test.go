@@ -18,7 +18,7 @@ const (
 func guardEnv() GuardEnv {
 	return GuardEnv{
 		Cwd:      gWork,
-		Worktree: gWork,
+		Worktree: func() string { return gWork },
 		Branch: func(dir string) (string, error) {
 			if inWork(dir) {
 				return gBranch, nil
@@ -379,7 +379,7 @@ func TestGuardForceWithLeaseUpstreamElsewhere(t *testing.T) {
 
 func TestGuardForceUpstreamIsConfiguredBase(t *testing.T) {
 	env := guardEnv()
-	env.Base = gBranch // the checked-out branch is the configured base
+	env.Base = func() string { return gBranch } // the checked-out branch is the configured base
 	if got := Guard("git push --force-with-lease", env); got == "" {
 		t.Error("allowed a refspec-less force push whose upstream is the configured base")
 	}
@@ -404,7 +404,7 @@ func TestGuardFailsClosedOnGit(t *testing.T) {
 		t.Errorf("plain push needs no branch: %q", got)
 	}
 	env = guardEnv()
-	env.Worktree = ""
+	env.Worktree = func() string { return "" }
 	if got := Guard("git reset --hard", env); !strings.Contains(got, "guard could not parse") {
 		t.Errorf("unknown worktree: %q", got)
 	}
