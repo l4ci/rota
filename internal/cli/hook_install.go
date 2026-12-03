@@ -53,8 +53,9 @@ func settingsTarget(c *Ctx, scopeFlag string) (hook.Scope, string, map[hook.Scop
 }
 
 // writeSettings rewrites a settings file, through a symlink if it is one (see
-// fsio.WriteUserFile).
-func writeSettings(path string, o *jsonx.Object) error {
+// fsio.WriteUserFile). root bounds that link: the project root for the project
+// scopes, "" for the user's own file.
+func writeSettings(root, path string, o *jsonx.Object) error {
 	b, err := jsonx.Marshal(o)
 	if err != nil {
 		return err
@@ -62,11 +63,21 @@ func writeSettings(path string, o *jsonx.Object) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
 	}
-	return fsio.WriteUserFile(path, append(b, '\n'))
+	return fsio.WriteUserFile(root, path, append(b, '\n'))
+}
+
+// settingsRoot is the bound writeSettings takes for scope. settingsTarget has
+// already required a project root for the project scopes.
+func settingsRoot(c *Ctx, scope hook.Scope) string {
+	if scope == hook.ScopeUser {
+		return ""
+	}
+	root, _ := c.Root()
+	return root
 }
 
 func settingsWriteError(err error) error {
-	if errors.Is(err, fsio.ErrLinkDirMissing) {
+	if errors.Is(err, fsio.ErrLinkRefused) {
 		return &Error{Exit: ExitUnavailable, Message: err.Error()}
 	}
 	return &Error{Exit: ExitInternal, Message: err.Error()}
@@ -107,7 +118,7 @@ func hookInstall(fs *flag.FlagSet) RunFunc {
 				"scope", string(scope), "settingsPath", path)
 		}
 		if out.Changed {
-			if err := writeSettings(path, files[scope]); err != nil {
+			if err := writeSettings(settingsRoot(c, scope), path, files[scope]); err != nil {
 				return Result{}, settingsWriteError(err)
 			}
 		}
@@ -143,7 +154,7 @@ func hookUninstall(fs *flag.FlagSet) RunFunc {
 			removed = []string{}
 		}
 		if len(removed) > 0 {
-			if err := writeSettings(path, o); err != nil {
+			if err := writeSettings(settingsRoot(c, scope), path, o); err != nil {
 				return Result{}, settingsWriteError(err)
 			}
 		}

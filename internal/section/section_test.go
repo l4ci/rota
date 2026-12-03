@@ -1,10 +1,13 @@
 package section
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/fsio"
 )
 
 const doc = "# Title\n\n## One\n\n- a\n- b\n\n## Two  \n\n- c\n\n## Three\n"
@@ -229,8 +232,9 @@ func TestUpsertBlockWritesThroughSymlinkAndKeepsMode(t *testing.T) {
 	}
 }
 
-// The user's own link is followed wherever it points, a dotfiles repo included.
-func TestUpsertBlockWritesThroughLinkOutOfProject(t *testing.T) {
+// A project's instructions link that leaves the project is refused and its
+// target left alone: a cloned repository chooses its own links (#4438).
+func TestUpsertBlockRefusesLinkOutOfProject(t *testing.T) {
 	dir := t.TempDir()
 	target, link := filepath.Join(t.TempDir(), "CLAUDE.md"), filepath.Join(dir, "AGENTS.md")
 	if err := os.WriteFile(target, []byte("mine\n"), 0o644); err != nil {
@@ -239,11 +243,11 @@ func TestUpsertBlockWritesThroughLinkOutOfProject(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := UpsertManaged(dir, "x", "body"); err != nil {
-		t.Fatal(err)
+	if _, err := UpsertManaged(dir, "x", "body"); !errors.Is(err, fsio.ErrLinkRefused) {
+		t.Fatalf("err = %v, want fsio.ErrLinkRefused", err)
 	}
-	if raw, _ := os.ReadFile(target); !strings.Contains(string(raw), "body") {
-		t.Errorf("target not updated: %q", raw)
+	if raw, _ := os.ReadFile(target); string(raw) != "mine\n" {
+		t.Errorf("target written: %q", raw)
 	}
 	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Errorf("link replaced: %v", err)
