@@ -71,11 +71,11 @@ note: won round claims (`<agent>@<digits>`) also add `claimed:<agent>@<machine>`
 ### rota item release
 rota item release <ID> --as <claim-id>
 repo: scoped
-data: {"id": string, "type": "B"|"F"|"T", "claimId": string, "changed": bool}
+data: {"id": string, "type": "B"|"F"|"T", "claimId": string, "changed": bool, "reason": string|null}
 exit: 3 item unknown; tracker
 old: hv-item-release <ID> --as <claim-id>
 shim: old prints nothing, so `changed` is true when the backend is issues and rc 0, false for file backend; the Go port reports false when no open claim matched.
-note: release removes that claim's `claimed:` label (best effort) once no remaining claim maps to it; two rounds held by the same agent share one label. Closing an item through `item complete` removes every `claimed:` label beside its state labels.
+note: release removes that claim's `claimed:` label (best effort) once no remaining claim maps to it; two rounds held by the same agent share one label. An id that holds no open claim still removes its `claimed:` label when the issue carries it and no open claim maps to it (an orphaned label; `changed: true`, no release comment, other labels kept). That removal is not best effort: when it fails the verb exits 5. Only the verb does this repair: round verbs that release a claim (return, transfer, reclaim) read a release as a dropped claim and leave an orphaned label to `round reconcile --apply`. Otherwise `changed` is false and, on the issue and umbrella backends, `reason` (also printed in text mode) names the issue's open claims; `reason` is null when the item changed, on the file backend, or when the claim read fails (a warning names the error; exit stays 0). Closing an item through `item complete` removes every `claimed:` label beside its state labels.
 note: the release comment carries a hand-release marker (issue and umbrella backends), so `round reconcile --apply` does not post the claim again. ClaimStore trackers (Jira, Linear and Itsaplan) retain the same release marker while deleting the claim record. Their release record also archives the original claim's server timestamp and comment id in a hidden `claim-history` marker, so the claim surface can report ordered history after deletion; older bare releases remain insufficient evidence of a takeover. A later explicit claim clears the hand-release signal; an ordinary release does not revive it.
 
 ### rota item ready

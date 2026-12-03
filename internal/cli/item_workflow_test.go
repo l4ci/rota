@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -89,11 +91,15 @@ func TestItemStateClaimReleaseShow(t *testing.T) {
 		runOKWith(t, deps, root, ExitUsage, "item", "claim", "7", "--as", as)
 		runOKWith(t, deps, root, ExitUsage, "item", "release", "7", "--as", as)
 	}
-	if d = runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "nobody"); get(d, "changed") != false {
+	if d = runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "nobody"); get(d, "changed") != false ||
+		get(d, "reason") != "nobody holds no open claim on 7 and no orphaned claim label (open claims: alice)" {
 		t.Fatalf("stranger release: %v", d)
 	}
-	if d = runOKWith(t, deps, root, 0, "item", "release", "F7", "--as", "alice"); get(d, "changed") != true || get(d, "id") != "7" {
+	if d = runOKWith(t, deps, root, 0, "item", "release", "F7", "--as", "alice"); get(d, "changed") != true || get(d, "id") != "7" || get(d, "reason") != nil {
 		t.Fatalf("release: %v", d)
+	}
+	if d = runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "alice"); get(d, "reason") != "alice holds no open claim on 7 and no orphaned claim label (open claims: none)" {
+		t.Fatalf("repeat release: %v", d)
 	}
 }
 
@@ -308,5 +314,30 @@ func TestItemSectionSetStdin(t *testing.T) {
 	if code := mainWith(deps, []string{"--json", "-C", root, "item", "section", "set", "7", "--name", "acceptance", "--body-file", "-"},
 		strings.NewReader(" \n"), &out, &errb); code != ExitUsage {
 		t.Errorf("empty stdin: exit %d, want %d", code, ExitUsage)
+	}
+}
+
+// commentsFailAfter fails every Comments read after the first n.
+type commentsFailAfter struct {
+	*trackertest.Fake
+	n int
+}
+
+func (f *commentsFailAfter) Comments(ctx context.Context, key tracker.IssueKey) ([]tracker.Comment, error) {
+	if f.n--; f.n < 0 {
+		return nil, errors.New("comments down")
+	}
+	return f.Fake.Comments(ctx, key)
+}
+
+// #4560: the reason is extra; a failed read for it warns and leaves the
+// no-change result intact.
+func TestItemReleaseReasonReadFailureWarns(t *testing.T) {
+	root := trackerProject(t, issuesConfig)
+	fake := &commentsFailAfter{Fake: flowFixture(), n: 1}
+	deps := withTracker(t, fake)
+	d := runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "nobody")
+	if get(d, "changed") != false || get(d, "reason") != nil {
+		t.Fatalf("release with failing reason read: %v", d)
 	}
 }
