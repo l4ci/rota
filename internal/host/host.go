@@ -479,15 +479,17 @@ func seenBool(gone bool) presence {
 }
 
 // killLoop is the proof half of Kill, shared by the hosts: poll until gone()
-// reports presentGone and every recorded pid has exited, or give up after
-// KillWait polls. unknown says the last query could not tell, so the caller
-// can report an unverified close rather than a surviving one.
-func killLoop(d *Deps, pids []int, gone func() presence) (alive []int, unknown, ok bool) {
+// reports presentGone and every recorded process has exited, or give up after
+// KillWait polls. A process survives only as the same incarnation (pid plus
+// start time); a pid with no recorded or readable start counts on pid alone.
+// unknown says the last query could not tell, so the caller can report an
+// unverified close rather than a surviving one.
+func killLoop(d *Deps, procs processEvidence, gone func() presence) (alive []int, unknown, ok bool) {
 	for i := 0; ; i++ {
 		alive = alive[:0]
-		for _, p := range pids {
-			if d.Alive(p) {
-				alive = append(alive, p)
+		for _, p := range procs {
+			if p.survives(*d) {
+				alive = append(alive, p.PID)
 			}
 		}
 		g := gone()
@@ -505,12 +507,13 @@ func killLoop(d *Deps, pids []int, gone func() presence) (alive []int, unknown, 
 // process evidence it read before the close, how to close its handle, and how
 // to ask whether the handle is gone. runKill owns the ordering around them.
 type killSteps struct {
-	// deps supplies liveness and the poll clock (an adapter that probes
-	// retained identity passes its own).
+	// deps supplies liveness, start times and the poll clock.
 	deps *Deps
-	// pids were read before the close. unverifiedBefore says the query that
-	// should have read them failed, so no later absence can prove cleanup.
-	pids             []int
+	// procs were read before the close, with the start time each backend could
+	// capture (observeProcesses, or retained evidence). unverifiedBefore says
+	// the query that should have read them failed, so no later absence can
+	// prove cleanup.
+	procs            processEvidence
 	unverifiedBefore bool
 	// close destroys the handle; an error ends the kill without proof.
 	close func() error
@@ -533,7 +536,7 @@ func runKill(k killSteps) (killOutcome, error) {
 	if err := k.close(); err != nil {
 		return killOutcome{}, err
 	}
-	alive, unknown, ok := killLoop(k.deps, k.pids, k.gone)
+	alive, unknown, ok := killLoop(k.deps, k.procs, k.gone)
 	return killOutcome{alive: alive, unknown: unknown, ok: ok && !k.unverifiedBefore, unverifiedBefore: k.unverifiedBefore}, nil
 }
 

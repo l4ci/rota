@@ -33,9 +33,8 @@ func (o *orca) Kill(ctx context.Context, slot, handle string) error {
 	// A runtime restart can remove the native handle without a prior close.
 	// Absence is not process proof: the retained tree must still be all gone.
 	// Round reclaim owns the --force guard for an unverifiable stale handle.
-	probe := evidence.aliveDeps(o.d)
 	out, e := runKill(killSteps{
-		deps: &probe, pids: evidence.pids(),
+		deps: &o.d, procs: evidence,
 		close: func() error {
 			if listed {
 				_, err := o.call(ctx, "terminal", "close", "--terminal", h.ID, "--json")
