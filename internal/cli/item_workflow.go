@@ -240,7 +240,7 @@ func itemRelease(fs *flag.FlagSet) RunFunc {
 		if err := checkClaimID(*as); err != nil {
 			return Result{}, err
 		}
-		_, wf, id, typ, err := itemFlow(c, args[0])
+		be, wf, id, typ, err := itemFlow(c, args[0])
 		if err != nil {
 			return backlogFail(err)
 		}
@@ -256,17 +256,17 @@ func itemRelease(fs *flag.FlagSet) RunFunc {
 		text := fmt.Sprintf("released %s as %s", id, *as)
 		if !changed {
 			text = ""
-			if it, ok := wf.(backlog.ItemTracker); ok {
-				st, err := it.Status(args[0])
-				if err != nil {
-					return backlogFail(err)
+			if it, ok := backlog.ItemTrackerFor(be); ok {
+				if st, err := it.Status(args[0]); err != nil {
+					c.Warn("release reason for %s: %v", id, err)
+				} else {
+					held := "none"
+					if len(st.Claims) > 0 {
+						held = strings.Join(st.Claims, ", ")
+					}
+					reason = fmt.Sprintf("%s holds no open claim on %s and no orphaned claim label (open claims: %s)", *as, id, held)
+					text = "not released: " + reason.(string)
 				}
-				held := "none"
-				if len(st.Claims) > 0 {
-					held = strings.Join(st.Claims, ", ")
-				}
-				reason = fmt.Sprintf("%s holds no open claim on %s and no orphaned claim label (open claims: %s)", *as, id, held)
-				text = "not released: " + reason.(string)
 			}
 		}
 		return Result{Data: jsonx.Obj("id", id, "type", typ, "claimId", *as, "changed", changed, "reason", reason), Text: text}, nil

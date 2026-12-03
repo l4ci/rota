@@ -765,14 +765,17 @@ func (b *Issues) dropClaim(n tracker.IssueKey, claimID string, byHand bool) erro
 // Release posts the release marker (on a tracker.ClaimStore, drops its claim
 // record), removes its derived claim label when no other claim maps to it
 // (best effort) and drops the in-progress label when no
-// claim remains. When claimID holds no open claim but the issue still carries
-// its derived claim label and no open claim maps to that label, it removes the
-// orphaned label and returns true; otherwise it writes nothing and returns false.
+// claim remains. It writes nothing and returns false when claimID holds no open
+// claim, so true always means a claim was released (round callers undo it by
+// claiming again).
 func (b *Issues) Release(ref, claimID string) (bool, error) { return b.release(ref, claimID, false) }
 
 // ReleaseByHand is Release for a person's own release: the comment also
 // carries the hand-release marker, which reconcile reads as "leave it gone"
-// on both comment-marker and tracker.ClaimStore trackers.
+// on both comment-marker and tracker.ClaimStore trackers. When claimID holds
+// no open claim but the issue still carries its derived claim label and no
+// open claim maps to that label, it removes that orphaned label and returns
+// true; a failed removal is the error.
 func (b *Issues) ReleaseByHand(ref, claimID string) (bool, error) {
 	return b.release(ref, claimID, true)
 }
@@ -796,7 +799,7 @@ func (b *Issues) release(ref, claimID string, byHand bool) (bool, error) {
 		return other != claimID && ok && otherLabel == label
 	})
 	if !slices.Contains(held, claimID) {
-		if !unshared {
+		if !byHand || !unshared {
 			return false, nil
 		}
 		// An orphaned label: the claim record is gone but its label stayed.

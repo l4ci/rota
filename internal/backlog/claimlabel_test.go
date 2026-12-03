@@ -155,11 +155,19 @@ func TestIssuesClaimLabelSharedBySameAgent(t *testing.T) {
 	}
 }
 
-// #4560: a release whose claim record is gone still clears the claim label it
-// left behind, unless another open claim maps to that label.
+// #4560: a person's release whose claim record is gone still clears the claim
+// label it left behind, unless another open claim maps to that label. A round
+// release reports false for it: round callers undo a true release by claiming
+// again, which would post a claim that never existed.
 func TestIssuesReleaseOrphanedClaimLabel(t *testing.T) {
 	b, tr := newIssues(t, `{}`, open(1, "in-progress", "claimed:dana@main"))
-	if changed, err := b.Release("1", "dana@74"); err != nil || !changed {
+	if changed, err := b.Release("1", "dana@74"); err != nil || changed {
+		t.Fatalf("round release of an orphaned label: changed=%v err=%v", changed, err)
+	}
+	if got := tr.Issues[0].Labels; !slices.Equal(got, []string{"in-progress", "claimed:dana@main"}) {
+		t.Fatalf("round release touched labels: %v", got)
+	}
+	if changed, err := b.ReleaseByHand("1", "dana@74"); err != nil || !changed {
 		t.Fatalf("orphan release: changed=%v err=%v", changed, err)
 	}
 	if got := tr.Issues[0].Labels; !slices.Equal(got, []string{"in-progress"}) {
@@ -171,7 +179,7 @@ func TestIssuesReleaseOrphanedClaimLabel(t *testing.T) {
 		t.Fatalf("claim: won=%v err=%v", won, err)
 	}
 	tr.Calls = nil
-	if changed, err := b.Release("1", "ben@3"); err != nil || changed {
+	if changed, err := b.ReleaseByHand("1", "ben@3"); err != nil || changed {
 		t.Fatalf("release of unheld id sharing a label: changed=%v err=%v", changed, err)
 	}
 	if got := tr.Issues[0].Labels; !slices.Equal(got, []string{"keep", "in-progress", "claimed:ben@main"}) {

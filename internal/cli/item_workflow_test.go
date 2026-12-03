@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -312,5 +314,30 @@ func TestItemSectionSetStdin(t *testing.T) {
 	if code := mainWith(deps, []string{"--json", "-C", root, "item", "section", "set", "7", "--name", "acceptance", "--body-file", "-"},
 		strings.NewReader(" \n"), &out, &errb); code != ExitUsage {
 		t.Errorf("empty stdin: exit %d, want %d", code, ExitUsage)
+	}
+}
+
+// commentsFailAfter fails every Comments read after the first n.
+type commentsFailAfter struct {
+	*trackertest.Fake
+	n int
+}
+
+func (f *commentsFailAfter) Comments(ctx context.Context, key tracker.IssueKey) ([]tracker.Comment, error) {
+	if f.n--; f.n < 0 {
+		return nil, errors.New("comments down")
+	}
+	return f.Fake.Comments(ctx, key)
+}
+
+// #4560: the reason is extra; a failed read for it warns and leaves the
+// no-change result intact.
+func TestItemReleaseReasonReadFailureWarns(t *testing.T) {
+	root := trackerProject(t, issuesConfig)
+	fake := &commentsFailAfter{Fake: flowFixture(), n: 1}
+	deps := withTracker(t, fake)
+	d := runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "nobody")
+	if get(d, "changed") != false || get(d, "reason") != nil {
+		t.Fatalf("release with failing reason read: %v", d)
 	}
 }
