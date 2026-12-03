@@ -194,4 +194,34 @@ func TestWriteUserFile(t *testing.T) {
 			t.Fatalf("missing root: err = %v, want ErrLinkRefused", err)
 		}
 	})
+
+	// ".." is applied to the directory reached so far, never by cleaning the
+	// path first: after a missing directory (which MkdirAll would create) it
+	// returns to a real directory whose links still count.
+	t.Run("dot-dot after a missing directory", func(t *testing.T) {
+		project, outside := t.TempDir(), t.TempDir()
+		if err := os.Mkdir(filepath.Join(outside, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link(t, outside, filepath.Join(project, "outlink"))
+		link(t, filepath.Join(outside, "sub"), filepath.Join(project, "inlink"))
+		// In a link target: cleans to <project>/outlink/file, which the
+		// kernel follows out of the project.
+		claude := filepath.Join(project, "CLAUDE.md")
+		link(t, "nonexistent/../outlink/file", claude)
+		// In the path itself: cleans to <project>/file, while the kernel
+		// leaves through inlink/.. to <outside>/file.
+		spelled := project + "/missing/../inlink/../file"
+		for name, p := range map[string]string{"link target": claude, "path": spelled} {
+			err := WriteProjectFile(project, p, []byte("x"))
+			if !errors.Is(err, ErrLinkRefused) || !strings.Contains(err.Error(), filepath.Join(outside, "file")) {
+				t.Errorf("%s: err = %v, want ErrLinkRefused naming %s", name, err, filepath.Join(outside, "file"))
+			}
+		}
+		for _, p := range []string{filepath.Join(outside, "file"), filepath.Join(project, "file"), filepath.Join(project, "nonexistent")} {
+			if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s exists after refused writes: %v", p, err)
+			}
+		}
+	})
 }

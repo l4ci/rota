@@ -107,18 +107,24 @@ func cause(err error) string {
 	return err.Error()
 }
 
-// resolvePath is filepath.EvalSymlinks that tolerates a missing tail: it
+// resolvePath is filepath.EvalSymlinks that tolerates missing components: it
 // follows every link in path, a dangling one included, and returns the
-// absolute file path leads to. Components past the first missing one are
-// joined as they are, since a missing entry cannot be a link. A loop is an
+// absolute file path leads to. It walks one component at a time and never
+// cleans the path first, so ".." applies to the directory reached so far,
+// as the kernel applies it. A missing directory stays in the result and is
+// taken as the real directory MkdirAll would create; a ".." after it returns
+// to its resolved parent and resolution goes on from there. A loop is an
 // error.
 func resolvePath(path string) (string, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
 	sep := string(filepath.Separator)
-	todo := strings.Split(abs, sep)
+	if !filepath.IsAbs(path) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		path = wd + sep + path
+	}
+	todo := strings.Split(path, sep)
 	cur, hops := sep, 0
 	for len(todo) > 0 {
 		c := todo[0]
@@ -132,15 +138,12 @@ func resolvePath(path string) (string, error) {
 		}
 		next := filepath.Join(cur, c)
 		fi, err := os.Lstat(next)
-		if errors.Is(err, os.ErrNotExist) {
-			return filepath.Join(append([]string{next}, todo...)...), nil
+		if errors.Is(err, os.ErrNotExist) || err == nil && fi.Mode()&os.ModeSymlink == 0 {
+			cur = next
+			continue
 		}
 		if err != nil {
 			return "", err
-		}
-		if fi.Mode()&os.ModeSymlink == 0 {
-			cur = next
-			continue
 		}
 		if hops++; hops > maxLinkHops {
 			return "", &os.PathError{Op: "readlink", Path: next, Err: syscall.ELOOP}
