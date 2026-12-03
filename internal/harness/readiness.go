@@ -104,19 +104,12 @@ type Finding struct {
 // no CODEX_HOME). It passes whenever codex runs; the returned version is for
 // display and is the zero value when the output holds none.
 func CheckCodexVersion(ctx context.Context, p Probe, bin, home string) (CodexVersion, *Finding) {
-	r, err := p.Run(ctx, bin, []string{"--version"}, codexEnv(home))
+	r, err := p.Run(ctx, bin, []string{"--version"}, accountEnv("CODEX_HOME", home))
 	if err != nil || r.ExitCode != 0 {
 		return CodexVersion{}, &Finding{Code: VersionUnreadable}
 	}
 	v, _ := ParseCodexVersion(r.Stdout + "\n" + r.Stderr)
 	return v, nil
-}
-
-func codexEnv(home string) []string {
-	if home == "" {
-		return nil
-	}
-	return []string{"CODEX_HOME=" + home}
 }
 
 // LaunchFlags are the long flags of a launch line, `--flag=value` cut to
@@ -146,7 +139,7 @@ func LaunchFlags(launch string) []string {
 // release that keeps the flags rota launches with needs no rota bump. If help
 // cannot run, every flag counts as missing.
 func CheckCodexFlags(ctx context.Context, p Probe, bin, home string, flags []string) []Finding {
-	return checkFlags(ctx, p, bin, codexEnv(home), flags)
+	return checkFlags(ctx, p, bin, accountEnv("CODEX_HOME", home), flags)
 }
 
 // checkFlags is CheckCodexFlags for any binary: `bin --help` under env.
@@ -194,10 +187,7 @@ func isFlagChar(c byte) bool {
 // integration is current there, then whether the home is logged in. Findings
 // come in that order; a caller that cannot go on past one stops at it.
 func CheckCodexHome(ctx context.Context, p Probe, bin, herdr string, h Home) []Finding {
-	var henv []string
-	if h.Dir != "" {
-		henv = []string{"CODEX_HOME=" + h.Dir}
-	}
+	henv := accountEnv("CODEX_HOME", h.Dir)
 	var out []Finding
 	if herdr != "" {
 		st, err := p.Run(ctx, herdr, []string{"integration", "status"}, henv)

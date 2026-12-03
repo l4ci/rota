@@ -80,33 +80,10 @@ func (opencode) Resume(launch string) (ResumeHit, error) {
 }
 
 func opencodeResumeFlag(cmd string) (string, error) {
-	toks, err := shlex.Split(cmd)
-	if err != nil {
-		return "", err
-	}
-	seen := false
-	for _, t := range toks {
-		switch {
-		case seen:
-			flag, _, _ := strings.Cut(t, "=")
-			for _, r := range opencodeResume {
-				if flag == r {
-					return t, nil
-				}
-			}
-		case filepath.Base(t) == "opencode":
-			seen = true
-		case strings.ContainsAny(t, " \t\n\r\f\v"):
-			hit, err := opencodeResumeFlag(t)
-			if err != nil {
-				return "", err
-			}
-			if hit != "" {
-				return hit, nil
-			}
-		}
-	}
-	return "", nil
+	return scanLaunch(cmd, "opencode", func(t string) bool {
+		flag, _, _ := strings.Cut(t, "=")
+		return slices.Contains(opencodeResume, flag)
+	})
 }
 
 // SoloRefusal: solo runs Claude subagents only.
@@ -126,10 +103,7 @@ func (opencode) PromptAcknowledgement() PromptAcknowledgement { return PromptAck
 // account: the default config is OpenCode's own. Credentials stay shared
 // (~/.local/share/opencode/auth.json): the config dir moves config, not login.
 func (opencode) AccountEnv(a Account) []string {
-	if a.Home == "" {
-		return nil
-	}
-	return []string{"OPENCODE_CONFIG_DIR=" + a.Home}
+	return accountEnv("OPENCODE_CONFIG_DIR", a.Home)
 }
 
 func (opencode) AmbientAccount(getenv func(string) string) Account {
@@ -215,17 +189,10 @@ const (
 	BlockOpencodeBinary = blockedby.OpencodeBinary
 )
 
-func opencodeEnv(home string) []string {
-	if home == "" {
-		return nil
-	}
-	return []string{"OPENCODE_CONFIG_DIR=" + home}
-}
-
 // opencodeVersion runs `opencode --version` under home; the result is for
 // display only (DECISIONS, "No harness version pins").
 func opencodeVersion(ctx context.Context, p Probe, bin, home string) (string, bool) {
-	r, err := p.Run(ctx, bin, []string{"--version"}, opencodeEnv(home))
+	r, err := p.Run(ctx, bin, []string{"--version"}, accountEnv("OPENCODE_CONFIG_DIR", home))
 	if err != nil || r.ExitCode != 0 {
 		return "", false
 	}
@@ -244,7 +211,7 @@ func (opencode) Doctor() Doctor {
 			if herdr == "" {
 				return nil
 			}
-			st, err := p.Run(ctx, herdr, []string{"integration", "status"}, opencodeEnv(h.Dir))
+			st, err := p.Run(ctx, herdr, []string{"integration", "status"}, accountEnv("OPENCODE_CONFIG_DIR", h.Dir))
 			switch {
 			case err != nil:
 				return []Finding{{Code: IntegrationUnrunnable, Slot: h.Slot, Dir: h.Dir, Err: err}}
@@ -328,7 +295,7 @@ func (o opencode) Preflight(ctx context.Context, p Probe, po PreflightOpts) (Set
 	if err := os.MkdirAll(set.StateDir, 0o700); err != nil {
 		return set, refuse(Unavailable, "cannot create the slot state directory %s: %v", set.StateDir, err)
 	}
-	env := opencodeEnv(acct.Home)
+	env := accountEnv("OPENCODE_CONFIG_DIR", acct.Home)
 	v, ran := opencodeVersion(ctx, p, bin, acct.Home)
 	if !ran {
 		r := refuse(Refused, "opencode is not runnable: `opencode --version` failed")
