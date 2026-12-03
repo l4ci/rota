@@ -47,14 +47,28 @@ func Resolve(env Env) (dir, source, warning string, err error) {
 		}
 		warning = "ROTA_CONFIG_DIR=" + o + " is not an absolute path, ignored"
 	}
-	if x := env.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(x) {
-		return filepath.Join(x, "rota"), SourceXDG, warning, nil
-	}
-	home, err := env.Home()
+	dir, fromXDG, err := xdgDir(env, "XDG_CONFIG_HOME", ".config")
 	if err != nil {
 		return "", "", warning, errors.New("no global config dir: none of ROTA_CONFIG_DIR, XDG_CONFIG_HOME or HOME is set")
 	}
-	return filepath.Join(home, ".config", "rota"), SourceDefault, warning, nil
+	if fromXDG {
+		return dir, SourceXDG, warning, nil
+	}
+	return dir, SourceDefault, warning, nil
+}
+
+// xdgDir is the rule all three dirs share: $<xdgVar>/rota when that is an
+// absolute path (fromXDG true), else $HOME/<homeSub>/rota. A failing Home
+// returns its error; the caller words the message for its own dir.
+func xdgDir(env Env, xdgVar string, homeSub ...string) (dir string, fromXDG bool, err error) {
+	if x := env.Getenv(xdgVar); filepath.IsAbs(x) {
+		return filepath.Join(x, "rota"), true, nil
+	}
+	home, err := env.Home()
+	if err != nil {
+		return "", false, err
+	}
+	return filepath.Join(append(append([]string{home}, homeSub...), "rota")...), false, nil
 }
 
 var warnOnce sync.Once
@@ -73,26 +87,20 @@ func Dir(env Env) (string, error) {
 // absolute path, else ~/.local/share/rota. It holds what must not travel with
 // a synced config dir, such as the token fallback file.
 func DataDir(env Env) (string, error) {
-	if x := env.Getenv("XDG_DATA_HOME"); filepath.IsAbs(x) {
-		return filepath.Join(x, "rota"), nil
-	}
-	home, err := env.Home()
+	dir, _, err := xdgDir(env, "XDG_DATA_HOME", ".local", "share")
 	if err != nil {
 		return "", errors.New("no global data dir: neither XDG_DATA_HOME nor HOME is set")
 	}
-	return filepath.Join(home, ".local", "share", "rota"), nil
+	return dir, nil
 }
 
 // StateDir is the rota state dir, where machine-rewritten files live (the
 // project registry and its lock): $XDG_STATE_HOME/rota when that is an
 // absolute path, else ~/.local/state/rota.
 func StateDir(env Env) (string, error) {
-	if x := env.Getenv("XDG_STATE_HOME"); filepath.IsAbs(x) {
-		return filepath.Join(x, "rota"), nil
-	}
-	home, err := env.Home()
+	dir, _, err := xdgDir(env, "XDG_STATE_HOME", ".local", "state")
 	if err != nil {
 		return "", errors.New("no state dir: neither XDG_STATE_HOME nor HOME is set")
 	}
-	return filepath.Join(home, ".local", "state", "rota"), nil
+	return dir, nil
 }
