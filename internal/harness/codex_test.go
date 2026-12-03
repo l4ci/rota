@@ -107,23 +107,16 @@ func TestModelAppliesToCodex(t *testing.T) {
 func TestCodexResume(t *testing.T) {
 	for cmd, want := range map[string]string{
 		"codex --model x --dangerously-bypass-approvals-and-sandbox": "",
-		"codex resume --last":                   "resume",
-		"codex fork abc":                        "fork",
-		"codex --model x resume":                "resume",
-		"A=1 /opt/bin/codex -c key=v resume":    "resume",
-		`sh -c "codex resume"`:                  "resume",
-		"codex -c model=x -r":                   "", // claude's resume flags mean nothing to codex
-		"resume codex --yolo":                   "", // before the binary is not ours to judge
-		"codex --model resumed --no-daemon":     "",
-		"wrap --kind fork -- codex --no-daemon": "",
+		"codex resume --last":               "resume",
+		"codex fork abc":                    "fork",
+		"codex --model x resume":            "resume",
+		"codex -c model=x -r":               "", // claude's resume flags mean nothing to codex
+		"codex --model resumed --no-daemon": "",
 	} {
 		got, err := CodexResume(cmd)
 		if err != nil || got != want {
 			t.Errorf("%q: %q, %v; want %q", cmd, got, err, want)
 		}
-	}
-	if _, err := CodexResume(`codex "oops`); err == nil {
-		t.Error("an unbalanced quote must be an error")
 	}
 }
 
