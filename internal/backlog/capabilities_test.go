@@ -2,7 +2,6 @@ package backlog
 
 import (
 	"errors"
-	"fmt"
 	"github.com/l4ci/rota/internal/tracker"
 	"slices"
 	"strings"
@@ -14,8 +13,7 @@ import (
 var (
 	literalFile   = Capabilities{}
 	literalIssues = Capabilities{
-		IssueIDs: true, ClaimWrites: true, Forge: true, ItemStatus: true,
-		SharedClaims: true, ClaimHistory: true, ClaimLabels: true, BodyEdit: true, SectionEdit: true,
+		IssueIDs: true, ClaimWrites: true, Forge: true,
 	}
 	literalUmbrella = func() Capabilities { c := literalIssues; c.Umbrella = true; return c }()
 )
@@ -124,31 +122,42 @@ func TestBlockedCompletion(t *testing.T) {
 	})
 }
 
-// TestCapabilitiesMatchInterfaces: a backend declares an optional capability
-// exactly when it implements the interface behind it, so a new interface
-// without a flag (or a flag without an implementation) fails here. The probe
-// list must be extended by hand for each new capability flag.
-func TestCapabilitiesMatchInterfaces(t *testing.T) {
+// TestOptionalInterfaces pins the optional surface callers resolve on each backend.
+func TestOptionalInterfaces(t *testing.T) {
 	probes := []struct {
-		flag string
-		has  func(Capabilities) bool
-		impl func(Backend) bool
+		name    string
+		resolve func(Backend) bool
 	}{
-		{"SharedClaims", func(c Capabilities) bool { return c.SharedClaims }, func(b Backend) bool { _, ok := b.(SharedClaimer); return ok }},
-		{"ClaimHistory", func(c Capabilities) bool { return c.ClaimHistory }, func(b Backend) bool { _, ok := b.(ClaimHistorian); return ok }},
-		{"ClaimLabels", func(c Capabilities) bool { return c.ClaimLabels }, func(b Backend) bool { _, ok := b.(ClaimLabelSyncer); return ok }},
-		{"BodyEdit", func(c Capabilities) bool { return c.BodyEdit }, func(b Backend) bool { _, ok := b.(BodyEditor); return ok }},
-		{"SectionEdit", func(c Capabilities) bool { return c.SectionEdit }, func(b Backend) bool { _, ok := b.(SectionEditor); return ok }},
-		{"ItemStatus", func(c Capabilities) bool { return c.ItemStatus }, func(b Backend) bool { _, ok := b.(ItemTracker); return ok }},
+		{"ItemStatus", func(b Backend) bool { _, ok := ItemTrackerFor(b); return ok }},
+		{"SharedClaims", func(b Backend) bool { _, ok := Optional[SharedClaimer](b); return ok }},
+		{"ClaimHistory", func(b Backend) bool { _, ok := Optional[ClaimHistorian](b); return ok }},
+		{"ClaimLabels", func(b Backend) bool { _, ok := Optional[ClaimLabelSyncer](b); return ok }},
+		{"BodyEdit", func(b Backend) bool { _, ok := Optional[BodyEditor](b); return ok }},
+		{"SectionEdit", func(b Backend) bool { _, ok := Optional[SectionEditor](b); return ok }},
 	}
-	for _, be := range []Backend{&File{}, &Issues{}, &Umbrella{}} {
-		for _, p := range probes {
-			t.Run(fmt.Sprintf("%T/%s", be, p.flag), func(t *testing.T) {
-				if got, want := p.has(be.Capabilities()), p.impl(be); got != want {
-					t.Errorf("declares %v, implements %v", got, want)
+	for _, c := range []struct {
+		name string
+		be   Backend
+		want bool
+	}{
+		{"nil", nil, false},
+		{"file", &File{}, false},
+		{"issues", &Issues{}, true},
+		{"umbrella", &Umbrella{}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			resolved := 0
+			for _, p := range probes {
+				got := p.resolve(c.be)
+				if got {
+					resolved++
 				}
-			})
-		}
+				if got != c.want {
+					t.Errorf("%s resolved = %v, want %v", p.name, got, c.want)
+				}
+			}
+			t.Logf("resolved optional interfaces: %d/6", resolved)
+		})
 	}
 }
 
@@ -186,21 +195,18 @@ func TestBackendLiterals(t *testing.T) {
 	}
 }
 
-// TestOptional: the flag gates the interface, in both directions.
+// Interface implementations declare availability, even with no mode capabilities.
+type optionalOnlyIssues struct{ *Issues }
+
+func (*optionalOnlyIssues) Capabilities() Capabilities { return Capabilities{} }
+
 func TestOptional(t *testing.T) {
-	claims := func(c Capabilities) bool { return c.SharedClaims }
-	if _, ok := Optional[SharedClaimer](nil, claims); ok {
-		t.Error("nil backend resolved")
+	be := &optionalOnlyIssues{Issues: &Issues{}}
+	if _, ok := Optional[SharedClaimer](be); !ok {
+		t.Error("implemented interface did not resolve without a flag")
 	}
-	if _, ok := Optional[SharedClaimer](&Issues{}, claims); !ok {
-		t.Error("flag true and interface implemented: want ok")
-	}
-	if _, ok := Optional[SharedClaimer](&File{}, claims); ok {
-		t.Error("flag false, interface absent: want !ok")
-	}
-	// Flag false while the interface is implemented: Issues has the interface but the flag says no.
-	if _, ok := Optional[SharedClaimer](&Issues{}, func(Capabilities) bool { return false }); ok {
-		t.Error("flag false with interface implemented resolved")
+	if _, ok := ItemTrackerFor(be); !ok {
+		t.Error("implemented ItemTracker did not resolve without a flag")
 	}
 }
 

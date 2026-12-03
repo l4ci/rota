@@ -91,6 +91,18 @@ func (b *Issues) stateLabels(roles ...string) []string {
 	return out
 }
 
+// heldStateLabels is the state labels among roles (every state role when none
+// is given) the issue carries, in role order.
+func (b *Issues) heldStateLabels(is Issue, roles ...string) []string {
+	var held []string
+	for _, l := range b.stateLabels(roles...) {
+		if tracker.HasLabel(b.Tracker, is.Labels, l) {
+			held = append(held, l)
+		}
+	}
+	return held
+}
+
 // require is the issue behind ref and its "F12" spelling (_require).
 func (b *Issues) require(ref string) (Issue, string, error) {
 	is, ok, err := b.lookup(ref)
@@ -333,12 +345,7 @@ func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 	if acceptanceRecord != "" {
 		acceptanceRecord = "\n\n" + acceptanceRecord
 	}
-	var stale []string
-	for _, l := range b.stateLabels() {
-		if tracker.HasLabel(b.Tracker, is.Labels, l) {
-			stale = append(stale, l)
-		}
-	}
+	stale := b.heldStateLabels(is)
 	for _, l := range is.Labels {
 		if IsClaimLabel(l, tracker.LabelsFor(b.Tracker)) {
 			stale = append(stale, l)
@@ -366,12 +373,7 @@ func (b *Issues) Reopen(ref string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var stale []string
-	for _, l := range b.stateLabels("notPlanned", "blocked") {
-		if tracker.HasLabel(b.Tracker, is.Labels, l) {
-			stale = append(stale, l)
-		}
-	}
+	stale := b.heldStateLabels(is, "notPlanned", "blocked")
 	if is.State == "closed" {
 		if err := tr.Reopen(b.ctx(), is.Key); err != nil {
 			return false, err
@@ -644,8 +646,8 @@ func (b *Issues) applyState(is Issue, want string) (bool, error) {
 		keep = config.Label(b.Cfg, want)
 	}
 	var drop, add []string
-	for _, l := range b.stateLabels("inProgress", "needsReview", "changesRequested") {
-		if l != keep && tracker.HasLabel(b.Tracker, is.Labels, l) {
+	for _, l := range b.heldStateLabels(is, "inProgress", "needsReview", "changesRequested") {
+		if l != keep {
 			drop = append(drop, l)
 		}
 	}
@@ -944,12 +946,7 @@ func (b *Issues) Status(ref string) (*Status, error) {
 		return nil, err
 	}
 	_, block, _ := ParseFieldsBlock(is.Body)
-	var state []string
-	for _, l := range b.stateLabels() {
-		if tracker.HasLabel(b.Tracker, is.Labels, l) {
-			state = append(state, l)
-		}
-	}
+	state := b.heldStateLabels(is)
 	claims, err := tracker.ReadClaimsIn(b.ctx(), b.Tracker, is.Key, comments)
 	if err != nil {
 		return nil, err

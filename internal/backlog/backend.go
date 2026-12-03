@@ -88,22 +88,6 @@ type Capabilities struct {
 	Forge bool
 	// Umbrella: items span several sub-repos, each Row names its owner.
 	Umbrella bool
-	// ItemStatus: Status and the durable notes read and write the tracker.
-	// False: the backend does not implement ItemTracker, so a caller
-	// that wants a status or a note goes through ItemTrackerFor.
-	ItemStatus bool
-	// The flags below each promise one optional interface: a backend sets the
-	// flag exactly when it implements the interface (TestCapabilitiesMatchInterfaces).
-	// SharedClaims: SharedClaimer, an item can hold several claims.
-	SharedClaims bool
-	// ClaimHistory: ClaimHistorian, claim events can be read back.
-	ClaimHistory bool
-	// ClaimLabels: ClaimLabelSyncer, claim-derived labels can be repaired.
-	ClaimLabels bool
-	// BodyEdit: BodyEditor, the issue body can be rewritten.
-	BodyEdit bool
-	// SectionEdit: SectionEditor, one body section can be replaced.
-	SectionEdit bool
 }
 
 // capabilitiesFor is the one place the capability literals are spelled: the
@@ -113,8 +97,7 @@ func capabilitiesFor(k backendKind) Capabilities {
 		return Capabilities{}
 	}
 	return Capabilities{
-		IssueIDs: true, ClaimWrites: true, Forge: true, ItemStatus: true,
-		SharedClaims: true, ClaimHistory: true, ClaimLabels: true, BodyEdit: true, SectionEdit: true,
+		IssueIDs: true, ClaimWrites: true, Forge: true,
 		Umbrella: k == kindUmbrella,
 	}
 }
@@ -127,22 +110,16 @@ const (
 	kindUmbrella
 )
 
-// Optional resolves an optional interface of be, gated on its declared
-// capability: callers never assert the interface themselves.
-func Optional[T any](be Backend, has func(Capabilities) bool) (T, bool) {
-	var zero T
-	if be == nil || !has(be.Capabilities()) {
-		return zero, false
-	}
+// Optional resolves an optional interface implemented by be.
+func Optional[T any](be Backend) (T, bool) {
 	v, ok := be.(T)
 	return v, ok
 }
 
-// ItemTrackerFor is be's ItemTracker when it declares ItemStatus: the one
-// gate for callers that degrade without status and notes (no error, unlike
-// ItemTrackerOf).
+// ItemTrackerFor is be's ItemTracker: the one gate for callers that degrade
+// without status and notes (no error, unlike ItemTrackerOf).
 func ItemTrackerFor(be Backend) (ItemTracker, bool) {
-	return Optional[ItemTracker](be, func(c Capabilities) bool { return c.ItemStatus })
+	return Optional[ItemTracker](be)
 }
 
 // MilestoneStorer is a backend that owns a milestone store: the file backend
@@ -199,9 +176,7 @@ type RefactorCounter interface {
 
 // RefactorOf resolves the backend's counter; ok is false when it has none.
 func RefactorOf(be Backend) (RefactorCounter, bool) {
-	// No capability flag: adding one is out of scope, and the counter is the
-	// file backend's alone, so the interface itself is the declaration.
-	return Optional[RefactorCounter](be, func(Capabilities) bool { return true })
+	return Optional[RefactorCounter](be)
 }
 
 // FileOps are the verbs only the file backend has. Callers reach them with
