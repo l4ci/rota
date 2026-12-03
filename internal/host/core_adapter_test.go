@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -1385,5 +1386,85 @@ func TestCoreReadPaneSendsLinesParam(t *testing.T) {
 	defer f.mu.Unlock()
 	if len(f.readLines) != 1 || f.readLines[0] != float64(2000) {
 		t.Fatalf("terminal.read lines = %v, want [2000]", f.readLines)
+	}
+}
+
+// coreProject is a git work tree for the space lookup, and a directory below it.
+func coreProject(t *testing.T) (root, sub string) {
+	t.Helper()
+	root = t.TempDir()
+	if out, e := exec.Command("git", "init", "-q", root).CombinedOutput(); e != nil {
+		t.Fatalf("git init: %v %s", e, out)
+	}
+	sub = filepath.Join(root, ".worktrees", "dana")
+	if e := os.MkdirAll(sub, 0o755); e != nil {
+		t.Fatal(e)
+	}
+	return root, sub
+}
+
+func coreTerm(addr, cwd, fg, space string) map[string]any {
+	m := map[string]any{"address": addr, "created_ms": 9, "state": "live", "cwd": cwd, "labels": map[string]string{"herdr.space": space, "where": "Rota / 1"}}
+	if fg != "" {
+		m["foreground"] = map[string]any{"cwd": fg}
+	}
+	return m
+}
+
+// A herdr mobile terminal has no herdr.space: the worker joins the one space
+// the project's live terminals share, and another project's space is ignored.
+func TestCoreSpawnFromMobileCallerJoinsTheProjectSpace(t *testing.T) {
+	h, f := coreFixture(t)
+	root, sub := coreProject(t)
+	f.labels = map[string]string{"where": "Rota / main"}
+	f.extras = []map[string]any{
+		coreTerm("t7", "/home", root, "s9"),
+		coreTerm("t8", t.TempDir(), "", "s8"),
+	}
+	if _, e := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: sub, Launch: "codex", BootTimeout: 1}); e != nil {
+		t.Fatal(e)
+	}
+	if l := f.run["labels"].(map[string]any); l["herdr.space"] != "s9" {
+		t.Fatalf("worker space %v, want s9", l["herdr.space"])
+	}
+}
+
+// A caller with its own space keeps it, whatever space other project terminals carry.
+func TestCoreSpawnKeepsTheCallersOwnSpace(t *testing.T) {
+	h, f := coreFixture(t)
+	root, sub := coreProject(t)
+	f.extras = []map[string]any{coreTerm("t7", root, "", "s9")}
+	if _, e := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: sub, Launch: "codex", BootTimeout: 1}); e != nil {
+		t.Fatal(e)
+	}
+	if l := f.run["labels"].(map[string]any); l["herdr.space"] != "s1" {
+		t.Fatalf("worker space %v, want the caller's s1", l["herdr.space"])
+	}
+}
+
+func TestCoreSpawnFromMobileCallerRefusesWithoutOneProjectSpace(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		extras func(root string) []map[string]any
+		want   string
+	}{
+		{"none", func(string) []map[string]any { return []map[string]any{coreTerm("t8", "/elsewhere", "", "s8")} }, "open a herdr app terminal for the project"},
+		{"several", func(root string) []map[string]any {
+			return []map[string]any{coreTerm("t7", root, "", "s9"), coreTerm("t9", "/home", filepath.Join(root, "docs"), "s10")}
+		}, "several herdr spaces (s10, s9)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, f := coreFixture(t)
+			root, sub := coreProject(t)
+			f.labels = map[string]string{"where": "Rota / main"}
+			f.extras = c.extras(root)
+			_, e := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: sub, Launch: "codex", BootTimeout: 1})
+			if e == nil || !strings.Contains(e.Error(), c.want) {
+				t.Fatalf("err %v, want %q", e, c.want)
+			}
+			if f.runs != 0 {
+				t.Fatal("a worker was spawned without a project space")
+			}
+		})
 	}
 }

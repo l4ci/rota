@@ -10,9 +10,73 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/l4ci/rota/internal/git"
 )
+
+// spawnSpace is the herdr space a new worker joins. A caller in a desktop app
+// terminal has its own. A herdr mobile terminal has none, so the worker joins
+// the one space the project's live terminals share. A terminal belongs to the
+// project when its cwd or its foreground program's cwd lies in the work tree
+// of the worker's repository; display names are not trusted, so another
+// project of the same name never supplies the space.
+func (h *coreHost) spawnSpace(ctx context.Context, c *coreConn, parent coreTerminal, cwd string) (string, error) {
+	if s := parent.Labels["herdr.space"]; s != "" {
+		if strings.Contains(s, "/") {
+			return "", fmt.Errorf("Core caller has no local herdr.space; open a herdr app terminal for the project")
+		}
+		return s, nil
+	}
+	common, ok, e := git.CommonDirVia(ctx, h.d.Git, cwd)
+	if e != nil || !ok {
+		return "", fmt.Errorf("Core caller has no herdr.space and %s is not in a git repository; open a herdr app terminal for the project", cwd)
+	}
+	root := filepath.Dir(common)
+	var listed struct{ Terminals *[]coreTerminal }
+	if e = c.call("terminal.list", map[string]any{}, &listed); e != nil {
+		return "", fmt.Errorf("Core caller has no herdr.space and the terminal list failed: %w", e)
+	}
+	if listed.Terminals == nil {
+		return "", fmt.Errorf("Core caller has no herdr.space and the terminal list was empty")
+	}
+	found := map[string]bool{}
+	for _, t := range *listed.Terminals {
+		s := t.Labels["herdr.space"]
+		if t.Address == parent.Address || t.State != "live" || s == "" || strings.Contains(s, "/") {
+			continue
+		}
+		if inTree(root, t.Cwd) || (t.Foreground != nil && inTree(root, t.Foreground.Cwd)) {
+			found[s] = true
+		}
+	}
+	var spaces []string
+	for s := range found {
+		spaces = append(spaces, s)
+	}
+	sort.Strings(spaces)
+	switch len(spaces) {
+	case 1:
+		return spaces[0], nil
+	case 0:
+		return "", fmt.Errorf("Core caller has no herdr.space and no live terminal of %s is in a herdr space; open a herdr app terminal for the project", root)
+	}
+	return "", fmt.Errorf("Core caller has no herdr.space and terminals of %s are in several herdr spaces (%s); start the orchestrator in a herdr app terminal of the right space", root, strings.Join(spaces, ", "))
+}
+
+// inTree reports whether p is root or lies below it, comparing resolved paths.
+func inTree(root, p string) bool {
+	if p == "" || !filepath.IsAbs(p) {
+		return false
+	}
+	if real, e := filepath.EvalSymlinks(p); e == nil {
+		p = real
+	}
+	rel, e := filepath.Rel(root, filepath.Clean(p))
+	return e == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+}
 
 type coreSpawnIntent struct {
 	Token, Endpoint, Core, Slot, Cwd, Launch, Handle string
@@ -38,7 +102,7 @@ func (h *coreHost) writeSpawnIntent(path string, v coreSpawnIntent) error {
 // A create intent is durable before terminal.run. A missing response leaves it
 // fenced: another invocation looks up that same ownership token and never
 // repeats terminal.run speculatively, even when Core's list currently omits it.
-func (h *coreHost) spawnTerminal(ctx context.Context, c *coreConn, parent coreTerminal, o SpawnOpts, path string) (coreSpawnIntent, coreTerminal, error) {
+func (h *coreHost) spawnTerminal(ctx context.Context, c *coreConn, parent coreTerminal, space string, o SpawnOpts, path string) (coreSpawnIntent, coreTerminal, error) {
 	var intent coreSpawnIntent
 	var terminal coreTerminal
 	// Core uses its server environment. Carry only the caller's scoped Rota
@@ -114,7 +178,7 @@ func (h *coreHost) spawnTerminal(ctx context.Context, c *coreConn, parent coreTe
 			env[k] = v
 		}
 	}
-	e = c.call("terminal.run", map[string]any{"line": o.Launch, "name": coreWorkerName(o.Slot, intent.Token), "cwd": o.Cwd, "env": env, "caller": parent.Address, "no_parent": true, "outlive_parent": true, "keep": false, "rm": false, "no_notify": true, "labels": map[string]string{"herdr.space": parent.Labels["herdr.space"], "rota.owner": intent.Token, "rota.slot": o.Slot}}, &terminal)
+	e = c.call("terminal.run", map[string]any{"line": o.Launch, "name": coreWorkerName(o.Slot, intent.Token), "cwd": o.Cwd, "env": env, "caller": parent.Address, "no_parent": true, "outlive_parent": true, "keep": false, "rm": false, "no_notify": true, "labels": map[string]string{"herdr.space": space, "rota.owner": intent.Token, "rota.slot": o.Slot}}, &terminal)
 	if e != nil {
 		return intent, terminal, fmt.Errorf("Core slot %s create outcome uncertain (ownership %s); retry reconciles without recreation: %w", o.Slot, intent.Token, e)
 	}
