@@ -161,17 +161,13 @@ func migrateMilestonesHeading(path string) (bool, error) {
 }
 
 // checkCounters refuses a counters.json that exists but is not a JSON object.
+// A blank file passes: counter and backlog read it as empty.
 func checkCounters(path string) error {
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
+	v, err := fsio.ReadJSONStrictBlank(path, jsonx.NewObject())
 	if err != nil {
 		return seedErr("%v", err)
 	}
-	if v, err := jsonx.Decode(raw); err != nil {
-		return seedErr(".rota/counters.json is not valid JSON; fix or remove it")
-	} else if _, ok := v.(*jsonx.Object); !ok {
+	if _, ok := v.(*jsonx.Object); !ok {
 		return seedErr(".rota/counters.json is not a JSON object; fix or remove it")
 	}
 	return nil
