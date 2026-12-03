@@ -23,7 +23,9 @@ type arrangeFake struct {
 	failMove       error             // ToNewTab fails with this
 }
 
-func (f *arrangeFake) PaneOf(context.Context, string, string) string { return "p1" }
+func (f *arrangeFake) PaneOf(context.Context, string, string) string   { return "p1" }
+func (f *arrangeFake) CapturePane(context.Context, string, int) string { return "" }
+func (f *arrangeFake) SendPane(context.Context, string, string) error  { return nil }
 func (f *arrangeFake) LayoutPanes(context.Context) ([]host.LayoutPane, error) {
 	panes := []host.LayoutPane{
 		{ID: "p0", Tab: "T", Workspace: "W", TabLabel: layout.SplitLabel, Cwd: f.root, Agent: "claude"},
@@ -69,7 +71,7 @@ func (f *arrangeFake) ToNewTabIn(_ context.Context, pane, ws, _ string) error {
 func (f *arrangeFake) CloseTab(context.Context, string) error       { return nil }
 func (f *arrangeFake) CloseWorkspace(context.Context, string) error { return nil }
 func (f *arrangeFake) caps(group bool) host.Capabilities {
-	c := host.Capabilities{Layouter: f}
+	c := host.Capabilities{Layouter: f, PaneHost: f}
 	if group {
 		c.LinkedLayouter, c.WorkspaceCloser = f, f
 	}

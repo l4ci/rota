@@ -3,7 +3,6 @@ package worker
 import (
 	"cmp"
 	"context"
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/tracker"
 	"slices"
@@ -192,19 +191,6 @@ func (g gateRun) runReviews(target GateTarget, result landing.GateResult) (landi
 	return checked.Result, checked.Err
 }
 
-// git runs git on the gate's context.
-func (g gateRun) git(dir string, args ...string) (string, int) {
-	return g.e.runGit(g.ctx, dir, args...)
-}
-
-// isAncestor is Env.isAncestor on the gate's context.
-func (g gateRun) isAncestor(dir, ancestor, descendant string) (bool, error) {
-	return git.IsAncestorWith(func(args ...string) (int, error) {
-		_, code := g.git(dir, args...)
-		return code, nil
-	}, ancestor, descendant)
-}
-
 // gateForgeResult is the forge connection opened by stepForge. It has no
 // target, refs, verifier or result fields that later steps could secretly set.
 type gateForgeResult struct {
@@ -235,6 +221,7 @@ type gateVerification struct {
 // carries configuration and dependencies; operation gives each step its own
 // answer and scratch fields, preserving the explicit handoffs between stages.
 type gateRun struct {
+	Env                        // Invocation-bound git helpers; e retains other dependency contexts.
 	e                          Env
 	ctx                        context.Context
 	root                       string
@@ -271,7 +258,7 @@ func (g gateRun) operation(result landing.GateResult, target GateTarget, forged 
 	result.Warnings = slices.Clone(result.Warnings)
 	result.Excluded = slices.Clone(result.Excluded)
 	result.Expired = slices.Clone(result.Expired)
-	return gateRun{e: g.e, ctx: g.ctx, root: g.root, o: g.o, in: g.in, resolved: g.resolved, res: &result, target: target,
+	return gateRun{Env: g.Env, e: g.e, ctx: g.ctx, root: g.root, o: g.o, in: g.in, resolved: g.resolved, res: &result, target: target,
 		branch: target.Branch, pr: target.PR, prNum: prNumText(target.PR),
 		provider: forged.provider, forge: forged.forge, issues: forged.issues,
 		local: forged.local, cliName: forged.cliName, closedLabels: forged.closedLabels}

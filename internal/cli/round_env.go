@@ -16,7 +16,7 @@ import (
 
 // The one place a round.Env is built from Deps: buildRoundEnv takes the worker
 // env and the account option up front and fills every field once, so no later
-// layer overwrites what another built. defaultRoundEnv and accountedRoundEnv
+// layer overwrites what another built. roundEnv and accountedRoundEnv
 // are thin named entry points over it; withBoard adds the claim side. Every
 // clock in the env (worker, lease) reads Deps.Now.
 
@@ -102,11 +102,6 @@ func buildRoundEnv(ctx context.Context, root string, d *Deps, withForge bool, w 
 type RoundOpts struct {
 	Worker   worker.Env
 	Accounts *worker.Accounts
-}
-
-// roundEnv is the plain env on the hook's own worker env: picking off.
-func (d *Deps) roundEnv(ctx context.Context, root string) round.Env {
-	return d.RoundEnv(ctx, root, RoundOpts{Worker: d.workerEnv()})
 }
 
 // roundEnv is the plain env on the invocation-bound worker env (workerEnvCtx).

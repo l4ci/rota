@@ -150,8 +150,12 @@ into target resolution, record checks, freshness, verification, merge and
 bookkeeping stages. Test a step with supplied inputs before adding a
 whole gate or train fixture, and check that it leaves the caller's answer unchanged.
 
-Normal train git reads, merges and ancestry checks use `trainRun`'s invocation
-context, including planning, diagnosis and integration assembly. Tests can give
+Gate and train runs share `Env`'s `git` and `isAncestor` helpers through an
+embedded copy bound to their invocation context. Other helpers retain the original
+environment and their existing context lifetimes. A git process that cannot start or
+read a ref remains an error; only exit 1 means "not an ancestor". Normal train
+git reads, merges and ancestry checks use this context, including planning,
+diagnosis and integration assembly. Tests can give
 `Env.Ctx` a different value or cancellation state without changing those calls.
 Recovery, scratch cleanup and a member landing already started keep their explicit
 cancellation shields; ledger lookups use the train context at the bookkeeping

@@ -42,9 +42,6 @@ func limitCommands() *Command {
 func escalateFunc(ctx context.Context, c *Ctx, root string) func(issue tracker.IssueKey, title, body string) (string, []string, error) {
 	return func(issue tracker.IssueKey, title, body string) (string, []string, error) {
 		ee := c.deps().escalationEnv()
-		if ee.Forge == nil {
-			ee.Forge = escalationForge(c)
-		}
 		res, err := escalation.Send(context.WithoutCancel(ctx), ee, root, escalation.SendOpts{Key: issue, Title: title, Body: body})
 		if err != nil {
 			return "", res.Warnings, err
@@ -318,7 +315,7 @@ func limitWatch(fs *flag.FlagSet) RunFunc {
 		}
 
 		ctx := c.Context()
-		tick := time.Duration(*settle * float64(time.Second))
+		tick := secs(*settle)
 		rig, err := buildLimits(ctx, c, root, cfg, set, c.deps().HolderPID(), tick, nil, func(f string, a ...any) { c.Warn(f, a...) })
 		if err != nil {
 			return Result{}, err
@@ -332,7 +329,7 @@ func limitWatch(fs *flag.FlagSet) RunFunc {
 		}
 
 		before := limitsJSON(root)
-		rig.W.RunFor(ctx, rig.Feed, time.Duration(*timeout*float64(time.Second)))
+		rig.W.RunFor(ctx, rig.Feed, secs(*timeout))
 		for _, w := range rig.W.Warnings() {
 			c.Warn("%s", w)
 		}
