@@ -528,3 +528,41 @@ func TestTicksReachOnlyScreensThatAskForThem(t *testing.T) {
 		}
 	}
 }
+
+// The numbered prompt loads the header once per opening: an invalid choice and
+// an action redraw reuse it, while the banner and context both read that one
+// value.
+func TestNumberedPromptLoadsHeaderOncePerOpening(t *testing.T) {
+	for _, tc := range []struct{ name, in string }{
+		{"quit", "q\n"},
+		{"invalid choice then quit", "invalid\nq\n"},
+		{"action redraw then quit", "2\nq\n"},
+	} {
+		c, ft := &calls{}, &fakeTerm{}
+		cfg := c.cfg(ft, true)
+		loads := 0
+		cfg.Header = func() Header {
+			loads++
+			return Header{Version: "0.10.1", Dir: "~/proj", Round: "idle", Host: "solo"}
+		}
+		cfg.Dumb, cfg.In = true, strings.NewReader(tc.in)
+		if err := Run(cfg); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if loads != 1 {
+			t.Errorf("%s: Header called %d times, want 1", tc.name, loads)
+		}
+		if out := ft.out.String(); !strings.Contains(out, "0.10.1") || !strings.Contains(out, "idle") {
+			t.Errorf("%s: banner or context lost the header: %q", tc.name, out)
+		}
+	}
+}
+
+func TestNumberedPromptWithoutHeaderCallback(t *testing.T) {
+	c, ft := &calls{}, &fakeTerm{}
+	cfg := c.cfg(ft, true)
+	cfg.Header, cfg.Dumb, cfg.In = nil, true, strings.NewReader("q\n")
+	if err := Run(cfg); err != nil || !strings.Contains(ft.out.String(), "choice [") {
+		t.Errorf("err %v out %q", err, ft.out.String())
+	}
+}

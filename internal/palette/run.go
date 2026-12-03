@@ -207,10 +207,11 @@ func runLines(cfg Config) error {
 	s := New(cfg.Entries, cfg.InProject)
 	in := bufio.NewReader(cfg.In)
 	def := s.defaultSel()
+	h := cfg.header()
 	for {
 		o := cfg.opts()
-		fmt.Fprintln(cfg.Out, strings.Join(Banner(cfg.header().Version, o), "\n"))
-		if c := cfg.header().Context(); c != "" {
+		fmt.Fprintln(cfg.Out, strings.Join(Banner(h.Version, o), "\n"))
+		if c := h.Context(); c != "" {
 			fmt.Fprintln(cfg.Out, c)
 		}
 		fmt.Fprintln(cfg.Out)
