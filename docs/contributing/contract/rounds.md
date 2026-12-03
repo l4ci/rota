@@ -306,6 +306,16 @@ refuses `claimed` only with positive stale-holder or reclaimed-branch evidence; 
 different holder without that evidence does not prevent adoption. Unreadable history is
 reported as a warning and skipped.
 
+note: (#4523) `--take-over` takes an issue back from the support machine on main, after
+the maintainer's yes. It lets through an issue pinned only `machine:<round.support>` and
+claimed by `<round.support>-` holders, live or stale. In the claim step it releases every
+support claim through `Board.Release`, claims for the receiving slot, then removes the
+support pin; undo puts the pin back and releases only the new claim. Without the flag a
+support pin refuses `blockedBy: site` and a support claim `blockedBy: claimed` naming the
+holder, both naming `--take-over`. With it, a pin to another machine still refuses `site`
+and a main claim `claimed`, before any support claim is released. The flag with
+`round.support` empty exits 4 `blockedBy: config`, on the support machine `blockedBy: role`.
+
 note: `--body-file` is a deprecated alias for `--settled-file`; both set the same input (the last flag wins). The worker brief calls this text “Settled answers” and tells the worker to cite it in `## Approvals` as `settled in brief: <what>` (not a logged relay, so never `orchestrator relay round N`; `worker gate` accepts that form, #3330). Slots write it as `briefSettledAnswers`; re-briefing also reads legacy `briefDecisions` when the new key is absent. Updating or clearing the context removes the legacy key.
 
 ### rota round wind-down

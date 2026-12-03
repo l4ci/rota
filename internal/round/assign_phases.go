@@ -371,7 +371,7 @@ func (e Env) placeSlot(ctx context.Context, root string, be Board, o AssignOpts,
 	if err := e.requireLease(ctx, root, o); err != nil {
 		return placement{}, err
 	}
-	if why := e.offSite(set.Support, set.Role, set.LegacySupportLabel, *it); why != "" {
+	if why := e.offSite(set.Support, set.Role, set.LegacySupportLabel, *it); why != "" && !(o.TakeOver && e.supportPinnedOnly(*it)) {
 		return placement{}, blocked(blockedby.Site, "%s", why)
 	}
 
@@ -421,17 +421,21 @@ func (e Env) placeSlot(ctx context.Context, root string, be Board, o AssignOpts,
 // claimIn is what claimsRefusal reads. The closures are the lookups it makes
 // only when its earlier checks pass, so a refusal never pays for a later one.
 type claimIn struct {
-	agent        string
-	lead         *backlog.Item
-	members      []*backlog.Item
-	queued       *worker.QueuedPR // the lead's PR in review on another slot, nil for none
-	resuming     bool
-	reclaimStale string
-	staleClaim   func() error
-	acceptOpenPR bool
-	openPRs      func() (map[tracker.IssueKey]tracker.PR, error)
-	acceptCross  bool
-	crossCheck   func(backlog.Item) ([]string, error)
+	agent    string
+	lead     *backlog.Item
+	members  []*backlog.Item
+	queued   *worker.QueuedPR // the lead's PR in review on another slot, nil for none
+	resuming bool
+	// supportClaims are the support machine's open claims, which only
+	// takeOver lets through.
+	supportClaims []string
+	takeOver      bool
+	reclaimStale  string
+	staleClaim    func() error
+	acceptOpenPR  bool
+	openPRs       func() (map[tracker.IssueKey]tracker.PR, error)
+	acceptCross   bool
+	crossCheck    func(backlog.Item) ([]string, error)
 }
 
 // claimsRefusal refuses an issue another claim already covers: a PR in review,
@@ -441,6 +445,9 @@ func claimsRefusal(in claimIn) (hasOpenPR bool, err error) {
 	it := in.lead
 	if q := in.queued; q != nil && !in.resuming {
 		return false, blocked(blockedby.Claimed, "%s has PR %s in review (from %s): rota round transfer %s --to <slot> picks it up", it.ID, q.PR, q.From, it.ID)
+	}
+	if len(in.supportClaims) > 0 && !in.takeOver && !in.resuming {
+		return false, blocked(blockedby.Claimed, "%s is claimed by the support machine (%s): after the maintainer's yes, rota round assign %s --take-over releases that claim and takes it to main", it.ID, strings.Join(in.supportClaims, ", "), it.ID)
 	}
 	if in.reclaimStale != "" {
 		if err := in.staleClaim(); err != nil {
@@ -466,10 +473,12 @@ func (e Env) checkClaims(ctx context.Context, root string, be Board, o AssignOpt
 	cross := &crossMilestones{root: root, be: be}
 	return claimsRefusal(claimIn{
 		agent: agent, lead: it, members: members, resuming: resuming,
-		queued:       inReview(reg, it.ID, bo),
-		reclaimStale: o.ReclaimStale,
-		staleClaim:   func() error { return e.checkStaleClaim(ctx, root, be, it.IssueKey(), o.ReclaimStale) },
-		acceptOpenPR: o.AcceptOpenPR,
+		queued:        inReview(reg, it.ID, bo),
+		supportClaims: e.supportClaims(be, it.ID, o.ReclaimStale),
+		takeOver:      o.TakeOver,
+		reclaimStale:  o.ReclaimStale,
+		staleClaim:    func() error { return e.checkStaleClaim(ctx, root, be, it.IssueKey(), o.ReclaimStale) },
+		acceptOpenPR:  o.AcceptOpenPR,
 		// An attempt of a best-of:2 issue ignores the PR of its sibling's branch.
 		openPRs: func() (map[tracker.IssueKey]tracker.PR, error) {
 			return e.openPRIssuesExcept(ctx, be, bo.otherBranch())
