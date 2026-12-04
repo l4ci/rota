@@ -55,7 +55,7 @@ Most lists replace the entire value from lower layers. When `rota config set` wr
 
 `rota config check` and `rota config fill` count a required key as supplied when the project, local or global layer holds a non-null value for it. The global layer excludes project-owned keys. For example, `docs.path` set only in `config.local.json` satisfies the check, and fill leaves it there without adding a tracked default. When every required key is supplied and no migration or removal is pending, fill reports `changed: false` and leaves the project file unchanged.
 
-A `.rota/config.json` or `.rota/config.local.json` that does not parse, or holds JSON other than an object, makes every verb exit 5 and name the file. Only `config`, `migrate`, `init`, `setup`, `version`, `update`, `skills`, `hook`, `statusline` and `worker prompt-check` still run. `rota config set` refuses to overwrite such a file. A blank file reads as `{}`. A bad global config is skipped with a warning.
+A `.rota/config.json` or `.rota/config.local.json` that does not parse, or holds JSON other than an object, makes every verb exit 5 and name the file. Only `config`, `migrate`, `init`, `setup`, `version`, `update`, `skills`, `hook`, `statusline` and `worker prompt-check` still run. `rota config set` refuses to overwrite such a file, `rota config edit` refuses before it opens the screen, and removing a key (reset or inherit) fails without writing. A blank file reads as `{}`. A bad global config is skipped with a warning.
 
 ### Moving keys to their layer
 
