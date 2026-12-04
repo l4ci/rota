@@ -85,7 +85,7 @@ Ask: header `"Bump type"`, *"Current version: `<current>`. What bump type?"*, op
 
 Compute the new version read-only: `rota release version --json --level <patch|minor|major>` (or `--to <X.Y.Z>`); `data.next` is `new_version`. An invalid or not-greater `--to` exits 1: surface it and stop.
 
-If `Breaking` commits were found but the user chose `patch` or `minor`, ask before continuing: header `"Escalate"`, *"Commits contain `BREAKING CHANGE:` footers but bump type is `<chosen>`. Escalate to major?"*, options `Escalate to major` / `Keep <chosen>` / `Abort`. Mark `Escalate to major` as recommended only when `data.unbucketed` is false; when true, mark no option as recommended here either.
+If `Breaking` commits were found but the user chose `patch` or `minor`, ask before continuing: header `"Escalate"`, *"Commits contain breaking changes (`!` or a `BREAKING CHANGE:` footer) but bump type is `<chosen>`. Escalate to major?"*, options `Escalate to major` / `Keep <chosen>` / `Abort`. Mark `Escalate to major` as recommended only when `data.unbucketed` is false; when true, mark no option as recommended here either.
 
 ## Step 5 — Generate Release Notes
 
