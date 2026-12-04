@@ -14,6 +14,12 @@ import (
 	"github.com/l4ci/rota/internal/rotastate"
 )
 
+// Verifiers identify the landing operation that ran the full commands locally.
+const (
+	VerifiedByGate  = "gate"
+	VerifiedByTrain = "train"
+)
+
 // VerifiedBase records a clean local test.full pass on a landed base tree.
 type VerifiedBase struct {
 	Base         string   `json:"base"`

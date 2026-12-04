@@ -444,7 +444,7 @@ func (runner gateRun) stepVerify(result landing.GateResult, target GateTarget, f
 	}
 	// Only the exact landed tree, verified locally with test.full, is reusable.
 	if g.tierCfg == nil && fullVerified && !res.VerifySkipped && len(res.Skipped) == 0 && len(res.Excluded) == 0 && len(res.Flaky) == 0 {
-		rec := VerifiedBase{Base: o.Base, Commit: g.landed, Tree: g.landedTree(), By: "gate", Target: o.Slot, At: g.e.Now().UTC().Format(time.RFC3339), Commands: g.in.cfg.Full}
+		rec := VerifiedBase{Base: o.Base, Commit: g.landed, Tree: g.landedTree(), By: VerifiedByGate, Target: o.Slot, At: g.e.Now().UTC().Format(time.RFC3339), Commands: g.in.cfg.Full}
 		headTree, _ := g.git(g.root, "rev-parse", "HEAD^{tree}")
 		if rec.Tree != "" && rec.Tree == g.verifiedTree && rec.Tree == headTree {
 			if err := RecordVerifiedBase(g.ctx, g.e.Git, g.root, rec); err != nil {

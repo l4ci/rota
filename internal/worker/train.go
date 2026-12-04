@@ -1212,7 +1212,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 		want, _ := t.git(root, "rev-parse", tips[passing]+"^{tree}")
 		commit, _ := t.git(root, "rev-parse", "HEAD")
 		if tree != "" && tree == want && commit != "" {
-			rec := VerifiedBase{Base: o.Base, Commit: commit, Tree: tree, By: "train", Target: strings.Join(res.Landed, ","), At: e.Now().UTC().Format(time.RFC3339), Commands: p.in.cfg.Full}
+			rec := VerifiedBase{Base: o.Base, Commit: commit, Tree: tree, By: VerifiedByTrain, Target: strings.Join(res.Landed, ","), At: e.Now().UTC().Format(time.RFC3339), Commands: p.in.cfg.Full}
 			if err := RecordVerifiedBase(ctx, e.Git, root, rec); err != nil {
 				return res, err
 			}
