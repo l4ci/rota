@@ -194,6 +194,9 @@ type QueuedPR struct {
 	// (Slot.ReviewSeen): input after it is new. "" on a record from before
 	// cursors were kept.
 	ReviewSeen string
+	// Adopted marks a record rebuilt from an open PR whose slot or claim was
+	// gone: its receiver takes ReviewSeen over and the branch is fetched first.
+	Adopted bool
 	// Bundle is the member issues the PR closes beside Issue (a bundled slot's
 	// PR that was queued), none for one issue.
 	Bundle []string
@@ -214,7 +217,7 @@ func queuedFrom(o *jsonx.Object) QueuedPR {
 		Issue: jsonx.Str(o, "issue"), Branch: jsonx.Str(o, "branch"), PR: jsonx.Str(o, "pr"),
 		Base: jsonx.Str(o, "base"), From: jsonx.Str(o, "from"), ClaimID: jsonx.Str(o, "claimId"),
 		DecisionContext: jsonx.Str(o, "decisionContext"), SettledAnswers: jsonx.Str(o, "settledAnswers"), ReviewSeen: jsonx.Str(o, "reviewSeen"),
-		Round: round, Relays: listOf(o, "relays"), Bundle: strList(o, "bundle"),
+		Round: round, Relays: listOf(o, "relays"), Bundle: strList(o, "bundle"), Adopted: jsonx.Str(o, "adopted") == "yes",
 	}
 }
 
@@ -241,6 +244,9 @@ func (q QueuedPR) object() *jsonx.Object {
 	}
 	if q.ReviewSeen != "" {
 		o.Set("reviewSeen", q.ReviewSeen)
+	}
+	if q.Adopted {
+		o.Set("adopted", "yes")
 	}
 	return o
 }

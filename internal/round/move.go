@@ -631,6 +631,9 @@ type TransferOpts struct {
 	// failed at the dispatch stage: a receiver already bound to the issue resumes
 	// whatever state a poll since marked it in.
 	ResumeDispatch bool
+	// decisionContext is the decision excerpts of an adopted PR's brief, set by
+	// `assign --decision-topics` (assignOrphan).
+	decisionContext string
 }
 
 // Transferred is what Transfer did.
@@ -659,6 +662,10 @@ type transferRun struct {
 	// the park moves its branch), so freeing the sender drops it (#3320).
 	senderSpent bool
 	rec         *worker.QueuedPR // no slot holds the issue but a queued PR does
+	// orphan: rec is not in the registry yet; it was rebuilt from an open PR
+	// whose slot or claim is gone (orphan.go). leftover is the gone owner's claims.
+	orphan   bool
+	leftover []string
 	// fromHuman: the issue carries needs-human and nothing holds it. The receiver
 	// claims it and the label goes; there is no sender to park or release.
 	fromHuman bool
@@ -958,6 +965,19 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 		if err != nil {
 			return nil, wrap(err)
 		}
+		if !toHuman && !handed[it.IssueKey()] {
+			pr, err := e.orphanPR(ctx, be, reg, *it)
+			if err != nil {
+				return nil, wrap(err)
+			}
+			if pr.Number != 0 {
+				if run.rec, run.leftover, err = e.orphanRecord(be, reg, id, o.To, pr, rnd); err != nil {
+					return nil, wrap(err)
+				}
+				run.rec.DecisionContext, run.orphan = o.decisionContext, true
+				break
+			}
+		}
 		if toHuman || !handed[it.IssueKey()] {
 			msg := fmt.Sprintf("no slot holds %s", id)
 			if stalePR != "" {
@@ -1134,6 +1154,12 @@ func (e Env) transferHeadSteps(ctx context.Context, root string, be Board, o Tra
 			return wrap(tolerate("handoff comment", err))
 		}},
 	}
+	// First, so a call that fails later resumes as for any queued PR.
+	if run.orphan {
+		steps = append([]step{{name: "record the orphaned PR", do: func() error {
+			return wrap(worker.Update(root, func(doc *worker.Doc) { doc.QueuePR(*run.rec) }))
+		}}}, steps...)
+	}
 	if withRelease {
 		steps = append(steps, e.releaseOldClaim(be, run, res))
 	}
@@ -1148,6 +1174,12 @@ func (e Env) releaseOldClaim(be Board, run *transferRun, res *Transferred) step 
 	tolerate := tolerateMissing(&res.Warnings, run.id)
 	return step{name: "release the old claim", skip: func() bool { return run.resuming || run.fromHuman }, do: func() error {
 		_, err := releaseClaims(be, run.id, run.from, run.oldClaim, run.toHuman)
+		for _, c := range run.leftover {
+			if err != nil {
+				break
+			}
+			_, err = be.Release(run.id, c)
+		}
 		return wrap(tolerate("claim release", err))
 	}}
 }
@@ -1255,8 +1287,12 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 		if err := editSlot(root, o.To, func(s *worker.Slot) error {
 			s.SetPR(pr)
 			s.AppendRelays(relays)
-			if o.ReviewSeen != "" {
-				s.SetReviewSeen(o.ReviewSeen)
+			seen := o.ReviewSeen
+			if seen == "" && rec.Adopted {
+				seen = rec.ReviewSeen
+			}
+			if seen != "" {
+				s.SetReviewSeen(seen)
 			}
 			return nil
 		}); err != nil {
@@ -1335,6 +1371,12 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 				return blocked(blockedby.Claimed, "%s is claimed by %s", id, holder)
 			}
 			res.ClaimID = claimID
+			// A released claim may have taken the state with it.
+			if rec != nil && rec.Adopted {
+				if _, err := be.SetState(id, "in-progress"); err != nil {
+					return wrap(err)
+				}
+			}
 			return nil
 		}})
 	if len(run.bundle) > 0 {
@@ -1515,6 +1557,16 @@ func (e Env) planBranchCheckout(ctx context.Context, root string, be Board, run 
 	}
 	if run.branch == "" || worker.IsPark(run.branch) || run.branch == run.to.Base() {
 		return nil
+	}
+	// An adopted PR's branch may never have been fetched here (a support one).
+	if run.rec != nil && run.rec.Adopted {
+		remote, err := e.remote(root)
+		if err != nil {
+			return blocked(blockedby.Fetch, "%v", err)
+		}
+		if _, errOut, code := e.gitOut(ctx, root, "fetch", "-q", remote, "--", "refs/heads/"+run.branch+":refs/remotes/"+remote+"/"+run.branch); code != 0 {
+			return blocked(blockedby.Fetch, "could not fetch %s from %s: %s", run.branch, remote, errOut)
+		}
 	}
 	same := func(a, b string) bool {
 		if a == b {
