@@ -628,6 +628,7 @@ var releaseChangelogCases = []releaseChangelogCase{
 
 // releaseChangelogWant is the retired update-changelog helper's result: exit
 // code, stdout and the changelog afterwards, with the date masked.
+// Rows #4710 changed on purpose (section placement) record the verb instead.
 type releaseChangelogWant struct {
 	RC        int    `json:"rc"`
 	Out       string `json:"out"`

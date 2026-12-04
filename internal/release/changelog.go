@@ -16,11 +16,9 @@ var ErrSectionExists = errors.New("changelog already has a section for this vers
 var ErrUnreleased = errors.New("changelog has an Unreleased section")
 
 var (
-	h1Re   = regexp.MustCompile(`^#\s+\S`)
-	h1Line = regexp.MustCompile(`(?m)^#\s+\S`)
+	h1Re = regexp.MustCompile(`^#\s+\S`)
 	// unreleasedRe: a `## Unreleased` heading, any case, at the line start.
 	unreleasedRe = regexp.MustCompile(`(?mi)^## unreleased\b`)
-	blankRe      = regexp.MustCompile(`(?m)^[ \t]*\n`)
 )
 
 // UpdateChangelog is the body of hv-release-update-changelog: it returns the
@@ -37,19 +35,14 @@ func UpdateChangelog(content string, exists bool, version, today, notes string) 
 	if unreleasedRe.MatchString(content) {
 		return "", ErrUnreleased
 	}
-	stripped := strings.TrimLeft(content, "\n")
-	if !h1Re.MatchString(stripped) {
+	if !h1Re.MatchString(strings.TrimLeft(content, "\n")) {
 		return section + content, nil
 	}
-	start := h1Line.FindStringIndex(content)[0]
-	nl := strings.IndexByte(content[start:], '\n')
-	if nl < 0 { // an H1 on the last line, no newline after it
-		return content + "\n\n" + section, nil
+	// Before the first release section, so a preamble stays above it; at the
+	// end when there is none.
+	pos := len(content)
+	if m := h2Re.FindStringIndex(content); m != nil {
+		pos = m[0]
 	}
-	lineEnd := start + nl + 1
-	if b := blankRe.FindStringIndex(content[lineEnd:]); b != nil {
-		pos := lineEnd + b[1]
-		return content[:pos] + section + content[pos:], nil
-	}
-	return content[:lineEnd] + "\n" + section + content[lineEnd:], nil
+	return strings.TrimRight(content[:pos], "\n") + "\n\n" + section + content[pos:], nil
 }

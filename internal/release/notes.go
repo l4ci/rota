@@ -20,17 +20,21 @@ type prefixRule struct {
 }
 
 var prefixRules = []prefixRule{
-	{regexp.MustCompile(`^feat(?:ure)?(\(.+?\))?:`), "New"},
-	{regexp.MustCompile(`^fix(\(.+?\))?:`), "Fixed"},
-	{regexp.MustCompile(`^perf(\(.+?\))?:`), "Performance"},
-	{regexp.MustCompile(`^refactor(\(.+?\))?:`), "Changed"},
-	{regexp.MustCompile(`^chore(\(.+?\))?:`), "Changed"},
-	{regexp.MustCompile(`^style(\(.+?\))?:`), "Changed"},
-	{regexp.MustCompile(`^docs(\(.+?\))?:`), "Documentation"},
-	{regexp.MustCompile(`^test(\(.+?\))?:`), ""},
+	{regexp.MustCompile(`^feat(?:ure)?(\(.+?\))?!?:`), "New"},
+	{regexp.MustCompile(`^fix(\(.+?\))?!?:`), "Fixed"},
+	{regexp.MustCompile(`^perf(\(.+?\))?!?:`), "Performance"},
+	{regexp.MustCompile(`^refactor(\(.+?\))?!?:`), "Changed"},
+	{regexp.MustCompile(`^chore(\(.+?\))?!?:`), "Changed"},
+	{regexp.MustCompile(`^style(\(.+?\))?!?:`), "Changed"},
+	{regexp.MustCompile(`^docs(\(.+?\))?!?:`), "Documentation"},
+	{regexp.MustCompile(`^test(\(.+?\))?!?:`), ""},
 }
 
-var breakingRe = regexp.MustCompile(`(?i)BREAKING CHANGE:`)
+var (
+	breakingRe = regexp.MustCompile(`(?i)BREAKING CHANGE:`)
+	// bangRe: the Conventional Commits `!` marker, on any type.
+	bangRe = regexp.MustCompile(`^[A-Za-z][\w-]*(\([^)]*\))?!:`)
+)
 
 // CommitNotesResult includes the draft and its bucketing coverage. Total counts
 // all valid commits, including test commits omitted from the draft.
@@ -67,34 +71,36 @@ func CommitNotes(raw string) CommitNotesResult {
 		result.Total++
 		short := strutil.ShortSHA(hash)
 		bucket, desc, scope, skipped := "Other", subject, "", false
+		breaking := bangRe.MatchString(subject) || breakingRe.MatchString(subject) || breakingRe.MatchString(body)
 		for _, r := range prefixRules {
 			m := r.re.FindStringSubmatchIndex(subject)
 			if m == nil {
 				continue
 			}
-			if r.bucket == "" {
-				skipped = true
-				break
+			if skipped = r.bucket == ""; !skipped {
+				bucket = r.bucket
 			}
-			bucket = r.bucket
 			desc = pystr.Strip(subject[m[1]:])
 			if m[2] >= 0 {
 				scope = strings.Trim(subject[m[2]:m[3]], "()")
 			}
 			break
 		}
-		if skipped {
+		// A skipped type is still listed when it is marked with `!`.
+		if skipped && !bangRe.MatchString(subject) {
 			continue
 		}
 		line := fmt.Sprintf("- %s (`%s`)", desc, short)
 		if scope != "" {
 			line = fmt.Sprintf("- %s (%s) (`%s`)", desc, scope, short)
 		}
-		buckets[bucket] = append(buckets[bucket], line)
-		if bucket == "Other" {
-			result.Other++
+		if !skipped {
+			buckets[bucket] = append(buckets[bucket], line)
+			if bucket == "Other" {
+				result.Other++
+			}
 		}
-		if breakingRe.MatchString(body) || breakingRe.MatchString(subject) {
+		if breaking {
 			buckets["Breaking"] = append(buckets["Breaking"], line)
 		}
 	}

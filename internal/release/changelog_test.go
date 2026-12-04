@@ -35,3 +35,33 @@ func TestUpdateChangelogNoUnreleasedUnchanged(t *testing.T) {
 		t.Errorf("out %q err %v", out, err)
 	}
 }
+
+func TestUpdateChangelogPlacement(t *testing.T) {
+	const section = "## v1.1.0 — 2026-01-01\n\n- new\n\n"
+	const old = "## v1.0.0 — 2020-01-01\n\nold\n"
+	for name, c := range map[string]struct{ in, want string }{
+		"intro":                  {"# Changelog\n\nIntro.\n\nMore.\n\n" + old, "# Changelog\n\nIntro.\n\nMore.\n\n" + section + old},
+		"intro touches release":  {"# Changelog\nIntro.\n" + old, "# Changelog\nIntro.\n\n" + section + old},
+		"no blank under the H1":  {"# Changelog\n" + old, "# Changelog\n\n" + section + old},
+		"intro, no release yet":  {"# Changelog\n\nIntro.\n", "# Changelog\n\nIntro.\n\n" + section},
+		"H1 only":                {"# Changelog\n", "# Changelog\n\n" + section},
+		"H1 without newline":     {"# Changelog", "# Changelog\n\n" + section},
+		"no H1":                  {old, section + old},
+		"subheading in preamble": {"# Changelog\n\n### Format\n\nText.\n\n" + old, "# Changelog\n\n### Format\n\nText.\n\n" + section + old},
+	} {
+		out, err := UpdateChangelog(c.in, true, "1.1.0", "2026-01-01", "- new")
+		if err != nil || out != c.want {
+			t.Errorf("%s: out %q err %v, want %q", name, out, err, c.want)
+		}
+	}
+}
+
+func TestUpdateChangelogNewFileAndDuplicate(t *testing.T) {
+	out, err := UpdateChangelog("", false, "1.1.0", "2026-01-01", "- new")
+	if want := "# Changelog\n\n## v1.1.0 — 2026-01-01\n\n- new\n\n"; err != nil || out != want {
+		t.Errorf("new file: out %q err %v", out, err)
+	}
+	if _, err := UpdateChangelog(out, true, "1.1.0", "2026-01-01", "- new"); !errors.Is(err, ErrSectionExists) {
+		t.Errorf("duplicate: %v", err)
+	}
+}
