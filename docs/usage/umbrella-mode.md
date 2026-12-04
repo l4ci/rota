@@ -88,6 +88,8 @@ rota repo rm backend                      # unregisters it; ./api is left alone
 
 Both take `--json`.
 
+If `.rota/repos.json` contains invalid JSON or a value other than an object, both commands exit 5, name the file and ask you to fix or remove it. They leave the file unchanged and record no rota mistake.
+
 ### KNOWLEDGE.md and Glossary in umbrella mode
 
 KNOWLEDGE.md is hybrid in umbrella projects:
