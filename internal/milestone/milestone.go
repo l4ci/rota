@@ -238,10 +238,43 @@ func Put(root, id, text string) (changed bool, err error) {
 	if err = checkID(id); err != nil {
 		return
 	}
-	p := detailPath(root, id)
-	if _, serr := os.Stat(p); serr != nil {
-		return false, notFound(id).WithHint("rota milestone add --title <text> --summary <text>")
+	if err = checkExists(root, id); err != nil {
+		return
 	}
+	if err = checkTextID(id, text); err != nil {
+		return
+	}
+	return milestoneDocs(root).Replace(id, text)
+}
+
+// Update rewrites a milestone's text under the file's lock: fn gets the stored
+// text (newlines normalised) and returns the new one, which is refused like
+// Put's. changed is false when fn returns the text it was given.
+func Update(root, id string, fn func(old string) (string, error)) (changed bool, err error) {
+	if err = checkID(id); err != nil {
+		return
+	}
+	if err = checkExists(root, id); err != nil {
+		return
+	}
+	return milestoneDocs(root).Update(id, func(old string) (string, error) {
+		text, err := fn(old)
+		if err != nil || text == old {
+			return text, err
+		}
+		return text, checkTextID(id, text)
+	})
+}
+
+func checkExists(root, id string) error {
+	if _, err := os.Stat(detailPath(root, id)); err != nil {
+		return notFound(id).WithHint("rota milestone add --title <text> --summary <text>")
+	}
+	return nil
+}
+
+// checkTextID refuses (exit 4) text whose frontmatter does not carry `id: <id>`.
+func checkTextID(id, text string) error {
 	var got string
 	if block, _, ok := fmBlock(text); ok {
 		if im := fmID.FindStringSubmatch(block); im != nil {
@@ -249,9 +282,9 @@ func Put(root, id, text string) (changed bool, err error) {
 		}
 	}
 	if got != id {
-		return false, exitcode.Errf(exitcode.ExitRefused, "milestone text needs frontmatter with 'id: %s'", id)
+		return exitcode.Errf(exitcode.ExitRefused, "milestone text needs frontmatter with 'id: %s'", id)
 	}
-	return milestoneDocs(root).Replace(id, text)
+	return nil
 }
 
 // h2Re matches a level-2 heading line.

@@ -396,11 +396,44 @@ func (b *Issues) nativeMilestone(mt MilestoneTracker, mid string, is Issue) (*tr
 // Depends field. It reports whether the plan text (as MilestoneShow reads
 // it) changed.
 func (b *Issues) MilestonePut(mid, text string) (bool, error) {
+	text, err := milestoneText(mid, text)
+	if err != nil {
+		return false, err
+	}
+	return b.writePlan(mid, func(string) (string, bool, error) { return text, true, nil })
+}
+
+// MilestoneUpdate re-reads the tracking issue and applies fn to its plan text
+// (as MilestoneShow reads it) inside the body edit, then writes like
+// MilestonePut. Nothing is written when fn returns the text it was given. The
+// tracker has no lock, so an edit landing between the read and the write is
+// still lost.
+func (b *Issues) MilestoneUpdate(mid string, fn func(old string) (string, error)) (bool, error) {
+	return b.writePlan(mid, func(body string) (string, bool, error) {
+		old := milestonePlanText(body)
+		next, err := fn(old)
+		if err != nil || next == old {
+			return "", false, err
+		}
+		next, err = milestoneText(mid, next)
+		return next, err == nil, err
+	})
+}
+
+// milestoneText normalises the newlines of a plan text and refuses one without
+// frontmatter `id: <mid>`.
+func milestoneText(mid, text string) (string, error) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	fm, _, _ := frontmatter.Parse(text)
 	if frontmatter.Str(fm, "id") != mid {
-		return false, errf(ErrMilestoneText, "milestone text needs frontmatter with 'id: %s'", mid)
+		return "", errf(ErrMilestoneText, "milestone text needs frontmatter with 'id: %s'", mid)
 	}
+	return text, nil
+}
+
+// writePlan reads mid's tracking issue and, in one body edit, replaces its plan
+// text with what plan returns for the body read; ok false leaves it alone.
+func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok bool, err error)) (bool, error) {
 	is, err := b.TrackerIssue(mid)
 	if err != nil {
 		return false, err
@@ -409,8 +442,13 @@ func (b *Issues) MilestonePut(mid, text string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var newBody string
+	newBody := is.Body
 	_, err = b.editBody(mt, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+		text, ok, err := plan(is.Body)
+		if err != nil || !ok {
+			return false, err
+		}
+		fm, _, _ := frontmatter.Parse(text)
 		_, children, _ := ms.SplitChildren(d.Text)
 		if _, has := fm["depends"]; has {
 			if _, ok := d.Fields["Depends"]; !ok {

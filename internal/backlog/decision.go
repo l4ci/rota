@@ -50,14 +50,11 @@ func LogDecision(be Backend, it *Item, ref, gist string) (string, error) {
 	if len(mids) == 0 {
 		return "", nil
 	}
-	text, err := st.Show(mids[0])
-	if err != nil {
+	if _, err := st.Update(mids[0], func(text string) (string, error) {
+		next, _ := ms.AppendDecision(text, ref, gist) // text itself when ref is logged
+		return next, nil
+	}); err != nil {
 		return "", err
-	}
-	if next, changed := ms.AppendDecision(text, ref, gist); changed {
-		if _, err := st.Put(mids[0], next); err != nil {
-			return "", err
-		}
 	}
 	return mids[0], nil
 }

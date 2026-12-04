@@ -16,6 +16,7 @@ type milestoneOps interface {
 	// MilestonePut and MilestoneStatus report whether the write changed the
 	// milestone, so the store never reads it back to find out.
 	MilestonePut(mid, text string) (changed bool, err error)
+	MilestoneUpdate(mid string, fn func(old string) (string, error)) (changed bool, err error)
 	MilestoneStatus(mid, status string) (changed bool, err error)
 }
 
@@ -45,6 +46,17 @@ func (t trackerMilestones) Show(id string) (string, error) {
 }
 
 func (t trackerMilestones) Put(id, text string) (bool, error) { return t.ops.MilestonePut(id, text) }
+
+// Update hands fn the text as Show reads it.
+func (t trackerMilestones) Update(id string, fn func(string) (string, error)) (bool, error) {
+	return t.ops.MilestoneUpdate(id, func(old string) (string, error) {
+		next, err := fn(old + "\n")
+		if next == old+"\n" {
+			next = old
+		}
+		return next, err
+	})
+}
 
 func (t trackerMilestones) SetStatus(id, status string) (bool, error) {
 	return t.ops.MilestoneStatus(id, status)
