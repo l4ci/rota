@@ -156,3 +156,55 @@ func TestApplyReportsProgress(t *testing.T) {
 		t.Fatalf("progress = %q, want %q", got, want)
 	}
 }
+
+// An old entry opened read-only after the shared read leaves its mtime alone,
+// so only a fresh read can see the new use. Where a read is cheap (/proc) each
+// removal reads afresh and holds it, for both temp kinds (#4594).
+func TestApplyHoldsAnOldEntryOpenedAfterTheRead(t *testing.T) {
+	for _, kind := range []string{KindTmp, KindSysTmp} {
+		t.Run(kind, func(t *testing.T) {
+			old := applyProgressEvery
+			applyProgressEvery = 3
+			t.Cleanup(func() { applyProgressEvery = old })
+			opened := false
+			var target Candidate
+			in, cands, _ := applyInput(t, func(int) ([]ProcUse, error) {
+				if opened {
+					return []ProcUse{{PID: 9, Paths: []string{filepath.Join(target.Path, "data")}}}, nil
+				}
+				return nil, nil
+			})
+			in.CheapProcessUses = true
+			for _, c := range cands {
+				if c.Kind == kind {
+					target = c
+				}
+			}
+			in.Progress = func(step string) {
+				if strings.HasPrefix(step, "removed 3 of") {
+					opened = true // a process opens target's old file; no mtime changes
+				}
+			}
+			applied := Apply(bg, in, cands)
+			if len(applied.Failed) != 1 || applied.Failed[0].ID != target.ID || !strings.Contains(applied.Failed[0].Error, "live process 9") {
+				t.Fatalf("failed = %+v", applied.Failed)
+			}
+			if _, err := os.Lstat(target.Path); err != nil {
+				t.Errorf("entry in use was removed: %v", err)
+			}
+		})
+	}
+}
+
+// Where a read is costly (lsof on macOS) the shared read stands: the removers
+// keep #4559's bound, and the cache window is the accepted race.
+func TestApplyCostlyTableStaysSharedAfterAnOpen(t *testing.T) {
+	old := applyProgressEvery
+	applyProgressEvery = 3
+	t.Cleanup(func() { applyProgressEvery = old })
+	in, cands, calls := applyInput(t, func(int) ([]ProcUse, error) { return nil, nil })
+	applied := Apply(bg, in, cands)
+	if len(applied.Reaped) != 7 || *calls != 1 {
+		t.Fatalf("apply = %+v, ProcessUses calls = %d, want 7 reaped and 1 call", applied, *calls)
+	}
+}

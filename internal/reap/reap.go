@@ -139,6 +139,12 @@ type Input struct {
 	// shares that read across removals within applyUsesMaxAge, re-reading for
 	// an entry written since the read.
 	ProcessUses func() ([]ProcUse, error)
+	// CheapProcessUses says a ProcessUses read is cheap (/proc), so Apply reads
+	// afresh before each removal: opening an old entry read-only leaves its
+	// mtime alone, so only a fresh read sees the new use (#4594). Unset (lsof on
+	// macOS), the shared read stands for applyUsesMaxAge and a process that
+	// opens an old entry inside that window can lose it: the accepted race.
+	CheapProcessUses bool
 	// Progress is told each slow step before Find or Apply takes it, and every
 	// applyProgressEvery removals of Apply. Nil says nothing.
 	Progress func(step string)

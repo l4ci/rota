@@ -161,8 +161,15 @@ func (s *state) findUses() ([]ProcUse, error) {
 // written at or after that read started: a process the read did not see may
 // own it. A failed read
 // is shared too, holding every entry until it is re-read.
+//
+// Neither rule sees a process that opens an old entry read-only, which leaves
+// its mtime alone (#4594). Where a read is cheap (Input.CheapProcessUses,
+// /proc) every removal reads afresh instead. Where it is not (lsof on macOS)
+// the shared read stands, so a process that opens an old entry within
+// applyUsesMaxAge of the read can lose it: the accepted race, chosen over
+// #4559's per-removal lsof cost.
 func (s *state) removeUses(newest time.Time) ([]ProcUse, error) {
-	if s.table != nil && (clock().Sub(s.table.done) > applyUsesMaxAge || !newest.Before(s.table.started)) {
+	if s.table != nil && (s.in.CheapProcessUses || clock().Sub(s.table.done) > applyUsesMaxAge || !newest.Before(s.table.started)) {
 		s.table = nil
 	}
 	r := s.sharedUses()
