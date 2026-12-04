@@ -264,8 +264,12 @@ func releaseNotes(fs *flag.FlagSet) RunFunc {
 			}
 			return Result{}, Unavailable("%s", msg)
 		}
-		md := release.ToH3(release.CommitNotes(res.Stdout))
-		return Result{Data: jsonx.Obj("from", "commits", "markdown", md, "empty", pystr.Strip(md) == ""), Text: md}, nil
+		notes := release.CommitNotes(res.Stdout)
+		md := release.ToH3(notes.Markdown)
+		if notes.Unbucketed {
+			c.Warn("%d of %d commits are in Other: bucketing needs conventional-commit prefixes; use --from issues <MNN> as an alternative", notes.Other, notes.Total)
+		}
+		return Result{Data: jsonx.Obj("from", "commits", "markdown", md, "empty", pystr.Strip(md) == "", "unbucketed", notes.Unbucketed, "other", notes.Other, "total", notes.Total), Text: md}, nil
 	}
 }
 
