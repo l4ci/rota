@@ -35,7 +35,8 @@ func (f *fakeGit) Run(args ...string) (git.Result, error) {
 func cycleRepo() *fakeGit {
 	return &fakeGit{out: map[string]string{
 		"rev-list --parents -1 HEAD":                      "M P T",
-		"log --first-parent --merges -1 --pretty=%H main": "M",
+		"log --first-parent --merges --pretty=%H %s main": "M merge: cycle 1",
+		"rev-list --first-parent main":                    "M\nP",
 		"log -1 --pretty=%s M":                            "merge: cycle 1",
 		"rev-parse --short M":                             "mmm",
 		"rev-parse M^1":                                   "P",
@@ -64,20 +65,10 @@ func TestPlanUndoGuards(t *testing.T) {
 		{name: "detached head", cur: "", by: "not on base branch", wantMsg: "currently on (detached HEAD)"},
 		{name: "other branch", cur: "feat", by: "not on base branch", wantMsg: "must run on the base branch (main), currently on feat"},
 		{name: "dirty tree", cur: "main", dirty: true, by: "dirty tree", wantMsg: "uncommitted changes"},
-		{name: "head is a plain commit", cur: "main", by: "not a merge", wantMsg: "HEAD is not a merge commit", wantHint: "git revert HEAD",
-			edit: func(f *fakeGit) { f.out["rev-list --parents -1 HEAD"] = "M P" }},
-		{name: "octopus head", cur: "main", by: "not a merge", wantMsg: "unexpected HEAD shape (3 parents)",
-			edit: func(f *fakeGit) { f.out["rev-list --parents -1 HEAD"] = "M P T U" }},
-		{name: "head parents fail", cur: "main", wantKind: "git",
-			edit: func(f *fakeGit) { f.fail["rev-list --parents -1 HEAD"] = true }},
-		{name: "no merge on base", cur: "main", wantKind: "notfound", wantMsg: "no merge commit found on main",
-			edit: func(f *fakeGit) { f.out["log --first-parent --merges -1 --pretty=%H main"] = "" }},
-		{name: "merge lookup fails", cur: "main", wantKind: "notfound",
-			edit: func(f *fakeGit) { f.fail["log --first-parent --merges -1 --pretty=%H main"] = true }},
+		{name: "merge lookup fails", cur: "main", wantKind: "git",
+			edit: func(f *fakeGit) { f.fail["log --first-parent --merges --pretty=%H %s main"] = true }},
 		{name: "subject is not a cycle", cur: "main", by: "merge subject", wantMsg: "most recent merge on main is not a rota cycle merge (subject: Merge branch x)",
-			edit: func(f *fakeGit) { f.out["log -1 --pretty=%s M"] = "Merge branch x" }},
-		{name: "post-merge commits", cur: "main", by: "post-merge commits", wantMsg: "2 commit(s) on main after the cycle merge", wantHint: "--allow-post-merge",
-			edit: func(f *fakeGit) { f.out["log --first-parent --oneline M..main"] = "c2 two\nc1 one" }},
+			edit: func(f *fakeGit) { f.out["log --first-parent --merges --pretty=%H %s main"] = "M Merge branch x" }},
 		{name: "tip pushed", cur: "main", by: "pr mode", wantMsg: "remote ref(s) at the cycle tip: origin/x, origin/y",
 			edit: func(f *fakeGit) {
 				f.out["for-each-ref --format=%(refname:short) --points-at T refs/remotes/"] = "origin/x\norigin/y"
@@ -95,6 +86,8 @@ func TestPlanUndoGuards(t *testing.T) {
 		{name: "cycle is not a commit", cur: "main", opts: UndoOpts{Cycle: "zzz"}, wantKind: "notfound", wantMsg: "--cycle hash 'zzz' is not a valid commit"},
 		{name: "cycle is not a merge", cur: "main", opts: UndoOpts{Cycle: "abc"}, by: "not a merge", wantMsg: "--cycle commit abc is not a merge commit",
 			edit: func(f *fakeGit) { f.out["rev-list --parents -n 1 M"] = "M P" }},
+		{name: "cycle history read fails", cur: "main", opts: UndoOpts{Cycle: "abc"}, wantKind: "git",
+			edit: func(f *fakeGit) { f.fail["rev-list --first-parent main"] = true }},
 		{name: "cycle subject", cur: "main", opts: UndoOpts{Cycle: "abc"}, by: "merge subject", wantMsg: "--cycle commit abc has subject not matching '^merge: ' (subject: wip)",
 			edit: func(f *fakeGit) { f.out["log -1 --pretty=%s M"] = "wip" }},
 	}
@@ -151,26 +144,13 @@ func TestPlanUndoResolves(t *testing.T) {
 		p.PreMerge != want.PreMerge || p.PreShort != want.PreShort || p.PostCount != 0 || len(p.IDs) != 1 {
 		t.Errorf("plan = %+v, want %+v", p, want)
 	}
-	if len(got) != 2 || !got["aaa"] || !got["bbb"] {
-		t.Errorf("hashes = %v, want aaa and bbb (blank lines skipped)", got)
+	if len(got) != 3 || !got["aaa"] || !got["bbb"] || !got["mmm"] {
+		t.Errorf("hashes = %v, want aaa, bbb and mmm (blank lines skipped)", got)
 	}
 	for _, c := range f.calls {
 		if strings.HasPrefix(c, "reset") {
 			t.Fatalf("PlanUndo ran %q; it must be read-only", c)
 		}
-	}
-}
-
-func TestPlanUndoAllowPostMergeAndCycle(t *testing.T) {
-	f := cycleRepo()
-	f.out["log --first-parent --oneline M..main"] = "c2 two\nc1 one"
-	delete(f.out, "rev-list --parents -1 HEAD") // an explicit cycle skips the HEAD-shape check
-	p, err := PlanUndo(f, "main", "main", false, UndoOpts{Cycle: "abc", AllowPost: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.PostCount != 2 || p.Merge != "M" {
-		t.Errorf("plan = %+v, want PostCount 2 on M", p)
 	}
 }
 
@@ -266,5 +246,162 @@ func TestPlanUndoLandingSubjects(t *testing.T) {
 				t.Fatalf("undo refused a gate merge: %v", err)
 			}
 		})
+	}
+}
+
+// undoRepo is a real repo on main with a seed commit; commit and merge add to
+// whatever branch is checked out.
+type undoRepo struct {
+	realGit
+	t *testing.T
+}
+
+func newUndoRepo(t *testing.T) undoRepo {
+	t.Helper()
+	r := undoRepo{realGit(t.TempDir()), t}
+	r.sh("init", "-q", "-b", "main")
+	r.commit("seed")
+	return r
+}
+
+func (r undoRepo) sh(args ...string) string {
+	r.t.Helper()
+	res, err := r.Run(args...)
+	if err != nil || res.ExitCode != 0 {
+		r.t.Fatalf("git %v: %v %+v", args, err, res)
+	}
+	return strings.TrimSpace(res.Stdout)
+}
+
+func (r undoRepo) commit(msg string) { r.sh("commit", "-q", "--allow-empty", "-m", msg) }
+
+// merge lands a one-commit side branch on the current branch and returns the
+// merge commit.
+func (r undoRepo) merge(branch, subject string) string {
+	r.t.Helper()
+	back := r.sh("symbolic-ref", "--short", "HEAD")
+	r.sh("checkout", "-q", "-b", branch)
+	r.commit("work on " + branch)
+	r.sh("checkout", "-q", back)
+	r.sh("merge", "-q", "--no-ff", branch, "-m", subject)
+	return r.sh("rev-parse", "HEAD")
+}
+
+func wantRefusal(t *testing.T, err error, by, msg string) *Refusal {
+	t.Helper()
+	var r *Refusal
+	if !errors.As(err, &r) || r.By != by {
+		t.Fatalf("want refusal %q, got %v", by, err)
+	}
+	if !strings.Contains(r.Msg, msg) {
+		t.Errorf("message %q lacks %q", r.Msg, msg)
+	}
+	return r
+}
+
+func TestPlanUndoCycleOffBaseHistory(t *testing.T) {
+	t.Run("base is behind the merge", func(t *testing.T) {
+		g := newUndoRepo(t)
+		g.sh("checkout", "-q", "-b", "ahead")
+		g.commit("not on main")
+		m := g.merge("work", "merge: ahead")
+		g.sh("checkout", "-q", "main")
+		for _, allow := range []bool{false, true} {
+			_, err := PlanUndo(g, "main", "main", false, UndoOpts{Cycle: m, AllowPost: allow})
+			wantRefusal(t, err, "not on base history", "not on the first-parent history of main")
+		}
+	})
+	t.Run("merge reached only through a second parent", func(t *testing.T) {
+		g := newUndoRepo(t)
+		g.sh("checkout", "-q", "-b", "side")
+		m := g.merge("work", "merge: inside side")
+		g.sh("checkout", "-q", "main")
+		g.sh("merge", "-q", "--no-ff", "side", "-m", "Merge branch side")
+		_, err := PlanUndo(g, "main", "main", false, UndoOpts{Cycle: m, AllowPost: true})
+		wantRefusal(t, err, "not on base history", "not on the first-parent history of main")
+	})
+}
+
+func TestPlanUndoPostMergeCommits(t *testing.T) {
+	cases := []struct {
+		name  string
+		after func(undoRepo)
+		named string
+		count int
+	}{
+		{"a plain commit", func(g undoRepo) { g.commit("chore: after") }, "chore: after", 1},
+		{"another merge", func(g undoRepo) { g.merge("other", "Merge branch other") }, "Merge branch other", 1},
+		{"more than the message lists", func(g undoRepo) {
+			for range 12 {
+				g.commit("chore: more")
+			}
+		}, "and 2 more", 12},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newUndoRepo(t)
+			g.merge("older", "merge: older cycle")
+			m := g.merge("work", "merge: latest cycle")
+			tc.after(g)
+			head := g.sh("rev-parse", "HEAD")
+
+			_, err := PlanUndo(g, "main", "main", false, UndoOpts{})
+			r := wantRefusal(t, err, blockedby.PostMergeCommits, tc.named)
+			if strings.Contains(r.Hint, "git revert") || !strings.Contains(r.Hint, "--allow-post-merge") {
+				t.Errorf("hint = %q", r.Hint)
+			}
+
+			p, err := PlanUndo(g, "main", "main", false, UndoOpts{AllowPost: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.Merge != m || p.PostCount != tc.count {
+				t.Errorf("plan = %+v, want %d commit(s) after %s", p, tc.count, m)
+			}
+			if got := g.sh("rev-parse", "HEAD"); got != head {
+				t.Errorf("PlanUndo moved HEAD to %s", got)
+			}
+		})
+	}
+}
+
+// Without a cycle merge behind it, HEAD's own shape names the refusal.
+func TestPlanUndoNoCycleMerge(t *testing.T) {
+	t.Run("plain commit", func(t *testing.T) {
+		g := newUndoRepo(t)
+		g.commit("chore: squashed")
+		_, err := PlanUndo(g, "main", "main", false, UndoOpts{AllowPost: true})
+		r := wantRefusal(t, err, blockedby.NotAMerge, "HEAD is not a merge commit")
+		if !strings.Contains(r.Hint, "git revert HEAD") {
+			t.Errorf("hint = %q", r.Hint)
+		}
+	})
+	t.Run("root commit", func(t *testing.T) {
+		_, err := PlanUndo(newUndoRepo(t), "main", "main", false, UndoOpts{})
+		wantRefusal(t, err, blockedby.NotAMerge, "unexpected HEAD shape (0 parents)")
+	})
+	t.Run("foreign merge", func(t *testing.T) {
+		g := newUndoRepo(t)
+		g.merge("work", "Merge branch x")
+		_, err := PlanUndo(g, "main", "main", false, UndoOpts{})
+		wantRefusal(t, err, blockedby.MergeSubject, "most recent merge on main is not a rota cycle merge (subject: Merge branch x)")
+	})
+}
+
+// `ship finish --commit <merge>` writes the merge's own hash on the done line.
+func TestPlanUndoCollectsMergeHash(t *testing.T) {
+	g := newUndoRepo(t)
+	m := g.merge("work", "merge: cycle")
+	var got map[string]bool
+	if _, err := PlanUndo(g, "main", "main", false, UndoOpts{IDs: func(h map[string]bool) []string {
+		got = h
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, rev := range []string{m, m + "^2"} {
+		if h := g.sh("rev-parse", "--short", rev); !got[h] {
+			t.Errorf("hashes %v lack %s (%s)", got, h, rev)
+		}
 	}
 }

@@ -5,6 +5,7 @@ package ship
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/blockedby"
@@ -26,7 +27,7 @@ func (e *PartialError) Unwrap() error { return e.Err }
 
 // UndoOpts are the caller's choices for PlanUndo.
 type UndoOpts struct {
-	Cycle     string // merge commit to undo; "" means HEAD must be the merge
+	Cycle     string // merge commit to undo; "" means the newest cycle merge on base
 	AllowPost bool   // permit commits made after the merge
 	// IDs lists the item IDs whose done lines carry one of the cycle's short
 	// hashes. Nil means none; the backlog stays with the caller.
@@ -59,23 +60,7 @@ func PlanUndo(g Git, base, cur string, dirty bool, o UndoOpts) (UndoPlan, error)
 		return UndoPlan{}, &Refusal{By: blockedby.DirtyTreeShip, Msg: "uncommitted changes: stash (`git stash`) or commit before running ship undo"}
 	}
 
-	// With no cycle, HEAD itself must be the merge.
-	if o.Cycle == "" {
-		parents, err := out(g, "rev-list", "--parents", "-1", "HEAD")
-		if err != nil {
-			return UndoPlan{}, err
-		}
-		switch n := len(strings.Fields(parents)); n {
-		case 3:
-		case 2:
-			return UndoPlan{}, &Refusal{By: blockedby.NotAMerge, Msg: "HEAD is not a merge commit; undo is not supported for this shape",
-				Hint: "revert it instead: git revert HEAD (squash- and rebase-merges leave one parent)"}
-		default:
-			return UndoPlan{}, &Refusal{By: blockedby.NotAMerge, Msg: fmt.Sprintf("unexpected HEAD shape (%d parents); manual investigation required", n-1)}
-		}
-	}
-
-	var merge string
+	var merge, subject string
 	if o.Cycle != "" {
 		res, err := g.Run("rev-parse", "--verify", o.Cycle+"^{commit}")
 		if err != nil {
@@ -92,27 +77,30 @@ func PlanUndo(g Git, base, cur string, dirty bool, o UndoOpts) (UndoPlan, error)
 		if len(strings.Fields(parents)) < 3 {
 			return UndoPlan{}, &Refusal{By: blockedby.NotAMerge, Msg: fmt.Sprintf("--cycle commit %s is not a merge commit", o.Cycle)}
 		}
-	} else {
-		var err error
-		if merge, err = out(g, "log", "--first-parent", "--merges", "-1", "--pretty=%H", base); err != nil {
-			merge = ""
+		if subject, err = out(g, "log", "-1", "--pretty=%s", merge); err != nil {
+			return UndoPlan{}, err
 		}
-		if merge == "" {
-			return UndoPlan{}, &NotFoundError{Msg: fmt.Sprintf("no merge commit found on %s", base)}
-		}
-	}
-	subject, err := out(g, "log", "-1", "--pretty=%s", merge)
-	if err != nil {
-		return UndoPlan{}, err
-	}
-	if !land.IsCycleMerge(subject) {
-		if o.Cycle != "" {
+		if !land.IsCycleMerge(subject) {
 			return UndoPlan{}, &Refusal{By: blockedby.MergeSubject, Msg: fmt.Sprintf("--cycle commit %s has subject not matching '^merge: ' (subject: %s)", o.Cycle, subject)}
 		}
-		return UndoPlan{}, &Refusal{By: blockedby.MergeSubject, Msg: fmt.Sprintf("most recent merge on %s is not a rota cycle merge (subject: %s)", base, subject)}
+		// Anywhere else, resetting to its first parent moves the base onto
+		// history it never had.
+		history, err := out(g, "rev-list", "--first-parent", base)
+		if err != nil {
+			return UndoPlan{}, err
+		}
+		if !slices.Contains(strings.Split(history, "\n"), merge) {
+			return UndoPlan{}, &Refusal{By: blockedby.NotOnBaseHistory, Msg: fmt.Sprintf("--cycle commit %s is not on the first-parent history of %s", o.Cycle, base)}
+		}
+	} else {
+		var err error
+		if merge, subject, err = latestCycleMerge(g, base); err != nil {
+			return UndoPlan{}, err
+		}
 	}
 
 	p := UndoPlan{Base: base, Merge: merge, Subject: subject}
+	var err error
 	if p.Short, err = out(g, "rev-parse", "--short", merge); err != nil {
 		return UndoPlan{}, err
 	}
@@ -135,7 +123,7 @@ func PlanUndo(g Git, base, cur string, dirty bool, o UndoOpts) (UndoPlan, error)
 		p.PostCount = len(strings.Split(post, "\n"))
 	}
 	if p.PostCount > 0 && !o.AllowPost {
-		return UndoPlan{}, &Refusal{By: blockedby.PostMergeCommits, Msg: fmt.Sprintf("%d commit(s) on %s after the cycle merge", p.PostCount, base),
+		return UndoPlan{}, &Refusal{By: blockedby.PostMergeCommits, Msg: fmt.Sprintf("%d commit(s) on %s after the cycle merge %s: %s", p.PostCount, base, p.Short, listCommits(post)),
 			Hint: "pass --allow-post-merge to discard them, or reset manually first"}
 	}
 
@@ -149,7 +137,8 @@ func PlanUndo(g Git, base, cur string, dirty bool, o UndoOpts) (UndoPlan, error)
 			strings.Join(strings.Split(refs, "\n"), ", "))}
 	}
 
-	hashes := map[string]bool{}
+	// The merge's own hash is what `ship finish --commit <merge>` records.
+	hashes := map[string]bool{p.Short: true}
 	hs, err := out(g, "log", "--pretty=%h", merge+"^1.."+merge+"^2")
 	if err != nil {
 		return UndoPlan{}, err
@@ -163,6 +152,46 @@ func PlanUndo(g Git, base, cur string, dirty bool, o UndoOpts) (UndoPlan, error)
 		p.IDs = o.IDs(hashes)
 	}
 	return p, nil
+}
+
+// latestCycleMerge is the newest cycle merge on the first-parent history of
+// base. Commits above it are for the post-merge guard to judge. With no cycle
+// merge at all, the shape of HEAD names the refusal.
+func latestCycleMerge(g Git, base string) (merge, subject string, err error) {
+	merges, err := out(g, "log", "--first-parent", "--merges", "--pretty=%H %s", base)
+	if err != nil {
+		return "", "", err
+	}
+	for _, l := range strings.Split(merges, "\n") {
+		if h, s, _ := strings.Cut(l, " "); land.IsCycleMerge(s) {
+			return h, s, nil
+		}
+	}
+	parents, err := out(g, "rev-list", "--parents", "-1", "HEAD")
+	if err != nil {
+		return "", "", err
+	}
+	switch n := len(strings.Fields(parents)); n {
+	case 3:
+		newest, _, _ := strings.Cut(merges, "\n")
+		_, s, _ := strings.Cut(newest, " ")
+		return "", "", &Refusal{By: blockedby.MergeSubject, Msg: fmt.Sprintf("most recent merge on %s is not a rota cycle merge (subject: %s)", base, s)}
+	case 2:
+		return "", "", &Refusal{By: blockedby.NotAMerge, Msg: "HEAD is not a merge commit; undo is not supported for this shape",
+			Hint: "revert it instead: git revert HEAD (squash- and rebase-merges leave one parent)"}
+	default:
+		return "", "", &Refusal{By: blockedby.NotAMerge, Msg: fmt.Sprintf("unexpected HEAD shape (%d parents); manual investigation required", n-1)}
+	}
+}
+
+// listCommits joins `log --oneline` output into one line, naming at most ten.
+func listCommits(log string) string {
+	const most = 10
+	lines := strings.Split(log, "\n")
+	if more := len(lines) - most; more > 0 {
+		lines = append(lines[:most], fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(lines, ", ")
 }
 
 // ApplyUndo resets the base branch to the commit before the merge, then

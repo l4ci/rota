@@ -283,9 +283,9 @@ PYEOF
 ) || exit 1
 
 # ── (g) ship undo: orphan HEAD (no parents) → exit 4 ─────────────────────────
-# The fixture builds a single seed commit (no parents). The HEAD-shape check
-# catches this before the merge lookup, so it is "HEAD is not a merge" (4),
-# not "no cycle to undo" (3).
+# The fixture builds a single seed commit (no parents). With no cycle merge on
+# base, the shape of HEAD names the refusal: "not a merge" (4), not
+# "no cycle to undo" (3).
 (
   cd "$UNDO_TMP"
   build_undo_fixture "$UNDO_TMP"
@@ -333,9 +333,8 @@ PYEOF
     echo "FAIL F24(i): [F03] still present under ## Completed after rollback"; exit 1
   fi
 
-  # (j) Re-run on the now-rolled-back tree: HEAD is a 1-parent commit (seed
-  # parent), so the HEAD-shape check refuses ("HEAD is not a merge") before
-  # the merge lookup.
+  # (j) Re-run on the now-rolled-back tree: no cycle merge is left and HEAD is
+  # not a merge, so the refusal is "not a merge".
   RC=0; OUT=$(hvj ship undo 2>/dev/null) || RC=$?
   [ "$RC" = "4" ] || { echo "FAIL F24(j): post-apply expected exit 4, got $RC"; exit 1; }
   [ "$(echo "$OUT" | jget data.blockedBy)" = "not a merge" ] \
