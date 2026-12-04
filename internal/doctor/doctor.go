@@ -86,11 +86,10 @@ type Input struct {
 	Home string // expands a leading "~/" in a configDir
 
 	// From the project config when .rota/ exists; zero values otherwise.
-	Dispatch       string           // round.dispatch
-	RegistrySolo   bool             // the recorded round runs on the solo host (worker.IsSolo)
-	RoundHost      host.Kind        // the host the round's verbs drive (worker.ResolveHost), resolved with no project too
-	SupportedHerdr string           // optional host version override, used by focused checks
-	Tracker        tracker.Settings // tracker.SettingsFromConfig over the project config
+	Dispatch     string           // round.dispatch
+	RegistrySolo bool             // the recorded round runs on the solo host (worker.IsSolo)
+	RoundHost    host.Kind        // the host the round's verbs drive (worker.ResolveHost), resolved with no project too
+	Tracker      tracker.Settings // tracker.SettingsFromConfig over the project config
 	// Tracker.Source is issues.source, "" outside a rota project (an unmigrated
 	// legacy config reads as config.SourceIssues). SourceProblem is the reason
 	// forge.provider or issues.source holds an invalid value ("" when valid);
@@ -222,7 +221,6 @@ type Input struct {
 // none when an optional check has nothing to say, several for a check that
 // reports per finding. leads puts the lines ahead of the whole report.
 type checkEntry struct {
-	name  string
 	run   func() []Check
 	leads bool
 }
@@ -247,42 +245,42 @@ func (d *runner) checkTable() []checkEntry {
 	return []checkEntry{
 		// legacy-state only fires for a project that still holds the old state
 		// folder; it leads the report.
-		{"legacy state", optional(d.legacyState), true},
-		{"git", always(d.git), false},
-		{"jq", always(d.jq), false},
-		{"host", always(d.host), false},
-		{"tracker", always(d.tracker), false},
-		{"config", optional(d.configValues), false},
-		{"accounts", always(d.accounts), false},
-		{"hook", always(d.hook), false},
-		{"statusline", always(d.statusline), false},
-		{"stop hook", always(d.stopHook), false},
-		{"guard hook", always(d.guardHook), false},
-		{"switch", always(d.switchCheck), false},
-		{"skills", always(d.skills), false},
-		{"harnesses", d.harnessChecks, false},
-		{"decisions", optional(d.decisions), false},
-		{"connection", optional(d.connection), false},
+		{optional(d.legacyState), true},
+		{always(d.git), false},
+		{always(d.jq), false},
+		{always(d.host), false},
+		{always(d.tracker), false},
+		{optional(d.configValues), false},
+		{always(d.accounts), false},
+		{always(d.hook), false},
+		{always(d.statusline), false},
+		{always(d.stopHook), false},
+		{always(d.guardHook), false},
+		{always(d.switchCheck), false},
+		{always(d.skills), false},
+		{d.harnessChecks, false},
+		{optional(d.decisions), false},
+		{optional(d.connection), false},
 		// External knowledge unset adds no line: the feature is off, like a
 		// healthy disk.
-		{"external knowledge", d.externalKnowledgeChecks, false},
+		{d.externalKnowledgeChecks, false},
 		// Only a volume below the threshold adds a disk line.
-		{"disk", optional(d.disk), false},
-		{"go-cache-disk", optional(d.cacheDisk), false},
-		{"config dir", optional(d.configDir), false},
-		{"agents", optional(d.agents), false},
-		{"gitignore", optional(d.gitignore), false},
-		{"labels", optional(d.labels), false},
-		{"stale claims", d.staleClaims, false},
-		{"stale milestones", optional(d.staleMilestones), false},
-		{"registry", optional(d.registry), false},
-		{"ports", optional(d.ports), false},
-		{"repo config", optional(d.repoConfig), false},
-		{"stale binary", optional(d.staleBinary), false},
-		{"verify", optional(d.verify), false},
-		{"train fill", optional(d.trainFill), false},
-		{"test lock", optional(d.testLock), false},
-		{"state dir", optional(d.stateDir), false},
+		{optional(d.disk), false},
+		{optional(d.cacheDisk), false},
+		{optional(d.configDir), false},
+		{optional(d.agents), false},
+		{optional(d.gitignore), false},
+		{optional(d.labels), false},
+		{d.staleClaims, false},
+		{optional(d.staleMilestones), false},
+		{optional(d.registry), false},
+		{optional(d.ports), false},
+		{optional(d.repoConfig), false},
+		{optional(d.staleBinary), false},
+		{optional(d.verify), false},
+		{optional(d.trainFill), false},
+		{optional(d.testLock), false},
+		{optional(d.stateDir), false},
 	}
 }
 
