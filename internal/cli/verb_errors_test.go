@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,7 @@ func TestUnparseableUserFileIsNotARotaBug(t *testing.T) {
 		{name: "connect add", stdin: "tok\n", args: []string{"connect", "add", "work", "--kind", "jira", "--site", "https://acme.atlassian.net", "--user", "me@acme.com", "--token-stdin"}},
 		{name: "connect remove", args: []string{"connect", "remove", "work"}},
 		{name: "hook install", settings: true, hint: "fix or move the settings file", args: []string{"hook", "install"}},
-		{name: "hook uninstall", settings: true, args: []string{"hook", "uninstall"}},
+		{name: "hook uninstall", settings: true, hint: "fix or move the settings file", args: []string{"hook", "uninstall"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newConnectEnv(t)
@@ -54,6 +55,11 @@ func TestUnparseableUserFileIsNotARotaBug(t *testing.T) {
 			if !strings.Contains(o.stderr, tc.hint) {
 				t.Errorf("stderr lacks the hint %q: %q", tc.hint, o.stderr)
 			}
+			// A settings file is the user's own: one next step, and never
+			// "remove it" or "state file".
+			if tc.settings && (strings.Contains(o.stderr, "remove it") || strings.Contains(o.stderr, "state file")) {
+				t.Errorf("settings file message: %q", o.stderr)
+			}
 			if got, _ := os.ReadFile(path); string(got) != bad {
 				t.Errorf("file changed: %q", got)
 			}
@@ -64,31 +70,37 @@ func TestUnparseableUserFileIsNotARotaBug(t *testing.T) {
 	}
 }
 
-// A busy lock is a retry (exit 6). Each case waits out fsio.LockTimeout.
+// A busy lock is a retry (exit 6). The case waits out fsio.LockTimeout, so
+// there is only one.
 func TestBusyLockExitsRetry(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		file func(e *connectEnv) string
-		args []string
-	}{
-		{"projects cleanup", func(e *connectEnv) string { return filepath.Join(e.xdg, "state", "rota", "projects.json") }, []string{"projects", "cleanup"}},
-		{"connect remove", func(e *connectEnv) string { return filepath.Join(e.xdg, "rota", "connections.json") }, []string{"connect", "remove", "work"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			e := newConnectEnv(t)
-			path := tc.file(e)
-			write(t, path, "{}\n")
-			var o trOut
-			if err := fsio.Locked(path, fsio.LockTimeout, func() error {
-				o = trRunWith(t, e.d, t.TempDir(), "", tc.args...)
-				return nil
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if o.code != ExitRetry {
-				t.Errorf("exit %d, want %d; %q", o.code, ExitRetry, o.stderr)
-			}
-		})
+	e := newConnectEnv(t)
+	path := filepath.Join(e.xdg, "rota", "connections.json")
+	write(t, path, "{}\n")
+	var o trOut
+	if err := fsio.Locked(path, fsio.LockTimeout, func() error {
+		o = trRunWith(t, e.d, t.TempDir(), "", "connect", "remove", "work")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if o.code != ExitRetry {
+		t.Errorf("exit %d, want %d; %q", o.code, ExitRetry, o.stderr)
+	}
+}
+
+// A verb that keeps its own class still yields to a signal only a verb-local
+// context saw, as interrupted does.
+func TestUnlessClassifiedHonoursSeenSignal(t *testing.T) {
+	d := testDeps()
+	d.Signals = newSignals()
+	c := &Ctx{Deps: d}
+	err, own := fmt.Errorf("read: %w", context.Canceled), Failed("no")
+	if got := c.unlessClassified(err, own); got != error(own) {
+		t.Errorf("no signal: got %v, want the verb's own class", got)
+	}
+	d.Signals.mark()
+	if got := c.unlessClassified(err, own); got != err {
+		t.Errorf("signal seen: got %v, want the cancellation", got)
 	}
 }
 

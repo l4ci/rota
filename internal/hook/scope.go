@@ -121,15 +121,15 @@ func ReadSettings(path string) (*jsonx.Object, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fsio.Unreadable(err)
+		return nil, fsio.UnreadableOwn(err)
 	}
 	v, err := jsonx.Decode(b)
 	if err != nil {
-		return nil, fsio.Unreadable(fmt.Errorf("%s: %w", path, err))
+		return nil, fsio.UnreadableOwn(fmt.Errorf("%s: %w", path, err))
 	}
 	o, ok := v.(*jsonx.Object)
 	if !ok {
-		return nil, fsio.Unreadable(fmt.Errorf("%s: not a JSON object", path))
+		return nil, fsio.UnreadableOwn(fmt.Errorf("%s: not a JSON object", path))
 	}
 	return o, nil
 }

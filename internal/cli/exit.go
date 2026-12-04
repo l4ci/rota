@@ -99,7 +99,7 @@ func asError(err error) *Error {
 // err is one asError or interrupted classifies: an interrupt, a busy lock or an
 // unreadable user file. Those keep their chain.
 func (c *Ctx) unlessClassified(err, fallback error) error {
-	if errors.Is(err, context.Canceled) && c.Context().Err() != nil {
+	if errors.Is(err, context.Canceled) && signalled(c.deps().Signals, c.Context()) {
 		return err
 	}
 	if translateAs(err, exitmap.Options{Classes: exitmap.Lock | exitmap.Unreadable}) != nil {
@@ -136,6 +136,10 @@ func (s *Signals) mark() {
 
 func (s *Signals) wasSeen() bool { return s != nil && s.seen.Load() }
 
+// signalled reports whether SIGINT or SIGTERM can have caused a cancellation:
+// the invocation's signal context ended, or a verb-local one saw the signal.
+func signalled(s *Signals, ctx context.Context) bool { return ctx.Err() != nil || s.wasSeen() }
+
 // interrupted turns err into the exit-130 error when err is a cancellation
 // that SIGINT or SIGTERM caused: ctx is the invocation's signal context, and
 // Signals covers the verb-local contexts Ctx.workerContext hands out. Any other
@@ -146,7 +150,7 @@ func interrupted(s *Signals, ctx context.Context, err error) error {
 	if err == nil || errors.As(err, &e) || !errors.Is(err, context.Canceled) {
 		return err
 	}
-	if ctx.Err() == nil && !s.wasSeen() {
+	if !signalled(s, ctx) {
 		return err
 	}
 	return &Error{Exit: ExitInterrupted, Message: "interrupted"}

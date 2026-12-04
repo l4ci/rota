@@ -78,6 +78,9 @@ func writeSettings(c *Ctx, scope hook.Scope, path string, o *jsonx.Object) error
 	return write()
 }
 
+// brokenSettingsHint is the one next step for a settings file rota cannot read.
+const brokenSettingsHint = "fix or move the settings file; rota will not overwrite a file it cannot parse"
+
 func hookInstall(fs *flag.FlagSet) RunFunc {
 	scopeFlag := fs.String("scope", "project-local", "project-local, project or user")
 	wrap := fs.Bool("wrap-statusline", false, "wrap an existing statusline instead of refusing")
@@ -94,7 +97,7 @@ func hookInstall(fs *flag.FlagSet) RunFunc {
 			o, rerr := hook.ReadSettings(p)
 			if rerr != nil {
 				if sc == scope {
-					return Result{}, asError(rerr).WithHint("fix or move the settings file; rota will not overwrite a file it cannot parse")
+					return Result{}, asError(rerr).WithHint(brokenSettingsHint)
 				}
 				o = nil // another scope's broken file does not block this one
 			}
@@ -142,7 +145,7 @@ func hookUninstall(fs *flag.FlagSet) RunFunc {
 		}
 		o, rerr := hook.ReadSettings(path)
 		if rerr != nil {
-			return Result{}, rerr
+			return Result{}, asError(rerr).WithHint(brokenSettingsHint)
 		}
 		removed := hook.Uninstall(o)
 		if removed == nil {
