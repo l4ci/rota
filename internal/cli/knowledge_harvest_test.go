@@ -292,3 +292,145 @@ func TestKnowledgeHarvestStartedRoundWithoutLedgerRows(t *testing.T) {
 		t.Fatalf("registry round 5 has no merges yet: %v", got)
 	}
 }
+
+// harvestMarks is the bodies of the `harvested` comments on the fixture issue.
+func harvestMarks(fake *trackertest.Fake) []string {
+	var out []string
+	for _, cm := range fake.Issues[0].Comments {
+		if strings.Contains(cm.Body, "rota:comment harvested") {
+			out = append(out, cm.Body)
+		}
+	}
+	return out
+}
+
+func harvestFixture(t *testing.T) (string, *trackertest.Fake, *Deps) {
+	t.Helper()
+	root := trackerProject(t, issuesConfig)
+	fake := issueFixture()
+	deps := trustedDeps(t, fake, harvestTrust{})
+	harvestMerged(t, root, "7", 1)
+	for _, id := range []string{"901", "902", "903"} {
+		fake.Issues[0].Comments = append(fake.Issues[0].Comments,
+			tracker.Comment{ID: id, Author: "alice", Body: "<!-- rota:comment learning -->\nlearning " + id})
+	}
+	return root, fake, deps
+}
+
+// AC-1, AC-3: several ids, repeated or comma-separated, write one mark comment.
+func TestKnowledgeHarvestMarkSeveralIDs(t *testing.T) {
+	for name, args := range map[string][]string{
+		"repeated": {"--mark", "901", "--mark", "902"},
+		"comma":    {"--mark", "901,902"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, fake, deps := harvestFixture(t)
+			argv := append([]string{"--json", "-C", root, "knowledge", "harvest"}, args...)
+			if c, _, stderr := rotaRunWith(t, deps, argv...); c != 0 {
+				t.Fatalf("mark: exit %d: %s", c, stderr)
+			}
+			if m := harvestMarks(fake); len(m) != 1 {
+				t.Fatalf("want one harvested comment, got %v", m)
+			}
+			got := harvestList(t, deps, root)
+			if len(got) != 1 {
+				t.Fatalf("only 903 should remain listed, got %v", got)
+			}
+			if v, _ := got[0].(*jsonx.Object).Get("commentId"); v != "903" {
+				t.Errorf("remaining = %v, want 903", v)
+			}
+		})
+	}
+}
+
+// AC-2: --mark-all marks the whole listed set.
+func TestKnowledgeHarvestMarkAll(t *testing.T) {
+	root, fake, deps := harvestFixture(t)
+	if c, _, stderr := rotaRunWith(t, deps, "--json", "-C", root, "knowledge", "harvest", "--mark-all"); c != 0 {
+		t.Fatalf("mark-all: exit %d: %s", c, stderr)
+	}
+	if m := harvestMarks(fake); len(m) != 1 {
+		t.Fatalf("want one harvested comment, got %v", m)
+	}
+	if got := harvestList(t, deps, root); len(got) != 0 {
+		t.Errorf("still listed after --mark-all: %v", got)
+	}
+}
+
+// AC-4: an unknown or already-harvested id is skipped, the rest are marked,
+// and the exit code is non-zero.
+func TestKnowledgeHarvestMarkSkipsBadIDs(t *testing.T) {
+	root, fake, deps := harvestFixture(t)
+	if c, _, _ := rotaRunWith(t, deps, "--json", "-C", root, "knowledge", "harvest", "--mark", "901"); c != 0 {
+		t.Fatalf("first mark failed: %d", c)
+	}
+	c, env, _ := rotaRunWith(t, deps, "--json", "-C", root, "knowledge", "harvest", "--mark", "901,nope,902")
+	if c == 0 {
+		t.Errorf("exit 0 with unknown id, want non-zero")
+	}
+	if _, ok := stringsOf(issueGet(issueData(t, env), "alreadyHarvested"))["901"]; !ok {
+		t.Errorf("901 not reported as alreadyHarvested: %v", env)
+	}
+	if _, ok := stringsOf(issueGet(issueData(t, env), "unknown"))["nope"]; !ok {
+		t.Errorf("nope not reported as unknown: %v", env)
+	}
+	got := harvestList(t, deps, root)
+	if len(got) != 1 {
+		t.Fatalf("only 903 should remain, got %v", got)
+	}
+	if n := len(harvestMarks(fake)); n != 2 {
+		t.Errorf("want 2 harvested comments (one per call), got %d", n)
+	}
+}
+
+func stringsOf(v any) map[string]bool {
+	out := map[string]bool{}
+	l, _ := v.([]any)
+	for _, x := range l {
+		if s, ok := x.(string); ok {
+			out[s] = true
+		}
+	}
+	return out
+}
+
+// --mark-all reports nothing about learnings harvested earlier, and writes
+// one mark per issue.
+func TestKnowledgeHarvestMarkAllTwoIssues(t *testing.T) {
+	root, fake, deps := harvestFixture(t)
+	harvestMerged(t, root, "9", 1)
+	fake.Issues[1].Comments = append(fake.Issues[1].Comments,
+		tracker.Comment{ID: "950", Author: "alice", Body: "<!-- rota:comment learning -->\nlearning 950"})
+	if c, _, _ := rotaRunWith(t, deps, "--json", "-C", root, "knowledge", "harvest", "--mark", "901"); c != 0 {
+		t.Fatalf("pre-mark: %d", c)
+	}
+	c, env, stderr := rotaRunWith(t, deps, "--json", "-C", root, "knowledge", "harvest", "--mark-all")
+	if c != 0 {
+		t.Fatalf("mark-all: exit %d: %s", c, stderr)
+	}
+	if got := stringsOf(issueGet(issueData(t, env), "alreadyHarvested")); len(got) != 0 {
+		t.Errorf("mark-all reported earlier marks: %v", got)
+	}
+	if n := len(harvestMarks(fake)); n != 2 { // pre-mark + one for 902,903 on issue 7
+		t.Errorf("issue 7 marks = %d, want 2", n)
+	}
+	var on9 int
+	for _, cm := range fake.Issues[1].Comments {
+		if strings.Contains(cm.Body, "rota:comment harvested") {
+			on9++
+		}
+	}
+	if on9 != 1 {
+		t.Errorf("issue 9 marks = %d, want 1", on9)
+	}
+	if got := harvestList(t, deps, root); len(got) != 0 {
+		t.Errorf("still listed: %v", got)
+	}
+}
+
+func TestKnowledgeHarvestMarkWithMarkAllIsUsage(t *testing.T) {
+	root, _, deps := harvestFixture(t)
+	if c, _, _ := rotaRunWith(t, deps, "--json", "-C", root, "knowledge", "harvest", "--mark", "901", "--mark-all"); c != ExitUsage {
+		t.Errorf("exit %d, want %d", c, ExitUsage)
+	}
+}

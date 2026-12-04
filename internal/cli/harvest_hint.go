@@ -52,7 +52,9 @@ func harvestHintLine(c *Ctx, root string, issues []string) string {
 			}
 			done := map[string]bool{}
 			for _, m := range marks {
-				done[strings.TrimSpace(m.Text)] = true
+				for _, id := range markedIDs(m.Text) {
+					done[id] = true
+				}
 			}
 			n := 0
 			for _, l := range learnings {
