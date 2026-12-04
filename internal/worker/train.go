@@ -1214,7 +1214,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 		if tree != "" && tree == want && commit != "" {
 			rec := VerifiedBase{Base: o.Base, Commit: commit, Tree: tree, By: VerifiedByTrain, Target: strings.Join(res.Landed, ","), At: e.Now().UTC().Format(time.RFC3339), Commands: p.in.cfg.Full}
 			if err := RecordVerifiedBase(ctx, e.Git, root, rec); err != nil {
-				return res, err
+				res.Notes = append(res.Notes, verifiedBaseNotSaved(err))
 			}
 		}
 	}

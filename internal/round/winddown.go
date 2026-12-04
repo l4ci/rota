@@ -143,7 +143,7 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 	}
 
 	// 1. Re-verify the base in the project root.
-	if !o.NoVerify || o.Reverify {
+	if !o.NoVerify {
 		gc := e.Worker.GateConfig(root)
 		if !gc.HasVerifyCommands() {
 			res.VerifySkipped = true
@@ -161,7 +161,7 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 					return res, err
 				}
 			}
-			if match && !o.Reverify {
+			if match {
 				res.VerifyReused = &rec
 				res.Verified = rec.Commands
 				res.Warnings = append(res.Warnings, fmt.Sprintf("VERIFY-REUSED %s — %s verified by %s (%s) at %s", e.Base, rec.Commit, rec.By, rec.Target, rec.At))

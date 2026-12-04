@@ -448,7 +448,7 @@ func (runner gateRun) stepVerify(result landing.GateResult, target GateTarget, f
 		headTree, _ := g.git(g.root, "rev-parse", "HEAD^{tree}")
 		if rec.Tree != "" && rec.Tree == g.verifiedTree && rec.Tree == headTree {
 			if err := RecordVerifiedBase(g.ctx, g.e.Git, g.root, rec); err != nil {
-				return finish(g.broke("record verified base: " + err.Error()))
+				res.Notes = append(res.Notes, verifiedBaseNotSaved(err))
 			}
 		}
 	}

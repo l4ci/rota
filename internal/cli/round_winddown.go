@@ -61,6 +61,9 @@ func roundWindDown(fs *flag.FlagSet) RunFunc {
 		if err := noArgs(args); err != nil {
 			return Result{}, err
 		}
+		if *noVerify && *reverify {
+			return Result{}, Usage("--no-verify and --reverify contradict each other: pass one")
+		}
 		root, err := c.Root()
 		if err != nil {
 			return Result{}, err

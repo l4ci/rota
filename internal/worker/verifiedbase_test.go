@@ -139,3 +139,96 @@ func TestGateVerifiedBaseEligibility(t *testing.T) {
 		assertNoVerifiedBase(t, w)
 	})
 }
+
+func TestRecordVerifiedBaseKeepsRecordsOnReadError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode 000 file")
+	}
+	root := gittest.NewRepo(t, "main")
+	rec := VerifiedBase{Base: "release/x", Commit: "c", Tree: "t", By: "gate", At: "now", Commands: []string{"true"}}
+	if err := RecordVerifiedBase(bg, git.Exec, root, rec); err != nil {
+		t.Fatal(err)
+	}
+	p, err := verifiedBasePath(bg, git.Exec, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(p, 0644) })
+	rec.Base = "main"
+	if err := RecordVerifiedBase(bg, git.Exec, root, rec); err == nil {
+		t.Error("an unreadable store must surface the read error")
+	}
+	if err := os.Chmod(p, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(p); err != nil || string(after) != string(before) {
+		t.Fatalf("other bases' records dropped: %s %v", after, err)
+	}
+}
+
+func TestRecordVerifiedBaseReplacesCorruptStore(t *testing.T) {
+	root := gittest.NewRepo(t, "main")
+	p, err := verifiedBasePath(bg, git.Exec, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("{"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rec := VerifiedBase{Base: "main", Commit: "c", Tree: gittest.Run(t, root, "rev-parse", "HEAD^{tree}"), By: "gate", At: "now", Commands: []string{"true"}}
+	if err := RecordVerifiedBase(bg, git.Exec, root, rec); err != nil {
+		t.Fatal(err)
+	}
+	if _, match, reason, err := MatchVerifiedBase(bg, git.Exec, root, "main", []string{"true"}); err != nil || !match {
+		t.Fatalf("corrupt store not replaced: %s %v", reason, err)
+	}
+}
+
+// blockVerifiedBase puts a directory where the record belongs, so the optional
+// write cannot succeed.
+func blockVerifiedBase(t *testing.T, root string) {
+	t.Helper()
+	p, err := verifiedBasePath(bg, git.Exec, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(p, 0755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVerifiedBaseWriteFailureKeepsTheLanding(t *testing.T) {
+	t.Run("gate", func(t *testing.T) {
+		w := newWorld(t, ghURL)
+		w.setConfig(`{"test":{"full":["true"]}}`)
+		blockVerifiedBase(t, w.dir)
+		res, err := w.gate(false, GateOpts{})
+		if err != nil || res.Verdict != landing.GatePass {
+			t.Fatalf("gate verdict changed by an optional write: %+v %v", res, err)
+		}
+		if !strings.Contains(strings.Join(res.Notes, "\n"), "VERIFIED-BASE not saved") {
+			t.Fatalf("no warning: %v", res.Notes)
+		}
+	})
+	t.Run("train", func(t *testing.T) {
+		w := trainWorld(t, "true", "b1")
+		blockVerifiedBase(t, w.dir)
+		res, err := w.train(TrainOpts{Targets: []string{"b1"}})
+		if err != nil || res.Verdict != landing.GatePass || len(res.Landed) != 1 {
+			t.Fatalf("train verdict changed by an optional write: %+v %v", res, err)
+		}
+		if !strings.Contains(strings.Join(res.Notes, "\n"), "VERIFIED-BASE not saved") {
+			t.Fatalf("no warning: %v", res.Notes)
+		}
+	})
+}

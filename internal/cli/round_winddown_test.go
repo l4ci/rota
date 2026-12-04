@@ -344,3 +344,16 @@ func TestWindDownVerifiedBaseJSONAndReverify(t *testing.T) {
 		})
 	}
 }
+
+func TestWindDownRefusesNoVerifyWithReverify(t *testing.T) {
+	dir := workerProject(t, `{"test":{"full":["touch ran-marker"]}}`)
+	chdirForTest(t, dir)
+	var so, se strings.Builder
+	code := mainWith(testDeps(), []string{"round", "wind-down", "--no-verify", "--reverify"}, strings.NewReader(""), &so, &se)
+	if code != ExitUsage || !strings.Contains(se.String(), "--no-verify") || !strings.Contains(se.String(), "--reverify") {
+		t.Fatalf("exit %d, want %d naming both flags: %s%s", code, ExitUsage, so.String(), se.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran-marker")); !os.IsNotExist(err) {
+		t.Fatalf("test.full ran on a refused call: %v", err)
+	}
+}
