@@ -7,6 +7,7 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/exitmap"
+	"github.com/l4ci/rota/internal/tracker"
 )
 
 // UnknownItemError is an --items ID the issue tracker does not have.
@@ -16,10 +17,12 @@ func (e *UnknownItemError) Error() string {
 	return "--items " + e.Ref + ": no such item in the issue tracker"
 }
 
-// ClosesLines is one `Closes #<n>` line per item. sub, set in an umbrella,
-// is the sub-repo the PR opens in: an item qualified with another one does
-// not count. A tracker failure passes through unchanged.
-func ClosesLines(b backlog.Backend, sub string, ids []string) (string, error) {
+// ClosesLines is one `Closes #<n>` line per numbered item. A key-based
+// tracker's item (Number 0) gets no line: its tracker links the PR by its own
+// convention, and unlinked lists the items src does not close by it. sub, set
+// in an umbrella, is the sub-repo the PR opens in: an item qualified with
+// another one does not count. A tracker failure passes through unchanged.
+func ClosesLines(b backlog.Backend, sub string, ids []string, src tracker.ClosingSource) (closes string, unlinked []string, err error) {
 	var lines []string
 	for _, ref := range ids {
 		it, err := b.Get(ref)
@@ -27,14 +30,19 @@ func ClosesLines(b backlog.Backend, sub string, ids []string) (string, error) {
 			err = backlog.ErrNotFound // qualified with another sub-repo
 		}
 		if exitmap.IsNotFound(err) {
-			return "", &UnknownItemError{Ref: ref}
+			return "", nil, &UnknownItemError{Ref: ref}
 		}
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
-		lines = append(lines, "Closes #"+strconv.Itoa(it.Number))
+		switch {
+		case it.Number != 0:
+			lines = append(lines, "Closes #"+strconv.Itoa(it.Number))
+		case !it.ClosedBy(src):
+			unlinked = append(unlinked, it.ID)
+		}
 	}
-	return strings.Join(lines, "\n"), nil
+	return strings.Join(lines, "\n"), unlinked, nil
 }
 
 var (

@@ -501,7 +501,9 @@ func (b *Issues) item(is Issue) *Item {
 		URL:          is.URL,
 		Labels:       is.Labels,
 		labelMatcher: tracker.LabelsFor(b.Tracker),
+		key:          is.Key,
 	}
+	it.closing, _ = b.Tracker.(closingConvention)
 	if it.Title == "" {
 		it.Title = "(untitled)"
 	}
