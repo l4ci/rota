@@ -67,6 +67,7 @@ var oldSupportAllowed = []string{
 	// The support machine's hand-back; main is refused inside the verb.
 	"rota round support return",
 	// Reads.
+	"rota worker verified",
 	"rota prompts list", "rota prompts show",
 	"rota backlog drift", "rota backlog ids", "rota backlog list", "rota backlog milestones", "rota backlog stale",
 	"rota config check", "rota config show",

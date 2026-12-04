@@ -81,6 +81,7 @@ func workerCommands() *Command {
 			{Name: "ensure", Fence: fenceAllowed, Summary: "hand the orchestrator off into a host session", Verb: sessionEnsure},
 		}},
 		{Name: "done", Fence: fenceAllowed, Summary: "refuse a finished slot without a test.fast proof row at HEAD, else mark it done", Verb: workerDone},
+		{Name: "verified", Fence: fenceAllowed, ReadOnly: true, Summary: "check whether the clean base tree has a reusable full verification", Verb: workerVerified},
 		{Name: "gate", Fence: fenceRefused, Summary: "merge gate for one slot's branch or PR", Verb: workerGate},
 		{Name: "train", Fence: fenceRefused, Summary: "verify several PRs merged together once, then land them", Verb: workerTrain, Subs: []*Command{
 			{Name: "cancel", Fence: fenceRefused, Summary: "cancel the running train that holds a request id", Verb: workerTrainCancel},

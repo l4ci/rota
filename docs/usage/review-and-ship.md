@@ -187,3 +187,19 @@ The file is tracked by default, so the release checklist is shared with the team
 ### Releasing a milestone
 
 A release of a milestone with a branch goes through that branch: `/rota-release` syncs the base into `milestone/<id>`, runs the full gate and e2e, opens a PR to the base and merges it with a merge commit, pinned to the gated head, once CI is green and you confirm. A red gate or CI stops the release before anything merges; fix it with a PR to the milestone branch and rerun. Afterwards it removes the `on-milestone/<id>` labels, deletes the branch and marks the milestone shipped. A release with no milestone runs as before.
+
+## Reusing a full verification before release
+
+Run `rota worker verified --json` from the project root on the clean base before
+repeating a full gate. Exit 0 returns the reusable record; exit 3 returns `reason`
+and means a fresh full verification is needed. `--base <branch>` overrides
+`git.baseBranch`. The verb is read-only, works on support machines and reads no
+live forge state.
+
+Reuse requires exactly the recorded `HEAD^{tree}` and the hash of the current
+`test.full` commands. Any tree change, including docs or `.rota/` only, changed
+commands, missing/corrupt state, tracked dirt, a different checked-out branch or
+a detached HEAD prevents reuse. Only a clean local full-tier gate or train pass
+on the landed tree creates evidence: cheaper-tier, skipped, CI-only, flaky-recovery
+and exclusion passes do not. `rota round wind-down` uses the same matcher and
+reports `VERIFY-REUSED`; `rota round wind-down --reverify` forces a fresh run.

@@ -1604,14 +1604,27 @@ labels and hand-back are on [Support machine](support-machine.md).
 
 ```sh
 rota round wind-down                # verify the base, park every slot, release the lease
+rota round wind-down --reverify      # force a fresh test.full run
 rota round wind-down --no-verify
 ```
+
+A clean local full-tier gate or train records the landed base tree and the hash of
+its `test.full` commands. Wind-down reuses that pass when both still match exactly:
+`VERIFY-REUSED` names the record, `--json` adds `verifyReused`, and `verified` still
+lists the passed commands. Any tree change, even docs or `.rota/` only, or a changed
+command list forces verification. Missing or corrupt records also run it. Cheaper-tier,
+skipped, CI-only, flaky-recovery and exclusion passes never create reusable evidence.
+Use `--reverify` to force a fresh run. The read-only `rota worker verified --json`
+checks the same evidence before a release (exit 0 with the record, 3 with `reason`).
+It requires the selected base checked out clean of tracked changes in the project
+root; `--base` overrides `git.baseBranch`. It works on support machines and reads
+no live forge state.
 
 After the slot outcomes, wind-down prints the same table as `rota round summary` for the round it
 closed (and `--json` adds it as `summary`). With no ledger it prints nothing extra.
 
 Run it from the orchestrator that holds the lease, with the base checked out and clean in
-the project root. It re-verifies the base (`test.full`), then parks every
+the project root. It verifies the base (`test.full`) or reuses the matching pass, then parks every
 roster slot on `park/<agent>` and releases the claims, then releases the lease. A red base
 (`verify-failed`, exit 1) keeps the lease and leaves the autopilot stopped, so it cannot assign or merge onto a red base: fix the base, then run wind-down again (a green verify ends the round once no slot retains work). A slot with uncommitted changes or commits not on
 the base is reported as `retained` and left alone (`holds-work`, exit 4) and the lease is kept; the other slots are

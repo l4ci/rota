@@ -272,6 +272,17 @@ sys.exit(0 if line["gate"] == "merge-approval" and line["note"] == "approve" and
 [ "$(git -C "$DY" rev-parse HEAD)" = "$(git -C "$ORIGIN" rev-parse main)" ] || fail "dry round: the merged base should match origin/main"
 pass "gate: reuses the approval request, refreshes the report, then merges with the answer in the audit line"
 
+# The landed full gate is reusable only on the exact clean checked-out base.
+rc=0; OUT="$(dyj worker verified --base main)" || rc=$?
+[ "$rc" = "0" ] && [ "$(jget data.verified <<<"$OUT")" = "true" ] || fail "dry round: verified base should match: $rc $OUT"
+printf '\n# dirty verification probe\n' >> "$DY/.gitignore"
+rc=0; OUT="$(dyj worker verified --base main)" || rc=$?
+[ "$rc" = "3" ] && [ "$(jget data.reason <<<"$OUT")" = "dirty-base" ] || fail "dry round: tracked dirt must miss: $rc $OUT"
+git -C "$DY" restore -- .gitignore
+rc=0; OUT="$(dyj worker verified --base missing)" || rc=$?
+[ "$rc" = "3" ] && [ "$(jget data.verified <<<"$OUT")" = "false" ] || fail "dry round: missing base must miss: $rc $OUT"
+pass "worker verified: exact landed full pass matches, tracked dirt and unknown base miss"
+
 # ── 8. wind-down, then reap ─────────────────────────────────────────────────
 printf '{"id":"cli","result":{"snapshot":{"agents":[]}}}\n' > "$FK/herdr/snapshot.json"
 rc=0; OUT="$(dyj round wind-down --holder-pid "$DYHOLD")" || rc=$?
