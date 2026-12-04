@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/frontmatter"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/golden"
 	"github.com/l4ci/rota/internal/pystr"
 	"os"
@@ -502,5 +503,48 @@ func TestStubOnThroughFrontMatterWriter(t *testing.T) {
 	}
 	if id, err := addFile(root, "ok", "s", nil, KindDelivery, "2026-01-01"); err != nil || id != "M01" {
 		t.Errorf("refused title burned an ID: %q %v", id, err)
+	}
+}
+
+// Update hands fn the text read under the file's lock, which is still held
+// while fn runs, and refuses what Put refuses.
+func TestFileStoreUpdate(t *testing.T) {
+	root := project(t)
+	st := FileStore{Root: root}
+	id, err := st.Add("Title", "Summary.", nil, KindDelivery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := detailPath(root, id)
+	changed, err := st.Update(id, func(old string) (string, error) {
+		if old != read(t, p) {
+			t.Errorf("fn got other text than the file:\n%s", old)
+		}
+		if lerr := fsio.Locked(p, 0, func() error { return nil }); lerr == nil {
+			t.Error("fn runs without the milestone lock")
+		}
+		return old + "More.\n", nil
+	})
+	if err != nil || !changed || !strings.HasSuffix(read(t, p), "More.\n") {
+		t.Fatalf("update = %v %v", changed, err)
+	}
+	before := read(t, p)
+	if changed, err := st.Update(id, func(old string) (string, error) { return old, nil }); err != nil || changed {
+		t.Errorf("unchanged = %v %v", changed, err)
+	}
+	if _, err := st.Update(id, func(string) (string, error) { return "no frontmatter", nil }); exitOf(err) != exitcode.ExitRefused {
+		t.Errorf("text without id: %v", err)
+	}
+	if got := read(t, p); got != before {
+		t.Errorf("a refused update wrote:\n%s", got)
+	}
+	keep := func(old string) (string, error) { return old, nil }
+	if _, err := st.Update("nope", keep); exitOf(err) != exitcode.ExitUsage {
+		t.Errorf("bad id: %v", err)
+	}
+	_, err = st.Update("M99", keep)
+	var ee *exitcode.Error
+	if !errors.As(err, &ee) || ee.Exit != exitcode.ExitResolution || !strings.Contains(ee.Hint, "rota milestone add") {
+		t.Errorf("missing file: %v", err)
 	}
 }

@@ -2,9 +2,11 @@ package backlog
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/backlog/trackertest"
+	"github.com/l4ci/rota/internal/frontmatter"
 	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -86,5 +88,61 @@ func TestTrackerStoreWritesMakeNoReadBack(t *testing.T) {
 	}
 	if n := callsOf(f, "list"); n != 1 {
 		t.Errorf("set status listed %d times, want 1: %+v", n, f.Calls)
+	}
+}
+
+// Update hands fn the text the store holds when it writes, keeps the child list
+// and follows the depends field like Put, and writes nothing for an unchanged
+// text, an fn error or a text without the id.
+func TestTrackerStoreUpdate(t *testing.T) {
+	f := &trackertest.MS{Fake: &trackertest.Fake{}, Native: []tracker.Milestone{}}
+	st := msIssues(f).MilestoneStore()
+	id, err := st.Add("Title", "Summary.", nil, "delivery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := st.Show(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another writer lands after that read.
+	text, fields, order := ParseFieldsBlock(f.Issues[0].Body)
+	text, _, _ = ms.SplitChildren(text)
+	f.Issues[0].Body = RenderFieldsBlock(ms.JoinChildren(strings.TrimRight(text, "\n")+"\n\nLater.\n", ms.RenderChildren([]ms.ChildRef{{Ref: "#7", Title: "kid"}})), order, fields)
+
+	changed, err := st.Update(id, func(old string) (string, error) {
+		if old == stale || !strings.Contains(old, "Later.") || strings.Contains(old, "- #7") {
+			t.Errorf("fn got:\n%s", old)
+		}
+		old, _ = frontmatter.UpdateField(old, "depends", "[M07]")
+		return old + "\nMine.\n", nil
+	})
+	if err != nil || !changed {
+		t.Fatalf("update = %v %v", changed, err)
+	}
+	body := f.Issues[0].Body
+	for _, want := range []string{"Later.", "Mine.", "- #7 kid", "M07"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+	_, fields, _ = ParseFieldsBlock(body)
+	if fields["Depends"] != "M07" {
+		t.Errorf("Depends = %q", fields["Depends"])
+	}
+
+	f.Calls = nil
+	if changed, err := st.Update(id, func(old string) (string, error) { return old, nil }); err != nil || changed {
+		t.Errorf("unchanged = %v %v", changed, err)
+	}
+	boom := errors.New("boom")
+	if _, err := st.Update(id, func(string) (string, error) { return "", boom }); !errors.Is(err, boom) {
+		t.Errorf("fn error = %v", err)
+	}
+	if _, err := st.Update(id, func(string) (string, error) { return "no frontmatter", nil }); !errors.Is(err, ErrMilestoneText) {
+		t.Errorf("text without id = %v", err)
+	}
+	if n := callsOf(f, "edit"); n != 0 {
+		t.Errorf("%d edits, want none", n)
 	}
 }

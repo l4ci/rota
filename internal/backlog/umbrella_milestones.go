@@ -117,6 +117,11 @@ func (u *Umbrella) MilestonePut(mid, text string) (bool, error) {
 	return viaHome(u, func(home *Issues) (bool, error) { return home.MilestonePut(mid, text) })
 }
 
+// MilestoneUpdate edits the milestone plan on the home sub-repo.
+func (u *Umbrella) MilestoneUpdate(mid string, fn func(string) (string, error)) (bool, error) {
+	return viaHome(u, func(home *Issues) (bool, error) { return home.MilestoneUpdate(mid, fn) })
+}
+
 // MilestoneStatus moves the milestone on the home sub-repo, then opens or
 // closes the native milestone in every other sub-repo that has one.
 func (u *Umbrella) MilestoneStatus(mid, status string) (bool, error) {

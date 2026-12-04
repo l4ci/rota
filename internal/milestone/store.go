@@ -18,6 +18,12 @@ type Store interface {
 	// Put replaces the milestone text, which must carry frontmatter with
 	// `id: <id>`. changed is false when the text is already in place.
 	Put(id, text string) (changed bool, err error)
+	// Update rewrites the milestone text from what the store holds at write
+	// time: fn gets it and returns the new text, under the rules of Put.
+	// changed is as for Put, and false without a write when fn returns the
+	// text it was given. An fn error aborts. A tracker has no lock, so there a
+	// concurrent edit between its read and write is still last-writer-wins.
+	Update(id string, fn func(old string) (string, error)) (changed bool, err error)
 	// SetStatus moves the milestone to one of Statuses. changed is false when
 	// it already has that status.
 	SetStatus(id, status string) (changed bool, err error)
@@ -51,6 +57,11 @@ func (s FileStore) Show(id string) (string, error) { return Show(s.Root, id) }
 
 // Put replaces the detail file; see Put.
 func (s FileStore) Put(id, text string) (bool, error) { return Put(s.Root, id, text) }
+
+// Update edits the detail file under its lock; see Update.
+func (s FileStore) Update(id string, fn func(string) (string, error)) (bool, error) {
+	return Update(s.Root, id, fn)
+}
 
 // SetStatus changes status and records a shipped summary. Reindex regenerates the
 // overview afterwards, for every store alike.
