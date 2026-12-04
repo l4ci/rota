@@ -353,6 +353,9 @@ func (e Env) Assign(ctx context.Context, root string, be Board, o AssignOpts) (r
 	if it.Closed {
 		return res, fmt.Errorf("%w: %s is closed", backlog.ErrNotFound, o.ID)
 	}
+	if res, done, err := e.assignOrphan(ctx, root, be, o, it); done || err != nil {
+		return res, err
+	}
 	bestOf, err := BestOfOf(be.Capabilities(), *it)
 	if err != nil {
 		return Assigned{ID: it.ID, Type: it.Type}, err
