@@ -132,6 +132,7 @@ Use `/rota-learn` at the end of a session to capture new learnings. `/rota-work`
 
 ## Build & Tooling: Helpers & migrations
 
+- **Harvest marks hold several ids** — `harvested` mark comments hold one or more comment ids, comma-separated (#4563). Any reader of marks must split them through `markedIDs` in `internal/cli/knowledge_harvest.go`, never `strings.TrimSpace(m.Text)`; `harvest_hint.go` had the same bug and was fixed with it. <!-- paths: ["internal/cli/*harvest*"] --> <!-- 2026-12-04 sha:e666add252eb7e5b75819d277160bf564ad768f8 -->
 - **pathglob.Match has an overlap consumer** — `internal/overlap` (round readiness footprint) reads a trailing `/` itself through `dirCover`; changing how `pathglob.Match` reads patterns can turn a warning into an assign refusal. Overlap calls `pathglob.MatchLiteral`. <!-- 2026-11-29 sha:5bdeaff0 -->
 - **Skills cache keyed by skill-set digest, not version** — Two dirty plain `go build ./cmd/rota` builds at one commit report the same pseudo-version even when an embedded reference changes, so a version-keyed extracted tree went stale. Key every extracted tree by the skill-set digest. <!-- 2026-11-29 sha:5bdeaff0 -->
 - **Ledger detail spells numbers two ways** — `ledger.detail()` writes a Go float64 as `12.0`, while a nested struct via `jsonx.encodeTyped` writes `12`. Marshalling a whole row struct would change the on-disk `wallSeconds`, so rows are written by key constants and only the suite is a tagged struct. <!-- 2026-11-29 sha:5bdeaff0 -->
