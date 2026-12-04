@@ -5,6 +5,7 @@ refs:
   - internal/flakeledger
   - internal/cli/flakes.go
   - internal/cli/worker.go
+  - internal/cli/worker_verified.go
   - internal/cli/quota_reporting.go
   - internal/cli/view_readonly.go
   - internal/cli/deps.go
@@ -25,6 +26,15 @@ refs:
 **Remote.** Wherever this page writes `origin` for a worker verb (done, gate, train, reset, dispatch's reset guard, poll, freeze, the CI push), it means `git.remote` (default `origin`). An invalid `git.remote` is a refusal (exit 4) on done, gate, train and the reset guard; the message names the key. `docs/usage/configuration.md` describes the key.
 
 **Corrupt registry (#712).** Every verb that writes `.rota/workers.json` refuses when the file exists but does not parse as a JSON object (exit 5, `fix or remove it, rota will not overwrite it`), before it changes anything, instead of starting from an empty pool. `worker pool reap` below states the same for its own exit list.
+
+### rota worker verified
+rota worker verified [--base <branch>] [--json]
+repo: none
+data: {"verified": bool, "base": string, "commit"?: string, "tree"?: string, "by"?: string, "target"?: string, "at"?: string, "commands"?: []string, "reason"?: string}
+exit: 0 with the record when the clean checked-out base matches; 3 with `verified: false` and `reason` on a miss (`base-unresolved`, `base-not-checked-out`, `dirty-base`, `no-record`, `tree-moved`, `commands-changed`); 5 when git is unavailable
+old: none (new in #4665)
+note: read-only, allowed on support machines, with no live forge reads or test runs. `--base` defaults to `git.baseBranch`, otherwise the same conventional base resolver as wind-down. The project root must have that branch checked out (a detached HEAD or another branch is a miss even with the same tree) and no tracked dirt; untracked files do not invalidate the record.
+note: full gates and trains record a clean local `test.full` pass in `<git-common-dir>/rota/verified-base.json`, shared across worktrees and keyed by base. Reuse requires exactly the recorded `HEAD^{tree}` and the hash of the current configured `test.full` commands. Commit identity may differ when the tree is identical. Any tree change, including docs or `.rota/` only, or a command change invalidates reuse. Missing or corrupt records are `no-record`; the next recorded pass replaces a corrupt store. A record that cannot be read or written never changes the gate or train verdict: the landing stands with a `VERIFIED-BASE not saved — <error>` note, and a store that cannot be read is left as it is. Cheaper-tier, skipped, CI-only, flaky-recovery and exclusion passes do not create reusable evidence. The landed tree must equal the verified tree; a train member gate does not write a separate record. Wind-down uses the same matcher; `rota round wind-down --reverify` forces a fresh run.
 
 ### rota worker pool init
 rota worker pool init --slots <n> [--base <branch>] [--session <name>]

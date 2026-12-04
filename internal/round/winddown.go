@@ -52,6 +52,7 @@ type AutopilotStop interface {
 // WindDownOpts are the flags of `rota round wind-down`.
 type WindDownOpts struct {
 	NoVerify bool
+	Reverify bool
 	// Prune also removes the worktree and branch of a released adopted slot.
 	Prune    bool
 	Settings roundcfg.Settings
@@ -71,6 +72,7 @@ type WoundDown struct {
 	Slots         []SlotOutcome
 	Verified      []string
 	VerifySkipped bool
+	VerifyReused  *worker.VerifiedBase
 	Drift         int
 	Lease         *roundlease.Lease // present unless the lease was released
 	Retained      bool              // some slot still holds work
@@ -150,21 +152,36 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 			if err := e.requireBase(ctx, root); err != nil {
 				return res, err
 			}
-			vr, err := e.Worker.Verify(ctx, gc, root, root)
-			if err != nil {
-				return res, err
+			var rec worker.VerifiedBase
+			match := false
+			if !o.Reverify {
+				var err error
+				rec, match, _, err = worker.MatchVerifiedBase(ctx, e.Git, root, e.Base, gc.Full)
+				if err != nil {
+					return res, err
+				}
 			}
-			if vr.LogPath != "" {
-				os.Remove(vr.LogPath)
+			if match {
+				res.VerifyReused = &rec
+				res.Verified = rec.Commands
+				res.Warnings = append(res.Warnings, fmt.Sprintf("VERIFY-REUSED %s — %s verified by %s (%s) at %s", e.Base, rec.Commit, rec.By, rec.Target, rec.At))
+			} else {
+				vr, err := e.Worker.Verify(ctx, gc, root, root)
+				if err != nil {
+					return res, err
+				}
+				if vr.LogPath != "" {
+					os.Remove(vr.LogPath)
+				}
+				for _, c := range vr.Failed {
+					res.Warnings = append(res.Warnings, "verify FAILED: "+c)
+				}
+				if !vr.OK() {
+					res.Verdict = VerdictVerifyFailed
+				}
+				res.Verified = vr.Verified
+				res.VerifyLog = strutil.TailLines(vr.Log, 20)
 			}
-			for _, c := range vr.Failed {
-				res.Warnings = append(res.Warnings, "verify FAILED: "+c)
-			}
-			if !vr.OK() {
-				res.Verdict = VerdictVerifyFailed
-			}
-			res.Verified = vr.Verified
-			res.VerifyLog = strutil.TailLines(vr.Log, 20)
 		}
 	} else {
 		res.VerifySkipped = true

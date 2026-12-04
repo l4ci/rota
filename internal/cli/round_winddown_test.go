@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"github.com/l4ci/rota/internal/worker"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -284,5 +286,74 @@ func TestWatchStoppedNoteNamesTheReason(t *testing.T) {
 	}
 	if got := watch(); !strings.Contains(got, "stopped by `rota round wind-down`") || strings.Contains(got, "failed the wind-down verify") {
 		t.Errorf("plain-stop watch note wrong:\n%s", got)
+	}
+}
+
+func TestWindDownVerifiedBaseJSONAndReverify(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(strconv.FormatBool(force), func(t *testing.T) {
+			dir := workerProject(t, `{"test":{"full":["touch ran-marker"]}}`)
+			cd, err := rotastatetest.CommonDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			le := roundlease.DefaultEnv()
+			if _, _, _, err := le.Acquire(cd, dir, roundlease.Holder{PID: os.Getpid(), Start: 1}, 1); err != nil {
+				t.Fatal(err)
+			}
+			le.Alive = func(p int) bool { return p == os.Getpid() }
+			le.StartTime = func(p int) (uint64, bool) { return 1, p == os.Getpid() }
+			rec := worker.VerifiedBase{Base: "main", Commit: gittest.Run(t, dir, "rev-parse", "HEAD"), Tree: gittest.Run(t, dir, "rev-parse", "HEAD^{tree}"), By: "gate", Target: "ben", At: "2026-12-04T20:00:00Z", Commands: []string{"touch ran-marker"}}
+			if err := worker.RecordVerifiedBase(context.Background(), git.Exec, dir, rec); err != nil {
+				t.Fatal(err)
+			}
+			chdirForTest(t, dir)
+			d := testDeps()
+			d.LeaseEnv = func() roundlease.Env { return le }
+			args := []string{"round", "wind-down", "--json", "--holder-pid", strconv.Itoa(os.Getpid())}
+			if force {
+				args = append(args, "--reverify")
+			}
+			var so, se strings.Builder
+			code := mainWith(d, args, strings.NewReader(""), &so, &se)
+			if code != 0 {
+				t.Fatalf("exit %d: %s%s", code, so.String(), se.String())
+			}
+			var out struct {
+				Data struct {
+					VerifyReused *worker.VerifiedBase `json:"verifyReused"`
+					Verified     []string             `json:"verified"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal([]byte(so.String()), &out); err != nil {
+				t.Fatal(err)
+			}
+			if (out.Data.VerifyReused != nil) == force {
+				t.Fatalf("reuse metadata: %s", so.String())
+			}
+			if len(out.Data.Verified) != 1 {
+				t.Fatalf("verified commands missing: %s", so.String())
+			}
+			_, markerErr := os.Stat(filepath.Join(dir, "ran-marker"))
+			if force && markerErr != nil || !force && !os.IsNotExist(markerErr) {
+				t.Fatalf("force=%v marker error=%v", force, markerErr)
+			}
+			if !force && (out.Data.VerifyReused.Commit != rec.Commit || !strings.Contains(se.String(), "VERIFY-REUSED")) {
+				t.Fatalf("record missing: %s%s", so.String(), se.String())
+			}
+		})
+	}
+}
+
+func TestWindDownRefusesNoVerifyWithReverify(t *testing.T) {
+	dir := workerProject(t, `{"test":{"full":["touch ran-marker"]}}`)
+	chdirForTest(t, dir)
+	var so, se strings.Builder
+	code := mainWith(testDeps(), []string{"round", "wind-down", "--no-verify", "--reverify"}, strings.NewReader(""), &so, &se)
+	if code != ExitUsage || !strings.Contains(se.String(), "--no-verify") || !strings.Contains(se.String(), "--reverify") {
+		t.Fatalf("exit %d, want %d naming both flags: %s%s", code, ExitUsage, so.String(), se.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran-marker")); !os.IsNotExist(err) {
+		t.Fatalf("test.full ran on a refused call: %v", err)
 	}
 }

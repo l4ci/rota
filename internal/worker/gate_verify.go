@@ -9,6 +9,7 @@ import (
 	"github.com/l4ci/rota/internal/proof"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -393,13 +394,14 @@ func (g *gateRun) changedFiles() ([]string, error) {
 // run again on the landed base, so the gate never claims a verify it did not
 // do. Under test.fullWhere ci a mismatch is base-moved, and test.e2e runs here
 // on the landed tree.
-func (runner gateRun) stepVerify(result landing.GateResult, target GateTarget, forged gateForgeResult, remote bool, refs gateRefsResult, verified string, verification gateVerification, landed string) (struct{}, landing.GateResult, bool, error) {
+func (runner gateRun) stepVerify(result landing.GateResult, target GateTarget, forged gateForgeResult, remote bool, refs gateRefsResult, verified string, verification gateVerification, landed string, tierCfg *GateConfig) (struct{}, landing.GateResult, bool, error) {
 	g := runner.operation(result, target, forged)
 	g.remote = remote
 	g.headRef, g.baseRef, g.verified = refs.head, refs.base, refs.localHead
 	g.verified = verified
 	g.verifiedTree, g.ciRun = verification.tree, verification.ciRun
 	g.landed = landed
+	g.tierCfg = tierCfg
 	finish := func(done bool, err error) (struct{}, landing.GateResult, bool, error) {
 		return struct{}{}, *g.res, done, err
 	}
@@ -425,10 +427,29 @@ func (runner gateRun) stepVerify(result landing.GateResult, target GateTarget, f
 	if tree := g.landedTree(); tree != g.verifiedTree {
 		res.Notes = append(res.Notes, fmt.Sprintf("VERIFY-AGAIN %s — the landed tree %s differs from the verified scratch merge %s (%s moved before the merge); verifying the landed %s", o.Slot, strutil.ShortSHA(tree), strutil.ShortSHA(g.verifiedTree), o.Base, o.Base))
 		res.Verified, res.Excluded, res.VerifySkipped = nil, nil, false
+		g.verifiedTree, _ = g.git(g.root, "rev-parse", "HEAD^{tree}")
+		g.tierCfg = nil
+		res.Skipped = nil
 		// The landed base holds other merges, so the cheap tier's premise (only
 		// this change's files changed) no longer holds: verify it in full.
 		if done, err := g.verifyTiers(g.in.cfg, tierFull, g.root, true); done || err != nil {
 			return finish(true, err)
+		}
+	}
+	// Every configured full command must have actually passed; an e2e-only
+	// answer cannot stand in for an empty or skipped full verify.
+	fullVerified := len(g.in.cfg.Full) > 0
+	for _, cmd := range g.in.cfg.Full {
+		fullVerified = fullVerified && slices.Contains(res.Verified, cmd)
+	}
+	// Only the exact landed tree, verified locally with test.full, is reusable.
+	if g.tierCfg == nil && fullVerified && !res.VerifySkipped && len(res.Skipped) == 0 && len(res.Excluded) == 0 && len(res.Flaky) == 0 {
+		rec := VerifiedBase{Base: o.Base, Commit: g.landed, Tree: g.landedTree(), By: VerifiedByGate, Target: o.Slot, At: g.e.Now().UTC().Format(time.RFC3339), Commands: g.in.cfg.Full}
+		headTree, _ := g.git(g.root, "rev-parse", "HEAD^{tree}")
+		if rec.Tree != "" && rec.Tree == g.verifiedTree && rec.Tree == headTree {
+			if err := RecordVerifiedBase(g.ctx, g.e.Git, g.root, rec); err != nil {
+				res.Notes = append(res.Notes, verifiedBaseNotSaved(err))
+			}
 		}
 	}
 	res.Verdict = landing.GatePass

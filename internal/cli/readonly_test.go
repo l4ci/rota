@@ -31,14 +31,25 @@ func readOnlyPaths(cmds []*Command, prefix string, out map[string]bool) {
 // the tree and the tree against the contract, so a renamed verb fails here
 // instead of silently losing its exit-1 demotion.
 func TestReadOnlySetMatchesContract(t *testing.T) {
-	// The contract covers these verbs in two group files: version/config/repo and backlog.
+	// Cover version/config/repo and backlog, plus the new worker lookup.
 	var doc string
-	for _, f := range []string{"version-config-repo.md", "backlog.md"} {
+	for _, f := range []string{"version-config-repo.md", "backlog.md", "workers.md"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "contributing", "contract", f))
 		if err != nil {
 			t.Fatal(err)
 		}
-		doc += "\n" + string(raw)
+		if f == "workers.md" {
+			// Only verified joins this contract check; legacy worker verbs
+			// retain their existing dispatcher policies.
+			entries := strings.Split(string(raw), "### rota ")
+			for _, block := range entries[1:] {
+				if strings.HasPrefix(block, "worker verified\n") {
+					doc += "\n### rota " + block
+				}
+			}
+		} else {
+			doc += "\n" + string(raw)
+		}
 	}
 	entry := regexp.MustCompile(`(?m)^### rota ([a-z -]+)\n(?:.*\n)*?data: (.*)$`)
 	want := map[string]bool{}

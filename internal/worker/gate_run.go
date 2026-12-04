@@ -128,7 +128,7 @@ func (g gateRun) runGate(target GateTarget, result landing.GateResult) (landing.
 		return g.stepMerge(result, followed.Value.target, forged.Value, remote.Value, refs.Value, matched.Value)
 	})
 	confirmed := runGateStage(merged, func(result landing.GateResult) (struct{}, landing.GateResult, bool, error) {
-		return g.stepVerify(result, followed.Value.target, forged.Value, remote.Value, refs.Value, matched.Value, verified.Value, merged.Value)
+		return g.stepVerify(result, followed.Value.target, forged.Value, remote.Value, refs.Value, matched.Value, verified.Value, merged.Value, tier.Value)
 	})
 	return gapsFirst(confirmed.Result, confirmed.Err)
 }
