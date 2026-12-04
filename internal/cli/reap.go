@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -168,7 +169,7 @@ func (d *Deps) reapInput(ctx context.Context, root string, roster []string) (rea
 		warns = append(warns, fmt.Sprintf("round ledger unreadable (%v): adopted branches will not be offered for deletion", err))
 	}
 	in := reap.Input{Root: root, Base: env.Base, Git: env.Git, Report: rep, Host: ops, Lease: env, Adopted: adopted, Roster: roster,
-		ProcessUses: d.ProcessUses, SystemTemp: d.TempDir()}
+		ProcessUses: d.ProcessUses, CheapProcessUses: procFS(), SystemTemp: d.TempDir()}
 	in.Refresh = func(ctx context.Context) (*round.Report, error) { return env.Status(ctx, root) }
 	if set, err := skills.Embedded(); err == nil {
 		in.SkillCache = skills.CacheDir(d.Getenv)
@@ -224,4 +225,12 @@ func parseReapKinds(s string) ([]string, error) {
 		out = append(out, k)
 	}
 	return out, nil
+}
+
+// procFS reports whether the process table is read from /proc, a read cheap
+// enough to repeat before each removal (pidlive.ReadPathUses falls back to
+// lsof otherwise).
+func procFS() bool {
+	_, err := os.Stat("/proc")
+	return err == nil
 }
