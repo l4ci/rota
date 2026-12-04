@@ -106,10 +106,9 @@ func initVerb(fs *flag.FlagSet) RunFunc {
 	}
 }
 
-// runInit is `rota init` on the working directory: seed, fill and stamp the
-// config, run the managed blocks. `rota setup` runs it too, so whatever init
-// gains (the project registry, #24) reaches both. seedSlots is `rota init`
-// only: setup asks before it writes the global config, so it never seeds.
+// runInit is `rota init` on the working directory: seed, then finishInit.
+// `rota setup` runs it too. seedSlots is `rota init` only: setup asks before
+// it writes the global config, so it never seeds.
 func runInit(c *Ctx, noBlocks, seedSlots bool) (Result, error) {
 	dir, err := initDir(c)
 	if err != nil {
@@ -119,23 +118,53 @@ func runInit(c *Ctx, noBlocks, seedSlots bool) (Result, error) {
 	if err != nil {
 		return Result{}, initErr(err)
 	}
-	var warnings []string
-	changed := res.Changed()
 	data := jsonx.Obj("root", dir, "created", jsonx.Strings(res.Created))
 	var lines []string
 	for _, p := range res.Created {
 		lines = append(lines, "created: "+p)
 	}
+	return finishInit(c, dir, initFinish{data: data, lines: lines, changed: res.Changed(), noBlocks: noBlocks, seedSlots: seedSlots})
+}
+
+// initFinish is what a seeding verb hands to finishInit.
+type initFinish struct {
+	data                *jsonx.Object
+	lines               []string
+	changed             bool // the seeding changed something
+	noBlocks, seedSlots bool
+	// afterConfig, when set, runs between the config step and the blocks; it
+	// reports its own line ("" for none), which also marks a change.
+	afterConfig func() (line string, err error)
+}
+
+// finishInit is everything after the seeding, shared by `rota init`, `rota
+// setup` and `rota init umbrella`, so whatever init gains (the project
+// registry, #24) reaches all three (#4684): fill and stamp the config, seed
+// test.slots, run the managed blocks, write the agent files, register the
+// project and report.
+func finishInit(c *Ctx, dir string, f initFinish) (Result, error) {
+	data, lines, changed, noBlocks := f.data, f.lines, f.changed, f.noBlocks
+	var warnings []string
 	cfg, err := initConfig(c, dir)
 	if err != nil {
 		return Result{}, err
 	}
 	warnings = append(warnings, cfg.warnings...)
-	if seedSlots {
+	if f.seedSlots {
 		cfg.slotsSeeded = seedTestSlots(c, dir)
 	}
 	changed = changed || cfg.changed()
 	cfg.report(data, &lines)
+	if f.afterConfig != nil {
+		line, err := f.afterConfig()
+		if err != nil {
+			return Result{}, err
+		}
+		if line != "" {
+			changed = true
+			lines = append(lines, line)
+		}
+	}
 	if !noBlocks {
 		b := initproj.Blocks(dir, func() (bool, error) { return initMilestoneIndex(c) })
 		changed = changed || b.Changed()
