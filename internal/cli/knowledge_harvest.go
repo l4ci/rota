@@ -206,6 +206,10 @@ func (b *markBatch) markIssue(be backlog.Backend, here []harvestRow, ids []strin
 		}
 		b.found[r.comment.ID] = true
 		if r.done {
+			if markAll {
+				// --mark-all covers only what the plain listing shows.
+				continue
+			}
 			b.already = append(b.already, r.comment.ID)
 			b.alreadyIssue = r.issue
 			continue
@@ -269,6 +273,7 @@ func (b *markBatch) result(ids []string) (Result, error) {
 	data := jsonx.Obj("changed", len(b.marked) > 0, "marked", marked, "alreadyHarvested", already, "unknown", missing)
 	if len(missingIDs) > 0 {
 		e := Resolution("no learning comment %s on an issue merged in this round", strings.Join(missingIDs, ", "))
+		e.KeepData = true
 		return Result{Data: data, Text: strings.Join(lines, "\n")}, e
 	}
 	text := strings.Join(lines, "\n")
