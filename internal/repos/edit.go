@@ -156,7 +156,7 @@ func edit(root string, replaceCorrupt bool, fn func([]any) ([]any, error)) error
 		reg, ok := v.(*jsonx.Object)
 		if !ok {
 			if !replaceCorrupt {
-				return nil, fmt.Errorf("%s is not a valid JSON object", path)
+				return nil, fsio.Unreadable(fmt.Errorf("%s is not a valid JSON object", path))
 			}
 			reg = jsonx.NewObject()
 		}

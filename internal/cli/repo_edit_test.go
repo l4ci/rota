@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/bugreport"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 )
 
@@ -102,5 +105,49 @@ func TestRepoRmWarnsOnReferences(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "B01") || !strings.Contains(stderr, "active stream") {
 		t.Fatalf("warnings missing: %s", stderr)
+	}
+}
+
+func TestRepoEditsRejectCorruptRegistry(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"malformed", "nope\n"},
+		{"null", "null\n"},
+		{"array", "[]\n"},
+		{"scalar", `"text"` + "\n"},
+	} {
+		for _, verb := range []string{"add", "rm"} {
+			t.Run(tc.name+"/"+verb, func(t *testing.T) {
+				body := tc.body
+				root := editProject(t, "web")
+				gittest.Init(t, root, "main")
+				path := filepath.Join(root, ".rota", "repos.json")
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				code, env, stderr := rotaRunWith(t, recordingDeps(), "--json", "-C", root, "repo", verb, "web")
+				unchanged := registryOf(t, root) == body
+				records, err := bugreport.Load(context.Background(), git.Exec, root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Logf("exit=%d unchanged=%t mistakeRecords=%d", code, unchanged, len(records))
+				if code != ExitUnavailable {
+					t.Errorf("exit %d, want %d: %v %s", code, ExitUnavailable, env, stderr)
+				}
+				message, _ := get(env, "error", "message").(string)
+				if !strings.Contains(message, path) || !strings.Contains(message, "fix or remove it") {
+					t.Errorf("missing registry recovery message: %q", message)
+				}
+				if hint, _ := get(env, "error", "hint").(string); hint != "" || strings.Contains(stderr, "bug in rota") {
+					t.Errorf("unexpected bug hint: %q %s", hint, stderr)
+				}
+				if !unchanged {
+					t.Error("corrupt registry was changed")
+				}
+				if len(records) != 0 {
+					t.Errorf("recorded rota mistakes: %+v", records)
+				}
+			})
+		}
 	}
 }
