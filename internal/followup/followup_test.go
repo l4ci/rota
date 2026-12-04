@@ -1,11 +1,13 @@
 package followup
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/backlog/trackertest"
@@ -192,55 +194,105 @@ func TestFileFollowUpsConcurrent(t *testing.T) {
 	}
 }
 
-// commentingBackend posts one comment on an item right after a caller read its
-// detail, which is where a concurrent worker's comment can land.
-type commentingBackend struct {
-	*backlog.File
-	t     *testing.T
-	reads int
-	at    int
-}
-
-func (c *commentingBackend) Detail(ref string) (string, bool, error) {
-	text, ok, err := c.File.Detail(ref)
-	if c.reads++; c.reads == c.at {
-		if _, cerr := c.File.AddComment(ref, "finding", "from the worker"); cerr != nil {
-			c.t.Error(cerr)
+// fileFollowUpRoot is a project with an empty file backlog.
+func fileFollowUpRoot(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".rota"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for f, c := range map[string]string{"BACKLOG.md": "# TODO\n\n## Tasks\n\n## Completed\n", "counters.json": "{}\n"} {
+		if err := os.WriteFile(filepath.Join(dir, ".rota", f), []byte(c), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
+	return dir
+}
+
+// commentingBackend posts a comment while a detail rewrite is in flight, as a
+// concurrent worker would.
+type commentingBackend struct {
+	*backlog.File
+	done chan error
+}
+
+func (c commentingBackend) UpdateDetail(ref string, fn func(string) (string, error)) error {
+	return c.File.UpdateDetail(ref, func(old string) (string, error) {
+		go func() {
+			_, err := c.File.AddComment(ref, "finding", "from the worker")
+			c.done <- err
+		}()
+		select { // time for an unlocked comment to land and be overwritten
+		case err := <-c.done:
+			c.done <- err
+		case <-time.After(300 * time.Millisecond):
+		}
+		return fn(old)
+	})
+}
+
+// A comment written during a follow-up append survives it, and so does the append.
+func TestFileFollowUpsKeepsAConcurrentComment(t *testing.T) {
+	dir := fileFollowUpRoot(t)
+	file := &backlog.File{Root: dir}
+	id, _, err := FileFollowUps(file, dir, minors("one"), "#77", "review-quality", "FAIL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	be := commentingBackend{File: file, done: make(chan error, 1)}
+	if _, added, err := FileFollowUps(be, dir, minors("two"), "#77", "review-quality", "FAIL"); err != nil || added != 1 {
+		t.Fatalf("append: %d %v", added, err)
+	}
+	if err := <-be.done; err != nil {
+		t.Fatal(err)
+	}
+	text, _, _ := file.Detail(id)
+	for _, want := range []string{"### two", "from the worker"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("item lacks %q:\n%s", want, text)
+		}
+	}
+}
+
+// vanishingBackend loses the item between the listing and the append.
+type vanishingBackend struct {
+	*backlog.Issues
+	tr *trackertest.Fake
+}
+
+func (v vanishingBackend) Detail(ref string) (string, bool, error) {
+	text, ok, err := v.Issues.Detail(ref)
+	v.tr.Issues = nil
 	return text, ok, err
 }
 
-// A comment written around a follow-up append survives it, and so does the append,
-// whichever of the append's reads it lands after.
-func TestFileFollowUpsKeepsAConcurrentComment(t *testing.T) {
-	for _, at := range []int{1, 2} {
-		dir := t.TempDir()
-		if err := os.MkdirAll(filepath.Join(dir, ".rota"), 0o755); err != nil {
+// Only a missing detail file reads as a missing Acceptance section; any other
+// not-found keeps its own message.
+func TestFileFollowUpsAppendNotFound(t *testing.T) {
+	t.Run("item gone from the tracker", func(t *testing.T) {
+		be, tr := followUpIssues()
+		root := t.TempDir()
+		if _, _, err := FileFollowUps(be, root, minors("one"), "#77", "review-quality", "FAIL"); err != nil {
 			t.Fatal(err)
 		}
-		for f, c := range map[string]string{"BACKLOG.md": "# TODO\n\n## Tasks\n\n## Completed\n", "counters.json": "{}\n"} {
-			if err := os.WriteFile(filepath.Join(dir, ".rota", f), []byte(c), 0o644); err != nil {
-				t.Fatal(err)
-			}
+		_, _, err := FileFollowUps(vanishingBackend{be, tr}, root, minors("two"), "#77", "review-quality", "FAIL")
+		if !errors.Is(err, backlog.ErrNotFound) || strings.Contains(err.Error(), "## Acceptance") {
+			t.Errorf("err = %v, want the tracker's not-found", err)
 		}
-		file := &backlog.File{Root: dir}
-		id, _, err := FileFollowUps(file, dir, minors("one"), "#77", "review-quality", "FAIL")
+	})
+	t.Run("no detail file", func(t *testing.T) {
+		dir := fileFollowUpRoot(t)
+		be := &backlog.File{Root: dir}
+		id, _, err := FileFollowUps(be, dir, minors("one"), "#77", "review-quality", "FAIL")
 		if err != nil {
 			t.Fatal(err)
 		}
-		be := &commentingBackend{File: file, t: t, at: at}
-		if _, added, err := FileFollowUps(be, dir, minors("two"), "#77", "review-quality", "FAIL"); err != nil || added != 1 {
-			t.Fatalf("append: %d %v", added, err)
+		if err := os.Remove(backlog.DetailPath(dir, id)); err != nil {
+			t.Fatal(err)
 		}
-		if be.reads < at {
-			continue // the append reads under the lock, not through Detail
+		_, _, err = FileFollowUps(be, dir, minors("two"), "#77", "review-quality", "FAIL")
+		if err == nil || !strings.Contains(err.Error(), "## Acceptance") {
+			t.Errorf("err = %v, want the no-section error", err)
 		}
-		text, _, _ := file.Detail(id)
-		for _, want := range []string{"### two", "from the worker"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("comment after read %d: item lacks %q:\n%s", at, want, text)
-			}
-		}
-	}
+	})
 }

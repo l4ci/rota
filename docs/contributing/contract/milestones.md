@@ -52,7 +52,7 @@ exit: 2 when <id> is malformed, --body-file is missing or the body file is unrea
 old: hv-vision-put <id> --body-file <path|->
 shim: `changed` compares `hv-vision-show <id>` before and after.
 note: file mode: after writing, it regenerates the `## Items` section (a body without one gets it back).
-note: both modes read the body's id the same way: the first `id:` line inside the frontmatter, up to the first blank, so `id: M03 # note` names M03 and a quoted id names nothing.
+note: both modes read the body's id the same way: the first whitespace-delimited token of the first `id:` line in the frontmatter, so `id: M03 # note` names M03. Quotes are part of the token, so `id: "M03"` is refused.
 note: there is no `milestone rm`, because milestones end as `archived` via `milestone status`.
 note: in issue mode the label stays authoritative for status, so a body whose `status:` differs from the label is accepted.
 

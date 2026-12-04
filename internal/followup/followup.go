@@ -221,7 +221,7 @@ func fileFollowUps(be Backend, fs []followUp, pr string) (id string, added int, 
 			}
 			return merged, nil
 		})
-		if errors.Is(err, backlog.ErrNotFound) { // no detail text, so no section either
+		if errors.Is(err, backlog.ErrNoDetail) { // no detail text, so no section either
 			err = noSection
 		}
 		if err != nil {

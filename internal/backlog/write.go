@@ -673,6 +673,10 @@ func findDoneIn(text, id string) (start, end int, d Done, ok bool) {
 	return 0, 0, Done{}, false
 }
 
+// ErrNoDetail is UpdateDetail on a file item that has no detail file. It is
+// also an ErrNotFound.
+var ErrNoDetail = fmt.Errorf("no detail file: %w", ErrNotFound)
+
 // DetailWriter rewrites an open item's detail text: the detail file of the
 // file backend, the issue body above the fields block of a tracker. fn gets the
 // stored text and returns the new one; an fn error aborts without a write.
@@ -689,7 +693,7 @@ func (f *File) UpdateDetail(ref string, fn func(old string) (string, error)) err
 		return err
 	}
 	if !ok {
-		return errf(ErrNotFound, "[%s] has no detail file to rewrite", ref)
+		return errf(ErrNoDetail, "[%s] has no detail file to rewrite", ref)
 	}
 	r, _ := utf8.DecodeRuneInString(ref)
 	t, _ := TypeByLetter(strings.ToUpper(string(r)))
