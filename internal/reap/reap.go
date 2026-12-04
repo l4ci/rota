@@ -183,7 +183,7 @@ type Result struct {
 
 // checkout is one entry of `git worktree list`.
 type checkout struct {
-	path, branch         string
+	path, branch, head   string
 	prunable             string // git's reason, when isPrunable
 	isPrunable, isLocked bool
 }
@@ -378,7 +378,7 @@ func newState(ctx context.Context, in Input) (*state, error) {
 		return nil, &exitcode.Error{Exit: exitcode.ExitUnavailable, Message: "git worktree list failed: " + strings.TrimSpace(errOut)}
 	}
 	for _, w := range git.ParseWorktrees(out) {
-		c := checkout{path: filepath.Clean(w.Path), branch: w.Branch, isLocked: w.Locked, isPrunable: w.Prunable, prunable: w.PrunableReason}
+		c := checkout{path: filepath.Clean(w.Path), branch: w.Branch, head: w.Head, isLocked: w.Locked, isPrunable: w.Prunable, prunable: w.PrunableReason}
 		s.checkouts = append(s.checkouts, c)
 		if c.branch != "" {
 			s.checkedOut[c.branch] = true
@@ -465,11 +465,15 @@ func (s *state) checkoutAt(path string) *checkout {
 }
 
 // heldWorktree reads current work-retention facts for discovery and removal.
-// A prunable checkout has no working directory to inspect; preserve Git's
-// existing cleanup behavior for that case.
+// A prunable checkout has no working directory to inspect. On a branch the
+// branch keeps its commits; detached, the HEAD git still reports may be their
+// only reference, so it must be proven merged.
 func (s *state) heldWorktree(ctx context.Context, c *checkout) string {
 	if c.isPrunable {
-		return ""
+		if c.branch != "" {
+			return ""
+		}
+		return s.heldUnmerged(ctx, s.root, c.head)
 	}
 	if st, code, err := s.git(ctx, c.path, "status", "--porcelain"); err != nil || code != 0 {
 		return "git status failed"

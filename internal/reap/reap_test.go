@@ -328,6 +328,78 @@ func TestPrunableWorktreeIsACandidate(t *testing.T) {
 	}
 }
 
+func TestPrunableDetachedWorktreeIsJudgedByHead(t *testing.T) {
+	const gone = "prunable gitdir file points to non-existent location"
+	const ancestry = "merge-base --is-ancestor abc main"
+	for _, tc := range []struct {
+		name     string
+		branch   string
+		ancestry gitResp
+		wantHeld string
+	}{
+		{name: "unmerged head", ancestry: gitResp{code: 1}, wantHeld: "not on main"},
+		{name: "merged head", ancestry: gitResp{}},
+		{name: "unprovable head", ancestry: gitResp{code: 128, err: "fatal: bad object"}, wantHeld: "cannot prove"},
+		{name: "on a branch", branch: "kit/1-a", ancestry: gitResp{code: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			extra := gone
+			if tc.branch == "" {
+				extra = "detached\n" + gone
+			}
+			g := repo([]wt{{"gone", tc.branch, extra}}, nil)
+			g.resp[ancestry] = tc.ancestry
+			g.resp["worktree remove /r/.worktrees/gone"] = gitResp{}
+			in := input(g, nil, []host.Agent{}, nil)
+			res := find(t, in, KindWorktree)
+			if len(res.Candidates) != 1 {
+				t.Fatalf("candidates = %+v", res.Candidates)
+			}
+			c := res.Candidates[0]
+			if tc.wantHeld == "" {
+				if c.Held != "" {
+					t.Fatalf("held = %q", c.Held)
+				}
+				if out := Apply(bg, in, res.Candidates); !reflect.DeepEqual(out.Reaped, []string{"worktree:gone"}) || len(out.Failed) != 0 {
+					t.Fatalf("apply = %+v", out)
+				}
+				return
+			}
+			if !strings.Contains(c.Held, tc.wantHeld) {
+				t.Fatalf("held = %q, want %q", c.Held, tc.wantHeld)
+			}
+			// Apply must re-prove, not trust a candidate that claims to be free.
+			c.Held = ""
+			if out := Apply(bg, in, []Candidate{c}); len(out.Reaped) != 0 || len(out.Failed) != 1 || g.ran("worktree remove") {
+				t.Fatalf("apply = %+v, calls %v", out, g.calls)
+			}
+		})
+	}
+}
+
+func TestPrunableDetachedWorktreeKeepsItsOnlyCommit(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	project := gittest.NewRepo(t, "main")
+	path := filepath.Join(project, ".worktrees", "old")
+	gittest.Run(t, project, "worktree", "add", "--detach", path, "main")
+	gittest.Commit(t, path, "unretained", "seed", "new work\n")
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	in := Input{Root: project, Base: "main", Git: git.Exec, Report: &round.Report{}}
+	res := find(t, in, KindWorktree)
+	if len(res.Candidates) != 1 || !strings.Contains(res.Candidates[0].Held, "1 commit(s) not on main") {
+		t.Fatalf("candidates = %+v", res.Candidates)
+	}
+	if out := Apply(bg, in, res.Candidates); len(out.Reaped) != 0 {
+		t.Fatalf("apply = %+v", out)
+	}
+	if out := gittest.Run(t, project, "worktree", "list", "--porcelain"); !strings.Contains(out, path) {
+		t.Fatalf("checkout record is gone:\n%s", out)
+	}
+}
+
 func TestPrunableOnlyApplyKeepsRestoredCheckout(t *testing.T) {
 	g := repo([]wt{{"gone", "kit/1-a", "prunable gone"}}, nil, "HEAD")
 	in := input(g, nil, []host.Agent{}, nil)
