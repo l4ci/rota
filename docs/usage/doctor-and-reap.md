@@ -109,7 +109,9 @@ still reads the registry, round status and worktree list to establish ownership 
 Before removing a worktree, reap checks ownership and work retention again. A checkout that
 gained unmerged commits since discovery stays, including a detached checkout. If Git cannot
 prove its current HEAD is reachable from the base or `origin/<base>`, removal fails and the
-checkout stays. Prunable checkouts keep Git's cleanup behavior; dirty and locked checkouts
+checkout stays. A prunable checkout has no directory left to inspect. On a branch it stays
+removable, because the branch keeps the commits. Detached, the HEAD Git still lists for it
+must be proven reachable the same way, or the checkout is held. Dirty and locked checkouts
 remain protected.
 
 Before closing a tab, reap refreshes the live set and checks that the host is still readable.
