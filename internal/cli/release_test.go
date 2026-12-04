@@ -465,6 +465,83 @@ func TestReleaseNotesParity(t *testing.T) {
 	}
 }
 
+func TestReleaseNotesUnbucketedMajority(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		subjects []string
+		other    int
+	}{
+		{"majority", []string{"Add login", "Add search", "fix: crash"}, 2},
+		{"all Other", []string{"Add login", "Add search", "Fix crash"}, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := newRepo(t, t.TempDir(), "r", "main")
+			write(t, filepath.Join(dir, ".rota", "config.json"), `{}`)
+			gittest.Run(t, dir, "tag", "base")
+			for _, subject := range tc.subjects {
+				releaseCommit(t, dir, subject, "")
+			}
+			args := []string{"release", "notes", "--from", "commits", "--since", "base"}
+			o := trRun(t, dir, "", append(args, "--json")...)
+			d := releaseData(t, o)
+			t.Logf("Other/total=%d/3: unbucketed=%v, other=%v, total=%v, hint=%t", tc.other, d["unbucketed"], d["other"], d["total"], strings.Contains(o.stderr, "--from issues"))
+			if o.code != 0 || d["unbucketed"] != true || d["other"] != float64(tc.other) || d["total"] != float64(3) {
+				t.Errorf("majority: exit %d data %v", o.code, d)
+			}
+			text := trRun(t, dir, "", args...)
+			for _, output := range []trOut{o, text} {
+				if !strings.Contains(output.stderr, "conventional-commit prefixes") || !strings.Contains(output.stderr, "--from issues") || !strings.Contains(output.stderr, strconv.Itoa(tc.other)+" of 3") {
+					t.Errorf("missing bucketing hint: %q", output.stderr)
+				}
+			}
+			if text.stdout != d["markdown"] || strings.Contains(text.stdout, "--from issues") {
+				t.Errorf("hint leaked into release Markdown: %q", text.stdout)
+			}
+		})
+	}
+}
+
+func TestReleaseNotesBucketingBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		subjects []string
+		other    int
+		want     string
+	}{
+		{"empty", nil, 0, ""},
+		{"tests only", []string{"test: coverage"}, 0, ""},
+		{"half", []string{"Add search", "feat: login"}, 1, "### New\n\n- login (`HASH`)\n\n### Other\n\n- Add search (`HASH`)\n\n### Stats\n\n2 commits.\n"},
+		{"below half", []string{"Add search", "fix: crash", "fix: typo"}, 1, "### Fixed\n\n- typo (`HASH`)\n- crash (`HASH`)\n\n### Other\n\n- Add search (`HASH`)\n\n### Stats\n\n3 commits.\n"},
+		{"half with skipped test", []string{"Add search", "test: coverage"}, 1, "### Other\n\n- Add search (`HASH`)\n\n### Stats\n\n2 commits.\n"},
+		{"breaking also in Other", []string{"Change API", "fix: typo"}, 1, "### Breaking\n\n- Change API (`HASH`)\n\n### Fixed\n\n- typo (`HASH`)\n\n### Other\n\n- Change API (`HASH`)\n\n### Stats\n\n2 commits.\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := newRepo(t, t.TempDir(), "r", "main")
+			write(t, filepath.Join(dir, ".rota", "config.json"), `{}`)
+			gittest.Run(t, dir, "tag", "base")
+			for _, subject := range tc.subjects {
+				body := ""
+				if subject == "Change API" {
+					body = "BREAKING CHANGE: new API"
+				}
+				releaseCommit(t, dir, subject, body)
+			}
+			args := []string{"release", "notes", "--from", "commits", "--since", "base"}
+			o := trRun(t, dir, "", append(args, "--json")...)
+			d := releaseData(t, o)
+			t.Logf("Other/total=%d/%d: unbucketed=%v, other=%v, total=%v, hint=%t", tc.other, len(tc.subjects), d["unbucketed"], d["other"], d["total"], strings.Contains(o.stderr, "--from issues"))
+			if o.code != 0 || d["unbucketed"] != false || d["other"] != float64(tc.other) || d["total"] != float64(len(tc.subjects)) {
+				t.Errorf("boundary: exit %d data %v", o.code, d)
+			}
+			md, _ := d["markdown"].(string)
+			text := trRun(t, dir, "", args...)
+			if releaseMaskHashes(md) != tc.want || text.stdout != md || text.stderr != "" || o.stderr != "" {
+				t.Errorf("boundary output: json=%+v text=%+v", o, text)
+			}
+		})
+	}
+}
+
 func TestReleaseNotesEmptyAndErrors(t *testing.T) {
 	dir := newRepo(t, t.TempDir(), "r", "main")
 	write(t, filepath.Join(dir, ".rota", "config.json"), `{}`)

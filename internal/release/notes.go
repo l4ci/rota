@@ -32,13 +32,21 @@ var prefixRules = []prefixRule{
 
 var breakingRe = regexp.MustCompile(`(?i)BREAKING CHANGE:`)
 
-// CommitNotes is hv-release-changelog-from-commits: it buckets the commits
-// of a `git log --pretty=LogFormat` dump by Conventional Commits prefix and
-// returns what the helper printed (empty when nothing is worth listing),
-// with `## X` headings as the old helper wrote them.
-func CommitNotes(raw string) string {
+// CommitNotesResult includes the draft and its bucketing coverage. Total counts
+// all valid commits, including test commits omitted from the draft.
+type CommitNotesResult struct {
+	Markdown   string
+	Other      int
+	Total      int
+	Unbucketed bool
+}
+
+// CommitNotes buckets a `git log --pretty=LogFormat` dump by Conventional
+// Commits prefix. Markdown is empty when nothing is worth listing, and uses
+// `## X` headings as the old helper did.
+func CommitNotes(raw string) CommitNotesResult {
 	buckets := map[string][]string{}
-	count := 0
+	var result CommitNotesResult
 	for _, rec := range strings.Split(raw, "\x1e") {
 		rec = pystr.Strip(rec)
 		if rec == "" {
@@ -56,7 +64,7 @@ func CommitNotes(raw string) string {
 		if hash == "" || subject == "" {
 			continue
 		}
-		count++
+		result.Total++
 		short := strutil.ShortSHA(hash)
 		bucket, desc, scope, skipped := "Other", subject, "", false
 		for _, r := range prefixRules {
@@ -83,10 +91,14 @@ func CommitNotes(raw string) string {
 			line = fmt.Sprintf("- %s (%s) (`%s`)", desc, scope, short)
 		}
 		buckets[bucket] = append(buckets[bucket], line)
+		if bucket == "Other" {
+			result.Other++
+		}
 		if breakingRe.MatchString(body) || breakingRe.MatchString(subject) {
 			buckets["Breaking"] = append(buckets["Breaking"], line)
 		}
 	}
+	result.Unbucketed = result.Other > result.Total/2
 	var parts []string
 	for _, b := range bucketOrder {
 		if len(buckets[b]) > 0 {
@@ -94,9 +106,10 @@ func CommitNotes(raw string) string {
 		}
 	}
 	if len(parts) == 0 {
-		return ""
+		return result
 	}
-	return strings.Join(parts, "\n\n") + "\n" + fmt.Sprintf("\n## Stats\n\n%d commits.\n", count)
+	result.Markdown = strings.Join(parts, "\n\n") + "\n" + fmt.Sprintf("\n## Stats\n\n%d commits.\n", result.Total)
+	return result
 }
 
 var h2Re = regexp.MustCompile(`(?m)^## `)
