@@ -51,69 +51,45 @@ func Uncertain(src Items, id string) (itemID, typ string, reasons []string, err 
 	return it.ID, it.Type, uncertainReasons(it.Line, it.Detail, it.HasDetail), nil
 }
 
-// FileItems reads open items through be, the file backlog's Backend. openSections is
-// the "Bugs|Features|Tasks" list that limits which open sections an item may
-// live in; "" is that default.
-func FileItems(be backlog.Backend, openSections string) Items { return fileItems{be, openSections} }
+// NewItems reads open items from a backlog backend; open yields it, on the
+// first lookup, for the item asked about.
+func NewItems(open func() (backlog.Backend, error)) Items { return items{open} }
 
-type fileItems struct {
-	be           backlog.Backend
-	openSections string
-}
-
-func (s fileItems) Open(id string) (OpenItem, error) {
-	rows, err := s.be.Rows()
-	if err != nil {
-		if errors.Is(err, backlog.ErrNotFound) {
-			return OpenItem{}, exitcode.Errf(exitcode.ExitResolution, ".rota/BACKLOG.md not found")
-		}
-		return OpenItem{}, err
-	}
-	// The sections list (ROTA_OPEN_SECTIONS, as the retired type registry exported it) limits
-	// which open sections the item may live in.
-	active := map[string]bool{}
-	sections := s.openSections
-	if sections == "" {
-		sections = "Bugs|Features|Tasks"
-	}
-	for _, name := range strings.Split(sections, "|") {
-		if name = strings.TrimSpace(name); name != "" {
-			active[name] = true
-		}
-	}
-	for _, r := range rows {
-		if r.ID != id || !active[r.Section] {
-			continue
-		}
-		it := OpenItem{ID: id, Type: r.Type, Line: r.Raw}
-		if !strings.EqualFold(r.Tag, "major") {
-			return it, nil
-		}
-		it.Major = true
-		if it.Detail, it.HasDetail, err = s.be.Detail(id); err != nil {
-			return OpenItem{}, err
-		}
-		return it, nil
-	}
-	return OpenItem{}, exitcode.Errf(exitcode.ExitResolution, "item %s not found in BACKLOG.md", id)
-}
-
-// NewIssueItems reads open items from the issue backend; open connects to it
-// on first use, resolving the item.
-func NewIssueItems(open func() (backlog.Backend, error)) Items { return issueItems{open} }
-
-type issueItems struct {
+type items struct {
 	open func() (backlog.Backend, error)
 }
 
-// Open takes the item's issue body (without the fields block) as the detail.
-// Only open items count, as only open bullets did.
-func (s issueItems) Open(id string) (OpenItem, error) {
+// sectioned is a backend whose open items live under particular headings, so
+// an item that is not closed can still be outside them (the file backlog).
+type sectioned interface {
+	Listed(ref string) (bool, error)
+}
+
+// Open takes the backend's detail (the detail file, or the issue body without
+// the fields block) for a Major item. Only open items count.
+func (s items) Open(id string) (OpenItem, error) {
 	be, err := s.open()
 	if err != nil {
 		return OpenItem{}, err
 	}
+	sec, bySection := backlog.Optional[sectioned](be)
+	missing := exitcode.Errf(exitcode.ExitResolution, "item %s not found in BACKLOG.md", id)
+	if bySection {
+		listed, err := sec.Listed(id)
+		if errors.Is(err, backlog.ErrNotFound) {
+			return OpenItem{}, exitcode.Errf(exitcode.ExitResolution, ".rota/BACKLOG.md not found")
+		}
+		if err != nil {
+			return OpenItem{}, err
+		}
+		if !listed {
+			return OpenItem{}, missing
+		}
+	}
 	it, err := be.Get(id)
+	if bySection && errors.Is(err, backlog.ErrNotFound) {
+		return OpenItem{}, missing // an indented bullet: listed, but no item
+	}
 	if err != nil {
 		return OpenItem{}, err
 	}
