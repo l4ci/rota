@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
 )
 
@@ -120,15 +121,15 @@ func ReadSettings(path string) (*jsonx.Object, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fsio.Unreadable(err)
 	}
 	v, err := jsonx.Decode(b)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fsio.Unreadable(fmt.Errorf("%s: %w", path, err))
 	}
 	o, ok := v.(*jsonx.Object)
 	if !ok {
-		return nil, fmt.Errorf("%s: not a JSON object", path)
+		return nil, fsio.Unreadable(fmt.Errorf("%s: not a JSON object", path))
 	}
 	return o, nil
 }

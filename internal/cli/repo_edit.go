@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
-	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/initproj"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/pystr"
@@ -31,12 +30,8 @@ func repoAdd(fs *flag.FlagSet) RunFunc {
 			return Result{}, Refused("%v", err)
 		case errors.Is(err, repos.ErrNotRepo), errors.Is(err, repos.ErrOutside):
 			return Result{}, Resolution("%v", err)
-		case errors.Is(err, fsio.ErrLockTimeout):
-			return Result{}, &Error{Exit: ExitRetry, Message: err.Error()}
-		case errors.Is(err, fsio.ErrUnreadable):
-			return Result{}, Unavailable("%v", err)
 		case err != nil:
-			return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+			return Result{}, err
 		}
 		if changed {
 			if _, err := initproj.Seed(root, r.Name, r.Rel); err != nil {
@@ -87,12 +82,8 @@ func repoRm(fs *flag.FlagSet) RunFunc {
 		switch {
 		case errors.Is(err, repos.ErrUnknown):
 			return Result{}, Resolution("%v", err)
-		case errors.Is(err, fsio.ErrLockTimeout):
-			return Result{}, &Error{Exit: ExitRetry, Message: err.Error()}
-		case errors.Is(err, fsio.ErrUnreadable):
-			return Result{}, Unavailable("%v", err)
 		case err != nil:
-			return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+			return Result{}, err
 		}
 		return Result{
 			Data: jsonx.Obj("name", r.Name, "path", r.Path, "changed", true,

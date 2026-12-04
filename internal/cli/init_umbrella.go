@@ -60,7 +60,7 @@ func initUmbrella(fs *flag.FlagSet) RunFunc {
 			if errors.Is(err, initproj.ErrNoCandidates) {
 				return Result{}, Resolution("%v", err)
 			}
-			return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+			return Result{}, err
 		}
 		for _, w := range res.Warnings {
 			c.Warn("%s", w)

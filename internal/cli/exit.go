@@ -95,6 +95,19 @@ func asError(err error) *Error {
 	return &Error{Exit: ExitInternal, Message: err.Error(), Hint: "this is a bug in rota; please report it"}
 }
 
+// unlessClassified is fallback, the class a verb gives its own failures, unless
+// err is one asError or interrupted classifies: an interrupt, a busy lock or an
+// unreadable user file. Those keep their chain.
+func (c *Ctx) unlessClassified(err, fallback error) error {
+	if errors.Is(err, context.Canceled) && c.Context().Err() != nil {
+		return err
+	}
+	if translateAs(err, exitmap.Options{Classes: exitmap.Lock | exitmap.Unreadable}) != nil {
+		return err
+	}
+	return fallback
+}
+
 // Signals is one invocation's signal state. Notify is os/signal's Notify, which
 // a test swaps to deliver a signal without signalling the real process group;
 // seen is set when a verb's signal context saw SIGINT or SIGTERM, so interrupted
