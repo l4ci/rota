@@ -544,6 +544,12 @@ The autopilot skips that refusal and continues to the next candidate.
   and `rota round transfer <ID> --to <agent>` to pick it up; it creates no branch, claim or binding.
   PRs matched only by `Closes #N` with a head outside the round-branch naming scheme keep the
   existing redo behavior. An accepted redo binds the slot and waits for its worker's own done.
+- **Orphaned PR.** A PR is left behind when its slot is reaped or its claim released, so no
+  slot or queued record holds the issue. `rota round transfer <ID> --to <slot>` adopts it, and so
+  does `rota round assign <ID> --agent <slot> --accept-open-pr`. The slot gets the PR, its branch
+  and the issue's claim, the old claim is released and the bounce count stays. A claim held by a
+  slot still in the round, or by the support machine, refuses. So do two such PRs for one issue
+  and a PR that also covers another issue (a bundle).
 - **Deferred follow-up.** A follow-up item filed by `rota verdict add --file-deferred` is
   `not ready: depends on PR #N` while its source PR is open. It turns ready when that PR merges
   or is closed without merging.
