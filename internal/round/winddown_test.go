@@ -522,3 +522,61 @@ func TestWindDownReportsStopWriteFailure(t *testing.T) {
 		t.Errorf("the stop write failure must be in the result: %v", res.StopErr)
 	}
 }
+
+func TestWindDownReusesGateVerifiedBase(t *testing.T) {
+	testWindDownGateVerifiedBase(t, false)
+}
+
+func TestWindDownReverifyOverridesGateVerifiedBase(t *testing.T) {
+	testWindDownGateVerifiedBase(t, true)
+}
+
+func testWindDownGateVerifiedBase(t *testing.T, reverify bool) {
+	t.Helper()
+	f := newAssignFixture(t)
+	if _, err := f.assign("12", "ben", nil); err != nil {
+		t.Fatal(err)
+	}
+	f.verifyWith(t, `["touch ran-marker"]`)
+
+	// A local gate exercises the real scratch verification and landing path.
+	cfgPath := filepath.Join(f.root, ".rota", "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"forge":{"provider":"local"},"test":{"full":["touch ran-marker"]}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(f.root, ".worktrees", "ben")
+	if err := os.WriteFile(filepath.Join(wt, "work.txt"), []byte("work"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, wt, "add", "work.txt")
+	gittest.Run(t, wt, "commit", "-qm", "work")
+	gr, err := f.ws.WithDefaults().Gate(bg, f.root, worker.GateOpts{Slot: "ben", Base: "main"})
+	if err != nil || gr.Verdict != "pass" {
+		t.Fatalf("gate: %+v %v", gr, err)
+	}
+	res, err := f.windDown(func(o *WindDownOpts) { o.Reverify = reverify })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reverify {
+		if _, err := os.Stat(filepath.Join(f.root, "ran-marker")); err != nil {
+			t.Fatalf("--reverify did not run test.full: %v", err)
+		}
+		if res.VerifyReused != nil {
+			t.Fatal("--reverify reused record")
+		}
+		return
+	}
+	if res.VerifyReused == nil {
+		t.Error("reuse metadata missing")
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "ran-marker")); !os.IsNotExist(err) {
+		t.Error("test.full ran on a verified base: ran-marker exists")
+	}
+	if !strings.Contains(strings.Join(res.Warnings, "\n"), "VERIFY-REUSED") {
+		t.Errorf("missing VERIFY-REUSED: %+v", res)
+	}
+	if !reflect.DeepEqual(res.Verified, []string{"touch ran-marker"}) || res.VerifySkipped {
+		t.Errorf("reuse must retain verification: %+v", res)
+	}
+}

@@ -54,6 +54,7 @@ func windDownSummary(root string, rnd int) (obj *jsonx.Object, text string, ok b
 }
 
 func roundWindDown(fs *flag.FlagSet) RunFunc {
+	reverify := fs.Bool("reverify", false, "run test.full even when the base was already verified")
 	noVerify := fs.Bool("no-verify", false, "skip the re-verify of the base")
 	prune := fs.Bool("prune", false, "also delete the worktree and branch of a released adopted slot")
 	return holderPIDFlag(fs, "orchestrator pid, when its ancestry cannot be read", func(c *Ctx, args []string) (Result, error) {
@@ -76,7 +77,7 @@ func roundWindDown(fs *flag.FlagSet) RunFunc {
 		}
 		env := roundEnv(c, ctx, root)
 		res, err := env.WindDown(ctx, root, board, round.WindDownOpts{
-			NoVerify: *noVerify, Prune: *prune, Settings: set,
+			NoVerify: *noVerify, Reverify: *reverify, Prune: *prune, Settings: set,
 		})
 		verifyRed := res.Verdict == round.VerdictVerifyFailed
 		stoppedLine := "autopilot\tstays stopped; fix the base, then run `rota round wind-down` again (plain `rota round watch` still works)"
@@ -105,6 +106,9 @@ func roundWindDown(fs *flag.FlagSet) RunFunc {
 		d.Set("slots", slotOutcomeList(res.Slots))
 		d.Set("verified", jsonx.Strings(res.Verified))
 		d.Set("verifySkipped", res.VerifySkipped)
+		if res.VerifyReused != nil {
+			d.Set("verifyReused", res.VerifyReused)
+		}
 		d.Set("drift", res.Drift)
 		if res.Lease != nil {
 			d.Set("lease", leaseData(*res.Lease, roundlease.Live))
