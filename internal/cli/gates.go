@@ -96,12 +96,18 @@ func (p *preflight) corruptConfig() (Result, error) {
 	if !ok {
 		return Result{}, nil
 	}
+	return Result{}, checkProjectLayers(root)
+}
+
+// checkProjectLayers refuses a project or local config that config.CheckLayer
+// refuses.
+func checkProjectLayers(root string) error {
 	for _, layer := range []config.Layer{config.LayerProject, config.LayerLocal} {
 		if err := config.CheckLayer(root, layer); err != nil {
-			return Result{}, configFail(err, exitmap.ConfigInternal)
+			return configFail(err, exitmap.ConfigInternal)
 		}
 	}
-	return Result{}, nil
+	return nil
 }
 
 // project is the project root, false outside one: a gate with nothing to

@@ -137,10 +137,8 @@ func configShow(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		for _, layer := range []config.Layer{config.LayerProject, config.LayerLocal} {
-			if err := config.CheckLayer(root, layer); err != nil {
-				return Result{}, configFail(err, exitmap.ConfigInternal)
-			}
+		if err := checkProjectLayers(root); err != nil {
+			return Result{}, err
 		}
 		entries, err := config.Show(c.deps().projectsEnv(), root, key, len(args) == 1)
 		if err != nil {

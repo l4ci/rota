@@ -53,6 +53,9 @@ func configEdit(fs *flag.FlagSet) RunFunc {
 			if res, err := supportRefusal(c, root, "rota config edit"); err != nil {
 				return res, err
 			}
+			if err := checkProjectLayers(root); err != nil {
+				return Result{}, err
+			}
 			store = rootStore{root, c.deps().projectsEnv()}
 		}
 		rows, err := store.Rows()

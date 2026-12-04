@@ -281,22 +281,24 @@ func updateLayer(path string, def any, mutate func(any) (any, error)) error {
 // Every error names the file. A reader that would otherwise skip the layer and
 // carry on with defaults calls it first.
 func CheckLayer(root string, layer Layer) error {
-	path := layer.path(root)
-	raw, err := ReadLayer(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	_, err := readStrictObject(layer.path(root), layer.notObject())
+	return err
+}
+
+// readStrictObject is the one strict read of a config file, by the ReadLayer rule: a
+// missing or blank file is an empty object. One that cannot be read or does not
+// parse is fsio.ErrUnreadable naming it, any other JSON than an object is
+// notObject.
+func readStrictObject(path string, notObject error) (*jsonx.Object, error) {
+	doc, err := fsio.ReadJSONStrictBlank(path, jsonx.NewObject())
 	if err != nil {
-		return fmt.Errorf("%w: %s: %v", fsio.ErrUnreadable, path, err)
+		return nil, err
 	}
-	doc, err := jsonx.Decode(raw)
-	if err != nil {
-		return fmt.Errorf("%w: %s does not parse (%v); fix or remove it, rota will not overwrite it", fsio.ErrUnreadable, path, err)
+	obj := asObject(doc)
+	if obj == nil {
+		return nil, notObject
 	}
-	if asObject(doc) == nil {
-		return layer.notObject()
-	}
-	return nil
+	return obj, nil
 }
 
 // setAt is SetIn on the config file at path; notObject is the error for a file
@@ -366,42 +368,22 @@ func Reset(root string, env cfgdir.Env, key string) error {
 
 // Unset removes key from the layer's file, and the objects it leaves empty. It
 // reports whether the key was there; a layer without the key is not rewritten.
+// A file CheckLayer refuses is refused here too and left untouched.
 func Unset(root, key string, layer Layer) (removed bool, err error) {
-	return unsetAt(layer.path(root), layer.notObject(), key, false)
+	return unsetAt(layer.path(root), layer.notObject(), key)
 }
 
-// unsetAt is Unset on the config file at path. strict refuses a file that
-// exists but does not parse, rather than reading it as empty.
-func unsetAt(path string, notObject error, key string, strict bool) (removed bool, err error) {
-	segs := strings.Split(key, ".")
-	update := fsio.UpdateJSON
-	var cur *jsonx.Object
-	if strict {
-		update = fsio.UpdateJSONStrict
-		raw, rerr := os.ReadFile(path)
-		if errors.Is(rerr, os.ErrNotExist) {
-			return false, nil
-		}
-		if rerr != nil {
-			return false, fmt.Errorf("%w: %s: %v", fsio.ErrUnreadable, path, rerr)
-		}
-		doc, derr := jsonx.Decode(raw)
-		if derr != nil {
-			return false, fmt.Errorf("%w: %s does not parse (%v); fix or remove it, rota will not overwrite it", fsio.ErrUnreadable, path, derr)
-		}
-		if cur = asObject(doc); cur == nil {
-			return false, notObject
-		}
-	} else {
-		cur = asObject(fsio.LoadJSON(path, nil))
-	}
-	if cur == nil {
-		return false, nil
+// unsetAt is Unset on the config file at path.
+func unsetAt(path string, notObject error, key string) (removed bool, err error) {
+	cur, err := readStrictObject(path, notObject)
+	if err != nil {
+		return false, err
 	}
 	if _, ok := Lookup(cur, key); !ok {
 		return false, nil
 	}
-	err = update(path, jsonx.NewObject(), func(doc any) (any, error) {
+	segs := strings.Split(key, ".")
+	err = fsio.UpdateJSONStrictBlank(path, jsonx.NewObject(), func(doc any) (any, error) {
 		cfg, ok := doc.(*jsonx.Object)
 		if !ok {
 			return nil, notObject

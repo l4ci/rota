@@ -221,7 +221,7 @@ func SetGlobal(dir, key, raw string) (SetResult, error) {
 // UnsetGlobal removes key from the global config under dir, so projects fall
 // back to the schema default. It reports whether the key was there.
 func UnsetGlobal(dir, key string) (bool, error) {
-	return unsetAt(GlobalPath(dir), globalNotObject(dir), key, true)
+	return unsetAt(GlobalPath(dir), globalNotObject(dir), key)
 }
 
 // GlobalSupplies is whether the global config under the rota config dir sets

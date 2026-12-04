@@ -432,3 +432,15 @@ func TestConfigScreenNeverDrawsAControlCharacterFromTheConfig(t *testing.T) {
 		t.Errorf("the escape is not shown as JSON:\n%s", raw)
 	}
 }
+
+func TestConfigEditRefusesACorruptProjectLayer(t *testing.T) {
+	for _, file := range []string{"config.json", "config.local.json"} {
+		root := trackerProject(t, "{}\n")
+		path := filepath.Join(root, ".rota", file)
+		write(t, path, "{\"round\":{\"slots\":5},}\n")
+		code, models, errs := cfgRun(t, root, true, "config", "edit")
+		if code == 0 || len(models) != 0 || !strings.Contains(errs, file) {
+			t.Errorf("%s: exit %d, %d screens: %s", file, code, len(models), errs)
+		}
+	}
+}
