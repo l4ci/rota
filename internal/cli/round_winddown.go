@@ -74,13 +74,10 @@ func roundWindDown(fs *flag.FlagSet) RunFunc {
 		}
 		ctx, stop := c.workerContext()
 		defer stop()
-		var board round.Board
-		if raw, err := openBacklog(c, root, false, ""); err == nil {
-			board, _ = round.BoardOf(raw)
-		}
+		board, boardErr := claimBoard(c, root, nil)
 		env := roundEnv(c, ctx, root)
 		res, err := env.WindDown(ctx, root, board, round.WindDownOpts{
-			NoVerify: *noVerify, Reverify: *reverify, Prune: *prune, Settings: set,
+			NoVerify: *noVerify, Reverify: *reverify, Prune: *prune, Settings: set, BoardErr: boardErr,
 		})
 		verifyRed := res.Verdict == round.VerdictVerifyFailed
 		stoppedLine := "autopilot\tstays stopped; fix the base, then run `rota round wind-down` again (plain `rota round watch` still works)"

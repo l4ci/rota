@@ -264,8 +264,16 @@ func TestHookRunsPerAccountWithItsConfigDir(t *testing.T) {
 }
 
 func TestAccountsWarnsWhenTheOrchestratorDirIsNotListed(t *testing.T) {
+	home := t.TempDir()
+	good := filepath.Join(home, "good")
+	if err := os.MkdirAll(good, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(good, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"t"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	f := &fake{}
-	in := Input{Home: t.TempDir(), OrchestratorConfigDir: "/orch", Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: "/two"}}, Exec: f.exec, Look: f.look}
+	in := Input{Home: home, OrchestratorConfigDir: "/orch", Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: good}}, Exec: f.exec, Look: f.look}
 	c := statusOf(Run(context.Background(), in), "accounts")
 	if c.Status != Warn || !strings.Contains(c.Detail, "/orch") {
 		t.Fatalf("%+v", c)
@@ -273,6 +281,22 @@ func TestAccountsWarnsWhenTheOrchestratorDirIsNotListed(t *testing.T) {
 	in.Accounts = nil
 	if c := statusOf(Run(context.Background(), in), "accounts"); c.Status != Skip {
 		t.Fatalf("%+v", c)
+	}
+}
+
+func TestAccountsFailsForABrokenAccountBesideTheOrchestratorDirMismatch(t *testing.T) {
+	home := t.TempDir()
+	f := &fake{}
+	in := Input{Home: home, OrchestratorConfigDir: "/orch", Accounts: []config.Account{{Kind: config.KindClaude, Name: "broken", Dir: filepath.Join(home, "gone")}}, Exec: f.exec, Look: f.look}
+	c := statusOf(Run(context.Background(), in), "accounts")
+	if c.Status != Fail || !strings.Contains(c.Detail, "broken: dir ") || !strings.Contains(c.Detail, "does not exist") {
+		t.Fatalf("want a failure naming the account: %+v", c)
+	}
+	if !strings.Contains(c.Detail, "CLAUDE_CONFIG_DIR=/orch, which is not in round.accounts") {
+		t.Errorf("detail %q lacks the mismatch", c.Detail)
+	}
+	if !strings.Contains(c.Hint, "claude /login") {
+		t.Errorf("hint %q lacks the account fix", c.Hint)
 	}
 }
 
