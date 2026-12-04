@@ -227,6 +227,8 @@ func TestDoctorDiskUsesInjectedDirectories(t *testing.T) {
 			}
 			d.ProcessUses = func() ([]reap.ProcUse, error) { return nil, nil }
 			d.DiskUsage = fixedDisk(1000, 100000)
+			// The absent cwd has no device: keep the temp dir on its volume.
+			d.SameVolume = func(a, b string) bool { return a == temp || sameVolume(a, b) }
 			d.Git = func(context.Context, string, ...string) (git.Result, error) { return git.Result{ExitCode: 1}, nil }
 			in := doctorInput(context.Background(), d)
 			if in.MinFreeDiskPercent != 10 || in.Disk == nil || in.Disk.Free != 1000 {
@@ -299,6 +301,40 @@ func TestDoctorDiskSkipsSharedCacheVolume(t *testing.T) {
 	d.doctorDiskInput(context.Background(), &in, nil, "")
 	if in.CacheDisk != nil {
 		t.Errorf("cache on the repo volume duplicated the disk check: %+v", in.CacheDisk)
+	}
+}
+
+// Leaked system temp dirs give nothing back to a low volume they are not on
+// (#4700).
+func TestDoctorDiskLeftoversFollowTheLowVolume(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		same bool
+	}{{"one-volume", true}, {"temp-elsewhere", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			temp, dir := t.TempDir(), t.TempDir()
+			old := filepath.Join(temp, "rota-smoke.old")
+			if err := os.Mkdir(old, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			ageTree(t, old, time.Now().Add(-3*time.Hour))
+			d := testDeps()
+			d.TempDir = func() string { return temp }
+			d.ProcessUses = func() ([]reap.ProcUse, error) { return nil, nil }
+			d.DiskUsage = fixedDisk(1000, 100000)
+			d.SameVolume = func(a, b string) bool {
+				return tc.same || !(a == temp && b == dir)
+			}
+			in := doctor.Input{Dir: dir}
+			d.doctorDiskInput(context.Background(), &in, nil, "")
+			var want []string
+			if tc.same {
+				want = []string{"1 leaked temp dirs under " + temp + " (1.0 KiB); inspect these directories manually (cleanup is unavailable here)"}
+			}
+			if got := in.ScanLeftovers(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("leftovers = %q, want %q", got, want)
+			}
+		})
 	}
 }
 
