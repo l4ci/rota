@@ -92,7 +92,7 @@ func (f *fakeForge) PRCreate(_ context.Context, s tracker.PRSpec) (string, error
 func prPorts(g Git, f Forge) PRPorts {
 	return PRPorts{
 		Git: g, Forge: f,
-		Closes:  func([]string) (string, error) { return "Closes #4", nil },
+		Closes:  func([]string, tracker.ClosingSource) (string, []string, error) { return "Closes #4", nil, nil },
 		Verdict: func(string) error { return nil },
 		Base:    func() (string, error) { return "main", nil },
 	}
@@ -137,7 +137,9 @@ func TestOpenPRNumberFromURL(t *testing.T) {
 func TestOpenPRStopsBeforePush(t *testing.T) {
 	boom := errors.New("boom")
 	for name, edit := range map[string]func(*PRPorts){
-		"closes":  func(p *PRPorts) { p.Closes = func([]string) (string, error) { return "", boom } },
+		"closes": func(p *PRPorts) {
+			p.Closes = func([]string, tracker.ClosingSource) (string, []string, error) { return "", nil, boom }
+		},
 		"verdict": func(p *PRPorts) { p.Verdict = func(string) error { return boom } },
 		"base":    func(p *PRPorts) { p.Base = func() (string, error) { return "", boom } },
 	} {
@@ -383,19 +385,19 @@ func TestClosesLines(t *testing.T) {
 		"api:F03": {ID: "api:F03", Number: 11},
 		"web:F04": {ID: "web:F04", Number: 12},
 	}}
-	got, err := ClosesLines(b, "", []string{"F01", "F02"})
+	got, _, err := ClosesLines(b, "", []string{"F01", "F02"}, tracker.ClosingSource{})
 	if err != nil || got != "Closes #4\nCloses #9" {
 		t.Fatalf("%q %v", got, err)
 	}
 	// In an umbrella an item qualified with another sub-repo is unknown.
-	if got, err = ClosesLines(b, "api", []string{"api:F03"}); err != nil || got != "Closes #11" {
+	if got, _, err = ClosesLines(b, "api", []string{"api:F03"}, tracker.ClosingSource{}); err != nil || got != "Closes #11" {
 		t.Errorf("%q %v", got, err)
 	}
 	var ui *UnknownItemError
-	if _, err = ClosesLines(b, "api", []string{"web:F04"}); !errors.As(err, &ui) || ui.Ref != "web:F04" {
+	if _, _, err = ClosesLines(b, "api", []string{"web:F04"}, tracker.ClosingSource{}); !errors.As(err, &ui) || ui.Ref != "web:F04" {
 		t.Errorf("cross-repo: %v", err)
 	}
-	if _, err = ClosesLines(b, "", []string{"F99"}); !errors.As(err, &ui) {
+	if _, _, err = ClosesLines(b, "", []string{"F99"}, tracker.ClosingSource{}); !errors.As(err, &ui) {
 		t.Errorf("missing: %v", err)
 	}
 }
@@ -519,7 +521,9 @@ func TestOpenPRRefsLineKeepsIssueOpen(t *testing.T) {
 		g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push -u origin feat": ""}}
 		f := &fakeForge{url: "https://example.test/pull/12"}
 		p := prPorts(g, f)
-		p.Closes = func([]string) (string, error) { return "Closes #4\nCloses #9", nil }
+		p.Closes = func([]string, tracker.ClosingSource) (string, []string, error) {
+			return "Closes #4\nCloses #9", nil, nil
+		}
 		if _, err := OpenPR(context.Background(), p, PRRequest{Branch: "feat", Title: "T", Body: tc.body, Items: []string{"F01", "F02"}}); err != nil {
 			t.Fatal(err)
 		}

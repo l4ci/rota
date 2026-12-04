@@ -22,13 +22,14 @@ type PRRequest struct {
 }
 
 // PRPorts are what OpenPR cannot decide itself. Closes turns item IDs into
-// the `Closes #n` lines (empty in file mode); Verdict is the B3 gate; Base
+// the `Closes #n` lines (empty in file mode and on a key-based tracker) and
+// the items the PR described by src will not close; Verdict is the B3 gate; Base
 // resolves the base branch for a forge that needs one. Their errors pass
 // through unchanged.
 type PRPorts struct {
 	Git     Git
 	Forge   Forge
-	Closes  func(ids []string) (string, error)
+	Closes  func(ids []string, src tracker.ClosingSource) (lines string, unlinked []string, err error)
 	Verdict func(branch string) error
 	Base    func() (string, error)
 	// Remote is the git remote the branch is pushed to; empty means origin.
@@ -36,9 +37,11 @@ type PRPorts struct {
 }
 
 // PR is the opened pull request. Number is 0 when the URL carries none.
+// Unlinked lists the --items this PR will not close.
 type PR struct {
 	URL, Provider string
 	Number        int
+	Unlinked      []string
 }
 
 // OpenPR pushes the branch and opens the PR. The Closes lines and the verdict
@@ -46,7 +49,7 @@ type PR struct {
 // nothing pushed.
 func OpenPR(ctx context.Context, p PRPorts, r PRRequest) (PR, error) {
 	body := r.Body
-	lines, err := p.Closes(r.Items)
+	lines, unlinked, err := p.Closes(r.Items, tracker.ClosingSource{Body: r.Body, Title: r.Title, Branch: r.Branch})
 	if err != nil {
 		return PR{}, err
 	}
@@ -77,7 +80,7 @@ func OpenPR(ctx context.Context, p PRPorts, r PRRequest) (PR, error) {
 	if err != nil {
 		return PR{}, err
 	}
-	pr := PR{URL: url, Provider: p.Forge.Provider()}
+	pr := PR{URL: url, Provider: p.Forge.Provider(), Unlinked: unlinked}
 	if ref, ok := tracker.ParsePRURL(url); ok {
 		pr.Number = ref.Number
 	}

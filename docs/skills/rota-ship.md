@@ -33,7 +33,7 @@ example:
 ---
 # /rota-ship
 
-Finishes a feature branch: runs `/rota-review` (by default), builds a PR body from commit subjects and resolved item IDs, then either opens a PR (GitHub) or MR (GitLab) or merges directly based on `work.mergeStrategy`. `rota ship finish` clears the `status.json` entry, closes referenced items on completion and reports the learn, docs and release nudges. On the issue backend it always opens a PR or MR with `Closes #N` lines and never merges; the merge closes the issues, except one the PR body names on a `Refs #N` line ([issue backend](../usage/issue-backend.md)). See [review and ship](../usage/review-and-ship.md).
+Finishes a feature branch: runs `/rota-review` (by default), builds a PR body from commit subjects and resolved item IDs, then either opens a PR (GitHub) or MR (GitLab) or merges directly based on `work.mergeStrategy`. `rota ship finish` clears the `status.json` entry, closes referenced items on completion and reports the learn, docs and release nudges. On the issue backend it always opens a PR or MR (with `Closes #N` lines on GitHub and GitLab; a key-based tracker links by the key in the branch or title) and never merges; the merge closes the issues, except one the PR body names on a `Refs #N` line ([issue backend](../usage/issue-backend.md)). See [review and ship](../usage/review-and-ship.md).
 
 `--undo` is the one flag mode:
 

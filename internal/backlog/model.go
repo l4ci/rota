@@ -29,6 +29,19 @@ type Item struct {
 	URL          string   // issue mode
 	Labels       []string // issue mode: the issue's labels
 	labelMatcher tracker.LabelMatcher
+	key          tracker.IssueKey // the key as its own tracker spells it, unqualified
+	closing      closingConvention
+}
+
+// closingConvention is how a tracker says a PR closes one of its issues.
+type closingConvention interface {
+	ClosesIssue(key tracker.IssueKey, c tracker.ClosingSource) bool
+}
+
+// ClosedBy reports whether the PR described by c closes the item by the
+// convention of the tracker that supplied it; false without a tracker.
+func (it Item) ClosedBy(c tracker.ClosingSource) bool {
+	return it.closing != nil && it.closing.ClosesIssue(it.key, c)
 }
 
 // HasLabel uses the rule of the tracker that supplied this item's labels.

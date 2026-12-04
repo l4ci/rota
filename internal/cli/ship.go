@@ -302,9 +302,11 @@ func shipPR(fs *flag.FlagSet) RunFunc {
 			return Result{}, Refused("%v", err)
 		}
 		pr, err := ship.OpenPR(ctx, ship.PRPorts{
-			Git:     shipGitRunner{c, dir},
-			Forge:   shipForge{cl},
-			Closes:  func(ids []string) (string, error) { return shipClosesLines(c, root, cfg, ids) },
+			Git:   shipGitRunner{c, dir},
+			Forge: shipForge{cl},
+			Closes: func(ids []string, src tracker.ClosingSource) (string, []string, error) {
+				return shipClosesLines(c, root, ids, src)
+			},
 			Verdict: shipVerdict(c, dir, root).Block,
 			Base:    func() (string, error) { return shipBase(c, dir) },
 			Remote:  remote,
@@ -318,6 +320,9 @@ func shipPR(fs *flag.FlagSet) RunFunc {
 		}
 		data.Set("items", given)
 		data.Set("changed", true)
+		for _, id := range pr.Unlinked {
+			c.Warn("this PR will not close %s: its tracker closes by the key in the branch name or PR title; edit the title, or run `rota issues close %s --commit <sha>` after the merge", id, id)
+		}
 		// Solo reviews run before the PR exists. Retry their durable reports
 		// against the PR just created, without changing a successful ship.
 		if t, err := resolveVerdictBranch(c, []string{branch}); err != nil {
@@ -345,37 +350,37 @@ func (f shipForge) PRCreate(ctx context.Context, s tracker.PRSpec) (string, erro
 	return url, nil
 }
 
-// shipClosesLines is one `Closes #<n>` line per item in issue mode, "" in
-// file mode, where --items is accepted and ignored.
-func shipClosesLines(c *Ctx, root string, cfg any, ids []string) (string, error) {
+// shipClosesLines is ship.ClosesLines in issue mode, nothing in file mode,
+// where --items is accepted and ignored.
+func shipClosesLines(c *Ctx, root string, ids []string, src tracker.ClosingSource) (string, []string, error) {
 	if len(ids) == 0 {
-		return "", nil
+		return "", nil, nil
 	}
 	caps, _, err := c.backendMode(root)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if !caps.IssueIDs {
-		return "", nil
+		return "", nil, nil
 	}
 	b, err := openBacklog(c, root, false, "")
 	if err != nil {
-		return "", shipBackendErr(err)
+		return "", nil, shipBackendErr(err)
 	}
 	// In an umbrella the PR opens in one sub-repo, so its items resolve there:
 	// --repo, else the sub-repo the working directory is in.
 	sub := ""
 	if u, ok := b.(backlog.SubRepoScoped); ok {
 		if sub = u.SubRepo(); sub == "" {
-			return "", Usage("umbrella issue mode needs --repo <name> with --items")
+			return "", nil, Usage("umbrella issue mode needs --repo <name> with --items")
 		}
 	}
-	lines, err := ship.ClosesLines(b, sub, ids)
+	lines, unlinked, err := ship.ClosesLines(b, sub, ids, src)
 	var ui *ship.UnknownItemError
 	if err != nil && !errors.As(err, &ui) {
-		return "", shipBackendErr(err)
+		return "", nil, shipBackendErr(err)
 	}
-	return lines, err
+	return lines, unlinked, err
 }
 
 // shipBackendErr maps a backlog failure onto the exit table; one the
