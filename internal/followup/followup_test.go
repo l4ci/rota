@@ -209,7 +209,7 @@ func fileFollowUpRoot(t *testing.T) string {
 	return dir
 }
 
-// commentingBackend posts a comment while a detail rewrite is in flight, as a
+// commentingBackend posts a comment during a detail rewrite, as a
 // concurrent worker would.
 type commentingBackend struct {
 	*backlog.File
