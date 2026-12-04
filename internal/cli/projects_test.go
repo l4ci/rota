@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -423,5 +424,31 @@ func TestProjectsListsTheSameAfterTheStateMigration(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(x, "state", "rota", "projects.json")); err != nil {
 		t.Error(err)
+	}
+}
+
+// A corrupt registry is the user's file: the writing verbs exit 5 naming it,
+// init still seeds and warns, and the listing stays empty (#4682).
+func TestCorruptProjectsRegistryIsNotOverwritten(t *testing.T) {
+	x := projectsXDG(t)
+	path := filepath.Join(x, "state", "rota", "projects.json")
+	putFile(t, path, conflicted)
+	dir := t.TempDir()
+	for _, argv := range [][]string{{"projects", "cleanup"}, {"projects", "remove", dir}} {
+		code, env, stderr := projectRun(t, dir, argv...)
+		wantRefused(t, argv, code, stderr+fmt.Sprint(env), path, "projects.json")
+	}
+	code, env, stderr := projectRun(t, dir, "init", "--no-blocks")
+	if v, _ := initData(env).Get("projectRegistered"); code != 0 || v != false || !strings.Contains(stderr, path) {
+		t.Errorf("init: exit %d, projectRegistered %v, stderr %q; want 0, false, a warning naming %s", code, v, stderr, path)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".rota", "config.json")); err != nil {
+		t.Errorf("init must still seed the project: %v", err)
+	}
+	if code, _, stderr := projectRun(t, dir, "projects"); code != 0 {
+		t.Errorf("listing: exit %d: %s", code, stderr)
+	}
+	if b, _ := os.ReadFile(path); string(b) != conflicted {
+		t.Errorf("registry was overwritten: %q", b)
 	}
 }

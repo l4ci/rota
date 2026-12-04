@@ -112,7 +112,8 @@ func migrate(old, path string) error {
 
 // Register adds root to the registry, or refreshes its lastSeen when it is
 // already there. It is keyed by realpath, so a symlinked checkout does not
-// register twice. added says whether the entry is new.
+// register twice. added says whether the entry is new. A registry that does not
+// parse is refused (fsio.ErrUnreadable) and left as it is.
 func Register(env cfgdir.Env, root string, now time.Time) (added bool, err error) {
 	path, err := openRegistry(env)
 	if err != nil {
@@ -120,7 +121,7 @@ func Register(env cfgdir.Env, root string, now time.Time) (added bool, err error
 	}
 	abs := repos.Realpath(root)
 	at := stamp.Format(now)
-	err = fsio.UpdateJSON(path, jsonx.NewObject(), func(v any) (any, error) {
+	err = fsio.UpdateJSONStrictBlank(path, jsonx.NewObject(), func(v any) (any, error) {
 		doc, ok := v.(*jsonx.Object)
 		if !ok {
 			doc = jsonx.NewObject()
@@ -197,7 +198,8 @@ func List(env cfgdir.Env) ([]Project, error) {
 
 // prune drops every entry drop selects, under the registry lock, and returns
 // what it removed in registry order. An absent registry removes nothing and is
-// not created; entries that are not records are kept untouched.
+// not created; entries that are not records are kept untouched. A registry that
+// does not parse is refused (fsio.ErrUnreadable) and left as it is.
 func prune(env cfgdir.Env, drop func(Project) bool) ([]Project, error) {
 	path, err := openRegistry(env)
 	if err != nil {
@@ -207,7 +209,7 @@ func prune(env cfgdir.Env, drop func(Project) bool) ([]Project, error) {
 		return nil, nil
 	}
 	var removed []Project
-	err = fsio.UpdateJSON(path, jsonx.NewObject(), func(v any) (any, error) {
+	err = fsio.UpdateJSONStrictBlank(path, jsonx.NewObject(), func(v any) (any, error) {
 		doc, ok := v.(*jsonx.Object)
 		if !ok {
 			return v, nil
