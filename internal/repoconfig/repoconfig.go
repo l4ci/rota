@@ -110,14 +110,29 @@ func baselinePath(ctx context.Context, run Runner, dir string) (string, error) {
 
 // Record writes the current repo-scope config as the baseline.
 func Record(ctx context.Context, run Runner, dir string) error {
-	cur, err := read(ctx, run, dir)
+	save, err := Snapshot(ctx, run, dir)
 	if err != nil {
 		return err
+	}
+	return save()
+}
+
+// Snapshot reads the current repo-scope config and writes nothing. save records
+// that reading as the baseline, so a caller can take it before an operation and
+// keep it only if the operation succeeds.
+func Snapshot(ctx context.Context, run Runner, dir string) (save func() error, err error) {
+	cur, err := read(ctx, run, dir)
+	if err != nil {
+		return nil, err
 	}
 	path, err := baselinePath(ctx, run, dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	return func() error { return write(path, cur) }, nil
+}
+
+func write(path string, cur map[string]string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
