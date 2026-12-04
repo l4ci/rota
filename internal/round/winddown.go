@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
@@ -56,6 +57,9 @@ type WindDownOpts struct {
 	// Prune also removes the worktree and branch of a released adopted slot.
 	Prune    bool
 	Settings roundcfg.Settings
+	// BoardErr says why the claim side of a tracker backlog did not open. A nil
+	// Board without it is file mode, which has no claims.
+	BoardErr error
 }
 
 // SlotOutcome is one slot's part of the summary.
@@ -140,6 +144,15 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 	// sidecar (the fold verb takes one scope at a time).
 	if cmds, sidecars := pendingHitFolds(root); len(cmds) > 0 {
 		res.Warnings = append(res.Warnings, "knowledge hits are buffered and not yet in the tracked sidecar: run `"+strings.Join(cmds, "`, `")+"`, then commit "+strings.Join(sidecars, " ")+" (never while a gate runs)")
+	}
+
+	// Parking drops a slot's claim id, so with a tracker that cannot release it
+	// refuse first: the registry is the only record a retry has.
+	if o.BoardErr != nil {
+		if err := refuseHeldClaims(root, o.Settings.Roster, o.BoardErr); err != nil {
+			return res, err
+		}
+		res.Warnings = append(res.Warnings, fmt.Sprintf("the tracker did not open and no slot holds a claim: %v", o.BoardErr))
 	}
 
 	// 1. Re-verify the base in the project root.
@@ -323,6 +336,27 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 	l := lease
 	res.Lease = &l
 	return res, nil
+}
+
+// refuseHeldClaims refuses when a slot wind-down would park or unregister
+// still records a claim.
+func refuseHeldClaims(root string, roster []string, cause error) error {
+	reg, err := worker.LoadRegistry(root)
+	if err != nil {
+		return err
+	}
+	var held []string
+	for _, s := range reg.Slots() {
+		if s.ClaimID() != "" && (s.IsExternal() || slices.Contains(roster, s.Name())) {
+			held = append(held, s.Name()+" ("+s.ClaimID()+")")
+		}
+	}
+	if len(held) == 0 {
+		return nil
+	}
+	return &exitcode.Error{Exit: exitcode.ExitUnavailable, Cause: cause,
+		Message: fmt.Sprintf("the tracker did not open, so these claims cannot be released: %s: %v", strings.Join(held, ", "), cause),
+		Hint:    "nothing was parked and the lease is kept: fix the tracker config (rota doctor), then run rota round wind-down again"}
 }
 
 // stopAutopilot stops the round's autopilot for the verify and returns a

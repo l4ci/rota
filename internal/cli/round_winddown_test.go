@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/worker"
 	"os"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/receipt"
 	"github.com/l4ci/rota/internal/rotastatetest"
+	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/roundtick"
 	"github.com/l4ci/rota/internal/roundwatch"
@@ -355,5 +358,58 @@ func TestWindDownRefusesNoVerifyWithReverify(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ran-marker")); !os.IsNotExist(err) {
 		t.Fatalf("test.full ran on a refused call: %v", err)
+	}
+}
+
+// A tracker that will not open cannot release a claim: wind-down refuses
+// before it parks, so the slot keeps its claim id for the retry. A slot with
+// no claim loses nothing, and the round ends with a warning.
+func TestWindDownWithBrokenTrackerKeepsClaims(t *testing.T) {
+	for _, tc := range []struct{ name, claim string }{{"claim held", "ben@1"}, {"no claim", ""}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, _, _ := startedRound(t, `"true"`)
+			if _, err := worker.UpdateSlot(dir, "ben", func(s *worker.Slot) { s.SetTask("7"); s.SetClaimID(tc.claim) }); err != nil {
+				t.Fatal(err)
+			}
+			cfg := filepath.Join(dir, ".rota", "config.json")
+			raw, err := os.ReadFile(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			broken := strings.Replace(string(raw), "{", `{"forge":{"provider":"github"},"issues":{"source":"github"},`, 1)
+			if err := os.WriteFile(cfg, []byte(broken), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			chdirForTest(t, dir)
+			d := testDeps()
+			d.NewTracker = func(context.Context, string, any) (backlog.Tracker, error) { return nil, errors.New("tracker offline") }
+			orig := d.RoundEnv
+			d.RoundEnv = func(ctx context.Context, root string, o RoundOpts) round.Env {
+				e := orig(ctx, root, o)
+				e.Forge = nil // the tracker is down; no test reaches a real forge
+				return e
+			}
+			var so, se strings.Builder
+			code := mainWith(d, []string{"round", "wind-down", "--no-verify", "--holder-pid", strconv.Itoa(os.Getpid())}, strings.NewReader(""), &so, &se)
+			reg, err := worker.LoadRegistry(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			for _, s := range reg.Slots() {
+				if s.Name() == "ben" {
+					got = s.ClaimID()
+				}
+			}
+			if got != tc.claim {
+				t.Errorf("claim id = %q, want %q (exit %d)\n%s%s", got, tc.claim, code, so.String(), se.String())
+			}
+			if !strings.Contains(se.String(), "tracker offline") {
+				t.Errorf("the tracker error is not reported:\n%s", se.String())
+			}
+			if want := map[bool]int{true: ExitUnavailable, false: 0}[tc.claim != ""]; code != want {
+				t.Errorf("exit %d, want %d\n%s%s", code, want, so.String(), se.String())
+			}
+		})
 	}
 }

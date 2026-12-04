@@ -1634,7 +1634,9 @@ the project root. It verifies the base (`test.full`) or reuses the matching pass
 roster slot on `park/<agent>` and releases the claims, then releases the lease. A red base
 (`verify-failed`, exit 1) keeps the lease and leaves the autopilot stopped, so it cannot assign or merge onto a red base: fix the base, then run wind-down again (a green verify ends the round once no slot retains work). A slot with uncommitted changes or commits not on
 the base is reported as `retained` and left alone (`holds-work`, exit 4) and the lease is kept; the other slots are
-parked anyway, so fix the slot and run it again. It deletes no branch and clears no label: the
+parked anyway, so fix the slot and run it again. If the tracker cannot be opened while a slot
+records a claim, wind-down parks nothing, keeps the lease and the claim ids and exits 5: fix the
+tracker config and run it again. It deletes no branch and clears no label: the
 `drift` count says what `rota round reconcile` and `rota reap` still have to do. After a round, run
 `rota reap` ([doctor and reap](doctor-and-reap.md)).
 
