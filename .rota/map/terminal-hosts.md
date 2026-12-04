@@ -1,8 +1,8 @@
 ---
 subsystem: terminal-hosts
 summary: terminal host abstraction (herdr, herdr-core, tmux, Orca) that runs worker sessions, and the herdr pane layout (split/tabs)
-touched: 2026-11-29
-last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
+touched: 2026-12-04
+last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
 ---
 
 ## Purpose
@@ -10,31 +10,31 @@ Drives the terminal host that runs worker sessions (tmux windows, herdr tabs, he
 Depends on: fsio, git, harness, pidlive, proc, shlex, strutil, tui, repos (layout). Used by workers and round-orchestration.
 
 ## Entry points
-- internal/host/host.go:385 — Host interface; :430 New(kind, Deps) builds the backend
-- internal/host/host.go:285 — Capabilities (what a backend can do); `CapabilitiesForKind` :342
-- internal/host/policy.go:251 — `kindPolicy`: per-kind overlay of Capabilities fields (InSessionRule, LaunchKindBound, Harness, Server, Attach, Diagnose, ...) from the `kindSpecs` table (:64, built in `init`); `PaneKinds` at :73 lists the pane kinds in resolution order
+- internal/host/host.go:395 — Host interface; :440 New(kind, Deps) builds the backend
+- internal/host/host.go:295 — Capabilities (what a backend can do); `CapabilitiesForKind` :352
+- internal/host/policy.go:251 — `kindPolicy`: per-kind overlay of Capabilities fields (InSessionRule, LaunchKindBound, Harness, Server, Attach, Diagnose, ...) from the `kindSpecs` table (:70, built in `init` :75); `PaneKinds` at :73 lists the pane kinds in resolution order
 - internal/host/resolve.go:30 — Resolve: pick the host kind; :79 ResolveLaunch
-- internal/host/herdr.go:31 — herdr backend; tmux.go:29 `tmux`; orca.go:18 `orca`; core.go:24 herdr-core (`coreHost`)
+- internal/host/herdr.go:31 — herdr backend; tmux.go:29 `tmux`; orca.go:19 `orca`; core.go:24 herdr-core (`coreHost`)
 - internal/host/layout.go:26 — Layouter interface (pane moves)
 - internal/host/events.go:30 — Watcher interface (output events)
 - internal/layout/layout.go:459 — Arrange; :225 ToSplit and :344 ToTabs
 - internal/cli/layout.go:25 — `rota layout [split|tabs]`
 
 ## Key files / dirs
-- internal/host/ — 40 non-test files: host.go (interface, Kind, Deps, Capabilities), policy.go, resolve.go (Resolve, Solo), herdr.go + herdr_kill/send/status.go, tmux.go (boot wait answers startup dialogs with `DialogKeys`, up to `maxBootDialogs`; a stuck pane returns a `*DialogError`; sessions and windows are targeted by exact name; kill refusals name TMUX_TMPDIR and a missing socket), orca.go + orca_handle/kill/send.go, core.go + core_*.go (herdr-core transport: input, observe, pending, pids, spawn, watch), bootready.go, panelist.go, tabs.go, panes.go, snapshot.go, open.go, label.go, draft.go (dialog/draft), events.go, stream.go, layout.go, address.go, match.go (`MatchAgent`, `AgentRecognizer`), status.go (`AgentStatus`), filesystem.go (`FileSystem.Glob(dir, pattern)` over `fsio.GlobDir`), pickup.go, sendclass.go (pre-input Orca/Core failures classed as not submitted; post-close query failures as unverified), process_evidence.go (process identity: PID plus start time, fail-closed while alive) and process_evidence_store.go (`evidenceStore`: the one locked, enveloped on-disk store the herdr-core `core_pids.go` and Orca `orca_kill.go` backends share), delivery_evidence.go (`relayDeliveryEvidence`: relay-echo matching), dialog.go (`DialogKeys`: startup-dialog grammar)
+- internal/host/ — 40 non-test files: host.go (interface, Kind, Deps, Capabilities), policy.go, resolve.go (Resolve, Solo), herdr.go + herdr_kill/send/status.go, tmux.go (boot wait answers startup dialogs with `DialogKeys`, up to `maxBootDialogs`; a stuck pane returns a `*DialogError`; sessions and windows are targeted by exact name; kill refusals name TMUX_TMPDIR and a missing socket), orca.go + orca_handle/kill/send.go, core.go + core_*.go (herdr-core transport: input, observe, pending, pids, spawn, watch; `spawnSpace` in core_spawn.go picks the herdr space for a Core caller that has none), bootready.go, panelist.go, tabs.go, panes.go, snapshot.go, open.go, label.go, draft.go (dialog/draft), events.go, stream.go, layout.go, address.go, match.go (`MatchAgent`, `AgentRecognizer`), status.go (`AgentStatus`), filesystem.go (`FileSystem.Glob(dir, pattern)` over `fsio.GlobDir`), pickup.go, sendclass.go (pre-input Orca/Core failures classed as not submitted; post-close query failures as unverified), process_evidence.go (process identity: PID plus start time, fail-closed while alive) and process_evidence_store.go (`evidenceStore`: the one locked, enveloped on-disk store the herdr-core `core_pids.go` and Orca `orca_kill.go` backends share), delivery_evidence.go (`relayDeliveryEvidence`: relay-echo matching), dialog.go (`DialogKeys`: startup-dialog grammar; `IsStartupNotice`: a known one-time banner with an empty prompt is not a dialog)
 - internal/layout/ — grid for a wide screen: left column 40% for the orchestrator (see package comment); state via layout.State
 
 ## Stack
-Go 1.22; shells out to herdr, tmux, Orca binaries only through Deps.Run (`Deps.Run` at host.go:81, default `proc.Run`); herdr-core is a separate socket transport (dials the inherited endpoint, never starts a server). Kinds (host.go:38): herdr, herdr-core, tmux, orca; `Solo` (host.go:31) is a round-level value with no pane and no Host.
+Go 1.22; shells out to herdr, tmux, Orca binaries only through Deps.Run (`Deps.Run` at host.go:91, default `proc.Run`); herdr-core is a separate socket transport (dials the inherited endpoint, never starts a server). Kinds (host.go:39): herdr, herdr-core, tmux, orca; `Solo` (host.go:31) is a round-level value with no pane and no Host.
 
 ## Conventions specific here
 - Invariants: SAFETY: closing a herdr tab, tmux window or Orca terminal kills live agents; nothing execs a binary directly, every command goes through Deps.Run, which tests replace with a fake; layout only moves panes (no restarts, nothing typed).
-- Callers read `Capabilities` (host.go:285; `CapabilitiesOf` at :358) and never compare a Kind; a new host edits policy.go and its adapter only.
+- Callers read `Capabilities` (host.go:295; `CapabilitiesOf` at :368) and never compare a Kind; a new host edits policy.go and its adapter only.
 - A herdr-core context (HC_TERMINAL_ID/HC_TERMINAL_SOCKET) wins in Resolve/ResolveLaunch; an explicit conflicting round.dispatch is refused.
 - Orca is opt-in.
 - Agent matching is host-owned: `Capabilities.MatchAgent` (match.go:19) finds a slot's agent by the host's own recognition (`AgentRecognizer`; only herdr has it: its agent name derives from slot and handle and survives a pane move) and else by tab; callers such as `round.matchAgent` fall back to the worktree only after it. A moved pane is reported as `movedTo`.
 - `AgentStatus` (status.go) is the typed native agent state with separate failure evidence (`StatusGone`, `StatusUnverifiable` plus a `Reason`); its zero value means no native status.
-- Startup-dialog answering is one policy in dialog.go (`maxBootDialogs` = 3, a new dialog past it is exhausted), shared by herdr and tmux.
+- Startup-dialog answering is one policy in dialog.go (`maxBootDialogs` = 3, a new dialog past it is exhausted), shared by herdr and tmux; a known startup notice (`IsStartupNotice`) is not a dialog, so dispatch tolerates it only with an empty prompt line.
 - Which env vars mark a host session is `hostenv` (foundations); `host` does not read them itself.
 - Fixtures live in internal/host/testdata (captured pane text per Claude Code version).
 
@@ -44,5 +44,5 @@ Go 1.22; shells out to herdr, tmux, Orca binaries only through Deps.Run (`Deps.R
 - bash test/sections/51_herdr_dispatch.sh, 113_tmux_boot_detect.sh, 93_codex_workers.sh, 100_continuous_round.sh touch hosts (smoke only at integration boundaries)
 
 ## Concerns
-- host is about 7700 non-test lines (tmux.go 428); core.go (1029) is the biggest backend, herdr.go (379, plus herdr_kill/send/status.go) and orca.go (406, plus orca_*.go) are split by concern; hand-parsed dialog keys (`DialogKeys`, dialog.go:96, `DialogError` :200) depend on harness prompt text.
+- host is about 7800 non-test lines (tmux.go 424); core.go (1037) is the biggest backend, herdr.go (376, plus herdr_kill/send/status.go) and orca.go (412, plus orca_*.go) are split by concern; hand-parsed dialog keys (`DialogKeys`, dialog.go:96, `DialogError` :234) depend on harness prompt text.
 - host imports harness, and harness reads host facts through HostTraits: the seam is a copy of facts, not a shared type.

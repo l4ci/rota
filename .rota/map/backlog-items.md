@@ -1,16 +1,16 @@
 ---
 subsystem: backlog-items
 summary: backlog item model over file and issue backends, ID counters, plans, designs, spikes, milestones, status.json, debug counter and sessions, work-cycle rules, shared section/artifact helpers, blockedBy vocabulary
-touched: 2026-11-29
-last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
+touched: 2026-12-04
+last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
 ---
 
 ## Purpose
 The item and planning state rota keeps. `backlog` presents items from either backend (file: `.rota/BACKLOG.md` plus archive; issues: the tracker, or an umbrella over sub-repos) as one `Item`, plus claim/state/note workflow, capture, shipped audit and removal. `counter` mints file-mode IDs; `itemid` holds the pure item-ID grammar (B07, #42, F42, PROJ-123), moved out of `backlog`; `plan`, `design`, `spike`, `milestone` own the file-mode (and issue-note) documents; `status` owns `.rota/status.json` and the sub-repo registry; `section` scans `## Topic` sections and writes managed blocks; `artifact` is the glue they share (`FileDocs`); `debugctr` and `debugsession` keep /rota-debug state; `cycle` holds the pure rules of a finished work cycle (branch names, sibling-path classification, post-cycle trigger gate); `blockedby` is the refusal vocabulary.
-Depends on: tracker-issues (tracker, labels, marker, itembody), review-verdicts (acceptance), plus blockedby, config, counter, itemid, exitcode, frontmatter, fsio, git, jsonx, pystr, repos, rotastate, rotatree, roundcfg, stamp, strutil. Used by cli-dispatch (work, ship_finish verbs use `cycle`).
+Depends on: tracker-issues (tracker, labels, marker, itembody), review-verdicts (acceptance), plus blockedby, config, counter, itemid, exitcode, frontmatter, fsio, git, jsonx, pystr, repos, rotastate, rotatree, roundcfg, stamp, strutil (`SortedKeys`, `Cut`). Used by cli-dispatch (work, ship_finish verbs use `cycle`).
 
 ## Entry points
-- internal/backlog/backend.go:16 — `Backend` interface; `Capabilities` at :78, `Open` at :259
+- internal/backlog/backend.go:16 — `Backend` interface; `Capabilities` at :78, `Open` at :234
 - internal/backlog/workflow.go:14 — `Workflow` interface (Claim, Release, SetState, Status, Note*)
 - internal/backlog/model.go:15 — `Item`; backends `File` file.go:21, `Issues` issue.go:65
 - internal/itemid/itemid.go:40 — `ParseIssueRef`; `IDPattern` :116, `ValidID` :134, `ItemType` :165, `ResolveItemRef` :55
@@ -30,7 +30,7 @@ Depends on: tracker-issues (tracker, labels, marker, itembody), review-verdicts 
 - internal/spike/ — spike.go (`.rota/spikes/`, `spike/<name>` branches; `Finish` stamps `finished` with `frontmatter.SetField`)
 - internal/milestone/ — milestone.go, store.go, items.go, children.go, check.go, audit.go, capabilities.go, kind.go, title.go (`Title`/`ParseTitle`: the "<id> — <title>" grammar), decisions.go, shipped.go; testdata/fixture, testdata/golden
 - internal/artifact/ — artifact.go (exit-coded Error, `Notes`), docs.go (`FileDocs`), item_files.go (`ItemFileOwner`, `ItemFiles`: an item's design and plan paths), verbs.go (`DocStore`), artifacttest/
-- internal/section/ — section.go (`Find`, `Replace`, `Append`, `Topics`, `Wrap`, `UpsertManaged`), testdata/
+- internal/section/ — section.go (`Find`, `Body`, `Replace`, `Append`, `Topics`, `Wrap`, `UpsertManaged`, `UpsertBlock`), testdata/
 - internal/status/ — status.go, repos.go
 - internal/cycle/ — branch.go, gate.go, siblings.go (pure; imports only rotatree)
 - internal/debugctr/ — debugctr.go (`.rota/debug/<session>.json`; typed `Session`/`Attempt` readers: `Load`, `BugID`, `PendingAttempt`)
@@ -41,12 +41,14 @@ Depends on: tracker-issues (tracker, labels, marker, itembody), review-verdicts 
 Go 1.22, stdlib only. Markdown with front matter (`frontmatter`); status and counters as jsonx trees. Issue mode stores plan/design/proof as `NoteGet`/`NotePut` comment notes on the item's issue. Dates through `stamp.Date`/`stamp.ParseDate`.
 
 ## Conventions specific here
-- Invariants: `Backend.List` returns canonical IDs ("B07" file mode, "12" issue mode); callers enumerate through it and never parse `Backend.Markdown`. Callers branch on `Capabilities`, not backend name.
+- Invariants: `Backend.List` returns canonical IDs ("B07" file mode, "12" issue mode); callers enumerate through it and never parse `Backend.Markdown`. Callers branch on `Capabilities` (`IssueIDs`, `ClaimWrites`, `Forge`, `Umbrella`), not backend name. Optional interfaces (`ItemTracker`, claim, body and section editors) have no capability flag now: `Optional[T](be)` asserts the interface itself, and `ItemTrackerFor` is the one gate.
 - Invariants: patterns port Python regexps with Unicode classes; use `pystr.SpaceClass` and `\p{Nd}`, with hand-written scanners where lookahead is needed.
 - Invariants: `counter` sits below backlog and milestone so neither imports the other to mint an ID; `artifact` must not import internal/cli.
 - Invariants: plan/design stores are file (`Files`) or notes (`NewNotes`) behind one `Store`, same verbs for both; file docs read-modify-write through `artifact.FileDocs.Update`.
+- Invariants: `section.UpsertBlock` writes through `fsio.WriteProjectFile`, so a managed block never lands through a symlink out of the project (`fsio.ErrLinkRefused`).
 - Invariants: status.json is a jsonx tree, so unknown keys and key order survive a round trip; `section` stays byte-identical with the old helpers.
 - Invariants: label tests on an item or issue use the rule of the tracker that supplied the labels (`tracker.LabelMatcher`): `Item.HasLabel` (model.go:35) through the item's `labelMatcher`, and `tracker.HasLabel(b.Tracker, ...)`/`tracker.LabelsFor(b.Tracker)` elsewhere in `backlog`; claim and closed-issue label helpers (claimlabel.go) take the matcher and never compare names with `==` or `EqualFold`.
+- `Issues.heldStateLabels` (issue_write.go:96) is the one read of which state labels an issue carries (Complete, Reopen, Status, applyState, release gate). `ReleaseByHand` also removes an orphaned claim label when the claim record is gone and no other open claim maps to that label.
 - Invariants: debugctr keeps the old snake_case keys; session name is the git branch with `/` replaced by `-`.
 - Invariants: blockedby strings are declared once, spelling kept as consumers quote them; `TestBlockedByIsClosed` checks them against the contract docs and the source tree.
 - `cycle` takes literals and callbacks (`tracked func(string) bool`), reads no state; the cli verbs feed it.

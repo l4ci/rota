@@ -1,8 +1,8 @@
 ---
 subsystem: skills-packaging
 summary: the rota-* skill sources, their embedding in the binary, install into Claude Code and Codex, the plugin manifests, install.sh, the docs generators and the agent prompt-override store
-touched: 2026-11-29
-last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
+touched: 2026-12-04
+last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
 ---
 
 ## Purpose

@@ -1,8 +1,8 @@
 ---
 subsystem: round-orchestration
 summary: orchestrator side of a parallel round: lease, drift report, assign, autopilot tick, watch, escalation, ledger, receipts, launcher
-touched: 2026-11-29
-last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
+touched: 2026-12-04
+last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
 ---
 
 ## Purpose
@@ -12,19 +12,19 @@ Depends on: workers (worker, harness, limits), terminal-hosts (host, layout), ho
 ## Entry points
 - internal/cli/round.go:6 — `rota round` verb tree (freeze, wait, watch, start, assign, tick, status, reconcile, wind-down, ...)
 - internal/round/start.go:49 — Env.Start: take the lease, provision roster, list candidates
-- internal/round/assign.go:329 — Env.Assign: readiness check and hand an item to a slot
+- internal/round/assign.go:332 — Env.Assign: readiness check and hand an item to a slot
 - internal/round/round.go:903 — LocalReport: registry-only report; `Env.Status` at :481 is the full drift report over registry, worktrees, host, forge
 - internal/round/winddown.go:94 — Env.WindDown: end the round, verify, report slot outcomes
-- internal/roundtick/tick.go:315 — Run: one tick (reconcile, merge behind gate, review, assign); `RunPass` at internal/roundtick/pass.go:31 loads state, builds the world, runs Run and saves (observe mode saves nothing); `StopVerifyFailed` at internal/roundtick/stop.go:17
-- internal/roundwatch/roundwatch.go:197 — Run: background watcher behind `rota round watch`
+- internal/roundtick/tick.go:315 — Run: one tick (reconcile, merge behind gate, review, assign); `RunPass` at internal/roundtick/pass.go:31 loads state, builds the world, runs Run and saves (observe mode saves nothing); `StopVerifyFailed` at internal/roundtick/stop.go:18
+- internal/roundwatch/roundwatch.go:198 — Run: background watcher behind `rota round watch`
 - internal/escalation/escalation.go:212 — Send: question to the human on an issue/PR thread
 - internal/orchestrate/orchestrate.go:97 — Env.Resolve: plan for the orchestrator launch (`rota orchestrate`)
 
 ## Key files / dirs
-- internal/round/ — about 57 files: reconcile, assign, holds (label and deferred-PR holds, read by candidates and assign), start, winddown, lease (`Env.ReadLease`/`ClearStaleLease` wrap roundlease Read/ClearStale), mark_merged_done (`MarkMergedDone`: records on done slots whether the PR is merged), pick/bestof, slots, needs_you, queue, support, saga, quota, accept/adopt, claims, retarget, switch (`rota round switch`: checkpoint a slot and move it to another account or harness), assign_phases, status_findings, receiver (`Env.Receives`/`receiverCheck`: why `Transfer` would refuse a slot as receiver; callers picking a receiver try the next slot on an error)
-- internal/roundcfg/ — round.* config keys (roundcfg.go:61 Settings, :221 FromConfig), support_fence.go (FenceClass, MayRun, SupportMachine), train.go (merge-train ordering)
+- internal/round/ — about 57 files: reconcile, assign (`clearNeedsHumanStep` takes the needs-human label off an issue a slot takes with `--accept-needs-human`; `openPRClaims` returns the open PR a redo takes over and its tip is recorded as the inherited base),  holds (label and deferred-PR holds, read by candidates and assign), start, winddown, lease (`Env.ReadLease`/`ClearStaleLease` wrap roundlease Read/ClearStale), mark_merged_done (`MarkMergedDone`: records on done slots whether the PR is merged), pick/bestof, slots, needs_you, queue, support (`round support offer --withdraw` releases the support claim; ids are checked before any is withdrawn), saga, quota, accept/adopt, claims, retarget (`Transfer` skips a queued PR the forge reports merged or closed, `queuedPRState`), switch (`rota round switch`: checkpoint a slot and move it to another account or harness), assign_phases, status_findings, receiver (`Env.Receives`/`receiverCheck`: why `Transfer` would refuse a slot as receiver; callers picking a receiver try the next slot on an error)
+- internal/roundcfg/ — round.* config keys (roundcfg.go:62 Settings, :215 FromConfig), support_fence.go (FenceClass, MayRun, SupportMachine), train.go (merge-train ordering)
 - internal/roundlease/ — per-repo orchestrator lease keyed on the git common dir (lease.go `Env.Acquire` :207, `Env.Read` :162, `Env.ClearStale` :258; marker.go `Armed` :38, the `round watch` marker file)
-- internal/roundtick/ — autopilot pass; state.go persists per-round tick state incl. Stopped/StoppedReason (`SetStop` :92, `SetStopped` :86); pass.go (`Pass`, `RunPass`), holds.go, refusal.go (`refusalScope`: what an assign refusal means for the rest of the tick), review.go, followup.go, targets.go, stop.go (`StopVerifyFailed`), observe.go, world_observe.go (read-only world for observation), readiness.go, adapt.go, wire.go, ahead.go (`assignAhead`: hands a done slot's next ready candidate to it before the merge lands its PR, and swaps the slot target for the queued PR ref)
+- internal/roundtick/ — autopilot pass; state.go persists per-round tick state incl. Stopped/StoppedReason (`SetStop` :87: one setter for stop and resume, reason empty on resume); pass.go (`Pass`, `RunPass`), holds.go, refusal.go (`refusalScope`: what an assign refusal means for the rest of the tick), review.go, followup.go, targets.go, stop.go (`StopVerifyFailed`), observe.go, world_observe.go (read-only world for observation), readiness.go, adapt.go, wire.go, ahead.go (`assignAhead`: hands a done slot's next ready candidate to it before the merge lands its PR, and swaps the slot target for the queued PR ref)
 - internal/roundwatch/ — watcher, autopilot.go, maintainer snapshot, seen.go; the watch marker and `Armed` now live in `internal/roundlease/marker.go` (so hooks read them without importing the watcher), and the Stop/prompt-hook digest that reads it is `internal/roundhook`
 - internal/roundhook/ — `roundhook.go`: the orchestrator-facing one-line digest, exit digest and Stop block (`Digest`, `ExitDigest`, `NeedsWatch`, `StopBlock`) that `rota hook` prints; reads the registry and `roundlease.Armed` only (also listed in hooks-guard)
 - internal/orchestrate/ — orchestrator launcher; does not run round start or doctor
@@ -51,7 +51,7 @@ Go 1.22, stdlib only; forge calls through internal/tracker; state in .rota/worke
 - bash test/sections/ files 81_round_wait.sh, 82_round_status.sh, 85_round_start.sh, 103_orchestrate.sh, 108_round_watch.sh, 114_round_autopilot.sh (via test/smoke.sh only at integration boundaries)
 
 ## Concerns
-- internal/round is large (about 14300 non-test lines, 57 files) and imports worker, harness, host, limits, tracker, landfreeze, overlap.
+- internal/round is large (about 14500 non-test lines, 57 files) and imports worker, harness, host, limits, tracker, landfreeze, overlap.
 - roundtick reads what a verdict means (hold, hold at head, route to a worker) from `landing.ClassifyVerdict`, not a table of its own.
 - roundtick and cli/round_tick.go both hold autopilot glue (`runAutopilotTick` at cli/round_tick.go:81, which calls `roundtick.RunPass`).
-- ledger imports gate and flakeledger; round_* CLI files number about 34, so the verb layer is as wide as the domain package.
+- ledger imports gate and flakeledger; round_* CLI files number about 33, so the verb layer is as wide as the domain package.

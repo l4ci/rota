@@ -1,8 +1,8 @@
 ---
 subsystem: doctor-and-reap
 summary: read-only preflight checks (rota doctor) and fail-closed cleanup of what a round left behind (rota reap)
-touched: 2026-11-29
-last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
+touched: 2026-12-04
+last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
 ---
 
 ## Purpose
@@ -16,8 +16,8 @@ Depends on (by map file): config-and-setup (config, rotatree, rotastate, initpro
 - internal/doctor/doctor.go:73 — `Input`: working dir, config-derived settings (incl. `RoundRosterSize`) and remote scan data the checks read (`Exec` and `Look` are injected by the caller)
 - internal/doctor/doctor.go:40 — `Check`: one report line (Name, Status, Detail, Hint)
 - internal/reap/reap.go:61 — `Kinds`: worktree, branch, tab, lease, skill cache, tmp, systmp
-- internal/reap/reap.go:323 — `Find`: list candidates for the given kinds
-- internal/reap/reap.go:576 — `Apply`: remove the provably safe candidates
+- internal/reap/reap.go:331 — `Find`: list candidates for the given kinds
+- internal/reap/reap.go:584 — `Apply`: remove the provably safe candidates
 - internal/reap/census.go:50 — `TakeCensus`: read-only tally of leftovers per class, which `doctor` reports (`Census` at :19; `CensusInput.Reap` is the one `reap.Input`, and the prunable-worktree class counts through `Find`)
 - internal/repoconfig/repoconfig.go:112 — `Record`: baseline of per-key digests of repo-scope git config; `Check` at :139 names the keys that moved
 - internal/cli/doctor.go:36 — `doctorCommand`: the `rota doctor` verb (`runDoctor` at :40)
@@ -25,7 +25,7 @@ Depends on (by map file): config-and-setup (config, rotatree, rotastate, initpro
 
 ## Key files / dirs
 - `internal/doctor/` — `doctor.go` (`Input`, `Report`, `Run`, `checkTable`), `runner` and the checks split by theme: `toolchain.go` (git, jq, host), `project.go` (config dir, gitignore, stale claims, state dir), `tracker.go` (connection, forge, accounts), `hooks.go` (hook, statusline, stop hook), `skills.go`, `codex.go` (Codex homes and kinds), `disk.go` (`Disk`, repo-config drift), `decisions.go`, `labels.go`, `external_knowledge.go`, `ports.go` (`SlotBlock`), `remote.go` (`RemoteScanner`)
-- `internal/reap/` — `reap.go` (Candidate (incl. `Prunable`, `Size`), HostOps, LeaseOps, Input (incl. `InstalledVersions`, `ProcessUses`, `Progress`), Result, `Find`, `Apply`), `ownership.go`, `tmp.go` (`ListTmp`, `StaleTmp`, `findTmp`, `removeTmp`), `systmp.go` (`findSysTmp`, `removeSysTmp`: smoke, gate and review dirs leaked in the system temp dir), `procuse.go` (`ProcUse`, the path-use data reap consumes; the readers live in `pidlive`: `ReadPathUses` picks `ReadProcUses` from /proc, else `ReadLsofUses` through `lsof -Fpn` on macOS; both fail closed), `census.go`
+- `internal/reap/` — `reap.go` (Candidate (incl. `Prunable`, `Size`), HostOps, LeaseOps, Input (incl. `InstalledVersions`, `ProcessUses`, `Progress`), Result, `Find`, `Apply`), `ownership.go`, `tmp.go` (`ListTmp`, `StaleTmp`, `findTmp`, `removeTmp`; `findUses`/`removeUses`/`sharedUses`, the shared process-table read), `systmp.go` (`findSysTmp`, `removeSysTmp`: smoke, gate and review dirs leaked in the system temp dir), `procuse.go` (`ProcUse`, the path-use data reap consumes; the readers live in `pidlive`: `ReadPathUses` picks `ReadProcUses` from /proc, else `ReadLsofUses` through `lsof -Fpn` on macOS; both fail closed), `census.go`
 - `internal/repoconfig/` — `repoconfig.go` only (`Record`, `Check`, `Drift`); also called by `rota round start`
 - `internal/cli/doctor.go`, `doctor_disk.go`, `reap.go` — verb side; `Deps.reapInput` (reap.go:159) builds the one `reap.Input` for both verbs and `Deps.doctorReapInput` (doctor_disk.go:81) reuses it; `Deps.processUsesReader` (deps.go) is `pidlive.ReadPathUses`
 
@@ -36,7 +36,7 @@ Go 1.22, standard library. No direct `os/exec`: `doctor` takes `Exec`/`Look`, `r
 - Invariants (doctor): read-only; a missing tool is a failed check, never an error; every `Fail` carries a `Hint`; `Warn` does not fail the report.
 - Host-specific checks branch on `host.CapabilitiesForKind(...)` (a host's `Diagnose` and `Harness.HerdrIntegration`) rather than on the host name.
 - Invariants (reap, fail-closed): the live set is the round's status rows plus the host's agents matched by cwd, never the registry alone; a running agent is never killed; a candidate holding work is listed with `Held` and never deleted; registered slots, `park/*` worktrees and branches, the base branch and any branch checked out in a worktree are never candidates.
-- Tab candidates need proof no agent is under them; what a host cannot prove is not listed. Skill-cache trees of installed rota binaries (`Input.InstalledVersions`) are never listed; when the versions cannot be read, other trees are held. Tmp candidates (entries under `<main checkout>/.rota/tmp`, only when `rotatree.Owned`) are held unless the process table (`pidlive.ReadPathUses`) is readable and shows no live process holding them; systmp candidates (leaked run dirs in the system temp dir) follow the same hold rule (`Find` reads the process table once),  and the census takes its process table from `CensusInput.ProcessUses` when set.
+- Tab candidates need proof no agent is under them; what a host cannot prove is not listed. Skill-cache trees of installed rota binaries (`Input.InstalledVersions`) are never listed; when the versions cannot be read, other trees are held. Tmp candidates (entries under `<main checkout>/.rota/tmp`, only when `rotatree.Owned`) are held unless the process table (`pidlive.ReadPathUses`) is readable and shows no live process holding them; systmp candidates (leaked run dirs in the system temp dir) follow the same hold rule. `Find` reads the process table once; `Apply` reads it once after the listing and its removers share that read (`removeUses`) for up to `applyUsesMaxAge` (30s, counted from when the read returned), re-reading sooner for an entry written at or after the read started. `Input.Progress` also reports every `applyProgressEvery` (100) removals,  and the census takes its process table from `CensusInput.ProcessUses` when set.
 - `doctor` counts leftovers through `reap.TakeCensus` over the same `reap.Input` `rota reap` builds, so doctor and reap apply one rule for what is left behind; worktree candidates carry `Prunable` and the census counts the prunable ones that are not `Held`.
 - Tests fake git, the host and the lease; `isolate_test.go` keeps config global-free.
 
@@ -46,4 +46,4 @@ Go 1.22, standard library. No direct `os/exec`: `doctor` takes `Exec`/`Look`, `r
 
 ## Concerns
 - The checks hang off one `runner` type across the `internal/doctor/*.go` files (`doctor.go` is about 315 lines); the table of checks is `checkTable` in `doctor.go`.
-- `reap.go` is about 726 lines covering the worktree, branch, tab, lease and skill-cache kinds (ownership proofs in `ownership.go`, tmp in `tmp.go`, system temp in `systmp.go`).
+- `reap.go` is about 743 lines covering the worktree, branch, tab, lease and skill-cache kinds (ownership proofs in `ownership.go`, tmp in `tmp.go`, system temp in `systmp.go`).

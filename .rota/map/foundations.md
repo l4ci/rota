@@ -1,8 +1,8 @@
 ---
 subsystem: foundations
 summary: leaf primitives every other package builds on: atomic files, locks and line stores, git and process execution, JSON, timestamps, path globs, bullet lines, liveness and small string helpers
-touched: 2026-11-29
-last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
+touched: 2026-12-04
+last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
 ---
 
 ## Purpose
@@ -13,6 +13,7 @@ Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fs
 
 ## Entry points
 - internal/fsio/atomic.go:19 — `WriteFileAtomic`; `WriteJSONAtomic` at writejson.go:14, `UpdateJSON` at writejson.go:49, `Locked` (sidecar advisory lock) at lock.go:40
+- internal/fsio/userfile.go:27 — `WriteUserFile` (rewrites a per-user file; a symlink stays and its target is written, mode kept); `WriteProjectFile` at :40 and `CheckProjectFile` at :52 write a project file only when it resolves under the project root and outside its `.git`; every refusal wraps `ErrLinkRefused` (:19)
 - internal/fsio/lines.go:15 — `AppendLine` (frames the record with `frameLine`, so a torn last line is not fused to the new one); `ReadLines` at :124 (`Lenient`/`Strict` policy) and `RewriteLines` at :147; `ReadJSON[T]` in readjson.go:43
 - internal/git/git.go:51 — `Runner` (`In` at :59 binds ctx and dir into a `Bound`); `Exec` at :64 runs git, `Via` at :70 adapts a `proc.Runner`, `Repo` (git.go:38) wraps a directory
 - internal/proc/proc.go:106 — `Run`: the one external-binary runner (`Cmd` at :51, `Runner` at :103); a completed command keeps its exit code and output when descendants hold its pipes past `WaitDelay`
@@ -25,7 +26,7 @@ Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fs
 - internal/shlex/shlex.go:16 — `Split`: Python `shlex.split` POSIX mode
 
 ## Key files / dirs
-- `internal/fsio/` — `atomic.go` (`WriteFileAtomic`), `writejson.go` (`WriteJSONAtomic`, `UpdateJSON`), `lock.go` (`Locked`, sidecar lock), `marker.go`, `lines.go`, `jsonl.go` (`AppendJSONL`, `ReadJSONL`; both frame a torn last line), `readjson.go`, `readtext.go` (`ReadText`, `ReadUserText`: failures but a missing file marked `Unreadable`), `temp.go`, `directory.go` (incl. `GlobDir`: literal dir, base-name pattern), `symlink.go`, `home.go` (`ExpandHome`), `doc.go`, `fsiotest/`, `testdata/`
+- `internal/fsio/` — `atomic.go` (`WriteFileAtomic`), `writejson.go` (`WriteJSONAtomic`, `UpdateJSON`, `ReadJSONStrictBlank`), `lock.go` (`Locked`, sidecar lock), `marker.go`, `lines.go`, `jsonl.go` (`AppendJSONL`, `ReadJSONL`; both frame a torn last line), `readjson.go`, `readtext.go` (`ReadText`, `ReadUserText`: failures but a missing file marked `Unreadable`), `userfile.go` (`WriteUserFile`, `WriteProjectFile`, `CheckProjectFile`, `ErrLinkRefused`; `resolvePath` walks one component at a time, never cleaning `..` first), `temp.go`, `directory.go` (incl. `GlobDir`: literal dir, base-name pattern), `symlink.go`, `home.go` (`ExpandHome`), `doc.go`, `fsiotest/`, `testdata/`
 - `internal/git/` — `git.go` (`Repo`, `Runner`/`Bound`, `Via`, `Base`, `CurrentBranch`, `Dirty`, `DirtyPaths`, `StatusPaths`, `CommonDirVia`, `CommitsSince`, `WorktreePath`), `blame.go` (`BlameLineDates`, `ParseBlameDates`), `diff.go` (`ChangedPaths`, `ChangedLines`, `RemoteBase`; `DiffFiles` at :103 lists every path a span touches with `--no-renames`, so both names of a rename, the one path list for approval, freshness and footprints), `worktree.go` (`ParseWorktrees`), `ancestry.go` (`IsAncestorWith`, `AncestryError`)
 - `internal/proc/` — `proc.go` (`Cmd`, `Result`, `Run`, `DefaultTimeout`, `NoTimeout`, `WaitDelay`), `duplex.go` (`Duplex`)
 - `internal/jsonx/` — `jsonx.go` ordered `Object`, `Decode`, `Marshal`, `MarshalCompact`, `PyFloat`; `testdata/`
@@ -35,7 +36,7 @@ Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fs
 - `internal/semver/` — `semver.go` only: the lenient rule never rejects (`CompareLenient`), `Strict` accepts only a three-part core; `Compare`, `Before`; callers: update, release, config
 - `internal/hostenv/` — `hostenv.go` (`Prefixes`, `ConfigVars` and `IsolationVars`, `Drop`, `Scrub`: which env vars name a host session or point at the real harness config; `gen/` prints the prefix list to `test/lib/host-env-prefixes`); callers: worker, testiso
 - `internal/remoteurl/` — `remoteurl.go` (`Parse`: host, owner, name of a git remote URL); callers: tracker, cli, bugreport
-- `internal/stamp/`, `internal/shlex/`, `internal/pystr/` (with `testdata/`), `internal/strutil/` (`FirstLine`, `Clip`, `TailLines`, `ShortSHA`, `StripControls`, `Display`, `HumanBytes`, `SameSHA`)
+- `internal/stamp/`, `internal/shlex/`, `internal/pystr/` (with `testdata/`), `internal/strutil/` (`SortedKeys`, `FirstLine`, `Clip`, `Cut`, `TailLines`, `ShortSHA`, `StripControls`, `Display`, `HumanBytes`, `SameSHA`)
 
 ## Stack
 Go 1.22, standard library only (`os/exec`, `syscall`, `encoding/json`).
@@ -49,6 +50,8 @@ Go 1.22, standard library only (`os/exec`, `syscall`, `encoding/json`).
 - `bulletfmt` owns the bullet line shape, the list-marker rule (`CutMarker`), the bullet count and the title lookup; what goes in the stamp and where bullets live stay with each knowledge store.
 - `pidlive` is the one rule for "is this pid running"; the host and the orchestrator lease both use it so an unreaped exited holder reads as gone.
 - `fsio` also has `LockedCtx`, `AppendLineUnique`, `UpdateJSONStrict`, `UpdateJSONStrictBlank` (a blank file starts from the default), `WriteFileAtomicMode`; errors callers match on: `ErrLockTimeout`, `ErrNotLanded`, `ErrUnreadable`. `Unreadable(err)` (readjson.go:18) is the one way to mark a failed read of a user's file as `ErrUnreadable` (exit 5, "fix or remove it"); `knowledge`, `mapqa` and `extknowledge` use it for their sources.
+- Symlinks: state rota owns keeps `WriteFileAtomic`; a per-user file (`~/.claude/settings.json`) goes through `WriteUserFile`, a file inside a (possibly cloned) project through `WriteProjectFile`. `ErrLinkRefused` is the user's layout, so `exitmap` maps it to exit 5 with `ErrUnreadable`. Callers that create directories call `CheckProjectFile` first.
+- `strutil.Cut(s, limit, keep, suffix)` is the one rune-bounded truncation (`Display` and debugctr summaries use it).
 - `pystr` and `shlex` exist because Go's `\s`, `\d`, `\w` are ASCII; ports that must match Python use these.
 - Callers adapt `git.Runner` and `proc.Runner` instead of carrying their own exec wrappers; tests inject fakes.
 
@@ -57,5 +60,6 @@ Go 1.22, standard library only (`os/exec`, `syscall`, `encoding/json`).
 
 ## Concerns
 - `jsonx.go` and the `fsio` writers (`atomic.go`, `writejson.go`, `lock.go`) byte-compat requirements make small changes affect every state file; the testdata fixtures guard them.
+- `fsio.resolvePath` (userfile.go) mirrors kernel path resolution by hand (link loops capped at 40 hops, `..` and `.` after a missing component refused), so re-read it before touching write-through-symlink behavior.
 - `pidlive` reads `/proc`, `ps` and `lsof` output (`StartTicks`, `parseProcStat`, `ReadPathUses`), so it is platform-sensitive.
 - `pathglob` is shared by several policy packages, so a change to `Match` semantics moves review, scope-drift, lens and knowledge scoping together.

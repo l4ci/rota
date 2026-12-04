@@ -1,8 +1,8 @@
 ---
 subsystem: config-and-setup
 summary: layered config, project seeding and registry, on-disk layout paths, version and update checks, and the one-shot migrations
-touched: 2026-11-29
-last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
+touched: 2026-12-04
+last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
 ---
 
 ## Purpose
@@ -20,7 +20,7 @@ Depends on (by map file): foundations (fsio, git, jsonx, proc, pystr, strutil, s
 - internal/rotatree/rotatree.go:70 — `Dir`, `File` at :73: the in-tree `.rota/` layout; `FindRoot` in root.go:56
 - internal/rotastate/rotastate.go:26 — `CommonDirVia`: git common dir; owns `<git-common-dir>/rota/`
 - internal/rotatree/temproot.go:77 — `FindTempRoot`: the project temp root `<main checkout>/.rota/tmp` (`TempRoot` at :33, `EnclosingTempRoot` :50, `Owned` :144); creates nothing
-- internal/cfgdir/cfgdir.go:43 — `Resolve`: global config dir from an injected `Env` (`Dir` at :64, `DataDir` :75, `StateDir` :89)
+- internal/cfgdir/cfgdir.go:43 — `Resolve`: global config dir from an injected `Env` (`Dir` at :78, `DataDir` :89, `StateDir` :100; all three share `xdgDir`)
 - internal/migrate/migrate.go:128 — `Run`: backlog-file to tracker issues migration
 - internal/hvmigrate/hv.go:683 — `RunHv`: the hv-era to rota project migration
 
@@ -28,7 +28,7 @@ Depends on (by map file): foundations (fsio, git, jsonx, proc, pystr, strutil, s
 - `internal/config/` — `config.go` (layering), `global.go` (machine-wide layer), `local.go`, `keys.go`, `schema.go`, `types.go`, `typed.go` (typed schema), `scope.go`, `settings.go`, `autonomy.go`, `change.go`, `labels.go`, `lenses.go`, `reviewdepth.go`, `verbs.go`, `fill.go`, `orchestrate.go` (Migrate, Reconcile, Diagnose), `migrate_{round,accounts,merges,scope,source,files}.go` (config key migrations), `refpage.go` + `reference.tmpl.md`, `genref/main.go` (writes the generated config reference), `testdata/`, `divergent/`
 - `internal/initproj/` — `init.go` (Init, `ErrSeed`), `seed.go`, `blocks.go`, `gitignore.go`, `signals.go`, `umbrella.go`, `check.go` (`Check`, preflight), `testdata/golden`
 - `internal/projects/` — `projects.go` (registry in `$XDG_STATE_HOME/rota`, `Register`, `List`, `Cleanup`, `Remove`; `registryPath` has no side effect, `openRegistry` first moves a registry left in the config dir, under the registry lock), `screen.go`
-- `internal/repos/` — `repos.go` (`Load`, `Rels`, `Paths`, `Realpath` for `.rota/repos.json`), `edit.go` (locked read-modify-write), `umbrella.go` (`Umbrella`, `VerdictRepo`: the repo name keying a branch's verdicts)
+- `internal/repos/` — `repos.go` (`Load`, `LoadFile` for a legacy registry file outside root, `Rels`, `Paths`, `Realpath` for `.rota/repos.json`), `edit.go` (locked read-modify-write), `umbrella.go` (`Umbrella`, `VerdictRepo`: the repo name keying a branch's verdicts)
 - `internal/rotatree/` — `rotatree.go` in-tree path helpers (`Config`, `Workers`, `Status`, ...), `root.go` (`FindRoot`, `AtUmbrellaRoot`, `ErrNoRoot`, `ErrMasked`), `temproot.go` the project temp root (`FindTempRoot`, `TempRoot`, `EnclosingTempRoot`, `Owned`), `walk.go`
 - `internal/rotastate/` — `rotastate.go` only: the per-checkout runtime dir (`File`, `SessionDir`, `CodexDir`, `OpencodeDir`, `MainCheckout`)
 - `internal/cfgdir/` — `cfgdir.go` only: config, data and state dir lookup over an injected `Env` (`Resolve`, `Dir`, `DataDir`, `StateDir`); imports no rota package, read by `config`, `projects` and the cli
@@ -50,7 +50,9 @@ Go 1.22, standard library; JSON files read and written through `jsonx` and `fsio
 - Packages ask `rotatree` or `rotastate` for a path instead of joining `".rota"` themselves.
 - `rotastate` resolves the git common dir symlink-safe so every worktree and spelling of a path agree.
 - A corrupt global config warns once per process (`WarnWriter`). A blank project `config.json` or `config.local.json` reads as `{}` through one rule, `config.ReadLayer` (used by check, fill, init, save-global; `SaveLocal` writes through `updateLayer`).
-- `repos.json` edits in `repos/edit.go` hold the file's lock from read to write.
+- `repos.json` edits in `repos/edit.go` hold the file's lock from read to write; `hvmigrate` reads the legacy registry through `repos.LoadFile`.
+- A blank `counters.json` passes `initproj.checkCounters` (read with `fsio.ReadJSONStrictBlank`); `migrate.Run` refuses an unparseable issue-map file instead of replacing it (`fsio.CheckJSONStrictBlank`).
+- `config.Int` and `config set` word range errors through one `rangeWant`; an unknown key wraps `config.ErrUnknownKey`.
 - The legacy registry move returns its failure (the old file stays, the next call retries); a failed removal of a superseded old copy only warns on stderr.
 - The `autonomy.level` key is named once as `config.AutonomyLevelKey`.
 - `legacystate` is the one live dependency on the old layout and names the old spelling on purpose; `hvmigrate` can be deleted without touching it.

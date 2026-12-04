@@ -1,8 +1,8 @@
 ---
 subsystem: test-infra
 summary: the merge gate, sharded smoke suite, doc lints, fakes, e2e scenarios, evals, test-cost audit and the shared Go test helpers
-touched: 2026-11-29
-last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
+touched: 2026-12-04
+last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
 ---
 
 ## Purpose
@@ -13,11 +13,11 @@ Depends on (by map file): foundations (`hostenv`, read by `testiso`), cli-dispat
 
 ## Entry points
 - test/gate.sh:1 — full gate: validate-skills, doclint, grep gate, gofmt, `go vet`, `go test -race`, sharded smoke, all concurrent
-- test/fast.sh:40 — `FAST_PATH_MAP`: the one glob-to-check table that maps changed files to the targeted checks (`rota test run fast`; #3956)
+- test/fast.sh:41 — `FAST_PATH_MAP`: the one glob-to-check table that maps changed files to the targeted checks (`rota test run fast`; #3956)
 - test/runner.sh:1 — smoke runner: builds a throwaway `.rota/` and sources `test/sections/*.sh` in order (`test/smoke.sh` is a wrapper)
 - test/py-tests.sh:1 — runs the Python harness tests listed in `test/py-tests.txt` (`--check` fails on an unlisted `test/*_test.py`; shared by gate, fast tier and CI; #3420)
 - test/doclint.sh:1 — repository doc lints, no smoke state
-- internal/testiso/testiso.go:27 — `init`: drops `ROTA_CONFIG_DIR`, points `XDG_CONFIG_HOME` at a missing path, scrubs host-session env by `hostenv.Prefixes` (HERDR_*, HC_*, ORCA_*, TMUX*)
+- internal/testiso/testiso.go:33 — `init`: drops `ROTA_CONFIG_DIR`, points `XDG_CONFIG_HOME` at a missing path, scrubs host-session env by `hostenv.Prefixes` (HERDR_*, HC_*, ORCA_*, TMUX*), points `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` at /dev/null
 - internal/testiso/tripwire.go:22 — `NewTripwire`: fake host binaries first on PATH for TestMains; `Check` :58; the TestMains of cli, host, issues, round, tracker and worker call it instead of carrying their own copy (#3955)
 - internal/gittest/gittest.go:151 — `NewRepo`; `Run` at :61, `Init` at :79, `Commit` at :145
 - test/treescan/main.go:46 — `main`: runs tree-inspecting tests in the fast tier, listed in test/treescan/registry.json
@@ -43,8 +43,8 @@ Bash and Python 3 standard library for the suite; Go 1.22 `testing`. Fakes stand
 - Invariants: sections run under `set -euo pipefail`, so a verb capture is written `OUT=$(rota ...) || vfail`; `lint-sections.py` flags bare captures. A section may use state from earlier sections in its own shard but not from another shard (`--random` checks this).
 - Only one gate runs per machine; a second waits. The gate also takes a slot of the repo test lock.
 - Failed Go packages and smoke shards retry once after the first pass.
-- The fake `herdr` only appends to a log and prints canned JSON; never put the real `herdr` on a test's PATH. e2e uses poison stand-ins for tmux, herdr, gh and glab.
-- A Go test package that loads config imports `testiso` blank; `gittest` fixes identity, default branch and symlink resolution; tests that need a state dir use `rotastatetest.CommonDir`, not hand-built paths.
+- The fake `tmux` drops a killed window from its host snapshot too (`FAKE_TMUX_SNAPSHOT`). The fake `herdr` only appends to a log and prints canned JSON; never put the real `herdr` on a test's PATH. e2e uses poison stand-ins for tmux, herdr, gh and glab.
+- A Go test package that loads config imports `testiso` blank; `gittest` fixes identity, default branch and symlink resolution, and (with `testiso`) turns user and system git config off so a developer's signing key or hooks cannot fail the code under test (a test of git config selects its own file with `t.Setenv`); tests that need a state dir use `rotastatetest.CommonDir`, not hand-built paths.
 - Source-scan tests (tests that read other packages' files) are registered in `test/treescan/registry.json` so the fast tier still runs them.
 - `--smoke-only` skips the doc lints; they run in `.github/workflows/ci.yml` (`validate-skills.py`, `doclint.sh`, `py-tests.sh`, gofmt, vet, `go test ./...`), while `.github/workflows/smoke-shards.yml` runs `gate.sh --smoke-only --random`.
 - Doc contract files name the paths they describe in front matter, with last-verified commits in `docs/contributing/contract/STAMPS` (`check-doc-stamps.py`).

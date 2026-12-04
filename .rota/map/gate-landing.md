@@ -1,8 +1,8 @@
 ---
 subsystem: gate-landing
 summary: manual-gate registry, landing adapters and freeze, post-gate bookkeeping, footprint overlap, ship and release domain logic
-touched: 2026-11-29
-last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
+touched: 2026-12-04
+last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
 ---
 
 ## Purpose
@@ -17,7 +17,7 @@ Depends on: review-verdicts (proof, flakeledger, testledger via landing), tracke
 - internal/land/land.go:152 — `MergeForge`, forge merge pinned to the verified head
 - internal/landfreeze/freeze.go:24 — freeze `Record`; `Decide` at :174 (the one admission rule)
 - internal/postgate/postgate.go:55 — `Gate` (per-item bounce accounting); `Train` at :84; `Book` port at :17
-- internal/landing/verdict.go:84 — `ClassifyVerdict`, the single verdict-to-meaning table
+- internal/landing/verdict.go:85 — `ClassifyVerdict`, the single verdict-to-meaning table
 - internal/ship/merge.go:39 — `MergeBranch`; `MergePR` at :110; undo: `PlanUndo` internal/ship/undo.go:51, `ApplyUndo` :171
 - internal/release/flow.go:157 — `PlanPush`; `Detect` internal/release/version.go:239, `Bump` :314
 
@@ -31,7 +31,7 @@ Depends on: review-verdicts (proof, flakeledger, testledger via landing), tracke
 - internal/overlap/ — overlap.go: Clean, Shared, Filter, Both, Paths, Dirs; `Clean` delegates to internal/pathglob, `Shared` to `pathglob.MatchEntry` with the `SingleLevel` flavour
 - internal/ship/ — body.go (PR body), closes.go, merge.go (merge failures worded through `land.Failure.Refusal` and `mergeWords`), pr.go, refusal.go, restore.go, strategy.go, undo.go, worktree.go (ClearWorktree; the verdict repo key comes from `repos.VerdictRepo`), git.go
 - internal/release/ — changelog.go, flow.go (push/publish plans), host.go, notes.go, pending.go (release nudge), version.go (version-file registry, semver bump via `internal/semver`)
-- CLI: internal/cli/gate.go, gate_report.go, ship.go, ship_finish.go, ship_strategy.go, release.go, release_gate.go, round_freeze.go
+- CLI: internal/cli/gate.go, gate_report.go (the report poster binds the lifecycle context before resolving targets, so a cancelled train still delivers its reports), ship.go, ship_finish.go, ship_strategy.go, release.go, release_gate.go, round_freeze.go
 
 ## Stack
 Go, stdlib only. Git and forge access through injected ports (`land.Git`, `ship.Git`, `release.PushPorts`, `tracker.Adapter`), so logic runs against fakes.

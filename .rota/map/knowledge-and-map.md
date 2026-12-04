@@ -1,8 +1,8 @@
 ---
 subsystem: knowledge-and-map
 summary: project knowledge, decisions and glossary files, the external knowledge repo, topic-name matching, the subsystem map and QA indexes, staleness listing and the shared frontmatter parser
-touched: 2026-11-29
-last_mapped_commit: 655a36561c2d59da6ebc1428ccf644cd48ae69d6
+touched: 2026-12-04
+last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
 ---
 
 ## Purpose
@@ -14,7 +14,7 @@ Depends on (by map file): foundations (fsio, git, jsonx, pystr, stamp, strutil, 
 ## Entry points
 - internal/knowledge/scope.go:30 — `Store`: locates the knowledge files of one project (root plus sub-repo map)
 - internal/knowledge/query.go:26 — `Store.Query`: topic read by scope with tier filtering
-- internal/knowledge/ops.go:73 — `Store.Add`: write a bullet (title, body, date, sha, paths); sibling verbs `Amend` :175, `RenameTopic` :301, `Replace` :443, `Remove` :542
+- internal/knowledge/ops.go:73 — `Store.Add`: write a bullet (title, body, date, sha, paths); sibling verbs `Amend` :175, `RenameTopic` :301, `Replace` :441, `Remove` :550
 - internal/extknowledge/fresh.go:129 — `Clone.Freshen`: bounded fetch and fast-forward before a read
 - internal/extknowledge/read.go:191 — `Clone.QueryWith`: read external topics; write side is `Clone.Add` at write.go:74
 - internal/topicmatch/topicmatch.go:29 — `Headings`; `ReadIndex` :72, `WriteIndex` :94, `Slugify` :14
@@ -23,7 +23,7 @@ Depends on (by map file): foundations (fsio, git, jsonx, pystr, stamp, strutil, 
 - internal/frontmatter/frontmatter.go:53 — `Parse`: frontmatter map, list keys and body; `Fence` at :28, `SetField` at :126
 
 ## Key files / dirs
-- `internal/knowledge/` — `scope.go` (Store, `Umbrella`, `ErrScope`), `query.go`, `ops.go` (Add, Amend, RenameTopic, Replace, Remove; a rename target is checked by `checkMoveTarget`, and Replace drops the tier record of a removed title), `paths.go` (path-scoped bullets, matched with `pathglob.Match`), `tier.go` (sidecar, tiers provisional/confirmed/deprecated), `bullet.go` (on `bulletfmt`; title lookups go through `bulletfmt.ResolveTitle`, and `Stats` counts bullets with `bulletfmt.Count`), `hit.go` and `hitbuffer.go` (gitignored `knowledge-hits.jsonl`), `decisions.go`/`decisionwrite.go`/`decisionentry.go`, `glossary.go` (term names validated before write), `block.go`, `instructions.go` with `skills_block.md`, `which.go`
+- `internal/knowledge/` — `scope.go` (Store, `Umbrella`, `ErrScope`), `query.go`, `ops.go` (Add, Amend, RenameTopic, Replace, Remove; a rename target is checked by `checkMoveTarget`, and Replace drops the tier record of a removed title), `paths.go` (path-scoped bullets, matched with `pathglob.Match`), `tier.go` (sidecar, tiers provisional/confirmed/deprecated), `bullet.go` (on `bulletfmt`; title lookups go through `bulletfmt.ResolveTitle`, and `Stats` counts bullets with `bulletfmt.Count`), `hit.go` (`rekeyContradictions` keeps pending contradiction-queue entries through an identity edit) and `hitbuffer.go` (gitignored `knowledge-hits.jsonl`), `decisions.go`/`decisionwrite.go`/`decisionentry.go`, `glossary.go` (term names validated before write), `block.go`, `instructions.go` with `skills_block.md` (written through `fsio.WriteProjectFile`, so a project link that leaves the project is refused), `which.go`
 - `internal/extknowledge/` — external repo (`README.md`, `topics/<slug>.md`, `rota-knowledge.json`): `read.go`, `write.go`, `edit.go` (Remove, Replace; title lookup through `bulletfmt.ResolveTitle`), `split.go`, `fresh.go`, `hits.go` (per-machine log in the state dir), `state.go`, `stats.go`, `lifecycle.go`, `migrate.go`, `bullet.go`, `extknowledge.go`
 - `internal/topicmatch/` — `topicmatch.go`: heading, read-index and write-index matching; used by `knowledge` (`query.go`, `decisions.go`) and extknowledge read/write
 - `internal/mapqa/` — `mapqa.go`: per-name reads, managed index blocks (`MapIndexBlock`, `QAIndexBlock`, `WriteIndex`), size stats (`Stats`) and stale/cap notes (`StaleNote`, `CapNote`)
@@ -37,6 +37,7 @@ Go 1.22, standard library; markdown and JSON files on disk. `extknowledge` shell
 - Invariants: `frontmatter` understands only `key: value` and inline lists `key: [a, b]` between `---` lines (no nesting, no quoting); file formats stay byte-compatible with the earlier Python helpers.
 - Topic-name matching differs on purpose by operation and store (headings, read index, write index); each rule is one named function in `topicmatch`.
 - A knowledge hit appends a JSON line to the gitignored `knowledge-hits.jsonl` instead of rewriting the tier sidecar; `rota knowledge tier fold` applies the buffer.
+- Identity edits (`RenameTopic`, `Amend` with a retier) fold buffered hits, write the markdown and re-key the tier sidecar and the pending contradiction queue inside one `rekeyContradictions` pass; a hit locks the markdown owner and then the hit buffer (`lockFiles`), the same order as those edits.
 - Glossary terms are canonical names and are never tiered (`GlossaryTopic`).
 - `Freshen` never resets: a dirty or diverged clone or an unreachable remote returns a one-line warning and the caller reads what is on disk. Hits for the external clone live in the state dir, never in the clone.
 - A source that exists but cannot be read or parsed (knowledge block, map/QA files, external topic files) returns `fsio.Unreadable(err)`, which the CLI exits 5 for; a topic indexed but not yet written is skipped, any other unreadable file is an error. `extknowledge` has one topic traversal (`Clone.walk`, walk.go:41) behind both query and match.
