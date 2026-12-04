@@ -1,5 +1,44 @@
 # Changelog
 
+## v0.39.1 — 2026-12-04
+
+Rounds and workers recover more cleanly, damaged state files are refused instead of overwritten, and knowledge harvest marks several comments at once.
+
+### New
+
+- **Batch harvest marks.** `knowledge harvest --mark` takes several comment ids, and `--mark-all` marks every comment the listing shows. Each issue gets one mark comment (#4563).
+- **Release notes coverage warning.** `release notes --from commits` warns when most commits fall in Other, and `--json` reports `unbucketed`, `other` and `total`. `/rota-release` then marks no bump type as recommended and asks you to choose (#4566).
+- **`round assign --accept-needs-human`** assigns an issue labelled `needs-human`; the label is cleared once a slot takes the issue (#4528).
+
+### Changed
+
+- **Rounds and takeovers.** `round assign --take-over` takes an issue back from the support machine (#4523) and accepts any open claim for `--reclaim-stale` (#4524). `round support offer --withdraw` releases the support claim (#4565). `round transfer` skips a queued PR that is already merged or closed (#4561), and assign-ahead tries the next item after an item refusal (#4465).
+- **Workers and hosts.** Dispatch tolerates harness startup notices (#4564). Workers stop chasing the base after green proof (#4539). herdr-core panes are detected, and tmux targets sessions and windows by exact name (#4474, #4470). Orca boot pane exits fail fast, and pre-input failures report "not submitted" (#4615, #4472).
+- **Reap and processes.** On Linux, `reap --apply` re-reads `/proc` before every removal, so newly opened temp entries are kept (#4594). Process kills check process identity first, so a recycled pid is never killed (#4616). Reap keeps the installed rota's skill trees (#4469).
+- **Safer file writes.** Corrupt `counters.json`, debug sessions, `issue-map.json` and `repos.json` are refused instead of overwritten (#4440, #4597, #4660). Project symlinks must stay inside the project, and user files keep their links and modes on rewrite (#4438). `repos.json` writes are locked (#4427), and a torn trailing line is repaired before an append (#4439).
+- **Knowledge.** Pending contradictions survive identity edits (#4608), knowledge hits are serialized with bullet edits (#4607), and glossary term names are checked before a write (#4446).
+- **Skills.** The skill cache is keyed by version and digest (#4462). `skills status` reports unmanaged paths (#4457), and the manifest is checked under the root lock (#4461).
+- Large internal cleanup: shared helpers for launch scanning, worker accounts, XDG lookups, git ancestry and worktree parsing; dead forge and backlog code removed.
+- Exit codes and JSON for scripts:
+  - `repo add` and `repo rm` exit 5 on a corrupt `repos.json` (they exited 70 and 3), and 6 when the registry lock times out (#4660, #4427).
+  - `knowledge harvest --mark` with an unknown id exits 3 after it marks the other ids, and keeps the batch `data` (#4563).
+  - `migrate` exits 5 on a corrupt `issue-map.json` instead of overwriting it (#4597).
+  - Every unreadable knowledge source is reported for exit 5 (#4448). Corrupt counter and debug session writes, and refused symlink writes (hook install included), exit 5.
+  - Plain `round assign` refuses an issue held by `needs-human`, `needs-info` or an open-source-PR deferred finding (exit 4).
+  - Orca and herdr-core dispatch failures before input is sent exit 6 (retryable), not 5.
+  - `plan check` reads acceptance criteria from the issue body only; criteria kept only in a design note now fail (exit 1). Move them into the issue's `Acceptance` section with `item section set`.
+  - Renames onto an invalid target and invalid glossary names exit 4.
+  - `debug counter inc-cycle` is removed, and `debug counter show` drops `hypothesisCycles`. `summary.failedFixes` and the `ship finish` learning prompt count failed debug verdicts.
+  - `decisions topics` and `stats` add a `decisions` count, and `bullets` counts decisions.
+  - `item release` adds a nullable `reason`. The landing-lock holder file is JSON; a legacy text holder blocks every slot.
+  - Trailing-slash globs (`dir/`) match the directory recursively, in knowledge path scopes and change classification.
+
+### Stats
+
+197 commits, 574 files changed, +13579 −4544 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.39.0...v0.39.1
+
 ## v0.39.0 — 2026-11-27
 
 Refactor reviews gain a less-code lens, on-hold issues stay out of work selection, and landing and cleanup get safer when a step fails.
