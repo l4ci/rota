@@ -357,7 +357,7 @@ as a `learning` comment on the issue it came from (`rota item comment add <ID> -
 A learning with no issue is filed upstream with `/rota-bugreport` or `/rota-capture`. Main's
 `/rota-learn` runs `rota knowledge harvest` (learning comments on issues merged in the round, not
 yet marked) and the orchestrator decides per comment: fold it in with `rota knowledge add`, or
-reject it. Either way it runs `rota knowledge harvest --mark <commentId>`. `--mark` is refused on a
+reject it. Either way it runs `rota knowledge harvest --mark <commentId>` (several ids, or `--mark-all`, in one call: one tracker comment per issue). `--mark` is refused on a
 support machine; listing is allowed. Only comments by authors with write access count, so a
 stranger's `learning` comment never reaches `KNOWLEDGE.md`; a forge that cannot say who may write
 (GitLab) is refused with `blockedBy: forge`, and so is `round start` with `round.support` set.
