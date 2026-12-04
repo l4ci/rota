@@ -191,3 +191,56 @@ func TestFileFollowUpsConcurrent(t *testing.T) {
 		}
 	}
 }
+
+// commentingBackend posts one comment on an item right after a caller read its
+// detail, which is where a concurrent worker's comment can land.
+type commentingBackend struct {
+	*backlog.File
+	t     *testing.T
+	reads int
+	at    int
+}
+
+func (c *commentingBackend) Detail(ref string) (string, bool, error) {
+	text, ok, err := c.File.Detail(ref)
+	if c.reads++; c.reads == c.at {
+		if _, cerr := c.File.AddComment(ref, "finding", "from the worker"); cerr != nil {
+			c.t.Error(cerr)
+		}
+	}
+	return text, ok, err
+}
+
+// A comment written around a follow-up append survives it, and so does the append,
+// whichever of the append's reads it lands after.
+func TestFileFollowUpsKeepsAConcurrentComment(t *testing.T) {
+	for _, at := range []int{1, 2} {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, ".rota"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for f, c := range map[string]string{"BACKLOG.md": "# TODO\n\n## Tasks\n\n## Completed\n", "counters.json": "{}\n"} {
+			if err := os.WriteFile(filepath.Join(dir, ".rota", f), []byte(c), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		file := &backlog.File{Root: dir}
+		id, _, err := FileFollowUps(file, dir, minors("one"), "#77", "review-quality", "FAIL")
+		if err != nil {
+			t.Fatal(err)
+		}
+		be := &commentingBackend{File: file, t: t, at: at}
+		if _, added, err := FileFollowUps(be, dir, minors("two"), "#77", "review-quality", "FAIL"); err != nil || added != 1 {
+			t.Fatalf("append: %d %v", added, err)
+		}
+		if be.reads < at {
+			continue // the append reads under the lock, not through Detail
+		}
+		text, _, _ := file.Detail(id)
+		for _, want := range []string{"### two", "from the worker"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("comment after read %d: item lacks %q:\n%s", at, want, text)
+			}
+		}
+	}
+}

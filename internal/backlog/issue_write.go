@@ -976,8 +976,10 @@ func (b *Issues) Status(ref string) (*Status, error) {
 	return st, nil
 }
 
-// SetDetail replaces the body text of an open issue and keeps its fields block.
-func (b *Issues) SetDetail(ref, text string) error {
+// UpdateDetail rewrites the body text of an open issue and keeps its fields
+// block. fn runs on the body this call read; the tracker has no lock, so an edit
+// landing between that read and the write is still lost.
+func (b *Issues) UpdateDetail(ref string, fn func(old string) (string, error)) error {
 	tr, err := b.tracker()
 	if err != nil {
 		return err
@@ -993,6 +995,10 @@ func (b *Issues) SetDetail(ref, text string) error {
 		return refused(blockedby.ClosedItem, ErrClosed, "[%s] is closed on the issue tracker", ref)
 	}
 	_, err = b.editBody(tr, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+		text, err := fn(d.Text)
+		if err != nil {
+			return false, err
+		}
 		d.Text = strings.Trim(text, "\n")
 		return true, nil
 	})
