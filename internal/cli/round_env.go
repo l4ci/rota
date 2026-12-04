@@ -141,8 +141,9 @@ func accountedRoundEnv(c *Ctx, ctx context.Context, root string) round.Env {
 // round verbs and doctor alike. A nil board with a nil error means file mode,
 // which has no claims; via, when set, supplies the trackers.
 func claimBoard(c *Ctx, root string, via func(context.Context, string) (backlog.Tracker, error)) (round.Board, error) {
-	if caps, _, err := c.backendMode(root); err != nil || !caps.IssueIDs {
-		return nil, nil
+	caps, _, err := c.backendMode(root)
+	if err != nil || !caps.IssueIDs {
+		return nil, err
 	}
 	be, err := openBacklogVia(c, root, false, "", via)
 	if err != nil {

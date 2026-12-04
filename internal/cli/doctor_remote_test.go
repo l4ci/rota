@@ -59,6 +59,9 @@ func TestClaimBoardOpenErrorAndFileMode(t *testing.T) {
 	if _, err := claimBoard(c, root, nil); err == nil || !strings.Contains(err.Error(), "tracker offline") {
 		t.Fatalf("open error = %v, want the tracker error", err)
 	}
+	if _, err := claimBoard(c, trackerProject(t, `{"issues": {"source": "nope"}}`), nil); err == nil {
+		t.Fatal("a backend mode that cannot be read must be an error, not file mode")
+	}
 	env := withBoard(c, root, round.Env{})
 	if env.Board != nil || len(c.warnings) != 1 || !strings.Contains(c.warnings[0], "claim check skipped") {
 		t.Fatalf("withBoard board %v warnings %v, want a warning and no board", env.Board, c.warnings)

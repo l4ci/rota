@@ -110,10 +110,10 @@ func openItems(c *Ctx, id string) (plan.Items, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !issue {
-		return plan.FileItems(fileBackend(root), c.deps().Getenv("ROTA_OPEN_SECTIONS")), nil
-	}
-	return plan.NewIssueItems(func() (backlog.Backend, error) {
+	return plan.NewItems(func() (backlog.Backend, error) {
+		if !issue {
+			return fileBackend(root), nil
+		}
 		be, _, _, err := itemOpen(c, id)
 		return be, err
 	}), nil

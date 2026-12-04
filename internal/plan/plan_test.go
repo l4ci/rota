@@ -2,13 +2,13 @@ package plan
 
 import (
 	"errors"
-	"fmt"
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/frontmatter"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/golden"
 	"github.com/l4ci/rota/internal/rotatree"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -330,29 +330,28 @@ func TestExplicitAndMintedSliceRace(t *testing.T) {
 	}
 }
 
-// itemsFake is an in-memory file Backend: open bullets from md, detail texts by ID.
-// A nil md is a missing BACKLOG.md.
-type itemsFake struct {
-	backlog.Backend
-	md      *string
-	details map[string]string
-}
-
-func (f itemsFake) Rows() ([]backlog.Row, error) {
-	if f.md == nil {
-		return nil, fmt.Errorf("BACKLOG.md: %w", backlog.ErrNotFound)
+// fileItems is a file backlog in a temp dir: BACKLOG.md (none when md is "")
+// and the files under .rota/ by relative path.
+func fileItems(t *testing.T, md string, files map[string]string) *backlog.File {
+	t.Helper()
+	root := t.TempDir()
+	if md != "" {
+		files = maps.Clone(files)
+		if files == nil {
+			files = map[string]string{}
+		}
+		files["BACKLOG.md"] = md
 	}
-	var rows []backlog.Row
-	for _, e := range backlog.OpenBullets(*f.md) {
-		b, _ := backlog.ParseOpen(e.Line)
-		rows = append(rows, backlog.Row{ID: e.ID, Key: e.ID, Type: e.ID[:1], Tag: b.Tag, Title: b.Title, Section: e.Section, Raw: e.Line})
+	for rel, text := range files {
+		p := filepath.Join(root, ".rota", rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o777); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return rows, nil
-}
-
-func (f itemsFake) Detail(ref string) (string, bool, error) {
-	t, ok := f.details[ref]
-	return t, ok, nil
+	return &backlog.File{Root: root}
 }
 
 // Uncertain runs on the proof fixture (../proof/testdata/fixture) and must
@@ -363,18 +362,17 @@ func TestUncertainMatchesOldHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mds := string(md)
-	details := map[string]string{}
-	for id, rel := range map[string]string{"F13": "features/F13.md", "T03": "tasks/T03.md"} {
+	files := map[string]string{}
+	for _, rel := range []string{"features/F13.md", "tasks/T03.md"} {
 		b, err := os.ReadFile(filepath.Join(src, rel))
 		if err != nil {
 			t.Fatal(err)
 		}
-		details[id] = string(b)
+		files[rel] = string(b)
 	}
 	// The recorded run did uncertain after its proof adds, so B07 has the detail file they created.
-	details["B07"] = "# B07: Parser drops `foo`\n\n> Related TODO entry: `[B07]` in `.rota/BACKLOG.md`\n\n## Proof\n\n- 2026-01-02 · unit  tests · PASS · abc1234 · go test ./... ok\n"
-	be := itemsFake{md: &mds, details: details}
+	files["bugs/B07.md"] = "# B07: Parser drops `foo`\n\n> Related TODO entry: `[B07]` in `.rota/BACKLOG.md`\n\n## Proof\n\n- 2026-01-02 · unit  tests · PASS · abc1234 · go test ./... ok\n"
+	be := fileItems(t, string(md), files)
 	gold := filepath.Join("..", "proof", "testdata", "golden")
 	for _, id := range []string{"B07", "B08", "B09", "F12", "F13", "T03"} {
 		rc, _ := os.ReadFile(filepath.Join(gold, "uncertain-"+id+".rc"))
@@ -395,34 +393,46 @@ func TestUncertainMatchesOldHelper(t *testing.T) {
 	if exitOf(err) != 3 || !strings.Contains(err.Error(), "item B99 not found in BACKLOG.md") {
 		t.Errorf("missing item: %v", err)
 	}
-	_, _, err = uncertain(itemsFake{}, "B07")
+	_, _, err = uncertain(fileItems(t, "", nil), "B07")
 	if exitOf(err) != 3 || !strings.Contains(err.Error(), ".rota/BACKLOG.md not found") {
 		t.Errorf("missing BACKLOG.md: %v", err)
 	}
 }
 
-func TestUncertainHonoursOpenSections(t *testing.T) {
-	md := "## Bugs\n\n- **[B07] [Major] Vague.** unclear? TBD?\n\n## Features\n\n- **[F01] [Major] Vague.** unclear? TBD?\n"
-	be := itemsFake{md: &md}
-	if _, r, err := uncertain(be, "F01"); err != nil || len(r) == 0 {
-		t.Fatalf("default sections: %v %v", r, err)
+// Only a bullet that the file backend takes for an item, open and under an
+// open section, is read.
+func TestUncertainRefusesWhatIsNoOpenItem(t *testing.T) {
+	be := fileItems(t, "## Bugs\n\n- **[B01] [P1] Top.** x\n  - **[B02] [Major] Nested.** unclear? TBD?\n\n"+
+		"## Parked\n\n- **[B03] [Major] Elsewhere.** unclear? TBD?\n\n"+
+		"## Completed\n\n- ~~**[B04] [Major] Old.**~~ Done 2026-01-01 `abc1234`\n", nil)
+	for _, id := range []string{"B02", "B03", "B04"} {
+		_, _, err := uncertain(be, id)
+		if exitOf(err) != 3 || !strings.Contains(err.Error(), "item "+id+" not found in BACKLOG.md") {
+			t.Errorf("%s: %v", id, err)
+		}
 	}
-	if _, _, err := uncertainIn(be, "F01", "Bugs"); exitOf(err) != 3 {
-		t.Errorf("F01 outside the Bugs-only sections: %v", err)
-	}
-	if _, r, err := uncertainIn(be, "B07", "Bugs"); err != nil || len(r) == 0 {
-		t.Errorf("B07 inside: %v %v", r, err)
+	if typ, r, err := uncertain(be, "B01"); err != nil || typ != "B" || len(r) != 0 {
+		t.Errorf("B01: %q %v %v", typ, r, err)
 	}
 }
 
-// uncertain is Uncertain on the file backlog with the default sections.
+// closedItem is a backend with one closed item, as the issue backend returns it.
+type closedItem struct{ backlog.Backend }
+
+func (closedItem) Get(string) (*backlog.Item, error) {
+	return &backlog.Item{ID: "12", Type: "F", Tag: "Major", Closed: true}, nil
+}
+
+func TestUncertainRefusesClosedItem(t *testing.T) {
+	_, _, err := uncertain(closedItem{}, "F12")
+	if exitOf(err) != 3 || !strings.Contains(err.Error(), "item 12 is not open") {
+		t.Errorf("closed: %v", err)
+	}
+}
+
+// uncertain is Uncertain over be.
 func uncertain(be backlog.Backend, id string) (string, []string, error) {
-	return uncertainIn(be, id, "")
-}
-
-// uncertainIn is Uncertain on the file backlog with openSections as passed in.
-func uncertainIn(be backlog.Backend, id, openSections string) (string, []string, error) {
-	_, typ, reasons, err := Uncertain(FileItems(be, openSections), id)
+	_, typ, reasons, err := Uncertain(NewItems(func() (backlog.Backend, error) { return be, nil }), id)
 	return typ, reasons, err
 }
 
