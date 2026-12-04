@@ -34,13 +34,9 @@ func workerAdopt(fs *flag.FlagSet) RunFunc {
 		}
 		ctx, stop := c.workerContext()
 		defer stop()
-		raw, err := openBacklog(c, root, false, "")
+		be, err := openBacklog(c, root, false, "")
 		if err != nil {
 			return backlogFail(err)
-		}
-		be, ok := round.BoardOf(raw)
-		if !ok {
-			return Result{}, &Error{Exit: ExitInternal, Message: "the backlog backend has no workflow"}
 		}
 		id, _, err := resolveItem(be, *issue)
 		if err != nil {

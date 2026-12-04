@@ -145,14 +145,7 @@ func claimBoard(c *Ctx, root string, via func(context.Context, string) (backlog.
 	if err != nil || !caps.IssueIDs {
 		return nil, err
 	}
-	be, err := openBacklogVia(c, root, false, "", via)
-	if err != nil {
-		return nil, err
-	}
-	if b, ok := round.BoardOf(be); ok {
-		return b, nil
-	}
-	return nil, nil
+	return openBacklogVia(c, root, false, "", via)
 }
 
 // withBoard gives the env the backlog's claim side, which claim-mismatch drift

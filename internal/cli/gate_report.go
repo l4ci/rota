@@ -7,7 +7,6 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/postgate"
-	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/verdict"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -39,19 +38,15 @@ func landingEnv(c *Ctx, ctx context.Context, root string) postgate.Env {
 // holds, is left alone. The backlog opens on first use.
 func releaseLandedSlice(c *Ctx) func(root, issue, slot string) error {
 	return func(root, issue, slot string) error {
-		raw, err := openBacklog(c, root, false, "")
+		be, err := openBacklog(c, root, false, "")
 		if err != nil {
 			return err
 		}
-		board, ok := round.BoardOf(raw)
-		if !ok {
-			return nil
-		}
-		it, err := raw.Get(issue)
+		it, err := be.Get(issue)
 		if err != nil || it.Closed || !it.HasLabel(labels.PartialSlice) {
 			return nil
 		}
-		tr, ok := backlog.ItemTrackerFor(raw)
+		tr, ok := backlog.ItemTrackerFor(be)
 		if !ok {
 			return nil
 		}
@@ -61,7 +56,7 @@ func releaseLandedSlice(c *Ctx) func(root, issue, slot string) error {
 		}
 		for _, claim := range st.Claims {
 			if strings.HasPrefix(claim, slot+"@") {
-				if _, err := board.Release(issue, claim); err != nil {
+				if _, err := be.Release(issue, claim); err != nil {
 					return err
 				}
 				// The slot still holds the issue until it parks: without this

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/gate"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/postgate"
@@ -95,20 +94,16 @@ func runAutopilotTick(c *Ctx, root string, set roundcfg.Settings, baseOverride s
 		return roundtick.Result{}, err
 	}
 	renv = withBoard(c, root, renv)
-	be, err := openBacklog(c, root, false, "")
+	board, err := openBacklog(c, root, false, "")
 	if err != nil {
 		_, ferr := backlogFail(err)
 		return roundtick.Result{}, ferr
-	}
-	board, ok := round.BoardOf(be)
-	if !ok {
-		return roundtick.Result{}, &Error{Exit: ExitInternal, Message: "the backlog backend has no workflow"}
 	}
 	return roundtick.RunPass(ctx, roundtick.Pass{
 		CommonDir: cd, Round: lease.Round, Observe: observe,
 		Config: roundtick.Config{Settings: set, MergeApproval: policy.Mode, Base: renv.Base, BaseOverride: baseOverride},
 		World: func(st roundtick.State, observe bool) roundtick.World {
-			return &tickWorld{c: c, root: root, set: set, renv: renv.Inspecting(observe), be: be, board: board, state: st, commonDir: cd, round: lease.Round, observe: observe}
+			return &tickWorld{c: c, root: root, set: set, renv: renv.Inspecting(observe), board: board, state: st, commonDir: cd, round: lease.Round, observe: observe}
 		},
 	})
 }
@@ -286,7 +281,6 @@ type tickWorld struct {
 	root  string
 	set   roundcfg.Settings
 	renv  round.Env
-	be    backlog.Backend
 	board round.Board
 	state roundtick.State
 	// commonDir and round locate the stored stop value Stop re-reads.
@@ -372,7 +366,7 @@ func (w *tickWorld) Capped(ctx context.Context) string {
 func (w *tickWorld) OpenItems() int { return round.OpenItems(w.root, w.board) }
 
 func (w *tickWorld) Candidates(ctx context.Context) ([]round.Candidate, error) {
-	candidates, err := w.renv.RoundCandidates(ctx, w.root, w.be, w.set, "")
+	candidates, err := w.renv.RoundCandidates(ctx, w.root, w.board, w.set, "")
 	warnCandidateMigrations(w.c, candidates)
 	return candidates, err
 }

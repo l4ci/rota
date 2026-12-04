@@ -221,8 +221,8 @@ func roundStart(fs *flag.FlagSet) RunFunc {
 			return backlogFail(err)
 		}
 		drift := 0
-		if b, ok := round.BoardOf(be); ok && be.Capabilities().ClaimWrites {
-			env.Board = b
+		if be.Capabilities().ClaimWrites {
+			env.Board = be
 		}
 		if rep, err := env.Status(ctx, root); err != nil {
 			c.Warn("drift count skipped: %v", err)

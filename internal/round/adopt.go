@@ -77,8 +77,8 @@ func (e Env) Adopt(ctx context.Context, root string, be backlog.Backend, o Adopt
 	}
 	// A fresh claim by another worker can coexist with an orchestrator's
 	// fix-forward. Refuse only positive evidence of stale or reclaimed work.
-	if board, ok := BoardOf(be); ok && be.Capabilities().ClaimWrites {
-		warnings, err := e.checkAdoptClaim(ctx, root, board, branch, res.Issue)
+	if be.Capabilities().ClaimWrites {
+		warnings, err := e.checkAdoptClaim(ctx, root, be, branch, res.Issue)
 		res.Warnings = append(res.Warnings, warnings...)
 		if err != nil {
 			return res, err
