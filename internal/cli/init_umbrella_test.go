@@ -2,12 +2,16 @@ package cli
 
 import (
 	"bytes"
-	"github.com/l4ci/rota/internal/jsonx"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/cfgdir"
+	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/projects"
 )
 
 func umbrellaFixture(t *testing.T, kids ...string) string {
@@ -215,4 +219,54 @@ func umbRunWith(t *testing.T, d *Deps, args ...string) (int, map[string]any, str
 		env = m
 	}
 	return code, env, errb.String()
+}
+
+// init umbrella runs init's finishing steps (#4684): registration, blocks,
+// agent files and the test.slots seed.
+func TestInitUmbrellaRunsInitFinish(t *testing.T) {
+	x := projectsXDG(t)
+	root := umbrellaFixture(t, "web")
+	code, env, stderr := projectRun(t, root, "init", "umbrella", "--all")
+	if code != 0 {
+		t.Fatalf("code=%d env=%v stderr=%s", code, env, stderr)
+	}
+	d := initData(env)
+	if v, _ := d.Get("projectRegistered"); v != true {
+		t.Errorf("projectRegistered = %v, want true", v)
+	}
+	if v, _ := d.Get("testSlotsSeeded"); fmt.Sprint(v) == "0" {
+		t.Errorf("testSlotsSeeded = %v, want the roster size", v)
+	}
+	for _, f := range []string{"AGENTS.md", "CLAUDE.md", ".claude/agents/rota-explorer.md"} {
+		if _, err := os.Stat(filepath.Join(root, f)); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(x, "rota", "config.json")); err != nil {
+		t.Errorf("global config not seeded: %v", err)
+	}
+	list, err := projects.List(cfgdir.Env{Getenv: os.Getenv, Home: os.UserHomeDir})
+	if err != nil || len(list) != 1 || list[0].Path != root {
+		t.Errorf("registry = %v, %v; want only %s", list, err, root)
+	}
+}
+
+// init umbrella refuses the home directory like init, and --list stays free.
+func TestInitUmbrellaRefusesHome(t *testing.T) {
+	projectsXDG(t)
+	home := umbrellaFixture(t, "web")
+	d := testDeps()
+	d.UserHomeDir = func() (string, error) { return home, nil }
+	if code, env, _ := initRunWith(t, d, home, "init", "umbrella", "--all"); code != ExitRefused {
+		t.Fatalf("code=%d env=%v, want refused", code, env)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".rota")); err == nil {
+		t.Fatal("refusal wrote .rota")
+	}
+	if code, env, _ := initRunWith(t, d, home, "init", "umbrella", "--list"); code != 0 {
+		t.Fatalf("--list in home: code=%d env=%v", code, env)
+	}
+	if code, env, _ := initRunWith(t, d, home, "init", "umbrella", "--all", "--force"); code != 0 {
+		t.Fatalf("--force: code=%d env=%v", code, env)
+	}
 }
