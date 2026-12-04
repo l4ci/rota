@@ -153,9 +153,6 @@ func (d *runner) tracker() Check {
 func (d *runner) expand(dir string) string { return usagelimit.ExpandConfigDirIn(dir, d.in.Home) }
 
 func (d *runner) accounts() Check {
-	if w := worker.ConfigDirMismatch(d.in.OrchestratorConfigDir, d.in.Accounts, d.in.Home); w != "" {
-		return Check{Name: "accounts", Status: Warn, Detail: w, Hint: "add that dir to round.accounts in .rota/config.local.json, or start the orchestrator under a listed one"}
-	}
 	if len(d.in.Accounts) == 0 {
 		return skip("accounts", "no accounts in round.accounts")
 	}
@@ -188,8 +185,15 @@ func (d *runner) accounts() Check {
 			}
 		}
 	}
+	mismatch := worker.ConfigDirMismatch(d.in.OrchestratorConfigDir, d.in.Accounts, d.in.Home)
 	if len(bad) > 0 {
+		if mismatch != "" {
+			bad = append(bad, mismatch)
+		}
 		return fail("accounts", strings.Join(bad, "; "), hint)
+	}
+	if mismatch != "" {
+		return Check{Name: "accounts", Status: Warn, Detail: mismatch, Hint: "add that dir to round.accounts in .rota/config.local.json, or start the orchestrator under a listed one"}
 	}
 	return pass("accounts", fmt.Sprintf("%d accounts with credentials", len(d.in.Accounts)))
 }
