@@ -144,6 +144,7 @@ const (
 	NotAMerge           = "not a merge"
 	MergeSubject        = "merge subject"
 	PostMergeCommits    = "post-merge commits"
+	NotOnBaseHistory    = "not on base history"
 	PRMode              = "pr mode"
 	RoundWorker         = "round worker"
 	DuplicateCreate     = "duplicate-create"
@@ -166,6 +167,6 @@ func All() []string {
 		Supervised, Watching, SlotHoldsWork, ManualGate, ApprovalPending, ApprovalDeclined, IronLaw,
 		StatuslineExists, ReleaseOrder, NotGreater, UnfinishedMilestone, HeadingInBody, MergeConflict,
 		AccountConflict, ConfigConflict, ConfigMigration, BothDirs, DirtyTree, LockHeld, BackupDir, Worktree,
-		Attempt, BaseBranch, BranchMoved, NotOnBaseBranch, DirtyTreeShip, NotAMerge, MergeSubject, PostMergeCommits, PRMode, RoundWorker, DuplicateCreate, BatchCap,
+		Attempt, BaseBranch, BranchMoved, NotOnBaseBranch, DirtyTreeShip, NotAMerge, MergeSubject, PostMergeCommits, NotOnBaseHistory, PRMode, RoundWorker, DuplicateCreate, BatchCap,
 	}
 }

@@ -1,6 +1,6 @@
 # Undo Mode (`--undo`)
 
-Inverse of a `/rota-work` cycle: `rota ship undo` resets the most recent `merge: …` commit on the base branch and restores the resolved items to BACKLOG. Previews unless given `--apply`; refuses PR-mode cycles (the merge happened upstream), post-merge commits without `--allow-post-merge`, a dirty tree, a non-base branch and a non-`merge: ` subject. A different cycle: `rota ship undo --cycle <hash>`, run by the user directly.
+Inverse of a `/rota-work` cycle: `rota ship undo` resets the base branch past its most recent `merge: …` commit and restores the resolved items to BACKLOG. Previews unless given `--apply`; refuses PR-mode cycles (the merge happened upstream), post-merge commits without `--allow-post-merge`, a dirty tree, a non-base branch, a `--cycle` commit off the base's first-parent history and a non-`merge: ` subject. A different cycle: `rota ship undo --cycle <hash>`, run by the user directly.
 
 Phases: *Preview*, *Confirm*, *Apply*, *Report*.
 

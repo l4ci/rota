@@ -853,7 +853,8 @@ func TestShipUndoRefusals(t *testing.T) {
 
 	flat := shipCopy(t, src)
 	shipCommit(t, flat, "after.txt", "chore: after", "")
-	check("HEAD is not a merge", flat, 4, "not a merge")
+	check("commits after the cycle merge", flat, 4, "post-merge commits")
+	check("--allow-post-merge without --cycle", flat, 0, "", "--allow-post-merge")
 	check("--cycle with post-merge commits", flat, 4, "post-merge commits", "--cycle", "HEAD~1")
 	n := shipUndoBoth(t, "--allow-post-merge", flat, 0, "--cycle", "HEAD~1", "--allow-post-merge", "--apply")
 	if n["data"].(map[string]any)["restoredTo"] == nil {
@@ -912,6 +913,39 @@ func TestShipUndoItemFromArchive(t *testing.T) {
 	n := shipUndoBoth(t, "archive", src, 0, "--apply")
 	if d := n["data"].(map[string]any); !reflect.DeepEqual(d["restored"], []any{"B01", "F03"}) && !reflect.DeepEqual(d["restored"], []any{"F03", "B01"}) {
 		t.Errorf("data %v", d)
+	}
+}
+
+// The direct path completes items with the merge commit's own hash. With an
+// ignored backlog the reset leaves that line in place, so only the restore can
+// reopen the item.
+func TestShipUndoItemFinishedWithMergeHash(t *testing.T) {
+	shipDeterministic(t)
+	dir := t.TempDir()
+	root := filepath.Join(dir, "work")
+	gittest.Run(t, dir, "init", "-q", "-b", "main", root)
+	write(t, filepath.Join(root, ".gitignore"), ".rota/BACKLOG.md\n")
+	write(t, filepath.Join(root, ".rota", "config.json"), "{}\n")
+	gittest.Run(t, root, "add", "-A")
+	gittest.Run(t, root, "commit", "-q", "-m", "seed")
+	gittest.Run(t, root, "checkout", "-q", "-b", "rota/F03-x")
+	shipCommit(t, root, "impl.txt", "feat: impl F03", "")
+	gittest.Run(t, root, "checkout", "-q", "main")
+	gittest.Run(t, root, "merge", "--no-ff", "-q", "rota/F03-x", "-m", "merge: F03")
+	short := gittest.Run(t, root, "rev-parse", "--short", "HEAD")
+	write(t, filepath.Join(root, ".rota", "BACKLOG.md"), "# TODO\n\n## Features\n\n## Completed\n- ~~**[F03] [Minor] Sample feature.** Body.~~ Done 2026-01-15 [`"+short+"`]\n")
+
+	n := trRun(t, root, "", "ship", "undo", "--apply", "--json")
+	if n.code != 0 {
+		t.Fatalf("%+v", n)
+	}
+	d := envelope(t, n.stdout)["data"].(map[string]any)
+	if !reflect.DeepEqual(d["items"], []any{"F03"}) || !reflect.DeepEqual(d["restored"], []any{"F03"}) {
+		t.Errorf("data %v", d)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, ".rota", "BACKLOG.md"))
+	if !strings.Contains(string(b), "## Features\n\n- **[F03] [Minor] Sample feature.** Body.") {
+		t.Errorf("F03 not restored:\n%s", b)
 	}
 }
 

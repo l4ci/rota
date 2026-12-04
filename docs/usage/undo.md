@@ -8,7 +8,7 @@
 /rota-ship --undo
 ```
 
-With no arguments, `/rota-ship --undo` targets the most recent `merge: ...` commit on the base branch. The skill prints a preview, asks for confirmation, and only writes after you pick *Apply*. To target a specific cycle, invoke the engine directly: `rota ship undo --cycle <hash>` (rare; useful when you've made unrelated commits since and want to roll back further with `--allow-post-merge`).
+With no arguments, `/rota-ship --undo` targets the most recent `merge: ...` commit on the first-parent history of the base branch. The skill prints a preview, asks for confirmation, and only writes after you pick *Apply*. To target an older cycle, invoke the engine directly: `rota ship undo --cycle <hash>` (rare; every commit after that merge, later cycles included, then needs `--allow-post-merge`).
 
 ## Worked example
 
@@ -62,19 +62,24 @@ Not restored, by design: handoff files (`.rota/handoff/<branch>.md` are gitignor
 
 ## Safety semantics
 
-`/rota-ship --undo` enforces four guards before it will apply anything.
+`/rota-ship --undo` enforces five guards before it will apply anything.
 
 **Clean tree required.** A dirty working tree is refused (exit 4). Commit, stash, or discard your in-flight changes before rolling back; `git reset --hard` cannot run safely otherwise.
 
 **Base branch required.** `/rota-ship --undo` must run on the base branch (whatever [`rota git base`](../reference/cli-helpers.md) returns, usually `main` or `master`). Running from a feature branch refuses with a pointer to switch first.
 
-**Post-merge guard.** If the base branch has commits past the cycle merge, `/rota-ship --undo` refuses by default:
+**Cycle on the base branch.** The `--cycle` commit must be on the first-parent history of the base branch. A hash from another branch, from a base that is behind, or from inside a merged side branch is refused (exit 4, `blockedBy: "not on base history"`): resetting to its parent would move the base onto commits it never had.
+
+**Post-merge guard.** If the base branch has commits past the cycle merge, `/rota-ship --undo` refuses by default and names them (the first ten, then a count):
 
 ```
-error: base has 2 commits past merge 4d2f8b1; pass --allow-post-merge to discard them, or git reset to before them first
+2 commit(s) on main after the cycle merge 4d2f8b1: 9a1c0de fix: typo, 51b7e22 chore: notes
+pass --allow-post-merge to discard them, or reset manually first
 ```
 
-Two ways to resolve. Either `git reset --hard <merge>` to drop the post-merge commits explicitly first, then re-run `/rota-ship --undo`. Or pass `--allow-post-merge` to discard them as part of the rollback:
+When the base holds no `merge: ` merge at all, the refusal describes `HEAD` instead: a one-parent commit (a squash or rebase merge) gets the hint to `git revert HEAD`.
+
+Two ways to resolve a post-merge refusal. Either `git reset --hard <merge>` to drop the post-merge commits explicitly first, then re-run `/rota-ship --undo`. Or pass `--allow-post-merge` to discard them as part of the rollback:
 
 ```
 /rota-ship --undo --allow-post-merge
