@@ -1087,6 +1087,8 @@ An older rota kept `projects.json` in the config dir. The first run after upgrad
 
 `rota init` and `rota setup` leave projects in temporary storage out of this registry: paths under `$TMPDIR`, `/tmp` or macOS's `/var/folders` (including `/private/var/folders`), after resolving symlinks. Init still seeds the project and prints `project not registered: temporary directory`. `rota projects cleanup` removes older temp entries as well as missing projects and projects that no longer hold `.rota/`; it lists each removed entry and leaves the project files alone. Temporary removals have a `(temporary)` column in text output; JSON rows add `reason: "temporary"` or `reason: "stale"`. When nothing is removed, text output says `noop: no stale or temporary projects`. Plain `rota projects` keeps listing existing entries until you remove them.
 
+If `projects.json` does not parse (a stray comma, say), `rota projects cleanup` and `rota projects remove` exit 5 naming the file and leave it as it is. `rota init` still seeds the project and warns that it could not register it. `rota projects` lists nothing until you fix or remove the file. A blank file counts as empty.
+
 ## rota.version (auto-managed)
 
 - **Type:** string

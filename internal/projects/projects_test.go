@@ -1,14 +1,17 @@
 package projects
 
 import (
+	"errors"
 	"fmt"
 	_ "github.com/l4ci/rota/internal/testiso"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/l4ci/rota/internal/cfgdir"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/repos"
 )
 
@@ -81,9 +84,61 @@ func TestListEmptyAndCorruptRegistry(t *testing.T) {
 	if ps, err := List(env); err != nil || len(ps) != 0 {
 		t.Fatalf("%v %v", ps, err)
 	}
-	if added, err := Register(env, t.TempDir(), time.Now()); err != nil || !added {
-		t.Fatalf("register over corrupt: %v %v", added, err)
+}
+
+// A registry that does not parse still holds the registrations: no writer
+// replaces it (#4682).
+func TestWritersRefuseACorruptRegistry(t *testing.T) {
+	const corrupt = `{"projects":[{"path":"/srv/a","name":"a"},]}`
+	calls := map[string]func(cfgdir.Env) error{
+		"Register": func(e cfgdir.Env) error {
+			added, err := Register(e, t.TempDir(), time.Now())
+			if added {
+				t.Error("a refused registration must not report added")
+			}
+			return err
+		},
+		"Cleanup": func(e cfgdir.Env) error { _, err := Cleanup(e); return err },
+		"Remove":  func(e cfgdir.Env) error { _, err := Remove(e, "/srv/a"); return err },
 	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			x, env := isolate(t)
+			path := stateRegistry(t, x, corrupt)
+			err := call(env)
+			if !errors.Is(err, fsio.ErrUnreadable) || !strings.Contains(err.Error(), path) {
+				t.Errorf("err = %v, want ErrUnreadable naming %s", err, path)
+			}
+			if b, _ := os.ReadFile(path); string(b) != corrupt {
+				t.Errorf("registry was rewritten: %q", b)
+			}
+		})
+	}
+}
+
+// A blank registry holds nothing to lose, so writers start from empty.
+func TestWritersStartABlankRegistryFromEmpty(t *testing.T) {
+	x, env := isolate(t)
+	stateRegistry(t, x, " \n")
+	if got, err := Cleanup(env); err != nil || len(got) != 0 {
+		t.Fatalf("cleanup: %+v %v", got, err)
+	}
+	stateRegistry(t, x, "")
+	if added, err := Register(env, t.TempDir(), time.Now()); err != nil || !added {
+		t.Fatalf("register: %v %v", added, err)
+	}
+}
+
+func stateRegistry(t *testing.T, x, body string) string {
+	t.Helper()
+	path := filepath.Join(x, "state", "rota", "projects.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestCleanupDropsTemporaryProjectAndKeepsLiveProject(t *testing.T) {
