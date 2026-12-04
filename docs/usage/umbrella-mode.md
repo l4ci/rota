@@ -34,7 +34,7 @@ Umbrella mode is in effect when `.rota/repos.json` registers at least one sub-re
 
 1. `cd` to the umbrella folder, the parent that contains your sub-repos as immediate children.
 2. Run `rota init umbrella --list` to see the immediate git children it would register.
-3. Run `rota init umbrella --repos web,api,shared` (or `--all` for every child). It seeds `.rota/` like `rota init`, writes `.rota/repos.json` with the repos you chose and sets `umbrella.enabled: true` in `.rota/config.json`.
+3. Run `rota init umbrella --repos web,api,shared` (or `--all` for every child). It seeds `.rota/`, writes `.rota/repos.json` with the repos you chose, sets `umbrella.enabled: true` in `.rota/config.json` and then finishes like `rota init`: it fills the config, seeds an unset global `test.slots` from the roster, writes `AGENTS.md`, `CLAUDE.md`, the managed blocks and the agent files (with saved prompts) at the umbrella root, and registers the umbrella so `rota projects` lists it (a temporary directory is not registered). In your home directory it refuses like `rota init`; `--force` overrides.
 4. If the umbrella is itself a git repo, `.gitignore` gains a `# ── rota umbrella ──` block listing `.claude/`, `.rota/`, and each registered sub-repo.
 
 The result looks like:

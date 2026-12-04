@@ -648,7 +648,7 @@ A gated verb refuses with exit 4 (`blockedBy: "manual gate"`) at every autonomy 
 | `rota connect remove <name>` | drop the connection and clear its secret from every store |
 | `rota setup [--force] [--yes] [--set <key>=<value>]... [--save-global] \| --list` | `rota init` plus the main config choices, asked on a terminal; `--yes` takes the value read from the project (go.mod, CI files, the origin host, harnesses on PATH) where there is one, else the default; `--list` prints the questions with each suggestion and its evidence; on a terminal it ends by offering to save the answers (all on first use, else those that differ) as the global defaults, and `--save-global` does that without asking; refuses in your home directory like `rota init`, `--force` overrides; the first question is `round.role`: `support` (in a clone where main ran `rota round support enable`) asks only the machine-local questions, writes them to `.rota/config.local.json` and ends with the doctor's first failing check |
 | `rota init check` | is `.rota/` initialized (exit 1 when not) |
-| `rota init umbrella (--repos <csv> \| --all \| --list)` | register sub-repos and make this directory an umbrella |
+| `rota init umbrella (--repos <csv> \| --all \| --list) [--force]` | register sub-repos and make this directory an umbrella, then finish like `rota init`; refuses in your home directory, `--force` overrides |
 
 ## Keeping this page current
 
