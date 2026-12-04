@@ -49,8 +49,9 @@ func TestUmbrellaUpdateDetailDelegatesToOwner(t *testing.T) {
 	}
 }
 
-// A comment posted while a detail rewrite is in flight waits for it, so both
-// survive. A missing detail file is not found and leaves no lock file behind.
+// UpdateDetail holds the lock AddComment takes, so a concurrent comment waits
+// and both writes survive. A missing detail file is not found and leaves no lock
+// file behind.
 func TestFileUpdateDetailHoldsTheCommentLock(t *testing.T) {
 	f := fileBackend(t, "## Bugs\n- **[B01] [P1] a.** x\n- **[B02] [P1] b.** y\n")
 	if err := os.MkdirAll(f.rota("bugs"), 0o755); err != nil {
