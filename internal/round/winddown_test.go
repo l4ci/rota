@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -578,5 +579,77 @@ func testWindDownGateVerifiedBase(t *testing.T, reverify bool) {
 	}
 	if !reflect.DeepEqual(res.Verified, []string{"touch ran-marker"}) || res.VerifySkipped {
 		t.Errorf("reuse must retain verification: %+v", res)
+	}
+}
+
+func TestWindDownReverifiesOnMismatch(t *testing.T) {
+	for _, kind := range []string{"no record", "commands changed", "base moved by a small-tier merge", "base moved by a docs-tier merge", "local base behind recorded tree", "corrupt record"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newAssignFixture(t)
+			full := []string{"touch ran-marker"}
+			f.verifyWith(t, `["touch ran-marker"]`)
+			rec := worker.VerifiedBase{Base: "main", Commit: gittest.Run(t, f.root, "rev-parse", "HEAD"), Tree: gittest.Run(t, f.root, "rev-parse", "HEAD^{tree}"), By: "gate", Target: "ben", At: time.Now().UTC().Format(time.RFC3339), Commands: full}
+			if kind == "commands changed" {
+				rec.Commands = []string{"true"}
+			}
+			if kind == "local base behind recorded tree" {
+				gittest.Run(t, f.root, "checkout", "-qb", "ahead")
+				if err := os.WriteFile(filepath.Join(f.root, "ahead.txt"), []byte("ahead"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				gittest.Run(t, f.root, "add", "ahead.txt")
+				gittest.Run(t, f.root, "commit", "-qm", "ahead")
+				rec.Commit = gittest.Run(t, f.root, "rev-parse", "HEAD")
+				rec.Tree = gittest.Run(t, f.root, "rev-parse", "HEAD^{tree}")
+				gittest.Run(t, f.root, "checkout", "-q", "main")
+			}
+			if kind != "no record" {
+				if err := worker.RecordVerifiedBase(bg, git.Exec, f.root, rec); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind == "corrupt record" {
+				cd, err := rotastate.CommonDirVia(bg, git.Exec, f.root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(rotastate.File(cd, "verified-base.json"), []byte("{"), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if strings.Contains(kind, "tier merge") {
+				if _, err := f.assign("12", "ben", nil); err != nil {
+					t.Fatal(err)
+				}
+				file, tier := "small.txt", "small"
+				if strings.Contains(kind, "docs") {
+					file, tier = "README.md", "docs"
+				}
+				cfg := `{"forge":{"provider":"local"},"test":{"full":["touch ran-marker"],"` + tier + `":["true"]},"change":{"smallBelow":100,"smallPaths":["*.txt"]}}`
+				if err := os.WriteFile(filepath.Join(f.root, ".rota", "config.json"), []byte(cfg), 0644); err != nil {
+					t.Fatal(err)
+				}
+				wt := filepath.Join(f.root, ".worktrees", "ben")
+				if err := os.WriteFile(filepath.Join(wt, file), []byte("changed"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				gittest.Run(t, wt, "add", file)
+				gittest.Run(t, wt, "commit", "-qm", "cheap merge")
+				gr, err := f.ws.WithDefaults().Gate(bg, f.root, worker.GateOpts{Slot: "ben", Base: "main"})
+				if err != nil || gr.Verdict != "pass" || gr.Tier != tier || len(gr.Skipped) == 0 {
+					t.Fatalf("cheap gate: %+v %v", gr, err)
+				}
+			}
+			res, err := f.windDown(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(f.root, "ran-marker")); err != nil {
+				t.Fatalf("test.full did not run: reused a record for tree %s (%v)", rec.Tree, err)
+			}
+			if res.VerifyReused != nil || res.VerifySkipped || res.Verdict != VerdictClean {
+				t.Fatalf("mismatch reused verification: %+v", res)
+			}
+		})
 	}
 }

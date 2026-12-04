@@ -83,3 +83,59 @@ func TestGateRecordsVerifiedLandedBase(t *testing.T) {
 		})
 	}
 }
+
+func TestGateVerifiedBaseEligibility(t *testing.T) {
+	for _, tc := range []struct {
+		name, cfg, file string
+		opts            GateOpts
+		want            bool
+	}{
+		{"small", `{"test":{"full":["true"],"small":["true"]},"change":{"smallBelow":100,"smallPaths":["*.go"]}}`, "x.go", GateOpts{}, false},
+		{"docs", `{"test":{"full":["true"],"docs":["true"]}}`, "README.md", GateOpts{}, false},
+		{"empty small falls back to full", `{"test":{"full":["true"],"small":[]},"change":{"smallBelow":100,"smallPaths":["*.go"]}}`, "x.go", GateOpts{}, true},
+		{"no verify", `{"test":{"full":["true"]}}`, "x.go", GateOpts{NoVerify: true}, false},
+		{"train member", `{"test":{"full":["true"]}}`, "x.go", GateOpts{LandVerified: true}, false},
+		{"empty full", `{"test":{"full":[]}}`, "x.go", GateOpts{NoVerify: true}, false},
+		{"e2e only", `{"test":{"full":[],"e2e":["true"]}}`, "x.go", GateOpts{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := tierWorld(t, map[string]string{tc.file: "changed"})
+			w.setConfig(tc.cfg)
+			res, err := w.gate(false, tc.opts)
+			if err != nil || res.Verdict != landing.GatePass {
+				t.Fatalf("gate: %+v %v", res, err)
+			}
+			_, match, reason, err := MatchVerifiedBase(bg, git.Exec, w.dir, "main", []string{"true"})
+			if err != nil || match != tc.want {
+				t.Fatalf("match=%v want=%v reason=%s err=%v", match, tc.want, reason, err)
+			}
+		})
+	}
+	t.Run("CI", func(t *testing.T) {
+		w := newWorld(t, ghURL)
+		w.setConfig(ciCfg)
+		res, err := w.ciGate(GateOpts{})
+		if err != nil || res.Verdict != landing.GatePass {
+			t.Fatalf("CI gate: %+v %v", res, err)
+		}
+		assertNoVerifiedBase(t, w)
+	})
+	t.Run("excluded", func(t *testing.T) {
+		w := gateLedgerWorld(t, failFlaky)
+		w.setLedger(ledgerEntry("TestFlaky", futureDay))
+		res, err := w.gate(false, GateOpts{})
+		if err != nil || res.Verdict != landing.GatePass || len(res.Excluded) == 0 {
+			t.Fatalf("gate: %+v %v", res, err)
+		}
+		assertNoVerifiedBase(t, w)
+	})
+	t.Run("flaky", func(t *testing.T) {
+		seen := filepath.Join(t.TempDir(), "seen")
+		w := gateLedgerWorld(t, "test -f "+seen+" || { touch "+seen+"; "+goFail("TestFlaky", "ex.com/p")+"; }")
+		res, err := w.gate(false, GateOpts{})
+		if err != nil || res.Verdict != landing.GatePass || len(res.Flaky) == 0 {
+			t.Fatalf("gate: %+v %v", res, err)
+		}
+		assertNoVerifiedBase(t, w)
+	})
+}

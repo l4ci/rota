@@ -295,7 +295,12 @@ type trainPlanning struct {
 
 // trainVerified is the prefix verification permits to land. The plan and
 // public answer are separate arguments, rather than mutable fields in it.
-type trainVerified struct{ passing int }
+type trainVerified struct {
+	passing int
+	// full records only fresh, clean local test.full evidence for exact prefixes.
+	// Cache keys omit command configuration, so a cache hit cannot create it.
+	full map[int]bool
+}
 
 func (e Env) train(ctx context.Context, root string, o TrainOpts, cache *trainCache, gated map[string]bool) (landing.TrainResult, error) {
 	t := &trainRun{Env: e.withContext(ctx), e: e, ctx: ctx, root: root, o: o, cache: cache, gated: gated}
@@ -936,7 +941,7 @@ func (t *trainRun) pickTier(p trainPlanning) trainPlanning {
 // and the bisect.
 func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVerified, landing.TrainResult, bool, error) {
 	result = cloneTrainResult(result)
-	v := trainVerified{passing: len(result.Members)}
+	v := trainVerified{passing: len(result.Members), full: map[int]bool{}}
 
 	e, ctx, o, res, scratch := t.e, t.ctx, t.o, &result, p.scratch
 	baseSHA := p.baseSHA
@@ -980,7 +985,18 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 	if p.onCI {
 		fullTierName = tierFull + "@ci"
 	}
-	full := vr.cached(fullTierName, func() (VerifyResult, error) { return p.verify(scratch) })
+	cachedFull := vr.cached(fullTierName, func() (VerifyResult, error) { return p.verify(scratch) })
+	full := func(k int) (VerifyResult, error) {
+		r, err := cachedFull(k)
+		clean := err == nil && !p.onCI && p.tierCfg == nil && !r.Cached && !r.NoCommands && r.OK() && len(r.Excluded) == 0 && len(r.Flaky) == 0 && len(p.in.cfg.Full) > 0
+		for _, cmd := range p.in.cfg.Full {
+			clean = clean && slices.Contains(r.Verified, cmd)
+		}
+		if !r.Cached {
+			v.full[k] = clean
+		}
+		return r, err
+	}
 	e2e := vr.cached(tierE2E, func() (VerifyResult, error) { return e.runE2E(ctx, p.in.cfg.E2E, scratch, p.in.ledger) })
 	// 4b. E2E: the most expensive tier runs once, on the train result, after
 	// test.full passed. A red e2e bisects the same way a red full does.
@@ -1187,6 +1203,19 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 				return res, err
 			}
 			return e.trainMoved(res, "", fmt.Sprintf("the landed tree %s differs from the verified scratch tree %s; the forge merged differently than git did", strutil.ShortSHA(tree), strutil.ShortSHA(want)))
+		}
+	}
+	// LandVerified member gates deliberately write no record. Only the train
+	// knows which exact prefix passed a fresh, clean full verification.
+	if passing > 0 && prefix.full[passing] && !p.onCI && p.tierCfg == nil && len(res.Excluded) == 0 && len(res.Flaky) == 0 {
+		tree, _ := t.git(root, "rev-parse", "HEAD^{tree}")
+		want, _ := t.git(root, "rev-parse", tips[passing]+"^{tree}")
+		commit, _ := t.git(root, "rev-parse", "HEAD")
+		if tree != "" && tree == want && commit != "" {
+			rec := VerifiedBase{Base: o.Base, Commit: commit, Tree: tree, By: "train", Target: strings.Join(res.Landed, ","), At: e.Now().UTC().Format(time.RFC3339), Commands: p.in.cfg.Full}
+			if err := RecordVerifiedBase(ctx, e.Git, root, rec); err != nil {
+				return res, err
+			}
 		}
 	}
 	res.Verdict, res.Culprit = verdict, culprit
