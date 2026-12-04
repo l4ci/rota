@@ -289,12 +289,13 @@ note: the forge is the forge rule's, as an actor. The canonical host (`github.co
 rota release notes --from commits [--since <ref>]
 rota release notes --from issues <MNN> [--since <ref>]
 repo: scoped
-data: {"from": string, "markdown": string, "empty": bool}
+data: {"from": string, "markdown": string, "empty": bool}; commits also: {"unbucketed": bool, "other": number, "total": number}
 exit: 2 when --from is missing or not `commits`/`issues`, when `<MNN>` is missing with `--from issues` or given with `--from commits`, or at an umbrella root without --repo (issues); 3 when the milestone is unknown, or `--since` is not a resolvable ref; backend (`--from issues` is issue-only); 5 when git fails; tracker
 old: hv-release-changelog-from-commits <ref>..HEAD  |  hv-release-notes-from-issues <MNN> [--since <ref>] [--repo <repo>]
 shim: `--from commits`: `<ref>..HEAD` is the old range (or `HEAD` without --since). Section headings `## X` are rewritten to `### X`; `empty` is true when stdout was empty (the `(no commits in range)` note goes to stderr). `--from issues`: stdout is used as is. The old backend rc mapping applies.
 note: headings are normalised to `###` for both sources, because the notes go under the `## v<version>` changelog heading; the old commits helper used `##` (including `### Stats`) and the issues helper `###`. Sections are `New`, `Fixed`, `Changed`, `Other` for issues, plus `Breaking`, `Performance`, `Documentation` and `Stats` for commits. Text mode prints the markdown verbatim.
 note: `--since <ref>` replaces the commits helper's positional range and means `<ref>..HEAD` for both sources, so arbitrary ranges are gone and no `--since` means all history for commits.
+note: for commits, `unbucketed` is true only when more than half of `total` commits land in `Other`. `other` counts commits in that bucket once, including those also listed under `Breaking`; `total` includes skipped `test:` commits but excludes malformed log records. When true, a stderr warning explains that bucketing needs conventional-commit prefixes and names `--from issues <MNN>` as an alternative; the warning also enters the JSON envelope. The draft Markdown stays unchanged.
 
 ### rota release changelog
 rota release changelog <X.Y.Z> --body-file <path|-> [--path <file>]
