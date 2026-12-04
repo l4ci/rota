@@ -199,6 +199,18 @@ func TestPlanPublish(t *testing.T) {
 	if _, err := PlanPublish(ctx, onOrigin, partial, req); exitOf(t, err) != exitcode.ExitResolution || !strings.Contains(err.Error(), ".minisig") {
 		t.Errorf("unsigned draft: %v", err)
 	}
+	live := fakeForge{checked: true, drafts: true, rel: tracker.Release{Found: true, Assets: all}}
+	draft := PublishRequest{Dir: req.Dir, Tag: req.Tag, Draft: true}
+	if _, err := PlanPublish(ctx, onOrigin, live, draft); exitOf(t, err) != exitcode.ExitRefused || !strings.Contains(err.Error(), "already published") {
+		t.Errorf("--draft over a published release: %v", err)
+	}
+	if ex, err := PlanPublish(ctx, onOrigin, live, req); err != nil || !ex {
+		t.Errorf("a published release is still editable without --draft: %v %v", ex, err)
+	}
+	unfinished := fakeForge{checked: true, drafts: true, rel: complete.rel}
+	if ex, err := PlanPublish(ctx, onOrigin, unfinished, draft); err != nil || !ex {
+		t.Errorf("--draft over a draft is still an edit: %v %v", ex, err)
+	}
 	gr := PublishRequest{Dir: goreleaserDir(t), Tag: "v1.2.3"}
 	if _, err := PlanPublish(ctx, onOrigin, fakeForge{checked: true}, gr); exitOf(t, err) != exitcode.ExitResolution || !strings.Contains(err.Error(), "builds releases") {
 		t.Errorf("goreleaser without a workflow draft: %v", err)

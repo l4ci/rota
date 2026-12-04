@@ -245,6 +245,16 @@ func PlanPublish(ctx context.Context, g Git, cl Forge, r PublishRequest) (existi
 	if !checked {
 		return false, nil
 	}
+	if r.Draft && rel.Found && !rel.IsDraft {
+		// Editing with --draft would withdraw the live release and its asset links.
+		e := exitcode.Errf(exitcode.ExitRefused, "the release for %s is already published; --draft would unpublish it", r.Tag).
+			WithHint("rerun without --draft to update its title and notes")
+		o := jsonx.NewObject()
+		o.Set("blockedBy", blockedby.ReleaseOrder)
+		o.Set("changed", false)
+		e.Data = o
+		return false, e
+	}
 	return Usable(rel, r.Dir, r.Tag)
 }
 
