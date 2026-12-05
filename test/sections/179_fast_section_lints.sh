@@ -77,6 +77,18 @@ for row in \
   OUT=$(fast_plan "$p")
   grep -qx "plan: $want" <<<"$OUT" || fail "$p should plan '$want': $OUT"
 done
+# #4740: a test library edit plans the section that tests it, besides infra.
+for row in \
+  'test/lib/isolate.sh|116_test_isolation.sh' \
+  'test/lib/gate-lock.sh|107_gate_lock.sh' \
+  'test/lib/gate-lock-race.py|107_gate_lock.sh' \
+  'test/lib/forge_state.sh|176_shared_forge_fakes.sh' \
+  'test/lib/common.sh|178_json_helpers.sh'; do
+  p="${row%|*}" want="${row#*|}"
+  OUT=$(fast_plan "$p")
+  grep -qx "plan: section test/sections/$want" <<<"$OUT" || fail "$p should plan section $want: $OUT"
+  grep -qx "plan: infra" <<<"$OUT" || fail "$p should still plan infra: $OUT"
+done
 # scripts/rota-bin.sh has no table row: its test is a tree scan, which always runs.
 SCANS="$(cd "$REPO" && go run ./test/treescan -list)" || fail "treescan -list failed"
 grep -qE '[(|]TestRotaBinHelper[|)]' <<<"$SCANS" \
