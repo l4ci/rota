@@ -77,8 +77,8 @@ func TestCoreClaudeSpawnStillRefusesRealDialog(t *testing.T) {
 
 // Dispatch spawns and then sends. A send under the notice that spawn tolerated
 // must type the brief, forced because Core refuses a blocked session otherwise,
-// with no precondition Core does not accept, and a refusal
-// from Core itself still reads as a dialog and leaves the send retryable.
+// with no precondition Core does not accept. A refusal from Core itself still
+// reads as a dialog and leaves the send retryable.
 func TestCoreClaudeSendAfterSpawnUnderStartupNotice(t *testing.T) {
 	h, f := coreFixture(t)
 	f.app, f.status, f.screen = "claude-code", "blocked", claudeNoticeScreen(t)
@@ -105,7 +105,7 @@ func TestCoreClaudeSendAfterSpawnUnderStartupNotice(t *testing.T) {
 func TestCoreClaudeSendIgnoresStartupNoticeInScrollback(t *testing.T) {
 	h, f, s := claudeCoreSpawn(t)
 	f.status, f.history, f.screen = "blocked", claudeNotice, readFixture(t, "claude-booted-2.1.289.txt")
-	if e := h.Send(context.Background(), "dana", s, coreBrief(t, "task")); !errors.Is(e, ErrDialogOpen) || f.sends != 0 {
-		t.Fatalf("err=%v sends=%d", e, f.sends)
+	if e := h.Send(context.Background(), "dana", s, coreBrief(t, "task")); !errors.Is(e, ErrDialogOpen) || f.sendAttempts != 0 {
+		t.Fatalf("err=%v attempts=%d", e, f.sendAttempts)
 	}
 }

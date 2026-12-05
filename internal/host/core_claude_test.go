@@ -69,8 +69,8 @@ func TestCoreClaudeBlockedIsRefusedAsDialog(t *testing.T) {
 	if e := h.Send(context.Background(), "dana", s, coreBrief(t, "task")); !errors.As(e, &d) {
 		t.Fatalf("dialog=%v", e)
 	}
-	if f.sends != 0 {
-		t.Fatalf("typed into a dialog: %d", f.sends)
+	if f.sendAttempts != 0 {
+		t.Fatalf("sent into a dialog: %d terminal.send calls", f.sendAttempts)
 	}
 }
 

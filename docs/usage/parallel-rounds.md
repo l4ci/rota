@@ -230,16 +230,17 @@ never answers an unknown dialog. It forces a send in one case only: Core reports
 `blocked` and the visible screen shows nothing but a known one-time startup
 notice above an empty prompt. A dialog that opens between that screen read and
 the send would receive the text and Enter. Each accepted composer needs a
-complete read-only styled paint: the guard checks continuation rows as well as the prompt row, and literal
-prompt glyphs in drafts remain input. Composer markers and empty-input
-placeholders come from the harness adapter selected by Core's native app
-identity. Legacy captures infer the adapter from the composer marker; a
-placeholder belonging to another harness remains draft text.
-Unknown layouts refuse dispatch; clear the draft or resolve the unsupported
-rendering before retrying. Retry the same message to reconcile its saved signed payload. An uncertain send is retained as
-unknown and never pasted again automatically. Inspect the original worker's
-screen first. If the maintainer confirms that nothing was typed, clear that
-unknown delivery without sending input:
+complete read-only styled paint: the guard checks continuation rows as well as
+the prompt row, and literal prompt glyphs in drafts remain input. Composer
+markers and empty-input placeholders come from the harness adapter selected by
+Core's native app identity. Legacy captures infer the adapter from the
+composer marker; a placeholder belonging to another harness remains draft
+text. Unknown layouts refuse dispatch; clear the draft or resolve the
+unsupported rendering before retrying. Retry the same message to reconcile its
+saved signed payload. An uncertain send is retained as unknown and never
+pasted again automatically. Inspect the original worker's screen first. If the
+maintainer confirms that nothing was typed, clear that unknown delivery
+without sending input:
 
 ```bash
 rota worker dispatch ben --confirm-not-submitted

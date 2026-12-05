@@ -67,6 +67,7 @@ type coreFake struct {
 	pid, turn          int
 	labels             map[string]string
 	sends              int
+	sendAttempts       int // every terminal.send request, accepted or refused
 	run                map[string]any
 	lose               bool
 	core, state, after string
@@ -156,6 +157,7 @@ func (f *coreFake) serve(c net.Conn) {
 			}
 			v = map[string]any{"text": text, "complete": true, "how": "screen"}
 		case "terminal.send":
+			f.sendAttempts++
 			if f.sendError != "" || f.sendErrorCode != 0 {
 				kind, code := f.sendError, f.sendErrorCode
 				if code == 0 {
