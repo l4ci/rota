@@ -137,12 +137,5 @@ func SetBestOfPick(root, issue, pr string) error {
 // ClearBestOf forgets an issue's record: its PR landed or the issue was handed
 // over. No record means no write.
 func ClearBestOf(root, issue string) error {
-	reg, err := LoadRegistry(root)
-	if err != nil {
-		return err
-	}
-	if reg.BestOf(issue) == nil {
-		return nil
-	}
 	return Update(root, func(d *Doc) { d.DropBestOf(issue) })
 }
