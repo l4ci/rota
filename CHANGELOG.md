@@ -1,5 +1,51 @@
 # Changelog
 
+## v0.39.2 — 2026-12-05
+
+Hardened worker push guard, adoption of orphaned round PRs, and reuse of a clean full gate at wind-down.
+
+### Rounds
+
+- `rota round assign --accept-open-pr` adopts an open round PR whose slot or claim is gone, and `transfer` rebuilds from a reaped or released owner.
+- Wind-down reuses a clean full verification of the current base instead of running the gate again (`data.verifyReused`; `--reverify` forces a fresh run). The new `rota worker verified --base` looks up that record (exit 3 on a miss). A train records verification for the prefix it actually landed.
+- Wind-down keeps tracker claims when it cannot open the tracker. A detached, prunable worktree with unmerged commits is held instead of pruned.
+- The review relay drops FAIL verdicts for superseded heads, and spec and quality verdicts at one sha combine in either order.
+
+### Worker guard
+
+The guard that stops workers from pushing to shared branches is much stricter:
+
+- It refuses `push --all`, a bare push to the base branch, a bare push under `--git-dir`, and forced pushes from a directory it cannot resolve. Every current-branch read fails closed.
+- Workers can no longer merge through `rota tracker call` or `glab`.
+- Shell parsing reads here-documents, `${...}` and `[...]` the way bash does. Text the scan cannot prove safe is refused, and rota flag values count as data unless rota executes them.
+
+- `rota init umbrella` runs init's finishing steps and refuses an uninitialized home directory unless `--force` is given.
+
+### Fixes
+
+- Exit codes: a corrupt `projects.json`, project config or settings file is refused with one next step instead of being overwritten or reported as a rota bug (exit 70). An invalid stored `limits.mode` exits 5, and `config set limits.mode` refuses a bad value (exit 2). Connection verbs exit 5 for unreadable state and 6 for a lock timeout, interrupted operations exit 130, and update failures of unreadable documents report as unavailable (exit 5).
+- `rota ship pr --items` no longer writes `Closes #0` for key-based trackers. `ship undo` refuses merges that are not on the base.
+- `rota release publish --draft` refuses to turn a published release back into a draft. Changelog sections land after the intro.
+- Jira Cloud descriptions stay intact on field-only edits, and key-based trackers can update their own item reports.
+- Herdr Core sends follow the startup-notice rule, and Claude's prompt suggestion under a startup notice is accepted.
+- The registry is not rewritten when an update changes nothing. Managed-block writes to the instructions file are serialized.
+- Knowledge: external add checks titles across a split topic family, split keeps topic prose, and a stamp must sit on one line of a wrapped bullet.
+
+### Internal
+
+Cleanup across `internal/worker`, `internal/cli`, host and foundations helpers. Test-only entry points were deleted, the escalation fallback is shared between keepalive and limits, and the verb lint now covers every skill and doc page.
+
+### Upgrade notes
+
+- `test ledger check` now rejects exclusions that name a subtest (`Parent/sub`). Replace them with the top-level test name.
+- `round.adoptPattern` is matched with path globs, so `**` and a trailing `/` now match recursively. Check that your pattern adopts only what you expect.
+- Handoff counters in the old top-level format are no longer read.
+
+## Stats
+110 commits, 496 files changed, +10247 −3407 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.39.1...v0.39.2
+
 ## v0.39.1 — 2026-12-04
 
 Rounds and workers recover more cleanly, damaged state files are refused instead of overwritten, and knowledge harvest marks several comments at once.
