@@ -46,6 +46,9 @@ func TestCoreClaudeSendSkipsComposerCheck(t *testing.T) {
 			if f.sends != 1 || len(f.sendIf) != 1 {
 				t.Fatalf("sends=%d if=%v want %s", f.sends, f.sendIf, tc.wantIf)
 			}
+			if f.sendForce[0] != false {
+				t.Fatalf("forced a send with no startup notice: %v", f.sendForce)
+			}
 			if got, _ := f.sendIf[0].(string); got != tc.wantIf {
 				t.Fatalf("sends=%d if=%v want %s", f.sends, f.sendIf, tc.wantIf)
 			}

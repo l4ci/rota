@@ -226,9 +226,11 @@ agent output quoting its label does not establish a queue. The captured Claude
 queue layouts have blank padding and an optional spinner above the composer
 rule. A queue with tip or todo rows below the spinner has not been captured or
 verified. Startup dialogs, missing status and human drafts refuse input; Rota
-never forces a send or answers
-an unknown dialog. Each accepted composer needs a complete read-only styled
-paint: the guard checks continuation rows as well as the prompt row, and literal
+never answers an unknown dialog. It forces a send in one case only: Core reports
+`blocked` and the visible screen shows nothing but a known one-time startup
+notice above an empty prompt. A dialog that opens between that screen read and
+the send would receive the text and Enter. Each accepted composer needs a
+complete read-only styled paint: the guard checks continuation rows as well as the prompt row, and literal
 prompt glyphs in drafts remain input. Composer markers and empty-input
 placeholders come from the harness adapter selected by Core's native app
 identity. Legacy captures infer the adapter from the composer marker; a
