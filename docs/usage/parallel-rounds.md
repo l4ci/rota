@@ -934,7 +934,7 @@ whose worker is busy, blocked or has uncommitted files is never taken.
 
 ## Review loop
 
-A worker that printed `ROTA-DONE` keeps its PR open for review. When a reviewer comments on it (you, a `/rota-review` FAIL verdict recorded for its branch, or a CI bot), the comments go back to the worker instead of waiting for you to retype them. rota watches each `done` slot's PR for new comments, reviews and inline diff comments, ignoring approvals and the worker's own replies.
+A worker that printed `ROTA-DONE` keeps its PR open for review. When a reviewer comments on it (you, a `/rota-review` FAIL verdict recorded for its branch, or a CI bot), the comments go back to the worker instead of waiting for you to retype them. rota watches each `done` slot's PR for new comments, reviews and inline diff comments, ignoring approvals and the worker's own replies. A FAIL verdict recorded only at a head the PR has since moved past is ignored too.
 
 - `round.reviewLoop: manual` (the default): `rota round watch` wakes you with a `review/<slot>` change and `rota round tick` lists a `review` item. You run `rota round review-relay <slot>`.
 - `round.reviewLoop: auto`: `round watch` and `round tick` run it themselves, and a tick lists it as `did review-relay`.
