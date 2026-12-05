@@ -494,9 +494,6 @@ func (j *Jira) jql(f ListFilter) string {
 	if f.Milestone != "" {
 		cl = append(cl, "fixVersion = "+jqlQuote(f.Milestone))
 	}
-	if f.Mine {
-		cl = append(cl, "assignee = currentUser()")
-	}
 	return strings.Join(cl, " AND ") + " ORDER BY key ASC"
 }
 
@@ -531,9 +528,6 @@ func (j *Jira) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 		for _, d := range page.Issues {
 			out = append(out, j.norm(d))
 		}
-		if f.Limit > 0 && len(out) >= f.Limit {
-			return "", nil
-		}
 		if j.cloud {
 			return page.NextPageToken, nil
 		}
@@ -545,7 +539,7 @@ func (j *Jira) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 	if err != nil {
 		return nil, err
 	}
-	return firstN(out, f.Limit), nil
+	return out, nil
 }
 
 // ---- status ------------------------------------------------------------------

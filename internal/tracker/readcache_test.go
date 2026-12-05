@@ -154,14 +154,14 @@ func TestLabelFilteredListComesFromTheCachedOpenList(t *testing.T) {
 	if got := nums(ListFilter{Labels: []string{"in-progress", "needs-human"}}); got != "" {
 		t.Errorf("both labels = %q", got)
 	}
-	if got := nums(ListFilter{Labels: []string{"bug"}, Limit: 1}); got != "1" {
-		t.Errorf("limit = %q", got)
+	if got := nums(ListFilter{Labels: []string{"bug"}}); got != "1" {
+		t.Errorf("bug = %q", got)
 	}
 	if len(f.calls) != 1 {
 		t.Fatalf("filtered open lists went to the forge: %v", f.calls)
 	}
-	// Closed lists, assignee and milestone filters are not answerable from it.
-	for _, flt := range []ListFilter{{State: "closed", Labels: []string{"in-progress"}}, {Mine: true, Labels: []string{"bug"}}, {Milestone: "m", Labels: []string{"bug"}}} {
+	// Closed lists and milestone filters are not answerable from it.
+	for _, flt := range []ListFilter{{State: "closed", Labels: []string{"in-progress"}}, {Milestone: "m", Labels: []string{"bug"}}} {
 		before := len(f.calls)
 		if _, err := g.List(ctx, flt); err != nil {
 			t.Fatal(err)

@@ -143,20 +143,3 @@ func TestLinearStateIsVersioned(t *testing.T) {
 		t.Fatalf("metadata = %v, want v 1", md)
 	}
 }
-
-// A limit cuts after every page is read and sorted, never at an early page.
-func TestLinearListLimitReadsEveryPage(t *testing.T) {
-	ctx := context.Background()
-	l, s := fakeLinear(t, lineartest.Options{PageSize: 2})
-	for i := 0; i < 5; i++ {
-		linearCreate(t, l, "t", "")
-	}
-	n := len(s.Requests())
-	got, err := l.List(ctx, ListFilter{Limit: 1})
-	if err != nil || len(got) != 1 || got[0].Key != "ENG-1" {
-		t.Fatalf("List limit 1 = %v, %v", got, err)
-	}
-	if pages := strings.Count(strings.Join(since(s, n), " "), "Issues"); pages != 3 {
-		t.Fatalf("read %d pages of 5 issues at 2 a page, want all 3", pages)
-	}
-}

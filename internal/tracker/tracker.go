@@ -290,15 +290,11 @@ type MergeOpts struct {
 	DeleteBranch bool
 }
 
-// ListFilter selects issues. An empty State means "open". Mine keeps the
-// issues assigned to the authenticated user; a Limit above zero keeps the
-// first Limit of the result.
+// ListFilter selects issues. An empty State means "open".
 type ListFilter struct {
 	State     string // open | closed | all
 	Labels    []string
 	Milestone string
-	Mine      bool
-	Limit     int
 }
 
 // IssueEdit is a partial issue update; nil and empty fields are left alone.

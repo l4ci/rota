@@ -238,9 +238,6 @@ func TestLinearList(t *testing.T) {
 	if err := l.Close(ctx, keys[1], "completed", ""); err != nil { // ENG-2
 		t.Fatal(err)
 	}
-	if err := l.AssignSelf(ctx, keys[3]); err != nil { // ENG-4
-		t.Fatal(err)
-	}
 	for _, c := range []struct {
 		name string
 		f    ListFilter
@@ -251,8 +248,6 @@ func TestLinearList(t *testing.T) {
 		{"all sorted by number", ListFilter{State: "all"}, append(slices.Clone(keys[:9]), "ENG-10", "ENG-11")},
 		{"labels are all-of", ListFilter{State: "all", Labels: []string{"A", "b"}}, []IssueKey{"ENG-10"}},
 		{"one label", ListFilter{Labels: []string{"a"}}, []IssueKey{"ENG-3", "ENG-10"}},
-		{"mine", ListFilter{State: "all", Mine: true}, []IssueKey{"ENG-4"}},
-		{"limit", ListFilter{Limit: 3}, []IssueKey{"ENG-1", "ENG-3", "ENG-4"}},
 	} {
 		got, err := l.List(ctx, c.f)
 		var ks []IssueKey

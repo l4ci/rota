@@ -834,15 +834,14 @@ func (s *Server) pageSize(asked int) int {
 const jqlVal = `"(?:[^"\\]|\\.)*"`
 
 var (
-	reOrder    = regexp.MustCompile(` ORDER BY (?:key|created) ASC$`)
-	reVal      = regexp.MustCompile(jqlVal)
-	reProject  = regexp.MustCompile(`^project\s*=\s*(` + jqlVal + `|[A-Za-z][A-Za-z0-9_]*)`)
-	reStatCat  = regexp.MustCompile(`^statusCategory\s*(!=|=)\s*(?:Done|"Done")`)
-	reLabels   = regexp.MustCompile(`^labels\s*=\s*(` + jqlVal + `)`)
-	reFixV     = regexp.MustCompile(`^fixVersion\s*=\s*(` + jqlVal + `)`)
-	reAssignee = regexp.MustCompile(`^assignee\s*=\s*currentUser\(\)`)
-	reKeyIn    = regexp.MustCompile(`^key\s+in\s*\(\s*` + jqlVal + `(?:\s*,\s*` + jqlVal + `)*\s*\)`)
-	unquote    = strings.NewReplacer(`\"`, `"`, `\\`, `\`)
+	reOrder   = regexp.MustCompile(` ORDER BY (?:key|created) ASC$`)
+	reVal     = regexp.MustCompile(jqlVal)
+	reProject = regexp.MustCompile(`^project\s*=\s*(` + jqlVal + `|[A-Za-z][A-Za-z0-9_]*)`)
+	reStatCat = regexp.MustCompile(`^statusCategory\s*(!=|=)\s*(?:Done|"Done")`)
+	reLabels  = regexp.MustCompile(`^labels\s*=\s*(` + jqlVal + `)`)
+	reFixV    = regexp.MustCompile(`^fixVersion\s*=\s*(` + jqlVal + `)`)
+	reKeyIn   = regexp.MustCompile(`^key\s+in\s*\(\s*` + jqlVal + `(?:\s*,\s*` + jqlVal + `)*\s*\)`)
+	unquote   = strings.NewReplacer(`\"`, `"`, `\\`, `\`)
 )
 
 func unq(v string) string {
@@ -860,7 +859,6 @@ func unq(v string) string {
 //	statusCategory = Done     statusCategory != Done
 //	labels = "x"
 //	fixVersion = "name"
-//	assignee = currentUser()
 //	key in ("PROJ-1", "PROJ-2")
 //
 // Strings are double-quoted with \" and \\ escapes.
@@ -911,9 +909,6 @@ func (s *Server) clause(rest string) (func(*issue) bool, int) {
 		return func(is *issue) bool {
 			return slices.ContainsFunc(is.versions, func(id string) bool { return s.versionBy(id, "").name == name })
 		}, len(m[0])
-	}
-	if m := reAssignee.FindString(rest); m != "" {
-		return func(is *issue) bool { return is.assigned }, len(m)
 	}
 	if m := reKeyIn.FindString(rest); m != "" {
 		keys := map[string]bool{}

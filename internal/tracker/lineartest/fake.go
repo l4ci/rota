@@ -831,12 +831,6 @@ func (s *Server) match(f any, i *issue) (bool, error) {
 				has = has || str(t) == i.state.typ
 			}
 			ok = ok && has == (op == "in")
-		case "assignee":
-			x, err := chain(v, "isMe", "eq")
-			if err != nil || x != true {
-				return false, fmt.Errorf("unknown assignee filter %v", v)
-			}
-			ok = ok && i.assignee == me.id
 		case "and":
 			list, _ := v.([]any)
 			for _, a := range list {

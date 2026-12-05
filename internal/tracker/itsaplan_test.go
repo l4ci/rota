@@ -111,7 +111,7 @@ func TestItsaplanStateByColumnType(t *testing.T) {
 
 func TestItsaplanListFilters(t *testing.T) {
 	it, s := fakeItsaplan(t, itsaplantest.Options{})
-	s.Add(itsaplantest.Issue{Title: "a", Labels: []string{"bug"}, AssigneeMe: true})
+	s.Add(itsaplantest.Issue{Title: "a", Labels: []string{"bug"}})
 	s.Add(itsaplantest.Issue{Title: "b", Labels: []string{"Bug", "p1"}})
 	s.Add(itsaplantest.Issue{Title: "c"})
 	count := func(f ListFilter) int {
@@ -126,12 +126,6 @@ func TestItsaplanListFilters(t *testing.T) {
 	}
 	if n := count(ListFilter{Labels: []string{"bug", "p1"}}); n != 1 {
 		t.Errorf("labels are all required: %d", n)
-	}
-	if n := count(ListFilter{Mine: true}); n != 1 {
-		t.Errorf("mine: %d", n)
-	}
-	if n := count(ListFilter{Limit: 2}); n != 2 {
-		t.Errorf("limit: %d", n)
 	}
 }
 
