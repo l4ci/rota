@@ -37,6 +37,41 @@ func parseBullet(line string) (title, body, stamp string, ok bool) {
 	return p.Title, p.Body, p.Stamp, true
 }
 
+// datedSpan reads a bullet with its continuation lines (a bulletfmt span) as a
+// dated bullet. The whole stamp ends either the first line or the last non-blank
+// one; stampAt is the index of that line.
+func datedSpan(lines []string) (title string, stampAt int, ok bool) {
+	last := len(lines) - 1
+	for last > 0 && strings.TrimSpace(lines[last]) == "" {
+		last--
+	}
+	for _, at := range []int{0, last} {
+		// A stamp broken across lines would join into one that no line holds.
+		if _, s := bulletfmt.SplitStamp(lines[at]); !stampRe.MatchString(s) {
+			continue
+		}
+		joined := lines[0]
+		for _, l := range lines[1 : at+1] {
+			joined += " " + strings.TrimSpace(l)
+		}
+		if title, _, _, ok = parseBullet(strings.TrimRight(joined, " \t\r\f\v")); ok {
+			return title, at, true
+		}
+	}
+	return "", 0, false
+}
+
+// markProvisional puts " (provisional)" ahead of the final stamp of line.
+func markProvisional(line string) string {
+	i := strings.LastIndex(line, "<!--")
+	head := line[:i]
+	// A stamp alone on its line keeps the indent that makes it a continuation.
+	if strings.TrimSpace(head) != "" {
+		head = strings.TrimRight(head, " \t") + " "
+	}
+	return head + "(provisional) " + line[i:]
+}
+
 // appendToBullet adds text to the end of a bullet's body, ahead of its stamp.
 // A line without a final stamp (undated, or a stamp followed by stray text)
 // gets the text at the end, as before.
