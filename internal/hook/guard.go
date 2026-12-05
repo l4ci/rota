@@ -358,53 +358,56 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 	return nil
 }
 
-// rotaExecuted judges the value of the flag the verb in args runs as a shell
-// command (ExecutedFlags), in both the `--flag value` and `--flag=value` forms,
-// in the directory a wrapper's chdir or rota's -C/--cwd moves it to.
+// rotaExecuted judges every value of the flag the verb in args runs as a shell
+// command (ExecutedFlags), in both the `--flag value` and `--flag=value` forms.
+// It does not model which flag owns a word: no occurrence hides another, and
+// each script is judged in the starting directory (after a wrapper's chdir) and
+// in every -C/--cwd directory taken from there, so any of them can deny.
 func (g *guard) rotaExecuted(args []string, depth int, sc scope) error {
-	dir := g.cwd
-	if sc.chdir {
-		dir = sc.dir
+	var verb []string
+	for i := 0; i < len(args) && len(verb) < 2; i++ {
+		if a := args[i]; len(a) < 2 || a[0] != '-' {
+			verb = append(verb, a)
+		} else if name, _, joined := strings.Cut(strings.TrimLeft(a, "-"), "="); !joined && rotaValueFlags[name] {
+			i++ // only global flags come before the verb is complete
+		}
 	}
-	var verb, scripts []string
-	var flag string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
+	flag, ok := ExecutedFlags[strings.Join(verb, " ")]
+	if !ok {
+		return nil
+	}
+	start := g.cwd
+	if sc.chdir {
+		start = sc.dir
+	}
+	dirs := []string{start}
+	var scripts []string
+	for i, a := range args {
 		if len(a) < 2 || a[0] != '-' {
-			if len(verb) < 2 {
-				verb = append(verb, a)
-				flag = ExecutedFlags[strings.Join(verb, " ")]
-			}
 			continue
 		}
 		name, v, joined := strings.Cut(strings.TrimLeft(a, "-"), "=")
-		cwd := name == "C" || name == "cwd"
-		// Before the verb is complete only the global flags can take a value.
-		if !cwd && (flag == "" || name != flag) {
-			if !joined && len(verb) < 2 && rotaValueFlags[name] {
-				i++
-			}
-			continue
-		}
 		if !joined {
 			if i+1 >= len(args) {
-				break
+				continue
 			}
-			i++
-			v = args[i]
+			v = args[i+1]
 		}
-		if cwd {
-			dir = resolveDir(dir, v)
-		} else {
+		switch name {
+		case flag:
 			scripts = append(scripts, v)
+		case "C", "cwd":
+			dirs = append(dirs, resolveDir(start, v))
 		}
 	}
 	saved := g.cwd // the script's directory and its cd do not move the line
 	defer func() { g.cwd = saved }()
 	for _, s := range scripts {
-		g.cwd = dir
-		if err := g.script(s, depth+1); err != nil || g.reason != "" {
-			return err
+		for _, dir := range dirs {
+			g.cwd = dir
+			if err := g.script(s, depth+1); err != nil || g.reason != "" {
+				return err
+			}
 		}
 	}
 	return nil
