@@ -50,7 +50,7 @@ func newAdapter(t *testing.T, provider string, s *scripted) Adapter {
 }
 
 func TestKindExit(t *testing.T) {
-	for k, want := range map[Kind]int{KindFailed: 5, KindUnavailable: 5, KindRateLimited: 6, KindNotFound: 3, KindInternal: 70} {
+	for k, want := range map[Kind]int{KindFailed: 5, KindUnavailable: 5, KindRateLimited: 6, KindNotFound: 3, KindInternal: 70, KindBusy: 6} {
 		if got := k.Exit(); got != want {
 			t.Errorf("kind %d: exit %d, want %d", k, got, want)
 		}

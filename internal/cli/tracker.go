@@ -32,9 +32,10 @@ func trackerSettings(c *Ctx) (tracker.Settings, error) {
 	return tracker.ReadSettings(cfg)
 }
 
-// trackerErr maps a tracker failure onto the exit table through its kind.
+// trackerErr maps a tracker failure onto the exit table through its kind. A
+// busy lock and an unreadable user file met on the way keep their own exits.
 func trackerErr(err error) *Error {
-	return translateAs(err, exitmap.Options{Classes: exitmap.Tracker, Default: ExitInternal})
+	return translateAs(err, exitmap.Options{Classes: exitmap.Tracker | exitmap.Lock | exitmap.Unreadable, Default: ExitInternal})
 }
 
 func trCall(fs *flag.FlagSet) RunFunc {

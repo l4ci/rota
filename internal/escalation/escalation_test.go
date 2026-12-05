@@ -3,7 +3,10 @@ package escalation
 import (
 	"context"
 	"errors"
+	"fmt"
+	"github.com/l4ci/rota/internal/connections"
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/fsio"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,6 +110,29 @@ func TestNotifyReadsTheInjectedConfig(t *testing.T) {
 	sent, warns := notify(context.Background(), env, t.TempDir(), "e1", SendOpts{Title: "t"}, nil)
 	if sent || len(warns) != 1 || !strings.Contains(warns[0], "no notification surface") {
 		t.Fatalf("sent=%v warns=%v", sent, warns)
+	}
+}
+
+// A busy lock met while building the forge of a Jira, Linear or Itsaplan
+// project is a retry, not a rota bug (#4837).
+func TestCheckBusyConnectionLockIsRetry(t *testing.T) {
+	root := t.TempDir()
+	if err := Section.Update(root, func([]Entry) []Entry {
+		return []Entry{{ID: "e1", Kind: "issue", Number: 3, Status: StatusPending, CommentID: "9"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	busy := func(context.Context, string) (connections.Connection, string, error) {
+		return connections.Connection{}, "", fmt.Errorf("moving secrets: %w", fsio.ErrLockTimeout)
+	}
+	env := Env{Config: func(string) any { return nil }, Forge: func(ctx context.Context, dir string) (Forge, error) {
+		_, err := tracker.NewIssueTracker(ctx, tracker.Settings{Source: "jira", Connection: "c", JiraProject: "KEY"}, "", dir, tracker.WithConnections(busy))
+		return nil, err
+	}}
+	_, err := Check(context.Background(), env, root, nil)
+	var ee *exitcode.Error
+	if !errors.As(err, &ee) || ee.Exit != exitcode.ExitRetry {
+		t.Fatalf("err = %v, want exit %d", err, exitcode.ExitRetry)
 	}
 }
 

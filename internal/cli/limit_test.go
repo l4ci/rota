@@ -202,10 +202,10 @@ func TestLimitWatchRefusals(t *testing.T) {
 	if code, out, _ = rotaInWith(t, deps, dir, "limit", "watch", "--timeout", "1", "--settle", "0.05", "--json"); code == 4 && data(t, out)["blockedBy"] == "watching" {
 		t.Fatalf("a reused pid must not block the watcher: %s", out)
 	}
-	// any other bad limits key stays exit 70
+	// another bad limits key is the user's to fix too (#4838)
 	os.WriteFile(filepath.Join(dir, ".rota", "config.json"), []byte(`{"limits":{"resumePrompt":""}}`), 0o644)
-	if code, _, _ = rotaInWith(t, deps, dir, "limit", "watch"); code != 70 {
-		t.Errorf("bad limits.resumePrompt: exit %d, want 70", code)
+	if code, _, _ = rotaInWith(t, deps, dir, "limit", "watch"); code != ExitUnavailable {
+		t.Errorf("bad limits.resumePrompt: exit %d, want 5", code)
 	}
 }
 

@@ -40,16 +40,19 @@ const (
 	// KindInternal: the CLI could not be started for a reason that is not
 	// the forge's (a bad working directory), or the caller cancelled.
 	KindInternal
+	// KindBusy: a local lock the tracker needs is held; retry. The Error's
+	// Cause is the fsio.ErrLockTimeout.
+	KindBusy
 )
 
 // Exit is the 5.0 exit code for the kind (docs/contributing/contract/cli-conventions.md):
 // not found is 3 (resolution), a missing or failing forge is 5, a rate limit
-// is 6, an internal failure is 70.
+// or a busy local lock is 6, an internal failure is 70.
 func (k Kind) Exit() int {
 	switch k {
 	case KindNotFound:
 		return 3
-	case KindRateLimited:
+	case KindRateLimited, KindBusy:
 		return 6
 	case KindInternal:
 		return 70

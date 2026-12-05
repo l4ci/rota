@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,8 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/connections"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/migrate"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -366,5 +370,56 @@ func TestTrackerErrKeepsCodeOfWrappedCodedError(t *testing.T) {
 	got := trackerErr(wrapped)
 	if got == nil || got.Exit != ExitRefused {
 		t.Fatalf("trackerErr(wrapped refused) = %+v, want exit %d", got, ExitRefused)
+	}
+}
+
+// A failure that is not the tracker's keeps its own exit: the user's
+// unreadable file is 5 and a busy lock is 6, never a rota bug (#4837).
+func TestTrackerErrClassifiesUnreadableAndLock(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want int
+	}{
+		"unreadable":   {fsio.Unreadable(errors.New("/c/connections.json does not parse")), ExitUnavailable},
+		"link refused": {fmt.Errorf("writing: %w", fsio.ErrLinkRefused), ExitUnavailable},
+		"busy lock":    {fmt.Errorf("moving secrets: %w", fsio.ErrLockTimeout), ExitRetry},
+		"unavailable":  {tracker.Unavailable("no gh"), ExitUnavailable},
+		"rate limited": {&tracker.Error{Kind: tracker.KindRateLimited, Message: "slow down"}, ExitRetry},
+		"not found":    {&tracker.Error{Kind: tracker.KindNotFound, Message: "no issue"}, ExitResolution},
+		"internal":     {&tracker.Error{Kind: tracker.KindInternal, Message: "bad dir"}, ExitInternal},
+		"unclassified": {errors.New("boom"), ExitInternal},
+	} {
+		if got := trackerErr(tc.err); got.Exit != tc.want {
+			t.Errorf("%s: exit %d, want %d (%s)", name, got.Exit, tc.want, got.Message)
+		}
+	}
+}
+
+// The same through a verb: a corrupt connections file on a Jira project is
+// refused naming the file (#4837).
+func TestTrackerVerbCorruptConnectionsExits5(t *testing.T) {
+	root := issuesRepo(t, "https://github.com/o/r.git")
+	if err := os.WriteFile(filepath.Join(root, ".rota", "config.json"), []byte(`{"issues":{"source":"jira","connection":"c","jira":{"project":"KEY"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("ROTA_CONFIG_DIR", dir)
+	if err := os.WriteFile(connections.Path(dir), []byte("{trunc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr := rotaRun(t, "--json", "-C", root, "labels", "sync")
+	if code != ExitUnavailable || !strings.Contains(stderr, connections.Path(dir)) {
+		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+}
+
+// A migration stopped by a busy connection lock is a retry (#4837).
+func TestMigrateIssuesBusyLockIsRetry(t *testing.T) {
+	_, err := migrateIssuesFail(&migrate.Result{Total: 2}, &tracker.Error{Kind: tracker.KindBusy, Message: "lock timeout"})
+	var e *Error
+	if !errors.As(err, &e) || e.Exit != ExitRetry {
+		t.Fatalf("err = %v, want exit %d", err, ExitRetry)
 	}
 }

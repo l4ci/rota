@@ -857,7 +857,7 @@ Settings for the orchestrator handoff (`rota hook stop`, `rota hook session-star
 | `orchestrator.usageThreshold` | `90` | Percent (integer, 1 to 100) of the 5-hour or weekly window at which the Stop hook asks for that handoff. Read only when `switchOnUsage` is `true`. |
 | `orchestrator.escalateIssue` | `0` | Issue number, or a key like `PROJ-123` on a key-based tracker, the breaker's escalation comment goes on (integer or string). `0` or empty is unset: the breaker raises a host notification and a warning only. |
 
-An out-of-range value exits 70 in a verb that reads it (`rota keepalive run` included); the hooks treat it as a pass and never block. The state age limit (120 s), handoff age limit (900 s), block cap (2), restart cap (10), breaker (3) and backoff (5 s) are fixed; see [Upgrading from the old keys](#upgrading-from-the-old-keys).
+An invalid `restartPrompt` or `escalateIssue` makes `rota keepalive run` (and, for `escalateIssue`, `rota limit watch`) exit 5 and name the command that fixes it. Any other out-of-range value here exits 70 in a verb that reads it. The hooks treat a bad value as a pass and never block. The state age limit (120 s), handoff age limit (900 s), block cap (2), restart cap (10), breaker (3) and backoff (5 s) are fixed; see [Upgrading from the old keys](#upgrading-from-the-old-keys).
 
 ## limits keys
 
@@ -868,7 +868,7 @@ Settings for the usage-limit watcher (`rota limit watch`, and the loop inside `r
 | `limits.mode` | `switch` | `switch` moves a limited worker's issue to an idle slot on another account with headroom, and sleeps when there is none. `sleep` always waits for the reset. The orchestrator always sleeps. |
 | `limits.resumePrompt` | `The usage limit has reset. Continue where you left off.` | Typed into the limited pane at the reset (non-empty string). |
 
-An out-of-range value exits 70 in a verb that reads it.
+An invalid `limits.mode` or `limits.resumePrompt` makes `rota limit watch` and `rota keepalive run` exit 5 and say which key to fix.
 
 ## map.staleCommits: warn when the map falls behind
 
