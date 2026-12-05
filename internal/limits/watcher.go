@@ -527,22 +527,11 @@ func (w *Watcher) fail(e *Entry, now time.Time, why string) {
 	body := fmt.Sprintf("The usage-limit watcher gave up on %s (%s): %s.\n\n- Window: %s\n- Detected: %s\n- Reset: %s\n- Resume prompts typed: %d\n- Log: %s (limits %s)\n\n"+
 		"Look at the pane, then restart the session or run rota limit watch again.\n",
 		e.Session, e.ID, why, e.Window, e.DetectedAt, strutil.FirstNonEmpty(e.ResetsAt, "unknown"), e.Cycles, worker.RegistryPath(w.Root), e.ID)
-	switch {
-	case w.Settings.EscalateIssue == "":
-		if w.Notify != nil {
-			w.Notify(title, fmt.Sprintf("%s: %s", e.Session, why))
-		}
-		w.warn("no escalation comment: orchestrator.escalateIssue is unset, so only a host notification was raised")
-	case w.Escalate == nil:
-		w.warn("no escalation comment: no escalation channel")
-	default:
-		id, warns, err := w.Escalate(w.Settings.EscalateIssue, title, body)
-		w.warnings = append(w.warnings, warns...)
-		if err != nil {
-			w.warn("escalation on %s not sent: %v", w.Settings.EscalateIssue.Ref(), err)
-		} else {
-			e.Note += " Escalation " + id + "."
-		}
+	id, warns := Raise(Notice{Issue: w.Settings.EscalateIssue, Title: title, Body: body,
+		Short: fmt.Sprintf("%s: %s", e.Session, why)}, w.Escalate, w.Notify)
+	w.warnings = append(w.warnings, warns...)
+	if id != "" {
+		e.Note += " Escalation " + id + "."
 	}
 	if err := Save(w.Root, *e); err != nil {
 		w.warn("limits not recorded: %v", err)
