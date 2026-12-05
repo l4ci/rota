@@ -11,6 +11,10 @@ import (
 // ErrUnbalanced is returned for an unterminated quote or a trailing backslash.
 var ErrUnbalanced = errors.New("shlex: no closing quotation")
 
+// ErrAmbiguous is returned when a substitution holds a `<<` that may or may not
+// announce a here-document, and the two readings differ.
+var ErrAmbiguous = errors.New("shlex: cannot tell where a here-document ends")
+
 // Split breaks s into words. A word that is quoted but empty ("") stays an
 // empty word, as in Python.
 func Split(s string) ([]string, error) {
