@@ -10,6 +10,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -25,6 +26,16 @@ type ReviewVerdict struct {
 	Text string
 	// Shas are the heads the failing reviews were recorded at; empty when unknown.
 	Shas []string
+}
+
+// atHead reports whether some failing review was recorded at head. An unknown
+// head on either side keeps the verdict, so a forge that reports no head changes
+// nothing.
+func (v *ReviewVerdict) atHead(head string) bool {
+	if v == nil || head == "" || len(v.Shas) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(v.Shas, func(sha string) bool { return strutil.SameSHA(head, sha) })
 }
 
 // ReviewBatch is the review input waiting on a done slot's PR.
@@ -56,8 +67,13 @@ func (b ReviewBatch) Empty() bool { return len(b.Items) == 0 && b.Verdict == "" 
 // It reads and never writes: the cursor moves only when the batch is consumed
 // (SetReviewSeen), so a restarted watch reports an unrelayed batch again.
 // A slot with no PR has nothing to read.
+// head is the PR head the caller read, "" when unknown: a verdict recorded only
+// at heads the PR has moved past is not review input (#3162).
 // now stamps the cursor when the forge dates nothing.
-func PendingReview(ctx context.Context, f ReviewForge, s *Slot, v *ReviewVerdict, now time.Time) (ReviewBatch, error) {
+func PendingReview(ctx context.Context, f ReviewForge, s *Slot, v *ReviewVerdict, head string, now time.Time) (ReviewBatch, error) {
+	if !v.atHead(head) {
+		v = nil
+	}
 	return PendingReviewBefore(ctx, f, s, v, now, time.Time{})
 }
 

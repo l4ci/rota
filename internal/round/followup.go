@@ -77,7 +77,7 @@ func (e Env) FollowUps(ctx context.Context, root string, f ReviewForge) ([]Follo
 		if !strings.EqualFold(info.State, "OPEN") {
 			continue
 		}
-		b, err := worker.PendingReview(ctx, f, q.ReviewSlot(), nil, e.Worker.Now())
+		b, err := worker.PendingReview(ctx, f, q.ReviewSlot(), nil, info.HeadSHA, e.Worker.Now())
 		if err != nil {
 			warns = append(warns, fmt.Sprintf("follow-up poll of %s: %v", q.PR, err))
 			continue

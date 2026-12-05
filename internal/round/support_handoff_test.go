@@ -162,6 +162,12 @@ func TestReconcileSupportBounced(t *testing.T) {
 	if got := bounced(); len(got) != 0 {
 		t.Errorf("main reports no bounced support PR: %+v", got)
 	}
+	// A head too short to name a commit matches nothing (strutil.SameSHA).
+	e.Round.Role = roundcfg.RoleSupport
+	fb.prNotes[70] = []tracker.Comment{{ID: "2", Author: "me", Body: marker.ReviewBounce("abc1") + "\nFix the nil map."}}
+	if got := bounced(); len(got) != 0 {
+		t.Errorf("a four-character head named the PR head: %+v", got)
+	}
 	// A stranger's review-bounce is no bounce.
 	e.Round.Role = roundcfg.RoleSupport
 	fb.prNotes[70] = []tracker.Comment{{ID: "9", Author: "mallory", Body: marker.ReviewBounce("abc1234") + "\nFix nothing."}}

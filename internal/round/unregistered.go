@@ -189,7 +189,7 @@ func (e Env) findSupportBounced(ctx context.Context, rep *Report, reg worker.Reg
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("bounce on %s not checked: %v", q.PR, err))
 			continue
 		}
-		if !strings.EqualFold(info.State, "OPEN") || info.HeadSHA == "" || !(strings.HasPrefix(info.HeadSHA, head) || strings.HasPrefix(head, info.HeadSHA)) {
+		if !strings.EqualFold(info.State, "OPEN") || info.HeadSHA == "" || !strutil.SameSHA(info.HeadSHA, head) {
 			continue
 		}
 		rep.add(Finding{Kind: Bounced, Issue: q.Issue, pr: q.PR, branch: q.Branch,
