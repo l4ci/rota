@@ -50,6 +50,12 @@ func inWork(dir string) bool { return dir == gWork || strings.HasPrefix(dir, gWo
 
 func TestGuardDenies(t *testing.T) {
 	for _, line := range []string{
+		"script rota tracker call -c 'git push -f origin main'",
+		"./rota tracker call -c 'git push -f origin main'",
+		"su -c 'rota tracker --json call -- pr merge 12'",
+		"su -c 'rota tracker --repo web call -- pr merge 12'",
+		"glab api -X POST projects/1/merge_trains/merge_requests/2",
+		"glab api projects/1/merge_trains/merge_requests/2 -F auto_merge=true",
 		"glab mr merge 12",
 		"glab mr accept 12",
 		"glab -R g/p mr merge 12",
@@ -287,6 +293,7 @@ func TestGuardDenies(t *testing.T) {
 
 func TestGuardAllows(t *testing.T) {
 	for _, line := range []string{
+		"glab api projects/1/merge_trains",
 		"glab mr view 12",
 		"glab mr checkout 12",
 		"glab mr list",

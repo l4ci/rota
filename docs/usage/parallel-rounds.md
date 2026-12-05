@@ -712,7 +712,7 @@ which every worker tab has and the orchestrator and your own sessions do not, an
 it. For a worker it refuses (exit 2, one-line reason) the commands the worker contract forbids:
 
 - `gh pr merge` and `glab mr merge` (or `accept`), and `gh api` or `glab api` with a write method
-  (`-X PUT`, `--method`, or a `-f`/`-F`/`--form`/`--input` body) on a path ending in `/merge`. The same
+  (`-X PUT`, `--method`, or a `-f`/`-F`/`--form`/`--input` body) on a path ending in `/merge` or under `merge_trains/`. The same
   holds for `rota tracker call`, whose arguments are read as `gh` and `glab` arguments
 - a push to the base branch (`main`, `master`, or the project's configured base, which the hook
   resolves for the calling directory), plain or forced, including `HEAD:main` and a bare

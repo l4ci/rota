@@ -84,7 +84,7 @@ func (g *guard) trackerCall(args []string) error {
 }
 
 // forgeAPI denies a write-method api call whose endpoint ends in /merge (the
-// REST route behind the merge subcommand). Both CLIs default to GET, or POST
+// REST route behind the merge subcommand) or adds to a GitLab merge train. Both CLIs default to GET, or POST
 // once a body field is given.
 func (g *guard) forgeAPI(cli forgeCLI, args []string) {
 	method, endpoint, fields := "", "", false
@@ -121,7 +121,7 @@ func (g *guard) forgeAPI(cli forgeCLI, args []string) {
 		return
 	}
 	path, _, _ := strings.Cut(endpoint, "?")
-	if strings.HasSuffix(strings.TrimRight(path, "/"), "/merge") {
+	if strings.HasSuffix(strings.TrimRight(path, "/"), "/merge") || strings.Contains(path, "/merge_trains/") {
 		g.deny("workers never merge: %s api %s %s is the orchestrator's seat", cli.name, method, path)
 	}
 }

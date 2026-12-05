@@ -29,8 +29,9 @@ type GuardEnv struct {
 
 const maxGuardDepth = 8
 
-// mentionsGit matches a line that names git, a forge CLI or `rota tracker call`.
-var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh|glab|tracker\s+call)([^A-Za-z0-9_-]|$)`)
+// mentionsGit matches a line that names git, a forge CLI or `rota tracker call`,
+// with any flags between tracker and call.
+var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh|glab|tracker(\s+-\S+(\s+[^-\s]\S*)?)*\s+call)([^A-Za-z0-9_-]|$)`)
 
 // Guard returns "" when a worker may run the Bash command line, else the one-line
 // reason it may not (#702). It is a guardrail against a mistaken agent, not a
@@ -297,7 +298,11 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 	}
 	if prog == "rota" {
 		if args, ok := trackerCallArgs(words[1:]); ok {
-			return g.trackerCall(args)
+			// Only the bare `rota` is known to hand its arguments to the forge
+			// and run nothing else; `./rota` may be any binary, so scan on.
+			if err := g.trackerCall(args); err != nil || g.reason != "" || words[0] == "rota" {
+				return err
+			}
 		}
 	}
 	// The prose exemption covers rota's own flag values only: the bare `rota`
@@ -331,7 +336,9 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 			case "rota":
 				// Not g.command: opaque would scan the rest once per rota word.
 				if args, ok := trackerCallArgs(words[i+1:]); ok {
-					return g.trackerCall(args)
+					if err := g.trackerCall(args); err != nil {
+						return err
+					}
 				}
 			}
 		}
