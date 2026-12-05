@@ -306,8 +306,9 @@ func (b *Issues) SetField(ref, field, value string) (bool, error) {
 // blocked leaves it open with the blocked label and a "Blocked" comment. Each
 // comment ends with a rota marker line (blocked, done, closed).
 // Closing clears the workflow-state labels of labels.ClosedDrop and every claim
-// label, as the merge gate does. changed is false for an already closed (or already blocked) issue. A
-// `done` close without a proof row is a RefusedError wrapping ErrProofMissing.
+// label, as the merge gate does. changed is false for an already closed (or
+// already blocked) issue. A `done` close without a proof row is a RefusedError
+// wrapping ErrProofMissing.
 func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 	tr, err := b.tracker()
 	if err != nil {

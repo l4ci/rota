@@ -235,10 +235,10 @@ type releaseInput struct {
 }
 
 // releaseClaimLabels drops the workflow-state labels (labels.ClosedDrop) and
-// claimed:<agent>@<machine> labels from every issue the merged PR closed. The forge closes them but leaves the
-// label, so the label would stop meaning "being worked on". An issue still open
-// (the PR landed on a branch other than the default, or the forge has not
-// closed it yet) keeps its label. Best effort: the PR is already merged, so a
+// claimed:<agent>@<machine> labels from every issue the merged PR closed. The
+// forge closes them but leaves the labels, so a label would stop meaning "being
+// worked on". An issue still open (the PR landed on a branch other than the
+// default, or the forge has not closed it yet) keeps its labels. Best effort: the PR is already merged, so a
 // failure is a note, and `rota round reconcile --apply` clears whatever this
 // missed.
 func releaseClaimLabels(ctx context.Context, in releaseInput) (notes []string) {
