@@ -17,8 +17,8 @@ func TestLimitRegexIsTheAlternationOfTheClassifierPhrases(t *testing.T) {
 		if !re.MatchString(msg) {
 			t.Errorf("%q not matched", msg)
 		}
-		if _, _, ok := FindLimit("", msg); ok == strings.HasPrefix(msg, "Approaching") {
-			t.Errorf("%q: FindLimit ok=%v", msg, ok)
+		if _, ok := Detect("", msg, Scope{}); ok == strings.HasPrefix(msg, "Approaching") {
+			t.Errorf("%q: Detect ok=%v", msg, ok)
 		}
 	}
 	if re.MatchString("the limit of the buffer") {
@@ -26,14 +26,14 @@ func TestLimitRegexIsTheAlternationOfTheClassifierPhrases(t *testing.T) {
 	}
 }
 
-// FindLimit reads a kind's own phrases on top of the shared ones, for that kind only.
-func TestFindLimitReadsTheKindsOwnPhrases(t *testing.T) {
+// Detect reads a kind's own phrases on top of the shared ones, for that kind only.
+func TestDetectReadsTheKindsOwnPhrases(t *testing.T) {
 	const quota = "Error: insufficient quota\n"
-	if _, _, ok := FindLimit(harness.OpenCode, quota); !ok {
+	if _, ok := Detect(harness.OpenCode, quota, Scope{}); !ok {
 		t.Error("opencode quota text is not a limit for an opencode slot")
 	}
 	for _, kind := range []string{"", harness.Claude, harness.Codex} {
-		if _, _, ok := FindLimit(kind, quota); ok {
+		if _, ok := Detect(kind, quota, Scope{}); ok {
 			t.Errorf("opencode quota text is a limit for kind %q", kind)
 		}
 	}
@@ -50,40 +50,38 @@ func TestLimitRegexIncludesKindPhrases(t *testing.T) {
 // A reply-marker block's gutter lines are dialog only when no indented
 // paragraph of the same reply follows it: the paragraph proves the "⎿" output
 // belongs to the reply, so the limit phrase under it is not a hit limit.
-func TestDialogRegionGutterBeforeIndentedParagraphIsReply(t *testing.T) {
+func TestDetectGutterBeforeIndentedParagraphIsReply(t *testing.T) {
 	footer := "\n❯ \n  ⏵⏵ bypass permissions on\n"
 	const phrase = "You've hit your usage limit"
 	with := "● Update(x)\n  ⎿  " + phrase + "\n\n  The edit is done.\n" + footer
-	if got := DialogRegion(with, nil); strings.Contains(got, phrase) {
-		t.Errorf("gutter line before a reply paragraph kept as dialog: %q", got)
+	if h, ok := Detect("", with, Scope{}); ok {
+		t.Errorf("gutter line before a reply paragraph kept as dialog: %q", h.Dialog)
 	}
 	without := "● Update(x)\n  ⎿  " + phrase + "\n" + footer
-	if got := DialogRegion(without, nil); !strings.Contains(got, phrase) {
-		t.Errorf("idle gutter line with no paragraph after it dropped: %q", got)
+	if h, ok := Detect("", without, Scope{}); !ok {
+		t.Errorf("idle gutter line with no paragraph after it dropped: %q", h.Dialog)
 	}
 }
 
 // The working flag is seeded from the status area under the input box's edge:
 // a spinner or busy footer only there still marks the pane working, so "⎿"
 // tool output quoting the phrase above the box is not a hit limit.
-func TestDialogRegionWorkingFromStatusAreaOnly(t *testing.T) {
+func TestDetectWorkingFromStatusAreaOnly(t *testing.T) {
 	const phrase = "You've hit your usage limit"
 	reply := "● Bash(grep limit poll.go)\n  ⎿  poll.go:417: " + phrase + "\n"
 	box := "\n╭────╮\n│ ❯  │\n╰────╯\n"
-	got := DialogRegion(reply+box+"✻ Running… (3s · esc to interrupt)\n", nil)
-	if strings.Contains(got, phrase) {
-		t.Errorf("spinner below the box edge not read as working: %q", got)
+	if h, ok := Detect("", reply+box+"✻ Running… (3s · esc to interrupt)\n", Scope{}); ok {
+		t.Errorf("spinner below the box edge not read as working: %q", h.Dialog)
 	}
-	idle := DialogRegion(reply+box+"  opus · ctx 40%\n", nil)
-	if !strings.Contains(idle, phrase) {
-		t.Errorf("idle pane dropped its gutter line: %q", idle)
+	if h, ok := Detect("", reply+box+"  opus · ctx 40%\n", Scope{}); !ok {
+		t.Errorf("idle pane dropped its gutter line: %q", h.Dialog)
 	}
 }
 
 // A tag-opened span ends at its closing line (#2658): what follows the closing
 // line is the session's own, however the worker's reply is marked, and a reply
 // marker inside the span is the orchestrator's own text.
-func TestStripRelaysEndsAtTheClosingTag(t *testing.T) {
+func TestDetectDropsARelayThroughItsClosingTag(t *testing.T) {
 	open := harness.RelayOpen(27, 3)
 	sig := "--- ROTA-SIG " + strings.Repeat("a", 64) + " ---"
 	for name, tc := range map[string]struct {
@@ -105,14 +103,14 @@ func TestStripRelaysEndsAtTheClosingTag(t *testing.T) {
 			"› " + open + "\n  body\n  " + harness.RelayClose + "\n  " + sig + "\nlimit banner outside\n",
 			"limit banner outside"},
 	} {
-		if got := StripRelays(tc.kind, tc.pane); got != tc.want {
-			t.Errorf("%s: StripRelays = %q, want %q", name, got, tc.want)
+		if h, _ := Detect(tc.kind, tc.pane, Scope{}); h.Own != tc.want {
+			t.Errorf("%s: Own = %q, want %q", name, h.Own, tc.want)
 		}
 	}
 	// The earlier format has no end marker: the worker's reply ends the span.
 	old := "--- ORCHESTRATOR (round 27) ---\n[relay 1]\nquoted\n● reply\nAPI Error\n"
-	if got := StripRelays("claude", old); got != "● reply\nAPI Error" {
-		t.Errorf("legacy header: StripRelays = %q", got)
+	if h, _ := Detect("claude", old, Scope{}); h.Own != "● reply\nAPI Error" {
+		t.Errorf("legacy header: Own = %q", h.Own)
 	}
 }
 
