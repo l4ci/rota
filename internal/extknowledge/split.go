@@ -61,13 +61,37 @@ type unit struct {
 	text  string
 }
 
-// fileParts is a topic file taken apart: its "# " title line, the prose
-// outside any bullet, a split README's sub-index lines and the bullets.
+// fileParts is a topic file taken apart: its "# " title line, a split README's
+// sub-index lines, the bullets and the other text, kept as written. That text
+// has three places: intro before the first sub-index line or bullet, mid
+// between a sub-index line and the first bullet, and tail after the first
+// bullet. Runs of tail text that bullets separated become separate paragraphs.
 type fileParts struct {
 	heading  string
-	prose    []string
+	intro    string
+	mid      string
 	subIndex []string
 	units    []unit
+	tail     string
+}
+
+// joinText puts two blocks of text one blank line apart.
+func joinText(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + "\n\n" + b
+}
+
+// trimBlank drops the blank lines at both ends and joins the rest.
+func trimBlank(lines []string) string {
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func parseParts(body string, readme bool) fileParts {
@@ -75,27 +99,38 @@ func parseParts(body string, readme bool) fileParts {
 	lines := strings.Split(body, "\n")
 	spans := bulletfmt.Spans(lines)
 	next := 0
+	var run []string
+	into := &p.intro
+	flush := func() {
+		*into = joinText(*into, trimBlank(run))
+		run = nil
+	}
 	for i := 0; i < len(lines); i++ {
 		l := lines[i]
 		if next < len(spans) && spans[next].Start == i {
 			sp := spans[next]
 			next++
+			flush()
 			if readme && isSubIndexLine(l) {
 				p.subIndex = append(p.subIndex, l)
+				if len(p.units) == 0 {
+					into = &p.mid
+				}
 				continue
 			}
 			p.units = append(p.units, unit{title: sp.Title, text: strings.Join(lines[sp.Start:sp.End], "\n")})
+			into = &p.tail
 			i = sp.End - 1
 			continue
 		}
-		switch {
-		case strings.TrimSpace(l) == "":
-		case p.heading == "" && strings.HasPrefix(l, "# "):
+		if p.heading == "" && strings.HasPrefix(l, "# ") {
+			flush()
 			p.heading = l
-		default:
-			p.prose = append(p.prose, l)
+			continue
 		}
+		run = append(run, l)
 	}
+	flush()
 	return p
 }
 
@@ -107,18 +142,29 @@ func unitTexts(us []unit) []string {
 	return out
 }
 
-// render writes a topic file: heading, prose, sub-index lines, then bullets.
+// paragraphs lists the runs of non-blank lines of the text outside bullets.
+func (p fileParts) paragraphs() []string {
+	var out, run []string
+	for _, l := range strings.Split(joinText(joinText(p.intro, p.mid), p.tail)+"\n", "\n") {
+		if strings.TrimSpace(l) != "" {
+			run = append(run, l)
+		} else if len(run) > 0 {
+			out = append(out, strings.Join(run, "\n"))
+			run = nil
+		}
+	}
+	return out
+}
+
+// render writes a topic file: heading, intro, sub-index lines, mid text,
+// bullets, then tail text.
 func (p fileParts) render() string {
 	var b strings.Builder
 	b.WriteString(p.heading + "\n")
-	if len(p.prose) > 0 {
-		b.WriteString("\n" + strings.Join(p.prose, "\n") + "\n")
-	}
-	if len(p.subIndex) > 0 {
-		b.WriteString("\n" + strings.Join(p.subIndex, "\n") + "\n")
-	}
-	if len(p.units) > 0 {
-		b.WriteString("\n" + strings.Join(unitTexts(p.units), "\n") + "\n")
+	for _, block := range []string{p.intro, strings.Join(p.subIndex, "\n"), p.mid, strings.Join(unitTexts(p.units), "\n"), p.tail} {
+		if block != "" {
+			b.WriteString("\n" + block + "\n")
+		}
 	}
 	return b.String()
 }
@@ -271,6 +317,7 @@ func (c Clone) split(ctx context.Context, in SplitIn) (SplitResult, WriteResult,
 	if err := note(t.File, main.units); err != nil {
 		return res, WriteResult{}, err
 	}
+	proseBefore := main.paragraphs()
 	type existingSub struct {
 		topic Topic
 		parts fileParts
@@ -283,6 +330,7 @@ func (c Clone) split(ctx context.Context, in SplitIn) (SplitResult, WriteResult,
 			return res, WriteResult{}, err
 		}
 		es := &existingSub{topic: st, parts: parseParts(sb, false), stem: strings.TrimSuffix(path.Base(st.File), ".md")}
+		proseBefore = append(proseBefore, es.parts.paragraphs()...)
 		if es.parts.heading == "" {
 			es.parts.heading = "# " + st.Name
 		}
@@ -334,7 +382,9 @@ func (c Clone) split(ctx context.Context, in SplitIn) (SplitResult, WriteResult,
 			}
 			pool = append(pool, u)
 		}
-		main.prose = append(main.prose, sp.prose...)
+		proseBefore = append(proseBefore, sp.paragraphs()...)
+		main.intro = joinText(main.intro, sp.intro)
+		main.tail = joinText(main.tail, sp.tail)
 	}
 
 	// Allocate the plan's titles from the pool.
@@ -419,6 +469,7 @@ func (c Clone) split(ctx context.Context, in SplitIn) (SplitResult, WriteResult,
 	if !changed {
 		return res, WriteResult{Policy: pol}, nil
 	}
+	readmeAt := len(finals)
 	finals = append(finals, readme)
 	for _, es := range existing {
 		known := false
@@ -447,6 +498,18 @@ func (c Clone) split(ctx context.Context, in SplitIn) (SplitResult, WriteResult,
 	sort.Strings(after)
 	if strings.Join(before, "\x00") != strings.Join(after, "\x00") {
 		return res, WriteResult{}, fmt.Errorf("%w: split would change the bullet lines of %s; nothing written", ErrContent, t.Name)
+	}
+
+	// The same for the other text, read back from what will be written: no
+	// paragraph is lost or merged into another.
+	var proseAfter []string
+	for i, f := range finals {
+		proseAfter = append(proseAfter, parseParts(f.render(), i == readmeAt).paragraphs()...)
+	}
+	sort.Strings(proseBefore)
+	sort.Strings(proseAfter)
+	if strings.Join(proseBefore, "\x00") != strings.Join(proseAfter, "\x00") {
+		return res, WriteResult{}, fmt.Errorf("%w: split would change the text of %s; nothing written", ErrContent, t.Name)
 	}
 
 	// The root index points at the folder; a stray's root line goes.
