@@ -76,58 +76,38 @@ func RemoteBase(ctx context.Context, run Runner, dir, base string) string {
 }
 
 // ChangedPaths lists the paths `git diff --name-only <span>` reports (the new
-// name of a rename). -z keeps git from C-quoting unusual names and from
-// newline-separating them, so each path comes back byte-exact: spaces, tabs,
-// newlines, quotes and non-ASCII included. A non-zero exit is an error.
+// name of a rename), as listPaths reads them.
 func ChangedPaths(ctx context.Context, run Runner, dir, span string) ([]string, error) {
-	res, err := run(ctx, dir, "diff", "--name-only", "-z", "--end-of-options", span)
-	if err != nil {
-		return nil, err
-	}
-	if res.ExitCode != 0 {
-		return nil, &ExitError{"diff --name-only " + span, res.ExitCode, res.Stderr}
-	}
-	var paths []string
-	for _, p := range strings.Split(res.Stdout, "\x00") {
-		if p != "" {
-			paths = append(paths, p)
-		}
-	}
-	return paths, nil
+	return listPaths(run.In(ctx, dir), "--end-of-options", span)
 }
 
 // DiffFiles lists every path `git diff <span>` touches, both names of a
 // rename (--no-renames), so a file moved out of a protected directory still
-// counts as touching it. -z keeps git from C-quoting unusual names, which no
-// glob would match. A non-zero exit is an error.
+// counts as touching it.
 func DiffFiles(ctx context.Context, run Runner, dir, span string) ([]string, error) {
-	res, err := run(ctx, dir, "diff", "--name-only", "-z", "--no-renames", "--end-of-options", span)
-	if err != nil {
-		return nil, err
-	}
-	if res.ExitCode != 0 {
-		return nil, &ExitError{"diff --name-only " + span, res.ExitCode, res.Stderr}
-	}
-	var files []string
-	for _, l := range strings.Split(res.Stdout, "\x00") {
-		if l != "" {
-			files = append(files, l)
-		}
-	}
-	return files, nil
+	return listPaths(run.In(ctx, dir), "--no-renames", "--end-of-options", span)
 }
 
 // UnmergedPaths lists the paths the index of run's tree holds unmerged: the
-// conflicted files of a merge still in place, byte-exact as ChangedPaths
-// reports them. It takes a Bound, the shape a merge runs on. A non-zero exit
-// is an error.
+// conflicted files of a merge still in place. It takes a Bound, the shape a
+// merge runs on.
 func UnmergedPaths(run Bound) ([]string, error) {
-	res, err := run("diff", "--name-only", "-z", "--diff-filter=U")
+	return listPaths(run, "--diff-filter=U")
+}
+
+// listPaths runs `git diff --name-only -z <opts>` and splits what it prints.
+// -z keeps git from C-quoting unusual names, which no glob would match, and
+// from newline-separating them, so each path comes back byte-exact: spaces,
+// tabs, newlines, quotes and non-ASCII included. No paths is a nil slice. A
+// non-zero exit is an error.
+func listPaths(run Bound, opts ...string) ([]string, error) {
+	args := append([]string{"diff", "--name-only", "-z"}, opts...)
+	res, err := run(args...)
 	if err != nil {
 		return nil, err
 	}
 	if res.ExitCode != 0 {
-		return nil, &ExitError{"diff --name-only --diff-filter=U", res.ExitCode, res.Stderr}
+		return nil, &ExitError{strings.Join(args, " "), res.ExitCode, res.Stderr}
 	}
 	var paths []string
 	for _, p := range strings.Split(res.Stdout, "\x00") {
@@ -141,14 +121,8 @@ func UnmergedPaths(run Bound) ([]string, error) {
 // ChangedLines counts the added and deleted lines `git diff --numstat <span>`
 // reports. A non-zero exit is an error.
 func ChangedLines(ctx context.Context, run Runner, dir, span string) (int, error) {
-	res, err := run(ctx, dir, "diff", "--numstat", "--end-of-options", span)
-	if err != nil {
-		return 0, err
-	}
-	if res.ExitCode != 0 {
-		return 0, &ExitError{"diff --numstat " + span, res.ExitCode, res.Stderr}
-	}
-	return countLines(res.Stdout), nil
+	lines, _, err := ChangedLinesCounted(ctx, run, dir, span)
+	return lines, err
 }
 
 // ChangedLinesCounted is ChangedLines that says when the count is not the whole
