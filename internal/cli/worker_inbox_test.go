@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +49,18 @@ func TestWorkerInboxEmptyAndUnknownSlot(t *testing.T) {
 	}
 	if code, _, _ := rotaIn(t, dir, "worker", "inbox", "zed"); code != 3 {
 		t.Fatalf("unknown slot: %d, want 3", code)
+	}
+}
+
+// Listing in a project without a pool refuses and leaves no empty pool behind
+// for later verbs to find (#4748).
+func TestWorkerInboxWithoutPoolLeavesNoRegistry(t *testing.T) {
+	dir := backlogProject(t)
+	if code, out, _ := rotaIn(t, dir, "worker", "inbox", "w1"); code != 3 {
+		t.Fatalf("inbox without a pool: %d %q, want 3", code, out)
+	}
+	if _, err := os.Stat(worker.RegistryPath(dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("registry after listing: stat err = %v, want not exist", err)
 	}
 }
 

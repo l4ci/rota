@@ -27,6 +27,8 @@ refs:
 
 **Corrupt registry (#712).** Every verb that writes `.rota/workers.json` refuses when the file exists but does not parse as a JSON object (exit 5, `fix or remove it, rota will not overwrite it`), before it changes anything, instead of starting from an empty pool. `worker pool reap` below states the same for its own exit list.
 
+**Unchanged registry (#4748).** An update that leaves the registry document as it was writes nothing and creates no missing file, so a verb that only reads under the lock, such as a plain `worker inbox` listing, leaves no empty pool behind.
+
 ### rota worker verified
 rota worker verified [--base <branch>] [--json]
 repo: none
