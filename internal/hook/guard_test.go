@@ -239,6 +239,22 @@ func TestGuardDenies(t *testing.T) {
 		`eval "$(echo git push origin main)"`,
 		`bash -c "$(echo git push origin main)"`,
 		"busybox flock /tmp/l git push origin main",
+		// #4720: the script word's own substitution still refuses, also when it
+		// is arithmetic, one of eval's words, or inside a script another word
+		// carries.
+		`bash -c "git log -$((1+1))"`,
+		"bash -c \"git log `date`\"",
+		`eval git status "$(cat f)"`,
+		`bash -c 'eval "$(cat f)"; git status'`,
+		`env bash -lc "$(cat f)" && git status`,
+		`su -c "git status; eval $(cat f)"`,
+		`rg --pre "bash -c $(cat f)" git`,
+		`rota statusline dump --then "git status; eval $(cat f)"`,
+		`rota statusline dump --then="git status; eval $(cat f)"`,
+		// #4720: substitutions elsewhere on the line are still commands.
+		`for f in $(git push origin main); do bash -c "gofmt -l $f"; done`,
+		`cd "$(git push origin main)" && bash -c "go test ./..."`,
+		`bash -c 'echo hi' "$(git push origin main)"`,
 		"busybox su -c 'git push origin main'",
 		"script --command='git push origin main'",
 		"flock /tmp/l gh pr merge 1",
@@ -412,6 +428,14 @@ func TestGuardAllows(t *testing.T) {
 		"grep 'git push origin main' notes.md",
 		"watch -n1 git status",
 		`eval "$(ssh-agent)"`,
+		// #4720: a substitution elsewhere on the line does not taint a literal script.
+		`for f in $(git diff --name-only); do bash -c "gofmt -l $f"; done`,
+		`cd "$(git rev-parse --show-toplevel)" && bash -c "go test ./..."`,
+		`bash -c 'cd "$(git rev-parse --show-toplevel)" && go test ./...'`,
+		`bash -c 'echo hi' "$(git branch --show-current)"`,
+		`X=$(git rev-parse HEAD) env bash -c 'echo hi'`,
+		`eval 'echo hi'; echo "$(git status)"`,
+		`rota statusline dump --then "bash -c ls" --cwd "$(git rev-parse --show-toplevel)"`,
 		"cat > f.sh <<'EOF'\ngit push origin main\nEOF",
 		"gh api repos/o/r/pulls/1/merge",
 		"gh api -X GET repos/o/r/pulls/1/merge",

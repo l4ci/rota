@@ -758,7 +758,9 @@ runs another program: those are checked as commands. For other programs, text is
 in an argument with spaces, mentions one of these and reads as a refused command: pass long text through a
 file or rephrase it.
 `eval "$(…)"` and `bash -c "$(…)"` build their script at
-run time, so a line with a substitution that mentions `git`, `gh`, `glab` or `tracker call` is refused.
+run time, so they are refused when the line mentions `git`, `gh`, `glab` or `tracker call`. Only the `eval` or
+`-c` script word counts: `cd "$(…)" && bash -c "go test ./..."` is fine, and the other substitutions are
+checked as commands.
 
 Limits: this is a guardrail against a mistaken agent, not a security boundary. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces
