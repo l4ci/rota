@@ -402,6 +402,8 @@ func TestTrackerVerbCorruptConnectionsExits5(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("ROTA_CONFIG_DIR", dir)
 	if err := os.WriteFile(connections.Path(dir), []byte("{trunc"), 0o600); err != nil {
 		t.Fatal(err)
