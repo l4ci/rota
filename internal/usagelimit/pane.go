@@ -14,27 +14,22 @@ import (
 )
 
 // limitPhrases are the usage-limit messages a session prints about itself, as
-// case-insensitive regex sources (no flag prefix). FindLimit is the one reader
-// of them: `worker poll` and the usage-limit watcher (D3) both ask it.
+// case-insensitive regex sources (no flag prefix). Detect reads them for
+// `worker poll` and the usage-limit watcher (D3) alike.
 var limitPhrases = harness.SharedLimitPhrases()
 
 // LimitRegex is the alternation of the limit phrases with the case-insensitive
 // flag written in the regex itself, for engines that take one pattern string
 // (herdr's pane.output_matched). It is a prefilter: it also matches an
-// "Approaching" warning, which FindLimit then rejects, and every kind's own
-// phrases, which FindLimit reads only for a slot of that kind.
+// "Approaching" warning, which Detect then rejects, and every kind's own
+// phrases, which Detect reads only for a slot of that kind.
 func LimitRegex() string {
 	return "(?i)(?:" + strings.Join(append(append([]string(nil), limitPhrases...), harness.AllPaneLimits()...), "|") + ")"
 }
 
-// FindLimit is the one answer to "does this pane text show a hit limit, and
-// where": the byte span of the first match of the shared phrases and the
-// kind's own (PaneVocab.Limits; "" has none). An "Approaching" warning matches
-// the phrases but is not a limit, so it is skipped here and nowhere else.
-func FindLimit(kind, text string) (start, end int, ok bool) {
-	return findLimit(RulesFor(kind), text)
-}
-
+// findLimit is the byte span of the first match of the shared phrases and the
+// kind's own (PaneVocab.Limits). An "Approaching" warning matches the phrases
+// but is not a limit, so it is skipped here and nowhere else.
 func findLimit(rules *Rules, text string) (start, end int, ok bool) {
 	for _, re := range append(append([]*regexp.Regexp(nil), limitPatterns...), rules.Limits...) {
 		for _, loc := range re.FindAllStringIndex(text, -1) {
@@ -252,11 +247,9 @@ var (
 // ("✻ Running tests…").
 var reSpinner = regexp.MustCompile(`^\s*[✻✶✽✢✳·*]\s+\S.*…`)
 
-// StripRelays is text without the echoed orchestrator blocks, the way
+// stripRelays is text without the echoed orchestrator blocks, the way
 // lastSentinel skips them: a limit phrase a brief or relay quotes is the
-// orchestrator's, not the session's. kind picks the gutter reading.
-func StripRelays(kind, text string) string { return stripRelays(RulesFor(kind), text) }
-
+// orchestrator's, not the session's. rules picks the gutter reading.
 func stripRelays(rules *Rules, text string) string {
 	lines := pystr.Splitlines(text)
 	mask := RelayMask(lines, rules.Gutter, true)
@@ -291,13 +284,6 @@ func AnyMatch(res []*regexp.Regexp, s string) bool {
 		}
 	}
 	return false
-}
-
-// DialogFor is DialogRegion with the busy patterns of the given kind's harness,
-// for callers outside poll (the usage-limit watcher) that read a pane's text
-// as the harness wrote it.
-func DialogFor(kind, text string) string {
-	return DialogRegion(text, RulesFor(kind).Busy)
 }
 
 // reGutter starts a line of OpenCode's user-message gutter.

@@ -292,9 +292,9 @@ func TestClassifyDoneBeforeRelayIsNotDone(t *testing.T) {
 	}
 }
 
-// FindLimit is the one definition of a hit limit: Classify and the limits
+// Detect is the one definition of a hit limit: Classify and the limits
 // watcher (limits.findLimit) both ask it.
-func TestFindLimitIsTheOneDefinitionOfAHitLimit(t *testing.T) {
+func TestDetectIsTheOneDefinitionOfAHitLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name, pane string
 		limited    bool
@@ -305,10 +305,10 @@ func TestFindLimitIsTheOneDefinitionOfAHitLimit(t *testing.T) {
 		{"hit limit", "You've reached your usage limit\n", true, "reached your usage limit"},
 		{"add funds", "You've reached your usage limit\nAdd funds to continue\n", true, "Add funds"},
 	} {
-		_, _, found := usagelimit.FindLimit("", tc.pane)
+		_, found := usagelimit.Detect("", tc.pane, usagelimit.Scope{})
 		state, ev := ClassifyFor("", tc.pane, false, 40, host.AgentStatus{})
 		if found != tc.limited || (state == StateLimited) != tc.limited {
-			t.Errorf("%s: usagelimit.FindLimit=%v Classify=%s, want limited=%v", tc.name, found, state, tc.limited)
+			t.Errorf("%s: usagelimit.Detect=%v Classify=%s, want limited=%v", tc.name, found, state, tc.limited)
 		}
 		if tc.limited && !strings.Contains(ev, tc.evidence) {
 			t.Errorf("%s: evidence %q lacks %q", tc.name, ev, tc.evidence)

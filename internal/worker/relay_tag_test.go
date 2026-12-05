@@ -95,8 +95,8 @@ func TestSignBriefEscapesQuotedTagsAndTheClassifierSpanHolds(t *testing.T) {
 			if st, ev := ClassifyFor("", "● working\n"+pane, false, 60, host.AgentStatus{State: "idle"}); st == StateDone || st == StateBlocked {
 				t.Errorf("%s: a quoted sentinel read as the worker's: %s %q", name, st, ev)
 			}
-			if got := usagelimit.StripRelays("claude", "● working\n"+pane+"\nAPI Error: 529 Overloaded\n"); strings.Contains(got, "ROTA-") || !strings.Contains(got, "API Error") {
-				t.Errorf("%s: the span did not run to the real closing line: %q", name, got)
+			if h, _ := usagelimit.Detect("claude", "● working\n"+pane+"\nAPI Error: 529 Overloaded\n", usagelimit.Scope{}); strings.Contains(h.Own, "ROTA-") || !strings.Contains(h.Own, "API Error") {
+				t.Errorf("%s: the span did not run to the real closing line: %q", name, h.Own)
 			}
 		}
 	}
@@ -120,7 +120,8 @@ func TestTagSpanIgnoresAQuotedSignatureLine(t *testing.T) {
 			tc.pre + "ROTA-DONE ben https://github.com/o/r/pull/9\n" +
 			tc.post + harness.RelayClose + "\n" +
 			tc.post + sig + "\nAPI Error: 529 Overloaded\n"
-		got := usagelimit.StripRelays(tc.kind, pane)
+		h, _ := usagelimit.Detect(tc.kind, pane, usagelimit.Scope{})
+		got := h.Own
 		if strings.Contains(got, "ROTA-DONE") || !strings.Contains(got, "API Error") || strings.Contains(got, "ROTA-SIG") {
 			t.Errorf("%s: the span did not run to the real closing line and its trailer: %q", name, got)
 		}
@@ -130,7 +131,7 @@ func TestTagSpanIgnoresAQuotedSignatureLine(t *testing.T) {
 	}
 	// A legacy span still ends at its trailer.
 	legacy := "--- ORCHESTRATOR (round 5) ---\nbody\n" + sig + "\nthe session's own line\n"
-	if got := usagelimit.StripRelays("codex", legacy); got != "the session's own line" {
-		t.Errorf("legacy span: %q", got)
+	if h, _ := usagelimit.Detect("codex", legacy, usagelimit.Scope{}); h.Own != "the session's own line" {
+		t.Errorf("legacy span: %q", h.Own)
 	}
 }
