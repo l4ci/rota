@@ -214,3 +214,13 @@ func TestGuardBarePushUnreadableRepoFlag(t *testing.T) {
 		}
 	}
 }
+
+// A value of another push option, or a word after `--`, is not --repo.
+func TestGuardBarePushRepoFlagIsNotAValue(t *testing.T) {
+	git := repoGit("origin", gBranch, "branch."+gBranch+".remote=fork", "remote.fork.push=HEAD:main")
+	for _, line := range []string{"git push -o --repo=origin", "git push --push-option --repo=origin"} {
+		if got := decide(t, line, git); !strings.Contains(got, "base branch") {
+			t.Errorf("%q: %q", line, got)
+		}
+	}
+}

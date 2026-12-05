@@ -270,7 +270,8 @@ func (g *guard) reset(c gitCall) error {
 }
 
 func (g *guard) push(c gitCall) error {
-	short, long, pos := flagsOf(pushArgs(c.args))
+	args, repo, hasRepo := pushArgs(c.args)
+	short, long, pos := flagsOf(args)
 	if long["--mirror"] {
 		g.deny("git push --mirror overwrites every remote ref")
 		return nil
@@ -284,7 +285,7 @@ func (g *guard) push(c gitCall) error {
 		return nil
 	}
 	force := short['f'] || long["--force"] || long["--force-with-lease"] || long["--force-if-includes"]
-	remote, named := repoFlag(c.args)
+	remote, named := repo, hasRepo
 	if len(pos) > 0 {
 		remote, pos, named = pos[0], pos[1:], true
 	}
@@ -581,30 +582,28 @@ func (g *guard) forceUpstream(c gitCall) error {
 	return nil
 }
 
-// repoFlag is the value of --repo, the remote of a push that names none, and
-// whether the flag is there at all.
-func repoFlag(args []string) (repo string, ok bool) {
-	for i, a := range args {
-		if v, joined := strings.CutPrefix(a, "--repo="); joined {
-			repo, ok = v, true
-		} else if a == "--repo" && i+1 < len(args) {
-			repo, ok = args[i+1], true
-		}
-	}
-	return repo, ok
-}
-
 // pushArgs drops the values of push options that take one, so they are not read
-// as the remote or a refspec.
-func pushArgs(args []string) []string {
-	var out []string
+// as the remote or a refspec. repo is the value of --repo, the remote of a push
+// that names none, and hasRepo whether the flag is there at all.
+func pushArgs(args []string) (out []string, repo string, hasRepo bool) {
 	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "-o", "--push-option", "--repo", "--receive-pack", "--exec":
+		a := args[i]
+		switch a {
+		case "--":
+			return append(out, args[i:]...), repo, hasRepo
+		case "-o", "--push-option", "--receive-pack", "--exec":
+			i++
+		case "--repo":
+			if i+1 < len(args) {
+				repo, hasRepo = args[i+1], true
+			}
 			i++
 		default:
-			out = append(out, args[i])
+			if v, ok := strings.CutPrefix(a, "--repo="); ok {
+				repo, hasRepo = v, true
+			}
+			out = append(out, a)
 		}
 	}
-	return out
+	return out, repo, hasRepo
 }
