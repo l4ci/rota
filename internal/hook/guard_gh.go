@@ -1,10 +1,24 @@
 package hook
 
 import (
+	"slices"
 	"strings"
 )
 
-func (g *guard) gh(args []string) error {
+// forgeCLI is what the merge rule needs to know about one forge CLI.
+type forgeCLI struct {
+	name, group string   // the program and its merge-request command group
+	merge       []string // the subcommands of group that merge
+	mutations   []string // the GraphQL mutations that merge
+}
+
+var (
+	ghCLI   = forgeCLI{"gh", "pr", []string{"merge"}, []string{"mergePullRequest", "enablePullRequestAutoMerge"}}
+	glabCLI = forgeCLI{"glab", "mr", []string{"merge", "accept"}, []string{"mergeRequestAccept"}}
+)
+
+// forge denies a merge through gh or glab, by subcommand or by API write.
+func (g *guard) forge(cli forgeCLI, args []string) error {
 	var pos []string
 	for i := 0; i < len(args) && len(pos) < 2; i++ {
 		a := args[i]
@@ -16,23 +30,63 @@ func (g *guard) gh(args []string) error {
 			pos = append(pos, a)
 		}
 	}
-	if len(pos) == 2 && pos[0] == "pr" && pos[1] == "merge" {
-		g.deny("workers never merge: gh pr merge is the orchestrator's seat")
+	if len(pos) == 2 && pos[0] == cli.group && slices.Contains(cli.merge, pos[1]) {
+		g.deny("workers never merge: %s %s %s is the orchestrator's seat", cli.name, pos[0], pos[1])
 	}
 	if len(pos) >= 1 && pos[0] == "api" {
-		g.ghAPI(args)
+		g.forgeAPI(cli, args)
 		if g.reason != "" {
 			return nil
 		}
-		return g.ghGraphQL(args)
+		return g.graphQL(cli, args)
 	}
 	return nil
 }
 
-// ghAPI denies a write-method gh api call whose endpoint ends in /merge (the
-// REST route behind gh pr merge). gh api defaults to GET, or POST once a body
-// field is given.
-func (g *guard) ghAPI(args []string) {
+// rotaValueFlags are the flags `rota tracker call` accepts that take the next
+// word as their value.
+var rotaValueFlags = map[string]bool{"C": true, "cwd": true, "repo": true, "provider": true}
+
+// trackerCallArgs reads the arguments of a rota call. For `tracker call` it
+// returns the arguments rota hands to the forge CLI: the positionals after the
+// verb and everything after `--`.
+func trackerCallArgs(args []string) ([]string, bool) {
+	verb := []string{"tracker", "call"}
+	var forge []string
+	n := 0 // verb words matched
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			return append(forge, args[i+1:]...), n == len(verb)
+		case len(a) > 1 && a[0] == '-':
+			if name, _, joined := strings.Cut(strings.TrimLeft(a, "-"), "="); !joined && rotaValueFlags[name] {
+				i++
+			}
+		case n == len(verb):
+			forge = append(forge, a)
+		case a == verb[n]:
+			n++
+		default:
+			return nil, false
+		}
+	}
+	return forge, n == len(verb)
+}
+
+// trackerCall judges the arguments of `rota tracker call`. The provider can
+// come from config, so both CLIs' rules apply.
+func (g *guard) trackerCall(args []string) error {
+	if err := g.forge(ghCLI, args); err != nil || g.reason != "" {
+		return err
+	}
+	return g.forge(glabCLI, args)
+}
+
+// forgeAPI denies a write-method api call whose endpoint ends in /merge (the
+// REST route behind the merge subcommand) or adds to a GitLab merge train. Both CLIs default to GET, or POST
+// once a body field is given.
+func (g *guard) forgeAPI(cli forgeCLI, args []string) {
 	method, endpoint, fields := "", "", false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -46,12 +100,12 @@ func (g *guard) ghAPI(args []string) {
 			method = strings.ToUpper(strings.TrimPrefix(a, "--method="))
 		case strings.HasPrefix(a, "-X") && len(a) > 2:
 			method = strings.ToUpper(a[2:])
-		case a == "--input" || ghSplitField(a):
+		case a == "--input" || a == "--form" || ghSplitField(a):
 			fields = true
 			i++
-		case ghJoinedField(a) != "" || strings.HasPrefix(a, "--input="):
+		case ghJoinedField(a) != "" || strings.HasPrefix(a, "--input=") || strings.HasPrefix(a, "--form="):
 			fields = true
-		case a == "-R" || a == "--repo" || a == "--hostname" || a == "-H" || a == "--header" || a == "-q" || a == "--jq" || a == "-t" || a == "--template" || a == "--cache":
+		case a == "-R" || a == "--repo" || a == "--hostname" || a == "-H" || a == "--header" || a == "-q" || a == "--jq" || a == "-t" || a == "--template" || a == "--cache" || a == "--output" || a == "--placeholder":
 			i++
 		case strings.HasPrefix(a, "-"):
 		default:
@@ -67,24 +121,24 @@ func (g *guard) ghAPI(args []string) {
 		return
 	}
 	path, _, _ := strings.Cut(endpoint, "?")
-	if strings.HasSuffix(strings.TrimRight(path, "/"), "/merge") {
-		g.deny("workers never merge: gh api %s %s is the orchestrator's seat", method, path)
+	if strings.HasSuffix(strings.TrimRight(path, "/"), "/merge") || strings.Contains(path, "/merge_trains/") {
+		g.deny("workers never merge: %s api %s %s is the orchestrator's seat", cli.name, method, path)
 	}
 }
 
-// ghGraphQL denies a gh api graphql call that carries a merge mutation: the
-// same seat as gh pr merge (#3531). Queries and other mutations pass.
-// The endpoint is not parsed for the mutation scan: any gh api argument naming
+// graphQL denies an api graphql call that carries a merge mutation: the
+// same seat as the merge subcommand (#3531). Queries and other mutations pass.
+// The endpoint is not parsed for the mutation scan: any api argument naming
 // a merge mutation is denied. A graphql query the guard cannot read (a @file,
 // --input, or a value from a variable or substitution) fails closed (#3580).
-func (g *guard) ghGraphQL(args []string) error {
-	// Scanned on every gh api call, whatever spelling the endpoint takes
+func (g *guard) graphQL(cli forgeCLI, args []string) error {
+	// Scanned on every api call, whatever spelling the endpoint takes
 	// (/graphql, the full URL, a trailing slash).
 	graphql := false
 	for _, a := range args {
-		for _, m := range []string{"mergePullRequest", "enablePullRequestAutoMerge"} {
+		for _, m := range cli.mutations {
 			if strings.Contains(a, m) {
-				g.deny("workers never merge: gh api graphql %s is the orchestrator's seat", m)
+				g.deny("workers never merge: %s api graphql %s is the orchestrator's seat", cli.name, m)
 				return nil
 			}
 		}
@@ -97,7 +151,7 @@ func (g *guard) ghGraphQL(args []string) error {
 	}
 	for i, a := range args {
 		if a == "--input" || strings.HasPrefix(a, "--input=") {
-			return guardErr("gh api graphql --input reads a query the guard cannot see")
+			return guardErr(cli.name + " api graphql --input reads a query the guard cannot see")
 		}
 		field := ghJoinedField(a)
 		if field == "" && i > 0 {
@@ -110,7 +164,7 @@ func (g *guard) ghGraphQL(args []string) error {
 		}
 		a = field
 		if v, ok := strings.CutPrefix(a, "query="); ok && (v == "" || strings.ContainsAny(v[:1], "@$`")) {
-			return guardErr("gh api graphql query " + a + " is not a literal")
+			return guardErr(cli.name + " api graphql query " + a + " is not a literal")
 		}
 	}
 	return nil

@@ -50,6 +50,39 @@ func inWork(dir string) bool { return dir == gWork || strings.HasPrefix(dir, gWo
 
 func TestGuardDenies(t *testing.T) {
 	for _, line := range []string{
+		"script rota tracker call -c 'git push -f origin main'",
+		"./rota tracker call -c 'git push -f origin main'",
+		"su -c 'rota tracker --json call -- pr merge 12'",
+		"su -c 'rota tracker --repo web call -- pr merge 12'",
+		"glab api -X POST projects/1/merge_trains/merge_requests/2",
+		"glab api projects/1/merge_trains/merge_requests/2 -F auto_merge=true",
+		"glab mr merge 12",
+		"glab mr accept 12",
+		"glab -R g/p mr merge 12",
+		"glab mr -R g/p merge 12",
+		"FOO=1 glab mr merge",
+		"sudo glab mr merge 12",
+		"bash -c 'glab mr merge 12'",
+		"flock /tmp/l glab mr merge 12",
+		"glab api -X PUT projects/1/merge_requests/2/merge",
+		"glab api --method=PUT projects/g%2Fp/merge_requests/2/merge",
+		"glab api projects/1/merge_requests/2/merge -F squash=true",
+		"glab api projects/1/merge_requests/2/merge --form squash=true",
+		"glab api projects/1/merge_requests/2/merge --input body.json",
+		"glab api --output ndjson -X PUT projects/1/merge_requests/2/merge",
+		"glab api graphql -f query='mutation { mergeRequestAccept(input: {}) { errors } }'",
+		"glab api graphql -f query=@q.graphql",
+		"rota tracker call -- pr merge 12 --squash",
+		"rota tracker call -- mr merge 12",
+		"rota tracker call pr merge 12",
+		"rota tracker call -- api -X PUT repos/o/r/pulls/12/merge",
+		"rota tracker call --provider gitlab -- api -X PUT projects/1/merge_requests/2/merge",
+		"rota --json tracker --repo web call --provider=github -- pr merge 12",
+		"rota -C /repo tracker call -- pr merge 12",
+		"/usr/local/bin/rota tracker call -- pr merge 12",
+		"flock /tmp/l rota tracker call -- pr merge 12",
+		"rota review probe -- rota tracker call -- mr merge 12",
+		"su -c 'rota tracker call -- pr merge 12'",
 		"git push origin HEAD:main",
 		"git -C /repo push origin @",
 		"git push origin main",
@@ -260,6 +293,24 @@ func TestGuardDenies(t *testing.T) {
 
 func TestGuardAllows(t *testing.T) {
 	for _, line := range []string{
+		"glab api projects/1/merge_trains",
+		"glab mr view 12",
+		"glab mr checkout 12",
+		"glab mr list",
+		"glab mr create --title t --description 'glab mr merge is forbidden'",
+		"glab api projects/1/merge_requests/2/merge",
+		"glab api -X GET projects/1/merge_requests -F state=merged",
+		"glab api -X PUT projects/1/issues/2",
+		"glab api graphql -f query='query { currentUser { username } }'",
+		"rota tracker call -- pr checkout 12",
+		"rota tracker call -- pr view 12",
+		"rota tracker call -- mr checkout 12",
+		"rota tracker call --provider gitlab -- api projects/1/merge_requests/2",
+		"rota tracker call -- api repos/o/r/pulls/12/merge",
+		"rota tracker call -- pr create --title t --body 'git push origin main is forbidden'",
+		"rota tracker suggest-upstream --title 'tracker call merges' --body-file f",
+		"rota item note add 12 --body 'never run glab mr merge'",
+		"echo glab mr merge 12",
 		// #3626: ordinary worker commands, and text that only mentions git.
 		"flock /tmp/l git push -u origin " + gBranch,
 		"gh pr create --title t --body 'git push origin main is forbidden'",
@@ -414,6 +465,11 @@ func TestGuardFailsClosedOnGit(t *testing.T) {
 	}
 	if got := Guard("git commit -m 'unterminated", guardEnv()); !strings.Contains(got, "run the command plainly") {
 		t.Errorf("git parse failure passed: %q", got)
+	}
+	for _, line := range []string{"glab mr view 'unterminated", "rota tracker call -- mr view 'unterminated"} {
+		if got := Guard(line, guardEnv()); !strings.Contains(got, "run the command plainly") {
+			t.Errorf("%q: forge parse failure passed: %q", line, got)
+		}
 	}
 	if got := Guard("digit 'unterminated", guardEnv()); got != "" {
 		t.Errorf("digit is not git: %q", got)
