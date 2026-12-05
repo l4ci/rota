@@ -53,6 +53,7 @@ func TestMalformedEntriesNameTheEntry(t *testing.T) {
 		`[{"test":"TestA","owner":"x","receipt":"#1"}]`:                                      "entry 1 (TestA): missing expires",
 		`[{"test":"TestA","owner":"x","receipt":"#1","expires":"2026-01-01"},{"owner":"x"}]`: "entry 2: missing test",
 		`[{"test":"TestB","owner":"x","receipt":"#1","expires":"soon"}]`:                     `entry 1 (TestB): expires "soon"`,
+		`[{"test":"TestC/case","owner":"x","receipt":"#1","expires":"2026-01-01"}]`:          "entry 1 (TestC/case): names a subtest; name the top-level test TestC",
 		`{"test":"x"}`: "not a JSON list",
 	}
 	for body, want := range cases {
