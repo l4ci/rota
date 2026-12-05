@@ -363,7 +363,7 @@ func (s Store) renameLocked(scope, km, sidecar, from, to, title, mode string) (R
 		return RenameResult{}, err
 	}
 	save := func(next string, rekey func(*Sidecar) (bool, error)) error {
-		return s.rekeyContradictions(from, title, to, "", func() error {
+		return s.rekeyContradictions(scope, from, title, to, "", func() error {
 			// Fold old-identity hits before changing the owner, while both the
 			// markdown and contradiction queue still describe the old identity.
 			if _, err := s.FoldHits(scope); err != nil {
@@ -532,7 +532,7 @@ func (s Store) replaceLocked(scope, km, topic, old, new string) (ReplaceResult, 
 		return nil
 	}
 	if oldTitle != "" && newTitle != "" && oldTitle != newTitle {
-		err = s.rekeyContradictions(topic, oldTitle, topic, newTitle, edit)
+		err = s.rekeyContradictions(scope, topic, oldTitle, topic, newTitle, edit)
 	} else {
 		err = edit()
 	}
