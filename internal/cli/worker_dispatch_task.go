@@ -18,13 +18,9 @@ func assignedTaskDispatch(c *Ctx, ctx context.Context, root string, o worker.Dis
 	if err != nil || !assigned {
 		return o, cleanup, err
 	}
-	be, err := openBacklog(c, root, false, "")
+	board, err := openBacklog(c, root, false, "")
 	if err != nil {
 		return o, cleanup, err
-	}
-	board, ok := round.BoardOf(be)
-	if !ok {
-		return o, cleanup, &Error{Exit: ExitInternal, Message: "the backlog backend has no workflow"}
 	}
 	notes, err := os.ReadFile(o.BodyFile)
 	if err != nil {

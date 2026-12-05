@@ -75,13 +75,9 @@ func roundAssign(fs *flag.FlagSet) RunFunc {
 				return Result{}, err
 			}
 		}
-		raw, err := openBacklog(c, root, false, "")
+		be, err := openBacklog(c, root, false, "")
 		if err != nil {
 			return backlogFail(err)
-		}
-		be, ok := round.BoardOf(raw)
-		if !ok {
-			return Result{}, &Error{Exit: ExitInternal, Message: "the backlog backend has no workflow"}
 		}
 		id, typ, err := resolveItem(be, args[0])
 		if err != nil {

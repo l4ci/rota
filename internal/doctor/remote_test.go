@@ -91,15 +91,7 @@ func remoteFixture(t *testing.T, tr Tracker) (RemoteScanner, any) {
 	return RemoteScanner{
 		NewTracker: newTracker,
 		Board: func(ctx context.Context, root string, _ func(context.Context, string) (Tracker, error)) (round.Board, error) {
-			be, err := backlog.Open(ctx, root, cfg, backlog.Options{NewTracker: newTracker})
-			if err != nil {
-				return nil, err
-			}
-			b, ok := round.BoardOf(be)
-			if !ok {
-				return nil, errors.New("tracker does not support claims")
-			}
-			return b, nil
+			return backlog.Open(ctx, root, cfg, backlog.Options{NewTracker: newTracker})
 		},
 		NewForge: func(context.Context) (tracker.Forge, error) { return remoteForge{}, nil },
 		RoundEnv: func(context.Context) round.Env {
