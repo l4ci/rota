@@ -169,7 +169,10 @@ func (sc *scanner) skipHeredocs() error {
 	pending := sc.pending
 	sc.pending = nil
 	for _, h := range pending {
-		body, _ := sc.HeredocBody(h, false)
+		body, _, err := sc.HeredocBody(h, false)
+		if err != nil {
+			return err
+		}
 		if h.Raw {
 			continue
 		}

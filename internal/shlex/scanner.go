@@ -265,7 +265,7 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 			} else if strings.HasPrefix(sc.S[j:], "<<") {
 				hd := &Scanner{S: sc.S, I: j}
 				if h, err := hd.HeredocHeader(); err == nil && hd.I > j+2 {
-					trusted := plain && followsWord(sc.S, j)
+					trusted := plain && !h.dollar && followsWord(sc.S, j)
 					pending = append(pending, announced{h, trusted})
 					if trusted {
 						j = hd.I
@@ -329,7 +329,10 @@ func (sc *Scanner) skipBodies(at int, pending []announced) (int, error) {
 	b := &Scanner{S: sc.S, I: at}
 	end, skip := at, true
 	for _, h := range pending {
-		body, found := b.HeredocBody(h.Heredoc, true)
+		body, found, err := b.HeredocBody(h.Heredoc, true)
+		if err != nil {
+			return 0, err
+		}
 		if !found {
 			break
 		}

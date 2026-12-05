@@ -93,6 +93,12 @@ func TestSubstitutionHeredoc(t *testing.T) {
 		{"$(cat <<EOF\n'\nEOF) z", "cat <<EOF\n'\nEOF", " z"},
 		{"$(a \"$(cat <<EOF\n\"\nEOF\n)\") z", "a \"$(cat <<EOF\n\"\nEOF\n)\"", " z"},
 		{"$(echo $(($(cat <<EOF\n)\nEOF\n)))) z", "echo $(($(cat <<EOF\n)\nEOF\n)))", " z"},
+		{"$(cat <<$'A'\nA\n) $A\n)", "cat <<$'A'\nA\n", " $A\n)"},
+		{"$(cat <<$\"A\"\nA\n) $A\n)", "cat <<$\"A\"\nA\n", " $A\n)"},
+		{"$(cat <<\\A\n)\nA\n) z", "cat <<\\A\n)\nA\n", " z"},
+		{"$(cat <<A'B'\nA\n)\nAB\n) z", "cat <<A'B'\nA\n)\nAB\n", " z"},
+		{"$(cat <<A\nx\\\nA\n)\nA\n) z", "cat <<A\nx\\\nA\n)\nA\n", " z"},
+		{"$(cat <<EOF\nm\nEOF )z", "cat <<EOF\nm\nEOF ", "z"},
 		// No delimiter line, a here-string, a shift and a comment are not bodies.
 		{"$(cat <<EOF) z", "cat <<EOF", " z"},
 		{"$(cat <<EOF\n) z", "cat <<EOF\n", " z"},
@@ -132,6 +138,32 @@ func TestSubstitutionAmbiguousHeredoc(t *testing.T) {
 		sc := &Scanner{S: in}
 		if err := sc.Substitution(); err != ErrAmbiguous {
 			t.Errorf("%q: err %v, nested %q; want ErrAmbiguous", in, err, sc.Nested)
+		}
+	}
+}
+
+func TestHeredocHeader(t *testing.T) {
+	// want is the delimiter bash 5.2 ends the body at.
+	for _, tc := range []struct {
+		in, want string
+		raw      bool
+	}{
+		{"<<A", "A", false}, {"<<-A", "A", false}, {"<< 'A B'", "A B", true},
+		{`<<\A`, "A", true}, {"<<A'B'", "AB", true}, {`<<A"B"`, "AB", true},
+		{"<<$'A'", "A", true}, {`<<$"A"`, "A", true}, {"<<A$'B'", "AB", true},
+		{"<<$A", "$A", false}, {"<<${A}", "${A}", false}, {"<<A$", "A$", false},
+		{`<<"a\$b"`, "a$b", true}, {`<<"a\b"`, `a\b`, true},
+		{"<<A\\\nB", "AB", false}, {"<<A\r\n", "A\r", false},
+	} {
+		sc := &Scanner{S: tc.in}
+		h, err := sc.HeredocHeader()
+		if err != nil || h.Delim != tc.want || h.Raw != tc.raw {
+			t.Errorf("%q: %q raw=%v err=%v, want %q raw=%v", tc.in, h.Delim, h.Raw, err, tc.want, tc.raw)
+		}
+	}
+	for _, in := range []string{`<<$'A\tB'`, `<<$"A$B"`, "<<$$'A'", "<<$(x)", "<<`x`", `<<"$(x)"`, "<<${A B}", "<<$[1]"} {
+		if h, err := (&Scanner{S: in}).HeredocHeader(); err != ErrAmbiguous {
+			t.Errorf("%q: %q err=%v, want ErrAmbiguous", in, h.Delim, err)
 		}
 	}
 }

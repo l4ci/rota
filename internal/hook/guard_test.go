@@ -296,6 +296,19 @@ func TestGuardDeniesHeredoc(t *testing.T) {
 		{"x=$(echo \"${v:-\"<<A \"}\"\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
 		{"x=$(echo $((1<<2))\ngit push -f origin main\n)", push},
 		{"x=$(echo hi # <<A\ngit push -f origin main\n)\nA", amb},
+		// Delimiter spellings bash reads differently from a plain word.
+		{"x=$(cat <<$'A'\nA\n)\ngit push -f origin main\n$A\n)", push},
+		{"x=$(cat <<$\"A\"\nA\n)\ngit push -f origin main\n$A\n)", push},
+		{"git commit -m \"$(cat <<$'A'\nm\nA\n)\"\ngit push -f origin main\necho \"\n$A\n)\"", push},
+		{"cat <<$'A'\nA\ngit push -f origin main\n$A", push},
+		{"cat <<$\"A\"\nA\ngit push -f origin main\n$A", push},
+		{"cat <<$'A\\tB'\nA\tB\ngit push -f origin main", amb},
+		{"cat <<$$'A'\n$$A\ngit push -f origin main", amb},
+		{"cat <<$(x)\n$(x)\ngit push -f origin main", amb},
+		{"cat <<A\r\nA\r\ngit push -f origin main\nA", push},
+		{"cat <<A\nx\\\nA\n'\nA\ngit push -f origin main", push},
+		{"x=$(cat <<A\nA;git push -f origin main)\nA\n)", amb},
+		{"x=$(cat <<'A'\nA git push -f origin main )\nA\n)", amb},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			got := Guard(tc.line, guardEnv())
