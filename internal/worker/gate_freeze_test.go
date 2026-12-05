@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/tracker"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -207,5 +209,71 @@ func TestTrainFreezeIncompleteCIVerification(t *testing.T) {
 				t.Fatalf("incomplete verification must not freeze: %v", err)
 			}
 		})
+	}
+}
+
+// A repair of a frozen base runs what recovery runs: a docs or small change is
+// not verified by its reduced tier, so it cannot clear a freeze whose checks it
+// never ran (#4707).
+func TestFreezeRepairRunsFullTiers(t *testing.T) {
+	changes := []struct {
+		tier, cfg string
+		files     map[string]string
+	}{
+		{"docs", `"docs":["true"]}`, map[string]string{"README.md": "moved image"}},
+		{"small", `"small":["true"]},"change":{"smallBelow":100,"smallPaths":["*.go"]}`, map[string]string{"x.go": "package x"}},
+	}
+	for _, c := range changes {
+		for _, entry := range []string{"gate", "train"} {
+			for _, e2e := range []string{"false", "echo e2e"} {
+				t.Run(c.tier+"/"+entry+"/e2e "+e2e, func(t *testing.T) {
+					w := tierWorld(t, c.files)
+					w.setConfig(`{"test":{"full":["true"],"e2e":["` + e2e + `"],` + c.cfg + `}`)
+					p := filepath.Join(w.dir, ".git", "rota", "freeze.json")
+					if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(p, []byte(`{"active":true,"base":"main","sha":"0123456789012345678901234567890123456789","checks":["false"],"repairPR":"7"}`), 0644); err != nil {
+						t.Fatal(err)
+					}
+					var verdict, tier string
+					var verified, skipped, notes []string
+					if entry == "gate" {
+						res, err := w.gate(false, GateOpts{})
+						if err != nil {
+							t.Fatal(err)
+						}
+						verdict, tier, verified, skipped, notes = res.Verdict, res.Tier, res.Verified, res.Skipped, res.Notes
+					} else {
+						res, err := w.train(TrainOpts{Targets: []string{"w1"}})
+						if err != nil {
+							t.Fatal(err)
+						}
+						verdict, tier, verified, skipped, notes = res.Verdict, res.Tier, res.Verified, res.Skipped, res.Notes
+					}
+					r, err := landfreeze.Read(p)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want, active := landing.GatePass, false
+					if e2e == "false" {
+						want, active = landing.GateVerifyFailed, true
+					}
+					if verdict != want || r.Active != active {
+						t.Fatalf("verdict %q active %v, want %q %v\n%s", verdict, r.Active, want, active, strings.Join(notes, "\n"))
+					}
+					if tier != c.tier || len(skipped) != 0 {
+						t.Errorf("tier %q skipped %v, want %q and nothing skipped", tier, skipped, c.tier)
+					}
+					// The gate does not list test.e2e passes; the red e2e case proves it runs.
+					if !active && !slices.Contains(verified, "true") {
+						t.Errorf("cleared without the full tiers: verified %v", verified)
+					}
+					if !strings.Contains(strings.Join(notes, "\n"), "not applied: a landing freeze binds main") {
+						t.Errorf("notes do not say why the tier was not applied:\n%s", strings.Join(notes, "\n"))
+					}
+				})
+			}
+		}
 	}
 }

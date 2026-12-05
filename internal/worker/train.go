@@ -928,6 +928,10 @@ func (t *trainRun) pickTier(p trainPlanning) trainPlanning {
 	if len(skipped) == 0 {
 		return p
 	}
+	if t.e.repairNeedsFullTiers(t.ctx, t.root, t.o.Base) {
+		res.Notes = append(res.Notes, tierKeptNote("train", tier, "every member is "+string(tier)+" or less", t.o.Base))
+		return p
+	}
 	p.tierCfg, p.tierRan, res.Skipped = &cfg, ran, skipped
 	ctx, e, ledger := t.ctx, t.e, p.in.ledger
 	p.verify = func(dir string) (VerifyResult, error) { return e.runGateVerify(ctx, cfg.Full, dir, ledger) }
