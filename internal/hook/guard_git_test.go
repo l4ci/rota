@@ -22,8 +22,12 @@ func repoGit(remote, branch string, cfg ...string) GitFunc {
 		case "config":
 			var b strings.Builder
 			for _, kv := range cfg {
-				k, v, _ := strings.Cut(kv, "=")
-				b.WriteString(k + "\n" + v + "\x00")
+				// Real git prints a key with no value without the newline.
+				k, v, valued := strings.Cut(kv, "=")
+				if valued {
+					k += "\n" + v
+				}
+				b.WriteString(k + "\x00")
 			}
 			return b.String(), nil
 		}
@@ -235,6 +239,7 @@ func TestGuardBarePushMirrorRemoteDenies(t *testing.T) {
 		{"git push origin", "remote.origin.mirror=Yes", true},
 		{"git push -f", "remote.origin.mirror=1", true},
 		{"git push $R", "remote.fork.mirror=on", true},
+		{"git push", "remote.origin.mirror", true}, // no value reads as true
 		{"git push", "remote.origin.mirror=false", false},
 		{"git push origin", "remote.fork.mirror=true", false},
 	} {

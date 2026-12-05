@@ -498,11 +498,15 @@ func (g *guard) configuredPush(c gitCall, remote string, named, force bool) erro
 	}
 	var specs []string
 	for _, r := range remotes {
-		switch strings.ToLower(last("remote." + r + ".mirror")) {
-		case "", "false", "no", "off", "0":
-		default:
-			g.deny("remote.%s.mirror makes this push update every ref, a base branch included: push your own branch by name", r)
-			return nil
+		// A key with no value is true to git and arrives as "", so only an
+		// explicit false spelling turns mirror mode off.
+		if key := "remote." + r + ".mirror"; len(cfg[key]) > 0 {
+			switch strings.ToLower(last(key)) {
+			case "false", "no", "off", "0":
+			default:
+				g.deny("%s makes this push update every ref, a base branch included: push your own branch by name", key)
+				return nil
+			}
 		}
 		specs = append(specs, cfg["remote."+r+".push"]...)
 	}
