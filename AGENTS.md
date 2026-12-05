@@ -18,9 +18,14 @@ before running or joining a round. A worker reads `skills/references/worker-cont
 
 Durable learnings live in `.rota/KNOWLEDGE.md`. Consult it when work touches these topics:
 
-- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation
-- Architecture: Helper conventions & invariants: Go verbs & fakes: Gate & tracker plumbing
-- Architecture: Helper conventions & invariants: Go verbs & fakes: Verb registration & guards
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Round & forge fixtures
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Hosts & isolation
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Assertions & timing
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Gate & tracker plumbing: Tracker & backlog
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Gate & tracker plumbing: Gate & landing
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Gate & tracker plumbing: Round & worker state
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Verb registration & guards: Verbs & errors
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Verb registration & guards: Guards & tripwires
 - Architecture: Skill authoring
 - Build & Tooling: Helpers & migrations
 - Build & Tooling: Smoke testing: Sections & fixtures

@@ -751,121 +751,6 @@
       "hits": 1,
       "lastSeen": "2026-10-31"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.Q2FwdHVyZSBob3N0IHByb2Nlc3MgZXZpZGVuY2Ugd2hpbGUgdGhlIGFnZW50IGxpdmVz": {
-      "tier": "confirmed",
-      "hits": 3,
-      "lastSeen": "2026-11-20"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.TmV3IHRlcm1pbmFsIGhvc3RzIG5lZWQgcmVhbC1hZGFwdGVyIHJvdW5kIHRlc3Rz": {
-      "tier": "confirmed",
-      "hits": 3,
-      "lastSeen": "2026-11-06"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.VmVyZGljdCBmYWxsYmFjayB0ZXN0cyBuZWVkIG1peGVkIGtpbmRzIGFuZCBzYW1lLXNoYSB1cGRhdGVz": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-10-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.V3JhcHBlcnMgdGhhdCBlbWJlZCBJc3N1ZVRyYWNrZXIgaGlkZSBvcHRpb25hbCBpbnRlcmZhY2Vz": {
-      "tier": "confirmed",
-      "hits": 3,
-      "lastSeen": "2026-11-12"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.U2V0IEl0ZW0uVHlwZSBleHBsaWNpdGx5IGluIHJvdW5kIHRlc3Rz": {
-      "tier": "confirmed",
-      "hits": 3,
-      "lastSeen": "2026-11-06"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.Q29tcGxldGlvbiB0ZXN0cyBuZWVkIHRoZSByZWFsIGJhY2tsb2cgYmFja2VuZA": {
-      "tier": "confirmed",
-      "hits": 6,
-      "lastSeen": "2026-11-06"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.VGVzdHMgdGhhdCByZWFkIHNsb3QgZW52IG11c3Qgc3R1YiBHZXRlbnY": {
-      "tier": "confirmed",
-      "hits": 34,
-      "lastSeen": "2026-11-14"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.SXNvbGF0ZSB0aGUgZ2xvYmFsIGNvbmZpZyB3aXRob3V0IGEgdGVtcCBkaXIgbGVhaw": {
-      "tier": "confirmed",
-      "hits": 15,
-      "lastSeen": "2026-11-19"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.QSBiaWdnZXIgdGltZW91dCBpcyBub3QgYSBmbGFrZSBmaXg": {
-      "tier": "confirmed",
-      "hits": 9,
-      "lastSeen": "2026-11-13"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.RW1iZWRkaW5nIGhvc3QgZmFrZXMgbXVzdCByZWRlY2xhcmUgQ2FwYWJpbGl0aWVz": {
-      "tier": "confirmed",
-      "hits": 14,
-      "lastSeen": "2026-11-12"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.R2F0ZVJlc3VsdC5PSyBzdGF5cyBuYXJyb3dlciB0aGFuIENMSSBzdWNjZXNz": {
-      "tier": "provisional",
-      "hits": 2,
-      "lastSeen": "2026-11-03"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.VHlwZWQgc3RhZ2UgaGFuZG9mZnMgY29weSBzbGljZXMgYW5kIG1vdmUgY2xlYW51cCBvd25lcnNoaXA": {
-      "tier": "confirmed",
-      "hits": 4,
-      "lastSeen": "2026-11-03"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.VGhlIHdvcmtlciBmb3JnZSBtdXN0IG5vdCBzaGFyZSB0aGUgcmVhZCBjYWNoZQ": {
-      "tier": "confirmed",
-      "hits": 6,
-      "lastSeen": "2026-11-03"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.VGhlIHRyYWNrZXIgUkVTVCBsYXllciBuZXZlciByZXNlbmRzIGEgUE9TVCBhZnRlciBhIDV4eA": {
-      "tier": "confirmed",
-      "hits": 5,
-      "lastSeen": "2026-11-03"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.R2F0ZSBzdGVwcyByZWFkIHRoZSBmb3JnZSBvbmx5IGFmdGVyIHN0ZXBSZW1vdGU": {
-      "tier": "confirmed",
-      "hits": 9,
-      "lastSeen": "2026-10-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.R2F0ZSB0YXJnZXQgZmllbGRzIGNoYW5nZSBtaWQtcnVu": {
-      "tier": "confirmed",
-      "hits": 6,
-      "lastSeen": "2026-10-24"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.QSBwZXItaW52b2NhdGlvbiBjYWNoZSBtdXN0IHJlc2V0IHBlciBwYXNzIGluIGxvbmctcnVubmluZyB2ZXJicw": {
-      "tier": "confirmed",
-      "hits": 6,
-      "lastSeen": "2026-11-03"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.aHZtaWdyYXRlLnNwbGl0TGluZXMgaXMgbm90IGEgcHlzdHIgY29weQ": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-10-30"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.QSByZWdpc3RyeS1kZXJpdmVkIGd1YXJkIGNhbm5vdCBmaW5kIHdoYXQgdGhlIHJlZ2lzdHJ5IGxhY2tz": {
-      "tier": "provisional",
-      "hits": 1,
-      "lastSeen": "2026-11-03"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.S25vd2xlZGdlIHBhdGggbWV0YWRhdGEgZ29lcyBiZWZvcmUgdGhlIGRhdGUgc3RhbXA": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-10-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.Q29udHJhY3QgZGF0YSBsaW5lcyBkZWNpZGUgcmVhZC1vbmx5IHZlcmJz": {
-      "tier": "confirmed",
-      "hits": 11,
-      "lastSeen": "2026-11-13"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.QSBjb25maWcgZW51bSBvZiBoYXJuZXNzIGtpbmRzIG11c3QgYmUgYWxsb3dsaXN0ZWQgaW4gdGhlIGtpbmQtc3dpdGNoIGd1YXJk": {
-      "tier": "confirmed",
-      "hits": 6,
-      "lastSeen": "2026-11-13"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.UGFsZXR0ZSBlbnRyaWVzIG5hbWUgdGhlIHZlcmIgdGhhdCByZWdpc3RlcnMgdGhlIFZpZXc": {
-      "tier": "confirmed",
-      "hits": 3,
-      "lastSeen": "2026-10-24"
-    },
     "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBSZXZpZXdzICYgdmVyZGljdHM6IFJldmlld2VyIGJyaWVmcyAmIGNvbmR1Y3Q.UmV2aWV3ZXIgYnJpZWZzIGFzayBmb3Igc21va2UgYW5kIGd1YXJkLXRlc3QgaW1wYWN0": {
       "tier": "provisional",
       "hits": 0,
@@ -896,95 +781,15 @@
       "hits": 0,
       "lastSeen": "2026-11-03"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.VHJlZS1zY2FuIHJlZ2lzdHJ5IGZvciB0ZW1wLXRyZWUgd2Fsa2Vycw": {
-      "tier": "confirmed",
-      "hits": 4,
-      "lastSeen": "2026-11-13"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.UmVhZCBwYXRocyBpbiBpbnRlcm5hbC9yb3VuZCBhcmUgbm90IGFsbCByZWFkLW9ubHk": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-07"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.R2F0ZU9wdHMuUmV2aWV3c09ubHkgc3RpbGwgd3JpdGVzOyB1c2UgT2JzZXJ2ZQ": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-07"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.VGVsZW1ldHJ5IGxlZGdlciBraW5kcyBhcmUgc2tpcHBlZCBpbiBsZWRnZXIuRm9sZA": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-07"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.cmV2aWV3IHNjYWZmb2xkaW5nIGZsYWdzICJpbiBmbGlnaHQiIGluIGZpeHR1cmVz": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-07"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.Q2FuY2VsbGVkIHZlcmlmeSBsb29rcyBsaWtlIGEgcmVkIHZlcmlmeQ": {
-      "tier": "provisional",
-      "hits": 1,
-      "lastSeen": "2026-11-12"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.Um90YXRyZWUgbGVhayBndWFyZCBtaXNzZXMgcmF3IHN0cmluZ3M": {
-      "tier": "confirmed",
-      "hits": 3,
-      "lastSeen": "2026-11-13"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.R3VhcmQgcG9saWN5IGFuZCBwYXJzZVNjcmlwdCBieXRlIGNsYXNzZXM": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-07"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.aGVyZHIgZmFrZSBzZW5kLWtleXMga2VlcHMgcGFuZS50eHQ": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-07"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.Q29kZXggYWdlbnQgVE9NTCBuZWVkcyBjb2RleEluc3RydWN0aW9uVE9NTA": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-07"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.U2ltdWxhdGUgYSBwcm9tcHRzIHVwZ3JhZGUgd2l0aCBhIHNlY29uZCBjYXRhbG9n": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-07"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.U2FuaXRpemUgdGV4dCBmcm9tIHRyYWNrZWQgcHJvbXB0cy5qc29u": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-07"
-    },
     "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBSZXZpZXdzICYgdmVyZGljdHM6IEJvdW5jZXMgJiByZS1yZXZpZXdz.Q2hlY2sgdGhlIFBSIGhlYWQgYmVmb3JlIGEgcmUtcmV2aWV3": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-07"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.Q2xhc3NpZnkgZXZlcnkgbmV3IHZlcmIgaW4gdGhlIHN1cHBvcnQgZmVuY2U": {
-      "tier": "confirmed",
-      "hits": 3,
-      "lastSeen": "2026-11-14"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.TG9jYWwtcGF0aCByZW1vdGVzIGNsYXNzaWZ5IGJ5IHRoZSB3aG9sZSBwYXRo": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-09"
-    },
     "QnVpbGQgJiBUb29saW5nOiBTbW9rZSB0ZXN0aW5nOiBTZWN0aW9ucyAmIGZpeHR1cmVz.VGhlIGZha2UgZ2ggYXBpIGFuc3dlcnMgZm9yIGZha2UvcmVwbw": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-09"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.VmVyZGljdCBjYWxsIHNpdGVzIHJlc29sdmUgdGhlIHN1Yi1yZXBvIGtleQ": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-11"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.U2tpbGwgaW5zdGFsbCByb290cyBjb21lIGZyb20gd29ya2VyLlNraWxsQ2xhdWRlRGlycw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-11"
     },
     "QnVpbGQgJiBUb29saW5nOiBTbW9rZSB0ZXN0aW5nOiBHYXRlICYgZnJvemVuIHJlY29yZHM.QSBnYXRlIGFjcm9zcyBtaWRuaWdodCBjYW4gcmVkIHRoZSBmcm96ZW4gbWlncmF0ZSByZWNvcmRz": {
       "tier": "provisional",
@@ -996,30 +801,10 @@
       "hits": 0,
       "lastSeen": "2026-11-11"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.UmVkLXRyYWluIGZpeHR1cmVzIGFmdGVyIGFsb25lLXJ1biBjbGFzc2lmaWNhdGlvbg": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-11"
-    },
     "QnVpbGQgJiBUb29saW5nOiBIZWxwZXJzICYgbWlncmF0aW9ucw.UmVsZWFzZTogVW5yZWxlYXNlZCBibG9jayBhbmQgYSBzdHVjayB0YWcgcnVu": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-11"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.Q2xvc2Ugb3JkZXIgaXMgY29tbWVudCwgbGFiZWwsIHRoZW4gc3RhdGU": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-12"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.SW50ZWdyYXRpb24gYnJhbmNoZXMgYXJlIHJlbW90ZS1vbmx5": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-12"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.UmVwcm9kdWNpbmcgYSBzdWJtaXR0ZWQgQ29yZSBkZWxpdmVyeQ": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-12"
     },
     "QnVpbGQgJiBUb29saW5nOiBIZWxwZXJzICYgbWlncmF0aW9ucw.ZnNpby5Mb2NrZWQgbGVhdmVzIGEgLmxvY2sgc2lkZWNhciBhbmQgY3JlYXRlcyB0aGUgZGlyZWN0b3J5": {
       "tier": "provisional",
@@ -1131,22 +916,7 @@
       "hits": 0,
       "lastSeen": "2026-11-14"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.QSB0aWNrIG5hbWVzIHdoeSBpdCBza2lwcyBhIGR1ZSBQUg": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-14"
-    },
     "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBXb3JrZXJzICYgcmVsYXlzOiBSZWxheXMgJiBicmllZnM.UXVldWUgb3JkZXIgcGlja3MgdGhlIGRlZmF1bHQgcmVsYXkgdGFyZ2V0": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-14"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.QSBjYW5jZWxlZCB0cmFja2VyIGNhbGwga2VlcHMgaXRzIGNhdXNl": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-14"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.SGFybmVzcyBuYW1lcyBzdGF5IGluc2lkZSBpbnRlcm5hbC9oYXJuZXNz": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-14"
@@ -1155,11 +925,6 @@
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-14"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.aW50ZXJuYWwvdGVzdGlzbyBzdGF5cyBpbXBvcnQtZnJlZQ": {
-      "tier": "confirmed",
-      "hits": 3,
-      "lastSeen": "2026-11-20"
     },
     "QnVpbGQgJiBUb29saW5nOiBHaXQgJiBpc29sYXRpb24.VW5yZWFkYWJsZSAvcHJvYyBlbnRyaWVzIG9mIHlvdXIgb3duIHByb2Nlc3Nlcw": {
       "tier": "provisional",
@@ -1181,30 +946,10 @@
       "hits": 0,
       "lastSeen": "2026-11-16"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.VGVzdCBXYWl0IHNlcXVlbmNlcyB0aHJvdWdoIGUuV2FpdCwgbm90IHJlY29yZFJvdw": {
-      "tier": "provisional",
-      "hits": 1,
-      "lastSeen": "2026-11-19"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.RXZlcnkgdGVzdC1idWlsdCByb3RhIGJpbmFyeSBuZWVkcyAtdGFncyByb3RhdGVzdA": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-16"
-    },
     "QnVpbGQgJiBUb29saW5nOiBIZWxwZXJzICYgbWlncmF0aW9ucw.VXNlIHJlcG9zLkZpbmRSb290IGZvciB1bWJyZWxsYSBtYXNraW5nLCBuZXZlciByZXBvcy5Mb2FkIG9yIFJlbHM": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-16"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.TGVkZ2VyIHJvd3MgdGFrZSB0aGUgbGVhc2UncyByb3VuZCBvbmx5": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-17"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.dXBkYXRlRnJlZXplIHJ1bnMgdW5kZXIgdGhlIGNhbGxlcidzIGxhbmQgbG9jaw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-17"
     },
     "QnVpbGQgJiBUb29saW5nOiBWaWRlbyBwaXBlbGluZQ.RWRpdGluZyBmbWxpdGUucHkgYnJlYWtzIHZpZGVvcyAtLWNoZWNr": {
       "tier": "provisional",
@@ -1221,27 +966,7 @@
       "hits": 0,
       "lastSeen": "2026-11-18"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.Q2FsbCB3aXJlIGJlZm9yZSBwb29sIGluIHJvdW5kIGFzc2lnbiBmaXh0dXJlcw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-18"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.UHJvc2UgZmxhZ3Mgb2Ygc2FmZSBwcm9ncmFtcyBuZWVkIHRoZSBleHBsaWNpdCBndWFyZCBsaXN0": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-18"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.QXJpdGhtZXRpYyBleHBhbnNpb24gZmFsbHMgYmFjayB0byBjb21tYW5kIHN1YnN0aXR1dGlvbg": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-18"
-    },
     "QnVpbGQgJiBUb29saW5nOiBTbW9rZSB0ZXN0aW5nOiBTZWN0aW9ucyAmIGZpeHR1cmVz.U2hlbGwgVGVtcFJvb3QgY29weSBtdXN0IHRyYWNrIEdvIGVuc3VyZVRlbXBSb290": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-18"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.Q2xlYXIgY2xhaW1JZCB3aGVuIHJlbGVhc2luZyBhIGxhbmRlZCBzbG90IGVhcmx5": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-18"
@@ -1256,21 +981,6 @@
       "hits": 0,
       "lastSeen": "2026-11-18"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.RGVzY3JpcHRvciB0YWJsZXMgY2FsbGluZyBOZXcgbXVzdCBiZSBidWlsdCBpbiBpbml0": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-18"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.TGVhZiBwYWNrYWdlcyBrZWVwIGtpbmQgbGlzdHMgcGlubmVkIGJ5IGEgc2VhbSB0ZXN0": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-18"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.U3ltbGluayBndWFyZHMgbXVzdCBrZWVwIHRoZSBvcmlnaW5hbCBwYXRoIHNwZWxsaW5n": {
-      "tier": "provisional",
-      "hits": 1,
-      "lastSeen": "2026-12-03"
-    },
     "QnVpbGQgJiBUb29saW5nOiBTbW9rZSB0ZXN0aW5nOiBTZWN0aW9ucyAmIGZpeHR1cmVz.U2VjdGlvbiB0ZXN0cyB1c2UgVEVTVERJUiwgbm90IHJlbGF0aXZlIHRlc3QgcGF0aHM": {
       "tier": "provisional",
       "hits": 0,
@@ -1280,11 +990,6 @@
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-20"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.Tm8gb3MuVGVtcERpciBpbiB2ZXJiIGNvZGU": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-21"
     },
     "QnVpbGQgJiBUb29saW5nOiBHaXQgJiBpc29sYXRpb24.UmV2aWV3IHBhY2thZ2UgbmVlZHMgZ2l0IDIuMzYgZm9yIC0tc2luY2U": {
       "tier": "provisional",
@@ -1311,40 +1016,15 @@
       "hits": 0,
       "lastSeen": "2026-11-21"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.UmF3IGdvIHRlc3QgY2FuIGhhbmcgb24gdGhlIHNsb3QgVE1QRElS": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-21"
-    },
     "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBXb3JrZXJzICYgcmVsYXlzOiBXb3JrZXIgc2Vzc2lvbnM.aGVyZHItY29yZSByZWFkIGhhcyBubyB1bndyYXBwZWQgc291cmNl": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-22"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.Y2xpIHRlc3RzIHNoYXJlIG9uZSBYREdfQ09ORklHX0hPTUUgcGlubmluZyB0ZXN0LnNsb3Rz": {
-      "tier": "provisional",
-      "hits": 1,
-      "lastSeen": "2026-11-28"
-    },
     "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBXb3JrZXJzICYgcmVsYXlzOiBTbG90cyAmIGFzc2lnbm1lbnQ.QWRvcHQgYW4gb3V0LW9mLXJvdW5kIFBSIGJ5IGNoZXJyeS1waWNr": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-22"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.UmVuYW1pbmcgYSB0aWNrIG1lcmdlIHRhcmdldCBkcm9wcyBpdHMgZmlsbCBieXBhc3M": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-23"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.RmFpbGVkSGVhZHMgb21pdHMgcHJvdmVuYW5jZS1mYWlsOyByZWFkIGdhdGVGYWlsZWQgZm9yIGV2ZXJ5IHZlcmRpY3Q": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-23"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.RHJpdmUgVFVJIGlucHV0IHRocm91Z2ggYSByZWFsIHB0eQ": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
     },
     "QnVpbGQgJiBUb29saW5nOiBIZWxwZXJzICYgbWlncmF0aW9ucw.RmluZCB0b3BpY3MgdGhyb3VnaCB0b3BpY21hdGNoLCBub3QgbmFtZS1vci1zbHVnIGxvb3Bz": {
       "tier": "provisional",
@@ -1356,47 +1036,7 @@
       "hits": 0,
       "lastSeen": "2026-11-27"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.UHJvdmUgYSB0aWVyIHJlY29yZCBpcyBnb25lIGJ5IHJlYWRpbmcgcmVjb3Jkcw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.UmVhZGluZXNzIGZpeHR1cmVzIGRlY2xhcmUgbmV3IGZpbGVzIHVuZGVyIEZpbGVz": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.RG9jdG9yIHRlc3RzIHVzZSBkb2N0b3JEZXBzLCBub3Qga25OZXc": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.Q2xhaW0gaGlzdG9yeSByZWFkcyBoeWRyYXRlZCBjb21tZW50cw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.V3JhcHBlZCB0cmFja2VyIGVycm9ycyBsb3NlIHRoZWlyIHRleHQgaW4gdGhlIENMSQ": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.Rm9vdHByaW50cyB1c2UgZ2l0LkRpZmZGaWxlcywgbm90IENoYW5nZWRQYXRocw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.TmF0aXZlIGhvc3Qgc3RhdGUgc3RheXMgb24gaG9zdC5TdGF0dXMgY29uc3RhbnRz": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
     "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBXb3JrZXJzICYgcmVsYXlzOiBTbG90cyAmIGFzc2lnbm1lbnQ.cm91bmQuTWVtYmVycyBrZWVwcyBhY3RpdmUgc2xvdHMgZmlyc3Q": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.RmFrZSBmb3JnZXMgbXVzdCBzZXQgUFIuU2FtZVJlcG9zaXRvcnk": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-27"
@@ -1406,17 +1046,7 @@
       "hits": 0,
       "lastSeen": "2026-11-27"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.V3JhcCB1c2VyLWZpbGUgcmVhZCBlcnJvcnMgd2l0aCBmc2lvLlVucmVhZGFibGU": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
     "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBXb3JrZXJzICYgcmVsYXlzOiBXb3JrZXIgc2Vzc2lvbnM.VXNlIC1DIHdpdGggdGhlIG1haW4gY2hlY2tvdXQgZm9yIHdvcmtlciB2ZXJicw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.Z2F0ZVJ1bi5vcGVyYXRpb24gZG9lcyBub3QgY2FycnkgcmVtb3RlIGludG8gYSBzdGVw": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-27"
@@ -1436,37 +1066,12 @@
       "hits": 1,
       "lastSeen": "2026-11-28"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.U2hpZWxkIGEgc3RlcCBmcm9tIGNhbmNlbCBvbiBib3RoIGUuQ3R4IGFuZCBjdHggKHRyYWluIGdpdCBjYWxscyBub3cgdXNlIHRoZSBpbnZvY2F0aW9uIGN0eCk": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-07"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.QSBtZXJnZWQtcmVtb3RlbHkgdmVyZGljdCBpcyBub3QgT0soKQ": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
     "QnVpbGQgJiBUb29saW5nOiBIZWxwZXJzICYgbWlncmF0aW9ucw.UHJvYmUgbnBtIGVudiB3YXJuaW5ncyB3aXRoIGEgY29uZmlnIGNvbW1hbmQ": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-27"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.bWlsZXN0b25lQ2hpbGRyZW4gcmV0dXJucyBvcGVuIGl0ZW1zIG9ubHk": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-27"
-    },
     "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBXb3JrZXJzICYgcmVsYXlzOiBXb3JrZXIgc2Vzc2lvbnM.S2VlcGFsaXZlIGxlYXNlIHRha2VzIHJvdW5kIDA": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-29"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.TGFuZC1sb2NrIHRlc3Qgc2VhbSBhbmQgaG9sZGVyIGZpbGU": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-29"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.U29sbyByb3VuZCB0ZXN0cyBzZXQgRW52Lkhvc3ROYW1l": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-29"
@@ -1486,27 +1091,7 @@
       "hits": 0,
       "lastSeen": "2026-11-29"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.dG11eCAzLjQgc2Vzc2lvbi1vbmx5IHRhcmdldCBuZWVkcyBhIHRyYWlsaW5nIGNvbG9u": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-29"
-    },
     "QnVpbGQgJiBUb29saW5nOiBTbW9rZSB0ZXN0aW5nOiBTZWN0aW9ucyAmIGZpeHR1cmVz.UnVuIGV2ZXJ5IHRtdXggc2VjdGlvbiBhZnRlciBjaGFuZ2luZyB0bXV4IGNhbGwgYXJncw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-29"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.SXNzdWUgYmFja2VuZCByZWZzIGFyZSAjTiwgdmVyZGljdCBrZXlzIGFyZSBO": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-29"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.YWdlVHJlZSBhZ2VzIG9uZSBkaXIgb25seQ": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-29"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.R2F0ZVJlc3VsdC5TSEEgaGFzIG5vIHNpbmdsZSBtZWFuaW5n": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-29"
@@ -1516,17 +1101,7 @@
       "hits": 0,
       "lastSeen": "2026-11-29"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.VGVzdCBzZW5kLWZhaWx1cmUgY2xhc3NlcyBhdCB0aGUgZGlzcGF0Y2ggY29uc3VtZXI": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-29"
-    },
     "QnVpbGQgJiBUb29saW5nOiBIZWxwZXJzICYgbWlncmF0aW9ucw.TGVkZ2VyIGRldGFpbCBzcGVsbHMgbnVtYmVycyB0d28gd2F5cw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-29"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.VGVzdGluZyBzY2hlbWEtYm91bmQgaW50IHJlYWRlcnM": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-29"
@@ -1537,16 +1112,6 @@
       "lastSeen": "2026-11-29"
     },
     "QnVpbGQgJiBUb29saW5nOiBTbW9rZSB0ZXN0aW5nOiBHYXRlICYgZnJvemVuIHJlY29yZHM.R3JlcCBnb2xkZW5zIGZvciBjb3JydXB0IGlucHV0cyB3aGVuIHRpZ2h0ZW5pbmcgc3RhdGUgcmVhZHM": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-29"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.UmVyb3V0ZWQgdHJhY2tlciByZWFkcyBuZWVkIGZha2UgQ0xJIGhhbmRsZXJz": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-11-29"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.bWVyZ2VTcHkgaGlkZXMgZmFrZUZvcmdlIGlzc3VlIHJlYWRz": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-11-29"
@@ -1571,30 +1136,575 @@
       "hits": 0,
       "lastSeen": "2026-11-29"
     },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.UGF1c2UgaWRlbnRpdHktZWRpdCByYWNlIHRlc3RzIGF0IFN0b3JlLkNvbmZpZw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-12-03"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9u.QWNjb3VudCBhbmQgcXVvdGEgbWV0ZXJzIGRpZmZlciBvbiBkdXBsaWNhdGUgZXh0cmFz": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-12-03"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZw.S2lsbCB0YWtlcyB0aGUgcHJvY2VzcyBzdGFydCB0aW1lIGl0c2VsZg": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-12-03"
-    },
-    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkcw.Q29yZSByZXBvcnRzIGJsb2NrZWQgZm9yIHN0YXJ0dXAgbm90aWNlcw": {
-      "tier": "provisional",
-      "hits": 0,
-      "lastSeen": "2026-12-03"
-    },
     "QnVpbGQgJiBUb29saW5nOiBIZWxwZXJzICYgbWlncmF0aW9ucw.SGFydmVzdCBtYXJrcyBob2xkIHNldmVyYWwgaWRz": {
       "tier": "provisional",
       "hits": 0,
       "lastSeen": "2026-12-04"
+    },
+    "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBHYXRlLCB0cmFpbnMgJiBib29ra2VlcGluZzogVHJhaW5z.TGFuZGVkIHRyYWluIHByZWZpeCBuZWVkcyBpdHMgb3duIHZlcmlmeSBldmlkZW5jZQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QnVpbGQgJiBUb29saW5nOiBTbW9rZSB0ZXN0aW5nOiBHYXRlICYgZnJvemVuIHJlY29yZHM.R29sZGVuIGZpbGVzIGFyZSBudW1iZXJlZCBieSBjYWxsIG9yZGVy": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBTbGF0ZSAmIGlzc3Vlcw.cm90YSBtYXAgaGFzIG5vIGVkaXQgdmVyYnM": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QnVpbGQgJiBUb29saW5nOiBTbW9rZSB0ZXN0aW5nOiBHYXRlICYgZnJvemVuIHJlY29yZHM.VmFsaWRhdG9yIGNhbiBmYWlsIGdvIHRlc3QgYmVmb3JlIHRoZSBkb2NzIHN0ZXA": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QnVpbGQgJiBUb29saW5nOiBTbW9rZSB0ZXN0aW5nOiBHYXRlICYgZnJvemVuIHJlY29yZHM.TmV3IEZBU1RfUEFUSF9NQVAgc2VjdGlvbiByb3dzIGNhbiBicmVhayBzZWN0aW9uIDEyMA": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "Um91bmRzOiBPcmNoZXN0cmF0aW9uOiBSZXZpZXdzICYgdmVyZGljdHM6IEJvdW5jZXMgJiByZS1yZXZpZXdz.RmFpbGVkIGVzY2FsYXRpb24gYXQgdGhlIGJvdW5jZSBjYXAgbmVlZHMgZXNjYWxhdGUgY2hlY2s": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.TGFuZC1sb2NrIHRlc3Qgc2VhbSBhbmQgaG9sZGVyIGZpbGU": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-29"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.RmFrZSBzaGFzIG5lZWQgNyBvciBtb3JlIGNoYXJhY3RlcnM": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.RmFrZWQgTmV3VHJhY2tlciBzdGlsbCBsZXRzIHdpbmQtZG93biByZWFjaCBnaA": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.VGVzdCBzZW5kLWZhaWx1cmUgY2xhc3NlcyBhdCB0aGUgZGlzcGF0Y2ggY29uc3VtZXI": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-29"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.Q2FsbCB3aXJlIGJlZm9yZSBwb29sIGluIHJvdW5kIGFzc2lnbiBmaXh0dXJlcw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-18"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.UmVhZGluZXNzIGZpeHR1cmVzIGRlY2xhcmUgbmV3IGZpbGVzIHVuZGVyIEZpbGVz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.UmVkLXRyYWluIGZpeHR1cmVzIGFmdGVyIGFsb25lLXJ1biBjbGFzc2lmaWNhdGlvbg": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-11"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.Q29tcGxldGlvbiB0ZXN0cyBuZWVkIHRoZSByZWFsIGJhY2tsb2cgYmFja2VuZA": {
+      "tier": "confirmed",
+      "hits": 6,
+      "lastSeen": "2026-11-06"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.U2V0IEl0ZW0uVHlwZSBleHBsaWNpdGx5IGluIHJvdW5kIHRlc3Rz": {
+      "tier": "confirmed",
+      "hits": 3,
+      "lastSeen": "2026-11-06"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.RmFrZSB0cmFja2VyIGxhYmVsIGVkaXRzIGFsaWFzIHRoZSB0ZXN0J3Mgc2xpY2U": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.QWNjb3VudCBhbmQgcXVvdGEgbWV0ZXJzIGRpZmZlciBvbiBkdXBsaWNhdGUgZXh0cmFz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-03"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.U3R1YiBTYW1lVm9sdW1lIGluIGRvY3RvciBkaXNrIHRlc3Rz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.cm91bmQuRW52IGlzIGhhbmQtYnVpbHQgaW4gdGVzdHM": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.U29sbyByb3VuZCB0ZXN0cyBzZXQgRW52Lkhvc3ROYW1l": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-29"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.VGVzdCBXYWl0IHNlcXVlbmNlcyB0aHJvdWdoIGUuV2FpdCwgbm90IHJlY29yZFJvdw": {
+      "tier": "provisional",
+      "hits": 1,
+      "lastSeen": "2026-11-19"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.RG9jdG9yIHRlc3RzIHVzZSBkb2N0b3JEZXBzLCBub3Qga25OZXc": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.YWdlVHJlZSBhZ2VzIG9uZSBkaXIgb25seQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-29"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.dG11eCAzLjQgc2Vzc2lvbi1vbmx5IHRhcmdldCBuZWVkcyBhIHRyYWlsaW5nIGNvbG9u": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-29"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.bWVyZ2VTcHkgaGlkZXMgZmFrZUZvcmdlIGlzc3VlIHJlYWRz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-29"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.RmFrZSBmb3JnZXMgbXVzdCBzZXQgUFIuU2FtZVJlcG9zaXRvcnk": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.TmF0aXZlIGhvc3Qgc3RhdGUgc3RheXMgb24gaG9zdC5TdGF0dXMgY29uc3RhbnRz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.V3JhcHBlcnMgdGhhdCBlbWJlZCBJc3N1ZVRyYWNrZXIgaGlkZSBvcHRpb25hbCBpbnRlcmZhY2Vz": {
+      "tier": "confirmed",
+      "hits": 3,
+      "lastSeen": "2026-11-12"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBSb3VuZCAmIGZvcmdlIGZpeHR1cmVz.VmVyZGljdCBmYWxsYmFjayB0ZXN0cyBuZWVkIG1peGVkIGtpbmRzIGFuZCBzYW1lLXNoYSB1cGRhdGVz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-10-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.aGVyZHIgZmFrZSBzZW5kLWtleXMga2VlcHMgcGFuZS50eHQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-07"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.RW1iZWRkaW5nIGhvc3QgZmFrZXMgbXVzdCByZWRlY2xhcmUgQ2FwYWJpbGl0aWVz": {
+      "tier": "confirmed",
+      "hits": 14,
+      "lastSeen": "2026-11-12"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.SXNvbGF0ZSB0aGUgZ2xvYmFsIGNvbmZpZyB3aXRob3V0IGEgdGVtcCBkaXIgbGVhaw": {
+      "tier": "confirmed",
+      "hits": 15,
+      "lastSeen": "2026-11-19"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.VGVzdHMgdGhhdCByZWFkIHNsb3QgZW52IG11c3Qgc3R1YiBHZXRlbnY": {
+      "tier": "confirmed",
+      "hits": 34,
+      "lastSeen": "2026-11-14"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.TmV3IHRlcm1pbmFsIGhvc3RzIG5lZWQgcmVhbC1hZGFwdGVyIHJvdW5kIHRlc3Rz": {
+      "tier": "confirmed",
+      "hits": 3,
+      "lastSeen": "2026-11-06"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.RXZlcnkgdGVzdC1idWlsdCByb3RhIGJpbmFyeSBuZWVkcyAtdGFncyByb3RhdGVzdA": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-16"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.aW50ZXJuYWwvdGVzdGlzbyBzdGF5cyBpbXBvcnQtZnJlZQ": {
+      "tier": "confirmed",
+      "hits": 3,
+      "lastSeen": "2026-11-20"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBBc3NlcnRpb25zICYgdGltaW5n.UHJvbW90aW9uIGJsb2NrIHNob3dzIG9ubHkgYXQgdGhlIHRocmVzaG9sZA": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.VHJlZS1zY2FuIHJlZ2lzdHJ5IGZvciB0ZW1wLXRyZWUgd2Fsa2Vycw": {
+      "tier": "confirmed",
+      "hits": 4,
+      "lastSeen": "2026-11-13"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.Q2FwdHVyZSBob3N0IHByb2Nlc3MgZXZpZGVuY2Ugd2hpbGUgdGhlIGFnZW50IGxpdmVz": {
+      "tier": "confirmed",
+      "hits": 3,
+      "lastSeen": "2026-11-20"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.Y2xpIHRlc3RzIHNoYXJlIG9uZSBYREdfQ09ORklHX0hPTUUgcGlubmluZyB0ZXN0LnNsb3Rz": {
+      "tier": "provisional",
+      "hits": 1,
+      "lastSeen": "2026-11-28"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBBc3NlcnRpb25zICYgdGltaW5n.UGF1c2UgaWRlbnRpdHktZWRpdCByYWNlIHRlc3RzIGF0IFN0b3JlLkNvbmZpZw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-03"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBBc3NlcnRpb25zICYgdGltaW5n.U2ltdWxhdGUgYSBwcm9tcHRzIHVwZ3JhZGUgd2l0aCBhIHNlY29uZCBjYXRhbG9n": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-07"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBBc3NlcnRpb25zICYgdGltaW5n.cmV2aWV3IHNjYWZmb2xkaW5nIGZsYWdzICJpbiBmbGlnaHQiIGluIGZpeHR1cmVz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-07"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBBc3NlcnRpb25zICYgdGltaW5n.QSBiaWdnZXIgdGltZW91dCBpcyBub3QgYSBmbGFrZSBmaXg": {
+      "tier": "confirmed",
+      "hits": 9,
+      "lastSeen": "2026-11-13"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBBc3NlcnRpb25zICYgdGltaW5n.VGVzdGluZyBzY2hlbWEtYm91bmQgaW50IHJlYWRlcnM": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-29"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.UmF3IGdvIHRlc3QgY2FuIGhhbmcgb24gdGhlIHNsb3QgVE1QRElS": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-21"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.UmVwcm9kdWNpbmcgYSBzdWJtaXR0ZWQgQ29yZSBkZWxpdmVyeQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-12"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBIb3N0cyAmIGlzb2xhdGlvbg.RHJpdmUgVFVJIGlucHV0IHRocm91Z2ggYSByZWFsIHB0eQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBUZXN0IGZha2VzICYgaXNvbGF0aW9uOiBBc3NlcnRpb25zICYgdGltaW5n.UHJvdmUgYSB0aWVyIHJlY29yZCBpcyBnb25lIGJ5IHJlYWRpbmcgcmVjb3Jkcw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.QSBjYW5jZWxlZCB0cmFja2VyIGNhbGwga2VlcHMgaXRzIGNhdXNl": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-14"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.RmlsZS5Sb3dzIGxpc3RzIGluZGVudGVkIGJ1bGxldHMgdGhhdCBHZXQgc2tpcHM": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.V3JhcHBlZCB0cmFja2VyIGVycm9ycyBsb3NlIHRoZWlyIHRleHQgaW4gdGhlIENMSQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.UmVyb3V0ZWQgdHJhY2tlciByZWFkcyBuZWVkIGZha2UgQ0xJIGhhbmRsZXJz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-29"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.TG9jYWwtcGF0aCByZW1vdGVzIGNsYXNzaWZ5IGJ5IHRoZSB3aG9sZSBwYXRo": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-09"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.SXNzdWVJRHMgZG9lcyBub3QgbWVhbiBJdGVtLk51bWJlciBpcyBzZXQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.VGhlIHRyYWNrZXIgUkVTVCBsYXllciBuZXZlciByZXNlbmRzIGEgUE9TVCBhZnRlciBhIDV4eA": {
+      "tier": "confirmed",
+      "hits": 5,
+      "lastSeen": "2026-11-03"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.Q29tbWVudC5BdXRob3IgaXMgYSBkaXNwbGF5IG5hbWUgb24ga2V5IHRyYWNrZXJz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.R2F0ZVJlc3VsdC5TSEEgaGFzIG5vIHNpbmdsZSBtZWFuaW5n": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-29"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.QSBtZXJnZWQtcmVtb3RlbHkgdmVyZGljdCBpcyBub3QgT0soKQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.Q2xhaW0gaGlzdG9yeSByZWFkcyBoeWRyYXRlZCBjb21tZW50cw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.Z2F0ZVJ1bi5vcGVyYXRpb24gZG9lcyBub3QgY2FycnkgcmVtb3RlIGludG8gYSBzdGVw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.Q2xvc2Ugb3JkZXIgaXMgY29tbWVudCwgbGFiZWwsIHRoZW4gc3RhdGU": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-12"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.Rm9vdHByaW50cyB1c2UgZ2l0LkRpZmZGaWxlcywgbm90IENoYW5nZWRQYXRocw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.SW50ZWdyYXRpb24gYnJhbmNoZXMgYXJlIHJlbW90ZS1vbmx5": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-12"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.VmVyZGljdCBjYWxsIHNpdGVzIHJlc29sdmUgdGhlIHN1Yi1yZXBvIGtleQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-11"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.U2hhcmUgb25lIGJhY2tsb2cgYWNyb3NzIHByb29mIHJlYWRz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.U2hpZWxkIGEgc3RlcCBmcm9tIGNhbmNlbCBvbiBib3RoIGUuQ3R4IGFuZCBjdHggKHRyYWluIGdpdCBjYWxscyBub3cgdXNlIHRoZSBpbnZvY2F0aW9uIGN0eCk": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-07"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.dXBkYXRlRnJlZXplIHJ1bnMgdW5kZXIgdGhlIGNhbGxlcidzIGxhbmQgbG9jaw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-17"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.R2F0ZSB0YXJnZXQgZmllbGRzIGNoYW5nZSBtaWQtcnVu": {
+      "tier": "confirmed",
+      "hits": 6,
+      "lastSeen": "2026-10-24"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.R2F0ZU9wdHMuUmV2aWV3c09ubHkgc3RpbGwgd3JpdGVzOyB1c2UgT2JzZXJ2ZQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-07"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.VHlwZWQgc3RhZ2UgaGFuZG9mZnMgY29weSBzbGljZXMgYW5kIG1vdmUgY2xlYW51cCBvd25lcnNoaXA": {
+      "tier": "confirmed",
+      "hits": 4,
+      "lastSeen": "2026-11-03"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.SXNzdWUgYmFja2VuZCByZWZzIGFyZSAjTiwgdmVyZGljdCBrZXlzIGFyZSBO": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-29"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogUm91bmQgJiB3b3JrZXIgc3RhdGU.cm91bmQgd2FpdCBtdXN0IHdyaXRlIGJhY2sgYSBzdGF0ZSBrZXB0IGF0IHNlZW4": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.RmFpbGVkSGVhZHMgb21pdHMgcHJvdmVuYW5jZS1mYWlsOyByZWFkIGdhdGVGYWlsZWQgZm9yIGV2ZXJ5IHZlcmRpY3Q": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-23"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.QSBwZXItaW52b2NhdGlvbiBjYWNoZSBtdXN0IHJlc2V0IHBlciBwYXNzIGluIGxvbmctcnVubmluZyB2ZXJicw": {
+      "tier": "confirmed",
+      "hits": 6,
+      "lastSeen": "2026-11-03"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogUm91bmQgJiB3b3JrZXIgc3RhdGU.S2lsbCB0YWtlcyB0aGUgcHJvY2VzcyBzdGFydCB0aW1lIGl0c2VsZg": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-03"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogUm91bmQgJiB3b3JrZXIgc3RhdGU.UmVuYW1pbmcgYSB0aWNrIG1lcmdlIHRhcmdldCBkcm9wcyBpdHMgZmlsbCBieXBhc3M": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-23"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogUm91bmQgJiB3b3JrZXIgc3RhdGU.Q2xlYXIgY2xhaW1JZCB3aGVuIHJlbGVhc2luZyBhIGxhbmRlZCBzbG90IGVhcmx5": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-18"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.VGhlIHdvcmtlciBmb3JnZSBtdXN0IG5vdCBzaGFyZSB0aGUgcmVhZCBjYWNoZQ": {
+      "tier": "confirmed",
+      "hits": 6,
+      "lastSeen": "2026-11-03"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogUm91bmQgJiB3b3JrZXIgc3RhdGU.QSB0aWNrIG5hbWVzIHdoeSBpdCBza2lwcyBhIGR1ZSBQUg": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-14"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogUm91bmQgJiB3b3JrZXIgc3RhdGU.VGVsZW1ldHJ5IGxlZGdlciBraW5kcyBhcmUgc2tpcHBlZCBpbiBsZWRnZXIuRm9sZA": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-07"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogUm91bmQgJiB3b3JrZXIgc3RhdGU.TGVkZ2VyIHJvd3MgdGFrZSB0aGUgbGVhc2UncyByb3VuZCBvbmx5": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-17"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogUm91bmQgJiB3b3JrZXIgc3RhdGU.U2tpbGwgaW5zdGFsbCByb290cyBjb21lIGZyb20gd29ya2VyLlNraWxsQ2xhdWRlRGlycw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-11"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.bWlsZXN0b25lQ2hpbGRyZW4gcmV0dXJucyBvcGVuIGl0ZW1zIG9ubHk": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogUm91bmQgJiB3b3JrZXIgc3RhdGU.UmVhZCBwYXRocyBpbiBpbnRlcm5hbC9yb3VuZCBhcmUgbm90IGFsbCByZWFkLW9ubHk": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-07"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogUm91bmQgJiB3b3JrZXIgc3RhdGU.d29ya2VyLlVwZGF0ZSBza2lwcyB1bmNoYW5nZWQgd3JpdGVz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.R2F0ZSBzdGVwcyByZWFkIHRoZSBmb3JnZSBvbmx5IGFmdGVyIHN0ZXBSZW1vdGU": {
+      "tier": "confirmed",
+      "hits": 9,
+      "lastSeen": "2026-10-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.R2F0ZVJlc3VsdC5PSyBzdGF5cyBuYXJyb3dlciB0aGFuIENMSSBzdWNjZXNz": {
+      "tier": "provisional",
+      "hits": 2,
+      "lastSeen": "2026-11-03"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogR2F0ZSAmIGxhbmRpbmc.Q2FuY2VsbGVkIHZlcmlmeSBsb29rcyBsaWtlIGEgcmVkIHZlcmlmeQ": {
+      "tier": "provisional",
+      "hits": 1,
+      "lastSeen": "2026-11-12"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.Q2xhc3NpZnkgZXZlcnkgbmV3IHZlcmIgaW4gdGhlIHN1cHBvcnQgZmVuY2U": {
+      "tier": "confirmed",
+      "hits": 3,
+      "lastSeen": "2026-11-14"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.Q29kZXggYWdlbnQgVE9NTCBuZWVkcyBjb2RleEluc3RydWN0aW9uVE9NTA": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-07"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.U2FuaXRpemUgdGV4dCBmcm9tIHRyYWNrZWQgcHJvbXB0cy5qc29u": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-07"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.Q29yZSByZXBvcnRzIGJsb2NrZWQgZm9yIHN0YXJ0dXAgbm90aWNlcw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-03"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.UGFsZXR0ZSBlbnRyaWVzIG5hbWUgdGhlIHZlcmIgdGhhdCByZWdpc3RlcnMgdGhlIFZpZXc": {
+      "tier": "confirmed",
+      "hits": 3,
+      "lastSeen": "2026-10-24"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.Q29udHJhY3QgZGF0YSBsaW5lcyBkZWNpZGUgcmVhZC1vbmx5IHZlcmJz": {
+      "tier": "confirmed",
+      "hits": 11,
+      "lastSeen": "2026-11-13"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.R3VhcmQgc2tpcC1yZWdpb24gcnVsZXMgbmVlZCByZWFsLWJhc2ggZGVueSBjYXNlcw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.TGVhZiBwYWNrYWdlcyBrZWVwIGtpbmQgbGlzdHMgcGlubmVkIGJ5IGEgc2VhbSB0ZXN0": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-18"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.aHZtaWdyYXRlLnNwbGl0TGluZXMgaXMgbm90IGEgcHlzdHIgY29weQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-10-30"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.S25vd2xlZGdlIHBhdGggbWV0YWRhdGEgZ29lcyBiZWZvcmUgdGhlIGRhdGUgc3RhbXA": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-10-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.R3VhcmQgZ2l0IHJlYWRzIGdvIHRocm91Z2ggZ2l0Q2FsbC5yZWFkRGly": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.UHJvc2UgZmxhZ3Mgb2Ygc2FmZSBwcm9ncmFtcyBuZWVkIHRoZSBleHBsaWNpdCBndWFyZCBsaXN0": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-18"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.U3ltbGluayBndWFyZHMgbXVzdCBrZWVwIHRoZSBvcmlnaW5hbCBwYXRoIHNwZWxsaW5n": {
+      "tier": "provisional",
+      "hits": 1,
+      "lastSeen": "2026-12-03"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.QXJpdGhtZXRpYyBleHBhbnNpb24gZmFsbHMgYmFjayB0byBjb21tYW5kIHN1YnN0aXR1dGlvbg": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-18"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.R3VhcmQgcG9saWN5IGFuZCBwYXJzZVNjcmlwdCBieXRlIGNsYXNzZXM": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-07"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.Um90YXRyZWUgbGVhayBndWFyZCBtaXNzZXMgcmF3IHN0cmluZ3M": {
+      "tier": "confirmed",
+      "hits": 3,
+      "lastSeen": "2026-11-13"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.V3JhcHBpbmcgYSBjb2RlZCBjbGkuRXJyb3IgbG9zZXMgdGhlIHdyYXBwZXIgdGV4dA": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.SGFybmVzcyBuYW1lcyBzdGF5IGluc2lkZSBpbnRlcm5hbC9oYXJuZXNz": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-14"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.RmFpbHVyZSBkYXRhIG5lZWRzIEtlZXBEYXRh": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-05"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.QSBjb25maWcgZW51bSBvZiBoYXJuZXNzIGtpbmRzIG11c3QgYmUgYWxsb3dsaXN0ZWQgaW4gdGhlIGtpbmQtc3dpdGNoIGd1YXJk": {
+      "tier": "confirmed",
+      "hits": 6,
+      "lastSeen": "2026-11-13"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.V3JhcCB1c2VyLWZpbGUgcmVhZCBlcnJvcnMgd2l0aCBmc2lvLlVucmVhZGFibGU": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-27"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.Tm8gb3MuVGVtcERpciBpbiB2ZXJiIGNvZGU": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-21"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogVmVyYnMgJiBlcnJvcnM.RGVzY3JpcHRvciB0YWJsZXMgY2FsbGluZyBOZXcgbXVzdCBiZSBidWlsdCBpbiBpbml0": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-11-18"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVz.QSByZWdpc3RyeS1kZXJpdmVkIGd1YXJkIGNhbm5vdCBmaW5kIHdoYXQgdGhlIHJlZ2lzdHJ5IGxhY2tz": {
+      "tier": "provisional",
+      "hits": 1,
+      "lastSeen": "2026-11-03"
     }
   }
 }
