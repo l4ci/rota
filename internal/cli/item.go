@@ -342,6 +342,9 @@ func itemCreateBatch(c *Ctx, root, path string, force bool) (Result, error) {
 		if !backlog.ValidKind(r.Kind) {
 			return Result{}, Usage("record %d: kind must be bugs|features|tasks", i+1)
 		}
+		if err := backlog.CheckTag(r.Kind, r.Tag); err != nil {
+			return backlogFail(fmt.Errorf("record %d: %w", i+1, err))
+		}
 		fields := map[string]string{"related": r.Related, "milestone": r.Milestone, "repos": r.Repos,
 			"subsystem": r.Subsystem, "captured": r.Captured}
 		given := map[string]bool{}

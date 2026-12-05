@@ -545,7 +545,7 @@ The submitted verdict is preserved even when findings are present. A `review-qua
 
 A reviewer block (`review-spec`, `review-quality`, a lens, `second-opinion`) that does not parse, or names another verdict than `--verdict`, exits 2 naming the field; resend the error to the same reviewer session once. The verb counts rejected blocks per branch and kind in `.rota/review/reask.json`, and a second one exits 4 (record nothing, tell the orchestrator); the refusal resets the count for the next dispatched reviewer. `qa`, `behaviour` and `review-cross` are never counted and stay at exit 2.
 
-If `.rota/verdicts.json` does not parse, `verdict add` exits 4 with a repair hint instead of overwriting the file: fix or delete the file, then record the verdict again. `rota worker gate` and `ship` refuse with exit 4 too, because an unreadable store would hide a failing verdict. Other read verbs treat an unparseable store as empty. A missing file is empty everywhere.
+If `.rota/verdicts.json` does not parse, `verdict add` exits 4 with a repair hint instead of overwriting the file: fix or delete the file, then record the verdict again. `rota worker gate` and `ship` refuse with exit 4 too, because an unreadable store would hide a failing verdict. So do the verbs that decide on a fix count (`debug counter init`, `debug counter record-attempt`, `debug reset`, `debug work-fix reset`), because the Iron Law could not halt on an empty read. Other read verbs treat an unparseable store as empty. A missing file is empty everywhere.
 
 ## `rota tracker`
 
