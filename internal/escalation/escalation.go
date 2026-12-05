@@ -225,20 +225,29 @@ func pendingData(id string) *jsonx.Object {
 	return d
 }
 
-// notify raises a notification when the round's host has a notification side
-// (herdr today) and its binary is installed.
-func notify(ctx context.Context, env Env, root, id string, o SendOpts, warns []string) (bool, []string) {
+// notifier returns the notification side of the round's host (herdr today) when
+// its binary is installed, else why no notification can be raised.
+func notifier(env Env, root string) (host.Notifier, string) {
 	kind := worker.ResolveHost(root, worker.ParseHostConfig(env.config(root)), env.Getenv, env.LookPath)
 	if kind == host.Solo { // the PR comment is the only channel
-		return false, append(warns, "no notification: the round is solo, there is no herdr")
+		return nil, "no notification: the round is solo, there is no herdr"
 	}
 	h := env.Host(kind)
 	n := h.Capabilities().Notifier
 	if n == nil {
-		return false, append(warns, fmt.Sprintf("no notification: the %s host has no notification surface", kind))
+		return nil, fmt.Sprintf("no notification: the %s host has no notification surface", kind)
 	}
 	if err := h.Require(); err != nil {
-		return false, append(warns, "no notification: "+err.Error())
+		return nil, "no notification: " + err.Error()
+	}
+	return n, ""
+}
+
+// notify raises a notification when the round's host can.
+func notify(ctx context.Context, env Env, root, id string, o SendOpts, warns []string) (bool, []string) {
+	n, why := notifier(env, root)
+	if n == nil {
+		return false, append(warns, why)
 	}
 	n.Notify(ctx, "rota escalation "+id, fmt.Sprintf("%s (%s)", o.Title, o.Ref()))
 	return true, warns
@@ -283,13 +292,17 @@ func Check(ctx context.Context, env Env, root string, ids []string) (CheckResult
 		}
 	}
 
+	// A delivered escalation re-enters delivery only for a notification the
+	// current host could raise; otherwise every check would repeat the forge work.
+	canNotify := func() bool { n, _ := notifier(env, root); return n != nil }
+
 	var forge Forge
 	found := map[string]Answer{}
 	for i, e := range targets {
 		if !IsOpen(e) {
 			continue
 		}
-		if e.Delivery != nil && (e.Delivery.State != DeliveryDelivered || !e.Notified) {
+		if e.Delivery != nil && (e.Delivery.State != DeliveryDelivered || (!e.Notified && canNotify())) {
 			before := e.Object()
 			recovered, recoverErr := deliver(ctx, env, root, e, false)
 			e = recovered.Entry
