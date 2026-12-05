@@ -104,7 +104,7 @@ When `/rota-work` or `/rota-review` consumes a `confirmed` bullet and observes b
 
 Each demoted or kept entry is cleared from the queue as it is handled. Deferred entries stay, so the next session asks again.
 
-Renaming a topic, moving a bullet with `knowledge rename-topic --title`, or changing its title with `knowledge replace` carries pending contradictions to the new identity. The concern keeps blocking automatic promotion until you explicitly resolve it.
+Renaming a topic, moving a bullet with `knowledge rename-topic --title`, or changing its title with `knowledge replace` carries pending contradictions to the new identity. The concern keeps blocking automatic promotion until you explicitly resolve it. In an umbrella project the queue covers every scope. If the umbrella or another sub-repo still holds the old topic and title, the concern stays there too, and the bullet you edited gets its own copy under the new identity.
 
 ### Manual lifecycle flags
 
