@@ -110,8 +110,12 @@ func (c Clone) replace(ctx context.Context, in ReplaceIn) (WriteResult, error) {
 	// A case change in place introduces no title.
 	oldTitle, _ := bulletfmt.Title(e.lines[hit])
 	if newTitle, _ := bulletfmt.Title(edited[0]); !strings.EqualFold(oldTitle, newTitle) {
-		if err := bulletfmt.CheckFree(e.lines, hit, newTitle); err != nil {
-			return WriteResult{}, fmt.Errorf("%w (in %q)", err, in.Topic)
+		taken, err := c.familyHasTitle(family(e.topic), newTitle)
+		if err != nil {
+			return WriteResult{}, err
+		}
+		if taken {
+			return WriteResult{}, fmt.Errorf("%w: a bullet titled '%s' is already there (in %q)", ErrExists, newTitle, family(e.topic))
 		}
 	}
 	copy(e.lines[hit:end], edited)

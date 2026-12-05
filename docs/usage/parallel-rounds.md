@@ -738,7 +738,7 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
 - `git reset --hard` outside the slot's own worktree
 - `git branch -D` and `-d -f`, and `git branch -f`, `--force`, `-m`, `-M`, `-C` or `-c -f` on a base branch or any
   branch but the worker's own (`git branch -f <own-branch> <sha>` is fine)
-- `gh api graphql` (also `/graphql` or `https://api.github.com/graphql`) with a `mergePullRequest` or `enablePullRequestAutoMerge` mutation, and `glab api graphql` with `mergeRequestAccept`; other queries pass. A query the guard cannot read (`-f query=@file`, `--input`, or a value from a variable or substitution) is refused
+- `gh api graphql` (also `/graphql` or `https://api.github.com/graphql`) with a `mergePullRequest`, `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation, and `glab api graphql` with `mergeRequestAccept`; other queries pass. A query the guard cannot read (`-f query=@file`, `--input`, or a value from a variable or substitution) is refused
 - `git clean -f`
 - `git add -A`, `--all` and `.`
 
@@ -770,7 +770,10 @@ run time, so they are refused when the line mentions `git`, `gh`, `glab` or `tra
 `-c` script word counts: `cd "$(…)" && bash -c "go test ./..."` is fine, and the other substitutions are
 checked as commands.
 
-Limits: this is a guardrail against a mistaken agent, not a security boundary. It reads command lines, not
+Limits: this is a guardrail against a mistaken agent, not a security boundary. It does not expand variables: a
+plain variable as the script word (`x="git push -f origin main"; bash -c "$x"` or `eval "$x"`) is not judged, on
+purpose, because the guard cannot see the value and refusing every lone variable on a git line would block
+ordinary `bash -c "$cmd"` use. Only a command substitution in the script word is refused. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces
 (`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen. A harder stop
 belongs on the git or forge side (a pre-push hook, or branch protection that refuses base pushes from worker
@@ -1482,6 +1485,9 @@ in `<!-- rota:handoff <slot>@<round> -->`.
   `human`** labels the issue `needs-human` (`issues.labels.needsHuman`), claims nothing and
   dispatches nothing; `candidates` skips it and `assign` refuses it until the human clears the label.
   `transfer <issue> --to <slot>` takes it back and removes the label.
+  If a queued PR transfer fails after checking out the branch but before binding the
+  receiver, rerun it to the same slot. A clean checkout of the queued branch resumes;
+  unrelated unmerged commits or uncommitted changes still refuse.
 - **reclaim** works on a slot that is `dead` or `stalled` (no commit, edit or state change for
   `round.stallMinutes`, default 30, `0` is off). A healthy slot needs `--force`; a live pane is
   killed first, and with no host to ask it is refused as `live agent`. It does not reassign.

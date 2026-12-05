@@ -2,8 +2,41 @@ package knowledge
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
+
+func TestKnowledgeFencedExamplesStayLiteral(t *testing.T) {
+	for _, fence := range []string{"```", "~~~"} {
+		t.Run(fence, func(t *testing.T) {
+			s := lockedStore(t)
+			p, err := s.KnowledgePath(Umbrella)
+			if err != nil {
+				t.Fatal(err)
+			}
+			literal := fence + "md\n- **Example** — literal <!-- 2026-01-01 -->\n" + fence
+			body := "## Arch\n\n" + literal + "\n\n- **Real** — entry <!-- 2026-01-01 -->\n  " + fence + "\n- nested\n\n  " + fence + "\n"
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			stats, err := s.Stats()
+			if err != nil || len(stats) != 1 || stats[0].Count != 1 {
+				t.Fatalf("stats = %+v, %v; want one bullet", stats, err)
+			}
+			if _, err := s.TierSet(Umbrella, "Arch", "Real", Deprecated); err != nil {
+				t.Fatal(err)
+			}
+			out, _, err := s.Query(Umbrella, []string{"Arch"}, QueryOpts{})
+			if err != nil || !strings.Contains(out, literal) || strings.Contains(out, "nested") || strings.Contains(out, "provisional") {
+				t.Fatalf("query must keep only the literal fence: %q, %v", out, err)
+			}
+			res, err := s.Add(Umbrella, "Arch", "Example", "added.", "2026-01-02", "")
+			if err != nil || !res.Changed {
+				t.Fatalf("add = %+v, %v; literal title must be free", res, err)
+			}
+		})
+	}
+}
 
 // head is the heading as Query prints it above a body.
 const head = "## Arch\n\n"

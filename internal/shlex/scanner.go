@@ -63,6 +63,12 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 			if err := sc.Substitution(); err != nil {
 				return "", err
 			}
+		case c == '$' && sc.Peek(1) == '{':
+			// An unquoted parameter expansion is one word: a `<` or `;` in
+			// `${v#<<A}` does not end it or open a here-document.
+			if err := sc.paramExpansion(&b); err != nil {
+				return "", err
+			}
 		case isBreak(c):
 			return b.String(), nil
 		default:
@@ -71,6 +77,52 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 		}
 	}
 	return b.String(), nil
+}
+
+// paramExpansion copies `${...}` at the cursor into b verbatim, up to its
+// matching brace. Quotes, escapes and nested `${` and `$(` inside it are
+// skipped over; an unterminated expansion is ErrUnbalanced.
+func (sc *Scanner) paramExpansion(b *strings.Builder) error {
+	start := sc.I
+	sc.I += 2
+	depth := 1
+	for sc.I < len(sc.S) && depth > 0 {
+		switch c := sc.S[sc.I]; {
+		case c == '\\':
+			sc.I += 2
+		case c == '\'':
+			end := strings.IndexByte(sc.S[sc.I+1:], '\'')
+			if end < 0 {
+				return ErrUnbalanced
+			}
+			sc.I += end + 2
+		case c == '"':
+			if err := sc.doubleQuoted(&strings.Builder{}); err != nil {
+				return err
+			}
+		case c == '`':
+			if err := sc.Backtick(); err != nil {
+				return err
+			}
+		case c == '$' && sc.Peek(1) == '(':
+			if err := sc.Substitution(); err != nil {
+				return err
+			}
+		case c == '$' && sc.Peek(1) == '{':
+			depth++
+			sc.I += 2
+		case c == '}':
+			depth--
+			sc.I++
+		default:
+			sc.I++
+		}
+	}
+	if depth > 0 {
+		return ErrUnbalanced
+	}
+	b.WriteString(sc.S[start:sc.I])
+	return nil
 }
 
 func (sc *Scanner) doubleQuoted(b *strings.Builder) error {

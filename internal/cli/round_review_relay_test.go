@@ -33,6 +33,7 @@ type reviewForge struct {
 	// undated serves the comments without a created_at.
 	undated bool
 	prState string // the PR's state; "" is OPEN
+	head    string // "" keeps the default head used by older fixtures
 	// failPosts makes posting a comment fail.
 	failPosts bool
 }
@@ -46,7 +47,11 @@ func (f *reviewForge) exec(_ context.Context, cmd proc.Cmd) (proc.Result, error)
 		if state == "" {
 			state = "OPEN"
 		}
-		return proc.Result{Stdout: `{"headRefName":"nia/577-x","headRefOid":"abc123","baseRefName":"main","state":"` + state + `"}`}, nil
+		head := f.head
+		if head == "" {
+			head = "abc123"
+		}
+		return proc.Result{Stdout: `{"headRefName":"nia/577-x","headRefOid":"` + head + `","baseRefName":"main","state":"` + state + `"}`}, nil
 	case strings.Contains(line, "-X POST"):
 		if f.failPosts {
 			return proc.Result{Stderr: "boom", ExitCode: 1}, nil
@@ -103,6 +108,59 @@ func TestRoundReviewRelayNothingToRelay(t *testing.T) {
 	code, out, errOut := rotaInWith(t, useReviewForge(f), dir, "round", "review-relay", "nia", "--json")
 	if d := data(t, out); code != 0 || d["items"] != 0.0 || d["changed"] != false {
 		t.Fatalf("%d %v %s", code, d, errOut)
+	}
+}
+
+func TestRoundReviewRelayIgnoresSuppressedReports(t *testing.T) {
+	const head = "abcdef1234"
+	dir := workerProject(t, ghCfg)
+	doneSlot(t, dir)
+	report := verdict.NewRecord(verdict.ReviewQuality, verdict.Fail, head, verdict.Body{Summary: "recovered failure"}, testNow)
+	report.FromReport = true
+	local := verdict.NewRecord(verdict.QA, verdict.Pass, head, verdict.Body{}, testNow)
+	for _, r := range []verdict.Record{report, local} {
+		if _, err := verdict.AddBranch(dir, "nia/577-x", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &reviewForge{head: head}
+	deps := useReviewForge(f)
+	code, out, errs := rotaInWith(t, deps, dir, "round", "review-relay", "nia", "--json")
+	if d := data(t, out); code != 0 || d["changed"] != false {
+		t.Errorf("suppressed report triggered a relay: exit=%d, %v, %s", code, d, errs)
+	}
+	c := &Ctx{Deps: deps, ctx: context.Background(), Stderr: io.Discard}
+	if got := watchForge(context.Background(), c, dir, &watchWarned{})[roundwatch.ReviewKey("nia")]; got != "" {
+		t.Errorf("suppressed report is pending in the watch: %q", got)
+	}
+	reg := worker.LoadRegistryTolerant(dir)
+	if reg.Bounces("577") != 0 || reg.Slot("nia").ReviewSeen() != "" {
+		t.Fatal("suppressed report changed bounce count or review cursor")
+	}
+}
+
+func TestReviewOptsKeepsOnlyApplicableReports(t *testing.T) {
+	const head, old = "abcdef1234", "1234567abc"
+	dir := workerProject(t, ghCfg)
+	doneSlot(t, dir)
+	for _, r := range []verdict.Record{
+		{Kind: verdict.ReviewCross, Verdict: verdict.Fail, Sha: old, FromReport: true, RecordedAt: "2026-10-08T10:00:00Z", Findings: []verdict.Finding{{Severity: "major", Title: "obsolete finding"}}},
+		{Kind: verdict.ReviewQuality, Verdict: verdict.Fail, Sha: head, FromReport: true, RecordedAt: "2026-10-08T11:00:00Z", Findings: []verdict.Finding{{Severity: "major", Title: "current finding"}}},
+	} {
+		if _, err := verdict.AddBranch(dir, "nia/577-x", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &Ctx{Deps: useReviewForge(&reviewForge{head: head}), ctx: context.Background(), Stderr: io.Discard}
+	o, err := reviewOpts(c, dir, roundcfg.Settings{}, "nia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Verdict == nil || !strings.Contains(o.Verdict.Text, "current finding") || strings.Contains(o.Verdict.Text, "obsolete finding") {
+		t.Fatalf("relay must keep the current report alone: %+v", o.Verdict)
+	}
+	if len(o.OpenFindings) != 1 || o.OpenFindings[0] != "[major] current finding" {
+		t.Fatalf("fresh transfer findings = %v", o.OpenFindings)
 	}
 }
 
@@ -251,6 +309,24 @@ func TestFailVerdictIgnoresAnUnparseableTimestamp(t *testing.T) {
 	rec.RecordedAt = "yesterday"
 	if v := failVerdict([]verdict.Record{rec}); v != nil {
 		t.Fatalf("%+v", v)
+	}
+}
+
+func TestRelayInputCarriesBothCoreFailures(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		spec := verdict.NewRecord(verdict.ReviewSpec, verdict.Fail, "abcdef1234", verdict.Body{Findings: []verdict.Finding{{Severity: "major", Title: "missing requirement"}}}, testNow)
+		quality := verdict.NewRecord(verdict.ReviewQuality, verdict.Fail, "abcdef1234", verdict.Body{Findings: []verdict.Finding{{Severity: "major", Title: "unsafe implementation"}}}, testNow)
+		list := []verdict.Record{spec, quality}
+		if reverse {
+			list = []verdict.Record{quality, spec}
+		}
+		v := failVerdict(list)
+		if v == nil || !strings.Contains(v.Text, "review-spec FAIL") || !strings.Contains(v.Text, "review-quality FAIL") || !strings.Contains(v.Text, "missing requirement") || !strings.Contains(v.Text, "unsafe implementation") {
+			t.Errorf("reverse=%v: relay lost a core failure: %+v", reverse, v)
+		}
+		if got := openFindings(list); len(got) != 2 || got[0] != "[major] missing requirement" || got[1] != "[major] unsafe implementation" {
+			t.Errorf("reverse=%v: open findings = %v", reverse, got)
+		}
 	}
 }
 

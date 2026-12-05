@@ -13,9 +13,31 @@ func TestProducerNext(t *testing.T) {
 		{QA, InfraFail, NextReport},
 	}
 	for _, c := range cases {
-		if got := ProducerNext(c.kind, c.v); got != c.want {
+		if got := ProducerNext(Record{Kind: c.kind, Verdict: c.v}, nil); got != c.want {
 			t.Errorf("ProducerNext(%s, %s) = %s, want %s", c.kind, c.v, got, c.want)
 		}
+	}
+}
+
+func TestProducerNextQualityPartner(t *testing.T) {
+	const head, old = "aaaaaaa", "bbbbbbb"
+	for _, tc := range []struct {
+		name, quality, sha, want string
+		recovered                bool
+	}{
+		{"quality passed", Pass, head, NextReport, false},
+		{"quality concerns", Concerns, head, NextReport, false},
+		{"quality failed", Fail, head, NextReport, false},
+		{"stale quality", Pass, old, NextQuality, false},
+		{"recovered quality cannot supplement local spec", Pass, head, NextQuality, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := Record{Kind: ReviewSpec, Verdict: Pass, Sha: head}
+			list := []Record{{Kind: ReviewQuality, Verdict: tc.quality, Sha: tc.sha, FromReport: tc.recovered}, spec}
+			if got := ProducerNext(spec, list); got != tc.want {
+				t.Errorf("next = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

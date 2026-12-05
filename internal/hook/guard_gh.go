@@ -13,7 +13,7 @@ type forgeCLI struct {
 }
 
 var (
-	ghCLI   = forgeCLI{"gh", "pr", []string{"merge"}, []string{"mergePullRequest", "enablePullRequestAutoMerge"}}
+	ghCLI   = forgeCLI{"gh", "pr", []string{"merge"}, []string{"mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest"}}
 	glabCLI = forgeCLI{"glab", "mr", []string{"merge", "accept"}, []string{"mergeRequestAccept"}}
 )
 
@@ -48,8 +48,8 @@ func (g *guard) forge(cli forgeCLI, args []string) error {
 var rotaValueFlags = map[string]bool{"C": true, "cwd": true, "repo": true, "provider": true}
 
 // trackerCallArgs reads the arguments of a rota call. For `tracker call` it
-// returns the arguments rota hands to the forge CLI: the positionals after the
-// verb and everything after `--`.
+// returns the arguments rota hands to the forge CLI: everything after `--`, or
+// else the first positional after the verb and every word that follows it.
 func trackerCallArgs(args []string) ([]string, bool) {
 	verb := []string{"tracker", "call"}
 	var forge []string
@@ -57,6 +57,10 @@ func trackerCallArgs(args []string) ([]string, bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
+		case n == len(verb) && len(forge) > 0:
+			// rota's flag parser stops at the first positional: what follows,
+			// flags included, is the forge CLI's (`api -X PUT .../merge`).
+			forge = append(forge, a)
 		case a == "--":
 			return append(forge, args[i+1:]...), n == len(verb)
 		case len(a) > 1 && a[0] == '-':

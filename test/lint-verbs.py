@@ -7,6 +7,8 @@
 # flags, placeholders, quotes and `rota-*` skill names end or never match.
 # ALLOWED lists the intended non-verb mentions. An entry covers one file (the
 # path as passed, so callers pass repo-relative paths) and the exact words.
+# An entry that matched no mention fails as STALE, but only when its file was
+# passed, so a partial run does not flag entries for files it never read.
 import re, subprocess, sys
 ALLOWED = {
     # names a removed verb to say it was removed
@@ -55,6 +57,7 @@ for doc in docs:
                 found.setdefault(tuple(words), {}).setdefault(doc, n)
 
 bad, ok = [], 0
+used = set()
 for words, places in sorted(found.items()):
     path = []
     verdict = "ok"
@@ -75,9 +78,14 @@ for words, places in sorted(found.items()):
         ok += 1
         continue
     for doc, n in places.items():
-        if (doc, " ".join(words)) not in ALLOWED:
+        if (doc, " ".join(words)) in ALLOWED:
+            used.add((doc, " ".join(words)))
+        else:
             bad.append("%s:%d: rota %s: %s" % (doc, n, " ".join(words), verdict))
+stale = ["STALE ALLOWED %s: rota %s" % e for e in sorted(ALLOWED - used) if e[0] in docs]
 for b in bad:
     print("MISSING " + b)
+for s in stale:
+    print(s)
 print("RESOLVED %d" % ok)
-sys.exit(1 if bad else 0)
+sys.exit(1 if bad or stale else 0)
