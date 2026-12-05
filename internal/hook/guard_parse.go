@@ -16,9 +16,11 @@ import (
 // inside it (command substitutions). nestedBy[i] is how many of nested were
 // found by the end of cmds[i]: the substitutions of command i are
 // nested[nestedBy[i-1]:nestedBy[i]], and they run before it, in the directory
-// the commands before it left.
+// the commands before it left. lost[i][j] says word cmds[i][j] held a
+// substitution, whose text the word no longer has.
 type parsed struct {
 	cmds     [][]string
+	lost     [][]bool
 	nested   []string
 	nestedBy []int
 }
@@ -33,13 +35,15 @@ func parseScript(s string) (parsed, error) {
 	sc := &scanner{Scanner: shlex.Scanner{S: s}}
 	var p parsed
 	var cur []string
+	var curLost []bool
 	lastEnd := -1 // index just past the last word, for `2>file` fd prefixes
 	flush := func() {
 		if len(cur) > 0 {
 			p.cmds = append(p.cmds, cur)
+			p.lost = append(p.lost, curLost)
 			p.nestedBy = append(p.nestedBy, len(sc.Nested))
 		}
-		cur = nil
+		cur, curLost = nil, nil
 	}
 	for sc.I < len(sc.S) {
 		c := sc.S[sc.I]
@@ -80,6 +84,7 @@ func parseScript(s string) (parsed, error) {
 				continue
 			}
 			cur = dropFdPrefix(cur, lastEnd, sc.I)
+			curLost = curLost[:len(cur)]
 			if err := sc.redirect(); err != nil {
 				return p, err
 			}
@@ -90,11 +95,13 @@ func parseScript(s string) (parsed, error) {
 				return p, err
 			}
 		default:
+			dropped := sc.Dropped
 			w, err := sc.word()
 			if err != nil {
 				return p, err
 			}
 			cur = append(cur, w)
+			curLost = append(curLost, sc.Dropped > dropped)
 			lastEnd = sc.I
 		}
 	}

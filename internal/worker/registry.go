@@ -752,7 +752,8 @@ func (d *Doc) SortSlots() {
 }
 
 // Update is a locked read-modify-write of the registry; a missing file starts
-// from {"slots": []}. A file that exists but does not parse is an error: the
+// from {"slots": []}. A mutate that leaves the document as it was writes
+// nothing and creates no missing file. A file that exists but does not parse is an error: the
 // slots in it are the only record of who holds what (#579).
 func Update(root string, mutate func(d *Doc)) error {
 	_, err := UpdateChanged(root, mutate)
@@ -811,6 +812,9 @@ func ChangeCount(root string) uint64 {
 	return writeGens[RegistryPath(root)]
 }
 
+// errUnchanged aborts the strict write of a registry that mutate left alone.
+var errUnchanged = errors.New("registry unchanged")
+
 // update is UpdateChanged with the document a missing or corrupt file starts
 // from.
 func update(root string, def *jsonx.Object, mutate func(d *Doc)) (bool, error) {
@@ -829,9 +833,14 @@ func update(root string, def *jsonx.Object, mutate func(d *Doc)) (bool, error) {
 		if err != nil {
 			return nil, err
 		}
-		changed = !bytes.Equal(before, after)
+		if changed = !bytes.Equal(before, after); !changed {
+			return nil, errUnchanged
+		}
 		return doc, nil
 	})
+	if errors.Is(err, errUnchanged) {
+		err = nil
+	}
 	if err == nil && changed {
 		writeGensMu.Lock()
 		writeGens[RegistryPath(root)]++

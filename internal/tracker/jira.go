@@ -106,6 +106,7 @@ func (j *Jira) CheckAuth(ctx context.Context) error {
 
 type jiraUser struct {
 	AccountID   string `json:"accountId"`
+	Key         string `json:"key"`
 	Name        string `json:"name"`
 	DisplayName string `json:"displayName"`
 }
@@ -115,6 +116,24 @@ func (u *jiraUser) label() string {
 		return ""
 	}
 	return strutil.FirstNonEmpty(u.DisplayName, u.Name, u.AccountID)
+}
+
+// id is the account's stable id: accountId on Cloud, the user key (else the
+// login) on Data Center.
+func (u *jiraUser) id() string {
+	if u == nil {
+		return ""
+	}
+	return strutil.FirstNonEmpty(u.AccountID, u.Key, u.Name)
+}
+
+// AuthenticatedAccountID is the id of the token's user.
+func (j *Jira) AuthenticatedAccountID(ctx context.Context) (string, error) {
+	me, err := j.myself(ctx)
+	if err != nil {
+		return "", err
+	}
+	return me.id(), nil
 }
 
 // myself is the authenticated user, read once; a failure is retried next call.
@@ -667,7 +686,7 @@ func (j *Jira) comments(ctx context.Context, key IssueKey, props map[string]json
 			return "", err
 		}
 		for _, c := range page.Comments {
-			out = append(out, Comment{ID: c.ID, Body: store.Body(c.ID, j.text(c.Body)), Author: c.Author.label(), CreatedAt: jiraTime(c.Created)})
+			out = append(out, Comment{ID: c.ID, Body: store.Body(c.ID, j.text(c.Body)), Author: c.Author.label(), AuthorID: c.Author.id(), CreatedAt: jiraTime(c.Created)})
 		}
 		if next := page.StartAt + len(page.Comments); len(page.Comments) > 0 && next < page.Total {
 			return strconv.Itoa(next), nil

@@ -240,3 +240,29 @@ func TestUpdateChangedOnFailedWriteIsUnchanged(t *testing.T) {
 		t.Errorf("ChangeCount moved %d -> %d on a failed write", start, n)
 	}
 }
+
+// An update that changes nothing writes nothing: the file keeps its bytes (even
+// ones rota would format differently) and a missing one is not created (#4748).
+func TestUpdateThatChangesNothingWritesNothing(t *testing.T) {
+	root := t.TempDir()
+	p := RegistryPath(root)
+	if err := Update(root, func(d *Doc) {}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("missing registry after a no-op: stat err = %v, want not exist", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const compact = `{"slots":[]}`
+	if err := os.WriteFile(p, []byte(compact), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(root, func(d *Doc) {}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(p); err != nil || string(b) != compact {
+		t.Errorf("registry after a no-op = %q, %v; want it untouched", b, err)
+	}
+}

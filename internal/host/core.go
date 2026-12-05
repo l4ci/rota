@@ -313,6 +313,26 @@ func coreReady(t coreTerminal) error {
 	}
 }
 
+// inputReady is the one readiness rule of spawn and send; state is coreReady's
+// answer for t. A blocked session is excused only when its visible screen,
+// never scrollback, shows a pure startup notice: notice reports that, and the
+// guard then judges that same screen instead of screen.
+func (h *coreHost) inputReady(ctx context.Context, c *coreConn, v coreHandle, t coreTerminal, state error, screen string) (notice bool, err error) {
+	if errors.Is(state, ErrDialogOpen) {
+		var r struct{ Text string }
+		if err = c.call("terminal.read", map[string]any{"terminal": v.Address, "lines": 0}, &r); err != nil {
+			return false, err
+		}
+		if !isStartupNotice(r.Text) {
+			return false, state
+		}
+		notice, screen = true, r.Text
+	} else if state != nil {
+		return false, state
+	}
+	return notice, h.guard(ctx, v, t, screen)
+}
+
 // guard is the pre-send input check. A harness that opts out of the composer
 // check (Claude) still refuses an open dialog; everyone else needs an empty,
 // recognized composer.
@@ -423,17 +443,12 @@ func (h *coreHost) spawnLocked(ctx context.Context, c *coreConn, parent coreTerm
 			}
 			return s, e
 		}
-		blocked := errors.Is(coreReady(t), ErrDialogOpen)
-		if e = coreReady(t); (e == nil || blocked) && t.Status.State != "working" {
+		if e = coreReady(t); (e == nil || errors.Is(e, ErrDialogOpen)) && t.Status.State != "working" {
 			var r struct{ Text string }
-			if e = c.call("terminal.read", map[string]any{"terminal": v.Address, "lines": 0}, &r); e != nil {
-				return s, e
+			if err := c.call("terminal.read", map[string]any{"terminal": v.Address, "lines": 0}, &r); err != nil {
+				return s, err
 			}
-			// A blocked session that shows only a known startup notice is
-			// waiting for its prompt, not for an answer.
-			if blocked && !isStartupNotice(r.Text) {
-				e = ErrDialogOpen
-			} else if e = h.guard(ctx, v, t, r.Text); e == nil {
+			if _, e = h.inputReady(ctx, c, v, t, e, r.Text); e == nil {
 				if e = h.remember(v, t); e != nil {
 					return s, e
 				}
@@ -751,10 +766,8 @@ func (h *coreHost) send(ctx context.Context, s, file string) error {
 				return classifySendAs(e, preInputClass)
 			}
 		}
+		notice, e := h.inputReady(ctx, c, v, t, e, screen.Text)
 		if e != nil {
-			return classifySendAs(e, preInputClass)
-		}
-		if e = h.guard(ctx, v, t, screen.Text); e != nil {
 			return classifySendAs(e, preInputClass)
 		}
 		prior.Before = screen.Text
@@ -765,7 +778,7 @@ func (h *coreHost) send(ctx context.Context, s, file string) error {
 			return fmt.Errorf("%w: cannot persist receipt: %v", ErrNotSubmitted, e)
 		}
 		var result struct{ Turn uint64 }
-		params := map[string]any{"terminal": v.Address, "text": text, "force": false, "wait": false}
+		params := map[string]any{"terminal": v.Address, "text": text, "force": notice, "wait": false}
 		switch t.Status.State {
 		case "working":
 			params["if"] = "working"
@@ -774,7 +787,8 @@ func (h *coreHost) send(ctx context.Context, s, file string) error {
 		}
 		// Core accepts only idle and working as a send precondition; a worker
 		// whose turn is done gets no precondition, as the screen guard above
-		// already checked its composer.
+		// already checked its composer. Core refuses an unforced send to a
+		// blocked session, so one blocked only by a startup notice is forced.
 		if e = c.call("terminal.send", params, &result); e != nil {
 			var rpc *coreRPCError
 			if errors.As(e, &rpc) && rpc.rejectsSend() {

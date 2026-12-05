@@ -10,7 +10,18 @@ import (
 
 func (s *Server) newComment(body string) *comment {
 	s.nextComment++
-	return &comment{id: s.nextComment, body: body}
+	return &comment{id: s.nextComment, body: body, userID: meID, name: "Rota"}
+}
+
+// AddHumanComment adds a comment by another account, which may share the key
+// user's display name.
+func (s *Server) AddHumanComment(key, body, userID, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.newComment(body)
+	c.userID, c.name = userID, name
+	is := s.byKey(key)
+	is.comments = append(is.comments, c)
 }
 
 // Labels is the names of the labels on issue key (MKT-1), in label id order.
@@ -272,7 +283,7 @@ func (s *Server) issueRoute(w http.ResponseWriter, r *http.Request, rest string,
 		}
 		c := s.newComment(body)
 		is.comments = append(is.comments, c)
-		reply(w, 201, obj{"id": c.id, "issueId": is.num, "kind": "comment", "body": body, "actorName": "Rota"})
+		reply(w, 201, obj{"id": c.id, "issueId": is.num, "kind": "comment", "body": body, "actorUserId": c.userID, "actorName": c.name})
 	case strings.HasPrefix(tail, "fields/") && r.Method == http.MethodPut:
 		if !s.hasField || tail != "fields/"+strconv.Itoa(fieldID) {
 			reply(w, 404, obj{"error": "Custom field not found"})

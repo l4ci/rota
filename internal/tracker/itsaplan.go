@@ -156,6 +156,11 @@ func (t *Itsaplan) viewer(ctx context.Context) (string, error) {
 	return t.me, nil
 }
 
+// AuthenticatedAccountID is the id of the API key's user.
+func (t *Itsaplan) AuthenticatedAccountID(ctx context.Context) (string, error) {
+	return t.viewer(ctx)
+}
+
 type itsaplanColumn struct {
 	ID        int     `json:"id"`
 	Name      string  `json:"name"`
@@ -435,10 +440,11 @@ func (t *Itsaplan) Comments(ctx context.Context, key IssueKey) ([]Comment, error
 		}
 		var page struct {
 			Items []struct {
-				ID        int    `json:"id"`
-				Body      string `json:"body"`
-				ActorName string `json:"actorName"`
-				CreatedAt string `json:"createdAt"`
+				ID          int    `json:"id"`
+				Body        string `json:"body"`
+				ActorName   string `json:"actorName"`
+				ActorUserID string `json:"actorUserId"`
+				CreatedAt   string `json:"createdAt"`
 			} `json:"items"`
 			NextCursor json.RawMessage `json:"nextCursor"`
 		}
@@ -446,7 +452,7 @@ func (t *Itsaplan) Comments(ctx context.Context, key IssueKey) ([]Comment, error
 			return "", err
 		}
 		for _, it := range page.Items {
-			c := Comment{ID: strconv.Itoa(it.ID), Body: it.Body, Author: it.ActorName}
+			c := Comment{ID: strconv.Itoa(it.ID), Body: it.Body, Author: it.ActorName, AuthorID: it.ActorUserID}
 			var perr error
 			if c.CreatedAt, perr = stamp.ParseRFC3339(it.CreatedAt); perr != nil {
 				return "", fmt.Errorf("itsaplan comment %d: createdAt %q: %w", it.ID, it.CreatedAt, perr)

@@ -13,14 +13,34 @@ type MRNoteEditor interface {
 	EditMRNote(ctx context.Context, pr int, commentID, body string) error
 }
 
-// ErrNoReportAuthor is the refusal of a tracker that is not an Identity.
+// ErrNoReportAuthor is the refusal of a tracker or forge that cannot say who
+// the authenticated user is.
 var ErrNoReportAuthor = fmt.Errorf("tracker cannot resolve the authenticated report author")
 
 // ReportAuthor resolves the authenticated comment author. A marker is never
 // proof of ownership; adapters without an identity seam must fail closed
 // (callers assert Identity and answer ErrNoReportAuthor).
 func ReportAuthor(ctx context.Context, identity Identity) (string, error) {
-	author, err := identity.AuthenticatedUser(ctx)
+	return nonEmptyAuthor(identity.AuthenticatedUser(ctx))
+}
+
+// ReportOwner returns the test for "the authenticated user wrote this
+// comment" on an issue tracker: by account id where the tracker has
+// AccountIdentity, by login where it has Identity. A comment whose tracker
+// names no author is nobody's.
+func ReportOwner(ctx context.Context, tr any) (func(Comment) bool, error) {
+	switch id := tr.(type) {
+	case AccountIdentity:
+		me, err := nonEmptyAuthor(id.AuthenticatedAccountID(ctx))
+		return func(c Comment) bool { return c.AuthorID == me }, err
+	case Identity:
+		me, err := ReportAuthor(ctx, id)
+		return func(c Comment) bool { return c.Author == me }, err
+	}
+	return nil, ErrNoReportAuthor
+}
+
+func nonEmptyAuthor(author string, err error) (string, error) {
 	if err != nil {
 		return "", err
 	}

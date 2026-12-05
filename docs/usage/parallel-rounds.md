@@ -226,18 +226,21 @@ agent output quoting its label does not establish a queue. The captured Claude
 queue layouts have blank padding and an optional spinner above the composer
 rule. A queue with tip or todo rows below the spinner has not been captured or
 verified. Startup dialogs, missing status and human drafts refuse input; Rota
-never forces a send or answers
-an unknown dialog. Each accepted composer needs a complete read-only styled
-paint: the guard checks continuation rows as well as the prompt row, and literal
-prompt glyphs in drafts remain input. Composer markers and empty-input
-placeholders come from the harness adapter selected by Core's native app
-identity. Legacy captures infer the adapter from the composer marker; a
-placeholder belonging to another harness remains draft text.
-Unknown layouts refuse dispatch; clear the draft or resolve the unsupported
-rendering before retrying. Retry the same message to reconcile its saved signed payload. An uncertain send is retained as
-unknown and never pasted again automatically. Inspect the original worker's
-screen first. If the maintainer confirms that nothing was typed, clear that
-unknown delivery without sending input:
+never answers an unknown dialog. It forces a send in one case only: Core reports
+`blocked` and the visible screen shows nothing but a known one-time startup
+notice above an empty prompt. A dialog that opens between that screen read and
+the send would receive the text and Enter. Each accepted composer needs a
+complete read-only styled paint: the guard checks continuation rows as well as
+the prompt row, and literal prompt glyphs in drafts remain input. Composer
+markers and empty-input placeholders come from the harness adapter selected by
+Core's native app identity. Legacy captures infer the adapter from the
+composer marker; a placeholder belonging to another harness remains draft
+text. Unknown layouts refuse dispatch; clear the draft or resolve the
+unsupported rendering before retrying. Retry the same message to reconcile its
+saved signed payload. An uncertain send is retained as unknown and never
+pasted again automatically. Inspect the original worker's screen first. If the
+maintainer confirms that nothing was typed, clear that unknown delivery
+without sending input:
 
 ```bash
 rota worker dispatch ben --confirm-not-submitted
@@ -758,7 +761,9 @@ runs another program: those are checked as commands. For other programs, text is
 in an argument with spaces, mentions one of these and reads as a refused command: pass long text through a
 file or rephrase it.
 `eval "$(…)"` and `bash -c "$(…)"` build their script at
-run time, so a line with a substitution that mentions `git`, `gh`, `glab` or `tracker call` is refused.
+run time, so they are refused when the line mentions `git`, `gh`, `glab` or `tracker call`. Only the `eval` or
+`-c` script word counts: `cd "$(…)" && bash -c "go test ./..."` is fine, and the other substitutions are
+checked as commands.
 
 Limits: this is a guardrail against a mistaken agent, not a security boundary. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces

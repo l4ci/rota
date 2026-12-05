@@ -61,7 +61,8 @@ func Guard(command string, env GuardEnv) string {
 type guard struct {
 	env    GuardEnv
 	cwd    string // "" once a cd made it unknowable
-	line   string // the whole command line, for the mentions-git check on a stdin-fed shell
+	line   string // the whole command line, for the mentions-git check
+	lossy  bool   // the script being read came from a word that lost a substitution
 	reason string
 }
 
@@ -89,9 +90,11 @@ func (g *guard) script(s string, depth int) error {
 	subs := func(n int) error {
 		for ; done < n && g.reason == ""; done++ {
 			// A substitution is a subshell: its cd does not move the line.
-			saved := g.cwd
+			// Its text is whole, whatever word it was found in.
+			saved, lossy := g.cwd, g.lossy
+			g.lossy = false
 			err := g.script(p.nested[done], depth+1)
-			g.cwd = saved
+			g.cwd, g.lossy = saved, lossy
 			if err != nil {
 				return err
 			}
@@ -106,7 +109,7 @@ func (g *guard) script(s string, depth int) error {
 		if g.reason != "" {
 			return nil
 		}
-		if err := g.command(w, depth, scope{}); err != nil {
+		if err := g.command(w, p.lost[i], depth, scope{}); err != nil {
 			return err
 		}
 		if g.reason != "" {
@@ -184,22 +187,23 @@ var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true
 // `busybox sh -c ...` is a shell like `sh -c ...`.
 var multiCall = map[string]bool{"busybox": true, "toybox": true}
 
-func (g *guard) command(words []string, depth int, sc scope) error {
+// command judges one simple command; lost is parallel to words (see parsed).
+func (g *guard) command(words []string, lost []bool, depth int, sc scope) error {
 	for len(words) > 0 && (envAssign.MatchString(words[0]) || shellKeywords[words[0]]) {
 		if envAssign.MatchString(words[0]) {
 			sc.assign(words[0])
 		}
-		words = words[1:]
+		words, lost = words[1:], lost[1:]
 	}
 	if len(words) == 0 {
 		return nil
 	}
 	prog := filepath.Base(words[0])
-	rest := words[1:]
+	rest, restLost := words[1:], lost[1:]
 	if multiCall[prog] && len(rest) > 0 {
 		// The applet is the real command: shell, wrapper (env, xargs), git, or
 		// another multi-call binary.
-		return g.command(rest, depth+1, sc)
+		return g.command(rest, restLost, depth+1, sc)
 	}
 	switch {
 	case prog == "cd":
@@ -212,10 +216,10 @@ func (g *guard) command(words []string, depth int, sc scope) error {
 		g.cwd = "" // the stack is not tracked
 		return nil
 	case prog == "eval":
-		return g.nestedScript(strings.Join(rest, " "), depth)
+		return g.nestedScript(strings.Join(rest, " "), slices.Contains(restLost, true), depth)
 	case shells[prog]:
-		if s, ok := shellScript(rest); ok {
-			return g.nestedScript(s, depth)
+		if i, ok := shellScript(rest); ok {
+			return g.nestedScript(rest[i], restLost[i], depth)
 		}
 		// A shell that reads its script from stdin (here-string, heredoc, pipe)
 		// hides the commands from the parser (#3530).
@@ -240,9 +244,10 @@ func (g *guard) command(words []string, depth int, sc scope) error {
 		return g.forge(glabCLI, rest)
 	}
 	if w, ok := wrappers[prog]; ok {
-		return g.command(g.skipWrapped(rest, w.withArg, w.pos, w.chdir, &sc), depth+1, sc)
+		wrapped := g.skipWrapped(rest, w.withArg, w.pos, w.chdir, &sc) // a suffix of rest
+		return g.command(wrapped, restLost[len(restLost)-len(wrapped):], depth+1, sc)
 	}
-	return g.opaque(words, depth, sc)
+	return g.opaque(words, lost, depth, sc)
 }
 
 // dataPrograms print or search their arguments and cannot run one (not sed, awk,
@@ -263,20 +268,27 @@ var ExecutedFlags = map[string]string{
 
 // rgPre checks the command of `--pre <cmd>` and `--pre=<cmd>`, the one way
 // ripgrep runs a program; the rest of rg is a data program.
-func (g *guard) rgPre(args []string, depth int, sc scope) error {
+func (g *guard) rgPre(args []string, lost []bool, depth int, sc scope) error {
 	for i, a := range args {
 		// No stop at `--`: it can be the value of `-e` or `-g`, and a stray
 		// `--pre` pattern after it is a rarer miss than a hidden command.
 		var v string
+		vLost := lost[i]
 		switch {
 		case a == "--pre" && i+1 < len(args):
-			v = args[i+1]
+			v, vLost = args[i+1], lost[i+1]
 		case strings.HasPrefix(a, "--pre="):
 			v = strings.TrimPrefix(a, "--pre=")
 		default:
 			continue
 		}
-		if err := g.command(strings.Fields(v), depth+1, sc); err != nil {
+		// Which field lost text is unknown, so all of them count as lossy.
+		fields := strings.Fields(v)
+		fieldsLost := make([]bool, len(fields))
+		for j := range fieldsLost {
+			fieldsLost[j] = vLost
+		}
+		if err := g.command(fields, fieldsLost, depth+1, sc); err != nil {
 			return err
 		}
 	}
@@ -290,11 +302,11 @@ func (g *guard) rgPre(args []string, depth int, sc scope) error {
 // command from there on, and an argument with spaces that matches mentionsGit
 // is parsed as a script. `rota tracker call` itself is read as the forge CLI,
 // and the bare `rota` runs only its ExecutedFlags values and what follows `--`.
-func (g *guard) opaque(words []string, depth int, sc scope) error {
+func (g *guard) opaque(words []string, lost []bool, depth int, sc scope) error {
 	prog := filepath.Base(words[0])
 	if prog == "rg" {
 		// `rg --pre <cmd>` runs <cmd> on every file it searches.
-		return g.rgPre(words[1:], depth, sc)
+		return g.rgPre(words[1:], lost[1:], depth, sc)
 	}
 	if dataPrograms[prog] {
 		return nil
@@ -317,7 +329,7 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 		if end < 0 {
 			end = len(words)
 		}
-		if err := g.rotaExecuted(words[1:end], depth, sc); err != nil {
+		if err := g.rotaExecuted(words[1:end], lost[1:end], depth, sc); err != nil {
 			return err
 		}
 		start = end
@@ -330,7 +342,7 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 		if i > 0 {
 			switch filepath.Base(w) {
 			case "git", "gh", "glab":
-				if err := g.command(words[i:], depth+1, sc); err != nil {
+				if err := g.command(words[i:], lost[i:], depth+1, sc); err != nil {
 					return err
 				}
 			case "rota":
@@ -345,12 +357,12 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 		if !strings.ContainsAny(w, " \t\n") || !mentionsGit.MatchString(w) {
 			continue
 		}
-		if err := g.script(w, depth+1); err != nil {
+		if err := g.carried(w, lost[i], depth); err != nil {
 			return err
 		}
 		// `--command=git push ...`: the script follows the first =.
 		if _, v, ok := strings.Cut(w, "="); ok && g.reason == "" {
-			if err := g.script(v, depth+1); err != nil {
+			if err := g.carried(v, lost[i], depth); err != nil {
 				return err
 			}
 		}
@@ -363,7 +375,7 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 // It does not model which flag owns a word: no occurrence hides another, and
 // each script is judged in the starting directory (after a wrapper's chdir) and
 // in every -C/--cwd directory taken from there, so any of them can deny.
-func (g *guard) rotaExecuted(args []string, depth int, sc scope) error {
+func (g *guard) rotaExecuted(args []string, lost []bool, depth int, sc scope) error {
 	var verb []string
 	for i := 0; i < len(args) && len(verb) < 2; i++ {
 		if a := args[i]; len(a) < 2 || a[0] != '-' {
@@ -382,30 +394,32 @@ func (g *guard) rotaExecuted(args []string, depth int, sc scope) error {
 	}
 	dirs := []string{start}
 	var scripts []string
+	var scriptLost []bool
 	for i, a := range args {
 		if len(a) < 2 || a[0] != '-' {
 			continue
 		}
 		name, v, joined := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		vLost := lost[i]
 		if !joined {
 			if i+1 >= len(args) {
 				continue
 			}
-			v = args[i+1]
+			v, vLost = args[i+1], lost[i+1]
 		}
 		switch name {
 		case flag:
-			scripts = append(scripts, v)
+			scripts, scriptLost = append(scripts, v), append(scriptLost, vLost)
 		case "C", "cwd":
 			dirs = append(dirs, resolveDir(start, v))
 		}
 	}
 	saved := g.cwd // the script's directory and its cd do not move the line
 	defer func() { g.cwd = saved }()
-	for _, s := range scripts {
+	for i, s := range scripts {
 		for _, dir := range dirs {
 			g.cwd = dir
-			if err := g.script(s, depth+1); err != nil || g.reason != "" {
+			if err := g.carried(s, scriptLost[i], depth); err != nil || g.reason != "" {
 				return err
 			}
 		}
@@ -413,12 +427,21 @@ func (g *guard) rotaExecuted(args []string, depth int, sc scope) error {
 	return nil
 }
 
-// nestedScript runs the guard over a script given as an argument. A script
+// carried runs the guard over a script found in a word; lost says the word
+// held a substitution, so a shell script inside it may be built by one.
+func (g *guard) carried(s string, lost bool, depth int) error {
+	saved := g.lossy
+	g.lossy = saved || lost
+	defer func() { g.lossy = saved }()
+	return g.script(s, depth+1)
+}
+
+// nestedScript runs the guard over the script of eval or `sh -c`. A script
 // built by substitution (`eval "$(...)"`, `bash -c "$(...)"`) is produced at
-// run time, and the scanner drops the substitution's text from the word, so the
-// line is refused when it has a substitution and mentions git.
-func (g *guard) nestedScript(s string, depth int) error {
-	if (strings.Contains(g.line, "$(") || strings.Contains(g.line, "`")) && mentionsGit.MatchString(g.line) {
+// run time, and the scanner drops the substitution's text from the word, so a
+// script whose own word held one is refused when the line mentions git (#4720).
+func (g *guard) nestedScript(s string, lost bool, depth int) error {
+	if (lost || g.lossy) && mentionsGit.MatchString(g.line) {
 		return guardErr("a shell script built by command substitution")
 	}
 	return g.script(s, depth+1)
@@ -464,14 +487,14 @@ func (g *guard) skipWrapped(args []string, withArg map[string]bool, pos int, chd
 	return nil
 }
 
-// shellScript finds the script of `sh -c '<script>'`, with options like -lc
-// or `-o pipefail` before the -c.
-func shellScript(args []string) (string, bool) {
+// shellScript finds the index of the script of `sh -c '<script>'`, with options
+// like -lc or `-o pipefail` before the -c.
+func shellScript(args []string) (int, bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		isOpt := (strings.HasPrefix(a, "-") || strings.HasPrefix(a, "+")) && len(a) > 1
 		if !isOpt {
-			return "", false
+			return 0, false
 		}
 		switch {
 		case strings.HasPrefix(a, "--"):
@@ -480,14 +503,14 @@ func shellScript(args []string) (string, bool) {
 			}
 		case strings.HasPrefix(a, "-") && strings.Contains(a, "c"):
 			if i+1 < len(args) {
-				return args[i+1], true
+				return i + 1, true
 			}
-			return "", false
+			return 0, false
 		case strings.HasSuffix(a, "o") || strings.HasSuffix(a, "O"):
 			i++ // -o / -O take an option name
 		}
 	}
-	return "", false
+	return 0, false
 }
 
 // shellReadsStdin reports a shell call with neither -c nor a script file, so it
