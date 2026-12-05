@@ -243,6 +243,24 @@ func resetData(r worker.ResetResult) *jsonx.Object {
 	return d
 }
 
+// addBlockData adds the blockedBy and changed of err's worker.BlockData to d,
+// whatever the exit code, and keeps d on an exit the dispatcher would drop it
+// on. It reports whether err carries one.
+func addBlockData(d *jsonx.Object, err error) bool {
+	var we *exitcode.Error
+	if !errors.As(err, &we) {
+		return false
+	}
+	bd, ok := we.Data.(worker.BlockData)
+	if !ok {
+		return false
+	}
+	d.Set("blockedBy", bd.BlockedBy)
+	d.Set("changed", bd.Changed)
+	we.KeepData = true
+	return true
+}
+
 func workerReset(fs *flag.FlagSet) RunFunc {
 	task := fs.String("task", "", "task id; names the per-task branch")
 	check := fs.Bool("check-only", false, "stop after the guard: exit 0 only when the slot holds no work")
@@ -262,13 +280,11 @@ func workerReset(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			var we *exitcode.Error
 			if errors.As(err, &we) && we.Data != nil {
+				d := res.Data.(*jsonx.Object)
 				if we.Exit == ExitRefused { // exit 4 failure data names what blocked it
-					by := blockedby.SlotHoldsWork
-					if bd, ok := we.Data.(worker.BlockData); ok && bd.BlockedBy != "" {
-						by = bd.BlockedBy // a fence, not the dirty-slot guard
-					}
-					res.Data.(*jsonx.Object).Set("blockedBy", by)
+					d.Set("blockedBy", blockedby.SlotHoldsWork)
 				}
+				addBlockData(d, err) // a fence names itself, not the dirty-slot guard
 				return res, err
 			}
 			return Result{}, err
@@ -558,14 +574,12 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 			c.Warn("%s", w)
 		}
 		if err != nil {
+			d := jsonx.NewObject()
 			if res.Delivery != "" {
-				return Result{Data: jsonx.Obj("slot", res.Slot, "handle", res.Handle, "address", host.HandleAddress(res.Handle), "delivery", res.Delivery)}, err
+				d = jsonx.Obj("slot", res.Slot, "handle", res.Handle, "address", host.HandleAddress(res.Handle), "delivery", res.Delivery)
 			}
-			var we *exitcode.Error
-			if errors.As(err, &we) {
-				if bd, ok := exitcode.DataOf[worker.BlockData](err); ok && we.Exit == ExitRefused {
-					return Result{Data: jsonx.Obj("blockedBy", bd.BlockedBy, "changed", bd.Changed)}, err
-				}
+			if addBlockData(d, err) || res.Delivery != "" {
+				return Result{Data: d}, err
 			}
 			return Result{}, err
 		}
@@ -794,11 +808,9 @@ func sessionEnsure(fs *flag.FlagSet) RunFunc {
 		defer stop()
 		st, err := workerEnvCtx(c, ctx).SessionEnsure(ctx, root, opts)
 		if err != nil {
-			var we *exitcode.Error
-			if errors.As(err, &we) {
-				if bd, ok := exitcode.DataOf[worker.BlockData](err); ok && we.Exit == ExitRefused {
-					return Result{Data: jsonx.Obj("blockedBy", bd.BlockedBy, "changed", bd.Changed)}, err
-				}
+			d := jsonx.NewObject()
+			if addBlockData(d, err) {
+				return Result{Data: d}, err
 			}
 			return Result{}, err
 		}

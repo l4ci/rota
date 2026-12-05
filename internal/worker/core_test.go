@@ -23,7 +23,7 @@ func TestCorePoolStartsWithoutInventedTerminalHandle(t *testing.T) {
 
 func TestCoreDispatchPreservesUncertainDelivery(t *testing.T) {
 	h := &fakeHost{receipts: true, name: host.HerdrCore}
-	_, err := sendFailure(h, "w1", DispatchResult{}, fmt.Errorf("%w: transport lost after possible submission", host.ErrMaybeSubmitted))
+	_, err := sendFailure(h, "w1", DispatchResult{}, false, fmt.Errorf("%w: transport lost after possible submission", host.ErrMaybeSubmitted))
 	if err == nil || !strings.Contains(err.Error(), "possible submission") || strings.Contains(err.Error(), "never picked up") {
 		t.Fatalf("uncertain Core delivery was rewritten as safe-to-retry: %v", err)
 	}
