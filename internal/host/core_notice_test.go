@@ -4,16 +4,24 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 )
 
-const claudeNoticeScreen = "Auto now compacts near 400k tokens · /autocompact to change\n\n╭────────────╮\n│ ❯ │\n╰────────────╯\n"
+const claudeNotice = "Auto now compacts near 400k tokens · /autocompact to change\n"
+
+// claudeNoticeScreen is the notice above a captured fresh session, whose prompt
+// line holds Claude Code's dim `Try "..."` suggestion.
+func claudeNoticeScreen(t *testing.T) string {
+	t.Helper()
+	return claudeNotice + readFixture(t, "claude-booted-2.1.289.txt")
+}
 
 // A one-time startup notice is not a dialog: the session may report blocked
 // while it shows, and spawn must wait for the prompt instead of refusing.
 func TestCoreClaudeSpawnToleratesStartupNotice(t *testing.T) {
 	h, f := coreFixture(t)
-	f.app, f.status, f.screen = "claude-code", "blocked", claudeNoticeScreen
+	f.app, f.status, f.screen = "claude-code", "blocked", claudeNoticeScreen(t)
 	if _, e := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: "/work", Launch: "claude", BootTimeout: 3}); e != nil {
 		t.Fatalf("spawn refused a non-modal startup notice: %v", e)
 	}
@@ -28,7 +36,7 @@ func TestCoreClaudeSpawnWaitsForPromptUnderNotice(t *testing.T) {
 		t.Fatalf("notice without a prompt line must not be ready: %v", e)
 	}
 	h, f = coreFixture(t)
-	f.app, f.status, f.screen, f.screenAfter, f.screenAfterAt = "claude-code", "blocked", "Auto now compacts near 400k tokens\n", claudeNoticeScreen, 2
+	f.app, f.status, f.screen, f.screenAfter, f.screenAfterAt = "claude-code", "blocked", "Auto now compacts near 400k tokens\n", claudeNoticeScreen(t), 2
 	if _, e := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: "/work", Launch: "claude", BootTimeout: 5}); e != nil {
 		t.Fatalf("spawn must take the prompt once it shows: %v", e)
 	}
@@ -43,7 +51,16 @@ func TestCoreClaudeSpawnStillRefusesRealDialog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	booted := claudeNoticeScreen(t)
+	prompt := "❯\u00a0Try \"refactor 28_config_set.sh\""
+	if !strings.Contains(booted, prompt) {
+		t.Fatal("capture no longer holds the suggestion these cases replace")
+	}
 	for name, screen := range map[string]string{
+		"draft on the prompt":                 strings.Replace(booted, prompt, "❯ half a draft", 1),
+		"option row above the suggestion":     " ❯ Yes\n   No\n" + booted,
+		"dialog footer below the suggestion":  booted + " Enter to confirm · Esc to cancel\n",
+		"no prompt marker":                    claudeNotice + "  ⏵⏵ bypass permissions on\n",
 		"known picker":                        string(picker),
 		"unknown dialog plus the banner":      "Auto now compacts near 400k tokens\n──────────────\n Something new\n\n ❯ Yes\n   No\n\n Enter to select · Esc to cancel\n",
 		"unknown option rows plus the banner": "Auto now compacts near 400k tokens\n Something new\n ❯ Yes\n   No\n❯ \n",
