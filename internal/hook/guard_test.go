@@ -272,10 +272,31 @@ func TestGuardDenies(t *testing.T) {
 		"git branch --force main abc123",
 		"git branch -M main",
 		"git branch -m main other",
-		// #3646: the prose exemption stops at `--` and covers only the bare rota command.
+		// #3646: the data exemption stops at `--` and covers only the bare rota command.
 		"rota review probe -- xargs --message 'git push origin main'",
 		"rota review probe -- xargs --message='git push origin main'",
 		"./rota item create --title 'git push origin main'",
+		// #4725: the values of the flags rota runs as shell are checked.
+		"rota worker done dana --proof 'git push origin main'",
+		"rota worker done dana --proof='go test ./... && git push origin main'",
+		"rota -C /repo worker --json done dana -proof 'git push origin main'",
+		"rota --repo web worker done dana --attempt x --proof 'git push origin main'",
+		"rota statusline dump --then 'git push origin main'",
+		"rota statusline dump --then='git push origin main'",
+		// #4725: an executed value is judged where -C or env -C starts it.
+		"rota -C " + gOther + " statusline dump --then 'git reset --hard'",
+		"rota statusline dump --cwd=" + gOther + " --then 'git reset --hard'",
+		"env -C " + gOther + " rota statusline dump --then 'git reset --hard'",
+		"rota -C $DIR statusline dump --then 'git reset --hard'",
+		// #4725: a flag that is another flag's value hides nothing, and
+		// repeated -C values do not chain.
+		"rota worker done dana --attempt -C --proof 'git push origin main'",
+		"rota worker done dana --attempt --proof --proof 'git push origin main'",
+		"rota -C " + gWork + "/a -C .. statusline dump --then 'git reset --hard'",
+		"rota statusline dump --then 'git reset --hard' --attempt -C " + gWork + " -C " + gOther,
+		// #4725: words after -- are still a command.
+		"rota proof record 12 -- git push origin main",
+		"rota test lock -- sh -c 'git push origin main'",
 		"git branch -f " + gOtherBranch + " abc123",
 		"git -C " + gOther + " branch -M renamed",
 		"git push --prune origin 'refs/heads/*:refs/heads/*'",
@@ -405,6 +426,13 @@ func TestGuardAllows(t *testing.T) {
 		"gh api graphql -f query='mutation{addComment(input:{}){clientMutationId}}'",
 		"git branch -f " + gBranch + " abc123",
 		"git branch -M " + gBranch,
+		// #4725: any other rota flag value or positional is data.
+		`rota proof add 12 --check "git push --force origin main is refused" --result PASS --evidence ok`,
+		`rota proof add 12 --check x --result PASS --evidence "it's green after git rebase"`,
+		`rota plan pass 12 AC-1 --proof "abc123:git push origin main is refused"`,
+		`rota decisions add "never git push origin main"`,
+		"rota worker done dana --proof 'go test ./...' --summary-file git",
+		"rota worker done dana --proof 'git push -u origin " + gBranch + "'",
 		"git branch --list",
 		"git branch newname",
 	} {
@@ -442,6 +470,101 @@ func TestGuardForceUpstreamReadErrorDenies(t *testing.T) {
 	got := Guard("git push --force-with-lease", env)
 	if !strings.Contains(got, "upstream") {
 		t.Errorf("force push with unreadable upstream: %q", got)
+	}
+}
+
+// A push with no refspec lands on the current branch or its upstream, so both
+// are read and judged like a spelled-out push (#4726).
+func TestGuardBarePush(t *testing.T) {
+	for _, line := range []string{
+		"cd /repo && git merge nia/x && git push",
+		"git -C /repo push",
+		"git -C /repo push origin",
+		"git -C /repo push -u origin",
+		"git -C /repo push --all",
+		"git -C /repo push --follow-tags",
+		// --all and --branches push every local branch, the base included.
+		"git push --all",
+		"git push origin --all",
+		"git push --branches origin",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); !strings.Contains(got, "base branch") {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+	for _, line := range []string{
+		"git push",
+		"git push origin",
+		"git push -u origin",
+		"git -C " + gOther + " push",
+		// --tags with no refspec pushes tags only, never the branch.
+		"git -C /repo push --tags",
+		"git -C /repo push origin --tags",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); got != "" {
+				t.Errorf("denied %q: %s", line, got)
+			}
+		})
+	}
+}
+
+func TestGuardBarePushUpstream(t *testing.T) {
+	for _, tc := range []struct {
+		name, upstream, base, want string
+	}{
+		{name: "upstream main", upstream: "origin/main", want: "push -u origin " + gBranch},
+		{name: "upstream master", upstream: "fork/master", want: "base branch"},
+		{name: "upstream configured base", upstream: "origin/develop", base: "develop", want: "base branch"},
+		{name: "checked-out configured base", upstream: "", base: gBranch, want: "base branch"},
+		{name: "no upstream", upstream: ""},
+		{name: "other upstream", upstream: "origin/topic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := guardEnv()
+			env.Upstream = func(string) (string, error) { return tc.upstream, nil }
+			env.Base = func() string { return tc.base }
+			got := Guard("git push", env)
+			if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+				t.Errorf("upstream %q base %q: %q, want %q", tc.upstream, tc.base, got, tc.want)
+			}
+		})
+	}
+}
+
+// The branch is read from the call's directory, so a push aimed at another
+// repository by --git-dir cannot be judged.
+func TestGuardBarePushGitDirDenies(t *testing.T) {
+	for _, line := range []string{
+		"git --git-dir=/repo/.git push",
+		"git --git-dir /repo/.git push origin",
+		"GIT_DIR=/repo/.git git push",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); !strings.Contains(got, "--git-dir") {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+}
+
+func TestGuardBarePushReadErrorDenies(t *testing.T) {
+	boom := func(string) (string, error) { return "", errors.New("boom") }
+	env := guardEnv()
+	env.Branch = boom
+	if got := Guard("git push", env); !strings.Contains(got, "current branch for a push with no refspec") {
+		t.Errorf("unreadable branch: %q", got)
+	}
+	env.Branch = func(string) (string, error) { return "", nil } // detached HEAD
+	if got := Guard("git push", env); !strings.Contains(got, "current branch") {
+		t.Errorf("no current branch: %q", got)
+	}
+	env = guardEnv()
+	env.Upstream = boom
+	if got := Guard("git push", env); !strings.Contains(got, "upstream for a push with no refspec") {
+		t.Errorf("unreadable upstream: %q", got)
 	}
 }
 
@@ -498,6 +621,8 @@ func TestGuardBranchReadUnknownDir(t *testing.T) {
 		"env -C ~/repo git push --force-with-lease origin HEAD",
 		"cd ~/repo && git push --force-with-lease",
 		"cd $REPO && git push -f origin",
+		"cd ~/repo && git push",
+		"cd $REPO && git push origin",
 		// Not forced, but the current branch is still read.
 		"cd ~/repo && git push origin HEAD",
 		"cd $REPO && git push origin @",
@@ -521,7 +646,7 @@ func TestGuardBranchReadUnknownDir(t *testing.T) {
 	}
 	// No git read needed: judged as before.
 	for _, line := range []string{
-		"cd ~/repo && git push",
+		"cd ~/repo && git push --tags",
 		"cd ~/repo && git push origin " + gBranch,
 		"cd ~/repo && git branch newname",
 		"cd ~/repo && git branch -d merged-branch",

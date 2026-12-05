@@ -246,14 +246,18 @@ func (g *guard) push(c gitCall) error {
 		pos = pos[1:] // the remote
 	}
 	if len(pos) == 0 {
-		if !force {
-			return nil
-		}
-		if long["--all"] {
+		every := long["--all"] || long["--branches"]
+		switch {
+		case force && every:
 			g.deny("git push --force --all rewrites every branch")
-			return nil
+		case force:
+			return g.forceUpstream(c)
+		case every:
+			g.deny("git push --all updates every branch, a base branch included: push your own branch by name")
+		case !long["--tags"]: // --tags alone does not push the branch
+			return g.barePush(c)
 		}
-		return g.forceUpstream(c)
+		return nil
 	}
 	forced, readsHead := force, false
 	for _, spec := range pos {
@@ -348,13 +352,9 @@ func (g *guard) base() string {
 // another worktree, so a force from there must not pass as the worker's own.
 // An unknown directory is a guard error naming what.
 func (g *guard) branches(c gitCall, what string) (cur, own string, err error) {
-	dir, err := c.readDir(what, "")
+	cur, err = g.current(c, what)
 	if err != nil {
 		return "", "", err
-	}
-	cur, err = g.env.Branch(dir)
-	if err != nil || cur == "" {
-		return "", "", guardErr("could not read the current branch for " + what)
 	}
 	own = cur
 	if wt := g.worktree(); wt != "" {
@@ -366,6 +366,59 @@ func (g *guard) branches(c gitCall, what string) (cur, own string, err error) {
 	return cur, own, nil
 }
 
+// current is the branch checked out where c runs.
+func (g *guard) current(c gitCall, what string) (string, error) {
+	dir, err := c.readDir(what, "")
+	if err != nil {
+		return "", err
+	}
+	cur, err := g.env.Branch(dir)
+	if err != nil || cur == "" {
+		return "", guardErr("could not read the current branch for " + what)
+	}
+	return cur, nil
+}
+
+// upstream is the upstream of the branch checked out where c runs, as
+// remote/branch, and the branch name alone; both "" when there is none.
+func (g *guard) upstream(c gitCall, what string) (up, name string, err error) {
+	up, err = g.env.Upstream(c.dir)
+	if err != nil {
+		return "", "", guardErr("could not read the upstream for " + what)
+	}
+	name = up
+	if _, after, ok := strings.Cut(up, "/"); ok {
+		name = after
+	}
+	return up, name, nil
+}
+
+// barePush: a push with no refspec and no force updates the current branch or
+// its upstream, so neither may be a base branch. push.default is not modelled.
+func (g *guard) barePush(c gitCall) error {
+	const what = "a push with no refspec"
+	// The branch is read from the call's directory, not from another git dir.
+	if c.gitDir != "" {
+		return guardErr("git --git-dir with " + what)
+	}
+	cur, err := g.current(c, what)
+	if err != nil {
+		return err
+	}
+	if g.isBase(cur) {
+		g.deny("git push from %s: workers never land code on the base branch; open a PR", cur)
+		return nil
+	}
+	up, name, err := g.upstream(c, what)
+	if err != nil {
+		return err
+	}
+	if g.isBase(name) {
+		g.deny("git push to upstream %s: workers never land code on the base branch; name your own branch (git push -u origin %s)", up, cur)
+	}
+	return nil
+}
+
 // forceUpstream: `git push --force[-with-lease]` with no refspec pushes the
 // current branch to its upstream; only allow it when that is the same name.
 func (g *guard) forceUpstream(c gitCall) error {
@@ -373,16 +426,9 @@ func (g *guard) forceUpstream(c gitCall) error {
 	if err != nil {
 		return err
 	}
-	up, err := g.env.Upstream(c.dir)
-	if err != nil {
-		return guardErr("could not read the upstream for a forced push")
-	}
-	if up == "" {
-		return nil
-	}
-	name := up
-	if _, after, ok := strings.Cut(up, "/"); ok {
-		name = after
+	up, name, err := g.upstream(c, "a forced push")
+	if err != nil || up == "" {
+		return err
 	}
 	if g.isBase(name) || name != cur || cur != own {
 		g.deny("force-push to upstream %s: a worker may force only its own branch (%s)", up, own)

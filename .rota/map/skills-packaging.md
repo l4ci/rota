@@ -31,7 +31,7 @@ Depends on (by map file): foundations (fsio), cli-dispatch (verbs in `internal/c
 - `plugin/skills/rota-install/SKILL.md` — the Claude Code plugin's own skill; `.claude-plugin/{plugin,marketplace}.json`
 - `plugins/rota/.codex-plugin/plugin.json` and `.agents/plugins/marketplace.json` — Codex plugin manifest and marketplace
 - `install.sh` — verifies minisign signature and sha256, installs the release binary
-- `scripts/` — `skills-docs.py`, `site-sync.py`, `skilldocs.py` (validated loader for docs/skills front matter and chains), `lanes.py` (skill lanes), `fmlite.py` (YAML-subset front matter reader), `codex-plugin.sh`, `rota-bin.sh` (prints a rota binary for skill checks: `ROTA_BIN` or a build of this checkout; used by `validate-skills.py` and `codex-plugin.sh`); `videos.py` and `video_catalog.py` belong to the video pipeline
+- `scripts/` — `skills-docs.py`, `site-sync.py`, `skilldocs.py` (validated loader for docs/skills front matter and chains; owns the skill lanes), `fmlite.py` (YAML-subset front matter reader), `codex-plugin.sh`, `rota-bin.sh` (prints a rota binary for skill checks: `ROTA_BIN` or a build of this checkout; used by `validate-skills.py` and `codex-plugin.sh`); `videos.py` and `video_catalog.py` belong to the video pipeline
 - `docs/skills/*.md` — front matter is the single source for skill lanes, summaries and chains; `docs/skills/README.md` holds chains
 
 ## Stack

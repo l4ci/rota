@@ -72,6 +72,29 @@ class ValidateSkillsImportTest(unittest.TestCase):
         for key in ("round.dispatch", "round.slots", "round.commands"):
             self.assertEqual(issues.count(f"docs/reference/config-options.md: does not document {key}"), 1, key)
 
+    def test_long_sibling_and_reference_files_need_contents(self):
+        import os
+        import tempfile
+        argv = sys.argv
+        sys.argv = ["validate-skills.py", "--bogus"]
+        self.addCleanup(setattr, sys, "argv", argv)
+        mod = load()
+        # No links: the sibling walk needs no rota binary for this rule.
+        mod.skill_links = lambda *paths: {str(p): {"links": [], "siblings": []} for p in paths}
+        with tempfile.TemporaryDirectory() as tmp:
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(tmp)
+            long = "line\n" * (mod.REF_TOC_LINES + 1)
+            for name in ("skills/rota-x/topic.md", "skills/references/long.md"):
+                Path(name).parent.mkdir(parents=True, exist_ok=True)
+                Path(name).write_text(long, encoding="utf-8")
+            issues = []
+            mod.check_skill_files(Path("skills/rota-x/SKILL.md"), "", issues)
+            mod.check_reference_toc(issues)
+        want = f"{mod.REF_TOC_LINES + 1} lines with no '## Contents' section in its first 15 lines"
+        self.assertEqual([i for i in issues if "Contents" in i],
+                         [f"skills/rota-x/topic.md: {want}", f"skills/references/long.md: {want}"])
+
     def test_manual_only_does_not_import_yaml(self):
         src = (Path(__file__).resolve().parent / "validate-skills.py").read_text(encoding="utf-8")
         self.assertNotIn("import yaml", src)

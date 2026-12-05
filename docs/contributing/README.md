@@ -2,7 +2,7 @@
 
 Issues and pull requests are welcome. [Scope](../../SCOPE.md) explains which changes fit rota.
 
-Run `python3 test/validate-skills.py` and `bash test/doclint.sh` for documentation changes. Run `bash test/gate.sh` at integration boundaries for code changes; see [rounds](rounds.md) for the full merge rules.
+Run `bash test/doclint.sh` (it includes `test/validate-skills.py`) for documentation changes. Run `bash test/gate.sh` at integration boundaries for code changes; see [rounds](rounds.md) for the full merge rules.
 
 [Herdr App/Core validation](herdr-core-validation.md) records the real two-worker
 round, native shell-tool checks, lifetime tests and validation boundaries.

@@ -125,6 +125,19 @@ func TestDecideGuardForcePushUpstreamRead(t *testing.T) {
 	}
 }
 
+func TestDecideGuardBarePushUpstreamRead(t *testing.T) {
+	p := mustPayload(t, []byte(`{"tool_name":"Bash","tool_input":{"command":"git push"},"cwd":"`+gWork+`"}`))
+	run := func(git GitFunc) string {
+		return DecideGuard(GuardRequest{Payload: p, Slot: "dana", DefaultCwd: gWork, Git: git})
+	}
+	if got := run(upstreamGit("origin/main", nil)); !strings.Contains(got, "base branch") {
+		t.Errorf("upstream main must deny, got %q", got)
+	}
+	if got := run(upstreamGit("origin/"+gBranch, nil)); got != "" {
+		t.Errorf("own upstream must pass, got %q", got)
+	}
+}
+
 // TestDecidePreToolResolvesLazily pins AC-1: the base and the worktree list
 // cost git runs, so a call that needs neither runs none.
 func TestDecidePreToolResolvesLazily(t *testing.T) {

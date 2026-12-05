@@ -1,6 +1,8 @@
 package host
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
@@ -60,9 +62,8 @@ func TestProcessEvidenceRefreshAfterRootExit(t *testing.T) {
 	if want := (processEvidence{{789, 300}}); !reflect.DeepEqual(ev, want) {
 		t.Fatalf("reused PID acquired descendants: got %v, want %v", ev, want)
 	}
-	probe := ev.aliveDeps(d)
-	if !probe.Alive(789) || probe.Alive(456) || probe.Alive(999) {
-		t.Fatal("cleanup probe lost incarnation ownership")
+	if !ev[0].survives(d) {
+		t.Fatal("retained descendant lost incarnation ownership")
 	}
 }
 
@@ -86,8 +87,7 @@ func TestProcessEvidenceUnknownIdentityBlocksWithoutExpanding(t *testing.T) {
 			p.hidden[456] = !unknownAtObservation
 			d.Tree = func(int) []int { return []int{456, 789} }
 			ev = ev.refresh(d)
-			probe := ev.aliveDeps(d)
-			if len(ev) != 1 || !probe.Alive(456) || probe.Alive(789) {
+			if len(ev) != 1 || ev[0].PID != 456 || !ev[0].survives(d) {
 				t.Fatalf("unknown identity must block without expanding: %v", ev)
 			}
 			if unknownAtObservation && ev[0].Start != 0 {
@@ -132,12 +132,12 @@ func TestProcessEvidenceUnreadableObservationPreservesKnownIncarnation(t *testin
 	ev := observeProcesses(d, []int{456})
 	p.hidden[456] = true
 	ev = ev.retain(d, []int{456})
-	if !ev.aliveDeps(d).Alive(456) {
+	if len(ev) != 1 || !ev[0].survives(d) {
 		t.Fatal("unreadable observation discarded a surviving recorded process")
 	}
 	p.hidden[456] = false
 	p.set(456, true, 200)
-	if ev.aliveDeps(d).Alive(456) {
+	if ev[0].survives(d) {
 		t.Fatal("unreadable fresh observation left an unknown blocker for a reused PID")
 	}
 }
@@ -150,8 +150,38 @@ func TestProcessEvidenceLegacyStaysUnknown(t *testing.T) {
 	if want := (processEvidence{{PID: 3}}); !reflect.DeepEqual(ev, want) {
 		t.Fatalf("legacy evidence acquired current incarnation/descendants: %v", ev)
 	}
-	probe := ev.aliveDeps(d)
-	if !probe.Alive(3) || probe.Alive(789) {
+	if !ev[0].survives(d) {
 		t.Fatal("legacy unknown process must conservatively block alone")
+	}
+}
+
+func TestOrcaProcessesGone(t *testing.T) {
+	d, p := evidenceFixture()
+	d.FS = OSFileSystem{}
+	o := &orca{d: d}
+	h := orcaHandle{PIDFile: filepath.Join(t.TempDir(), "pid")}
+	if o.processesGone(h) {
+		t.Fatal("unreadable evidence must not prove the processes gone")
+	}
+	if err := os.WriteFile(h.PIDFile, []byte("456"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := evidenceStore{fs: d.FS, path: h.PIDFile + ".tree"}
+	if err := store.Save(processEvidence{{456, 100}, {789, 300}}); err != nil {
+		t.Fatal(err)
+	}
+	p.set(789, true, 300)
+	if o.processesGone(h) {
+		t.Fatal("a surviving retained identity was reported gone")
+	}
+	p.set(789, true, 301)
+	if !o.processesGone(h) {
+		t.Fatal("a reused PID counted as a survivor")
+	}
+	if err := store.Save(processEvidence{}); err != nil {
+		t.Fatal(err)
+	}
+	if !o.processesGone(h) {
+		t.Fatal("empty evidence must mean gone")
 	}
 }
