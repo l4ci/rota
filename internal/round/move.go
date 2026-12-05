@@ -672,6 +672,9 @@ type transferRun struct {
 	// detach is the worktree whose checkout of the work branch is given up first:
 	// the freed sender's, still on the branch of its queued PR.
 	detach string
+	// checkoutBase is the queued branch's remote ref when a previous transfer
+	// checked it out in the receiver but failed before binding the slot.
+	checkoutBase string
 	// bundleDrop: the issue leaves a bundle for the human. promote also replaces
 	// its lead. holder is the slot (or queued record) keeping the remaining work.
 	bundleDrop, promote bool
@@ -1087,7 +1090,7 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 			// A receiver about to be queued holds unmerged work the guard would
 			// refuse; parking it clears that.
 			if !run.queueTo {
-				if _, err := e.Worker.ResetTo(root, o.To, id, worker.BranchName(o.To, id, it.Title), true); err != nil {
+				if _, err := e.Worker.ResetFrom(root, o.To, id, worker.BranchName(o.To, id, it.Title), run.checkoutBase, true); err != nil {
 					var we *exitcode.Error
 					if errors.As(err, &we) && we.Data != nil { // the reset guard's refusal
 						return nil, blocked(blockedby.SlotBusy, "%s", we.Message)
@@ -1354,7 +1357,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 		// The check-out runs before the claim moves: a failure here leaves the
 		// claim on the sender, so the gate does not refuse claim-lost.
 		step{name: "check out the branch", skip: moved, do: func() error {
-			if err := e.checkout(ctx, root, run.to, id, run.it.Title, &run.branch); err != nil {
+			if err := e.checkout(ctx, root, run.to, id, run.it.Title, &run.branch, run.checkoutBase); err != nil {
 				return wrap(err)
 			}
 			res.Branch = run.branch
@@ -1507,14 +1510,14 @@ func (e Env) headLine(ctx context.Context, wt, ref string) string {
 // reset guard's clean check, `git switch -C <branch> origin/<branch>`. With no
 // work branch to continue (the sender was parked already) it cuts the issue's
 // usual branch from the base instead.
-func (e Env) checkout(ctx context.Context, root string, to *worker.Slot, id, title string, branch *string) error {
+func (e Env) checkout(ctx context.Context, root string, to *worker.Slot, id, title string, branch *string, guardBase string) error {
 	name, wt := to.Name(), to.Worktree()
 	if *branch == "" || worker.IsPark(*branch) || *branch == to.Base() {
 		*branch = worker.BranchName(name, id, title)
 		_, err := e.Worker.ResetTo(root, name, id, *branch, false)
 		return err
 	}
-	if _, err := e.Worker.ResetTo(root, name, id, *branch, true); err != nil {
+	if _, err := e.Worker.ResetFrom(root, name, id, *branch, guardBase, true); err != nil {
 		return err
 	}
 	if cur, _, _ := e.gitOut(ctx, wt, "symbolic-ref", "--short", "-q", "HEAD"); cur == *branch {
@@ -1579,6 +1582,13 @@ func (e Env) planBranchCheckout(ctx context.Context, root string, be Board, run 
 	for _, wt := range e.worktreesOn(ctx, root, run.branch) {
 		switch {
 		case same(wt, run.to.Worktree()):
+			if run.rec != nil {
+				remote, err := e.remote(root)
+				if err != nil {
+					return blocked(blockedby.Fetch, "%v", err)
+				}
+				run.checkoutBase = "refs/remotes/" + remote + "/" + run.branch
+			}
 		case run.sender != nil && same(wt, run.sender.Worktree()):
 		case run.rec != nil && run.rec.From != "" && func() bool {
 			s := worker.LoadRegistryTolerant(root).Slot(run.rec.From)
