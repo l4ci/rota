@@ -178,6 +178,7 @@ func TestBacklogUsageErrors(t *testing.T) {
 	for _, argv := range [][]string{
 		{"backlog", "ids"}, {"backlog", "milestones"}, {"backlog", "stale"}, {"backlog", "stale", "--kind", "plans"},
 		{"backlog", "archive", "--days", "-1"}, {"status", "add", "b"}, {"status", "add", "b", "--items", "B01", "--repos", ""},
+		{"status", "add", "b", "--items", "B01", "--worktree", "a", "--worktrees", "b,c"},
 		{"status", "rm"}, {"status", "show"}, {"status", "handoff"},
 		{"refactor", "targets", "--repo", "web"}, {"summary", "extra"},
 	} {

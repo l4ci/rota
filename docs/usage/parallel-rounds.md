@@ -719,7 +719,9 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
   A bare `git push` that resolves to such an upstream is not inspected
 - a force-push (`--force`, `-f`, `--force-with-lease`, `+ref`) to any branch but the worker's own,
   `git push --delete`, `:ref`, `--mirror` and `--prune`; pushing the current branch, with or without
-  `--force-with-lease`, is fine
+  `--force-with-lease`, is fine. A forced push, a push of `HEAD` or a `git branch` rewrite in a
+  directory the guard cannot resolve (`~`, `$VAR`, `cd -`, `popd`, or a hook payload with an empty
+  working directory) is refused: use a literal path
 - `git reset --hard` outside the slot's own worktree
 - `git branch -D` and `-d -f`, and `git branch -f`, `--force`, `-m`, `-M`, `-C` or `-c -f` on a base branch or any
   branch but the worker's own (`git branch -f <own-branch> <sha>` is fine)
@@ -1743,7 +1745,9 @@ and the prompt digest show the frozen base, SHA and failed checks. Gate, train a
 assign refuse unrelated work until recovery. Name the repair with
 `rota round freeze --repair-issue 123` (or `--repair-issue B07` on the file backend,
 or `--repair-pr 456` for an existing PR),
-then assign and gate it normally. A verified repair landing clears the freeze.
+then assign and gate it normally. A verified repair landing clears the freeze. The
+repair runs `test.full` and `test.e2e` even when its change tier would pick
+`test.docs` or `test.small`.
 After repairing outside the round, update your base checkout and run
 `rota round freeze --verify`. Verification requires a clean checkout of the frozen
 base at its current origin SHA and configured `test.full` commands or CI checks;

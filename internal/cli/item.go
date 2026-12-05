@@ -390,18 +390,16 @@ func fileBatch(be backlog.Backend, ins []backlog.CreateInput) (Result, error) {
 			if len(ids) > 0 {
 				filed = "filed " + strings.Join(ids, " ")
 			}
-			r, ferr := backlogFail(fmt.Errorf("record %d (%q) failed: %w", i+1, in.Title, err))
+			r, ferr := backlogFail(err)
 			var xe *Error
-			if errors.As(ferr, &xe) {
-				xe.Message = fmt.Sprintf("record %d (%q) failed, %s: %s", i+1, in.Title, filed, xe.Message)
-			} else {
+			if !errors.As(ferr, &xe) {
 				// Unclassified (file I/O, a lock): classify as a single verb would, so a
 				// lock timeout stays retry and an unreadable state file stays unavailable.
 				xe = asError(err)
 				xe.Cause = err
-				xe.Message = fmt.Sprintf("record %d (%q) failed, %s: %s", i+1, in.Title, filed, err)
 				ferr = xe
 			}
+			xe.Message = fmt.Sprintf("record %d (%q) failed, %s: %s", i+1, in.Title, filed, xe.Message)
 			data, _ := r.Data.(*jsonx.Object)
 			if data == nil {
 				data = jsonx.NewObject()
@@ -736,8 +734,13 @@ func itemReopen(fs *flag.FlagSet) RunFunc {
 			res, err := reopenItem(be, args[0])
 			if err == nil {
 				// A reopened item starts a fresh wall-clock (round.itemTimeoutMinutes).
-				if id := worker.NormID(args[0]); id != "" {
-					_ = worker.ClearItemStart(root, id)
+				// The clock is kept under the canonical id, not the typed reference.
+				var id any
+				if d, ok := res.Data.(*jsonx.Object); ok {
+					id, _ = d.Get("id")
+				}
+				if s, _ := id.(string); worker.NormID(s) != "" {
+					_ = worker.ClearItemStart(root, worker.NormID(s))
 				}
 			}
 			return res, err
@@ -1031,21 +1034,7 @@ func itemCommentList(fs *flag.FlagSet) RunFunc {
 				var lines []string
 				for _, r := range rows {
 					list = append(list, jsonx.Obj("who", r.Who, "kind", r.Kind, "text", r.Text))
-					first, rest, _ := strings.Cut(r.Text, "\n")
-					who := r.Who
-					if who == "" {
-						who = "?"
-					}
-					lines = append(lines, fmt.Sprintf("- %s · %s · %s", who, r.Kind, first))
-					if rest != "" || strings.Contains(r.Text, "\n") {
-						for _, l := range strings.Split(rest, "\n") {
-							if pystr.Strip(l) != "" {
-								lines = append(lines, "  "+l)
-							} else {
-								lines = append(lines, "")
-							}
-						}
-					}
+					lines = append(lines, commentRow(r)...)
 				}
 				return Result{Data: jsonx.Obj("id", id, "type", typ, "comments", list), Text: strings.Join(lines, "\n")}, nil
 			})

@@ -629,10 +629,11 @@ In `change.*`, a trailing `/` marks a directory and acts like `/**`: `internal/g
 
 The gate saves nothing until `test.docs` or `test.small` is set: a tier with an empty list runs `test.full`. The docs tier sets review depth `none` by default, even under `ship.review: "full"`. `skills/**` is deliberately `full` in this repo: skills are embedded in the binary and read by tests, so a skill edit is code.
 
-Three things keep the full run:
+Four things keep the full run:
 
 - The `no-verify` refusal still reads `test.full`: a repo with only `test.docs` set is refused as before.
 - With `test.fullWhere: ci` the tier is recorded in the note but not applied; CI runs its own checks.
+- While a [landing freeze](parallel-rounds.md#recover-a-frozen-base) binds the base, the designated repair runs `test.full` and `test.e2e`, because its pass clears the freeze.
 - When the base moved before the forge merge, the gate re-verifies the merge result (`VERIFY-AGAIN`) with `test.full` and `test.e2e`, whatever the tier.
 
 Review depth follows the tier: a `docs` diff resolves `none` even under `ship.review: "full"`, and never counts as scope drift. A `small` diff caps the base depth and scope drift at `light`. A label that decides the depth still wins, and a `Door: one-way` line and `ship.review.paths` globs still raise it.

@@ -114,8 +114,7 @@ func releaseVersion(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		override, _ := config.Lookup(c.projectConfig(dir), "release.versionFile")
-		ov, _ := override.(string)
+		ov := config.StringIfSet(c.projectConfig(dir), "release.versionFile")
 		file, version, kind, err := release.Detect(dir, ov)
 		if err != nil {
 			return Result{}, Resolution("%s", err)
@@ -164,8 +163,7 @@ func releaseBump(fs *flag.FlagSet) RunFunc {
 				}
 			}
 		} else {
-			override, _ := config.Lookup(c.projectConfig(dir), "release.versionFile")
-			ov, _ := override.(string)
+			ov := config.StringIfSet(c.projectConfig(dir), "release.versionFile")
 			f, _, k, err := release.Detect(dir, ov)
 			if err != nil {
 				return Result{}, Resolution("%s", err)

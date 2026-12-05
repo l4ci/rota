@@ -420,6 +420,77 @@ func TestGuardFailsClosedOnGit(t *testing.T) {
 	}
 }
 
+// A git read in an unknown directory must not fall back to the hook process's
+// own, which is normally the worker's worktree (#4716).
+func TestGuardBranchReadUnknownDir(t *testing.T) {
+	env := guardEnv()
+	branch, upstream := env.Branch, env.Upstream
+	hookDir := func(dir string) string {
+		if dir == "" {
+			return gWork
+		}
+		return dir
+	}
+	env.Branch = func(dir string) (string, error) { return branch(hookDir(dir)) }
+	env.Upstream = func(dir string) (string, error) { return upstream(hookDir(dir)) }
+
+	for _, line := range []string{
+		"cd ~/repo && git push --force origin HEAD",
+		"cd $REPO && git push --force origin " + gBranch,
+		"cd - && git push origin +HEAD",
+		"popd && git push -f origin HEAD",
+		"env -C ~/repo git push --force-with-lease origin HEAD",
+		"cd ~/repo && git push --force-with-lease",
+		"cd $REPO && git push -f origin",
+		// Not forced, but the current branch is still read.
+		"cd ~/repo && git push origin HEAD",
+		"cd $REPO && git push origin @",
+		// So does a branch rewrite.
+		"cd ~/repo && git branch -f " + gBranch + " abc123",
+		"cd ~/repo && git branch -M " + gBranch,
+		"cd $REPO && git branch -m " + gBranch + " x",
+		"cd - && git branch -C " + gBranch,
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, env); !strings.Contains(got, "cannot resolve") {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+	// An empty payload working directory is unknown too.
+	noCwd := env
+	noCwd.Cwd = ""
+	if got := Guard("git push --force origin HEAD", noCwd); !strings.Contains(got, "cannot resolve") {
+		t.Errorf("empty cwd: %q", got)
+	}
+	// No git read needed: judged as before.
+	for _, line := range []string{
+		"cd ~/repo && git push",
+		"cd ~/repo && git push origin " + gBranch,
+		"cd ~/repo && git branch newname",
+		"cd ~/repo && git branch -d merged-branch",
+		"cd ~/repo && git -C " + gWork + " status",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, env); got != "" {
+				t.Errorf("denied %q: %s", line, got)
+			}
+		})
+	}
+	for line, want := range map[string]string{
+		"cd ~/repo && git push origin main":           "base branch",
+		"cd ~/repo && git push --force --all":         "--all",
+		"cd ~/repo && git push --mirror":              "--mirror",
+		"cd ~/repo && git push -f origin :" + gBranch: "deletes",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, env); !strings.Contains(got, want) {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+}
+
 // parseScript must advance on every byte: an `&` that is a redirect once hung
 // the loop, stalling the PreToolUse hook (#2855).
 func TestParseScriptAlwaysAdvances(t *testing.T) {
