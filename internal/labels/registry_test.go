@@ -145,7 +145,7 @@ func TestMilestoneMergeLabelRegistry(t *testing.T) {
 }
 
 func TestClosedDropResolvesFromTheRegistry(t *testing.T) {
-	want := []string{InProgress, NeedsReview, NeedsHuman}
+	want := []string{InProgress, NeedsReview, ChangesRequested, Blocked, NeedsHuman}
 	if got := ClosedDrop(nil); !slices.Equal(got, want) {
 		t.Fatalf("ClosedDrop(nil) = %v, want %v", got, want)
 	}
@@ -153,7 +153,7 @@ func TestClosedDropResolvesFromTheRegistry(t *testing.T) {
 		if key == "issues.labels.needsReview" {
 			return "in-review"
 		}
-		if key == "issues.labels.needsHuman" {
+		if key != "issues.labels.inProgress" {
 			return ""
 		}
 		return InProgress

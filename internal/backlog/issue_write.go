@@ -305,9 +305,10 @@ func (b *Issues) SetField(ref, field, value string) (bool, error) {
 // comment; dropped and handed-off close as not planned with "Closed: <reason>";
 // blocked leaves it open with the blocked label and a "Blocked" comment. Each
 // comment ends with a rota marker line (blocked, done, closed).
-// Closing clears the in-progress, needs-review, changes-requested and blocked
-// labels. changed is false for an already closed (or already blocked) issue. A
-// `done` close without a proof row is a RefusedError wrapping ErrProofMissing.
+// Closing clears the workflow-state labels of labels.ClosedDrop and every claim
+// label, as the merge gate does. changed is false for an already closed (or
+// already blocked) issue. A `done` close without a proof row is a RefusedError
+// wrapping ErrProofMissing.
 func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 	tr, err := b.tracker()
 	if err != nil {
@@ -345,12 +346,7 @@ func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 	if acceptanceRecord != "" {
 		acceptanceRecord = "\n\n" + acceptanceRecord
 	}
-	stale := b.heldStateLabels(is)
-	for _, l := range is.Labels {
-		if IsClaimLabel(l, tracker.LabelsFor(b.Tracker)) {
-			stale = append(stale, l)
-		}
-	}
+	stale := closeDropLabels(is, config.ClosedIssueLabels(b.Cfg), tracker.LabelsFor(b.Tracker))
 	if len(stale) > 0 {
 		if err := tr.RemoveLabels(b.ctx(), n, stale); err != nil {
 			return false, err

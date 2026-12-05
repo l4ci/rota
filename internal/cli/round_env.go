@@ -83,6 +83,7 @@ func buildRoundEnv(ctx context.Context, root string, d *Deps, withForge bool, w 
 	labels := roundcfg.Lenient(cfg).Labels
 	e.NeedsHuman, e.Label, e.SupportLabel, e.NeedsReview = labels.NeedsHuman, labels.InProgress, roundcfg.MachineLabel(roundcfg.SupportName(cfg)), labels.NeedsReview
 	e.OnHold = config.Label(cfg, "onHold")
+	e.ClosedLabels = config.ClosedIssueLabels(cfg)
 	e.Round, e.RoundErr = d.roundSettings(root, roundConfigUsage)
 	if !withForge {
 		return e
