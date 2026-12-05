@@ -163,13 +163,11 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 	}
 	stale := map[string]StaleClaim{}
 	var staleWarnings []string
-	if board, ok := BoardOf(be); ok {
-		claims, warnings := e.staleClaims(ctx, root, board, e.claimedItems(chosen), prs)
-		staleWarnings = warnings
-		for _, c := range claims {
-			if _, exists := stale[c.Issue]; !exists {
-				stale[c.Issue] = c
-			}
+	claims, warnings := e.staleClaims(ctx, root, be, e.claimedItems(chosen), prs)
+	staleWarnings = warnings
+	for _, c := range claims {
+		if _, exists := stale[c.Issue]; !exists {
+			stale[c.Issue] = c
 		}
 	}
 	openPR := e.issuesOfPRs(prs, "")

@@ -53,6 +53,16 @@ func (f *File) Rows() ([]Row, error) {
 	return rows, nil
 }
 
+// Listed reports whether ref has an open bullet under one of OpenSections. A
+// missing BACKLOG.md wraps ErrNotFound.
+func (f *File) Listed(ref string) (bool, error) {
+	rows, err := f.Rows()
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(rows, func(r Row) bool { return r.ID == ref }), nil
+}
+
 func (f *File) rota(parts ...string) string {
 	return rotatree.File(f.Root, parts...)
 }

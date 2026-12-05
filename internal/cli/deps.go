@@ -107,6 +107,9 @@ type Deps struct {
 
 	// DiskUsage reads the free space of the volume holding a directory.
 	DiskUsage func(dir string) *doctor.Disk
+	// SameVolume says whether two paths are on one device (see sameVolume); a
+	// test swaps it, as it cannot mount a second volume.
+	SameVolume func(a, b string) bool
 	// WorkerPoll classifies panes through the worker environment. Tests can
 	// replace the adapter without adding fixture switches to the CLI.
 	WorkerPoll func(context.Context, string, worker.PollOpts) (worker.PollResult, error)
@@ -193,6 +196,7 @@ func defaultDeps() *Deps {
 		PID:              os.Getpid,
 		LookPath:         exec.LookPath,
 		DiskUsage:        statDisk,
+		SameVolume:       sameVolume,
 		Host:             func(kind host.Kind) host.Host { return host.New(kind, host.Deps{}) },
 		InstalledVersion: installedVersion,
 		Environ:          os.Environ,

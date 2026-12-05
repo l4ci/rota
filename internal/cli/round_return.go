@@ -36,14 +36,10 @@ func sha7(head string) string {
 // verb needs, and the board.
 func moveEnv(c *Ctx, root string) (round.Env, round.Board, error) {
 	ctx := c.Context()
-	raw, err := openBacklog(c, root, false, "")
+	be, err := openBacklog(c, root, false, "")
 	if err != nil {
 		_, ferr := backlogFail(err)
 		return round.Env{}, nil, ferr
-	}
-	be, ok := round.BoardOf(raw)
-	if !ok {
-		return round.Env{}, nil, &Error{Exit: ExitInternal, Message: "the backlog backend has no workflow"}
 	}
 	env := accountedRoundEnv(c, ctx, root)
 	env.Board = be

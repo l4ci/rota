@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 )
 
@@ -35,6 +36,15 @@ func TestGateVacuousRefusesTestsThatPassWithoutChange(t *testing.T) {
 	}
 	if trees := w.scratchTrees(); len(trees) != 0 {
 		t.Fatalf("scratch trees left: %v", trees)
+	}
+}
+
+func TestVacuousFailedDiffReportsGitsError(t *testing.T) {
+	dir := gittest.NewRepo(t, "main")
+	missing := strings.Repeat("d", 40)
+	_, err := Env{Git: git.Exec}.checkVacuous(bg, dir, "HEAD", missing, vacuousConfig{enabled: true})
+	if err == nil || !strings.Contains(err.Error(), "could not diff the vacuous-test merge: ") || !strings.Contains(err.Error(), "fatal:") {
+		t.Fatalf("err = %v, want git's error text", err)
 	}
 }
 

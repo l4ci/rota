@@ -203,7 +203,7 @@ func layoutRoots(c *Ctx, project string) ([]string, error) {
 	}
 	ps, err := projects.List(c.deps().projectsEnv())
 	if err != nil {
-		return nil, &Error{Exit: ExitInternal, Message: err.Error()}
+		return nil, err
 	}
 	for _, p := range ps {
 		if !p.Missing {

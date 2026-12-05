@@ -1,6 +1,8 @@
 package backlog
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -133,9 +135,9 @@ func TestUmbrellaMilestoneListReadyFollowsAggregatedStatus(t *testing.T) {
 	}
 }
 
-// Umbrella returns the home sub-repo's changed value unchanged: a native
-// milestone it opens on another sub-repo does not flip it.
-func TestUmbrellaMilestoneStatusPassesHomeChangedThrough(t *testing.T) {
+// A native milestone written on any sub-repo counts as a change, also when the
+// home sub-repo had nothing to write.
+func TestUmbrellaMilestoneStatusChangedWhenOnlySubRepoWritten(t *testing.T) {
 	u, fakes := msUmbrella(t, nil, nil)
 	if _, err := u.MilestoneAdd("", "Alpha", "First", nil, "delivery", "2026-10-02"); err != nil {
 		t.Fatal(err)
@@ -143,17 +145,67 @@ func TestUmbrellaMilestoneStatusPassesHomeChangedThrough(t *testing.T) {
 	if _, err := u.MilestoneStatus("M01", "planned"); err != nil {
 		t.Fatal(err)
 	}
-	closed := "closed"
 	if _, err := fakes["api"].CreateMilestone(nil, "M01 — Alpha", ""); err != nil {
 		t.Fatal(err)
 	}
+	closed := "closed"
 	if err := fakes["api"].EditMilestone(nil, 1, tracker.MilestoneEdit{State: &closed}); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := u.MilestoneStatus("M01", "planned"); err != nil || changed {
-		t.Fatalf("home unchanged, api reopened = %v %v; want false", changed, err)
+	if changed, err := u.MilestoneStatus("M01", "planned"); err != nil || !changed {
+		t.Fatalf("home unchanged, api reopened = %v %v; want true", changed, err)
 	}
 	if fakes["api"].Native[0].State != "open" {
 		t.Fatalf("api native not reopened: %+v", fakes["api"].Native)
+	}
+	if changed, err := u.MilestoneStatus("M01", "planned"); err != nil || changed {
+		t.Fatalf("nothing to write = %v %v; want false", changed, err)
+	}
+}
+
+// failingMS is a milestone tracker whose native edit or list can be made to fail.
+type failingMS struct {
+	*trackertest.MS
+	failEdit, failList *bool
+}
+
+func (f failingMS) EditMilestone(ctx context.Context, n int, e tracker.MilestoneEdit) error {
+	if *f.failEdit {
+		return errors.New("edit refused")
+	}
+	return f.MS.EditMilestone(ctx, n, e)
+}
+
+func (f failingMS) Milestones(ctx context.Context, state string) ([]tracker.Milestone, error) {
+	if *f.failList {
+		return nil, errors.New("list refused")
+	}
+	return f.MS.Milestones(ctx, state)
+}
+
+// An error after the home sub-repo wrote keeps changed true.
+func TestUmbrellaMilestoneStatusKeepsChangedOnLaterError(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		failEdit, failList bool
+	}{{"sub-repo edit", true, false}, {"sub-repo list", false, true}} {
+		t.Run(c.name, func(t *testing.T) {
+			u, fakes := msUmbrella(t, nil, []tracker.Milestone{{Number: 1, Title: "M01 — Alpha", State: "open"}})
+			var failEdit, failList bool
+			u.NewTracker = func(dir string) (Tracker, error) {
+				if name := strings.TrimPrefix(dir, "/umb/"); name != "api" {
+					return fakes[name], nil
+				}
+				return failingMS{fakes["api"], &failEdit, &failList}, nil
+			}
+			if _, err := u.MilestoneAdd("M01", "Alpha", "First", nil, "delivery", "2026-10-02"); err != nil {
+				t.Fatal(err)
+			}
+			failEdit, failList = c.failEdit, c.failList
+			changed, err := u.MilestoneStatus("M01", "shipped")
+			if err == nil || !changed {
+				t.Errorf("changed = %v, err = %v; want true and an error", changed, err)
+			}
+		})
 	}
 }

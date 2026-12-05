@@ -203,8 +203,21 @@ func ValidTag(kind, tag string) bool {
 	return false
 }
 
+// CheckTag refuses a tag kind does not take; a batch calls it before it files
+// any record.
+func CheckTag(kind, tag string) error {
+	typ, ok := TypeByKind(kind)
+	if !ok || tag == "" || ValidTag(kind, tag) {
+		return nil
+	}
+	if typ.Tags == "" {
+		return errf(ErrInvalid, "invalid tag '%s' for %s (tasks take no tag)", tag, kind)
+	}
+	return errf(ErrInvalid, "invalid tag '%s' for %s (expected %s)", tag, kind, strings.ReplaceAll(typ.Tags, " ", "/"))
+}
+
 func checkCreate(in CreateInput) (title string, fields []Field, err error) {
-	typ, ok := TypeByKind(in.Kind)
+	_, ok := TypeByKind(in.Kind)
 	if !ok {
 		return "", nil, errf(ErrInvalid, "unknown kind '%s' (expected bugs|features|tasks)", in.Kind)
 	}
@@ -212,13 +225,8 @@ func checkCreate(in CreateInput) (title string, fields []Field, err error) {
 	if title == "" {
 		return "", nil, errf(ErrInvalid, "--title is required")
 	}
-	if in.Tag != "" {
-		if !ValidTag(in.Kind, in.Tag) {
-			if typ.Tags == "" {
-				return "", nil, errf(ErrInvalid, "invalid tag '%s' for %s (tasks take no tag)", in.Tag, in.Kind)
-			}
-			return "", nil, errf(ErrInvalid, "invalid tag '%s' for %s (expected %s)", in.Tag, in.Kind, strings.ReplaceAll(typ.Tags, " ", "/"))
-		}
+	if err := CheckTag(in.Kind, in.Tag); err != nil {
+		return "", nil, err
 	}
 	idx := map[string]int{}
 	for _, fv := range in.Fields {
@@ -673,25 +681,42 @@ func findDoneIn(text, id string) (start, end int, d Done, ok bool) {
 	return 0, 0, Done{}, false
 }
 
-// DetailWriter replaces an open item's detail text: the detail file of the
-// file backend, the issue body above the fields block of a tracker. Callers
-// reach it with `dw, ok := be.(backlog.DetailWriter)`.
+// ErrNoDetail is UpdateDetail on a file item that has no detail file. It is
+// also an ErrNotFound.
+var ErrNoDetail = fmt.Errorf("no detail file: %w", ErrNotFound)
+
+// DetailWriter rewrites an open item's detail text: the detail file of the
+// file backend, the issue body above the fields block of a tracker. fn gets the
+// stored text and returns the new one; an fn error aborts without a write.
+// Callers reach it with `dw, ok := be.(backlog.DetailWriter)`.
 type DetailWriter interface {
-	SetDetail(ref, text string) error
+	UpdateDetail(ref string, fn func(old string) (string, error)) error
 }
 
-// SetDetail rewrites the item's detail file; the item must already have one.
-func (f *File) SetDetail(ref, text string) error {
-	_, ok, err := f.Detail(ref)
+// UpdateDetail rewrites the item's detail file, which it reads and writes under
+// the file's lock; the item must already have one.
+func (f *File) UpdateDetail(ref string, fn func(old string) (string, error)) error {
+	_, ok, err := f.Detail(ref) // no lock file for a missing detail file
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return errf(ErrNotFound, "[%s] has no detail file to rewrite", ref)
+		return errf(ErrNoDetail, "[%s] has no detail file to rewrite", ref)
 	}
 	r, _ := utf8.DecodeRuneInString(ref)
 	t, _ := TypeByLetter(strings.ToUpper(string(r)))
-	return fsio.WriteFileAtomic(f.rota(t.Kind, ref+".md"), []byte(text))
+	path := f.rota(t.Kind, ref+".md")
+	return fsio.Locked(path, fsio.LockTimeout, func() error {
+		old, err := fsio.ReadText(path)
+		if err != nil {
+			return err
+		}
+		text, err := fn(old)
+		if err != nil {
+			return err
+		}
+		return fsio.WriteFileAtomic(path, []byte(text))
+	})
 }
 
 // activeBullets returns the [start,end) offsets of every "- **[ref]" bullet

@@ -66,12 +66,18 @@ func (d *Deps) doctorDiskInput(ctx context.Context, in *doctor.Input, cfg any, r
 		dir = in.Dir
 	}
 	in.Disk = d.DiskUsage(dir)
-	if cache := goCacheDir(d.Getenv, d.UserCacheDir); cache != "" && !sameVolume(cache, dir) {
+	if cache := goCacheDir(d.Getenv, d.UserCacheDir); cache != "" && !d.SameVolume(cache, dir) {
 		in.CacheDisk = d.DiskUsage(cache)
 	}
 	in.ScanLeftovers = func() []string {
 		in, warn := d.doctorReapInput(ctx, root)
-		return append(doctorLeftovers(ctx, d.Git, root, d.TempDir(), in, d.ProcessUses), warn...)
+		// Dirs on another volume than the low one give it no space back (#4700):
+		// an empty temp leaves them uncounted.
+		temp := d.TempDir()
+		if !d.SameVolume(temp, dir) {
+			temp = ""
+		}
+		return append(doctorLeftovers(ctx, d.Git, root, temp, in, d.ProcessUses), warn...)
 	}
 }
 
@@ -115,8 +121,8 @@ func goCacheDir(getenv func(string) string, userCacheDir func() (string, error))
 	return ""
 }
 
-// sameVolume says whether a and b are on one device, or a does not exist (the
-// cache may not have been created yet, and then it has nothing to warn about).
+// sameVolume says whether a and b are on one device, or a does not exist (a
+// cache or temp dir not created yet has nothing to warn about or give back).
 func sameVolume(a, b string) bool {
 	var sa, sb syscall.Stat_t
 	if syscall.Stat(a, &sa) != nil {

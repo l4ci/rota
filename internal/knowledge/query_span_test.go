@@ -1,0 +1,98 @@
+package knowledge
+
+import (
+	"os"
+	"testing"
+)
+
+// head is the heading as Query prints it above a body.
+const head = "## Arch\n\n"
+
+// A hand-wrapped bullet is hidden, selected and marked as one unit, wherever
+// its stamp sits.
+func TestQueryAppliesTierToWholeSpan(t *testing.T) {
+	const keep = "- **Keep** — kept <!-- 2026-01-01 -->\n"
+	const keepMarked = "- **Keep** — kept (provisional) <!-- 2026-01-01 -->\n"
+	for _, tc := range []struct{ name, bullet, marked string }{
+		{
+			"stamp on first line",
+			"- **Wrapped** — first <!-- 2026-01-01 -->\n  second\n\tthird\n",
+			"- **Wrapped** — first (provisional) <!-- 2026-01-01 -->\n  second\n\tthird\n",
+		},
+		{
+			"stamp on last line",
+			"- **Wrapped** — first\n  second\n  third <!-- 2026-01-01 sha:abc1234 -->\n",
+			"- **Wrapped** — first\n  second\n  third (provisional) <!-- 2026-01-01 sha:abc1234 -->\n",
+		},
+		{
+			"stamp alone on last line",
+			"- **Wrapped** —\n  body\n  <!-- 2026-01-01 -->\n",
+			"- **Wrapped** —\n  body\n  (provisional) <!-- 2026-01-01 -->\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := lockedStore(t)
+			p, err := s.KnowledgePath(Umbrella)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte("## Arch\n"+tc.bullet+keep), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			query := func(o QueryOpts, want string) {
+				t.Helper()
+				out, _, err := s.Query(Umbrella, []string{"Arch"}, o)
+				if err != nil || out != want {
+					t.Errorf("Query(%+v) = %q, err=%v; want %q", o, out, err, want)
+				}
+			}
+			query(QueryOpts{}, head+tc.marked+keepMarked)
+			query(QueryOpts{Tier: Provisional}, head+tc.marked+keepMarked)
+			if _, err := s.TierSet(Umbrella, "Arch", "Wrapped", Deprecated); err != nil {
+				t.Fatal(err)
+			}
+			query(QueryOpts{}, head+keepMarked)
+			query(QueryOpts{Tier: Deprecated}, head)
+			query(QueryOpts{Tier: Deprecated, IncludeDeprecated: true}, head+tc.bullet)
+		})
+	}
+}
+
+// A bullet with no final stamp on its first or last line is not dated, so no
+// tier filter touches it.
+func TestQueryPrintsUndatedWrappedBulletUnchanged(t *testing.T) {
+	s := lockedStore(t)
+	p, err := s.KnowledgePath(Umbrella)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const body = "- **Loose** — first\n  second\n\nprose\n"
+	if err := os.WriteFile(p, []byte("## Arch\n"+body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := s.Query(Umbrella, []string{"Arch"}, QueryOpts{Tier: Confirmed})
+	if err != nil || out != head+body {
+		t.Fatalf("Query = %q, err=%v; want %q", out, err, head+body)
+	}
+}
+
+// A stamp broken across lines is no final stamp: the bullet stays undated.
+func TestQueryLeavesSplitStampUndated(t *testing.T) {
+	for _, body := range []string{
+		"- **Split** — first <!--\n  2026-01-01 -->\n",
+		"- **Split** — first\n  <!-- 2026-01-01\n  -->\n",
+	} {
+		s := lockedStore(t)
+		p, err := s.KnowledgePath(Umbrella)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("## Arch\n"+body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := s.Query(Umbrella, []string{"Arch"}, QueryOpts{})
+		if err != nil || out != head+body {
+			t.Errorf("Query = %q, err=%v; want %q", out, err, head+body)
+		}
+	}
+}

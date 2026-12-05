@@ -21,11 +21,11 @@ func TestParseBlameDates(t *testing.T) {
 	porcelain := a + " 1 1 1\nauthor x\ncommitter-time 1577923200\ncommitter-tz +0000\nsummary s\nfilename f\n\tone\n" +
 		a + " 2 2\n\ttwo\n" +
 		b + " 3 4 1\ncommitter-time 1577926800\ncommitter-tz +0200\nfilename f\n\tfour\n"
-	got := ParseBlameDates(porcelain)
+	got := parseBlameDates(porcelain)
 	// 1577923200 = 2020-01-02 00:00 UTC; 1577926800 = 01:00 UTC = 03:00 at +0200.
 	want := []time.Time{day(2020, 1, 2), day(2020, 1, 2), {}, day(2020, 1, 2)}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ParseBlameDates = %v, want %v", got, want)
+		t.Errorf("parseBlameDates = %v, want %v", got, want)
 	}
 }
 
@@ -33,7 +33,7 @@ func TestParseBlameDatesZoneShiftsTheDay(t *testing.T) {
 	a := strings.Repeat("a", 40)
 	// 2020-01-01 23:30 UTC is 2020-01-02 in +0100 and 2020-01-01 in -0500.
 	for zone, want := range map[string]time.Time{"+0100": day(2020, 1, 2), "-0500": day(2020, 1, 1), "bogus": day(2020, 1, 1)} {
-		got := ParseBlameDates(a + " 1 1 1\ncommitter-time 1577921400\ncommitter-tz " + zone + "\n\tx\n")
+		got := parseBlameDates(a + " 1 1 1\ncommitter-time 1577921400\ncommitter-tz " + zone + "\n\tx\n")
 		if !reflect.DeepEqual(got, []time.Time{want}) {
 			t.Errorf("zone %s: %v, want %v", zone, got, want)
 		}

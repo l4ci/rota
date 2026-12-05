@@ -13,7 +13,7 @@
 # the root package (embed.go), so it runs ".". Every other path-to-check rule is a
 # row of FAST_PATH_MAP below, the one glob-to-check table (#3956): `infra` (bash -n
 # on the shell files, a parse of the python ones, the Python harness tests), `docs`
-# (validate-skills and doclint, which also run the doclint-only scripts) or
+# (doclint, which runs validate-skills and the doclint-only scripts) or
 # `section:<file>` (a smoke section). Each lint section declares its own trigger
 # paths in a `# lint-trigger:` line (#3771); fast.sh reads those tags, not the table.
 # A non-test .go file (or embed asset) in a package also runs every package that
@@ -258,8 +258,6 @@ if [ "$frozen" = 1 ]; then
 fi
 
 if [ "$docs" = 1 ]; then
-  echo "fast: validate-skills"
-  python3 test/validate-skills.py
   echo "fast: doclint"
   bash test/doclint.sh
 fi

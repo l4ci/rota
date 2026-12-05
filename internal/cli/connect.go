@@ -33,11 +33,7 @@ func (c *Ctx) connectEnv() (string, *connections.Secrets, error) {
 }
 
 func (d *Deps) connectEnv() (string, *connections.Secrets, error) {
-	dir, sec, err := connections.Machine(d.projectsEnv(), d.Keychain)
-	if err != nil {
-		return "", nil, &Error{Exit: ExitInternal, Message: err.Error()}
-	}
-	return dir, sec, nil
+	return connections.Machine(d.projectsEnv(), d.Keychain)
 }
 
 // doctorConnection checks the connection a project names, for `rota doctor`.
@@ -80,7 +76,7 @@ func connectAddVerb(fs *flag.FlagSet) RunFunc {
 		}
 		raw, err := io.ReadAll(c.Stdin)
 		if err != nil {
-			return Result{}, &Error{Exit: ExitInternal, Message: "reading the token: " + err.Error()}
+			return Result{}, fmt.Errorf("reading the token: %w", err)
 		}
 		secret := strings.TrimSpace(string(raw))
 		if secret == "" {
@@ -100,7 +96,7 @@ func connectAddVerb(fs *flag.FlagSet) RunFunc {
 		}
 		_, ok, err := connections.Get(dir, conn.Name)
 		if err != nil {
-			return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+			return Result{}, err
 		}
 		if ok && !*replace {
 			return Result{}, Refused("%s: %s", connections.ErrExists, conn.Name).WithHint("pass --replace to overwrite it")
@@ -110,7 +106,7 @@ func connectAddVerb(fs *flag.FlagSet) RunFunc {
 		oldSecret, _, _ := sec.Stored(c.Context(), conn.Name)
 		saved, err := sec.Save(c.Context(), conn.Name, secret)
 		if err != nil {
-			return Result{}, &Error{Exit: ExitInternal, Message: "storing the secret: " + err.Error()}
+			return Result{}, fmt.Errorf("storing the secret: %w", err)
 		}
 		if err := connections.Add(dir, conn, *replace); err != nil {
 			var rerr error
@@ -119,14 +115,13 @@ func connectAddVerb(fs *flag.FlagSet) RunFunc {
 			} else {
 				rerr = sec.Delete(c.Context(), conn.Name)
 			}
-			msg := err.Error()
 			if rerr != nil {
-				msg += "; rolling back the secret also failed (" + rerr.Error() + "): check " + conn.Name + " with rota connect list"
+				err = fmt.Errorf("%w; rolling back the secret also failed (%v): check %s with rota connect list", err, rerr, conn.Name)
 			}
 			if errors.Is(err, connections.ErrExists) || errors.Is(err, connections.ErrEnvCollision) {
-				return Result{}, Refused("%s", msg)
+				return Result{}, Refused("%v", err)
 			}
-			return Result{}, &Error{Exit: ExitInternal, Message: msg}
+			return Result{}, err
 		}
 		text := fmt.Sprintf("added\t%s\t%s\tsecret in %s", conn.Name, conn.Kind, saved.Store)
 		if saved.Note != "" {
@@ -147,7 +142,7 @@ func runConnectList(c *Ctx, args []string) (Result, error) {
 	}
 	cs, err := connections.Load(dir)
 	if err != nil {
-		return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+		return Result{}, err
 	}
 	rows := []any{}
 	var lines []string
@@ -176,7 +171,7 @@ func runConnectList(c *Ctx, args []string) (Result, error) {
 	}
 	secretsDir, err := cfgdir.DataDir(c.deps().projectsEnv())
 	if err != nil {
-		return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+		return Result{}, err
 	}
 	secretsFile := connections.SecretsFile(secretsDir)
 	lines = append(lines, "file store: "+secretsFile)
@@ -221,11 +216,11 @@ func runConnectRemove(c *Ctx, args []string) (Result, error) {
 	}
 	gone, err := connections.Remove(dir, args[0])
 	if err != nil {
-		return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+		return Result{}, err
 	}
 	// Clear the secret even for an unknown name: a half-removed connection must not leave one behind.
 	if err := sec.Delete(c.Context(), args[0]); err != nil {
-		return Result{}, &Error{Exit: ExitInternal, Message: "clearing the secret: " + err.Error()}
+		return Result{}, fmt.Errorf("clearing the secret: %w", err)
 	}
 	text := "removed\t" + args[0]
 	if !gone {

@@ -136,7 +136,7 @@ exit codes and repo scope: [verb contract](../contributing/contract/README.md).
 | `rota backlog drift` | open items that commits already mention |
 | `rota backlog backfill` | stamp Since: on open items that lack it |
 | `rota backlog archive [--days <n>]` | move old completed items to ARCHIVE.md |
-| `rota backlog stale --kind <map\|knowledge\|todo> [--days <n>]` | stale map, knowledge or backlog entries; `todo` reads the selected tracker and lists items it could not date under `skippedUndated` (`--json`) |
+| `rota backlog stale --kind <map\|knowledge\|todo> [--days <n>]` | stale map, knowledge or backlog entries; `knowledge` reads one scope's file (`--repo`, else the sub-repo you are in, else the umbrella); `todo` reads the selected tracker and lists items it could not date under `skippedUndated` (`--json`) |
 
 ## `rota summary`
 
@@ -499,7 +499,7 @@ herdr only; a tmux or solo round is skipped. Moves live panes without restarting
 | `rota hook stop` | Stop hook: block above the context threshold until a handoff is written, or while workers run with no watch armed |
 | `rota hook prompt` | UserPromptSubmit hook: one-line round digest and a missing-watch reminder |
 | `rota hook session-start` | SessionStart hook: inject and consume the handoff |
-| `rota hook guard` | PreToolUse hook on `Bash\|Edit\|Write`: recall matching path-scoped knowledge and decisions once per session before Edit/Write; deny destructive git and `gh pr merge` for worker Bash calls (`ROTA_SLOT` set), exit 2 with a one-line reason |
+| `rota hook guard` | PreToolUse hook on `Bash\|Edit\|Write`: recall matching path-scoped knowledge and decisions once per session before Edit/Write; deny destructive git and forge merges for worker Bash calls (`ROTA_SLOT` set), exit 2 with a one-line reason |
 
 `install` and `uninstall` are the ones you run; `stop`, `prompt`, `session-start` and `guard` are what Claude Code calls. Default scope is `project-local` (`.claude/settings.local.json`). `install` exits 4 rather than replace a statusline you already have unless you pass `--wrap-statusline`. `stop`, `prompt` and `session-start` always exit 0; `guard` exits 2 to refuse a worker's command. `install` warns when the guard sits only in `project-local` scope, which worker worktrees do not read. See [the worker guard](../usage/parallel-rounds.md#worker-guard).
 
@@ -541,11 +541,11 @@ Verdicts are `PASS`, `CONCERNS` or `FAIL` (`qa` also takes `INFRA-FAIL`). They l
 
 `rota verdict add --help` prints the complete `--body-file` schema and a copyable JSON example. Save only the bare JSON object to the body file, without Markdown fences. Optional line numbers must be positive integers; omit them when unknown. The body verdict, when present, must match `--verdict`.
 
-The submitted verdict is preserved even when findings are present. A `review-quality` record also stores the worse of its verdict and the latest `review-spec` verdict at the same commit as `combined`. When that changes the displayed verdict, text output explains the combination; JSON output includes `combinedWhy` alongside `verdict` and `combined`.
+The submitted verdict is preserved even when findings are present. A `review-spec` or `review-quality` record also stores the worse of its verdict and the latest verdict of the other of the two at the same commit as `combined`, so recording order does not matter. When that changes the displayed verdict, text output explains the combination; JSON output includes `combinedWhy` alongside `verdict` and `combined`.
 
 A reviewer block (`review-spec`, `review-quality`, a lens, `second-opinion`) that does not parse, or names another verdict than `--verdict`, exits 2 naming the field; resend the error to the same reviewer session once. The verb counts rejected blocks per branch and kind in `.rota/review/reask.json`, and a second one exits 4 (record nothing, tell the orchestrator); the refusal resets the count for the next dispatched reviewer. `qa`, `behaviour` and `review-cross` are never counted and stay at exit 2.
 
-If `.rota/verdicts.json` does not parse, `verdict add` exits 4 with a repair hint instead of overwriting the file: fix or delete the file, then record the verdict again. `rota worker gate` and `ship` refuse with exit 4 too, because an unreadable store would hide a failing verdict. Other read verbs treat an unparseable store as empty. A missing file is empty everywhere.
+If `.rota/verdicts.json` does not parse, `verdict add` exits 4 with a repair hint instead of overwriting the file: fix or delete the file, then record the verdict again. `rota worker gate` and `ship` refuse with exit 4 too, because an unreadable store would hide a failing verdict. So do the verbs that decide on a fix count (`debug counter init`, `debug counter record-attempt`, `debug reset`, `debug work-fix reset`), because the Iron Law could not halt on an empty read. Other read verbs treat an unparseable store as empty. A missing file is empty everywhere.
 
 ## `rota tracker`
 
@@ -648,7 +648,7 @@ A gated verb refuses with exit 4 (`blockedBy: "manual gate"`) at every autonomy 
 | `rota connect remove <name>` | drop the connection and clear its secret from every store |
 | `rota setup [--force] [--yes] [--set <key>=<value>]... [--save-global] \| --list` | `rota init` plus the main config choices, asked on a terminal; `--yes` takes the value read from the project (go.mod, CI files, the origin host, harnesses on PATH) where there is one, else the default; `--list` prints the questions with each suggestion and its evidence; on a terminal it ends by offering to save the answers (all on first use, else those that differ) as the global defaults, and `--save-global` does that without asking; refuses in your home directory like `rota init`, `--force` overrides; the first question is `round.role`: `support` (in a clone where main ran `rota round support enable`) asks only the machine-local questions, writes them to `.rota/config.local.json` and ends with the doctor's first failing check |
 | `rota init check` | is `.rota/` initialized (exit 1 when not) |
-| `rota init umbrella (--repos <csv> \| --all \| --list)` | register sub-repos and make this directory an umbrella |
+| `rota init umbrella (--repos <csv> \| --all \| --list) [--force]` | register sub-repos and make this directory an umbrella, then finish like `rota init`; refuses in your home directory, `--force` overrides |
 
 ## Keeping this page current
 

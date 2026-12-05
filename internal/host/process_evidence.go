@@ -77,27 +77,6 @@ func (ev processEvidence) refresh(d Deps) processEvidence {
 	return ev.retain(d, observed)
 }
 
-func (ev processEvidence) pids() []int {
-	out := make([]int, 0, len(ev))
-	for _, p := range ev {
-		out = append(out, p.PID)
-	}
-	return out
-}
-
-func (ev processEvidence) aliveDeps(d Deps) Deps {
-	probe := d
-	probe.Alive = func(pid int) bool {
-		for _, p := range ev {
-			if p.PID == pid && p.survives(d) {
-				return true
-			}
-		}
-		return false
-	}
-	return probe
-}
-
 // unknownProcesses preserves legacy Orca's conservative blocker semantics,
 // without assigning the bare numbers a current process's identity.
 func unknownProcesses(pids []int) processEvidence {

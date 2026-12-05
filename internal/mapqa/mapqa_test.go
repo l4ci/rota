@@ -166,6 +166,38 @@ func TestStatsUnparseableTouchedFallsBackToGitDate(t *testing.T) {
 	}
 }
 
+// The QA index lists the files Query can name, in name order, and prints the
+// placeholder when there is none.
+func TestQAIndexBlockFiltersAndOrdersByName(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".rota/qa/.md", "---\nsummary: s\n---\n")
+	write(t, root, ".rota/qa/...md", "dots\n")
+	listed := func() []string {
+		t.Helper()
+		block, err := QAIndexBlock(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, line := range strings.Split(block, "\n") {
+			if strings.HasPrefix(line, "- ") {
+				out = append(out, line)
+			}
+		}
+		return out
+	}
+	want := []string{"- _(no QA strategy yet — run `/rota-qa first-run` to scaffold)_"}
+	if got := listed(); !reflect.DeepEqual(got, want) {
+		t.Errorf("no listable file: bullets = %q, want %q", got, want)
+	}
+	write(t, root, ".rota/qa/a-b.md", "---\nsurface: web\n---\n")
+	write(t, root, ".rota/qa/a.md", "---\nsummary: Run it\n---\n")
+	want = []string{"- **a** (?) — Run it", "- **a-b** (web) — (no summary)"}
+	if got := listed(); !reflect.DeepEqual(got, want) {
+		t.Errorf("bullets = %q, want %q", got, want)
+	}
+}
+
 func TestSoftCap(t *testing.T) {
 	tests := []struct {
 		name string

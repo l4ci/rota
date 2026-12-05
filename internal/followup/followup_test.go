@@ -1,11 +1,14 @@
 package followup
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/backlog/trackertest"
@@ -189,5 +192,142 @@ func TestFileFollowUpsConcurrent(t *testing.T) {
 		if !strings.Contains(text, "### "+n) {
 			t.Errorf("item lacks %s:\n%s", n, text)
 		}
+	}
+}
+
+// fileFollowUpRoot is a project with an empty file backlog.
+func fileFollowUpRoot(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".rota"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for f, c := range map[string]string{"BACKLOG.md": "# TODO\n\n## Tasks\n\n## Completed\n", "counters.json": "{}\n"} {
+		if err := os.WriteFile(filepath.Join(dir, ".rota", f), []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// commentingBackend posts a comment during a detail rewrite, as a
+// concurrent worker would.
+type commentingBackend struct {
+	*backlog.File
+	done chan error
+}
+
+func (c commentingBackend) UpdateDetail(ref string, fn func(string) (string, error)) error {
+	return c.File.UpdateDetail(ref, func(old string) (string, error) {
+		go func() {
+			_, err := c.File.AddComment(ref, "finding", "from the worker")
+			c.done <- err
+		}()
+		select { // time for an unlocked comment to land and be overwritten
+		case err := <-c.done:
+			c.done <- err
+		case <-time.After(300 * time.Millisecond):
+		}
+		return fn(old)
+	})
+}
+
+// A comment written during a follow-up append survives it, and so does the append.
+func TestFileFollowUpsKeepsAConcurrentComment(t *testing.T) {
+	dir := fileFollowUpRoot(t)
+	file := &backlog.File{Root: dir}
+	id, _, err := FileFollowUps(file, dir, minors("one"), "#77", "review-quality", "FAIL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	be := commentingBackend{File: file, done: make(chan error, 1)}
+	if _, added, err := FileFollowUps(be, dir, minors("two"), "#77", "review-quality", "FAIL"); err != nil || added != 1 {
+		t.Fatalf("append: %d %v", added, err)
+	}
+	if err := <-be.done; err != nil {
+		t.Fatal(err)
+	}
+	text, _, _ := file.Detail(id)
+	for _, want := range []string{"### two", "from the worker"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("item lacks %q:\n%s", want, text)
+		}
+	}
+}
+
+// vanishingBackend loses the item between the listing and the append.
+type vanishingBackend struct {
+	*backlog.Issues
+	tr *trackertest.Fake
+}
+
+func (v vanishingBackend) Detail(ref string) (string, bool, error) {
+	text, ok, err := v.Issues.Detail(ref)
+	v.tr.Issues = nil
+	return text, ok, err
+}
+
+// Only a missing detail file reads as a missing Acceptance section; any other
+// not-found keeps its own message.
+func TestFileFollowUpsAppendNotFound(t *testing.T) {
+	t.Run("item gone from the tracker", func(t *testing.T) {
+		be, tr := followUpIssues()
+		root := t.TempDir()
+		if _, _, err := FileFollowUps(be, root, minors("one"), "#77", "review-quality", "FAIL"); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := FileFollowUps(vanishingBackend{be, tr}, root, minors("two"), "#77", "review-quality", "FAIL")
+		if !errors.Is(err, backlog.ErrNotFound) || strings.Contains(err.Error(), "## Acceptance") {
+			t.Errorf("err = %v, want the tracker's not-found", err)
+		}
+	})
+	t.Run("no detail file", func(t *testing.T) {
+		dir := fileFollowUpRoot(t)
+		be := &backlog.File{Root: dir}
+		id, _, err := FileFollowUps(be, dir, minors("one"), "#77", "review-quality", "FAIL")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(backlog.DetailPath(dir, id)); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = FileFollowUps(be, dir, minors("two"), "#77", "review-quality", "FAIL")
+		if err == nil || !strings.Contains(err.Error(), "## Acceptance") {
+			t.Errorf("err = %v, want the no-section error", err)
+		}
+	})
+}
+
+// unreadableBackend fails every detail read, as a tracker outage would.
+type unreadableBackend struct {
+	*backlog.Issues
+	err error
+}
+
+func (u unreadableBackend) Detail(string) (string, bool, error) { return "", false, u.err }
+
+// A follow-up item that cannot be read fails the filing: a partial dedup set
+// would file its findings a second time.
+func TestFileFollowUpsDedupReadError(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("closed=%v", closed), func(t *testing.T) {
+			be, tr := followUpIssues()
+			root := t.TempDir()
+			if _, _, err := FileFollowUps(be, root, minors("one"), "#77", "review-quality", "FAIL"); err != nil {
+				t.Fatal(err)
+			}
+			if closed {
+				tr.Issues[0].State = "closed"
+			}
+			before := tr.Issues[0].Body
+			boom := errors.New("read boom")
+			id, added, err := FileFollowUps(unreadableBackend{be, boom}, root, minors("one", "two"), "#77", "review-quality", "FAIL")
+			if !errors.Is(err, boom) || id != "" || added != 0 {
+				t.Errorf("got %q %d %v, want no id, 0 added and the read error", id, added, err)
+			}
+			if len(tr.Issues) != 1 || tr.Issues[0].Body != before {
+				t.Errorf("tracker changed: %d issues, body:\n%s", len(tr.Issues), tr.Issues[0].Body)
+			}
+		})
 	}
 }

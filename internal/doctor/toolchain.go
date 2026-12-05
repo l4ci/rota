@@ -67,10 +67,9 @@ func (d *runner) roundHost() host.Kind { return d.in.RoundHost }
 func (d *runner) host() Check {
 	if diagnose := host.CapabilitiesForKind(d.roundHost()).Diagnose; diagnose != nil {
 		h := diagnose(host.Probe{
-			Getenv:         d.in.Getenv,
-			Dial:           d.in.Dial,
-			Look:           d.in.Look,
-			SupportedHerdr: d.in.SupportedHerdr,
+			Getenv: d.in.Getenv,
+			Dial:   d.in.Dial,
+			Look:   d.in.Look,
 			Exec: func(ctx context.Context, c proc.Cmd) (host.Result, error) {
 				c.Dir, c.Timeout = d.in.Dir, CallTimeout
 				return d.in.Exec(ctx, c)

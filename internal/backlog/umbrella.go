@@ -623,8 +623,8 @@ var (
 	_ ItemTracker = (*Umbrella)(nil)
 )
 
-// SetDetail rewrites the item's body on its sub-repo's tracker.
-func (u *Umbrella) SetDetail(ref, text string) error {
-	_, err := viaOwner(u, ref, func(s *Issues, plain string) (struct{}, error) { return struct{}{}, s.SetDetail(plain, text) })
+// UpdateDetail rewrites the item's body on its sub-repo's tracker.
+func (u *Umbrella) UpdateDetail(ref string, fn func(old string) (string, error)) error {
+	_, err := viaOwner(u, ref, func(s *Issues, plain string) (struct{}, error) { return struct{}{}, s.UpdateDetail(plain, fn) })
 	return err
 }

@@ -431,7 +431,7 @@ func (h *coreHost) spawnLocked(ctx context.Context, c *coreConn, parent coreTerm
 			}
 			// A blocked session that shows only a known startup notice is
 			// waiting for its prompt, not for an answer.
-			if blocked && !IsStartupNotice(r.Text) {
+			if blocked && !isStartupNotice(r.Text) {
 				e = ErrDialogOpen
 			} else if e = h.guard(ctx, v, t, r.Text); e == nil {
 				if e = h.remember(v, t); e != nil {

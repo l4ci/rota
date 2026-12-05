@@ -183,12 +183,12 @@ func roundStart(fs *flag.FlagSet) RunFunc {
 		ctx := c.Context()
 		cfg := c.projectConfig(root)
 		env := roundEnv(c, ctx, root)
-		// Warn about drift since the last baseline, then take a fresh one: the
-		// round's own changes are what the next status should compare against.
+		// Warn about drift since the last baseline, then read a fresh one before
+		// Start: the round's own changes are what the next status should compare
+		// against. It is saved only if the round starts, so a refusal keeps the
+		// drift reported.
 		warnRepoConfigDrift(c, ctx, root)
-		if err := repoconfig.Record(ctx, c.deps().Git, root); err != nil {
-			c.Warn("repo config baseline not recorded: %v", err)
-		}
+		saveBaseline, baselineErr := repoconfig.Snapshot(ctx, c.deps().Git, root)
 		st, err := env.Start(ctx, root, round.StartOpts{
 			Scope: sc, Items: pystr.SplitCSV(*items), Slots: *slots, Base: *base,
 			Settings: set, DefaultNum: set.Slots, Dispatch: config.Dispatch(cfg),
@@ -208,6 +208,12 @@ func roundStart(fs *flag.FlagSet) RunFunc {
 			}
 			return Result{}, err
 		}
+		if baselineErr == nil {
+			baselineErr = saveBaseline()
+		}
+		if baselineErr != nil {
+			c.Warn("repo config baseline not recorded: %v", baselineErr)
+		}
 		// Start has just recorded the round's host (C8): rebuild the env so the
 		// drift count asks that host, not the guess made before it existed.
 		env = roundEnv(c, ctx, root)
@@ -221,8 +227,8 @@ func roundStart(fs *flag.FlagSet) RunFunc {
 			return backlogFail(err)
 		}
 		drift := 0
-		if b, ok := round.BoardOf(be); ok && be.Capabilities().ClaimWrites {
-			env.Board = b
+		if be.Capabilities().ClaimWrites {
+			env.Board = be
 		}
 		if rep, err := env.Status(ctx, root); err != nil {
 			c.Warn("drift count skipped: %v", err)

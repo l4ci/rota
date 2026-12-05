@@ -400,8 +400,17 @@ raise SystemExit(int(os.environ.get("FAIL_EXIT", "1")) if failed else 0)
                 self.assertEqual(max(c["n"] for c in calls if c["name"] == check), 2)
                 self.assertNotIn("FLAKY", result.stdout)
 
+    def test_gate_runs_the_validator_only_through_doclint(self):
+        # doclint's first check runs the validator; a standalone launch (the
+        # stub in setUp records it) would run it a second time (#4736).
+        result, calls = self.run_gate("")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        names = [c["name"] for c in calls]
+        self.assertEqual(names.count("doclint"), 1, names)
+        self.assertEqual(names.count("validate"), 0, names)
+
     def test_deterministic_checks_are_never_retried(self):
-        for check in ("gofmt", "vet", "doclint", "pytests", "grepgate", "validate"):
+        for check in ("gofmt", "vet", "doclint", "pytests", "grepgate"):
             with self.subTest(check=check):
                 for path in self.control.glob("*.count"):
                     path.unlink()

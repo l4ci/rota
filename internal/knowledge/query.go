@@ -1,7 +1,6 @@
 package knowledge
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/l4ci/rota/internal/bulletfmt"
@@ -156,11 +155,13 @@ type querySource struct {
 
 func renderQuery(topics []queryTopic, o QueryOpts) (string, error) {
 	filter := func(body, name string, tiers *Sidecar) ([]string, error) {
+		lines := pystr.Splitlines(body)
 		var out []string
-		for _, line := range pystr.Splitlines(body) {
-			title, text, stamp, ok := parseBullet(strings.TrimRight(line, " \t\r\f\v"))
+		done := 0 // lines already decided
+		for _, sp := range bulletfmt.Spans(lines) {
+			bullet := lines[sp.Start:sp.End]
+			title, stampAt, ok := datedSpan(bullet)
 			if !ok {
-				out = append(out, line)
 				continue
 			}
 			tier := ""
@@ -171,18 +172,21 @@ func renderQuery(topics []queryTopic, o QueryOpts) (string, error) {
 				}
 				tier = e.Tier
 			}
+			out = append(out, lines[done:sp.Start]...)
+			done = sp.End
 			if o.Tier != "" && tier != o.Tier {
 				continue
 			}
 			if tier == Deprecated && !o.IncludeDeprecated {
 				continue
 			}
+			from := len(out)
+			out = append(out, bullet...)
 			if tier == Provisional {
-				line = fmt.Sprintf("- **%s** — %s (provisional)%s", title, text, stamp)
+				out[from+stampAt] = markProvisional(bullet[stampAt])
 			}
-			out = append(out, line)
 		}
-		return out, nil
+		return append(out, lines[done:]...), nil
 	}
 
 	var b strings.Builder

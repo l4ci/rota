@@ -114,9 +114,11 @@ rota knowledge split --external --topic Godot --plan plan.json
 
 It checks the whole plan first (an unknown title, a title in two subtopics, an empty or duplicate subtopic name, or a topic that is itself a subtopic is refused and nothing is written), then writes everything in one commit, `knowledge: split Godot into 2 subtopics`, and lands it by the repo's policy:
 
-- `topics/godot.md` becomes `topics/godot/README.md` (title, any intro prose, the sub-index, then the bullets the plan did not list) plus `topics/godot/networking.md` and `topics/godot/core.md`. The root `README.md` line keeps its hook and points at the folder.
+- `topics/godot.md` becomes `topics/godot/README.md` (title, any intro text, the sub-index, the bullets the plan did not list, then any text that followed the first bullet) plus `topics/godot/networking.md` and `topics/godot/core.md`. The root `README.md` line keeps its hook and points at the folder.
 - Bullets move byte for byte: wrapped bullets keep their continuation lines and every stamp stays. The verb refuses to write if one bullet line would be lost.
+- Other text is kept as written, with its blank lines. Text before the first bullet stays above the bullets. Text after the first bullet, including text that sat between two bullets (a `##` heading, say), moves below the bullets that stay in that file, each run as its own paragraph. A bullet-shaped line (`- …` at the start of a line) counts as a bullet even inside a fenced block. The verb also refuses to write if a paragraph would be lost or merged.
 - The same plan again changes nothing (`changed: false`). On a topic that is already split, a plan adds subtopics or moves more README bullets into one.
+- A split topic is one family for titles: `add` into the parent or any subtopic (existing or new) writes nothing and reports `unchanged` when the README, a subtopic or a stray flat file already holds that title (case-insensitive). The same title in another topic is accepted.
 - After a split, `add --topic "Godot: Networking"` writes into a subtopic, and `add --topic "Godot: Lobby"` creates one. `add --topic Godot` lands in the README below the sub-index. Subtopics nest one level: `A: B: C` is refused, and so is `add --topic "Shell: Zsh"` while Shell is still flat (split it first).
 - `amend`, `replace`, `rm` and `migrate external-knowledge` reach subtopics the same way.
 

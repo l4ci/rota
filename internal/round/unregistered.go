@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/marker"
+	"github.com/l4ci/rota/internal/pathglob"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
@@ -44,10 +45,10 @@ func (e Env) findUnregisteredBranches(ctx context.Context, root string, rep *Rep
 		if support != "" && strings.HasPrefix(name, support) {
 			continue
 		}
-		// Branch globs deliberately use path.Match: `*` matches one branch
-		// segment, and does not cross `/`. pathglob.Valid checks the configured
-		// syntax without changing this branch-name matching rule.
-		if ok, _ := path.Match(e.Round.AdoptPattern, name); !ok {
+		// The same rule pathglob.Valid checks the setting by: `*` matches one
+		// branch segment and does not cross `/`; `**` and a trailing `/` span
+		// any number of them.
+		if !pathglob.Match(e.Round.AdoptPattern, name) {
 			continue
 		}
 		seen[name] = true
@@ -188,7 +189,7 @@ func (e Env) findSupportBounced(ctx context.Context, rep *Report, reg worker.Reg
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("bounce on %s not checked: %v", q.PR, err))
 			continue
 		}
-		if !strings.EqualFold(info.State, "OPEN") || info.HeadSHA == "" || !(strings.HasPrefix(info.HeadSHA, head) || strings.HasPrefix(head, info.HeadSHA)) {
+		if !strings.EqualFold(info.State, "OPEN") || info.HeadSHA == "" || !strutil.SameSHA(info.HeadSHA, head) {
 			continue
 		}
 		rep.add(Finding{Kind: Bounced, Issue: q.Issue, pr: q.PR, branch: q.Branch,

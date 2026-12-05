@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
 	"go/ast"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/config"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/shlex"
 )
 
@@ -60,15 +62,16 @@ func (e Env) checkVacuous(ctx context.Context, root, before, after string, c vac
 	if !c.enabled {
 		return vacuousResult{}, nil
 	}
-	diff, code := e.runGit(ctx, root, "diff", "--name-only", "--no-renames", "-z", before, after)
-	if code != 0 {
-		return vacuousResult{}, fmt.Errorf("could not diff the vacuous-test merge: %s", diff)
+	changed, err := git.DiffFiles(ctx, e.Git, root, before+".."+after)
+	if err != nil {
+		var exit *git.ExitError
+		if errors.As(err, &exit) {
+			return vacuousResult{}, fmt.Errorf("could not diff the vacuous-test merge: %w: %s", err, strings.TrimSpace(exit.Stderr))
+		}
+		return vacuousResult{}, fmt.Errorf("could not diff the vacuous-test merge: %w", err)
 	}
 	var tests, production []string
-	for _, file := range strings.Split(diff, "\x00") {
-		if file == "" {
-			continue
-		}
+	for _, file := range changed {
 		if strings.HasPrefix(file, "docs/") || strings.HasPrefix(file, "skills/") || strings.HasSuffix(file, ".md") {
 			production = append(production, file)
 			continue

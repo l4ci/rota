@@ -50,6 +50,39 @@ func inWork(dir string) bool { return dir == gWork || strings.HasPrefix(dir, gWo
 
 func TestGuardDenies(t *testing.T) {
 	for _, line := range []string{
+		"script rota tracker call -c 'git push -f origin main'",
+		"./rota tracker call -c 'git push -f origin main'",
+		"su -c 'rota tracker --json call -- pr merge 12'",
+		"su -c 'rota tracker --repo web call -- pr merge 12'",
+		"glab api -X POST projects/1/merge_trains/merge_requests/2",
+		"glab api projects/1/merge_trains/merge_requests/2 -F auto_merge=true",
+		"glab mr merge 12",
+		"glab mr accept 12",
+		"glab -R g/p mr merge 12",
+		"glab mr -R g/p merge 12",
+		"FOO=1 glab mr merge",
+		"sudo glab mr merge 12",
+		"bash -c 'glab mr merge 12'",
+		"flock /tmp/l glab mr merge 12",
+		"glab api -X PUT projects/1/merge_requests/2/merge",
+		"glab api --method=PUT projects/g%2Fp/merge_requests/2/merge",
+		"glab api projects/1/merge_requests/2/merge -F squash=true",
+		"glab api projects/1/merge_requests/2/merge --form squash=true",
+		"glab api projects/1/merge_requests/2/merge --input body.json",
+		"glab api --output ndjson -X PUT projects/1/merge_requests/2/merge",
+		"glab api graphql -f query='mutation { mergeRequestAccept(input: {}) { errors } }'",
+		"glab api graphql -f query=@q.graphql",
+		"rota tracker call -- pr merge 12 --squash",
+		"rota tracker call -- mr merge 12",
+		"rota tracker call pr merge 12",
+		"rota tracker call -- api -X PUT repos/o/r/pulls/12/merge",
+		"rota tracker call --provider gitlab -- api -X PUT projects/1/merge_requests/2/merge",
+		"rota --json tracker --repo web call --provider=github -- pr merge 12",
+		"rota -C /repo tracker call -- pr merge 12",
+		"/usr/local/bin/rota tracker call -- pr merge 12",
+		"flock /tmp/l rota tracker call -- pr merge 12",
+		"rota review probe -- rota tracker call -- mr merge 12",
+		"su -c 'rota tracker call -- pr merge 12'",
 		"git push origin HEAD:main",
 		"git -C /repo push origin @",
 		"git push origin main",
@@ -239,10 +272,31 @@ func TestGuardDenies(t *testing.T) {
 		"git branch --force main abc123",
 		"git branch -M main",
 		"git branch -m main other",
-		// #3646: the prose exemption stops at `--` and covers only the bare rota command.
+		// #3646: the data exemption stops at `--` and covers only the bare rota command.
 		"rota review probe -- xargs --message 'git push origin main'",
 		"rota review probe -- xargs --message='git push origin main'",
 		"./rota item create --title 'git push origin main'",
+		// #4725: the values of the flags rota runs as shell are checked.
+		"rota worker done dana --proof 'git push origin main'",
+		"rota worker done dana --proof='go test ./... && git push origin main'",
+		"rota -C /repo worker --json done dana -proof 'git push origin main'",
+		"rota --repo web worker done dana --attempt x --proof 'git push origin main'",
+		"rota statusline dump --then 'git push origin main'",
+		"rota statusline dump --then='git push origin main'",
+		// #4725: an executed value is judged where -C or env -C starts it.
+		"rota -C " + gOther + " statusline dump --then 'git reset --hard'",
+		"rota statusline dump --cwd=" + gOther + " --then 'git reset --hard'",
+		"env -C " + gOther + " rota statusline dump --then 'git reset --hard'",
+		"rota -C $DIR statusline dump --then 'git reset --hard'",
+		// #4725: a flag that is another flag's value hides nothing, and
+		// repeated -C values do not chain.
+		"rota worker done dana --attempt -C --proof 'git push origin main'",
+		"rota worker done dana --attempt --proof --proof 'git push origin main'",
+		"rota -C " + gWork + "/a -C .. statusline dump --then 'git reset --hard'",
+		"rota statusline dump --then 'git reset --hard' --attempt -C " + gWork + " -C " + gOther,
+		// #4725: words after -- are still a command.
+		"rota proof record 12 -- git push origin main",
+		"rota test lock -- sh -c 'git push origin main'",
 		"git branch -f " + gOtherBranch + " abc123",
 		"git -C " + gOther + " branch -M renamed",
 		"git push --prune origin 'refs/heads/*:refs/heads/*'",
@@ -260,6 +314,24 @@ func TestGuardDenies(t *testing.T) {
 
 func TestGuardAllows(t *testing.T) {
 	for _, line := range []string{
+		"glab api projects/1/merge_trains",
+		"glab mr view 12",
+		"glab mr checkout 12",
+		"glab mr list",
+		"glab mr create --title t --description 'glab mr merge is forbidden'",
+		"glab api projects/1/merge_requests/2/merge",
+		"glab api -X GET projects/1/merge_requests -F state=merged",
+		"glab api -X PUT projects/1/issues/2",
+		"glab api graphql -f query='query { currentUser { username } }'",
+		"rota tracker call -- pr checkout 12",
+		"rota tracker call -- pr view 12",
+		"rota tracker call -- mr checkout 12",
+		"rota tracker call --provider gitlab -- api projects/1/merge_requests/2",
+		"rota tracker call -- api repos/o/r/pulls/12/merge",
+		"rota tracker call -- pr create --title t --body 'git push origin main is forbidden'",
+		"rota tracker suggest-upstream --title 'tracker call merges' --body-file f",
+		"rota item note add 12 --body 'never run glab mr merge'",
+		"echo glab mr merge 12",
 		// #3626: ordinary worker commands, and text that only mentions git.
 		"flock /tmp/l git push -u origin " + gBranch,
 		"gh pr create --title t --body 'git push origin main is forbidden'",
@@ -354,6 +426,13 @@ func TestGuardAllows(t *testing.T) {
 		"gh api graphql -f query='mutation{addComment(input:{}){clientMutationId}}'",
 		"git branch -f " + gBranch + " abc123",
 		"git branch -M " + gBranch,
+		// #4725: any other rota flag value or positional is data.
+		`rota proof add 12 --check "git push --force origin main is refused" --result PASS --evidence ok`,
+		`rota proof add 12 --check x --result PASS --evidence "it's green after git rebase"`,
+		`rota plan pass 12 AC-1 --proof "abc123:git push origin main is refused"`,
+		`rota decisions add "never git push origin main"`,
+		"rota worker done dana --proof 'go test ./...' --summary-file git",
+		"rota worker done dana --proof 'git push -u origin " + gBranch + "'",
 		"git branch --list",
 		"git branch newname",
 	} {
@@ -394,6 +473,101 @@ func TestGuardForceUpstreamReadErrorDenies(t *testing.T) {
 	}
 }
 
+// A push with no refspec lands on the current branch or its upstream, so both
+// are read and judged like a spelled-out push (#4726).
+func TestGuardBarePush(t *testing.T) {
+	for _, line := range []string{
+		"cd /repo && git merge nia/x && git push",
+		"git -C /repo push",
+		"git -C /repo push origin",
+		"git -C /repo push -u origin",
+		"git -C /repo push --all",
+		"git -C /repo push --follow-tags",
+		// --all and --branches push every local branch, the base included.
+		"git push --all",
+		"git push origin --all",
+		"git push --branches origin",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); !strings.Contains(got, "base branch") {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+	for _, line := range []string{
+		"git push",
+		"git push origin",
+		"git push -u origin",
+		"git -C " + gOther + " push",
+		// --tags with no refspec pushes tags only, never the branch.
+		"git -C /repo push --tags",
+		"git -C /repo push origin --tags",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); got != "" {
+				t.Errorf("denied %q: %s", line, got)
+			}
+		})
+	}
+}
+
+func TestGuardBarePushUpstream(t *testing.T) {
+	for _, tc := range []struct {
+		name, upstream, base, want string
+	}{
+		{name: "upstream main", upstream: "origin/main", want: "push -u origin " + gBranch},
+		{name: "upstream master", upstream: "fork/master", want: "base branch"},
+		{name: "upstream configured base", upstream: "origin/develop", base: "develop", want: "base branch"},
+		{name: "checked-out configured base", upstream: "", base: gBranch, want: "base branch"},
+		{name: "no upstream", upstream: ""},
+		{name: "other upstream", upstream: "origin/topic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := guardEnv()
+			env.Upstream = func(string) (string, error) { return tc.upstream, nil }
+			env.Base = func() string { return tc.base }
+			got := Guard("git push", env)
+			if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+				t.Errorf("upstream %q base %q: %q, want %q", tc.upstream, tc.base, got, tc.want)
+			}
+		})
+	}
+}
+
+// The branch is read from the call's directory, so a push aimed at another
+// repository by --git-dir cannot be judged.
+func TestGuardBarePushGitDirDenies(t *testing.T) {
+	for _, line := range []string{
+		"git --git-dir=/repo/.git push",
+		"git --git-dir /repo/.git push origin",
+		"GIT_DIR=/repo/.git git push",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); !strings.Contains(got, "--git-dir") {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+}
+
+func TestGuardBarePushReadErrorDenies(t *testing.T) {
+	boom := func(string) (string, error) { return "", errors.New("boom") }
+	env := guardEnv()
+	env.Branch = boom
+	if got := Guard("git push", env); !strings.Contains(got, "current branch for a push with no refspec") {
+		t.Errorf("unreadable branch: %q", got)
+	}
+	env.Branch = func(string) (string, error) { return "", nil } // detached HEAD
+	if got := Guard("git push", env); !strings.Contains(got, "current branch") {
+		t.Errorf("no current branch: %q", got)
+	}
+	env = guardEnv()
+	env.Upstream = boom
+	if got := Guard("git push", env); !strings.Contains(got, "upstream for a push with no refspec") {
+		t.Errorf("unreadable upstream: %q", got)
+	}
+}
+
 func TestGuardFailsClosedOnGit(t *testing.T) {
 	env := guardEnv()
 	env.Branch = func(string) (string, error) { return "", errors.New("detached") }
@@ -415,8 +589,86 @@ func TestGuardFailsClosedOnGit(t *testing.T) {
 	if got := Guard("git commit -m 'unterminated", guardEnv()); !strings.Contains(got, "run the command plainly") {
 		t.Errorf("git parse failure passed: %q", got)
 	}
+	for _, line := range []string{"glab mr view 'unterminated", "rota tracker call -- mr view 'unterminated"} {
+		if got := Guard(line, guardEnv()); !strings.Contains(got, "run the command plainly") {
+			t.Errorf("%q: forge parse failure passed: %q", line, got)
+		}
+	}
 	if got := Guard("digit 'unterminated", guardEnv()); got != "" {
 		t.Errorf("digit is not git: %q", got)
+	}
+}
+
+// A git read in an unknown directory must not fall back to the hook process's
+// own, which is normally the worker's worktree (#4716).
+func TestGuardBranchReadUnknownDir(t *testing.T) {
+	env := guardEnv()
+	branch, upstream := env.Branch, env.Upstream
+	hookDir := func(dir string) string {
+		if dir == "" {
+			return gWork
+		}
+		return dir
+	}
+	env.Branch = func(dir string) (string, error) { return branch(hookDir(dir)) }
+	env.Upstream = func(dir string) (string, error) { return upstream(hookDir(dir)) }
+
+	for _, line := range []string{
+		"cd ~/repo && git push --force origin HEAD",
+		"cd $REPO && git push --force origin " + gBranch,
+		"cd - && git push origin +HEAD",
+		"popd && git push -f origin HEAD",
+		"env -C ~/repo git push --force-with-lease origin HEAD",
+		"cd ~/repo && git push --force-with-lease",
+		"cd $REPO && git push -f origin",
+		"cd ~/repo && git push",
+		"cd $REPO && git push origin",
+		// Not forced, but the current branch is still read.
+		"cd ~/repo && git push origin HEAD",
+		"cd $REPO && git push origin @",
+		// So does a branch rewrite.
+		"cd ~/repo && git branch -f " + gBranch + " abc123",
+		"cd ~/repo && git branch -M " + gBranch,
+		"cd $REPO && git branch -m " + gBranch + " x",
+		"cd - && git branch -C " + gBranch,
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, env); !strings.Contains(got, "cannot resolve") {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+	// An empty payload working directory is unknown too.
+	noCwd := env
+	noCwd.Cwd = ""
+	if got := Guard("git push --force origin HEAD", noCwd); !strings.Contains(got, "cannot resolve") {
+		t.Errorf("empty cwd: %q", got)
+	}
+	// No git read needed: judged as before.
+	for _, line := range []string{
+		"cd ~/repo && git push --tags",
+		"cd ~/repo && git push origin " + gBranch,
+		"cd ~/repo && git branch newname",
+		"cd ~/repo && git branch -d merged-branch",
+		"cd ~/repo && git -C " + gWork + " status",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, env); got != "" {
+				t.Errorf("denied %q: %s", line, got)
+			}
+		})
+	}
+	for line, want := range map[string]string{
+		"cd ~/repo && git push origin main":           "base branch",
+		"cd ~/repo && git push --force --all":         "--all",
+		"cd ~/repo && git push --mirror":              "--mirror",
+		"cd ~/repo && git push -f origin :" + gBranch: "deletes",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, env); !strings.Contains(got, want) {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
 	}
 }
 

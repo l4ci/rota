@@ -86,17 +86,17 @@ When a check timed out, blew a duration budget or hit a connection error, read [
 
 Dispatch one subagent (Opus, no prior context) per target with the `Audit checks` rubric, Step 4 screenshots if any, and read-only access to the running surface. Return an array of `{ dimension, severity (P0|P1|P2|P3), observation, evidence, suggested_fix }`.
 
-Audit findings never produce automated pass/fail. They get a separate severity-ranked report section.
+Audit findings never produce FAIL: they raise a target to CONCERNS at most (Step 6). They get a separate severity-ranked report section.
 
 #### Step 6 — Score & Verdict
 
 Per target:
 
-- **PASS** — all executable checks `met: true`, no audit P0.
+- **PASS** — all executable checks `met: true`, no audit P0 or P1.
 - **CONCERNS** — all executable checks met, but audit has P0/P1, OR ≥1 check passed only with a warning. Ship allowed; user owns the call.
-- **FAIL** — any executable check `met: false`, OR an audit P0 with `severity: blocker`.
+- **FAIL** — any executable check `met: false`.
 
-**Record the verdict** for the current branch, once per repo (umbrella: read [`umbrella-scope.md`](umbrella-scope.md)). The body names every executable check, its command and result, and the existing artifact paths it cites (use `info` findings for passed checks), plus P0/P1 audit findings, mapping P0 `blocker` to `blocker`, other P0 and P1 to `major`, the rest to `minor`:
+**Record the verdict** for the current branch, once per repo (umbrella: read [`umbrella-scope.md`](umbrella-scope.md)). The body names every executable check, its command and result, and the existing artifact paths it cites (failed checks are `blocker` findings, passed ones `info`), plus the audit findings, mapping P0 and P1 to `major`, P2 and P3 to `minor`:
 
 ```bash
 rota verdict add <branch> --kind qa --verdict <PASS|CONCERNS|FAIL|INFRA-FAIL> --sha "$QA_SHA" --body-file "$VERDICT" --json

@@ -286,26 +286,66 @@ func TestWriterCreatesMissingStore(t *testing.T) {
 	}
 }
 
+// TestEffectiveReview records each history through AddBranch and asks every
+// consumer of the review verdict: effective verdict, ship block, relay and
+// route. At one sha spec and quality pair in either recording order.
 func TestEffectiveReview(t *testing.T) {
-	q := rec(ReviewQuality, Pass, "a")
-	q.Combined = Concerns
+	const a, b = "aaaaaaa", "bbbbbbb"
+	report := func(r Record) Record { r.FromReport = true; return r }
 	cases := []struct {
 		name string
-		list []Record
-		want string
-		ok   bool
+		seq  []Record
+		want string // effective verdict, "" for none
+		kind string // kind of the record that carries it
 	}{
-		{"none", []Record{rec(QA, Fail, "a")}, "", false},
-		{"quality uses combined", []Record{rec(ReviewSpec, Concerns, "a"), q, rec(QA, Fail, "a")}, Concerns, true},
-		{"newer spec wins", []Record{q, rec(ReviewSpec, Fail, "a")}, Fail, true},
-		{"spec only", []Record{rec(ReviewSpec, Pass, "a")}, Pass, true},
-		{"second opinion ignored", []Record{rec(ReviewSpec, Pass, "a"), rec(SecondOpinion, Fail, "a")}, Pass, true},
+		{"none", []Record{rec(QA, Fail, a)}, "", ""},
+		{"quality combines spec", []Record{rec(ReviewSpec, Concerns, a), rec(ReviewQuality, Pass, a), rec(QA, Fail, a)}, Concerns, ReviewQuality},
+		{"spec only", []Record{rec(ReviewSpec, Pass, a)}, Pass, ReviewSpec},
+		{"second opinion ignored", []Record{rec(ReviewSpec, Pass, a), rec(SecondOpinion, Fail, a)}, Pass, ReviewSpec},
+		{"newer spec FAIL", []Record{rec(ReviewQuality, Pass, a), rec(ReviewSpec, Fail, a)}, Fail, ReviewSpec},
+		{"quality FAIL then spec PASS", []Record{rec(ReviewQuality, Fail, a), rec(ReviewSpec, Pass, a)}, Fail, ReviewQuality},
+		{"quality CONCERNS then spec PASS", []Record{rec(ReviewQuality, Concerns, a), rec(ReviewSpec, Pass, a)}, Concerns, ReviewQuality},
+		{"other kinds between", []Record{rec(ReviewQuality, Fail, a), rec(ReviewCross, Pass, a), rec(ReviewSpec, Pass, a)}, Fail, ReviewQuality},
+		{"re-reviewed quality clears", []Record{rec(ReviewQuality, Fail, a), rec(ReviewSpec, Pass, a), rec(ReviewQuality, Pass, a)}, Pass, ReviewQuality},
+		{"re-reviewed spec clears", []Record{rec(ReviewSpec, Fail, a), rec(ReviewQuality, Pass, a), rec(ReviewSpec, Pass, a)}, Pass, ReviewSpec},
+		{"newer spec at another sha decides", []Record{rec(ReviewQuality, Fail, a), rec(ReviewSpec, Pass, b)}, Pass, ReviewSpec},
+		{"recovered quality does not supplement a local spec", []Record{report(rec(ReviewQuality, Fail, a)), rec(ReviewSpec, Pass, a)}, Pass, ReviewSpec},
+		{"local quality outlasts a recovered spec", []Record{rec(ReviewQuality, Fail, a), report(rec(ReviewSpec, Pass, a))}, Fail, ReviewQuality},
 	}
 	for _, c := range cases {
-		r, ok := EffectiveReview(c.list)
-		if ok != c.ok || r.Verdict != c.want {
-			t.Errorf("%s: got %q %v", c.name, r.Verdict, ok)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			var last Record
+			for _, r := range c.seq {
+				out, err := AddBranch(root, "feat/x", r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				last = out
+			}
+			list := Load(root).Branches["feat/x"]
+			r, ok := EffectiveReview(list)
+			if ok != (c.want != "") || r.Verdict != c.want || r.Kind != c.kind {
+				t.Fatalf("EffectiveReview = %s %q %v, want %s %q", r.Kind, r.Verdict, ok, c.kind, c.want)
+			}
+			if !ok {
+				return
+			}
+			if (last.Kind == ReviewSpec || last.Kind == ReviewQuality) && !last.FromReport && last.Combined != c.want {
+				t.Errorf("AddBranch combined = %q, want %q", last.Combined, c.want)
+			}
+			_, blocked := Blocking(list)
+			if wantBlock := c.want == Fail; blocked != wantBlock && c.name != "second opinion ignored" {
+				t.Errorf("Blocking = %v, want %v", blocked, wantBlock)
+			}
+			if relayed := len(RelayFailing(list)) > 0; relayed != (c.want == Fail) {
+				t.Errorf("RelayFailing = %v, want %v", relayed, c.want == Fail)
+			}
+			routed, _ := ForConsumer("ship-review", list)
+			if routed.Verdict != c.want {
+				t.Errorf("ship-review routes on %q, want %q", routed.Verdict, c.want)
+			}
+		})
 	}
 }
 

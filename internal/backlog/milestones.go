@@ -424,8 +424,7 @@ func (b *Issues) MilestoneUpdate(mid string, fn func(old string) (string, error)
 // frontmatter `id: <mid>`.
 func milestoneText(mid, text string) (string, error) {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
-	fm, _, _ := frontmatter.Parse(text)
-	if frontmatter.Str(fm, "id") != mid {
+	if ms.TextID(text) != mid {
 		return "", errf(ErrMilestoneText, "milestone text needs frontmatter with 'id: %s'", mid)
 	}
 	return text, nil

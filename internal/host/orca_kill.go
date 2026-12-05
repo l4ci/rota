@@ -149,11 +149,5 @@ func (o *orca) processesGone(h orcaHandle) bool {
 	if err != nil {
 		return false
 	}
-	probe := evidence.aliveDeps(o.d)
-	for _, pid := range evidence.pids() {
-		if probe.Alive(pid) {
-			return false
-		}
-	}
-	return true
+	return !slices.ContainsFunc(evidence, func(p processIdentity) bool { return p.survives(o.d) })
 }

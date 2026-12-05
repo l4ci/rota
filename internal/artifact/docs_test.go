@@ -289,3 +289,72 @@ func TestFileDocsReadPermissionError(t *testing.T) {
 		t.Fatalf("Read = %v (exit %d), want exit 5 naming %s with permission denied", err, exitOf(err), p)
 	}
 }
+
+func TestFileDocsUpdateRealErrors(t *testing.T) {
+	for _, kind := range []string{"directory", "permission", "stat"} {
+		t.Run(kind, func(t *testing.T) {
+			d := FileDocs{Root: t.TempDir(), Dir: "plans", Kind: "plan"}
+			p := d.Path("b07")
+			parent := filepath.Dir(p)
+			if err := os.MkdirAll(parent, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			switch kind {
+			case "directory":
+				if err := os.Mkdir(p, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			case "permission":
+				if os.Geteuid() == 0 {
+					t.Skip("root bypasses file read permissions")
+				}
+				if err := os.WriteFile(p, []byte("keep"), 0o000); err != nil {
+					t.Fatal(err)
+				}
+			case "stat":
+				if err := os.Remove(parent); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(parent, nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, replaceErr := d.Replace("b07", "new")
+			_, updateErr := d.Update("b07", func(string) (string, error) {
+				t.Error("edit function ran on an unreadable document")
+				return "new", nil
+			})
+			_, putErr := Verbs{Kind: "plan", Check: func(string) error { return nil }, Store: d}.Put("b07", "new")
+			for verb, err := range map[string]error{"Replace": replaceErr, "Update": updateErr, "Put": putErr} {
+				if exitOf(err) != exitcode.ExitUnavailable {
+					t.Errorf("%s = %v (exit %d), want exit 5", verb, err, exitOf(err))
+					continue
+				}
+				var pathErr *os.PathError
+				if !errors.As(err, &pathErr) || pathErr.Path != p || !strings.Contains(err.Error(), pathErr.Error()) {
+					t.Errorf("%s = %v, want the path and underlying OS error", verb, err)
+				}
+				var ae *exitcode.Error
+				if errors.As(err, &ae) && ae.Hint != "" {
+					t.Errorf("%s hint = %q, want none", verb, ae.Hint)
+				}
+			}
+		})
+	}
+}
+
+func TestFileDocsPutMissingHintsAddAndLeavesNoLock(t *testing.T) {
+	d := FileDocs{Root: t.TempDir(), Dir: "plans", Kind: "plan"}
+	p := d.Path("b07")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Verbs{Kind: "plan", Check: func(string) error { return nil }, Store: d}.Put("b07", "new")
+	var ae *exitcode.Error
+	if !errors.As(err, &ae) || ae.Exit != exitcode.ExitResolution || ae.Hint != "rota plan add b07 --title <text>" {
+		t.Fatalf("Put missing = %#v, want exit 3 with the add hint", err)
+	}
+	if _, err := os.Stat(fsio.LockPath(p)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("lock file after Put of a missing doc: %v", err)
+	}
+}

@@ -89,6 +89,9 @@ func Parse(data []byte) (Ledger, error) {
 				return Ledger{}, &MalformedError{Index: i + 1, Test: e.Test, Reason: "missing " + f.name}
 			}
 		}
+		if top, _, sub := strings.Cut(e.Test, "/"); sub {
+			return Ledger{}, &MalformedError{Index: i + 1, Test: e.Test, Reason: "names a subtest; name the top-level test " + top}
+		}
 		var ok bool
 		if e.Expires, ok = parseExpiry(e.Raw); !ok {
 			return Ledger{}, &MalformedError{Index: i + 1, Test: e.Test, Reason: fmt.Sprintf("expires %q is not a YYYY-MM-DD date or RFC 3339 time", e.Raw)}
@@ -132,7 +135,7 @@ func (l Ledger) Active(now time.Time) []Entry {
 
 // Excuses reports whether the active entries cover every failing test in a
 // failed command's output, and which entries did. A subtest (`Parent/case`) is
-// covered by an entry for the test or for any parent of it. The excused list
+// covered by the entry for its top-level test. The excused list
 // is empty (and covered false) when any failing test has no entry.
 func (l Ledger) Excuses(output string, now time.Time) (excused []Entry, covered bool) {
 	names, ok := gotestout.FailingTests(output)

@@ -25,7 +25,7 @@ func changeCommands() *Command {
 func changeClassify(fs *flag.FlagSet) RunFunc {
 	baseFlag := fs.String("base", "", "compare against this ref instead of the base branch")
 	return func(c *Ctx, args []string) (Result, error) {
-		t, err := reviewTarget(c, args, "classify", *baseFlag, "")
+		t, err := reviewTarget(c, args, "classify", *baseFlag)
 		if err != nil {
 			return Result{}, err
 		}

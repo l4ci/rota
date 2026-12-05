@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -64,28 +65,13 @@ func issuesScope(c *Ctx) (root, dir string, env issues.Env, err error) {
 
 // issuesErr maps the issues package's failures onto the exit table.
 func issuesErr(err error) error {
-	var te *tracker.Error
 	switch {
-	case err == nil:
-		return nil
 	case errors.Is(err, issues.ErrCommitNotFound):
 		return Resolution("%s", strings.TrimPrefix(err.Error(), issues.ErrCommitNotFound.Error()+": "))
-	case errors.Is(err, tracker.ErrUnknownForge):
-		return trackerRefusal(err)
 	case errors.Is(err, issues.ErrNoProvider):
 		return Resolution("%s", strings.TrimPrefix(err.Error(), issues.ErrNoProvider.Error()+": "))
-	case errors.As(err, &te):
-		switch te.Kind {
-		case tracker.KindNotFound:
-			return Resolution("%s", te.Message)
-		case tracker.KindRateLimited:
-			return Retry("%s", te.Message)
-		case tracker.KindInternal:
-			return &Error{Exit: ExitInternal, Message: te.Message}
-		}
-		return Unavailable("%s", te.Message)
 	}
-	return &Error{Exit: ExitInternal, Message: err.Error()}
+	return trackerRefusal(err)
 }
 
 // issueKeyArg is an issue argument: a number, or a key like PROJ-123.
@@ -179,7 +165,7 @@ func issuesLabel(fs *flag.FlagSet) RunFunc {
 			if err != nil {
 				err = issuesErr(err)
 				if len(done) > 0 {
-					err = fmt.Errorf("%w (already applied: %s)", err, strings.Join(lines, "; "))
+					err = withNote(err, " (already applied: "+strings.Join(lines, "; ")+")")
 				}
 				return failData(err), err
 			}
@@ -192,6 +178,18 @@ func issuesLabel(fs *flag.FlagSet) RunFunc {
 		}
 		return Result{Data: jsonx.Obj("issue", issueJSON(key), "labels", done, "changed", anyChanged), Text: strings.Join(lines, "\n")}, nil
 	}
+}
+
+// withNote appends note to the message err prints: that of its *Error, which
+// keeps the exit, hint and data, or the error's own text.
+func withNote(err error, note string) error {
+	var e *Error
+	if !errors.As(err, &e) {
+		return fmt.Errorf("%w%s", err, note)
+	}
+	noted := *e
+	noted.Message += note
+	return &noted
 }
 
 // labelAction is the verb name a label change reports.
@@ -345,6 +343,9 @@ func migrateIssuesFail(res *migrate.Result, err error) (Result, error) {
 		return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
 	case errors.As(err, &te):
 		progress := fmt.Sprintf("%d of %d migrated", res.Migrated, res.Total)
+		if errors.Is(te, context.Canceled) {
+			return Result{}, &Error{Exit: ExitInterrupted, Message: "interrupted; " + progress}
+		}
 		switch te.Kind {
 		case tracker.KindRateLimited:
 			return Result{}, Retry("%s", progress)

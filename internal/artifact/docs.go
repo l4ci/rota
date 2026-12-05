@@ -26,13 +26,19 @@ func (d FileDocs) NotFound(key string) *exitcode.Error {
 // other read error (a directory, EACCES) is unavailable, with its OS cause.
 func (d FileDocs) Read(key string) (string, error) {
 	b, err := os.ReadFile(d.Path(key))
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", d.NotFound(key)
-	}
 	if err != nil {
-		return "", unavailable(err)
+		return "", d.fileError(key, err)
 	}
 	return string(b), nil
+}
+
+// fileError types a failed stat, read or remove of key's file: only a missing
+// file is NotFound, any other cause is unavailable.
+func (d FileDocs) fileError(key string, err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return d.NotFound(key)
+	}
+	return unavailable(err)
 }
 
 func unavailable(err error) error {
@@ -61,12 +67,12 @@ func rawText(p string) (string, error) {
 func (d FileDocs) update(key string, read func(string) (string, error), fn func(string) (string, error)) (changed bool, err error) {
 	p := d.Path(key)
 	if _, serr := os.Stat(p); serr != nil { // no lock file or directory for a missing doc
-		return false, d.NotFound(key)
+		return false, d.fileError(key, serr)
 	}
 	err = fsio.Locked(p, fsio.LockTimeout, func() error {
 		old, rerr := read(p)
 		if rerr != nil {
-			return d.NotFound(key)
+			return d.fileError(key, rerr)
 		}
 		text, ferr := fn(old)
 		if ferr != nil {
@@ -104,17 +110,11 @@ func (d FileDocs) Create(lockKey string, build func() (key, text string)) (key s
 func (d FileDocs) Remove(key string) error {
 	p := d.Path(key)
 	if _, err := os.Stat(p); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return d.NotFound(key)
-		}
-		return unavailable(err)
+		return d.fileError(key, err)
 	}
 	return fsio.Locked(p, fsio.LockTimeout, func() error {
 		if err := os.Remove(p); err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return d.NotFound(key)
-			}
-			return unavailable(err)
+			return d.fileError(key, err)
 		}
 		return nil
 	})

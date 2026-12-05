@@ -264,8 +264,16 @@ func TestHookRunsPerAccountWithItsConfigDir(t *testing.T) {
 }
 
 func TestAccountsWarnsWhenTheOrchestratorDirIsNotListed(t *testing.T) {
+	home := t.TempDir()
+	good := filepath.Join(home, "good")
+	if err := os.MkdirAll(good, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(good, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"t"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	f := &fake{}
-	in := Input{Home: t.TempDir(), OrchestratorConfigDir: "/orch", Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: "/two"}}, Exec: f.exec, Look: f.look}
+	in := Input{Home: home, OrchestratorConfigDir: "/orch", Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: good}}, Exec: f.exec, Look: f.look}
 	c := statusOf(Run(context.Background(), in), "accounts")
 	if c.Status != Warn || !strings.Contains(c.Detail, "/orch") {
 		t.Fatalf("%+v", c)
@@ -273,6 +281,22 @@ func TestAccountsWarnsWhenTheOrchestratorDirIsNotListed(t *testing.T) {
 	in.Accounts = nil
 	if c := statusOf(Run(context.Background(), in), "accounts"); c.Status != Skip {
 		t.Fatalf("%+v", c)
+	}
+}
+
+func TestAccountsFailsForABrokenAccountBesideTheOrchestratorDirMismatch(t *testing.T) {
+	home := t.TempDir()
+	f := &fake{}
+	in := Input{Home: home, OrchestratorConfigDir: "/orch", Accounts: []config.Account{{Kind: config.KindClaude, Name: "broken", Dir: filepath.Join(home, "gone")}}, Exec: f.exec, Look: f.look}
+	c := statusOf(Run(context.Background(), in), "accounts")
+	if c.Status != Fail || !strings.Contains(c.Detail, "broken: dir ") || !strings.Contains(c.Detail, "does not exist") {
+		t.Fatalf("want a failure naming the account: %+v", c)
+	}
+	if !strings.Contains(c.Detail, "CLAUDE_CONFIG_DIR=/orch, which is not in round.accounts") {
+		t.Errorf("detail %q lacks the mismatch", c.Detail)
+	}
+	if !strings.Contains(c.Hint, "claude /login") {
+		t.Errorf("hint %q lacks the account fix", c.Hint)
 	}
 }
 
@@ -811,23 +835,6 @@ func TestSwitchCheck(t *testing.T) {
 }
 
 func one(a []config.Account) []config.Account { return a[:1] }
-
-// The doctor passes its injected herdr pin through to the host diagnosis.
-func TestHostFollowsInjectedSupportedHerdr(t *testing.T) {
-	f := &fake{
-		have:  map[string]bool{"herdr": true},
-		reply: map[string]Result{"herdr --version": {Stdout: "herdr 0.10.1\n"}},
-	}
-	in := Input{Dispatch: "herdr", RoundHost: host.Herdr, SupportedHerdr: "0.10", Exec: f.exec, Look: f.look}
-	if c := statusOf(Run(context.Background(), in), "host"); c.Status != Pass || !strings.Contains(c.Detail, "0.10.1") {
-		t.Errorf("0.10.1 under pin 0.10: %+v", c)
-	}
-	f.reply["herdr --version"] = Result{Stdout: "herdr 0.9.3\n"}
-	c := statusOf(Run(context.Background(), in), "host")
-	if c.Status != Fail || !strings.Contains(c.Detail, "need 0.10.x") || !strings.Contains(c.Hint, "0.10.x") {
-		t.Errorf("0.9.3 under pin 0.10: %+v", c)
-	}
-}
 
 func TestBinaryCheck(t *testing.T) {
 	f := &fake{have: map[string]bool{}, reply: map[string]Result{}}

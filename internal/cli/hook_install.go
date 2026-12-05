@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -79,12 +78,8 @@ func writeSettings(c *Ctx, scope hook.Scope, path string, o *jsonx.Object) error
 	return write()
 }
 
-func settingsWriteError(err error) error {
-	if errors.Is(err, fsio.ErrLinkRefused) {
-		return &Error{Exit: ExitUnavailable, Message: err.Error()}
-	}
-	return &Error{Exit: ExitInternal, Message: err.Error()}
-}
+// brokenSettingsHint is the one next step for a settings file rota cannot read.
+const brokenSettingsHint = "fix or move the settings file; rota will not overwrite a file it cannot parse"
 
 func hookInstall(fs *flag.FlagSet) RunFunc {
 	scopeFlag := fs.String("scope", "project-local", "project-local, project or user")
@@ -102,7 +97,7 @@ func hookInstall(fs *flag.FlagSet) RunFunc {
 			o, rerr := hook.ReadSettings(p)
 			if rerr != nil {
 				if sc == scope {
-					return Result{}, &Error{Exit: ExitInternal, Message: rerr.Error(), Hint: "fix or move the settings file; rota will not overwrite a file it cannot parse"}
+					return Result{}, asError(rerr).WithHint(brokenSettingsHint)
 				}
 				o = nil // another scope's broken file does not block this one
 			}
@@ -113,7 +108,7 @@ func hookInstall(fs *flag.FlagSet) RunFunc {
 		}
 		out, err := hook.Install(hook.InstallIn{Scope: scope, Wrap: *wrap, Files: files})
 		if err != nil {
-			return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+			return Result{}, err
 		}
 		if out.Blocked {
 			return blockedRefusal(nil, blockedby.StatuslineExists, "a statusline is already configured and would be replaced",
@@ -122,7 +117,7 @@ func hookInstall(fs *flag.FlagSet) RunFunc {
 		}
 		if out.Changed {
 			if err := writeSettings(c, scope, path, files[scope]); err != nil {
-				return Result{}, settingsWriteError(err)
+				return Result{}, err
 			}
 		}
 		guardReach := hook.GuardReachesWorkers(files)
@@ -150,7 +145,7 @@ func hookUninstall(fs *flag.FlagSet) RunFunc {
 		}
 		o, rerr := hook.ReadSettings(path)
 		if rerr != nil {
-			return Result{}, &Error{Exit: ExitInternal, Message: rerr.Error()}
+			return Result{}, asError(rerr).WithHint(brokenSettingsHint)
 		}
 		removed := hook.Uninstall(o)
 		if removed == nil {
@@ -158,7 +153,7 @@ func hookUninstall(fs *flag.FlagSet) RunFunc {
 		}
 		if len(removed) > 0 {
 			if err := writeSettings(c, scope, path, o); err != nil {
-				return Result{}, settingsWriteError(err)
+				return Result{}, err
 			}
 		}
 		d := jsonx.Obj("scope", string(scope), "settingsPath", path, "removed", removed, "changed", len(removed) > 0)

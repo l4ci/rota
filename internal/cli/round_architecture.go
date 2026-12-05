@@ -76,13 +76,9 @@ func roundArchitecture(fs *flag.FlagSet) RunFunc {
 
 		ctx, stop := c.workerContext()
 		defer stop()
-		raw, err := openBacklog(c, root, false, "")
+		be, err := openBacklog(c, root, false, "")
 		if err != nil {
 			return backlogFail(err)
-		}
-		be, ok := round.BoardOf(raw)
-		if !ok {
-			return Result{}, &Error{Exit: ExitInternal, Message: "the backlog backend has no workflow"}
 		}
 		env := accountedRoundEnv(c, ctx, root)
 		ids, err := env.MintReview(ctx, root, be, a, env.CurrentRound(ctx, root))

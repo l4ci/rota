@@ -273,6 +273,12 @@ def check_references(path, text, issues):
             issues.append(f"{path}: broken reference '{target}' -> '{resolved}'")
 
 
+def check_contents_section(path, issues):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if len(lines) > REF_TOC_LINES and "## Contents" not in lines[:15]:
+        issues.append(f"{path.as_posix()}: {len(lines)} lines with no '## Contents' section in its first 15 lines")
+
+
 def check_skill_files(path, text, issues):
     # A skill's own sibling files (skills/rota-<name>/<topic>.md, #316) are linked
     # from SKILL.md as `[x](x.md)` and read on a condition. Every such link must
@@ -292,10 +298,7 @@ def check_skill_files(path, text, issues):
     for sib in sibs:
         if sib.name not in linked:
             issues.append(f"{sib.as_posix()}: not linked from {path}")
-        body = sib.read_text(encoding="utf-8")
-        lines = body.splitlines()
-        if len(lines) > REF_TOC_LINES and "## Contents" not in lines[:15]:
-            issues.append(f"{sib.as_posix()}: {len(lines)} lines with no '## Contents' section in its first 15 lines")
+        check_contents_section(sib, issues)
         others = {s.name for s in sibs if s != sib}
         for target in links[str(sib)]["links"]:
             if target in others:
@@ -371,9 +374,7 @@ def check_checklist(path, text, issues):
 
 def check_reference_toc(issues):
     for ref in sorted(Path(".").glob("skills/references/*.md")):
-        lines = ref.read_text(encoding="utf-8").splitlines()
-        if len(lines) > REF_TOC_LINES and "## Contents" not in lines[:15]:
-            issues.append(f"{ref.as_posix()}: {len(lines)} lines with no '## Contents' section in its first 15 lines")
+        check_contents_section(ref, issues)
 
 
 # Prose-contract lint (#173). Skills and docs document rota verbs and flags that

@@ -71,6 +71,10 @@ own `--path`. A trailing `/` acts like `/**`: `internal/storage/` covers files d
 inside that directory and in nested directories. A bare `internal/storage` stays an
 exact path and does not cover its files. No scope means topic
 consult only. Deprecated learnings and retired or superseded decisions are skipped.
+A knowledge or decisions file that cannot be read hides only its own entries. When
+a scope's tiers cannot be read (an unparsable `knowledge-tier.json`, for example),
+its matching learnings are skipped, because one may be deprecated; decisions,
+glossary terms and other scopes are still recalled.
 External knowledge has no project path scope. Re-run `rota hook install` to update
 an older Bash-only installation; `rota hook uninstall` removes the marked hook.
 
@@ -104,7 +108,7 @@ When `/rota-work` or `/rota-review` consumes a `confirmed` bullet and observes b
 
 Each demoted or kept entry is cleared from the queue as it is handled. Deferred entries stay, so the next session asks again.
 
-Renaming a topic, moving a bullet with `knowledge rename-topic --title`, or changing its title with `knowledge replace` carries pending contradictions to the new identity. The concern keeps blocking automatic promotion until you explicitly resolve it.
+Renaming a topic, moving a bullet with `knowledge rename-topic --title`, or changing its title with `knowledge replace` carries pending contradictions to the new identity. The concern keeps blocking automatic promotion until you explicitly resolve it. In an umbrella project the queue covers every scope. If the umbrella or another sub-repo still holds the old topic and title, the concern stays there too, and the bullet you edited gets its own copy under the new identity.
 
 ### Manual lifecycle flags
 

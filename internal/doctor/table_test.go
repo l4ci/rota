@@ -5,18 +5,12 @@ import (
 	"testing"
 )
 
-// The table is the one place the report order lives: every row is named once
-// and only the legacy-state row leads.
-func TestCheckTableNamesUniqueAndOnlyLegacyLeads(t *testing.T) {
-	d := &runner{ctx: context.Background()}
-	seen := map[string]bool{}
-	for _, e := range d.checkTable() {
-		if e.name == "" || seen[e.name] {
-			t.Fatalf("check table row name %q is empty or repeated", e.name)
-		}
-		seen[e.name] = true
-		if e.leads && e.name != "legacy state" {
-			t.Fatalf("row %q leads the report; only legacy state does", e.name)
-		}
+// The legacy-state line leads the report, and nothing else is moved ahead of
+// the git line that otherwise opens it.
+func TestRunLegacyStateLeadsTheReport(t *testing.T) {
+	f := &fake{have: map[string]bool{}, reply: map[string]Result{}}
+	r := Run(context.Background(), Input{LegacyDir: "/p", Exec: f.exec, Look: f.look})
+	if len(r.Checks) < 2 || r.Checks[0].Name != "state" || r.Checks[1].Name != "git" {
+		t.Fatalf("report opens with %+v, want state then git", r.Checks)
 	}
 }

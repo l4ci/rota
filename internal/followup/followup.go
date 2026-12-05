@@ -2,6 +2,7 @@
 package followup
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -185,7 +186,10 @@ func fileFollowUps(be Backend, fs []followUp, pr string) (id string, added int, 
 		if it.Title != title || !relatesTo(it.Fields.Related, pr) {
 			continue
 		}
-		body, _, _ := be.Detail(it.ID)
+		body, _, err := be.Detail(it.ID)
+		if err != nil { // a partial dedup set would file its findings again
+			return "", 0, fmt.Errorf("reading follow-up %s: %w", it.ID, err)
+		}
 		for k := range presentFindings(body) {
 			have[k] = true
 		}
@@ -212,15 +216,18 @@ func fileFollowUps(be Backend, fs []followUp, pr string) (id string, added int, 
 		if !ok {
 			return id, 0, fmt.Errorf("this backlog backend cannot append to %s", open.ID)
 		}
-		body, _, err := be.Detail(open.ID)
+		noSection := exitcode.Errf(exitcode.ExitUsage, "follow-up %s has no ## Acceptance section to add to; add the findings by hand or close it", open.ID)
+		err := dw.UpdateDetail(open.ID, func(body string) (string, error) {
+			merged, ok := addFollowUps(body, fresh)
+			if !ok {
+				return "", noSection
+			}
+			return merged, nil
+		})
+		if errors.Is(err, backlog.ErrNoDetail) { // no detail text, so no section either
+			err = noSection
+		}
 		if err != nil {
-			return id, 0, err
-		}
-		merged, ok := addFollowUps(body, fresh)
-		if !ok {
-			return id, 0, exitcode.Errf(exitcode.ExitUsage, "follow-up %s has no ## Acceptance section to add to; add the findings by hand or close it", open.ID)
-		}
-		if err := dw.SetDetail(open.ID, merged); err != nil {
 			return id, 0, err
 		}
 		return id, len(fresh), nil

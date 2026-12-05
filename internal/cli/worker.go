@@ -538,7 +538,7 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 		if *relay && *task == "" && opts.PR == "" {
 			text, err := os.ReadFile(path)
 			if err != nil {
-				return Result{}, err
+				return Result{}, Resolution("body file not found: %s", path)
 			}
 			inferred, err := worker.InferRelayPR(worker.LoadRegistryTolerant(root), slot, string(text))
 			if err != nil {
@@ -1018,14 +1018,14 @@ func workerGate(fs *flag.FlagSet) RunFunc {
 		run := runGate(c, root, gateRunOpts{Slot: slot, Base: *base, CheckOnly: *check, NoVerify: *noVerify, Prune: *prune, FinalSlice: *final, Confirm: conf, Approval: req})
 		ok = run.Err == nil && !run.Refused && run.Result.Succeeded()
 		r, err := run.Result, run.Err
+		for _, n := range r.Notes { // every outcome: a refusal's cause is often a note
+			fmt.Fprintln(c.Stderr, n)
+		}
 		if run.Refused {
 			return verdictRefusal(r.Verdict, r.Refusal, err, r.Err, r.Hint, gateData(r))
 		}
 		if err != nil {
 			return gateErrResult(r, err)
-		}
-		for _, n := range r.Notes {
-			fmt.Fprintln(c.Stderr, n)
 		}
 		for _, w := range r.Warnings {
 			c.Warn("%s", w)

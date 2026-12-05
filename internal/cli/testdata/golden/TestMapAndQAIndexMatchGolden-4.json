@@ -12,7 +12,8 @@
     "stderr": "",
     "rc": 0,
     "changed": {
-      "../AGENTS.md": "# Agents\n\n\u003c!-- rota-qa-start --\u003e\n## Project QA\n\nQA strategies live in `.rota/QA.md` (detail in `.rota/qa/\u003ctarget\u003e.md`). Pull with `rota qa query \u003ctarget\u003e`. `/rota-qa run` consumes these; the skill never hardcodes runners.\n\n- _(no QA strategy yet — run `/rota-qa first-run` to scaffold)_\n\u003c!-- rota-qa-end --\u003e\n"
+      "../AGENTS.md": "# Agents\n\n\u003c!-- rota-qa-start --\u003e\n## Project QA\n\nQA strategies live in `.rota/QA.md` (detail in `.rota/qa/\u003ctarget\u003e.md`). Pull with `rota qa query \u003ctarget\u003e`. `/rota-qa run` consumes these; the skill never hardcodes runners.\n\n- _(no QA strategy yet — run `/rota-qa first-run` to scaffold)_\n\u003c!-- rota-qa-end --\u003e\n",
+      "instructions.lock": ""
     },
     "removed": []
   }

@@ -19,6 +19,16 @@ func Unreadable(err error) error {
 	return fmt.Errorf("%w: %w; fix or remove it", ErrUnreadable, err)
 }
 
+// UnreadableOwn is Unreadable for a file another tool owns, such as a Claude
+// settings file: err keeps its own text, so the caller's hint is the only next
+// step and nothing tells the user to remove the file.
+func UnreadableOwn(err error) error { return ownFileError{err} }
+
+type ownFileError struct{ err error }
+
+func (e ownFileError) Error() string   { return e.err.Error() }
+func (e ownFileError) Unwrap() []error { return []error{ErrUnreadable, e.err} }
+
 // LoadJSON reads a JSON document, or returns def when the file is missing
 // or does not parse, like hvlib_io.load_json. Objects retain key order in
 // jsonx values; any read or decode error returns def unchanged. Use ReadJSON[T]

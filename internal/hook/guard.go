@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -29,7 +30,9 @@ type GuardEnv struct {
 
 const maxGuardDepth = 8
 
-var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh)([^A-Za-z0-9_-]|$)`)
+// mentionsGit matches a line that names git, a forge CLI or `rota tracker call`,
+// with any flags between tracker and call.
+var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh|glab|tracker(\s+-\S+(\s+[^-\s]\S*)?)*\s+call)([^A-Za-z0-9_-]|$)`)
 
 // Guard returns "" when a worker may run the Bash command line, else the one-line
 // reason it may not (#702). It is a guardrail against a mistaken agent, not a
@@ -42,7 +45,7 @@ var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh)([^A-Za-z0-9_-]|
 // in the slot's worktree. That false deny is the safe direction, and the parser
 // flattens groups, so scoping them is not worth a second parser.
 //
-// It fails closed only when the line mentions git or gh and cannot be parsed or
+// It fails closed only when the line matches mentionsGit and cannot be parsed or
 // the repo state it needs cannot be read; any other parse failure passes.
 func Guard(command string, env GuardEnv) string {
 	g := &guard{env: env, cwd: env.Cwd, line: command}
@@ -232,7 +235,9 @@ func (g *guard) command(words []string, depth int, sc scope) error {
 	case prog == "git":
 		return g.git(rest, sc)
 	case prog == "gh":
-		return g.gh(rest)
+		return g.forge(ghCLI, rest)
+	case prog == "glab":
+		return g.forge(glabCLI, rest)
 	}
 	if w, ok := wrappers[prog]; ok {
 		return g.command(g.skipWrapped(rest, w.withArg, w.pos, w.chdir, &sc), depth+1, sc)
@@ -247,12 +252,13 @@ var dataPrograms = map[string]bool{
 	"cat": true, "which": true, "type": true, "whereis": true, "head": true, "tail": true,
 }
 
-// rotaProseFlags are the rota flags whose value is text for a human (an issue
-// title, a note body), not a command. Their value may mention git (#3631).
-var rotaProseFlags = map[string]bool{
-	"--title": true, "--body": true, "--summary": true, "--reason": true, "--gist": true,
-	"--message": true, "--note": true, "--text": true, "--question": true,
-	"--blocked": true, "--description": true,
+// ExecutedFlags maps a rota verb to the flag whose value it runs as a shell
+// command. Every other rota flag value and positional before `--` is data
+// (#4725). A test in internal/cli pins the set against the verb tree and the
+// shell sinks.
+var ExecutedFlags = map[string]string{
+	"statusline dump": "then",
+	"worker done":     "proof",
 }
 
 // rgPre checks the command of `--pre <cmd>` and `--pre=<cmd>`, the one way
@@ -280,8 +286,10 @@ func (g *guard) rgPre(args []string, depth int, sc scope) error {
 // opaque handles a program the guard does not know. Any program can run its
 // arguments as a command (flock, watch, su -c, chroot, script -c, python -c
 // os.system), and a list of those would never be complete (#3626). So it reads
-// the arguments instead: a git or gh word is a command from there on, and an
-// argument with spaces that mentions git or gh is parsed as a script.
+// the arguments instead: a git, gh, glab or `rota tracker call` word is a
+// command from there on, and an argument with spaces that matches mentionsGit
+// is parsed as a script. `rota tracker call` itself is read as the forge CLI,
+// and the bare `rota` runs only its ExecutedFlags values and what follows `--`.
 func (g *guard) opaque(words []string, depth int, sc scope) error {
 	prog := filepath.Base(words[0])
 	if prog == "rg" {
@@ -291,32 +299,46 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 	if dataPrograms[prog] {
 		return nil
 	}
-	// The prose exemption covers rota's own flag values only: the bare `rota`
-	// command (not `./rota`, which may be any binary) and not after `--`, where
-	// `rota review probe -- <prog> ...` runs <prog> (#3646).
-	rota := words[0] == "rota"
-	prose := false // the previous word is a rota prose flag awaiting its value
-	for i, w := range words {
+	if prog == "rota" {
+		if args, ok := trackerCallArgs(words[1:]); ok {
+			// Only the bare `rota` is known to hand its arguments to the forge
+			// and run nothing else; `./rota` may be any binary, so scan on.
+			if err := g.trackerCall(args); err != nil || g.reason != "" || words[0] == "rota" {
+				return err
+			}
+		}
+	}
+	// The bare `rota` command (not `./rota`, which may be any binary) reads
+	// its own words as data up to `--`, where `rota review probe -- <prog>`
+	// runs <prog> (#3646).
+	start := 0
+	if words[0] == "rota" {
+		end := slices.Index(words, "--")
+		if end < 0 {
+			end = len(words)
+		}
+		if err := g.rotaExecuted(words[1:end], depth, sc); err != nil {
+			return err
+		}
+		start = end
+	}
+	for i := start; i < len(words); i++ {
+		w := words[i]
 		if g.reason != "" {
 			return nil
 		}
-		if rota && w == "--" {
-			rota, prose = false, false
-		}
-		if rota {
-			if prose {
-				prose = false
-				continue
-			}
-			if f, _, hasV := strings.Cut(w, "="); rotaProseFlags[f] {
-				prose = !hasV
-				continue
-			}
-		}
 		if i > 0 {
-			if b := filepath.Base(w); b == "git" || b == "gh" {
+			switch filepath.Base(w) {
+			case "git", "gh", "glab":
 				if err := g.command(words[i:], depth+1, sc); err != nil {
 					return err
+				}
+			case "rota":
+				// Not g.command: opaque would scan the rest once per rota word.
+				if args, ok := trackerCallArgs(words[i+1:]); ok {
+					if err := g.trackerCall(args); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -329,6 +351,61 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 		// `--command=git push ...`: the script follows the first =.
 		if _, v, ok := strings.Cut(w, "="); ok && g.reason == "" {
 			if err := g.script(v, depth+1); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// rotaExecuted judges every value of the flag the verb in args runs as a shell
+// command (ExecutedFlags), in both the `--flag value` and `--flag=value` forms.
+// It does not model which flag owns a word: no occurrence hides another, and
+// each script is judged in the starting directory (after a wrapper's chdir) and
+// in every -C/--cwd directory taken from there, so any of them can deny.
+func (g *guard) rotaExecuted(args []string, depth int, sc scope) error {
+	var verb []string
+	for i := 0; i < len(args) && len(verb) < 2; i++ {
+		if a := args[i]; len(a) < 2 || a[0] != '-' {
+			verb = append(verb, a)
+		} else if name, _, joined := strings.Cut(strings.TrimLeft(a, "-"), "="); !joined && rotaValueFlags[name] {
+			i++ // only global flags come before the verb is complete
+		}
+	}
+	flag, ok := ExecutedFlags[strings.Join(verb, " ")]
+	if !ok {
+		return nil
+	}
+	start := g.cwd
+	if sc.chdir {
+		start = sc.dir
+	}
+	dirs := []string{start}
+	var scripts []string
+	for i, a := range args {
+		if len(a) < 2 || a[0] != '-' {
+			continue
+		}
+		name, v, joined := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if !joined {
+			if i+1 >= len(args) {
+				continue
+			}
+			v = args[i+1]
+		}
+		switch name {
+		case flag:
+			scripts = append(scripts, v)
+		case "C", "cwd":
+			dirs = append(dirs, resolveDir(start, v))
+		}
+	}
+	saved := g.cwd // the script's directory and its cd do not move the line
+	defer func() { g.cwd = saved }()
+	for _, s := range scripts {
+		for _, dir := range dirs {
+			g.cwd = dir
+			if err := g.script(s, depth+1); err != nil || g.reason != "" {
 				return err
 			}
 		}

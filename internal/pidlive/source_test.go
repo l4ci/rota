@@ -3,9 +3,12 @@ package pidlive
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -153,26 +156,32 @@ func TestRealStatParsesSingleDigitDay(t *testing.T) {
 }
 
 func TestRealParentsParsesPSTable(t *testing.T) {
-	r := Real{PS: func(...string) (string, error) {
+	r := Real{Proc: noProc(t), PS: func(...string) (string, error) {
 		return "  1     0\n 10     1\n 11    10\n junk\n", nil
 	}}
 	got, ok := r.Parents()
 	if !ok || !reflect.DeepEqual(got, map[int]int{1: 0, 10: 1, 11: 10}) {
 		t.Errorf("Parents = %v %v", got, ok)
 	}
-	if got := Tree(Real{PS: func(...string) (string, error) { return "", errors.New("no ps") }}, 7); !reflect.DeepEqual(got, []int{7}) {
+	if got := Tree(Real{Proc: noProc(t), PS: func(...string) (string, error) { return "", errors.New("no ps") }}, 7); !reflect.DeepEqual(got, []int{7}) {
 		t.Errorf("Tree on unreadable table = %v", got)
 	}
 }
 
-// One test runs the real ps: the table must list this process under its parent.
+// The machine's table must list this process under its parent, from /proc
+// without ps and from the real ps.
 func TestRealParentsListsSelf(t *testing.T) {
-	ppids, ok := (Real{}).Parents()
-	if !ok {
-		t.Skip("no ps")
-	}
-	if pp, found := ppids[selfPID()]; !found || pp != parentPID() {
-		t.Errorf("ps lists self under %d (found %v), want %d", pp, found, parentPID())
+	noPS := func(...string) (string, error) { return "", errors.New("no ps") }
+	for name, src := range map[string]Real{"proc": {PS: noPS}, "ps": {Proc: noProc(t)}} {
+		t.Run(name, func(t *testing.T) {
+			ppids, ok := src.Parents()
+			if !ok {
+				t.Skipf("no %s", name)
+			}
+			if pp, found := ppids[selfPID()]; !found || pp != parentPID() {
+				t.Errorf("self is listed under %d (found %v), want %d", pp, found, parentPID())
+			}
+		})
 	}
 }
 
@@ -208,3 +217,63 @@ func TestSignalSkipsReusedPid(t *testing.T) {
 		t.Fatal("matching start was not signalled")
 	}
 }
+
+// fakeProcRoot is a Real over a recorded /proc tree, with a ps that fails the test
+// when it is run. rows maps a pid to its state letter and parent.
+func fakeProcRoot(t *testing.T, rows map[int]Row) Real {
+	t.Helper()
+	root := t.TempDir()
+	for pid, r := range rows {
+		dir := filepath.Join(root, strconv.Itoa(pid))
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		line := fmt.Sprintf("%d (a) b) %s %d 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d 0 0\n", pid, r.State, r.PPID, r.Start)
+		if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(line), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return Real{Proc: root, PS: func(args ...string) (string, error) {
+		t.Errorf("ps ran: %v", args)
+		return "", errors.New("no ps")
+	}}
+}
+
+func TestRealReadsZombieFromProcWithoutPS(t *testing.T) {
+	self := selfPID()
+	for state, want := range map[string]bool{"Z": false, "S": true} {
+		src := fakeProcRoot(t, map[int]Row{self: {State: state, PPID: 1, Start: 5}})
+		if got := AliveIn(src, self); got != want {
+			t.Errorf("state %s: alive = %v, want %v", state, got, want)
+		}
+	}
+}
+
+func TestRealReadsParentTableFromProcWithoutPS(t *testing.T) {
+	src := fakeProcRoot(t, map[int]Row{
+		1: {State: "S"}, 10: {State: "S", PPID: 1}, 11: {State: "S", PPID: 10}, 12: {State: "Z", PPID: 11}, 99: {State: "S", PPID: 1},
+	})
+	// Entries of /proc that are no process, and one that exited mid-listing.
+	for _, name := range []string{"self", "sys", "13"} {
+		if err := os.Mkdir(filepath.Join(src.Proc, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := Tree(src, 10); !reflect.DeepEqual(got, []int{10, 11, 12}) {
+		t.Errorf("Tree = %v", got)
+	}
+}
+
+// Without /proc (macOS) the state letters come from ps.
+func TestRealReadsStateThroughPSWithoutProc(t *testing.T) {
+	self := selfPID()
+	for state, want := range map[string]bool{"Z+": false, "S+": true} {
+		src := Real{Proc: noProc(t), PS: func(...string) (string, error) { return state, nil }}
+		if got := AliveIn(src, self); got != want {
+			t.Errorf("state %s: alive = %v, want %v", state, got, want)
+		}
+	}
+}
+
+// noProc is a /proc root that does not exist, so Real reads through ps.
+func noProc(t *testing.T) string { return filepath.Join(t.TempDir(), "absent") }

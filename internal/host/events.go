@@ -47,25 +47,22 @@ var reHerdrVersion = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
 
 // herdrVersion reads the version out of `herdr --version` output. The version
 // is "" when none is readable; a readable one that is not a SupportedHerdr
-// release comes back with ErrUnsupportedHerdr. supported "" means supportedHerdr.
-func herdrVersion(out, supported string) (string, error) {
-	if supported == "" {
-		supported = supportedHerdr
-	}
+// release comes back with ErrUnsupportedHerdr.
+func herdrVersion(out string) (string, error) {
 	m := reHerdrVersion.FindStringSubmatch(out)
 	if m == nil {
 		return "", fmt.Errorf("%w: cannot read a version from %q", ErrUnsupportedHerdr, strings.TrimSpace(out))
 	}
 	v := m[0]
-	if m[1]+"."+m[2] != supported {
-		return v, fmt.Errorf("%w: herdr %s, rota round wait supports %s.x", ErrUnsupportedHerdr, v, supported)
+	if m[1]+"."+m[2] != supportedHerdr {
+		return v, fmt.Errorf("%w: herdr %s, rota round wait supports %s.x", ErrUnsupportedHerdr, v, supportedHerdr)
 	}
 	return v, nil
 }
 
 // checkHerdrVersion accepts SupportedHerdr output only.
 func checkHerdrVersion(out string) error {
-	_, err := herdrVersion(out, supportedHerdr)
+	_, err := herdrVersion(out)
 	return err
 }
 

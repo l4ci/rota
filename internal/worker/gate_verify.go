@@ -150,6 +150,10 @@ func (runner gateRun) stepTier(result landing.GateResult, target GateTarget, for
 	if len(skipped) == 0 {
 		return finish(false, nil)
 	}
+	if g.e.repairNeedsFullTiers(g.ctx, g.root, g.o.Base) {
+		g.res.Notes = append(g.res.Notes, tierKeptNote(g.o.Slot, tier.Tier, tier.Reason, g.o.Base))
+		return finish(false, nil)
+	}
 	g.tierCfg, g.res.Skipped = &cfg, skipped
 	g.res.Notes = append(g.res.Notes, fmt.Sprintf("GATE-TIER %s — %s (%s); ran %s; skipped %s", g.o.Slot, tier.Tier, tier.Reason, ran, strings.Join(skipped, ", ")))
 	return finish(false, nil)
