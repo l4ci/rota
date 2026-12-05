@@ -1743,7 +1743,9 @@ and the prompt digest show the frozen base, SHA and failed checks. Gate, train a
 assign refuse unrelated work until recovery. Name the repair with
 `rota round freeze --repair-issue 123` (or `--repair-issue B07` on the file backend,
 or `--repair-pr 456` for an existing PR),
-then assign and gate it normally. A verified repair landing clears the freeze.
+then assign and gate it normally. A verified repair landing clears the freeze. The
+repair runs `test.full` and `test.e2e` even when its change tier would pick
+`test.docs` or `test.small`.
 After repairing outside the round, update your base checkout and run
 `rota round freeze --verify`. Verification requires a clean checkout of the frozen
 base at its current origin SHA and configured `test.full` commands or CI checks;

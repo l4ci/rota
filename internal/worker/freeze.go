@@ -7,6 +7,7 @@ import (
 	"github.com/l4ci/rota/internal/landing"
 	"strings"
 
+	"github.com/l4ci/rota/internal/change"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/exitcode"
 	gatepolicy "github.com/l4ci/rota/internal/gate"
@@ -222,6 +223,20 @@ func (e Env) freezeLandedFailure(ctx context.Context, root, base string, prs, ch
 		r.Checks = appendNew(r.Checks, checks...)
 		return r, nil
 	})
+}
+
+// repairNeedsFullTiers reports that a change landing on base may not be
+// verified by a reduced tier. While a freeze binds base the only landing it
+// admits is the designated repair, whose pass clears the freeze, so it runs what
+// recovery runs: test.full and test.e2e (#4707). An unreadable record counts.
+func (e Env) repairNeedsFullTiers(ctx context.Context, root, base string) bool {
+	r, err := landfreeze.Load(ctx, e.Git, root)
+	return err != nil || r.Binds(base)
+}
+
+// tierKeptNote is the GATE-TIER note of a tier repairNeedsFullTiers set aside.
+func tierKeptNote(subject string, tier change.Tier, reason, base string) string {
+	return fmt.Sprintf("GATE-TIER %s — %s (%s); not applied: a landing freeze binds %s, so the repair runs test.full and test.e2e", subject, tier, reason, base)
 }
 
 func (runner gateRun) stepClearFreeze(result landing.GateResult) (struct{}, landing.GateResult, bool, error) {
