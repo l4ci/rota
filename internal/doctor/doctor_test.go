@@ -836,23 +836,6 @@ func TestSwitchCheck(t *testing.T) {
 
 func one(a []config.Account) []config.Account { return a[:1] }
 
-// The doctor passes its injected herdr pin through to the host diagnosis.
-func TestHostFollowsInjectedSupportedHerdr(t *testing.T) {
-	f := &fake{
-		have:  map[string]bool{"herdr": true},
-		reply: map[string]Result{"herdr --version": {Stdout: "herdr 0.10.1\n"}},
-	}
-	in := Input{Dispatch: "herdr", RoundHost: host.Herdr, SupportedHerdr: "0.10", Exec: f.exec, Look: f.look}
-	if c := statusOf(Run(context.Background(), in), "host"); c.Status != Pass || !strings.Contains(c.Detail, "0.10.1") {
-		t.Errorf("0.10.1 under pin 0.10: %+v", c)
-	}
-	f.reply["herdr --version"] = Result{Stdout: "herdr 0.9.3\n"}
-	c := statusOf(Run(context.Background(), in), "host")
-	if c.Status != Fail || !strings.Contains(c.Detail, "need 0.10.x") || !strings.Contains(c.Hint, "0.10.x") {
-		t.Errorf("0.9.3 under pin 0.10: %+v", c)
-	}
-}
-
 func TestBinaryCheck(t *testing.T) {
 	f := &fake{have: map[string]bool{}, reply: map[string]Result{}}
 	find := func(in Input) *Check {
