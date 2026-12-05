@@ -2,6 +2,7 @@ package followup
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -295,4 +296,38 @@ func TestFileFollowUpsAppendNotFound(t *testing.T) {
 			t.Errorf("err = %v, want the no-section error", err)
 		}
 	})
+}
+
+// unreadableBackend fails every detail read, as a tracker outage would.
+type unreadableBackend struct {
+	*backlog.Issues
+	err error
+}
+
+func (u unreadableBackend) Detail(string) (string, bool, error) { return "", false, u.err }
+
+// A follow-up item that cannot be read fails the filing: a partial dedup set
+// would file its findings a second time.
+func TestFileFollowUpsDedupReadError(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("closed=%v", closed), func(t *testing.T) {
+			be, tr := followUpIssues()
+			root := t.TempDir()
+			if _, _, err := FileFollowUps(be, root, minors("one"), "#77", "review-quality", "FAIL"); err != nil {
+				t.Fatal(err)
+			}
+			if closed {
+				tr.Issues[0].State = "closed"
+			}
+			before := tr.Issues[0].Body
+			boom := errors.New("read boom")
+			id, added, err := FileFollowUps(unreadableBackend{be, boom}, root, minors("one", "two"), "#77", "review-quality", "FAIL")
+			if !errors.Is(err, boom) || id != "" || added != 0 {
+				t.Errorf("got %q %d %v, want no id, 0 added and the read error", id, added, err)
+			}
+			if len(tr.Issues) != 1 || tr.Issues[0].Body != before {
+				t.Errorf("tracker changed: %d issues, body:\n%s", len(tr.Issues), tr.Issues[0].Body)
+			}
+		})
+	}
 }

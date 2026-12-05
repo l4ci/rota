@@ -186,7 +186,10 @@ func fileFollowUps(be Backend, fs []followUp, pr string) (id string, added int, 
 		if it.Title != title || !relatesTo(it.Fields.Related, pr) {
 			continue
 		}
-		body, _, _ := be.Detail(it.ID)
+		body, _, err := be.Detail(it.ID)
+		if err != nil { // a partial dedup set would file its findings again
+			return "", 0, fmt.Errorf("reading follow-up %s: %w", it.ID, err)
+		}
 		for k := range presentFindings(body) {
 			have[k] = true
 		}
