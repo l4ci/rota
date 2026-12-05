@@ -3,6 +3,7 @@ package escalation
 import (
 	"context"
 	"errors"
+	"github.com/l4ci/rota/internal/exitcode"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,7 +84,7 @@ func TestSendInitialRecordWriteFailureDoesNotPost(t *testing.T) {
 	}
 	f := &stubForge{}
 	_, err := Send(context.Background(), deliveryEnv(f), root, SendOpts{Number: 3, Title: "t", Body: "b"})
-	var ee *Error
+	var ee *exitcode.Error
 	if !errors.As(err, &ee) || ee.Exit != 1 || len(f.posted) != 0 {
 		t.Fatalf("err=%v creates=%d", err, len(f.posted))
 	}

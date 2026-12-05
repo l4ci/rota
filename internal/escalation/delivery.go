@@ -100,7 +100,7 @@ func reserve(env Env, root string, o SendOpts) (Entry, error) {
 			for _, old := range list {
 				if old.Delivery != nil && old.Delivery.RequestID == o.RequestID {
 					if old.Delivery.Fingerprint != o.Fingerprint || old.Delivery.InputHash != hash {
-						refusal = &Error{Exit: exitcode.ExitRefused, Message: "request id reused with different escalation inputs"}
+						refusal = &exitcode.Error{Exit: exitcode.ExitRefused, Message: "request id reused with different escalation inputs"}
 						return
 					}
 					e = old
@@ -113,11 +113,11 @@ func reserve(env Env, root string, o SendOpts) (Entry, error) {
 				e = old
 				return
 			}
-			refusal = &Error{Exit: exitcode.ExitRefused, Message: fmt.Sprintf("escalation %s is still pending on %s %s", old.ID, old.Kind, old.Ref()), Data: pendingData(old.ID)}
+			refusal = &exitcode.Error{Exit: exitcode.ExitRefused, Message: fmt.Sprintf("escalation %s is still pending on %s %s", old.ID, old.Kind, old.Ref()), Data: pendingData(old.ID)}
 			return
 		}
 		if o.Slot != "" && doc.Slot(o.Slot) == nil {
-			refusal = &Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("--slot %s is not a registered slot", o.Slot)}
+			refusal = &exitcode.Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("--slot %s is not a registered slot", o.Slot)}
 			return
 		}
 		token := make([]byte, 16)
@@ -143,7 +143,7 @@ func reserve(env Env, root string, o SendOpts) (Entry, error) {
 		Section.Write(doc, list)
 	})
 	if err != nil {
-		return Entry{}, &Error{Exit: exitcode.ExitFailed, Message: "escalation intent was not written: " + err.Error()}
+		return Entry{}, &exitcode.Error{Exit: exitcode.ExitFailed, Message: "escalation intent was not written: " + err.Error()}
 	}
 	return e, refusal
 }
@@ -211,11 +211,11 @@ func deliveryFailure(e Entry, err error) (SendResult, error) {
 	if code == exitcode.ExitResolution {
 		err = fmt.Errorf("no such %s %s: %w", e.Kind, e.Ref(), err)
 	}
-	var ee *Error
+	var ee *exitcode.Error
 	if errors.As(err, &ee) {
 		code = ee.Exit
 	}
-	return SendResult{Entry: e}, &Error{Exit: code, Message: fmt.Sprintf("escalation %s delivery %s: %v; repeat the send command or inspect with rota round escalate check %s", e.ID, state, err, e.ID), Data: data}
+	return SendResult{Entry: e}, &exitcode.Error{Exit: code, Message: fmt.Sprintf("escalation %s delivery %s: %v; repeat the send command or inspect with rota round escalate check %s", e.ID, state, err, e.ID), Data: data}
 }
 
 // Resume explicitly retries an existing intent using its immutable saved payload.
@@ -231,7 +231,7 @@ func Resume(ctx context.Context, env Env, root, id string) (SendResult, error) {
 			return deliver(ctx, env.withDefaults(), root, e, true)
 		}
 	}
-	return SendResult{}, &Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("no escalation %s", id)}
+	return SendResult{}, &exitcode.Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("no escalation %s", id)}
 }
 
 // deliver holds only the operation flock across network calls, never the registry lock.
@@ -355,7 +355,7 @@ func deliver(ctx context.Context, env Env, root string, entry Entry, allowCreate
 			if err := saveEntry(root, e); err != nil {
 				// Retain the remote identity for diagnostics; disk still holds unknown.
 				d.State = DeliveryUnknown
-				res, runErr = deliveryFailure(e, &Error{Exit: exitcode.ExitFailed, Message: fmt.Sprintf("comment %s posted but completion was not written: %v", e.CommentID, err)})
+				res, runErr = deliveryFailure(e, &exitcode.Error{Exit: exitcode.ExitFailed, Message: fmt.Sprintf("comment %s posted but completion was not written: %v", e.CommentID, err)})
 				var url string
 				var urlErr error
 				if e.Kind == "pr" {
@@ -367,7 +367,7 @@ func deliver(ctx context.Context, env Env, root string, entry Entry, allowCreate
 				if urlErr != nil {
 					res.Warnings = append(res.Warnings, "comment posted but its url could not be read: "+urlErr.Error())
 				}
-				if ee, ok := runErr.(*Error); ok {
+				if ee, ok := runErr.(*exitcode.Error); ok {
 					ee.Data.(*jsonx.Object).Set("url", url)
 				}
 				return nil
