@@ -117,7 +117,7 @@ func (s Store) RegenerateBlock(key, scope string) (string, error) {
 		}
 		body = strings.Join(lines, "\n")
 	}
-	return section.UpsertBlock(target, key, section.Wrap(key, fmt.Sprintf("%s\n\n%s\n\n%s\n", cfg.heading, cfg.intro, body)))
+	return section.UpsertBlock(s.Root, target, key, section.Wrap(key, fmt.Sprintf("%s\n\n%s\n\n%s\n", cfg.heading, cfg.intro, body)))
 }
 
 // WriteCustomBlock wraps body in the key's markers and upserts it into the
