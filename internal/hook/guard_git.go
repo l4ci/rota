@@ -484,17 +484,27 @@ func (g *guard) configuredPush(c gitCall, remote string, named, force bool) erro
 			}
 		}
 	}
-	var specs []string
-	if remote != "" {
-		specs = cfg["remote."+remote+".push"]
-	} else {
-		// git may pick any remote the guard cannot name.
-		for key, v := range cfg {
-			if strings.HasPrefix(key, "remote.") && strings.HasSuffix(key, ".push") {
-				specs = append(specs, v...)
+	// git may pick any remote the guard cannot name.
+	remotes := []string{remote}
+	if remote == "" {
+		remotes = nil
+		for key := range cfg {
+			if rest, ok := strings.CutPrefix(key, "remote."); ok && strings.Contains(rest, ".") {
+				remotes = append(remotes, rest[:strings.LastIndex(rest, ".")])
 			}
 		}
-		slices.Sort(specs)
+		slices.Sort(remotes)
+		remotes = slices.Compact(remotes)
+	}
+	var specs []string
+	for _, r := range remotes {
+		switch strings.ToLower(last("remote." + r + ".mirror")) {
+		case "", "false", "no", "off", "0":
+		default:
+			g.deny("remote.%s.mirror makes this push update every ref, a base branch included: push your own branch by name", r)
+			return nil
+		}
+		specs = append(specs, cfg["remote."+r+".push"]...)
 	}
 	if len(specs) == 0 {
 		if last("push.default") == "matching" {

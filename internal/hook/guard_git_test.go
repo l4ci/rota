@@ -224,3 +224,23 @@ func TestGuardBarePushRepoFlagIsNotAValue(t *testing.T) {
 		}
 	}
 }
+
+// A remote in mirror mode updates every ref on a refspec-less push (#4826).
+func TestGuardBarePushMirrorRemoteDenies(t *testing.T) {
+	for _, tc := range []struct {
+		line, cfg string
+		deny      bool
+	}{
+		{"git push", "remote.origin.mirror=true", true},
+		{"git push origin", "remote.origin.mirror=Yes", true},
+		{"git push -f", "remote.origin.mirror=1", true},
+		{"git push $R", "remote.fork.mirror=on", true},
+		{"git push", "remote.origin.mirror=false", false},
+		{"git push origin", "remote.fork.mirror=true", false},
+	} {
+		got := decide(t, tc.line, repoGit("origin", gBranch, "branch."+gBranch+".remote=origin", tc.cfg))
+		if tc.deny != strings.Contains(got, "mirror") || (!tc.deny && got != "") {
+			t.Errorf("%q with %s: %q", tc.line, tc.cfg, got)
+		}
+	}
+}
