@@ -2,11 +2,13 @@ package knowledge
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/pathglob"
@@ -69,12 +71,18 @@ func relativeFile(root, file string) (string, bool) {
 // PathEntries reads umbrella and applicable repo-local knowledge, plus the
 // umbrella's active decisions. Umbrella patterns are relative to Root; repo
 // patterns are relative to the registered repo. No tier or hit files are written.
+//
+// Each source fails alone: the entries of every readable one are returned beside
+// the joined errors of the rest. Tiers are read only for a scope with a matching
+// tiered bullet, and a bullet whose tier cannot be read is left out, since it may
+// be deprecated.
 func (s Store) PathEntries(file string) ([]PathEntry, error) {
 	rel, inside := relativeFile(s.Root, file)
 	if !inside {
 		return nil, nil
 	}
 	var entries []PathEntry
+	var errs []error
 	readKnowledge := func(scope, relative string) error {
 		p, err := s.KnowledgePath(scope)
 		if err != nil {
@@ -84,10 +92,9 @@ func (s Store) PathEntries(file string) ([]PathEntry, error) {
 		if err != nil {
 			return err
 		}
-		tiers, err := s.effectiveBackfilled(scope)
-		if err != nil {
-			return err
-		}
+		var tiers *Sidecar
+		var tiersErr error
+		loadTiers := sync.OnceFunc(func() { tiers, tiersErr = s.effectiveBackfilled(scope) })
 		for _, topic := range section.Topics(content) {
 			for _, b := range bulletfmt.Bullets(topic.Body) {
 				title := b.Title
@@ -97,9 +104,14 @@ func (s Store) PathEntries(file string) ([]PathEntry, error) {
 				}
 				tier := ""
 				if tiered(topic.Name) {
+					loadTiers()
+					if tiersErr != nil {
+						continue
+					}
 					e, _, err := tiers.Get(topic.Name, title)
 					if err != nil {
-						return err
+						errs = append(errs, err)
+						continue
 					}
 					tier = e.Tier
 				}
@@ -108,11 +120,9 @@ func (s Store) PathEntries(file string) ([]PathEntry, error) {
 				}
 			}
 		}
-		return nil
+		return tiersErr
 	}
-	if err := readKnowledge(Umbrella, rel); err != nil {
-		return nil, err
-	}
+	errs = append(errs, readKnowledge(Umbrella, rel))
 	var names []string
 	for name := range s.Repos {
 		names = append(names, name)
@@ -120,14 +130,12 @@ func (s Store) PathEntries(file string) ([]PathEntry, error) {
 	sort.Strings(names)
 	for _, name := range names {
 		if local, ok := relativeFile(s.Repos[name], file); ok {
-			if err := readKnowledge(name, local); err != nil {
-				return nil, err
-			}
+			errs = append(errs, readKnowledge(name, local))
 		}
 	}
 	content, err := ReadFile(s.decisionsPath())
 	if err != nil {
-		return nil, err
+		errs = append(errs, err) // content is "", so no decision matches
 	}
 	content = ActiveDecisions(content)
 	for _, topic := range decisionTopics(content) {
@@ -138,5 +146,5 @@ func (s Store) PathEntries(file string) ([]PathEntry, error) {
 			}
 		}
 	}
-	return entries, nil
+	return entries, errors.Join(errs...)
 }
