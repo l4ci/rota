@@ -14,7 +14,8 @@
     "stderr": "",
     "rc": 0,
     "changed": {
-      "../AGENTS.md": "# Agents\n\n\u003c!-- rota-vision-start --\u003e\n## Vision\n\nbody\n\u003c!-- rota-vision-end --\u003e\n"
+      "../AGENTS.md": "# Agents\n\n\u003c!-- rota-vision-start --\u003e\n## Vision\n\nbody\n\u003c!-- rota-vision-end --\u003e\n",
+      "instructions.lock": ""
     },
     "removed": []
   }

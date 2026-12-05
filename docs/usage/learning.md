@@ -71,6 +71,10 @@ own `--path`. A trailing `/` acts like `/**`: `internal/storage/` covers files d
 inside that directory and in nested directories. A bare `internal/storage` stays an
 exact path and does not cover its files. No scope means topic
 consult only. Deprecated learnings and retired or superseded decisions are skipped.
+A knowledge or decisions file that cannot be read hides only its own entries. When
+a scope's tiers cannot be read (an unparsable `knowledge-tier.json`, for example),
+its matching learnings are skipped, because one may be deprecated; decisions,
+glossary terms and other scopes are still recalled.
 External knowledge has no project path scope. Re-run `rota hook install` to update
 an older Bash-only installation; `rota hook uninstall` removes the marked hook.
 
