@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"runtime"
 	"runtime/debug"
+
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Set at link time: -X github.com/l4ci/rota/internal/version.Version=5.0.0
@@ -68,9 +70,7 @@ func resolve(ver, commit, date string, bi *debug.BuildInfo) Info {
 	if info.Version == "" {
 		info.Version = "dev"
 	}
-	if len(info.Commit) > 7 {
-		info.Commit = info.Commit[:7]
-	}
+	info.Commit = strutil.ShortSHA(info.Commit)
 	return info
 }
 

@@ -49,12 +49,6 @@ func Drop(name string) bool {
 	return is(name)
 }
 
-// isKV is is for a KEY=value entry as os.Environ returns it.
-func isKV(kv string) bool {
-	k, _, _ := strings.Cut(kv, "=")
-	return is(k)
-}
-
 // Scrub unsets host-session and harness-config variables from the process environment. The shell
 // harness applies the same prefix rule through the generated prefix file.
 func Scrub() {
