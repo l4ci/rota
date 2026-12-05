@@ -21,8 +21,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lanes import LANES  # noqa: E402
-from skilldocs import Fail, load, read  # noqa: E402
+from skilldocs import LANES, Fail, load, read  # noqa: E402
 EDIT_NOTE = '<!-- edit docs/skills/*.md and run python3 scripts/skills-docs.py -->'
 
 

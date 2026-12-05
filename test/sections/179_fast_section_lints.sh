@@ -61,6 +61,11 @@ for p in $DOCLINT_SCRIPTS; do
   grep -qx "plan: docs" <<<"$OUT" || fail "doclint runs $p but fast.sh has no docs mapping for it: $OUT"
 done
 
+# #4735: whichever script defines the lane list, a change to it plans the docs check.
+LANE_DEF="$(cd "$REPO" && grep -l '^LANES = ' scripts/*.py)" || fail "no script under scripts/ defines LANES"
+OUT=$(fast_plan "$LANE_DEF")
+grep -qx "plan: docs" <<<"$OUT" || fail "$LANE_DEF defines the lane list but a change to it plans no docs check: $OUT"
+
 # #4476: each gate input plans a check that exercises it.
 for row in \
   'test/grep-gate.sh|infra' \
