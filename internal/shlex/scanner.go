@@ -201,8 +201,9 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 	arithOpenClose = -1
 	arithDepth := 0 // depth outside the innermost open ((...)), 0 when in none
 	comment := false
-	// Open ${...} and [...]: a `<<` in them is a shift or plain text.
-	braces, brackets := 0, 0
+	// The closers of the open ${...}, $[...] and subscripts, innermost last: a
+	// `<<` in them is a shift or plain text. Only the innermost one can close.
+	var open []byte
 	var pending []Heredoc
 	for j < len(sc.S) && depth > 0 {
 		switch sc.S[j] {
@@ -225,21 +226,18 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 					j = inner - 1
 				}
 			}
-		case '}':
-			if !comment && braces > 0 {
-				braces--
+		case '}', ']':
+			if !comment && len(open) > 0 && open[len(open)-1] == sc.S[j] {
+				open = open[:len(open)-1]
 			}
 		case '[':
-			if !comment {
-				brackets++
-			}
-		case ']':
-			if !comment && brackets > 0 {
-				brackets--
+			// A stray `[` (the test command, a glob) opens nothing.
+			if !comment && (sc.S[j-1] == '$' || isNameByte(sc.S[j-1])) {
+				open = append(open, ']')
 			}
 		case '$':
 			if !comment && j+1 < len(sc.S) && sc.S[j+1] == '{' {
-				braces++
+				open = append(open, '}')
 				j += 2
 				continue
 			}
@@ -253,7 +251,8 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 				continue
 			}
 		case '#':
-			comment = comment || strings.IndexByte(" \t\n;|&(", sc.S[j-1]) >= 0
+			inExpansion := len(open) > 0 && open[len(open)-1] == '}'
+			comment = comment || !inExpansion && strings.IndexByte(" \t\n;|&()", sc.S[j-1]) >= 0
 		case '\n':
 			comment = false
 			if len(pending) > 0 {
@@ -264,7 +263,7 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 		case '<':
 			if strings.HasPrefix(sc.S[j:], "<<<") {
 				j += 2
-			} else if strings.HasPrefix(sc.S[j:], "<<") && !comment && !arith && arithDepth+braces+brackets == 0 {
+			} else if strings.HasPrefix(sc.S[j:], "<<") && !comment && !arith && arithDepth == 0 && len(open) == 0 {
 				hd := &Scanner{S: sc.S, I: j}
 				if h, err := hd.HeredocHeader(); err == nil && hd.I > j+2 {
 					pending = append(pending, h)
@@ -293,6 +292,10 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 		return 0, 0, ErrUnbalanced
 	}
 	return j, arithOpenClose, nil
+}
+
+func isNameByte(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
 // skipBodies returns the index after the bodies of pending that start at at. A
