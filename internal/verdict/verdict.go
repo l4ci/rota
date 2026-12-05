@@ -833,11 +833,15 @@ type failScope struct {
 	Wide bool
 	// SecondOpinion adds the second-opinion record, whatever runner made it.
 	SecondOpinion bool
+	// AllCore carries both failing core records at the effective review's sha,
+	// so the relay preserves both sets of findings without changing the verdict.
+	AllCore bool
 }
 
 // failingRecords is the one rule for which records fail a branch, in blocking
 // order: the review (spec, quality), cross, then each lens, then second opinion
-// when asked. Across heads the review is the effective one (EffectiveReview)
+// when asked. Across heads the review is the effective one (EffectiveReview),
+// with both failing core records when AllCore asks for their findings,
 // and a stale record still counts; for the other kinds only a newer record of
 // the same kind clears it. At a head each of spec and quality is its own latest record at that
 // head. CONCERNS and QA never fail unless Wide finds a blocking finding. Blocking,
@@ -853,6 +857,14 @@ func failingRecords(list []Record, s failScope) []Record {
 	} else {
 		if r, ok := EffectiveReview(list); ok {
 			cands = append(cands, r)
+			if s.AllCore && r.Verdict == Fail {
+				core := slices.DeleteFunc(latestRecords(list, coreReviewKinds), func(c Record) bool {
+					return !AtHead(c, r.Sha) || c.Verdict != Fail
+				})
+				if len(core) > 0 {
+					cands = core
+				}
+			}
 		}
 		kinds := relayNonCoreKinds
 		if s.SecondOpinion {
@@ -876,11 +888,13 @@ func firstFailing(list []Record, s failScope) (Record, bool) {
 }
 
 // RelayFailing is the relay rule: the FAIL records a review relay carries, the
-// effective review, cross and each lens, across heads and without second
-// opinion. A blocking finding under CONCERNS does not count; BounceFailing
-// is the wider rule.
+// failing spec and quality records at the effective review's sha, cross and
+// each lens, across heads and without second opinion. A legacy combined FAIL
+// without its original failing core record still counts. Callers with a head
+// apply ForHead first so recovered reports obey the gate's precedence.
+// A blocking finding under CONCERNS does not count; BounceFailing is wider.
 func RelayFailing(list []Record) []Record {
-	return failingRecords(list, failScope{})
+	return failingRecords(list, failScope{AllCore: true})
 }
 
 // BounceFailing is the bounce rule at head: the records a bounce would relay,
