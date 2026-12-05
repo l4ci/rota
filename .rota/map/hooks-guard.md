@@ -21,7 +21,7 @@ Depends on: config, fsio, jsonx, keepstate, knowledge, rotastate, rotatree, shle
 - hooks/hooks.json:1 — plugin SessionStart hook; hooks/session-start.sh:1 version check
 
 ## Key files / dirs
-- internal/hook/ — apply, contextguard, doc (package doc listing every duty), guard, guard_decide, guard_gh (`gh`, `gh api`, GraphQL), guard_git (per-subcommand git rules), guard_parse, handoff, install (settings merge/removal), payload, prompt, recall, scope (`Scope`, settings paths, `IsOurs` entry matching), settings (`Settings`, `LoadSettings`), state, stop, usage, view
+- internal/hook/ — apply, contextguard, doc (package doc listing every duty), guard, guard_decide, guard_gh (`gh`, `gh api`, GraphQL), guard_git (per-subcommand git rules), guard_parse, handoff, install (settings merge/removal), payload, recall, scope (`Scope`, settings paths, `IsOurs` entry matching), settings (`Settings`, `LoadSettings`), state, stop, usage, view
 - internal/roundhook/ — `roundhook.go` only: the orchestrator-facing round view the Stop and prompt hooks print (`Prompt`, `ExitDigest`, `StopBlock`); reads the registry and the `roundlease.Armed` marker, nothing else of the loop; imports escalation, landfreeze, rotastate, roundlease, worker; called from internal/cli (the watcher loop stays in round-orchestration)
 - internal/keepstate/ — records the keepalive supervisor and the Stop hook share (see workers); `hook` imports it
 - hooks/ — hooks.json and session-start.sh (plugin only: points at /rota:rota-install when the binary is missing or version differs)
