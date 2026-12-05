@@ -309,6 +309,9 @@ func TestGuardDeniesHeredoc(t *testing.T) {
 		{"cat <<A\nx\\\nA\n'\nA\ngit push -f origin main", push},
 		{"x=$(cat <<A\nA;git push -f origin main)\nA\n)", amb},
 		{"x=$(cat <<'A'\nA git push -f origin main )\nA\n)", amb},
+		// A trusted body queued after an untrusted one is not skipped either.
+		{"x=$(cat <<$A <<B\n$A\n)\ncat <<C\nB\n); git push -f origin main\nC", amb},
+		{"x=$(<<A cat <<B\nA\n)\ncat <<C\nB\n); git push -f origin main\nC", amb},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			got := Guard(tc.line, guardEnv())

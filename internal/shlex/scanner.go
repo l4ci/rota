@@ -336,7 +336,7 @@ func (sc *Scanner) skipBodies(at int, pending []announced) (int, error) {
 		if !found {
 			break
 		}
-		if !h.trusted {
+		if !h.trusted || !skip {
 			if strings.ContainsAny(h.Delim+body, "'\"()\\`") {
 				return 0, ErrAmbiguous
 			}
