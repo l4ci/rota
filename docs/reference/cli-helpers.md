@@ -136,7 +136,7 @@ exit codes and repo scope: [verb contract](../contributing/contract/README.md).
 | `rota backlog drift` | open items that commits already mention |
 | `rota backlog backfill` | stamp Since: on open items that lack it |
 | `rota backlog archive [--days <n>]` | move old completed items to ARCHIVE.md |
-| `rota backlog stale --kind <map\|knowledge\|todo> [--days <n>]` | stale map, knowledge or backlog entries; `todo` reads the selected tracker and lists items it could not date under `skippedUndated` (`--json`) |
+| `rota backlog stale --kind <map\|knowledge\|todo> [--days <n>]` | stale map, knowledge or backlog entries; `knowledge` reads one scope's file (`--repo`, else the sub-repo you are in, else the umbrella); `todo` reads the selected tracker and lists items it could not date under `skippedUndated` (`--json`) |
 
 ## `rota summary`
 

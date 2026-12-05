@@ -334,6 +334,16 @@ func backlogStale(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+		var knowledgeFile string
+		if *kind == "knowledge" {
+			st, scope, err := knStore(c)
+			if err != nil {
+				return Result{}, err
+			}
+			if knowledgeFile, err = st.KnowledgePath(scope); err != nil {
+				return Result{}, knErr(err)
+			}
+		}
 		var todos stale.TodoSource
 		if *kind == "todo" {
 			be, err := openBacklog(c, root, false, "")
@@ -342,7 +352,7 @@ func backlogStale(fs *flag.FlagSet) RunFunc {
 			}
 			todos = be
 		}
-		rep, err := stale.FindReport(c.deps().Repo(root), root, *kind, *days, today, todos)
+		rep, err := stale.FindReport(c.deps().Repo(root), root, *kind, *days, today, knowledgeFile, todos)
 		if err != nil {
 			return backlogFail(err)
 		}

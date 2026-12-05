@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/l4ci/rota/internal/backlog"
@@ -15,7 +16,6 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/mapqa"
 	"github.com/l4ci/rota/internal/pystr"
-	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/stamp"
 )
@@ -60,6 +60,8 @@ type Report struct {
 }
 
 // FindReport lists the entries of kind that are days or more old on today.
+// knowledgeFile is the KNOWLEDGE.md of the scope under root that the knowledge
+// kind reads (knowledge.Store.KnowledgePath); the other kinds ignore it.
 // Missing files give none. Map entries are dated by their frontmatter "touched"
 // or, failing that, the last git commit of the file. Each knowledge topic is
 // dated by the newest commit that changed one of its own lines (git blame), so
@@ -68,7 +70,7 @@ type Report struct {
 // field. A knowledge file git cannot blame (untracked) gives none; a blame that
 // fails to run is an error. SkippedUndated counts items without a usable
 // Captured date (always 0 for the map and knowledge kinds).
-func FindReport(repo git.Repo, root, kind string, days int, today time.Time, todos TodoSource) (Report, error) {
+func FindReport(repo git.Repo, root, kind string, days int, today time.Time, knowledgeFile string, todos TodoSource) (Report, error) {
 	var es []Entry
 	var skipped int
 	var err error
@@ -76,7 +78,7 @@ func FindReport(repo git.Repo, root, kind string, days int, today time.Time, tod
 	case "map":
 		es, err = findMap(repo, root, days, today)
 	case "knowledge":
-		es, err = findKnowledge(repo, root, days, today)
+		es, err = findKnowledge(repo, root, knowledgeFile, days, today)
 	case "todo":
 		es, skipped, err = findTodo(days, today, todos)
 	default:
@@ -101,17 +103,22 @@ func findMap(repo git.Repo, root string, days int, today time.Time) ([]Entry, er
 	return out, nil
 }
 
-func findKnowledge(repo git.Repo, root string, days int, today time.Time) ([]Entry, error) {
-	text, err := fsio.ReadUserText(rotatree.File(root, rotatree.KnowledgeFile))
+func findKnowledge(repo git.Repo, root, file string, days int, today time.Time) ([]Entry, error) {
+	text, err := fsio.ReadUserText(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	dates, ok, err := repo.BlameLineDates(context.Background(), rotatree.Rel(rotatree.KnowledgeFile))
+	rel, err := filepath.Rel(root, file)
 	if err != nil {
-		return nil, fmt.Errorf("blame %s: %w", rotatree.Rel(rotatree.KnowledgeFile), err)
+		return nil, err
+	}
+	rel = filepath.ToSlash(rel)
+	dates, ok, err := repo.BlameLineDates(context.Background(), rel)
+	if err != nil {
+		return nil, fmt.Errorf("blame %s: %w", rel, err)
 	}
 	if !ok {
 		return nil, nil
