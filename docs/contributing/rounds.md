@@ -10,7 +10,7 @@ Set `round.brief` to this file's path to make the assignment pointer name it as 
 ## The gate
 
 The full gate runs once, at merge: `rota worker gate` runs `test.full` on the merged
-tree through `bash test/gate.sh`: validate-skills, the doc lints (`bash test/doclint.sh`: prose pins, the
+tree through `bash test/gate.sh`: the doc lints (`bash test/doclint.sh`: validate-skills, prose pins, the
 `.worktrees/` decoy check, that every `rota` verb the docs name exists, and the contract-doc stamps below), the grep gate (`bash test/grep-gate.sh`), the gofmt check (`bash test/gofmt.sh`, the same `gofmt -l` CI runs), `go vet ./...`, `go test -race -timeout 30m ./...`
 and the smoke suite in shards (`ROTA_SMOKE_SHARDS`, default one per two cores, 1 to 4), all at once.
 The Go tests start `internal/worker`, `internal/round` and `internal/cli` in separate processes alongside the remaining packages, so the largest packages do not wait for a package slot.
@@ -49,7 +49,7 @@ brief: trusted steps are quoted in it, and when they would be skipped the brief 
 posted on the PR and saved under `.rota/qa-runs/behaviour/`. Commands run as written, so a repo that tests its own binary
 writes `go run ./cmd/<x> ...`. No section, no run.
 
-GitHub CI (`.github/workflows/ci.yml`: gofmt, `go vet`, `go test`, validate-skills, doclint) is a backstop, not
+GitHub CI (`.github/workflows/ci.yml`: gofmt, `go vet`, `go test`, doclint with validate-skills) is a backstop, not
 the merge gate. It runs on pushes to `main`, on PRs once they are ready for review (opened non-draft,
 reopened, or marked ready; drafts are skipped) and on manual dispatch, not on every push to an open PR. A
 newer run on the same ref cancels the older one. The local gate above decides whether a PR merges.
@@ -66,7 +66,7 @@ A fixture that assigns a worker must carry its own `skills/references/worker-con
 
 Before a PR, a worker runs targeted checks only, as the [worker contract](../../skills/references/worker-contract.md)
 says: `rota test run fast`. In this repo that runs `test/fast.sh`, which maps the changed files to
-`python3 test/validate-skills.py`, `bash test/doclint.sh` (skill, doc or markdown changes), `go vet` and `go test` for the
+`bash test/doclint.sh` (validate-skills included; skill, doc or markdown changes), `go vet` and `go test` for the
 packages it touched, and only the smoke sections its change adds or touches, sourced through `test/runner.sh`
 in a sandbox (sections are never executable alone). Several workers running full suites at once
 starve the CPU and turn time-budgeted tests into false reds. A stale branch does not need a re-run

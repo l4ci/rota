@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The full merge gate, run concurrently: validate-skills, the doc lints
-# (test/doclint.sh), the Python harness tests (test/py-tests.sh), the grep gate (test/grep-gate.sh), gofmt, go vet, go test -race and the smoke suite split into N shards, all at once (#82).
+# The full merge gate, run concurrently: the doc lints
+# (test/doclint.sh, which runs validate-skills), the Python harness tests (test/py-tests.sh), the grep gate (test/grep-gate.sh), gofmt, go vet, go test -race and the smoke suite split into N shards, all at once (#82).
 # Use `rota test-audit` for current gate timings
 # (measured median about 10 minutes).
 # Failed Go packages and smoke shards retry once after all initial checks exit.
@@ -227,7 +227,6 @@ go_retry_budget() {
 TIMEFORMAT='%R'
 START=$SECONDS
 if [ "$SMOKE_ONLY" = 0 ]; then
-  launch validate python3 test/validate-skills.py
   launch doclint bash test/doclint.sh
   launch pytests bash test/py-tests.sh
   launch grepgate bash test/grep-gate.sh
