@@ -5,7 +5,18 @@
 import os
 
 import fmlite
-from lanes import lane_error
+
+# Lane order sets the index and site order.
+LANES = [
+    ('capture', 'Capture'),
+    ('plan', 'Plan'),
+    ('execute', 'Execute'),
+    ('ship', 'Ship'),
+    ('persist', 'Persist'),
+    ('rounds', 'Rounds'),
+    ('maintenance', 'Maintenance'),
+]
+LANE_NAME = dict(LANES)
 
 REQUIRED = ['skill', 'lane', 'order', 'situation', 'summary', 'not_when',
             'before', 'after', 'manual_only', 'flags', 'example']
@@ -21,6 +32,13 @@ def read(path):
 
 
 # -- loading and validation ----------------------------------------------------
+
+def lane_error(rel, lane):
+    """The validation message for a page whose lane is not a known one, else None."""
+    if lane in LANE_NAME:
+        return None
+    return '%s: lane %r is not one of %s' % (rel, lane, ', '.join(LANE_NAME))
+
 
 def load(root):
     errs = []

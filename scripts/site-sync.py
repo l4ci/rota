@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fmlite  # noqa: E402
 import video_catalog  # noqa: E402
 import skilldocs  # noqa: E402
-from lanes import LANES, LANE_NAME  # noqa: E402
+from skilldocs import LANES, LANE_NAME  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(REPO, "docs")
