@@ -17,6 +17,7 @@ import (
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/migrate"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -411,5 +412,14 @@ func TestTrackerVerbCorruptConnectionsExits5(t *testing.T) {
 	code, _, stderr := rotaRun(t, "--json", "-C", root, "labels", "sync")
 	if code != ExitUnavailable || !strings.Contains(stderr, connections.Path(dir)) {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+}
+
+// A migration stopped by a busy connection lock is a retry (#4837).
+func TestMigrateIssuesBusyLockIsRetry(t *testing.T) {
+	_, err := migrateIssuesFail(&migrate.Result{Total: 2}, &tracker.Error{Kind: tracker.KindBusy, Message: "lock timeout"})
+	var e *Error
+	if !errors.As(err, &e) || e.Exit != ExitRetry {
+		t.Fatalf("err = %v, want exit %d", err, ExitRetry)
 	}
 }

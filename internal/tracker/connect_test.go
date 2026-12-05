@@ -111,15 +111,16 @@ func TestNewJiraRefusesInvalidConnection(t *testing.T) {
 	}
 }
 
-// A busy lock met while finding the connection stays a lock timeout, so the
-// CLI can say retry (exit 6) instead of unavailable (#4837).
+// A busy lock met while finding the connection stays a lock timeout and is a
+// tracker error that exits 6, so every caller that maps tracker errors says
+// retry, not unavailable or a rota bug (#4837).
 func TestRESTTrackerKeepsABusyLock(t *testing.T) {
 	d := restDeps{Conn: func(context.Context, string) (connections.Connection, string, error) {
 		return connections.Connection{}, "", fmt.Errorf("moving secrets: %w", fsio.ErrLockTimeout)
 	}}
 	_, _, _, err := d.restConn(context.Background(), Settings{Source: "jira", Connection: "c"}, jiraSpec, "")
 	var te *Error
-	if !errors.Is(err, fsio.ErrLockTimeout) || errors.As(err, &te) {
-		t.Fatalf("err = %#v, want the lock timeout unconverted", err)
+	if !errors.Is(err, fsio.ErrLockTimeout) || !errors.As(err, &te) || te.Kind.Exit() != 6 {
+		t.Fatalf("err = %#v, want a tracker error exiting 6 that is the lock timeout", err)
 	}
 }

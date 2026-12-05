@@ -84,7 +84,8 @@ func (d restDeps) restConn(ctx context.Context, s Settings, spec restSpec, missi
 	}
 	conn, secret, err := d.resolver()(ctx, s.Connection)
 	if errors.Is(err, fsio.ErrLockTimeout) {
-		return connections.Connection{}, "", nil, err // retry, not unavailable
+		// Still a tracker.Error, so every caller that maps by kind says retry.
+		return connections.Connection{}, "", nil, &Error{Kind: KindBusy, Code: 3, Message: err.Error(), Cause: err}
 	}
 	if err != nil {
 		return connections.Connection{}, "", nil, Unavailable("%v", err)
