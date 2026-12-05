@@ -38,14 +38,18 @@ func parseBullet(line string) (title, body, stamp string, ok bool) {
 }
 
 // datedSpan reads a bullet with its continuation lines (a bulletfmt span) as a
-// dated bullet. The stamp ends either the first line or the last non-blank one;
-// stampAt is the index of that line.
+// dated bullet. The whole stamp ends either the first line or the last non-blank
+// one; stampAt is the index of that line.
 func datedSpan(lines []string) (title string, stampAt int, ok bool) {
 	last := len(lines) - 1
 	for last > 0 && strings.TrimSpace(lines[last]) == "" {
 		last--
 	}
 	for _, at := range []int{0, last} {
+		// A stamp broken across lines would join into one that no line holds.
+		if _, s := bulletfmt.SplitStamp(lines[at]); !stampRe.MatchString(s) {
+			continue
+		}
 		joined := lines[0]
 		for _, l := range lines[1 : at+1] {
 			joined += " " + strings.TrimSpace(l)

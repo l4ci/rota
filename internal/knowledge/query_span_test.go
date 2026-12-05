@@ -75,3 +75,24 @@ func TestQueryPrintsUndatedWrappedBulletUnchanged(t *testing.T) {
 		t.Fatalf("Query = %q, err=%v; want %q", out, err, head+body)
 	}
 }
+
+// A stamp broken across lines is no final stamp: the bullet stays undated.
+func TestQueryLeavesSplitStampUndated(t *testing.T) {
+	for _, body := range []string{
+		"- **Split** — first <!--\n  2026-01-01 -->\n",
+		"- **Split** — first\n  <!-- 2026-01-01\n  -->\n",
+	} {
+		s := lockedStore(t)
+		p, err := s.KnowledgePath(Umbrella)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("## Arch\n"+body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := s.Query(Umbrella, []string{"Arch"}, QueryOpts{})
+		if err != nil || out != head+body {
+			t.Errorf("Query = %q, err=%v; want %q", out, err, head+body)
+		}
+	}
+}
