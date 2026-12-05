@@ -20,6 +20,22 @@ const (
 // the CLI reports it as theirs to fix, not as a rota bug.
 var ErrBadMode = errors.New("limits.mode must be switch or sleep")
 
+// BadValueError is a stored value its key cannot hold. As with ErrBadMode the
+// user wrote it. Hint is the command that repairs Key.
+type BadValueError struct {
+	Key, Hint string
+	Err       error
+}
+
+func (e *BadValueError) Error() string { return e.Err.Error() }
+func (e *BadValueError) Unwrap() error { return e.Err }
+
+// BadPrompt is the BadValueError of a prompt key that is not a non-empty string.
+func BadPrompt(key string, got any) error {
+	return &BadValueError{Key: key, Hint: "run: rota config set " + key + ` "<text>"`,
+		Err: fmt.Errorf("%s must be a non-empty string (got %v)", key, got)}
+}
+
 // DefaultMargin is how long past a reset time a resume waits, and
 // DefaultMaxResumes how many resumes one session gets before the failure
 // escalates.
@@ -39,7 +55,8 @@ type Settings struct {
 }
 
 // LoadSettings reads and validates the keys from a merged config. A bad mode
-// wraps ErrBadMode (exit 5); any other error is the message of exit 70.
+// wraps ErrBadMode and a bad prompt or escalation issue is a BadValueError
+// (both exit 5); any other error is the message of exit 70.
 func LoadSettings(cfg any) (Settings, error) {
 	var s Settings
 	v, err := config.Value(cfg, "limits.mode")
@@ -61,7 +78,7 @@ func LoadSettings(cfg any) (Settings, error) {
 	}
 	ps, ok := p.(string)
 	if !ok || strings.TrimSpace(ps) == "" {
-		return s, fmt.Errorf("limits.resumePrompt must be a non-empty string (got %v)", p)
+		return s, BadPrompt("limits.resumePrompt", p)
 	}
 	s.Prompt = ps
 	return s, nil

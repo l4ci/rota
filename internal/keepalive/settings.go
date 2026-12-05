@@ -1,7 +1,6 @@
 package keepalive
 
 import (
-	"fmt"
 	"github.com/l4ci/rota/internal/tracker"
 	"strings"
 	"time"
@@ -37,8 +36,9 @@ const (
 // DefaultPrompt is the default of orchestrator.restartPrompt.
 const DefaultPrompt = "Continue as orchestrator: read the handoff injected at session start, run rota round status, and resume the round."
 
-// LoadSettings reads and validates the keys from a merged config. An error is
-// the message of exit 70.
+// LoadSettings reads and validates the keys from a merged config. A bad
+// restart prompt or escalation issue is a limits.BadValueError (exit 5); any
+// other error is the message of exit 70.
 func LoadSettings(cfg any) (Settings, error) {
 	var s Settings
 	var err error
@@ -62,7 +62,7 @@ func LoadSettings(cfg any) (Settings, error) {
 	}
 	p, ok := v.(string)
 	if !ok || strings.TrimSpace(p) == "" {
-		return s, fmt.Errorf("orchestrator.restartPrompt must be a non-empty string (got %v)", v)
+		return s, limits.BadPrompt("orchestrator.restartPrompt", v)
 	}
 	s.Prompt = p
 	return s, nil

@@ -36,15 +36,21 @@ func Raise(n Notice, send func(issue tracker.IssueKey, title, body string) (stri
 }
 
 // EscalateIssue reads orchestrator.escalateIssue from a merged config; empty
-// means unset.
+// means unset. A bad value is a BadValueError.
 func EscalateIssue(cfg any) (tracker.IssueKey, error) {
+	bad := func(err error) error {
+		return &BadValueError{Key: "orchestrator.escalateIssue", Hint: "run: rota config set orchestrator.escalateIssue 0 (unset), or an issue number or key", Err: err}
+	}
 	raw, err := config.EscalateIssue(cfg)
-	if err != nil || raw == "" {
-		return "", err
+	if err != nil {
+		return "", bad(err)
+	}
+	if raw == "" {
+		return "", nil
 	}
 	k, ok := tracker.ParseKey(raw)
 	if !ok {
-		return "", fmt.Errorf("orchestrator.escalateIssue must be an issue number or a key like PROJ-123 (got %q)", raw)
+		return "", bad(fmt.Errorf("orchestrator.escalateIssue must be an issue number or a key like PROJ-123 (got %q)", raw))
 	}
 	return k, nil
 }

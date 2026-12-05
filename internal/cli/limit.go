@@ -288,7 +288,17 @@ func limitSettingsErr(err error) error {
 	if errors.Is(err, limits.ErrBadMode) {
 		return &Error{Exit: ExitUnavailable, Message: err.Error(), Hint: "run: rota config set limits.mode switch (or sleep)"}
 	}
-	return &Error{Exit: ExitInternal, Message: err.Error(), Hint: "fix the limits.* key with: rota config set"}
+	return settingsErr(err, "limits")
+}
+
+// settingsErr classes a settings failure: a bad stored value is the user's to
+// fix (exit 5), anything else is a rota bug. family names the keys' group.
+func settingsErr(err error, family string) error {
+	var bad *limits.BadValueError
+	if errors.As(err, &bad) {
+		return &Error{Exit: ExitUnavailable, Message: err.Error(), Hint: bad.Hint}
+	}
+	return &Error{Exit: ExitInternal, Message: err.Error(), Hint: "fix the " + family + ".* key with: rota config set"}
 }
 
 // ---- rota limit watch -----------------------------------------------------------
