@@ -255,7 +255,7 @@ func keepaliveRun(fs *flag.FlagSet) RunFunc {
 		if !*noLimits {
 			lset, err := limits.LoadSettings(cfg)
 			if err != nil {
-				return Result{}, &Error{Exit: ExitInternal, Message: err.Error(), Hint: "fix the limits.* key with: rota config set"}
+				return Result{}, limitSettingsErr(err)
 			}
 			env.Limits = limitsLoop(c, root, cfg, lset, c.deps().PID(), gap)
 		}

@@ -283,6 +283,14 @@ func limitsLoop(c *Ctx, root string, cfg any, set limits.Settings, holderPID int
 	}
 }
 
+// limitSettingsErr classes a limits.LoadSettings failure.
+func limitSettingsErr(err error) error {
+	if errors.Is(err, limits.ErrBadMode) {
+		return &Error{Exit: ExitUnavailable, Message: err.Error(), Hint: "run: rota config set limits.mode switch (or sleep)"}
+	}
+	return &Error{Exit: ExitInternal, Message: err.Error(), Hint: "fix the limits.* key with: rota config set"}
+}
+
 // ---- rota limit watch -----------------------------------------------------------
 
 func limitWatch(fs *flag.FlagSet) RunFunc {
@@ -304,7 +312,7 @@ func limitWatch(fs *flag.FlagSet) RunFunc {
 		}
 		set, err := limits.LoadSettings(cfg)
 		if err != nil {
-			return Result{}, &Error{Exit: ExitInternal, Message: err.Error(), Hint: "fix the limits.* key with: rota config set"}
+			return Result{}, limitSettingsErr(err)
 		}
 		cd, err := c.CommonDir(root)
 		if err != nil {
