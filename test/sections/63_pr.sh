@@ -1,7 +1,6 @@
 echo "ship pr: GitHub PR / GitLab MR, --items lines"
 
 TMP_PR="$(mktemp -d)"
-trap 'rm -rf "$TMP_PR"' EXIT
 
 # PRBODY <db>: body of the newest stored PR/MR
 PRBODY() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["prs"][-1]["body"], end="")' "$1"; }
@@ -72,5 +71,3 @@ P="$TMP_PR/github-issues"
   [ "$rc" = 3 ] || fail "unknown branch should exit 3 (got $rc)"
 )
 pass "ship pr rejects an unknown --items item before pushing, and bad usage"
-
-trap 'rm -rf "$TMP"' EXIT

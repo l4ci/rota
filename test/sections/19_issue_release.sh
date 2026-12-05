@@ -1,6 +1,5 @@
 echo "tracker suggest-upstream manual fallback when gh unavailable"
 HI_TMP="$(mktemp -d)"
-trap 'rm -rf "$HI_TMP"' EXIT
 (
   cd "$HI_TMP"
   mkdir -p .rota stub-bin
@@ -23,7 +22,6 @@ rm -rf "$HI_TMP"
 
 echo "tracker suggest-upstream --upstream-repo override"
 HI2_TMP="$(mktemp -d)"
-trap 'rm -rf "$HI2_TMP"' EXIT
 (
   cd "$HI2_TMP"
   mkdir -p .rota stub-bin
@@ -42,7 +40,6 @@ rm -rf "$HI2_TMP"
 
 echo "tracker suggest-upstream creates the issue upstream"
 HI3_TMP="$(mktemp -d)"
-trap 'rm -rf "$HI3_TMP"' EXIT
 (
   cd "$HI3_TMP"
   mkdir -p .rota
@@ -90,7 +87,6 @@ pass "tracker suggest-upstream files the issue in the default, env and --upstrea
 
 echo "release pending"
 RP_TMP="$(mktemp -d)"
-trap 'rm -rf "$RP_TMP"' EXIT
 
 # Case 1: no tags -> no nudge, lastTag empty.
 (
@@ -164,6 +160,3 @@ pass "release pending: 11 commits past tag -> nudge (reason=commits)"
 pass "release pending: custom nudgeAfterCommits=5 honored"
 
 rm -rf "$RP_TMP"
-trap 'rm -rf "$TMP"' EXIT
-
-

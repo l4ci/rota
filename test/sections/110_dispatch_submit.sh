@@ -7,7 +7,6 @@ echo "worker dispatch — a brief left unsent on the prompt line is submitted, n
 # wait_status is what the agent does after an Enter.
 
 TMP_SU="$(mktemp -d)"
-trap 'rm -rf "$TMP_SU"' EXIT
 SF="$TMP_SU/fake"
 mkdir -p "$SF/bin" "$TMP_SU/repo/.rota"
 cp "$TESTDIR/fakes/herdr" "$SF/bin/herdr"
@@ -62,5 +61,3 @@ RC=0; su hvj worker dispatch w1 --body-file "$TMP_SU/brief.md" --relay >/dev/nul
 grep -q '^agent prompt ' "$SF/log" && fail "a resend must not type the brief again; log: $(cat "$SF/log")"
 [ -z "$(slot_field "$SU_REG" w1 unsent)" ] || fail "a submitted brief must clear the unsent mark"
 pass "a resend submits the pending brief without retyping it"
-
-trap 'rm -rf "$TMP"' EXIT

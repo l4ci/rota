@@ -5,7 +5,6 @@ echo "codex workers: preflight, default Codex home and accounts, herdr kind and 
 # directory under this section's own temp dir (FAKE_DEFAULT_CODEX_HOME), and
 # the real ~/.codex is never named.
 TMP_CX="$(mktemp -d)"
-trap 'rm -rf "${TMP_CX:?}"' EXIT
 
 CX="$TMP_CX/proj"
 FKB="$TMP_CX/bin"
@@ -166,5 +165,3 @@ ROTA_FAKE_CODEX_VERSION=0.158.0 doctor_run "$CX" "${DR_ENV[@]}"
 [ "$(doctor_check_field codex status)" = "pass" ] || fail "doctor codex does not gate on the version: $OUT"
 case "$(doctor_check_field codex detail)" in *"codex 0.158.0"*) ;; *) fail "doctor detail should show the version: $(doctor_check_field codex detail)" ;; esac
 pass "doctor codex checks the default home or each account's login, not the version"
-
-trap 'rm -rf "$TMP"' EXIT

@@ -1,7 +1,6 @@
 echo "plan uncertain"
 (
   UTMP="$(mktemp -d)"
-  trap 'rm -rf "$UTMP"' EXIT
   mkdir -p "$UTMP/.rota/bugs" "$UTMP/.rota/features" "$UTMP/.rota/tasks"
   cd "$UTMP"
 
@@ -98,4 +97,3 @@ EOF
   pass "plan uncertain F54 returns 1 for Minor regardless of other gates"
 )
 echo "ok plan uncertain"
-

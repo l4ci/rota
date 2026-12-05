@@ -1,7 +1,6 @@
 echo "config set"
 
 CFG_TMP=$(mktemp -d)
-trap 'rm -rf "$CFG_TMP"' EXIT
 (
   cd "$CFG_TMP"
   mkdir -p .rota
@@ -96,13 +95,11 @@ assert d['learn']['verify'] is True, d
   [ "$rc" = 5 ] || { echo "FAIL: non-object config should exit 5, got $rc"; exit 1; }
   [ "$(cat .rota/config.json)" = "[1]" ] || { echo "FAIL: non-object config was rewritten"; exit 1; }
 ) || fail "config set assertions"
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$CFG_TMP"
 pass "config set nested / idempotent / typed values / preservation / errors / autocreate"
 
 echo "F78: config check reports the new keys stale on an older config"
 CFG_F78="$(mktemp -d)"
-trap 'rm -rf "$CFG_F78"' EXIT
 mkdir -p "$CFG_F78/.rota"
 python3 - "$CFG_F78/.rota/config.json" <<'PYEOF'
 import json, sys
@@ -157,6 +154,5 @@ echo '{not json' > "$CFG_F78/.rota/config.json"
 rc=0; VERDICT=$( cd "$CFG_F78" && hvj config check 2>/dev/null ) || rc=$?
 [ "$rc" = 1 ] && [ "$(echo "$VERDICT" | jget data.status)" = "corrupt" ] \
   || fail "F78: an unparseable config should be corrupt (exit 1), got $rc: $VERDICT"
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$CFG_F78"
 pass 'F78: pre-F78 configs report stale so `rota init` backfills the new keys'

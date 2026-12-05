@@ -373,5 +373,5 @@ kill -INT "$LMSUP"; wait "$LMSUP" || true; LMSUP=""
 LMREG=""
 pass "D3: the supervisor runs the loop in-process (resumes, records itself, ends with it), watch is refused beside it, --no-limits runs none"
 
-trap 'rm -rf "$TMP"' EXIT
+trap - EXIT
 lm_cleanup

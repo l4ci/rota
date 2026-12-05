@@ -1,7 +1,6 @@
 echo "Issue mode: review queue, ship pr-merge, adapter PR ops"
 
 TMP_RQ="$(mktemp -d)"
-trap 'rm -rf "$TMP_RQ"' EXIT
 
 for prov in github gitlab; do
   P="$TMP_RQ/$prov"; mkdir -p "$P"
@@ -120,5 +119,3 @@ echo '{"issues":{"source":"file"}}' > "$F/.rota/config.json"
   [ "$rc" = 4 ] && [ "$(jget data.blockedBy <<<"$out")" = backend ] && [ "$(jget data.changed <<<"$out")" = false ] || fail "file-mode merge: rc=$rc out=[$out]"
 )
 pass "file mode: review queue and ship pr-merge refused (backend)"
-
-trap 'rm -rf "$TMP"' EXIT

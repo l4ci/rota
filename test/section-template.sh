@@ -15,15 +15,14 @@
 # a bare capture of $ROTA_BIN, hvj or rota, quoted or not, on one line or several. For a state-writing verb also assert the write
 # landed: re-read what it wrote (a `show`/`status`) rather than trusting exit 0.
 echo "Section N: <what this section proves>"
-TMP_EXAMPLE="$(mktemp -d)"
-trap 'rm -rf "$TMP_EXAMPLE"' EXIT
+TMP_EXAMPLE="$(mktemp -d)" # under the run's temp root; the runner removes it on any exit
 
 rc=0
 OUT=$(cd "$TMP_EXAMPLE" && "$ROTA_BIN" --json config show 2>/dev/null) || rc=$?
 [ "$rc" -eq 0 ] || fail "config show exited $rc"
 
-# Clean up what this section made, then restore the runner's trap ($TMP is the
-# runner's shared dir; a section run on its own by the runner always has it).
+# Clean up what this section made: the runner caps what a run leaves behind. An
+# EXIT trap is only for processes to stop or state to undo; disarm it with
+# `trap - EXIT` once the section has done that itself.
 rm -rf "$TMP_EXAMPLE"
-trap 'rm -rf "$TMP"' EXIT
 pass "template example"

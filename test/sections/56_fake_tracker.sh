@@ -1,7 +1,6 @@
 echo "fake gh/glab (test/fakes)"
 
 TMP_FT="$(mktemp -d)"
-trap 'rm -rf "$TMP_FT"' EXIT
 FAKES="$TESTDIR/fakes"
 mkdir -p "$TMP_FT/proj/.rota"
 echo '{"forge":{"provider":"github"},"issues":{}}' > "$TMP_FT/proj/.rota/config.json"
@@ -178,5 +177,3 @@ py() { printf '%s' "$1" | python3 -c "import json,sys; d=json.load(sys.stdin); s
   [ "$(cat "$TMP_FT/tc.log")" = "issue list --json number --limit 1000" ] || fail "tracker-call should inject --limit 1000 (log: $(cat "$TMP_FT/tc.log"))"
   pass "tracker call works against the fakes"
 )
-
-trap 'rm -rf "$TMP"' EXIT

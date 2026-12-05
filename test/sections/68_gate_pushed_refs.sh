@@ -7,7 +7,6 @@ echo "worker gate — pushed refs, PR identity, merge confirmed on base (github 
 # merge into another branch (a stacked PR).
 
 TMP_GT="$(mktemp -d)"
-trap 'rm -rf "$TMP_GT"' EXIT
 
 GT_BIN="$TMP_GT/fakebin"; mkdir -p "$GT_BIN"
 REAL_GIT="$(type -P git)"
@@ -211,5 +210,3 @@ RC="$(gt_gate "$ROTA_BIN" --json worker gate w1 --base main)"
 [ "$RC" = 3 ] || fail "gate (l): base not checked out must exit 3, got $RC: $(cat "$GT_DIR.out")"
 if grep "pr merge" "$FORGE_LOG" >/dev/null; then fail "gate (l): must not merge with the base not checked out: $(cat "$FORGE_LOG")"; fi
 pass "a merging gate refuses (exit 3) when the base branch is not checked out"
-
-trap 'rm -rf "$TMP"' EXIT

@@ -312,5 +312,5 @@ case ",$KINDS," in *,tab:*|*,worktree:*) fail "dry round: reap lists a live or p
 [ -d "$DY/.worktrees/ben" ] || fail "dry round: a reap preview removed the slot"
 pass "reap preview: lists no tab or worktree, removes nothing (candidates: ${KINDS:-none})"
 
-trap 'rm -rf "$TMP"' EXIT
+trap - EXIT
 rm -rf "${TMP_DY:?}"

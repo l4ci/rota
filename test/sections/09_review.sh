@@ -1,6 +1,5 @@
 echo "review scaffolding — flags scaffolding patterns in diff"
 SCAF_TMP="$(mktemp -d)"
-trap 'rm -rf "$SCAF_TMP"' EXIT
 (
   cd "$SCAF_TMP"
   git init -q
@@ -105,4 +104,3 @@ EOF
   pass "review probe confines a real binary's config write to temporary state"
 
 )
-trap 'rm -rf "$TMP"' EXIT

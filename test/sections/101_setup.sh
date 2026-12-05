@@ -2,7 +2,6 @@ echo "setup — rota setup (#25): --list, no-terminal refusal, --yes --set, seco
 
 # A fixture directory per case; stdin is /dev/null so setup never sees a terminal.
 SU="$(mktemp -d)"
-trap 'rm -rf "$SU"' EXIT
 su() { # su <dir> <args...>: run rota setup in <dir>
   local d="$1"; shift
   ( cd "$d" && "$ROTA_BIN" setup "$@" ) < /dev/null

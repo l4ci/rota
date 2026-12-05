@@ -1,7 +1,6 @@
 echo "git guard feature-branch"
 
 GUARD_TMP="$(mktemp -d)"
-trap 'rm -rf "$GUARD_TMP"' EXIT
 (
   cd "$GUARD_TMP"
   git init -q
@@ -61,7 +60,5 @@ trap 'rm -rf "$GUARD_TMP"' EXIT
   git checkout -q main
   guard 0 true
 )
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$GUARD_TMP"
 pass "git guard feature-branch refuses base and detached HEAD / passes feature / honors git.baseBranch"
-

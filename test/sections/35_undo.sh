@@ -3,7 +3,6 @@ echo "F24: item reopen + ship undo"
 # See [F24] — `/rota-ship --undo` guided rollback of the last /rota-work cycle.
 
 UNDO_TMP="$(mktemp -d)"
-trap 'rm -rf "$UNDO_TMP"' EXIT
 
 # ── fixture builder ──────────────────────────────────────────────────────────
 # Builds a fresh miniature project at $root with:
@@ -391,6 +390,5 @@ PYEOF
     || { echo "FAIL F24(l): the reset should have happened before the restore failed"; exit 1; }
 ) || exit 1
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$UNDO_TMP"
 pass "F24 item reopen + ship undo smoke"

@@ -5,7 +5,6 @@ echo ".worktrees/ — one gitignored worktree root; nothing walks into it"
 # The decoy and no-recursive-walk checks on validate-skills live in test/doclint.sh.
 
 TMP_WR="$(mktemp -d)"
-trap 'rm -rf "$TMP_WR"' EXIT
 
 # ── (a) rota init ─────────────────────────────────────────────────────────────
 mkdir -p "$TMP_WR/boot"
@@ -100,5 +99,4 @@ jget 'warnings[0]' <<<"$OUT" >/dev/null || fail "init must warn when .worktrees/
 [ ! -s "$TMP_WR/repo/.gitignore" ] || fail "init must not edit .gitignore itself"
 pass "worker pool init: slots go under .worktrees/; legacy slots keep their path; unignored root warns"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "worktrees-root contract"

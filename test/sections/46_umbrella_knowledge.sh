@@ -3,7 +3,6 @@ echo "F21: umbrella-aware KNOWLEDGE.md — end-to-end"
 
 # ── Build primary fixture ───────────────────────────────────────────────────
 TMP_UK="$(mktemp -d)"
-trap 'rm -rf "$TMP_UK"' EXIT
 (
   cd "$TMP_UK"
   git init -q .
@@ -137,6 +136,5 @@ DECISIONS_RC=0
   || fail "F21[8]: an unregistered --repo must exit 3 (resolution) before the verb's own check, got $DECISIONS_RC"
 pass "F21[8]: decisions block rejects non-umbrella --repo (Persistence-trio boundary)"
 
-# ── Restore global trap and terminal pass ────────────────────────────────────
-trap 'rm -rf "$TMP"' EXIT
+# ── Terminal pass ────────────────────────────────────────────────────────────
 pass "F21: umbrella-aware KNOWLEDGE.md end-to-end"

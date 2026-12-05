@@ -5,7 +5,6 @@ echo "round return/transfer/reclaim: park, handoff comment, claim moves (C10, #7
 # reaches a real forge, host or remote.
 
 TMP_RR="$(mktemp -d)"
-trap 'rm -rf "${TMP_RR:?}"' EXIT
 FK="$TMP_RR/fake"
 mkdir -p "$FK/tmux"
 ORIGIN="$TMP_RR/origin.git"
@@ -269,5 +268,4 @@ RC=0; OUT=$(rrsnap round assign 3 --check-only --agent ben --holder-pid "$HOLDER
 pass "round assign takes --request-id: a gh failure mid-saga records the failed stage and the claim left behind, the same id resumes it, a repeat replays, other arguments are refused untouched"
 
 rm -rf "${TMP_RR:?}"
-trap 'rm -rf "$TMP"' EXIT
 pass "reconcile reports stalled and a claim mismatch (repairing only the registry); reclaim of a stalled slot kills the pane first"

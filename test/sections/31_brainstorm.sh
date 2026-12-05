@@ -1,7 +1,6 @@
 echo "## design add / show / rm / list (brainstorm family)"
 
 DSN_TMP="$(mktemp -d)"
-trap 'rm -rf "$DSN_TMP"' EXIT
 (
   cd "$DSN_TMP"
   mkdir -p .rota
@@ -63,14 +62,12 @@ assert data[0]['status'] == 'draft', f'status wrong: {data[0]}'
   OUT=$(hvj design list) || { echo "FAIL: design list (empty) exited non-zero"; exit 1; }
   [ "$(jget data.designs <<<"$OUT")" = "[]" ] || { echo "FAIL: design list did not report [] after rm: '$OUT'"; exit 1; }
 ) || fail "design family assertions"
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$DSN_TMP"
 pass "design add / show / rm / list: writer + resolve + lookup contracts hold under happy + error paths"
 
 echo "## design amend (T110 — section amend via shared artifact-amend lib)"
 
 AMD_TMP="$(mktemp -d)"
-trap 'rm -rf "$AMD_TMP"' EXIT
 (
   cd "$AMD_TMP"
   mkdir -p .rota
@@ -108,14 +105,12 @@ trap 'rm -rf "$AMD_TMP"' EXIT
   rc=0; hvj design amend S01 --section Goal --mode replace --body-file body-replace.md >/dev/null 2>&1 || rc=$?
   [ "$rc" = "2" ] || { echo "FAIL: bad ID shape S01 should exit 2, got $rc"; exit 1; }
 ) || fail "design amend assertions"
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$AMD_TMP"
 pass "design amend: replace/append section contracts hold; rejects bad section, missing design, bad ID"
 
 echo "## /rota-plan integration with --design pointer"
 
 PLN_TMP="$(mktemp -d)"
-trap 'rm -rf "$PLN_TMP"' EXIT
 (
   cd "$PLN_TMP"
   mkdir -p .rota
@@ -134,7 +129,6 @@ trap 'rm -rf "$PLN_TMP"' EXIT
   rc=0; hvj plan add M01-B99 --title "x" --design B98 >/dev/null 2>&1 || rc=$?
   [ "$rc" = "3" ] || { echo "FAIL: missing design file should exit 3, got $rc"; exit 1; }
 ) || fail "/rota-plan --design integration assertions"
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$PLN_TMP"
 pass "plan add --design records design pointer in frontmatter; rejects a missing design"
 

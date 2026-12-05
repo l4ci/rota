@@ -6,7 +6,6 @@ echo "D4: the orchestrator moves to another account before a usage limit (#206)"
 # 5-hour window, then writes a handoff and exits. Account meters are
 # ROTA_ACCOUNT_USAGE_DIR fixtures. No real claude, herdr, tmux or network.
 TMP_SW="$(mktemp -d)"
-trap 'rm -rf "${TMP_SW:?}"' EXIT
 SWP="$TMP_SW/proj"
 mkdir -p "$SWP/.rota" "$TMP_SW/usage" "$TMP_SW/cfg-a" "$TMP_SW/cfg-b"
 (

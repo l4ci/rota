@@ -1,7 +1,6 @@
 echo "tracker adapters (through tracker call)"
 
 TMP_TA="$(mktemp -d)"
-trap 'rm -rf "$TMP_TA"' EXIT
 
 for prov in github gitlab; do
   P="$TMP_TA/$prov"; mkdir -p "$P/.rota"
@@ -55,7 +54,4 @@ done
   rc=0; hvj tracker call -- issue list </dev/null >/dev/null 2>&1 || rc=$?
   [ "$rc" = 5 ] || fail "tracker call without a resolvable provider should exit 5 (got $rc)"
 )
-trap 'rm -rf "$TMP"' EXIT
 pass "tracker call exits 5 when the provider cannot be resolved"
-
-trap 'rm -rf "$TMP"' EXIT

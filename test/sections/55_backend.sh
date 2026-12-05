@@ -1,7 +1,6 @@
 echo "issues.source config keys and accessors"
 
 TMP_BK="$(mktemp -d)"
-trap 'rm -rf "$TMP_BK"' EXIT
 mkdir -p "$TMP_BK/proj/.rota"
 (
   cd "$TMP_BK/proj"
@@ -17,7 +16,6 @@ mkdir -p "$TMP_BK/proj/.rota"
 echo "FileBackend: create/read verbs byte-identical"
 
 TMP_GB="$(mktemp -d)"
-trap 'rm -rf "$TMP_BK" "$TMP_GB"' EXIT
 mkdir -p "$TMP_GB/.rota"
 (
   cd "$TMP_GB"
@@ -120,12 +118,10 @@ MD
   cmp -s .rota/BACKLOG.md "$TMP_GB/orig.md" || fail "bogus backend wrote BACKLOG.md"
   pass "bogus issues.source fails for create, field get/set and list"
 )
-trap 'rm -rf "$TMP_BK" "$TMP_GB"' EXIT
 
 echo "FileBackend complete/reopen and file-only verbs"
 
 TMP_CU="$(mktemp -d)"
-trap 'rm -rf "$TMP_BK" "$TMP_GB" "$TMP_CU"' EXIT
 (
   cd "$TMP_CU"
   git init -q && git config user.email t@t && git config user.name t
@@ -243,12 +239,10 @@ EOF
   eq "id next file mode" "B06:true" "$(echo "$OUT" | jget data.id):$(echo "$OUT" | jget data.changed)"
   pass "id next unchanged in file mode"
 )
-trap 'rm -rf "$TMP_BK" "$TMP_GB" "$TMP_CU"' EXIT
 
 echo "IssueBackend: reads served from the tracker"
 
 TMP_IB="$(mktemp -d)"
-trap 'rm -rf "$TMP_BK" "$TMP_GB" "$TMP_CU" "$TMP_IB"' EXIT
 
 for prov in github gitlab; do
   P="$TMP_IB/$prov"; mkdir -p "$P/.rota"
@@ -359,12 +353,10 @@ PY
     pass "$prov: tracker failures surface as exit 5"
   )
 done
-trap 'rm -rf "$TMP_BK" "$TMP_GB" "$TMP_CU" "$TMP_IB"' EXIT
 
 echo "item create: capture in both backends, issue-mode field writes"
 
 TMP_IC="$(mktemp -d)"
-trap 'rm -rf "$TMP_BK" "$TMP_GB" "$TMP_CU" "$TMP_IB" "$TMP_IC"' EXIT
 
 # --- file mode: byte-identical to the golden bullets ------------------------
 mkdir -p "$TMP_IC/new/.rota"
@@ -530,12 +522,10 @@ print(",".join(sorted(v)) if isinstance(v, list) else (v if v is not None else "
     pass "$prov: item field set writes fields/milestone on issues, no-ops when unchanged, rejects bad input"
   )
 done
-trap 'rm -rf "$TMP_BK" "$TMP_GB" "$TMP_CU" "$TMP_IB" "$TMP_IC"' EXIT
 
 echo "Issue mode: item complete / reopen close reasons, labels, proof gate"
 
 TMP_IL="$(mktemp -d)"
-trap 'rm -rf "$TMP_BK" "$TMP_GB" "$TMP_CU" "$TMP_IB" "$TMP_IC" "$TMP_IL"' EXIT
 for prov in github gitlab; do
   P="$TMP_IL/$prov"; mkdir -p "$P/.rota"
   echo "{\"forge\":{\"provider\":\"$prov\"},\"issues\":{\"source\":\"$prov\"}}" > "$P/.rota/config.json"
@@ -633,4 +623,3 @@ print(",".join(c["body"].rsplit("\n", 1)[-1] for c in i["comments"] if not c["bo
     pass "$prov: item complete / reopen close reasons, labels, gate, idempotency"
   )
 done
-trap 'rm -rf "$TMP"' EXIT
