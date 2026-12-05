@@ -719,7 +719,8 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
   A bare `git push` that resolves to such an upstream is not inspected
 - a force-push (`--force`, `-f`, `--force-with-lease`, `+ref`) to any branch but the worker's own,
   `git push --delete`, `:ref`, `--mirror` and `--prune`; pushing the current branch, with or without
-  `--force-with-lease`, is fine
+  `--force-with-lease`, is fine. A forced push after a `cd` the guard cannot resolve (`~`, `$VAR`,
+  `cd -`, `popd`) is refused: use a literal path
 - `git reset --hard` outside the slot's own worktree
 - `git branch -D` and `-d -f`, and `git branch -f`, `--force`, `-m`, `-M`, `-C` or `-c -f` on a base branch or any
   branch but the worker's own (`git branch -f <own-branch> <sha>` is fine)
