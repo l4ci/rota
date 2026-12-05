@@ -560,12 +560,75 @@ func TestDispatchAndPollClearSeen(t *testing.T) {
 	if got := seenField(dir, "w1", "seen"); got != seenKey(StateDone, "x") {
 		t.Errorf("poll of the same state dropped seen: %q", got)
 	}
-	h.set("w1", "working...\n", host.AgentStatus{State: "working"})
+	h.set("w1", "ROTA-DONE w1 y\n", host.AgentStatus{State: "done"})
 	if _, err := envWith(h).Poll(bg, dir, PollOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := seenField(dir, "w1", "seen"); got != "" {
-		t.Errorf("poll of a new state kept seen = %q", got)
+		t.Errorf("poll of a new done kept seen = %q", got)
+	}
+}
+
+// A done held back by the relay echo gate reads busy, but the pane has not
+// moved: it answers no event, for either writer of a pane's state.
+func TestRecordRowKeepsTheEventOnARelayEchoRow(t *testing.T) {
+	for evidence, wantKept := range map[string]bool{relayEchoEvidence: true, "pane is moving": false} {
+		s := NewSlot("w1", "b", "", "main", "")
+		s.SetEvent(EventHeartbeat, "testing", "2026-10-16T12:00:00Z")
+		if _, err := recordRow(s, PollRow{"w1", StateBusy, evidence}, slotTarget(s), time.Now(), Registry{}); err != nil {
+			t.Fatal(err)
+		}
+		if kept := s.Event() != nil; kept != wantKept {
+			t.Errorf("%q: event kept = %v, want %v", evidence, kept, wantKept)
+		}
+	}
+}
+
+// #4749: a manual poll that reads a returned done as busy must not make the
+// next watch return the same done, with or without the worker's done event.
+// The poll still records busy; the watch that reads the done again writes it
+// back. A new done after it is still news.
+func TestPollFlickerThenWaitDoesNotReturnTheSameDone(t *testing.T) {
+	const url = "https://github.com/o/r/pull/7"
+	const done = "ROTA-DONE w1 " + url + "\n"
+	for name, withEvent := range map[string]bool{"pane": false, "event": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+			h := newWaitHost("herdr")
+			h.set("w1", done, host.AgentStatus{State: "done"})
+			sendDone := func(at time.Duration) {
+				if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+					s.SetEvent(EventDone, url, time.Now().UTC().Add(at).Format("2006-01-02T15:04:05Z"))
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if withEvent {
+				sendDone(time.Minute)
+			}
+			e := envWith(watcherHost{h})
+			if res, err := e.Wait(bg, dir, WaitOpts{Timeout: 5 * time.Second}); err != nil || res.State != StateDone {
+				t.Fatalf("first: %+v %v", res, err)
+			}
+			h.set("w1", "working...\n", host.AgentStatus{State: "working"})
+			if _, err := e.Poll(bg, dir, PollOpts{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := LoadRegistryTolerant(dir).Slot("w1").State(); !IsBusy(got) {
+				t.Fatalf("state after the busy poll = %q, want busy", got)
+			}
+			h.set("w1", done, host.AgentStatus{State: "done"})
+			if res, err := e.Wait(bg, dir, WaitOpts{Timeout: 30 * time.Millisecond}); err != nil || !res.TimedOut {
+				t.Fatalf("after the poll flicker: %+v %v, want a timeout", res, err)
+			}
+			if got := LoadRegistryTolerant(dir).Slot("w1").State(); !IsDone(got) {
+				t.Errorf("state after the watch read the done again = %q, want done", got)
+			}
+			sendDone(2 * time.Minute)
+			if res, err := e.Wait(bg, dir, WaitOpts{Timeout: 5 * time.Second}); err != nil || res.TimedOut || res.State != StateDone {
+				t.Fatalf("new done event: %+v %v, want it returned", res, err)
+			}
+		})
 	}
 }
 

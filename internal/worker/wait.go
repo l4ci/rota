@@ -245,46 +245,22 @@ wait:
 		}
 		last = rows
 		for _, r := range rows {
-			key := rowKey(targetOf(targets, r.Name), r)
-			if r.State == StateBusy {
-				// The pane moved after the worker's event: it was answered, and
-				// an idle pane later must not read it as news again.
-				for i := range targets {
-					if ev := targets[i].ev; targets[i].name == r.Name && ev != nil && r.Evidence != relayEchoEvidence {
-						targets[i].ev, targets[i].evSeq = nil, 0
-						if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
-							if cur := s.Event(); cur != nil && cur.Seq == ev.Seq && s.PaneHandle() == targets[i].handle {
-								s.ClearEvent()
-								// A returned done keyed by this event is still the same
-								// arrival once the pane reads it without the event (#3324).
-								if k, ok := strings.CutPrefix(s.Seen(), seenKey(StateDone, "")); ok {
-									if base, _, found := strings.Cut(k, "\t#"); found {
-										s.SetSeen(seenKey(StateDone, "") + base)
-									}
-								}
-							}
-						}); err != nil {
-							return WaitResult{}, err
-						}
-						if k, ok := strings.CutPrefix(seen[r.Name], seenKey(StateDone, "")); ok {
-							if base, _, found := strings.Cut(k, "\t#"); found {
-								seen[r.Name] = seenKey(StateDone, "") + base
-							}
-						}
-					}
+			t := targetOf(targets, r.Name)
+			key := rowKey(t, r)
+			answered := paneMoved(r) && t.ev != nil
+			if answered || (seen[r.Name] != "" && seen[r.Name] != key) {
+				if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
+					rearm(s, r, t)
+					seen[r.Name] = s.Seen()
+				}); err != nil {
+					return WaitResult{}, err
 				}
 			}
-			// A returned done outlives a busy read (#3324): a parked slot's pane
-			// redraws or reads differently between captures, and re-arming on
-			// that woke every re-armed watch on the same PR. A new done is
-			// still news through its key (a relay, an event, another PR) and
-			// through dispatch and `worker done`, which clear seen themselves.
-			keepDone := r.State == StateBusy && strings.HasPrefix(seen[r.Name], seenKey(StateDone, ""))
-			if seen[r.Name] != "" && seen[r.Name] != key && !keepDone {
-				// The slot moved on: re-arm it.
-				delete(seen, r.Name)
-				if _, err := UpdateSlot(root, r.Name, func(s *Slot) { s.ClearSeen() }); err != nil {
-					return WaitResult{}, err
+			if answered { // an idle pane later must not read the event as news again
+				for i := range targets {
+					if targets[i].name == r.Name {
+						targets[i].ev, targets[i].evSeq = nil, 0
+					}
 				}
 			}
 			// An unverifiable slot is not news, but the state is the registry's
@@ -301,13 +277,15 @@ wait:
 					return WaitResult{}, err
 				}
 			}
-			// The worker's own done after a promoted one has the promoted row's key
-			// when it names the same PR, so it is no news; it still answers the
-			// saved Core delivery the promotion kept (#3320).
-			if t := targetOf(targets, r.Name); t.donePromoted && !t.promoted && r.State == StateDone && r.Evidence != relayEchoEvidence && seen[r.Name] == key {
+			// A returned done read again is no news, but two cases still write it.
+			// A `worker poll` that read one flicker left the slot recorded busy.
+			// And the worker's own done after a promoted one has the promoted
+			// row's key when it names the same PR; it still answers the saved
+			// Core delivery the promotion kept (#3320).
+			if t := targetOf(targets, r.Name); r.State == StateDone && r.Evidence != relayEchoEvidence && seen[r.Name] == key && (IsBusy(t.prev) || t.donePromoted && !t.promoted) {
 				var rowErr error
 				if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
-					if s.PaneHandle() == t.handle && s.DonePromoted() {
+					if s.PaneHandle() == t.handle && (IsBusy(s.State()) || s.DonePromoted()) {
 						_, rowErr = recordRow(s, r, t, e.Now(), LoadRegistryTolerant(root))
 					}
 				}); err != nil {
