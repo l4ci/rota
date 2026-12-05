@@ -468,3 +468,83 @@ func TestSplitStrayDuplicateKeptOnce(t *testing.T) {
 		t.Fatal("stray file must be deleted")
 	}
 }
+
+// TestSplitKeepsProseAsWritten crosses the split seam with a topic that has
+// paragraphs, a fenced block with blank lines and text between and after the
+// bullets.
+func TestSplitKeepsProseAsWritten(t *testing.T) {
+	const (
+		intro = "Para one.\n\nPara two,\nsecond line.\n\n```sh\necho a\n\n\necho b\n```\n"
+		a     = "- **A** — a <!-- 2026-03-01 -->\n"
+		b     = "- **B** — b <!-- 2026-03-01 -->\n"
+		c     = "- **C** — c <!-- 2026-03-01 -->\n"
+		mid   = "Between the bullets."
+		tail  = "After the bullets.\n\n```\nx\n\ny\n```"
+	)
+	f := newFixture(t, "")
+	gittest.Write(t, f.a, "README.md", seedIndex+"- [Godot](topics/godot.md) — engine\n")
+	gittest.Write(t, f.a, "topics/godot.md", "# Godot\n\n"+intro+"\n"+a+"\n"+mid+"\n\n"+b+c+"\n"+tail+"\n")
+	gittest.Run(t, f.a, "add", ".")
+	gittest.Run(t, f.a, "commit", "-q", "-m", "godot")
+	gittest.Run(t, f.a, "push", "-q")
+	cl := f.clone()
+	in := SplitIn{Topic: "Godot", Plan: &SplitPlan{Subtopics: []SplitSubtopic{{Name: "One", Titles: []string{"A"}}}}}
+	if _, _, err := cl.Split(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	// Intro stays above the sub-index; text that followed the first bullet
+	// goes below the remaining bullets, each run its own paragraph.
+	want := "# Godot\n\n" + intro + "\n- [One](one.md) — One\n\n" + b + c + "\n" + mid + "\n\n" + tail + "\n"
+	if got := readIn(t, f, "topics/godot/README.md"); got != want {
+		t.Fatalf("readme = %q\nwant     %q", got, want)
+	}
+	head := headSHA(t, f)
+	if _, wr, err := cl.Split(context.Background(), in); err != nil || wr.Changed || headSHA(t, f) != head {
+		t.Fatalf("rerun: err = %v wr = %+v", err, wr)
+	}
+	// A further split empties the README of bullets and keeps all its text.
+	if _, _, err := cl.Split(context.Background(), SplitIn{Topic: "Godot", Plan: &SplitPlan{Subtopics: []SplitSubtopic{{Name: "Two", Titles: []string{"B", "C"}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	want = "# Godot\n\n" + intro + "\n- [One](one.md) — One\n- [Two](two.md) — Two\n\n" + mid + "\n\n" + tail + "\n"
+	if got := readIn(t, f, "topics/godot/README.md"); got != want {
+		t.Fatalf("readme = %q\nwant     %q", got, want)
+	}
+}
+
+// Prose a hand put between the sub-index and the bullets stays there, and a
+// subtopic that gains a bullet keeps its own text around its bullets.
+func TestSplitFurtherKeepsProsePlace(t *testing.T) {
+	f := splitFixture(t, "")
+	const (
+		readme = "# Godot\n\nIntro.\n\n- [Networking](networking.md) — multiplayer\n\nBelow the index.\n\n- **Autoload order** — a <!-- 2026-03-01 -->\n- **Signals** — s <!-- 2026-03-02 -->\n\nLast words.\n"
+		net    = "# Godot: Networking\n\nNet one.\n\nNet two.\n\n- **RPC authority** — r <!-- 2026-04-01 -->\n\nNet end.\n"
+	)
+	gittest.Write(t, f.a, "topics/godot/README.md", readme)
+	gittest.Write(t, f.a, "topics/godot/networking.md", net)
+	gittest.Run(t, f.a, "commit", "-qam", "prose")
+	gittest.Run(t, f.a, "push", "-q")
+	if _, _, err := f.clone().Split(context.Background(), SplitIn{Topic: "Godot", Plan: &SplitPlan{Subtopics: []SplitSubtopic{{Name: "Networking", Titles: []string{"Signals"}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readIn(t, f, "topics/godot/README.md"), strings.Replace(readme, "- **Signals** — s <!-- 2026-03-02 -->\n", "", 1); got != want {
+		t.Fatalf("readme = %q\nwant     %q", got, want)
+	}
+	want := strings.Replace(net, "<!-- 2026-04-01 -->\n", "<!-- 2026-04-01 -->\n- **Signals** — s <!-- 2026-03-02 -->\n", 1)
+	if got := readIn(t, f, "topics/godot/networking.md"); got != want {
+		t.Fatalf("networking = %q\nwant         %q", got, want)
+	}
+}
+
+func TestSplitFoldsStrayProse(t *testing.T) {
+	f := strayFixture(t)
+	gittest.Write(t, f.a, "topics/godot.md", "# Godot\n\nStray one.\n\nStray two.\n\n- **Old write** — o <!-- 2026-05-01 -->\n\nStray end.\n")
+	gittest.Run(t, f.a, "commit", "-qam", "stray prose")
+	if _, _, err := f.clone().Split(context.Background(), SplitIn{Topic: "Godot"}); err != nil {
+		t.Fatal(err)
+	}
+	got := readIn(t, f, "topics/godot/README.md")
+	if !strings.Contains(got, "\n\nStray one.\n\nStray two.\n\n") || !strings.HasSuffix(got, "<!-- 2026-05-01 -->\n\nStray end.\n") {
+		t.Fatalf("readme = %q", got)
+	}
+}
