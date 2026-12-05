@@ -3,6 +3,18 @@ echo "fast.sh: maps changed files to checks (#381)"
 fast_plan() { FAST_DRY_RUN=1 bash "$TESTDIR/fast.sh" "$@"; }
 GOLD="internal/cli/testdata/golden/TestGlossaryWriteMatchGolden__alias_collision_refuses.json"
 
+# A map trigger and its changed section must queue that section only once,
+# regardless of which changed file is processed first (#4844).
+for first in test/gofmt.sh test/sections/120_fast_mapping.sh; do
+  if [ "$first" = test/gofmt.sh ]; then
+    second=test/sections/120_fast_mapping.sh
+  else
+    second=test/gofmt.sh
+  fi
+  OUT=$(fast_plan "$first" "$second")
+  [ "$(grep -cx 'plan: section test/sections/120_fast_mapping.sh' <<<"$OUT")" = 1 ] || fail "a mapped and changed section must be listed once ($first first): $OUT"
+done
+
 # Every fast section mapping row must point at an existing section and be
 # exercised here. The table output is a test seam from fast.sh itself.
 MAP=$(FAST_PRINT_SECTION_MAP=1 bash "$TESTDIR/fast.sh")
