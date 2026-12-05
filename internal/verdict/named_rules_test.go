@@ -1,6 +1,9 @@
 package verdict
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // ruleCase is one branch history and what each named blocking rule says of it.
 // The rules differ on head scope, CONCERNS findings and second opinion; the
@@ -68,6 +71,40 @@ func TestBlockingAtHeadRule(t *testing.T) {
 func TestRelayFailingRule(t *testing.T) {
 	checkRule(t, "RelayFailing", func(c ruleCase) bool { return c.relay },
 		func(c ruleCase) bool { return len(RelayFailing(c.list)) > 0 })
+}
+
+func TestRelayFailingCoreRecords(t *testing.T) {
+	const head, old = "aaaaaaa", "bbbbbbb"
+	for _, tc := range []struct {
+		name string
+		list []Record
+		want []string
+	}{
+		{"both fail", []Record{rec(ReviewSpec, Fail, head), rec(ReviewQuality, Fail, head)}, []string{ReviewSpec, ReviewQuality}},
+		{"both fail reversed", []Record{rec(ReviewQuality, Fail, head), rec(ReviewSpec, Fail, head)}, []string{ReviewSpec, ReviewQuality}},
+		{"spec fails quality passes", []Record{rec(ReviewSpec, Fail, head), rec(ReviewQuality, Pass, head)}, []string{ReviewSpec}},
+		{"quality fails spec passes", []Record{rec(ReviewQuality, Fail, head), rec(ReviewSpec, Pass, head)}, []string{ReviewQuality}},
+		{"spec rereview clears its failure", []Record{rec(ReviewSpec, Fail, head), rec(ReviewQuality, Fail, head), rec(ReviewSpec, Pass, head)}, []string{ReviewQuality}},
+		{"quality rereview clears its failure", []Record{rec(ReviewSpec, Fail, head), rec(ReviewQuality, Fail, head), rec(ReviewQuality, Pass, head)}, []string{ReviewSpec}},
+		{"new head clears the old pair", []Record{rec(ReviewSpec, Fail, old), rec(ReviewQuality, Fail, old), rec(ReviewSpec, Pass, head)}, nil},
+		{"stale local pair retained", []Record{rec(ReviewSpec, Fail, old), rec(ReviewQuality, Fail, old), rec(QA, Pass, head)}, []string{ReviewSpec, ReviewQuality}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, r := range tc.list {
+				if _, err := AddBranch(root, "feature", r); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var got []string
+			for _, r := range RelayFailing(Load(root).Branches["feature"]) {
+				got = append(got, r.Kind)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("relayed kinds = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestBounceFailingRule(t *testing.T) {

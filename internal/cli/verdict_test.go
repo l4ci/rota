@@ -90,7 +90,7 @@ func TestVerdictAddExplainsCombinedSpecAfterQuality(t *testing.T) {
 	}
 	d := data(t, out)
 	want := "recorded review-spec PASS; combined with review-quality FAIL at the same commit: worse verdict wins"
-	if d["verdict"] != "PASS" || d["combined"] != "FAIL" || d["combinedWhy"] != want {
+	if d["verdict"] != "PASS" || d["combined"] != "FAIL" || d["combinedWhy"] != want || d["next"] != "report" {
 		t.Fatalf("spec after quality: %v", d)
 	}
 }

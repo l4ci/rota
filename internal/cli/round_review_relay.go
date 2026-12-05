@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/stamp"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,6 +73,19 @@ func reviewOpts(c *Ctx, root string, set roundcfg.Settings, slot string) (round.
 	}
 	if s := reg.Slot(slot); s != nil {
 		list := branchVerdicts(c, root, s.Branch())
+		if slices.ContainsFunc(list, func(r verdict.Record) bool { return r.FromReport }) {
+			// Use the forge head, as the gate does: local branches and remote
+			// refs can lag a pushed PR. Unknown heads cannot authorize a report.
+			var head string
+			if n, ok := worker.PRRefNumber(s.PR()); ok {
+				pr, err := fg.PRView(ctx, n)
+				if err != nil {
+					return round.ReviewOpts{}, err
+				}
+				head = pr.HeadSHA
+			}
+			list = verdict.ForHead(list, head)
+		}
 		o.Verdict = failVerdict(list)
 		o.OpenFindings = openFindings(list)
 	}
@@ -126,8 +140,8 @@ func branchVerdicts(c *Ctx, root, branch string) []verdict.Record {
 	return verdict.Load(root).Branch(repos.VerdictRepo(c.deps().Git, root, root, c.Repo), branch)
 }
 
-// failRecords are branch's FAIL verdicts a relay carries: the effective review,
-// the cross-harness review (#1612) and each lens review (#2064).
+// failRecords are branch's FAIL verdicts a relay carries: the failing core
+// reviews at the effective review's sha, cross (#1612) and each lens (#2064).
 func failRecords(list []verdict.Record) []verdict.Record {
 	return verdict.RelayFailing(list)
 }

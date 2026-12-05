@@ -255,6 +255,14 @@ func TestGuardDenies(t *testing.T) {
 		`for f in $(git push origin main); do bash -c "gofmt -l $f"; done`,
 		`cd "$(git push origin main)" && bash -c "go test ./..."`,
 		`bash -c 'echo hi' "$(git push origin main)"`,
+		// #4830: a << inside an unquoted ${...} opens no here-document, so the
+		// next line is a command.
+		"echo ${v#<<A}\ngit push -f origin main",
+		"echo ${v:-<<A}\ngit push -f origin main",
+		"echo ${v#'}'<<A}\ngit push -f origin main",
+		// #4831: a substitution in the script word still refuses when the line mentions git.
+		`git status; bash -c "$(cat f)"`,
+		`bash -c "$(cat f)" git`,
 		"busybox su -c 'git push origin main'",
 		"script --command='git push origin main'",
 		"flock /tmp/l gh pr merge 1",
@@ -286,6 +294,13 @@ func TestGuardDenies(t *testing.T) {
 		"gh api -X POST /graphql -f query='mutation{mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'",
 		"gh api -X POST https://api.github.com/graphql -f query='mutation{mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'",
 		"gh api graphql/ -f query='mutation{mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'",
+		// #4832: the merge-queue mutation is a merge too, through gh and rota.
+		"gh api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'",
+		"rota tracker call -- api graphql -f query='mutation{enqueuePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'",
+		// #4832: without `--` rota stops reading its own flags at the first positional.
+		"rota tracker call api -X PUT repos/o/r/pulls/1/merge",
+		"rota tracker call api --method=PUT repos/o/r/pulls/1/merge",
+		"rota tracker call --provider github api -X PUT repos/o/r/pulls/1/merge",
 		"git branch -f main abc123",
 		"git branch --force main abc123",
 		"git branch -M main",
@@ -437,6 +452,21 @@ func TestGuardAllows(t *testing.T) {
 		`eval 'echo hi'; echo "$(git status)"`,
 		`rota statusline dump --then "bash -c ls" --cwd "$(git rev-parse --show-toplevel)"`,
 		"cat > f.sh <<'EOF'\ngit push origin main\nEOF",
+		// #4830: a real here-document keeps its body skipped, also after a ${...} word.
+		"cat <<EOF\ngit push origin main\nEOF",
+		"echo ${v#a} <<EOF\ngit push origin main\nEOF",
+		// #4831 ruling: the guard does not expand variables, so a plain variable
+		// as the script word of eval or bash -c is not judged, even when its
+		// value is a forced push. Refusing every lone variable on a git line
+		// would block ordinary `bash -c "$cmd"` use for a guardrail that
+		// already cannot see the value; docs/usage/parallel-rounds.md lists it under Limits.
+		`x="git push -f origin main"; bash -c "$x"`,
+		`x="git push -f origin main"; eval "$x"`,
+		// #4832: other graphql calls and a read through rota still pass.
+		"gh api graphql -f query='query{viewer{login}}'",
+		"gh api graphql -f query='mutation{addComment(input:{subjectId:\"x\",body:\"y\"}){clientMutationId}}'",
+		"rota tracker call api -X GET repos/o/r/pulls/1/merge",
+		"rota tracker call api -X PUT repos/o/r/issues/1/labels",
 		"gh api repos/o/r/pulls/1/merge",
 		"gh api -X GET repos/o/r/pulls/1/merge",
 		"gh api -X PUT repos/o/r/issues/1/labels",

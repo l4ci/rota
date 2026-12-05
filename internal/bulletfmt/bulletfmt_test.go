@@ -260,3 +260,54 @@ func TestSpans(t *testing.T) {
 		}
 	}
 }
+
+func TestSpansIgnoreFencedBullets(t *testing.T) {
+	for _, fence := range []string{"```", "~~~", "````"} {
+		t.Run(fence, func(t *testing.T) {
+			lines := []string{fence + "md", "- **Example** — literal", "```", "- still literal", fence, "- **Real** — entry"}
+			// With a three-backtick opener, the intermediate fence closes it.
+			if fence == "```" {
+				lines[2] = "~~~"
+			}
+			got := Spans(lines)
+			if len(got) != 1 || got[0] != (Span{Start: 5, End: 6, Title: "Real"}) {
+				t.Fatalf("Spans = %+v, want only Real at [5:6]", got)
+			}
+		})
+	}
+}
+
+func TestBulletWithFencedContinuationStaysWhole(t *testing.T) {
+	for _, fence := range []string{"```", "~~~"} {
+		for _, indent := range []string{"  ", "    ", "\t"} {
+			t.Run(fence+indent, func(t *testing.T) {
+				lines := []string{"- **Real** — entry", indent + fence + "md", "- **Example** — literal", "", indent + fence, indent + "after"}
+				count := Count(strings.Join(lines, "\n"))
+				t.Logf("bullet count: %d", count)
+				if count != 1 {
+					t.Fatalf("count = %d, want 1", count)
+				}
+				if got := End(lines, 0); got != 6 {
+					t.Fatalf("End = %d, want 6", got)
+				}
+				if got := Spans(append(lines, "", "- **Next** — entry")); len(got) != 2 || got[0].End != 6 || got[1].Start != 7 {
+					t.Fatalf("Spans = %+v, want Real [0:6] and Next [7:8]", got)
+				}
+			})
+		}
+	}
+}
+
+func TestFencedBulletReaders(t *testing.T) {
+	text := "```md\n- **Example** — literal\n```\n- **Real** — entry\n"
+	lines := strings.Split(text, "\n")
+	if got := Bullets(text); len(got) != 1 || got[0].Title != "Real" || got[0].Start != 36 {
+		t.Errorf("Bullets = %+v, want only Real at byte 36", got)
+	}
+	if err := CheckFree(lines, -1, "Example"); err != nil {
+		t.Errorf("literal title should be free: %v", err)
+	}
+	if got := SelectFragment(lines, "literal"); len(got) != 0 {
+		t.Errorf("literal selected bullets %v", got)
+	}
+}

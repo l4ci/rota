@@ -310,7 +310,7 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 		clearErr := verdict.ClearMalformed(t.root, t.key, *kind)
 		d := r.Object()
 		setReportStatus(d, postVerdictReport(c, t, r))
-		next := verdict.ProducerNext(r.Kind, r.Verdict)
+		next := verdict.ProducerNext(r, verdict.Load(t.root).Branches[t.key])
 		d.Set("next", next)
 		d.Set("changed", true)
 		text := r.Verdict
