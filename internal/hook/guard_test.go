@@ -445,6 +445,81 @@ func TestGuardForceUpstreamReadErrorDenies(t *testing.T) {
 	}
 }
 
+// A push with no refspec lands on the current branch or its upstream, so both
+// are read and judged like a spelled-out push (#4726).
+func TestGuardBarePush(t *testing.T) {
+	for _, line := range []string{
+		"cd /repo && git merge nia/x && git push",
+		"git -C /repo push",
+		"git -C /repo push origin",
+		"git -C /repo push -u origin",
+		"git -C /repo push --all",
+		"git -C /repo push --follow-tags",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); !strings.Contains(got, "base branch") {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+	for _, line := range []string{
+		"git push",
+		"git push origin",
+		"git push -u origin",
+		"git -C " + gOther + " push",
+		// --tags with no refspec pushes tags only, never the branch.
+		"git -C /repo push --tags",
+		"git -C /repo push origin --tags",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); got != "" {
+				t.Errorf("denied %q: %s", line, got)
+			}
+		})
+	}
+}
+
+func TestGuardBarePushUpstream(t *testing.T) {
+	for _, tc := range []struct {
+		name, upstream, base, want string
+	}{
+		{name: "upstream main", upstream: "origin/main", want: "push -u origin " + gBranch},
+		{name: "upstream master", upstream: "fork/master", want: "base branch"},
+		{name: "upstream configured base", upstream: "origin/develop", base: "develop", want: "base branch"},
+		{name: "checked-out configured base", upstream: "", base: gBranch, want: "base branch"},
+		{name: "no upstream", upstream: ""},
+		{name: "other upstream", upstream: "origin/topic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := guardEnv()
+			env.Upstream = func(string) (string, error) { return tc.upstream, nil }
+			env.Base = func() string { return tc.base }
+			got := Guard("git push", env)
+			if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+				t.Errorf("upstream %q base %q: %q, want %q", tc.upstream, tc.base, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGuardBarePushReadErrorDenies(t *testing.T) {
+	boom := func(string) (string, error) { return "", errors.New("boom") }
+	env := guardEnv()
+	env.Branch = boom
+	if got := Guard("git push", env); !strings.Contains(got, "current branch for a push with no refspec") {
+		t.Errorf("unreadable branch: %q", got)
+	}
+	env.Branch = func(string) (string, error) { return "", nil } // detached HEAD
+	if got := Guard("git push", env); !strings.Contains(got, "current branch") {
+		t.Errorf("no current branch: %q", got)
+	}
+	env = guardEnv()
+	env.Upstream = boom
+	if got := Guard("git push", env); !strings.Contains(got, "upstream for a push with no refspec") {
+		t.Errorf("unreadable upstream: %q", got)
+	}
+}
+
 func TestGuardFailsClosedOnGit(t *testing.T) {
 	env := guardEnv()
 	env.Branch = func(string) (string, error) { return "", errors.New("detached") }
@@ -498,6 +573,8 @@ func TestGuardBranchReadUnknownDir(t *testing.T) {
 		"env -C ~/repo git push --force-with-lease origin HEAD",
 		"cd ~/repo && git push --force-with-lease",
 		"cd $REPO && git push -f origin",
+		"cd ~/repo && git push",
+		"cd $REPO && git push origin",
 		// Not forced, but the current branch is still read.
 		"cd ~/repo && git push origin HEAD",
 		"cd $REPO && git push origin @",
@@ -521,7 +598,7 @@ func TestGuardBranchReadUnknownDir(t *testing.T) {
 	}
 	// No git read needed: judged as before.
 	for _, line := range []string{
-		"cd ~/repo && git push",
+		"cd ~/repo && git push --tags",
 		"cd ~/repo && git push origin " + gBranch,
 		"cd ~/repo && git branch newname",
 		"cd ~/repo && git branch -d merged-branch",
