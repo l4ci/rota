@@ -20,8 +20,8 @@ func CutMarker(line, markers string) (rest string, ok bool) {
 	return line[2:], true
 }
 
-// Count is the number of bullets in a topic's text: the column-0 "- " lines.
-// Indented lines continue a bullet and never count. Both knowledge stores
+// Count is the number of bullets in a topic's text: column-0 "- " lines
+// outside fences. Indented lines continue a bullet. Both knowledge stores
 // report per-topic bullet counts through it.
 func Count(text string) int {
 	if text == "" {
