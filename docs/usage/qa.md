@@ -35,9 +35,11 @@ Strategies are written once via `/rota-qa first-run`, which probes the repo for 
 
 | Verdict | Meaning |
 |---------|---------|
-| `PASS` | All executable checks met their pass criteria; no audit blockers found |
-| `CONCERNS` | Findings worth surfacing but not blocking; usability or non-critical regressions |
+| `PASS` | All executable checks met their pass criteria; no audit P0 or P1 finding |
+| `CONCERNS` | All executable checks met, but the audit has a P0 or P1 finding, or a check passed only with a warning |
 | `FAIL` | One or more executable checks failed against their pass criteria |
+
+Audit findings never cause `FAIL`: they raise a run to `CONCERNS` at most.
 
 A fourth shape, `INFRA-FAIL`, surfaces when required infra is missing (dev server down, binary not installed, creds absent). QA can't run; treat it as advisory, not as a quality signal.
 
