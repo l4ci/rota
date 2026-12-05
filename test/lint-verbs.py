@@ -5,7 +5,19 @@
 # (later words are positional arguments). Extracted words are the run of
 # lowercase [a-z-] tokens after `rota` in an inline code span or a fenced line;
 # flags, placeholders, quotes and `rota-*` skill names end or never match.
+# ALLOWED lists the intended non-verb mentions. An entry covers one file (the
+# path as passed, so callers pass repo-relative paths) and the exact words.
 import re, subprocess, sys
+ALLOWED = {
+    # names a removed verb to say it was removed
+    ("docs/reference/rota-issues.md", "issues list"),
+    # the title of the Linear attachment, not a command
+    ("docs/usage/issue-backend.md", "state"),
+    # names a verb that was deliberately not chosen
+    ("docs/contributing/contract/codex-workers.md", "statusline install"),
+    # prose in a fenced block that starts with the product name
+    ("docs/contributing/listing-awesome-claude-code.md", "turns a to-do list into"),
+}
 rota = sys.argv[1]
 docs = sys.argv[2:]
 
@@ -40,10 +52,10 @@ for doc in docs:
                     break
                 words.append(t)
             if words:
-                found.setdefault(tuple(words), "%s:%d" % (doc, n))
+                found.setdefault(tuple(words), {}).setdefault(doc, n)
 
 bad, ok = [], 0
-for words, where in sorted(found.items()):
+for words, places in sorted(found.items()):
     path = []
     verdict = "ok"
     for w in words:
@@ -59,11 +71,12 @@ for words, where in sorted(found.items()):
         path.append(w)
     if verdict == "ok" and not path:
         verdict = "names no verb"
-    verb = " ".join(path) if verdict == "ok" else " ".join(words[:2])
-    if verdict != "ok":
-        bad.append("%s: rota %s: %s" % (where, " ".join(words), verdict))
-    else:
+    if verdict == "ok":
         ok += 1
+        continue
+    for doc, n in places.items():
+        if (doc, " ".join(words)) not in ALLOWED:
+            bad.append("%s:%d: rota %s: %s" % (doc, n, " ".join(words), verdict))
 for b in bad:
     print("MISSING " + b)
 print("RESOLVED %d" % ok)
