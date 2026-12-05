@@ -178,3 +178,39 @@ func TestGuardUpstreamRemoteWithSlash(t *testing.T) {
 		}
 	}
 }
+
+// Other per-call routes to the same redirect: keys that pick the remote, the
+// upstream or another config file, and the GIT_CONFIG* variables (#4826).
+func TestGuardBarePushIndirectPerCallConfigDenies(t *testing.T) {
+	for _, line := range []string{
+		"git -c include.path=/tmp/x push",
+		"git -c includeIf.onbranch:x.path=/tmp/x push",
+		"git -c remote.pushDefault=fork push",
+		"git -c branch.x.pushRemote=fork push",
+		"git -c branch.x.remote=fork push",
+		"git -c branch.x.merge=refs/heads/main push",
+		"git -c remote.origin.mirror=true push",
+		"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=matching git push",
+		"env GIT_CONFIG_GLOBAL=/tmp/x git push",
+		"GIT_CONFIG_PARAMETERS=x git push --force-with-lease",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := decide(t, line, repoGit("origin", gBranch)); !strings.Contains(got, "per-call config") {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+	if got := decide(t, "GIT_CONFIG_GLOBAL=/dev/null git push origin "+gBranch, repoGit("origin", gBranch)); got != "" {
+		t.Errorf("a named refspec is judged by its destination: %s", got)
+	}
+}
+
+// A --repo value the guard cannot read stands for any remote.
+func TestGuardBarePushUnreadableRepoFlag(t *testing.T) {
+	git := repoGit("origin", gBranch, "branch."+gBranch+".remote=origin", "remote.fork.push=HEAD:main")
+	for _, line := range []string{"git push --repo=$R", "git push --repo $R", "git push --repo=$(cat f)"} {
+		if got := decide(t, line, git); !strings.Contains(got, "base branch") {
+			t.Errorf("%q: %q", line, got)
+		}
+	}
+}

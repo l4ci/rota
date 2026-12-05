@@ -15,13 +15,13 @@ type gitCall struct {
 	sub        string
 	args       []string
 	dirUnknown bool
-	// pushConfig is the first per-call config pair that may redirect a bare
-	// push ("" when there is none).
+	// pushConfig is the first per-call config pair or GIT_CONFIG* variable
+	// that may redirect a bare push ("" when there is none).
 	pushConfig string
 }
 
 func (g *guard) git(args []string, sc scope) error {
-	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree}
+	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree, pushConfig: sc.configEnv}
 	if sc.chdir {
 		c.dir = sc.dir
 	}
@@ -93,16 +93,31 @@ func (c *gitCall) chdir(d string) {
 	c.dirUnknown = c.dir == ""
 }
 
-// configPair records a `-c key=val` or `--config-env key=VAR` pair that sets
-// push.* or remote.<name>.push, or whose key the guard cannot read (#4826).
+// configPair records a `-c key=val` or `--config-env key=VAR` pair that may
+// redirect a bare push, or whose key the guard cannot read (#4826).
 func (c *gitCall) configPair(pair string) {
 	key, _, _ := strings.Cut(pair, "=")
-	k := strings.ToLower(key)
-	redirects := strings.HasPrefix(k, "push.") ||
-		(strings.HasPrefix(k, "remote.") && strings.HasSuffix(k, ".push"))
-	if c.pushConfig == "" && (redirects || k == "" || strings.ContainsAny(k, "$`")) {
+	if c.pushConfig == "" && redirectsPush(key) {
 		c.pushConfig = pair
 	}
+}
+
+// redirectsPush reports a config key that can move the target of a push with no
+// refspec: push.*, what picks the remote or the upstream, a remote's push
+// refspec or mirror mode, and an include that can set any of them.
+func redirectsPush(key string) bool {
+	k := strings.ToLower(key)
+	section, rest, _ := strings.Cut(k, ".")
+	name := rest[strings.LastIndex(rest, ".")+1:]
+	switch section {
+	case "push", "include", "includeif":
+		return true
+	case "remote":
+		return name == "push" || name == "mirror" || name == "pushdefault"
+	case "branch":
+		return name == "remote" || name == "pushremote" || name == "merge"
+	}
+	return k == "" || strings.ContainsAny(k, "$`")
 }
 
 // readDir is the directory to read git state from, with workTree ("" for
@@ -269,7 +284,7 @@ func (g *guard) push(c gitCall) error {
 		return nil
 	}
 	force := short['f'] || long["--force"] || long["--force-with-lease"] || long["--force-if-includes"]
-	remote, named := repoFlag(c.args), false
+	remote, named := repoFlag(c.args)
 	if len(pos) > 0 {
 		remote, pos, named = pos[0], pos[1:], true
 	}
@@ -566,16 +581,17 @@ func (g *guard) forceUpstream(c gitCall) error {
 	return nil
 }
 
-// repoFlag is the value of --repo, the remote of a push that names none.
-func repoFlag(args []string) (repo string) {
+// repoFlag is the value of --repo, the remote of a push that names none, and
+// whether the flag is there at all.
+func repoFlag(args []string) (repo string, ok bool) {
 	for i, a := range args {
-		if v, ok := strings.CutPrefix(a, "--repo="); ok {
-			repo = v
+		if v, joined := strings.CutPrefix(a, "--repo="); joined {
+			repo, ok = v, true
 		} else if a == "--repo" && i+1 < len(args) {
-			repo = args[i+1]
+			repo, ok = args[i+1], true
 		}
 	}
-	return repo
+	return repo, ok
 }
 
 // pushArgs drops the values of push options that take one, so they are not read

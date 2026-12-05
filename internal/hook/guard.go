@@ -157,11 +157,13 @@ var wrappers = map[string]struct {
 }
 
 // scope is what a prefix of one command changes for the command it wraps:
-// a directory (env -C, sudo -D) and the GIT_DIR / GIT_WORK_TREE variables.
+// a directory (env -C, sudo -D) and the GIT_DIR, GIT_WORK_TREE and GIT_CONFIG*
+// variables.
 type scope struct {
 	dir              string // meaningful when chdir is set; "" then means unknown
 	chdir            bool
 	gitDir, workTree string
+	configEnv        string // first GIT_CONFIG* variable set, "" for none
 }
 
 // assign records an inline NAME=value that redirects git.
@@ -172,6 +174,10 @@ func (s *scope) assign(a string) {
 		s.gitDir = v
 	case "GIT_WORK_TREE":
 		s.workTree = v
+	default:
+		if s.configEnv == "" && strings.HasPrefix(k, "GIT_CONFIG") {
+			s.configEnv = k
+		}
 	}
 }
 
