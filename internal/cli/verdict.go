@@ -658,7 +658,10 @@ func debugReset(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return backlogFail(err)
 		}
-		failed := itemFailedFixes(root, bug)
+		failed, err := itemFailedFixes(root, bug)
+		if err != nil {
+			return Result{}, err
+		}
 		if failed == 0 {
 			d := jsonx.NewObject()
 			d.Set("bugId", bug)
@@ -794,7 +797,11 @@ func workFixReset(fs *flag.FlagSet) RunFunc {
 		}
 		d := jsonx.NewObject()
 		d.Set("bugId", bug)
-		if verdict.WorkFixAttempts(verdict.Load(root).Items[key]) == 0 {
+		store, err := verdict.LoadStrict(root)
+		if err != nil {
+			return Result{}, err
+		}
+		if verdict.WorkFixAttempts(store.Items[key]) == 0 {
 			d.Set("cleared", 0)
 			d.Set("changed", false)
 			return Result{Data: d, Text: "nothing to reset"}, nil

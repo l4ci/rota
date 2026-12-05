@@ -164,7 +164,7 @@ func TestPathListingErrorNamesOptions(t *testing.T) {
 		err  error
 		want string
 	}{
-		{changed, "git diff --name-only -z --end-of-options a..b exited 128"},
+		{changed, "git diff --name-only -z --no-relative --end-of-options a..b exited 128"},
 		{files, "git diff --name-only -z --no-renames --end-of-options a..b exited 128"},
 		{unmerged, "git diff --name-only -z --diff-filter=U exited 128"},
 	} {

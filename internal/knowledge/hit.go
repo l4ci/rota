@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -247,37 +248,102 @@ func (s Store) saveQueue(doc *jsonx.Object) error {
 	return writeJSON(s.queuePath(), doc)
 }
 
-// rekeyContradictions keeps pending concerns with an identity edit. The caller
-// holds the markdown lock; take the queue lock before reading and keep it through
-// the edit and rewrite so an append or selective clear cannot be overwritten.
+// rekeyContradictions keeps pending concerns with an identity edit in scope.
+// The queue is one file for every scope and blocks by topic and title alone, so
+// a concern whose old identity another scope still holds stays in place, and
+// the bullet edited in scope gets a copy under its new identity. The caller
+// holds the markdown lock; take the queue lock before reading and keep it
+// through the edit and rewrite so an append or selective clear cannot be
+// overwritten. Every identity edit takes it, so the other scopes' markdown
+// cannot be re-keyed meanwhile, and their locks are not needed.
 // An empty fromTitle selects the whole topic; an empty toTitle keeps each title.
-func (s Store) rekeyContradictions(fromTopic, fromTitle, toTopic, toTitle string, edit func() error) error {
+func (s Store) rekeyContradictions(scope, fromTopic, fromTitle, toTopic, toTitle string, edit func() error) error {
 	return fsio.Locked(s.queuePath(), fsio.LockTimeout, func() error {
 		doc, pending, err := s.loadQueue()
+		if err != nil {
+			return err
+		}
+		// Read the owners before the edit moves the old identity.
+		own, others, err := s.topicTitles(scope, fromTopic)
 		if err != nil {
 			return err
 		}
 		if err := edit(); err != nil {
 			return err
 		}
+		next := []any{}
 		changed := false
 		for _, p := range pending {
+			next = append(next, p)
 			o, ok := p.(*jsonx.Object)
 			if !ok || entryString(o, "topic") != fromTopic {
 				continue
 			}
-			if fromTitle != "" && contraKey(fromTopic, entryString(o, "title")) != contraKey(fromTopic, fromTitle) {
+			old := contraKey(fromTopic, entryString(o, "title"))
+			if fromTitle != "" && old != contraKey(fromTopic, fromTitle) {
 				continue
 			}
-			o.Set("topic", toTopic)
+			title := entryString(o, "title")
 			if toTitle != "" {
-				o.Set("title", toTitle)
+				title = toTitle
 			}
+			if others[old] {
+				// The entry stays. A copy is due only for a bullet of scope that
+				// the entry no longer reaches.
+				if !own[old] || contraKey(toTopic, title) == old {
+					continue
+				}
+				c := jsonx.NewObject()
+				for _, k := range o.Keys() {
+					v, _ := o.Get(k)
+					c.Set(k, v)
+				}
+				o = c
+				next = append(next, o)
+			}
+			o.Set("topic", toTopic)
+			o.Set("title", title)
 			changed = true
 		}
 		if !changed {
 			return nil
 		}
+		doc.Set("pending", next)
 		return s.saveQueue(doc)
 	})
+}
+
+// topicTitles is the queue keys of the bullets under topic: those scope holds,
+// and those any other scope holds.
+func (s Store) topicTitles(scope, topic string) (own, others map[[2]string]bool, err error) {
+	own, others = map[[2]string]bool{}, map[[2]string]bool{}
+	if scope == "" {
+		scope = Umbrella
+	}
+	scopes := []string{Umbrella}
+	for name := range s.Repos {
+		scopes = append(scopes, name)
+	}
+	for _, sc := range scopes {
+		km, err := s.KnowledgePath(sc)
+		if err != nil {
+			return nil, nil, err
+		}
+		content, err := ReadFile(km)
+		if err != nil {
+			return nil, nil, err
+		}
+		start, end, ok := section.Find(content, topic)
+		if !ok {
+			continue
+		}
+		into := others
+		if sc == scope {
+			into = own
+		}
+		for _, b := range bulletfmt.Bullets(content[start:end]) {
+			into[contraKey(topic, b.Title)] = true
+		}
+	}
+	return own, others, nil
 }

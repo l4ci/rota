@@ -203,8 +203,21 @@ func ValidTag(kind, tag string) bool {
 	return false
 }
 
+// CheckTag refuses a tag kind does not take; a batch calls it before it files
+// any record.
+func CheckTag(kind, tag string) error {
+	typ, ok := TypeByKind(kind)
+	if !ok || tag == "" || ValidTag(kind, tag) {
+		return nil
+	}
+	if typ.Tags == "" {
+		return errf(ErrInvalid, "invalid tag '%s' for %s (tasks take no tag)", tag, kind)
+	}
+	return errf(ErrInvalid, "invalid tag '%s' for %s (expected %s)", tag, kind, strings.ReplaceAll(typ.Tags, " ", "/"))
+}
+
 func checkCreate(in CreateInput) (title string, fields []Field, err error) {
-	typ, ok := TypeByKind(in.Kind)
+	_, ok := TypeByKind(in.Kind)
 	if !ok {
 		return "", nil, errf(ErrInvalid, "unknown kind '%s' (expected bugs|features|tasks)", in.Kind)
 	}
@@ -212,13 +225,8 @@ func checkCreate(in CreateInput) (title string, fields []Field, err error) {
 	if title == "" {
 		return "", nil, errf(ErrInvalid, "--title is required")
 	}
-	if in.Tag != "" {
-		if !ValidTag(in.Kind, in.Tag) {
-			if typ.Tags == "" {
-				return "", nil, errf(ErrInvalid, "invalid tag '%s' for %s (tasks take no tag)", in.Tag, in.Kind)
-			}
-			return "", nil, errf(ErrInvalid, "invalid tag '%s' for %s (expected %s)", in.Tag, in.Kind, strings.ReplaceAll(typ.Tags, " ", "/"))
-		}
+	if err := CheckTag(in.Kind, in.Tag); err != nil {
+		return "", nil, err
 	}
 	idx := map[string]int{}
 	for _, fv := range in.Fields {

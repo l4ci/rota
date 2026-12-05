@@ -172,6 +172,9 @@ type Env struct {
 	// NeedsReview is issues.labels.needsReview, the label of an issue whose PR
 	// awaits review; config.Label supplies its default.
 	NeedsReview string
+	// ClosedLabels is the resolved set a closed issue must drop
+	// (config.ClosedIssueLabels).
+	ClosedLabels []string
 }
 
 // WithAccounts is the env with account picking on, reading the meters through
