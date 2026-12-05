@@ -751,12 +751,12 @@ It does not keep a list of wrapper programs. For a program it does not know (`fl
 `chroot`, `script -c`, `python -c '…os.system("git …")'`), a later `git`, `gh`, `glab` or `rota tracker call` counts
 as a command and an argument with spaces that mentions one of them is parsed as a script. Programs that only print or search their
 arguments (`echo`, `printf`, `grep`, `cat`, …) are skipped, except `rg --pre <cmd>`, which runs `<cmd>` and is
-checked like a wrapper. Only the bare `rota` command has prose flags (not `./rota`, and not anything after
-a `--`, which runs another program). The value of one (`--title`, `--body`, `--summary`, `--reason`, `--gist`, `--message`, `--note`, `--text`,
-`--question`, `--blocked`, `--description`, as `--flag value` or `--flag=value`) is text, so mentioning
-`git push origin main` there is fine.
-Other prose is still refused when it sits in an argument with spaces, mentions one of these and reads as a refused command
-(a flag outside that list, another unknown program): pass long text with `--body-file` or rephrase it.
+checked like a wrapper. The bare `rota` command (not `./rota`) reads its words before a `--` as data, so a
+proof row or note that mentions `git push origin main` is fine. The exceptions are the two flags whose value
+rota runs as shell, `worker done --proof` and `statusline dump --then`, and everything after a `--`, which
+runs another program: those are checked as commands. For other programs, text is still refused when it sits
+in an argument with spaces, mentions one of these and reads as a refused command: pass long text through a
+file or rephrase it.
 `eval "$(…)"` and `bash -c "$(…)"` build their script at
 run time, so a line with a substitution that mentions `git`, `gh`, `glab` or `tracker call` is refused.
 
