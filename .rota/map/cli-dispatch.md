@@ -1,8 +1,8 @@
 ---
 subsystem: cli-dispatch
 summary: the rota command dispatcher, exit-code contract, error translation, per-verb gates and support fence, and the terminal UI (bare-rota palette, --ui screens)
-touched: 2026-12-04
-last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
+touched: 2026-12-05
+last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
 ---
 
 ## Purpose
@@ -25,7 +25,7 @@ Depends on (by map file): knowledge-and-map, config-and-setup (config, initproj,
 
 ## Key files / dirs
 - `cmd/rota/` — binary entry; otherwise tests (`frozen_test.go`, `scenarios_*_test.go`, `testdata/frozen`)
-- `internal/cli/` — one file group per verb family (`round_*.go`, `worker_*.go`, `knowledge*.go`, `item*.go`, `doctor*.go`, `migrate*.go`, ...); `cli.go` (dispatch), `root.go`, `tree.go`, `tree_gates.go` (`gateDecls`), `gates.go` (`Gates`, `runGates(c, g, fence)`), `deps*.go` (seams), `hook_identity.go`, `refusal.go`, `palette.go` (wires `palette` to verbs), `ui.go` and `view_*.go` (`--ui` screens), `testdata/`
+- `internal/cli/` — one file group per verb family (`round_*.go`, `worker_*.go`, `knowledge*.go`, `item*.go`, `doctor*.go`, `migrate*.go`, ...); `cli.go` (dispatch), `root.go`, `tree.go`, `tree_gates.go` (`gateDecls`), `gates.go` (`Gates`, `runGates(c, g, fence)`, `checkProjectLayers`: refuses a project or local config that `config.CheckLayer` refuses; also called by `config.go` and `config_edit.go`), `deps*.go` (seams, incl. `Deps.SameVolume`, which a test swaps), `hook_identity.go`, `refusal.go`, `palette.go` (wires `palette` to verbs), `ui.go` and `view_*.go` (`--ui` screens), `testdata/`
 - `internal/exitcode/` — exit-code table and the one exit-coded `Error`/`Refusal`; imports nothing from rota
 - `internal/exitmap/` — `exitmap.go` (`Translate`: backlog sentinels, `tracker.Error`, busy lock), `config.go` (config usage and internal classes)
 - `internal/palette/` — `palette.go` (State, Scope), `render.go`, `run.go` (`Run`, `RunTerminal`, `RunDefault`)
@@ -41,7 +41,7 @@ Go 1.22, standard library only (`flag`, no cobra). `tui` and `palette` are stdli
 - Branch review verbs share one span: `resolveReviewSpan` (internal/cli/review_span.go:39) returns a `reviewSpan` (branch target, `DefaultBase`, name, head, PR number, since); `review_package.go`, `review.go`, `change.go` and `ship_finish.go` read it. `worker.BranchIssue` and `tracker.BranchPR` are the branch-to-issue and branch-to-PR readers used in verdict and watch glue.
 - A state file that is unreadable (`fsio.ErrUnreadable`) or a symlink rota refuses to write through (`fsio.ErrLinkRefused`) is translated to exit 5 by `exitmap` (the `Unreadable` class), not 70. `hook install`/`uninstall` map `ErrLinkRefused` themselves (`settingsWriteError`).
 - Global flags: `globalFlags` / `isGlobalFlag` (cli.go:269) name the flags `register` adds; `c.verbArgs` keeps everything else as typed and drops only a global and its value.
-- `hook guard` hands one `hook.DecidePreTool` call both the knowledge-recall and worker-guard decisions; the guard base branch resolves lazily (`hookGuardBase`, hook.go:226). `writeSettings` (hook_install.go:59) writes user-scope settings with `fsio.WriteUserFile` and project-scope with `fsio.WriteProjectFile`, checked before `.claude` is created.
+- `hook guard` hands one `hook.DecidePreTool` call both the knowledge-recall and worker-guard decisions; the guard base branch resolves lazily (`hookGuardBase`, hook.go:224). `writeSettings` (hook_install.go:58) writes user-scope settings with `fsio.WriteUserFile` and project-scope with `fsio.WriteProjectFile`, checked before `.claude` is created.
 - Project root comes from `findRoot`; masked (a stray `.rota/` in a registered sub-repo) and missing roots are different errors (`rotatree.ErrMasked`, `ErrNoRoot`).
 - Verb families differ in which domain errors `exitmap.Translate` recognises (`Class` bit flags in `Options`).
 - Tests isolate from the real machine with `isolate_test.go` / `testiso` (blank import) so global config loads as absent.
@@ -52,5 +52,5 @@ Go 1.22, standard library only (`flag`, no cobra). `tui` and `palette` are stdli
 - `go vet ./...`
 
 ## Concerns
-- `internal/cli` is the largest package (425 files, 150 without tests); adding a verb touches `tree.go`, its `Fence` on registration, plus its own file group.
+- `internal/cli` is the largest package (433 files, 150 without tests); adding a verb touches `tree.go`, its `Fence` on registration, plus its own file group.
 - `internal/cli/doctor.go`, `reap.go`, `migrate*.go`, `hook.go` are thin verbs over packages mapped in other files; the logic is not here.

@@ -1,8 +1,8 @@
 ---
 subsystem: knowledge-and-map
 summary: project knowledge, decisions and glossary files, the external knowledge repo, topic-name matching, the subsystem map and QA indexes, staleness listing and the shared frontmatter parser
-touched: 2026-12-04
-last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
+touched: 2026-12-05
+last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
 ---
 
 ## Purpose
@@ -13,20 +13,20 @@ Depends on (by map file): foundations (fsio, git, jsonx, pystr, stamp, strutil, 
 
 ## Entry points
 - internal/knowledge/scope.go:30 — `Store`: locates the knowledge files of one project (root plus sub-repo map)
-- internal/knowledge/query.go:26 — `Store.Query`: topic read by scope with tier filtering
+- internal/knowledge/query.go:25 — `Store.Query`: topic read by scope with tier filtering
 - internal/knowledge/ops.go:73 — `Store.Add`: write a bullet (title, body, date, sha, paths); sibling verbs `Amend` :175, `RenameTopic` :301, `Replace` :441, `Remove` :550
 - internal/extknowledge/fresh.go:129 — `Clone.Freshen`: bounded fetch and fast-forward before a read
 - internal/extknowledge/read.go:191 — `Clone.QueryWith`: read external topics; write side is `Clone.Add` at write.go:74
 - internal/topicmatch/topicmatch.go:29 — `Headings`; `ReadIndex` :72, `WriteIndex` :94, `Slugify` :14
 - internal/mapqa/mapqa.go:39 — `Query`: bodies of named `.rota/map` or `.rota/qa` files; `Stats` at :211
-- internal/stale/stale.go:71 — `FindReport`: stale entries by kind (`Kinds` at :24: `map`, `knowledge`, `todo`) and the count of skipped undated todo items
+- internal/stale/stale.go:73 — `FindReport`: stale entries (the knowledge kind reads the `knowledgeFile` the caller passes, so a sub-repo scope is reported) by kind (`Kinds` at :24: `map`, `knowledge`, `todo`) and the count of skipped undated todo items
 - internal/frontmatter/frontmatter.go:53 — `Parse`: frontmatter map, list keys and body; `Fence` at :28, `SetField` at :126
 
 ## Key files / dirs
-- `internal/knowledge/` — `scope.go` (Store, `Umbrella`, `ErrScope`), `query.go`, `ops.go` (Add, Amend, RenameTopic, Replace, Remove; a rename target is checked by `checkMoveTarget`, and Replace drops the tier record of a removed title), `paths.go` (path-scoped bullets, matched with `pathglob.Match`), `tier.go` (sidecar, tiers provisional/confirmed/deprecated), `bullet.go` (on `bulletfmt`; title lookups go through `bulletfmt.ResolveTitle`, and `Stats` counts bullets with `bulletfmt.Count`), `hit.go` (`rekeyContradictions` keeps pending contradiction-queue entries through an identity edit) and `hitbuffer.go` (gitignored `knowledge-hits.jsonl`), `decisions.go`/`decisionwrite.go`/`decisionentry.go`, `glossary.go` (term names validated before write), `block.go`, `instructions.go` with `skills_block.md` (written through `fsio.WriteProjectFile`, so a project link that leaves the project is refused), `which.go`
-- `internal/extknowledge/` — external repo (`README.md`, `topics/<slug>.md`, `rota-knowledge.json`): `read.go`, `write.go`, `edit.go` (Remove, Replace; title lookup through `bulletfmt.ResolveTitle`), `split.go`, `fresh.go`, `hits.go` (per-machine log in the state dir), `state.go`, `stats.go`, `lifecycle.go`, `migrate.go`, `bullet.go`, `extknowledge.go`
+- `internal/knowledge/` — `scope.go` (Store, `Umbrella`, `ErrScope`), `query.go`, `ops.go` (Add, Amend, RenameTopic, Replace, Remove; a rename target is checked by `checkMoveTarget`, and Replace drops the tier record of a removed title), `paths.go` (path-scoped bullets, matched with `pathglob.Match`), `tier.go` (sidecar, tiers provisional/confirmed/deprecated), `bullet.go` (on `bulletfmt`; a wrapped bullet needs its whole stamp on one line, and queried bullets are filtered by their whole span; title lookups go through `bulletfmt.ResolveTitle`, and `Stats` counts bullets with `bulletfmt.Count`), `hit.go` (`rekeyContradictions` keeps pending contradiction-queue entries through an identity edit) and `hitbuffer.go` (gitignored `knowledge-hits.jsonl`), `decisions.go`/`decisionwrite.go`/`decisionentry.go`, `glossary.go` (term names validated before write), `block.go`, `instructions.go` with `skills_block.md` (written through `fsio.WriteProjectFile`, so a project link that leaves the project is refused), `which.go`
+- `internal/extknowledge/` — external repo (`README.md`, `topics/<slug>.md`, `rota-knowledge.json`): `read.go`, `write.go`, `edit.go` (Remove, Replace; title lookup through `bulletfmt.ResolveTitle`), `split.go` (a split keeps topic prose and blank lines; `Add` checks a title across the split topic family), `fresh.go`, `hits.go` (per-machine log in the state dir), `state.go`, `stats.go`, `lifecycle.go`, `migrate.go`, `bullet.go`, `extknowledge.go`
 - `internal/topicmatch/` — `topicmatch.go`: heading, read-index and write-index matching; used by `knowledge` (`query.go`, `decisions.go`) and extknowledge read/write
-- `internal/mapqa/` — `mapqa.go`: per-name reads, managed index blocks (`MapIndexBlock`, `QAIndexBlock`, `WriteIndex`), size stats (`Stats`) and stale/cap notes (`StaleNote`, `CapNote`)
+- `internal/mapqa/` — `mapqa.go`: per-name reads, managed index blocks (both indexes list files through `entriesIn`) (`MapIndexBlock`, `QAIndexBlock`, `WriteIndex`), size stats (`Stats`) and stale/cap notes (`StaleNote`, `CapNote`)
 - `internal/stale/` — `stale.go`: `Kinds`, `FindReport`, `TodoSource`; a knowledge file git cannot blame (untracked) yields none, a blame that fails to run is an error
 - `internal/frontmatter/` — `frontmatter.go`: `Parse`, `Str`, `UpdateField`, `SetField`; `render.go`: `Render` (fields back to a frontmatter block)
 

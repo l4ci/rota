@@ -1,8 +1,8 @@
 ---
 subsystem: tracker-issues
 summary: forge and issue-tracker adapters (gh, glab, Jira, Linear, Itsaplan), upstream-issue verbs, label registry, comment markers and note chunking, item-body grammar, tracker connections, bug-report log
-touched: 2026-12-04
-last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
+touched: 2026-12-05
+last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
 ---
 
 ## Purpose
@@ -14,13 +14,13 @@ Depends on: tracker -> cfgdir, config, connections, git, labels, marker, proc, p
 - internal/tracker/tracker.go:618 — `New`; `NewForge` :641, `NewIssueTracker` :656
 - internal/tracker/cli.go:290 — `CLI.Run`, the single place the forge CLI executes; `ResolveProvider` at :161
 - internal/issues/issues.go:66 — `Forge` (the port `issues` calls); `NewEnv` :52, `Label` :121, `Close` :146, `StillOpen` :194
-- internal/marker/marker.go:23 — `Line`; `ParseNote` :124, `ParseComment` :142; `Parts` internal/marker/note.go:47 (note splitting), `Visible` internal/marker/visible.go:20
-- internal/labels/registry.go:148 — `Resolve`; `Diff` at internal/labels/diff.go:27
+- internal/marker/marker.go:23 — `Line`; `ParseNote` :124, `ParseComment` :142; `Parts` internal/marker/note.go:47 (note splitting), `Visible` internal/marker/visible.go:21
+- internal/labels/registry.go:149 — `Resolve`; `Diff` at internal/labels/diff.go:27
 - internal/connections/connections.go:144 — `Add`; `Load` :109; secrets: `Secrets.Resolve` internal/connections/secrets.go:121
 - internal/bugreport/bugreport.go:78 — `Add`; `Draft` at :446
 
 ## Key files / dirs
-- internal/tracker/ — tracker.go (types, interfaces, factory), cli.go, cli_base.go (the `base` both gh/glab adapters embed), github.go, gitlab.go, jira.go, linear.go, itsaplan*.go (itsaplan.go, itsaplan_round.go, itsaplan_write.go), rest.go, adf.go (Jira ADF), claims.go, claim_markers.go (`ClaimReader`), closing.go, comment_state.go, connect.go, merge_close.go, key.go, labels.go, issuesource.go (`issueUse`: how an `issues.source` is resolved per caller), shared.go (`firstN`, `uniq`), readcache.go, release.go, report.go, prurl.go, noissues.go, no_milestones.go, assumed.go, classify.go (failure cause and `Kind` rules table), kinds.go (own-tracker kinds and `connect add` flags), fieldsblock.go, trust.go (optional trust capabilities: authorship, push rights, current user), testseam_rotatest.go; test fakes in itsaplantest/, jiratest/, lineartest/; fixtures in testdata/
+- internal/tracker/ — tracker.go (types, interfaces, factory), cli.go, cli_base.go (the `base` both gh/glab adapters embed), github.go, gitlab.go, jira.go, linear.go, itsaplan*.go (itsaplan.go, itsaplan_round.go, itsaplan_write.go), rest.go, adf.go (Jira ADF), claims.go, claim_markers.go (`ClaimReader`), closing.go, comment_state.go, connect.go, merge_close.go, key.go, labels.go, issuesource.go (`issueUse`: how an `issues.source` is resolved per caller), shared.go (`uniq`), readcache.go, release.go, report.go, prurl.go, noissues.go, no_milestones.go, assumed.go, classify.go (failure cause and `Kind` rules table), kinds.go (own-tracker kinds and `connect add` flags), fieldsblock.go, trust.go (optional trust capabilities: authorship, push rights, current user), testseam_rotatest.go; test fakes in itsaplantest/, jiratest/, lineartest/; fixtures in testdata/
 - internal/issues/ — issues.go (provider detection, label, close, open-only filter; `Env.tracker` returns the `tracker.IssueActor` beside the forge)
 - internal/labels/ — registry.go, diff.go, refpage.go; genref/ is a command rendering the label reference
 - internal/marker/ — marker.go (all marker kinds, writers and parsers), claims.go (`FoldClaims`: claim comments to a `ClaimState`), note.go (note splitting), visible.go
@@ -36,7 +36,7 @@ Go 1.22, stdlib only. gh/glab through `tracker.CLI`; Jira, Linear and Itsaplan t
 - Invariants: every forge call in `issues` goes through `tracker.Adapter`; with `issues.source` jira or linear, label and close go through that tracker.
 - Invariants: `marker` is the only writer/parser of `<!-- rota:` lines and still accepts the legacy `<!-- hv:` prefix (#236). Note chunking moved here from the removed `notechunk` package; the per-comment limit is a parameter. Claim-history times go through `stamp.FormatNano`/`ParseNano` (UTC out; a malformed time skips the line).
 - Invariants: `Visible` caps at `VisibleMax` (32000 runes, cut through `strutil.Cut`) so a comment stays under Jira's 32767-character limit.
-- Invariants: `BranchPRs`/`BranchPR` (tracker.go:224, :235) are the one answer to which open PR belongs to a branch: the first PR per head branch with `SameRepository` set, so a fork reusing a branch name never counts; every branch-keyed PR reader in cli, round and worker goes through them.
+- Invariants: `BranchPRs`/`BranchPR` (tracker.go:228, :239) are the one answer to which open PR belongs to a branch: the first PR per head branch with `SameRepository` set, so a fork reusing a branch name never counts; every branch-keyed PR reader in cli, round and worker goes through them.
 - Invariants: `labels` has no dependency on config, trackers or harnesses.
 - Invariants: the connections file holds no secret; a project only names a connection (`issues.connection`).
 - Invariants: the bug log is per-developer and gitignored; nothing leaves the machine except `rota bugreport file`, a manual gate.

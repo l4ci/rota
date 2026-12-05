@@ -1,8 +1,8 @@
 ---
 subsystem: review-verdicts
 summary: typed verdict store and routing, review-depth and change-tier policy, proof rows, acceptance-criteria grammar, test and flake ledgers, the test-audit report, failing-test-name parsing, golden records, Go test-path rules
-touched: 2026-12-04
-last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
+touched: 2026-12-05
+last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
 ---
 
 ## Purpose
@@ -11,7 +11,7 @@ Depends on: backlog-items (backlog, artifact, section, only `followup` imports b
 
 ## Entry points
 - internal/verdict/verdict.go:249 — `ParseBody`, parses a recorded verdict body
-- internal/verdict/verdict.go:577 — `AddBranch` (`appendCapped` keeps the newest record per kind/harness past the 20-record cap); `AddItem` at :588 (item verdicts, failed-fix counts)
+- internal/verdict/verdict.go:589 — `AddBranch` (`appendCapped` keeps the newest record per kind/harness past the 20-record cap); `AddItem` at :600 (item verdicts, failed-fix counts)
 - internal/verdict/route.go:74 — `Route`, verdict to next step; `ProducerNext` :38, `DebugNext` :47
 - internal/verdict/missing.go:96 — `CoverageAt`: what a head's recorded reviews leave missing for a `Need`; `missingReviews` :30 is the one owner of the missing-review-verdicts rule by review depth, `CoveredDepth` :42
 - internal/change/classify.go:88 — `Classify`, a diff to a `Tier`; `Policy` at :51
@@ -19,10 +19,10 @@ Depends on: backlog-items (backlog, artifact, section, only `followup` imports b
 - internal/proof/proof.go:64 — `Add`; `Proves` at :190, `Mark` at :198
 - internal/acceptance/acceptance.go:88 — `Parse`; `Coverage` at :203
 - internal/suiteaudit/inventory.go:67 — `Inventory`: test placement report; `ReadTelemetry` report.go:82 (recorded test costs); CLI internal/cli/testaudit.go:20 `rota test-audit`
-- internal/testledger/ledger.go:137 — `Ledger.Excuses`; `Load` at :63; it reads failing test names through `gotestout.FailingTests` (internal/gotestout/gotestout.go:38)
+- internal/testledger/ledger.go:140 — `Ledger.Excuses` (:140); `Load` at :63 (an entry that names a subtest is refused as malformed); it reads failing test names through `gotestout.FailingTests` (internal/gotestout/gotestout.go:38)
 
 ## Key files / dirs
-- internal/verdict/ — verdict.go (kinds, verdicts, Finding, Body, Record, Store), route.go, missing.go, lookup.go, head.go (`BindHead`, `ResolveHead`), review_sets.go (reviews at a head), followup.go (the `FollowUpTitlePrefix` and floors), reask.go, check.go (`Check.Block`: the blocked error flags stale through `AtHead`, so a full sha and its short head match by prefix), item_identity.go, report.go (`reportHeader`, `reportBodyHeading`: the verdict report text that lookup.go reads back)
+- internal/verdict/ — verdict.go (kinds, verdicts, Finding, Body, Record, Store), route.go, missing.go, lookup.go, head.go (`BindHead`, `ResolveHead`), review_sets.go (reviews at a head), followup.go (the `FollowUpTitlePrefix` and floors; `qualityBeside` pairs a review-spec with a review-quality at the same sha in either recording order, and `EffectiveReview` returns the quality record when it is the worse one), reask.go, check.go (`Check.Block`: the blocked error flags stale through `AtHead`, so a full sha and its short head match by prefix), item_identity.go, report.go (`reportHeader`, `reportBodyHeading`: the verdict report text that lookup.go reads back)
 - internal/change/ — classify.go (`Tier`, `Higher`, `Policy`, `Input`, `Result`); a leaf over `pathglob` (trailing-slash globs match as recursive directories)
 - internal/reviewpolicy/ — reviewpolicy.go (`Input`, `Decision`, `Decide`, `MatchLenses`); config owns the settings, itembody the body grammar
 - internal/proof/ — proof.go (Row, Store), files.go (sidecar), notes.go (issue-mode `proof` note), command.go (`{files}` command expansion), testdata/
@@ -31,7 +31,7 @@ Depends on: backlog-items (backlog, artifact, section, only `followup` imports b
 - internal/gotestout/ — gotestout.go (`FailingTests`: failing test names out of `go test` output; imported by testledger)
 - internal/suiteaudit/ — report.go (checkpoint, telemetry; reads verification rows through the `ledger` package), inventory.go (test placement, Playwright parsing; sorted keys through `strutil.SortedKeys`)
 - internal/flakeledger/ — ledger.go (`.rota/flakes.jsonl`, `Rank`; writes via `fsio.AppendLine`, reads via `fsio.ReadLines`), retry.go, infrastructure-markers.txt
-- internal/followup/ — followup.go (`FileFollowUps`: files deferred review findings as one backlog item; imports acceptance, backlog, verdict, tracker; called by `rota verdict add --file-deferred` in internal/cli/verdict.go)
+- internal/followup/ — followup.go (`FileFollowUps`: files deferred review findings as one backlog item (a failed detail read of an open follow-up fails the filing; an append goes through `UpdateDetail`); imports acceptance, backlog, verdict, tracker; called by `rota verdict add --file-deferred` in internal/cli/verdict.go)
 - internal/golden/ — golden.go, testdata/; records live in `testdata/golden/<test>.json` of each using package
 - internal/gopath/ — gopath.go (`IsTestGo`, `IsProdGo`); used by stalebin, worker, reviewpolicy
 

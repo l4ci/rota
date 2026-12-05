@@ -1,8 +1,8 @@
 ---
 subsystem: config-and-setup
 summary: layered config, project seeding and registry, on-disk layout paths, version and update checks, and the one-shot migrations
-touched: 2026-12-04
-last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
+touched: 2026-12-05
+last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
 ---
 
 ## Purpose
@@ -16,8 +16,8 @@ Depends on (by map file): foundations (fsio, git, jsonx, proc, pystr, strutil, s
 - internal/config/keys.go:126 — `Key`: schema row (type, scope, default); `ScopeOf` at :364
 - internal/config/orchestrate.go:30 — `Migrate`: round-key, accounts, merges and scope steps (preview or apply); `Reconcile` at :81, `Diagnose` at :119
 - internal/initproj/init.go:70 — `Init`: seed `.rota/` in a directory
-- internal/projects/projects.go:116 — `Register`: add a project to the machine-wide registry (`List` :172, `Cleanup` :240, `Remove` :254; each opens the registry through `openRegistry`)
-- internal/rotatree/rotatree.go:70 — `Dir`, `File` at :73: the in-tree `.rota/` layout; `FindRoot` in root.go:56
+- internal/projects/projects.go:117 — `Register`: add a project to the machine-wide registry (`List` :173, `Cleanup` :242, `Remove` :256; each opens the registry through `openRegistry`)
+- internal/rotatree/rotatree.go:73 — `Dir`, `File` at :76: the in-tree `.rota/` layout; `FindRoot` in root.go:56
 - internal/rotastate/rotastate.go:26 — `CommonDirVia`: git common dir; owns `<git-common-dir>/rota/`
 - internal/rotatree/temproot.go:77 — `FindTempRoot`: the project temp root `<main checkout>/.rota/tmp` (`TempRoot` at :33, `EnclosingTempRoot` :50, `Owned` :144); creates nothing
 - internal/cfgdir/cfgdir.go:43 — `Resolve`: global config dir from an injected `Env` (`Dir` at :78, `DataDir` :89, `StateDir` :100; all three share `xdgDir`)
@@ -52,6 +52,8 @@ Go 1.22, standard library; JSON files read and written through `jsonx` and `fsio
 - A corrupt global config warns once per process (`WarnWriter`). A blank project `config.json` or `config.local.json` reads as `{}` through one rule, `config.ReadLayer` (used by check, fill, init, save-global; `SaveLocal` writes through `updateLayer`).
 - `repos.json` edits in `repos/edit.go` hold the file's lock from read to write; `hvmigrate` reads the legacy registry through `repos.LoadFile`.
 - A blank `counters.json` passes `initproj.checkCounters` (read with `fsio.ReadJSONStrictBlank`); `migrate.Run` refuses an unparseable issue-map file instead of replacing it (`fsio.CheckJSONStrictBlank`).
+- Strict config reads share `readStrictObject` (verbs.go): a missing or blank file is an empty object, an unparseable one is `fsio.ErrUnreadable` naming it, any other JSON is the layer's not-object error; `unset`/`reset`/`config edit` check the project layers first (`checkProjectLayers` in cli). `projects.Register`/`Cleanup` and `repos` edits refuse a registry that does not parse (`fsio.ErrUnreadable`, exit 5) and leave it as is.
+- `rotatree.InstructionsLock` names the lock that serializes managed-block writes to the project instructions files.
 - `config.Int` and `config set` word range errors through one `rangeWant`; an unknown key wraps `config.ErrUnknownKey`.
 - The legacy registry move returns its failure (the old file stays, the next call retries); a failed removal of a superseded old copy only warns on stderr.
 - The `autonomy.level` key is named once as `config.AutonomyLevelKey`.

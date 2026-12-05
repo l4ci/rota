@@ -1,8 +1,8 @@
 ---
 subsystem: gate-landing
 summary: manual-gate registry, landing adapters and freeze, post-gate bookkeeping, footprint overlap, ship and release domain logic
-touched: 2026-12-04
-last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
+touched: 2026-12-05
+last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
 ---
 
 ## Purpose
@@ -15,10 +15,10 @@ Depends on: review-verdicts (proof, flakeledger, testledger via landing), tracke
 - internal/gate/gate.go:226 — `NewMergePolicy` (`ship.mergeApproval` none/all/paths)
 - internal/land/land.go:78 — `MergeLocal`, local merge with one abort attempt on failure
 - internal/land/land.go:152 — `MergeForge`, forge merge pinned to the verified head
-- internal/landfreeze/freeze.go:24 — freeze `Record`; `Decide` at :174 (the one admission rule)
+- internal/landfreeze/freeze.go:24 — freeze `Record`; `Decide` at :162 (the one admission rule)
 - internal/postgate/postgate.go:55 — `Gate` (per-item bounce accounting); `Train` at :84; `Book` port at :17
 - internal/landing/verdict.go:85 — `ClassifyVerdict`, the single verdict-to-meaning table
-- internal/ship/merge.go:39 — `MergeBranch`; `MergePR` at :110; undo: `PlanUndo` internal/ship/undo.go:51, `ApplyUndo` :171
+- internal/ship/merge.go:39 — `MergeBranch`; `MergePR` at :110; undo: `PlanUndo` internal/ship/undo.go:52, `ApplyUndo` :200
 - internal/release/flow.go:157 — `PlanPush`; `Detect` internal/release/version.go:239, `Bump` :314
 
 ## Key files / dirs
@@ -30,7 +30,7 @@ Depends on: review-verdicts (proof, flakeledger, testledger via landing), tracke
 - internal/gatereport/ — report.go (`RenderReport`: the gate report text and its bug-report marker; imports bugreport, landing, marker; used by postgate)
 - internal/overlap/ — overlap.go: Clean, Shared, Filter, Both, Paths, Dirs; `Clean` delegates to internal/pathglob, `Shared` to `pathglob.MatchEntry` with the `SingleLevel` flavour
 - internal/ship/ — body.go (PR body), closes.go, merge.go (merge failures worded through `land.Failure.Refusal` and `mergeWords`), pr.go, refusal.go, restore.go, strategy.go, undo.go, worktree.go (ClearWorktree; the verdict repo key comes from `repos.VerdictRepo`), git.go
-- internal/release/ — changelog.go, flow.go (push/publish plans), host.go, notes.go, pending.go (release nudge), version.go (version-file registry, semver bump via `internal/semver`)
+- internal/release/ — changelog.go (commit buckets; `CommitNotes` returns `CommitNotesResult` with `Other`/`Total`/`Unbucketed` coverage, and a `!` marker lists a type that is otherwise skipped), flow.go (push/publish plans), host.go, notes.go, pending.go (release nudge), version.go (version-file registry, semver bump via `internal/semver`)
 - CLI: internal/cli/gate.go, gate_report.go (the report poster binds the lifecycle context before resolving targets, so a cancelled train still delivers its reports), ship.go, ship_finish.go, ship_strategy.go, release.go, release_gate.go, round_freeze.go
 
 ## Stack
@@ -43,12 +43,12 @@ Go, stdlib only. Git and forge access through injected ports (`land.Git`, `ship.
 - Invariants: landfreeze writers hold the worker landing lock; the state is never source-controlled and survives a failed gate.
 - Invariants: postgate is the single bounce rule for gate and train; a stale merge and a provenance failure count nothing and never park; no gate or train verdict counts a bounce (review bounces are counted by the round review verbs).
 - Invariants: overlap works on path lists only (callers own the git diff, and take it from `git.DiffFiles`, which lists both names of a rename so a file moved out of a protected path still counts; ship's merge approval, the gate and the train footprint all use it); `Clean` runs first everywhere; `Shared` takes config entries and reads `**` as one level only (`pathglob.SingleLevel`; shared-path exemptions must not widen); `Paths`/`Dirs` take footprints (only trailing `/` marks a directory). Recursive `**` and entry matching live in internal/pathglob (`Match`, `MatchEntry` with its `Flavour`, `MatchUnder`).
-- Invariants: `ship.Strategy` owns the landing rule (tracker backlog: pr; local forge: direct); `ship` resets only in `ApplyUndo`.
+- Invariants: `ship.Strategy` owns the landing rule (tracker backlog: pr; local forge: direct); `ship` resets only in `ApplyUndo`; with no `Cycle`, `PlanUndo` takes the newest cycle merge on base (`latestCycleMerge`) instead of requiring HEAD to be the merge. `release publish --draft` over an already published release is refused (blockedBy release-order).
 
 ## Test commands
 - go test ./internal/gate/... ./internal/land/... ./internal/landfreeze/... ./internal/landing/... ./internal/postgate/... ./internal/gatereport/... ./internal/overlap/... ./internal/ship/... ./internal/release/...
 - SECTION_LIST=test/sections/77_manual_gates.sh bash test/runner.sh (also 08_ship, 35_undo, 14_release, 96_release_order, 104_gate_stale_merge, 107_gate_lock, 131_gate_closes, 172_round_freeze)
 
 ## Concerns
-- ship (about 885 non-test lines) mixes unrelated rules (PR body, merge, undo, worktree clearing) in one package.
+- ship (about 925 non-test lines) mixes unrelated rules (PR body, merge, undo, worktree clearing) in one package.
 - overlap.Shared and pathglob.Match both answer "entry vs file" with different `**` semantics, chosen by `pathglob.Flavour`.

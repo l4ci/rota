@@ -1,8 +1,8 @@
 ---
 subsystem: skills-packaging
 summary: the rota-* skill sources, their embedding in the binary, install into Claude Code and Codex, the plugin manifests, install.sh, the docs generators and the agent prompt-override store
-touched: 2026-12-04
-last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
+touched: 2026-12-05
+last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
 ---
 
 ## Purpose
@@ -18,7 +18,7 @@ Depends on (by map file): foundations (fsio), cli-dispatch (verbs in `internal/c
 - internal/skills/get.go:116 — `Set.Serve`: one skill or reference by name (read side)
 - internal/cli/skills.go:21 — `skillsCommands`: the `rota skills` verbs
 - internal/prompts/store.go:85 — `Open`; `Save` :252, `Adopt` :263, `Restore` :271; `Catalog` at internal/prompts/catalog.go:8
-- scripts/skills-docs.py:108 — `main`: regenerate the marked blocks from `docs/skills/*.md` (`--check` writes nothing)
+- scripts/skills-docs.py:107 — `main`: regenerate the marked blocks from `docs/skills/*.md` (`--check` writes nothing)
 - scripts/site-sync.py:336 — `main`: generate the site's docs pages, nav and skill data
 - scripts/codex-plugin.sh:1 — builds `<out>/plugins/rota` with references copied as real files
 
@@ -49,7 +49,7 @@ Go 1.22 (`embed`, `io/fs`); Python 3 standard library only for scripts (no PyYAM
 ## Test commands
 - `go test ./internal/skills/ ./internal/prompts/ .` (root package tests: `plugin_test.go`, `skill_alignment_test.go`, `skill_autonomy_test.go`, `site_sync_test.go`, `codex_plugin_test.go`, `plugin_hook_test.go`, `layout_test.go`, `skillfm_test.go`)
 - `python3 test/validate-skills.py`
-- `bash test/doclint.sh` (runs `skills-docs.py --check` among its checks)
+- `bash test/doclint.sh` (runs `skills-docs.py --check` and `validate-skills.py` among its checks; the gate and fast tier reach the validator only through it)
 - `python3 scripts/skills-docs.py --check`
 
 ## Concerns

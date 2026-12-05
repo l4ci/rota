@@ -1,8 +1,8 @@
 ---
 subsystem: test-infra
 summary: the merge gate, sharded smoke suite, doc lints, fakes, e2e scenarios, evals, test-cost audit and the shared Go test helpers
-touched: 2026-12-04
-last_mapped_commit: c5dcaf3b4394c57710c9ae033db8d1ccfd2245c5
+touched: 2026-12-05
+last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
 ---
 
 ## Purpose
@@ -12,8 +12,8 @@ Everything that checks rota rather than ships it: the full merge gate (`test/gat
 Depends on (by map file): foundations (`hostenv`, read by `testiso`), cli-dispatch (the built `rota` binary, `cmd/rota` frozen tests), skills-packaging (`validate-skills.py`, `skills-docs.py --check`, plugin manifests), foundations (`gittest` wraps git; `rotastatetest` wraps rotastate/git), terminal-hosts (`coretest` builds a host.Host). Used by every Go package (`testiso`, `gittest`).
 
 ## Entry points
-- test/gate.sh:1 — full gate: validate-skills, doclint, grep gate, gofmt, `go vet`, `go test -race`, sharded smoke, all concurrent
-- test/fast.sh:41 — `FAST_PATH_MAP`: the one glob-to-check table that maps changed files to the targeted checks (`rota test run fast`; #3956)
+- test/gate.sh:1 — full gate: doclint (runs validate-skills), py-tests, grep gate, gofmt, `go vet`, `go test -race`, sharded smoke, all concurrent
+- test/fast.sh:41 — `FAST_PATH_MAP`: the one glob-to-check table that maps changed files to the targeted checks (`rota test run fast`; #3956; an edit under `test/lib/` maps to the smoke sections that source it)
 - test/runner.sh:1 — smoke runner: builds a throwaway `.rota/` and sources `test/sections/*.sh` in order (`test/smoke.sh` is a wrapper)
 - test/py-tests.sh:1 — runs the Python harness tests listed in `test/py-tests.txt` (`--check` fails on an unlisted `test/*_test.py`; shared by gate, fast tier and CI; #3420)
 - test/doclint.sh:1 — repository doc lints, no smoke state
@@ -32,7 +32,7 @@ Depends on (by map file): foundations (`hostenv`, read by `testiso`), cli-dispat
 - `test/fakes/` — `gh`, `glab`, `tmux`, `herdr`, `codex`, `opencode`, `stub_worker`, `fake_forge.py`, `fake_tracker.py`, `codex_skill_worker.py`, `codex_quota_server.py`
 - `test/e2e/` — `run.sh`, `lib.sh`, `scenarios/*.sh` (6: watcher, dead worker, slow output, usage limit, train bisect, isolation)
 - `test/evals/` — behavioural skill evals (`run.py`, `test_run.py`, `scenarios/`, `triggers.json`, `baseline/`); `test/fixtures/` — shared fixtures (frontmatter, videos, `rota-flaky.golden`)
-- `test/validate-skills.py`, `lint-sections.py`, `lint-verbs.py`, `check-doc-stamps.py`, `gofmt.sh`, `grep-gate.sh`, `videos-drift.sh`
+- `test/validate-skills.py` (run only through doclint), `lint-sections.py`, `lint-verbs.py` (covers every skill and doc page), `check-doc-stamps.py`, `gofmt.sh`, `grep-gate.sh`, `videos-drift.sh`
 - Root `*_test.go`: `plugin_test.go`, `plugin_hook_test.go`, `codex_plugin_test.go`, `site_sync_test.go`, `skill_alignment_test.go`, `skill_autonomy_test.go`, `skillfm_test.go`, `layout_test.go`
 - `internal/testiso/` — blank-import package isolating global config and host env (+ `NestedCheckout`); `internal/gittest/` — shared git fixtures; `internal/rotastatetest/` — real-git `CommonDir` lookup for tests; `internal/testutil/coretest/` — isolated JSON-RPC Core peer (`coretest.New`)
 
