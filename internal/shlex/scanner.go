@@ -206,7 +206,7 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 	// expansion, subscript or comment ends needs a shell parser, and a `<<`
 	// wrongly taken as a here-document hides the commands after it.
 	plain := !arith
-	var pending []Heredoc
+	var pending []announced
 	for j < len(sc.S) && depth > 0 {
 		switch sc.S[j] {
 		case '\\':
@@ -256,19 +256,24 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 		case '\n':
 			comment = false
 			if len(pending) > 0 {
-				j = sc.skipBodies(j+1, pending)
-				pending = nil
+				next, err := sc.skipBodies(j+1, pending)
+				if err != nil {
+					return 0, 0, err
+				}
+				j, pending = next, nil
 				continue
 			}
 		case '<':
 			if strings.HasPrefix(sc.S[j:], "<<<") {
 				j += 2
-			} else if strings.HasPrefix(sc.S[j:], "<<") && plain {
+			} else if strings.HasPrefix(sc.S[j:], "<<") {
 				hd := &Scanner{S: sc.S, I: j}
 				if h, err := hd.HeredocHeader(); err == nil && hd.I > j+2 {
-					pending = append(pending, h)
-					j = hd.I
-					continue
+					pending = append(pending, announced{h, plain})
+					if plain {
+						j = hd.I
+						continue
+					}
 				}
 				j++
 			}
@@ -294,16 +299,36 @@ func isNameByte(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
-// skipBodies returns the index after the bodies of pending that start at at. A
+// announced is a `<<` seen inside a substitution; trusted when only plain
+// command text came before it.
+type announced struct {
+	Heredoc
+	trusted bool
+}
+
+// skipBodies returns the index after the trusted bodies that start at at. A
 // body with no delimiter line is not skipped: its text is scanned as before, so
-// a `<<` that was no here-document cannot swallow the closing parenthesis.
-func (sc *Scanner) skipBodies(at int, pending []Heredoc) int {
+// a `<<` that was no here-document cannot swallow the closing parenthesis. An
+// untrusted body is never skipped. It is ErrAmbiguous when it holds a byte that
+// would be counted differently if it were one: either reading could then hide
+// commands.
+func (sc *Scanner) skipBodies(at int, pending []announced) (int, error) {
 	b := &Scanner{S: sc.S, I: at}
+	end, skip := at, true
 	for _, h := range pending {
-		from := b.I
-		if _, found := b.HeredocBody(h, true); !found {
-			return from
+		body, found := b.HeredocBody(h.Heredoc, true)
+		if !found {
+			break
+		}
+		if !h.trusted {
+			if strings.ContainsAny(h.Delim+body, "'\"()\\`") {
+				return 0, ErrAmbiguous
+			}
+			skip = false
+		}
+		if skip {
+			end = b.I
 		}
 	}
-	return b.I
+	return end, nil
 }
