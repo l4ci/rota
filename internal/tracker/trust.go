@@ -40,6 +40,13 @@ type Identity interface {
 	AuthenticatedUser(ctx context.Context) (string, error)
 }
 
+// AccountIdentity resolves the authenticated user as an account id, to be
+// compared with Comment.AuthorID. Implemented by Jira, Linear and Itsaplan,
+// whose comment authors read as display names.
+type AccountIdentity interface {
+	AuthenticatedAccountID(ctx context.Context) (string, error)
+}
+
 // Forge capabilities (ClosingRefs, PRSetBody) are declared on Forge itself, with
 // GitLab answering them explicitly; the trust set above is the issue-side
 // capability set, taken by callers as these interfaces and never redeclared.
@@ -49,4 +56,8 @@ var (
 	_ IssueTrust = (*GitHub)(nil)
 	_ Identity   = (*GitHub)(nil)
 	_ Identity   = (*GitLab)(nil)
+
+	_ AccountIdentity = (*Jira)(nil)
+	_ AccountIdentity = (*Linear)(nil)
+	_ AccountIdentity = (*Itsaplan)(nil)
 )

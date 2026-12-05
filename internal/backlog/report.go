@@ -94,21 +94,17 @@ func (b *Issues) postReport(ref, key, markdown string) error {
 	if err != nil {
 		return err
 	}
-	var author string
+	var own func(tracker.Comment) bool
 	for _, c := range comments {
 		line, _, _ := strings.Cut(c.Body, "\n")
 		if line == key {
-			if author == "" {
-				id, ok := tr.(tracker.Identity)
-				if !ok {
-					return tracker.ErrNoReportAuthor
-				}
-				author, err = tracker.ReportAuthor(b.ctx(), id)
+			if own == nil {
+				own, err = tracker.ReportOwner(b.ctx(), tr)
 				if err != nil {
 					return err
 				}
 			}
-			if c.Author != author {
+			if !own(c) {
 				continue
 			}
 
