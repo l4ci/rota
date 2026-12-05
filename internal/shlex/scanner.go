@@ -166,7 +166,8 @@ func (sc *Scanner) collectInner(text string) error {
 // Substitution consumes `$(...)` at the cursor and records its body; `$((...))`
 // arithmetic is consumed and only the substitutions inside it are recorded,
 // unless the arithmetic opener closes before the final `))`. Parentheses
-// inside quotes and here-document bodies do not count.
+// inside quotes do not count, nor do those in the body of a here-document
+// announced by a plain command (see substitutionEnd).
 func (sc *Scanner) Substitution() error {
 	arith := sc.Peek(2) == '('
 	start := sc.I + 2
@@ -199,11 +200,12 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 	j := at + 2
 	depth := 1
 	arithOpenClose = -1
-	arithDepth := 0 // depth outside the innermost open ((...)), 0 when in none
 	comment := false
-	// The closers of the open ${...}, $[...] and subscripts, innermost last: a
-	// `<<` in them is a shift or plain text. Only the innermost one can close.
-	var open []byte
+	// plain holds while the scan has passed nothing in which bash could read a
+	// `<<` as other than a redirect. It never comes back: telling where an
+	// expansion, subscript or comment ends needs a shell parser, and a `<<`
+	// wrongly taken as a here-document hides the commands after it.
+	plain := !arith
 	var pending []Heredoc
 	for j < len(sc.S) && depth > 0 {
 		switch sc.S[j] {
@@ -224,22 +226,23 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 						return 0, 0, err
 					}
 					j = inner - 1
+				} else if sc.S[j] == '`' || strings.HasPrefix(sc.S[j:], "${") {
+					plain = false // its own quotes can end this loop early
 				}
 			}
-		case '}', ']':
-			if !comment && len(open) > 0 && open[len(open)-1] == sc.S[j] {
-				open = open[:len(open)-1]
-			}
+		case '#':
+			plain = false
+			comment = comment || strings.IndexByte(" \t\n;|&()", sc.S[j-1]) >= 0
+		case '`':
+			plain = false
+		case '{':
+			plain = plain && sc.S[j-1] != '$'
 		case '[':
-			// A stray `[` (the test command, a glob) opens nothing.
-			if !comment && (sc.S[j-1] == '$' || isNameByte(sc.S[j-1])) {
-				open = append(open, ']')
-			}
+			// `$[` and a subscript; a `[` of its own is the test command.
+			plain = plain && sc.S[j-1] != '$' && !isNameByte(sc.S[j-1])
 		case '$':
-			if !comment && j+1 < len(sc.S) && sc.S[j+1] == '{' {
-				open = append(open, '}')
-				j += 2
-				continue
+			if j+1 < len(sc.S) && sc.S[j+1] == '\'' {
+				plain = false // $'...' has escapes the quote rule below does not
 			}
 			if !comment && j+1 < len(sc.S) && sc.S[j+1] == '(' {
 				// A nested substitution is scanned on its own, also inside $((...)).
@@ -250,9 +253,6 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 				j = inner
 				continue
 			}
-		case '#':
-			inExpansion := len(open) > 0 && open[len(open)-1] == '}'
-			comment = comment || !inExpansion && strings.IndexByte(" \t\n;|&()", sc.S[j-1]) >= 0
 		case '\n':
 			comment = false
 			if len(pending) > 0 {
@@ -263,7 +263,7 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 		case '<':
 			if strings.HasPrefix(sc.S[j:], "<<<") {
 				j += 2
-			} else if strings.HasPrefix(sc.S[j:], "<<") && !comment && !arith && arithDepth == 0 && len(open) == 0 {
+			} else if strings.HasPrefix(sc.S[j:], "<<") && plain {
 				hd := &Scanner{S: sc.S, I: j}
 				if h, err := hd.HeredocHeader(); err == nil && hd.I > j+2 {
 					pending = append(pending, h)
@@ -273,18 +273,14 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 				j++
 			}
 		case '(':
-			if arithDepth == 0 && j+1 < len(sc.S) && sc.S[j+1] == '(' {
-				arithDepth = depth
-			}
+			// `((` is arithmetic and `=(` an array: both can hold a shift.
+			plain = plain && sc.S[j-1] != '=' && !strings.HasPrefix(sc.S[j:], "((")
 			depth++
 		case ')':
 			if arith && depth == 2 && arithOpenClose == -1 {
 				arithOpenClose = j
 			}
 			depth--
-			if depth == arithDepth {
-				arithDepth = 0
-			}
 		}
 		j++
 	}

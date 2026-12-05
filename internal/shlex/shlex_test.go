@@ -99,8 +99,9 @@ func TestSubstitutionHeredoc(t *testing.T) {
 		{"$(cat <<<x\n) x\n", "cat <<<x\n", " x\n"},
 		{"$(echo $((1<<2))\n) 2\n", "echo $((1<<2))\n", " 2\n"},
 		{"$(echo # <<A\n) A\n", "echo # <<A\n", " A\n"},
-		// Closed ${...} and [...] leave a later here-document recognised.
-		{"$([ ${a[0]} ] && cat <<A\n)\nA\n) z", "[ ${a[0]} ] && cat <<A\n)\nA\n", " z"},
+		{"$([ -d \"$d\" ] && cd $HOME; cat <<A >f 2>&1\n)\nA\n) z", "[ -d \"$d\" ] && cd $HOME; cat <<A >f 2>&1\n)\nA\n", " z"},
+		// After ${...} the scan no longer trusts a `<<`.
+		{"$(echo ${v}; cat <<A\n) A\n", "echo ${v}; cat <<A\n", " A\n"},
 		{"$(echo '<<A'\n) A\n", "echo '<<A'\n", " A\n"},
 	} {
 		sc := &Scanner{S: tc.in}
