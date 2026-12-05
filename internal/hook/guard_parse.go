@@ -25,14 +25,8 @@ type parsed struct {
 
 type scanner struct {
 	shlex.Scanner
-	pending []heredoc
+	pending []shlex.Heredoc
 	opEnd   int // index just past the last redirect operator the scanner consumed
-}
-
-type heredoc struct {
-	delim string
-	strip bool // <<- strips leading tabs from body lines
-	raw   bool // a quoted delimiter: the body is literal, nothing expands
 }
 
 func parseScript(s string) (parsed, error) {
@@ -149,36 +143,20 @@ func (sc *scanner) redirect() error {
 	for sc.I < len(sc.S) && (sc.S[sc.I] == ' ' || sc.S[sc.I] == '\t') {
 		sc.I++
 	}
-	if sc.I >= len(sc.S) || sc.isBreak(sc.S[sc.I]) {
+	if sc.I >= len(sc.S) || shlex.IsWordBreak(sc.S[sc.I]) {
 		return nil
 	}
 	_, err := sc.word()
 	return err
 }
 
-func (sc *scanner) isBreak(c byte) bool {
-	return strings.IndexByte(" \t\r\n;|&()<>", c) >= 0
-}
-
-// heredocHeader reads `<<[-] [quote]DELIM[quote]` and queues the body skip.
+// heredocHeader reads a here-document header and queues the body skip.
 func (sc *scanner) heredocHeader() error {
-	sc.I += 2
-	sc.opEnd = sc.I
-	h := heredoc{}
-	if sc.Peek(0) == '-' {
-		h.strip = true
-		sc.I++
-	}
-	for sc.I < len(sc.S) && (sc.S[sc.I] == ' ' || sc.S[sc.I] == '\t') {
-		sc.I++
-	}
-	start := sc.I
-	w, err := sc.word()
+	sc.opEnd = sc.I + 2
+	h, err := sc.HeredocHeader()
 	if err != nil {
 		return err
 	}
-	h.delim = w
-	h.raw = strings.ContainsAny(sc.S[start:sc.I], `'"\\`)
 	sc.pending = append(sc.pending, h)
 	return nil
 }
@@ -191,29 +169,14 @@ func (sc *scanner) skipHeredocs() error {
 	pending := sc.pending
 	sc.pending = nil
 	for _, h := range pending {
-		bodyStart := sc.I
-		bodyEnd := len(sc.S)
-		for sc.I < len(sc.S) {
-			lineStart := sc.I
-			end := strings.IndexByte(sc.S[sc.I:], '\n')
-			var line string
-			if end < 0 {
-				line, sc.I = sc.S[sc.I:], len(sc.S)
-			} else {
-				line, sc.I = sc.S[sc.I:sc.I+end], sc.I+end+1
-			}
-			if h.strip {
-				line = strings.TrimLeft(line, "\t")
-			}
-			if line == h.delim {
-				bodyEnd = lineStart
-				break
-			}
+		body, _, err := sc.HeredocBody(h, false)
+		if err != nil {
+			return err
 		}
-		if h.raw {
+		if h.Raw {
 			continue
 		}
-		if err := sc.expandBody(sc.S[bodyStart:bodyEnd]); err != nil {
+		if err := sc.expandBody(body); err != nil {
 			return err
 		}
 	}
@@ -245,4 +208,4 @@ func (sc *scanner) expandBody(body string) error {
 }
 
 // word reads one shell word through the shared quote core.
-func (sc *scanner) word() (string, error) { return sc.Word(sc.isBreak) }
+func (sc *scanner) word() (string, error) { return sc.Word(shlex.IsWordBreak) }

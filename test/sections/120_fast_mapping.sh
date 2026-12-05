@@ -30,7 +30,7 @@ OUT=$(fast_plan "$GOLD")
 OUT=$(fast_plan internal/knowledge/skills_block.md)
 grep -qx "plan: go ./internal/knowledge" <<<"$OUT" || fail "a go:embed asset should select its package: $OUT"
 
-OUT=$(fast_plan test/lib/isolate.sh test/fakes/fake_forge.py)
+OUT=$(fast_plan test/lib/project-tmp.sh test/fakes/fake_forge.py)
 [ "$OUT" = $'plan: infra\nplan: tree-scans' ] || fail "test infra should select the infra check and tree scans: $OUT"
 
 LINT="plan: section test/sections/71_no_pipe_grep_q.sh"
@@ -43,7 +43,7 @@ OUT=$(fast_plan test/lib.sh)
 grep -qx "$LINT" <<<"$OUT" || fail "lib.sh should add the piped-grep lint: $OUT"
 OUT=$(fast_plan test/sections/71_no_pipe_grep_q.sh)
 [ "$(grep -cx "$LINT" <<<"$OUT")" = 1 ] || fail "section 71 changed itself must be listed once: $OUT"
-OUT=$(fast_plan test/lib/isolate.sh docs/foo.md)
+OUT=$(fast_plan test/lib/project-tmp.sh docs/foo.md)
 if grep -q "section" <<<"$OUT"; then fail "a file outside the lint paths must not add section 71: $OUT"; fi
 
 OUT=$(fast_plan internal/no_such_pkg_dir/gone.go)
