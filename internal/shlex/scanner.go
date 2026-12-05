@@ -201,19 +201,22 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 	depth := 1
 	arithOpenClose = -1
 	comment := false
-	// plain holds while the scan has passed nothing in which bash could read a
-	// `<<` as other than a redirect. It never comes back: telling where an
-	// expansion, subscript or comment ends needs a shell parser, and a `<<`
-	// wrongly taken as a here-document hides the commands after it.
+	// plain holds while the scan has passed only text it can prove cannot give a
+	// `<<` another meaning (see isPlainByte). It never comes back: telling where
+	// any other construct ends needs a shell parser, and a `<<` wrongly taken as
+	// a here-document hides the commands after it.
 	plain := !arith
 	var pending []announced
 	for j < len(sc.S) && depth > 0 {
 		switch sc.S[j] {
 		case '\\':
+			plain = false
 			j++
 		case '\'':
 			if end := strings.IndexByte(sc.S[j+1:], '\''); end >= 0 {
 				j += end + 1
+			} else {
+				plain = false
 			}
 		case '"':
 			for j++; j < len(sc.S) && sc.S[j] != '"'; j++ {
@@ -226,25 +229,18 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 						return 0, 0, err
 					}
 					j = inner - 1
-				} else if sc.S[j] == '`' || strings.HasPrefix(sc.S[j:], "${") {
+				} else if sc.S[j] == '`' || strings.HasPrefix(sc.S[j:], "${") || strings.HasPrefix(sc.S[j:], "$[") {
 					plain = false // its own quotes can end this loop early
 				}
 			}
 		case '#':
 			plain = false
 			comment = comment || strings.IndexByte(" \t\n;|&()", sc.S[j-1]) >= 0
-		case '`':
-			plain = false
-		case '{':
-			plain = plain && sc.S[j-1] != '$'
-		case '[':
-			// `$[` and a subscript; a `[` of its own is the test command.
-			plain = plain && sc.S[j-1] != '$' && !isNameByte(sc.S[j-1])
 		case '$':
-			if j+1 < len(sc.S) && sc.S[j+1] == '\'' {
-				plain = false // $'...' has escapes the quote rule below does not
-			}
-			if !comment && j+1 < len(sc.S) && sc.S[j+1] == '(' {
+			// Only `$name` and `$(` are modelled.
+			nested := j+1 < len(sc.S) && sc.S[j+1] == '('
+			plain = plain && (nested || j+1 < len(sc.S) && isNameByte(sc.S[j+1]))
+			if nested && !comment {
 				// A nested substitution is scanned on its own, also inside $((...)).
 				inner, _, err := sc.substitutionEnd(j)
 				if err != nil {
@@ -269,8 +265,9 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 			} else if strings.HasPrefix(sc.S[j:], "<<") {
 				hd := &Scanner{S: sc.S, I: j}
 				if h, err := hd.HeredocHeader(); err == nil && hd.I > j+2 {
-					pending = append(pending, announced{h, plain})
-					if plain {
+					trusted := plain && followsWord(sc.S, j)
+					pending = append(pending, announced{h, trusted})
+					if trusted {
 						j = hd.I
 						continue
 					}
@@ -278,14 +275,16 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 				j++
 			}
 		case '(':
-			// `((` is arithmetic and `=(` an array: both can hold a shift.
-			plain = plain && sc.S[j-1] != '=' && !strings.HasPrefix(sc.S[j:], "((")
+			plain = false
 			depth++
 		case ')':
 			if arith && depth == 2 && arithOpenClose == -1 {
 				arithOpenClose = j
 			}
+			plain = false
 			depth--
+		default:
+			plain = plain && isPlainByte(sc.S[j])
 		}
 		j++
 	}
@@ -293,6 +292,20 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 		return 0, 0, ErrUnbalanced
 	}
 	return j, arithOpenClose, nil
+}
+
+// isPlainByte reports whether an unquoted c is ordinary command text. Anything
+// not listed, such as `[`, `{` or a parenthesis, opens or ends a construct the
+// scan does not model.
+func isPlainByte(c byte) bool {
+	return isNameByte(c) || strings.IndexByte(" \t\r-./:,%+=~@*?!^;&|<>", c) >= 0
+}
+
+// followsWord reports whether the `<<` at index at comes after a word of its
+// command, not at the start of one.
+func followsWord(s string, at int) bool {
+	before := strings.TrimRight(s[:at], " \t")
+	return before != "" && strings.IndexByte("(;&|<>\n", before[len(before)-1]) < 0
 }
 
 func isNameByte(c byte) bool {

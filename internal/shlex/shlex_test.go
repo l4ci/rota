@@ -99,7 +99,7 @@ func TestSubstitutionHeredoc(t *testing.T) {
 		{"$(cat <<<x\n) x\n", "cat <<<x\n", " x\n"},
 		{"$(echo $((1<<2))\n) 2\n", "echo $((1<<2))\n", " 2\n"},
 		{"$(echo # <<A\n) A\n", "echo # <<A\n", " A\n"},
-		{"$([ -d \"$d\" ] && cd $HOME; cat <<A >f 2>&1\n)\nA\n) z", "[ -d \"$d\" ] && cd $HOME; cat <<A >f 2>&1\n)\nA\n", " z"},
+		{"$(test -d \"$d\" && cd $HOME; cat <<A >f 2>&1\n)\nA\n) z", "test -d \"$d\" && cd $HOME; cat <<A >f 2>&1\n)\nA\n", " z"},
 		// After ${...} the scan no longer trusts a `<<`.
 		{"$(echo ${v}; cat <<A\n) A\n", "echo ${v}; cat <<A\n", " A\n"},
 		{"$(echo '<<A'\n) A\n", "echo '<<A'\n", " A\n"},
@@ -111,6 +111,27 @@ func TestSubstitutionHeredoc(t *testing.T) {
 		}
 		if len(sc.Nested) != 1 || sc.Nested[0] != tc.body || sc.S[sc.I:] != tc.rest {
 			t.Errorf("%q: nested %q rest %q, want %q %q", tc.in, sc.Nested, sc.S[sc.I:], tc.body, tc.rest)
+		}
+	}
+}
+
+func TestSubstitutionAmbiguousHeredoc(t *testing.T) {
+	// Each `<<` here is not provably a here-document, and the two readings differ.
+	for _, in := range []string{
+		"$([[ x =~ (<<A) ]]\n); y\nA\n)",
+		"$([[ x == @(<<A|b) ]]\n); y\nA\n)",
+		"$(echo @(<<A|b)\n); y\nA\n)",
+		"$(echo ${v}; cat <<A\n)\nA\n)",
+		"$([ -f x ] && cat <<A\n)\nA\n)",
+		"$(<<A cat\n)\nA\n)",
+		"$(cat x; <<A\n)\nA\n)",
+		"$(echo \\x; cat <<A\n'\nA\n)",
+		"$(echo \"$[1]\"; cat <<A\n'\nA\n)",
+		"$(echo ${v}; cat <<\")\"\n)\n)",
+	} {
+		sc := &Scanner{S: in}
+		if err := sc.Substitution(); err != ErrAmbiguous {
+			t.Errorf("%q: err %v, nested %q; want ErrAmbiguous", in, err, sc.Nested)
 		}
 	}
 }

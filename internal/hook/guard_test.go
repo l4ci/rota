@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/l4ci/rota/internal/shlex"
 )
 
 const (
@@ -142,35 +144,6 @@ func TestGuardDenies(t *testing.T) {
 		"cat <<EOF\n$(git push -f origin main)\nEOF",
 		"cat <<EOF\n`git push -f origin main`\nEOF",
 		"cat <<-EOF\n\t$(git add -A)\n\tEOF",
-		"x=\"$(cat <<EOF\nit's $(git push -f origin main)\nEOF\n)\"",
-		"x=\"$(cat <<EOF\n) '\n`git add -A`\nEOF\n)\"",
-		"x=$(cat <<'EOF'\n'\nEOF\n); git push -f origin main",
-		"x=$(cat <<EOF\n'\nEOF); git push -f origin main",
-		"x=$((1<<2))\ngit push -f origin main",
-		// A `<<` that is no redirection must not swallow the commands after it.
-		"x=$(echo ${v#<<A}\n); git push -f origin main\nA}\ncase x in x) ;; esac",
-		"x=$(echo ${v:- <<A }\n); git push -f origin main\nA\ncase x in x) ;; esac",
-		"x=$(a[1<<A]=2\n); git push -f origin main\nA]=2\ncase x in x) ;; esac",
-		"x=$(echo $[ 1 <<A ]\n); git push -f origin main\nA\ncase x in x) ;; esac",
-		"x=$(echo `echo <<A `\n); git push -f origin main\nA\ncase x in x) ;; esac",
-		"x=$(echo $'\\' <<A '\n); git push -f origin main\nA\ncase x in x) ;; esac",
-		"x=$( (true)# <<A\n); git push -f origin main\nA\ncase x in x) ;; esac",
-		"x=$(a[${v#]}<<A]=2\n); git push -f origin main\nA]=2\ncase x in x) ;; esac",
-		"x=$(echo ${v:- [ ] <<A }\n); git push -f origin main\nA\ncase x in x) ;; esac",
-		"x=$(a[ [ ] <<A]=2\n); git push -f origin main\nA]=2\ncase x in x) ;; esac",
-		"x=$(echo ${v:- #} <<A }\n); git push -f origin main\nA\ncase x in x) ;; esac",
-		"x=$(a=([1<<A]=2)\n); git push -f origin main\nA]=2\ncase x in x) ;; esac",
-		// Where the scan cannot trust a `<<` and the two readings differ, deny.
-		"x=$(echo [\ncat <<A\n)'\nA\n); git push -f origin main\necho '",
-		"x=$(echo ${v:- #}\ncat <<A\n)'\nA\n); git push -f origin main\necho '",
-		"x=$(echo ${v}; cat <<A\n)'\nA\n); git push -f origin main\necho '",
-		"x=$(echo `date`; cat <<A\n)'\nA\n); git push -f origin main\necho '",
-		"x=$(a[0]=1; cat <<A\n)'\nA\n); git push -f origin main\necho '",
-		"x=$(echo $'a'; cat <<A\n)'\nA\n); git push -f origin main\necho '",
-		"x=$(echo ${v}; cat <<\")'\"\n)'\n); git push -f origin main\necho '",
-		"x=$(echo \"${v:-\"<<A \"}\"\n); git push -f origin main\nA\ncase x in x) ;; esac",
-		"x=$(echo $((1<<2))\ngit push -f origin main\n)",
-		"x=$(echo hi # <<A\ngit push -f origin main\n)\nA",
 		`echo "$(echo "$(git push -f origin main)")"`,
 		`echo '"' $(git push -f origin main)`,
 		`echo "a\"b" && git push -f origin main`,
@@ -280,6 +253,54 @@ func TestGuardDenies(t *testing.T) {
 		t.Run(line, func(t *testing.T) {
 			if got := Guard(line, guardEnv()); got == "" {
 				t.Errorf("allowed %q", line)
+			} else if strings.Contains(got, "\n") {
+				t.Errorf("reason is not one line: %q", got)
+			}
+		})
+	}
+}
+
+// A here-document must not hide a forbidden command. Each case asserts why it is
+// denied: a parse error would otherwise pass for having found the command.
+func TestGuardDeniesHeredoc(t *testing.T) {
+	const push, add = "force-push to main", "git add -A"
+	amb := shlex.ErrAmbiguous.Error()
+	for _, tc := range []struct{ line, want string }{
+		{"x=\"$(cat <<EOF\nit's $(git push -f origin main)\nEOF\n)\"", push},
+		{"x=\"$(cat <<EOF\n) '\n`git add -A`\nEOF\n)\"", add},
+		{"x=$(cat <<'EOF'\n'\nEOF\n); git push -f origin main", push},
+		{"x=$(cat <<EOF\n'\nEOF); git push -f origin main", push},
+		{"x=$((1<<2))\ngit push -f origin main", push},
+		{"x=$(echo ${v#<<A}\n); git push -f origin main\nA}\ncase x in x) ;; esac", amb},
+		{"x=$(echo ${v:- <<A }\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"x=$(a[1<<A]=2\n); git push -f origin main\nA]=2\ncase x in x) ;; esac", amb},
+		{"x=$(echo $[ 1 <<A ]\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"x=$(echo `echo <<A `\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"x=$(echo $'\\' <<A '\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"x=$( (true)# <<A\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"x=$(a[${v#]}<<A]=2\n); git push -f origin main\nA]=2\ncase x in x) ;; esac", amb},
+		{"x=$(echo ${v:- [ ] <<A }\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"x=$(a[ [ ] <<A]=2\n); git push -f origin main\nA]=2\ncase x in x) ;; esac", amb},
+		{"x=$(echo ${v:- #} <<A }\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"x=$(a=([1<<A]=2)\n); git push -f origin main\nA]=2\ncase x in x) ;; esac", amb},
+		{"x=$([[ x =~ (<<A) ]]\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"x=$([[ x == @(<<A|b) ]]\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"shopt -s extglob\nx=$(echo @(<<A|b)\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"x=$(echo [\ncat <<A\n)'\nA\n); git push -f origin main\necho '", amb},
+		{"x=$(echo ${v:- #}\ncat <<A\n)'\nA\n); git push -f origin main\necho '", amb},
+		{"x=$(echo ${v}; cat <<A\n)'\nA\n); git push -f origin main\necho '", amb},
+		{"x=$(echo `date`; cat <<A\n)'\nA\n); git push -f origin main\necho '", amb},
+		{"x=$(a[0]=1; cat <<A\n)'\nA\n); git push -f origin main\necho '", amb},
+		{"x=$(echo $'a'; cat <<A\n)'\nA\n); git push -f origin main\necho '", amb},
+		{"x=$(echo ${v}; cat <<\")'\"\n)'\n); git push -f origin main\necho '", amb},
+		{"x=$(echo \"${v:-\"<<A \"}\"\n); git push -f origin main\nA\ncase x in x) ;; esac", amb},
+		{"x=$(echo $((1<<2))\ngit push -f origin main\n)", push},
+		{"x=$(echo hi # <<A\ngit push -f origin main\n)\nA", amb},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			got := Guard(tc.line, guardEnv())
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("Guard(%q) = %q, want %q", tc.line, got, tc.want)
 			} else if strings.Contains(got, "\n") {
 				t.Errorf("reason is not one line: %q", got)
 			}
