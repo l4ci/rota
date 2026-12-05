@@ -239,7 +239,7 @@ wait:
 			return stop()
 		}
 		e.noteRelayEcho(root, targets, e.Now())
-		rows, notes := e.promoteIdleWithPR(ctx, root, rows)
+		rows, notes := e.promoteIdleWithPR(ctx, root, rows, nil)
 		for i := range targets {
 			_, targets[i].promoted = notes[targets[i].name]
 		}

@@ -9,7 +9,9 @@ import (
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/tracker"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -218,16 +220,16 @@ func TestOpenPRsByHeadRecordsOnlyUnrecordedSlots(t *testing.T) {
 	w.forge("listed", "1")
 	reg := LoadRegistryTolerant(w.dir)
 	polled := map[string]PollRow{"w1": {Name: "w1", State: StateIdle}}
-	if got := w.env(false).WithDefaults().openPRsByHead(bg, w.dir, reg, polled)["w1"]; got != ghURL {
+	if got := w.env(false).WithDefaults().openPRsByHead(bg, w.dir, reg, polled, nil)["w1"]; got != ghURL {
 		t.Errorf("w1 -> %q", got)
 	}
 	// an unpolled slot, or one that already records its PR, needs no listing
 	w.forge("listError", "must not be called")
-	if got := w.env(false).WithDefaults().openPRsByHead(bg, w.dir, reg, nil); got != nil {
+	if got := w.env(false).WithDefaults().openPRsByHead(bg, w.dir, reg, nil, nil); got != nil {
 		t.Errorf("unpolled: %v", got)
 	}
 	w.setSlot(ghURL, "")
-	if got := w.env(false).WithDefaults().openPRsByHead(bg, w.dir, LoadRegistryTolerant(w.dir), polled); got != nil {
+	if got := w.env(false).WithDefaults().openPRsByHead(bg, w.dir, LoadRegistryTolerant(w.dir), polled, nil); got != nil {
 		t.Errorf("recorded: %v", got)
 	}
 }
@@ -240,19 +242,19 @@ func TestPromoteIdleWithPR(t *testing.T) {
 	w := newWorld(t, "")
 
 	w.forge("listed", "1")
-	rows, notes := w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, idle())
+	rows, notes := w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, idle(), nil)
 	if rows[0] != (PollRow{"w1", StateDone, ghURL}) || notes["w1"] != missingSentinelNote {
 		t.Errorf("open PR: %+v %v", rows, notes)
 	}
 
 	w.forge("listed", "0")
-	rows, notes = w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, idle())
+	rows, notes = w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, idle(), nil)
 	if rows[0].State != StateIdle || notes != nil {
 		t.Errorf("no PR: %+v %v", rows, notes)
 	}
 
 	w.forge("listError", "boom")
-	rows, notes = w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, idle())
+	rows, notes = w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, idle(), nil)
 	if rows[0].State != StateIdle || notes != nil {
 		t.Errorf("lookup error: %+v %v", rows, notes)
 	}
@@ -260,7 +262,7 @@ func TestPromoteIdleWithPR(t *testing.T) {
 	// only an idle row is looked at
 	w.forge("listed", "1")
 	busy := []PollRow{{"w1", StateBusy, "x"}}
-	if rows, notes = w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, busy); rows[0].State != StateBusy || notes != nil {
+	if rows, notes = w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, busy, nil); rows[0].State != StateBusy || notes != nil {
 		t.Errorf("busy: %+v %v", rows, notes)
 	}
 }
@@ -275,7 +277,7 @@ func TestPromoteIdleSkipsATransferredSlotUntilItReportsDone(t *testing.T) {
 	if _, err := UpdateSlot(w.dir, "w1", func(s *Slot) { s.Raw().Set("awaitingDone", true) }); err != nil {
 		t.Fatal(err)
 	}
-	rows, notes := w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, idle())
+	rows, notes := w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, idle(), nil)
 	if rows[0].State != StateIdle || notes != nil {
 		t.Errorf("transferred slot promoted on the old head: %+v %v", rows, notes)
 	}
@@ -475,11 +477,11 @@ func TestPromoteIdlePromotesATransferredSlotOnceTheBranchMoves(t *testing.T) {
 		}
 		return git.Exec(ctx, dir, args...)
 	}
-	if rows, _ := env.promoteIdleWithPR(bg, w.dir, idle()); rows[0].State != StateIdle {
+	if rows, _ := env.promoteIdleWithPR(bg, w.dir, idle(), nil); rows[0].State != StateIdle {
 		t.Errorf("tip unchanged, still the sender's head: %+v", rows)
 	}
 	tip = "bbb222"
-	if rows, notes := env.promoteIdleWithPR(bg, w.dir, idle()); rows[0].State != StateDone || notes["w1"] != missingSentinelNote {
+	if rows, notes := env.promoteIdleWithPR(bg, w.dir, idle(), nil); rows[0].State != StateDone || notes["w1"] != missingSentinelNote {
 		t.Errorf("branch moved past the inherited tip: %+v %v", rows, notes)
 	}
 }
@@ -493,5 +495,39 @@ func TestRecordRowDoneClearsAwaitingDone(t *testing.T) {
 	}
 	if _, err := recordRow(s, PollRow{"w1", StateDone, "ROTA-DONE"}, slotTarget(s), time.Now(), Registry{}); err != nil || s.AwaitingDone() {
 		t.Errorf("done clears the mark: %v %v", err, s.AwaitingDone())
+	}
+}
+
+// listCountForge counts open-PR listings; every other Forge call is unused here.
+type listCountForge struct {
+	Forge
+	n *int
+}
+
+func (f listCountForge) OpenPRs(context.Context) ([]tracker.PR, error) {
+	*f.n++
+	return []tracker.PR{{Number: 7, SameRepository: true, Branch: "w1", URL: ghURL}}, nil
+}
+
+// An idle slot with no recorded PR needs the open-PR listing twice in one poll
+// (the promotion and the PR fill); the forge is asked once (#4751).
+func TestPollListsOpenPRsOnce(t *testing.T) {
+	w := newWorld(t, "")
+	if err := os.WriteFile(filepath.Join(w.dir, ".rota", "workers.json"), []byte(`{"slots":[{"name":"w1","branch":"w1","handle":"h1","state":"busy"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeHost{name: "tmux", inSession: true, panes: map[string][]string{"w1": {"static\n", "static\n"}}, status: map[string]host.AgentStatus{}}
+	calls := 0
+	env := envWith(f)
+	env.Forge = func(string, string, tracker.Settings) (Forge, error) { return listCountForge{n: &calls}, nil }
+	res, err := env.WithDefaults().Poll(bg, w.dir, PollOpts{Lines: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Slots) != 1 || res.Slots[0] != (PollRow{"w1", StateDone, ghURL}) {
+		t.Fatalf("rows = %+v", res.Slots)
+	}
+	if calls != 1 {
+		t.Errorf("open PRs listed %d times in one poll, want 1", calls)
 	}
 }

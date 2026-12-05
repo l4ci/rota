@@ -247,8 +247,6 @@ type trainPlan struct {
 	intTip      string
 }
 
-// phase reports the stage the train is in on o.Say, one PHASE line per change
-// (#2753), so an operator watching a long train sees where it is.
 // memberCheckOpts is the read-only gate check a train member passes before it
 // is built, the one collector of the member's record gaps.
 func (t *trainRun) memberCheckOpts(target string, in gateInput) GateOpts {
@@ -256,6 +254,8 @@ func (t *trainRun) memberCheckOpts(target string, in gateInput) GateOpts {
 	return GateOpts{Slot: target, Base: o.Base, PRBase: o.ontoBase, CheckOnly: true, FinalSlice: slices.Contains(o.FinalSlice, target), VerdictRepo: o.VerdictRepo, CheckReviews: o.CheckReviews, in: &in}
 }
 
+// phase reports the stage the train is in on o.Say, one PHASE line per change
+// (#2753), so an operator watching a long train sees where it is.
 func (t *trainRun) phase(format string, args ...any) {
 	if t.o.Say != nil {
 		t.o.Say("PHASE " + fmt.Sprintf(format, args...))
@@ -1088,8 +1088,9 @@ func (t *trainRun) behaviourStage(p trainPlan, result landing.TrainResult, v tra
 			done, err := trainBrokeResult(res, "git checkout "+p.tips[i+1]+" failed in the scratch tree")
 			return v, result, done, err
 		}
-		gr, err := e.Gate(ctx, root, GateOpts{Slot: m.Target, Base: o.Base, PRBase: o.ontoBase, CheckOnly: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), VerdictRepo: o.VerdictRepo, CheckReviews: o.CheckReviews,
-			ItemBody: o.ItemBody, BehaviourDir: p.scratch, in: &p.in})
+		check := t.memberCheckOpts(m.Target, p.in)
+		check.ItemBody, check.BehaviourDir, check.in = o.ItemBody, p.scratch, &p.in
+		gr, err := e.Gate(ctx, root, check)
 		if ctx.Err() != nil { // a step the cancel stopped is no finding
 			return v, result, true, nil
 		}

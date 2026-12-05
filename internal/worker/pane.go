@@ -251,17 +251,11 @@ func firstMatch(res []*regexp.Regexp, s string) string {
 	return ""
 }
 
-// Classify decides one slot's state from its pane text using the default
-// harness's vocabulary. native is the host's state and failure evidence,
-// zero under hosts without native status. moved says the pane changed
-// between the two captures.
-func Classify(text string, moved bool, lines int, native host.AgentStatus) (state, evidence string) {
-	return ClassifyFor("", text, moved, lines, native)
-}
-
-// ClassifyFor is Classify for a slot of the given kind: its harness's own pane
-// wording (PaneVocab) is read on top of the shared rules, on that kind's panes
-// only.
+// ClassifyFor decides one slot's state from its pane text for a slot of the
+// given kind: its harness's own pane wording (PaneVocab) is read on top of the
+// shared rules, on that kind's panes only; "" is the default harness. native is
+// the host's state and failure evidence, zero under hosts without native
+// status. moved says the pane changed between the two captures.
 func ClassifyFor(kind, text string, moved bool, lines int, native host.AgentStatus) (state, evidence string) {
 	p, _ := harness.LookupPane(kind)
 	return ClassifyPane(p, text, moved, lines, native)

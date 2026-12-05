@@ -208,7 +208,7 @@ const missingSentinelNote = "no ROTA-DONE sentinel; PR found by branch head"
 // PR headed by the slot's own branch exists: the worker opened its PR and
 // stopped on a prose summary. A slot with no such PR, or a forge that cannot
 // be asked, stays IDLE (stuck), as before. notes names each promoted slot.
-func (e Env) promoteIdleWithPR(ctx context.Context, root string, rows []PollRow) (out []PollRow, notes map[string]string) {
+func (e Env) promoteIdleWithPR(ctx context.Context, root string, rows []PollRow, pl *prListing) (out []PollRow, notes map[string]string) {
 	idle := map[string]PollRow{}
 	for _, r := range rows {
 		// A done event is recorded before the PR is opened: its row has no PR
@@ -221,7 +221,7 @@ func (e Env) promoteIdleWithPR(ctx context.Context, root string, rows []PollRow)
 		return rows, nil
 	}
 	reg := LoadRegistryTolerant(root) // Wait already read the registry strictly; this only adds notes
-	openPRs := e.openPRsByHead(ctx, root, reg, idle)
+	openPRs := e.openPRsByHead(ctx, root, reg, idle, pl)
 	for i, r := range rows {
 		s := reg.Slot(r.Name)
 		if _, ok := idle[r.Name]; !ok || s == nil || s.Branch() == "" || IsOwnPark(s.Branch(), s.Name()) || (s.AwaitingDone() && !e.branchMoved(ctx, root, s)) {
@@ -313,7 +313,8 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 
 	rows, _, _ := e.classify(ctx, h, targets, o.Settle, o.Lines, nil)
 	e.noteRelayEcho(root, targets, e.Now())
-	rows, notes := e.promoteIdleWithPR(ctx, root, rows)
+	listing := &prListing{}
+	rows, notes := e.promoteIdleWithPR(ctx, root, rows, listing)
 	for i := range targets {
 		_, targets[i].promoted = notes[targets[i].name]
 	}
@@ -339,7 +340,7 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 	for _, r := range rows {
 		byName[r.Name] = r
 	}
-	openPRs := e.openPRsByHead(ctx, root, reg, byName)
+	openPRs := e.openPRsByHead(ctx, root, reg, byName, listing)
 	var rowErr error
 	var dones []ledger.Entry
 	accepted := map[string]bool{}
@@ -426,10 +427,31 @@ func (e Env) OpenPRBases(ctx context.Context, root string) (open map[int]string,
 	return open, true
 }
 
+// prListing holds one poll pass's open-PR listing so its two readers (the
+// idle promotion and the slot PR fill) ask the forge once. The zero value is
+// unread; a nil *prListing reads the forge on every use.
+type prListing struct {
+	prs  []tracker.PR
+	ok   bool
+	read bool
+}
+
+func (e Env) openPRsOnce(ctx context.Context, root string, pl *prListing) ([]tracker.PR, bool) {
+	if pl == nil {
+		return e.openPRs(ctx, root)
+	}
+	if !pl.read {
+		pl.prs, pl.ok = e.openPRs(ctx, root)
+		pl.read = true
+	}
+	return pl.prs, pl.ok
+}
+
 // openPRsByHead maps head branch to PR URL for the open PRs, read only when a
 // polled slot records no PR. Best effort: with no forge, no origin or a failing
-// listing the poll records what the panes say and nothing more.
-func (e Env) openPRsByHead(ctx context.Context, root string, reg Registry, polled map[string]PollRow) map[string]string {
+// listing the poll records what the panes say and nothing more. pl, when set,
+// memoises the listing across calls in one pass.
+func (e Env) openPRsByHead(ctx context.Context, root string, reg Registry, polled map[string]PollRow, pl *prListing) map[string]string {
 	need := false
 	for _, s := range reg.Slots() {
 		if _, ok := polled[s.Name()]; ok && s.PR() == "" && s.Branch() != "" && !IsOwnPark(s.Branch(), s.Name()) {
@@ -439,7 +461,7 @@ func (e Env) openPRsByHead(ctx context.Context, root string, reg Registry, polle
 	if !need {
 		return nil
 	}
-	prs, ok := e.openPRs(ctx, root)
+	prs, ok := e.openPRsOnce(ctx, root, pl)
 	if !ok {
 		return nil
 	}
@@ -655,7 +677,7 @@ type pollTarget struct {
 func slotTarget(s *Slot) pollTarget {
 	return pollTarget{name: s.Name(), kind: s.Kind(), handle: s.PaneHandle(), prev: s.State(), seen: s.Seen(), turnSeq: s.TurnSeq(), unsent: s.Unsent(),
 		relayPending: s.RelayPending(), relaySeen: s.RelayMarkerSeen(), relaySentAt: s.RelaySentAt(), relayEvSeq: s.RelayEventSeq(), relays: len(s.Relays()),
-		ev: s.Event(), lastChange: parseStamp(s.ActiveAt())}
+		ev: s.Event(), lastChange: parseStamp(s.ActiveAt()), donePromoted: s.DonePromoted()}
 }
 
 // sameRelay binds observations to the relay and session they were read for.
@@ -697,16 +719,11 @@ func (t pollTarget) eventAfterDispatch() bool {
 func refreshEvents(reg Registry, targets []pollTarget) {
 	for i := range targets {
 		if s := reg.Slot(targets[i].name); s != nil {
-			targets[i].ev, targets[i].lastChange, targets[i].prev = s.Event(), parseStamp(s.ActiveAt()), s.State()
-			targets[i].unsent = s.Unsent()
-			if targets[i].handle == s.PaneHandle() {
-				targets[i].relayPending = s.RelayPending()
-				targets[i].relaySeen = s.RelayMarkerSeen()
-				targets[i].relaySentAt = s.RelaySentAt()
-				targets[i].relayEvSeq = s.RelayEventSeq()
-				targets[i].relays = len(s.Relays())
-				targets[i].turnSeq = s.TurnSeq()
-				targets[i].donePromoted = s.DonePromoted()
+			t, fresh := &targets[i], slotTarget(s)
+			t.ev, t.lastChange, t.prev, t.unsent = fresh.ev, fresh.lastChange, fresh.prev, fresh.unsent
+			if t.handle == fresh.handle {
+				t.relayPending, t.relaySeen, t.relaySentAt, t.relayEvSeq = fresh.relayPending, fresh.relaySeen, fresh.relaySentAt, fresh.relayEvSeq
+				t.relays, t.turnSeq, t.donePromoted = fresh.relays, fresh.turnSeq, fresh.donePromoted
 			}
 		}
 		targets[i].relayMarker, targets[i].relayObserved = false, false
