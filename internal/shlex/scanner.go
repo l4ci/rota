@@ -201,6 +201,8 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 	arithOpenClose = -1
 	arithDepth := 0 // depth outside the innermost open ((...)), 0 when in none
 	comment := false
+	// Open ${...} and [...]: a `<<` in them is a shift or plain text.
+	braces, brackets := 0, 0
 	var pending []Heredoc
 	for j < len(sc.S) && depth > 0 {
 		switch sc.S[j] {
@@ -223,7 +225,24 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 					j = inner - 1
 				}
 			}
+		case '}':
+			if !comment && braces > 0 {
+				braces--
+			}
+		case '[':
+			if !comment {
+				brackets++
+			}
+		case ']':
+			if !comment && brackets > 0 {
+				brackets--
+			}
 		case '$':
+			if !comment && j+1 < len(sc.S) && sc.S[j+1] == '{' {
+				braces++
+				j += 2
+				continue
+			}
 			if !comment && j+1 < len(sc.S) && sc.S[j+1] == '(' {
 				// A nested substitution is scanned on its own, also inside $((...)).
 				inner, _, err := sc.substitutionEnd(j)
@@ -245,7 +264,7 @@ func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) 
 		case '<':
 			if strings.HasPrefix(sc.S[j:], "<<<") {
 				j += 2
-			} else if strings.HasPrefix(sc.S[j:], "<<") && !comment && !arith && arithDepth == 0 {
+			} else if strings.HasPrefix(sc.S[j:], "<<") && !comment && !arith && arithDepth+braces+brackets == 0 {
 				hd := &Scanner{S: sc.S, I: j}
 				if h, err := hd.HeredocHeader(); err == nil && hd.I > j+2 {
 					pending = append(pending, h)
