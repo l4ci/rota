@@ -316,7 +316,7 @@ func TestUpsertBlockLocksUnderTheProjectRoot(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{rotatree.Rel(rotatree.InstructionsLock + ".lock"), "sub/AGENTS.md"}
+	want := []string{fsio.LockPath(rotatree.Rel(rotatree.InstructionsLock)), "sub/AGENTS.md"}
 	if !slices.Equal(got, want) {
 		t.Errorf("files = %q, want %q", got, want)
 	}

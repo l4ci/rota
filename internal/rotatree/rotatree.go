@@ -45,8 +45,8 @@ const (
 	LedgerFile      = "ledger.jsonl"
 	FlakesFile      = "flakes.jsonl"
 	BugReportsFile  = "bugreports.jsonl"
-	// InstructionsLock names the lock (InstructionsLock + ".lock") that
-	// serializes managed-block writes to the project instructions files.
+	// InstructionsLock is the path fsio.Locked takes to serialize managed-block
+	// writes to the project instructions files. Only its lock sidecar exists.
 	InstructionsLock = "instructions"
 
 	DesignsDir    = "designs"
