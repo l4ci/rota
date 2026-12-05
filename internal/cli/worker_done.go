@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/l4ci/rota/internal/acceptance"
 	"github.com/l4ci/rota/internal/backlog"
@@ -76,8 +77,8 @@ func workerDone(fs *flag.FlagSet) RunFunc {
 // doneDeps wires worker.Done to the cli's proof store, backlog and {files}
 // expansion, which hang off the invocation's context.
 func doneDeps(c *Ctx, root, poolRoot string) worker.DoneDeps {
-	var be backlog.Backend
-	opened := false
+	// One backlog serves every read of this run, proof notes included.
+	open := sync.OnceValues(scopedBacklog(c))
 	return worker.DoneDeps{
 		Env:      c.deps().workerEnv().WithDefaults(),
 		Accounts: c.deps().WorkerAccounts(),
@@ -86,32 +87,26 @@ func doneDeps(c *Ctx, root, poolRoot string) worker.DoneDeps {
 			return expandFiles(c, dir, base, proof.ShellLines(lines)...)
 		},
 		ChangedFiles: func(dir, base string) ([]string, error) { return changedFiles(c, dir, base) },
-		ProofRows:    func(id string) ([]proof.Row, error) { return proofRows(c, id) },
+		ProofRows:    func(id string) ([]proof.Row, error) { return proofRows(c, open, id) },
 		Acceptance: func(dir, branch string, ids []string) error {
-			return doneAcceptance(c, root, dir, branch, ids)
+			return doneAcceptance(c, open, root, dir, branch, ids)
 		},
 		// A backlog that cannot be read keeps every member.
 		Closed: func(id string) bool {
-			if !opened {
-				be, _ = openBacklog(c, root, false, "")
-				opened = true
-			}
-			if be == nil {
+			be, err := open()
+			if err != nil {
 				return false
 			}
 			it, err := be.Get(id)
 			return err == nil && it.Closed
 		},
 		RunTargeted: func(dir, command, base, head string, ids []string) (string, error) {
-			return targetedProof(c, root, dir, command, base, head, ids)
+			return targetedProof(c, open, root, dir, command, base, head, ids)
 		},
 		// A backlog that cannot be read treats the item as code.
 		IsReview: func(id string) bool {
-			if !opened {
-				be, _ = openBacklog(c, root, false, "")
-				opened = true
-			}
-			if be == nil {
+			be, err := open()
+			if err != nil {
 				return false
 			}
 			it, err := be.Get(id)
@@ -126,8 +121,8 @@ func doneDeps(c *Ctx, root, poolRoot string) worker.DoneDeps {
 // explicit ids of tracker items the PR closes block completion, as at the gate.
 // Check the whole bundle before refusing so the worker can mark every missing
 // criterion in one pass. Non-closing slices and file items keep their flow.
-func doneAcceptance(c *Ctx, root, dir, branch string, ids []string) error {
-	be, err := openBacklog(c, root, false, "")
+func doneAcceptance(c *Ctx, open backlogOpener, root, dir, branch string, ids []string) error {
+	be, err := open()
 	if err != nil {
 		_, err = backlogFail(err)
 		return err
@@ -222,8 +217,8 @@ func doneClosing(c *Ctx, root, dir, branch string) func(tracker.IssueKey) bool {
 }
 
 // proofRows is the proof rows of item id, errors mapped onto the exit table.
-func proofRows(c *Ctx, id string) ([]proof.Row, error) {
-	_, st, _, err := openProof(c, id)
+func proofRows(c *Ctx, open backlogOpener, id string) ([]proof.Row, error) {
+	_, st, _, err := openProofOn(c, open, id)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +276,7 @@ func doneData(r *worker.DoneResult) *jsonx.Object {
 // head is enough; a missing one is made by running the command here, niced and
 // under the test lock, in the slot's worktree. The row is marked targeted. The
 // gate still runs everything. A failing run refuses the done (exit 4).
-func targetedProof(c *Ctx, root, dir, command, base, head string, ids []string) (string, error) {
+func targetedProof(c *Ctx, open backlogOpener, root, dir, command, base, head string, ids []string) (string, error) {
 	expanded, err := expandFiles(c, dir, base, []string{command})
 	if err != nil {
 		return "", err
@@ -290,7 +285,7 @@ func targetedProof(c *Ctx, root, dir, command, base, head string, ids []string) 
 	ctx, stop := c.workerContext()
 	defer stop()
 	for _, id := range ids {
-		_, st, _, err := openProof(c, id)
+		_, st, _, err := openProofOn(c, open, id)
 		if err != nil {
 			return command, err
 		}

@@ -31,7 +31,12 @@ func itemFlow(c *Ctx, ref string) (backlog.Backend, backlog.Workflow, string, st
 // tracker (status, notes). File mode has no ItemTracker: what and hint name the
 // verb in the issue-only refusal (exit 4, backend).
 func itemTrack(c *Ctx, ref, what, hint string) (backlog.Backend, backlog.ItemTracker, string, string, error) {
-	be, id, typ, err := itemOpen(c, ref)
+	return itemTrackOn(scopedBacklog(c), ref, what, hint)
+}
+
+// itemTrackOn is itemTrack on the backlog open yields.
+func itemTrackOn(open backlogOpener, ref, what, hint string) (backlog.Backend, backlog.ItemTracker, string, string, error) {
+	be, id, typ, err := itemOpenOn(open, ref)
 	if err != nil {
 		return nil, nil, "", "", err
 	}
@@ -43,11 +48,23 @@ func itemTrack(c *Ctx, ref, what, hint string) (backlog.Backend, backlog.ItemTra
 }
 
 func itemOpen(c *Ctx, ref string) (backlog.Backend, string, string, error) {
-	root, err := backlogScope(c)
-	if err != nil {
-		return nil, "", "", err
+	return itemOpenOn(scopedBacklog(c), ref)
+}
+
+// scopedBacklog opens the backlog for an item verb, after backlogScope's checks.
+func scopedBacklog(c *Ctx) backlogOpener {
+	return func() (backlog.Backend, error) {
+		root, err := backlogScope(c)
+		if err != nil {
+			return nil, err
+		}
+		return openBacklog(c, root, false, "")
 	}
-	be, err := openBacklog(c, root, false, "")
+}
+
+// itemOpenOn resolves ref on the backlog open yields.
+func itemOpenOn(open backlogOpener, ref string) (backlog.Backend, string, string, error) {
+	be, err := open()
 	if err != nil {
 		return nil, "", "", err
 	}
