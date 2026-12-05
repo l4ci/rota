@@ -85,7 +85,7 @@ func issuesErr(err error) error {
 		}
 		return Unavailable("%s", te.Message)
 	}
-	return &Error{Exit: ExitInternal, Message: err.Error()}
+	return err
 }
 
 // issueKeyArg is an issue argument: a number, or a key like PROJ-123.

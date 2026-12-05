@@ -546,9 +546,9 @@ func branchReviewDepth(c *Ctx, t reviewSpan, extra []string) (worker.ReviewDepth
 	if err != nil {
 		var de *worker.ReviewDepthError
 		if errors.As(err, &de) && de.Stage == "issue-source" {
-			return worker.ReviewDepth{}, "", trackerErr(de.Err)
+			return worker.ReviewDepth{}, "", c.unlessClassified(err, trackerErr(de.Err))
 		}
-		return worker.ReviewDepth{}, "", Failed("%v", err)
+		return worker.ReviewDepth{}, "", c.unlessClassified(err, Failed("%v", err))
 	}
 	res, err := inputs.Resolve(c.Context())
 	if err != nil {
@@ -556,7 +556,7 @@ func branchReviewDepth(c *Ctx, t reviewSpan, extra []string) (worker.ReviewDepth
 		if errors.As(err, &de) && de.Stage == "diff" {
 			return worker.ReviewDepth{}, "", diffErr(de.Err)
 		}
-		return worker.ReviewDepth{}, "", Failed("%v", err)
+		return worker.ReviewDepth{}, "", c.unlessClassified(err, Failed("%v", err))
 	}
 	return res, inputs.PreviewWhy(res), nil
 }

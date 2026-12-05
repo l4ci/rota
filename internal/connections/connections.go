@@ -112,11 +112,11 @@ func Load(dir string) ([]Connection, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fsio.Unreadable(err)
 	}
 	v, err := jsonx.Decode(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%s does not parse: %v", Path(dir), err)
+		return nil, fsio.Unreadable(fmt.Errorf("%s does not parse: %w", Path(dir), err))
 	}
 	out := decode(v)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

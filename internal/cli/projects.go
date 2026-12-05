@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/cfgdir"
-	"github.com/l4ci/rota/internal/exitmap"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/projects"
 	"github.com/l4ci/rota/internal/rotatree"
@@ -34,7 +33,7 @@ func runProjectsCleanup(c *Ctx, args []string) (Result, error) {
 	env := c.deps().projectsEnv()
 	gone, err := projects.Cleanup(env)
 	if err != nil {
-		return Result{}, registryWriteFail(err)
+		return Result{}, err
 	}
 	rows := []any{}
 	var lines []string
@@ -57,12 +56,6 @@ func runProjectsCleanup(c *Ctx, args []string) (Result, error) {
 	return Result{Data: data, Text: strings.Join(lines, "\n")}, nil
 }
 
-// registryWriteFail is the exit of a refused registry write: a file that does
-// not parse is the user's to fix (exit 5), anything else is rota's.
-func registryWriteFail(err error) error {
-	return translateAs(err, exitmap.Options{Classes: exitmap.Unreadable, Default: ExitInternal})
-}
-
 // runProjectsRemove drops the one entry for <dir>. Like cleanup it deletes at
 // once and answers `changed`; a directory that is not registered is a noop.
 func runProjectsRemove(c *Ctx, args []string) (Result, error) {
@@ -71,7 +64,7 @@ func runProjectsRemove(c *Ctx, args []string) (Result, error) {
 	}
 	gone, err := projects.Remove(c.deps().projectsEnv(), args[0])
 	if err != nil {
-		return Result{}, registryWriteFail(err)
+		return Result{}, err
 	}
 	rows := []any{}
 	var lines []string
@@ -94,7 +87,7 @@ func runProjects(c *Ctx, args []string) (Result, error) {
 	}
 	ps, err := projects.List(c.deps().projectsEnv())
 	if err != nil {
-		return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+		return Result{}, err
 	}
 	rows := []any{}
 	var lines []string

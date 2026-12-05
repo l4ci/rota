@@ -65,7 +65,7 @@ note: the machine-wide registry `rota init` fills (#24): `<state dir>/projects.j
 rota projects cleanup
 repo: none
 data: {"removed": [{"name": string, "path": string, "lastSeen": string, "reason": "temporary"|"stale"}], "changed": bool}
-exit: 5 when `projects.json` exists but cannot be read or does not parse (the message names the file, which is left unchanged; a blank file counts as empty); 70 as `rota projects`. Runs without a `.rota/` root and ignores the working directory.
+exit: 5 when `projects.json` exists but cannot be read or does not parse (the message names the file, which is left unchanged; a blank file counts as empty); 6 when its lock stays busy; 70 as `rota projects`. Runs without a `.rota/` root and ignores the working directory.
 old: none.
 note: deletes at once, no preview (#195, #2107): every registry entry in temporary storage (the same resolved-path rule as init), whose directory is gone or no longer holds `.rota/`, under the registry's lock. Text mode prints `removed<TAB>name<TAB>path` per entry, appending `<TAB>(temporary)` for temporary entries, or `noop: no stale or temporary projects` when nothing is removed. Each JSON row keeps `name`, `path` and `lastSeen`, and adds `reason`: `temporary` for temporary paths (even if also stale), otherwise `stale`. An absent registry removes nothing and is not created. Plain `rota projects` still never prunes.
 
@@ -73,7 +73,7 @@ note: deletes at once, no preview (#195, #2107): every registry entry in tempora
 rota projects remove <dir>
 repo: none
 data: {"removed": [{"name": string, "path": string, "lastSeen": string}], "changed": bool}
-exit: 2 unless exactly one directory is given; 5 when `projects.json` exists but cannot be read or does not parse (the message names the file, which is left unchanged; a blank file counts as empty); 70 as `rota projects`. Runs without a `.rota/` root and ignores the working directory.
+exit: 2 unless exactly one directory is given; 5 when `projects.json` exists but cannot be read or does not parse (the message names the file, which is left unchanged; a blank file counts as empty); 6 when its lock stays busy; 70 as `rota projects`. Runs without a `.rota/` root and ignores the working directory.
 old: none.
 note: drops the one registry entry for `<dir>` (#543), under the registry's lock, and never touches the directory. `<dir>` matches as given (made absolute) or by realpath, so a symlinked path and a directory that is already gone both find their entry. Text mode prints `removed<TAB>name<TAB>path`, or `noop: not registered: <dir>` (exit 0, `changed` false). An absent registry removes nothing and is not created. `rota projects --ui` calls this verb for its `d` key.
 
