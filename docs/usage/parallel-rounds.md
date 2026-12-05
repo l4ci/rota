@@ -717,7 +717,8 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
 - a push to the base branch (`main`, `master`, or the project's configured base, which the hook
   resolves for the calling directory), plain or forced, including `HEAD:main` and
   `git push origin main`. A push with no refspec (`git push`, `git push origin`) is refused when the
-  current branch or its upstream is a base branch; `--tags` alone passes. A new branch that still
+  current branch or its upstream is a base branch, or when it carries `--git-dir`; `--all` and
+  `--branches` are refused, `--tags` alone passes. A new branch that still
   tracks the base needs its name spelled out (`git push -u origin <branch>`). `push.default` and
   remote push refspecs are not read. When the base cannot be resolved, only `main` and `master` are
   guarded

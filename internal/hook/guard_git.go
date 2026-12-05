@@ -246,17 +246,18 @@ func (g *guard) push(c gitCall) error {
 		pos = pos[1:] // the remote
 	}
 	if len(pos) == 0 {
-		if !force {
-			if long["--tags"] { // tags only: the branch is not pushed
-				return nil
-			}
+		every := long["--all"] || long["--branches"]
+		switch {
+		case force && every:
+			g.deny("git push --force --all rewrites every branch")
+		case force:
+			return g.forceUpstream(c)
+		case every:
+			g.deny("git push --all updates every branch, a base branch included: push your own branch by name")
+		case !long["--tags"]: // --tags alone does not push the branch
 			return g.barePush(c)
 		}
-		if long["--all"] {
-			g.deny("git push --force --all rewrites every branch")
-			return nil
-		}
-		return g.forceUpstream(c)
+		return nil
 	}
 	forced, readsHead := force, false
 	for _, spec := range pos {
@@ -396,6 +397,10 @@ func (g *guard) upstream(c gitCall, what string) (up, name string, err error) {
 // its upstream, so neither may be a base branch. push.default is not modelled.
 func (g *guard) barePush(c gitCall) error {
 	const what = "a push with no refspec"
+	// The branch is read from the call's directory, not from another git dir.
+	if c.gitDir != "" {
+		return guardErr("git --git-dir with " + what)
+	}
 	cur, err := g.current(c, what)
 	if err != nil {
 		return err

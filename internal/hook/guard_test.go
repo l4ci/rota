@@ -455,6 +455,10 @@ func TestGuardBarePush(t *testing.T) {
 		"git -C /repo push -u origin",
 		"git -C /repo push --all",
 		"git -C /repo push --follow-tags",
+		// --all and --branches push every local branch, the base included.
+		"git push --all",
+		"git push origin --all",
+		"git push --branches origin",
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := Guard(line, guardEnv()); !strings.Contains(got, "base branch") {
@@ -497,6 +501,22 @@ func TestGuardBarePushUpstream(t *testing.T) {
 			got := Guard("git push", env)
 			if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
 				t.Errorf("upstream %q base %q: %q, want %q", tc.upstream, tc.base, got, tc.want)
+			}
+		})
+	}
+}
+
+// The branch is read from the call's directory, so a push aimed at another
+// repository by --git-dir cannot be judged.
+func TestGuardBarePushGitDirDenies(t *testing.T) {
+	for _, line := range []string{
+		"git --git-dir=/repo/.git push",
+		"git --git-dir /repo/.git push origin",
+		"GIT_DIR=/repo/.git git push",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); !strings.Contains(got, "--git-dir") {
+				t.Errorf("%q: %q", line, got)
 			}
 		})
 	}
