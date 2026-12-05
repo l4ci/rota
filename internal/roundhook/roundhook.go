@@ -1,5 +1,5 @@
 // Package roundhook is the orchestrator-facing view of a round that the Stop
-// and prompt hooks read: the one-line digest, the exit digest and the Stop
+// and prompt hooks read: the prompt line, the exit digest and the Stop
 // block. The watcher loop lives in roundwatch and its marker beside the lease; this package
 // reads that marker (roundlease.Armed) and the registry, nothing else of the
 // loop.
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/l4ci/rota/internal/escalation"
 	"github.com/l4ci/rota/internal/landfreeze"
@@ -17,23 +18,74 @@ import (
 	"github.com/l4ci/rota/internal/worker"
 )
 
-// Digest is the one-line round state the prompt hook shows: each active
-// slot with its issue and PR, the open escalations and whether a watch is armed.
-// An unarmed watch is mentioned only when askWatch says one is worth running.
-func Digest(we worker.Env, root string, round int, armed, askWatch bool) string {
-	line := roundState(we, root, round)
+// PromptIn names the orchestrator's round for its prompt hook.
+type PromptIn struct {
+	Root, CommonDir string
+	Round           int
+	// DefaultHeartbeat is the wait-line interval when no armed watch records one.
+	DefaultHeartbeat time.Duration
+	// WaitLine is the maintainer-wait snapshot line for that interval, "" when
+	// absent or stale. Nil means none.
+	WaitLine func(interval time.Duration) string
+}
+
+// Prompt is the prompt hook's whole decision: the line to print, or false for
+// silence. A landing freeze or a maintainer wait line always speaks; otherwise
+// only a round that wants a watch does. The registry and the freeze are read
+// once each.
+func Prompt(we worker.Env, env roundlease.Env, in PromptIn) (string, bool) {
+	we = we.WithDefaults()
+	marker, armed := roundlease.Armed(env, in.CommonDir)
+	interval := in.DefaultHeartbeat
+	if armed && marker.Heartbeat > 0 {
+		interval = time.Duration(marker.Heartbeat) * time.Second
+	}
+	wait := ""
+	if in.WaitLine != nil {
+		wait = in.WaitLine(interval)
+	}
+	reg := we.Registry(in.Root)
+	v := viewOf(reg)
+	ask, _ := v.watchWanted(reg)
+	freeze := freezeLine(we, in.Root)
+	if freeze == "" && wait == "" && !ask {
+		return "", false
+	}
+	line := roundState(freeze, v, in.Round)
 	switch {
 	case armed:
-		return line + ". Watch armed."
-	case askWatch:
-		return line + ". NO WATCH ARMED: run `rota round watch` in the background now."
+		line += ". Watch armed."
+	case ask:
+		line += ". NO WATCH ARMED: run `rota round watch` in the background now."
 	}
-	return line
+	if wait != "" {
+		line += " " + wait + "."
+	}
+	return line, true
 }
 
 // ExitDigest describes the round as its watch returns and must be re-armed.
 func ExitDigest(we worker.Env, root string, round int) string {
-	return roundState(we, root, round) + ". Watch exiting; re-arm `rota round watch`."
+	we = we.WithDefaults()
+	// Tolerant: a hook digest cannot refuse; a corrupt registry reads as no slots.
+	v := viewOf(we.Registry(root))
+	return roundState(freezeLine(we, root), v, round) + ". Watch exiting; re-arm `rota round watch`."
+}
+
+// freezeLine is the landing freeze as the digest shows it, "" when nothing
+// freezes. An unreadable freeze must not look like a clear one; outside a repo
+// there is none.
+func freezeLine(we worker.Env, root string) string {
+	frozen, err := landfreeze.Load(we.Ctx, we.Git, root)
+	switch {
+	case errors.Is(err, rotastate.ErrNotRepo):
+		return ""
+	case err != nil:
+		return landfreeze.UnreadableLine(err)
+	case frozen != nil && frozen.Active:
+		return frozen.Line()
+	}
+	return ""
 }
 
 // activeSlot is a slot the round is still waiting on.
@@ -64,6 +116,16 @@ func viewOf(reg worker.Registry) roundView {
 	return v
 }
 
+// watchWanted is the one watch rule of the Stop and prompt hooks: a round with
+// something to wait on, and not on the solo host, which has no panes to watch
+// (`rota round watch` refuses it). attn names the slots already waiting.
+func (v roundView) watchWanted(reg worker.Registry) (bool, []string) {
+	if worker.IsSoloHost(reg.Host()) {
+		return false, nil
+	}
+	return v.needsWatch()
+}
+
 // needsWatch: anything a watch would wake the orchestrator for, and the slots
 // already waiting on it.
 func (v roundView) needsWatch() (bool, []string) {
@@ -76,19 +138,11 @@ func (v roundView) needsWatch() (bool, []string) {
 	return len(v.active) > 0 || v.open > 0, attn
 }
 
-func roundState(we worker.Env, root string, round int) string {
-	we = we.WithDefaults()
-	ctx, run := we.Ctx, we.Git
+func roundState(freeze string, v roundView, round int) string {
 	var parts []string
-	if frozen, err := landfreeze.Load(ctx, run, root); err != nil {
-		if !errors.Is(err, rotastate.ErrNotRepo) {
-			parts = append(parts, landfreeze.UnreadableLine(err))
-		}
-	} else if frozen != nil && frozen.Active {
-		parts = append(parts, frozen.Line())
+	if freeze != "" {
+		parts = append(parts, freeze)
 	}
-	// Tolerant: a hook digest cannot refuse; a corrupt registry reads as no slots.
-	v := viewOf(we.Registry(root))
 	for _, a := range v.active {
 		s, st := a.slot, a.state
 		p := s.Name() + " " + st
@@ -125,25 +179,13 @@ func roundState(we worker.Env, root string, round int) string {
 	return line
 }
 
-// NeedsWatch is the Stop hook's question: is there anything a watch would
-// wake the orchestrator for? A slot that is not idle, or an escalation still
-// pending. An all-idle round has nothing to wait on, so the orchestrator may
-// stop (it has candidates to assign, not events to watch).
-func NeedsWatch(we worker.Env, root string) bool {
-	need, _ := viewOf(we.WithDefaults().Registry(root)).needsWatch()
-	return need
-}
-
 // StopBlock refuses an idle orchestrator with active workers and no live
-// watch: nothing would wake it when a worker finishes. Solo rounds have no
-// panes to watch. The caller has established that this is the orchestrator
-// and that this is the first stop in the turn, so a refused watch cannot loop.
+// watch: nothing would wake it when a worker finishes. The caller has
+// established that this is the orchestrator and that this is the first stop in
+// the turn, so a refused watch cannot loop.
 func StopBlock(we worker.Env, env roundlease.Env, root, commonDir string) (reason string, block bool) {
 	reg := we.WithDefaults().Registry(root)
-	if worker.IsSoloHost(reg.Host()) {
-		return "", false
-	}
-	need, attn := viewOf(reg).needsWatch()
+	need, attn := viewOf(reg).watchWanted(reg)
 	if !need {
 		return "", false
 	}
