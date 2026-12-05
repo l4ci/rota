@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/marker"
+	"github.com/l4ci/rota/internal/pathglob"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
@@ -44,10 +45,10 @@ func (e Env) findUnregisteredBranches(ctx context.Context, root string, rep *Rep
 		if support != "" && strings.HasPrefix(name, support) {
 			continue
 		}
-		// Branch globs deliberately use path.Match: `*` matches one branch
-		// segment, and does not cross `/`. pathglob.Valid checks the configured
-		// syntax without changing this branch-name matching rule.
-		if ok, _ := path.Match(e.Round.AdoptPattern, name); !ok {
+		// The same rule pathglob.Valid checks the setting by: `*` matches one
+		// branch segment and does not cross `/`; `**` and a trailing `/` span
+		// any number of them.
+		if !pathglob.Match(e.Round.AdoptPattern, name) {
 			continue
 		}
 		seen[name] = true

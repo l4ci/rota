@@ -59,6 +59,8 @@ To catch these branches without naming each one, set `round.adoptPattern` to a g
 rota config set round.adoptPattern 'codex/*'
 ```
 
+`*` stops at `/`. Use `codex/` or `codex/**` to take branches at every level below `codex`.
+
 `rota round reconcile` then reports an `unregistered-branch` for each matching branch that no slot holds and that is not merged. `--apply` adopts the ones whose name carries an issue number (`<agent>/<issue>-<slug>`, `issue-N`, `#N`); the others stay listed with `needs --issue`. See [parallel rounds](parallel-rounds.md#adopting-work-another-tool-started).
 
 ## Last verified (2026-10-04)

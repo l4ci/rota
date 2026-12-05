@@ -1526,7 +1526,7 @@ is released and its worktree and branch stay, since rota did not make them; `rot
 merged branch. `worker gate --prune` or `round wind-down --prune` deletes both (a dirty worktree is
 left). `wind-down` parks no adopted slot: it reports it `released` or `open`.
 
-Set `round.adoptPattern` to a glob over branch names (`codex/*`; `*` stops at `/`; empty is off) and
+Set `round.adoptPattern` to a glob over branch names (`codex/*`; `*` stops at `/`, `codex/` or `codex/**` takes every level below; empty is off) and
 `rota round reconcile` lists each matching branch that no slot holds and that is not merged as
 `unregistered-branch`. `--apply`, and so the autopilot's first step, adopts those whose name yields an
 issue number (`<agent>/<issue>-<slug>`, `issue-N` or `#N`). A blocking overlap becomes a warning and
