@@ -6,17 +6,19 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/roundlease"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
-	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/exitcode"
@@ -474,16 +476,11 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		if *confirmNotSubmitted {
-			for _, name := range []string{"body-file", "task", "relay", "pr", "round", "review-through", "boot-timeout", "kind", "accept-codex-version"} {
-				provided := false
-				fs.Visit(func(f *flag.Flag) {
-					if f.Name == name {
-						provided = true
-					}
-				})
-				if provided {
-					return Result{}, Usage("--confirm-not-submitted must be used alone")
-				}
+			sends := []string{"body-file", "task", "relay", "pr", "round", "review-through", "boot-timeout", "kind", "accept-codex-version"}
+			combined := false
+			fs.Visit(func(f *flag.Flag) { combined = combined || slices.Contains(sends, f.Name) })
+			if combined {
+				return Result{}, Usage("--confirm-not-submitted must be used alone")
 			}
 			root, err := c.Root()
 			if err != nil {
@@ -935,14 +932,11 @@ type gateRun = postgate.GateRun
 // backlog opens on the first item read, once: a gate or train that never
 // reaches the behaviour run (or whose item has no Try it section) pays nothing.
 func lazyItemBody(c *Ctx, root string) func(issue string) (string, bool, error) {
-	var be backlog.Backend
-	var beErr error
+	open := sync.OnceValues(func() (backlog.Backend, error) { return openBacklog(c, root, false, "") })
 	return func(issue string) (string, bool, error) {
-		if be == nil && beErr == nil {
-			be, beErr = openBacklog(c, root, false, "")
-		}
-		if beErr != nil {
-			return "", false, beErr
+		be, err := open()
+		if err != nil {
+			return "", false, err
 		}
 		return be.Detail(issue)
 	}

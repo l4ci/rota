@@ -163,3 +163,12 @@ func TestWorkerDispatchRelayNoMatchFallsBackToNewestQueued(t *testing.T) {
 		t.Fatalf("slot relays = %d, want 1 (current issue)", n)
 	}
 }
+
+func TestWorkerDispatchConfirmNotSubmittedIsAlone(t *testing.T) {
+	for _, flag := range []string{"--body-file=b", "--task=7", "--relay=false", "--pr=7", "--round=1", "--review-through=x", "--boot-timeout=60", "--kind=claude", "--accept-codex-version"} {
+		code, out, errs := rotaIn(t, t.TempDir(), "worker", "dispatch", "w1", "--confirm-not-submitted", flag)
+		if code != 2 || !strings.Contains(out+errs, "--confirm-not-submitted must be used alone") {
+			t.Errorf("%s: %d %s %s", flag, code, out, errs)
+		}
+	}
+}

@@ -107,6 +107,11 @@ func openBacklog(c *Ctx, root string, fileOnly bool, hint string) (backlog.Backe
 	return openBacklogVia(c, root, fileOnly, hint, nil)
 }
 
+// backlogOpener opens the backlog when a caller first needs it. Wrapped in
+// sync.OnceValues it is shared by one verb run: later calls get the same
+// backend, or the same error to put through the caller's own policy.
+type backlogOpener func() (backlog.Backend, error)
+
 // openBacklogVia is openBacklog with the tracker constructor swapped, for a
 // caller that already shares one tracker per directory (doctor's remote scan).
 func openBacklogVia(c *Ctx, root string, fileOnly bool, hint string, via func(context.Context, string) (backlog.Tracker, error)) (backlog.Backend, error) {

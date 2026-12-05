@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/ledger"
@@ -258,6 +259,54 @@ func TestWorkerDoneBundleClosingAcceptance(t *testing.T) {
 	code, out, stderr := rotaInWith(t, deps, dir, "worker", "done", "ben", "--outcome", "done", "--json")
 	if code != 4 || strings.Contains(out+stderr, "[7] AC-1") || !strings.Contains(out+stderr, "[8] AC-3") {
 		t.Fatalf("only the closing bundle member needs marks: %d %s %s", code, out, stderr)
+	}
+}
+
+// One done run reads the bundle, its proof rows and its acceptance marks
+// through one backlog, so one tracker is built.
+func TestWorkerDoneOpensTheBacklogOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{{"test.fast", nil}, {"targeted", []string{"--proof", "true"}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, fake, deps := acceptanceDoneProject(t)
+			for path, text := range map[string]string{
+				"config.json":  `{"issues":{"source":"github"},"test":{"fast":["true"]}}`,
+				"workers.json": `{"slots":[{"name":"ben","branch":"feat/x","task":"7","bundle":["8"],"state":"busy"}]}`,
+			} {
+				if err := os.WriteFile(filepath.Join(dir, ".rota", path), []byte(text), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			member := fake.Issues[0]
+			member.Key = tracker.NumKey(8)
+			fake.Issues = append(fake.Issues, member)
+			donePR(deps, fake, "Closes #7\nCloses #8")
+			for _, id := range []string{"7", "8"} {
+				if code, out, stderr := rotaInWith(t, deps, dir, "proof", "record", id, "--", "true"); code != 0 {
+					t.Fatalf("record %s: %d %s %s", id, code, out, stderr)
+				}
+				for _, ac := range []string{"AC-1", "AC-2"} {
+					if code, _, stderr := issueRunWith(t, deps, dir, "plan", "pass", id, ac, "--proof", headOf(t, dir)+":true"); code != 0 {
+						t.Fatalf("mark %s %s: %d %s", id, ac, code, stderr)
+					}
+				}
+			}
+			opens := 0
+			newTracker := deps.NewTracker
+			deps.NewTracker = func(ctx context.Context, root string, cfg any) (backlog.Tracker, error) {
+				opens++
+				return newTracker(ctx, root, cfg)
+			}
+			code, out, stderr := rotaInWith(t, deps, dir, append([]string{"worker", "done", "ben", "--json"}, tc.args...)...)
+			if code != 0 || slotState(t, dir) != "done" {
+				t.Fatalf("done: %d %s %s", code, out, stderr)
+			}
+			if opens != 1 {
+				t.Errorf("one done run built the backlog's tracker %d times, want 1", opens)
+			}
+		})
 	}
 }
 

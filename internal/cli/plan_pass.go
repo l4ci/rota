@@ -173,7 +173,7 @@ func acceptanceCoverage(c *Ctx, be backlog.Backend, wf backlog.ItemTracker, ref 
 		}
 	}
 	if len(marks) > 0 {
-		_, store, _, err := openProof(c, ref)
+		_, store, _, err := openProofOn(c, func() (backlog.Backend, error) { return be, nil }, ref)
 		if err != nil {
 			return nil, err
 		}

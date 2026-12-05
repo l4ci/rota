@@ -27,8 +27,13 @@ type who struct{ ID, Type string }
 
 // itemNotes resolves id to its issue's notes. An unknown item is exit 3.
 func itemNotes(c *Ctx, id string, w *who) func() (artifact.Notes, error) {
+	return itemNotesOn(scopedBacklog(c), id, w)
+}
+
+// itemNotesOn is itemNotes on the backlog open yields.
+func itemNotesOn(open backlogOpener, id string, w *who) func() (artifact.Notes, error) {
 	return func() (artifact.Notes, error) {
-		_, wf, cid, typ, err := itemTrack(c, id, "item note", backlog.FileNoteHint)
+		_, wf, cid, typ, err := itemTrackOn(open, id, "item note", backlog.FileNoteHint)
 		if err != nil {
 			return nil, err
 		}
@@ -52,13 +57,18 @@ func openDesign(c *Ctx, id string) (design.Store, *who, error) {
 
 // openProof is the proof store for item id.
 func openProof(c *Ctx, id string) (root string, st proof.Store, w *who, err error) {
+	return openProofOn(c, scopedBacklog(c), id)
+}
+
+// openProofOn is openProof for a run that already has a backlog opener.
+func openProofOn(c *Ctx, backlogOf backlogOpener, id string) (root string, st proof.Store, w *who, err error) {
 	root, issue, err := modeRoot(c)
 	if err != nil {
 		return "", nil, nil, err
 	}
 	w = &who{ID: id, Type: itemid.ItemType(id)}
 	if issue {
-		open := itemNotes(c, id, w)
+		open := itemNotesOn(backlogOf, id, w)
 		return root, proof.NewNotes(itemNoteLockDir(c, root), func() (artifact.Notes, error) {
 			// Update calls this under its append lock. The command may have
 			// run for hours since validation read the note, and another
