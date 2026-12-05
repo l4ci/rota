@@ -98,24 +98,25 @@ func TestParseProcStat(t *testing.T) {
 	cases := []struct {
 		name   string
 		line   string
+		state  string
 		ppid   int
 		start  uint64
 		wantOK bool
 	}{
-		{"plain comm", "123 (bash)" + rest, 42, 987654, true},
-		{"spaces in comm", "123 (my proc name)" + rest, 42, 987654, true},
-		{"paren in comm", "123 (a) b (c)" + rest, 42, 987654, true},
-		{"no close paren", "123 bash S 42", 0, 0, false},
-		{"truncated after comm", "123 (bash) S 42 1 1 0", 0, 0, false},
-		{"non-numeric ppid", "123 (bash) S x 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 987654 0 0", 0, 0, false},
-		{"non-numeric start", "123 (bash) S 42 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 zz 0 0", 0, 0, false},
-		{"empty", "", 0, 0, false},
+		{"plain comm", "123 (bash)" + rest, "S", 42, 987654, true},
+		{"spaces in comm", "123 (my proc name)" + rest, "S", 42, 987654, true},
+		{"paren in comm", "123 (a) b (c)" + rest, "S", 42, 987654, true},
+		{"no close paren", "123 bash S 42", "", 0, 0, false},
+		{"truncated after comm", "123 (bash) S 42 1 1 0", "", 0, 0, false},
+		{"non-numeric ppid", "123 (bash) S x 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 987654 0 0", "", 0, 0, false},
+		{"non-numeric start", "123 (bash) S 42 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 zz 0 0", "", 0, 0, false},
+		{"empty", "", "", 0, 0, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			pp, st, ok := parseProcStat(c.line)
-			if pp != c.ppid || st != c.start || ok != c.wantOK {
-				t.Errorf("parseProcStat(%q) = %d, %d, %v; want %d, %d, %v", c.line, pp, st, ok, c.ppid, c.start, c.wantOK)
+			state, pp, st, ok := parseProcStat(c.line)
+			if state != c.state || pp != c.ppid || st != c.start || ok != c.wantOK {
+				t.Errorf("parseProcStat(%q) = %q, %d, %d, %v; want %q, %d, %d, %v", c.line, state, pp, st, ok, c.state, c.ppid, c.start, c.wantOK)
 			}
 		})
 	}

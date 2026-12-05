@@ -150,6 +150,30 @@ func TestExitErrorCarriesStderr(t *testing.T) {
 	}
 }
 
+// The error of a failed path listing names the options that ran, so it can be
+// repeated by hand.
+func TestPathListingErrorNamesOptions(t *testing.T) {
+	fail := func(context.Context, string, ...string) (Result, error) {
+		return Result{ExitCode: 128, Stderr: "boom"}, nil
+	}
+	ctx := context.Background()
+	_, changed := ChangedPaths(ctx, fail, ".", "a..b")
+	_, files := DiffFiles(ctx, fail, ".", "a..b")
+	_, unmerged := UnmergedPaths(Runner(fail).In(ctx, "."))
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{changed, "git diff --name-only -z --end-of-options a..b exited 128"},
+		{files, "git diff --name-only -z --no-renames --end-of-options a..b exited 128"},
+		{unmerged, "git diff --name-only -z --diff-filter=U exited 128"},
+	} {
+		if tc.err == nil || tc.err.Error() != tc.want {
+			t.Errorf("err = %v, want %q", tc.err, tc.want)
+		}
+	}
+}
+
 func TestChangedPathsRenameBinaryEmpty(t *testing.T) {
 	dir := gittest.NewRepo(t, "main")
 	ctx := context.Background()

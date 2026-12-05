@@ -12,6 +12,7 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // reviewPackageDir is where review packages land, relative to the project root (gitignored).
@@ -221,14 +222,7 @@ func reviewRequirePushedHead(c *Ctx, dir, branch, head string) error {
 	if tip == head {
 		return nil
 	}
-	return Resolution("local %s (%s) differs from origin/%s (%s): push the branch, or fetch if origin is ahead, so the review covers the PR head", branch, reviewShort(head), branch, reviewShort(tip))
-}
-
-func reviewShort(sha string) string {
-	if len(sha) > 7 {
-		return sha[:7]
-	}
-	return sha
+	return Resolution("local %s (%s) differs from origin/%s (%s): push the branch, or fetch if origin is ahead, so the review covers the PR head", branch, strutil.ShortSHA(head), branch, strutil.ShortSHA(tip))
 }
 
 // reviewIsAncestor reports whether ancestor is reachable from ref.
