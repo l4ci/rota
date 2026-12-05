@@ -109,3 +109,22 @@ func TestCoreClaudeSendIgnoresStartupNoticeInScrollback(t *testing.T) {
 		t.Fatalf("err=%v attempts=%d", e, f.sendAttempts)
 	}
 }
+
+// Only a banner that opens its own line counts: the phrase inside a longer line
+// (a quote, scrollback, a message) is not the startup notice.
+func TestIsStartupNoticeNeedsOwnLine(t *testing.T) {
+	booted := readFixture(t, "claude-booted-2.1.289.txt")
+	for name, c := range map[string]struct {
+		pane string
+		want bool
+	}{
+		"banner on its own line":    {claudeNotice + booted, true},
+		"banner in a box":           {"│ " + claudeNotice + booted, true},
+		"phrase in a longer line":   {"he said Auto now compacts near 400k tokens\n" + booted, false},
+		"phrase ends a longer line": {"note: Auto now compacts near\n" + booted, false},
+	} {
+		if got := isStartupNotice(c.pane); got != c.want {
+			t.Fatalf("%s: got %v want %v", name, got, c.want)
+		}
+	}
+}

@@ -207,8 +207,11 @@ var startupNotices = []string{"Auto now compacts near"}
 // A dialog rota does not recognise next to the banner is therefore not a notice.
 func isStartupNotice(pane string) bool {
 	known := false
-	for _, n := range startupNotices {
-		known = known || strings.Contains(pane, n)
+	for _, line := range strings.Split(pane, "\n") {
+		line = strings.TrimFunc(line, func(r rune) bool { return unicode.IsSpace(r) || r == '│' })
+		for _, n := range startupNotices {
+			known = known || strings.HasPrefix(line, n)
+		}
 	}
 	if !known {
 		return false
