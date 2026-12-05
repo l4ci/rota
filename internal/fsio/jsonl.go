@@ -1,8 +1,8 @@
 package fsio
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 )
@@ -35,29 +35,31 @@ func AppendJSONL(path string, v any) error {
 	return werr
 }
 
+// errRejected marks a row ReadJSONL's valid refused.
+var errRejected = errors.New("row rejected")
+
 // ReadJSONL returns the rows of a JSONL file in order and how many non-blank
 // lines it skipped. A line that does not decode into T, or that valid (when
 // non-nil) rejects, is torn (a crashed append) and counted instead of read, so
 // one torn line loses one row. A missing file is empty. Line length is
 // unbounded.
 func ReadJSONL[T any](path string, valid func(*T) bool) (rows []T, skipped int, err error) {
-	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
+	skipped, err = ReadLines(path, Lenient, func(l []byte) error {
+		var r T
+		if err := json.Unmarshal(l, &r); err != nil {
+			return err
+		}
+		if valid != nil && !valid(&r) {
+			return errRejected
+		}
+		rows = append(rows, r)
+		return nil
+	})
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, 0, nil
 	}
 	if err != nil {
 		return nil, 0, err
-	}
-	for _, l := range bytes.Split(raw, []byte("\n")) {
-		if len(bytes.TrimSpace(l)) == 0 {
-			continue
-		}
-		var r T
-		if json.Unmarshal(l, &r) != nil || (valid != nil && !valid(&r)) {
-			skipped++
-			continue
-		}
-		rows = append(rows, r)
 	}
 	return rows, skipped, nil
 }
