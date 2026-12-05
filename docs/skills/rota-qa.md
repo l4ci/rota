@@ -31,7 +31,7 @@ example:
     - agent: |
         Infra preflight: dev server on :3000 reachable.
         Executable checks: 4 run, 4 met their pass criteria.
-        Audit pass: no blockers.
+        Audit pass: no P0 or P1 findings.
         Verdict: PASS (recorded as a qa verdict; artifacts under .rota/qa-runs/<timestamp>/)
   changes:
     - artifacts under .rota/qa-runs/<timestamp>/
