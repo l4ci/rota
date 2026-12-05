@@ -152,5 +152,5 @@ pass "round wait on tmux classifies the pane through the same rules as worker po
 
 kill "$SRV" 2>/dev/null || true
 SRV=""
-trap 'rm -rf "$TMP"' EXIT
+trap - EXIT
 rm -rf "${TMP_RW:?}"

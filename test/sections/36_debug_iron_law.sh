@@ -12,7 +12,6 @@ fi
 
 # ── fixture ─────────────────────────────────────────────────────────────────
 TMP_DEBUG="$(mktemp -d)"
-trap 'rm -rf "$TMP_DEBUG"' EXIT
 
 (
   cd "$TMP_DEBUG"
@@ -132,6 +131,5 @@ assert d['failedFixes'] == 3, f\"failedFixes={d['failedFixes']}\"
   [ "$rc" = "3" ] || { echo "FAIL: show should exit 3 when no session, got $rc"; exit 1; }
 ) || exit 1
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$TMP_DEBUG"
 pass "debug counter: init/idempotent/record-attempt/fail/pass/summary/clear/show all correct"

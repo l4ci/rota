@@ -4,7 +4,6 @@ echo "migrate hv — hv to rota (#236): dry-run, apply, noop, refusals, resume, 
 # point at the fixture home, so the real skills roots and settings.json are
 # never seen. No network, no forge.
 TMP_MHV="$(mktemp -d)"
-trap 'rm -rf "$TMP_MHV"' EXIT
 
 mhv_skills_root() { # mhv_skills_root <root> <agent>: an hv install with one edited file and a user skill
   mkdir -p "$1/hv-work" "$1/hv-plan" "$1/mine"
@@ -197,5 +196,4 @@ RC=0; OUT="$(mh "$MHV_D3" "$MHV_H3" migrate hv --apply --skip-skills 2>/dev/null
 [ "$BEFORE" = "$(mhv_snapshot "$MHV_H3/.claude/skills" "$MHV_H3/.agents/skills")" ] || fail "--skip-skills touched the skills roots"
 
 rm -rf "$TMP_MHV"
-trap 'rm -rf "$TMP"' EXIT
 pass "migrate hv — hard stop, doctor, dry-run, refusals, apply, noop, resume, --skip-skills"

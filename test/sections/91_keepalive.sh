@@ -219,5 +219,5 @@ grep -q 'reclaimed stale lease' <<<"$OUT" || fail "D2: the reclaim warning is mi
 [ ! -e "$LEASE" ] || fail "D2: the reclaiming run must release the lease"
 pass "D2: a SIGKILLed supervisor leaves a stale lease that the next run reclaims"
 
-trap 'rm -rf "$TMP"' EXIT
+trap - EXIT
 rm -rf "${TMP_KA:?}"

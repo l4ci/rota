@@ -1,7 +1,6 @@
 echo "migrate issues mid-round: slot and queued-PR IDs follow issue-map.json (#27)"
 
 TMP_MR="$(mktemp -d)"
-trap 'rm -rf "$TMP_MR"' EXIT
 
 P="$TMP_MR/proj"
 mkdir -p "$P/.rota"
@@ -33,5 +32,4 @@ printf '{"slots":[{"name":"ben","task":"B2","claimId":"ben@1","state":"busy"},{"
   [ "$(WJ 'w["slots"][1]["task"]')" = "None" ] || fail "idle slot touched: $(WJ 'w["slots"][1]')"
 )
 
-trap 'rm -rf "$TMP"' EXIT
 pass "migrate issues mid-round: slot task and queued-PR issue remapped, claimId kept"

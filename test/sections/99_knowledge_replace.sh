@@ -1,7 +1,6 @@
 echo "T4: knowledge replace and milestone overview — in-place corrections through verbs"
 
 TMP_KRP="$(mktemp -d)"
-trap 'rm -rf "$TMP_KRP"' EXIT
 mkdir -p "$TMP_KRP/.rota"
 ( cd "$TMP_KRP" && git init -q )
 
@@ -59,4 +58,3 @@ RC=0; printf 'x\n## Sneaky\n' | hvj -C "$TMP_KRP" milestone overview --body-file
 pass "milestone overview replaces only the overview text"
 
 rm -rf "$TMP_KRP"
-trap 'rm -rf "$TMP"' EXIT

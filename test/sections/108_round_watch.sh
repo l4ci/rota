@@ -142,5 +142,5 @@ pass "hook install registers the UserPromptSubmit digest hook"
 
 unchurn
 kill "$ORCH_RWT" 2>/dev/null || true
-trap 'rm -rf "$TMP"' EXIT
+trap - EXIT
 rm -rf "${TMP_RWT:?}"

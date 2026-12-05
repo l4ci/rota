@@ -7,7 +7,6 @@ DEFS="$(grep -rEl '^(jget|slot_field)\(\)' "$TESTDIR" --include='*.sh' | sed "s#
 pass "jget and slot_field are defined once"
 
 SF_TMP="$(mktemp -d)"
-trap 'rm -rf "$SF_TMP"' EXIT
 printf '{"slots":[{"name":"w1","state":"busy","list":[],"flag":false,"zero":0,"none":null,"pr":"u"}]}\n' > "$SF_TMP/workers.json"
 slot_json="$SF_TMP/workers.json"
 [ "$(slot_field "$slot_json" w1 state)" = busy ] || fail "slot_field lost a string"
@@ -23,4 +22,3 @@ OUT="$(E2E_ROOT="$SF_TMP/e2e" bash -c 'mkdir -p "$E2E_ROOT/.rota"; cp "$1" "$E2E
   || fail "e2e lib could not source the shared helpers: $OUT"
 [ "$OUT" = "$(printf '[]\nFalse')" ] || fail "e2e_slot disagrees with smoke on falsy values: $OUT"
 pass "e2e_slot reads falsy values like the smoke helper"
-trap 'rm -rf "$TMP"' EXIT

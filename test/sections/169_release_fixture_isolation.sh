@@ -1,6 +1,5 @@
 echo "#2037: release doctor and poll ignore smoke fixture variables"
 TMP_RFI="$(mktemp -d)"
-trap 'rm -rf "$TMP_RFI"' EXIT
 
 # The runner itself builds with rotatest. Build the shipped variant as well so
 # moving a fixture back into the production dependency path cannot pass here.
@@ -55,4 +54,3 @@ assert data["changed"] is False, data
 pass "smoke poll injects a static adapter without registry writes"
 
 rm -rf "$TMP_RFI"
-trap 'rm -rf "$TMP"' EXIT

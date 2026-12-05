@@ -22,8 +22,6 @@ COUNT_START=$(grep -c "rota-knowledge-start" CLAUDE.md)
 pass "managed block updated in place"
 
 # knowledge query — unmatched topic warns, exits 0, text untouched (T109/#16)
-# No EXIT trap here — clean up explicitly so the runner's global `$TMP` trap
-# stays intact (F38 local-trap convention).
 KQ_TMP="$(mktemp -d)"
 mkdir -p "$KQ_TMP/.rota"
 cat > "$KQ_TMP/.rota/KNOWLEDGE.md" <<'EOF'

@@ -2,7 +2,6 @@ echo "install.sh: signature- and checksum-verified install from a local fake rel
 command -v minisign >/dev/null 2>&1 || fail "section 97 needs minisign on PATH to sign the fake releases"
 # No network: ROTA_RELEASE_BASE_URL points at file:// trees built here.
 IS="$(mktemp -d)"
-trap 'rm -rf "${IS:?}"' EXIT
 # A throwaway key signs the fake releases; the script under test is a copy with
 # that key swapped in for the embedded release key (there is no env override).
 minisign -G -W -p "$IS/t.pub" -s "$IS/t.key" >/dev/null 2>&1 || fail "could not generate a test minisign key"

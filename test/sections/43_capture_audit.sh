@@ -12,7 +12,6 @@ echo "F27 item shipped — surfaces ship evidence for stale milestone-spec captu
 # title) defeat the purpose, so the assertions favor wide token shapes.
 
 TMP_AUDIT="$(mktemp -d)"
-trap 'rm -rf "$TMP_AUDIT"' EXIT
 cd "$TMP_AUDIT"
 git init -q
 git config user.email t@t
@@ -71,4 +70,3 @@ rc=0; OUT_MIX="$(hvj item shipped "Add zorblax-foofoo zonkmind handler" "Impleme
 pass "F27 shipped — multi-arg call reports hits only on the flagged titles"
 
 cd "$TMP"
-trap 'rm -rf "$TMP"' EXIT

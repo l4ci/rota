@@ -4,7 +4,6 @@ echo "git identity guard: a bare git config user.* never lands in the real repo 
 # scratch root, naming the line.
 
 TMP_GI="$(mktemp -d)"
-trap 'rm -rf "$TMP_GI"' EXIT
 GIREAL="$TMP_GI/real"
 git init -q -b main "$GIREAL"
 
@@ -47,5 +46,3 @@ GISCR="$TMP/gi-scratch"; mkdir -p "$GISCR"
 ( cd "$GISCR" && git init -q && git config user.name ok && [ "$(git config user.name)" = ok ] ) || fail "identity write inside the scratch root should work"
 git -C "$GISCR" config user.email ok@ok || fail "git -C should pass through"
 pass "identity writes in scratch repos and git -C still work"
-
-trap 'rm -rf "$TMP"' EXIT

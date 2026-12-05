@@ -112,7 +112,6 @@ echo "ok backlog stale"
 
 # --- init seeds map ------------------------------------------------
 TMP2=$(mktemp -d)
-trap 'rm -rf "$TMP" "$TMP2"' EXIT
 (
   cd "$TMP2" && git init -q
   "$ROTA_BIN" init >/dev/null
@@ -124,7 +123,6 @@ echo "ok init seeds map"
 
 # --- end-to-end: scaffold + after-work bump + consolidate prep ----
 TMP3=$(mktemp -d)
-trap 'rm -rf "$TMP3" "$TMP" "$TMP2"' EXIT
 (
   cd "$TMP3" && git init -q
   git config user.email test@example.com
@@ -178,6 +176,5 @@ PY
   sha2=$(sha1sum CLAUDE.md | cut -d' ' -f1)
   [ "$sha1" = "$sha2" ] || { echo "FAIL: integration idempotence"; exit 1; }
 )
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$TMP2" "$TMP3"
 echo "ok end-to-end map flow"

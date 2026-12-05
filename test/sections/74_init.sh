@@ -1,7 +1,6 @@
 echo "A9: rota init seeds .rota/, runs the blocks, and rota init check reports"
 
 TMP_IN="$(mktemp -d)"
-trap 'rm -rf "$TMP_IN"' EXIT
 jfield() { python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(json.dumps(d.get(sys.argv[1], "ABSENT")))' "$1"; }
 
 # (a) clean dir: seeded, blocks written, AGENTS.md is the instructions file
@@ -55,5 +54,4 @@ rc=0; hvj -C "$TMP_IN/bad" init --no-blocks >/dev/null || rc=$?
 [ "$(cat "$TMP_IN/bad/.rota/counters.json")" = '{oops' ] || fail "A9[f]: corrupt counters.json was rewritten"
 pass "A9[f]: corrupt counters.json exits 70 and is left alone"
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "${TMP_IN:?}"

@@ -1,6 +1,5 @@
 echo "rota skills get and list serve the embedded skills (#821)"
 TMP_SG="$(mktemp -d)"
-trap 'rm -rf "$TMP_SG"' EXIT
 
 rc=0
 OUT=$(cd "$TMP_SG" && "$ROTA_BIN" skills list 2>/dev/null) || rc=$?
@@ -41,5 +40,4 @@ OUT=$(cd "$TMP_SG" && "$ROTA_BIN" skills get no-such-skill 2>&1) || rc=$?
 case $OUT in *rota-pause*) ;; *) fail "unknown skill does not list known names: $OUT" ;; esac
 
 rm -rf "$TMP_SG"
-trap 'rm -rf "$TMP"' EXIT
 pass "skills list and get serve the embedded text; unknown name exits 2"

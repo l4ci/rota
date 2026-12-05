@@ -37,7 +37,6 @@ pass "version prints the binary version without a project"
 
 echo "version --drift"
 XX_TMP="$(mktemp -d)"
-trap 'rm -rf "$XX_TMP"' EXIT
 (
   cd "$XX_TMP"
   mkdir -p .rota
@@ -78,14 +77,11 @@ EOF2
   done
   pass "version --drift carries version/stamped/installed/status/drift"
 )
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$XX_TMP"
 
 # Without a project root, --drift has nothing to compare: exit 3 (resolution).
 XX_TMP="$(mktemp -d)"
-trap 'rm -rf "$XX_TMP"' EXIT
 rc=0; (cd "$XX_TMP" && "$ROTA_BIN" --json version --drift >/dev/null 2>&1) || rc=$?
 [ "$rc" = 3 ] || fail "version --drift outside a project should exit 3, got $rc"
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$XX_TMP"
 pass "version --drift exits 3 outside a project"

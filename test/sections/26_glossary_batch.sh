@@ -1,6 +1,5 @@
 echo "glossary import — atomic multi-term import"
 TMP_BATCH="$(mktemp -d)"
-trap 'rm -rf "$TMP_BATCH"' EXIT
 "$ROTA_BIN" -C "$TMP_BATCH" init >/dev/null
 git -C "$TMP_BATCH" init -q
 git -C "$TMP_BATCH" config user.email t@t
@@ -71,5 +70,3 @@ rc=0; LIST_OUT=$(hvj -C "$TMP_BATCH" knowledge tier list 2>/dev/null) || rc=$?
 [ "$(jget 'data.entries[0].topic' <<<"$LIST_OUT")" = "Architecture" ] || fail "non-Glossary topic should appear in tier list: $LIST_OUT"
 [ -z "$(jget 'data.entries[1]' <<<"$LIST_OUT" || true)" ] || fail "tier list should filter Glossary entries: $LIST_OUT"
 pass "knowledge tier — Glossary skip enforced on tier set/get/list"
-
-trap 'rm -rf "$TMP"' EXIT

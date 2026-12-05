@@ -1,7 +1,6 @@
 echo "Issue mode: marker notes, item comments, proof, tracker lifecycle calls"
 
 TMP_IN="$(mktemp -d)"
-trap 'rm -rf "$TMP_IN"' EXIT
 
 for prov in github gitlab; do
   P="$TMP_IN/$prov"; mkdir -p "$P/.rota"
@@ -173,7 +172,6 @@ done
 
 # File mode: comment add appends a Log row; proof/note behaviour unchanged
 TMP_INF="$(mktemp -d)"
-trap 'rm -rf "$TMP_IN" "$TMP_INF"' EXIT
 mkdir -p "$TMP_INF/.rota"
 (
   cd "$TMP_INF"
@@ -204,13 +202,11 @@ mkdir -p "$TMP_INF/.rota"
   rc=0; printf 'x\n' | hvj item comment add B99 --kind answer --body-file - >/dev/null 2>&1 || rc=$?
   [ "$rc" = 3 ] || fail "unknown item comment exit: $rc"
 )
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$TMP_IN" "$TMP_INF"
 pass "file backend: comment add writes ## Log rows, item note show refuses (exit 1), proof unchanged"
 
 # File mode: design/plan put overwrite an existing file, refuse a missing one
 TMP_INP="$(mktemp -d)"
-trap 'rm -rf "$TMP_IN" "$TMP_INP"' EXIT
 mkdir -p "$TMP_INP/.rota"
 (
   cd "$TMP_INP"
@@ -238,6 +234,5 @@ mkdir -p "$TMP_INP/.rota"
   rc=0; hvj design put ../x --body-file body.txt >/dev/null 2>&1 || rc=$?
   [ "$rc" = 2 ] || fail "design put bad id: $rc"
 )
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$TMP_INP"
 pass "file backend: design/plan put overwrite existing files and refuse missing ones"

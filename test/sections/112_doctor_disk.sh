@@ -1,7 +1,6 @@
 echo "#85: rota doctor warns on low free disk and names reclaimable leftovers"
 
 TMP_DD="$(mktemp -d)"
-trap 'rm -rf "$TMP_DD"' EXIT
 mkdir -p "$TMP_DD/bin" "$TMP_DD/proj/.rota" "$TMP_DD/tmpdir"
 ln -s "$(type -P git)" "$TMP_DD/bin/git"; printf '#!/bin/sh\nexit 0\n' > "$TMP_DD/bin/jq"; chmod +x "$TMP_DD/bin/jq"
 printf '{"doctor":{"minFreeDiskPercent":10}}\n' > "$TMP_DD/proj/.rota/config.json"
@@ -38,5 +37,4 @@ pass "a healthy disk adds no line"
 ( cd "$TMP_DD/proj" && printf '{"doctor":{"minFreeDiskPercent":0}}\n' > .rota/config.json )
 [ "$(dd_field disk status 1000:100000)" = "NOCHECK" ] || fail "doctor.minFreeDiskPercent 0 should turn the check off"
 rm -rf "$TMP_DD"
-trap 'rm -rf "$TMP"' EXIT
 pass "doctor.minFreeDiskPercent 0 turns the check off"

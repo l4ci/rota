@@ -47,5 +47,3 @@ git -C "$GR" worktree remove --force "$IS/other-scratch"
 git -C "$GR" worktree remove --force "$IS/rota-train-abc123/tree"
 git -C "$GR" worktree remove --force "$IS/rota-ci-def456/tree"
 pass "worktree guard ignores rota's scratch trees and still flags any other worktree"
-
-trap 'rm -rf "$TMP"' EXIT

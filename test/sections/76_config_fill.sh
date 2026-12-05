@@ -1,7 +1,6 @@
 echo "config fill: missing required keys get schema defaults (A9 G1, G7)"
 
 CF="$(mktemp -d)"
-trap 'rm -rf "$CF"' EXIT
 mkdir -p "$CF/.rota"
 RC=0; ( cd "$CF" && hvj config fill >/dev/null 2>&1 ) || RC=$?
 [ "$RC" = "0" ] || fail "config fill on a project without config.json should exit 0, got $RC"
@@ -40,12 +39,10 @@ RC=0; ( cd "$CF" && hvj config fill >/dev/null 2>&1 ) || RC=$?
 [ "$(cat "$CF/.rota/config.json")" = "{oops" ] || fail "fill touched a corrupt config"
 pass "config fill keeps present keys, is idempotent and refuses a corrupt file"
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$CF"
 
 # A config that only holds the pre-rename hv.version moves it to rota.version.
 CF="$(mktemp -d)"
-trap 'rm -rf "$CF"' EXIT
 mkdir -p "$CF/.rota"
 printf '{"hv": {"version": "4.2.0"}}\n' > "$CF/.rota/config.json"
 OUT=$( cd "$CF" && hvj config fill ) || vfail
@@ -60,12 +57,10 @@ PY
   || fail "config check after migrating the legacy stamp should be upToDate"
 pass "config fill moves hv.version to rota.version"
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$CF"
 
 # refactor.verifyCommands moved to test.full: copied, old key dropped, listed in filled.
 CF="$(mktemp -d)"
-trap 'rm -rf "$CF"' EXIT
 mkdir -p "$CF/.rota"
 printf '{"refactor": {"verifyCommands": ["x"]}}\n' > "$CF/.rota/config.json"
 OUT=$( cd "$CF" && hvj config fill ) || vfail
@@ -112,5 +107,4 @@ assert "verifyCommands" not in cfg["refactor"], cfg["refactor"]
 PY
 pass "config fill keeps an existing test.full when the legacy key is present"
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$CF"

@@ -1,7 +1,6 @@
 echo "item field set: detail"
 
 TMP_SD="$(mktemp -d)"
-trap 'rm -rf "$TMP_SD"' EXIT
 mkdir -p "$TMP_SD/.rota/features"
 printf '# F10\n' > "$TMP_SD/.rota/features/F10.md"
 printf '# F11\n' > "$TMP_SD/.rota/features/F11.md"
@@ -55,7 +54,6 @@ pass "detail[empty]: a backticks-only path is rejected, backlog untouched"
 
 # the issues backend has no detail files: refused (exit 4) before any tracker call
 TMP_SDI="$(mktemp -d)"
-trap 'rm -rf "$TMP_SD" "$TMP_SDI"' EXIT
 mkdir -p "$TMP_SDI/.rota"
 echo '{"issues":{"source":"github"}}' > "$TMP_SDI/.rota/config.json"
 (
@@ -75,5 +73,4 @@ SD F10 .rota/features/F10.md
   || fail "detail[parse]: item field get does not read it back"
 pass "detail[parse]: item field get reads the pointer back"
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$TMP_SD" "$TMP_SDI"

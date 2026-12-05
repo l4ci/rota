@@ -1,7 +1,6 @@
 echo "T118: config show reports value + source layer from one defaults table"
 
 CS="$(mktemp -d)"
-trap 'rm -rf "$CS"' EXIT
 mkdir -p "$CS/.rota"
 printf '{"round":{"dispatch":"tmux"},"autonomy":{"level":"auto"}}\n' > "$CS/.rota/config.json"
 printf '{"autonomy":{"level":"off"}}\n' > "$CS/.rota/config.local.json"
@@ -83,5 +82,4 @@ OUT=$(show round.tiers.opencode.light)
 case "$( cd "$CS" && "$ROTA_BIN" config show round.tiers.claude.standard )" in *"effective haiku (profile)"*) ;; *) fail "T118: text line lacks the effective model" ;; esac
 pass "T118: config show reports each tier's effective model and source"
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$CS"

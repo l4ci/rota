@@ -1,7 +1,6 @@
 echo "## plan validate-docs (F76 — doc-by-path mismatch check)"
 
 PVD_TMP="$(mktemp -d)"
-trap 'rm -rf "$PVD_TMP"' EXIT
 (
   cd "$PVD_TMP"
   mkdir -p .rota/plans
@@ -96,13 +95,11 @@ PLAN
   [ "$rc" = "2" ] || { echo "FAIL: malformed key should exit 2, got $rc"; exit 1; }
   pass "T5: missing plan exits 3, malformed key exits 2"
 )
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$PVD_TMP"
 pass "## plan validate-docs single-repo cases"
 
 # Umbrella mode: sibling <repo>-docs suggestion
 PVDU_TMP="$(mktemp -d)"
-trap 'rm -rf "$PVDU_TMP"' EXIT
 (
   cd "$PVDU_TMP"
   mkdir -p .rota/plans runlog runlog-docs
@@ -225,6 +222,5 @@ PLAN
   }
   pass "U4: plan tagged with unregistered sub-repo is flagged"
 )
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$PVDU_TMP"
 pass "## plan validate-docs umbrella cases"

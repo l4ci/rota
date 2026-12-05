@@ -1,7 +1,6 @@
 echo "Issue mode: claim lock, readiness check, state labels"
 
 TMP_CL="$(mktemp -d)"
-trap 'rm -rf "$TMP_CL"' EXIT
 
 for prov in github gitlab; do
   P="$TMP_CL/$prov"; mkdir -p "$P/.rota"
@@ -143,7 +142,6 @@ done
 
 # --- file mode: claim/release/state are silent no-ops, ready reads the detail file and designs/plans
 TMP_CLF="$(mktemp -d)"
-trap 'rm -rf "$TMP_CL" "$TMP_CLF"' EXIT
 mkdir -p "$TMP_CLF/.rota/tasks" "$TMP_CLF/.rota/designs" "$TMP_CLF/.rota/plans"
 (
   cd "$TMP_CLF"
@@ -168,5 +166,4 @@ mkdir -p "$TMP_CLF/.rota/tasks" "$TMP_CLF/.rota/designs" "$TMP_CLF/.rota/plans"
   done
   rc=0; "$ROTA_BIN" item ready T99 >/dev/null 2>&1 || rc=$?; fe "unknown" "3" "$rc"
 )
-trap 'rm -rf "$TMP"' EXIT
 pass "file backend: claim/release/state are silent no-ops, item ready reads detail file, designs and plans"

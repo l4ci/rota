@@ -7,7 +7,6 @@ echo "sidecar lock — sidecar read-modify-write survives concurrent writers"
 #     races with the next acquirer) never blocks a subsequent call.
 
 TMP_LCK="$(mktemp -d)"
-trap 'rm -rf "$TMP_LCK"' EXIT
 mkdir -p "$TMP_LCK/.rota"
 # Keep auto-promotion out of the way: threshold far above the hit counts
 # below, so every concurrent writer takes the plain increment path.
@@ -44,5 +43,4 @@ QLEN=$(hvj -C "$TMP_LCK" knowledge contradiction list | jget data.items | python
 [ "$QLEN" = "6" ] || fail "concurrent contradiction add lost entries: expected 6 pending, got $QLEN"
 pass "6 concurrent knowledge contradiction add calls keep all 6 entries"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "sidecar lock concurrency contract"

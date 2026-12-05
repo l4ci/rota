@@ -1,7 +1,6 @@
 echo "proof add / proof show / item complete proof gate"
 
 TMP_PF="$(mktemp -d)"
-trap 'rm -rf "$TMP_PF"' EXIT
 mkdir -p "$TMP_PF/proj"
 (
   cd "$TMP_PF/proj"
@@ -88,5 +87,4 @@ mkdir -p "$TMP_PF/proj"
   pass "legacy detail-file rows are read and seed the sidecar"
 )
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$TMP_PF"

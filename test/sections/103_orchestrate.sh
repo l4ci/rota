@@ -4,7 +4,6 @@ echo "orchestrate: launcher dry-run per harness and host, bare rota without a te
 # --version, so doctor passes and the plan can name herdr. Nothing starts: dry-run runs doctor and
 # prints the plan, and bare rota here has no terminal to attach.
 TMP_ORCH="$(mktemp -d)"
-trap 'rm -rf "${TMP_ORCH:?}"' EXIT
 ORP="$TMP_ORCH/proj"
 mkdir -p "$ORP/.rota" "$TMP_ORCH/bin" "$TMP_ORCH/home"
 (
@@ -66,5 +65,4 @@ RC=0; OUT="$(cd "$ORP" && PATH="$TMP_ORCH/bin:$PATH" FAKE_HERDR="$TMP_ORCH/herdr
 [ -z "$(grep -v '^--version$' "$TMP_ORCH/herdr/log" 2>/dev/null || true)" ] || fail "bare rota touched herdr: $(cat "$TMP_ORCH/herdr/log")"
 
 rm -rf "$TMP_ORCH"
-trap 'rm -rf "$TMP"' EXIT
 pass "orchestrate — dry-run plans per harness, herdr preferred outside a multiplexer, bare rota refuses without a terminal"

@@ -1,7 +1,6 @@
 echo "#576: each slot gets a port block, a DB suffix and its name in the environment"
 
 TMP_SP="$(mktemp -d)"
-trap 'rm -rf "$TMP_SP"' EXIT
 mkdir -p "$TMP_SP/proj/.rota" "$TMP_SP/bin"
 (
   cd "$TMP_SP/proj"
@@ -30,4 +29,3 @@ OUT=$( cd "$TMP_SP/proj" && ROTA_TEST_DOCTOR_PATH="$TMP_SP/bin" "$ROTA_BIN" doct
 case "$OUT" in *$'warn\tports\t'*"port 31010 in slot w1's block 31000-31049"*) ;; *) fail "doctor should warn about the foreign listener: $OUT" ;; esac
 pass "doctor warns about a foreign listener inside a slot's block"
 rm -rf "$TMP_SP"
-trap 'rm -rf "$TMP"' EXIT

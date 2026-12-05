@@ -1,7 +1,6 @@
 echo "Issue mode: native milestones, tracking issues, milestone verbs, slice plan notes"
 
 TMP_MS="$(mktemp -d)"
-trap 'rm -rf "$TMP_MS"' EXIT
 
 for prov in github gitlab; do
   P="$TMP_MS/$prov"; mkdir -p "$P/.rota"
@@ -297,5 +296,4 @@ P="$TMP_MS/file"; mkdir -p "$P/.rota/milestones"
 )
 
 rm -rf "$TMP_MS"
-trap 'rm -rf "$TMP"' EXIT
 pass "milestones: native milestone + tracking issue, status transitions, milestone and slice-plan verbs (github, gitlab), milestone put (file)"
