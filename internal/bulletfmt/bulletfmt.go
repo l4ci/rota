@@ -101,18 +101,16 @@ type Bullet struct {
 // selects by title sees the same set.
 func Bullets(text string) []Bullet {
 	var out []Bullet
-	for off := 0; off < len(text); {
-		line := text[off:]
-		next := len(text)
-		if i := strings.IndexByte(line, '\n'); i >= 0 {
-			line, next = line[:i], off+i+1
+	lines := strings.Split(text, "\n")
+	off, line := 0, 0
+	for _, sp := range Spans(lines) {
+		for line < sp.Start {
+			off += len(lines[line]) + 1
+			line++
 		}
-		if strings.HasPrefix(line, "- ") {
-			if t, ok := Title(line); ok {
-				out = append(out, Bullet{Start: off, Title: t})
-			}
+		if title, ok := Title(lines[sp.Start]); ok {
+			out = append(out, Bullet{Start: off, Title: title})
 		}
-		off = next
 	}
 	return out
 }
@@ -193,12 +191,12 @@ func CheckFree(lines []string, self int, title string) error {
 	if title == "" {
 		return nil
 	}
-	for i, l := range lines {
-		if i == self || !strings.HasPrefix(l, "- ") {
+	for _, sp := range Spans(lines) {
+		if sp.Start == self {
 			continue
 		}
-		if t, ok := Title(l); ok && strings.ToLower(t) == strings.ToLower(title) {
-			return fmt.Errorf("%w: a bullet titled '%s' is already there", ErrExists, t)
+		if sp.Title != "" && strings.ToLower(sp.Title) == strings.ToLower(title) {
+			return fmt.Errorf("%w: a bullet titled '%s' is already there", ErrExists, sp.Title)
 		}
 	}
 	return nil
@@ -210,19 +208,24 @@ func continues(line string) bool {
 	return line != "" && (line[0] == ' ' || line[0] == '\t')
 }
 
-// End is the index just past the bullet starting at lines[i]: its own line and
-// the indented lines that continue it.
+// End is the index just past the bullet starting at lines[i]: its own line,
+// indented continuations and any fenced block opened by a continuation.
 func End(lines []string, i int) int {
 	end := i + 1
-	for end < len(lines) && continues(lines[end]) {
+	var fence codeFence
+	for end < len(lines) {
+		if fence.char == 0 && !continues(lines[end]) {
+			break
+		}
+		fence.literal(strings.TrimLeft(lines[end], " \t"))
 		end++
 	}
 	return end
 }
 
 // Span is one bullet of a topic file in line indexes: lines[Start:End] is its
-// "- " line plus the indented lines that continue it. Title is the bold title,
-// empty when the line has none.
+// "- " line plus its continuations, including any fences they open. Title is
+// the bold title, empty when the line has none.
 type Span struct {
 	Start, End int
 	Title      string
@@ -231,12 +234,12 @@ type Span struct {
 // Spans lists, in order, every bullet of lines: each "- " line with its
 // continuation. It is the one walker over bullet extent, so a reader that
 // parses, counts, splits or inserts agrees with every other on where a bullet
-// starts and ends. A "- " line inside a continuation is not possible (it is
-// indented), so the spans never overlap.
+// starts and ends. Lines inside backtick or tilde fences are literal text.
 func Spans(lines []string) []Span {
 	var out []Span
+	var fence codeFence
 	for i := 0; i < len(lines); {
-		if !strings.HasPrefix(lines[i], "- ") {
+		if fence.literal(lines[i]) || !strings.HasPrefix(lines[i], "- ") {
 			i++
 			continue
 		}
@@ -246,6 +249,39 @@ func Spans(lines []string) []Span {
 		i = end
 	}
 	return out
+}
+
+// codeFence tracks Markdown fences, including longer closing fences. A close
+// must use the opening character, at least its width, and no trailing text.
+type codeFence struct {
+	char  byte
+	width int
+}
+
+func (f *codeFence) literal(line string) bool {
+	inside := f.char != 0
+	t := strings.TrimLeft(line, " ")
+	if len(line)-len(t) > 3 || len(t) < 3 || (t[0] != '`' && t[0] != '~') {
+		return inside
+	}
+	n := 0
+	for n < len(t) && t[n] == t[0] {
+		n++
+	}
+	if n < 3 {
+		return inside
+	}
+	if !inside {
+		if t[0] == '`' && strings.Contains(t[n:], "`") {
+			return false
+		}
+		f.char, f.width = t[0], n
+		return true
+	}
+	if t[0] == f.char && n >= f.width && strings.TrimSpace(t[n:]) == "" {
+		f.char, f.width = 0, 0
+	}
+	return true
 }
 
 // EndOffset is End in byte offsets: the offset just past the bullet starting at
@@ -325,17 +361,14 @@ func Parse(line string) Parts {
 // More than one index means the fragment is ambiguous, and the caller refuses.
 func SelectFragment(lines []string, fragment string) []int {
 	var hits []int
-	for i, l := range lines {
-		if !strings.HasPrefix(l, "- ") {
-			continue
-		}
-		first, _ := SplitStamp(l)
+	for _, sp := range Spans(lines) {
+		first, _ := SplitStamp(lines[sp.Start])
 		text := first
-		for _, c := range lines[i+1 : End(lines, i)] {
+		for _, c := range lines[sp.Start+1 : sp.End] {
 			text += "\n" + c
 		}
 		if strings.Contains(text, fragment) {
-			hits = append(hits, i)
+			hits = append(hits, sp.Start)
 		}
 	}
 	return hits
