@@ -77,6 +77,24 @@ func TestVerdictAddHelpBodySchema(t *testing.T) {
 	}
 }
 
+// A spec verdict recorded after a quality FAIL at the same commit reports the
+// pair, as the quality call does in the other order.
+func TestVerdictAddExplainsCombinedSpecAfterQuality(t *testing.T) {
+	dir := verdictRepo(t)
+	if code, _, errs := rotaIn(t, dir, "verdict", "add", "--kind", "review-quality", "--verdict", "FAIL"); code != 0 {
+		t.Fatalf("quality: exit %d: %s", code, errs)
+	}
+	code, out, errs := rotaIn(t, dir, "verdict", "add", "--kind", "review-spec", "--verdict", "PASS", "--json")
+	if code != 0 {
+		t.Fatalf("spec: exit %d: %s", code, errs)
+	}
+	d := data(t, out)
+	want := "recorded review-spec PASS; combined with review-quality FAIL at the same commit: worse verdict wins"
+	if d["verdict"] != "PASS" || d["combined"] != "FAIL" || d["combinedWhy"] != want {
+		t.Fatalf("spec after quality: %v", d)
+	}
+}
+
 func TestVerdictAddExplainsCombined(t *testing.T) {
 	for _, tc := range []struct {
 		name, spec, quality, combined string

@@ -554,15 +554,19 @@ func appendCapped(list []Record, r Record) []Record {
 }
 
 // combine sets r.Combined against the records already stored before it. A
-// review-spec record is its own combined verdict (the branch's review verdict
-// when the Standards axis was not run, light depth). A review-quality record
-// is the worst of its own verdict and the latest review-spec in list recorded
-// at the same sha, else its own verdict; records of other kinds between the
-// two do not matter. Every writer of Combined goes through here.
+// review-quality record is the worst of its own verdict and the latest
+// review-spec in list recorded at the same sha, and a review-spec record pairs
+// with an earlier review-quality the same way (qualityBeside); with no partner
+// either is its own combined verdict, as in a spec-only review. Records of
+// other kinds between the two do not matter. Every writer of Combined goes
+// through here.
 func combine(list []Record, r Record) Record {
 	switch r.Kind {
 	case ReviewSpec:
 		r.Combined = r.Verdict
+		if q, ok := qualityBeside(list, r); ok {
+			r.Combined = Worst(r.Verdict, q.Verdict)
+		}
 	case ReviewQuality:
 		r.Combined = r.Verdict
 		if spec, ok := Latest(list, ReviewSpec); ok && AtHead(spec, r.Sha) {
@@ -570,6 +574,14 @@ func combine(list []Record, r Record) Record {
 		}
 	}
 	return r
+}
+
+// qualityBeside is the review-quality record that pairs with spec, a newer
+// review-spec record: the latest one in list, when recorded at spec's sha. A
+// recovered report does not supplement a local spec record.
+func qualityBeside(list []Record, spec Record) (Record, bool) {
+	q, ok := Latest(list, ReviewQuality)
+	return q, ok && AtHead(q, spec.Sha) && (spec.FromReport || !q.FromReport)
 }
 
 // AddBranch appends r to a branch's list, with its combined verdict set by
@@ -762,14 +774,21 @@ func LastReviewSet(list []Record) []string {
 	return Recorded(list, newest.Sha)
 }
 
-// EffectiveReview is a branch's review verdict: the latest review-quality
-// record's combined verdict, unless a review-spec record is newer (a
-// spec-only review, or a spec FAIL that skipped Stage 2). The record
-// returned has Verdict set to the effective verdict.
+// EffectiveReview is a branch's review verdict, taken from the newer of the
+// latest review-spec and review-quality records. A review-quality record gives
+// its combined verdict. A newer review-spec record gives its own (a spec-only
+// review, or a spec FAIL that skipped Stage 2), unless the latest
+// review-quality at the same sha is worse: then that record is returned, so its
+// findings travel with the verdict. The record returned has Verdict set to the
+// effective verdict.
 func EffectiveReview(list []Record) (Record, bool) {
 	for i := len(list) - 1; i >= 0; i-- {
 		switch r := list[i]; r.Kind {
 		case ReviewSpec:
+			if q, ok := qualityBeside(list[:i], r); ok && Worst(r.Verdict, q.Verdict) != r.Verdict {
+				q.Combined = q.Verdict
+				return q, true
+			}
 			return r, true
 		case ReviewQuality:
 			if r.Combined != "" {
@@ -819,8 +838,8 @@ type failScope struct {
 // failingRecords is the one rule for which records fail a branch, in blocking
 // order: the review (spec, quality), cross, then each lens, then second opinion
 // when asked. Across heads the review is the effective one (EffectiveReview)
-// and a stale record still counts, so only a newer record of the same kind
-// clears it. At a head each of spec and quality is its own latest record at that
+// and a stale record still counts; for the other kinds only a newer record of
+// the same kind clears it. At a head each of spec and quality is its own latest record at that
 // head. CONCERNS and QA never fail unless Wide finds a blocking finding. Blocking,
 // BlockingAtHead, BlockingGate, the relay and the bounce derive from it.
 func failingRecords(list []Record, s failScope) []Record {
