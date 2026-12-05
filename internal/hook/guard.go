@@ -317,7 +317,7 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 		if end < 0 {
 			end = len(words)
 		}
-		if err := g.rotaExecuted(words[1:end], depth); err != nil {
+		if err := g.rotaExecuted(words[1:end], depth, sc); err != nil {
 			return err
 		}
 		start = end
@@ -359,37 +359,51 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 }
 
 // rotaExecuted judges the value of the flag the verb in args runs as a shell
-// command (ExecutedFlags), in both the `--flag value` and `--flag=value` forms.
-func (g *guard) rotaExecuted(args []string, depth int) error {
-	var verb []string
-	for i := 0; i < len(args) && len(verb) < 2; i++ {
-		if a := args[i]; len(a) > 1 && a[0] == '-' {
-			if name, _, joined := strings.Cut(strings.TrimLeft(a, "-"), "="); !joined && rotaValueFlags[name] {
+// command (ExecutedFlags), in both the `--flag value` and `--flag=value` forms,
+// in the directory a wrapper's chdir or rota's -C/--cwd moves it to.
+func (g *guard) rotaExecuted(args []string, depth int, sc scope) error {
+	dir := g.cwd
+	if sc.chdir {
+		dir = sc.dir
+	}
+	var verb, scripts []string
+	var flag string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if len(a) < 2 || a[0] != '-' {
+			if len(verb) < 2 {
+				verb = append(verb, a)
+				flag = ExecutedFlags[strings.Join(verb, " ")]
+			}
+			continue
+		}
+		name, v, joined := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		cwd := name == "C" || name == "cwd"
+		// Before the verb is complete only the global flags can take a value.
+		if !cwd && (flag == "" || name != flag) {
+			if !joined && len(verb) < 2 && rotaValueFlags[name] {
 				i++
 			}
-		} else {
-			verb = append(verb, a)
-		}
-	}
-	flag, ok := ExecutedFlags[strings.Join(verb, " ")]
-	if !ok {
-		return nil
-	}
-	for i, a := range args {
-		name, v, joined := strings.Cut(strings.TrimLeft(a, "-"), "=")
-		if !strings.HasPrefix(a, "-") || name != flag {
 			continue
 		}
 		if !joined {
 			if i+1 >= len(args) {
-				continue
+				break
 			}
-			v = args[i+1]
+			i++
+			v = args[i]
 		}
-		saved := g.cwd // its cd does not move the line
-		err := g.script(v, depth+1)
-		g.cwd = saved
-		if err != nil || g.reason != "" {
+		if cwd {
+			dir = resolveDir(dir, v)
+		} else {
+			scripts = append(scripts, v)
+		}
+	}
+	saved := g.cwd // the script's directory and its cd do not move the line
+	defer func() { g.cwd = saved }()
+	for _, s := range scripts {
+		g.cwd = dir
+		if err := g.script(s, depth+1); err != nil || g.reason != "" {
 			return err
 		}
 	}

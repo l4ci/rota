@@ -283,6 +283,11 @@ func TestGuardDenies(t *testing.T) {
 		"rota --repo web worker done dana --attempt x --proof 'git push origin main'",
 		"rota statusline dump --then 'git push origin main'",
 		"rota statusline dump --then='git push origin main'",
+		// #4725: an executed value is judged where -C or env -C starts it.
+		"rota -C " + gOther + " statusline dump --then 'git reset --hard'",
+		"rota statusline dump --cwd=" + gOther + " --then 'git reset --hard'",
+		"env -C " + gOther + " rota statusline dump --then 'git reset --hard'",
+		"rota -C $DIR statusline dump --then 'git reset --hard'",
 		// #4725: words after -- are still a command.
 		"rota proof record 12 -- git push origin main",
 		"rota test lock -- sh -c 'git push origin main'",
