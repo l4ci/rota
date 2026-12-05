@@ -407,6 +407,7 @@ exit: 5 when the QA directory or a QA file exists but cannot be read (the messag
 old: hv-qa-index    (stdout status word)
 shim: same transform as `rota block`.
 note: the generated block text names `rota qa query <target>` (it names `.hv/bin/hv-qa-query` today).
+note: lists the files `rota qa query` can name, sorted by name; a file with no usable name (`.md`) is skipped, and with no file left the placeholder line is written.
 note: directory and file read errors fail with the path before writing the instructions file; a missing directory still gives the empty index.
 
 ### rota migrate external-knowledge
