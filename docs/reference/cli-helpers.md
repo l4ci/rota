@@ -541,7 +541,7 @@ Verdicts are `PASS`, `CONCERNS` or `FAIL` (`qa` also takes `INFRA-FAIL`). They l
 
 `rota verdict add --help` prints the complete `--body-file` schema and a copyable JSON example. Save only the bare JSON object to the body file, without Markdown fences. Optional line numbers must be positive integers; omit them when unknown. The body verdict, when present, must match `--verdict`.
 
-The submitted verdict is preserved even when findings are present. A `review-quality` record also stores the worse of its verdict and the latest `review-spec` verdict at the same commit as `combined`. When that changes the displayed verdict, text output explains the combination; JSON output includes `combinedWhy` alongside `verdict` and `combined`.
+The submitted verdict is preserved even when findings are present. A `review-spec` or `review-quality` record also stores the worse of its verdict and the latest verdict of the other of the two at the same commit as `combined`, so recording order does not matter. When that changes the displayed verdict, text output explains the combination; JSON output includes `combinedWhy` alongside `verdict` and `combined`.
 
 A reviewer block (`review-spec`, `review-quality`, a lens, `second-opinion`) that does not parse, or names another verdict than `--verdict`, exits 2 naming the field; resend the error to the same reviewer session once. The verb counts rejected blocks per branch and kind in `.rota/review/reask.json`, and a second one exits 4 (record nothing, tell the orchestrator); the refusal resets the count for the next dispatched reviewer. `qa`, `behaviour` and `review-cross` are never counted and stay at exit 2.
 

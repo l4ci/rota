@@ -318,7 +318,11 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 			text = r.Combined
 		}
 		if r.Combined != "" && r.Combined != r.Verdict {
-			why := fmt.Sprintf("recorded %s %s; combined with review-spec %s at the same commit: worse verdict wins", r.Kind, r.Verdict, r.Combined)
+			other := verdict.ReviewSpec
+			if r.Kind == verdict.ReviewSpec {
+				other = verdict.ReviewQuality
+			}
+			why := fmt.Sprintf("recorded %s %s; combined with %s %s at the same commit: worse verdict wins", r.Kind, r.Verdict, other, r.Combined)
 			d.Set("combinedWhy", why)
 			text += " (" + why + ")"
 		}
