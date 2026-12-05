@@ -16,6 +16,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent.parent / "scripts"))
+from fmlite import load_front_matter  # noqa: E402
+
 SKILLS = HERE.parent.parent / "skills"
 TRIGGER_SYS = (
     "You route user requests to skills. Below is the list of installed skills with their "
@@ -36,12 +39,11 @@ SCENARIO_SYS = (
 
 
 def descriptions():
+    """{skill dir: description on one line}. FmError (file:line) propagates."""
     out = {}
     for d in sorted(SKILLS.glob("rota-*")):
-        text = (d / "SKILL.md").read_text()
-        m = re.search(r"^description:\s*(>-?\s*\n(?:[ \t]+.*\n)+|.*)", text, re.M)
-        raw = m.group(1).strip()
-        out[d.name] = " ".join(raw.lstrip(">-").split()).strip("\"'")
+        fm = load_front_matter(d / "SKILL.md")[0]
+        out[d.name] = " ".join(fm["description"].split())
     return out
 
 
