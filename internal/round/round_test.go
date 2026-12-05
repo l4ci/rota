@@ -17,6 +17,7 @@ import (
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -59,7 +60,8 @@ func slot(root, name, branch string, mod func(*jsonx.Object)) *worker.Slot {
 }
 
 func env(agents []host.Agent, forge Forge) Env {
-	e := Env{Git: git.Exec, Base: "main", Forge: forge, HostName: "herdr", Worker: wk(worker.Env{Config: worker.NoConfig})}
+	e := Env{Git: git.Exec, Base: "main", Forge: forge, HostName: "herdr", Worker: wk(worker.Env{Config: worker.NoConfig}),
+		ClosedLabels: labels.ClosedDrop(nil)}
 	if agents != nil {
 		e.Snapshot = func(context.Context) ([]host.Agent, error) { return agents, nil }
 	}

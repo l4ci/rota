@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -230,15 +231,39 @@ func TestIssuesClaimLabelFailureWarns(t *testing.T) {
 	}
 }
 
-func TestIssuesCompleteDropsClaimLabel(t *testing.T) {
-	for _, reason := range []string{"done", "dropped", "handed-off"} {
-		t.Run(reason, func(t *testing.T) {
-			b, tr := newIssues(t, `{}`, open(1, "in-progress", "claimed:dana@main", "claimed:ben@mac", "keep"))
-			if changed, err := b.Complete("1", CompleteInput{Reason: reason, NoProof: true, Commit: "abc"}); err != nil || !changed {
-				t.Fatalf("complete: changed=%v err=%v", changed, err)
+// Both close paths, item completion and the cleanup the merge gate and
+// reconcile run on a closed issue, drop one set.
+func TestCloseDropsOneLabelSet(t *testing.T) {
+	for _, tc := range []struct {
+		name, cfg string
+		workflow  []string
+	}{
+		{"default names", `{}`, []string{"in-progress", "needs-review", "changes-requested", "blocked", "needs-human"}},
+		{"configured names", `{"issues":{"labels":{"inProgress":"wip","needsReview":"rv","changesRequested":"redo","blocked":"stuck","needsHuman":"human"}}}`,
+			[]string{"wip", "rv", "redo", "stuck", "human"}},
+	} {
+		held := append(slices.Clone(tc.workflow), "claimed:dana@main", "claimed:ben@mac", "released", "keep")
+		want := []string{"released", "keep"}
+		for _, reason := range []string{"done", "dropped", "handed-off"} {
+			t.Run(tc.name+"/complete "+reason, func(t *testing.T) {
+				b, tr := newIssues(t, tc.cfg, open(1, slices.Clone(held)...))
+				if changed, err := b.Complete("1", CompleteInput{Reason: reason, NoProof: true, Commit: "abc"}); err != nil || !changed {
+					t.Fatalf("complete: changed=%v err=%v", changed, err)
+				}
+				if got := tr.Issues[0]; got.State != "closed" || !slices.Equal(got.Labels, want) {
+					t.Fatalf("after complete: state=%s labels=%v want closed %v", got.State, got.Labels, want)
+				}
+			})
+		}
+		t.Run(tc.name+"/cleanup of a closed issue", func(t *testing.T) {
+			is := open(1, slices.Clone(held)...)
+			is.State = "closed"
+			b, tr := newIssues(t, tc.cfg, is)
+			if _, err := CleanupClosedIssueLabels(context.Background(), tr, tracker.NumKey(1), config.ClosedIssueLabels(b.Cfg)); err != nil {
+				t.Fatal(err)
 			}
-			if got := tr.Issues[0]; got.State != "closed" || !slices.Equal(got.Labels, []string{"keep"}) {
-				t.Fatalf("after complete: state=%s labels=%v want closed [keep]", got.State, got.Labels)
+			if got := tr.Issues[0].Labels; !slices.Equal(got, want) {
+				t.Fatalf("after cleanup: labels=%v want %v", got, want)
 			}
 		})
 	}

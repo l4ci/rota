@@ -183,7 +183,7 @@ formatting.
 
 ### Claim lock and state labels
 
-`rota item claim <ref> --as <claim-id>` takes an item: claim comment, `in-progress` label, assignee. The earliest unreleased claim wins; a loser gets exit 4 and picks another item. State labels are one of `in-progress`, `needs-review`, `changes-requested` at a time, cleared on close.
+`rota item claim <ref> --as <claim-id>` takes an item: claim comment, `in-progress` label, assignee. The earliest unreleased claim wins; a loser gets exit 4 and picks another item. State labels are one of `in-progress`, `needs-review`, `changes-requested` at a time. Closing an issue, by `item complete` or the merge gate, clears these, `blocked`, `needs-human` and every `claimed:` label.
 
 ### Review and close
 
