@@ -262,7 +262,8 @@ func reviewBrief(c *Ctx, args []string) (Result, error) {
 	p("")
 	for _, path := range info.Files {
 		// A failing per-file diff printed as empty, as subprocess.run(check=False) did.
-		res, err := c.deps().Repo(t.Dir).Run(ctx, "diff", t.diffSpan(t.Head), "--", path)
+		// path is repository-relative, and t.Dir may be a subdirectory.
+		res, err := c.deps().Repo(t.Dir).Run(ctx, "diff", "--no-relative", t.diffSpan(t.Head), "--", ":(top,literal)"+path)
 		if err != nil {
 			return Result{}, gitErr(err)
 		}
@@ -330,20 +331,25 @@ type scaffoldFinding struct {
 	Text string
 }
 
-// scaffoldScan walks a unified diff and returns added lines that match.
+// scaffoldScan walks a unified diff with a/ and b/ prefixes and returns added
+// lines that match.
 func scaffoldScan(diff string) []scaffoldFinding {
 	out := []scaffoldFinding{}
 	file, newLine := "None", 0 // the old helper printed Python's None before any "+++ b/"
+	inHunk := false            // "+++" and "---" are file headers only outside a hunk
 	for _, line := range strings.Split(diff, "\n") {
-		switch {
-		case strings.HasPrefix(line, "+++ b/"):
-			file, newLine = line[6:], 0
-			continue
-		case strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---"):
-			continue
-		}
 		if m := scaffoldHunkRe.FindStringSubmatch(line); m != nil {
 			newLine, _ = strconv.Atoi(m[1])
+			inHunk = true
+			continue
+		}
+		if strings.HasPrefix(line, "diff ") {
+			inHunk = false
+		}
+		if !inHunk {
+			if name, ok := scaffoldHeaderPath(line); ok {
+				file, newLine = name, 0
+			}
 			continue
 		}
 		switch {
@@ -357,6 +363,21 @@ func scaffoldScan(diff string) []scaffoldFinding {
 		}
 	}
 	return out
+}
+
+// scaffoldHeaderPath is the file a "+++ " header names. git C-quotes unusual
+// names (Go unquotes the same escapes) and ends a name holding a space with a
+// tab. "+++ /dev/null" names no file.
+func scaffoldHeaderPath(line string) (string, bool) {
+	name, ok := strings.CutPrefix(line, "+++ ")
+	if !ok {
+		return "", false
+	}
+	name = strings.TrimSuffix(name, "\t")
+	if unquoted, err := strconv.Unquote(name); err == nil && strings.HasPrefix(name, `"`) {
+		name = unquoted
+	}
+	return strings.CutPrefix(name, "b/")
 }
 
 func reviewScaffolding(fs *flag.FlagSet) RunFunc {
@@ -377,7 +398,8 @@ func reviewScaffolding(fs *flag.FlagSet) RunFunc {
 		if !found {
 			return Result{}, Resolution("%s: no such branch", t.Base)
 		}
-		diff, err := reviewGit(c.Context(), c.deps(), t.Dir, "diff", t.diffSpan(t.Head))
+		// Explicit prefixes: diff.noprefix and diff.mnemonicPrefix change the headers.
+		diff, err := reviewGit(c.Context(), c.deps(), t.Dir, "diff", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/", t.diffSpan(t.Head))
 		if err != nil {
 			return Result{}, err
 		}
@@ -387,7 +409,7 @@ func reviewScaffolding(fs *flag.FlagSet) RunFunc {
 		// Data drops the CR of a CRLF line (the shim's line splitting did); text keeps it, as the old helper did.
 		for _, f := range scaffoldScan(diff) {
 			findings = append(findings, jsonx.Obj("file", f.File, "line", f.Line, "text", strings.TrimSuffix(f.Text, "\r")))
-			lines = append(lines, fmt.Sprintf("%s:%d:%s", f.File, f.Line, f.Text))
+			lines = append(lines, fmt.Sprintf("%s:%d:%s", git.DisplayPath(f.File), f.Line, f.Text))
 		}
 		return Result{Data: jsonx.Obj("findings", findings), Text: strings.Join(lines, "\n")}, nil
 	}

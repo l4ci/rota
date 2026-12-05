@@ -78,7 +78,8 @@ func RemoteBase(ctx context.Context, run Runner, dir, base string) string {
 // ChangedPaths lists the paths `git diff --name-only <span>` reports (the new
 // name of a rename), as listPaths reads them.
 func ChangedPaths(ctx context.Context, run Runner, dir, span string) ([]string, error) {
-	return listPaths(run.In(ctx, dir), "--end-of-options", span)
+	// --no-relative: under diff.relative a subdirectory would list only its own files.
+	return listPaths(run.In(ctx, dir), "--no-relative", "--end-of-options", span)
 }
 
 // DiffFiles lists every path `git diff <span>` touches, both names of a

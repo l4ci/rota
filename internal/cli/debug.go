@@ -174,9 +174,14 @@ func openCounter(c *Ctx) (*debugctr.Counter, error) {
 	return ctr, err
 }
 
-// itemFailedFixes is the count that halts bug.
-func itemFailedFixes(root, bug string) int {
-	return verdict.FailedFixes(verdict.Load(root).Items[bug])
+// itemFailedFixes is the count that halts bug. It decides, so a store it cannot
+// read is a refusal, never a count of zero.
+func itemFailedFixes(root, bug string) (int, error) {
+	s, err := verdict.LoadStrict(root)
+	if err != nil {
+		return 0, err
+	}
+	return verdict.FailedFixes(s.Items[bug]), nil
 }
 
 // ironLaw refuses (exit 4) when bug has 3 or more failed fixes since its
@@ -187,7 +192,10 @@ func ironLaw(c *Ctx, bug string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	failed := itemFailedFixes(root, bug)
+	failed, err := itemFailedFixes(root, bug)
+	if err != nil {
+		return Result{}, err
+	}
 	if failed < verdict.IronLaw {
 		return Result{}, nil
 	}
