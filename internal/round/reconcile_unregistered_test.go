@@ -5,6 +5,7 @@ import (
 	"github.com/l4ci/rota/internal/gittest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -180,5 +181,30 @@ func TestReconcileRefusesACorruptRegistry(t *testing.T) {
 	}
 	if got := unregistered(out.Drift); len(got) != 0 {
 		t.Errorf("no unregistered findings off a corrupt registry: %+v", got)
+	}
+}
+
+// round.adoptPattern is read as pathglob.Valid describes it: a trailing / and
+// a ** segment span directories, a single * does not cross /.
+func TestReconcileUnregisteredPatternSpansDirectories(t *testing.T) {
+	root, e, _ := unregFixture(t, "codex/612-thing", "codex/a/613-other", "other/9-nope")
+	for pattern, want := range map[string][]string{
+		"codex/*":  {"codex/612-thing"},
+		"codex/":   {"codex/612-thing", "codex/a/613-other"},
+		"codex/**": {"codex/612-thing", "codex/a/613-other"},
+	} {
+		e.Round.AdoptPattern = pattern
+		out, err := e.Reconcile(bg, root, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, f := range unregistered(out.Drift) {
+			got = append(got, f.branch)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("pattern %q: got %v, want %v", pattern, got, want)
+		}
 	}
 }
