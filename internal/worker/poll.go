@@ -503,9 +503,40 @@ func alwaysNews(state string) bool {
 	return state == StateNeedsPermission || state == StateDead
 }
 
+// paneMoved: a busy read of the pane itself, not a done held back by the relay
+// echo gate. It answers the event the row was read against.
+func paneMoved(r PollRow) bool {
+	return r.State == StateBusy && r.Evidence != relayEchoEvidence
+}
+
+// rearm applies one row to what the slot remembers of the arrival `round wait`
+// returned. A row different from `seen` drops it: the slot moved on, so its
+// next arrival is news again. A returned done outlives a busy read (#3324): a
+// parked slot's pane redraws or reads differently between captures. A new done
+// is still news through its key (a relay, an event, another PR) and through
+// dispatch and `worker done`, which clear seen themselves.
+func rearm(s *Slot, r PollRow, t pollTarget) {
+	done := seenKey(StateDone, "")
+	// A pane that moved after the worker's event answers it: the question was
+	// relayed or typed to, the work resumed. Only the event this row was read
+	// against goes, under the same session, never a newer one.
+	if cur := s.Event(); paneMoved(r) && t.ev != nil && cur != nil && cur.Seq == t.ev.Seq && s.PaneHandle() == t.handle {
+		s.ClearEvent()
+		// A returned done keyed by this event is still the same arrival once
+		// the pane reads it without the event.
+		if k, ok := strings.CutPrefix(s.Seen(), done); ok {
+			if base, _, found := strings.Cut(k, "\t#"); found {
+				s.SetSeen(done + base)
+			}
+		}
+	}
+	if s.Seen() != rowKey(t, r) && !(r.State == StateBusy && strings.HasPrefix(s.Seen(), done)) {
+		s.ClearSeen()
+	}
+}
+
 // recordRow writes one classified row into its slot, the way every writer of
-// a pane's state does (Poll, Wait). A row different from `seen` drops it: the
-// slot moved on, so its next arrival is news again.
+// a pane's state does (Poll, Wait).
 func recordRow(s *Slot, r PollRow, t pollTarget, now time.Time, queued Registry) (skipped bool, err error) {
 	// A relay sent while the captures were in flight reopens the same session.
 	// Neither this row nor its echo observation can answer that newer relay.
@@ -531,7 +562,6 @@ func recordRow(s *Slot, r PollRow, t pollTarget, now time.Time, queued Registry)
 			at = t.ev.TS
 		}
 	}
-	key := rowKey(t, r)
 	prev := s.State()
 	wasPromoted := s.DonePromoted()
 	if t.evSeq > 0 {
@@ -546,9 +576,7 @@ func recordRow(s *Slot, r PollRow, t pollTarget, now time.Time, queued Registry)
 	if r.State == StateDone {
 		s.SetAwaitingDone(false) // the receiver of a transfer reported for itself
 	}
-	if s.Seen() != key {
-		s.ClearSeen()
-	}
+	rearm(s, r, t)
 	// A promoted done stays marked until a real one answers it, so the next
 	// poll's real ROTA-DONE (prev already done, no relay pending) still counts.
 	s.SetDonePromoted(r.State == StateDone && (t.promoted || wasPromoted && r.Evidence == relayEchoEvidence))
@@ -569,12 +597,6 @@ func recordRow(s *Slot, r PollRow, t pollTarget, now time.Time, queued Registry)
 	}
 	if r.State == StateUnverifiable {
 		s.SetReason(r.Evidence)
-	}
-	// A pane that moved after the worker's event answers it: the question was
-	// relayed or typed to, the work resumed. Only the event this row was read
-	// against goes (the seq check above), never a newer one.
-	if r.State == StateBusy && t.ev != nil {
-		s.ClearEvent()
 	}
 	// Only a URL-shaped ROTA-DONE argument becomes slot.pr. The contract
 	// allows a bare branch name there, and handing a branch to `gh pr
