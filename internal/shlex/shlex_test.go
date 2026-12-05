@@ -84,3 +84,30 @@ func TestScannerWord(t *testing.T) {
 		}
 	}
 }
+
+func TestSubstitutionHeredoc(t *testing.T) {
+	for _, tc := range []struct{ in, body, rest string }{
+		{"$(cat <<EOF\n' \" ) (\nEOF\n) z", "cat <<EOF\n' \" ) (\nEOF\n", " z"},
+		{"$(cat << 'E F'\n)\nE F\n)z", "cat << 'E F'\n)\nE F\n", "z"},
+		{"$(cat <<-EOF\n\t)\n\tEOF\n)z", "cat <<-EOF\n\t)\n\tEOF\n", "z"},
+		{"$(cat <<EOF\n'\nEOF) z", "cat <<EOF\n'\nEOF", " z"},
+		{"$(a \"$(cat <<EOF\n\"\nEOF\n)\") z", "a \"$(cat <<EOF\n\"\nEOF\n)\"", " z"},
+		{"$(echo $(($(cat <<EOF\n)\nEOF\n)))) z", "echo $(($(cat <<EOF\n)\nEOF\n)))", " z"},
+		// No delimiter line, a here-string, a shift and a comment are not bodies.
+		{"$(cat <<EOF) z", "cat <<EOF", " z"},
+		{"$(cat <<EOF\n) z", "cat <<EOF\n", " z"},
+		{"$(cat <<<x\n) x\n", "cat <<<x\n", " x\n"},
+		{"$(echo $((1<<2))\n) 2\n", "echo $((1<<2))\n", " 2\n"},
+		{"$(echo # <<A\n) A\n", "echo # <<A\n", " A\n"},
+		{"$(echo '<<A'\n) A\n", "echo '<<A'\n", " A\n"},
+	} {
+		sc := &Scanner{S: tc.in}
+		if err := sc.Substitution(); err != nil {
+			t.Errorf("%q: %v", tc.in, err)
+			continue
+		}
+		if len(sc.Nested) != 1 || sc.Nested[0] != tc.body || sc.S[sc.I:] != tc.rest {
+			t.Errorf("%q: nested %q rest %q, want %q %q", tc.in, sc.Nested, sc.S[sc.I:], tc.body, tc.rest)
+		}
+	}
+}

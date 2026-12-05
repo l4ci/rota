@@ -166,41 +166,13 @@ func (sc *Scanner) collectInner(text string) error {
 // Substitution consumes `$(...)` at the cursor and records its body; `$((...))`
 // arithmetic is consumed and only the substitutions inside it are recorded,
 // unless the arithmetic opener closes before the final `))`. Parentheses
-// inside quotes do not count.
+// inside quotes and here-document bodies do not count.
 func (sc *Scanner) Substitution() error {
 	arith := sc.Peek(2) == '('
 	start := sc.I + 2
-	depth, j := 1, start
-	arithOpenClose := -1
-	for j < len(sc.S) && depth > 0 {
-		switch sc.S[j] {
-		case '\\':
-			j++
-		case '\'':
-			if end := strings.IndexByte(sc.S[j+1:], '\''); end >= 0 {
-				j += end + 1
-			}
-		case '"':
-			for j++; j < len(sc.S) && sc.S[j] != '"'; j++ {
-				if sc.S[j] == '\\' {
-					j++
-				}
-			}
-		case '(':
-			depth++
-		case ')':
-			if arith && depth == 2 && arithOpenClose == -1 {
-				// This closes the parenthesis immediately after `$(`. Bash
-				// treats the body as command substitution if it closes before
-				// the final two closing parentheses.
-				arithOpenClose = j
-			}
-			depth--
-		}
-		j++
-	}
-	if depth > 0 {
-		return ErrUnbalanced
+	j, arithOpenClose, err := sc.substitutionEnd(sc.I)
+	if err != nil {
+		return err
 	}
 	if arith {
 		body := sc.S[start : j-1]
@@ -216,4 +188,104 @@ func (sc *Scanner) Substitution() error {
 	}
 	sc.I = j
 	return nil
+}
+
+// substitutionEnd finds where the `$(` at index at ends: end is the index just
+// past its closing parenthesis. For `$((`, arithOpenClose is the index of the
+// parenthesis that closes the one right after `$(`: bash treats the body as
+// command substitution if it closes before the final two.
+func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) {
+	arith := at+2 < len(sc.S) && sc.S[at+2] == '('
+	j := at + 2
+	depth := 1
+	arithOpenClose = -1
+	arithDepth := 0 // depth outside the innermost open ((...)), 0 when in none
+	comment := false
+	var pending []Heredoc
+	for j < len(sc.S) && depth > 0 {
+		switch sc.S[j] {
+		case '\\':
+			j++
+		case '\'':
+			if end := strings.IndexByte(sc.S[j+1:], '\''); end >= 0 {
+				j += end + 1
+			}
+		case '"':
+			for j++; j < len(sc.S) && sc.S[j] != '"'; j++ {
+				if sc.S[j] == '\\' {
+					j++
+				} else if strings.HasPrefix(sc.S[j:], "$(") {
+					// Its quotes and here-documents are its own.
+					inner, _, err := sc.substitutionEnd(j)
+					if err != nil {
+						return 0, 0, err
+					}
+					j = inner - 1
+				}
+			}
+		case '$':
+			if !comment && j+1 < len(sc.S) && sc.S[j+1] == '(' {
+				// A nested substitution is scanned on its own, also inside $((...)).
+				inner, _, err := sc.substitutionEnd(j)
+				if err != nil {
+					return 0, 0, err
+				}
+				j = inner
+				continue
+			}
+		case '#':
+			comment = comment || strings.IndexByte(" \t\n;|&(", sc.S[j-1]) >= 0
+		case '\n':
+			comment = false
+			if len(pending) > 0 {
+				j = sc.skipBodies(j+1, pending)
+				pending = nil
+				continue
+			}
+		case '<':
+			if strings.HasPrefix(sc.S[j:], "<<<") {
+				j += 2
+			} else if strings.HasPrefix(sc.S[j:], "<<") && !comment && !arith && arithDepth == 0 {
+				hd := &Scanner{S: sc.S, I: j}
+				if h, err := hd.HeredocHeader(); err == nil && hd.I > j+2 {
+					pending = append(pending, h)
+					j = hd.I
+					continue
+				}
+				j++
+			}
+		case '(':
+			if arithDepth == 0 && j+1 < len(sc.S) && sc.S[j+1] == '(' {
+				arithDepth = depth
+			}
+			depth++
+		case ')':
+			if arith && depth == 2 && arithOpenClose == -1 {
+				arithOpenClose = j
+			}
+			depth--
+			if depth == arithDepth {
+				arithDepth = 0
+			}
+		}
+		j++
+	}
+	if depth > 0 {
+		return 0, 0, ErrUnbalanced
+	}
+	return j, arithOpenClose, nil
+}
+
+// skipBodies returns the index after the bodies of pending that start at at. A
+// body with no delimiter line is not skipped: its text is scanned as before, so
+// a `<<` that was no here-document cannot swallow the closing parenthesis.
+func (sc *Scanner) skipBodies(at int, pending []Heredoc) int {
+	b := &Scanner{S: sc.S, I: at}
+	for _, h := range pending {
+		from := b.I
+		if _, found := b.HeredocBody(h, true); !found {
+			return from
+		}
+	}
+	return b.I
 }
