@@ -711,8 +711,9 @@ it, and its digest appears only for a landing freeze or something waiting on you
 which every worker tab has and the orchestrator and your own sessions do not, and does nothing without
 it. For a worker it refuses (exit 2, one-line reason) the commands the worker contract forbids:
 
-- `gh pr merge`, and `gh api` with a write method (`-X PUT`, `--method`, or a `-f`/`-F` body) on a
-  path ending in `/merge`
+- `gh pr merge` and `glab mr merge` (or `accept`), and `gh api` or `glab api` with a write method
+  (`-X PUT`, `--method`, or a `-f`/`-F`/`--form`/`--input` body) on a path ending in `/merge`. The same
+  holds for `rota tracker call`, whose arguments are read as `gh` and `glab` arguments
 - a push to the base branch (`main`, `master`, or the project's configured base, which the hook
   resolves for the calling directory), plain or forced, including `HEAD:main` and a bare
   `git push origin main`. When the base cannot be resolved, only `main` and `master` are guarded.
@@ -725,13 +726,13 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
 - `git reset --hard` outside the slot's own worktree
 - `git branch -D` and `-d -f`, and `git branch -f`, `--force`, `-m`, `-M`, `-C` or `-c -f` on a base branch or any
   branch but the worker's own (`git branch -f <own-branch> <sha>` is fine)
-- `gh api graphql` (also `/graphql` or `https://api.github.com/graphql`) with a `mergePullRequest` or `enablePullRequestAutoMerge` mutation; other queries pass. A query the guard cannot read (`-f query=@file`, `--input`, or a value from a variable or substitution) is refused
+- `gh api graphql` (also `/graphql` or `https://api.github.com/graphql`) with a `mergePullRequest` or `enablePullRequestAutoMerge` mutation, and `glab api graphql` with `mergeRequestAccept`; other queries pass. A query the guard cannot read (`-f query=@file`, `--input`, or a value from a variable or substitution) is refused
 - `git clean -f`
 - `git add -A`, `--all` and `.`
 
 It parses the command line, so `git -C <dir> push -f`, `/usr/bin/git`, `sudo`, `env`, `timeout`, `xargs`,
 `bash -c '…'`, `$(…)` and `a && b` chains are all seen; text inside an argument or a commit message is not.
-When the line mentions `git` or `gh` and the guard cannot parse it, or cannot read the branch or worktree
+When the line mentions `git`, `gh`, `glab` or `tracker call` and the guard cannot parse it, or cannot read the branch or worktree
 it needs, it refuses and asks for the plain command. The same holds for a shell that reads its script from
 stdin (`bash <<<'…'`, `bash -`, `bash /dev/stdin`, `bash /dev/fd/3`, `source /dev/stdin`, a heredoc, `echo '…' | sh`; `sh -c` and `sh script.sh` are fine) and for a push
 refspec that is not a literal (`git push origin $B`, a substitution, `~`, or a glob such as `refs/heads/*`). `busybox` and `toybox` are read as the applet they run (`busybox sh -c '…'` is a shell). It also follows a changed directory or git dir:
@@ -743,17 +744,17 @@ not read the untracked `.claude/settings.local.json`. `install` warns when the g
 `rota doctor` fails its `guard-hook` check.
 
 It does not keep a list of wrapper programs. For a program it does not know (`flock`, `watch`, `su -c`,
-`chroot`, `script -c`, `python -c '…os.system("git …")'`), a later `git` or `gh` word counts as a command and an
-argument with spaces that mentions `git` or `gh` is parsed as a script. Programs that only print or search their
+`chroot`, `script -c`, `python -c '…os.system("git …")'`), a later `git`, `gh`, `glab` or `rota tracker call` counts
+as a command and an argument with spaces that mentions one of them is parsed as a script. Programs that only print or search their
 arguments (`echo`, `printf`, `grep`, `cat`, …) are skipped, except `rg --pre <cmd>`, which runs `<cmd>` and is
 checked like a wrapper. Only the bare `rota` command has prose flags (not `./rota`, and not anything after
 a `--`, which runs another program). The value of one (`--title`, `--body`, `--summary`, `--reason`, `--gist`, `--message`, `--note`, `--text`,
 `--question`, `--blocked`, `--description`, as `--flag value` or `--flag=value`) is text, so mentioning
 `git push origin main` there is fine.
-Other prose is still refused when it sits in an argument with spaces and mentions `git` or `gh`
+Other prose is still refused when it sits in an argument with spaces, mentions one of these and reads as a refused command
 (a flag outside that list, another unknown program): pass long text with `--body-file` or rephrase it.
 `eval "$(…)"` and `bash -c "$(…)"` build their script at
-run time, so a line with a substitution that mentions `git` or `gh` is refused.
+run time, so a line with a substitution that mentions `git`, `gh`, `glab` or `tracker call` is refused.
 
 Limits: this is a guardrail against a mistaken agent, not a security boundary. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces

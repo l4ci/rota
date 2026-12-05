@@ -29,7 +29,8 @@ type GuardEnv struct {
 
 const maxGuardDepth = 8
 
-var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh)([^A-Za-z0-9_-]|$)`)
+// mentionsGit matches a line that names git, a forge CLI or `rota tracker call`.
+var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh|glab|tracker\s+call)([^A-Za-z0-9_-]|$)`)
 
 // Guard returns "" when a worker may run the Bash command line, else the one-line
 // reason it may not (#702). It is a guardrail against a mistaken agent, not a
@@ -42,7 +43,7 @@ var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh)([^A-Za-z0-9_-]|
 // in the slot's worktree. That false deny is the safe direction, and the parser
 // flattens groups, so scoping them is not worth a second parser.
 //
-// It fails closed only when the line mentions git or gh and cannot be parsed or
+// It fails closed only when the line matches mentionsGit and cannot be parsed or
 // the repo state it needs cannot be read; any other parse failure passes.
 func Guard(command string, env GuardEnv) string {
 	g := &guard{env: env, cwd: env.Cwd, line: command}
@@ -232,7 +233,9 @@ func (g *guard) command(words []string, depth int, sc scope) error {
 	case prog == "git":
 		return g.git(rest, sc)
 	case prog == "gh":
-		return g.gh(rest)
+		return g.forge(ghCLI, rest)
+	case prog == "glab":
+		return g.forge(glabCLI, rest)
 	}
 	if w, ok := wrappers[prog]; ok {
 		return g.command(g.skipWrapped(rest, w.withArg, w.pos, w.chdir, &sc), depth+1, sc)
@@ -280,8 +283,9 @@ func (g *guard) rgPre(args []string, depth int, sc scope) error {
 // opaque handles a program the guard does not know. Any program can run its
 // arguments as a command (flock, watch, su -c, chroot, script -c, python -c
 // os.system), and a list of those would never be complete (#3626). So it reads
-// the arguments instead: a git or gh word is a command from there on, and an
-// argument with spaces that mentions git or gh is parsed as a script.
+// the arguments instead: a git, gh, glab or `rota tracker call` word is a
+// command from there on, and an argument with spaces that matches mentionsGit
+// is parsed as a script. `rota tracker call` itself is read as the forge CLI.
 func (g *guard) opaque(words []string, depth int, sc scope) error {
 	prog := filepath.Base(words[0])
 	if prog == "rg" {
@@ -290,6 +294,11 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 	}
 	if dataPrograms[prog] {
 		return nil
+	}
+	if prog == "rota" {
+		if args, ok := trackerCallArgs(words[1:]); ok {
+			return g.trackerCall(args)
+		}
 	}
 	// The prose exemption covers rota's own flag values only: the bare `rota`
 	// command (not `./rota`, which may be any binary) and not after `--`, where
@@ -314,9 +323,15 @@ func (g *guard) opaque(words []string, depth int, sc scope) error {
 			}
 		}
 		if i > 0 {
-			if b := filepath.Base(w); b == "git" || b == "gh" {
+			switch filepath.Base(w) {
+			case "git", "gh", "glab":
 				if err := g.command(words[i:], depth+1, sc); err != nil {
 					return err
+				}
+			case "rota":
+				// Not g.command: opaque would scan the rest once per rota word.
+				if args, ok := trackerCallArgs(words[i+1:]); ok {
+					return g.trackerCall(args)
 				}
 			}
 		}
