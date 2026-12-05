@@ -220,7 +220,7 @@ func TestKeepaliveRunsTheLimitsLoopUnlessTold(t *testing.T) {
 			t.Errorf("--no-limits=%v: the record must be gone after the run", noLimits)
 		}
 	}
-	dir := kaProject(t, `{"git":{"baseBranch":"feat/x"},"limits":{"mode":"wait"}}`)
+	dir := kaProject(t, `{"git":{"baseBranch":"feat/x"},"limits":{"resumePrompt":""}}`)
 	if code, _, _ := rotaIn(t, dir, "keepalive", "run", "--", "true"); code != 70 {
 		t.Errorf("a bad limits key must exit 70, got %d", code)
 	}

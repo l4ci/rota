@@ -311,8 +311,9 @@ func (e Env) sendSigned(ctx context.Context, t *dispatchTarget, slot, payload st
 }
 
 // sendFailure maps a failed send onto dispatch's exits. A queued send and a
-// clean one are not failures: it returns res, nil for both.
-func sendFailure(h host.Host, slot string, res DispatchResult, sendErr error) (DispatchResult, error) {
+// clean one are not failures: it returns res, nil for both. changed says the
+// dispatch had already altered the slot before the send.
+func sendFailure(h host.Host, slot string, res DispatchResult, changed bool, sendErr error) (DispatchResult, error) {
 	if receipts(h) {
 		res.Delivery = coreOutcome(sendErr)
 		if errors.Is(sendErr, host.ErrSubmitted) {
@@ -332,7 +333,7 @@ func sendFailure(h host.Host, slot string, res DispatchResult, sendErr error) (D
 		if errors.As(sendErr, &de) {
 			first = " (" + de.First + ")"
 		}
-		return res, &exitcode.Error{Exit: exitcode.ExitUnavailable, Data: BlockData{BlockedBy: blockedby.Dialog},
+		return res, &exitcode.Error{Exit: exitcode.ExitUnavailable, Data: BlockData{BlockedBy: blockedby.Dialog, Changed: changed},
 			Message: fmt.Sprintf("slot '%s' has a dialog open%s and refused input — inspect it before resending", slot, first)}
 	case errors.Is(sendErr, host.ErrDraftOnPrompt):
 		return res, fail(exitcode.ExitUnavailable, fmt.Sprintf("slot '%s' has a human draft on its prompt line and nothing was sent — resend once it is submitted or cleared", slot))
@@ -537,7 +538,7 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 			}
 		})
 	}
-	return sendFailure(h, o.Slot, res, sendErr)
+	return sendFailure(h, o.Slot, res, true, sendErr)
 }
 
 // bootingStatus is a native host state a just-spawned session reports while
@@ -711,7 +712,7 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 			return res, err
 		}
 	}
-	return sendFailure(h, o.Slot, res, sendErr)
+	return sendFailure(h, o.Slot, res, true, sendErr)
 }
 
 // intOr0 is *n, 0 when unset.

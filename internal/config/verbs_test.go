@@ -555,6 +555,24 @@ func TestSetScopeOverlapRefusesNonChoices(t *testing.T) {
 	}
 }
 
+func TestSetLimitsModeRefusesNonChoices(t *testing.T) {
+	body := `{"limits":{"mode":"sleep"}}`
+	root := project(t, body, "")
+	for _, bad := range []string{"bogus", "", "7"} {
+		if _, err := Set(root, "limits.mode", bad); !errors.Is(err, ErrBadValue) {
+			t.Errorf("%q: err = %v, want ErrBadValue", bad, err)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(root, ".rota", "config.json")); err != nil || string(b) != body {
+		t.Errorf("a refused set must write nothing: %q %v", b, err)
+	}
+	for _, good := range []string{"switch", "sleep"} {
+		if _, err := Set(root, "limits.mode", good); err != nil {
+			t.Errorf("%q: %v", good, err)
+		}
+	}
+}
+
 // An account dir that is neither absolute nor ~-prefixed would resolve against
 // whatever directory the launch runs in, so config check fails on it (#1777).
 func TestRetiredRejectsRelativeAccountDirs(t *testing.T) {

@@ -404,11 +404,6 @@ func TestDispatchTaskSendFailureExits(t *testing.T) {
 		if exitOf(err) != tc.exit || !strings.Contains(err.Error(), tc.msg) {
 			t.Errorf("%v: err = %v", tc.err, err)
 		}
-		if errors.Is(tc.err, host.ErrDialogOpen) {
-			if d, ok := exitcode.DataOf[BlockData](err); !ok || d.BlockedBy != "dialog" {
-				t.Errorf("%v: data = %+v, %v; want blockedBy dialog", tc.err, d, ok)
-			}
-		}
 	}
 }
 

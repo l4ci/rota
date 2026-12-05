@@ -219,6 +219,7 @@ type cliHost struct {
 	herdr     bool
 	inSession bool
 	sendErr   error
+	core      bool // keeps delivery receipts, as herdr-core does
 	calls     []string
 }
 
@@ -235,8 +236,16 @@ func (h *cliHost) Capabilities() host.Capabilities {
 		c.InSessionRule = &host.InSessionRule{Pane: "herdr pane", Env: "HERDR_ENV=1"}
 		c.LaunchKindBound = true
 	}
+	if h.core {
+		c.DeliveryReconciler = cliReceipts{}
+	}
 	return c
 }
+
+type cliReceipts struct{}
+
+func (cliReceipts) ConfirmNotSubmitted(context.Context, string, string) error { return nil }
+
 func (h *cliHost) Require() error  { return nil }
 func (h *cliHost) InSession() bool { return h.inSession }
 func (h *cliHost) Where() string   { return "main" }
@@ -298,12 +307,38 @@ func TestWorkerDispatchVerb(t *testing.T) {
 	if code, _, _ := rotaInWith(t, deps, dir, "worker", "dispatch", "w1", "--body-file", brief, "--relay"); code != 6 {
 		t.Errorf("never submitted: %d, want 6", code)
 	}
-	h.sendErr = host.ErrDialogOpen
-	if code, _, _ := rotaInWith(t, deps, dir, "worker", "dispatch", "w1", "--body-file", brief, "--relay"); code != 5 {
-		t.Errorf("dialog open: %d, want 5", code)
-	}
 	if code, _, _ := rotaInWith(t, deps, dir, "worker", "dispatch", "ghost", "--body-file", brief); code != 3 {
 		t.Errorf("unknown slot: %d", code)
+	}
+}
+
+// A dialog refusal is exit 5, and its envelope still names what blocked it; a
+// Core host keeps its delivery data beside it.
+func TestWorkerDispatchDialogEnvelope(t *testing.T) {
+	for name, core := range map[string]bool{"tmux": false, "core": true} {
+		t.Run(name, func(t *testing.T) {
+			deps := testDeps()
+			dir := workerProject(t, `{}`)
+			rotaInWith(t, deps, dir, "worker", "pool", "init", "--slots", "1", "--base", "main")
+			h := &cliHost{inSession: true, core: core}
+			useHost(deps, h)
+			brief := filepath.Join(t.TempDir(), "b.md")
+			os.WriteFile(brief, []byte("hello\n"), 0o644)
+			check := func(step string, args ...string) {
+				t.Helper()
+				code, out, errs := rotaInWith(t, deps, dir, append([]string{"worker", "dispatch", "w1", "--body-file", brief, "--json"}, args...)...)
+				d := data(t, out)
+				if code != 5 || d["blockedBy"] != "dialog" || d["changed"] != true {
+					t.Fatalf("%s: %d %v %s", step, code, d, errs)
+				}
+				if core && (d["slot"] != "w1" || d["handle"] != "rota:w1" || d["delivery"] != "not-submitted") {
+					t.Errorf("%s: delivery data lost: %v", step, d)
+				}
+			}
+			h.sendErr = host.ErrDialogOpen
+			check("task", "--task", "T1")
+			check("relay", "--relay")
+		})
 	}
 }
 
