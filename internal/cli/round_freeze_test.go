@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/l4ci/rota/internal/roundhook"
+	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -25,6 +26,14 @@ func seedFreeze(t *testing.T, root, base string) string {
 	return p
 }
 
+// freezePrompt is the prompt hook's line for root's real freeze record.
+func freezePrompt(t *testing.T, root string) string {
+	t.Helper()
+	line, _ := roundhook.Prompt(worker.Env{Config: worker.NoConfig, Git: git.Exec}, roundlease.DefaultEnv(),
+		roundhook.PromptIn{Root: root, CommonDir: t.TempDir(), Round: 40})
+	return line
+}
+
 func TestRoundFreezeStatusRepairAndAuditedClear(t *testing.T) {
 	root, deps := roundFixture(t, nil)
 	p := seedFreeze(t, root, "feat/x")
@@ -32,7 +41,7 @@ func TestRoundFreezeStatusRepairAndAuditedClear(t *testing.T) {
 	if code != 0 || data(t, out)["freeze"] == nil {
 		t.Fatalf("status must show freeze: %d %s", code, out)
 	}
-	if line := roundhook.Digest(worker.Env{Config: worker.NoConfig, Git: git.Exec}, root, 40, true, false); !strings.Contains(line, "FROZEN") {
+	if line := freezePrompt(t, root); !strings.Contains(line, "FROZEN") {
 		t.Fatalf("prompt digest must show freeze: %s", line)
 	}
 	code, out, _ = rotaInWith(t, deps, root, "--json", "round", "freeze", "--repair-issue", "99")
@@ -126,7 +135,7 @@ func TestRoundFreezeUnreadableRecovery(t *testing.T) {
 			if code != 0 || !strings.Contains(out+stderr, "freeze") || !strings.Contains(out+stderr, "unreadable") {
 				t.Errorf("status must warn and remain available: %d %s %s", code, out, stderr)
 			}
-			if line := roundhook.Digest(worker.Env{Config: worker.NoConfig, Git: git.Exec}, root, 40, true, false); !strings.Contains(line, "freeze unreadable") {
+			if line := freezePrompt(t, root); !strings.Contains(line, "freeze unreadable") {
 				t.Errorf("digest must warn about unreadable freeze: %s", line)
 			}
 			code, out, _ = rotaInWith(t, deps, root, "--json", "round", "freeze", "--clear", "--reason", "recover damaged freeze")

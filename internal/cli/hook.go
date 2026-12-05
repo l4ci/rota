@@ -15,14 +15,12 @@ import (
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/hook"
 	"github.com/l4ci/rota/internal/knowledge"
-	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/roundhook"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/roundwatch"
-	"github.com/l4ci/rota/internal/worker"
 )
 
 // D1 (#65): `rota statusline dump` and the `rota hook` verbs. The logic is
@@ -359,21 +357,16 @@ func hookPrompt(c *Ctx, args []string) (Result, error) {
 			"additionalContext": line,
 		}}), nil
 	}
-	activeFreeze := landfreeze.Frozen(c.Context(), c.deps().Git, hc.root)
-	marker, armed := roundlease.Armed(hc.lease, hc.commonDir)
-	interval := roundwatch.DefaultHeartbeat
-	if armed && marker.Heartbeat > 0 {
-		interval = time.Duration(marker.Heartbeat) * time.Second
-	}
-	waitLine := roundwatch.MaintainerSnapshotLine(hc.commonDir, c.deps().Now(), interval)
-	needsWatch := roundhook.NeedsWatch(workerEnvCtx(c, c.Context()), hc.root)
-	dec := hook.DecidePromptDigest(hook.PromptDigestIn{
-		Solo: worker.IsSolo(hc.root), NeedsWatch: needsWatch, Frozen: activeFreeze, WaitLine: waitLine,
+	digest, speak := roundhook.Prompt(workerEnvCtx(c, c.Context()), hc.lease, roundhook.PromptIn{
+		Root: hc.root, CommonDir: hc.commonDir, Round: hc.who.Lease.Round,
+		DefaultHeartbeat: roundwatch.DefaultHeartbeat,
+		WaitLine: func(interval time.Duration) string {
+			return roundwatch.MaintainerSnapshotLine(hc.commonDir, c.deps().Now(), interval)
+		},
 	})
-	if dec.Silent {
+	if !speak {
 		return Result{}, nil
 	}
-	digest := roundhook.Digest(workerEnvCtx(c, c.Context()), hc.root, hc.who.Lease.Round, armed, dec.AskWatch) + dec.Suffix
 	out := map[string]any{"hookSpecificOutput": map[string]any{
 		"hookEventName":     "UserPromptSubmit",
 		"additionalContext": digest,
