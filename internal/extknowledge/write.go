@@ -70,7 +70,8 @@ func (c Clone) topicFile(name string) (Topic, []byte, error) {
 
 // Add writes one bullet under the topic, creating the topic file and its
 // index line when the topic is new, then lands it by the repo's policy. A
-// bullet whose title already exists (case-insensitive) is a no-op.
+// bullet whose title already exists (case-insensitive) in the topic file, or in
+// any file of a split topic's family, is a no-op.
 func (c Clone) Add(ctx context.Context, in AddIn) (res WriteResult, err error) {
 	for _, f := range []struct{ what, s string }{{"title", in.Title}, {"body", strings.TrimRight(in.Body, "\r\n")}, {"topic", in.Topic}, {"hook", in.Hook}, {"source", in.Source}} {
 		if err := bulletfmt.CheckLine(f.what, f.s); err != nil {
@@ -115,13 +116,21 @@ func (c Clone) add(ctx context.Context, in AddIn) (WriteResult, error) {
 	}
 	bullet := bulletfmt.Render(in.Title, strings.TrimRight(in.Body, "\n"), st)
 
+	var fam string // the split topic whose files share one title rule
+	if known && (t.Split || t.Parent != "") {
+		fam = family(t)
+	}
 	p := &plan{}
 	if known {
 		body := string(raw)
 		if body == "" {
 			body = "# " + t.Name + "\n\n"
 		}
-		if bulletfmt.HasSpanTitle(bulletfmt.Spans(strings.Split(body, "\n")), in.Title) {
+		if fam != "" {
+			if taken, err := c.familyHasTitle(fam, in.Title); err != nil || taken {
+				return WriteResult{Policy: pol}, err
+			}
+		} else if hasTitle(body, in.Title) {
 			return WriteResult{Policy: pol}, nil
 		}
 		if t.Split {
@@ -133,6 +142,9 @@ func (c Clone) add(ctx context.Context, in AddIn) (WriteResult, error) {
 	} else if parent, sub, ok, err := c.newSubtopic(in.Topic); err != nil {
 		return WriteResult{}, err
 	} else if ok {
+		if taken, err := c.familyHasTitle(parent.Name, in.Title); err != nil || taken {
+			return WriteResult{Policy: pol}, err
+		}
 		hook := in.Hook
 		if hook == "" {
 			hook = in.Title
@@ -189,6 +201,27 @@ func (c Clone) add(ctx context.Context, in AddIn) (WriteResult, error) {
 	}
 	p.message = fmt.Sprintf("knowledge: add %q to %s", in.Title, in.Topic)
 	return c.land(ctx, pol, p)
+}
+
+// hasTitle reports whether a topic file's content holds a bullet titled title.
+func hasTitle(body, title string) bool {
+	return bulletfmt.HasSpanTitle(bulletfmt.Spans(strings.Split(body, "\n")), title)
+}
+
+// familyHasTitle reports whether any file of the split topic fam (README,
+// subtopics, stray flat file) holds a bullet titled title: split treats them
+// as one namespace, so add does too.
+func (c Clone) familyHasTitle(fam, title string) (bool, error) {
+	w, err := c.walk([]string{fam}, true)
+	if err != nil {
+		return false, err
+	}
+	for _, f := range w.Files {
+		if hasTitle(f.Content, title) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // newSubtopic reads a topic name of the form "Topic: Subtopic" that names no
