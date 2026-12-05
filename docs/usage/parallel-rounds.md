@@ -1480,6 +1480,9 @@ in `<!-- rota:handoff <slot>@<round> -->`.
   `human`** labels the issue `needs-human` (`issues.labels.needsHuman`), claims nothing and
   dispatches nothing; `candidates` skips it and `assign` refuses it until the human clears the label.
   `transfer <issue> --to <slot>` takes it back and removes the label.
+  If a queued PR transfer fails after checking out the branch but before binding the
+  receiver, rerun it to the same slot. A clean checkout of the queued branch resumes;
+  unrelated unmerged commits or uncommitted changes still refuse.
 - **reclaim** works on a slot that is `dead` or `stalled` (no commit, edit or state change for
   `round.stallMinutes`, default 30, `0` is off). A healthy slot needs `--force`; a live pane is
   killed first, and with no host to ask it is refused as `live agent`. It does not reassign.
