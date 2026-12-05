@@ -43,6 +43,11 @@ FAST_PATH_MAP=(
   'internal/host/*|section:51_herdr_dispatch.sh'
   'internal/worker/dispatch.go|section:51_herdr_dispatch.sh'
   'test/lib/*|infra'
+  # each test library also runs the section that tests its behaviour (#4740)
+  'test/lib/isolate.sh|section:116_test_isolation.sh'
+  'test/lib/gate-lock*|section:107_gate_lock.sh'
+  'test/lib/forge_state.sh|section:176_shared_forge_fakes.sh'
+  'test/lib/common.sh|section:178_json_helpers.sh'
   'test/fakes/*|infra'
   'test/e2e/*|infra'
   'test/runner.sh|infra'

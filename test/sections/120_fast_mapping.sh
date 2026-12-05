@@ -30,7 +30,7 @@ OUT=$(fast_plan "$GOLD")
 OUT=$(fast_plan internal/knowledge/skills_block.md)
 grep -qx "plan: go ./internal/knowledge" <<<"$OUT" || fail "a go:embed asset should select its package: $OUT"
 
-OUT=$(fast_plan test/lib/isolate.sh test/fakes/fake_forge.py)
+OUT=$(fast_plan test/lib/project-tmp.sh test/fakes/fake_forge.py)
 [ "$OUT" = $'plan: infra\nplan: tree-scans' ] || fail "test infra should select the infra check and tree scans: $OUT"
 
 LINT="plan: section test/sections/71_no_pipe_grep_q.sh"
