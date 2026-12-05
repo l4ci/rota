@@ -34,10 +34,13 @@ func ForConsumer(consumer string, list []Record) (Record, bool) {
 	return EffectiveReview(list)
 }
 
-// ProducerNext is the step after recording a verdict of kind.
-func ProducerNext(kind, v string) string {
-	if kind == ReviewSpec && v != Fail {
-		return NextQuality
+// ProducerNext is the step after recording r. Stage 2 is needed only when
+// the spec did not fail and has no quality partner at the same commit.
+func ProducerNext(r Record, list []Record) string {
+	if r.Kind == ReviewSpec && r.Verdict != Fail {
+		if _, ok := qualityBeside(list, r); !ok {
+			return NextQuality
+		}
 	}
 	return NextReport
 }
