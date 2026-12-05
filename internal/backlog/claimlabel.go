@@ -65,7 +65,7 @@ func (b *Issues) ClaimLabelDrift(ref string) (add, remove []string, err error) {
 		return nil, nil, err
 	}
 	if is.State == "closed" {
-		remove = closedIssueLabels(is, config.ClosedIssueLabels(b.Cfg), tracker.LabelsFor(b.Tracker))
+		remove = closeDropLabels(is, config.ClosedIssueLabels(b.Cfg), tracker.LabelsFor(b.Tracker))
 		slices.Sort(remove)
 		return nil, remove, nil
 	}
@@ -143,19 +143,21 @@ func CleanupClosedIssueLabels(ctx context.Context, tr ClaimLabelTracker, key tra
 	if err != nil {
 		return nil, err
 	}
-	drop = closedIssueLabels(is, workflow, tracker.LabelsFor(tr))
+	if is.State != "closed" {
+		return nil, nil
+	}
+	drop = closeDropLabels(is, workflow, tracker.LabelsFor(tr))
 	if len(drop) == 0 {
 		return nil, nil
 	}
 	return drop, tr.RemoveLabels(ctx, key, drop)
 }
 
-// closedIssueLabels is the shared cleanup and drift rule. Keep input order for
-// removal diagnostics; drift sorts its result for a stable comparison.
-func closedIssueLabels(is tracker.Issue, workflow []string, matcher tracker.LabelMatcher) (drop []string) {
-	if is.State != "closed" {
-		return nil
-	}
+// closeDropLabels is the shared rule for the labels an issue loses at close:
+// Complete applies it as it closes, cleanup and drift once it is closed. Keep
+// input order for removal diagnostics; drift sorts its result for a stable
+// comparison.
+func closeDropLabels(is tracker.Issue, workflow []string, matcher tracker.LabelMatcher) (drop []string) {
 	for _, label := range is.Labels {
 		if IsClaimLabel(label, matcher) || matcher.HasLabel(workflow, label) {
 			drop = append(drop, label)

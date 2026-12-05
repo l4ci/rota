@@ -52,7 +52,7 @@ type GateConfig struct {
 	// InProgressLabel is issues.labels.inProgress.
 	InProgressLabel string
 	// ClosedLabels is the workflow-state set a landed PR clears from its closed
-	// issue (labels.ClosedDrop: in-progress, needs-review, needs-human).
+	// issue (labels.ClosedDrop).
 	ClosedLabels []string
 	// Support is round.support and SupportLabel the derived machine pin: an issue
 	// carrying the label under a set Support belongs to the support machine,

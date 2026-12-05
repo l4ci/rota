@@ -12,6 +12,7 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/backlog/trackertest"
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -129,6 +130,7 @@ func TestClaimWorkflowGateReconcileAndDriftAgree(t *testing.T) {
 	}
 	e := env([]host.Agent{}, forge)
 	e.Label, e.Board, e.SweepClosedClaims = progress, be, true
+	e.ClosedLabels = config.ClosedIssueLabels(cfg)
 	if out, err := e.Reconcile(bg, root, true); err != nil || len(out.Report.Warnings) > 0 {
 		t.Fatalf("reconcile: %+v err=%v", out, err)
 	}

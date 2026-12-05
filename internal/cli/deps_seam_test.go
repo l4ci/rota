@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,9 @@ func TestDefaultRoundEnvLabelsComeFromConfig(t *testing.T) {
 		if c.got != c.want {
 			t.Errorf("issues.labels.%s = %q, want the configured %q", role, c.got, c.want)
 		}
+	}
+	if want := []string{"wip-x", "review-x", "changes-requested", "blocked", "human-x"}; !slices.Equal(e.ClosedLabels, want) {
+		t.Errorf("ClosedLabels = %v, want %v", e.ClosedLabels, want)
 	}
 }
 
