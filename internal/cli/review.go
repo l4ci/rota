@@ -162,8 +162,8 @@ func reviewScanIssues(c *Ctx, t branchTarget, bodies string, info *reviewInfo) {
 
 // reviewTarget resolves the branch and refuses the base branch; what is the
 // verb's name for the message.
-func reviewTarget(c *Ctx, args []string, what, base, since string) (reviewSpan, error) {
-	t, err := resolveReviewSpan(c, args, base, since)
+func reviewTarget(c *Ctx, args []string, what, base string) (reviewSpan, error) {
+	t, err := resolveReviewSpan(c, args, base, "")
 	if err != nil {
 		return t, err
 	}
@@ -181,7 +181,7 @@ func reviewTarget(c *Ctx, args []string, what, base, since string) (reviewSpan, 
 }
 
 func reviewScope(c *Ctx, args []string) (Result, error) {
-	t, err := reviewTarget(c, args, "review", "", "")
+	t, err := reviewTarget(c, args, "review", "")
 	if err != nil {
 		return Result{}, err
 	}
@@ -212,7 +212,7 @@ func reviewScope(c *Ctx, args []string) (Result, error) {
 }
 
 func reviewBrief(c *Ctx, args []string) (Result, error) {
-	t, err := reviewTarget(c, args, "second-opinion", "", "")
+	t, err := reviewTarget(c, args, "second-opinion", "")
 	if err != nil {
 		return Result{}, err
 	}
@@ -458,7 +458,7 @@ func reviewQueue(c *Ctx, args []string) (Result, error) {
 func reviewDepth(fs *flag.FlagSet) RunFunc {
 	labelsFlag := fs.String("labels", "", "extra labels, added to the branch issue's own")
 	return func(c *Ctx, args []string) (Result, error) {
-		t, err := reviewTarget(c, args, "review", "", "")
+		t, err := reviewTarget(c, args, "review", "")
 		if err != nil {
 			return Result{}, err
 		}
@@ -520,8 +520,7 @@ func reviewDepth(fs *flag.FlagSet) RunFunc {
 		// The depth can rise after the review ran (a bounce fix outside the
 		// issue's files); the newest review set on record is the old depth.
 		if root, err := backlogScope(c); err == nil {
-			bare, _, _ := splitRemote(c, t.Dir, t.Branch)
-			if last := verdict.LastReviewSet(verdict.Load(root).Branch(repos.VerdictRepo(c.deps().Git, root, t.Dir, c.Repo), bare)); len(last) > 0 {
+			if last := verdict.LastReviewSet(verdict.Load(root).Branch(repos.VerdictRepo(c.deps().Git, root, t.Dir, c.Repo), t.Name)); len(last) > 0 {
 				if old := verdict.CoveredDepth(last, res.HasSpec); verdict.DepthRose(old, depth) {
 					note := fmt.Sprintf("review depth %s -> %s (%s): record the missing review verdict before gating", old, depth, why)
 					data.Set("previousDepth", string(old))

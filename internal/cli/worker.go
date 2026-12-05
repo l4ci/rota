@@ -538,7 +538,7 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 		if *relay && *task == "" && opts.PR == "" {
 			text, err := os.ReadFile(path)
 			if err != nil {
-				return Result{}, err
+				return Result{}, Resolution("body file not found: %s", path)
 			}
 			inferred, err := worker.InferRelayPR(worker.LoadRegistryTolerant(root), slot, string(text))
 			if err != nil {

@@ -509,7 +509,7 @@ func statusAdd(fs *flag.FlagSet) RunFunc {
 		if multi && c.Repo != "" {
 			return Result{}, Usage("--repo and --repos are mutually exclusive")
 		}
-		if given["worktree"] == multi && (given["worktree"] || given["worktrees"]) {
+		if multi && given["worktree"] || !multi && given["worktrees"] {
 			return Result{}, Usage("use --worktree with one repo, --worktrees with --repos")
 		}
 		if branch == "" {
