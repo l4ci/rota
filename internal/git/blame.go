@@ -16,12 +16,12 @@ func (r Repo) BlameLineDates(ctx context.Context, rel string) ([]time.Time, bool
 	if err != nil || !ok {
 		return nil, false, err
 	}
-	return ParseBlameDates(out), true, nil
+	return parseBlameDates(out), true, nil
 }
 
-// ParseBlameDates reads `git blame --porcelain` output into the commit day of
+// parseBlameDates reads `git blame --porcelain` output into the commit day of
 // each line (see BlameLineDates).
-func ParseBlameDates(porcelain string) []time.Time {
+func parseBlameDates(porcelain string) []time.Time {
 	var lineSha []string
 	epoch := map[string]int64{}
 	zone := map[string]string{}
