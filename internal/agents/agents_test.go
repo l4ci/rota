@@ -10,7 +10,6 @@ import (
 	"github.com/l4ci/rota/internal/cfgdir"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/golden"
-	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/jsonx"
 )
 
@@ -76,18 +75,13 @@ func TestCodexWithoutTierMapOmitsModel(t *testing.T) {
 }
 
 func TestCodexRefusesEffortItCannotExpress(t *testing.T) {
-	sp, err := load(t, project(t, `{"round":{"commands":{"codex":"codex"}},"roles":{"reasoner":{"effort":"max"}}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = Render(sp)
+	root := project(t, `{"round":{"commands":{"codex":"codex"}},"roles":{"reasoner":{"effort":"max"}}}`)
+	_, err := CompareWithPrompts(root, config.Load(cfgdir.OSEnv(), root))
 	if !errors.Is(err, ErrEffort) || !strings.Contains(err.Error(), "roles.reasoner.effort") || !strings.Contains(err.Error(), `"max"`) {
 		t.Fatalf("got %v", err)
 	}
 	// Claude alone accepts max.
-	if _, err := Render(Spec{Roles: sp.Roles, Kinds: []string{harness.Claude}}); err != nil {
-		t.Fatal(err)
-	}
+	render(t, `{"roles":{"reasoner":{"effort":"max"}}}`)
 }
 
 func TestWriteIdempotentAndCheck(t *testing.T) {
