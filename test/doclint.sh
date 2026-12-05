@@ -265,6 +265,21 @@ rc=0; BAD="$(lint_tree "$VT" 2>&1)" || rc=$?
   && grep -q '^MISSING docs/other.md:1: rota issues list' <<<"$BAD" \
   && ! grep -q '^MISSING docs/reference/rota-issues.md:1: rota issues list' <<<"$BAD" \
   || fail "the lint should reject made-up verbs in every page and honour only the exact exception: rc=$rc $BAD"
+# An exception that matches no mention is stale and fails by name (#4835), but only
+# when the lint was given the file it names: a partial run flags nothing for other files.
+ST="$TMP/staletree"; mkdir -p "$ST/docs/reference"
+git -C "$ST" init -q
+printf 'Run `rota issues lizt`.\n' > "$ST/docs/reference/rota-issues.md"
+printf 'Run `rota issues list`.\n' > "$ST/docs/other.md"
+git -C "$ST" add docs
+rc=0; BAD="$(cd "$ST" && python3 "$LINT" "$ROTA_BIN" docs/reference/rota-issues.md 2>&1)" || rc=$?
+[ "$rc" = "1" ] \
+  && grep -q '^STALE ALLOWED docs/reference/rota-issues.md: rota issues list' <<<"$BAD" \
+  && ! grep -q 'STALE ALLOWED docs/usage/issue-backend.md' <<<"$BAD" \
+  || fail "the lint should name an ALLOWED entry that matched no mention, and only for a file it was given: rc=$rc $BAD"
+rc=0; BAD="$(cd "$ST" && python3 "$LINT" "$ROTA_BIN" docs/other.md 2>&1)" || rc=$?
+[ "$rc" = "1" ] && ! grep -q '^STALE' <<<"$BAD" \
+  || fail "a partial run must not flag entries for files it was not given: rc=$rc $BAD"
 VERBS="$(grep -o 'RESOLVED [0-9]*' <<<"$OUT")"
 # A doc naming a verb that is not there is caught.
 printf 'Run `rota round waitt` and `rota worker gate <slot>`.\n' > "$TMP/bad.md"
