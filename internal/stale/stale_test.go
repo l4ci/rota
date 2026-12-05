@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/mapqa"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 func date(t *testing.T, s string) time.Time {
@@ -43,7 +44,7 @@ func TestFindReportTodoAgeBoundary(t *testing.T) {
 		{-30, []string{"old 2026-09-02", "today 2026-10-02", "future 2026-11-01"}},
 	} {
 		root := t.TempDir()
-		got, err := FindReport(git.Repo{Dir: root}, root, "todo", tc.days, date(t, "2026-10-02"), src)
+		got, err := FindReport(git.Repo{Dir: root}, root, "todo", tc.days, date(t, "2026-10-02"), "", src)
 		if err != nil || !reflect.DeepEqual(names(got.Entries), tc.want) || got.SkippedUndated != 0 {
 			t.Errorf("days %d: report = %+v, err = %v, want %v", tc.days, got, err, tc.want)
 		}
@@ -70,11 +71,11 @@ func TestFindReportAcceptsRepo(t *testing.T) {
 		return git.Result{Stdout: "2020-01-02\n"}, nil
 	}}
 	today := date(t, "2026-11-18")
-	mapReport, err := FindReport(repo, root, "map", 90, today, nil)
+	mapReport, err := FindReport(repo, root, "map", 90, today, "", nil)
 	if err != nil || !reflect.DeepEqual(names(mapReport.Entries), []string{"example 2020-01-02"}) {
 		t.Fatalf("map report = %+v, err = %v", mapReport, err)
 	}
-	knowledgeReport, err := FindReport(repo, root, "knowledge", 90, today, nil)
+	knowledgeReport, err := FindReport(repo, root, "knowledge", 90, today, knowledgeIn(root), nil)
 	if err != nil || !reflect.DeepEqual(names(knowledgeReport.Entries), []string{"Alpha 2020-01-02"}) {
 		t.Fatalf("knowledge report = %+v, err = %v", knowledgeReport, err)
 	}
@@ -82,6 +83,9 @@ func TestFindReportAcceptsRepo(t *testing.T) {
 		t.Errorf("repo runner calls = %v", calls)
 	}
 }
+
+// knowledgeIn is the umbrella knowledge file of the project at root.
+func knowledgeIn(root string) string { return rotatree.File(root, rotatree.KnowledgeFile) }
 
 // project is a git repo with the given .rota files committed.
 func project(t *testing.T, files map[string]string) string {
@@ -124,14 +128,14 @@ func TestFindTodoReadsThroughTheSuppliedSource(t *testing.T) {
 		item("15", "not-a-date"), item("16", "20260101"),
 	}}
 	root := t.TempDir()
-	got, err := FindReport(git.Repo{Dir: root}, root, "todo", 90, date(t, "2026-10-02"), src)
+	got, err := FindReport(git.Repo{Dir: root}, root, "todo", 90, date(t, "2026-10-02"), "", src)
 	if err != nil || got.SkippedUndated != 2 || !reflect.DeepEqual(names(got.Entries), []string{"12 2026-01-01", "16 2026-01-01"}) {
 		t.Errorf("todo = %+v %v", got, err)
 	}
-	if _, err := FindReport(git.Repo{}, t.TempDir(), "todo", 90, date(t, "2026-10-02"), fakeSource{err: errors.New("boom")}); err == nil {
+	if _, err := FindReport(git.Repo{}, t.TempDir(), "todo", 90, date(t, "2026-10-02"), "", fakeSource{err: errors.New("boom")}); err == nil {
 		t.Error("source error swallowed")
 	}
-	if got, err := FindReport(git.Repo{}, t.TempDir(), "todo", 90, date(t, "2026-10-02"), fakeSource{err: backlog.ErrNotFound}); got.Entries != nil || err != nil {
+	if got, err := FindReport(git.Repo{}, t.TempDir(), "todo", 90, date(t, "2026-10-02"), "", fakeSource{err: backlog.ErrNotFound}); got.Entries != nil || err != nil {
 		t.Errorf("not found = %v %v", got, err)
 	}
 }
@@ -139,18 +143,18 @@ func TestFindTodoReadsThroughTheSuppliedSource(t *testing.T) {
 func TestFindKnowledgeUsesTheFileCommitDate(t *testing.T) {
 	root := project(t, map[string]string{".rota/KNOWLEDGE.md": "# K\n\n## Alpha\nx\n\n## Beta, gamma\ny\n\n## Delta  \nz\n"})
 	far := date(t, "2999-01-01")
-	got, err := FindReport(git.Repo{Dir: root}, root, "knowledge", 90, far, nil)
+	got, err := FindReport(git.Repo{Dir: root}, root, "knowledge", 90, far, knowledgeIn(root), nil)
 	if err != nil || len(got.Entries) != 3 || got.Entries[0].Name != "Alpha" || got.Entries[1].Name != "Beta, gamma" || got.Entries[2].Name != "Delta" {
 		t.Fatalf("knowledge = %v %v", names(got.Entries), err)
 	}
 	if _, ok := pystr.ParseDate(got.Entries[0].Date); !ok {
 		t.Errorf("date = %q", got.Entries[0].Date)
 	}
-	if got, _ := FindReport(git.Repo{Dir: root}, root, "knowledge", 90, time.Now(), nil); got.Entries != nil {
+	if got, _ := FindReport(git.Repo{Dir: root}, root, "knowledge", 90, time.Now(), knowledgeIn(root), nil); got.Entries != nil {
 		t.Errorf("a file committed today is stale: %v", names(got.Entries))
 	}
 	root = t.TempDir()
-	if got, _ := FindReport(git.Repo{Dir: root}, root, "knowledge", 0, far, nil); got.Entries != nil {
+	if got, _ := FindReport(git.Repo{Dir: root}, root, "knowledge", 0, far, knowledgeIn(root), nil); got.Entries != nil {
 		t.Errorf("missing file: %v", got)
 	}
 }
@@ -168,7 +172,7 @@ func TestFindMap(t *testing.T) {
 		".rota/map/billing.md": fm("billing", ""), ".rota/map/nosub.md": "---\ntitle: x\n---\n", ".rota/map/plain.md": "no frontmatter\n",
 		".rota/map/zeta.md": fm("aaa", "2025-12-31"), ".rota/map/bad.md": fm("baddate", "soon"),
 	})
-	got, err := FindReport(git.Repo{Dir: root}, root, "map", 90, date(t, "2026-10-02"), nil)
+	got, err := FindReport(git.Repo{Dir: root}, root, "map", 90, date(t, "2026-10-02"), "", nil)
 	if err != nil || got.SkippedUndated != 0 {
 		t.Fatalf("map = %+v, err = %v", got, err)
 	}
@@ -176,7 +180,7 @@ func TestFindMap(t *testing.T) {
 	if !reflect.DeepEqual(names(got.Entries), []string{"auth 2026-01-01", "zeta 2025-12-31"}) {
 		t.Errorf("map = %v", names(got.Entries))
 	}
-	got, _ = FindReport(git.Repo{Dir: root}, root, "map", 90, date(t, "2999-01-01"), nil)
+	got, _ = FindReport(git.Repo{Dir: root}, root, "map", 90, date(t, "2999-01-01"), "", nil)
 	var all []string
 	for _, e := range got.Entries {
 		all = append(all, e.Name)
@@ -185,7 +189,7 @@ func TestFindMap(t *testing.T) {
 		t.Errorf("map far future = %v", names(got.Entries))
 	}
 	root = t.TempDir()
-	if got, _ := FindReport(git.Repo{Dir: root}, root, "map", 0, date(t, "2999-01-01"), nil); got.Entries != nil {
+	if got, _ := FindReport(git.Repo{Dir: root}, root, "map", 0, date(t, "2999-01-01"), "", nil); got.Entries != nil {
 		t.Errorf("missing dir: %v", got)
 	}
 }
@@ -194,14 +198,14 @@ func TestFindUntrackedMapFileIsNeverStale(t *testing.T) {
 	root := project(t, nil)
 	os.MkdirAll(filepath.Join(root, ".rota", "map"), 0o755)
 	os.WriteFile(filepath.Join(root, ".rota", "map", "a.md"), []byte("---\nsubsystem: a\n---\n"), 0o644)
-	if got, _ := FindReport(git.Repo{Dir: root}, root, "map", 0, date(t, "2999-01-01"), nil); got.Entries != nil {
+	if got, _ := FindReport(git.Repo{Dir: root}, root, "map", 0, date(t, "2999-01-01"), "", nil); got.Entries != nil {
 		t.Errorf("untracked file listed: %v", names(got.Entries))
 	}
 }
 
 func TestFindUnknownKind(t *testing.T) {
 	root := t.TempDir()
-	if _, err := FindReport(git.Repo{Dir: root}, root, "plans", 1, time.Now(), nil); !errors.Is(err, ErrKind) || !strings.Contains(err.Error(), "plans") {
+	if _, err := FindReport(git.Repo{Dir: root}, root, "plans", 1, time.Now(), "", nil); !errors.Is(err, ErrKind) || !strings.Contains(err.Error(), "plans") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -213,7 +217,7 @@ func TestFindMapAgreesWithMapStatsOnUnparseableTouched(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := FindReport(git.Repo{Dir: root}, root, "map", 0, date(t, "2999-01-01"), nil)
+	got, err := FindReport(git.Repo{Dir: root}, root, "map", 0, date(t, "2999-01-01"), "", nil)
 	if err != nil || len(st) != 1 || len(got.Entries) != 1 || st[0].Touched == "" || got.Entries[0].Date != st[0].Touched {
 		t.Errorf("FindReport = %v (%v), Stats = %+v", got, err, st)
 	}
@@ -222,14 +226,14 @@ func TestFindMapAgreesWithMapStatsOnUnparseableTouched(t *testing.T) {
 // Only a missing knowledge file gives no entries; an unreadable one is an error.
 func TestFindKnowledgeReadErrors(t *testing.T) {
 	root := project(t, nil)
-	got, err := FindReport(git.Repo{Dir: root}, root, "knowledge", 0, date(t, "2999-01-01"), nil)
+	got, err := FindReport(git.Repo{Dir: root}, root, "knowledge", 0, date(t, "2999-01-01"), knowledgeIn(root), nil)
 	if err != nil || len(got.Entries) != 0 {
 		t.Errorf("missing file: %v, %v", got, err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, ".rota", "KNOWLEDGE.md"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := FindReport(git.Repo{Dir: root}, root, "knowledge", 0, date(t, "2999-01-01"), nil); err == nil {
+	if _, err := FindReport(git.Repo{Dir: root}, root, "knowledge", 0, date(t, "2999-01-01"), knowledgeIn(root), nil); err == nil {
 		t.Error("unreadable KNOWLEDGE.md gave no error")
 	}
 }
@@ -243,14 +247,14 @@ func TestFindKnowledgeBlameOutcomes(t *testing.T) {
 	failing := git.Repo{Dir: root, Runner: func(context.Context, string, ...string) (git.Result, error) {
 		return git.Result{}, boom
 	}}
-	if got, err := FindReport(failing, root, "knowledge", 0, far, nil); !errors.Is(err, boom) || got.Entries != nil {
+	if got, err := FindReport(failing, root, "knowledge", 0, far, knowledgeIn(root), nil); !errors.Is(err, boom) || got.Entries != nil {
 		t.Errorf("blame error: report = %+v, err = %v", got, err)
 	}
 
 	root = project(t, nil)
 	os.MkdirAll(filepath.Join(root, ".rota"), 0o755)
 	os.WriteFile(filepath.Join(root, ".rota", "KNOWLEDGE.md"), []byte("# K\n\n## Alpha\nx\n"), 0o644)
-	if got, err := FindReport(git.Repo{Dir: root}, root, "knowledge", 0, far, nil); err != nil || got.Entries != nil {
+	if got, err := FindReport(git.Repo{Dir: root}, root, "knowledge", 0, far, knowledgeIn(root), nil); err != nil || got.Entries != nil {
 		t.Errorf("untracked file: report = %+v, err = %v", got, err)
 	}
 }
@@ -275,7 +279,7 @@ func TestFindKnowledgeDatesEachTopicByItsOwnHistory(t *testing.T) {
 	dated("2026-11-10").Run(t, root, "add", "-A")
 	dated("2026-11-10").Run(t, root, "commit", "-q", "-m", "touch beta")
 
-	got, err := FindReport(git.Repo{Dir: root}, root, "knowledge", 90, date(t, "2026-11-18"), nil)
+	got, err := FindReport(git.Repo{Dir: root}, root, "knowledge", 90, date(t, "2026-11-18"), knowledgeIn(root), nil)
 	if want := []string{"Alpha 2020-01-02"}; err != nil || !reflect.DeepEqual(names(got.Entries), want) {
 		t.Errorf("knowledge = %v %v, want %v", names(got.Entries), err, want)
 	}
