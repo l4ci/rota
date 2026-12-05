@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/keepstate"
+	"github.com/l4ci/rota/internal/limits"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/tracker"
 	"os"
@@ -418,23 +419,9 @@ func ts(t time.Time) string { return stamp.Format(t) }
 func escalate(env Env, o Options, st keepstate.State, reason, statePath string, res *Result) string {
 	title := "Orchestrator keepalive stopped: " + reason
 	body := escalationBody(env, o, st, reason, statePath)
-	if o.EscalateIssue == "" {
-		if env.Notify != nil {
-			env.Notify(title, fmt.Sprintf("restarts %d, no progress %d", st.Restarts, st.NoProgress))
-		}
-		res.Warnings = append(res.Warnings, "no escalation comment: orchestrator.escalateIssue is unset, so only a host notification was raised")
-		return ""
-	}
-	if env.Escalate == nil {
-		res.Warnings = append(res.Warnings, "no escalation comment: no escalation channel")
-		return ""
-	}
-	id, warns, err := env.Escalate(o.EscalateIssue, title, body)
+	id, warns := limits.Raise(limits.Notice{Issue: o.EscalateIssue, Title: title, Body: body,
+		Short: fmt.Sprintf("restarts %d, no progress %d", st.Restarts, st.NoProgress)}, env.Escalate, env.Notify)
 	res.Warnings = append(res.Warnings, warns...)
-	if err != nil {
-		res.Warnings = append(res.Warnings, fmt.Sprintf("escalation on %s not sent: %v", o.EscalateIssue.Ref(), err))
-		return ""
-	}
 	return id
 }
 

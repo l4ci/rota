@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/config"
+	"github.com/l4ci/rota/internal/limits"
 )
 
 // Settings are the orchestrator.* keepalive keys (the contract's Config
@@ -42,16 +43,8 @@ func LoadSettings(cfg any) (Settings, error) {
 	var s Settings
 	var err error
 	s.MaxRestarts, s.Breaker, s.Backoff = DefaultMaxRestarts, DefaultBreaker, DefaultBackoff
-	raw, err := config.EscalateIssue(cfg)
-	if err != nil {
+	if s.EscalateIssue, err = limits.EscalateIssue(cfg); err != nil {
 		return s, err
-	}
-	if raw != "" {
-		k, ok := tracker.ParseKey(raw)
-		if !ok {
-			return s, fmt.Errorf("orchestrator.escalateIssue must be an issue number or a key like PROJ-123 (got %q)", raw)
-		}
-		s.EscalateIssue = k
 	}
 	s.HandoffMaxAge = config.HandoffMaxAgeSeconds * time.Second
 	if s.SwitchOnUsage, err = config.SwitchOnUsage(cfg); err != nil {

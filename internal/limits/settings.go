@@ -52,16 +52,8 @@ func LoadSettings(cfg any) (Settings, error) {
 	}
 	s.Mode = mode
 	s.Margin, s.Fallback, s.MaxResumes = DefaultMargin, config.FallbackSleepSeconds*time.Second, DefaultMaxResumes
-	raw, err := config.EscalateIssue(cfg)
-	if err != nil {
+	if s.EscalateIssue, err = EscalateIssue(cfg); err != nil {
 		return s, err
-	}
-	if raw != "" {
-		k, ok := tracker.ParseKey(raw)
-		if !ok {
-			return s, fmt.Errorf("orchestrator.escalateIssue must be an issue number or a key like PROJ-123 (got %q)", raw)
-		}
-		s.EscalateIssue = k
 	}
 	p, err := config.Value(cfg, "limits.resumePrompt")
 	if err != nil {
