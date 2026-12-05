@@ -2,12 +2,17 @@ package section
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 const doc = "# Title\n\n## One\n\n- a\n- b\n\n## Two  \n\n- c\n\n## Three\n"
@@ -92,7 +97,7 @@ func TestUpsertBlockIsIdempotent(t *testing.T) {
 		{"<!-- rota-x-start -->\nnew\n<!-- rota-x-end -->", Unchanged},
 	}
 	for i, s := range steps {
-		got, err := UpsertBlock(path, "x", s.block)
+		got, err := UpsertBlock(filepath.Dir(path), path, "x", s.block)
 		if err != nil || got != s.want {
 			t.Fatalf("step %d: %q %v, want %q", i, got, err, s.want)
 		}
@@ -106,7 +111,7 @@ func TestUpsertBlockIsIdempotent(t *testing.T) {
 func TestUpsertBlockAppends(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "AGENTS.md")
 	os.WriteFile(path, []byte("# Project\n\ntext\n"), 0o666)
-	got, err := UpsertBlock(path, "knowledge", "<!-- rota-knowledge-start -->\nA\n<!-- rota-knowledge-end -->")
+	got, err := UpsertBlock(filepath.Dir(path), path, "knowledge", "<!-- rota-knowledge-start -->\nA\n<!-- rota-knowledge-end -->")
 	if err != nil || got != Appended {
 		t.Fatalf("append: %q %v", got, err)
 	}
@@ -117,7 +122,7 @@ func TestUpsertBlockAppends(t *testing.T) {
 func TestUpsertBlockReplacesHvBlockInPlace(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "AGENTS.md")
 	os.WriteFile(path, []byte("top\n<!-- hv-skills-start -->\nold\n<!-- hv-skills-end -->\nbottom\n"), 0o666)
-	got, err := UpsertBlock(path, "skills", "<!-- rota-skills-start -->\nA\n<!-- rota-skills-end -->")
+	got, err := UpsertBlock(filepath.Dir(path), path, "skills", "<!-- rota-skills-start -->\nA\n<!-- rota-skills-end -->")
 	if err != nil || got != Updated {
 		t.Fatalf("upsert: %q %v", got, err)
 	}
@@ -130,7 +135,7 @@ func TestUpsertBlockReplacesHvBlockInPlace(t *testing.T) {
 func TestUpsertBlockNormalizesCRLF(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "AGENTS.md")
 	os.WriteFile(path, []byte("# A\r\n\r\ntext\r\n"), 0o666)
-	if _, err := UpsertBlock(path, "x", "<!-- rota-x-start -->\nb\n<!-- rota-x-end -->"); err != nil {
+	if _, err := UpsertBlock(filepath.Dir(path), path, "x", "<!-- rota-x-start -->\nb\n<!-- rota-x-end -->"); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(path)
@@ -251,5 +256,68 @@ func TestUpsertBlockRefusesLinkOutOfProject(t *testing.T) {
 	}
 	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
 		t.Errorf("link replaced: %v", err)
+	}
+}
+
+// Concurrent writers of different blocks into one instructions file must not
+// revert each other (#4687).
+func TestUpsertManagedConcurrentWritersKeepEveryBlock(t *testing.T) {
+	root := t.TempDir()
+	// A large file widens the window between the read and the write.
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(strings.Repeat("filler line\n", 20000)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const writers = 16
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if _, err := UpsertManaged(root, fmt.Sprintf("k%d", i), "body"); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	raw, err := os.ReadFile(InstructionsFile(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range writers {
+		if k := fmt.Sprintf("k%d", i); !strings.Contains(string(raw), Wrap(k, "body")) {
+			t.Errorf("block %s was lost", k)
+		}
+	}
+}
+
+// The lock must not show up beside the instructions file, nor create a .rota/
+// in another directory: a sub-repo's file is locked in the umbrella root
+// (#4687).
+func TestUpsertBlockLocksUnderTheProjectRoot(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpsertBlock(root, filepath.Join(sub, "AGENTS.md"), "x", Wrap("x", "body")); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		got = append(got, filepath.ToSlash(rel))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{rotatree.Rel(rotatree.InstructionsLock + ".lock"), "sub/AGENTS.md"}
+	if !slices.Equal(got, want) {
+		t.Errorf("files = %q, want %q", got, want)
 	}
 }

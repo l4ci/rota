@@ -45,6 +45,9 @@ const (
 	LedgerFile      = "ledger.jsonl"
 	FlakesFile      = "flakes.jsonl"
 	BugReportsFile  = "bugreports.jsonl"
+	// InstructionsLock names the lock (InstructionsLock + ".lock") that
+	// serializes managed-block writes to the project instructions files.
+	InstructionsLock = "instructions"
 
 	DesignsDir    = "designs"
 	PlansDir      = "plans"
