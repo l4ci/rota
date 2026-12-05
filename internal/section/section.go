@@ -14,6 +14,7 @@ import (
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 // Find locates the body of "## name": start is the byte offset where the
@@ -233,7 +234,21 @@ const (
 // creates the file holding just the block.
 // A second identical call is Unchanged and does not touch the file.
 // The file belongs to the project in its directory: see fsio.WriteProjectFile.
-func UpsertBlock(path, key, block string) (string, error) {
+//
+// The read and the write run under one lock per project, so writers of
+// different blocks cannot revert each other. The lock sidecar sits under
+// root's .rota/, where it is gitignored; root is the rota project, which for a
+// sub-repo's instructions file is not path's directory (a .rota/ made there
+// would mask the umbrella).
+func UpsertBlock(root, path, key, block string) (status string, err error) {
+	err = fsio.Locked(rotatree.File(root, rotatree.InstructionsLock), fsio.LockTimeout, func() error {
+		status, err = upsertBlock(path, key, block)
+		return err
+	})
+	return status, err
+}
+
+func upsertBlock(path, key, block string) (string, error) {
 	content, err := fsio.ReadText(path)
 	if os.IsNotExist(err) {
 		return Created, fsio.WriteProjectFile(filepath.Dir(path), path, []byte(block+"\n"))
@@ -261,5 +276,5 @@ func UpsertBlock(path, key, block string) (string, error) {
 // UpsertManaged wraps body in the key's markers and upserts it into the
 // project's instructions file under root.
 func UpsertManaged(root, key, body string) (string, error) {
-	return UpsertBlock(InstructionsFile(root), key, Wrap(key, body))
+	return UpsertBlock(root, InstructionsFile(root), key, Wrap(key, body))
 }
