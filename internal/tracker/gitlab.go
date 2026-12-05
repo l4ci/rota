@@ -214,14 +214,6 @@ func (g *GitLab) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 	if f.Milestone != "" {
 		args = append(args, "--milestone", f.Milestone)
 	}
-	if f.Mine {
-		// glab takes usernames for --assignee, not @me (see AssignSelf).
-		me, err := g.username(ctx)
-		if err != nil {
-			return nil, err
-		}
-		args = append(args, "--assignee", me)
-	}
 	var raw []glIssue
 	if err := g.list(ctx, args, glPerPage, glPaging, &raw); err != nil {
 		return nil, err
@@ -230,7 +222,7 @@ func (g *GitLab) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 	for _, d := range raw {
 		out = append(out, g.norm(d))
 	}
-	return firstN(out, f.Limit), nil
+	return out, nil
 }
 
 func (g *GitLab) Edit(ctx context.Context, key IssueKey, e IssueEdit) error {

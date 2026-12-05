@@ -784,9 +784,6 @@ func (l *Linear) filter(f ListFilter) map[string]any {
 	case "closed":
 		flt["state"] = map[string]any{"type": map[string]any{"in": closed}}
 	}
-	if f.Mine {
-		flt["assignee"] = map[string]any{"isMe": map[string]any{"eq": true}}
-	}
 	var and []any
 	for _, lb := range uniq(f.Labels) {
 		and = append(and, map[string]any{"labels": map[string]any{"some": map[string]any{"name": map[string]any{"eqIgnoreCase": lb}}}})
@@ -797,9 +794,8 @@ func (l *Linear) filter(f ListFilter) map[string]any {
 	return flt
 }
 
-// List reads every page of the team's issues, orders them by number like
-// Jira's keys, then cuts to the limit, so the result never depends on the
-// order Linear pages in.
+// List reads every page of the team's issues and orders them by number like
+// Jira's keys, so the result never depends on the order Linear pages in.
 func (l *Linear) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 	if f.Milestone != "" {
 		return nil, l.noMilestonesErr()
@@ -830,7 +826,7 @@ func (l *Linear) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 		out = append(out, l.norm(got[i]))
 	}
 	slices.SortStableFunc(out, func(a, b Issue) int { return CompareKeys(a.Key, b.Key) })
-	return firstN(out, f.Limit), nil
+	return out, nil
 }
 
 // ---- status ------------------------------------------------------------------

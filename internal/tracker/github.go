@@ -357,21 +357,18 @@ func (g *GitHub) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 		state = "open"
 	}
 	// An open list narrowed by labels alone is a subset of the whole open
-	// list when this invocation already read it. Closed, assignee and
-	// milestone lists are not.
-	wholeOpen := state == "open" && !f.Mine && f.Milestone == ""
+	// list when this invocation already read it. Closed and milestone lists
+	// are not.
+	wholeOpen := state == "open" && f.Milestone == ""
 	gc := g.cache()
 	if wholeOpen && len(f.Labels) > 0 && gc != nil {
 		if out, ok := gc.openMatching(g.cli.cacheScope(), f.Labels); ok {
-			return firstN(out, f.Limit), nil
+			return out, nil
 		}
 	}
 	var raw []ghIssue
 	err := g.withIssueFields(func(fields string) error {
 		args := []string{"issue", "list", "--state", state, "--json", fields}
-		if f.Mine {
-			args = append(args, "--assignee", "@me")
-		}
 		for _, l := range f.Labels {
 			args = append(args, "--label", l)
 		}
@@ -393,7 +390,7 @@ func (g *GitHub) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 			gc.putOpen(g.cli.cacheScope(), out)
 		}
 	}
-	return firstN(out, f.Limit), nil
+	return out, nil
 }
 
 // Edit changes the issue over REST and reads it back. `gh issue edit` queries

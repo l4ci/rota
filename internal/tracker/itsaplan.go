@@ -469,7 +469,7 @@ func (t *Itsaplan) Comments(ctx context.Context, key IssueKey) ([]Comment, error
 
 // List reads the board (every active issue) and, unless only open issues are
 // wanted, the archived ones, once each: neither route takes a limit or pages.
-// The result is ordered by number like Jira's keys, then cut to the limit.
+// The result is ordered by number like Jira's keys.
 func (t *Itsaplan) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 	if f.Milestone != "" {
 		return nil, t.noMilestonesErr()
@@ -477,12 +477,6 @@ func (t *Itsaplan) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 	m, err := t.projectMeta(ctx)
 	if err != nil {
 		return nil, err
-	}
-	var me string
-	if f.Mine {
-		if me, err = t.viewer(ctx); err != nil {
-			return nil, err
-		}
 	}
 	var board struct {
 		Issues []itsaplanIssue `json:"issues"`
@@ -508,16 +502,13 @@ func (t *Itsaplan) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 		if f.State != "all" && (is.State == "closed") != (f.State == "closed") {
 			continue
 		}
-		if f.Mine && (d.AssigneeUserID == nil || *d.AssigneeUserID != me) {
-			continue
-		}
 		if !hasAllLabels(is.Labels, wantLabels) {
 			continue
 		}
 		out = append(out, is)
 	}
 	slices.SortStableFunc(out, func(a, b Issue) int { return CompareKeys(a.Key, b.Key) })
-	return firstN(out, f.Limit), nil
+	return out, nil
 }
 
 // hasAllLabels reports whether have holds every name in want, ignoring case.

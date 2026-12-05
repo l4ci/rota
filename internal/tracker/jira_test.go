@@ -145,10 +145,6 @@ func TestJiraAssignSelf(t *testing.T) {
 		if len(is.Assignees) != 1 || is.Assignees[0] == "" {
 			t.Fatalf("assignees = %v", is.Assignees)
 		}
-		mine, err := j.List(ctx, ListFilter{State: "all", Mine: true})
-		if err != nil || !slices.Equal(keysOf(mine), []IssueKey{k}) {
-			t.Fatalf("Mine = %v, %v", keysOf(mine), err)
-		}
 	})
 }
 
@@ -176,7 +172,6 @@ func TestJiraList(t *testing.T) {
 			{"label", ListFilter{State: "all", Labels: []string{"bug"}}, []IssueKey{a, b}},
 			{"two labels", ListFilter{State: "all", Labels: []string{"bug", "p1"}}, []IssueKey{b}},
 			{"milestone", ListFilter{State: "all", Milestone: "M01"}, []IssueKey{a, c}},
-			{"limit", ListFilter{State: "all", Limit: 2}, []IssueKey{a, b}},
 		}
 		for _, tc := range cases {
 			got, err := j.List(ctx, tc.f)
@@ -197,9 +192,6 @@ func TestJiraListPaging(t *testing.T) {
 		got, err := j.List(ctx, ListFilter{State: "all"})
 		if err != nil || !slices.Equal(keysOf(got), want) {
 			t.Fatalf("List = %v, %v; want %v", keysOf(got), err, want)
-		}
-		if got, _ := j.List(ctx, ListFilter{State: "all", Limit: 3}); !slices.Equal(keysOf(got), want[:3]) {
-			t.Fatalf("Limit 3 = %v", keysOf(got))
 		}
 		searches := 0
 		for _, r := range s.Requests() {

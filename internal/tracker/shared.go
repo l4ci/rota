@@ -2,14 +2,6 @@ package tracker
 
 import "context"
 
-// firstN is the first n of list; n at or below zero keeps all of it.
-func firstN(list []Issue, n int) []Issue {
-	if n > 0 && len(list) > n {
-		return list[:n]
-	}
-	return list
-}
-
 // uniq drops empty and repeated names, keeping first-seen order.
 func uniq(names []string) []string {
 	var out []string
