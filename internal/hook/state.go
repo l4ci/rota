@@ -55,32 +55,6 @@ type HandoffState struct {
 	HandoffFailed bool   `json:"handoffFailed,omitempty"`
 }
 
-// UnmarshalJSON also accepts the old unowned, top-level counters. Their role
-// was not recorded, so seed both budgets to preserve the active role's history.
-// New records take precedence and subsequent writes store only owned budgets.
-func (s *State) UnmarshalJSON(data []byte) error {
-	type state State // avoid invoking this method recursively
-	var wire struct {
-		state
-		HandoffState
-		OrchestratorHandoff *HandoffState `json:"orchestratorHandoff"`
-		GuardHandoff        *HandoffState `json:"guardHandoff"`
-	}
-	if err := json.Unmarshal(data, &wire); err != nil {
-		return err
-	}
-	next := State(wire.state)
-	next.OrchestratorHandoff, next.GuardHandoff = wire.HandoffState, wire.HandoffState
-	if wire.OrchestratorHandoff != nil {
-		next.OrchestratorHandoff = *wire.OrchestratorHandoff
-	}
-	if wire.GuardHandoff != nil {
-		next.GuardHandoff = *wire.GuardHandoff
-	}
-	*s = next
-	return nil
-}
-
 var sessionIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 // StatePath is the state file of a session under a git common dir. The id
