@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Doc lints: checks on repository files, not on rota's behaviour. They need no
-# smoke state, so test/gate.sh runs this beside validate-skills and the Go
-# tests instead of inside the sequential smoke run (#79). Each check works in
-# its own temp dir.
+# smoke state, so test/gate.sh runs this beside the Go tests instead of inside
+# the sequential smoke run (#79). It is the one place the gate, the fast tier and
+# CI run validate-skills (#4736). Each check works in its own temp dir.
 #
 # Usage: bash test/doclint.sh
 # Env:   ROTA_BIN=<abs path> lints verbs against that binary instead of building one.
