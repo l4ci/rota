@@ -4,7 +4,6 @@
 # bare verb capture.
 echo "Section 147: fail-loud state writes"
 TMP_FL="$(mktemp -d)"
-trap 'rm -rf "$TMP_FL"' EXIT
 
 # 1. The lint: a bare capture is a convention violation, a guarded one is not.
 mkdir "$TMP_FL/bad" "$TMP_FL/good"
@@ -58,4 +57,3 @@ case "$msg" in *"verb exited 1"*) ;; *) fail "vfail message: $msg" ;; esac
 pass "vfail reports the exit code"
 
 rm -rf "$TMP_FL"
-trap 'rm -rf "$TMP"' EXIT

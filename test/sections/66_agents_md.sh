@@ -1,7 +1,6 @@
 echo "F84: managed blocks target AGENTS.md when present, else CLAUDE.md"
 
 TMP_AG="$(mktemp -d)"
-trap 'rm -rf "$TMP_AG"' EXIT
 mkdir -p "$TMP_AG/.rota"
 printf '# Knowledge\n\n## Architecture\n- x\n' > "$TMP_AG/.rota/KNOWLEDGE.md"
 blk() { "$ROTA_BIN" -C "$TMP_AG" block "$@"; }
@@ -33,13 +32,11 @@ grep -q "<!-- rota-knowledge-start -->" "$TMP_AG/web/AGENTS.md" || fail "F84[c]:
 [ ! -e "$TMP_AG/web/CLAUDE.md" ] || fail "F84[c]: web/CLAUDE.md must not be created"
 pass "F84[c]: sub-repo scope honours the sub-repo's AGENTS.md"
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$TMP_AG"
 
 echo "F84: instructions init sets up AGENTS.md + CLAUDE.md @AGENTS.md"
 
 TMP_II="$(mktemp -d)"
-trap 'rm -rf "$TMP_II"' EXIT
 # Prints one `action:file[:keys]` line per action, so the cases below compare plain text.
 actions_of() { python3 -c 'import json,sys; [print(a["action"]+":"+a["file"]+(":"+",".join(a["keys"]) if "keys" in a else "")) for a in json.load(sys.stdin)["data"]["actions"]]'; }
 init_ii() { hvj -C "$1" instructions init | actions_of; }
@@ -125,5 +122,4 @@ init_ii "$TMP_II/only" >/dev/null
 grep -q "rota-knowledge-start" "$TMP_II/only/AGENTS.md" || fail "F84[i]: block not moved"
 pass "F84[i]: blocks-only CLAUDE.md becomes the stub"
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$TMP_II"

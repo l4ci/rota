@@ -1,7 +1,6 @@
 echo "tracker call"
 
 TMP_TC="$(mktemp -d)"
-trap 'rm -rf "$TMP_TC"' EXIT
 mkdir -p "$TMP_TC/proj/.rota" "$TMP_TC/fake"
 echo '{"forge":{"provider":"github"},"issues":{}}' > "$TMP_TC/proj/.rota/config.json"
 
@@ -130,5 +129,3 @@ done
   [ "$rc" = 2 ] || fail "unknown provider value should exit 2 (got $rc)"
   pass "usage errors exit 2"
 )
-
-trap 'rm -rf "$TMP"' EXIT

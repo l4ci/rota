@@ -2,7 +2,6 @@
 echo "T03: knowledge rename-topic — atomic re-key on heading move"
 
 TMP_KR="$(mktemp -d)"
-trap 'rm -rf "$TMP_KR"' EXIT
 mkdir -p "$TMP_KR/.rota"
 
 # Seed KNOWLEDGE.md with two topics, three titled bullets, and prime the
@@ -180,6 +179,3 @@ data = json.load(sys.stdin)
 print(sum(1 for e in data if e["topic"] == "Networking"))') || vfail
 [ "$COUNT" = "0" ] || fail "auto-split flow left $COUNT orphan 'Networking::*' keys"
 pass "auto-split flow: no orphan sidecar entries under old topic"
-
-# Restore the global trap before the next section runs.
-trap 'rm -rf "$TMP"' EXIT

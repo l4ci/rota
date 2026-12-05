@@ -113,7 +113,6 @@ pass "B02 umbrella-cwd guards: 5 verbs refuse cleanly at an umbrella root"
 
 echo "F42 self-locate: cwd-anchored walk-up wins over the helper's own location"
 F42_TMP="$(mktemp -d)"
-trap 'rm -rf "$F42_TMP"' EXIT
 mkdir -p "$F42_TMP/.rota" "$F42_TMP/repo-a"
 echo '{"bugs":7,"features":0,"tasks":0,"milestones":0}' > "$F42_TMP/.rota/counters.json"
 (
@@ -123,5 +122,4 @@ echo '{"bugs":7,"features":0,"tasks":0,"milestones":0}' > "$F42_TMP/.rota/counte
 )
 AFTER_BUGS=$(python3 -c 'import json; print(json.load(open("'"$F42_TMP/.rota/counters.json"'"))["bugs"])')
 [ "$AFTER_BUGS" = "8" ] || fail "F42: test umbrella counters.json not incremented (expected 8, got $AFTER_BUGS)"
-trap 'rm -rf "$TMP"' EXIT
 pass "id next prefers the cwd-anchored walk-up"

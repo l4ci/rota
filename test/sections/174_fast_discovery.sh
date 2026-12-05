@@ -1,7 +1,6 @@
 echo "fast.sh rejects incomplete dependency discovery (#2712)"
 
 TMP_FAST_DISCOVERY=$(mktemp -d)
-trap 'rm -rf "$TMP_FAST_DISCOVERY"' EXIT
 mkdir -p "$TMP_FAST_DISCOVERY/test" "$TMP_FAST_DISCOVERY/leaf" "$TMP_FAST_DISCOVERY/consumer"
 cp "$TESTDIR/fast.sh" "$TESTDIR/gofmt.sh" "$TMP_FAST_DISCOVERY/test/"
 printf 'module example.com/fast\n\ngo 1.22\n' > "$TMP_FAST_DISCOVERY/go.mod"
@@ -62,5 +61,4 @@ OUT=$(GOWORK=off GOPROXY=off GOTOOLCHAIN=local FAST_DRY_RUN=1 \
 [ "$OUT" = $'plan: go ./leaf\nplan: tree-scans' ] || fail "a graph without dependents should select the leaf and tree scans: $OUT"
 
 rm -rf "$TMP_FAST_DISCOVERY"
-trap 'rm -rf "$TMP"' EXIT
 pass "fast.sh retains the changed package when discovery finds no dependents"

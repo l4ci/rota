@@ -2,7 +2,6 @@ echo "status handoff lookup verb"
 
 # Scratch tmpdir for this section — sibling to runner's $TMP to keep state clean.
 HANDOFF_TMP="$(mktemp -d)"
-trap 'rm -rf "$HANDOFF_TMP"' EXIT
 (
   cd "$HANDOFF_TMP"
   mkdir -p .rota/handoff web api
@@ -60,7 +59,5 @@ trap 'rm -rf "$HANDOFF_TMP"' EXIT
   rc=0; "$ROTA_BIN" status handoff --repo nonexistent "rota/x" >/dev/null 2>&1 || rc=$?
   [ "$rc" = 3 ] || { echo "FAIL: unregistered --repo should exit 3, got $rc"; exit 1; }
 )
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$HANDOFF_TMP"
 pass "status handoff lookup + canonical modes, umbrella fallback, error cases"
-

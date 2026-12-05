@@ -14,7 +14,6 @@ echo "worker verbs — herdr dispatch backend (round.dispatch: herdr)"
 #   (f) session check/ensure key on HERDR_ENV
 
 TMP_HD="$(mktemp -d)"
-trap 'rm -rf "$TMP_HD"' EXIT
 
 FAKE="$TMP_HD/fake"
 mkdir -p "$FAKE/bin" "$TMP_HD/repo/.rota"
@@ -312,5 +311,4 @@ NAME="$(awk '$1=="agent" && $2=="start" {print $3}' "$FAKE/log")"
 [[ "$NAME" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || fail "the agent name herdr gets must be valid, got '$NAME'"
 pass "worker dispatch in an uppercase workspace starts an agent with a valid name"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "worker verbs herdr dispatch contract"

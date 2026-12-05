@@ -85,6 +85,7 @@ How rota uses Jira:
 
 - **Keys.** Items are named by their key (`PROJ-123`), and so are branches (`ben/PROJ-123-...`). A `## Depends on` line counts keys of the project's own prefix; other key-shaped words (`UTF-8`, `ISO-8601`) are prose.
 - **Hidden state.** rota keeps its markers in issue properties, never in text people read: a marker comment (proof, design and plan notes, feedback, handoff) is posted without its markers and kept whole in `rota.comment.<comment id>`, and the fields block of an issue body is `rota.fields`.
+- **Descriptions on Cloud.** An edit that leaves the description text as rota reads it, such as `rota item field set`, writes only `rota.fields`, so images, mentions, tables and formatting stay. An edit that changes the text rewrites the whole description from Markdown and loses what Markdown cannot hold.
 - **Claims.** A claim is a plain comment, `Claimed by <claim id>`. The earliest one wins by the time Jira recorded it (then by comment id), never by the claimer's clock, and a release deletes that claimer's comment.
 - **Status.** Close and reopen pick the workflow transition by status category (to do, in progress, done), never by status name, so translated or renamed statuses work. A workflow with no transition into the wanted category fails with a hint. A not-planned close also adds the `not-planned` label.
 - **Labels and milestones.** Labels are Jira labels, created on first use; a label with a space is refused. Milestones are project versions (`fixVersions`); closing a milestone releases its version.

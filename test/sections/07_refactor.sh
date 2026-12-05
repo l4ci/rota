@@ -2,7 +2,6 @@ echo "refactor age / item complete counter / refactor reset"
 # Own state (#46): a private repo with a minimal BACKLOG, so the section passes
 # alone (SECTION_LIST) as well as after 06 in the ordered run.
 TMP_RF="$(mktemp -d)"
-trap 'rm -rf "$TMP_RF"' EXIT
 (
   cd "$TMP_RF"
   git init -q -b main . && git config user.email t@t && git config user.name t
@@ -66,4 +65,3 @@ EOF
   pass "ship merge rejects empty message"
   # Don't actually run ship pr — no remote
 )
-trap 'rm -rf "$TMP"' EXIT

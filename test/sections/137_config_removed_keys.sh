@@ -1,7 +1,6 @@
 echo "config: the unread issues keys are removed; old configs still work (#501)"
 
 CF="$(mktemp -d)"
-trap 'rm -rf "$CF"' EXIT
 mkdir -p "$CF/.rota"
 printf '{\n  "issues": {\n    "providers": {\n      "github": true,\n      "gitlab": true\n    },\n    "autoCreateLabel": true,\n    "filterMineOnly": true\n  }\n}\n' > "$CF/.rota/config.json"
 

@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # Section 32 — rota issues — helper existence + provider detection + manual-gate callouts.
-# F38 local-trap convention: each tmp tree installs its own trap; restore global before
-# the section's final pass line. (Helpers pass/fail and $REPO/$TMP from runner.sh/lib.sh.)
+# (Helpers pass/fail and $REPO/$TMP come from runner.sh/lib.sh.)
 set -euo pipefail
 
 # === Provider detection unit tests ===
 echo "Section 32: issues provider classification"
 TMP_PROV="$(mktemp -d)"
-trap 'rm -rf "$TMP_PROV"; trap '"'"'rm -rf "$TMP"'"'"' EXIT' EXIT
 
 (
   cd "$TMP_PROV"
@@ -42,13 +40,11 @@ trap 'rm -rf "$TMP_PROV"; trap '"'"'rm -rf "$TMP"'"'"' EXIT' EXIT
   [ "$out" = "local" ] || { echo "no origin → $out, expected local"; exit 1; }
 ) || fail "issues provider classification failed (see subshell output above)"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "issues provider classifies github/gitlab/local across 5 fixtures"
 
 # === issues imported smoke ===
 echo "Section 32: issues imported smoke"
 TMP_IMP="$(mktemp -d)"
-trap 'rm -rf "$TMP_IMP"; trap '"'"'rm -rf "$TMP"'"'"' EXIT' EXIT
 
 mkdir -p "$TMP_IMP/.rota/bugs" "$TMP_IMP/.rota/features" "$TMP_IMP/.rota/tasks"
 
@@ -101,13 +97,11 @@ out2=$(cd "$TMP_IMP" && hvj issues imported) || vfail
 count2=$(echo "$out2" | jq '.data.entries | length')
 [ "$count2" = "1" ] || fail "issues imported expected 1 entry after removing GH bullet, got $count2"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "issues imported indexes GH/GL refs from a fixture BACKLOG"
 
 # === issues imported --open-only smoke (F77) ===
 echo "Section 32: issues imported --open-only flag"
 TMP_OO="$(mktemp -d)"
-trap 'rm -rf "$TMP_OO"; trap '"'"'rm -rf "$TMP"'"'"' EXIT' EXIT
 
 mkdir -p "$TMP_OO/.rota/bugs" "$TMP_OO/.rota/features" "$TMP_OO/.rota/tasks"
 
@@ -166,13 +160,11 @@ echo "$out_combo" | jq -e '.data.entries | type == "array"' >/dev/null || \
 rc=0; (cd "$TMP_OO" && "$ROTA_BIN" issues imported --repo nonexistent >/dev/null 2>&1) || rc=$?
 [ "$rc" = "2" ] || fail "issues imported --repo should exit 2 (no repo scope), got $rc"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "issues imported --open-only filters by upstream state, no-ops gracefully without gh/glab"
 
 # === issues label / close ===
 echo "Section 32: issues label and close against the fake forges"
 TMP_IV="$(mktemp -d)"
-trap 'rm -rf "$TMP_IV"; trap '"'"'rm -rf "$TMP"'"'"' EXIT' EXIT
 
 for prov in github gitlab; do
   P="$TMP_IV/$prov"; mkdir -p "$P/.rota"
@@ -225,14 +217,12 @@ print({"labels": ",".join(sorted(i["labels"])), "state": i["state"].lower(),
   ) || fail "issues label/close on $prov failed (see subshell output above)"
 done
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$TMP_IV"
 pass "issues label and close behave on github and gitlab (data, store state, exit codes)"
 
 # === issues label/close exits: missing issue, no provider (#48) ===
 echo "Section 32: issues label/close exit 3 for a missing issue and no provider"
 TMP_EX="$(mktemp -d)"
-trap 'rm -rf "$TMP_EX"; trap '"'"'rm -rf "$TMP"'"'"' EXIT' EXIT
 
 mkexit() { # <dir> <origin url or ""> <config json>
   mkdir -p "$1/.rota"
@@ -280,5 +270,4 @@ mkexit "$P" "" '{"forge":{"provider":"github"},"issues":{}}'
 git -C "$P" remote add origin "https://gitlab.com/o/r.git"
 [ "$(cd "$P" && "$ROTA_BIN" --json issues provider | jget data.provider)" = "github" ] || fail "forge.provider should beat an origin naming a forge"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "issues label/close exit 3 for a missing issue and for no provider; forge.provider is the fallback"

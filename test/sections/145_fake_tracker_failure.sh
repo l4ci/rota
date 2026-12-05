@@ -3,7 +3,6 @@
 # containing 404 must not turn an injected HTTP 500 into a missing issue.
 echo "Section 145: fake tracker failures with 404 in the close comment"
 TMP_FFAIL="$(mktemp -d)"
-trap 'rm -rf "$TMP_FFAIL"' EXIT
 
 (
   cd "$TMP_FFAIL"
@@ -51,5 +50,4 @@ EOF
 )
 
 rm -rf "$TMP_FFAIL"
-trap 'rm -rf "$TMP"' EXIT
 pass "HTTP 500 stays exit 5 and HTTP 404 stays exit 3 with a 404-containing SHA on both forges"

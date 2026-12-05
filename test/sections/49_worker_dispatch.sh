@@ -14,7 +14,6 @@ echo "worker verbs — tmux dispatch pool, pane classifier, and merge gate"
 # it is why the gate re-verifies the MERGED tree rather than the branch.
 
 TMP_WD="$(mktemp -d)"
-trap 'rm -rf "$TMP_WD"' EXIT
 
 mkdir -p "$TMP_WD/.rota"
 (
@@ -584,5 +583,4 @@ if [ -d "$TMP_WD/.worktrees/w1" ]; then
 fi
 pass "worker pool reap --all removes worktrees, branches, and registry entries"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "worker verbs tmux dispatch contract"

@@ -1,7 +1,6 @@
 echo "migrate milestone-files: file mode refuses, the files stay (#1288)"
 
 TMP_MF="$(mktemp -d)"
-trap 'rm -rf "$TMP_MF"' EXIT
 mkdir -p "$TMP_MF/.rota/milestones"
 printf '{"issues":{"source":"file"}}\n' > "$TMP_MF/.rota/config.json"
 printf '# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n' > "$TMP_MF/.rota/BACKLOG.md"
@@ -13,5 +12,4 @@ rc=0
 [ -f "$TMP_MF/.rota/milestones/M01.md" ] || fail "file mode lost its milestone file"
 [ ! -e "$TMP_MF/.rota/archive/milestones/M01.md" ] || fail "file mode archived a live milestone"
 rm -rf "$TMP_MF"
-trap 'rm -rf "$TMP"' EXIT
 pass "migrate milestone-files refuses in file mode"

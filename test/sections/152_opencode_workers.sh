@@ -7,7 +7,6 @@ echo "opencode workers: kind, launch probes, account env, guard, pane states, ag
 # XDG tree, so the flag probe is checked against the real binary; everything
 # else stays on the fake.
 TMP_OC="$(mktemp -d)"
-trap 'rm -rf "${TMP_OC:?}"' EXIT
 
 OC="$TMP_OC/proj"
 FKB="$TMP_OC/bin"
@@ -190,4 +189,3 @@ ROTA_FAKE_OPENCODE_VERSION=99.0.0 doctor_run "$OC" "${DR_ENV[@]}"
 pass "doctor reports the opencode binary and version without gating on it"
 
 rm -rf "$TMP_OC"
-trap 'rm -rf "$TMP"' EXIT

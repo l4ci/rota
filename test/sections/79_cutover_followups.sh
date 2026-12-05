@@ -8,7 +8,6 @@ echo "F29: a dangling --repo / --repos exits 2 and leaves state untouched"
 # status, spikes and PRs. Each call is otherwise complete, so the exit-2 usage
 # error can only come from the dangling flag.
 RF_TMP="$(mktemp -d)"
-trap 'rm -rf "$RF_TMP"' EXIT
 (
   cd "$RF_TMP"
   git init -q -b main . && git config user.email t@t && git config user.name t
@@ -38,5 +37,4 @@ done
 
 [ "$(rf_state)" = "$BEFORE" ] || fail "F29: a dangling --repo / --repos changed project state"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "F29: dangling --repo / --repos exits 2 on ship, review, spike, status and git verbs, state untouched"

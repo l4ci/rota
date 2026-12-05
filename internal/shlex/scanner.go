@@ -166,41 +166,14 @@ func (sc *Scanner) collectInner(text string) error {
 // Substitution consumes `$(...)` at the cursor and records its body; `$((...))`
 // arithmetic is consumed and only the substitutions inside it are recorded,
 // unless the arithmetic opener closes before the final `))`. Parentheses
-// inside quotes do not count.
+// inside quotes do not count, nor do those in the body of a here-document
+// announced by a plain command (see substitutionEnd).
 func (sc *Scanner) Substitution() error {
 	arith := sc.Peek(2) == '('
 	start := sc.I + 2
-	depth, j := 1, start
-	arithOpenClose := -1
-	for j < len(sc.S) && depth > 0 {
-		switch sc.S[j] {
-		case '\\':
-			j++
-		case '\'':
-			if end := strings.IndexByte(sc.S[j+1:], '\''); end >= 0 {
-				j += end + 1
-			}
-		case '"':
-			for j++; j < len(sc.S) && sc.S[j] != '"'; j++ {
-				if sc.S[j] == '\\' {
-					j++
-				}
-			}
-		case '(':
-			depth++
-		case ')':
-			if arith && depth == 2 && arithOpenClose == -1 {
-				// This closes the parenthesis immediately after `$(`. Bash
-				// treats the body as command substitution if it closes before
-				// the final two closing parentheses.
-				arithOpenClose = j
-			}
-			depth--
-		}
-		j++
-	}
-	if depth > 0 {
-		return ErrUnbalanced
+	j, arithOpenClose, err := sc.substitutionEnd(sc.I)
+	if err != nil {
+		return err
 	}
 	if arith {
 		body := sc.S[start : j-1]
@@ -216,4 +189,162 @@ func (sc *Scanner) Substitution() error {
 	}
 	sc.I = j
 	return nil
+}
+
+// substitutionEnd finds where the `$(` at index at ends: end is the index just
+// past its closing parenthesis. For `$((`, arithOpenClose is the index of the
+// parenthesis that closes the one right after `$(`: bash treats the body as
+// command substitution if it closes before the final two.
+func (sc *Scanner) substitutionEnd(at int) (end, arithOpenClose int, err error) {
+	arith := at+2 < len(sc.S) && sc.S[at+2] == '('
+	j := at + 2
+	depth := 1
+	arithOpenClose = -1
+	comment := false
+	// plain holds while the scan has passed only text it can prove cannot give a
+	// `<<` another meaning (see isPlainByte). It never comes back: telling where
+	// any other construct ends needs a shell parser, and a `<<` wrongly taken as
+	// a here-document hides the commands after it.
+	plain := !arith
+	var pending []announced
+	for j < len(sc.S) && depth > 0 {
+		switch sc.S[j] {
+		case '\\':
+			plain = false
+			j++
+		case '\'':
+			if end := strings.IndexByte(sc.S[j+1:], '\''); end >= 0 {
+				j += end + 1
+			} else {
+				plain = false
+			}
+		case '"':
+			for j++; j < len(sc.S) && sc.S[j] != '"'; j++ {
+				if sc.S[j] == '\\' {
+					j++
+				} else if strings.HasPrefix(sc.S[j:], "$(") {
+					// Its quotes and here-documents are its own.
+					inner, _, err := sc.substitutionEnd(j)
+					if err != nil {
+						return 0, 0, err
+					}
+					j = inner - 1
+				} else if sc.S[j] == '`' || strings.HasPrefix(sc.S[j:], "${") || strings.HasPrefix(sc.S[j:], "$[") {
+					plain = false // its own quotes can end this loop early
+				}
+			}
+		case '#':
+			plain = false
+			comment = comment || strings.IndexByte(" \t\n;|&()", sc.S[j-1]) >= 0
+		case '$':
+			// Only `$name` and `$(` are modelled.
+			nested := j+1 < len(sc.S) && sc.S[j+1] == '('
+			plain = plain && (nested || j+1 < len(sc.S) && isNameByte(sc.S[j+1]))
+			if nested && !comment {
+				// A nested substitution is scanned on its own, also inside $((...)).
+				inner, _, err := sc.substitutionEnd(j)
+				if err != nil {
+					return 0, 0, err
+				}
+				j = inner
+				continue
+			}
+		case '\n':
+			comment = false
+			if len(pending) > 0 {
+				next, err := sc.skipBodies(j+1, pending)
+				if err != nil {
+					return 0, 0, err
+				}
+				j, pending = next, nil
+				continue
+			}
+		case '<':
+			if strings.HasPrefix(sc.S[j:], "<<<") {
+				j += 2
+			} else if strings.HasPrefix(sc.S[j:], "<<") {
+				hd := &Scanner{S: sc.S, I: j}
+				if h, err := hd.HeredocHeader(); err == nil && hd.I > j+2 {
+					trusted := plain && !h.dollar && followsWord(sc.S, j)
+					pending = append(pending, announced{h, trusted})
+					if trusted {
+						j = hd.I
+						continue
+					}
+				}
+				j++
+			}
+		case '(':
+			plain = false
+			depth++
+		case ')':
+			if arith && depth == 2 && arithOpenClose == -1 {
+				arithOpenClose = j
+			}
+			plain = false
+			depth--
+		default:
+			plain = plain && isPlainByte(sc.S[j])
+		}
+		j++
+	}
+	if depth > 0 {
+		return 0, 0, ErrUnbalanced
+	}
+	return j, arithOpenClose, nil
+}
+
+// isPlainByte reports whether an unquoted c is ordinary command text. Anything
+// not listed, such as `[`, `{` or a parenthesis, opens or ends a construct the
+// scan does not model.
+func isPlainByte(c byte) bool {
+	return isNameByte(c) || strings.IndexByte(" \t\r-./:,%+=~@*?!^;&|<>", c) >= 0
+}
+
+// followsWord reports whether the `<<` at index at comes after a word of its
+// command, not at the start of one.
+func followsWord(s string, at int) bool {
+	before := strings.TrimRight(s[:at], " \t")
+	return before != "" && strings.IndexByte("(;&|<>\n", before[len(before)-1]) < 0
+}
+
+func isNameByte(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// announced is a `<<` seen inside a substitution; trusted when only plain
+// command text came before it.
+type announced struct {
+	Heredoc
+	trusted bool
+}
+
+// skipBodies returns the index after the trusted bodies that start at at. A
+// body with no delimiter line is not skipped: its text is scanned as before, so
+// a `<<` that was no here-document cannot swallow the closing parenthesis. An
+// untrusted body is never skipped. It is ErrAmbiguous when it holds a byte that
+// would be counted differently if it were one: either reading could then hide
+// commands.
+func (sc *Scanner) skipBodies(at int, pending []announced) (int, error) {
+	b := &Scanner{S: sc.S, I: at}
+	end, skip := at, true
+	for _, h := range pending {
+		body, found, err := b.HeredocBody(h.Heredoc, true)
+		if err != nil {
+			return 0, err
+		}
+		if !found {
+			break
+		}
+		if !h.trusted || !skip {
+			if strings.ContainsAny(h.Delim+body, "'\"()\\`") {
+				return 0, ErrAmbiguous
+			}
+			skip = false
+		}
+		if skip {
+			end = b.I
+		}
+	}
+	return end, nil
 }

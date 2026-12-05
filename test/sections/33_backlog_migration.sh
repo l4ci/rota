@@ -3,9 +3,6 @@ echo "init BACKLOG.md migration (F71/T1)"
 # Self-contained: each subtest uses its own BOOT_DIR so state doesn't bleed.
 BOOT_DIR="$TMP/boot-test-31"
 
-# Local trap pattern (F38/F62 convention): save runner's EXIT trap, restore after.
-trap 'rm -rf "$BOOT_DIR"; trap '"'"'rm -rf "$TMP"'"'"' EXIT' EXIT
-
 # ── (a) Fresh init seeds BACKLOG.md, not TODO.md ─────────────────────────────
 mkdir -p "$BOOT_DIR"
 OUT=$(cd "$BOOT_DIR" && hvj init) || fail "init failed on a fresh directory: $OUT"
@@ -54,4 +51,3 @@ pass "init check exits 1 and names the missing path when uninitialized"
 
 # ── Cleanup ───────────────────────────────────────────────────────────────────
 rm -rf "$BOOT_DIR"
-trap 'rm -rf "$TMP"' EXIT

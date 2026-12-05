@@ -65,9 +65,9 @@ fi
 # Resolve to the physical path here so sections comparing against $TMP match `pwd -P` output
 # from verbs like `rota repo umbrella` (which would otherwise mismatch on Darwin).
 # Root every temp dir of this run under one base (#110). Sections and
-# the helpers all call mktemp, and sections replace the EXIT trap (F38), so
-# per-site cleanup cannot be relied on: TMPDIR rooting lets the runner remove
-# everything in one rm -rf. Go and Python callers inherit it too.
+# the helpers all call mktemp, and a failing section stops before its own
+# cleanup: TMPDIR rooting lets the runner remove everything in one rm -rf, so
+# sections need no EXIT trap for temp dirs. Go and Python callers inherit it too.
 # A failed mktemp must stop the run: "cd ''" would stay in the cwd, and the EXIT
 # trap below would then delete it. The rota-smoke. prefix lets doctor tell
 # these dirs from other programs' tmp.* ones (#85).
@@ -215,7 +215,7 @@ git add -A && git commit -q -m "seed"
 export ROTA_SMOKE_ASSERTION_EXIT=97
 source "$TESTDIR/lib.sh"
 
-# F62 — static preamble scan: shadowing / trap-convention violations
+# F62 — static preamble scan: convention violations
 # in test/sections/*.sh fail fast before any section runs.
 check_section_conventions "$TESTDIR/sections" || exit 1
 
@@ -225,12 +225,12 @@ check_section_conventions "$TESTDIR/sections" || exit 1
 # cd back to $TMP before each section. Under v4.1's partial-tracking model,
 # a section that leaves cwd inside a sub-fixture (via inner cd) and lets the
 # next section's `.rota/` writes target the dev tree's `.rota/` is a real leak.
-# This pin is defensive — sections following the F38 local-trap convention
-# should already restore cwd, but enforcing it at the boundary makes the
-# leak guard catch only true walk-up clobbers, not cwd-drift residue.
+# This pin is defensive — sections should already restore cwd, but enforcing
+# it at the boundary makes the leak guard catch only true walk-up clobbers,
+# not cwd-drift residue.
 #
-# The loop runs in a subshell: sections replace the EXIT trap (F38), and the
-# runner's own trap above must survive them to remove the temp tree.
+# The loop runs in a subshell: sections that start processes set their own EXIT
+# trap, and the runner's trap above must survive them to remove the temp tree.
 # It is not written `( … ) || rc=$?`: bash ignores set -e inside a subshell
 # that is the left side of `||`, so a failing section would carry on.
 set +e

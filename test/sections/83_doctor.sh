@@ -4,7 +4,6 @@ echo "C6: rota doctor reports each preflight check and exits 1 on any failure"
 # forge CLIs without ever touching the real ones. Only git is the real one
 # (symlinked in): doctor's git calls are read-only.
 TMP_DR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DR"' EXIT
 
 DR_BIN="$TMP_DR/bin"
 mkdir -p "$DR_BIN"
@@ -168,5 +167,3 @@ rc=0; OUT="$(DR_TMUX=/tmp/tmux-1/default,1,0 dr_run "$TMP_DR/proj")" || rc=$?
 [ "$(printf '%s' "$OUT" | dr_field host detail)" = "tmux on PATH" ] || fail "C6[h]: tmux session not detected: $OUT"
 rm "$DR_BIN/tmux"
 pass "C6[h]: doctor detects the host like the round verbs when round.dispatch is subagent"
-
-trap 'rm -rf "$TMP"' EXIT

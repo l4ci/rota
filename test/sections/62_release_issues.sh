@@ -1,7 +1,6 @@
 echo "Issue mode: release gate, notes from issues, milestone close-out"
 
 TMP_RL="$(mktemp -d)"
-trap 'rm -rf "$TMP_RL"' EXIT
 
 for prov in github gitlab; do
   P="$TMP_RL/$prov"; mkdir -p "$P/.rota"
@@ -138,5 +137,4 @@ P="$TMP_RL/file"; mkdir -p "$P/.rota/milestones"
   done
 )
 
-trap 'rm -rf "$TMP"' EXIT
 pass "release: gate (blocked/warning/clear), notes by type, close-out and idempotent re-run (github, gitlab), file mode refuses"

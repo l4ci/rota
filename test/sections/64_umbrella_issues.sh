@@ -1,7 +1,6 @@
 echo "Umbrella issue mode: per-sub-repo trackers"
 
 TMP_UI="$(mktemp -d)"
-trap 'rm -rf "$TMP_UI"' EXIT
 
 U="$TMP_UI/umb"; mkdir -p "$U/.rota" "$TMP_UI/db"
 echo '{"issues":{"source":"forge"}}' > "$U/.rota/config.json"
@@ -276,5 +275,4 @@ done
   [ -f "$U/glrepo/gl-only.txt" ] || fail "umbrella issues: ship merge --repo glrepo did not land the file in glrepo"
 ) 2>"$TMP_UI/subshell.err" || { cat "$TMP_UI/subshell.err" >&2; fail "umbrella issue mode section failed"; }
 rm -rf "$TMP_UI"
-trap 'rm -rf "$TMP"' EXIT
 pass "umbrella issue mode: per-repo stores, merged backlog, refs, claim, complete, capture routing, milestones, release, review queue"

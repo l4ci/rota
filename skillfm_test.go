@@ -17,7 +17,7 @@ import (
 // YAML would drop. Every reader of SKILL.md front matter must accept that
 // advice and read the same text: the validator, fmlite (which site-sync reads
 // through) and the Go loader. This fixture runs one folded SKILL.md through all
-// of them, site-sync end to end.
+// of them, site-sync end to end, and through the eval runner.
 
 // Two paragraphs: YAML folds the blank line into a newline, and every reader must agree.
 const foldedDescription = "Use when the user wants a thing: a colon in plain YAML\n  would break Codex.\n\n  A second paragraph, folded too.\n"
@@ -111,6 +111,23 @@ func TestFoldedFrontMatterReadersAgree(t *testing.T) {
 			}
 		}
 		t.Error("site-sync wrote no rota-work card")
+	})
+
+	t.Run("evals", func(t *testing.T) {
+		out, err := exec.Command("python3", "-I", "-B", "-c",
+			"import sys, json, pathlib; sys.path.insert(0, sys.argv[1]); import run; run.SKILLS = pathlib.Path(sys.argv[2]); print(json.dumps(run.descriptions()['rota-work']))",
+			"test/evals", filepath.Join(root, "skills")).CombinedOutput()
+		if err != nil {
+			t.Fatalf("eval runner rejects a folded description: %s", out)
+		}
+		var got string
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		// The eval listing is one line per skill, so it collapses whitespace.
+		if want := strings.Join(strings.Fields(foldedWant), " "); got != want {
+			t.Errorf("eval runner read %q, want %q", got, want)
+		}
 	})
 
 	t.Run("go-load", func(t *testing.T) {

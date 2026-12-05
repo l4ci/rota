@@ -3,7 +3,6 @@ echo "C6: rota reap lists and clears a stale round lease and nothing a live roun
 # Everything lives in one fresh mktemp dir, and only --kind lease is applied,
 # so no real tab or agent can be touched.
 TMP_RP="$(mktemp -d)"
-trap 'rm -rf "$TMP_RP"' EXIT
 
 RP="$TMP_RP/proj"
 mkdir -p "$RP/.rota"
@@ -85,4 +84,3 @@ rp_git rev-parse -q --verify refs/heads/codex/7-ext >/dev/null || fail "reap[ext
 pass "reap[external]: a merged branch checked out outside .worktrees/ is listed as held, never deleted"
 
 rm -rf "${TMP_RP:?}"
-trap 'rm -rf "$TMP"' EXIT

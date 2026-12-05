@@ -2,7 +2,6 @@ echo "init umbrella (--list, register, idempotence) and version --drift"
 
 # the scan: immediate children with a .git entry, hidden and plain dirs ignored
 TMP_U="$(mktemp -d)"
-trap 'rm -rf "$TMP_U"' EXIT
 mkdir -p "$TMP_U/web/.git" "$TMP_U/api/.git" "$TMP_U/docs" "$TMP_U/.hidden/.git" "$TMP_U/wt"
 echo "gitdir: elsewhere" > "$TMP_U/wt/.git"
 
@@ -42,7 +41,6 @@ pass "init umbrella is idempotent and keeps prior registrations"
 
 # version --drift: stamped (merged config) against the running binary
 TMP_V="$(mktemp -d)"
-trap 'rm -rf "$TMP_U" "$EMPTY" "$TMP_V"' EXIT
 mkdir -p "$TMP_V/.rota"
 echo '{}' > "$TMP_V/.rota/config.json"
 OUT=$(cd "$TMP_V" && hvj version --drift) || fail "version --drift failed: $OUT"
@@ -56,7 +54,6 @@ if [ -n "$INSTALLED" ]; then
 fi
 rc=0; (cd "$EMPTY" && "$ROTA_BIN" version --drift >/dev/null 2>&1) || rc=$?
 [ "$rc" = 3 ] || fail "version --drift without .rota/ should exit 3, got $rc"
-trap 'rm -rf "$TMP"' EXIT
 pass "version --drift reports unknown/drift from the stamp and exits 3 without .rota/"
 
 rm -rf "${TMP_U:?}" "${EMPTY:?}" "${TMP_V:?}"

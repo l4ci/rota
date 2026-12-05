@@ -1,7 +1,6 @@
 echo "migrate milestones: Acceptance criteria becomes Acceptance with checkboxes; preview first, idempotent (#853)"
 
 TMP_MM="$(mktemp -d)"
-trap 'rm -rf "$TMP_MM"' EXIT
 mkdir -p "$TMP_MM/.rota/milestones"
 printf '{"issues":{"source":"file"}}\n' > "$TMP_MM/.rota/config.json"
 printf '# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n' > "$TMP_MM/.rota/BACKLOG.md"
@@ -56,13 +55,11 @@ OUT=$(mm migrate milestones --apply) || rc=$?
 [ "$rc" -eq 0 ] || fail "second apply exited $rc: $OUT"
 [ "$OUT" = "nothing to migrate" ] || fail "second apply output: $OUT"
 rm -rf "$TMP_MM"
-trap 'rm -rf "$TMP"' EXIT
 pass "migrate milestones previews, applies and is idempotent"
 
 # Exercise the label migration through the CLI and the fake tracker boundary.
 (
   ML="$(mktemp -d)"
-  trap 'rm -rf "$ML"' EXIT
   mkdir -p "$ML/.rota"
   printf '{"forge":{"provider":"github"},"issues":{"source":"github","labels":{"support":"remote"}},"round":{"support":"mac"}}\n' > "$ML/.rota/config.json"
   cd "$ML"

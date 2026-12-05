@@ -2,7 +2,6 @@ echo "release version"
 # Case 1: .claude-plugin/plugin.json (priority candidate)
 DV1="$(mktemp -d)"
 TMP_DV="$DV1"
-trap 'rm -rf "$TMP_DV"' EXIT
 (
   cd "$DV1"
   mkdir -p .rota .claude-plugin
@@ -350,5 +349,4 @@ pass "release host returns none with no origin"
   [ "$rc" = 4 ] && [ "$(printf '%s' "$OUT" | jget data.blockedBy)" = "forge" ] || { echo "FAIL: expected exit 4 blockedBy forge for bitbucket.org, got $rc '$OUT'"; exit 1; }
 )
 rm -rf "$DH1"
-trap 'rm -rf "$TMP"' EXIT
 pass "release host classifies github/gitlab/github-enterprise/gitlab-self-hosted/none, refuses an unknown origin"

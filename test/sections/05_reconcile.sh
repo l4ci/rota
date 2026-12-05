@@ -234,7 +234,6 @@ pass "knowledge query returns only requested topics"
 
 echo "knowledge stats"
 KS_TMP="$(mktemp -d)"
-trap 'rm -rf "$KS_TMP"' EXIT
 (
   cd "$KS_TMP"
   mkdir -p .rota
@@ -260,11 +259,9 @@ EOF
   [ "$TINY_BULLETS" = "1" ] || fail "Tiny bullet count != 1: $TINY_BULLETS"
   pass "knowledge stats handles tiny topics"
 )
-trap 'rm -rf "$TMP"' EXIT
 
 echo "knowledge stats no KNOWLEDGE.md"
 KS2_TMP="$(mktemp -d)"
-trap 'rm -rf "$KS2_TMP"' EXIT
 (
   cd "$KS2_TMP"
   mkdir -p .rota
@@ -272,7 +269,6 @@ trap 'rm -rf "$KS2_TMP"' EXIT
   [ "$(echo "$OUT" | jget data.topics)" = "[]" ] || fail "missing-file should yield empty: $OUT"
   pass "knowledge stats silent-empty on missing KNOWLEDGE.md"
 )
-trap 'rm -rf "$TMP"' EXIT
 
 echo "decisions query"
 cat > .rota/DECISIONS.md <<'EOF'
@@ -337,7 +333,6 @@ EOF
 echo "init (DECISIONS.md seed)"
 # Fresh tmpdir so we test init on a truly clean slate
 BOOT_TMP="$(mktemp -d)"
-trap 'rm -rf "$BOOT_TMP"' EXIT
 cd "$BOOT_TMP"
 git init -q
 git config user.email t@t && git config user.name t
@@ -354,5 +349,3 @@ grep -q "user content marker" .rota/DECISIONS.md || fail "init overwrote existin
 pass "init idempotent — preserves existing DECISIONS.md content"
 
 cd "$TMP"
-trap 'rm -rf "$TMP"' EXIT
-
