@@ -388,9 +388,15 @@ func (j *Jira) Edit(ctx context.Context, key IssueKey, e IssueEdit) error {
 	}
 	if e.Body != nil {
 		text, fields := fieldsProperty(*e.Body)
-		f["description"] = nil
-		if text != "" {
-			f["description"] = j.wire(text)
+		keep, err := j.keepsDescription(ctx, key, text)
+		if err != nil {
+			return err
+		}
+		if !keep {
+			f["description"] = nil
+			if text != "" {
+				f["description"] = j.wire(text)
+			}
 		}
 		in["properties"] = []jiraProperty{{propFields, fields}}
 	}
@@ -416,6 +422,25 @@ func (j *Jira) Edit(ctx context.Context, key IssueKey, e IssueEdit) error {
 		return nil
 	}
 	return j.rest.Do(ctx, "PUT", p, in, nil)
+}
+
+// keepsDescription reports whether text is what the stored description already
+// reads back as, so an edit must not write it. Only Cloud asks: its ADF -> Markdown
+// -> ADF round trip drops media, mentions, marks and tables.
+func (j *Jira) keepsDescription(ctx context.Context, key IssueKey, text string) (bool, error) {
+	if !j.cloud {
+		return false, nil
+	}
+	p, err := j.path(key, "?fields=description")
+	if err != nil {
+		return false, err
+	}
+	var d jiraIssue
+	if err := j.rest.Do(ctx, "GET", p, nil, &d); err != nil {
+		return false, err
+	}
+	// the reader trims trailing space, so a trailing newline is no change
+	return strings.TrimRight(text, " \t\r\n") == j.text(d.Fields.Description), nil
 }
 
 // EnsureLabels only checks the names: Jira creates a label on first use.
