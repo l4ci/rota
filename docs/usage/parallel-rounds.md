@@ -722,14 +722,19 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
   `git push origin main`. A push with no refspec (`git push`, `git push origin`) is refused when the
   current branch or its upstream is a base branch, or when it carries `--git-dir`; `--all` and
   `--branches` are refused, `--tags` alone passes. A new branch that still
-  tracks the base needs its name spelled out (`git push -u origin <branch>`). `push.default` and
-  remote push refspecs are not read. When the base cannot be resolved, only `main` and `master` are
+  tracks the base needs its name spelled out (`git push -u origin <branch>`). Such a push is also
+  refused when the configured `remote.<name>.push` targets a base branch, deletes a ref or is a
+  pattern, when the remote is in mirror mode, when `push.default` is `matching`, or when it runs under a `GIT_CONFIG*` variable or a
+  `-c`/`--config-env` pair that can redirect it (`push.*`, `include.*`, `remote.<name>.push` or
+  `.mirror`, `remote.pushDefault`, `branch.<name>.remote`, `.pushRemote` or `.merge`). When the base cannot be resolved, only `main` and `master` are
   guarded
 - a force-push (`--force`, `-f`, `--force-with-lease`, `+ref`) to any branch but the worker's own,
   `git push --delete`, `:ref`, `--mirror` and `--prune`; pushing the current branch, with or without
   `--force-with-lease`, is fine. A forced push, a push of `HEAD`, a push with no refspec or a `git branch` rewrite in a
   directory the guard cannot resolve (`~`, `$VAR`, `cd -`, `popd`, or a hook payload with an empty
-  working directory) is refused: use a literal path
+  working directory) is refused: use a literal path. A forced push, a push of `HEAD`
+  and a `git branch` rewrite are refused too under `--git-dir`, `--work-tree`, `GIT_DIR` or
+  `GIT_WORK_TREE`
 - `git reset --hard` outside the slot's own worktree
 - `git branch -D` and `-d -f`, and `git branch -f`, `--force`, `-m`, `-M`, `-C` or `-c -f` on a base branch or any
   branch but the worker's own (`git branch -f <own-branch> <sha>` is fine)

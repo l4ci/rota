@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
@@ -14,10 +15,13 @@ type gitCall struct {
 	sub        string
 	args       []string
 	dirUnknown bool
+	// pushConfig is the first per-call config pair or GIT_CONFIG* variable
+	// that may redirect a bare push ("" when there is none).
+	pushConfig string
 }
 
 func (g *guard) git(args []string, sc scope) error {
-	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree}
+	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree, pushConfig: sc.configEnv}
 	if sc.chdir {
 		c.dir = sc.dir
 	}
@@ -33,7 +37,18 @@ loop:
 			}
 			c.chdir(args[i+1])
 			i += 2
-		case a == "-c" || a == "--super-prefix" || a == "--config-env" || a == "--namespace":
+		case a == "-c" || a == "--config-env":
+			if i+1 < len(args) {
+				c.configPair(args[i+1])
+			}
+			i += 2
+		case strings.HasPrefix(a, "--config-env="):
+			c.configPair(strings.TrimPrefix(a, "--config-env="))
+			i++
+		case strings.HasPrefix(a, "-c"):
+			c.configPair(a[2:])
+			i++
+		case a == "--super-prefix" || a == "--namespace":
 			i += 2
 		case a == "--git-dir" || a == "--work-tree":
 			if i+1 >= len(args) {
@@ -76,6 +91,33 @@ func (c *gitCall) chdir(d string) {
 	}
 	c.dir = joinDir(c.dir, d)
 	c.dirUnknown = c.dir == ""
+}
+
+// configPair records a `-c key=val` or `--config-env key=VAR` pair that may
+// redirect a bare push, or whose key the guard cannot read (#4826).
+func (c *gitCall) configPair(pair string) {
+	key, _, _ := strings.Cut(pair, "=")
+	if c.pushConfig == "" && redirectsPush(key) {
+		c.pushConfig = pair
+	}
+}
+
+// redirectsPush reports a config key that can move the target of a push with no
+// refspec: push.*, what picks the remote or the upstream, a remote's push
+// refspec or mirror mode, and an include that can set any of them.
+func redirectsPush(key string) bool {
+	k := strings.ToLower(key)
+	section, rest, _ := strings.Cut(k, ".")
+	name := rest[strings.LastIndex(rest, ".")+1:]
+	switch section {
+	case "push", "include", "includeif":
+		return true
+	case "remote":
+		return name == "push" || name == "mirror" || name == "pushdefault"
+	case "branch":
+		return name == "remote" || name == "pushremote" || name == "merge"
+	}
+	return k == "" || strings.ContainsAny(k, "$`")
 }
 
 // readDir is the directory to read git state from, with workTree ("" for
@@ -228,7 +270,8 @@ func (g *guard) reset(c gitCall) error {
 }
 
 func (g *guard) push(c gitCall) error {
-	short, long, pos := flagsOf(pushArgs(c.args))
+	args, repo, hasRepo := pushArgs(c.args)
+	short, long, pos := flagsOf(args)
 	if long["--mirror"] {
 		g.deny("git push --mirror overwrites every remote ref")
 		return nil
@@ -242,8 +285,9 @@ func (g *guard) push(c gitCall) error {
 		return nil
 	}
 	force := short['f'] || long["--force"] || long["--force-with-lease"] || long["--force-if-includes"]
+	remote, named := repo, hasRepo
 	if len(pos) > 0 {
-		pos = pos[1:] // the remote
+		remote, pos, named = pos[0], pos[1:], true
 	}
 	if len(pos) == 0 {
 		every := long["--all"] || long["--branches"]
@@ -251,11 +295,11 @@ func (g *guard) push(c gitCall) error {
 		case force && every:
 			g.deny("git push --force --all rewrites every branch")
 		case force:
-			return g.forceUpstream(c)
+			return g.refspecless(c, remote, named, true)
 		case every:
 			g.deny("git push --all updates every branch, a base branch included: push your own branch by name")
 		case !long["--tags"]: // --tags alone does not push the branch
-			return g.barePush(c)
+			return g.refspecless(c, remote, named, false)
 		}
 		return nil
 	}
@@ -350,8 +394,12 @@ func (g *guard) base() string {
 // branches returns the branch checked out where c runs and the worker's own branch,
 // the one checked out in its worktree. They differ when -C or a cd points at
 // another worktree, so a force from there must not pass as the worker's own.
-// An unknown directory is a guard error naming what.
+// An unknown directory is a guard error naming what, and so is another git dir
+// or work tree: the branch is read from the call's directory (#4827).
 func (g *guard) branches(c gitCall, what string) (cur, own string, err error) {
+	if c.gitDir != "" || c.workTree != "" {
+		return "", "", guardErr("git --git-dir or --work-tree with " + what)
+	}
 	cur, err = g.current(c, what)
 	if err != nil {
 		return "", "", err
@@ -382,19 +430,131 @@ func (g *guard) current(c gitCall, what string) (string, error) {
 // upstream is the upstream of the branch checked out where c runs, as
 // remote/branch, and the branch name alone; both "" when there is none.
 func (g *guard) upstream(c gitCall, what string) (up, name string, err error) {
-	up, err = g.env.Upstream(c.dir)
+	up, name, err = g.env.Upstream(c.dir)
 	if err != nil {
 		return "", "", guardErr("could not read the upstream for " + what)
-	}
-	name = up
-	if _, after, ok := strings.Cut(up, "/"); ok {
-		name = after
 	}
 	return up, name, nil
 }
 
+// refspecless judges a push that names no refspec: git picks the target from
+// the branch and its config, so no per-call pair may redirect it, and both the
+// upstream and the configured target are judged (#4826). named says the line
+// spells out the remote.
+func (g *guard) refspecless(c gitCall, remote string, named, force bool) error {
+	if c.pushConfig != "" {
+		g.deny("git push with no refspec under per-call config %s: it can redirect the push; name your own branch", c.pushConfig)
+		return nil
+	}
+	check := g.barePush
+	if force {
+		check = g.forceUpstream
+	}
+	if err := check(c); err != nil || g.reason != "" {
+		return err
+	}
+	if named && (remote == "" || strings.ContainsAny(remote, "$`")) {
+		remote = "" // not a literal: every remote counts
+	}
+	return g.configuredPush(c, remote, named, force)
+}
+
+// configuredPush judges what remote.<name>.push, or else push.default, sends a
+// refspec-less push to. remote is the one the line names, "" to resolve it.
+func (g *guard) configuredPush(c gitCall, remote string, named, force bool) error {
+	const what = "a push with no refspec"
+	cur, err := g.current(c, what)
+	if err != nil {
+		return err
+	}
+	cfg, err := g.env.Config(c.dir)
+	if err != nil {
+		return guardErr("could not read the push config for " + what)
+	}
+	last := func(key string) string {
+		if v := cfg[key]; len(v) > 0 {
+			return v[len(v)-1]
+		}
+		return ""
+	}
+	if remote == "" && !named {
+		for _, key := range []string{"branch." + cur + ".pushremote", "remote.pushdefault", "branch." + cur + ".remote"} {
+			if remote = last(key); remote != "" {
+				break
+			}
+		}
+	}
+	// git may pick any remote the guard cannot name.
+	remotes := []string{remote}
+	if remote == "" {
+		remotes = nil
+		for key := range cfg {
+			if rest, ok := strings.CutPrefix(key, "remote."); ok && strings.Contains(rest, ".") {
+				remotes = append(remotes, rest[:strings.LastIndex(rest, ".")])
+			}
+		}
+		slices.Sort(remotes)
+		remotes = slices.Compact(remotes)
+	}
+	var specs []string
+	for _, r := range remotes {
+		// A key with no value is true to git and arrives as "", so only an
+		// explicit false spelling turns mirror mode off.
+		if key := "remote." + r + ".mirror"; len(cfg[key]) > 0 {
+			switch strings.ToLower(last(key)) {
+			case "false", "no", "off", "0":
+			default:
+				g.deny("%s makes this push update every ref, a base branch included: push your own branch by name", key)
+				return nil
+			}
+		}
+		specs = append(specs, cfg["remote."+r+".push"]...)
+	}
+	if len(specs) == 0 {
+		if last("push.default") == "matching" {
+			g.deny("push.default=matching pushes every matching branch, a base branch included: push your own branch by name")
+		}
+		return nil
+	}
+	for _, spec := range specs {
+		forced := force || strings.HasPrefix(spec, "+")
+		bare := strings.TrimPrefix(spec, "+")
+		switch {
+		case strings.HasPrefix(bare, "^"): // excludes refs, pushes none
+			continue
+		case bare == ":":
+			g.deny("configured push refspec %s pushes every matching branch, a base branch included: push your own branch by name", spec)
+			return nil
+		case strings.HasPrefix(bare, ":"):
+			g.deny("configured push refspec %s deletes a remote ref: not for workers", spec)
+			return nil
+		case strings.Contains(bare, "*"):
+			return guardErr("cannot read the target of the configured push refspec " + spec)
+		}
+		dst := strings.TrimPrefix(pushDst(spec), "heads/")
+		if pushesHead(spec) {
+			dst = cur
+		}
+		own := dst
+		if forced {
+			if _, own, err = g.branches(c, "a forced push"); err != nil {
+				return err
+			}
+		}
+		switch {
+		case g.isBase(dst):
+			g.deny("configured push refspec %s targets %s, a base branch: workers never land code there; name your own branch", spec, dst)
+			return nil
+		case forced && dst != own:
+			g.deny("configured push refspec %s force-pushes %s: a worker may force only its own branch (%s)", spec, dst, own)
+			return nil
+		}
+	}
+	return nil
+}
+
 // barePush: a push with no refspec and no force updates the current branch or
-// its upstream, so neither may be a base branch. push.default is not modelled.
+// its upstream, so neither may be a base branch.
 func (g *guard) barePush(c gitCall) error {
 	const what = "a push with no refspec"
 	// The branch is read from the call's directory, not from another git dir.
@@ -437,16 +597,27 @@ func (g *guard) forceUpstream(c gitCall) error {
 }
 
 // pushArgs drops the values of push options that take one, so they are not read
-// as the remote or a refspec.
-func pushArgs(args []string) []string {
-	var out []string
+// as the remote or a refspec. repo is the value of --repo, the remote of a push
+// that names none, and hasRepo whether the flag is there at all.
+func pushArgs(args []string) (out []string, repo string, hasRepo bool) {
 	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "-o", "--push-option", "--repo", "--receive-pack", "--exec":
+		a := args[i]
+		switch a {
+		case "--":
+			return append(out, args[i:]...), repo, hasRepo
+		case "-o", "--push-option", "--receive-pack", "--exec":
+			i++
+		case "--repo":
+			if i+1 < len(args) {
+				repo, hasRepo = args[i+1], true
+			}
 			i++
 		default:
-			out = append(out, args[i])
+			if v, ok := strings.CutPrefix(a, "--repo="); ok {
+				repo, hasRepo = v, true
+			}
+			out = append(out, a)
 		}
 	}
-	return out
+	return out, repo, hasRepo
 }
