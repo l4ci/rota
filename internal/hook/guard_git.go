@@ -166,7 +166,7 @@ func (g *guard) branch(c gitCall) error {
 		// -f rewrites the first branch; -m/-M renames the current branch or
 		// the first of two, and -M overwrites the second. Each name touched
 		// must be the worker's own and not a base (#3531).
-		cur, own, err := g.branches(c.dir)
+		cur, own, err := g.branches(c, "git branch "+branchFlag(short, long))
 		if err != nil {
 			return err
 		}
@@ -278,24 +278,21 @@ func (g *guard) push(c gitCall) error {
 	if !forced && !readsHead {
 		return nil
 	}
-	dir := c.dir
+	what := "a push of HEAD"
 	if forced {
-		var err error
-		if dir, err = c.readDir("a forced push", ""); err != nil {
-			return err
-		}
+		what = "a forced push"
 	}
-	cur, own, err := g.branches(dir)
+	cur, own, err := g.branches(c, what)
 	if err != nil {
 		return err
 	}
 	for _, spec := range pos {
-		forced := force || strings.HasPrefix(spec, "+")
+		specForced := force || strings.HasPrefix(spec, "+")
 		dst := pushDst(spec)
 		if pushesHead(spec) {
 			dst = cur
 		}
-		if forced && (g.isBase(dst) || dst != own) {
+		if specForced && (g.isBase(dst) || dst != own) {
 			g.deny("force-push to %s: a worker may force only its own branch (%s)", dst, own)
 			return nil
 		}
@@ -346,19 +343,24 @@ func (g *guard) base() string {
 	return g.env.Base()
 }
 
-// branches returns the branch checked out at dir and the worker's own branch,
+// branches returns the branch checked out where c runs and the worker's own branch,
 // the one checked out in its worktree. They differ when -C or a cd points at
 // another worktree, so a force from there must not pass as the worker's own.
-func (g *guard) branches(dir string) (cur, own string, err error) {
+// An unknown directory is a guard error naming what.
+func (g *guard) branches(c gitCall, what string) (cur, own string, err error) {
+	dir, err := c.readDir(what, "")
+	if err != nil {
+		return "", "", err
+	}
 	cur, err = g.env.Branch(dir)
 	if err != nil || cur == "" {
-		return "", "", guardErr("could not read the current branch for a forced push")
+		return "", "", guardErr("could not read the current branch for " + what)
 	}
 	own = cur
 	if wt := g.worktree(); wt != "" {
 		own, err = g.env.Branch(wt)
 		if err != nil || own == "" {
-			return "", "", guardErr("could not read the worker's own branch for a forced push")
+			return "", "", guardErr("could not read the worker's own branch for " + what)
 		}
 	}
 	return cur, own, nil
@@ -367,15 +369,11 @@ func (g *guard) branches(dir string) (cur, own string, err error) {
 // forceUpstream: `git push --force[-with-lease]` with no refspec pushes the
 // current branch to its upstream; only allow it when that is the same name.
 func (g *guard) forceUpstream(c gitCall) error {
-	dir, err := c.readDir("a forced push", "")
+	cur, own, err := g.branches(c, "a forced push")
 	if err != nil {
 		return err
 	}
-	cur, own, err := g.branches(dir)
-	if err != nil {
-		return err
-	}
-	up, err := g.env.Upstream(dir)
+	up, err := g.env.Upstream(c.dir)
 	if err != nil {
 		return guardErr("could not read the upstream for a forced push")
 	}

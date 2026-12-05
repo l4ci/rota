@@ -422,7 +422,7 @@ func TestGuardFailsClosedOnGit(t *testing.T) {
 
 // A git read in an unknown directory must not fall back to the hook process's
 // own, which is normally the worker's worktree (#4716).
-func TestGuardForcedPushUnknownDir(t *testing.T) {
+func TestGuardBranchReadUnknownDir(t *testing.T) {
 	env := guardEnv()
 	branch, upstream := env.Branch, env.Upstream
 	hookDir := func(dir string) string {
@@ -442,6 +442,14 @@ func TestGuardForcedPushUnknownDir(t *testing.T) {
 		"env -C ~/repo git push --force-with-lease origin HEAD",
 		"cd ~/repo && git push --force-with-lease",
 		"cd $REPO && git push -f origin",
+		// Not forced, but the current branch is still read.
+		"cd ~/repo && git push origin HEAD",
+		"cd $REPO && git push origin @",
+		// So does a branch rewrite.
+		"cd ~/repo && git branch -f " + gBranch + " abc123",
+		"cd ~/repo && git branch -M " + gBranch,
+		"cd $REPO && git branch -m " + gBranch + " x",
+		"cd - && git branch -C " + gBranch,
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := Guard(line, env); !strings.Contains(got, "cannot resolve") {
@@ -449,11 +457,18 @@ func TestGuardForcedPushUnknownDir(t *testing.T) {
 			}
 		})
 	}
-	// No git read needed, or none forced: judged as before.
+	// An empty payload working directory is unknown too.
+	noCwd := env
+	noCwd.Cwd = ""
+	if got := Guard("git push --force origin HEAD", noCwd); !strings.Contains(got, "cannot resolve") {
+		t.Errorf("empty cwd: %q", got)
+	}
+	// No git read needed: judged as before.
 	for _, line := range []string{
 		"cd ~/repo && git push",
 		"cd ~/repo && git push origin " + gBranch,
-		"cd ~/repo && git push origin HEAD",
+		"cd ~/repo && git branch newname",
+		"cd ~/repo && git branch -d merged-branch",
 		"cd ~/repo && git -C " + gWork + " status",
 	} {
 		t.Run(line, func(t *testing.T) {
