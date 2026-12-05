@@ -110,13 +110,9 @@ func defaultInstructions() map[string]string {
 	return text
 }
 
-// Render returns the files for spec, in the order of its kinds. A role effort
-// a kind cannot express is an error naming the role and value; nothing is
-// rendered.
-func Render(sp Spec) ([]File, error) {
-	return renderInstructions(sp, defaultInstructions())
-}
-
+// renderInstructions returns the files for spec, in the order of its kinds. A
+// role effort a kind cannot express is an error naming the role and value;
+// nothing is rendered.
 func renderInstructions(sp Spec, text map[string]string) ([]File, error) {
 	var out []File
 	for _, k := range sp.Kinds {
