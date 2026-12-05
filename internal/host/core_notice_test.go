@@ -74,3 +74,38 @@ func TestCoreClaudeSpawnStillRefusesRealDialog(t *testing.T) {
 		}
 	}
 }
+
+// Dispatch spawns and then sends. A send under the notice that spawn tolerated
+// must type the brief, forced because Core refuses a blocked session otherwise,
+// with no precondition Core does not accept. A refusal from Core itself still
+// reads as a dialog and leaves the send retryable.
+func TestCoreClaudeSendAfterSpawnUnderStartupNotice(t *testing.T) {
+	h, f := coreFixture(t)
+	f.app, f.status, f.screen = "claude-code", "blocked", claudeNoticeScreen(t)
+	s, e := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: "/work", Launch: "claude", BootTimeout: 3})
+	if e != nil {
+		t.Fatalf("spawn: %v", e)
+	}
+	p := coreBrief(t, "task")
+	f.blocked = true
+	if e = h.Send(context.Background(), "dana", s, p); !errors.Is(e, ErrDialogOpen) || f.sends != 0 {
+		t.Fatalf("Core rejection: err=%v sends=%d", e, f.sends)
+	}
+	f.blocked = false
+	if e = h.Send(context.Background(), "dana", s, p); !errors.Is(e, ErrSubmitted) {
+		t.Fatalf("send under the notice: %v", e)
+	}
+	if f.sends != 1 || f.sendIf[0] != nil || f.sendForce[0] != true {
+		t.Fatalf("sends=%d if=%v force=%v", f.sends, f.sendIf, f.sendForce)
+	}
+}
+
+// Send reads history for delivery evidence. A banner that has scrolled off the
+// visible screen does not excuse a blocked session.
+func TestCoreClaudeSendIgnoresStartupNoticeInScrollback(t *testing.T) {
+	h, f, s := claudeCoreSpawn(t)
+	f.status, f.history, f.screen = "blocked", claudeNotice, readFixture(t, "claude-booted-2.1.289.txt")
+	if e := h.Send(context.Background(), "dana", s, coreBrief(t, "task")); !errors.Is(e, ErrDialogOpen) || f.sendAttempts != 0 {
+		t.Fatalf("err=%v attempts=%d", e, f.sendAttempts)
+	}
+}

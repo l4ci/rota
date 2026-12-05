@@ -46,6 +46,9 @@ func TestCoreClaudeSendSkipsComposerCheck(t *testing.T) {
 			if f.sends != 1 || len(f.sendIf) != 1 {
 				t.Fatalf("sends=%d if=%v want %s", f.sends, f.sendIf, tc.wantIf)
 			}
+			if f.sendForce[0] != false {
+				t.Fatalf("forced a send with no startup notice: %v", f.sendForce)
+			}
 			if got, _ := f.sendIf[0].(string); got != tc.wantIf {
 				t.Fatalf("sends=%d if=%v want %s", f.sends, f.sendIf, tc.wantIf)
 			}
@@ -66,8 +69,8 @@ func TestCoreClaudeBlockedIsRefusedAsDialog(t *testing.T) {
 	if e := h.Send(context.Background(), "dana", s, coreBrief(t, "task")); !errors.As(e, &d) {
 		t.Fatalf("dialog=%v", e)
 	}
-	if f.sends != 0 {
-		t.Fatalf("typed into a dialog: %d", f.sends)
+	if f.sendAttempts != 0 {
+		t.Fatalf("sent into a dialog: %d terminal.send calls", f.sendAttempts)
 	}
 }
 

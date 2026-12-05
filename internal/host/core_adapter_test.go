@@ -57,7 +57,8 @@ func coreFixtureAt(t *testing.T, dir string) (Host, *coreFake) {
 }
 
 type coreFake struct {
-	readLines          []any // `lines` of each terminal.read, in order
+	readLines          []any  // `lines` of each terminal.read, in order
+	history            string // scrollback above the screen, returned only when lines are asked for
 	mu                 sync.Mutex
 	screenAfter        string // the screen once Sleep has run screenAfterAt times
 	screenAfterAt      int
@@ -66,6 +67,7 @@ type coreFake struct {
 	pid, turn          int
 	labels             map[string]string
 	sends              int
+	sendAttempts       int // every terminal.send request, accepted or refused
 	run                map[string]any
 	lose               bool
 	core, state, after string
@@ -82,6 +84,7 @@ type coreFake struct {
 	events             chan map[string]any
 	app                string
 	sendIf             []any
+	sendForce          []any
 	unreported         bool
 	sendError          string
 	sendErrorCode      int
@@ -148,8 +151,13 @@ func (f *coreFake) serve(c net.Conn) {
 			v = term("t2")
 		case "terminal.read":
 			f.readLines = append(f.readLines, q.Params["lines"])
-			v = map[string]any{"text": f.screen, "complete": true, "how": "screen"}
+			text := f.screen
+			if n, _ := q.Params["lines"].(float64); n > 0 {
+				text = f.history + text
+			}
+			v = map[string]any{"text": text, "complete": true, "how": "screen"}
 		case "terminal.send":
+			f.sendAttempts++
 			if f.sendError != "" || f.sendErrorCode != 0 {
 				kind, code := f.sendError, f.sendErrorCode
 				if code == 0 {
@@ -159,7 +167,8 @@ func (f *coreFake) serve(c net.Conn) {
 				e.Encode(map[string]any{"jsonrpc": "2.0", "id": q.ID, "error": map[string]any{"code": code, "message": "send rejected", "data": map[string]string{"kind": kind}}})
 				continue
 			}
-			if f.blocked {
+			// Real Core (hc 0.1.20) types into a blocked session only when forced.
+			if f.blocked || (f.status == "blocked" && q.Params["force"] != true) {
 				f.mu.Unlock()
 				e.Encode(map[string]any{"jsonrpc": "2.0", "id": q.ID, "error": map[string]any{"code": -32000, "message": "blocked", "data": map[string]string{"kind": "blocked"}}})
 				continue
@@ -172,6 +181,7 @@ func (f *coreFake) serve(c net.Conn) {
 			}
 			f.sends++
 			f.sendIf = append(f.sendIf, q.Params["if"])
+			f.sendForce = append(f.sendForce, q.Params["force"])
 			if f.lose {
 				f.mu.Unlock()
 				return
