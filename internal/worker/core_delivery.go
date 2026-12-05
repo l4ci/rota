@@ -210,7 +210,7 @@ func (e Env) coreRetry(ctx context.Context, root string, o DispatchOpts, t *disp
 	if saveErr := setCoreOutcome(root, o.Slot, err); saveErr != nil {
 		return true, res, saveErr
 	}
-	res, err = sendFailure(t.h, o.Slot, res, err)
+	res, err = sendFailure(t.h, o.Slot, res, false, err) // a resend of the saved delivery
 	return true, res, err
 }
 func setCoreOutcome(root, slot string, err error) error {
