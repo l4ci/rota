@@ -6,7 +6,6 @@ package escalation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/exitmap"
@@ -22,16 +21,6 @@ import (
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
-
-// Error is a verb failure with its exit code; Data is the failure data for
-// exit 1 and 4.
-type Error struct {
-	Exit    int
-	Message string
-	Data    any
-}
-
-func (e *Error) Error() string { return e.Message }
 
 // Forge is the part of tracker.Adapter the verbs use.
 type Forge interface {
@@ -162,11 +151,9 @@ func comments(ctx context.Context, f Forge, e Entry) ([]tracker.Comment, error) 
 	return f.Comments(ctx, e.IssueKey())
 }
 
-func fromTracker(err error) *Error {
+func fromTracker(err error) error {
 	_, out := exitmap.Translate(err, exitmap.Options{Classes: exitmap.Tracker, Default: exitcode.ExitInternal})
-	var e *exitcode.Error
-	errors.As(out, &e)
-	return &Error{Exit: e.Exit, Message: e.Message}
+	return out
 }
 
 // SendOpts are the flags of `rota round escalate send`.
@@ -287,7 +274,7 @@ func Check(ctx context.Context, env Env, root string, ids []string) (CheckResult
 				}
 			}
 			if !found {
-				return res, &Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("no escalation %s", id)}
+				return res, &exitcode.Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("no escalation %s", id)}
 			}
 		}
 	}
@@ -325,7 +312,7 @@ func Check(ctx context.Context, env Env, root string, ids []string) (CheckResult
 		}
 		if forge == nil {
 			if env.Forge == nil {
-				return res, &Error{Exit: exitcode.ExitUnavailable, Message: "no forge configured"}
+				return res, &exitcode.Error{Exit: exitcode.ExitUnavailable, Message: "no forge configured"}
 			}
 			f, err := env.Forge(ctx, root)
 			if err != nil {

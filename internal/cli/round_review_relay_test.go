@@ -33,6 +33,8 @@ type reviewForge struct {
 	// undated serves the comments without a created_at.
 	undated bool
 	prState string // the PR's state; "" is OPEN
+	// failPosts makes posting a comment fail.
+	failPosts bool
 }
 
 func (f *reviewForge) exec(_ context.Context, cmd proc.Cmd) (proc.Result, error) {
@@ -46,6 +48,9 @@ func (f *reviewForge) exec(_ context.Context, cmd proc.Cmd) (proc.Result, error)
 		}
 		return proc.Result{Stdout: `{"headRefName":"nia/577-x","headRefOid":"abc123","baseRefName":"main","state":"` + state + `"}`}, nil
 	case strings.Contains(line, "-X POST"):
+		if f.failPosts {
+			return proc.Result{Stderr: "boom", ExitCode: 1}, nil
+		}
 		for _, a := range cmd.Args {
 			if b, ok := strings.CutPrefix(a, "body="); ok {
 				f.posted = append(f.posted, b)
@@ -516,5 +521,59 @@ func TestBranchVerdictsReadsTheSubRepoKey(t *testing.T) {
 	}
 	if got := branchVerdicts(&Ctx{Deps: testDeps()}, dir, "nia/577-x"); len(got) != 0 {
 		t.Fatalf("plain key must not see the sub-repo record: %v", got)
+	}
+}
+
+// cappedRelay is slot nia done on PR 9 with its bounces at the default cap.
+func cappedRelay(t *testing.T, f *reviewForge) (*Deps, string) {
+	t.Helper()
+	dir := workerProject(t, ghCfg)
+	doneSlot(t, dir)
+	for i := 0; i < 3; i++ {
+		if _, err := recordBounceVia(worker.Env{Config: worker.NoConfig}, dir, "577", "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return useReviewForge(f), dir
+}
+
+func TestReviewRelayAtCapFailedEscalationKeepsItsClass(t *testing.T) {
+	deps, dir := cappedRelay(t, &reviewForge{comments: []string{"fix it"}, failPosts: true})
+	deps.RecordMistakes = true
+	code, out, errOut := rotaInWith(t, deps, dir, "round", "review-relay", "nia", "--json")
+	if code != ExitUnavailable || !strings.Contains(errOut, "delivery") {
+		t.Fatalf("%d, want %d: %s %s", code, ExitUnavailable, out, errOut)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, ".rota", "bugreports.jsonl")); err == nil {
+		t.Fatalf("recorded a rota mistake: %s", b)
+	}
+}
+
+func TestReviewRelayAtCapEscalatesOnce(t *testing.T) {
+	f := &reviewForge{comments: []string{"fix it"}}
+	deps, dir := cappedRelay(t, f)
+	for pass, want := range []string{"escalated on the PR", "still open"} {
+		code, out, errOut := rotaInWith(t, deps, dir, "round", "review-relay", "nia", "--json")
+		d := data(t, out)
+		if code != ExitRefused || d["blockedBy"] != "maxBounces" || d["escalated"] != (pass == 0) || !strings.Contains(errOut, want) {
+			t.Fatalf("pass %d: %d %v %s", pass, code, d, errOut)
+		}
+	}
+	if len(f.posted) != 1 {
+		t.Fatalf("posted %d escalations", len(f.posted))
+	}
+}
+
+func TestReviewRelayAtCapSeesAnotherSlotsEscalation(t *testing.T) {
+	f := &reviewForge{comments: []string{"fix it"}}
+	deps, dir := cappedRelay(t, f)
+	deps.RecordMistakes = true
+	other := escEntry("e1", "pr", 9, "pending", "")
+	other["slot"] = "ben"
+	seedEscalations(t, dir, other)
+	code, out, errOut := rotaInWith(t, deps, dir, "round", "review-relay", "nia", "--json")
+	d := data(t, out)
+	if code != ExitRefused || d["blockedBy"] != "maxBounces" || !strings.Contains(errOut, "still open") || len(f.posted) != 0 {
+		t.Fatalf("%d %v %s posted=%d", code, d, errOut, len(f.posted))
 	}
 }

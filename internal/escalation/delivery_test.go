@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/worker"
 	"os"
 	"os/exec"
@@ -426,9 +427,12 @@ func TestDeliveryCompletionWriteFailureKeepsIdentityAndURLWarning(t *testing.T) 
 		return "accepted-id", nil
 	}}
 	res, err := Send(context.Background(), deliveryEnv(f), root, SendOpts{Number: 7, Title: "q", Body: "b"})
-	var ee *Error
+	var ee *exitcode.Error
 	if !errors.As(err, &ee) || ee.Exit != 1 || res.Entry.CommentID != "accepted-id" || res.Entry.Delivery.State != DeliveryUnknown || len(res.Warnings) != 1 || !strings.Contains(ee.Message, "accepted-id") || creates != 1 {
 		t.Fatalf("completion failure: %+v %v", res, err)
+	}
+	if _, has := ee.Data.(*jsonx.Object).Get("url"); !has {
+		t.Fatalf("completion failure data lacks url: %+v", ee.Data)
 	}
 	if err := os.Remove(worker.RegistryPath(root)); err != nil {
 		t.Fatal(err)

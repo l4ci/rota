@@ -287,10 +287,9 @@ func rollbackErr(err error) error {
 func (e Env) reviewCap(ctx context.Context, root string, o ReviewOpts, batch worker.ReviewBatch, number int, issue string, out Relayed) (Relayed, error) {
 	data := worker.BlockData{BlockedBy: blockedby.MaxBounces}
 	msg := fmt.Sprintf("%s was already sent back %d time(s) (round.maxBounces is %d)", issue, out.Bounces, o.MaxBounces)
-	for _, en := range escalation.Load(root) {
-		if en.Slot == o.Slot && en.Number == number && escalation.IsOpen(en) {
-			return out, (&exitcode.Error{Exit: exitcode.ExitRefused, Message: msg + "; the escalation is still open", Data: data}).WithHint(CapHint(issue))
-		}
+	thread := escalation.SendOpts{PR: true, Number: number}.Ref()
+	if _, open := escalation.PendingOn(escalation.Load(root), "pr", thread); open {
+		return out, (&exitcode.Error{Exit: exitcode.ExitRefused, Message: msg + "; the escalation is still open", Data: data}).WithHint(CapHint(issue))
 	}
 	title := fmt.Sprintf("Review input on %s, but %s is at the bounce cap", prLabel(out.PR), issue)
 	body := fmt.Sprintf("%s was sent back %d time(s) (round.maxBounces is %d), so the review below was not relayed to %s.\n\n%s\n\nNext: %s",

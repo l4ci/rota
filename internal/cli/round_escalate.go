@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"strconv"
@@ -12,16 +11,6 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/tracker"
 )
-
-// fromEscalation maps an escalation.Error onto the exit table, keeping the
-// failure data for exit 1 and 4.
-func fromEscalation(err error) (Result, error) {
-	var ee *escalation.Error
-	if errors.As(err, &ee) {
-		return Result{Data: ee.Data}, &Error{Exit: ee.Exit, Message: ee.Message}
-	}
-	return Result{}, err
-}
 
 // roundEscalate is the `rota round escalate` group.
 func roundEscalate() *Command {
@@ -98,7 +87,7 @@ func roundEscalateSend(fs *flag.FlagSet) RunFunc {
 			c.Warn("%s", w)
 		}
 		if err != nil {
-			return fromEscalation(err)
+			return failData(err), err
 		}
 		d := jsonx.NewObject()
 		d.Set("escalation", res.Entry.Object())
@@ -122,7 +111,7 @@ func roundEscalateCheck(fs *flag.FlagSet) RunFunc {
 			c.Warn("%s", w)
 		}
 		if err != nil {
-			return fromEscalation(err)
+			return failData(err), err
 		}
 		rows, lines := escalationRows(res.Reports)
 		pending, answered, timedOut := escalation.Tally(res.Reports)

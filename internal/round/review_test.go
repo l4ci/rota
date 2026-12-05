@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/l4ci/rota/internal/escalation"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
@@ -351,30 +350,6 @@ func TestReviewRelayTextStripsInvisibleFormatCharacters(t *testing.T) {
 	text := ReviewRelayText(worker.ReviewBatch{PR: "u", Items: []tracker.Review{{Comment: tracker.Comment{Author: "rev", Body: body}}}})
 	if !strings.Contains(text, "> abcdefghi\n") {
 		t.Fatalf("zero-width, format or tag characters survived: %q", text)
-	}
-}
-
-// A second pass while the cap escalation is pending posts nothing more.
-func TestReviewRelayAtCapDoesNotEscalateTwice(t *testing.T) {
-	f, _, o := reviewFx(t)
-	for i := 0; i < 3; i++ {
-		if _, err := recordBounceVia(worker.Env{Config: diskConfig}, f.root, "12", "", ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	posts := 0
-	o.Escalate = func(_ context.Context, n int, slot, title, body string) error {
-		posts++
-		return escalation.Section.Update(f.root, func(list []escalation.Entry) []escalation.Entry {
-			return append(list, escalation.Entry{ID: "e1", Kind: "pr", Number: n, Slot: slot, Status: escalation.StatusPending})
-		})
-	}
-	if got, err := f.env.ReviewRelay(bg, f.root, o); !isBlockedBy(err, "maxBounces") || !got.Escalated {
-		t.Fatalf("first pass: %+v %v", got, err)
-	}
-	got, err := f.env.ReviewRelay(bg, f.root, o)
-	if !isBlockedBy(err, "maxBounces") || got.Escalated || posts != 1 || !strings.Contains(err.Error(), "still open") {
-		t.Fatalf("second pass: %+v %v posts=%d", got, err, posts)
 	}
 }
 
