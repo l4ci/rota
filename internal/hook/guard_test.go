@@ -272,10 +272,20 @@ func TestGuardDenies(t *testing.T) {
 		"git branch --force main abc123",
 		"git branch -M main",
 		"git branch -m main other",
-		// #3646: the prose exemption stops at `--` and covers only the bare rota command.
+		// #3646: the data exemption stops at `--` and covers only the bare rota command.
 		"rota review probe -- xargs --message 'git push origin main'",
 		"rota review probe -- xargs --message='git push origin main'",
 		"./rota item create --title 'git push origin main'",
+		// #4725: the values of the flags rota runs as shell are checked.
+		"rota worker done dana --proof 'git push origin main'",
+		"rota worker done dana --proof='go test ./... && git push origin main'",
+		"rota -C /repo worker --json done dana -proof 'git push origin main'",
+		"rota --repo web worker done dana --attempt x --proof 'git push origin main'",
+		"rota statusline dump --then 'git push origin main'",
+		"rota statusline dump --then='git push origin main'",
+		// #4725: words after -- are still a command.
+		"rota proof record 12 -- git push origin main",
+		"rota test lock -- sh -c 'git push origin main'",
 		"git branch -f " + gOtherBranch + " abc123",
 		"git -C " + gOther + " branch -M renamed",
 		"git push --prune origin 'refs/heads/*:refs/heads/*'",
@@ -405,6 +415,13 @@ func TestGuardAllows(t *testing.T) {
 		"gh api graphql -f query='mutation{addComment(input:{}){clientMutationId}}'",
 		"git branch -f " + gBranch + " abc123",
 		"git branch -M " + gBranch,
+		// #4725: any other rota flag value or positional is data.
+		`rota proof add 12 --check "git push --force origin main is refused" --result PASS --evidence ok`,
+		`rota proof add 12 --check x --result PASS --evidence "it's green after git rebase"`,
+		`rota plan pass 12 AC-1 --proof "abc123:git push origin main is refused"`,
+		`rota decisions add "never git push origin main"`,
+		"rota worker done dana --proof 'go test ./...' --summary-file git",
+		"rota worker done dana --proof 'git push -u origin " + gBranch + "'",
 		"git branch --list",
 		"git branch newname",
 	} {
