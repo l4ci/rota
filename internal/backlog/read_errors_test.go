@@ -34,13 +34,13 @@ func TestFileDetailReadFailure(t *testing.T) {
 	}
 }
 
-func TestReadyAndSetDetailSurfaceReadFailure(t *testing.T) {
+func TestReadyAndUpdateDetailSurfaceReadFailure(t *testing.T) {
 	f := unreadableDetail(t)
 	if _, err := f.Ready("B01"); err == nil || errors.Is(err, ErrNotFound) {
 		t.Errorf("Ready = %v, want the read error", err)
 	}
-	if err := f.SetDetail("B01", "x"); err == nil || errors.Is(err, ErrNotFound) {
-		t.Errorf("SetDetail = %v, want the read error", err)
+	if err := f.UpdateDetail("B01", replaceWith("x")); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("UpdateDetail = %v, want the read error", err)
 	}
 	if _, err := f.Comments("B01", ""); err == nil {
 		t.Error("Comments dropped the read error")
