@@ -324,6 +324,11 @@ func (g *gateRun) verifyTiers(cfg GateConfig, first, dir string, landed bool) (b
 			run = g.e.runE2E
 		}
 		vr, err := run(g.ctx, cmds, dir, g.in.ledger)
+		// Verification commands report cancellation as a red result. Stop
+		// before recording it or turning it into a verdict against the slot.
+		if err == nil {
+			err = g.ctx.Err()
+		}
 		if err == nil {
 			prs := []string{}
 			if g.res.PR != "" {

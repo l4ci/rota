@@ -7,12 +7,16 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/l4ci/rota/internal/bugreport"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/ledger"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 func runCancelled(t *testing.T, ctx context.Context, dir string, args ...string) (int, string, string) {
@@ -96,5 +100,83 @@ func TestGateErrResultKeepsDataOnCancel(t *testing.T) {
 	}
 	if res, _ := gateErrResult(r, errors.New("boom")); res.Data != nil {
 		t.Errorf("other error kept data: %+v", res)
+	}
+}
+
+func TestWorkerGateVerificationInterrupt(t *testing.T) {
+	for _, interrupted := range []bool{true, false} {
+		t.Run(fmt.Sprintf("interrupt=%v", interrupted), func(t *testing.T) {
+			dir := workerProject(t, `{"ship":{"review":"none"},"test":{"full":["check"]}}`)
+			write(t, filepath.Join(dir, ".rota", "BACKLOG.md"), "# TODO\n\n## Tasks\n\n- **[T01] [Minor] Gate interruption.** Evidence\n\n## Completed\n")
+			if code, _, errs := rotaIn(t, dir, "worker", "pool", "init", "--slots", "1", "--base", "main"); code != 0 {
+				t.Fatalf("pool: %d %s", code, errs)
+			}
+			write(t, filepath.Join(dir, ".rota", "tasks", "T01.md"), "## Problem\n\nExercise gate interruption.\n")
+			if _, err := worker.UpdateSlot(dir, "w1", func(s *worker.Slot) { s.SetTask("T01") }); err != nil {
+				t.Fatal(err)
+			}
+			wt := filepath.Join(dir, ".worktrees", "w1")
+			write(t, filepath.Join(wt, "feature.txt"), "feature\n")
+			gittest.Run(t, wt, "add", "feature.txt")
+			gittest.Run(t, wt, "commit", "-q", "-m", "Implement [T01]")
+			before := gittest.Run(t, dir, "rev-parse", "main")
+			d := testDeps()
+			var signals chan<- os.Signal
+			d.Signals = &Signals{Notify: func(c chan<- os.Signal, _ ...os.Signal) { signals = c }}
+			calls := 0
+			d.WorkerEnv = func() worker.Env {
+				return worker.Env{Shell: func(ctx context.Context, _, _ string) (string, int) {
+					calls++
+					if interrupted {
+						signals <- os.Interrupt
+						select {
+						case <-ctx.Done():
+						case <-time.After(5 * time.Second):
+							t.Fatal("verification did not receive the interrupt")
+						}
+						return "context canceled\n", 127
+					}
+					return "check failed\n", 1
+				}}
+			}
+			code, out, errs := rotaInWith(t, d, dir, "worker", "gate", "w1", "--base", "main", "--no-assign-check", "--json")
+			wantCode := 1
+			if interrupted {
+				wantCode = 130
+			}
+			t.Logf("verification exit=%d, want=%d", code, wantCode)
+			if code != wantCode || calls != 1 {
+				t.Errorf("gate: exit=%d calls=%d stdout=%s stderr=%s", code, calls, out, errs)
+			}
+			report := readTask(t, dir, "T01")
+			entries, err := ledger.Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gateRecords := 0
+			for _, entry := range entries {
+				if entry.Kind == ledger.KindGate {
+					gateRecords++
+				}
+			}
+			if interrupted {
+				if gateRecords != 0 {
+					t.Errorf("interrupt recorded %d gate verdicts", gateRecords)
+				}
+				if !strings.Contains(out, `"code": "interrupted"`) || data(t, out)["verdict"] != "" {
+					t.Errorf("interrupt must have no gate verdict: %s", out)
+				}
+				for _, forbidden := range []string{"GATE-FAIL", "verify-failed", "send w1 back", "verify FAILED"} {
+					if strings.Contains(out+errs+report, forbidden) {
+						t.Errorf("interrupt blamed the slot with %q: %s %s %s", forbidden, out, errs, report)
+					}
+				}
+			} else if gateRecords != 1 || data(t, out)["verdict"] != landing.GateVerifyFailed || !strings.Contains(errs, "GATE-FAIL w1") || !strings.Contains(report, "verify-failed") {
+				t.Errorf("real failure lost its verdict/report: %s %s %s", out, errs, report)
+			}
+			if after := gittest.Run(t, dir, "rev-parse", "main"); after != before {
+				t.Errorf("verification failure landed work: before=%s after=%s", before, after)
+			}
+		})
 	}
 }

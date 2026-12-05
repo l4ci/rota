@@ -1031,7 +1031,10 @@ func workerGate(fs *flag.FlagSet) RunFunc {
 			return verdictRefusal(r.Verdict, r.Refusal, err, r.Err, r.Hint, gateData(r))
 		}
 		if err != nil {
-			return gateErrResult(r, err)
+			res, err := gateErrResult(r, err)
+			// The receipt wrapper classifies errors before the dispatcher can
+			// recognize a signal, so preserve the interrupt's exit code here.
+			return res, interrupted(c.deps().Signals, c.Context(), err)
 		}
 		for _, w := range r.Warnings {
 			c.Warn("%s", w)
