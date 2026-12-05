@@ -267,4 +267,4 @@ pass "guard: off, a bad value and a stale reading stay silent; config set reject
 
 kill "$ORCH" "$WORKER" 2>/dev/null || true
 wait "$ORCH" "$WORKER" 2>/dev/null || true
-trap 'rm -rf "$TMP"' EXIT
+trap - EXIT

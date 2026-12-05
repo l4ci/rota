@@ -10,7 +10,6 @@ pass "ship merge rejects empty message and unknown branch"
 
 # ship merge: --no-ff merge into the base branch with the body as message, branch deleted
 TMP_MG="$(mktemp -d)"
-trap 'rm -rf "$TMP_MG"' EXIT
 (
   cd "$TMP_MG"
   git init -q && git config user.email t@t && git config user.name t
@@ -35,7 +34,6 @@ trap 'rm -rf "$TMP_MG"' EXIT
   [ -z "$(git status --porcelain --untracked-files=no)" ] && ! git rev-parse -q --verify MERGE_HEAD >/dev/null \
     || fail "a conflicting ship merge must abort and leave the tree clean"
 )
-trap 'rm -rf "$TMP"' EXIT
 pass "ship merge merges --no-ff, deletes the branch, refuses base branch and conflicts"
 # Don't actually run ship pr — no remote (63_pr covers it)
 
@@ -405,4 +403,3 @@ pass "ship strategy answers direct on a local forge and echoes work.mergeStrateg
 # Cleanup
 git branch -D rota/second-opinion-demo >/dev/null 2>&1 || true
 rm -f so1.txt so2.txt
-

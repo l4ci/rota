@@ -1,7 +1,6 @@
 echo "ship.review: depth policy shapes, config check, printed depth (#581)"
 
 RD="$(mktemp -d)"
-trap 'rm -rf "$RD"' EXIT
 (
   cd "$RD"
   git init -q

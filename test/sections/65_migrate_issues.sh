@@ -1,7 +1,6 @@
 echo "migrate issues: file backlog onto the tracker (github, gitlab)"
 
 TMP_MI="$(mktemp -d)"
-trap 'rm -rf "$TMP_MI"' EXIT
 
 # MAKE <dir> <provider>: a file-backend project with an open backlog, artifacts and two milestones
 MAKE_MI() {
@@ -246,5 +245,4 @@ print(" ".join(c["body"] for i in db["issues"] if i["number"] == 4 for c in i["c
   ) 2>"$TMP_MI/lim-$prov.err" || { cat "$TMP_MI/lim-$prov.err" >&2; fail "$prov migrate limit flow failed"; }
 done
 
-trap 'rm -rf "$TMP"' EXIT
 pass "migrate issues: preview, apply, map, rewrites, banner, no-op re-run, rate-limit resume, limit (github, gitlab)"

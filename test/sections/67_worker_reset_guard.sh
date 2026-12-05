@@ -8,7 +8,6 @@ echo "worker reset — slot reset guard, provable session close, resume-flag rej
 # Hosts are FAKES on PATH: herdr with a stateful tab, tmux with a stateful window.
 
 TMP_RG="$(mktemp -d)"
-trap 'rm -rf "$TMP_RG"' EXIT
 FK="$TMP_RG/fake"
 mkdir -p "$FK/bin"
 
@@ -170,5 +169,4 @@ rg hvj worker pool init --slots 1 --base main >/dev/null 2>&1 || fail "re-init o
   || fail "pool init registered '$(slot_field "$RG_REG" w1 branch)' for a detached worktree, expected $BEFORE_BR (registry value kept)"
 pass "worker pool init keeps the slot's branch when its worktree is detached"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "worker reset guard contract"

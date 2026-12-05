@@ -6,7 +6,6 @@ echo "round escalate — ask the human on a thread, notify, find the answer (#60
 # real forge or a real herdr.
 
 TMP_ES="$(mktemp -d)"
-trap 'rm -rf "${TMP_ES:?}"' EXIT
 FK="$TMP_ES/fake"
 mkdir -p "$FK/bin" "$FK/nobin" "$FK/herdr"
 
@@ -143,5 +142,4 @@ OUT="$(es "$ROTA_BIN" --json round escalate check 2>/dev/null)"
 [ "$(jget 'data.escalations[0].answer.option' <<<"$OUT")" = "1" ] && [ "$(jget 'data.escalations[0].resolved' <<<"$OUT")" = "option two" ] || fail "a bare ok must resolve to the recommended option (1, listed first): $OUT"
 pass "timed-out is derived on read, round status and reconcile list it, and a late bare ok lands as the recommendation"
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "${TMP_ES:?}"

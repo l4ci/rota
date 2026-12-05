@@ -1,7 +1,6 @@
 echo "milestone check: feature issues hold against criteria and capabilities; threshold and --strict (#853)"
 
 TMP_MC="$(mktemp -d)"
-trap 'rm -rf "$TMP_MC"' EXIT
 mkdir -p "$TMP_MC/.rota/milestones"
 printf '{"issues":{"source":"file"}}\n' > "$TMP_MC/.rota/config.json"
 printf '# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n' > "$TMP_MC/.rota/BACKLOG.md"
@@ -94,5 +93,4 @@ case "$OUT" in *"(ben): scopes rota round assign"*) ;; *) fail "candidates: sibl
 if grep -qE '^F03.*scopes rota round assign' <<<"$OUT"; then fail "candidates: F03 (POST /items) must not clash: $OUT"; fi
 
 rm -rf "$TMP_MC"
-trap 'rm -rf "$TMP"' EXIT
 pass "milestone check flags missing Change, bad Touches and REMOVED gaps; threshold and --strict behave"

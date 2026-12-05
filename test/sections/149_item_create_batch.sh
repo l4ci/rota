@@ -1,7 +1,6 @@
 echo "item create --batch-file: each filed item keeps its own title and summary; weak titles refused (#838)"
 
 TMP_BC="$(mktemp -d)"
-trap 'rm -rf "$TMP_BC"' EXIT
 mkdir -p "$TMP_BC/.rota"
 printf '# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n' > "$TMP_BC/.rota/BACKLOG.md"
 bc() { ( cd "$TMP_BC" && "$ROTA_BIN" --json "$@" 2>&1 ); }
@@ -60,5 +59,4 @@ for section in '## Repro' '## Expected' '## Actual'; do
 done
 
 rm -rf "$TMP_BC"
-trap 'rm -rf "$TMP"' EXIT
 pass "item create --batch-file pairs titles with bodies"

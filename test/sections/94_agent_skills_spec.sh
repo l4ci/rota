@@ -5,7 +5,6 @@ echo "E2/F6a: Agent Skills frontmatter lint and rota skills install (#69, #230)"
 # dir, so nothing here touches the real ~/.claude or ~/.agents.
 VALIDATE="$TESTDIR/validate-skills.py"
 SPEC_TMP="$(mktemp -d)"
-trap 'rm -rf "$SPEC_TMP"' EXIT
 SK='SKILL''.md'
 
 # A fixture repo with one skill whose frontmatter the caller supplies.
@@ -216,5 +215,4 @@ pass "F6a[i]: CLAUDE_CONFIG_DIR moves the Claude root, and an unknown home exits
 # poison codex on PATH so no section runs the real CLI (E1). The probe is in
 # docs/usage/codex-skills.md and its result is recorded in the PR.
 
-trap 'rm -rf "$TMP"' EXIT
 rm -rf "$SPEC_TMP"

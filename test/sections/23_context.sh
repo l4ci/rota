@@ -1,6 +1,5 @@
 echo "init pins ## Glossary in KNOWLEDGE.md"
 TMP_BOOT="$(mktemp -d)"
-trap 'rm -rf "$TMP_BOOT"' EXIT
 "$ROTA_BIN" -C "$TMP_BOOT" init >/dev/null
 [ -f "$TMP_BOOT/.rota/KNOWLEDGE.md" ] || fail "init: missing .rota/KNOWLEDGE.md"
 grep -q "^## Glossary$" "$TMP_BOOT/.rota/KNOWLEDGE.md" || fail "KNOWLEDGE.md missing pinned Glossary topic"
@@ -9,7 +8,6 @@ grep -q "no terms yet" "$TMP_BOOT/.rota/KNOWLEDGE.md" || fail "KNOWLEDGE.md Glos
 echo "manual marker" >> "$TMP_BOOT/.rota/KNOWLEDGE.md"
 "$ROTA_BIN" -C "$TMP_BOOT" init >/dev/null
 grep -q "manual marker" "$TMP_BOOT/.rota/KNOWLEDGE.md" || fail "init clobbered existing KNOWLEDGE.md"
-trap 'rm -rf "$TMP"' EXIT
 pass "init pins Glossary + is idempotent"
 
 echo "glossary read"
@@ -54,7 +52,6 @@ pass "glossary read"
 
 echo "glossary write — new term"
 TMP_ADD="$(mktemp -d)"
-trap 'rm -rf "$TMP_ADD"' EXIT
 "$ROTA_BIN" -C "$TMP_ADD" init >/dev/null
 out=$(hvj -C "$TMP_ADD" glossary write backlog \
     --def "The canonical project queue (.rota/BACKLOG.md). Items are zero-padded IDs." \
@@ -106,11 +103,8 @@ ENTRY_ZTERM=$(grep -A3 "^- \*\*zterm\*\*" "$TMP_ADD/.rota/KNOWLEDGE.md")
 grep -q "^  - \*\*Not:\*\* X, Y$" <<<"$ENTRY_ZTERM" || fail "Not line missing"
 pass "glossary write --not"
 
-trap 'rm -rf "$TMP"' EXIT
-
 echo "glossary write — alias collision refused"
 TMP_CC="$(mktemp -d)"
-trap 'rm -rf "$TMP_CC"' EXIT
 "$ROTA_BIN" -C "$TMP_CC" init >/dev/null
 "$ROTA_BIN" -C "$TMP_CC" glossary write backlog --def "Q." --alias "task list" >/dev/null
 rc=0; out=$(hvj -C "$TMP_CC" glossary write inbox --def "I." --alias "task list" 2>/dev/null) || rc=$?
@@ -122,5 +116,4 @@ rc=0; hvj -C "$TMP_CC" glossary write inbox >/dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "glossary write without --def should exit 2, got $rc"
 # Source file should NOT have been mutated
 grep -q "^- \*\*inbox\*\*" "$TMP_CC/.rota/KNOWLEDGE.md" && fail "inbox should not be written on collision"
-trap 'rm -rf "$TMP"' EXIT
 pass "glossary write — alias collision refused"

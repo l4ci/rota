@@ -1,6 +1,5 @@
 echo "Codex skill output contracts (#585; scripted worker, no model)"
 TMP_CSA="$(mktemp -d)"
-trap 'rm -rf "$TMP_CSA"' EXIT
 mkdir -p "$TMP_CSA/project/.rota" "$TMP_CSA/bin"
 cp "$TESTDIR/fakes/codex" "$TESTDIR/fakes/codex_skill_worker.py" "$TMP_CSA/bin/"
 (
@@ -69,5 +68,4 @@ PY
   cmp -s "$TMP_CSA/backlog.json" "$TMP_CSA/after-missing.json" || fail "missing skill mutated backlog"
 )
 rm -rf "$TMP_CSA"
-trap 'rm -rf "$TMP"' EXIT
 pass "Codex stub preview is read-only; capture reports created IDs/titles and stops"

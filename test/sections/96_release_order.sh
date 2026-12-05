@@ -3,7 +3,6 @@ echo "release order: tag first, one release finished from the workflow's draft, 
 # scripts one draft-release state per call. Real rota, a local bare origin that reads as github, and a scripted gh: it logs
 # its argv and answers `release view` from the state in $RO/state.
 RO="$(mktemp -d)"
-trap 'rm -rf "${RO:?}"' EXIT
 mkdir -p "$RO/bin"
 cat > "$RO/bin/gh" <<'GH'
 #!/bin/sh

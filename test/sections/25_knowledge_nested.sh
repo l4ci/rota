@@ -1,6 +1,5 @@
 echo "knowledge add preserves nested bullets in non-Glossary topics"
 TMP_NEST="$(mktemp -d)"
-trap 'rm -rf "$TMP_NEST"' EXIT
 mkdir -p "$TMP_NEST/.rota"
 
 cat > "$TMP_NEST/.rota/KNOWLEDGE.md" <<'EOF'
@@ -51,5 +50,4 @@ NESTED_ONE_LINE=$(grep -n "sub-bullet detail one" "$TMP_NEST/.rota/KNOWLEDGE.md"
 BUILD_LINE=$(grep -n "^## Build & Tooling$" "$TMP_NEST/.rota/KNOWLEDGE.md" | head -1 | cut -d: -f1)
 [ "$NESTED_ONE_LINE" -lt "$BUILD_LINE" ] || fail "topic order disturbed"
 
-trap 'rm -rf "$TMP"' EXIT
 pass "knowledge add preserves nested bullets in non-Glossary topics"

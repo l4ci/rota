@@ -7,7 +7,6 @@ echo "worker dispatch — the tmux host sees a booted Claude Code on the current
 # codex pattern is exercised through the tmux operator window, same check.
 
 TMP_BD="$(mktemp -d)"
-trap 'rm -rf "$TMP_BD"' EXIT
 BF="$TMP_BD/fake"
 mkdir -p "$BF/state" "$BF/bin" "$TMP_BD/repo/.rota"
 cp "$TESTDIR/fakes/tmux" "$BF/bin/tmux"
@@ -39,5 +38,3 @@ RC=0; OUT="$(bd "$ROTA_BIN" --json worker dispatch w1 --body-file "$TMP_BD/brief
 case "$OUT" in *"stuck on a startup dialog"*"Accessing workspace:"*) ;; *) fail "expected the startup-dialog message, got: $OUT" ;; esac
 case "$OUT" in *"did not come up"*) fail "a stuck dialog must not read as a boot timeout: $OUT" ;; esac
 pass "tmux dispatch names the startup dialog on a pane stuck at the trust dialog"
-
-trap 'rm -rf "$TMP"' EXIT
