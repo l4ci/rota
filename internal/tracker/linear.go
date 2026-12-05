@@ -243,6 +243,22 @@ func (u *linearUser) label() string {
 	return strutil.FirstNonEmpty(u.DisplayName, u.Name, u.ID)
 }
 
+func (u *linearUser) id() string {
+	if u == nil {
+		return ""
+	}
+	return u.ID
+}
+
+// AuthenticatedAccountID is the id of the API key's user.
+func (l *Linear) AuthenticatedAccountID(ctx context.Context) (string, error) {
+	me, err := l.viewer(ctx)
+	if err != nil {
+		return "", err
+	}
+	return me.ID, nil
+}
+
 // viewer is the authenticated user, read once; a failure is retried next call.
 func (l *Linear) viewer(ctx context.Context) (*linearUser, error) {
 	l.mu.Lock()
@@ -923,7 +939,7 @@ func (l *Linear) comments(ctx context.Context, issueID string, state map[string]
 			return "", err
 		}
 		for _, c := range d.Issue.Comments.Nodes {
-			out = append(out, Comment{ID: c.ID, Body: store.Body(c.ID, c.Body), Author: c.User.label(), CreatedAt: parseTime(c.CreatedAt)})
+			out = append(out, Comment{ID: c.ID, Body: store.Body(c.ID, c.Body), Author: c.User.label(), AuthorID: c.User.id(), CreatedAt: parseTime(c.CreatedAt)})
 		}
 		return d.Issue.Comments.PageInfo.next(), nil
 	})

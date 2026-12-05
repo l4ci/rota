@@ -66,8 +66,9 @@ type issue struct {
 }
 
 type comment struct {
-	id   int
-	body string
+	id           int
+	body         string
+	userID, name string
 }
 
 // Server is the fake. Its embedded httptest.Server exposes URL.
@@ -328,7 +329,7 @@ func (s *Server) feed(w http.ResponseWriter, q url.Values, id string, isFeed boo
 		if s.o.FeedCreatedAt != "" {
 			at = s.o.FeedCreatedAt
 		}
-		items = append(items, obj{"id": c.id, "issueId": num, "kind": "comment", "body": c.body, "actorName": "Rota",
+		items = append(items, obj{"id": c.id, "issueId": num, "kind": "comment", "body": c.body, "actorUserId": c.userID, "actorName": c.name,
 			"createdAt": at})
 	}
 	if q.Get("order") != "asc" {

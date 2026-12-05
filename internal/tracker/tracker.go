@@ -161,6 +161,10 @@ type Comment struct {
 	ID     string
 	Body   string
 	Author string
+	// AuthorID is the tracker's stable account id of the author, set by the
+	// key-based trackers, whose Author is a display name two accounts can
+	// share; "" elsewhere and when the tracker names none.
+	AuthorID string
 	// CreatedAt is when the forge recorded the comment; zero when the forge
 	// did not say (the issue-view path of Get).
 	CreatedAt time.Time
