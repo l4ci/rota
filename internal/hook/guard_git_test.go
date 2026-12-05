@@ -1,0 +1,180 @@
+package hook
+
+import (
+	"strings"
+	"testing"
+)
+
+// repoGit answers the guard's reads for a worker on gBranch whose upstream is
+// branch on remote and whose `git config --list -z` holds cfg ("key=value").
+func repoGit(remote, branch string, cfg ...string) GitFunc {
+	return func(dir string, args ...string) (string, error) {
+		switch args[0] {
+		case "symbolic-ref":
+			return "refs/heads/" + gBranch, nil
+		case "for-each-ref":
+			// Real git prints each requested atom, tab-separated by %09.
+			out := remote + "/" + branch
+			if strings.Contains(args[1], "remoteref") {
+				out += "\trefs/heads/" + branch
+			}
+			return out, nil
+		case "config":
+			var b strings.Builder
+			for _, kv := range cfg {
+				k, v, _ := strings.Cut(kv, "=")
+				b.WriteString(k + "\n" + v + "\x00")
+			}
+			return b.String(), nil
+		}
+		return fakeGit(dir, args...)
+	}
+}
+
+func decide(t *testing.T, line string, git GitFunc) string {
+	t.Helper()
+	p := mustPayload(t, []byte(`{"tool_name":"Bash","tool_input":{"command":"`+line+`"},"cwd":"`+gWork+`"}`))
+	return DecideGuard(GuardRequest{Payload: p, Slot: "dana", DefaultCwd: gWork, Git: git})
+}
+
+// A bare push may not take its target from a per-call config pair (#4826).
+func TestGuardBarePushPerCallConfigDenies(t *testing.T) {
+	for _, line := range []string{
+		"git -c remote.origin.push=HEAD:main push",
+		"git -c push.default=upstream push",
+		"git -c Push.Default=matching push origin",
+		"git -cpush.default=matching push",
+		"git -cremote.origin.push=HEAD:main push origin",
+		"git --config-env push.default=V push",
+		"git --config-env=remote.team/origin.push=V push",
+		"git -c remote.origin.push=HEAD:main push --force-with-lease",
+		"git -c $KV push",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := decide(t, line, repoGit("origin", gBranch)); !strings.Contains(got, "per-call config") {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+	for _, line := range []string{
+		"git -c user.name=x push",
+		"git -c remote.origin.url=u push",
+		"git -c push.default=current push origin " + gBranch,
+		"git -c push.default=current push --tags",
+		"git -c push.default=current status",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := decide(t, line, repoGit("origin", gBranch)); got != "" {
+				t.Errorf("denied %q: %s", line, got)
+			}
+		})
+	}
+}
+
+// What the repository config sends a bare push to is judged too (#4826).
+func TestGuardBarePushConfiguredTarget(t *testing.T) {
+	for _, tc := range []struct {
+		name, line, want string
+		cfg              []string
+	}{
+		{name: "no config", line: "git push"},
+		{name: "refspec to main", line: "git push", cfg: []string{"remote.origin.push=HEAD:main"}, want: "base branch"},
+		{name: "full ref to master", line: "git push origin", cfg: []string{"remote.origin.push=refs/heads/x:refs/heads/master"}, want: "base branch"},
+		{name: "source only main", line: "git push", cfg: []string{"remote.origin.push=main"}, want: "base branch"},
+		{name: "second refspec", line: "git push", cfg: []string{"remote.origin.push=HEAD", "remote.origin.push=x:main"}, want: "base branch"},
+		{name: "pattern", line: "git push", cfg: []string{"remote.origin.push=refs/heads/*:refs/heads/*"}, want: "cannot read"},
+		{name: "matching refspec", line: "git push", cfg: []string{"remote.origin.push=:"}, want: "base branch"},
+		{name: "delete refspec", line: "git push", cfg: []string{"remote.origin.push=:old"}, want: "deletes"},
+		{name: "forced to another branch", line: "git push", cfg: []string{"remote.origin.push=+HEAD:other"}, want: "force"},
+		{name: "force flag to another branch", line: "git push -f", cfg: []string{"remote.origin.push=HEAD:other"}, want: "force"},
+		{name: "own branch", line: "git push", cfg: []string{"remote.origin.push=HEAD"}},
+		{name: "forced own branch", line: "git push -f", cfg: []string{"remote.origin.push=HEAD:" + gBranch}},
+		{name: "matching", line: "git push", cfg: []string{"push.default=matching"}, want: "base branch"},
+		{name: "matching overridden", line: "git push", cfg: []string{"push.default=matching", "push.default=current"}},
+		{name: "current", line: "git push", cfg: []string{"push.default=current"}},
+		{name: "named remote", line: "git push fork", cfg: []string{"remote.fork.push=HEAD:main"}, want: "base branch"},
+		{name: "--repo remote", line: "git push --repo=fork", cfg: []string{"remote.fork.push=HEAD:main"}, want: "base branch"},
+		{name: "unrelated remote", line: "git push origin", cfg: []string{"remote.fork.push=HEAD:main"}},
+		{name: "branch pushRemote", line: "git push", cfg: []string{"branch." + gBranch + ".remote=origin", "branch." + gBranch + ".pushremote=fork", "remote.fork.push=HEAD:main"}, want: "base branch"},
+		{name: "pushDefault", line: "git push", cfg: []string{"branch." + gBranch + ".remote=origin", "remote.pushdefault=fork", "remote.fork.push=HEAD:main"}, want: "base branch"},
+		{name: "branch remote", line: "git push", cfg: []string{"branch." + gBranch + ".remote=origin", "remote.fork.push=HEAD:main"}},
+		{name: "no remote configured", line: "git push", cfg: []string{"remote.fork.push=HEAD:main"}, want: "base branch"},
+		{name: "unreadable remote", line: "git push $R", cfg: []string{"remote.fork.push=HEAD:main"}, want: "base branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := decide(t, tc.line, repoGit("origin", gBranch, tc.cfg...))
+			if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+				t.Errorf("%q with %q: %q, want %q", tc.line, tc.cfg, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGuardBarePushConfigReadErrorDenies(t *testing.T) {
+	ok := repoGit("origin", gBranch)
+	git := func(dir string, args ...string) (string, error) {
+		if args[0] == "config" {
+			return fakeGit(dir, "boom")
+		}
+		return ok(dir, args...)
+	}
+	if got := decide(t, "git push", git); !strings.Contains(got, "push config") {
+		t.Errorf("unreadable config: %q", got)
+	}
+}
+
+// Another git dir or work tree hides which branch git will read (#4827).
+func TestGuardRedirectedRepoDenies(t *testing.T) {
+	calls := []string{
+		"push --force",
+		"push -f origin " + gBranch,
+		"push origin HEAD",
+		"branch -f " + gBranch + " HEAD~1",
+		"branch -m renamed",
+		"branch -M renamed",
+		"branch -C x " + gBranch,
+	}
+	prefixes := []string{
+		"git --git-dir=/repo/.git ",
+		"git --git-dir /repo/.git ",
+		"git --work-tree=/repo ",
+		"git --work-tree /repo ",
+		"GIT_DIR=/repo/.git git ",
+		"GIT_WORK_TREE=/repo git ",
+		"env GIT_DIR=/repo/.git git ",
+	}
+	for _, call := range calls {
+		for _, prefix := range prefixes {
+			if got := Guard(prefix+call, guardEnv()); !strings.Contains(got, "--git-dir or --work-tree") {
+				t.Errorf("%q: %q", prefix+call, got)
+			}
+		}
+	}
+	for _, line := range []string{
+		"git push -f origin " + gBranch,
+		"git push origin HEAD",
+		"git branch -f " + gBranch + " HEAD~1",
+		"git --git-dir=/repo/.git branch -d old",
+		"git --git-dir=/repo/.git push origin topic",
+	} {
+		if got := Guard(line, guardEnv()); got != "" {
+			t.Errorf("denied %q: %s", line, got)
+		}
+	}
+}
+
+// A remote name may hold a slash, so the branch is not "what follows the
+// first slash" of the short upstream (#4828).
+func TestGuardUpstreamRemoteWithSlash(t *testing.T) {
+	for _, line := range []string{"git push", "git push --force-with-lease"} {
+		if got := decide(t, line, repoGit("team/origin", "main")); !strings.Contains(got, "upstream team/origin/main") {
+			t.Errorf("%q to team/origin main: %q", line, got)
+		}
+		if got := decide(t, line, repoGit("team/origin", gBranch)); got != "" {
+			t.Errorf("%q to own branch on team/origin: %s", line, got)
+		}
+		if got := decide(t, line, repoGit("origin", gBranch)); got != "" {
+			t.Errorf("%q to own slashed branch on origin: %s", line, got)
+		}
+	}
+}

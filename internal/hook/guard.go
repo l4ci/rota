@@ -18,10 +18,13 @@ type GuardEnv struct {
 	// only once a line has reached a git check that needs it.
 	Worktree func() string
 	// Branch is the current branch of the repo at dir; Toplevel its worktree
-	// root; Upstream the branch the current branch tracks ("" when none).
+	// root; Upstream what the current branch tracks, as remote/branch and the
+	// branch's own name on that remote (both "" when none); Config every git
+	// config value read there, by key as `git config --list` spells it.
 	Branch   func(dir string) (string, error)
 	Toplevel func(dir string) (string, error)
-	Upstream func(dir string) (string, error)
+	Upstream func(dir string) (up, branch string, err error)
+	Config   func(dir string) (map[string][]string, error)
 	// Base returns the project base branch ("" when unknown); main and master
 	// are always treated as base branches. A getter for the same reason as
 	// Worktree. Nil means unknown.

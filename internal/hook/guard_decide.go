@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -49,14 +50,36 @@ func DecideGuard(r GuardRequest) string {
 		Toplevel: func(dir string) (string, error) {
 			return r.Git(dir, "rev-parse", "--show-toplevel")
 		},
-		Upstream: func(dir string) (string, error) {
+		Upstream: func(dir string) (string, string, error) {
 			// for-each-ref prints nothing and exits 0 for a branch with no
 			// upstream, so a non-zero exit is a real read failure, not "none".
 			ref, err := r.Git(dir, "symbolic-ref", "--quiet", "HEAD")
 			if err != nil {
-				return "", err
+				return "", "", err
 			}
-			return r.Git(dir, "for-each-ref", "--format=%(upstream:short)", ref)
+			// A remote name may hold a slash, so the branch comes from
+			// remoteref and is never cut out of the short form (#4828).
+			out, err := r.Git(dir, "for-each-ref", "--format=%(upstream:short)%09%(upstream:remoteref)", ref)
+			if err != nil || out == "" {
+				return "", "", err
+			}
+			up, remoteRef, ok := strings.Cut(out, "\t")
+			if !ok || remoteRef == "" {
+				return "", "", fmt.Errorf("no remote branch for upstream %s", up)
+			}
+			return up, strings.TrimPrefix(remoteRef, "refs/heads/"), nil
+		},
+		Config: func(dir string) (map[string][]string, error) {
+			out, err := r.Git(dir, "config", "--list", "-z")
+			if err != nil {
+				return nil, err
+			}
+			cfg := map[string][]string{}
+			for _, entry := range strings.Split(out, "\x00") {
+				k, v, _ := strings.Cut(entry, "\n")
+				cfg[k] = append(cfg[k], v)
+			}
+			return cfg, nil
 		},
 	})
 }
