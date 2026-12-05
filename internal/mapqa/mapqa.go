@@ -66,7 +66,7 @@ func Query(root, dir string, names []string) (text string, missing []string, err
 	return b.String(), missing, nil
 }
 
-// Entry is one parsed .rota/map/*.md file.
+// Entry is one parsed .rota/map/*.md or .rota/qa/*.md file.
 type Entry struct {
 	Name string
 	FM   map[string]any
@@ -76,7 +76,13 @@ type Entry struct {
 
 // Entries lists the map files under root that Query can name, sorted by name.
 func Entries(root string) ([]Entry, error) {
-	files, err := sourceFiles(rotatree.File(root, rotatree.MapDir))
+	return entriesIn(rotatree.File(root, rotatree.MapDir))
+}
+
+// entriesIn reads the nameable Markdown files of dir, sorted by name. It is the
+// one rule for which files an index lists and in what order.
+func entriesIn(dir string) ([]Entry, error) {
+	files, err := sourceFiles(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -161,23 +167,15 @@ func MapIndexBlock(root string) (string, error) {
 
 // QAIndexBlock is the body of the rota-qa managed block.
 func QAIndexBlock(root string) (string, error) {
-	files, err := sourceFiles(rotatree.File(root, rotatree.QADir))
+	entries, err := entriesIn(rotatree.File(root, rotatree.QADir))
 	if err != nil {
 		return "", err
 	}
 	bullets := "- _(no QA strategy yet — run `/rota-qa first-run` to scaffold)_"
-	if len(files) > 0 {
-		var lines []string
-		for _, f := range files {
-			raw, err := fsio.ReadUserText(f)
-			if os.IsNotExist(err) {
-				continue
-			}
-			if err != nil {
-				return "", err
-			}
-			fm, _, _ := frontmatter.Parse(raw)
-			lines = append(lines, fmt.Sprintf("- **%s** (%s) — %s", fileName(f), strutil.OrDefault(frontmatter.Str(fm, "surface"), "?"), strutil.OrDefault(frontmatter.Str(fm, "summary"), "(no summary)")))
+	if len(entries) > 0 {
+		lines := make([]string, len(entries))
+		for i, e := range entries {
+			lines[i] = fmt.Sprintf("- **%s** (%s) — %s", e.Name, strutil.OrDefault(frontmatter.Str(e.FM, "surface"), "?"), strutil.OrDefault(frontmatter.Str(e.FM, "summary"), "(no summary)"))
 		}
 		bullets = strings.Join(lines, "\n")
 	}
