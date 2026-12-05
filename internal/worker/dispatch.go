@@ -677,10 +677,15 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 	// prompt line is still there: submit it rather than type a second copy.
 	sendErr := e.sendTracked(ctx, root, o, t, out, s.Unsent())
 	if unsent := errors.Is(sendErr, host.ErrNotSubmitted); unsent || s.Unsent() {
-		UpdateSlot(root, o.Slot, func(s *Slot) { s.SetUnsent(unsent) })
+		if _, err := UpdateSlot(root, o.Slot, func(s *Slot) { s.SetUnsent(unsent) }); err != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("slot '%s': recording the unsent flag failed: %v", o.Slot, err))
+		}
 	}
 	if errors.Is(sendErr, host.ErrDialogOpen) || errors.Is(sendErr, host.ErrDraftOnPrompt) || (receipts(h) && errors.Is(sendErr, host.ErrNotSubmitted)) {
-		UpdateSlot(root, o.Slot, func(s *Slot) { s.ClearRelayPending() }) // nothing went out
+		// nothing went out
+		if _, err := UpdateSlot(root, o.Slot, func(s *Slot) { s.ClearRelayPending() }); err != nil {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("slot '%s': clearing the pending relay failed, it stays pending until the stall window: %v", o.Slot, err))
+		}
 	} else {
 		// Log the relay once it was (or may have been) sent. A stall does not
 		// prove the text was lost, and the gate must not call a delivered relay
@@ -698,7 +703,7 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 				return res, err
 			}
 			if !logged {
-				return res, fmt.Errorf("relay sent but PR %s left the review list before logging", t.relayPR)
+				return res, fail(exitcode.ExitResolution, fmt.Sprintf("relay sent but PR %s left the review list before it was logged — the worker has the text; gate the PR directly", t.relayPR))
 			}
 		} else if relayQueued {
 			logged := false
@@ -706,7 +711,7 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 				return res, err
 			}
 			if !logged {
-				return res, fmt.Errorf("relay sent but no queued PR from slot %s to log it on", o.Slot)
+				return res, fail(exitcode.ExitResolution, fmt.Sprintf("relay sent but no queued PR from slot %s to log it on — the worker has the text; gate the PR directly", o.Slot))
 			}
 		} else if _, err := UpdateSlot(root, o.Slot, func(s *Slot) { s.AppendRelay(entry) }); err != nil {
 			return res, err

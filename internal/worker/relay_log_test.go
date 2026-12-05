@@ -2,6 +2,7 @@ package worker
 
 import (
 	"bytes"
+	"errors"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/landing"
@@ -406,5 +407,35 @@ func TestDispatchRelayPRHeldByOtherSlotNamesDispatch(t *testing.T) {
 	want := "rota worker dispatch w2 --relay --pr 9"
 	if exitOf(err) != exitcode.ExitRefused || err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("want exit 4 containing %q, got %v", want, err)
+	}
+}
+
+// A relay that went out but whose queued PR left the review list before it was
+// logged is a refusal with a contract exit code, not a plain error (exit 70, a
+// rota bug report) (#4751).
+func TestDispatchRelayLostLogTargetExitsWithContractCode(t *testing.T) {
+	dir := gittest.Project(t, `{}`)
+	goInit(t, dir, InitOpts{Slots: 1, Base: "main"})
+	f := tmuxFake()
+	e := envWith(f)
+	if _, err := e.Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "task\n"), Task: "12"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(dir, func(d *Doc) {
+		d.QueuePR(QueuedPR{Issue: "12", PR: relayQueuedPR, From: "w1", Branch: "w1/12-x", Base: "main", Round: 1})
+		d.Slot("w1").Park(false)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// the PR merges while the text is in flight
+	f.onSend = func() {
+		if err := Update(dir, func(d *Doc) { d.DropQueued(func(QueuedPR) bool { return true }) }); err != nil {
+			t.Error(err)
+		}
+	}
+	_, err := e.Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "use 1\n"), Relay: true})
+	var xe *exitcode.Error
+	if !errors.As(err, &xe) || xe.Exit != exitcode.ExitResolution || !strings.Contains(xe.Message, "relay sent") {
+		t.Fatalf("want exit %d naming the sent relay, got %v", exitcode.ExitResolution, err)
 	}
 }

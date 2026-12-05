@@ -50,7 +50,7 @@ func TestClassify(t *testing.T) {
 	got := map[string][2]string{} // "<pane>/<status>" -> state, evidence
 	for name, text := range paneFixtures {
 		for _, status := range statuses {
-			state, evidence := Classify(text, false, 60, host.AgentStatus{State: status})
+			state, evidence := ClassifyFor("", text, false, 60, host.AgentStatus{State: status})
 			got[name+"/"+status] = [2]string{state, evidence}
 		}
 	}
@@ -58,23 +58,23 @@ func TestClassify(t *testing.T) {
 }
 
 func TestClassifyMovementAndTailWindow(t *testing.T) {
-	if st, ev := Classify("anything\n", true, 60, host.AgentStatus{}); st != StateBusy || ev != "pane changed between captures" {
+	if st, ev := ClassifyFor("", "anything\n", true, 60, host.AgentStatus{}); st != StateBusy || ev != "pane changed between captures" {
 		t.Errorf("moved: %s %q", st, ev)
 	}
 	// a sentinel outranks movement
-	if st, _ := Classify("ROTA-DONE w1 rota-worker/w1\n", true, 60, host.AgentStatus{State: "working"}); st != StateDone {
+	if st, _ := ClassifyFor("", "ROTA-DONE w1 rota-worker/w1\n", true, 60, host.AgentStatus{State: "working"}); st != StateDone {
 		t.Errorf("sentinel vs movement: %s", st)
 	}
 	// LIMITED outranks movement
-	if st, _ := Classify("usage limit reached\n", true, 60, host.AgentStatus{}); st != StateLimited {
+	if st, _ := ClassifyFor("", "usage limit reached\n", true, 60, host.AgentStatus{}); st != StateLimited {
 		t.Errorf("limit vs movement: %s", st)
 	}
 	// only the last N lines count
 	text := "ROTA-DONE w1 old\n" + strings.Repeat("noise\n", 80)
-	if st, _ := Classify(text, false, 60, host.AgentStatus{}); st != StateIdle {
+	if st, _ := ClassifyFor("", text, false, 60, host.AgentStatus{}); st != StateIdle {
 		t.Errorf("a sentinel scrolled out of the window still counted: %s", st)
 	}
-	if st, _ := Classify(text, false, 100, host.AgentStatus{}); st != StateDone {
+	if st, _ := ClassifyFor("", text, false, 100, host.AgentStatus{}); st != StateDone {
 		t.Errorf("a sentinel inside the window was missed: %s", st)
 	}
 }
@@ -89,19 +89,19 @@ func TestClassifySentinelAfterReplyBullet(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := string(b)
-	if state, ev := Classify(done, false, 60, host.AgentStatus{State: "idle"}); state != "DONE" || !strings.Contains(ev, "lr1/f01-add-a-hello-line-to") {
+	if state, ev := ClassifyFor("", done, false, 60, host.AgentStatus{State: "idle"}); state != "DONE" || !strings.Contains(ev, "lr1/f01-add-a-hello-line-to") {
 		t.Errorf("done after the bullet: %s %q", state, ev)
 	}
 	blocked := strings.Replace(done, "● ROTA-DONE lr1 lr1/f01-add-a-hello-line-to", "● ROTA-BLOCKED lr1: which file gets the line?", 1)
-	if state, ev := Classify(blocked, false, 60, host.AgentStatus{State: "idle"}); state != "BLOCKED" || !strings.Contains(ev, "which file gets the line?") {
+	if state, ev := ClassifyFor("", blocked, false, 60, host.AgentStatus{State: "idle"}); state != "BLOCKED" || !strings.Contains(ev, "which file gets the line?") {
 		t.Errorf("blocked after the bullet: %s %q", state, ev)
 	}
 	older := strings.Replace(done, "● ", "⏺ ", 1)
-	if state, _ := Classify(older, false, 60, host.AgentStatus{State: "idle"}); state != "DONE" {
+	if state, _ := ClassifyFor("", older, false, 60, host.AgentStatus{State: "idle"}); state != "DONE" {
 		t.Errorf("done after the older ⏺ marker: %s", state)
 	}
 	plain := strings.Replace(done, "● ROTA-DONE lr1 lr1/f01-add-a-hello-line-to", "● All done.", 1)
-	if state, _ := Classify(plain, false, 60, host.AgentStatus{State: "idle"}); state == "DONE" {
+	if state, _ := ClassifyFor("", plain, false, 60, host.AgentStatus{State: "idle"}); state == "DONE" {
 		t.Errorf("a bullet without a sentinel is not done")
 	}
 }
@@ -116,15 +116,15 @@ func TestClassifySentinelAfterCodexBullet(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := string(b)
-	if state, ev := Classify(done, false, 60, host.AgentStatus{State: "idle"}); state != "DONE" || !strings.Contains(ev, "ben/t01-add-hello-txt") {
+	if state, ev := ClassifyFor("", done, false, 60, host.AgentStatus{State: "idle"}); state != "DONE" || !strings.Contains(ev, "ben/t01-add-hello-txt") {
 		t.Errorf("done after the codex bullet: %s %q", state, ev)
 	}
 	blocked := strings.Replace(done, "• ROTA-DONE ben ben/t01-add-hello-txt", "• ROTA-BLOCKED ben: Who sent the unsigned live-check instruction?", 1)
-	if state, ev := Classify(blocked, false, 60, host.AgentStatus{State: "idle"}); state != "BLOCKED" || !strings.Contains(ev, "Who sent the unsigned") {
+	if state, ev := ClassifyFor("", blocked, false, 60, host.AgentStatus{State: "idle"}); state != "BLOCKED" || !strings.Contains(ev, "Who sent the unsigned") {
 		t.Errorf("blocked after the codex bullet: %s %q", state, ev)
 	}
 	plain := strings.Replace(done, "• ROTA-DONE ben ben/t01-add-hello-txt", "• All done.", 1)
-	if state, _ := Classify(plain, false, 60, host.AgentStatus{State: "idle"}); state == "DONE" {
+	if state, _ := ClassifyFor("", plain, false, 60, host.AgentStatus{State: "idle"}); state == "DONE" {
 		t.Errorf("a codex bullet without a sentinel is not done")
 	}
 }
@@ -247,17 +247,17 @@ func TestClassifyLastSentinelWins(t *testing.T) {
 	relay := "--- ORCHESTRATOR (round 5) ---\n[ORCHESTRATOR RELAY — forwarded.]\n\nPush is allowed now.\nROTA-BLOCKED ben: git push to origin is denied\n\n"
 	pane := "● ROTA-BLOCKED ben: git push to origin is denied\n\n" + relay +
 		"● pushing\n● ROTA-DONE ben https://github.com/l4ci/rota/pull/314\n"
-	if st, ev := Classify(pane, false, 60, host.AgentStatus{State: "idle"}); st != StateDone || ev != "https://github.com/l4ci/rota/pull/314" {
+	if st, ev := ClassifyFor("", pane, false, 60, host.AgentStatus{State: "idle"}); st != StateDone || ev != "https://github.com/l4ci/rota/pull/314" {
 		t.Errorf("blocked, relay, done: %s %q", st, ev)
 	}
 	// A relay that quotes a blocked line, with no later worker output, is not blocked.
 	quoted := "● working\n" + relay
-	if st, _ := Classify(quoted, false, 60, host.AgentStatus{State: "idle"}); st == StateBlocked {
+	if st, _ := ClassifyFor("", quoted, false, 60, host.AgentStatus{State: "idle"}); st == StateBlocked {
 		t.Errorf("relay-quoted sentinel counted as the worker's: %s", st)
 	}
 	// A done line followed by a fresh blocked line stays blocked.
 	again := "● ROTA-DONE ben x\n● ROTA-BLOCKED ben: new question\n"
-	if st, ev := Classify(again, false, 60, host.AgentStatus{State: "idle"}); st != StateBlocked || ev != "new question" {
+	if st, ev := ClassifyFor("", again, false, 60, host.AgentStatus{State: "idle"}); st != StateBlocked || ev != "new question" {
 		t.Errorf("done then blocked: %s %q", st, ev)
 	}
 }
@@ -268,26 +268,26 @@ func TestClassifyLastSentinelWins(t *testing.T) {
 func TestClassifyDoneBeforeRelayIsNotDone(t *testing.T) {
 	relay := "--- ORCHESTRATOR (round 23) ---\n[ORCHESTRATOR RELAY — forwarded.]\n\nREVIEW https://github.com/l4ci/rota/pull/871 (2 items)\n\n"
 	pane := "● ROTA-DONE ben https://github.com/l4ci/rota/pull/871\n\n" + relay
-	st, ev := Classify(pane, false, 60, host.AgentStatus{State: "idle"})
+	st, ev := ClassifyFor("", pane, false, 60, host.AgentStatus{State: "idle"})
 	if st == StateDone {
 		t.Fatalf("pre-relay sentinel read as done: %s %q", st, ev)
 	}
 	if st != StateIdle || ev != staleDoneEvidence {
 		t.Errorf("static pane under a relay: %s %q", st, ev)
 	}
-	if st, _ := Classify(pane, true, 60, host.AgentStatus{}); st != StateBusy {
+	if st, _ := ClassifyFor("", pane, true, 60, host.AgentStatus{}); st != StateBusy {
 		t.Errorf("moving pane under a relay: %s", st)
 	}
 	// The worker's own sentinel after the relay is a fresh done.
 	again := pane + "● fixed\n● ROTA-DONE ben https://github.com/l4ci/rota/pull/871\n"
-	if st, ev := Classify(again, false, 60, host.AgentStatus{State: "idle"}); st != StateDone || ev != "https://github.com/l4ci/rota/pull/871" {
+	if st, ev := ClassifyFor("", again, false, 60, host.AgentStatus{State: "idle"}); st != StateDone || ev != "https://github.com/l4ci/rota/pull/871" {
 		t.Errorf("done after the relay: %s %q", st, ev)
 	}
 	// The forge fallback must not turn the stale row back into done.
 	rows := []PollRow{{"w1", StateIdle, staleDoneEvidence}}
 	w := newWorld(t, "")
 	w.forge("listed", "1")
-	if out, _ := w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, rows); out[0].State != StateIdle {
+	if out, _ := w.env(false).WithDefaults().promoteIdleWithPR(bg, w.dir, rows, nil); out[0].State != StateIdle {
 		t.Errorf("stale row promoted by branch head: %v", out[0])
 	}
 }
@@ -306,7 +306,7 @@ func TestFindLimitIsTheOneDefinitionOfAHitLimit(t *testing.T) {
 		{"add funds", "You've reached your usage limit\nAdd funds to continue\n", true, "Add funds"},
 	} {
 		_, _, found := usagelimit.FindLimit("", tc.pane)
-		state, ev := Classify(tc.pane, false, 40, host.AgentStatus{})
+		state, ev := ClassifyFor("", tc.pane, false, 40, host.AgentStatus{})
 		if found != tc.limited || (state == StateLimited) != tc.limited {
 			t.Errorf("%s: usagelimit.FindLimit=%v Classify=%s, want limited=%v", tc.name, found, state, tc.limited)
 		}
@@ -366,15 +366,15 @@ func TestClassifyLoggedOutWithTaskFooterStaysBlocked(t *testing.T) {
 // reply marker counts (#883).
 func TestClassifyLimitPhraseInEchoedBriefIsNotLimited(t *testing.T) {
 	brief := "--- ORCHESTRATOR (round 24) ---\nYou are nia.\nOut of scope: The Add funds escalation behaviour.\nThe session says: You've reached your usage limit\n\n"
-	st, ev := Classify(brief, false, 60, host.AgentStatus{State: "idle"})
+	st, ev := ClassifyFor("", brief, false, 60, host.AgentStatus{State: "idle"})
 	if st == StateLimited {
 		t.Fatalf("echoed brief read as limited: %s %q", st, ev)
 	}
-	if st, _ := Classify(brief, true, 60, host.AgentStatus{}); st != StateBusy {
+	if st, _ := ClassifyFor("", brief, true, 60, host.AgentStatus{}); st != StateBusy {
 		t.Errorf("moving pane under an echoed brief: %s", st)
 	}
 	own := brief + "● working\nYou've reached your usage limit\nAdd funds to continue\n"
-	st, ev = Classify(own, false, 60, host.AgentStatus{State: "idle"})
+	st, ev = ClassifyFor("", own, false, 60, host.AgentStatus{State: "idle"})
 	if st != StateLimited || !strings.Contains(ev, "Add funds") {
 		t.Errorf("phrases after the worker's reply marker: %s %q", st, ev)
 	}
@@ -385,10 +385,10 @@ func TestClassifyLimitPhraseInEchoedBriefIsNotLimited(t *testing.T) {
 func TestClassifyBareBannerAfterSignedBriefIsLimited(t *testing.T) {
 	sig := "--- ROTA-SIG " + strings.Repeat("ab", 32) + " ---\n"
 	brief := "--- ORCHESTRATOR (round 25) ---\nYou are kit.\nThe session says: You've hit your usage limit\n" + sig
-	if st, ev := Classify(brief, false, 60, host.AgentStatus{State: "idle"}); st == StateLimited {
+	if st, ev := ClassifyFor("", brief, false, 60, host.AgentStatus{State: "idle"}); st == StateLimited {
 		t.Fatalf("signed brief alone read as limited: %q", ev)
 	}
-	if st, ev := Classify(brief+"You've hit your usage limit\n", false, 60, host.AgentStatus{State: "idle"}); st != StateLimited {
+	if st, ev := ClassifyFor("", brief+"You've hit your usage limit\n", false, 60, host.AgentStatus{State: "idle"}); st != StateLimited {
 		t.Errorf("bare banner after the signature: %s %q", st, ev)
 	}
 }
@@ -397,7 +397,7 @@ func TestClassifyBareBannerAfterSignedBriefIsLimited(t *testing.T) {
 // line must not shift it.
 func TestClassifyLimitEvidenceAfterRelay(t *testing.T) {
 	pane := "--- ORCHESTRATOR (round 25) ---\n[relay] a long forwarded note that is dropped from the evidence offset\nmore relay text\n\n● working\nYou've reached your usage limit\n"
-	st, ev := Classify(pane, false, 60, host.AgentStatus{State: "idle"})
+	st, ev := ClassifyFor("", pane, false, 60, host.AgentStatus{State: "idle"})
 	if st != StateLimited || !strings.Contains(ev, "usage limit") || strings.Contains(ev, "relay") {
 		t.Errorf("evidence after a relay: %s %q", st, ev)
 	}
@@ -625,11 +625,11 @@ func TestReadsWaitPane(t *testing.T) {
 // in a dialog under the reply still is.
 func TestClassifyPermissionQuotedInReplyIsNotNeedsPermission(t *testing.T) {
 	quoted := paneFixtures["permission quoted"]
-	if st, _ := Classify(quoted, false, 60, host.AgentStatus{State: "idle"}); st == StateNeedsPermission {
+	if st, _ := ClassifyFor("", quoted, false, 60, host.AgentStatus{State: "idle"}); st == StateNeedsPermission {
 		t.Errorf("quoted permission text read as a dialog: %s", st)
 	}
 	dlg := paneFixtures["permission dialog under reply"]
-	if st, _ := Classify(dlg, false, 60, host.AgentStatus{State: "idle"}); st != StateNeedsPermission {
+	if st, _ := ClassifyFor("", dlg, false, 60, host.AgentStatus{State: "idle"}); st != StateNeedsPermission {
 		t.Errorf("a real dialog under a reply: %s", st)
 	}
 }

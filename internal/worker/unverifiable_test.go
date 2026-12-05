@@ -27,12 +27,12 @@ func (u unreadableHost) ReadPane(context.Context, string, string, int) (string, 
 func TestClassifyUnverifiableHostStatus(t *testing.T) {
 	for _, reason := range []string{host.ReasonHostUnreachable, host.ReasonStaleHandle, host.ReasonPaneUnreadable} {
 		native := host.AgentStatus{State: host.StatusUnverifiable, Reason: reason}
-		if st, ev := Classify("  claude ready\n> \n", false, 60, native); st != "UNVERIFIABLE" || ev != reason {
+		if st, ev := ClassifyFor("", "  claude ready\n> \n", false, 60, native); st != "UNVERIFIABLE" || ev != reason {
 			t.Errorf("%v: %s %q, want UNVERIFIABLE %q", native, st, ev, reason)
 		}
 	}
 	// A printed sentinel is still read.
-	if st, _ := Classify("ROTA-DONE w1 https://github.com/o/r/pull/9\n", false, 60, host.AgentStatus{State: host.StatusUnverifiable, Reason: "host-unreachable"}); st != StateDone {
+	if st, _ := ClassifyFor("", "ROTA-DONE w1 https://github.com/o/r/pull/9\n", false, 60, host.AgentStatus{State: host.StatusUnverifiable, Reason: "host-unreachable"}); st != StateDone {
 		t.Errorf("sentinel under unverifiable: %s", st)
 	}
 }
