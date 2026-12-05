@@ -14,6 +14,9 @@ type Scanner struct {
 	// backtick the scan passed, in order. $((...)) arithmetic is not a script, but
 	// the substitutions inside it are collected.
 	Nested []string
+	// Dropped counts the substitutions whose text was left out of a word,
+	// including arithmetic that records nothing in Nested.
+	Dropped int
 }
 
 // Peek returns the byte n past the cursor, or 0 past the end.
@@ -118,6 +121,7 @@ func (sc *Scanner) Backtick() error {
 		return ErrUnbalanced
 	}
 	sc.Nested = append(sc.Nested, unescapeBacktick(sc.S[sc.I+1:j]))
+	sc.Dropped++
 	sc.I = j + 1
 	return nil
 }
@@ -187,6 +191,7 @@ func (sc *Scanner) Substitution() error {
 	} else {
 		sc.Nested = append(sc.Nested, sc.S[start:j-1])
 	}
+	sc.Dropped++
 	sc.I = j
 	return nil
 }
