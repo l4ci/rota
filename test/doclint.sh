@@ -234,9 +234,38 @@ rc=0; OUT="$("$ROTA_BIN" -C "$DC" decisions check 2>&1)" || rc=$?
 pass "decisions check fails malformed entries and only warns for missing dates"
 
 LINT="$TESTDIR/lint-verbs.py"
-rc=0; OUT="$(python3 "$LINT" "$ROTA_BIN" "$REPO/skills/rota-orchestrate/$SK" "$REPO/skills/rota-orchestrate/solo-and-autopilot.md" "$REPO"/skills/rota-orchestrate/{architecture-review,reading-failures,escalations-and-provenance,merge-train-and-approval,bounce-cap}.md "$REPO/docs/usage/parallel-rounds.md" 2>&1)" || rc=$?
-[ "$rc" = "0" ] || fail "verbs named in the skill or docs that do not exist: $OUT"
+# lint_tree <root> runs the lint over every tracked skill and doc page of <root>,
+# by repo-relative path: that is how its exception list names a file (#4741).
+lint_tree() {
+  (
+    cd "$1" || exit 2
+    pages=()
+    while IFS= read -r -d '' p; do pages+=("$p"); done < <(git ls-files -z -- 'skills/*.md' 'docs/*.md')
+    [ "${#pages[@]}" -gt 0 ] || { echo "no tracked skill or doc page under $1"; exit 2; }
+    exec python3 "$LINT" "$ROTA_BIN" "${pages[@]}"
+  )
+}
+rc=0; OUT="$(lint_tree "$REPO" 2>&1)" || rc=$?
+[ "$rc" = "0" ] || fail "verbs named in a skill or doc page that do not exist: $OUT"
 case "$OUT" in *"RESOLVED "*) ;; *) fail "the verb lint resolved nothing: $OUT" ;; esac
+# A made-up verb in any tracked page is caught, at any depth. An exception covers
+# its own file and exact words only.
+VT="$TMP/verbtree"; mkdir -p "$VT/skills/rota-x" "$VT/docs/reference" "$VT/docs/a/b"
+git -C "$VT" init -q
+printf 'Run `rota round skillish`.\n' > "$VT/skills/rota-x/ref.md"
+printf 'Run `rota round deepish`.\n' > "$VT/docs/a/b/deep.md"
+printf '`rota issues list` was removed. Run `rota issues lizt`.\n' > "$VT/docs/reference/rota-issues.md"
+printf 'Run `rota issues list`.\n' > "$VT/docs/other.md"
+git -C "$VT" add skills docs
+rc=0; BAD="$(lint_tree "$VT" 2>&1)" || rc=$?
+[ "$rc" = "1" ] \
+  && grep -q '^MISSING skills/rota-x/ref.md:1: rota round skillish' <<<"$BAD" \
+  && grep -q '^MISSING docs/a/b/deep.md:1: rota round deepish' <<<"$BAD" \
+  && grep -q '^MISSING docs/reference/rota-issues.md:1: rota issues lizt' <<<"$BAD" \
+  && grep -q '^MISSING docs/other.md:1: rota issues list' <<<"$BAD" \
+  && ! grep -q '^MISSING docs/reference/rota-issues.md:1: rota issues list' <<<"$BAD" \
+  || fail "the lint should reject made-up verbs in every page and honour only the exact exception: rc=$rc $BAD"
+VERBS="$(grep -o 'RESOLVED [0-9]*' <<<"$OUT")"
 # A doc naming a verb that is not there is caught.
 printf 'Run `rota round waitt` and `rota worker gate <slot>`.\n' > "$TMP/bad.md"
 rc=0; BAD="$(python3 "$LINT" "$ROTA_BIN" "$TMP/bad.md" 2>&1)" || rc=$?
@@ -248,7 +277,7 @@ rc=0; GOOD="$(python3 "$LINT" "$ROTA_BIN" "$TMP/c10.md" 2>&1)" || rc=$?
 printf 'Run `rota round reclaim ben` and `rota round bouncer`.\n' > "$TMP/c10b.md"
 rc=0; BAD="$(python3 "$LINT" "$ROTA_BIN" "$TMP/c10b.md" 2>&1)" || rc=$?
 [ "$rc" = "1" ] && grep -q 'MISSING .*rota round bouncer' <<<"$BAD" || fail "a made-up round verb should fail: rc=$rc $BAD"
-pass "every rota verb in skills/rota-orchestrate/SKILL.md and docs/usage/parallel-rounds.md resolves ($(grep -o 'RESOLVED [0-9]*' <<<"$OUT"))"
+pass "every rota verb in the tracked skill and doc pages resolves ($VERBS)"
 
 # ── contract docs carry refs, STAMPS carries each doc's verified sha, no ref drifted since (#392, #1294) ──
 # test/check-doc-stamps.py: `refs:` frontmatter on every docs/contributing/contract/*.md and one
