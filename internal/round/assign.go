@@ -25,11 +25,9 @@ import (
 	"github.com/l4ci/rota/internal/worker"
 )
 
-// Board is the backlog an assignment reads and marks.
-type Board interface {
-	backlog.Backend
-	backlog.Workflow
-}
+// Board is the backlog an assignment reads and marks. Every backend claims and
+// sets state (backlog.Backend embeds backlog.Workflow), so any backend is one.
+type Board = backlog.Backend
 
 // statusOf reads an item's status through the backend's ItemTracker. A backend
 // without one (file mode) answers with the issue-only refusal, which the
@@ -40,13 +38,6 @@ func statusOf(be backlog.Backend, ref string) (*backlog.Status, error) {
 		return nil, err
 	}
 	return it.Status(ref)
-}
-
-// BoardOf is the one place a backend becomes a Board; ok is false when it
-// has no workflow verbs.
-func BoardOf(be backlog.Backend) (Board, bool) {
-	b, ok := be.(Board)
-	return b, ok
 }
 
 // forgeOn says whether a round can read labels and PRs for be's items: the

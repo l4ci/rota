@@ -123,7 +123,8 @@ func (u *Umbrella) MilestoneUpdate(mid string, fn func(string) (string, error)) 
 }
 
 // MilestoneStatus moves the milestone on the home sub-repo, then opens or
-// closes the native milestone in every other sub-repo that has one.
+// closes the native milestone in every other sub-repo that has one. It reports
+// whether it wrote to any sub-repo, also when a later write fails.
 func (u *Umbrella) MilestoneStatus(mid, status string) (bool, error) {
 	home, err := u.homeSub()
 	if err != nil {
@@ -131,12 +132,12 @@ func (u *Umbrella) MilestoneStatus(mid, status string) (bool, error) {
 	}
 	changed, err := home.MilestoneStatus(mid, status)
 	if err != nil {
-		return false, err
+		return changed, err
 	}
 	want := nativeStateOf(status)
 	set, err := u.fetchNatives()
 	if err != nil {
-		return false, err
+		return changed, err
 	}
 	for name, m := range set.of(mid) {
 		if name == home.Repo || m.State == want {
@@ -144,15 +145,16 @@ func (u *Umbrella) MilestoneStatus(mid, status string) (bool, error) {
 		}
 		sub, err := u.sub(name)
 		if err != nil {
-			return false, err
+			return changed, err
 		}
 		mt, err := sub.milestoneTracker()
 		if err != nil {
-			return false, err
+			return changed, err
 		}
 		if err := mt.EditMilestone(u.ctx(), m.Number, tracker.MilestoneEdit{State: &want}); err != nil {
-			return false, err
+			return changed, err
 		}
+		changed = true
 	}
 	return changed, nil
 }

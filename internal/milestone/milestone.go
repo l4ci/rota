@@ -26,7 +26,8 @@ import (
 // Statuses are the legal milestone states, in ROTA_MILESTONE_STATUSES order.
 var Statuses = []string{"planned", "active", "shipped", "archived"}
 
-// fmID is private on purpose. Put's id check mirrors the retired Python
+// fmID is private on purpose: TextID is its one reader, for the file and the
+// issue store. It mirrors the retired Python
 // milestone_put: the first `id:` line inside the front matter block, taken as
 // typed. The block is located by frontmatter.Fence, the one fence rule; the
 // shared parser keeps the last of a repeated key and trims values, so it could
@@ -273,15 +274,19 @@ func checkExists(root, id string) error {
 	return nil
 }
 
-// checkTextID refuses (exit 4) text whose frontmatter does not carry `id: <id>`.
-func checkTextID(id, text string) error {
-	var got string
+// TextID is the id in text's frontmatter, "" when it has none.
+func TextID(text string) string {
 	if block, _, ok := fmBlock(text); ok {
 		if im := fmID.FindStringSubmatch(block); im != nil {
-			got = im[1]
+			return im[1]
 		}
 	}
-	if got != id {
+	return ""
+}
+
+// checkTextID refuses (exit 4) text whose frontmatter does not carry `id: <id>`.
+func checkTextID(id, text string) error {
+	if TextID(text) != id {
 		return exitcode.Errf(exitcode.ExitRefused, "milestone text needs frontmatter with 'id: %s'", id)
 	}
 	return nil
