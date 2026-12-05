@@ -715,12 +715,16 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
   (`-X PUT`, `--method`, or a `-f`/`-F`/`--form`/`--input` body) on a path ending in `/merge` or under `merge_trains/`. The same
   holds for `rota tracker call`, whose arguments are read as `gh` and `glab` arguments
 - a push to the base branch (`main`, `master`, or the project's configured base, which the hook
-  resolves for the calling directory), plain or forced, including `HEAD:main` and a bare
-  `git push origin main`. When the base cannot be resolved, only `main` and `master` are guarded.
-  A bare `git push` that resolves to such an upstream is not inspected
+  resolves for the calling directory), plain or forced, including `HEAD:main` and
+  `git push origin main`. A push with no refspec (`git push`, `git push origin`) is refused when the
+  current branch or its upstream is a base branch, or when it carries `--git-dir`; `--all` and
+  `--branches` are refused, `--tags` alone passes. A new branch that still
+  tracks the base needs its name spelled out (`git push -u origin <branch>`). `push.default` and
+  remote push refspecs are not read. When the base cannot be resolved, only `main` and `master` are
+  guarded
 - a force-push (`--force`, `-f`, `--force-with-lease`, `+ref`) to any branch but the worker's own,
   `git push --delete`, `:ref`, `--mirror` and `--prune`; pushing the current branch, with or without
-  `--force-with-lease`, is fine. A forced push, a push of `HEAD` or a `git branch` rewrite in a
+  `--force-with-lease`, is fine. A forced push, a push of `HEAD`, a push with no refspec or a `git branch` rewrite in a
   directory the guard cannot resolve (`~`, `$VAR`, `cd -`, `popd`, or a hook payload with an empty
   working directory) is refused: use a literal path
 - `git reset --hard` outside the slot's own worktree
