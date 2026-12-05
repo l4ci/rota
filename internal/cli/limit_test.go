@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"github.com/l4ci/rota/internal/bugreport"
 	"github.com/l4ci/rota/internal/keepstate"
 	"os"
 	"path/filepath"
@@ -201,10 +202,32 @@ func TestLimitWatchRefusals(t *testing.T) {
 	if code, out, _ = rotaInWith(t, deps, dir, "limit", "watch", "--timeout", "1", "--settle", "0.05", "--json"); code == 4 && data(t, out)["blockedBy"] == "watching" {
 		t.Fatalf("a reused pid must not block the watcher: %s", out)
 	}
-	// a bad key is exit 70
-	os.WriteFile(filepath.Join(dir, ".rota", "config.json"), []byte(`{"limits":{"mode":"wait"}}`), 0o644)
+	// any other bad limits key stays exit 70
+	os.WriteFile(filepath.Join(dir, ".rota", "config.json"), []byte(`{"limits":{"resumePrompt":""}}`), 0o644)
 	if code, _, _ = rotaInWith(t, deps, dir, "limit", "watch"); code != 70 {
-		t.Errorf("bad limits.mode: exit %d, want 70", code)
+		t.Errorf("bad limits.resumePrompt: exit %d, want 70", code)
+	}
+}
+
+func TestBadLimitsModeIsTheUsersToFix(t *testing.T) {
+	for _, argv := range [][]string{{"limit", "watch"}, {"keepalive", "run", "--", "true"}} {
+		t.Run(argv[0], func(t *testing.T) {
+			dir := kaProject(t, `{"git":{"baseBranch":"feat/x"},"limits":{"mode":"wait"}}`)
+			code, env, stderr := rotaRunWith(t, recordingDeps(), append([]string{"--json", "-C", dir}, argv...)...)
+			if code != ExitUnavailable {
+				t.Errorf("exit %d, want %d: %v %s", code, ExitUnavailable, env, stderr)
+			}
+			if msg, _ := get(env, "error", "message").(string); !strings.Contains(msg, "limits.mode") {
+				t.Errorf("message does not name the key: %q", msg)
+			}
+			records, err := bugreport.Load(context.Background(), git.Exec, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(records) != 0 || strings.Contains(stderr, "bug in rota") {
+				t.Errorf("recorded a rota mistake: %+v %s", records, stderr)
+			}
+		})
 	}
 }
 
