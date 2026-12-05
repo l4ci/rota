@@ -17,7 +17,8 @@ import (
 type DecisionTrust func(author string) (bool, error)
 
 // TrustOf takes the author check from src when it implements tracker.PushTrust
-// (GitHub), else nil. Answers, failures included, are cached per login for the
+// (GitHub), else nil: the key-based trackers, whose Comment.Author is a shared
+// display name, trust no decision (#4845). Answers, failures included, are cached per login for the
 // life of the check.
 func TrustOf(ctx context.Context, src any) DecisionTrust {
 	pt, ok := src.(tracker.PushTrust)

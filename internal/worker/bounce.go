@@ -130,7 +130,9 @@ func NewMarkerTrust(ctx context.Context, src any) *MarkerTrust {
 	return &MarkerTrust{ctx: ctx, trust: t, known: map[string]bool{}}
 }
 
-// Writer reports whether login may post bounce markers. A failed lookup is an
+// Writer reports whether login may post bounce markers. Safe on key-based
+// trackers: they are no PushTrust, so no author counts (#4845). Callers pass
+// Comment.Author, a login on GitHub and GitLab. A failed lookup is an
 // error, not a refusal: the count must not move on a guess.
 func (m *MarkerTrust) Writer(login string) (bool, error) {
 	if m.trust == nil || login == "" {
