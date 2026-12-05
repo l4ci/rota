@@ -26,7 +26,8 @@ func TestDecideRecall(t *testing.T) {
 		{name: "absolute write with fallback cwd", tool: "Write", file: filepath.Join(root, "internal/x.go"), wantContext: true},
 		{name: "other tool", tool: "Bash", file: "internal/x.go"},
 		{name: "missing path", tool: "Edit"},
-		{name: "query failure", tool: "Edit", file: "internal/x.go", entriesErr: true},
+		{name: "query failure", tool: "Edit", file: "internal/x.go", entriesErr: true, noEntries: true},
+		{name: "partial query failure", tool: "Edit", file: "internal/x.go", entriesErr: true, wantContext: true},
 		{name: "no matches", tool: "Write", file: "internal/x.go", noEntries: true},
 		{name: "common dir failure", tool: "Write", file: "internal/x.go", commonErr: true},
 	} {
@@ -40,13 +41,14 @@ func TestDecideRecall(t *testing.T) {
 					if cwd != root || file != filepath.Join(root, "internal/x.go") {
 						t.Fatalf("query cwd=%q file=%q", cwd, file)
 					}
+					var err error
 					if tc.entriesErr {
-						return nil, errors.New("unreadable knowledge")
+						err = errors.New("unreadable knowledge")
 					}
 					if tc.noEntries {
-						return nil, nil
+						return nil, err
 					}
-					return []knowledge.PathEntry{{ID: "one", Text: "Keep the seam."}}, nil
+					return []knowledge.PathEntry{{ID: "one", Text: "Keep the seam."}}, err
 				},
 				CommonDir: func(cwd string) (string, error) {
 					if cwd != root {

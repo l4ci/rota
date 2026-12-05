@@ -40,6 +40,7 @@ type RecallRequest struct {
 
 // DecideRecall resolves the edited path and emits unseen project context.
 // Missing input, lookup failures and failed receipt writes all pass silently.
+// A partial lookup failure still emits the entries that could be read.
 func DecideRecall(in RecallRequest) string {
 	tool := in.Payload.String("tool_name")
 	file := in.Payload.String("tool_input", "file_path")
@@ -50,8 +51,8 @@ func DecideRecall(in RecallRequest) string {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(cwd, file)
 	}
-	entries, err := in.Entries(cwd, file)
-	if err != nil || len(entries) == 0 {
+	entries, _ := in.Entries(cwd, file)
+	if len(entries) == 0 {
 		return ""
 	}
 	cd, err := in.CommonDir(cwd)
