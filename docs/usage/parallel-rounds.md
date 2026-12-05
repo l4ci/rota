@@ -1111,6 +1111,9 @@ when set, and merges on a pass. After a PR lands (by `gate` or `train`) the outp
 names the issues and a read command for each (`rota item comment list <id> --kind learning`); fold them in at
 [`/rota-learn`](learning.md#rota-learn). It never changes the verdict or the exit code.
 
+Interrupting the gate during local verification exits 130 without a `GATE-FAIL` verdict
+or a hint to send the slot back. Re-run the gate to finish verification.
+
 A verification command that exits successfully still passes when a background child keeps its
 output pipes open. Rota drains output for up to five seconds after the command exits, then returns
 the captured output and the command's exit code. Background children are killed on cancellation;
