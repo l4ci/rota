@@ -17,9 +17,9 @@ var Prefixes = []string{"HERDR_", "HC_", "ORCA_", "TMUX"}
 // ConfigVars are exact names that point a process at the developer's real
 // harness config (#3838). They are not host sessions, so they stay out of
 // Prefixes and the shell prefix file: test/runner.sh pins CLAUDE_CONFIG_DIR to
-// a private dir itself, and isolate_env unsets CODEX_HOME. HOME is not listed:
+// a private dir itself, and isolate_env unsets CODEX_HOME and OPENCODE_CONFIG_DIR. HOME is not listed:
 // testiso leaves it, and worker and shell sandboxes pin it.
-var ConfigVars = []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"}
+var ConfigVars = []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "OPENCODE_CONFIG_DIR"}
 
 // is reports whether the variable name belongs to a host session.
 func is(name string) bool {
@@ -34,9 +34,9 @@ func is(name string) bool {
 // IsolationVars are the exact names that both sandboxes drop:
 // worker.IsolatedEnviron and isolate_env (test/lib/isolate.sh, via the
 // generated test/lib/isolation-env-names). They reach the developer's
-// ssh-agent, global rota config, Core state or codex config, and the override
+// ssh-agent, global rota config, Core state or codex and opencode config, and the override
 // variables win over the pinned HOME and XDG dirs.
-var IsolationVars = []string{"SSH_AUTH_SOCK", "SSH_AGENT_PID", "ROTA_CONFIG_DIR", "ROTA_CORE_STATE_DIR", "CODEX_HOME"}
+var IsolationVars = []string{"SSH_AUTH_SOCK", "SSH_AGENT_PID", "ROTA_CONFIG_DIR", "ROTA_CORE_STATE_DIR", "CODEX_HOME", "OPENCODE_CONFIG_DIR"}
 
 // Drop reports whether a test or sandbox process must not inherit the variable:
 // a host session or a harness config dir.
