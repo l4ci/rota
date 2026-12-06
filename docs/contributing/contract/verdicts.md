@@ -34,7 +34,7 @@ Callers choose a query rather than repeat a review-kind list:
 The sets extend one another inside verdict. Adding a kind to a narrower set
 also includes it in the wider sets. Selection takes the latest record before
 checking its SHA; an older record at head cannot override a newer local record
-of that kind; the exception is `review-cross`, where a newer record from another harness, or from the same harness at another commit, does not hide a record at head. `ForHead` keeps the existing local-over-recovered-report rules.
+of that kind; the exception is `review-cross`, where a newer record from another harness, or from the same harness at another commit, does not hide a record at head. `ForHead` keeps the existing local-over-recovered-report rules. A posted report carries the reviewer harness on a `Reviewer harness:` line after its header, and recovery reads it back, so `review-cross` reports from different harnesses recovered from a PR coexist, one per harness.
 Blocking predicates and verdict routing remain separate from record selection.
 
 ### rota verdict add
