@@ -36,17 +36,20 @@ func guardEnv() GuardEnv {
 			}
 			return dir, nil
 		},
-		Upstream: func(dir string) (string, error) {
+		Upstream: func(dir string) (string, string, error) {
 			if inWork(dir) {
-				return "origin/" + gBranch, nil
+				return onOrigin(gBranch)
 			}
 			if dir == gOther {
-				return "origin/" + gOtherBranch, nil
+				return onOrigin(gOtherBranch)
 			}
-			return "origin/main", nil
+			return onOrigin("main")
 		},
+		Config: func(string) (map[string][]string, error) { return nil, nil },
 	}
 }
+
+func onOrigin(branch string) (string, string, error) { return "origin/" + branch, branch, nil }
 
 func inWork(dir string) bool { return dir == gWork || strings.HasPrefix(dir, gWork+"/") }
 
@@ -573,11 +576,11 @@ func TestGuardAllows(t *testing.T) {
 
 func TestGuardForceWithLeaseUpstreamElsewhere(t *testing.T) {
 	env := guardEnv()
-	env.Upstream = func(string) (string, error) { return "origin/main", nil }
+	env.Upstream = func(string) (string, string, error) { return onOrigin("main") }
 	if got := Guard("git push --force-with-lease", env); got == "" {
 		t.Error("allowed a force push whose upstream is main")
 	}
-	env.Upstream = func(string) (string, error) { return "", nil }
+	env.Upstream = func(string) (string, string, error) { return "", "", nil }
 	if got := Guard("git push --force-with-lease", env); got != "" {
 		t.Errorf("denied with no upstream: %s", got)
 	}
@@ -593,7 +596,7 @@ func TestGuardForceUpstreamIsConfiguredBase(t *testing.T) {
 
 func TestGuardForceUpstreamReadErrorDenies(t *testing.T) {
 	env := guardEnv()
-	env.Upstream = func(string) (string, error) { return "", errors.New("boom") }
+	env.Upstream = func(string) (string, string, error) { return "", "", errors.New("boom") }
 	got := Guard("git push --force-with-lease", env)
 	if !strings.Contains(got, "upstream") {
 		t.Errorf("force push with unreadable upstream: %q", got)
@@ -651,7 +654,10 @@ func TestGuardBarePushUpstream(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := guardEnv()
-			env.Upstream = func(string) (string, error) { return tc.upstream, nil }
+			env.Upstream = func(string) (string, string, error) {
+				_, branch, _ := strings.Cut(tc.upstream, "/")
+				return tc.upstream, branch, nil
+			}
 			env.Base = func() string { return tc.base }
 			got := Guard("git push", env)
 			if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
@@ -689,7 +695,7 @@ func TestGuardBarePushReadErrorDenies(t *testing.T) {
 		t.Errorf("no current branch: %q", got)
 	}
 	env = guardEnv()
-	env.Upstream = boom
+	env.Upstream = func(string) (string, string, error) { return "", "", errors.New("boom") }
 	if got := Guard("git push", env); !strings.Contains(got, "upstream for a push with no refspec") {
 		t.Errorf("unreadable upstream: %q", got)
 	}
@@ -738,7 +744,7 @@ func TestGuardBranchReadUnknownDir(t *testing.T) {
 		return dir
 	}
 	env.Branch = func(dir string) (string, error) { return branch(hookDir(dir)) }
-	env.Upstream = func(dir string) (string, error) { return upstream(hookDir(dir)) }
+	env.Upstream = func(dir string) (string, string, error) { return upstream(hookDir(dir)) }
 
 	for _, line := range []string{
 		"cd ~/repo && git push --force origin HEAD",

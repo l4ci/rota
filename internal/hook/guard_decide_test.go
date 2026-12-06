@@ -23,6 +23,8 @@ func fakeGit(dir string, args ...string) (string, error) {
 			return dir, nil
 		}
 		return "origin/" + gBranch, nil
+	case "config":
+		return "", nil
 	case "worktree":
 		return "worktree /repo\nworktree " + gWork, nil
 	}
@@ -95,7 +97,11 @@ func upstreamGit(up string, readErr error) GitFunc {
 		case args[0] == "symbolic-ref":
 			return "refs/heads/" + gBranch, nil
 		case args[0] == "for-each-ref":
-			return up, readErr
+			if up == "" {
+				return "", readErr
+			}
+			_, branch, _ := strings.Cut(up, "/")
+			return up + "\trefs/heads/" + branch, readErr
 		case args[0] == "rev-parse" && args[1] == "--abbrev-ref":
 			if readErr != nil {
 				return "", readErr

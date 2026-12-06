@@ -18,10 +18,13 @@ type GuardEnv struct {
 	// only once a line has reached a git check that needs it.
 	Worktree func() string
 	// Branch is the current branch of the repo at dir; Toplevel its worktree
-	// root; Upstream the branch the current branch tracks ("" when none).
+	// root; Upstream what the current branch tracks, as remote/branch and the
+	// branch's own name on that remote (both "" when none); Config every git
+	// config value read there, by key as `git config --list` spells it.
 	Branch   func(dir string) (string, error)
 	Toplevel func(dir string) (string, error)
-	Upstream func(dir string) (string, error)
+	Upstream func(dir string) (up, branch string, err error)
+	Config   func(dir string) (map[string][]string, error)
 	// Base returns the project base branch ("" when unknown); main and master
 	// are always treated as base branches. A getter for the same reason as
 	// Worktree. Nil means unknown.
@@ -154,11 +157,13 @@ var wrappers = map[string]struct {
 }
 
 // scope is what a prefix of one command changes for the command it wraps:
-// a directory (env -C, sudo -D) and the GIT_DIR / GIT_WORK_TREE variables.
+// a directory (env -C, sudo -D) and the GIT_DIR, GIT_WORK_TREE and GIT_CONFIG*
+// variables.
 type scope struct {
 	dir              string // meaningful when chdir is set; "" then means unknown
 	chdir            bool
 	gitDir, workTree string
+	configEnv        string // first GIT_CONFIG* variable set, "" for none
 }
 
 // assign records an inline NAME=value that redirects git.
@@ -169,6 +174,10 @@ func (s *scope) assign(a string) {
 		s.gitDir = v
 	case "GIT_WORK_TREE":
 		s.workTree = v
+	default:
+		if s.configEnv == "" && strings.HasPrefix(k, "GIT_CONFIG") {
+			s.configEnv = k
+		}
 	}
 }
 
