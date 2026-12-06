@@ -652,13 +652,20 @@ func (m *migrator) run() (bool, error) {
 			if it.body != nil {
 				in.Body, in.HasBody = []byte(*it.body), true
 			}
-			res, err := be.Create(in)
-			if err != nil {
-				return err
+			res, createErr := be.Create(in)
+			if res.ID == "" {
+				return createErr
 			}
 			key, ok := tracker.ParseKey(res.ID)
 			if !ok {
 				return fmt.Errorf("the tracker created %q, which is not an issue key", res.ID)
+			}
+			// Record the key before any further tracker read, so a re-run skips this item.
+			if err := m.setEntry(old, backlog.KeyTag(res.Type, key), jk(key), ""); err != nil {
+				return err
+			}
+			if createErr != nil {
+				return createErr
 			}
 			got, err := be.Tracker.Get(m.ctx, key, false)
 			if err != nil {
