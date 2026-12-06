@@ -58,8 +58,8 @@ func one(s string) string { return strings.Join(strings.Fields(s), " ") }
 // the caller resolves; "" stores "-" (no commit).
 type AddOpts struct{ Check, Result, Evidence, Sha string }
 
-// Add appends a proof row for id. changed is false when an identical row (check,
-// result, sha, evidence; date ignored) already exists. The returned Row
+// Add appends a proof row for id. changed is false when the latest row for the
+// same check and sha is identical (result, evidence; date ignored). The returned Row
 // carries the whitespace-collapsed values that were stored.
 func Add(s Store, id string, today time.Time, o AddOpts) (row Row, changed bool, err error) {
 	check, evidence := one(o.Check), one(o.Evidence)
@@ -92,17 +92,25 @@ func Add(s Store, id string, today time.Time, o AddOpts) (row Row, changed bool,
 }
 
 // withRow adds row to content's "## Proof" section, or starts the section;
-// changed is false when an identical row (date aside) is already there.
+// changed is false when the latest row for the same check and sha equals row (date aside).
 func withRow(content string, row Row) (updated string, changed bool) {
 	line := formatRow(row)
 	if s, e, ok := section.Find(content, "Proof"); ok {
+		// Only the latest row for this check and sha can make row a duplicate:
+		// an equal row further back was withdrawn by a later result (a FAIL after
+		// a PASS), and re-recording it restores the proof.
+		var latest Row
+		found := false
 		for _, l := range strings.Split(content[s:e], "\n") {
 			if !strings.HasPrefix(l, "- ") || !strings.Contains(l, sep) {
 				continue
 			}
-			if have, _ := parseRow(l); sameRow(have, row) {
-				return content, false
+			if have, _ := parseRow(l); one(have.Check) == one(row.Check) && (have.Sha == row.Sha || speaksFor(have.Sha, have.Check, row.Sha, row.Check)) {
+				latest, found = have, true
 			}
+		}
+		if found && sameRow(latest, row) {
+			return content, false
 		}
 		updated = section.Append(strings.TrimRight(content, "\n")+"\n", "Proof", line+"\n")
 		return updated, true
