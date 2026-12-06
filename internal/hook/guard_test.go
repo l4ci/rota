@@ -100,6 +100,8 @@ func TestGuardDenies(t *testing.T) {
 		"env --split-string='git push origin main'",
 		"env -S'git push origin main'",
 		"env -u FOO -S 'git push origin main'",
+		"env -S 'git push origin \"main\"'",
+		"env -C " + gOther + " -S 'git reset --hard'",
 		"git push -u origin " + gBranch + ":main",
 		"rg --pre 'git push origin main' x .",
 		"rg --pre cat --pre 'git push origin main' x .",

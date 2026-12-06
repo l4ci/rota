@@ -349,8 +349,14 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		return g.forge(glabCLI, rest)
 	}
 	if prog == "env" {
-		if i, v, ok := envSplit(rest); ok {
-			// env -S splits one string into the command: judge it as that command.
+		if o, i, v, ok := envSplit(rest); ok {
+			// env -S splits one string into the command. A value with quotes,
+			// escapes or ${VAR} is split by env's own rules: refuse it.
+			if strings.ContainsAny(v, "\\'\"$") && mentionsGit.MatchString(g.line) {
+				return guardErr("an env -S script with quoting or expansion")
+			}
+			// The options before -S (-C, assignments) set the scope it runs in.
+			g.skipWrapped(rest[:o], wrappers["env"].withArg, 0, "-C", &sc)
 			fields := strings.Fields(v)
 			fieldsLost := make([]bool, len(fields))
 			for j := range fieldsLost {
@@ -605,28 +611,28 @@ func (g *guard) skipWrapped(args []string, withArg map[string]bool, pos int, chd
 	return nil
 }
 
-// envSplit finds env's -S / --split-string option in args and returns the index
-// of the word that holds its value and the value. The options before it are
-// env's own and are not judged.
-func envSplit(args []string) (int, string, bool) {
+// envSplit finds env's -S / --split-string option in args. It returns the
+// index of the option word, the index of the word that holds the value, and the
+// value. The wrapped command is left alone when the option is absent.
+func envSplit(args []string) (opt, val int, v string, ok bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--":
-			return 0, "", false
-		case a == "-u" || a == "-C":
+			return 0, 0, "", false
+		case a == "-u" || a == "-C" || a == "--unset" || a == "--chdir":
 			i++ // takes a value
 		case (a == "-S" || a == "--split-string") && i+1 < len(args):
-			return i + 1, args[i+1], true
+			return i, i + 1, args[i+1], true
 		case strings.HasPrefix(a, "--split-string="):
-			return i, strings.TrimPrefix(a, "--split-string="), true
+			return i, i, strings.TrimPrefix(a, "--split-string="), true
 		case strings.HasPrefix(a, "-S") && len(a) > 2:
-			return i, a[2:], true
+			return i, i, a[2:], true
 		case !strings.HasPrefix(a, "-") && !envAssign.MatchString(a):
-			return 0, "", false // the wrapped command starts here
+			return 0, 0, "", false // the wrapped command starts here
 		}
 	}
-	return 0, "", false
+	return 0, 0, "", false
 }
 
 // shellScript finds the index of the script of `sh -c '<script>'`, with options
