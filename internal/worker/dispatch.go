@@ -110,8 +110,17 @@ func SoloRefusal(root, equiv string) error {
 }
 
 // clearHandle: the slot's session is gone, so drop its handle and mark it idle.
-func clearHandle(root, slot, now string) {
-	UpdateSlot(root, slot, func(s *Slot) { s.Release(now) })
+func clearHandle(root, slot, now string, res *DispatchResult) {
+	_, err := UpdateSlot(root, slot, func(s *Slot) { s.Release(now) })
+	res.warnWrite(slot, "clearing the dead session's handle", err)
+}
+
+// warnWrite records a failed registry write as a dispatch warning, the way the
+// relay path does, instead of dropping it.
+func (r *DispatchResult) warnWrite(slot, what string, err error) {
+	if err != nil {
+		r.Warnings = append(r.Warnings, fmt.Sprintf("slot '%s': %s failed: %v", slot, what, err))
+	}
 }
 
 // recordDispatch writes the handle, state=busy, activeAt (the stall signal of
@@ -461,12 +470,12 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 	// The old handle names a pane that is gone. Drop it now, not at
 	// recordDispatch after the boot: a watch ticking in between would
 	// read the dead pane and report the slot dead (#707).
-	clearHandle(root, o.Slot, stamp.Format(e.Now()))
+	clearHandle(root, o.Slot, stamp.Format(e.Now()), &res)
 	// Re-check: the old session may have written between the check and its
 	// exit. The old session is dead from here on, so a failure must not
 	// leave its handle in the registry for a poll or relay to chase.
 	if _, err := e.ResetTo(root, o.Slot, o.Task, branchOr(o), false); err != nil {
-		clearHandle(root, o.Slot, stamp.Format(e.Now()))
+		clearHandle(root, o.Slot, stamp.Format(e.Now()), &res)
 		// The old session was killed and its handle cleared on the way here.
 		return res, resetRefusal(err, true)
 	}
@@ -480,25 +489,26 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 	shared, err := e.slotDeps(ctx, root, o.Slot, worktree, ParseDepsConfig(cfg), portBase, width)
 	res.Shared = shared
 	if err != nil {
-		clearHandle(root, o.Slot, stamp.Format(e.Now()))
+		clearHandle(root, o.Slot, stamp.Format(e.Now()), &res)
 		return res, err
 	}
 	tmpEnv, err := e.slotTmpEnv(ctx, root, o.Slot)
 	if err != nil {
-		clearHandle(root, o.Slot, stamp.Format(e.Now()))
+		clearHandle(root, o.Slot, stamp.Format(e.Now()), &res)
 		return res, fail(exitcode.ExitUnavailable, err.Error())
 	}
 	var linked bool
 	t.handle, err = h.Spawn(ctx, host.SpawnOpts{Slot: o.Slot, Session: t.session, Cwd: worktree, LinkWorkspace: group, Linked: &linked,
 		Env: append(append(accountEnv, SlotEnv(o.Slot, portBase, width)...), tmpEnv...), Launch: launch, BootTimeout: t.timeout})
 	if err != nil {
-		clearHandle(root, o.Slot, stamp.Format(e.Now()))
+		clearHandle(root, o.Slot, stamp.Format(e.Now()), &res)
 		if t.handle != "" {
 			// The spawn failed with its session still open (an unanswered
 			// startup screen). Record the handle so the replay's kill
 			// reaps it instead of spawning a second one beside it.
 			handle := t.handle
-			UpdateSlot(root, o.Slot, func(sl *Slot) { sl.SetHandle(handle) })
+			_, err := UpdateSlot(root, o.Slot, func(sl *Slot) { sl.SetHandle(handle) })
+			res.warnWrite(o.Slot, fmt.Sprintf("recording session %s, which stays open and will not be reaped by the next dispatch", handle), err)
 		}
 		return res, fail(exitcode.ExitUnavailable, err.Error())
 	}
@@ -506,7 +516,8 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 		// The slot's tab id leads with the workspace it lives in. Record it
 		// so the next kill closes this workspace and no other.
 		ws, _, _ := strings.Cut(t.handle, ":")
-		UpdateSlot(root, o.Slot, func(sl *Slot) { sl.SetWorkspaceID(ws) })
+		_, err := UpdateSlot(root, o.Slot, func(sl *Slot) { sl.SetWorkspaceID(ws) })
+		res.warnWrite(o.Slot, "recording the workspace id, so the next kill cannot close workspace "+ws, err)
 	}
 	res.Handle = t.handle
 	if err := e.baselineAndRecord(ctx, root, o, t, kind); err != nil {
@@ -531,12 +542,13 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 	// Remember a stall so the next relay checks the prompt line first. Written
 	// only on a change: a clean send leaves the registry untouched.
 	if unsent := errors.Is(sendErr, host.ErrNotSubmitted); unsent || t.slot.Unsent() {
-		UpdateSlot(root, o.Slot, func(s *Slot) {
+		_, err := UpdateSlot(root, o.Slot, func(s *Slot) {
 			s.SetUnsent(unsent)
 			if unsent {
 				s.MarkState("idle", "")
 			}
 		})
+		res.warnWrite(o.Slot, "recording the unsent flag", err)
 	}
 	return sendFailure(h, o.Slot, res, true, sendErr)
 }
@@ -795,7 +807,9 @@ func (e Env) closeSlotWorkspace(ctx context.Context, h host.Host, root, slot str
 			fmt.Fprintf(e.Stderr, "rota: slot %s: %v\n", slot, err)
 		}
 	}
-	UpdateSlot(root, slot, func(sl *Slot) { sl.SetWorkspaceID("") })
+	if _, err := UpdateSlot(root, slot, func(sl *Slot) { sl.SetWorkspaceID("") }); err != nil {
+		fmt.Fprintf(e.Stderr, "rota: slot %s: forgetting the closed workspace failed: %v\n", slot, err)
+	}
 }
 
 // SweepSlot closes the leftover shell panes of a slot whose agent is already
