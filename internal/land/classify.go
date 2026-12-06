@@ -63,7 +63,9 @@ type Words struct {
 	Conflict, ConflictHint string
 }
 
-// Refusal is the message and hint a caller returns for f. Only a real conflict
+// Refusal is the message and hint a caller returns for f. An exit code is
+// printed only for a real git exit (FailMerge); an error that is no command
+// exit (ErrUnpinned, a launch failure) is worded plainly. Only a real conflict
 // is called one: anything else (no committer identity, a hook, a locked index)
 // is reported in git's own words, so it is not mistaken for work to resolve
 // with the slot.
@@ -78,7 +80,7 @@ func (f Failure) Refusal(w Words) (msg, hint string) {
 	case FailMerge:
 		return fmt.Sprintf("%s (exit %d): %s", w.Failed, f.Code, strings.TrimSpace(f.Out)), ""
 	}
-	return fmt.Sprintf("%s (exit 127): %s", w.Failed, f.Err), ""
+	return fmt.Sprintf("%s: %v", w.Failed, f.Err), ""
 }
 
 // ConflictList words a conflict's paths for a message. The list is empty when

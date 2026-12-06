@@ -213,15 +213,11 @@ func (e *chainedError) Error() string { return e.msg }
 func (e *chainedError) Unwrap() error { return e.err }
 
 // mergeBaseError words a failed base merge and keeps the error chain. Only an
-// error that carries a git exit code gets "(exit N)": an error that is not a
-// git exit (ErrUnpinned, a runner failure) is worded without one.
+// error that carries a git exit code gets "(exit N)"; land.Failure.Refusal owns
+// that rule.
 func mergeBaseError(rec landing.Integration, err error) error {
 	failed := fmt.Sprintf("merging %s into %s failed", rec.OntoBase, rec.Branch)
-	f := land.Classify(err)
-	if f.Kind == land.FailOther {
-		return &chainedError{msg: fmt.Sprintf("%s: %v", failed, err), err: err}
-	}
-	msg, _ := f.Refusal(land.Words{
+	msg, _ := land.Classify(err).Refusal(land.Words{
 		Failed:   failed,
 		Conflict: fmt.Sprintf("merging %s into %s conflicts in: {paths}", rec.OntoBase, rec.Branch),
 	})
