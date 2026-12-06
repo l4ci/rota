@@ -374,3 +374,16 @@ func TestGuardAbbreviatedLongOptionsAllowSafe(t *testing.T) {
 		})
 	}
 }
+
+// --recurse-submodules takes its value as the next word, so `check` is not the remote (#4829).
+func TestGuardPushRecurseSubmodulesTakesValue(t *testing.T) {
+	git := repoGit("origin", gBranch, "branch."+gBranch+".remote=origin", "remote.origin.mirror=true")
+	for _, line := range []string{
+		"git push --recurse-submodules check origin",
+		"git push --rec check origin",
+	} {
+		if got := decide(t, line, git); !strings.Contains(got, "mirror") {
+			t.Errorf("%q: %q", line, got)
+		}
+	}
+}

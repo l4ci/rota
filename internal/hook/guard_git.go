@@ -669,30 +669,30 @@ func (g *guard) forceUpstream(c gitCall) error {
 // as the remote or a refspec. repo is the value of --repo, the remote of a push
 // that names none, and hasRepo whether the flag is there at all.
 func pushArgs(args []string) (out []string, repo string, hasRepo bool) {
+	takesValue := []string{"--push-option", "--receive-pack", "--exec", "--recurse-submodules"}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
 			return append(out, args[i:]...), repo, hasRepo
 		}
 		name, v, hasV := strings.Cut(a, "=")
-		var opt string // the one long option a names, "" for a short one or an ambiguous prefix
+		var opts []string // the long options a can mean; -o is --push-option
 		if strings.HasPrefix(a, "--") {
-			if n := expandLong(name, pushLongs); len(n) == 1 {
-				opt = n[0]
-			}
+			opts = expandLong(name, pushLongs)
 		} else if a == "-o" {
-			opt = "--push-option"
+			opts = []string{"--push-option"}
 		}
 		switch {
-		case opt == "--repo" && hasV:
+		case slices.Equal(opts, []string{"--repo"}) && hasV:
 			repo, hasRepo = v, true
 			out = append(out, a)
-		case opt == "--repo":
+		case slices.Equal(opts, []string{"--repo"}):
 			if i+1 < len(args) {
 				repo, hasRepo = args[i+1], true
 			}
 			i++
-		case !hasV && (opt == "--push-option" || opt == "--receive-pack" || opt == "--exec"):
+		// An ambiguous prefix consumes a word when any option it means does.
+		case !hasV && slices.ContainsFunc(opts, func(o string) bool { return slices.Contains(takesValue, o) }):
 			i++
 		default:
 			out = append(out, a)
