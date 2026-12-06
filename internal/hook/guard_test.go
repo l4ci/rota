@@ -617,6 +617,12 @@ func TestGuardBarePush(t *testing.T) {
 		"git push --all",
 		"git push origin --all",
 		"git push --branches origin",
+		// The last of a flag and its --no- form wins (#4874).
+		"git -C /repo push --tags --no-tags",
+		"git -C /repo push --tags --no-tags origin",
+		"git -C /repo push --all --no-all",
+		"git -C /repo push --no-all --all",
+		"git -C /repo push --force --no-force",
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := Guard(line, guardEnv()); !strings.Contains(got, "base branch") {
@@ -632,6 +638,9 @@ func TestGuardBarePush(t *testing.T) {
 		// --tags with no refspec pushes tags only, never the branch.
 		"git -C /repo push --tags",
 		"git -C /repo push origin --tags",
+		"git -C /repo push --no-tags --tags",
+		"git -C /repo push --all --no-all --tags",
+		"git -C /repo push --tags --no-tags --tags",
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := Guard(line, guardEnv()); got != "" {
