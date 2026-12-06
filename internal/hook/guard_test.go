@@ -93,6 +93,13 @@ func TestGuardDenies(t *testing.T) {
 		"git push origin main",
 		"git push origin master",
 		"git push origin HEAD:refs/heads/main",
+		"git push origin HEAD:heads/main",
+		"git push origin " + gBranch + ":heads/main",
+		"git push origin +HEAD:heads/main",
+		"env -S 'git push --force origin main'",
+		"env --split-string='git push origin main'",
+		"env -S'git push origin main'",
+		"env -u FOO -S 'git push origin main'",
 		"git push -u origin " + gBranch + ":main",
 		"rg --pre 'git push origin main' x .",
 		"rg --pre cat --pre 'git push origin main' x .",
@@ -565,6 +572,9 @@ func TestGuardAllows(t *testing.T) {
 		"rota worker done dana --proof 'git push -u origin " + gBranch + "'",
 		"git branch --list",
 		"git branch newname",
+		"git push origin HEAD:heads/" + gBranch,
+		"env -S 'git status'",
+		"env --split-string='echo hi'",
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := Guard(line, guardEnv()); got != "" {

@@ -348,6 +348,19 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 	case prog == "glab":
 		return g.forge(glabCLI, rest)
 	}
+	if prog == "env" {
+		if i, v, ok := envSplit(rest); ok {
+			// env -S splits one string into the command: judge it as that command.
+			fields := strings.Fields(v)
+			fieldsLost := make([]bool, len(fields))
+			for j := range fieldsLost {
+				fieldsLost[j] = restLost[i]
+			}
+			fields = append(fields, rest[i+1:]...)
+			fieldsLost = append(fieldsLost, restLost[i+1:]...)
+			return g.command(fields, fieldsLost, depth+1, sc)
+		}
+	}
 	if w, ok := wrappers[prog]; ok {
 		wrapped := g.skipWrapped(rest, w.withArg, w.pos, w.chdir, &sc) // a suffix of rest
 		return g.command(wrapped, restLost[len(restLost)-len(wrapped):], depth+1, sc)
@@ -590,6 +603,30 @@ func (g *guard) skipWrapped(args []string, withArg map[string]bool, pos int, chd
 		}
 	}
 	return nil
+}
+
+// envSplit finds env's -S / --split-string option in args and returns the index
+// of the word that holds its value and the value. The options before it are
+// env's own and are not judged.
+func envSplit(args []string) (int, string, bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--":
+			return 0, "", false
+		case a == "-u" || a == "-C":
+			i++ // takes a value
+		case (a == "-S" || a == "--split-string") && i+1 < len(args):
+			return i + 1, args[i+1], true
+		case strings.HasPrefix(a, "--split-string="):
+			return i, strings.TrimPrefix(a, "--split-string="), true
+		case strings.HasPrefix(a, "-S") && len(a) > 2:
+			return i, a[2:], true
+		case !strings.HasPrefix(a, "-") && !envAssign.MatchString(a):
+			return 0, "", false // the wrapped command starts here
+		}
+	}
+	return 0, "", false
 }
 
 // shellScript finds the index of the script of `sh -c '<script>'`, with options

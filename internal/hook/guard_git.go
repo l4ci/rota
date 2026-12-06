@@ -450,7 +450,11 @@ func pushDst(spec string) string {
 	if !hasDst {
 		dst = src
 	}
-	return strings.TrimPrefix(dst, "refs/heads/")
+	// Git resolves `heads/main` to refs/heads/main, so both spellings name main.
+	if rest, ok := strings.CutPrefix(dst, "refs/heads/"); ok {
+		return rest
+	}
+	return strings.TrimPrefix(dst, "heads/")
 }
 
 // pushesHead reports a refspec whose destination is the current branch: HEAD
