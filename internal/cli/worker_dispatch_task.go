@@ -22,11 +22,11 @@ func assignedTaskDispatch(c *Ctx, ctx context.Context, root string, o worker.Dis
 	if err != nil {
 		return o, cleanup, err
 	}
-	notes, err := os.ReadFile(o.BodyFile)
+	notes, err := readBodyText(c, "body-file", o.BodyFile, ExitResolution)
 	if err != nil {
-		return o, cleanup, Resolution("body file not found: %s", o.BodyFile)
+		return o, cleanup, err
 	}
-	text, rebuilt, err := roundEnv(c, ctx, root).RecoveryBrief(ctx, root, board, c.projectConfig(root), o, string(notes))
+	text, rebuilt, err := roundEnv(c, ctx, root).RecoveryBrief(ctx, root, board, c.projectConfig(root), o, notes)
 	if err != nil {
 		var b *round.BlockedError
 		var ce *round.ConfigError

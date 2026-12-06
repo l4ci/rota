@@ -165,6 +165,32 @@ func TestRiskyCoversProgramRunningKeyFamilies(t *testing.T) {
 	}
 }
 
+func TestRiskyListsMergeDriversWithDottedNames(t *testing.T) {
+	dir := newRepo(t)
+	gittest.Run(t, dir, "config", "--local", "merge.x.driver", "./run.sh")
+	gittest.Run(t, dir, "config", "--local", "merge.my.lock.driver", "./lock.sh")
+	gittest.Run(t, dir, "config", "--local", "merge.x.name", "label")
+	gittest.Run(t, dir, "config", "--local", "merge.x.recursive", "binary")
+	d, err := Check(context.Background(), runner, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, k := range d.Risky {
+		got[k] = true
+	}
+	for _, k := range []string{"merge.x.driver", "merge.my.lock.driver"} {
+		if !got[k] {
+			t.Errorf("risky %q lacks %q", d.Risky, k)
+		}
+	}
+	for _, k := range []string{"merge.x.name", "merge.x.recursive"} {
+		if got[k] {
+			t.Errorf("risky wrongly lists %q", k)
+		}
+	}
+}
+
 // git writes branch.<name>.remote and .merge itself on a checkout or push -u,
 // so adding, changing or removing them is not drift.
 func TestBranchTrackingKeysAreNotDrift(t *testing.T) {
