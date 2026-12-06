@@ -93,6 +93,8 @@ func TestAssignBundleRefusals(t *testing.T) {
 		{"member not ready", nil, "12", bundleOf("15", "14"), blockedby.NotReady, "14"},
 		{"member closed", func(f *assignFixture) { f.be.items["15"].Closed = true }, "12", bundleOf("15"), blockedby.Bundle, "closed"},
 		{"best-of member", func(f *assignFixture) { f.labelled("15", BestOfLabel) }, "12", bundleOf("15"), blockedby.Bundle, "best-of:2"},
+		{"grilling member", func(f *assignFixture) { f.labelled("15", "decision:grilling") }, "12", bundleOf("15"), blockedby.HumanDecision, "15"},
+		{"research member", func(f *assignFixture) { f.labelled("15", "decision:research") }, "12", bundleOf("15"), blockedby.HumanDecision, "15"},
 		{"best-of lead", func(f *assignFixture) { f.labelled("12", BestOfLabel) }, "12", bundleOf("15"), blockedby.Bundle, "best-of:2"},
 		{"member overlaps another slot", func(f *assignFixture) {
 			f.env.Round.BlockScopeOverlap = true
