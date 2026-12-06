@@ -705,3 +705,14 @@ func TestResolveScope(t *testing.T) {
 
 // holder is the env with its lease holder pid set: the one place a verb reads it.
 func (e Env) holder(pid int) Env { e.HolderPID = pid; return e }
+
+// TestFootprintKeepsDotPaths: an inferred token keeps its leading dot, so a
+// tracked dot-path (.github/...) is not mangled into a path that matches nothing.
+func TestFootprintKeepsDotPaths(t *testing.T) {
+	tr := append([]string{".github/workflows/ci.yml", ".rota/KNOWLEDGE.md"}, tracked...)
+	got := footprint("Edit .github/workflows/ci.yml, ./internal/cli/round.go and (see .rota/KNOWLEDGE.md).", "", tr, nil)
+	want := []string{".github/workflows/ci.yml", ".rota/KNOWLEDGE.md", "internal/cli/round.go"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v want %v", got, want)
+	}
+}
