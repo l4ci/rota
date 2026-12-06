@@ -556,11 +556,11 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 		}
 		opts.BodyFile = path
 		if *relay && *task == "" && opts.PR == "" {
-			text, err := os.ReadFile(path)
+			text, err := readBodyText(c, "body-file", path, ExitResolution)
 			if err != nil {
-				return Result{}, Resolution("body file not found: %s", path)
+				return Result{}, err
 			}
-			inferred, err := worker.InferRelayPR(worker.LoadRegistryTolerant(root), slot, string(text))
+			inferred, err := worker.InferRelayPR(worker.LoadRegistryTolerant(root), slot, text)
 			if err != nil {
 				return Result{}, Refused("%v", err)
 			}
