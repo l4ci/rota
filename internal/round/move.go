@@ -699,6 +699,9 @@ type transferRun struct {
 
 	branch, oldClaim string
 	parked           Parked
+	// base and tag route the receiver as assign routes a slot: the milestone
+	// branch the issue targets ("" for the slot's own base) and its milestone tag.
+	base, tag string
 }
 
 // Transfer is the orchestrator's verb to move an issue from the slot holding it
@@ -1078,6 +1081,22 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 			return nil, wrap(err)
 		}
 		res.Warnings = append(res.Warnings, warns...)
+		// The receiver's base is read as assign reads it, before anything moves.
+		if run.base = integrationBase(root, it); run.base == "" {
+			var warn string
+			if run.base, warn, err = e.milestoneBase(ctx, root, be, it); err != nil {
+				return nil, wrap(err)
+			}
+			if warn != "" {
+				res.Warnings = append(res.Warnings, warn)
+			}
+		}
+		if run.base != "" { // the slot's verbs read the local base branch
+			if _, err := e.fetchBase(ctx, root, run.base); err != nil {
+				return nil, wrap(err)
+			}
+		}
+		run.tag = it.Fields.Get("milestone")
 		if !resuming {
 			tracked := e.trackedFiles(ctx, root)
 			// The bundle never overlaps itself: its members are not other work.
@@ -1326,7 +1345,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 			if len(run.bundle) > 0 {
 				bundle = bundleBrief(be, append([]string{id}, run.bundle...))
 			}
-			text := pointerBrief(o.To, id, run.branch, run.brief, nil, run.decisions, run.decisionContext, outOfScope(be, id), touches(be, id), tryItSteps, tryItWhy, bundle, tierBrief{Remote: transferRemote, Kind: run.kind, Tier: run.tier, Model: run.model, Default: e.Round.Tier, Reason: run.reason, Table: e.Round.Models[run.kind], Attempt: attempt, FullOnly: e.Round.FullOnly, TDD: e.Round.TDD, Review: IsReviewTitle(run.it.Title)})
+			text := pointerBrief(o.To, id, run.branch, run.brief, nil, run.decisions, run.decisionContext, outOfScope(be, id), touches(be, id), tryItSteps, tryItWhy, bundle, tierBrief{Remote: transferRemote, Kind: run.kind, Tier: run.tier, Model: run.model, Default: e.Round.Tier, Reason: run.reason, Table: e.Round.Models[run.kind], Attempt: attempt, Base: run.base, FullOnly: e.Round.FullOnly, TDD: e.Round.TDD, Review: IsReviewTitle(run.it.Title)})
 			text += fmt.Sprintf("\nThis issue was handed to you by %s. Read its latest rota:handoff comment first (it ends with a `%s` marker), then continue from the pushed work on %s, already checked out in your worktree.\n",
 				res.From, marker.Handoff(res.From, rnd), run.branch)
 			if rec != nil {
@@ -1412,6 +1431,8 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 			}
 			err := editSlot(root, o.To, func(s *worker.Slot) error {
 				s.Bind(worker.Binding{Task: id, ClaimID: res.ClaimID, Kind: run.kind, KindSource: run.kindSource, Tier: run.tier, Model: run.model, TierReason: run.reason, Attempt: attempt, AttemptBase: attemptBase, Bundle: run.bundle})
+				s.RouteBase(run.base)
+				s.SetRoutedTag(run.tag)
 				s.SetBranch(run.branch)
 				s.SetBriefContext(run.decisions, nil)
 				s.SetBriefDecisionContext(run.decisionContext)
