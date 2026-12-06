@@ -149,12 +149,13 @@ func remoteBase(ctx context.Context, repo git.Repo, base string) string {
 
 // changedFiles lists the files that differ between the merge-base of base and
 // HEAD and the working tree (committed and uncommitted changes, plus untracked
-// files git does not ignore), minus deleted ones.
+// files git does not ignore), minus deleted ones. With no base, a worker slot
+// routed to a milestone branch diffs against that branch (resolveBaseFor).
 func changedFiles(c *Ctx, root, base string) ([]string, error) {
 	ctx := c.Context()
 	repo := c.deps().Repo(root)
 	if base == "" {
-		b, ok, err := resolveBase(ctx, c.deps(), root)
+		b, ok, err := resolveBaseFor(c, root)
 		if err != nil {
 			return nil, err
 		}

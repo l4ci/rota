@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -49,5 +50,65 @@ func TestGitBaseHonoursASlotRoutedToAMilestone(t *testing.T) {
 	orchestrator.Getenv = func(string) string { return "" }
 	if got := base(orchestrator); got != "main" {
 		t.Errorf("the orchestrator is not a slot: %q", got)
+	}
+}
+
+// {files} with no --base diffs a milestone-routed slot against its milestone
+// branch, not main, so sibling slices already merged there are not its own.
+func TestChangedFilesUsesTheSlotMilestoneBase(t *testing.T) {
+	repo := newRepo(t, t.TempDir(), "repo", "main")
+	write(t, filepath.Join(repo, ".gitignore"), ".rota/\n")
+	gittest.Run(t, repo, "add", ".gitignore")
+	gittest.Run(t, repo, "commit", "-q", "-m", "ignore rota state")
+	gittest.Run(t, repo, "checkout", "-q", "-b", "milestone/M01")
+	write(t, filepath.Join(repo, "sibling.go"), "package x\n")
+	gittest.Run(t, repo, "add", "sibling.go")
+	gittest.Run(t, repo, "commit", "-q", "-m", "sibling slice")
+	gittest.Run(t, repo, "checkout", "-q", "-b", "ben/1-x")
+	write(t, filepath.Join(repo, "mine.go"), "package x\n")
+	gittest.Run(t, repo, "add", "mine.go")
+	gittest.Run(t, repo, "commit", "-q", "-m", "mine")
+
+	ctxFor := func(slot string) *Ctx {
+		deps := testDeps()
+		deps.Getwd = func() (string, error) { return repo, nil }
+		deps.Getenv = func(k string) string {
+			if k == "ROTA_SLOT" {
+				return slot
+			}
+			return ""
+		}
+		return &Ctx{Deps: deps}
+	}
+	route := func(base string) {
+		s := worker.NewSlot("ben", "ben/1-x", filepath.Join(repo, ".worktrees", "ben"), "main", "")
+		if base != "" {
+			s.RouteBase(base)
+		}
+		if err := worker.Update(repo, func(doc *worker.Doc) { doc.SetSlots([]*worker.Slot{s}) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := func(c *Ctx, base string) string {
+		got, err := changedFiles(c, repo, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(got, ",")
+	}
+
+	route("milestone/M01")
+	if got := files(ctxFor("ben"), ""); got != "mine.go" {
+		t.Errorf("routed slot: got %q, want mine.go only", got)
+	}
+	if got := files(ctxFor("ben"), "main"); got != "mine.go,sibling.go" {
+		t.Errorf("explicit --base must win: got %q", got)
+	}
+	if got := files(ctxFor(""), ""); got != "mine.go,sibling.go" {
+		t.Errorf("not a slot: got %q", got)
+	}
+	route("")
+	if got := files(ctxFor("ben"), ""); got != "mine.go,sibling.go" {
+		t.Errorf("slot on the round base: got %q", got)
 	}
 }
