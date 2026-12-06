@@ -99,7 +99,7 @@ func (o *orca) create(ctx context.Context, cwd, title, launch string, env []stri
 	// the attempted creation proof, without adopting by title or using a blank target.
 	h := orcaHandle{Title: title, Cwd: cwd, PIDFile: pidfile, Branch: branch}
 	pending := encodeOrca(h)
-	if e := o.d.FS.WriteFile(pidfile+".json", []byte(pending), 0600); e != nil {
+	if e := o.d.FS.WriteFileAtomicMode(pidfile+".json", []byte(pending), 0600); e != nil {
 		o.d.FS.Remove(pidfile)
 		return "", fmt.Errorf("persist Orca creation identity: %w", e)
 	}
@@ -119,7 +119,7 @@ func (o *orca) create(ctx context.Context, cwd, title, launch string, env []stri
 	}
 	h.ID = v.ID
 	encoded := encodeOrca(h)
-	if e := o.d.FS.WriteFile(pidfile+".json", []byte(encoded), 0600); e != nil {
+	if e := o.d.FS.WriteFileAtomicMode(pidfile+".json", []byte(encoded), 0600); e != nil {
 		return encoded, fmt.Errorf("persist Orca identity: %w", e)
 	}
 	// Capture immediately when the new shell has already written its PID.
