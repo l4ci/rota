@@ -1,4 +1,4 @@
-{"utc":"2026-10-28","local":"2026-10-28"}
+{"utc":"2026-12-06","local":"2026-12-06"}
 {"name":"claim/already-holder","steps":[{"exit":0,"env":{"data":{"changed":true,"claimId":"me","id":"7","type":"T"},"ok":true},"db":"65a31659890ddc93"}]}
 {"name":"claim/arrow-as","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"--as must be a claim ID: non-empty, no whitespace, no -->"},"ok":false},"db":"396d7faf5419e420"}]}
 {"name":"claim/bad-as","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"--as must be a claim ID: non-empty, no whitespace, no -->"},"ok":false},"db":"396d7faf5419e420"}]}
@@ -34,7 +34,7 @@
 {"name":"complete/already-closed","steps":[{"exit":0,"env":{"data":{"changed":false,"commit":"abc1234","id":"4","reason":"done","type":"T"},"ok":true},"db":"396d7faf5419e420"}]}
 {"name":"complete/bad-reason","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"--reason must be done|handed-off|blocked|dropped"},"ok":false},"db":"396d7faf5419e420"}]}
 {"name":"complete/blocked","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"abc1234","id":"2","reason":"blocked","type":"B"},"ok":true},"db":"f55903dae727f0c7"}]}
-{"name":"complete/blocked-already","steps":[{"exit":0,"env":{"data":{"changed":false,"commit":"abc1234","id":"8","reason":"blocked","type":"B"},"ok":true},"db":"396d7faf5419e420"}]}
+{"name":"complete/blocked-already","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"abc1234","id":"8","reason":"blocked","type":"B"},"ok":true},"db":"e677d6cd50216f07"}]}
 {"name":"complete/done-clears-state-labels","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"abc1234","id":"7","reason":"done","type":"T"},"ok":true},"db":"386c0f6d7df4466d"}]}
 {"name":"complete/done-no-proof","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"abc1234","id":"2","reason":"done","type":"B"},"ok":true},"db":"daec798bf2cc1980"}]}
 {"name":"complete/done-note","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"abc1234","id":"2","reason":"done","type":"B"},"ok":true},"db":"1e90d8385d920827"}]}

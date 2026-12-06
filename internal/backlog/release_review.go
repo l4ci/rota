@@ -105,8 +105,16 @@ type MergeResult struct {
 	SHA      string
 	Closed   []ItemRef
 	Unproven []ItemRef
+	// Failed lists the linked items whose close failed after the merge landed.
+	Failed []ItemFailure
 	// Refusal is the approver's refusal: nothing merged.
 	Refusal *exitcode.Refusal
+}
+
+// ItemFailure is a linked item the post-merge close could not finish.
+type ItemFailure struct {
+	ID  string
+	Err error
 }
 
 // ItemRef is an item as an issue ID plus its type letter.
@@ -230,22 +238,28 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 	if err != nil {
 		return MergeResult{}, err
 	}
+	// The PR is merged: from here an error must not hide the SHA. Try every
+	// item and report which closed and which did not.
 	var closed []string
+	var failed []ItemFailure
 	for _, ref := range linked {
 		is, id, err := b.require(ref)
 		if err != nil {
-			return MergeResult{}, err
+			failed = append(failed, ItemFailure{ID: ref, Err: err})
+			continue
 		}
 		if is.State == "open" {
-			if _, err := b.Complete(id, CompleteInput{Commit: strutil.ShortSHA(sha), Reason: "done"}); err != nil {
-				return MergeResult{}, err
-			}
-		} else if _, err := b.applyState(is, ""); err != nil { // the host closed it on merge; it leaves the state label behind
-			return MergeResult{}, err
+			_, err = b.Complete(id, CompleteInput{Commit: strutil.ShortSHA(sha), Reason: "done"})
+		} else {
+			_, err = b.applyState(is, "") // the host closed it on merge; it leaves the state label behind
+		}
+		if err != nil {
+			failed = append(failed, ItemFailure{ID: id, Err: err})
+			continue
 		}
 		closed = append(closed, id)
 	}
-	return MergeResult{SHA: sha, Closed: itemRefs(closed)}, nil
+	return MergeResult{SHA: sha, Closed: itemRefs(closed), Failed: failed}, nil
 }
 
 // itemRefs splits "F12" spellings into ID and type.

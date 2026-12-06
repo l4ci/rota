@@ -102,6 +102,8 @@ func (e *UnprovenError) Error() string { return "an item has no proof; not merge
 type MergedPR struct {
 	SHA    string
 	Closed []backlog.ItemRef
+	// Failed lists linked items whose close failed after the merge landed.
+	Failed []backlog.ItemFailure
 }
 
 // MergePR merges PR pr through the gated issue backend. A refused merge is a
@@ -121,7 +123,7 @@ func MergePR(be PRMerger, pr int, items []string, approve backlog.MergeApprover)
 		}
 		return MergedPR{}, &UnprovenError{IDs: ids}
 	}
-	return MergedPR{SHA: res.SHA[:min(7, len(res.SHA))], Closed: res.Closed}, nil
+	return MergedPR{SHA: res.SHA[:min(7, len(res.SHA))], Closed: res.Closed, Failed: res.Failed}, nil
 }
 
 // landForge lands the PR pinned to its verified head and deletes the branch.

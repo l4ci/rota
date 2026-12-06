@@ -210,7 +210,8 @@ func (b *Issues) Create(in CreateInput) (CreateResult, error) {
 			d.SetRaw(strings.ReplaceAll(full, "{ID}", KeyTag(letter, n)))
 			return true, nil
 		}); err != nil {
-			return CreateResult{}, err
+			// The issue exists: keep its id so the caller can report it and a retry adopts it.
+			return CreateResult{ID: n.String(), Type: letter}, fmt.Errorf("created issue %s, but setting its body failed: %w", KeyTag(letter, n), err)
 		}
 	}
 	b.syncChildrenOf(msTitle)
@@ -329,9 +330,17 @@ func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 	if in.Reason == "blocked" {
 		label := config.Label(b.Cfg, "blocked")
 		if tracker.HasLabel(b.Tracker, is.Labels, label) {
-			return false, nil
-		}
-		if err := tr.AddLabels(b.ctx(), n, []string{label}, b.AutoCreate()); err != nil {
+			// A label without the comment is a close whose comment failed: post it now.
+			comments, err := tr.Comments(b.ctx(), n)
+			if err != nil {
+				return false, err
+			}
+			for _, c := range comments {
+				if strings.Contains(c.Body, marker.Line("blocked")) {
+					return false, nil
+				}
+			}
+		} else if err := tr.AddLabels(b.ctx(), n, []string{label}, b.AutoCreate()); err != nil {
 			return false, err
 		}
 		_, err := tr.AddComment(b.ctx(), n, "Blocked"+suffix+"\n\n"+marker.Line("blocked"))

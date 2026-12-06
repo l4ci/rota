@@ -118,3 +118,19 @@ func TestCoreCallSurfacesSocketError(t *testing.T) {
 		t.Fatalf("want a raw socket error, got %v", e)
 	}
 }
+
+func TestCoreSpawnStopsOnCancelledContext(t *testing.T) {
+	h, f := coreFixture(t)
+	f.status = "working"
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, e := h.Spawn(ctx, SpawnOpts{Slot: "dana", Cwd: "/work", Launch: "codex", BootTimeout: 60})
+	if !errors.Is(e, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", e)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.slept > 0 {
+		t.Errorf("boot wait slept %d times after cancel, want 0", f.slept)
+	}
+}

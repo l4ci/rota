@@ -611,3 +611,47 @@ func TestIssuesReleaseByHandMarksStatus(t *testing.T) {
 		t.Fatalf("a later claim clears the mark: %v", st.HandReleased)
 	}
 }
+
+// A failing step after the tracker created the issue must not lose its number:
+// the result carries the id and the error names it, so a retry can adopt it.
+func TestIssuesCreateKeepsIDAfterPartialFailure(t *testing.T) {
+	b, tr := newIssues(t, `{}`)
+	tr.Fail = map[string]error{"edit": errors.New("edit boom")}
+	res, err := b.Create(CreateInput{Kind: "bugs", Title: "T", Tag: "P1", Body: []byte("See {ID}"), HasBody: true})
+	if err == nil || !strings.Contains(err.Error(), "edit boom") {
+		t.Fatalf("err %v", err)
+	}
+	if res.ID != "1" || res.Type != "B" {
+		t.Fatalf("result %+v: want the created issue's id", res)
+	}
+	if !strings.Contains(err.Error(), "B1") {
+		t.Fatalf("error %q does not name the created issue", err)
+	}
+}
+
+// A blocked close whose comment failed leaves the label behind; the retry posts the
+// comment once and a second retry is a no-op.
+func TestIssuesCompleteBlockedRetryPostsComment(t *testing.T) {
+	b, tr := newIssues(t, `{}`, open(1))
+	tr.Fail = map[string]error{"add_comment": errors.New("comment boom")}
+	if _, err := b.Complete("1", CompleteInput{Reason: "blocked", Note: "why"}); err == nil {
+		t.Fatal("want the comment failure")
+	}
+	tr.Fail = nil
+	if ok, err := b.Complete("1", CompleteInput{Reason: "blocked", Note: "why"}); !ok || err != nil {
+		t.Fatalf("retry: %v %v", ok, err)
+	}
+	if ok, err := b.Complete("1", CompleteInput{Reason: "blocked", Note: "why"}); ok || err != nil {
+		t.Fatalf("second retry: %v %v", ok, err)
+	}
+	n := 0
+	for _, c := range tr.Calls {
+		if c.Method == "add_comment" {
+			n++
+		}
+	}
+	// one failed attempt (recorded) plus exactly one successful post
+	if n != 2 {
+		t.Fatalf("add_comment calls %d, want 2 (1 failed + 1 posted)", n)
+	}
+}
