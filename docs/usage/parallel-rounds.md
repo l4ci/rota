@@ -726,7 +726,9 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
   refused when the configured `remote.<name>.push` targets a base branch, deletes a ref or is a
   pattern, when the remote is in mirror mode, when `push.default` is `matching`, or when it runs under a `GIT_CONFIG*` variable or a
   `-c`/`--config-env` pair that can redirect it (`push.*`, `include.*`, `remote.<name>.push` or
-  `.mirror`, `remote.pushDefault`, `branch.<name>.remote`, `.pushRemote` or `.merge`). When the base cannot be resolved, only `main` and `master` are
+  `.mirror`, `remote.pushDefault`, `branch.<name>.remote`, `.pushRemote` or `.merge`). Configured upstreams
+  (`branch.<name>.merge`) are checked for `push.default=upstream`, `tracking`, `simple` or unset even
+  when an absent or narrow fetch mapping prevents Git from reporting the upstream. When the base cannot be resolved, only `main` and `master` are
   guarded
 - a force-push (`--force`, `-f`, `--force-with-lease`, `+ref`) to any branch but the worker's own,
   `git push --delete`, `:ref`, `--mirror` and `--prune`; pushing the current branch, with or without

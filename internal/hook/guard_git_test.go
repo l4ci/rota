@@ -3,6 +3,8 @@ package hook
 import (
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/gittest"
 )
 
 // repoGit answers the guard's reads for a worker on gBranch whose upstream is
@@ -124,6 +126,81 @@ func TestGuardBarePushConfigReadErrorDenies(t *testing.T) {
 	}
 	if got := decide(t, "git push", git); !strings.Contains(got, "push config") {
 		t.Errorf("unreadable config: %q", got)
+	}
+}
+
+// With no fetch mapping for main, both upstream atoms are empty even though a
+// bare upstream push still sends the current branch to main (#4826).
+func TestGuardBarePushUnfetchedUpstream(t *testing.T) {
+	for _, fetch := range []string{"", "+refs/heads/topic:refs/remotes/origin/topic"} {
+		t.Run(fetch, func(t *testing.T) {
+			remote := gittest.TempDir(t)
+			gittest.Run(t, remote, "init", "--bare", "-q")
+			gittest.Quiet(t, remote)
+			dir := gittest.NewRepo(t, gBranch)
+			gittest.Run(t, dir, "config", "remote.origin.url", remote)
+			if fetch != "" {
+				gittest.Run(t, dir, "config", "remote.origin.fetch", fetch)
+			}
+			gittest.Run(t, dir, "config", "branch."+gBranch+".remote", "origin")
+			gittest.Run(t, dir, "config", "branch."+gBranch+".merge", "refs/heads/main")
+			gittest.Run(t, dir, "config", "push.default", "upstream")
+			if up := gittest.Run(t, dir, "for-each-ref", "--format=%(upstream:short)%09%(upstream:remoteref)", "refs/heads/"+gBranch); up != "" {
+				t.Fatalf("fixture exposes the upstream instead of hiding it: %q", up)
+			}
+			if out := gittest.Run(t, dir, "push", "--dry-run", "--porcelain"); !strings.Contains(out, ":refs/heads/main") {
+				t.Fatalf("fixture push does not target main: %s", out)
+			}
+			p := mustPayload(t, []byte(`{"tool_name":"Bash","tool_input":{"command":"git push"}}`))
+			got := DecideGuard(GuardRequest{Payload: p, Slot: "nia", DefaultCwd: dir, Git: func(dir string, args ...string) (string, error) {
+				return gittest.Run(t, dir, args...), nil
+			}})
+			if !strings.Contains(got, "base branch") || !strings.Contains(got, "push.default") {
+				t.Errorf("bare push to main without a fetch mapping: %q", got)
+			}
+		})
+	}
+}
+
+func TestGuardBarePushConfiguredMerge(t *testing.T) {
+	for _, mode := range []string{"upstream", "tracking", "simple", "", "current", "nothing"} {
+		for _, branch := range []string{"main", "master", gBranch} {
+			t.Run(mode+"/"+branch, func(t *testing.T) {
+				cfg := []string{"branch." + gBranch + ".remote=origin", "branch." + gBranch + ".pushremote=origin", "branch." + gBranch + ".merge=refs/heads/" + branch}
+				if mode != "" {
+					cfg = append(cfg, "push.default="+mode)
+				}
+				read := repoGit("origin", gBranch, cfg...)
+				git := func(dir string, args ...string) (string, error) {
+					if args[0] == "for-each-ref" {
+						return "", nil // no fetch mapping for the configured upstream
+					}
+					return read(dir, args...)
+				}
+				for _, line := range []string{"git push", "git push origin", "git push --force-with-lease"} {
+					got := decide(t, line, git)
+					deny := branch != gBranch && mode != "current" && mode != "nothing"
+					if deny {
+						if !strings.Contains(got, "base branch") || !strings.Contains(got, "push.default") {
+							t.Errorf("%s: %q, want configured base-branch refusal", line, got)
+						}
+					} else if got != "" {
+						t.Errorf("%s: unexpected refusal %q", line, got)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestGuardBarePushConfiguredTargetReason(t *testing.T) {
+	for _, spec := range []string{"HEAD:main", "refs/heads/*:refs/heads/*", ":old", "+HEAD:other", ":"} {
+		t.Run(spec, func(t *testing.T) {
+			got := decide(t, "git push fork", repoGit("origin", gBranch, "remote.fork.push="+spec))
+			if !strings.Contains(got, "remote.fork.push") {
+				t.Errorf("refusal does not identify the config key: %q", got)
+			}
+		})
 	}
 }
 

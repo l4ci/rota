@@ -496,7 +496,7 @@ func (g *guard) configuredPush(c gitCall, remote string, named, force bool) erro
 		slices.Sort(remotes)
 		remotes = slices.Compact(remotes)
 	}
-	var specs []string
+	var specs []struct{ key, ref string }
 	for _, r := range remotes {
 		// A key with no value is true to git and arrives as "", so only an
 		// explicit false spelling turns mirror mode off.
@@ -508,28 +508,48 @@ func (g *guard) configuredPush(c gitCall, remote string, named, force bool) erro
 				return nil
 			}
 		}
-		specs = append(specs, cfg["remote."+r+".push"]...)
+		key := "remote." + r + ".push"
+		for _, ref := range cfg[key] {
+			specs = append(specs, struct{ key, ref string }{key, ref})
+		}
 	}
 	if len(specs) == 0 {
-		if last("push.default") == "matching" {
+		mode := last("push.default")
+		switch mode {
+		case "matching":
 			g.deny("push.default=matching pushes every matching branch, a base branch included: push your own branch by name")
+		case "upstream", "tracking", "simple", "":
+			// Git can push to branch.<cur>.merge even when a missing or
+			// narrow fetch mapping leaves both upstream atoms empty.
+			key := "branch." + cur + ".merge"
+			for _, ref := range cfg[key] {
+				if g.isBase(strings.TrimPrefix(ref, "refs/heads/")) {
+					if mode == "" {
+						mode = "simple (default)"
+					}
+					g.deny("push.default=%s uses %s=%s, a base branch: workers never land code there; name your own branch", mode, key, ref)
+					return nil
+				}
+			}
 		}
 		return nil
 	}
-	for _, spec := range specs {
+	for _, entry := range specs {
+		spec := entry.ref
+		setting := entry.key + "=" + spec
 		forced := force || strings.HasPrefix(spec, "+")
 		bare := strings.TrimPrefix(spec, "+")
 		switch {
 		case strings.HasPrefix(bare, "^"): // excludes refs, pushes none
 			continue
 		case bare == ":":
-			g.deny("configured push refspec %s pushes every matching branch, a base branch included: push your own branch by name", spec)
+			g.deny("%s pushes every matching branch, a base branch included: push your own branch by name", setting)
 			return nil
 		case strings.HasPrefix(bare, ":"):
-			g.deny("configured push refspec %s deletes a remote ref: not for workers", spec)
+			g.deny("%s deletes a remote ref: not for workers", setting)
 			return nil
 		case strings.Contains(bare, "*"):
-			return guardErr("cannot read the target of the configured push refspec " + spec)
+			return guardErr("cannot read the target of " + setting)
 		}
 		dst := strings.TrimPrefix(pushDst(spec), "heads/")
 		if pushesHead(spec) {
@@ -543,10 +563,10 @@ func (g *guard) configuredPush(c gitCall, remote string, named, force bool) erro
 		}
 		switch {
 		case g.isBase(dst):
-			g.deny("configured push refspec %s targets %s, a base branch: workers never land code there; name your own branch", spec, dst)
+			g.deny("%s targets %s, a base branch: workers never land code there; name your own branch", setting, dst)
 			return nil
 		case forced && dst != own:
-			g.deny("configured push refspec %s force-pushes %s: a worker may force only its own branch (%s)", spec, dst, own)
+			g.deny("%s force-pushes %s: a worker may force only its own branch (%s)", setting, dst, own)
 			return nil
 		}
 	}
