@@ -86,8 +86,9 @@ func CommitNotes(raw string) CommitNotesResult {
 			}
 			break
 		}
-		// A skipped type is still listed when it is marked with `!`.
-		if skipped && !bangRe.MatchString(subject) {
+		// A skipped type is still listed when it is breaking, by `!` or a
+		// BREAKING CHANGE footer.
+		if skipped && !breaking {
 			continue
 		}
 		line := fmt.Sprintf("- %s (`%s`)", desc, short)
