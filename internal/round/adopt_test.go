@@ -311,3 +311,39 @@ func TestAdoptAcceptsBranchAgentsOpenClaim(t *testing.T) {
 		t.Fatalf("adopt changed claims: %v", got)
 	}
 }
+
+// A directory-only clash is a warning for assign and transfer; adopt must take
+// it too and report it (#4865).
+func TestAdoptAcceptsWarningOnlyOverlap(t *testing.T) {
+	root, e, be := adoptFixture(t)
+	be.add("13", "Other", "M01", false, "## Acceptance\n- [ ] ok\n\n## Files\n- internal/cli/\n")
+	writeRegistry(t, root, slot(root, "ben", "ben/13-other", func(o *jsonx.Object) { o.Set("task", "13") }))
+	res, err := e.Adopt(bg, root, be, AdoptOpts{Ref: "codex/12-thing", Issue: "12"})
+	if err != nil {
+		t.Fatalf("warning-only overlap refused: %v", err)
+	}
+	if len(res.Overlaps) != 1 || res.Overlaps[0].Slot != "ben" {
+		t.Fatalf("overlap not reported: %+v", res.Overlaps)
+	}
+	if worker.LoadRegistryTolerant(root).Slot(res.Slot) == nil {
+		t.Fatal("no slot registered")
+	}
+}
+
+// round.scopeOverlap=block makes a declared-scope clash refuse adopt, as it
+// does assign; without it the clash is reported and adopted (#4865).
+func TestAdoptHonoursScopeOverlapBlock(t *testing.T) {
+	root, e, be := adoptFixture(t)
+	scoped := "## Acceptance\n- [ ] ok\n\n## Touches\n- `round.Adopt`\n"
+	be.add("12", "Thing", "M01", false, scoped)
+	be.add("13", "Other", "M01", false, scoped)
+	writeRegistry(t, root, slot(root, "ben", "ben/13-other", func(o *jsonx.Object) { o.Set("task", "13") }))
+	_, err := e.Adopt(bg, root, be, AdoptOpts{Ref: "codex/12-thing", Issue: "12", BlockScopeOverlap: true})
+	if by := blockedBy(t, err); by != blockedby.Overlap {
+		t.Fatalf("want overlap under scopeOverlap=block: %v", err)
+	}
+	res, err := e.Adopt(bg, root, be, AdoptOpts{Ref: "codex/12-thing", Issue: "12"})
+	if err != nil || len(res.Overlaps) != 1 {
+		t.Fatalf("warn mode: %v %+v", err, res)
+	}
+}

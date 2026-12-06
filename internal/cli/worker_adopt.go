@@ -44,7 +44,7 @@ func workerAdopt(fs *flag.FlagSet) RunFunc {
 		}
 		env := roundEnv(c, ctx, root)
 		res, err := env.Adopt(ctx, root, be, round.AdoptOpts{
-			Ref: args[0], Issue: id, Name: *name, PR: *pr, AcceptOverlap: *accept, Shared: set.SharedPaths,
+			Ref: args[0], Issue: id, Name: *name, PR: *pr, AcceptOverlap: *accept, BlockScopeOverlap: set.BlockScopeOverlap, Shared: set.SharedPaths,
 		})
 		for _, w := range res.Warnings {
 			c.Warn("%s", w)

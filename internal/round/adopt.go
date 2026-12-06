@@ -30,6 +30,8 @@ type AdoptOpts struct {
 	// PR is the work's PR URL when it already has one.
 	PR            string
 	AcceptOverlap bool
+	// BlockScopeOverlap is round.scopeOverlap == block, as assign applies it.
+	BlockScopeOverlap bool
 	// Shared is round.sharedPaths, left out of the overlap footprints.
 	Shared []string
 }
@@ -98,19 +100,15 @@ func (e Env) Adopt(ctx context.Context, root string, be backlog.Backend, o Adopt
 	res.Slot = name
 
 	tracked := e.trackedFiles(ctx, root)
-	r, err := Assess(be, res.Issue, tracked, o.Shared, e.InFlightItems(ctx, root, be, tracked, o.Shared), o.AcceptOverlap)
+	r, err := AssessScoped(be, res.Issue, tracked, o.Shared, e.InFlightItems(ctx, root, be, tracked, o.Shared), o.AcceptOverlap, "", o.BlockScopeOverlap)
 	if err != nil {
 		return res, err
 	}
 	res.Overlaps = r.Overlaps
-	if len(r.Overlaps) > 0 && !o.AcceptOverlap {
-		var detail []string
-		for _, check := range r.Checks {
-			if check.Name == CheckOverlap {
-				detail = check.Detail
-			}
-		}
-		blk := blocked(blockedby.Overlap, "%s overlaps work in flight: %s", res.Issue, strings.Join(detail, "; "))
+	// Refuse on the overlap check's verdict, as assign and transfer do: a
+	// warning-only clash stays in res.Overlaps and is adopted.
+	if ov := overlapCheck(r); ov != nil && !ov.OK {
+		blk := blocked(blockedby.Overlap, "%s overlaps work in flight: %s", res.Issue, strings.Join(ov.Detail, "; "))
 		blk.Readiness = &r
 		return res, blk
 	}

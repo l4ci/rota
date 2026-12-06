@@ -142,7 +142,7 @@ func (e Env) adoptBranch(ctx context.Context, root string, f Finding) error {
 			return fmt.Errorf("could not create local branch %s from %s", f.branch, remote)
 		}
 	}
-	_, err = e.Adopt(ctx, root, e.Board, AdoptOpts{Ref: f.branch, Issue: f.Issue, PR: f.pr, Shared: e.Round.SharedPaths})
+	_, err = e.Adopt(ctx, root, e.Board, AdoptOpts{Ref: f.branch, Issue: f.Issue, PR: f.pr, BlockScopeOverlap: e.Round.BlockScopeOverlap, Shared: e.Round.SharedPaths})
 	return err
 }
 
