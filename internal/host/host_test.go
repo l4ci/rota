@@ -343,6 +343,38 @@ func TestTmuxSendEnterSwallowedAfterPaste(t *testing.T) {
 	}
 }
 
+// The paste chip can render during the settle before Enter, after the paste
+// returned. A baseline read before that settle would count it as pickup.
+func TestTmuxSendChipRendersDuringSettle(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "p.md")
+	os.WriteFile(file, []byte("hi"), 0o644)
+	pasted, chip := false, false
+	f := &fake{handler: func(_ string, a []string) Result {
+		switch a[0] {
+		case "paste-buffer":
+			pasted = true
+		case "capture-pane":
+			if chip {
+				return Result{Stdout: "[Pasted text #1]"}
+			}
+			return Result{Stdout: "before"}
+		}
+		return Result{}
+	}}
+	d := deps(f, nil, &clock{})
+	d.Sleep = func(time.Duration) {
+		if pasted {
+			chip = true
+		}
+	}
+	if err := New("tmux", d).Send(bg, "w1", "rota:w1", file); err != ErrNotSubmitted {
+		t.Fatalf("Send = %v, want ErrNotSubmitted", err)
+	}
+	if n := f.count("tmux send-keys"); n != 4 {
+		t.Errorf("Enter pressed %d times, want 4", n)
+	}
+}
+
 // A pane that changes only once Enter lands is picked up on the first attempt.
 func TestTmuxSendPickupAfterFirstEnter(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "p.md")

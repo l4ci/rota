@@ -227,12 +227,14 @@ func (t *tmux) sendFile(ctx context.Context, handle, file, buf string) error {
 		return ErrNotSubmitted
 	}
 	t.tmux(ctx, "delete-buffer", "-b", buf)
-	// The paste changes the pane (a collapsed chip), so the baseline is read
-	// after it: only a change after Enter proves the brief was submitted.
-	before := t.pane(ctx, handle)
+	// The paste, or a chip it renders during the settle before Enter, changes
+	// the pane. The baseline is read inside the nudge, just before each Enter,
+	// so only a change after the submit proves the brief was picked up.
+	var before string
 	return confirmPickup(&t.d, Tmux, func(time.Duration) (bool, error) {
 		return t.pane(ctx, handle) != before, nil
 	}, func() {
+		before = t.pane(ctx, handle)
 		t.tmux(ctx, "send-keys", "-t", tmuxTarget(handle), "C-m")
 	})
 }
