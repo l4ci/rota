@@ -173,7 +173,7 @@ func TestCandidatesPerScope(t *testing.T) {
 	milestoneDoc(t, root, "M01", "active")
 	milestoneDoc(t, root, "M02", "planned", "M01")
 	milestoneDoc(t, root, "M03", "planned", "M09")
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	be.add("10", "in M01", "M01", false, "")
 	be.add("11", "in M01, held", "M01", false, "")
 	be.add("12", "in M02", "M02", false, "")
@@ -245,7 +245,7 @@ func TestCandidatesReadOverlapAgainstSlotChanges(t *testing.T) {
 	for _, name := range []string{"space name.txt", "café.txt", "quote\"name.txt", "seed.txt", "n/x"} {
 		write(name, "dirty")
 	}
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	be.add("7", "ben's issue", "", false, "")
 	be.add("8", "wants the new file", "", false, "## Files\n- n/x\n")
 	be.add("9", "wants the tracked file", "", false, "edits seed.txt")

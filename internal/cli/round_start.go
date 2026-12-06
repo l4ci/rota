@@ -117,7 +117,7 @@ func candidateLines(cs []round.Candidate) []string {
 // offers no candidates, and says when a milestone scope fell back to every
 // open item. An empty list is never silent.
 func emptyNote(ctx context.Context, d *jsonx.Object, lines []string, env round.Env, root string, be backlog.Backend, scope string, slate []string, cands []round.Candidate) []string {
-	if round.FellBack(root, scope) {
+	if round.FellBack(be, scope) {
 		d.Set("fellBack", true)
 		lines = append(lines, fmt.Sprintf("note\tno unfinished milestone: scope %s offers every open item", scope))
 	}

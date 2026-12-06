@@ -138,8 +138,8 @@ func TestRoundStatusReadsTheForgeOnce(t *testing.T) {
 			t.Errorf("a listed issue was viewed again: %s", c)
 		}
 	}
-	if len(calls) > 10 {
-		t.Errorf("%d forge calls, want at most 10:\n%s", len(calls), strings.Join(calls, "\n"))
+	if len(calls) > 11 { // 10 plus the one tracker milestone list the milestone scope reads (#4861)
+		t.Errorf("%d forge calls, want at most 11:\n%s", len(calls), strings.Join(calls, "\n"))
 	}
 }
 

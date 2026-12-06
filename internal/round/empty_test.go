@@ -83,7 +83,7 @@ func TestWhyEmptyConceptHint(t *testing.T) {
 
 func TestMilestoneScopeFallsBackWithoutUnfinishedMilestones(t *testing.T) {
 	root := newRepo(t, nil)
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	be.add("1", "open one", "", false, "")
 	be.add("2", "open two", "", false, "")
 	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Config: worker.NoConfig})}
@@ -92,7 +92,7 @@ func TestMilestoneScopeFallsBackWithoutUnfinishedMilestones(t *testing.T) {
 		if err != nil || len(cs) != 2 {
 			t.Fatalf("%s with no milestone offers every open item: %v %v", sc, ids(cs), err)
 		}
-		if !FellBack(root, sc) {
+		if !FellBack(be, sc) {
 			t.Errorf("%s should report the fallback", sc)
 		}
 		if ok, _ := InScope(root, be, sc, nil, "2"); !ok {
@@ -101,15 +101,15 @@ func TestMilestoneScopeFallsBackWithoutUnfinishedMilestones(t *testing.T) {
 	}
 	// A shipped milestone alone is no reason to hold the round back either.
 	milestoneDoc(t, root, "M01", "shipped")
-	if !FellBack(root, roundcfg.ScopeMilestone) {
+	if !FellBack(be, roundcfg.ScopeMilestone) {
 		t.Error("only shipped milestones: still a fallback")
 	}
 	// A planned one keeps the strict scope.
 	milestoneDoc(t, root, "M02", "planned", "M01")
-	if FellBack(root, roundcfg.ScopeMilestone) {
+	if FellBack(be, roundcfg.ScopeMilestone) {
 		t.Error("a planned milestone keeps scope milestone strict")
 	}
-	if FellBack(root, roundcfg.ScopeOpen) || FellBack(root, roundcfg.ScopeSlate) {
+	if FellBack(be, roundcfg.ScopeOpen) || FellBack(be, roundcfg.ScopeSlate) {
 		t.Error("open and slate never fall back")
 	}
 }
@@ -117,7 +117,7 @@ func TestMilestoneScopeFallsBackWithoutUnfinishedMilestones(t *testing.T) {
 func TestWhyEmptyNamesReasonAndNextCommand(t *testing.T) {
 	root := newRepo(t, nil)
 	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Config: worker.NoConfig})}
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	why := func(scope string, slate ...string) Empty {
 		t.Helper()
 		w, err := e.WhyEmpty(bg, root, be, scope, slate)
@@ -158,5 +158,59 @@ func TestAssessBriefTakesCriteriaFromTheBrief(t *testing.T) {
 	r, err := AssessBrief(be, "3", nil, nil, nil, false, "## Acceptance\n- [ ] start offers open items\n")
 	if err != nil || !r.Ready() {
 		t.Errorf("a brief with criteria makes the item ready: %v %v", r, err)
+	}
+}
+
+// trackerMilestones is an issue-mode store: milestones live on the tracker,
+// with no milestone file on disk.
+type trackerMilestones struct {
+	milestone.Store
+	list []milestone.Entry
+}
+
+func (t trackerMilestones) List() ([]milestone.Entry, error) {
+	out := append([]milestone.Entry{}, t.list...)
+	milestone.MarkReady(out)
+	return out, nil
+}
+
+type trackerRemote struct {
+	*fakeRemote
+	ms trackerMilestones
+}
+
+func (f trackerRemote) MilestoneStore() milestone.Store { return f.ms }
+
+func TestMilestoneScopeReadsTrackerMilestonesWithoutFiles(t *testing.T) {
+	root := newRepo(t, nil)
+	base := &fakeRemote{}
+	base.add("1", "in active", "M01", false, "")
+	base.add("2", "in planned", "M02", false, "")
+	base.add("3", "in none", "", false, "")
+	be := trackerRemote{base, trackerMilestones{list: []milestone.Entry{
+		{ID: "M01", Status: "active"},
+		{ID: "M02", Status: "planned"},
+	}}}
+	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Config: worker.NoConfig})}
+	cs, err := e.Candidates(bg, root, be, CandidateOpts{Scope: roundcfg.ScopeMilestone})
+	if err != nil || len(cs) != 1 || cs[0].ID != "1" {
+		t.Fatalf("milestone scope should list only the active tracker milestone: %v %v", ids(cs), err)
+	}
+	if FellBack(be, roundcfg.ScopeMilestone) {
+		t.Error("an active tracker milestone is no fallback")
+	}
+	// Active one done: next falls through to the first ready planned milestone.
+	be.ms.list[0].Status = "shipped"
+	cs, err = e.Candidates(bg, root, be, CandidateOpts{Scope: roundcfg.ScopeNext})
+	if err != nil || len(cs) != 1 || cs[0].ID != "2" {
+		t.Fatalf("next should fall through to the planned tracker milestone: %v %v", ids(cs), err)
+	}
+	// Nothing unfinished on the tracker: both scopes offer every open item.
+	be.ms.list[1].Status = "shipped"
+	for _, sc := range []string{roundcfg.ScopeMilestone, roundcfg.ScopeNext} {
+		cs, err = e.Candidates(bg, root, be, CandidateOpts{Scope: sc})
+		if err != nil || len(cs) != 3 || !FellBack(be, sc) {
+			t.Fatalf("%s with no unfinished milestone should fall back: %v %v", sc, ids(cs), err)
+		}
 	}
 }

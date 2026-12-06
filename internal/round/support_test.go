@@ -649,7 +649,7 @@ func TestOfferRefusesIssuePinnedElsewhere(t *testing.T) {
 func TestSupportCandidatesFollowRoundScope(t *testing.T) {
 	root := newRepo(t, nil)
 	milestoneDoc(t, root, "M01", "active")
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	be.add("1", "unpinned in scope", "M01", false, "")
 	be.add("2", "pinned in scope", "M01", false, "")
 	be.add("3", "unpinned outside", "", false, "")

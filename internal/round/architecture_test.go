@@ -165,7 +165,7 @@ func TestArchitectureReportsUnreadableMap(t *testing.T) {
 func TestReviewItemsAreInEveryScope(t *testing.T) {
 	root := t.TempDir()
 	items := []backlog.Item{{ID: "1", Title: "plain"}, {ID: "2", Title: ReviewTitle("cli")}}
-	got, err := scopeSet(root, items, map[string]bool{}, roundcfg.ScopeSlate, []string{"1"})
+	got, err := scopeSet(root, nil, items, map[string]bool{}, roundcfg.ScopeSlate, []string{"1"})
 	if err != nil || len(got) != 1 {
 		t.Fatalf("a title alone must not bypass the scope: %v %v", got, err)
 	}
@@ -173,7 +173,7 @@ func TestReviewItemsAreInEveryScope(t *testing.T) {
 	if err := worker.Update(root, func(d *worker.Doc) { RecordReviewItems(d, []string{"2"}) }); err != nil {
 		t.Fatal(err)
 	}
-	got, err = scopeSet(root, items, map[string]bool{}, roundcfg.ScopeSlate, []string{"1"})
+	got, err = scopeSet(root, nil, items, map[string]bool{}, roundcfg.ScopeSlate, []string{"1"})
 	if err != nil || len(got) != 2 {
 		t.Fatalf("a minted review item should be in every scope: %v %v", got, err)
 	}

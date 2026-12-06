@@ -89,7 +89,7 @@ func TestTransferRefusesGrilling(t *testing.T) {
 func TestCandidatesGrillingNotReady(t *testing.T) {
 	root := newRepo(t, nil)
 	milestoneDoc(t, root, "M01", "active")
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	be.add("10", "plain", "M01", false, "")
 	be.add("11", "grill me", "M01", false, "")
 	be.add("12", "research", "M01", false, "")

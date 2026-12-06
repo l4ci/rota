@@ -16,7 +16,7 @@ import (
 func TestRoundCandidatesScopeFallback(t *testing.T) {
 	root := newRepo(t, nil)
 	milestoneDoc(t, root, "M01", "active")
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	be.add("10", "in M01", "M01", false, "")
 	be.add("12", "untagged a", "", false, "")
 	be.add("13", "untagged b", "", false, "")
@@ -67,7 +67,7 @@ func TestRoundCandidatesScopeFallback(t *testing.T) {
 // ones to scout.
 func TestCandidateScopeSource(t *testing.T) {
 	root := newRepo(t, nil)
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	be.add("1", "declared", "", false, "## Touches\n- a\n")
 	be.add("2", "bare", "", false, "prose")
 	be.add("3", "scouted", "", false, "prose")
@@ -93,7 +93,7 @@ func TestCandidateScopeSource(t *testing.T) {
 // waits on that PR; once it is no longer open the item is ready again.
 func TestCandidateDeferredFromOpenPRWaits(t *testing.T) {
 	root := newRepo(t, nil)
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	deferred := "## Problem\n\nx\n\nDeferred minor finding from the review-quality PASS verdict on #77.\n\n## Acceptance\n\n- [ ] AC-1: fixed\n"
 	be.add("20", "deferred from #77", "", false, deferred)
 	be.items["20"].Fields.Related = "#77"
@@ -133,7 +133,7 @@ func TestCandidateDeferredFromOpenPRWaits(t *testing.T) {
 // share a number on GitLab are not confused.
 func TestCandidateDependsOnOpenPR(t *testing.T) {
 	root := newRepo(t, nil)
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	body := "## Problem\n\nx\n\n## Acceptance\n\n- [ ] AC-1: fixed\n\n## Depends on\n\n- #77\n"
 	be.add("20", "held on a PR", "", false, body)
 	be.add("77", "the PR, as the tracker lists it", "", false, "")
@@ -168,7 +168,7 @@ func TestCandidateDependsOnOpenPR(t *testing.T) {
 // releases the deferred item on purpose: no code will arrive to wait for.
 func TestCandidateDeferredReleasedWhenSourcePRClosedUnmerged(t *testing.T) {
 	root := newRepo(t, nil)
-	be := &fakeRemote{}
+	be := &fakeRemote{msRoot: root}
 	deferred := "## Problem\n\nx\n\nDeferred minor finding from the review-spec FAIL verdict on #77.\n\n## Acceptance\n\n- [ ] AC-1: fixed\n"
 	be.add("20", "deferred from #77", "", false, deferred)
 	be.items["20"].Fields.Related = "#77"
@@ -202,7 +202,7 @@ func TestCandidateDeferredRelatedForms(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := newRepo(t, nil)
-			be := &fakeRemote{}
+			be := &fakeRemote{msRoot: root}
 			be.add("20", "deferred", "", false, body)
 			be.items["20"].Fields.Related = tc.related
 			be.prs = []tracker.PR{{Number: 1541, Branch: "ben/9-other"}}
@@ -228,7 +228,7 @@ func TestMainCandidatesSkipSupportClaimedAnyScope(t *testing.T) {
 			t.Run(scope+"/"+signal, func(t *testing.T) {
 				root := newRepo(t, nil)
 				milestoneDoc(t, root, "M01", "active")
-				be := &fakeRemote{}
+				be := &fakeRemote{msRoot: root}
 				be.add("12", "support holds this", "M01", false, "")
 				be.add("13", "free", "M01", false, "")
 				if signal == "label" {

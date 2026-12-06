@@ -128,7 +128,7 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 	if err != nil {
 		return nil, err
 	}
-	chosen, err := scopeSet(root, items, heldIDs(root), o.Scope, o.Slate)
+	chosen, err := scopeSet(root, be, items, heldIDs(root), o.Scope, o.Slate)
 	if err != nil {
 		return nil, err
 	}
@@ -310,7 +310,7 @@ func heldIDs(root string) map[string]bool {
 }
 
 // scopeSet is the open items of the scope that held does not name.
-func scopeSet(root string, items []backlog.Item, held map[string]bool, scope string, slate []string) ([]backlog.Item, error) {
+func scopeSet(root string, be backlog.Backend, items []backlog.Item, held map[string]bool, scope string, slate []string) ([]backlog.Item, error) {
 	reviews := MintedReviews(root)
 	pick := func(in func(backlog.Item) bool) []backlog.Item {
 		var out []backlog.Item
@@ -345,7 +345,7 @@ func scopeSet(root string, items []backlog.Item, held map[string]bool, scope str
 		}
 		chosen = pick(func(it backlog.Item) bool { return in[worker.NormID(it.ID)] })
 	case roundcfg.ScopeMilestone, roundcfg.ScopeNext:
-		active, planned, fellBack, err := milestoneScope(root, scope)
+		active, planned, fellBack, err := milestoneScope(be, scope)
 		if err != nil {
 			return nil, err
 		}
@@ -370,15 +370,14 @@ func scopeSet(root string, items []backlog.Item, held map[string]bool, scope str
 // or archived): the round then offers every open item, as scope open does,
 // instead of an empty list. A project that still has a planned milestone keeps
 // the strict scope, so milestone never rolls over. It reads milestone state
-// alone, so candidates and assign agree.
-func milestoneScope(root, scope string) (active, planned []string, fellBack bool, err error) {
-	if active, err = milestone.Active(root); err != nil {
-		return nil, nil, false, err
-	}
-	all, err := milestone.List(root)
+// alone, so candidates and assign agree. It reads be's milestone store, so
+// issue mode sees tracker milestones and file mode the milestone files.
+func milestoneScope(be backlog.Backend, scope string) (active, planned []string, fellBack bool, err error) {
+	all, err := milestoneList(be)
 	if err != nil {
 		return nil, nil, false, err
 	}
+	active = milestone.ActiveIDs(all)
 	pending := len(active) > 0
 	for _, m := range all {
 		if m.Status == "planned" || m.Status == "active" {
@@ -393,11 +392,11 @@ func milestoneScope(root, scope string) (active, planned []string, fellBack bool
 
 // FellBack reports whether scope milestone or next has no unfinished
 // milestone to draw from, so the round offers every open item.
-func FellBack(root, scope string) bool {
+func FellBack(be backlog.Backend, scope string) bool {
 	if scope != roundcfg.ScopeMilestone && scope != roundcfg.ScopeNext {
 		return false
 	}
-	_, _, fb, err := milestoneScope(root, scope)
+	_, _, fb, err := milestoneScope(be, scope)
 	return err == nil && fb
 }
 
@@ -471,7 +470,7 @@ func (e Env) WhyEmpty(ctx context.Context, root string, be backlog.Backend, scop
 		}
 		return Empty{"the backlog has no open items", "capture work with /rota-capture, then run rota round candidates"}, nil
 	}
-	inScope, err := scopeSet(root, items, nil, scope, slate)
+	inScope, err := scopeSet(root, be, items, nil, scope, slate)
 	if err != nil {
 		return Empty{}, err
 	}
@@ -494,7 +493,7 @@ func InScope(root string, be backlog.Backend, scope string, slate []string, id s
 		return false, err
 	}
 	for _, held := range []map[string]bool{heldIDs(root), nil} {
-		set, err := scopeSet(root, items, held, scope, slate)
+		set, err := scopeSet(root, be, items, held, scope, slate)
 		if err != nil {
 			return false, err
 		}
