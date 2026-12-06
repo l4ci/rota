@@ -271,3 +271,45 @@ func TestRecoverPRTrustPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoverPRCarriesReviewCrossHarness(t *testing.T) {
+	const head = "abcdef1234567890123456789012345678901234"
+	cross := func(harness, v string) tracker.Comment {
+		r := NewRecord(ReviewCross, v, head, Body{}, recAt)
+		r.Harness = harness
+		return tracker.Comment{Body: RenderReport(r, nil), Author: "me", CreatedAt: recAt}
+	}
+	recover := func(t *testing.T, notes ...tracker.Comment) []Record {
+		t.Helper()
+		root := t.TempDir()
+		if err := RecoverPR(context.Background(), root, "feature", head, 20, &lookupSource{self: "me", notes: notes}); err != nil {
+			t.Fatal(err)
+		}
+		return Load(root).Branches["feature"]
+	}
+	only := func(h string) func(string) bool { return func(got string) bool { return got == h } }
+
+	t.Run("harness survives the round trip", func(t *testing.T) {
+		list := recover(t, cross("codex", Pass))
+		if _, ok := CrossAtBy(list, head, only("codex")); !ok {
+			t.Fatalf("recovered cross PASS does not satisfy codex: %+v", list)
+		}
+		if _, ok := CrossAtBy(list, head, only("gemini")); ok {
+			t.Fatal("codex report satisfied gemini")
+		}
+	})
+	t.Run("harnesses coexist", func(t *testing.T) {
+		list := recover(t, cross("codex", Pass), cross("gemini", Pass))
+		for _, h := range []string{"codex", "gemini"} {
+			if _, ok := CrossAtBy(list, head, only(h)); !ok {
+				t.Errorf("%s hidden by the other harness's report: %+v", h, list)
+			}
+		}
+	})
+	t.Run("report without a harness satisfies no named harness", func(t *testing.T) {
+		list := recover(t, cross("", Pass))
+		if _, ok := CrossAtBy(list, head, only("codex")); ok {
+			t.Fatal("harness-less report satisfied codex")
+		}
+	})
+}
