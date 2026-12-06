@@ -340,6 +340,10 @@ func TestGuardAbbreviatedLongOptionsDeny(t *testing.T) {
 		"git add --al",
 		"git branch --del --forc topic",
 		"git push --rep origin --mirr",
+		"git clean -n --no-dry-run -f",
+		"git clean -f --dry --no-dry",
+		"git add --no-ignore-removal",
+		"git add --no-ignore-rem",
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := decide(t, line, repoGit("origin", gBranch)); got == "" {

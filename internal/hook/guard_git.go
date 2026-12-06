@@ -154,7 +154,7 @@ var (
 	resetLongs  = []string{"--hard", "--soft", "--mixed", "--merge", "--keep", "--quiet", "--patch", "--recurse-submodules", "--pathspec-from-file", "--pathspec-file-nul", "--refresh"}
 	branchLongs = []string{"--delete", "--force", "--move", "--copy", "--list", "--all", "--remotes", "--verbose", "--quiet", "--create-reflog", "--set-upstream-to", "--unset-upstream", "--track", "--edit-description", "--merged", "--no-merged", "--contains", "--no-contains", "--show-current", "--sort", "--format", "--points-at", "--ignore-case", "--column", "--abbrev", "--color", "--omit-empty"}
 	cleanLongs  = []string{"--force", "--dry-run", "--quiet", "--exclude"}
-	addLongs    = []string{"--all", "--force", "--dry-run", "--verbose", "--interactive", "--patch", "--edit", "--update", "--renormalize", "--intent-to-add", "--refresh", "--ignore-errors", "--ignore-missing", "--sparse", "--chmod", "--pathspec-from-file", "--pathspec-file-nul", "--no-warn-embedded-repo"}
+	addLongs    = []string{"--all", "--force", "--dry-run", "--verbose", "--interactive", "--patch", "--edit", "--update", "--renormalize", "--intent-to-add", "--refresh", "--ignore-errors", "--ignore-missing", "--ignore-removal", "--sparse", "--chmod", "--pathspec-from-file", "--pathspec-file-nul", "--no-warn-embedded-repo"}
 )
 
 // expandLong returns every option of known that name (no `=value`) can mean:
@@ -169,6 +169,16 @@ func expandLong(name string, known []string) []string {
 	for _, k := range known {
 		if len(name) > 2 && strings.HasPrefix(k, name) {
 			out = append(out, k)
+		}
+	}
+	if out == nil {
+		// `--no-<prefix>` negates an option; record it as `--no-<option>`.
+		if rest, ok := strings.CutPrefix(name, "--no-"); ok && rest != "" {
+			for _, k := range known {
+				if strings.HasPrefix(k, "--"+rest) {
+					out = append(out, "--no-"+k[2:])
+				}
+			}
 		}
 	}
 	if out == nil {
@@ -206,7 +216,7 @@ func flagsOf(args, known []string) (short map[rune]bool, long map[string]bool, p
 
 func (g *guard) add(c gitCall) {
 	short, long, pos := flagsOf(c.args, addLongs)
-	if short['A'] || long["--all"] {
+	if short['A'] || long["--all"] || long["--no-ignore-removal"] {
 		g.deny("git add -A/--all stages every file: stage explicit paths")
 		return
 	}
@@ -220,7 +230,8 @@ func (g *guard) add(c gitCall) {
 
 func (g *guard) clean(c gitCall) {
 	short, long, _ := flagsOf(c.args, cleanLongs)
-	if short['n'] || long["--dry-run"] {
+	// Order is not tracked: any `--no-dry-run` counts, the strict reading.
+	if (short['n'] || long["--dry-run"]) && !long["--no-dry-run"] {
 		return
 	}
 	if short['f'] || long["--force"] {
