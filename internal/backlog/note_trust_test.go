@@ -82,3 +82,25 @@ func TestNoteGetTrustedLeavesNoteGetWhole(t *testing.T) {
 		t.Fatalf("NoteGet must stay whole for writes: %q %v", text, ok)
 	}
 }
+
+// A write to a counted note rewrites only the trusted parts: an untrusted
+// part is left as it is and its rows never move into a part we wrote.
+func TestNotePutLeavesUntrustedPartAlone(t *testing.T) {
+	b := trustIssues(t, proofNote("mallory", "- a · PASS · x\n"))
+	if _, err := b.NotePut("1", "proof", "## Proof\n- mine · PASS · y\n"); err != nil {
+		t.Fatal(err)
+	}
+	tr := b.Tracker.(*pushFake)
+	var mallory, mine int
+	for _, c := range tr.Issues[0].Comments {
+		switch {
+		case c.Author == "mallory" && strings.Contains(c.Body, "a · PASS") && !strings.Contains(c.Body, "mine"):
+			mallory++
+		case c.Author != "mallory" && strings.Contains(c.Body, "mine") && !strings.Contains(c.Body, "a · PASS"):
+			mine++
+		}
+	}
+	if len(tr.Issues[0].Comments) != 2 || mallory != 1 || mine != 1 {
+		t.Fatalf("comments: %+v", tr.Issues[0].Comments)
+	}
+}

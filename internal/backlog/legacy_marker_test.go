@@ -29,7 +29,7 @@ func TestLegacyClaimHoldsTheIssue(t *testing.T) {
 
 func TestLegacyNoteIsReadAndRewrittenInPlace(t *testing.T) {
 	is := open(1)
-	is.Comments = []tracker.Comment{{ID: "7", Body: "<!-- hv:proof -->\nold proof"}}
+	is.Comments = []tracker.Comment{{ID: "7", Author: "fake-user", Body: "<!-- hv:proof -->\nold proof"}}
 	b, tr := newIssues(t, `{}`, is)
 	if got, ok, err := b.NoteGet("1", "proof"); !ok || err != nil || got != "old proof" {
 		t.Fatalf("get %q %v %v", got, ok, err)

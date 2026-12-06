@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 
 	"github.com/l4ci/rota/internal/acceptance"
+	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/fsio"
 )
 
@@ -20,7 +21,13 @@ func markAcceptance(c *Ctx, root, id string, mark acceptance.Mark) (changed bool
 		if err != nil {
 			return err
 		}
-		note, _, err := n.NoteGet(id, "acceptance")
+		// Trusted text only: NotePut rewrites just the trusted parts.
+		var note string
+		if t, ok := n.(artifact.TrustedNotes); ok {
+			note, _, _, err = t.NoteGetTrusted(id, "acceptance")
+		} else {
+			note, _, err = n.NoteGet(id, "acceptance")
+		}
 		if err != nil {
 			return err
 		}

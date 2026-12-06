@@ -43,6 +43,9 @@ func NoteTrustOf(ctx context.Context, src any) NoteTrust {
 	}
 }
 
+// countedNoteKind is a note kind whose rows gate completion: proof and acceptance.
+func countedNoteKind(kind string) bool { return kind == "proof" || kind == "acceptance" }
+
 // trustedNoteParts keeps the parts trust vouches for and names, sorted and
 // without repeats, the authors of the parts it drops.
 func trustedNoteParts(parts []notePart, trust NoteTrust) (kept []notePart, ignored []string, err error) {

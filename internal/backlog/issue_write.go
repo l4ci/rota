@@ -555,6 +555,14 @@ func (b *Issues) NotePut(ref, kind, text string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if countedNoteKind(kind) {
+		// Rewrite only the parts that count: an untrusted part is neither read
+		// into the text nor edited, moved or deleted, so its rows cannot be
+		// laundered into a part the current user wrote.
+		if existing, _, err = trustedNoteParts(existing, NoteTrustOf(b.ctx(), tr)); err != nil {
+			return false, err
+		}
+	}
 	want := marker.Parts(kind, text, noteLimit(b.NoteLimit))
 	changed := false
 	for i, body := range want {

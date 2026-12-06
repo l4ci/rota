@@ -16,7 +16,7 @@ func (f trustedFake) NoteGetTrusted(ref, kind string) (string, bool, []string, e
 	return "## Proof\n- trusted row\n", true, []string{"mallory"}, nil
 }
 
-func TestNotesReadIsTrustedAndUpdateIsWhole(t *testing.T) {
+func TestNotesReadAndUpdateSeeOnlyTrusted(t *testing.T) {
 	n := artifacttest.NewNotes()
 	n.NotePut("1", "proof", "## Proof\n- trusted row\n- mallory row\n")
 	s := NewNotes(t.TempDir(), func() (artifact.Notes, error) { return trustedFake{n}, nil }).(*notes)
@@ -31,7 +31,7 @@ func TestNotesReadIsTrustedAndUpdateIsWhole(t *testing.T) {
 	if err := s.Update("1", func(c string) (string, bool, error) { seen = c; return c, false, nil }); err != nil {
 		t.Fatal(err)
 	}
-	if seen != "## Proof\n- trusted row\n- mallory row" && seen != "## Proof\n- trusted row\n- mallory row\n" {
-		t.Fatalf("Update must see the whole note, got %q", seen)
+	if seen != "## Proof\n- trusted row\n" {
+		t.Fatalf("Update must see only the trusted text, got %q", seen)
 	}
 }

@@ -37,7 +37,14 @@ func (s *notes) update(id string, fn func(string) (string, bool, error)) error {
 	if err != nil {
 		return err
 	}
-	content, _, err := n.NoteGet(id, "proof")
+	// Read the trusted text only: NotePut rewrites just the trusted parts, so a
+	// part from anyone else stays as it is and its rows never merge into ours.
+	var content string
+	if t, ok := n.(artifact.TrustedNotes); ok {
+		content, _, _, err = t.NoteGetTrusted(id, "proof")
+	} else {
+		content, _, err = n.NoteGet(id, "proof")
+	}
 	if err != nil {
 		return err
 	}
