@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -47,6 +48,35 @@ func TestParseGateConfigTestsErr(t *testing.T) {
 	c = ParseGateConfig(parseCfg(`{"work":{"tdd":"yes"}}`))
 	if c.TestsErr() != nil {
 		t.Errorf("bad work.tdd leaked into TestsErr: %v", c.TestsErr())
+	}
+}
+
+func TestParseGateConfigTestLists(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		want      []string
+	}{
+		{"missing", "", nil},
+		{"null", "null", nil},
+		{"empty", "[]", nil},
+		{"blank", `[" ","\t"]`, nil},
+		{"commands", `[" first ","", " second "]`, []string{"first", "second"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := `{}`
+			if tc.raw != "" {
+				cfg = fmt.Sprintf(`{"test":{"e2e":%s,"ciChecks":%s,"docs":%s,"small":%s}}`, tc.raw, tc.raw, tc.raw, tc.raw)
+			}
+			c := ParseGateConfig(parseCfg(cfg))
+			if err := c.TestsErr(); err != nil {
+				t.Fatal(err)
+			}
+			for key, got := range map[string][]string{"e2e": c.E2E, "ciChecks": c.CIChecks, "docs": c.Docs, "small": c.Small} {
+				if !reflect.DeepEqual(got, tc.want) {
+					t.Errorf("test.%s = %v, want %v", key, got, tc.want)
+				}
+			}
+		})
 	}
 }
 
