@@ -437,6 +437,9 @@ func (h *coreHost) spawnLocked(ctx context.Context, c *coreConn, parent coreTerm
 		return s, e
 	}
 	for i := 0; ; i++ {
+		if e = ctx.Err(); e != nil {
+			return s, e
+		}
 		if e = h.checkProgram(v, t); e != nil {
 			if t.State == "finished" {
 				e = h.startupExit(c, t, e)
