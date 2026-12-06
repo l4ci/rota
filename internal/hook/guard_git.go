@@ -186,6 +186,10 @@ func expandLong(name string, known []string) []string {
 	if slices.Contains(known, name) {
 		return []string{name}
 	}
+	// An exact `--no-<option>` negates that option only, as in git.
+	if rest, ok := strings.CutPrefix(name, "--no-"); ok && slices.Contains(known, "--"+rest) {
+		return []string{name}
+	}
 	var out []string
 	for _, k := range known {
 		if len(name) > 2 && strings.HasPrefix(k, name) {
@@ -208,9 +212,18 @@ func expandLong(name string, known []string) []string {
 	return out
 }
 
+// negated is the opposite long option: `--no-x` for `--x` and back.
+func negated(name string) string {
+	if rest, ok := strings.CutPrefix(name, "--no-"); ok {
+		return "--" + rest
+	}
+	return "--no-" + name[2:]
+}
+
 // flagsOf returns the letters of every short option cluster (`-fd` is f, d),
 // and the long options, among args before a `--`. A long option is recorded
-// under every name of known its prefix can mean.
+// under every name of known its prefix can mean. Git takes the last of an
+// option and its `--no-` form, so recording one clears the other (#4874).
 func flagsOf(args, known []string) (short map[rune]bool, long map[string]bool, positional []string) {
 	short, long = map[rune]bool{}, map[string]bool{}
 	rest := false
@@ -223,6 +236,7 @@ func flagsOf(args, known []string) (short map[rune]bool, long map[string]bool, p
 		case strings.HasPrefix(a, "--"):
 			for _, n := range expandLong(strings.SplitN(a, "=", 2)[0], known) {
 				long[n] = true
+				delete(long, negated(n))
 			}
 		case strings.HasPrefix(a, "-") && len(a) > 1:
 			for _, r := range a[1:] {
