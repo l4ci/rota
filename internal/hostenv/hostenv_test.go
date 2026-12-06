@@ -47,9 +47,10 @@ func TestShellNamesFileMatchesList(t *testing.T) {
 func TestScrubDropsHarnessConfigDirs(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", "/real/claude")
 	t.Setenv("CODEX_HOME", "/real/codex")
+	t.Setenv("OPENCODE_CONFIG_DIR", "/real/opencode")
 	t.Setenv("HOME", "/real/home")
 	Scrub()
-	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
+	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "OPENCODE_CONFIG_DIR"} {
 		if os.Getenv(k) != "" {
 			t.Errorf("%s survived Scrub", k)
 		}
