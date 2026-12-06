@@ -57,6 +57,56 @@ func TestClassify(t *testing.T) {
 	golden.Check(t, map[string]any{"panes": paneFixtures, "statuses": statuses, "argv": "--fixture <pane> --slot w1 [--status <status>]"}, got)
 }
 
+func BenchmarkClassifyLargeCapture(b *testing.B) {
+	text := strings.Repeat("worker is reading the source and running checks\n", 10000)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		ClassifyPane(nil, text, false, 10000, host.AgentStatus{})
+	}
+}
+
+func BenchmarkSentinelScan(b *testing.B) {
+	for name, line := range map[string]string{
+		"no sentinel": "worker is reading the source and running checks",
+		"blank":       " \t",
+		"done":        "ROTA-DONE dana branch",
+	} {
+		b.Run(name, func(b *testing.B) {
+			lines := make([]string, 10000)
+			for i := range lines {
+				lines[i] = line
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				lastSentinel(lines, false)
+			}
+		})
+	}
+}
+
+func TestClassifySentinelWhitespaceAndRelayState(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kind, text, state, evidence string
+	}{
+		"blank prefix and evidence": {"", "\n\t\nROTA-DONE dana\n \nbranch\n", StateDone, "branch"},
+		"marker on previous line":   {"", "●\n \nROTA-DONE dana\nbranch\n", StateDone, "branch"},
+		"slot on next line":         {"", "ROTA-DONE\n\tdana\nbranch\n", StateDone, "branch"},
+		"consumed next sentinel":    {"", "ROTA-DONE dana\nROTA-BLOCKED dana: question\n", StateBlocked, "question"},
+		"done before relay":         {"", "ROTA-DONE dana old\n" + closedRelay, StateIdle, staleDoneEvidence},
+		"blocked before relay":      {"", "ROTA-BLOCKED dana: question\n" + closedRelay, StateIdle, noSentinelBase},
+		"done after relay":          {"", "ROTA-DONE dana old\n" + closedRelay + "\n \nROTA-DONE dana branch\n", StateDone, "branch"},
+		"gutter next-line evidence": {harness.OpenCode, "┃ ROTA-DONE dana\nbranch\n", StateDone, "branch"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state, evidence := ClassifyFor(tc.kind, tc.text, false, 0, host.AgentStatus{})
+			if state != tc.state || evidence != tc.evidence {
+				t.Fatalf("got %s %q, want %s %q", state, evidence, tc.state, tc.evidence)
+			}
+		})
+	}
+}
+
 func TestClassifyMovementAndTailWindow(t *testing.T) {
 	if st, ev := ClassifyFor("", "anything\n", true, 60, host.AgentStatus{}); st != StateBusy || ev != "pane changed between captures" {
 		t.Errorf("moved: %s %q", st, ev)

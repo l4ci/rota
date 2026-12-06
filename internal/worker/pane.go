@@ -75,10 +75,12 @@ var (
 	//
 	// A kind whose TUI guttered its text (PaneVocab.Gutter) reads the guttered
 	// variants instead; see lastSentinel.
-	reBlocked  = regexp.MustCompile(`(?m)^\s*(?:[●⏺•]\s*)?ROTA-BLOCKED\s+(\S+)\s*:\s*(.+)$`)
-	reDone     = regexp.MustCompile(`(?m)^\s*(?:[●⏺•]\s*)?ROTA-DONE\s+(\S+)\s*(.*)$`)
-	reBlockedG = regexp.MustCompile(`(?m)^\s*(?:[●⏺•┃]\s*)?ROTA-BLOCKED\s+(\S+)\s*:\s*(.+)$`)
-	reDoneG    = regexp.MustCompile(`(?m)^\s*(?:[●⏺•┃]\s*)?ROTA-DONE\s+(\S+)\s*(.*)$`)
+	// Anchor to the supplied suffix, rather than searching later lines. Keep
+	// multiline $ and whitespace so a bare DONE still takes next-line evidence.
+	reBlocked  = regexp.MustCompile(`(?m)\A\s*(?:[●⏺•]\s*)?ROTA-BLOCKED\s+(\S+)\s*:\s*(.+)$`)
+	reDone     = regexp.MustCompile(`(?m)\A\s*(?:[●⏺•]\s*)?ROTA-DONE\s+(\S+)\s*(.*)$`)
+	reBlockedG = regexp.MustCompile(`(?m)\A\s*(?:[●⏺•┃]\s*)?ROTA-BLOCKED\s+(\S+)\s*:\s*(.+)$`)
+	reDoneG    = regexp.MustCompile(`(?m)\A\s*(?:[●⏺•┃]\s*)?ROTA-DONE\s+(\S+)\s*(.*)$`)
 	reRetry    = regexp.MustCompile(`Retrying in`)
 	reFunds    = regexp.MustCompile(`Add funds`)
 	reAPIErr   = regexp.MustCompile(`(API Error[^\n]*)`)
@@ -140,8 +142,28 @@ func lastSentinel(lines []string, gutter bool) (state, evidence string, ok, stal
 	if gutter {
 		blockedRe, doneRe = reBlockedG, reDoneG
 	}
+	text := strings.Join(lines, "\n")
+	if !strings.Contains(text, "ROTA-DONE") && !strings.Contains(text, "ROTA-BLOCKED") {
+		return
+	}
 	inRelay := usagelimit.RelayMask(lines, gutter, false)
+	width, peers := 0, 0
+	for _, l := range lines {
+		n := utf8.RuneCountInString(l)
+		if n > width {
+			width, peers = n, 1
+		} else if n == width {
+			peers++
+		}
+	}
+	// Keep the multiline whitespace/evidence rules, but never search later
+	// lines for a match. Blank prefixes share their first non-whitespace byte
+	// and cached result, so even long blank runs are scanned only once.
+	offset, start, startLine, matchedStart := 0, 0, 0, -1
+	var matchedState, matchedEvidence string
 	for i, l := range lines {
+		at := offset
+		offset += len(l) + 1
 		if head, _ := usagelimit.IsRelayHead(l, gutter); head {
 			if ok && state == StateDone {
 				state, evidence, ok, stale = "", "", false, true
@@ -153,19 +175,31 @@ func lastSentinel(lines []string, gutter bool) (state, evidence string, ok, stal
 		if inRelay[i] {
 			continue
 		}
-		// Match against the text from this line on, as the classifier always
-		// has: a bare `ROTA-DONE <slot>` takes the next line as its evidence.
-		rest := strings.Join(lines[i:], "\n")
-		if m := blockedRe.FindStringSubmatchIndex(rest); m != nil && m[0] == 0 {
-			if ev := strings.TrimSpace(rest[m[4]:m[5]]); !isPlaceholder(ev) {
-				state, evidence, ok, stale = StateBlocked, ev, true, false
+		if start < at {
+			start, startLine = at, i
+		}
+		for start < len(text) && strings.ContainsRune(" \t\r\n\f", rune(text[start])) {
+			if text[start] == '\n' {
+				startLine++
 			}
-		} else if m := doneRe.FindStringSubmatchIndex(rest); m != nil && m[0] == 0 {
-			ev := strings.TrimSpace(rest[m[4]:m[5]])
-			if !isPlaceholder(ev) {
-				ev = joinWrapped(lines, inRelay, i+strings.Count(rest[:m[5]], "\n"), ev)
-				state, evidence, ok, stale = StateDone, ev, true, false
+			start++
+		}
+		if start != matchedStart {
+			matchedStart, matchedState, matchedEvidence = start, "", ""
+			rest := text[start:]
+			if m := blockedRe.FindStringSubmatchIndex(rest); m != nil {
+				if ev := strings.TrimSpace(rest[m[4]:m[5]]); !isPlaceholder(ev) {
+					matchedState, matchedEvidence = StateBlocked, ev
+				}
+			} else if m := doneRe.FindStringSubmatchIndex(rest); m != nil {
+				if ev := strings.TrimSpace(rest[m[4]:m[5]]); !isPlaceholder(ev) {
+					endLine := startLine + strings.Count(rest[:m[5]], "\n")
+					matchedState, matchedEvidence = StateDone, joinWrapped(lines, inRelay, endLine, ev, width, peers)
+				}
 			}
+		}
+		if matchedState != "" {
+			state, evidence, ok, stale = matchedState, matchedEvidence, true, false
 		}
 	}
 	return
@@ -217,18 +251,13 @@ const maxWrapJoins = 3
 // segment fills the width. The continuation must be one unindented token that
 // is no prompt, border, reply marker or sentinel. Only a one-token evidence is
 // extended, so prose after the sentinel is never glued on.
-func joinWrapped(lines []string, inRelay []bool, at int, ev string) string {
+// width and peers describe the widest lines, measured once for the capture.
+func joinWrapped(lines []string, inRelay []bool, at int, ev string, width, peers int) string {
 	if ev == "" || strings.ContainsAny(ev, " \t") || at >= len(lines) {
 		return ev
 	}
-	width, full := 0, utf8.RuneCountInString(lines[at])
-	peer := false
-	for j, l := range lines {
-		n := utf8.RuneCountInString(l)
-		width = max(width, n)
-		peer = peer || (j != at && n == full)
-	}
-	for n := 0; full == width && peer && n < maxWrapJoins && at+1 < len(lines); n++ {
+	full := utf8.RuneCountInString(lines[at])
+	for n := 0; full == width && peers > 1 && n < maxWrapJoins && at+1 < len(lines); n++ {
 		next := lines[at+1]
 		if next == "" || strings.ContainsAny(next, " \t") || inRelay[at+1] || reWrapStop.MatchString(next) {
 			break
