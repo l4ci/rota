@@ -65,7 +65,6 @@ func TestGuardBarePushPerCallConfigDenies(t *testing.T) {
 	for _, line := range []string{
 		"git -c user.name=x push",
 		"git -c remote.origin.url=u push",
-		"git -c push.default=current push origin " + gBranch,
 		"git -c push.default=current push --tags",
 		"git -c push.default=current status",
 	} {
@@ -106,6 +105,35 @@ func TestGuardBarePushConfiguredTarget(t *testing.T) {
 		{name: "branch remote", line: "git push", cfg: []string{"branch." + gBranch + ".remote=origin", "remote.fork.push=HEAD:main"}},
 		{name: "no remote configured", line: "git push", cfg: []string{"remote.fork.push=HEAD:main"}, want: "base branch"},
 		{name: "unreadable remote", line: "git push $R", cfg: []string{"remote.fork.push=HEAD:main"}, want: "base branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := decide(t, tc.line, repoGit("origin", gBranch, tc.cfg...))
+			if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+				t.Errorf("%q with %q: %q, want %q", tc.line, tc.cfg, got, tc.want)
+			}
+		})
+	}
+}
+
+// A refspec with no destination goes where remote.<name>.push maps it (#4873).
+func TestGuardPushSourceOnlyRefspec(t *testing.T) {
+	src := gBranch
+	for _, tc := range []struct {
+		name, line, want string
+		cfg              []string
+	}{
+		{name: "per-call mapping", line: "git -c remote.origin.push=refs/heads/" + src + ":refs/heads/main push origin " + src, want: "per-call config"},
+		{name: "per-call push.default", line: "git -c push.default=matching push origin " + src, want: "per-call config"},
+		{name: "repo mapping to main", line: "git push origin " + src, cfg: []string{"remote.origin.push=refs/heads/" + src + ":refs/heads/main"}, want: "base branch"},
+		{name: "short mapping", line: "git push origin " + src, cfg: []string{"remote.origin.push=" + src + ":master"}, want: "base branch"},
+		{name: "forced spec", line: "git push origin +" + src, cfg: []string{"remote.origin.push=" + src + ":main"}, want: "base branch"},
+		{name: "glob mapping", line: "git push origin " + src, cfg: []string{"remote.origin.push=refs/heads/*:refs/heads/main"}, want: "base branch"},
+		{name: "glob under own name", line: "git push origin " + src, cfg: []string{"remote.origin.push=refs/heads/*:refs/heads/*"}},
+		{name: "env config", line: "GIT_CONFIG_GLOBAL=/dev/null git push origin " + src},
+		{name: "no mapping", line: "git push origin " + src},
+		{name: "mapping elsewhere", line: "git push origin " + src, cfg: []string{"remote.origin.push=" + src + ":other"}},
+		{name: "other source", line: "git push origin " + src, cfg: []string{"remote.origin.push=zzz:main"}},
+		{name: "other remote", line: "git push origin " + src, cfg: []string{"remote.fork.push=" + src + ":main"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := decide(t, tc.line, repoGit("origin", gBranch, tc.cfg...))
