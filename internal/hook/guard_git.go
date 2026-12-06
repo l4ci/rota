@@ -142,9 +142,45 @@ func (c *gitCall) set(flag, v string) {
 	}
 }
 
+// Long options per git subcommand the guard judges. Git accepts any
+// unambiguous prefix of one (`--mirr`), so flagsOf resolves prefixes against
+// these lists (#4829). A name missing here stays exact-match only.
+var (
+	pushLongs = []string{"--all", "--branches", "--mirror", "--prune", "--delete", "--tags",
+		"--follow-tags", "--force", "--force-with-lease", "--force-if-includes", "--dry-run",
+		"--verbose", "--quiet", "--repo", "--porcelain", "--thin", "--receive-pack", "--exec",
+		"--set-upstream", "--progress", "--signed", "--atomic", "--push-option",
+		"--recurse-submodules", "--verify", "--ipv4", "--ipv6"}
+	resetLongs  = []string{"--hard", "--soft", "--mixed", "--merge", "--keep", "--quiet", "--patch", "--recurse-submodules", "--pathspec-from-file", "--pathspec-file-nul", "--refresh"}
+	branchLongs = []string{"--delete", "--force", "--move", "--copy", "--list", "--all", "--remotes", "--verbose", "--quiet", "--create-reflog", "--set-upstream-to", "--unset-upstream", "--track", "--edit-description", "--merged", "--no-merged", "--contains", "--no-contains", "--show-current", "--sort", "--format", "--points-at", "--ignore-case", "--column", "--abbrev", "--color", "--omit-empty"}
+	cleanLongs  = []string{"--force", "--dry-run", "--quiet", "--exclude"}
+	addLongs    = []string{"--all", "--force", "--dry-run", "--verbose", "--interactive", "--patch", "--edit", "--update", "--renormalize", "--intent-to-add", "--refresh", "--ignore-errors", "--ignore-missing", "--sparse", "--chmod", "--pathspec-from-file", "--pathspec-file-nul", "--no-warn-embedded-repo"}
+)
+
+// expandLong returns every option of known that name (no `=value`) can mean:
+// the name itself on an exact match, else each option it prefixes. A name
+// matching none comes back as itself. An ambiguous prefix means all of its
+// options, the strict reading, though git would refuse it.
+func expandLong(name string, known []string) []string {
+	if slices.Contains(known, name) {
+		return []string{name}
+	}
+	var out []string
+	for _, k := range known {
+		if len(name) > 2 && strings.HasPrefix(k, name) {
+			out = append(out, k)
+		}
+	}
+	if out == nil {
+		return []string{name}
+	}
+	return out
+}
+
 // flagsOf returns the letters of every short option cluster (`-fd` is f, d),
-// and the long options, among args before a `--`.
-func flagsOf(args []string) (short map[rune]bool, long map[string]bool, positional []string) {
+// and the long options, among args before a `--`. A long option is recorded
+// under every name of known its prefix can mean.
+func flagsOf(args, known []string) (short map[rune]bool, long map[string]bool, positional []string) {
 	short, long = map[rune]bool{}, map[string]bool{}
 	rest := false
 	for _, a := range args {
@@ -154,7 +190,9 @@ func flagsOf(args []string) (short map[rune]bool, long map[string]bool, position
 		case a == "--":
 			rest = true
 		case strings.HasPrefix(a, "--"):
-			long[strings.SplitN(a, "=", 2)[0]] = true
+			for _, n := range expandLong(strings.SplitN(a, "=", 2)[0], known) {
+				long[n] = true
+			}
 		case strings.HasPrefix(a, "-") && len(a) > 1:
 			for _, r := range a[1:] {
 				short[r] = true
@@ -167,7 +205,7 @@ func flagsOf(args []string) (short map[rune]bool, long map[string]bool, position
 }
 
 func (g *guard) add(c gitCall) {
-	short, long, pos := flagsOf(c.args)
+	short, long, pos := flagsOf(c.args, addLongs)
 	if short['A'] || long["--all"] {
 		g.deny("git add -A/--all stages every file: stage explicit paths")
 		return
@@ -181,7 +219,7 @@ func (g *guard) add(c gitCall) {
 }
 
 func (g *guard) clean(c gitCall) {
-	short, long, _ := flagsOf(c.args)
+	short, long, _ := flagsOf(c.args, cleanLongs)
 	if short['n'] || long["--dry-run"] {
 		return
 	}
@@ -191,7 +229,7 @@ func (g *guard) clean(c gitCall) {
 }
 
 func (g *guard) branch(c gitCall) error {
-	short, long, pos := flagsOf(c.args)
+	short, long, pos := flagsOf(c.args, branchLongs)
 	force := short['f'] || long["--force"]
 	del := short['d'] || long["--delete"]
 	move := short['m'] || short['M'] || long["--move"]
@@ -244,7 +282,7 @@ func branchFlag(short map[rune]bool, long map[string]bool) string {
 }
 
 func (g *guard) reset(c gitCall) error {
-	_, long, _ := flagsOf(c.args)
+	_, long, _ := flagsOf(c.args, resetLongs)
 	if !long["--hard"] {
 		return nil
 	}
@@ -271,7 +309,7 @@ func (g *guard) reset(c gitCall) error {
 
 func (g *guard) push(c gitCall) error {
 	args, repo, hasRepo := pushArgs(c.args)
-	short, long, pos := flagsOf(args)
+	short, long, pos := flagsOf(args, pushLongs)
 	if long["--mirror"] {
 		g.deny("git push --mirror overwrites every remote ref")
 		return nil
@@ -622,20 +660,30 @@ func (g *guard) forceUpstream(c gitCall) error {
 func pushArgs(args []string) (out []string, repo string, hasRepo bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		switch a {
-		case "--":
+		if a == "--" {
 			return append(out, args[i:]...), repo, hasRepo
-		case "-o", "--push-option", "--receive-pack", "--exec":
-			i++
-		case "--repo":
+		}
+		name, v, hasV := strings.Cut(a, "=")
+		var opt string // the one long option a names, "" for a short one or an ambiguous prefix
+		if strings.HasPrefix(a, "--") {
+			if n := expandLong(name, pushLongs); len(n) == 1 {
+				opt = n[0]
+			}
+		} else if a == "-o" {
+			opt = "--push-option"
+		}
+		switch {
+		case opt == "--repo" && hasV:
+			repo, hasRepo = v, true
+			out = append(out, a)
+		case opt == "--repo":
 			if i+1 < len(args) {
 				repo, hasRepo = args[i+1], true
 			}
 			i++
+		case !hasV && (opt == "--push-option" || opt == "--receive-pack" || opt == "--exec"):
+			i++
 		default:
-			if v, ok := strings.CutPrefix(a, "--repo="); ok {
-				repo, hasRepo = v, true
-			}
 			out = append(out, a)
 		}
 	}
