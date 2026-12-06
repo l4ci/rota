@@ -102,13 +102,10 @@ func mergePolicy(c *Ctx) (gate.MergePolicy, error) {
 		return gate.MergePolicy{Mode: gate.MergeNone}, nil
 	}
 	mode, _ := config.Value(cfg, "ship.mergeApproval")
-	var paths []string
-	list, _ := config.Value(cfg, "ship.mergeApprovalPaths")
-	items, _ := list.([]any)
-	for _, e := range items {
-		if s, ok := e.(string); ok {
-			paths = append(paths, s)
-		}
+	list, _ := config.Value(cfg, config.ShipMergeApprovalPathsKey)
+	paths, err := config.GlobList(config.ShipMergeApprovalPathsKey, list)
+	if err != nil {
+		return gate.MergePolicy{}, Usage("%v", err)
 	}
 	p, err := gate.NewMergePolicy(fmt.Sprint(mode), paths)
 	if errors.Is(err, gate.ErrBadMergeMode) {

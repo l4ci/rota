@@ -74,6 +74,7 @@ func TestInvalid(t *testing.T) {
 		`{"round":{"roster":[]}}`:                      "empty",
 		`{"round":{"roster":"ben"}}`:                   "list",
 		`{"round":{"sharedPaths":[1]}}`:                "list of strings",
+		`{"round":{"sharedPaths":["a/{b,c}.go"]}}`:     "round.sharedPaths: glob",
 		`{"round":{"adoptPattern":"codex/{foo,bar}"}}`: `round.adoptPattern "codex/{foo,bar}": glob "codex/{foo,bar}" uses braces`,
 		`{"round":{"stallMinutes":-1}}`:                "stallMinutes",
 		`{"round":{"stallMinutes":"x"}}`:               "stallMinutes",
