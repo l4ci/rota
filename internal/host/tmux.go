@@ -216,7 +216,6 @@ func (t *tmux) sendFile(ctx context.Context, handle, file, buf string) error {
 	if waitNoDraft(&t.d, read, text) != "" {
 		return ErrDraftOnPrompt
 	}
-	before := t.pane(ctx, handle)
 	if t.tmux(ctx, "load-buffer", "-b", buf, file).ExitCode != 0 {
 		return ErrNotSubmitted
 	}
@@ -228,6 +227,9 @@ func (t *tmux) sendFile(ctx context.Context, handle, file, buf string) error {
 		return ErrNotSubmitted
 	}
 	t.tmux(ctx, "delete-buffer", "-b", buf)
+	// The paste changes the pane (a collapsed chip), so the baseline is read
+	// after it: only a change after Enter proves the brief was submitted.
+	before := t.pane(ctx, handle)
 	return confirmPickup(&t.d, Tmux, func(time.Duration) (bool, error) {
 		return t.pane(ctx, handle) != before, nil
 	}, func() {

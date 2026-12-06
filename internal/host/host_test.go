@@ -315,6 +315,64 @@ func TestTmuxSend(t *testing.T) {
 	}
 }
 
+// The paste itself changes the pane (a collapsed paste chip). Pickup must be
+// judged against the pane after the paste, so an Enter that submits nothing
+// is pressed again and finally refused.
+func TestTmuxSendEnterSwallowedAfterPaste(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "p.md")
+	os.WriteFile(file, []byte("hi"), 0o644)
+	pasted := false
+	f := &fake{handler: func(_ string, a []string) Result {
+		switch a[0] {
+		case "paste-buffer":
+			pasted = true
+		case "capture-pane":
+			if pasted {
+				return Result{Stdout: "[Pasted text #1]"}
+			}
+			return Result{Stdout: "before"}
+		}
+		return Result{}
+	}}
+	err := New("tmux", deps(f, nil, &clock{})).Send(bg, "w1", "rota:w1", file)
+	if err != ErrNotSubmitted {
+		t.Fatalf("Send = %v, want ErrNotSubmitted", err)
+	}
+	if n := f.count("tmux send-keys"); n != 4 {
+		t.Errorf("Enter pressed %d times, want 4", n)
+	}
+}
+
+// A pane that changes only once Enter lands is picked up on the first attempt.
+func TestTmuxSendPickupAfterFirstEnter(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "p.md")
+	os.WriteFile(file, []byte("hi"), 0o644)
+	pasted, entered := false, false
+	f := &fake{handler: func(_ string, a []string) Result {
+		switch a[0] {
+		case "paste-buffer":
+			pasted = true
+		case "send-keys":
+			entered = true
+		case "capture-pane":
+			switch {
+			case entered:
+				return Result{Stdout: "working"}
+			case pasted:
+				return Result{Stdout: "[Pasted text #1]"}
+			}
+			return Result{Stdout: "before"}
+		}
+		return Result{}
+	}}
+	if err := New("tmux", deps(f, nil, &clock{})).Send(bg, "w1", "rota:w1", file); err != nil {
+		t.Fatalf("Send = %v", err)
+	}
+	if n := f.count("tmux send-keys"); n != 1 {
+		t.Errorf("Enter pressed %d times, want 1", n)
+	}
+}
+
 // OpenCode's TUI drops the CRs tmux pastes in place of line breaks, which
 // flattens a brief to one line; paste-buffer -r keeps them. The pane's own
 // foreground process says which TUI is there.
