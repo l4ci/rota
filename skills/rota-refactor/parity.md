@@ -17,4 +17,6 @@ Most defects at a seam are drift: two sides implement the same rule and one side
 
 Kind: **Parity**. The test is the concrete input. A finding without one is dropped.
 
+Report every seam you reviewed, not only those with mismatches: the seam, the rules found on each side, then the mismatches (or `none`). Seams may span explorer slices: the run merges the per-slice rule lists and a parity explorer compares both sides.
+
 Fix direction: usually one rule owner both sides call, so the fix keeps every rule from the list above under `## Behaviour to keep`.
