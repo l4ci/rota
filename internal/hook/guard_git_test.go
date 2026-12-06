@@ -326,3 +326,64 @@ func TestGuardBarePushMirrorRemoteDenies(t *testing.T) {
 		}
 	}
 }
+
+// Git takes any unambiguous prefix of a long option, so each rule must too (#4829).
+func TestGuardAbbreviatedLongOptionsDeny(t *testing.T) {
+	for _, line := range []string{
+		"git push --mirr",
+		"git push --del origin topic",
+		"git push --al",
+		"git push --forc origin topic",
+		"git push --force-with origin topic",
+		"git push --prun origin",
+		"git clean --forc",
+		"git add --al",
+		"git branch --del --forc topic",
+		"git push --rep origin --mirr",
+		"git clean -n --no-dry-run -f",
+		"git clean -f --dry --no-dry",
+		"git add --no-ignore-removal",
+		"git add --no-ignore-rem",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := decide(t, line, repoGit("origin", gBranch)); got == "" {
+				t.Errorf("%q was allowed", line)
+			}
+		})
+	}
+}
+
+// An abbreviation that is also a prefix of several options means each of them.
+func TestGuardAmbiguousLongOptionDenies(t *testing.T) {
+	if got := decide(t, "git push --f origin topic", repoGit("origin", gBranch)); got == "" {
+		t.Error("ambiguous --f was allowed")
+	}
+}
+
+func TestGuardAbbreviatedLongOptionsAllowSafe(t *testing.T) {
+	for _, line := range []string{
+		"git clean --dry",
+		"git push --dry origin " + gBranch,
+		"git push --set-up origin " + gBranch,
+		"git push --repo origin " + gBranch,
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := decide(t, line, repoGit("origin", gBranch)); got != "" {
+				t.Errorf("denied %q: %s", line, got)
+			}
+		})
+	}
+}
+
+// --recurse-submodules takes its value as the next word, so `check` is not the remote (#4829).
+func TestGuardPushRecurseSubmodulesTakesValue(t *testing.T) {
+	git := repoGit("origin", gBranch, "branch."+gBranch+".remote=origin", "remote.origin.mirror=true")
+	for _, line := range []string{
+		"git push --recurse-submodules check origin",
+		"git push --rec check origin",
+	} {
+		if got := decide(t, line, git); !strings.Contains(got, "mirror") {
+			t.Errorf("%q: %q", line, got)
+		}
+	}
+}
