@@ -196,6 +196,28 @@ func TestTmuxSpawnTimesOut(t *testing.T) {
 	}
 }
 
+func TestTmuxSpawnStopsOnCancelledContext(t *testing.T) {
+	f := &fake{handler: func(_ string, a []string) Result {
+		if a[0] == "capture-pane" {
+			return Result{Stdout: "$ "}
+		}
+		return Result{}
+	}}
+	ctx, cancel := context.WithCancel(bg)
+	cancel()
+	c := &clock{}
+	_, err := New("tmux", deps(f, nil, c)).Spawn(ctx, SpawnOpts{Slot: "w1", Session: "rota", Cwd: "/wt", Launch: "claude", BootTimeout: 60})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if strings.Contains(err.Error(), "startup dialog") {
+		t.Errorf("err = %v, a cancel is not a startup dialog", err)
+	}
+	if n := strings.Count(f.log(), "capture-pane"); n > 1 {
+		t.Errorf("capture-pane ran %d times after cancel, want at most 1", n)
+	}
+}
+
 func TestTmuxSpawnWindowFailure(t *testing.T) {
 	f := &fake{handler: func(_ string, a []string) Result {
 		if a[0] == "new-window" {
