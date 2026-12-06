@@ -18,6 +18,9 @@ type gitCall struct {
 	// pushConfig is the first per-call config pair or GIT_CONFIG* variable
 	// that may redirect a bare push ("" when there is none).
 	pushConfig string
+	// mapConfig is the first per-call config pair that may map a push source
+	// to another destination ("" when there is none).
+	mapConfig string
 }
 
 func (g *guard) git(args []string, sc scope) error {
@@ -100,6 +103,9 @@ func (c *gitCall) configPair(pair string) {
 	if c.pushConfig == "" && redirectsPush(key) {
 		c.pushConfig = pair
 	}
+	if c.mapConfig == "" && mapsPush(key) {
+		c.mapConfig = pair
+	}
 }
 
 // redirectsPush reports a config key that can move the target of a push with no
@@ -116,6 +122,21 @@ func redirectsPush(key string) bool {
 		return name == "push" || name == "mirror" || name == "pushdefault"
 	case "branch":
 		return name == "remote" || name == "pushremote" || name == "merge"
+	}
+	return k == "" || strings.ContainsAny(k, "$`")
+}
+
+// mapsPush reports a config key that can map a push source to another
+// destination: push.*, a remote's push refspec, an include that can set one,
+// or a key the guard cannot read.
+func mapsPush(key string) bool {
+	k := strings.ToLower(key)
+	section, rest, _ := strings.Cut(k, ".")
+	switch section {
+	case "push", "include", "includeif":
+		return true
+	case "remote":
+		return rest[strings.LastIndex(rest, ".")+1:] == "push"
 	}
 	return k == "" || strings.ContainsAny(k, "$`")
 }
@@ -372,6 +393,13 @@ func (g *guard) push(c gitCall) error {
 			return nil
 		}
 	}
+	for _, spec := range pos {
+		if !strings.Contains(spec, ":") && !pushesHead(spec) {
+			if err := g.mappedPush(c, remote, named, spec); err != nil || g.reason != "" {
+				return err
+			}
+		}
+	}
 	if !forced && !readsHead {
 		return nil
 	}
@@ -526,25 +554,7 @@ func (g *guard) configuredPush(c gitCall, remote string, named, force bool) erro
 		}
 		return ""
 	}
-	if remote == "" && !named {
-		for _, key := range []string{"branch." + cur + ".pushremote", "remote.pushdefault", "branch." + cur + ".remote"} {
-			if remote = last(key); remote != "" {
-				break
-			}
-		}
-	}
-	// git may pick any remote the guard cannot name.
-	remotes := []string{remote}
-	if remote == "" {
-		remotes = nil
-		for key := range cfg {
-			if rest, ok := strings.CutPrefix(key, "remote."); ok && strings.Contains(rest, ".") {
-				remotes = append(remotes, rest[:strings.LastIndex(rest, ".")])
-			}
-		}
-		slices.Sort(remotes)
-		remotes = slices.Compact(remotes)
-	}
+	remotes := pushRemotes(cfg, cur, remote, named)
 	var specs []struct{ key, ref string }
 	for _, r := range remotes {
 		// A key with no value is true to git and arrives as "", so only an
@@ -617,6 +627,88 @@ func (g *guard) configuredPush(c gitCall, remote string, named, force bool) erro
 		case forced && dst != own:
 			g.deny("%s force-pushes %s: a worker may force only its own branch (%s)", setting, dst, own)
 			return nil
+		}
+	}
+	return nil
+}
+
+// pushRemotes lists the remotes a push may go to. remote is the one the line
+// names, "" when it names none or not a literal: the branch's push remote then
+// decides, and when none is set git may pick any remote the guard cannot name.
+func pushRemotes(cfg map[string][]string, cur, remote string, named bool) []string {
+	last := func(key string) string {
+		if v := cfg[key]; len(v) > 0 {
+			return v[len(v)-1]
+		}
+		return ""
+	}
+	if remote == "" && !named {
+		for _, key := range []string{"branch." + cur + ".pushremote", "remote.pushdefault", "branch." + cur + ".remote"} {
+			if remote = last(key); remote != "" {
+				break
+			}
+		}
+	}
+	if remote != "" {
+		return []string{remote}
+	}
+	var remotes []string
+	for key := range cfg {
+		if rest, ok := strings.CutPrefix(key, "remote."); ok && strings.Contains(rest, ".") {
+			remotes = append(remotes, rest[:strings.LastIndex(rest, ".")])
+		}
+	}
+	slices.Sort(remotes)
+	return slices.Compact(remotes)
+}
+
+// mappedPush judges a refspec that names no destination: git then looks the
+// source up in remote.<name>.push and pushes to the destination found there.
+// A per-call config pair may add such a mapping the guard cannot read.
+func (g *guard) mappedPush(c gitCall, remote string, named bool, spec string) error {
+	if c.mapConfig != "" {
+		g.deny("git push %s under per-call config %s: it can redirect the push; name the destination", spec, c.mapConfig)
+		return nil
+	}
+	if c.dir == "" {
+		return nil // no repository to read: judged by name only, as before
+	}
+	cfg, err := g.env.Config(c.dir)
+	if err != nil {
+		return guardErr("could not read the push config for a push of " + spec)
+	}
+	src := strings.TrimPrefix(strings.TrimPrefix(spec, "+"), "refs/heads/")
+	if named && (remote == "" || strings.ContainsAny(remote, "$`")) {
+		remote = ""
+	}
+	cur := ""
+	if remote == "" && !named {
+		if cur, err = g.current(c, "a push of "+spec); err != nil {
+			return err
+		}
+	}
+	for _, r := range pushRemotes(cfg, cur, remote, named) {
+		key := "remote." + r + ".push"
+		for _, ref := range cfg[key] {
+			from, to, ok := strings.Cut(strings.TrimPrefix(ref, "+"), ":")
+			if !ok || strings.HasPrefix(from, "^") {
+				continue
+			}
+			from = strings.TrimPrefix(from, "refs/heads/")
+			to = strings.TrimPrefix(strings.TrimPrefix(to, "refs/heads/"), "heads/")
+			if star := strings.Index(from, "*"); star >= 0 {
+				pre, post := from[:star], from[star+1:]
+				if !strings.HasPrefix(src, pre) || !strings.HasSuffix(src, post) || len(src) < len(pre)+len(post) {
+					continue
+				}
+				to = strings.Replace(to, "*", src[len(pre):len(src)-len(post)], 1)
+			} else if from != src {
+				continue
+			}
+			if g.isBase(to) {
+				g.deny("%s=%s sends git push %s to %s, a base branch: workers never land code there; name the destination", key, ref, spec, to)
+				return nil
+			}
 		}
 	}
 	return nil
