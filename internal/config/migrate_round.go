@@ -167,7 +167,7 @@ func migrateRoundPlan(files []*migrationFile, m *RoundMigration) error {
 }
 
 // readMigrateTarget reads one project layer for the migration with the strict
-// read: nil for a missing or blank file (or path ""); an OS read error wrapped,
+// read: nil for a missing file (or path ""), an empty object for a blank one; an OS read error wrapped,
 // naming the file; ErrCorrupt naming the file for anything else the strict read
 // refuses (invalid UTF-8, invalid JSON, JSON that is not an object).
 func readMigrateTarget(path, name string) (*jsonx.Object, error) {
@@ -175,7 +175,7 @@ func readMigrateTarget(path, name string) (*jsonx.Object, error) {
 		return nil, nil
 	}
 	absent := jsonx.NewObject()
-	doc, err := fsio.ReadJSONStrictBlank(path, absent)
+	doc, err := fsio.ReadJSONStrictBlankAs(path, absent, jsonx.NewObject())
 	if err != nil {
 		var pe *fs.PathError
 		if errors.As(err, &pe) {

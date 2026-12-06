@@ -261,3 +261,19 @@ func TestLegacyRoundKeysBothLayers(t *testing.T) {
 		t.Errorf("LegacyRoundKeys = %v", got)
 	}
 }
+
+// A blank layer reads as {}, a missing one as nil: planners skip nil, and a
+// blank config.json still gets its stamp raised (#4908).
+func TestReadMigrateTargetBlankIsEmptyObjectMissingIsNil(t *testing.T) {
+	dir := t.TempDir()
+	blank := filepath.Join(dir, "blank.json")
+	if err := os.WriteFile(blank, []byte(" \n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if obj, err := readMigrateTarget(blank, "blank.json"); err != nil || obj == nil || len(obj.Keys()) != 0 {
+		t.Errorf("blank: obj = %v, err = %v, want an empty object", obj, err)
+	}
+	if obj, err := readMigrateTarget(filepath.Join(dir, "missing.json"), "missing.json"); err != nil || obj != nil {
+		t.Errorf("missing: obj = %v, err = %v, want nil", obj, err)
+	}
+}

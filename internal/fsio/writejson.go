@@ -79,6 +79,12 @@ func ReadJSONStrictBlank(path string, def any) (any, error) {
 	return readStrict(path, def, true)
 }
 
+// ReadJSONStrictBlankAs is ReadJSONStrictBlank with one value for a missing
+// file and another for a blank one, in a single read.
+func ReadJSONStrictBlankAs(path string, missing, blank any) (any, error) {
+	return readStrictAs(path, missing, blank, true)
+}
+
 func updateStrict(path string, def any, blank bool, mutate func(any) (any, error)) error {
 	return Locked(path, LockTimeout, func() error {
 		cur, err := readStrict(path, def, blank)
@@ -96,14 +102,19 @@ func updateStrict(path string, def any, blank bool, mutate func(any) (any, error
 // readStrict decodes path: def when it is missing (or blank, when blank says
 // so), ErrUnreadable when it cannot be read, is not valid UTF-8 or does not parse.
 func readStrict(path string, def any, blank bool) (any, error) {
+	return readStrictAs(path, def, def, blank)
+}
+
+// readStrictAs is readStrict with a separate value for a blank file.
+func readStrictAs(path string, missing, blankDef any, blank bool) (any, error) {
 	raw, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return def, nil
+		return missing, nil
 	case err != nil:
 		return nil, fmt.Errorf("%w: %s: %w", ErrUnreadable, path, err)
 	case blank && len(bytes.TrimSpace(raw)) == 0:
-		return def, nil
+		return blankDef, nil
 	}
 	if !utf8.Valid(raw) {
 		return nil, fmt.Errorf("%w: %s is not valid UTF-8; fix or remove it, rota will not overwrite it", ErrUnreadable, path)
