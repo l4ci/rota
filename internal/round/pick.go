@@ -191,9 +191,6 @@ func (e Env) Pick(ctx context.Context, root string, be Board, o PickOpts) (res P
 			}
 		}
 	}
-	if err := worker.SetBestOfPick(root, id, fmt.Sprintf("#%d", want)); err != nil {
-		return res, wrap(err)
-	}
 	store, err := e.Worker.BounceStore(root)
 	if err != nil {
 		return res, wrap(err)
@@ -201,8 +198,6 @@ func (e Env) Pick(ctx context.Context, root string, be Board, o PickOpts) (res P
 	if err := store.Clear(o.ID); err != nil {
 		return res, wrap(err)
 	}
-	e.Worker.Ledger().Note(root, ledger.Entry{Kind: ledger.KindPick, Issue: id, Slot: res.Winner.Slot, PR: fmt.Sprintf("#%d", want),
-		Detail: ledger.PickDetail(lv.Slot)})
 	note := fmt.Sprintf("Best-of pick: #%d (%s)", want, res.Winner.Slot)
 	if loser >= 0 {
 		note += fmt.Sprintf(" over %s (%s)", strutil.FirstNonEmpty(lv.PR, "the other attempt"), lv.Slot)
@@ -215,6 +210,13 @@ func (e Env) Pick(ctx context.Context, root string, be Board, o PickOpts) (res P
 	if _, err := be.AddComment(id, "feedback", note); err != nil {
 		return res, wrap(err)
 	}
+	// The pick is recorded last: it is what makes a repeat a no-op, so a step
+	// that failed above is finished by running the same command again.
+	if err := worker.SetBestOfPick(root, id, fmt.Sprintf("#%d", want)); err != nil {
+		return res, wrap(err)
+	}
+	e.Worker.Ledger().Note(root, ledger.Entry{Kind: ledger.KindPick, Issue: id, Slot: res.Winner.Slot, PR: fmt.Sprintf("#%d", want),
+		Detail: ledger.PickDetail(lv.Slot)})
 	res.Changed = true
 	if _, err := e.PostPointer(ctx, be, id, "pick", res.Winner.PR); err != nil {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("pointer comment on %s not posted: %v", tracker.RefOf(id), err))

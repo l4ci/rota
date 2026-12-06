@@ -247,6 +247,36 @@ func TestPickRepeatIsANoOpAndAnotherPRIsRefused(t *testing.T) {
 	wantBlocked(t, err, blockedby.AlreadyPicked)
 }
 
+// A pick whose comment step failed is not done: the same command finishes it
+// (comment posted, bounce count cleared), and a finished pick posts nothing.
+func TestPickRetryFinishesAfterTheCommentStepFailed(t *testing.T) {
+	f := newPickFx(t)
+	f.bothHavePRs(t)
+	if _, err := recordBounceVia(worker.Env{Config: diskConfig}, f.root, "12", "", "abc"); err != nil {
+		t.Fatal(err)
+	}
+	f.be.commentErr = errors.New("network down")
+	if _, err := f.pick("#7", "first"); err == nil {
+		t.Fatal("the failed comment must surface")
+	}
+	f.be.commentErr = nil
+	res, err := f.pick("#7", "first")
+	if err != nil || !res.Changed {
+		t.Fatalf("%+v %v", res, err)
+	}
+	got := f.be.comments["12"]
+	if len(got) == 0 || !strings.Contains(strings.Join(got, "\n"), "Best-of pick: #7") {
+		t.Errorf("retry must post the pick comment: %v", got)
+	}
+	if n := worker.LoadRegistryTolerant(f.root).Bounces("12"); n != 0 {
+		t.Errorf("retry must clear the bounce count: %d", n)
+	}
+	n := len(f.be.comments["12"])
+	if res, err := f.pick("#7", "again"); err != nil || res.Changed || len(f.be.comments["12"]) != n {
+		t.Fatalf("a finished pick must post nothing: %+v %v", res, err)
+	}
+}
+
 // An adopted loser's checkout is not rota's to park: the pick closes its PR,
 // warns, and leaves the slot for `rota worker pool reap`.
 func TestPickLeavesAnExternalLoserSlotAndWarns(t *testing.T) {
