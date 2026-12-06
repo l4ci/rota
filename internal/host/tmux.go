@@ -82,9 +82,13 @@ var tmuxKeys = map[string]string{"enter": "Enter", "up": "Up", "down": "Down"}
 // text silently, which is the failure this exists to prevent. A startup
 // dialog is answered under the bootDialogs policy; a new one past
 // maxBootDialogs, or one still shown at the timeout, is a *DialogError.
+// A cancelled ctx ends the wait with ctx.Err().
 func (t *tmux) waitReady(ctx context.Context, window string, timeout int) (bool, error) {
 	var dialogs bootDialogs
 	for waited := 0; waited < timeout; waited += 2 {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
 		p := t.pane(ctx, window)
 		if looksBooted(p) {
 			return true, nil
@@ -177,6 +181,9 @@ func (t *tmux) Spawn(ctx context.Context, o SpawnOpts) (string, error) {
 	}
 	ready, derr := t.waitReady(ctx, handle, o.BootTimeout)
 	if derr != nil {
+		if ctx.Err() != nil {
+			return handle, derr
+		}
 		return handle, fmt.Errorf("slot '%s' is stuck on a startup dialog: %w", o.Slot, derr)
 	}
 	if !ready {
