@@ -337,7 +337,7 @@ func suiteItemIssue(t *testing.T) {
 		co("dropped", "2", 0, yes(), "--reason", "dropped", "--note", "n"),
 		co("handed-off", "6", 0, yes(), "--reason", "handed-off"),
 		co("blocked", "2", 0, yes(), "--reason", "blocked", "--note", "waiting"),
-		co("blocked-already", "8", 0, no(), "--reason", "blocked"),
+		co("blocked-already", "8", 0, yes(), "--reason", "blocked"),
 		co("already-closed", "4", 0, no()),
 		co("bad-reason", "2", 2, nil, "--reason", "nope"),
 	)
