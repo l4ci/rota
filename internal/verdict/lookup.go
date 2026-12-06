@@ -38,10 +38,11 @@ func ParseReport(text string) (Record, bool) {
 	if err != nil || body.Verdict == "" || !accepted {
 		return Record{}, false
 	}
-	if !strings.HasPrefix(text, reportHeader(kind, body.Verdict, sha)) {
+	header := reportHeader(kind, body.Verdict, sha)
+	if !strings.HasPrefix(text, header) {
 		return Record{}, false
 	}
-	return Record{Kind: kind, Verdict: body.Verdict, Sha: sha, Summary: body.Summary, Findings: body.Findings, Items: body.Items, Declined: body.Declined}, true
+	return Record{Kind: kind, Verdict: body.Verdict, Sha: sha, Harness: reportHarness(text, header), Summary: body.Summary, Findings: body.Findings, Items: body.Items, Declined: body.Declined}, true
 }
 
 // ReportSource is the forge surface RecoverPR needs to recover a verdict: the PR
@@ -69,7 +70,15 @@ func RecoverPR(ctx context.Context, root, key, head string, pr int, source Repor
 	if err != nil {
 		return err
 	}
+	// Cross reports from different harnesses coexist, as latestPerHarness reads
+	// them, so candidates key on the harness for that kind.
 	candidates := map[string]Record{}
+	candidateKey := func(r Record) string {
+		if r.Kind == ReviewCross {
+			return r.Kind + "\x00" + r.Harness
+		}
+		return r.Kind
+	}
 	trusted := map[string]bool{}
 	var self string
 	// Notes come from a PR forge (GitHub, GitLab), where Author is the login.
@@ -108,7 +117,7 @@ func RecoverPR(ctx context.Context, root, key, head string, pr int, source Repor
 		}
 		r.FromReport = true
 		r.RecordedAt = stamp.Format(note.CreatedAt)
-		candidates[r.Kind] = r // notes are oldest first; the newest valid report wins
+		candidates[candidateKey(r)] = r // notes are oldest first; the newest valid report wins
 	}
 	if len(candidates) == 0 {
 		return nil
@@ -125,20 +134,27 @@ func RecoverPR(ctx context.Context, root, key, head string, pr int, source Repor
 		for i := len(list) - 1; i >= 0; i-- {
 			r := list[i]
 			if r.FromReport && AtHead(r, head) {
-				if _, ok := candidates[r.Kind]; !ok {
-					candidates[r.Kind] = r
+				if _, ok := candidates[candidateKey(r)]; !ok {
+					candidates[candidateKey(r)] = r
 				}
 			}
 		}
 		list = slices.DeleteFunc(list, func(r Record) bool { return r.FromReport && AtHead(r, head) })
 		// Stable kind order keeps spec before quality for the effective verdict.
 		for _, kind := range BranchKinds {
-			r, ok := candidates[kind]
-			if !ok {
-				continue
+			var ofKind []Record
+			for _, r := range candidates {
+				if r.Kind == kind {
+					ofKind = append(ofKind, r)
+				}
 			}
-			r = combine(list, r)
-			list = appendCapped(list, r)
+			// Oldest first, so the newest of a kind ends up last.
+			slices.SortFunc(ofKind, func(a, b Record) int {
+				return strings.Compare(a.RecordedAt+"\x00"+a.Harness, b.RecordedAt+"\x00"+b.Harness)
+			})
+			for _, r := range ofKind {
+				list = appendCapped(list, combine(list, r))
+			}
 		}
 		s.Branches[key] = list
 	})

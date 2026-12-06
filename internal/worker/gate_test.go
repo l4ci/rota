@@ -1766,9 +1766,11 @@ func TestGateRequiresCrossReview(t *testing.T) {
 		name, cfg, kind, labels string
 		cross                   string // harness of a review-cross record at head, "" none
 		stale                   bool   // the review-cross record is on an older commit
+		noHarness               bool   // the review-cross record at head names no harness (older report format)
 		refused                 string // what the refusal names; "" passes
 		note                    string
 	}{
+		{name: "a cross verdict naming no harness is refused and says why", cfg: on, kind: "claude", labels: "size:Major", noHarness: true, refused: "names no harness"},
 		{name: "major without a cross verdict is refused", cfg: on, kind: "claude", labels: "size:Major", refused: "review-cross verdict from codex", note: "REVIEW-CROSS w1 — codex"},
 		{name: "risk:high without a cross verdict is refused", cfg: on, kind: "claude", labels: "risk:high", refused: "review-cross verdict from codex"},
 		{name: "major with a codex verdict passes", cfg: on, kind: "claude", labels: "size:Major", cross: "codex"},
@@ -1789,7 +1791,7 @@ func TestGateRequiresCrossReview(t *testing.T) {
 			w.setPRBody("Closes #5\n")
 			w.forge("issueLabels", "in-progress,"+c.labels)
 			w.record("w1", "", spec, quality)
-			if c.cross != "" {
+			if c.cross != "" || c.noHarness {
 				sha := ""
 				if c.stale {
 					sha = gittest.Run(t, w.worker, "rev-parse", "HEAD~1")

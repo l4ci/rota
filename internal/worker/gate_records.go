@@ -375,6 +375,11 @@ func (runner gateRun) stepReviewDepth(result landing.GateResult, target GateTarg
 	crossMissing := ""
 	if cov.Cross {
 		crossMissing = fmt.Sprintf("%s verdict from %s (%s)", verdict.ReviewCross, res.Cross, res.CrossWhy)
+		// A report posted before it carried its harness recovers without one.
+		// Name that cause: the reviewer must re-record it with --harness.
+		if r, ok := verdict.CrossAtBy(list, head, func(h string) bool { return h == "" }); ok && r.Harness == "" {
+			crossMissing += "; a review-cross report at head names no harness (older report format), so it covers no harness: re-record it with `rota verdict add --kind review-cross --harness <name>`"
+		}
 	}
 	// Each triggered lens needs its own record at head (depth none triggers none).
 	var lensMissing []string
