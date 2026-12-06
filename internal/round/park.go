@@ -22,6 +22,19 @@ import (
 // when it is not a valid remote name.
 func (e Env) remote(root string) (string, error) { return config.GitRemote(e.Worker.Config(root)) }
 
+// remoteName is remote for the read-only ref lookups, which never refuse: an
+// invalid git.remote reads as origin there, and the verbs that fetch or push
+// (assign, park, retarget) surface the refusal.
+func (e Env) remoteName(root string) string {
+	if e.Worker == nil {
+		return "origin"
+	}
+	if r, err := e.remote(root); err == nil {
+		return r
+	}
+	return "origin"
+}
+
 // Parked is what Park did to a slot's worktree.
 type Parked struct {
 	Branch   string // the work branch the slot was on (or recorded)
@@ -177,6 +190,7 @@ func (e Env) Park(ctx context.Context, root, name, verb string) (Parked, error) 
 // StallInput is one slot as Stalled judges it.
 type StallInput struct {
 	Worktree, Base string
+	Remote         string // the git remote whose <remote>/<Base> work is measured against; "" reads origin
 	Holds          bool   // the slot holds an issue
 	Alive          bool   // its host agent is alive
 	Escalated      bool   // an open escalation waits on it
@@ -210,7 +224,7 @@ func (e Env) Stalled(ctx context.Context, in StallInput, now time.Time) Stall {
 		}
 	}
 	if in.Worktree != "" {
-		ref := git.RemoteBase(ctx, e.Git, in.Worktree, in.Base)
+		ref := git.RemoteBase(ctx, e.Git, in.Worktree, strutil.FirstNonEmpty(in.Remote, "origin"), in.Base)
 		if ref != "" {
 			if n, _, code := e.gitOut(ctx, in.Worktree, "rev-list", "--count", ref+"..HEAD"); code == 0 && n != "0" && n != "" {
 				if ts, _, code := e.gitOut(ctx, in.Worktree, "log", "-1", "--format=%ct", "HEAD"); code == 0 {

@@ -26,6 +26,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/worker"
 	"os"
 	"path/filepath"
@@ -98,6 +99,7 @@ type Input struct {
 	PrunableOnly bool
 	Root         string // project root
 	Base         string // the branch work merges into
+	Remote       string // git.remote: the remote whose <Remote>/<Base> counts as merged; "" reads origin
 	Git          git.Runner
 	// Report is the round's status (internal/round), the source of the live
 	// set: its rows say which checkouts have a slot or a matched agent, and
@@ -424,7 +426,7 @@ func (s *state) git(ctx context.Context, dir string, args ...string) (string, in
 // and, when it exists, origin/base. Either keeps the commits.
 func (s *state) refs(ctx context.Context) []string {
 	refs := []string{s.in.Base}
-	if ref, ok := git.RemoteRef(ctx, s.in.Git, s.root, s.in.Base); ok {
+	if ref, ok := git.RemoteRef(ctx, s.in.Git, s.root, strutil.FirstNonEmpty(s.in.Remote, "origin"), s.in.Base); ok {
 		refs = append(refs, ref)
 	}
 	return refs

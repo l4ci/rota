@@ -50,7 +50,7 @@ func (e Env) sectionsOn(ctx context.Context, root, dir, ref string) (max int, fo
 // 0 when the issue asks for none, the project sets no smoke sections directory
 // (test.smokeSectionsDir, passed as dir) or that directory is absent everywhere. Free
 // means above every number on the base, on every open PR branch and in-flight
-// slot branch (as the local checkout last saw them, `origin/` first), and
+// slot branch (as the local checkout last saw them, `<remote>/` first), and
 // above every number another slot has reserved but not yet pushed. The slot being
 // assigned (agent) keeps its number when it already holds id, so a resumed
 // assign is stable; the other attempt of a best-of:2 issue takes a new one.
@@ -59,7 +59,8 @@ func (e Env) reserveSmokeSection(ctx context.Context, root string, be Board, reg
 	if !MentionsSmokeSection(text, dir) {
 		return 0
 	}
-	refs := []string{e.Base, "origin/" + e.Base}
+	remote := e.remoteName(root)
+	refs := []string{e.Base, remote + "/" + e.Base}
 	for _, name := range roster {
 		s := reg.Slot(name)
 		if s == nil {
@@ -69,13 +70,13 @@ func (e Env) reserveSmokeSection(ctx context.Context, root string, be Board, reg
 			return s.SmokeSection()
 		}
 		if b := s.Branch(); b != "" && !worker.IsPark(b) {
-			refs = append(refs, b, "origin/"+b)
+			refs = append(refs, b, remote+"/"+b)
 		}
 	}
 	if e.Forge != nil {
 		if prs, err := e.Forge.OpenPRs(ctx); err == nil {
 			for _, pr := range prs {
-				refs = append(refs, pr.Branch, "origin/"+pr.Branch)
+				refs = append(refs, pr.Branch, remote+"/"+pr.Branch)
 			}
 		}
 	}

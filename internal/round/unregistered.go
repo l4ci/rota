@@ -26,19 +26,20 @@ func (e Env) findUnregisteredBranches(ctx context.Context, root string, rep *Rep
 		held[s.Branch()] = true
 	}
 	support := e.supportPrefix()
+	remote := e.remoteName(root)
 	if support != "" {
 		e.findSupportBranches(ctx, rep, held, support)
 	}
 	if e.Round.AdoptPattern == "" {
 		return
 	}
-	res, err := e.Git(ctx, root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
+	res, err := e.Git(ctx, root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/"+remote)
 	if err != nil || res.ExitCode != 0 {
 		return
 	}
 	seen := map[string]bool{}
 	for _, ref := range strings.Fields(res.Stdout) {
-		name := strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/origin/")
+		name := strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/"+remote+"/")
 		if name == "HEAD" || seen[name] || held[name] || name == e.Base || worker.IsPark(name) {
 			continue
 		}
@@ -127,17 +128,21 @@ func (e Env) adoptBranch(ctx context.Context, root string, f Finding) error {
 	if e.Board == nil {
 		return fmt.Errorf("no backlog to check %s against", f.branch)
 	}
+	remote, err := e.remote(root)
+	if err != nil {
+		return err
+	}
 	if r, _ := e.Git(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+f.branch); r.ExitCode != 0 {
 		if f.support {
-			if r, err := e.Git(ctx, root, "fetch", "-q", "origin", "+refs/heads/"+f.branch+":refs/remotes/origin/"+f.branch); err != nil || r.ExitCode != 0 {
-				return fmt.Errorf("could not fetch %s from origin", f.branch)
+			if r, err := e.Git(ctx, root, "fetch", "-q", remote, "+refs/heads/"+f.branch+":refs/remotes/"+remote+"/"+f.branch); err != nil || r.ExitCode != 0 {
+				return fmt.Errorf("could not fetch %s from %s", f.branch, remote)
 			}
 		}
-		if r, err := e.Git(ctx, root, "branch", "--track", f.branch, "origin/"+f.branch); err != nil || r.ExitCode != 0 {
-			return fmt.Errorf("could not create local branch %s from origin", f.branch)
+		if r, err := e.Git(ctx, root, "branch", "--track", f.branch, remote+"/"+f.branch); err != nil || r.ExitCode != 0 {
+			return fmt.Errorf("could not create local branch %s from %s", f.branch, remote)
 		}
 	}
-	_, err := e.Adopt(ctx, root, e.Board, AdoptOpts{Ref: f.branch, Issue: f.Issue, PR: f.pr, Shared: e.Round.SharedPaths})
+	_, err = e.Adopt(ctx, root, e.Board, AdoptOpts{Ref: f.branch, Issue: f.Issue, PR: f.pr, Shared: e.Round.SharedPaths})
 	return err
 }
 

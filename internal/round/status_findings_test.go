@@ -165,7 +165,7 @@ func TestStalledFindingsOwnInputs(t *testing.T) {
 			})
 			e := Env{Worker: wk(worker.Env{Config: worker.NoConfig, Now: func() time.Time { return now }})}
 			e.Round.StallMinutes = 30
-			got := e.stalledFindings(bg, []*Row{r}, map[string]*view{"kit": {}}, map[string]*worker.Slot{"kit": s}, true, map[string]bool{"kit": tc.alive}, map[string]bool{"kit": tc.escalated})
+			got := e.stalledFindings(bg, "", []*Row{r}, map[string]*view{"kit": {}}, map[string]*worker.Slot{"kit": s}, true, map[string]bool{"kit": tc.alive}, map[string]bool{"kit": tc.escalated})
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("findings = %+v, want %+v", got, tc.want)
 			}

@@ -366,10 +366,10 @@ func (e Env) ownsMergedPR(ctx context.Context, root, sha, base, branch string) b
 	if onBranch, err := e.isAncestor(ctx, root, sha, branch); err != nil || !onBranch {
 		return false
 	}
-	// Status never fetches, so origin/<base> can run ahead of local <base>: the
+	// Status never fetches, so <remote>/<base> can run ahead of local <base>: the
 	// head counts as in base when either holds it.
 	checked := false
-	for _, ref := range []string{base, "origin/" + base} {
+	for _, ref := range []string{base, e.remoteName(root) + "/" + base} {
 		if ok, _ := e.Git(ctx, root, "rev-parse", "--verify", "-q", ref); ok.ExitCode != 0 {
 			continue
 		}
@@ -551,7 +551,7 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 			waiting[x.Slot] = true
 		}
 	}
-	rep.Findings = append(rep.Findings, e.stalledFindings(ctx, rows, rep.views, slotObj, hostOK, alive, waiting)...)
+	rep.Findings = append(rep.Findings, e.stalledFindings(ctx, root, rows, rep.views, slotObj, hostOK, alive, waiting)...)
 
 	rep.Findings = append(rep.Findings, itemTimeoutFindings(rows, e.Round.ItemTimeoutMinutes, reg.ItemStart, e.Worker.Now)...)
 
@@ -873,13 +873,13 @@ func (e Env) worktrees(ctx context.Context, root string) ([]worktree, error) {
 	return wts, nil
 }
 
-// ahead counts commits on branch that the base lacks, against origin/<base>
+// ahead counts commits on branch that the base lacks, against <remote>/<base>
 // when that exists. 0 when git cannot tell.
 func (e Env) ahead(ctx context.Context, root, base, branch string) int {
 	if base == "" {
 		return 0
 	}
-	res, err := e.Git(ctx, root, "rev-list", "--count", git.RemoteBase(ctx, e.Git, root, base)+".."+branch)
+	res, err := e.Git(ctx, root, "rev-list", "--count", git.RemoteBase(ctx, e.Git, root, e.remoteName(root), base)+".."+branch)
 	out, code := res.Stdout, res.ExitCode
 	if err != nil || code != 0 {
 		return 0

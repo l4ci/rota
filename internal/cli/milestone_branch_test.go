@@ -200,3 +200,23 @@ func TestMilestonePlannedRerunAfterFailedDelete(t *testing.T) {
 		t.Error("milestone/M01 still on origin after rerun")
 	}
 }
+
+// git.remote=upstream with no origin: the branch is cut on, and shipped
+// deletes it from, upstream (#4867).
+func TestMilestoneBranchUsesConfiguredRemote(t *testing.T) {
+	dir, origin := branchRepo(t)
+	gittest.Run(t, dir, "remote", "rename", "origin", "upstream")
+	rotaIn(t, dir, "config", "set", "git.remote", "upstream")
+	if code, out, errOut := rotaIn(t, dir, "milestone", "status", "M01", "--to", "active"); code != 0 {
+		t.Fatalf("activate: %d %s %s", code, out, errOut)
+	}
+	if !remoteHas(t, origin, "milestone/M01") {
+		t.Fatal("milestone/M01 not on upstream")
+	}
+	if code, out, errOut := rotaIn(t, dir, "milestone", "status", "M01", "--to", "shipped", "--force"); code != 0 {
+		t.Fatalf("ship: %d %s %s", code, out, errOut)
+	}
+	if remoteHas(t, origin, "milestone/M01") {
+		t.Fatal("milestone/M01 still on upstream")
+	}
+}

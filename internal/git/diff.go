@@ -51,13 +51,13 @@ func (e *ExitError) Error() string {
 	return fmt.Sprintf("git %s exited %d", e.Args, e.ExitCode)
 }
 
-// RemoteRef returns origin/<base> and true when that remote-tracking branch
+// RemoteRef returns <remote>/<base> and true when that remote-tracking branch
 // resolves in dir. A failure to run git counts as absent.
-func RemoteRef(ctx context.Context, run Runner, dir, base string) (string, bool) {
+func RemoteRef(ctx context.Context, run Runner, dir, remote, base string) (string, bool) {
 	if base == "" {
 		return "", false
 	}
-	ref := "origin/" + base
+	ref := remote + "/" + base
 	res, err := run(ctx, dir, "rev-parse", "--verify", "-q", ref)
 	if err != nil || res.ExitCode != 0 {
 		return "", false
@@ -65,11 +65,11 @@ func RemoteRef(ctx context.Context, run Runner, dir, base string) (string, bool)
 	return ref, true
 }
 
-// RemoteBase is the ref to measure work against: origin/<base> when it exists,
+// RemoteBase is the ref to measure work against: <remote>/<base> when it exists,
 // else base itself. A strictly-ahead variant lives with {files} in
 // internal/cli/testrun.go, which must not pull upstream commits into a list.
-func RemoteBase(ctx context.Context, run Runner, dir, base string) string {
-	if ref, ok := RemoteRef(ctx, run, dir, base); ok {
+func RemoteBase(ctx context.Context, run Runner, dir, remote, base string) string {
+	if ref, ok := RemoteRef(ctx, run, dir, remote, base); ok {
 		return ref
 	}
 	return base

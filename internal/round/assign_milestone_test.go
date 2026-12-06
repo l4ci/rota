@@ -282,3 +282,22 @@ func TestAssignAcceptsASlotCarryingTheActivationCommit(t *testing.T) {
 		t.Errorf("the branch must be cut from the milestone branch: %v", err)
 	}
 }
+
+// With git.remote=upstream and no origin, the milestone branch is looked up,
+// cut from and tracked on upstream (#4867).
+func TestAssignRoutesAMilestoneIssueOnANonOriginRemote(t *testing.T) {
+	f, _ := milestoneFixture(t)
+	gittest.Run(t, f.root, "remote", "rename", "origin", "upstream")
+	writeFile(t, filepath.Join(f.root, ".rota", "config.local.json"), `{"git":{"remote":"upstream"}}`)
+	res, err := f.assign("12", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := worker.LoadRegistryTolerant(f.root).Slot(res.Agent)
+	if s.Base() != "milestone/M01" {
+		t.Errorf("slot base = %q, want milestone/M01", s.Base())
+	}
+	if _, err := os.Stat(filepath.Join(f.root, ".worktrees", res.Agent, "milestone-only")); err != nil {
+		t.Errorf("the branch must be cut from upstream/milestone/M01: %v", err)
+	}
+}
