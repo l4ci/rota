@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -54,5 +55,20 @@ func TestChangeValidate(t *testing.T) {
 func TestDoorOneWay(t *testing.T) {
 	if !DoorOneWay("x\n  Door: one-way. Blast radius: y") || DoorOneWay("Door: two-way") || DoorOneWay("") {
 		t.Fatal("DoorOneWay does not match the review-depth Door line")
+	}
+}
+
+func TestValidateRefusesBadGlobsInApprovalAndSharedPaths(t *testing.T) {
+	for _, key := range []string{"ship.mergeApprovalPaths", RoundSharedPathsKey} {
+		for _, bad := range []string{
+			`["internal/gate/{gate,land}.go"]`, `["/abs"]`, `["a**b/x"]`, `[1]`,
+		} {
+			if err := Validate(key, bad); !errors.Is(err, ErrBadValue) {
+				t.Errorf("%s %s: err = %v, want ErrBadValue", key, bad, err)
+			}
+		}
+		if err := Validate(key, `["internal/gate/*.go","docs/"]`); err != nil {
+			t.Errorf("%s valid: %v", key, err)
+		}
 	}
 }

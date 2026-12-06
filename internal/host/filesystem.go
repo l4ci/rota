@@ -21,6 +21,9 @@ type FileSystem interface {
 	Glob(dir, pattern string) []string
 	Locked(string, time.Duration, func() error) error
 	WriteFileAtomic(string, []byte) error
+	// WriteFileAtomicMode publishes like WriteFileAtomic, with the exact mode
+	// (not masked by the umask) for state that must stay private.
+	WriteFileAtomicMode(string, []byte, os.FileMode) error
 }
 
 // OSFileSystem uses the operating system and fsio's process-safe persistence.
@@ -49,3 +52,6 @@ func (OSFileSystem) Locked(p string, wait time.Duration, fn func() error) error 
 	return fsio.Locked(p, wait, fn)
 }
 func (OSFileSystem) WriteFileAtomic(p string, b []byte) error { return fsio.WriteFileAtomic(p, b) }
+func (OSFileSystem) WriteFileAtomicMode(p string, b []byte, mode os.FileMode) error {
+	return fsio.WriteFileAtomicMode(p, b, mode)
+}

@@ -62,6 +62,9 @@ func (f redirectedFS) Locked(p string, wait time.Duration, fn func() error) erro
 func (f redirectedFS) WriteFileAtomic(p string, b []byte) error {
 	return f.OSFileSystem.WriteFileAtomic(f.path(p), b)
 }
+func (f redirectedFS) WriteFileAtomicMode(p string, b []byte, mode os.FileMode) error {
+	return f.OSFileSystem.WriteFileAtomicMode(f.path(p), b, mode)
+}
 
 func TestOrcaLifecycleWithInjectedFileSystem(t *testing.T) {
 	for _, metadata := range []string{"directory", "relative gitdir", "absolute gitdir"} {

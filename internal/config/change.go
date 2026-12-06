@@ -17,6 +17,8 @@ const (
 	ChangeRiskyPathsKey = "change.riskyPaths"
 	ChangeSmallBelowKey = "change.smallBelow"
 	ChangeSmallPathsKey = "change.smallPaths"
+	// ShipMergeApprovalPathsKey is ship.mergeApprovalPaths, a glob list like the change.* keys.
+	ShipMergeApprovalPathsKey = "ship.mergeApprovalPaths"
 )
 
 // ChangePolicyOf reads the change.* keys from the merged config. An error
@@ -45,6 +47,10 @@ func changeGlobs(cfg any, key string) ([]string, error) {
 	v, _ := Value(cfg, key)
 	return parseChangeGlobs(key, v)
 }
+
+// GlobList reads a list-of-globs value for key: each entry must be a string
+// that pathglob.Valid accepts. Nil reads as empty.
+func GlobList(key string, v any) ([]string, error) { return parseChangeGlobs(key, v) }
 
 func parseChangeGlobs(key string, v any) ([]string, error) {
 	if v == nil {
@@ -97,7 +103,7 @@ func smallBelow(v any) (int, error) {
 // key is not one of them.
 func validateChange(key string, value any) (ok bool, err error) {
 	switch key {
-	case ChangeDocsPathsKey, ChangeRiskyPathsKey, ChangeSmallPathsKey:
+	case ChangeDocsPathsKey, ChangeRiskyPathsKey, ChangeSmallPathsKey, ShipMergeApprovalPathsKey, RoundSharedPathsKey:
 		_, err = parseChangeGlobs(key, value)
 	case ChangeSmallBelowKey:
 		_, err = smallBelow(value)

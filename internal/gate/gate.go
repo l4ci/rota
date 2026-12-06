@@ -233,6 +233,9 @@ func NewMergePolicy(mode string, paths []string) (MergePolicy, error) {
 	}
 	for _, s := range paths {
 		if s = strings.TrimSpace(s); s != "" {
+			if err := pathglob.Valid(s); err != nil {
+				return MergePolicy{}, fmt.Errorf("ship.mergeApprovalPaths: %w", err)
+			}
 			p.Paths = append(p.Paths, s)
 		}
 	}

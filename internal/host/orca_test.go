@@ -501,3 +501,75 @@ func TestOrcaSpawnFailsFastWhenPaneGone(t *testing.T) {
 		t.Errorf("reads = %d, want 1 (fail within one poll)", f.reads)
 	}
 }
+
+// identityFS records how identity files reach disk, and can fail the atomic write.
+type identityFS struct {
+	OSFileSystem
+	plain, atomic []string
+	modes         []os.FileMode
+	failAtomic    bool
+}
+
+func (f *identityFS) WriteFile(p string, b []byte, m os.FileMode) error {
+	f.plain = append(f.plain, p)
+	return f.OSFileSystem.WriteFile(p, b, m)
+}
+func (f *identityFS) WriteFileAtomicMode(p string, b []byte, m os.FileMode) error {
+	if f.failAtomic {
+		return errors.New("injected atomic write failure")
+	}
+	f.atomic = append(f.atomic, p)
+	f.modes = append(f.modes, m)
+	return f.OSFileSystem.WriteFileAtomicMode(p, b, m)
+}
+
+func TestOrcaIdentityFilesWriteAtomicallyAtMode0600(t *testing.T) {
+	f := newOrcaFake(t)
+	fs := &identityFS{}
+	f.fs = fs
+	h, e := New(Orca, f.deps()).Spawn(context.Background(), SpawnOpts{Slot: "ben", Session: "r", Cwd: f.cwd, Launch: "codex", BootTimeout: 2})
+	if h == "" {
+		t.Fatalf("no handle: %v", e)
+	}
+	meta, e := decodeOrca(h)
+	if e != nil {
+		t.Fatal(e)
+	}
+	id := meta.PIDFile + ".json"
+	for _, p := range fs.plain {
+		if p == id {
+			t.Fatalf("identity file written non-atomically: %s", p)
+		}
+	}
+	n := 0
+	for i, p := range fs.atomic {
+		if p == id {
+			n++
+			if fs.modes[i] != 0600 {
+				t.Fatalf("identity mode %v, want 0600", fs.modes[i])
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("atomic identity writes = %d, want 2 (pending, final)", n)
+	}
+	if st, e := os.Stat(id); e != nil || st.Mode().Perm() != 0600 {
+		t.Fatalf("identity file: %v %v", st, e)
+	}
+}
+
+func TestOrcaFailedIdentityWriteLeavesNoTornFile(t *testing.T) {
+	f := newOrcaFake(t)
+	fs := &identityFS{failAtomic: true}
+	f.fs = fs
+	_, e := New(Orca, f.deps()).Spawn(context.Background(), SpawnOpts{Slot: "ben", Session: "r", Cwd: f.cwd, Launch: "codex", BootTimeout: 2})
+	if e == nil {
+		t.Fatalf("failed identity write went on: err=%v", e)
+	}
+	left, _ := filepath.Glob(filepath.Join(f.cwd, ".git", "rota-orca", "*"))
+	for _, p := range left {
+		if strings.HasSuffix(p, ".json") {
+			t.Fatalf("torn identity file left: %s", p)
+		}
+	}
+}
