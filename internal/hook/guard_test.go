@@ -650,6 +650,14 @@ func TestGuardBarePush(t *testing.T) {
 	}
 }
 
+// --no-force negates --force only, never --force-with-lease (#4874).
+func TestGuardNoForceKeepsLease(t *testing.T) {
+	got := Guard("git -C /repo push --force-with-lease --no-force", guardEnv())
+	if !strings.Contains(got, "force-push") {
+		t.Errorf("lease push not judged as forced: %q", got)
+	}
+}
+
 func TestGuardBarePushUpstream(t *testing.T) {
 	for _, tc := range []struct {
 		name, upstream, base, want string

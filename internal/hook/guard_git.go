@@ -186,6 +186,10 @@ func expandLong(name string, known []string) []string {
 	if slices.Contains(known, name) {
 		return []string{name}
 	}
+	// An exact `--no-<option>` negates that option only, as in git.
+	if rest, ok := strings.CutPrefix(name, "--no-"); ok && slices.Contains(known, "--"+rest) {
+		return []string{name}
+	}
 	var out []string
 	for _, k := range known {
 		if len(name) > 2 && strings.HasPrefix(k, name) {
