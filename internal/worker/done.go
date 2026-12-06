@@ -49,6 +49,10 @@ type DoneDeps struct {
 	ChangedFiles func(dir, base string) ([]string, error)
 	// ProofRows reads the proof rows of item id.
 	ProofRows func(id string) ([]proof.Row, error)
+	// ProofIgnored is the text naming the authors whose proof notes of item id
+	// the last ProofRows left out (neither the current user nor push access); ""
+	// when none, or when nil.
+	ProofIgnored func(id string) string
 	// Closed reports whether a bundle member's item is closed; false when it
 	// cannot be read.
 	Closed func(id string) bool
@@ -315,7 +319,7 @@ func doneProof(env Env, req DoneRequest, dp DoneDeps, sl *Slot, dir string, bund
 			missing := proof.MissingFastProof(rows, head, want)
 			if len(missing) > 0 {
 				res.Head, res.Missing = head, missing
-				e := fail(exitcode.ExitRefused, fmt.Sprintf("%s has no PASS proof row at %s for test.fast: %s", bid, strutil.ShortSHA(head), strings.Join(missing, "; ")))
+				e := fail(exitcode.ExitRefused, fmt.Sprintf("%s has no PASS proof row at %s for test.fast: %s%s", bid, strutil.ShortSHA(head), strings.Join(missing, "; "), proofIgnored(dp, bid)))
 				e.Hint = fmt.Sprintf("run `rota proof record %s -- %s` at the current HEAD, then `rota worker done %s` again", bid, proof.FastTierCheck, req.Slot)
 				return e
 			}
@@ -510,4 +514,13 @@ func branchHead(env Env, root, branch string) (string, error) {
 		return "", fail(exitcode.ExitResolution, fmt.Sprintf("branch %s of the slot does not exist", branch))
 	}
 	return head, nil
+}
+
+// proofIgnored is the refusal text naming the authors whose proof notes of item
+// id did not count; "" without a ProofIgnored hook.
+func proofIgnored(dp DoneDeps, id string) string {
+	if dp.ProofIgnored == nil {
+		return ""
+	}
+	return dp.ProofIgnored(id)
 }

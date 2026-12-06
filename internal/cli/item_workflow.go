@@ -104,7 +104,7 @@ func itemShow(fs *flag.FlagSet) RunFunc {
 		for _, n := range st.Notes {
 			notes = append(notes, n)
 		}
-		cover, err := acceptanceCoverage(c, be, wf, args[0], st)
+		cover, _, err := acceptanceCoverage(c, be, wf, args[0], st)
 		if err != nil {
 			return backlogFail(err)
 		}

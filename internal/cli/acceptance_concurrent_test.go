@@ -75,12 +75,14 @@ func TestPlanPassConcurrentKeepsMarks(t *testing.T) {
 						note = body
 						mu.Unlock()
 						return proc.Result{Stdout: `{"id":2}`}, nil
+					case strings.HasPrefix(joined, "api user"):
+						return proc.Result{Stdout: `{"login":"me"}`}, nil
 					case len(cmd.Args) > 0 && cmd.Args[0] == "api" && strings.Contains(joined, "/comments"):
 						reads++
 						mu.Lock()
 						out, err := json.Marshal([]map[string]any{
-							{"id": 1, "body": "<!-- rota:proof -->\n## Proof\n\n- 2026-01-01 · check · PASS · abc1234 · evidence\n"},
-							{"id": 2, "body": note},
+							{"id": 1, "user": map[string]string{"login": "me"}, "body": "<!-- rota:proof -->\n## Proof\n\n- 2026-01-01 · check · PASS · abc1234 · evidence\n"},
+							{"id": 2, "user": map[string]string{"login": "me"}, "body": note},
 						})
 						mu.Unlock()
 						if second && reads == 2 { // proof.Show refreshes the status read

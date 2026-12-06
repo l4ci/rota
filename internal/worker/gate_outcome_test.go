@@ -129,7 +129,7 @@ func TestGateLiftsAFullyMetPartial(t *testing.T) {
 	decided := func(author string) []tracker.Comment {
 		return []tracker.Comment{
 			{ID: "7", Author: author, Body: "<!-- rota:comment decision -->\nship it"},
-			{ID: "8", Body: "<!-- rota:acceptance -->\n- AC-1 · 2026-11-14 · decision · 7 · ready\n"},
+			{ID: "8", Author: "maintainer", Body: "<!-- rota:acceptance -->\n- AC-1 · 2026-11-14 · decision · 7 · ready\n"},
 		}
 	}
 	// proven marks AC-1 at markSha; rows are the proof rows as "RESULT sha".
@@ -141,8 +141,8 @@ func TestGateLiftsAFullyMetPartial(t *testing.T) {
 			proof.WriteString("- 2026-11-14 · check · " + res + " · " + sha + " · ok\n")
 		}
 		return []tracker.Comment{
-			{ID: "8", Body: "<!-- rota:acceptance -->\n- AC-1 · 2026-11-14 · " + markSha + " · check · ready\n"},
-			{ID: "9", Body: proof.String()},
+			{ID: "8", Author: "maintainer", Body: "<!-- rota:acceptance -->\n- AC-1 · 2026-11-14 · " + markSha + " · check · ready\n"},
+			{ID: "9", Author: "maintainer", Body: proof.String()},
 		}
 	}
 	for _, c := range []struct {

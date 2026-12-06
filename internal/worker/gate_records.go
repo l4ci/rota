@@ -108,12 +108,13 @@ func (g *gateRun) partialLifted(headRef string) (string, bool) {
 		return proof.Lookup(content, sha, check)
 	}
 	trust := backlog.TrustOf(g.ctx, g.issues)
+	noteTrust := backlog.NoteTrustOf(g.ctx, g.issues)
 	for _, key := range keys {
 		is, err := g.issues.Get(g.ctx, key, true)
 		if err != nil || !backlog.HasAcceptanceIDs(is.Body) {
 			return "", false
 		}
-		if unmet, err := backlog.UnmetAcceptance(is.Body, is.Comments, atHead, trust); err != nil || len(unmet) > 0 {
+		if unmet, _, err := backlog.UnmetAcceptance(is.Body, is.Comments, atHead, trust, noteTrust); err != nil || len(unmet) > 0 {
 			return "", false
 		}
 	}

@@ -11,6 +11,7 @@ import (
 type notes struct {
 	lockDir string
 	open    func() (artifact.Notes, error)
+	ignored []string // authors Read left out, from the last Read
 }
 
 // NewNotes is the issue-mode store. open resolves the item's notes on first use.
@@ -23,20 +24,27 @@ type notes struct {
 // slower than fsio.LockTimeout (10s) makes a waiting append fail with
 // fsio.ErrLockTimeout; the append is not retried and no row is lost silently.
 func NewNotes(lockDir string, open func() (artifact.Notes, error)) Store {
-	return notes{lockDir, open}
+	return &notes{lockDir: lockDir, open: open}
 }
 
-func (s notes) Update(id string, fn func(string) (string, bool, error)) error {
+func (s *notes) Update(id string, fn func(string) (string, bool, error)) error {
 	lock := filepath.Join(s.lockDir, "proof-"+id+".notes")
 	return fsio.Locked(lock, fsio.LockTimeout, func() error { return s.update(id, fn) })
 }
 
-func (s notes) update(id string, fn func(string) (string, bool, error)) error {
+func (s *notes) update(id string, fn func(string) (string, bool, error)) error {
 	n, err := s.open()
 	if err != nil {
 		return err
 	}
-	content, _, err := n.NoteGet(id, "proof")
+	// Read the trusted text only: NotePut rewrites just the trusted parts, so a
+	// part from anyone else stays as it is and its rows never merge into ours.
+	var content string
+	if t, ok := n.(artifact.TrustedNotes); ok {
+		content, _, _, err = t.NoteGetTrusted(id, "proof")
+	} else {
+		content, _, err = n.NoteGet(id, "proof")
+	}
 	if err != nil {
 		return err
 	}
@@ -48,10 +56,22 @@ func (s notes) update(id string, fn func(string) (string, bool, error)) error {
 	return err
 }
 
-func (s notes) Read(id string) (string, bool, error) {
+// Read is the proof text from the parts whose author counts: the current user
+// or an author with push access. Update reads the whole note, so an append
+// keeps every part.
+func (s *notes) Read(id string) (string, bool, error) {
 	n, err := s.open()
 	if err != nil {
 		return "", false, err
 	}
+	s.ignored = nil
+	if t, ok := n.(artifact.TrustedNotes); ok {
+		text, found, ignored, err := t.NoteGetTrusted(id, "proof")
+		s.ignored = ignored
+		return text, found, err
+	}
 	return n.NoteGet(id, "proof")
 }
+
+// IgnoredAuthors names the authors whose proof parts the last Read left out.
+func (s *notes) IgnoredAuthors() []string { return s.ignored }

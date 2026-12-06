@@ -43,6 +43,13 @@ func ListDocs(dir string) ([]Doc, error) {
 // .rota/repos.json (internal/repos).
 func Repos(root string) map[string]string { return repos.Paths(root) }
 
+// TrustedNotes is the optional read behind every proof and acceptance count: the
+// note text from the parts whose author is the current user or has push access,
+// with the authors of the parts it left out. A Notes without it is read whole.
+type TrustedNotes interface {
+	NoteGetTrusted(ref, kind string) (text string, ok bool, ignored []string, err error)
+}
+
 // Notes is the durable-note store of an issue-mode backlog: a note is kept
 // as comments on an item's issue (kind proof, design, plan, or plan:S<NN> on
 // a milestone's tracking issue). backlog.Issues implements it; the issue-mode

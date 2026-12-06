@@ -153,12 +153,12 @@ func checkClosingItems(ctx context.Context, in closesInput) stepOutcome {
 			if err != nil {
 				return stepOutcome{Broke: fmt.Sprintf("could not read acceptance notes on %s: %v", key.Ref(), err)}
 			}
-			unmet, err := backlog.UnmetAcceptance(is.Body, is.Comments, proof.Lookup, backlog.TrustOf(ctx, in.Issues))
+			unmet, ignored, err := backlog.UnmetAcceptance(is.Body, is.Comments, proof.Lookup, backlog.TrustOf(ctx, in.Issues), backlog.NoteTrustOf(ctx, in.Issues))
 			if err != nil {
 				return stepOutcome{Broke: fmt.Sprintf("could not read acceptance on %s: %v", key.Ref(), err)}
 			}
 			if len(unmet) > 0 {
-				refusal := backlog.AcceptanceRefusal(key.String(), unmet)
+				refusal := backlog.AcceptanceRefusalIgnoring(key.String(), unmet, ignored)
 				return stepOutcome{Verdict: landing.GateUnmetAcceptance, Msg: fmt.Sprintf("GATE %s refused — %s; nothing landed", in.Slot, refusal.Msg), Hint: refusal.Hint}
 			}
 		}

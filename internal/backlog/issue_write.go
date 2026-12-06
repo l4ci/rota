@@ -348,7 +348,7 @@ func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 	}
 	acceptanceRecord, err := completionPreflight(itemID, in,
 		func() (string, error) { return b.completionAcceptance(is, itemID, in) },
-		func() (int, error) { return b.proofCount(itemID) })
+		func() (int, []string, error) { return b.proofCount(itemID) })
 	if err != nil {
 		return false, err
 	}
@@ -395,16 +395,17 @@ func (b *Issues) Reopen(ref string) (bool, error) {
 }
 
 // proofCount is the number of proof rows an item has, counted by the injected
-// CountProof over its proof note.
-func (b *Issues) proofCount(itemID string) (int, error) {
+// CountProof over the trusted part of its proof note. ignored names the authors
+// whose parts were left out (see NoteTrust).
+func (b *Issues) proofCount(itemID string) (n int, ignored []string, err error) {
 	if b.CountProof == nil {
-		return 0, errors.New("backlog: no proof counter injected")
+		return 0, nil, errors.New("backlog: no proof counter injected")
 	}
-	text, ok, err := b.NoteGet(itemID, "proof")
+	text, ok, ignored, err := b.NoteGetTrusted(itemID, "proof")
 	if err != nil || !ok {
-		return 0, err
+		return 0, ignored, err
 	}
-	return b.CountProof(text), nil
+	return b.CountProof(text), ignored, nil
 }
 
 // ---- ready -----------------------------------------------------------------
@@ -497,25 +498,42 @@ func checkNoteKind(kind string) error {
 // NoteGet is the `kind` note's text without trailing newlines; ok is false when
 // the issue has no such note.
 func (b *Issues) NoteGet(ref, kind string) (string, bool, error) {
+	text, ok, _, err := b.noteGet(ref, kind, nil)
+	return text, ok, err
+}
+
+// NoteGetTrusted is NoteGet over the parts whose author counts (NoteTrust):
+// the read behind every proof and acceptance count. ignored names the authors
+// of the parts left out. NoteGet stays whole, so a write that reads, merges and
+// puts back never loses another author's part.
+func (b *Issues) NoteGetTrusted(ref, kind string) (text string, ok bool, ignored []string, err error) {
+	return b.noteGet(ref, kind, NoteTrustOf(b.ctx(), b.Tracker))
+}
+
+func (b *Issues) noteGet(ref, kind string, trust NoteTrust) (string, bool, []string, error) {
 	if err := checkNoteKind(kind); err != nil {
-		return "", false, err
+		return "", false, nil, err
 	}
 	n, err := b.number(ref)
 	if err != nil {
-		return "", false, err
+		return "", false, nil, err
 	}
 	if _, err := b.tracker(); err != nil {
-		return "", false, err
+		return "", false, nil, err
 	}
 	parts, err := b.noteComments(n, kind)
+	if err != nil {
+		return "", false, nil, err
+	}
+	parts, ignored, err := trustedNoteParts(parts, trust)
 	if err != nil || len(parts) == 0 {
-		return "", false, err
+		return "", false, ignored, err
 	}
 	var all strings.Builder
 	for _, p := range parts {
 		all.WriteString(p.rest)
 	}
-	return marker.Norm(all.String()), true, nil
+	return marker.Norm(all.String()), true, ignored, nil
 }
 
 // NotePut upserts the note: edits existing parts in place, adds missing ones,
@@ -536,6 +554,14 @@ func (b *Issues) NotePut(ref, kind, text string) (bool, error) {
 	existing, err := b.noteComments(n, kind)
 	if err != nil {
 		return false, err
+	}
+	if countedNoteKind(kind) {
+		// Rewrite only the parts that count: an untrusted part is neither read
+		// into the text nor edited, moved or deleted, so its rows cannot be
+		// laundered into a part the current user wrote.
+		if existing, _, err = trustedNoteParts(existing, NoteTrustOf(b.ctx(), tr)); err != nil {
+			return false, err
+		}
 	}
 	want := marker.Parts(kind, text, noteLimit(b.NoteLimit))
 	changed := false

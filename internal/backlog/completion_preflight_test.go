@@ -61,7 +61,7 @@ func TestCompletionPreflightOrderAndGate(t *testing.T) {
 			proofs := 0
 			rec, err := completionPreflight("42", c.in,
 				func() (string, error) { return "RECORD", c.accErr },
-				func() (int, error) { proofs++; return c.count, nil })
+				func() (int, []string, error) { proofs++; return c.count, nil, nil })
 			if proofs != c.wantProofs {
 				t.Fatalf("proof count calls = %d, want %d", proofs, c.wantProofs)
 			}

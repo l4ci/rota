@@ -35,6 +35,8 @@ func TestProofRecordConcurrentKeepsBothRows(t *testing.T) {
 				}
 				joined := strings.Join(cmd.Args, " ")
 				switch {
+				case strings.HasPrefix(joined, "api user"):
+					return proc.Result{Stdout: `{"login":"me"}`}, nil
 				case strings.Contains(joined, "-X POST"), strings.Contains(joined, "-X PATCH"):
 					body := ""
 					for _, arg := range cmd.Args {
@@ -43,7 +45,7 @@ func TestProofRecordConcurrentKeepsBothRows(t *testing.T) {
 						}
 					}
 					if strings.Contains(joined, "-X POST") {
-						comments = append(comments, map[string]any{"id": len(comments) + 1, "body": body})
+						comments = append(comments, map[string]any{"id": len(comments) + 1, "user": map[string]string{"login": "me"}, "body": body})
 					} else {
 						comments[0]["body"] = body
 					}

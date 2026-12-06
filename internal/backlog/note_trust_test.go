@@ -1,0 +1,106 @@
+package backlog
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/l4ci/rota/internal/acceptance"
+	"github.com/l4ci/rota/internal/proof"
+	"github.com/l4ci/rota/internal/tracker"
+)
+
+// pushFake is the fake tracker plus the forge's push-access answer.
+type pushFake struct {
+	*fakeTracker
+	push map[string]bool
+}
+
+func (p *pushFake) CanPush(_ context.Context, login string) (bool, error) {
+	return p.push[login], nil
+}
+
+const trustAC = "## Acceptance\n- [ ] AC-1: works\n"
+
+func proofNote(author, rows string) tracker.Comment {
+	return tracker.Comment{ID: "9", Author: author, Body: "<!-- rota:proof -->\n## Proof\n" + rows}
+}
+
+func trustIssues(t *testing.T, comments ...tracker.Comment) *Issues {
+	t.Helper()
+	tr := &fakeTracker{Issues: []Issue{{Key: tracker.NumKey(1), Title: "T", State: "open", Body: trustAC, Comments: comments}}}
+	return &Issues{Cfg: mustDecode(t, `{}`), Tracker: &pushFake{tr, map[string]bool{"maintainer": true}}, CountProof: stubCountProof}
+}
+
+func TestCompleteIgnoresProofFromUntrustedAuthor(t *testing.T) {
+	b := trustIssues(t, proofNote("mallory", "- tests · PASS · ok\n"))
+	_, err := b.Complete("1", CompleteInput{Commit: "abc", Reason: "done", UnmetReason: "n/a"})
+	var ref *RefusedError
+	if !errors.As(err, &ref) || !errors.Is(err, ErrProofMissing) {
+		t.Fatalf("want proof refusal, got %v", err)
+	}
+	if !strings.Contains(ref.Msg, "mallory") {
+		t.Fatalf("refusal must name the author: %q", ref.Msg)
+	}
+}
+
+func TestCompleteCountsProofFromTrustedAuthors(t *testing.T) {
+	for _, author := range []string{"fake-user", "maintainer"} {
+		b := trustIssues(t, proofNote(author, "- tests · PASS · ok\n"))
+		if ok, err := b.Complete("1", CompleteInput{Commit: "abc", Reason: "done", UnmetReason: "n/a"}); !ok || err != nil {
+			t.Fatalf("%s: %v %v", author, ok, err)
+		}
+	}
+}
+
+func TestUnmetAcceptanceIgnoresUntrustedNotes(t *testing.T) {
+	sha := "abc1234"
+	lookup := proof.Lookup
+	mark := tracker.Comment{ID: "3", Author: "mallory", Body: "<!-- rota:acceptance -->\n" + acceptance.RenderMarks([]acceptance.Mark{{ID: "AC-1", Date: "2026-12-06", Sha: sha, Check: "tests", Text: "works"}})}
+	proof := proofNote("mallory", "- 2026-12-06 · tests · PASS · "+sha+" · ok\n")
+	b := trustIssues(t, mark, proof)
+	is, _, _ := b.require("1")
+	comments, _ := b.Tracker.Comments(context.Background(), is.Key)
+	unmet, ignored, err := UnmetAcceptance(is.Body, comments, lookup, nil, NoteTrustOf(context.Background(), b.Tracker))
+	if err != nil || len(unmet) != 1 || len(ignored) != 1 || ignored[0] != "mallory" {
+		t.Fatalf("unmet %v ignored %v err %v", unmet, ignored, err)
+	}
+	mark.Author, proof.Author = "maintainer", "fake-user"
+	unmet, ignored, err = UnmetAcceptance(is.Body, []tracker.Comment{mark, proof}, lookup, nil, NoteTrustOf(context.Background(), b.Tracker))
+	if err != nil || len(unmet) != 0 || len(ignored) != 0 {
+		t.Fatalf("trusted notes must count: unmet %v ignored %v err %v", unmet, ignored, err)
+	}
+}
+
+func TestNoteGetTrustedLeavesNoteGetWhole(t *testing.T) {
+	b := trustIssues(t, proofNote("mallory", "- a · PASS · x\n"))
+	if text, ok, ignored, _ := b.NoteGetTrusted("1", "proof"); ok || text != "" || len(ignored) != 1 {
+		t.Fatalf("trusted read: %q %v %v", text, ok, ignored)
+	}
+	if text, ok, _ := b.NoteGet("1", "proof"); !ok || !strings.Contains(text, "a · PASS") {
+		t.Fatalf("NoteGet must stay whole for writes: %q %v", text, ok)
+	}
+}
+
+// A write to a counted note rewrites only the trusted parts: an untrusted
+// part is left as it is and its rows never move into a part we wrote.
+func TestNotePutLeavesUntrustedPartAlone(t *testing.T) {
+	b := trustIssues(t, proofNote("mallory", "- a · PASS · x\n"))
+	if _, err := b.NotePut("1", "proof", "## Proof\n- mine · PASS · y\n"); err != nil {
+		t.Fatal(err)
+	}
+	tr := b.Tracker.(*pushFake)
+	var mallory, mine int
+	for _, c := range tr.Issues[0].Comments {
+		switch {
+		case c.Author == "mallory" && strings.Contains(c.Body, "a · PASS") && !strings.Contains(c.Body, "mine"):
+			mallory++
+		case c.Author != "mallory" && strings.Contains(c.Body, "mine") && !strings.Contains(c.Body, "a · PASS"):
+			mine++
+		}
+	}
+	if len(tr.Issues[0].Comments) != 2 || mallory != 1 || mine != 1 {
+		t.Fatalf("comments: %+v", tr.Issues[0].Comments)
+	}
+}

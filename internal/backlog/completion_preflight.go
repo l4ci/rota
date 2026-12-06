@@ -53,7 +53,7 @@ func (f *File) completionAcceptance(ref string, in CompleteInput) (string, error
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	record, err := completionAcceptanceRecord(ref, unmetAcceptance(body, "", "", nil, nil), in)
+	record, err := completionAcceptanceRecord(ref, unmetAcceptance(body, "", "", nil, nil), nil, in)
 	if refusal, ok := err.(*RefusedError); ok {
 		refusal.Hint = "file mode has no acceptance notes; pass --unmet-reason <text> to record why these criteria remain unmet"
 	}
@@ -64,19 +64,19 @@ func (b *Issues) completionAcceptance(is Issue, id string, in CompleteInput) (st
 	if in.Reason != "done" {
 		return "", nil
 	}
-	unmet, err := b.itemUnmetAcceptance(is)
+	unmet, ignored, err := b.itemUnmetAcceptance(is)
 	if err != nil {
 		return "", err
 	}
-	return completionAcceptanceRecord(id, unmet, in)
+	return completionAcceptanceRecord(id, unmet, ignored, in)
 }
 
-func completionAcceptanceRecord(id string, unmet []acceptance.Status, in CompleteInput) (string, error) {
+func completionAcceptanceRecord(id string, unmet []acceptance.Status, ignored []string, in CompleteInput) (string, error) {
 	if len(unmet) == 0 {
 		return "", nil
 	}
 	if strings.TrimSpace(in.UnmetReason) == "" {
-		return "", AcceptanceRefusal(id, unmet)
+		return "", AcceptanceRefusalIgnoring(id, unmet, ignored)
 	}
 	return AcceptanceRecord(unmet, in.UnmetReason), nil
 }
@@ -84,7 +84,7 @@ func completionAcceptanceRecord(id string, unmet []acceptance.Status, in Complet
 // completionPreflight is the step both backends' Complete run before writing:
 // the acceptance record first, then the proof gate on a done close without
 // NoProof. Each backend supplies its own acceptance check and proof count.
-func completionPreflight(id string, in CompleteInput, acceptance func() (string, error), proofCount func() (int, error)) (string, error) {
+func completionPreflight(id string, in CompleteInput, acceptance func() (string, error), proofCount func() (int, []string, error)) (string, error) {
 	record, err := acceptance()
 	if err != nil {
 		return "", err

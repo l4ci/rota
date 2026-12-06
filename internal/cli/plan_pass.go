@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/l4ci/rota/internal/acceptance"
+	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -153,10 +155,17 @@ func planPass(fs *flag.FlagSet) RunFunc {
 // acceptanceCoverage is the coverage of the item's criteria: its body against
 // the marks in the acceptance note and the proof rows they rest on. The proof
 // rows are read only when there are marks to check.
-func acceptanceCoverage(c *Ctx, be backlog.Backend, wf backlog.ItemTracker, ref string, st *backlog.Status) ([]acceptance.Status, error) {
-	note, _, err := wf.NoteGet(ref, "acceptance")
+// Notes and rows count only from the current user or an author with push
+// access; ignored names the authors left out.
+func acceptanceCoverage(c *Ctx, be backlog.Backend, wf backlog.ItemTracker, ref string, st *backlog.Status) (cover []acceptance.Status, ignored []string, err error) {
+	var note string
+	if t, ok := wf.(artifact.TrustedNotes); ok {
+		note, _, ignored, err = t.NoteGetTrusted(ref, "acceptance")
+	} else {
+		note, _, err = wf.NoteGet(ref, "acceptance")
+	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	marks := acceptance.ParseMarks(note)
 	var rows []proof.Row
@@ -166,7 +175,7 @@ func acceptanceCoverage(c *Ctx, be backlog.Backend, wf backlog.ItemTracker, ref 
 			// A backend that cannot say, or an author whose access cannot be
 			// checked, leaves the mark unmet; only a real failure is an error.
 			if decisions, _, err = decisionIDs(be, ref); err != nil && !errors.Is(err, errNoDecisionTrust) {
-				return nil, err
+				return nil, nil, err
 			}
 			err = nil
 			break
@@ -175,18 +184,22 @@ func acceptanceCoverage(c *Ctx, be backlog.Backend, wf backlog.ItemTracker, ref 
 	if len(marks) > 0 {
 		_, store, _, err := openProofOn(c, func() (backlog.Backend, error) { return be, nil }, ref)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		pr, _, err := proof.Show(store, ref)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		rows = pr
+		if ig, ok := store.(interface{ IgnoredAuthors() []string }); ok {
+			ignored = append(ignored, ig.IgnoredAuthors()...)
+		}
 	}
+	sort.Strings(ignored)
 	return acceptance.Coverage(st.Body, marks, acceptance.WithDecisions(func(sha, check string) (string, bool) {
 		r, ok := proof.Latest(rows, sha, check)
 		return r.Result, ok
-	}, decisions)), nil
+	}, decisions)), slices.Compact(ignored), nil
 }
 
 // errNoDecisionTrust: the backend cannot say who has write access, so no
