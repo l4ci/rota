@@ -652,3 +652,23 @@ func TestMigrateLinesRenderFromOps(t *testing.T) {
 		t.Errorf("ops %q are not rendered in order in lines %q", want, res.Lines)
 	}
 }
+
+// A failing read after a successful create must not lose the new key: the re-run
+// skips the item instead of filing it again.
+func TestMigrateRecordsKeyBeforeFurtherRead(t *testing.T) {
+	root := migProject(t, nil)
+	f := &trackertest.MS{Fake: &trackertest.Fake{}}
+	o, _, _ := newMig(t, root, true, f)
+	f.Fake.Fail = map[string]error{"get": errors.New("read boom")}
+	if _, err := Run(o); err == nil {
+		t.Fatal("want the read failure")
+	}
+	f.Fake.Fail = nil
+	res, err := Run(o)
+	if err != nil || !res.Done {
+		t.Fatalf("re-run: %v", err)
+	}
+	if got := len(f.Fake.Issues); got != 5 { // tracking issue plus 4 items
+		t.Fatalf("%d issues after the re-run, want 5 (no duplicate)", got)
+	}
+}

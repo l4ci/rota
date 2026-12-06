@@ -266,6 +266,20 @@ func itemCreate(fs *flag.FlagSet) RunFunc {
 			}
 			res, err := recordingBackend{Backend: be, c: c, root: root}.Create(in)
 			if err != nil {
+				if res.ID != "" {
+					// A step after the tracker created the issue failed: report the id.
+					r, ferr := backlogFail(err)
+					data, _ := r.Data.(*jsonx.Object)
+					if data == nil {
+						data = jsonx.NewObject()
+					}
+					data.Set("id", res.ID)
+					data.Set("type", res.Type)
+					data.Set("kind", *kind)
+					data.Set("changed", true)
+					r.Data = data
+					return r, ferr
+				}
 				return Result{}, err
 			}
 			data := jsonx.Obj("id", res.ID, "type", res.Type, "kind", *kind)

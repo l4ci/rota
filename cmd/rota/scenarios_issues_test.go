@@ -464,7 +464,7 @@ func addMigrate(all *[]dsc) {
 				mig(5, "--apply").env1("FAKE_TRACKER_FAIL="+p.edit).msg("8 of 8 migrated"), mig(0, "--apply")).on(p.remote))
 	}
 	dboth(all, m("ok/auth-status-not-called", mfx(nil), dseed, mig(0, "--apply").env1("FAKE_TRACKER_FAIL=auth status")))
-	dboth(all, m("fail/get-url", mfx(nil), dseed, mig(5, "--apply").env1("FAKE_TRACKER_FAIL=issue view").msg("0 of 8 migrated")))
+	dboth(all, m("fail/get-url", mfx(nil), dseed, mig(5, "--apply").env1("FAKE_TRACKER_FAIL=issue view").msg("1 of 8 migrated")))
 	// map state
 	preMap := `{
   "B01": {"id": "B7", "number": 7, "url": "https://example.test/7", "done": ["proof"]},
