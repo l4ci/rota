@@ -29,7 +29,9 @@ func TestPickupTmux(t *testing.T) {
 						t.Errorf("Enter at %s, want %s", c.slept, want)
 					}
 				case "capture-pane":
-					if enters > 0 {
+					// The read after the nudge settle is the baseline for the
+					// next Enter; every other read is a confirmation.
+					if base := time.Duration(3*enters+1) * time.Second; enters > 0 && c.slept != base {
 						if want := time.Duration(3*enters) * time.Second; c.slept != want {
 							t.Errorf("confirmation at %s, want %s", c.slept, want)
 						}
