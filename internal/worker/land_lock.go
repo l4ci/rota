@@ -38,6 +38,9 @@ func (e Env) withLandLockMode(ctx context.Context, root string, holder []byte, n
 		return err
 	}
 	path := rotastate.File(common, "land")
+	// entered is set once fn runs: a lock timeout after that is fn's own (a
+	// state lock it took), not a busy land lock, and must not rerun fn.
+	entered := false
 	// held records who holds the lock for LandLockHolder; the lock is the
 	// truth, so a stale holder file only matters while the lock is held.
 	held := func(waited bool) func() error {
@@ -48,12 +51,13 @@ func (e Env) withLandLockMode(ctx context.Context, root string, holder []byte, n
 				os.Remove(path + LandHolderSuffix)
 			}
 			defer os.Remove(path + LandHolderSuffix)
+			entered = true
 			return fn(waited)
 		}
 	}
 	// waited: the lock was busy, so what fn is about to judge may have changed.
 	err = fsio.Locked(path, 0, held(false))
-	if errors.Is(err, fsio.ErrLockTimeout) {
+	if !entered && errors.Is(err, fsio.ErrLockTimeout) {
 		if noWait {
 			return errLandingBusy
 		}
