@@ -265,6 +265,11 @@ func TestMergePR(t *testing.T) {
 	if err != nil || m.SHA != "0123456" || len(m.Closed) != 1 {
 		t.Fatalf("%+v %v", m, err)
 	}
+	failed := []backlog.ItemFailure{{ID: "F03", Err: errors.New("boom")}}
+	m, err = MergePR(fakeMerger{res: backlog.MergeResult{SHA: "0123456789", Failed: failed}}, 3, nil, nil)
+	if err != nil || m.SHA != "0123456" || len(m.Failed) != 1 || m.Failed[0].ID != "F03" {
+		t.Fatalf("failed close: %+v %v", m, err)
+	}
 	var un *UnprovenError
 	_, err = MergePR(fakeMerger{res: backlog.MergeResult{Unproven: []backlog.ItemRef{{ID: "F02"}}}}, 3, nil, nil)
 	if !errors.As(err, &un) || len(un.IDs) != 1 || un.IDs[0] != "F02" {
