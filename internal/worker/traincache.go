@@ -1,6 +1,8 @@
 package worker
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
@@ -9,7 +11,7 @@ import (
 
 // Train verdict cache (#400): a bisect that re-runs reverifies combinations it
 // already ran, and a member blamed once is blamed forever. The cache keys each
-// verify by tier, base sha and the ordered member heads merged onto it, so a
+// verify by tier, the tier's command list, base sha and the ordered member heads merged onto it, so a
 // moved base or a changed head misses. It lives in a gitignored file under
 // .rota/ and is only touched under the land lock.
 
@@ -58,6 +60,16 @@ func loadTrainCache(root string) *trainCache {
 // trainKey is the verdict key: tier, base sha, then the member heads in merge order.
 func trainKey(tier, base string, heads []string) string {
 	return tier + "|" + base + "|" + strings.Join(heads, ",")
+}
+
+// tierKey names a tier by its commands: the same tier with another command list
+// is another key. A tier with no list keeps its bare name.
+func tierKey(tier string, cmds []string) string {
+	if len(cmds) == 0 {
+		return tier
+	}
+	sum := sha256.Sum256([]byte(strings.Join(cmds, "\x00")))
+	return tier + "#" + hex.EncodeToString(sum[:6])
 }
 
 func (c *trainCache) get(key string) (trainCacheVerdict, bool) {

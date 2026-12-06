@@ -992,6 +992,7 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 	if p.onCI {
 		fullTierName = tierFull + "@ci"
 	}
+	vr.cmds = map[string][]string{fullTierName: p.verifyCfg().Full, tierE2E: p.verifyCfg().E2E}
 	cachedFull := vr.cached(fullTierName, func() (VerifyResult, error) { return p.verify(scratch) })
 	full := func(k int) (VerifyResult, error) {
 		r, err := cachedFull(k)

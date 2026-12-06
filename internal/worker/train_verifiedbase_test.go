@@ -113,7 +113,7 @@ func TestTrainVerifiedBaseDeclinesCachedCommandSet(t *testing.T) {
 	head := gittest.Run(t, w.dir, "rev-parse", "b1")
 	cache := loadTrainCache(w.dir)
 	cache.retainBase(base)
-	cache.put(trainKey(tierFull, base, []string{head}), VerifyResult{Verified: []string{"true"}})
+	cache.put(trainKey(tierKey(tierFull, []string{"touch new-command-marker"}), base, []string{head}), VerifyResult{Verified: []string{"true"}})
 	if err := cache.save(); err != nil {
 		t.Fatal(err)
 	}

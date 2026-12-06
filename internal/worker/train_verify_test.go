@@ -213,3 +213,24 @@ func TestVerifyRunBisectCancelledBlamesNobody(t *testing.T) {
 		t.Errorf("a cancelled bisect must not blame: %+v", v.cache.f.Culprits)
 	}
 }
+
+// A changed command list for a tier is a miss for that tier; an unchanged one
+// still hits (#4995).
+func TestVerifyRunCachedKeysATierByItsCommandList(t *testing.T) {
+	v, _ := fakeVerifyRun(t, "a")
+	v.cmds = map[string][]string{"full": {"go test"}, "e2e": {"make e2e"}}
+	runs := 0
+	verify := v.cached("full", func() (VerifyResult, error) { runs++; return VerifyResult{Verified: []string{"go test"}}, nil })
+	verify(1)
+	if r, _ := verify(1); !r.Cached || runs != 1 {
+		t.Fatalf("an unchanged command list must hit: %+v runs=%d", r, runs)
+	}
+	v.cmds["e2e"] = []string{"make e2e", "extra"} // another tier's list is not this tier's key
+	if r, _ := verify(1); !r.Cached || runs != 1 {
+		t.Fatalf("another tier's change must not miss: %+v runs=%d", r, runs)
+	}
+	v.cmds["full"] = []string{"go test", "go vet"}
+	if r, _ := verify(1); r.Cached || runs != 2 {
+		t.Fatalf("a changed command list must miss: %+v runs=%d", r, runs)
+	}
+}

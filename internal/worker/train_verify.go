@@ -23,6 +23,9 @@ type verifyRun struct {
 	// tip, since the last tip carries the base merge.
 	tipOf func(k int) string
 	n     int // members in the full train
+	// cmds is each tier's command list by tier name. It is part of the verdict
+	// key, so a command added to a tier misses the pass cached before it (#4995).
+	cmds map[string][]string
 
 	// Collaborators.
 	phase func(format string, args ...any)
@@ -41,12 +44,15 @@ type verifyRun struct {
 	lastVerify time.Duration // the last full-tree verify, the diagnose estimate's unit
 }
 
+// tierKey is the tier name with the fingerprint of its command list.
+func (v *verifyRun) tierKey(tier string) string { return tierKey(tier, v.cmds[tier]) }
+
 // key is the verdict key of a verify of the base plus its first k members.
 func (v *verifyRun) key(tier string, k int) string {
 	if v.tipOf != nil {
-		return trainKey(tier, v.tipOf(k), nil)
+		return trainKey(v.tierKey(tier), v.tipOf(k), nil)
 	}
-	return trainKey(tier, v.baseSHA, v.heads[:k])
+	return trainKey(v.tierKey(tier), v.baseSHA, v.heads[:k])
 }
 
 // cached wraps run as a verify of the base plus its first k members: a hit in
@@ -105,7 +111,7 @@ func (v *verifyRun) cached(tier string, run func() (VerifyResult, error)) func(i
 func (v *verifyRun) blame(tier string) {
 	for i, m := range v.res.Members {
 		if m.Culprit && v.res.Verdict == landing.GateVerifyFailed {
-			v.cache.blame(m.Branch, v.heads[i], trainKey(tier, v.baseSHA, v.heads[:i+1]))
+			v.cache.blame(m.Branch, v.heads[i], trainKey(v.tierKey(tier), v.baseSHA, v.heads[:i+1]))
 		}
 	}
 }
