@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
@@ -166,25 +166,31 @@ func migrateRoundPlan(files []*migrationFile, m *RoundMigration) error {
 		})
 }
 
-// readMigrateTarget reads one project layer for the migration: nil for a
-// missing file (or path ""), an empty object for a blank one; ErrCorrupt naming
-// the file for anything that is not a JSON object or valid UTF-8 JSON; any
-// other read error is returned wrapped, naming the file.
+// readMigrateTarget reads one project layer for the migration with the strict
+// read: nil for a missing or blank file (or path ""); an OS read error wrapped,
+// naming the file; ErrCorrupt naming the file for anything else the strict read
+// refuses (invalid UTF-8, invalid JSON, JSON that is not an object).
 func readMigrateTarget(path, name string) (*jsonx.Object, error) {
 	if path == "" {
 		return nil, nil
 	}
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	obj, err := readStrictObject(path, corruptFile{name})
-	if errors.Is(err, fsio.ErrUnreadable) {
-		if _, rerr := os.ReadFile(path); rerr != nil {
-			return nil, fmt.Errorf("%s: %w", rotatree.Rel(name), rerr)
+	absent := jsonx.NewObject()
+	doc, err := fsio.ReadJSONStrictBlank(path, absent)
+	if err != nil {
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			return nil, fmt.Errorf("%s: %w", rotatree.Rel(name), pe)
 		}
 		return nil, corruptFile{name}
 	}
-	return obj, err
+	if doc == any(absent) {
+		return nil, nil
+	}
+	obj := asObject(doc)
+	if obj == nil {
+		return nil, corruptFile{name}
+	}
+	return obj, nil
 }
 
 // LegacyRoundKeys lists, in RoundKeyRenames order, the old work.* round keys

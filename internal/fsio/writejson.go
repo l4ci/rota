@@ -101,7 +101,7 @@ func readStrict(path string, def any, blank bool) (any, error) {
 	case errors.Is(err, os.ErrNotExist):
 		return def, nil
 	case err != nil:
-		return nil, fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
+		return nil, fmt.Errorf("%w: %s: %w", ErrUnreadable, path, err)
 	case blank && len(bytes.TrimSpace(raw)) == 0:
 		return def, nil
 	}
