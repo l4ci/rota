@@ -228,6 +228,7 @@ var riskySub = map[string][]string{
 	"credential": {"helper"},
 	"mergetool":  {"cmd"},
 	"difftool":   {"cmd"},
+	"merge":      {"driver"},
 }
 
 // risky names the keys of cur that run programs or set identity, sorted:
