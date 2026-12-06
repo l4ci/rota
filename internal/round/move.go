@@ -1601,6 +1601,11 @@ func (e Env) planBranchCheckout(ctx context.Context, root string, be Board, run 
 					return blocked(blockedby.Fetch, "%v", err)
 				}
 				run.checkoutBase = "refs/remotes/" + remote + "/" + run.branch
+			} else if run.sender != nil {
+				// A half-done transfer: the receiver already has the sender's
+				// branch checked out, so its commits are the task's own. The
+				// sender's commits may not be pushed, so use the local branch.
+				run.checkoutBase = "refs/heads/" + run.branch
 			}
 		case run.sender != nil && same(wt, run.sender.Worktree()):
 		case run.rec != nil && run.rec.From != "" && func() bool {

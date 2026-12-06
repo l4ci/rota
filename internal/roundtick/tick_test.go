@@ -457,6 +457,34 @@ func TestTrainFailureLandsSkipsAndHolds(t *testing.T) {
 	}
 }
 
+// A culprit whose name contains a bystander's name (w12 vs w1) must not
+// swallow the bystander: w1 is skipped, never held or escalated.
+func TestTrainCulpritMatchesExactTargetNotSubstring(t *testing.T) {
+	f := &fake{slots: []Slot{
+		{Name: "w1", State: "done", PR: "#1"}, {Name: "w12", State: "done", PR: "#2"}}}
+	f.trainOut = func([]string) TrainRun {
+		return TrainRun{Result: landing.TrainResult{Culprit: "w12", Verdict: "verify-failed", Err: "red"}}
+	}
+	r, err := Run(context.Background(), f.env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Held["w12"] == "" {
+		t.Fatalf("culprit w12 not held: %v", r.Held)
+	}
+	if r.Held["w1"] != "" {
+		t.Fatalf("bystander w1 held: %v", r.Held)
+	}
+	for _, n := range r.NeedsYou {
+		if n.Target == "w1" {
+			t.Fatalf("bystander w1 escalated: %+v", r.NeedsYou)
+		}
+	}
+	if len(r.NeedsYou) != 1 || r.NeedsYou[0].Target != "w12" {
+		t.Fatalf("needsYou %+v", r.NeedsYou)
+	}
+}
+
 func TestTrainExcludedMemberIsGateFailedNotMerged(t *testing.T) {
 	f := &fake{slots: []Slot{
 		{Name: "a", State: "done", PR: "#1"}, {Name: "b", State: "done", PR: "#2"}}}

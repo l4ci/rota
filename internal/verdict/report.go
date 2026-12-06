@@ -14,12 +14,38 @@ func reportHeader(kind, verdict, sha string) string {
 	return fmt.Sprintf("%s\n### Verdict report\n\nKind: `%s`\n\nVerdict: **%s**\n\nReviewed SHA: `%s`\n", marker.Report(kind, sha), kind, verdict, sha)
 }
 
+// reportHarnessPrefix opens the optional line right after the report header that
+// names the reviewer harness. A cross-harness check reads it back, so a report
+// recovered on a clone without the local record still says who reviewed.
+const reportHarnessPrefix = "\nReviewer harness: `"
+
+func reportHarnessLine(harness string) string {
+	return reportHarnessPrefix + harness + "`\n"
+}
+
+// reportHarness reads the harness line that directly follows the header; ""
+// for a report without one (the older format).
+func reportHarness(text, header string) string {
+	rest, ok := strings.CutPrefix(strings.TrimPrefix(text, header), reportHarnessPrefix)
+	if !ok {
+		return ""
+	}
+	name, _, ok := strings.Cut(rest, "`\n")
+	if !ok || strings.ContainsAny(name, "\n`") {
+		return ""
+	}
+	return name
+}
+
 // RenderReport renders the durable, human-readable report for a recorded verdict.
 // artifacts names paths the caller has checked exist.
 // The final JSON block has the existing ParseBody shape, not the store's shape.
 func RenderReport(r Record, artifacts []string) string {
 	var out strings.Builder
 	out.WriteString(reportHeader(r.Kind, r.Verdict, r.Sha))
+	if r.Harness != "" {
+		out.WriteString(reportHarnessLine(r.Harness))
+	}
 	section := "Summary"
 	if r.Kind == QA {
 		section = "Checks run"
