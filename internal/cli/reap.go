@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/l4ci/rota/internal/config"
 	"os"
 	"path/filepath"
 	"slices"
@@ -170,6 +171,9 @@ func (d *Deps) reapInput(ctx context.Context, root string, roster []string) (rea
 	}
 	in := reap.Input{Root: root, Base: env.Base, Git: env.Git, Report: rep, Host: ops, Lease: env, Adopted: adopted, Roster: roster,
 		ProcessUses: d.ProcessUses, CheapProcessUses: procFS(), SystemTemp: d.TempDir()}
+	if remote, err := config.GitRemote(d.Config(root)); err == nil {
+		in.Remote = remote
+	}
 	in.Refresh = func(ctx context.Context) (*round.Report, error) { return env.Status(ctx, root) }
 	if set, err := skills.Embedded(); err == nil {
 		in.SkillCache = skills.CacheDir(d.Getenv)

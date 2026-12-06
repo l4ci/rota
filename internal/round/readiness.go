@@ -392,7 +392,7 @@ func (e Env) InFlightItems(ctx context.Context, root string, be backlog.Backend,
 			if base == "" {
 				base = e.Base
 			}
-			paths = append(paths, e.changed(ctx, wt, base, shared)...)
+			paths = append(paths, e.changed(ctx, e.remoteName(root), wt, base, shared)...)
 		}
 		sort.Strings(paths)
 		x := InFlight{Slot: name, Issue: id, Paths: paths, Scopes: sc, ScopeSource: src}
@@ -510,10 +510,11 @@ func (e Env) queuedChanged(ctx context.Context, root string, q worker.QueuedPR, 
 		return nil
 	}
 	head := branch
-	if res, err := e.Git(ctx, root, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+branch); err == nil && res.ExitCode == 0 {
-		head = "origin/" + branch
+	remote := e.remoteName(root)
+	if res, err := e.Git(ctx, root, "rev-parse", "--verify", "-q", "refs/remotes/"+remote+"/"+branch); err == nil && res.ExitCode == 0 {
+		head = remote + "/" + branch
 	}
-	paths, err := git.ChangedPaths(ctx, e.Git, root, git.RemoteBase(ctx, e.Git, root, base)+"..."+head)
+	paths, err := git.ChangedPaths(ctx, e.Git, root, git.RemoteBase(ctx, e.Git, root, remote, base)+"..."+head)
 	if err != nil {
 		return nil
 	}
@@ -522,14 +523,14 @@ func (e Env) queuedChanged(ctx context.Context, root string, q worker.QueuedPR, 
 
 // changed lists the paths a worktree changed against the base: commits on its
 // branch and uncommitted files.
-func (e Env) changed(ctx context.Context, wt, base string, shared []string) []string {
+func (e Env) changed(ctx context.Context, remote, wt, base string, shared []string) []string {
 	seen := map[string]bool{}
 	add := func(p string) {
 		if !overlap.Shared(shared, p) {
 			seen[p] = true
 		}
 	}
-	if paths, err := git.ChangedPaths(ctx, e.Git, wt, git.RemoteBase(ctx, e.Git, wt, base)+"...HEAD"); err == nil {
+	if paths, err := git.ChangedPaths(ctx, e.Git, wt, git.RemoteBase(ctx, e.Git, wt, remote, base)+"...HEAD"); err == nil {
 		for _, p := range paths {
 			add(p)
 		}

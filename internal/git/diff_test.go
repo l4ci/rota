@@ -122,18 +122,25 @@ func TestCountLinesSkipsBinary(t *testing.T) {
 func TestRemoteBase(t *testing.T) {
 	dir := gittest.NewRepo(t, "main")
 	ctx := context.Background()
-	if got := RemoteBase(ctx, Exec, dir, "main"); got != "main" {
+	if got := RemoteBase(ctx, Exec, dir, "origin", "main"); got != "main" {
 		t.Fatalf("no remote: got %q", got)
 	}
-	if _, ok := RemoteRef(ctx, Exec, dir, ""); ok {
+	if _, ok := RemoteRef(ctx, Exec, dir, "origin", ""); ok {
 		t.Fatal("empty base resolved")
 	}
 	gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
-	if got := RemoteBase(ctx, Exec, dir, "main"); got != "origin/main" {
+	if got := RemoteBase(ctx, Exec, dir, "origin", "main"); got != "origin/main" {
 		t.Fatalf("with remote: got %q", got)
 	}
-	if ref, ok := RemoteRef(ctx, Exec, dir, "main"); !ok || ref != "origin/main" {
+	if ref, ok := RemoteRef(ctx, Exec, dir, "origin", "main"); !ok || ref != "origin/main" {
 		t.Fatalf("RemoteRef = %q, %v", ref, ok)
+	}
+	if got := RemoteBase(ctx, Exec, dir, "upstream", "main"); got != "main" {
+		t.Fatalf("other remote absent: got %q", got)
+	}
+	gittest.Run(t, dir, "update-ref", "refs/remotes/upstream/main", "HEAD")
+	if ref, ok := RemoteRef(ctx, Exec, dir, "upstream", "main"); !ok || ref != "upstream/main" {
+		t.Fatalf("RemoteRef(upstream) = %q, %v", ref, ok)
 	}
 }
 
@@ -208,12 +215,12 @@ func TestRemoteBaseSpellings(t *testing.T) {
 	ctx := context.Background()
 	gittest.Run(t, dir, "update-ref", "refs/remotes/origin/release/1.x", "HEAD")
 	gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
-	if got := RemoteBase(ctx, Exec, dir, "release/1.x"); got != "origin/release/1.x" {
+	if got := RemoteBase(ctx, Exec, dir, "origin", "release/1.x"); got != "origin/release/1.x" {
 		t.Fatalf("slash base: got %q", got)
 	}
 	// a base already spelled origin/x asks for origin/origin/x, which is absent,
 	// so it comes back unchanged
-	if got := RemoteBase(ctx, Exec, dir, "origin/main"); got != "origin/main" {
+	if got := RemoteBase(ctx, Exec, dir, "origin", "origin/main"); got != "origin/main" {
 		t.Fatalf("origin-spelled base: got %q", got)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/git"
 	ms "github.com/l4ci/rota/internal/milestone"
 )
@@ -24,7 +25,8 @@ type milestoneBranchSteps struct {
 
 // planMilestoneBranch plans the branch work of moving id to the status to,
 // refusing what must not start (an unanswered keep/delete, a base that does
-// not resolve) before anything changes. A project with no origin remote, or
+// not resolve) before anything changes. A project with no git.remote remote
+// (origin when unset), or
 // no git repository, has no branch to manage: the plan is empty.
 func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneBranchSteps, error) {
 	dir, err := gitDir(c)
@@ -36,12 +38,20 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 	if in, err := r.IsRepo(ctx); err != nil || !in {
 		return milestoneBranchSteps{}, noGitIsNoBranch(err)
 	}
-	if ok, err := r.Ok(ctx, "remote", "get-url", "origin"); err != nil || !ok {
+	root, err := c.Root()
+	if err != nil {
+		return milestoneBranchSteps{}, err
+	}
+	remote, err := config.GitRemote(c.projectConfig(root))
+	if err != nil {
+		return milestoneBranchSteps{}, Refused("%v", err)
+	}
+	if ok, err := r.Ok(ctx, "remote", "get-url", remote); err != nil || !ok {
 		return milestoneBranchSteps{}, noGitIsNoBranch(err)
 	}
 	branch := milestoneBranch(id)
 	exists := func() (bool, error) {
-		res, err := r.Run(ctx, "ls-remote", "--exit-code", "--heads", "origin", "refs/heads/"+branch)
+		res, err := r.Run(ctx, "ls-remote", "--exit-code", "--heads", remote, "refs/heads/"+branch)
 		switch {
 		case err != nil:
 			return false, gitErr(err)
@@ -50,15 +60,15 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 		case res.ExitCode == 2:
 			return false, nil
 		}
-		return false, Unavailable("cannot read origin for %s: %s", branch, strings.TrimSpace(res.Stderr))
+		return false, Unavailable("cannot read %s for %s: %s", remote, branch, strings.TrimSpace(res.Stderr))
 	}
 	push := func(src, dst string) error {
-		res, err := r.Run(ctx, "push", "origin", src+":refs/heads/"+dst)
+		res, err := r.Run(ctx, "push", remote, src+":refs/heads/"+dst)
 		if err != nil {
 			return gitErr(err)
 		}
 		if res.ExitCode != 0 {
-			return Refused("could not push %s to origin: %s", dst, strings.TrimSpace(res.Stderr))
+			return Refused("could not push %s to %s: %s", dst, remote, strings.TrimSpace(res.Stderr))
 		}
 		return nil
 	}
@@ -66,22 +76,22 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 		if has, err := exists(); err != nil || !has {
 			return err
 		}
-		res, err := r.Run(ctx, "push", "origin", "--delete", branch)
+		res, err := r.Run(ctx, "push", remote, "--delete", branch)
 		if err != nil {
 			return gitErr(err)
 		}
 		if res.ExitCode != 0 {
-			return Refused("could not delete %s on origin: %s", branch, strings.TrimSpace(res.Stderr))
+			return Refused("could not delete %s on %s: %s", branch, remote, strings.TrimSpace(res.Stderr))
 		}
 		return nil
 	}
 	fetch := func() error {
-		res, err := r.Run(ctx, "fetch", "-q", "origin", "refs/heads/"+branch)
+		res, err := r.Run(ctx, "fetch", "-q", remote, "refs/heads/"+branch)
 		if err != nil {
 			return gitErr(err)
 		}
 		if res.ExitCode != 0 {
-			return Unavailable("could not fetch %s from origin: %s", branch, strings.TrimSpace(res.Stderr))
+			return Unavailable("could not fetch %s from %s: %s", branch, remote, strings.TrimSpace(res.Stderr))
 		}
 		return nil
 	}
@@ -95,7 +105,7 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 		if !ok {
 			return milestoneBranchSteps{}, Resolution(noBaseMsg)
 		}
-		base = git.RemoteBase(ctx, c.deps().Git, dir, base)
+		base = git.RemoteBase(ctx, c.deps().Git, dir, remote, base)
 		return milestoneBranchSteps{before: func() error {
 			if has, err := exists(); err != nil || has {
 				return err
@@ -126,7 +136,7 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 				return remove()
 			}}, nil
 		}
-		return milestoneBranchSteps{}, Usage("%s has a branch on origin: pass --branch keep (renames it %s) or --branch delete", id, milestoneArchiveBranch(id))
+		return milestoneBranchSteps{}, Usage("%s has a branch on %s: pass --branch keep (renames it %s) or --branch delete", id, remote, milestoneArchiveBranch(id))
 	case "planned":
 		cur, err := storedMilestoneStatus(st, id)
 		if err != nil || cur != "active" {
@@ -143,7 +153,7 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 		if !ok {
 			return milestoneBranchSteps{}, Resolution(noBaseMsg)
 		}
-		base = git.RemoteBase(ctx, c.deps().Git, dir, base)
+		base = git.RemoteBase(ctx, c.deps().Git, dir, remote, base)
 		return milestoneBranchSteps{before: func() error {
 			if err := fetch(); err != nil {
 				return err

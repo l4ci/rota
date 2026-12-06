@@ -257,7 +257,7 @@ func workflowLabelFindings(label string, stale []tracker.IssueKey, labelled map[
 }
 
 // stalledFindings checks activity only for alive, unfinished slots.
-func (e Env) stalledFindings(ctx context.Context, rows []*Row, views map[string]*view, slotObj map[string]*worker.Slot, hostOK bool, alive, waiting map[string]bool) []Finding {
+func (e Env) stalledFindings(ctx context.Context, root string, rows []*Row, views map[string]*view, slotObj map[string]*worker.Slot, hostOK bool, alive, waiting map[string]bool) []Finding {
 	var findings []Finding
 	now := e.Worker.Now
 	if hostOK {
@@ -278,7 +278,7 @@ func (e Env) stalledFindings(ctx context.Context, rows []*Row, views map[string]
 			}
 			v := views[r.Name]
 			st := e.Stalled(ctx, StallInput{
-				Worktree: v.worktree, Base: v.base, Holds: true, Alive: true,
+				Worktree: v.worktree, Base: v.base, Remote: e.remoteName(root), Holds: true, Alive: true,
 				Escalated: waiting[r.Name], ActiveAt: s.LastAlive(), Minutes: e.Round.StallMinutes,
 			}, now())
 			if st.Stalled {

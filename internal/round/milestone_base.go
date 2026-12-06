@@ -42,38 +42,46 @@ func (e Env) milestoneBase(ctx context.Context, root string, be Board, it *backl
 	if err != nil || id == "" {
 		return "", "", err
 	}
-	if res, err := e.Git(ctx, root, "remote", "get-url", "origin"); err != nil || res.ExitCode != 0 {
+	remote, err := e.remote(root)
+	if err != nil {
+		return "", "", err
+	}
+	if res, err := e.Git(ctx, root, "remote", "get-url", remote); err != nil || res.ExitCode != 0 {
 		return "", "", nil
 	}
 	branch := milestone.Branch(id)
-	res, err := e.Git(ctx, root, "ls-remote", "--exit-code", "--heads", "origin", "refs/heads/"+branch)
+	res, err := e.Git(ctx, root, "ls-remote", "--exit-code", "--heads", remote, "refs/heads/"+branch)
 	switch {
 	case err != nil || (res.ExitCode != 0 && res.ExitCode != 2):
-		return "", "", blocked(blockedby.Fetch, "could not read origin to look for %s (%s)", branch, gitWhy(res.Stderr, err))
+		return "", "", blocked(blockedby.Fetch, "could not read %s to look for %s (%s)", remote, branch, gitWhy(res.Stderr, err))
 	case res.ExitCode == 2:
 		// An active milestone from before branches were cut: its issues
 		// keep the round base rather than stall.
-		return "", fmt.Sprintf("%s is tagged to active milestone %s, but origin has no %s: it keeps the round base (run `rota milestone status %s --to active` to cut it)", it.ID, id, branch, id), nil
+		return "", fmt.Sprintf("%s is tagged to active milestone %s, but %s has no %s: it keeps the round base (run `rota milestone status %s --to active` to cut it)", it.ID, id, remote, branch, id), nil
 	}
 	return branch, "", nil
 }
 
-// fetchBase fetches origin/<base> and keeps a local <base> beside it (the
+// fetchBase fetches <remote>/<base> and keeps a local <base> beside it (the
 // worktree-side verbs that cut from or compare against a slot's base read the
 // local branch), then returns the ref a branch is cut from. A local branch
 // that cannot fast-forward (checked out elsewhere) stays as it is.
 func (e Env) fetchBase(ctx context.Context, root, base string) (string, error) {
-	res, err := e.Git(ctx, root, "fetch", "-q", "origin", base)
-	if err != nil || res.ExitCode != 0 {
-		return "", blocked(blockedby.Fetch, "could not fetch origin/%s to cut the branch from (%s)", base, gitWhy(res.Stderr, err))
+	remote, err := e.remote(root)
+	if err != nil {
+		return "", err
 	}
-	from := "origin/" + base
+	res, err := e.Git(ctx, root, "fetch", "-q", remote, base)
+	if err != nil || res.ExitCode != 0 {
+		return "", blocked(blockedby.Fetch, "could not fetch %s/%s to cut the branch from (%s)", remote, base, gitWhy(res.Stderr, err))
+	}
+	from := remote + "/" + base
 	if res, err := e.Git(ctx, root, "rev-parse", "--verify", "--quiet", "refs/heads/"+base); err == nil && res.ExitCode != 0 {
 		if res, err := e.Git(ctx, root, "branch", base, from); err != nil || res.ExitCode != 0 {
 			return "", blocked(blockedby.Fetch, "could not create %s from %s (%s)", base, from, gitWhy(res.Stderr, err))
 		}
 	} else {
-		e.Git(ctx, root, "fetch", "-q", "origin", base+":"+base)
+		e.Git(ctx, root, "fetch", "-q", remote, base+":"+base)
 	}
 	return from, nil
 }
