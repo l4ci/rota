@@ -204,7 +204,9 @@ func footprint(body, extra string, tracked, shared []string) []string {
 		}
 		seen := map[string]bool{}
 		for _, tok := range pathTokenRe.FindAllString(body+"\n"+extra, -1) {
-			tok = strings.TrimLeft(strings.Trim(tok, ".,:;"), "./")
+			// Trim punctuation by suffix only: a leading dot belongs to
+			// dot-paths (.github/...). Clean drops leading "./" runs.
+			tok = strings.TrimLeft(overlap.Clean(strings.TrimRight(tok, ".,:;")), "/")
 			if tok == "" || seen[tok] {
 				continue
 			}
