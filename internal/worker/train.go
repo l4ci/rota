@@ -230,6 +230,9 @@ type trainPlan struct {
 	remote bool
 	onCI   bool
 	verify func(string) (VerifyResult, error)
+	// fullVerify is the unreduced test.full runner. pickTier rebinds verify to
+	// a reduced tier; the landed-tree check (verifyLanded) needs the full one.
+	fullVerify func(string) (VerifyResult, error)
 	// A reduced tier replaces test.full/test.e2e for this scratch tree only.
 	tierCfg          *GateConfig
 	tierRan          string
@@ -519,7 +522,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 		done, err := trainBrokeResult(res, brokeMsg)
 		return p.trainPlan, p.res, done, err
 	}
-	p.verify, p.onCI = verify, onCI
+	p.verify, p.fullVerify, p.onCI = verify, verify, onCI
 
 	// Order the members to minimise predicted conflicts, or take --order.
 	foots, err := t.trainFootprints(root, baseRef, res.Members, headRef)
@@ -1689,12 +1692,15 @@ func (t *trainRun) verifyLanded(p trainPlan, res *landing.TrainResult) (bool, er
 	if !p.onCI && t.o.NoVerify && len(p.in.cfg.Full) == 0 && len(p.in.cfg.E2E) == 0 {
 		return false, nil
 	}
-	full, err := p.verify(t.root)
-	tier := p.tierRan
-	if tier == "" {
-		tier = tierFull
+	// The landed base holds merges beyond the members, so a reduced tier's
+	// premise (only the members' files changed) no longer holds: verify in full,
+	// as the gate's VERIFY-AGAIN does (#4870).
+	verify := p.verify
+	if p.fullVerify != nil {
+		verify = p.fullVerify
 	}
-	t.verificationEnv().recordVerification(t.root, t.o.Round, tier, GateTarget{}, landedPRs(res), full)
+	full, err := verify(t.root)
+	t.verificationEnv().recordVerification(t.root, t.o.Round, tierFull, GateTarget{}, landedPRs(res), full)
 	if err != nil {
 		return true, err
 	}

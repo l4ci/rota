@@ -5,10 +5,12 @@ import (
 	"context"
 	"github.com/l4ci/rota/internal/landing"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/flakeledger"
+	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/landfreeze"
 )
 
@@ -160,5 +162,47 @@ func TestLandedTrainFlakeLedgerWriteFailureWarns(t *testing.T) {
 				t.Fatalf("landed e2e timing target lost: %+v", last)
 			}
 		})
+	}
+}
+
+// A reduced-tier train that lands a tree different from the scratch merge must
+// verify the landed base with test.full: the cheap tier's premise (only the
+// members' files changed) no longer holds there (#4870).
+func TestLandedTrainVerifiesInFullWhenTierWasReduced(t *testing.T) {
+	w := trainWorld(t, "full", "b1")
+	w.setConfig(`{"test":{"full":["full"],"e2e":["e2e"]}}`)
+	if err := os.MkdirAll(filepath.Join(w.dir, ".git", "rota"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := w.env(false)
+	e.Shell = func(_ context.Context, _, cmd string) (string, int) {
+		if cmd == "full" {
+			return "--- FAIL: TestFull (0s)\nFAIL\n", 1
+		}
+		return "ok\n", 0
+	}
+	e = e.WithDefaults()
+	in, err := e.GateInput(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &trainRun{Env: e.withContext(bg), e: e, ctx: bg, root: w.dir, o: TrainOpts{Base: "main"}}
+	docsCfg := in.cfg
+	docsCfg.Full = []string{"docs"}
+	p := trainPlan{in: in, tierCfg: &docsCfg, tierRan: "test.docs",
+		verify:     func(dir string) (VerifyResult, error) { return e.runGateVerify(bg, docsCfg.Full, dir, in.ledger) },
+		fullVerify: func(dir string) (VerifyResult, error) { return e.runGateVerify(bg, in.cfg.Full, dir, in.ledger) },
+	}
+	res := landing.TrainResult{}
+	stop, err := tr.verifyLanded(p, &res)
+	if err != nil || !stop || res.Verdict != landing.GateVerifyFailed {
+		t.Fatalf("red test.full on the landed base must stop the train: stop=%v err=%v res=%+v", stop, err, res)
+	}
+	if stored, err := landfreeze.Read(filepath.Join(w.dir, ".git", "rota", "freeze.json")); err != nil || !stored.Active {
+		t.Fatalf("a red full verification must freeze the landed base: %+v %v", stored, err)
+	}
+	events := verificationEvents(t, w.dir)
+	if len(events) == 0 || events[0].Detail == nil || jsonx.Str(events[0].Detail, "tier") != tierFull {
+		t.Fatalf("the landed verification must name the full tier: %+v", events)
 	}
 }
