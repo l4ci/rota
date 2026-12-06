@@ -758,3 +758,27 @@ func TestUmbrellaReleaseClosePartialFailure(t *testing.T) {
 		})
 	}
 }
+
+// A close that fails after the merge must not lose the merge: the result keeps
+// the SHA, tries every linked item and lists what closed and what failed.
+func TestIssuesMergePRReportsMergeWhenAnItemCloseFails(t *testing.T) {
+	b, f := rrOne(t)
+	// PR 25 closes #1 and #2. Losing #1 while the merge runs makes its close fail.
+	lander := func(ctx context.Context, pt PRTracker, pr int, head string) (string, error) {
+		f.Fake.Issues = slices.DeleteFunc(f.Fake.Issues, func(is tracker.Issue) bool { return is.Num() == 1 })
+		return stubLander(ctx, pt, pr, head)
+	}
+	res, err := b.MergePRGated(25, nil, nil, lander)
+	if err != nil {
+		t.Fatalf("a merged PR must not return an error: %v", err)
+	}
+	if res.SHA != rrSHA {
+		t.Fatalf("SHA %q", res.SHA)
+	}
+	if len(res.Closed) != 1 || res.Closed[0].Ref() != "B2" {
+		t.Fatalf("closed %+v", res.Closed)
+	}
+	if len(res.Failed) != 1 || res.Failed[0].ID != "F1" || res.Failed[0].Err == nil {
+		t.Fatalf("failed %+v", res.Failed)
+	}
+}

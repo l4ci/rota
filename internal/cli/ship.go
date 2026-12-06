@@ -546,6 +546,20 @@ func shipPRMerge(fs *flag.FlagSet) RunFunc {
 			closed = append(closed, r.ID)
 			lines = append(lines, "closed "+r.Ref())
 		}
+		if len(merged.Failed) > 0 {
+			// The PR is merged; only the bookkeeping is unfinished. Say so,
+			// keep the SHA and exit failed so the caller finishes the close.
+			failed := []string{}
+			for _, f := range merged.Failed {
+				failed = append(failed, f.ID)
+				lines = append(lines, "not closed "+f.ID+": "+f.Err.Error())
+			}
+			e := Failed("PR %s merged as %s but %d linked item(s) did not close: %s",
+				args[0], merged.SHA, len(failed), strings.Join(failed, ", "))
+			e.Hint = "the PR is merged; close the listed items with rota item complete"
+			return Result{Data: jsonx.Obj("pr", pr, "merged", true, "sha", merged.SHA, "closed", closed, "failed", failed, "changed", true),
+				Text: strings.Join(lines, "\n")}, e
+		}
 		return Result{Data: jsonx.Obj("pr", pr, "sha", merged.SHA, "closed", closed, "changed", true),
 			Text: strings.Join(lines, "\n")}, nil
 	}
