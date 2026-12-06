@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -60,7 +61,33 @@ func TestWorkerRelayMissingBodyFile(t *testing.T) {
 	dir := workerProject(t, `{}`)
 	missing := filepath.Join(t.TempDir(), "missing")
 	code, out, errOut := rotaIn(t, dir, "worker", "dispatch", "joy", "--relay", "--body-file", missing)
-	if code != ExitResolution || !strings.Contains(errOut, "body file not found: "+missing) || strings.Contains(errOut, "bug in rota") {
+	if code != ExitResolution || !strings.Contains(errOut, "cannot read --body-file: no such file or directory: "+missing) || strings.Contains(errOut, "bug in rota") {
+		t.Errorf("exit %d: %s %s", code, out, errOut)
+	}
+}
+
+// A relay body file that exists but cannot be read reports the cause, not
+// "not found" (#4904). A directory fails the same way for any user.
+func TestWorkerRelayUnreadableBodyFile(t *testing.T) {
+	dir := workerProject(t, `{}`)
+	unreadable := t.TempDir()
+	code, out, errOut := rotaIn(t, dir, "worker", "dispatch", "joy", "--relay", "--body-file", unreadable)
+	if code != ExitResolution || strings.Contains(errOut, "not found") || !strings.Contains(errOut, "cannot read --body-file: ") || !strings.Contains(errOut, unreadable) {
+		t.Errorf("exit %d: %s %s", code, out, errOut)
+	}
+}
+
+// A recovery dispatch (a --task for the slot's own claimed task) reports the
+// cause of an unreadable notes file too (#4904).
+func TestWorkerRecoveryUnreadableBodyFile(t *testing.T) {
+	dir := workerProject(t, `{}`)
+	reg := `{"slots":[{"name":"joy","kind":"claude","task":"7","claimId":"c1"}]}`
+	if err := os.WriteFile(filepath.Join(dir, ".rota", "workers.json"), []byte(reg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unreadable := t.TempDir()
+	code, out, errOut := rotaIn(t, dir, "worker", "dispatch", "joy", "--task", "7", "--body-file", unreadable)
+	if code != ExitResolution || strings.Contains(errOut, "not found") || !strings.Contains(errOut, "cannot read --body-file: ") || !strings.Contains(errOut, unreadable) {
 		t.Errorf("exit %d: %s %s", code, out, errOut)
 	}
 }
