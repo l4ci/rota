@@ -136,7 +136,7 @@ func noBlockingFindings(c *Ctx, root, issue, slot, head string) error {
 	}
 	var branch string
 	for _, s := range reg.Slots() {
-		if (slot != "" && s.Name() == slot) || (slot == "" && s.Issue() == issue) {
+		if (slot != "" && s.Name() == slot) || (slot == "" && s.Holds(issue)) {
 			branch = s.Branch()
 			break
 		}

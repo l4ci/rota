@@ -149,10 +149,7 @@ func roundState(freeze string, v roundView, round int) string {
 		if lv := worker.JudgeLiveness(worker.LivenessEvidence{State: st, Reason: s.Reason()}); lv.State == worker.LivenessUnverifiable && s.Reason() != "" {
 			p += ":" + s.Reason()
 		}
-		is := s.Issue()
-		if is == "" {
-			is = s.HeldID()
-		}
+		is := s.HeldID()
 		if is != "" {
 			p += " #" + strings.TrimPrefix(is, "#")
 		}

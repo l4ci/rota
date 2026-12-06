@@ -88,10 +88,6 @@ func (s *Slot) SetWorkspaceID(id string) {
 }
 func (s *Slot) State() string { return jsonx.Str(s.o, "state") }
 
-// Issue is the issue number recorded on the slot ("" when none). The prompt
-// digest shows it before falling back to HeldID.
-func (s *Slot) Issue() string { return jsonx.Str(s.o, "issue") }
-
 func (s *Slot) Task() string    { return jsonx.Str(s.o, "task") }
 func (s *Slot) ClaimID() string { return jsonx.Str(s.o, "claimId") }
 func (s *Slot) Kind() string {
@@ -365,7 +361,7 @@ func NewSlot(name, branch, worktree, base, handle string) *Slot {
 	o.Set("base", base)
 	o.Set("handle", nil)
 	s.SetHandle(handle)
-	o.Set("state", "idle")
+	s.setState("idle", "")
 	o.Set("task", nil)
 	o.Set("pr", nil)
 	// Orchestrator relays sent to this slot, for the gate's
@@ -553,10 +549,11 @@ func (s *Slot) SetAwaitingDone(v bool) {
 }
 
 // Park unbinds the slot, marks it idle and puts it back on its park branch.
-// dropHandle also forgets the pane handle (the session is gone).
-func (s *Slot) Park(dropHandle bool) {
+// dropHandle also forgets the pane handle (the session is gone). now stamps
+// the stall clock, as MarkState does.
+func (s *Slot) Park(dropHandle bool, now string) {
 	s.Unbind()
-	s.o.Set("state", "idle")
+	s.setState("idle", now)
 	s.o.Set("branch", ParkBranch(s.Name()))
 	if dropHandle {
 		s.o.Set("handle", nil)
@@ -584,10 +581,10 @@ func (s *Slot) setState(next, now string) {
 	s.o.Set("state", next)
 }
 
-// Release is the pane going away: no handle, idle.
-func (s *Slot) Release() {
+// Release is the pane going away: no handle, idle. now stamps the stall clock.
+func (s *Slot) Release(now string) {
 	s.o.Set("handle", nil)
-	s.o.Set("state", "idle")
+	s.setState("idle", now)
 	s.ClearCoreDelivery()
 	s.SetDonePromoted(false)
 }

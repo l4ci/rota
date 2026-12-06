@@ -63,7 +63,7 @@ func bounceFixtureVerdict(t *testing.T, findings, v string) (dir, head string) {
 	_, out, _ := rotaIn(t, dir, "verdict", "show", "--json")
 	head = data(t, out)["head"].(string)
 	gittest.Run(t, dir, "checkout", "-q", "main")
-	if err := os.WriteFile(filepath.Join(dir, ".rota", "workers.json"), []byte(`{"slots":[{"name":"w1","issue":"31","branch":"feat/x","state":"done"}]}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, ".rota", "workers.json"), []byte(`{"slots":[{"name":"w1","task":"31","branch":"feat/x","state":"done"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir, head

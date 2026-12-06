@@ -21,12 +21,12 @@ func (f *moveFx) queueBen(t *testing.T) string {
 	if err := worker.Update(f.root, func(doc *worker.Doc) {
 		doc.QueuePR(worker.QueuedPR{Issue: "12", Branch: branch, PR: "https://github.com/o/r/pull/7", Base: "main", From: "ben", ClaimID: "ben@1", Round: 1})
 		if s := doc.Slot("ben"); s != nil {
-			s.Park(false)
+			s.Park(false, "")
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := freeSlot(f.root, "ben", false); err != nil {
+	if err := freeSlot(f.root, "ben", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	return branch

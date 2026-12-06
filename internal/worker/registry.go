@@ -638,7 +638,6 @@ func PromoteBundleLead(root, lead string) error {
 		for _, s := range d.Slots() {
 			if b := s.Bundle(); s.HeldID() == want && len(b) > 0 {
 				s.SetTask(b[0])
-				s.o.Set("issue", b[0])
 				s.SetBundle(b[1:])
 			}
 		}

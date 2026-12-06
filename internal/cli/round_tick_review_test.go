@@ -57,7 +57,7 @@ func TestAutopilotReviewProbeLetsPRStateReachGate(t *testing.T) {
 func TestAutopilotReviewProbeMustConfirmReadiness(t *testing.T) {
 	dir := nudgeProject(t, []string{"ben/2175-x"}, nil)
 	addRegistryRows(t, dir, map[string][]map[string]any{
-		"slots": {{"name": "ben", "state": "done", "branch": "ben/2175-x", "pr": "#11", "issue": "2175"}},
+		"slots": {{"name": "ben", "state": "done", "branch": "ben/2175-x", "pr": "#11", "task": "2175"}},
 	})
 	c := &Ctx{Deps: testDeps(), ctx: context.Background(), Stderr: io.Discard}
 	// No origin: the probe stops before it can read the head's reviews.
