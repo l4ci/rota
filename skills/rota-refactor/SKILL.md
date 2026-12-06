@@ -78,9 +78,17 @@ Use the glossary's names for domain concepts. Do not re-suggest what a recorded 
 
 ### Step 2 — Explore
 
-Dispatch one exploration subagent on `orchestrator.model` (`light` is enough for a small area), scoped to the area. With an `<area>`, rank files by inbound imports, then size, then recent change. With none, rank by churn first (`git log --since=90.days --name-only --pretty=format: | sort | uniq -c | sort -rn`), then inbound imports, then size; read the top fifth in full plus one hop of callers and importers; sample the rest. Stop at 8 to 12 findings, or after 30+ files with no new kind of friction in the last 5. Do not pad.
+Build the target list first: with an `<area>`, its files ranked by inbound imports, then size, then recent change. With none, the whole repo ranked by churn first (`git log --since=90.days --name-only --pretty=format: | sort | uniq -c | sort -rn`), then inbound imports, then size. The top fifth is the **must-read set**: read in full, plus one hop of callers and importers. Sample the rest.
 
-Read [`less-code.md`](less-code.md) into the brief: it also looks for code to delete or shrink, in the same pass and under the same cap. Per finding it reports files with line ranges, one concrete case (Step 4), the friction in vocabulary terms, the deletion-test result, what is hard to test today and the dependency category (Step 3). It also reports the areas it did not read, sampled files included. No interface proposals.
+**Carry over.** Read the last run's list for this target, saved by Step 4 at `$(rota git tmp-dir)/refactor/<area-slug>.not-checked` (`<area-slug>` is the area with `/` as `-`, or `repo`). Put its files first in the must-read set, so this run starts where the last one stopped. With no such file (first run, or the temp root was reaped), start fresh and say so in the report.
+
+**Slices.** Split the target list into fixed file slices of about 40 files, cut in ranked order, and dispatch one exploration subagent per slice on `orchestrator.model` (`light` is enough for a small area; one slice needs one subagent). Give each explorer its slice as an explicit file list: it reads those files and nothing else is its coverage. Each explorer reports `read <n>/<slice size>` and lists the files it did not read, sampled files included. Do not let two explorers share a file.
+
+Stop at 8 to 12 findings across all slices, or after 30+ files with no new kind of friction in the last 5. Do not pad.
+
+Read [`less-code.md`](less-code.md) into each brief: it also looks for code to delete or shrink, in the same pass and under the same cap. Read [`parity.md`](parity.md) into each brief too: it compares the rules both sides of a seam implement. Per finding an explorer reports files with line ranges, one concrete case (Step 4), the friction in vocabulary terms, the deletion-test result, what is hard to test today and the dependency category (Step 3). No interface proposals.
+
+**Coverage.** Sum the explorers' counts. The coverage rule is met when every file of the must-read set was read in full; state `Coverage: <files read>/<target count>, must-read set <read>/<size>`. When it is not met, run one more explorer on the unread must-read files before ranking, then report what is still unread.
 
 ### Step 3 — Rank
 
@@ -155,7 +163,7 @@ Body sections:
 - **## Acceptance**: checkable boxes: the interface the callers use afterwards, which duplicated logic is gone, which tests cross the seam. Include "existing tests still pass" and "unit tests superseded by seam-level tests are removed, not kept alongside". With a Behaviour to keep section, add "every behaviour listed under Behaviour to keep still runs, or the PR names its removal and justifies it".
 - **## Out of scope**: one to three bullets on what the fix must not touch, or "nothing noted". `rota round assign` copies it into the worker brief.
 
-Report: table of filed issues (number, title, tier, strength, net lines) with the summed net line estimate, skipped duplicates with the matched issue, dropped findings with the reason, the top recommendation. End it with one line, `Not checked: <areas the review did not read>` (`Not checked: nothing` only when every file in scope was read in full). Zero filed is valid.
+Report: a coverage line (`Coverage: <files read>/<target count>`, Step 2), then a table of filed issues (number, title, tier, strength, net lines) with the summed net line estimate, skipped duplicates with the matched issue, dropped findings with the reason, the top recommendation. End it with one line, `Not checked: <areas the review did not read>` (`Not checked: nothing` only when every file in scope was read in full). Save that file list (one path per line, empty for nothing) to `$(rota git tmp-dir)/refactor/<area-slug>.not-checked` so the next run on the same target starts there (Step 2). Zero filed is valid.
 
 A hosted round architecture-review worker ends with `ROTA-DONE <slot> issues:#a,#b` for filed issues or `ROTA-DONE <slot> issues:none` for no findings. The summary above that line ends with the same `Not checked:` line; the `ROTA-DONE` line stays last and unchanged. Printing that final line reports completion; `round report` is solo-only. Solo reporting with no findings uses `rota round report <slot> --state done --issues none` (include `--attempt <id>` when briefed).
 
@@ -169,6 +177,7 @@ Read [`fix-path.md`](fix-path.md) when `--fix` was passed and follow it. `--fix`
 
 ## References
 
+- [`parity.md`](parity.md): the parity lens, comparing the rules two sides of a seam implement.
 - [`less-code.md`](less-code.md): the less-code finding kinds, net line estimate, impact tier and batching of small findings.
 - [`options.md`](options.md): umbrella projects, `--map` mode, `--interactive` filing, recording rejections.
 - [`fix-path.md`](fix-path.md): `--fix` configuration, clean-tree guard and the fix steps.
