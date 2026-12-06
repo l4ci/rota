@@ -132,10 +132,24 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 	// after it, so a change while disconnected is read from current state
 	// (the seen dedupe keeps it from being reported twice). After
 	// maxResubscribe losses in a row it drops to polling and says so once.
+	// A nil cause is a stale-handle re-watch (the slot moved to a new
+	// session), not a lost stream: it tries once without spending the budget,
+	// and a failed attempt is then handled as a loss.
 	lost := 0
 	resubscribe := func(cause error) {
 		w.Close()
 		w = nil
+		if cause == nil {
+			nw, err := wh.Watch(ctx, wt)
+			if err == nil {
+				w = nw
+				return
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			cause = err
+		}
 		for lost++; lost <= maxResubscribe; lost++ {
 			nw, err := wh.Watch(ctx, wt)
 			if err == nil {
