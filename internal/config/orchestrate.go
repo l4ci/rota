@@ -148,15 +148,11 @@ const (
 // test.full does not; it is non-empty only for Stale. A key the local overlay or the global config supplies is not missing.
 func Check(env cfgdir.Env, root string) (status string, missing []string) {
 	missing = []string{}
-	raw, err := ReadLayer(configPath(root))
-	if errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(configPath(root)); errors.Is(err, os.ErrNotExist) {
 		return Fresh, missing
 	}
+	doc, err := readStrictObject(configPath(root), ErrCorrupt)
 	if err != nil {
-		return Corrupt, missing
-	}
-	doc, ok := decodeObject(raw)
-	if !ok {
 		return Corrupt, missing
 	}
 	global := globalLayer(env)

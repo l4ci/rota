@@ -57,3 +57,14 @@ func TestReadJSONOtherReadErrorIsNotUnreadable(t *testing.T) {
 		t.Fatalf("found=%v err=%v", found, err)
 	}
 }
+
+// A strict read refuses invalid UTF-8 as ErrUnreadable (#4908).
+func TestReadJSONStrictBlankRefusesInvalidUTF8(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c.json")
+	if err := os.WriteFile(path, []byte("{\"a\":\"\xff\"}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadJSONStrictBlank(path, nil); !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("err = %v, want ErrUnreadable", err)
+	}
+}
