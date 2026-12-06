@@ -165,7 +165,7 @@ func TestRoundOverviewPassCallCount(t *testing.T) {
 	}
 	// An equality: when the count drops, lower pinned to match so the pin
 	// keeps catching growth from the new floor.
-	const pinned = 21
+	const pinned = 22 // includes the tracker milestone list the milestone scope reads (#4861)
 	if len(calls) != pinned {
 		t.Errorf("%d forge calls in one pass, pinned at %d:\n%s", len(calls), pinned, strings.Join(calls, "\n"))
 	}
