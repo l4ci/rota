@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -86,7 +87,7 @@ type GateConfig struct {
 	change     change.Policy
 	changeErr  error
 	tddErr     error
-	testsErr   error // a malformed test.fast or test.full
+	testsErr   error // a malformed test command list or test.ciChecks
 	isolate    bool
 	isolateErr error
 	slots      int
@@ -113,10 +114,6 @@ func (e Env) GateConfig(root string) GateConfig {
 func ParseGateConfig(cfg any) GateConfig {
 	rs := roundcfg.Lenient(cfg)
 	c := GateConfig{
-		E2E:             commandList(cfg, "test.e2e"),
-		CIChecks:        commandList(cfg, "test.ciChecks"),
-		Docs:            commandList(cfg, "test.docs"),
-		Small:           commandList(cfg, "test.small"),
 		Tracker:         tracker.SettingsFromConfig(cfg),
 		InProgressLabel: rs.Labels.InProgress,
 		ClosedLabels:    config.ClosedIssueLabels(cfg),
@@ -126,6 +123,12 @@ func ParseGateConfig(cfg any) GateConfig {
 	}
 	t := rs.Tests
 	c.Full, c.Fast, c.legacy, c.testsErr = t.Full, t.Fast, t.Legacy, t.Err
+	var e2eErr, ciChecksErr, docsErr, smallErr error
+	c.E2E, e2eErr = checkedCommandList(cfg, "test.e2e")
+	c.CIChecks, ciChecksErr = checkedCommandList(cfg, "test.ciChecks")
+	c.Docs, docsErr = checkedCommandList(cfg, "test.docs")
+	c.Small, smallErr = checkedCommandList(cfg, "test.small")
+	c.testsErr = errors.Join(c.testsErr, e2eErr, ciChecksErr, docsErr, smallErr)
 	c.legacyOnce = new(sync.Once)
 	c.vacuous = parseVacuousConfig(cfg)
 	c.Refs = commandList(cfg, "test.refs")
@@ -221,9 +224,9 @@ func (c GateConfig) ChangePolicy() (change.Policy, error) { return c.change, c.c
 // TDDEnabled is work.tdd, or the error of a non-boolean value.
 func (c GateConfig) TDDEnabled() (bool, error) { return c.TDD, c.tddErr }
 
-// TestsErr is the error of a malformed test.fast or test.full. The lists read
-// as empty; loadGateInput refuses the gate and the train with it, before the
-// empty test.full check can blame a key that is set.
+// TestsErr is the error of a malformed test command list or test.ciChecks.
+// The lists read as empty; loadGateInput refuses the gate and the train with it,
+// before the empty test.full check can blame a key that is set.
 func (c GateConfig) TestsErr() error { return c.testsErr }
 
 // TestSlots is test.slots: how many heavy test runs may hold the test lock at
@@ -258,6 +261,30 @@ func commandList(cfg any, key string) []string {
 		}
 	}
 	return cmds
+}
+
+// checkedCommandList validates a test list before trimming its string entries.
+// Like test.full, missing and null keys use the schema's empty default.
+func checkedCommandList(cfg any, key string) ([]string, error) {
+	v, err := config.Value(cfg, key)
+	if err != nil {
+		return nil, err
+	}
+	list, ok := v.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be a list of strings", key)
+	}
+	var cmds []string
+	for _, entry := range list {
+		cmd, ok := entry.(string)
+		if !ok {
+			return nil, fmt.Errorf("%s must be a list of strings", key)
+		}
+		if cmd = strings.TrimSpace(cmd); cmd != "" {
+			cmds = append(cmds, cmd)
+		}
+	}
+	return cmds, nil
 }
 
 // forTier is the config a change of tier t verifies with: Full is test.docs or
