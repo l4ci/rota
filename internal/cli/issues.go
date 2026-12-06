@@ -349,6 +349,8 @@ func migrateIssuesFail(res *migrate.Result, err error) (Result, error) {
 		switch te.Kind {
 		case tracker.KindRateLimited:
 			return Result{}, Retry("%s", progress)
+		case tracker.KindBusy:
+			return Result{}, Retry("%s; %s", te.Message, progress)
 		case tracker.KindInternal:
 			return Result{}, &Error{Exit: ExitInternal, Message: te.Message + "; " + progress}
 		}

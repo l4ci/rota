@@ -163,7 +163,7 @@ for f in "$@"; do
     test/treescan/*) add_pkg ./test/treescan ;;
   esac
   case "$f" in
-    test/sections/*.sh) [ -f "$f" ] && sections+=("$f") ;;
+    test/sections/*.sh) [ -f "$f" ] && add_section "${f#test/sections/}" ;;
   esac
 done
 

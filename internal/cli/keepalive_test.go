@@ -221,10 +221,33 @@ func TestKeepaliveRunsTheLimitsLoopUnlessTold(t *testing.T) {
 		}
 	}
 	dir := kaProject(t, `{"git":{"baseBranch":"feat/x"},"limits":{"resumePrompt":""}}`)
-	if code, _, _ := rotaIn(t, dir, "keepalive", "run", "--", "true"); code != 70 {
-		t.Errorf("a bad limits key must exit 70, got %d", code)
+	if code, _, _ := rotaIn(t, dir, "keepalive", "run", "--", "true"); code != 5 {
+		t.Errorf("a bad limits key must exit 5, got %d", code)
 	}
 	if code, _, _ := rotaIn(t, dir, "keepalive", "run", "--no-limits", "--", "true"); code != 0 {
 		t.Errorf("--no-limits must not read the limits keys, got %d", code)
+	}
+}
+
+// A bad hand-edited value is the user's to fix: exit 5 with the key and the
+// command that repairs it, and no rota mistake (#4838).
+func TestBadHandEditedKeysExit5(t *testing.T) {
+	for _, tc := range []struct {
+		key, cfg string
+		argv     []string
+	}{
+		{"limits.resumePrompt", `{"limits":{"resumePrompt":""}}`, []string{"limit", "watch"}},
+		{"limits.resumePrompt", `{"limits":{"resumePrompt":""}}`, []string{"keepalive", "run", "--", "true"}},
+		{"orchestrator.escalateIssue", `{"orchestrator":{"escalateIssue":-3}}`, []string{"limit", "watch"}},
+		{"orchestrator.escalateIssue", `{"orchestrator":{"escalateIssue":"nope"}}`, []string{"keepalive", "run", "--", "true"}},
+		{"orchestrator.restartPrompt", `{"orchestrator":{"restartPrompt":""}}`, []string{"keepalive", "run", "--", "true"}},
+		{"limits.mode", `{"limits":{"mode":"wait"}}`, []string{"limit", "watch"}},
+		{"limits.mode", `{"limits":{"mode":"wait"}}`, []string{"keepalive", "run", "--", "true"}},
+	} {
+		dir := kaProject(t, tc.cfg)
+		code, _, stderr := rotaIn(t, dir, tc.argv...)
+		if code != ExitUnavailable || !strings.Contains(stderr, "rota config set "+tc.key+" ") {
+			t.Errorf("%s %v: code=%d stderr=%s", tc.cfg, tc.argv, code, stderr)
+		}
 	}
 }

@@ -609,7 +609,7 @@ func TestGateShellRunsUnderTheContext(t *testing.T) {
 	}()
 	start := time.Now()
 	res, err := e.Gate(ctx, w.dir, GateOpts{Slot: "w1", Base: "main"})
-	if err != nil || res.Verdict != landing.GateVerifyFailed || time.Since(start) > 10*time.Second {
+	if !errors.Is(err, context.Canceled) || res.Verdict != "" || time.Since(start) > 10*time.Second {
 		t.Errorf("a cancelled context must stop the verify command: %+v %v after %v", res, err, time.Since(start))
 	}
 }

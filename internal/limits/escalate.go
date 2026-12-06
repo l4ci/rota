@@ -1,6 +1,7 @@
 package limits
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/l4ci/rota/internal/config"
@@ -36,15 +37,24 @@ func Raise(n Notice, send func(issue tracker.IssueKey, title, body string) (stri
 }
 
 // EscalateIssue reads orchestrator.escalateIssue from a merged config; empty
-// means unset.
+// means unset. An out-of-range or ill-formed value is a BadValueError.
 func EscalateIssue(cfg any) (tracker.IssueKey, error) {
+	bad := func(err error) error {
+		return &BadValueError{Key: "orchestrator.escalateIssue", Hint: "run: rota config set orchestrator.escalateIssue 0 (unset), or an issue number or key", Err: err}
+	}
 	raw, err := config.EscalateIssue(cfg)
-	if err != nil || raw == "" {
-		return "", err
+	if errors.Is(err, config.ErrUnknownKey) {
+		return "", err // rota's mistake, not a stored value
+	}
+	if err != nil {
+		return "", bad(err)
+	}
+	if raw == "" {
+		return "", nil
 	}
 	k, ok := tracker.ParseKey(raw)
 	if !ok {
-		return "", fmt.Errorf("orchestrator.escalateIssue must be an issue number or a key like PROJ-123 (got %q)", raw)
+		return "", bad(fmt.Errorf("orchestrator.escalateIssue must be an issue number or a key like PROJ-123 (got %q)", raw))
 	}
 	return k, nil
 }

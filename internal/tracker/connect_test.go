@@ -2,12 +2,14 @@ package tracker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/l4ci/rota/internal/connections"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
 )
 
@@ -106,5 +108,19 @@ func TestNewJiraRefusesInvalidConnection(t *testing.T) {
 	j, err := NewJira(c, "tok", "PROJ", "")
 	if j != nil || !IsKind(err, KindUnavailable) || !strings.Contains(fmt.Sprint(err), "--deployment") {
 		t.Fatalf("NewJira = %v, %v; want nil and unavailable deployment error", j, err)
+	}
+}
+
+// A busy lock met while finding the connection stays a lock timeout and is a
+// tracker error that exits 6, so every caller that maps tracker errors says
+// retry, not unavailable or a rota bug (#4837).
+func TestRESTTrackerKeepsABusyLock(t *testing.T) {
+	d := restDeps{Conn: func(context.Context, string) (connections.Connection, string, error) {
+		return connections.Connection{}, "", fmt.Errorf("moving secrets: %w", fsio.ErrLockTimeout)
+	}}
+	_, _, _, err := d.restConn(context.Background(), Settings{Source: "jira", Connection: "c"}, jiraSpec, "")
+	var te *Error
+	if !errors.Is(err, fsio.ErrLockTimeout) || !errors.As(err, &te) || te.Kind.Exit() != 6 {
+		t.Fatalf("err = %#v, want a tracker error exiting 6 that is the lock timeout", err)
 	}
 }

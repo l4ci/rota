@@ -2,11 +2,13 @@ package tracker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/l4ci/rota/internal/cfgdir"
 	"github.com/l4ci/rota/internal/connections"
+	"github.com/l4ci/rota/internal/fsio"
 )
 
 // restDeps is the connection and clock state needed by REST trackers.
@@ -81,6 +83,10 @@ func (d restDeps) restConn(ctx context.Context, s Settings, spec restSpec, missi
 		return connections.Connection{}, "", nil, Unavailable("%s", missing)
 	}
 	conn, secret, err := d.resolver()(ctx, s.Connection)
+	if errors.Is(err, fsio.ErrLockTimeout) {
+		// Still a tracker.Error, so every caller that maps by kind says retry.
+		return connections.Connection{}, "", nil, &Error{Kind: KindBusy, Code: 3, Message: err.Error(), Cause: err}
+	}
 	if err != nil {
 		return connections.Connection{}, "", nil, Unavailable("%v", err)
 	}

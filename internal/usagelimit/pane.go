@@ -157,7 +157,7 @@ var (
 // for: a statusline is a few lines, and a deeper match would be the reply's own.
 const statusDepth = 8
 
-// DialogRegion is the part of a pane the harness itself wrote: the status area
+// dialogRegion is the part of a pane the harness itself wrote: the status area
 // under its input box and the blocks directly above the box, below the last
 // reply. The worker's prose, diffs, code and tool output sit inside a reply, so
 // a limit phrase quoted there is not a hit limit (#1212). The walk goes up
@@ -170,7 +170,7 @@ const statusDepth = 8
 // renders a dialog, and why idle tool output quoting the phrase reads as
 // limited). busy are the kind's working-footer patterns; a spinner is frame,
 // not dialog. A pane without a reply marker is dialog throughout.
-func DialogRegion(text string, busy []*regexp.Regexp) string {
+func dialogRegion(text string, busy []*regexp.Regexp) string {
 	lines := pystr.Splitlines(text)
 	isWork := func(l string) bool { return AnyMatch(busy, l) || reSpinner.MatchString(l) }
 	end := len(lines)
@@ -336,7 +336,7 @@ func DetectPane(p harness.Pane, text string, sc Scope) (Hit, bool) {
 	}
 	var h Hit
 	h.Own = stripRelays(rules, text)
-	h.Dialog = DialogRegion(h.Own, rules.Busy)
+	h.Dialog = dialogRegion(h.Own, rules.Busy)
 	var ok bool
 	if h.Start, h.End, ok = findLimit(rules, h.Dialog); !ok {
 		return h, false

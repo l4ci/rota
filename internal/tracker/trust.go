@@ -61,3 +61,10 @@ var (
 	_ AccountIdentity = (*Linear)(nil)
 	_ AccountIdentity = (*Itsaplan)(nil)
 )
+
+// Trust checks that take Comment.Author (the worker marker trust, the decision
+// trust, the verdict report trust) ask a PushTrust, and only GitHub is one. The
+// key-based trackers, whose Author is a display name two accounts can share,
+// must stay outside PushTrust: they then trust no comment at all, so a name
+// clash cannot pass. Giving one of them CanPush means switching every such
+// caller to AuthorID first (#4845).

@@ -195,7 +195,7 @@ func keepaliveRun(fs *flag.FlagSet) RunFunc {
 		}
 		set, err := keepalive.LoadSettings(cfg)
 		if err != nil {
-			return Result{}, &Error{Exit: ExitInternal, Message: err.Error(), Hint: "fix the orchestrator.* key with: rota config set"}
+			return Result{}, settingsErr(err, "orchestrator")
 		}
 		if mrSet {
 			set.MaxRestarts = mr

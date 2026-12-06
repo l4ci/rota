@@ -617,6 +617,7 @@ func (b *Issues) Comments(ref, kind string) ([]Comment, error) {
 	return commentRows(comments, kind), nil
 }
 
+// commentRows keeps Comment.Author as a label only; it decides no trust.
 func commentRows(comments []tracker.Comment, kind string) []Comment {
 	rows := []Comment{}
 	for _, c := range comments {

@@ -72,6 +72,7 @@ func RecoverPR(ctx context.Context, root, key, head string, pr int, source Repor
 	candidates := map[string]Record{}
 	trusted := map[string]bool{}
 	var self string
+	// Notes come from a PR forge (GitHub, GitLab), where Author is the login.
 	for _, note := range notes {
 		r, ok := ParseReport(note.Body)
 		if !ok || !AtHead(r, head) {

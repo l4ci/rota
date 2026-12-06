@@ -3,8 +3,10 @@ package limits
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -59,5 +61,18 @@ func TestEscalateIssue(t *testing.T) {
 	const want = `orchestrator.escalateIssue must be an issue number or a key like PROJ-123 (got "nope")`
 	if _, err := EscalateIssue(cfg); err == nil || err.Error() != want {
 		t.Errorf("bad key: %v", err)
+	}
+}
+
+// A key the schema does not know is rota's mistake, not a bad stored value
+// (#4838).
+func TestEscalateIssueSchemaErrorIsNotABadValue(t *testing.T) {
+	saved := config.Keys
+	t.Cleanup(func() { config.Keys = saved })
+	config.Keys = slices.DeleteFunc(slices.Clone(saved), func(k config.Key) bool { return k.Name == "orchestrator.escalateIssue" })
+	_, err := EscalateIssue(nil)
+	var bad *BadValueError
+	if !errors.Is(err, config.ErrUnknownKey) || errors.As(err, &bad) {
+		t.Fatalf("err = %#v, want a bare ErrUnknownKey", err)
 	}
 }
