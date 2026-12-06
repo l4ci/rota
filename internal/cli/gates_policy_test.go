@@ -310,7 +310,9 @@ func TestFailWithKeepsExit5DataOnlyWhenTheErrorSaysSo(t *testing.T) {
 	}{{true, "assign"}, {true, "renamed"}, {false, "assign"}} {
 		keep, verb.Name = tc.keep, tc.name
 		var out, errb bytes.Buffer
-		code := run(root, testDeps(), []string{"--json", "round", tc.name}, strings.NewReader(""), &out, &errb)
+		deps := testDeps()
+		deps.DroppedData = nil // keep=false drops data on purpose
+		code := run(root, deps, []string{"--json", "round", tc.name}, strings.NewReader(""), &out, &errb)
 		if got := strings.Contains(out.String(), `"blockedBy"`); code != ExitUnavailable || got != tc.keep {
 			t.Errorf("keep=%v %s: exit %d, stdout %q", tc.keep, tc.name, code, out.String())
 		}
