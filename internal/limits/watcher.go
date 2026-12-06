@@ -121,10 +121,9 @@ type Deps struct {
 // Watcher is the loop. Its methods run on one goroutine.
 type Watcher struct {
 	Deps
-	poll      atomic.Bool
-	warnings  []string
-	failed    int
-	dismissed map[string]string // session -> the message the meter or data said was no limit
+	poll     atomic.Bool
+	warnings []string
+	failed   int
 }
 
 // New builds a watcher.
@@ -144,7 +143,7 @@ func New(d Deps) *Watcher {
 	if d.Tick <= 0 {
 		d.Tick = 5 * time.Second
 	}
-	w := &Watcher{Deps: d, dismissed: map[string]string{}}
+	w := &Watcher{Deps: d}
 	w.poll.Store(d.Poll)
 	return w
 }
@@ -306,7 +305,7 @@ func (w *Watcher) text(ctx context.Context, now time.Time, targets []Target, m M
 		body = m.Line
 	}
 	line, rest, ok := findLimit(t.Kind, body, w.Settings.Prompt)
-	if !ok || w.dismissed[t.Session] == line {
+	if !ok {
 		return
 	}
 	if latest, has := latestFor(Load(w.Root), t.Session); has && latest.Status == StatusWaiting {
@@ -316,8 +315,7 @@ func (w *Watcher) text(ctx context.Context, now time.Time, targets []Target, m M
 	if t.Orchestrator {
 		if w.OrchestratorData != nil && !w.InGap() {
 			if d := w.OrchestratorData(now); d.Known && !(d.Limited && d.ResetsAt.After(now)) {
-				w.dismissed[t.Session] = line // the data says no window is spent
-				return
+				return // the data says no window is spent
 			}
 		}
 	} else if w.Meter != nil && t.Account != "" && harness.ResolveAccounts(t.Kind).UsageMeter() {
@@ -326,8 +324,7 @@ func (w *Watcher) text(ctx context.Context, now time.Time, targets []Target, m M
 		r := w.Meter(ctx, t.Account)
 		switch {
 		case r.Known && !r.Cooling:
-			w.dismissed[t.Session] = line // the meter says the account has headroom
-			return
+			return // the meter says the account has headroom; the next sweep reads it again (#4987)
 		case r.Known && r.Cooling:
 			o.cooling, o.source, o.resetsAt, o.hasReset = true, SourceData, r.ResetsAt, !r.ResetsAt.IsZero()
 			if r.Window != "" {

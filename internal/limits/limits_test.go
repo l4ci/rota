@@ -258,6 +258,23 @@ func TestSlotWithFreeMeterIsNotLimited(t *testing.T) {
 	}
 }
 
+// A line dismissed on a headroom reading is judged again once the meter
+// reads differently (#4987): the cached reading predated the limit.
+func TestDismissedLimitLineIsJudgedAgainOnNewReading(t *testing.T) {
+	r := slotRig(t)
+	r.meters["a"] = Reading{Known: true}
+	r.build()
+	r.step(true)
+	if len(r.entries()) != 0 {
+		t.Fatalf("entries %v", r.entries())
+	}
+	r.meters["a"] = Reading{Known: true, Cooling: true, ResetsAt: t0.Add(2 * time.Hour), Window: WindowFiveHour}
+	r.step(true)
+	if e := r.only(); e.Source != SourceData || e.Window != WindowFiveHour {
+		t.Fatalf("entry %+v", e)
+	}
+}
+
 func TestTextWithoutDataParsesResetOrFallsBack(t *testing.T) {
 	// no rateLimits and no meter: a pane match on the orchestrator
 	r := newRig(t)
