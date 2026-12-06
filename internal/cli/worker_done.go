@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -79,6 +80,7 @@ func workerDone(fs *flag.FlagSet) RunFunc {
 func doneDeps(c *Ctx, root, poolRoot string) worker.DoneDeps {
 	// One backlog serves every read of this run, proof notes included.
 	open := sync.OnceValues(scopedBacklog(c))
+	ignored := map[string][]string{} // proof-note authors left out, by item
 	return worker.DoneDeps{
 		Env:      c.deps().workerEnv().WithDefaults(),
 		Accounts: c.deps().WorkerAccounts(),
@@ -87,7 +89,8 @@ func doneDeps(c *Ctx, root, poolRoot string) worker.DoneDeps {
 			return expandFiles(c, dir, base, proof.ShellLines(lines)...)
 		},
 		ChangedFiles: func(dir, base string) ([]string, error) { return changedFiles(c, dir, base) },
-		ProofRows:    func(id string) ([]proof.Row, error) { return proofRows(c, open, id) },
+		ProofRows:    func(id string) ([]proof.Row, error) { return proofRows(c, open, id, ignored) },
+		ProofIgnored: func(id string) string { return ignoredAuthorsText(ignored[id]) },
 		Acceptance: func(dir, branch string, ids []string) error {
 			return doneAcceptance(c, open, root, dir, branch, ids)
 		},
@@ -131,7 +134,7 @@ func doneAcceptance(c *Ctx, open backlogOpener, root, dir, branch string, ids []
 		return nil
 	}
 	var closes func(tracker.IssueKey) bool
-	var missing, commands []string
+	var missing, commands, ignoredAll []string
 	for _, id := range ids {
 		it, err := be.Get(id)
 		if err != nil {
@@ -161,7 +164,7 @@ func doneAcceptance(c *Ctx, open backlogOpener, root, dir, branch string, ids []
 			_, err = backlogFail(err)
 			return err
 		}
-		cover, err := acceptanceCoverage(c, be, wf, id, &backlog.Status{Body: body})
+		cover, ignored, err := acceptanceCoverage(c, be, wf, id, &backlog.Status{Body: body})
 		if err != nil {
 			_, err = backlogFail(err)
 			return err
@@ -171,6 +174,7 @@ func doneAcceptance(c *Ctx, open backlogOpener, root, dir, branch string, ids []
 				continue
 			}
 			missing = append(missing, fmt.Sprintf("[%s] %s: %s", id, st.ID, st.Text))
+			ignoredAll = append(ignoredAll, ignored...)
 			key := it.ID
 			if it.Number > 0 {
 				key = "'#" + strconv.Itoa(it.Number) + "'" // Keep the item key out of shell comments.
@@ -181,7 +185,7 @@ func doneAcceptance(c *Ctx, open backlogOpener, root, dir, branch string, ids []
 	if len(missing) == 0 {
 		return nil
 	}
-	e := Refused("unmet acceptance criteria: %s", strings.Join(missing, "; "))
+	e := Refused("unmet acceptance criteria: %s%s", strings.Join(missing, "; "), ignoredAuthorsText(ignoredAll))
 	e.Hint = "report --outcome partial --summary-file <file> with each unmet criterion and its reason on the third line"
 	if len(commands) > 0 {
 		e.Hint = "mark met criteria with " + strings.Join(commands, "; ") + ", or " + e.Hint
@@ -216,8 +220,19 @@ func doneClosing(c *Ctx, root, dir, branch string) func(tracker.IssueKey) bool {
 	return func(key tracker.IssueKey) bool { return issues.ClosesIssue(key, src) }
 }
 
+// ignoredAuthorsText names the authors whose proof or acceptance notes were left
+// out of a count because they are neither the current user nor have push access.
+func ignoredAuthorsText(authors []string) string {
+	sort.Strings(authors)
+	authors = slices.Compact(authors)
+	if len(authors) == 0 {
+		return ""
+	}
+	return " (ignored proof or acceptance notes from authors without push access: " + strings.Join(authors, ", ") + ")"
+}
+
 // proofRows is the proof rows of item id, errors mapped onto the exit table.
-func proofRows(c *Ctx, open backlogOpener, id string) ([]proof.Row, error) {
+func proofRows(c *Ctx, open backlogOpener, id string, ignored map[string][]string) ([]proof.Row, error) {
 	_, st, _, err := openProofOn(c, open, id)
 	if err != nil {
 		return nil, err
@@ -225,6 +240,9 @@ func proofRows(c *Ctx, open backlogOpener, id string) ([]proof.Row, error) {
 	rows, _, err := proof.Show(st, id)
 	if err != nil {
 		_, err = failAny(err)
+	}
+	if ig, ok := st.(interface{ IgnoredAuthors() []string }); ok {
+		ignored[id] = ig.IgnoredAuthors()
 	}
 	return rows, err
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
 	"strings"
 
 	"github.com/l4ci/rota/internal/acceptance"
@@ -97,13 +99,20 @@ func HasAcceptanceIDs(body string) bool {
 // legacy unnumbered criteria do not acquire a new completion requirement.
 // A decision mark counts only when its comment carries the decision marker and
 // trust says the comment's author has write access; a nil trust counts none.
-func UnmetAcceptance(body string, comments []tracker.Comment, lookup func(text, sha, check string) (string, bool), trust DecisionTrust) ([]acceptance.Status, error) {
+// The acceptance and proof notes count only the parts noteTrust vouches for (a
+// nil noteTrust vouches for all); ignored names the authors of the rest.
+func UnmetAcceptance(body string, comments []tracker.Comment, lookup func(text, sha, check string) (string, bool), trust DecisionTrust, noteTrust NoteTrust) (unmet []acceptance.Status, ignored []string, err error) {
 	notes := map[string]string{}
 	for _, kind := range []string{"acceptance", "proof"} {
 		parts, err := noteParts(comments, kind)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		parts, dropped, err := trustedNoteParts(parts, noteTrust)
+		if err != nil {
+			return nil, nil, err
+		}
+		ignored = append(ignored, dropped...)
 		var text strings.Builder
 		for _, p := range parts {
 			text.WriteString(p.rest)
@@ -112,9 +121,11 @@ func UnmetAcceptance(body string, comments []tracker.Comment, lookup func(text, 
 	}
 	decisions, _, err := TrustedDecisionIDs(comments, trust)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return unmetAcceptance(body, notes["acceptance"], notes["proof"], decisions, lookup), nil
+	sort.Strings(ignored)
+	ignored = slices.Compact(ignored)
+	return unmetAcceptance(body, notes["acceptance"], notes["proof"], decisions, lookup), ignored, nil
 }
 
 func unmetAcceptance(body, note, proof string, decisions []string, lookup func(text, sha, check string) (string, bool)) []acceptance.Status {
@@ -140,25 +151,31 @@ func unmetAcceptance(body, note, proof string, decisions []string, lookup func(t
 }
 
 // itemUnmetAcceptance reads notes only for items with explicit criteria.
-func (b *Issues) itemUnmetAcceptance(is Issue) ([]acceptance.Status, error) {
+func (b *Issues) itemUnmetAcceptance(is Issue) ([]acceptance.Status, []string, error) {
 	if !HasAcceptanceIDs(is.Body) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	comments, err := b.Tracker.Comments(b.ctx(), is.Key)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return UnmetAcceptance(is.Body, comments, b.LookupProof, TrustOf(b.ctx(), b.Tracker))
+	return UnmetAcceptance(is.Body, comments, b.LookupProof, TrustOf(b.ctx(), b.Tracker), NoteTrustOf(b.ctx(), b.Tracker))
 }
 
 // AcceptanceRefusal is shared by item completion and the pre-merge gate.
 func AcceptanceRefusal(id string, unmet []acceptance.Status) *RefusedError {
+	return AcceptanceRefusalIgnoring(id, unmet, nil)
+}
+
+// AcceptanceRefusalIgnoring is AcceptanceRefusal naming the authors whose proof
+// or acceptance notes were left out of the count (NoteTrust).
+func AcceptanceRefusalIgnoring(id string, unmet []acceptance.Status, ignored []string) *RefusedError {
 	var lines []string
 	for _, st := range unmet {
 		lines = append(lines, st.ID+": "+st.Text)
 	}
 	return &RefusedError{BlockedBy: blockedby.UnmetAcceptance,
-		Msg:  "[" + id + "] unmet acceptance criteria: " + strings.Join(lines, "; "),
+		Msg:  "[" + id + "] unmet acceptance criteria: " + strings.Join(lines, "; ") + ignoredNoteSuffix(ignored),
 		Hint: "mark criteria with `rota plan pass`, or pass --unmet-reason <text> to item complete"}
 }
 

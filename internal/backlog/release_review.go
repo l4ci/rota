@@ -198,6 +198,7 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 		}
 	}
 	var unproven []string
+	ignoredBy := map[string][]string{}
 	for _, ref := range linked {
 		is, id, err := b.require(ref)
 		if err != nil {
@@ -206,19 +207,20 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 		if is.State != "open" {
 			continue
 		}
-		unmet, err := b.itemUnmetAcceptance(is)
+		unmet, ignoredAcc, err := b.itemUnmetAcceptance(is)
 		if err != nil {
 			return MergeResult{}, err
 		}
 		if len(unmet) > 0 {
-			return MergeResult{}, AcceptanceRefusal(id, unmet)
+			return MergeResult{}, AcceptanceRefusalIgnoring(id, unmet, ignoredAcc)
 		}
-		n, err := b.proofCount(id)
+		n, ignored, err := b.proofCount(id)
 		if err != nil {
 			return MergeResult{}, err
 		}
 		if n <= 0 {
 			unproven = append(unproven, id)
+			ignoredBy[id] = ignored
 		}
 	}
 	if len(unproven) > 0 {
@@ -226,7 +228,7 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 			if _, err := b.SetState(id, "changes-requested"); err != nil {
 				return MergeResult{}, err
 			}
-			msg := "PR " + strconv.Itoa(pr) + " not merged: no proof recorded for " + id + ". " +
+			msg := "PR " + strconv.Itoa(pr) + " not merged: no proof recorded for " + id + ignoredNoteSuffix(ignoredBy[id]) + ". " +
 				"Add proof with rota proof add, then run the review again."
 			if _, err := b.AddComment(id, "feedback", msg); err != nil {
 				return MergeResult{}, err

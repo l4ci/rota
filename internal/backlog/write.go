@@ -422,7 +422,10 @@ func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
 		}
 		acceptanceRecord, err := completionPreflight(ref, in,
 			func() (string, error) { return f.completionAcceptance(ref, in) },
-			func() (int, error) { return f.proofRows(ref) })
+			func() (int, []string, error) {
+				n, err := f.proofRows(ref)
+				return n, nil, err
+			})
 		if err != nil {
 			return err
 		}

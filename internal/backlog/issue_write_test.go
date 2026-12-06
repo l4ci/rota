@@ -155,7 +155,7 @@ func TestIssuesComplete(t *testing.T) {
 
 	// done with a proof note: two rows in its Proof section.
 	tr.Calls = nil
-	tr.Issues[1].Comments = []tracker.Comment{{ID: "7", Body: "<!-- rota:proof -->\n## Proof\n- build · PASS · ok\n- tests · PASS · ok\n"}}
+	tr.Issues[1].Comments = []tracker.Comment{{ID: "7", Author: "fake-user", Body: "<!-- rota:proof -->\n## Proof\n- build · PASS · ok\n- tests · PASS · ok\n"}}
 	if ok, err := b.Complete("#2", CompleteInput{Commit: "def", Reason: "done"}); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
