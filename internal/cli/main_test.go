@@ -62,6 +62,10 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "FAIL: tests exec'd the forge CLI from PATH:\n%s", hit)
 		code = 1
 	}
+	if lost := droppedReport(); lost != "" {
+		fmt.Fprintf(os.Stderr, "FAIL: an exit-5 failure dropped data without Error.KeepData:\n%s\n", lost)
+		code = 1
+	}
 	tw.Close()
 	os.Exit(code)
 }
@@ -73,6 +77,7 @@ func TestMain(m *testing.M) {
 func testDeps() *Deps {
 	d := defaultDeps()
 	d.RecordMistakes = false
+	d.DroppedData = recordDrop
 	d.QuotaExchange = func(context.Context, proc.Cmd, func(io.Reader, io.Writer) error) error {
 		return errors.New("offline quota source")
 	}

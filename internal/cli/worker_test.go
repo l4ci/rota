@@ -324,11 +324,11 @@ func TestWorkerDispatchDialogEnvelope(t *testing.T) {
 			useHost(deps, h)
 			brief := filepath.Join(t.TempDir(), "b.md")
 			os.WriteFile(brief, []byte("hello\n"), 0o644)
-			check := func(step string, args ...string) {
+			check := func(step string, changed bool, args ...string) {
 				t.Helper()
 				code, out, errs := rotaInWith(t, deps, dir, append([]string{"worker", "dispatch", "w1", "--body-file", brief, "--json"}, args...)...)
 				d := data(t, out)
-				if code != 5 || d["blockedBy"] != "dialog" || d["changed"] != true {
+				if code != 5 || d["blockedBy"] != "dialog" || d["changed"] != changed {
 					t.Fatalf("%s: %d %v %s", step, code, d, errs)
 				}
 				if core && (d["slot"] != "w1" || d["handle"] != "rota:w1" || d["delivery"] != "not-submitted") {
@@ -336,8 +336,19 @@ func TestWorkerDispatchDialogEnvelope(t *testing.T) {
 				}
 			}
 			h.sendErr = host.ErrDialogOpen
-			check("task", "--task", "T1")
-			check("relay", "--relay")
+			check("task", true, "--task", "T1")
+			if core {
+				// The same brief again only resends the saved delivery: the
+				// slot is not killed, respawned or reset.
+				before := len(h.calls)
+				check("resend", false, "--task", "T1")
+				for _, c := range h.calls[before:] {
+					if c == "kill" || c == "spawn" {
+						t.Errorf("resend replaced the session: %q", h.calls[before:])
+					}
+				}
+			}
+			check("relay", true, "--relay")
 		})
 	}
 }

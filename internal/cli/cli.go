@@ -586,6 +586,9 @@ func fail(c *Ctx, stdout io.Writer, err error) int { return failWith(c, stdout, 
 func failWith(c *Ctx, stdout io.Writer, err error, res Result) int {
 	e := asError(err)
 	if e.Exit != ExitFailed && e.Exit != ExitRefused && e.Exit != ExitInterrupted && !e.KeepData {
+		if hear := c.deps().DroppedData; hear != nil && e.Exit == ExitUnavailable && (res.Data != nil || e.Data != nil) {
+			hear(c.Path, res.Data, e)
+		}
 		res = Result{}
 	}
 	if !c.JSON && res.Text != "" {

@@ -247,7 +247,8 @@ func resetData(r worker.ResetResult) *jsonx.Object {
 
 // addBlockData adds the blockedBy and changed of err's worker.BlockData to d,
 // whatever the exit code, and keeps d on an exit the dispatcher would drop it
-// on. It reports whether err carries one.
+// on. An empty BlockedBy leaves the one d already has. It reports whether err
+// carries one.
 func addBlockData(d *jsonx.Object, err error) bool {
 	var we *exitcode.Error
 	if !errors.As(err, &we) {
@@ -257,10 +258,20 @@ func addBlockData(d *jsonx.Object, err error) bool {
 	if !ok {
 		return false
 	}
-	d.Set("blockedBy", bd.BlockedBy)
+	if bd.BlockedBy != "" {
+		d.Set("blockedBy", bd.BlockedBy)
+	}
 	d.Set("changed", bd.Changed)
 	we.KeepData = true
 	return true
+}
+
+// addResetBlock names what blocked a reset in its failure data.
+func addResetBlock(d *jsonx.Object, err *exitcode.Error) {
+	if err.Exit == ExitRefused { // exit 4 failure data names what blocked it
+		d.Set("blockedBy", blockedby.SlotHoldsWork)
+	}
+	addBlockData(d, err) // a fence names itself, not the dirty-slot guard
 }
 
 func workerReset(fs *flag.FlagSet) RunFunc {
@@ -282,11 +293,7 @@ func workerReset(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			var we *exitcode.Error
 			if errors.As(err, &we) && we.Data != nil {
-				d := res.Data.(*jsonx.Object)
-				if we.Exit == ExitRefused { // exit 4 failure data names what blocked it
-					d.Set("blockedBy", blockedby.SlotHoldsWork)
-				}
-				addBlockData(d, err) // a fence names itself, not the dirty-slot guard
+				addResetBlock(res.Data.(*jsonx.Object), we)
 				return res, err
 			}
 			return Result{}, err

@@ -175,7 +175,9 @@ func TestDispatcherDemotesReadOnlyRefusal(t *testing.T) {
 			root := &Command{Name: "rota", Subs: []*Command{{Name: "probe", Fence: fenceAllowed, ReadOnly: tc.readOnly, Verb: verb}}}
 			for range 2 { // a repeated call must see the same, unmutated failure
 				var out, errb bytes.Buffer
-				code := run(root, testDeps(), []string{"--json", "probe"}, strings.NewReader(""), &out, &errb)
+				deps := testDeps()
+				deps.DroppedData = nil // the unavailable case drops data on purpose
+				code := run(root, deps, []string{"--json", "probe"}, strings.NewReader(""), &out, &errb)
 				if code != tc.want {
 					t.Fatalf("exit %d, want %d; stdout %s stderr %s", code, tc.want, out.String(), errb.String())
 				}

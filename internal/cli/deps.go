@@ -102,6 +102,10 @@ type Deps struct {
 	// bug log (#1175). A test leaves it off so a failing fixture does not write
 	// into the enclosing checkout's .rota/.
 	RecordMistakes bool
+	// DroppedData hears of every exit-5 failure that carries data the error
+	// does not keep (see failWith): data is the verb's result data, which may
+	// be nil when only e.Data holds some. Nil outside tests.
+	DroppedData func(path string, data any, e *Error)
 	// LookPath is the one PATH lookup the host decision reads, beside Getenv.
 	LookPath func(string) (string, error)
 
