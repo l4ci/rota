@@ -110,8 +110,8 @@ func SoloRefusal(root, equiv string) error {
 }
 
 // clearHandle: the slot's session is gone, so drop its handle and mark it idle.
-func clearHandle(root, slot string) {
-	UpdateSlot(root, slot, func(s *Slot) { s.Release() })
+func clearHandle(root, slot, now string) {
+	UpdateSlot(root, slot, func(s *Slot) { s.Release(now) })
 }
 
 // recordDispatch writes the handle, state=busy, activeAt (the stall signal of
@@ -461,12 +461,12 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 	// The old handle names a pane that is gone. Drop it now, not at
 	// recordDispatch after the boot: a watch ticking in between would
 	// read the dead pane and report the slot dead (#707).
-	clearHandle(root, o.Slot)
+	clearHandle(root, o.Slot, stamp.Format(e.Now()))
 	// Re-check: the old session may have written between the check and its
 	// exit. The old session is dead from here on, so a failure must not
 	// leave its handle in the registry for a poll or relay to chase.
 	if _, err := e.ResetTo(root, o.Slot, o.Task, branchOr(o), false); err != nil {
-		clearHandle(root, o.Slot)
+		clearHandle(root, o.Slot, stamp.Format(e.Now()))
 		// The old session was killed and its handle cleared on the way here.
 		return res, resetRefusal(err, true)
 	}
@@ -480,19 +480,19 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 	shared, err := e.slotDeps(ctx, root, o.Slot, worktree, ParseDepsConfig(cfg), portBase, width)
 	res.Shared = shared
 	if err != nil {
-		clearHandle(root, o.Slot)
+		clearHandle(root, o.Slot, stamp.Format(e.Now()))
 		return res, err
 	}
 	tmpEnv, err := e.slotTmpEnv(ctx, root, o.Slot)
 	if err != nil {
-		clearHandle(root, o.Slot)
+		clearHandle(root, o.Slot, stamp.Format(e.Now()))
 		return res, fail(exitcode.ExitUnavailable, err.Error())
 	}
 	var linked bool
 	t.handle, err = h.Spawn(ctx, host.SpawnOpts{Slot: o.Slot, Session: t.session, Cwd: worktree, LinkWorkspace: group, Linked: &linked,
 		Env: append(append(accountEnv, SlotEnv(o.Slot, portBase, width)...), tmpEnv...), Launch: launch, BootTimeout: t.timeout})
 	if err != nil {
-		clearHandle(root, o.Slot)
+		clearHandle(root, o.Slot, stamp.Format(e.Now()))
 		if t.handle != "" {
 			// The spawn failed with its session still open (an unanswered
 			// startup screen). Record the handle so the replay's kill

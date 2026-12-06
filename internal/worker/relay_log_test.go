@@ -127,7 +127,7 @@ func TestDispatchRelayLoggedForQueuedPR(t *testing.T) {
 	}
 	if err := Update(dir, func(d *Doc) {
 		d.QueuePR(QueuedPR{Issue: "12", PR: relayQueuedPR, From: "w1", Branch: "w1/12-x", Base: "main", Round: 1})
-		d.Slot("w1").Park(false)
+		d.Slot("w1").Park(false, "")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestDispatchRelayWithoutTargetFails(t *testing.T) {
 	if _, err := e.Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "task\n"), Task: "12"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := Update(dir, func(d *Doc) { d.Slot("w1").Park(false) }); err != nil {
+	if err := Update(dir, func(d *Doc) { d.Slot("w1").Park(false, "") }); err != nil {
 		t.Fatal(err)
 	}
 	_, err := e.Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "use 1\n"), Relay: true})
@@ -260,7 +260,7 @@ func TestRequeuedPRKeepsItsRelayAfterReassignment(t *testing.T) {
 	if err := Update(w.dir, func(d *Doc) {
 		rec.Relays = d.Slot("w1").Relays()
 		d.QueuePR(rec)
-		d.Slot("w1").Park(false)
+		d.Slot("w1").Park(false, "")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func testRelaySurvivesParkingAndReassignment(t *testing.T, pr string) {
 		t.Fatal(err)
 	}
 	if _, err := UpdateSlot(w.dir, "w1", func(s *Slot) {
-		s.Park(false)
+		s.Park(false, "")
 		// Assign binds the next issue and branch before dispatch resets relays.
 		s.Bind(Binding{Task: "6", ClaimID: "w1@2"})
 		s.SetBranch("next/6-task")
@@ -423,7 +423,7 @@ func TestDispatchRelayLostLogTargetExitsWithContractCode(t *testing.T) {
 	}
 	if err := Update(dir, func(d *Doc) {
 		d.QueuePR(QueuedPR{Issue: "12", PR: relayQueuedPR, From: "w1", Branch: "w1/12-x", Base: "main", Round: 1})
-		d.Slot("w1").Park(false)
+		d.Slot("w1").Park(false, "")
 	}); err != nil {
 		t.Fatal(err)
 	}

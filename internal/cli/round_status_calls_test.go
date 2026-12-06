@@ -29,7 +29,7 @@ func TestRoundOverviewResponsive(t *testing.T) {
 	t.Setenv("TERM", "xterm")
 	for path, body := range map[string]string{
 		filepath.Join(root, ".rota", "config.json"): `{"forge":{"provider":"github"},"issues":{"source":"github"}}`,
-		worker.RegistryPath(root):                   `{"host":"herdr","slots":[{"name":"ben","issue":"101","branch":"ben/101-work","state":"working"},{"name":"dana","issue":"102","branch":"dana/102-review","state":"done","pr":"https://github.com/acme/project/pull/202"},{"name":"kit","branch":"park/kit","state":"idle"},{"name":"nia","issue":"103","branch":"nia/103-work","state":"dead"}],"prs":[{"issue":"104","pr":"https://github.com/acme/project/pull/204","from":"ben"},{"issue":"105","pr":"https://github.com/acme/project/pull/205","from":"dana"}]}`,
+		worker.RegistryPath(root):                   `{"host":"herdr","slots":[{"name":"ben","branch":"ben/101-work","state":"working"},{"name":"dana","branch":"dana/102-review","state":"done","pr":"https://github.com/acme/project/pull/202"},{"name":"kit","branch":"park/kit","state":"idle"},{"name":"nia","branch":"nia/103-work","state":"dead"}],"prs":[{"issue":"104","pr":"https://github.com/acme/project/pull/204","from":"ben"},{"issue":"105","pr":"https://github.com/acme/project/pull/205","from":"dana"}]}`,
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)

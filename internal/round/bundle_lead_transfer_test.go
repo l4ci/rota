@@ -21,8 +21,8 @@ func TestTransferBundleLeadToHumanPromotesNextMember(t *testing.T) {
 		t.Fatalf("transfer: %+v", res)
 	}
 	s := f.slot("ben")
-	if s.Task() != "15" || s.Issue() != "15" || !reflect.DeepEqual(s.Bundle(), []string{"16"}) {
-		t.Errorf("promoted slot: task %q issue %q bundle %v", s.Task(), s.Issue(), s.Bundle())
+	if s.Task() != "15" || !reflect.DeepEqual(s.Bundle(), []string{"16"}) {
+		t.Errorf("promoted slot: task %q bundle %v", s.Task(), s.Bundle())
 	}
 	if s.Branch() != before.Branch() || s.PR() != before.PR() || s.Attempt() != before.Attempt() || s.State() != before.State() {
 		t.Errorf("promotion must preserve the running assignment: before %+v after %+v", before.Raw(), s.Raw())

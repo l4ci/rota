@@ -99,7 +99,7 @@ func TestDrainedSlotLeavesRoundAfterMerge(t *testing.T) {
 		t.Fatalf("draining %v, want kit", d)
 	}
 	// Its work lands: the merge parks the slot, and the next read drops it.
-	if _, err := worker.UpdateSlot(root, "kit", func(s *worker.Slot) { s.Park(true) }); err != nil {
+	if _, err := worker.UpdateSlot(root, "kit", func(s *worker.Slot) { s.Park(true, "") }); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(filepath.Join(root, ".rota", "workers.json"))

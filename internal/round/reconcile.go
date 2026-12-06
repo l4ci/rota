@@ -3,6 +3,7 @@ package round
 import (
 	"context"
 	"fmt"
+	"github.com/l4ci/rota/internal/stamp"
 	"slices"
 
 	"github.com/l4ci/rota/internal/backlog"
@@ -270,7 +271,7 @@ func (e Env) parkMerged(ctx context.Context, root, name string) error {
 		return fmt.Errorf("could not switch %s to park/%s: %s", name, name, errOut)
 	}
 	held := s.HeldID()
-	if err := freeSlot(root, name, false); err != nil {
+	if err := freeSlot(root, name, false, stamp.Format(e.Worker.Now())); err != nil {
 		return err
 	}
 	return worker.ClearItemStart(root, held)

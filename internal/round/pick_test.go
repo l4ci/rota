@@ -101,7 +101,7 @@ func TestPickClosesTheQueuedLoserAndRecordsThePick(t *testing.T) {
 	// dana's PR sits in the queue: her slot moved on.
 	if err := worker.Update(f.root, func(d *worker.Doc) {
 		d.QueuePR(worker.QueuedPR{Issue: "12", Branch: f.danaBr, PR: "https://github.com/o/r/pull/8", From: "dana", ClaimID: "dana@1", Round: 1})
-		d.Slot("dana").Park(false)
+		d.Slot("dana").Park(false, "")
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/roundlease"
+	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
 	"os"
 	"path/filepath"
@@ -258,7 +259,7 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 			// A parked slot has no pane: a handle left behind reads as a
 			// dead-tab to reconcile once the tab closes (as reclaim does).
 			// A session that could not be killed keeps its handle.
-			if err := editSlot(root, name, func(s *worker.Slot) error { s.Park(!sessionKept); return nil }); err != nil {
+			if err := editSlot(root, name, func(s *worker.Slot) error { s.Park(!sessionKept, stamp.Format(e.Worker.Now())); return nil }); err != nil {
 				return res, err
 			}
 			if !wasParked {

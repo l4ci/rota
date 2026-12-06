@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/l4ci/rota/internal/stamp"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -78,19 +79,19 @@ func (e Env) holdsLease(ctx context.Context, root string) (bool, error) {
 
 // freeSender is freeSlot for a transfer's sender; spent drops its saved Core
 // delivery with the work.
-func freeSender(root, name string, spent bool) error {
+func freeSender(root, name string, spent bool, now string) error {
 	return editSlot(root, name, func(s *worker.Slot) error {
 		if spent {
 			s.ClearCoreDelivery()
 		}
-		s.Park(false)
+		s.Park(false, now)
 		return nil
 	})
 }
 
 // freeSlot records a slot as idle and parked: no issue, no claim, no PR.
-func freeSlot(root, name string, clearHandle bool) error {
-	return editSlot(root, name, func(s *worker.Slot) error { s.Park(clearHandle); return nil })
+func freeSlot(root, name string, clearHandle bool, now string) error {
+	return editSlot(root, name, func(s *worker.Slot) error { s.Park(clearHandle, now); return nil })
 }
 
 // handoff is the stand-in for D1's note: one comment on the issue, ending with
@@ -313,7 +314,7 @@ func (e Env) releaseSteps(ctx context.Context, r slotRelease, out *released) []s
 			if spent {
 				s.ClearCoreDelivery()
 			}
-			s.Park(r.gone)
+			s.Park(r.gone, stamp.Format(e.Worker.Now()))
 			if r.gone {
 				s.ReleasePort()
 			}
@@ -1202,7 +1203,7 @@ func (e Env) transferToHumanSteps(ctx context.Context, root string, be Board, o 
 		}},
 		step{name: "free the sender", do: func() error {
 			if run.sender != nil {
-				return wrap(freeSender(root, from, run.senderSpent))
+				return wrap(freeSender(root, from, run.senderSpent, stamp.Format(e.Worker.Now())))
 			}
 			return wrap(worker.RemoveQueuedPR(root, run.rec.PR))
 		}},
@@ -1398,7 +1399,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 			return wrap(e.Forge.RemoveLabels(ctx, run.it.IssueKey(), []string{e.NeedsHuman}))
 		}},
 		step{name: "free the sender", skip: func() bool { return resuming || sender == nil }, do: func() error {
-			return wrap(freeSender(root, from, run.senderSpent))
+			return wrap(freeSender(root, from, run.senderSpent, stamp.Format(e.Worker.Now())))
 		}},
 		step{name: "bind the receiver", skip: moved, do: func() error {
 			if attemptBase == "" {

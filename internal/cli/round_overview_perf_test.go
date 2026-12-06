@@ -39,7 +39,7 @@ func newPerfRig(t *testing.T) *perfRig {
 	r := &perfRig{root: root}
 	for path, body := range map[string]string{
 		filepath.Join(root, ".rota", "config.json"): `{"forge":{"provider":"github"},"issues":{"source":"github"},"round":{"support":"mac"}}`,
-		worker.RegistryPath(root):                   `{"host":"herdr","slots":[{"name":"ben","issue":"1","branch":"ben/1-work","state":"working"},{"name":"dana","issue":"2","branch":"dana/2-review","state":"done","pr":"https://github.com/acme/project/pull/202"},{"name":"kit","branch":"park/kit","state":"idle"},{"name":"nia","issue":"3","branch":"nia/3-work","state":"dead"}],"prs":[{"issue":"4","pr":"https://github.com/acme/project/pull/204","from":"ben"},{"issue":"5","pr":"https://github.com/acme/project/pull/205","from":"dana"}]}`,
+		worker.RegistryPath(root):                   `{"host":"herdr","slots":[{"name":"ben","branch":"ben/1-work","state":"working"},{"name":"dana","branch":"dana/2-review","state":"done","pr":"https://github.com/acme/project/pull/202"},{"name":"kit","branch":"park/kit","state":"idle"},{"name":"nia","branch":"nia/3-work","state":"dead"}],"prs":[{"issue":"4","pr":"https://github.com/acme/project/pull/204","from":"ben"},{"issue":"5","pr":"https://github.com/acme/project/pull/205","from":"dana"}]}`,
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
