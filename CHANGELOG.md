@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.39.3 — 2026-12-06
+
+Stricter worker push guard, exit-5 for bad hand-edited settings, and safer queued PR transfers.
+
+### Worker guard
+
+The guard closes more routes by which a bare push could reach a shared branch:
+
+- It reads the push target from `remote.<name>.push`, `push.default`, `branch.<name>.merge` with no fetch mapping and mirror mode (`remote.<name>.mirror`; a bare key reads as true). Per-call `-c` pairs, includes and `GIT_CONFIG*` variables that could move the target are refused outright. An unreadable `--repo` value counts as any remote.
+- Forced pushes, HEAD pushes and branch rewrites under `--git-dir` or `GIT_DIR` are refused, since the cwd branch is not the one git acts on. Remote names with a slash are read correctly.
+- Abbreviated long options (`--mirr`, `--forc`), `--no-<option>` negations and the value of `--recurse-submodules` no longer skip the rules. An ambiguous prefix counts as every option it could mean.
+- `enqueuePullRequest` through `rota tracker call` is refused like a merge, and `<<` inside `${...}` no longer opens a false here-document.
+
+### Exit codes
+
+- A bad `limits.resumePrompt`, `orchestrator.escalateIssue` or `orchestrator.restartPrompt` exits 5 with a next step instead of exit 70.
+- A busy connection lock is its own tracker error and exits 6 (retryable) everywhere, including `escalate check` and issue migration. Tracker verbs map a raw unreadable-file error to exit 5 instead of 70.
+- An interrupted `worker gate` verification exits 130 and records no failure verdict.
+
+### Fixes
+
+- `rota round transfer` resumes a queued PR transfer when the receiver already has the branch checked out.
+- Review routing reuses the same-commit quality partner, a relay carries both failing core reviews, and recovered reports are filtered against the forge head before a bounce.
+- Herdr Core treats the startup notice as a banner only when it opens its own line.
+- Knowledge: fenced text stays out of bullet scans, and an external retitle refuses a title already taken in the topic family.
+- Comments on Jira, Linear and Itsaplan are never trusted by author name, since that name is a shared display name there. Only GitHub authors count.
+- The fast smoke tier runs a changed section once.
+
+### Internal
+
+`lint-verbs` fails on stale ALLOWED entries. Test builds fail when a verb drops data on exit 5 outside the known cases.
+
+## Stats
+50 commits, 82 files changed, +2038 −179 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.39.2...v0.39.3
+
 ## v0.39.2 — 2026-12-05
 
 Hardened worker push guard, adoption of orphaned round PRs, and reuse of a clean full gate at wind-down.
