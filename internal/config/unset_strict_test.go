@@ -18,6 +18,7 @@ func TestUnsetAndResetRefuseACorruptLayer(t *testing.T) {
 			want error
 		}{
 			{`{"work":{"isolation":"worktree"},}`, fsio.ErrUnreadable},
+			{"{\"a\":\"\xff\"}", fsio.ErrUnreadable},
 			{`[1]`, layer.notObject()},
 			{`null`, layer.notObject()},
 		} {
@@ -63,5 +64,20 @@ func TestUnsetLeavesAMissingOrBlankLayer(t *testing.T) {
 		if b, _ := os.ReadFile(path); string(b) != " \n" {
 			t.Errorf("blank %s rewritten: %q", path, b)
 		}
+	}
+}
+
+// A file the strict guard passes is one Check accepts: invalid UTF-8 is refused
+// as ErrUnreadable by CheckLayer and reads as Corrupt (#4908).
+func TestCheckLayerAndCheckAgreeOnInvalidUTF8(t *testing.T) {
+	root := project(t, "", "")
+	if err := os.WriteFile(LayerProject.path(root), []byte("{\"a\":\"\xff\"}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckLayer(root, LayerProject); !errors.Is(err, fsio.ErrUnreadable) {
+		t.Errorf("CheckLayer err = %v, want ErrUnreadable", err)
+	}
+	if status, _ := Check(cfgdir.OSEnv(), root); status != Corrupt {
+		t.Errorf("Check status = %q, want %q", status, Corrupt)
 	}
 }

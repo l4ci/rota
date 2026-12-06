@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"time"
+	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/jsonx"
 )
@@ -93,7 +94,7 @@ func updateStrict(path string, def any, blank bool, mutate func(any) (any, error
 }
 
 // readStrict decodes path: def when it is missing (or blank, when blank says
-// so), ErrUnreadable when it cannot be read or does not parse.
+// so), ErrUnreadable when it cannot be read, is not valid UTF-8 or does not parse.
 func readStrict(path string, def any, blank bool) (any, error) {
 	raw, err := os.ReadFile(path)
 	switch {
@@ -103,6 +104,9 @@ func readStrict(path string, def any, blank bool) (any, error) {
 		return nil, fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
 	case blank && len(bytes.TrimSpace(raw)) == 0:
 		return def, nil
+	}
+	if !utf8.Valid(raw) {
+		return nil, fmt.Errorf("%w: %s is not valid UTF-8; fix or remove it, rota will not overwrite it", ErrUnreadable, path)
 	}
 	v, err := jsonx.Decode(raw)
 	if err != nil {
