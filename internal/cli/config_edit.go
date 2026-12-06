@@ -56,7 +56,7 @@ func configEdit(fs *flag.FlagSet) RunFunc {
 			if err := checkProjectLayers(root); err != nil {
 				return Result{}, err
 			}
-			store = rootStore{root, c.deps().projectsEnv()}
+			store = rootStore{root, c.deps().projectsEnv(), guardFor(c, root)}
 		}
 		rows, err := store.Rows()
 		if err != nil {
@@ -95,7 +95,7 @@ func configView(c *Ctx, res Result) (tui.Model, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newConfigScreen(rows, rootStore{root, c.deps().projectsEnv()}, new([]string)), nil
+	return newConfigScreen(rows, rootStore{root, c.deps().projectsEnv(), guardFor(c, root)}, new([]string)), nil
 }
 
 // cfgRow is one key as the screen shows it, read from a `config show` entry.
@@ -164,8 +164,47 @@ type configStore interface {
 
 // rootStore is the store on a project's .rota/.
 type rootStore struct {
-	root string
-	env  cfgdir.Env // locates the global config a Reset may fall back to
+	root  string
+	env   cfgdir.Env // locates the global config a Reset may fall back to
+	guard *configGuard
+}
+
+// configGuard binds the shared config write guards to a Ctx and root, so every
+// screen write passes the checks `config set` runs.
+type configGuard struct {
+	write func(what, key, raw string, project, local bool) (config.Layer, error)
+	fence func(what string) error // a tracked write that sets no value (inherit, reset)
+}
+
+func guardFor(c *Ctx, root string) *configGuard {
+	return &configGuard{
+		write: func(what, key, raw string, project, local bool) (config.Layer, error) {
+			layer, _, err := guardConfigWrite(c, root, what, key, raw, project, local)
+			return layer, err
+		},
+		fence: func(what string) error {
+			_, err := supportRefusal(c, root, what)
+			return err
+		},
+	}
+}
+
+const screenWrite = "rota config show --ui"
+
+// layerFor runs the write guard; a store built without one (a test) allows it.
+func (s rootStore) layerFor(key, raw string, local bool) (config.Layer, error) {
+	if s.guard == nil {
+		return config.LayerFor(key, false, local), nil
+	}
+	return s.guard.write(screenWrite, key, raw, false, local)
+}
+
+// fenced refuses a tracked write that sets no value on a support machine.
+func (s rootStore) fenced() error {
+	if s.guard == nil {
+		return nil
+	}
+	return s.guard.fence(screenWrite)
 }
 
 func (s rootStore) Rows() ([]cfgRow, error) {
@@ -184,19 +223,27 @@ func (s rootStore) Override(key string, value any) error {
 	if err != nil {
 		return err
 	}
-	_, err = config.Set(s.root, key, string(b))
+	// A machine key goes to config.local.json, as `config set` routes it.
+	layer, err := s.layerFor(key, string(b), false)
+	if err != nil {
+		return err
+	}
+	_, err = config.SetIn(s.root, key, string(b), layer)
 	return notObjectInternal(err)
 }
 
 func (s rootStore) Inherit(key string) error {
+	if err := s.fenced(); err != nil {
+		return err
+	}
 	_, err := config.Unset(s.root, key, config.LayerProject)
 	return notObjectInternal(err)
 }
 
 func (s rootStore) Set(key, raw string, local bool) (bool, string, error) {
-	layer := config.LayerProject
-	if local {
-		layer = config.LayerLocal
+	layer, err := s.layerFor(key, raw, local)
+	if err != nil {
+		return false, "", err
 	}
 	res, err := config.SetIn(s.root, key, raw, layer)
 	return res.Changed, strings.Join(autonomyLines(res.Migration), "; "), notObjectInternal(err)
@@ -206,6 +253,9 @@ func (s rootStore) Set(key, raw string, local bool) (bool, string, error) {
 // required key is written with it (config check wants it present), any other
 // key is removed.
 func (s rootStore) Reset(key string) error {
+	if err := s.fenced(); err != nil {
+		return err
+	}
 	return notObjectInternal(config.Reset(s.root, s.env, key))
 }
 
