@@ -24,7 +24,7 @@ type gitCall struct {
 }
 
 func (g *guard) git(args []string, sc scope) error {
-	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree, pushConfig: sc.configEnv}
+	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree, pushConfig: sc.configEnv, mapConfig: sc.configMap}
 	if sc.chdir {
 		c.dir = sc.dir
 	}

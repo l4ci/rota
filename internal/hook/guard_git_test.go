@@ -415,3 +415,61 @@ func TestGuardPushRecurseSubmodulesTakesValue(t *testing.T) {
 		}
 	}
 }
+
+// An export of GIT_DIR, GIT_WORK_TREE or GIT_CONFIG* redirects every later git
+// call on the line, as an inline prefix does its own (#4875).
+func TestGuardExportedGitVariablesApplyToLaterCalls(t *testing.T) {
+	for _, line := range []string{
+		"export GIT_DIR=/repo/.git GIT_WORK_TREE=/repo; git reset --hard",
+		"export GIT_WORK_TREE=/repo && git reset --hard",
+		"declare -x GIT_WORK_TREE=/repo; git reset --hard",
+		"typeset -x GIT_WORK_TREE=/repo; git reset --hard",
+		"export GIT_DIR=/repo/.git; git push",
+		"export GIT_DIR=/repo/.git; sh -c 'git push'",
+		"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push",
+		"export GIT_CONFIG_COUNT=1; export GIT_CONFIG_KEY_0=push.default; git push",
+		"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=HEAD:main; git push origin " + gBranch,
+		"export GIT_CONFIG_PARAMETERS=x; git push origin " + gBranch,
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := decide(t, line, repoGit("origin", gBranch)); got == "" {
+				t.Errorf("%q was allowed", line)
+			}
+		})
+	}
+}
+
+// `unset` clears an exported name for later calls, and an export of another
+// name or of a harmless config variable changes nothing.
+func TestGuardUnsetClearsExportedGitVariables(t *testing.T) {
+	for _, line := range []string{
+		"export GIT_DIR=/repo/.git; unset GIT_DIR; git push origin " + gBranch,
+		"export GIT_DIR=/repo/.git GIT_WORK_TREE=/repo; unset GIT_DIR GIT_WORK_TREE; git reset --hard",
+		"export GIT_CONFIG_COUNT=1; unset GIT_CONFIG_COUNT; git push",
+		"export GIT_CONFIG_GLOBAL=/dev/null; git push origin " + gBranch,
+		"export FOO=/repo/.git; git push",
+		"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x; git push origin " + gBranch,
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := decide(t, line, repoGit("origin", gBranch)); got != "" {
+				t.Errorf("%q: %s", line, got)
+			}
+		})
+	}
+}
+
+// An exported value the guard cannot read fails closed on a line that names git.
+func TestGuardExportedUnreadableValueFailsClosed(t *testing.T) {
+	for _, line := range []string{
+		"export GIT_DIR=$(pwd)/.git; git status",
+		"export GIT_WORK_TREE=$MAIN; git status",
+		"export GIT_CONFIG_PARAMETERS=`cat f`; git status",
+		"declare -x GIT_DIR=$X; git status",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := decide(t, line, repoGit("origin", gBranch)); !strings.Contains(got, "cannot read") {
+				t.Errorf("%q: %q", line, got)
+			}
+		})
+	}
+}

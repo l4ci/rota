@@ -43,7 +43,8 @@ var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh|glab|tracker(\s+
 //
 // The effective directory follows cd, pushd/popd, `git -C`, and the chdir
 // options of env (-C) and sudo (-D); GIT_DIR and GIT_WORK_TREE (inline or via
-// env) redirect the git call they prefix. A cd inside ( ... ) is not scoped:
+// env) redirect the git call they prefix, and an `export` (or `declare -x`)
+// of them or of GIT_CONFIG* redirects every later call on the line until `unset`. A cd inside ( ... ) is not scoped:
 // `(cd /repo); git reset --hard` stays denied, though the second command runs
 // in the slot's worktree. That false deny is the safe direction, and the parser
 // flattens groups, so scoping them is not worth a second parser.
@@ -63,9 +64,10 @@ func Guard(command string, env GuardEnv) string {
 
 type guard struct {
 	env    GuardEnv
-	cwd    string // "" once a cd made it unknowable
-	line   string // the whole command line, for the mentions-git check
-	lossy  bool   // the script being read came from a word that lost a substitution
+	cwd    string   // "" once a cd made it unknowable
+	line   string   // the whole command line, for the mentions-git check
+	lossy  bool     // the script being read came from a word that lost a substitution
+	exp    exported // git variables an earlier export on the line set
 	reason string
 }
 
@@ -164,6 +166,7 @@ type scope struct {
 	chdir            bool
 	gitDir, workTree string
 	configEnv        string // first GIT_CONFIG* variable set, "" for none
+	configMap        string // first GIT_CONFIG* variable that may map a push source, "" for none
 }
 
 // assign records an inline NAME=value that redirects git.
@@ -175,10 +178,100 @@ func (s *scope) assign(a string) {
 	case "GIT_WORK_TREE":
 		s.workTree = v
 	default:
-		if s.configEnv == "" && strings.HasPrefix(k, "GIT_CONFIG") {
-			s.configEnv = k
+		if strings.HasPrefix(k, "GIT_CONFIG") {
+			if s.configEnv == "" {
+				s.configEnv = k
+			}
+			if s.configMap == "" && mapsPushVar(k, v) {
+				s.configMap = k
+			}
 		}
 	}
+}
+
+// mapsPushVar reports a GIT_CONFIG* variable that can map a push source to
+// another destination: a GIT_CONFIG_KEY_n naming a mapping key, or
+// GIT_CONFIG_PARAMETERS, whose content the guard does not read. The other
+// names (COUNT, VALUE_n, GLOBAL, SYSTEM) set nothing on their own.
+func mapsPushVar(k, v string) bool {
+	switch {
+	case k == "GIT_CONFIG_PARAMETERS":
+		return true
+	case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
+		return mapsPush(v)
+	}
+	return false
+}
+
+// exported holds the GIT_DIR, GIT_WORK_TREE and GIT_CONFIG* variables an
+// earlier `export` on the line left set, by name. They apply to every later
+// command, as an inline prefix does to its own.
+type exported map[string]string
+
+// gitVar reports a name that redirects git.
+func gitVar(k string) bool {
+	return k == "GIT_DIR" || k == "GIT_WORK_TREE" || strings.HasPrefix(k, "GIT_CONFIG")
+}
+
+// seed adds the exported variables to sc, under the ones the command set
+// inline. Names go in sorted order so the first-named config variable is stable.
+func (e exported) seed(sc scope) scope {
+	names := make([]string, 0, len(e))
+	for k := range e {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	for _, k := range names {
+		switch k {
+		case "GIT_DIR":
+			if sc.gitDir == "" {
+				sc.gitDir = e[k]
+			}
+		case "GIT_WORK_TREE":
+			if sc.workTree == "" {
+				sc.workTree = e[k]
+			}
+		default:
+			sc.assign(k + "=" + e[k])
+		}
+	}
+	return sc
+}
+
+// declare handles `export`, `declare -x` and `typeset -x` (set records each
+// NAME=value that names a git variable) and `unset` (clears the names). A
+// value the guard cannot read, a substitution or an expansion, is a guard error
+// (Guard denies it on a line that names git): the variable could point anywhere.
+func (g *guard) declare(prog string, args []string, lost []bool) error {
+	switch prog {
+	case "unset":
+		for _, a := range args {
+			if !strings.HasPrefix(a, "-") {
+				delete(g.exp, a)
+			}
+		}
+		return nil
+	case "declare", "typeset":
+		if !slices.ContainsFunc(args, func(a string) bool {
+			return strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, "x")
+		}) {
+			return nil
+		}
+	}
+	for i, a := range args {
+		k, v, hasValue := strings.Cut(a, "=")
+		if strings.HasPrefix(a, "-") || !gitVar(k) || !hasValue {
+			continue
+		}
+		if lost[i] || strings.ContainsAny(v, "$`") {
+			return guardErr("export of " + k + " with a value the guard cannot read")
+		}
+		if g.exp == nil {
+			g.exp = exported{}
+		}
+		g.exp[k] = v
+	}
+	return nil
 }
 
 // setDir applies a chdir option's value on top of base, the directory the
@@ -198,6 +291,7 @@ var multiCall = map[string]bool{"busybox": true, "toybox": true}
 
 // command judges one simple command; lost is parallel to words (see parsed).
 func (g *guard) command(words []string, lost []bool, depth int, sc scope) error {
+	sc = g.exp.seed(sc)
 	for len(words) > 0 && (envAssign.MatchString(words[0]) || shellKeywords[words[0]]) {
 		if envAssign.MatchString(words[0]) {
 			sc.assign(words[0])
@@ -224,6 +318,8 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 	case prog == "popd":
 		g.cwd = "" // the stack is not tracked
 		return nil
+	case prog == "export" || prog == "declare" || prog == "typeset" || prog == "unset":
+		return g.declare(prog, rest, restLost)
 	case prog == "eval":
 		return g.nestedScript(strings.Join(rest, " "), slices.Contains(restLost, true), depth)
 	case shells[prog]:
