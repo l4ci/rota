@@ -301,6 +301,13 @@ func (e Env) releaseSteps(ctx context.Context, r slotRelease, out *released) []s
 			return err
 		}})
 	}
+	// The item goes back to the pool, so its next assign starts a new clock; a
+	// transfer between slots never comes through here and keeps it (#4997).
+	for _, id := range ids {
+		steps = append(steps, step{name: label("stop the item clock", id), do: func() error {
+			return wrap(worker.ClearItemStart(r.root, worker.NormID(id)))
+		}})
+	}
 	return append(steps, step{name: "free the slot", do: func() error {
 		// The freed slot forgets its PR and relay log, so the gate would read the
 		// PR as external and fail a cited relay. Keep the log where only the gate
