@@ -378,3 +378,14 @@ func TestFreezeClearListed(t *testing.T) {
 	}
 	t.Error("freeze-clear missing from the Registry")
 }
+
+func TestNewMergePolicyRefusesUnreadableGlobs(t *testing.T) {
+	for _, e := range []string{"internal/gate/{gate,land}.go", "/abs/x", "a**b/x"} {
+		if _, err := NewMergePolicy(MergePaths, []string{e}); err == nil || !strings.Contains(err.Error(), "ship.mergeApprovalPaths") {
+			t.Errorf("entry %q: err = %v, want a refusal naming the key", e, err)
+		}
+	}
+	if _, err := NewMergePolicy(MergePaths, []string{"internal/gate/*.go", " ", "docs/"}); err != nil {
+		t.Errorf("valid entries: %v", err)
+	}
+}

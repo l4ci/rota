@@ -568,7 +568,18 @@ func (t Tests) FullOnly() bool { return len(t.Fast) == 0 && len(t.Full) > 0 }
 // sharedPaths is the one reader of round.sharedPaths, the globs two branches
 // may both touch without counting as an overlap: FromConfig reports its error,
 // Lenient drops it.
-func sharedPaths(cfg any) ([]string, error) { return list(cfg, config.RoundSharedPathsKey) }
+func sharedPaths(cfg any) ([]string, error) {
+	paths, err := list(cfg, config.RoundSharedPathsKey)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range paths {
+		if err := pathglob.Valid(g); err != nil {
+			return nil, fmt.Errorf("%s: %w", config.RoundSharedPathsKey, err)
+		}
+	}
+	return paths, nil
+}
 
 // Labels are the issues.labels roles a round and the gate act on, with the
 // schema defaults config.Label supplies.
