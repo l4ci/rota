@@ -346,7 +346,7 @@ func TestWaitingPRsLeavesOutABouncedPR(t *testing.T) {
 	dir := nudgeProject(t, []string{"a/1-x", "b/2-y"}, []string{"a/1-x", "b/2-y"})
 	head := gittest.Run(t, dir, "rev-parse", "HEAD")
 	addRegistryRows(t, dir, map[string][]map[string]any{
-		"slots": {{"name": "a", "state": "done", "issue": "1", "branch": "a/1-x", "pr": "#11"}},
+		"slots": {{"name": "a", "state": "done", "task": "1", "branch": "a/1-x", "pr": "#11"}},
 		"prs":   {{"issue": "2", "branch": "b/2-y", "pr": "#12", "base": "main"}},
 	})
 	for _, issue := range []string{"1", "2"} {
@@ -397,7 +397,7 @@ func TestWaitingPRsReviewedByHead(t *testing.T) {
 	} {
 		dir := nudgeProject(t, []string{"a/1-x"}, tc.reviewed)
 		addRegistryRows(t, dir, map[string][]map[string]any{
-			"slots": {{"name": "a", "state": "done", "issue": "1", "branch": "a/1-x", "pr": "#11"}},
+			"slots": {{"name": "a", "state": "done", "task": "1", "branch": "a/1-x", "pr": "#11"}},
 		})
 		tc.setup(t, dir)
 		got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir)
