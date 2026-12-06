@@ -752,7 +752,7 @@ func (e Env) train(ctx context.Context, targets []string, base string) []Merged 
 			m.Skip, m.Detail = true, "base moved under the train, nothing landed"
 		case tr.Unreproduced:
 			m.Skip, m.Detail = true, "train red did not reproduce (flake); will retrain"
-		case tr.Culprit != "" && t != tr.Culprit && !strings.Contains(tr.Culprit, t):
+		case tr.Culprit != "" && t != tr.Culprit:
 			m.Skip, m.Detail = true, "train broke on "+tr.Culprit+"; retried without it"
 		case len(tr.Interaction) > 0 && !slices.Contains(tr.Interaction, t):
 			m.Skip, m.Detail = true, "bystander of an interaction among "+strings.Join(tr.Interaction, ", ")+"; retried without it"
