@@ -232,7 +232,7 @@ func (e Env) queuePR(ctx context.Context, root string, be Board, name string) er
 			doc.QueuePR(rec)
 		}
 		if cur := doc.Slot(name); cur != nil {
-			cur.Park(false)
+			cur.Park(false, stamp.Format(e.Worker.Now()))
 		}
 	})
 }
@@ -311,5 +311,5 @@ func (e Env) closeNoPR(ctx context.Context, root string, be Board, s *worker.Slo
 	if _, err := be.SetState(it.ID, "none"); err != nil {
 		return wrap(err)
 	}
-	return freeSlot(root, name, false)
+	return freeSlot(root, name, false, stamp.Format(e.Worker.Now()))
 }

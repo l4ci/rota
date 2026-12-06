@@ -36,9 +36,9 @@ func TestSlotTransitions(t *testing.T) {
 	}{
 		{"unbind", func(s *Slot) { s.Unbind() },
 			`{"name":"ben","branch":"ben/5-x","worktree":"/wt/ben","base":"main","handle":"tab1","state":"busy","task":null,"pr":null,"relays":[],"configDir":null,"activeAt":"t1"}`},
-		{"park keeps handle", func(s *Slot) { s.Park(false) },
+		{"park keeps handle", func(s *Slot) { s.Park(false, "") },
 			`{"name":"ben","branch":"park/ben","worktree":"/wt/ben","base":"main","handle":"tab1","state":"idle","task":null,"pr":null,"relays":[],"configDir":null,"activeAt":"t1"}`},
-		{"park drops handle", func(s *Slot) { s.Park(true) },
+		{"park drops handle", func(s *Slot) { s.Park(true, "") },
 			`{"name":"ben","branch":"park/ben","worktree":"/wt/ben","base":"main","handle":null,"state":"idle","task":null,"pr":null,"relays":[],"configDir":null,"activeAt":"t1"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -119,7 +119,7 @@ func TestSlotAttemptLifecycle(t *testing.T) {
 func TestSlotParkClearsFinding(t *testing.T) {
 	s := boundSlot()
 	s.SetFinding("42")
-	s.Park(false)
+	s.Park(false, "")
 	if s.Finding() != "" {
 		t.Errorf("a parked slot keeps no finding: %s", render(t, s))
 	}
@@ -156,6 +156,27 @@ func TestSlotAccountAccessorsPickTheKindsKey(t *testing.T) {
 			s.SetAccountFor(tc.kind, "", "")
 			if got := s.AccountFor(tc.kind); got != "" {
 				t.Fatalf("not cleared: %q", got)
+			}
+		})
+	}
+}
+
+// Park and Release go through setState: the stall clock restarts at the change
+// and a liveness reason from the old state is gone (#4869).
+func TestSlotParkAndReleaseStampActiveAt(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		do   func(*Slot)
+	}{
+		{"park", func(s *Slot) { s.Park(false, "t9") }},
+		{"release", func(s *Slot) { s.Release("t9") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := boundSlot()
+			s.SetReason("pane-unreadable")
+			tc.do(s)
+			if s.State() != "idle" || s.ActiveAt() != "t9" || s.Reason() != "" {
+				t.Errorf("state %q activeAt %q reason %q, want idle t9 empty", s.State(), s.ActiveAt(), s.Reason())
 			}
 		})
 	}

@@ -1349,7 +1349,7 @@ func TestAssignAfterReclaimMintsANewAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := worker.LoadRegistryTolerant(f.root).Slot("ben").Attempt()
-	if err := worker.Update(f.root, func(d *worker.Doc) { d.Slot("ben").Park(false) }); err != nil {
+	if err := worker.Update(f.root, func(d *worker.Doc) { d.Slot("ben").Park(false, "") }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.assign("12", "ben", nil); err != nil {

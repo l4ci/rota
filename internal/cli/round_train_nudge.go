@@ -380,7 +380,7 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 					at = doneAt
 				}
 			}
-			rd := reviewed(s.Branch(), s.Issue(), s.Name(), s.PR(), s.Base(), at)
+			rd := reviewed(s.Branch(), s.HeldID(), s.Name(), s.PR(), s.Base(), at)
 			out = append(out, waitingPR{PR: s.PR(), Branch: s.Branch(), Base: s.Base(), Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate})
 		}
 	}

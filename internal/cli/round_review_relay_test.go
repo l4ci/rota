@@ -448,7 +448,7 @@ func TestWorkerDispatchReviewCursorPreservesNewestQueuedPR(t *testing.T) {
 		s := d.Slot("w1")
 		d.QueuePR(worker.QueuedPR{From: "w1", Issue: "577", PR: s.PR(), Branch: s.Branch(), Base: "main"})
 		d.QueuePR(worker.QueuedPR{From: "w1", Issue: "578", PR: "https://github.com/o/r/pull/10", Branch: "w1/578-next", Base: "main"})
-		s.Park(false)
+		s.Park(false, "")
 	}); err != nil {
 		t.Fatal(err)
 	}

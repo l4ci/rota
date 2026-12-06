@@ -29,7 +29,7 @@ if start:
 json.dump(l, open(sys.argv[1], "w"))
 PY
 rwslots() { # rwslots <state>: w1 holds issue 81, w2 is parked
-  printf '{"session":"rota","round":1,"slots":[{"name":"w1","branch":"b1","worktree":"%s/w1","base":"main","handle":"rota:w1","state":"%s","issue":"81","task":"T1","relays":[]},{"name":"w2","branch":"b2","worktree":"%s/w2","base":"main","handle":"rota:w2","state":"idle","task":null,"relays":[]}]}\n' \
+  printf '{"session":"rota","round":1,"slots":[{"name":"w1","branch":"b1","worktree":"%s/w1","base":"main","handle":"rota:w1","state":"%s","task":"81","relays":[]},{"name":"w2","branch":"b2","worktree":"%s/w2","base":"main","handle":"rota:w2","state":"idle","task":null,"relays":[]}]}\n' \
     "$TMP_RWT" "$1" "$TMP_RWT" > "$RWP/.rota/workers.json"
 }
 rwr() { ( cd "$RWP" && PATH="$FK/bin:$PATH" FAKE_TMUX="$FK/tmux" CLAUDE_CONFIG_DIR="$CC" ROTA_TEST_HOLDER_PID="$ORCH_RWT" "$@" ); }
