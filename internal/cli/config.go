@@ -225,6 +225,34 @@ func configSaveGlobal(fs *flag.FlagSet) RunFunc {
 	}
 }
 
+// guardConfigWrite is every project-scope config write's guard, shared by
+// `config set` and the config screen: it picks the layer the key lands in and
+// refuses what a support machine or file mode may not write. what names the
+// write in the refusal.
+func guardConfigWrite(c *Ctx, root, what, key, raw string, project, local bool) (config.Layer, Result, error) {
+	if key == config.RoundRoleKey && project {
+		return config.LayerProject, Result{}, Usage("round.role belongs to one machine: set it without --project")
+	}
+	layer := config.LayerFor(key, project, local)
+	if layer == config.LayerProject {
+		// A tracked key goes to main through config.json; a support machine writes none.
+		if res, err := supportRefusal(c, root, what); err != nil {
+			return config.LayerProject, res, err
+		}
+	}
+	if supportKeyNonDefault(key, raw) && config.Validate(key, raw) == nil {
+		issue, err := c.issueBackend(root)
+		if err != nil {
+			return config.LayerProject, Result{}, err
+		}
+		if !issue {
+			res, err := supportFileModeStop()
+			return config.LayerProject, res, err
+		}
+	}
+	return layer, Result{}, nil
+}
+
 func configSet(fs *flag.FlagSet) RunFunc {
 	global := fs.Bool("global", false, "write the global config")
 	local := fs.Bool("local", false, "write .rota/config.local.json, this machine only (the default for a machine key)")
@@ -238,6 +266,7 @@ func configSet(fs *flag.FlagSet) RunFunc {
 		}
 		var res config.SetResult
 		var err error
+		var layer config.Layer
 		scope := "project"
 		keyScope := config.ScopeOf(args[0])
 		routed := false // a machine key sent to the local file by its scope, not by --local
@@ -254,24 +283,10 @@ func configSet(fs *flag.FlagSet) RunFunc {
 			if root, err = backlogScope(c); err != nil {
 				return Result{}, err
 			}
-			if args[0] == config.RoundRoleKey && *project {
-				return Result{}, Usage("round.role belongs to one machine: set it without --project")
-			}
-			layer := config.LayerFor(args[0], *project, *local)
-			if layer == config.LayerProject {
-				// A tracked key goes to main through config.json; a support machine writes none.
-				if res, err := supportRefusal(c, root, "rota config set "+args[0]); err != nil {
-					return res, err
-				}
-			}
-			if supportKeyNonDefault(args[0], args[1]) && config.Validate(args[0], args[1]) == nil {
-				issue, ierr := c.issueBackend(root)
-				if ierr != nil {
-					return Result{}, ierr
-				}
-				if !issue {
-					return supportFileModeStop()
-				}
+			var gres Result
+			layer, gres, err = guardConfigWrite(c, root, "rota config set "+args[0], args[0], args[1], *project, *local)
+			if err != nil {
+				return gres, err
 			}
 			if layer == config.LayerLocal {
 				scope = "local"

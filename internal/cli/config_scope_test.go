@@ -175,7 +175,7 @@ func TestConfigEditLayer(t *testing.T) {
 	isolateGlobal(t)
 	root := trackerProject(t, "{}\n")
 	t.Setenv("TERM", "xterm")
-	store := rootStore{root, defaultDeps().projectsEnv()}
+	store := rootStore{root: root, env: defaultDeps().projectsEnv()}
 	rows, err := store.Rows()
 	if err != nil {
 		t.Fatal(err)
