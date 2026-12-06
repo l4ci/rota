@@ -3,6 +3,7 @@ package round
 import (
 	"context"
 	"fmt"
+	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/git"
@@ -61,6 +62,24 @@ func (e Env) dirtyPaths(ctx context.Context, wt string) ([]string, error) {
 	return git.StatusPaths(res.Stdout), nil
 }
 
+// refuseUnsafePark refuses (blockedBy merge-in-progress or gate-running) a park
+// of slot name's worktree while it is mid-merge or a gate or train holds the
+// slot, the checks transfer and switch run. It changes nothing, so a caller
+// runs it before any step with a side effect, such as killing the session.
+func (e Env) refuseUnsafePark(ctx context.Context, root, verb string, s *worker.Slot) error {
+	// assign decides the gate itself (refuseGate, #4248: it may take a done slot
+	// whose own PR the gate holds), so only the merge check applies to it here.
+	if verb != "assign" {
+		if err := e.refuseWhileGateRuns(ctx, root, verb, s.Name()); err != nil {
+			return err
+		}
+	}
+	if e.mergeInProgress(ctx, s.Worktree()) {
+		return blocked(blockedby.MergeInProgress, "slot %s is mid-merge (MERGE_HEAD) in its worktree: wait for the worker to commit or abort it before %s", s.Name(), verb)
+	}
+	return nil
+}
+
 // Park frees a slot's worktree without losing its work, the sequence return,
 // transfer and reclaim share. It salvages the worktree when dirty (stages the
 // dirty paths by name, never -A, and commits `wip: parked from <slot> (rota
@@ -87,6 +106,9 @@ func (e Env) Park(ctx context.Context, root, name, verb string) (Parked, error) 
 	wt := s.Worktree()
 	if fi, err := os.Stat(wt); wt == "" || err != nil || !fi.IsDir() {
 		return p, &exitcode.Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("slot %s worktree missing: %s", name, wt)}
+	}
+	if err := e.refuseUnsafePark(ctx, root, verb, s); err != nil {
+		return p, err
 	}
 	base := strutil.FirstNonEmpty(s.Base(), e.Base)
 	parkBr := worker.ParkBranch(name)

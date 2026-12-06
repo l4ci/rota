@@ -558,6 +558,11 @@ func (e Env) Reclaim(ctx context.Context, root string, be Board, o ReclaimOpts) 
 	case HealthStalled:
 		reason = fmt.Sprintf("stalled %d min", int(h.Stall.Idle.Minutes()))
 	}
+	// Refuse before the kill: the park would refuse a merging or gated worktree
+	// only after its session was gone (#4863).
+	if err := e.refuseUnsafePark(ctx, root, "reclaim", s); err != nil {
+		return res, err
+	}
 	// A live pane must be gone before its worktree moves under it. A dead
 	// slot's agent is gone, but its pane may linger as a bare shell.
 	if e.caps().TreeKillClose {
