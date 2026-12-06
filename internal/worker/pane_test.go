@@ -3,7 +3,11 @@ package worker
 import (
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/usagelimit"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -57,14 +61,6 @@ func TestClassify(t *testing.T) {
 	golden.Check(t, map[string]any{"panes": paneFixtures, "statuses": statuses, "argv": "--fixture <pane> --slot w1 [--status <status>]"}, got)
 }
 
-func BenchmarkClassifyLargeCapture(b *testing.B) {
-	text := strings.Repeat("worker is reading the source and running checks\n", 10000)
-	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		ClassifyPane(nil, text, false, 10000, host.AgentStatus{})
-	}
-}
-
 func BenchmarkSentinelScan(b *testing.B) {
 	for name, line := range map[string]string{
 		"no sentinel": "worker is reading the source and running checks",
@@ -81,6 +77,75 @@ func BenchmarkSentinelScan(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				lastSentinel(lines, false)
 			}
+		})
+	}
+}
+
+func TestSentinelScanDoesNotJoinCaptureInsideLoop(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "pane.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "lastSentinel" {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			switch n.(type) {
+			case *ast.ForStmt, *ast.RangeStmt:
+				ast.Inspect(n, func(inner ast.Node) bool {
+					call, ok := inner.(*ast.CallExpr)
+					if !ok {
+						return true
+					}
+					sel, ok := call.Fun.(*ast.SelectorExpr)
+					if !ok || sel.Sel.Name != "Join" {
+						return true
+					}
+					pkg, ok := sel.X.(*ast.Ident)
+					if ok && pkg.Name == "strings" {
+						t.Errorf("%s: capture join inside a sentinel scan loop repeats suffix-copy work", fset.Position(call.Pos()))
+					}
+					return true
+				})
+				return false
+			}
+			return true
+		})
+		return
+	}
+	t.Fatal("lastSentinel declaration not found: source guard checked no scanner")
+}
+
+type sentinelReadCounter struct {
+	*strings.Reader
+	reads int
+}
+
+func (r *sentinelReadCounter) ReadRune() (rune, int, error) {
+	r.reads++
+	return r.Reader.ReadRune()
+}
+
+func TestSentinelMatchersDoNotScanLaterLines(t *testing.T) {
+	text := strings.Repeat("ordinary worker output\n", 2048)
+	for name, re := range map[string]*regexp.Regexp{
+		"done": reDone, "blocked": reBlocked,
+		"gutter done": reDoneG, "gutter blocked": reBlockedG,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &sentinelReadCounter{Reader: strings.NewReader(text)}
+			if match := re.FindReaderSubmatchIndex(r); match != nil {
+				t.Fatalf("ordinary output matched a sentinel: %v", match)
+			}
+			// An unmatched prefix must stop the matcher, regardless of how
+			// many later lines are available in the candidate's suffix.
+			if r.reads > 64 {
+				t.Fatalf("matcher read %d runes past an unmatched prefix, want at most 64 (later lines rescanned?)", r.reads)
+			}
+			t.Logf("matcher read %d runes from %d available bytes", r.reads, len(text))
 		})
 	}
 }
