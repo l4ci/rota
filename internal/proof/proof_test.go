@@ -260,3 +260,27 @@ func TestMarkAndParseRowsAgreeOnAShortRow(t *testing.T) {
 		t.Errorf("after Mark rows = %+v; want sha kept and evidence targeted", rows)
 	}
 }
+
+// A PASS re-run after a FAIL with identical evidence must restore the proof;
+// a row equal to the latest row still writes nothing.
+func TestAddRestoresPassAfterFail(t *testing.T) {
+	st := flat(t)
+	sha := "abcdef1234567"
+	steps := []struct {
+		result  string
+		changed bool
+	}{{"PASS", true}, {"FAIL", true}, {"PASS", true}, {"PASS", false}}
+	for i, s := range steps {
+		_, ch, err := Add(st, "B07", proofDay, AddOpts{"c", s.result, "exit=0", sha})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ch != s.changed {
+			t.Fatalf("step %d (%s): changed=%v, want %v", i, s.result, ch, s.changed)
+		}
+	}
+	rows, _, _ := Show(st, "B07")
+	if len(rows) != 3 || !Proves(rows, sha, "c") {
+		t.Fatalf("rows=%d proves=%v, want 3 rows and a proving latest PASS", len(rows), Proves(rows, sha, "c"))
+	}
+}
