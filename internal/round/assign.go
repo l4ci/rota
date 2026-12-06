@@ -628,7 +628,7 @@ func bundleText(ids []string) string {
 
 // bundleMembers settles the members of an assignment before anything is marked
 // and refuses (blockedby.Bundle, blockedby.Claimed) a bundle that cannot be built: too
-// many members, a member that is closed, best-of:2 or held by another slot or
+// many members, a member that is closed, best-of:2, a pending decision or held by another slot or
 // queued PR. A slot resuming its lead keeps its recorded bundle and refuses a
 // different one. None for a single issue.
 func (e Env) bundleMembers(be Board, o AssignOpts, lead *backlog.Item, slot *worker.Slot, resuming bool, reg worker.Registry) ([]*backlog.Item, error) {
@@ -663,6 +663,11 @@ func (e Env) bundleMembers(be Board, o AssignOpts, lead *backlog.Item, slot *wor
 			return nil, err
 		} else if bestOf {
 			return nil, blocked(blockedby.Bundle, "bundle member %s is labelled %s and cannot be bundled", m.ID, BestOfLabel)
+		}
+		if dec, err := DecisionOf(be.Capabilities(), *m); err != nil {
+			return nil, err
+		} else if dec != "" {
+			return nil, blocked(blockedby.HumanDecision, "bundle member %s carries decision:%s and cannot be bundled: a decision item is not built by a worker", m.ID, dec)
 		}
 		opts := worker.HolderOpts{Lead: true}
 		if resuming {
