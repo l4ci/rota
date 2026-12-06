@@ -406,6 +406,12 @@ Three tiers of shell commands, each an array defaulting to `[]`:
 - `test.full`: the full suite. The merge gate (`rota worker gate`) and the merge train run it on the merged tree, and [`/rota-refactor`](../skills/rota-refactor.md) runs it in `--fix` verification as CI-shape gates before committing. Empty means read-only verification: the gate and the train refuse to merge (exit 4, `blockedBy: no-verify`) unless `test.e2e` is set or you pass `--no-verify`, which merges and reports `NO-VERIFY`.
 - `test.e2e`: slow end-to-end checks. `rota worker gate` and the merge train run it on the merged tree after `test.full` passes, so a round pays for it at merge instead of once per branch (a train runs it once for all members). A red train run bisects like a red `test.full`. Empty skips the step.
 
+The gate and train require `test.fast`, `test.full`, `test.e2e`, `test.ciChecks`,
+`test.docs` and `test.small` to be lists of strings. A malformed value stops
+either command before merging with `<key> must be a list of strings`, even
+when that tier would not run. Missing or null values keep their defaults;
+blank entries are ignored.
+
 ### Train rerun selection
 
 `test.rerunCheck` holds a command that runs one failed check alone, using

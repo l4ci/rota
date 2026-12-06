@@ -1158,3 +1158,38 @@ func TestStopSeenMidTickStillSavesState(t *testing.T) {
 		t.Fatalf("saved state %+v: want the reported items kept and the stop intact", s)
 	}
 }
+
+// A phase after the merge that fails still hands back what the merge decided:
+// the hold, the failed head and the reported keys. Without them the next tick
+// gates the red head again and wakes the orchestrator with the same item.
+func TestLaterPhaseFailureKeepsTheMergeState(t *testing.T) {
+	f := &fake{slots: []Slot{{Name: "ben", State: "done", PR: "#10"}, {Name: "dana", State: "idle"}}}
+	f.gateOut = func(string) GateRun {
+		return GateRun{Result: landing.GateResult{Verdict: "verify-failed", Err: "tests red"}}
+	}
+	e := f.env()
+	e.Head = func(_ context.Context, target string) (string, error) { return target + ":head", nil }
+	e.Candidates = func(context.Context) ([]round.Candidate, error) { return nil, errors.New("tracker down") }
+	r, err := Run(context.Background(), e)
+	if err == nil {
+		t.Fatal("the candidate failure must surface")
+	}
+	if r.Held["ben"] == "" || r.FailedHeads["ben"].Head == "" || len(r.Reported) == 0 {
+		t.Fatalf("merge state lost: held %v failedHeads %v reported %v", r.Held, r.FailedHeads, r.Reported)
+	}
+	// The next tick, with the same failing phase, does not gate the head again.
+	f.gated = nil
+	e2 := f.env()
+	e2.Head, e2.Candidates = e.Head, e.Candidates
+	e2.Held, e2.FailedHeads = r.Held, r.FailedHeads
+	for k := range r.Reported {
+		if e2.Reported == nil {
+			e2.Reported = map[string]bool{}
+		}
+		e2.Reported[k] = true
+	}
+	r2, _ := Run(context.Background(), e2)
+	if len(f.gated) != 0 || len(r2.New) != 0 {
+		t.Fatalf("second tick gated %v and woke %v", f.gated, r2.New)
+	}
+}

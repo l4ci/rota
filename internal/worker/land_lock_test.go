@@ -3,10 +3,12 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/rotastatetest"
@@ -134,5 +136,45 @@ func TestInterruptedLandingRunReleasesLock(t *testing.T) {
 	}
 	if paths, _ := filepath.Glob(filepath.Join(rotastate.Dir(common), "landing-run-*.pid")); len(paths) != 0 {
 		t.Errorf("landing-run markers left behind: %v", paths)
+	}
+}
+
+// A callback that fails with a wrapped lock timeout (a state lock it took
+// itself) is not a busy land lock: its error comes back and it runs once.
+func TestWithLandLockCallbackLockTimeoutIsNotBusy(t *testing.T) {
+	env := Env{Config: diskConfig}.WithDefaults()
+	for _, noWait := range []bool{true, false} {
+		repo := gittest.NewRepo(t, "main")
+		calls := 0
+		inner := fmt.Errorf("state lock: %w", fsio.ErrLockTimeout)
+		err := env.withLandLockMode(bg, repo, nil, noWait, func(bool) error {
+			calls++
+			return inner
+		})
+		if !errors.Is(err, inner) || errors.Is(err, errLandingBusy) {
+			t.Fatalf("noWait=%v: err = %v; want the callback's error", noWait, err)
+		}
+		if calls != 1 {
+			t.Fatalf("noWait=%v: callback ran %d times; want 1", noWait, calls)
+		}
+	}
+}
+
+// A busy land lock still reports busy under noWait.
+func TestWithLandLockBusyNoWait(t *testing.T) {
+	env := Env{Config: diskConfig}.WithDefaults()
+	repo := gittest.NewRepo(t, "main")
+	err := env.withLandLock(bg, repo, nil, func(bool) error {
+		inner := env.withLandLockMode(bg, repo, nil, true, func(bool) error {
+			t.Fatal("callback ran under a busy lock")
+			return nil
+		})
+		if !errors.Is(inner, errLandingBusy) {
+			t.Fatalf("inner err = %v; want errLandingBusy", inner)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

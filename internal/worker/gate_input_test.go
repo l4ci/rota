@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/landing"
 	"os"
@@ -80,6 +81,37 @@ func TestGateAndTrainRefuseMalformedTestFull(t *testing.T) {
 	check("gate", err)
 	_, err = e.Train(bg, w.dir, TrainOpts{Targets: []string{"w1"}, Base: "main"})
 	check("train", err)
+}
+
+func TestGateAndTrainRefuseMalformedTestLists(t *testing.T) {
+	w := newWorld(t, "")
+	gittest.Run(t, w.dir, "fetch", "-q", "origin", "w1:w1")
+	e := w.env(false)
+	for _, key := range []string{"e2e", "ciChecks", "docs", "small"} {
+		for _, raw := range []string{`"make e2e"`, `5`, `true`, `{}`, `[5]`, `["true",5]`, `[null]`} {
+			for _, where := range []string{"local", "ci"} {
+				t.Run(key+"/"+raw+"/"+where, func(t *testing.T) {
+					ciChecks := `"ciChecks":["ci"],`
+					if key == "ciChecks" {
+						ciChecks = ""
+					}
+					w.setConfig(fmt.Sprintf(`{"test":{"full":["true"],%s"fullWhere":%q,%q:%s}}`, ciChecks, where, key, raw))
+					before := gittest.Run(t, w.dir, "rev-parse", "HEAD")
+					_, gateErr := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"})
+					_, trainErr := e.Train(bg, w.dir, TrainOpts{Targets: []string{"w1"}, Base: "main"})
+					want := "test." + key + " must be a list of strings"
+					for who, err := range map[string]error{"gate": gateErr, "train": trainErr} {
+						if err == nil || !strings.Contains(err.Error(), want) {
+							t.Errorf("%s err = %v, want %s", who, err, want)
+						}
+					}
+					if after := gittest.Run(t, w.dir, "rev-parse", "HEAD"); after != before {
+						t.Errorf("refused input moved HEAD from %s to %s", before, after)
+					}
+				})
+			}
+		}
+	}
 }
 
 // A train reads the gate input once, before any member lands. Member b1 edits

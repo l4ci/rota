@@ -236,6 +236,9 @@ func (i Item) Key() string { return i.Kind + " " + i.Target }
 // blocked slot every pass.
 type Result struct {
 	Observed bool
+	// merged is set once the merge phase finished: RunPass then saves the
+	// merge state even when a later phase failed.
+	merged   bool
 	Proposed []Proposal
 	Unknown  []Item
 	Did      []Action
@@ -416,6 +419,7 @@ func Run(ctx context.Context, e Env) (Result, error) {
 	// worker does not wait for the gate (#4247); what it took stays taken
 	// whatever the merge then does.
 	var ahead aheadOutcome
+	var phaseErr error
 	if r.Stopped = e.stopped(); r.Stopped == nil {
 		if ahead, err = e.assignAhead(ctx, &r, slots, targets); err != nil {
 			return r, err
@@ -429,6 +433,7 @@ func Run(ctx context.Context, e Env) (Result, error) {
 			if err := e.merge(ctx, &r, targets); err != nil {
 				return r, err
 			}
+			r.merged = true
 		}
 	}
 	if r.Stopped == nil {
@@ -441,24 +446,12 @@ func Run(ctx context.Context, e Env) (Result, error) {
 		if e.batchFull(ctx) {
 			r.BatchFull = true
 		}
-		// A follow-up reopens no item, so a full batch does not hold it.
-		started, taken, err := e.followUps(ctx, &r, ahead.used, ahead.taken)
-		if err != nil {
-			return r, err
-		}
-		if r.Capped == "" && !r.BatchFull { // capped: a slot filled now would park at once
-			if r.Stopped = e.stopped(); r.Stopped == nil {
-				minted, err := e.review(ctx, &r)
-				if err != nil {
-					return r, err
-				}
-				if err := e.assign(ctx, &r, minted, started, taken, ahead.given); err != nil {
-					return r, err
-				}
-			}
-		}
+		// A follow-up reopens no item, so a full batch does not hold it. A
+		// failure here still runs the tail below: the merge's holds, failed
+		// heads and reported keys are saved, or the next tick would gate the
+		// same red head again (#4988).
+		phaseErr = e.laterPhases(ctx, &r, ahead)
 	}
-
 	sort.SliceStable(r.NeedsYou, func(i, j int) bool { return r.NeedsYou[i].Key() < r.NeedsYou[j].Key() })
 	for _, it := range r.NeedsYou {
 		key := it.Key()
@@ -485,7 +478,26 @@ func Run(ctx context.Context, e Env) (Result, error) {
 			r.Unknown = append(r.Unknown, Item{Kind: "downstream", Target: "round", Why: "later proposals use the current snapshot; repairs, relays, landings and minted items may change or enable later actions"})
 		}
 	}
-	return r, nil
+	return r, phaseErr
+}
+
+// laterPhases runs the phases after the merge: follow-ups, review and assign.
+func (e Env) laterPhases(ctx context.Context, r *Result, ahead aheadOutcome) error {
+	started, taken, err := e.followUps(ctx, r, ahead.used, ahead.taken)
+	if err != nil {
+		return err
+	}
+	if r.Capped != "" || r.BatchFull { // capped: a slot filled now would park at once
+		return nil
+	}
+	if r.Stopped = e.stopped(); r.Stopped != nil {
+		return nil
+	}
+	minted, err := e.review(ctx, r)
+	if err != nil {
+		return err
+	}
+	return e.assign(ctx, r, minted, started, taken, ahead.given)
 }
 
 func (e Env) merge(ctx context.Context, r *Result, targets []string) error {

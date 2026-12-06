@@ -37,7 +37,8 @@ func RunPass(ctx context.Context, p Pass) (Result, error) {
 	e := NewEnv(w, p.Config)
 	state.Apply(&e)
 	r, err := Run(ctx, e)
-	if err != nil {
+	// A failure after the merge still saves what the merge decided (#4988).
+	if err != nil && !r.merged {
 		return r, err
 	}
 	if !p.Observe {
@@ -45,5 +46,5 @@ func RunPass(ctx context.Context, p Pass) (Result, error) {
 			w.Warn(fmt.Sprintf("autopilot state not saved: %v", err))
 		}
 	}
-	return r, nil
+	return r, err
 }

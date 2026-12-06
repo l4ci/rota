@@ -469,10 +469,10 @@ type gateInput struct {
 func (e Env) loadGateInput(root string) (gateInput, error) {
 	in := gateInput{cfg: e.GateConfig(root)}
 	var err error
-	if _, err = in.cfg.Where(); err != nil {
+	if err = in.cfg.TestsErr(); err != nil {
 		return in, err
 	}
-	if err = in.cfg.TestsErr(); err != nil {
+	if _, err = in.cfg.Where(); err != nil {
 		return in, err
 	}
 	in.ledger, err = LoadLedger(root)
