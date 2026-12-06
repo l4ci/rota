@@ -17,6 +17,8 @@ func TestCommitNotesBangMarksBreaking(t *testing.T) {
 		{"docs!: reshape", "", "Documentation", "- reshape (`abc1234`)"},
 		{"build(ci)!: reshape", "", "Other", "- build(ci)!: reshape (`abc1234`)"},
 		{"test!: reshape", "", "", "- reshape (`abc1234`)"},
+		{"test: drop legacy", "BREAKING CHANGE: --legacy removed", "", "- drop legacy (`abc1234`)"},
+		{"chore: drop legacy", "BREAKING CHANGE: --legacy removed", "Changed", "- drop legacy (`abc1234`)"},
 		{"feat!: both", "BREAKING CHANGE: both", "New", "- both (`abc1234`)"},
 	} {
 		got := CommitNotes("abc1234\t" + c.subject + "\t" + c.body + "\x1e").Markdown
