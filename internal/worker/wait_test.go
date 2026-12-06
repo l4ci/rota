@@ -852,6 +852,49 @@ func TestWaitIgnoresADeathReadFromAReplacedHandle(t *testing.T) {
 	}
 }
 
+// #4985: a stale-handle re-watch is not a lost stream. After the full budget
+// of lost streams, a handle change must neither panic nor spend more budget.
+func TestWaitStaleHandleRewatchAfterLostStreamsDoesNotPanic(t *testing.T) {
+	dir := waitProject(t, 1, map[string]string{"w1": "w9:old"})
+	h := newWaitHost("herdr")
+	h.set("w1", "working\n", host.AgentStatus{State: "working"})
+	h.watchFn = func(n int) (host.Watch, error) {
+		if n <= maxResubscribe {
+			return lostWatch{err: host.ErrStreamLost}, nil
+		}
+		// The last lost stream is replaced: the old pane is now gone.
+		h.set("w1", "", host.AgentStatus{State: host.StatusGone})
+		return blockWatch{}, nil
+	}
+	dispatched := false
+	h.onCapture = func(string) {
+		switch {
+		case h.watches == maxResubscribe+1 && !dispatched:
+			// A dispatch moves the slot to a new session while the old
+			// pane's death is being read.
+			dispatched = true
+			if err := recordDispatch(dir, "w1", "w9:new", "42", "", nil, 0, "2026-10-02T15:04:05Z"); err != nil {
+				t.Error(err)
+			}
+		case dispatched && h.watches > maxResubscribe+1: // after the stale re-watch
+			h.set("w1", "working\n", host.AgentStatus{State: "working"})
+		}
+	}
+	var errBuf strings.Builder
+	e := envWith(watcherHost{h})
+	e.Stderr = &errBuf
+	res, err := e.Wait(bg, dir, WaitOpts{Timeout: 100 * time.Millisecond})
+	if err != nil || !res.TimedOut {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if h.watches != maxResubscribe+2 {
+		t.Errorf("watches = %d, want %d (one re-watch for the stale handle)", h.watches, maxResubscribe+2)
+	}
+	if errBuf.Len() != 0 {
+		t.Errorf("stderr = %q, want silence: a stale handle is not a lost stream", errBuf.String())
+	}
+}
+
 func TestPollIgnoresADeathReadFromAReplacedHandle(t *testing.T) {
 	dir := waitProject(t, 1, map[string]string{"w1": "w9:old"})
 	h := newWaitHost("herdr")
