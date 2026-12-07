@@ -400,6 +400,11 @@ func fileBatch(be backlog.Backend, ins []backlog.CreateInput) (Result, error) {
 	for i, in := range ins {
 		res, err := be.Create(in)
 		if err != nil {
+			if res.ID != "" {
+				// Created, then a later step failed: the item exists, so list it.
+				ids = append(ids, res.ID)
+				out = append(out, jsonx.Obj("id", res.ID, "type", res.Type, "kind", in.Kind, "title", in.Title))
+			}
 			filed := "nothing filed yet"
 			if len(ids) > 0 {
 				filed = "filed " + strings.Join(ids, " ")
