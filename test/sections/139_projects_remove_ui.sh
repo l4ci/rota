@@ -1,4 +1,4 @@
-echo "projects remove drops one entry; projects --ui is refused off a terminal (#543)"
+echo "projects remove drops one entry; plain and --json output carry no ANSI (#543)"
 
 GP="$(mktemp -d "$TMP/prm.XXXXXX")"
 OLD_XDG=$XDG_CONFIG_HOME
@@ -35,15 +35,10 @@ case "$(cd "$GP" && "$ROTA_BIN" projects remove "$GP/alpha" 2>/dev/null)" in "no
 rc=0; ( cd "$GP" && "$ROTA_BIN" projects remove >/dev/null 2>&1 ) || rc=$?
 [ "$rc" = 2 ] || fail "remove without a directory should exit 2, got $rc"
 
-# --ui: smoke has no tty, so the screen is refused before it opens, with a hint naming the plain verb.
-rc=0; ERR=$( cd "$GP" && "$ROTA_BIN" projects --ui 2>&1 >/dev/null ) || rc=$?
-[ "$rc" = 2 ] || fail "projects --ui should exit 2, got $rc: $ERR"
-case "$ERR" in *"--ui needs an interactive terminal"*"hint: run: rota projects"*) ;; *) fail "projects --ui should be refused with a hint: $ERR" ;; esac
-rc=0; ERR=$( cd "$GP" && "$ROTA_BIN" projects remove x --ui 2>&1 >/dev/null ) || rc=$?
-[ "$rc" = 2 ] || fail "projects remove --ui should exit 2, got $rc"
-case "$ERR" in *"no --ui view for this verb"*) ;; *) fail "remove has no view: $ERR" ;; esac
-rc=0; OUT=$( gpv "$GP" projects --ui ) || rc=$?
-[ "$rc" = 2 ] || fail "projects --ui --json should exit 2, got $rc"
+# Output never depends on the terminal: plain and --json carry no ESC byte.
+ESC=$(printf '\033')
+case "$( "$ROTA_BIN" version )" in *"$ESC"*) fail "plain version output carries an ESC byte" ;; esac
+case "$( "$ROTA_BIN" --json version )" in *"$ESC"*) fail "version --json output carries an ESC byte" ;; esac
 export XDG_CONFIG_HOME="$OLD_XDG"
 export XDG_STATE_HOME="$OLD_XDG_STATE"
-pass "projects remove drops one entry and noops on an unknown one; projects --ui refusals hold"
+pass "projects remove drops one entry and noops on an unknown one; plain and --json output carry no ANSI"

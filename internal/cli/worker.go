@@ -91,7 +91,7 @@ func workerCommands() *Command {
 		{Name: "refs", Fence: fenceRefused, Summary: "renew reference files on an integration branch in one commit, after a look approval", Verb: workerRefs},
 		{Name: "reset", Fence: fenceAllowed, Summary: "refuse a slot that holds work, else cut a fresh task branch", Verb: workerReset},
 		{Name: "account", Summary: "per-account usage headroom and slot assignment", Subs: []*Command{
-			{Name: "list", Fence: fenceAllowed, Summary: "list accounts with their usage verdict", Verb: noFlags(runAccountList), View: accountsView},
+			{Name: "list", Fence: fenceAllowed, Summary: "list accounts with their usage verdict", Verb: noFlags(runAccountList)},
 			{Name: "pick", Fence: fenceAllowed, Summary: "name the account with the most headroom", Verb: accountPick},
 			{Name: "assign", Fence: fenceAllowed, Summary: "put an account's config dir on a slot", Verb: accountAssign},
 		}},

@@ -217,7 +217,7 @@ func TestOwnConfigTriggersSecurityLens(t *testing.T) {
 	}
 	for _, f := range []string{
 		"internal/cli/hook.go", "internal/cli/keepalive.go", "internal/cli/testlock.go",
-		"internal/tui/term.go", "internal/git/git.go", "internal/worker/registry.go",
+		"internal/git/git.go", "internal/worker/registry.go",
 	} {
 		if hits := MatchLenses(l, []string{f}, nil); !slices.ContainsFunc(hits, func(h config.LensHit) bool { return h.Name == "security" }) {
 			t.Errorf("%s does not trigger the security lens: %v", f, hits)

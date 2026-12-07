@@ -39,6 +39,9 @@ func TestSanitize(t *testing.T) {
 		{"a\nb\tc", false, "a b c"},
 		{"a\x1b[2Kb\x1b[31mc\x07\x7f\u0085d", true, "abcd"},
 		{"ok é ☃", false, "ok é ☃"},
+		// OSC 8 hyperlinks: untrusted text cannot smuggle its own link, ST- or BEL-terminated.
+		{"a\x1b]8;;https://evil.example\x1b\\click\x1b]8;;\x1b\\ b", false, "aclick b"},
+		{"a\x1b]8;;https://evil.example\x07click\x1b]8;;\x07 b", false, "aclick b"},
 	} {
 		if got := Sanitize(tc.in, tc.keepNL); got != tc.want {
 			t.Errorf("Sanitize(%q, %v) = %q, want %q", tc.in, tc.keepNL, got, tc.want)

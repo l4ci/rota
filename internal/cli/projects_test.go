@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,12 +10,9 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/cfgdir"
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/projects"
 	"github.com/l4ci/rota/internal/repos"
-	"github.com/l4ci/rota/internal/roundlease"
-	"github.com/l4ci/rota/internal/tui"
 )
 
 func projectsXDG(t *testing.T) string {
@@ -286,124 +282,6 @@ func TestProjectsRemoveNotRegisteredIsANoopAndNeedsOneDir(t *testing.T) {
 	for _, args := range [][]string{{"projects", "remove"}, {"projects", "remove", "a", "b"}} {
 		if code, _, _ := projectRun(t, t.TempDir(), args...); code != ExitUsage {
 			t.Errorf("%v: exit %d, want usage", args, code)
-		}
-	}
-}
-
-func TestProjectsViewStatusRoundAndLease(t *testing.T) {
-	projectsXDG(t)
-	live, bare, gone := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "gone")
-	os.Mkdir(gone, 0o755)
-	for _, d := range []string{live, bare, gone} {
-		projectRun(t, d, "init", "--no-blocks")
-	}
-	os.RemoveAll(filepath.Join(bare, ".rota"))
-	os.RemoveAll(gone)
-	res, err := runProjects(&Ctx{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := projectRows(&Ctx{}, res.Data, roundlease.Env{})
-	byPath := map[string]string{}
-	for _, r := range rows {
-		byPath[r.Path] = r.Status
-	}
-	want := map[string]string{repos.Realpath(live): "ok", repos.Realpath(bare): "no .rota/", repos.Realpath(gone): "missing directory"}
-	if !reflect.DeepEqual(byPath, want) {
-		t.Errorf("statuses %v, want %v", byPath, want)
-	}
-}
-
-func TestProjectStateReadsRoundAndLease(t *testing.T) {
-	root := t.TempDir()
-	projectRun(t, root, "init", "--no-blocks")
-	if _, round, lease := projectState(&Ctx{}, root, false, roundlease.Env{}); round != "none" || lease != "none" {
-		t.Errorf("fresh project: round %q lease %q", round, lease)
-	}
-	os.WriteFile(filepath.Join(root, ".rota", "workers.json"), []byte(`{"round": 4, "slots": []}`), 0o644)
-	if _, round, _ := projectState(&Ctx{}, root, false, roundlease.Env{}); round != "4" {
-		t.Errorf("round from workers.json: %q", round)
-	}
-}
-
-func TestProjectsDirectUIOwnsInvocationLifetime(t *testing.T) {
-	projectsXDG(t)
-	t.Setenv("TERM", "xterm")
-	root, common := trProject(t, "{}"), t.TempDir()
-	d := testDeps()
-	d.Getwd = func() (string, error) { return root, nil }
-	d.Getenv = func(k string) string {
-		if k == "ROTA_SLOT" {
-			return ""
-		}
-		return os.Getenv(k)
-	}
-	d.IsTerminal = func(any) bool { return true }
-	if _, err := projects.Register(d.projectsEnv(), root, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	lease := roundlease.Env{Host: "test-host", Alive: func(int) bool { return true }, Now: time.Now}
-	if _, _, _, err := lease.Acquire(common, root, roundlease.Holder{PID: 100}, 7); err != nil {
-		t.Fatal(err)
-	}
-	d.LeaseEnv = func() roundlease.Env { return lease }
-	d.Git = func(ctx context.Context, _ string, _ ...string) (git.Result, error) {
-		return git.Result{Stdout: common}, ctx.Err()
-	}
-	var screen projects.Screen
-	var invocation context.Context
-	d.RunView = func(c *Ctx, m tui.Model) error {
-		invocation = c.Context()
-		if err := invocation.Err(); err != nil {
-			t.Fatalf("context ended while screen open: %v", err)
-		}
-		var ok bool
-		screen, ok = m.(projects.Screen)
-		if !ok {
-			t.Fatalf("projects --ui opened %T", m)
-		}
-		rows, err := screen.Load()
-		if err != nil || len(rows) != 1 || rows[0].Round != "7" || rows[0].Lease != "held by pid 100" {
-			t.Fatalf("open screen: rows=%+v err=%v; want held round 7", rows, err)
-		}
-		return nil
-	}
-	var out, errs strings.Builder
-	if code := run(Tree(), d, []string{"projects", "--ui"}, strings.NewReader(""), &out, &errs); code != ExitOK {
-		t.Fatalf("projects --ui exit %d: %s", code, errs.String())
-	}
-	if invocation == nil {
-		t.Fatal("projects --ui did not open a screen")
-	}
-	if invocation.Err() != context.Canceled {
-		t.Fatalf("returned invocation context: %v; want canceled", invocation.Err())
-	}
-	rows, err := screen.Load()
-	if err != nil || len(rows) != 1 || rows[0].Round != "none" || rows[0].Lease != "none" {
-		t.Fatalf("closed screen: rows=%+v err=%v; want no round or lease", rows, err)
-	}
-}
-
-func TestProjectsUIOpensTheScreenFromTheVerbsData(t *testing.T) {
-	r := newUIRig(t)
-	projectsXDG(t)
-	dir := t.TempDir()
-	projectRun(t, dir, "init", "--no-blocks")
-	r.root = Tree()
-	code, out, _ := r.do("projects", "--ui")
-	if code != 0 || out != "" {
-		t.Fatalf("exit %d out %q", code, out)
-	}
-	if len(r.models) != 1 {
-		t.Fatalf("screens opened: %d", len(r.models))
-	}
-	if _, ok := r.models[0].(projects.Screen); !ok {
-		t.Errorf("model %T", r.models[0])
-	}
-	// the sub-verbs have no view
-	for _, sub := range []string{"cleanup", "remove"} {
-		if code, _, _ := r.do("projects", sub, "--ui"); code != ExitUsage {
-			t.Errorf("projects %s --ui exit %d", sub, code)
 		}
 	}
 }

@@ -38,7 +38,7 @@ E1 (#68) runs OpenAI's Codex CLI as a round or pool worker beside Claude Code. I
 
 ### Current account quota reports (#2632)
 
-`worker account list` (plain, JSON and `--ui`) and `round summary` (plain and JSON)
+`worker account list` (plain and JSON) and `round summary` (plain and JSON)
 read the installed authenticated Codex CLI through a one-shot
 `codex app-server --listen stdio://` child. The supported source is the documented
 [`account/rateLimits/read` RPC](https://learn.chatgpt.com/docs/app-server).

@@ -164,8 +164,7 @@ that never runs Codex workers has no reason to log in. See
 
 ## Read current weekly capacity
 
-Run `rota worker account list`, add `--json` for the `quota` snapshot, or use
-`--ui` to browse it. Codex rows show the account's reported weekly remaining and
+Run `rota worker account list`, add `--json` for the `quota` snapshot. Codex rows show the account's reported weekly remaining and
 used percentages, reset time, observation time and any unavailable/stale reason.
 Shorter windows are listed separately. Missing values are unknown, never zero.
 

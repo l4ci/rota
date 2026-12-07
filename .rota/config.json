@@ -82,7 +82,6 @@
           "internal/cli/testlock.go",
           "internal/cli/deps.go",
           "internal/cli/orchestrate.go",
-          "internal/tui/term.go",
           "internal/doctor/doctor.go",
           "internal/worker/registry.go",
           "internal/host/**"
@@ -94,7 +93,6 @@
       "ux": {
         "paths": [
           "internal/cli/exit.go",
-          "internal/tui/**",
           "docs/usage/**"
         ],
         "labels": [

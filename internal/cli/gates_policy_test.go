@@ -226,16 +226,11 @@ func TestGatesInheritDownTheTree(t *testing.T) {
 			{Name: "b", Verb: noFlags(nil), Fence: fenceAllowed, Gates: Gates{RoundKeys: RoundKeysQuiet}},
 		}},
 	}}
-	root.Gates.RoundKeys = RoundKeysRefuse
 	if g := gatesAt(root, "rota grp a"); !g.LegacyExempt || g.RoundKeys != RoundKeysRefuse || fenceAt(root, "rota grp a") != roundcfg.FenceUnclassified {
 		t.Errorf("a = %+v", g)
 	}
 	if g := gatesAt(root, "rota grp b"); !g.LegacyExempt || g.RoundKeys != RoundKeysQuiet || fenceAt(root, "rota grp b") != roundcfg.FenceAllowed {
 		t.Errorf("b = %+v", g)
-	}
-	// The root's own policy is set by the test above.
-	if g := gatesAt(root, "rota"); g.RoundKeys != RoundKeysRefuse || g.LegacyExempt {
-		t.Errorf("root = %+v", g)
 	}
 }
 

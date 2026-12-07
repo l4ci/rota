@@ -34,7 +34,7 @@ import (
 // doctorCommand is `rota doctor` (C6): a read-only preflight. It runs without
 // .rota/ and reads the project config only when one is found.
 func doctorCommand() *Command {
-	return &Command{Name: "doctor", Fence: fenceAllowed, Summary: "preflight: git, host, forge, accounts, herdr hook, orchestrator hooks, skills, codex", Verb: noFlags(runDoctor), View: doctorView}
+	return &Command{Name: "doctor", Fence: fenceAllowed, Summary: "preflight: git, host, forge, accounts, herdr hook, orchestrator hooks, skills, codex", Verb: noFlags(runDoctor)}
 }
 
 func runDoctor(c *Ctx, args []string) (Result, error) {

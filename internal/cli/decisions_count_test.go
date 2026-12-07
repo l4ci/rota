@@ -76,10 +76,3 @@ func TestDecisionsListsCountActiveDecisions(t *testing.T) {
 		}
 	}
 }
-
-func TestDecisionsViewNamesDecisions(t *testing.T) {
-	row, _ := buildBrowser(t, decisionsView, viewTopicData("Net")).current()
-	if !strings.Contains(row.Preview, "2 decisions, 400 bytes") {
-		t.Errorf("preview = %q", row.Preview)
-	}
-}

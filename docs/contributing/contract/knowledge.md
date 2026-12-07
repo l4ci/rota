@@ -83,7 +83,6 @@ exit: implied only. A missing KNOWLEDGE.md gives `{"topics": []}`.
 old: hv-knowledge-stats
 shim: stdout JSON passes through unchanged; `topics[].name|bullets|bytes` already match.
 note: the old helper reads only the umbrella file, so the verb has no repo scope and a learn run inside a sub-repo still gets umbrella numbers.
-note: `--ui` opens a read-only topic list over this data; Enter reads the topic. See cli-conventions.md.
 note: `--external` measures the external base instead: topics (each split topic's subtopics and any `stray: true` file included) carry `file`, `hits` and `items: [{"title", "date", "hits", "lastHit"}]`, and the data adds `tornHits`. Hits are counted from the per-machine log written by `hit --external`; see the note under `knowledge hit`.
 
 ### rota knowledge topics
@@ -301,7 +300,7 @@ repo: none (umbrella `.rota/DECISIONS.md` only)
 data: {"topics": [{"name": string, "bullets": number, "decisions": number, "bytes": number}]}
 exit: implied only. A missing DECISIONS.md gives `{"topics": []}`.
 old: none
-note: new in #546 so `--ui` has a topic list to show; the text is one `<heading>: <n> decisions, <n> bytes` line per topic. `decisions` and `bullets` are as in `decisions topics`. It is one of the verbs with a `--ui` view (see cli-conventions.md).
+note: the text is one `<heading>: <n> decisions, <n> bytes` line per topic. `decisions` and `bullets` are as in `decisions topics`.
 
 ### rota glossary read
 rota glossary read <term>…

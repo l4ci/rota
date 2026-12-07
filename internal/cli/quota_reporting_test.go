@@ -14,14 +14,6 @@ import (
 	"github.com/l4ci/rota/internal/proc"
 )
 
-func TestAccountsViewQuota(t *testing.T) {
-	q := jsonx.Obj("kind", harness.Codex, "name", "work", "home", "/homes/work", "source", "codex-app-server", "status", "available", "reason", "", "identityStatus", "unavailable", "weekly", jsonx.Obj("remainingPercent", 50.0, "usedPercent", 50.0, "resetsAt", "2026-11-10T16:07:34Z", "status", "available", "reason", ""))
-	b := buildBrowser(t, accountsView, jsonx.Obj("accounts", objList(jsonx.Obj("kind", harness.Codex, "name", "work", "quota", q))))
-	if len(b.Rows) != 1 || !strings.Contains(b.Rows[0].Label, "weekly") || !strings.Contains(b.Rows[0].Preview, "2026-11-10T16:07:34Z") {
-		t.Fatalf("UI needs weekly capacity/reset: %+v", b.Rows)
-	}
-}
-
 func quotaReportingDeps(t *testing.T) *Deps {
 	t.Helper()
 	d := testDeps()
@@ -105,14 +97,6 @@ func TestRoundQuotaReportingKeepsBurnUnknown(t *testing.T) {
 	quota := data(t, out)["accountQuotas"].([]any)[0].(map[string]any)
 	if quota["status"] != "unavailable" || quota["weekly"] != nil || quota["reason"] == "" {
 		t.Fatalf("deleted home unavailable: %s", out)
-	}
-}
-
-func TestAccountsViewQuotaKeysIncludeKind(t *testing.T) {
-	q := jsonx.Obj("kind", harness.Codex, "name", "work", "status", "unavailable", "reason", "no source")
-	b := buildBrowser(t, accountsView, jsonx.Obj("accounts", objList(jsonx.Obj("kind", harness.Claude, "name", "work", "verdict", "unknown"), jsonx.Obj("kind", harness.Codex, "name", "work", "quota", q))))
-	if len(b.Rows) != 2 || b.Rows[0].Key == b.Rows[1].Key || !strings.Contains(b.Rows[1].Preview, "no source") {
-		t.Fatalf("kind/name isolation: %+v", b.Rows)
 	}
 }
 
