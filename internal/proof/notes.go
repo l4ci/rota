@@ -5,6 +5,7 @@ import (
 
 	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/itemid"
 )
 
 // notes keeps the rows in the item's `proof` note.
@@ -28,8 +29,17 @@ func NewNotes(lockDir string, open func() (artifact.Notes, error)) Store {
 }
 
 func (s *notes) Update(id string, fn func(string) (string, bool, error)) error {
-	lock := filepath.Join(s.lockDir, "proof-"+id+".notes")
+	lock := filepath.Join(s.lockDir, "proof-"+lockKey(id)+".notes")
 	return fsio.Locked(lock, fsio.LockTimeout, func() error { return s.update(id, fn) })
+}
+
+// lockKey names the item the way the tracker does, so "#7", "F7" and "7" take
+// one lock. A reference the grammar does not read keeps its own spelling.
+func lockKey(id string) string {
+	if key, _, err := itemid.ResolveKey(id); err == nil {
+		return string(key)
+	}
+	return id
 }
 
 func (s *notes) update(id string, fn func(string) (string, bool, error)) error {
