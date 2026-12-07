@@ -81,7 +81,6 @@ func testDeps() *Deps {
 	d.QuotaExchange = func(context.Context, proc.Cmd, func(io.Reader, io.Writer) error) error {
 		return errors.New("offline quota source")
 	}
-	d.OpenURL = func(string) error { return errors.New("no browser in tests") }
 	pinDay(d, goldenDay)
 	// doctor's disk check reads the real volume: pin a healthy one so a full
 	// developer disk does not add a line to every doctor golden (#85).

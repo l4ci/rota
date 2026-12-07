@@ -7,8 +7,8 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 )
 
-// SupportItem is one open issue offered to the support machine, as the status
-// overview sees it. Nothing here assigns or offers anything.
+// SupportItem is one open issue offered to the support machine, as plain round
+// status sees it. Nothing here assigns or offers anything.
 type SupportItem struct {
 	ID, Title string
 	// Claim is the support machine's claim holder, "" while nobody there has
@@ -27,7 +27,7 @@ func (s SupportItem) Active() bool { return s.Claim != "" }
 // empty. Claims on the support side carry the support name as a prefix
 // (OfferSupport), and a failed claim read leaves the item Unknown instead of
 // waiting. A cancelled ctx ends the pass at once: each claim read is a tracker
-// call, and the screen that asked is gone.
+// call, and the caller no longer needs the queue.
 func (e Env) SupportQueue(ctx context.Context, be backlog.Backend, support string) ([]SupportItem, error) {
 	if support == "" || e.SupportLabel == "" {
 		return nil, nil

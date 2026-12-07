@@ -8,7 +8,7 @@ func roundCommands() *Command {
 		{Name: "freeze", Fence: fenceAllowed, Summary: "show the landing freeze, designate its repair or clear it", Verb: roundFreeze},
 		{Name: "wait", Fence: fenceAllowed, Summary: "block until a worker needs attention", Verb: roundWait},
 		{Name: "watch", Fence: fenceAllowed, Summary: "background watch: exit on a slot, PR or escalation change, or a heartbeat", Verb: roundWatch},
-		{Name: "status", Fence: fenceAllowed, Summary: "list the round's slots with host, PR and drift", Verb: roundStatus, View: roundStatusView, UIFirst: true},
+		{Name: "status", Fence: fenceAllowed, Summary: "list the round's slots with host, PR and drift", Verb: roundStatus},
 		{Name: "reconcile", Fence: fenceAllowed, Summary: "report drift between registry, host, git and forge; --apply repairs the safe kinds", Verb: roundReconcile},
 		{Name: "tick", Fence: fenceAllowed, Summary: "one autopilot pass: repair, merge finished PRs behind the gate, assign ready items (autonomy.level auto; --observe previews at any level)", Verb: roundTick},
 		roundEscalate(),

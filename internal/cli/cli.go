@@ -38,11 +38,7 @@ type Command struct {
 	// View, when set, opens the verb's terminal screen under --ui: it builds
 	// the screen from the verb's own Result. Nil means --ui is refused.
 	View ViewFunc
-	// UIFirst makes --ui open View without running the verb: the screen reads
-	// its own data after it is up, so a slow source never delays the first
-	// frame. View then gets a zero Result.
-	UIFirst bool
-	Subs    []*Command
+	Subs []*Command
 	// Fence is the support-fence class of a verb: what a support machine
 	// (round.role support) may do with it. Declared where the verb is
 	// registered and never inherited. Left unset the verb is refused on a
@@ -79,9 +75,6 @@ type RunFunc func(c *Ctx, args []string) (Result, error)
 type Result struct {
 	Data any
 	Text string
-	// Source is the typed value Data was built from, for a verb whose --ui
-	// view wants more than the envelope carries. Never encoded.
-	Source any
 }
 
 // Ctx is what a verb sees of the invocation.
@@ -485,9 +478,6 @@ func execute(ctx context.Context, root *Command, deps *Deps, args []string, stdi
 		if _, err := c.RepoPath(); err != nil {
 			return fail(c, stdout, err)
 		}
-	}
-	if g.ui && cmd.UIFirst {
-		return uiFinish(c, stdout, cmd, Result{})
 	}
 	res, err := runVerb(c, positional)
 	err = interrupted(c.deps().Signals, ctx, err)

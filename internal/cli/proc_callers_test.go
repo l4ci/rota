@@ -69,22 +69,6 @@ func TestTestLockMapsProcResultToTheVerbExit(t *testing.T) {
 	}
 }
 
-func TestOpenBrowserDetachesThroughProc(t *testing.T) {
-	for goos, name := range map[string]string{"linux": "xdg-open", "darwin": "open", "windows": "rundll32"} {
-		got, run := recordProc(proc.Result{}, nil)
-		if err := openBrowserWith(run, goos, "https://example.com/x"); err != nil {
-			t.Fatal(err)
-		}
-		if len(*got) != 1 || (*got)[0].Name != name || !(*got)[0].Detach || !strings.HasSuffix((*got)[0].Args[len((*got)[0].Args)-1], "https://example.com/x") {
-			t.Errorf("%s: %+v", goos, *got)
-		}
-	}
-	got, run := recordProc(proc.Result{}, nil)
-	if err := openBrowserWith(run, "linux", "file:///etc/passwd"); err == nil || len(*got) != 0 {
-		t.Errorf("unsafe URL: err %v, calls %d", err, len(*got))
-	}
-}
-
 func TestKeepaliveSpawnRunsThroughProc(t *testing.T) {
 	got, run := recordProc(proc.Result{ExitCode: -1, Signal: int(syscall.SIGKILL)}, nil)
 	d := testDeps()

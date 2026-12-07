@@ -178,31 +178,6 @@ func TestScopeOverlapReachesRoundArchitecture(t *testing.T) {
 	}
 }
 
-// The status view's snapshot loads its candidates with the round's overlap mode.
-func TestScopeOverlapReachesStatusViewSnapshot(t *testing.T) {
-	ready := func(overlap string) bool {
-		f := newScopeFx(t, overlap, "")
-		c := &Ctx{Deps: f.deps, ctx: context.Background()}
-		s, err := loadRoundSnap(context.Background(), c, f.root)
-		if err != nil || s.CandsErr != "" {
-			t.Fatalf("snapshot: %v %q", err, s.CandsErr)
-		}
-		for _, cd := range s.Cands {
-			if cd.ID == "2" {
-				return cd.Ready
-			}
-		}
-		t.Fatalf("#2 missing from %+v", s.Cands)
-		return false
-	}
-	if !ready("warn") {
-		t.Error("warn: #2 stays ready")
-	}
-	if ready("block") {
-		t.Error("block: #2 must not be ready")
-	}
-}
-
 // Under warn a scope-only clash does not stop `round assign`, but it must be
 // said on stderr, naming the holder and the shared scope.
 func TestRoundAssignWarnsEachScopeOverlap(t *testing.T) {

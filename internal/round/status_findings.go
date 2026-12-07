@@ -131,7 +131,6 @@ func (e Env) slotFindings(ctx context.Context, root string, rows []*Row, views m
 		if forgeOK && !parked {
 			if pr := prs[r.Branch]; pr != nil {
 				v.openPR = pr
-				r.PRTitle = pr.Title
 				r.PRState = "open"
 				if r.PR == "" {
 					r.PR = pr.URL
@@ -214,9 +213,6 @@ func queuedFindings(ctx context.Context, forge Forge, forgeOK bool, queued []wor
 		}
 		if n, ok := worker.PRRefNumber(q.PR); ok && forgeOK {
 			st, err := forge.PRState(ctx, n)
-			if err == nil {
-				out[len(out)-1].State = st
-			}
 			switch {
 			case err != nil:
 				notes.warn(fmt.Sprintf("PR #%d state: %v", n, err))

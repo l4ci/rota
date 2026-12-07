@@ -119,7 +119,7 @@ func TestQueuedFindingsOwnInputs(t *testing.T) {
 			if !reflect.DeepEqual(got, tc.want) || !reflect.DeepEqual(notes, tc.wantNotes) || !held["7"] || !held["8"] {
 				t.Fatalf("findings %+v notes %v held %v", got, notes, held)
 			}
-			if len(queued) != 1 || queued[0].State != tc.state {
+			if !reflect.DeepEqual(queued, []QueuedPR{{Issue: "7", PR: "7", Branch: "kit/7-work", From: "kit", Bundle: []string{"8"}}}) {
 				t.Fatalf("queued = %+v", queued)
 			}
 		})
