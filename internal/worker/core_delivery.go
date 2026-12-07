@@ -336,7 +336,9 @@ func (e Env) ConfirmCoreNotSubmitted(ctx context.Context, root, slot string) err
 			}
 			relays = listOf(relayLog, "relays")
 			retracted = seq
-			if seq <= 0 || seq != len(relays) {
+			// Numbers are per session (relaySeq), not per log: a log that shares
+			// the session with another holds fewer entries than the number.
+			if seq <= 0 || len(relays) == 0 || seq != max(len(relays), s.RelaySeq()) {
 				reconcileErr = fail(exitcode.ExitRefused, "unknown relay does not match the last logged relay; retain its evidence")
 				return
 			}
