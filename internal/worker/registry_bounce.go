@@ -3,6 +3,7 @@ package worker
 import (
 	"encoding/json"
 	"github.com/l4ci/rota/internal/landing"
+	"slices"
 	"strconv"
 
 	"github.com/l4ci/rota/internal/jsonx"
@@ -28,7 +29,8 @@ func recordBounce(env Env, m *landing.RoundMemo, root, issue, slot, head string,
 			capped = true
 			return
 		}
-		if last, _ := heads.Get(issue); head != "" && last == any(head) && n > 0 {
+		history := registryBounceHistory(doc, issue)
+		if head != "" && history.has(head) && n > 0 {
 			return
 		}
 		n++
@@ -38,6 +40,10 @@ func recordBounce(env Env, m *landing.RoundMemo, root, issue, slot, head string,
 		if head != "" {
 			heads.Set(issue, head)
 			doc.Set("bounceHeads", heads)
+			history.heads = append(history.heads, head)
+			histories := bounceObjectOf(doc, "bounceHistory")
+			histories.Set(issue, jsonx.Strings(history.heads))
+			doc.Set("bounceHistory", histories)
 		}
 	})
 	return n, counted, capped, err
@@ -59,7 +65,16 @@ func UnrecordBounce(root, issue, head string, prev Registry) error {
 		} else {
 			b.Delete(issue)
 		}
-		if cur, _ := heads.Get(issue); head != "" && cur == any(head) {
+		if head != "" {
+			history := registryBounceHistory(doc, issue)
+			history.heads = slices.DeleteFunc(history.heads, func(h string) bool { return sameHead(h, head) })
+			histories := bounceObjectOf(doc, "bounceHistory")
+			histories.Set(issue, jsonx.Strings(history.heads))
+			doc.Set("bounceHistory", histories)
+		}
+		cur, _ := heads.Get(issue)
+		current, _ := cur.(string)
+		if head != "" && sameHead(current, head) {
 			if h, ok := bounceHeadsOf(prev.doc).Get(issue); ok {
 				heads.Set(issue, h)
 			} else {
@@ -94,13 +109,20 @@ func ClearBounces(root, issue string) error {
 			heads := bounceHeadsOf(doc)
 			heads.Delete(issue)
 			doc.Set("bounceHeads", heads)
+			histories := bounceObjectOf(doc, "bounceHistory")
+			histories.Delete(issue)
+			doc.Set("bounceHistory", histories)
 		}
 	})
 }
 
 // bounceHeadsOf is the issue -> PR head SHA of the last counted bounce.
-func bounceHeadsOf(doc *jsonx.Object) *jsonx.Object {
-	if v, _ := doc.Get("bounceHeads"); v != nil {
+func bounceHeadsOf(doc *jsonx.Object) *jsonx.Object { return bounceObjectOf(doc, "bounceHeads") }
+
+func bouncesOf(doc *jsonx.Object) *jsonx.Object { return bounceObjectOf(doc, "bounces") }
+
+func bounceObjectOf(doc *jsonx.Object, key string) *jsonx.Object {
+	if v, _ := doc.Get(key); v != nil {
 		if b, ok := v.(*jsonx.Object); ok {
 			return b
 		}
@@ -108,13 +130,23 @@ func bounceHeadsOf(doc *jsonx.Object) *jsonx.Object {
 	return jsonx.NewObject()
 }
 
-func bouncesOf(doc *jsonx.Object) *jsonx.Object {
-	if v, _ := doc.Get("bounces"); v != nil {
-		if b, ok := v.(*jsonx.Object); ok {
-			return b
+// Older registries kept only the last head. Seed their history from that head;
+// the unchanged bounceHeads field remains readable by older binaries.
+func registryBounceHistory(doc *jsonx.Object, issue string) bounceTally {
+	var t bounceTally
+	histories := bounceObjectOf(doc, "bounceHistory")
+	if _, ok := histories.Get(issue); ok {
+		for _, h := range listOf(histories, issue) {
+			if s, ok := h.(string); ok {
+				t.heads = append(t.heads, s)
+			}
+		}
+	} else if h, _ := bounceHeadsOf(doc).Get(issue); bounceCount(bouncesOf(doc), issue) > 0 {
+		if s, ok := h.(string); ok && s != "" {
+			t.heads = append(t.heads, s)
 		}
 	}
-	return jsonx.NewObject()
+	return t
 }
 
 func bounceCount(b *jsonx.Object, issue string) int {
