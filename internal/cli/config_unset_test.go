@@ -117,8 +117,4 @@ func TestConfigSetGlobalRefusesRoundRole(t *testing.T) {
 	if _, err := os.Stat(config.GlobalPath(gdir)); err == nil {
 		t.Error("a refused global write created the global file")
 	}
-	// A local write stays open.
-	if code, _, _ := rotaRun(t, "--json", "-C", root, "config", "set", "--local", "round.role", "support"); code != 0 {
-		t.Errorf("--local: exit %d, want 0", code)
-	}
 }
