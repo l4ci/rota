@@ -219,16 +219,8 @@ func TestRoundOverviewReopenDropsOldPass(t *testing.T) {
 	}
 }
 
-// openingScreen is a screen opened from a palette: loading until Init runs.
+// openingScreen is a screen opened by a host: loading until Init runs.
 func openingScreen(m *roundScreen) *roundScreen { m.loading = true; return m }
-
-type syncBuf struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
-func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
 // The status screen reads Deps.Now, so a pinned clock reaches its age labels.
 func TestRoundStatusViewUsesDepsClock(t *testing.T) {
