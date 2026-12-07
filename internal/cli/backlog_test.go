@@ -97,13 +97,32 @@ func TestBacklogViewsInIssueMode(t *testing.T) {
 		}
 	}
 
-	// Active streams use the issue number as the in-progress ID; its type
-	// comes from the listing.
-	os.WriteFile(filepath.Join(root, ".rota", "status.json"), []byte(`{"active": [{"branch": "b", "items": ["12"], "startedAt": "2026-09-01T10:00:00Z"}]}`), 0o644)
-	_, env, _ = rotaRunWith(t, deps, "--json", "-C", root, "backlog", "list")
-	prog := get(dataOf(env), "inProgress").([]any)
-	if len(prog) != 1 || get(prog[0], "id") != "12" || get(prog[0], "type") != "B" {
-		t.Errorf("in progress = %v", prog)
+	// Every accepted active spelling gets its title and type from the row,
+	// and appears only under In Progress, even when grep excludes its bullet.
+	for _, ref := range []string{"12", "#12", "B12"} {
+		t.Run("active "+ref, func(t *testing.T) {
+			code, env, stderr := rotaRunWith(t, deps, "--json", "-C", root, "status", "add", "b", "--items", ref)
+			if code != 0 {
+				t.Fatalf("status add: %d %v %s", code, env, stderr)
+			}
+			for _, grep := range []string{"", "not in any bullet"} {
+				code, env, stderr = rotaRunWith(t, deps, "--json", "-C", root, "backlog", "list", "--grep", grep)
+				if code != 0 {
+					t.Fatalf("list: %d %v %s", code, env, stderr)
+				}
+				d := dataOf(env)
+				prog := get(d, "inProgress").([]any)
+				if len(prog) != 1 {
+					t.Fatalf("in progress rows = %d, want 1", len(prog))
+				}
+				if get(prog[0], "id") != ref || get(prog[0], "type") != "B" || get(prog[0], "title") != "Crash on save" || get(prog[0], "repo") != nil {
+					t.Errorf("in progress: id=%v type=%v title=%v repo=%v", get(prog[0], "id"), get(prog[0], "type"), get(prog[0], "title"), get(prog[0], "repo"))
+				}
+				if bugs := get(d, "bugs").([]any); len(bugs) != 0 {
+					t.Errorf("active item still in Bugs: %v", bugs)
+				}
+			}
+		})
 	}
 }
 

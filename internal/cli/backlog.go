@@ -90,17 +90,9 @@ func backlogList(fs *flag.FlagSet) RunFunc {
 		}
 		l := backlog.BuildListing(rows, md, active, *grep)
 
-		typeOfID := map[string]string{}
-		for _, r := range rows {
-			typeOfID[r.ID] = r.Type
-		}
 		progress := []any{}
 		for _, p := range l.InProgress {
-			typ := p.Type
-			if typ == "" {
-				typ = typeOfID[p.ID]
-			}
-			o := jsonx.Obj("id", p.ID, "type", typ, "title", p.Title, "branch", p.Branch, "startedAt", p.StartedAt)
+			o := jsonx.Obj("id", p.ID, "type", p.Type, "title", p.Title, "branch", p.Branch, "startedAt", p.StartedAt)
 			if p.Repo != "" {
 				o.Set("repo", p.Repo)
 			}

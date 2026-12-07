@@ -613,27 +613,31 @@ func TestListingActiveStreamsHideOnlyTheirOwnRepoRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	features := func(active ...Active) string {
+	features := func(active Active, wantTitle string) string {
 		var out []string
-		for _, r := range BuildListing(rows, md, active, "").Features {
+		l := BuildListing(rows, md, []Active{active}, "")
+		if len(l.InProgress) != 1 || l.InProgress[0].Title != wantTitle || l.InProgress[0].Repo != active.Repo {
+			t.Errorf("in progress = %+v, want title %q and repo %q", l.InProgress, wantTitle, active.Repo)
+		}
+		for _, r := range l.Features {
 			out = append(out, r.ID)
 		}
 		return strings.Join(out, " ")
 	}
 	for name, c := range map[string]struct {
-		active Active
-		want   string
+		active      Active
+		want, title string
 	}{
-		"bare in api":         {Active{Branch: "b", Repo: "api", Items: []string{"F1"}}, "web:1"},
-		"bare in web":         {Active{Branch: "b", Repo: "web", Items: []string{"1"}}, "api:1"},
-		"bare hash":           {Active{Branch: "b", Repo: "web", Items: []string{"#1"}}, "api:1"},
-		"bare without repo":   {Active{Branch: "b", Items: []string{"F1"}}, ""},
-		"qualified":           {Active{Branch: "b", Items: []string{"web:F1"}}, "api:1"},
-		"qualified hash":      {Active{Branch: "b", Repo: "api", Items: []string{"web#1"}}, "api:1"},
-		"qualified id":        {Active{Branch: "b", Items: []string{"api:1"}}, "web:1"},
-		"other repo's number": {Active{Branch: "b", Repo: "api", Items: []string{"B2"}}, "web:1 api:1"},
+		"bare in api":         {Active{Branch: "b", Repo: "api", Items: []string{"F1"}}, "web:1", "Api feat"},
+		"bare in web":         {Active{Branch: "b", Repo: "web", Items: []string{"1"}}, "api:1", "Web feat"},
+		"bare hash":           {Active{Branch: "b", Repo: "web", Items: []string{"#1"}}, "api:1", "Web feat"},
+		"bare without repo":   {Active{Branch: "b", Items: []string{"F1"}}, "", "Web feat"},
+		"qualified":           {Active{Branch: "b", Items: []string{"web:F1"}}, "api:1", "Web feat"},
+		"qualified hash":      {Active{Branch: "b", Repo: "api", Items: []string{"web#1"}}, "api:1", "Web feat"},
+		"qualified id":        {Active{Branch: "b", Items: []string{"api:1"}}, "web:1", "Api feat"},
+		"other repo's number": {Active{Branch: "b", Repo: "api", Items: []string{"B2"}}, "web:1 api:1", "?"},
 	} {
-		if got := features(c.active); got != c.want {
+		if got := features(c.active, c.title); got != c.want {
 			t.Errorf("%s: features %q, want %q", name, got, c.want)
 		}
 	}
