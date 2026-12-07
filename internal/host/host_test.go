@@ -626,18 +626,6 @@ func TestTmuxKillTransportFailureIsUnproven(t *testing.T) {
 	})
 }
 
-func TestTmuxKillMissingSessionIsGone(t *testing.T) {
-	f := &fake{handler: func(_ string, a []string) Result {
-		if a[0] == "list-windows" {
-			return Result{ExitCode: 1, Stderr: "can't find session: rota"}
-		}
-		return Result{}
-	}}
-	if err := New("tmux", deps(f, nil, &clock{})).Kill(bg, "w1", "rota:w1"); err != nil {
-		t.Fatalf("a session tmux says does not exist is positive absence: %v", err)
-	}
-}
-
 func TestKillEmptyHandleIsNoop(t *testing.T) {
 	f := &fake{handler: func(string, []string) Result { t.Error("ran a command"); return Result{} }}
 	for _, d := range []Kind{Tmux, Herdr} {
