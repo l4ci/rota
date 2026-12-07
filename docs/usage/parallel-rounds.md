@@ -937,6 +937,8 @@ whose worker is busy, blocked or has uncommitted files is never taken.
   Transfer uses the same precedence and launch checks as `round assign`: flags override
   issue labels, which otherwise apply to the target slot. These flags require a slot target;
   using either with `--to human` is a usage error (exit 2).
+  A malformed `--model` or unknown `--kind` is also exit 2, with the same flag
+  message as assign, before transfer reads the lease, registry or issue tracker.
   Count it first with
   `rota round bounce <issue> --head <sha>`: it exits 4 once the item is at `round.maxBounces`, and
   `rota round status` shows each slot's count. At the cap, never bounce it again: audit the issue's acceptance criteria first (is each one

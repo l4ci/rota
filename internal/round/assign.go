@@ -14,7 +14,6 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/exitcode"
-	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/ledger"
@@ -448,11 +447,8 @@ func (o AssignOpts) checkFlags(set roundcfg.Settings) (tier, reason string, err 
 	if o.Tier != "" && !roundcfg.ValidTier(o.Tier) {
 		return "", "", usage("--tier must be one of %s", strings.Join(roundcfg.Tiers, ", "))
 	}
-	if o.Model != "" && !ValidModel(o.Model) {
-		return "", "", usage("--model %q is not a valid model id (letters, digits, . _ : / @ -)", o.Model)
-	}
-	if o.Kind != "" && !harness.Valid(o.Kind) {
-		return "", "", usage("--kind must be one of %s", strings.Join(harness.Kinds(), ", "))
+	if err := CheckWorkerFlags(o.Model, o.Kind); err != nil {
+		return "", "", err
 	}
 	if o.TakeOver && set.Support == "" {
 		return "", "", blocked(blockedby.Config, "--take-over takes work back from the support machine, but round.support is empty")

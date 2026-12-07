@@ -1,18 +1,75 @@
 package cli
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/proc"
+	"github.com/l4ci/rota/internal/rotastatetest"
+	"github.com/l4ci/rota/internal/roundlease"
+	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
+
+func TestRoundWorkerFlagUsageParity(t *testing.T) {
+	for _, tc := range []struct{ flag, value, message string }{
+		{"--model", "a b", `--model "a b" is not a valid model id (letters, digits, . _ : / @ -)`},
+		{"--kind", "bogus", "--kind must be one of claude, codex, opencode"},
+	} {
+		for _, verb := range []string{"assign", "switch", "transfer"} {
+			t.Run(verb+tc.flag, func(t *testing.T) {
+				f := newScopeFx(t, "warn", "")
+				args := []string{"round", verb}
+				switch verb {
+				case "assign":
+					args = append(args, "2", "--agent", "dana")
+				case "switch":
+					args = append(args, "ben")
+				case "transfer":
+					args = append(args, "1", "--to", "dana")
+				}
+				args = append(args, "--holder-pid", "4242", tc.flag, tc.value)
+				code, _, stderr := rotaInWith(t, f.deps, f.root, args...)
+				if code != 2 || strings.TrimSpace(stderr) != "rota round "+verb+": "+tc.message {
+					t.Fatalf("want exit 2 and %q, got %d: %s", tc.message, code, stderr)
+				}
+			})
+		}
+	}
+}
+
+func TestRoundTransferBadWorkerFlagsBeforeReads(t *testing.T) {
+	for _, flags := range [][]string{{"--model", "a b"}, {"--kind", "bogus"}} {
+		t.Run(flags[0], func(t *testing.T) {
+			f := newScopeFx(t, "warn", "")
+			// No lease or registry can be decoded; count any forge access.
+			write(t, filepath.Join(f.root, ".rota", "workers.json"), "{")
+			cd, err := rotastatetest.CommonDir(f.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(cd, "rota", roundlease.FileName), "{")
+			reads := 0
+			f.deps.TrackerOptions = []tracker.Option{tracker.WithExec(func(context.Context, proc.Cmd) (proc.Result, error) {
+				reads++
+				return proc.Result{Stdout: `{"number":1,"title":"Holder","body":"","labels":[],"state":"OPEN"}`}, nil
+			}, func(n string) (string, error) { return "/fake/" + n, nil })}
+			args := append([]string{"round", "transfer", "1", "--to", "dana"}, flags...)
+			code, _, stderr := rotaInWith(t, f.deps, f.root, args...)
+			if code != 2 || !strings.Contains(stderr, flags[0]) || reads != 0 {
+				t.Fatalf("want flag usage error before reads, got exit %d, forge reads %d: %s", code, reads, stderr)
+			}
+		})
+	}
+}
 
 func TestRoundTransferWorkerFlagsRefuseLikeAssign(t *testing.T) {
 	for _, tc := range []struct {
 		name, cfg, flag, value, message string
 		code                            int
 	}{
-		{"unknown harness", "", "--kind", "unknown-harness", "kind must be", 2},
 		{"unusable model", `,"commands":{"claude":"mywrap --dangerously-skip-permissions"},"tiers":{"claude":{"heavy":"task-model"}}`, "--model", "task-model", "--model task-model cannot apply: round.commands.claude has no {model} placeholder", 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

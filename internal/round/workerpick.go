@@ -28,6 +28,18 @@ var modelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$`)
 // ValidModel reports whether v is a usable model id.
 func ValidModel(v string) bool { return modelID.MatchString(v) }
 
+// CheckWorkerFlags validates explicit model and harness overrides without
+// reading round state or the tracker. Empty values keep the caller's defaults.
+func CheckWorkerFlags(model, kind string) error {
+	if model != "" && !ValidModel(model) {
+		return usage("--model %q is not a valid model id (letters, digits, . _ : / @ -)", model)
+	}
+	if kind != "" && !harness.Valid(kind) {
+		return usage("--kind must be one of %s", strings.Join(harness.Kinds(), ", "))
+	}
+	return nil
+}
+
 // fileField reads a trailing `Harness:`/`Model:` field off a file-backend
 // bullet; the value is one token.
 var fileField = map[string]*regexp.Regexp{
