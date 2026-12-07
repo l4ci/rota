@@ -653,3 +653,32 @@ func TestWindDownReverifiesOnMismatch(t *testing.T) {
 		})
 	}
 }
+
+func TestWindDownStopsTheItemClockOfAParkedSlot(t *testing.T) {
+	f := newAssignFixture(t)
+	if _, err := f.assign("12", "ben", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := worker.LoadRegistryTolerant(f.root).ItemStart("12"); !ok {
+		t.Fatal("assign must stamp the item start")
+	}
+	// A slot parked before wind-down keeps its own item's clock: wind-down does not touch it.
+	if err := worker.RecordItemStart(f.root, "99", time.Now().Add(-72*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	f.verifyWith(t, `["true"]`)
+	res, err := f.windDown(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcomes(res)["ben"] != OutcomeParked || outcomes(res)["dana"] != OutcomeUnchanged {
+		t.Fatalf("outcomes: %v", outcomes(res))
+	}
+	reg := worker.LoadRegistryTolerant(f.root)
+	if _, ok := reg.ItemStart("12"); ok {
+		t.Error("wind-down must stop the clock of the item it parks, so the next assign starts anew")
+	}
+	if _, ok := reg.ItemStart("99"); !ok {
+		t.Error("wind-down must not clear a clock of an item no parked slot held")
+	}
+}

@@ -189,6 +189,9 @@ var (
 // SpawnOpts describes a slot session to create.
 type SpawnOpts struct {
 	Slot, Session, Cwd, Launch string
+	// HarnessKind is resolved by dispatch before the harness prepares Launch.
+	// Core uses it for recovery hints; empty retains launch parsing for callers.
+	HarnessKind string
 	// Env is KEY=VALUE pairs the agent starts with (herdr: tab create --env;
 	// tmux: a prefix on the launch line). It carries the slot's account
 	// variable too, which the kind's harness names (AccountEnv).
