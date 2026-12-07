@@ -42,9 +42,7 @@ type Command struct {
 	// its own data after it is up, so a slow source never delays the first
 	// frame. View then gets a zero Result.
 	UIFirst bool
-	// UISub, on a group, names the verb that `rota <group> --ui` runs.
-	UISub string
-	Subs  []*Command
+	Subs    []*Command
 	// Fence is the support-fence class of a verb: what a support machine
 	// (round.role support) may do with it. Declared where the verb is
 	// registered and never inherited. Left unset the verb is refused on a
@@ -405,11 +403,6 @@ func execute(ctx context.Context, root *Command, deps *Deps, args []string, stdi
 			chain = append(chain, cmd)
 			c.Path += " " + cmd.Name
 		}
-	}
-	if g.ui && cmd.Verb == nil && cmd.UISub != "" {
-		cmd = cmd.sub(cmd.UISub)
-		chain = append(chain, cmd)
-		c.Path += " " + cmd.Name
 	}
 	if g.version && cmd == root {
 		cmd = root.sub("version")

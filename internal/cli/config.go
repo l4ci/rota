@@ -21,7 +21,7 @@ import (
 	"github.com/l4ci/rota/internal/update"
 )
 
-// The `rota update`, `rota config show|set|edit|check` and `rota repo which|resolve|
+// The `rota update`, `rota config show|set|unset|check` and `rota repo which|resolve|
 // umbrella` verbs. Shapes, flags and exits are the verb contract's
 // (docs/contributing/contract/version-config-repo.md); the old helpers named in
 // each `old:` line are the behaviour to match.
@@ -29,9 +29,8 @@ import (
 func configCommands() []*Command {
 	return []*Command{
 		{Name: "update", Fence: fenceAllowed, ReadOnly: true, Summary: "check for a newer rota release", Verb: updateVerb},
-		{Name: "config", Summary: "read and write .rota/config.json", UISub: "show", Subs: []*Command{
-			{Name: "show", Fence: fenceAllowed, ReadOnly: true, Summary: "effective value and source of config keys (--global: the global config)", Repo: true, Verb: configShow, View: configView},
-			{Name: "edit", Fence: fenceInVerb, Summary: "change keys interactively (needs a terminal; --global: the global config)", Repo: true, Verb: configEdit},
+		{Name: "config", Summary: "read and write .rota/config.json", Subs: []*Command{
+			{Name: "show", Fence: fenceAllowed, ReadOnly: true, Summary: "effective value and source of config keys (--global: the global config)", Repo: true, Verb: configShow},
 			{Name: "set", Fence: fenceInVerb, Summary: "set one key in .rota/config.json (--global: the global config)", Repo: true, Verb: configSet},
 			{Name: "unset", Fence: fenceInVerb, Summary: "remove one key so it falls back to its default (--global: the global config)", Repo: true, Verb: configUnset},
 			{Name: "check", Fence: fenceAllowed, ReadOnly: true, Summary: "compare .rota/config.json with the schema", Repo: true, Verb: configCheck},

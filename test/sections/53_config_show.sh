@@ -49,23 +49,17 @@ for k in missing:
 ' || fail "T118: config check missing list should name required table keys, got: $V"
 pass "T118: config check names the required keys of the same table"
 
-# The config screen is opt-in and terminal-only (#542): off a terminal every way in refuses
-# before anything is read or written (stdout is a pipe here, since /dev/null counts as a
-# character device), and plain `config show` carries no ANSI.
+# `config edit` and the config screen are gone: `edit` is an unknown command (exit 2), and
+# plain `config show` carries no ANSI.
 printf '{}\n' > "$CS/.rota/config.json"
 RC=0; ERR=$( cd "$CS" && "$ROTA_BIN" config edit 2>&1 ) || RC=$?
-[ "$RC" = "4" ] || fail "config edit off a terminal should exit 4, got $RC: $ERR"
-case "$ERR" in *"rota config set <key> <value>"*) ;; *) fail "config edit should point at config set: $ERR" ;; esac
-for args in "--ui" "show --ui"; do
-  RC=0; ERR=$( cd "$CS" && "$ROTA_BIN" config $args 2>&1 ) || RC=$?
-  [ "$RC" = "2" ] || fail "config $args off a terminal should exit 2, got $RC: $ERR"
-  case "$ERR" in *"hint: run: rota config show"*) ;; *) fail "config $args should hint the plain verb: $ERR" ;; esac
-done
+[ "$RC" = "2" ] || fail "config edit should exit 2, got $RC: $ERR"
+case "$ERR" in *"unknown command"*) ;; *) fail "config edit should be an unknown command: $ERR" ;; esac
 RC=0; ERR=$( cd "$CS" && "$ROTA_BIN" --json config edit 2>&1 ) || RC=$?
-[ "$RC" = "4" ] || fail "config edit --json should exit 4, got $RC: $ERR"
+[ "$RC" = "2" ] || fail "config edit --json should exit 2, got $RC: $ERR"
 case "$( cd "$CS" && "$ROTA_BIN" config show )" in *"$(printf '\033')"*) fail "plain config show carries an ESC byte" ;; esac
-[ "$(cat "$CS/.rota/config.json")" = "{}" ] || fail "a refused screen wrote config.json"
-pass "config edit and config --ui refuse off a terminal and write nothing; plain show carries no ANSI"
+[ "$(cat "$CS/.rota/config.json")" = "{}" ] || fail "a refused config edit wrote config.json"
+pass "config edit is an unknown command (exit 2) and writes nothing; plain show carries no ANSI"
 
 # Tier rows carry the effective model and its source (profile, explicit, default, harness default).
 printf '{"round":{"profile":"budget","tiers":{"claude":{"heavy":"fable"}}}}\n' > "$CS/.rota/config.json"

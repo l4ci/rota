@@ -55,14 +55,14 @@ var oldSupportFenced = []string{
 }
 
 // supportInVerb are fenced inside the verb, which knows what it writes:
-// config set and config edit refuse a tracked key on a support machine and
+// config set and config unset refuse a tracked key on a support machine and
 // allow --global and round.role (config.local.json); agents write skips the
 // tracked .claude and .opencode files and writes the gitignored .codex ones;
 // knowledge harvest lists
 // freely and refuses --mark, which writes a tracker comment main owns; setup's
 // support path writes config.local.json only, and its main path refuses the
 // initialized clone a support machine runs in (#1774).
-var oldSupportInVerb = []string{"rota config set", "rota config unset", "rota config edit", "rota knowledge harvest", "rota setup", "rota agents write"}
+var oldSupportInVerb = []string{"rota config set", "rota config unset", "rota knowledge harvest", "rota setup", "rota agents write"}
 var oldSupportAllowed = []string{
 	// The support machine's hand-back; main is refused inside the verb.
 	"rota round support return",

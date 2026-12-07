@@ -8,7 +8,6 @@ import (
 
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/jsonx"
-	"github.com/l4ci/rota/internal/tui"
 )
 
 // #1786: config set writes a machine key to config.local.json by default,
@@ -166,30 +165,5 @@ func TestConfigCheckThenFillLocalRequiredValue(t *testing.T) {
 	}
 	if got, err := os.ReadFile(localPath); err != nil || string(got) != local {
 		t.Errorf("local config changed: %s, %v", got, err)
-	}
-}
-
-// The config screen edits a machine key in config.local.json on enter, as
-// config set writes it.
-func TestConfigEditLayer(t *testing.T) {
-	isolateGlobal(t)
-	root := trackerProject(t, "{}\n")
-	t.Setenv("TERM", "xterm")
-	store := rootStore{root: root, env: defaultDeps().projectsEnv()}
-	rows, err := store.Rows()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var changed []string
-	m := tui.Model(newConfigScreen(rows, store, &changed))
-	m, _ = play(m, cat([]string{"/"}, typedKeys("round.slots"), []string{"enter", "enter", "backspace", "6", "enter", "esc"}))
-	m, _ = play(m, cat([]string{"/"}, typedKeys("docs.path"), []string{"enter", "enter", "backspace", "x", "enter", "esc"}))
-	_ = m
-	lb, _ := os.ReadFile(filepath.Join(root, ".rota", "config.local.json"))
-	if !strings.Contains(string(lb), `"slots": 6`) || strings.Contains(string(lb), "docs") {
-		t.Errorf("config.local.json = %s", lb)
-	}
-	if cfg := readConfig(t, root); strings.Contains(cfg, "slots") || !strings.Contains(cfg, `"path": "docx"`) {
-		t.Errorf("config.json:\n%s", cfg)
 	}
 }
