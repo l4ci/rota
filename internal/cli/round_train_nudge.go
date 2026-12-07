@@ -175,7 +175,11 @@ func trainPlanKey(c *Ctx, root string, n trainNudge) string {
 		}
 		return strings.TrimSpace(r.Stdout)
 	}
-	parts := []string{root, n.Base, rev(n.Base), rev("origin/" + n.Base)}
+	remote, err := gitRemote(c, root)
+	if err != nil {
+		remote = "origin" // a key only: a bad git.remote must not fail the nudge
+	}
+	parts := []string{root, n.Base, rev(n.Base), rev(remote + "/" + n.Base)}
 	for _, pr := range n.PRs {
 		parts = append(parts, pr+"="+rev(n.Branches[pr]))
 	}

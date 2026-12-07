@@ -95,8 +95,12 @@ func openPRBase(c *Ctx, t *branchTarget, name string) int {
 	if !ok || pr.Base == "" || pr.Base == name {
 		return 0
 	}
+	remote, err := gitRemote(c, root)
+	if err != nil {
+		return 0
+	}
 	r := c.deps().Repo(t.Dir)
-	for _, ref := range []string{pr.Base, "origin/" + pr.Base} {
+	for _, ref := range []string{pr.Base, remote + "/" + pr.Base} {
 		if ok, err := r.Verify(c.Context(), ref+"^{commit}"); err == nil && ok {
 			t.Base = ref
 			return pr.Number

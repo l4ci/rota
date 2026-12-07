@@ -16,6 +16,27 @@ import (
 	"github.com/l4ci/rota/internal/worker"
 )
 
+// gitRemote is the git remote the project's PR branches live on: git.remote,
+// origin when unset. The one reader for the cli sites that compare with or
+// resolve a remote-tracking ref (config.GitRemote owns the rule).
+func gitRemote(c *Ctx, root string) (string, error) {
+	remote, err := config.GitRemote(c.projectConfig(root))
+	if err != nil {
+		return "", Refused("%v", err)
+	}
+	return remote, nil
+}
+
+// gitRemoteHere is gitRemote for the project holding the cwd; outside a rota
+// project nothing sets git.remote, so it is origin.
+func gitRemoteHere(c *Ctx) (string, error) {
+	root, err := c.Root()
+	if err != nil {
+		return "origin", nil
+	}
+	return gitRemote(c, root)
+}
+
 // gitCommands is the `rota git` group (#52).
 func gitCommands() *Command {
 	return &Command{Name: "git", Summary: "base branch, guards, branches and worktree paths", Subs: []*Command{

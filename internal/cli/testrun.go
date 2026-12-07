@@ -122,14 +122,14 @@ func testRun(fs *flag.FlagSet) RunFunc {
 	}
 }
 
-// remoteBase prefers origin/<base> over a local base it is strictly ahead of,
+// remoteBase prefers <name>/<base> over a local base it is strictly ahead of,
 // so a lagging local branch does not pull upstream commits into {files}. It
 // returns base when there is no such remote ref or local is not behind it.
 // It stays apart from git.RemoteBase on purpose: that one takes origin/<base>
 // whenever it exists, which suits "how far ahead is this branch" counts but
 // would widen {files} with commits the local base already holds.
-func remoteBase(ctx context.Context, repo git.Repo, base string) string {
-	remote := "origin/" + base
+func remoteBase(ctx context.Context, repo git.Repo, name, base string) string {
+	remote := name + "/" + base
 	if found, err := repo.Verify(ctx, "refs/remotes/"+remote); err != nil || !found {
 		return base
 	}
@@ -162,7 +162,11 @@ func changedFiles(c *Ctx, root, base string) ([]string, error) {
 		if !ok {
 			return nil, Resolution("could not determine base branch for {files}").WithHint("pass --base <ref>")
 		}
-		base = remoteBase(ctx, repo, b)
+		name, err := gitRemote(c, root)
+		if err != nil {
+			return nil, err
+		}
+		base = remoteBase(ctx, repo, name, b)
 	}
 	mb, err := repo.Run(ctx, "merge-base", base, "HEAD")
 	if err != nil {
