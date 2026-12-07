@@ -57,11 +57,25 @@ func newScopeFx(t *testing.T, overlap string, extraCfg string) *scopeFx {
 	issues := map[string]string{"1": issue(1, "Holder"), "2": issue(2, "Candidate"), "3": issue(3, "Member three"), "4": issue(4, "Member four"), "5": issue(5, "Member five")}
 	comments := map[int][]string{}
 	labels := map[int][]string{}
+	assignees := map[int][]string{}
 	fx := &scopeFx{root: root, issues: issues}
 	deps := testDeps()
 	deps.TrackerOptions = []tracker.Option{tracker.WithExec(func(_ context.Context, cmd proc.Cmd) (proc.Result, error) {
 		joined := strings.Join(cmd.Args, " ")
 		switch {
+		case len(cmd.Args) > 1 && cmd.Args[0] == "api" && cmd.Args[1] == "user":
+			return proc.Result{Stdout: `{"login":"fake-user"}`}, nil
+		case len(cmd.Args) > 3 && cmd.Args[0] == "api" && cmd.Args[1] == "-X" && cmd.Args[2] == "POST" && strings.HasSuffix(cmd.Args[3], "/assignees"):
+			var n int
+			fmt.Sscanf(cmd.Args[3], "repos/{owner}/{repo}/issues/%d/assignees", &n)
+			var in struct{ Assignees []string }
+			_ = json.Unmarshal(cmd.Stdin, &in)
+			for _, name := range in.Assignees {
+				if !slices.Contains(assignees[n], name) {
+					assignees[n] = append(assignees[n], name)
+				}
+			}
+			return proc.Result{Stdout: "{}"}, nil
 		case len(cmd.Args) > 3 && cmd.Args[0] == "api" && cmd.Args[1] == "-X" && (cmd.Args[2] == "POST" || cmd.Args[2] == "DELETE") && strings.Contains(cmd.Args[3], "/labels"):
 			// Labels change one by one, and the read-back sees them.
 			var n int
@@ -82,7 +96,11 @@ func newScopeFx(t *testing.T, overlap string, extraCfg string) *scopeFx {
 			for _, l := range labels[n] {
 				ls = append(ls, fmt.Sprintf(`{"name":%q}`, l))
 			}
-			return proc.Result{Stdout: fmt.Sprintf(`{"number":%d,"title":"t","body":"","labels":[%s],"state":"open"}`, n, strings.Join(ls, ","))}, nil
+			as := []string{}
+			for _, name := range assignees[n] {
+				as = append(as, fmt.Sprintf(`{"login":%q}`, name))
+			}
+			return proc.Result{Stdout: fmt.Sprintf(`{"number":%d,"title":"t","body":"","labels":[%s],"assignees":[%s],"state":"open"}`, n, strings.Join(ls, ","), strings.Join(as, ","))}, nil
 		case len(cmd.Args) > 2 && cmd.Args[0] == "api" && cmd.Args[1] == "-X" && cmd.Args[2] == "POST":
 			// A posted comment is visible to the next read, as on a real forge.
 			var n int
