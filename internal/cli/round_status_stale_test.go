@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"io"
 	"strings"
 	"testing"
 	"time"
@@ -12,9 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
-	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
-	"github.com/l4ci/rota/internal/tui"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -53,22 +50,6 @@ func TestRoundStatusNamesRemoteStaleClaim(t *testing.T) {
 	code, out, _ = rotaInWith(t, d, root, "round", "status")
 	if code != 0 || !strings.Contains(out, "stale-claim\t"+detail) {
 		t.Fatalf("status text: exit %d: %s", code, out)
-	}
-}
-
-func TestRoundStatusViewNamesRemoteStaleClaim(t *testing.T) {
-	root, d := staleStatusDeps(t)
-	d.Getwd = func() (string, error) { return root, nil }
-	snap, err := loadRoundSnap(context.Background(), &Ctx{Deps: d, Stderr: io.Discard}, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(strings.Join(snap.Notes, "\n"), "claim mac-ben@3 on #7 has had no push or PR activity since 2026-10-24T09:00:00Z") {
-		t.Fatalf("status notes omitted stale finding: %v", snap.Notes)
-	}
-	frame := strutil.Strip(newRoundScreen(snap, nil, d.Now, roundRefresh).Render(200, 40, tui.Style{}))
-	if !strings.Contains(frame, "mac-ben@3") || !strings.Contains(frame, "2026-10-24T09:00:00Z") {
-		t.Fatalf("status view omitted remote holder/activity:\n%s", frame)
 	}
 }
 

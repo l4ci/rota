@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Remove the round status terminal screen and browser opener. Plain `rota round status` keeps its text and JSON output and now includes the support queue with waiting, active and unknown claim states. Live quota burn and per-slot PR titles leave with the screen; `rota round summary` retains its completed-round quota-share column.
+
 ## v0.39.4 — 2026-12-07
 
 Trusted proof notes, a stricter worker push guard, and retry-safe tracker and transfer steps.

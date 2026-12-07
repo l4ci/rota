@@ -75,7 +75,6 @@
           "internal/tracker/**",
           "internal/roundlease/**",
           "internal/cli/hook.go",
-          "internal/cli/browser.go",
           "hooks/**",
           "scripts/**",
           "install.sh",

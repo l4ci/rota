@@ -216,7 +216,7 @@ func TestOwnConfigTriggersSecurityLens(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range []string{
-		"internal/cli/browser.go", "internal/cli/hook.go", "internal/cli/keepalive.go", "internal/cli/testlock.go",
+		"internal/cli/hook.go", "internal/cli/keepalive.go", "internal/cli/testlock.go",
 		"internal/tui/term.go", "internal/git/git.go", "internal/worker/registry.go",
 	} {
 		if hits := MatchLenses(l, []string{f}, nil); !slices.ContainsFunc(hits, func(h config.LensHit) bool { return h.Name == "security" }) {

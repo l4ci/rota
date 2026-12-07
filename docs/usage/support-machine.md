@@ -60,9 +60,11 @@ Every won claim gets a visible label: `claimed:ben@main` for a slot on main,
 follows it; `rota round reconcile --apply` repairs missing or stale labels. After upgrading from
 a version before v0.26, run it once to backfill labels for claims already in flight.
 
-`rota round status` (and `--ui`) lists the support queue: `waiting` until support claims an
+`rota round status` (text and `--json`) lists the support queue: `waiting` until support claims an
 offered issue, `active` with its claim, `unknown` when the claim could not be read. Main never
-guesses which worker or model runs on the other machine.
+guesses which worker or model runs on the other machine. JSON includes a `support` array
+of issue, title, state and optional claim; a failed queue read reports `supportError`
+and a warning instead of an empty queue.
 
 ## Talking between the machines
 

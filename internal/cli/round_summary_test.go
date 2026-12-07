@@ -285,3 +285,6 @@ func TestRoundSummaryRegistryRoundOutranksLedger(t *testing.T) {
 		t.Fatalf("registry round 5 must win over ledger round 2: exit %d: %s", code, out)
 	}
 }
+
+// hdr is a ledger detail carrying only a headroom.
+func hdr(v float64) *jsonx.Object { return ledger.HeadroomDetail(&v) }

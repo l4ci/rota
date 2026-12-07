@@ -232,10 +232,8 @@ type Row struct {
 	NoLogin string
 	// BestOf is the other attempt's slot when the row's issue is built best-of:2.
 	BestOf string
-	// PRTitle is the open PR's title ("" without one) and Evidence the last
-	// evidence line `round wait` returned for the slot. Neither is in
-	// `round status` Data; the --ui screen reads them.
-	PRTitle, Evidence string
+	// Evidence is the last evidence line `round wait` returned for the slot.
+	Evidence string
 	// Event is the worker's standing event (`rota worker send`, done, reply),
 	// nil when none stands. Its body is the row's Evidence: the worker's own
 	// word reads ahead of what `round wait` last returned.
@@ -243,9 +241,6 @@ type Row struct {
 	// Outcome is the outcome the slot's worker reported through
 	// `worker done --outcome` ("" when it reported none).
 	Outcome string
-	// Burn is the quota the slot has consumed, in percentage points of its
-	// account's headroom since its assign; nil when unknown (codex, no meter). Only the --ui screen fills it; Data never carries it.
-	Burn *float64
 }
 
 // inWorktreeRoot says whether cwd is <root>/.worktrees or inside it.
@@ -444,9 +439,6 @@ type Report struct {
 type QueuedPR struct {
 	Issue, PR, Branch, From string
 	Bundle                  []string // the member issues beside Issue
-	// State is the PR's forge state (open, merged, closed), "" when it was not
-	// read. Only the --ui overview shows it.
-	State string
 }
 
 // view is a row plus what repairs need.
@@ -899,24 +891,6 @@ func (e Env) issueClosed(ctx context.Context, notes *statusNotes, n tracker.Issu
 		return false
 	}
 	return is.State == "closed"
-}
-
-// LocalReport is the registry-only report: slot rows and the review queue, with
-// no git, host, login or forge read. A screen shows it while Status loads.
-func LocalReport(root string) (*Report, error) {
-	reg, err := worker.LoadRegistry(root)
-	if err != nil {
-		return nil, err
-	}
-	rep := &Report{views: map[string]*view{}}
-	rows, _ := Env{}.readRows(nil, reg, rep)
-	for _, r := range rows {
-		rep.Rows = append(rep.Rows, *r)
-	}
-	for _, q := range reg.PRs() {
-		rep.Queued = append(rep.Queued, QueuedPR{Issue: q.Issue, PR: q.PR, Branch: q.Branch, From: q.From, Bundle: q.Bundle})
-	}
-	return rep, nil
 }
 
 // recordablePR is the PR a pr-unrecorded repair writes to the slot: the open

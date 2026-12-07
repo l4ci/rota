@@ -105,7 +105,6 @@
     "./internal/cli/TestReviewWorkspaceFailuresPreserveLiveRepo": "Enumerates or snapshots a temporary test project through a local fixture helper; does not scan repository sources.",
     "./internal/cli/TestRoundAssignDecisionTopics": "Reads generated or planted files in temporary CLI test projects; source-path hints occur in fixture setup or assertions.",
     "./internal/cli/TestRoundAssignUnknownDecisionTopicDoesNotClaim": "Reads generated or planted files in temporary CLI test projects; source-path hints occur in fixture setup or assertions.",
-    "./internal/cli/TestRoundOverviewMonitoringIsReadOnly": "Enumerates or snapshots a temporary test project through a local fixture helper; does not scan repository sources.",
     "./internal/cli/TestRoundStartReportsSlotSet": "Reads generated or planted files in temporary CLI test projects; source-path hints occur in fixture setup or assertions.",
     "./internal/cli/TestRoundSupportReturnReleasesClaimAndPin": "Reads generated or planted files in temporary CLI test projects; source-path hints occur in fixture setup or assertions.",
     "./internal/cli/TestShipFinishAfterMerge": "Reads generated Markdown in a temporary test project or copied testdata; does not inspect repository source/docs.",

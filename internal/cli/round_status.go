@@ -87,6 +87,22 @@ func roundStatus(fs *flag.FlagSet) RunFunc {
 			lines = append(lines, frozen.Line())
 		}
 		if set, ok := c.deps().tolerantRoundSettings(root); ok {
+			if set.Support != "" {
+				be, err := openBacklog(c, root, false, "")
+				var items []round.SupportItem
+				if err == nil {
+					items, err = renv.SupportQueue(ctx, be, set.Support)
+				}
+				if err != nil {
+					c.Warn("support queue unavailable: %v", err)
+					d.Set("supportError", err.Error())
+					lines = append(lines, "support\tunavailable\t"+err.Error())
+				} else {
+					rows, supportLines := supportRows(items)
+					d.Set("support", rows)
+					lines = append(lines, supportLines...)
+				}
+			}
 			// Status ran without accounts; the quota read gets its own accounted env.
 			qc := accountedRoundEnv(c, ctx, root).QuotaCap(ctx, root, set)
 			if qc.Reduced() {
@@ -161,8 +177,32 @@ func roundStatus(fs *flag.FlagSet) RunFunc {
 		for _, l := range waitLines {
 			lines = append(lines, "needs-you\t"+l)
 		}
-		return Result{Data: d, Text: strings.Join(lines, "\n"), Source: rep}, nil
+		return Result{Data: d, Text: strings.Join(lines, "\n")}, nil
 	}
+}
+
+// supportRows preserves the queue's claim states without guessing remote workers.
+func supportRows(items []round.SupportItem) ([]any, []string) {
+	rows := make([]any, 0, len(items))
+	var lines []string
+	for _, it := range items {
+		state := "waiting"
+		switch {
+		case it.Unknown:
+			state = "unknown"
+		case it.Active():
+			state = "active"
+		}
+		row := jsonx.Obj("issue", it.ID, "title", it.Title, "state", state)
+		setIf(row, "claim", it.Claim)
+		rows = append(rows, row)
+		line := "support\t" + tracker.RefOf(it.ID) + "\t" + state + "\t" + strutil.Sanitize(it.Title, false)
+		if it.Claim != "" {
+			line += "\t" + strutil.Sanitize(it.Claim, false)
+		}
+		lines = append(lines, line)
+	}
+	return rows, lines
 }
 
 // bundleSuffix is the status text after a bundle lead: ` (+#1563, +#1564)`,
