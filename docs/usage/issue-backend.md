@@ -32,6 +32,8 @@ Older configs used `backlog.backend` (`file` or `issues`) and `issues.provider`.
 | `issues.autoCreateLabel` | `true` | Create a missing label on first use. When off, a missing label is an error. |
 | `issues.homeRepo` | `""` | Umbrella only: sub-repo holding milestone tracking issues; empty is the first registered sub-repo. |
 
+On GitHub, rota reads back PR body changes, target-branch changes and self-assignment to confirm they took effect. A rejected write, failed read-back or value that differs from the request is reported as an error. Self-assignment preserves other assignees. These writes use REST through `gh`, avoiding the Projects classic queries in `gh pr edit` and `gh issue edit`.
+
 ### Label registry and sync
 
 The [label registry](../reference/labels.md) lists every label rota sets or reads, including

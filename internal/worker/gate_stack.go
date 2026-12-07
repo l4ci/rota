@@ -102,6 +102,14 @@ func (e Env) restack(ctx context.Context, root string, rec landing.Integration) 
 		if err := rt.PRSetBase(ctx, prNumberOf(rec.PR), rec.OntoBase); err != nil {
 			return rec, "", fmt.Errorf("retargeting %s onto %s: %w", rec.PR, rec.OntoBase, err)
 		}
+		// Keep the stack record until both writes succeed, so the next gate
+		// retries a failed body update as well as a failed retarget.
+		updated := rec
+		updated.Base, updated.Onto, updated.OntoBase = rec.OntoBase, "", ""
+		updated.Assembled = merged
+		if err := f.PRSetBody(ctx, prNumberOf(rec.PR), IntegrationPRBody(updated)); err != nil {
+			return rec, "", fmt.Errorf("updating the body of %s: %w", rec.PR, err)
+		}
 	}
 	same := false
 	if rec.VerifiedTip != "" {
@@ -132,7 +140,6 @@ func (e Env) restack(ctx context.Context, root string, rec landing.Integration) 
 		return rec, "", err
 	}
 	out, _ := reg.IntegrationByBranch(rec.Branch)
-	e.refreshStackedBody(ctx, root, in.cfg, out)
 	verdict := "its tree changed, so it verifies again"
 	if same {
 		verdict = "its tree is unchanged, so its verify stands"
@@ -161,19 +168,6 @@ func (e Env) baseMerges(root string, rec landing.Integration, merged, base strin
 		}
 	}
 	return found
-}
-
-// refreshStackedBody rewrites the PR body of a branch that left its stack, so it
-// names the base it now lands on. A failure is of no weight: the body is text.
-func (e Env) refreshStackedBody(ctx context.Context, root string, cfg GateConfig, rec landing.Integration) {
-	if rec.PR == "" {
-		return
-	}
-	f, _, refusal := e.openForge(ctx, root, rec.PR, cfg, tracker.ForgeActor)
-	if refusal != nil {
-		return
-	}
-	_ = f.PRSetBody(ctx, prNumberOf(rec.PR), IntegrationPRBody(rec))
 }
 
 // mergeBaseInto merges base into the integration branch's tip in a scratch

@@ -207,6 +207,9 @@ func (f *fakeForge) PRSetBase(_ context.Context, pr int, base string) error {
 // PRSetBody rewrites one PR's body: the forge DB word "body#N".
 func (f *fakeForge) PRSetBody(_ context.Context, pr int, body string) error {
 	f.logf("PRSetBody %d", pr)
+	if f.w.forgeWord("setBodyErr") != "" {
+		return errors.New(f.w.forgeWord("setBodyErr"))
+	}
 	f.w.forge(fmt.Sprintf("body#%d", pr), body)
 	return nil
 }
