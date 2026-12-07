@@ -7,29 +7,95 @@ import (
 	"testing"
 )
 
-func TestHeadingRegexps(t *testing.T) {
-	tests := []struct {
-		name string
-		text string
-		re   func(string) bool
-		want bool
-	}{
-		{"depends h2", "## Depends on\n", func(s string) bool { return DependsHeadRe.MatchString(s) }, true},
-		{"depends any case and level", "#### DEPENDS   ON  \n", func(s string) bool { return DependsHeadRe.MatchString(s) }, true},
-		{"depends not a heading", "Depends on\n", func(s string) bool { return DependsHeadRe.MatchString(s) }, false},
-		{"depends trailing words", "## Depends on #4\n", func(s string) bool { return DependsHeadRe.MatchString(s) }, false},
-		{"files", "## Files\n", func(s string) bool { return FilesHeadRe.MatchString(s) }, true},
-		{"files touched", "### files touched\n", func(s string) bool { return FilesHeadRe.MatchString(s) }, true},
-		{"files other", "## Files changed\n", func(s string) bool { return FilesHeadRe.MatchString(s) }, false},
-		{"touches", "## Touches\n", func(s string) bool { return TouchesHeadRe.MatchString(s) }, true},
-		{"touches other", "## Touched\n", func(s string) bool { return TouchesHeadRe.MatchString(s) }, false},
+func TestSetSectionFilesAlias(t *testing.T) {
+	text := "Intro\n\n## Files touched\n\n- old/path.go\n\n## Next\n\nkeep\n"
+	got := SetSection(text, "files", "- new/path.go")
+	want := "Intro\n\n## Files touched\n\n- new/path.go\n\n## Next\n\nkeep\n"
+	if got != want {
+		t.Fatalf("SetSection = %q, want %q", got, want)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := tc.re(tc.text); got != tc.want {
-				t.Errorf("match(%q) = %v, want %v", tc.text, got, tc.want)
+	sec, ok := Section(got, FilesHeadRe)
+	if !ok || strings.TrimSpace(sec) != "- new/path.go" {
+		t.Errorf("read back %q (ok=%v), want new path", sec, ok)
+	}
+}
+
+// Exercise heading recognition through the writer/reader seam rather than
+// pinning how the shared regular expressions are built.
+func TestSetSectionNamedRoundTrip(t *testing.T) {
+	type namedSection struct {
+		name string
+		head *regexp.Regexp
+	}
+	sections := []namedSection{
+		{"Depends on", DependsHeadRe},
+		{"Files", FilesHeadRe},
+		{"Touches", TouchesHeadRe},
+		{"Capabilities", CapabilitiesHeadRe},
+		{"Pointers", PointersHeadRe},
+		{"Change", ChangeHeadRe},
+		{"Try it", TryItHeadRe},
+	}
+	for _, kind := range []string{"features", "bugs", "tasks"} {
+		for _, section := range Template(kind, "Major") {
+			sections = append(sections, namedSection{section.Name, section.head})
+		}
+	}
+	for _, section := range sections {
+		t.Run(section.name, func(t *testing.T) {
+			for level := 1; level <= 6; level++ {
+				heading := strings.Repeat("#", level) + "\t" + strings.ReplaceAll(strings.ToUpper(section.name), " ", " \t ") + "\t "
+				text := "Intro\n\n" + heading + "\n\nold\n\n# Next\n\nkeep\n"
+				got := SetSection(text, strings.ToLower(section.name), "new")
+				wantHeading := heading
+				if section.name == "Acceptance" {
+					wantHeading = "## Acceptance"
+				}
+				want := "Intro\n\n" + wantHeading + "\n\nnew\n\n# Next\n\nkeep\n"
+				if got != want {
+					t.Errorf("level %d: SetSection = %q, want %q", level, got, want)
+				}
+				sec, ok := Section(got, section.head)
+				if !ok || strings.TrimSpace(sec) != "new" {
+					t.Errorf("level %d: read back %q (ok=%v), want new", level, sec, ok)
+				}
 			}
 		})
+	}
+	for _, name := range []string{"files", "files touched", "FILES\t TOUCHED"} {
+		text := "######\tFILES \t TOUCHED \t\nold\n"
+		got := SetSection(text, name, "new")
+		if want := "######\tFILES \t TOUCHED \t\n\nnew\n"; got != want {
+			t.Errorf("alias %q: SetSection = %q, want %q", name, got, want)
+		}
+		sec, ok := Section(got, FilesHeadRe)
+		if !ok || strings.TrimSpace(sec) != "new" {
+			t.Errorf("alias %q: read back %q (ok=%v), want new", name, sec, ok)
+		}
+	}
+}
+
+func TestSetSectionLeavesOtherHeadings(t *testing.T) {
+	for _, c := range []struct {
+		name, text string
+		head       *regexp.Regexp
+	}{
+		{"Depends on", "Depends on", DependsHeadRe},
+		{"Depends on", "## Depends on #4", DependsHeadRe},
+		{"Files", "## Files changed", FilesHeadRe},
+		{"Files", "####### Files", FilesHeadRe},
+		{"Files", "##Files", FilesHeadRe},
+		{"Touches", "## Touched", TouchesHeadRe},
+	} {
+		text := c.text + "\n\nkeep\n"
+		if sec, ok := Section(text, c.head); ok {
+			t.Errorf("Section(%q) unexpectedly found %q", text, sec)
+		}
+		got := SetSection(text, c.name, "new")
+		want := text + "\n## " + c.name + "\n\nnew\n"
+		if got != want {
+			t.Errorf("SetSection(%q) = %q, want %q", text, got, want)
+		}
 	}
 }
 
