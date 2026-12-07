@@ -450,11 +450,16 @@ func pushDst(spec string) string {
 	if !hasDst {
 		dst = src
 	}
-	// Git resolves `heads/main` to refs/heads/main, so both spellings name main.
-	if rest, ok := strings.CutPrefix(dst, "refs/heads/"); ok {
+	return branchName(dst)
+}
+
+// branchName is the branch a refspec side names. Git resolves `heads/main` to
+// refs/heads/main, so the bare, heads/ and refs/heads/ spellings all name main.
+func branchName(ref string) string {
+	if rest, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
 		return rest
 	}
-	return strings.TrimPrefix(dst, "heads/")
+	return strings.TrimPrefix(ref, "heads/")
 }
 
 // pushesHead reports a refspec whose destination is the current branch: HEAD
@@ -628,7 +633,7 @@ func (g *guard) configuredPush(c gitCall, remote string, named, force bool) erro
 		case strings.Contains(bare, "*"):
 			return guardErr("cannot read the target of " + setting)
 		}
-		dst := strings.TrimPrefix(pushDst(spec), "heads/")
+		dst := pushDst(spec)
 		if pushesHead(spec) {
 			dst = cur
 		}
@@ -695,7 +700,7 @@ func (g *guard) mappedPush(c gitCall, remote string, named bool, spec string) er
 	if err != nil {
 		return guardErr("could not read the push config for a push of " + spec)
 	}
-	src := strings.TrimPrefix(strings.TrimPrefix(spec, "+"), "refs/heads/")
+	src := branchName(strings.TrimPrefix(spec, "+"))
 	if named && (remote == "" || strings.ContainsAny(remote, "$`")) {
 		remote = ""
 	}
@@ -712,8 +717,7 @@ func (g *guard) mappedPush(c gitCall, remote string, named bool, spec string) er
 			if !ok || strings.HasPrefix(from, "^") {
 				continue
 			}
-			from = strings.TrimPrefix(from, "refs/heads/")
-			to = strings.TrimPrefix(strings.TrimPrefix(to, "refs/heads/"), "heads/")
+			from, to = branchName(from), branchName(to)
 			if star := strings.Index(from, "*"); star >= 0 {
 				pre, post := from[:star], from[star+1:]
 				if !strings.HasPrefix(src, pre) || !strings.HasSuffix(src, post) || len(src) < len(pre)+len(post) {

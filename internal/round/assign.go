@@ -851,7 +851,9 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 		Brief: func() string {
 			return e.taskBrief(ctx, root, be, taskBriefSpec{agent: agent, id: id, branch: res.Branch, contract: run.brief,
 				decisions: run.decisions, decisionContext: run.decisionContext, siblings: o.Siblings, bundle: res.Bundle,
-				tier: tierBrief{Kind: run.kind, Tier: run.tier, Model: res.Model, Default: set.Tier, Reason: run.reason, Table: set.Models[run.kind], Pick: run.pick.String(), Decision: run.decision, Review: IsReviewTitle(it.Title), Smoke: res.SmokeSection, SmokeDir: set.SmokeDir, Attempt: attempt, Base: run.base, FullOnly: set.FullOnly, TDD: set.TDD, Sibling: bo.otherSlot(), SiblingBranch: bo.otherBranch()}})
+				tier: briefFacts{kind: run.kind, tier: run.tier, model: res.Model, reason: run.reason, pick: run.pick, decision: run.decision,
+					review: IsReviewTitle(it.Title), smoke: res.SmokeSection, attempt: attempt, base: run.base,
+					sibling: bo.otherSlot(), siblingBranch: bo.otherBranch()}.tierBrief(set)})
 		}}
 	// 8-9. The account, the pointer brief and the hand-off.
 	ds, err := d.steps(ctx, e, root)
