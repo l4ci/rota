@@ -31,7 +31,6 @@ import (
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/tracker"
-	"github.com/l4ci/rota/internal/tui"
 	"github.com/l4ci/rota/internal/update"
 	"github.com/l4ci/rota/internal/version"
 	"github.com/l4ci/rota/internal/worker"
@@ -174,8 +173,6 @@ type Deps struct {
 	// connection kind; a kind with none reports unsupported. Tests swap both.
 	Keychain    func() connections.Store
 	ConnTesters map[string]connections.Tester
-	// RunView runs a --ui screen on the process terminal; a test swaps in a fake.
-	RunView func(c *Ctx, m tui.Model) error
 }
 
 // defaultDeps is the real machine: git, the forge CLIs, tmux or herdr.
@@ -200,7 +197,6 @@ func defaultDeps() *Deps {
 		SeedBase:         seedProject,
 		SetupIsTTY:       defaultSetupIsTTY,
 		IsTerminal:       defaultIsTerminal,
-		RunView:          runView,
 		ReadCache:        tracker.NewReadCache(),
 		RecordMistakes:   true,
 		Now:              time.Now,

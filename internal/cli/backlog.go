@@ -28,7 +28,7 @@ import (
 func backlogCommands() []*Command {
 	return []*Command{
 		{Name: "backlog", Summary: "backlog views and upkeep", Subs: []*Command{
-			{Name: "list", Fence: fenceAllowed, ReadOnly: true, Summary: "open items as sorted tables, with clusters", Repo: true, Verb: backlogList, View: backlogView},
+			{Name: "list", Fence: fenceAllowed, ReadOnly: true, Summary: "open items as sorted tables, with clusters", Repo: true, Verb: backlogList},
 			{Name: "ids", Fence: fenceAllowed, ReadOnly: true, Summary: "IDs of the open items tagged with a milestone", Repo: true, Verb: backlogIDs},
 			{Name: "milestones", Fence: fenceAllowed, ReadOnly: true, Summary: "milestones the given items are tagged with", Repo: true, Verb: backlogMilestones},
 			{Name: "drift", Fence: fenceAllowed, ReadOnly: true, Summary: "open items that commits already mention", Repo: true, Verb: backlogDrift},

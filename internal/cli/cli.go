@@ -21,7 +21,6 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/tracker"
-	"github.com/l4ci/rota/internal/tui"
 )
 
 // Command is a group (Subs) or a verb (Verb) in the rota tree.
@@ -35,9 +34,6 @@ type Command struct {
 	// Verb defines the verb's flags on fs and returns the function that
 	// runs with the parsed values. Nil for a group.
 	Verb func(fs *flag.FlagSet) RunFunc
-	// View, when set, opens the verb's terminal screen under --ui: it builds
-	// the screen from the verb's own Result. Nil means --ui is refused.
-	View ViewFunc
 	Subs []*Command
 	// Fence is the support-fence class of a verb: what a support machine
 	// (round.role support) may do with it. Declared where the verb is
@@ -63,9 +59,6 @@ func demoteRefusal(run RunFunc) RunFunc {
 	}
 }
 
-// ViewFunc builds the --ui screen from a verb's Result.
-type ViewFunc func(c *Ctx, res Result) (tui.Model, error)
-
 // RunFunc runs a verb with its positional args.
 type RunFunc func(c *Ctx, args []string) (Result, error)
 
@@ -89,13 +82,6 @@ type Ctx struct {
 
 	ctx context.Context // set by run: cancelled on SIGINT and SIGTERM
 
-	// viewSink, when set, takes the --ui screen a verb built instead of
-	// Deps.RunView; the palette hosts the model itself.
-	viewSink func(tui.Model) error
-	// termOut, when set, is the writer the terminal checks judge in place of
-	// Stdout: a nested run writing to a capture buffer stands in for the
-	// terminal its host already proved.
-	termOut  io.Writer
 	warnings []string
 	// cfg is the merged config of cfgRoot, loaded once by projectConfig.
 	cfg     any
@@ -117,11 +103,7 @@ type Ctx struct {
 
 // stdoutIsTerminal is whether the invocation's output reaches a terminal.
 func (c *Ctx) stdoutIsTerminal() bool {
-	w := c.Stdout
-	if c.termOut != nil {
-		w = c.termOut
-	}
-	return c.deps().IsTerminal(w)
+	return c.deps().IsTerminal(c.Stdout)
 }
 
 // Context is the verb's context. run cancels it on SIGINT and SIGTERM, so a
@@ -228,15 +210,14 @@ func (c *Ctx) RepoList() (root string, list []Repo, err error) {
 // Invocation): before the verb they are the only flags allowed, after it they
 // are parsed together with the verb's own flags.
 type globals struct {
-	json, help, version, ui bool
-	cwd, repo               string
+	json, help, version bool
+	cwd, repo           string
 }
 
 // register adds the globals to fs. preVerb adds --version and --repo, which
 // before the verb are always accepted; after it, --repo only on repo verbs.
 func (g *globals) register(fs *flag.FlagSet, preVerb, repo bool) {
 	fs.BoolVar(&g.json, "json", false, "machine output: one JSON envelope on stdout")
-	fs.BoolVar(&g.ui, "ui", false, "open the verb's terminal view")
 	fs.BoolVar(&g.help, "h", false, "help")
 	fs.BoolVar(&g.help, "help", false, "help")
 	fs.StringVar(&g.cwd, "C", "", "run as if started in `dir`")
@@ -264,7 +245,6 @@ func isGlobalFlag(tok string) bool {
 
 func (g *globals) merge(o globals) {
 	g.json = g.json || o.json
-	g.ui = g.ui || o.ui
 	g.help = g.help || o.help
 	g.version = g.version || o.version
 	if o.cwd != "" {
@@ -331,34 +311,16 @@ func run(root *Command, deps *Deps, args []string, stdin io.Reader, stdout, stde
 	return runWithContext(sigCtx, root, deps, args, stdin, stdout, stderr)
 }
 
-// runNested runs one more verb inside the invocation c belongs to: the caller's
-// context, the caller's Deps and read cache.
-func (c *Ctx) runNested(root *Command, args []string, stdin io.Reader, stdout, stderr io.Writer, setup func(*Ctx)) int {
-	return execute(c.Context(), root, c.deps(), args, stdin, stdout, stderr, setup)
-}
-
-// runWithContext borrows the caller's lifetime for views hosted by the palette.
-// It starts a top-level invocation, so it alone gives the run a fresh read
-// cache; a nested run goes through (*Ctx).runNested and shares the outer one.
-func runWithContext(ctx context.Context, root *Command, deps *Deps, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+// runWithContext runs one command line under ctx. Each invocation gets a fresh
+// read cache: one invocation's reads are shared, the next starts from the forge.
+func runWithContext(ctx context.Context, root *Command, deps *Deps, args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 	if deps != nil && deps.ReadCache != nil {
-		// One invocation's reads are shared; the next starts from the forge.
 		deps.ReadCache = tracker.NewReadCache()
 	}
-	return execute(ctx, root, deps, args, stdin, stdout, stderr, nil)
-}
-
-// execute runs one command line. setup, when set, adjusts the invocation's Ctx
-// before the line is parsed (a nested view run redirects its screen and its
-// terminal check there).
-func execute(ctx context.Context, root *Command, deps *Deps, args []string, stdin io.Reader, stdout, stderr io.Writer, setup func(*Ctx)) (code int) {
 	// Until the arguments parse, an error answers in JSON if any token
 	// before "--" is exactly --json.
 	c := &Ctx{Path: "rota", Stdin: stdin, Stdout: stdout, Stderr: stderr, Deps: deps, JSON: containsJSON(args), dashAt: -1}
 	c.ctx = ctx
-	if setup != nil {
-		setup(c)
-	}
 	defer func() {
 		if r := recover(); r != nil {
 			e := asError(fmt.Errorf("panic: %v", r))
@@ -456,11 +418,6 @@ func execute(ctx context.Context, root *Command, deps *Deps, args []string, stdi
 	if g.repo != "" && !cmd.Repo {
 		return fail(c, stdout, Usage("unknown flag \"--repo\""))
 	}
-	if g.ui {
-		if err := uiRefuse(c, cmd); err != nil {
-			return fail(c, stdout, err)
-		}
-	}
 	c.Repo = g.repo
 	if g.cwd != "" {
 		if err := os.Chdir(g.cwd); err != nil {
@@ -483,18 +440,7 @@ func execute(ctx context.Context, root *Command, deps *Deps, args []string, stdi
 	err = interrupted(c.deps().Signals, ctx, err)
 	if err != nil {
 		recordMistake(c, asError(err))
-		if g.ui && cmd.View != nil && res.Data != nil && asError(err).Exit == ExitFailed {
-			// A failed answer is still an answer: doctor's failing checks
-			// are the screen. The exit code stays the plain verb's.
-			if code := uiFinish(c, stdout, cmd, res); code != ExitOK {
-				return code
-			}
-			return ExitFailed
-		}
 		return failWith(c, stdout, err, res)
-	}
-	if g.ui {
-		return uiFinish(c, stdout, cmd, res)
 	}
 	return ok(c, stdout, res)
 }
@@ -613,7 +559,7 @@ func writeEnvelope(w io.Writer, env *jsonx.Object) error {
 }
 
 // globalNames are left out of a verb's own flag list in help.
-var globalNames = map[string]bool{"json": true, "ui": true, "h": true, "help": true, "C": true, "cwd": true, "repo": true, "version": true}
+var globalNames = map[string]bool{"json": true, "h": true, "help": true, "C": true, "cwd": true, "repo": true, "version": true}
 
 func helpResult(path string, cmd *Command, verbFlags *flag.FlagSet) Result {
 	var b strings.Builder
@@ -656,9 +602,6 @@ func helpResult(path string, cmd *Command, verbFlags *flag.FlagSet) Result {
 		data.Set("flags", flags)
 	}
 	b.WriteString("\nGlobal flags: --json, -C/--cwd <dir>, --repo <name>, -h/--help")
-	if cmd.View != nil {
-		b.WriteString(", --ui")
-	}
 	b.WriteString("\n")
 	return Result{Data: data, Text: b.String()}
 }

@@ -121,13 +121,3 @@ func TestRoundStatusSupportQueueEmptyAndDisabled(t *testing.T) {
 		}
 	}
 }
-
-func TestRoundStatusUIRefused(t *testing.T) {
-	root, d, _ := supportStatusDeps(t)
-	d.IsTerminal = func(any) bool { return true }
-	t.Setenv("TERM", "xterm")
-	code, out, errOut := rotaInWith(t, d, root, "round", "status", "--ui")
-	if code != 2 || !strings.Contains(errOut, "rota round status") {
-		t.Fatalf("removed view must give plain-command hint: exit %d: %s %s", code, out, errOut)
-	}
-}

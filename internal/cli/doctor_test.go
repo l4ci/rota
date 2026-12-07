@@ -137,6 +137,17 @@ func TestDoctorRejectsArgsAndRepo(t *testing.T) {
 	}
 }
 
+// --ui is gone: it is an unknown flag, exit 2 (#5041). The name is built so a
+// grep for the dead flag finds no leftover caller.
+func TestDoctorUIFlagIsUnknown(t *testing.T) {
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	flagName := "--" + "ui"
+	code, _, stderr := rotaIn(t, dir, "doctor", flagName)
+	if code != 2 || !strings.Contains(stderr, `unknown flag "`+flagName+`"`) {
+		t.Errorf("doctor %s: exit %d, stderr %q; want exit 2 and an unknown-flag message", flagName, code, stderr)
+	}
+}
+
 // The skills check skips until rota skills install ran, passes after it, and
 // fails when an installed file was edited.
 func TestDoctorSkillsCheck(t *testing.T) {

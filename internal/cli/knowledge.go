@@ -21,7 +21,7 @@ import (
 func knowledgeCommands() *Command {
 	return &Command{Name: "knowledge", Summary: "read and write .rota/KNOWLEDGE.md", Subs: []*Command{
 		{Name: "query", Fence: fenceAllowed, Summary: "print topic sections, tier-aware", Repo: true, Verb: knQuery},
-		{Name: "stats", Fence: fenceAllowed, Summary: "bullet count and size per topic", Verb: knStatsVerb, View: knowledgeView},
+		{Name: "stats", Fence: fenceAllowed, Summary: "bullet count and size per topic", Verb: knStatsVerb},
 		{Name: "topics", Fence: fenceAllowed, Summary: "list topic headings with bullet counts", Verb: knTopics},
 		{Name: "add", Fence: fenceRefused, Summary: "add a bullet under a topic", Repo: true, Verb: knAdd},
 		{Name: "split", Fence: fenceRefused, Summary: "split an oversized external topic into subtopics", Verb: knSplit},

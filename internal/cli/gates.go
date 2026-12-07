@@ -59,12 +59,8 @@ func (g Gates) merge(child Gates) Gates {
 // over its group's.
 func gatesFor(chain []*Command) Gates {
 	var g Gates
-	if len(chain) == 1 {
-		g = chain[0].Gates
-	} else {
-		for _, cmd := range chain[1:] {
-			g = g.merge(cmd.Gates)
-		}
+	for _, cmd := range chain[1:] {
+		g = g.merge(cmd.Gates)
 	}
 	return g
 }

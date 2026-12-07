@@ -21,7 +21,7 @@ func decisionsCommands() *Command {
 		{Name: "add", Fence: fenceRefused, Summary: "add a canonical decision entry", Verb: decAdd},
 		{Name: "query", Fence: fenceAllowed, Summary: "print topic sections", Verb: noFlags(decQuery)},
 		{Name: "topics", Fence: fenceAllowed, Summary: "list topic headings with decision counts", Verb: noFlags(decTopics)},
-		{Name: "stats", Fence: fenceAllowed, Summary: "decision count and size per topic", Verb: noFlags(decStats), View: decisionsView},
+		{Name: "stats", Fence: fenceAllowed, Summary: "decision count and size per topic", Verb: noFlags(decStats)},
 	}}
 }
 

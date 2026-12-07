@@ -28,11 +28,7 @@ The argument rule, exactly:
 8. An unknown flag is a usage error (exit 2) naming the flag.
 
 - Any flag that takes a file path also accepts `-`, which means stdin. Bodies always come in this way (`--body-file -`), never as positional text.
-- `rota` never prompts and never reads a TTY. A verb that needs a decision fails with usage (exit 2) and names the missing flag. Asking the human is the skill's job. Three things are terminal-only, styled and interactive, and none runs without a terminal: `rota setup` (#25) and the `--ui` views. Plain text with no ANSI codes stays the default output and the machine contract.
-
-Views hosted by another screen borrow its host context, so deferred reads remain usable after
-the entry command finishes. The host cancels that context when it exits or receives SIGINT or
-SIGTERM. A direct `--ui` invocation owns its context until the screen returns, then cancels it.
+- `rota` never prompts and never reads a TTY. A verb that needs a decision fails with usage (exit 2) and names the missing flag. Asking the human is the skill's job. `rota setup` (#25) is terminal-only, styled and interactive, and does not run without a terminal. Plain text with no ANSI codes stays the default output and the machine contract.
 
 ## Global flags
 
@@ -41,10 +37,9 @@ SIGTERM. A direct `--ui` invocation owns its context until the screen returns, t
 | `--json` | Machine output: one JSON envelope on stdout (below). |
 | `-C <dir>`, `--cwd <dir>` | Run as if started in `<dir>`, like `git -C`. Lets an orchestrator act on a worker's worktree without `cd`. |
 | `--repo <name>` | Umbrella mode: scope the verb to the named sub-repo registered in `.rota/repos.json`. On a verb without repo scope it is an unknown flag (exit 2). Outside umbrella mode (no registered sub-repos), or with a name that isn't registered, the verb exits 3 (`resolution`). |
-| `--ui` | Open the verb's terminal view instead of printing its result. Only verbs that register a view accept it. It is a usage error (exit 2) with `hint: run: rota <verb>`, naming the plain verb, with `--json`, off a terminal, or on a verb without a view. Output never changes because stdout is a terminal: a view opens only when `--ui` is given. A verb that fails with exit 1 but returns data (`doctor` with a failing check) still opens its view and exits 1. `TERM=dumb` is refused like a non-terminal. Views: `doctor`, `worker account list`, `backlog list`, `knowledge stats` and `decisions stats` (a topic list; Enter reads the topic) are read-only; `projects` can run `projects cleanup` and `projects remove` from the screen. |
 | `-h`, `--help` | Help for the group or verb, on stdout, exit 0. |
 
-`rota --version` (before any command word) is an alias for `rota version`. There are no colour, verbosity or quiet flags: plain output carries no ANSI codes, and stdout is already the quiet channel. Only the terminal-only screens listed under Invocation (palette, `rota setup`, `--ui` views) are styled.
+`rota --version` (before any command word) is an alias for `rota version`. There are no colour, verbosity or quiet flags: plain output carries no ANSI codes, and stdout is already the quiet channel. Only the terminal-only `rota setup` prompts are styled.
 
 ## Project root
 

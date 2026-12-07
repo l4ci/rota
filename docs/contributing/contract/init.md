@@ -75,10 +75,7 @@ repo: none
 data: {"removed": [{"name": string, "path": string, "lastSeen": string}], "changed": bool}
 exit: 2 unless exactly one directory is given; 5 when `projects.json` exists but cannot be read or does not parse (the message names the file, which is left unchanged; a blank file counts as empty); 6 when its lock stays busy; 70 as `rota projects`. Runs without a `.rota/` root and ignores the working directory.
 old: none.
-note: drops the one registry entry for `<dir>` (#543), under the registry's lock, and never touches the directory. `<dir>` matches as given (made absolute) or by realpath, so a symlinked path and a directory that is already gone both find their entry. Text mode prints `removed<TAB>name<TAB>path`, or `noop: not registered: <dir>` (exit 0, `changed` false). An absent registry removes nothing and is not created. `rota projects --ui` calls this verb for its `d` key.
-
-### rota projects --ui
-note: the only `--ui` view on the projects verbs (#543): the registry from `rota projects` Data, each row with a status (`ok`, `missing directory`, `no .rota/`), and a detail pane with path, last round and round lease. Keys: Enter opens the palette in that project (`rota -C <path>`), `c` runs `projects cleanup`, `d` runs `projects remove` after a confirm, `n` asks for a directory and runs `rota -C <dir> init`, `/` filters, `q`/Esc go back. `cleanup` and `remove` have no view. Terminal only; the palette's Projects entry opens it.
+note: drops the one registry entry for `<dir>` (#543), under the registry's lock, and never touches the directory. `<dir>` matches as given (made absolute) or by realpath, so a symlinked path and a directory that is already gone both find their entry. Text mode prints `removed<TAB>name<TAB>path`, or `noop: not registered: <dir>` (exit 0, `changed` false). An absent registry removes nothing and is not created.
 
 ### rota setup
 rota setup [--force] [--yes] [--set <key>=<value>]... [--save-global] | --list
