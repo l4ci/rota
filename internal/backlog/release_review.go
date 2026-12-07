@@ -247,7 +247,7 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 	for _, ref := range linked {
 		is, id, err := b.require(ref)
 		if err != nil {
-			failed = append(failed, ItemFailure{ID: ref, Err: err})
+			failed = append(failed, ItemFailure{ID: ref[1:], Err: err}) // the spelling Closed has: ref is "F12", linked by refTag
 			continue
 		}
 		if is.State == "open" {
@@ -256,7 +256,7 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 			_, err = b.applyState(is, "") // the host closed it on merge; it leaves the state label behind
 		}
 		if err != nil {
-			failed = append(failed, ItemFailure{ID: id, Err: err})
+			failed = append(failed, ItemFailure{ID: id[1:], Err: err})
 			continue
 		}
 		closed = append(closed, id)
@@ -493,7 +493,8 @@ func (u *Umbrella) ReviewQueue() ([]QueueEntry, error) {
 }
 
 // MergePR merges PR pr of the --repo sub-repo. An --items reference qualified
-// with another sub-repo is an error; the IDs it reports are qualified.
+// with another sub-repo is an error; the IDs it reports (closed, failed and
+// unproven) are qualified.
 func (u *Umbrella) MergePRGated(pr int, items []string, approve MergeApprover, lander Lander) (MergeResult, error) {
 	name, s, err := u.perRepo()
 	if err != nil {
@@ -519,6 +520,9 @@ func (u *Umbrella) MergePRGated(pr int, items []string, approve MergeApprover, l
 	}
 	for i := range res.Unproven {
 		res.Unproven[i].ID = qualifyID(name, res.Unproven[i].ID)
+	}
+	for i := range res.Failed {
+		res.Failed[i].ID = qualifyID(name, res.Failed[i].ID)
 	}
 	return res, err
 }
