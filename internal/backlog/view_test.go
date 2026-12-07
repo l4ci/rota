@@ -334,3 +334,21 @@ func TestLoadSummaryInputs(t *testing.T) {
 		t.Errorf("issue mode reads no milestones: %v", err)
 	}
 }
+
+// A single-repo issue row that is active under any accepted spelling is listed
+// only under In Progress.
+func TestBuildListingHidesActiveSingleRepoIssueRowsBySpelling(t *testing.T) {
+	tr := &fakeTracker{Issues: []Issue{
+		{Key: tracker.NumKey(12), Title: "Idea", State: "open", Labels: []string{"type:feature"}},
+	}}
+	rows, md, _, err := OpenRows(&Issues{Cfg: mustDecode(t, `{}`), Tracker: tr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spelling := range []string{"12", "#12", "F12"} {
+		l := BuildListing(rows, md, []Active{{Items: []string{spelling}, Repo: "rota"}}, "")
+		if len(l.Features) != 0 || len(l.InProgress) != 1 {
+			t.Errorf("%s: features %+v in progress %+v", spelling, l.Features, l.InProgress)
+		}
+	}
+}

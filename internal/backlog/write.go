@@ -416,7 +416,8 @@ func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
 		active, completed := activeLine(ref), completedMark(ref)
 		m := active.FindStringIndex(content)
 		if m == nil {
-			if completed.MatchString(content) {
+			archive, _ := fsio.ReadText(f.rota(rotatree.ArchiveFile)) // an archived item is closed too
+			if completed.MatchString(content) || completed.MatchString(archive) {
 				return nil
 			}
 			return errf(ErrNotFound, "[%s] not found", ref)
