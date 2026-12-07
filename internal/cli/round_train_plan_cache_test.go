@@ -22,7 +22,7 @@ func fakeHeads(heads map[string]string) git.Runner {
 
 func TestPlanNudgesCachesByHeads(t *testing.T) {
 	heads := map[string]string{"main": "b1", "origin/main": "b1", "ben/9": "h9", "dana/10": "h10"}
-	c := &Ctx{Deps: &Deps{Git: fakeHeads(heads)}}
+	c := &Ctx{Deps: &Deps{Git: fakeHeads(heads), Config: func(string) any { return map[string]any{} }}}
 	calls := 0
 	c.Deps.TrainPlan = func(*Ctx, string, string, []string) (*landing.TrainPlan, error) {
 		calls++
