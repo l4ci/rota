@@ -299,12 +299,13 @@ func (f *File) Create(in CreateInput) (CreateResult, error) {
 	}
 	if in.HasBody {
 		path := filepath.Join(f.Root, filepath.FromSlash(rel))
+		// The bullet exists from here on: a failure keeps the id so a retry adopts it.
 		if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
-			return CreateResult{}, err
+			return res, err
 		}
 		body := strings.ReplaceAll(string(in.Body), "{ID}", id)
 		if err := fsio.WriteFileAtomic(path, []byte(body)); err != nil {
-			return CreateResult{}, err
+			return res, err
 		}
 		res.Detail = rel
 	}
