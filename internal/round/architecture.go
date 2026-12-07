@@ -3,6 +3,7 @@ package round
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
@@ -260,6 +261,32 @@ func (e Env) closedSinceReview(ctx context.Context, root string, be backlog.Back
 		_ = worker.Update(root, func(d *worker.Doc) { CacheClosedCount(d, checked, *since, n) })
 	}
 	return n, ""
+}
+
+// RefactorPressure is the refactor pressure counter of the backend: the count
+// Architecture reports, read without writing the registry. It is what
+// `rota refactor age` prints.
+func (e Env) RefactorPressure(ctx context.Context, root string, be backlog.Backend) (int, error) {
+	since := ReviewSince(root)
+	n, why := e.closedSinceReview(ctx, root, be, &since, false)
+	if n < 0 {
+		return 0, errors.New(why)
+	}
+	return n, nil
+}
+
+// RestartRefactorPressure restarts the counter as a manual refactor ends: the
+// file backend zeroes counters.json, the issue backend stamps now as the review
+// time, so the issues closed so far no longer count. changed is whether the
+// counter was non-zero (always true when the count cannot be read).
+func (e Env) RestartRefactorPressure(ctx context.Context, root string, be backlog.Backend) (changed bool, err error) {
+	if rc, ok := backlog.RefactorOf(be); ok {
+		return rc.RefactorReset()
+	}
+	n, err := e.RefactorPressure(ctx, root, be)
+	changed = err != nil || n > 0
+	at := stamp.Format(e.now())
+	return changed, worker.Update(root, func(d *worker.Doc) { StampReview(d, at) })
 }
 
 // closedCacheTTL is how long a closed-item count is reused.

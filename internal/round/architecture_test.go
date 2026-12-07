@@ -413,3 +413,45 @@ func TestMintReviewStaleFactsAfterPartialMint(t *testing.T) {
 		t.Fatalf("minted %v err %v made %d, want nothing", ids, err, len(be.made))
 	}
 }
+
+func TestRefactorPressureMatchesRoundCount(t *testing.T) {
+	root, e, be, _ := archFixture(t, 3, []tracker.Issue{
+		closedIssue(1, "a feature", "2026-10-01T00:00:00Z"),
+		closedIssue(2, "labelled", "2026-10-01T00:00:00Z", RefactorLabel),
+		closedIssue(3, "another", "2026-10-02T00:00:00Z"),
+	})
+	seedReview(t, root)
+	n, err := e.RefactorPressure(context.Background(), root, be)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("pressure %d, want 2", n)
+	}
+}
+
+func TestRestartRefactorPressureStampsReviewTime(t *testing.T) {
+	root, e, be, set := archFixture(t, 3, []tracker.Issue{
+		closedIssue(1, "a feature", "2026-10-01T00:00:00Z"),
+		closedIssue(2, "another", "2026-10-02T00:00:00Z"),
+	})
+	seedReview(t, root)
+	changed, err := e.RestartRefactorPressure(context.Background(), root, be)
+	if err != nil || !changed {
+		t.Fatalf("changed %v err %v, want true nil", changed, err)
+	}
+	if got := ReviewSince(root); got != "2026-10-04T12:00:00Z" {
+		t.Fatalf("review time %q, want the clock", got)
+	}
+	a, err := e.Architecture(context.Background(), root, be, set, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Count != 0 {
+		t.Fatalf("count after restart %d, want 0", a.Count)
+	}
+	changed, err = e.RestartRefactorPressure(context.Background(), root, be)
+	if err != nil || changed {
+		t.Fatalf("second restart changed %v err %v, want false nil", changed, err)
+	}
+}

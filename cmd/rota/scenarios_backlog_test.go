@@ -738,7 +738,7 @@ func suiteBacklog(t *testing.T) {
 		scn{name: "refactor-age/repo-unregistered", goOnly: true, want: 3, fx: umbFx, argv: j("refactor", "age", "--repo", "x")},
 		scn{name: "refactor-age/no-hv", goOnly: true, want: 3, fx: fx{noHV: true}, argv: j("refactor", "age")},
 		scn{name: "refactor-age/positional", goOnly: true, want: 2, argv: j("refactor", "age", "x")},
-		scn{name: "refactor-age/works-under-issues-config", fx: fx{config: issuesConfig}, argv: j("refactor", "age"), want: 0, check: eqCheck("data.bugs", float64(2))},
+		scn{name: "refactor-age/issues-backend", fx: fx{config: issuesConfig}, goOnly: true, want: 5, argv: j("refactor", "age")},
 	)
 	rst := func(name string, f fx, changed bool, args ...string) scn {
 		return scn{name: "refactor-reset/" + name, fx: f, argv: j(append([]string{"refactor", "reset"}, args...)...), want: 0, check: eqCheck("data.changed", changed)}

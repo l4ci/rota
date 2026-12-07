@@ -388,6 +388,7 @@ data: {"features": number, "bugs": number}
 exit: implied only
 old: hv-refactor-age
 shim: the JSON passes through unchanged (zeros when `since_refactor` is absent).
+note: in issue mode the data is `{"closed": number}`, the count of non-refactor issues closed since the review time that the round's architecture check uses (exit 5 when the forge cannot be read).
 
 ### rota refactor reset
 rota refactor reset
@@ -396,6 +397,7 @@ data: {"changed": bool}
 exit: 5 when `.rota/counters.json` exists but is unreadable or does not parse
 old: hv-refactor-reset
 shim: read `hv-refactor-age` first; `changed` is true when either count was non-zero.
+note: in issue mode the verb stamps the current time as the review time, so the issues closed so far stop counting; `changed` is true when the count was non-zero or could not be read.
 
 ### rota refactor targets
 rota refactor targets
