@@ -625,3 +625,14 @@ func TestSetRefusesOutOfRangeInts(t *testing.T) {
 		t.Errorf("only %d bounded int keys; the schema lost its ranges", bounded)
 	}
 }
+
+func TestResetKeyAbsentRequiredKeyLeavesFilesUntouched(t *testing.T) {
+	root := project(t, "{}", "")
+	had, err := ResetKey(root, dirEnv(t, t.TempDir()), "learn.promoteThreshold")
+	if err != nil || had {
+		t.Fatalf("had=%v err=%v", had, err)
+	}
+	if got := read(t, root); got != "{}" {
+		t.Errorf("config.json rewritten for a no-op:\n%s", got)
+	}
+}

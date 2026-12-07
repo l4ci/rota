@@ -73,6 +73,15 @@ note: an empty `<value>` is valid for a string-like key and stores the empty str
 note: (#1101) `autonomy.level` takes `off`, `roundtrip` or `auto`. A project file stamped before the split may still hold the old one-hop `auto`; `config set autonomy.level` first rewrites it to `roundtrip` in `config.json` and `config.local.json` (with `--global`, in the global config), applies the value, then raises the stamp, so a deliberate `rota config set autonomy.level auto` is kept. A rewrite adds `autonomy: {"rewrote": true}` to `data` and a `rewrote: autonomy.level auto -> roundtrip in <files> ...` line to the text; when the set itself then fails, the same lines go to stderr as warnings.
 note: (#4017) a write to the local layer (`--local`, or a machine key's default) whose value is a list warns when the global config holds a non-empty list under the same key: `<key> in <local file> replaces the entire list from <global file>; lists are not merged`. The write still happens and the exit is unchanged. No warning for `round.accounts` and `review.accounts` (merged by harness kind), for an empty value of a key whose empty list means unset, or when the global config is unreadable.
 
+### rota config unset
+rota config unset [--global|--local|--project] <key>
+repo: scoped (not with `--global`)
+data: {"key": string, "changed": bool, "scope"?: "global"|"local", "keyScope": "project"|"machine"|"taste"}
+exit: 2 when `<key>` is not in the schema `config set` uses, is a malformed path, the argument is missing or extra, or more than one of the three layer flags is given; 5 when the file the removal touches exists but does not parse or is not a JSON object (it is left as it is); 70 when the write fails. A support machine refuses every form but `--local` and `--global`, as `config set` refuses a tracked write.
+old: none (added so a key can be removed without the config screen).
+note: `--global` removes the key from the global config (`config.UnsetGlobal`), `--local` from `.rota/config.local.json` and `--project` from `.rota/config.json` (`config.Unset`); each leaves the other layers alone and drops the objects the removal empties. With no flag the key is reset (`config.Reset`): the local override goes, then the project value is removed, or for a required key rewritten to its schema default unless the global config supplies it. In `$HOME` with no `.rota/` there or above, no flag acts on the global config, as `config set` does.
+note: a key that is not set in the chosen layer is a no-op, not an error: exit 0, `changed: false`, and the text says nothing was unset. `changed` is true when a layer held the key. `scope` is absent for the project layer, as in `config set`.
+
 ### rota config save-global
 rota config save-global
 repo: scoped
