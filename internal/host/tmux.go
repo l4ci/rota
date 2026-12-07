@@ -274,10 +274,11 @@ func (t *tmux) ReadPane(ctx context.Context, slot, handle string, lines int) (st
 	return r.Stdout, nil
 }
 
-// tmuxGone reads tmux's stderr for a window, pane or server that no longer
-// exists: the proof a capture that merely failed does not give.
+// tmuxGone reads tmux's stderr for a target or server that no longer exists.
+// Socket connection errors prove nothing: a different TMUX_TMPDIR or socket
+// permissions can hide a live server from both capture-pane and list-windows.
 func tmuxGone(msg string) bool {
-	for _, m := range []string{"can't find window", "can't find pane", "can't find session", "no server running", "error connecting to"} {
+	for _, m := range []string{"can't find window", "can't find pane", "can't find session", "no server running"} {
 		if strings.Contains(msg, m) {
 			return true
 		}
@@ -302,13 +303,13 @@ func (t *tmux) Status(ctx context.Context, slot, handle string) AgentStatus { re
 // windowPID is the pane PID of the window with that exact name. Exact match:
 // a bare -t target would also take a prefix, so `w1` could be answered by
 // `w10`. Only a successful listing without the window, or tmux saying the
-// session or server does not exist, is presentGone; any other failure is
+// target or server does not exist, is presentGone; any other failure is
 // presentUnknown. The third result retains a failed query's diagnostic.
 func (t *tmux) windowPID(ctx context.Context, handle string) (int, presence, string) {
 	session, name, _ := strings.Cut(handle, ":")
 	r := t.tmux(ctx, "list-windows", "-t", tmuxTarget(session), "-F", "#{window_name} #{pane_pid}")
 	if r.ExitCode != 0 {
-		if strings.Contains(r.Stderr, "can't find session") || strings.Contains(r.Stderr, "no server running") {
+		if tmuxGone(r.Stderr) {
 			return 0, presentGone, ""
 		}
 		return 0, presentUnknown, strings.TrimSpace(r.Stderr)

@@ -901,6 +901,8 @@ func (h *coreHost) Kill(ctx context.Context, slot, s string) error {
 			if missing {
 				return presentGone
 			}
+			// Core keeps a killed terminal as finished (0.1.20 probe, #5107),
+			// so not_found here is unexpected and stays unknown, unlike ReadPane.
 			var now coreTerminal
 			err := c.call("terminal.get", map[string]any{"terminal": v.Address}, &now)
 			if err != nil {
