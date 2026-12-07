@@ -278,7 +278,7 @@ func (s globalStore) Set(key, raw string, local bool) (bool, string, error) {
 		return false, "", errors.New("the global config has no local override")
 	}
 	res, err := config.SetGlobal(s.dir, key, raw)
-	if errors.Is(err, config.ErrProjectOwned) {
+	if errors.Is(err, config.ErrProjectOwned) || errors.Is(err, config.ErrLocalOnly) {
 		return false, "", err
 	}
 	return res.Changed, "", notObjectInternal(err)

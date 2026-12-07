@@ -177,6 +177,11 @@ func globalNotObject(dir string) error {
 // ErrProjectOwned is SetGlobal's answer for a key a project owns (see notGlobal).
 var ErrProjectOwned = errors.New("project-owned key, not a global one")
 
+// ErrLocalOnly is SetGlobal's answer for a key that belongs in one machine's
+// config.local.json: the global layer merges into every project, so writing it
+// there would apply it to all of them.
+var ErrLocalOnly = errors.New("machine-local key, not a global one")
+
 // ShowGlobal lists the global config's own values, not the merged runtime
 // ones: every schema key in schema order, or the one key given. A key the
 // global config sets reports source "global" and its value; any other reports
@@ -204,10 +209,13 @@ func ShowGlobal(dir, key string, one bool) ([]Entry, error) {
 }
 
 // SetGlobal is Set on the global config under dir, with the same validation. A
-// project-owned key is refused.
+// project-owned key and round.role are refused.
 func SetGlobal(dir, key, raw string) (SetResult, error) {
 	if notGlobal(key) {
 		return SetResult{}, fmt.Errorf("%w %q", ErrProjectOwned, key)
+	}
+	if key == RoundRoleKey {
+		return SetResult{}, fmt.Errorf("%w %q: the global layer merges into every project, so a support role would fence them all; set it in .rota/config.local.json", ErrLocalOnly, key)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return SetResult{}, err
