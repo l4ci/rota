@@ -139,14 +139,18 @@ func reviewPackage(fs *flag.FlagSet) RunFunc {
 
 // reviewOnlyBaseMerges reports whether span holds merges and every one of them
 // only brings in base: each merge's non-first parents are reachable from base
-// or from its remote-tracking ref, since a worker merges origin/<base> and the
+// or from its remote-tracking ref, since a worker merges <remote>/<base> and the
 // local base is often behind it.
 func reviewOnlyBaseMerges(c *Ctx, dir, base, span string) (bool, error) {
+	remote, err := gitRemoteHere(c)
+	if err != nil {
+		return false, err
+	}
 	bases := []string{base}
-	if ok, err := c.deps().Repo(dir).Verify(c.Context(), "refs/remotes/origin/"+base); err != nil {
+	if ok, err := c.deps().Repo(dir).Verify(c.Context(), "refs/remotes/"+remote+"/"+base); err != nil {
 		return false, gitErr(err)
 	} else if ok {
-		bases = append(bases, "refs/remotes/origin/"+base)
+		bases = append(bases, "refs/remotes/"+remote+"/"+base)
 	}
 	out, err := reviewGit(c.Context(), c.deps(), dir, "rev-list", "--merges", "--parents", span)
 	if err != nil {
@@ -206,19 +210,23 @@ func reviewOwnCommitsDiff(c *Ctx, dir, span string) (stat, diff string, files in
 }
 
 // reviewRequirePushedHead refuses a branch whose local head differs from
-// origin/<branch>: a reviewer briefed on it reviews commits the PR does not
-// carry, and verdict add refuses that sha only after the review ran. A branch
-// with no origin counterpart passes.
+// <remote>/<branch> on the configured remote: a reviewer briefed on it reviews
+// commits the PR does not carry, and verdict add refuses that sha only after
+// the review ran. A branch with no counterpart on the remote passes.
 func reviewRequirePushedHead(c *Ctx, dir, branch, head string) error {
 	ctx := c.Context()
-	ok, err := c.deps().Repo(dir).Verify(ctx, "refs/remotes/origin/"+branch)
+	remote, err := gitRemoteHere(c)
+	if err != nil {
+		return err
+	}
+	ok, err := c.deps().Repo(dir).Verify(ctx, "refs/remotes/"+remote+"/"+branch)
 	if err != nil {
 		return gitErr(err)
 	}
 	if !ok {
 		return nil
 	}
-	out, err := reviewGit(ctx, c.deps(), dir, "rev-parse", "--verify", "refs/remotes/origin/"+branch+"^{commit}")
+	out, err := reviewGit(ctx, c.deps(), dir, "rev-parse", "--verify", "refs/remotes/"+remote+"/"+branch+"^{commit}")
 	if err != nil {
 		return err
 	}
@@ -226,7 +234,7 @@ func reviewRequirePushedHead(c *Ctx, dir, branch, head string) error {
 	if tip == head {
 		return nil
 	}
-	return Resolution("local %s (%s) differs from origin/%s (%s): push the branch, or fetch if origin is ahead, so the review covers the PR head", branch, strutil.ShortSHA(head), branch, strutil.ShortSHA(tip))
+	return Resolution("local %s (%s) differs from %s/%s (%s): push the branch, or fetch if %s is ahead, so the review covers the PR head", branch, strutil.ShortSHA(head), remote, branch, strutil.ShortSHA(tip), remote)
 }
 
 // reviewIsAncestor reports whether ancestor is reachable from ref.

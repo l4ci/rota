@@ -16,8 +16,8 @@ type branchTarget struct {
 	CorpusRoot string
 }
 
-// remoteOnlyArg rewrites a bare branch argument that exists only on origin
-// (an integration branch is never checked out locally) to origin/<branch>,
+// remoteOnlyArg rewrites a bare branch argument that exists only on the configured remote
+// (an integration branch is never checked out locally) to <remote>/<branch>,
 // while splitRemote preserves the bare name for identity and verdict keys.
 func remoteOnlyArg(c *Ctx, args []string) ([]string, error) {
 	if len(args) != 1 || args[0] == "" {
@@ -27,12 +27,16 @@ func remoteOnlyArg(c *Ctx, args []string) ([]string, error) {
 	if err != nil || dir == "" {
 		return args, nil
 	}
+	remote, err := gitRemoteHere(c)
+	if err != nil {
+		return nil, err
+	}
 	r := c.deps().Repo(dir)
 	if local, err := r.Verify(c.Context(), args[0]+"^{commit}"); err != nil || local {
 		return args, nil
 	}
-	if remote, err := r.Verify(c.Context(), "refs/remotes/origin/"+args[0]); err == nil && remote {
-		return []string{"origin/" + args[0]}, nil
+	if found, err := r.Verify(c.Context(), "refs/remotes/"+remote+"/"+args[0]); err == nil && found {
+		return []string{remote + "/" + args[0]}, nil
 	}
 	return args, nil
 }

@@ -364,7 +364,11 @@ func gateHeads(c *Ctx, root string, args []string) []string {
 func targetHead(c *Ctx, root string, t worker.GateTarget) string {
 	if t.Branch != "" {
 		head := ""
-		for _, ref := range []string{"refs/heads/", "refs/remotes/origin/"} {
+		remote, err := gitRemote(c, root)
+		if err != nil {
+			remote = "origin" // advisory fingerprint: a bad git.remote must not fail the call
+		}
+		for _, ref := range []string{"refs/heads/", "refs/remotes/" + remote + "/"} {
 			if r, err := c.deps().Git(c.Context(), root, "rev-parse", "--verify", "-q", ref+t.Branch); err == nil && r.ExitCode == 0 {
 				head += strings.TrimSpace(r.Stdout) + ","
 			}

@@ -9,9 +9,11 @@ import (
 
 // HeadTarget describes the resolved branch named by a verdict caller. Remote
 // is empty for a bare local branch; Ref retains any explicit remote prefix.
-// Head is the short hash already resolved from Ref.
+// Head is the short hash already resolved from Ref. DefaultRemote is the
+// configured git.remote, which a bare local branch is compared with; empty
+// means origin.
 type HeadTarget struct {
-	Branch, Ref, Remote, Head string
+	Branch, Ref, Remote, Head, DefaultRemote string
 }
 
 // HeadError is a head-binding refusal, or a missing commit when NotFound is set.
@@ -27,6 +29,9 @@ func (e *HeadError) Error() string { return e.Message }
 // local branch must match its remote; an explicitly named remote uses its tip.
 func BindHead(run Runner, t HeadTarget, sha string) (string, error) {
 	remote := t.Remote
+	if remote == "" {
+		remote = t.DefaultRemote
+	}
 	if remote == "" {
 		remote = "origin"
 	}

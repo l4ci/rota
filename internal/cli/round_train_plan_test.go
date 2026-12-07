@@ -52,7 +52,7 @@ func TestTrainNudgeWithoutConflictsIsUnchanged(t *testing.T) {
 }
 
 func TestPlanNudgesFailsOpenAndSkipsLoneBases(t *testing.T) {
-	c := &Ctx{Deps: &Deps{Git: fakeHeads(map[string]string{})}}
+	c := &Ctx{Deps: &Deps{Git: fakeHeads(map[string]string{}), Config: func(string) any { return map[string]any{} }}}
 	ns := trainNudges([]waitingPR{{PR: "#9", Base: "main", Reviewed: true}, {PR: "#10", Base: "main", Reviewed: true}})
 	before := ns[0].Text()
 	if got := planNudges(c, t.TempDir(), ns); got[0].Text() != before {

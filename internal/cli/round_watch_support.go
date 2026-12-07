@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
@@ -146,7 +147,7 @@ func supportConflicts(ctx context.Context, env round.Env, reg worker.Registry) m
 	return out
 }
 
-// supportBranchHeads maps each `<round.support>-*` branch on origin to its head
+// supportBranchHeads maps each `<round.support>-*` branch on the configured remote to its head
 // sha: the pushes of a branch that has no PR yet, which the forge cannot show.
 // A failed read is no news.
 func supportBranchHeads(ctx context.Context, env round.Env, root string) map[string]string {
@@ -156,7 +157,11 @@ func supportBranchHeads(ctx context.Context, env round.Env, root string) map[str
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	res, err := env.Git(ctx, root, "ls-remote", "--heads", "origin", "refs/heads/"+env.Round.Support+"-*")
+	remote, err := config.GitRemote(env.Worker.Config(root))
+	if err != nil {
+		return out
+	}
+	res, err := env.Git(ctx, root, "ls-remote", "--heads", remote, "refs/heads/"+env.Round.Support+"-*")
 	if err != nil || res.ExitCode != 0 {
 		return out
 	}
