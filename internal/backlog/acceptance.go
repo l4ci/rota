@@ -84,30 +84,35 @@ func (b *Issues) DecisionIDs(ref string) (ids []string, unchecked error, err err
 
 // PlanDecisions lists decision comments in tracker order for plan check. It
 // uses the acceptance trust rule where available; without a trust source it
-// preserves the plan's legacy numbering and reports that trust was skipped.
-func (b *Issues) PlanDecisions(ref string) (rows []Comment, trustSkipped bool, err error) {
+// preserves the plan's legacy numbering. Either way a warning says what the
+// trust rule could not vouch for: a missing trust source, or a decision author
+// whose access lookup failed (that comment is left out, so it is named).
+func (b *Issues) PlanDecisions(ref string) (rows []Comment, warnings []string, err error) {
 	is, _, err := b.require(ref)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	comments, err := b.Tracker.Comments(b.ctx(), is.Key)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	trust := TrustOf(b.ctx(), b.Tracker)
 	if trust == nil {
-		return commentRows(comments, "decision"), true, nil
+		return commentRows(comments, "decision"), []string{"decision trust check skipped: this tracker cannot report who has write access"}, nil
 	}
-	ids, _, err := TrustedDecisionIDs(comments, trust)
+	ids, unchecked, err := TrustedDecisionIDs(comments, trust)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
+	}
+	if unchecked != nil {
+		warnings = append(warnings, "decision author access could not be checked, so these decisions are left out: "+strings.ReplaceAll(unchecked.Error(), "\n", "; "))
 	}
 	for _, row := range commentRows(comments, "decision") {
 		if slices.Contains(ids, row.ID) {
 			rows = append(rows, row)
 		}
 	}
-	return rows, false, nil
+	return rows, warnings, nil
 }
 
 // HasAcceptanceIDs reports whether the item explicitly names AC-n criteria.
