@@ -101,7 +101,7 @@ func milestoneAdd(fs *flag.FlagSet) RunFunc {
 			return Result{}, Usage("--title and --summary are required")
 		}
 		if !slices.Contains(ms.Kinds, *kind) {
-			return Result{}, Failed("unknown --kind %q: use %s", *kind, strings.Join(ms.Kinds, " or "))
+			return Result{}, Usage("unknown --kind %q: use %s", *kind, strings.Join(ms.Kinds, " or "))
 		}
 		st, err := openStore(c)
 		if err != nil {

@@ -67,8 +67,7 @@ type Plan struct {
 	Supervisor []string `json:"command"`
 }
 
-// Error is a launch that cannot happen: Code is "refused" (the state forbids
-// it; Hint says how to get there), "unavailable" (a tool is missing or failed)
+// Error is a launch that cannot happen: Code is "unavailable" (a tool is missing or failed)
 // or "config" (a config key holds a bad value).
 type Error struct{ Code, Msg, Hint string }
 
