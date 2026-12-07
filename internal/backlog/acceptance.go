@@ -105,7 +105,7 @@ func (b *Issues) PlanDecisions(ref string) (rows []Comment, warnings []string, e
 		return nil, nil, err
 	}
 	if unchecked != nil {
-		warnings = append(warnings, fmt.Sprintf("decision author access could not be checked, so these decisions are left out: %v", unchecked))
+		warnings = append(warnings, "decision author access could not be checked, so these decisions are left out: "+strings.ReplaceAll(unchecked.Error(), "\n", "; "))
 	}
 	for _, row := range commentRows(comments, "decision") {
 		if slices.Contains(ids, row.ID) {
