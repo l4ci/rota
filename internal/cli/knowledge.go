@@ -85,7 +85,7 @@ func knErr(err error) error {
 
 // trimSentinel drops the "sentinel: " prefix wrapping adds to a message.
 func trimSentinel(err error) string {
-	for _, s := range []error{knowledge.ErrScope, knowledge.ErrNotFound, knowledge.ErrExists, knowledge.ErrAmbiguous, knowledge.ErrAliasCollision, knowledge.ErrMultiMatch, knowledge.ErrManifest} {
+	for _, s := range []error{knowledge.ErrScope, knowledge.ErrNotFound, knowledge.ErrExists, knowledge.ErrInvalid, knowledge.ErrAmbiguous, knowledge.ErrAliasCollision, knowledge.ErrMultiMatch, knowledge.ErrManifest} {
 		if errors.Is(err, s) {
 			return strings.TrimPrefix(err.Error(), s.Error()+": ")
 		}
@@ -756,14 +756,28 @@ func knContraHas(fs *flag.FlagSet) RunFunc {
 // knFail is knErr for a verb that can also decline (exit 4): the failure
 // data names what blocked it, per the contract's default exit-4 shape.
 func knFail(err error) (Result, error) {
-	e := knErr(err)
-	switch {
-	case errors.Is(err, knowledge.ErrAliasCollision):
-		return blockedRefusalErr(nil, blockedby.AliasCollision, e)
-	case errors.Is(err, knowledge.ErrExists):
-		return blockedRefusalErr(nil, blockedby.Exists, e)
-	case errors.Is(err, knowledge.ErrMultiMatch):
-		return blockedRefusalErr(nil, blockedby.Ambiguous, e)
+	return refusalData(err, knErr(err))
+}
+
+// knRefusals names what blocked each exit-4 knowledge sentinel. Both stores
+// share the sentinels (extknowledge aliases the bulletfmt values), so one
+// table serves knFail and extFail.
+var knRefusals = []struct {
+	sentinel  error
+	blockedBy string
+}{
+	{knowledge.ErrAliasCollision, blockedby.AliasCollision},
+	{knowledge.ErrExists, blockedby.Exists},
+	{knowledge.ErrMultiMatch, blockedby.Ambiguous},
+	{knowledge.ErrInvalid, blockedby.Invalid},
+}
+
+// refusalData pairs e with the failure data of err's exit-4 sentinel.
+func refusalData(err, e error) (Result, error) {
+	for _, r := range knRefusals {
+		if errors.Is(err, r.sentinel) {
+			return blockedRefusalErr(nil, r.blockedBy, e)
+		}
 	}
 	return Result{}, e
 }
