@@ -30,11 +30,6 @@ func StampedVersion(cfg any) string {
 	return ""
 }
 
-var (
-	issueSources   = []string{SourceFile, SourceGitHub, SourceGitLab, SourceForge, SourceJira, SourceLinear, SourceItsaplan}
-	forgeProviders = []string{ForgeAuto, ForgeGitHub, ForgeGitLab, ForgeLocal}
-)
-
 // walk is Python's _walk: a missing key, a non-object parent or a JSON null
 // at any segment counts as absent.
 func walk(cfg any, dotted string) (any, bool) {
@@ -114,11 +109,12 @@ const (
 // named by issues.provider, or SourceIssues when that is auto or unset (the
 // origin remote decides).
 func IssueSource(cfg any) (string, error) {
-	if v, ok := walk(cfg, "issues.source"); ok {
-		if s, ok := v.(string); ok && slices.Contains(issueSources, s) {
+	if v, ok := walk(cfg, IssuesSourceKey); ok {
+		key, _ := SchemaKey(IssuesSourceKey)
+		if s, ok := v.(string); ok && slices.Contains(key.Choices, s) {
 			return s, nil
 		}
-		return "", fmt.Errorf("invalid issues.source %s (expected %s)", jsonText(v), strings.Join(issueSources, "|"))
+		return "", fmt.Errorf("invalid issues.source %s (expected %s)", jsonText(v), strings.Join(key.Choices, "|"))
 	}
 	if v, ok := walk(cfg, LegacyBackendKey); ok {
 		switch v {
@@ -141,28 +137,16 @@ func IssueSource(cfg any) (string, error) {
 // read it as their fallback.
 func ForgeProvider(cfg any) (string, error) {
 	if v, ok := walk(cfg, "forge.provider"); ok {
-		if s, ok := v.(string); ok && slices.Contains(forgeProviders, s) {
+		key, _ := SchemaKey("forge.provider")
+		if s, ok := v.(string); ok && slices.Contains(key.Choices, s) {
 			return s, nil
 		}
-		return "", fmt.Errorf("invalid forge.provider %s (expected %s)", jsonText(v), strings.Join(forgeProviders, "|"))
+		return "", fmt.Errorf("invalid forge.provider %s (expected %s)", jsonText(v), strings.Join(key.Choices, "|"))
 	}
 	if p, ok := walk(cfg, LegacyProviderKey); ok && (p == "github" || p == "gitlab") {
 		return p.(string), nil
 	}
 	return ForgeAuto, nil
-}
-
-// Backend is the backlog backend derived from issues.source: "file" for the
-// file source, "issues" for any tracker. An invalid source is an error.
-func Backend(cfg any) (string, error) {
-	src, err := IssueSource(cfg)
-	if err != nil {
-		return "", err
-	}
-	if src == SourceFile {
-		return "file", nil
-	}
-	return "issues", nil
 }
 
 // Label returns the tracker label name for a role under issues.labels, such

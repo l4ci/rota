@@ -184,6 +184,7 @@ func legacyVerifyPending(doc *jsonx.Object) bool {
 }
 
 // Retired lists the config values rota no longer supports, one message each.
+// Autonomy levels are checked in every stored layer, including hidden values.
 // `config check` fails on them rather than let a skill quietly ignore the
 // value. autonomy.level takes only off, roundtrip and auto: "loop" went with
 // loop autonomy (#70), and anything else is no level. It also holds a
@@ -192,13 +193,15 @@ func legacyVerifyPending(doc *jsonx.Object) bool {
 func Retired(env cfgdir.Env, root string) []string {
 	out := []string{}
 	cfg := Load(env, root)
-	if v, _ := Value(cfg, AutonomyLevelKey); validateEnum(AutonomyLevelKey, v) != nil {
-		b, _ := jsonx.MarshalCompact(v)
-		msg := "autonomy.level " + string(b) + " is not a level: set it to off, roundtrip or auto"
-		if v == "loop" {
-			msg = `autonomy.level "loop" was removed: set it to off, roundtrip or auto (rounds and automatic reviews cover unattended work)`
+	for _, layer := range storedLayers(env, root) {
+		if v, present := walk(layer.doc, AutonomyLevelKey); present && validateEnum(AutonomyLevelKey, v) != nil {
+			b, _ := jsonx.MarshalCompact(v)
+			msg := "autonomy.level " + string(b) + " is not a level: set it to off, roundtrip or auto"
+			if v == "loop" {
+				msg = `autonomy.level "loop" was removed: set it to off, roundtrip or auto (rounds and automatic reviews cover unattended work)`
+			}
+			out = append(out, layer.name+": "+msg)
 		}
-		out = append(out, msg)
 	}
 	if v, _ := Value(cfg, ReviewKey); v != nil {
 		if _, err := ParseReviewPolicy(v); err != nil {

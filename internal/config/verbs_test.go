@@ -366,18 +366,6 @@ func TestCheckVerdicts(t *testing.T) {
 	}
 }
 
-func TestRetired(t *testing.T) {
-	for _, cfg := range []string{"", "{}", `{"autonomy": {"level": "auto"}}`, `{"autonomy": {"level": "off"}}`} {
-		if got := Retired(cfgdir.OSEnv(), project(t, cfg, "")); len(got) != 0 || got == nil {
-			t.Errorf("%q: %v", cfg, got)
-		}
-	}
-	got := Retired(cfgdir.OSEnv(), project(t, `{"autonomy": {"level": "loop"}}`, ""))
-	if len(got) != 1 || !strings.Contains(got[0], `autonomy.level "loop" was removed`) {
-		t.Errorf("loop: %v", got)
-	}
-}
-
 func TestCheckFlagsLegacyVerifyCommands(t *testing.T) {
 	root := project(t, "", "")
 	write := func(cfg *jsonx.Object) {
@@ -542,25 +530,6 @@ func TestSoftcapSubsystemsIsDeclared(t *testing.T) {
 	}
 	if key.Type != TypeInt || key.Default != num("20") {
 		t.Errorf("row = %+v, want int default 20", key)
-	}
-}
-
-// An account dir that is neither absolute nor ~-prefixed would resolve against
-// whatever directory the launch runs in, so config check fails on it (#1777).
-func TestRetiredRejectsRelativeAccountDirs(t *testing.T) {
-	good := `{"round":{"accounts":[{"kind":"claude","name":"a","dir":"~/.claude-a"},{"kind":"codex","name":"c","dir":"~"},{"kind":"opencode","name":"o","dir":"~/.oc"}]}}`
-	if got := Retired(cfgdir.OSEnv(), project(t, good, "")); len(got) != 0 {
-		t.Errorf("valid dirs flagged: %v", got)
-	}
-	bad := `{"round":{"accounts":[{"kind":"claude","name":"a","dir":".claude-a"},{"kind":"codex","name":"c","dir":"$HOME/.codex"},{"kind":"opencode","name":"o","dir":"~bob/x"}]}}`
-	got := Retired(cfgdir.OSEnv(), project(t, bad, ""))
-	if len(got) != 3 {
-		t.Fatalf("want 3 problems, got %v", got)
-	}
-	for i, name := range []string{`"a"`, `"c"`, `"o"`} {
-		if !strings.Contains(got[i], "round.accounts") || !strings.Contains(got[i], name) || !strings.Contains(got[i], "must be absolute or start with ~") {
-			t.Errorf("problem %d does not name round.accounts, %s and the rule: %q", i, name, got[i])
-		}
 	}
 }
 

@@ -337,20 +337,82 @@ func TestConfigRepoVerbs(t *testing.T) {
 	}
 }
 
-// autonomy.level "loop" was removed (#70): config check fails and names it.
-func TestConfigCheckFailsOnRetiredLoop(t *testing.T) {
-	root := trackerProject(t, `{"autonomy": {"level": "loop"}}`+"\n")
-	code, env, _ := rotaRun(t, "--json", "-C", root, "config", "check")
-	retired, _ := get(dataOf(env), "retired").([]any)
-	if code != ExitFailed || len(retired) != 1 || !strings.Contains(retired[0].(string), `"loop" was removed`) {
-		t.Errorf("check: %d %v", code, env)
+// Diagnose every stored layer, including values hidden by higher layers.
+func TestConfigCheckAutonomyLayers(t *testing.T) {
+	for _, layer := range []string{"global", "project", "local"} {
+		for _, value := range []string{"bogus", "loop", "off", "roundtrip", "auto"} {
+			t.Run(layer+"/"+value, func(t *testing.T) {
+				home := t.TempDir()
+				t.Setenv("HOME", home)
+				t.Setenv("ROTA_CONFIG_DIR", "")
+				t.Setenv("XDG_CONFIG_HOME", "")
+				root := filledProject(t, `{}`)
+				globalPath := filepath.Join(home, ".config", "rota", "config.json")
+				if err := os.MkdirAll(filepath.Dir(globalPath), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				paths := map[string]string{"global": globalPath, "project": filepath.Join(root, ".rota", "config.json"), "local": filepath.Join(root, ".rota", "config.local.json")}
+				// The local auto masks either lower layer's value.
+				if layer != "local" {
+					writeLocalConfig(t, root, `{"autonomy":{"level":"auto"}}`)
+				}
+				if err := os.WriteFile(paths[layer], []byte(`{"autonomy":{"level":"`+value+`"}}`), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				code, env, _ := rotaRun(t, "--json", "-C", root, "config", "check")
+				retired, _ := get(dataOf(env), "retired").([]any)
+				if value == "off" || value == "roundtrip" || value == "auto" {
+					if len(retired) != 0 {
+						t.Fatalf("valid level flagged: %v", env)
+					}
+					return
+				}
+				wantLayer := map[string]string{"global": "global config", "project": ".rota/config.json", "local": ".rota/config.local.json"}[layer]
+				if code != ExitFailed || len(retired) != 1 || !strings.Contains(retired[0].(string), wantLayer+": autonomy.level \""+value+"\"") {
+					t.Fatalf("check: exit %d, data=%v; want offending value and layer %s", code, dataOf(env), wantLayer)
+				}
+				if value == "loop" && !strings.Contains(retired[0].(string), `"loop" was removed`) {
+					t.Fatal(retired)
+				}
+				if code, out, _ := rotaIn(t, root, "config", "check"); code != ExitFailed || !strings.HasPrefix(out, "RETIRED: ") || !strings.Contains(out, wantLayer) {
+					t.Fatalf("text: %d %q", code, out)
+				}
+			})
+		}
 	}
-	if code, out, _ := rotaIn(t, root, "config", "check"); code != ExitFailed || !strings.HasPrefix(out, "RETIRED: ") {
-		t.Errorf("text mode: %d %q", code, out)
-	}
-	root = trackerProject(t, `{"autonomy": {"level": "auto"}}`+"\n")
-	if _, env, _ := rotaRun(t, "--json", "-C", root, "config", "check"); get(dataOf(env), "retired") != nil {
-		t.Errorf("auto flagged: %v", env)
+}
+
+// The layered autonomy check must keep the other retired-policy diagnostics.
+func TestConfigCheckKeepsOtherRetiredDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name, cfg string
+		want      []string
+	}{
+		{"review", `{"ship":{"review":"heavy"}}`, []string{"ship.review"}},
+		{"lenses", `{"review":{"lenses":{"style":{"paths":["a"]}}}}`, []string{"review.lenses"}},
+		{"change", `{"change":{"smallBelow":-1}}`, []string{"change.smallBelow"}},
+		{"account dirs", `{"round":{"accounts":[{"kind":"claude","name":"a","dir":".claude-a"},{"kind":"codex","name":"c","dir":"$HOME/.codex"},{"kind":"opencode","name":"o","dir":"~bob/x"}]}}`, []string{`"a"`, `"c"`, `"o"`}},
+		{"valid account dirs", `{"round":{"accounts":[{"kind":"claude","name":"a","dir":"~/.claude-a"},{"kind":"codex","name":"c","dir":"~"},{"kind":"opencode","name":"o","dir":"~/.oc"}]}}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := filledProject(t, tc.cfg)
+			code, env, _ := rotaRun(t, "--json", "-C", root, "config", "check")
+			retired, _ := get(dataOf(env), "retired").([]any)
+			if len(tc.want) > 0 && code != ExitFailed {
+				t.Fatalf("exit %d, want failed: %v", code, env)
+			}
+			if len(retired) != len(tc.want) {
+				t.Fatalf("retired = %v, want %v", retired, tc.want)
+			}
+			for i, want := range tc.want {
+				if !strings.Contains(retired[i].(string), want) {
+					t.Fatalf("retired[%d] = %v, want %q", i, retired[i], want)
+				}
+				if tc.name == "account dirs" && (!strings.Contains(retired[i].(string), "round.accounts") || !strings.Contains(retired[i].(string), "must be absolute or start with ~")) {
+					t.Fatalf("account diagnostic lost the key or rule: %v", retired[i])
+				}
+			}
+		})
 	}
 }
 

@@ -249,12 +249,13 @@ func mergeByKind(lists [][]any) []any {
 	for _, list := range lists {
 		fresh := map[string][]any{}
 		for _, e := range list {
-			fresh[kindOf(e)] = append(fresh[kindOf(e)], e)
-		}
-		for k, es := range fresh {
-			if _, seen := byKind[k]; !seen && !slices.Contains(AccountKinds, k) {
+			k := kindOf(e)
+			if _, seen := byKind[k]; !seen && fresh[k] == nil && !slices.Contains(AccountKinds, k) {
 				other = append(other, k)
 			}
+			fresh[k] = append(fresh[k], e)
+		}
+		for k, es := range fresh {
 			byKind[k] = es
 		}
 	}

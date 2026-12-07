@@ -232,11 +232,11 @@ type Options struct {
 // sub-repos under issue mode, the umbrella. ctx, scope and cwd are set on the
 // result.
 func Open(ctx context.Context, root string, cfg any, opts Options) (Backend, error) {
-	name, err := config.Backend(cfg)
+	caps, err := CapabilitiesFor(cfg)
 	if err != nil {
 		return nil, err
 	}
-	if name == "file" {
+	if !caps.IssueIDs {
 		return &File{Root: root, CountProof: opts.CountProof, Today: opts.Today, Warn: opts.Warn}, nil
 	}
 	if opts.NewTracker == nil {
