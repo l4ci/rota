@@ -1,0 +1,82 @@
+package config
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// readerOpenEnums are the enum keys whose readers accept more than their listed
+// choices, stated here from the readers rather than from the code under test.
+var readerOpenEnums = map[string]bool{"work.isolation": true, "work.mergeStrategy": true, RoundDispatchKey: true, "qa.gate": true}
+
+func TestSetEnumStrictnessFollowsReaders(t *testing.T) {
+	for _, key := range Keys {
+		if key.Type != TypeEnum || key.Name == ReviewKey {
+			continue
+		}
+		root := project(t, "", "")
+		_, err := Set(root, key.Name, "not-a-choice")
+		if readerOpenEnums[key.Name] {
+			if err != nil {
+				t.Errorf("%s is an open enum, set refused: %v", key.Name, err)
+			}
+			continue
+		}
+		bad := []string{"not-a-choice", "7"}
+		if key.Default != "" {
+			bad = append(bad, "")
+		}
+		for _, v := range bad {
+			if _, err := Set(root, key.Name, v); !errors.Is(err, ErrBadValue) {
+				t.Errorf("%s=%q: err = %v, want ErrBadValue", key.Name, v, err)
+			}
+		}
+		if _, statErr := os.Stat(filepath.Join(root, ".rota", "config.json")); statErr == nil {
+			t.Errorf("%s: a refused set must write nothing", key.Name)
+		}
+		for _, c := range key.Choices {
+			if err := Validate(key.Name, c); err != nil {
+				t.Errorf("%s=%s is a choice but Validate refuses: %v", key.Name, c, err)
+			}
+		}
+		if key.Default == "" {
+			if err := Validate(key.Name, ""); err != nil {
+				t.Errorf("%s: empty clears an enum with an empty default: %v", key.Name, err)
+			}
+		}
+	}
+}
+
+func TestEscalateIssueSetAndCheckAgree(t *testing.T) {
+	for _, good := range []string{"PROJ-123", "proj-12", "#42", "42", "0", "ENG-1"} {
+		if err := Validate("orchestrator.escalateIssue", good); err != nil {
+			t.Errorf("%q: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"-1", "not a key", "PROJ-", "12-34"} {
+		err := Validate("orchestrator.escalateIssue", bad)
+		if !errors.Is(err, ErrBadValue) {
+			t.Errorf("%q: err = %v, want ErrBadValue", bad, err)
+		}
+	}
+	root, env := layerRig(t, `{}`, `{"orchestrator":{"escalateIssue":"PROJ-12"}}`, `{}`)
+	if got := TypeProblems(env, root); len(got) != 0 {
+		t.Errorf("config check reports %v for a key the reader accepts", got)
+	}
+	if _, err := Set(project(t, "", ""), "orchestrator.escalateIssue", "PROJ-123"); err != nil {
+		t.Errorf("set PROJ-123: %v", err)
+	}
+}
+
+func TestSetGlobalRefusesRoundRole(t *testing.T) {
+	dir := t.TempDir()
+	_, err := SetGlobal(dir, RoundRoleKey, "support")
+	if !errors.Is(err, ErrLocalOnly) {
+		t.Fatalf("err = %v, want ErrLocalOnly", err)
+	}
+	if _, statErr := os.Stat(GlobalPath(dir)); statErr == nil {
+		t.Error("a refused global set must write nothing")
+	}
+}

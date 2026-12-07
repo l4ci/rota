@@ -33,7 +33,8 @@ func translateConfig(err error, o Options) (data any, out error, ok bool) {
 // configUsage are the config errors that are the caller's input (exit 2).
 func configUsage(err error) bool {
 	return errors.Is(err, config.ErrMalformedKey) || errors.Is(err, config.ErrNotSchemaKey) ||
-		errors.Is(err, config.ErrBadValue) || errors.Is(err, config.ErrProjectOwned)
+		errors.Is(err, config.ErrBadValue) || errors.Is(err, config.ErrProjectOwned) ||
+		errors.Is(err, config.ErrLocalOnly)
 }
 
 // configInternal are a config file that is not a JSON object, or one rota

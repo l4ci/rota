@@ -271,7 +271,7 @@ old: none (new in D2)
 note: read-only, no `changed`. `keepalive` is the state file as stored, absent when none exists; `running` is true only when the file says `running` and its `pid` is alive (a SIGKILLed supervisor leaves `running` on disk, so the pid is checked). It reads the lease through `round.ReadLease`, the reader `reconcile` and `reap` use.
 
 #### Config
-Two keys under `orchestrator`, silent defaults (not seeded by init), validated where read like D1's (out of range exits 70 for verbs that read them; `run` exits 5, #4838): `restartPrompt` (non-empty string, default `Continue as orchestrator: read the handoff injected at session start, run rota round status, and resume the round.`), `escalateIssue` (integer, 0 or more, default 0, meaning unset). Documented in the five places the project rules name.
+Two keys under `orchestrator`, silent defaults (not seeded by init), validated where read like D1's (out of range exits 70 for verbs that read them; `run` exits 5, #4838): `restartPrompt` (non-empty string, default `Continue as orchestrator: read the handoff injected at session start, run rota round status, and resume the round.`), `escalateIssue` (an issue number of 0 or more, or a tracker key like `PROJ-123`; default 0, meaning unset; `config set` refuses any other string). Documented in the five places the project rules name.
 
 #### Tests (acceptance → check)
 Every test drives `run` with a fake child, a shell script under `mktemp -d` that writes or withholds a handoff and exits, and a fake `gh` for the escalation; the Go tests inject spawn, clock and lease env into `internal/keepalive` (new). No real `claude`.
