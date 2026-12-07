@@ -95,6 +95,10 @@ func (claude) ReadQuota(ctx context.Context, req QuotaRequest, opts QuotaOptions
 			if k.key == "seven_day" && *util >= 100 && extraLive {
 				w.Status, w.Reason = claudeExtraUsage, "weekly limit spent, extra usage live"
 			}
+			// A window whose reset passed says nothing about current use (as Codex).
+			if reset != nil && !reset.After(f.now()) && w.Status == "available" {
+				w.Status, w.Reason = "stale", "reset elapsed; a new source reading is required"
+			}
 		}
 		s.Windows = append(s.Windows, w)
 		if k.key == "seven_day" {

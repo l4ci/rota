@@ -468,3 +468,48 @@ func TestUsageCancelledRequestWritesNoBackoff(t *testing.T) {
 		t.Errorf("backoff written for a cancelled read: %v", err)
 	}
 }
+
+// A window whose reset already passed says nothing about current use, as in
+// Codex: it reads stale, keeps its reading, and a null reset still reads available.
+func TestClaudeReadQuotaStaleAfterResetPassed(t *testing.T) {
+	past := "2026-11-20T11:58:00.000000+00:00" // two minutes before the fixture clock
+	future := "2099-01-01T00:00:00.000000+00:00"
+	s := fixtureQuota(t, "a", `{"five_hour":{"utilization":100,"resets_at":"`+past+`"},"seven_day":{"utilization":40,"resets_at":"`+future+`"}}`)
+	five, seven := windowOf(t, s, 300), windowOf(t, s, 10080)
+	if five.Status != "stale" || five.Reason == "" || five.UsedPercent == nil || *five.UsedPercent != 100 {
+		t.Errorf("five_hour = %+v, want stale at 100", five)
+	}
+	if seven.Status != "available" {
+		t.Errorf("seven_day = %+v, want available", seven)
+	}
+	null := fixtureQuota(t, "b", `{"five_hour":{"utilization":100,"resets_at":null}}`)
+	if w := windowOf(t, null, 300); w.Status != "available" {
+		t.Errorf("null reset = %+v, want available", w)
+	}
+}
+
+// One reading, two adapters: Claude and Codex agree on the window status, so
+// the shared headroom scale ranks the accounts alike.
+func TestClaudeAndCodexAgreeOnAWindowPastItsReset(t *testing.T) {
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		claude string
+		reset  *int64
+		want   string
+	}{
+		{"reset passed", "2026-11-20T11:58:00+00:00", ptr(now.Add(-2 * time.Minute).Unix()), "stale"},
+		{"reset ahead", "2099-01-01T00:00:00+00:00", ptr(now.Add(time.Hour).Unix()), "available"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := windowOf(t, fixtureQuota(t, "a", `{"five_hour":{"utilization":100,"resets_at":"`+tc.claude+`"}}`), 300)
+			used, mins := 100.0, 300
+			x := codexWindow(&codexQuotaWindow{Used: &used, Duration: &mins, Reset: tc.reset}, now)
+			if c.Status != tc.want || x.Status != tc.want || c.Reason != x.Reason {
+				t.Errorf("claude %q (%s), codex %q (%s), want %q", c.Status, c.Reason, x.Status, x.Reason, tc.want)
+			}
+		})
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
