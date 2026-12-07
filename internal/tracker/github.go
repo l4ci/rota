@@ -890,7 +890,8 @@ func (g *GitHub) patchPR(ctx context.Context, pr int, field, value string) error
 	if field == "base" {
 		actual = got.Base.Ref
 	}
-	if actual != value {
+	// Match Edit's read-back: GitHub may hand back CRLF line ends.
+	if strings.ReplaceAll(actual, "\r\n", "\n") != strings.ReplaceAll(value, "\r\n", "\n") {
 		return failed("GitHub accepted PR #%d update without: %s", pr, field)
 	}
 	return nil

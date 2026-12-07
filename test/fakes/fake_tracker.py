@@ -574,7 +574,7 @@ def gh_api(db, args):
                     p[k] = body[k]
             save(db)
         emit({"body": p["body"], "base": {"ref": p["base"]},
-              "head": {"ref": p["head"], "sha": p["sha"]}})
+              "head": {"ref": p["head"], "sha": p.get("sha", "")}})
     elif re.match(r"^issues/\d+/assignees$", rest) and method == "POST":
         i = find_issue(db, rest.split("/")[1])
         f = opts.get("input")

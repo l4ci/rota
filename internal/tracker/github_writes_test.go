@@ -31,6 +31,25 @@ func TestGitHubPRWriteVerifiesREST(t *testing.T) {
 	}
 }
 
+func TestGitHubPRBodyReadBackNormalizesLineEndings(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, readBack string
+	}{
+		{"CRLF read as LF", "line1\r\nline2\r\n", `{"body":"line1\nline2\n"}`},
+		{"LF read as CRLF", "line1\nline2\n", `{"body":"line1\r\nline2\r\n"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeCLI{answer: func(_ int, _ []string) (string, string, int) {
+				return tc.readBack, "", 0
+			}}
+			g := &GitHub{base: base{cli: f.cli("github")}}
+			if err := g.PRSetBody(context.Background(), 7, tc.body); err != nil {
+				t.Fatalf("equivalent body rejected: %v", err)
+			}
+		})
+	}
+}
+
 func TestGitHubAssignSelfVerifiesREST(t *testing.T) {
 	f := &fakeCLI{answer: func(_ int, args []string) (string, string, int) {
 		if len(args) > 1 && args[0] == "api" && args[1] == "user" {
