@@ -72,7 +72,11 @@ func TestKnowledgeFailCoversEveryExit4Sentinel(t *testing.T) {
 		{knowledge.ErrMultiMatch, "ambiguous"},
 		{knowledge.ErrAliasCollision, "alias-collision"},
 	} {
-		for name, fail := range map[string]func(error) (Result, error){"project": knFail, "external": extFail} {
+		fails := map[string]func(error) (Result, error){"project": knFail, "external": extFail}
+		if tc.sentinel == knowledge.ErrAliasCollision {
+			delete(fails, "external") // glossary-only: the external store never raises it
+		}
+		for name, fail := range fails {
 			t.Run(tc.blocked+"/"+name, func(t *testing.T) {
 				res, err := fail(fmt.Errorf("%w: detail", tc.sentinel))
 				var e *Error
