@@ -11,7 +11,6 @@ import (
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/orchestrate"
-	"github.com/l4ci/rota/internal/palette"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -174,81 +173,42 @@ func TestOrchestrateOutsideAMultiplexerAttachesARotaHerdrSession(t *testing.T) {
 	}
 }
 
-// bareRig fakes a terminal and the setup verb for bare `rota`.
-func bareRig(d *Deps) *int {
-	d.IsTerminal = func(any) bool { return true }
-	d.Palette = palette.RunDefault // Enter on the preselected entry
-	setups := 0
-	d.BareSetup = func(*Ctx, []string) (Result, error) { setups++; return Result{Text: "setup ran"}, nil }
-	return &setups
-}
-
-func bareIn(t *testing.T, d *Deps, dir string, args ...string) (int, string, string) {
-	t.Helper()
-	wd, _ := os.Getwd()
-	defer os.Chdir(wd)
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	var out, errb bytes.Buffer
-	code := mainWith(d, args, strings.NewReader(""), &out, &errb)
-	return code, out.String(), errb.String()
-}
-
-func TestBareRotaWithoutRotaDirRunsSetup(t *testing.T) {
-	deps := testDeps()
-	setups := bareRig(deps)
-	r := useLaunchRig(deps, nil)
-	code, out, _ := bareIn(t, deps, t.TempDir())
-	if code != 0 || *setups != 1 || !strings.Contains(out, "setup ran") {
-		t.Errorf("exit %d, setups %d, out %q", code, *setups, out)
-	}
-	if len(r.execs) != 0 {
-		t.Errorf("no orchestrator without a project: %v", r.execs)
-	}
-}
-
-func TestBareRotaInAnInitializedProjectLaunchesTheOrchestrator(t *testing.T) {
-	deps := testDeps()
-	setups := bareRig(deps)
-	passingDoctor(t, deps)
-	r := useLaunchRig(deps, nil)
-	code, _, errs := bareIn(t, deps, trackerProject(t, ""))
-	if code != 0 || *setups != 0 {
-		t.Fatalf("exit %d, setups %d: %s", code, *setups, errs)
-	}
-	if len(r.execs) != 1 || r.execs[0][2] != "keepalive" {
-		t.Errorf("execs = %q", r.execs)
-	}
-}
-
-func TestBareRotaNeverLaunchesWithoutATerminalOrWithJSON(t *testing.T) {
-	deps := testDeps()
-	setups := bareRig(deps)
-	deps.IsTerminal = func(any) bool { return false }
-	r := useLaunchRig(deps, nil)
+// Bare `rota` is a usage error whether or not a person is at the terminal: the
+// skills are the entry point, so there is no launcher behind it.
+func TestBareRotaIsAUsageErrorEvenOnATerminal(t *testing.T) {
 	dir := trackerProject(t, "")
-	if code, _, errs := bareIn(t, deps, dir); code != ExitUsage || !strings.Contains(errs, "missing command") {
-		t.Errorf("pipe: exit %d %s", code, errs)
-	}
-	deps.IsTerminal = func(any) bool { return true }
-	if code, _, errs := bareIn(t, deps, dir, "--json"); code != ExitUsage || !strings.Contains(errs, "missing command") {
-		t.Errorf("--json: exit %d %s", code, errs)
-	}
-	if code, _, errs := bareIn(t, deps, dir, "bogus"); code != ExitUsage || !strings.Contains(errs, `unknown command "bogus"`) {
-		t.Errorf("bogus: exit %d %s", code, errs)
-	}
-	if *setups != 0 || len(r.execs) != 0 {
-		t.Errorf("setups %d, execs %v", *setups, r.execs)
+	for _, term := range []bool{false, true} {
+		deps := testDeps()
+		deps.IsTerminal = func(any) bool { return term }
+		r := useLaunchRig(deps, nil)
+		wd, _ := os.Getwd()
+		if err := os.Chdir(dir); err != nil {
+			t.Fatal(err)
+		}
+		var out, errb bytes.Buffer
+		code := mainWith(deps, nil, strings.NewReader(""), &out, &errb)
+		os.Chdir(wd)
+		if code != ExitUsage || !strings.Contains(errb.String(), "missing command") || !strings.Contains(errb.String(), "rota --help") {
+			t.Errorf("terminal=%v: exit %d, stderr %q", term, code, errb.String())
+		}
+		if len(r.execs) != 0 {
+			t.Errorf("terminal=%v: bare rota launched %v", term, r.execs)
+		}
 	}
 }
 
-func TestBareRotaTakesGlobalFlagsBeforeNothing(t *testing.T) {
+func TestBareRotaRefusesAnUnknownCommandAndTakesGlobalFlags(t *testing.T) {
 	deps := testDeps()
-	bareRig(deps)
-	passingDoctor(t, deps)
-	r := useLaunchRig(deps, nil)
-	if code, _, errs := bareIn(t, deps, t.TempDir(), "-C", trackerProject(t, "")); code != 0 || len(r.execs) != 1 {
-		t.Errorf("exit %d execs %v: %s", code, r.execs, errs)
+	deps.IsTerminal = func(any) bool { return true }
+	for _, args := range [][]string{{"bogus"}, {"--json"}, {"-C", t.TempDir()}} {
+		var out, errb bytes.Buffer
+		code := mainWith(deps, args, strings.NewReader(""), &out, &errb)
+		want := "missing command"
+		if args[0] == "bogus" {
+			want = `unknown command "bogus"`
+		}
+		if code != ExitUsage || !strings.Contains(errb.String()+out.String(), want) {
+			t.Errorf("%v: exit %d, out %q, err %q", args, code, out.String(), errb.String())
+		}
 	}
 }

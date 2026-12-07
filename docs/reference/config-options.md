@@ -118,7 +118,7 @@ Every key, by group. Scope is the layer the key belongs in, with the file `rota 
 | `orchestrator.handoffThreshold` | machine (local) | int | `75` |  | Context percentage, 1 to 100, at which the Stop hook blocks until the orchestrator writes a handoff. |
 | `orchestrator.restartPrompt` | machine (local) | string | `"Continue as orchestrator: read the handoff injected at session start, run rota round status, and resume the round."` |  | Text appended as the last argument of a restart. Must not be empty. |
 | `orchestrator.escalateIssue` | machine (local) | issue | `0` |  | Issue number, or key like PROJ-123 on a key-based tracker, the breaker's escalation comment goes on. 0 leaves it unset: a host notification and a warning only. |
-| `orchestrator.harness` | machine (local) | enum | `"claude"` | `claude`, `codex`, `hermes`, `opencode` | Which agent rota orchestrate, and bare rota in an initialized project, starts as the orchestrator. |
+| `orchestrator.harness` | machine (local) | enum | `"claude"` | `claude`, `codex`, `hermes`, `opencode` | Which agent rota orchestrate starts as the orchestrator. |
 | `orchestrator.switchOnUsage` | machine (local) | bool | `false` |  | Opt-in: block the Stop hook for a handoff when usage reaches orchestrator.usageThreshold, so the supervisor restarts under another account. |
 | `orchestrator.usageThreshold` | machine (local) | int | `90` |  | Percent of the 5-hour or weekly limit, 1 to 100, at which orchestrator.switchOnUsage triggers. |
 

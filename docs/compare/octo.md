@@ -21,7 +21,7 @@ Octo is Claude Octopus ([`nyldn/claude-octopus`](https://github.com/nyldn/claude
 | Backlog / tracker | Not documented | `.rota/BACKLOG.md`, GitHub, GitLab, Jira, Linear or It's a Plan |
 | Memory across sessions | Session preferences in Claude's auto-memory; optional claude-mem, agentmemory or deja-vu | `KNOWLEDGE.md`, `DECISIONS.md` and handoff notes in `.rota/` |
 | Agents and models | Claude host plus up to twelve external providers, with per-role model routing | Claude Code, Codex, OpenCode; several accounts balanced by usage |
-| Interface | Slash commands, a `bin/octopus` CLI, `/octo:setup` | Slash commands, a terminal palette, workers in herdr or tmux tabs |
+| Interface | Slash commands, a `bin/octopus` CLI, `/octo:setup` | Slash commands, `rota orchestrate`, workers in herdr or tmux tabs |
 | Platforms | Linux and macOS; Windows via WSL | Linux and macOS; Windows through WSL2 |
 | Install | `claude plugin install octo@nyldn-plugins` | `brew install l4ci/tap/rota` or `install.sh` |
 | License | MIT | MIT |

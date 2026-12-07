@@ -1,8 +1,8 @@
-echo "orchestrate: launcher dry-run per harness and host, bare rota without a terminal (#19, #33)"
+echo "orchestrate: launcher dry-run per harness and host, bare rota refuses (#19, #33)"
 
 # A fixture project and stand-ins for herdr and codex that only answer
 # --version, so doctor passes and the plan can name herdr. Nothing starts: dry-run runs doctor and
-# prints the plan, and bare rota here has no terminal to attach.
+# prints the plan, and bare rota here is a usage error.
 TMP_ORCH="$(mktemp -d)"
 ORP="$TMP_ORCH/proj"
 mkdir -p "$ORP/.rota" "$TMP_ORCH/bin" "$TMP_ORCH/home"
@@ -52,11 +52,10 @@ case $OUT in *"claude, codex, hermes, opencode"*) ;; *) fail "unknown harness sh
 # the --version probe is fine; any other call is a touch
 [ -z "$(grep -v '^--version$' "$TMP_ORCH/herdr/log" 2>/dev/null || true)" ] || fail "dry-run touched herdr: $(cat "$TMP_ORCH/herdr/log")"
 
-# Bare rota without a terminal: the usage error it always had, never a session
-# nobody can see, in an initialized project and outside one, with and without --json.
+# Bare rota is a usage error, never a session, in an initialized project and outside one, with and without --json.
 or_cfg ''
 RC=0; OUT="$(cd "$ORP" && PATH="$TMP_ORCH/bin:$PATH" FAKE_HERDR="$TMP_ORCH/herdr" HOME="$TMP_ORCH/home" "$ROTA_BIN" </dev/null 2>&1)" || RC=$?
-[ "$RC" = 2 ] || fail "bare rota without a terminal should exit 2, got $RC: $OUT"
+[ "$RC" = 2 ] || fail "bare rota should exit 2, got $RC: $OUT"
 case $OUT in *"missing command"*) ;; *) fail "bare rota should say 'missing command': $OUT" ;; esac
 RC=0; OUT="$(cd "$TMP_ORCH" && PATH="$TMP_ORCH/bin:$PATH" FAKE_HERDR="$TMP_ORCH/herdr" HOME="$TMP_ORCH/home" "$ROTA_BIN" </dev/null 2>&1)" || RC=$?
 [ "$RC" = 2 ] || fail "bare rota outside a project should exit 2, got $RC: $OUT"
@@ -65,4 +64,4 @@ RC=0; OUT="$(cd "$ORP" && PATH="$TMP_ORCH/bin:$PATH" FAKE_HERDR="$TMP_ORCH/herdr
 [ -z "$(grep -v '^--version$' "$TMP_ORCH/herdr/log" 2>/dev/null || true)" ] || fail "bare rota touched herdr: $(cat "$TMP_ORCH/herdr/log")"
 
 rm -rf "$TMP_ORCH"
-pass "orchestrate — dry-run plans per harness, herdr preferred outside a multiplexer, bare rota refuses without a terminal"
+pass "orchestrate — dry-run plans per harness, herdr preferred outside a multiplexer, bare rota is a usage error"

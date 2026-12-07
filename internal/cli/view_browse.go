@@ -219,3 +219,16 @@ func runVerbText(c *Ctx, repoScoped bool, args ...string) (string, error) {
 	}
 	return strings.TrimSuffix(out.String(), "\n"), nil
 }
+
+// firstText is the first line with text across the streams, in order, or
+// fallback when none has any. FirstLine strips Python whitespace, which Go's
+// TrimSpace does not (\x1c-\x1f), so a stream is judged by FirstLine itself:
+// a blank-looking message can never become an empty error.
+func firstText(fallback string, streams ...string) string {
+	for _, s := range streams {
+		if l := strutil.FirstLine(s); l != "" {
+			return l
+		}
+	}
+	return fallback
+}

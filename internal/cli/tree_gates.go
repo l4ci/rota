@@ -10,10 +10,6 @@ import (
 // (Command.Fence): an unclassified verb is refused on a support machine. A path missing from the tree is
 // a programming error, so it panics rather than leave a policy unapplied.
 func applyGates(root *Command) {
-	// Bare rota is the orchestrator launcher: with an old work.* round key in
-	// the config it refuses like a round verb. The root's policy is its own and
-	// is not inherited by the verbs under it.
-	root.Gates.RoundKeys = RoundKeysRefuse
 	for _, d := range gateDecls {
 		for _, p := range d.paths {
 			d.apply(&gateTarget(root, p).Gates)

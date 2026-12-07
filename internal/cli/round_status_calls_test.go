@@ -5,11 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/l4ci/rota/internal/palette"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/strutil"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -184,59 +182,6 @@ func TestRoundOverviewRefreshLifecycle(t *testing.T) {
 	}
 }
 
-// The palette installs a screen without being its root model: it must still
-// start the screen's first pass, the pass must read the tracker under a context
-// that outlives the palette's own run() (paletteView returns before the screen
-// is shown), and the result must reach the screen with no further key. This
-// goes through the real entry: paletteVerb -> paletteView -> roundStatusView.
-func TestRoundOverviewFromPalette(t *testing.T) {
-	r := newPerfRig(t)
-	t.Setenv("TERM", "xterm")
-	wd, _ := os.Getwd()
-	defer os.Chdir(wd)
-	os.Chdir(r.root)
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pr.Close()
-	defer pw.Close()
-	c := &Ctx{Deps: r.deps, Stdin: pr, Stdout: io.Discard, Stderr: io.Discard}
-	entry := paletteVerb(c, Tree(), "Round status", "", palette.Always, "round", "status")
-	if entry.View == nil {
-		t.Fatal("round status has no palette view")
-	}
-	out := &syncBuf{}
-	done := make(chan error, 1)
-	go func() {
-		done <- palette.Run(palette.Config{
-			Entries: []palette.Entry{entry}, InProject: true, In: pr, Out: out, Color: true,
-			MakeRaw: func() (func(), error) { return func() {}, nil },
-			Signals: make(chan os.Signal), Exit: func(int) {},
-		})
-	}()
-	pw.WriteString("1") // open the entry; no other key follows
-	deadline := time.After(10 * time.Second)
-	for !strings.Contains(strutil.Strip(out.String()), "Support queue (3)") {
-		select {
-		case <-deadline:
-			t.Fatalf("the palette-hosted screen never loaded:\n%s", strutil.Strip(out.String()))
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	frame := out.String()
-	if strings.Contains(strutil.Strip(frame[strings.LastIndex(frame, tui.ClearScreen):]), "context canceled") {
-		t.Errorf("a read ran under a cancelled context:\n%s", strutil.Strip(frame))
-	}
-	if !strings.Contains(frame, "\x1b]8;;https://github.com/acme/project/issues/") {
-		t.Errorf("palette frames lack the issue hyperlinks: %q", frame)
-	}
-	pw.WriteString("qq")
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-}
-
 // A Done from a screen that was closed must not reach the one opened after it,
 // and closing a screen cancels its pass.
 func TestRoundOverviewReopenDropsOldPass(t *testing.T) {
@@ -274,16 +219,8 @@ func TestRoundOverviewReopenDropsOldPass(t *testing.T) {
 	}
 }
 
-// openingScreen is a screen opened from a palette: loading until Init runs.
+// openingScreen is a screen opened by a host: loading until Init runs.
 func openingScreen(m *roundScreen) *roundScreen { m.loading = true; return m }
-
-type syncBuf struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
-func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
 // The status screen reads Deps.Now, so a pinned clock reaches its age labels.
 func TestRoundStatusViewUsesDepsClock(t *testing.T) {

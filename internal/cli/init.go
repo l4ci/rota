@@ -39,7 +39,7 @@ func initDir(c *Ctx) (string, error) {
 }
 
 // atHome is whether the working directory is the user's home with no .rota/
-// here or above: the place bare `rota` is a launcher, not a project to init.
+// here or above: the place config verbs read the global config, not a project.
 func atHome(c *Ctx) bool {
 	if _, err := c.Root(); err == nil {
 		return false

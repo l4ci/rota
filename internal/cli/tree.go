@@ -15,7 +15,6 @@ func Tree() *Command {
 	root := &Command{
 		Name:    "rota",
 		Summary: "rota command line",
-		Verb:    bareRota,
 		Fence:   fenceAllowed,
 		Subs: []*Command{
 			{Name: "version", Fence: fenceAllowed, Summary: "print the rota version", Verb: versionVerb},
