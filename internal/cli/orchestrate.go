@@ -173,8 +173,6 @@ func orchestrateErr(err error) (Result, error) {
 		return Result{}, err
 	}
 	switch oe.Code {
-	case "refused":
-		return blockedRefusal(nil, oe.Msg, oe.Msg, oe.Hint)
 	case "unavailable":
 		return Result{}, Unavailable("%s", oe.Msg).WithHint(oe.Hint)
 	}

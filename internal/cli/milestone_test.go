@@ -107,7 +107,7 @@ func TestMilestoneStatusShippedAudit(t *testing.T) {
 
 func TestMilestoneAddKindDecision(t *testing.T) {
 	dir := gitRepo(t)
-	if code, _, stderr := rotaIn(t, dir, "milestone", "add", "--title", "T", "--summary", "S", "--kind", "bogus"); code != 1 || !strings.Contains(stderr, "kind") {
+	if code, _, stderr := rotaIn(t, dir, "milestone", "add", "--title", "T", "--summary", "S", "--kind", "bogus"); code != 2 || !strings.Contains(stderr, "kind") {
 		t.Errorf("unknown kind: exit %d %s", code, stderr)
 	}
 	if code, out, _ := rotaIn(t, dir, "milestone", "add", "--title", "Plain", "--summary", "S", "--json"); code != 0 {

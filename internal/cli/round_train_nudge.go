@@ -263,16 +263,22 @@ func prHashes(prs []string) []string {
 // two reviewed PRs.
 func trainNudgesWithFill(waiting []waitingPR, fill roundcfg.TrainFill, now time.Time) []trainNudge {
 	branches := map[string]string{}
+	moved := map[string]bool{}
 	for _, w := range waiting {
 		if n, ok := worker.PRRefNumber(w.PR); ok {
 			branches[fmt.Sprint(n)] = w.Branch
+			moved[fmt.Sprint(n)] = w.BaseMoved && !w.Immediate
 		}
 	}
 	var out []trainNudge
 	for _, g := range fill.Group(fillPRs(waiting)) {
 		// A bypass PR goes to an individual gate, as the tick sends it.
 		for _, id := range g.Bypass {
-			out = append(out, trainNudge{Base: g.Base, PRs: []string{id}, Reason: "review disabled; ready time unavailable, land now", Wait: fill.Wait(time.Time{}, now), ReadyCount: 1, Branches: branches})
+			reason := "review disabled; ready time unavailable, land now"
+			if moved[id] {
+				reason = "base moved on the forge; land now"
+			}
+			out = append(out, trainNudge{Base: g.Base, PRs: []string{id}, Reason: reason, Wait: fill.Wait(time.Time{}, now), ReadyCount: 1, Branches: branches})
 		}
 		cs := g.Fill
 		sort.Slice(cs, func(i, j int) bool {

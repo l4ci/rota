@@ -234,4 +234,7 @@ func TestTrainNudgeBaseMovedGoesAlone(t *testing.T) {
 	if len(ns) != 2 || len(ns[0].PRs) != 1 || ns[0].PRs[0] != "91" || len(ns[1].PRs) != 2 {
 		t.Fatalf("want #91 alone then the train of #1 #2, got %+v", ns)
 	}
+	if !strings.Contains(ns[0].Reason, "base moved") || strings.Contains(ns[0].Reason, "review disabled") {
+		t.Errorf("a moved-base PR names the moved base, got %q", ns[0].Reason)
+	}
 }
