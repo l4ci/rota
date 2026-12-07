@@ -722,7 +722,8 @@ does not model is refused. `@` counts as `HEAD` in push refspecs.
 
 ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
 not decoded: the guard refuses the line even without a literal program name, because the escapes
-could hide one. The refusal names ANSI-C quoting and asks for the plain command. Locale-quoted
+could hide one. This also applies when another parse error occurs before the escaped word;
+the refusal reports the first unreadable construct and asks for the plain command. Locale-quoted
 words (`$"..."`) use double-quote rules without the dollar, so `$"git"` reaches the git checks.
 
 Install it in `project` or `user` scope (`rota hook install --scope project`): a worker's worktree does
