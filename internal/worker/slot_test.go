@@ -73,8 +73,8 @@ func TestSlotMarkStateRejectsUnknown(t *testing.T) {
 	}
 }
 
-// Binds every Binding field (by reflection, so a field added later is covered),
-// unbinds, and finds the slot as a freed one: no binding field is left.
+// TestSlotUnbindClearsEveryBindingField fills every Binding field, so a field
+// added later is covered, unbinds, and expects a freed slot with none left.
 func TestSlotUnbindClearsEveryBindingField(t *testing.T) {
 	var b Binding
 	v := reflect.ValueOf(&b).Elem()
