@@ -70,8 +70,19 @@ func validateType(key string, value any) error {
 	return fmt.Errorf("%w for %s: expected %s%s", ErrBadValue, key, k.Type, hint)
 }
 
+// validateStored holds a stored value to what `config set` would accept: the
+// JSON shape for every key, plus the value rules of orchestrator.escalateIssue
+// and of enums whose reader is strict (autonomy.level has its own Retired
+// message), so check and set agree both ways.
+func validateStored(k Key, value any) error {
+	if k.Name == EscalateIssueKey || (k.Type == TypeEnum && k.Name != ReviewKey && k.Name != AutonomyLevelKey && !openEnumKeys[k.Name]) {
+		return validateValue(k.Name, value)
+	}
+	return validateType(k.Name, value)
+}
+
 // TypeProblems reports non-null values with a different JSON shape from their
-// schema key, including values hidden by a higher layer. Null means unset.
+// schema key, or that set would refuse for the keys validateStored names, including values hidden by a higher layer. Null means unset.
 // It only diagnoses stored values; it never rewrites them.
 func TypeProblems(env cfgdir.Env, root string) []string {
 	out := []string{}
@@ -85,7 +96,7 @@ func TypeProblems(env cfgdir.Env, root string) []string {
 	} {
 		for _, k := range Keys {
 			if value, present := walk(layer.doc, k.Name); present {
-				if err := validateType(k.Name, value); err != nil {
+				if err := validateStored(k, value); err != nil {
 					out = append(out, fmt.Sprintf("%s: %v", layer.name, err))
 				}
 			}
