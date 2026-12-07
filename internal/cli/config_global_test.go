@@ -196,6 +196,25 @@ func TestConfigCheckNamesACorruptGlobal(t *testing.T) {
 	}
 }
 
+// init fills the same config fill does, so it names a corrupt global too
+// instead of staying quiet while it fills nothing (#5044).
+func TestInitNamesACorruptGlobal(t *testing.T) {
+	gdir := isolateGlobal(t)
+	writeFile(t, config.GlobalPath(gdir), `{"docs":{"path":"manual"}}`)
+	dir := t.TempDir()
+	if code, _, e := initRun(t, dir, "init"); code != 0 {
+		t.Fatalf("init: %d %s", code, e)
+	}
+	writeFile(t, config.GlobalPath(gdir), `{not json`)
+	code, out, ferr := runMainWith(testDeps(), "-C", dir, "init", "--no-blocks")
+	if code != 0 {
+		t.Fatalf("init: %d %s", code, ferr)
+	}
+	if !strings.Contains(ferr, "GLOBAL CORRUPT") && !strings.Contains(out, "GLOBAL CORRUPT") {
+		t.Errorf("init must name the corrupt global:\nout %q\nerr %q", out, ferr)
+	}
+}
+
 func TestConfigGlobalVerbsWorkOutsideAProject(t *testing.T) {
 	gdir := isolateGlobal(t)
 	bare := t.TempDir() // no .rota/ here or above

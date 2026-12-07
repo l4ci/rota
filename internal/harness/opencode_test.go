@@ -94,7 +94,6 @@ func TestOpenCodeKinds(t *testing.T) {
 
 // opencodeProbe answers the opencode and herdr calls a preflight makes.
 type opencodeProbe struct {
-	missing  map[string]bool
 	help     string
 	models   string
 	modelsRC int
@@ -105,7 +104,7 @@ type opencodeProbe struct {
 
 func (o *opencodeProbe) probe() Probe {
 	return Probe{
-		Look: func(n string) (string, bool) { return "/bin/" + n, !o.missing[n] },
+		Look: func(n string) (string, bool) { return "/bin/" + n, true },
 		Run: func(_ context.Context, bin string, args, env []string) (Result, error) {
 			call := strings.TrimPrefix(bin, "/bin/") + " " + strings.Join(args, " ")
 			o.calls = append(o.calls, call+" | "+strings.Join(env, " "))
@@ -132,6 +131,7 @@ const opencodeHelp = "  -m, --model   model to use\n      --prompt  prompt to us
 func opencodePreflight(t *testing.T, o *opencodeProbe, po PreflightOpts) (Setup, error) {
 	t.Helper()
 	cd := t.TempDir()
+	po.Host.OpenCodeHost = true // These probes exercise a supported host.
 	po.Slot, po.CommonDir = "ben", func() (string, error) { return cd, nil }
 	return (opencode{}).Preflight(context.Background(), o.probe(), po)
 }
@@ -155,10 +155,6 @@ func TestOpenCodePreflight(t *testing.T) {
 	const wantFlags = "opencode --help does not list --new-flag, --other-flag, which the launch line uses; update opencode or change round.commands.opencode"
 	if r := refusal(err); r == nil || r.Class != Refused || r.BlockedBy != BlockOpencodeFlags || r.Msg != wantFlags || r.Hint != "" {
 		t.Errorf("a launch flag --help does not list is refused as %q: %v", BlockOpencodeFlags, err)
-	}
-	_, err = opencodePreflight(t, &opencodeProbe{missing: map[string]bool{"opencode": true}}, PreflightOpts{Launch: "opencode"})
-	if r := refusal(err); r == nil || r.Class != Refused || r.BlockedBy != BlockOpencodeBinary {
-		t.Errorf("a missing binary is refused as %q: %v", BlockOpencodeBinary, err)
 	}
 }
 

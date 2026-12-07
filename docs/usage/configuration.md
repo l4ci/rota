@@ -120,7 +120,7 @@ Affects rounds only. `/rota-work` always runs in-process `Agent` workers that wr
 | `"tmux"` | One tmux window per worker. Needs a `tmux` binary and a working `claude` on `PATH`. |
 | `"herdr"` | One herdr tab per worker in the orchestrator's workspace; herdr reports each worker's state, notifies when one needs you, and rota titles each tab `<slot> · <task> · <state>`. The orchestrator must run inside a herdr pane. |
 | `"herdr-core"` | Independent Codex or Claude terminals in the launching Herdr App space, using its inherited Core socket. From a herdr mobile terminal, which has no space, workers join the one space that the project's live app terminals share; with none or several, assign refuses. No legacy `herdr` CLI/server is needed. See [Herdr App](parallel-rounds.md#herdr-app-and-core). |
-| `"orca"` | One terminal per worker in its existing worktree. Explicit opt-in; needs `orca` on PATH and the Orca app running. Claude and Codex use their configured launch commands. |
+| `"orca"` | One terminal per worker in its existing worktree. Explicit opt-in; needs `orca` on PATH and the Orca app running. Claude and Codex use their configured launch commands. OpenCode requires herdr or tmux; Orca refuses it at preflight (exit 5), keeping the slot's existing session. |
 
 ```bash
 rota config set round.dispatch tmux

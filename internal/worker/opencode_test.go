@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -63,34 +64,41 @@ func opencodeProject(t *testing.T, cfg string) string {
 // carries the plugin as inline config, the key sits in the slot's state dir
 // and the brief is signed with it.
 func TestDispatchOpenCodeGuardsTheSession(t *testing.T) {
-	dir := opencodeProject(t, `{"round":{"dispatch":"herdr","accounts":[{"kind":"opencode","name":"a","dir":"/cfg/a"}]}}`)
-	rig := &opencodeRig{}
-	f := herdrFake()
-	res, err := rig.env(f).Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "go\n"), Task: "T1", Kind: "opencode", Model: "p/m"})
-	if err != nil || res.Kind != harness.OpenCode {
-		t.Fatalf("%+v %v", res, err)
-	}
-	slotDir := filepath.Join(dir, ".git", "rota", "opencode", "w1")
-	kind, env, args, lerr := host.LaunchArgs(f.spawnOpts.Launch)
-	if lerr != nil || kind != harness.OpenCode || !slices.Equal(args, []string{"--model", "p/m"}) {
-		t.Fatalf("launch = %q: %q %q %v", f.spawnOpts.Launch, kind, args, lerr)
-	}
-	if len(env) != 1 || env[0] != `OPENCODE_CONFIG_CONTENT={"plugin":["file://`+filepath.Join(slotDir, harness.GuardFile)+`"]}` {
-		t.Errorf("the guard rides on the launch line: %q", env)
-	}
-	if !slices.Contains(f.spawnOpts.Env, "OPENCODE_CONFIG_DIR=/cfg/a") || accountEnv(f.spawnOpts) != "OPENCODE_CONFIG_DIR=/cfg/a" {
-		t.Errorf("the account reaches the pane as its config dir: %v", f.spawnOpts.Env)
-	}
-	if got := LoadRegistryTolerant(dir).Slot("w1").AccountFor(""); got != "a" {
-		t.Errorf("account recorded = %q", got)
-	}
-	key, err := harness.LoadPromptKey(filepath.Join(slotDir, harness.PromptKeyFile))
-	if err != nil {
-		t.Fatalf("prompt key: %v", err)
-	}
-	i := strings.LastIndex(f.sent, "\n--- ROTA-SIG ")
-	if !strings.HasPrefix(f.sent, "<rota-relay round=\"1\" from=\"orchestrator\">\n") || i < 0 || f.sent != harness.ResolvePrompt(harness.OpenCode).Sign(key, f.sent[:i]) {
-		t.Errorf("the brief is signed with the slot's key: %q", f.sent)
+	for _, kind := range []host.Kind{host.Herdr, host.Tmux} {
+		t.Run(string(kind), func(t *testing.T) {
+			dir := opencodeProject(t, `{"round":{"dispatch":"`+string(kind)+`","accounts":[{"kind":"opencode","name":"a","dir":"/cfg/a"}]}}`)
+			rig := &opencodeRig{}
+			f := tmuxFake()
+			if kind == host.Herdr {
+				f = herdrFake()
+			}
+			res, err := rig.env(f).Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "go\n"), Task: "T1", Kind: "opencode", Model: "p/m"})
+			if err != nil || res.Kind != harness.OpenCode {
+				t.Fatalf("%+v %v", res, err)
+			}
+			slotDir := filepath.Join(dir, ".git", "rota", "opencode", "w1")
+			kind, env, args, lerr := host.LaunchArgs(f.spawnOpts.Launch)
+			if lerr != nil || kind != harness.OpenCode || !slices.Equal(args, []string{"--model", "p/m"}) {
+				t.Fatalf("launch = %q: %q %q %v", f.spawnOpts.Launch, kind, args, lerr)
+			}
+			if len(env) != 1 || env[0] != `OPENCODE_CONFIG_CONTENT={"plugin":["file://`+filepath.Join(slotDir, harness.GuardFile)+`"]}` {
+				t.Errorf("the guard rides on the launch line: %q", env)
+			}
+			if !slices.Contains(f.spawnOpts.Env, "OPENCODE_CONFIG_DIR=/cfg/a") || accountEnv(f.spawnOpts) != "OPENCODE_CONFIG_DIR=/cfg/a" {
+				t.Errorf("the account reaches the pane as its config dir: %v", f.spawnOpts.Env)
+			}
+			if got := LoadRegistryTolerant(dir).Slot("w1").AccountFor(""); got != "a" {
+				t.Errorf("account recorded = %q", got)
+			}
+			key, err := harness.LoadPromptKey(filepath.Join(slotDir, harness.PromptKeyFile))
+			if err != nil {
+				t.Fatalf("prompt key: %v", err)
+			}
+			i := strings.LastIndex(f.sent, "\n--- ROTA-SIG ")
+			if !strings.HasPrefix(f.sent, "<rota-relay round=\"1\" from=\"orchestrator\">\n") || i < 0 || f.sent != harness.ResolvePrompt(harness.OpenCode).Sign(key, f.sent[:i]) {
+				t.Errorf("the brief is signed with the slot's key: %q", f.sent)
+			}
+		})
 	}
 }
 
@@ -121,5 +129,54 @@ func TestDispatchOpenCodeRefusals(t *testing.T) {
 		if len(f.calls) != 0 {
 			t.Errorf("%s: the host was touched: %v", name, f.calls)
 		}
+	}
+}
+
+func TestDispatchOpenCodeUnsupportedHosts(t *testing.T) {
+	const coreMessage = "opencode workers on herdr-core have no verified native status/composer support; use Codex or Claude on herdr-core or select a supported legacy host"
+	for name, tc := range map[string]struct {
+		kind    host.Kind
+		missing bool
+		message string
+		exit    int
+	}{
+		"orca":                {host.Orca, false, "opencode workers need round.dispatch=herdr or tmux", exitcode.ExitUnavailable},
+		"orca missing binary": {host.Orca, true, "opencode is not installed or not on PATH", exitcode.ExitRefused},
+		"core missing binary": {host.HerdrCore, true, coreMessage, exitcode.ExitUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := opencodeProject(t, `{"round":{"dispatch":"`+string(tc.kind)+`"}}`)
+			if _, err := UpdateSlot(dir, "w1", func(s *Slot) { s.SetHandle("existing-session") }); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(RegistryPath(dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := &fakeHost{name: tc.kind}
+			rig := &opencodeRig{missing: map[string]bool{"opencode": tc.missing}}
+			e := rig.env(f)
+			if tc.kind == host.HerdrCore {
+				e.LookPath = func(binary string) (string, error) {
+					t.Errorf("Core must refuse before probing %s", binary)
+					return "", errors.New("not found")
+				}
+			}
+			_, err = e.Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "go\n"), Task: "T1", Kind: "opencode", Model: "p/m"})
+			var xe *exitcode.Error
+			if !errors.As(err, &xe) || xe.Exit != tc.exit || xe.Error() != tc.message {
+				t.Errorf("unsupported host: %v, want exit %d: %s", err, tc.exit, tc.message)
+			}
+			if len(f.calls) != 0 {
+				t.Errorf("existing session was touched: %v", f.calls)
+			}
+			after, err := os.ReadFile(RegistryPath(dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(before) {
+				t.Errorf("refused dispatch changed the registry: %s", after)
+			}
+		})
 	}
 }
