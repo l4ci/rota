@@ -536,49 +536,78 @@ func configFill(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return roundMigrationFail(err)
 		}
-		removed, am, corrupt, filled, sm, rm := rec.Removed, rec.Autonomy, rec.GlobalCorrupt, rec.Filled, rec.Source, rec.Round
+		filled := rec.Filled
 		const upToDate = "config up to date; nothing to fill"
 		text := upToDate
 		if len(filled) > 0 {
 			text = "filled: " + strings.Join(filled, ", ")
-		} else if corrupt != nil {
-			text = "nothing filled. " + globalCorruptLine(corrupt)
+		} else if rec.GlobalCorrupt != nil {
+			text = "nothing filled. " + globalCorruptLine(rec.GlobalCorrupt)
 		}
-		add := func(line string) {
+		rep := reportReconciliation(rec)
+		data := jsonx.Obj("filled", jsonx.Strings(filled), "removed", jsonx.Strings(rec.Removed), "changed", len(filled) > 0 || rep.changed)
+		rep.addData(data)
+		for _, line := range rep.lines {
 			if text == upToDate {
 				text = line
 			} else {
 				text += "\n" + line
 			}
 		}
-		if len(removed) > 0 {
-			add("removed: " + strings.Join(removed, ", "))
-		}
-		rewrote := rec.Rewrote()
-		data := jsonx.Obj("filled", jsonx.Strings(filled), "removed", jsonx.Strings(removed), "changed", len(filled) > 0 || len(removed) > 0 || sm.Changed || rm.Changed() || rewrote)
-		data.Set("autonomy", jsonx.Obj("rewrote", rewrote, "autopilotWasOn", am.AutopilotWasOn))
-		for _, line := range autonomyLines(am) {
-			add(line)
-		}
-		if rm.Changed() {
-			data.Set("renamed", jsonx.Obj("config", renameList(rm.Config), "local", renameList(rm.Local)))
-			var moved []string
-			for _, r := range append(append([]config.Rename{}, rm.Config...), rm.Local...) {
-				moved = append(moved, r.Old+" -> "+r.New)
-			}
-			add("renamed: " + strings.Join(moved, ", "))
-		}
-		if sm.Changed {
-			data.Set("migrated", jsonx.Obj("source", sm.Source, "forge", sm.Forge, "removed", jsonx.Strings(sm.Removed)))
-			line := "migrated: " + strings.Join(sm.Removed, ", ") + " -> issues.source " + sm.Source
-			if sm.Forge != "" {
-				line += ", forge.provider " + sm.Forge
-			}
-			add(line)
-		} else if sm.Unresolved {
-			c.Warn("backlog.backend is issues and issues.provider is auto, but the origin remote names neither github nor gitlab: set issues.source by hand")
+		for _, w := range rep.warnings {
+			c.Warn("%s", w)
 		}
 		return Result{Data: data, Text: text}, nil
+	}
+}
+
+// reconcileReport is how one reconciliation reads to a caller: the lines and
+// warnings that name what it removed, renamed, migrated or rewrote, and
+// whether any of that counts as a change. `config fill` and `rota init` both
+// render it, so a rewrite is never silent in one and reported in the other.
+type reconcileReport struct {
+	rec      config.Reconciliation
+	lines    []string
+	warnings []string
+	changed  bool
+}
+
+func reportReconciliation(rec config.Reconciliation) reconcileReport {
+	r := reconcileReport{rec: rec}
+	sm, rm := rec.Source, rec.Round
+	if len(rec.Removed) > 0 {
+		r.lines = append(r.lines, "removed: "+strings.Join(rec.Removed, ", "))
+	}
+	r.lines = append(r.lines, autonomyLines(rec.Autonomy)...)
+	if rm.Changed() {
+		var moved []string
+		for _, rn := range append(append([]config.Rename{}, rm.Config...), rm.Local...) {
+			moved = append(moved, rn.Old+" -> "+rn.New)
+		}
+		r.lines = append(r.lines, "renamed: "+strings.Join(moved, ", "))
+	}
+	if sm.Changed {
+		line := "migrated: " + strings.Join(sm.Removed, ", ") + " -> issues.source " + sm.Source
+		if sm.Forge != "" {
+			line += ", forge.provider " + sm.Forge
+		}
+		r.lines = append(r.lines, line)
+	} else if sm.Unresolved {
+		r.warnings = append(r.warnings, "backlog.backend is issues and issues.provider is auto, but the origin remote names neither github nor gitlab: set issues.source by hand")
+	}
+	r.changed = len(rec.Removed) > 0 || sm.Changed || rm.Changed() || rec.Rewrote()
+	return r
+}
+
+// addData sets the fields `config fill` and `rota init` share beside their own.
+func (r reconcileReport) addData(data *jsonx.Object) {
+	rec := r.rec
+	data.Set("autonomy", jsonx.Obj("rewrote", rec.Rewrote(), "autopilotWasOn", rec.Autonomy.AutopilotWasOn))
+	if rec.Round.Changed() {
+		data.Set("renamed", jsonx.Obj("config", renameList(rec.Round.Config), "local", renameList(rec.Round.Local)))
+	}
+	if rec.Source.Changed {
+		data.Set("migrated", jsonx.Obj("source", rec.Source.Source, "forge", rec.Source.Forge, "removed", jsonx.Strings(rec.Source.Removed)))
 	}
 }
 
