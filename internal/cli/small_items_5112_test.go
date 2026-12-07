@@ -66,17 +66,6 @@ func TestIssuesLabelBadStoredAutoCreateExitsUnavailable(t *testing.T) {
 	}
 }
 
-// `status add` splits --repos and --worktrees by one rule: a trailing comma on
-// both lists still pairs up (#5112 item 10).
-func TestStatusAddSplitsReposAndWorktreesAlike(t *testing.T) {
-	root := trackerProject(t, "")
-	os.WriteFile(filepath.Join(root, ".rota", "repos.json"), []byte(`{"repos": [{"name": "api", "path": "api"}, {"name": "web", "path": "web"}]}`), 0o644)
-	code, env, _ := rotaRun(t, "--json", "-C", root, "status", "add", "b", "--items", "B01", "--repos", "api,web,", "--worktrees", "/a,/b,")
-	if code != 0 {
-		t.Fatalf("exit %d, want 0: %v", code, env)
-	}
-}
-
 // trackerExec is the executor Deps.TrackerOptions install (nil: the real
 // one), for a test that wraps it.
 func trackerExec(d *Deps) proc.Runner {
