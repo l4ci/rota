@@ -59,6 +59,11 @@ func TestScannerWord(t *testing.T) {
 	}{
 		{`a'b c'"d\"e"f g`, `ab cd"ef`, " g", nil},
 		{`x\;y;z`, `x;y`, ";z", nil},
+		{`'a\b' tail`, `a\b`, " tail", nil},
+		{`$'A' tail`, `A`, " tail", nil},
+		{`$'' tail`, ``, " tail", nil},
+		{`pre$' a ; $x $(cmd)'post tail`, `pre a ; $x $(cmd)post`, " tail", nil},
+		{`${v#';'} tail`, `${v#';'}`, " tail", nil},
 		{`"$(echo "$(inner)")" tail`, ``, " tail", []string{`echo "$(inner)"`}},
 		{"`cmd`;", ``, ";", []string{"cmd"}},
 		{`$((1+2)) z`, ``, " z", nil},
@@ -68,7 +73,7 @@ func TestScannerWord(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", tc.in, err)
 		}
-		if tc.word != "" && got != tc.word {
+		if got != tc.word {
 			t.Errorf("%q: word %q, want %q", tc.in, got, tc.word)
 		}
 		if sc.S[sc.I:] != tc.rest {
@@ -78,9 +83,14 @@ func TestScannerWord(t *testing.T) {
 			t.Errorf("%q: nested %q, want %q", tc.in, sc.Nested, tc.nested)
 		}
 	}
-	for _, bad := range []string{`'open`, `"open`, "`open", `$(open`} {
+	for _, bad := range []string{`'open`, `"open`, "`open", `$(open`, `$'open`, `$'`} {
 		if _, err := (&Scanner{S: bad}).Word(isBreak); err != ErrUnbalanced {
 			t.Errorf("%q: err %v", bad, err)
+		}
+	}
+	for _, ambiguous := range []string{`$'\''`, `$'\\'`, `$'a\nb'`} {
+		if _, err := (&Scanner{S: ambiguous}).Word(isBreak); err != ErrAmbiguous {
+			t.Errorf("%q: err %v, want ErrAmbiguous", ambiguous, err)
 		}
 	}
 }

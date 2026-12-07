@@ -115,6 +115,8 @@ func TestGuardDenies(t *testing.T) {
 		"gh api -XPUT repos/o/r/pulls/1/merge",
 		"gh api -X PUT /repos/o/r/pulls/1/merge/",
 		"git push --force origin main",
+		`echo $'\'' ; git push --force origin main ; echo \'`,
+		`$'git' $'push' origin $'main'`,
 		"git push -f origin main",
 		"git push origin +main",
 		"git push --force-with-lease origin main",
