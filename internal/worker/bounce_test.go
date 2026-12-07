@@ -236,24 +236,133 @@ func TestPostReviewBounce(t *testing.T) {
 	}
 }
 
-// One bounce is one bounce across machines: the merge gate records a
-// 7-character head, the relay a full one.
-func TestBounceStoreShortAndFullHeadCountOnce(t *testing.T) {
-	root := bounceRoot(t, `{"issues":{"source":"github"},"round":{"support":"mac"}}`)
-	fc := &fakeComments{by: map[tracker.IssueKey][]tracker.Comment{}}
-	st := storeOver(t, root, fc)
-	full := "abc1234def5678abc1234def5678abc1234def56"
-	if r, err := st.Record(nil, "12", "", "abc1234", 3); err != nil || r.N != 1 || !r.Counted {
-		t.Fatalf("gate bounce: %+v %v", r, err)
+// The store selection must not change which review heads consume the cap.
+func TestBounceStoreHeadSequences(t *testing.T) {
+	const full = "abc1234def5678abc1234def5678abc1234def56"
+	for _, tc := range []struct {
+		name   string
+		heads  []string
+		counts []int
+		limit  int
+	}{
+		{"short then full", []string{"abc1234", full}, []int{1, 1}, 0},
+		{"full then short", []string{full, "abc1234"}, []int{1, 1}, 0},
+		{"A B A", []string{full, "def5678", "abc1234"}, []int{1, 2, 2}, 0},
+		{"case insensitive", []string{full, "ABC1234"}, []int{1, 1}, 0},
+		{"short prefix differs", []string{full, "abc123"}, []int{1, 2}, 0},
+		{"exact repeat", []string{"aaa", "aaa", "bbb"}, []int{1, 1, 2}, 0},
+		{"unknown always counts", []string{"", "", full, "", "abc1234"}, []int{1, 2, 3, 4, 4}, 0},
+		{"cap before dedupe", []string{full, "abc1234", ""}, []int{1, 1, 1}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, support := range []bool{false, true} {
+				name, cfg := "registry", `{"issues":{"source":"github"}}`
+				if support {
+					name, cfg = "issue", `{"issues":{"source":"github"},"round":{"support":"mac"}}`
+				}
+				t.Run(name, func(t *testing.T) {
+					root := bounceRoot(t, cfg)
+					fc := &fakeComments{by: map[tracker.IssueKey][]tracker.Comment{}}
+					previous := 0
+					for i, head := range tc.heads {
+						// Reopen on every call to check persisted history too.
+						st := storeOver(t, root, fc)
+						r, err := st.Record(nil, "12", "", head, tc.limit)
+						capped := tc.limit > 0 && previous >= tc.limit
+						if err != nil || r.N != tc.counts[i] || r.Counted != (tc.counts[i] > previous) || r.Capped != capped {
+							t.Errorf("step %d head %q: %+v, %v; want count %d", i, head, r, err, tc.counts[i])
+						}
+						if n, _, err := st.Count("12"); err != nil || n != tc.counts[i] {
+							t.Errorf("step %d persisted count %d, %v; want %d", i, n, err, tc.counts[i])
+						}
+						previous = r.N
+					}
+					t.Logf("final count: %d", previous)
+				})
+			}
+		})
 	}
-	if r, err := st.Record(nil, "12", "", full, 3); err != nil || r.N != 1 || r.Counted {
-		t.Errorf("the relay's full head counted again: %+v %v", r, err)
+}
+
+func TestBounceStoreClearAndUndoHistory(t *testing.T) {
+	for _, cfg := range []string{`{"issues":{"source":"github"}}`, `{"issues":{"source":"github"},"round":{"support":"mac"}}`} {
+		t.Run(cfg, func(t *testing.T) {
+			root := bounceRoot(t, cfg)
+			fc := &fakeComments{by: map[tracker.IssueKey][]tracker.Comment{}}
+			st := storeOver(t, root, fc)
+			record := func(head string, want int, counted bool) BounceRecord {
+				t.Helper()
+				r, err := st.Record(nil, "12", "", head, 0)
+				if err != nil || r.N != want || r.Counted != counted {
+					t.Fatalf("record %q: %+v, %v; want %d counted=%v", head, r, err, want, counted)
+				}
+				return r
+			}
+			check := func(want int, head string) {
+				t.Helper()
+				if n, got, err := st.Count("12"); err != nil || n != want || got != head {
+					t.Fatalf("count %d at %q, %v; want %d at %q", n, got, err, want, head)
+				}
+			}
+			undo := func(r BounceRecord) {
+				t.Helper()
+				if err := r.Undo(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			record("abc1234", 1, true)
+			b := record("def5678", 2, true)
+			undo(b)
+			check(1, "abc1234")
+			b = record("def5678", 2, true)
+			record("fed4321", 3, true)
+			undo(b) // A newer writer's count and head survive.
+			check(2, "fed4321")
+			record("def5678", 3, true) // The undone head is no longer deduped.
+			undo(record("DEF5678abcdef", 3, false))
+			check(3, "def5678")
+			undo(record("", 4, true))
+			check(3, "def5678")
+			if n, _, err := st.Count("13"); err != nil || n != 0 {
+				t.Fatalf("other issue count %d, %v", n, err)
+			}
+			if err := st.Clear("12"); err != nil {
+				t.Fatal(err)
+			}
+			check(0, "")
+			record("abc1234", 1, true)
+			record("def5678", 2, true)
+		})
 	}
-	if n := len(fc.by["12"]); n != 1 {
-		t.Errorf("%d comments on the issue", n)
+}
+
+// A registry written before history was introduced still knows its last head.
+func TestBounceRegistryLegacyHistory(t *testing.T) {
+	st, root := registryStore(t)
+	if err := os.WriteFile(RegistryPath(root), []byte(`{"bounces":{"12":1},"bounceHeads":{"12":"abc1234"}}`), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if r, _ := st.Record(nil, "12", "", "abc1235", 3); r.N != 2 || !r.Counted {
-		t.Errorf("a different head counts: %+v", r)
+	for _, head := range []string{"ABC1234abcdef", "def5678", "abc1234"} {
+		if _, err := st.Record(nil, "12", "", head, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, head, err := st.Count("12"); err != nil || n != 2 || head != "def5678" {
+		t.Fatalf("legacy count %d at %q, %v", n, head, err)
+	}
+	prev := LoadRegistryTolerant(root)
+	if _, err := st.Record(nil, "12", "", "fed4321abcdef", 0); err != nil {
+		t.Fatal(err)
+	}
+	// A caller may have stored the same head in its short spelling.
+	if err := Update(root, func(d *Doc) { bounceHeadsOf(d.doc).Set("12", "FED4321") }); err != nil {
+		t.Fatal(err)
+	}
+	if err := UnrecordBounce(root, "12", "fed4321abcdef", prev); err != nil {
+		t.Fatal(err)
+	}
+	if n, head, err := st.Count("12"); err != nil || n != 2 || head != "def5678" {
+		t.Fatalf("undo count %d at %q, %v", n, head, err)
 	}
 }
 

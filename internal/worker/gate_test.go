@@ -712,25 +712,6 @@ func sharedFile(t *testing.T, w *world) {
 	gittest.Run(t, w.worker, "push", "-q", "origin", "main")
 }
 
-func TestBounceCount(t *testing.T) {
-	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".rota"), 0o755)
-	for want := 1; want <= 3; want++ {
-		if n, err := recordBounceVia(Env{Config: diskConfig}, root, "31", "", ""); err != nil || n != want {
-			t.Fatalf("bounce %d: got %d, %v", want, n, err)
-		}
-	}
-	if n, _ := recordBounceVia(Env{Config: diskConfig}, root, "32", "", ""); n != 1 {
-		t.Errorf("counts are per item, got %d for another", n)
-	}
-	if err := ClearBounces(root, "31"); err != nil {
-		t.Fatal(err)
-	}
-	if n, _ := recordBounceVia(Env{Config: diskConfig}, root, "31", "", ""); n != 1 {
-		t.Errorf("cleared count restarts, got %d", n)
-	}
-}
-
 // The cap and the increment share one lock: concurrent bounces never take the
 // count past max, and exactly max of them count.
 func TestRecordBounceCappedConcurrentNeverExceedsMax(t *testing.T) {
@@ -766,19 +747,6 @@ func TestRecordBounceCappedConcurrentNeverExceedsMax(t *testing.T) {
 	}
 	if n, _, c, _ := recordBounceCappedVia(Env{Config: diskConfig}, nil, root, "31", "", "late", 0); c || n != max+1 {
 		t.Errorf("cap 0 is off: n=%d capped=%v", n, c)
-	}
-}
-
-func TestBounceSameHeadCountsOnce(t *testing.T) {
-	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".rota"), 0o755)
-	for i := 0; i < 3; i++ {
-		if n, _ := recordBounceVia(Env{Config: diskConfig}, root, "31", "", "aaa"); n != 1 {
-			t.Fatalf("same head re-gated: got %d, want 1", n)
-		}
-	}
-	if n, _ := recordBounceVia(Env{Config: diskConfig}, root, "31", "", "bbb"); n != 2 {
-		t.Errorf("new head counts, got %d", n)
 	}
 }
 

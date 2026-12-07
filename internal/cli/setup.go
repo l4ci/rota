@@ -562,13 +562,12 @@ func loadGlobalValues(env cfgdir.Env) (vals map[string]any, ok bool) {
 // globalCandidates are the answers worth saving globally: all of them when the
 // global config holds nothing yet, else those whose value differs from (or is
 // missing in) it. An unset optional answer has nothing to save. Project-owned
-// keys are not questions and config.MergeGlobal drops them regardless.
+// keys are not questions; the global eligibility rule also excludes local-only keys.
 func globalCandidates(answers map[string]string, global map[string]any) []config.Prompt {
 	var out []config.Prompt
 	for _, p := range config.Prompts {
 		v, ok := answers[p.Key]
-		// The role belongs to one machine and one project, never the global config.
-		if !ok || p.Free || (p.Optional && v == "") || p.Key == config.RoundRoleKey {
+		if !ok || p.Free || (p.Optional && v == "") || config.GlobalKeyError(p.Key) != nil {
 			continue
 		}
 		if g, has := global[p.Key]; len(global) > 0 && has && sameAnswer(g, v) {

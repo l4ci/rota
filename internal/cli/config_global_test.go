@@ -42,6 +42,10 @@ func TestConfigSaveGlobalThenInitInherits(t *testing.T) {
 			t.Fatalf("set: %d %s", code, e)
 		}
 	}
+	// Reproduce a misplaced tracked role: config remains available to repair it.
+	if _, err := config.Set(src, config.RoundRoleKey, "support"); err != nil {
+		t.Fatal(err)
+	}
 	// config.local.json must not leak into the global file.
 	writeFile(t, filepath.Join(src, ".rota", "config.local.json"), `{"work":{"mergeStrategy":"pr"}}`)
 	if code, _, e := initRun(t, src, "config", "save-global"); code != 0 {
@@ -55,7 +59,7 @@ func TestConfigSaveGlobalThenInitInherits(t *testing.T) {
 	if !strings.Contains(g, `"worktree"`) || strings.Contains(g, `"pr"`) {
 		t.Errorf("global file wrong:\n%s", g)
 	}
-	for _, bad := range []string{"trunk", "baseBranch", "rota"} {
+	for _, bad := range []string{"trunk", "baseBranch", "rota", `"role"`} {
 		if strings.Contains(g, bad) {
 			t.Errorf("global file holds project-owned %q:\n%s", bad, g)
 		}

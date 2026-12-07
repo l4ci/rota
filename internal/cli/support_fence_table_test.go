@@ -7,16 +7,6 @@ import (
 	"github.com/l4ci/rota/internal/roundcfg"
 )
 
-// treeLeaves is every verb path in the command tree, without the leading
-// "rota ".
-func treeLeaves() map[string]bool {
-	out := map[string]bool{}
-	for _, v := range VerbPaths(Tree()) {
-		out["rota "+v] = true
-	}
-	return out
-}
-
 func TestSupportFencedVerbsRefuseOnSupport(t *testing.T) {
 	root := supportProject(t)
 	tree := Tree()
@@ -42,8 +32,7 @@ func TestSupportAllowedVerbsPassTheFence(t *testing.T) {
 	root := trackerProject(t, "")
 	writeLocalConfig(t, root, `{"round":{"role":"support"}}`+"\n")
 	// A sample: many allowed verbs launch agents, sleep or install into the
-	// harness. TestFenceDeclsAreDisjoint keeps each verb in one fence class, so
-	// no allowed verb reaches the pre-verb fence.
+	// harness. Each verb declares its own fence class on its Command.
 	for _, path := range []string{"rota knowledge query", "rota knowledge topics", "rota config show", "rota round status", "rota ship strategy", "rota release version"} {
 		t.Run(path, func(t *testing.T) {
 			_, env, _ := rotaRun(t, append([]string{"--json", "-C", root}, strings.Fields(path)[1:]...)...)

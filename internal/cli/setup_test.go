@@ -285,10 +285,13 @@ func TestSetupOffersSaveGlobalOnFirstUse(t *testing.T) {
 	if !strings.Contains(g, `"worktree"`) || !strings.Contains(g, `"issues"`) {
 		t.Errorf("global config lacks the answers:\n%s", g)
 	}
-	for _, bad := range []string{"baseBranch", "umbrella", "rotaVersion", "version"} {
+	for _, bad := range []string{"baseBranch", "umbrella", "rotaVersion", "version", `"role"`} {
 		if strings.Contains(g, bad) {
 			t.Errorf("global holds project-owned %q:\n%s", bad, g)
 		}
+	}
+	if strings.Contains(errOut, "round.role =") {
+		t.Errorf("global save offer contains role:\n%s", errOut)
 	}
 	proj, _ := os.ReadFile(filepath.Join(dir, ".rota", "config.json"))
 	if !strings.Contains(string(proj), "worktree") {

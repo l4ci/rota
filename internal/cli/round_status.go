@@ -299,7 +299,7 @@ func rowList(rows []round.Row) []any {
 		if address := host.HandleAddress(r.Tab); address != r.Tab {
 			setIf(o, "address", address)
 		}
-		if r.HostState == worker.LivenessUnverifiable { // the reason (#820); other rows' evidence is the UI's
+		if r.HostState == worker.LivenessUnverifiable { // expose the liveness reason; worker text stays under event
 			setIf(o, "evidence", r.Evidence)
 		}
 		setIf(o, "state", r.State)

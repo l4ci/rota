@@ -21,12 +21,18 @@ import (
 // GlobalPath is the global config file under dir, the rota config dir.
 func GlobalPath(dir string) string { return filepath.Join(dir, "config.json") }
 
-// notGlobal is whether key is ProjectOwned in the schema: the version stamp,
-// the base branch and the umbrella switch describe one checkout, so saving or
-// layering them would misconfigure the next project.
-func notGlobal(key string) bool {
-	k, ok := SchemaKey(key)
-	return ok && k.ProjectOwned
+// GlobalKeyError reports why a schema key may not live in the global layer.
+// Project-owned keys describe one checkout; round.role belongs to one machine
+// in one project. Other machine keys may supply defaults across projects.
+// Unknown keys are left to the caller's schema validation.
+func GlobalKeyError(key string) error {
+	if k, ok := SchemaKey(key); ok && k.ProjectOwned {
+		return fmt.Errorf("%w %q", ErrProjectOwned, key)
+	}
+	if key == RoundRoleKey {
+		return fmt.Errorf("%w %q: the global layer merges into every project, so a support role would fence them all; set it in .rota/config.local.json", ErrLocalOnly, key)
+	}
+	return nil
 }
 
 // SaveGlobal merges the schema keys set in root's .rota/config.json (never
@@ -81,7 +87,7 @@ func (e globalCorrupt) Is(target error) bool { return target == ErrCorrupt }
 // LoadGlobal is the global config's values by dotted schema key. A missing
 // file is no values and no error; a file that is not a JSON object is an error
 // (ErrCorrupt), for the caller to warn about. Keys outside the schema, the
-// project-owned ones and nulls are dropped.
+// project-owned ones, round.role and nulls are dropped.
 func LoadGlobal(dir string) (map[string]any, error) {
 	raw, err := os.ReadFile(GlobalPath(dir))
 	if errors.Is(err, os.ErrNotExist) {
@@ -96,7 +102,7 @@ func LoadGlobal(dir string) (map[string]any, error) {
 	}
 	vals := map[string]any{}
 	for _, k := range Keys {
-		if v, ok := walk(cfg, k.Name); ok && !notGlobal(k.Name) {
+		if v, ok := walk(cfg, k.Name); ok && GlobalKeyError(k.Name) == nil {
 			vals[k.Name] = v
 		}
 	}
@@ -140,8 +146,9 @@ func updateGlobal(dir string, stamp bool, mutate func(any) (any, error)) error {
 
 // MergeGlobal writes vals (dotted schema key to value) into the global config
 // under dir, keeping every other key already there. A global file that does
-// not parse is an error (fsio.ErrUnreadable) and is left as it is. Project-owned and
-// non-schema keys are skipped. It returns the keys it wrote, in schema order.
+// not parse is an error (fsio.ErrUnreadable) and is left as it is. Project-owned,
+// local-only and non-schema keys are skipped. It returns the keys it wrote, in
+// schema order.
 func MergeGlobal(dir string, vals map[string]any) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -155,7 +162,7 @@ func MergeGlobal(dir string, vals map[string]any) ([]string, error) {
 		}
 		saved = saved[:0]
 		for _, k := range Keys {
-			if v, ok := vals[k.Name]; ok && !notGlobal(k.Name) {
+			if v, ok := vals[k.Name]; ok && GlobalKeyError(k.Name) == nil {
 				cfg = fillKey(cfg, "", strings.Split(k.Name, "."), v)
 				saved = append(saved, k.Name)
 			}
@@ -174,7 +181,7 @@ func globalNotObject(dir string) error {
 	return fmt.Errorf("%w: %s", ErrGlobalNotObject, GlobalPath(dir))
 }
 
-// ErrProjectOwned is SetGlobal's answer for a key a project owns (see notGlobal).
+// ErrProjectOwned is SetGlobal's answer for a key a project owns.
 var ErrProjectOwned = errors.New("project-owned key, not a global one")
 
 // ErrLocalOnly is SetGlobal's answer for a key that belongs in one machine's
@@ -185,7 +192,7 @@ var ErrLocalOnly = errors.New("machine-local key, not a global one")
 // ShowGlobal lists the global config's own values, not the merged runtime
 // ones: every schema key in schema order, or the one key given. A key the
 // global config sets reports source "global" and its value; any other reports
-// its default with source "default". A project-owned key is an unknown key here.
+// its default with source "default". Ineligible global keys are unknown keys here.
 func ShowGlobal(dir, key string, one bool) ([]Entry, error) {
 	vals, err := LoadGlobal(dir)
 	if err != nil {
@@ -193,7 +200,7 @@ func ShowGlobal(dir, key string, one bool) ([]Entry, error) {
 	}
 	var out []Entry
 	for _, k := range Keys {
-		if notGlobal(k.Name) || (one && k.Name != key) {
+		if GlobalKeyError(k.Name) != nil || (one && k.Name != key) {
 			continue
 		}
 		e := Entry{Key: k.Name, Value: Default(k), Source: "default", Schema: &k}
@@ -211,11 +218,8 @@ func ShowGlobal(dir, key string, one bool) ([]Entry, error) {
 // SetGlobal is Set on the global config under dir, with the same validation. A
 // project-owned key and round.role are refused.
 func SetGlobal(dir, key, raw string) (SetResult, error) {
-	if notGlobal(key) {
-		return SetResult{}, fmt.Errorf("%w %q", ErrProjectOwned, key)
-	}
-	if key == RoundRoleKey {
-		return SetResult{}, fmt.Errorf("%w %q: the global layer merges into every project, so a support role would fence them all; set it in .rota/config.local.json", ErrLocalOnly, key)
+	if err := GlobalKeyError(key); err != nil {
+		return SetResult{}, err
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return SetResult{}, err

@@ -439,7 +439,9 @@ issue to read and dispute, the item's `## Out of scope` section when it has one,
 If tmux reports a missing socket while replacing a worker, rota refuses to start another
 session. The refusal names `TMUX_TMPDIR` and includes the socket path tmux tried. Check that
 the command uses the same `TMUX_TMPDIR` as the original server; a missing socket alone does
-not prove the old session stopped.
+not prove the old session stopped. While monitoring a worker, socket connection failures
+(including permission errors) likewise read as `unverifiable:pane-unreadable`. They do
+not prove the worker exited.
 
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
@@ -720,6 +722,9 @@ refspec that is not a literal (`git push origin $B`, a substitution, `~`, or a g
 `env -C`, `sudo -D`, `pushd` (including `-n` and stack rotation) and `GIT_DIR=`. A `pushd` option it
 does not model is refused. `@` counts as `HEAD` in push refspecs.
 
+ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
+not decoded: a line mentioning `git`, `gh`, `glab` or `tracker call` is refused and needs the plain command.
+
 Install it in `project` or `user` scope (`rota hook install --scope project`): a worker's worktree does
 not read the untracked `.claude/settings.local.json`. `install` warns when the guard sits only there, and
 `rota doctor` fails its `guard-hook` check.
@@ -922,6 +927,8 @@ A worker that printed `ROTA-DONE` keeps its PR open for review. When a reviewer 
 
 - `round.reviewLoop: manual` (the default): `rota round watch` wakes you with a `review/<slot>` change and `rota round tick` lists a `review` item. You run `rota round review-relay <slot>`.
 - `round.reviewLoop: auto`: `round watch` and `round tick` run it themselves, and a tick lists it as `did review-relay`.
+
+Known PR heads count once until the count resets, including a return to an earlier head. Short and full SHAs match case-insensitively when the short form has at least 7 characters. This rule applies with or without `round.support`; a bounce with no known head always counts. The cap is checked before deduplication.
 
 `review-relay` counts one bounce on the item (the same counter as `round bounce`), sends the comments to the worker as a signed `REVIEW` relay and marks the slot `busy`. The worker checks each comment against the code, fixes what holds, pushes, answers on the PR with `rota worker reply`, and prints `ROTA-DONE` again. At `round.freshAt` (default 2) the relay is a transfer instead: the branch moves to a free slot at the same tier with a brief of the findings still open in the last review and the review link, so the second attempt does not inherit a context that already holds the wrong model. With no free slot it relays in place and says so. At `round.maxBounces` nothing is relayed: the slot stays `done`, rota escalates once on the PR, and under `auto` the tick does not merge it. Hand the item to a stronger worker or to the human, as in [Bounce it](#prs-in-review). The merge stays yours: the loop never gates or merges. Under `manual` the tick only lists the review item and merges as before; under `auto` it skips the merge for a slot it relayed or could not relay. The same text is written to the slot's durable inbox first: the pane copy can cross a worker's `ROTA-DONE`, so `rota worker inbox <slot>` shows the worker what it missed and `rota worker done` refuses while that mail is unread or its request remains pending.
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"github.com/l4ci/rota/internal/escalation"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/limits"
@@ -243,34 +244,81 @@ func TestRoundStatusShowsTheEffectiveCapWhenBelowTheRoster(t *testing.T) {
 	}
 }
 
-func TestRoundStatusShowsEventEvidence(t *testing.T) {
-	root, deps := roundFixture(t, nil)
-	if code, out, _ := rotaInWith(t, deps, root, "--json", "round", "reconcile", "--apply"); code != 0 {
-		t.Fatalf("reconcile exit %d: %s", code, out)
-	}
-	if err := worker.Update(root, func(d *worker.Doc) {
-		d.Slot("dana").SetEvent(worker.EventBlocked, "Keep the old flag or drop it?", "2026-10-16T12:00:00Z")
-	}); err != nil {
-		t.Fatal(err)
-	}
-	_, out, _ := rotaInWith(t, deps, root, "--json", "round", "status")
-	found := false
-	for _, r := range data(t, out)["slots"].([]any) {
-		row := r.(map[string]any)
-		if row["name"] != "dana" {
-			if _, ok := row["event"]; ok {
-				t.Errorf("%v: a slot with no event shows one", row["name"])
+func TestRoundStatusKeepsUnverifiableReasonBesideEvent(t *testing.T) {
+	for _, tc := range []struct {
+		name, native, nativeReason, wantState, wantEvidence string
+		unreachable                                         bool
+	}{
+		{name: "no host", wantState: "unverifiable", wantEvidence: "host-unreachable"},
+		{name: "host unreachable", unreachable: true, wantState: "unverifiable", wantEvidence: "host-unreachable"},
+		{name: "host answers", native: host.StatusWorking, wantState: "working"},
+		{name: "host rejudges", native: host.StatusUnverifiable, nativeReason: "pane-unreadable", wantState: "unverifiable", wantEvidence: "pane-unreadable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, deps := roundFixture(t, nil)
+			if code, out, _ := rotaInWith(t, deps, root, "--json", "round", "reconcile", "--apply"); code != 0 {
+				t.Fatalf("reconcile exit %d: %s", code, out)
 			}
-			continue
-		}
-		ev, _ := row["event"].(map[string]any)
-		if ev["kind"] != "blocked" || ev["body"] != "Keep the old flag or drop it?" || ev["seq"] != 1.0 {
-			t.Errorf("dana's event = %v", row["event"])
-		}
-		found = true
-	}
-	if !found {
-		t.Fatal("no dana row")
+			if _, err := worker.UpdateSlot(root, "dana", func(s *worker.Slot) {
+				if err := s.MarkState(worker.StateUnverifiable, "2026-10-16T12:00:00Z"); err != nil {
+					t.Fatal(err)
+				}
+				s.SetReason("host-unreachable")
+				s.SetSeen("blocked\tOld question\t#1")
+				s.SetEvent(worker.EventQuestion, "Which flag?", "2026-10-16T12:00:00Z")
+			}); err != nil {
+				t.Fatal(err)
+			}
+			baseEnv := deps.RoundEnv
+			deps.RoundEnv = func(ctx context.Context, root string, o RoundOpts) round.Env {
+				e := baseEnv(ctx, root, o)
+				if tc.unreachable || tc.native != "" {
+					e.HostName = "herdr"
+					e.Snapshot = func(context.Context) ([]host.Agent, error) {
+						if tc.unreachable {
+							return nil, errors.New("host unreachable")
+						}
+						return []host.Agent{{Name: "dana", Cwd: filepath.Join(root, ".worktrees", "dana"),
+							Status: host.AgentStatus{State: tc.native, Reason: tc.nativeReason}}}, nil
+					}
+				}
+				return e
+			}
+			code, out, _ := rotaInWith(t, deps, root, "--json", "round", "status")
+			if code != 0 {
+				t.Fatalf("status exit %d: %s", code, out)
+			}
+			found := false
+			for _, r := range data(t, out)["slots"].([]any) {
+				row := r.(map[string]any)
+				if row["name"] != "dana" {
+					if _, ok := row["event"]; ok {
+						t.Errorf("%v: a slot with no event shows one", row["name"])
+					}
+					continue
+				}
+				found = true
+				evidence, _ := row["evidence"].(string)
+				if row["hostState"] != tc.wantState || evidence != tc.wantEvidence {
+					t.Errorf("status state/evidence = %v/%q, want %s/%q", row["hostState"], evidence, tc.wantState, tc.wantEvidence)
+				}
+				ev, _ := row["event"].(map[string]any)
+				if ev["kind"] != "question" || ev["body"] != "Which flag?" || ev["seq"] != 1.0 {
+					t.Errorf("dana's event = %v", row["event"])
+				}
+			}
+			if !found {
+				t.Fatal("no dana row")
+			}
+			code, text, _ := rotaInWith(t, deps, root, "round", "status")
+			want := tc.wantState
+			if tc.wantEvidence != "" {
+				want += ":" + tc.wantEvidence
+			}
+			if code != 0 || !strings.Contains(text, "\t"+want+"\t") {
+				t.Errorf("status text exit %d: %q, want host state %q", code, text, want)
+			}
+		})
 	}
 }
 

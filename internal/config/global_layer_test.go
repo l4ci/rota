@@ -83,12 +83,33 @@ func TestGlobalIsALayerUnderProjectAndLocal(t *testing.T) {
 	}
 }
 
-func TestGlobalNeverSuppliesProjectOwnedKeys(t *testing.T) {
-	root, env := layerRig(t, `{"git":{"baseBranch":"trunk"},"umbrella":{"enabled":true},"rota":{"version":"9.9.9"}}`, `{}`, "")
-	for _, k := range []string{"git.baseBranch", "umbrella.enabled", VersionKey} {
+func TestGlobalNeverSuppliesIneligibleKeys(t *testing.T) {
+	root, env := layerRig(t, `{"git":{"baseBranch":"trunk"},"umbrella":{"enabled":true},"rota":{"version":"9.9.9"},"round":{"role":"support","dispatch":"tmux"},"work":{"isolation":null}}`, `{}`, "")
+	gdir, err := cfgdir.Dir(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vals, err := LoadGlobal(gdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vals) != 1 || vals[RoundDispatchKey] != "tmux" {
+		t.Errorf("LoadGlobal = %v, want only round.dispatch=tmux", vals)
+	}
+	for _, k := range []string{"git.baseBranch", "umbrella.enabled", VersionKey, RoundRoleKey, "work.isolation"} {
 		if v, ok := Lookup(Load(env, root), k); ok {
 			t.Errorf("%s read from global: %v", k, v)
 		}
+	}
+	if e := showOne(t, env, root, RoundRoleKey); e.Value != "main" || e.Source != "default" {
+		t.Errorf("round.role = %v (%s), want main (default)", e.Value, e.Source)
+	}
+	// Dropping a global role must leave the local role authoritative.
+	if err := os.WriteFile(localPath(root), []byte(`{"round":{"role":"support"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if e := showOne(t, env, root, RoundRoleKey); e.Value != "support" || e.Source != "local" {
+		t.Errorf("round.role = %v (%s), want support (local)", e.Value, e.Source)
 	}
 }
 
