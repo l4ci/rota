@@ -530,6 +530,9 @@ def gh_api(db, args):
     if not m:
         raise Fail("unsupported", 2)
     rest = m.group(1)
+    permission = re.fullmatch(r"collaborators/([^/]+)/permission", rest)
+    if permission and method == "GET":
+        return emit({"permission": "write" if permission.group(1) == USER else "read"})
     ci = re.match(r"^commits/[0-9a-f]+/(check-suites|check-runs|status)$", rest)
     if ci and method == "GET":
         # FAKE_CI: pass, fail, pending, lint (only an unrelated "lint" check

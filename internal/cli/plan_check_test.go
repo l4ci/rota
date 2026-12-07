@@ -1,10 +1,17 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/tracker"
 )
 
 // planCheckRun sets item 7 up with a plan and, when design is not empty, a
@@ -37,6 +44,112 @@ func planCheckRun(t *testing.T, design, tasks string) (int, map[string]any, stri
 }
 
 const planCheckTask = "- **T1** — parse\n  - Serves: AC-1\n  - Verify: go test ./parse\n"
+
+func TestPlanCheckOnlyNumbersTrustedDecisions(t *testing.T) {
+	root := trackerProject(t, issuesConfig)
+	fake := acceptFixture()
+	fake.Issues[0].Body = "## Acceptance\n\n- [ ] AC-1: it parses\n"
+	fake.Issues[0].Comments = []tracker.Comment{
+		{ID: "11", Author: "writer", Body: "<!-- rota:comment decision -->\nFirst\x1b\a decision\nsecond line"},
+		{ID: "12", Author: "stranger", Body: "<!-- rota:comment decision -->\nUNTRUSTED middle"},
+		{ID: "13", Author: "writer", Body: "<!-- rota:comment decision -->\n" + strings.Repeat("界", 65)},
+		{ID: "14", Author: "stranger", Body: "<!-- rota:comment decision -->\nUNTRUSTED last"},
+	}
+	deps := withTracker(t, writerFake{fake, map[string]bool{"writer": true}})
+	for _, args := range [][]string{
+		{"plan", "add", "#7", "--title", "Export"},
+		{"plan", "put", "#7", "--body-file", bodyFile(t, "## Goal\n\ng\n\n## Tasks\n\n"+strings.Replace(planCheckTask, "  - Verify:", "  - Honors: D1, D2\n  - Verify:", 1))},
+	} {
+		if code, env, stderr := issueRunWith(t, deps, root, args...); code != 0 {
+			t.Fatalf("%v: exit %d: %v %s", args, code, env, stderr)
+		}
+	}
+	code, env, stderr := issueRunWith(t, deps, root, "plan", "check", "#7")
+	d := ddata(t, env)
+	want := []any{"D1: First decision", "D2: " + strings.Repeat("界", 60)}
+	if code != 0 || !reflect.DeepEqual(d["decisions"], want) {
+		t.Fatalf("exit %d, decisions %v, want %v: %s", code, d["decisions"], want, stderr)
+	}
+	out, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out)+stderr, "UNTRUSTED") {
+		t.Fatalf("untrusted decision leaked: %s %s", out, stderr)
+	}
+	text := trRunWith(t, deps, root, "", "plan", "check", "#7")
+	if text.code != 0 || strings.Contains(text.stdout+text.stderr, "UNTRUSTED") || !strings.Contains(text.stdout, "D2: "+strings.Repeat("界", 60)) {
+		t.Fatalf("text output: %+v", text)
+	}
+}
+
+type planDecisionTrust struct {
+	*trackertest.Fake
+	trust func(string) (bool, error)
+}
+
+func (f planDecisionTrust) CanPush(_ context.Context, author string) (bool, error) {
+	return f.trust(author)
+}
+
+func TestPlanCheckDecisionTrustSources(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		trust        func(string) (bool, error)
+		keep         bool
+	}{
+		{name: "non-writer", source: "github", trust: func(string) (bool, error) { return false, nil }},
+		{name: "lookup failure", source: "github", trust: func(string) (bool, error) { return false, errors.New("permission unavailable") }},
+		{name: "GitLab without trust", source: "gitlab", keep: true},
+		{name: "Jira without trust", source: "jira", keep: true},
+		{name: "Linear without trust", source: "linear", keep: true},
+		{name: "It's a Plan without trust", source: "itsaplan", keep: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := trackerProject(t, `{"issues":{"source":"`+tc.source+`"}}`)
+			fake := acceptFixture()
+			fake.Issues[0].Body = "## Acceptance\n\n- [ ] AC-1: it parses\n"
+			fake.Issues[0].Comments = []tracker.Comment{{ID: "11", Author: "someone", Body: "<!-- rota:comment decision -->\nDecision text"}}
+			var tr backlog.Tracker = fake
+			if tc.trust != nil {
+				tr = planDecisionTrust{fake, tc.trust}
+			}
+			deps := withTracker(t, tr)
+			tasks := planCheckTask
+			if tc.keep {
+				tasks = strings.Replace(tasks, "  - Verify:", "  - Honors: D1\n  - Verify:", 1)
+			}
+			for _, args := range [][]string{
+				{"plan", "add", "#7", "--title", "Export"},
+				{"plan", "put", "#7", "--body-file", bodyFile(t, "## Goal\n\ng\n\n## Tasks\n\n"+tasks)},
+			} {
+				if code, env, stderr := issueRunWith(t, deps, root, args...); code != 0 {
+					t.Fatalf("%v: exit %d: %v %s", args, code, env, stderr)
+				}
+			}
+			code, env, stderr := issueRunWith(t, deps, root, "plan", "check", "#7")
+			d := ddata(t, env)
+			if code != 0 {
+				t.Fatalf("plan check: exit %d: %v %s", code, env, stderr)
+			}
+			if tc.keep {
+				if !reflect.DeepEqual(d["decisions"], []any{"D1: Decision text"}) || !reflect.DeepEqual(d["warnings"], []any{"decision trust check skipped: this tracker cannot report who has write access"}) {
+					t.Fatalf("unavailable trust: %v", d)
+				}
+				text := trRunWith(t, deps, root, "", "plan", "check", "#7")
+				if text.code != 0 || !strings.Contains(text.stdout, "warn: decision trust check skipped:") {
+					t.Fatalf("missing text disclosure: %+v", text)
+				}
+			} else {
+				for _, key := range []string{"decisions", "unknownDecisions", "uncoveredDecisions"} {
+					if _, present := d[key]; present {
+						t.Fatalf("untrusted decision added %s: %v", key, d)
+					}
+				}
+			}
+		})
+	}
+}
 
 // Criteria in the design note do not count: no gate reads them, so plan check
 // must not pass on them. The message names the verb that moves them.

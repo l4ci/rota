@@ -82,6 +82,34 @@ func (b *Issues) DecisionIDs(ref string) (ids []string, unchecked error, err err
 	return TrustedDecisionIDs(comments, TrustOf(b.ctx(), b.Tracker))
 }
 
+// PlanDecisions lists decision comments in tracker order for plan check. It
+// uses the acceptance trust rule where available; without a trust source it
+// preserves the plan's legacy numbering and reports that trust was skipped.
+func (b *Issues) PlanDecisions(ref string) (rows []Comment, trustSkipped bool, err error) {
+	is, _, err := b.require(ref)
+	if err != nil {
+		return nil, false, err
+	}
+	comments, err := b.Tracker.Comments(b.ctx(), is.Key)
+	if err != nil {
+		return nil, false, err
+	}
+	trust := TrustOf(b.ctx(), b.Tracker)
+	if trust == nil {
+		return commentRows(comments, "decision"), true, nil
+	}
+	ids, _, err := TrustedDecisionIDs(comments, trust)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, row := range commentRows(comments, "decision") {
+		if slices.Contains(ids, row.ID) {
+			rows = append(rows, row)
+		}
+	}
+	return rows, false, nil
+}
+
 // HasAcceptanceIDs reports whether the item explicitly names AC-n criteria.
 // Legacy unnumbered criteria keep their completion behavior.
 func HasAcceptanceIDs(body string) bool {
