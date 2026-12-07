@@ -203,7 +203,7 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 	pr := fs.String("pr", "", "the PR the deferred items cite in --related (with --file-deferred)")
 	reviewer := fs.String("harness", "", "the reviewer's harness: "+harness.KindList()+" (required for review-cross)")
 	model := fs.String("model", "", "the reviewer's model (required for review-cross)")
-	sha := fs.String("sha", "", "the reviewed commit: record it, refusing unless it is the head of origin/<branch>, or the local branch when it is not pushed")
+	sha := fs.String("sha", "", "the reviewed commit: record it, refusing unless it is the head of <git.remote>/<branch>, or the local branch when it is not pushed")
 	body := bodyFlag(fs)
 	fs.Lookup("body-file").Usage = "JSON file (`-` for stdin); omit for an empty body\n\n" + verdictBodySchema
 	return func(c *Ctx, args []string) (Result, error) {
@@ -271,7 +271,11 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 		if *fileDeferred && len(deferred) > 0 {
 			followUpPR = branchIsFollowUp(c, fileRoot, t.branch)
 		}
-		head, err := verdict.BindHead(shipGitRunner{c, t.dir}, verdict.HeadTarget{Branch: t.branch, Ref: t.ref, Remote: t.remote, Head: t.head}, strings.TrimSpace(*sha))
+		defaultRemote, err := gitRemote(c, t.root)
+		if err != nil {
+			return Result{}, err
+		}
+		head, err := verdict.BindHead(shipGitRunner{c, t.dir}, verdict.HeadTarget{Branch: t.branch, Ref: t.ref, Remote: t.remote, Head: t.head, DefaultRemote: defaultRemote}, strings.TrimSpace(*sha))
 		if err != nil {
 			return Result{}, verdictHeadError(err)
 		}

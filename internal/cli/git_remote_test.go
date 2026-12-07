@@ -82,3 +82,25 @@ func TestTargetHeadReadsConfiguredRemote(t *testing.T) {
 		t.Errorf("head %q, want %q", got, sha+",")
 	}
 }
+
+// AC-3/AC-4: verdict add --sha binds a bare local branch to the head on the
+// configured remote: a stale or unpushed sha is refused naming upstream, and
+// the pushed head is accepted, with no origin remote at all.
+func TestVerdictAddShaUsesConfiguredRemote(t *testing.T) {
+	root := remoteProject(t)
+	pushed := strings.TrimSpace(gittest.Run(t, root, "rev-parse", "HEAD"))
+	gittest.Run(t, root, "push", "-q", "upstream", "feat/x")
+	write(t, filepath.Join(root, "later.txt"), "l")
+	gittest.Run(t, root, "add", "later.txt")
+	gittest.Run(t, root, "commit", "-q", "-m", "unpushed")
+	unpushed := strings.TrimSpace(gittest.Run(t, root, "rev-parse", "HEAD"))
+	add := func(sha string) trOut {
+		return trRun(t, root, "", "verdict", "add", "feat/x", "--kind", "review-spec", "--verdict", "PASS", "--sha", sha)
+	}
+	if o := add(unpushed); o.code == 0 || !strings.Contains(o.stderr, "upstream/feat/x") {
+		t.Fatalf("unpushed sha: exit %d, want a refusal naming upstream/feat/x\n%s", o.code, o.stderr)
+	}
+	if o := add(pushed); o.code != 0 {
+		t.Fatalf("pushed sha: exit %d %s", o.code, o.stderr)
+	}
+}
