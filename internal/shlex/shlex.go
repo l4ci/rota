@@ -15,6 +15,10 @@ var ErrUnbalanced = errors.New("shlex: no closing quotation")
 // announce a here-document, and the two readings differ.
 var ErrAmbiguous = errors.New("shlex: cannot tell where a here-document ends")
 
+// ErrANSIQuote is returned for ANSI-C quoting with escapes Scanner cannot decode.
+// The decoded text could name a command absent from the source spelling.
+var ErrANSIQuote = errors.New("shlex: cannot read ANSI-C quoting with backslashes")
+
 // Split breaks s into words. A word that is quoted but empty ("") stays an
 // empty word, as in Python.
 func Split(s string) ([]string, error) {
