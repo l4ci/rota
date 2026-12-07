@@ -698,6 +698,9 @@ type transferRun struct {
 	holderRec        *worker.QueuedPR
 	to               *worker.Slot
 	kind, kindSource string
+	pick             Pick
+	decision         string // the item's decision type
+	smoke            int    // the smoke section the sender (or a resuming receiver) held
 	model, tier      string // model is the applied one
 	reason           string
 	decisions, brief string
@@ -926,6 +929,9 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 	}
 	if run.sender != nil {
 		run.senderSpent = e.Worker.CoreConsumed(ctx, root, run.sender)
+		run.smoke = run.sender.SmokeSection() // freeSender clears it
+	} else if run.receiver != nil {
+		run.smoke = run.receiver.SmokeSection() // a resuming receiver already holds it
 	}
 	sender, receiver := run.sender, run.receiver
 	run.resuming = receiver != nil && sender == nil && (worker.IsIdle(receiver.State()) || o.ResumeDispatch) &&
@@ -1070,6 +1076,7 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 			return nil, err
 		}
 		run.kind, run.kindSource, model, run.model, run.placement = pf.Kind, pf.KindSource, pf.Model, pf.AppliedModel, pf.Placement
+		run.pick, run.decision = pf.Pick, pf.Decision
 	}
 
 	// Checks before anything moves: the brief, the receiver's launch, the
@@ -1346,13 +1353,10 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 	}
 	d := &delivery{Slot: o.To, Task: id, Branch: func() string { return run.branch }, Round: rnd, Kind: run.kind, Model: run.model, Placement: run.placement, Wrap: wrap, LogRelay: true,
 		Brief: func() string {
-			tryItSteps, tryItWhy := e.tryItBrief(ctx, root, be, id)
-			transferRemote, _ := e.remote(root) // refused in Transfer before this runs
-			var bundle []bundleIssue
-			if len(run.bundle) > 0 {
-				bundle = bundleBrief(be, append([]string{id}, run.bundle...))
-			}
-			text := pointerBrief(o.To, id, run.branch, run.brief, nil, run.decisions, run.decisionContext, outOfScope(be, id), touches(be, id), tryItSteps, tryItWhy, bundle, tierBrief{Remote: transferRemote, Kind: run.kind, Tier: run.tier, Model: run.model, Default: e.Round.Tier, Reason: run.reason, Table: e.Round.Models[run.kind], Attempt: attempt, Base: run.base, FullOnly: e.Round.FullOnly, TDD: e.Round.TDD, Review: IsReviewTitle(run.it.Title)})
+			text := e.taskBrief(ctx, root, be, taskBriefSpec{agent: o.To, id: id, branch: run.branch, contract: run.brief,
+				decisions: run.decisions, decisionContext: run.decisionContext, bundle: run.bundle, noHandoffNote: true,
+				tier: briefFacts{kind: run.kind, tier: run.tier, model: run.model, reason: run.reason, pick: run.pick, decision: run.decision,
+					review: IsReviewTitle(run.it.Title), smoke: run.smoke, attempt: attempt, base: run.base}.tierBrief(e.Round)})
 			text += fmt.Sprintf("\nThis issue was handed to you by %s. Read its latest rota:handoff comment first (it ends with a `%s` marker), then continue from the pushed work on %s, already checked out in your worktree.\n",
 				res.From, marker.Handoff(res.From, rnd), run.branch)
 			if rec != nil {
@@ -1437,7 +1441,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 				attemptBase = e.branchTip(ctx, root, run.branch)
 			}
 			err := editSlot(root, o.To, func(s *worker.Slot) error {
-				s.Bind(worker.Binding{Task: id, ClaimID: res.ClaimID, Kind: run.kind, KindSource: run.kindSource, Tier: run.tier, Model: run.model, TierReason: run.reason, Attempt: attempt, AttemptBase: attemptBase, Bundle: run.bundle})
+				s.Bind(worker.Binding{Task: id, ClaimID: res.ClaimID, Kind: run.kind, KindSource: run.kindSource, Tier: run.tier, Model: run.model, TierReason: run.reason, SmokeSection: run.smoke, Attempt: attempt, AttemptBase: attemptBase, Bundle: run.bundle})
 				s.RouteBase(run.base)
 				s.SetRoutedTag(run.tag)
 				s.SetBranch(run.branch)

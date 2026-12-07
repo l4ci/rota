@@ -41,11 +41,13 @@ type DispatchOpts struct {
 
 // DispatchResult is what a successful dispatch did.
 type DispatchResult struct {
-	Slot     string
-	Handle   string
-	Task     string
-	Round    *int
-	Relay    bool
+	Slot   string
+	Handle string
+	Task   string
+	Round  *int
+	Relay  bool
+	// RelayPR is the queued PR the relay was routed to; empty for slot routing.
+	RelayPR  string
 	Queued   bool
 	Delivery string // Core: submitted, queued, picked-up or unknown
 	// Kind is the harness the session runs; "" for a relay, which ignores it.
@@ -634,6 +636,12 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 	relayQueued := o.PR == "" && s.HeldID() == "" && s.PR() == ""
 	if relayQueued && t.handle != "" && reg.QueuedFrom(o.Slot) == nil {
 		return res, fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' holds no issue or queued PR to log a relay against — assign it work, or gate the PR directly", o.Slot))
+	}
+	res.RelayPR = t.relayPR
+	if relayQueued {
+		if q := reg.QueuedFrom(o.Slot); q != nil {
+			res.RelayPR = q.PR
+		}
 	}
 	if err := t.checkWorktree(o.Slot); err != nil {
 		return res, err

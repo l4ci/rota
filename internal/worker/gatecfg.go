@@ -32,6 +32,7 @@ type GateConfig struct {
 	Refs        []string
 	RefsPattern *regexp.Regexp
 	refsErr     error
+	refsListErr error // test.refs is no list of strings: refuses worker refs only
 	// rerunTemplate is test.vacuousCommand: how a train's alone-runs select
 	// only the failing tests (#3095).
 	rerunTemplate string
@@ -131,7 +132,7 @@ func ParseGateConfig(cfg any) GateConfig {
 	c.testsErr = errors.Join(c.testsErr, e2eErr, ciChecksErr, docsErr, smallErr)
 	c.legacyOnce = new(sync.Once)
 	c.vacuous = parseVacuousConfig(cfg)
-	c.Refs = commandList(cfg, "test.refs")
+	c.Refs, c.refsListErr = checkedCommandList(cfg, "test.refs")
 	c.RefsPattern, c.refsErr = parseRefsPattern(cfg)
 	c.rerunTemplate = config.String(cfg, "test.vacuousCommand")
 	c.rerunCheck = config.String(cfg, "test.rerunCheck")
@@ -246,21 +247,6 @@ func (c GateConfig) CISettings(getenv func(string) string) (ciSettings, error) {
 	s := ciSettings{poll: 20 * time.Second, start: 5 * time.Minute, timeout: time.Duration(c.ciMinutes) * time.Minute}
 	s.applyEnv(getenv)
 	return s, nil
-}
-
-// commandList is the non-blank, trimmed entries of a list key.
-func commandList(cfg any, key string) []string {
-	var cmds []string
-	if v, ok := config.Lookup(cfg, key); ok {
-		if list, ok := v.([]any); ok {
-			for _, c := range list {
-				if t := strings.TrimSpace(fmt.Sprint(c)); t != "" {
-					cmds = append(cmds, t)
-				}
-			}
-		}
-	}
-	return cmds
 }
 
 // checkedCommandList validates a test list before trimming its string entries.

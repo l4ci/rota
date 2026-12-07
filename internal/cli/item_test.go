@@ -370,3 +370,36 @@ func TestItemCommentAddStampsTestToday(t *testing.T) {
 		t.Errorf("comment row not dated from Deps.Today:\n%s", detail)
 	}
 }
+
+// partialSecond creates record 2, then fails: the id rides with the error.
+type partialSecond struct{ failSecond }
+
+func (p *partialSecond) Create(in backlog.CreateInput) (backlog.CreateResult, error) {
+	if p.n++; p.n == 2 {
+		return backlog.CreateResult{ID: "T02", Type: "T"}, errors.New("body edit failed")
+	}
+	return backlog.CreateResult{ID: "T0" + fmt.Sprint(p.n), Type: "T"}, nil
+}
+
+// A record created before its later step failed is reported in the data and the message.
+func TestItemCreateBatchKeepsPartialRecordID(t *testing.T) {
+	ins := []backlog.CreateInput{{Kind: "tasks", Title: "First filed record"}, {Kind: "tasks", Title: "Second fails here"},
+		{Kind: "tasks", Title: "Third never runs"}}
+	res, err := fileBatch(&partialSecond{}, ins)
+	var e *Error
+	if !errors.As(err, &e) {
+		t.Fatalf("err = %#v", err)
+	}
+	if !strings.Contains(e.Message, "T01 T02") {
+		t.Errorf("message lacks the partial id: %q", e.Message)
+	}
+	data, _ := res.Data.(*jsonx.Object)
+	items, _ := data.Get("items")
+	enc, _ := jsonx.MarshalCompact(items)
+	if got := string(enc); !strings.Contains(got, "T02") || strings.Contains(got, "T03") {
+		t.Errorf("items = %s, want records 1 and 2", enc)
+	}
+	if v, _ := data.Get("failedAt"); v != 2 {
+		t.Errorf("failedAt = %v, want 2", v)
+	}
+}

@@ -2,6 +2,7 @@ package worker
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -72,11 +73,31 @@ func TestSlotMarkStateRejectsUnknown(t *testing.T) {
 	}
 }
 
-func TestSlotBindUnbindLeavesNothingOfLastIssue(t *testing.T) {
-	s := boundSlot()
+// TestSlotUnbindClearsEveryBindingField fills every Binding field, so a field
+// added later is covered, unbinds, and expects a freed slot with none left.
+func TestSlotUnbindClearsEveryBindingField(t *testing.T) {
+	var b Binding
+	v := reflect.ValueOf(&b).Elem()
+	for i := 0; i < v.NumField(); i++ {
+		switch f := v.Field(i); f.Kind() {
+		case reflect.String:
+			f.SetString("x")
+		case reflect.Int:
+			f.SetInt(7)
+		case reflect.Slice:
+			f.Set(reflect.ValueOf([]string{"#6"}))
+		default:
+			t.Fatalf("Binding.%s has kind %s: teach this test to fill it", v.Type().Field(i).Name, f.Kind())
+		}
+	}
+	s := NewSlot("ben", "ben/5-x", "/wt/ben", "main", "tab1")
+	s.Bind(b)
+	s.SetPR("https://example.test/pull/9")
 	s.Unbind()
-	if s.Task()+s.ClaimID()+s.Kind()+s.Tier()+s.Model()+s.TierReason()+s.PR() != "" {
-		t.Errorf("leftover binding: %s", render(t, s))
+	freed := NewSlot("ben", "ben/5-x", "/wt/ben", "main", "tab1")
+	freed.Unbind()
+	if got, want := render(t, s), render(t, freed); got != want {
+		t.Errorf("leftover binding after unbind:\n got  %s\n want %s", got, want)
 	}
 }
 

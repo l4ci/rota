@@ -55,6 +55,7 @@ data: {"feature": bool, "branch"?: string, "base"?: string, "reason"?: string}
 exit: 1 when the branch is the base branch or HEAD is detached (`feature: false`, `reason` is `base` or `detached`); 2 at an umbrella root without --repo
 old: hv-guard-feature-branch [<branch>]
 shim: `feature` is true on exit 0. `branch` defaults to the current branch (absent when detached). `base` comes from `hv-base-branch`. `reason` is derived from the stderr text (`refusing to operate` is `base`, `detached HEAD` is `detached`). Old exit 1 with `umbrella` in stderr becomes 2.
+note: in a milestone-routed worker slot, `base` is the slot base reported by `git base`. The guard refuses both that branch and the project base; a bad project base configuration still exits 3.
 
 ### rota git branch
 rota git branch <name> --repos <a,b,...>
@@ -88,6 +89,8 @@ issue mode: when `issues.source` is a tracker, `referencedIds` are issue refs (`
 exit: 2 at an umbrella root without --repo; 3 when the branch does not exist; 1 when the branch is the base branch; 5 when git fails Exit 1 carries no `data`: there is no answer to give.
 old: hv-review-scope [--repo <repo>] [<branch>]
 shim: the old JSON is passed through as `data` (already camelCase). Old exit 1 is split by message (`umbrella` becomes 2, unknown branch becomes 3, branch equals base becomes 1, other git errors become 5). `branch` defaults to the current branch.
+
+note: Branch arguments for `review scope`, `brief`, `depth`, `scaffolding` and `package` accept a bare name that exists only as `refs/remotes/origin/<branch>`, resolving it as `origin/<branch>`. A local branch wins. Base-branch refusals compare the bare branch name.
 
 note: (#4317) scope, brief, scaffolding, package, depth and change classification share the review span: an explicit `--base` wins where accepted, else the same-repository open PR's resolvable base, else the calling slot's base or the project default. An open integration branch narrows the span to its fix commits using the same `ReviewSince` boundary as the gate; the reported base remains the target branch. Package's explicit `--since` overrides that boundary.
 
@@ -149,6 +152,7 @@ repo: scoped
 data: {"changed": bool, "path": string, "head": string}
 exit: 2 at an umbrella root without --repo; 3 when the commit cannot be resolved; 5 when archive creation, extraction or setup fails
 old: none (new verb)
+note: a bare remote-only branch name also resolves through `origin/<branch>`, as for the other branch-reading review verbs.
 note: (#4014) a `<commit>` that names a local branch is refused (exit 3) when its head differs from `origin/<branch>`, as for `review package`. Resolves the requested commit once, archives that SHA, and extracts into a fresh private temporary directory without registering a git worktree. The directory sits under the project temp root (`rota git tmp-dir`: `.rota/tmp` of the main checkout, the same from every worktree), or under the system temp dir outside a rota project. Its parent also holds an empty git repository, so git run inside the tree stops there and never reaches the enclosing checkout. `path` is the absolute extracted tree, `head` the resolved SHA; `.review/` is created for caller inputs. A tracked `.review` refuses setup. Archive creation and extraction are checked separately, and setup failures return no launchable result and attempt removal of only the new temporary directory. A failed removal is reported with its path. No live-checkout fallback exists. The caller copies its inputs before launching and uses `path` as the reviewer cwd. This cwd is disposable, not an OS sandbox: absolute-path access and ambient user configuration remain reachable.
 
 ### rota review cleanup

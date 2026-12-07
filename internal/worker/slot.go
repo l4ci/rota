@@ -521,7 +521,7 @@ func smokeStr(n int) string {
 }
 
 // Unbind drops the issue binding: one field set for every verb. The task and
-// PR read null, the optional binding fields (claim, kind, tier, model, tier
+// PR read null, the optional binding fields (claim, kind and its source, tier, model, tier
 // reason) are removed so a freed slot reports nothing of the last issue.
 func (s *Slot) Unbind() {
 	s.endInboxAssignment()
@@ -529,7 +529,7 @@ func (s *Slot) Unbind() {
 	s.SetBriefDecisionContext("")
 	s.o.Set("task", nil)
 	s.o.Set("pr", nil)
-	for _, k := range []string{"prMerged", "claimId", "kind", "tier", "model", "tierReason", "smokeSection", "attempt", "attemptBase", "bundle", "issues", "reviewNoFindings", "reviewSeen", "event", "heartbeatAt", "outcome", "finding", "awaitingDone"} {
+	for _, k := range []string{"prMerged", "claimId", "kind", "kindSource", "tier", "model", "tierReason", "smokeSection", "attempt", "attemptBase", "bundle", "issues", "reviewNoFindings", "reviewSeen", "event", "heartbeatAt", "outcome", "finding", "awaitingDone"} {
 		s.o.Delete(k)
 	}
 }
