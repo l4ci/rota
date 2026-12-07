@@ -306,6 +306,8 @@ type ResumeHit struct{ Token, Noun string }
 type HostTraits struct {
 	// CodexHost: codex workers can run on the host.
 	CodexHost bool
+	// OpenCodeHost: opencode workers can run on the host.
+	OpenCodeHost bool
 	// HerdrIntegration: the host is herdr proper, whose per-agent integrations
 	// are installed and probed.
 	HerdrIntegration bool

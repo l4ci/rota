@@ -63,17 +63,3 @@ func TestCoreCodexPreflight(t *testing.T) {
 		})
 	}
 }
-
-func TestCoreUnsupportedHarnessPreflight(t *testing.T) {
-	for _, kind := range []string{OpenCode} {
-		t.Run(kind, func(t *testing.T) {
-			_, err := ResolveLauncher(kind).Preflight(context.Background(), Probe{Look: func(string) (string, bool) {
-				t.Fatal("unsupported Core harness must refuse before probing")
-				return "", false
-			}}, coreOpts(t))
-			if err == nil || !strings.Contains(err.Error(), "herdr-core") || !strings.Contains(strings.ToLower(err.Error()), "codex") {
-				t.Fatalf("want actionable Core capability refusal, got %v", err)
-			}
-		})
-	}
-}

@@ -86,7 +86,7 @@ func init() {
 				c.InSessionRule = &InSessionRule{Pane: "herdr pane", Env: envHerdrEnv + "=1"}
 				c.LaunchKindBound = true
 				c.NoNominalHandle = true
-				c.Harness = harness.HostTraits{CodexHost: true, HerdrIntegration: true}
+				c.Harness = harness.HostTraits{CodexHost: true, OpenCodeHost: true, HerdrIntegration: true}
 				c.Server = ServerProc{Comm: Herdr.Binary()}
 				c.Attach = func(session, _, _, _ string) []string {
 					return []string{Herdr.Binary(), "session", "attach", session}
@@ -118,6 +118,7 @@ func init() {
 			autoLaunch: true,
 			build:      func(d Deps) Host { return &tmux{d: d} },
 			policy: func(c Capabilities) Capabilities {
+				c.Harness = harness.HostTraits{OpenCodeHost: true}
 				c.Server = ServerProc{Comm: Tmux.Binary(), Renames: true}
 				// -A attaches when the session exists; its command is then ignored.
 				// The shell after the command keeps a failure message on screen.
