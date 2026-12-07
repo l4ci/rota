@@ -464,8 +464,8 @@ func (u *Umbrella) DecisionIDs(ref string) (ids []string, unchecked error, err e
 }
 
 // PlanDecisions uses the owning sub-repo's decision trust source.
-func (u *Umbrella) PlanDecisions(ref string) ([]Comment, bool, error) {
-	return viaOwner2(u, ref, func(s *Issues, plain string) ([]Comment, bool, error) { return s.PlanDecisions(plain) })
+func (u *Umbrella) PlanDecisions(ref string) ([]Comment, []string, error) {
+	return viaOwner2(u, ref, func(s *Issues, plain string) ([]Comment, []string, error) { return s.PlanDecisions(plain) })
 }
 
 // AddComment appends a comment on the item's tracker.

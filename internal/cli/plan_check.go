@@ -58,12 +58,12 @@ func runPlanCheck(c *Ctx, args []string) (Result, error) {
 		ids = append(ids, cr.ID)
 	}
 	decisions, canRead := be.(interface {
-		PlanDecisions(string) ([]backlog.Comment, bool, error)
+		PlanDecisions(string) ([]backlog.Comment, []string, error)
 	})
 	if !canRead {
 		return Result{}, Failed("%s cannot read plan decisions on this backend", c.Path)
 	}
-	rows, trustSkipped, err := decisions.PlanDecisions(ref)
+	rows, decWarns, err := decisions.PlanDecisions(ref)
 	if err != nil {
 		return backlogFailRead(err)
 	}
@@ -93,9 +93,7 @@ func runPlanCheck(c *Ctx, args []string) (Result, error) {
 		return Result{}, Failed("%v", err)
 	}
 	warns := plan.CheckSize(body, lim)
-	if trustSkipped {
-		warns = append(warns, "decision trust check skipped: this tracker cannot report who has write access")
-	}
+	warns = append(warns, decWarns...)
 
 	unknown := []any{}
 	var lines []string

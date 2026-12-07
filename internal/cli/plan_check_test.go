@@ -146,6 +146,18 @@ func TestPlanCheckDecisionTrustSources(t *testing.T) {
 						t.Fatalf("untrusted decision added %s: %v", key, d)
 					}
 				}
+				warned, _ := d["warnings"].([]any)
+				if tc.name == "lookup failure" {
+					if len(warned) != 1 || !strings.Contains(warned[0].(string), "comment 11") || !strings.Contains(warned[0].(string), "permission unavailable") {
+						t.Fatalf("lookup failure not disclosed in data.warnings: %v", d["warnings"])
+					}
+					text := trRunWith(t, deps, root, "", "plan", "check", "#7")
+					if text.code != 0 || !strings.Contains(text.stdout, "warn: decision author access could not be checked") {
+						t.Fatalf("missing text disclosure: %+v", text)
+					}
+				} else if len(warned) != 0 {
+					t.Fatalf("unexpected warnings: %v", warned)
+				}
 			}
 		})
 	}
