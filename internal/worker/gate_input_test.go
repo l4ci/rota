@@ -153,3 +153,18 @@ func TestTrainLoadsGateInputOnce(t *testing.T) {
 		t.Errorf("GateInput loads = %v, want one load of the original test.full [true]", seen)
 	}
 }
+
+// A malformed test.refs is the refs verb's problem alone: the gate and the
+// train read the config and carry on.
+func TestGateAndTrainIgnoreMalformedRefs(t *testing.T) {
+	w := newWorld(t, "")
+	gittest.Run(t, w.dir, "fetch", "-q", "origin", "w1:w1")
+	e := w.env(false)
+	w.setConfig(`{"test":{"full":["true"],"refs":"make refs"}}`)
+	if _, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"}); err != nil && strings.Contains(err.Error(), "test.refs") {
+		t.Errorf("gate refused over test.refs: %v", err)
+	}
+	if _, err := e.Train(bg, w.dir, TrainOpts{Targets: []string{"w1"}, Base: "main"}); err != nil && strings.Contains(err.Error(), "test.refs") {
+		t.Errorf("train refused over test.refs: %v", err)
+	}
+}

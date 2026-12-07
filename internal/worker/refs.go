@@ -70,6 +70,9 @@ func (e Env) Refs(ctx context.Context, root string, o RefsOpts) (RefsResult, err
 		return RefsResult{}, err
 	}
 	cfg := in.cfg
+	if cfg.refsListErr != nil {
+		return RefsResult{}, exitcode.Errf(exitcode.ExitRefused, "%v", cfg.refsListErr).WithHint("fix it with `rota config set test.refs <command>`")
+	}
 	if cfg.refsErr != nil {
 		return RefsResult{}, exitcode.Errf(exitcode.ExitRefused, "%v", cfg.refsErr).WithHint("fix it with `rota config set test.refsPattern <regular expression>`")
 	}
