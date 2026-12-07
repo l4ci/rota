@@ -359,7 +359,7 @@ Every key, by group. Scope is the layer the key belongs in, with the file `rota 
 | Key | Scope | Type | Default | Values | Description |
 |-----|-------|------|---------|--------|-------------|
 | `map.staleCommits` | project (tracked) | int | `50` |  | Commits HEAD may be past a map file's last_mapped_commit before rota map stats warns that the subsystem is stale. Advisory: the verb still exits 0. 0 turns the warning off. |
-| `map.softcap_subsystems` | project (tracked) | int | `20` |  | Subsystems the project map may name before rota decisions check --cap and /rota-refactor --map nudge to merge or retire stale entries. An integer of 1 or more. |
+| `map.softcap_subsystems` | project (tracked) | int | `20` |  | Subsystems the project map may name before rota map stats --cap and /rota-refactor --map nudge to merge or retire stale entries. An integer of 1 or more. |
 
 ### brainstorm
 
