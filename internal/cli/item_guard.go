@@ -78,7 +78,8 @@ func checkCreateGuard(c *Ctx, root string, be backlog.Backend, ins []backlog.Cre
 	return e
 }
 
-// recordingBackend logs every successful Create to the ledger. A failed append
+// recordingBackend logs every Create that filed an item to the ledger, even one
+// that failed a later step. A failed append
 // never fails the create (the item is already filed).
 type recordingBackend struct {
 	backlog.Backend
@@ -90,7 +91,8 @@ type recordingBackend struct {
 
 func (r recordingBackend) Create(in backlog.CreateInput) (backlog.CreateResult, error) {
 	res, err := r.Backend.Create(in)
-	if err == nil {
+	// An id with an error means the item exists: log it so a retry is refused.
+	if err == nil || res.ID != "" {
 		worker.LedgerNoteIn(r.c.deps().workerEnv(), r.memo, r.root, ledger.Entry{Kind: ledger.KindCreate, Issue: res.ID,
 			Detail: ledger.CreateDetail(normCreateTitle(in.Title), createTarget(r.Backend, in))})
 	}

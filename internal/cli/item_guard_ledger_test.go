@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -41,5 +42,26 @@ func TestRecordingBackendStampsTheRound(t *testing.T) {
 	es, _ := ledger.Load(root)
 	if len(es) != 1 || es[0].Kind != ledger.KindCreate || es[0].Round != 7 || es[0].Issue != "55" {
 		t.Fatalf("entries %+v, want one create entry in round 7", es)
+	}
+}
+
+type partialBackend struct{ backlog.Backend }
+
+func (partialBackend) Name() string { return "file" }
+func (partialBackend) Create(backlog.CreateInput) (backlog.CreateResult, error) {
+	return backlog.CreateResult{ID: "56", Type: "T"}, errors.New("body edit failed")
+}
+
+// A create that failed after the item existed still leaves a ledger row, so the
+// duplicate guard refuses the retry.
+func TestRecordingBackendLogsPartialCreate(t *testing.T) {
+	root := t.TempDir()
+	rb := recordingBackend{Backend: partialBackend{}, c: &Ctx{Deps: testDeps()}, root: root}
+	if _, err := rb.Create(backlog.CreateInput{Title: "t"}); err == nil {
+		t.Fatal("want the error passed through")
+	}
+	es, _ := ledger.Load(root)
+	if len(es) != 1 || es[0].Kind != ledger.KindCreate || es[0].Issue != "56" {
+		t.Fatalf("entries %+v, want one create entry for 56", es)
 	}
 }
