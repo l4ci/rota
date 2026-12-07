@@ -440,8 +440,8 @@ If tmux reports a missing socket while replacing a worker, rota refuses to start
 session. The refusal names `TMUX_TMPDIR` and includes the socket path tmux tried. Check that
 the command uses the same `TMUX_TMPDIR` as the original server; a missing socket alone does
 not prove the old session stopped. While monitoring a worker, socket connection failures
-(including permission errors) likewise read as `unverifiable`, with the tmux diagnostic
-in the evidence. They do not prove the worker exited.
+(including permission errors) likewise read as `unverifiable:pane-unreadable`. They do
+not prove the worker exited.
 
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
