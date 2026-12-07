@@ -154,7 +154,8 @@ to report readiness. If Codex's "Folder access" dialog appears first, accept the
 default "Trust and continue" in the worker terminal, then retry the assign with
 the same request id. Rota leaves that dialog untouched. It applies to the
 repository root, once per project. Codex keeps the default account unless
-configured otherwise.
+configured otherwise. If the dialog remains open at the boot timeout, the error
+names it and includes these recovery instructions.
 Claude workers need Claude Code's folder trust once per slot worktree. The dialog
 defaults to "No, exit", so pressing Enter straight away quits the worker. Select
 "Yes, I trust this folder" with Down, then Enter, or run `hc keys <terminal> down`
