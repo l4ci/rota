@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/rotastate"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/usagelimit"
 	"strings"
 	"sync"
@@ -320,7 +321,7 @@ func (m *roundScreen) Update(msg tui.Msg) (tui.Model, tui.Cmd) {
 		}
 		if t.Tag == tagOpen {
 			if t.Err != nil {
-				n.note = tui.Sanitize(t.Err.Error(), false)
+				n.note = strutil.Sanitize(t.Err.Error(), false)
 			}
 			return &n, tui.Cmd{}
 		}
@@ -482,11 +483,11 @@ func (m *roundScreen) Render(w, h int, st tui.Style) string {
 	}
 	head := st.Bold("Round status")
 	if m.snap.Host != "" {
-		head += st.Dim(" · " + tui.Sanitize(m.snap.Host, false))
+		head += st.Dim(" · " + strutil.Sanitize(m.snap.Host, false))
 	}
 	head += st.Dim(" · " + status)
 	if m.note != "" {
-		head += " · " + st.Yellow(tui.Fit(tui.Sanitize(m.note, false), max(w-len(status)-30, 20)))
+		head += " · " + st.Yellow(tui.Fit(strutil.Sanitize(m.note, false), max(w-len(status)-30, 20)))
 	}
 
 	// Body lines, each remembering the entry it shows (-1 for a heading).
@@ -533,20 +534,20 @@ func (m *roundScreen) Render(w, h int, st tui.Style) string {
 			if m.snap.SupportLoaded {
 				why += " (rows are from the last read)"
 			}
-			add(st.Yellow("  "+tui.Fit(tui.Sanitize(why, false), w-2)), -1)
+			add(st.Yellow("  "+tui.Fit(strutil.Sanitize(why, false), w-2)), -1)
 		case g == grpUpcoming && len(inGroup) == 0 && !m.snap.CandsLoaded:
 			add(st.Dim("  loading…"), -1)
 		case g == grpUpcoming && m.snap.CandsErr != "":
-			add(st.Yellow("  "+tui.Fit(tui.Sanitize("candidates unavailable: "+m.snap.CandsErr, false), w-2)), -1)
+			add(st.Yellow("  "+tui.Fit(strutil.Sanitize("candidates unavailable: "+m.snap.CandsErr, false), w-2)), -1)
 		case len(inGroup) == 0:
 			add(st.Dim("  none"), -1)
 		}
 	}
 	for _, n := range m.snap.Notes {
-		add(st.Yellow(tui.Fit("! "+tui.Sanitize(n, false), w)), -1)
+		add(st.Yellow(tui.Fit("! "+strutil.Sanitize(n, false), w)), -1)
 	}
 	if m.err != "" {
-		add(st.Red(tui.Fit("! refresh failed: "+tui.Sanitize(m.err, false), w)), -1)
+		add(st.Red(tui.Fit("! refresh failed: "+strutil.Sanitize(m.err, false), w)), -1)
 	}
 
 	room := len(lines)

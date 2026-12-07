@@ -100,3 +100,37 @@ func quotaFloat(o *jsonx.Object, key string) (float64, bool) {
 	}
 	return dataFloat(o, key)
 }
+
+// dataObjs reads o[key] as a list of objects; anything else is skipped.
+func dataObjs(data any, key string) []*jsonx.Object {
+	o, _ := data.(*jsonx.Object)
+	if o == nil {
+		return nil
+	}
+	v, _ := o.Get(key)
+	list, _ := v.([]any)
+	var out []*jsonx.Object
+	for _, e := range list {
+		if eo, ok := e.(*jsonx.Object); ok {
+			out = append(out, eo)
+		}
+	}
+	return out
+}
+
+func dataFloat(o *jsonx.Object, key string) (float64, bool) {
+	v, ok := o.Get(key)
+	if !ok {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	}
+	if i, ok := jsonx.Int(v); ok {
+		return float64(i), true
+	}
+	return 0, false
+}

@@ -361,14 +361,6 @@ func (m configScreen) groups() []string {
 
 func (r cfgRow) differs() bool { return compact(r.Value) != compact(r.Default) }
 
-func compact(v any) string {
-	b, err := jsonx.MarshalCompact(v)
-	if err != nil {
-		return fmt.Sprint(v)
-	}
-	return string(b)
-}
-
 // rebuild lays the list out again: grouped, with collapsed groups folded, or
 // flat while a filter is on.
 func (m configScreen) rebuild() configScreen {

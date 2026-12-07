@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/l4ci/rota/internal/round"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tui"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -46,7 +47,7 @@ func overviewFixture() roundSnap {
 func overviewText(t *testing.T, s roundSnap, keys ...string) string {
 	t.Helper()
 	m, _ := press(newRoundScreen(s, nil, newClock().now, roundRefresh), keys...)
-	return tui.Strip(m.Render(120, 40, tui.Style{}))
+	return strutil.Strip(m.Render(120, 40, tui.Style{}))
 }
 
 func TestRoundOverviewGroups(t *testing.T) {
@@ -165,11 +166,11 @@ func TestRoundOverviewSelection(t *testing.T) {
 	rs := openingScreen(newRoundScreen(s, load, newClock().now, roundRefresh))
 	cmd := rs.Init()
 	m, _ := press(rs, "j", "j") // #101, #103, then #102 in PR review
-	if out := tui.Strip(m.Render(120, 40, tui.Style{})); !strings.Contains(out, "› #102") {
+	if out := strutil.Strip(m.Render(120, 40, tui.Style{})); !strings.Contains(out, "› #102") {
 		t.Fatalf("expected the cursor on #102:\n%s", out)
 	}
 	m = runCmd(m, cmd) // the refresh lands while the cursor sits on #102
-	if out := tui.Strip(m.Render(120, 40, tui.Style{})); !strings.Contains(out, "› #102") {
+	if out := strutil.Strip(m.Render(120, 40, tui.Style{})); !strings.Contains(out, "› #102") {
 		t.Errorf("cursor left #102 when #101 changed groups:\n%s", out)
 	}
 }
@@ -181,8 +182,8 @@ func TestRoundOverviewNoColorKeepsLabels(t *testing.T) {
 		t.Errorf("no-color frame has escapes: %q", plain)
 	}
 	colored := m.Render(120, 40, tui.Style{Color: true})
-	if tui.Strip(colored) != plain {
-		t.Errorf("colour changed the text:\n%s\nvs\n%s", tui.Strip(colored), plain)
+	if strutil.Strip(colored) != plain {
+		t.Errorf("colour changed the text:\n%s\nvs\n%s", strutil.Strip(colored), plain)
 	}
 	if !strings.Contains(colored, "\x1b[36m›") {
 		t.Errorf("selection is not the menu's cyan marker: %q", colored)
@@ -198,7 +199,7 @@ func TestRoundOverviewPartialFailureKeepsLastRead(t *testing.T) {
 	load := func(context.Context) (roundSnap, error) { return bad, nil }
 	m := openingScreen(newRoundScreen(overviewFixture(), load, newClock().now, roundRefresh))
 	next := runCmd(m, m.Init())
-	out := tui.Strip(next.Render(120, 40, tui.Style{}))
+	out := strutil.Strip(next.Render(120, 40, tui.Style{}))
 	for _, want := range []string{"Support queue (3)", "#201", "support queue unavailable: forge: down (rows are from the last read)", "#301", "candidates unavailable: forge: down"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
@@ -251,18 +252,18 @@ func TestRoundOverviewLinks(t *testing.T) {
 		t.Errorf("PR link must appear once, on its own cell: %q", out)
 	}
 	// Links change no layout: the stripped frame equals the link-free one.
-	if plain := m.Render(140, 40, tui.Style{Color: true}); tui.Strip(out) != tui.Strip(plain) {
-		t.Errorf("links changed the text:\n%s\nvs\n%s", tui.Strip(out), tui.Strip(plain))
+	if plain := m.Render(140, 40, tui.Style{Color: true}); strutil.Strip(out) != strutil.Strip(plain) {
+		t.Errorf("links changed the text:\n%s\nvs\n%s", strutil.Strip(out), strutil.Strip(plain))
 	}
 	// Narrow terminals still clip every line.
 	for _, line := range strings.Split(m.Render(60, 30, linkStyle), "\n") {
 		if n := tui.Width(line); n > 60 {
-			t.Errorf("line is %d cells wide at width 60: %q", n, tui.Strip(line))
+			t.Errorf("line is %d cells wide at width 60: %q", n, strutil.Strip(line))
 		}
 	}
 	// The detail pane carries the full URLs for terminals that render no links.
 	sel, _ := press(m, "j", "j") // #102 in review
-	if body := tui.Strip(sel.Render(140, 40, tui.Style{})); !strings.Contains(body, "issue: https://github.com/acme/project/issues/102") || !strings.Contains(body, "PR: "+ghPR) {
+	if body := strutil.Strip(sel.Render(140, 40, tui.Style{})); !strings.Contains(body, "issue: https://github.com/acme/project/issues/102") || !strings.Contains(body, "PR: "+ghPR) {
 		t.Errorf("detail lacks the URLs:\n%s", body)
 	}
 }
@@ -298,7 +299,7 @@ func TestRoundOverviewOpen(t *testing.T) {
 	if cmd.Exec != nil {
 		t.Error("p on a row without a PR started an open")
 	}
-	if out := tui.Strip(m2.Render(120, 40, tui.Style{})); !strings.Contains(out, "no PR link for this row") {
+	if out := strutil.Strip(m2.Render(120, 40, tui.Style{})); !strings.Contains(out, "no PR link for this row") {
 		t.Errorf("p without a PR must say so:\n%s", out)
 	}
 	// #102 (review) has both, and they are different pages.
@@ -330,7 +331,7 @@ func TestRoundOverviewOpenFailureAndRefresh(t *testing.T) {
 		t.Fatal("opener failure was swallowed")
 	}
 	m3, _ := m2.Update(tui.Done{Err: err, Tag: cmd.Tag})
-	out := tui.Strip(m3.Render(140, 40, tui.Style{}))
+	out := strutil.Strip(m3.Render(140, 40, tui.Style{}))
 	if !strings.Contains(out, "could not open "+ghIssue+": xdg-open: not found") {
 		t.Errorf("open failure not shown:\n%s", out)
 	}
@@ -340,7 +341,7 @@ func TestRoundOverviewOpenFailureAndRefresh(t *testing.T) {
 	// Without an opener the key says so instead of doing nothing.
 	m.open = nil
 	m4, c := press(m, "i")
-	if c.Exec != nil || !strings.Contains(tui.Strip(m4.Render(120, 40, tui.Style{})), "no browser") {
+	if c.Exec != nil || !strings.Contains(strutil.Strip(m4.Render(120, 40, tui.Style{})), "no browser") {
 		t.Error("a screen without an opener must say so")
 	}
 }

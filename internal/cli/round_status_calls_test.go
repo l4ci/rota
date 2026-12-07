@@ -8,6 +8,7 @@ import (
 	"github.com/l4ci/rota/internal/palette"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/round"
+	"github.com/l4ci/rota/internal/strutil"
 	"io"
 	"os"
 	"path/filepath"
@@ -51,7 +52,7 @@ func TestRoundOverviewResponsive(t *testing.T) {
 		}
 	}, func(name string) (string, error) { return "/fake/" + name, nil })}
 	d.RunView = func(_ *Ctx, m tui.Model) error {
-		frame <- tui.Strip(m.Render(120, 40, tui.Style{}))
+		frame <- strutil.Strip(m.Render(120, 40, tui.Style{}))
 		return nil
 	}
 	old, err := os.Getwd()
@@ -166,7 +167,7 @@ func TestRoundOverviewRefreshLifecycle(t *testing.T) {
 	if cmd.Async == nil {
 		t.Fatal("Init did not start the first pass")
 	}
-	if out := tui.Strip(m.Render(100, 20, tui.Style{})); !strings.Contains(out, "loading…") || !strings.Contains(out, "ben") {
+	if out := strutil.Strip(m.Render(100, 20, tui.Style{})); !strings.Contains(out, "loading…") || !strings.Contains(out, "ben") {
 		t.Errorf("first frame:\n%s", out)
 	}
 	if _, again := press(m, "r"); again.Async != nil {
@@ -174,7 +175,7 @@ func TestRoundOverviewRefreshLifecycle(t *testing.T) {
 	}
 	close(gate)
 	done := runCmd(m, cmd)
-	out := tui.Strip(done.Render(100, 20, tui.Style{}))
+	out := strutil.Strip(done.Render(100, 20, tui.Style{}))
 	if !strings.Contains(out, "refresh failed: forge: down") || !strings.Contains(out, "ben") || !strings.Contains(out, "not loaded") {
 		t.Errorf("failed first pass must keep the local rows and say the data is not loaded:\n%s", out)
 	}
@@ -216,16 +217,16 @@ func TestRoundOverviewFromPalette(t *testing.T) {
 	}()
 	pw.WriteString("1") // open the entry; no other key follows
 	deadline := time.After(10 * time.Second)
-	for !strings.Contains(tui.Strip(out.String()), "Support queue (3)") {
+	for !strings.Contains(strutil.Strip(out.String()), "Support queue (3)") {
 		select {
 		case <-deadline:
-			t.Fatalf("the palette-hosted screen never loaded:\n%s", tui.Strip(out.String()))
+			t.Fatalf("the palette-hosted screen never loaded:\n%s", strutil.Strip(out.String()))
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
 	frame := out.String()
-	if strings.Contains(tui.Strip(frame[strings.LastIndex(frame, tui.ClearScreen):]), "context canceled") {
-		t.Errorf("a read ran under a cancelled context:\n%s", tui.Strip(frame))
+	if strings.Contains(strutil.Strip(frame[strings.LastIndex(frame, tui.ClearScreen):]), "context canceled") {
+		t.Errorf("a read ran under a cancelled context:\n%s", strutil.Strip(frame))
 	}
 	if !strings.Contains(frame, "\x1b]8;;https://github.com/acme/project/issues/") {
 		t.Errorf("palette frames lack the issue hyperlinks: %q", frame)
@@ -264,7 +265,7 @@ func TestRoundOverviewReopenDropsOldPass(t *testing.T) {
 	<-finished
 	second := openingScreen(newRoundScreen(local, load, time.Now, roundRefresh))
 	second2, _ := second.Update(tui.Done{Tag: cmd.Tag}) // the old pass reports in
-	out := tui.Strip(second2.Render(100, 20, tui.Style{}))
+	out := strutil.Strip(second2.Render(100, 20, tui.Style{}))
 	if !strings.Contains(out, "loading…") || strings.Contains(out, "updated ") {
 		t.Errorf("an old pass's Done reached the new screen:\n%s", out)
 	}

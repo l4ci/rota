@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/golden"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // key turns a readable name into a Key.
@@ -86,7 +87,7 @@ type goldenIn struct {
 // frameLines strips the style from a frame and checks its size.
 func frameLines(t *testing.T, frame string) []string {
 	t.Helper()
-	lines := strings.Split(Strip(frame), "\n")
+	lines := strings.Split(strutil.Strip(frame), "\n")
 	if len(lines) != gh {
 		t.Errorf("frame has %d lines, want %d", len(lines), gh)
 	}
@@ -566,7 +567,7 @@ func TestFrameAndHints(t *testing.T) {
 	if got := Hints(hs, 10, Style{}); got != "q quit · …" {
 		t.Errorf("fit hints %q", got)
 	}
-	if got := Hints(hs, 100, Style{Color: true}); Strip(got) != "q quit · enter open" || got == Strip(got) {
+	if got := Hints(hs, 100, Style{Color: true}); strutil.Strip(got) != "q quit · enter open" || got == strutil.Strip(got) {
 		t.Errorf("styled hints %q", got)
 	}
 }

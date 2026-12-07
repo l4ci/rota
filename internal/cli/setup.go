@@ -660,3 +660,11 @@ func setupList(defs map[string]string, sigs map[string]setupSignal) Result {
 	lines = append(lines, "", "answer with: rota setup --set <key>=<value> (repeatable); rota setup --yes takes the suggestions, else the defaults")
 	return Result{Data: jsonx.Obj("questions", qs), Text: strings.Join(lines, "\n")}
 }
+
+func compact(v any) string {
+	b, err := jsonx.MarshalCompact(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
+}

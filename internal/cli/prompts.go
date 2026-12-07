@@ -8,7 +8,7 @@ import (
 
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/prompts"
-	"github.com/l4ci/rota/internal/tui"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 func promptsCommands() *Command {
@@ -36,7 +36,7 @@ func promptsList(fs *flag.FlagSet) RunFunc {
 		}
 		lines := make([]string, 0, len(views))
 		for _, v := range views {
-			lines = append(lines, fmt.Sprintf("%s\trevision %d\t%s", tui.Sanitize(v.Name, false), v.Revision, v.Status))
+			lines = append(lines, fmt.Sprintf("%s\trevision %d\t%s", strutil.Sanitize(v.Name, false), v.Revision, v.Status))
 		}
 		return Result{Data: jsonx.Obj("sections", views), Text: strings.Join(lines, "\n")}, nil
 	}
@@ -141,14 +141,14 @@ func promptsUpgradeReport(root string) (stale []any, lines []string) {
 	}
 	views, err := prompts.Open(root, prompts.Catalog()).List()
 	if err != nil {
-		return nil, []string{"prompts: " + tui.Sanitize(err.Error(), false)}
+		return nil, []string{"prompts: " + strutil.Sanitize(err.Error(), false)}
 	}
 	for _, v := range views {
 		if v.Status != prompts.StatusChanged && v.Status != prompts.StatusRemoved {
 			continue
 		}
 		stale = append(stale, jsonx.Obj("name", v.Name, "status", string(v.Status), "revision", v.Revision))
-		name := tui.Sanitize(v.Name, false)
+		name := strutil.Sanitize(v.Name, false)
 		lines = append(lines, fmt.Sprintf("prompt %s: built-in default %s since revision %d; compare with: rota prompts show %s", name, v.Status, v.Revision, name))
 	}
 	return stale, lines
@@ -172,14 +172,14 @@ func promptText(v prompts.View) string {
 		override = *v.Override
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\trevision %d\t%s\n", tui.Sanitize(v.Name, false), v.Revision, v.Status)
+	fmt.Fprintf(&b, "%s\trevision %d\t%s\n", strutil.Sanitize(v.Name, false), v.Revision, v.Status)
 	for _, blk := range [][2]string{
 		{"Baseline (saved against)", v.Baseline},
 		{"Default (this binary)", v.Default},
 		{"Override", override},
 		{"Effective (expanded reporting section)", v.Effective},
 	} {
-		fmt.Fprintf(&b, "\n%s:\n  %s\n", blk[0], strings.ReplaceAll(tui.Sanitize(blk[1], true), "\n", "\n  "))
+		fmt.Fprintf(&b, "\n%s:\n  %s\n", blk[0], strings.ReplaceAll(strutil.Sanitize(blk[1], true), "\n", "\n  "))
 	}
 	if len(v.History) > 0 {
 		b.WriteString("\nHistory:\n")
@@ -188,7 +188,7 @@ func promptText(v prompts.View) string {
 			if r.Override == nil {
 				kind = "adopt default"
 			}
-			fmt.Fprintf(&b, "  %d\t%s\tbaseline %.12s\n", r.Revision, kind, tui.Sanitize(r.BaselineDigest, false))
+			fmt.Fprintf(&b, "  %d\t%s\tbaseline %.12s\n", r.Revision, kind, strutil.Sanitize(r.BaselineDigest, false))
 		}
 	}
 	return strings.TrimSuffix(b.String(), "\n")
@@ -198,8 +198,8 @@ func promptText(v prompts.View) string {
 // stale or removed write is 4, and a damaged store (malformed, symlinked) or
 // anything else is 1. name is the section the verb was given, "" for list.
 func promptsErr(err error, name string) error {
-	msg := tui.Sanitize(err.Error(), false)
-	name = tui.Sanitize(name, false)
+	msg := strutil.Sanitize(err.Error(), false)
+	name = strutil.Sanitize(name, false)
 	switch {
 	case errors.Is(err, prompts.ErrCorrupt):
 		return Failed("%s", msg).WithHint("repair or restore .rota/prompts.json from git; rota never rewrites a damaged store")

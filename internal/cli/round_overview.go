@@ -306,9 +306,9 @@ func linkLines(e entry) []string {
 // the registry, which may carry control sequences.
 func clean(e entry, body []string) entry {
 	for _, f := range []*string{&e.issue, &e.title, &e.worker, &e.status, &e.model, &e.pr, &e.label} {
-		*f = tui.Sanitize(*f, false)
+		*f = strutil.Sanitize(*f, false)
 	}
-	e.body = tui.Sanitize(strings.Join(body, "\n"), true)
+	e.body = strutil.Sanitize(strings.Join(body, "\n"), true)
 	return e
 }
 
