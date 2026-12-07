@@ -390,6 +390,9 @@ func ResetKey(root string, env cfgdir.Env, key string) (had bool, err error) {
 			had = true
 		}
 	}
+	if !had {
+		return false, nil
+	}
 	return had, Reset(root, env, key)
 }
 
