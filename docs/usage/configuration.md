@@ -784,7 +784,7 @@ Fourteen keys moved out of `work.*` into `round.*` because only rounds read them
 
 `rota migrate config` shows what it would change and writes nothing. `rota migrate config --apply` moves each old name to its new name in both `.rota/config.json` and `.rota/config.local.json`, with the value unchanged. If an old name and its new name are both set to different values, it refuses with exit 4 and writes nothing. Resolve that pair by hand with `rota config set`, then run it again. `rota config fill` and `rota init` run the same migration. The same verb then runs the accounts step from [Folding the account keys](#folding-the-account-keys) and the scope step from [Moving keys to their layer](#moving-keys-to-their-layer).
 
-While a config still holds an old name, these verbs exit 4 with `blockedBy: config migration` and list the old keys: `rota round ...`, `rota worker ...`, `rota doctor`, `rota orchestrate`, `rota keepalive`, `rota layout`, `rota limit` and bare `rota`. Other verbs only print a warning. `rota config check` lists an old name as `unknown`.
+While a config still holds an old name, these verbs exit 4 with `blockedBy: config migration` and list the old keys: `rota round ...`, `rota worker ...`, `rota doctor`, `rota orchestrate`, `rota keepalive`, `rota layout` and `rota limit`. Other verbs only print a warning. `rota config check` lists an old name as `unknown`.
 
 ```bash
 rota migrate config
@@ -1155,7 +1155,7 @@ Fixed constants (no longer configurable; a leftover value is ignored):
 
 ## The config screen
 
-`rota config edit`, `rota config --ui`, `rota config show --ui` and the Config entry of the bare-`rota` menu open the same screen. It needs a terminal that can take raw mode: off a terminal, with `--json` or under `TERM=dumb`, the verb refuses and points at `rota config set <key> <value>`. There is no line-prompt fallback.
+`rota config edit`, `rota config --ui`, `rota config show --ui` open the same screen. It needs a terminal that can take raw mode: off a terminal, with `--json` or under `TERM=dumb`, the verb refuses and points at `rota config set <key> <value>`. There is no line-prompt fallback.
 
 Keys sit under their section (`orchestrator`, `work`, `ship`, `round`, ...). Each row reads `key  value  [source]`, where the source is `default`, `project` (`.rota/config.json`) or `local` (`.rota/config.local.json`). A value that differs from the schema default is highlighted, and the group header counts how many do. The pane on the right shows the key's description, type, default, current value, where it is set and, for enum keys, the choices.
 

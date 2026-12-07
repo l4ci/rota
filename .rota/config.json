@@ -95,7 +95,6 @@
       "ux": {
         "paths": [
           "internal/cli/exit.go",
-          "internal/cli/palette.go",
           "internal/tui/**",
           "docs/usage/**"
         ],

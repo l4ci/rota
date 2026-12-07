@@ -94,16 +94,7 @@ hooks and run the orchestrator under `rota keepalive run`:
 rota orchestrate
 ```
 
-Bare `rota` in a terminal opens a palette with Orchestrate preselected, so `rota` then Enter does the
-same. Arrow keys or `j`/`k` move, a digit runs that entry, typing filters by name, `Esc` clears the
-filter or quits, and `q` or Ctrl-C quits. The other entries are round status, a View toggle, doctor, skills update,
-projects and config. Round status, doctor, projects and config open their screen inside the palette, and `q` or `Esc`
-returns to the list. Skills update prints its output, then any key returns. The View toggle switches a herdr round
-between split and tabs ([layout](#layout)). Its label marks the layout in force, and it is hidden under tmux or when no
-round is running. Outside an initialized
-project Setup is preselected and the project entries are hidden. A pipe, `--json` or any argument skips the
-palette, so scripts and agents see no extra output. `NO_COLOR` and `TERM=dumb` are honored; a dumb
-terminal gets a numbered `choice:` prompt.
+Bare `rota` does not launch anything: it exits 2 with `missing command`. Use `rota orchestrate` to start the session and `rota setup` in a directory without `.rota/`.
 
 That runs `rota doctor`, stops if a check fails, then opens an orchestrator session that has already
 started `/rota-orchestrate`. Nothing is typed into a pane. The session runs under
@@ -355,7 +346,7 @@ know the sequence ignore it.
 
 ## The status screen
 
-`rota round status --ui` (also Round status in the palette) is a read-only overview of the round, so you can watch it
+`rota round status --ui` is a read-only overview of the round, so you can watch it
 without keeping the issue tracker open. It opens at once on the slots in the registry, then loads the host, tracker and
 quota in the background; keys, scrolling and `q` work while a read is slow, and leaving the screen cancels it. It
 refreshes about every five seconds, one read at a time. The header says `loading…` until the first read finishes, then

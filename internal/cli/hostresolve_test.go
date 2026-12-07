@@ -42,24 +42,6 @@ func (h *notifyHerdr) Notify(_ context.Context, title, _ string) {
 
 // The host decision reads Deps' getenv and lookPath, not the process's: a
 // process env that says tmux must not leak into a test that fakes herdr.
-func TestPaletteHeaderHostFollowsDepsEnv(t *testing.T) {
-	root := hostRoot(t)
-	t.Setenv("TMUX", "/tmp/tmux-real")
-	t.Setenv("HERDR_ENV", "")
-	deps := testDeps()
-	deps.Getenv = func(k string) string {
-		if k == "HERDR_ENV" {
-			return "1"
-		}
-		return ""
-	}
-	deps.LookPath = func(string) (string, error) { return "/fake/herdr", nil }
-	c := &Ctx{Deps: deps, Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: io.Discard}
-	if got := paletteHeader(c, true).Host; got != host.Herdr.String() {
-		t.Errorf("palette host = %q in %s, want herdr from Deps env", got, root)
-	}
-}
-
 func TestKeepaliveNotifyHostFollowsDepsEnv(t *testing.T) {
 	root := hostRoot(t)
 	t.Setenv("HERDR_ENV", "")
