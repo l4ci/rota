@@ -44,8 +44,16 @@ func roundBounce(fs *flag.FlagSet) RunFunc {
 				fmt.Sprintf("%s is bundled under %s (slot %s): a bundle bounces once, on its lead", tracker.RefOf(issue), tracker.RefOf(lead), slotName),
 				fmt.Sprintf("run `rota round bounce %s`", lead), "lead", lead)
 		}
-		if !*force {
-			if refused := noBlockingFindings(c, root, issue, *slot, *head); refused != nil {
+		// One lookup for the guard, the post and the hint, so all three read the
+		// same branch. A registry the strict reader refuses lets the bounce count
+		// (no guard); the post and hint read it tolerantly.
+		reg, regErr := worker.LoadRegistry(root)
+		if regErr != nil {
+			reg = worker.LoadRegistryTolerant(root)
+		}
+		target := resolveBounced(reg, issue, *slot)
+		if !*force && regErr == nil {
+			if refused := noBlockingFindings(c, root, issue, target, *head); refused != nil {
 				d := jsonx.NewObject()
 				d.Set("issue", issue)
 				return blockedRefusalErr(d, blockedby.NoBlockingFinds, refused)
@@ -62,7 +70,7 @@ func roundBounce(fs *flag.FlagSet) RunFunc {
 		var posted bool
 		var pr string
 		res, err := worker.Bounce(store, nil, issue, *slot, *head, set.MaxBounces, func(worker.BounceRecord) (err error) {
-			posted, pr, err = postSupportBounce(c, env, root, issue, *slot, *head)
+			posted, pr, err = postSupportBounce(c, env, root, target, *head)
 			return err
 		})
 		if err != nil {
@@ -74,15 +82,7 @@ func roundBounce(fs *flag.FlagSet) RunFunc {
 			if res.UndoErr != nil {
 				return Result{}, res.Err()
 			}
-			slotName := *slot
-			if slotName == "" {
-				for _, s := range worker.LoadRegistryTolerant(root).Slots() {
-					if s.HeldID() == issue {
-						slotName = s.Name()
-						break
-					}
-				}
-			}
+			slotName := target.Slot
 			d := jsonx.NewObject()
 			d.Set("issue", issue)
 			d.Set("branch", noPR.Branch)
@@ -124,23 +124,12 @@ func bundleHolder(root, issue string) (slot, lead string) {
 
 // noBlockingFindings is the refusal of a bounce when the verdicts recorded at
 // the PR's current head judged it and none of their findings blocks: a nit does
-// not cost a bounce (#963). The branch is the named slot's, else the slot
-// holding the issue. Without a branch, a head, or a review verdict at that head
+// not cost a bounce (#963). The branch is the resolved target's. Without a branch, a head, or a review verdict at that head
 // the bounce is not a verdict-driven one and counts as before. A FAIL record,
 // or one with an item FAIL, always counts as blocking, findings or not. The
 // store is read under the sub-repo key, as the gate reads it.
-func noBlockingFindings(c *Ctx, root, issue, slot, head string) error {
-	reg, err := worker.LoadRegistry(root)
-	if err != nil {
-		return nil
-	}
-	var branch string
-	for _, s := range reg.Slots() {
-		if (slot != "" && s.Name() == slot) || (slot == "" && s.Holds(issue)) {
-			branch = s.Branch()
-			break
-		}
-	}
+func noBlockingFindings(c *Ctx, root, issue string, target bouncedPR, head string) error {
+	branch := target.Branch
 	if branch == "" {
 		return nil
 	}
@@ -162,6 +151,28 @@ func noBlockingFindings(c *Ctx, root, issue, slot, head string) error {
 		Hint: "file the deferred findings with `rota verdict add --file-deferred`, or pass --force to bounce anyway"}
 }
 
+// bouncedPR is where a bounced item's PR lives: the slot holding it (empty
+// when only a queued record does), its branch and its PR ref.
+type bouncedPR struct{ Slot, Branch, PR string }
+
+// resolveBounced is the one lookup of "issue or named slot to branch and PR"
+// that round bounce's nit guard, post and no-PR hint share. The slot is the
+// named one, else the one whose HeldID is the issue (a bundle lead; a member
+// never reaches here, bundleHolder refuses it first). With no slot named and
+// none holding the issue, the queued record of a PR whose slot was reused
+// stands in. A zero result means nothing holds the issue.
+func resolveBounced(reg worker.Registry, issue, slot string) bouncedPR {
+	for _, s := range reg.Slots() {
+		if (slot != "" && s.Name() == slot) || (slot == "" && s.Holds(issue)) {
+			return bouncedPR{Slot: s.Name(), Branch: s.Branch(), PR: s.PR()}
+		}
+	}
+	if q := reg.QueuedIssue(issue); slot == "" && q != nil {
+		return bouncedPR{Branch: q.Branch, PR: q.PR}
+	}
+	return bouncedPR{Slot: slot}
+}
+
 // checkedBounceStore is the bounce store, after refusing a slot that is not in
 // the pool before anything is written.
 func checkedBounceStore(env worker.Env, root, slot string) (worker.BounceStore, error) {
@@ -180,18 +191,8 @@ func checkedBounceStore(env worker.Env, root, slot string) (worker.BounceStore, 
 // built it (#1598 AC-8), with the open findings of the branch's review verdict
 // as the reason. The PR is the named slot's, else the one of the slot or the
 // queued record holding the issue; any other PR posts nothing.
-func postSupportBounce(c *Ctx, env worker.Env, root, issue, slot, head string) (posted bool, pr string, err error) {
-	reg := worker.LoadRegistryTolerant(root)
-	var branch string
-	for _, s := range reg.Slots() {
-		if (slot != "" && s.Name() == slot) || (slot == "" && s.HeldID() == issue) {
-			branch, pr = s.Branch(), s.PR()
-			break
-		}
-	}
-	if q := reg.QueuedIssue(issue); branch == "" && slot == "" && q != nil {
-		branch, pr = q.Branch, q.PR
-	}
+func postSupportBounce(c *Ctx, env worker.Env, root string, target bouncedPR, head string) (posted bool, pr string, err error) {
+	branch, pr := target.Branch, target.PR
 	why := "The orchestrator sent the PR back after review: read the review on this PR."
 	if fs := openFindings(branchVerdicts(c, root, branch)); len(fs) > 0 {
 		why = "Open findings:\n- " + strings.Join(fs, "\n- ")

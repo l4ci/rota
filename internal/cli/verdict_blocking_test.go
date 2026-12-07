@@ -99,6 +99,45 @@ func TestRoundBounceCountsWithABlockingFinding(t *testing.T) {
 	}
 }
 
+// queuedBounceFixture is bounceFixtureVerdict with the PR queued: the slot was
+// reused, so only the queued record holds issue 31 and its branch.
+func queuedBounceFixture(t *testing.T, findings, v string) (dir, head string) {
+	t.Helper()
+	dir, head = bounceFixtureVerdict(t, findings, v)
+	if err := os.WriteFile(filepath.Join(dir, ".rota", "workers.json"), []byte(`{"slots":[{"name":"w1","branch":"park/w1","state":"idle"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Update(dir, func(d *worker.Doc) {
+		d.QueuePR(worker.QueuedPR{Issue: "31", PR: "#900", From: "w1", Branch: "feat/x"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return dir, head
+}
+
+// The nit guard (#963) reads a queued PR's branch as it reads a slot's.
+func TestRoundBounceQueuedPRRefusesWithoutBlockingFindings(t *testing.T) {
+	dir, head := queuedBounceFixture(t, `{"findings":[{"severity":"minor","title":"nit"}]}`, "CONCERNS")
+	code, out, errOut := rotaIn(t, dir, "round", "bounce", "31", "--head", head, "--json")
+	d := data(t, out)
+	if code != 4 || d["blockedBy"] != "no blocking findings" || d["changed"] != false {
+		t.Fatalf("refusal: %d %v %s", code, d, errOut)
+	}
+	if n := worker.LoadRegistryTolerant(dir).Bounces("31"); n != 0 {
+		t.Errorf("a refused bounce must not count, registry says %d", n)
+	}
+}
+
+func TestRoundBounceQueuedPRCountsAFailVerdict(t *testing.T) {
+	dir, head := queuedBounceFixture(t, `{"findings":[{"severity":"minor","title":"nit"}]}`, "FAIL")
+	if code, _, errOut := rotaIn(t, dir, "round", "bounce", "31", "--head", head, "--json"); code != 0 {
+		t.Fatalf("FAIL verdict: %d %s", code, errOut)
+	}
+	if n := worker.LoadRegistryTolerant(dir).Bounces("31"); n != 1 {
+		t.Errorf("registry says %d bounces, want 1", n)
+	}
+}
+
 // A verdict recorded at an older head does not judge the new one.
 func TestRoundBounceIgnoresAStaleVerdict(t *testing.T) {
 	dir, _ := bounceFixture(t, `{"findings":[{"severity":"minor","title":"nit"}]}`)
