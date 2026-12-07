@@ -53,9 +53,9 @@ func issueRows(be Backend, umbrella bool, onHold string) ([]Row, error) {
 	return rows, nil
 }
 
-// OpenRows lists the open items of be in section order, with the Markdown the
-// listing renders its titles from. ok is false when there is no backlog to
-// read: no BACKLOG.md in file mode.
+// OpenRows lists the open items of be in section order. md is the file-mode
+// backlog, used to preserve its active titles (including completed bullets);
+// issue titles come from rows. ok is false when no BACKLOG.md exists in file mode.
 func OpenRows(be Backend) (rows []Row, md string, ok bool, err error) {
 	rows, err = be.Rows()
 	if errors.Is(err, ErrNotFound) {
@@ -64,33 +64,26 @@ func OpenRows(be Backend) (rows []Row, md string, ok bool, err error) {
 	if err != nil {
 		return nil, "", false, err
 	}
-	if md, err = be.Markdown(0); err != nil {
-		return nil, "", false, err
+	if !be.Capabilities().IssueIDs {
+		if md, err = be.Markdown(0); err != nil {
+			return nil, "", false, err
+		}
 	}
 	return rows, md, true, nil
 }
 
-// activeIn is whether an issue row is claimed by an active stream. A
-// stream names its items in any spelling an issue answers to; a spelling that
-// does not name the sub-repo ("F12", "12") counts only when the stream is in
-// that sub-repo or in none, because another sub-repo's F12 is another item.
-// A single-repo row has no other sub-repo to confuse it with.
-func (r Row) activeIn(active []Active) bool {
+// matchesActive applies the same spelling and repo rules to active titles and
+// table membership. Unqualified issue refs belong to the stream's repo, or all
+// repos when the stream has none; qualified refs name their own repo.
+func (r Row) matchesActive(id, repo string) bool {
 	if r.Number == 0 {
-		return false // a file-mode row: BuildListing matches its ID exactly
+		return r.ID == id // file ids and key-based trackers use exact spellings
 	}
-	for _, e := range active {
-		for _, id := range e.Items {
-			if !r.IssueMatches(map[string]bool{id: true}) {
-				continue
-			}
-			qualified := strings.Contains(id, ":") || strings.Index(id, "#") > 0
-			if qualified || r.Repo == "" || e.Repo == "" || e.Repo == r.Repo {
-				return true
-			}
-		}
+	if !r.IssueMatches(map[string]bool{id: true}) {
+		return false
 	}
-	return false
+	qualified := strings.Contains(id, ":") || strings.Index(id, "#") > 0
+	return qualified || r.Repo == "" || repo == "" || repo == r.Repo
 }
 
 // IssueMatches is whether r is one of the wanted references, in every
@@ -190,9 +183,9 @@ var (
 	idInRelatedRe   = itemid.BracketedIDRe
 )
 
-// titleOf is the backlog view's title_of: the text between the ID and the first "."
-// of the item's bullet, which keeps the [tag] of a tagged item; "?" when the
-// ID has no bullet or no ".".
+// titleOf preserves file-mode titles: the text between the ID and the first
+// "." of the item's bullet, including its [tag]; "?" when the ID has no bullet
+// or no ".". Completed bullets still supply titles for active file items.
 func titleOf(md, id string) string {
 	m := boldRef(id).FindString(md)
 	if m == "" {
@@ -211,12 +204,31 @@ func titleOf(md, id string) string {
 // that matched; In Progress is never filtered.
 func BuildListing(rows []Row, md string, active []Active, grep string) *Listing {
 	l := &Listing{Clusters: [][]string{}}
-	activeIDs := map[string]bool{}
+	activeRows := map[int]bool{}
 	for _, e := range active {
 		for _, id := range e.Items {
-			activeIDs[id] = true
-			l.InProgress = append(l.InProgress, InProgress{ID: id, Type: itemid.ItemType(id), Title: titleOf(md, id),
-				Branch: e.Branch, StartedAt: e.StartedAt, Repo: e.Repo})
+			p := InProgress{ID: id, Type: itemid.ItemType(id), Title: "?",
+				Branch: e.Branch, StartedAt: e.StartedAt, Repo: e.Repo}
+			if md != "" {
+				p.Title = titleOf(md, id)
+			}
+			found := false
+			for i, r := range rows {
+				if !r.matchesActive(id, e.Repo) {
+					continue
+				}
+				activeRows[i] = true
+				if !found {
+					if md == "" {
+						p.Title = r.Title
+					}
+					if p.Type == "" {
+						p.Type = r.Type
+					}
+					found = true
+				}
+			}
+			l.InProgress = append(l.InProgress, p)
 		}
 	}
 	pat := strings.ToLower(grep)
@@ -230,8 +242,8 @@ func BuildListing(rows []Row, md string, active []Active, grep string) *Listing 
 		}
 		return 3
 	}
-	for _, r := range rows {
-		if activeIDs[r.ID] || r.activeIn(active) || !match(r) {
+	for i, r := range rows {
+		if activeRows[i] || !match(r) {
 			continue
 		}
 		lr := ListRow{Row: r, Related: strings.TrimRight(r.Fields.Get("related"), "."),
@@ -249,7 +261,7 @@ func BuildListing(rows []Row, md string, active []Active, grep string) *Listing 
 	sort.SliceStable(l.Features, func(i, j int) bool { return rank(size, l.Features[i].Tag) < rank(size, l.Features[j].Tag) })
 
 	l.cluster(rows, match)
-	l.render(md, active, grep)
+	l.render(active, grep)
 	return l
 }
 
@@ -474,7 +486,7 @@ func first10(s string) string {
 // render builds the Markdown the backlog view prints, line by line as the helper
 // does: each out entry is one joined segment, and a heading carries its own
 // trailing newline.
-func (l *Listing) render(md string, active []Active, grep string) {
+func (l *Listing) render(active []Active, grep string) {
 	var out []string
 	if len(active) > 0 {
 		showRepo := false

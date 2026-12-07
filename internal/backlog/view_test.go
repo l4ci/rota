@@ -256,11 +256,12 @@ func TestBuildListingIssuesKeepSpellings(t *testing.T) {
 	}
 }
 
-func TestTitleOf(t *testing.T) {
+func TestBuildListingFileActiveTitles(t *testing.T) {
 	md := "- **[B01] [P1] Tagged one.** x\n- **[T01] Task.** y\n- **[T02] No period**\n- ~~**[B09] [P2] Done. Really.** z~~ Done 2026-01-01 [`a`]\n"
 	for id, want := range map[string]string{"B01": "[P1] Tagged one", "T01": "Task", "T02": "?", "B09": "[P2] Done", "B99": "?"} {
-		if got := titleOf(md, id); got != want {
-			t.Errorf("titleOf(%s) = %q, want %q", id, got, want)
+		l := listing(t, md, []Active{{Items: []string{id}}}, "")
+		if got := l.InProgress[0].Title; got != want {
+			t.Errorf("active title for %s = %q, want %q", id, got, want)
 		}
 	}
 }
@@ -337,9 +338,9 @@ func TestLoadSummaryInputs(t *testing.T) {
 
 // A single-repo issue row that is active under any accepted spelling is listed
 // only under In Progress.
-func TestBuildListingHidesActiveSingleRepoIssueRowsBySpelling(t *testing.T) {
+func TestBuildListingActiveIssueSpellings(t *testing.T) {
 	tr := &fakeTracker{Issues: []Issue{
-		{Key: tracker.NumKey(12), Title: "Idea", State: "open", Labels: []string{"type:feature"}},
+		{Key: tracker.NumKey(12), Title: "Idea. Keep the whole title", State: "open", Labels: []string{"type:feature"}},
 	}}
 	rows, md, _, err := OpenRows(&Issues{Cfg: mustDecode(t, `{}`), Tracker: tr})
 	if err != nil {
@@ -348,7 +349,10 @@ func TestBuildListingHidesActiveSingleRepoIssueRowsBySpelling(t *testing.T) {
 	for _, spelling := range []string{"12", "#12", "F12"} {
 		l := BuildListing(rows, md, []Active{{Items: []string{spelling}, Repo: "rota"}}, "")
 		if len(l.Features) != 0 || len(l.InProgress) != 1 {
-			t.Errorf("%s: features %+v in progress %+v", spelling, l.Features, l.InProgress)
+			t.Fatalf("%s: features %+v in progress %+v", spelling, l.Features, l.InProgress)
+		}
+		if p := l.InProgress[0]; p.ID != spelling || p.Title != "Idea. Keep the whole title" || p.Type != "F" || p.Repo != "rota" {
+			t.Errorf("%s: in progress %+v", spelling, p)
 		}
 	}
 }
