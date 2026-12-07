@@ -101,11 +101,6 @@ type Ctx struct {
 	verbArgs []string
 }
 
-// stdoutIsTerminal is whether the invocation's output reaches a terminal.
-func (c *Ctx) stdoutIsTerminal() bool {
-	return c.deps().IsTerminal(c.Stdout)
-}
-
 // Context is the verb's context. run cancels it on SIGINT and SIGTERM, so a
 // Ctrl-C reaches the forge and git calls in flight.
 func (c *Ctx) Context() context.Context {
@@ -338,7 +333,7 @@ func runWithContext(ctx context.Context, root *Command, deps *Deps, args []strin
 	i := 0
 	// The root has no verb of its own, so global flags and command words both
 	// come before the verb.
-	for ; i < len(args) && (cmd.Verb == nil || descends(cmd, args[i]) || (cmd == root && isFlag(args[i]))); i++ {
+	for ; i < len(args) && (cmd.Verb == nil || descends(cmd, args[i])); i++ {
 		tok := args[i]
 		switch {
 		case tok == "--":
