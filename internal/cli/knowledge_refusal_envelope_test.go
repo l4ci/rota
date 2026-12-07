@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/extknowledge"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/knowledge"
 )
@@ -66,15 +67,23 @@ func TestKnowledgeFailCoversEveryExit4Sentinel(t *testing.T) {
 	for _, tc := range []struct {
 		sentinel error
 		blocked  string
+		clone    bool
 	}{
-		{knowledge.ErrInvalid, "invalid"},
-		{knowledge.ErrExists, "exists"},
-		{knowledge.ErrMultiMatch, "ambiguous"},
-		{knowledge.ErrAliasCollision, "alias-collision"},
+		{knowledge.ErrInvalid, "invalid", false},
+		{knowledge.ErrExists, "exists", false},
+		{knowledge.ErrMultiMatch, "ambiguous", false},
+		{knowledge.ErrAliasCollision, "alias-collision", false},
+		{extknowledge.ErrBusy, "busy", true},
+		{extknowledge.ErrDirty, "dirty", true},
+		{extknowledge.ErrDiverged, "diverged", true},
+		{extknowledge.ErrIdentity, "identity", true},
 	} {
 		fails := map[string]func(error) (Result, error){"project": knFail, "external": extFail}
-		if tc.sentinel == knowledge.ErrAliasCollision {
+		switch tc.sentinel {
+		case knowledge.ErrAliasCollision:
 			delete(fails, "external") // glossary-only: the external store never raises it
+		case extknowledge.ErrBusy, extknowledge.ErrDirty, extknowledge.ErrDiverged, extknowledge.ErrIdentity:
+			delete(fails, "project") // clone-only: the project store has no clone
 		}
 		for name, fail := range fails {
 			t.Run(tc.blocked+"/"+name, func(t *testing.T) {
@@ -92,7 +101,8 @@ func TestKnowledgeFailCoversEveryExit4Sentinel(t *testing.T) {
 				if by != tc.blocked || changed != false {
 					t.Errorf("blockedBy = %v, changed = %v, want %q, false", by, changed, tc.blocked)
 				}
-				if e.Error() != "detail" {
+				// The clone sentinels keep their text: it names what is wrong with the clone.
+				if want := "detail"; e.Error() != want && !(tc.clone && strings.HasSuffix(e.Error(), want)) {
 					t.Errorf("message = %q, want the prefix trimmed", e.Error())
 				}
 			})

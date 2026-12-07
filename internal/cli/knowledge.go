@@ -770,6 +770,11 @@ var knRefusals = []struct {
 	{knowledge.ErrExists, blockedby.Exists},
 	{knowledge.ErrMultiMatch, blockedby.Ambiguous},
 	{knowledge.ErrInvalid, blockedby.Invalid},
+	// The external clone's own refusals; the project store never raises them.
+	{extknowledge.ErrBusy, blockedby.Busy},
+	{extknowledge.ErrDirty, blockedby.Dirty},
+	{extknowledge.ErrDiverged, blockedby.Diverged},
+	{extknowledge.ErrIdentity, blockedby.Identity},
 }
 
 // refusalData pairs e with the failure data of err's exit-4 sentinel.
