@@ -564,6 +564,26 @@ def gh_api(db, args):
                 x[k] = fields[k]
         save(db)
         emit(gm(x))
+    elif re.match(r"^pulls/\d+$", rest) and method in ("GET", "PATCH"):
+        p = find_pr(db.get("prs", []), rest.split("/")[1])
+        if method == "PATCH":
+            f = opts.get("input")
+            body = json.loads(sys.stdin.read() if f and f[-1] == "-" else open(f[-1]).read())
+            for k in ("body", "base"):
+                if k in body:
+                    p[k] = body[k]
+            save(db)
+        emit({"body": p["body"], "base": {"ref": p["base"]},
+              "head": {"ref": p["head"], "sha": p["sha"]}})
+    elif re.match(r"^issues/\d+/assignees$", rest) and method == "POST":
+        i = find_issue(db, rest.split("/")[1])
+        f = opts.get("input")
+        body = json.loads(sys.stdin.read() if f and f[-1] == "-" else open(f[-1]).read())
+        for name in body["assignees"]:
+            if name not in i["assignees"]:
+                i["assignees"].append(name)
+        save(db)
+        emit({"assignees": [{"login": name} for name in i["assignees"]]})
     elif re.match(r"^issues/\d+$", rest) and method in ("GET", "PATCH"):
         i = find_issue(db, rest.split("/")[1])
         if method == "PATCH":
@@ -583,7 +603,7 @@ def gh_api(db, args):
         emit({"number": i["number"], "title": i["title"], "body": i["body"],
               "labels": [{"name": n} for n in i["labels"]],
               "milestone": {"title": i["milestone"][0], "number": i["milestone"][1]} if i["milestone"] else None,
-              "state": i["state"]})
+              "state": i["state"], "assignees": [{"login": name} for name in i["assignees"]]})
     elif re.match(r"^issues/\d+/labels$", rest) and method == "POST":
         i = find_issue(db, rest.split("/")[1])
         f = opts.get("input")

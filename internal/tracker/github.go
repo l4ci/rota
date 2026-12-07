@@ -703,8 +703,34 @@ func (g *GitHub) AssignSelf(ctx context.Context, key IssueKey) error {
 	if err != nil {
 		return err
 	}
-	_, err = g.run(ctx, []string{"issue", "edit", strconv.Itoa(number), "--add-assignee", "@me"}, "")
-	return err
+	me, err := g.AuthenticatedUser(ctx)
+	if err != nil {
+		return err
+	}
+	if me == "" {
+		return failed("cannot resolve authenticated GitHub user")
+	}
+	// The additive endpoint preserves assignees written by other users.
+	path := fmt.Sprintf("repos/{owner}/{repo}/issues/%d", number)
+	buf, err := json.Marshal(map[string][]string{"assignees": {me}})
+	if err != nil {
+		return err
+	}
+	if _, err := g.run(ctx, []string{"api", "-X", "POST", path + "/assignees", "--input", "-"}, string(buf)); err != nil {
+		return err
+	}
+	var got struct {
+		Assignees []struct{ Login string } `json:"assignees"`
+	}
+	if err := g.json(ctx, []string{"api", path}, &got); err != nil {
+		return err
+	}
+	for _, a := range got.Assignees {
+		if strings.EqualFold(a.Login, me) {
+			return nil
+		}
+	}
+	return failed("GitHub accepted issue #%d update without: assignee %s", number, me)
 }
 
 func (g *GitHub) OpenPRs(ctx context.Context) ([]PR, error) {
@@ -839,13 +865,39 @@ func (g *GitHub) PRRequestMerge(ctx context.Context, pr int, o MergeOpts) error 
 
 // PRSetBody replaces the body of PR pr.
 func (g *GitHub) PRSetBody(ctx context.Context, pr int, body string) error {
-	_, err := g.run(ctx, []string{"pr", "edit", strconv.Itoa(pr), "--body-file", "-"}, body)
-	return err
+	return g.patchPR(ctx, pr, "body", body)
+}
+
+// patchPR writes only the requested field, leaving the head and diff alone,
+// and reads it back so a successful but unapplied write is still an error.
+func (g *GitHub) patchPR(ctx context.Context, pr int, field, value string) error {
+	path := fmt.Sprintf("repos/{owner}/{repo}/pulls/%d", pr)
+	buf, err := json.Marshal(map[string]string{field: value})
+	if err != nil {
+		return err
+	}
+	if _, err := g.run(ctx, []string{"api", "-X", "PATCH", path, "--input", "-"}, string(buf)); err != nil {
+		return err
+	}
+	var got struct {
+		Body string               `json:"body"`
+		Base struct{ Ref string } `json:"base"`
+	}
+	if err := g.json(ctx, []string{"api", path}, &got); err != nil {
+		return err
+	}
+	actual := got.Body
+	if field == "base" {
+		actual = got.Base.Ref
+	}
+	if actual != value {
+		return failed("GitHub accepted PR #%d update without: %s", pr, field)
+	}
+	return nil
 }
 
 func (g *GitHub) PRSetBase(ctx context.Context, pr int, base string) error {
-	_, err := g.run(ctx, []string{"pr", "edit", strconv.Itoa(pr), "--base", base}, "")
-	return err
+	return g.patchPR(ctx, pr, "base", base)
 }
 
 func (g *GitHub) PRMerge(ctx context.Context, pr int, o MergeOpts) (string, error) {

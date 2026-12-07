@@ -1286,14 +1286,39 @@
     {
      "name": "gh",
      "argv": [
-      "issue",
-      "edit",
-      "1",
-      "--add-assignee",
-      "@me"
+      "api",
+      "user",
+      "--paginate"
      ],
      "stdin": "",
-     "stdout": "https://github.com/fake/repo/issues/1\n",
+     "stdout": "{\"login\":\"fake-user\"}\n",
+     "stderr": "",
+     "code": 0
+    },
+    {
+     "name": "gh",
+     "argv": [
+      "api",
+      "-X",
+      "POST",
+      "repos/{owner}/{repo}/issues/1/assignees",
+      "--input",
+      "-"
+     ],
+     "stdin": "{\"assignees\":[\"fake-user\"]}",
+     "stdout": "{}\n",
+     "stderr": "",
+     "code": 0
+    },
+    {
+     "name": "gh",
+     "argv": [
+      "api",
+      "repos/{owner}/{repo}/issues/1",
+      "--paginate"
+     ],
+     "stdin": "",
+     "stdout": "{\"assignees\":[{\"login\":\"fake-user\"}]}\n",
      "stderr": "",
      "code": 0
     }
@@ -1309,14 +1334,39 @@
     {
      "name": "gh",
      "argv": [
-      "issue",
-      "edit",
-      "2",
-      "--add-assignee",
-      "@me"
+      "api",
+      "user",
+      "--paginate"
      ],
      "stdin": "",
-     "stdout": "https://github.com/fake/repo/issues/2\n",
+     "stdout": "{\"login\":\"fake-user\"}\n",
+     "stderr": "",
+     "code": 0
+    },
+    {
+     "name": "gh",
+     "argv": [
+      "api",
+      "-X",
+      "POST",
+      "repos/{owner}/{repo}/issues/2/assignees",
+      "--input",
+      "-"
+     ],
+     "stdin": "{\"assignees\":[\"fake-user\"]}",
+     "stdout": "{}\n",
+     "stderr": "",
+     "code": 0
+    },
+    {
+     "name": "gh",
+     "argv": [
+      "api",
+      "repos/{owner}/{repo}/issues/2",
+      "--paginate"
+     ],
+     "stdin": "",
+     "stdout": "{\"assignees\":[{\"login\":\"fake-user\"}]}\n",
      "stderr": "",
      "code": 0
     }
