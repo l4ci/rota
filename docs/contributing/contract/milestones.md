@@ -20,7 +20,7 @@ not change lock-file handling.
 rota milestone add --title <text> --summary <text> [--depends M01,M02] [--kind <delivery|decision>]
 repo: none
 data: {"id": string, "changed": true}
-exit: 1 when `--kind` is not `delivery` or `decision`; 2 when --title or --summary is missing; 4 when (file mode) the minted ID already has a detail file; tracker
+exit: 2 when --title or --summary is missing, or `--kind` is not `delivery` or `decision`; 4 when (file mode) the minted ID already has a detail file; tracker
 old: hv-vision-add "<--title>" "<--summary>" ["<--depends>"]    (title, summary, depends-csv were positionals 1, 2, 3)
 shim: wraps the printed ID (`M01`) as `id`; old rc 2 and 3 both become 5, rc 4 becomes 6.
 note: `--kind decision` marks a milestone of decision items (`decision:research`, `decision:grilling`): the plan gets `kind: decision` in its frontmatter plus `## Decisions` (one line per closed decision, written by `rota item complete --gist` and `rota round accept --gist`) and `## Not yet specified` (the fog). `--kind delivery` (the default) leaves the plan byte-identical to before. A decision milestone ships under the usual rule.
