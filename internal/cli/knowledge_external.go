@@ -128,7 +128,9 @@ func extErr(err error) error {
 		return Resolution("%s", err)
 	case errors.Is(err, extknowledge.ErrIdentity):
 		return Refused("%s", err).WithHint("in the knowledge clone, set git config user.name and git config user.email")
-	case errors.Is(err, extknowledge.ErrBusy), errors.Is(err, extknowledge.ErrDirty), errors.Is(err, extknowledge.ErrDiverged), errors.Is(err, extknowledge.ErrMultiMatch), errors.Is(err, extknowledge.ErrContent), errors.Is(err, extknowledge.ErrExists):
+	case errors.Is(err, extknowledge.ErrContent):
+		return Refused("%s", trimSentinel(err))
+	case errors.Is(err, extknowledge.ErrBusy), errors.Is(err, extknowledge.ErrDirty), errors.Is(err, extknowledge.ErrDiverged), errors.Is(err, extknowledge.ErrMultiMatch), errors.Is(err, extknowledge.ErrExists):
 		return Refused("%s", err)
 	case errors.Is(err, extknowledge.ErrUsage):
 		return Usage("%s", err)
@@ -138,6 +140,12 @@ func extErr(err error) error {
 		return Failed("%s", err)
 	}
 	return err
+}
+
+// extFail is extErr for a verb that can also decline: the exit-4 sentinels
+// carry the same failure data as knFail.
+func extFail(err error) (Result, error) {
+	return refusalData(err, extErr(err))
 }
 
 func extFreshen(c *Ctx, cl extknowledge.Clone) {
@@ -318,7 +326,7 @@ func knExtHit(c *Ctx, topic, title string) (Result, error) {
 	}
 	title, n, err := cl.Hit(topic, title, extSource(c))
 	if err != nil {
-		return Result{}, extErr(err)
+		return extFail(err)
 	}
 	return Result{Data: jsonx.Obj("topic", topic, "title", title, "hits", n, "changed", true), Text: fmt.Sprintf("hit: %s :: %s (hits=%d, this machine)", topic, title, n)}, nil
 }
@@ -343,7 +351,7 @@ func knExtAdd(c *Ctx, topic, title, body, date, hook string, seen extknowledge.S
 	}
 	res, err := cl.Add(c.Context(), extknowledge.AddIn{Topic: topic, Title: title, Body: body, Date: date, Source: extSource(c), Hook: hook, Seen: seen})
 	if err != nil {
-		return Result{}, extErr(err)
+		return extFail(err)
 	}
 	text := fmt.Sprintf("added: %s :: %s%s", topic, title, extLanded(res))
 	if !res.Changed {
@@ -359,7 +367,7 @@ func knExtAmend(c *Ctx, topic, fragment, body, date string, seen *extknowledge.S
 	}
 	res, err := cl.Amend(c.Context(), extknowledge.AmendIn{Topic: topic, Fragment: fragment, Text: body, Date: date, Seen: seen})
 	if err != nil {
-		return Result{}, extErr(err)
+		return extFail(err)
 	}
 	return Result{Data: extWriteData(topic, res), Text: "amended: " + res.File + extLanded(res)}, nil
 }
@@ -371,7 +379,7 @@ func knExtSplit(c *Ctx, topic string, plan *extknowledge.SplitPlan) (Result, err
 	}
 	sr, wr, err := cl.Split(c.Context(), extknowledge.SplitIn{Topic: topic, Plan: plan})
 	if err != nil {
-		return Result{}, extErr(err)
+		return extFail(err)
 	}
 	subs := []any{}
 	for _, s := range sr.Subtopics {
@@ -398,7 +406,7 @@ func knExtReplace(c *Ctx, topic, old, repl string) (Result, error) {
 	}
 	res, err := cl.Replace(c.Context(), extknowledge.ReplaceIn{Topic: topic, Old: old, New: repl})
 	if err != nil {
-		return Result{}, extErr(err)
+		return extFail(err)
 	}
 	if !res.Changed {
 		return Result{Data: extWriteData(topic, res), Text: "unchanged: " + topic + " (--old equals --new)"}, nil
@@ -413,7 +421,7 @@ func knExtRm(c *Ctx, topic, title string) (Result, error) {
 	}
 	res, err := cl.Remove(c.Context(), extknowledge.RmIn{Topic: topic, Title: title})
 	if err != nil {
-		return Result{}, extErr(err)
+		return extFail(err)
 	}
 	return Result{Data: extWriteData(topic, res, "title", title), Text: fmt.Sprintf("removed: %s :: %s (%s)%s", topic, title, res.File, extLanded(res))}, nil
 }
