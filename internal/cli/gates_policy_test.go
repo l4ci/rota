@@ -62,7 +62,7 @@ var oldSupportFenced = []string{
 // freely and refuses --mark, which writes a tracker comment main owns; setup's
 // support path writes config.local.json only, and its main path refuses the
 // initialized clone a support machine runs in (#1774).
-var oldSupportInVerb = []string{"rota config set", "rota config edit", "rota knowledge harvest", "rota setup", "rota agents write"}
+var oldSupportInVerb = []string{"rota config set", "rota config unset", "rota config edit", "rota knowledge harvest", "rota setup", "rota agents write"}
 var oldSupportAllowed = []string{
 	// The support machine's hand-back; main is refused inside the verb.
 	"rota round support return",

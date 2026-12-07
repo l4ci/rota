@@ -374,6 +374,13 @@ func TestComplete(t *testing.T) {
 			t.Errorf("changed=%v err=%v", changed, err)
 		}
 	})
+	t.Run("archived is a no-op", func(t *testing.T) {
+		f, _ := proj(t, rotaFiles(map[string]string{".rota/ARCHIVE.md": "- ~~**[B05] x.** y~~ Done 2026-01-01 [`abc`]\n"}))
+		changed, err := f.Complete("B05", CompleteInput{Commit: "abc", Date: "d", Reason: "done"})
+		if err != nil || changed {
+			t.Errorf("changed=%v err=%v", changed, err)
+		}
+	})
 	t.Run("unknown", func(t *testing.T) {
 		f, _ := proj(t, rotaFiles(nil))
 		if _, err := f.Complete("B99", CompleteInput{Reason: "done"}); !errors.Is(err, ErrNotFound) {

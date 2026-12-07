@@ -27,7 +27,7 @@
 {"name":"commentlist/task","steps":[{"exit":0,"env":{"data":{"comments":[{"kind":"decision","text":"a\nb\n\nc","who":"2026-02-02"},{"kind":"answer","text":"d","who":"2026-02-03"}],"id":"T01","type":"T"},"ok":true}}]}
 {"name":"commentlist/unknown","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"[B99] not found in BACKLOG.md or ARCHIVE.md"},"ok":false}}]}
 {"name":"complete/already-completed","steps":[{"exit":0,"env":{"data":{"changed":false,"commit":"1893ad2","id":"B08","reason":"done","type":"B"},"ok":true}}]}
-{"name":"complete/archived-id-not-found","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"[B05] not found"},"ok":false}}]}
+{"name":"complete/archived-id-noop","steps":[{"exit":0,"env":{"data":{"changed":false,"commit":"1893ad2","id":"B05","reason":"done","type":"B"},"ok":true}}]}
 {"name":"complete/bad-reason","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"--reason must be done|handed-off|blocked|dropped"},"ok":false}}]}
 {"name":"complete/blocked-note","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"1893ad2","id":"B03","reason":"blocked","type":"B"},"ok":true},"tree":{".rota/BACKLOG.md":"fa03a9d90070c7d2",".rota/counters.json":"aab9151adc86dac3"}}]}
 {"name":"complete/default-commit","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"a14968b","id":"B01","reason":"done","type":"B"},"ok":true},"tree":{".rota/BACKLOG.md":"18708da6045a8b4c",".rota/counters.json":"aab9151adc86dac3"}}]}

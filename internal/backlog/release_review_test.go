@@ -778,7 +778,21 @@ func TestIssuesMergePRReportsMergeWhenAnItemCloseFails(t *testing.T) {
 	if len(res.Closed) != 1 || res.Closed[0].Ref() != "B2" {
 		t.Fatalf("closed %+v", res.Closed)
 	}
-	if len(res.Failed) != 1 || res.Failed[0].ID != "F1" || res.Failed[0].Err == nil {
+	if len(res.Failed) != 1 || res.Failed[0].ID != "1" || res.Failed[0].Err == nil {
 		t.Fatalf("failed %+v", res.Failed)
+	}
+}
+
+// In an umbrella the failed ids are qualified like the closed ones.
+func TestUmbrellaMergePRQualifiesFailedItems(t *testing.T) {
+	u, f := rrUmbrella(t)
+	u.Scope = "gl"
+	lander := func(ctx context.Context, pt PRTracker, pr int, head string) (string, error) {
+		f["gl"].Fake.Issues = slices.DeleteFunc(f["gl"].Fake.Issues, func(is tracker.Issue) bool { return is.Num() == 1 })
+		return stubLander(ctx, pt, pr, head)
+	}
+	res, err := u.MergePRGated(25, nil, nil, lander)
+	if err != nil || len(res.Closed) != 1 || res.Closed[0].ID != "gl:2" || len(res.Failed) != 1 || res.Failed[0].ID != "gl:1" {
+		t.Fatalf("merge: %+v %v", res, err)
 	}
 }

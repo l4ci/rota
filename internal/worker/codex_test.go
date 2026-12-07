@@ -288,7 +288,7 @@ func TestDispatchCodexSpawnsOnTheDefaultHome(t *testing.T) {
 	wt := filepath.Join(dir, ".worktrees", "w1")
 	trust := []string{"-c", "projects.\"" + wt + "\".trust_level=\"trusted\"", "-c", "check_for_update_on_startup=false"}
 	want := append(append(trust, harness.CodexHookArgs("/opt/rota", keyPath)...), "--model", "gpt-x", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust", "--no-daemon", "--no-alt-screen")
-	if accountEnv(f.spawnOpts) != "" || lerr != nil || strings.Join(largs, "\x00") != strings.Join(want, "\x00") {
+	if f.spawnOpts.HarnessKind != harness.Codex || accountEnv(f.spawnOpts) != "" || lerr != nil || strings.Join(largs, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("spawn opts = %+v (args %q, want %q)", f.spawnOpts, largs, want)
 	}
 	if !strings.Contains(largs[7], "/opt/rota worker prompt-check --key "+keyPath) {
@@ -302,13 +302,13 @@ func TestDispatchKindDefaultsToTheSlotsRecordedKind(t *testing.T) {
 	rig := &codexRig{loggedIn: true}
 	f := herdrFake()
 	res, err := rig.env(f).Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "go\n"), Task: "T1"})
-	if err != nil || res.Kind != harness.Codex || accountEnv(f.spawnOpts) != "" || strings.Contains(f.spawnOpts.Launch, "--model") {
+	if err != nil || res.Kind != harness.Codex || f.spawnOpts.HarnessKind != harness.Codex || accountEnv(f.spawnOpts) != "" || strings.Contains(f.spawnOpts.Launch, "--model") {
 		t.Fatalf("%+v %v %+v", res, err, f.spawnOpts)
 	}
 	// An explicit kind beats the recorded one.
 	f = herdrFake()
 	res, err = rig.env(f).Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "go\n"), Task: "T2", Kind: "claude"})
-	if err != nil || res.Kind != harness.Claude || accountEnv(f.spawnOpts) != "" || !strings.HasPrefix(f.spawnOpts.Launch, "claude ") {
+	if err != nil || res.Kind != harness.Claude || f.spawnOpts.HarnessKind != harness.Claude || accountEnv(f.spawnOpts) != "" || !strings.HasPrefix(f.spawnOpts.Launch, "claude ") {
 		t.Fatalf("%+v %v %+v", res, err, f.spawnOpts)
 	}
 }

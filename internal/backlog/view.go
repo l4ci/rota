@@ -70,13 +70,14 @@ func OpenRows(be Backend) (rows []Row, md string, ok bool, err error) {
 	return rows, md, true, nil
 }
 
-// activeIn is whether an umbrella issue row is claimed by an active stream. A
+// activeIn is whether an issue row is claimed by an active stream. A
 // stream names its items in any spelling an issue answers to; a spelling that
 // does not name the sub-repo ("F12", "12") counts only when the stream is in
 // that sub-repo or in none, because another sub-repo's F12 is another item.
+// A single-repo row has no other sub-repo to confuse it with.
 func (r Row) activeIn(active []Active) bool {
-	if r.Repo == "" {
-		return false
+	if r.Number == 0 {
+		return false // a file-mode row: BuildListing matches its ID exactly
 	}
 	for _, e := range active {
 		for _, id := range e.Items {
@@ -84,7 +85,7 @@ func (r Row) activeIn(active []Active) bool {
 				continue
 			}
 			qualified := strings.Contains(id, ":") || strings.Index(id, "#") > 0
-			if qualified || e.Repo == "" || e.Repo == r.Repo {
+			if qualified || r.Repo == "" || e.Repo == "" || e.Repo == r.Repo {
 				return true
 			}
 		}
