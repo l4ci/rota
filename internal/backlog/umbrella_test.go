@@ -679,3 +679,17 @@ func TestUmbrellaSubReposShareClock(t *testing.T) {
 		}
 	}
 }
+
+// An issue created before a later step failed keeps its qualified id.
+func TestUmbrellaCreateKeepsIDAfterPartialFailure(t *testing.T) {
+	u, fakes, _ := twoRepos(t)
+	fakes["api"].Fail = map[string]error{"edit": errors.New("edit boom")}
+	res, err := u.Create(CreateInput{Kind: "tasks", Title: "New", Body: []byte("See {ID}"), HasBody: true,
+		Fields: []Field{{"Repos", "api"}}})
+	if err == nil || !strings.Contains(err.Error(), "edit boom") {
+		t.Fatalf("err %v", err)
+	}
+	if res.ID != "api:8" || res.Type != "T" {
+		t.Fatalf("result %+v: want the qualified id of the created issue", res)
+	}
+}

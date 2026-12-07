@@ -420,23 +420,65 @@ func TestWorkerDispatchRelayConsumesWhatItCarried(t *testing.T) {
 }
 
 func TestWorkerDispatchExplicitPRConsumesItsReviewInput(t *testing.T) {
-	f := &reviewForge{comments: []string{"please rename x"}}
-	c, dir, brief := relaySlot(t, f)
-	gittest.Run(t, dir, "remote", "add", "origin", "https://github.com/o/r.git")
-	if err := worker.Update(dir, func(d *worker.Doc) {
-		s := d.Slot("w1")
-		d.QueuePR(worker.QueuedPR{From: "w1", Issue: s.HeldID(), PR: s.PR(), Branch: s.Branch(), Base: "main"})
-		s.SetTask("578")
-		s.SetPR("")
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if code, out, errs := rotaInWith(t, c.Deps, dir, "worker", "dispatch", "w1", "--body-file", brief, "--relay", "--pr", "9", "--review-through", "2026-10-08T10:00:30Z"); code != 0 {
-		t.Fatalf("targeted review relay: %d %s %s", code, out, errs)
-	}
-	reg := worker.LoadRegistryTolerant(dir)
-	if reg.QueuedPR("9").ReviewSeen == "" || reg.Slot("w1").ReviewSeen() != "" {
-		t.Fatal("review cursor must move on the selected PR, leaving the new issue alone")
+	for _, tc := range []struct {
+		name            string
+		queued, support bool
+	}{
+		{name: "own PR on main"},
+		{name: "own PR on support", support: true},
+		{name: "queued PR on support", queued: true, support: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &reviewForge{comments: []string{"please rename x"}}
+			c, dir, brief := relaySlot(t, f)
+			gittest.Run(t, dir, "remote", "add", "origin", "https://github.com/o/r.git")
+			fake := issueFixture()
+			fake.Issues[0].Key = tracker.NumKey(577)
+			c.Deps.NewTracker = withTracker(t, fake).NewTracker
+			if tc.support {
+				write(t, filepath.Join(dir, ".rota", "config.json"), `{"forge":{"provider":"github"},"issues":{"source":"github"},"round":{"support":"mac"}}`)
+				writeLocalConfig(t, dir, `{"round":{"role":"support"}}`)
+			}
+			if err := worker.Update(dir, func(d *worker.Doc) {
+				s := d.Slot("w1")
+				s.SetTask("577")
+				if tc.queued {
+					d.QueuePR(worker.QueuedPR{From: "w1", Issue: s.HeldID(), PR: s.PR(), Branch: s.Branch(), Base: "main"})
+					s.SetTask("578")
+					// The queued record wins even while the slot still names this PR.
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			code, out, errs := rotaInWith(t, c.Deps, dir, "worker", "dispatch", "w1", "--body-file", brief, "--relay", "--pr", "9", "--review-through", "2026-10-08T10:00:30Z")
+			if code != 0 || strings.Contains(errs, "warning") || strings.Contains(errs, "no longer on the review list") {
+				t.Errorf("targeted review relay: %d %s %s", code, out, errs)
+			}
+			reg := worker.LoadRegistryTolerant(dir)
+			if tc.queued {
+				if reg.QueuedPR("9").ReviewSeen == "" || reg.Slot("w1").ReviewSeen() != "" {
+					t.Error("cursor must move only on the queued PR")
+				}
+				if len(reg.QueuedPR("9").Relays) != 1 || len(reg.Slot("w1").Relays()) != 0 {
+					t.Error("relay must be logged only on the queued PR")
+				}
+			} else {
+				if reg.Slot("w1").ReviewSeen() == "" {
+					t.Error("cursor must move on the slot's own PR")
+				}
+				if len(reg.Slot("w1").Relays()) != 1 {
+					t.Error("relay must be logged on the slot")
+				}
+			}
+			comments := fake.Issues[0].Comments
+			if tc.support {
+				if len(comments) != 1 || !strings.Contains(comments[0].Body, "<!-- rota:relay round=") || !strings.Contains(comments[0].Body, "please rename x") {
+					t.Errorf("support relay must post on issue 577: %v", comments)
+				}
+			} else if len(comments) != 0 {
+				t.Error("main must not post a support relay")
+			}
+		})
 	}
 }
 

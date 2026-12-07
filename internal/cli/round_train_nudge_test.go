@@ -410,30 +410,77 @@ func TestWaitingPRsReviewedByHead(t *testing.T) {
 	}
 }
 
-// The nudge and the tick read one readiness rule: a head-matched review is
-// ready, with the same time, through both (#2410).
+// The nudge and tick use the gate's branch depth, including docs-only changes
+// under a full project policy. Failed depth reads cannot waive review.
 func TestNudgeAndTickAgreeOnReadiness(t *testing.T) {
-	dir := nudgeProject(t, []string{"a/1-x", "c/3-z"}, []string{"a/1-x"})
-	addRegistryRows(t, dir, map[string][]map[string]any{
-		"slots": {
-			{"name": "a", "state": "done", "branch": "a/1-x", "pr": "#11"},
-			{"name": "c", "state": "done", "branch": "c/3-z", "pr": "#13"},
-		},
-	})
-	c := &Ctx{Deps: testDeps(), ctx: context.Background()}
-	nudge := waitingPRs(c, dir)
-	tick := (&tickWorld{c: c, root: dir}).Waiting()
-	if len(nudge) != 2 || len(tick) != len(nudge) {
-		t.Fatalf("nudge %+v, tick %+v", nudge, tick)
-	}
-	for i, n := range nudge {
-		want := roundtick.ReadyPR{PR: n.PR, Reviewed: n.Reviewed, ReadySince: n.ReadySince, Immediate: n.Immediate}
-		if tick[i] != want {
-			t.Errorf("tick[%d] = %+v, nudge says %+v", i, tick[i], want)
-		}
-	}
-	if !nudge[0].Reviewed || !tick[0].Reviewed || nudge[1].Reviewed || tick[1].Reviewed {
-		t.Errorf("reviewed PR #11 must be ready in both, unreviewed #13 in neither: nudge %+v tick %+v", nudge, tick)
+	for _, tc := range []struct {
+		name, path, base, policy   string
+		reviewed, ready, immediate bool
+		depth                      string
+	}{
+		{name: "head review", path: "feature.go", reviewed: true, ready: true, depth: "full"},
+		{name: "review off with recorded verdict", path: "feature.go", policy: "false", reviewed: true, ready: true, depth: "none"},
+		{name: "unreviewed code", path: "feature.go", depth: "full"},
+		{name: "docs on done clock", path: "docs/guide.md", ready: true, depth: "none"},
+		{name: "docs without done time", path: "docs/guide.md", ready: true, immediate: true, depth: "none"},
+		{name: "unresolved depth", path: "docs/guide.md", base: "missing-base"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := nudgeProject(t, nil, nil)
+			policy := tc.policy
+			if policy == "" {
+				policy = `{"default":"full"}`
+			}
+			write(t, filepath.Join(dir, ".rota", "config.json"), `{"ship":{"review":`+policy+`},"change":{"docsPaths":["docs/**"],"smallBelow":0},"round":{"trainMax":2}}`)
+			gittest.Run(t, dir, "checkout", "-qb", "a/1-x")
+			write(t, filepath.Join(dir, tc.path), "new content\n")
+			gittest.Run(t, dir, "add", tc.path)
+			gittest.Run(t, dir, "commit", "-qm", "change")
+			head := gittest.Run(t, dir, "rev-parse", "HEAD")
+			if tc.reviewed {
+				if _, err := verdict.AddBranch(dir, verdict.BranchKey("", "a/1-x"), verdict.NewRecord(verdict.ReviewQuality, verdict.Pass, head, verdict.Body{}, nudgeReviewedAt)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			done := nudgeReviewedAt.Add(time.Hour)
+			row := map[string]any{"name": "a", "state": "done", "branch": "a/1-x", "pr": "#11", "base": tc.base}
+			if !tc.immediate {
+				row["activeAt"] = nudgeReviewedAt.Add(-time.Hour).Format(time.RFC3339)
+				row["event"] = map[string]any{"kind": "done", "ts": done.Format(time.RFC3339)}
+			}
+			addRegistryRows(t, dir, map[string][]map[string]any{"slots": {row}})
+			deps := testDeps()
+			deps.Getwd = func() (string, error) { return dir, nil }
+			// The review preview uses the same depth owner as the gate.
+			args := []string{"review", "depth", "a/1-x", "--json"}
+			if tc.base != "" {
+				args = append(args, "--base", tc.base)
+			}
+			code, out, errs := rotaInWith(t, deps, dir, args...)
+			if tc.depth != "" {
+				if code != 0 || data(t, out)["depth"] != tc.depth {
+					t.Fatalf("depth: %d %s %s", code, out, errs)
+				}
+			} else if code == 0 {
+				t.Fatal("missing base must fail depth resolution")
+			}
+			c := &Ctx{Deps: deps, ctx: context.Background()}
+			nudge := waitingPRs(c, dir)
+			tick := (&tickWorld{c: c, root: dir}).Waiting()
+			if len(nudge) != 1 || len(tick) != 1 {
+				t.Fatalf("nudge %+v tick %+v", nudge, tick)
+			}
+			var since time.Time
+			if tc.reviewed && tc.depth != "none" {
+				since = nudgeReviewedAt
+			} else if tc.ready && !tc.immediate {
+				since = done
+			}
+			want := roundtick.ReadyPR{PR: "#11", Reviewed: tc.ready, ReadySince: since, Immediate: tc.immediate}
+			if tick[0] != want || nudge[0].Reviewed != want.Reviewed || nudge[0].ReadySince != want.ReadySince || nudge[0].Immediate != want.Immediate {
+				t.Errorf("nudge %+v tick %+v; want %+v", nudge[0], tick[0], want)
+			}
+		})
 	}
 }
 

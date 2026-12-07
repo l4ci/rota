@@ -416,11 +416,11 @@ func (u *Umbrella) Create(in CreateInput) (CreateResult, error) {
 	}
 	in.Fields = rest
 	res, err := s.Create(in)
-	if err != nil {
-		return CreateResult{}, err
+	if res.ID != "" {
+		// Created, then a later step failed: keep the qualified id with the error.
+		res.ID = qualifyID(name, res.ID)
 	}
-	res.ID = qualifyID(name, res.ID)
-	return res, nil
+	return res, err
 }
 
 // SetField sets a field of an open item on its sub-repo's tracker. The Repos
