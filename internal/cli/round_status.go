@@ -94,7 +94,7 @@ func roundStatus(fs *flag.FlagSet) RunFunc {
 					items, err = renv.SupportQueue(ctx, be, set.Support)
 				}
 				if err != nil {
-					c.Warn("support queue unavailable: %v", err)
+					c.Warn("support queue unavailable: %s", strutil.Sanitize(err.Error(), false))
 					d.Set("supportError", err.Error())
 					lines = append(lines, "support\tunavailable\t"+strutil.Sanitize(err.Error(), false))
 				} else {
