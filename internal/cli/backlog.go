@@ -527,7 +527,7 @@ func statusAdd(fs *flag.FlagSet) RunFunc {
 			}
 			var wt []string
 			if given["worktrees"] {
-				wt = strings.Split(*worktrees, ",")
+				wt = pystr.SplitCSV(*worktrees)
 				if len(wt) != len(names) {
 					return Result{}, Usage("--worktrees must list one path per --repos name")
 				}

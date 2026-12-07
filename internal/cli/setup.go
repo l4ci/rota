@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
@@ -29,24 +28,6 @@ import (
 
 func setupCommand() *Command {
 	return &Command{Name: "setup", Fence: fenceInVerb, Summary: "init this directory, asking for the main config choices", Verb: setupVerb}
-}
-
-// defaultSetupIsTTY is whether in is an interactive terminal (no pipe, file or /dev/null). Deps.SetupIsTTY lets tests
-// stand in for one.
-func defaultSetupIsTTY(in io.Reader) bool {
-	f, ok := in.(*os.File)
-	if !ok {
-		return false
-	}
-	fi, err := f.Stat()
-	if err != nil || fi.Mode()&os.ModeCharDevice == 0 {
-		return false
-	}
-	// /dev/null is a character device too, and what CI and agents often hand over.
-	if null, err := os.Stat(os.DevNull); err == nil && os.SameFile(fi, null) {
-		return false
-	}
-	return true
 }
 
 type setAnswers struct{ pairs [][2]string }
@@ -102,7 +83,7 @@ func setupVerb(fs *flag.FlagSet) RunFunc {
 			}
 			given[kv[0]] = val
 		}
-		interactive := !*yes && !c.JSON && c.deps().SetupIsTTY(c.Stdin)
+		interactive := !*yes && !c.JSON && c.deps().IsTerminal(c.Stdin)
 		proj := setupProject(c, dir)
 		// The main path inits dir, so an enclosing support project refuses it
 		// as it refuses `rota init`, before anything is written.

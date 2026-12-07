@@ -96,7 +96,7 @@ func roundStatus(fs *flag.FlagSet) RunFunc {
 				if err != nil {
 					c.Warn("support queue unavailable: %v", err)
 					d.Set("supportError", err.Error())
-					lines = append(lines, "support\tunavailable\t"+err.Error())
+					lines = append(lines, "support\tunavailable\t"+strutil.Sanitize(err.Error(), false))
 				} else {
 					rows, supportLines := supportRows(items)
 					d.Set("support", rows)

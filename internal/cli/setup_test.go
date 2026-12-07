@@ -27,7 +27,7 @@ func setupRun(t *testing.T, dir, stdin string, tty bool, args ...string) (int, s
 	t.Cleanup(func() { os.Chdir(wd) })
 	// The support path ends with doctor, including its read-only label scan.
 	d := withTracker(t, &labelSyncReader{Fake: &trackertest.Fake{}})
-	d.SetupIsTTY = func(io.Reader) bool { return tty }
+	d.IsTerminal = func(any) bool { return tty }
 	// No harness or host on PATH, so the project signals do not depend on the machine.
 	d.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
 	var so, se bytes.Buffer
@@ -240,7 +240,7 @@ func TestSetupJSONNeverPrompts(t *testing.T) {
 	}
 }
 
-func TestSetupIsTTYRejectsNullAndPipes(t *testing.T) {
+func TestIsTerminalRejectsNullAndPipes(t *testing.T) {
 	null, err := os.Open(os.DevNull)
 	if err != nil {
 		t.Skip(err)
@@ -250,7 +250,7 @@ func TestSetupIsTTYRejectsNullAndPipes(t *testing.T) {
 	defer r.Close()
 	defer w.Close()
 	for name, in := range map[string]io.Reader{"/dev/null": null, "pipe": r, "reader": strings.NewReader("")} {
-		if testDeps().SetupIsTTY(in) {
+		if testDeps().IsTerminal(in) {
 			t.Errorf("%s counted as a terminal", name)
 		}
 	}

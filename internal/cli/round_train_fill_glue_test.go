@@ -46,7 +46,7 @@ func fillTickFixture(t *testing.T, review string, reviewed, clocked bool) (*Ctx,
 		event = `,"event":{"kind":"done","ts":"2026-10-27T08:54:00Z"}`
 	}
 	write(t, filepath.Join(f.root, ".rota", "workers.json"), `{"round":1,"slots":[{"name":"ben","task":"1","branch":"ben/1-fill","base":"main","state":"done","pr":"#11"`+event+`}]}`)
-	previous := f.deps.trackerExec()
+	previous := trackerExec(f.deps)
 	f.deps.TrackerOptions = append(f.deps.TrackerOptions, tracker.WithExec(func(ctx context.Context, cmd proc.Cmd) (proc.Result, error) {
 		if len(cmd.Args) >= 2 && cmd.Args[0] == "pr" && (cmd.Args[1] == "view" || cmd.Args[1] == "list") {
 			pr := map[string]any{"number": 11, "headRefName": "ben/1-fill", "headRefOid": head, "baseRefName": "main", "state": "OPEN", "body": "Closes #1\n\nDoor: two-way.", "url": "https://github.com/o/r/pull/11"}
@@ -139,7 +139,7 @@ func TestAutopilotTrainFillRejectsQueuedMissingReview(t *testing.T) {
 	}
 	head := strings.TrimSpace(r.Stdout)
 	addRegistryRows(t, root, map[string][]map[string]any{"prs": {{"branch": "dana/2-fill", "pr": "#12", "base": "main", "issue": "2"}}})
-	previous := c.deps().trackerExec()
+	previous := trackerExec(c.deps())
 	c.Deps.TrackerOptions = append(c.Deps.TrackerOptions, tracker.WithExec(func(ctx context.Context, cmd proc.Cmd) (proc.Result, error) {
 		pr := map[string]any{"number": 12, "headRefName": "dana/2-fill", "headRefOid": head, "baseRefName": "main", "state": "OPEN", "body": "Closes #2", "url": "https://github.com/o/r/pull/12"}
 		if len(cmd.Args) >= 3 && cmd.Args[0] == "pr" && cmd.Args[1] == "view" && (cmd.Args[2] == "12" || cmd.Args[2] == "dana/2-fill") {

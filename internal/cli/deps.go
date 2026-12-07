@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"github.com/l4ci/rota/internal/landing"
-	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -166,7 +165,6 @@ type Deps struct {
 	UpdateEnv        func() update.Env
 	InstalledVersion func() string
 	SeedBase         func(root string) error
-	SetupIsTTY       func(in io.Reader) bool
 	IsTerminal       func(f any) bool
 	// Keychain is the OS keychain `rota connect` stores secrets in; nil means
 	// none on this machine. ConnTesters make the authenticated read of a
@@ -195,7 +193,6 @@ func defaultDeps() *Deps {
 		InstalledVersion: installedVersion,
 		Environ:          os.Environ,
 		SeedBase:         seedProject,
-		SetupIsTTY:       defaultSetupIsTTY,
 		IsTerminal:       defaultIsTerminal,
 		ReadCache:        tracker.NewReadCache(),
 		RecordMistakes:   true,
@@ -533,16 +530,6 @@ func (d *Deps) forgeAndIssues(ctx context.Context, cfg any, dir string, reads Re
 		return trustedSides{both, t}, nil
 	}
 	return both, nil
-}
-
-// trackerExec is the executor TrackerOptions install (nil: the real one), for a
-// verb that reads the origin through tracker.ResolveProvider.
-func (d *Deps) trackerExec() proc.Runner {
-	cl := &tracker.CLI{}
-	for _, o := range d.trackerOptions(noForgeReads) {
-		o(cl)
-	}
-	return cl.Exec
 }
 
 // trackerGit is the git seam TrackerOptions install (Deps.Git unless a test

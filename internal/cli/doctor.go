@@ -87,11 +87,12 @@ func doctorInput(ctx context.Context, d *Deps) doctor.Input {
 		in.LegacyDir, _ = legacystate.LegacyState(in.Dir)
 	}
 	// Outside a git repository there is no repo config to check: stay silent.
-	if d.Toplevel(ctx) != "" {
+	top := d.Toplevel(ctx)
+	if top != "" {
 		in.RepoConfig, in.RepoConfigErr = doctorRepoConfig(ctx, d.Git, in.Dir)
 	}
 	root, _ := findRoot(in.Dir, false)
-	in.Skills = doctorSkills(d, d.Getenv, in.Home, root, d.Toplevel(ctx))
+	in.Skills = doctorSkills(d, d.Getenv, in.Home, root, top)
 	if root == "" {
 		in.RoundHost = worker.ResolveHost("", worker.HostConfig{}, d.Getenv, d.LookPath)
 		d.doctorDiskInput(ctx, &in, nil, "")

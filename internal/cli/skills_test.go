@@ -512,8 +512,8 @@ func TestSkillsModeFlags(t *testing.T) {
 	if m := mode(); m != "stub" {
 		t.Fatalf("update --stub recorded %q", m)
 	}
-	run(1, "update", "--agent", "codex", "--stub", "--full")
-	run(1, "install", "--agent", "codex", "--stub", "--full")
+	run(2, "update", "--agent", "codex", "--stub", "--full")
+	run(2, "install", "--agent", "codex", "--stub", "--full")
 }
 
 func TestUpdateCommandSkipsSkillsUpdateForCurrentStubs(t *testing.T) {

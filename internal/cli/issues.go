@@ -155,13 +155,16 @@ func issuesLabel(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		auto, _ := config.Value(c.projectConfig(root), "issues.autoCreateLabel")
+		auto, err := config.Bool(c.projectConfig(root), "issues.autoCreateLabel")
+		if err != nil {
+			return Result{}, Unavailable("%v", err)
+		}
 		action := labelAction(isAdd)
 		var done []any
 		var lines []string
 		anyChanged := false
 		for _, name := range names {
-			changed, err := issues.Label(c.Context(), env, dir, key, name, isAdd, auto != false && auto != nil)
+			changed, err := issues.Label(c.Context(), env, dir, key, name, isAdd, auto)
 			if err != nil {
 				err = issuesErr(err)
 				if len(done) > 0 {
