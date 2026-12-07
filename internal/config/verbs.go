@@ -197,6 +197,15 @@ func (l Layer) notObject() error {
 // the key can hold. A screen asks it before it commits, so it rejects exactly
 // what `config set` would.
 func Validate(key, raw string) error {
+	if err := ValidateKey(key); err != nil {
+		return err
+	}
+	return validateValue(key, Coerce(raw))
+}
+
+// ValidateKey is Validate's key half: key must be a well formed dotted path
+// and in the schema. `config unset` asks it, since a removal has no value.
+func ValidateKey(key string) error {
 	for _, s := range strings.Split(key, ".") {
 		if s == "" {
 			return fmt.Errorf("%w %q", ErrMalformedKey, key)
@@ -205,7 +214,7 @@ func Validate(key, raw string) error {
 	if !IsSchemaKey(key) {
 		return fmt.Errorf("%w %q", ErrNotSchemaKey, key)
 	}
-	return validateValue(key, Coerce(raw))
+	return nil
 }
 
 // Set writes value (JSON when it parses, else the raw string) at the dotted
@@ -364,6 +373,24 @@ func Reset(root string, env cfgdir.Env, key string) error {
 		return err
 	}
 	return nil
+}
+
+// ResetKey is Reset that also reports whether the local or project layer held
+// the key before, so `config unset` can say a key was not set.
+func ResetKey(root string, env cfgdir.Env, key string) (had bool, err error) {
+	if err := ValidateKey(key); err != nil {
+		return false, err
+	}
+	for _, l := range []Layer{LayerLocal, LayerProject} {
+		cur, err := readStrictObject(l.path(root), l.notObject())
+		if err != nil {
+			return false, err
+		}
+		if _, ok := Lookup(cur, key); ok {
+			had = true
+		}
+	}
+	return had, Reset(root, env, key)
 }
 
 // Unset removes key from the layer's file, and the objects it leaves empty. It

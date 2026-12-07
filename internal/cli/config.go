@@ -33,6 +33,7 @@ func configCommands() []*Command {
 			{Name: "show", Fence: fenceAllowed, ReadOnly: true, Summary: "effective value and source of config keys (--global: the global config)", Repo: true, Verb: configShow, View: configView},
 			{Name: "edit", Fence: fenceInVerb, Summary: "change keys interactively (needs a terminal; --global: the global config)", Repo: true, Verb: configEdit},
 			{Name: "set", Fence: fenceInVerb, Summary: "set one key in .rota/config.json (--global: the global config)", Repo: true, Verb: configSet},
+			{Name: "unset", Fence: fenceInVerb, Summary: "remove one key so it falls back to its default (--global: the global config)", Repo: true, Verb: configUnset},
 			{Name: "check", Fence: fenceAllowed, ReadOnly: true, Summary: "compare .rota/config.json with the schema", Repo: true, Verb: configCheck},
 			{Name: "fill", Fence: fenceRefused, Summary: "write the default of every missing required key", Repo: true, Verb: configFill},
 			{Name: "save-global", Fence: fenceAllowed, Summary: "merge .rota/config.json into the machine-wide global config", Repo: true, Verb: configSaveGlobal},
@@ -347,6 +348,81 @@ func configSet(fs *flag.FlagSet) RunFunc {
 			text += "\n" + strings.Join(lines, "\n")
 		}
 		return Result{Data: data, Text: text}, nil
+	}
+}
+
+// configUnset removes one key. With --global it leaves the global config; with
+// --local or --project it leaves that one layer; with no flag it resets the key
+// in the project: the local override goes, then the project value falls back
+// to the schema default (config.Reset). A key that is not set is a no-op.
+func configUnset(fs *flag.FlagSet) RunFunc {
+	global := fs.Bool("global", false, "remove from the global config")
+	local := fs.Bool("local", false, "remove from .rota/config.local.json only")
+	project := fs.Bool("project", false, "remove from the tracked .rota/config.json only")
+	return func(c *Ctx, args []string) (Result, error) {
+		if err := argCount(args, 1, 1, "config unset takes a key"); err != nil {
+			return Result{}, err
+		}
+		if (*global && *local) || (*global && *project) || (*local && *project) {
+			return Result{}, Usage("--global, --local and --project each name one layer: pass at most one")
+		}
+		key := args[0]
+		if err := config.ValidateKey(key); err != nil {
+			return Result{}, configFail(err, exitmap.ConfigUsage|exitmap.ConfigInternal)
+		}
+		var removed bool
+		var err error
+		scope := ""
+		if *global || (atHome(c) && !*local && !*project) {
+			scope = "global"
+			var dir string
+			if dir, err = globalDir(c); err != nil {
+				return Result{}, err
+			}
+			removed, err = config.UnsetGlobal(dir, key)
+		} else {
+			var root string
+			if root, err = backlogScope(c); err != nil {
+				return Result{}, err
+			}
+			if !*local {
+				// Every path but --local rewrites the tracked file.
+				if res, err := supportRefusal(c, root, "rota config unset "+key); err != nil {
+					return res, err
+				}
+			}
+			switch {
+			case *local:
+				scope = "local"
+				removed, err = config.Unset(root, key, config.LayerLocal)
+			case *project:
+				removed, err = config.Unset(root, key, config.LayerProject)
+			default:
+				removed, err = config.ResetKey(root, c.deps().projectsEnv(), key)
+			}
+			c.configWritten()
+		}
+		if err != nil {
+			return Result{}, configFail(err, exitmap.ConfigUsage|exitmap.ConfigInternal)
+		}
+		data := jsonx.Obj("key", key, "changed", removed)
+		if ks := config.ScopeOf(key); ks != "" {
+			data.Set("keyScope", string(ks))
+		}
+		where := "the project config"
+		switch scope {
+		case "local":
+			where = ".rota/config.local.json"
+		case "global":
+			where = "the global config"
+		}
+		if scope != "" {
+			data.Set("scope", scope)
+		}
+		if !removed {
+			return Result{Data: data, Text: key + " is not set in " + where + ": nothing to unset"}, nil
+		}
+		return Result{Data: data, Text: "unset " + key + " in " + where + " (reads as its default again unless another layer sets it)"}, nil
 	}
 }
 
