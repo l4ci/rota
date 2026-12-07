@@ -128,3 +128,20 @@ func TestRefsUserMistakesAreTypedExits(t *testing.T) {
 		})
 	}
 }
+
+// A test.refs that is not a list of strings refuses worker refs with the text
+// the other test lists use, and never runs a non-string entry as a command.
+func TestRefsRefusesMalformedRefsList(t *testing.T) {
+	for _, raw := range []string{`"make refs"`, `5`, `{}`, `["true",3]`, `[null]`} {
+		t.Run(raw, func(t *testing.T) {
+			w := integrationWorld(t)
+			integrationPR(t, w)
+			w.setConfig(`{"test":{"full":["true"],"refs":` + raw + `,"refsPattern":"^refs/"}}`)
+			_, err := w.env(false).Refs(bg, w.dir, RefsOpts{Branch: intBranch})
+			var ee *exitcode.Error
+			if !errors.As(err, &ee) || ee.Exit != exitcode.ExitRefused || !strings.Contains(ee.Message, "test.refs must be a list of strings") {
+				t.Fatalf("want exit %d naming the shape, got %v", exitcode.ExitRefused, err)
+			}
+		})
+	}
+}
