@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"github.com/l4ci/rota/internal/jsonx"
 	_ "github.com/l4ci/rota/internal/testiso"
-	"github.com/l4ci/rota/internal/tui"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,19 +288,6 @@ func TestConfigShowJSONCarriesGlobalPerKey(t *testing.T) {
 	}
 }
 
-func TestConfigScreenSwitchesInheritAndOverride(t *testing.T) {
-	m, _ := play(newFxScreen(&fakeStore{rows: []cfgRow{
-		{Key: "work.isolation", Source: "global", Group: "work", Type: "enum", Value: "worktree", Default: "branch", Global: "worktree", HasGlobal: true},
-	}}), []string{"down", "g"})
-	if r := m.(configScreen).rows[0]; r.Source != "project" {
-		t.Errorf("after g on an inherited key: source %q, want project", r.Source)
-	}
-	m, _ = play(m, []string{"g"})
-	if r := m.(configScreen).rows[0]; r.Source != "global" {
-		t.Errorf("after g on an override: source %q, want global", r.Source)
-	}
-}
-
 func TestGlobalWritesRefuseATruncatedGlobal(t *testing.T) {
 	const truncated = `{"work":{"isolation":"worktree"},"ship":{"qa":true},`
 	proj := t.TempDir()
@@ -312,12 +298,9 @@ func TestGlobalWritesRefuseATruncatedGlobal(t *testing.T) {
 	path := config.GlobalPath(gdir)
 	for name, args := range map[string][]string{
 		"set --global":   {"config", "set", "--global", "round.tiers.claude.standard", "haiku"},
-		"unset via edit": nil,
+		"unset --global": {"config", "unset", "--global", "ship.qa"},
 		"save-global":    {"config", "save-global"},
 	} {
-		if args == nil {
-			continue
-		}
 		writeFile(t, path, truncated)
 		code, _, _ := runMainWith(testDeps(), append([]string{"-C", proj}, args...)...)
 		if code == 0 {
@@ -327,47 +310,8 @@ func TestGlobalWritesRefuseATruncatedGlobal(t *testing.T) {
 			t.Errorf("%s changed the truncated global:\n%s", name, raw)
 		}
 	}
-	writeFile(t, path, truncated)
-	if err := (globalStore{gdir}).Reset("ship.qa"); err == nil {
-		t.Error("Reset on a truncated global returned nil")
-	}
-	if raw, _ := os.ReadFile(path); string(raw) != truncated {
-		t.Errorf("Reset changed the truncated global:\n%s", raw)
-	}
 	if code, _, _ := runMainWith(testDeps(), "-C", proj, "config", "show", "--global"); code != ExitUnavailable {
 		t.Errorf("show --global on a truncated global exit %d, want %d", code, ExitUnavailable)
-	}
-}
-
-func TestConfigScreenOnTheGlobalConfig(t *testing.T) {
-	gdir := isolateGlobal(t)
-	writeFile(t, config.GlobalPath(gdir), `{"work":{"isolation":"worktree"}}`)
-	store := globalStore{gdir}
-	rows, err := store.Rows()
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := newConfigScreen(rows, store, new([]string))
-	var got tui.Model = m
-	for i, r := range rows {
-		if r.Key == "work.isolation" {
-			got, _ = play(got, append(rep("down", i+len(m.groups())), "g"))
-			break
-		}
-	}
-	if s := got.(configScreen); !strings.Contains(s.msg, "no project") {
-		t.Errorf("g on the global screen: msg %q", s.msg)
-	}
-	for _, h := range got.(configScreen).hints() {
-		if h.Key == "g" || h.Key == "l" {
-			t.Errorf("global screen offers %q", h.Key)
-		}
-	}
-	if err := store.Reset("work.isolation"); err != nil {
-		t.Fatal(err)
-	}
-	if raw, _ := os.ReadFile(config.GlobalPath(gdir)); strings.Contains(string(raw), "isolation") {
-		t.Errorf("reset left the key in the global:\n%s", raw)
 	}
 }
 
@@ -404,4 +348,13 @@ func TestConfigSaveGlobalReportsChanged(t *testing.T) {
 	if got := changed(); got != true {
 		t.Errorf("save-global after a value change: changed = %v, want true", got)
 	}
+}
+
+func readConfig(t *testing.T, root string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, ".rota", "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
