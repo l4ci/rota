@@ -283,6 +283,18 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 					}
 				}
 			}
+			// The item goes back to the pool unstarted, so its next assign starts
+			// a new clock (#4997). A slot parked before wind-down has no item.
+			if !wasParked {
+				for _, id := range append([]string{issue}, members...) {
+					if id == "" {
+						continue
+					}
+					if err := worker.ClearItemStart(root, worker.NormID(id)); err != nil {
+						res.Warnings = append(res.Warnings, fmt.Sprintf("stop item clock on %s: %v", id, err))
+					}
+				}
+			}
 		}
 		res.Slots = append(res.Slots, so)
 	}
