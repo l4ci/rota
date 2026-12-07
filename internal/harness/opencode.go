@@ -255,7 +255,7 @@ func (o opencode) CheckLaunch(launch string) error {
 // slot's account and its state directory. A tier model that `opencode models`
 // does not list, and a herdr without the opencode integration, are warnings:
 // the model list is a network call and the integration only sharpens state.
-// Both hosts work; it never writes into an OpenCode config dir.
+// Only herdr and tmux are supported; it never writes into an OpenCode config dir.
 func (o opencode) Preflight(ctx context.Context, p Probe, po PreflightOpts) (Setup, error) {
 	if po.Host.CoreIdentity {
 		return Setup{}, coreUnsupported(OpenCode)
@@ -267,6 +267,9 @@ func (o opencode) Preflight(ctx context.Context, p Probe, po PreflightOpts) (Set
 		r.BlockedBy = BlockOpencodeBinary
 		r.Hint = OpencodeInstallHint
 		return set, r
+	}
+	if !po.Host.OpenCodeHost {
+		return set, refuse(Unavailable, "opencode workers need round.dispatch=herdr or tmux")
 	}
 	cd, err := po.CommonDir()
 	if err != nil {
