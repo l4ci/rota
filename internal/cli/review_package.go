@@ -38,7 +38,11 @@ func reviewPackage(fs *flag.FlagSet) RunFunc {
 		if t.DefaultBaseErr != nil {
 			return Result{}, t.DefaultBaseErr
 		}
-		if t.Branch == t.DefaultBase {
+		onBase, err := t.isBase(c, t.DefaultBase)
+		if err != nil {
+			return Result{}, err
+		}
+		if onBase {
 			return Result{}, Failed("cannot package base branch '%s' against itself", t.DefaultBase)
 		}
 		ctx := c.Context()

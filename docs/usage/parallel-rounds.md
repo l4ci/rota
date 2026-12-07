@@ -658,8 +658,11 @@ While filling, the tick reports one non-actionable line per base, such as
 Changed holding notices use a base/count/maximum key, including across watch restarts;
 elapsed minutes alone produce no new notice. Current observed age remains visible in explicit
 tick output (`fillStatus` in JSON), `round status` and watch heartbeat output. A holding notice
-alone does not wake the armed watch; completed merges and new attention items still do. With review disabled, readiness age uses the worker done time. A ready record with
-no usable done time goes straight to the gate. Persisted gate holds keep failed heads out of
+alone does not wake the armed watch; completed merges and new attention items still do. When a PR
+has no review at its current head, readiness uses that branch's resolved review depth. A docs-only
+PR can therefore be ready at depth `none` even when the project default is `full`. A failed depth
+read leaves it awaiting review. At depth `none`, readiness age uses the worker done time; a ready
+record with no usable done time goes straight to the gate. Persisted gate holds keep failed heads out of
 both tick and nudge readiness; PR state refusals still reach the gate for cleanup.
 
 The autopilot checks the required review verdicts at a done PR's head before

@@ -264,7 +264,11 @@ func gitGuardFeature(c *Ctx, args []string) (Result, error) {
 		return Result{Data: jsonx.Obj("feature", false, "reason", "detached")},
 			Failed("could not determine the current branch (detached HEAD?)")
 	}
-	base, ok, err := resolveBase(ctx, c.deps(), dir)
+	projectBase, _, err := resolveBase(ctx, c.deps(), dir)
+	if err != nil {
+		return Result{}, err
+	}
+	base, ok, err := resolveBaseFor(c, dir)
 	if err != nil {
 		return Result{}, err
 	}
@@ -277,7 +281,7 @@ func gitGuardFeature(c *Ctx, args []string) (Result, error) {
 		}
 		return Result{Data: jsonx.Obj("feature", true, "branch", branch), Text: branch}, nil
 	}
-	if branch == base {
+	if branch == base || branch == projectBase {
 		return Result{Data: jsonx.Obj("feature", false, "branch", branch, "base", base, "reason", "base")},
 			Failed("refusing to operate on '%s' (project base branch); check out a feature branch first", branch)
 	}

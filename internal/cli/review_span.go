@@ -21,6 +21,12 @@ type reviewSpan struct {
 	Since          string
 }
 
+// isBase compares branch identities even when the revision has a remote prefix.
+func (t reviewSpan) isBase(c *Ctx, base string) (bool, error) {
+	name, _, err := splitRemote(c, t.Dir, base)
+	return t.Name == name, err
+}
+
 func (t reviewSpan) logSpan(head string) string {
 	from := t.Base
 	if t.Since != "" {

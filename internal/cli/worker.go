@@ -593,11 +593,11 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 				override = *opts.Round
 			}
 			n := workerEnvCtx(c, ctx).SigningRound(ctx, root, override)
-			if err := postSupportRelay(c, root, slot, path, n, opts.PR); err != nil {
+			if err := postSupportRelay(c, root, slot, path, n, res.RelayPR); err != nil {
 				c.Warn("the relay was sent but not posted on the issue (the main gate cannot see it): %v", err)
 			}
 			if reviewThrough != nil {
-				if err := consumeReviewRelay(c, ctx, root, slot, opts.PR, *reviewThrough); err != nil {
+				if err := consumeReviewRelay(c, ctx, root, slot, res.RelayPR, *reviewThrough); err != nil {
 					c.Warn("the relay was sent but its review input stays pending, so the watch may report it again: %v", err)
 				}
 			}

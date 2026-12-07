@@ -16,6 +16,27 @@ type branchTarget struct {
 	CorpusRoot string
 }
 
+// remoteOnlyArg rewrites a bare branch argument that exists only on origin
+// (an integration branch is never checked out locally) to origin/<branch>,
+// while splitRemote preserves the bare name for identity and verdict keys.
+func remoteOnlyArg(c *Ctx, args []string) ([]string, error) {
+	if len(args) != 1 || args[0] == "" {
+		return args, nil
+	}
+	dir, err := gitDir(c)
+	if err != nil || dir == "" {
+		return args, nil
+	}
+	r := c.deps().Repo(dir)
+	if local, err := r.Verify(c.Context(), args[0]+"^{commit}"); err != nil || local {
+		return args, nil
+	}
+	if remote, err := r.Verify(c.Context(), "refs/remotes/origin/"+args[0]); err == nil && remote {
+		return []string{"origin/" + args[0]}, nil
+	}
+	return args, nil
+}
+
 // resolveBranch resolves a branch-reading verb's optional <branch> argument:
 // exit 2 at an umbrella root without --repo, 3 when HEAD is detached and no
 // branch is named, when no base branch resolves, or when the branch does
@@ -29,6 +50,10 @@ func resolveBranch(c *Ctx, args []string) (branchTarget, error) {
 func resolveBranchBase(c *Ctx, args []string, explicitBase string) (branchTarget, error) {
 	if len(args) > 1 {
 		return branchTarget{}, Usage("unexpected argument %q", args[1])
+	}
+	args, err := remoteOnlyArg(c, args)
+	if err != nil {
+		return branchTarget{}, err
 	}
 	cwd, err := c.deps().Getwd()
 	if err != nil {

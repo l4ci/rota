@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/roundtick"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/verdict"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -321,7 +322,6 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 	cfg := c.projectConfig(root)
 	policy, _ := config.ReviewPolicyOf(cfg)
 	fill, _ := roundcfg.TrainFillFromConfig(cfg) // callers refuse a bad value before this
-	reviewOff := fill.Enabled() && policy.Default == config.DepthNone
 	store, _ := c.deps().workerEnv().BounceStore(root)
 	bounceHead := func(issue string) string {
 		if store == nil || issue == "" {
@@ -332,11 +332,10 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 	}
 	vc := shipVerdict(c, root, root)
 	defBase := ""
-	// crossOff resolves the branch's review depth as the gate does and reports
-	// whether review:none switched cross off. A depth that cannot be resolved
-	// reads as not off, so the stale FAIL keeps blocking.
-	crossOff := func(branch, base string) func() bool {
-		return func() bool {
+	// resolveDepth is shared by readiness without a recorded review and the
+	// stale-cross relaxation. Failed reads never switch either requirement off.
+	resolveDepth := func(branch, base string) func() (worker.ReviewDepth, error) {
+		return sync.OnceValues(func() (worker.ReviewDepth, error) {
 			if base == "" {
 				if defBase == "" {
 					defBase = defaultBase(c, root)
@@ -351,11 +350,10 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 				},
 			})
 			if err != nil {
-				return false
+				return worker.ReviewDepth{}, err
 			}
-			res, err := inputs.Resolve(c.Context())
-			return err == nil && res.CrossOffByLabel()
-		}
+			return inputs.Resolve(c.Context())
+		})
 	}
 	reviewed := func(branch, issue, target, pr, base string, doneAt time.Time) roundtick.Readiness {
 		if branch == "" {
@@ -365,10 +363,23 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 		if err != nil || r.ExitCode != 0 {
 			return roundtick.Readiness{}
 		}
+		head := strings.TrimSpace(r.Stdout)
+		records := vc.Store.Branch(vc.Repo, branch)
+		depth := resolveDepth(branch, base)
+		// Keep the done clock for disabled project reviews even if an optional
+		// review was recorded. Missing reviews need the branch's resolved depth.
+		reviewOff := fill.Enabled() && policy.Default == config.DepthNone
+		if fill.Enabled() && len(verdict.Recorded(records, head)) == 0 {
+			res, err := depth()
+			reviewOff = err == nil && res.Depth == config.DepthNone
+		}
 		return roundtick.ReadinessOf(roundtick.ReadinessInput{
-			Head: strings.TrimSpace(r.Stdout), PR: pr, Names: []string{target}, State: state,
+			Head: head, PR: pr, Names: []string{target}, State: state,
 			BounceHead: bounceHead(issue), ReviewOff: reviewOff, DoneAt: doneAt,
-			Records: vc.Store.Branch(vc.Repo, branch), CrossNone: crossOff(branch, base),
+			Records: records, CrossNone: func() bool {
+				res, err := depth()
+				return err == nil && res.CrossOffByLabel()
+			},
 		})
 	}
 	var out []waitingPR
