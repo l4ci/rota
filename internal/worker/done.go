@@ -205,18 +205,31 @@ func donePRSections(env Env, req DoneRequest, dp DoneDeps, sl *Slot, res *DoneRe
 			doneWarning(dp, res, fmt.Sprintf("PR %s is missing %s; add the section (None is allowed) before review", pr.URL, heading))
 		}
 	}
+	cfg := env.GateConfig(req.Root)
+	forge, provider, refusal := env.openForge(env.Ctx, req.Root, pr.URL, cfg, tracker.ForgeReader)
+	var issues Issues
+	if refusal == nil {
+		// An unreadable tracker leaves the closing check to the gate and the
+		// support offer unread, like the other advisory reads.
+		if is, err := env.issueSide(forge, provider, req.Root, cfg.Tracker); err == nil {
+			issues = is
+		}
+	}
 	if approvals {
-		if msg := CheckApprovals(body, sl.Relays()); msg != "" {
+		c := citableRelays(env.Ctx, LoadRegistryTolerant(req.Root), cfg, issues, sl.Relays(), pr.URL, HeldID(sl.Task(), sl.Branch(), sl.Name()), sl.Branch())
+		if msg := c.refusal(body); msg != "" {
 			doneWarning(dp, res, fmt.Sprintf("PR %s would fail the gate's provenance check: %s", pr.URL, msg))
 		}
 	}
-	doneClosesWarning(env, req, dp, sl, pr, res)
+	if issues != nil {
+		doneClosesWarning(env, dp, sl, pr, res, forge, issues)
+	}
 }
 
 // doneClosesWarning runs the gate's closing check on the PR. The partial-slice
 // rule needs the forge's closing references: a forge or tracker that cannot be
 // opened leaves the check to the gate, like the other advisory reads.
-func doneClosesWarning(env Env, req DoneRequest, dp DoneDeps, sl *Slot, pr donePR, res *DoneResult) {
+func doneClosesWarning(env Env, dp DoneDeps, sl *Slot, pr donePR, res *DoneResult, forge Forge, issues Issues) {
 	lead, ok := tracker.ParseKey(HeldID(sl.Task(), sl.Branch(), sl.Name()))
 	if !ok {
 		return
@@ -226,15 +239,6 @@ func doneClosesWarning(env Env, req DoneRequest, dp DoneDeps, sl *Slot, pr doneP
 		if k, ok := tracker.ParseKey(id); ok && !slices.Contains(keys, k) {
 			keys = append(keys, k)
 		}
-	}
-	cfg := env.GateConfig(req.Root)
-	forge, provider, refusal := env.openForge(env.Ctx, req.Root, pr.URL, cfg, tracker.ForgeReader)
-	if refusal != nil {
-		return
-	}
-	issues, err := env.issueSide(forge, provider, req.Root, cfg.Tracker)
-	if err != nil || issues == nil {
-		return
 	}
 	out := checkCloses(env.Ctx, closesInput{Slot: sl.Name(), PR: pr.URL, Keys: keys, Issues: issues, Forge: forge,
 		Source: tracker.ClosingSource{Body: pr.Body, Title: pr.Title, Branch: pr.Branch}})
