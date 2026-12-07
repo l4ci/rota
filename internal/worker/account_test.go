@@ -251,6 +251,16 @@ func TestAccountAssignWithEveryAccountCoolingIsRefused(t *testing.T) {
 	}
 }
 
+func TestAccountAssignWithNoAccountsConfiguredSaysSo(t *testing.T) {
+	dir := gittest.Project(t, `{}`)
+	goInit(t, dir, InitOpts{Slots: 1, Base: "main"})
+	acc := &Accounts{Env: Env{Config: diskConfig}}
+	_, _, err := acc.Assign(bg, dir, "w1", "")
+	if we, ok := err.(*exitcode.Error); !ok || we.Exit != exitcode.ExitRefused || !strings.Contains(err.Error(), "no accounts configured") {
+		t.Errorf("err = %v, want exit 4 naming that no accounts are configured", err)
+	}
+}
+
 // pool init spreads slots across accounts by headroom, resetting the
 // exclusion list when accounts run out.
 func TestPoolInitSpreadsAccounts(t *testing.T) {

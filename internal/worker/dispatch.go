@@ -673,16 +673,19 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 		return res, err
 	}
 	round := e.SigningRound(ctx, root, intOr0(o.Round))
-	// relaySeq numbers the relay in the slot's log. It rides on the relay
-	// element's opening line, which is how the classifier tells this relay's
-	// echo from an earlier one's (#1017).
-	relaySeq := len(s.Relays()) + 1
+	// relaySeq numbers the relay within the session it goes into, whichever log
+	// records it: it rides on the relay element's opening line, which is how the
+	// classifier tells this relay's echo from an earlier one's (#1017). The
+	// slot keeps the last number sent; a log longer than that (a registry from
+	// before the field) still counts.
+	relaySeq := max(len(s.Relays()), s.RelaySeq())
 	if relayQueued {
-		relaySeq = len(reg.QueuedFrom(o.Slot).Relays) + 1
+		relaySeq = max(len(reg.QueuedFrom(o.Slot).Relays), s.RelaySeq())
 	}
 	if t.relayPR != "" {
-		relaySeq = len(reg.QueuedPR(t.relayPR).Relays) + 1
+		relaySeq = max(len(reg.QueuedPR(t.relayPR).Relays), s.RelaySeq())
 	}
+	relaySeq++
 	// A relay also carries a note: the worker writes its own PR body and cannot
 	// otherwise tell a relay from the maintainer typing in its pane.
 	note := fmt.Sprintf("[ORCHESTRATOR RELAY — this text was forwarded by the /rota-work orchestrator.\n"+

@@ -61,7 +61,7 @@ func TestDispatchRelayExplicitPRRefusesBeforeChangingState(t *testing.T) {
 					d.QueuePR(QueuedPR{Issue: "5", PR: ghURL, From: "w1", Branch: "w1", Base: "main"})
 				}
 				if state == "archived-only" {
-					d.LogRelays(ghURL, relayLog(1, "earlier relay"))
+					d.KeepRelays(ghURL, relayLog(1, "earlier relay"))
 				}
 			}); err != nil {
 				t.Fatal(err)
@@ -412,5 +412,44 @@ func TestDispatchRelayLostLogTargetExitsWithContractCode(t *testing.T) {
 	var xe *exitcode.Error
 	if !errors.As(err, &xe) || xe.Exit != exitcode.ExitResolution || !strings.Contains(xe.Message, "relay sent") {
 		t.Fatalf("want exit %d naming the sent relay, got %v", exitcode.ExitResolution, err)
+	}
+}
+
+// The relay number is per session, not per log: a relay logged on a queued PR
+// and one logged on the slot share one pane, so they must not share a number
+// (a stale n="1" line and its ROTA-DONE would clear the new relay's pending mark).
+func TestDispatchRelayNumbersAreUniqueAcrossLogs(t *testing.T) {
+	w := newWorld(t, "")
+	e := w.env(false)
+	e.NewHost = envWith(tmuxFake()).NewHost
+	if err := Update(w.dir, func(d *Doc) {
+		s := d.Slot("w1")
+		s.SetTask("6")
+		s.SetBranch("next/6-task")
+		s.SetHandle("rota:w1")
+		s.Raw().Set("worktree", w.worker)
+		d.QueuePR(QueuedPR{Issue: "5", PR: ghURL, From: "w1", Branch: "w1", Base: "main"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var got []int
+	for _, pr := range []string{"7", "", "7"} {
+		if _, err := e.Dispatch(bg, w.dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "use the cache\n"), Relay: true, PR: pr}); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, LoadRegistryTolerant(w.dir).Slot("w1").RelayPending())
+	}
+	if got[0] != 1 || got[1] != 2 || got[2] != 3 {
+		t.Fatalf("relay numbers in one session = %v, want [1 2 3]", got)
+	}
+	// A new task starts a new session: numbering restarts.
+	if err := Update(w.dir, func(d *Doc) { d.Slot("w1").Dispatch("rota:w1", "9", "", "2026-11-03T10:00:00Z") }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Dispatch(bg, w.dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "again\n"), Relay: true}); err != nil {
+		t.Fatal(err)
+	}
+	if n := LoadRegistryTolerant(w.dir).Slot("w1").RelayPending(); n != 1 {
+		t.Fatalf("first relay of a new session = %d, want 1", n)
 	}
 }

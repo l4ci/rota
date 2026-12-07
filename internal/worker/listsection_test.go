@@ -15,7 +15,7 @@ func TestRawListSectionsKeepUnknownFieldsAndOrder(t *testing.T) {
 		queueSection.Edit(d, func(l []*jsonx.Object) []*jsonx.Object { l[0].Set("extra", "keep"); return l })
 		d.QueuePR(QueuedPR{Issue: "2", From: "dana", PR: "#11"})
 		d.QueuePR(QueuedPR{Issue: "1", From: "ben", PR: "#10"})
-		d.LogRelays("#12", []any{"r"})
+		d.KeepRelays("#12", []any{"r"})
 	}); err != nil {
 		t.Fatal(err)
 	}

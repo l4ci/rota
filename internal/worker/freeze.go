@@ -119,6 +119,10 @@ func (e Env) freezeRecovery(ctx context.Context, root string, o FreezeOpts, r *l
 	if err != nil {
 		return nil, err
 	}
+	// Flakes only (empty tier): a recovery run writes no verification row, but
+	// the full tier's flakes must reach the ledger before the e2e result
+	// replaces vr.
+	e.recordVerifyResult(root, nil, "", GateTarget{}, nil, vr, nil)
 	if !vr.OK() {
 		return nil, fail(exitcode.ExitFailed, "base verification failed; freeze kept\n"+vr.detail())
 	}

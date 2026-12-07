@@ -409,31 +409,6 @@ func RemoveQueuedPR(root, ref string) error {
 	})
 }
 
-// LogRelays keeps the relays of a PR whose slot was freed without queuing it
-// (round return, reclaim), under the registry's `relayLog`. Only the gate reads
-// it: unlike a queued record it holds no issue, so candidates, claims,
-// readiness and the autopilot ignore it (#1853). A repeated call for the same
-// PR replaces the entry.
-func (d *Doc) LogRelays(pr string, relays []any) {
-	n, ok := PRRefNumber(pr)
-	if !ok || len(relays) == 0 {
-		return
-	}
-	relayLogSection.Edit(d, func(list []*jsonx.Object) []*jsonx.Object {
-		var keep []*jsonx.Object
-		for _, o := range list {
-			if m, ok := PRRefNumber(jsonx.Str(o, "pr")); ok && m == n {
-				continue
-			}
-			keep = append(keep, o)
-		}
-		o := jsonx.NewObject()
-		o.Set("pr", pr)
-		o.Set("relays", slices.Clone(relays))
-		return append(keep, o)
-	})
-}
-
 // KeepRelays saves a slot's relay log before its next task resets it, so a PR
 // that waits in review keeps the relays that were sent about it (#3266). It is
 // keyed by PR only: by dispatch time the slot may already sit on the next
@@ -484,7 +459,7 @@ func dedupeRelays(in []any) []any {
 // ClearRelayLog drops every kept relay log, at wind-down.
 func (d *Doc) ClearRelayLog() { d.doc.Delete(relayLogSection.Key) }
 
-// LoggedRelays is the relay log kept for a PR ref by LogRelays, nil when none.
+// LoggedRelays is the relay log kept for a PR ref by KeepRelays, nil when none.
 func (r Registry) LoggedRelays(ref string) []any {
 	n, ok := PRRefNumber(ref)
 	if !ok {

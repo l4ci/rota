@@ -278,6 +278,9 @@ func (a *Accounts) Assign(ctx context.Context, root, slot, account string) (name
 	if account == "" {
 		picked, ok := a.Pick(ctx, root, nil)
 		if !ok {
+			if len(a.Configured(root)) == 0 {
+				return "", false, fail(exitcode.ExitRefused, "no accounts configured in round.accounts")
+			}
 			if why := a.NoPickReason(ctx, root, nil); why != "" {
 				return "", false, fail(exitcode.ExitRefused, why)
 			}
