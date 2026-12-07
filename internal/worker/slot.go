@@ -735,6 +735,14 @@ func (s *Slot) RelaySeq() int {
 	return n
 }
 
+// retractRelaySeq takes back relay k, which never reached the session, so the
+// retry carries the same number. Only the last number sent is taken back.
+func (s *Slot) retractRelaySeq(k int) {
+	if k > 0 && s.RelaySeq() == k {
+		s.o.Set("relaySeq", k-1)
+	}
+}
+
 // RelayEventSeq is the slot's event id when the pending relay went out: an
 // event with a higher Seq was sent after it. -1 when the relay predates the
 // field.
