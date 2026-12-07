@@ -532,52 +532,14 @@ func (g *gateRun) checkProvenance() (failMsg, brokeMsg string) {
 		return "", fmt.Sprintf("could not read the body of %s to check its approvals: %v", g.pr, err)
 	}
 	g.sectionBody = &body
-	g.target.relays = dedupeRelays(append(slices.Clone(g.target.relays),
-		LoadRegistryTolerant(g.root).taskRelays(g.target.Issue, g.branch)...))
-	relays, offered, support, err := g.supportApprovals()
-	if err != nil {
+	c := citableRelays(g.ctx, LoadRegistryTolerant(g.root), g.in.cfg, g.issues, g.target.relays, g.pr, g.target.Issue, g.branch)
+	g.target.relays = c.relays
+	if c.readErr != nil {
 		// Relay citations fall back to the local relay log with a skip note.
-		// An offer citation cannot: the local log never holds one, so it
-		// fails, naming the read error (#1883).
-		g.res.Notes = append(g.res.Notes, fmt.Sprintf("PROVENANCE-SKIP %s — could not read the issue comments of %s (%v); checked against the local relay log only", g.o.Slot, g.pr, err))
-		if msg := CheckApprovals(body, g.target.relays); msg != "" {
-			return fmt.Sprintf("PROVENANCE-FAIL %s: %s", g.o.Slot, msg), ""
-		}
-		if msg := CheckApprovalsOffer(body, g.target.relays, false); msg != "" {
-			return fmt.Sprintf("PROVENANCE-FAIL %s: %s (issue read failed: %v)", g.o.Slot, msg, err), ""
-		}
-		return "", ""
+		g.res.Notes = append(g.res.Notes, fmt.Sprintf("PROVENANCE-SKIP %s — could not read the issue comments of %s (%v); checked against the local relay log only", g.o.Slot, g.pr, c.readErr))
 	}
-	check := CheckApprovals
-	if support {
-		check = func(body string, relays []any) string { return CheckApprovalsOffer(body, relays, offered) }
-	}
-	if msg := check(body, relays); msg != "" {
+	if msg := c.refusal(body); msg != "" {
 		return fmt.Sprintf("PROVENANCE-FAIL %s: %s", g.o.Slot, msg), ""
 	}
 	return "", ""
-}
-
-// supportApprovals is the slot's local relay log plus, for a PR whose issue
-// carries the support label under round.support, the relays and the offer the
-// other machine left as issue comments (#1827). Only writer-trusted authors
-// count. support says the PR is one, so the offer citation is enforced; any
-// other PR returns the local log alone, with no extra read.
-func (g *gateRun) supportApprovals() (relays []any, offered, support bool, err error) {
-	relays = g.target.relays
-	cfg := g.in.cfg
-	key, ok := tracker.ParseKey(g.target.Issue)
-	if cfg.Support == "" || cfg.SupportLabel == "" || g.issues == nil || !ok {
-		return relays, false, false, nil
-	}
-	is, err := g.issues.Get(g.ctx, key, true)
-	if err != nil {
-		return nil, false, false, err
-	}
-	if !tracker.HasLabel(g.issues, is.Labels, cfg.SupportLabel) {
-		return relays, false, false, nil
-	}
-	trust := NewMarkerTrust(g.ctx, g.issues)
-	relays = append(slices.Clone(relays), RelaysFromComments(g.ctx, trust, is.Comments)...)
-	return relays, HasSupportOffer(trust, is.Comments), true, nil
 }

@@ -453,3 +453,34 @@ func TestDispatchRelayNumbersAreUniqueAcrossLogs(t *testing.T) {
 		t.Fatalf("first relay of a new session = %d, want 1", n)
 	}
 }
+
+// #5039: one PR gets one provenance verdict however it is named. The relay was
+// logged after the PR was recorded, so it sits in the PR-keyed archive; the
+// slot-name gate, the PR-number gate and worker done all read it, and another
+// PR still inherits nothing.
+func TestCitableRelaysAgreeForSlotNumberAndDone(t *testing.T) {
+	const archived = `[{"pr":"` + ghURL + `","relays":[{"round":2,"ts":"2026-10-02T10:00:00Z","summary":"use the cache"}]}]`
+	cite := "Closes #5\n\n## Approvals\n- use the cache: orchestrator relay round 2\n## Rulings\nNone\n## Assumptions\nNone\n"
+	w := newWorld(t, "")
+	gittest.Run(t, w.worker, "push", "-q", "origin", "w1:dana/5-x")
+	w.forge("head", "dana/5-x")
+	w.setPRBody(cite)
+	os.WriteFile(filepath.Join(w.dir, ".rota", "workers.json"),
+		[]byte(`{"slots":[{"name":"w1","branch":"dana/5-x","task":"#5","pr":"`+ghURL+`"}],"relayLog":`+archived+`}`), 0o644)
+	for _, arg := range []string{"w1", "7"} {
+		res, err := w.env(false).Gate(bg, w.dir, GateOpts{Slot: arg, Base: "main", CheckOnly: true})
+		if err != nil || res.Verdict == landing.GateProvenanceFail {
+			t.Errorf("gate %s: verdict = %q (%v): %s", arg, res.Verdict, err, res.Err)
+		}
+	}
+	reg := LoadRegistryTolerant(w.dir)
+	sl := reg.Slot("w1")
+	c := citableRelays(bg, reg, GateConfig{}, nil, sl.Relays(), ghURL, "#5", "dana/5-x")
+	if msg := c.refusal(cite); msg != "" {
+		t.Errorf("done's citation set refuses what the gate accepts: %s", msg)
+	}
+	other := citableRelays(bg, reg, GateConfig{}, nil, nil, "https://github.com/o/r/pull/10", "#5", "dana/5-y")
+	if msg := other.refusal(cite); msg == "" {
+		t.Error("another PR or branch of the same issue inherited the archive")
+	}
+}
