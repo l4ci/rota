@@ -174,10 +174,10 @@ func oldFenceClass(path string) roundcfg.FenceClass {
 }
 
 // The policies declared on the tree give every verb what the old path lists
-// gave it, and the bare launcher what the old special case gave it.
+// gave it. The root has no verb, so it has no policy to check.
 func TestGatePoliciesMatchOldTables(t *testing.T) {
 	root := Tree()
-	paths := []string{"rota"}
+	var paths []string
 	for _, v := range VerbPaths(root) {
 		paths = append(paths, "rota "+v)
 	}
@@ -190,7 +190,7 @@ func TestGatePoliciesMatchOldTables(t *testing.T) {
 		switch {
 		case oldPathUnder(path, oldRoundKeyQuiet):
 			wantKeys = RoundKeysQuiet
-		case path == "rota" || oldPathUnder(path, oldRoundKeyVerbs):
+		case oldPathUnder(path, oldRoundKeyVerbs):
 			wantKeys = RoundKeysRefuse
 		}
 		if g.RoundKeys != wantKeys {
@@ -201,9 +201,6 @@ func TestGatePoliciesMatchOldTables(t *testing.T) {
 		}
 		if want := oldPathUnder(path, oldRoundMachine); g.RoundMachine != want {
 			t.Errorf("%s: RoundMachine = %v, want %v", path, g.RoundMachine, want)
-		}
-		if path == "rota" {
-			continue // the old tables never named the launcher
 		}
 		if want := oldFenceClass(path); fenceAt(root, path) != want {
 			t.Errorf("%s: Fence = %d, want %d", path, fenceAt(root, path), want)
