@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/cfgdir"
 	"github.com/l4ci/rota/internal/golden"
 	"github.com/l4ci/rota/internal/jsonx"
 )
@@ -89,11 +90,6 @@ func goSchema(t *testing.T, c schemaCase) map[string]any {
 	} else {
 		raw, _ := jsonx.MarshalCompact(v)
 		r["value"] = string(raw)
-	}
-	if b, err := Backend(cfg); err != nil {
-		r["backend"] = map[string]any{"err": err.Error()}
-	} else {
-		r["backend"] = b
 	}
 	if role, ok := strings.CutPrefix(c.Key, "issues.labels."); ok {
 		r["label"] = Label(cfg, role)
@@ -207,7 +203,7 @@ func TestSchemaMatchesPython(t *testing.T) {
 		got[i] = goSchema(t, c)
 	}
 	golden.Check(t, map[string]any{"input": cases}, got)
-	t.Logf("compared %d cases (config_value, backlog_backend, tracker_label)", len(cases))
+	t.Logf("compared %d cases (config_value, tracker_label)", len(cases))
 }
 
 func TestKeysShape(t *testing.T) {
@@ -288,5 +284,36 @@ func TestReferencePageIsCurrent(t *testing.T) {
 	}
 	if string(got) != ReferencePage() {
 		t.Fatal("docs/reference/config-options.md differs from the schema; run: go generate ./internal/config")
+	}
+}
+
+// A source/provider accepted by config set must also work in its strict reader.
+func TestSourceReadersFollowSchema(t *testing.T) {
+	for _, tc := range []struct {
+		key  string
+		read func(any) (string, error)
+	}{
+		{IssuesSourceKey, IssueSource}, {"forge.provider", ForgeProvider},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			for i := range Keys {
+				if Keys[i].Name != tc.key {
+					continue
+				}
+				before := Keys[i].Choices
+				Keys[i].Choices = append(slices.Clone(before), "future")
+				t.Cleanup(func() { Keys[i].Choices = before })
+				root := t.TempDir()
+				if _, err := Set(root, tc.key, "future"); err != nil {
+					t.Fatalf("set: %v", err)
+				}
+				got, err := tc.read(Load(cfgdir.OSEnv(), root))
+				if err != nil || got != "future" {
+					t.Fatalf("reader = %q, %v; want future", got, err)
+				}
+				return
+			}
+			t.Fatalf("missing schema key %s", tc.key)
+		})
 	}
 }

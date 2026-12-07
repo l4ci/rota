@@ -225,3 +225,28 @@ func TestReviewAccountsMergeByKindAndStaySeparate(t *testing.T) {
 		t.Errorf("default review.accounts = %v, want empty", got)
 	}
 }
+
+// Unknown kinds retain first appearance across layers, while a later layer
+// replaces all accounts of a kind without moving that kind.
+func TestAccountsUnknownKindOrder(t *testing.T) {
+	for _, group := range []string{"round", "review"} {
+		root, env := layerRig(t,
+			`{"`+group+`":{"accounts":[{"kind":"x","name":"old"},{"kind":"y","name":"y1"},{"kind":"claude","name":"c1"},{"kind":"x","name":"old2"}]}}`,
+			`{"`+group+`":{"accounts":[{"kind":"z","name":"z1"},{"kind":"x","name":"new1"},{"kind":"codex","name":"c2"},{"kind":"x","name":"new2"}]}}`,
+			`{"`+group+`":{"accounts":[{"kind":"y","name":"newy"},{"kind":"w","name":"w1"}]}}`)
+		// Repeated loads expose Go map iteration changes within a process.
+		for i := 0; i < 100; i++ {
+			cfg := Load(env, root)
+			value, _ := Lookup(cfg, group+".accounts")
+			var names []string
+			for _, account := range value.([]any) {
+				name, _ := account.(*jsonx.Object).Get("name")
+				names = append(names, name.(string))
+			}
+			want := []string{"c1", "c2", "new1", "new2", "newy", "z1", "w1"}
+			if !reflect.DeepEqual(names, want) {
+				t.Fatalf("%s load %d: %v, want %v", group, i, names, want)
+			}
+		}
+	}
+}
