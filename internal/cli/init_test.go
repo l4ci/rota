@@ -505,3 +505,41 @@ func TestInitSeedsGlobalTestSlots(t *testing.T) {
 		})
 	}
 }
+
+// A reconciliation rewrite is a change: init names the removed keys and the
+// migrations, and reports changed true (#5044).
+func TestInitReportsReconciliationRewrites(t *testing.T) {
+	d := testDeps()
+	d.InstalledVersion = func() string { return "5.0.0" }
+	dir := t.TempDir()
+	initRunWith(t, d, dir, "init", "--no-blocks")
+	cfgFile := filepath.Join(dir, ".rota", "config.json")
+	raw, _ := os.ReadFile(cfgFile)
+	v, err := jsonx.Decode(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := v.(*jsonx.Object)
+	iss, _ := cfg.Get("issues")
+	iss.(*jsonx.Object).Set("filterMineOnly", true)
+	b, _ := jsonx.Marshal(cfg)
+	if err := os.WriteFile(cfgFile, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, env, _ := initRunWith(t, d, dir, "init", "--no-blocks")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	data := initData(env)
+	if ch, _ := data.Get("changed"); ch != true {
+		t.Errorf("changed = %v after a removed key was stripped", ch)
+	}
+	rm, _ := data.Get("configRemoved")
+	if l, _ := rm.([]any); len(l) != 1 || l[0] != "issues.filterMineOnly" {
+		t.Errorf("configRemoved = %v", rm)
+	}
+	_, out, _ := runMainWith(d, "-C", dir, "init", "--no-blocks")
+	if !strings.Contains(out, "noop") {
+		t.Errorf("third run should be noop:\n%s", out)
+	}
+}

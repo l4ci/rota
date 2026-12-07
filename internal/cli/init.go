@@ -241,18 +241,23 @@ func finishInit(c *Ctx, dir string, f initFinish) (Result, error) {
 // binary has no release version).
 type initConfigResult struct {
 	filled   []string
+	removed  []string
 	stamped  string
 	warnings []string
+	// report is the shared rendering of the reconciliation (#5044).
+	recon reconcileReport
 	// slotsSeeded is the global test.slots init wrote, 0 when it wrote none.
 	slotsSeeded int
 }
 
 func (r initConfigResult) changed() bool {
-	return len(r.filled) > 0 || r.stamped != ""
+	return len(r.filled) > 0 || r.recon.changed || r.stamped != ""
 }
 
 func (r initConfigResult) report(data *jsonx.Object, lines *[]string) {
 	data.Set("configFilled", jsonx.Strings(r.filled))
+	data.Set("configRemoved", jsonx.Strings(r.removed))
+	r.recon.addData(data)
 	data.Set("versionStamped", r.stamped)
 	data.Set("testSlotsSeeded", r.slotsSeeded)
 	if r.slotsSeeded > 0 {
@@ -261,6 +266,7 @@ func (r initConfigResult) report(data *jsonx.Object, lines *[]string) {
 	if len(r.filled) > 0 {
 		*lines = append(*lines, "config filled: "+strings.Join(r.filled, ", "))
 	}
+	*lines = append(*lines, r.recon.lines...)
 	if r.stamped != "" {
 		*lines = append(*lines, "stamped rota.version: "+r.stamped)
 	}
@@ -279,13 +285,12 @@ func initConfig(c *Ctx, root string) (initConfigResult, error) {
 		return r, err
 	}
 	r.filled = rec.Filled
-	if rec.Source.Changed {
-		r.warnings = append(r.warnings, "migrated backlog.backend and issues.provider to issues.source "+rec.Source.Source)
+	r.removed = rec.Removed
+	r.recon = reportReconciliation(rec)
+	r.warnings = append(r.warnings, r.recon.warnings...)
+	if rec.GlobalCorrupt != nil && len(rec.Filled) == 0 {
+		r.warnings = append(r.warnings, "nothing filled. "+globalCorruptLine(rec.GlobalCorrupt))
 	}
-	if rec.Round.Changed() {
-		r.warnings = append(r.warnings, "moved the round-only work.* keys to round.* (rota migrate config)")
-	}
-	r.warnings = append(r.warnings, autonomyLines(rec.Autonomy)...)
 	if err := initIssueSource(c, root); err != nil {
 		return r, err
 	}
