@@ -34,6 +34,14 @@ func validateType(key string, value any) error {
 			_, err := n.Int64()
 			matches = err == nil
 		}
+	case TypeIssue:
+		switch v := value.(type) {
+		case string:
+			matches = true
+		case json.Number:
+			_, err := v.Int64()
+			matches = err == nil
+		}
 	case TypeList:
 		_, matches = value.([]any)
 	case TypeObject:
@@ -45,6 +53,9 @@ func validateType(key string, value any) error {
 		return nil
 	}
 	hint := ""
+	if k.Type == TypeIssue {
+		hint = " (an issue number or a tracker key like PROJ-123)"
+	}
 	if k.Type == TypeEnum {
 		hint = "; choices: " + strings.Join(k.Choices, ", ")
 	}

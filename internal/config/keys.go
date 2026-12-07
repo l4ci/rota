@@ -14,8 +14,10 @@ import (
 type Type string
 
 const (
-	TypeBool   Type = "bool"
-	TypeInt    Type = "int"
+	TypeBool Type = "bool"
+	TypeInt  Type = "int"
+	// TypeIssue is an issue reference: a number, or a tracker key like PROJ-123.
+	TypeIssue  Type = "issue"
 	TypeString Type = "string"
 	TypeList   Type = "list"
 	TypePath   Type = "path"
@@ -322,7 +324,7 @@ var Keys = []Key{
 
 	bounded(k("orchestrator.handoffThreshold", ScopeMachine, num("75"), false, TypeInt, "Context percentage, 1 to 100, at which the Stop hook blocks until the orchestrator writes a handoff."), 1, 100),
 	k("orchestrator.restartPrompt", ScopeMachine, "Continue as orchestrator: read the handoff injected at session start, run rota round status, and resume the round.", false, TypeString, "Text appended as the last argument of a restart. Must not be empty."),
-	bounded(k("orchestrator.escalateIssue", ScopeMachine, num("0"), false, TypeInt, "Issue number, or key like PROJ-123 on a key-based tracker, the breaker's escalation comment goes on. 0 leaves it unset: a host notification and a warning only."), 0, MaxInt),
+	bounded(k(EscalateIssueKey, ScopeMachine, num("0"), false, TypeIssue, "Issue number, or key like PROJ-123 on a key-based tracker, the breaker's escalation comment goes on. 0 leaves it unset: a host notification and a warning only."), 0, MaxInt),
 	// #19 launcher key: read by `rota orchestrate`.
 	k("orchestrator.harness", ScopeMachine, "claude", false, TypeEnum, "Which agent rota orchestrate starts as the orchestrator.", "claude", "codex", "hermes", "opencode"),
 	// D4 usage-switch keys: silent defaults, read by the Stop hook and `rota keepalive run`.

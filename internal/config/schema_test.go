@@ -256,6 +256,10 @@ func TestKeysMetadata(t *testing.T) {
 			_, ok = k.Default.(bool)
 		case TypeInt:
 			_, ok = k.Default.(json.Number)
+		case TypeIssue:
+			_, isNum := k.Default.(json.Number)
+			_, isStr := k.Default.(string)
+			ok = isNum || isStr
 		case TypeList:
 			_, ok = k.Default.([]any)
 		case TypeObject:

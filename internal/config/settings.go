@@ -126,11 +126,41 @@ func StringIfSet(cfg any, key string) string {
 // Keys shared by more than one concern. Each is read here so its range is
 // defined once.
 
+// EscalateIssueKey is the key that names the breaker's escalation issue.
+const EscalateIssueKey = "orchestrator.escalateIssue"
+
+// IssueKeyRE is the grammar of a key-based tracker's identifier: an upper-case
+// project prefix, a dash, a number.
+var IssueKeyRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]+$`)
+
+// NormIssueRef is the one spelling issue references are compared by: trimmed,
+// no leading `#`, upper case.
+func NormIssueRef(id string) string {
+	id = strings.TrimSpace(id)
+	id = strings.TrimSpace(strings.TrimPrefix(id, "#"))
+	return strings.ToUpper(id)
+}
+
+// ParseIssueRef reads an issue reference from `603`, `#603`, `proj-123` or
+// `PROJ-123` and returns its normalised spelling; ok is false for anything
+// else. tracker.ParseKey and the config validator share it, so `config set`
+// accepts what the reader accepts.
+func ParseIssueRef(s string) (string, bool) {
+	s = NormIssueRef(s)
+	if n, err := strconv.Atoi(s); err == nil && n > 0 {
+		return strconv.Itoa(n), true
+	}
+	if IssueKeyRE.MatchString(s) {
+		return s, true
+	}
+	return "", false
+}
+
 // EscalateIssue is orchestrator.escalateIssue as text: an issue number, or a
 // key like PROJ-123 on a key-based tracker. "" means unset (0 or empty). A
 // string is not checked against the key grammar here; tracker.ParseKey does.
 func EscalateIssue(cfg any) (string, error) {
-	const key = "orchestrator.escalateIssue"
+	const key = EscalateIssueKey
 	v, err := Value(cfg, key)
 	if err != nil {
 		return "", err

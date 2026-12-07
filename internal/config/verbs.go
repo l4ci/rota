@@ -480,10 +480,11 @@ func rangeWant(min, max int) string {
 	return fmt.Sprintf("an integer from %d to %d", min, max)
 }
 
-// strictEnumKeys are enum keys whose Choices are the whole set, so `config set`
-// refuses anything else. Other enum keys accept more than their listed choices
-// (a removed value still reads, a harness may be added), so they stay open.
-var strictEnumKeys = map[string]bool{"work.contextGuard": true, "plan.criticHarness": true, AutonomyLevelKey: true, "review.fileDeferred": true, "round.scopeOverlap": true, "limits.mode": true}
+// openEnumKeys are the enum keys whose readers accept more than their listed
+// choices (a removed value still reads, a harness or backend may be added), so
+// `config set` accepts other values too. Every other enum key's Choices are the
+// whole set, as its reader refuses anything else, and `config set` refuses it.
+var openEnumKeys = map[string]bool{"work.isolation": true, "work.mergeStrategy": true, RoundDispatchKey: true, "qa.gate": true}
 
 // CheckEnum reports whether value is one of the schema choices of an enum key,
 // for a loader that reads the key from a hand-edited file. Pass the raw
@@ -504,6 +505,26 @@ func validateEnum(key string, value any) error {
 		}
 	}
 	return fmt.Errorf("%w for %s (got %v): want one of %s", ErrBadValue, key, value, strings.Join(k.Choices, ", "))
+}
+
+// validateEscalateIssue holds orchestrator.escalateIssue to what its reader
+// takes: 0 or "" (unset), a positive number, or a tracker key. A digit string
+// is a key, as the reader parses it.
+func validateEscalateIssue(value any) error {
+	const want = "must be an issue number or a key like PROJ-123"
+	switch v := value.(type) {
+	case json.Number:
+		if !inRange(v, 0, MaxInt) {
+			return fmt.Errorf("%w for %s: want %s", ErrBadValue, EscalateIssueKey, rangeWant(0, MaxInt))
+		}
+	case string:
+		if s := strings.TrimSpace(v); s != "" {
+			if _, ok := ParseIssueRef(s); !ok {
+				return fmt.Errorf("%w for %s: %s (got %q)", ErrBadValue, EscalateIssueKey, want, s)
+			}
+		}
+	}
+	return nil
 }
 
 // validateValue rejects a value its key cannot hold. A bounded int key takes
@@ -531,6 +552,9 @@ func validateValue(key string, value any) error {
 			return fmt.Errorf("%w for %s: want a command string", ErrBadValue, key)
 		}
 		return nil
+	}
+	if key == EscalateIssueKey {
+		return validateEscalateIssue(value)
 	}
 	if k, ok := SchemaKey(key); ok && k.Min != nil && k.Max != nil {
 		if n, ok := value.(json.Number); !ok || !inRange(n, *k.Min, *k.Max) {
@@ -562,7 +586,7 @@ func validateValue(key string, value any) error {
 		}
 		return nil
 	}
-	if strictEnumKeys[key] {
+	if k, ok := SchemaKey(key); ok && k.Type == TypeEnum && !openEnumKeys[key] {
 		return validateEnum(key, value)
 	}
 	if !projectPathKeys[key] {

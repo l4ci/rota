@@ -107,3 +107,14 @@ func TestConfigUnsetRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigSetGlobalRefusesRoundRole(t *testing.T) {
+	gdir := isolateGlobal(t)
+	root := trackerProject(t, "{}\n")
+	if code, _, _ := rotaRun(t, "--json", "-C", root, "config", "set", "--global", "round.role", "support"); code != 2 {
+		t.Errorf("--global: exit %d, want 2", code)
+	}
+	if _, err := os.Stat(config.GlobalPath(gdir)); err == nil {
+		t.Error("a refused global write created the global file")
+	}
+}

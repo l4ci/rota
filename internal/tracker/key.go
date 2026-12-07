@@ -1,10 +1,11 @@
 package tracker
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/l4ci/rota/internal/config"
 )
 
 // IssueKey identifies one issue in its tracker. It is opaque: GitHub and
@@ -13,32 +14,22 @@ import (
 // never hand-spelled. PR numbers are not keys: the Forge side stays int.
 type IssueKey string
 
-// reKey is the grammar of a key-based tracker's identifier: an upper-case
-// project prefix, a dash, a number.
-var reKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[0-9]+$`)
+// reKey is the grammar of a key-based tracker's identifier, owned by config so
+// `config set` and the reader share it.
+var reKey = config.IssueKeyRE
 
 // NumKey is the key of numbered issue n.
 func NumKey(n int) IssueKey { return IssueKey(strconv.Itoa(n)) }
 
 // NormRef is the one spelling issue and item ids are compared and keyed by:
 // trimmed, no leading `#`, upper case. worker.NormID is this rule.
-func NormRef(id string) string {
-	id = strings.TrimSpace(id)
-	id = strings.TrimSpace(strings.TrimPrefix(id, "#"))
-	return strings.ToUpper(id)
-}
+func NormRef(id string) string { return config.NormIssueRef(id) }
 
 // ParseKey reads a key from `603`, `#603`, `proj-123` or `PROJ-123`; ok is
 // false for anything else.
 func ParseKey(s string) (IssueKey, bool) {
-	s = NormRef(s)
-	if n, err := strconv.Atoi(s); err == nil && n > 0 {
-		return NumKey(n), true
-	}
-	if reKey.MatchString(s) {
-		return IssueKey(s), true
-	}
-	return "", false
+	ref, ok := config.ParseIssueRef(s)
+	return IssueKey(ref), ok
 }
 
 // Number is the issue number of a numbered key; ok is false for a key like
