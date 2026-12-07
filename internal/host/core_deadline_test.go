@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/l4ci/rota/internal/harness"
 )
 
 // deadlineConn records SetDeadline calls on a real pipe-backed conn.
@@ -64,22 +66,35 @@ func claudeTrustScreen(t *testing.T) string {
 }
 
 func TestCoreSpawnBootTimeoutNamesTrustDialog(t *testing.T) {
+	prepared, _, err := harness.ResolvePrompt(harness.Codex).Prepare("codex", func() (string, error) { return "/bin/rota", nil }, harness.Setup{
+		HerdrCore: true, StateDir: t.TempDir(), Worktree: "/work",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	codexScreen := " Folder access\n /project\n\n › 1. Trust and continue\n   2. Exit\n\n Press Enter to continue\n"
 	for _, tc := range []struct {
-		name, app, launch, screen string
-		want                      []string
-		absent                    string
+		name, app, launch, kind, screen string
+		want                            []string
+		absent                          string
 	}{
-		{"Claude", "claude-code", "claude", claudeTrustScreen(t),
+		{"ClaudeFallback", "claude-code", "claude", "", claudeTrustScreen(t),
 			[]string{"Accessing workspace:", "worker terminal", "Yes, I trust this folder", `defaults to "No, exit"`, "Down, then Enter", "hc keys t2 down", "hc keys t2 enter", "once per slot worktree", "same request id"}, "open `claude`"},
-		{"Codex", "codex", "codex", " Folder access\n /project\n\n › 1. Trust and continue\n   2. Exit\n\n Press Enter to continue\n",
+		{"CodexPrepared", "codex", prepared, harness.Codex, codexScreen,
 			[]string{"Folder access", "Trust and continue", "repository root", "once per project", "same request id"}, "claude"},
+		{"CodexFallback", "codex", "codex", "", codexScreen,
+			[]string{"Trust and continue", "repository root"}, "claude"},
+		{"ExplicitKindWins", "codex", "claude", harness.Codex, codexScreen,
+			[]string{"Trust and continue", "repository root"}, "Yes, I trust this folder"},
+		{"UnknownKind", "codex", "custom-worker", "", codexScreen,
+			[]string{"Folder access", "answer it in the worker terminal", "same request id"}, "repository root"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, f := coreFixture(t)
 			f.app = tc.app
 			f.unreported = true
 			f.screen = tc.screen
-			_, e := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: "/work", Launch: tc.launch, BootTimeout: 2})
+			_, e := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: "/work", Launch: tc.launch, HarnessKind: tc.kind, BootTimeout: 2})
 			if e == nil {
 				t.Fatal("spawn succeeded on an unanswered trust dialog")
 			}
@@ -98,13 +113,39 @@ func TestCoreSpawnBootTimeoutNamesTrustDialog(t *testing.T) {
 	}
 }
 
-func TestCoreSpawnBootTimeoutUnknownScreenShowsTail(t *testing.T) {
-	h, f := coreFixture(t)
-	f.unreported = true
-	f.screen = "Loading something odd\n"
-	_, e := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: "/work", Launch: "codex", BootTimeout: 1})
-	if e == nil || !strings.Contains(e.Error(), "Loading something odd") {
-		t.Fatalf("want screen tail in error, got %v", e)
+func TestCoreSpawnBootTimeoutDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name, screen, want  string
+		reported, readFails bool
+	}{
+		{"unknown screen", "Loading something odd\n", "; terminal output:\nLoading something odd", false, false},
+		{"last eight lines", "0\n1\n2\n3\n4\n5\n6\n7\n8\n", "; terminal output:\n1\n2\n3\n4\n5\n6\n7\n8", false, false},
+		{"byte cap", strings.Repeat("x", 2050), "; terminal output:\n" + strings.Repeat("x", 2048), false, false},
+		{"blank", " \n\t", "", false, false},
+		{"reported", claudeTrustScreen(t), "", true, false},
+		{"read failure", "Loading something odd\n", "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, f := coreFixture(t)
+			f.unreported = !tc.reported
+			f.status = "working"
+			f.screen = tc.screen
+			if tc.readFails {
+				f.failMethod = "terminal.read"
+			}
+			_, err := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: "/work", Launch: "codex", BootTimeout: 1})
+			if err == nil {
+				t.Fatal("spawn succeeded while the worker was not ready")
+			}
+			_, tail, found := strings.Cut(err.Error(), "; terminal output:\n")
+			got := ""
+			if found {
+				got = "; terminal output:\n" + tail
+			}
+			if got != tc.want || strings.Contains(err.Error(), "worker is waiting on a dialog") {
+				t.Fatalf("diagnostic = %q in %v, want %q", got, err, tc.want)
+			}
+		})
 	}
 }
 

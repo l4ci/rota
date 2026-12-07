@@ -462,7 +462,7 @@ func (h *coreHost) spawnLocked(ctx context.Context, c *coreConn, parent coreTerm
 			if e == nil {
 				e = fmt.Errorf("native state is still working")
 			}
-			return s, fmt.Errorf("Core worker %s did not establish reporting/readiness: %w%s", v.Address, e, h.bootScreen(c, t, o.Launch))
+			return s, fmt.Errorf("Core worker %s did not establish reporting/readiness: %w%s", v.Address, e, h.bootScreen(c, t, o))
 		}
 		h.d.Sleep(time.Second)
 		if e = c.call("terminal.get", map[string]any{"terminal": v.Address}, &t); e != nil {
@@ -1013,7 +1013,7 @@ func (h *coreHost) startupExit(c *coreConn, t coreTerminal, cause error) error {
 // bootScreen explains a boot timeout from the worker's screen when it never
 // reported status: a recognised dialog is named with its recovery, otherwise a
 // short screen tail is attached. Best effort; empty when the read fails.
-func (h *coreHost) bootScreen(c *coreConn, t coreTerminal, launch string) string {
+func (h *coreHost) bootScreen(c *coreConn, t coreTerminal, o SpawnOpts) string {
 	if t.Reported && t.Status != nil {
 		return ""
 	}
@@ -1022,7 +1022,10 @@ func (h *coreHost) bootScreen(c *coreConn, t coreTerminal, launch string) string
 		return ""
 	}
 	if d, ok := ReadDialog(read.Text); ok {
-		kind, _, _, _ := LaunchArgs(launch)
+		kind := o.HarnessKind
+		if kind == "" {
+			kind, _, _, _ = LaunchArgs(o.Launch)
+		}
 		recovery := ""
 		if hint := harness.StartupDialogRecovery(kind, t.Address); hint != "" {
 			recovery = " (" + hint + ")"
