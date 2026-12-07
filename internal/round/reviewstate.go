@@ -85,6 +85,15 @@ func SeedReview(d *worker.Doc, at string) {
 	reviewSection.Edit(d, func(rv Review) Review { rv.At, rv.Seeded = at, true; return rv })
 }
 
+// StampReview moves the review time to at after a manual refactor: the issues
+// closed so far stop counting. The recorded items stay recognised.
+func StampReview(d *worker.Doc, at string) {
+	reviewSection.Edit(d, func(rv Review) Review {
+		rv.At, rv.Seeded, rv.Closed = at, false, nil
+		return rv
+	})
+}
+
 // CacheClosedCount saves the closed-item count for the review recorded at since.
 func CacheClosedCount(d *worker.Doc, checked, since string, count int) {
 	reviewSection.Edit(d, func(rv Review) Review {

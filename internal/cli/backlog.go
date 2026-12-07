@@ -654,8 +654,23 @@ func refactorAge(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		// File-only by design: the counters live in counters.json, which only the
-		// file backend's item completion maintains; issue mode counts from the tracker.
+		issue, err := c.issueBackend(root)
+		if err != nil {
+			return Result{}, err
+		}
+		if issue {
+			// Issue mode counts closed issues since the review time, as the round does.
+			be, err := openBacklog(c, root, false, "")
+			if err != nil {
+				return backlogFail(err)
+			}
+			n, err := roundEnv(c, c.Context(), root).RefactorPressure(c.Context(), root, be)
+			if err != nil {
+				return Result{}, &Error{Exit: ExitUnavailable, Message: err.Error()}
+			}
+			return Result{Data: jsonx.Obj("closed", n),
+				Text: fmt.Sprintf("%d issues closed since the last refactor", n)}, nil
+		}
 		feats, bugs, err := fileBackend(root).RefactorAge()
 		if err != nil {
 			return backlogFail(err)
@@ -679,7 +694,22 @@ func refactorReset(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		// File-only by design: see refactorAge.
+		issue, err := c.issueBackend(root)
+		if err != nil {
+			return Result{}, err
+		}
+		if issue {
+			// Issue mode restarts the count by stamping the review time, as the round does.
+			be, err := openBacklog(c, root, false, "")
+			if err != nil {
+				return backlogFail(err)
+			}
+			changed, err := roundEnv(c, c.Context(), root).RestartRefactorPressure(c.Context(), root, be)
+			if err != nil {
+				return backlogFail(err)
+			}
+			return Result{Data: jsonx.Obj("changed", changed), Text: "refactor count restarted at the current time"}, nil
+		}
 		changed, err := fileBackend(root).RefactorReset()
 		if err != nil {
 			return backlogFail(err)
