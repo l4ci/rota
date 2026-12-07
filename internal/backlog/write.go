@@ -430,7 +430,7 @@ func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
 		if err != nil {
 			return err
 		}
-		if f.countsClose(ref, in.Commit) {
+		if f.counts(detailDir(ref), in.Commit) {
 			if err := fsio.CheckJSONStrictBlank(f.countersPath()); err != nil {
 				return err
 			}
@@ -474,7 +474,7 @@ func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
 		return false, err
 	}
 	f.syncMilestonesIf(tagged)
-	if f.countsClose(ref, in.Commit) {
+	if f.counts(detailDir(ref), in.Commit) {
 		if err := f.bumpSinceRefactor(detailDir(ref), 1); err != nil {
 			return true, err
 		}
@@ -482,16 +482,16 @@ func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
 	return true, nil
 }
 
-// countsClose is whether closing ref at hash bumps since_refactor.
-func (f *File) countsClose(ref, hash string) bool {
-	return ref != "" && strings.Contains("BF", ref[:1]) && detailDir(ref) != "" && !f.isRefactor(hash)
-}
-
-// isRefactor is whether the commit's subject is a `refactor:` form; a hash git
-// cannot resolve is not.
-func (f *File) isRefactor(hash string) bool {
+// counts is whether an item of detail directory dirName closed at hash carries
+// a since_refactor count. Close and reopen both ask it, so a reopen undoes
+// exactly what the close did: only Countable types count, a `refactor:` commit
+// does not, and a hash git cannot resolve does (it is no refactor we can see).
+func (f *File) counts(dirName, hash string) bool {
+	if t, _ := TypeByKind(dirName); !t.Countable {
+		return false
+	}
 	subj, ok, err := f.git().Output(context.Background(), "log", "-1", "--format=%s", hash)
-	return err == nil && ok && refactorSubject.MatchString(subj)
+	return err != nil || !ok || !refactorSubject.MatchString(subj)
 }
 
 // bumpSinceRefactor adds delta to counters.json since_refactor[key], never
@@ -643,7 +643,7 @@ func (f *File) Reopen(ref string) (bool, error) {
 		return false, err
 	}
 	f.syncMilestonesIf(tagged)
-	if f.countsReopen(dirName, doneHash) {
+	if f.counts(dirName, doneHash) {
 		if err := f.bumpSinceRefactor(dirName, -1); err != nil {
 			return true, err
 		}
@@ -651,20 +651,10 @@ func (f *File) Reopen(ref string) (bool, error) {
 	return true, nil
 }
 
-// countsReopen mirrors countsClose: tasks and refactor commits carry no count,
-// and a hash git cannot resolve is skipped.
-func (f *File) countsReopen(dirName, hash string) bool {
-	if t, _ := TypeByKind(dirName); !t.Countable {
-		return false
-	}
-	subj, ok, err := f.git().Output(context.Background(), "log", "-1", "--format=%s", hash)
-	return err == nil && ok && !refactorSubject.MatchString(subj)
-}
-
 // checkReopenCount refuses, before anything moves, a reopen whose count could
 // not be written.
 func (f *File) checkReopenCount(dirName, hash string) error {
-	if !f.countsReopen(dirName, hash) {
+	if !f.counts(dirName, hash) {
 		return nil
 	}
 	return fsio.CheckJSONStrictBlank(f.countersPath())

@@ -407,23 +407,39 @@ func TestReopen(t *testing.T) {
 			t.Errorf("second reopen: changed=%v err=%v", changed, err)
 		}
 	})
-	t.Run("counter rewinds only for a real non-refactor commit", func(t *testing.T) {
+	t.Run("complete then reopen restores since_refactor", func(t *testing.T) {
+		for _, tc := range []struct{ name, commit string }{
+			{"resolvable", "HEAD"},
+			{"unresolvable", "deadbee"},
+			{"refactor", "{refactor}"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f, refactor := proj(t, rotaFiles(map[string]string{
+					".rota/bugs/B01.md":   "## Proof\n- ok\n",
+					".rota/counters.json": "{\n  \"since_refactor\": {\n    \"features\": 0,\n    \"bugs\": 3\n  }\n}\n",
+				}))
+				commit := strings.ReplaceAll(tc.commit, "{refactor}", refactor)
+				if _, err := f.Complete("B01", CompleteInput{Commit: commit, Date: "2026-10-02", Reason: "done"}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := f.Reopen("B01"); err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(counters(t, f), `"bugs": 3`) {
+					t.Errorf("close then reopen must leave since_refactor.bugs at 3:\n%s", counters(t, f))
+				}
+			})
+		}
+	})
+	t.Run("a task reopen leaves the counter alone", func(t *testing.T) {
 		f, _ := proj(t, map[string]string{
-			".rota/BACKLOG.md":    "# TODO\n\n## Bugs\n\n## Completed\n- ~~**[B01] x.** y~~ Done 2026-01-01 [`HEAD`]\n- ~~**[B02] x.** y~~ Done 2026-01-01 [`{refactor}`]\n- ~~**[B03] x.** y~~ Done 2026-01-01 [`nope123`]\n",
+			".rota/BACKLOG.md":    "# TODO\n\n## Tasks\n\n## Completed\n- ~~**[T01] x.** y~~ Done 2026-01-01 [`HEAD`]\n",
 			".rota/counters.json": "{\n  \"since_refactor\": {\n    \"features\": 0,\n    \"bugs\": 1\n  }\n}\n",
 		})
-		for _, id := range []string{"B02", "B03"} {
-			if _, err := f.Reopen(id); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if !strings.Contains(counters(t, f), `"bugs": 1`) {
-			t.Errorf("refactor and unresolvable hashes must not rewind:\n%s", counters(t, f))
-		}
-		if _, err := f.Reopen("B01"); err != nil {
+		if _, err := f.Reopen("T01"); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(counters(t, f), `"bugs": 0`) {
+		if !strings.Contains(counters(t, f), `"bugs": 1`) {
 			t.Errorf("counters:\n%s", counters(t, f))
 		}
 	})
