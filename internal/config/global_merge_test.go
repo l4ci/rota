@@ -3,43 +3,67 @@ package config
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
 
-func TestMergeGlobalKeepsExistingKeysAndDropsProjectOwned(t *testing.T) {
-	dir := t.TempDir()
-	seed := `{"ship":{"review":false},"custom":{"note":"keep"}}`
-	if err := os.WriteFile(GlobalPath(dir), []byte(seed), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	saved, err := MergeGlobal(dir, map[string]any{
-		"work.isolation":   "worktree",
-		"git.baseBranch":   "develop",
-		"umbrella.enabled": true,
-		"not.a.schema.key": "x",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"work.isolation"}; !reflect.DeepEqual(saved, want) {
-		t.Errorf("saved = %v, want %v", saved, want)
-	}
-	raw, err := os.ReadFile(GlobalPath(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got map[string]any
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]any{
-		"ship":   map[string]any{"review": false},
-		"custom": map[string]any{"note": "keep"},
-		"work":   map[string]any{"isolation": "worktree"},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("global file = %v, want %v", got, want)
+func TestGlobalWritersKeepExistingKeysAndDropIneligibleKeys(t *testing.T) {
+	for _, writer := range []string{"merge", "save"} {
+		t.Run(writer, func(t *testing.T) {
+			dir := t.TempDir()
+			seed := `{"ship":{"review":false},"custom":{"note":"keep"}}`
+			if err := os.WriteFile(GlobalPath(dir), []byte(seed), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			vals := map[string]any{
+				"work.isolation":   "worktree",
+				"git.baseBranch":   "develop",
+				"umbrella.enabled": true,
+				VersionKey:         "9.9.9",
+				RoundRoleKey:       "support",
+				RoundDispatchKey:   "tmux",
+				"not.a.schema.key": "x",
+			}
+			var saved []string
+			var err error
+			if writer == "merge" {
+				saved, err = MergeGlobal(dir, vals)
+			} else {
+				root := project(t, "", "")
+				body := `{"work":{"isolation":"worktree"},"git":{"baseBranch":"develop"},"umbrella":{"enabled":true},"rota":{"version":"9.9.9"},"round":{"role":"support","dispatch":"tmux"},"not":{"a":{"schema":{"key":"x"}}}}`
+				if err := os.WriteFile(configPath(root), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, ".rota", "config.local.json"), []byte(`{"work":{"mergeStrategy":"pr"}}`), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				saved, _, _, err = SaveGlobal(root, dir)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{"work.isolation", RoundDispatchKey}; !reflect.DeepEqual(saved, want) {
+				t.Errorf("saved = %v, want %v", saved, want)
+			}
+			raw, err := os.ReadFile(GlobalPath(dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]any{
+				"ship":   map[string]any{"review": false},
+				"custom": map[string]any{"note": "keep"},
+				"work":   map[string]any{"isolation": "worktree"},
+				"round":  map[string]any{"dispatch": "tmux"},
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("global file = %v, want %v", got, want)
+			}
+		})
 	}
 }
 
