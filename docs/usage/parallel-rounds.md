@@ -721,7 +721,9 @@ refspec that is not a literal (`git push origin $B`, a substitution, `~`, or a g
 does not model is refused. `@` counts as `HEAD` in push refspecs.
 
 ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
-not decoded: a line mentioning `git`, `gh`, `glab` or `tracker call` is refused and needs the plain command.
+not decoded: the guard refuses the line even without a literal program name, because the escapes
+could hide one. The refusal names ANSI-C quoting and asks for the plain command. Locale-quoted
+words (`$"..."`) use double-quote rules without the dollar, so `$"git"` reaches the git checks.
 
 Install it in `project` or `user` scope (`rota hook install --scope project`): a worker's worktree does
 not read the untracked `.claude/settings.local.json`. `install` warns when the guard sits only there, and
