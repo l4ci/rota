@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -86,10 +85,6 @@ func accountQuotaText(q *jsonx.Object) string {
 		line += "; caller-current ambient account (historical identity unverified)"
 	}
 	return line
-}
-
-func quotaLabel(q *jsonx.Object) string {
-	return strings.SplitN(accountQuotaText(q), "\n", 2)[0]
 }
 
 func quotaFloat(o *jsonx.Object, key string) (float64, bool) {
