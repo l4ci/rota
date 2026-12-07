@@ -359,6 +359,45 @@ func TestGuardDenies(t *testing.T) {
 	}
 }
 
+func TestGuardLocaleQuotes(t *testing.T) {
+	for _, line := range []string{
+		`$"git" push --force origin main`,
+		`g$"it" push --force origin main`,
+		`bash -c $"git push --force origin main"`,
+	} {
+		if got := Guard(line, guardEnv()); !strings.Contains(got, "force-push to main") {
+			t.Errorf("Guard(%q) = %q, want force-push refusal", line, got)
+		}
+	}
+	for _, line := range []string{`$"git" status`, `echo $"git push --force origin main"`} {
+		if got := Guard(line, guardEnv()); got != "" {
+			t.Errorf("Guard(%q) = %q, want allow", line, got)
+		}
+	}
+}
+
+func TestGuardDeniesEscapedANSIQuotes(t *testing.T) {
+	for _, line := range []string{
+		`$'\x67it' push --force origin main`,
+		`$'\147\151\164' push --force origin main`,
+		`$'\u0067it' push --force origin main`,
+		`$'\U00000067it' push --force origin main`,
+		`bash -c $'\x67it push --force origin main'`,
+		`echo "$($'\x67it' push --force origin main)"`,
+		`echo $'a\nb'`, // Fail closed even when the unreadable word might be harmless.
+	} {
+		t.Run(line, func(t *testing.T) {
+			got := Guard(line, guardEnv())
+			if !strings.Contains(got, "ANSI-C quoting") || !strings.Contains(got, "run the command plainly") {
+				t.Errorf("Guard(%q) = %q, want ANSI-C quoting refusal with recovery", line, got)
+			}
+			if strings.Contains(got, "here-document") {
+				t.Errorf("ANSI-C refusal names a here-document: %q", got)
+			}
+		})
+	}
+}
+
 // A here-document must not hide a forbidden command. Each case asserts why it is
 // denied: a parse error would otherwise pass for having found the command.
 func TestGuardDeniesHeredoc(t *testing.T) {

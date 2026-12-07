@@ -1,11 +1,14 @@
 package hook
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/l4ci/rota/internal/shlex"
 )
 
 // GuardEnv is what the guard needs from the outside world. Every git question
@@ -49,12 +52,13 @@ var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh|glab|tracker(\s+
 // in the slot's worktree. That false deny is the safe direction, and the parser
 // flattens groups, so scoping them is not worth a second parser.
 //
-// It fails closed only when the line matches mentionsGit and cannot be parsed or
-// the repo state it needs cannot be read; any other parse failure passes.
+// It fails closed for unreadable ANSI-C quoting, which can hide the program name,
+// or when a line matching mentionsGit cannot be parsed or its repo state read.
+// Other parse failures pass.
 func Guard(command string, env GuardEnv) string {
 	g := &guard{env: env, cwd: env.Cwd, line: command}
 	if err := g.script(command, 0); err != nil {
-		if mentionsGit.MatchString(command) {
+		if errors.Is(err, shlex.ErrANSIQuote) || mentionsGit.MatchString(command) {
 			return "guard could not parse: " + err.Error() + "; run the command plainly"
 		}
 		return ""
