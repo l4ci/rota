@@ -51,7 +51,7 @@ Each key has a scope, which `rota config show` prints beside the source (`(sourc
 
 Most lists replace the entire value from lower layers. When `rota config set` writes a local list that masks a non-empty global list for the same key, it warns and names both files. The write still succeeds; the warning appears on stderr and in `warnings` with `--json`. Non-list keys and global lists that are empty or absent produce no masking warning. Neither do `round.accounts` and `review.accounts`, which merge by harness kind, or empty local lists on keys where empty means inherit the global value.
 
-`rota setup` writes a project answer to `.rota/config.json`, a machine answer to `config.local.json`, and a taste answer to `.rota/config.json` only when you typed or `--set` it and it differs from what the project would inherit. A suggestion you accept, such as `worktree` because `.worktrees/` exists, is not written, so `rota setup --yes` pins no taste key. `rota config check` warns, without failing, about a machine key in `.rota/config.json` and about a taste key pinned there at its default, and fails on a key the schema does not know. It also reports stored values with the wrong JSON type, naming the key, expected type and config layer, including values hidden by another layer. It leaves those values for you to correct with `rota config set`.
+`rota setup` writes a project answer to `.rota/config.json`, a machine answer to `config.local.json`, and a taste answer to `.rota/config.json` only when you typed or `--set` it and it differs from what the project would inherit. A suggestion you accept, such as `worktree` because `.worktrees/` exists, is not written, so `rota setup --yes` pins no taste key. `rota config check` warns, without failing, about a machine key in `.rota/config.json` and about a taste key pinned there at its default, and fails on a key the schema does not know. It also reports stored values with the wrong JSON type, naming the key, expected type and config layer, including values hidden by another layer. It leaves those values for you to correct with `rota config set`. Invalid `autonomy.level` values also name their supplying layer, even when a higher layer overrides them.
 
 `rota config check` and `rota config fill` count a required key as supplied when the project, local or global layer holds a non-null value for it. The global layer excludes project-owned keys. For example, `docs.path` set only in `config.local.json` satisfies the check, and fill leaves it there without adding a tracked default. When every required key is supplied and no migration or removal is pending, fill reports `changed: false` and leaves the project file unchanged.
 
@@ -886,7 +886,7 @@ rota config set map.staleCommits 100
 
 ## map.softcap_subsystems: cap the project map
 
-Subsystems the map may name before `rota decisions check --cap` and `/rota-refactor --map` nudge you to merge or retire stale entries. Default `20`. `rota config set` takes an integer of 1 or more.
+Subsystems the map may name before `rota map stats --cap` and `/rota-refactor --map` nudge you to merge or retire stale entries. Default `20`. `rota config set` takes an integer of 1 or more.
 
 ```bash
 rota config set map.softcap_subsystems 30

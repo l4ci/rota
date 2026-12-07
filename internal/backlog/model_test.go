@@ -66,7 +66,12 @@ func TestOpenSelectsBackend(t *testing.T) {
 	}
 	fileCfg, issuesCfg := mustDecode(t, `{}`), mustDecode(t, `{"issues": {"source": "github"}}`)
 
-	if b, err := Open(context.Background(), root, fileCfg, Options{}); err != nil || b.Name() != "file" {
+	fileOpts := withTracker
+	fileOpts.NewTracker = func(context.Context, string) (Tracker, error) {
+		t.Fatal("file mode built a tracker")
+		return nil, nil
+	}
+	if b, err := Open(context.Background(), root, fileCfg, fileOpts); err != nil || b.Name() != "file" {
 		t.Fatalf("file: %v, %v", b, err)
 	}
 	if b, err := Open(context.Background(), root, issuesCfg, withTracker); err != nil || b.Name() != "issues" {

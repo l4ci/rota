@@ -47,18 +47,11 @@ func TestAutonomyLevelEnum(t *testing.T) {
 		if _, err := Set(project(t, "", ""), "autonomy.level", good); err != nil {
 			t.Errorf("set %q: %v", good, err)
 		}
-		if got := Retired(cfgdir.OSEnv(), project(t, `{"autonomy": {"level": "`+good+`"}}`, "")); len(got) != 0 {
-			t.Errorf("check %q: %v", good, got)
-		}
 	}
 	for _, bad := range []string{"loop", "full", "bogus"} {
 		_, err := Set(project(t, "", ""), "autonomy.level", bad)
 		if !errors.Is(err, ErrBadValue) || !strings.Contains(err.Error(), "off, roundtrip, auto") {
 			t.Errorf("set %q: err = %v, want ErrBadValue naming the levels", bad, err)
-		}
-		got := Retired(cfgdir.OSEnv(), project(t, `{"autonomy": {"level": "`+bad+`"}}`, ""))
-		if len(got) != 1 || !strings.Contains(got[0], `autonomy.level "`+bad+`"`) || !strings.Contains(got[0], "roundtrip") {
-			t.Errorf("check %q: %v", bad, got)
 		}
 	}
 }

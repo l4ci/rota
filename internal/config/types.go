@@ -86,14 +86,7 @@ func validateStored(k Key, value any) error {
 // It only diagnoses stored values; it never rewrites them.
 func TypeProblems(env cfgdir.Env, root string) []string {
 	out := []string{}
-	for _, layer := range []struct {
-		name string
-		doc  any
-	}{
-		{"global config", globalLayer(env)},
-		{rotatree.Rel(rotatree.ConfigFile), fsio.LoadJSON(configPath(root), nil)},
-		{rotatree.Rel(rotatree.ConfigLocalFile), fsio.LoadJSON(localPath(root), nil)},
-	} {
+	for _, layer := range storedLayers(env, root) {
 		for _, k := range Keys {
 			if value, present := walk(layer.doc, k.Name); present {
 				if err := validateStored(k, value); err != nil {
@@ -103,4 +96,18 @@ func TypeProblems(env cfgdir.Env, root string) []string {
 		}
 	}
 	return out
+}
+
+type storedLayer struct {
+	name string
+	doc  any
+}
+
+// storedLayers exposes each supplying layer for diagnostics, before merging.
+func storedLayers(env cfgdir.Env, root string) []storedLayer {
+	return []storedLayer{
+		{"global config", globalLayer(env)},
+		{rotatree.Rel(rotatree.ConfigFile), fsio.LoadJSON(configPath(root), nil)},
+		{rotatree.Rel(rotatree.ConfigLocalFile), fsio.LoadJSON(localPath(root), nil)},
+	}
 }

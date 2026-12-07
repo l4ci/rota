@@ -29,7 +29,7 @@ func (sc *Scanner) Peek(n int) byte {
 
 // Word reads one word, resolving quotes and escapes, until a byte for which
 // isBreak is true (left unconsumed) or the end. It returns ErrUnbalanced for an
-// unterminated quote or substitution, and ErrAmbiguous for ANSI-C quotes with
+// unterminated quote or substitution, and ErrANSIQuote for ANSI-C quotes with
 // backslashes, whose escapes this scanner does not decode.
 func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 	var b strings.Builder
@@ -56,11 +56,14 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 			}
 			body := sc.S[sc.I+1 : sc.I+1+end]
 			if ansi && strings.ContainsRune(body, '\\') {
-				return "", ErrAmbiguous
+				return "", ErrANSIQuote
 			}
 			b.WriteString(body)
 			sc.I += end + 2
-		case c == '"':
+		case c == '"' || c == '$' && sc.Peek(1) == '"':
+			if c == '$' {
+				sc.I++ // $"..." uses double-quote rules without the dollar
+			}
 			if err := sc.doubleQuoted(&b); err != nil {
 				return "", err
 			}
