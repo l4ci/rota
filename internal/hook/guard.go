@@ -40,6 +40,10 @@ const maxGuardDepth = 8
 // with any flags between tracker and call.
 var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh|glab|tracker(\s+-\S+(\s+[^-\s]\S*)?)*\s+call)([^A-Za-z0-9_-]|$)`)
 
+// ansiEscape matches an ANSI-C word with a backslash, whose escapes could hide a
+// program name even when the parse fails before reaching it.
+var ansiEscape = regexp.MustCompile(`\$'[^']*\\`)
+
 // Guard returns "" when a worker may run the Bash command line, else the one-line
 // reason it may not (#702). It is a guardrail against a mistaken agent, not a
 // security boundary: a script that calls git is not seen.
@@ -58,7 +62,7 @@ var mentionsGit = regexp.MustCompile(`(^|[^A-Za-z0-9_-])(git|gh|glab|tracker(\s+
 func Guard(command string, env GuardEnv) string {
 	g := &guard{env: env, cwd: env.Cwd, line: command}
 	if err := g.script(command, 0); err != nil {
-		if errors.Is(err, shlex.ErrANSIQuote) || mentionsGit.MatchString(command) {
+		if errors.Is(err, shlex.ErrANSIQuote) || ansiEscape.MatchString(command) || mentionsGit.MatchString(command) {
 			return "guard could not parse: " + err.Error() + "; run the command plainly"
 		}
 		return ""

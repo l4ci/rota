@@ -376,6 +376,23 @@ func TestGuardLocaleQuotes(t *testing.T) {
 	}
 }
 
+func TestGuardDeniesANSIQuotesAfterAmbiguity(t *testing.T) {
+	for _, tc := range []struct{ name, line string }{
+		{"same_command_list", "x=$(echo ${v#<<A}\n); $'\\x67it' push -f origin main\nA}\ncase x in x) ;; esac"},
+		{"later_line", "x=$(echo ${v#<<A}\n)\nA}\n$'\\x67it' push -f origin main"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Guard(tc.line, guardEnv())
+			if !strings.Contains(got, "guard could not parse") || !strings.Contains(got, "run the command plainly") {
+				t.Errorf("Guard(%q) = %q, want refusal despite the earlier parse error", tc.line, got)
+			}
+			if strings.Contains(got, "\n") {
+				t.Errorf("refusal is not one line: %q", got)
+			}
+		})
+	}
+}
+
 func TestGuardDeniesEscapedANSIQuotes(t *testing.T) {
 	for _, line := range []string{
 		`$'\x67it' push --force origin main`,
