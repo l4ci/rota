@@ -621,25 +621,78 @@ func TestVerdictAddReaskIsPerSessionAndReviewerOnly(t *testing.T) {
 	}
 }
 
-// An integration branch exists only on the remote: a bare name resolves
-// through origin/<branch>, and the record keys on the bare name.
-func TestVerdictAddResolvesARemoteOnlyBranch(t *testing.T) {
-	t.Setenv("ROTA_SLOT", "") // a look is the maintainer's, never a slot's
+// A pushed-only integration branch is usable by every review verb that reads a
+// revision, and verdicts retain their bare key and missing-depth note.
+func TestReviewAndVerdictResolveRemoteOnlyBranch(t *testing.T) {
+	t.Setenv("ROTA_SLOT", "")
 	dir := pushedVerdictRepo(t)
-	gittest.Run(t, dir, "push", "-q", "origin", "feat/x:refs/heads/integration/r1-ui")
+	write(t, filepath.Join(dir, ".rota", "config.json"), `{"forge":{"provider":"local"},"ship":{"review":{"default":"full"}}}`)
+	write(t, filepath.Join(dir, "feature.txt"), "feature\n")
+	gittest.Run(t, dir, "add", "feature.txt")
+	gittest.Run(t, dir, "commit", "-qm", "Feature")
+	gittest.Run(t, dir, "push", "-q", "origin", "main", "feat/x:refs/heads/integration/r1-ui")
 	gittest.Run(t, dir, "fetch", "-q", "origin")
 	tip := headSha(t, dir, "origin/integration/r1-ui")
-	code, out, errs := rotaIn(t, dir, "verdict", "add", "integration/r1-ui", "--kind", "look", "--verdict", "PASS", "--sha", tip, "--json")
+	for _, verb := range []string{"scope", "brief", "depth", "scaffolding", "package", "prepare"} {
+		t.Run(verb, func(t *testing.T) {
+			code, out, errs := rotaIn(t, dir, "review", verb, "integration/r1-ui", "--json")
+			if code != 0 {
+				t.Fatalf("remote-only %s: %d %s %s", verb, code, out, errs)
+			}
+			d := data(t, out)
+			switch verb {
+			case "scope", "brief":
+				if d["commitCount"] != float64(1) {
+					t.Errorf("%s must see the remote commit: %v", verb, d)
+				}
+			case "depth":
+				if d["depth"] != "full" || d["changedLines"] != float64(1) {
+					t.Errorf("remote depth: %v", d)
+				}
+			case "package":
+				body, err := os.ReadFile(d["path"].(string))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(body), "feature.txt") {
+					t.Errorf("package lost the remote diff: %s", body)
+				}
+			case "prepare":
+				path := d["path"].(string)
+				if d["head"] != tip {
+					t.Errorf("prepared head: %v, want %s", d["head"], tip)
+				}
+				if body, err := os.ReadFile(filepath.Join(path, "feature.txt")); err != nil || string(body) != "feature\n" {
+					t.Errorf("prepared tree: %q %v", body, err)
+				}
+				if code, out, errs := rotaIn(t, dir, "review", "cleanup", path); code != 0 {
+					t.Fatalf("cleanup: %d %s %s", code, out, errs)
+				}
+			}
+		})
+	}
+	code, out, errs := rotaIn(t, dir, "verdict", "add", "integration/r1-ui", "--kind", "review-spec", "--verdict", "PASS", "--sha", tip, "--json")
 	if code != 0 {
 		t.Fatalf("add remote-only branch: %d %s %s", code, out, errs)
 	}
+	if note, _ := data(t, out)["depthNote"].(string); !strings.Contains(note, "review-quality") {
+		t.Errorf("remote-only depthNote: %q", note)
+	}
 	_, out, _ = rotaIn(t, dir, "verdict", "show", "integration/r1-ui", "--json")
-	d := data(t, out)
-	if d["branch"] != "integration/r1-ui" || len(d["records"].([]any)) != 1 {
-		t.Fatalf("show lists the look under the bare key: %v", d)
+	if d := data(t, out); d["branch"] != "integration/r1-ui" || len(d["records"].([]any)) != 1 {
+		t.Errorf("bare verdict key: %v", d)
 	}
 	if code, _, _ := rotaIn(t, dir, "verdict", "add", "integration/r1-nope", "--kind", "look", "--verdict", "PASS"); code != 3 {
-		t.Fatalf("a branch nowhere is exit 3, got %d", code)
+		t.Errorf("branch nowhere: exit %d, want 3", code)
+	}
+	for _, verb := range []string{"scope", "brief", "depth", "package"} {
+		if code, out, errs := rotaIn(t, dir, "review", verb, "origin/main"); code != 1 {
+			t.Errorf("%s base refusal: %d %s %s", verb, code, out, errs)
+		}
+	}
+	gittest.Run(t, dir, "branch", "integration/r1-ui", "main")
+	if code, out, errs := rotaIn(t, dir, "review", "scope", "integration/r1-ui", "--json"); code != 0 || data(t, out)["commitCount"] != float64(0) {
+		t.Errorf("local branch must win: %d %s %s", code, out, errs)
 	}
 }
 

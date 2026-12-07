@@ -27,6 +27,10 @@ func reviewPrepare(c *Ctx, args []string) (Result, error) {
 	if len(args) != 1 || args[0] == "" {
 		return Result{}, Usage("usage: rota review prepare <commit>")
 	}
+	args, err := remoteOnlyArg(c, args)
+	if err != nil {
+		return Result{}, err
+	}
 	dir, err := gitDir(c)
 	if err != nil {
 		return Result{}, err

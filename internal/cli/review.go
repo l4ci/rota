@@ -174,7 +174,11 @@ func reviewTarget(c *Ctx, args []string, what, base string) (reviewSpan, error) 
 	if base != "" {
 		guardBase = t.Base
 	}
-	if t.Branch == guardBase {
+	onBase, err := t.isBase(c, guardBase)
+	if err != nil {
+		return t, err
+	}
+	if onBase {
 		return t, Failed("cannot %s base branch '%s' against itself", what, guardBase)
 	}
 	return t, nil

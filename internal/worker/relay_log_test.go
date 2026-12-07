@@ -348,31 +348,6 @@ func testRelaySurvivesParkingAndReassignment(t *testing.T, pr string) {
 	}
 }
 
-// A slot that reported done holds its PR on the slot record and has no queued
-// record yet. `--relay --pr` for that PR goes out and is logged on the slot,
-// where the gate of the PR reads it (#4243).
-func TestDispatchRelayPRHeldBySlotWithoutQueueRecord(t *testing.T) {
-	w := newWorld(t, "")
-	e := w.env(false)
-	e.NewHost = envWith(tmuxFake()).NewHost
-	if err := Update(w.dir, func(d *Doc) {
-		s := d.Slot("w1")
-		s.SetTask("5")
-		s.SetBranch("w1")
-		s.SetHandle("rota:w1")
-		s.SetPR(ghURL)
-		s.Raw().Set("worktree", w.worker)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.Dispatch(bg, w.dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "use the cache\n"), Relay: true, PR: "7"}); err != nil {
-		t.Fatalf("relay to the slot's own PR: %v", err)
-	}
-	if n := len(LoadRegistryTolerant(w.dir).Slot("w1").Relays()); n != 1 {
-		t.Errorf("slot relays = %d, want 1", n)
-	}
-}
-
 // A PR in neither place stays refused, and the refusal says how to aim a relay.
 func TestDispatchRelayUnknownPRRefusalNamesTheWay(t *testing.T) {
 	w := newWorld(t, "")

@@ -11,7 +11,7 @@ import (
 
 // A worker slot the round routed to a milestone branch reads that branch as
 // its base; any other caller, and a slot on the round base, reads the repo's.
-func TestGitBaseHonoursASlotRoutedToAMilestone(t *testing.T) {
+func TestGitBaseAndFeatureGuardHonourSlotMilestone(t *testing.T) {
 	t.Setenv("ROTA_SLOT", "ben")
 	d := t.TempDir()
 	repo := newRepo(t, d, "repo", "main")
@@ -46,6 +46,29 @@ func TestGitBaseHonoursASlotRoutedToAMilestone(t *testing.T) {
 	if got := base(asSlot()); got != "milestone/M01" {
 		t.Errorf("slot routed to a milestone: %q", got)
 	}
+	gittest.Run(t, repo, "branch", "milestone/M01")
+	gittest.Run(t, repo, "branch", "ben/1-x")
+	for _, branch := range []string{"milestone/M01", "main", "ben/1-x"} {
+		gittest.Run(t, repo, "checkout", "-q", branch)
+		code, out, errs := rotaInWith(t, asSlot(), repo, "git", "guard", "feature-branch", "--json")
+		d := data(t, out)
+		wantCode := 1
+		if branch == "ben/1-x" {
+			wantCode = 0
+		}
+		if code != wantCode || d["base"] != base(asSlot()) || d["feature"] != (wantCode == 0) {
+			t.Errorf("%s: guard %d %s %s; git base says milestone/M01", branch, code, out, errs)
+		}
+		if wantCode == 1 && d["reason"] != "base" {
+			t.Errorf("%s: reason %v", branch, d["reason"])
+		}
+	}
+	// A routed slot still reports a broken project base configuration.
+	write(t, filepath.Join(repo, ".rota", "config.json"), `{"git":{"baseBranch":"missing-base"}}`)
+	if code, out, errs := rotaInWith(t, asSlot(), repo, "git", "guard", "feature-branch"); code != 3 {
+		t.Errorf("bad project base: %d %s %s", code, out, errs)
+	}
+	write(t, filepath.Join(repo, ".rota", "config.json"), `{}`)
 	orchestrator := testDeps()
 	orchestrator.Getenv = func(string) string { return "" }
 	if got := base(orchestrator); got != "main" {
