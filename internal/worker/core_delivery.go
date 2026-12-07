@@ -317,6 +317,7 @@ func (e Env) ConfirmCoreNotSubmitted(ctx context.Context, root, slot string) err
 		// entry, preserving older approvals and its sequence for the retry.
 		var relayLog *jsonx.Object
 		var relays []any
+		retracted := 0
 		if strings.HasPrefix(jsonx.Str(p, "request"), "relay:") {
 			seq, _ := strconv.Atoi(harness.RelaySequence(strings.SplitN(payload, "\n", 2)[0]))
 			relayLog = s.o
@@ -334,7 +335,10 @@ func (e Env) ConfirmCoreNotSubmitted(ctx context.Context, root, slot string) err
 				return
 			}
 			relays = listOf(relayLog, "relays")
-			if seq <= 0 || seq != len(relays) {
+			retracted = seq
+			// Numbers are per session (relaySeq), not per log: a log that shares
+			// the session with another holds fewer entries than the number.
+			if seq <= 0 || len(relays) == 0 || seq != max(len(relays), s.RelaySeq()) {
 				reconcileErr = fail(exitcode.ExitRefused, "unknown relay does not match the last logged relay; retain its evidence")
 				return
 			}
@@ -345,6 +349,7 @@ func (e Env) ConfirmCoreNotSubmitted(ctx context.Context, root, slot string) err
 		}
 		if relayLog != nil {
 			relayLog.Set("relays", relays[:len(relays)-1])
+			s.retractRelaySeq(retracted)
 		}
 		p.Set("state", "not-submitted")
 		p.Set("confirmedByHand", true)

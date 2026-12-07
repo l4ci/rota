@@ -282,3 +282,52 @@ func TestCoreAdapterSubmittedDeliveryRefusalsAgree(t *testing.T) {
 		})
 	}
 }
+
+// A relay's number is per session, so one logged after a relay on a queued PR
+// is numbered above its own log's length. Confirming it unsent still retracts
+// it, and the retry keeps the number.
+func TestCoreAdapterConfirmUnknownRelayNumberedAboveLogLength(t *testing.T) {
+	dir := gittest.Project(t, `{"round":{"dispatch":"herdr-core"}}`)
+	if _, err := goInit(t, dir, InitOpts{Slots: 1, Base: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	peer, h := coretest.New(t, harness.Codex)
+	rig := &codexRig{loggedIn: true, missing: map[string]bool{"herdr": true}}
+	e := rig.env(h)
+	e.Getenv = func(string) string { return "" }
+	task := DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "assignment"), Task: "T1", Kind: harness.Codex}
+	if _, err := e.Dispatch(bg, dir, task); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Dispatch(bg, dir, DispatchOpts{Slot: "w1", Relay: true, BodyFile: writeBrief(t, "note")}); err != nil {
+		t.Fatal(err)
+	}
+	// Relay 2 went to a queued PR's log: the session is at 2, the slot's log holds 1.
+	if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+		s.o.Set("relaySeq", 2)
+		s.ClearRelayPending()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	peer.Mode("uncertain")
+	relay := DispatchOpts{Slot: "w1", Relay: true, BodyFile: writeBrief(t, "third")}
+	if _, err := e.Dispatch(bg, dir, relay); err == nil {
+		t.Fatal("uncertain relay acknowledged")
+	}
+	if n := LoadRegistryTolerant(dir).Slot("w1").RelaySeq(); n != 3 {
+		t.Fatalf("relaySeq = %d, want 3", n)
+	}
+	if err := e.ConfirmCoreNotSubmitted(bg, dir, "w1"); err != nil {
+		t.Fatalf("confirm of relay 3 over a 2-entry log: %v", err)
+	}
+	if n := LoadRegistryTolerant(dir).Slot("w1").RelaySeq(); n != 2 {
+		t.Fatalf("relaySeq after retract = %d, want 2", n)
+	}
+	peer.Mode("")
+	if _, err := e.Dispatch(bg, dir, relay); err != nil {
+		t.Fatal(err)
+	}
+	if n := LoadRegistryTolerant(dir).Slot("w1").RelaySeq(); n != 3 {
+		t.Fatalf("retry relaySeq = %d, want 3", n)
+	}
+}

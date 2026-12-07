@@ -45,6 +45,34 @@ func TestFreezeRecoveryRetriesFlakyE2E(t *testing.T) {
 	}
 }
 
+func TestFreezeRecoveryRecordsFullTierFlakes(t *testing.T) {
+	w, _ := frozenWorld(t)
+	w.setConfig(`{"test":{"full":["full"],"e2e":["e2e"]}}`)
+	e := w.env(false)
+	fullCalls := 0
+	e.Shell = func(_ context.Context, _, cmd string) (string, int) {
+		if cmd != "full" {
+			return "ok\n", 0
+		}
+		fullCalls++
+		if fullCalls == 1 {
+			return "--- FAIL: TestFull (0s)\nFAIL\n", 1
+		}
+		return "ok\n", 0
+	}
+	r, err := e.Freeze(bg, w.dir, FreezeOpts{Verify: true})
+	if err != nil || r.Active || fullCalls != 2 {
+		t.Fatalf("flaky full tier must recover once: %+v calls=%d err=%v", r, fullCalls, err)
+	}
+	rows, err := flakeledger.Load(w.dir)
+	if err != nil || len(rows) != 1 || rows[0].Check != "full" {
+		t.Fatalf("full-tier flake must reach the flake ledger: %+v %v", rows, err)
+	}
+	if n := len(verificationEvents(t, w.dir)); n != 0 {
+		t.Fatalf("recovery must add no verification row, got %d", n)
+	}
+}
+
 func TestLandedTrainRetriesFlakyE2E(t *testing.T) {
 	w := trainWorld(t, "full", "b1")
 	w.setConfig(`{"test":{"full":["full"],"e2e":["e2e"]}}`)

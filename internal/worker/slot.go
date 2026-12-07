@@ -416,6 +416,7 @@ func (s *Slot) Dispatch(handle, task, kind, now string) {
 	s.o.Set("pr", nil)
 	s.o.Delete("reviewSeen")
 	s.ResetRelays()
+	s.o.Delete("relaySeq") // a task brief starts a new session's numbering
 	s.o.Delete("unsent")
 	if kind != "" && (!harness.IsDefault(kind) || s.Kind() != "") {
 		s.o.Set("kind", kind)
@@ -719,9 +720,27 @@ func (s *Slot) RelayPending() int {
 // by SetRelayMarkerSeen: a capture without the line is then a scrolled-out one.
 func (s *Slot) SetRelayPending(k int, at string) {
 	s.o.Set("relayPending", k)
+	s.o.Set("relaySeq", k)
 	s.o.Set("relaySentAt", at)
 	s.o.Set("relayEventSeq", s.eventSeq())
 	s.o.Delete("relayMarkerSeen")
+}
+
+// RelaySeq is the number of the last relay sent into the slot's current
+// session, 0 for none. Numbers are per session, not per relay log: a relay
+// logged on a queued PR shares the pane with one logged on the slot.
+func (s *Slot) RelaySeq() int {
+	v, _ := s.o.Get("relaySeq")
+	n, _ := jsonx.Int(v)
+	return n
+}
+
+// retractRelaySeq takes back relay k, which never reached the session, so the
+// retry carries the same number. Only the last number sent is taken back.
+func (s *Slot) retractRelaySeq(k int) {
+	if k > 0 && s.RelaySeq() == k {
+		s.o.Set("relaySeq", k-1)
+	}
 }
 
 // RelayEventSeq is the slot's event id when the pending relay went out: an
