@@ -71,14 +71,25 @@ func TestEscalateIssueSetAndCheckAgree(t *testing.T) {
 	}
 }
 
-func TestSetGlobalRefusesRoundRole(t *testing.T) {
-	dir := t.TempDir()
-	_, err := SetGlobal(dir, RoundRoleKey, "support")
-	if !errors.Is(err, ErrLocalOnly) {
-		t.Fatalf("err = %v, want ErrLocalOnly", err)
-	}
-	if _, statErr := os.Stat(GlobalPath(dir)); statErr == nil {
-		t.Error("a refused global set must write nothing")
+func TestSetGlobalRefusesIneligibleKeys(t *testing.T) {
+	for _, tc := range []struct {
+		key     string
+		want    error
+		message string
+	}{
+		{RoundRoleKey, ErrLocalOnly, `machine-local key, not a global one "round.role": the global layer merges into every project, so a support role would fence them all; set it in .rota/config.local.json`},
+		{"git.baseBranch", ErrProjectOwned, `project-owned key, not a global one "git.baseBranch"`},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			dir := t.TempDir()
+			_, err := SetGlobal(dir, tc.key, "support")
+			if !errors.Is(err, tc.want) || err.Error() != tc.message {
+				t.Fatalf("err = %v, want %s", err, tc.message)
+			}
+			if _, statErr := os.Stat(GlobalPath(dir)); !os.IsNotExist(statErr) {
+				t.Errorf("a refused global set must write nothing: %v", statErr)
+			}
+		})
 	}
 }
 
