@@ -72,9 +72,10 @@ func validateType(key string, value any) error {
 
 // validateStored holds a stored value to what `config set` would accept: the
 // JSON shape for every key, plus the value rules of orchestrator.escalateIssue
-// and of enums whose reader is strict, so check and set agree both ways.
+// and of enums whose reader is strict (autonomy.level has its own Retired
+// message), so check and set agree both ways.
 func validateStored(k Key, value any) error {
-	if k.Name == EscalateIssueKey || (k.Type == TypeEnum && k.Name != ReviewKey && !openEnumKeys[k.Name]) {
+	if k.Name == EscalateIssueKey || (k.Type == TypeEnum && k.Name != ReviewKey && k.Name != AutonomyLevelKey && !openEnumKeys[k.Name]) {
 		return validateValue(k.Name, value)
 	}
 	return validateType(k.Name, value)
