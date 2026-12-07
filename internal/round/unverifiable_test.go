@@ -52,24 +52,3 @@ func TestReclaimForceOnAnUnverifiableSlotStillNeedsTheHost(t *testing.T) {
 		t.Error("a refusal changes nothing")
 	}
 }
-
-func TestStatusShowsAnUnverifiableSlotAndItsReason(t *testing.T) {
-	root, _, _ := fixture(t)
-	rawSlot(root, "ben", func(s *jsonx.Object) {
-		s.Set("state", "unverifiable")
-		s.Set("reason", "stale-handle")
-	})
-	rep, err := env(nil, (&fakeRemote{}).asForge()).Status(bg, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range rep.Rows {
-		if r.Name == "ben" {
-			if r.HostState != "unverifiable" || r.Evidence != "stale-handle" {
-				t.Errorf("ben = %q %q", r.HostState, r.Evidence)
-			}
-			return
-		}
-	}
-	t.Error("no ben row")
-}

@@ -232,11 +232,10 @@ type Row struct {
 	NoLogin string
 	// BestOf is the other attempt's slot when the row's issue is built best-of:2.
 	BestOf string
-	// Evidence is the last evidence line `round wait` returned for the slot.
+	// Evidence is the liveness reason or pane evidence from the host.
 	Evidence string
 	// Event is the worker's standing event (`rota worker send`, done, reply),
-	// nil when none stands. Its body is the row's Evidence: the worker's own
-	// word reads ahead of what `round wait` last returned.
+	// nil when none stands. Its body is independent of the host evidence.
 	Event *worker.Event
 	// Outcome is the outcome the slot's worker reported through
 	// `worker done --outcome` ("" when it reported none).
@@ -707,15 +706,11 @@ func (e Env) readRows(wts []worktree, reg worker.Registry, rep *Report) ([]*Row,
 		if s.IsExternal() {
 			r.HostState = ExternalHost
 		}
-		if _, ev, ok := strings.Cut(s.Seen(), "\t"); ok {
-			r.Evidence, _, _ = strings.Cut(ev, "\t") // an event's seq trails the evidence
-		}
 		if worker.IsUnverifiable(s.State()) { // an agent the host lists below overrides the host state
 			r.HostState, r.Evidence = worker.LivenessUnverifiable, s.Reason()
 		}
 		if ev := s.Event(); ev != nil && ev.Kind != worker.EventHeartbeat {
 			r.Event = ev
-			r.Evidence = strutil.FirstNonEmpty(ev.Body, r.Evidence)
 		}
 		r.Outcome, _ = s.Outcome()
 		r.Kind, r.KindSource, r.Tier, r.Model, r.TierReason = s.Kind(), s.KindSource(), s.Tier(), s.Model(), s.TierReason()
