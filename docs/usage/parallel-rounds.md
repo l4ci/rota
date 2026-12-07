@@ -344,34 +344,6 @@ they run, then `done` or `error` (a refused or failing gate is `error`; `test/ga
 terminals and not under `--json`, so piped and JSON output are unchanged. Terminals that do not
 know the sequence ignore it.
 
-## The status screen
-
-`rota round status --ui` is a read-only overview of the round, so you can watch it
-without keeping the issue tracker open. It opens at once on the slots in the registry, then loads the host, tracker and
-quota in the background; keys, scrolling and `q` work while a read is slow, and leaving the screen cancels it. It
-refreshes about every five seconds, one read at a time. The header says `loading…` until the first read finishes, then
-`updated HH:MM:SS`, plus `refreshing…` while a pass runs. A pass that fails keeps the last good rows and their
-time, and shows `refresh failed` beneath them.
-
-One table groups the issues:
-
-| Group | What is in it |
-|---|---|
-| Active | an issue a slot holds and is still working, idle or unavailable |
-| PR review | a PR ready for you: its worker reported done and the PR is open, or the worker moved on (`moved on`). Merged and closed PRs leave |
-| Support queue | issues offered to the support machine (`round.support` set): `waiting` until it claims one, `active` with its claim, `unknown` when the claim could not be read. Remote workers and models are `unknown`, never guessed from the local roster |
-| Upcoming | the candidates, `ready` or `blocked` with the reason in the detail pane |
-
-Above the table, `workers N known` counts this machine's slots (working, in review, idle, parked, unavailable) and the
-`support:` line counts the queue. Remote workers are not counted. Columns are issue, title, worker, status,
-harness/model and PR. Selection is the cyan `›` of the main menu, and the status text carries the state in green, yellow
-or red; every state has a text label, so `NO_COLOR` loses nothing.
-
-Issue and PR cells are separate terminal hyperlinks: use your terminal's usual Ctrl/Cmd-click. Without hyperlink
-support, `i` opens the selected issue and `p` its PR in the browser, and the detail pane shows both full URLs. GitHub and
-GitLab (including nested groups and self-hosted) work the same. The screen never assigns, edits issues, changes
-workers or reconciles; opening a link changes nothing in the round.
-
 ## Starting a round
 
 `rota round start` takes the orchestrator lease, provisions the roster slots and lists the
@@ -1615,10 +1587,6 @@ not a token count, and it includes whatever other slots on the same account did 
 Codex slots and accounts with no meter reading show `n/a`: unknown is never printed as 0.
 On a herdr or tmux round the done reading is taken when the pane reports done (`rota worker done`,
 `worker poll` or `round wait`); under solo it is taken by `rota round report`.
-`rota round status --ui` shows the quota each slot's account has lost since the slot's latest
-assign in a `burn` column: the headroom the assign recorded minus the meter now.
-It reads the meters once per refresh for all accounts, and shows `n/a` for codex slots and accounts
-with no reading, or when headroom rose because the quota window reset.
 
 ## Two machines: main and support
 
