@@ -1,5 +1,56 @@
 # Changelog
 
+## v0.39.4 — 2026-12-07
+
+Trusted proof notes, a stricter worker push guard, and retry-safe tracker and transfer steps.
+
+### Proof and acceptance notes
+
+- Proof and acceptance notes count only from the current user or an author with push access, as PR verdicts already did. `item complete`, `ship merge` and `worker done` name an untrusted author in the refusal; notes rota wrote read as before.
+- A re-run PASS now restores a proof that a FAIL withdrew at the same commit.
+
+### Worker guard
+
+- Pushes to `heads/<base>` (`HEAD:heads/main`) are denied like `refs/heads/<base>`, and `env -S` / `--split-string` scripts are judged as the command they run.
+- A refspec with no destination is checked against the remote's push mapping, a later `--no-X` wins in the flag parse, and exported `GIT_DIR` / `GIT_CONFIG*` variables carry to later git calls.
+
+### Rounds and landing
+
+- A half-done `round transfer` can run again, and a transfer routes the receiver's base and tag as `assign` does. `round return` and `round reclaim` restart the item clock; `round pick` finishes its last steps on a retry.
+- The train verdict cache keys each tier by its command list, a train re-verifies a landed base in full when the forge tree differs, and the train culprit matches by exact slot name (`w1` is no longer blamed for `w12`).
+- `ship pr-merge` reports a merged PR with its SHA and the items it closed and failed to close (`merged: true`, `failed`, `changed: true`). It exits 1 in that case; before, it exited with the close error's own code.
+- The autopilot tick keeps its merge state when a later phase fails, and a lock timeout inside a landing no longer reads as a busy land lock.
+- The gate and train refuse a `test.e2e`, `test.ciChecks`, `test.docs` or `test.small` that is not a list of strings, as they already did for `test.full`.
+
+### Workers and hosts
+
+- tmux confirms that a brief was picked up only from a pane change after the submit, so a paste chip alone no longer counts.
+- Pane sentinel scanning is linear, so long pane reads no longer slow the watch quadratically.
+- A dismissed usage-limit line is judged again on a newer meter reading. `worker wait` no longer panics on a stale-handle resubscribe, and the tmux and Herdr Core boot waits stop when their context is cancelled.
+
+### Refusals and exit codes
+
+- Parking a slot refuses with exit 4 (`blockedBy: merge-in-progress` or `gate-running`) while a merge or gate runs; `round reclaim` checks before it stops the session.
+- A pending-decision item is refused as a bundle member (exit 4, `blockedBy: human decision`). Adoption refuses only on a blocking overlap; a warning-only overlap no longer needs `--accept-overlap`.
+- An invalid `ship.mergeApprovalPaths` glob exits 2 when the merge policy is read.
+
+### Fixes
+
+- `item create` and migrate keep the new issue id when a later step fails, so a retry does not file a duplicate.
+- Inferred footprints keep dot-prefixed paths such as `.github/`. Strict config reads reject invalid UTF-8, and approval and shared-path globs are validated on write and read.
+- Review-cross reports carry the reviewer harness, so a recovered report can satisfy cross coverage.
+- Config screen writes go through the same guards as `rota config set` and send machine keys to `config.local.json`. Isolated and sandboxed environments drop `OPENCODE_CONFIG_DIR`.
+- A bundle promotion no longer rewrites the slot's `issue` field; the slot is found by the item it holds.
+
+### Skills
+
+- `/rota-refactor` adds a parity lens (the rules each side of a seam implements, compared across explorer slices), fixed explorer slices with read and target coverage, and a resume from the last run's Not-checked list.
+
+## Stats
+69 commits, 192 files changed, +3692 −635 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.39.3...v0.39.4
+
 ## v0.39.3 — 2026-12-06
 
 Stricter worker push guard, exit-5 for bad hand-edited settings, and safer queued PR transfers.
