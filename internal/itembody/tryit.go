@@ -2,7 +2,6 @@ package itembody
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/l4ci/rota/internal/bulletfmt"
@@ -10,7 +9,7 @@ import (
 
 // TryItHeadRe matches a "Try it" heading: the commands a user would run to
 // see the item work, which the merge gate runs on the merged tree (#899).
-var TryItHeadRe = regexp.MustCompile(`(?mi)^#{1,6}[ \t]+try[ \t]+it[ \t]*$`)
+var TryItHeadRe = sectionHeading("Try it")
 
 // TryStep is one step of an item's "Try it" section: a command, the
 // substrings its output must contain, and the body line it starts on.

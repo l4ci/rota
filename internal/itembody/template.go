@@ -1,9 +1,6 @@
 package itembody
 
-import (
-	"regexp"
-	"strings"
-)
+import "regexp"
 
 // Template levels describe presence checks only, never content quality.
 const (
@@ -30,13 +27,13 @@ type TemplateSection struct {
 
 func templateSection(name, level string) TemplateSection {
 	return TemplateSection{Name: name, Level: level,
-		head: regexp.MustCompile(`(?mi)^#{1,6}[ \t]+` + strings.ReplaceAll(regexp.QuoteMeta(name), " ", `[ \t]+`) + `[ \t]*$`)}
+		head: sectionHeading(name)}
 }
 
 var templateSections = map[string][]TemplateSection{
 	"features": {
 		templateSection("Summary", Optional),
-		{Name: "Acceptance", Level: Required, head: AcceptanceHeadRe},
+		templateSection("Acceptance", Required),
 		templateSection("Out of scope", Required),
 		templateSection("Touches", Optional),
 		templateSection("Pointers", Recommended),
@@ -44,9 +41,9 @@ var templateSections = map[string][]TemplateSection{
 	},
 	"bugs": {
 		templateSection("Summary", Optional),
-		{Name: "Repro", Level: Recommended, head: regexp.MustCompile(`(?mi)^#{1,6}[ \t]+repro[ \t]*$`), prose: regexp.MustCompile(`(?i)\brepro(?:duce|duction)?\b`)},
-		{Name: "Expected", Level: Recommended, head: regexp.MustCompile(`(?mi)^#{1,6}[ \t]+expected[ \t]*$`), prose: regexp.MustCompile(`(?i)\bexpected\b`)},
-		{Name: "Actual", Level: Recommended, head: regexp.MustCompile(`(?mi)^#{1,6}[ \t]+actual[ \t]*$`), prose: regexp.MustCompile(`(?i)\bactual\b`)},
+		{Name: "Repro", Level: Recommended, head: sectionHeading("Repro"), prose: regexp.MustCompile(`(?i)\brepro(?:duce|duction)?\b`)},
+		{Name: "Expected", Level: Recommended, head: sectionHeading("Expected"), prose: regexp.MustCompile(`(?i)\bexpected\b`)},
+		{Name: "Actual", Level: Recommended, head: sectionHeading("Actual"), prose: regexp.MustCompile(`(?i)\bactual\b`)},
 		templateSection("Acceptance", Optional),
 		templateSection("Out of scope", Optional),
 		templateSection("Touches", Optional),

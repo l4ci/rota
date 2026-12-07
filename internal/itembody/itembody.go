@@ -6,7 +6,6 @@ package itembody
 
 import (
 	"github.com/l4ci/rota/internal/bulletfmt"
-	"github.com/l4ci/rota/internal/section"
 	"regexp"
 	"sort"
 	"strconv"
@@ -17,23 +16,54 @@ import (
 
 var (
 	// DependsHeadRe matches a "Depends on" heading of any level, any case.
-	DependsHeadRe = regexp.MustCompile(`(?mi)^#{1,6}[ \t]+depends[ \t]+on[ \t]*$`)
+	DependsHeadRe = sectionHeading("Depends on")
 	// FilesHeadRe matches a "Files" or "Files touched" heading.
-	FilesHeadRe = regexp.MustCompile(`(?mi)^#{1,6}[ \t]+files(?:[ \t]+touched)?[ \t]*$`)
+	FilesHeadRe = sectionHeading("Files")
 
 	// TouchesHeadRe matches a "Touches" heading: the symbols, endpoints,
 	// schemas, migrations and config keys an item changes.
-	TouchesHeadRe = regexp.MustCompile(`(?mi)^#{1,6}[ \t]+touches[ \t]*$`)
+	TouchesHeadRe = sectionHeading("Touches")
 
 	// CapabilitiesHeadRe matches a "Capabilities" heading: the contracts a
 	// milestone changes, one per bullet, optionally tagged.
-	CapabilitiesHeadRe = regexp.MustCompile(`(?mi)^#{1,6}[ \t]+capabilities[ \t]*$`)
+	CapabilitiesHeadRe = sectionHeading("Capabilities")
 
 	// PointersHeadRe matches a "Pointers" heading: the files an issue points at.
-	PointersHeadRe = regexp.MustCompile(`(?mi)^#{1,6}[ \t]+pointers[ \t]*$`)
+	PointersHeadRe = sectionHeading("Pointers")
 
 	anyHeadRe = regexp.MustCompile(`(?m)^#{1,6}[ \t]`)
 )
+
+// headingAliases maps alternate section names to the name used by callers.
+var headingAliases = map[string]string{"files touched": "files"}
+
+// sectionHeading is the heading grammar shared by item readers and writers.
+// Acceptance keeps its broader readiness grammar; other names are literal,
+// with spaces or tabs between words and the aliases declared above.
+func sectionHeading(name string) *regexp.Regexp {
+	name = strings.ToLower(strings.Join(strings.Fields(name), " "))
+	if name == "acceptance" {
+		return AcceptanceHeadRe
+	}
+	if canonical, ok := headingAliases[name]; ok {
+		name = canonical
+	}
+	var aliases []string
+	for alias, canonical := range headingAliases {
+		if canonical == name {
+			aliases = append(aliases, alias)
+		}
+	}
+	return headingRe(name, aliases...)
+}
+
+func headingRe(name string, aliases ...string) *regexp.Regexp {
+	names := append([]string{name}, aliases...)
+	for i, n := range names {
+		names[i] = strings.ReplaceAll(regexp.QuoteMeta(n), " ", `[ \t]+`)
+	}
+	return regexp.MustCompile(`(?mi)^#{1,6}[ \t]+(?:` + strings.Join(names, "|") + `)[ \t]*$`)
+}
 
 // sectionEnd is the one end-of-section rule: a section whose heading starts at
 // headStart and whose text starts at from runs to the next heading of the same
@@ -145,10 +175,7 @@ func appendBullets(body []byte, heading string, items []string) []byte {
 func SetSection(text, name, content string) string {
 	content = strings.Trim(content, "\n")
 	acceptance := strings.EqualFold(name, "acceptance")
-	head := section.HeadingRe(name)
-	if acceptance {
-		head = AcceptanceHeadRe
-	}
+	head := sectionHeading(name)
 	loc := head.FindStringIndex(text)
 	if loc != nil && acceptance {
 		if i := strings.IndexByte(text[loc[1]:], '\n'); i >= 0 {

@@ -20,7 +20,7 @@ var (
 	ACIDRe = regexp.MustCompile(`\bAC-\d+\b`)
 	// ChangeHeadRe matches a "Change" heading: the delta an item makes to a
 	// milestone capability.
-	ChangeHeadRe = regexp.MustCompile(`(?mi)^#{1,6}[ \t]+change[ \t]*$`)
+	ChangeHeadRe = sectionHeading("Change")
 )
 
 // Change is the delta an item declares in its `## Change` section.
