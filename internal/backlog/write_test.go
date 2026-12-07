@@ -507,3 +507,22 @@ func TestIsActiveAndCycleIDs(t *testing.T) {
 		t.Errorf("CycleIDs %v", got)
 	}
 }
+
+// A detail write that fails after the bullet was appended keeps the id: the
+// item exists, so a retry must not file a second one.
+func TestCreateKeepsIDWhenDetailWriteFails(t *testing.T) {
+	f, _ := proj(t, rotaFiles(nil))
+	if err := os.WriteFile(filepath.Join(f.Root, ".rota", "bugs"), []byte("not a dir"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.Create(CreateInput{Kind: "bugs", Title: "Crash on save", Body: []byte("# {ID}\n"), HasBody: true})
+	if err == nil {
+		t.Fatal("want the detail write to fail")
+	}
+	if res.ID != "B09" || res.Type != "B" || res.Detail != "" {
+		t.Fatalf("res = %+v, want id B09 and no detail", res)
+	}
+	if !strings.Contains(read(t, f, ".rota/BACKLOG.md"), "[B09]") {
+		t.Error("bullet not appended")
+	}
+}
