@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -78,5 +79,19 @@ func TestSetGlobalRefusesRoundRole(t *testing.T) {
 	}
 	if _, statErr := os.Stat(GlobalPath(dir)); statErr == nil {
 		t.Error("a refused global set must write nothing")
+	}
+}
+
+func TestCheckReportsValuesSetRefuses(t *testing.T) {
+	root, env := layerRig(t, `{}`,
+		`{"orchestrator":{"escalateIssue":"not a key"},"issues":{"source":"githb"}}`, `{}`)
+	problems := strings.Join(TypeProblems(env, root), "\n")
+	for _, want := range []string{
+		".rota/config.json: invalid value for orchestrator.escalateIssue",
+		".rota/config.json: invalid value for issues.source",
+	} {
+		if !strings.Contains(problems, want) {
+			t.Errorf("config check problems %q lack %q", problems, want)
+		}
 	}
 }
