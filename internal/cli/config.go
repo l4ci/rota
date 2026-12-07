@@ -412,7 +412,7 @@ func configUnset(fs *flag.FlagSet) RunFunc {
 		where := "the project config"
 		switch scope {
 		case "local":
-			where = ".rota/config.local.json"
+			where = "the local config"
 		case "global":
 			where = "the global config"
 		}
