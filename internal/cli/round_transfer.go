@@ -29,6 +29,9 @@ func roundTransfer(fs *flag.FlagSet) RunFunc {
 		if *to == round.HumanTarget && workerFlags {
 			return Result{}, Usage("--kind and --model require --to <slot>, not --to human")
 		}
+		if err := round.CheckWorkerFlags(*model, *kind); err != nil {
+			return backlogFail(err)
+		}
 		root, err := c.Root()
 		if err != nil {
 			return Result{}, err

@@ -779,6 +779,9 @@ func (o TransferOpts) checkFlags(set roundcfg.Settings) (toHuman bool, reason st
 	if toHuman && (o.Kind != "" || o.Model != "") {
 		return false, "", usage("--kind and --model require --to <slot>, not --to human")
 	}
+	if err := CheckWorkerFlags(o.Model, o.Kind); err != nil {
+		return false, "", err
+	}
 	switch {
 	case o.CapReason == "":
 	case o.CapReason == ledger.CapAmbiguousCriteria && !toHuman:

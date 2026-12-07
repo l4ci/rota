@@ -93,11 +93,8 @@ func (e Env) planSwitch(ctx context.Context, root string, be Board, o SwitchOpts
 	if err := e.roundCfgErr(); err != nil {
 		return nil, err
 	}
-	if o.Kind != "" && !harness.Valid(o.Kind) {
-		return nil, usage("--kind must be one of %s", strings.Join(harness.Kinds(), ", "))
-	}
-	if o.Model != "" && !ValidModel(o.Model) {
-		return nil, usage("--model %q is not a valid model id (letters, digits, . _ : / @ -)", o.Model)
+	if err := CheckWorkerFlags(o.Model, o.Kind); err != nil {
+		return nil, err
 	}
 	if worker.IsSoloHost(e.HostName) {
 		return nil, usage("round switch relaunches a slot's session; a solo round has none")

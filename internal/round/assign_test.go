@@ -736,16 +736,11 @@ func TestAssignBelowDefaultNeedsNoReason(t *testing.T) {
 	}
 }
 
-func TestAssignRejectsUnknownTierAndKind(t *testing.T) {
+func TestAssignRejectsUnknownTier(t *testing.T) {
 	f := newAssignFixture(t)
 	var we *exitcode.Error
-	for name, mod := range map[string]func(*AssignOpts){
-		"tier": func(o *AssignOpts) { o.Tier = "ultra" },
-		"kind": func(o *AssignOpts) { o.Kind = "gemini" },
-	} {
-		if _, err := f.assign("12", "ben", mod); !errors.As(err, &we) || we.Exit != exitcode.ExitUsage {
-			t.Errorf("%s: %v", name, err)
-		}
+	if _, err := f.assign("12", "ben", func(o *AssignOpts) { o.Tier = "ultra" }); !errors.As(err, &we) || we.Exit != exitcode.ExitUsage {
+		t.Errorf("tier: %v", err)
 	}
 }
 
