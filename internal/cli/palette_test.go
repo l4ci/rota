@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/palette"
 	"github.com/l4ci/rota/internal/projects"
 	"github.com/l4ci/rota/internal/roundlease"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tui"
 	"github.com/l4ci/rota/internal/version"
 )
@@ -158,7 +159,7 @@ func TestPaletteConfigEntryOpensTheConfigScreen(t *testing.T) {
 	if code != 0 || len(r.execs) != 0 {
 		t.Fatalf("exit %d execs %v: %s", code, r.execs, errb.String())
 	}
-	if out := tui.Strip(outb.String()); !strings.Contains(out, "▾ work (") || strings.Contains(out, "press any key") {
+	if out := strutil.Strip(outb.String()); !strings.Contains(out, "▾ work (") || strings.Contains(out, "press any key") {
 		t.Errorf("config screen not opened in place:\n%s", out)
 	}
 }
@@ -403,7 +404,7 @@ func TestPaletteHomeConfigEntryOpensTheGlobalConfig(t *testing.T) {
 	if code := mainWith(deps, nil, term, &outb, &errb); code != 0 {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
-	out := tui.Strip(outb.String())
+	out := strutil.Strip(outb.String())
 	if !strings.Contains(out, "▾ work (") || strings.Contains(out, "press any key") || !strings.Contains(out, "view and change the global config") {
 		t.Errorf("config screen not opened in place:\n%s", out)
 	}

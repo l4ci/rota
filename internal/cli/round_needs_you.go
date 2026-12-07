@@ -13,7 +13,6 @@ import (
 	"github.com/l4ci/rota/internal/roundwatch"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
-	"github.com/l4ci/rota/internal/tui"
 )
 
 func refreshMaintainerSnapshot(ctx context.Context, c *Ctx, root string, env round.Env) ([]round.MaintainerWait, []string) {
@@ -58,5 +57,5 @@ func maintainerRows(waits []round.MaintainerWait, now time.Time) ([]any, []strin
 }
 
 func maintainerText(s string) string {
-	return strutil.StripControls(tui.Sanitize(s, false))
+	return strutil.StripControls(strutil.Sanitize(s, false))
 }

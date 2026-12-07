@@ -12,6 +12,7 @@ import (
 
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/golden"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tui"
 )
 
@@ -83,7 +84,7 @@ func TestConfigScreenOpensFromEveryEntry(t *testing.T) {
 		if code != 0 || len(models) != 1 {
 			t.Fatalf("%v: exit %d, %d screens: %s", args, code, len(models), errs)
 		}
-		frame := tui.Strip(models[0].Render(100, 30, tui.Style{}))
+		frame := strutil.Strip(models[0].Render(100, 30, tui.Style{}))
 		if !strings.Contains(frame, "▾ work (") {
 			t.Errorf("%v: no work group in the frame:\n%s", args, frame)
 		}
@@ -233,7 +234,7 @@ func play(m tui.Model, keys []string) (out tui.Model, quit bool) {
 
 func frame(t *testing.T, m tui.Model) []string {
 	t.Helper()
-	lines := strings.Split(tui.Strip(m.Render(100, 30, tui.Style{Color: true})), "\n")
+	lines := strings.Split(strutil.Strip(m.Render(100, 30, tui.Style{Color: true})), "\n")
 	if len(lines) != 30 {
 		t.Errorf("frame has %d lines, want 30", len(lines))
 	}

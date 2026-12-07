@@ -59,17 +59,6 @@ func paletteRun(c *Ctx, root *Command, args []string, stdin io.Reader, stdout, s
 	return c.runNested(root, args, stdin, stdout, stderr, setup)
 }
 
-// findVerb is the command at a verb path, nil when there is none.
-func findVerb(root *Command, verb []string) *Command {
-	cmd := root
-	for _, w := range verb {
-		if cmd = cmd.sub(w); cmd == nil {
-			return nil
-		}
-	}
-	return cmd
-}
-
 // paletteView runs `<verb> --ui` in-process and keeps the screen instead of
 // running it: the palette hosts the model, so the verb's own checks (terminal,
 // --json) and its View are the ones a typed --ui would hit. Deferred reads

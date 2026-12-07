@@ -140,3 +140,14 @@ func runVersion(*Ctx) (Result, error) {
 	}
 	return Result{Data: data, Text: text}, nil
 }
+
+// findVerb is the command at a verb path, nil when there is none.
+func findVerb(root *Command, verb []string) *Command {
+	cmd := root
+	for _, w := range verb {
+		if cmd = cmd.sub(w); cmd == nil {
+			return nil
+		}
+	}
+	return cmd
+}

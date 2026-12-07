@@ -3,6 +3,8 @@ package tui
 import (
 	"os"
 	"testing"
+
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 func TestKeyIs(t *testing.T) {
@@ -22,8 +24,8 @@ func TestStyleStripRemovesWhatStyleAdds(t *testing.T) {
 		"Cyan":   Style.Cyan,
 	}
 	for name, f := range fns {
-		if got := f(on, "hi"); got == "hi" || Strip(got) != "hi" {
-			t.Errorf("%s on: %q strips to %q", name, got, Strip(got))
+		if got := f(on, "hi"); got == "hi" || strutil.Strip(got) != "hi" {
+			t.Errorf("%s on: %q strips to %q", name, got, strutil.Strip(got))
 		}
 		if got := f(off, "hi"); got != "hi" {
 			t.Errorf("%s off: %q", name, got)
@@ -33,10 +35,10 @@ func TestStyleStripRemovesWhatStyleAdds(t *testing.T) {
 		}
 	}
 	nested := on.Bold("a" + on.Red("b") + "c")
-	if got := Strip(nested); got != "abc" {
+	if got := strutil.Strip(nested); got != "abc" {
 		t.Errorf("nested: %q", got)
 	}
-	if got := Strip("plain"); got != "plain" {
+	if got := strutil.Strip("plain"); got != "plain" {
 		t.Errorf("plain: %q", got)
 	}
 }
@@ -129,7 +131,7 @@ func TestTerminalNewTerminal(t *testing.T) {
 	}
 }
 
-func TestStripHandlesNonSGRCSI(t *testing.T) {
+func TestWidthIgnoresNonSGRCSI(t *testing.T) {
 	for _, tc := range []struct {
 		in, want string
 		width    int
@@ -150,28 +152,8 @@ func TestStripHandlesNonSGRCSI(t *testing.T) {
 		{"\x1b]0;t\x07x", "\x1b]0;t\x07x", 7},
 		{"\x1b(Bx", "\x1b(Bx", 4},
 	} {
-		if got := Strip(tc.in); got != tc.want {
-			t.Errorf("Strip(%q) = %q, want %q", tc.in, got, tc.want)
-		}
 		if got := Width(tc.in); got != tc.width {
 			t.Errorf("Width(%q) = %d, want %d", tc.in, got, tc.width)
-		}
-	}
-}
-
-func TestSanitize(t *testing.T) {
-	for _, tc := range []struct {
-		in     string
-		keepNL bool
-		want   string
-	}{
-		{"a\nb\tc", true, "a\nb c"},
-		{"a\nb\tc", false, "a b c"},
-		{"a\x1b[2Kb\x1b[31mc\x07\x7f\u0085d", true, "abcd"},
-		{"ok é ☃", false, "ok é ☃"},
-	} {
-		if got := Sanitize(tc.in, tc.keepNL); got != tc.want {
-			t.Errorf("Sanitize(%q, %v) = %q, want %q", tc.in, tc.keepNL, got, tc.want)
 		}
 	}
 }
@@ -183,8 +165,8 @@ func TestTerminalLink(t *testing.T) {
 	if want := "\x1b]8;;" + url + "\x1b\\!7\x1b]8;;\x1b\\"; got != want {
 		t.Errorf("Link = %q, want %q", got, want)
 	}
-	if Strip(got) != "!7" || Width(got) != 2 {
-		t.Errorf("Strip %q width %d: the link must be invisible to layout", Strip(got), Width(got))
+	if strutil.Strip(got) != "!7" || Width(got) != 2 {
+		t.Errorf("Strip %q width %d: the link must be invisible to layout", strutil.Strip(got), Width(got))
 	}
 	for name, s := range map[string]Style{"links off": {}, "colour only": {Color: true}} {
 		if out := s.Link(url, "!7"); out != "!7" {
@@ -200,7 +182,7 @@ func TestTerminalLink(t *testing.T) {
 		}
 	}
 	// Untrusted text cannot smuggle its own link or title.
-	if out := Sanitize("a\x1b]8;;https://evil.example\x1b\\click\x1b]8;;\x1b\\ b", false); out != "aclick b" {
+	if out := strutil.Sanitize("a\x1b]8;;https://evil.example\x1b\\click\x1b]8;;\x1b\\ b", false); out != "aclick b" {
 		t.Errorf("Sanitize kept a hyperlink: %q", out)
 	}
 	if !SafeURL("http://127.0.0.1:8080/a?b=c#d") || !SafeURL("https://github.com/acme/project/issues/1") {

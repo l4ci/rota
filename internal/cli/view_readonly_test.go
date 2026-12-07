@@ -10,6 +10,7 @@ import (
 
 	"github.com/l4ci/rota/internal/golden"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tui"
 )
 
@@ -53,7 +54,7 @@ func viewDrive(t *testing.T, m tui.Model, names ...string) (tui.Model, bool) {
 
 func viewFrame(t *testing.T, m tui.Model) []string {
 	t.Helper()
-	lines := strings.Split(tui.Strip(m.Render(vw, vh, tui.Style{Color: true})), "\n")
+	lines := strings.Split(strutil.Strip(m.Render(vw, vh, tui.Style{Color: true})), "\n")
 	if len(lines) != vh {
 		t.Errorf("frame has %d lines, want %d", len(lines), vh)
 	}
@@ -150,7 +151,7 @@ func TestAccountsViewGolden(t *testing.T) {
 
 func TestAccountsViewEmpty(t *testing.T) {
 	b := buildBrowser(t, accountsView, jsonx.Obj("accounts", []any{}))
-	if out := tui.Strip(b.Render(vw, vh, tui.Style{})); !strings.Contains(out, "no accounts configured") {
+	if out := strutil.Strip(b.Render(vw, vh, tui.Style{})); !strings.Contains(out, "no accounts configured") {
 		t.Errorf("empty frame: %s", out)
 	}
 }
@@ -198,7 +199,7 @@ func TestBacklogViewLoadErrorShowsInTheReader(t *testing.T) {
 	b := buildBrowser(t, backlogView, viewBacklogData())
 	b.Load = func(string) (string, error) { return "", errors.New("item 546 not found") }
 	m, _ := viewDrive(t, b, "enter")
-	if out := tui.Strip(m.Render(vw, vh, tui.Style{})); !strings.Contains(out, "item 546 not found") {
+	if out := strutil.Strip(m.Render(vw, vh, tui.Style{})); !strings.Contains(out, "item 546 not found") {
 		t.Errorf("error not shown:\n%s", out)
 	}
 }
@@ -306,8 +307,8 @@ func TestViewsDropControlCharactersFromRowsAndBodies(t *testing.T) {
 	if strings.ContainsAny(out, "\x00\x07") || strings.Contains(out, "\x1b[2J") || strings.Contains(out, "\x1b[31m") || strings.Contains(out, "\x1b]") {
 		t.Errorf("control characters reached the frame: %q", out)
 	}
-	if !strings.Contains(tui.Strip(out), "body red ok") {
-		t.Errorf("body text lost: %q", tui.Strip(out))
+	if !strings.Contains(strutil.Strip(out), "body red ok") {
+		t.Errorf("body text lost: %q", strutil.Strip(out))
 	}
 }
 

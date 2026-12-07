@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"os"
 	"path/filepath"
@@ -135,7 +136,7 @@ func TestBacklogOnHoldJSONPreservesTitle(t *testing.T) {
 		}
 	}
 	b := buildBrowser(t, backlogView, dataOf(env))
-	frame := tui.Strip(b.Render(180, vh, tui.Style{}))
+	frame := strutil.Strip(b.Render(180, vh, tui.Style{}))
 	for _, kind := range []string{"bug", "feature", "task"} {
 		if !strings.Contains(frame, "Waiting "+kind+" (on hold)") {
 			t.Errorf("terminal view lacks %s hold marker:\n%s", kind, frame)

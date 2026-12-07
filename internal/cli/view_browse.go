@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tui"
 )
 
@@ -62,7 +62,7 @@ type browser struct {
 
 func newBrowser(title, empty string, rows []browseRow, stacked bool, load bodyLoader) browser {
 	for i := range rows {
-		rows[i].Label, rows[i].Preview = tui.Sanitize(strings.ReplaceAll(rows[i].Label, "\n", " "), true), tui.Sanitize(rows[i].Preview, true)
+		rows[i].Label, rows[i].Preview = strutil.Sanitize(strings.ReplaceAll(rows[i].Label, "\n", " "), true), strutil.Sanitize(rows[i].Preview, true)
 	}
 	b := browser{Title: title, Empty: empty, Rows: rows, Stacked: stacked, Load: load, cache: &bodyCache{text: map[string]string{}}}
 	for _, r := range rows {
@@ -153,7 +153,7 @@ func (b browser) open() (tui.Model, tui.Cmd) {
 	return b, tui.Cmd{Exec: func() error {
 		text, err := load(key)
 		if err == nil {
-			cache.put(key, tui.Sanitize(text, true))
+			cache.put(key, strutil.Sanitize(text, true))
 		}
 		return err
 	}}
@@ -218,38 +218,4 @@ func runVerbText(c *Ctx, repoScoped bool, args ...string) (string, error) {
 		return "", errors.New(firstText("failed", errb.String(), out.String()))
 	}
 	return strings.TrimSuffix(out.String(), "\n"), nil
-}
-
-// dataObjs reads o[key] as a list of objects; anything else is skipped.
-func dataObjs(data any, key string) []*jsonx.Object {
-	o, _ := data.(*jsonx.Object)
-	if o == nil {
-		return nil
-	}
-	v, _ := o.Get(key)
-	list, _ := v.([]any)
-	var out []*jsonx.Object
-	for _, e := range list {
-		if eo, ok := e.(*jsonx.Object); ok {
-			out = append(out, eo)
-		}
-	}
-	return out
-}
-
-func dataFloat(o *jsonx.Object, key string) (float64, bool) {
-	v, ok := o.Get(key)
-	if !ok {
-		return 0, false
-	}
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case int:
-		return float64(n), true
-	}
-	if i, ok := jsonx.Int(v); ok {
-		return float64(i), true
-	}
-	return 0, false
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/round"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tui"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -58,7 +59,7 @@ func fixedSnap() roundSnap {
 
 func roundFrame(t *testing.T, m tui.Model) []string {
 	t.Helper()
-	lines := strings.Split(tui.Strip(m.Render(rw, rh, tui.Style{Color: true})), "\n")
+	lines := strings.Split(strutil.Strip(m.Render(rw, rh, tui.Style{Color: true})), "\n")
 	if len(lines) != rh {
 		t.Errorf("frame has %d lines, want %d", len(lines), rh)
 	}
@@ -147,7 +148,7 @@ func TestRoundStatusScreenRefresh(t *testing.T) {
 	if cmd.Async == nil {
 		t.Fatal("a Tick after the interval did not refresh")
 	}
-	if !strings.Contains(tui.Strip(m2.Render(rw, rh, tui.Style{})), "refreshing…") {
+	if !strings.Contains(strutil.Strip(m2.Render(rw, rh, tui.Style{})), "refreshing…") {
 		t.Error("header does not say refreshing")
 	}
 	// r and a Tick while the pass runs start no second one.
@@ -162,8 +163,8 @@ func TestRoundStatusScreenRefresh(t *testing.T) {
 	if passes != 1 {
 		t.Fatalf("passes = %d, want 1", passes)
 	}
-	if !strings.Contains(tui.Strip(m.Render(rw, rh, tui.Style{})), "updated 12:00:10") {
-		t.Errorf("header not stamped with the clock:\n%s", tui.Strip(m.Render(rw, rh, tui.Style{})))
+	if !strings.Contains(strutil.Strip(m.Render(rw, rh, tui.Style{})), "updated 12:00:10") {
+		t.Errorf("header not stamped with the clock:\n%s", strutil.Strip(m.Render(rw, rh, tui.Style{})))
 	}
 	// The Tick that fell due while the pass ran must not start another at once.
 	if _, cmd := m.Update(tui.Tick{}); cmd.Async != nil {
@@ -189,13 +190,13 @@ func TestRoundStatusScreenRefreshKeepsSelectionAndShowsFailure(t *testing.T) {
 	m, _ := press(newRoundScreen(fixedSnap(), load, clk.now, roundRefresh), "j") // dana
 	m2, cmd := press(m, "r")
 	m = runCmd(m2, cmd)
-	if out := tui.Strip(m.Render(rw, rh, tui.Style{})); !strings.Contains(out, "› #543") {
+	if out := strutil.Strip(m.Render(rw, rh, tui.Style{})); !strings.Contains(out, "› #543") {
 		t.Errorf("selection moved off dana (#543):\n%s", out)
 	}
 	fail = true
 	m2, cmd = press(m, "r")
 	m = runCmd(m2, cmd)
-	out := tui.Strip(m.Render(rw, rh, tui.Style{}))
+	out := strutil.Strip(m.Render(rw, rh, tui.Style{}))
 	if !strings.Contains(out, "refresh failed: forge: boom") || !strings.Contains(out, "amy") {
 		t.Errorf("a failed refresh must keep the old rows and say so:\n%s", out)
 	}
@@ -248,7 +249,7 @@ func TestRoundScreenBurnColumn(t *testing.T) {
 	if !strings.Contains(out, "burn: 62%") {
 		t.Errorf("burn missing from the selected row's detail:\n%s", out)
 	}
-	if out = tui.Strip(slotEntry(round.Row{Name: "dana", Issue: "9"}, nil).body); !strings.Contains(out, "burn: n/a") {
+	if out = strutil.Strip(slotEntry(round.Row{Name: "dana", Issue: "9"}, nil).body); !strings.Contains(out, "burn: n/a") {
 		t.Errorf("unknown burn must read n/a:\n%s", out)
 	}
 }

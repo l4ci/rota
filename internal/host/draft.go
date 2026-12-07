@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/harness"
-	"github.com/l4ci/rota/internal/tui"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // ErrDraftOnPrompt: the slot's prompt line holds text rota did not type (a
@@ -79,7 +79,7 @@ func stripDim(s string) string {
 	var b strings.Builder
 	dim := false
 	for i := 0; i < len(s); {
-		if end := tui.CSIEnd(s, i); end >= 0 {
+		if end := strutil.CSIEnd(s, i); end >= 0 {
 			if end > i+2 && s[end-1] == 'm' {
 				dim = sgrDim(s[i+2:end-1], dim)
 			}

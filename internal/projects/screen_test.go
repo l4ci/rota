@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/golden"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tui"
 )
 
@@ -75,7 +76,7 @@ func (r *rig) press(names ...string) (last tui.Cmd) {
 
 func (r *rig) frame() []string {
 	r.t.Helper()
-	lines := strings.Split(tui.Strip(r.s.Render(gw, gh, st)), "\n")
+	lines := strings.Split(strutil.Strip(r.s.Render(gw, gh, st)), "\n")
 	if len(lines) != gh {
 		r.t.Errorf("frame has %d lines, want %d", len(lines), gh)
 	}

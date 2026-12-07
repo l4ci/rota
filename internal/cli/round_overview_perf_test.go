@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/proc"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/tui"
 	"github.com/l4ci/rota/internal/worker"
@@ -136,7 +137,7 @@ func TestRoundOverviewPerformanceFixture(t *testing.T) {
 		passes = append(passes, <-passDone)
 		passCalls = r.callCount() - callsAtFirstFrame
 		model, _ = model.Update(tui.Done{Tag: cmd.Tag})
-		frame = tui.Strip(model.Render(120, 40, tui.Style{}))
+		frame = strutil.Strip(model.Render(120, 40, tui.Style{}))
 		return nil
 	}
 	for i := 0; i < perfRuns; i++ {

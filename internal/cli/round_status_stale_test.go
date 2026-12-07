@@ -12,6 +12,7 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/tui"
 	"github.com/l4ci/rota/internal/worker"
@@ -65,7 +66,7 @@ func TestRoundStatusViewNamesRemoteStaleClaim(t *testing.T) {
 	if !strings.Contains(strings.Join(snap.Notes, "\n"), "claim mac-ben@3 on #7 has had no push or PR activity since 2026-10-24T09:00:00Z") {
 		t.Fatalf("status notes omitted stale finding: %v", snap.Notes)
 	}
-	frame := tui.Strip(newRoundScreen(snap, nil, d.Now, roundRefresh).Render(200, 40, tui.Style{}))
+	frame := strutil.Strip(newRoundScreen(snap, nil, d.Now, roundRefresh).Render(200, 40, tui.Style{}))
 	if !strings.Contains(frame, "mac-ben@3") || !strings.Contains(frame, "2026-10-24T09:00:00Z") {
 		t.Fatalf("status view omitted remote holder/activity:\n%s", frame)
 	}
