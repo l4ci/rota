@@ -1,6 +1,7 @@
 package host
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -46,6 +47,42 @@ func TestTmuxKillMissingSocketHint(t *testing.T) {
 				}
 			} else if strings.Contains(err.Error(), "TMUX_TMPDIR") {
 				t.Errorf("Kill = %v, permission failure should not get a missing-socket hint", err)
+			}
+		})
+	}
+}
+
+// Exercise both public paths against the same external failure: losing contact
+// with a socket cannot prove absence, even when its path no longer exists.
+func TestTmuxReadPaneAndKillAgreeOnAbsence(t *testing.T) {
+	for _, tc := range []struct {
+		stderr string
+		gone   bool
+	}{
+		{"can't find window: w1", true},
+		{"can't find pane: %3", true},
+		{"can't find session: rota", true},
+		{"no server running on /tmp/tmux-1000/default", true},
+		{"error connecting to /tmp/tmux-1000/default (No such file or directory)", false},
+		{"error connecting to /tmp/tmux-1000/default (Permission denied)", false},
+		{"capture-pane: out of memory", false},
+	} {
+		t.Run(tc.stderr, func(t *testing.T) {
+			f := &fake{handler: func(string, []string) Result {
+				return Result{ExitCode: 1, Stderr: tc.stderr}
+			}}
+			h := New(Tmux, deps(f, nil, &clock{}))
+			_, err := h.ReadPane(bg, "w1", "rota:w1", 40)
+			if err == nil || errors.Is(err, ErrPaneGone) != tc.gone {
+				t.Errorf("ReadPane = %v, want gone=%v", err, tc.gone)
+			}
+			err = h.Kill(bg, "w1", "rota:w1")
+			if tc.gone {
+				if err != nil {
+					t.Errorf("Kill = %v, want verified absence", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "could not be verified") {
+				t.Errorf("Kill = %v, want unverified refusal", err)
 			}
 		})
 	}
