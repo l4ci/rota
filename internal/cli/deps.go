@@ -25,7 +25,6 @@ import (
 	"github.com/l4ci/rota/internal/issues"
 	"github.com/l4ci/rota/internal/migrate"
 	"github.com/l4ci/rota/internal/orchestrate"
-	"github.com/l4ci/rota/internal/palette"
 	"github.com/l4ci/rota/internal/pidlive"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/reap"
@@ -170,14 +169,11 @@ type Deps struct {
 	SeedBase         func(root string) error
 	SetupIsTTY       func(in io.Reader) bool
 	IsTerminal       func(f any) bool
-	BareSetup        RunFunc
 	// Keychain is the OS keychain `rota connect` stores secrets in; nil means
 	// none on this machine. ConnTesters make the authenticated read of a
 	// connection kind; a kind with none reports unsupported. Tests swap both.
 	Keychain    func() connections.Store
 	ConnTesters map[string]connections.Tester
-	// Palette is the menu bare `rota` opens; a test swaps in a fake terminal.
-	Palette func(palette.Config) error
 	// RunView runs a --ui screen on the process terminal; a test swaps in a fake.
 	RunView func(c *Ctx, m tui.Model) error
 	// OpenURL hands a link to the browser, for a --ui screen's open-link keys;
@@ -207,8 +203,6 @@ func defaultDeps() *Deps {
 		SeedBase:         seedProject,
 		SetupIsTTY:       defaultSetupIsTTY,
 		IsTerminal:       defaultIsTerminal,
-		BareSetup:        defaultBareSetup,
-		Palette:          palette.RunTerminal,
 		RunView:          runView,
 		OpenURL:          openBrowser,
 		ReadCache:        tracker.NewReadCache(),

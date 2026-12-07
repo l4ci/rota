@@ -383,8 +383,8 @@ func execute(ctx context.Context, root *Command, deps *Deps, args []string, stdi
 	cmd := root
 	chain := []*Command{root}
 	i := 0
-	// The root has a verb of its own (bare rota), yet global flags still come
-	// before the command word.
+	// The root has no verb of its own, so global flags and command words both
+	// come before the verb.
 	for ; i < len(args) && (cmd.Verb == nil || descends(cmd, args[i]) || (cmd == root && isFlag(args[i]))); i++ {
 		tok := args[i]
 		switch {

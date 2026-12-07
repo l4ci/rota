@@ -236,7 +236,7 @@ func TestGatesInheritDownTheTree(t *testing.T) {
 	if g := gatesAt(root, "rota grp b"); !g.LegacyExempt || g.RoundKeys != RoundKeysQuiet || fenceAt(root, "rota grp b") != roundcfg.FenceAllowed {
 		t.Errorf("b = %+v", g)
 	}
-	// The root's own policy is for bare rota alone.
+	// The root's own policy is set by the test above.
 	if g := gatesAt(root, "rota"); g.RoundKeys != RoundKeysRefuse || g.LegacyExempt {
 		t.Errorf("root = %+v", g)
 	}

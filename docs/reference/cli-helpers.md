@@ -16,7 +16,7 @@ rota knowledge query "Auth & Sessions"
 Verbs are not skills: skills are the `/rota-*` slash commands (see [skills](../skills/README.md)); these are the `rota` binary's own verbs. Where to find the common ones:
 
 - **Start and set up.** [`rota init`](#rota-init) scaffolds `.rota/`; `rota setup` (same section) adds the config walkthrough. [`rota config`](#rota-config) reads and changes settings. [`rota skills`](#rota-skills) writes and refreshes the skills. [`rota update`](#rota-update) checks for a newer release. [`rota migrate`](#rota-migrate) moves the backlog or milestones.
-- **Bare `rota`.** In a terminal it opens a palette. Enter on the preselected entry runs `rota setup` in a directory without `.rota/` and launches the orchestrator in an initialized project. Outside a terminal it prints usage. See [`rota orchestrate`](#rota-orchestrate).
+- **Bare `rota`.** It prints `missing command` with a hint to run `rota --help` and exits 2, in a terminal and out of one. Use [`rota orchestrate`](#rota-orchestrate) to launch the orchestrator and `rota setup` to set a project up.
 - **`--ui`.** Opens a verb's terminal screen instead of printing its result: `rota config --ui`, `rota projects --ui`, `rota round status --ui` (refreshes every 5 s), and read-only views for `rota doctor`, `rota worker account list`, `rota backlog list`, `rota knowledge stats` and `rota decisions stats`. Terminal only; refused with `--json`. Plain output never changes.
 - **Start and finish a work cycle.** [`rota work start`](#rota-work) does the guard, branch, status entry and claim that open `/rota-work`; [`rota ship finish`](#rota-ship) does the status, item and nudge bookkeeping that closes `/rota-ship`. Round workers and umbrella projects use the step-by-step skill path instead.
 - **Run a round.** [`rota orchestrate`](#rota-orchestrate) starts the orchestrator. [`rota round`](#rota-round) takes the lease, assigns issues, waits, summarizes cost (`round summary`) and winds down. [`rota worker`](#rota-worker) holds the slot registry and the merge gate (`rota worker gate <PR>` gates any open PR by number).
@@ -380,7 +380,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 |---|---|
 | `rota orchestrate [--dry-run]` | launch the orchestrator: an agent under `rota keepalive run` that starts `/rota-orchestrate`; `--dry-run` runs `rota doctor` and prints what would start |
 
-Bare `rota` with no verb does the same in an initialized project and runs `rota setup` in a directory that is not one. In your home directory (with no `.rota/` there or above) it is a launcher instead: Projects is the default entry, Setup is hidden, and Config opens the global config. The agent comes from `orchestrator.harness`.
+The agent comes from `orchestrator.harness`.
 
 ## `rota skills`
 

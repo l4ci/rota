@@ -14,9 +14,8 @@ import (
 	"github.com/l4ci/rota/internal/worker"
 )
 
-// `rota orchestrate` (#19) and bare `rota`: launch the orchestrator session.
-// The decisions are internal/orchestrate; this file is the verb, the routing
-// of bare `rota`, and the seams tests replace.
+// `rota orchestrate` (#19): launch the orchestrator session. The decisions
+// are internal/orchestrate; this file is the verb and the seams tests replace.
 
 func orchestrateCommand() *Command {
 	return &Command{Name: "orchestrate", Fence: fenceAllowed, Summary: "launch the orchestrator: an agent under keepalive that starts /rota-orchestrate", Verb: orchestrateVerb}
@@ -40,13 +39,8 @@ func defaultOrchestrateEnv(d *Deps) orchestrate.Env {
 	}
 }
 
-// defaultBareSetup is what bare `rota` runs in a directory with no .rota/: the
-// interactive setup of #25 (`rota setup`) with its defaults.
-func defaultBareSetup(c *Ctx, args []string) (Result, error) {
-	return setupVerb(flag.NewFlagSet("setup", flag.ContinueOnError))(c, args)
-}
-
-// defaultIsTerminal: bare `rota` opens an interactive session, so it needs a person.
+// defaultIsTerminal reports whether f is a terminal a person is at: a character
+// device that is not /dev/null.
 func defaultIsTerminal(f any) bool {
 	file, ok := f.(*os.File)
 	if !ok {
@@ -59,24 +53,6 @@ func defaultIsTerminal(f any) bool {
 	// /dev/null is a character device too; redirecting to it is not a person.
 	null, err := os.Stat(os.DevNull)
 	return err != nil || !os.SameFile(fi, null)
-}
-
-// bareRota is the root's own verb: it opens the palette (#181). Enter on the
-// preselected entry runs the setup with no .rota/ and launches the
-// orchestrator in an initialized project. Anything that cannot
-// drive a terminal (--json, a pipe) gets the usage error it always had, never
-// a session nobody sees.
-func bareRota(*flag.FlagSet) RunFunc {
-	return func(c *Ctx, args []string) (Result, error) {
-		if len(args) > 0 {
-			return Result{}, Usage("unknown command %q", args[0]).WithHint("run: rota --help")
-		}
-		if c.JSON || !c.deps().IsTerminal(c.Stdin) || !c.deps().IsTerminal(c.Stdout) {
-			return Result{}, Usage("missing command").WithHint("run: rota --help")
-		}
-		_, err := c.Root()
-		return runPalette(c, err == nil)
-	}
 }
 
 func orchestrateVerb(fs *flag.FlagSet) RunFunc {

@@ -56,7 +56,7 @@ func (g Gates) merge(child Gates) Gates {
 
 // gatesFor is the gate policy of the verb the dispatcher resolved: chain runs
 // from the root down to it. The policies on the way down count, a verb's own
-// over its group's. The root's policy is for bare rota alone.
+// over its group's.
 func gatesFor(chain []*Command) Gates {
 	var g Gates
 	if len(chain) == 1 {
