@@ -17,6 +17,28 @@ type taskBriefSpec struct {
 	decisionContext                        string
 	siblings, bundle                       []string
 	tier                                   tierBrief
+	// noHandoffNote leaves out the latest-handoff-branch note: a transfer
+	// appends its own handed-over paragraph, which says the branch is checked out.
+	noHandoffNote bool
+}
+
+// briefFacts is every per-worker value a brief needs. Assign, transfer and
+// recovery each fill it from their own run or slot state; tierBrief owns the
+// field list, so a new brief field is added in one place.
+type briefFacts struct {
+	kind, tier, model, reason string
+	pick                      Pick
+	decision                  string
+	review                    bool
+	smoke                     int
+	attempt, base             string
+	sibling, siblingBranch    string
+}
+
+func (f briefFacts) tierBrief(set roundcfg.Settings) tierBrief {
+	return tierBrief{Kind: f.kind, Tier: f.tier, Model: f.model, Default: set.Tier, Reason: f.reason, Table: set.Models[f.kind],
+		Pick: f.pick.String(), Decision: f.decision, Review: f.review, Smoke: f.smoke, SmokeDir: set.SmokeDir, Attempt: f.attempt,
+		Base: f.base, FullOnly: set.FullOnly, TDD: set.TDD, Sibling: f.sibling, SiblingBranch: f.siblingBranch}
 }
 
 func (e Env) taskBrief(ctx context.Context, root string, be Board, in taskBriefSpec) string {
@@ -29,7 +51,7 @@ func (e Env) taskBrief(ctx context.Context, root string, be Board, in taskBriefS
 	in.tier.Remote = remote
 	text := pointerBrief(in.agent, in.id, in.branch, in.contract, in.siblings, in.decisions, in.decisionContext,
 		outOfScope(be, in.id), touches(be, in.id), steps, withheld, bundle, in.tier)
-	if hb := latestHandoffBranch(be, in.id); hb != "" {
+	if hb := latestHandoffBranch(be, in.id); hb != "" && !in.noHandoffNote {
 		if remote == "" {
 			remote = "origin"
 		}
@@ -76,15 +98,18 @@ func (e Env) RebuildTaskBrief(ctx context.Context, root string, be Board, o work
 		return "", o, blocked(blockedby.ModelLabel, "model:%s cannot apply: the launch command has no {model} placeholder", pick.Model)
 	}
 	o.Task, o.Branch = s.Task(), s.Branch()
-	t := tierBrief{Kind: o.Kind, Tier: s.Tier(), Model: o.Model, Default: set.Tier, Reason: s.TierReason(),
-		Table: set.Models[o.Kind], Pick: pick.String(), Decision: decision, Review: IsReviewTitle(it.Title), Smoke: s.SmokeSection(), SmokeDir: set.SmokeDir, Attempt: s.Attempt(), FullOnly: set.FullOnly, TDD: set.TDD}
+	facts := briefFacts{kind: o.Kind, tier: s.Tier(), model: o.Model, reason: s.TierReason(), pick: pick, decision: decision,
+		review: IsReviewTitle(it.Title), smoke: s.SmokeSection(), attempt: s.Attempt()}
+	if s.HomeBase() != "" { // the slot is routed to a milestone branch
+		facts.base = s.Base()
+	}
 	if bo := reg.BestOf(s.Task()); bo != nil {
 		for _, other := range bo.Attempts {
 			if other.Slot != o.Slot {
-				t.Sibling, t.SiblingBranch = other.Slot, other.Branch
+				facts.sibling, facts.siblingBranch = other.Slot, other.Branch
 			}
 		}
 	}
 	return e.taskBrief(ctx, root, be, taskBriefSpec{agent: o.Slot, id: s.Task(), branch: o.Branch, contract: contract,
-		decisions: s.BriefSettledAnswers(), decisionContext: s.BriefDecisionContext(), siblings: s.BriefSiblings(), bundle: s.Bundle(), tier: t}), o, nil
+		decisions: s.BriefSettledAnswers(), decisionContext: s.BriefDecisionContext(), siblings: s.BriefSiblings(), bundle: s.Bundle(), tier: facts.tierBrief(set)}), o, nil
 }
