@@ -75,6 +75,7 @@ type guard struct {
 	cwd    string   // "" once a cd made it unknowable
 	line   string   // the whole command line, for the mentions-git check
 	lossy  bool     // the script being read came from a word that lost a substitution
+	wrap   scope    // the scope every command of the script being read starts in (parallel)
 	exp    exported // git variables an earlier export on the line set
 	reason string
 }
@@ -104,10 +105,10 @@ func (g *guard) script(s string, depth int) error {
 		for ; done < n && g.reason == ""; done++ {
 			// A substitution is a subshell: its cd does not move the line.
 			// Its text is whole, whatever word it was found in.
-			saved, lossy := g.cwd, g.lossy
-			g.lossy = false
+			saved, lossy, wrap := g.cwd, g.lossy, g.wrap
+			g.lossy, g.wrap = false, scope{}
 			err := g.script(p.nested[done], depth+1)
-			g.cwd, g.lossy = saved, lossy
+			g.cwd, g.lossy, g.wrap = saved, lossy, wrap
 			if err != nil {
 				return err
 			}
@@ -122,7 +123,7 @@ func (g *guard) script(s string, depth int) error {
 		if g.reason != "" {
 			return nil
 		}
-		if err := g.command(w, p.lost[i], depth, scope{}); err != nil {
+		if err := g.command(w, p.lost[i], depth, g.wrap); err != nil {
 			return err
 		}
 		if g.reason != "" {
@@ -174,7 +175,17 @@ type scope struct {
 	gitDir, workTree string
 	configEnv        string // first GIT_CONFIG* variable set, "" for none
 	configMap        string // first GIT_CONFIG* variable that may map a push source, "" for none
-	stdinArgs        bool   // xargs adds arguments the guard cannot read
+	configAlias      string // first GIT_CONFIG* variable that defines an alias, "" for none
+	configOpaque     string // first GIT_CONFIG* variable whose key the guard cannot read, "" for none
+	// supplier names the wrapper (xargs, parallel, find -exec) that adds
+	// arguments the guard cannot read; "" for none.
+	supplier string
+	// replace is text the supplier replaces inside a word (find's {}): a word
+	// holding one is read as lost.
+	replace []string
+	// probe marks a git call the guard only assumes (expandedProgram): its
+	// hidden words are the ordinary arguments of an unknown program.
+	probe bool
 }
 
 // assign records an inline NAME=value that redirects git.
@@ -193,6 +204,12 @@ func (s *scope) assign(a string) {
 			if s.configMap == "" && mapsPushVar(k, v) {
 				s.configMap = k
 			}
+			switch alias, opaque := aliasVar(k, v); {
+			case alias && s.configAlias == "":
+				s.configAlias = a
+			case opaque && s.configOpaque == "":
+				s.configOpaque = k
+			}
 		}
 	}
 }
@@ -209,6 +226,23 @@ func mapsPushVar(k, v string) bool {
 		return mapsPush(v)
 	}
 	return false
+}
+
+// aliasVar reports a GIT_CONFIG* variable that defines an alias: a
+// GIT_CONFIG_KEY_n naming alias.*, or one that sets keys the guard cannot
+// read (a GIT_CONFIG_KEY_n built by an expansion or naming include.*,
+// GIT_CONFIG_PARAMETERS, or a config file: GIT_CONFIG, _GLOBAL, _SYSTEM).
+func aliasVar(k, v string) (alias, opaque bool) {
+	switch {
+	case k == "GIT_CONFIG_PARAMETERS" || k == "GIT_CONFIG" || k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_SYSTEM":
+		return false, true
+	case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
+		if v == "" || strings.ContainsAny(v, "$`") || includesConfig(v) {
+			return false, true
+		}
+		return isAliasKey(v), false
+	}
+	return false, false
 }
 
 // exported holds the GIT_DIR, GIT_WORK_TREE and GIT_CONFIG* variables an
@@ -300,16 +334,22 @@ var multiCall = map[string]bool{"busybox": true, "toybox": true}
 // command judges one simple command; lost is parallel to words (see parsed).
 func (g *guard) command(words []string, lost []bool, depth int, sc scope) error {
 	sc = g.exp.seed(sc)
+	if len(sc.replace) > 0 {
+		lost = slices.Clone(lost)
+		for j, w := range words {
+			lost[j] = lost[j] || slices.ContainsFunc(sc.replace, func(r string) bool { return strings.Contains(w, r) })
+		}
+	}
 	// xargs executes argv directly: even a keyword or assignment-shaped
 	// replacement can become the program name, so it must reach the loss check.
-	for len(words) > 0 && !sc.stdinArgs && (envAssign.MatchString(words[0]) || shellKeywords[words[0]]) {
+	for len(words) > 0 && sc.supplier == "" && (envAssign.MatchString(words[0]) || shellKeywords[words[0]]) {
 		if envAssign.MatchString(words[0]) {
 			sc.assign(words[0])
 		}
 		words, lost = words[1:], lost[1:]
 	}
 	if len(words) == 0 {
-		if sc.stdinArgs {
+		if sc.supplier != "" {
 			return g.expandedProgram(nil, sc)
 		}
 		return nil
@@ -321,7 +361,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 	}
 	prog := filepath.Base(words[0])
 	rest, restLost := words[1:], lost[1:]
-	if multiCall[prog] && (len(rest) > 0 || sc.stdinArgs) {
+	if multiCall[prog] && (len(rest) > 0 || sc.supplier != "") {
 		// The applet is the real command: shell, wrapper (env, xargs), git, or
 		// another multi-call binary.
 		return g.command(rest, restLost, depth+1, sc)
@@ -342,6 +382,10 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		return g.nestedScript(strings.Join(rest, " "), slices.Contains(restLost, true), depth)
 	case shells[prog]:
 		if i, ok := shellScript(rest); ok {
+			if g.positionalGit(rest[i], rest[i+1:], restLost[i+1:], sc) {
+				g.deny("guard cannot read the git arguments a shell script takes from its positional parameters ($@, $1); run the command plainly")
+				return nil
+			}
 			return g.nestedScript(rest[i], restLost[i], depth)
 		}
 		// A shell that reads its script from stdin (here-string, heredoc, pipe)
@@ -363,6 +407,10 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		return g.git(rest, restLost, sc)
 	case prog == "xargs":
 		return g.xargs(rest, restLost, depth, sc)
+	case prog == "parallel":
+		return g.parallel(words, lost, depth, sc)
+	case prog == "find":
+		return g.find(words, lost, depth, sc)
 	case prog == "gh":
 		return g.forge(ghCLI, rest)
 	case prog == "glab":
@@ -401,10 +449,11 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 // stays allowed. The command is then judged as usual: an approximate lost flag
 // (rg --pre, env -S) can mark a literal program.
 func (g *guard) expandedProgram(args []string, sc scope) error {
-	if sc.stdinArgs {
-		g.deny("guard cannot read the program name or the arguments supplied by xargs; run the command plainly")
+	if sc.supplier != "" {
+		g.deny("guard cannot read the program name or the arguments supplied by %s; run the command plainly", sc.supplier)
 		return nil
 	}
+	sc.probe = true
 	saved := g.reason
 	g.reason = ""
 	err := g.git(args, nil, sc)
@@ -650,7 +699,7 @@ func (g *guard) skipWrapped(args []string, lost []bool, withArg map[string]bool,
 	i := 0
 	for i < len(args) {
 		a := args[i]
-		if sc.stdinArgs && lost[i] {
+		if sc.supplier != "" && lost[i] {
 			// A replaced option or assignment may actually be the program.
 			return args[i:]
 		}

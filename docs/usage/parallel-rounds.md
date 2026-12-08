@@ -740,6 +740,33 @@ refused, as are xargs options the guard cannot read. Literal read-only calls suc
 Count, delimiter and file values may be separate expanded words (`-P $(nproc)`),
 and long options may use `--max-procs=$(nproc)`. Replacement strings must be literal.
 
+Other ways to hide git arguments are refused the same way, each with a request for the
+plain command:
+
+- GNU `parallel` joins its command words, runs them through a shell and adds each input,
+  so every call in its command takes hidden input, as under `xargs`. It also refuses an
+  input that names git (`parallel ::: 'git push …'`), commands read from stdin, and
+  options it cannot read, such as `--rpl`. `parallel git log -1 -- {} ::: a.go` passes.
+- `find -exec`, `-execdir`, `-ok` and `-okdir` put the found path where `{}` stands, so a
+  command with `{}` takes hidden input. `-execdir` and `-okdir` run in a directory the
+  guard does not know. `find . -name '*.go' -exec gofmt -l {} +` passes.
+- A `sh -c` script that reads its positional parameters (`$@`, `$*`, `$0` to `$9`) is
+  refused when the script or those parameters name git
+  (`bash -c 'git "$@"' _ push --force origin topic`), or when the line names git and the
+  parameters are hidden (built by an expansion, or supplied by a wrapper).
+  `bash -c 'echo "$1"' _ x` passes.
+- A git subcommand built by an expansion is refused when no word follows it or another
+  word is also built by one (`git $(echo push --force origin topic)`). The words after it
+  are also read as a git call of their own in an unknown directory, because the expansion
+  can hold global options (`git $(echo -C /elsewhere) reset --hard`).
+- In `git push`, an argument built by an expansion is refused
+  (`git push $(echo --force) origin topic`): it could be any option.
+- A `-c` or `--config-env` pair, or a `GIT_CONFIG_KEY_<n>` variable, that sets `alias.*` is
+  refused, because an alias renames the subcommand (`git -c alias.p=push p --force …`). A
+  config key the guard cannot read (`-c "$PAIR"`, `GIT_CONFIG_PARAMETERS`) or a config file
+  it does not read (`-c include.path=…`, `GIT_CONFIG_GLOBAL=…`) is refused unless the
+  subcommand is a git builtin, which no alias can replace.
+
 ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
 not decoded: the guard refuses the line even without a literal program name, because the escapes
 could hide one. This also applies when another parse error occurs before the escaped word;
@@ -768,7 +795,12 @@ checked as commands.
 Limits: this is a guardrail against a mistaken agent, not a security boundary. It does not expand variables: a
 plain variable as the script word (`x="git push -f origin main"; bash -c "$x"` or `eval "$x"`) is not judged, on
 purpose, because the guard cannot see the value and refusing every lone variable on a git line would block
-ordinary `bash -c "$cmd"` use. Only a command substitution in the script word is refused. It reads command lines, not
+ordinary `bash -c "$cmd"` use. Only a command substitution in the script word is refused.
+An expansion that holds the program or the subcommand together with its first arguments
+passes when the visible words after it look like an ordinary line: `$(echo git push origin) --force topic`
+reads like `$X -f bar`, and `git $(echo push --force origin topic) --short` like
+`git $(echo status) --short`. Aliases already in the repo or user config (from an earlier
+`git config alias.p push`) are not read. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces
 (`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen. A harder stop
 belongs on the git or forge side (a pre-push hook, or branch protection that refuses base pushes from worker
