@@ -44,7 +44,7 @@ Use `rota item complete` to close an item with `--reason handed-off|blocked|drop
 
 ## Milestones and release
 
-A milestone is a native tracker milestone `MNN — <title>` plus a tracking issue labelled `milestone-tracker` and `status:<status>`; its body is the milestone plan. Slice plans are `plan:SNN` notes on that issue. `/rota-vision` writes them via `rota milestone add` / `rota milestone put` / `rota milestone status`, `/rota-plan` via `rota plan add` / `rota plan put`. `/rota-release --milestone MNN` gates on `rota release milestone-check`, drafts notes with `rota release notes --from issues MNN`, and after the tag closes out with `rota release close-milestone`. Exit codes: `3` unknown milestone, `5` tracker unavailable, `6` rate-limited; file mode fails with `blockedBy: backend`, and `rota release milestone-check` exits `1` when blocked.
+The release milestone steps apply to every tracker backend accepted by the release milestone verbs; the file backend skips them. A milestone is a native tracker milestone `MNN — <title>` plus a tracking issue labelled `milestone-tracker` and `status:<status>`; its body is the milestone plan. Slice plans are `plan:SNN` notes on that issue. `/rota-vision` writes them via `rota milestone add` / `rota milestone put` / `rota milestone status`, `/rota-plan` via `rota plan add` / `rota plan put`. `/rota-release --milestone MNN` gates on `rota release milestone-check`, drafts notes with `rota release notes --from issues MNN`, and after the tag closes out with `rota release close-milestone`. Exit codes: `3` unknown milestone, `5` tracker unavailable, `6` rate-limited; file mode fails with `blockedBy: backend`, and `rota release milestone-check` exits `1` when blocked.
 
 ## Resuming an item
 

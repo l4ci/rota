@@ -309,7 +309,7 @@ data: {"path": string, "version": string, "changed": bool}
 exit: 2 when the version is not bare X.Y.Z or --body-file is missing; 3 when the notes file is missing; 4 when the changelog already has a section for this version
 old: hv-release-update-changelog <X.Y.Z> <notes-file> [--path <file>]
 shim: `--body-file -` is spooled to a temp file. `path` is the stdout line, `changed` is true on exit 0. Old exit 1 is split by message (section exists becomes 4, bad version becomes 2, notes missing becomes 3).
-note: `--path` defaults to `CHANGELOG.md`; the release skill passes `release.changelogPath`. The inserted heading is `## v<X.Y.Z> — <date>`.
+note: `--path` defaults to `CHANGELOG.md`; the release skill passes `--path` directly when the user requests another changelog. The inserted heading is `## v<X.Y.Z> — <date>`.
 
 ### rota release pending
 rota release pending

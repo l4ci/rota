@@ -13,11 +13,7 @@ From `.rota/config.json` (all keys optional):
 | Key | Default | Notes |
 |---|---|---|
 | `release.versionFile` | (auto-detect) | Explicit path override; skips auto-detect search |
-| `release.changelogPath` | `CHANGELOG.md` | Project-root relative |
 | `release.checklistPath` | `.rota/RELEASE.md` | Per-project release checklist walked in Step 2; absent = offer scaffold |
-| `release.tagPrefix` | `v` | Set to `""` for unprefixed tags |
-| `release.draft` | `false` | Pass `--draft` to `gh`/`glab` |
-| `release.requireCleanTree` | `true` | Set `false` to allow dirty releases (testing only) |
 | `release.confirmLargePushCommits` | `10` | Threshold (commits) above which `roundtrip` and `auto` still confirm before pushing unpushed HEAD |
 
 Copy this checklist and track your progress:
@@ -47,7 +43,7 @@ Copy this checklist and track your progress:
 
 Stop with a one-liner on any failure.
 
-1. **Clean tree**: `git status --porcelain`. Non-empty and `release.requireCleanTree` true: stop, show `git status -s`, suggest commit/stash or `release.requireCleanTree: false`.
+1. **Clean tree**: `git status --porcelain`. Non-empty: stop, show `git status -s`, suggest commit/stash.
 2. **On trunk**: branch must be `main`, `master` or `trunk`.
 3. **HEAD pushed**: `git rev-parse HEAD` vs `@{u}`. When HEAD has unpushed commits, read [`unpushed-commits.md`](unpushed-commits.md) and follow it.
 
@@ -66,7 +62,7 @@ Per-project release steps live in `release.checklistPath`; the skill hardcodes n
 
 ## Step 3 — Milestone Gate (issue mode)
 
-When `issues.source` is `github` or `gitlab` or `rota repo umbrella` exits 0, read [`milestone-gate.md`](milestone-gate.md), *Step 3*, and follow it. Otherwise skip.
+For any tracker backend accepted by `rota release milestone-check`, read [`milestone-gate.md`](milestone-gate.md), *Step 3*, and follow it. The file backend skips this step; umbrella releases use the selected sub-repo’s tracker with `--repo <name>`.
 
 ## Step 3b — Merge the Milestone Branch
 
@@ -112,14 +108,16 @@ Write the approved notes to `NOTES_FILE=$(mktemp "$(rota git tmp-dir)/rota-relea
 
 ```bash
 rota release bump --json --level <patch|minor|major>   # or --to <X.Y.Z>; same arguments as Step 4
-rota release changelog <new_version> --body-file "$NOTES_FILE" [--path <release.changelogPath>]
+rota release changelog <new_version> --json --body-file "$NOTES_FILE" [--path <path>]
 ```
+
+`--path` defaults to `CHANGELOG.md`; pass it directly when the user requests another changelog. Keep the changelog verb’s `data.path` as `CHANGELOG_PATH` for staging and the summary.
 
 If `data.to` differs from `new_version`, stop and surface it (the file may be partly modified). Changelog exit 4 (section already exists): stop before committing. Skipped in `--dry-run`.
 
 ## Step 8 — Commit
 
-`git add <version-file> <release.changelogPath>` then `git commit -m "chore: release v<new_version>"`. Skipped in `--dry-run`.
+`git add <version-file> "$CHANGELOG_PATH"` then `git commit -m "chore: release v<new_version>"`. Skipped in `--dry-run`.
 
 ## Step 9 — Tag
 
@@ -144,7 +142,7 @@ rota release publish <new_version> --json --title "v<new_version> — <one-line 
   --body-file "$NOTES_FILE" [--draft] --confirm --confirm-note "$APPROVAL"
 ```
 
-Add `--draft` when `release.draft` is true and the host is GitHub. `data.url` goes in the summary. When it exits non-zero or reports `changed: false`, read [`publish-failures.md`](publish-failures.md). Skipped in `--dry-run`; print the command.
+Pass `--draft` directly when the user requests a draft and the host is GitHub; GitLab refuses it. `data.url` goes in the summary. When it exits non-zero or reports `changed: false`, read [`publish-failures.md`](publish-failures.md). Skipped in `--dry-run`; print the command.
 
 ## Step 11b — Push the Branch
 
@@ -158,7 +156,7 @@ Skipped in `--dry-run`. On a non-zero exit, read [`publish-failures.md`](publish
 
 ## Step 12 — Close Out the Milestone (issue mode)
 
-In issue mode, read [`milestone-gate.md`](milestone-gate.md), *Step 12*, after Steps 10 and 11. Otherwise skip.
+For the tracker milestone picked in Step 3, read [`milestone-gate.md`](milestone-gate.md), *Step 12*, after Steps 10 and 11. The file backend skips this step.
 
 ## Step 12b — Clean Up the Milestone Branch
 
@@ -180,7 +178,7 @@ When `docs.afterWork` is true, read [`docs-nudge.md`](docs-nudge.md); otherwise 
 Released v<new_version>
   Tag:      v<new_version> (<tag-SHA>)
   Commit:   <commit-SHA>
-  CHANGELOG: <release.changelogPath>
+  CHANGELOG: <CHANGELOG_PATH>
   Remote:   <release-URL or "skipped">
   Checklist: <N> done / <M> skipped (or "no project checklist" / "skipped in dry-run")
   [No previous tag — full history used as range.]   ← only when no prev tag
