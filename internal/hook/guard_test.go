@@ -1004,6 +1004,11 @@ func TestGuardDeniesExpansionAsProgram(t *testing.T) {
 		`$"$(echo git)" push --force origin topic`,
 		`x=git; $x push --force origin topic`,
 		`${G:-git} push --force origin topic`,
+		`$(echo git push) --force origin topic`,
+		`$(echo git push) -f origin main`,
+		`$(echo git push) -d origin topic`,
+		`$(printf '\x67it push') --force origin topic`,
+		`${G:-git push} --force origin topic`,
 	} {
 		t.Run(line, func(t *testing.T) {
 			got := Guard(line, guardEnv())
@@ -1018,6 +1023,9 @@ func TestGuardDeniesExpansionAsProgram(t *testing.T) {
 	for _, line := range []string{
 		`$EDITOR notes.md`,
 		`$(go env GOPATH)/bin/tool --help`,
+		`$X -d foo`,
+		`$X -f bar`,
+		`$(which python3) -m pytest`,
 		`g""it push --force origin topic`,
 		`g''it push --force origin topic`,
 		`g\it push --force origin topic`,
