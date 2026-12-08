@@ -1,8 +1,8 @@
 ---
 subsystem: test-infra
 summary: the merge gate, sharded smoke suite, doc lints, fakes, e2e scenarios, evals, test-cost audit and the shared Go test helpers
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose
@@ -19,7 +19,7 @@ Depends on (by map file): foundations (`hostenv`, read by `testiso`), cli-dispat
 - test/doclint.sh:1 — repository doc lints, no smoke state
 - internal/testiso/testiso.go:33 — `init`: drops `ROTA_CONFIG_DIR`, points `XDG_CONFIG_HOME` at a missing path, scrubs host-session env by `hostenv.Prefixes` (HERDR_*, HC_*, ORCA_*, TMUX*), points `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` at /dev/null
 - internal/testiso/tripwire.go:22 — `NewTripwire`: fake host binaries first on PATH for TestMains; `Check` :58; the TestMains of cli, host, issues, round, tracker and worker call it instead of carrying their own copy (#3955)
-- internal/gittest/gittest.go:151 — `NewRepo`; `Run` at :61, `Init` at :79, `Commit` at :145
+- internal/gittest/gittest.go:151 — `NewRepo`; `Run` at :61, `Init` at :79, `Runner.Commit` at :136
 - test/treescan/main.go:46 — `main`: runs tree-inspecting tests in the fast tier, listed in test/treescan/registry.json
 - cmd/rota/frozen_test.go:169 — `runFrozen`: frozen-output suites against `cmd/rota/testdata/frozen`
 - plugin_test.go:18 — `TestPluginManifest`; root tests also cover the Codex tree and skill alignment

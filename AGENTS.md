@@ -104,7 +104,7 @@ Hard boundaries live in `.rota/DECISIONS.md`. Consult them before acting on work
 Subsystems live in `.rota/MAP.md` (detail in `.rota/map/<name>.md`). Pull with `rota map query <name>`.
 
 - **backlog-items** — backlog item model over file and issue backends, ID counters, plans, designs, spikes, milestones, status.json, debug counter and sessions, work-cycle rules, shared section/artifact helpers, blockedBy vocabulary
-- **cli-dispatch** — the rota command dispatcher, exit-code contract, error translation, per-verb gates and support fence, and the terminal UI (bare-rota palette, --ui screens)
+- **cli-dispatch** — the rota command dispatcher, exit-code contract, error translation, per-verb gates and support fence
 - **config-and-setup** — layered config, project seeding and registry, on-disk layout paths, version and update checks, and the one-shot migrations
 - **doctor-and-reap** — read-only preflight checks (rota doctor) and fail-closed cleanup of what a round left behind (rota reap)
 - **foundations** — leaf primitives every other package builds on: atomic files, locks and line stores, git and process execution, JSON, timestamps, path globs, bullet lines, liveness and small string helpers

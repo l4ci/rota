@@ -1,8 +1,8 @@
 ---
 subsystem: gate-landing
 summary: manual-gate registry, landing adapters and freeze, post-gate bookkeeping, footprint overlap, ship and release domain logic
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose

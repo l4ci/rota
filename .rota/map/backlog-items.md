@@ -1,13 +1,13 @@
 ---
 subsystem: backlog-items
 summary: backlog item model over file and issue backends, ID counters, plans, designs, spikes, milestones, status.json, debug counter and sessions, work-cycle rules, shared section/artifact helpers, blockedBy vocabulary
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose
 The item and planning state rota keeps. `backlog` presents items from either backend (file: `.rota/BACKLOG.md` plus archive; issues: the tracker, or an umbrella over sub-repos) as one `Item`, plus claim/state/note workflow, capture, shipped audit and removal. `counter` mints file-mode IDs; `itemid` holds the pure item-ID grammar (B07, #42, F42, PROJ-123), moved out of `backlog`; `plan`, `design`, `spike`, `milestone` own the file-mode (and issue-note) documents; `status` owns `.rota/status.json` and the sub-repo registry; `section` scans `## Topic` sections and writes managed blocks; `artifact` is the glue they share (`FileDocs`); `debugctr` and `debugsession` keep /rota-debug state; `cycle` holds the pure rules of a finished work cycle (branch names, sibling-path classification, post-cycle trigger gate); `blockedby` is the refusal vocabulary.
-Depends on: tracker-issues (tracker, labels, marker, itembody), review-verdicts (acceptance), plus blockedby, config, counter, itemid, exitcode, frontmatter, fsio, git, jsonx, pystr, repos, rotastate, rotatree, roundcfg, stamp, strutil (`SortedKeys`, `Cut`). Used by cli-dispatch (work, ship_finish verbs use `cycle`).
+Depends on: tracker-issues (tracker, labels, marker, itembody), review-verdicts (acceptance), plus blockedby, config, counter, itemid, exitcode, frontmatter, fsio, git, jsonx, pystr, repos, rotatree, roundcfg, stamp, strutil (`SortedKeys`, `Cut`). Used by cli-dispatch (work, ship_finish verbs use `cycle`).
 
 ## Entry points
 - internal/backlog/backend.go:16 — `Backend` interface; `Capabilities` at :78, `Open` at :234
@@ -19,7 +19,7 @@ Depends on: tracker-issues (tracker, labels, marker, itembody), review-verdicts 
 - internal/artifact/docs.go:15 — `FileDocs` (`Update` :58, `Replace` :50); `section.Append` at internal/section/section.go:98
 - internal/cycle/branch.go:14 — `BranchName`; `Gate` at internal/cycle/gate.go:33, `Classify` at internal/cycle/siblings.go:29
 - internal/debugctr/debugctr.go:34 — `Open`, the fix-attempt counter; sessions: `debugsession.Put` internal/debugsession/session.go:32
-- internal/blockedby/blockedby.go:155 — `All`, the closed set of `blockedBy` values
+- internal/blockedby/blockedby.go:159 — `All`, the closed set of `blockedBy` values
 
 ## Key files / dirs
 - internal/backlog/ — body_edit.go (`BodyDoc`, `editBody`: the single read-modify-write seam for issue bodies), model.go, types.go, backend.go, capability.go, errors.go, itemid.go (now only `MilestonePattern`, `SlicePattern`, `DetailPath`, `ProofPath`), locator.go, documents.go, report.go, acceptance.go, decision.go, imported.go, file.go/write.go/maintain.go (file side), issue.go/issue_write.go/issuerefs.go (issues side), umbrella.go/umbrella_milestones.go and route.go (sub-repo routing), milestones.go/milestone_store.go/milestone_items.go, capture.go, claims.go/claimlabel.go, ready.go, proofgate.go, completion_preflight.go, release_review.go, drift.go, view.go, shipped.go, rm.go, bullet.go; trackertest/ (fake tracker), testdata/golden
@@ -32,7 +32,7 @@ Depends on: tracker-issues (tracker, labels, marker, itembody), review-verdicts 
 - internal/artifact/ — artifact.go (exit-coded Error, `Notes`), docs.go (`FileDocs`), item_files.go (`ItemFileOwner`, `ItemFiles`: an item's design and plan paths), verbs.go (`DocStore`), artifacttest/
 - internal/section/ — section.go (`Find`, `Body`, `Replace`, `Append`, `Topics`, `Wrap`, `UpsertManaged`, `UpsertBlock`), testdata/
 - internal/status/ — status.go, repos.go
-- internal/cycle/ — branch.go, gate.go, siblings.go (pure; imports only rotatree)
+- internal/cycle/ — branch.go, gate.go, siblings.go (pure; siblings.go imports artifact)
 - internal/debugctr/ — debugctr.go (`.rota/debug/<session>.json`; typed `Session`/`Attempt` readers: `Load`, `BugID`, `PendingAttempt`)
 - internal/debugsession/ — session.go (`.rota/debug/*.md`)
 - internal/blockedby/ — blockedby.go
@@ -59,6 +59,7 @@ Go 1.22, stdlib only. Markdown with front matter (`frontmatter`); status and cou
 - SECTION_LIST=test/sections/06_backlog.sh bash test/runner.sh (also 55_backend, 61_milestones, 41_plan_validate_docs, 125_plan_check, 151_milestone_check, 36_debug_iron_law, 80_iron_law, 154_debug_session, 01_status)
 
 ## Concerns
-- backlog is ~9.5k non-test lines (18.4k with its 49 test files), still the largest package in this map; file, issue and umbrella backends live side by side in it.
+- backlog is ~9.7k non-test lines in 39 files (52 test files), still the largest package in this map; file, issue and umbrella backends live side by side in it.
 - `Umbrella` hands its notice sink and clock to every sub-repo `Issues` (umbrella.go `sub`).
-- backlog imports milestone; plan and design import backlog, milestone imports neither (it uses counter and artifact).
+- Note trust: `NoteTrust`/`NoteTrustOf` (internal/backlog/note_trust.go:17) count proof, acceptance and plan note parts only from the current user or a push-capable author; issue_write.go, acceptance.go and worker/gate_records.go read it.
+- backlog imports milestone; plan imports backlog; design and milestone do not (it uses counter and artifact).

@@ -1,24 +1,24 @@
 ---
 subsystem: round-orchestration
 summary: orchestrator side of a parallel round: lease, drift report, assign, autopilot tick, watch, escalation, ledger, receipts, launcher
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose
 Rebuilds a round's state from disk and the outside world, assigns issues to slots, runs the autopilot pass, wakes the orchestrator on changes, asks the human questions, records events, and launches the orchestrator session.
-Depends on: workers (worker, harness, limits), terminal-hosts (host, layout), hooks-guard (none; `hook` imports no round code, `roundhook` imports round-orchestration packages), plus tracker, config, rotastate/rotatree, fsio, jsonx, gate/postgate, landfreeze, overlap, backlog, marker, stamp, usagelimit.
+Depends on: workers (worker, harness, limits), terminal-hosts (host, layout), hooks-guard (none; `hook` imports no round code, `roundhook` imports round-orchestration packages), plus tracker, config, rotastate/rotatree, fsio, jsonx, landing (roundtick also imports gate and postgate), landfreeze, verdict, knowledge, mapqa, milestone, bugreport, skills, escalation, overlap, backlog, marker, stamp, usagelimit.
 
 ## Entry points
 - internal/cli/round.go:6 — `rota round` verb tree (freeze, wait, watch, start, assign, tick, status, reconcile, wind-down, ...)
 - internal/round/start.go:49 — Env.Start: take the lease, provision roster, list candidates
-- internal/round/assign.go:323 — Env.Assign: readiness check and hand an item to a slot
-- internal/round/round.go:906 — LocalReport: registry-only report; `Env.Status` at :484 is the full drift report over registry, worktrees, host, forge
-- internal/round/winddown.go:100 — Env.WindDown: end the round, verify (reuses a clean recorded verification of the base through `worker.MatchVerifiedBase` unless `Reverify`), report slot outcomes; with `BoardErr` set it refuses while a slot holds a claim
-- internal/roundtick/tick.go:315 — Run: one tick (reconcile, merge behind gate, review, assign); `RunPass` at internal/roundtick/pass.go:31 loads state, builds the world, runs Run and saves (observe mode saves nothing); `StopVerifyFailed` at internal/roundtick/stop.go:18
+- internal/round/assign.go:322 — Env.Assign: readiness check and hand an item to a slot
+- internal/round/round.go:475 — `Env.Status`: the full drift report over registry, worktrees, host, forge
+- internal/round/winddown.go:101 — Env.WindDown: end the round, verify (reuses a clean recorded verification of the base through `worker.MatchVerifiedBase` (internal/worker/verifiedbase.go:81) unless `Reverify`), report slot outcomes; with `BoardErr` set it refuses while a slot holds a claim
+- internal/roundtick/tick.go:318 — Run: one tick (reconcile, merge behind gate, review, assign); `RunPass` at internal/roundtick/pass.go:31 loads state, builds the world, runs Run and saves (observe mode saves nothing); `StopVerifyFailed` at internal/roundtick/stop.go:18
 - internal/roundwatch/roundwatch.go:198 — Run: background watcher behind `rota round watch`
 - internal/escalation/escalation.go:199 — Send: question to the human on an issue/PR thread
-- internal/orchestrate/orchestrate.go:97 — Env.Resolve: plan for the orchestrator launch (`rota orchestrate`)
+- internal/orchestrate/orchestrate.go:96 — Env.Resolve: plan for the orchestrator launch (`rota orchestrate`)
 
 ## Key files / dirs
 - internal/round/ — about 58 files: reconcile, assign (`clearNeedsHumanStep` takes the needs-human label off an issue a slot takes with `--accept-needs-human`; `openPRClaims` returns the open PR a redo takes over and its tip is recorded as the inherited base),  holds (label and deferred-PR holds, read by candidates and assign), start, winddown, lease (`Env.ReadLease`/`ClearStaleLease` wrap roundlease Read/ClearStale, internal/round/lease.go:22/:33), mark_merged_done (`MarkMergedDone`: records on done slots whether the PR is merged), pick/bestof, slots, needs_you, queue, support (`round support offer --withdraw` releases the support claim; ids are checked before any is withdrawn), saga, quota, accept/adopt, claims, orphan (`assignOrphan`: an open round PR whose slot or claim is gone is adopted, its leftover claims released), retarget (`Transfer` skips a queued PR the forge reports merged or closed, `queuedPRState`), switch (`rota round switch`: checkpoint a slot and move it to another account or harness), assign_phases, status_findings, receiver (`Env.Receives`/`receiverCheck`: why `Transfer` would refuse a slot as receiver; callers picking a receiver try the next slot on an error)
@@ -51,7 +51,8 @@ Go 1.22, stdlib only; forge calls through internal/tracker; state in .rota/worke
 - bash test/sections/ files 81_round_wait.sh, 82_round_status.sh, 85_round_start.sh, 103_orchestrate.sh, 108_round_watch.sh, 114_round_autopilot.sh (via test/smoke.sh only at integration boundaries)
 
 ## Concerns
-- internal/round is large (about 14800 non-test lines, 58 files) and imports worker, harness, host, limits, tracker, landfreeze, overlap.
+- Refactor pressure is counted by one rule: `RefactorPressure` and `RestartRefactorPressure` (internal/round/architecture.go:269, :282); verb in internal/cli/round_architecture.go.
+- internal/round is large (about 15000 non-test lines, 58 files) and imports worker, harness, host, limits, tracker, landfreeze, overlap.
 - roundtick reads what a verdict means (hold, hold at head, route to a worker) from `landing.ClassifyVerdict`, not a table of its own.
 - roundtick and cli/round_tick.go both hold autopilot glue (`runAutopilotTick` at cli/round_tick.go:80, which calls `roundtick.RunPass`).
-- ledger imports gate and flakeledger; round_* CLI files number about 33, so the verb layer is as wide as the domain package.
+- ledger imports gate, flakeledger, harness and tracker; round_* CLI files number 31, so the verb layer is as wide as the domain package.

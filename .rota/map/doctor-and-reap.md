@@ -1,8 +1,8 @@
 ---
 subsystem: doctor-and-reap
 summary: read-only preflight checks (rota doctor) and fail-closed cleanup of what a round left behind (rota reap)
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose
@@ -15,19 +15,19 @@ Depends on (by map file): config-and-setup (config, rotatree, rotastate, initpro
 - internal/doctor/doctor.go:288 — `Run`: all checks, returns a `Report`
 - internal/doctor/doctor.go:73 — `Input`: working dir, config-derived settings (incl. `RoundRosterSize`) and remote scan data the checks read (`Exec` and `Look` are injected by the caller)
 - internal/doctor/doctor.go:40 — `Check`: one report line (Name, Status, Detail, Hint)
-- internal/reap/reap.go:61 — `Kinds`: worktree, branch, tab, lease, skill cache, tmp, systmp
-- internal/reap/reap.go:337 — `Find`: list candidates for the given kinds
-- internal/reap/reap.go:594 — `Apply`: remove the provably safe candidates
+- internal/reap/reap.go:62 — `Kinds`: worktree, branch, tab, lease, skill cache, tmp, systmp
+- internal/reap/reap.go:339 — `Find`: list candidates for the given kinds
+- internal/reap/reap.go:596 — `Apply`: remove the provably safe candidates
 - internal/reap/census.go:50 — `TakeCensus`: read-only tally of leftovers per class, which `doctor` reports (`Census` at :19; `CensusInput.Reap` is the one `reap.Input`, and the prunable-worktree class counts through `Find`)
 - internal/repoconfig/repoconfig.go:112 — `Record`: baseline of per-key digests of repo-scope git config; `Check` at :154 names the keys that moved; `Snapshot` reads the config and returns a `save` func, so `round start` keeps the baseline only when it succeeds
 - internal/cli/doctor.go:36 — `doctorCommand`: the `rota doctor` verb (`runDoctor` at :40)
-- internal/cli/reap.go:41 — `reapCommand`: the `rota reap` verb
+- internal/cli/reap.go:42 — `reapCommand`: the `rota reap` verb
 
 ## Key files / dirs
 - `internal/doctor/` — `doctor.go` (`Input`, `Report`, `Run`, `checkTable`), `runner` and the checks split by theme: `toolchain.go` (git, jq, host), `project.go` (config dir, gitignore, stale claims, state dir), `tracker.go` (connection, forge, accounts), `hooks.go` (hook, statusline, stop hook), `skills.go`, `codex.go` (Codex homes and kinds), `disk.go` (`Disk`, repo-config drift), `decisions.go`, `labels.go`, `external_knowledge.go`, `ports.go` (`SlotBlock`), `remote.go` (`RemoteScanner`)
 - `internal/reap/` — `reap.go` (Candidate (incl. `Prunable`, `Size`), HostOps, LeaseOps, Input (incl. `InstalledVersions`, `ProcessUses`, `Progress`), Result, `Find`, `Apply`), `ownership.go`, `tmp.go` (`ListTmp`, `StaleTmp`, `findTmp`, `removeTmp`; `findUses`/`removeUses`/`sharedUses`, the shared process-table read), `systmp.go` (`findSysTmp`, `removeSysTmp`: smoke, gate and review dirs leaked in the system temp dir), `procuse.go` (`ProcUse`, the path-use data reap consumes; the readers live in `pidlive`: `ReadPathUses` picks `ReadProcUses` from /proc, else `ReadLsofUses` through `lsof -Fpn` on macOS; both fail closed), `census.go`
 - `internal/repoconfig/` — `repoconfig.go` only (`Record`, `Check`, `Drift`); also called by `rota round start`
-- `internal/cli/doctor.go`, `doctor_disk.go`, `reap.go` — verb side; `Deps.reapInput` (reap.go:160) builds the one `reap.Input` for both verbs and `Deps.doctorReapInput` (doctor_disk.go:87) reuses it; `Deps.processUsesReader` (deps.go) is `pidlive.ReadPathUses`
+- `internal/cli/doctor.go`, `doctor_disk.go`, `reap.go` — verb side; `Deps.reapInput` (reap.go:161) builds the one `reap.Input` for both verbs and `Deps.doctorReapInput` (doctor_disk.go:87) reuses it; `Deps.processUsesReader` (deps.go) is `pidlive.ReadPathUses`
 
 ## Stack
 Go 1.22, standard library. No direct `os/exec`: `doctor` takes `Exec`/`Look`, `reap` takes injected `Git` and `HostOps`/`LeaseOps`.
@@ -46,4 +46,4 @@ Go 1.22, standard library. No direct `os/exec`: `doctor` takes `Exec`/`Look`, `r
 
 ## Concerns
 - The checks hang off one `runner` type across the `internal/doctor/*.go` files (`doctor.go` is about 313 lines); the table of checks is `checkTable` in `doctor.go`.
-- `reap.go` is about 753 lines covering the worktree, branch, tab, lease and skill-cache kinds (ownership proofs in `ownership.go`, tmp in `tmp.go`, system temp in `systmp.go`).
+- `reap.go` is about 755 lines covering the worktree, branch, tab, lease and skill-cache kinds (ownership proofs in `ownership.go`, tmp in `tmp.go`, system temp in `systmp.go`).

@@ -1,31 +1,31 @@
 ---
 subsystem: workers
 summary: worker slots, registry, gate/train/done verbs, agent harness adapters and quota reporters, subagent definitions, keepalive supervisor, usage limits
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose
 Standing worker slots (registry, worktrees, accounts, dispatch, merge gate and train, done), the harness seam to Claude/Codex/OpenCode, generated subagent definitions, the keepalive supervisor of the orchestrator, and the usage-limit watcher.
-Depends on: terminal-hosts (host, layout), round-orchestration (roundcfg, roundlease, ledger), hooks-guard (none: keepalive and `hook` share `keepstate` instead), gate-landing (gate, land, landfreeze, overlap), review-verdicts (verdict, proof, flakeledger, testledger), plus config, tracker, git, proc, rotatree/rotastate, fsio, jsonx, stamp, hostenv (foundations). `harness` also imports tracker-issues (`connections`, `labels`) and backlog-items (`blockedby`).
+Depends on: terminal-hosts (host, layout), round-orchestration (roundcfg, roundlease, ledger), hooks-guard (none: keepalive and `hook` share `keepstate` instead), gate-landing (gate, land, landfreeze, overlap), review-verdicts (verdict, proof, flakeledger, testledger), plus config, tracker, git, proc, rotatree/rotastate, fsio, jsonx, stamp, hostenv (foundations), skills, usagelimit. `harness` also imports tracker-issues (`connections`, `labels`) and backlog-items (`blockedby`).
 
 ## Entry points
-- internal/cli/worker.go:65 — `workerCommands`: the `rota worker` verb tree (pool, adopt, dispatch, inbox, reply, send, poll, session, done, gate, train, account, ...)
-- internal/worker/registry.go:27 — Registry: .rota/workers.json model; `LoadRegistry` :42, `LoadRegistryTolerant` :61, `SlotHolding` :572
+- internal/cli/worker.go:67 — `workerCommands`: the `rota worker` verb tree (pool, adopt, dispatch, inbox, reply, send, poll, session, done, gate, train, account, ...)
+- internal/worker/registry.go:27 — Registry: .rota/workers.json model; `LoadRegistry` :42, `LoadRegistryTolerant` :61, `SlotHolding` :547
 - internal/worker/done_after.go:16 — `doneAfter`: the one rule for "a `worker done` landed after a relay or delivery went out" (event seq when the marker has one, else a strictly later stamp)
 - internal/worker/train_verify.go:16 — `verifyRun`: the train's verify policy (verdict cache `cached` :54, `blame` :105, `forgive` :115, `bisect` :127), built in train.go (#3976)
 - internal/harness/quota.go:15 — `QuotaReporter`: optional per-kind account-capacity facet, `LookupQuotaReporter` at :21; Claude reads the account's own credentials (claude_quota.go, claude_credentials.go `Credentials` :26), Codex through its CLI (codex_quota.go); the scheduling side is `worker.Quotas` in internal/worker/quota.go and `worker.QuotaMeter` in account_pool.go (usage meter moved behind harness, #3974); `Quotas` lists accounts through `enumerateAccounts` (account_enumeration.go, one enumeration shared by the quota callers)
-- internal/harness/harness.go:504 — `OrchestratorAccounts`: the Accounts capability of the default orchestrator harness, read by orchestrate, keepalive and `rota doctor` (#3978)
+- internal/harness/harness.go:506 — `OrchestratorAccounts`: the Accounts capability of the default orchestrator harness, read by orchestrate, keepalive and `rota doctor` (#3978)
 - internal/worker/listsection.go:9 — `ListSection[T]`: typed Read/Write/Update of one list section of the registry
 - internal/worker/pool.go:65 — Env.PoolInit: create slot worktrees and register them
 - internal/worker/train.go:139 — Env.Train: verify several PRs together, then land
-- internal/worker/done.go:93 — Done: refuse without a test.fast proof row at HEAD
+- internal/worker/done.go:97 — Done: refuse without a test.fast proof row at HEAD
 - internal/harness/harness.go:306 — HostTraits (what the round's host offers a harness); concern interfaces from :362 Launcher; :540 Orchestrator interface
 - internal/keepalive/keepalive.go:228 — Run: supervise the orchestrator child
-- internal/limits/watcher.go:131 — New: watcher behind `rota limit watch`
+- internal/limits/watcher.go:130 — New: watcher behind `rota limit watch`
 
 ## Key files / dirs
-- internal/worker/ — 97 non-test files (about 23000 lines): registry, pool, dispatch, account* (account_enumeration.go, account_pool.go), gate* (gate.go plus gate_run, gate_running, gate_verify, gate_merge, gate_freshness, gate_records, gate_resolve, gate_bookkeeping, gate_closing, gate_integration, gate_milestone, gate_reports, gate_stack, gate_subchecks), postgate.go (`Env.Landing`: adapts round execution to the `postgate` ports), train* (train.go, train_verify.go, train_cancel.go, train_classify.go, traincache.go, train_integration.go), done and done_after, review loop (reviewloop, reviewdepth, reviewinputs, review_result, crossreviewer), session, pane, isolate, land lock, verify tiers, inbox, adopt, bestof, park, reset (`reset.go`: when a slot is re-pointed at a milestone branch, unmerged commits are filtered with `git cherry` against the slot's home base, so commits already on the project base do not count); the verdict-meaning table lives in `landing`
+- internal/worker/ — 98 non-test files (about 23250 lines): registry, pool, dispatch, account* (account_enumeration.go, account_pool.go), gate* (gate.go plus gate_run, gate_running, gate_verify, gate_merge, gate_freshness, gate_records, gate_resolve, gate_bookkeeping, gate_closing, gate_integration, gate_milestone, gate_reports, gate_stack, gate_subchecks), postgate.go (`Env.Landing`: adapts round execution to the `postgate` ports), train* (train.go, train_verify.go, train_cancel.go, train_classify.go, traincache.go, train_integration.go), done and done_after, review loop (reviewloop, reviewdepth, reviewinputs, review_result, crossreviewer), session, pane, isolate, land lock, verify tiers, inbox, adopt, bestof, park, reset (`reset.go`: when a slot is re-pointed at a milestone branch, unmerged commits are filtered with `git cherry` against the slot's home base, so commits already on the project base do not count); the verdict-meaning table lives in `landing`
 - internal/harness/ — adapters claude.go, codex.go, opencode.go (+ opencode_guard.js), promptsig.go (signed prompts), launch.go (shared launch-command and flag-refusal helpers for the adapters) and account_env.go (`accountEnv`, `PickHomeAccount`), readiness.go, tiers.go, relay.go, panerules.go (`PaneRules`), author.go (`AuthorSources`), config.go (typed per-adapter `Config`), input_syntax.go (`InputSyntax`), quota.go (`QuotaReporter`)/claude_quota.go/claude_credentials.go/codex_quota.go, usage.go, login.go, roundread.go, startup_dialog.go, core_reporting.go and core_shell_environment.go (host-core launch/shell identity)
 - internal/agents/ — renders .claude/agents/rota-<role>.md and .codex/agents/*.toml (`renderInstructions` agents.go:116; entry points `CompareWithPrompts` :238, `WriteWithPrompts` :269); CLI internal/cli/agents.go:15
 - internal/keepalive/ — keepalive.go (supervisor), settings.go, usage.go; the state file, handoff stat and usage handoff marker it shares with the Stop hook live in `internal/keepstate`; CLI internal/cli/keepalive.go:35
@@ -51,6 +51,7 @@ Go 1.22; Claude Code, Codex and OpenCode CLIs behind the harness concern interfa
 - bash test/sections/ files 49_worker_dispatch.sh, 91_keepalive.sh, 92_limits.sh, 93_codex_workers.sh, 152_opencode_workers.sh, 111_worker_train.sh (smoke only at integration boundaries)
 
 ## Concerns
-- internal/worker is the largest package (97 non-test files) and mixes registry, gate, train and review concerns; the package comment and several files still describe themselves as a port of the old hv-worker helpers.
-- worker imports about 50 internal packages, including roundcfg, roundlease, ledger and landfreeze, so it sits above the round layer it is also used by.
+- The citable relay set for gate and done is built once, `citableRelays` (internal/worker/citable.go:29).
+- internal/worker is the largest package (98 non-test files) and mixes registry, gate, train and review concerns; the package comment and several files still describe themselves as a port of the old hv-worker helpers.
+- worker imports about 48 internal packages, including roundcfg, roundlease, ledger and landfreeze, so it sits above the round layer it is also used by.
 - limits imports ledger, host and worker (and `usagelimit` for the shared rules): cross-subsystem coupling; keepalive no longer imports hook.

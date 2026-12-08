@@ -1,22 +1,22 @@
 ---
 subsystem: knowledge-and-map
 summary: project knowledge, decisions and glossary files, the external knowledge repo, topic-name matching, the subsystem map and QA indexes, staleness listing and the shared frontmatter parser
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose
 
 Reads and writes the tracked `.rota/` text stores that hold durable project memory: topic bullets in `KNOWLEDGE.md`, decisions, the glossary, `.rota/map/` and `.rota/qa/` files, plus the shared external knowledge repo. `topicmatch` holds the three rules that map a requested topic name to stored topics. `stale` lists entries gone stale across the backlog, knowledge and map. `frontmatter` is the one parser of the flat `---` header those files use.
 
-Depends on (by map file): foundations (fsio, git, jsonx, pystr, stamp, strutil, bulletfmt, pathglob), config-and-setup (config, rotatree, rotastate, toolver). Also imports backlog-items (`section`, `backlog`) and cli-dispatch (`exitmap`, from `stale`). Used by cli-dispatch, config-and-setup (initproj, migrate) and doctor-and-reap (doctor).
+Depends on (by map file): foundations (fsio, git, jsonx, pystr, stamp, strutil, bulletfmt, pathglob), config-and-setup (config, repos, rotatree, toolver). Also imports backlog-items (`section`, `backlog`) and cli-dispatch (`exitmap`, from `stale`). Used by cli-dispatch, config-and-setup (initproj, migrate) and doctor-and-reap (doctor).
 
 ## Entry points
 - internal/knowledge/scope.go:30 — `Store`: locates the knowledge files of one project (root plus sub-repo map)
 - internal/knowledge/query.go:25 — `Store.Query`: topic read by scope with tier filtering
 - internal/knowledge/ops.go:73 — `Store.Add`: write a bullet (title, body, date, sha, paths); sibling verbs `Amend` :175, `RenameTopic` :301, `Replace` :441, `Remove` :550
 - internal/extknowledge/fresh.go:129 — `Clone.Freshen`: bounded fetch and fast-forward before a read
-- internal/extknowledge/read.go:191 — `Clone.QueryWith`: read external topics; write side is `Clone.Add` at write.go:74
+- internal/extknowledge/read.go:191 — `Clone.QueryWith`: read external topics; write side is `Clone.Add` at write.go:75
 - internal/topicmatch/topicmatch.go:29 — `Headings`; `ReadIndex` :72, `WriteIndex` :94, `Slugify` :14
 - internal/mapqa/mapqa.go:39 — `Query`: bodies of named `.rota/map` or `.rota/qa` files; `Stats` at :211
 - internal/stale/stale.go:73 — `FindReport`: stale entries (the knowledge kind reads the `knowledgeFile` the caller passes, so a sub-repo scope is reported) by kind (`Kinds` at :24: `map`, `knowledge`, `todo`) and the count of skipped undated todo items

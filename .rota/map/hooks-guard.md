@@ -1,8 +1,8 @@
 ---
 subsystem: hooks-guard
 summary: Claude Code hooks: statusline state dump, Stop/prompt context guard, SessionStart handoff, PreToolUse worker guard, settings merge, plugin hooks/ dir
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose
@@ -12,9 +12,9 @@ Depends on: config, fsio, jsonx, keepstate, knowledge, rotastate, rotatree, shle
 ## Entry points
 - internal/cli/hook.go:36 — `hookCommands`: `rota hook` verbs (stop, prompt, guard, session-start, install); :30 `statuslineCommands`; `hookGuard` at :405 (`hookGuardFor` :414, `hookGuardBase` :224 resolves the base branch lazily); `hookInstall` at internal/cli/hook_install.go:84
 - internal/cli/hook_identity.go:19 — `hookIdentify`: is the hook process the orchestrator, from the round lease
-- internal/hook/guard.go:50 — Guard: reason a worker may not run a Bash line, "" if allowed (git rules in guard_git.go, gh rules in guard_gh.go)
-- internal/hook/guard_decide.go:36 — DecideGuard: one PreToolUse payload (base branch and slot worktree are memoised getters, called only when a line needs them); `DecidePreTool` :100 is the one tool_name split (Edit/Write recall, else worker guard)
-- internal/hook/stop.go:34 — DecideStop; internal/hook/contextguard.go:38 DecideGuardPrompt (`DecideGuardStop` :73); internal/roundhook/roundhook.go `Prompt` :36 (the prompt hook's line or silence) and `StopBlock` :186, sharing one watch rule (`roundView.watchWanted` :122)
+- internal/hook/guard.go:62 — Guard: reason a worker may not run a Bash line, "" if allowed (git rules in guard_git.go, gh rules in guard_gh.go)
+- internal/hook/guard_decide.go:37 — DecideGuard: one PreToolUse payload (base branch and slot worktree are memoised getters, called only when a line needs them); `DecidePreTool` :123 is the one tool_name split (Edit/Write recall, else worker guard)
+- internal/hook/stop.go:34 — DecideStop; internal/hook/contextguard.go:38 DecideGuardPrompt (`DecideGuardStop` :73); internal/roundhook/roundhook.go `Prompt` :36 (the prompt hook's line or silence) and `StopBlock` :183, sharing one watch rule (`roundView.watchWanted` :122)
 - internal/hook/handoff.go:116 — ShouldInject: SessionStart handoff injection
 - internal/hook/settings.go:34 — LoadSettings (context-guard settings); internal/hook/scope.go:60 SettingsPath (user/project scopes), :118 ReadSettings; internal/hook/install.go:84 `Install`, :271 `Uninstall` (the settings merge and its removal)
 - internal/hook/state.go:30 — State: per-session statusline record

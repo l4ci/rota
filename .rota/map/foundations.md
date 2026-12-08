@@ -1,8 +1,8 @@
 ---
 subsystem: foundations
 summary: leaf primitives every other package builds on: atomic files, locks and line stores, git and process execution, JSON, timestamps, path globs, bullet lines, liveness and small string helpers
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose
@@ -12,7 +12,7 @@ The lowest layer of `internal/`. Each package is the one place for its job: writ
 Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fsio` and `jsonx`; `fsio` imports `jsonx` and `pystr`; `pystr` imports `stamp`; `strutil` imports `pystr`; `bulletfmt` imports `stamp`. `stamp`, `shlex`, `proc`, `jsonx`, `pathglob`, `semver`, `hostenv` and `remoteurl` import no rota package. Used by every other subsystem.
 
 ## Entry points
-- internal/fsio/atomic.go:19 — `WriteFileAtomic`; `WriteJSONAtomic` at writejson.go:14, `UpdateJSON` at writejson.go:49, `Locked` (sidecar advisory lock) at lock.go:40
+- internal/fsio/atomic.go:19 — `WriteFileAtomic`; `WriteJSONAtomic` at writejson.go:15, `UpdateJSON` at writejson.go:50, `Locked` (sidecar advisory lock) at lock.go:40
 - internal/fsio/userfile.go:27 — `WriteUserFile` (rewrites a per-user file; a symlink stays and its target is written, mode kept); `WriteProjectFile` at :40 and `CheckProjectFile` at :52 write a project file only when it resolves under the project root and outside its `.git`; every refusal wraps `ErrLinkRefused` (:19)
 - internal/fsio/lines.go:15 — `AppendLine` (frames the record with `frameLine`, so a torn last line is not fused to the new one); `ReadLines` at :124 (`Lenient`/`Strict` policy) and `RewriteLines` at :147; `ReadJSON[T]` in readjson.go:53
 - internal/git/git.go:51 — `Runner` (`In` at :59 binds ctx and dir into a `Bound`); `Exec` at :64 runs git, `Via` at :70 adapts a `proc.Runner`, `Repo` (git.go:38) wraps a directory
@@ -23,7 +23,7 @@ Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fs
 - internal/bulletfmt/bulletfmt.go:83 — `Title`: bold title of a `- **Title** — body` bullet; `Render` at :122; `ResolveTitle` at :166 (the one title-lookup rule: index, or `ErrNotFound`/`ErrMultiMatch`)
 - internal/bulletfmt/marker.go:16 — `CutMarker(line, markers)` with the marker sets `DashOnly`, `DashStar`, `AnyMarker`; `Count` at :26
 - internal/pidlive/pidlive.go:75 — `Alive`: signal 0 succeeds and the process is not a zombie (state read from `/proc/<pid>/stat` first, `ps` as fallback; `Real.Proc` redirects the /proc root for tests)
-- internal/shlex/shlex.go:20 — `Split`: Python `shlex.split` POSIX mode; `scanner.go` (`Scanner`: `Word`, `Substitution`, `Backtick`) and `heredoc.go` (`HeredocHeader`, `HeredocBody`) read shell words, `$(...)` and here-documents like bash, used by `internal/hook/guard_parse.go`
+- internal/shlex/shlex.go:24 — `Split`: Python `shlex.split` POSIX mode; `scanner.go` (`Scanner`: `Word`, `Substitution`, `Backtick`) and `heredoc.go` (`HeredocHeader`, `HeredocBody`) read shell words, `$(...)` and here-documents like bash, used by `internal/hook/guard_parse.go`
 
 ## Key files / dirs
 - `internal/fsio/` — `atomic.go` (`WriteFileAtomic`), `writejson.go` (`WriteJSONAtomic`, `UpdateJSON`, `ReadJSONStrictBlank`), `lock.go` (`Locked`, sidecar lock), `marker.go`, `lines.go`, `jsonl.go` (`AppendJSONL`, `ReadJSONL`, now read through `ReadLines` with `Lenient`; both frame a torn last line), `readjson.go`, `readtext.go` (`ReadText`, `ReadUserText`: failures but a missing file marked `Unreadable`), `userfile.go` (`WriteUserFile`, `WriteProjectFile`, `CheckProjectFile`, `ErrLinkRefused`; `resolvePath` walks one component at a time, never cleaning `..` first), `temp.go`, `directory.go` (incl. `GlobDir`: literal dir, base-name pattern), `symlink.go`, `home.go` (`ExpandHome`), `doc.go`, `fsiotest/`, `testdata/`
@@ -36,7 +36,7 @@ Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fs
 - `internal/semver/` — `semver.go` only: the lenient rule never rejects (`CompareLenient`), `Strict` accepts only a three-part core; `Compare`, `Before`; callers: update, release, config
 - `internal/hostenv/` — `hostenv.go` (`Prefixes`, `ConfigVars` and `IsolationVars`, `Drop`, `Scrub`: which env vars name a host session or point at the real harness config; `gen/` prints the prefix list to `test/lib/host-env-prefixes`); callers: worker, testiso
 - `internal/remoteurl/` — `remoteurl.go` (`Parse`: host, owner, name of a git remote URL); callers: tracker, cli, bugreport
-- `internal/stamp/`, `internal/shlex/` (`shlex.go`, `scanner.go`, `heredoc.go`), `internal/pystr/` (with `testdata/`), `internal/strutil/` (`SortedKeys`, `FirstLine`, `Clip`, `Cut`, `TailLines`, `ShortSHA`, `StripControls`, `Display`, `HumanBytes`, `SameSHA`)
+- `internal/stamp/`, `internal/shlex/` (`shlex.go`, `scanner.go`, `heredoc.go`), `internal/pystr/` (with `testdata/`), `internal/strutil/` (`SortedKeys`, `FirstLine`, `Clip`, `Cut`, `TailLines`, `ShortSHA`, `StripControls`, `Display`, `HumanBytes`, `SameSHA`, `FirstNonEmpty`, `OrDefault`, `HasControl`; `escapes.go`: terminal escape helpers `LinkEnd`, `CSIEnd`, `Strip`, `Sanitize`)
 
 ## Stack
 Go 1.22, standard library only (`os/exec`, `syscall`, `encoding/json`).

@@ -1,18 +1,18 @@
 ---
 subsystem: review-verdicts
 summary: typed verdict store and routing, review-depth and change-tier policy, proof rows, acceptance-criteria grammar, test and flake ledgers, the test-audit report, failing-test-name parsing, golden records, Go test-path rules
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose
 The evidence side of shipping. `verdict` records review, qa, ship and debug verdicts through a verb (no report-last-line parsing) and routes verdict to next step; `change` puts a branch's diff in a tier and `reviewpolicy` resolves the review depth and lens hits from `config.ReviewPolicy` and the text around the diff, so the gate and review do only the work a change needs; `proof` keeps verification rows on items; `acceptance` parses `## Acceptance` criteria (AC-n ids), marks and coverage; `testledger` is the sanctioned exclusion list of known-red tests; `flakeledger` logs retry recoveries; `suiteaudit` backs `rota test-audit` (recorded test costs, checkpoint, test placement inventory); `gotestout` reads failing test names out of `go test` output; `golden` pins Go output to approved records; `gopath` says which Go paths are test files.
-Depends on: backlog-items (backlog, artifact, section, only `followup` imports backlog), tracker-issues (marker, tracker, itembody), gate-landing (gate, via suiteaudit), round-orchestration (ledger, via suiteaudit), plus acceptance, config, exitcode, fsio, git, gopath, gotestout, jsonx, pathglob, pystr, rotatree, shlex, stamp, strutil. Used by gate-landing (ship, gate) and cli, worker (changetier, reviewdepth, gate), round.
+Depends on: backlog-items (`followup` imports backlog; `proof` imports artifact and section), tracker-issues (`verdict` imports marker and tracker; `reviewpolicy` imports itembody), gate-landing (gate, via suiteaudit), round-orchestration (ledger, via suiteaudit), plus acceptance, config, exitcode, fsio, git, gopath, gotestout, jsonx, pathglob, pystr, rotatree, shlex, stamp, strutil. Used by gate-landing (ship reads proof; landing imports flakeledger and testledger) and cli, worker (changetier, reviewdepth, gate), round.
 
 ## Entry points
 - internal/verdict/verdict.go:249 — `ParseBody`, parses a recorded verdict body
 - internal/verdict/verdict.go:589 — `AddBranch` (`appendCapped` keeps the newest record per kind/harness past the 20-record cap); `AddItem` at :600 (item verdicts, failed-fix counts)
-- internal/verdict/route.go:74 — `Route`, verdict to next step; `ProducerNext` :38, `DebugNext` :47
+- internal/verdict/route.go:77 — `Route`, verdict to next step; `ProducerNext` :39, `DebugNext` :50
 - internal/verdict/missing.go:96 — `CoverageAt`: what a head's recorded reviews leave missing for a `Need`; `missingReviews` :30 is the one owner of the missing-review-verdicts rule by review depth, `CoveredDepth` :42
 - internal/change/classify.go:88 — `Classify`, a diff to a `Tier`; `Policy` at :51
 - internal/reviewpolicy/reviewpolicy.go:73 — `Decide`, review depth; `MatchLenses` at :219
@@ -54,6 +54,6 @@ Go 1.22, stdlib only. Verdict store is a jsonx file (`rotatree.Verdicts`), gitig
 - SECTION_LIST=test/sections/78_verdicts.sh bash test/runner.sh (also 52_proof, 119_proof_record, 122_acceptance_ids, 124_test_ledger, 86_merge_approval)
 
 ## Concerns
-- verdict is ~2.0k non-test lines across 11 files; verdict.go still holds kinds, parsing, store and persistence together.
+- verdict is ~2.1k non-test lines across 11 files (verdict.go about 1000); verdict.go still holds kinds, parsing, store and persistence together.
 - golden is imported by about a dozen packages' tests, so a change to its record format touches all their testdata.
 - Review depth is decided in two places: `reviewpolicy.Decide` (config-driven) and `verdict.missingReviews` (what depth demands).

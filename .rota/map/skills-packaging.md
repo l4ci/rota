@@ -1,15 +1,15 @@
 ---
 subsystem: skills-packaging
 summary: the rota-* skill sources, their embedding in the binary, install into Claude Code and Codex, the plugin manifests, install.sh, the docs generators and the agent prompt-override store
-touched: 2026-12-05
-last_mapped_commit: 3bac6b93f2042bf9ba1d1facf3bd7eb223a88c25
+touched: 2026-12-08
+last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
 ---
 
 ## Purpose
 
 Holds the skills (markdown the agent reads), packs them into the binary with `go:embed`, installs them as self-contained directories for Claude Code and Codex, ships the plugin manifests and the binary installer, and generates the skill lists in the docs from `docs/skills/*.md`. `internal/prompts` also lives here: a versioned store of per-section overrides for the reporting sections of generated agents (`rota prompts` verbs); the generated agents themselves are in workers.
 
-Depends on (by map file): foundations (fsio), cli-dispatch (verbs in `internal/cli/skills.go`, `prompts.go`), backlog-items (`blockedby`, imported by `internal/skills`), config-and-setup (rotatree, used by prompts), test-infra (`test/validate-skills.py`, `test/doclint.sh` check the sources). Used by doctor-and-reap (installed-skills check), workers (`internal/agents` reads `prompts`) and config-and-setup (`hvmigrate`).
+Depends on (by map file): foundations (fsio), cli-dispatch (verbs in `internal/cli/skills.go`, `prompts.go`), backlog-items (`blockedby`), knowledge-and-map (`frontmatter`; both imported by `internal/skills`), config-and-setup (rotatree, used by prompts), test-infra (`test/validate-skills.py`, `test/doclint.sh` check the sources). Used by doctor-and-reap (installed-skills check, `reap`), workers (`internal/agents` reads `prompts`; `worker` imports `skills`), round-orchestration (`round` imports `skills`) and config-and-setup (`hvmigrate`).
 
 ## Entry points
 - embed.go:14 — `FS`: the embedded skills, Codex `agents/*.yaml` and shared references
