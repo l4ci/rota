@@ -54,6 +54,8 @@ The skills are rota's entry point, so the interactive terminal UI is removed. Ev
 - Exit 5: a stored `review.fileDeferred` that is not valid, and a non-boolean `issues.autoCreateLabel`.
 - Exit 4 before anything runs: a non-string entry in `test.refs`.
 - Completing an already archived file-mode item is a no-op (exit 0, was 3).
+- `config show --json` reports `orchestrator.escalateIssue` as type `issue` (was `int`), since the key also takes tracker keys such as `PROJ-123`.
+- Worker slots in `.rota/workers.json` carry a new `relaySeq` field, so relay numbers count across a slot and its queued PRs within one session.
 
 ## Stats
 106 commits, 335 files changed, +6118 −12906 lines
