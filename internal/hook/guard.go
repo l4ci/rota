@@ -163,7 +163,6 @@ var wrappers = map[string]struct {
 	"setsid":  {nil, 0, ""},
 	"stdbuf":  {map[string]bool{"-i": true, "-o": true, "-e": true}, 0, ""},
 	"timeout": {map[string]bool{"-s": true, "-k": true}, 1, ""},
-	"xargs":   {map[string]bool{"-n": true, "-I": true, "-P": true, "-d": true, "-L": true, "-E": true, "-s": true, "-a": true}, 0, ""},
 }
 
 // scope is what a prefix of one command changes for the command it wraps:
@@ -175,6 +174,7 @@ type scope struct {
 	gitDir, workTree string
 	configEnv        string // first GIT_CONFIG* variable set, "" for none
 	configMap        string // first GIT_CONFIG* variable that may map a push source, "" for none
+	stdinArgs        bool   // xargs adds arguments the guard cannot read
 }
 
 // assign records an inline NAME=value that redirects git.
@@ -300,13 +300,18 @@ var multiCall = map[string]bool{"busybox": true, "toybox": true}
 // command judges one simple command; lost is parallel to words (see parsed).
 func (g *guard) command(words []string, lost []bool, depth int, sc scope) error {
 	sc = g.exp.seed(sc)
-	for len(words) > 0 && (envAssign.MatchString(words[0]) || shellKeywords[words[0]]) {
+	// xargs executes argv directly: even a keyword or assignment-shaped
+	// replacement can become the program name, so it must reach the loss check.
+	for len(words) > 0 && !sc.stdinArgs && (envAssign.MatchString(words[0]) || shellKeywords[words[0]]) {
 		if envAssign.MatchString(words[0]) {
 			sc.assign(words[0])
 		}
 		words, lost = words[1:], lost[1:]
 	}
 	if len(words) == 0 {
+		if sc.stdinArgs {
+			return g.expandedProgram(nil, sc)
+		}
 		return nil
 	}
 	if lost[0] || strings.ContainsAny(words[0], "$`") {
@@ -316,7 +321,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 	}
 	prog := filepath.Base(words[0])
 	rest, restLost := words[1:], lost[1:]
-	if multiCall[prog] && len(rest) > 0 {
+	if multiCall[prog] && (len(rest) > 0 || sc.stdinArgs) {
 		// The applet is the real command: shell, wrapper (env, xargs), git, or
 		// another multi-call binary.
 		return g.command(rest, restLost, depth+1, sc)
@@ -355,7 +360,9 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		}
 		return nil
 	case prog == "git":
-		return g.git(rest, sc)
+		return g.git(rest, restLost, sc)
+	case prog == "xargs":
+		return g.xargs(rest, restLost, depth, sc)
 	case prog == "gh":
 		return g.forge(ghCLI, rest)
 	case prog == "glab":
@@ -369,7 +376,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 				return guardErr("an env -S script with quoting or expansion")
 			}
 			// The options before -S (-C, assignments) set the scope it runs in.
-			g.skipWrapped(rest[:o], wrappers["env"].withArg, 0, "-C", &sc)
+			g.skipWrapped(rest[:o], restLost[:o], wrappers["env"].withArg, 0, "-C", &sc)
 			fields := strings.Fields(v)
 			fieldsLost := make([]bool, len(fields))
 			for j := range fieldsLost {
@@ -381,7 +388,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		}
 	}
 	if w, ok := wrappers[prog]; ok {
-		wrapped := g.skipWrapped(rest, w.withArg, w.pos, w.chdir, &sc) // a suffix of rest
+		wrapped := g.skipWrapped(rest, restLost, w.withArg, w.pos, w.chdir, &sc) // a suffix of rest
 		return g.command(wrapped, restLost[len(restLost)-len(wrapped):], depth+1, sc)
 	}
 	return g.opaque(words, lost, depth, sc)
@@ -394,16 +401,20 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 // stays allowed. The command is then judged as usual: an approximate lost flag
 // (rg --pre, env -S) can mark a literal program.
 func (g *guard) expandedProgram(args []string, sc scope) error {
+	if sc.stdinArgs {
+		g.deny("guard cannot read the program name or the arguments supplied by xargs; run the command plainly")
+		return nil
+	}
 	saved := g.reason
 	g.reason = ""
-	err := g.git(args, sc)
+	err := g.git(args, nil, sc)
 	denied := g.reason != "" || err != nil
 	if !denied {
 		// The expansion may also yield the subcommand (`$(echo git push) -f`).
 		// Only push is assumed: it reaches shared branches, and assuming branch
 		// or clean would deny `$X -d foo` and `$X -f bar`.
 		g.reason = ""
-		err = g.git(append([]string{"push"}, pushProbeArgs(args)...), sc)
+		err = g.git(append([]string{"push"}, pushProbeArgs(args)...), nil, sc)
 		denied = g.reason != "" || err != nil
 	}
 	g.reason = saved
@@ -635,10 +646,14 @@ func (g *guard) nestedScript(s string, lost bool, depth int) error {
 // skipWrapped drops a wrapper's own options (and assignments, for env) so the
 // wrapped command is left.
 // A chdir option and NAME=value assignments are recorded in sc.
-func (g *guard) skipWrapped(args []string, withArg map[string]bool, pos int, chdir string, sc *scope) []string {
+func (g *guard) skipWrapped(args []string, lost []bool, withArg map[string]bool, pos int, chdir string, sc *scope) []string {
 	i := 0
 	for i < len(args) {
 		a := args[i]
+		if sc.stdinArgs && lost[i] {
+			// A replaced option or assignment may actually be the program.
+			return args[i:]
+		}
 		switch {
 		case a == "--":
 			i++
