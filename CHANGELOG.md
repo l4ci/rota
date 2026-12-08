@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.39.5 — 2026-12-08
+
+The terminal UI is gone, the worker guard catches git calls with a hidden program or hidden arguments, and the config verbs now agree with the readers.
 
 ### Breaking: the terminal UI is gone
 
@@ -9,9 +11,54 @@ The skills are rota's entry point, so the interactive terminal UI is removed. Ev
 - Bare `rota` no longer opens a command palette. It exits 2 "missing command" in every environment, and it no longer meets the stale-config gate (was exit 4).
 - `--ui` is gone from every verb: it is now an unknown flag (exit 2).
 - `rota config edit` is gone: it is now an unknown command (exit 2; it was exit 4 off a terminal). Use `rota config set`, and the new `rota config unset` to remove a key.
-- Live quota burn and per-slot PR titles no longer show anywhere; `rota round summary` keeps the completed-round quota share.
+- The round status screen and its browser opener are gone. Plain `rota round status` keeps its text and JSON output and now includes the support queue with waiting, active and unknown claim states. Live quota burn and per-slot PR titles leave with the screen; `rota round summary` keeps the completed-round quota share.
 
-- Remove the round status terminal screen and browser opener. Plain `rota round status` keeps its text and JSON output and now includes the support queue with waiting, active and unknown claim states. Live quota burn and per-slot PR titles leave with the screen; `rota round summary` retains its completed-round quota-share column.
+### Config
+
+- `rota config unset` removes a key in any scope and leaves the files untouched when there is nothing to remove.
+- `config set` agrees with the readers on three keys, and `config check` reports more of the values `config set` would refuse. Layer validation and choice ownership are fixed.
+- `round.role` in the global config is now ignored on read and dropped on save. Move it per project with `rota config set --local round.role <role>`.
+- `rota init` reports every config change it makes. In consumer projects the managed AGENTS.md block no longer names rota's source paths: skill text comes from the installed binary, and skill problems go upstream through `/rota-bugreport`.
+
+### Worker guard
+
+- A git call whose program name comes from an expansion (`$(echo git) push`, `x=git; $x push`) is judged as `git push`.
+- Denied when they hide what git runs: an expanded subcommand with no visible arguments, xargs input that supplies the program or its arguments, `sh -c` / `bash -c` scripts that run git on positional parameters, `parallel`, `find -exec` / `-execdir` / `-ok` / `-okdir`, `-c alias.*` and config includes.
+- Ambiguous ANSI-C quotes, and escaped ANSI-C words after an earlier parse error, are refused; locale quotes are read as quotes.
+- Two ordinary lines are now refused too: `git push "$REMOTE" <branch>` and `bash -c 'cd "$1" && git status' _ dir`.
+
+### Rounds and workers
+
+- A tmux socket connection failure reads as unverifiable, and the unverifiable reason stays beside standing worker events.
+- Bounce heads are deduplicated by one rule across stores, and `round bounce` resolves the bounced PR once.
+- Wind-down stops the item clock when it parks an unstarted item.
+- Transfer and rebuilt briefs use the same fields as `assign`; `round transfer` validates worker flags before it reads round state.
+- OpenCode workers on hosts that cannot run them are refused before the session is torn down.
+- A Claude quota window reads as stale after its reset time. Gate and done build the citable relay set in one place, and relay numbers survive a confirmed-unsent Core retry.
+
+### Tracker and backlog
+
+- GitHub PR body, base and assignee writes go through REST, and the PR body read-back normalizes line endings.
+- Item-body section headings match the same way for readers and writers.
+- Proof notes lock by the resolved item, not the typed spelling. `plan check` numbers only trusted decision comments and names decisions dropped by a failed access lookup.
+- Refactor age and reset work on the issue backend, and refactor pressure counts by one rule on close and reopen.
+- The CLI verbs that spelled `origin` read `git.remote`. Knowledge bad-text refusals and external clone refusals carry exit-4 data.
+- The frozen gate-policy migration tables are deleted.
+
+### Output and exit-code changes
+
+- On the issue backend, `refactor age --json` reports `{closed}` in place of `{features, bugs}`, and exits 5 when the tracker count is unavailable.
+- `ship pr-merge` failure ids drop their type prefix; umbrella failures carry the repository name.
+- A batch `item create` that fails after creating an item lists it in `data.items` with `changed: true`.
+- Exit 2 (was 1): an unknown `milestone add --kind`, and `skills install/update --stub --full`. More invalid enum values in `config set` exit 2.
+- Exit 5: a stored `review.fileDeferred` that is not valid, and a non-boolean `issues.autoCreateLabel`.
+- Exit 4 before anything runs: a non-string entry in `test.refs`.
+- Completing an already archived file-mode item is a no-op (exit 0, was 3).
+
+## Stats
+106 commits, 335 files changed, +6118 −12906 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.39.4...v0.39.5
 
 ## v0.39.4 — 2026-12-07
 
