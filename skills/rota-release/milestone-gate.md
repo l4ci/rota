@@ -2,7 +2,7 @@
 
 ## Step 3 — Milestone Gate (issue mode)
 
-**Issue mode** (`issues.source` is `github` or `gitlab`; `references/issue-mode.md`): pick the milestone. `--milestone MNN` wins; else the single one from `rota milestone active`. Several active: ask the user. Then `rota release milestone-check <MNN> --json`.
+**Tracker milestone support** (any tracker backend accepted by `rota release milestone-check`; `references/issue-mode.md`): pick the milestone. The file backend skips Steps 3 and 12. `--milestone MNN` wins; else the single one from `rota milestone active`. Several active: ask the user. Then `rota release milestone-check <MNN> --json`.
 
 Exit 1 means blocked: show each `data.blocked` entry (open issues labelled `in-progress`, `needs-review` or `changes-requested`) and stop. `data.stillOpen` entries do not block; show them and continue. The last text line, `check:` (`data.check`), reads `clean`, fault and uncovered counts, or `unavailable`; show it, the verb never blocks on it. When `data.check.ok` is false (not when `data.check` is null), show the uncovered criteria (the `data.check.uncoveredIds`, with their text from `rota milestone show <MNN>`) and the faults (`rota milestone check <MNN>`), and ask the user before you continue. Other exits (2, 3, 4, 5, 6): stop and report the verb's message.
 
