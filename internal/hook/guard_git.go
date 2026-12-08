@@ -21,12 +21,26 @@ type gitCall struct {
 	// mapConfig is the first per-call config pair that may map a push source
 	// to another destination ("" when there is none).
 	mapConfig string
+	// alias is the first per-call config pair or GIT_CONFIG* variable that
+	// defines an alias; opaqueConfig the first whose key the guard cannot
+	// read. An alias renames the subcommand (#5133).
+	alias, opaqueConfig string
 }
 
 var guardedGitSubcommands = []string{"push", "reset", "branch", "clean", "add"}
 
 func (g *guard) git(args []string, lost []bool, sc scope) error {
-	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree, pushConfig: sc.configEnv, mapConfig: sc.configMap}
+	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree, pushConfig: sc.configEnv, mapConfig: sc.configMap,
+		alias: sc.configAlias, opaqueConfig: sc.configOpaque}
+	hiddenAt := func(j int) bool { return hidden(args[j], len(lost) > j && lost[j]) }
+	hiddenFrom := func(j int) bool {
+		for ; j < len(args); j++ {
+			if hiddenAt(j) {
+				return true
+			}
+		}
+		return false
+	}
 	if sc.chdir {
 		c.dir = sc.dir
 	}
@@ -44,14 +58,14 @@ loop:
 			i += 2
 		case a == "-c" || a == "--config-env":
 			if i+1 < len(args) {
-				c.configPair(args[i+1])
+				c.configPair(a+" ", args[i+1], hiddenAt(i+1))
 			}
 			i += 2
 		case strings.HasPrefix(a, "--config-env="):
-			c.configPair(strings.TrimPrefix(a, "--config-env="))
+			c.configPair("--config-env=", strings.TrimPrefix(a, "--config-env="), hiddenAt(i))
 			i++
 		case strings.HasPrefix(a, "-c"):
-			c.configPair(a[2:])
+			c.configPair("-c", a[2:], hiddenAt(i))
 			i++
 		case a == "--super-prefix" || a == "--namespace":
 			i += 2
@@ -68,34 +82,99 @@ loop:
 		case strings.HasPrefix(a, "-"):
 			i++
 		default:
-			if (len(lost) > i && lost[i]) || strings.ContainsAny(a, "$`") {
-				if sc.stdinArgs {
-					g.xargsGitDeny()
+			if hiddenAt(i) {
+				if g.aliased(c, "") {
 					return nil
 				}
-				return g.expandedGitSubcommand(c, args[i+1:])
+				if sc.supplier != "" {
+					g.suppliedGitDeny(sc.supplier)
+					return nil
+				}
+				// An unquoted expansion can carry the arguments as well as the
+				// subcommand. With none visible, or another one hidden, the
+				// remaining words say nothing about the call (#5133).
+				if !sc.probe && (i+1 == len(args) || hiddenFrom(i+1)) {
+					g.deny("guard cannot read the git subcommand and its arguments, built by expansions; run the command plainly")
+					return nil
+				}
+				return g.expandedGitSubcommand(c, args[i+1:], lost[min(i+1, len(lost)):], sc)
 			}
 			break loop
 		}
 	}
 	if i >= len(args) {
-		if sc.stdinArgs {
-			g.xargsGitDeny()
+		if sc.supplier != "" {
+			g.suppliedGitDeny(sc.supplier)
 		}
 		return nil
 	}
 	c.sub, c.args = args[i], args[i+1:]
-	if sc.stdinArgs && slices.Contains(guardedGitSubcommands, c.sub) {
-		g.xargsGitDeny()
+	if g.aliased(c, c.sub) {
 		return nil
 	}
-	return g.gitCall(c)
+	if sc.supplier != "" && slices.Contains(guardedGitSubcommands, c.sub) {
+		g.suppliedGitDeny(sc.supplier)
+		return nil
+	}
+	if err := g.gitCall(c); err != nil || g.reason != "" {
+		return err
+	}
+	// A hidden word can be any option, --force or --mirror among them (#5133).
+	if c.sub == "push" && !sc.probe && hiddenFrom(i+1) {
+		g.deny("guard cannot read a git push argument built by an expansion; run the command plainly")
+	}
+	return nil
 }
+
+// aliased denies a call whose subcommand an alias may rename: a config pair
+// or variable that defines alias.*, or one whose key the guard cannot read
+// when sub is not a git builtin, which git never lets an alias replace. An
+// unknown sub ("") is not a builtin.
+func (g *guard) aliased(c gitCall, sub string) bool {
+	switch {
+	case c.alias != "":
+		g.deny("git %s defines an alias, which can rename the subcommand; run the command plainly", c.alias)
+	case c.opaqueConfig != "" && !gitBuiltins[sub]:
+		g.deny("guard cannot read the config key in %s, which could define an alias; run the command plainly", c.opaqueConfig)
+	default:
+		return false
+	}
+	return true
+}
+
+// isAliasKey reports a config key in the alias section (section names are
+// case-insensitive).
+func isAliasKey(key string) bool {
+	return strings.HasPrefix(strings.ToLower(key), "alias.")
+}
+
+// gitBuiltins are the commands of `git --list-cmds=builtins`: git runs them
+// before it looks for an alias of the same name.
+var gitBuiltins = func() map[string]bool {
+	m := map[string]bool{}
+	for _, c := range strings.Fields(`add am annotate apply archive bisect blame branch bugreport bundle
+		cat-file check-attr check-ignore check-mailmap check-ref-format checkout checkout-index cherry
+		cherry-pick clean clone column commit commit-graph commit-tree config count-objects credential
+		describe diagnose diff diff-files diff-index diff-tree difftool fast-export fast-import fetch
+		fetch-pack fmt-merge-msg for-each-ref for-each-repo format-patch fsck gc grep hash-object help
+		hook index-pack init interpret-trailers log ls-files ls-remote ls-tree mailinfo mailsplit
+		maintenance merge merge-base merge-file merge-tree mktag mktree multi-pack-index mv name-rev
+		notes pack-objects pack-refs patch-id prune pull push range-diff read-tree rebase reflog remote
+		repack replace rerere reset restore rev-list rev-parse revert rm shortlog show show-branch
+		show-ref sparse-checkout stash status stripspace switch symbolic-ref tag update-index update-ref
+		var verify-commit verify-pack verify-tag version whatchanged worktree write-tree`) {
+		m[c] = true
+	}
+	return m
+}()
 
 // expandedGitSubcommand judges the remaining words under each guarded operation
 // without expanding or executing the unknown word. Keep the global options and
-// directory already read: reset and push depend on that scope.
-func (g *guard) expandedGitSubcommand(c gitCall, args []string) error {
+// directory already read: reset and push depend on that scope. The unknown
+// word may instead be global options (`-C dir`, `--git-dir`, `-c alias.p=push`),
+// so the remaining words are also read as a git call of their own, in a
+// directory and with a config key the guard cannot read (#5133).
+func (g *guard) expandedGitSubcommand(c gitCall, args []string, lost []bool, sc scope) error {
 	saved := g.reason
 	denied := false
 	c.args = args
@@ -106,6 +185,18 @@ func (g *guard) expandedGitSubcommand(c gitCall, args []string) error {
 			denied = true
 			break
 		}
+	}
+	if !denied && !sc.probe {
+		g.reason = ""
+		o := sc
+		o.chdir, o.dir = true, ""
+		o.gitDir, o.workTree = c.gitDir, c.workTree
+		o.configEnv, o.configMap = c.pushConfig, c.mapConfig
+		if o.configOpaque == "" {
+			o.configOpaque = "an expanded word"
+		}
+		err := g.git(args, lost, o)
+		denied = g.reason != "" || err != nil
 	}
 	g.reason = saved
 	if denied {
@@ -139,9 +230,17 @@ func (c *gitCall) chdir(d string) {
 }
 
 // configPair records a `-c key=val` or `--config-env key=VAR` pair that may
-// redirect a bare push, or whose key the guard cannot read (#4826).
-func (c *gitCall) configPair(pair string) {
+// redirect a bare push, or whose key the guard cannot read (#4826), and one
+// that defines an alias (#5133). opt is how the option was spelled, for the
+// refusal; a hidden pair may hold its substitution in the key.
+func (c *gitCall) configPair(opt, pair string, unreadable bool) {
 	key, _, _ := strings.Cut(pair, "=")
+	switch {
+	case isAliasKey(key) && c.alias == "":
+		c.alias = opt + key
+	case (unreadable || key == "") && c.opaqueConfig == "":
+		c.opaqueConfig = opt + pair
+	}
 	if c.pushConfig == "" && redirectsPush(key) {
 		c.pushConfig = pair
 	}

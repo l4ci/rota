@@ -8,8 +8,8 @@ import (
 // hidden reports whether a word's text is unknown until the shell runs.
 func hidden(w string, lost bool) bool { return lost || strings.ContainsAny(w, "$`") }
 
-func (g *guard) xargsGitDeny() {
-	g.deny("guard cannot read the git arguments supplied by xargs; run the command plainly")
+func (g *guard) suppliedGitDeny(supplier string) {
+	g.deny("guard cannot read the git arguments supplied by %s; run the command plainly", supplier)
 }
 
 // xargs reads arguments from stdin (or -a), including options and subcommands.
@@ -103,7 +103,7 @@ func (g *guard) xargs(args []string, lost []bool, depth int, sc scope) error {
 	}
 	words, wordLost := args[i:], slices.Clone(lost[i:])
 	if len(words) == 0 {
-		if sc.stdinArgs {
+		if sc.supplier != "" {
 			// An outer xargs can supply this xargs' program, instead of its
 			// default echo. It is not a known data-only command in that case.
 			return g.expandedProgram(nil, sc)
@@ -115,6 +115,6 @@ func (g *guard) xargs(args []string, lost []bool, depth int, sc scope) error {
 			wordLost[j] = wordLost[j] || strings.Contains(word, replace)
 		}
 	}
-	sc.stdinArgs = true
+	sc.supplier = "xargs"
 	return g.command(words, wordLost, depth+1, sc)
 }
