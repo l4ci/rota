@@ -133,6 +133,42 @@ func TestWriteCustomBlockRewritesPreRenameSkillsBlock(t *testing.T) {
 	}
 }
 
+func TestWriteSkillsBlockUsesInstalledBinaryGuidance(t *testing.T) {
+	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, name)
+			manual := "# Project instructions\n\nEdit canonical sources (`skills/`, `cmd/`, `internal/`, `docs/`, `test/`) for skill changes.\n\n"
+			old := manual + "<!-- rota-skills-start -->\n## rota\n\nEdit canonical sources (`skills/`, `cmd/`, `internal/`, `docs/`, `test/`) for skill changes.\n<!-- rota-skills-end -->\n"
+			if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			status, err := (Store{Root: dir}).WriteCustomBlock("skills", SkillsBlockBody())
+			if err != nil || status != "updated" {
+				t.Fatalf("status %q, err %v", status, err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := string(raw)
+			if !strings.HasPrefix(got, manual) {
+				t.Fatal("refresh changed handwritten canonical-source instructions")
+			}
+			block := strings.TrimPrefix(got, manual)
+			want := "Skill text comes from the installed `rota` binary. Report problems with a skill upstream through `/rota-bugreport`."
+			if !strings.Contains(block, want) {
+				t.Errorf("managed block missing installed-binary guidance %q", want)
+			}
+			for _, forbidden := range []string{"Edit canonical sources", "`skills/`", "`cmd/`", "`internal/`", "`docs/`", "`test/`"} {
+				if strings.Contains(block, forbidden) {
+					t.Errorf("managed block still contains %q", forbidden)
+				}
+			}
+		})
+	}
+}
+
 // An amendment must land inside the bullet body, before the final stamp, so
 // tier-aware Query still recognizes the line.
 func TestAmendKeepsStampFinalForQuery(t *testing.T) {
