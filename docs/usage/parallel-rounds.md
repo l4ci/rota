@@ -731,6 +731,8 @@ visible arguments alone are safe. Replacement text from `-I` also counts as hidd
 input. A program name built from hidden input or an expansion under `xargs` is
 refused, as are xargs options the guard cannot read. Literal read-only calls such as
 `xargs git status --short` and `xargs -I{} git diff -- {}` pass.
+Count, delimiter and file values may be separate expanded words (`-P $(nproc)`),
+and long options may use `--max-procs=$(nproc)`. Replacement strings must be literal.
 
 ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
 not decoded: the guard refuses the line even without a literal program name, because the escapes

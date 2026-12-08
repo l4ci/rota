@@ -1102,6 +1102,10 @@ func TestGuardXargsHiddenGitArguments(t *testing.T) {
 		`xargs --arg-file args.txt git push`,
 		`xargs --max-args 1 git push`,
 		`xargs -I {} git {}`,
+		`xargs --$(echo replace=CMD) git CMD`,
+		`xargs -I$(echo CMD) git CMD`,
+		`xargs -i$(echo CMD) git CMD`,
+		`xargs -P$(echo 1) git push`,
 		`xargs --replace=CMD git CMD`,
 		`xargs -ri{} git {}`,
 		`xargs -I{} {} push`,
@@ -1117,6 +1121,11 @@ func TestGuardXargsHiddenGitArguments(t *testing.T) {
 	}
 	for _, line := range []string{
 		`echo files | xargs echo`,
+		`xargs -P $(nproc) gofmt -l`,
+		`xargs --max-procs=$(nproc) rm`,
+		`xargs -n $N rm`,
+		`xargs -d "$D" grep x`,
+		`find . -print0 | xargs -0 -P "$JOBS" gzip`,
 		`xargs`,
 		`xargs -0 -n 1 git status --short`,
 		`xargs --max-args 1 git log --oneline`,

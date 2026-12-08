@@ -5,6 +5,9 @@ import (
 	"strings"
 )
 
+// hidden reports whether a word's text is unknown until the shell runs.
+func hidden(w string, lost bool) bool { return lost || strings.ContainsAny(w, "$`") }
+
 func (g *guard) xargsGitDeny() {
 	g.deny("guard cannot read the git arguments supplied by xargs; run the command plainly")
 }
@@ -20,14 +23,17 @@ func (g *guard) xargs(args []string, lost []bool, depth int, sc scope) error {
 	}
 	for i < len(args) {
 		a := args[i]
-		if lost[i] || strings.ContainsAny(a, "$`") {
+		if !strings.HasPrefix(a, "-") || a == "-" {
+			break
+		}
+		// A dropped substitution can hide an option name or consume the
+		// following program as a value. A visible long-option '=' keeps
+		// its attached value separate from the following words.
+		if lost[i] && (!strings.HasPrefix(a, "--") || !strings.Contains(a, "=")) {
 			return unreadable()
 		}
 		if a == "--" {
 			i++
-			break
-		}
-		if !strings.HasPrefix(a, "-") || a == "-" {
 			break
 		}
 		i++
@@ -39,11 +45,14 @@ func (g *guard) xargs(args []string, lost []bool, depth int, sc scope) error {
 			case "--replace": // optional value must be attached
 				replace = "{}"
 				if hasValue {
+					if hidden(value, lost[i-1]) {
+						return unreadable()
+					}
 					replace = value
 				}
 			case "--arg-file", "--delimiter", "--max-args", "--max-procs", "--max-chars", "--process-slot-var":
 				if !hasValue {
-					if i >= len(args) || lost[i] || strings.ContainsAny(args[i], "$`") {
+					if i >= len(args) {
 						return unreadable()
 					}
 					i++
@@ -65,19 +74,25 @@ func (g *guard) xargs(args []string, lost []bool, depth int, sc scope) error {
 				if opt == 'i' {
 					replace = "{}"
 					if j+1 < len(a) {
+						if hidden(a[j+1:], lost[i-1]) {
+							return unreadable()
+						}
 						replace = a[j+1:]
 					}
 				}
 			case 'I', 'n', 'P', 'd', 'L', 'E', 's', 'a':
-				value := a[j+1:]
+				value, valueLost := a[j+1:], lost[i-1]
 				if value == "" {
-					if i >= len(args) || lost[i] || strings.ContainsAny(args[i], "$`") {
+					if i >= len(args) {
 						return unreadable()
 					}
-					value = args[i]
+					value, valueLost = args[i], lost[i]
 					i++
 				}
 				if opt == 'I' {
+					if hidden(value, valueLost) {
+						return unreadable()
+					}
 					replace = value
 				}
 			default:
