@@ -1045,3 +1045,93 @@ func TestGuardDeniesExpansionAsProgram(t *testing.T) {
 		})
 	}
 }
+
+// A literal git still hides its operation when the subcommand is expanded.
+func TestGuardExpandedGitSubcommand(t *testing.T) {
+	for _, line := range []string{
+		`git $(echo push) --force origin topic`,
+		"git `echo push` --force origin topic",
+		`git ${SUBCOMMAND} --force origin topic`,
+		`git p$(echo ush) --force origin topic`,
+		`git -C /elsewhere $(echo reset) --hard`,
+		`env -C /elsewhere git "$SUBCOMMAND" --hard`,
+		`git $(echo branch) -D topic`,
+		`git $(echo clean) -f`,
+		`git $(echo add) -A`,
+		`git -c color.ui=never $(echo push) origin main`,
+	} {
+		t.Run(line, func(t *testing.T) {
+			got := Guard(line, guardEnv())
+			if !strings.Contains(got, "subcommand") || !strings.Contains(got, "run the command plainly") {
+				t.Errorf("Guard(%q) = %q, want refusal naming the subcommand and recovery", line, got)
+			}
+		})
+	}
+	for _, line := range []string{
+		`git $(echo status) --short`,
+		`git $SUBCOMMAND --help`,
+		`git $(echo reset) --hard`, // an own-worktree hard reset is permitted
+		`git -c color.ui=$(echo never) status`,
+		`git status $(echo --short)`,
+	} {
+		t.Run("keep "+line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); got != "" {
+				t.Errorf("Guard(%q) = %q, want allow", line, got)
+			}
+		})
+	}
+}
+
+func TestGuardXargsHiddenGitArguments(t *testing.T) {
+	for _, line := range []string{
+		`echo push --force origin topic | xargs git`,
+		`echo topic | xargs git push --force origin`,
+		`xargs git push origin`,
+		`xargs git reset`,
+		`xargs git branch`,
+		`xargs git clean`,
+		`xargs git add`,
+		`xargs git -C /elsewhere`,
+		`xargs git -C /elsewhere reset`,
+		`xargs git $SUBCOMMAND`,
+		`xargs $PROGRAM`,
+		`xargs $(echo git)`,
+		`xargs $PROGRAM -f origin`,
+		`xargs -n 1 env -C /elsewhere git reset`,
+		`xargs -a args.txt git push`,
+		`xargs --arg-file args.txt git push`,
+		`xargs --max-args 1 git push`,
+		`xargs -I {} git {}`,
+		`xargs --replace=CMD git CMD`,
+		`xargs -ri{} git {}`,
+		`xargs -I{} {} push`,
+		`busybox xargs git push`,
+		`xargs git push origin ` + gBranch, // hidden --mirror still changes the policy
+	} {
+		t.Run(line, func(t *testing.T) {
+			got := Guard(line, guardEnv())
+			if !strings.Contains(got, "xargs") || !strings.Contains(got, "run the command plainly") {
+				t.Errorf("Guard(%q) = %q, want refusal naming xargs and recovery", line, got)
+			}
+		})
+	}
+	for _, line := range []string{
+		`echo files | xargs echo`,
+		`xargs`,
+		`xargs -0 -n 1 git status --short`,
+		`xargs --max-args 1 git log --oneline`,
+		`xargs --arg-file args.txt git diff --`,
+		`xargs -I{} git status -- {}`,
+		`xargs -rI{} git log -- {}`,
+		`xargs --replace=FILE git diff -- FILE`,
+		`xargs -n1 env -C /elsewhere git status`,
+		`git status --short`,
+		`git push --force origin ` + gBranch,
+	} {
+		t.Run("keep "+line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); got != "" {
+				t.Errorf("Guard(%q) = %q, want allow", line, got)
+			}
+		})
+	}
+}

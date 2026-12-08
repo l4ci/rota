@@ -23,7 +23,9 @@ type gitCall struct {
 	mapConfig string
 }
 
-func (g *guard) git(args []string, sc scope) error {
+var guardedGitSubcommands = []string{"push", "reset", "branch", "clean", "add"}
+
+func (g *guard) git(args []string, lost []bool, sc scope) error {
 	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree, pushConfig: sc.configEnv, mapConfig: sc.configMap}
 	if sc.chdir {
 		c.dir = sc.dir
@@ -66,13 +68,53 @@ loop:
 		case strings.HasPrefix(a, "-"):
 			i++
 		default:
+			if (len(lost) > i && lost[i]) || strings.ContainsAny(a, "$`") {
+				if sc.stdinArgs {
+					g.xargsGitDeny()
+					return nil
+				}
+				return g.expandedGitSubcommand(c, args[i+1:])
+			}
 			break loop
 		}
 	}
 	if i >= len(args) {
+		if sc.stdinArgs {
+			g.xargsGitDeny()
+		}
 		return nil
 	}
 	c.sub, c.args = args[i], args[i+1:]
+	if sc.stdinArgs && slices.Contains(guardedGitSubcommands, c.sub) {
+		g.xargsGitDeny()
+		return nil
+	}
+	return g.gitCall(c)
+}
+
+// expandedGitSubcommand judges the remaining words under each guarded operation
+// without expanding or executing the unknown word. Keep the global options and
+// directory already read: reset and push depend on that scope.
+func (g *guard) expandedGitSubcommand(c gitCall, args []string) error {
+	saved := g.reason
+	denied := false
+	c.args = args
+	for _, sub := range guardedGitSubcommands {
+		g.reason, c.sub = "", sub
+		err := g.gitCall(c)
+		if g.reason != "" || err != nil {
+			denied = true
+			break
+		}
+	}
+	g.reason = saved
+	if denied {
+		g.deny("guard cannot read the git subcommand, built by an expansion, and the remaining arguments would be a guarded git call; run the command plainly")
+	}
+	return nil
+}
+
+func (g *guard) gitCall(c gitCall) error {
 	switch c.sub {
 	case "push":
 		return g.push(c)

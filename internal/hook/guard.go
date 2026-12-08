@@ -163,7 +163,6 @@ var wrappers = map[string]struct {
 	"setsid":  {nil, 0, ""},
 	"stdbuf":  {map[string]bool{"-i": true, "-o": true, "-e": true}, 0, ""},
 	"timeout": {map[string]bool{"-s": true, "-k": true}, 1, ""},
-	"xargs":   {map[string]bool{"-n": true, "-I": true, "-P": true, "-d": true, "-L": true, "-E": true, "-s": true, "-a": true}, 0, ""},
 }
 
 // scope is what a prefix of one command changes for the command it wraps:
@@ -175,6 +174,7 @@ type scope struct {
 	gitDir, workTree string
 	configEnv        string // first GIT_CONFIG* variable set, "" for none
 	configMap        string // first GIT_CONFIG* variable that may map a push source, "" for none
+	stdinArgs        bool   // xargs adds arguments the guard cannot read
 }
 
 // assign records an inline NAME=value that redirects git.
@@ -355,7 +355,9 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		}
 		return nil
 	case prog == "git":
-		return g.git(rest, sc)
+		return g.git(rest, restLost, sc)
+	case prog == "xargs":
+		return g.xargs(rest, restLost, depth, sc)
 	case prog == "gh":
 		return g.forge(ghCLI, rest)
 	case prog == "glab":
@@ -394,16 +396,20 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 // stays allowed. The command is then judged as usual: an approximate lost flag
 // (rg --pre, env -S) can mark a literal program.
 func (g *guard) expandedProgram(args []string, sc scope) error {
+	if sc.stdinArgs {
+		g.deny("guard cannot read the program name or the arguments supplied by xargs; run the command plainly")
+		return nil
+	}
 	saved := g.reason
 	g.reason = ""
-	err := g.git(args, sc)
+	err := g.git(args, nil, sc)
 	denied := g.reason != "" || err != nil
 	if !denied {
 		// The expansion may also yield the subcommand (`$(echo git push) -f`).
 		// Only push is assumed: it reaches shared branches, and assuming branch
 		// or clean would deny `$X -d foo` and `$X -f bar`.
 		g.reason = ""
-		err = g.git(append([]string{"push"}, pushProbeArgs(args)...), sc)
+		err = g.git(append([]string{"push"}, pushProbeArgs(args)...), nil, sc)
 		denied = g.reason != "" || err != nil
 	}
 	g.reason = saved
