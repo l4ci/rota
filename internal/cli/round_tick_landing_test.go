@@ -47,7 +47,7 @@ func TestAutopilotTickDefersManualGate(t *testing.T) {
 		{"number": 11, "headRefName": "ben/1-x", "headRefOid": head, "baseRefName": "main", "state": "OPEN", "body": "", "url": "https://github.com/o/r/pull/11"},
 		{"number": 12, "headRefName": "dana/2-y", "headRefOid": head, "baseRefName": "main", "state": "OPEN", "body": "", "url": "https://github.com/o/r/pull/12"},
 	}
-	previousExec := f.deps.trackerExec()
+	previousExec := trackerExec(f.deps)
 	f.deps.TrackerOptions = append(f.deps.TrackerOptions, tracker.WithExec(func(ctx context.Context, cmd proc.Cmd) (proc.Result, error) {
 		if len(cmd.Args) >= 3 && cmd.Args[0] == "pr" && cmd.Args[1] == "view" {
 			index := 0

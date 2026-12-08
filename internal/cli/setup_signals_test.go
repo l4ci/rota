@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,7 +62,7 @@ func signalRunWith(t *testing.T, dir string, o signalOpts, args ...string) (code
 	t.Helper()
 	isolateGlobal(t)
 	d := testDeps()
-	d.SetupIsTTY = func(io.Reader) bool { return false }
+	d.IsTerminal = func(any) bool { return false }
 	d.LookPath = func(name string) (string, error) {
 		for _, n := range o.onPath {
 			if n == name {
@@ -269,7 +268,7 @@ func TestSetupGlobalBeatsSignalAndSkipsProbe(t *testing.T) {
 	gdir := isolateGlobal(t)
 	writeFile(t, config.GlobalPath(gdir), `{"issues":{"source":"jira"},"round":{"dispatch":"subagent"}}`)
 	d := testDeps()
-	d.SetupIsTTY = func(io.Reader) bool { return false }
+	d.IsTerminal = func(any) bool { return false }
 	d.LookPath = func(n string) (string, error) { return "/bin/" + n, nil }
 	d.Getenv = signalGetenv(nil)
 	var ran []string

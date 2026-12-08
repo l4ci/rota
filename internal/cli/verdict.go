@@ -253,12 +253,11 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 			if fileRoot, err = backlogScope(c); err != nil {
 				return Result{}, err
 			}
-			if f := config.StringIfSet(c.projectConfig(fileRoot), "review.fileDeferred"); f != "" {
-				floor = f
+			stored, _ := config.Value(c.projectConfig(fileRoot), "review.fileDeferred")
+			if err := config.CheckEnum("review.fileDeferred", stored); err != nil {
+				return Result{}, Unavailable("%v", err)
 			}
-			if floor != verdict.FloorMinor && floor != verdict.FloorMajor && floor != verdict.FloorOff {
-				return Result{}, Usage("review.fileDeferred is %q: want minor, major or off", floor)
-			}
+			floor = stored.(string)
 			deferred = verdict.DeferredAbove(b.Findings, floor)
 		}
 		t, err := resolveVerdictBranch(c, args)

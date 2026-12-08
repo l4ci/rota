@@ -44,15 +44,15 @@ func roundBounce(fs *flag.FlagSet) RunFunc {
 				fmt.Sprintf("%s is bundled under %s (slot %s): a bundle bounces once, on its lead", tracker.RefOf(issue), tracker.RefOf(lead), slotName),
 				fmt.Sprintf("run `rota round bounce %s`", lead), "lead", lead)
 		}
-		// One lookup for the guard, the post and the hint, so all three read the
-		// same branch. A registry the strict reader refuses lets the bounce count
-		// (no guard); the post and hint read it tolerantly.
-		reg, regErr := worker.LoadRegistry(root)
-		if regErr != nil {
-			reg = worker.LoadRegistryTolerant(root)
+		// One strict lookup for the guard, the post, the hint and the store, so
+		// all of them read the same branch; a registry the strict reader
+		// refuses stops the bounce.
+		reg, err := worker.LoadRegistry(root)
+		if err != nil {
+			return Result{}, err
 		}
 		target := resolveBounced(reg, issue, *slot)
-		if !*force && regErr == nil {
+		if !*force {
 			if refused := noBlockingFindings(c, root, issue, target, *head); refused != nil {
 				d := jsonx.NewObject()
 				d.Set("issue", issue)
@@ -60,7 +60,7 @@ func roundBounce(fs *flag.FlagSet) RunFunc {
 			}
 		}
 		env := c.deps().workerEnv()
-		store, err := checkedBounceStore(env, root, *slot)
+		store, err := checkedBounceStore(env, root, reg, *slot)
 		if err != nil {
 			return Result{}, err
 		}
@@ -175,11 +175,7 @@ func resolveBounced(reg worker.Registry, issue, slot string) bouncedPR {
 
 // checkedBounceStore is the bounce store, after refusing a slot that is not in
 // the pool before anything is written.
-func checkedBounceStore(env worker.Env, root, slot string) (worker.BounceStore, error) {
-	reg, err := worker.LoadRegistry(root)
-	if err != nil {
-		return nil, err
-	}
+func checkedBounceStore(env worker.Env, root string, reg worker.Registry, slot string) (worker.BounceStore, error) {
 	if slot != "" && reg.Slot(slot) == nil {
 		return nil, &Error{Exit: ExitRefused, Message: fmt.Sprintf("unknown slot %q: not in the worker pool", slot),
 			Hint: "see `rota worker pool list` for the slot names"}

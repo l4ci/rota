@@ -61,23 +61,11 @@ func (b *Issues) tracker() (Tracker, error) {
 	return b.Tracker, nil
 }
 
-// AutoCreate reports issues.autoCreateLabel.
+// AutoCreate reports issues.autoCreateLabel. A stored value that is not a
+// boolean reads as off here; `rota issues label` refuses it (exit 5).
 func (b *Issues) AutoCreate() bool {
-	v, _ := config.Value(b.Cfg, "issues.autoCreateLabel")
-	switch t := v.(type) {
-	case nil:
-		return false
-	case bool:
-		return t
-	case string:
-		return t != ""
-	case interface{ String() string }: // json.Number
-		f, err := strconv.ParseFloat(t.String(), 64)
-		return err != nil || f != 0
-	case []any:
-		return len(t) > 0
-	}
-	return true
+	on, err := config.Bool(b.Cfg, "issues.autoCreateLabel")
+	return err == nil && on
 }
 
 func (b *Issues) stateLabels(roles ...string) []string {

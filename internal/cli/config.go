@@ -225,18 +225,16 @@ func configSaveGlobal(fs *flag.FlagSet) RunFunc {
 	}
 }
 
-// guardConfigWrite is every project-scope config write's guard, shared by
-// `config set` and the config screen: it picks the layer the key lands in and
-// refuses what a support machine or file mode may not write. what names the
-// write in the refusal.
-func guardConfigWrite(c *Ctx, root, what, key, raw string, project, local bool) (config.Layer, Result, error) {
+// guardConfigWrite is `config set`'s guard: it picks the layer the key lands in
+// and refuses what a support machine or file mode may not write.
+func guardConfigWrite(c *Ctx, root, key, raw string, project, local bool) (config.Layer, Result, error) {
 	if key == config.RoundRoleKey && project {
 		return config.LayerProject, Result{}, Usage("round.role belongs to one machine: set it without --project")
 	}
 	layer := config.LayerFor(key, project, local)
 	if layer == config.LayerProject {
 		// A tracked key goes to main through config.json; a support machine writes none.
-		if res, err := supportRefusal(c, root, what); err != nil {
+		if res, err := supportRefusal(c, root, "rota config set "+key); err != nil {
 			return config.LayerProject, res, err
 		}
 	}
@@ -284,7 +282,7 @@ func configSet(fs *flag.FlagSet) RunFunc {
 				return Result{}, err
 			}
 			var gres Result
-			layer, gres, err = guardConfigWrite(c, root, "rota config set "+args[0], args[0], args[1], *project, *local)
+			layer, gres, err = guardConfigWrite(c, root, args[0], args[1], *project, *local)
 			if err != nil {
 				return gres, err
 			}

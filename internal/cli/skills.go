@@ -68,7 +68,7 @@ func skillsVerb(run func(*Ctx, skillsArgs) (Result, error), defScope string, ove
 				return Result{}, Usage("--agent must be claude, codex or all, got %q", a.agent)
 			}
 			if a.stub && a.full {
-				return Result{}, Failed("--stub and --full are exclusive")
+				return Result{}, Usage("--stub and --full are exclusive")
 			}
 			return run(c, a)
 		}
