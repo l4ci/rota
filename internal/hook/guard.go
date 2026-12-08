@@ -309,6 +309,11 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 	if len(words) == 0 {
 		return nil
 	}
+	if lost[0] || strings.ContainsAny(words[0], "$`") {
+		if err := g.expandedProgram(words[1:], sc); err != nil || g.reason != "" {
+			return err
+		}
+	}
 	prog := filepath.Base(words[0])
 	rest, restLost := words[1:], lost[1:]
 	if multiCall[prog] && len(rest) > 0 {
@@ -380,6 +385,54 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		return g.command(wrapped, restLost[len(restLost)-len(wrapped):], depth+1, sc)
 	}
 	return g.opaque(words, lost, depth, sc)
+}
+
+// expandedProgram handles a command word that holds a substitution or a
+// parameter expansion: the program is unknown until run time, and the guard does
+// not run it (#5127). It reads the arguments as git's, and again as the arguments of `git push`. A guarded git call (or a
+// git state it cannot read) is refused; any other arguments pass, so `$EDITOR f`
+// stays allowed. The command is then judged as usual: an approximate lost flag
+// (rg --pre, env -S) can mark a literal program.
+func (g *guard) expandedProgram(args []string, sc scope) error {
+	saved := g.reason
+	g.reason = ""
+	err := g.git(args, sc)
+	denied := g.reason != "" || err != nil
+	if !denied {
+		// The expansion may also yield the subcommand (`$(echo git push) -f`).
+		// Only push is assumed: it reaches shared branches, and assuming branch
+		// or clean would deny `$X -d foo` and `$X -f bar`.
+		g.reason = ""
+		err = g.git(append([]string{"push"}, pushProbeArgs(args)...), sc)
+		denied = g.reason != "" || err != nil
+	}
+	g.reason = saved
+	if denied {
+		g.deny("guard cannot read the program name, built by an expansion, and the arguments would be a guarded git call if it were git; run the command plainly")
+	}
+	return nil
+}
+
+// pushProbeArgs are args read as the arguments of `git push`. A delete flag
+// with at most one operand names no ref (`$X -d foo`: a remote, not a branch),
+// so it is dropped; `-d origin topic` stays a deletion.
+func pushProbeArgs(args []string) []string {
+	operands := 0
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			operands++
+		}
+	}
+	if operands > 1 {
+		return args
+	}
+	out := make([]string, 0, len(args))
+	for _, a := range args {
+		if a != "-d" && a != "--delete" {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // dataPrograms print or search their arguments and cannot run one (not sed, awk,

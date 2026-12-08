@@ -993,3 +993,55 @@ func TestGuardSubstitutionFollowsCd(t *testing.T) {
 		}
 	}
 }
+
+// A command word built by an expansion hides the program: the guard cannot know
+// it is git, so it refuses when the arguments would be a guarded git call (#5127).
+func TestGuardDeniesExpansionAsProgram(t *testing.T) {
+	for _, line := range []string{
+		`$(printf '\x67it') push --force origin topic`,
+		`$(echo git) push --force origin topic`,
+		"`echo git` push --force origin topic",
+		`$"$(echo git)" push --force origin topic`,
+		`x=git; $x push --force origin topic`,
+		`${G:-git} push --force origin topic`,
+		`$(echo git push) --force origin topic`,
+		`$(echo git push) -f origin main`,
+		`$(echo git push) -d origin topic`,
+		`$(printf '\x67it push') --force origin topic`,
+		`${G:-git push} --force origin topic`,
+	} {
+		t.Run(line, func(t *testing.T) {
+			got := Guard(line, guardEnv())
+			if !strings.Contains(got, "program name") || !strings.Contains(got, "run the command plainly") {
+				t.Errorf("Guard(%q) = %q, want refusal naming the program name and recovery", line, got)
+			}
+			if strings.Contains(got, "\n") {
+				t.Errorf("refusal is not one line: %q", got)
+			}
+		})
+	}
+	for _, line := range []string{
+		`$EDITOR notes.md`,
+		`$(go env GOPATH)/bin/tool --help`,
+		`$X -d foo`,
+		`$X -f bar`,
+		`$(which python3) -m pytest`,
+		`g""it push --force origin topic`,
+		`g''it push --force origin topic`,
+		`g\it push --force origin topic`,
+		`git push --force origin topic`,
+	} {
+		t.Run("keep "+line, func(t *testing.T) {
+			got := Guard(line, guardEnv())
+			if strings.Contains(line, "git push") || strings.Contains(line, "it push") {
+				if got == "" {
+					t.Errorf("Guard(%q) allowed, want denied as before", line)
+				}
+				return
+			}
+			if got != "" {
+				t.Errorf("Guard(%q) = %q, want allow", line, got)
+			}
+		})
+	}
+}
