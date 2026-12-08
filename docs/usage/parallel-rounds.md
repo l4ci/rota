@@ -722,6 +722,12 @@ refspec that is not a literal (`git push origin $B`, a substitution, `~`, or a g
 `env -C`, `sudo -D`, `pushd` (including `-n` and stack rotation) and `GIT_DIR=`. A `pushd` option it
 does not model is refused. `@` counts as `HEAD` in push refspecs.
 
+A program name built by an expansion (`$(echo git) push --force origin topic`, `x=git; $x push …`) is
+refused when the remaining words would make a guarded git call, and they are also read as
+`git push` arguments, since the expansion can hide the subcommand too
+(`$(echo git push) --force origin topic`). Lines such as `$EDITOR notes.md` or
+`$(which python3) -m pytest` pass; a few, such as `$EDITOR -d a.md b.md`, are refused
+and need the plain command.
 A git subcommand built by an expansion (`git $(echo push) --force origin topic`) is
 refused when the remaining words would be guarded arguments to `push`, `reset`,
 `branch`, `clean` or `add`. The refusal asks you to run the command plainly.
