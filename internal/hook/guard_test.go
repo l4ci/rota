@@ -1153,3 +1153,27 @@ func TestGuardXargsReplacementProgramIsNotShellSyntax(t *testing.T) {
 		})
 	}
 }
+
+func TestGuardXargsHiddenProgramThroughWrapper(t *testing.T) {
+	for _, line := range []string{
+		`xargs env`,
+		`xargs command`,
+		`xargs timeout 5`,
+		`xargs xargs`,
+		`xargs busybox`,
+	} {
+		t.Run(line, func(t *testing.T) {
+			got := Guard(line, guardEnv())
+			if !strings.Contains(got, "xargs") || !strings.Contains(got, "run the command plainly") {
+				t.Errorf("Guard(%q) = %q, want refusal of the hidden program", line, got)
+			}
+		})
+	}
+	for _, line := range []string{`xargs`, `xargs env FOO=1 git status`, `xargs xargs git status`} {
+		t.Run("keep "+line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); got != "" {
+				t.Errorf("Guard(%q) = %q, want allow", line, got)
+			}
+		})
+	}
+}

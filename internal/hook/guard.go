@@ -309,6 +309,9 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		words, lost = words[1:], lost[1:]
 	}
 	if len(words) == 0 {
+		if sc.stdinArgs {
+			return g.expandedProgram(nil, sc)
+		}
 		return nil
 	}
 	if lost[0] || strings.ContainsAny(words[0], "$`") {
@@ -318,7 +321,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 	}
 	prog := filepath.Base(words[0])
 	rest, restLost := words[1:], lost[1:]
-	if multiCall[prog] && len(rest) > 0 {
+	if multiCall[prog] && (len(rest) > 0 || sc.stdinArgs) {
 		// The applet is the real command: shell, wrapper (env, xargs), git, or
 		// another multi-call binary.
 		return g.command(rest, restLost, depth+1, sc)

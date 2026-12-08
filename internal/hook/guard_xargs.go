@@ -87,6 +87,14 @@ func (g *guard) xargs(args []string, lost []bool, depth int, sc scope) error {
 		}
 	}
 	words, wordLost := args[i:], slices.Clone(lost[i:])
+	if len(words) == 0 {
+		if sc.stdinArgs {
+			// An outer xargs can supply this xargs' program, instead of its
+			// default echo. It is not a known data-only command in that case.
+			return g.expandedProgram(nil, sc)
+		}
+		return nil // no explicit program: xargs defaults to echo
+	}
 	if replace != "" {
 		for j, word := range words {
 			wordLost[j] = wordLost[j] || strings.Contains(word, replace)
