@@ -15,16 +15,21 @@ import (
 var positionalRef = regexp.MustCompile(`\$(?:[@*0-9]|\{[#!]?[@*0-9])`)
 
 // positionalGit reports a `sh -c` script that reads its positional parameters
-// where they can make a git call: the script names git, or the parameters
-// (params, or the ones a wrapper supplies) do. The guard does not substitute
-// them into the script.
-func (g *guard) positionalGit(script string, params []string, sc scope) bool {
+// where they can make a git call: the script names git, or the parameters do,
+// or on a line that names git the parameters are hidden (an expansion, or
+// supplied by a wrapper). The guard does not substitute them into the script.
+func (g *guard) positionalGit(script string, params []string, lost []bool, sc scope) bool {
 	if !positionalRef.MatchString(script) {
 		return false
 	}
-	return mentionsGit.MatchString(script) ||
-		slices.ContainsFunc(params, mentionsGit.MatchString) ||
-		(sc.supplier != "" && mentionsGit.MatchString(g.line))
+	if mentionsGit.MatchString(script) || slices.ContainsFunc(params, mentionsGit.MatchString) {
+		return true
+	}
+	hiddenParams := sc.supplier != ""
+	for j, p := range params {
+		hiddenParams = hiddenParams || hidden(p, lost[j])
+	}
+	return hiddenParams && mentionsGit.MatchString(g.line)
 }
 
 // parallelSeps start GNU parallel's input sources.

@@ -22,6 +22,8 @@ func TestGuardHiddenGitArguments(t *testing.T) {
 		{`git push $(echo --force) origin topic`, "push argument"},
 		{`git push "$FLAGS" origin topic`, "push argument"},
 		{`f(){ git push "$@"; }; f --force origin topic`, "push argument"},
+		{`$(echo git) push $(echo --force) origin topic`, "program name"},
+		{`$G push "$F" origin topic`, "program name"},
 		// 2: a shell script reads its git arguments from positional parameters.
 		{`bash -c 'git "$@"' _ push --force origin topic`, "positional"},
 		{`bash -c 'git push "$@"' _ --force origin topic`, "positional"},
@@ -32,6 +34,7 @@ func TestGuardHiddenGitArguments(t *testing.T) {
 		{`echo push --force origin topic | xargs bash -c 'git "$@"' _`, "positional"},
 		{`bash -c '"$@"' _ git push --force origin topic`, "positional"},
 		{`echo git push --force origin topic | xargs bash -c '"$@"' _`, "positional"},
+		{`bash -c '"$@"' _ $(echo git push --force origin topic)`, "positional"},
 		// 3: GNU parallel supplies the arguments.
 		{`parallel git ::: push --force origin topic`, "parallel"},
 		{`parallel git push --force origin ::: topic`, "parallel"},
@@ -65,6 +68,11 @@ func TestGuardHiddenGitArguments(t *testing.T) {
 		{`git -c $(echo alias.p=push) p --force origin topic`, "alias"},
 		{`git -c "$PAIR" p --force origin topic`, "alias"},
 		{`GIT_CONFIG_PARAMETERS="'alias.p'='push'" git p --force origin topic`, "alias"},
+		{`git -c include.path=/tmp/aliases p --force origin topic`, "alias"},
+		{`git -c includeIf.onbranch:x.path=/tmp/aliases p --force origin topic`, "alias"},
+		{`GIT_CONFIG_GLOBAL=/tmp/aliases git p --force origin topic`, "alias"},
+		{`GIT_CONFIG_SYSTEM=/tmp/aliases git p --force origin topic`, "alias"},
+		{`GIT_CONFIG=/tmp/aliases git p --force origin topic`, "alias"},
 	}
 	for _, tc := range deny {
 		t.Run(tc.line, func(t *testing.T) {
@@ -90,6 +98,9 @@ func TestGuardHiddenGitArguments(t *testing.T) {
 		`bash -c 'for f in "$@"; do gofmt -l "$f"; done' _ a.go`,
 		`git -c user.name=x commit -m m`,
 		`git -c color.ui=$(echo never) status`,
+		`git -c include.path=/tmp/extra status`,
+		`GIT_CONFIG_GLOBAL=/dev/null git commit -m m`,
+		`$EDITOR -f "$FILE"`,
 		`git $(echo status) --short`,
 		`git $SUBCOMMAND --help`,
 		`git $(echo reset) --hard`,

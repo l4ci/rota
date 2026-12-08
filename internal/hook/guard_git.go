@@ -148,6 +148,13 @@ func isAliasKey(key string) bool {
 	return strings.HasPrefix(strings.ToLower(key), "alias.")
 }
 
+// includesConfig reports an include.* or includeIf.* key: the file it names
+// can set any key, an alias among them.
+func includesConfig(key string) bool {
+	section, _, _ := strings.Cut(strings.ToLower(key), ".")
+	return section == "include" || section == "includeif"
+}
+
 // gitBuiltins are the commands of `git --list-cmds=builtins`: git runs them
 // before it looks for an alias of the same name.
 var gitBuiltins = func() map[string]bool {
@@ -238,7 +245,7 @@ func (c *gitCall) configPair(opt, pair string, unreadable bool) {
 	switch {
 	case isAliasKey(key) && c.alias == "":
 		c.alias = opt + key
-	case (unreadable || key == "") && c.opaqueConfig == "":
+	case (unreadable || key == "" || includesConfig(key)) && c.opaqueConfig == "":
 		c.opaqueConfig = opt + pair
 	}
 	if c.pushConfig == "" && redirectsPush(key) {

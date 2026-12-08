@@ -229,14 +229,15 @@ func mapsPushVar(k, v string) bool {
 }
 
 // aliasVar reports a GIT_CONFIG* variable that defines an alias: a
-// GIT_CONFIG_KEY_n naming alias.*, or one whose key the guard cannot read
-// (a GIT_CONFIG_KEY_n built by an expansion, GIT_CONFIG_PARAMETERS).
+// GIT_CONFIG_KEY_n naming alias.*, or one that sets keys the guard cannot
+// read (a GIT_CONFIG_KEY_n built by an expansion or naming include.*,
+// GIT_CONFIG_PARAMETERS, or a config file: GIT_CONFIG, _GLOBAL, _SYSTEM).
 func aliasVar(k, v string) (alias, opaque bool) {
 	switch {
-	case k == "GIT_CONFIG_PARAMETERS":
+	case k == "GIT_CONFIG_PARAMETERS" || k == "GIT_CONFIG" || k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_SYSTEM":
 		return false, true
 	case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
-		if v == "" || strings.ContainsAny(v, "$`") {
+		if v == "" || strings.ContainsAny(v, "$`") || includesConfig(v) {
 			return false, true
 		}
 		return isAliasKey(v), false
@@ -381,7 +382,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		return g.nestedScript(strings.Join(rest, " "), slices.Contains(restLost, true), depth)
 	case shells[prog]:
 		if i, ok := shellScript(rest); ok {
-			if g.positionalGit(rest[i], rest[i+1:], sc) {
+			if g.positionalGit(rest[i], rest[i+1:], restLost[i+1:], sc) {
 				g.deny("guard cannot read the git arguments a shell script takes from its positional parameters ($@, $1); run the command plainly")
 				return nil
 			}

@@ -751,8 +751,10 @@ plain command:
   command with `{}` takes hidden input. `-execdir` and `-okdir` run in a directory the
   guard does not know. `find . -name '*.go' -exec gofmt -l {} +` passes.
 - A `sh -c` script that reads its positional parameters (`$@`, `$*`, `$0` to `$9`) is
-  refused when the script or those parameters name git:
-  `bash -c 'git "$@"' _ push --force origin topic`. `bash -c 'echo "$1"' _ x` passes.
+  refused when the script or those parameters name git
+  (`bash -c 'git "$@"' _ push --force origin topic`), or when the line names git and the
+  parameters are hidden (built by an expansion, or supplied by a wrapper).
+  `bash -c 'echo "$1"' _ x` passes.
 - A git subcommand built by an expansion is refused when no word follows it or another
   word is also built by one (`git $(echo push --force origin topic)`). The words after it
   are also read as a git call of their own in an unknown directory, because the expansion
@@ -761,8 +763,9 @@ plain command:
   (`git push $(echo --force) origin topic`): it could be any option.
 - A `-c` or `--config-env` pair, or a `GIT_CONFIG_KEY_<n>` variable, that sets `alias.*` is
   refused, because an alias renames the subcommand (`git -c alias.p=push p --force …`). A
-  config key the guard cannot read (`-c "$PAIR"`, `GIT_CONFIG_PARAMETERS`) is refused
-  unless the subcommand is a git builtin, which no alias can replace.
+  config key the guard cannot read (`-c "$PAIR"`, `GIT_CONFIG_PARAMETERS`) or a config file
+  it does not read (`-c include.path=…`, `GIT_CONFIG_GLOBAL=…`) is refused unless the
+  subcommand is a git builtin, which no alias can replace.
 
 ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
 not decoded: the guard refuses the line even without a literal program name, because the escapes
@@ -796,8 +799,8 @@ ordinary `bash -c "$cmd"` use. Only a command substitution in the script word is
 An expansion that holds the program or the subcommand together with its first arguments
 passes when the visible words after it look like an ordinary line: `$(echo git push origin) --force topic`
 reads like `$X -f bar`, and `git $(echo push --force origin topic) --short` like
-`git $(echo status) --short`. Aliases set in a git config file (by an earlier
-`git config alias.p push`, or through `include.path`) are not read. It reads command lines, not
+`git $(echo status) --short`. Aliases already in the repo or user config (from an earlier
+`git config alias.p push`) are not read. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces
 (`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen. A harder stop
 belongs on the git or forge side (a pre-push hook, or branch protection that refuses base pushes from worker
