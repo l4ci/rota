@@ -722,6 +722,16 @@ refspec that is not a literal (`git push origin $B`, a substitution, `~`, or a g
 `env -C`, `sudo -D`, `pushd` (including `-n` and stack rotation) and `GIT_DIR=`. A `pushd` option it
 does not model is refused. `@` counts as `HEAD` in push refspecs.
 
+A git subcommand built by an expansion (`git $(echo push) --force origin topic`) is
+refused when the remaining words would be guarded arguments to `push`, `reset`,
+`branch`, `clean` or `add`. The refusal asks you to run the command plainly.
+`xargs` can supply arguments the guard cannot read, from stdin or an argument file.
+It refuses git calls with a missing, expanded or guarded subcommand, even when the
+visible arguments alone are safe. Replacement text from `-I` also counts as hidden
+input. A program name built from hidden input or an expansion under `xargs` is
+refused, as are xargs options the guard cannot read. Literal read-only calls such as
+`xargs git status --short` and `xargs -I{} git diff -- {}` pass.
+
 ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
 not decoded: the guard refuses the line even without a literal program name, because the escapes
 could hide one. This also applies when another parse error occurs before the escaped word;
