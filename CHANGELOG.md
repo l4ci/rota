@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Breaking: the terminal UI is gone
+
+The skills are rota's entry point, so the interactive terminal UI is removed. Every core verb keeps its text and `--json` output.
+
+- Bare `rota` no longer opens a command palette. It exits 2 "missing command" in every environment, and it no longer meets the stale-config gate (was exit 4).
+- `--ui` is gone from every verb: it is now an unknown flag (exit 2).
+- `rota config edit` is gone: it is now an unknown command (exit 2; it was exit 4 off a terminal). Use `rota config set`, and the new `rota config unset` to remove a key.
+- Live quota burn and per-slot PR titles no longer show anywhere; `rota round summary` keeps the completed-round quota share.
+
 - Remove the round status terminal screen and browser opener. Plain `rota round status` keeps its text and JSON output and now includes the support queue with waiting, active and unknown claim states. Live quota burn and per-slot PR titles leave with the screen; `rota round summary` retains its completed-round quota-share column.
 
 ## v0.39.4 — 2026-12-07

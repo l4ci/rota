@@ -1,7 +1,7 @@
 # Codex workers
 
 A [round](parallel-rounds.md) can run OpenAI's Codex CLI as a worker beside Claude Code. A Codex worker
-is a visible session in a herdr tab, the same as a Claude one: it takes one issue, works in its own
+is a visible session in a herdr tab, a herdr-core terminal or an Orca terminal, the same as a Claude one: it takes one issue, works in its own
 worktree, and opens a PR. The orchestrator, the gate and the merge policy don't change.
 
 To use the rota skills from inside Codex, see [using the skills in Codex](codex-skills.md).
@@ -27,8 +27,9 @@ the slot's tab to see what the command is doing.
 
 ## What you need
 
-- **herdr.** Codex workers run under `round.dispatch` set to `herdr` (or detected inside a herdr pane).
-  Under tmux, `rota round assign --kind codex` exits 5 with `codex workers need round.dispatch=herdr`. Solo
+- **herdr, herdr-core or Orca.** Codex workers run under `round.dispatch` set to `herdr` (or detected inside a
+  herdr pane), `herdr-core` or `orca`. Under tmux, `rota round assign --kind codex` exits 5 with
+  `codex workers need round.dispatch=herdr, herdr-core or orca`. Solo
   mode runs Claude subagents only.
 - **A Codex CLI with rota's launch flags.** rota does not pin a Codex version. Before it marks anything,
   `assign` and `dispatch` check that `codex --help` lists every flag the launch line uses. A missing flag
@@ -141,7 +142,7 @@ The same one-shot run reviews code. With `round.harnesses` set, a `size:Major` o
 
 ## Limits
 
-- **herdr only.** Codex workers do not run under tmux or in solo mode, and there are no Codex subagents.
+- **No tmux.** Codex workers run under herdr, herdr-core or Orca, not under tmux or in solo mode, and there are no Codex subagents.
 - **No scheduling usage meter.** The headroom meter covers only the `claude` entries of `round.accounts`, and a Codex slot is skipped
   by them. Codex weekly capacity reports do not affect scheduling. `rota limit watch` reads only the
   limit message in the pane (the wording, something like `You've hit your usage limit ... try again at 3:42 PM`, is recalled, not captured from a real Codex run), then parks the slot. It
