@@ -300,7 +300,9 @@ var multiCall = map[string]bool{"busybox": true, "toybox": true}
 // command judges one simple command; lost is parallel to words (see parsed).
 func (g *guard) command(words []string, lost []bool, depth int, sc scope) error {
 	sc = g.exp.seed(sc)
-	for len(words) > 0 && (envAssign.MatchString(words[0]) || shellKeywords[words[0]]) {
+	// xargs executes argv directly: even a keyword or assignment-shaped
+	// replacement can become the program name, so it must reach the loss check.
+	for len(words) > 0 && !sc.stdinArgs && (envAssign.MatchString(words[0]) || shellKeywords[words[0]]) {
 		if envAssign.MatchString(words[0]) {
 			sc.assign(words[0])
 		}
@@ -371,7 +373,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 				return guardErr("an env -S script with quoting or expansion")
 			}
 			// The options before -S (-C, assignments) set the scope it runs in.
-			g.skipWrapped(rest[:o], wrappers["env"].withArg, 0, "-C", &sc)
+			g.skipWrapped(rest[:o], restLost[:o], wrappers["env"].withArg, 0, "-C", &sc)
 			fields := strings.Fields(v)
 			fieldsLost := make([]bool, len(fields))
 			for j := range fieldsLost {
@@ -383,7 +385,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		}
 	}
 	if w, ok := wrappers[prog]; ok {
-		wrapped := g.skipWrapped(rest, w.withArg, w.pos, w.chdir, &sc) // a suffix of rest
+		wrapped := g.skipWrapped(rest, restLost, w.withArg, w.pos, w.chdir, &sc) // a suffix of rest
 		return g.command(wrapped, restLost[len(restLost)-len(wrapped):], depth+1, sc)
 	}
 	return g.opaque(words, lost, depth, sc)
@@ -641,10 +643,14 @@ func (g *guard) nestedScript(s string, lost bool, depth int) error {
 // skipWrapped drops a wrapper's own options (and assignments, for env) so the
 // wrapped command is left.
 // A chdir option and NAME=value assignments are recorded in sc.
-func (g *guard) skipWrapped(args []string, withArg map[string]bool, pos int, chdir string, sc *scope) []string {
+func (g *guard) skipWrapped(args []string, lost []bool, withArg map[string]bool, pos int, chdir string, sc *scope) []string {
 	i := 0
 	for i < len(args) {
 		a := args[i]
+		if sc.stdinArgs && lost[i] {
+			// A replaced option or assignment may actually be the program.
+			return args[i:]
+		}
 		switch {
 		case a == "--":
 			i++

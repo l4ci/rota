@@ -1135,3 +1135,21 @@ func TestGuardXargsHiddenGitArguments(t *testing.T) {
 		})
 	}
 }
+
+// xargs executes argv directly: a replacement word is not a shell prefix.
+func TestGuardXargsReplacementProgramIsNotShellSyntax(t *testing.T) {
+	for _, line := range []string{
+		`xargs -I if if push --force origin topic`,
+		`xargs -I A=B A=B push --force origin topic`,
+		`xargs -I if command if push --force origin topic`,
+		`xargs -I A=B env A=B push --force origin topic`,
+		`xargs -I -Q command -Q push --force origin topic`,
+	} {
+		t.Run(line, func(t *testing.T) {
+			got := Guard(line, guardEnv())
+			if !strings.Contains(got, "xargs") || !strings.Contains(got, "run the command plainly") {
+				t.Errorf("Guard(%q) = %q, want refusal of the hidden xargs program", line, got)
+			}
+		})
+	}
+}
