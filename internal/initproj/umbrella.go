@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/l4ci/rota/internal/pathglob"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
 )
@@ -250,5 +251,5 @@ func Seed(root, name, rel string) (bool, error) {
 	if !exists(filepath.Join(root, ".git")) {
 		return false, nil
 	}
-	return ignoreBlock(root, []string{strings.Trim(filepath.ToSlash(rel), "./")})
+	return ignoreBlock(root, []string{strings.TrimSuffix(pathglob.Clean(filepath.ToSlash(rel)), "/")})
 }
