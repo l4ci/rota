@@ -1,6 +1,8 @@
 package hook
 
-import "testing"
+import (
+	"testing"
+)
 
 // Read option boundaries through Guard: a parser refactor must preserve which
 // program runs, which words it receives and which directory it runs in.
@@ -34,6 +36,20 @@ func TestGuardWrapperOptionBoundaries(t *testing.T) {
 		t.Run(tc.line, func(t *testing.T) {
 			if got := Guard(tc.line, guardEnv()); (got != "") != tc.deny {
 				t.Fatalf("Guard(%q) = %q, want deny=%v", tc.line, got, tc.deny)
+			}
+		})
+	}
+}
+
+func TestGuardWrapperKeepsLegacyRefusals(t *testing.T) {
+	for _, tc := range []struct{ line, reason string }{
+		{`env --unset git clean -f`, "git clean -f deletes untracked files: not for workers"},
+		{`cd /elsewhere; env -C` + gWork + ` git reset --hard`, "git reset --hard outside this worktree (" + gWork + "): it would discard work elsewhere"},
+		{`cd /elsewhere; sudo -D` + gWork + ` git reset --hard`, "git reset --hard outside this worktree (" + gWork + "): it would discard work elsewhere"},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			if got := Guard(tc.line, guardEnv()); got != tc.reason {
+				t.Fatalf("Guard(%q) = %q, want legacy refusal naming %q", tc.line, got, tc.reason)
 			}
 		})
 	}

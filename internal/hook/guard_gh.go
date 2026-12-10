@@ -49,8 +49,8 @@ func (g *guard) forge(cli forgeCLI, c guardCall) error {
 	// Literal refusals above retain their reason. Only positions which can
 	// select the group or operation need a literal; a view's data arguments
 	// do not become merge commands merely because they are hidden.
-	if uncertain || (c.scope.supplier != "" && (len(pos) == 0 ||
-		(pos[0] == cli.group && len(pos) < 2) || pos[0] == "api")) {
+	if !g.legacy && (uncertain || (c.scope.supplier != "" && (len(pos) == 0 ||
+		(pos[0] == cli.group && len(pos) < 2) || pos[0] == "api"))) {
 		g.unreadableCall(c)
 	}
 	return nil
@@ -63,7 +63,7 @@ var rotaValueFlags = map[string]bool{"C": true, "cwd": true, "repo": true, "prov
 // trackerCallArgs reads the arguments of a rota call. For `tracker call` it
 // returns the arguments rota hands to the forge CLI: everything after `--`, or
 // else the first positional after the verb and every word that follows it.
-func trackerCallArgs(c guardCall) (guardCall, bool) {
+func trackerCallArgs(c guardCall, legacy bool) (guardCall, bool) {
 	verb := []string{"tracker", "call"}
 	n := 0
 	uncertain := false
@@ -77,7 +77,7 @@ func trackerCallArgs(c guardCall) (guardCall, bool) {
 				return out, true
 			}
 			return guardCall{}, false
-		case len(a) > 1 && a[0] == '-' && !c.hidden(i):
+		case len(a) > 1 && a[0] == '-' && (legacy || !c.hidden(i)):
 			if name, _, joined := strings.Cut(strings.TrimLeft(a, "-"), "="); !joined && rotaValueFlags[name] {
 				i++
 			}
@@ -85,14 +85,14 @@ func trackerCallArgs(c guardCall) (guardCall, bool) {
 			out := c.after(i)
 			out.prefixHidden = uncertain
 			return out, true
-		case a == verb[n] || c.hidden(i):
+		case a == verb[n] || (!legacy && c.hidden(i)):
 			uncertain = uncertain || c.hidden(i)
 			n++
 		default:
 			return guardCall{}, false
 		}
 	}
-	if n == len(verb) || c.scope.supplier != "" || uncertain {
+	if n == len(verb) || (!legacy && (c.scope.supplier != "" || uncertain)) {
 		out := c.after(len(c.args))
 		out.prefixHidden = uncertain
 		return out, true
@@ -205,7 +205,7 @@ func (g *guard) graphQL(cli forgeCLI, c guardCall) error {
 		if v, ok := strings.CutPrefix(a, "query="); ok && (v == "" || strings.ContainsAny(v[:1], "@$`")) {
 			return guardErr(cli.name + " api graphql query " + a + " is not a literal")
 		}
-		if c.loss(i) {
+		if !g.legacy && c.loss(i) {
 			g.unreadableCall(c)
 			return nil
 		}

@@ -748,6 +748,8 @@ API methods and endpoints must be readable too; a wrapper supplying more API arg
 is refused because those arguments can select a merge. Known read operations such as
 `xargs gh pr view` pass when only their data arguments are hidden. An expanded program
 name is also checked against literal forge merge operations (`$CLI pr merge 12`).
+Joined directory options (`env -C/dir`, `sudo -D/dir`) are read too. When corrected
+wrapper parsing would remove an old refusal, the guard keeps that refusal and its reason.
 
 Count, delimiter and file values may be separate expanded words (`-P $(nproc)`),
 and long options may use `--max-procs=$(nproc)`. Replacement strings must be literal.

@@ -19,6 +19,7 @@ type wrapperOptionSpec struct {
 	key         string
 	fallback    string
 	terminal    bool
+	legacyFlag  bool // previously skipped as a flag by the simple wrapper walk
 }
 
 type wrapperGrammar struct {
@@ -33,7 +34,7 @@ type wrapperGrammar struct {
 var wrapperGrammars = map[string]wrapperGrammar{
 	"sudo":  {options: []wrapperOptionSpec{{short: "ugChprtURT", mode: wrapperRequired}, {short: "D", long: "--chdir", mode: wrapperRequired, key: "chdir"}}},
 	"doas":  {options: []wrapperOptionSpec{{short: "uC", mode: wrapperRequired}}},
-	"env":   {options: []wrapperOptionSpec{{short: "u", long: "--unset", mode: wrapperRequired}, {short: "C", long: "--chdir", mode: wrapperRequired, key: "chdir"}, {short: "S", long: "--split-string", mode: wrapperRequired, key: "split"}}},
+	"env":   {options: []wrapperOptionSpec{{short: "u", mode: wrapperRequired}, {long: "--unset", mode: wrapperRequired, legacyFlag: true}, {short: "C", long: "--chdir", mode: wrapperRequired, key: "chdir"}, {short: "S", long: "--split-string", mode: wrapperRequired, key: "split"}}},
 	"nohup": {}, "command": {}, "builtin": {}, "setsid": {},
 	"exec":    {options: []wrapperOptionSpec{{short: "a", mode: wrapperRequired}}},
 	"nice":    {options: []wrapperOptionSpec{{short: "n", mode: wrapperRequired}}},
@@ -71,6 +72,10 @@ type wrapperOptionRead struct {
 // A non-option has consumed == 0; -- has end set. Callers own assignments,
 // leading positional operands and the command following the options.
 func readWrapperOption(prog string, args []string, lost []bool) wrapperOptionRead {
+	return readWrapperOptionMode(prog, args, lost, false)
+}
+
+func readWrapperOptionMode(prog string, args []string, lost []bool, legacy bool) wrapperOptionRead {
 	g := wrapperGrammars[prog]
 	r := wrapperOptionRead{ok: true}
 	if len(args) == 0 || args[0] == "-" || !strings.HasPrefix(args[0], "-") {
@@ -100,6 +105,11 @@ func readWrapperOption(prog string, args []string, lost []bool) wrapperOptionRea
 		}
 		if spec == nil {
 			r.ok = !g.rejectUnknown
+			return r
+		}
+		// The old simple walk skipped unknown flags and did not apply joined
+		// short directory operands. Retain that reading only to keep denials.
+		if legacy && (spec.legacyFlag || (!long && !g.bundles && len(a) > 2)) {
 			return r
 		}
 		if !long {
