@@ -159,7 +159,7 @@ func TestTmuxCapturePane(t *testing.T) {
 	if got := h.CapturePane(context.Background(), "%3", 40); got != "pane text\n" {
 		t.Errorf("CapturePane = %q", got)
 	}
-	if f.log() != "tmux capture-pane -pJ -t %3" {
+	if f.log() != "tmux capture-pane -pJ -t %3 -S -" {
 		t.Errorf("calls: %s", f.log())
 	}
 	if got := h.CapturePane(context.Background(), "", 40); got != "" || f.count("tmux") != 1 {
