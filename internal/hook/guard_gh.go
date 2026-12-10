@@ -19,6 +19,16 @@ var (
 
 // forge denies a merge through gh or glab, by subcommand or by API write.
 func (g *guard) forge(cli forgeCLI, c guardCall) error {
+	unreadable, err := g.forgeChecks(cli, c)
+	if err == nil && g.reason == "" && unreadable {
+		g.unreadableCall(c)
+	}
+	return err
+}
+
+// forgeChecks runs the specific checks and returns unreadability separately.
+// A tracker call must check both providers before emitting that catch-all.
+func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 	args := c.args
 	var pos []string
 	uncertain := c.prefixHidden
@@ -32,6 +42,9 @@ func (g *guard) forge(cli forgeCLI, c guardCall) error {
 		default:
 			pos = append(pos, a)
 		}
+		if len(pos) == 1 && pos[0] == "api" {
+			break // API options and its endpoint have their own literal positions.
+		}
 	}
 	if len(pos) == 2 && pos[0] == cli.group && slices.Contains(cli.merge, pos[1]) {
 		g.deny("workers never merge: %s %s %s is the orchestrator's seat", cli.name, pos[0], pos[1])
@@ -39,21 +52,19 @@ func (g *guard) forge(cli forgeCLI, c guardCall) error {
 	if len(pos) >= 1 && pos[0] == "api" {
 		apiHidden := g.forgeAPI(cli, c)
 		if g.reason != "" {
-			return nil
+			return false, nil
 		}
-		if err := g.graphQL(cli, c); err != nil || g.reason != "" {
-			return err
+		queryHidden, err := g.graphQL(cli, c)
+		if err != nil || g.reason != "" {
+			return false, err
 		}
-		uncertain = uncertain || apiHidden
+		uncertain = uncertain || apiHidden || queryHidden
 	}
 	// Literal refusals above retain their reason. Only positions which can
 	// select the group or operation need a literal; a view's data arguments
 	// do not become merge commands merely because they are hidden.
-	if !g.legacy && (uncertain || (c.scope.supplier != "" && (len(pos) == 0 ||
-		(pos[0] == cli.group && len(pos) < 2) || pos[0] == "api"))) {
-		g.unreadableCall(c)
-	}
-	return nil
+	return !g.legacy && (uncertain || (c.scope.supplier != "" && (len(pos) == 0 ||
+		(pos[0] == cli.group && len(pos) < 2) || pos[0] == "api"))), nil
 }
 
 // rotaValueFlags are the flags `rota tracker call` accepts that take the next
@@ -103,10 +114,24 @@ func trackerCallArgs(c guardCall, legacy bool) (guardCall, bool) {
 // trackerCall judges the arguments of `rota tracker call`. The provider can
 // come from config, so both CLIs' rules apply.
 func (g *guard) trackerCall(c guardCall) error {
-	if err := g.forge(ghCLI, c); err != nil || g.reason != "" {
-		return err
+	if c.prefixHidden && !g.legacy {
+		if !c.scope.probe {
+			g.deny("guard cannot read the rota tracker call verb built by expansions; run the command plainly")
+		}
+		return nil
 	}
-	return g.forge(glabCLI, c)
+	unreadable := false
+	for _, cli := range []forgeCLI{ghCLI, glabCLI} {
+		hidden, err := g.forgeChecks(cli, c)
+		if err != nil || g.reason != "" {
+			return err
+		}
+		unreadable = unreadable || hidden
+	}
+	if unreadable {
+		g.unreadableCall(c)
+	}
+	return nil
 }
 
 // forgeAPI denies a write-method api call whose endpoint ends in /merge (the
@@ -115,13 +140,13 @@ func (g *guard) trackerCall(c guardCall) error {
 func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	args := c.args
 	method, endpoint, fields := "", "", false
-	uncertain := false
+	uncertain, endpointHidden := false, false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		joined := ghJoinedField(a)
-		uncertain = uncertain || (c.hidden(i) && joined == "") || c.loss(i)
+		wordHidden := (c.hidden(i) && joined == "") || c.loss(i)
 		if joined != "" {
-			uncertain = uncertain || hiddenForgeField(joined)
+			wordHidden = wordHidden || hiddenForgeField(joined)
 		}
 		switch {
 		case a == "-X" || a == "--method":
@@ -147,17 +172,22 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 		case strings.HasPrefix(a, "-"):
 		default:
 			if a != "api" && endpoint == "" {
-				endpoint = a
+				endpoint, endpointHidden = a, c.hidden(i)
+				continue
 			}
 		}
+		uncertain = uncertain || wordHidden
 	}
 	if method == "" && fields {
 		method = "POST"
 	}
+	path, _, _ := strings.Cut(endpoint, "?")
+	readOnly := !fields && (method == "" || method == "GET" || method == "HEAD") &&
+		!strings.HasSuffix(strings.TrimRight(path, "/"), "graphql")
+	uncertain = uncertain || (endpointHidden && !readOnly)
 	if method == "" || method == "GET" || method == "HEAD" {
 		return uncertain
 	}
-	path, _, _ := strings.Cut(endpoint, "?")
 	if strings.HasSuffix(strings.TrimRight(path, "/"), "/merge") || strings.Contains(path, "/merge_trains/") {
 		g.deny("workers never merge: %s api %s %s is the orchestrator's seat", cli.name, method, path)
 	}
@@ -169,7 +199,7 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 // The endpoint is not parsed for the mutation scan: any api argument naming
 // a merge mutation is denied. A graphql query the guard cannot read (a @file,
 // --input, or a value from a variable or substitution) fails closed (#3580).
-func (g *guard) graphQL(cli forgeCLI, c guardCall) error {
+func (g *guard) graphQL(cli forgeCLI, c guardCall) (bool, error) {
 	args := c.args
 	// Scanned on every api call, whatever spelling the endpoint takes
 	// (/graphql, the full URL, a trailing slash).
@@ -178,7 +208,7 @@ func (g *guard) graphQL(cli forgeCLI, c guardCall) error {
 		for _, m := range cli.mutations {
 			if strings.Contains(a, m) {
 				g.deny("workers never merge: %s api graphql %s is the orchestrator's seat", cli.name, m)
-				return nil
+				return false, nil
 			}
 		}
 		if !strings.HasPrefix(a, "-") && strings.HasSuffix(strings.TrimRight(a, "/"), "graphql") {
@@ -186,11 +216,12 @@ func (g *guard) graphQL(cli forgeCLI, c guardCall) error {
 		}
 	}
 	if !graphql {
-		return nil
+		return false, nil
 	}
+	unreadable := false
 	for i, a := range args {
 		if a == "--input" || strings.HasPrefix(a, "--input=") {
-			return guardErr(cli.name + " api graphql --input reads a query the guard cannot see")
+			return false, guardErr(cli.name + " api graphql --input reads a query the guard cannot see")
 		}
 		field := ghJoinedField(a)
 		if field == "" && i > 0 {
@@ -203,14 +234,11 @@ func (g *guard) graphQL(cli forgeCLI, c guardCall) error {
 		}
 		a = field
 		if v, ok := strings.CutPrefix(a, "query="); ok && (v == "" || strings.ContainsAny(v[:1], "@$`")) {
-			return guardErr(cli.name + " api graphql query " + a + " is not a literal")
+			return false, guardErr(cli.name + " api graphql query " + a + " is not a literal")
 		}
-		if !g.legacy && c.loss(i) {
-			g.unreadableCall(c)
-			return nil
-		}
+		unreadable = unreadable || c.loss(i)
 	}
-	return nil
+	return !g.legacy && unreadable, nil
 }
 
 // A hidden field name can select query and supply a merge mutation. Values

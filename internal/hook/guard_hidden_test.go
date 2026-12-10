@@ -166,13 +166,29 @@ func TestGuardHiddenCommandForms(t *testing.T) {
 		{"safe stdin", func(p, op, tail, safe string) string { return "xargs " + safe }, false},
 		{"safe replacement", func(p, op, tail, safe string) string { return "find . -exec " + safe + ` -- {} \;` }, false},
 	}
+	reasons := map[string][4]string{
+		"parameter":            {"git subcommand", "command positions", "command positions", "command positions"},
+		"substitution":         {"git subcommand", "command positions", "command positions", "command positions"},
+		"backtick":             {"git subcommand", "command positions", "command positions", "command positions"},
+		"stdin":                {"xargs", "xargs", "xargs", "xargs"},
+		"xargs replacement":    {"xargs", "xargs", "xargs", "xargs"},
+		"parallel replacement": {"parallel", "parallel", "parallel", "parallel"},
+		"find replacement":     {"find -exec", "find -exec", "find -exec", "find -exec"},
+		"shell parameters":     {"positional parameters", "positional parameters", "positional parameters", "positional parameters"},
+		"hidden program":       {"guarded git call", "guarded merge call", "guarded merge call", "guarded merge call"},
+		"literal unsafe":       {"force-push", "workers never merge", "workers never merge", "workers never merge"},
+	}
 	for _, form := range forms {
-		for _, program := range programs {
+		for index, program := range programs {
 			t.Run(form.name+"/"+program.name, func(t *testing.T) {
 				line := form.line(program.prefix, program.operation, program.tail, program.safe)
 				got := Guard(line, guardEnv())
-				if (got != "") != form.deny {
-					t.Fatalf("Guard(%q) = %q, want deny=%v", line, got, form.deny)
+				want := reasons[form.name][index]
+				if form.deny && (want == "" || !strings.Contains(got, want)) {
+					t.Fatalf("Guard(%q) = %q, want refusal naming %q", line, got, want)
+				}
+				if !form.deny && got != "" {
+					t.Fatalf("Guard(%q) = %q, want allow", line, got)
 				}
 			})
 		}
@@ -181,27 +197,27 @@ func TestGuardHiddenCommandForms(t *testing.T) {
 
 func TestGuardHiddenForgeAPI(t *testing.T) {
 	for _, prefix := range []string{"gh", "glab", "rota tracker call --"} {
-		for _, args := range []string{
-			`api "$ENDPOINT" -X PUT`,
-			`api repos/o/r/pulls/12/merge -X "$METHOD"`,
-			`api graphql -f "$FIELD"`,
-			`api graphql -f "query=query { node(id: $(printf 1)) { id } }"`,
-			`api graphql -fquery=$(printf x)`,
+		for _, tc := range []struct{ args, reason string }{
+			{`api "$ENDPOINT" -X PUT`, "command positions built by expansions"},
+			{`api repos/o/r/pulls/12/merge -X "$METHOD"`, "api $METHOD repos/o/r/pulls/12/merge"},
+			{`api graphql -f "$FIELD"`, "command positions built by expansions"},
+			{`api graphql -f "query=query { node(id: $(printf 1)) { id } }"`, "command positions built by expansions"},
+			{`api graphql -fquery=$(printf x)`, "api graphql query query= is not a literal"},
 		} {
-			line := prefix + " " + args
+			line := prefix + " " + tc.args
 			t.Run(line, func(t *testing.T) {
-				if got := Guard(line, guardEnv()); got == "" {
-					t.Fatalf("Guard(%q) allowed an unreadable API position", line)
+				if got := Guard(line, guardEnv()); !strings.Contains(got, tc.reason) {
+					t.Fatalf("Guard(%q) = %q, want refusal naming %q", line, got, tc.reason)
 				}
 			})
 		}
-		for _, line := range []string{
-			"xargs " + prefix + " api repos/o/r/pulls/12/merge",
-			"find . -exec " + prefix + ` api {} \;`,
+		for _, tc := range []struct{ line, reason string }{
+			{"xargs " + prefix + " api repos/o/r/pulls/12/merge", "arguments supplied by xargs"},
+			{"find . -exec " + prefix + ` api {} \;`, "arguments supplied by find -exec"},
 		} {
-			t.Run(line, func(t *testing.T) {
-				if got := Guard(line, guardEnv()); got == "" {
-					t.Fatalf("Guard(%q) allowed supplier-built API arguments", line)
+			t.Run(tc.line, func(t *testing.T) {
+				if got := Guard(tc.line, guardEnv()); !strings.Contains(got, tc.reason) {
+					t.Fatalf("Guard(%q) = %q, want refusal naming %q", tc.line, got, tc.reason)
 				}
 			})
 		}
@@ -216,6 +232,60 @@ func TestGuardHiddenForgeAPI(t *testing.T) {
 		t.Run(line, func(t *testing.T) {
 			if got := Guard(line, guardEnv()); got != "" {
 				t.Fatalf("Guard(%q) = %q, want allow", line, got)
+			}
+		})
+	}
+}
+
+func TestGuardForgeSpecificReasonsWin(t *testing.T) {
+	for _, tc := range []struct{ line, reason string }{
+		{`rota tracker call -- api -H "$H" graphql -f query='mutation{mergeRequestAccept(...)}'`, "workers never merge: glab api graphql mergeRequestAccept is the orchestrator's seat"},
+		{`rota tracker call -- api "$E" -f query='mutation{mergeRequestAccept}'`, "workers never merge: glab api graphql mergeRequestAccept is the orchestrator's seat"},
+		{`find . -exec rota tracker call -- api graphql -f query='mutation{mergeRequestAccept(x:{})}' {} \;`, "workers never merge: glab api graphql mergeRequestAccept is the orchestrator's seat"},
+		{`gh api graphql -f x=$(a) -f query=@q.graphql`, "guard could not parse: gh api graphql query query=@q.graphql is not a literal; run the command plainly"},
+		{`rota tracker call -- api graphql -f x=$(a) -f query=$Q`, "guard could not parse: gh api graphql query query=$Q is not a literal; run the command plainly"},
+		{`rota "$V" call -- pr merge 1`, "guard cannot read the rota tracker call verb built by expansions; run the command plainly"},
+		{`rota $(echo tracker) call -- mr merge 1`, "guard cannot read the rota tracker call verb built by expansions; run the command plainly"},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			if got := Guard(tc.line, guardEnv()); got != tc.reason {
+				t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
+			}
+		})
+	}
+}
+
+func TestGuardForgeReadOnlyHiddenEndpoint(t *testing.T) {
+	for _, prefix := range []string{"gh", "glab", "rota tracker call --"} {
+		for _, args := range []string{
+			`api "repos/{owner}/{repo}/issues/$N/comments" --paginate`,
+			`api repos/o/r/issues/$N`,
+			`api -X GET "repos/o/r/issues/$N"`,
+			`api --method=GET "repos/o/r/issues/$N"`,
+			`api -X HEAD "repos/o/r/issues/$N"`,
+			`api "repos/o/r/issues/$N" -H "$HEADER"`,
+		} {
+			line := prefix + " " + args
+			t.Run(line, func(t *testing.T) {
+				if got := Guard(line, guardEnv()); got != "" {
+					t.Fatalf("Guard(%q) = %q, want allow for a read-only API call", line, got)
+				}
+			})
+		}
+	}
+}
+
+func TestGuardForgeAdditionalChangedResults(t *testing.T) {
+	for _, tc := range []struct{ line, reason string }{
+		{`xargs gh api user`, "guard cannot read the gh arguments supplied by xargs; run the command plainly"},
+		{`echo x | xargs gh api user`, "guard cannot read the gh arguments supplied by xargs; run the command plainly"},
+		{`gh $SUB list`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		{`gh "$@"`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		{`rota tracker call -R "$R" -- mr merge 1`, "guard cannot read the rota tracker call command positions built by expansions; run the command plainly"},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			if got := Guard(tc.line, guardEnv()); got != tc.reason {
+				t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
 			}
 		})
 	}
