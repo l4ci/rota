@@ -1326,7 +1326,7 @@ func TestParkFailsWhenHEADCannotBeRead(t *testing.T) {
 
 // ---- the shared release-slot sequence ----------------------------------------
 
-// Return and Reclaim run one sequence (releaseSteps). A failure mid-sequence
+// Return and Reclaim run one sequence (giveBackSteps). A failure mid-sequence
 // compensates: the claim and the in-progress state come back, and the registry
 // (which binds the issue until the last step) agrees with the tracker.
 func TestReleaseSlotFailureCompensatesForBothVerbs(t *testing.T) {
@@ -1352,9 +1352,9 @@ func TestReleaseSlotFailureCompensatesForBothVerbs(t *testing.T) {
 		})
 		t.Run(name+" freeing the slot fails", func(t *testing.T) {
 			f := newMoveFx(t)
-			r := slotRelease{root: f.root, be: f.be, slot: "ben", id: "12", verb: name, round: 1, reason: "x",
-				claimID: "ben@1", sweep: name == "reclaim", gone: name == "reclaim", tolerate: tolerateMissing(new([]string), "12")}
-			steps := f.env.releaseSteps(bg, r, &released{})
+			r := slotRelease{cause: releaseReason(name), root: f.root, be: f.be, slot: "ben", id: "12", verb: name, round: 1, reason: "x",
+				claimID: "ben@1", tolerate: tolerateMissing(new([]string), "12")}
+			steps := f.env.giveBackSteps(bg, r, &released{})
 			last := len(steps) - 1 // the failure lands where freeing the slot would
 			steps[last] = step{name: "boom", do: func() error { return errors.New("boom") }}
 			if err := runSteps(steps); err == nil || strings.Contains(err.Error(), "rollback incomplete") {

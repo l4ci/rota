@@ -267,14 +267,18 @@ func (e Env) parkMerged(ctx context.Context, root, name string) error {
 		return fmt.Errorf("slot %s has uncommitted changes", name)
 	}
 	base := strutil.FirstNonEmpty(s.Base(), e.Base)
-	if _, errOut, code := e.gitOut(ctx, s.Worktree(), "switch", "-q", "-C", worker.ParkBranch(name), base); code != 0 {
-		return fmt.Errorf("could not switch %s to park/%s: %s", name, name, errOut)
-	}
-	held := s.HeldID()
-	if err := freeSlot(root, name, false, stamp.Format(e.Worker.Now())); err != nil {
-		return err
-	}
-	return worker.ClearItemStart(root, held)
+	return runSteps(e.giveBackSteps(ctx, slotRelease{
+		cause: releaseMerged, root: root, slot: name, id: s.HeldID(), members: s.Bundle(),
+		prepare: []step{{name: "park merged worktree", do: func() error {
+			if _, errOut, code := e.gitOut(ctx, s.Worktree(), "switch", "-q", "-C", worker.ParkBranch(name), base); code != 0 {
+				return fmt.Errorf("could not switch %s to park/%s: %s", name, name, errOut)
+			}
+			return nil
+		}}},
+		finish: &step{name: "free the slot", do: func() error {
+			return freeSlot(root, name, false, stamp.Format(e.Worker.Now()))
+		}},
+	}, &released{}))
 }
 
 // editSlot edits one slot under the registry lock. A slot that is not there is
