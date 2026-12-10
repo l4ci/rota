@@ -86,7 +86,7 @@ func TestRunTrainReportsCulpritAndEndsLandedItems(t *testing.T) {
 		if o.Round == nil || !reflect.DeepEqual(o.Targets, []string{"good", "kit"}) {
 			t.Fatalf("options: %+v", o)
 		}
-		return TrainResult{Verdict: landing.GateVerifyFailed, Culprit: "kit", SHA: "abc1234", Verified: []string{"check"}, Members: []landing.TrainMember{{Target: "good", Branch: "good", Landed: true}, {Target: "kit"}}, Err: "TRAIN-FAIL kit"}, nil
+		return TrainResult{Verdict: landing.GateVerifyFailed, Culprit: "kit", SHA: "abc1234", Verified: []string{"check"}, Members: []landing.TrainMember{{Target: "good", Branch: "good", Landed: true, MergeCommit: "def5678"}, {Target: "kit"}}, Err: "TRAIN-FAIL kit"}, nil
 	}}, Report: func(_ context.Context, _ string, r Report) error {
 		if len(b.calls) != 1 {
 			t.Fatalf("bookkeeping before reports: %v", b.calls)
@@ -101,8 +101,8 @@ func TestRunTrainReportsCulpritAndEndsLandedItems(t *testing.T) {
 	if len(reports) != 2 || reports[0].Gate.Verdict != landing.GatePass || reports[1].Gate.SHA != "abcdef0" || reports[1].Gate.PR != "20" || !strings.Contains(reports[1].Body, "TRAIN-FAIL kit") {
 		t.Fatalf("reports: %+v", reports)
 	}
-	if body := reports[0].Body; !strings.Contains(body, "Merge commit: `abc1234`") || strings.Contains(body, "Reviewed SHA") {
-		t.Fatalf("landed member must label the train's merge commit:\n%s", body)
+	if body := reports[0].Body; !strings.Contains(body, "Merge commit: `def5678`") || strings.Contains(body, "Reviewed SHA") {
+		t.Fatalf("landed member must label its own merge commit:\n%s", body)
 	}
 	if !reflect.DeepEqual(b.calls, []string{"targets:good,kit", "start:1", "bestof:1", "bounces:1"}) || !reflect.DeepEqual(b.releases, []string{"1@dana"}) {
 		t.Fatalf("book: %+v", b)

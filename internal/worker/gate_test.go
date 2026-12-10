@@ -415,22 +415,37 @@ func TestGateResolutionFailures(t *testing.T) {
 }
 
 func TestGateResultShape(t *testing.T) {
-	w := newWorld(t, ghURL)
-	w.setConfig(`{"test":{"full":["true"," ","echo hi"]}}`)
-	res, err := w.gate(false, GateOpts{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Verdict != landing.GatePass || strings.Join(res.Verified, "|") != "true|echo hi" || res.VerifySkipped || !res.Changed ||
-		res.PR != ghURL || res.Branch != "w1" || res.Base != "main" || len(res.SHA) < 7 {
-		t.Errorf("%+v", res)
-	}
-	if want := gittest.Run(t, w.dir, "rev-parse", "--short", "HEAD"); res.SHA != want {
-		t.Errorf("sha = %s, want %s", res.SHA, want)
-	}
-	report := gatereport.RenderReport(res)
-	if !strings.Contains(report, "Merge commit: `"+res.SHA+"`") || strings.Contains(report, "Reviewed SHA") {
-		t.Errorf("passing report must label the merge commit:\n%s", report)
+	for _, tc := range []struct{ name, pr, mode string }{
+		{"forge merge", ghURL, "ok"},
+		{"no merge SHA", glURL, "ff"},
+		{"local merge", "", "ok"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, tc.pr)
+			w.mode = tc.mode
+			if tc.pr == "" {
+				gittest.Run(t, w.dir, "fetch", "-q", "origin", "w1:w1")
+			}
+			w.setConfig(`{"test":{"full":["true"," ","echo hi"]}}`)
+			res, err := w.gate(false, GateOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Verdict != landing.GatePass || strings.Join(res.Verified, "|") != "true|echo hi" || res.VerifySkipped || !res.Changed ||
+				res.PR != tc.pr || res.Branch != "w1" || res.Base != "main" || len(res.SHA) < 7 {
+				t.Errorf("%+v", res)
+			}
+			if want := gittest.Run(t, w.dir, "rev-parse", "--short", "HEAD"); res.SHA != want {
+				t.Errorf("sha = %s, want %s", res.SHA, want)
+			}
+			if tc.mode == "ff" && res.SHA != w.forgeWord("sha")[:7] {
+				t.Errorf("no merge SHA must fall back to verified head %s, got %s", w.forgeWord("sha"), res.SHA)
+			}
+			report := gatereport.RenderReport(res)
+			if !strings.Contains(report, "Merge commit: `"+res.SHA+"`") || strings.Contains(report, "Reviewed SHA") {
+				t.Errorf("passing report must label the merge commit:\n%s", report)
+			}
+		})
 	}
 }
 

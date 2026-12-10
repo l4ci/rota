@@ -49,11 +49,7 @@ func (runner gateRun) stepMerge(result landing.GateResult, target GateTarget, fo
 		}
 	}
 	g.res.Changed = true
-	if g.remote {
-		g.res.SHA, _ = g.git(g.root, "rev-parse", "--short=7", "HEAD")
-	} else {
-		g.res.SHA = strutil.ShortSHA(g.landed)
-	}
+	g.res.SHA = strutil.ShortSHA(g.landed)
 	g.res.MergeCommit = g.res.SHA
 	return finish(false, nil)
 }
