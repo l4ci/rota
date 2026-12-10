@@ -168,6 +168,10 @@ func TestMigrateLabelsPreviewAndApplyAgreeOnTheKey(t *testing.T) {
 	if got := run(); !strings.Contains(got, "would retire issues.labels.support") {
 		t.Errorf("preview: %s", got)
 	}
+	// The preview's changed flag agrees with what apply does.
+	if code, env, _ := rotaRunWith(t, deps, "--json", "-C", root, "migrate", "labels"); code != ExitOK || envObj(env, "data")["changed"] != true {
+		t.Errorf("preview changed: exit %d data %v", code, envObj(env, "data"))
+	}
 	raw, _ := os.ReadFile(filepath.Join(root, ".rota/config.json"))
 	if !strings.Contains(string(raw), "remote") {
 		t.Fatal("preview wrote the config")

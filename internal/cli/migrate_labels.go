@@ -107,7 +107,7 @@ func migrateLabels(fs *flag.FlagSet) RunFunc {
 		if text == "" {
 			text = "nothing to migrate"
 		}
-		data := jsonx.Obj("applied", *apply, "issues", rows, "changed", changed && *apply)
+		data := jsonx.Obj("applied", *apply, "issues", rows, "changed", changed)
 		res := Result{Data: data, Text: text}
 		if merr != nil {
 			var conflict *migrate.LabelConflictError
