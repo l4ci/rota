@@ -1185,6 +1185,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 			}
 		}
 		gr, err := shielded.Gate(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round, in: &p.in})
+		res.Members[i].MergeCommit = gr.MergeCommit
 		res.Notes = appendNew(res.Notes, gr.Notes...)
 		res.Notes = appendNew(res.Notes, gr.Warnings...)
 		res.Changed = res.Changed || gr.Changed

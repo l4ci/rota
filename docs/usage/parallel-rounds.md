@@ -1197,6 +1197,13 @@ they match, that is the pass. When the base moved between the last check and the
 with `data.changed` true, and you fix forward with a new PR. With `test.fullWhere` set to `ci`, CI
 checks the merge result first and nothing lands when it fails.
 
+After landing, the gate's pass text, JSON `sha` and posted report identify the PR's
+landed commit, even if another push has advanced the base. When the forge provides
+no merge commit for a fast-forward or rebase merge, the verified PR head is used.
+Each landed train member's report identifies its own landed commit. A failed
+post-landing verification names the local `HEAD` it checked, which can include
+later pushes to the base.
+
 For local verification, the gate and train retry a configured command once when its output
 identifies assertion failures. Recognised runners: `go test` (`--- FAIL: <test>` followed by a final `FAIL` summary),
 Playwright's list reporter (numbered `N) <title>` failures plus an `N failed` line), Vitest (` FAIL  <file> > <name>` plus a
