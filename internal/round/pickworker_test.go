@@ -14,6 +14,7 @@ import (
 	"github.com/l4ci/rota/internal/cfgdir"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/harness"
+	"github.com/l4ci/rota/internal/limits"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/worker"
@@ -280,6 +281,83 @@ func TestPlaceTreatsAFailedCodexReadAsUnknown(t *testing.T) {
 	f.pool(t, poolCfg, map[string]float64{"a": 90})
 	pf, err := f.place(t, func(in *preflightIn) { in.SlotKind, in.SlotAccount = "", "" })
 	wantPlacement(t, pf, err, harness.Claude, "a", false)
+}
+
+func TestAssignLoggedLimitsRefuseAsQuota(t *testing.T) {
+	f := newAssignFixture(t)
+	f.pool(t, poolCfg, map[string]float64{"a": 10})
+	f.labelled("12", "harness:codex")
+	logCodexPoolLimits(t, f.root)
+	if c := f.env.QuotaCap(bg, f.root, f.set); c.Reduced() {
+		t.Fatalf("Claude still has headroom: %+v", c)
+	}
+	_, err := f.assign("12", "ben", nil)
+	if by := blockedBy(t, err); by != blockedby.Quota {
+		t.Fatalf("blockedBy %q, want quota: %v", by, err)
+	}
+	for _, want := range []string{"the codex harness", "round.accounts", "slots fill again at 2026-10-08 13:00 UTC", "c1", "c2"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q lacks %q", err, want)
+		}
+	}
+	if len(f.be.claims) != 0 || len(f.host.spawned) != 0 {
+		t.Fatalf("refusal claimed or dispatched: claims %v, spawns %v", f.be.claims, f.host.spawned)
+	}
+}
+
+func logCodexPoolLimits(t *testing.T, root string) {
+	t.Helper()
+	for i, account := range []string{"c1", "c2"} {
+		if _, err := limits.Append(root, limits.Entry{Kind: harness.Codex, Account: account, Status: limits.StatusWaiting,
+			ResetsAt: limits.Time(quotaNow.Add(time.Duration(2-i) * time.Hour))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAssignLoggedLimitsKeepLoginProblems(t *testing.T) {
+	f := newAssignFixture(t)
+	f.pool(t, poolCfg, map[string]float64{"a": 10})
+	f.env.Worker = loggedOut{f.env.Worker, "/h"}
+	f.labelled("12", "harness:codex")
+	logCodexPoolLimits(t, f.root)
+	_, err := f.assign("12", "ben", nil)
+	if by := blockedBy(t, err); by != blockedby.NoLogin {
+		t.Fatalf("blockedBy %q, want no login: %v", by, err)
+	}
+	for _, want := range []string{"codex c1: no login (not logged in)", "codex c2: no login (not logged in)"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal %q lacks %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "cooling") || strings.Contains(err.Error(), "limited until") {
+		t.Errorf("login problems hidden by limit log: %v", err)
+	}
+}
+
+func TestAssignIgnoresInapplicableLoggedLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, account string
+		reset               time.Time
+	}{
+		{"usage meter wins", harness.Claude, "a", quotaNow.Add(time.Hour)},
+		{"expired limit", harness.Codex, "c1", quotaNow.Add(-time.Hour)},
+		{"unnamed limit", harness.Codex, "", quotaNow.Add(time.Hour)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAssignFixture(t)
+			f.pool(t, poolCfg, map[string]float64{"a": 10})
+			f.labelled("12", "harness:"+tc.kind)
+			if _, err := limits.Append(f.root, limits.Entry{Kind: tc.kind, Account: tc.account, Status: limits.StatusWaiting,
+				ResetsAt: limits.Time(tc.reset)}); err != nil {
+				t.Fatal(err)
+			}
+			res, err := f.assign("12", "ben", nil)
+			if err != nil || res.Kind != tc.kind {
+				t.Fatalf("assign: %+v, %v", res, err)
+			}
+		})
+	}
 }
 
 // No pool configured: nothing to balance, the slot's kind (else claude) runs.

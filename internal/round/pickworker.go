@@ -213,6 +213,8 @@ func (e Env) poolEntries(ctx context.Context, ms meterReadings, kind string, lis
 		}
 		if at, ok := coolingByLog[acct.Name]; ok && acct.Name != "" && pe.Skip == "" {
 			pe.Skip = "limited until " + stamp.Display(at)
+			pe.Meter.Verdict = usagelimit.VerdictCooling
+			pe.Meter.ResetsAt = &at
 		}
 		entries = append(entries, pe)
 	}
