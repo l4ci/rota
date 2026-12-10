@@ -806,3 +806,38 @@ func TestDoneWarnsForGateBodyRefusals(t *testing.T) {
 		})
 	}
 }
+
+// A worker runs done from its worktree: Root is the worktree, where the
+// gitignored registry does not exist, and PoolRoot holds the archive. A relay
+// archived under the PR stays citable (it is what the gate accepts); one never
+// logged still warns.
+func TestDoneReadsRelayArchiveFromPoolRoot(t *testing.T) {
+	approvals := "Closes #7\n## Approvals\n%s\n## Rulings\nNone\n## Assumptions\nNone\n"
+	for _, tc := range []struct {
+		name, cite string
+		wantWarn   bool
+	}{
+		{name: "archived relay cited", cite: "orchestrator relay round 2"},
+		{name: "never logged relay cited", cite: "orchestrator relay round 9", wantWarn: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newDoneRig(t, oneSlot, fastCfg)
+			r.pass("7", proof.FastTierCheck)
+			f := doneClosingForge{donePRForge: donePRForge{info: tracker.PRInfo{Body: fmt.Sprintf(approvals, tc.cite), State: "OPEN"}}, seamIssues: &seamIssues{}, nums: []int{7}}
+			r.forge(f.donePRForge)
+			r.deps.Env.Config = memConfig(t, `{"forge":{"provider":"github"},"issues":{"source":"forge"},"test":{"fast":["go test ./x"]}}`)
+			r.deps.Env.Forge = func(string, string, tracker.Settings) (Forge, error) { return f, nil }
+			if err := Update(r.root, func(d *Doc) { d.KeepRelays(ghURL, relayLog(2, "use the shared cache")) }); err != nil {
+				t.Fatal(err)
+			}
+			worktree := t.TempDir() // no .rota/workers.json here
+			res, err := Done(DoneRequest{Root: worktree, PoolRoot: r.root, Slot: "ben"}, r.deps)
+			if err != nil || !res.Changed {
+				t.Fatalf("res %+v err %v", res, err)
+			}
+			if got := strings.Contains(strings.Join(res.Warnings, "\n"), "provenance"); got != tc.wantWarn {
+				t.Errorf("provenance warning = %v, want %v: %q", got, tc.wantWarn, res.Warnings)
+			}
+		})
+	}
+}

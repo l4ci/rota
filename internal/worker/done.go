@@ -183,7 +183,7 @@ func done(req DoneRequest, dp DoneDeps, res *DoneResult) error {
 			return err
 		}
 	}
-	donePRSections(env, req, dp, sl, res)
+	donePRSections(env, req, dp, reg, sl, res)
 	return markDone(env, req, dp, sl, id, res)
 }
 
@@ -191,7 +191,7 @@ func done(req DoneRequest, dp DoneDeps, res *DoneResult) error {
 // gate to check it later. It runs the PR-body refusals the gate would raise
 // (required sections, Approvals against the relay log, closing keyword and
 // partial-slice rules) so a worker fixes them once, before the train.
-func donePRSections(env Env, req DoneRequest, dp DoneDeps, sl *Slot, res *DoneResult) {
+func donePRSections(env Env, req DoneRequest, dp DoneDeps, reg Registry, sl *Slot, res *DoneResult) {
 	pr, ok := donePRView(env, req.Root, sl)
 	if !ok {
 		return
@@ -216,7 +216,7 @@ func donePRSections(env Env, req DoneRequest, dp DoneDeps, sl *Slot, res *DoneRe
 		}
 	}
 	if approvals {
-		c := citableRelays(env.Ctx, LoadRegistryTolerant(req.Root), cfg, issues, sl.Relays(), pr.URL, HeldID(sl.Task(), sl.Branch(), sl.Name()), sl.Branch())
+		c := citableRelays(env.Ctx, reg, cfg, issues, sl.Relays(), pr.URL, HeldID(sl.Task(), sl.Branch(), sl.Name()), sl.Branch())
 		if msg := c.refusal(body); msg != "" {
 			doneWarning(dp, res, fmt.Sprintf("PR %s would fail the gate's provenance check: %s", pr.URL, msg))
 		}
