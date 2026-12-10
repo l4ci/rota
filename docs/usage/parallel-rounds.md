@@ -499,7 +499,11 @@ The autopilot skips that refusal and continues to the next candidate.
   best, a fresh slot takes the one holding the fewest slots, then the `round.harnesses` order, so one
   tick does not send every slot to one account. `--kind` or a `harness:` label leaves that harness's
   accounts; `--model` or a `model:` label the harness whose `round.tiers` names the model. With no
-  usable account `assign` is refused with `blockedBy: quota`, naming the restriction. The output and
+  usable account `assign` is refused with `blockedBy: quota`, naming the restriction. For harnesses
+  without a usage meter, an unexpired logged limit counts as cooling even when the quota read is
+  unavailable. When every allowed account is cooling, `assign` and `round switch` without
+  `--account` name the earliest reset, and the tick reports the round as capped. An account with
+  a login problem still reports `no login` when it also has a logged limit. The output and
   `--json` `placement` name the account, its harness and headroom, and whether the slot kept or moved.
   A usage pick writes no label, so the next assign balances again. The change reaches the next
   dispatch only, never a running session. With `round.harnesses` unset and no `round.accounts`
