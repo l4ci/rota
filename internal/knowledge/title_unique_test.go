@@ -64,3 +64,14 @@ func TestReplaceAllowsCaseChangeInPlace(t *testing.T) {
 		}
 	}
 }
+
+// Replace with old equal to new is a no-op in both stores: it selects nothing,
+// so a fragment no bullet holds is no error.
+func TestReplaceOldEqualsNewIsNoOp(t *testing.T) {
+	s := lockedStore(t)
+	writeBullets(t, s, "## A\n\n- **One** — a\n")
+	res, err := s.Replace("", "A", "absent", "absent")
+	if err != nil || res.Changed {
+		t.Fatalf("replace = %+v, %v", res, err)
+	}
+}

@@ -3,9 +3,9 @@ package knowledge
 import (
 	"errors"
 	"fmt"
+	"github.com/l4ci/rota/internal/bulletedit"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/bulletfmt"
@@ -105,34 +105,20 @@ func (s Store) addLocked(scope, target, topic, title, body, date, sha string) (A
 		date = s.today()
 	}
 	body = strings.TrimRight(body, "\n")
-	content, err := ReadFile(target)
+	t, err := s.openTopic(scope, target, topic)
 	if err != nil {
 		return AddResult{}, err
 	}
-	start, end, ok := section.Find(content, topic)
-	if !ok {
-		return AddResult{}, notFound("topic '%s' not found in %s", topic, target)
-	}
-	if stored, ok := bulletfmt.FindTitle(content[start:end], title); ok {
-		// A repeat still registers the stored title in the
-		// sidecar, so a bullet that predates tiering gets tracked.
-		return AddResult{}, s.initTierUnlessGlossary(scope, topic, stored)
-	}
-	if tiered(topic) {
-		if err := s.preflightTier(scope, func(sc *Sidecar) error { return sc.checkIdentity(topic, title) }); err != nil {
-			return AddResult{}, err
-		}
-	}
-	bullet := renderBullet(title, body, date, sha)
-	rest := strings.TrimLeft(content[start:end], "\n")
-	newBody := "\n" + bullet + "\n" + rest
-	if !strings.HasSuffix(newBody, "\n") {
-		newBody += "\n"
-	}
-	if err := writeText(target, section.Replace(content, topic, newBody), fsio.WriteFileAtomic); err != nil {
+	res, err := bulletedit.Add(t, title, renderBullet(title, body, date, sha), "")
+	if err != nil {
 		return AddResult{}, err
 	}
-	return AddResult{Changed: true}, s.initTierUnlessGlossary(scope, topic, title)
+	if !res.Changed {
+		// A repeat still registers the stored title in the
+		// sidecar, so a bullet that predates tiering gets tracked.
+		return AddResult{}, s.initTierUnlessGlossary(scope, topic, res.Stored)
+	}
+	return AddResult{Changed: true}, nil
 }
 
 func (s Store) initTierUnlessGlossary(scope, topic, title string) error {
@@ -455,87 +441,12 @@ func (s Store) Replace(scope, topic, old, new string) (ReplaceResult, error) {
 }
 
 func (s Store) replaceLocked(scope, km, topic, old, new string) (ReplaceResult, error) {
-	content, err := ReadFile(km)
-	if err != nil {
-		return ReplaceResult{}, err
-	}
-	st, en, ok := section.Find(content, topic)
-	if !ok {
-		return ReplaceResult{}, notFound("topic '%s' not found in %s", topic, km)
-	}
 	res := ReplaceResult{File: km}
-	if old == new {
-		return res, nil
-	}
-	body := content[st:en]
-	lines := strings.Split(body, "\n")
-	hits := bulletfmt.SelectFragment(lines, old)
-	switch {
-	case len(hits) == 0:
-		return res, notFound("no bullet under '%s' contains '%s' in %s", topic, old, km)
-	case len(hits) > 1:
-		return res, fmt.Errorf("%w: '%s' matches %d bullets under '%s'; use a longer fragment", ErrMultiMatch, old, len(hits), topic)
-	}
-	h := hits[0]
-	end := bulletfmt.End(lines, h)
-	edited := bulletfmt.ReplaceIn(lines[h:end], old, new)
-	if err := bulletfmt.CheckMarker(edited[0]); err != nil {
+	t, err := s.openTopic(scope, km, topic)
+	if err != nil {
 		return res, err
 	}
-	oldTitle, _ := bulletfmt.Title(lines[h])
-	newTitle, _ := bulletfmt.Title(edited[0])
-	// A case change in place introduces no title.
-	if !strings.EqualFold(oldTitle, newTitle) {
-		if err := bulletfmt.CheckFree(lines, h, newTitle); err != nil {
-			return res, fmt.Errorf("%w (under '## %s' in %s)", err, topic, km)
-		}
-	}
-	newBody := strings.Join(append(append(lines[:h:h], edited...), lines[end:]...), "\n")
-	// What the edit does to the old title's tier record: it follows a new
-	// title, and goes with a removed one unless a twin on disk still holds it.
-	var retier func(*Sidecar) (bool, error)
-	switch {
-	case oldTitle == "" || oldTitle == newTitle:
-	case newTitle != "":
-		retier = func(sc *Sidecar) (bool, error) { return sc.Retitle(topic, oldTitle, newTitle) }
-	case !slices.ContainsFunc(bulletfmt.Bullets(newBody), func(b bulletfmt.Bullet) bool { return b.Title == oldTitle }):
-		retier = func(sc *Sidecar) (bool, error) { return sc.Delete(topic, oldTitle) }
-	}
-	if retier != nil {
-		if err := s.preflightTier(scope, func(sc *Sidecar) error { _, err := retier(sc); return err }); err != nil {
-			return res, err
-		}
-	}
-	edit := func() error {
-		if retier != nil {
-			// Buffered hits are keyed by the old title: fold them before the write.
-			if _, err := s.FoldHits(scope); err != nil {
-				return err
-			}
-		}
-		next := content[:st] + newBody + content[en:]
-		if err := writeText(km, next, fsio.WriteFileAtomic); err != nil {
-			return err
-		}
-		res.Changed = true
-
-		if retier == nil {
-			return nil
-		}
-		sidecar, err := s.TierPath(scope)
-		if err != nil {
-			return err
-		}
-		if fileExists(sidecar) {
-			return Update(sidecar, retier)
-		}
-		return nil
-	}
-	if oldTitle != "" && newTitle != "" && oldTitle != newTitle {
-		err = s.rekeyContradictions(scope, topic, oldTitle, topic, newTitle, edit)
-	} else {
-		err = edit()
-	}
+	res.Changed, err = bulletedit.Replace(t, old, new, func(string) string { return "" })
 	return res, err
 }
 
@@ -552,44 +463,14 @@ func (s Store) Remove(scope, topic, title string) (RemoveResult, error) {
 	if err != nil {
 		return RemoveResult{}, err
 	}
-	sidecar, err := s.TierPath(scope)
-	if err != nil {
-		return RemoveResult{}, err
-	}
 	res := RemoveResult{File: km}
 	err = lockFiles([]string{km}, func() error {
-		content, err := ReadFile(km)
+		t, err := s.openTopic(scope, km, topic)
 		if err != nil {
 			return err
 		}
-		st, en, ok := section.Find(content, topic)
-		if !ok {
-			return notFound("topic '%s' not found in %s", topic, km)
-		}
-		body := content[st:en]
-		hit, err := selectBullet(body, title, fmt.Sprintf("'## %s' in %s", topic, km))
-		if err != nil {
-			return err
-		}
-		// The tier entry is keyed by the stored title, not the typed one.
-		title = hit.Title
-		a := st + hit.Start
-		if err := s.preflightTier(scope, func(sc *Sidecar) error { _, err := sc.Delete(topic, title); return err }); err != nil {
-			return err
-		}
-		// Buffered hits are keyed by this bullet: fold them before the write
-		// so a failed fold changes nothing and no later fold recreates the entry.
-		if _, err := s.FoldHits(scope); err != nil {
-			return err
-		}
-		next := bulletfmt.DeleteSpan(content, a, st+bulletfmt.EndOffset(body, hit.Start))
-		if err := writeText(km, next, fsio.WriteFileAtomic); err != nil {
-			return err
-		}
-		if !fileExists(sidecar) {
-			return nil
-		}
-		return Update(sidecar, func(sc *Sidecar) (bool, error) { return sc.Delete(topic, title) })
+		_, err = bulletedit.Remove(t, title, "")
+		return err
 	})
 	return res, err
 }

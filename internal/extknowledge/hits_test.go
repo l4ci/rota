@@ -128,3 +128,40 @@ func TestHitsTornLineSkipped(t *testing.T) {
 		t.Fatalf("hit after torn line = %d, %v", n, err)
 	}
 }
+
+// A retitle moves the hits recorded on the bullet to its new title, so the
+// stats do not show it as unused.
+func TestReplaceRetitleKeepsHits(t *testing.T) {
+	f := newFixture(t, "")
+	c := f.clone()
+	if _, n, err := c.Hit("Go", "Table tests", "game"); err != nil || n != 1 {
+		t.Fatalf("Hit = %d, %v", n, err)
+	}
+	if _, err := c.Replace(context.Background(), ReplaceIn{Topic: "Go", Old: "**Table tests**", New: "**Subtests**"}); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := statHits(t, c)
+	var got int
+	for _, b := range m["Go"].Items {
+		if b.Title == "Subtests" {
+			got = b.Hits
+		}
+	}
+	if got != 1 {
+		t.Fatalf("hits under the new title = %d, want 1", got)
+	}
+}
+
+// Replace with Old equal to New is a no-op in both stores: it selects nothing,
+// so a fragment no bullet holds is no error.
+func TestReplaceOldEqualsNewIsNoOp(t *testing.T) {
+	f := editFixture(t, "")
+	before, n := goFile(t, f), commitCount(t, f)
+	res, err := f.clone().Replace(context.Background(), ReplaceIn{Topic: "Go", Old: "absent", New: "absent"})
+	if err != nil || res.Changed {
+		t.Fatalf("Replace = %+v, %v", res, err)
+	}
+	if goFile(t, f) != before || commitCount(t, f) != n {
+		t.Fatal("a no-op replace wrote something")
+	}
+}

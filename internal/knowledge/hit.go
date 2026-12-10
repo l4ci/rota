@@ -3,6 +3,7 @@ package knowledge
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/stamp"
 	"os"
 	"path/filepath"
@@ -60,42 +61,52 @@ func (s Store) Hit(scope, topic, title string) (HitResult, error) {
 		if err != nil {
 			return err
 		}
-		title, err = s.storedTitle(scope, topic, title)
+		t, err := s.hitTopic(scope, km, topic)
 		if err != nil {
 			return err
 		}
-		h := pendingHit{Topic: topic, Title: title, Date: s.today()}
-		res.Entry, res.Promoted, res.PromotionBlocked, err = bumpHit(sc, h, s.PromoteThreshold(), cm)
-		if err != nil {
-			return err
-		}
-		res.Changed = true
-		return appendPending(hp, h)
+		_, err = bulletedit.Hit(t, title, func(stored string) error {
+			h := pendingHit{Topic: topic, Title: stored, Date: s.today()}
+			res.Entry, res.Promoted, res.PromotionBlocked, err = bumpHit(sc, h, s.PromoteThreshold(), cm)
+			if err != nil {
+				return err
+			}
+			res.Changed = true
+			return appendPending(hp, h)
+		})
+		return err
 	})
 	return res, err
 }
 
-// storedTitle is the title the one bullet under topic carries, found by the
-// shared title rule (bulletfmt.ResolveTitle): it refuses a title that names no
-// bullet, as the external store's Hit does, so a typo cannot leave an orphan
-// tier record, and a title two bullets share up to case. Hit keys its tier and
+// hitTopic opens topic for a hit: a missing topic holds no bullets, so the
+// shared title rule refuses the title as it does the external store's Hit, and
+// a typo cannot leave an orphan tier record. Hit keys its tier and
 // contradiction rows by the stored title, never the typed one.
+func (s Store) hitTopic(scope, km, topic string) (*localTopic, error) {
+	content, err := ReadFile(km)
+	if err != nil {
+		return nil, err
+	}
+	t := &localTopic{s: s, scope: scope, km: km, topic: topic, where: fmt.Sprintf("under %q", topic)}
+	if start, end, ok := section.Find(content, topic); ok {
+		t.lines = strings.Split(content[start:end], "\n")
+	}
+	return t, nil
+}
+
+// storedTitle is the title the one bullet under topic carries, by the shared
+// title rule; tier verbs use it to key their records.
 func (s Store) storedTitle(scope, topic, title string) (string, error) {
-	target, err := s.KnowledgePath(scope)
+	km, err := s.KnowledgePath(scope)
 	if err != nil {
 		return "", err
 	}
-	content, err := ReadFile(target)
+	t, err := s.hitTopic(scope, km, topic)
 	if err != nil {
 		return "", err
 	}
-	start, end, ok := section.Find(content, topic)
-	var body string
-	if ok {
-		body = content[start:end]
-	}
-	hit, err := selectBullet(body, title, fmt.Sprintf("%q", topic))
-	return hit.Title, err
+	return bulletedit.Hit(t, title, func(string) error { return nil })
 }
 
 // contraKey is how a queue entry and a bullet meet: the topic exactly, the

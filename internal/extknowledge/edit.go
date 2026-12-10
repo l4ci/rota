@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/bulletfmt"
 )
 
@@ -13,8 +14,10 @@ import (
 type edit struct {
 	c     Clone
 	pol   Policy
+	name  string // the topic as typed, for error text
 	topic Topic
 	lines []string
+	res   WriteResult
 }
 
 // beginEdit reads the policy and topic file while mutate owns a clean,
@@ -31,7 +34,7 @@ func (c Clone) beginEdit(ctx context.Context, name string) (*edit, error) {
 	if raw == nil {
 		return nil, fmt.Errorf("%w: topic file %s does not exist", ErrNotFound, t.File)
 	}
-	return &edit{c: c, pol: pol, topic: t, lines: strings.Split(string(raw), "\n")}, nil
+	return &edit{c: c, pol: pol, name: name, topic: t, lines: strings.Split(string(raw), "\n")}, nil
 }
 
 // land writes the edited file and lands it by the policy.
@@ -39,6 +42,54 @@ func (e *edit) land(ctx context.Context, message string) (WriteResult, error) {
 	p := &plan{message: message, slug: e.topic.Slug}
 	p.set(e.topic.File, strings.Join(e.lines, "\n"))
 	return e.c.land(ctx, e.pol, p)
+}
+
+// editTarget is an open edit seen as a bulletedit.Target: the one title
+// namespace is the split topic's family, and Commit lands the file, then moves
+// the hits a retitle left under the old title.
+type editTarget struct {
+	*edit
+	ctx context.Context
+}
+
+func (t editTarget) Lines() []string { return t.lines }
+func (t editTarget) Skip(i int) bool { return t.topic.Split && isSubIndexLine(t.lines[i]) }
+func (t editTarget) Where() string   { return fmt.Sprintf("in %q", t.name) }
+
+func (t editTarget) Refuse(r bulletedit.Refusal, fragment string) error {
+	if r == bulletedit.ManyMatch {
+		return fmt.Errorf("%w: %q is in several bullets of %q; use a longer fragment", ErrMultiMatch, fragment, t.name)
+	}
+	return fmt.Errorf("%w: no bullet in %q has %q in its title or body", ErrNotFound, t.name, fragment)
+}
+
+func (t editTarget) Find(title string) (string, bool, error) {
+	taken, err := t.c.familyHasTitle(family(t.topic), title)
+	return title, taken, err
+}
+
+func (t editTarget) CheckFree(title string, _ int) error {
+	taken, err := t.c.familyHasTitle(family(t.topic), title)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return fmt.Errorf("%w: a bullet titled '%s' is already there (in %q)", ErrExists, title, family(t.topic))
+	}
+	return nil
+}
+
+func (t editTarget) Commit(ch bulletedit.Change) error {
+	t.lines = ch.Lines
+	var err error
+	t.edit.res, err = t.edit.land(t.ctx, ch.Message)
+	if err != nil {
+		return err
+	}
+	if ch.Kind == bulletedit.KindReplace && ch.OldTitle != "" && ch.NewTitle != "" && !strings.EqualFold(ch.OldTitle, ch.NewTitle) {
+		return t.c.rekeyHits(t.topic, ch.OldTitle, ch.NewTitle)
+	}
+	return nil
 }
 
 // bullets lists the bullets of the open file; a split topic's sub-index lines
@@ -60,22 +111,14 @@ func (c Clone) remove(ctx context.Context, in RmIn) (WriteResult, error) {
 	if err != nil {
 		return WriteResult{}, err
 	}
-	bs := e.bullets()
-	titles := make([]string, len(bs))
-	for i, b := range bs {
-		titles[i] = b.Title
-	}
-	i, err := bulletfmt.ResolveTitle(titles, in.Title)
-	if err != nil {
-		return WriteResult{}, fmt.Errorf("%w (in %q)", err, in.Topic)
-	}
-	e.lines = bulletfmt.DeleteBullet(e.lines, bs[i].Line)
-	return e.land(ctx, fmt.Sprintf("knowledge: remove %q from %s", strings.TrimSpace(in.Title), in.Topic))
+	_, err = bulletedit.Remove(editTarget{e, ctx}, in.Title, fmt.Sprintf("knowledge: remove %q from %s", strings.TrimSpace(in.Title), in.Topic))
+	return e.res, err
 }
 
 // Replace swaps in.Old for in.New inside the title and body of the one bullet
 // that holds in.Old, then lands it. The stamp is not searched or changed, so
-// an Old that touches it matches nothing. Old equal to New is no change.
+// an Old that touches it matches nothing. Old equal to New is no change, and
+// selects no bullet.
 func (c Clone) Replace(ctx context.Context, in ReplaceIn) (res WriteResult, err error) {
 	if err := bulletfmt.CheckLine("replacement", in.New); err != nil {
 		return WriteResult{}, err
@@ -92,46 +135,28 @@ func (c Clone) replace(ctx context.Context, in ReplaceIn) (WriteResult, error) {
 	if err != nil {
 		return WriteResult{}, err
 	}
-	hit, err := e.selectFragment(in.Old,
-		fmt.Errorf("%w: %q is in several bullets of %q; use a longer fragment", ErrMultiMatch, in.Old, in.Topic),
-		fmt.Errorf("%w: no bullet in %q has %q in its title or body", ErrNotFound, in.Topic, in.Old))
+	changed, err := bulletedit.Replace(editTarget{e, ctx}, in.Old, in.New, func(title string) string {
+		return fmt.Sprintf("knowledge: replace text in %q of %s", title, in.Topic)
+	})
 	if err != nil {
-		return WriteResult{}, err
+		return e.res, err
 	}
-	end := bulletfmt.End(e.lines, hit)
-	edited := bulletfmt.ReplaceIn(e.lines[hit:end], in.Old, in.New)
-	if err := bulletfmt.CheckMarker(edited[0]); err != nil {
-		return WriteResult{}, err
+	if !changed {
+		return WriteResult{Policy: e.pol}, nil
 	}
-	if strings.Join(edited, "\n") == strings.Join(e.lines[hit:end], "\n") {
-		pol, err := c.Policy()
-		return WriteResult{Policy: pol}, err
-	}
-	// A case change in place introduces no title.
-	oldTitle, _ := bulletfmt.Title(e.lines[hit])
-	if newTitle, _ := bulletfmt.Title(edited[0]); !strings.EqualFold(oldTitle, newTitle) {
-		taken, err := c.familyHasTitle(family(e.topic), newTitle)
-		if err != nil {
-			return WriteResult{}, err
-		}
-		if taken {
-			return WriteResult{}, fmt.Errorf("%w: a bullet titled '%s' is already there (in %q)", ErrExists, newTitle, family(e.topic))
-		}
-	}
-	copy(e.lines[hit:end], edited)
-	text, _ := bulletfmt.SplitStamp(edited[0])
-	return e.land(ctx, fmt.Sprintf("knowledge: replace text in %q of %s", titleOrLine(text), in.Topic))
+	return e.res, nil
 }
 
 // selectFragment is the one bullet the shared fragment rule
 // (bulletfmt.SelectFragment) picks in the open file, or the refusal: several
 // when more than one matches, none when nothing does. A split topic's
-// sub-index lines are not bullets.
+// sub-index lines are not bullets. amend uses it; replace goes through
+// bulletedit.
 func (e *edit) selectFragment(fragment string, several, none error) (int, error) {
 	var hits []int
-	for _, i := range bulletfmt.SelectFragment(e.lines, fragment) {
-		if !(e.topic.Split && isSubIndexLine(e.lines[i])) {
-			hits = append(hits, i)
+	for _, h := range bulletfmt.SelectFragment(e.lines, fragment) {
+		if !(e.topic.Split && isSubIndexLine(e.lines[h])) {
+			hits = append(hits, h)
 		}
 	}
 	switch len(hits) {
