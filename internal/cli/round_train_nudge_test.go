@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -416,8 +417,11 @@ func TestNudgeAndTickAgreeOnReadiness(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, base, policy   string
 		reviewed, ready, immediate bool
+		door                       bool
 		depth                      string
 	}{
+		{name: "one-way door, default none", path: "feature.go", policy: `{"default":"none"}`, door: true, depth: "full"},
+		{name: "no door, default none", path: "feature.go", policy: `{"default":"none"}`, ready: true, depth: "none"},
 		{name: "head review", path: "feature.go", reviewed: true, ready: true, depth: "full"},
 		{name: "review off with recorded verdict", path: "feature.go", policy: "false", reviewed: true, ready: true, depth: "none"},
 		{name: "unreviewed code", path: "feature.go", depth: "full"},
@@ -431,7 +435,7 @@ func TestNudgeAndTickAgreeOnReadiness(t *testing.T) {
 			if policy == "" {
 				policy = `{"default":"full"}`
 			}
-			write(t, filepath.Join(dir, ".rota", "config.json"), `{"ship":{"review":`+policy+`},"change":{"docsPaths":["docs/**"],"smallBelow":0},"round":{"trainMax":2}}`)
+			write(t, filepath.Join(dir, ".rota", "config.json"), `{"forge":{"provider":"github"},"ship":{"review":`+policy+`},"change":{"docsPaths":["docs/**"],"smallBelow":0},"round":{"trainMax":2}}`)
 			gittest.Run(t, dir, "checkout", "-qb", "a/1-x")
 			write(t, filepath.Join(dir, tc.path), "new content\n")
 			gittest.Run(t, dir, "add", tc.path)
@@ -451,6 +455,19 @@ func TestNudgeAndTickAgreeOnReadiness(t *testing.T) {
 			addRegistryRows(t, dir, map[string][]map[string]any{"slots": {row}})
 			deps := testDeps()
 			deps.Getwd = func() (string, error) { return dir, nil }
+			body := "no door line"
+			if tc.door {
+				body = "Door: one-way. Blast radius: x."
+			}
+			deps.TrackerOptions = []tracker.Option{tracker.WithExec(func(_ context.Context, cmd proc.Cmd) (proc.Result, error) {
+				if len(cmd.Args) > 1 && cmd.Args[0] == "pr" && cmd.Args[1] == "view" {
+					return proc.Result{Stdout: `{"headRefName":"a/1-x","baseRefName":"main","state":"OPEN","body":` + strconv.Quote(body) + `}`}, nil
+				}
+				if len(cmd.Args) > 1 && cmd.Args[0] == "pr" && cmd.Args[1] == "list" {
+					return proc.Result{Stdout: `[{"number":11,"isCrossRepository":false,"headRefName":"a/1-x","baseRefName":"main","body":` + strconv.Quote(body) + `}]`}, nil
+				}
+				return proc.Result{Stdout: "[]"}, nil
+			}, func(n string) (string, error) { return "/fake/" + n, nil })}
 			// The review preview uses the same depth owner as the gate.
 			args := []string{"review", "depth", "a/1-x", "--json"}
 			if tc.base != "" {
@@ -524,5 +541,46 @@ func TestWaitingPRsStaleCrossFailFollowsTheGate(t *testing.T) {
 	ns := trainNudges(got)
 	if len(ns) != 1 || len(ns[0].PRs) != 2 || ns[0].PRs[0] != "11" || ns[0].PRs[1] != "13" {
 		t.Fatalf("nudges = %+v, want one train of #11 and #13 without the refused #12", ns)
+	}
+}
+
+// A PR body the forge cannot return leaves the PR not ready without failing the
+// pass, and a pass reads each waiting PR's body at most once (even when the PR
+// is both a slot and a queued row).
+func TestWaitingPRsBodyReadOnceAndFailsClosed(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		fail  bool
+		ready bool
+	}{{"readable", false, true}, {"unreadable", true, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := nudgeProject(t, []string{"a/1-x"}, nil)
+			write(t, filepath.Join(dir, ".rota", "config.json"), `{"forge":{"provider":"github"},"ship":{"review":{"default":"none"}},"round":{"trainMax":2}}`)
+			addRegistryRows(t, dir, map[string][]map[string]any{
+				"slots": {{"name": "a", "state": "done", "branch": "a/1-x", "pr": "#11"}},
+				"prs":   {{"pr": "#11", "branch": "a/1-x", "from": "a", "issue": "1"}},
+			})
+			views := 0
+			deps := testDeps()
+			deps.TrackerOptions = []tracker.Option{tracker.WithExec(func(_ context.Context, cmd proc.Cmd) (proc.Result, error) {
+				if len(cmd.Args) > 1 && cmd.Args[0] == "pr" && cmd.Args[1] == "view" {
+					views++
+					if tc.fail {
+						return proc.Result{ExitCode: 1, Stderr: "boom"}, nil
+					}
+					return proc.Result{Stdout: `{"headRefName":"a/1-x","baseRefName":"main","state":"OPEN","body":"no door"}`}, nil
+				}
+				return proc.Result{Stdout: "[]"}, nil
+			}, func(n string) (string, error) { return "/fake/" + n, nil })}
+			got := waitingPRs(&Ctx{Deps: deps, ctx: context.Background()}, dir)
+			if views > 1 {
+				t.Errorf("PR body read %d times, want at most 1", views)
+			}
+			for _, w := range got {
+				if w.Reviewed != tc.ready {
+					t.Errorf("%+v: reviewed = %v, want %v", w, w.Reviewed, tc.ready)
+				}
+			}
+		})
 	}
 }

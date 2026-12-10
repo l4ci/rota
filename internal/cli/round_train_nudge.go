@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/roundtick"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/verdict"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -342,9 +344,42 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 	}
 	vc := shipVerdict(c, root, root)
 	defBase := ""
+	// prBody reads a waiting PR's body, once per PR per pass, so the Door line
+	// raises the depth here as it does at the gate. A local forge or a missing
+	// CLI means no Door; any other failure is an error, which leaves the PR not
+	// ready (reviewOff needs a clean resolve).
+	type bodyRead struct {
+		body string
+		err  error
+	}
+	bodies := map[int]bodyRead{}
+	prBody := func(pr string) func() (string, error) {
+		n, ok := worker.PRRefNumber(pr)
+		if !ok {
+			return nil
+		}
+		return func() (string, error) {
+			if r, seen := bodies[n]; seen {
+				return r.body, r.err
+			}
+			var r bodyRead
+			f, err := c.deps().forge(c.Context(), cfg, "", root)
+			switch {
+			case errors.Is(err, tracker.ErrLocalForge) || tracker.IsCLIMissing(err):
+			case err != nil:
+				r.err = err
+			default:
+				var info tracker.PRInfo
+				info, r.err = f.PRView(c.Context(), n)
+				r.body = info.Body
+			}
+			bodies[n] = r
+			return r.body, r.err
+		}
+	}
 	// resolveDepth is shared by readiness without a recorded review and the
 	// stale-cross relaxation. Failed reads never switch either requirement off.
-	resolveDepth := func(branch, base string) func() (worker.ReviewDepth, error) {
+	resolveDepth := func(branch, pr, base string) func() (worker.ReviewDepth, error) {
 		return sync.OnceValues(func() (worker.ReviewDepth, error) {
 			if base == "" {
 				if defBase == "" {
@@ -354,7 +389,7 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 			}
 			inputs, err := worker.BuildReviewInputs(c.Context(), worker.ReviewInputOptions{
 				Config: worker.ParseGateConfig(cfg), Root: root, Dir: root, Branch: branch,
-				Span: base + "..." + branch, Git: c.deps().Git,
+				Span: base + "..." + branch, Git: c.deps().Git, TargetPRBody: prBody(pr),
 				Issues: func() (worker.ReviewIssues, error) {
 					return c.deps().issuesOrNone(c.Context(), cfg, root, cachedReads)
 				},
@@ -375,7 +410,7 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 		}
 		head := strings.TrimSpace(r.Stdout)
 		records := vc.Store.Branch(vc.Repo, branch)
-		depth := resolveDepth(branch, base)
+		depth := resolveDepth(branch, pr, base)
 		// Keep the done clock for disabled project reviews even if an optional
 		// review was recorded. Missing reviews need the branch's resolved depth.
 		reviewOff := fill.Enabled() && policy.Default == config.DepthNone

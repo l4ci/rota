@@ -71,6 +71,18 @@ var (
 func parallelOptions(args []string, lost []bool) (int, []string, bool) {
 	var replace []string
 	i := 0
+	// optReplace reads the optional replacement string of -i and --replace:
+	// the next word unless it starts with "-" or is a separator, else {}.
+	optReplace := func() bool {
+		if i >= len(args) || strings.HasPrefix(args[i], "-") || parallelSeps[args[i]] {
+			replace = append(replace, "{}")
+			return true
+		}
+		value := args[i]
+		i++
+		replace = append(replace, value)
+		return !hidden(value, lost[i-1])
+	}
 	for i < len(args) {
 		a := args[i]
 		if parallelSeps[a] || !strings.HasPrefix(a, "-") || a == "-" {
@@ -89,8 +101,10 @@ func parallelOptions(args []string, lost []bool) (int, []string, bool) {
 			case parallelFlagLong[name] && !hasValue:
 			case parallelValueLong[name] || parallelReplaceLong[name]:
 				if !hasValue {
-					if name == "--replace" { // optional value, attached only
-						replace = append(replace, "{}")
+					if name == "--replace" { // optional value
+						if !optReplace() {
+							return i, nil, false
+						}
 						continue
 					}
 					if i >= len(args) {
@@ -113,10 +127,11 @@ func parallelOptions(args []string, lost []bool) (int, []string, bool) {
 			switch opt := a[j]; {
 			case strings.IndexByte(parallelFlagShort, opt) >= 0:
 				continue
-			case opt == 'i': // optional replacement string, attached only
-				replace = append(replace, "{}")
+			case opt == 'i': // optional replacement string
 				if j+1 < len(a) {
-					replace[len(replace)-1] = a[j+1:]
+					replace = append(replace, a[j+1:])
+				} else if !optReplace() {
+					return i, nil, false
 				}
 			case opt == 'I' || strings.IndexByte(parallelValueShort, opt) >= 0:
 				value := a[j+1:]

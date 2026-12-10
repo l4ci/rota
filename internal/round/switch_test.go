@@ -317,6 +317,37 @@ func TestSwitchRefusesAnIdleSlot(t *testing.T) {
 	}
 }
 
+func TestSwitchLoggedLimitsRefuseBeforeCheckpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name, account, by, text string
+		loggedOut               bool
+	}{
+		{"pool", "", blockedby.Quota, "slots fill again at 2026-10-08 13:00 UTC", false},
+		{"named", "c1", blockedby.Limited, "; it resets at 2026-10-08 14:00 UTC", false},
+		{"login problem", "", blockedby.NoLogin, "codex c1: no login (not logged in)", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSwitchFx(t, map[string]float64{"a": 10})
+			logCodexPoolLimits(t, f.root)
+			if tc.loggedOut {
+				f.env.Worker = loggedOut{f.env.Worker, "/h"}
+			}
+			f.dirty(t)
+			head, status := f.git(t, "rev-parse", "HEAD"), f.git(t, "status", "--porcelain")
+			_, err := f.switchSlot(func(o *SwitchOpts) { o.Kind, o.Account = harness.Codex, tc.account })
+			if by := blockedBy(t, err); by != tc.by || !strings.Contains(err.Error(), tc.text) {
+				t.Fatalf("blockedBy %q: %v, want %q containing %q", by, err, tc.by, tc.text)
+			}
+			if f.git(t, "rev-parse", "HEAD") != head || f.git(t, "status", "--porcelain") != status || len(f.log) != 0 {
+				t.Fatal("refused switch changed the worktree or dispatched")
+			}
+			if f.slot("ben").Kind() != harness.Claude || f.slot("ben").AccountFor("") != "a" {
+				t.Fatal("refused switch changed placement")
+			}
+		})
+	}
+}
+
 // AC-1: naming the account the slot already runs on (the resume call) is
 // refused as limited before the checkpoint when that account is at its limit:
 // no commit, no push, nothing dispatched.
