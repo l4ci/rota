@@ -26,7 +26,6 @@ type Imported struct {
 var (
 	GHRefRe  = regexp.MustCompile(`GH:[` + pystr.SpaceClass + `]*#(\p{Nd}+)`)
 	GLRefRe  = regexp.MustCompile(`GL:[` + pystr.SpaceClass + `]*#(\p{Nd}+)`)
-	reposRe  = regexp.MustCompile(`Repos:[` + pystr.SpaceClass + `]*([^\n]+?)(?:[` + pystr.SpaceClass + `]+(?:Detail|Related|Milestone):|$)`)
 	bulletID = itemid.BracketedIDRe
 )
 
@@ -144,12 +143,8 @@ func ScanImported(root, forRepo string) []Imported {
 
 // importedRepos is the names of a line's Repos: field, or [""] when it has none.
 func importedRepos(line string) []string {
-	m := reposRe.FindStringSubmatch(line)
-	if m == nil {
-		return []string{""}
-	}
 	var parts []string
-	for _, p := range strings.Split(pystr.Strip(m[1]), ",") {
+	for _, p := range strings.Split(ParseFields(line).Repos, ",") {
 		if p = pystr.Strip(p); p != "" {
 			parts = append(parts, p)
 		}
