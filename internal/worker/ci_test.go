@@ -14,6 +14,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -511,12 +512,31 @@ func TestGateCIPushAfterMerge(t *testing.T) {
 	w := newWorld(t, ghURL)
 	w.setConfig(ciCfg)
 	w.forge("pushAfterMerge", "later.txt")
-	res, err := w.ciGate(GateOpts{})
+	var reports []postgate.Report
+	e := w.ciEnv().Landing(nil)
+	e.Report = func(_ context.Context, _ string, r postgate.Report) error {
+		reports = append(reports, r)
+		return nil
+	}
+	run := e.Run(bg, w.dir, postgate.Request{Gate: &postgate.GateOpts{Slot: "w1", Base: "main"}}).Gate
+	res, err := run.Result, run.Err
 	if err != nil || res.Verdict != landing.GatePass {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if !w.onOriginMain("later.txt") || !w.onOriginMain("work.txt") {
 		t.Error("origin/main lacks the merge or the later push")
+	}
+	want := w.forgeWord("merge")[:7]
+	later := gittest.Run(t, w.dir, "rev-parse", "--short=7", "HEAD")
+	if want == later {
+		t.Fatal("fixture must push a distinct commit after the merge")
+	}
+	t.Logf("reported merge matches: %t; reports: %d", res.SHA == want, len(reports))
+	if res.SHA != want || res.MergeCommit != want {
+		t.Errorf("gate reported SHA %s / merge %s, want landed %s (later HEAD %s)", res.SHA, res.MergeCommit, want, later)
+	}
+	if len(reports) != 1 || !strings.Contains(reports[0].Body, "Merge commit: `"+want+"`") || !strings.Contains(reports[0].Body, "<!-- rota:report gate sha="+want+" -->") {
+		t.Errorf("report must name and key the landed merge: %+v", reports)
 	}
 }
 

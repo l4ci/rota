@@ -98,6 +98,8 @@ type TrainMember struct {
 	Tier    string // the change tier its check-only gate put it in
 	Landed  bool
 	Culprit bool
+	// MergeCommit is the commit this member's gate landed, retained for its report.
+	MergeCommit string `json:"-"`
 	// CheckedHead is the head its check-only gate reviewed; an integration train
 	// merges it, never a head pushed after the check. ResolvedIssue is the item that
 	// gate resolved, also for an external PR no slot holds.

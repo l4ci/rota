@@ -469,6 +469,10 @@ func (runner gateRun) stepVerify(result landing.GateResult, target GateTarget, f
 // already on the base: a red result is then fixed forward, else nothing landed
 // and the slot goes back. It always ends the gate with a verdict.
 func (g *gateRun) redTier(landed bool) func(string, VerifyResult) (bool, error) {
+	checked := ""
+	if landed {
+		checked, _ = g.git(g.root, "rev-parse", "--short=7", "HEAD")
+	}
 	return func(tier string, vr VerifyResult) (bool, error) {
 		res, o := g.res, g.o
 		e2e := tier == tierE2E
@@ -484,7 +488,7 @@ func (g *gateRun) redTier(landed bool) func(string, VerifyResult) (bool, error) 
 			if err := g.freezeFailure(vr); err != nil {
 				return true, err
 			}
-			g.verdict(landing.GateVerifyFailed, fmt.Sprintf("GATE-FAIL %s — merged tree does not pass %s at %s\n%s", o.Slot, what, res.SHA, detail),
+			g.verdict(landing.GateVerifyFailed, fmt.Sprintf("GATE-FAIL %s — merged tree does not pass %s at HEAD %s\n%s", o.Slot, what, checked, detail),
 				fmt.Sprintf("fix forward on %s; the owning slot has usually moved on", o.Base))
 			return true, nil
 		}

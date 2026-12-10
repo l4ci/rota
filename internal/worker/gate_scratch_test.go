@@ -129,6 +129,7 @@ func TestGateLocalLandedTreeDiffersIsVerifiedAgain(t *testing.T) {
 			w := newWorld(t, ghURL)
 			w.setConfig(fmt.Sprintf(`{"test":{"full":[%q]}}`, c.full))
 			w.forge("pushBeforeMerge", "other.txt")
+			w.forge("pushAfterMerge", "later.txt")
 			res, err := w.gate(false, GateOpts{})
 			if err != nil || res.Verdict != c.verdict || !res.Changed {
 				t.Fatalf("%+v %v", res, err)
@@ -138,6 +139,15 @@ func TestGateLocalLandedTreeDiffersIsVerifiedAgain(t *testing.T) {
 			}
 			if c.verdict == landing.GateVerifyFailed && !strings.Contains(res.Hint, "fix forward") {
 				t.Errorf("a red verify of the landed tree must say it landed: %q", res.Hint)
+			}
+			if c.verdict == landing.GateVerifyFailed {
+				checked := gittest.Run(t, w.dir, "rev-parse", "--short=7", "HEAD")
+				if checked == w.forgeWord("merge")[:7] {
+					t.Fatal("fixture needs a later checked HEAD")
+				}
+				if !strings.Contains(res.Err, "at HEAD "+checked+"\n") {
+					t.Errorf("failed re-verify must name checked HEAD %s: %s", checked, res.Err)
+				}
 			}
 		})
 	}
