@@ -218,3 +218,18 @@ func TestUmbrellaKeepsNestedEntries(t *testing.T) {
 		t.Fatalf("repos.json:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// Seed names the directory, dot included, and keeps a plain ./ prefix out of
+// the line (#5137).
+func TestSeedIgnoreLineKeepsHiddenDirDot(t *testing.T) {
+	for rel, want := range map[string]string{"./.infra": "/.infra/", ".infra": "/.infra/", "./infra": "/infra/", "infra/": "/infra/"} {
+		root := tree(t, true, nil)
+		if _, err := Seed(root, "x", rel); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(root, ".gitignore"))
+		if !strings.Contains("\n"+string(b), "\n"+want+"\n") {
+			t.Errorf("rel %q: .gitignore lacks %q:\n%s", rel, want, b)
+		}
+	}
+}
