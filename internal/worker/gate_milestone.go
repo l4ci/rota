@@ -33,7 +33,7 @@ func (g *gateRun) closeOnMilestone(src tracker.ClosingSource, label string) bool
 			continue
 		}
 		is, err := g.issues.Get(g.ctx, key, false)
-		if err == nil && tracker.HasLabel(g.issues, is.Labels, PartialSliceLabel) && !g.o.FinalSlice {
+		if err == nil && g.skipPartialSlice(is.Labels) {
 			continue
 		}
 		if err == nil {
