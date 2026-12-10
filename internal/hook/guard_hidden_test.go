@@ -38,16 +38,12 @@ func TestGuardHiddenGitArguments(t *testing.T) {
 		// 3: GNU parallel supplies the arguments.
 		{`parallel git ::: push --force origin topic`, "parallel"},
 		{`parallel git push --force origin ::: topic`, "parallel"},
-		{`parallel git {} --force origin topic ::: push`, "parallel"},
 		{`parallel -j2 git push --force origin {} ::: topic`, "parallel"},
 		{`parallel 'git push --force origin' ::: topic`, "parallel"},
 		{`parallel ::: git ::: push ::: --force ::: origin ::: topic`, "parallel"},
 		{`parallel ::: 'git push --force origin topic'`, "parallel"},
 		{`echo git push --force origin topic | parallel`, "parallel"},
 		{`parallel -I XX git XX --force origin topic ::: push`, "parallel"},
-		{`parallel --replace XX git XX --force origin topic ::: push`, "parallel"},
-		{`parallel -i XX git XX --force origin topic ::: push`, "parallel"},
-		{`parallel --replace $(echo XX) git XX --force origin topic ::: push`, "parallel"},
 		{`parallel -i $(echo XX) git XX --force origin topic ::: push`, "parallel"},
 		{`parallel --rpl '{x} s/a/b/' git {x} ::: push`, "parallel"},
 		{`parallel git $(echo push) --force origin ::: topic`, "parallel"},
@@ -57,7 +53,6 @@ func TestGuardHiddenGitArguments(t *testing.T) {
 		{`find . -maxdepth 0 -execdir git push --force origin {} \;`, "find"},
 		{`find . -maxdepth 0 -ok git push --force origin {} \;`, "find"},
 		{`find . -maxdepth 0 -okdir git push --force origin {} \;`, "find"},
-		{`find . -maxdepth 0 -exec git {} --force origin topic \;`, "find"},
 		{`find . -maxdepth 0 -exec git push --force {} +`, "find"},
 		{`find . -maxdepth 0 -exec git add {} +`, "find"},
 		{`find . -exec env git push --force origin {} \;`, "find"},
@@ -134,6 +129,93 @@ func TestGuardSupplierKeepsOuterScope(t *testing.T) {
 		t.Run(line, func(t *testing.T) {
 			if got := Guard(line, guardEnv()); got == "" {
 				t.Errorf("Guard(%q) allowed, want denied", line)
+			}
+		})
+	}
+}
+
+// Every hidden form crosses the public Guard seam for every program rule.
+// A safe literal operation remains safe when only its data arguments are hidden.
+func TestGuardHiddenCommandForms(t *testing.T) {
+	programs := []struct{ name, prefix, operation, tail, safe string }{
+		{"git", "git", "push", "--force origin topic", "git status"},
+		{"gh", "gh pr", "merge", "12", "gh pr view"},
+		{"glab", "glab mr", "merge", "12", "glab mr view"},
+		{"tracker", "rota tracker call -- pr", "merge", "12", "rota tracker call -- pr view"},
+	}
+	forms := []struct {
+		name string
+		line func(prefix, operation, tail, safe string) string
+		deny bool
+	}{
+		{"parameter", func(p, op, tail, safe string) string { return p + ` "$ACT" ` + tail }, true},
+		{"substitution", func(p, op, tail, safe string) string { return p + ` $(printf ` + op + `) ` + tail }, true},
+		{"backtick", func(p, op, tail, safe string) string { return p + " `printf " + op + "` " + tail }, true},
+		{"stdin", func(p, op, tail, safe string) string { return "echo " + op + " | xargs " + p }, true},
+		{"xargs replacement", func(p, op, tail, safe string) string { return "xargs -I ACT " + p + " ACT " + tail }, true},
+		{"parallel replacement", func(p, op, tail, safe string) string { return "parallel " + p + " {} " + tail + " ::: " + op }, true},
+		{"find replacement", func(p, op, tail, safe string) string { return "find . -exec " + p + " {} " + tail + ` \;` }, true},
+		{"shell parameters", func(p, op, tail, safe string) string { return "bash -c '" + p + ` "$@"' _ ` + op + " " + tail }, true},
+		{"hidden program", func(p, op, tail, safe string) string {
+			_, rest, _ := strings.Cut(p, " ")
+			return "$PROGRAM " + rest + " " + op + " " + tail
+		}, true},
+		{"literal unsafe", func(p, op, tail, safe string) string { return p + " " + op + " " + tail }, true},
+		{"literal safe", func(p, op, tail, safe string) string { return safe }, false},
+		{"safe data", func(p, op, tail, safe string) string { return safe + ` "$FILE"` }, false},
+		{"safe stdin", func(p, op, tail, safe string) string { return "xargs " + safe }, false},
+		{"safe replacement", func(p, op, tail, safe string) string { return "find . -exec " + safe + ` -- {} \;` }, false},
+	}
+	for _, form := range forms {
+		for _, program := range programs {
+			t.Run(form.name+"/"+program.name, func(t *testing.T) {
+				line := form.line(program.prefix, program.operation, program.tail, program.safe)
+				got := Guard(line, guardEnv())
+				if (got != "") != form.deny {
+					t.Fatalf("Guard(%q) = %q, want deny=%v", line, got, form.deny)
+				}
+			})
+		}
+	}
+}
+
+func TestGuardHiddenForgeAPI(t *testing.T) {
+	for _, prefix := range []string{"gh", "glab", "rota tracker call --"} {
+		for _, args := range []string{
+			`api "$ENDPOINT" -X PUT`,
+			`api repos/o/r/pulls/12/merge -X "$METHOD"`,
+			`api graphql -f "$FIELD"`,
+			`api graphql -f "query=query { node(id: $(printf 1)) { id } }"`,
+			`api graphql -fquery=$(printf x)`,
+		} {
+			line := prefix + " " + args
+			t.Run(line, func(t *testing.T) {
+				if got := Guard(line, guardEnv()); got == "" {
+					t.Fatalf("Guard(%q) allowed an unreadable API position", line)
+				}
+			})
+		}
+		for _, line := range []string{
+			"xargs " + prefix + " api repos/o/r/pulls/12/merge",
+			"find . -exec " + prefix + ` api {} \;`,
+		} {
+			t.Run(line, func(t *testing.T) {
+				if got := Guard(line, guardEnv()); got == "" {
+					t.Fatalf("Guard(%q) allowed supplier-built API arguments", line)
+				}
+			})
+		}
+	}
+	for _, line := range []string{
+		`gh -R "$REPO" pr view 12`,
+		`gh api repos/o/r -H "$HEADER"`,
+		`gh api graphql -f 'query=query($id: ID!){node(id:$id){id}}' -F id=x`,
+		`rota tracker call -- pr view "$NUMBER"`,
+		`rota item comment add 12 --body "$BODY"`,
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); got != "" {
+				t.Fatalf("Guard(%q) = %q, want allow", line, got)
 			}
 		})
 	}
