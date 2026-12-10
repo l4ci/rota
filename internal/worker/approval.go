@@ -158,21 +158,6 @@ func TargetApprovalThread(t GateTarget) (landing.ApprovalThread, error) {
 		Message: fmt.Sprintf("--approval and --escalate need an approval thread: slot %s has no PR and no issue number or key", slot)}
 }
 
-// SlotApprovalThread is the approval thread of a worker gate or train (C5):
-// the slot's recorded PR, else the slot's issue. The argument may also be a PR
-// ref, which resolves to a queued PR record. Neither is exit 2.
-func SlotApprovalThread(root, slot string) (landing.ApprovalThread, error) {
-	reg, err := LoadRegistry(root)
-	if err != nil {
-		return landing.ApprovalThread{}, err
-	}
-	t, err := reg.GateTargetAny(slot)
-	if err != nil {
-		return landing.ApprovalThread{}, err
-	}
-	return TargetApprovalThread(t)
-}
-
 // ApprovalEscalator is the forge-facing seam of an approval request: the
 // escalation registry and the thread it posts on. The cli wires the real one,
 // a test a fake.

@@ -38,7 +38,7 @@ type TrainOpts struct {
 	OnFail                       string
 	NoVerify                     bool
 	FinalSlice                   []string
-	Approve                      func(func() ([]string, error)) (*exitcode.Refusal, error)
+	Approve                      func(func() (landing.ApprovalThread, error), func() ([]string, error)) (*exitcode.Refusal, error)
 	VerdictRepo                  string
 	CheckReviews                 bool
 	Order                        []string
