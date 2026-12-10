@@ -72,6 +72,7 @@ func TestKindOfAndWithKind(t *testing.T) {
 
 // A `--- ` opener and an NBSP after the closing fence are front matter to
 // frontmatter.Fence and fmlite, so milestone must read them the same way.
+// rota:tree-scan
 func TestMilestoneReadsFenceLikeFrontmatter(t *testing.T) {
 	for name, text := range map[string]string{
 		"trailing-space opener": "--- \nid: M01\nkind: decision\n---\nbody\n",

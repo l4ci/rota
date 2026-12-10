@@ -11,6 +11,7 @@ import (
 )
 
 // Reap consumes path-use facts; only pidlive owns reading the process table.
+// rota:tree-scan
 func TestReapDelegatesProcessReads(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("..", "reap", "*.go"))
 	if err != nil {

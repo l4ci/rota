@@ -81,6 +81,7 @@ var shellCallers = map[string]string{
 	"runProofCommand": "its caller's command",
 }
 
+// rota:tree-scan
 func TestGuardKnowsEveryShellCaller(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

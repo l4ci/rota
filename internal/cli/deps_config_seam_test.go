@@ -15,6 +15,7 @@ import (
 // Runtime config reads stay in internal/config and cli/deps.go; every
 // verb and leaf package takes it from Deps.Config (a loaded value or a loader
 // func), so a test can swap in an in-memory config.
+// rota:tree-scan
 func TestConfigLoadsStayOnDeps(t *testing.T) {
 	root := filepath.Join("..", "..")
 	for _, dir := range []string{"cmd", "internal"} {

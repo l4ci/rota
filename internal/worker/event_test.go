@@ -61,6 +61,7 @@ func declaredEventKinds(t *testing.T) map[string]string {
 // its consumers understand: a kind added to the consts but not the table, or a
 // row with a typo, fails here instead of silently doing nothing. The declared
 // kinds come from the source, so a forgotten row cannot hide.
+// rota:tree-scan
 func TestEventTableCoversEveryKind(t *testing.T) {
 	declared := declaredEventKinds(t)
 	rows := map[string]bool{}

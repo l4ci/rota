@@ -5,13 +5,14 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 func TestStateSets(t *testing.T) {
@@ -56,9 +57,9 @@ func TestNoRetypedStateSets(t *testing.T) {
 	re := regexp.MustCompile(`(?i)\bState(\(\))?\s*[!=]=\s*"(done|idle|blocked|dead|busy)"`)
 	root := filepath.Join("..")
 	var hits []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
-			return err
+	err := sourceguard.Walk(root, func(p, rel string) error {
+		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
 		}
 		b, rerr := os.ReadFile(p)
 		if rerr != nil {
@@ -72,7 +73,7 @@ func TestNoRetypedStateSets(t *testing.T) {
 		// Watch/wait also compare local aliases and normalised expressions.
 		// Parse comparisons so wrapping a line or reversing its operands cannot
 		// hide another copy of the idle rule (#2019).
-		if filepath.Dir(p) == filepath.Join(root, "roundwatch") || p == filepath.Join(root, "worker", "wait.go") {
+		if strings.HasPrefix(rel, "roundwatch/") && !strings.Contains(strings.TrimPrefix(rel, "roundwatch/"), "/") || rel == "worker/wait.go" {
 			fset := token.NewFileSet()
 			f, err := parser.ParseFile(fset, p, b, 0)
 			if err != nil {

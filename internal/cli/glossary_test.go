@@ -85,6 +85,7 @@ func TestGlossaryWriteMatchGolden(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestGlossaryWriteValidatesNameBeforeTrimming(t *testing.T) {
 	for _, name := range []string{"\nSlot", "Slot\n", "\rSlot"} {
 		t.Run(name, func(t *testing.T) {

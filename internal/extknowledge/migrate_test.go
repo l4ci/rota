@@ -266,6 +266,7 @@ func TestMigrateSeenPRModeFailureRestoresBranch(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestMigrateSeenMalformedExistingStampErrors(t *testing.T) {
 	body := "# Go\n\n" +
 		"- **Good** — A. (seen on Swift 6) <!-- 2026-10-01 source:x -->\n" +

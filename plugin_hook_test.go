@@ -13,6 +13,7 @@ import (
 // is missing or another X.Y.Z than the plugin, and nothing otherwise: not for
 // a matching or dev binary, nor when plugin.json cannot be read. plugin.json's
 // layout must not matter, and the hook never writes to stderr.
+// rota:tree-scan
 func TestPluginSessionStartHook(t *testing.T) {
 	script, err := filepath.Abs("hooks/session-start.sh")
 	if err != nil {

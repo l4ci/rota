@@ -79,6 +79,7 @@ func TestRoundEnvAccountsAndGit(t *testing.T) {
 // verbs (assign, tick, architecture, return, status's quota read, review depth's reviewer meters, the assign-first advice) go through
 // the constructor. Only the constructors (newRoundEnv, buildRoundEnv) may switch it or call WithAccounts;
 // accountedRoundEnv only passes the meters in RoundOpts.
+// rota:tree-scan
 func TestAccountPickingChosenOnlyInTheConstructor(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -308,6 +309,7 @@ func TestDoctorAccountsUseDepsClock(t *testing.T) {
 // Deps.WorkerPoll once did) rebinds only the field and leaves the issue,
 // comment and forge factories on Background. Poll resolves its forge through
 // one of them, so a cancelled invocation could still start that lookup live.
+// rota:tree-scan
 func TestNoWorkerEnvCtxAssignAfterConstruction(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -369,6 +371,7 @@ func TestHolderPIDFlagReachesTheEnv(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestNoVerbSetsEnvHolderPIDByHand(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

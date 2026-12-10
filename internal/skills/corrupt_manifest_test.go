@@ -47,6 +47,7 @@ func sameTree(t *testing.T, root string, before map[string]string) {
 	}
 }
 
+// rota:tree-scan
 func TestCorruptManifestRefusedByUninstallUpdateStatus(t *testing.T) {
 	for _, body := range []string{"{", "", `{"schema":99,"files":{}}`} {
 		r, s, before := corruptRoot(t, ModeStub, body)

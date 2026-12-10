@@ -52,6 +52,7 @@ func replaceOnce(t *testing.T, path, old, repl string) {
 
 // A run that fails validation must leave the site checkout exactly as it was:
 // every check runs before the first delete or write.
+// rota:tree-scan
 func TestSiteSyncFailureLeavesSiteUntouched(t *testing.T) {
 	cases := []struct {
 		name   string

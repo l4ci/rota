@@ -119,6 +119,7 @@ func literal(n ast.Node) string {
 	return s
 }
 
+// rota:tree-scan
 func TestConfigTouchingTestsAreIsolated(t *testing.T) {
 	failures, err := configIsolationFailures(filepath.Join("..", ".."))
 	if err != nil {

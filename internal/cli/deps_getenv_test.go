@@ -18,6 +18,7 @@ import (
 )
 
 // OS environment, process identity and directory reads belong at the Deps boundary.
+// rota:tree-scan
 func TestNoRawMachineReadsOutsideDeps(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

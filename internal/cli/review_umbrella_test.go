@@ -15,6 +15,7 @@ import (
 // In an umbrella the branch lives in a sub-repo, so its open PR and its issue's
 // labels are read there (#4422). The umbrella root is a repo with a forge of its
 // own that holds a same-named branch's PR: any read of it fails the test.
+// rota:tree-scan
 func TestUmbrellaReviewReadsTheSubRepoForge(t *testing.T) {
 	root := newRepo(t, t.TempDir(), "umb", "main")
 	root, _ = filepath.EvalSymlinks(root)

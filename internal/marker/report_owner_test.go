@@ -1,20 +1,17 @@
 package marker
 
 import (
-	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 // Report grammar belongs here; callers may keep literal whole-report fixtures.
 func TestReportGrammarOwnedByMarker(t *testing.T) {
-	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() || filepath.Dir(path) == "../marker" || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+	err := sourceguard.Walk("..", func(path, rel string) error {
+		if strings.HasPrefix(rel, "marker/") && !strings.Contains(strings.TrimPrefix(rel, "marker/"), "/") || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 		body, err := os.ReadFile(path)

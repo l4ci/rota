@@ -4,11 +4,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 // schemaReaders are the config functions that resolve a key against the
@@ -27,14 +28,9 @@ func TestReadKeysExistInSchema(t *testing.T) {
 	}
 	fset := token.NewFileSet()
 	reads := 0
-	err = filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() && (d.Name() == "config" || d.Name() == "testdata") {
-			return fs.SkipDir
-		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+	err = sourceguard.Walk(filepath.Join(root, "internal"), func(path, rel string) error {
+		if strings.HasPrefix(rel, "config/") || strings.Contains(rel, "/config/") ||
+			!strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
 			return nil
 		}
 		f, err := parser.ParseFile(fset, path, nil, 0)

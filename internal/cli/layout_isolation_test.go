@@ -12,6 +12,7 @@ import (
 // resolves the enclosing checkout and reads its .rota/config.local.json
 // (a developer's legacy work.accounts key there changes the result). This
 // guard fails when any rotaRunWith call in layout_test.go lacks -C.
+// rota:tree-scan
 func TestLayoutTestsPinTheirProjectWithC(t *testing.T) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "layout_test.go", nil, 0)

@@ -11,6 +11,7 @@ import (
 
 // One seam, four verbs: a worker slot (ROTA_SLOT set) refused from a
 // maintainer-only verb exits 4 with blockedBy "round worker" on every one.
+// rota:tree-scan
 func TestWorkerSlotRefusalEnvelope(t *testing.T) {
 	t.Setenv("ROTA_SLOT", "nia")
 	vdir := pushedVerdictRepo(t)
@@ -90,6 +91,7 @@ func TestWorkerSlotAccessorAndRefusal(t *testing.T) {
 }
 
 // No verb reads ROTA_SLOT through Getenv itself: Ctx.WorkerSlot is the one read.
+// rota:tree-scan
 func TestNoVerbReadsRotaSlotDirectly(t *testing.T) {
 	files, _ := filepath.Glob("*.go")
 	for _, f := range files {

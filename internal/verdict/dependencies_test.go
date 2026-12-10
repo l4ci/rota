@@ -10,6 +10,7 @@ import (
 )
 
 // Verdict records must remain usable without the backlog and tracker stack.
+// rota:tree-scan
 func TestVerdictDoesNotImportBacklog(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {

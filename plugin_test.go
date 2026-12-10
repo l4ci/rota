@@ -15,6 +15,7 @@ import (
 // references/ link, as an installed skill does; and /rota:rota-install lives
 // outside skills/, so the embedded set (rota skills install, Codex) never
 // carries it.
+// rota:tree-scan
 func TestPluginManifest(t *testing.T) {
 	var plugin struct {
 		Name, Version string

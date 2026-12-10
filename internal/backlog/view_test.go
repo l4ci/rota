@@ -302,6 +302,7 @@ func TestBuildSummary(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestLoadSummaryInputs(t *testing.T) {
 	f := fileBackend(t, viewBacklog)
 	root := f.Root

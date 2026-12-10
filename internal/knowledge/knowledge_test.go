@@ -60,6 +60,7 @@ func TestAmendAmbiguousAcrossFiles(t *testing.T) {
 
 // A legacy bullet (no sidecar entry) reads as provisional through every tier
 // reader, and no reader writes the sidecar.
+// rota:tree-scan
 func TestLegacyBulletHasOneTierAcrossReaders(t *testing.T) {
 	root := t.TempDir()
 	rota := filepath.Join(root, ".rota")
@@ -133,6 +134,7 @@ func TestWriteCustomBlockRewritesPreRenameSkillsBlock(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestWriteSkillsBlockUsesInstalledBinaryGuidance(t *testing.T) {
 	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
 		t.Run(name, func(t *testing.T) {

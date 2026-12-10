@@ -140,6 +140,7 @@ func TestSysTmpApplyRemovesFreeAndReprovesHeld(t *testing.T) {
 // The names the shell harness creates come from this package; a drifted
 // mktemp template there would leak dirs reap never lists. Pin the system-temp
 // mktemp lines themselves, not a comment or the project-temp rota-gate-* dirs.
+// rota:tree-scan
 func TestSysTmpPrefixesMatchTheShellHarness(t *testing.T) {
 	for file, re := range map[string]*regexp.Regexp{
 		"runner.sh": regexp.MustCompile(`(?m)^d="\$\(mktemp -d -t ` + regexp.QuoteMeta(SmokePrefix) + `X{6}\)"`),

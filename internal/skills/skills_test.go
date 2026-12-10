@@ -77,6 +77,7 @@ func TestDigestStable(t *testing.T) {
 var citeRe = regexp.MustCompile(`references/([A-Za-z0-9][A-Za-z0-9._-]*\.md)`)
 
 // Every references/<name>.md an installed file cites resolves inside its skill.
+// rota:tree-scan
 func TestEmbeddedInstallResolvesEveryReference(t *testing.T) {
 	shared := embeddedRefs(t)
 	s, err := Embedded()
@@ -98,6 +99,7 @@ func TestEmbeddedInstallResolvesEveryReference(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestInstalledReferenceAssertion(t *testing.T) {
 	shared := embeddedRefs(t)
 	for _, omit := range []bool{false, true} {

@@ -124,6 +124,7 @@ func TestRenderSkipsEmptyOptional(t *testing.T) {
 // The shared fixtures in test/fixtures/frontmatter pin every SKILL.md reader to
 // one fence rule. Parse reads a flat subset, so it is held to the fence (found
 // or not) and to the plain name/description of the fixtures that carry them.
+// rota:tree-scan
 func TestParseFixturesShareFenceRule(t *testing.T) {
 	cases, err := filepath.Glob("../../test/fixtures/frontmatter/*.md")
 	if err != nil || len(cases) == 0 {

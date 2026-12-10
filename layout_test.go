@@ -147,6 +147,7 @@ func runLayout(t *testing.T, root string) layoutVerdicts {
 	return v
 }
 
+// rota:tree-scan
 func TestSkillLayoutSupportedContentShips(t *testing.T) {
 	v := runLayout(t, layoutFixture(t))
 	if v.validator != "" || v.codexErr != "" {
@@ -161,6 +162,7 @@ func TestSkillLayoutSupportedContentShips(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestSkillLayoutNestedContentRejected(t *testing.T) {
 	root := layoutFixture(t)
 	put(t, root, "skills/rota-a/topic.md", "see [deep](sub/deep.md)\n")
@@ -183,6 +185,7 @@ func TestSkillLayoutNestedContentRejected(t *testing.T) {
 // A symlinked skill folder is followed by the Codex builder's glob but not by
 // a directory walk, so it would ship files from outside skills/. The owner
 // rejects the link itself.
+// rota:tree-scan
 func TestSkillLayoutSymlinkedSkillRejected(t *testing.T) {
 	root := layoutFixture(t)
 	put(t, root, "ext/notes.txt", "outside\n")
@@ -201,6 +204,7 @@ func TestSkillLayoutSymlinkedSkillRejected(t *testing.T) {
 
 // The real tree: nothing the owner rejects, and every file it accepts reaches
 // the embedded FS (embed.go's patterns) and the Codex build.
+// rota:tree-scan
 func TestSkillLayoutRealTree(t *testing.T) {
 	skillsFS := os.DirFS("skills")
 	dst := t.TempDir()
@@ -231,6 +235,7 @@ func TestSkillLayoutRealTree(t *testing.T) {
 
 // The Codex build and Load agree on what each skill ships: the built tree holds
 // exactly Load's files, so a reference no skill reaches stays out of the bundle.
+// rota:tree-scan
 func TestCodexTreeMatchesLoadClosure(t *testing.T) {
 	root := layoutFixture(t)
 	put(t, root, "skills/references/unused.md", "no skill cites this\n")
@@ -279,6 +284,7 @@ func symDiff(a, b []string) []string {
 
 // A rota binary whose `skills files` fails must fail the build, not publish a
 // bundle holding only the manifest.
+// rota:tree-scan
 func TestCodexPluginFailingListingFails(t *testing.T) {
 	root := layoutFixture(t)
 	stub := filepath.Join(t.TempDir(), "rota")
@@ -294,6 +300,7 @@ func TestCodexPluginFailingListingFails(t *testing.T) {
 }
 
 // A symlinked skill file is refused, not followed to a file outside skills/.
+// rota:tree-scan
 func TestSkillLayoutSymlinkedFileRejected(t *testing.T) {
 	root := layoutFixture(t)
 	put(t, root, "outside.md", "secret\n")
@@ -311,6 +318,7 @@ func TestSkillLayoutSymlinkedFileRejected(t *testing.T) {
 
 // scripts/rota-bin.sh is the one place that resolves the binary: ROTA_BIN wins
 // untouched, else it builds ./cmd/rota into the directory the caller names.
+// rota:tree-scan
 func TestRotaBinHelper(t *testing.T) {
 	t.Run("ROTA_BIN wins", func(t *testing.T) {
 		cmd := exec.Command("bash", "scripts/rota-bin.sh", t.TempDir())

@@ -103,6 +103,7 @@ func TestGateErrResultKeepsDataOnCancel(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestWorkerGateVerificationInterrupt(t *testing.T) {
 	for _, interrupted := range []bool{true, false} {
 		t.Run(fmt.Sprintf("interrupt=%v", interrupted), func(t *testing.T) {

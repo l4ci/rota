@@ -14,6 +14,7 @@ import (
 // links cannot ship. scripts/codex-plugin.sh builds the Codex tree at release
 // time (release.yml publishes it to the codex branch); this builds it into a
 // temp dir and checks what Codex would install.
+// rota:tree-scan
 func TestCodexPluginTree(t *testing.T) {
 	out := t.TempDir()
 	if b, err := exec.Command("bash", "scripts/codex-plugin.sh", out).CombinedOutput(); err != nil {
@@ -58,6 +59,7 @@ func TestCodexPluginTree(t *testing.T) {
 
 // The Codex manifest matches VERSION, and the marketplace installs it from the
 // branch release.yml publishes.
+// rota:tree-scan
 func TestCodexPluginManifest(t *testing.T) {
 	var plugin struct {
 		Name, Version, Skills string

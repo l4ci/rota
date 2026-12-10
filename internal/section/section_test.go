@@ -213,6 +213,7 @@ func TestHeadingRe(t *testing.T) {
 
 // A managed-block write on the user's instructions file follows a symlink and
 // keeps the mode (#4438).
+// rota:tree-scan
 func TestUpsertBlockWritesThroughSymlinkAndKeepsMode(t *testing.T) {
 	dir := t.TempDir()
 	claude, agents := filepath.Join(dir, "CLAUDE.md"), filepath.Join(dir, "AGENTS.md")
@@ -239,6 +240,7 @@ func TestUpsertBlockWritesThroughSymlinkAndKeepsMode(t *testing.T) {
 
 // A project's instructions link that leaves the project is refused and its
 // target left alone: a cloned repository chooses its own links (#4438).
+// rota:tree-scan
 func TestUpsertBlockRefusesLinkOutOfProject(t *testing.T) {
 	dir := t.TempDir()
 	target, link := filepath.Join(t.TempDir(), "CLAUDE.md"), filepath.Join(dir, "AGENTS.md")
@@ -261,6 +263,7 @@ func TestUpsertBlockRefusesLinkOutOfProject(t *testing.T) {
 
 // Concurrent writers of different blocks into one instructions file must not
 // revert each other (#4687).
+// rota:tree-scan
 func TestUpsertManagedConcurrentWritersKeepEveryBlock(t *testing.T) {
 	root := t.TempDir()
 	// A large file widens the window between the read and the write.
@@ -296,6 +299,7 @@ func TestUpsertManagedConcurrentWritersKeepEveryBlock(t *testing.T) {
 // The lock must not show up beside the instructions file, nor create a .rota/
 // in another directory: a sub-repo's file is locked in the umbrella root
 // (#4687).
+// rota:tree-scan
 func TestUpsertBlockLocksUnderTheProjectRoot(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "sub")

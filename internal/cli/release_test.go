@@ -728,6 +728,7 @@ func TestReleaseChangelogExits(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestReleaseChangelogRefusesUnreleased(t *testing.T) {
 	orig := "# Changelog\n\n## Unreleased\n\n- stale\n\n## v1.0.0 — 2020-01-01\n\nold\n"
 	dir := releaseProject(t, map[string]string{"notes.md": "- x\n", "CHANGELOG.md": orig})
