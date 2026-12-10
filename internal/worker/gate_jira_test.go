@@ -21,10 +21,12 @@ func TestGateClosesAJiraIssueAfterTheMerge(t *testing.T) {
 	for _, c := range []struct {
 		name, title string
 		partial     bool
+		final       bool
 		wantStatus  string
 	}{
 		{name: "the PR names the key", title: "PROJ-1 widen the seam", wantStatus: "Done"},
 		{name: "a partial slice stays open", title: "PROJ-1 first half", partial: true, wantStatus: "To Do"},
+		{name: "the final slice closes a partial issue", title: "PROJ-1 second half", partial: true, final: true, wantStatus: "Done"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := jiratest.New(t, jiratest.Options{})
@@ -48,7 +50,7 @@ func TestGateClosesAJiraIssueAfterTheMerge(t *testing.T) {
 			w.forge("head", "w1")
 			e := w.env(false)
 			e.Issues = func(string, tracker.Settings) (Issues, error) { return j, nil }
-			res, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"})
+			res, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main", FinalSlice: c.final})
 			if err != nil || res.Verdict != landing.GatePass {
 				t.Fatalf("verdict = %q (%v): %+v", res.Verdict, err, res)
 			}
@@ -56,10 +58,11 @@ func TestGateClosesAJiraIssueAfterTheMerge(t *testing.T) {
 				t.Errorf("status %q, want %q; notes %v", got, c.wantStatus, res.Notes)
 			}
 			is, _ := j.Get(bg, key, true)
-			if c.partial != slices.Contains(is.Labels, "in-progress") {
+			open := c.wantStatus != "Done"
+			if open != slices.Contains(is.Labels, "in-progress") {
 				t.Errorf("labels %v", is.Labels)
 			}
-			if !c.partial && !slices.ContainsFunc(is.Comments, func(cm tracker.Comment) bool { return strings.Contains(cm.Body, ghURL) }) {
+			if !open && !slices.ContainsFunc(is.Comments, func(cm tracker.Comment) bool { return strings.Contains(cm.Body, ghURL) }) {
 				t.Errorf("no comment names the PR: %+v", is.Comments)
 			}
 		})

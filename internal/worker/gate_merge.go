@@ -263,6 +263,12 @@ func (g *gateRun) ffFailureCause(mergeOut string) string {
 	return "merge refused, cause not found: no overlapping local changes, not ahead of " + g.baseRef
 }
 
+// skipPartialSlice reports whether a merged PR leaves an issue with these
+// labels open: a partial-slice issue closes only on the final slice.
+func (g *gateRun) skipPartialSlice(issueLabels []string) bool {
+	return !g.o.FinalSlice && tracker.HasLabel(g.issues, issueLabels, PartialSliceLabel)
+}
+
 // closeMerged closes linked milestone issues. On other bases, it closes the
 // slot's issue and bundle on trackers implementing MergeCloser (Jira, Linear).
 // A failed close is a warning because the PR has already landed. It returns
@@ -282,7 +288,7 @@ func (g *gateRun) closeMerged(src tracker.ClosingSource) bool {
 			continue
 		}
 		is, err := g.issues.Get(g.ctx, key, false)
-		if err == nil && tracker.HasLabel(g.issues, is.Labels, PartialSliceLabel) {
+		if err == nil && g.skipPartialSlice(is.Labels) {
 			continue
 		}
 		if err == nil {
