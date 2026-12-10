@@ -323,7 +323,7 @@ func (h *coreHost) inputReady(ctx context.Context, c *coreConn, v coreHandle, t 
 		if err = c.call("terminal.read", map[string]any{"terminal": v.Address, "lines": 0}, &r); err != nil {
 			return false, err
 		}
-		if !isStartupNotice(r.Text) {
+		if class, _ := composerClass(r.Text, ""); class != ComposerStartupNotice {
 			return false, state
 		}
 		notice, screen = true, r.Text

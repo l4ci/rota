@@ -58,7 +58,7 @@ func (o *orca) send(ctx context.Context, handle, text string) error {
 			readErr = e
 		}
 		latest = p
-		return stripDim(p)
+		return p
 	}
 	// The brief is passed so a leftover of it is not read as a human draft,
 	// the same as herdr and tmux.
@@ -92,7 +92,7 @@ func (o *orca) send(ctx context.Context, handle, text string) error {
 		if e != nil {
 			return false, e
 		}
-		if after == before || humanDraft(stripDim(after), "") != "" {
+		if class, _ := composerClass(after, ""); after == before || class == ComposerHumanDraft {
 			return false, nil
 		}
 		above := after
