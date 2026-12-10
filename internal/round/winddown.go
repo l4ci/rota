@@ -259,7 +259,15 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 			// A parked slot has no pane: a handle left behind reads as a
 			// dead-tab to reconcile once the tab closes (as reclaim does).
 			// A session that could not be killed keeps its handle.
-			if err := editSlot(root, name, func(s *worker.Slot) error { s.Park(!sessionKept, stamp.Format(e.Worker.Now())); return nil }); err != nil {
+			if err := runSteps(e.giveBackSteps(ctx, slotRelease{
+				cause: releaseWindDown, root: root, be: be, slot: name, id: issue,
+				members: members, claimID: claim,
+				tolerate:   tolerateMissing(&res.Warnings, issue),
+				tolerateOf: func(id string) func(string, error) error { return tolerateMissing(&res.Warnings, id) },
+				finish: &step{name: "free the slot", do: func() error {
+					return editSlot(root, name, func(s *worker.Slot) error { s.Park(!sessionKept, stamp.Format(e.Worker.Now())); return nil })
+				}},
+			}, &released{})); err != nil {
 				return res, err
 			}
 			if !wasParked {
@@ -272,28 +280,6 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 					worker.LedgerSessionAt(cd, e.Worker.Config(root), root, pe, pe.Detail, func(m string) { res.Warnings = append(res.Warnings, m) })
 				}
 				e.Worker.Ledger().Note(root, pe)
-			}
-			if claim != "" && issue != "" && be != nil {
-				if _, err := be.Release(issue, claim); err != nil {
-					res.Warnings = append(res.Warnings, fmt.Sprintf("release claim %s on %s: %v", claim, issue, err))
-				}
-				for _, m := range members {
-					if _, err := be.Release(m, claim); err != nil {
-						res.Warnings = append(res.Warnings, fmt.Sprintf("release claim %s on %s: %v", claim, m, err))
-					}
-				}
-			}
-			// The item goes back to the pool unstarted, so its next assign starts
-			// a new clock (#4997). A slot parked before wind-down has no item.
-			if !wasParked {
-				for _, id := range append([]string{issue}, members...) {
-					if id == "" {
-						continue
-					}
-					if err := worker.ClearItemStart(root, worker.NormID(id)); err != nil {
-						res.Warnings = append(res.Warnings, fmt.Sprintf("stop item clock on %s: %v", id, err))
-					}
-				}
 			}
 		}
 		res.Slots = append(res.Slots, so)
