@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,6 +17,107 @@ import (
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/worker"
 )
+
+func TestRoundRosterSetMatchesReader(t *testing.T) {
+	for _, tc := range []struct {
+		raw, wantError string
+		want           []string
+	}{
+		{`["ben","dana-2"]`, "", []string{"ben", "dana-2"}},
+		{`[" ben ","", "  ","dana"]`, "", []string{"ben", "dana"}},
+		{`["main","true"]`, "", []string{"main", "true"}},
+		{`["Ben"]`, `round.roster: "Ben" is not a lowercase name usable in a branch (letters, digits, -)`, nil},
+		{`["1ben"]`, "not a lowercase name", nil},
+		{`["-ben"]`, "not a lowercase name", nil},
+		{`["ben/dana"]`, "not a lowercase name", nil},
+		{`["ben_dana"]`, "not a lowercase name", nil},
+		{`["ben"," ben "]`, `round.roster: "ben" is listed twice`, nil},
+		{`["ben","ben","Bad"]`, `round.roster: "ben" is listed twice`, nil},
+		{`[]`, "invalid value: round.roster is empty", nil},
+		{`[""," "]`, "round.roster is empty", nil},
+		{`[1]`, "round.roster must be a list of strings", nil},
+		{`["Bad",1]`, "round.roster must be a list of strings", nil},
+		{`"ben"`, "expected list", nil},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			root := trackerProject(t, "{}\n")
+			before := readConfig(t, root)
+			code, env, stderr := rotaRun(t, "--json", "-C", root, "config", "set", config.RoundRosterKey, tc.raw)
+			if tc.wantError != "" {
+				if code != ExitUsage || !strings.Contains(fmt.Sprint(env)+stderr, tc.wantError) {
+					t.Fatalf("set: exit %d, want exit 2 with %q: %v %s", code, tc.wantError, env, stderr)
+				}
+				if got := readConfig(t, root); got != before {
+					t.Fatalf("refused set changed config: %s", got)
+				}
+				if _, err := roundcfg.FromConfig(withKey(t, nil, config.RoundRosterKey, tc.raw)); err == nil {
+					t.Fatal("reader accepted a refused roster")
+				}
+				return
+			}
+			if code != ExitOK {
+				t.Fatalf("set: exit %d: %v %s", code, env, stderr)
+			}
+			cfg, err := jsonx.Decode([]byte(readConfig(t, root)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := roundcfg.FromConfig(cfg)
+			if err != nil || !slices.Equal(s.Roster, tc.want) {
+				t.Fatalf("reader roster = %v, %v; want %v", s.Roster, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRoundSupportSetMatchesReaderAndEnable(t *testing.T) {
+	for _, tc := range []struct{ name, wantName, wantError string }{
+		{"mac", "mac", ""}, {"a-2", "a-2", ""}, {"true", "true", ""}, {" mac ", "mac", ""},
+		{"", "", ""}, {"  ", "", ""},
+		{"Mac", "", `invalid value: round.support: "Mac" is not a lowercase name usable in a branch (letters, digits, -)`},
+		{"my mac", "", "not a lowercase name"}, {"-mac", "", "not a lowercase name"},
+		{"1mac", "", "not a lowercase name"}, {"mac/x", "", "not a lowercase name"},
+		{"mac_x", "", "not a lowercase name"},
+		{"main", "", "invalid value for round.support: main is reserved for the main machine"},
+		{" main ", "", "invalid value for round.support: main is reserved for the main machine"},
+	} {
+		commands := [][]string{{"config", "set", config.RoundSupportKey, strconv.Quote(tc.name)}}
+		// Empty config values clear support. Enabling still requires a name.
+		if tc.wantName != "" || tc.wantError != "" {
+			commands = append(commands, []string{"round", "support", "enable", "--", tc.name})
+		}
+		for _, args := range commands {
+			t.Run(strings.Join(args, " "), func(t *testing.T) {
+				root := trackerProject(t, `{"issues":{"source":"github"},"round":{"support":"old"}}`)
+				before := readConfig(t, root)
+				code, env, stderr := rotaRun(t, append([]string{"--json", "-C", root}, args...)...)
+				if tc.wantError != "" {
+					if code != ExitUsage || !strings.Contains(fmt.Sprint(env)+stderr, tc.wantError) {
+						t.Fatalf("exit %d, want exit 2 with %q: %v %s", code, tc.wantError, env, stderr)
+					}
+					if got := readConfig(t, root); got != before {
+						t.Fatalf("refusal changed config: %s", got)
+					}
+					if _, err := roundcfg.FromConfig(withKey(t, nil, config.RoundSupportKey, strconv.Quote(tc.name))); err == nil {
+						t.Fatal("reader accepted a refused support name")
+					}
+					return
+				}
+				if code != ExitOK {
+					t.Fatalf("exit %d: %v %s", code, env, stderr)
+				}
+				cfg, err := jsonx.Decode([]byte(readConfig(t, root)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				s, err := roundcfg.FromConfig(cfg)
+				if err != nil || s.Support != tc.wantName {
+					t.Fatalf("reader support = %q, %v; want %q", s.Support, err, tc.wantName)
+				}
+			})
+		}
+	}
+}
 
 // TestSchemaRangesMatchReadSites walks Keys and checks that the range a key
 // declares is the one its read site enforces: the bounds read fine, one step

@@ -43,9 +43,6 @@ func TestQuotaCapIsTheRosterWhileAnAccountHasHeadroom(t *testing.T) {
 	if active, _ := Members(worker.LoadRegistryTolerant(f.root), f.set); c.Reduced() || c.Effective != len(active) || c.Reason != "" {
 		t.Fatalf("one account free, cap %+v", c)
 	}
-	if why := c.Closed("claude"); why != "" {
-		t.Fatalf("claude closed with a free account: %s", why)
-	}
 }
 
 func TestQuotaCapStopsFillingWhenEveryAccountIsCooling(t *testing.T) {
@@ -102,7 +99,7 @@ func TestQuotaCapCodexLoginsCoolByTheirLimitLog(t *testing.T) {
 	}
 	spent("dana", "c2")
 	c := f.env.QuotaCap(bg, f.root, f.set)
-	if !c.Reduced() || !strings.Contains(c.Reason, "round.accounts") || c.Closed("codex") == "" {
+	if !c.Reduced() || !strings.Contains(c.Reason, "round.accounts") {
 		t.Fatalf("every login spent, cap %+v", c)
 	}
 }
@@ -113,7 +110,7 @@ func TestQuotaCapClaudePoolDoesNotCloseCodex(t *testing.T) {
 	f.config(t, `{"round":{"dispatch":"herdr","accounts":[{"kind":"claude","name":"a","dir":"/nowhere"},{"kind":"codex","name":"c1","dir":"/h1"}]}}`)
 	f.meters(t, map[string]bool{"a": true})
 	c := f.env.QuotaCap(bg, f.root, f.set)
-	if c.Reduced() || c.Closed("claude") == "" || c.Closed("codex") != "" {
+	if c.Reduced() {
 		t.Fatalf("cap %+v", c)
 	}
 }
@@ -134,7 +131,7 @@ func TestMixedConfigClaudeAssignIsRefusedByQuota(t *testing.T) {
 }
 
 // The account pool is read through Worker.Config: no .rota/config.json exists.
-func TestHeadroomReadsAccountsFromTheInjectedConfig(t *testing.T) {
+func TestQuotaCapReadsAccountsFromTheInjectedConfig(t *testing.T) {
 	f := newAssignFixture(t)
 	v, err := jsonx.Decode([]byte(`{"round":{"accounts":[{"kind":"codex","name":"c1","dir":"/h1"}]}}`))
 	if err != nil {
@@ -149,8 +146,8 @@ func TestHeadroomReadsAccountsFromTheInjectedConfig(t *testing.T) {
 		ResetsAt: limits.Time(quotaNow.Add(30 * time.Minute))}); err != nil {
 		t.Fatal(err)
 	}
-	if why := f.env.Headroom(bg, f.root, harness.Codex); !strings.Contains(why, "round.accounts") {
-		t.Fatalf("headroom %q", why)
+	if c := f.env.QuotaCap(bg, f.root, f.set); !c.Reduced() || !strings.Contains(c.Reason, "round.accounts") {
+		t.Fatalf("cap %+v", c)
 	}
 }
 

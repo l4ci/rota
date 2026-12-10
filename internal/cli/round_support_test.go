@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -89,9 +88,9 @@ func TestRoundSupportEnableRefusedInFileMode(t *testing.T) {
 	}
 }
 
-func TestRoundSupportEnableBadName(t *testing.T) {
+func TestRoundSupportEnableBadArgs(t *testing.T) {
 	root := trackerProject(t, `{"issues":{"source":"github"}}`+"\n")
-	for _, args := range [][]string{{"enable"}, {"enable", ""}, {"enable", "Mac"}, {"enable", "my mac"}, {"enable", "-mac"}, {"enable", "a", "b"}, {"disable", "mac"}} {
+	for _, args := range [][]string{{"enable"}, {"enable", ""}, {"enable", "a", "b"}, {"disable", "mac"}} {
 		code, env, _ := rotaRun(t, append([]string{"--json", "-C", root, "round", "support"}, args...)...)
 		if code != ExitUsage {
 			t.Errorf("%q: exit %d, want %d: %v", args, code, ExitUsage, env)
@@ -99,27 +98,6 @@ func TestRoundSupportEnableBadName(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(filepath.Join(root, ".rota", "config.json")); strings.Contains(string(raw), "support") {
 		t.Errorf("config.json = %s", raw)
-	}
-}
-
-// Both CLI entry points must reserve main for the main machine.
-func TestSupportNameMainReserved(t *testing.T) {
-	for _, args := range [][]string{{"round", "support", "enable", "main"}, {"config", "set", "round.support", "main"}} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			root := trackerProject(t, `{"issues":{"source":"github"}}`)
-			before, err := os.ReadFile(filepath.Join(root, ".rota", "config.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			code, env, stderr := rotaRun(t, append([]string{"--json", "-C", root}, args...)...)
-			if code != ExitUsage || !strings.Contains(fmt.Sprint(env)+stderr, "reserved") {
-				t.Fatalf("reserved name: exit %d env=%v stderr=%s", code, env, stderr)
-			}
-			after, err := os.ReadFile(filepath.Join(root, ".rota", "config.json"))
-			if err != nil || string(after) != string(before) {
-				t.Fatalf("reserved name changed config: %s, %v", after, err)
-			}
-		})
 	}
 }
 
