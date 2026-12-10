@@ -3,12 +3,12 @@ package knowledge
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/stamp"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/fsio"

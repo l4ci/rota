@@ -159,3 +159,19 @@ func TestAddSkipsATitleTheNamespaceHolds(t *testing.T) {
 		})
 	}
 }
+
+func TestHitCasesOnFake(t *testing.T) {
+	var lines []string
+	for _, title := range HitBullets {
+		lines = append(lines, "- **"+title+"** — body")
+	}
+	for _, tc := range HitCases {
+		t.Run(tc.Name, func(t *testing.T) {
+			var recorded string
+			got, err := Hit(&fake{lines: lines}, tc.Typed, func(s string) error { recorded = s; return nil })
+			if !errors.Is(err, tc.Err) || got != tc.Stored || recorded != tc.Stored {
+				t.Fatalf("Hit = %q (%q), %v; want %q, %v", got, recorded, err, tc.Stored, tc.Err)
+			}
+		})
+	}
+}

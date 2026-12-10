@@ -86,7 +86,9 @@ func (t editTarget) Commit(ch bulletedit.Change) error {
 	if err != nil {
 		return err
 	}
-	if ch.Kind == bulletedit.KindReplace && ch.OldTitle != "" && ch.NewTitle != "" && !strings.EqualFold(ch.OldTitle, ch.NewTitle) {
+	// In pr mode the retitle sits on a branch, not on the base the stats read:
+	// the hits stay under the title the base still holds.
+	if t.edit.res.Branch == "" && ch.Kind == bulletedit.KindReplace && ch.OldTitle != "" && ch.NewTitle != "" && !strings.EqualFold(ch.OldTitle, ch.NewTitle) {
 		return t.c.rekeyHits(t.topic, ch.OldTitle, ch.NewTitle)
 	}
 	return nil

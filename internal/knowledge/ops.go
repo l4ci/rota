@@ -3,11 +3,11 @@ package knowledge
 import (
 	"errors"
 	"fmt"
-	"github.com/l4ci/rota/internal/bulletedit"
 	"os"
 	"regexp"
 	"strings"
 
+	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/section"

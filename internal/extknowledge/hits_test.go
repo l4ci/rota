@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/gittest"
 )
 
@@ -163,5 +164,43 @@ func TestReplaceOldEqualsNewIsNoOp(t *testing.T) {
 	}
 	if goFile(t, f) != before || commitCount(t, f) != n {
 		t.Fatal("a no-op replace wrote something")
+	}
+}
+
+// The shared hit table (bulletedit.HitCases) gives the external store the same
+// answers as the fake adapter and the local store.
+func TestHitSharedCases(t *testing.T) {
+	file := "# Go\n\n"
+	for _, title := range bulletedit.HitBullets {
+		file += "- **" + title + "** — body <!-- 2026-10-01 -->\n"
+	}
+	for _, tc := range bulletedit.HitCases {
+		t.Run(tc.Name, func(t *testing.T) {
+			f := newFixture(t, "")
+			gittest.Commit(t, f.a, "seed hit cases", "topics/go.md", file)
+			got, _, err := f.clone().Hit("Go", tc.Typed, "")
+			if !errors.Is(err, tc.Err) || got != tc.Stored {
+				t.Fatalf("Hit = %q, %v; want %q, %v", got, err, tc.Stored, tc.Err)
+			}
+		})
+	}
+}
+
+// In pr mode the retitle is on a branch, so the hits stay under the title the
+// base holds.
+func TestPRModeRetitleLeavesHitsUnderBaseTitle(t *testing.T) {
+	f := newFixture(t, `{"write":"pr","branch":"main"}`)
+	c := f.clone()
+	if _, _, err := c.Hit("Go", "Table tests", "game"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Replace(context.Background(), ReplaceIn{Topic: "Go", Old: "**Table tests**", New: "**Subtests**"}); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := statHits(t, c)
+	for _, b := range m["Go"].Items {
+		if b.Title == "Table tests" && b.Hits != 1 {
+			t.Fatalf("hits under the base title = %d, want 1", b.Hits)
+		}
 	}
 }

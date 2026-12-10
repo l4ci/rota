@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/l4ci/rota/internal/bulletfmt"
+	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/stamp"
 )
@@ -121,24 +121,21 @@ func (c Clone) Hit(topic, title, project string) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	var titles []string
+	e := &edit{c: c, name: topic, topic: t}
 	if raw != nil {
-		for _, b := range t.bullets(string(raw)) {
-			titles = append(titles, b.Title)
+		e.lines = strings.Split(string(raw), "\n")
+	}
+	var topics []Topic
+	title, err = bulletedit.Hit(editTarget{edit: e}, title, func(stored string) error {
+		topics, err = c.Topics()
+		if err != nil {
+			return err
 		}
-	}
-	i, err := bulletfmt.ResolveTitle(titles, title)
+		// One O_APPEND write per hit: concurrent rota processes interleave whole
+		// lines, never characters.
+		return fsio.AppendJSONL(p, hitRow{Topic: t.Name, Title: stored, Date: stamp.Date(c.now()), Project: project})
+	})
 	if err != nil {
-		return "", 0, fmt.Errorf("%w (in %q)", err, topic)
-	}
-	title = titles[i]
-	topics, err := c.Topics()
-	if err != nil {
-		return "", 0, err
-	}
-	// One O_APPEND write per hit: concurrent rota processes interleave whole
-	// lines, never characters.
-	if err := fsio.AppendJSONL(p, hitRow{Topic: t.Name, Title: title, Date: stamp.Date(c.now()), Project: project}); err != nil {
 		return "", 0, err
 	}
 	m, _, err := c.tally(topics)
