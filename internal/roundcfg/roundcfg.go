@@ -4,7 +4,6 @@ package roundcfg
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -180,21 +179,10 @@ func TierRank(s string) int { return slices.Index(Tiers, s) }
 // Model is the model name for a kind and tier, "" when the kind has no map.
 func (s Settings) Model(kind, tier string) string { return s.Models[kind][tier] }
 
-// agentRe is a name usable in a branch (`<agent>/<issue>-<slug>`,
-// `park/<agent>`) and a directory (`.worktrees/<agent>`).
-var agentRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-
-// ValidName reports whether n is usable as an agent or support machine name
-// (agentRe).
-func ValidName(n string) bool { return agentRe.MatchString(n) }
-
 // CheckName returns nil when n is a valid name, else an error that opens with
 // field (the config key or verb that holds it).
 func CheckName(field, n string) error {
-	if ValidName(n) {
-		return nil
-	}
-	return fmt.Errorf("%s: %q is not a lowercase name usable in a branch (letters, digits, -)", field, n)
+	return config.CheckName(field, n)
 }
 
 // ValidScope reports whether s is a scope.
@@ -218,22 +206,12 @@ func FromConfig(cfg any) (Settings, error) {
 		return s, err
 	}
 	s.Scope = config.String(cfg, config.RoundScopeKey)
-	var err error
-	if s.Roster, err = list(cfg, config.RoundRosterKey); err != nil {
+	roster, err := config.Value(cfg, config.RoundRosterKey)
+	if err != nil {
 		return s, err
 	}
-	seen := map[string]bool{}
-	for _, n := range s.Roster {
-		if err := CheckName(config.RoundRosterKey, n); err != nil {
-			return s, err
-		}
-		if seen[n] {
-			return s, fmt.Errorf("round.roster: %q is listed twice", n)
-		}
-		seen[n] = true
-	}
-	if len(s.Roster) == 0 {
-		return s, fmt.Errorf("round.roster is empty")
+	if s.Roster, err = config.ParseRoundRoster(roster); err != nil {
+		return s, err
 	}
 	if s.Slots, err = config.Int(cfg, config.RoundSlotsKey, 1, config.MaxInt); err != nil {
 		return s, err

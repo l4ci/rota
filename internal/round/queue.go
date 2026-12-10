@@ -295,21 +295,14 @@ func (e Env) closeNoPR(ctx context.Context, root string, be Board, s *worker.Slo
 		}
 	}
 	name := s.Name()
-	if _, err := e.Park(ctx, root, name, "assign"); err != nil {
-		return err
-	}
-	// The close note is dropped by the file backend, so it also goes in a comment.
-	if _, err := be.AddComment(it.ID, "feedback", did+note+"."); err != nil {
-		return wrap(err)
-	}
-	if _, err := be.Complete(it.ID, in); err != nil {
-		return wrap(err)
-	}
-	if _, err := releaseClaims(be, it.ID, name, s.ClaimID(), true); err != nil {
-		return wrap(err)
-	}
-	if _, err := be.SetState(it.ID, "none"); err != nil {
-		return wrap(err)
-	}
-	return freeSlot(root, name, false, stamp.Format(e.Worker.Now()))
+	return runSteps(e.giveBackSteps(ctx, slotRelease{
+		cause: releaseNoPR, root: root, slot: name, id: it.ID, be: be, claimID: s.ClaimID(),
+		prepare: []step{
+			{name: "park", do: func() error { _, err := e.Park(ctx, root, name, "assign"); return err }},
+			// File completion drops the close note, so also post it as a comment.
+			{name: "close note", do: func() error { _, err := be.AddComment(it.ID, "feedback", did+note+"."); return wrap(err) }},
+			{name: "complete", do: func() error { _, err := be.Complete(it.ID, in); return wrap(err) }},
+		},
+		finish: &step{name: "free the slot", do: func() error { return freeSlot(root, name, false, stamp.Format(e.Worker.Now())) }},
+	}, &released{}))
 }
