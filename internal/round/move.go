@@ -163,172 +163,6 @@ func latestHandoffBranch(be Board, id string) string {
 	return ""
 }
 
-// releaseClaims gives the slot's claim back: the registry's claimId when
-// known, and with sweep every open claim whose id starts `<slot>@` (the
-// registry may have lost it). A claim already gone is not an error.
-func releaseClaims(be Board, id, slot, claimID string, sweep bool) (bool, error) {
-	released := false
-	if claimID != "" {
-		ok, err := be.Release(id, claimID)
-		if err != nil {
-			return released, err
-		}
-		released = ok
-	}
-	for i := 0; sweep && i < 20; i++ {
-		c := openClaimWith(be, id, slot+"@")
-		if c == "" {
-			break
-		}
-		ok, err := be.Release(id, c)
-		if err != nil || !ok {
-			return released, err
-		}
-		released = true
-	}
-	return released, nil
-}
-
-// ---- release a slot ---------------------------------------------------------
-
-// slotRelease is the one release-slot sequence Return and Reclaim share: park
-// the worktree, post the handoff comment, give the claim back, reset the
-// issue's state, free the slot. The two verbs differ in two places, both on
-// purpose:
-//
-//   - gone: Reclaim's worker is dead or killed, so the slot also drops its pane
-//     handle and gives its port block back (the next dispatch picks one). Return's
-//     worker is alive and keeps working the pool, so the slot keeps both.
-//   - sweep: Reclaim runs because the registry may be wrong about the slot, so it
-//     releases every open claim of `<slot>@`, not only the recorded one. Return
-//     trusts the registry's claim, which the slot's own worker (or the lease
-//     holder) wrote.
-type slotRelease struct {
-	root, slot, id, verb string
-	be                   Board
-	round                int
-	reason, note         string
-	claimID              string
-	sweep, gone          bool
-	tolerate             func(step string, err error) error
-	// members are the bundle's issues beside id, released with it; tolerateOf is
-	// the tolerate of one of them (nil: tolerate, the lead's, serves every one).
-	members    []string
-	tolerateOf func(id string) func(step string, err error) error
-}
-
-// released is what the sequence did, filled in as its steps run.
-type released struct {
-	Park      Parked
-	CommentID string
-	Released  bool
-}
-
-// releaseSteps is the sequence as steps for runSteps. Park and the handoff
-// comment have no undo: the branch is pushed and the comment is deduplicated, so
-// a repeated call finishes the rest. A later failure gives the claim back and
-// restores the in-progress state, so the registry (which still binds the issue
-// until the last step) and the tracker agree. A bundle's members (read from the
-// slot before the park unbinds them) are released with the lead, each with the
-// lead's comment, claim id and undo, in the same step order.
-func (e Env) releaseSteps(ctx context.Context, r slotRelease, out *released) []step {
-	ids := append([]string{r.id}, r.members...)
-	tol := func(id string) func(string, error) error {
-		if id != r.id && r.tolerateOf != nil {
-			return r.tolerateOf(id)
-		}
-		return r.tolerate
-	}
-	label := func(name, id string) string {
-		if id == r.id {
-			return name
-		}
-		return name + " of " + id
-	}
-	// The sender's saved Core delivery is dropped with its work when the session
-	// is gone or its worker demonstrably consumed it (#3320). The evidence is
-	// read here, before the park moves the slot to its park branch.
-	spent := r.gone
-	if cur := worker.LoadRegistryTolerant(r.root).Slot(r.slot); cur != nil && !spent {
-		spent = e.Worker.CoreConsumed(ctx, r.root, cur)
-	}
-	steps := []step{{name: "park", do: func() (err error) {
-		out.Park, err = e.Park(ctx, r.root, r.slot, r.verb)
-		return wrap(err)
-	}}}
-	for _, id := range ids {
-		steps = append(steps, step{name: label("handoff comment", id), do: func() error {
-			h := handoff{verb: r.verb, from: r.slot, round: r.round, branch: out.Park.Branch, head: out.Park.Head,
-				salvaged: out.Park.Salvaged, reason: r.reason, note: r.note}
-			cid, _, err := h.post(r.be, id)
-			if err = tol(id)("handoff comment", err); err != nil {
-				return wrap(err)
-			}
-			if id == r.id {
-				out.CommentID = cid
-			}
-			return nil
-		}})
-	}
-	for _, id := range ids {
-		got := false
-		steps = append(steps, step{name: label("release the claim", id), do: func() (err error) {
-			got, err = releaseClaims(r.be, id, r.slot, r.claimID, r.sweep)
-			if id == r.id {
-				out.Released = got
-			}
-			return wrap(tol(id)("claim release", err))
-		}, undo: func() error {
-			// Only the recorded claim can be taken back; a swept claim the registry
-			// never knew has no id to restore.
-			if !got || r.claimID == "" {
-				return nil
-			}
-			_, _, err := r.be.Claim(id, r.claimID)
-			return err
-		}})
-	}
-	for _, id := range ids {
-		cleared := false
-		steps = append(steps, step{name: label("reset the state", id), do: func() (err error) {
-			cleared, err = clearState(r.root, r.be, id, r.slot)
-			return wrap(tol(id)("state reset", err))
-		}, undo: func() error {
-			if !cleared {
-				return nil
-			}
-			_, err := r.be.SetState(id, "in-progress")
-			return err
-		}})
-	}
-	// The item goes back to the pool, so its next assign starts a new clock; a
-	// transfer between slots never comes through here and keeps it (#4997).
-	for _, id := range ids {
-		steps = append(steps, step{name: label("stop the item clock", id), do: func() error {
-			return wrap(worker.ClearItemStart(r.root, worker.NormID(id)))
-		}})
-	}
-	return append(steps, step{name: "free the slot", do: func() error {
-		// The freed slot forgets its PR and relay log, so the gate would read the
-		// PR as external and fail a cited relay. Keep the log where only the gate
-		// reads it; the issue is released, so no queued record holds it (#1853).
-		return wrap(worker.Update(r.root, func(doc *worker.Doc) {
-			s := doc.Slot(r.slot)
-			if s == nil {
-				return
-			}
-			doc.KeepSlotRelays(s)
-			if spent {
-				s.ClearCoreDelivery()
-			}
-			s.Park(r.gone, stamp.Format(e.Worker.Now()))
-			if r.gone {
-				s.ReleasePort()
-			}
-		}))
-	}})
-}
-
 // ---- return -----------------------------------------------------------------
 
 // ReturnOpts are the flags of `rota round return`.
@@ -389,8 +223,8 @@ func (e Env) Return(ctx context.Context, root string, be Board, o ReturnOpts) (r
 
 	rnd := e.currentRound(ctx, root)
 	var out released
-	err = runSteps(e.releaseSteps(ctx, slotRelease{
-		root: root, be: be, slot: o.Slot, id: id, verb: "return", round: rnd,
+	err = runSteps(e.giveBackSteps(ctx, slotRelease{
+		cause: releaseReturn, root: root, be: be, slot: o.Slot, id: id, verb: "return", round: rnd,
 		reason: o.Reason, note: o.Note,
 		claimID:  strutil.FirstNonEmpty(s.ClaimID(), o.Slot+"@"+strconv.Itoa(rnd)),
 		tolerate: tolerate, members: s.Bundle(),
@@ -599,10 +433,10 @@ func (e Env) Reclaim(ctx context.Context, root string, be Board, o ReclaimOpts) 
 	}
 	rnd := e.currentRound(ctx, root)
 	var out released
-	err = runSteps(e.releaseSteps(ctx, slotRelease{
-		root: root, be: be, slot: o.Slot, id: h.Issue, verb: "reclaim", round: rnd,
+	err = runSteps(e.giveBackSteps(ctx, slotRelease{
+		cause: releaseReclaim, root: root, be: be, slot: o.Slot, id: h.Issue, verb: "reclaim", round: rnd,
 		reason: "reclaimed, " + reason, note: o.Note,
-		claimID: s.ClaimID(), sweep: true, gone: true,
+		claimID:  s.ClaimID(),
 		tolerate: tolerateMissing(&res.Warnings, h.Issue), members: s.Bundle(),
 		tolerateOf: func(id string) func(string, error) error { return tolerateMissing(&res.Warnings, id) },
 	}, &out))
@@ -1161,13 +995,10 @@ func (e Env) mergeInProgress(ctx context.Context, wt string) bool {
 	return code == 0
 }
 
-// transferHeadSteps is what both targets share: park the sender, say so on the
-// issue and give the old claim up. A transfer left half done skips all three.
-//
-// withRelease puts the old claim's release last. A transfer to a slot passes
-// false and does it itself once the branch is checked out, so a failed
-// check-out leaves the claim on the sender.
-func (e Env) transferHeadSteps(ctx context.Context, root string, be Board, o TransferOpts, run *transferRun, res *Transferred, withRelease bool) []step {
+// transferHeadSteps prepares either transfer: park the sender and post its
+// handoff. Claim release follows checkout for a slot destination, so a failed
+// checkout leaves the sender holding its claim.
+func (e Env) transferHeadSteps(ctx context.Context, root string, be Board, o TransferOpts, run *transferRun, res *Transferred) []step {
 	id, from, rnd := run.id, run.from, run.rnd
 	tolerate := tolerateMissing(&res.Warnings, id)
 	moved := func() bool { return run.resuming || run.fromHuman }
@@ -1205,52 +1036,28 @@ func (e Env) transferHeadSteps(ctx context.Context, root string, be Board, o Tra
 			return wrap(worker.Update(root, func(doc *worker.Doc) { doc.QueuePR(*run.rec) }))
 		}}}, steps...)
 	}
-	if withRelease {
-		steps = append(steps, e.releaseOldClaim(be, run, res))
-	}
 	return steps
 }
 
-// releaseOldClaim gives up the sender's claim. To the human nothing re-claims the
-// issue, so a claim the registry forgot would stay open: it sweeps every open
-// claim of the sender. To a slot the receiver's own claim follows, so the
-// recorded one is enough.
-func (e Env) releaseOldClaim(be Board, run *transferRun, res *Transferred) step {
-	tolerate := tolerateMissing(&res.Warnings, run.id)
-	return step{name: "release the old claim", skip: func() bool { return run.resuming || run.fromHuman }, do: func() error {
-		_, err := releaseClaims(be, run.id, run.from, run.oldClaim, run.toHuman)
-		for _, c := range run.leftover {
-			if err != nil {
-				break
-			}
-			_, err = be.Release(run.id, c)
-		}
-		return wrap(tolerate("claim release", err))
-	}}
-}
-
-// transferToHumanSteps is the sequence for --to human: the head, then the state
-// reset, the needs-human label, the sender freed and the item clock stopped.
+// transferToHumanSteps gives the issue back, then labels it for the human.
 func (e Env) transferToHumanSteps(ctx context.Context, root string, be Board, o TransferOpts, run *transferRun, res *Transferred) []step {
 	id, from := run.id, run.from
-	tolerate := tolerateMissing(&res.Warnings, id)
-	return append(e.transferHeadSteps(ctx, root, be, o, run, res, true),
-		step{name: "reset the state", do: func() error {
-			_, err := clearState(root, be, id, from)
-			return wrap(tolerate("state reset", err))
-		}},
-		step{name: "needs-human label", skip: func() bool { return run.it.Closed }, do: func() error {
+	return e.giveBackSteps(ctx, slotRelease{
+		cause: releaseHuman, root: root, be: be, slot: from, id: id,
+		prepare:   e.transferHeadSteps(ctx, root, be, o, run, res),
+		claimIDOf: func() string { return run.oldClaim }, leftover: run.leftover,
+		skipClaim: func() bool { return run.resuming || run.fromHuman },
+		tolerate:  tolerateMissing(&res.Warnings, id),
+		afterState: []step{{name: "needs-human label", skip: func() bool { return run.it.Closed }, do: func() error {
 			return wrap(e.Forge.AddLabels(ctx, run.it.IssueKey(), []string{e.NeedsHuman}, true))
-		}},
-		step{name: "free the sender", do: func() error {
+		}}},
+		finish: &step{name: "free the sender", do: func() error {
 			if run.sender != nil {
 				return wrap(freeSender(root, from, run.senderSpent, stamp.Format(e.Worker.Now())))
 			}
 			return wrap(worker.RemoveQueuedPR(root, run.rec.PR))
 		}},
-		step{name: "stop the item clock", do: func() error {
-			return wrap(worker.ClearItemStart(root, worker.NormID(id)))
-		}})
+	}, &released{})
 }
 
 // transferBundleIssueSteps gives one bundled issue to the human. Dropping the lead
@@ -1269,37 +1076,32 @@ func (e Env) transferBundleIssueSteps(ctx context.Context, root string, be Board
 		branch = run.holderRec.Branch
 		head = e.queuedHead(ctx, root, branch)
 	}
-	return []step{
-		{name: "handoff comment", do: func() error {
-			h := handoff{verb: "transfer", from: from, round: run.rnd, branch: branch, head: head,
-				reason: fmt.Sprintf("left the bundle of %s on slot %s: transferred to the human", tracker.RefOf(run.lead), from)}
-			if run.promote {
-				h.reason = fmt.Sprintf("left the bundle lead on slot %s: transferred to the human; the next member becomes lead", from)
-			}
-			_, _, err := h.post(be, id)
-			return wrap(tolerate("handoff comment", err))
-		}},
-		{name: "release the claim", do: func() error {
-			_, err := releaseClaims(be, id, from, claim, true)
-			return wrap(tolerate("claim release", err))
-		}},
-		{name: "reset the state", do: func() error {
-			_, err := clearState(root, be, id, from)
-			return wrap(tolerate("state reset", err))
-		}},
-		{name: "needs-human label", skip: func() bool { return run.it.Closed }, do: func() error {
-			return wrap(e.Forge.AddLabels(ctx, run.it.IssueKey(), []string{e.NeedsHuman}, true))
-		}},
-		{name: "leave the bundle", do: func() error {
+	return e.giveBackSteps(ctx, slotRelease{
+		cause: releaseBundle, root: root, be: be, slot: from, id: id, claimID: claim,
+		tolerate: tolerate,
+		prepare: []step{
+			{name: "handoff comment", do: func() error {
+				h := handoff{verb: "transfer", from: from, round: run.rnd, branch: branch, head: head,
+					reason: fmt.Sprintf("left the bundle of %s on slot %s: transferred to the human", tracker.RefOf(run.lead), from)}
+				if run.promote {
+					h.reason = fmt.Sprintf("left the bundle lead on slot %s: transferred to the human; the next member becomes lead", from)
+				}
+				_, _, err := h.post(be, id)
+				return wrap(tolerate("handoff comment", err))
+			}},
+		},
+		afterState: []step{
+			{name: "needs-human label", skip: func() bool { return run.it.Closed }, do: func() error {
+				return wrap(e.Forge.AddLabels(ctx, run.it.IssueKey(), []string{e.NeedsHuman}, true))
+			}},
+		},
+		finish: &step{name: "leave the bundle", do: func() error {
 			if run.promote {
 				return wrap(worker.PromoteBundleLead(root, id))
 			}
 			return wrap(worker.DropBundleMember(root, id))
 		}},
-		{name: "stop the item clock", do: func() error {
-			return wrap(worker.ClearItemStart(root, worker.NormID(id)))
-		}},
-	}
+	}, &released{})
 }
 
 // transferToSlotSteps is the sequence for a receiver slot: the head, the new
@@ -1309,7 +1111,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 	id, from, rnd := run.id, run.from, run.rnd
 	sender, rec, receiver, resuming := run.sender, run.rec, run.receiver, run.resuming
 	moved := func() bool { return resuming }
-	steps := e.transferHeadSteps(ctx, root, be, o, run, res, false)
+	steps := e.transferHeadSteps(ctx, root, be, o, run, res)
 	// The bundle's members get the lead's handoff comment.
 	for _, m := range run.bundle {
 		steps = append(steps, step{name: "handoff comment of " + m, skip: moved, do: func() error {
@@ -1367,25 +1169,6 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 			}
 			return text
 		}}
-	// The members change hands with the lead: the old claim goes, the
-	// receiver's takes its place, and their in-progress state stays.
-	claimMembers := step{name: "move the bundle's claims", skip: moved, do: func() error {
-		for _, m := range run.bundle {
-			if _, err := releaseClaims(be, m, from, run.oldClaim, false); err != nil {
-				if terr := tolerateMissing(&res.Warnings, m)("claim release", err); terr != nil {
-					return wrap(terr)
-				}
-			}
-			won, holder, err := be.Claim(m, res.ClaimID)
-			if err != nil {
-				return wrap(err)
-			}
-			if !won {
-				return blocked(blockedby.Claimed, "bundle member %s is claimed by %s", m, holder)
-			}
-		}
-		return nil
-	}}
 	steps = append(steps,
 		step{name: "detach the sender's worktree", skip: func() bool { return moved() || run.detach == "" }, do: func() error {
 			if _, errOut, code := e.gitOut(ctx, run.detach, "switch", "-q", "--detach"); code != 0 {
@@ -1401,44 +1184,48 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 			}
 			res.Branch = run.branch
 			return nil
-		}},
-		e.releaseOldClaim(be, run, res),
-		step{name: "claim", skip: moved, do: func() error {
-			claimID := o.To + "@" + strconv.Itoa(rnd)
-			won, holder, err := be.Claim(id, claimID)
-			if err != nil {
-				return wrap(err)
-			}
-			if !won {
-				return blocked(blockedby.Claimed, "%s is claimed by %s", id, holder)
-			}
-			res.ClaimID = claimID
-			// A released claim may have taken the state with it.
-			if rec != nil && rec.Adopted {
-				if _, err := be.SetState(id, "in-progress"); err != nil {
-					return wrap(err)
-				}
-			}
-			return nil
 		}})
-	if len(run.bundle) > 0 {
-		steps = append(steps, claimMembers)
-	}
-	steps = append(steps,
-		// Handing it to the human cleared the in-progress state and added the label:
-		// the receiver's claim puts the first back and the label goes. A label a
-		// slot-held issue still carries goes too: the receiver holds it (#4528).
-		step{name: "clear needs-human", skip: func() bool { return moved() || !run.fromHuman && !e.carriesNeedsHuman(be, *run.it) }, do: func() error {
-			if run.fromHuman {
-				if _, err := be.SetState(id, "in-progress"); err != nil {
+	steps = e.giveBackSteps(ctx, slotRelease{
+		cause: releaseTransfer, root: root, be: be, slot: from, id: id, members: run.bundle,
+		prepare: steps, claimIDOf: func() string { return run.oldClaim }, leftover: run.leftover,
+		skipClaim:  func() bool { return resuming || run.fromHuman },
+		tolerate:   tolerateMissing(&res.Warnings, id),
+		tolerateOf: func(id string) func(string, error) error { return tolerateMissing(&res.Warnings, id) },
+		afterClaim: func(member string) []step {
+			if member == id {
+				return []step{{name: "claim", skip: moved, do: func() error {
+					claimID := o.To + "@" + strconv.Itoa(rnd)
+					won, holder, err := be.Claim(id, claimID)
+					if err != nil {
+						return wrap(err)
+					}
+					if !won {
+						return blocked(blockedby.Claimed, "%s is claimed by %s", id, holder)
+					}
+					res.ClaimID = claimID
+					return nil
+				}}}
+			}
+			return []step{{name: "claim bundle member " + member, skip: moved, do: func() error {
+				won, holder, err := be.Claim(member, res.ClaimID)
+				if err != nil {
 					return wrap(err)
 				}
-			}
+				if !won {
+					return blocked(blockedby.Claimed, "bundle member %s is claimed by %s", member, holder)
+				}
+				return nil
+			}}}
+		},
+		restoreProgress: !moved() && (run.fromHuman || rec != nil && rec.Adopted),
+		afterState: []step{{name: "clear needs-human", skip: func() bool { return moved() || !run.fromHuman && !e.carriesNeedsHuman(be, *run.it) }, do: func() error {
 			return wrap(e.Forge.RemoveLabels(ctx, run.it.IssueKey(), []string{e.NeedsHuman}))
-		}},
-		step{name: "free the sender", skip: func() bool { return resuming || sender == nil }, do: func() error {
+		}}},
+		finish: &step{name: "free the sender", skip: func() bool { return resuming || sender == nil }, do: func() error {
 			return wrap(freeSender(root, from, run.senderSpent, stamp.Format(e.Worker.Now())))
 		}},
+	}, &released{})
+	steps = append(steps,
 		step{name: "bind the receiver", skip: moved, do: func() error {
 			if attemptBase == "" {
 				attemptBase = e.branchTip(ctx, root, run.branch)
