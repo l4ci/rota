@@ -26,6 +26,11 @@ func TestMatch(t *testing.T) {
 		{"docs", "docs", true},
 		{"internal/*/testdata/", "internal/x/testdata/a/b.json", true},
 		{"internal/*/testdata/", "internal/x/other/a.json", false},
+		{"./docs/**", "docs/a/b.md", true},
+		{"./docs/", "docs/a.md", true},
+		{"././docs/**", "docs/a.md", true},
+		{"./*.md", "README.md", true},
+		{"./", "x", false},
 	} {
 		if got := Match(c.g, c.f); got != c.want {
 			t.Errorf("Match(%q, %q) = %v, want %v", c.g, c.f, got, c.want)
@@ -131,6 +136,31 @@ func TestValid(t *testing.T) {
 	} {
 		if err := Valid(g); err == nil {
 			t.Errorf("Valid(%q) = nil, want an error", g)
+		}
+	}
+}
+
+// A glob Valid accepts must read the same with or without a leading ./ under
+// every matcher arm (#5137).
+func TestLeadingDotSlashAgreesAcrossMatchers(t *testing.T) {
+	files := []string{"internal/gate/gate.go", "docs/a/b.md", "README.md", "docs", "other/x.go"}
+	for _, g := range []string{"internal/gate/", "docs/**", "docs", "*.md", "**/*.go", "internal/*/gate.go"} {
+		dotted := "./" + g
+		if err := Valid(dotted); err != nil {
+			t.Fatalf("Valid(%q) = %v", dotted, err)
+		}
+		for _, f := range files {
+			if a, b := Match(g, f), Match(dotted, f); a != b {
+				t.Errorf("Match(%q, %q) = %v but %q = %v", g, f, a, dotted, b)
+			}
+			if a, b := MatchUnder(g, f), MatchUnder(dotted, f); a != b {
+				t.Errorf("MatchUnder(%q, %q) = %v but %q = %v", g, f, a, dotted, b)
+			}
+			for _, fl := range []Flavour{Recursive, SingleLevel} {
+				if a, b := MatchEntry(fl, g, f), MatchEntry(fl, dotted, f); a != b {
+					t.Errorf("MatchEntry(%v, %q, %q) = %v but %q = %v", fl, g, f, a, dotted, b)
+				}
+			}
 		}
 	}
 }

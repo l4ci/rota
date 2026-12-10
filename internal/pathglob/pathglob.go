@@ -83,8 +83,10 @@ func MatchUnder(pattern, file string) bool {
 // Match reports whether file matches the glob pattern. A pattern with no slash
 // matches at the root only (*.md is README.md, not docs/a.md); a ** segment
 // matches zero or more directories. A trailing / is a directory marker and
-// acts like /**; without it a bare directory name remains an exact path.
+// acts like /**; without it a bare directory name remains an exact path. A
+// leading ./ is dropped first (Clean), so MatchUnder inherits it.
 func Match(pattern, file string) bool {
+	pattern = Clean(pattern)
 	if strings.HasSuffix(pattern, "/") {
 		pattern += "**"
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/verdict"
 	"os"
@@ -57,13 +58,34 @@ func (w *world) train(o TrainOpts) (landing.TrainResult, error) {
 
 func TestTrainLandsAll(t *testing.T) {
 	w := trainWorld(t, "test -f b1.txt && test -f b2.txt && test -f b3.txt", "b1", "b2", "b3")
-	res, err := w.train(TrainOpts{Targets: []string{"b1", "b2", "b3"}})
+	var reports []postgate.Report
+	e := w.env(false).Landing(nil)
+	e.Report = func(_ context.Context, _ string, r postgate.Report) error {
+		reports = append(reports, r)
+		return nil
+	}
+	run := e.Run(bg, w.dir, postgate.Request{Train: &postgate.TrainOpts{Base: "main", Targets: []string{"b1", "b2", "b3"}}}).Train
+	res, err := run.Result, run.Err
 	if err != nil || res.Verdict != landing.GatePass || strings.Join(res.Landed, ",") != "b1,b2,b3" || !res.Changed {
 		t.Fatalf("%+v %v", res, err)
 	}
 	if len(res.Verified) != 1 {
 		t.Errorf("verified once, got %v", res.Verified)
 	}
+	if len(reports) != 3 {
+		t.Fatalf("got %d reports, want one per landed member", len(reports))
+	}
+	correct := 0
+	for i, ref := range []string{"HEAD~2", "HEAD~1", "HEAD"} {
+		want := gittest.Run(t, w.dir, "rev-parse", "--short=7", ref)
+		report := reports[i]
+		if report.Gate.Branch == res.Members[i].Branch && report.Gate.SHA == want && report.Gate.MergeCommit == want && strings.Contains(report.Body, "Merge commit: `"+want+"`") && strings.Contains(report.Body, "<!-- rota:report gate sha="+want+" -->") {
+			correct++
+		} else {
+			t.Errorf("member %s report must name landed %s: %+v", res.Members[i].Target, want, report)
+		}
+	}
+	t.Logf("AC-2: members=%d reports=%d correct landed commits=%d/%d", len(res.Members), len(reports), correct, len(reports))
 	// Members 2 and 3 are behind the base once the first lands, and the landing
 	// gates run no verify of their own: they are LandVerified, not --no-verify.
 	for _, n := range res.Notes {

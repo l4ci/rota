@@ -26,7 +26,7 @@ type reportTrainRunner struct {
 
 func (r reportTrainRunner) Train(context.Context, string, postgate.TrainOpts) (postgate.TrainResult, error) {
 	r.cancel()
-	return postgate.TrainResult{Verdict: landing.GateCancelled, SHA: "abcdef0", Members: []landing.TrainMember{{Target: "kit", Branch: "nia/7-report", PR: "https://github.com/fake/repo/pull/20", Landed: true}}}, nil
+	return postgate.TrainResult{Verdict: landing.GateCancelled, SHA: "abcdef0", Members: []landing.TrainMember{{Target: "kit", Branch: "nia/7-report", PR: "https://github.com/fake/repo/pull/20", Landed: true, MergeCommit: "abcdef0"}}}, nil
 }
 
 type reportBook struct {
