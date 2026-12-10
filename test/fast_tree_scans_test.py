@@ -97,7 +97,7 @@ func TestNewSourceGuard(t *testing.T) { inspectSource(); t.Fatal("planted scan r
 
     def test_version_guard_ignores_nested_checkouts_and_dist(self):
         source = Path(__file__).resolve().parent.parent
-        for package in ("version", "strutil", "pystr"):
+        for package in ("version", "strutil", "pystr", "stamp"):
             target = self.root / "internal" / package
             target.mkdir()
             for file in (source / "internal" / package).glob("*.go"):
