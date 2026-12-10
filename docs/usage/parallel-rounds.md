@@ -1708,8 +1708,11 @@ roster slot on `park/<agent>` and releases the claims, then releases the lease. 
 the base is reported as `retained` and left alone (`holds-work`, exit 4) and the lease is kept; the other slots are
 parked anyway, so fix the slot and run it again. If the tracker cannot be opened while a slot
 records a claim, wind-down parks nothing, keeps the lease and the claim ids and exits 5: fix the
-tracker config and run it again. It deletes no branch and clears no label: the
-`drift` count says what `rota round reconcile` and `rota reap` still have to do. After a round, run
+tracker config and run it again. Each parked slot gives back its lead and bundle members:
+claims are released, workflow state labels are cleared and item clocks stop. A best-of sibling
+that still holds a claim keeps the shared issue's state. A tracker write failure keeps the lease
+and restores recorded claims and in-progress state for a retry. Branches stay; the `drift` count says
+what `rota round reconcile` and `rota reap` still have to do. After a round, run
 `rota reap` ([doctor and reap](doctor-and-reap.md)).
 
 The orchestrator then runs `/rota-pause` to record the next slate, open maintainer questions and anything not merged, and the maintainer continues in a fresh session, which reads the note through `rota round start --consume-handoff`.

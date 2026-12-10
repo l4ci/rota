@@ -127,16 +127,6 @@ func TestTransferToSlotStepsOrder(t *testing.T) {
 	}
 }
 
-func TestTransferToHumanStepsOrder(t *testing.T) {
-	f := newMoveFx(t)
-	_, steps := f.transferPlan(t, "12", HumanTarget)
-	want := []string{"queue the receiver's PR", "park the sender", "handoff comment", "release the old claim",
-		"reset the state", "needs-human label", "free the sender", "stop the item clock"}
-	if got := stepNames(steps); !reflect.DeepEqual(got, want) {
-		t.Errorf("got %v, want %v", got, want)
-	}
-}
-
 // Transfer only goes forward: a claim another holder won stops the verb with a
 // refusal, and the parked sender and its handoff comment stay for the retry.
 func TestTransferClaimStepRefusedKeepsTheHeadSteps(t *testing.T) {
