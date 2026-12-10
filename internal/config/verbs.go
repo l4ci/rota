@@ -534,8 +534,24 @@ func validateValue(key string, value any) error {
 	if err := validateType(key, value); err != nil {
 		return err
 	}
-	if name, ok := value.(string); key == "round.support" && ok && strings.TrimSpace(name) == "main" {
-		return fmt.Errorf("%w for round.support: main is reserved for the main machine", ErrBadValue)
+	if key == RoundRosterKey {
+		_, err := ParseRoundRoster(value)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrBadValue, err)
+		}
+		return nil
+	}
+	if key == RoundSupportKey {
+		name := strings.TrimSpace(value.(string))
+		if name == "main" {
+			return fmt.Errorf("%w for round.support: main is reserved for the main machine", ErrBadValue)
+		}
+		if name != "" {
+			if err := CheckName(key, name); err != nil {
+				return fmt.Errorf("%w: %v", ErrBadValue, err)
+			}
+		}
+		return nil
 	}
 	if key == GitRemoteKey {
 		name, ok := value.(string)
