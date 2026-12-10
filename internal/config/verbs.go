@@ -537,7 +537,7 @@ func validateValue(key string, value any) error {
 	if key == RoundRosterKey {
 		_, err := ParseRoundRoster(value)
 		if err != nil {
-			return fmt.Errorf("%w for %v", ErrBadValue, err)
+			return fmt.Errorf("%w: %v", ErrBadValue, err)
 		}
 		return nil
 	}
@@ -548,7 +548,7 @@ func validateValue(key string, value any) error {
 		}
 		if name != "" {
 			if err := CheckName(key, name); err != nil {
-				return fmt.Errorf("%w for %v", ErrBadValue, err)
+				return fmt.Errorf("%w: %v", ErrBadValue, err)
 			}
 		}
 		return nil

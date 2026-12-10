@@ -179,9 +179,6 @@ func TierRank(s string) int { return slices.Index(Tiers, s) }
 // Model is the model name for a kind and tier, "" when the kind has no map.
 func (s Settings) Model(kind, tier string) string { return s.Models[kind][tier] }
 
-// ValidName reports whether n is usable as an agent or support machine name.
-func ValidName(n string) bool { return config.ValidName(n) }
-
 // CheckName returns nil when n is a valid name, else an error that opens with
 // field (the config key or verb that holds it).
 func CheckName(field, n string) error {

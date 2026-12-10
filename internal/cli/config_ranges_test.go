@@ -33,7 +33,7 @@ func TestRoundRosterSetMatchesReader(t *testing.T) {
 		{`["ben_dana"]`, "not a lowercase name", nil},
 		{`["ben"," ben "]`, `round.roster: "ben" is listed twice`, nil},
 		{`["ben","ben","Bad"]`, `round.roster: "ben" is listed twice`, nil},
-		{`[]`, "round.roster is empty", nil},
+		{`[]`, "invalid value: round.roster is empty", nil},
 		{`[""," "]`, "round.roster is empty", nil},
 		{`[1]`, "round.roster must be a list of strings", nil},
 		{`["Bad",1]`, "round.roster must be a list of strings", nil},
@@ -74,7 +74,7 @@ func TestRoundSupportSetMatchesReaderAndEnable(t *testing.T) {
 	for _, tc := range []struct{ name, wantName, wantError string }{
 		{"mac", "mac", ""}, {"a-2", "a-2", ""}, {"true", "true", ""}, {" mac ", "mac", ""},
 		{"", "", ""}, {"  ", "", ""},
-		{"Mac", "", `round.support: "Mac" is not a lowercase name usable in a branch (letters, digits, -)`},
+		{"Mac", "", `invalid value: round.support: "Mac" is not a lowercase name usable in a branch (letters, digits, -)`},
 		{"my mac", "", "not a lowercase name"}, {"-mac", "", "not a lowercase name"},
 		{"1mac", "", "not a lowercase name"}, {"mac/x", "", "not a lowercase name"},
 		{"mac_x", "", "not a lowercase name"},
