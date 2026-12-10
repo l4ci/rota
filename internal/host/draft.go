@@ -106,12 +106,17 @@ func midGray(r, g, b int) bool {
 // sgrDim applies one SGR parameter list to the dim state: faint (2) and a gray
 // foreground (90, 256-colour 241-250, or a mid-range equal-channel truecolour) start it;
 // reset (0, empty), normal intensity (22) and any other foreground end it.
+// Background (48) and underline (58) colour groups are skipped.
 func sgrDim(params string, dim bool) bool {
 	p := strings.Split(params, ";")
 	if params == "" {
 		return false
 	}
 	for i := 0; i < len(p); i++ {
+		if p[i] == "" {
+			dim = false // an empty parameter is a reset
+			continue
+		}
 		n, err := strconv.Atoi(p[i])
 		if err != nil {
 			continue
@@ -123,6 +128,15 @@ func sgrDim(params string, dim bool) bool {
 			dim = true
 		case (n >= 30 && n <= 37) || (n >= 91 && n <= 97):
 			dim = false
+		case (n == 48 || n == 58) && i+1 < len(p):
+			// Background and underline colours never change faintness, and
+			// their parameters can be 2 or 22: skip the whole group.
+			switch p[i+1] {
+			case "5":
+				i += 2
+			case "2":
+				i += 4
+			}
 		case n == 38 && i+1 < len(p):
 			mode := p[i+1]
 			if mode == "5" && i+2 < len(p) {
@@ -189,15 +203,92 @@ func briefTail(brief string) string {
 	return tail
 }
 
+// ComposerClass says what a pane's composer holds. Every host reads it the same way.
+type ComposerClass int
+
+const (
+	ComposerEmpty         ComposerClass = iota // no prompt text (placeholder and ghost text included)
+	ComposerHumanDraft                         // text rota did not type
+	ComposerDialog                             // a dialog owns the prompt line
+	ComposerStartupNotice                      // a one-time banner over an empty prompt
+)
+
+// composerClass is the one reading rule behind every host's draft check: the
+// dialog rule, the startup-notice rule and the human-draft rule. The returned
+// text is the draft for ComposerHumanDraft, else "".
+func composerClass(pane, brief string) (ComposerClass, string) {
+	if _, ok := ReadDialog(pane); ok {
+		return ComposerDialog, ""
+	}
+	if d := humanDraft(pane, brief); d != "" {
+		return ComposerHumanDraft, d
+	}
+	if d := composerRowDraft(pane, brief); d != "" {
+		return ComposerHumanDraft, d
+	}
+	if isStartupNotice(pane) {
+		return ComposerStartupNotice, ""
+	}
+	return ComposerEmpty, ""
+}
+
+// composerRowDraft reads the composer by rows, for the draft shapes the
+// first-row rule misses: a marker row with an empty first line and the text
+// on the indented row below it, and a draft that ends in a prompt glyph (so
+// the last marker in the pane is the draft's own tail). The composer starts at
+// the last row that begins with a prompt marker. It returns "" when the row
+// holds no text rota did not type.
+func composerRowDraft(pane, brief string) string {
+	rows := strings.Split(pane, "\n")
+	start := -1
+	for i, row := range rows {
+		if r, _ := utf8.DecodeRuneInString(strings.TrimLeft(row, " \t\r")); strings.ContainsRune(promptMarkers, r) && r != utf8.RuneError {
+			start = i
+		}
+	}
+	if start < 0 {
+		return ""
+	}
+	first := strings.TrimLeft(rows[start], " \t\r")
+	_, size := utf8.DecodeRuneInString(first)
+	draft := strings.TrimFunc(first[size:], func(r rune) bool { return unicode.IsSpace(r) || r == '│' })
+	if draft == "" && start+1 < len(rows) {
+		// Text on the next row counts only when it is indented under the bare
+		// marker and the row after it is blank, as Codex paints a composer.
+		next := strings.TrimRight(rows[start+1], " \t\r")
+		after := ""
+		if start+2 < len(rows) {
+			after = strings.TrimSpace(rows[start+2])
+		}
+		if strings.HasPrefix(next, "  ") && strings.TrimSpace(next) != "" && after == "" {
+			draft = strings.TrimSpace(next)
+		}
+	}
+	if draft == "" || isDialog(draft, strings.Join(rows[start:], "\n")) {
+		return ""
+	}
+	for _, syntax := range harness.InputSyntaxes() {
+		if syntax.IsPlaceholder(draft) {
+			return ""
+		}
+	}
+	if briefInPrompt(draft, brief) || briefInPrompt(strings.Join(rows[start:], "\n"), brief) {
+		return ""
+	}
+	return draft
+}
+
 // waitNoDraft polls read until the prompt line holds no human draft, settling
 // between polls. It returns the draft still there after the last poll, "" when
 // the line cleared.
 func waitNoDraft(d *Deps, read func() string, brief string) string {
 	draft := ""
 	for i := 0; i < draftRetries; i++ {
-		if draft = humanDraft(read(), brief); draft == "" {
+		class, text := composerClass(read(), brief)
+		if class != ComposerHumanDraft {
 			return ""
 		}
+		draft = text
 		if i+1 < draftRetries {
 			d.settle(draftWait)
 		}

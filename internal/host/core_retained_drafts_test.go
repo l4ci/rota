@@ -108,3 +108,37 @@ func TestCoreRetainedCapturedEmptyAndBusyReadiness(t *testing.T) {
 		})
 	}
 }
+
+// The Core retained-draft captures run through the reader every other host
+// uses (stripDim, then composerClass), so one fixture set covers each host.
+func TestRetainedDraftsSharedReader(t *testing.T) {
+	fixture := loadCoreRetained(t)
+	for name, want := range map[string]ComposerClass{
+		"leading-newline-cleared":             ComposerEmpty,
+		"trailing-glyph-cleared":              ComposerEmpty,
+		"before":                              ComposerEmpty,
+		"leading-newline-draft":               ComposerHumanDraft,
+		"trailing-glyph-draft":                ComposerHumanDraft,
+		"leading-newline-cursor-on-first-row": ComposerHumanDraft,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, text := composerClass(stripDim(fixture.capture(t, name).Paint), ""); got != want {
+				t.Errorf("class = %d (%q), want %d", got, text, want)
+			}
+		})
+	}
+}
+
+// The startup-notice rule is the same for every host's reading.
+func TestComposerClassStartupNotice(t *testing.T) {
+	notice := claudeNoticeScreen(t)
+	if got, _ := composerClass(notice, ""); got != ComposerStartupNotice {
+		t.Errorf("notice over empty prompt = %d", got)
+	}
+	if got, _ := composerClass(strings.Replace(notice, "❯ Try", "❯ half a draft\nTry", 1), ""); got != ComposerHumanDraft {
+		t.Errorf("notice over a draft = %d", got)
+	}
+	if got, _ := composerClass("❯ ", ""); got != ComposerEmpty {
+		t.Errorf("plain empty prompt = %d", got)
+	}
+}
