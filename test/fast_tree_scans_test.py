@@ -109,8 +109,9 @@ func TestNewSourceGuard(t *testing.T) { inspectSource(); t.Fatal("planted scan r
         # An obsolete symbol is an assertion failure if either tree leaks.
         for directory in (nested, self.root / "dist"):
             directory.mkdir(exist_ok=True)
+            symbol = "github.com/l4ci/rota/" + "obsolete.Version"
             (directory / "build.sh").write_text(
-                "go build -ldflags '-X github.com/l4ci/rota/obsolete.Version=1'\n")
+                f"go build -ldflags '-X {symbol}=1'\n")
         result = subprocess.run(
             ["go", "test", "./internal/version", "-run", "^TestLDFlagsSpellingsMatch$", "-count=1"],
             cwd=self.root, text=True, stdout=subprocess.PIPE,
