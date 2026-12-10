@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/backlog/trackertest"
@@ -145,5 +146,36 @@ func TestMigrateLabelsClearsUnusedKeyWithoutSupport(t *testing.T) {
 				t.Fatalf("legacy labels changed: %v", fake.Issues)
 			}
 		})
+	}
+}
+
+// With round.support set and no legacy-labelled issue, the preview names the
+// key apply retires, apply says it retired it, and a second run has nothing.
+func TestMigrateLabelsPreviewAndApplyAgreeOnTheKey(t *testing.T) {
+	root := trackerProject(t, `{"issues":{"source":"github","labels":{"support":"remote"}},"round":{"support":"mac"}}`)
+	deps := supportReturnDeps(&trackertest.Fake{})
+	run := func(args ...string) string {
+		t.Helper()
+		wd, _ := os.Getwd() // -C changes the process directory; put it back
+		defer os.Chdir(wd)
+		var out, errb bytes.Buffer
+		code := mainWith(deps, append([]string{"-C", root, "migrate", "labels"}, args...), strings.NewReader(""), &out, &errb)
+		if code != ExitOK {
+			t.Fatalf("%v exit %d: %s %s", args, code, out.String(), errb.String())
+		}
+		return out.String()
+	}
+	if got := run(); !strings.Contains(got, "would retire issues.labels.support") {
+		t.Errorf("preview: %s", got)
+	}
+	raw, _ := os.ReadFile(filepath.Join(root, ".rota/config.json"))
+	if !strings.Contains(string(raw), "remote") {
+		t.Fatal("preview wrote the config")
+	}
+	if got := run("--apply"); !strings.Contains(got, "retired issues.labels.support") || strings.Contains(got, "nothing to migrate") {
+		t.Errorf("apply: %s", got)
+	}
+	if got := run(); !strings.Contains(got, "nothing to migrate") {
+		t.Errorf("second preview: %s", got)
 	}
 }

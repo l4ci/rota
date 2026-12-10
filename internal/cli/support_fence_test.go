@@ -129,6 +129,23 @@ func TestRoundStartSupportNeedsName(t *testing.T) {
 	}
 }
 
+// The hint of a refused config unset names a command that works on a
+// support machine: only --local does.
+func TestSupportRoleConfigUnsetHintNamesLocal(t *testing.T) {
+	root := supportProject(t)
+	code, env, _ := rotaRun(t, "--json", "-C", root, "config", "unset", "round.role")
+	if code != ExitRefused {
+		t.Fatalf("exit %d: %v", code, env)
+	}
+	hint, _ := envObj(env, "error")["hint"].(string)
+	if !strings.Contains(hint, "config unset --local round.role") {
+		t.Fatalf("hint = %q", hint)
+	}
+	if code, env, _ = rotaRun(t, "--json", "-C", root, "config", "unset", "--local", "round.role"); code != ExitOK {
+		t.Fatalf("the hinted command: exit %d: %v", code, env)
+	}
+}
+
 func TestSupportRoleFencesWorkerGate(t *testing.T) {
 	root := supportProject(t)
 	code, env, _ := rotaRun(t, "--json", "-C", root, "worker", "gate", "ben")

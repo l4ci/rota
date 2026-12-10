@@ -82,13 +82,26 @@ func migrateLabels(fs *flag.FlagSet) RunFunc {
 				lines = append(lines, fmt.Sprintf("%s: %s", r.Key.String(), verb))
 			}
 		}
+		const supportKey = "issues.labels.support"
 		if *apply && merr == nil {
-			removed, e := config.Unset(root, "issues.labels.support", config.LayerProject)
+			removed, e := config.Unset(root, supportKey, config.LayerProject)
 			c.configWritten()
 			if e != nil {
 				merr = e
 			}
-			changed = changed || removed
+			if removed {
+				changed = true
+				lines = append(lines, "retired "+supportKey)
+			}
+		} else if merr == nil {
+			// The preview names what apply would write to the config too.
+			held, e := config.Has(root, supportKey, config.LayerProject)
+			if e != nil {
+				merr = e
+			} else if held {
+				changed = true
+				lines = append(lines, "would retire "+supportKey)
+			}
 		}
 		text := strings.Join(lines, "\n")
 		if text == "" {

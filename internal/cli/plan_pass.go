@@ -204,7 +204,7 @@ func acceptanceCoverage(c *Ctx, be backlog.Backend, wf backlog.ItemTracker, ref 
 
 // errNoDecisionTrust: the backend cannot say who has write access, so no
 // decision comment on it counts.
-var errNoDecisionTrust = errors.New("this backend cannot report who has write access, so a decision comment cannot settle a criterion")
+var errNoDecisionTrust = backlog.ErrNoDecisionTrust
 
 // decisionIDs are the ids of the item's decision comments whose author has
 // write access. unchecked names the authors whose access could not be looked
