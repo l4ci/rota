@@ -22,12 +22,14 @@ func Walk(root string, visit func(path, rel string) error) error {
 			return err
 		}
 		if path != root {
-			switch d.Name() {
-			case ".git", ".worktrees", "vendor", "node_modules", "testdata", "dist":
-				if d.IsDir() {
-					return filepath.SkipDir
+			if d.IsDir() || d.Name() == ".git" {
+				switch d.Name() {
+				case ".git", ".worktrees", "vendor", "node_modules", "testdata", "dist":
+					if d.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
 				}
-				return nil
 			}
 			if testiso.ProjectTemp(root, path, d) || testiso.NestedCheckout(root, path, d) {
 				return filepath.SkipDir

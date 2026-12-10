@@ -22,7 +22,7 @@ func plant(t *testing.T, root, rel string) {
 func TestWalkSkipsNonSourceTrees(t *testing.T) {
 	root := t.TempDir()
 	for _, rel := range []string{
-		"own/source.go", "own/source_test.go", "scripts/build.sh", "docs/guide.md",
+		"own/source.go", "own/source_test.go", "own/vendor", "scripts/build.sh", "docs/guide.md",
 		".git", ".worktrees/sam/a.go", "vendor/a.go", "node_modules/a.go",
 		"pkg/testdata/a.go", "dist/a.go", ".rota/tmp/scratch.go",
 		".claude/worktrees/agent/.git", ".claude/worktrees/agent/a.go",
@@ -41,7 +41,7 @@ func TestWalkSkipsNonSourceTrees(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"docs/guide.md", "own/source.go", "own/source_test.go", "scripts/build.sh"}
+	want := []string{"docs/guide.md", "own/source.go", "own/source_test.go", "own/vendor", "scripts/build.sh"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("visited %v, want %v", got, want)
 	}
