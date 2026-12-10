@@ -241,7 +241,7 @@ func (e Env) currentAccountLimit(ctx context.Context, root string, o SwitchOpts,
 // limitedRefusal is the `limited` refusal for a named account whose pool entry
 // is at its usage limit or cooling; nil otherwise.
 func limitedRefusal(account string, pe worker.PoolEntry) error {
-	if !strings.HasPrefix(pe.Skip, "limited") && pe.Meter.Verdict != usagelimit.VerdictCooling {
+	if pe.Meter.Verdict != usagelimit.VerdictCooling {
 		return nil
 	}
 	why := "account " + account + " is at its usage limit"
