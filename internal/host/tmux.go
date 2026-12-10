@@ -286,12 +286,12 @@ func tmuxGone(msg string) bool {
 	return false
 }
 
-// draftPane captures with styling (-e) and drops the dim runs, so a ghost
+// draftPane captures with styling (-e); composerClass drops the dim runs, so a ghost
 // suggestion is not mistaken for typed text; plain text when that capture fails.
 func (t *tmux) draftPane(ctx context.Context, window string) string {
 	r := t.tmux(ctx, "capture-pane", "-pJe", "-t", tmuxTarget(window))
 	if r.ExitCode == 0 && strings.TrimSpace(r.Stdout) != "" {
-		return stripDim(r.Stdout)
+		return r.Stdout
 	}
 	return t.pane(ctx, window)
 }

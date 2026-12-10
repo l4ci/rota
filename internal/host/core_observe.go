@@ -525,18 +525,15 @@ func coreStyledComposer(kind string, paint []byte, cols, rows int, plain string)
 	return nil
 }
 
-// SGR background and underline colors may contain numeric 2, 22 or a
-// foreground-color code as RGB components. They never change faintness.
-// Keep those groups out of the shared foreground/dim interpreter.
+// coreObserverDim validates the SGR groups strictly, then hands them to the
+// shared reader sgrDim, which skips background and underline colour groups.
 func coreObserverDim(params string, dim bool) (bool, error) {
 	if params == "" {
 		return false, nil
 	}
 	p := strings.Split(params, ";")
-	foreground := []string{}
 	for i := 0; i < len(p); i++ {
 		if p[i] == "" {
-			foreground = append(foreground, "0")
 			continue
 		}
 		n, e := strconv.Atoi(p[i])
@@ -565,18 +562,10 @@ func coreObserverDim(params string, dim bool) (bool, error) {
 					return dim, fmt.Errorf("invalid observer color")
 				}
 			}
-			if n == 38 {
-				foreground = append(foreground, p[i:i+count+1]...)
-			}
 			i += count
-			continue
 		}
-		foreground = append(foreground, p[i])
 	}
-	if len(foreground) == 0 {
-		return dim, nil
-	}
-	return sgrDim(strings.Join(foreground, ";"), dim), nil
+	return sgrDim(params, dim), nil
 }
 
 // Called only after coreObserverDim has validated the SGR groups. Keep the

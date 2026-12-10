@@ -160,7 +160,7 @@ func (h *herdr) draftPane(ctx context.Context, name string) string {
 	r := h.herdr(ctx, "agent", "read", name, "--source", "recent-unwrapped",
 		"--lines", "60", "--format", "ansi")
 	if r.ExitCode == 0 && strings.TrimSpace(r.Stdout) != "" {
-		return stripDim(r.Stdout)
+		return r.Stdout
 	}
 	return h.promptPane(ctx, name)
 }
