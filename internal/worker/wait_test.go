@@ -35,13 +35,13 @@ type waitHost struct {
 	onCapture func(slot string)
 }
 
-func (h *waitHost) ReadPane(_ context.Context, slot, _ string, _ int) (string, error) {
+func (h *waitHost) ReadPane(_ context.Context, slot, _ string, _ int) (host.PaneRead, error) {
 	if h.onCapture != nil {
 		h.onCapture(slot)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.text[slot], nil
+	return host.PaneRead{Text: h.text[slot], History: true, Unwrapped: true}, nil
 }
 
 func (h *waitHost) Status(_ context.Context, slot, _ string) host.AgentStatus {

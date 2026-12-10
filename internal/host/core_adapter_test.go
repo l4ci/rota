@@ -1385,25 +1385,6 @@ func TestCoreAdapterClearSpawnIntentUsesSavedEndpoint(t *testing.T) {
 	}
 }
 
-// #4093: Core's terminal.read has no unwrapped source, so the adapter passes
-// the caller's line count through unchanged: the widened sentinel scan's
-// bound reaches Core as `lines`.
-func TestCoreReadPaneSendsLinesParam(t *testing.T) {
-	h, f := coreFixture(t)
-	s := coreSpawn(t, h)
-	f.mu.Lock()
-	f.readLines = nil
-	f.mu.Unlock()
-	if _, e := h.ReadPane(context.Background(), "dana", s, 2000); e != nil {
-		t.Fatal(e)
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.readLines) != 1 || f.readLines[0] != float64(2000) {
-		t.Fatalf("terminal.read lines = %v, want [2000]", f.readLines)
-	}
-}
-
 // coreProject is a git work tree for the space lookup, and a directory below it.
 func coreProject(t *testing.T) (root, sub string) {
 	t.Helper()

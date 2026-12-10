@@ -12,9 +12,9 @@ import (
 // ReadPane prints recent pane text with soft wraps joined (the herdr twin of
 // capture-pane -J). herdr's own agent_not_found is the proof of a gone pane,
 // as in Status; any other failure is just unreadable.
-func (h *herdr) ReadPane(ctx context.Context, slot, handle string, lines int) (string, error) {
+func (h *herdr) ReadPane(ctx context.Context, slot, handle string, lines int) (PaneRead, error) {
 	if handle == "" {
-		return "", nil
+		return PaneRead{}, nil
 	}
 	r := h.herdr(ctx, "agent", "read", AgentName(slot, handle), "--source", "recent-unwrapped",
 		"--lines", strconv.Itoa(lines), "--format", "text")
@@ -23,9 +23,9 @@ func (h *herdr) ReadPane(ctx context.Context, slot, handle string, lines int) (s
 		if jget(r.Stderr, "error.code") == "agent_not_found" {
 			err = fmt.Errorf("%w: %w", ErrPaneGone, err)
 		}
-		return "", err
+		return PaneRead{}, err
 	}
-	return paneText(r), nil
+	return paneRead(paneText(r), 0, true, true), nil
 }
 
 // paneText is the pane text of an `agent read` or `pane read` reply. herdr

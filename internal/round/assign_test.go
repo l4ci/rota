@@ -69,8 +69,8 @@ func (h *hostFake) Send(_ context.Context, slot, handle, file string) error {
 	h.sents = append(h.sents, h.sent)
 	return h.sendErr
 }
-func (h *hostFake) ReadPane(context.Context, string, string, int) (string, error) {
-	return h.capture, nil
+func (h *hostFake) ReadPane(context.Context, string, string, int) (host.PaneRead, error) {
+	return host.PaneRead{Text: h.capture, History: true, Unwrapped: true}, nil
 }
 func (h *hostFake) Status(context.Context, string, string) host.AgentStatus {
 	return host.AgentStatus{State: h.status}

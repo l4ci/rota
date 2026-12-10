@@ -79,14 +79,14 @@ func (f *fakeHost) Send(_ context.Context, slot, handle, file string) error {
 	}
 	return f.sendErr
 }
-func (f *fakeHost) ReadPane(_ context.Context, slot, handle string, _ int) (string, error) {
+func (f *fakeHost) ReadPane(_ context.Context, slot, handle string, _ int) (host.PaneRead, error) {
 	f.calls = append(f.calls, "capture "+slot)
 	q := f.panes[slot]
 	if len(q) == 0 {
-		return "", nil
+		return host.PaneRead{Text: "", History: true, Unwrapped: true}, nil
 	}
 	f.panes[slot] = q[1:]
-	return q[0], nil
+	return host.PaneRead{Text: q[0], History: true, Unwrapped: true}, nil
 }
 func (f *fakeHost) Status(_ context.Context, slot, handle string) host.AgentStatus {
 	f.statusPolls++

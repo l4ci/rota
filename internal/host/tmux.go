@@ -257,21 +257,25 @@ func (t *tmux) rawPaste(ctx context.Context, handle string) bool {
 }
 
 // ReadPane: an empty target would capture the CALLER's pane, so a slot with
-// no handle yields nothing. lines is unused: capture-pane takes the visible
-// pane without requesting scrollback.
-func (t *tmux) ReadPane(ctx context.Context, slot, handle string, lines int) (string, error) {
+// no handle yields nothing. A positive window includes scrollback; tmux joins
+// soft wraps before we select the last requested rows.
+func (t *tmux) ReadPane(ctx context.Context, slot, handle string, lines int) (PaneRead, error) {
 	if handle == "" {
-		return "", nil
+		return PaneRead{}, nil
 	}
-	r := t.tmux(ctx, "capture-pane", "-pJ", "-t", tmuxTarget(handle))
+	args := []string{"capture-pane", "-pJ", "-t", tmuxTarget(handle)}
+	if lines > 0 {
+		args = append(args, "-S", "-")
+	}
+	r := t.tmux(ctx, args...)
 	if r.ExitCode != 0 {
 		msg := strings.TrimSpace(r.Stderr)
 		if tmuxGone(msg) {
-			return "", fmt.Errorf("%w: tmux capture-pane: %s", ErrPaneGone, msg)
+			return PaneRead{}, fmt.Errorf("%w: tmux capture-pane: %s", ErrPaneGone, msg)
 		}
-		return "", fmt.Errorf("tmux capture-pane failed (exit %d): %s", r.ExitCode, msg)
+		return PaneRead{}, fmt.Errorf("tmux capture-pane failed (exit %d): %s", r.ExitCode, msg)
 	}
-	return r.Stdout, nil
+	return paneRead(r.Stdout, lines, true, true), nil
 }
 
 // tmuxGone reads tmux's stderr for a target or server that no longer exists.
