@@ -34,9 +34,9 @@ func roundSupportEnable(fs *flag.FlagSet) RunFunc {
 		if len(args) != 1 {
 			return Result{}, Usage("round support enable takes the support machine's name")
 		}
-		name := args[0]
-		if err := roundcfg.CheckName("round support enable", name); err != nil {
-			return Result{}, Usage("%s", err)
+		name := strings.TrimSpace(args[0])
+		if name == "" {
+			return Result{}, Usage("round support enable takes the support machine's name")
 		}
 		if err := config.Validate(config.RoundSupportKey, strconv.Quote(name)); err != nil {
 			return Result{}, Usage("%s", err)

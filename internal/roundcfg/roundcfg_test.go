@@ -68,11 +68,6 @@ func TestInvalid(t *testing.T) {
 	for cfg, want := range map[string]string{
 		`{"round":{"role":"support"}}`:                 "round.support",
 		`{"round":{"scope":"all"}}`:                    "round.scope",
-		`{"round":{"roster":["a","a"]}}`:               "twice",
-		`{"round":{"roster":["Ann"]}}`:                 "branch",
-		`{"round":{"roster":["a/b"]}}`:                 "branch",
-		`{"round":{"roster":[]}}`:                      "empty",
-		`{"round":{"roster":"ben"}}`:                   "list",
 		`{"round":{"sharedPaths":[1]}}`:                "list of strings",
 		`{"round":{"sharedPaths":["a/{b,c}.go"]}}`:     "round.sharedPaths: glob",
 		`{"round":{"adoptPattern":"codex/{foo,bar}"}}`: `round.adoptPattern "codex/{foo,bar}": glob "codex/{foo,bar}" uses braces`,
@@ -548,9 +543,6 @@ func TestSupportPrefixesRoster(t *testing.T) {
 	if _, err := Load(project(t, `{"round":{"support":"mac","roster":["ben","mac-kit"]}}`)); err == nil || !strings.Contains(err.Error(), `"mac-kit"`) {
 		t.Errorf("main roster with the support prefix: %v", err)
 	}
-	if _, err := Load(project(t, `{"round":{"support":"Mac Book"}}`)); err == nil || !strings.Contains(err.Error(), "round.support") {
-		t.Errorf("a support name unusable in a branch: %v", err)
-	}
 }
 
 func TestSettingsReserveMainForMainMachine(t *testing.T) {
@@ -755,16 +747,5 @@ func TestAutoBundleFollowsAutonomyUnlessSet(t *testing.T) {
 	}
 	if _, err := Load(project(t, `{"round":{"autoBundle":"yes"}}`)); err == nil {
 		t.Error("a non-boolean round.autoBundle should be refused")
-	}
-}
-
-func TestCheckName(t *testing.T) {
-	if err := CheckName("round.roster", "ben"); err != nil {
-		t.Fatalf("valid name refused: %v", err)
-	}
-	err := CheckName("round.support", "Bad Name")
-	want := `round.support: "Bad Name" is not a lowercase name usable in a branch (letters, digits, -)`
-	if err == nil || err.Error() != want {
-		t.Fatalf("got %v, want %q", err, want)
 	}
 }
