@@ -54,11 +54,16 @@ func pollTmuxHistory(t *testing.T, width int, evidence string) {
 	script := "printf '%s\\n' " + quote("ROTA-DONE w1 "+evidence) + "; i=0; while [ $i -lt 25 ]; do printf 'later output\\n'; i=$((i+1)); done; " + quote(binary) + " -S " + quote(socket) + " wait-for -S ready; " + quote(binary) + " -S " + quote(socket) + " wait-for hold"
 	call("new-session", "-d", "-s", "rota", "-n", "w1", "-x", strconv.Itoa(width), "-y", "10", script)
 	call("wait-for", "ready")
+	size, err := run(ctx, proc.Cmd{Name: "tmux", Args: []string{"display-message", "-p", "-t", "=rota:=w1", "#{pane_height}"}})
+	visibleRows, parseErr := strconv.Atoi(strings.TrimSpace(size.Stdout))
+	if err != nil || size.ExitCode != 0 || parseErr != nil || visibleRows < 1 || visibleRows >= 25 {
+		t.Fatalf("pane height=%q, %v, %v", size.Stdout, err, parseErr)
+	}
 	dir, _ := pollRegistry(t, host.Tmux)
 	h := host.New(host.Tmux, host.Deps{Run: run, Getenv: func(string) string { return "" }})
 	res, err := envWith(h).Poll(ctx, dir, PollOpts{Slot: "w1", Lines: 60})
 	if err != nil || len(res.Slots) != 1 || res.Slots[0].State != StateDone || res.Slots[0].Evidence != evidence {
-		t.Fatalf("10 visible rows, 25 later output rows: poll=%+v, err=%v", res, err)
+		t.Fatalf("%d visible rows, 25 later output rows: poll=%+v, err=%v", visibleRows, res, err)
 	}
-	t.Log("visible_rows=10 later_output_rows=25 done_found=1")
+	t.Logf("visible_rows=%d later_output_rows=25 done_found=1", visibleRows)
 }
