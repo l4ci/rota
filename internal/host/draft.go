@@ -54,7 +54,7 @@ func promptLine(pane string) string {
 // known and re-reads; a dialog it cannot dismiss, or one that survives, is
 // refused as a *DialogError.
 func clearDialog(d *Deps, read func() string, press func(key string)) error {
-	dlg, ok := ReadDialog(read())
+	dlg, ok := ReadDialog(stripDim(read()))
 	if !ok {
 		return nil
 	}
@@ -65,7 +65,7 @@ func clearDialog(d *Deps, read func() string, press func(key string)) error {
 		press(k)
 	}
 	d.settle(time.Second)
-	if again, ok := ReadDialog(read()); ok {
+	if again, ok := ReadDialog(stripDim(read())); ok {
 		return &DialogError{First: again.First}
 	}
 	return nil
@@ -76,12 +76,23 @@ func clearDialog(d *Deps, read func() string, press func(key string)) error {
 // prompt, and nobody typed it. Prompt glyphs are kept even when dimmed, since
 // promptLine anchors on them. Every escape sequence is dropped.
 func stripDim(s string) string {
+	plain, _ := readScreen(s)
+	return plain
+}
+
+// readScreen is the one reader of a styled capture. It returns the plain text
+// with the dim runs removed and, per output row, whether any visible text sat
+// on a background colour. A composer paints its rows on a background and its
+// footer rows on none, which plain text cannot show.
+func readScreen(s string) (string, []bool) {
 	var b strings.Builder
-	dim := false
+	dim, bg := false, false
+	rows := []bool{false}
 	for i := 0; i < len(s); {
 		if end := strutil.CSIEnd(s, i); end >= 0 {
 			if end > i+2 && s[end-1] == 'm' {
 				dim = sgrDim(s[i+2:end-1], dim)
+				bg = sgrBackground(s[i+2:end-1], bg)
 			}
 			i = end
 			continue
@@ -89,10 +100,51 @@ func stripDim(s string) string {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if !dim || r == '\n' || strings.ContainsRune(promptMarkers, r) {
 			b.WriteString(s[i : i+size])
+			if r == '\n' {
+				rows = append(rows, false)
+			} else if bg && !unicode.IsSpace(r) {
+				rows[len(rows)-1] = true
+			}
 		}
 		i += size
 	}
-	return b.String()
+	return b.String(), rows
+}
+
+// sgrBackground applies one SGR parameter list to the background state: a 48
+// group or a 40-47 / 100-107 colour sets it; reset (0, empty) and 49 clear it.
+// Foreground and underline colour groups are skipped whole.
+func sgrBackground(params string, bg bool) bool {
+	if params == "" {
+		return false
+	}
+	p := strings.Split(params, ";")
+	for i := 0; i < len(p); i++ {
+		n, err := strconv.Atoi(p[i])
+		if err != nil {
+			if p[i] == "" {
+				bg = false
+			}
+			continue
+		}
+		switch {
+		case n == 0, n == 49:
+			bg = false
+		case (n >= 40 && n <= 47) || (n >= 100 && n <= 107):
+			bg = true
+		case (n == 38 || n == 48 || n == 58) && i+1 < len(p):
+			if n == 48 {
+				bg = true
+			}
+			switch p[i+1] {
+			case "5":
+				i += 2
+			case "2":
+				i += 4
+			}
+		}
+	}
+	return bg
 }
 
 // midGray: equal channels (within a few units) in the middle of the range.
@@ -213,17 +265,19 @@ const (
 	ComposerStartupNotice                      // a one-time banner over an empty prompt
 )
 
-// composerClass is the one reading rule behind every host's draft check: the
+// composerClass is the one reading rule behind every host's draft check. It
+// takes the host's styled capture (plain text works too): the
 // dialog rule, the startup-notice rule and the human-draft rule. The returned
 // text is the draft for ComposerHumanDraft, else "".
-func composerClass(pane, brief string) (ComposerClass, string) {
+func composerClass(raw, brief string) (ComposerClass, string) {
+	pane, bg := readScreen(raw)
 	if _, ok := ReadDialog(pane); ok {
 		return ComposerDialog, ""
 	}
 	if d := humanDraft(pane, brief); d != "" {
 		return ComposerHumanDraft, d
 	}
-	if d := composerRowDraft(pane, brief); d != "" {
+	if d := composerRowDraft(pane, bg, brief); d != "" {
 		return ComposerHumanDraft, d
 	}
 	if isStartupNotice(pane) {
@@ -234,16 +288,18 @@ func composerClass(pane, brief string) (ComposerClass, string) {
 
 // composerRowDraft reads the composer by rows, for the draft shapes the
 // first-row rule misses: a marker row with an empty first line and the text
-// on the indented row below it, and a draft that ends in a prompt glyph (so
-// the last marker in the pane is the draft's own tail). The composer starts at
-// the last row that begins with a prompt marker. It returns "" when the row
-// holds no text rota did not type.
-func composerRowDraft(pane, brief string) string {
+// on the rows below it, and a draft that ends in a prompt glyph (so the last
+// marker in the pane is the draft's own tail). The composer starts at the last
+// row that begins with a prompt marker. Rows below a bare marker are the draft
+// only when they sit on a background colour (bg, from readScreen): a footer
+// under the composer has none. It returns "" when the composer holds no text
+// rota did not type.
+func composerRowDraft(pane string, bg []bool, brief string) string {
 	rows := strings.Split(pane, "\n")
-	start := -1
+	start, marker := -1, rune(0)
 	for i, row := range rows {
-		if r, _ := utf8.DecodeRuneInString(strings.TrimLeft(row, " \t\r")); strings.ContainsRune(promptMarkers, r) && r != utf8.RuneError {
-			start = i
+		if r, _ := utf8.DecodeRuneInString(strings.TrimLeft(row, " \t\r")); r != utf8.RuneError && strings.ContainsRune(promptMarkers, r) {
+			start, marker = i, r
 		}
 	}
 	if start < 0 {
@@ -252,27 +308,25 @@ func composerRowDraft(pane, brief string) string {
 	first := strings.TrimLeft(rows[start], " \t\r")
 	_, size := utf8.DecodeRuneInString(first)
 	draft := strings.TrimFunc(first[size:], func(r rune) bool { return unicode.IsSpace(r) || r == '│' })
-	if draft == "" && start+1 < len(rows) {
-		// Text on the next row counts only when it is indented under the bare
-		// marker and the row after it is blank, as Codex paints a composer.
-		next := strings.TrimRight(rows[start+1], " \t\r")
-		after := ""
-		if start+2 < len(rows) {
-			after = strings.TrimSpace(rows[start+2])
+	if draft == "" {
+		var below []string
+		for i := start + 1; i < len(rows) && i < len(bg) && bg[i]; i++ {
+			if t := strings.TrimSpace(rows[i]); t != "" {
+				below = append(below, t)
+			}
 		}
-		if strings.HasPrefix(next, "  ") && strings.TrimSpace(next) != "" && after == "" {
-			draft = strings.TrimSpace(next)
-		}
+		draft = strings.Join(below, "\n")
 	}
-	if draft == "" || isDialog(draft, strings.Join(rows[start:], "\n")) {
+	region := strings.Join(rows[start:], "\n")
+	if draft == "" || isDialog(draft, region) {
 		return ""
 	}
 	for _, syntax := range harness.InputSyntaxes() {
-		if syntax.IsPlaceholder(draft) {
+		if strings.ContainsRune(syntax.Composer, marker) && syntax.IsPlaceholder(draft) {
 			return ""
 		}
 	}
-	if briefInPrompt(draft, brief) || briefInPrompt(strings.Join(rows[start:], "\n"), brief) {
+	if briefInPrompt(draft, brief) || briefInPrompt(region, brief) {
 		return ""
 	}
 	return draft
