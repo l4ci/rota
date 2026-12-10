@@ -546,6 +546,7 @@ repo: none
 data: {"name": string, "file": ".rota/config.json", "changed": bool}
 exit: 2 when `enable` gets no name, more than one, or a name that is not lowercase letters, digits and `-` starting with a letter (the roster's name rule), and when `disable` gets any argument; 4 with `blockedBy` `backend` when `issues.source` is `file` (a support round needs a tracker; nothing is written) and `blockedBy` `role` on a support machine (fenced, main only)
 old: none (new in #1774; before it the operator set `round.support` by hand)
+note: `enable` trims surrounding whitespace and uses the same name validation as `config set round.support`; `main` is reserved for the main machine. An empty name is refused here; `config set` accepts it to clear support. A name such as `true` is stored as a string.
 note: the main machine's one step to turn the support orchestrator on (#1774). `enable` writes `round.support: "<name>"` to the tracked `.rota/config.json`, never to `config.local.json`, so the name reaches the support machine with the commit; the text names the file and says to commit it. `disable` removes the key from the tracked config; `name` is the value it removed, `""` when none was set. Writing the value already there, or removing an absent key, is `changed: false` with a `noop:` line. The second step runs on the support machine: `rota setup` with `round.role` support (see `rota setup`).
 
 ### rota round support offer
