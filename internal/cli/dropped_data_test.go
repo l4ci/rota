@@ -123,8 +123,10 @@ func TestResetBlockDataWithoutBlockedByKeepsSlotHoldsWork(t *testing.T) {
 		"named":   {worker.BlockData{BlockedBy: blockedby.State}, blockedby.State},
 	} {
 		d := resetData(worker.ResetResult{Slot: "w1"})
-		addResetBlock(d, &Error{Exit: ExitRefused, Message: "refused", Data: tc.bd})
-		if got := jsonx.Str(d, "blockedBy"); got != tc.want {
+		e := &Error{Exit: ExitRefused, Message: "refused", Data: tc.bd}
+		addResetBlock(d, e)
+		got := jsonx.Str(foldBlockData(d, e.Data).(*jsonx.Object), "blockedBy")
+		if got != tc.want {
 			t.Errorf("%s: blockedBy=%q, want %q", name, got, tc.want)
 		}
 	}

@@ -87,7 +87,7 @@ func roundEscalateSend(fs *flag.FlagSet) RunFunc {
 			c.Warn("%s", w)
 		}
 		if err != nil {
-			return failData(err), err
+			return Result{}, err
 		}
 		d := jsonx.NewObject()
 		d.Set("escalation", res.Entry.Object())
@@ -111,7 +111,7 @@ func roundEscalateCheck(fs *flag.FlagSet) RunFunc {
 			c.Warn("%s", w)
 		}
 		if err != nil {
-			return failData(err), err
+			return Result{}, err
 		}
 		rows, lines := escalationRows(res.Reports)
 		pending, answered, timedOut := escalation.Tally(res.Reports)

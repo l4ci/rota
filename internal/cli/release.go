@@ -209,7 +209,7 @@ func releaseHost(c *Ctx, args []string) (Result, error) {
 	}
 	provider, err := actorForge(c, c.projectConfig(dir), dir)
 	if err != nil {
-		return failData(err), err
+		return Result{}, err
 	}
 	host := release.Host(provider, url)
 	return Result{Data: jsonx.Obj("host", host), Text: host}, nil

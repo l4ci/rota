@@ -170,7 +170,7 @@ func issuesLabel(fs *flag.FlagSet) RunFunc {
 				if len(done) > 0 {
 					err = withNote(err, " (already applied: "+strings.Join(lines, "; ")+")")
 				}
-				return failData(err), err
+				return Result{}, err
 			}
 			anyChanged = anyChanged || changed
 			done = append(done, jsonx.Obj("label", name, "action", action, "changed", changed))
@@ -271,7 +271,7 @@ func issuesClose(fs *flag.FlagSet) RunFunc {
 		changed, err := issues.Close(c.Context(), env, dir, key, *commit, *item)
 		if err != nil {
 			err = issuesErr(err)
-			return failData(err), err
+			return Result{}, err
 		}
 		text := "closed " + key.Ref()
 		if !changed {
