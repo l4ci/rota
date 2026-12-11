@@ -7,6 +7,9 @@
 #            file exists; run nothing
 set -uo pipefail
 
+# Harness imports must not leave ignored files in the checkout.
+export PYTHONDONTWRITEBYTECODE=1
+
 TESTDIR="$(cd "$(dirname "$0")" && pwd)"
 LIST="$TESTDIR/py-tests.txt"
 

@@ -30,6 +30,7 @@ func workerDone(fs *flag.FlagSet) RunFunc {
 	outcome := fs.String("outcome", "", "how the work ended: "+strings.Join(worker.Outcomes, "|")+" (default: done, no summary); partial and failed skip the test.fast proof")
 	requireRed := fs.Bool("require-red", false, "refuse (exit 4) instead of warning when work.tdd is on and non-test Go changed with no failing (RED) proof row, or the diff cannot be computed")
 	targeted := fs.String("proof", "", "a targeted proof command for a small task: run at HEAD and recorded as the targeted proof row instead of test.fast")
+	finalSlice := fs.Bool("final-slice", false, "this PR is the last slice of a partial-slice issue and may close it (as on worker gate)")
 	summaryFile := fs.String("summary-file", "", "three lines: what changed, what was found, what remains (required for partial and failed)")
 	return func(c *Ctx, args []string) (Result, error) {
 		slotName, err := oneArg(args, "slot")
@@ -52,7 +53,7 @@ func workerDone(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		req := worker.DoneRequest{Root: root, PoolRoot: poolRoot, Slot: slotName, Attempt: *attempt, Base: *base,
-			Kind: kind, Summary: summary, Targeted: *targeted, RequireRed: *requireRed}
+			Kind: kind, Summary: summary, Targeted: *targeted, RequireRed: *requireRed, FinalSlice: *finalSlice}
 		res, err := worker.Done(req, doneDeps(c, root, poolRoot))
 		if res == nil {
 			return Result{}, err
