@@ -79,7 +79,7 @@ func TestListIsReadOnly(t *testing.T) {
 func TestNoCandidatesLeavesNothing(t *testing.T) {
 	root := t.TempDir()
 	seeded := false
-	_, err := Umbrella(root, UmbrellaOptions{All: true}, func() error { seeded = true; return nil })
+	_, err := Umbrella(root, UmbrellaOptions{All: true}, func() (bool, error) { seeded = true; return false, nil })
 	if !errors.Is(err, ErrNoCandidates) || seeded {
 		t.Fatalf("err=%v seeded=%v", err, seeded)
 	}
@@ -91,7 +91,7 @@ func TestNoCandidatesLeavesNothing(t *testing.T) {
 func TestSeedFailureIsReturned(t *testing.T) {
 	root := tree(t, false, nil, "web")
 	boom := errors.New("corrupt")
-	if _, err := Umbrella(root, UmbrellaOptions{All: true}, func() error { return boom }); !errors.Is(err, boom) {
+	if _, err := Umbrella(root, UmbrellaOptions{All: true}, func() (bool, error) { return false, boom }); !errors.Is(err, boom) {
 		t.Fatal(err)
 	}
 }
@@ -231,5 +231,33 @@ func TestSeedIgnoreLineKeepsHiddenDirDot(t *testing.T) {
 		if !strings.Contains("\n"+string(b), "\n"+want+"\n") {
 			t.Errorf("rel %q: .gitignore lacks %q:\n%s", rel, want, b)
 		}
+	}
+}
+
+// A base-seed migration of an existing file is a change the umbrella must report.
+func TestUmbrellaReportsSeedMigration(t *testing.T) {
+	root := tree(t, true, nil, "web")
+	seed := func() (bool, error) { r, err := Init(root); return r.Changed(), err }
+	if _, err := Umbrella(root, UmbrellaOptions{All: true}, seed); err != nil {
+		t.Fatal(err)
+	}
+	stable, err := Umbrella(root, UmbrellaOptions{All: true}, seed)
+	if err != nil || stable.Changed {
+		t.Fatalf("stable rerun changed: %+v %v", stable, err)
+	}
+	ms := filepath.Join(root, ".rota", "MILESTONES.md")
+	raw, err := os.ReadFile(ms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ms, []byte(strings.Replace(string(raw), "# Milestones", "# Vision", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Umbrella(root, UmbrellaOptions{All: true}, seed)
+	if err != nil || !res.Changed || len(res.Created) != 0 {
+		t.Fatalf("migration run: %+v %v", res, err)
+	}
+	if got, _ := os.ReadFile(ms); !strings.HasPrefix(string(got), "# Milestones") {
+		t.Fatalf("heading not migrated: %q", got)
 	}
 }

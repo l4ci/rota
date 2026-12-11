@@ -13,7 +13,10 @@ import (
 // seedProject is the base seeding `rota init` does; `init umbrella` runs it
 // first (the old init skill always ran hv-bootstrap before hv-umbrella-init)
 // and ends with the same finishInit.
-func seedProject(root string) error { _, err := initproj.Init(root); return err }
+func seedProject(root string) (bool, error) {
+	r, err := initproj.Init(root)
+	return r.Changed(), err
+}
 
 func initUmbrella(fs *flag.FlagSet) RunFunc {
 	repos := fs.String("repos", "", "comma-separated sub-repo names to register (empty: none)")
@@ -51,9 +54,9 @@ func initUmbrella(fs *flag.FlagSet) RunFunc {
 		if reposGiven && *repos != "" {
 			names = strings.Split(*repos, ",")
 		}
-		var seed func() error
+		var seed func() (bool, error)
 		if seedBase := c.deps().SeedBase; seedBase != nil {
-			seed = func() error { return seedBase(root) }
+			seed = func() (bool, error) { return seedBase(root) }
 		}
 		res, err := initproj.Umbrella(root, initproj.UmbrellaOptions{All: *all, Names: names}, seed)
 		if err != nil {
