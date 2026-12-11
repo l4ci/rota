@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/l4ci/rota/internal/blockedby"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -300,6 +301,45 @@ func TestReconcileBundleMemberIsNotAnOrphan(t *testing.T) {
 	for _, fd := range rep.Findings {
 		if fd.Kind == LabelOrphan {
 			t.Errorf("member 99 reported as an orphan: %+v", fd)
+		}
+	}
+}
+
+// #5248 AC-2: a bundle's members count toward round.batch with their lead.
+func TestAssignBundleMembersCountTowardBatch(t *testing.T) {
+	f := bundleFixture(t)
+	f.env.Round.Batch = 2
+	if _, err := f.assign("12", "ben", func(o *AssignOpts) { o.Bundle = []string{"15"}; o.AcceptOverlap = true }); err != nil {
+		t.Fatalf("bundle under the cap: %v", err)
+	}
+	_, err := f.assign("16", "dana", func(o *AssignOpts) { o.AcceptOverlap = true })
+	if by := blockedBy(t, err); by != blockedby.Batch {
+		t.Fatalf("lead and member fill batch 2: %v", err)
+	}
+	var b *BlockedError
+	errors.As(err, &b)
+	if b.Open != 2 {
+		t.Errorf("open = %d, want 2", b.Open)
+	}
+}
+
+// #5248 AC-3: --take-over passes a member's support pin like the lead's.
+func TestAssignTakeOverCoversBundleMembers(t *testing.T) {
+	f := bundleFixture(t)
+	f.env.Round.Support = "mac"
+	f.env.Forge = f.be.asForge()
+	for _, id := range []string{"12", "15"} {
+		f.be.items[id].Labels = append(f.be.items[id].Labels, "machine:mac")
+	}
+	if _, err := f.assign("12", "ben", bundleOf("15")); blockedBy(t, err) != blockedby.Site {
+		t.Fatalf("without --take-over the pin refuses: %v", err)
+	}
+	if _, err := f.assign("12", "ben", func(o *AssignOpts) { o.Bundle = []string{"15"}; o.TakeOver = true }); err != nil {
+		t.Fatalf("take-over of lead and member: %v", err)
+	}
+	for _, id := range []string{"12", "15"} {
+		if slices.Contains(f.be.items[id].Labels, "machine:mac") {
+			t.Errorf("%s keeps its support pin: %v", id, f.be.items[id].Labels)
 		}
 	}
 }

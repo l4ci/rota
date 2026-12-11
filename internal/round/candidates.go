@@ -293,18 +293,8 @@ func heldIDs(root string) map[string]bool {
 			}
 		}
 	}
-	reg := worker.LoadRegistryTolerant(root) // no error return; assign and adopt read the registry strictly before they claim
-	for _, s := range reg.Slots() {
-		hold(s.HeldID())
-		for _, m := range s.Bundle() {
-			hold(m)
-		}
-	}
-	for _, q := range reg.PRs() {
-		hold(queuedIssue(q))
-		for _, m := range q.Bundle {
-			hold(m)
-		}
+	for _, id := range registryHeld(worker.LoadRegistryTolerant(root)) { // no error return; assign and adopt read the registry strictly before they claim
+		hold(id)
 	}
 	return held
 }
