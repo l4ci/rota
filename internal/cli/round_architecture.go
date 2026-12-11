@@ -23,6 +23,8 @@ func architectureData(a round.Architecture) *jsonx.Object {
 	d.Set("due", a.Due)
 	setIf(d, "trigger", a.Trigger)
 	setIf(d, "since", a.Since)
+	setIf(d, "skipAt", a.SkipAt)
+	setIf(d, "skipNote", a.SkipNote)
 	setIf(d, "unavailable", a.Unavailable)
 	d.Set("idle", a.Idle)
 	d.Set("pending", jsonx.Strings(a.Pending))
@@ -47,9 +49,20 @@ func architectureFor(c *Ctx, root string, set roundcfg.Settings) (round.Architec
 
 func roundArchitecture(fs *flag.FlagSet) RunFunc {
 	check := fs.Bool("check", false, "report the counter and whether a review is due; mint nothing")
+	skip := fs.Bool("skip", false, "skip the review: restart the counter and record --note")
+	note := fs.String("note", "", "why the review is skipped (required with --skip)")
 	return holderPIDFlag(fs, "orchestrator pid, when its ancestry cannot be read", func(c *Ctx, args []string) (Result, error) {
 		if err := noArgs(args); err != nil {
 			return Result{}, err
+		}
+		if *skip && strings.TrimSpace(*note) == "" {
+			return Result{}, Usage("--skip needs --note <text> saying why the review is skipped")
+		}
+		if *skip && *check {
+			return Result{}, Usage("--skip and --check cannot be combined")
+		}
+		if *note != "" && !*skip {
+			return Result{}, Usage("--note applies only with --skip")
 		}
 		root, err := c.Root()
 		if err != nil {
@@ -59,6 +72,17 @@ func roundArchitecture(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
+		if *skip {
+			ctx, stop := c.workerContext()
+			defer stop()
+			be, err := openBacklog(c, root, false, "")
+			if err != nil {
+				return backlogFail(err)
+			}
+			if err := accountedRoundEnv(c, ctx, root).SkipReview(ctx, root, be, strings.TrimSpace(*note)); err != nil {
+				return backlogFail(err)
+			}
+		}
 		a, err := architectureFor(c, root, set)
 		if err != nil {
 			return backlogFail(err)
@@ -67,6 +91,12 @@ func roundArchitecture(fs *flag.FlagSet) RunFunc {
 		line := a.Line()
 		if line == "" {
 			line = "architecture review is off (round.architectureEvery is 0)"
+		}
+		if sl := a.SkipLine(); sl != "" {
+			line += "\n" + sl
+		}
+		if *skip {
+			d.Set("skipped", true)
 		}
 		if *check || !a.Due {
 			d.Set("minted", []any{})

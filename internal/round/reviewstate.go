@@ -15,6 +15,8 @@ type Review struct {
 	Trigger string // what fired it
 	Items   []string
 	Closed  *ClosedCount
+	// SkipAt and SkipNote record the last maintainer skip of a due review.
+	SkipAt, SkipNote string
 }
 
 // ClosedCount is the cached number of items closed since a review.
@@ -31,7 +33,7 @@ var reviewSection = worker.ObjectSection[Review]{
 }
 
 func decodeReview(o *jsonx.Object) Review {
-	rv := Review{At: jsonx.Str(o, "at"), Seeded: jsonx.Bool(o, "seeded"), Trigger: jsonx.Str(o, "trigger")}
+	rv := Review{At: jsonx.Str(o, "at"), Seeded: jsonx.Bool(o, "seeded"), Trigger: jsonx.Str(o, "trigger"), SkipAt: jsonx.Str(o, "skipAt"), SkipNote: jsonx.Str(o, "skipNote")}
 	if v, ok := o.Get("round"); ok {
 		rv.Round, _ = jsonx.Int(v)
 	}
@@ -66,6 +68,10 @@ func encodeReview(rv Review) *jsonx.Object {
 	}
 	if rv.Items != nil {
 		o.Set("items", jsonx.Strings(rv.Items))
+	}
+	if rv.SkipAt != "" {
+		o.Set("skipAt", rv.SkipAt)
+		o.Set("skipNote", rv.SkipNote)
 	}
 	if rv.Closed != nil {
 		c := jsonx.NewObject()
@@ -115,6 +121,11 @@ func RecordReviewItems(d *worker.Doc, ids []string) {
 func StartReview(d *worker.Doc, at string, round int, trigger string, ids []string) {
 	reviewSection.Edit(d, func(old Review) Review {
 		items := append(append([]string{}, old.Items...), ids...)
-		return Review{At: at, Round: round, Trigger: trigger, Items: items}
+		return Review{At: at, Round: round, Trigger: trigger, Items: items, SkipAt: old.SkipAt, SkipNote: old.SkipNote}
 	})
+}
+
+// RecordSkip notes a skipped review: when, and the maintainer's reason.
+func RecordSkip(d *worker.Doc, at, note string) {
+	reviewSection.Edit(d, func(rv Review) Review { rv.SkipAt, rv.SkipNote = at, note; return rv })
 }

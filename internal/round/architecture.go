@@ -83,6 +83,29 @@ type Architecture struct {
 	Trigger      string // TriggerThreshold or TriggerQueueEmpty when Due
 	// Unavailable says why Count could not be read.
 	Unavailable string
+	// SkipAt and SkipNote record the last skipped review.
+	SkipAt, SkipNote string
+}
+
+// SkipLine describes the last skipped review, empty when none was skipped.
+func (a Architecture) SkipLine() string {
+	if a.SkipAt == "" {
+		return ""
+	}
+	return fmt.Sprintf("last architecture review skip: %s (%s)", a.SkipAt, a.SkipNote)
+}
+
+// SkipReview records a maintainer's decision to skip the review: the counter
+// restarts as after a review, and the time and note are kept for display.
+// It runs under the review-mint lock so it cannot interleave with a mint.
+func (e Env) SkipReview(ctx context.Context, root string, be backlog.Backend, note string) error {
+	return fsio.Locked(filepath.Join(filepath.Dir(worker.RegistryPath(root)), "review-mint"), mintLockTimeout, func() error {
+		if _, err := e.RestartRefactorPressure(ctx, root, be); err != nil {
+			return err
+		}
+		at := stamp.Format(e.now())
+		return worker.Update(root, func(d *worker.Doc) { RecordSkip(d, at, note) })
+	})
 }
 
 // Line is the one-line status, empty when the review is off.
@@ -125,7 +148,8 @@ func (e Env) InspectArchitectureFacts(ctx context.Context, root string, be backl
 }
 
 func (e Env) architectureFacts(ctx context.Context, root string, be backlog.Backend, set roundcfg.Settings, cands []Candidate, persist bool) (a Architecture, ready bool, err error) {
-	a = Architecture{Every: set.ArchitectureEvery, Since: ReviewSince(root), IdleMinItems: set.ArchitectureIdleMinItems}
+	rv := ReviewOf(worker.LoadRegistryTolerant(root))
+	a = Architecture{Every: set.ArchitectureEvery, Since: rv.At, IdleMinItems: set.ArchitectureIdleMinItems, SkipAt: rv.SkipAt, SkipNote: rv.SkipNote}
 	if a.Every == 0 {
 		return a, false, nil
 	}
