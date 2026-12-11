@@ -289,11 +289,23 @@ func (d *runner) guardHook() Check {
 		return fail(name, "PreToolUse hook runs "+first+", which is not found", guardHookHint)
 	}
 	for _, k := range harness.Kinds() {
-		if plan := harness.ResolveDiagnoser(k).Doctor(); plan.Unguarded && d.in.Kinds[k].Tiers {
+		if plan := harness.ResolveDiagnoser(k).Doctor(); plan.Unguarded && d.kindInUse(plan, d.in.Kinds[k]) {
 			return Check{Name: name, Status: Warn, Detail: "PreToolUse guard covers Claude workers only; " + plan.Title + " workers are not guarded"}
 		}
 	}
 	return pass(name, "PreToolUse guard runs rota")
+}
+
+// kindInUse is whether a project runs workers of a harness kind. The kind's
+// own check skips when the binary is missing and no account is configured, so
+// a binary on PATH or an account is use; a set tier map is an explicit opt-in.
+// The tier map alone is not the signal: it is optional for Codex (#68).
+func (d *runner) kindInUse(plan harness.Doctor, in KindInput) bool {
+	if in.Tiers || hasAccounts(in.Homes) {
+		return true
+	}
+	_, have := d.in.Look(plan.Binary)
+	return have
 }
 
 // resolve finds the executable a hook command starts with; a path with a slash

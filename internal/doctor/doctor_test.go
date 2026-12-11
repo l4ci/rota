@@ -784,6 +784,27 @@ func TestGuardHookCheck(t *testing.T) {
 	if c := statusOf(r, "guard-hook"); c.Status != Warn || !strings.Contains(c.Detail, "Codex") {
 		t.Fatalf("codex: %+v", c)
 	}
+	// #5218: Codex in use with no round.tiers.codex (the tier map is optional)
+	// still warns, whether the binary is on PATH or only accounts exist.
+	for name, tc := range map[string]struct {
+		have  map[string]bool
+		homes []Home
+	}{
+		"binary on PATH": {map[string]bool{"rota": true, "codex": true}, []Home{{}}},
+		"account only":   {have, []Home{{Slot: "cx", Dir: o2.a}}},
+	} {
+		f := &fake{have: tc.have, reply: map[string]Result{}}
+		r := Run(context.Background(), Input{Exec: f.exec, Look: f.look, ProjectRoot: o2.root, Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: o2.a}, {Kind: config.KindClaude, Name: "b", Dir: o2.b}}, Kinds: codexIn(tc.homes, false)})
+		if c := statusOf(r, "guard-hook"); c.Status != Warn || !strings.Contains(c.Detail, "Codex") {
+			t.Fatalf("codex without tiers (%s): %+v", name, c)
+		}
+	}
+	// No Codex binary, no account, no tiers: the kind is not in use, so pass.
+	f = &fake{have: have, reply: map[string]Result{}}
+	r = Run(context.Background(), Input{Exec: f.exec, Look: f.look, ProjectRoot: o2.root, Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: o2.a}, {Kind: config.KindClaude, Name: "b", Dir: o2.b}}, Kinds: codexIn([]Home{{}}, false)})
+	if c := statusOf(r, "guard-hook"); c.Status != Pass {
+		t.Fatalf("codex unused: %+v", c)
+	}
 }
 
 // A user's own statusline, with no rota entry anywhere, is not an install to
