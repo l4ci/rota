@@ -775,6 +775,8 @@ plain command:
   so every call in its command takes hidden input, as under `xargs`. It also refuses an
   input that names git (`parallel ::: 'git push …'`), commands read from stdin, and
   options it cannot read, such as `--rpl`. `parallel git log -1 -- {} ::: a.go` passes.
+  The optional replacement word after `-i` or `--replace` may be a lone `-`;
+  `parallel -i - git - origin +topic:topic ::: push` is refused.
 - `find -exec`, `-execdir`, `-ok` and `-okdir` put the found path where `{}` stands, so a
   command with `{}` takes hidden input. `-execdir` and `-okdir` run in a directory the
   guard does not know. `find . -name '*.go' -exec gofmt -l {} +` passes.
