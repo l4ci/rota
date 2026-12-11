@@ -70,7 +70,9 @@ func skillsVerb(run func(*Ctx, skillsArgs) (Result, error), defScope string, ove
 			if a.stub && a.full {
 				return Result{}, Usage("--stub and --full are exclusive")
 			}
-			return run(c, a)
+			out, err := run(c, a)
+			home, claudeDirs, _ := skillsDirs(c, a)
+			return withUnavailable(out, skills.UnavailableAgents(a.scope, a.agent, home, claudeDirs)), err
 		}
 	}
 }
@@ -179,6 +181,25 @@ func skillsTop(c *Ctx, a skillsArgs) string {
 	return c.deps().Toplevel(c.Context())
 }
 
+// withUnavailable gives every root verb the same skipped-agent report.
+func withUnavailable(out Result, unavailable []skills.Unavailable) Result {
+	if len(unavailable) == 0 {
+		return out
+	}
+	var agents []string
+	for _, u := range unavailable {
+		agents = append(agents, u.Agent)
+		if out.Text != "" {
+			out.Text += "\n"
+		}
+		out.Text += u.Agent + ": unavailable (" + u.Reason + ")"
+	}
+	if o, ok := out.Data.(*jsonx.Object); ok {
+		o.Set("unavailable", jsonx.Strings(agents))
+	}
+	return out
+}
+
 // withSkipped reports the configured account dirs that were left out.
 func withSkipped(res Result, skipped []string) Result {
 	if len(skipped) == 0 {
@@ -204,7 +225,11 @@ func skillsErr(err error) error {
 	if errors.Is(err, fsio.ErrLockTimeout) {
 		return err
 	}
-	return Unavailable("%v", err)
+	out := Unavailable("%v", err)
+	if errors.Is(err, skills.ErrCorruptManifest) {
+		out.WithHint("run: rota skills install")
+	}
+	return out
 }
 
 func skillsInstall(c *Ctx, a skillsArgs) (Result, error) {
@@ -225,9 +250,12 @@ func skillsUpdate(c *Ctx, a skillsArgs) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	res, err := set.Update(roots, skills.Options{Version: version.Get().Version, Overwrite: a.overwrite, Mode: a.mode()})
-	if err != nil {
-		return Result{}, skillsErr(err)
+	res, updateErr := set.Update(roots, skills.Options{Version: version.Get().Version, Overwrite: a.overwrite, Mode: a.mode()})
+	if updateErr != nil {
+		out, _ := skillsInstallResult(c, "update", a, res)
+		err := asError(skillsErr(updateErr))
+		err.KeepData = true
+		return withSkipped(withPromptsReport(c, out), skipped), err
 	}
 	if len(res) == 0 {
 		hint := "run: rota skills install"
@@ -401,14 +429,6 @@ func skillsStatus(c *Ctx, a skillsArgs) (Result, error) {
 		rootsData = append(rootsData, o)
 	}
 	data := jsonx.Obj("version", rep.Version, "digest", rep.Digest, "stubDigest", rep.StubDigest, "roots", rootsData)
-	if len(rep.Unavailable) > 0 {
-		var agents []string
-		for _, u := range rep.Unavailable {
-			agents = append(agents, u.Agent)
-			text = append(text, u.Agent+": unavailable ("+u.Reason+")")
-		}
-		data.Set("unavailable", jsonx.Strings(agents))
-	}
 	return withWarnings(withSkipped(Result{Data: data, Text: strings.Join(text, "\n")}, skipped), warnings), nil
 }
 

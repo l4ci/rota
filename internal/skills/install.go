@@ -157,7 +157,7 @@ type Unavailable struct {
 }
 
 // UnavailableAgents names the agents Roots leaves out for the same inputs, so
-// Status can report them; nil when every asked-for agent has its roots.
+// root verbs can report them; nil when every asked-for agent has its roots.
 func UnavailableAgents(scope, agent, home string, claudeDirs []string) []Unavailable {
 	if codexSkipped(scope, agent, home, claudeDirs) {
 		return []Unavailable{{Agent: Codex, Reason: "HOME unset, so no Codex user root"}}
@@ -186,9 +186,10 @@ func manifestPath(root string) string { return filepath.Join(root, ManifestName)
 var ErrCorruptManifest = errors.New("skills manifest is corrupt")
 
 // ReadManifest loads a root's manifest. found is false with no error when
-// there is none; a manifest that exists but does not parse, or records another
-// schema, is an error wrapping ErrCorruptManifest (an unreadable file is
-// returned as is). Which of those a caller can tolerate is its own call.
+// there is none; a manifest that does not parse or records another schema is
+// an error wrapping ErrCorruptManifest. Other read failures are returned as is.
+// Install tolerates read errors for repair; Update, Uninstall and Status refuse
+// them. Missing manifests are not corruption.
 func ReadManifest(root string) (m Manifest, found bool, err error) {
 	m, found, err = fsio.ReadJSON[Manifest](manifestPath(root))
 	if errors.Is(err, fsio.ErrUnreadable) {
@@ -313,37 +314,37 @@ func (s *Set) Install(roots []Root, o Options) ([]RootResult, error) {
 
 // Update is Install limited to the roots that already have a manifest. With no
 // o.Mode each root keeps the mode its manifest records (full when it records none).
+// Corrupt roots are refused without writing them; other roots still update.
+// The returned error names every refused root alongside successful results.
 func (s *Set) Update(roots []Root, o Options) ([]RootResult, error) {
 	out := make([]RootResult, 0, len(roots))
+	var refused []error
 	for _, r := range roots {
-		if !HasManifest(r.Path) {
-			continue
-		}
 		var res RootResult
 		var found bool
-		err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
-			// An uninstall may have removed the manifest while we waited.
-			// Refuse corruption and preserve the mode from this locked read.
-			m, installed, err := ReadManifest(r.Path)
-			if err != nil || !installed {
-				return err
-			}
-			found = true
+		err := withLockedManifest(r.Path, false, true, func(m Manifest, installed bool) error {
+			found = installed
 			mode := o.Mode
 			if mode == "" {
 				mode = m.EffectiveMode()
 			}
-			res, err = s.installRootLocked(r, o, mode, m, true)
+			var err error
+			res, err = s.installRootLocked(r, o, mode, m, installed)
 			return err
 		})
 		if err != nil {
-			return out, fmt.Errorf("%s: %w", r.Path, err)
+			err = fmt.Errorf("%s: %w", r.Path, err)
+			if !errors.Is(err, ErrCorruptManifest) {
+				return out, errors.Join(append(refused, err)...)
+			}
+			refused = append(refused, err)
+			continue
 		}
 		if found {
 			out = append(out, res)
 		}
 	}
-	return out, nil
+	return out, errors.Join(refused...)
 }
 
 // EffectiveMode is the mode a manifest records; one that records none is full.
@@ -354,12 +355,32 @@ func (m Manifest) EffectiveMode() string {
 	return ModeFull
 }
 
+// withLockedManifest reads once under the same lock as apply's writes.
+// repair treats a failed manifest read as absent (Install's recovery path).
+// requireInstalled skips missing roots before locking, and again if an
+// Uninstall removed the manifest while this call waited for the lock.
+func withLockedManifest(root string, repair, requireInstalled bool, apply func(Manifest, bool) error) error {
+	if requireInstalled && !HasManifest(root) {
+		return nil
+	}
+	return fsio.Locked(manifestPath(root), fsio.LockTimeout, func() error {
+		m, found, err := ReadManifest(root)
+		if err != nil {
+			if !repair {
+				return err
+			}
+			m, found = Manifest{}, false
+		}
+		if requireInstalled && !found {
+			return nil
+		}
+		return apply(m, found)
+	})
+}
+
 func (full *Set) installRoot(r Root, o Options, mode string) (RootResult, error) {
 	var res RootResult
-	err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
-		// Install repairs a corrupt manifest: it reads as absent here, and
-		// the rewrite replaces it. Update and Uninstall refuse it instead.
-		old, hadManifest, _ := ReadManifest(r.Path)
+	err := withLockedManifest(r.Path, true, false, func(old Manifest, hadManifest bool) error {
 		var err error
 		res, err = full.installRootLocked(r, o, mode, old, hadManifest)
 		return err
@@ -568,15 +589,7 @@ func Uninstall(roots []Root, o Options) ([]UninstallResult, error) {
 	out := make([]UninstallResult, 0, len(roots))
 	for _, r := range roots {
 		res := UninstallResult{Root: r, Removed: []string{}, Kept: []string{}}
-		if !HasManifest(r.Path) {
-			out = append(out, res)
-			continue
-		}
-		err := fsio.Locked(manifestPath(r.Path), fsio.LockTimeout, func() error {
-			m, found, err := ReadManifest(r.Path)
-			if err != nil || !found {
-				return err
-			}
+		err := withLockedManifest(r.Path, false, true, func(m Manifest, _ bool) error {
 			res.Installed = true
 			paths := strutil.SortedKeys(m.Files)
 			for _, p := range paths {
