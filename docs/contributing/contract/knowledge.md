@@ -251,7 +251,7 @@ note: an entry whose body carries a `*Status.* Retired` or `*Status.* Superseded
 rota decisions add --topic <T> --title <S> --body-file <path|-> [--date YYYY-MM-DD]
 repo: none (umbrella `.rota/DECISIONS.md` only; `--repo` is rejected)
 data: {"topic": string, "title": string, "changed": bool}
-exit: 2 when a required flag is missing, the date is invalid or the body fails the entry check; 4 when the title already exists or the topic is ambiguous
+exit: 2 when a required flag is missing, the date is invalid or the body fails the entry check; 3 when the body file is unreadable; 4 when the title already exists or the topic is ambiguous
 old: none (new in #2129)
 note: the body contains a rule paragraph, `*Why.*`, `**Forbids.**` and `**Permits.**`, in that order; forbids and permits may be inline or bullet lists. The shared entry parser validates the body before any write. Decisions writes change only the targeted entry; the header above the first topic stays byte-identical (legacy `/hv-*` names included), and `rota migrate hv` lists `/hv-*` prose left for manual review. Every decisions writer validates the complete candidate file before its atomic write; a malformed entry anywhere refuses the file change and index refresh. An optional existing `<!-- paths: [...] -->` comment is accepted and preserved; no path flags are added. The writer supplies the title heading and date stamp (today unless `--date` overrides it), inserts at the top of the topic, creates a missing topic alphabetically after pinned `Architecture` / `Build & Tooling`, and refreshes the `## Project Decisions` managed block in the instructions file. All decisions writers use the umbrella file, even from a sub-repo; none accepts `--repo` or adds an interactive confirmation gate. `/rota-decide` owns that gate.
 
@@ -259,7 +259,7 @@ note: the body contains a rule paragraph, `*Why.*`, `**Forbids.**` and `**Permit
 rota decisions amend --topic <T> --title <S> --part rule|why|forbids|permits --body-file <path|->
 repo: none (umbrella `.rota/DECISIONS.md` only; `--repo` is rejected)
 data: {"topic": string, "title": string, "changed": bool}
-exit: 2 when a required flag is missing, `--part` is invalid or the replacement would fail the entry check; 3 when the topic or title is missing; 4 when the target is ambiguous or inactive
+exit: 2 when a required flag is missing, `--part` is invalid or the replacement would fail the entry check; 3 when the topic or title is missing or the body file is unreadable; 4 when the target is ambiguous or inactive
 old: none (new in #2129)
 note: replaces one part of one active entry; the body file supplies that part's contents without its marker. The other parts, optional paths comment, stamp and every other entry remain byte-identical. It can insert a missing part only when the complete resulting file passes validation; several missing parts cannot be repaired one at a time. Refusals caused by malformed stored entries name the manual recovery: repair the reported entries in `.rota/DECISIONS.md`, run `rota decisions check`, then `rota block decisions`. Malformed `*Status.*` lines require this manual repair; amend has no status part. It refreshes the decisions managed block. Topic and title matching is case-insensitive and requires a unique target.
 
@@ -283,7 +283,7 @@ note: inserts `*Status.* Retired YYYY-MM-DD. <reason>` before the entry's stamp,
 rota decisions supersede --topic <T> --title <S> --new-title <S> --body-file <path|-> [--date YYYY-MM-DD]
 repo: none (umbrella `.rota/DECISIONS.md` only; `--repo` is rejected)
 data: {"topic": string, "title": string, "newTitle": string, "changed": bool}
-exit: 2 when a required flag is missing, the date is invalid or the replacement body fails the entry check; 3 when the topic or title is missing; 4 when the target is ambiguous or inactive, or the replacement title already exists
+exit: 2 when a required flag is missing, the date is invalid or the replacement body fails the entry check; 3 when the topic or title is missing or the body file is unreadable; 4 when the target is ambiguous or inactive, or the replacement title already exists
 old: none (new in #2129)
 note: validates a replacement body as `add` does, inserts it at the top of the same topic, and marks the old entry `*Status.* Superseded YYYY-MM-DD by "<new title>".` in one atomic file update. A refused replacement leaves the old entry active. It refreshes the decisions managed block after the write. Topic and title matching is case-insensitive and requires a unique target. The date defaults to today.
 
