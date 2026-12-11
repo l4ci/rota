@@ -449,6 +449,7 @@ func TestGuardForgeBraceAndGlobWords(t *testing.T) {
 		{`gh api -X PUT repos/o/r/pulls/12/mer[g]e`, `repos/o/r/pulls/12/mer[g]e`},
 		{`glab api -X PUT projects/1/merge_requests/2/mer?e`, `projects/1/merge_requests/2/mer?e`},
 		{`gh api -X PUT repos/o/r/pulls/1?=/merge`, `repos/o/r/pulls/1?=/merge`},
+		{`gh pr mer[g' ']e 12`, `mer[g ]e`},
 		{`gh pr mer[g]e 12`, `mer[g]e`},
 		{`gh pr mer?e 12`, `mer?e`},
 		{`glab mr m*e 5`, `m*e`},

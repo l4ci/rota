@@ -187,7 +187,7 @@ func TestScannerPatternCount(t *testing.T) {
 		in      string
 		pattern int
 	}{
-		{`a{b,c}`, 1}, {`a?`, 1}, {`a*`, 1}, {`a[b]`, 1}, {`a[b`, 0}, {`{owner}`, 0},
+		{`a{b,c}`, 1}, {`a?`, 1}, {`a*`, 1}, {`a[b]`, 1}, {`a[b`, 0}, {`a[g' ']e`, 1}, {`a[g\" \"]e`, 1}, {`a[g\\ ]e`, 1}, {`{owner}`, 0},
 		{`"a?*"`, 0}, {`'a[b]'`, 0}, {`a\?`, 0}, {`$?`, 0}, {`$*`, 0}, {`a?b*`, 2}, {`$$?`, 1}, {`$$$?`, 0},
 	} {
 		sc := &Scanner{S: c.in}

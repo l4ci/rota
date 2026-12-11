@@ -165,8 +165,8 @@ func (sc *Scanner) braceExpansion() bool {
 func (sc *Scanner) globClass() bool {
 	for i := sc.I + 1; i < len(sc.S); i++ {
 		switch sc.S[i] {
-		case ']':
-			return true
+		case ']', '\'', '"', '\\':
+			return true // quoted or escaped text inside is not modelled: fail closed
 		case ' ', '\t', '\n', ';', '|', '&', '<', '>', '(', ')':
 			return false
 		}
