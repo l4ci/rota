@@ -1,9 +1,8 @@
 package verdict
 
 import (
-	"slices"
-
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // CanonicalizeItems moves legacy keys under the store lock. targets is as for
@@ -28,11 +27,7 @@ func CanonicalizeItems(root string, targets func(string) []string) error {
 // repository is unknown, so no possible owner loses it. The operation is
 // idempotent and preserves every record, including resets.
 func Canonicalize(s *Store, targets func(string) []string) bool {
-	keys := make([]string, 0, len(s.Items))
-	for key := range s.Items {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
+	keys := strutil.SortedKeys(s.Items)
 	groups := map[string][][]Record{}
 	changed := false
 	for _, key := range keys {

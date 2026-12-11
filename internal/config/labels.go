@@ -2,11 +2,11 @@ package config
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/labels"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // ExtraLabels parses the project's name -> description declarations. Requiring
@@ -105,11 +105,7 @@ func ResolvedLabels(cfg any) ([]labels.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	var names []string
-	for n := range policy.Labels {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := strutil.SortedKeys(policy.Labels)
 	for _, n := range names {
 		addRead(n, "Select the configured review depth.", ReviewKey)
 	}

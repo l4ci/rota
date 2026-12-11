@@ -20,6 +20,7 @@ import (
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/rotastate"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Result and Runner are the git layer's own types.
@@ -136,11 +137,7 @@ func write(path string, cur map[string]string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	keys := make([]string, 0, len(cur))
-	for k := range cur {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := strutil.SortedKeys(cur)
 	var b strings.Builder
 	for _, k := range keys {
 		b.WriteString(k + "\t" + cur[k] + "\n")

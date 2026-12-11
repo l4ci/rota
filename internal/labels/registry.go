@@ -4,8 +4,9 @@ package labels
 
 import (
 	"slices"
-	"sort"
 	"strings"
+
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Canonical names and prefixes. Configurable names are defaults, not aliases:
@@ -215,11 +216,7 @@ func Lookup(name string, get func(string) string) (Label, bool) { return Find(Re
 // ownership of their metadata. Names inside an open family may be declared.
 func WithExtras(entries []Entry, extras map[string]string) []Entry {
 	out := append([]Entry(nil), entries...)
-	var names []string
-	for n := range extras {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := strutil.SortedKeys(extras)
 	for _, n := range names {
 		found := false
 		for _, e := range out {

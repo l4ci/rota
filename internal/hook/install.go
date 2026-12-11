@@ -22,13 +22,10 @@ func MarkedEvents(o *jsonx.Object) map[string]string {
 	}
 	for _, spec := range managedHooks {
 		arr, _ := getAny(hooks, spec.event).([]any)
-		for _, g := range arr {
-			for _, h := range groupHooks(g) {
-				if c, _ := getAny(h, "command").(string); HasMarker(c) {
-					out[spec.event] = c
-				}
-			}
-		}
+		walkMarked(arr, func(_, _ *jsonx.Object, cmd string) walkVerdict {
+			out[spec.event] = cmd
+			return walkKeep
+		})
 	}
 	return out
 }
@@ -41,16 +38,57 @@ func getAny(o *jsonx.Object, key string) any {
 	return v
 }
 
-func groupHooks(g any) []*jsonx.Object {
-	go1, _ := g.(*jsonx.Object)
-	arr, _ := getAny(go1, "hooks").([]any)
-	var out []*jsonx.Object
-	for _, h := range arr {
-		if ho, ok := h.(*jsonx.Object); ok {
-			out = append(out, ho)
+// walkVerdict is what a walkMarked visitor decides about one marked hook.
+type walkVerdict int
+
+const (
+	walkKeep walkVerdict = iota // leave the hook in place
+	walkDrop                    // remove the hook
+	walkStop                    // leave it and visit no further hook
+)
+
+// walkMarked visits every marked command of an event's group list, with its
+// group, and returns the list without the hooks the visitor dropped. It is the
+// one place that knows the settings shape: a group that is not an object, one
+// without an inner list (absent, null or not an array) and an inner entry that
+// is not an object hold no hook rota wrote, so they are never visited and never
+// touched. A group left with no inner hook by a drop goes too; a group that held
+// none to begin with stays.
+func walkMarked(arr []any, visit func(g, h *jsonx.Object, cmd string) walkVerdict) []any {
+	kept := make([]any, 0, len(arr))
+	stopped := false
+	for _, g := range arr {
+		gobj, _ := g.(*jsonx.Object)
+		inner, _ := getAny(gobj, "hooks").([]any)
+		if inner == nil {
+			kept = append(kept, g)
+			continue
 		}
+		keepInner := make([]any, 0, len(inner))
+		for _, x := range inner {
+			if ho, _ := x.(*jsonx.Object); ho != nil && !stopped {
+				if cmd, _ := getAny(ho, "command").(string); HasMarker(cmd) {
+					switch visit(gobj, ho, cmd) {
+					case walkDrop:
+						continue
+					case walkStop:
+						stopped = true
+					}
+				}
+			}
+			keepInner = append(keepInner, x)
+		}
+		if len(keepInner) == len(inner) {
+			kept = append(kept, g)
+			continue
+		}
+		if len(keepInner) == 0 {
+			continue
+		}
+		gobj.Set("hooks", keepInner)
+		kept = append(kept, g)
 	}
-	return out
+	return kept
 }
 
 // Statusline results of Install.
@@ -200,35 +238,31 @@ func ensureHook(hooks *jsonx.Object, event, matcher, command string) (bool, erro
 			return false, fmt.Errorf("settings hooks.%s is not an array; not touching it", event)
 		}
 	}
-	for _, g := range arr {
-		for _, h := range groupHooks(g) {
-			c, _ := getAny(h, "command").(string)
-			if !HasMarker(c) {
-				continue
-			}
-			changed := false
-			if c != command {
-				h.Set("command", command)
-				changed = true
-			}
-			if gobj, _ := g.(*jsonx.Object); matcher != "" && gobj != nil {
-				if m, _ := getAny(gobj, "matcher").(string); m != matcher {
-					if hasUnmarked(gobj) {
-						// The group's matcher also governs commands rota did not
-						// write; give the managed command its own group instead.
-						detachHook(gobj, h)
-						ng := jsonx.NewObject()
-						ng.Set("matcher", matcher)
-						ng.Set("hooks", []any{h})
-						hooks.Set(event, append(arr, ng))
-					} else {
-						gobj.Set("matcher", matcher)
-					}
-					changed = true
-				}
-			}
-			return changed, nil
+	found, changed := false, false
+	walkMarked(arr, func(gobj, h *jsonx.Object, c string) walkVerdict {
+		found = true
+		if c != command {
+			h.Set("command", command)
+			changed = true
 		}
+		if m, _ := getAny(gobj, "matcher").(string); matcher != "" && m != matcher {
+			if hasUnmarked(gobj) {
+				// The group's matcher also governs commands rota did not
+				// write; give the managed command its own group instead.
+				detachHook(gobj, h)
+				ng := jsonx.NewObject()
+				ng.Set("matcher", matcher)
+				ng.Set("hooks", []any{h})
+				hooks.Set(event, append(arr, ng))
+			} else {
+				gobj.Set("matcher", matcher)
+			}
+			changed = true
+		}
+		return walkStop
+	})
+	if found {
+		return changed, nil
 	}
 	entry := jsonx.NewObject()
 	entry.Set("type", hookEntryType)
@@ -280,30 +314,11 @@ func Uninstall(o *jsonx.Object) []string {
 				if !isArr {
 					continue
 				}
-				kept := []any{}
 				did := false
-				for _, g := range arr {
-					gobj, isG := g.(*jsonx.Object)
-					inner, _ := getAny(gobj, "hooks").([]any)
-					if !isG || inner == nil {
-						kept = append(kept, g)
-						continue
-					}
-					keepInner := []any{}
-					for _, h := range inner {
-						ho, _ := h.(*jsonx.Object)
-						if c, _ := getAny(ho, "command").(string); ho != nil && HasMarker(c) {
-							did = true
-							continue
-						}
-						keepInner = append(keepInner, h)
-					}
-					if len(keepInner) == 0 && len(inner) > 0 {
-						continue
-					}
-					gobj.Set("hooks", keepInner)
-					kept = append(kept, g)
-				}
+				kept := walkMarked(arr, func(_, _ *jsonx.Object, _ string) walkVerdict {
+					did = true
+					return walkDrop
+				})
 				if !did {
 					continue
 				}

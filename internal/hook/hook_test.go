@@ -595,3 +595,40 @@ func TestUninstallKeepsForeignHookQuotingMarker(t *testing.T) {
 		t.Fatalf("removed foreign hook: %v", got)
 	}
 }
+
+// TestMalformedHookShapes runs one table of malformed hook groups through
+// read, install and uninstall: each shape sits beside a marked hook, is never
+// reported, never counted as installed and never touched.
+func TestMalformedHookShapes(t *testing.T) {
+	marked := `{"type":"command","command":"rota hook stop # rota-hook"}`
+	for name, junk := range map[string]string{
+		"null hooks":             `{"hooks":null}`,
+		"non-object group":       `"junk"`,
+		"non-array hooks":        `{"hooks":"junk"}`,
+		"non-object inner entry": `{"hooks":["junk",7]}`,
+		"empty inner list":       `{"hooks":[]}`,
+	} {
+		src := `{"hooks":{"Stop":[` + junk + `,{"hooks":[` + marked + `]}]}}`
+		t.Run(name, func(t *testing.T) {
+			if _, ok := MarkedEvents(parse(t, src))["Stop"]; !ok {
+				t.Error("read: marked Stop hook not reported")
+			}
+			o := parse(t, src)
+			if _, err := Install(InstallIn{Scope: ScopeProject, Files: map[Scope]*jsonx.Object{ScopeProject: o}}); err != nil {
+				t.Fatalf("install: %v", err)
+			}
+			stop, _ := getAny(getAny(o, hooksKey).(*jsonx.Object), "Stop").([]any)
+			if len(stop) != 2 {
+				t.Errorf("install: want the two groups kept, got %d:\n%s", len(stop), dump(t, o))
+			}
+			u := parse(t, src)
+			if rm := Uninstall(u); len(rm) != 1 || rm[0] != "Stop" {
+				t.Errorf("uninstall removed %v", rm)
+			}
+			stop, _ = getAny(getAny(u, hooksKey).(*jsonx.Object), "Stop").([]any)
+			if len(stop) != 1 {
+				t.Errorf("uninstall: want only the malformed group left, got %d:\n%s", len(stop), dump(t, u))
+			}
+		})
+	}
+}

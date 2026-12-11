@@ -15,6 +15,7 @@ import (
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -270,8 +271,8 @@ func (b *Issues) bulletInner(is Issue) string {
 			break
 		}
 	}
-	if rs := []rune(desc); len(rs) > 200 {
-		desc = pystr.Rstrip(string(rs[:199])) + "…"
+	if utf8.RuneCountInString(desc) > 200 {
+		desc = pystr.Rstrip(strutil.Clip(desc, 199)) + "…"
 	}
 	parts := []string{head}
 	if desc != "" {
@@ -292,10 +293,7 @@ func closedDate(is Issue) string {
 	if date == "" {
 		date = "1970-01-01"
 	}
-	if rs := []rune(date); len(rs) > 10 {
-		date = string(rs[:10])
-	}
-	return date
+	return strutil.Clip(date, 10)
 }
 
 // doneLine is the closed form of the bullet (_done_line).

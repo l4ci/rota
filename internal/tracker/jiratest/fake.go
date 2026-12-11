@@ -15,12 +15,13 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Status is one workflow status. Category is "new", "indeterminate" or "done".
@@ -994,11 +995,7 @@ func (s *Server) propSelf(is *issue, k string) string {
 }
 
 func (s *Server) listProps(w http.ResponseWriter, is *issue) {
-	keys := []string{}
-	for k := range is.props {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := strutil.SortedKeys(is.props)
 	out := []obj{}
 	for _, k := range keys {
 		out = append(out, obj{"key": k, "self": s.propSelf(is, k)})
