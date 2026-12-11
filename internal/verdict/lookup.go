@@ -15,7 +15,7 @@ import (
 // malformed markers and invalid bodies are not verdict records.
 func ParseReport(text string) (Record, bool) {
 	line, _, _ := strings.Cut(text, "\n")
-	kind, sha, ok := marker.ParseReport(line)
+	kind, sha, markerHarness, ok := marker.ParseReport(line)
 	if !ok || !slices.Contains(BranchKinds, kind) {
 		return Record{}, false
 	}
@@ -38,7 +38,7 @@ func ParseReport(text string) (Record, bool) {
 	if err != nil || body.Verdict == "" || !accepted {
 		return Record{}, false
 	}
-	header := reportHeader(kind, body.Verdict, sha)
+	header := reportHeader(kind, body.Verdict, sha, markerHarness)
 	if !strings.HasPrefix(text, header) {
 		return Record{}, false
 	}
