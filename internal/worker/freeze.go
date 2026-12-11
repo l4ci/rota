@@ -248,7 +248,7 @@ func (runner gateRun) stepClearFreeze(result landing.GateResult) (struct{}, land
 	finish := func(done bool, err error) (struct{}, landing.GateResult, bool, error) {
 		return struct{}{}, *g.res, done, err
 	}
-	if g.o.CheckOnly || g.o.skipsVerify() || g.res.Verdict != landing.GatePass || g.res.VerifySkipped {
+	if g.o.CheckOnly || g.o.skipsVerify() || g.res.Verdict != landing.GatePass || !g.res.Evidence.ClearsFreeze() {
 		return finish(false, nil)
 	}
 	return finish(false, g.e.clearVerifiedFreeze(g.ctx, g.root, g.o.Base))

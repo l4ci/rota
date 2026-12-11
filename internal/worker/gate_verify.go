@@ -6,12 +6,9 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/landing"
-	"github.com/l4ci/rota/internal/proof"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
-	"slices"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -130,32 +127,17 @@ func (runner gateRun) stepTier(result landing.GateResult, target GateTarget, for
 	}
 	span := g.baseRef + "..." + g.verified
 	tier := g.classify(span)
-	g.res.Tier, g.res.TierReason = string(tier.Tier), tier.Reason
-	if g.ci != nil {
-		if tier.Tier != change.TierFull {
-			g.res.Notes = append(g.res.Notes, fmt.Sprintf("GATE-TIER %s — %s (%s); not applied: test.fullWhere is ci, so CI runs its own checks", g.o.Slot, tier.Tier, tier.Reason))
-		}
-		return finish(false, nil)
-	}
-	var files []string
-	if tier.Tier == change.TierSmall && proof.HasFiles(g.in.cfg.Small) {
-		var err error
+	plan := planTier(tierPlanInput{
+		Subject: g.o.Slot, Base: g.o.Base, Span: span, Cfg: g.in.cfg, Tier: tier.Tier, Reason: tier.Reason, CI: g.ci != nil,
 		// Deleted files stay in: a removed file's package and its dependents must run.
-		if files, err = git.DiffFiles(g.ctx, g.e.Git, g.root, span); err != nil {
-			g.res.Tier, g.res.TierReason = string(change.TierFull), fmt.Sprintf("could not list the files of %s for test.small: %v", span, err)
-			return finish(false, nil)
-		}
+		ListFiles: func() ([]string, error) { return git.DiffFiles(g.ctx, g.e.Git, g.root, span) },
+		Frozen:    func() bool { return g.e.repairNeedsFullTiers(g.ctx, g.root, g.o.Base) },
+	})
+	g.res.Tier, g.res.TierReason = string(plan.Tier), plan.Reason
+	if plan.Note != "" {
+		g.res.Notes = append(g.res.Notes, plan.Note)
 	}
-	cfg, ran, skipped := g.in.cfg.forTier(tier.Tier, files)
-	if len(skipped) == 0 {
-		return finish(false, nil)
-	}
-	if g.e.repairNeedsFullTiers(g.ctx, g.root, g.o.Base) {
-		g.res.Notes = append(g.res.Notes, tierKeptNote(g.o.Slot, tier.Tier, tier.Reason, g.o.Base))
-		return finish(false, nil)
-	}
-	g.tierCfg, g.res.Skipped = &cfg, skipped
-	g.res.Notes = append(g.res.Notes, fmt.Sprintf("GATE-TIER %s — %s (%s); ran %s; skipped %s", g.o.Slot, tier.Tier, tier.Reason, ran, strings.Join(skipped, ", ")))
+	g.tierCfg, g.res.Skipped = plan.Cfg, plan.Skipped
 	return finish(false, nil)
 }
 
@@ -299,6 +281,8 @@ func (g *gateRun) verifyOnCI(ci *ciVerifier, sha string) (bool, error) {
 	if ended, _, err := w.take(tierFull, vr); ended || err != nil {
 		return true, err
 	}
+	w.ev.FullPassed = true // CI answered for test.full
+	g.res.Evidence = w.ev
 	g.ciRun = &vr
 	return false, nil
 }
@@ -343,6 +327,7 @@ func (g *gateRun) verifyTiers(cfg GateConfig, first, dir string, landed bool) (b
 		return vr, err
 	}, g.redTier(landed))
 	ended, err := w.walk(cfg, first)
+	g.res.Evidence = w.ev
 	if w.fullEmpty {
 		g.res.VerifySkipped = true
 	}
@@ -356,9 +341,18 @@ func (g *gateRun) verifyTiers(cfg GateConfig, first, dir string, landed bool) (b
 // run that gave no answer (only a CI run can). Only run and red differ.
 func (g *gateRun) tierWalk(run func(string, []string) (VerifyResult, error), red func(string, VerifyResult) (bool, error)) *tierWalk {
 	res := g.res
+	ev := res.Evidence
+	if ev.Tier == "" { // a walk that follows another (CI, then e2e) carries its evidence on
+		ev = landing.Evidence{Tier: tierFull, CI: g.ci != nil}
+		if g.tierCfg != nil {
+			ev.Tier = "test." + res.Tier
+		}
+	}
 	return &tierWalk{
-		subject: g.o.Slot,
-		run:     run,
+		ev:       ev,
+		fullCmds: g.in.cfg.Full,
+		subject:  g.o.Slot,
+		run:      run,
 		stop: func(vr VerifyResult) bool {
 			v, msg, hint := vr.stopVerdict(g.o.Slot)
 			if v == "" {
@@ -435,7 +429,7 @@ func (runner gateRun) stepVerify(result landing.GateResult, target GateTarget, f
 	}
 	if tree := g.landedTree(); tree != g.verifiedTree {
 		res.Notes = append(res.Notes, fmt.Sprintf("VERIFY-AGAIN %s — the landed tree %s differs from the verified scratch merge %s (%s moved before the merge); verifying the landed %s", o.Slot, strutil.ShortSHA(tree), strutil.ShortSHA(g.verifiedTree), o.Base, o.Base))
-		res.Verified, res.Excluded, res.VerifySkipped = nil, nil, false
+		res.Verified, res.Excluded, res.VerifySkipped, res.Evidence = nil, nil, false, landing.Evidence{}
 		g.verifiedTree, _ = g.git(g.root, "rev-parse", "HEAD^{tree}")
 		g.tierCfg = nil
 		res.Skipped = nil
@@ -445,14 +439,8 @@ func (runner gateRun) stepVerify(result landing.GateResult, target GateTarget, f
 			return finish(true, err)
 		}
 	}
-	// Every configured full command must have actually passed; an e2e-only
-	// answer cannot stand in for an empty or skipped full verify.
-	fullVerified := len(g.in.cfg.Full) > 0
-	for _, cmd := range g.in.cfg.Full {
-		fullVerified = fullVerified && slices.Contains(res.Verified, cmd)
-	}
 	// Only the exact landed tree, verified locally with test.full, is reusable.
-	if g.tierCfg == nil && fullVerified && !res.VerifySkipped && len(res.Skipped) == 0 && len(res.Excluded) == 0 && len(res.Flaky) == 0 {
+	if res.Evidence.Records() {
 		rec := VerifiedBase{Base: o.Base, Commit: g.landed, Tree: g.landedTree(), By: VerifiedByGate, Target: o.Slot, At: g.e.Now().UTC().Format(time.RFC3339), Commands: g.in.cfg.Full}
 		headTree, _ := g.git(g.root, "rev-parse", "HEAD^{tree}")
 		if rec.Tree != "" && rec.Tree == g.verifiedTree && rec.Tree == headTree {

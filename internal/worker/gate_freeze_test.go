@@ -277,3 +277,42 @@ func TestFreezeRepairRunsFullTiers(t *testing.T) {
 		}
 	}
 }
+
+// With test.full empty and test.e2e set, a repair whose e2e passes clears the
+// freeze through the gate and through a train alike (#5150).
+func TestFreezeClearEmptyFullE2EParity(t *testing.T) {
+	for _, entry := range []string{"gate", "train"} {
+		t.Run(entry, func(t *testing.T) {
+			w := tierWorld(t, map[string]string{"README.md": "moved image"})
+			w.setConfig(`{"test":{"full":[],"e2e":["echo e2e"]}}`)
+			p := filepath.Join(w.dir, ".git", "rota", "freeze.json")
+			if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(`{"active":true,"base":"main","sha":"0123456789012345678901234567890123456789","checks":["false"],"repairPR":"7"}`), 0644); err != nil {
+				t.Fatal(err)
+			}
+			var verdict string
+			if entry == "gate" {
+				res, err := w.gate(false, GateOpts{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				verdict = res.Verdict
+			} else {
+				res, err := w.train(TrainOpts{Targets: []string{"w1"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				verdict = res.Verdict
+			}
+			r, err := landfreeze.Read(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if verdict != landing.GatePass || r.Active {
+				t.Fatalf("verdict %q, freeze active %v; a passing e2e must clear the freeze", verdict, r.Active)
+			}
+		})
+	}
+}

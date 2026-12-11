@@ -38,7 +38,9 @@ type GateResult struct {
 	Verified      []string
 	Flaky         []flakeledger.Entry
 	VerifySkipped bool
-	Changed       bool
+	// Evidence is what the verify proved, read by the freeze clear.
+	Evidence Evidence `json:"-"`
+	Changed  bool
 	// AlreadyMerged says the forge reported the PR merged before this gate ran:
 	// the gate landed nothing, but the ledger records the merge as remote.
 	AlreadyMerged bool
