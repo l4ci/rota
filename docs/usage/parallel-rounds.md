@@ -748,7 +748,10 @@ A group or operation it cannot read (`gh pr "$ACT" 12`, `glab "$GROUP" merge`)
 is refused, as is a missing operation supplied by a wrapper (`echo merge | xargs gh pr`).
 API methods, write endpoints and query fields must be readable too. A REST read with
 no body fields may use a variable in its single endpoint. A hidden word before a
-later endpoint is refused because it may select the method. Supplying API arguments
+later endpoint is refused because it may select the method. A hidden option value
+(such as `-H "$H"` or `--jq "$Q"`) is also refused when the endpoint is hidden or
+names a merge route. Literal non-merge reads still accept these values. Preview
+flags (`-p` and `--preview`) consume their value. Supplying API arguments
 through a wrapper is refused because those arguments can select a merge. Known read operations such as
 `xargs gh pr view` pass when only their data arguments are hidden. An expanded program
 name is also checked against literal forge merge operations (`$CLI pr merge 12`).

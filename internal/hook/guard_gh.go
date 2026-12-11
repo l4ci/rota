@@ -19,6 +19,9 @@ var (
 
 // forge denies a merge through gh or glab, by subcommand or by API write.
 func (g *guard) forge(cli forgeCLI, c guardCall) error {
+	if err := g.preservePreviewRefusal(c, func() error { return g.forge(cli, c) }); err != nil || g.reason != "" {
+		return err
+	}
 	unreadable, err := g.forgeChecks(cli, c)
 	if err == nil && g.reason == "" && unreadable {
 		g.unreadableCall(c)
@@ -120,6 +123,9 @@ func (g *guard) trackerCall(c guardCall) error {
 		}
 		return nil
 	}
+	if err := g.preservePreviewRefusal(c, func() error { return g.trackerCall(c) }); err != nil || g.reason != "" {
+		return err
+	}
 	unreadable := false
 	for _, cli := range []forgeCLI{ghCLI, glabCLI} {
 		hidden, err := g.forgeChecks(cli, c)
@@ -134,6 +140,16 @@ func (g *guard) trackerCall(c guardCall) error {
 	return nil
 }
 
+// Correcting preview's operand boundary must not remove an old refusal or
+// replace its reason. Both interpretations use forgeChecks; probes only use
+// the corrected interpretation because they do not name a known forge CLI.
+func (g *guard) preservePreviewRefusal(c guardCall, check func() error) error {
+	if g.legacy || c.scope.probe || (!slices.Contains(c.args, "-p") && !slices.Contains(c.args, "--preview")) {
+		return nil
+	}
+	return g.preserveLegacyRefusal(check)
+}
+
 // forgeAPI denies a write-method api call whose endpoint ends in /merge (the
 // REST route behind the merge subcommand) or adds to a GitLab merge train. Both CLIs default to GET, or POST
 // once a body field is given.
@@ -141,6 +157,7 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	args := c.args
 	method, endpoint, fields := "", "", false
 	uncertain, endpointHidden, endpointSeen := false, false, false
+	optionValueHidden := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		joined := ghJoinedField(a)
@@ -167,7 +184,13 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 			i++
 		case ghJoinedField(a) != "" || strings.HasPrefix(a, "--input=") || strings.HasPrefix(a, "--form="):
 			fields = true
-		case a == "-R" || a == "--repo" || a == "--hostname" || a == "-H" || a == "--header" || a == "-q" || a == "--jq" || a == "-t" || a == "--template" || a == "--cache" || a == "--output" || a == "--placeholder":
+		case a == "-R" || a == "--repo" || a == "--hostname" || a == "-H" || a == "--header" || a == "-q" || a == "--jq" || a == "-t" || a == "--template" || a == "--cache" || a == "--output" || a == "--placeholder" || a == "-p" || a == "--preview":
+			if g.legacy && (a == "-p" || a == "--preview") {
+				break
+			}
+			if i+1 < len(args) {
+				optionValueHidden = optionValueHidden || c.hidden(i+1)
+			}
 			i++
 		case strings.HasPrefix(a, "-"):
 		default:
@@ -185,13 +208,19 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 		method = "POST"
 	}
 	path, _, _ := strings.Cut(endpoint, "?")
+	trimmedPath := strings.TrimRight(path, "/")
+	mergeEndpoint := strings.HasSuffix(trimmedPath, "/merge") || strings.Contains(path, "/merge_trains/")
+	// An option's expansion may supply further options, including the method.
+	// Preserve literal non-merge reads; an unknown or merge endpoint is unsafe.
+	uncertain = uncertain || (optionValueHidden &&
+		(endpointHidden || mergeEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")))
 	readOnly := !fields && (method == "" || method == "GET" || method == "HEAD") &&
 		!strings.HasSuffix(strings.TrimRight(path, "/"), "graphql")
 	uncertain = uncertain || (endpointHidden && !readOnly)
 	if method == "" || method == "GET" || method == "HEAD" {
 		return uncertain
 	}
-	if strings.HasSuffix(strings.TrimRight(path, "/"), "/merge") || strings.Contains(path, "/merge_trains/") {
+	if mergeEndpoint {
 		g.deny("workers never merge: %s api %s %s is the orchestrator's seat", cli.name, method, path)
 	}
 	return uncertain

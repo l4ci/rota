@@ -263,7 +263,7 @@ func TestGuardForgeReadOnlyHiddenEndpoint(t *testing.T) {
 			`api -X GET "repos/o/r/issues/$N"`,
 			`api --method=GET "repos/o/r/issues/$N"`,
 			`api -X HEAD "repos/o/r/issues/$N"`,
-			`api "repos/o/r/issues/$N" -H "$HEADER"`,
+			`api "repos/o/r/issues/$N" -H "Accept: application/json"`,
 		} {
 			line := prefix + " " + args
 			t.Run(line, func(t *testing.T) {
@@ -307,5 +307,69 @@ func TestGuardForgeHiddenWordBeforeEndpoint(t *testing.T) {
 				t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
 			}
 		})
+	}
+}
+
+func TestGuardForgeHiddenOptionValues(t *testing.T) {
+	for _, tc := range []struct{ line, reason string }{
+		{`gh api -H $H repos/o/r/pulls/12/merge`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		{`gh api -q $Q repos/o/r/pulls/12/merge`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		{`glab api -H $H projects/1/merge_requests/1/merge`, "guard cannot read the glab command positions built by expansions; run the command plainly"},
+		{`rota tracker call -- api -H $H repos/o/r/pulls/12/merge`, "guard cannot read the rota tracker call command positions built by expansions; run the command plainly"},
+		{`gh api -H $H "$E"`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		{`glab api --header "$H" projects/1/merge_trains/merge_requests/2`, "guard cannot read the glab command positions built by expansions; run the command plainly"},
+		{`glab api --header "$H" projects/1/merge_trains`, "guard cannot read the glab command positions built by expansions; run the command plainly"},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			if got := Guard(tc.line, guardEnv()); got != tc.reason {
+				t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
+			}
+		})
+	}
+	for _, tc := range []struct{ prefix, reason string }{
+		{"gh", "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		{"glab", "guard cannot read the glab command positions built by expansions; run the command plainly"},
+		{"rota tracker call --", "guard cannot read the rota tracker call command positions built by expansions; run the command plainly"},
+	} {
+		line := tc.prefix + ` api "repos/o/r/issues/$N" -H "$HEADER"`
+		t.Run(line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); got != tc.reason {
+				t.Fatalf("Guard(%q) = %q, want %q", line, got, tc.reason)
+			}
+		})
+	}
+	for _, option := range []string{"-H", "--header", "-q", "--jq", "-t", "--template", "-R", "--repo", "--hostname", "--cache", "--output", "--placeholder"} {
+		for _, tc := range []struct{ line, reason string }{
+			{"gh api " + option + ` "$VALUE" repos/o/r/pulls/12/merge`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+			{`gh api "$E" ` + option + ` "$VALUE"`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+			{`gh api repos/o/r/pulls ` + option + ` "$VALUE"`, ""},
+			{`gh api "$E" ` + option + ` fixed`, ""},
+		} {
+			t.Run(tc.line, func(t *testing.T) {
+				if got := Guard(tc.line, guardEnv()); got != tc.reason {
+					t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
+				}
+			})
+		}
+	}
+}
+
+func TestGuardForgePreviewOptionValue(t *testing.T) {
+	for _, option := range []string{"-p", "--preview"} {
+		for _, tc := range []struct{ line, reason string }{
+			{`gh api "$E" ` + option + ` corsair`, ""},
+			{"gh api " + option + ` corsair "$E"`, ""},
+			{`gh api repos/o/r/pulls ` + option + ` "$PREVIEW"`, ""},
+			{"gh api " + option + ` "$PREVIEW" repos/o/r/pulls/12/merge`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+			{`gh api "$E" ` + option + ` "$PREVIEW"`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+			{"gh api " + option + ` repos/o/r/pulls/12/merge -XPUT`, "workers never merge: gh api PUT repos/o/r/pulls/12/merge is the orchestrator's seat"},
+			{"gh api " + option + ` corsair repos/o/r/pulls/12/merge -XPUT graphql -f query=@q.graphql`, "guard could not parse: gh api graphql query query=@q.graphql is not a literal; run the command plainly"},
+		} {
+			t.Run(tc.line, func(t *testing.T) {
+				if got := Guard(tc.line, guardEnv()); got != tc.reason {
+					t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
+				}
+			})
+		}
 	}
 }
