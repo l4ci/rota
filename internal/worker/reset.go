@@ -155,7 +155,7 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 	}
 	if retry && (dirty != "" || len(unmerged) > 0) {
 		if !checkOnly {
-			if err := pushhook.Install(context.Background(), e.Git, worktree); err != nil {
+			if err := pushhook.Install(context.Background(), e.Git, root, worktree); err != nil {
 				return res, err
 			}
 		}
@@ -199,7 +199,7 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 		return res, nil
 	}
 
-	if err := pushhook.Install(context.Background(), e.Git, worktree); err != nil {
+	if err := pushhook.Install(context.Background(), e.Git, root, worktree); err != nil {
 		return res, err
 	}
 

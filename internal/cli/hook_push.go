@@ -26,9 +26,9 @@ func hookPrePush(c *Ctx, args []string) (Result, error) {
 	if err != nil || !ok {
 		return Result{}, Refused("cannot resolve push worktree")
 	}
-	poolRoot, found := c.MainCheckout(top)
-	if !found {
-		return Result{}, Refused("cannot resolve worker pool checkout")
+	poolRoot, err := pushhook.PoolRoot(c.Context(), c.deps().Git, top)
+	if err != nil {
+		return Result{}, err
 	}
 	reg, err := worker.LoadRegistry(poolRoot)
 	if err != nil {
@@ -36,7 +36,7 @@ func hookPrePush(c *Ctx, args []string) (Result, error) {
 	}
 	var slot *worker.Slot
 	for _, s := range reg.Slots() {
-		if repos.Realpath(s.Worktree()) == repos.Realpath(top) {
+		if s.Worktree() != "" && repos.Realpath(s.Worktree()) == repos.Realpath(top) {
 			slot = s
 			break
 		}

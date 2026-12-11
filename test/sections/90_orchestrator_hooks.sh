@@ -273,5 +273,5 @@ trap - EXIT
 RC=0
 OUT="$(cd "$P" && printf 'bad ref row\n' | "$ROTA_BIN" hook pre-push origin unused 2>&1)" || RC=$?
 [ "$RC" -ne 0 ] || fail "pre-push accepted an unregistered main checkout"
-case "$OUT" in *"no registered worker"*) ;; *) fail "pre-push did not resolve worker identity: $OUT" ;; esac
+case "$OUT" in *"no registered worker"*|*"pool-root"*) ;; *) fail "pre-push did not resolve worker identity: $OUT" ;; esac
 pass "pre-push refuses without a registered worker, with no harness"

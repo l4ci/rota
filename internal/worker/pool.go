@@ -167,7 +167,7 @@ func (e Env) PoolInit(ctx context.Context, root string, o InitOpts, acc *Account
 		if err := registerSlot(root, name, branch, abs, base, session, handle); err != nil {
 			return res, err
 		}
-		if err := pushhook.Install(ctx, e.Git, abs); err != nil {
+		if err := pushhook.Install(ctx, e.Git, root, abs); err != nil {
 			return res, err
 		}
 		// Fail fast: a red setup stops the pool here, the slot stays registered

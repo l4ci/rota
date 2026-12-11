@@ -1349,7 +1349,7 @@ func (e Env) checkout(ctx context.Context, root string, to *worker.Slot, id, tit
 	if _, err := e.Worker.ResetFrom(root, name, id, *branch, guardBase, true); err != nil {
 		return err
 	}
-	if err := pushhook.Install(ctx, e.Git, wt); err != nil {
+	if err := pushhook.Install(ctx, e.Git, root, wt); err != nil {
 		return err
 	}
 	if cur, _, _ := e.gitOut(ctx, wt, "symbolic-ref", "--short", "-q", "HEAD"); cur == *branch {

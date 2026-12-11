@@ -817,7 +817,9 @@ pushes to the worker's branch pass. Assignment, transfer and worktree rebuilding
 hook through a worktree-local `core.hooksPath` and `extensions.worktreeConfig`; main and other
 worktrees keep their own hooks. The project's existing pre-push hook runs afterward with the
 same arguments and input, including hooks managed through a project `core.hooksPath`. Other
-project hooks remain linked through. The text guard stays as an early refusal and rejects
+project hooks remain linked through, including standard hooks added after slot creation.
+Existing standalone worker clones also keep their own hook configuration; a plain
+subdirectory inside another checkout is refused. The text guard stays as an early refusal and rejects
 `git push --no-verify` and changes to `core.hooksPath` without adding new shell parsing rules.
 
 The pre-push hook is the push stop for every harness, including pushes made by scripts or

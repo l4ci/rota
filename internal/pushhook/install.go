@@ -9,9 +9,10 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/repos"
 )
 
-// Directory is private to one linked worktree's git directory.
+// Directory is private to one worker checkout's git directory.
 func Directory(ctx context.Context, run git.Runner, wt string) (string, error) {
 	r := git.Repo{Dir: wt, Runner: run}
 	gd, ok, err := r.Output(ctx, "rev-parse", "--absolute-git-dir")
@@ -21,16 +22,22 @@ func Directory(ctx context.Context, run git.Runner, wt string) (string, error) {
 	if !ok || !filepath.IsAbs(gd) {
 		return "", fmt.Errorf("cannot resolve absolute worker git directory")
 	}
-	cd, ok, err := git.CommonDirVia(ctx, run, wt)
-	if err != nil || !ok || filepath.Clean(gd) == filepath.Clean(cd) {
-		return "", fmt.Errorf("push hook requires a linked worker worktree")
+	top, ok, err := r.Toplevel(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !ok || repos.Realpath(top) != repos.Realpath(wt) {
+		return "", fmt.Errorf("push hook requires a worker worktree root, not a directory inside another checkout")
 	}
 	return filepath.Join(gd, "rota-hooks"), nil
 }
 
 // Install sets worktree-local hooksPath, retaining the project's hook directory.
 // Other hooks are linked through; pre-push checks policy before chaining.
-func Install(ctx context.Context, run git.Runner, wt string) error {
+func Install(ctx context.Context, run git.Runner, poolRoot, wt string) error {
+	if repos.Realpath(poolRoot) == repos.Realpath(wt) {
+		return fmt.Errorf("cannot install a worker hook in the pool main checkout")
+	}
 	dir, err := Directory(ctx, run, wt)
 	if err != nil {
 		return err
@@ -57,6 +64,9 @@ func Install(ctx context.Context, run git.Runner, wt string) error {
 			return err
 		}
 	}
+	if err := os.WriteFile(filepath.Join(dir, "pool-root"), []byte(repos.Realpath(poolRoot)), 0o600); err != nil {
+		return err
+	}
 	original, err := os.ReadFile(filepath.Join(dir, "project-path"))
 	if err != nil {
 		return err
@@ -72,6 +82,17 @@ func Install(ctx context.Context, run git.Runner, wt string) error {
 		target := filepath.Join(dir, ent.Name())
 		if _, err := os.Lstat(target); os.IsNotExist(err) {
 			if err := os.Symlink(filepath.Join(string(original), ent.Name()), target); err != nil {
+				return err
+			}
+		}
+	}
+	// Link standard hook names even when the project has not installed them
+	// yet. Dangling links are ignored by git and start working when a hook is
+	// added later, without waiting for the slot's next assignment.
+	for _, name := range strings.Fields(`applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-receive update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change`) {
+		target := filepath.Join(dir, name)
+		if _, err := os.Lstat(target); os.IsNotExist(err) {
+			if err := os.Symlink(filepath.Join(string(original), name), target); err != nil {
 				return err
 			}
 		}
@@ -114,4 +135,21 @@ func ProjectHook(ctx context.Context, run git.Runner, wt string) (string, error)
 		return "", err
 	}
 	return filepath.Join(string(b), "pre-push"), nil
+}
+
+// PoolRoot finds the registry owner captured by the installer, including for
+// legacy standalone worker clones that do not share the pool's git directory.
+func PoolRoot(ctx context.Context, run git.Runner, wt string) (string, error) {
+	dir, err := Directory(ctx, run, wt)
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "pool-root"))
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(string(b)) {
+		return "", fmt.Errorf("worker hook has no absolute pool root")
+	}
+	return string(b), nil
 }
