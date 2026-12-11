@@ -130,14 +130,14 @@ print(";".join("|".join(r[k] for k in ("date", "check", "result", "sha", "eviden
     rc=0; OUT="$(hvj design list 2>/dev/null)" || rc=$?
     eq "design list unsupported exit" "1|backend" "$rc|$(jget data.blockedBy <<<"$OUT")"
 
-    # item plan with a --design pointer -> note:design; no plan file written
+    # item plan with a --design pointer -> note:<ID>:design; no plan file written
     MID="$(hvj milestone add --title "Seven" --summary "Tracking issue" | jget data.id)" || vfail
     TRK="$(TRACKER_OF "$MID")"
     eq "plan add" "$MID-$F1" "$(hvj plan add "$MID-$F1" --title "Big plan" --design "$F1" | jget data.key)"
     [ ! -e ".rota/plans/$MID-$F1.md" ] || fail "$prov item plan wrote a file"
     eq "plan marker" "<!-- rota:design -->|<!-- rota:plan -->" "$(MARKERS 3)"
     OUT="$("$ROTA_BIN" plan show "$MID-$F1")" || vfail
-    grep "^design: note:design$" >/dev/null <<<"$OUT" || fail "$prov plan show design pointer"
+    grep "^design: note:$F1:design$" >/dev/null <<<"$OUT" || fail "$prov plan show design pointer"
     grep "^key: $MID-$F1$" >/dev/null <<<"$OUT" || fail "$prov plan show key"
     eq "plan add twice refused" "4" "$(RC hvj plan add "$MID-$F1" --title "again")"
     printf 'plan body\n' > "$P/p.md"
