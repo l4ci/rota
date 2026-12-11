@@ -121,25 +121,31 @@ func resolveBase(ctx context.Context, d *Deps, dir string) (string, bool, error)
 // base, so the PR it opens, the diff it reviews and `git base` agree with the
 // brief. Every other caller gets resolveBase.
 func resolveBaseFor(c *Ctx, dir string) (string, bool, error) {
-	if b := slotMilestoneBase(c); b != "" {
+	b, err := slotMilestoneBase(c)
+	if err != nil {
+		return "", false, err
+	}
+	if b != "" {
 		return b, true, nil
 	}
 	return resolveBase(c.Context(), c.deps(), dir)
 }
 
 // slotMilestoneBase is the milestone branch the calling worker slot is routed
-// to, "" when there is none (not a slot, no registry, or on the round base).
-func slotMilestoneBase(c *Ctx) string {
+// to, "" when there is none (not a slot, no project root, or on the round
+// base). An unreadable registry is an error: answering "" would silently put a
+// routed slot on the project base.
+func slotMilestoneBase(c *Ctx) (string, error) {
 	slot := c.WorkerSlot()
 	if slot == "" {
-		return ""
+		return "", nil
 	}
 	root, err := c.Root()
 	if err != nil {
-		return ""
+		return "", nil
 	}
-	_, base, _ := resolveSlotBase(c, root, "", slot)
-	return base
+	_, base, err := resolveSlotBase(c, root, "", slot)
+	return base, err
 }
 
 // resolveSlotBase finds the slot's registry and routed milestone base. Hooks
