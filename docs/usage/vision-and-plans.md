@@ -145,7 +145,7 @@ When a milestone hinges on a question you cannot answer from the chair (*"can SS
 
 ## Tagging items to milestones
 
-`/rota-capture` tags an item when you name a milestone, or asks once whether to tag when exactly one milestone is active (the default is untagged). With several active milestones and none named, it leaves items untagged. On the file backend an item can carry a `Milestone: M01` field or a comma-separated list (`Milestone: M01, M03`) when work spans milestones; the issue backend takes one milestone.
+`/rota-capture` tags an item when you name a milestone, or asks once whether to tag when exactly one milestone is active (the default is untagged). With several active milestones and none named, it leaves items untagged. On the file backend an item can carry a `Milestone: M01` field or a comma-separated list (`Milestone: M01, M03`) when work spans milestones; the issue backend takes one milestone. File-mode field updates also accept lists, check that every ID is valid and exists, and normalize the separator to comma-space. Archiving a milestone removes its tag while keeping the item's other milestones.
 
 `/rota-work` (no argument) prefers milestone-tagged items within each priority and size band but general-backlog items still surface.
 

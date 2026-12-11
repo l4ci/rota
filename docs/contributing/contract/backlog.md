@@ -155,12 +155,12 @@ note: two positionals become `<ID>` plus `--name` (rule 1).
 rota item field set <ID> --name <milestone|related|repos|subsystem|detail> --value <text>
 repo: scoped
 data: {"id": string, "type": "B"|"F"|"T", "field": string, "value": string, "changed": bool}
-exit: 2 for an unknown or read-only field, when `--value` is missing, when `--name milestone` gets a malformed ID or a comma-separated list, or when `--name detail` gets an empty value (backticks only); 3 item unknown, the `--name detail` file does not exist, or `--name milestone` names an unknown milestone; 4 for a completed or archived item; backend (`--name detail` is file-only); tracker
+exit: 2 for an unknown or read-only field, when `--value` is missing, when `--name milestone` gets a malformed ID (or a comma-separated list on the issue backend), or when `--name detail` gets an empty value (backticks only); 3 item unknown, the `--name detail` file does not exist, or `--name milestone` names an unknown milestone; 4 for a completed or archived item; backend (`--name detail` is file-only); tracker
 old: hv-todo-set-field <ID> <field> <value>
 shim: `value` echoes the argument; `changed` is false when the stored value already matched (the shim compares BACKLOG.md before and after). `--value ""` clears the field. `--name detail` takes an existing file path as the value, file mode only.
 note: the value is a flag, not a positional, so a value that starts with `-` cannot be mistaken for a flag and `--value ""` is explicit (conventions: a flag takes the next token).
 note: setting a field on a closed item is refused (4) where old returned rc 1.
-note: both backends collapse whitespace in the value to single spaces, and a non-empty milestone value must be one milestone ID. At the `Backend.SetField` API, field names ignore case; field-name and milestone-format validation precede storage access and item lookup, so invalid input wins over an unknown or closed item. Existence checks follow item lookup, which file mode performs under the backlog lock. The CLI keeps its own flag validation and resolves the item before calling the backend.
+note: both backends strip control and format characters from values and collapse whitespace to single spaces. File mode accepts comma-separated milestone IDs and normalizes their separator to comma-space; issue mode accepts one ID. Every ID must be valid and name an existing milestone. At the `Backend.SetField` API, field names ignore case; field-name and milestone-format validation precede storage access and item lookup, so invalid input wins over an unknown or closed item. Existence checks follow item lookup, which file mode performs under the backlog lock. The CLI keeps its own flag validation and resolves the item before calling the backend.
 
 ### rota item section set
 rota item section set <ID> --name <heading> --body-file <path|->

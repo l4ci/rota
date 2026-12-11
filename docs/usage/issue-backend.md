@@ -159,7 +159,7 @@ An ID is the type letter plus the issue number: `#42` is `F42`, `B42` or `T42`. 
 
 - **Labels** carry type (`type:bug`), priority (`p0`..) and, for features, size (`size:Major`).
 - **Body** holds the description and a fields block (`Related`, `Repos`, `Subsystem`, ...). The milestone is the native tracker milestone, not a body field; a `Milestone` line in the block is only a read fallback. `item create --milestone` and `item field set --name milestone` refuse an unknown milestone ID with exit 3 (not found); `rota milestone list` shows the known ones.
-- **Field updates** collapse whitespace in values to single spaces in both file and issue mode. A milestone update takes one ID; comma-separated lists are refused. Detail pointers remain file-only.
+- **Field updates** strip control and format characters from values and collapse whitespace to single spaces in both file and issue mode. File mode accepts comma-separated milestone IDs and normalizes the separator to comma-space. Issue mode takes one ID because the tracker holds one milestone. Every ID must be valid and name an existing milestone. Detail pointers remain file-only.
 - **Notes** are marker comments on the issue, edited in place: `proof`, `design`, `plan`, `acceptance`. Read them with `rota item note show <ID> --kind design`, `rota design show`, `rota plan show`.
 - **Comments** record `question`, `answer`, `decision` and `feedback`. Decisions are binding for later sessions.
 
