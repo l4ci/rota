@@ -24,6 +24,9 @@
 # test/sections/120_fast_mapping.sh asserts the mapping through it.
 set -euo pipefail
 
+# Imported Python helpers must not leave ignored files that hold worktree reap.
+export PYTHONDONTWRITEBYTECODE=1
+
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 go_all=0

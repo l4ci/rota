@@ -29,8 +29,3 @@ func (s ObjectSection[T]) Write(d *Doc, v T) { d.SetSection(s.Key, s.Encode(v)) 
 // Edit rewrites the section inside an Update: mutate gets the value as it is
 // and returns the new one.
 func (s ObjectSection[T]) Edit(d *Doc, mutate func(T) T) { s.Write(d, mutate(s.Read(d.Registry))) }
-
-// Update edits the section under the registry lock.
-func (s ObjectSection[T]) Update(root string, mutate func(T) T) error {
-	return Update(root, func(d *Doc) { s.Edit(d, mutate) })
-}

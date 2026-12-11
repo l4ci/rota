@@ -139,6 +139,18 @@ raise SystemExit(int(os.environ.get("FAIL_EXIT", "1")) if failed else 0)
                                        SECTION_LIST="test/sections/01_stub.sh"),
                               text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20)
 
+    def test_gate_leaves_no_python_bytecode(self):
+        (self.repo / "test/bytecode_probe.py").write_text("loaded = True\n")
+        check = self.control / "check.py"
+        check.write_text(f"import sys\nsys.path.insert(0, {str(self.repo / 'test')!r})\n"
+                         "import bytecode_probe\n" + check.read_text())
+        self.env.pop("PYTHONDONTWRITEBYTECODE", None)
+        self.env.pop("PYTHONPYCACHEPREFIX", None)
+        result, calls = self.run_gate("")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(calls, "gate ran no checks")
+        self.assertEqual(list(self.repo.rglob("*.pyc")), [])
+
     def test_section_list_runs_only_those_sections(self):
         # #3992: SECTION_LIST=<sections> bash test/gate.sh is the one-check
         # re-run a train runs: no Go, vet or lint check, one smoke run.

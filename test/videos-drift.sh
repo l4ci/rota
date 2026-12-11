@@ -4,6 +4,8 @@
 # a changed flag, a failing command and a masked build stamp are all exercised.
 # Sourced by test/doclint.sh (REPO, TMP, pass, fail set); runnable alone:
 #   bash test/videos-drift.sh
+export PYTHONDONTWRITEBYTECODE=1
+
 if [ -z "${REPO:-}" ]; then
   set -euo pipefail
   REPO="$(cd "$(dirname "$0")/.." && pwd)"

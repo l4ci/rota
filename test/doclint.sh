@@ -8,6 +8,9 @@
 # Env:   ROTA_BIN=<abs path> lints verbs against that binary instead of building one.
 set -euo pipefail
 
+# Keep standalone doclint runs as clean as the gate and fast tier.
+export PYTHONDONTWRITEBYTECODE=1
+
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 TESTDIR="$REPO/test"
 . "$TESTDIR/lib.sh"
