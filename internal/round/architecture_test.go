@@ -455,3 +455,44 @@ func TestRestartRefactorPressureStampsReviewTime(t *testing.T) {
 		t.Fatalf("second restart changed %v err %v, want false nil", changed, err)
 	}
 }
+
+func TestSkipReviewResetsCountAndRecordsNote(t *testing.T) {
+	root, e, be, set := archFixture(t, 2, []tracker.Issue{
+		closedIssue(1, "a feature", "2026-10-01T00:00:00Z"),
+		closedIssue(2, "another", "2026-10-02T00:00:00Z"),
+	})
+	seedReview(t, root)
+	ctx := context.Background()
+	a, err := e.Architecture(ctx, root, be, set, nil)
+	if err != nil || !a.Due {
+		t.Fatalf("before skip: due %v err %v, want due", a.Due, err)
+	}
+	if err := e.SkipReview(ctx, root, be, "just landed a refactor slate"); err != nil {
+		t.Fatal(err)
+	}
+	a, err = e.Architecture(ctx, root, be, set, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Due || a.Count != 0 || a.Until != 2 {
+		t.Fatalf("after skip: due %v count %d until %d, want false 0 2", a.Due, a.Count, a.Until)
+	}
+	if a.Since != "2026-10-04T12:00:00Z" {
+		t.Fatalf("since %q, want the clock", a.Since)
+	}
+	if a.SkipAt != "2026-10-04T12:00:00Z" || a.SkipNote != "just landed a refactor slate" {
+		t.Fatalf("skip %q %q, want clock and note", a.SkipAt, a.SkipNote)
+	}
+	if got := a.Line(); got != "architecture review in 2 issues" {
+		t.Fatalf("status line %q must not report due", got)
+	}
+	if got := a.SkipLine(); !strings.Contains(got, "just landed a refactor slate") || !strings.Contains(got, "2026-10-04T12:00:00Z") {
+		t.Fatalf("skip line %q lacks note or time", got)
+	}
+}
+
+func TestSkipLineEmptyWithoutSkip(t *testing.T) {
+	if got := (Architecture{}).SkipLine(); got != "" {
+		t.Fatalf("skip line %q, want empty", got)
+	}
+}
