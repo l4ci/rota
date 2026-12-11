@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
@@ -267,7 +268,8 @@ func (e Env) parkMerged(ctx context.Context, root, name string) error {
 		return fmt.Errorf("slot %s has uncommitted changes", name)
 	}
 	base := strutil.FirstNonEmpty(s.Base(), e.Base)
-	return runSteps(e.giveBackSteps(ctx, slotRelease{
+	issue, pr, kind := s.HeldID(), s.PR(), s.Kind()
+	if err := runSteps(e.giveBackSteps(ctx, slotRelease{
 		cause: releaseMerged, root: root, slot: name, id: s.HeldID(), members: s.Bundle(),
 		prepare: []step{{name: "park merged worktree", do: func() error {
 			if _, errOut, code := e.gitOut(ctx, s.Worktree(), "switch", "-q", "-C", worker.ParkBranch(name), base); code != 0 {
@@ -278,7 +280,32 @@ func (e Env) parkMerged(ctx context.Context, root, name string) error {
 		finish: &step{name: "free the slot", do: func() error {
 			return freeSlot(root, name, freeSlotOpts{}, stamp.Format(e.Worker.Now()))
 		}},
-	}, &released{}))
+	}, &released{})); err != nil {
+		return err
+	}
+	e.noteMergedPark(ctx, root, name, issue, pr, kind)
+	return nil
+}
+
+// noteMergedPark writes the park row for a slot freed because its PR merged,
+// with merged=true as wind-down does, so the round summary counts a merge
+// whichever verb freed the slot. Reconcile, queue and wind-down share it.
+func (e Env) noteMergedPark(ctx context.Context, root, slot, issue, pr, kind string) {
+	merged := true
+	pe := ledger.Entry{Kind: ledger.KindPark, Round: e.currentRound(ctx, root), Issue: issue, Slot: slot, PR: pr,
+		Harness: kind, Detail: ledger.ParkDetail(&merged)}
+	e.noteParkRow(ctx, root, pe, nil)
+}
+
+// noteParkRow adds the session keys to a park row and appends it. A common dir
+// that cannot be read leaves the session keys marked unavailable.
+func (e Env) noteParkRow(ctx context.Context, root string, pe ledger.Entry, warn func(string)) {
+	if cd, err := e.commonDir(ctx, root); err != nil {
+		ledger.SetUnavailable(pe.Detail)
+	} else {
+		worker.LedgerSessionAt(cd, e.Worker.Config(root), root, pe, pe.Detail, warn)
+	}
+	e.Worker.Ledger().Note(root, pe)
 }
 
 // editSlot edits one slot under the registry lock. A slot that is not there is

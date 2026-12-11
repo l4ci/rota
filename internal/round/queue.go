@@ -227,12 +227,18 @@ func (e Env) queuePR(ctx context.Context, root string, be Board, name string) er
 		// Input the worker already had is not a follow-up (#2580).
 		ReviewSeen: strutil.FirstNonEmpty(s.ReviewSeen(), worker.ReviewBaseline(e.Worker.Now())),
 	}
-	return worker.Update(root, func(doc *worker.Doc) {
+	if err := worker.Update(root, func(doc *worker.Doc) {
 		if !merged {
 			doc.QueuePR(rec)
 		}
 		parkFreedSlot(doc, doc.Slot(name), freeSlotOpts{}, stamp.Format(e.Worker.Now()))
-	})
+	}); err != nil {
+		return err
+	}
+	if merged {
+		e.noteMergedPark(ctx, root, name, s.HeldID(), pr, s.Kind())
+	}
+	return nil
 }
 
 // reviewItem returns the item a slot holds when it is an architecture-review
