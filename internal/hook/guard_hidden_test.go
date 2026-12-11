@@ -290,3 +290,22 @@ func TestGuardForgeAdditionalChangedResults(t *testing.T) {
 		})
 	}
 }
+
+func TestGuardForgeHiddenWordBeforeEndpoint(t *testing.T) {
+	for _, tc := range []struct{ line, reason string }{
+		{`gh api "$M" repos/o/r/pulls/12/merge`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		{`gh api $(printf -- '-XPUT') repos/o/r/pulls/12/merge`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		{`glab api "$E" projects/1/merge_requests/1/merge`, "guard cannot read the glab command positions built by expansions; run the command plainly"},
+		{`rota tracker call -- api "$E" repos/o/r/pulls/12/merge`, "guard cannot read the rota tracker call command positions built by expansions; run the command plainly"},
+		{`find . -exec gh api "repos/o/r/issues/$N/comments" \;`, ""},
+		{`find . -exec gh api "repos/o/r/issues/$N/comments" \; -name '*.go'`, ""},
+		{`gh api '' repos/o/r/pulls/12/merge -XPUT`, "workers never merge: gh api PUT repos/o/r/pulls/12/merge is the orchestrator's seat"},
+		{`find . -exec gh api user \; -name mergePullRequest`, "workers never merge: gh api graphql mergePullRequest is the orchestrator's seat"},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			if got := Guard(tc.line, guardEnv()); got != tc.reason {
+				t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
+			}
+		})
+	}
+}

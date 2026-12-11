@@ -714,9 +714,15 @@ func (g *guard) preserveWrapperRefusal(prog string, words []string, lost []bool,
 	if len(oldWords) == len(newWords) && before.chdir == after.chdir && before.dir == after.dir {
 		return nil
 	}
+	return g.preserveLegacyRefusal(func() error { return g.command(words, lost, depth, sc) })
+}
+
+// preserveLegacyRefusal isolates the legacy reading's walk state and retains
+// its reason before a corrected reading may introduce a new refusal.
+func (g *guard) preserveLegacyRefusal(check func() error) error {
 	saved := *g
 	g.legacy, g.exp = true, maps.Clone(g.exp)
-	err := g.command(words, lost, depth, sc)
+	err := check()
 	reason := g.reason
 	*g = saved
 	if reason != "" {

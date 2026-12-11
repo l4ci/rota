@@ -140,7 +140,7 @@ func (g *guard) trackerCall(c guardCall) error {
 func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	args := c.args
 	method, endpoint, fields := "", "", false
-	uncertain, endpointHidden := false, false
+	uncertain, endpointHidden, endpointSeen := false, false, false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		joined := ghJoinedField(a)
@@ -171,8 +171,11 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 			i++
 		case strings.HasPrefix(a, "-"):
 		default:
+			// api takes one endpoint. A hidden word before a later
+			// positional may instead be an option selecting the method.
+			uncertain = uncertain || (endpointSeen && endpointHidden)
 			if a != "api" && endpoint == "" {
-				endpoint, endpointHidden = a, c.hidden(i)
+				endpoint, endpointHidden, endpointSeen = a, c.hidden(i), true
 				continue
 			}
 		}

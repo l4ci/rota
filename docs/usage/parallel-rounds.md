@@ -745,8 +745,9 @@ The same walk carries hidden words into `gh`, `glab` and `rota tracker call`.
 A group or operation it cannot read (`gh pr "$ACT" 12`, `glab "$GROUP" merge`)
 is refused, as is a missing operation supplied by a wrapper (`echo merge | xargs gh pr`).
 API methods, write endpoints and query fields must be readable too. A REST read with
-no body fields may use a variable in its endpoint; supplying API arguments through a
-wrapper is refused because those arguments can select a merge. Known read operations such as
+no body fields may use a variable in its single endpoint. A hidden word before a
+later endpoint is refused because it may select the method. Supplying API arguments
+through a wrapper is refused because those arguments can select a merge. Known read operations such as
 `xargs gh pr view` pass when only their data arguments are hidden. An expanded program
 name is also checked against literal forge merge operations (`$CLI pr merge 12`).
 Joined directory options (`env -C/dir`, `sudo -D/dir`) are read too. When corrected
