@@ -145,11 +145,7 @@ func sectionText(be backlog.Backend, id, name string) string {
 		}
 		keep = append(keep, l)
 	}
-	out := strings.TrimSpace(strings.Join(keep, "\n"))
-	if len(out) > maxOutOfScope {
-		out = strings.TrimSpace(strings.ToValidUTF8(out[:maxOutOfScope], "")) + " [truncated: read the issue]"
-	}
-	return out
+	return clipIssueText(strings.TrimSpace(strings.Join(keep, "\n")))
 }
 
 // touches is the item's "## Touches" entries as a brief quotes them, one "- "
@@ -157,15 +153,17 @@ func sectionText(be backlog.Backend, id, name string) string {
 func touches(be backlog.Backend, id string) string {
 	text, _, _ := be.Detail(id)
 	var keep []string
+	withheld := 0
 	for _, e := range touchEntries(text) {
 		if e.Hidden {
+			withheld++
 			continue
 		}
 		keep = append(keep, "- "+e.Raw)
 	}
-	out := strings.Join(keep, "\n")
-	if len(out) > maxOutOfScope {
-		out = strings.TrimSpace(strings.ToValidUTF8(out[:maxOutOfScope], "")) + " [truncated: read the issue]"
+	out := clipIssueText(strings.Join(keep, "\n"))
+	if withheld > 0 {
+		out = strings.TrimSpace(out + fmt.Sprintf("\n[%d entry(s) withheld: read the issue]", withheld))
 	}
 	return out
 }
@@ -236,14 +234,19 @@ func tryIt(text string) string {
 		}
 		keep = append(keep, lines...)
 	}
-	out := strings.Join(keep, "\n")
-	if len(out) > maxOutOfScope {
-		out = strings.TrimSpace(strings.ToValidUTF8(out[:maxOutOfScope], "")) + " [truncated: read the issue]"
-	}
+	out := clipIssueText(strings.Join(keep, "\n"))
 	if withheld > 0 {
 		out = strings.TrimSpace(out + fmt.Sprintf("\n[%d step(s) withheld: read the issue]", withheld))
 	}
 	return out
+}
+
+// clipIssueText caps quoted issue text without leaving a partial UTF-8 rune.
+func clipIssueText(text string) string {
+	if len(text) > maxOutOfScope {
+		return strings.TrimSpace(strings.ToValidUTF8(text[:maxOutOfScope], "")) + " [truncated: read the issue]"
+	}
+	return text
 }
 
 // maxOutOfScope caps the issue text quoted into a brief; the section is one to
