@@ -247,9 +247,7 @@ func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native hos
 	rules := harness.RulesOf(p)
 	all := pystr.Splitlines(text)
 	full := all
-	if lines > 0 && len(all) > lines { // [-0:] is the whole list in Python
-		all = all[len(all)-lines:]
-	}
+	all = tailLines(all, lines)
 	tail := strings.Join(all, "\n")
 	// What the session says about its own limit is read outside echoed
 	// orchestrator blocks (#883), and only the harness's own dialog counts,
@@ -350,12 +348,17 @@ func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native hos
 	return StateIdle, noSentinelEvidence(full, all, rules.Gutter, lines)
 }
 
+// tailLines is the last n lines; n <= 0 keeps them all ([-0:] is the whole list in Python).
+func tailLines(all []string, n int) []string {
+	if n > 0 && len(all) > n {
+		return all[len(all)-n:]
+	}
+	return all
+}
+
 // relayMarkerVisible: the pane capture holds pending relay k's opening line (or the legacy `[relay k]` line).
 func relayMarkerVisible(text string, lines, k int) bool {
-	all := pystr.Splitlines(text)
-	if lines > 0 && len(all) > lines {
-		all = all[len(all)-lines:]
-	}
+	all := tailLines(pystr.Splitlines(text), lines)
 	for _, l := range all {
 		if harness.RelaySequence(l) == strconv.Itoa(k) {
 			return true
@@ -368,10 +371,7 @@ func relayMarkerVisible(text string, lines, k int) bool {
 // identified by its marker line, not by the shape of the pane, so a second
 // relay not yet rendered is never mistaken for the first.
 func doneAfterRelay(kind, text string, lines, k int) bool {
-	all := pystr.Splitlines(text)
-	if lines > 0 && len(all) > lines {
-		all = all[len(all)-lines:]
-	}
+	all := tailLines(pystr.Splitlines(text), lines)
 	gutter := usagelimit.RulesFor(kind).Gutter
 	mark := -1
 	for i, l := range all {

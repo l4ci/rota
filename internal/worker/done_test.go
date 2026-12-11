@@ -769,6 +769,7 @@ func TestDoneWarnsForGateBodyRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name, slot, body string
 		labels           map[int][]string
+		final            bool
 		want             []string
 	}{
 		{name: "clean", slot: oneSlot, body: "Closes #7\n" + fmt.Sprintf(complete, "None")},
@@ -778,6 +779,7 @@ func TestDoneWarnsForGateBodyRefusals(t *testing.T) {
 		{name: "body leaves the issue open", slot: oneSlot, body: fmt.Sprintf(complete, "None"), want: []string{"does not close #7"}},
 		{name: "partial-slice closed by keyword", slot: oneSlot, body: "Closes #7\n" + fmt.Sprintf(complete, "None"), labels: partial,
 			want: []string{"slices still to come", "--final-slice ben"}},
+		{name: "partial-slice closed by keyword on the final slice", slot: oneSlot, body: "Closes #7\n" + fmt.Sprintf(complete, "None"), labels: partial, final: true},
 		{name: "partial-slice with Refs", slot: oneSlot, body: "Refs #7\n" + fmt.Sprintf(complete, "None"), labels: partial},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -790,7 +792,7 @@ func TestDoneWarnsForGateBodyRefusals(t *testing.T) {
 			r.forge(f.donePRForge)
 			r.deps.Env.Config = memConfig(t, `{"forge":{"provider":"github"},"issues":{"source":"forge"},"test":{"fast":["go test ./x"]}}`)
 			r.deps.Env.Forge = func(string, string, tracker.Settings) (Forge, error) { return f, nil }
-			res, err := r.done(DoneRequest{})
+			res, err := r.done(DoneRequest{FinalSlice: tc.final})
 			if err != nil || !res.Changed {
 				t.Fatalf("res %+v err %v", res, err)
 			}

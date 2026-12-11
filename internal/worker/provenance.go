@@ -6,12 +6,12 @@ import (
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -45,10 +45,7 @@ func relaySummary(text string) string {
 	for _, l := range pystr.Splitlines(text) {
 		l = strings.TrimSpace(l)
 		if l != "" && !strings.HasPrefix(l, "--- ORCHESTRATOR") && !harness.IsRelayOpen(l) && !harness.IsRelayClose(l) {
-			if utf8.RuneCountInString(l) > 200 {
-				l = string([]rune(l)[:200])
-			}
-			return l
+			return strutil.Clip(l, 200)
 		}
 	}
 	return ""

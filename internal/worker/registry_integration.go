@@ -128,6 +128,19 @@ func (r Registry) findIntegration(match func(landing.Integration) bool) (landing
 	return landing.Integration{}, false
 }
 
+// integrationDecodeError is the first record Integrations skips, as the decode
+// error UpdateIntegration would return for it: nil when every record decodes.
+func (r Registry) integrationDecodeError() error {
+	m := integrationsOf(r.doc)
+	for _, k := range m.Keys() {
+		raw, _ := m.Get(k)
+		if _, err := decodeIntegration(raw); err != nil {
+			return fmt.Errorf("integration record %s: %w", k, err)
+		}
+	}
+	return nil
+}
+
 func integrationsOf(doc *jsonx.Object) *jsonx.Object {
 	if v, _ := doc.Get("integrations"); v != nil {
 		if m, ok := v.(*jsonx.Object); ok {

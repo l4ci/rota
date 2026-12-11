@@ -19,9 +19,14 @@ import (
 // LaunchHarness is the launch adapter for kind ("" is the default), or a usage error when
 // the kind is not a worker harness.
 func LaunchHarness(kind string) (harness.Launcher, error) {
-	h, ok := harness.LookupLauncher(kind)
+	return harnessFor(kind, harness.LookupLauncher)
+}
+
+// harnessFor runs lookup for kind, or refuses a kind that is no worker harness.
+func harnessFor[H any](kind string, lookup func(string) (H, bool)) (H, error) {
+	h, ok := lookup(kind)
 	if !ok {
-		return nil, fail(exitcode.ExitUsage, "kind must be "+harness.KindList()+", got: "+kind)
+		return h, fail(exitcode.ExitUsage, "kind must be "+harness.KindList()+", got: "+kind)
 	}
 	return h, nil
 }
@@ -29,11 +34,7 @@ func LaunchHarness(kind string) (harness.Launcher, error) {
 // AccountHarness is the account adapter for kind, with the same validation
 // as LaunchHarness for callers that select accounts without launching.
 func AccountHarness(kind string) (harness.Accounts, error) {
-	h, ok := harness.LookupAccounts(kind)
-	if !ok {
-		return nil, fail(exitcode.ExitUsage, "kind must be "+harness.KindList()+", got: "+kind)
-	}
-	return h, nil
+	return harnessFor(kind, harness.LookupAccounts)
 }
 
 // asError maps a harness refusal onto the exit its class names; any other

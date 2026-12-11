@@ -349,18 +349,23 @@ func (g *gateRun) releaseClaimLabels(src tracker.ClosingSource) {
 	g.res.Notes = append(g.res.Notes, releaseClaimLabels(g.ctx, releaseInput{Slot: g.o.Slot, Labels: g.closedLabels, Keys: keys, Issues: g.issues})...)
 }
 
-// bundleKeys is the lead issue of the target followed by its bundle members,
-// as keys: nil when the target holds no issue, unparsable members skipped.
-func (g *gateRun) bundleKeys() []tracker.IssueKey {
-	lead, ok := tracker.ParseKey(g.target.Issue)
+// bundleKeys is the lead issue followed by its bundle members, as keys: nil
+// when the lead is no issue, unparsable and duplicate members skipped.
+func bundleKeys(leadID string, bundle []string) []tracker.IssueKey {
+	lead, ok := tracker.ParseKey(leadID)
 	if !ok {
 		return nil
 	}
 	keys := []tracker.IssueKey{lead}
-	for _, id := range g.target.Bundle {
+	for _, id := range bundle {
 		if k, ok := tracker.ParseKey(id); ok && !slices.Contains(keys, k) {
 			keys = append(keys, k)
 		}
 	}
 	return keys
+}
+
+// bundleKeys is the target's lead issue and bundle members as keys.
+func (g *gateRun) bundleKeys() []tracker.IssueKey {
+	return bundleKeys(g.target.Issue, g.target.Bundle)
 }

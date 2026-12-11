@@ -22,11 +22,9 @@ type trainCacheVerdict struct {
 	Verified []string `json:"verified,omitempty"`
 }
 
-// trainCacheCulprit remembers a member named as culprit: the head it had and
-// the verdict key it failed on.
+// trainCacheCulprit remembers a member named as culprit: the head it had.
 type trainCacheCulprit struct {
 	Head string `json:"head"`
-	Key  string `json:"key"`
 }
 
 type trainCacheFile struct {
@@ -99,9 +97,9 @@ func (c *trainCache) save() error {
 	return fsio.WriteJSONAtomic(c.path, c.f)
 }
 
-// blame records a member named as culprit on the verdict key it failed on.
-func (c *trainCache) blame(branch, head, key string) {
-	c.f.Culprits[branch] = trainCacheCulprit{Head: head, Key: key}
+// blame records a member named as culprit at the head it failed on.
+func (c *trainCache) blame(branch, head string) {
+	c.f.Culprits[branch] = trainCacheCulprit{Head: head}
 	c.dirty = true
 }
 
