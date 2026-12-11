@@ -20,7 +20,7 @@ var (
 // any wrapper starts, so the guard cannot tell by the wrapper's name whether
 // the expansion becomes a program. A glob made only of wildcards (`*`) names
 // nothing in particular and is not counted.
-func patternNames(word string, names []string) bool {
+func patternNames(word string, names []string, skipWild bool) bool {
 	alts, ok := expandBraces(word)
 	if !ok {
 		return true
@@ -35,7 +35,7 @@ func patternNames(word string, names []string) bool {
 			}
 			continue
 		}
-		if strings.Trim(base, "*?[]") == "" {
+		if skipWild && strings.Trim(base, "*?[]") == "" {
 			continue
 		}
 		// Bash negates a class with `!`, Go with `^`; POSIX classes
@@ -84,6 +84,9 @@ func expandBracesN(w string, limit int) ([]string, bool) {
 		}
 		if end > 0 && len(commas) == 0 {
 			if alts, ok := sequenceAlts(w[start+1 : end]); ok {
+				if alts == nil {
+					return nil, false // a letter sequence: fail closed
+				}
 				var out []string
 				for _, alt := range alts {
 					rest, ok := expandBracesN(w[:start]+alt+w[end+1:], limit)
@@ -120,9 +123,9 @@ func expandBracesN(w string, limit int) ([]string, bool) {
 	return []string{w}, true
 }
 
-// sequenceAlts expands the body of a sequence group (`a..e`, `1..9`, with an
+// sequenceAlts reads the body of a sequence group (`a..e`, `1..9`, with an
 // optional `..step`). Numbers cannot spell a program name, so a numeric
-// sequence is one stand-in word; a letter sequence yields each letter. ok is
+// sequence is one stand-in word; a letter sequence returns nil alts. ok is
 // false when the body is no sequence.
 func sequenceAlts(body string) ([]string, bool) {
 	parts := strings.Split(body, "..")
@@ -135,18 +138,18 @@ func sequenceAlts(body string) ([]string, bool) {
 	if len(parts[0]) != 1 || len(parts[1]) != 1 || (len(parts) == 3 && !isInt(parts[2])) {
 		return nil, false
 	}
-	lo, hi := parts[0][0], parts[1][0]
-	if lo > hi {
-		lo, hi = hi, lo
-	}
-	var out []string
-	for c := int(lo); c <= int(hi); c++ {
-		out = append(out, string(rune(c)))
-	}
-	return out, true
+	return nil, true // letters can spell a program name: the caller fails closed
 }
 
 func isInt(s string) bool {
 	s = strings.TrimPrefix(s, "-")
 	return s != "" && isDigits(s)
+}
+
+// readProgs are programs the guard reads and that never run their arguments:
+// a bare wildcard after one of them (`ls *`, `rm -f ??`) stays allowed.
+var readProgs = map[string]bool{
+	"ls": true, "rm": true, "cp": true, "mv": true, "mkdir": true, "rmdir": true, "touch": true,
+	"cat": true, "head": true, "tail": true, "wc": true, "sort": true, "diff": true,
+	"grep": true, "rg": true, "echo": true, "chmod": true, "go": true, "git": true,
 }

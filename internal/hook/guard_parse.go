@@ -23,6 +23,7 @@ type parsed struct {
 	lost     [][]bool
 	split    [][]bool // word held an unquoted expansion
 	pattern  [][]bool // word held an unquoted brace group or glob
+	opaque   [][]bool // word held a brace group with a quoted or escaped brace or comma
 	nested   []string
 	nestedBy []int
 }
@@ -37,7 +38,7 @@ func parseScript(s string) (parsed, error) {
 	sc := &scanner{Scanner: shlex.Scanner{S: s}}
 	var p parsed
 	var cur []string
-	var curLost, curSplit, curPattern []bool
+	var curLost, curSplit, curPattern, curOpaque []bool
 	lastEnd := -1 // index just past the last word, for `2>file` fd prefixes
 	flush := func() {
 		if len(cur) > 0 {
@@ -45,9 +46,10 @@ func parseScript(s string) (parsed, error) {
 			p.lost = append(p.lost, curLost)
 			p.split = append(p.split, curSplit)
 			p.pattern = append(p.pattern, curPattern)
+			p.opaque = append(p.opaque, curOpaque)
 			p.nestedBy = append(p.nestedBy, len(sc.Nested))
 		}
-		cur, curLost, curSplit, curPattern = nil, nil, nil, nil
+		cur, curLost, curSplit, curPattern, curOpaque = nil, nil, nil, nil, nil
 	}
 	for sc.I < len(sc.S) {
 		c := sc.S[sc.I]
@@ -91,6 +93,7 @@ func parseScript(s string) (parsed, error) {
 			curLost = curLost[:len(cur)]
 			curSplit = curSplit[:len(cur)]
 			curPattern = curPattern[:len(cur)]
+			curOpaque = curOpaque[:len(cur)]
 			if err := sc.redirect(); err != nil {
 				return p, err
 			}
@@ -101,7 +104,7 @@ func parseScript(s string) (parsed, error) {
 				return p, err
 			}
 		default:
-			dropped, split, pattern, query := sc.Dropped, sc.Split, sc.Pattern, sc.Query
+			dropped, split, pattern, query, opaque := sc.Dropped, sc.Split, sc.Pattern, sc.Query, sc.Opaque
 			w, err := sc.word()
 			if err != nil {
 				return p, err
@@ -109,6 +112,7 @@ func parseScript(s string) (parsed, error) {
 			cur = append(cur, w)
 			curLost = append(curLost, sc.Dropped > dropped)
 			curSplit = append(curSplit, sc.Split > split)
+			curOpaque = append(curOpaque, sc.Opaque > opaque)
 			curPattern = append(curPattern, patternWord(w, sc.Pattern-pattern, sc.Query-query))
 			lastEnd = sc.I
 		}

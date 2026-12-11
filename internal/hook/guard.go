@@ -83,6 +83,7 @@ type guard struct {
 	legacy  bool            // evaluate the old wrapper reading to preserve a refusal
 	split   map[string]bool // words of the command being read that held an unquoted expansion
 	pattern map[string]bool // words of the command being read that held an unquoted brace group or glob
+	quoted  map[string]bool // words whose brace group holds a quoted or escaped brace or comma
 }
 
 type guardErr string
@@ -128,8 +129,8 @@ func (g *guard) script(s string, depth int) error {
 		if g.reason != "" {
 			return nil
 		}
-		saved, savedPattern := g.split, g.pattern
-		g.split, g.pattern = map[string]bool{}, map[string]bool{}
+		saved, savedPattern, savedQuoted := g.split, g.pattern, g.quoted
+		g.split, g.pattern, g.quoted = map[string]bool{}, map[string]bool{}, map[string]bool{}
 		for j, sp := range p.split[i] {
 			if sp {
 				g.split[w[j]] = true
@@ -140,8 +141,13 @@ func (g *guard) script(s string, depth int) error {
 				g.pattern[w[j]] = true
 			}
 		}
+		for j, op := range p.opaque[i] {
+			if op {
+				g.quoted[w[j]] = true
+			}
+		}
 		err := g.command(w, p.lost[i], depth, g.wrap)
-		g.split, g.pattern = saved, savedPattern
+		g.split, g.pattern, g.quoted = saved, savedPattern, savedQuoted
 		if err != nil {
 			return err
 		}

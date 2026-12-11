@@ -199,3 +199,20 @@ func TestScannerPatternCount(t *testing.T) {
 		}
 	}
 }
+
+func TestScannerOpaqueBraces(t *testing.T) {
+	for _, c := range []struct {
+		in     string
+		opaque int
+	}{
+		{`{a,b}`, 0}, {`{a,"b c"}`, 0}, {`{a,"{"}`, 1}, {`{a,b\}}`, 1}, {`{a,'}'}`, 1}, {`{a,"x,y"}`, 1}, {`"{"a`, 0},
+	} {
+		sc := &Scanner{S: c.in}
+		if _, err := sc.Word(func(byte) bool { return false }); err != nil {
+			t.Fatalf("Word(%q): %v", c.in, err)
+		}
+		if sc.Opaque != c.opaque {
+			t.Errorf("Word(%q) Opaque = %d, want %d", c.in, sc.Opaque, c.opaque)
+		}
+	}
+}

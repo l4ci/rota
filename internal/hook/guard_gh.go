@@ -133,13 +133,22 @@ func (g *guard) patternCommand(words []string, sc scope) {
 	}
 	// Whatever program the line runs, a word the shell expands may become a
 	// forge CLI: judge it by content, not by the wrapper in front (#5351).
+	// A bare wildcard is allowed only after a program the guard reads (ls, rm,
+	// cp, mkdir, go, git ...) or a wrapper it unwraps, which is judged on its own.
+	prog := filepath.Base(words[i])
+	_, wrapper := wrapperGrammars[prog]
+	skipWild := readProgs[prog] || wrapper || shells[prog]
 	for _, w := range words {
-		if g.pattern[w] && patternNames(w, forgeNames) {
-			g.deny("guard cannot read unquoted %q: a brace group or glob can name gh, glab or rota; quote it", w)
+		if g.quoted[w] {
+			g.deny("guard cannot read unquoted %q: its brace group holds a quoted or escaped brace or comma; quote the whole word or write it plainly", w)
+			return
+		}
+		if g.pattern[w] && patternNames(w, forgeNames, skipWild) {
+			g.deny("guard cannot read unquoted %q: a brace group, letter sequence or glob can name gh, glab or rota; quote it (a bare wildcard is allowed only after a program the guard reads, such as ls, rm, cp, mkdir, go or git)", w)
 			return
 		}
 	}
-	if filepath.Base(words[i]) != "rota" {
+	if prog != "rota" {
 		return
 	}
 	// Flag values shift the verb positions, so look at every word before `--`
@@ -148,7 +157,7 @@ func (g *guard) patternCommand(words []string, sc scope) {
 		if w == "--" {
 			break
 		}
-		if g.pattern[w] && patternNames(w, trackerNames) {
+		if g.pattern[w] && patternNames(w, trackerNames, false) {
 			g.deny("guard cannot read unquoted rota word %q: a brace group or glob can build a tracker call; write the verb plainly", w)
 			return
 		}
