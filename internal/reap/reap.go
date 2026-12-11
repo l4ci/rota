@@ -39,6 +39,7 @@ import (
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/initproj"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/skills"
@@ -477,15 +478,33 @@ func (s *state) heldWorktree(ctx context.Context, c *checkout) string {
 		}
 		return s.heldUnmerged(ctx, s.root, c.head)
 	}
-	if st, code, err := s.git(ctx, c.path, "status", "--porcelain"); err != nil || code != 0 {
+	st, code, err := s.git(ctx, c.path, "status", "--porcelain", "--ignored", "--untracked-files=all", "-z")
+	if err != nil || code != 0 {
 		return "git status failed"
-	} else if strings.TrimSpace(st) != "" {
-		return "uncommitted changes"
+	}
+	var ignored []string
+	for _, entry := range strings.Split(st, "\x00") {
+		if entry == "" {
+			continue
+		}
+		if !strings.HasPrefix(entry, "!! ") {
+			return "uncommitted changes"
+		}
+		if file := entry[3:]; !initproj.IgnoredRuntimePath(file) {
+			ignored = append(ignored, file)
+		}
 	}
 	if hit, err := worker.NodeModulesPointer(s.root, c.path); err != nil {
 		return "could not verify node_modules pointers: " + err.Error()
 	} else if hit != "" {
 		return worker.NodeModulesRefusal(c.path, hit)
+	}
+	if len(ignored) > 0 {
+		reason := "ignored files (" + strconv.Quote(ignored[0])
+		if len(ignored) > 1 {
+			reason += fmt.Sprintf(", +%d more", len(ignored)-1)
+		}
+		return reason + ")"
 	}
 	return s.heldUnmerged(ctx, c.path, "HEAD")
 }
