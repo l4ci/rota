@@ -325,9 +325,9 @@ func checkSubName(name string) (string, error) {
 	return slug, nil
 }
 
-// createSubtopic checks sub's name (dir is the parent's directory) and that its file is free, and renders the
-// sub-index line and heading for it under parent. Add and split both call it;
-// each writes the results into its own plan.
+// createSubtopic checks sub's name and that its file in dir (the parent's
+// directory) is free, and renders the sub-index line and heading for it under
+// parent. Add and split both call it; each writes the results into its own plan.
 func (c Clone) createSubtopic(dir string, parent Topic, sub, hook string) (newSub, error) {
 	slug, err := checkSubName(sub)
 	if err != nil {

@@ -17,7 +17,6 @@ func TestKnowledgeExternalEditFlags(t *testing.T) {
 		{"amend", "--topic", "Go", "--fragment", "Table", "--date", "2026-10-26"},
 		{"amend", "--topic", "Go", "--fragment", "Table", "--seen", "go@1.23"},
 		{"amend", "--external", "--topic", "Go", "--fragment", "Table"},
-		{"amend", "--external", "--topic", "Go", "--fragment", "Table", "--date", "2026-13-40"},
 		{"amend", "--external", "--topic", "Go", "--fragment", "Table", "--seen", "Go@1"},
 		{"amend", "--external", "--topic", "Go", "--fragment", "Table", "--seen", "go@1", "--mode", "append"},
 		{"rename-topic", "--external", "--from", "Go", "--to", "Rust"},
@@ -25,6 +24,10 @@ func TestKnowledgeExternalEditFlags(t *testing.T) {
 		if o := ext("", args...); o.rc != ExitUsage {
 			t.Errorf("%v: rc=%d %q", args, o.rc, o.stderr)
 		}
+	}
+	// A date that is not a real one is the same refusal as on add (exit 4).
+	if o := ext("", "amend", "--external", "--topic", "Go", "--fragment", "Table", "--date", "2026-13-40"); o.rc != ExitRefused {
+		t.Errorf("amend bad date: rc=%d %q", o.rc, o.stderr)
 	}
 	if gittest.Run(t, clone, "rev-list", "--count", "HEAD") != "1" {
 		t.Fatal("a refused call committed")
