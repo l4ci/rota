@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -97,6 +98,40 @@ func layoutFixture(t *testing.T) string {
 	return root
 }
 
+// buildCodexTree runs scripts/codex-plugin.sh from root into a fresh temp dir
+// and returns that dir with the script's output and error.
+func buildCodexTree(t *testing.T, root string, env []string) (string, []byte, error) {
+	t.Helper()
+	dst := t.TempDir()
+	cmd := exec.Command("bash", filepath.Join(root, "scripts/codex-plugin.sh"), dst)
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	return dst, out, err
+}
+
+// codexFiles lists the files under base as sorted slash paths. Codex drops
+// symlinks when it caches a plugin (#676), so each one fails the test.
+func codexFiles(t *testing.T, base string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(base, p)
+		if d.Type()&fs.ModeSymlink != 0 {
+			t.Errorf("%s is a symlink in the Codex tree: Codex drops it when it caches the plugin", rel)
+		}
+		files = append(files, filepath.ToSlash(rel))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(files)
+	return files
+}
+
 // layoutVerdicts runs every packaging path over a source tree and returns what
 // each shipped (sorted "<skill>/<path>" lists) or the error text of a rejection.
 type layoutVerdicts struct {
@@ -124,26 +159,12 @@ func runLayout(t *testing.T, root string) layoutVerdicts {
 		v.validator = string(out)
 	}
 
-	dst := t.TempDir()
-	cmd = exec.Command("bash", filepath.Join(root, "scripts/codex-plugin.sh"), dst)
-	cmd.Env = env
-	out, err = cmd.CombinedOutput()
+	dst, out, err := buildCodexTree(t, root, env)
 	if err != nil {
 		v.codexErr = string(out)
 		return v
 	}
-	base := filepath.Join(dst, "plugins/rota/skills")
-	filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if d.Type()&fs.ModeSymlink != 0 {
-				t.Errorf("%s is a symlink in the Codex tree", p)
-			}
-			rel, _ := filepath.Rel(base, p)
-			v.codex = append(v.codex, filepath.ToSlash(rel))
-		}
-		return nil
-	})
-	sort.Strings(v.codex)
+	v.codex = codexFiles(t, filepath.Join(dst, "plugins/rota/skills"))
 	return v
 }
 
@@ -207,10 +228,8 @@ func TestSkillLayoutSymlinkedSkillRejected(t *testing.T) {
 // rota:tree-scan
 func TestSkillLayoutRealTree(t *testing.T) {
 	skillsFS := os.DirFS("skills")
-	dst := t.TempDir()
-	cmd := exec.Command("bash", "scripts/codex-plugin.sh", dst)
-	cmd.Env = rotaEnv(t)
-	if b, err := cmd.CombinedOutput(); err != nil {
+	dst, b, err := buildCodexTree(t, ".", rotaEnv(t))
+	if err != nil {
 		t.Fatalf("codex-plugin.sh rejected the real tree: %v\n%s", err, b)
 	}
 	n := 0
@@ -254,6 +273,43 @@ func TestCodexTreeMatchesLoadClosure(t *testing.T) {
 	real := runLayout(t, ".")
 	if got, want := strings.Join(real.codex, " "), strings.Join(real.binary, " "); got != want {
 		t.Errorf("real tree: Codex and Load differ: %v", symDiff(real.codex, real.binary))
+	}
+}
+
+// scripts/codex-plugin.sh builds the Codex tree at release time (release.yml
+// publishes it to the codex branch); this builds it into a temp dir and checks
+// what Codex would install: no symlinks, every skill references/ link resolves.
+// rota:tree-scan
+func TestCodexPluginTree(t *testing.T) {
+	out, b, err := buildCodexTree(t, ".", rotaEnv(t))
+	if err != nil {
+		t.Fatalf("codex-plugin.sh: %v\n%s", err, b)
+	}
+	root := filepath.Join(out, "plugins", "rota")
+	got := map[string]bool{}
+	for _, rel := range codexFiles(t, root) {
+		got[rel] = true
+	}
+	if !got[".codex-plugin/plugin.json"] {
+		t.Error("manifest missing from the built tree")
+	}
+	// Every references/ link a skill file makes resolves in the built copy.
+	for rel := range got {
+		if !strings.HasSuffix(rel, ".md") || strings.Contains(rel, "/references/") {
+			continue
+		}
+		b, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		for _, ref := range skills.Links(b) {
+			if !strings.HasPrefix(ref, "references/") {
+				continue
+			}
+			if !got[path.Join(path.Dir(rel), ref)] {
+				t.Errorf("%s links %s, absent from the Codex tree", rel, ref)
+			}
+		}
+	}
+	if got["skills/rota-install/SKILL.md"] {
+		t.Error("rota-install is Claude-only (CLAUDE_PLUGIN_ROOT); keep it out of the Codex tree")
 	}
 }
 
