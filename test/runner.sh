@@ -8,6 +8,9 @@
 # Usage: bash test/runner.sh   (the full gate: bash test/gate.sh)
 set -euo pipefail
 
+# Keep standalone smoke runs as clean as the gate and fast tier.
+export PYTHONDONTWRITEBYTECODE=1
+
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 TESTDIR="$REPO/test"
 

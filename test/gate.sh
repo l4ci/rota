@@ -27,6 +27,9 @@
 # and `rota proof record` queue on, so a worker proof does not run beside it.
 set -uo pipefail
 
+# Imported Python helpers must not leave ignored files that hold worktree reap.
+export PYTHONDONTWRITEBYTECODE=1
+
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 . "$REPO/test/lib/project-tmp.sh"
 PROJECT_TMP="$(project_tmp "$REPO")" || PROJECT_TMP="${TMPDIR:-/tmp}"

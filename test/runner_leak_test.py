@@ -221,6 +221,15 @@ printf 'out=%s gotmp=%s\\n' "$out" "${{GOTMPDIR:-}}" >> {str(log)!r}
         self.finish(self.start(), expected=0)
         self.assertFalse((self.root / "diagnostics").exists())
 
+    def test_runner_leaves_no_python_bytecode(self):
+        (self.repo / "test/bytecode_probe.py").write_text("loaded = True\n")
+        section = self.repo / "test/sections/01_wait.sh"
+        section.write_text('python3 -c \'import sys; sys.path.insert(0, sys.argv[1]); '
+                           'import bytecode_probe\' "$TESTDIR"\n' + section.read_text())
+        self.finish(self.start(env_extra={"PYTHONDONTWRITEBYTECODE": None,
+                                          "PYTHONPYCACHEPREFIX": None}), expected=0)
+        self.assertEqual(list(self.repo.rglob("*.pyc")), [])
+
 
 if __name__ == "__main__":
     unittest.main()
