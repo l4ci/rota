@@ -252,7 +252,7 @@ func TestSkillsCodexUnavailable(t *testing.T) {
 					t.Fatal(err)
 				}
 				got, _ := skData(env)["unavailable"].([]any)
-				if len(got) != 1 || got[0] != "codex" {
+				if len(got) != 1 || got[0] != skills.Codex {
 					t.Errorf("%v: unavailable = %v", args, got)
 				}
 			} else if !strings.Contains(out, "codex: unavailable (HOME unset, so no Codex user root)") {
