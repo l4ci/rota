@@ -90,7 +90,7 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 		case isBreak(c):
 			return b.String(), nil
 		default:
-			if c == '$' && isExpansionStart(sc.Peek(1)) {
+			if c == '$' && isExpansionStart(sc.Peek(1)) || c == '{' && sc.braceExpansion() {
 				sc.Split++
 			}
 			b.WriteByte(c)
@@ -98,6 +98,14 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 		}
 	}
 	return b.String(), nil
+}
+
+// braceExpansion reports whether the unquoted `{` at the cursor opens a brace
+// expansion (`{a,b}` or `{1..3}`), which the shell turns into several words.
+func (sc *Scanner) braceExpansion() bool {
+	rest := sc.S[sc.I+1:]
+	end := strings.IndexAny(rest, "} \t\n")
+	return end > 0 && rest[end] == '}' && (strings.Contains(rest[:end], ",") || strings.Contains(rest[:end], ".."))
 }
 
 // isExpansionStart reports whether b can follow a `$` to start a parameter.

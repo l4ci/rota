@@ -235,9 +235,9 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	}
 	// An unquoted expansion is word-split: $N may become `12/merge -XPUT`.
 	if !uncertain && !g.legacy {
-		for i, a := range args {
-			if c.hidden(i) && g.split[a] {
-				g.deny("guard cannot read unquoted %q in a %s api call: word splitting can add a merge path or option; quote it", a, cli.name)
+		for _, a := range args {
+			if g.split[a] {
+				g.deny("guard cannot read unquoted %q in a %s api call: word splitting or brace expansion can add a merge path or option; quote it", a, cli.name)
 				return true
 			}
 		}
