@@ -109,21 +109,21 @@ func decisionInsert(content, topic, entry string) (string, error) {
 func (s Store) changeDecisions(change func(string) (string, error)) (bool, error) {
 	changed := false
 	err := fsio.Locked(s.decisionsPath(), fsio.LockTimeout, func() error {
-		raw, err := os.ReadFile(s.decisionsPath())
-		if os.IsNotExist(err) {
+		raw, err := fsio.ReadUserText(s.decisionsPath())
+		if errors.Is(err, os.ErrNotExist) {
 			err = nil
 		}
 		if err != nil {
-			return fsio.Unreadable(err)
+			return err
 		}
-		next, err := change(string(raw))
+		next, err := change(raw)
 		if err != nil {
-			return decisionRepairError(string(raw), err)
+			return decisionRepairError(raw, err)
 		}
 		if report := CheckDecisions(next); len(report.Errors) > 0 {
-			return decisionRepairError(string(raw), decisionInvalid("resulting DECISIONS.md: %s", strings.Join(report.Errors, "; ")))
+			return decisionRepairError(raw, decisionInvalid("resulting DECISIONS.md: %s", strings.Join(report.Errors, "; ")))
 		}
-		changed = next != string(raw)
+		changed = next != raw
 		if changed {
 			if err = writeText(s.decisionsPath(), next, fsio.WriteFileAtomic); err != nil {
 				return err
