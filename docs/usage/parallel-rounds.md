@@ -747,7 +747,9 @@ refused when the remaining words would be guarded arguments to `push`, `reset`,
 `xargs` can supply arguments the guard cannot read, from stdin or an argument file.
 It refuses git calls with a missing, expanded or guarded subcommand, even when the
 visible arguments alone are safe. Replacement text from `-I` also counts as hidden
-input. A program name built from hidden input or an expansion under `xargs` is
+input, even when it looks like a git option. For example,
+`xargs -I - git - origin +topic:topic` is refused.
+A program name built from hidden input or an expansion under `xargs` is
 refused, as are xargs options the guard cannot read. Literal read-only calls such as
 `xargs git status --short` and `xargs -I{} git diff -- {}` pass.
 The same walk carries hidden words into `gh`, `glab` and `rota tracker call`.
@@ -775,8 +777,9 @@ plain command:
   so every call in its command takes hidden input, as under `xargs`. It also refuses an
   input that names git (`parallel ::: 'git push …'`), commands read from stdin, and
   options it cannot read, such as `--rpl`. `parallel git log -1 -- {} ::: a.go` passes.
-  The optional replacement word after `-i` or `--replace` may be a lone `-`;
-  `parallel -i - git - origin +topic:topic ::: push` is refused.
+  Replacement text that looks like a git option is hidden input too:
+  `parallel -i- git - origin +topic:topic ::: push` is refused, as are the
+  separate-word `-i -` and `--replace -` forms.
 - `find -exec`, `-execdir`, `-ok` and `-okdir` put the found path where `{}` stands, so a
   command with `{}` takes hidden input. `-execdir` and `-okdir` run in a directory the
   guard does not know. `find . -name '*.go' -exec gofmt -l {} +` passes.
