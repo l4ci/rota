@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,34 @@ func TestQueryLeavesSplitStampUndated(t *testing.T) {
 		if err != nil || out != head+body {
 			t.Errorf("Query = %q, err=%v; want %q", out, err, head+body)
 		}
+	}
+}
+
+// Path recall is the reference for which tiers a reader sees: a deprecated
+// bullet is hidden, dated or not, so Query and PathEntries agree (#5242).
+func TestQueryHidesUndatedDeprecatedBulletLikePathEntries(t *testing.T) {
+	s := lockedStore(t)
+	p, err := s.KnowledgePath(Umbrella)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const bullet = `- **Old** — x <!-- paths: ["**"] -->` + "\n"
+	if err := os.WriteFile(p, []byte("## Arch\n"+bullet), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TierSet(Umbrella, "Arch", "Old", Deprecated); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := s.Query(Umbrella, []string{"Arch"}, QueryOpts{})
+	if err != nil || out != head {
+		t.Fatalf("Query = %q, err=%v; want %q", out, err, head)
+	}
+	entries, err := s.PathEntries(filepath.Join(s.Root, "a.go"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("PathEntries = %+v, err=%v; want none", entries, err)
+	}
+	out, _, err = s.Query(Umbrella, []string{"Arch"}, QueryOpts{IncludeDeprecated: true})
+	if err != nil || out != head+bullet {
+		t.Fatalf("Query --include-deprecated = %q, err=%v; want %q", out, err, head+bullet)
 	}
 }
