@@ -219,22 +219,94 @@ func TestSkillsNoHome(t *testing.T) {
 	}
 }
 
-// With HOME unset and only CLAUDE_CONFIG_DIR known, status reports the Claude
-// root and marks Codex unavailable instead of failing whole.
-func TestSkillsStatusCodexUnavailable(t *testing.T) {
-	work := t.TempDir()
+// With HOME unset and only CLAUDE_CONFIG_DIR known, every verb reports
+// Codex unavailable while still operating on the Claude root.
+func TestSkillsCodexUnavailable(t *testing.T) {
+	work, cfg := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", "")
-	cfg := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
 	old, _ := os.Getwd()
-	os.Chdir(work)
-	defer os.Chdir(old)
-	code, out, errOut := runMain("skills", "status")
-	if code != 0 {
-		t.Fatalf("status %d %s", code, errOut)
+	if err := os.Chdir(work); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(out, filepath.Join(cfg, "skills")) || !strings.Contains(out, "codex: unavailable") {
-		t.Errorf("status output: %s", out)
+	defer os.Chdir(old)
+	for _, jsonMode := range []bool{false, true} {
+		for _, step := range []struct {
+			verb string
+			exit int
+		}{
+			{"install", 0}, {"status", 0}, {"update", 0}, {"uninstall", 0}, {"update", ExitFailed},
+		} {
+			args := []string{"skills", step.verb}
+			if jsonMode {
+				args = append(args, "--json")
+			}
+			code, out, errOut := runMain(args...)
+			// The update after uninstall reports unavailable agents on exit 1 too.
+			if code != step.exit {
+				t.Fatalf("%v: %d %s", args, code, errOut)
+			}
+			if jsonMode {
+				var env map[string]any
+				if err := json.Unmarshal([]byte(out), &env); err != nil {
+					t.Fatal(err)
+				}
+				got, _ := skData(env)["unavailable"].([]any)
+				if len(got) != 1 || got[0] != skills.Codex {
+					t.Errorf("%v: unavailable = %v", args, got)
+				}
+			} else if !strings.Contains(out, "codex: unavailable (HOME unset, so no Codex user root)") {
+				t.Errorf("%v: missing unavailable report: %s", args, out)
+			}
+		}
+	}
+	code, env, errOut := skillsRunCfg(t, "", cfg, work, "skills", "install", "--agent", "claude")
+	if code != 0 {
+		t.Fatalf("claude: %d %s", code, errOut)
+	}
+	if _, ok := skData(env)["unavailable"]; ok {
+		t.Error("Claude-only install reports an unavailable agent")
+	}
+}
+
+// A refused manifest must not prevent the other agent's root from updating.
+func TestSkillsUpdateContinuesPastCorruptRoot(t *testing.T) {
+	for _, badAgent := range []string{"claude", "codex"} {
+		t.Run(badAgent, func(t *testing.T) {
+			home, work := t.TempDir(), t.TempDir()
+			if code, _, errOut := skillsRun(t, home, work, "skills", "install"); code != 0 {
+				t.Fatalf("install: %d %s", code, errOut)
+			}
+			dirs := map[string]string{"claude": ".claude", "codex": ".agents"}
+			bad := filepath.Join(home, dirs[badAgent], "skills")
+			manifest := filepath.Join(bad, skills.ManifestName)
+			if err := os.WriteFile(manifest, []byte("{"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			code, env, errOut := skillsRun(t, home, work, "skills", "update", "--full")
+			if code != ExitUnavailable {
+				t.Errorf("update: %d %v %s", code, env, errOut)
+			}
+			if !strings.Contains(errOut, bad) || !strings.Contains(errOut, "rota skills install") {
+				t.Errorf("missing refused root or repair hint: %s", errOut)
+			}
+			data := skData(env)
+			roots, _ := data["roots"].([]any)
+			if data["changed"] != true || len(roots) != 1 {
+				t.Fatalf("missing successful update: %v", env)
+			}
+			good := roots[0].(map[string]any)
+			if good["agent"] == badAgent || good["mode"] != "full" {
+				t.Errorf("updated root: %v", good)
+			}
+			m, found, err := skills.ReadManifest(good["root"].(string))
+			if err != nil || !found || m.Mode != skills.ModeFull {
+				t.Errorf("healthy root not updated: %+v %v %v", m, found, err)
+			}
+			if b, err := os.ReadFile(manifest); err != nil || string(b) != "{" {
+				t.Errorf("corrupt manifest changed: %q %v", b, err)
+			}
+		})
 	}
 }
 

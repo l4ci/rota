@@ -187,30 +187,6 @@ func TestAppend(t *testing.T) {
 	}
 }
 
-func TestHeadingRe(t *testing.T) {
-	for _, c := range []struct {
-		line string
-		want bool
-	}{
-		{"## Goal", true},
-		{"## goal", true},
-		{"### GOAL", true},
-		{"# Goal", true},
-		{"###### goal  ", true},
-		{"####### goal", false},
-		{"## Goals", false},
-		{"##Goal", false},
-		{"text ## goal", false},
-	} {
-		if got := HeadingRe("Goal").MatchString(c.line); got != c.want {
-			t.Errorf("HeadingRe(Goal) on %q = %v, want %v", c.line, got, c.want)
-		}
-	}
-	if !HeadingRe("a.b").MatchString("## a.b") || HeadingRe("a.b").MatchString("## axb") {
-		t.Error("HeadingRe must quote the name")
-	}
-}
-
 // A managed-block write on the user's instructions file follows a symlink and
 // keeps the mode (#4438).
 // rota:tree-scan
@@ -323,5 +299,27 @@ func TestUpsertBlockLocksUnderTheProjectRoot(t *testing.T) {
 	want := []string{fsio.LockPath(rotatree.Rel(rotatree.InstructionsLock)), "sub/AGENTS.md"}
 	if !slices.Equal(got, want) {
 		t.Errorf("files = %q, want %q", got, want)
+	}
+}
+
+func TestFencedHeadingsAreNotTopics(t *testing.T) {
+	content := "## Arch\n- a\n```md\n## Example\ntext\n```\n~~~~\n## Tilde\n~~~\n## still fenced\n~~~~\n## After\nz\n"
+	var names []string
+	for _, tp := range Topics(content) {
+		names = append(names, tp.Name)
+	}
+	if got := strings.Join(names, "|"); got != "Arch|After" {
+		t.Errorf("Topics = %q, want Arch|After", got)
+	}
+	spans := TopicSpans(content)
+	if len(spans) != 2 || spans[0].Name != "Arch" || spans[1].Name != "After" {
+		t.Errorf("TopicSpans = %+v", spans)
+	}
+	if _, _, ok := Find(content, "Example"); ok {
+		t.Error("Find located a fenced heading")
+	}
+	s, e, ok := Find(content, "Arch")
+	if !ok || strings.Contains(content[s:e], "## After") || !strings.Contains(content[s:e], "## Example") {
+		t.Errorf("Find(Arch) body = %q (ok=%v), want it to span the fence and stop at After", content[s:e], ok)
 	}
 }

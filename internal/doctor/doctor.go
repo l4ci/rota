@@ -75,7 +75,7 @@ type Input struct {
 	Getenv func(string) string
 	Dial   func(context.Context, string) (net.Conn, error)
 
-	// Labels is the bounded remote label scan; nil outside an issue backend.
+	// Labels is the remote label scan (one open-issue list); nil outside an issue backend.
 	Labels *LabelState
 	// StaleClaims are remote claims past their activity threshold; empty adds no rows.
 	StaleClaims []StaleClaim
@@ -159,10 +159,11 @@ type Input struct {
 	// doctor.minFreeDiskPercent threshold; 0 turns the check off.
 	// ScanLeftovers names what rota left behind that would give space back
 	// (stale scratch worktrees, leaked temp dirs); it walks the disk, so it
-	// runs only once Disk is low. Nil adds no leftovers.
+	// runs only once Disk is low. Nil adds no leftovers. Its second result is
+	// preflight warnings (cleanup unavailable): they are not leftovers.
 	Disk               *Disk
 	MinFreeDiskPercent int
-	ScanLeftovers      func() []string
+	ScanLeftovers      func() (leftovers, warnings []string)
 	// CacheDisk is the volume holding the Go build cache when it is not the
 	// one Disk reads (the gate's builds grow it); nil adds no line.
 	CacheDisk *Disk

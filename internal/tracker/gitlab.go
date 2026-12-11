@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -664,11 +663,7 @@ func (g *GitLab) CommitChecks(ctx context.Context, sha string) ([]CheckRun, erro
 			newest[p.Ref] = i
 		}
 	}
-	refs := make([]string, 0, len(newest))
-	for ref := range newest {
-		refs = append(refs, ref)
-	}
-	sort.Strings(refs)
+	refs := strutil.SortedKeys(newest)
 	checks := []CheckRun{}
 	for _, ref := range refs {
 		p := d[newest[ref]]

@@ -554,6 +554,43 @@ func TestReturnParksCommentsReleasesAndFreesTheSlot(t *testing.T) {
 	}
 }
 
+// A transferred PR must keep its provenance after the sender takes new work.
+func TestTransferKeepsRelayProvenanceAfterSenderReuse(t *testing.T) {
+	for _, to := range []string{HumanTarget, "dana"} {
+		t.Run(to, func(t *testing.T) {
+			f := newMoveFx(t)
+			if _, err := worker.UpdateSlot(f.root, "ben", func(s *worker.Slot) {
+				s.SetPR("https://github.com/o/r/pull/77")
+				relay := jsonx.NewObject()
+				relay.Set("round", 3)
+				relay.Set("summary", "go ahead")
+				s.AppendRelay(relay)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.transfer("12", to, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(worker.LoadRegistryTolerant(f.root).LoggedRelays("77")); got != 1 {
+				t.Fatalf("transferred PR needs archived provenance immediately: got %d relays, want 1", got)
+			}
+			if _, err := f.assign("13", "ben"); err != nil {
+				t.Fatal(err)
+			}
+			reg, err := worker.LoadRegistry(f.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(reg.LoggedRelays("77")); got != 1 {
+				t.Fatalf("transferred PR lost its archived provenance after sender reuse: got %d relays, want 1", got)
+			}
+			if msg := worker.CheckApprovals("## Approvals\n- orchestrator relay round 3\n", reg.LoggedRelays("77")); msg != "" {
+				t.Errorf("sent relay must stay citable: %s", msg)
+			}
+		})
+	}
+}
+
 // A returned slot's PR keeps its relay log for the gate, but holds nothing:
 // the issue stays a candidate and assigns again (#1853).
 func TestReturnKeepsTheRelayLogWithoutHoldingTheIssue(t *testing.T) {

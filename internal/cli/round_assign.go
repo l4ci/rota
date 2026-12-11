@@ -111,7 +111,6 @@ func roundAssign(fs *flag.FlagSet) RunFunc {
 			f := jsonx.NewObject()
 			f.Set("changed", res.Changed)
 			if bd, ok := exitcode.DataOf[worker.BlockData](err); ok && bd.BlockedBy == blockedby.Dispatch {
-				f.Set("blockedBy", bd.BlockedBy)
 				f.Set("slot", res.Agent)
 				var xe *Error
 				if errors.As(ferr, &xe) {

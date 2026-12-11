@@ -36,7 +36,7 @@ type File struct {
 func (f *File) Name() string { return "file" }
 
 // Capabilities: BACKLOG.md bullets, no tracker.
-func (f *File) Capabilities() Capabilities { return capabilitiesFor(kindFile) }
+func (f *File) Capabilities() Capabilities { return Capabilities{} }
 
 // Rows reads every open bullet, indented ones too, as the helpers do.
 func (f *File) Rows() ([]Row, error) {
@@ -181,15 +181,11 @@ func (f *File) Markdown(int) (string, error) {
 // .rota/<kind>/<ID>.md. ok is false when the ID has no type or the file is
 // missing; any other read failure is returned as the error.
 func (f *File) Detail(ref string) (string, bool, error) {
-	if ref == "" {
+	path := DetailPath(f.Root, ref)
+	if path == "" {
 		return "", false, nil
 	}
-	r, _ := utf8.DecodeRuneInString(ref)
-	t, ok := TypeByLetter(strings.ToUpper(string(r)))
-	if !ok || t.Kind == "" {
-		return "", false, nil
-	}
-	text, err := fsio.ReadText(f.rota(t.Kind, ref+".md"))
+	text, err := fsio.ReadText(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", false, nil
 	}

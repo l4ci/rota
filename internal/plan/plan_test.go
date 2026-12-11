@@ -183,12 +183,12 @@ func TestListShowPutRm(t *testing.T) {
 	Add(root, Files(root), AddOpts{Milestone: "M01", Slice: true, Title: "One"}, testDay)
 	Add(root, Files(root), AddOpts{Key: "M02-B07", Title: "Two", Repos: "web,api"}, testDay)
 	os.WriteFile(rotatree.Doc(root, rotatree.PlansDir, "M01-S99"), []byte("# no frontmatter\n"), 0o644)
-	all, _ := List(Files(root), "")
+	all, _ := Files(root).List("")
 	if len(all) != 2 || all[0].Key != "M01-S01" || all[0].UnitKind != "slice" || !reflect.DeepEqual(all[0].Repos, []string{}) ||
 		all[1].Key != "M02-B07" || all[1].UnitKind != "item" || !reflect.DeepEqual(all[1].Repos, []string{"web", "api"}) {
 		t.Fatalf("list = %+v", all)
 	}
-	if one, _ := List(Files(root), "M02"); len(one) != 1 || one[0].Key != "M02-B07" {
+	if one, _ := Files(root).List("M02"); len(one) != 1 || one[0].Key != "M02-B07" {
 		t.Fatalf("filtered = %+v", one)
 	}
 	for _, k := range []string{"M1-B07", "M01-b07", "M01-X1", "B07"} {
@@ -262,6 +262,16 @@ func TestValidateDocsCustomSegmentAndCRLF(t *testing.T) {
 	os.WriteFile(rotatree.Doc(root, rotatree.PlansDir, "M01-B01"), []byte("---\r\nkey: M01-B01\r\n---\r\n## Tasks\r\n- Files: handbook/a.md, docs/b.md\r\n"), 0o644)
 	ms, _, err := ValidateDocs(root, "M01-B01")
 	if err != nil || len(ms) != 1 || ms[0].Path != "handbook/a.md" {
+		t.Fatalf("got %+v %v", ms, err)
+	}
+}
+
+func TestValidateDocsStarMarkers(t *testing.T) {
+	root := project(t)
+	os.MkdirAll(filepath.Join(root, ".rota/plans"), 0o777)
+	os.WriteFile(rotatree.Doc(root, rotatree.PlansDir, "M01-B01"), []byte("---\nkey: M01-B01\n---\n## Tasks\n* **T1** x\n  * Files: docs/a.md\n  * Files:\n    * docs/b.md\n"), 0o644)
+	ms, _, err := ValidateDocs(root, "M01-B01")
+	if err != nil || len(ms) != 2 {
 		t.Fatalf("got %+v %v", ms, err)
 	}
 }

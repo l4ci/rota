@@ -10,11 +10,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // spawnSpace is the herdr space a new worker joins. A caller in a desktop app
@@ -52,11 +53,7 @@ func (h *coreHost) spawnSpace(ctx context.Context, c *coreConn, parent coreTermi
 			found[s] = true
 		}
 	}
-	var spaces []string
-	for s := range found {
-		spaces = append(spaces, s)
-	}
-	sort.Strings(spaces)
+	spaces := strutil.SortedKeys(found)
 	switch len(spaces) {
 	case 1:
 		return spaces[0], nil
@@ -74,8 +71,8 @@ func inTree(root, p string) bool {
 	if real, e := filepath.EvalSymlinks(p); e == nil {
 		p = real
 	}
-	rel, e := filepath.Rel(root, filepath.Clean(p))
-	return e == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+	_, ok := fsio.RelUnderRoot(root, filepath.Clean(p))
+	return ok
 }
 
 type coreSpawnIntent struct {

@@ -4,10 +4,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/worker"
@@ -126,8 +126,8 @@ func inSlot(c *Ctx, root, slot string) bool {
 	if r, err := filepath.EvalSymlinks(cwd); err == nil {
 		cwd = r
 	}
-	rel, err := filepath.Rel(wt, cwd)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
+	_, ok := fsio.RelUnderRoot(wt, cwd)
+	return ok
 }
 
 // returnRoot is the project root the slot is registered in. A worker runs this

@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
-	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/frontmatter"
 	"github.com/l4ci/rota/internal/fsio"
@@ -23,13 +23,10 @@ type Mismatch struct {
 }
 
 var (
-	filesBullet  = regexp.MustCompile(`(?i)^(\s*)-\s+\*{0,2}Files\*{0,2}:\s*(.*)$`)
-	subBullet    = regexp.MustCompile(`^(\s*)-\s+(.+)$`)
-	placeholder  = regexp.MustCompile(`^_\(.*\)_$`)
-	pathSplit    = regexp.MustCompile(`[\s—(]`)
-	tokSplit     = regexp.MustCompile(`[,;]`)
-	tasksHeading = regexp.MustCompile(`(?m)^## +Tasks\s*$`)
-	nextHeading  = regexp.MustCompile(`(?m)^## +`)
+	filesBullet = regexp.MustCompile(`(?i)^(\s*)[-*]\s+\*{0,2}Files\*{0,2}:\s*(.*)$`)
+	placeholder = regexp.MustCompile(`^_\(.*\)_$`)
+	pathSplit   = regexp.MustCompile(`[\s—(]`)
+	tokSplit    = regexp.MustCompile(`[,;]`)
 )
 
 // ValidateDocs checks the doc-by-path deliverables in a plan's Files: bullets
@@ -68,9 +65,9 @@ func ValidateDocs(root, key string) (mismatches []Mismatch, text string, err err
 	if csv := strings.TrimSpace(frontmatter.Str(fm, "repo")); csv != "" {
 		targetRepos = pystr.SplitCSV(csv)
 	}
-	allRepos := artifact.Repos(root)
+	allRepos := repos.Paths(root)
 
-	candidates := fileTokens(strings.Split(strings.ReplaceAll(tasksSection(body), "\r", ""), "\n"))
+	candidates := fileTokens(tasksLines(body))
 
 	var docPaths []string
 	for _, c := range candidates {
@@ -148,37 +145,15 @@ func fileTokens(lines []string) []string {
 				}
 			}
 		}
-		j := i + 1
-		for j < len(lines) {
-			nxt := lines[j]
-			if strings.TrimSpace(nxt) == "" {
-				j++
-				continue
-			}
-			bm := subBullet.FindStringSubmatch(nxt)
-			if bm == nil || len(bm[1]) <= baseIndent {
-				break
-			}
-			if tok := cleanTok(bm[2]); tok != "" && !placeholder.MatchString(tok) {
+		subs, j := subBullets(lines, i, baseIndent)
+		for _, sub := range subs {
+			if tok := cleanTok(sub); tok != "" && !placeholder.MatchString(tok) {
 				candidates = append(candidates, tok)
 			}
-			j++
 		}
 		i = j
 	}
 	return candidates
-}
-
-func tasksSection(body string) string {
-	m := tasksHeading.FindStringIndex(body)
-	if m == nil {
-		return ""
-	}
-	rest := body[m[1]:]
-	if n := nextHeading.FindStringIndex(rest); n != nil {
-		return rest[:n[0]]
-	}
-	return rest
 }
 
 func cleanTok(s string) string {

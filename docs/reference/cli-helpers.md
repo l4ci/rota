@@ -182,7 +182,7 @@ exit codes and repo scope: [verb contract](../contributing/contract/README.md).
 | `rota migrate hv [--apply] [--verbose] [--skip-skills]` | move a project from the old state folder and names to `.rota/` and rota (preview unless --apply) |
 | `rota migrate issues [--apply] [--limit <n>]` | move the file backlog onto the issue tracker (preview unless --apply) |
 | `rota migrate labels [--apply]` | main only: relabel open legacy support issues to `machine:<round.support>` (preview unless `--apply`); migrate the configured legacy value, falling back to `site:support`; successful apply retires the tracked `issues.labels.support` key, which `config fill` preserves until then (local config stays); without `round.support`, apply may retire it when no open issue uses the old label; conflicts with another pin remain untouched and keep the key |
-| `rota migrate external-knowledge [--apply]` | move trailing `(seen on Godot 4.6)` suffixes of the external knowledge bullets into `seen:` stamps (preview unless --apply); `--apply` is one commit landed by the repo's policy |
+| `rota migrate external-knowledge [--apply]` | move trailing `(seen on Godot 4.6)` suffixes of the external knowledge bullets into `seen:` stamps (preview unless --apply); skip sub-index entries and fenced examples; `--apply` is one commit landed by the repo's policy |
 | `rota migrate milestones [--apply]` | rename `## Acceptance criteria` to `## Acceptance` and make each bullet a checkbox (preview unless --apply) |
 | `rota migrate milestone-files [--apply]` | move `.rota/milestones/*.md` left from file mode to `.rota/archive/milestones/` when milestones live on the tracker (preview unless --apply); refuses, preview included, when the archive already holds a file of the same name |
 
@@ -290,7 +290,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 | `rota plan add <milestone>-<unit> --title <text> [--design <ID>] [--repos a,b] [--milestone <M01> [--slice]]` | create a plan stub (issue mode: `<#N>` or `<B7>` item key, milestone optional); refuses (exit 2, nothing written) a title that front matter could not read back, as `design add` does; `--slice` with `--milestone` drops the key and mints the next `S<NN>` one |
 | `rota plan list [--milestone M01]` | list plans |
 | `rota plan show <key>` | print a plan |
-| `rota plan put <key> --body-file <path\|->` | replace a plan's text |
+| `rota plan put <key> --body-file <path\|->` | replace a plan's text; refuses (exit 2, nothing written) a blank body |
 | `rota plan rm <key>` | delete a plan |
 | `rota plan validate-docs <key>` | check doc-by-path deliverables |
 | `rota plan rename-check <old> [-- <pathspec>…]` | files that mention a name |
@@ -305,7 +305,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 | `rota design add <ID> --title <text>` | create a design stub; refuses (exit 2, nothing written) a title that front matter could not read back (a line break, surrounding space, or a string wrapped in `[ ]`) |
 | `rota design list` | list designs |
 | `rota design show <ID>` | print a design |
-| `rota design put <ID> --body-file <path\|->` | replace a design's text |
+| `rota design put <ID> --body-file <path\|->` | replace a design's text; refuses (exit 2, nothing written) a blank body |
 | `rota design rm <ID>` | delete a design |
 | `rota design amend <ID> --section <heading> --mode <append\|replace> --body-file <path\|->` | amend one section of a design |
 

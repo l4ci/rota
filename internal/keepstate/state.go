@@ -6,6 +6,7 @@ package keepstate
 
 import (
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/pidlive"
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/roundlease"
 )
@@ -52,6 +53,9 @@ type State struct {
 	SwitchHold *Hold  `json:"switchHold,omitempty"`
 }
 
+// OwnerPID implements pidlive.Record for the supervisor's state marker.
+func (st State) OwnerPID() int { return st.PID }
+
 // StatePath is the state file of a repo, by its git common dir.
 func StatePath(commonDir string) string { return rotastate.File(commonDir, FileName) }
 
@@ -66,7 +70,7 @@ func WriteState(path string, st State) error {
 	if st.Command == nil {
 		st.Command = []string{}
 	}
-	return fsio.WriteMarker(path, st, nil)
+	return (pidlive.Marker[State]{Path: path, Codec: pidlive.JSON[State]()}).Write(st, nil)
 }
 
 // Running reports whether the supervisor the state names is still alive: the

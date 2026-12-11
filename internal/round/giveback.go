@@ -229,22 +229,48 @@ func (e Env) giveBackSteps(ctx context.Context, r slotRelease, out *released) []
 		return append(steps, *r.finish)
 	}
 	return append(steps, step{name: "free the slot", do: func() error {
-		// The freed slot forgets its PR and relay log, so the gate would read the
-		// PR as external and fail a cited relay. Keep the log where only the gate
-		// reads it; the issue is released, so no queued record holds it (#1853).
 		return wrap(worker.Update(r.root, func(doc *worker.Doc) {
-			s := doc.Slot(r.slot)
-			if s == nil {
-				return
-			}
-			doc.KeepSlotRelays(s)
-			if spent {
-				s.ClearCoreDelivery()
-			}
-			s.Park(gone, stamp.Format(e.Worker.Now()))
-			if gone {
-				s.ReleasePort()
-			}
+			parkFreedSlot(doc, doc.Slot(r.slot), freeSlotOpts{keepRelays: true, spent: spent, gone: gone}, stamp.Format(e.Worker.Now()))
 		}))
 	}})
+}
+
+// freeSlotOpts makes each release path's retention policy explicit.
+type freeSlotOpts struct {
+	keepRelays, spent, gone bool
+	// Wind-down clears a stopped session's handle but retains its port block.
+	clearHandle bool
+}
+
+// parkFreedSlot owns the registry mutation for every freed round slot. Callers
+// hold the registry lock, so queueing a PR and freeing its slot remain atomic.
+func parkFreedSlot(doc *worker.Doc, s *worker.Slot, o freeSlotOpts, now string) {
+	if s == nil {
+		return
+	}
+	if o.keepRelays {
+		doc.KeepSlotRelays(s)
+	}
+	if o.spent {
+		s.ClearCoreDelivery()
+	}
+	s.Park(o.gone || o.clearHandle, now)
+	if o.gone {
+		s.ReleasePort()
+	}
+}
+
+// freeSlot is the single-slot transaction; queuePR uses parkFreedSlot inside
+// its combined registry update instead. A missing slot remains an error.
+func freeSlot(root, name string, o freeSlotOpts, now string) error {
+	found := false
+	err := worker.Update(root, func(doc *worker.Doc) {
+		s := doc.Slot(name)
+		found = s != nil
+		parkFreedSlot(doc, s, o, now)
+	})
+	if err == nil && !found {
+		return fmt.Errorf("slot %s is not in the registry", name)
+	}
+	return err
 }

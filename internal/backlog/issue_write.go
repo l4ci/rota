@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/acceptance"
+	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/itembody"
@@ -213,13 +214,9 @@ func (b *Issues) Create(in CreateInput) (CreateResult, error) {
 // in the body's fields block. A closed issue is a RefusedError wrapping
 // ErrClosed, an unknown one ErrNotFound.
 func (b *Issues) SetField(ref, field, value string) (bool, error) {
-	field = strings.ToLower(field)
-	ok := false
-	for _, f := range SettableFields {
-		ok = ok || (f == field && f != "detail")
-	}
-	if !ok {
-		return false, errf(ErrInvalid, "%s is not a settable field; pick one of milestone/related/repos/subsystem", field)
+	field, value, err := normalizeSetField(field, value, false)
+	if err != nil {
+		return false, err
 	}
 	tr, err := b.tracker()
 	if err != nil {
@@ -235,7 +232,6 @@ func (b *Issues) SetField(ref, field, value string) (bool, error) {
 	if is.State != "open" {
 		return false, refused(blockedby.ClosedItem, ErrClosed, "[%s] is closed on the issue tracker", ref)
 	}
-	value = pystr.Strip(value)
 	n := is.Key
 	if field == "milestone" {
 		if value == "" {
@@ -262,7 +258,6 @@ func (b *Issues) SetField(ref, field, value string) (bool, error) {
 		return true, nil
 	}
 	name := strings.ToUpper(field[:1]) + field[1:]
-	value = oneLine(value)
 	return b.editBody(tr, n, is.Body, func(d *BodyDoc) (bool, error) {
 		if d.Fields[name] == value {
 			return false, nil
@@ -334,11 +329,25 @@ func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 		_, err := tr.AddComment(b.ctx(), n, "Blocked"+suffix+"\n\n"+marker.Line("blocked"))
 		return err == nil, err
 	}
+	notes := b.noteSnapshot(is)
 	acceptanceRecord, err := completionPreflight(itemID, in,
-		func() (string, error) { return b.completionAcceptance(is, itemID, in) },
-		func() (int, []string, error) { return b.proofCount(itemID) })
+		func() (string, error) { return b.completionAcceptance(is, itemID, in, notes) },
+		func() (int, []string, error) { return notes.proofCount(itemID, b.CountProof) })
 	if err != nil {
 		return false, err
+	}
+	return b.closeIssue(is, in, acceptanceRecord)
+}
+
+// closeIssue writes a close whose completion gate has already passed. The
+// merge path uses the pre-merge gate rather than re-reading mutable notes
+// after the PR has landed. It still uses the item's current state and labels.
+func (b *Issues) closeIssue(is Issue, in CompleteInput, acceptanceRecord string) (bool, error) {
+	tr := b.Tracker
+	n := is.Key
+	suffix := ""
+	if note := oneLine(in.Note); note != "" {
+		suffix = " — " + note
 	}
 	if acceptanceRecord != "" {
 		acceptanceRecord = "\n\n" + acceptanceRecord
@@ -382,20 +391,6 @@ func (b *Issues) Reopen(ref string) (bool, error) {
 	return true, nil
 }
 
-// proofCount is the number of proof rows an item has, counted by the injected
-// CountProof over the trusted part of its proof note. ignored names the authors
-// whose parts were left out (see NoteTrust).
-func (b *Issues) proofCount(itemID string) (n int, ignored []string, err error) {
-	if b.CountProof == nil {
-		return 0, nil, errors.New("backlog: no proof counter injected")
-	}
-	text, ok, ignored, err := b.NoteGetTrusted(itemID, "proof")
-	if err != nil || !ok {
-		return 0, ignored, err
-	}
-	return b.CountProof(text), ignored, nil
-}
-
 // ---- ready -----------------------------------------------------------------
 
 // Ready lists what the issue lacks to be startable (IssueBackend.ready_reasons):
@@ -426,9 +421,10 @@ func noteLimit(raw string) int {
 }
 
 type notePart struct {
-	idx  int
-	c    tracker.Comment
-	rest string
+	idx   int
+	total int // the n of an `i/n` header, 0 for a note in one comment
+	c     tracker.Comment
+	rest  string
 }
 
 // noteComments is the `kind` note's comments in part order, with the text after
@@ -455,7 +451,13 @@ func noteParts(comments []tracker.Comment, kind string) ([]notePart, error) {
 				return nil, err
 			}
 		}
-		found = append(found, notePart{idx, c, nt.Rest})
+		total := 0
+		if nt.Total != "" {
+			if total, err = itemid.Atoi(nt.Total); err != nil {
+				return nil, err
+			}
+		}
+		found = append(found, notePart{idx, total, c, nt.Rest})
 	}
 	sort.SliceStable(found, func(i, j int) bool {
 		if found[i].idx != found[j].idx {
@@ -474,6 +476,62 @@ func idLess(a, b string) bool {
 		return x < y
 	}
 	return a < b
+}
+
+// checkNoteComplete refuses a note whose header total does not match its
+// parts: a part is missing, repeated or counts a different total. Such a note
+// would read as a shorter one, and a write would then delete the rest. parts
+// are in part order. A note in one comment has no total and always passes.
+func checkNoteComplete(ref, kind string, parts []notePart) error {
+	if countedNoteKind(kind) {
+		// Each author numbers their own parts from 1, so completeness is
+		// per author: two complete notes are not one note with four parts.
+		var authors []string
+		byAuthor := map[string][]notePart{}
+		for _, p := range parts {
+			if _, seen := byAuthor[p.c.Author]; !seen {
+				authors = append(authors, p.c.Author)
+			}
+			byAuthor[p.c.Author] = append(byAuthor[p.c.Author], p)
+		}
+		for _, a := range authors {
+			if err := checkPartsComplete(ref, kind, byAuthor[a]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return checkPartsComplete(ref, kind, parts)
+}
+
+func checkPartsComplete(ref, kind string, parts []notePart) error {
+	total := 0
+	for _, p := range parts {
+		if p.total == 0 {
+			continue
+		}
+		if total != 0 && p.total != total {
+			return tornNote(ref, kind, "its parts disagree on the part total (%d and %d)", total, p.total)
+		}
+		total = p.total
+	}
+	if total == 0 {
+		return nil
+	}
+	if len(parts) != total {
+		return tornNote(ref, kind, "its parts say %d but %d are present", total, len(parts))
+	}
+	for i, p := range parts {
+		if p.idx != i+1 {
+			return tornNote(ref, kind, "part %d of %d is missing", i+1, total)
+		}
+	}
+	return nil
+}
+
+func tornNote(ref, kind, format string, a ...any) error {
+	return refused(blockedby.Invalid, nil, "%s note of %s is incomplete: %s; a write may be in progress, so retry first; if it is still incomplete after a retry, remove it with `rota item note rm` and write it again",
+		kind, ref, fmt.Sprintf(format, a...))
 }
 
 func checkNoteKind(kind string) error {
@@ -517,11 +575,14 @@ func (b *Issues) noteGet(ref, kind string, trust NoteTrust) (string, bool, []str
 	if err != nil || len(parts) == 0 {
 		return "", false, ignored, err
 	}
-	var all strings.Builder
-	for _, p := range parts {
-		all.WriteString(p.rest)
+	// A whole read of a counted note spans authors, whose parts number from 1
+	// each; only the parts one author's write would rewrite are checked.
+	if trust != nil || !artifact.CountedNoteKind(kind) {
+		if err := checkNoteComplete(ref, kind, parts); err != nil {
+			return "", false, ignored, err
+		}
 	}
-	return marker.Norm(all.String()), true, ignored, nil
+	return joinedNoteText(parts), true, ignored, nil
 }
 
 // NotePut upserts the note: edits existing parts in place, adds missing ones,
@@ -550,6 +611,9 @@ func (b *Issues) NotePut(ref, kind, text string) (bool, error) {
 		if existing, _, err = trustedNoteParts(existing, NoteTrustOf(b.ctx(), tr)); err != nil {
 			return false, err
 		}
+	}
+	if err := checkNoteComplete(ref, kind, existing); err != nil {
+		return false, err
 	}
 	want := marker.Parts(kind, text, noteLimit(b.NoteLimit))
 	changed := false

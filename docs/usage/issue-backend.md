@@ -159,8 +159,37 @@ An ID is the type letter plus the issue number: `#42` is `F42`, `B42` or `T42`. 
 
 - **Labels** carry type (`type:bug`), priority (`p0`..) and, for features, size (`size:Major`).
 - **Body** holds the description and a fields block (`Related`, `Repos`, `Subsystem`, ...). The milestone is the native tracker milestone, not a body field; a `Milestone` line in the block is only a read fallback. `item create --milestone` and `item field set --name milestone` refuse an unknown milestone ID with exit 3 (not found); `rota milestone list` shows the known ones.
+- **Field updates** strip control and format characters from values and collapse whitespace to single spaces in both file and issue mode. File mode accepts comma-separated milestone IDs and normalizes the separator to comma-space. Issue mode takes one ID because the tracker holds one milestone. Every ID must be valid and name an existing milestone. Detail pointers remain file-only.
 - **Notes** are marker comments on the issue, edited in place: `proof`, `design`, `plan`, `acceptance`. Read them with `rota item note show <ID> --kind design`, `rota design show`, `rota plan show`.
 - **Comments** record `question`, `answer`, `decision` and `feedback`. Decisions are binding for later sessions.
+
+### Plan keys and creation
+
+Every plan verb resolves a key by its storage owner. The same rule applies to
+`plan add`, `plan show`, `plan put` and `plan rm`:
+
+| Plan | Files | Tracker notes |
+| --- | --- | --- |
+| Item | The full milestone and item key, such as `M01-B07` | The item alone; `M01-B07`, `M02-B07` and `B07` name the same plan |
+| Slice | The full milestone and slice key, such as `M01-S02` | The same full key, on the milestone tracking issue |
+
+File item plans require a milestone and zero-padded units when added. Tracker
+item plans also accept bare references such as `'#7'` and `PROJ-123`; a supplied
+milestone does not select another plan or validate membership. Adding an existing
+plan refuses with exit 4. Thus a second file plan under another milestone is
+distinct, while a second note plan on the same item is refused.
+
+An explicit `--design` must name an existing design in either backend. Files link
+to `.rota/designs/<ID>.md`; notes link to `note:<ID>:design` for the item named by
+the flag, including when that item differs from the plan's item.
+
+Slice creation locks the milestone while choosing and storing a unit, including
+explicit slice keys. Tracker creation uses a local lock shared by linked Git
+worktrees. Separate clones and other machines do not share that lock; the tracker
+provides no atomic create-if-absent operation.
+
+`plan list` reads item and slice files. With tracker notes it lists slice plans
+only and emits a warning; item plans remain on their individual issues.
 
 Jira and Linear keep note markers outside the text people see. If saving that
 state fails, rota removes a newly posted comment or restores an edited comment's
@@ -197,6 +226,8 @@ Overlapping `rota proof record` runs on the same item preserve both rows. Each a
 In a [round](parallel-rounds.md), `rota worker gate` also wants the PR body to carry `Closes #N` (or `Fixes #N`) for the slot's issue. Without it the merge would leave the issue open and claimed, so the gate refuses (exit 4, `blockedBy: closes`). A PR that lands only part of an issue says `Refs #N` and the issue carries the `partial-slice` label, which exempts it.
 
 A `done` close refuses while any explicit `AC-n` criterion lacks a current `plan pass` mark backed by PASS proof. The refusal lists the unmet criteria. To close with known gaps, pass `--unmet-reason "<why>"`; the close comment records both the gaps and your reason. `--no-proof` only bypasses the proof-row requirement. The merge gate checks acceptance before merging a PR that closes an item, including a merge into a milestone branch.
+
+`rota item complete` and `rota ship pr-merge` read proof and acceptance from one trusted-note snapshot per item. Once `ship pr-merge` lands the PR, it closes items using the checks that passed before the merge; a later note edit does not make that close fail. It still refreshes issue state and labels. An item that was already closed before the checks and reopened during landing must pass its first completion check before rota closes it again.
 
 `rota item complete <ID> --reason handed-off|blocked|dropped` closes without a merge: `dropped` and `handed-off` close as not planned; `blocked` keeps the issue open with the `blocked` label.
 

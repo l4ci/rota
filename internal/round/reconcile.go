@@ -218,7 +218,7 @@ func (e Env) repair(ctx context.Context, root string, rep *Report, f Finding) er
 		}
 		return e.rearmClaim(root, f)
 	case ClaimLabelDrift:
-		syncer, ok := backlog.Optional[backlog.ClaimLabelSyncer](e.Board)
+		syncer, ok := e.Board.(backlog.ClaimLabelSyncer)
 		if !ok {
 			return fmt.Errorf("backlog cannot sync claim labels")
 		}
@@ -276,7 +276,7 @@ func (e Env) parkMerged(ctx context.Context, root, name string) error {
 			return nil
 		}}},
 		finish: &step{name: "free the slot", do: func() error {
-			return freeSlot(root, name, false, stamp.Format(e.Worker.Now()))
+			return freeSlot(root, name, freeSlotOpts{}, stamp.Format(e.Worker.Now()))
 		}},
 	}, &released{}))
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/knowledge"
 	"github.com/l4ci/rota/internal/repos"
-	"github.com/l4ci/rota/internal/stamp"
 )
 
 // knowledgeCommands is the `rota knowledge` group (A5, #49).
@@ -358,9 +357,6 @@ func knAmend(fs *flag.FlagSet) RunFunc {
 			return Result{}, Usage("--seen and --date need --external")
 		}
 		stampEdit := given["seen"] || given["date"]
-		if given["date"] && !validDate(*date) {
-			return Result{}, Usage("--date must be a real YYYY-MM-DD, got %q", *date)
-		}
 		var body string
 		if !stampEdit || given["mode"] || given["body-file"] {
 			if *ext && !given["mode"] && !given["body-file"] {
@@ -785,10 +781,4 @@ func refusalData(err, e error) (Result, error) {
 		}
 	}
 	return Result{}, e
-}
-
-// validDate is a real calendar date written YYYY-MM-DD.
-func validDate(s string) bool {
-	_, err := stamp.ParseDate(s)
-	return err == nil
 }

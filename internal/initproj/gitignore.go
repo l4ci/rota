@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/pathglob"
 	"github.com/l4ci/rota/internal/rotatree"
 )
 
@@ -43,6 +44,24 @@ var ignoreLines = []string{
 	rel("**", "*.lock"),
 	rel("**", "*.proof"),
 	".codex/",
+}
+
+// IgnoredRuntimePath reports whether a repository-relative path matches the
+// managed runtime patterns under .rota/, using the same list init writes.
+func IgnoredRuntimePath(file string) bool {
+	for _, pattern := range ignoreLines[1:] {
+		if !strings.HasPrefix(pattern, rotatree.RelPrefix) {
+			continue
+		}
+		if strings.HasSuffix(pattern, "/") {
+			if strings.HasPrefix(file, pattern) {
+				return true
+			}
+		} else if pathglob.Match(pattern, file) {
+			return true
+		}
+	}
+	return false
 }
 
 // worktreesLine keeps slot worktrees out of git.

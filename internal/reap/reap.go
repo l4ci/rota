@@ -39,6 +39,7 @@ import (
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/initproj"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/skills"
@@ -199,9 +200,13 @@ type state struct {
 	checkedAt  map[string]string // the path of that worktree
 	live       *ownership
 	warnings   []string
-	// table is the shared read of the process table (findUses, removeUses);
+	// table is the shared read of the process table (sharedUses, removeUses);
 	// nil until read.
 	table *usesRead
+	// installed is the one read of the installed binaries' versions.
+	installedOnce sync.Once
+	installed     []string
+	installedErr  error
 }
 
 // A finder names the kind it discovers so Find can select sources before
@@ -274,11 +279,18 @@ func installedSkillCache(name string, versions []string, err error) (used bool, 
 	return slices.ContainsFunc(versions, func(v string) bool { return skills.CacheOfVersion(name, v) }), ""
 }
 
+// installedVersions reads the installed binaries' versions once per state: a
+// Find or an Apply. Apply builds a fresh state, so the read is still afresh
+// against Find's, and its removals share one read instead of one per tree.
 func (s *state) installedVersions(ctx context.Context) ([]string, error) {
-	if s.in.InstalledVersions == nil {
-		return nil, fmt.Errorf("no reader for installed versions")
-	}
-	return s.in.InstalledVersions(ctx)
+	s.installedOnce.Do(func() {
+		if s.in.InstalledVersions == nil {
+			s.installedErr = fmt.Errorf("no reader for installed versions")
+			return
+		}
+		s.installed, s.installedErr = s.in.InstalledVersions(ctx)
+	})
+	return s.installed, s.installedErr
 }
 
 // findSkillCache lists the extracted skill trees of other rota versions and
@@ -296,18 +308,17 @@ func findSkillCache(ctx context.Context, s *state) ([]Candidate, error) {
 		}
 		return nil, nil
 	}
-	installed := sync.OnceValues(func() ([]string, error) { return s.installedVersions(ctx) })
 	var out []Candidate
 	for _, e := range ents {
 		switch {
 		case e.IsDir() && s.skillTree(e.Name()):
-			versions, err := installed()
+			versions, err := s.installedVersions(ctx)
 			used, held := installedSkillCache(e.Name(), versions, err)
 			if used {
 				continue
 			}
 			if lease := s.heldSkillCache(ctx); lease != "" {
-				held = lease
+				held = strings.Join(slices.DeleteFunc([]string{held, lease}, func(h string) bool { return h == "" }), "; ")
 			}
 			out = append(out, Candidate{ID: KindSkillCache + ":" + e.Name(), Kind: KindSkillCache, Name: e.Name(), Path: filepath.Join(s.in.SkillCache, e.Name()), Reason: "extracted skills of another rota version", Held: held})
 		case s.orphanExtract(e.Name()):
@@ -397,10 +408,9 @@ func (s *state) warn(format string, a ...any) {
 
 func (s *state) wtDir() string { return filepath.Join(s.root, worker.WorktreeRoot) }
 
-// ScratchCheckout reports whether the checkout at path is a direct child of
+// scratchCheckout reports whether the checkout at path is a direct child of
 // root's .worktrees/ directory, the only place reap lists checkouts from.
-// Doctor counts prunable checkouts through it so its hint matches reap's list.
-func ScratchCheckout(root, path string) bool {
+func scratchCheckout(root, path string) bool {
 	if real, err := filepath.EvalSymlinks(root); err == nil {
 		root = real
 	}
@@ -477,15 +487,33 @@ func (s *state) heldWorktree(ctx context.Context, c *checkout) string {
 		}
 		return s.heldUnmerged(ctx, s.root, c.head)
 	}
-	if st, code, err := s.git(ctx, c.path, "status", "--porcelain"); err != nil || code != 0 {
+	st, code, err := s.git(ctx, c.path, "status", "--porcelain", "--ignored", "--untracked-files=all", "-z")
+	if err != nil || code != 0 {
 		return "git status failed"
-	} else if strings.TrimSpace(st) != "" {
-		return "uncommitted changes"
+	}
+	var ignored []string
+	for _, entry := range strings.Split(st, "\x00") {
+		if entry == "" {
+			continue
+		}
+		if !strings.HasPrefix(entry, "!! ") {
+			return "uncommitted changes"
+		}
+		if file := entry[3:]; !initproj.IgnoredRuntimePath(file) {
+			ignored = append(ignored, file)
+		}
 	}
 	if hit, err := worker.NodeModulesPointer(s.root, c.path); err != nil {
 		return "could not verify node_modules pointers: " + err.Error()
 	} else if hit != "" {
 		return worker.NodeModulesRefusal(c.path, hit)
+	}
+	if len(ignored) > 0 {
+		reason := "ignored files (" + strconv.Quote(ignored[0])
+		if len(ignored) > 1 {
+			reason += fmt.Sprintf(", +%d more", len(ignored)-1)
+		}
+		return reason + ")"
 	}
 	return s.heldUnmerged(ctx, c.path, "HEAD")
 }
@@ -498,7 +526,7 @@ func findWorktrees(ctx context.Context, s *state) ([]Candidate, error) {
 	var out []Candidate
 	for i := range s.checkouts {
 		c := &s.checkouts[i]
-		if (s.in.PrunableOnly && !c.isPrunable) || !ScratchCheckout(s.root, c.path) || s.live.Worktree(c) {
+		if (s.in.PrunableOnly && !c.isPrunable) || !scratchCheckout(s.root, c.path) || s.live.Worktree(c) {
 			continue
 		}
 		name := filepath.Base(c.path)

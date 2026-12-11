@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/pushhooktest"
 	"github.com/l4ci/rota/internal/testiso"
 )
 
@@ -26,6 +27,11 @@ func TestMain(m *testing.M) {
 	// identity, so the tests bring their own.
 	gittest.SetIdentity()
 	os.Unsetenv("ROTA_ACCOUNT_USAGE_DIR")
+	if err := pushhooktest.BuildRota(tw.Dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		tw.Close()
+		os.Exit(1)
+	}
 	code := m.Run()
 	if hit := tw.Check(); hit != "" {
 		fmt.Fprintf(os.Stderr, "FAIL: tests exec'd a real host or forge binary from PATH:\n%s", hit)

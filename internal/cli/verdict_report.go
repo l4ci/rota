@@ -200,7 +200,7 @@ func postLatestVerdictReports(c *Ctx, t verdictBranch, prRef string) ([]any, err
 	list := verdict.Load(t.root).Branches[t.key]
 	reports := []any{}
 	var errs []error
-	for _, r := range verdict.LatestBranchRecords(list) {
+	for _, r := range verdict.DeliveryBranchRecords(list) {
 		err := postVerdictReportTo(c, t, r, prRef)
 		row := jsonx.NewObject()
 		row.Set("kind", r.Kind)

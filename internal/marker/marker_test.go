@@ -278,7 +278,7 @@ func TestReportRoundTrip(t *testing.T) {
 		{"gate", strings.Repeat("a", 64)},
 	} {
 		line := Report(c.kind, c.sha)
-		kind, sha, ok := ParseReport(line)
+		kind, sha, _, ok := ParseReport(line)
 		if !IsReportKey(line) || !ok || kind != c.kind || sha != c.sha {
 			t.Errorf("Report/ParseReport(%q, %q) = %q, %q, %v; key=%v", c.kind, c.sha, kind, sha, ok, IsReportKey(line))
 		}
@@ -309,9 +309,28 @@ func TestReportKeyAndParseBoundaries(t *testing.T) {
 			if got := IsReportKey(c.line); got != c.key {
 				t.Errorf("IsReportKey(%q) = %v, want %v", c.line, got, c.key)
 			}
-			if kind, sha, ok := ParseReport(c.line); ok || kind != "" || sha != "" {
+			if kind, sha, _, ok := ParseReport(c.line); ok || kind != "" || sha != "" {
 				t.Errorf("ParseReport(%q) = %q, %q, %v; want empty rejection", c.line, kind, sha, ok)
 			}
 		})
+	}
+}
+
+func TestReportHarnessRoundTrip(t *testing.T) {
+	line := ReportHarness("review-cross", "abcd", "reviewer-b")
+	kind, sha, harness, ok := ParseReport(line)
+	if !IsReportKey(line) || !ok || kind != "review-cross" || sha != "abcd" || harness != "reviewer-b" {
+		t.Fatalf("ParseReport(%q) = %q %q %q %v", line, kind, sha, harness, ok)
+	}
+	if ReportHarness("review-cross", "abcd", "") != Report("review-cross", "abcd") {
+		t.Error("empty harness must give the plain marker")
+	}
+	if line == Report("review-cross", "abcd") {
+		t.Error("harness must change the report identity")
+	}
+	for _, bad := range []string{"", "Codex", "a b", "-x", "a`b"} {
+		if ReportHarnessName(bad) {
+			t.Errorf("ReportHarnessName(%q) = true", bad)
+		}
 	}
 }

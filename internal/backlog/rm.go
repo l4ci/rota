@@ -317,9 +317,9 @@ func (f *File) Remove(ids []string, scrubArchive, apply bool) (RmResult, error) 
 			if len(id) > 0 {
 				info.Type = strings.ToUpper(id[:1])
 			}
-			if dir := detailDir(id); dir != "" {
-				if _, err := os.Stat(f.rota(dir, id+".md")); err == nil {
-					info.DetailFile = rotatree.Rel(dir, id+".md")
+			if path := DetailPath(f.Root, id); path != "" {
+				if _, err := os.Stat(path); err == nil {
+					info.DetailFile = filepath.ToSlash(DetailPath("", id))
 					detail = append(detail, info.DetailFile)
 				}
 			}

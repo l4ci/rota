@@ -42,19 +42,20 @@ repo: none
 data: {"id": string, "kind": "delivery"|"decision", "body": string}
 exit: 2 when <id> is not `M\d{2,}`; 3 when the milestone doesn't exist; tracker
 old: hv-vision-show <id>
-shim: stdout (the markdown) becomes `body`. Text mode prints the body verbatim. Frontmatter line 4 stays `status:` (smoke 61 reads it).
+shim: stdout (the markdown) becomes `body`. Both stores return LF line endings and exactly one trailing newline; text mode prints that body verbatim. Frontmatter line 4 stays `status:` (smoke 61 reads it).
 
 ### rota milestone put
 rota milestone put <id> --body-file <path|->
 repo: none
 data: {"id": string, "changed": bool}
-exit: 2 when <id> is malformed, --body-file is missing or the body file is unreadable; 3 when the milestone doesn't exist (hint: rota milestone add); 4 when (file mode) the body has no frontmatter `id:` equal to <id>; tracker
+exit: 2 when <id> is malformed, --body-file is missing or the body file is unreadable; 3 when the milestone doesn't exist (hint: rota milestone add); 4 when the body has no frontmatter `id:` equal to <id>; tracker
 old: hv-vision-put <id> --body-file <path|->
 shim: `changed` compares `hv-vision-show <id>` before and after.
-note: file mode: after writing, it regenerates the `## Items` section (a body without one gets it back).
+note: file mode: after writing, it regenerates the `## Items` section (a body without one gets it back). If regeneration fails, the failure envelope keeps `id` and the completed write's `changed`, including on exit 5; the write is not rolled back.
 note: both modes read the body's id the same way: the first whitespace-delimited token of the first `id:` line in the frontmatter, so `id: M03 # note` names M03. Quotes are part of the token, so `id: "M03"` is refused.
 note: there is no `milestone rm`, because milestones end as `archived` via `milestone status`.
-note: in issue mode the label stays authoritative for status, so a body whose `status:` differs from the label is accepted.
+note: both stores check ID format, milestone existence, then the body ID, in that order. `put` normalises line endings to LF and trailing newlines to one; `changed` compares the normalised plan text.
+note: `put` and store `Update` keep the current status (the file's status, defaulting to planned, or the tracker's label status). A differing, missing or repeated `status:` field is accepted and rewritten to that status; use `milestone status` to change it. `Update` callbacks receive the same normalised text as `show`; returning that text or an error writes nothing.
 
 ### rota milestone overview
 rota milestone overview --body-file <path|->
@@ -70,7 +71,7 @@ repo: none
 data: {"id": string, "status": string, "changed": bool}; on exit 4 `{"blockedBy": "unfinished milestone", "changed": false, "open": []string, "unticked": []string}`
 exit: 2 when <id> is malformed or --to is missing or not one of the four; 3 when the milestone doesn't exist; 4 when `--to shipped` and the milestone still has an open child item (the set `milestone check` reads) or an unticked `- [ ]` criterion in its own body, with a hint naming `rota milestone check <id>` and `--force`; 4 when a branch step is refused: the push of `milestone/<id>` was rejected (including a protected branch; the message names the branch and the status is unchanged), or `--to planned` from active finds `milestone/<id>` holding commits that are not on the base; 5 when origin cannot be read for the branch (`ls-remote` or `fetch` fails; unavailable); 2 when `--to archived` finds `milestone/<id>` on origin and `--branch` is missing, or `--branch` is not keep or delete; tracker
 old: hv-vision-status <id> <to>    (--to was positional 2)
-shim: `changed` compares the `status:` line (`hv-vision-show`) before and after. The old helper also runs hv-vision-index on every call, and the new verb keeps that side effect, with `changed: false` too.
+shim: `changed` compares the `status:` line (`hv-vision-show`) before and after. The old helper also runs hv-vision-index on every call, and the new verb keeps that side effect, with `changed: false` too. If index regeneration fails after the status write, the failure envelope keeps `id`, `status` and the status write's `changed`, including on exit 5; the status is not rolled back.
 note: shipping records a closing summary: closed child items, milestone acceptance checkbox status and the `## Decisions` list. It is the tracking issue's closing comment on the issue backend and `## Shipped` in the file milestone.
 note: in an umbrella, `changed` is true when any sub-repo was written, also when only another sub-repo's native milestone moved.
 note: `--force` skips the ship audit. `planned`, `active` and `archived` never run it. The audit does not look at proof rows per item.
@@ -130,7 +131,7 @@ rota plan add <#N|B7> --title <text> [--design <ID>] [--repos a,b]    (issue mod
 rota plan add --milestone <M01> --slice --title <text> [--design <ID>] [--repos a,b]
 repo: none
 data: {"key": string, "unitKind": "slice"|"item", "changed": true}
-exit: 2 when the key is malformed, --title is missing, <ID> is not `[BFT]\d{2,}`, a key is given together with `--slice` or `--milestone`, or `--slice` has no `--milestone`; 3 when the --design document doesn't exist (file mode), a --repos name isn't registered in repos.json (the message names it), or (issue mode) a slice plan's milestone has no tracker; 4 when the key already exists; tracker
+exit: 2 when the key is malformed, --title is missing, <ID> is not `[BFT]\d{2,}`, a key is given together with `--slice` or `--milestone`, or `--slice` has no `--milestone`; 3 when the --design document doesn't exist, a --repos name isn't registered in repos.json (the message names it), or (issue mode) a slice plan's milestone has no tracker; 4 when the key already exists; tracker
 old: hv-plan-add [--repo <repos, joined ", ">] [--design .rota/designs/<ID>.md] <milestone> <unit|slice> "<title>"    (the key splits on its first `-`; `--slice` becomes the literal unit `slice`; flags go before the positionals)
 shim: prints the minted key (`M01-S03`) as `key`; `unitKind` is `slice` when the old unit was `slice` or `S\d+`, else `item`.
 note: `--design` takes `[BFT]\d{2,}` in file mode. In issue mode it takes an issue number (`3`) or the lettered form with any digit count (`F3`), matching issue-mode IDs (a number string, the letter in the type). Maintainer ruling, relayed by the orchestrator, round 3.
@@ -140,6 +141,7 @@ note: the old `--repo` free-text tag list is renamed `--repos`, because `--repo`
 note: `--design` takes a design ID instead of a `.rota/designs/…` path, and the shim builds the path.
 note: in issue mode an item key may omit the milestone (`#7`, `F7`; a `#` needs quoting in a shell). `data.key` echoes the key as given, and `show`, `put` and `rm` accept the same forms. File mode still needs `M01-B07`.
 note: in issue mode an item plan is a note on the item's issue, so its milestone is never validated; only a slice plan needs the milestone's tracker issue.
+note: key identity follows the storage owner for every plan verb: files use the full milestone-unit key; notes use the item alone for item plans and the full milestone-slice key for slice plans. See [Plan keys and creation](../../usage/issue-backend.md#plan-keys-and-creation). An explicit `--design` must exist; notes retain the named item's design as `note:<ID>:design` for both item and slice plans. Slice creation, explicit or minted, holds a per-milestone lock through the write. Note locks are shared through the Git common state directory, with reads refreshed after acquisition; separate clones or machines are not serialized.
 
 ### rota plan list
 rota plan list [--milestone M01]
@@ -162,7 +164,7 @@ shim: stdout becomes `body`.
 rota plan put <key> --body-file <path|->
 repo: none
 data: {"key": string, "changed": bool}
-exit: 2 when <key> is malformed, --body-file is missing or unreadable; 3 when the plan doesn't exist (hint: rota plan add); tracker
+exit: 2 when <key> is malformed, --body-file is missing or unreadable, or the body is blank (nothing written); 3 when the plan doesn't exist (hint: rota plan add); tracker
 old: hv-plan-put <key> --body-file <path|->
 shim: `changed` compares `hv-plan-show <key>` before and after.
 note: every plan verb takes the key shape `M\d{2,}-(S\d+|[BFT]\d+)` (issue mode also `#N` and `[BFT]\d+` for item plans), tighter than the `[A-Z]\d+` old `put` and `rm` accepted.
@@ -248,7 +250,7 @@ shim: stdout becomes `body`. Text mode prints the stored body verbatim, so skill
 rota design put <ID> --body-file <path|->
 repo: none
 data: {"id": string, "type": "B"|"F"|"T", "changed": bool}
-exit: 2 when <ID> is malformed, --body-file is missing or unreadable; 3 when the design doesn't exist (hint: rota design add); tracker
+exit: 2 when <ID> is malformed, --body-file is missing or unreadable, or the body is blank (nothing written); 3 when the design doesn't exist (hint: rota design add); tracker
 old: hv-design-put <ID> --body-file <path|->
 shim: `changed` compares `hv-design-show <ID>` before and after.
 note: every design verb takes `[BFT]\d{2,}` in file mode and `[BFT]\d+` in issue mode, which tightens old `put` in file mode. The body is stored whole with no validation, as before.

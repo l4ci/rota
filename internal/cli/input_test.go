@@ -59,6 +59,27 @@ func TestReadBodyInput(t *testing.T) {
 	}
 }
 
+func TestBodyFileVerbContractExits(t *testing.T) {
+	root := gitRepo(t)
+	missing := filepath.Join(root, "missing-body.md")
+	for _, tc := range []struct {
+		name string
+		args []string
+		exit int
+		flag string
+	}{
+		{"decisions resolution", []string{"decisions", "add", "--topic", "T", "--title", "S", "--body-file", missing}, ExitResolution, "body-file"},
+		{"round assignment usage", []string{"round", "assign", "9", "--settled-file", missing}, ExitUsage, "settled-file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, _, stderr := rotaInWith(t, testDeps(), root, tc.args...)
+			if code != tc.exit || !strings.Contains(stderr, "cannot read --"+tc.flag) {
+				t.Fatalf("exit %d, stderr %q; want exit %d naming --%s", code, stderr, tc.exit, tc.flag)
+			}
+		})
+	}
+}
+
 type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("stdin broke") }

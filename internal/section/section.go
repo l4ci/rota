@@ -28,11 +28,12 @@ import (
 // may therefore begin with "\n" or not, exactly as in Python.
 func Find(content, name string) (start, end int, ok bool) {
 	head := "## " + name
+	fenced := fencedLineStarts(content)
 	for p := 0; p <= len(content); p++ {
 		if p > 0 && content[p-1] != '\n' {
 			continue
 		}
-		if !strings.HasPrefix(content[p:], head) {
+		if fenced[p] || !strings.HasPrefix(content[p:], head) {
 			continue
 		}
 		s := p + len(head)
@@ -46,27 +47,56 @@ func Find(content, name string) (start, end int, ok bool) {
 		}
 		for j := runEnd; j >= s; j-- {
 			if j == len(content) || content[j] == '\n' {
-				return j, nextHeading(content, j), true
+				return j, nextHeading(content, j, fenced), true
 			}
 		}
 	}
 	return 0, 0, false
 }
 
-// HeadingRe matches the heading line of a section named name in the lenient
-// grammar item bodies are written with: any level from "#" to "######" and
-// any case, with trailing blanks allowed. Find is the strict grammar of the
-// state files (level 2, case-sensitive, Python-port byte parity); this is the
-// one other heading rule, so the two live side by side here.
-func HeadingRe(name string) *regexp.Regexp {
-	return regexp.MustCompile(`(?mi)^#{1,6}[ \t]+` + regexp.QuoteMeta(name) + `[ \t]*$`)
+// fencedLineStarts is the set of line-start offsets inside a fenced code block,
+// fence lines included. A fence opens with 0-3 spaces then three or more
+// backticks or tildes, and closes with the same character, at least as many,
+// and nothing else on the line. A heading inside a fence is example text.
+func fencedLineStarts(content string) map[int]bool {
+	out := map[int]bool{}
+	var fence byte
+	width := 0
+	for pos := 0; pos < len(content); {
+		end, next := len(content), len(content)
+		if eol := strings.IndexByte(content[pos:], '\n'); eol >= 0 {
+			end = pos + eol
+			next = end + 1
+		}
+		line := strings.TrimRight(content[pos:end], "\r")
+		t := strings.TrimLeft(line, " ")
+		inFence := fence != 0
+		if len(line)-len(t) <= 3 && len(t) >= 3 && (t[0] == '`' || t[0] == '~') {
+			n := 0
+			for n < len(t) && t[n] == t[0] {
+				n++
+			}
+			if n >= 3 {
+				if fence == 0 {
+					fence, width, inFence = t[0], n, true
+				} else if t[0] == fence && n >= width && strings.TrimSpace(t[n:]) == "" {
+					fence, width = 0, 0
+				}
+			}
+		}
+		if inFence {
+			out[pos] = true
+		}
+		pos = next
+	}
+	return out
 }
 
 // nextHeading is the offset of the first "## " that starts a line at or after
 // from+1 (Python searches content[from:] with ^ matching only after "\n").
-func nextHeading(content string, from int) int {
+func nextHeading(content string, from int, fenced map[int]bool) int {
 	for i := from + 1; i+3 <= len(content); i++ {
-		if content[i-1] == '\n' && content[i:i+3] == "## " {
+		if content[i-1] == '\n' && content[i:i+3] == "## " && !fenced[i] {
 			return i
 		}
 	}
@@ -127,13 +157,14 @@ type topicHead struct{ line, start, end int }
 // a heading is a line that starts with "## " and has at least one more
 // character. lines is the line count of content split on "\n".
 func topicHeads(content string) (heads []topicHead, lines int) {
+	fenced := fencedLineStarts(content)
 	for pos := 0; pos <= len(content); lines++ {
 		lineEnd, next := len(content), len(content)+1
 		if eol := strings.IndexByte(content[pos:], '\n'); eol >= 0 {
 			lineEnd = pos + eol
 			next = lineEnd + 1
 		}
-		if lineEnd-pos > 3 && content[pos:pos+3] == "## " {
+		if lineEnd-pos > 3 && content[pos:pos+3] == "## " && !fenced[pos] {
 			heads = append(heads, topicHead{lines, pos, lineEnd})
 		}
 		pos = next

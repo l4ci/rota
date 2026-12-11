@@ -283,17 +283,19 @@ func TestAddRejectsUnreadableIndexName(t *testing.T) {
 		topic string
 		file  string
 		seed  func(*testing.T, string) *fixture
+		is    error
 	}{
-		{"root", "A]B", "topics/a-b.md", newFixture},
-		{"subtopic", "Godot: A]B", "topics/godot/a-b.md", splitFixture},
+		{"root", "A]B", "topics/a-b.md", newFixture, ErrContent},
+		// A subtopic name has one rule for add and split (checkSubName): ErrUsage.
+		{"subtopic", "Godot: A]B", "topics/godot/a-b.md", splitFixture, ErrUsage},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := tc.seed(t, "")
 			head := headSHA(t, f)
 			remote := gittest.Run(t, f.remote, "rev-parse", "HEAD")
 			res, err := f.clone().Add(context.Background(), AddIn{Topic: tc.topic, Title: "Tip", Body: "Keep it reachable."})
-			if !errors.Is(err, ErrContent) {
-				t.Errorf("err = %v, want ErrContent", err)
+			if !errors.Is(err, tc.is) {
+				t.Errorf("err = %v, want %v", err, tc.is)
 			}
 			if res.Changed || res.Pushed || headSHA(t, f) != head || gittest.Run(t, f.a, "status", "--porcelain", "--untracked-files=all") != "" {
 				t.Error("refused creation changed the checkout or commit history")

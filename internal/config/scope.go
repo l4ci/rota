@@ -138,6 +138,9 @@ func ShowLocal(root, key string, one bool) ([]Entry, error) {
 		out = append(out, e)
 	}
 	if len(out) == 0 && one {
+		if IsCommandKey(key) {
+			return commandChild(doc, key, "local"), nil
+		}
 		return nil, fmt.Errorf("%w %q", ErrUnknownKey, key)
 	}
 	return out, nil

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/acceptance"
+	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/fsio"
 )
 
@@ -35,7 +36,7 @@ func (b *Issues) CheckAcceptance(ref string, in CompleteInput) error {
 	if err != nil || is.State == "closed" {
 		return err
 	}
-	_, err = b.completionAcceptance(is, id, in)
+	_, err = b.completionAcceptance(is, id, in, b.noteSnapshot(is))
 	return err
 }
 
@@ -60,11 +61,11 @@ func (f *File) completionAcceptance(ref string, in CompleteInput) (string, error
 	return record, err
 }
 
-func (b *Issues) completionAcceptance(is Issue, id string, in CompleteInput) (string, error) {
-	if in.Reason != "done" {
+func (b *Issues) completionAcceptance(is Issue, id string, in CompleteInput, notes *noteSnapshot) (string, error) {
+	if in.Reason != "done" || !HasAcceptanceIDs(is.Body) {
 		return "", nil
 	}
-	unmet, ignored, err := b.itemUnmetAcceptance(is)
+	unmet, ignored, err := notes.unmetAcceptance(is.Body, b.LookupProof)
 	if err != nil {
 		return "", err
 	}
@@ -90,8 +91,15 @@ func completionPreflight(id string, in CompleteInput, acceptance func() (string,
 		return "", err
 	}
 	if in.Reason == "done" && !in.NoProof {
-		if err := requireProof(id, proofCount); err != nil {
+		// MergePRGated instead collects unproven items so they can receive
+		// feedback together.
+		n, ignored, err := proofCount()
+		if err != nil {
 			return "", err
+		}
+		if n <= 0 {
+			return "", refused(blockedby.ProofMissing, ErrProofMissing,
+				"[%s] no proof recorded%s, pass --no-proof to override", id, ignoredNoteSuffix(ignored))
 		}
 	}
 	return record, nil

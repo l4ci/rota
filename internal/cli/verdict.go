@@ -655,11 +655,7 @@ func debugReset(fs *flag.FlagSet) RunFunc {
 		if res, err := clearGate(c, gate.DebugReset, bug, conf, nil, nil); err != nil {
 			return res, err
 		}
-		sha := ""
-		if out, err := verdictHead(c, root, "HEAD"); err == nil {
-			sha = strings.TrimSpace(out)
-		}
-		r := verdict.NewRecord(verdict.DebugReset, verdict.Reset, sha, verdict.Body{Summary: strings.TrimSpace(*reason)}, c.deps().Now())
+		r := debugCountRecord(c, root, verdict.DebugReset, verdict.Reset, verdict.Body{Summary: strings.TrimSpace(*reason)})
 		cleared, err := verdict.ResetItem(root, bug, r)
 		if err != nil {
 			return Result{}, err
@@ -667,10 +663,14 @@ func debugReset(fs *flag.FlagSet) RunFunc {
 		d := jsonx.NewObject()
 		d.Set("bugId", bug)
 		d.Set("failedFixes", 0)
-		d.Set("cleared", cleared)
-		d.Set("changed", cleared > 0)
-		return Result{Data: d, Text: "reset " + bug + " (" + strconv.Itoa(cleared) + " cleared)"}, nil
+		return debugResetResult(d, bug, cleared), nil
 	}
+}
+
+func debugResetResult(d *jsonx.Object, key string, cleared int) Result {
+	d.Set("cleared", cleared)
+	d.Set("changed", cleared > 0)
+	return Result{Data: d, Text: "reset " + key + " (" + strconv.Itoa(cleared) + " cleared)"}
 }
 
 // ---- debug work-fix
@@ -699,14 +699,12 @@ func workFixTarget(c *Ctx, args []string, task string) (root, bug, key string, e
 	return
 }
 
-func workFixRecord(c *Ctx, root, v string, body verdict.Body) verdict.Record {
+// debugCountRecord retains the counter contract's optional HEAD: resets and
+// work-fix bookkeeping also work when no commit can be resolved.
+func debugCountRecord(c *Ctx, root, kind, v string, body verdict.Body) verdict.Record {
 	sha := ""
 	if out, err := verdictHead(c, root, "HEAD"); err == nil {
 		sha = strings.TrimSpace(out)
-	}
-	kind := verdict.WorkFix
-	if v == verdict.Reset {
-		kind = verdict.WorkFixReset
 	}
 	return verdict.NewRecord(kind, v, sha, body, c.deps().Now())
 }
@@ -720,7 +718,7 @@ func workFixAttempt(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return backlogFail(err)
 		}
-		n, ok, err := verdict.AddWorkFix(root, key, workFixRecord(c, root, verdict.Fail, verdict.Body{}))
+		n, ok, err := verdict.AddWorkFix(root, key, debugCountRecord(c, root, verdict.WorkFix, verdict.Fail, verdict.Body{}))
 		if err != nil {
 			return Result{}, err
 		}
@@ -751,7 +749,7 @@ func workFixPass(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return backlogFail(err)
 		}
-		if _, _, err := verdict.AddWorkFix(root, key, workFixRecord(c, root, verdict.Pass, verdict.Body{})); err != nil {
+		if _, _, err := verdict.AddWorkFix(root, key, debugCountRecord(c, root, verdict.WorkFix, verdict.Pass, verdict.Body{})); err != nil {
 			return Result{}, err
 		}
 		d := jsonx.NewObject()
@@ -791,14 +789,12 @@ func workFixReset(fs *flag.FlagSet) RunFunc {
 		if res, err := clearGate(c, gate.DebugReset, key, conf, nil, nil); err != nil {
 			return res, err
 		}
-		r := workFixRecord(c, root, verdict.Reset, verdict.Body{Summary: strings.TrimSpace(*reason)})
+		r := debugCountRecord(c, root, verdict.WorkFixReset, verdict.Reset, verdict.Body{Summary: strings.TrimSpace(*reason)})
 		cleared, err := verdict.ResetWorkFix(root, key, r)
 		if err != nil {
 			return Result{}, err
 		}
-		d.Set("cleared", cleared)
-		d.Set("changed", cleared > 0)
-		return Result{Data: d, Text: "reset " + key + " (" + strconv.Itoa(cleared) + " cleared)"}, nil
+		return debugResetResult(d, key, cleared), nil
 	}
 }
 

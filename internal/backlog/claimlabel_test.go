@@ -30,7 +30,7 @@ func TestIsClaimLabel(t *testing.T) {
 		{"", false},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
-			if got := IsClaimLabel(tc.label); got != tc.want {
+			if got := IsClaimLabel(tc.label, tracker.LabelMatcher{}); got != tc.want {
 				t.Fatalf("IsClaimLabel(%q) = %v; want %v", tc.label, got, tc.want)
 			}
 		})
@@ -52,7 +52,7 @@ func TestHasClaimLabel(t *testing.T) {
 		{"bare prefix", []string{"", "claimed:"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := HasClaimLabel(tc.labels); got != tc.want {
+			if got := HasClaimLabel(tc.labels, tracker.LabelMatcher{}); got != tc.want {
 				t.Fatalf("HasClaimLabel(%q) = %v; want %v", tc.labels, got, tc.want)
 			}
 		})

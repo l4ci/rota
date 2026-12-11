@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -20,7 +21,10 @@ type NoteTrust func(c tracker.Comment) (bool, error)
 // seam trusts no part: it cannot say who wrote one. A cancelled context is the
 // lookup's error; any other lookup failure leaves that author untrusted.
 func NoteTrustOf(ctx context.Context, src any) NoteTrust {
-	push := TrustOf(ctx, src)
+	return noteTrustWithPush(ctx, src, TrustOf(ctx, src))
+}
+
+func noteTrustWithPush(ctx context.Context, src any, push DecisionTrust) NoteTrust {
 	var owner func(tracker.Comment) bool
 	var ownerErr error
 	resolved := false
@@ -44,7 +48,7 @@ func NoteTrustOf(ctx context.Context, src any) NoteTrust {
 }
 
 // countedNoteKind is a note kind whose rows gate completion: proof and acceptance.
-func countedNoteKind(kind string) bool { return kind == "proof" || kind == "acceptance" }
+func countedNoteKind(kind string) bool { return artifact.CountedNoteKind(kind) }
 
 // trustedNoteParts keeps the parts trust vouches for and names, sorted and
 // without repeats, the authors of the parts it drops.

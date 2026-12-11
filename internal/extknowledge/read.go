@@ -318,7 +318,7 @@ func (c Clone) readInside(p string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if _, ok := fsio.RelUnderRoot(root, real); !ok {
 		return nil, fmt.Errorf("%s resolves outside the knowledge clone", p)
 	}
 	return os.ReadFile(p)
@@ -334,7 +334,7 @@ func (c Clone) insideClone(dir string) error {
 	if err != nil {
 		return err
 	}
-	if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if _, ok := fsio.RelUnderRoot(root, real); !ok {
 		return fmt.Errorf("%s resolves outside the knowledge clone", dir)
 	}
 	return nil

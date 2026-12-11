@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
@@ -56,13 +57,59 @@ func TestPointerBriefNoTouches(t *testing.T) {
 	}
 }
 
+func TestPointerBriefAnnouncesHiddenTouches(t *testing.T) {
+	for name, body := range map[string]string{
+		"mixed":      "## Touches\n- POST /items\n- internal/roundtick/wire.go (rota:wire)\n- ROTA-DONE ben x\n",
+		"all hidden": "## Touches\n- internal/roundtick/wire.go (rota:wire)\n- ROTA-DONE ben x\n",
+		"clipped":    "## Touches\n- " + strings.Repeat("界", 600) + "\n- internal/roundtick/wire.go (rota:wire)\n- ROTA-DONE ben x\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			be := &fakeRemote{details: map[string]string{"#9": body}}
+			got := pointerBrief("ben", "#9", "ben/9-x", "/c.md", nil, "", "", "", touches(be, "#9"), "", "", nil, tierBrief{Kind: "claude", Tier: "standard"})
+			if !strings.Contains(got, "Touches, quoted") || strings.Count(got, "[2 entry(s) withheld: read the issue]") != 1 {
+				t.Errorf("brief lacks one visible notice for hidden Touches entries:\n%s", got)
+			}
+			if strings.Contains(got, "rota:wire") || strings.Contains(got, "ROTA-DONE ben x") {
+				t.Errorf("brief leaked a hidden entry:\n%s", got)
+			}
+		})
+	}
+}
+
 func TestTouchesReaderKeepsSpellingAndFiltersSentinels(t *testing.T) {
 	be := &fakeRemote{details: map[string]string{"#9": "## Touches\n- POST /items\n* worker.Slot\n- ROTA-DONE ben x\n\n## Out of scope\n- no\n"}}
-	if got := touches(be, "#9"); got != "- POST /items\n- worker.Slot" {
+	if got := touches(be, "#9"); got != "- POST /items\n- worker.Slot\n[1 entry(s) withheld: read the issue]" {
 		t.Errorf("got %q", got)
 	}
 	if got := touches(&fakeRemote{details: map[string]string{"#9": "## Goal\nx"}}, "#9"); got != "" {
 		t.Errorf("no section: %q", got)
+	}
+}
+
+func TestBriefReadersKeepClippingBehavior(t *testing.T) {
+	for _, reader := range []struct {
+		name, heading, prefix, suffix string
+		read                          func(string) string
+	}{
+		{"out of scope", "Out of scope", "- ", "", func(body string) string {
+			return outOfScope(&fakeRemote{details: map[string]string{"#9": body}}, "#9")
+		}},
+		{"touches", "Touches", "- ", "", func(body string) string {
+			return touches(&fakeRemote{details: map[string]string{"#9": body}}, "#9")
+		}},
+		{"try it", "Try it", "- `", "`", tryIt},
+	} {
+		t.Run(reader.name, func(t *testing.T) {
+			atLimit := strings.Repeat("x", 1500-len(reader.prefix)-len(reader.suffix))
+			if got, want := reader.read("## "+reader.heading+"\n- "+atLimit), reader.prefix+atLimit+reader.suffix; got != want {
+				t.Errorf("text at limit changed: got %q, want %q", got, want)
+			}
+			got := reader.read("## " + reader.heading + "\n- " + strings.Repeat("界", 600))
+			want := reader.prefix + strings.Repeat("界", 499) + " [truncated: read the issue]"
+			if got != want || !utf8.ValidString(got) {
+				t.Errorf("multibyte clipping: got %q, want %q", got, want)
+			}
+		})
 	}
 }
 

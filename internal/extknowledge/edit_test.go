@@ -258,7 +258,7 @@ func TestAmendDateInvalid(t *testing.T) {
 	f := editFixture(t, "")
 	before, n := goFile(t, f), commitCount(t, f)
 	for _, d := range []string{"2026-13-40", "26-10-26", "yesterday"} {
-		if _, err := f.clone().Amend(context.Background(), AmendIn{Topic: "Go", Fragment: "Legacy", Date: d}); !errorsIs(err, ErrUsage) {
+		if _, err := f.clone().Amend(context.Background(), AmendIn{Topic: "Go", Fragment: "Legacy", Date: d}); !errorsIs(err, ErrContent) {
 			t.Errorf("%q: err = %v", d, err)
 		}
 	}

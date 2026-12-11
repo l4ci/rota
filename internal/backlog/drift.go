@@ -129,9 +129,7 @@ func (f *File) Drift(targets []Target) ([]DriftItem, []SymbolDrift, error) {
 	var drift []DriftItem
 	for _, id := range strutil.SortedKeys(hits) {
 		c := hits[id]
-		for i, j := 0, len(c)-1; i < j; i, j = i+1, j-1 {
-			c[i], c[j] = c[j], c[i]
-		}
+		slices.Reverse(c)
 		drift = append(drift, DriftItem{ID: id, Type: id[:1], Commits: c})
 	}
 

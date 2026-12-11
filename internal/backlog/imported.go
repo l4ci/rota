@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
@@ -64,16 +63,15 @@ func ScanImported(root, forRepo string) []Imported {
 	}
 	scanLine := func(line, item, status string) {
 		repos := importedRepos(line)
-		for _, m := range GHRefRe.FindAllStringSubmatch(line, -1) {
-			n, err := itemid.Atoi(m[1])
-			if err == nil {
-				register("github", n, item, repos, status)
-			}
-		}
-		for _, m := range GLRefRe.FindAllStringSubmatch(line, -1) {
-			n, err := itemid.Atoi(m[1])
-			if err == nil {
-				register("gitlab", n, item, repos, status)
+		for _, ref := range []struct {
+			forge string
+			re    *regexp.Regexp
+		}{{"github", GHRefRe}, {"gitlab", GLRefRe}} {
+			for _, m := range ref.re.FindAllStringSubmatch(line, -1) {
+				n, err := itemid.Atoi(m[1])
+				if err == nil {
+					register(ref.forge, n, item, repos, status)
+				}
 			}
 		}
 	}
@@ -117,7 +115,6 @@ func ScanImported(root, forRepo string) []Imported {
 				names = append(names, e.Name())
 			}
 		}
-		sort.Strings(names)
 		for _, name := range names {
 			text, err := fsio.ReadText(filepath.Join(rota, sub, name))
 			if err != nil {

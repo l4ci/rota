@@ -3,6 +3,7 @@ package backlog
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -102,5 +103,62 @@ func TestNotePutLeavesUntrustedPartAlone(t *testing.T) {
 	}
 	if len(tr.Issues[0].Comments) != 2 || mallory != 1 || mine != 1 {
 		t.Fatalf("comments: %+v", tr.Issues[0].Comments)
+	}
+}
+
+// A note whose header says it has n parts but whose parts are not 1..n is
+// torn: a read and a write both refuse it, so a short note is never taken for
+// the whole one and written back.
+func TestNoteWithMissingPartIsRefused(t *testing.T) {
+	part := func(id string, hdr string, body string) tracker.Comment {
+		return tracker.Comment{ID: id, Author: "maintainer", Body: "<!-- rota:design " + hdr + " -->\n" + body}
+	}
+	for name, comments := range map[string][]tracker.Comment{
+		"part 2 of 3 missing": {part("1", "1/3", "one\n"), part("3", "3/3", "three\n")},
+		"last part missing":   {part("1", "1/2", "one\n")},
+		"duplicate part":      {part("1", "1/2", "one\n"), part("2", "1/2", "uno\n")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := trustIssues(t, comments...)
+			if text, ok, err := b.NoteGet("1", "design"); err == nil {
+				t.Errorf("NoteGet read a torn note as %q (found %v)", text, ok)
+			}
+			if _, err := b.NotePut("1", "design", "rewritten\n"); err == nil {
+				t.Errorf("NotePut rewrote a torn note")
+			}
+		})
+	}
+	whole := trustIssues(t, part("1", "1/2", "one\n"), part("2", "2/2", "two\n"))
+	if text, ok, err := whole.NoteGet("1", "design"); err != nil || !ok || text != "one\ntwo" {
+		t.Errorf("whole note: %q %v %v", text, ok, err)
+	}
+}
+
+func twoPartNote(author, idBase string) []tracker.Comment {
+	a, _ := strconv.Atoi(idBase)
+	return []tracker.Comment{
+		{ID: strconv.Itoa(a), Author: author, Body: "<!-- rota:proof 1/2 -->\n## Proof\n- a · PASS · ok\n"},
+		{ID: strconv.Itoa(a + 1), Author: author, Body: "<!-- rota:proof 2/2 -->\n- b · PASS · ok\n"},
+	}
+}
+
+func TestTwoTrustedAuthorsWithCompleteMultiPartNotesAreNotIncomplete(t *testing.T) {
+	comments := append(twoPartNote("fake-user", "10"), twoPartNote("maintainer", "20")...)
+	b := trustIssues(t, comments...)
+	if _, ok, _, err := b.NoteGetTrusted("1", "proof"); err != nil || !ok {
+		t.Fatalf("each author's note is complete: ok %v err %v", ok, err)
+	}
+}
+
+func TestTornNoteRefusalSaysRetryBeforeRemove(t *testing.T) {
+	b := trustIssues(t, twoPartNote("fake-user", "10")[:1]...)
+	_, _, _, err := b.NoteGetTrusted("1", "proof")
+	var ref *RefusedError
+	if !errors.As(err, &ref) {
+		t.Fatalf("want refusal, got %v", err)
+	}
+	retry, rm := strings.Index(ref.Msg, "retry"), strings.Index(ref.Msg, "rota item note rm")
+	if retry < 0 || rm < 0 || retry > rm || !strings.Contains(ref.Msg, "still") {
+		t.Fatalf("retry must come before rm and rm only after a failed retry: %q", ref.Msg)
 	}
 }

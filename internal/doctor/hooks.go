@@ -31,6 +31,9 @@ func (d *runner) hook() Check {
 	var parts []string
 	failed := false
 	for _, a := range d.in.Accounts {
+		if a.Dir == "" {
+			continue // accounts() fails it; an empty CLAUDE_CONFIG_DIR would probe the default home
+		}
 		r, ran := d.run(bin, []string{"integration", "status"}, []string{"CLAUDE_CONFIG_DIR=" + d.expand(a.Dir)})
 		if !ran || r.ExitCode != 0 {
 			failed = true
@@ -43,6 +46,9 @@ func (d *runner) hook() Check {
 		}
 		parts = append(parts, a.Name+": "+state)
 	}
+	if len(parts) == 0 {
+		return skip("hook", "no account in round.accounts has a dir")
+	}
 	if failed {
 		return fail("hook", strings.Join(parts, "; "), hookHint)
 	}
@@ -53,7 +59,7 @@ func (d *runner) hook() Check {
 // applies is false when the round host has no herdr integration (nothing to
 // look up), ok whether the binary is on PATH.
 func (d *runner) herdrBinary() (bin string, applies, ok bool) {
-	if !host.CapabilitiesForKind(d.roundHost()).Harness.HerdrIntegration {
+	if !host.CapabilitiesForKind(d.in.RoundHost).Harness.HerdrIntegration {
 		return "", false, false
 	}
 	bin, ok = d.in.Look(host.Herdr.Binary())
@@ -223,39 +229,12 @@ func (d *runner) switchCheck() Check {
 
 func (d *runner) stopHook() Check {
 	const name = "stop-hook"
-	if d.in.ProjectRoot == "" {
-		return skip(name, "not inside a rota project")
-	}
-	if in, bad := d.optIn(); !in {
-		return notInstalled(name, bad)
-	}
-	found := map[string]string{}
-	files := d.hooks().InScope()
-	for _, f := range files {
-		for ev, c := range f.Events {
-			if _, ok := found[ev]; !ok {
-				found[ev] = c
-			}
-		}
-	}
-	var missing []string
-	for _, ev := range []string{"Stop", "SessionStart"} {
-		if _, ok := found[ev]; !ok {
-			missing = append(missing, ev)
-		}
-	}
-	if len(missing) > 0 {
-		detail := "no # rota-hook entry for " + strings.Join(missing, " and ")
-		if bad := unreadable(files); len(bad) > 0 {
-			detail += " (cannot read " + strings.Join(bad, ", ") + ")"
-		}
-		return fail(name, detail, stopHookHint)
-	}
-	for _, ev := range []string{"Stop", "SessionStart"} {
-		first := strings.Fields(found[ev])[0]
-		if _, ok := d.resolve(first); !ok {
-			return fail(name, ev+" hook runs "+first+", which is not found", stopHookHint)
-		}
+	events := []string{"Stop", "SessionStart"}
+	c, ok := d.rotaHooks(name, stopHookHint, d.hooks().InScope(), events, func(missing []string) string {
+		return "no # rota-hook entry for " + strings.Join(missing, " and ")
+	})
+	if !ok {
+		return c
 	}
 	return pass(name, "Stop and SessionStart hooks run rota")
 }
@@ -264,36 +243,71 @@ func (d *runner) stopHook() Check {
 // scope: project-local is untracked, so a worker worktree never reads it.
 func (d *runner) guardHook() Check {
 	const name = "guard-hook"
-	if d.in.ProjectRoot == "" {
-		return skip(name, "not inside a rota project")
-	}
-	if in, bad := d.optIn(); !in {
-		return notInstalled(name, bad)
-	}
-	cmd := ""
-	files := d.hooks().Worktree()
-	for _, f := range files {
-		if c, ok := f.Events[hook.EventGuard]; ok && cmd == "" {
-			cmd = c
-		}
-	}
-	if cmd == "" {
-		detail := "no # rota-hook PreToolUse entry in project or user scope (project-local does not reach worker worktrees)"
-		if bad := unreadable(files); len(bad) > 0 {
-			detail += " (cannot read " + strings.Join(bad, ", ") + ")"
-		}
-		return fail(name, detail, guardHookHint)
-	}
-	first := strings.Fields(cmd)[0]
-	if _, ok := d.resolve(first); !ok {
-		return fail(name, "PreToolUse hook runs "+first+", which is not found", guardHookHint)
+	c, ok := d.rotaHooks(name, guardHookHint, d.hooks().Worktree(), []string{hook.EventGuard}, func([]string) string {
+		return "no # rota-hook PreToolUse entry in project or user scope (project-local does not reach worker worktrees)"
+	})
+	if !ok {
+		return c
 	}
 	for _, k := range harness.Kinds() {
-		if plan := harness.ResolveDiagnoser(k).Doctor(); plan.Unguarded && d.in.Kinds[k].Tiers {
+		if plan := harness.ResolveDiagnoser(k).Doctor(); plan.Unguarded && d.kindInUse(plan, d.in.Kinds[k]) {
 			return Check{Name: name, Status: Warn, Detail: "PreToolUse guard covers Claude workers only; " + plan.Title + " workers are not guarded"}
 		}
 	}
 	return pass(name, "PreToolUse guard runs rota")
+}
+
+// rotaHooks is the skeleton of the hook checks: skip outside a project or
+// without the opt-in, then every event needs a "# rota-hook" entry in files
+// (the first file that has it wins) whose command resolves. ok is false when
+// c is the skip or failure to report; noEntry words the missing events.
+func (d *runner) rotaHooks(name, hint string, files []hook.File, events []string, noEntry func(missing []string) string) (c Check, ok bool) {
+	if d.in.ProjectRoot == "" {
+		return skip(name, "not inside a rota project"), false
+	}
+	if in, bad := d.optIn(); !in {
+		return notInstalled(name, bad), false
+	}
+	found := map[string]string{}
+	for _, f := range files {
+		for ev, cmd := range f.Events {
+			if _, ok := found[ev]; !ok {
+				found[ev] = cmd
+			}
+		}
+	}
+	var missing []string
+	for _, ev := range events {
+		if _, ok := found[ev]; !ok {
+			missing = append(missing, ev)
+		}
+	}
+	if len(missing) > 0 {
+		detail := noEntry(missing)
+		if bad := unreadable(files); len(bad) > 0 {
+			detail += " (cannot read " + strings.Join(bad, ", ") + ")"
+		}
+		return fail(name, detail, hint), false
+	}
+	for _, ev := range events {
+		first := strings.Fields(found[ev])[0]
+		if _, ok := d.resolve(first); !ok {
+			return fail(name, ev+" hook runs "+first+", which is not found", hint), false
+		}
+	}
+	return Check{}, true
+}
+
+// kindInUse is whether a project runs workers of a harness kind. The kind's
+// own check skips when the binary is missing and no account is configured, so
+// a binary on PATH or an account is use; a set tier map is an explicit opt-in.
+// The tier map alone is not the signal: it is optional for Codex (#68).
+func (d *runner) kindInUse(plan harness.Doctor, in KindInput) bool {
+	if in.Tiers || hasAccounts(in.Homes) {
+		return true
+	}
+	_, have := d.in.Look(plan.Binary)
+	return have
 }
 
 // resolve finds the executable a hook command starts with; a path with a slash

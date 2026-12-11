@@ -16,6 +16,7 @@ import (
 func finishDeps(slot string) *Deps { return finishWith(testDeps(), slot) }
 
 func finishWith(d *Deps, slot string) *Deps {
+	spanForgeDeps(d, "[]") // finish reads the PR base: no PRs by default
 	real := d.Getenv
 	d.Getenv = func(k string) string {
 		if k == "ROTA_SLOT" {

@@ -153,7 +153,7 @@
 {"name":"fieldset/detail-refused","steps":[{"exit":4,"env":{"data":{"blockedBy":"backend","changed":false},"error":{"code":"refused","exit":4,"hint":"--name detail points at a file; issues have a body instead","message":"not available when issues.source is a tracker"},"ok":false},"db":"b531f6a20b50548c"}]}
 {"name":"fieldset/home-repo-config","steps":[{"exit":0,"env":{"data":{"changed":true,"field":"milestone","id":"api:1","type":"F","value":"M07"},"ok":true},"db":"a78cb08edee20187"}]}
 {"name":"fieldset/home-repo-unregistered","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"issues.homeRepo 'ghost' is not a registered sub-repo (registered: api, web)"},"ok":false},"db":"b531f6a20b50548c"}]}
-{"name":"fieldset/milestone-bad-format","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"issue mode takes one milestone ID like M07, got 'later'"},"ok":false},"db":"b531f6a20b50548c"}]}
+{"name":"fieldset/milestone-bad-format","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"expected one milestone ID like M07, got 'later'"},"ok":false},"db":"b531f6a20b50548c"}]}
 {"name":"fieldset/milestone-clear","steps":[{"exit":0,"env":{"data":{"changed":true,"field":"milestone","id":"web:1","type":"F","value":""},"ok":true},"db":"2c828ff3e61045ab"}]}
 {"name":"fieldset/milestone-clear-none","steps":[{"exit":0,"env":{"data":{"changed":false,"field":"milestone","id":"api:1","type":"F","value":""},"ok":true},"db":"b531f6a20b50548c"}]}
 {"name":"fieldset/milestone-created-bare","steps":[{"exit":0,"env":{"data":{"changed":true,"field":"milestone","id":"api:4","type":"B","value":"M07"},"ok":true},"db":"b054da0b502fd881"}]}

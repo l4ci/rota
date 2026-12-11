@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/pathglob"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // ErrNoCandidates: the directory has no immediate child with a .git entry
@@ -77,11 +78,12 @@ type UmbrellaResult struct {
 }
 
 // Umbrella is hv-bootstrap followed by hv-umbrella-init. seed runs the base
-// seeding (what plain `rota init` does); it is called after the candidate check,
+// seeding (what plain `rota init` does) and reports whether it changed anything,
+// migrations of existing files included; it is called after the candidate check,
 // so ErrNoCandidates leaves nothing behind. Re-running never overwrites: the
 // registry is rebuilt from the selection plus prior registrations still on
 // disk, and the .gitignore block only appends missing lines.
-func Umbrella(root string, opts UmbrellaOptions, seed func() error) (UmbrellaResult, error) {
+func Umbrella(root string, opts UmbrellaOptions, seed func() (bool, error)) (UmbrellaResult, error) {
 	found, err := candidates(root)
 	if err != nil {
 		return UmbrellaResult{}, err
@@ -93,8 +95,10 @@ func Umbrella(root string, opts UmbrellaOptions, seed func() error) (UmbrellaRes
 	reposPath := rotatree.Repos(root)
 	oldRegistry, _ := os.ReadFile(reposPath)
 
+	seeded := false
 	if seed != nil {
-		if err := seed(); err != nil {
+		var err error
+		if seeded, err = seed(); err != nil {
 			return UmbrellaResult{}, err
 		}
 	}
@@ -173,7 +177,7 @@ func Umbrella(root string, opts UmbrellaOptions, seed func() error) (UmbrellaRes
 		res.Created = []string{}
 	}
 	newRegistry, _ := os.ReadFile(reposPath)
-	res.Changed = len(res.Created) > 0 || !bytes.Equal(oldRegistry, newRegistry) || ignored
+	res.Changed = seeded || len(res.Created) > 0 || !bytes.Equal(oldRegistry, newRegistry) || ignored
 	return res, nil
 }
 
@@ -195,11 +199,7 @@ func sortedUnion(a, b []string) []string {
 	for _, n := range b {
 		set[n] = true
 	}
-	var out []string
-	for n := range set {
-		out = append(out, n)
-	}
-	sort.Strings(out)
+	out := strutil.SortedKeys(set)
 	return out
 }
 

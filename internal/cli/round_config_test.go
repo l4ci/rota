@@ -102,6 +102,20 @@ func TestRoundTickReportsInvalidRoundConfig(t *testing.T) {
 	}
 }
 
+func TestRoundStartAndCandidatesKeepConfigContract(t *testing.T) {
+	for _, tc := range []struct {
+		verb string
+		exit int
+	}{{"start", ExitUsage}, {"candidates", ExitResolution}} {
+		t.Run(tc.verb, func(t *testing.T) {
+			code, out, stderr := roundConfigRun(t, `{"round":{"stallMinutes":"soon"}}`, "round", tc.verb)
+			if code != tc.exit || !strings.Contains(out+stderr, "round.stallMinutes must be an integer (got soon)") {
+				t.Fatalf("exit %d, out %q, stderr %q; want exit %d naming round.stallMinutes", code, out, stderr, tc.exit)
+			}
+		})
+	}
+}
+
 func TestSupportRoleWithoutNameRefuses(t *testing.T) {
 	root := trackerProject(t, `{"issues":{"source":"github"},"round":{"scope":"open"}}`)
 	write(t, filepath.Join(root, ".rota", "config.local.json"), `{"round":{"role":"support"}}`)

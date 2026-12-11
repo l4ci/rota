@@ -13,7 +13,7 @@ import (
 func itemStore(t *testing.T) (Store, *artifacttest.Notes, *[]string) {
 	t.Helper()
 	notes, opened, slices := artifacttest.NewNotes(), &[]string{}, &slicesFake{m: map[[2]string]string{}}
-	st := NewNotes(
+	st := NewNotes(t.TempDir(),
 		func(item string) (artifact.Notes, error) { *opened = append(*opened, item); return notes, nil },
 		func() (SliceStore, error) { return slices, nil }, nil)
 	return st, notes, opened
@@ -66,7 +66,7 @@ func TestNotesStoreItemRefs(t *testing.T) {
 // item or a slice, so the tracker is never reached.
 func TestNotesStoreRejectsMalformedBeforeTracker(t *testing.T) {
 	root := project(t)
-	st := NewNotes(
+	st := NewNotes(t.TempDir(),
 		func(string) (artifact.Notes, error) { t.Fatal("item opened"); return nil, nil },
 		func() (SliceStore, error) { t.Fatal("slices opened"); return nil, nil }, nil)
 	for _, key := range []string{"", "#", "x/y", "233x", "PROJ-", "-123", "PROJ-12-3", " 42", "42 ", "PROJ 123", "#B7", "M01-", "M01-S", "M1-B07"} {
@@ -92,7 +92,8 @@ func TestNotesDesignRefTakesItemRefs(t *testing.T) {
 	for _, c := range []struct{ design, ref string }{
 		{"3", "3"}, {"F3", "F3"}, {"#3", "3"}, {"PROJ-123", "PROJ-123"},
 	} {
-		st, _, _ := itemStore(t)
+		st, n, _ := itemStore(t)
+		n.NotePut(c.ref, "design", "# Design")
 		if _, _, err := Add(root, st, AddOpts{Milestone: "M01", Slice: true, Title: "S", Design: c.design}, testDay); err != nil {
 			t.Fatalf("slice %s: %v", c.design, err)
 		}
@@ -104,7 +105,7 @@ func TestNotesDesignRefTakesItemRefs(t *testing.T) {
 			t.Fatalf("item %s: %v", c.design, err)
 		}
 		got, err = Show(st, c.ref)
-		if err != nil || !strings.Contains(got, "design: note:design\n") {
+		if err != nil || !strings.Contains(got, "design: note:"+c.ref+":design\n") {
 			t.Errorf("item design %s: %q %v", c.design, got, err)
 		}
 	}

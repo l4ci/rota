@@ -31,16 +31,18 @@ func (d *Disk) Low(min int) bool {
 // names the rota leftovers that would give space back. It reports nothing when
 // the space is fine, unreadable or the check is off.
 func (d *runner) disk() (Check, bool) {
-	disk, min := d.in.Disk, d.in.MinFreeDiskPercent
-	if !disk.Low(min) {
+	detail, low := d.lowDisk(d.in.Disk, "")
+	if !low {
 		return Check{}, false
 	}
-	pct := disk.FreePercent()
-	detail := fmt.Sprintf("%s has %s free (%.0f%%), under the %d%% threshold", disk.Path, strutil.HumanBytes(disk.Free), pct, min)
 	hint := "free space before a round; set doctor.minFreeDiskPercent to change the threshold"
 	if d.in.ScanLeftovers != nil {
-		if left := d.in.ScanLeftovers(); len(left) > 0 {
+		left, warn := d.in.ScanLeftovers()
+		if len(left) > 0 {
 			hint = "reclaimable rota leftovers: " + strings.Join(left, "; ")
+		}
+		if len(warn) > 0 {
+			hint += "; " + strings.Join(warn, "; ")
 		}
 	}
 	return Check{Name: "disk", Status: Warn, Detail: detail, Hint: hint}, true
@@ -49,14 +51,23 @@ func (d *runner) disk() (Check, bool) {
 // cacheDisk warns when the volume holding the Go build cache is under the same
 // threshold: a full cache volume fails a gate with "no space left on device".
 func (d *runner) cacheDisk() (Check, bool) {
-	disk, min := d.in.CacheDisk, d.in.MinFreeDiskPercent
-	if !disk.Low(min) {
+	detail, low := d.lowDisk(d.in.CacheDisk, " (the Go build cache)")
+	if !low {
 		return Check{}, false
 	}
-	pct := disk.FreePercent()
-	return Check{Name: "go-cache-disk", Status: Warn,
-		Detail: fmt.Sprintf("%s (the Go build cache) has %s free (%.0f%%), under the %d%% threshold", disk.Path, strutil.HumanBytes(disk.Free), pct, min),
-		Hint:   "run: go clean -cache; set doctor.minFreeDiskPercent to change the threshold"}, true
+	return Check{Name: "go-cache-disk", Status: Warn, Detail: detail,
+		Hint: "run: go clean -cache; set doctor.minFreeDiskPercent to change the threshold"}, true
+}
+
+// lowDisk is the warning text when disk is under the configured threshold,
+// naming the volume as its path plus suffix. The share has one decimal so a
+// value just under the threshold does not round up to it.
+func (d *runner) lowDisk(disk *Disk, suffix string) (string, bool) {
+	min := d.in.MinFreeDiskPercent
+	if !disk.Low(min) {
+		return "", false
+	}
+	return fmt.Sprintf("%s%s has %s free (%.1f%%), under the %d%% threshold", disk.Path, suffix, strutil.HumanBytes(disk.Free), disk.FreePercent(), min), true
 }
 
 // repoConfig warns when repo-scope git config moved since the recorded

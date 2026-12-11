@@ -242,7 +242,7 @@ func TestDoctorDiskUsesInjectedDirectories(t *testing.T) {
 				t.Fatalf("cache disk = %+v, want %s", in.CacheDisk, cachePath)
 			}
 			want := "3 leaked temp dirs under " + temp + " (6.0 KiB); inspect these directories manually (cleanup is unavailable here)"
-			got := in.ScanLeftovers()
+			got, _ := in.ScanLeftovers()
 			if len(got) != 1 || got[0] != want {
 				t.Fatalf("leftovers = %q, want %q", got, want)
 			}
@@ -256,7 +256,7 @@ func TestDoctorDiskUsesInjectedDirectories(t *testing.T) {
 			})
 			diskWarn, cacheWarn := false, false
 			for _, c := range rep.Checks {
-				if c.Name == "disk" && c.Status == doctor.Warn && strings.Contains(c.Detail, "1%") && strings.Contains(c.Hint, temp) {
+				if c.Name == "disk" && c.Status == doctor.Warn && strings.Contains(c.Detail, "1.0%") && strings.Contains(c.Hint, temp) {
 					diskWarn = true
 				}
 				if c.Name == "go-cache-disk" && c.Status == doctor.Warn && strings.Contains(c.Hint, "go clean -cache") {
@@ -331,7 +331,7 @@ func TestDoctorDiskLeftoversFollowTheLowVolume(t *testing.T) {
 			if tc.same {
 				want = []string{"1 leaked temp dirs under " + temp + " (1.0 KiB); inspect these directories manually (cleanup is unavailable here)"}
 			}
-			if got := in.ScanLeftovers(); !reflect.DeepEqual(got, want) {
+			if got, _ := in.ScanLeftovers(); !reflect.DeepEqual(got, want) {
 				t.Fatalf("leftovers = %q, want %q", got, want)
 			}
 		})

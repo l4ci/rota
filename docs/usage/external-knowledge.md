@@ -41,7 +41,7 @@ On another machine, clone the same repo and set the key there.
 
 Topic names are technology names (Go, git, GitHub Actions), not project names. External bullets have no tier or hit lifecycle: they are written by a learn pass that already judged them.
 
-New topic and subtopic names must fit the index's unescaped link labels: one line without `]`. `add` refuses an unsupported name with exit 4 before writing topic content or committing. Split plans apply the same label rule and retain their stricter name checks (no `[` or nested `: `); invalid plan names remain exit 2.
+New topic names must fit the index's unescaped link labels: one line without `]`. `add` refuses an unsupported topic name with exit 4 before writing topic content or committing. A subtopic name has one rule for `add` and `split` plans: one line, no `[`, `]` or nested `: `, and a usable file name. A bad one is exit 2 on both.
 
 ## Read it
 
@@ -160,7 +160,7 @@ rota knowledge rm --external --topic Godot --title "Tween leak"
 
 | Verb | Edits | Exit codes |
 |------|-------|------------|
-| `amend --fragment F` with `--seen` and/or `--date` | The bullet's stamp. `--mode append --body-file` stays optional and can ride along; at least one of body, `--seen`, `--date` is required. `--seen` replaces the list, `--seen ""` drops it. `--date` rewrites the date. A bullet with no stamp gets one only when `--date` is given. Other stamp fields (`source:`) are kept as written. | 2 for a missing edit, an invalid `--seen` or a `--date` that is not a real `YYYY-MM-DD`, or `--seen` alone on an unstamped bullet; 3 for no bullet; 4 for several |
+| `amend --fragment F` with `--seen` and/or `--date` | The bullet's stamp. `--mode append --body-file` stays optional and can ride along; at least one of body, `--seen`, `--date` is required. `--seen` replaces the list, `--seen ""` drops it. `--date` rewrites the date. A bullet with no stamp gets one only when `--date` is given. Other stamp fields (`source:`) are kept as written. | 2 for a missing edit, an invalid `--seen`, or `--seen` alone on an unstamped bullet; 3 for no bullet; 4 for several or a `--date` that is not a real `YYYY-MM-DD` (as on `add`) |
 | `replace --old X --new Y` | Title and body text. A stamp is never matched: an `--old` that sits only in it, or spans body and stamp, matches nothing. A case-only title change is allowed. | 3 for no match; 4 for several bullets, a `--new` with `-->` or a line break, or a new title another bullet of the topic family holds (README, subtopics and stray flat file) |
 | `rm --title S` | Deletes the bullet. | 3 for an unknown title; 4 for several with that title |
 

@@ -164,7 +164,7 @@ type Deps struct {
 
 	UpdateEnv        func() update.Env
 	InstalledVersion func() string
-	SeedBase         func(root string) error
+	SeedBase         func(root string) (bool, error)
 	IsTerminal       func(f any) bool
 	// Keychain is the OS keychain `rota connect` stores secrets in; nil means
 	// none on this machine. ConnTesters make the authenticated read of a
@@ -621,13 +621,4 @@ func trackerRefusal(err error) error {
 		e.Data = data
 	}
 	return out
-}
-
-// failData is the Result carrying the failure data err holds, if any.
-func failData(err error) Result {
-	var e *Error
-	if errors.As(err, &e) {
-		return Result{Data: e.Data}
-	}
-	return Result{}
 }

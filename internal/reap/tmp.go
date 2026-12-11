@@ -75,7 +75,7 @@ func tmpName(name string) bool {
 
 // heldTmp returns "" when nothing owns the entry at path, else why it is held.
 // Anything it cannot prove is held. uses and usesErr are one read of the
-// process table (findUses or removeUses); walkErr is entryStat's, an unreadable part whose
+// process table (sharedUses or removeUses); walkErr is entryStat's, an unreadable part whose
 // mtime newest does not cover.
 func (s *state) heldTmp(path string, newest time.Time, walkErr error, uses []ProcUse, usesErr error) string {
 	if walkErr != nil {
@@ -140,17 +140,14 @@ func (s *state) sharedUses() *usesRead {
 	if s.table == nil {
 		s.progress("reading the process table")
 		started := clock()
-		uses, err := s.readUses()
+		var uses []ProcUse
+		err := errors.New("no process table on this host")
+		if s.in.ProcessUses != nil {
+			uses, err = s.in.ProcessUses()
+		}
 		s.table = &usesRead{uses, err, started, clock()}
 	}
 	return s.table
-}
-
-// findUses is the read every finder of one Find shares: without /proc a read
-// is a whole lsof run. Removers call removeUses, never this.
-func (s *state) findUses() ([]ProcUse, error) {
-	r := s.sharedUses()
-	return r.uses, r.err
 }
 
 // removeUses is the read a remover checks an entry against, its tree newest
@@ -180,14 +177,6 @@ func (s *state) progress(step string) {
 	if s.in.Progress != nil {
 		s.in.Progress(step)
 	}
-}
-
-// readUses reads the process table afresh; no reader is an error.
-func (s *state) readUses() ([]ProcUse, error) {
-	if s.in.ProcessUses == nil {
-		return nil, errors.New("no process table on this host")
-	}
-	return s.in.ProcessUses()
 }
 
 // TmpEntry is one direct child of the project temp root that reap may list.
@@ -244,7 +233,8 @@ func findTmp(_ context.Context, s *state) ([]Candidate, error) {
 	if len(ents) == 0 {
 		return nil, nil
 	}
-	uses, usesErr := s.findUses()
+	r := s.sharedUses() // one read shared by every finder of a Find: without /proc it is a whole lsof run
+	uses, usesErr := r.uses, r.err
 	var out []Candidate
 	for _, e := range ents {
 		out = append(out, Candidate{ID: KindTmp + ":" + e.Name, Kind: KindTmp, Name: e.Name, Path: e.Path, Size: e.Size,

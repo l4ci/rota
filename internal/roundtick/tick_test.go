@@ -509,6 +509,30 @@ func TestTrainExcludedMemberIsGateFailedNotMerged(t *testing.T) {
 	}
 }
 
+func TestTrainCulpritWithoutVerdictIsAGateErrorAndHeld(t *testing.T) {
+	f := &fake{slots: []Slot{
+		{Name: "a", State: "done", PR: "#1"}, {Name: "b", State: "done", PR: "#2"}}}
+	f.trainOut = func([]string) TrainRun {
+		return TrainRun{Result: landing.TrainResult{
+			Verdict: landing.GatePass,
+			Members: []landing.TrainMember{{Target: "a", Landed: true}},
+			Landed:  []string{"a"},
+			Culprits: []landing.TrainCulprit{{Target: "b", PR: "#2",
+				Gate: landing.GateResult{Verdict: "", Err: "boom"}}},
+		}}
+	}
+	r, err := Run(context.Background(), f.env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.NeedsYou) != 1 || r.NeedsYou[0].Target != "b" || r.NeedsYou[0].Why != "gate-error: boom" {
+		t.Fatalf("needsYou %+v, want b as gate-error: boom", r.NeedsYou)
+	}
+	if r.Held["b"] == "" {
+		t.Fatalf("held %v: b is held like a gate-error", r.Held)
+	}
+}
+
 func TestTrainBaseMovedSkipsEveryone(t *testing.T) {
 	f := &fake{slots: []Slot{{Name: "a", State: "done", PR: "#1"}, {Name: "b", State: "done", PR: "#2"}}}
 	f.trainOut = func([]string) TrainRun { return TrainRun{Result: landing.TrainResult{Verdict: "base-moved"}} }

@@ -388,6 +388,8 @@ Candidates carry four checks:
   `Subsystem:` field clash on `subsystem:<name>`. By default a scope clash only warns and the item
   stays ready; `round.scopeOverlap: block` makes it fail like a shared file. `--accept-overlap` skips
   both. `assign` copies the issue's `## Touches` into the worker brief after `## Out of scope`.
+  Entries that resemble brief sentinels are withheld, with a count and a notice to read the issue;
+  they still participate in overlap checks.
 
 Every candidate has one of four scope sources, shown as `scopeSource` in `rota round candidates --json`:
 
@@ -823,10 +825,27 @@ reads like `$X -f bar`, and `git $(echo push --force origin topic) --short` like
 `git $(echo status) --short`. Aliases already in the repo or user config (from an earlier
 `git config alias.p push`) are not read. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces
-(`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen. A harder stop
-belongs on the git or forge side (a pre-push hook, or branch protection that refuses base pushes from worker
-credentials). Codex
-workers have no guard (`doctor` warns when Codex tiers are set); a Codex guard is a separate piece of work.
+(`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen.
+
+Every worker worktree also has a git pre-push hook, for Claude, Codex and OpenCode alike.
+It receives the actual refs and object IDs from git, refuses updates to base branches, and
+allows a non-fast-forward update or deletion only on the slot's registered branch. Normal
+pushes to the worker's branch pass. Assignment, transfer and worktree rebuilding retain this
+hook through a worktree-local `core.hooksPath` and `extensions.worktreeConfig`; main and other
+worktrees keep their own hooks. The project's existing pre-push hook runs afterward with the
+same arguments and input, including hooks managed through a project `core.hooksPath`. Other
+project hooks remain linked through, including standard hooks added after slot creation.
+Existing standalone worker clones also keep their own hook configuration; a plain
+subdirectory inside another checkout is refused. The text guard stays as an early refusal and rejects
+`git push --no-verify` and changes to `core.hooksPath` without adding new shell parsing rules.
+
+The pre-push hook is the push stop for every harness, including pushes made by scripts or
+binaries. It does not cover forge API writes or `gh pr merge`; those keep the text guard's
+forge merge rule. Codex and OpenCode have no text command guard, so those operations remain
+outside their local guardrail. Hooks can be bypassed by deliberately changing configuration
+or using `--no-verify`; forge branch protection supplies the credential boundary. Projects
+with a shared `core.worktree` or `core.bare=true` must move those settings to the main
+worktree config before rota can enable worktree-local hooks.
 
 ## Layout
 
@@ -839,6 +858,9 @@ rota layout split     # the desktop view: workers join the orchestrator's tab
 rota layout tabs      # the mobile view (the default): one tab per worker
 rota layout           # which one each project is in: split, tabs or mixed
 ```
+
+The report treats an unreadable or corrupt worker registry as empty and continues with the other
+projects. `split` and `tabs` refuse that registry before moving its panes.
 
 The choice is remembered for the round: after `rota layout split`, every worker `round assign`,
 `round transfer` or a re-dispatch spawns joins the grid instead of getting a tab, until
@@ -1257,6 +1279,10 @@ then adds what the repo shows: runs per Playwright project and spec from `playwr
 module, helpers declared in more than one test file, `package.json` test scripts that no `test.fast`,
 `test.full` or `test.e2e` command references, and README counts that disagree with `--list`. It runs
 no suite and changes no test. A report with no missing evidence records an audit checkpoint.
+
+A ledger line whose `detail` is present but is not a JSON object makes the ledger evidence
+unavailable, including when `detail` is `null`. A missing `detail` is allowed; a verification
+event without measurements is reported as a malformed event.
 
 Two opt-in thresholds (0, the default, disables each) make `/rota-work` and `/rota-orchestrate`
 suggest a maintenance round in their reconcile step: `test.audit.maxFullGateSeconds` (the latest

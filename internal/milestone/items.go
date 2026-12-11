@@ -57,7 +57,7 @@ func itemsBody(items []ItemRef) string {
 // cannot go stale before the write; items may take other locks, and must take
 // them after this one.
 func SyncItemsWith(root, id string, items func() ([]ItemRef, error)) (changed bool, err error) {
-	if err = checkID(id); err != nil {
+	if err = CheckID(id); err != nil {
 		return
 	}
 	p := detailPath(root, id)

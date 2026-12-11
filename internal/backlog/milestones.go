@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/marker"
 	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -106,6 +107,13 @@ func highestMilestoneNumber(found []tracker.Milestone) int {
 // The lowest open number wins per MNN (the lowest closed when none is open);
 // duplicates are reported through Warn.
 func (b *Issues) trackingIssues() (map[string]Issue, error) {
+	return b.lookupTrackingIssues(false, b.warn)
+}
+
+// lookupTrackingIssues shares selection while preserving the callers' policies:
+// normal milestone reads warn on duplicates; sub-milestone creation re-checks
+// labels returned by the home tracker and stays silent about duplicates.
+func (b *Issues) lookupTrackingIssues(recheckLabel bool, warn func(string)) (map[string]Issue, error) {
 	tr, err := b.tracker()
 	if err != nil {
 		return nil, err
@@ -118,6 +126,9 @@ func (b *Issues) trackingIssues() (map[string]Issue, error) {
 	groups := map[string][]Issue{}
 	var order []string
 	for _, is := range list {
+		if recheckLabel && !tracker.HasLabel(tr, is.Labels, label) {
+			continue
+		}
 		if id, _, ok := ms.ParseTitle(is.Title); ok {
 			if _, seen := groups[id]; !seen {
 				order = append(order, id)
@@ -128,14 +139,9 @@ func (b *Issues) trackingIssues() (map[string]Issue, error) {
 	out := map[string]Issue{}
 	for _, mid := range order {
 		g := groups[mid]
-		sort.SliceStable(g, func(i, j int) bool {
-			if (g[i].State != "open") != (g[j].State != "open") {
-				return g[j].State != "open"
-			}
-			return tracker.CompareKeys(g[i].Key, g[j].Key) < 0
-		})
+		sort.SliceStable(g, func(i, j int) bool { return trackerBefore(g[i], g[j]) })
 		out[mid] = g[0]
-		if len(g) > 1 {
+		if len(g) > 1 && warn != nil {
 			keys := make([]tracker.IssueKey, len(g))
 			for i, is := range g {
 				keys[i] = is.Key
@@ -145,10 +151,18 @@ func (b *Issues) trackingIssues() (map[string]Issue, error) {
 			for _, k := range keys {
 				parts = append(parts, k.Ref())
 			}
-			b.warn(fmt.Sprintf("%d tracking issues carry %s (%s); using %s", len(g), mid, strings.Join(parts, ", "), g[0].Key.Ref()))
+			warn(fmt.Sprintf("%d tracking issues carry %s (%s); using %s", len(g), mid, strings.Join(parts, ", "), g[0].Key.Ref()))
 		}
 	}
 	return out, nil
+}
+
+// trackerBefore orders tracking issues: open before closed, then lower key.
+func trackerBefore(a, b Issue) bool {
+	if (a.State == "open") != (b.State == "open") {
+		return a.State == "open"
+	}
+	return tracker.CompareKeys(a.Key, b.Key) < 0
 }
 
 // TrackerIssue is the tracking issue of milestone mid; the error wraps
@@ -240,11 +254,7 @@ func (b *Issues) MilestoneList() ([]ms.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(all))
-	for id := range all {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := strutil.SortedKeys(all)
 	rows := []ms.Entry{}
 	for _, id := range ids {
 		is := all[id]
@@ -267,6 +277,9 @@ func (b *Issues) MilestoneList() ([]ms.Entry, error) {
 // MilestoneShow is the milestone plan text: the issue body without its
 // fields block, trailing newlines trimmed.
 func (b *Issues) MilestoneShow(mid string) (string, error) {
+	if err := ms.CheckID(mid); err != nil {
+		return "", err
+	}
 	is, err := b.TrackerIssue(mid)
 	if err != nil {
 		return "", err
@@ -396,10 +409,6 @@ func (b *Issues) nativeMilestone(mt MilestoneTracker, mid string, is Issue) (*tr
 // Depends field. It reports whether the plan text (as MilestoneShow reads
 // it) changed.
 func (b *Issues) MilestonePut(mid, text string) (bool, error) {
-	text, err := milestoneText(mid, text)
-	if err != nil {
-		return false, err
-	}
 	return b.writePlan(mid, func(string) (string, bool, error) { return text, true, nil })
 }
 
@@ -415,24 +424,16 @@ func (b *Issues) MilestoneUpdate(mid string, fn func(old string) (string, error)
 		if err != nil || next == old {
 			return "", false, err
 		}
-		next, err = milestoneText(mid, next)
-		return next, err == nil, err
+		return next, true, nil
 	})
-}
-
-// milestoneText normalises the newlines of a plan text and refuses one without
-// frontmatter `id: <mid>`.
-func milestoneText(mid, text string) (string, error) {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	if ms.TextID(text) != mid {
-		return "", errf(ErrMilestoneText, "milestone text needs frontmatter with 'id: %s'", mid)
-	}
-	return text, nil
 }
 
 // writePlan reads mid's tracking issue and, in one body edit, replaces its plan
 // text with what plan returns for the body read; ok false leaves it alone.
 func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok bool, err error)) (bool, error) {
+	if err := ms.CheckID(mid); err != nil {
+		return false, err
+	}
 	is, err := b.TrackerIssue(mid)
 	if err != nil {
 		return false, err
@@ -447,6 +448,10 @@ func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok b
 		if err != nil || !ok {
 			return false, err
 		}
+		text, err = ms.PrepareText(mid, text, b.msStatusOf(is))
+		if err != nil {
+			return false, errf(ErrMilestoneText, "%s", err)
+		}
 		fm, _, _ := frontmatter.Parse(text)
 		_, children, _ := ms.SplitChildren(d.Text)
 		if _, has := fm["depends"]; has {
@@ -455,7 +460,6 @@ func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok b
 			}
 			d.Fields["Depends"] = strings.Join(ms.DependsOf(fm), ", ")
 		}
-		text, _ = frontmatter.UpdateField(text, "status", b.msStatusOf(is))
 		d.Text = ms.JoinChildren(text, children)
 		newBody = RenderFieldsBlock(d.Text, d.Order, d.Fields)
 		return true, nil
@@ -463,7 +467,7 @@ func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok b
 	if err != nil {
 		return false, err
 	}
-	return milestonePlanText(is.Body) != milestonePlanText(newBody), nil
+	return ms.NormalizeText(milestonePlanText(is.Body)) != ms.NormalizeText(milestonePlanText(newBody)), nil
 }
 
 // ChildSync is the outcome of SyncMilestoneChildren: whether the tracking
@@ -607,6 +611,15 @@ func unitLess(a, b string) bool {
 	return a < b
 }
 
+func sortedSliceUnits(parts map[string][]slicePart) []string {
+	units := make([]string, 0, len(parts))
+	for u := range parts {
+		units = append(units, u)
+	}
+	sort.Slice(units, func(i, j int) bool { return unitLess(units[i], units[j]) })
+	return units
+}
+
 // SliceUnits is the sorted SNN units that have a plan note on the tracking
 // issue of mid.
 func (b *Issues) SliceUnits(mid string) ([]string, error) {
@@ -618,12 +631,7 @@ func (b *Issues) SliceUnits(mid string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	units := make([]string, 0, len(parts))
-	for u := range parts {
-		units = append(units, u)
-	}
-	sort.Slice(units, func(i, j int) bool { return unitLess(units[i], units[j]) })
-	return units, nil
+	return sortedSliceUnits(parts), nil
 }
 
 // SlicePlans is every slice plan note, ordered by milestone then unit. mid ""
@@ -652,11 +660,7 @@ func (b *Issues) SlicePlans(mid string) ([]SlicePlan, error) {
 		if err != nil {
 			return nil, err
 		}
-		units := make([]string, 0, len(parts))
-		for u := range parts {
-			units = append(units, u)
-		}
-		sort.Slice(units, func(i, j int) bool { return unitLess(units[i], units[j]) })
+		units := sortedSliceUnits(parts)
 		for _, u := range units {
 			ps := parts[u]
 			sort.SliceStable(ps, func(i, j int) bool {

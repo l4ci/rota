@@ -251,6 +251,13 @@ func guardConfigWrite(c *Ctx, root, key, raw string, project, local bool) (confi
 	return layer, Result{}, nil
 }
 
+func checkConfigLayers(global, local, project bool) error {
+	if (global && local) || (global && project) || (local && project) {
+		return Usage("--global, --local and --project each name one layer: pass at most one")
+	}
+	return nil
+}
+
 func configSet(fs *flag.FlagSet) RunFunc {
 	global := fs.Bool("global", false, "write the global config")
 	local := fs.Bool("local", false, "write .rota/config.local.json, this machine only (the default for a machine key)")
@@ -259,8 +266,8 @@ func configSet(fs *flag.FlagSet) RunFunc {
 		if err := argCount(args, 2, 2, "config set takes a key and a value"); err != nil {
 			return Result{}, err
 		}
-		if (*global && *local) || (*global && *project) || (*local && *project) {
-			return Result{}, Usage("--global, --local and --project each name one layer: pass at most one")
+		if err := checkConfigLayers(*global, *local, *project); err != nil {
+			return Result{}, err
 		}
 		var res config.SetResult
 		var err error
@@ -360,8 +367,8 @@ func configUnset(fs *flag.FlagSet) RunFunc {
 		if err := argCount(args, 1, 1, "config unset takes a key"); err != nil {
 			return Result{}, err
 		}
-		if (*global && *local) || (*global && *project) || (*local && *project) {
-			return Result{}, Usage("--global, --local and --project each name one layer: pass at most one")
+		if err := checkConfigLayers(*global, *local, *project); err != nil {
+			return Result{}, err
 		}
 		key := args[0]
 		if err := config.ValidateKey(key); err != nil {

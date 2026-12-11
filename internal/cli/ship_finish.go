@@ -75,6 +75,13 @@ func shipFinish(fs *flag.FlagSet) RunFunc {
 			return Result{}, gitErr(err)
 		}
 		if exists && *commitFlag == "" {
+			// A PR into a milestone branch is measured against that branch.
+			name, _, nerr := splitRemote(c, dir, branch)
+			if nerr != nil {
+				return Result{}, nerr
+			}
+			openPRBase(c, &t, name)
+			base = t.Base
 			commit, err = finishRev(c, dir, "--short", branch)
 		} else {
 			m := *commitFlag
@@ -136,7 +143,7 @@ func shipFinish(fs *flag.FlagSet) RunFunc {
 		}
 		learnObj.Set("nudge", nudge)
 
-		docs := finishGate(cycle.Gate(sig), done)
+		docs := learn
 		if on, e := config.Bool(cfg, "docs.afterWork"); e != nil {
 			return Result{}, &Error{Exit: ExitInternal, Message: e.Error()}
 		} else if !on && done {

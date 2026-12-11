@@ -2,6 +2,7 @@ package worker
 
 import (
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/golden"
 	"github.com/l4ci/rota/internal/repos"
@@ -142,18 +143,23 @@ func TestPoolInitWarnsWhenWorktreesNotIgnored(t *testing.T) {
 	}
 }
 
-// Known quirk, ported as is: a plain directory inside the project passes the
-// "healthy slot" test (`git -C <dir> rev-parse --git-dir` finds the project's
-// own .git), so debris from an interrupted reap is adopted, not cleared. The
-// golden pins what the retired helper did; changing it is a behaviour change.
-func TestPoolInitTreatsAPlainDirInsideTheProjectAsHealthy(t *testing.T) {
+// A plain directory resolves to the parent's git directory. Installing its
+// worker hook would change main's hooksPath, so provisioning refuses it.
+func TestPoolInitRefusesAPlainDirInsideTheProject(t *testing.T) {
 	b := gittest.Project(t, `{}`)
-	os.MkdirAll(filepath.Join(b, ".worktrees", "w1"), 0o755)
-	os.WriteFile(filepath.Join(b, ".worktrees", "w1", "junk"), []byte("x"), 0o644)
-	if _, err := goInit(t, b, InitOpts{Slots: 1, Base: "main"}); err != nil {
+	dir := filepath.Join(b, ".worktrees", "w1")
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "junk"), []byte("x"), 0o644)
+	if _, err := goInit(t, b, InitOpts{Slots: 1, Base: "main"}); err == nil || !strings.Contains(err.Error(), "worktree root") {
+		t.Fatalf("plain directory accepted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "junk")); err != nil {
 		t.Fatal(err)
 	}
-	golden.Check(t, map[string]any{"config": `{}`, "plain dir": ".worktrees/w1 holding junk", "argv": "init --slots 1 --base main"}, map[string]string{"workers.json": registry(t, b)})
+	r, err := git.Exec(bg, b, "config", "--get", "core.hooksPath")
+	if err != nil || r.ExitCode == 0 {
+		t.Fatalf("main hooks changed: %+v %v", r, err)
+	}
 }
 
 func TestPoolReap(t *testing.T) {

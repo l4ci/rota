@@ -76,9 +76,14 @@ func runLayout(c *Ctx, mode, project string) (Result, error) {
 	loaded := false
 	for _, root := range roots {
 		o := layoutOut{root: root, name: filepath.Base(root)}
-		reg, err := worker.LoadRegistry(root)
-		if err != nil {
-			return Result{}, err
+		var reg worker.Registry
+		if mode == "" {
+			reg = worker.LoadRegistryTolerant(root)
+		} else {
+			reg, err = worker.LoadRegistry(root)
+			if err != nil {
+				return Result{}, err
+			}
 		}
 		explicit := project != ""
 		rh := reg.Host()

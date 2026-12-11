@@ -9,6 +9,52 @@ import (
 	"github.com/l4ci/rota/internal/stamp"
 )
 
+func TestSessionReadingFreshness(t *testing.T) {
+	set := Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxBlks: 2, SwitchOnUsage: true, UsageThreshold: 90}
+	for _, tc := range []struct {
+		name, updated string
+		fresh         bool
+	}{
+		{"recent", stamp.Format(t0), true},
+		{"at max age", stamp.Format(t0.Add(-120 * time.Second)), true},
+		{"past max age", stamp.Format(t0.Add(-121 * time.Second)), false},
+		{"future", stamp.Format(t0.Add(time.Second)), true},
+		{"missing", "", false},
+		{"invalid", "invalid", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := guardState(80, tc.updated)
+			stop := DecideStop(StopIn{}, st, set, keepstate.Handoff{}, "/h", t0)
+			guard := DecideGuardStop(st, set, keepstate.Handoff{}, t0)
+			prompt := DecideGuardPrompt(st, set, t0)
+			if stop.Block != tc.fresh || guard.Block != tc.fresh || (prompt.Line != "") != tc.fresh {
+				t.Fatalf("fresh=%v: stop=%+v guard=%+v prompt=%+v", tc.fresh, stop, guard, prompt)
+			}
+			// Usage-only stops need a fresh timestamp, but no context percentage.
+			st.ContextPct, st.RateLimits = nil, rl(95, 10, t0.Unix()+3600)
+			stop = DecideStop(StopIn{Supervised: true}, st, set, keepstate.Handoff{}, "/h", t0)
+			guard = DecideGuardStop(st, set, keepstate.Handoff{}, t0)
+			prompt = DecideGuardPrompt(st, set, t0)
+			if stop.Block != tc.fresh || guard.Block || prompt.Line != "" {
+				t.Fatalf("usage-only fresh=%v: stop=%+v guard=%+v prompt=%+v", tc.fresh, stop, guard, prompt)
+			}
+		})
+	}
+}
+
+func TestContextGuardReasonsByteExact(t *testing.T) {
+	set := Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxBlks: 2}
+	st := guardState(80.5, stamp.Format(t0))
+	warn := DecideGuardPrompt(st, set, t0)
+	if want := "Context is at 80.5%, at or above the handoff threshold of 75%. Run /rota-pause at the next task boundary so planning state survives compaction."; warn.Line != want {
+		t.Fatalf("warn = %q, want %q", warn.Line, want)
+	}
+	stop := DecideGuardStop(st, set, keepstate.Handoff{}, t0)
+	if want := "Context is at 80.5%, at or above the handoff threshold of 75%. Finish the current task step, then run /rota-pause at the next task boundary before you stop."; stop.Reason != want {
+		t.Fatalf("stop = %q, want %q", stop.Reason, want)
+	}
+}
+
 // Both Stop deciders share one handoff-block rule; these tables cross it
 // through the exported functions.
 func TestStopDecidersHandoffBlock(t *testing.T) {

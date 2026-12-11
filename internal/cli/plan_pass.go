@@ -127,7 +127,7 @@ func planPass(fs *flag.FlagSet) RunFunc {
 
 		changed := false
 		if renumbered {
-			ed, can := backlog.Optional[backlog.BodyEditor](be)
+			ed, can := be.(backlog.BodyEditor)
 			if !can {
 				return Result{}, Failed("this backend cannot write acceptance ids into the body")
 			}
@@ -158,12 +158,7 @@ func planPass(fs *flag.FlagSet) RunFunc {
 // Notes and rows count only from the current user or an author with push
 // access; ignored names the authors left out.
 func acceptanceCoverage(c *Ctx, be backlog.Backend, wf backlog.ItemTracker, ref string, st *backlog.Status) (cover []acceptance.Status, ignored []string, err error) {
-	var note string
-	if t, ok := wf.(artifact.TrustedNotes); ok {
-		note, _, ignored, err = t.NoteGetTrusted(ref, "acceptance")
-	} else {
-		note, _, err = wf.NoteGet(ref, "acceptance")
-	}
+	note, _, ignored, err := artifact.TrustedText(wf, ref, "acceptance")
 	if err != nil {
 		return nil, nil, err
 	}

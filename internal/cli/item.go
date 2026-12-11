@@ -205,7 +205,7 @@ func itemCreate(fs *flag.FlagSet) RunFunc {
 		given := givenFlags(fs)
 		if given["batch-file"] {
 			for n := range given {
-				if n != "batch-file" && n != "force" && !globalNames[n] {
+				if n != "batch-file" && n != "force" && globalFlags.Lookup(n) == nil {
 					return Result{}, Usage("--batch-file takes no other flag; each record carries its own kind and fields")
 				}
 			}
@@ -216,7 +216,7 @@ func itemCreate(fs *flag.FlagSet) RunFunc {
 		}
 		if given["raw-file"] {
 			for n := range given {
-				if n != "kind" && n != "raw-file" && !globalNames[n] {
+				if n != "kind" && n != "raw-file" && globalFlags.Lookup(n) == nil {
 					return Result{}, Usage("--raw-file takes only --kind")
 				}
 			}
@@ -600,7 +600,7 @@ func itemSectionSet(fs *flag.FlagSet) RunFunc {
 			return Result{}, Usage("empty section body")
 		}
 		return withBackend(c, root, false, "", func(be backlog.Backend) (Result, error) {
-			ed, ok := backlog.Optional[backlog.SectionEditor](be)
+			ed, ok := be.(backlog.SectionEditor)
 			if !ok {
 				return Result{}, &backlog.RefusedError{BlockedBy: blockedby.Backend, Err: backlog.ErrWrongBackend,
 					Hint: "in file mode edit the item's detail file under .rota/ directly",
@@ -643,7 +643,10 @@ func completeItem(be backlog.Backend, ref string, in backlog.CompleteInput, gist
 		if gist != "" {
 			mid, err := backlog.LogDecision(be, it, backlog.DecisionRef(id), gist)
 			if err != nil {
-				return Result{}, err
+				_, ferr := backlogFail(err)
+				e := *asError(ferr)
+				e.KeepData = true
+				return Result{Data: data}, &e
 			}
 			data.Set("decisionLog", mid)
 			text += "; no milestone to log the decision in"

@@ -224,6 +224,8 @@ func TestRunTable(t *testing.T) {
 		{"hook skips for detected tmux", Input{Dispatch: "subagent", RoundHost: host.Tmux, Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: good}}}, all, with(nil), "hook", Skip, "not herdr", ""},
 		{"hook skips off herdr", Input{Dispatch: "tmux", Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: good}}}, all, with(nil), "hook", Skip, "not herdr", ""},
 		{"hook skips without accounts", Input{Dispatch: "herdr", RoundHost: host.Herdr}, all, with(nil), "hook", Skip, "no accounts", ""},
+		{"hook skips an account without a dir", Input{Dispatch: "herdr", RoundHost: host.Herdr, Accounts: []config.Account{{Kind: config.KindClaude, Name: "nodir"}}}, all, with(nil), "hook", Skip, "has a dir", ""},
+		{"hook leaves a dirless account out of the probe", Input{Dispatch: "herdr", RoundHost: host.Herdr, Accounts: []config.Account{{Kind: config.KindClaude, Name: "nodir"}, {Kind: config.KindClaude, Name: "a", Dir: good}}}, all, with(nil), "hook", Pass, "a: current", ""},
 		{"hook skips without herdr", herdrIn, without("herdr"), with(nil), "hook", Skip, "see host", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -328,9 +330,12 @@ func TestDiskCheck(t *testing.T) {
 		detail string
 		hint   string
 	}{
-		{"low free space warns", Input{Disk: &Disk{Path: "/tmp", Free: 3 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10, ScanLeftovers: func() []string { return left }}, Warn, "3.0 GiB free (4%), under the 10% threshold", "3 leaked temp dirs"},
+		{"low free space warns", Input{Disk: &Disk{Path: "/tmp", Free: 3 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10, ScanLeftovers: func() ([]string, []string) { return left, nil }}, Warn, "3.0 GiB free (4.0%), under the 10% threshold", "3 leaked temp dirs"},
+		{"share just under the threshold does not round up to it", Input{Disk: &Disk{Path: "/tmp", Free: 46, Total: 1000}, MinFreeDiskPercent: 5}, Warn, "(4.6%), under the 5% threshold", "doctor.minFreeDiskPercent"},
+		{"cleanup warning without leftovers keeps the threshold hint", Input{Disk: &Disk{Path: "/tmp", Free: 3 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10, ScanLeftovers: func() ([]string, []string) { return nil, []string{"cleanup unavailable: registry corrupt"} }}, Warn, "/tmp has", "change the threshold; cleanup unavailable: registry corrupt"},
+		{"leftovers and a warning list both", Input{Disk: &Disk{Path: "/tmp", Free: 3 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10, ScanLeftovers: func() ([]string, []string) { return left, []string{"temp root not checked: x"} }}, Warn, "/tmp has", "3 leaked temp dirs under /tmp (1.2 GiB); temp root not checked: x"},
 		{"low space with nothing to reclaim still warns", Input{Disk: &Disk{Path: "/tmp", Free: 3 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10}, Warn, "/tmp has", "doctor.minFreeDiskPercent"},
-		{"enough space is silent", Input{Disk: &Disk{Path: "/tmp", Free: 30 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10, ScanLeftovers: func() []string { t.Error("leftovers scanned with enough space"); return left }}, "", "", ""},
+		{"enough space is silent", Input{Disk: &Disk{Path: "/tmp", Free: 30 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10, ScanLeftovers: func() ([]string, []string) { t.Error("leftovers scanned with enough space"); return left, nil }}, "", "", ""},
 		{"threshold 0 turns it off", Input{Disk: &Disk{Path: "/tmp", Free: 1, Total: 75 * gib}}, "", "", ""},
 		{"unreadable disk is silent", Input{MinFreeDiskPercent: 10}, "", "", ""},
 	} {
@@ -759,6 +764,11 @@ func TestGuardHookCheck(t *testing.T) {
 	if c := o.check(t, have, "guard-hook"); c.Status != Fail || !strings.Contains(c.Hint, "rota hook install --scope") {
 		t.Fatalf("missing: %+v", c)
 	}
+	// An unreadable worker scope remains a diagnostic, not guard evidence.
+	o.write(t, filepath.Join(o.b, "settings.json"), `{nope`)
+	if c := o.check(t, have, "guard-hook"); c.Status != Fail || !strings.Contains(c.Detail, "cannot read "+filepath.Join(o.b, "settings.json")) {
+		t.Fatalf("unreadable: %+v", c)
+	}
 	// Project-local alone does not reach a worker worktree.
 	o.write(t, filepath.Join(o.root, ".claude", "settings.local.json"), guard)
 	if c := o.check(t, have, "guard-hook"); c.Status != Fail || !strings.Contains(c.Detail, "project-local") {
@@ -783,6 +793,27 @@ func TestGuardHookCheck(t *testing.T) {
 	r := Run(context.Background(), Input{Exec: f.exec, Look: f.look, ProjectRoot: o2.root, Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: o2.a}, {Kind: config.KindClaude, Name: "b", Dir: o2.b}}, Kinds: codexIn([]Home{{}}, true)})
 	if c := statusOf(r, "guard-hook"); c.Status != Warn || !strings.Contains(c.Detail, "Codex") {
 		t.Fatalf("codex: %+v", c)
+	}
+	// #5218: Codex in use with no round.tiers.codex (the tier map is optional)
+	// still warns, whether the binary is on PATH or only accounts exist.
+	for name, tc := range map[string]struct {
+		have  map[string]bool
+		homes []Home
+	}{
+		"binary on PATH": {map[string]bool{"rota": true, "codex": true}, []Home{{}}},
+		"account only":   {have, []Home{{Slot: "cx", Dir: o2.a}}},
+	} {
+		f := &fake{have: tc.have, reply: map[string]Result{}}
+		r := Run(context.Background(), Input{Exec: f.exec, Look: f.look, ProjectRoot: o2.root, Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: o2.a}, {Kind: config.KindClaude, Name: "b", Dir: o2.b}}, Kinds: codexIn(tc.homes, false)})
+		if c := statusOf(r, "guard-hook"); c.Status != Warn || !strings.Contains(c.Detail, "Codex") {
+			t.Fatalf("codex without tiers (%s): %+v", name, c)
+		}
+	}
+	// No Codex binary, no account, no tiers: the kind is not in use, so pass.
+	f = &fake{have: have, reply: map[string]Result{}}
+	r = Run(context.Background(), Input{Exec: f.exec, Look: f.look, ProjectRoot: o2.root, Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: o2.a}, {Kind: config.KindClaude, Name: "b", Dir: o2.b}}, Kinds: codexIn([]Home{{}}, false)})
+	if c := statusOf(r, "guard-hook"); c.Status != Pass {
+		t.Fatalf("codex unused: %+v", c)
 	}
 }
 
@@ -897,7 +928,7 @@ func TestGitignoreCheck(t *testing.T) {
 func TestDiskLeftoversScanOnlyWhenLow(t *testing.T) {
 	const gib = 1 << 30
 	scans := 0
-	in := Input{MinFreeDiskPercent: 10, ScanLeftovers: func() []string { scans++; return []string{"x"} }}
+	in := Input{MinFreeDiskPercent: 10, ScanLeftovers: func() ([]string, []string) { scans++; return []string{"x"}, nil }}
 	in.Look = func(string) (string, bool) { return "", false }
 	in.Disk = &Disk{Path: "/tmp", Free: 30 * gib, Total: 75 * gib}
 	Run(context.Background(), in)

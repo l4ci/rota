@@ -35,6 +35,7 @@ func statuslineCommands() *Command {
 
 func hookCommands() *Command {
 	return &Command{Name: "hook", Summary: "Claude Code hooks that hand the orchestrator off before its context runs out", Subs: []*Command{
+		{Name: "pre-push", Fence: fenceAllowed, Summary: "git pre-push hook: enforce worker ref policy then run the project hook", Verb: noFlags(hookPrePush)},
 		{Name: "stop", Fence: fenceAllowed, Summary: "Stop hook: block above the context threshold until a handoff is written, or while workers run with no watch armed", Verb: noFlags(hookVerb(hookStop))},
 		{Name: "prompt", Fence: fenceAllowed, Summary: "UserPromptSubmit hook: one-line round digest and a missing-watch reminder", Verb: noFlags(hookVerb(hookPrompt))},
 		{Name: "guard", Fence: fenceAllowed, Summary: "PreToolUse hook: recall path-scoped context before Edit/Write; deny destructive git for workers", Verb: noFlags(hookVerb(hookGuard))},
@@ -239,10 +240,8 @@ func workSessionFacts(d *Deps, root, cwd string) hook.HandoffFacts {
 // noHandoffBaseMsg says why the orchestrator handoff resolved no path: the named key when
 // git.baseBranch is set but missing, else the shared candidate list.
 func noHandoffBaseMsg(cfg any) string {
-	if v, err := config.Value(cfg, "git.baseBranch"); err == nil {
-		if configured, _ := v.(string); configured != "" {
-			return fmt.Sprintf("git.baseBranch %q does not resolve to a branch", configured)
-		}
+	if configured := baseBranchOf(cfg); configured != "" {
+		return fmt.Sprintf("git.baseBranch %q does not resolve to a branch", configured)
 	}
 	return noBaseMsg
 }
@@ -254,11 +253,7 @@ func orchestratorFacts(d *Deps, root string, cfg any) hook.HandoffFacts {
 }
 
 func hookBase(d *Deps, dir string, cfg any) string {
-	configured := ""
-	if v, err := config.Value(cfg, "git.baseBranch"); err == nil {
-		configured, _ = v.(string)
-	}
-	base, ok, _ := d.Repo(dir).Base(context.Background(), configured)
+	base, ok, _ := d.Repo(dir).Base(context.Background(), baseBranchOf(cfg))
 	if !ok {
 		return ""
 	}

@@ -29,7 +29,7 @@ cannot be read or parsed (`registry`): both fail the run instead of passing on s
 | `hook` | herdr's agent integration for each account (`herdr integration status`) | the host is not herdr, or no account is configured |
 | `statusline` | the effective statusline runs `rota statusline dump` | hooks not installed (opt-in) |
 | `stop-hook` | a `Stop` and a `SessionStart` entry marked `# rota-hook`, and the command resolves | hooks not installed (opt-in) |
-| `guard-hook` | a `PreToolUse` entry marked `# rota-hook` in project (`.claude/settings.json`) or user scope, and the command resolves; warns when Codex tiers are set (Codex workers are not guarded) | hooks not installed (opt-in) |
+| `guard-hook` | a `PreToolUse` entry marked `# rota-hook` in project (`.claude/settings.json`) or user scope, and the command resolves; warns when a Codex worker kind is in use (the `codex` binary on PATH, a Codex account or a tier map; Codex workers are not guarded) | hooks not installed (opt-in) |
 | `switch` | with `orchestrator.switchOnUsage` on: the Stop hook and two accounts with a `dir` | the key is off |
 | `skills` | every installed skills root (user and project, Claude and Codex) matches the binary's skill set, and has no missing, edited or unmanaged files | no root has a `.rota-manifest.json` (run `rota skills install`) |
 | `config dir` | the global config dir in use and where it came from (`ROTA_CONFIG_DIR` override, `XDG_CONFIG_HOME` or the default). Warns when a relative `ROTA_CONFIG_DIR` was ignored | never |
@@ -107,7 +107,12 @@ still reads the registry, round status and worktree list to establish ownership 
 | `systmp` | a `rota-smoke.*`, `rota-gate-tmp.*` or `rota-review-<digits>` directory directly in the system temp dir that the current user owns (never a symlink), listed with its size and how long ago anything in it was written | the same rules as `tmp`: held while its newest nested file is under an hour old, a git checkout or host agent lies under it, any process of the current user uses a path at or under it, or any part of its tree is unreadable. Doctor's leaked-temp count is this kind's unheld candidates |
 
 Before removing a worktree, reap checks ownership and work retention again. A checkout that
-gained unmerged commits since discovery stays, including a detached checkout. If Git cannot
+contains ignored files, such as `.env` or build output, is held with the first path and the
+number of additional files: `held: ignored files (".env", +2 more)`. Rota's own runtime paths
+under `.rota/`, as listed in the ignore block written by `rota init`, do not hold a worktree.
+Move or remove the named files, then run reap again.
+This check also runs before removal, so files added since the preview are protected.
+A checkout that gained unmerged commits since discovery stays, including a detached checkout. If Git cannot
 prove its current HEAD is reachable from the base or `origin/<base>`, removal fails and the
 checkout stays. A prunable checkout has no directory left to inspect. On a branch it stays
 removable, because the branch keeps the commits. Detached, the HEAD Git still lists for it
@@ -136,7 +141,8 @@ the same cache before removing old skill trees.
 **What reap never removes.**
 
 - A running agent. A tab with a live agent under it is not listed.
-- Work. A candidate with uncommitted changes, commits not on the base, or a branch not reachable from
+- Work. A candidate with ignored files outside rota's managed runtime paths, uncommitted changes,
+  commits not on the base, or a branch not reachable from
   the base is listed with `held: <why>` and never deleted. There is no flag to override that.
 - A worktree the main checkout's `node_modules` points into (an npm or pnpm link, or a pnpm virtual
   store). It is listed with `held:` and the repair to run in the main checkout; reap it again after.

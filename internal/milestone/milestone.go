@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,12 +20,13 @@ import (
 	"github.com/l4ci/rota/internal/counter"
 	"github.com/l4ci/rota/internal/frontmatter"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/stamp"
 )
 
 // Statuses are the legal milestone states, in ROTA_MILESTONE_STATUSES order.
-var Statuses = []string{"planned", "active", "shipped", "archived"}
+var Statuses = labels.MilestoneStatuses()
 
 // fmID is private on purpose: TextID is its one reader, for the file and the
 // issue store. It mirrors the retired Python
@@ -85,7 +87,8 @@ func DependsOf(fm map[string]any) []string {
 	return nil
 }
 
-func checkID(id string) error {
+// CheckID refuses malformed milestone IDs with exit 2.
+func CheckID(id string) error {
 	if !ValidID(id) {
 		return exitcode.Errf(exitcode.ExitUsage, "milestone ID must match M\\d{2,} (e.g. M01, M03), got %q", id)
 	}
@@ -94,12 +97,7 @@ func checkID(id string) error {
 
 // ValidStatus reports whether s is one of the four statuses.
 func ValidStatus(s string) bool {
-	for _, v := range Statuses {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(Statuses, s)
 }
 
 func detailPath(root, id string) string { return rotatree.Doc(root, rotatree.MilestonesDir, id) }
@@ -215,55 +213,55 @@ func List(root string) ([]Entry, error) {
 	return out, nil
 }
 
-// Active lists the IDs of active milestones in List order.
-func Active(root string) ([]string, error) {
-	list, err := List(root)
-	if err != nil {
-		return nil, err
-	}
-	return ActiveIDs(list), nil
-}
-
-// Show is the stored milestone file, verbatim.
+// Show is the stored milestone text with normalised newlines.
 func Show(root, id string) (string, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return "", err
 	}
-	return milestoneDocs(root).Read(id)
+	text, err := milestoneDocs(root).Read(id)
+	if err != nil {
+		return "", err
+	}
+	return NormalizeText(text), nil
 }
 
 // Put replaces a milestone's text. The text must carry frontmatter with
 // `id: <id>`, else the write is refused (exit 4). changed is false when the
-// text is identical.
+// normalised text is identical. The existing status stays authoritative.
 func Put(root, id, text string) (changed bool, err error) {
-	if err = checkID(id); err != nil {
-		return
-	}
-	if err = checkExists(root, id); err != nil {
-		return
-	}
-	if err = checkTextID(id, text); err != nil {
-		return
-	}
-	return milestoneDocs(root).Replace(id, text)
+	return updateFile(root, id, func(string) (string, error) { return text, nil }, false)
 }
 
 // Update rewrites a milestone's text under the file's lock: fn gets the stored
 // text (newlines normalised) and returns the new one, which is refused like
 // Put's. changed is false when fn returns the text it was given.
 func Update(root, id string, fn func(old string) (string, error)) (changed bool, err error) {
-	if err = checkID(id); err != nil {
+	return updateFile(root, id, fn, true)
+}
+
+func updateFile(root, id string, fn func(string) (string, error), identityNoop bool) (changed bool, err error) {
+	if err = CheckID(id); err != nil {
 		return
 	}
 	if err = checkExists(root, id); err != nil {
 		return
 	}
 	return milestoneDocs(root).Update(id, func(old string) (string, error) {
-		text, err := fn(old)
-		if err != nil || text == old {
-			return text, err
+		canonical := NormalizeText(old)
+		text, err := fn(canonical)
+		if err != nil || (identityNoop && text == canonical) {
+			return old, err
 		}
-		return text, checkTextID(id, text)
+		fm, _, _ := frontmatter.Parse(old)
+		status := frontmatter.Str(fm, "status")
+		if status == "" {
+			status = "planned"
+		}
+		text, err = PrepareText(id, text, status)
+		if err == nil && text == canonical {
+			return old, nil
+		}
+		return text, err
 	})
 }
 
@@ -341,7 +339,7 @@ func SetOverview(root, text string) (changed bool, err error) {
 // setStatus changes a milestone's frontmatter status. closedItems supplies the
 // closed child bullets of a shipped summary; nil records none.
 func setStatus(root, id, status string, closedItems func(string) ([]string, error)) (changed bool, err error) {
-	if err = checkID(id); err != nil {
+	if err = CheckID(id); err != nil {
 		return
 	}
 	if !ValidStatus(status) {

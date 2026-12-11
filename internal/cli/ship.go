@@ -290,7 +290,7 @@ func shipPR(fs *flag.FlagSet) RunFunc {
 
 		provider, err := actorForge(c, cfg, dir)
 		if err != nil {
-			return failData(err), err
+			return Result{}, err
 		}
 		cl, err := c.deps().forge(ctx, cfg, provider, dir)
 		if err != nil {

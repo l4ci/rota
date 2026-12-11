@@ -99,6 +99,15 @@ func releaseBumpErr(err error, refused bool) error {
 	return Resolution("%s", err)
 }
 
+func detectRelease(c *Ctx, dir string) (file, version, kind string, err error) {
+	ov := config.StringIfSet(c.projectConfig(dir), "release.versionFile")
+	file, version, kind, err = release.Detect(dir, ov)
+	if err != nil {
+		err = Resolution("%s", err)
+	}
+	return
+}
+
 func releaseVersion(fs *flag.FlagSet) RunFunc {
 	level := fs.String("level", "", "bump level `patch|minor|major` to preview")
 	to := fs.String("to", "", "explicit version `X.Y.Z` to preview")
@@ -114,10 +123,9 @@ func releaseVersion(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		ov := config.StringIfSet(c.projectConfig(dir), "release.versionFile")
-		file, version, kind, err := release.Detect(dir, ov)
+		file, version, kind, err := detectRelease(c, dir)
 		if err != nil {
-			return Result{}, Resolution("%s", err)
+			return Result{}, err
 		}
 		data := jsonx.Obj("file", file, "version", version, "kind", kind)
 		if bump == "" {
@@ -163,10 +171,9 @@ func releaseBump(fs *flag.FlagSet) RunFunc {
 				}
 			}
 		} else {
-			ov := config.StringIfSet(c.projectConfig(dir), "release.versionFile")
-			f, _, k, err := release.Detect(dir, ov)
+			f, _, k, err := detectRelease(c, dir)
 			if err != nil {
-				return Result{}, Resolution("%s", err)
+				return Result{}, err
 			}
 			path = f
 			if kind == "" {
@@ -209,7 +216,7 @@ func releaseHost(c *Ctx, args []string) (Result, error) {
 	}
 	provider, err := actorForge(c, c.projectConfig(dir), dir)
 	if err != nil {
-		return failData(err), err
+		return Result{}, err
 	}
 	host := release.Host(provider, url)
 	return Result{Data: jsonx.Obj("host", host), Text: host}, nil

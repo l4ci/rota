@@ -108,7 +108,7 @@ func TestIssuesSetField(t *testing.T) {
 		{"milestone set", "1", "Milestone", " M09 ", true, nil, `get[1] find_milestone["M09"] edit[1,{"milestone":"M09"}] list["all"]`},
 		{"milestone clear", "2", "milestone", "", true, nil, `get[2] edit[2,{"remove_milestone":true}] list["all"]`},
 		{"milestone clear none", "1", "milestone", "", false, nil, `get[1]`},
-		{"milestone bad", "1", "milestone", "x", false, ErrInvalid, `get[1]`},
+		{"milestone bad", "1", "milestone", "x", false, ErrInvalid, ``},
 		{"milestone gone", "1", "milestone", "M42", false, ErrNotFound, `get[1] find_milestone["M42"]`},
 		{"block same", "2", "related", "B1", false, nil, `get[2]`},
 		{"block replace keeps order", "2", "related", "F5,  B6", true, nil,
