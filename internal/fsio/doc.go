@@ -9,7 +9,7 @@
 // writejson.go provides atomic JSON writes and locked read-modify-write helpers;
 // choose UpdateJSONStrict when unreadable existing state must not be overwritten,
 // or UpdateJSONStrictBlank when a blank file may also start from the default.
-// marker.go provides guarded marker writes and ownership-checked removal.
+// Process-owned marker lifecycles live in internal/pidlive.
 //
 // lock.go provides Locked for waits bounded by a timeout and LockedCtx when
 // cancellation should also bound the wait. Both lock the data path's .lock

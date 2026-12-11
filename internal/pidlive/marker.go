@@ -173,19 +173,22 @@ var errHeld = fmt.Errorf("marker held by another process")
 // Remove deletes the marker when it is still pid's, so a successor that
 // replaced a dead owner's record keeps its own. A missing file is not an error.
 func (m Marker[T]) Remove(pid int) error {
-	owned := func(b []byte) bool {
-		v, ok := m.Codec.Decode(b)
-		return ok && v.OwnerPID() == pid
-	}
-	if m.Private {
+	remove := func() error {
 		b, err := os.ReadFile(m.Path)
-		if err != nil || !owned(b) {
+		if err != nil {
 			return nil
 		}
-		if err := os.Remove(m.Path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		v, ok := m.Codec.Decode(b)
+		if !ok || v.OwnerPID() != pid {
+			return nil
+		}
+		return os.Remove(m.Path)
+	}
+	if m.Private {
+		if err := remove(); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
 	}
-	return fsio.RemoveMarker(m.Path, owned)
+	return fsio.Locked(m.Path, fsio.LockTimeout, remove)
 }

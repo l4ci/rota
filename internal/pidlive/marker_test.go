@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"github.com/l4ci/rota/internal/fsio"
 )
 
 type rec struct {
@@ -114,6 +116,47 @@ func TestMarkerWriteGuardErrorAborts(t *testing.T) {
 	}
 	if _, ok := m.Read(); ok {
 		t.Error("write happened despite guard error")
+	}
+}
+
+func TestMarkerClaimChecksOwnerUnderLock(t *testing.T) {
+	m := jsonMarker(t)
+	if err := m.Write(rec{PID: self}, nil); err != nil {
+		t.Fatal(err)
+	}
+	checked := false
+	other, held, err := m.Claim(rec{PID: self + 1}, func(rec) bool {
+		checked = true
+		release, acquired, err := fsio.TryLock(fsio.LockPath(m.Path))
+		if release != nil {
+			release()
+		}
+		if err != nil || acquired {
+			t.Errorf("ownership check must hold the marker lock: acquired=%v err=%v", acquired, err)
+		}
+		return true
+	})
+	if !checked || !held || err != nil || other.PID != self {
+		t.Fatalf("claim = %+v, %v, %v; owner checked=%v", other, held, err, checked)
+	}
+}
+
+func TestMarkerRemoveIgnoresMalformedAndMissing(t *testing.T) {
+	for _, private := range []bool{false, true} {
+		m := jsonMarker(t)
+		m.Private = private
+		if err := m.Remove(self); err != nil {
+			t.Fatalf("private=%v: missing remove: %v", private, err)
+		}
+		if err := os.WriteFile(m.Path, []byte("not json"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Remove(self); err != nil {
+			t.Fatalf("private=%v: malformed remove: %v", private, err)
+		}
+		if b, err := os.ReadFile(m.Path); err != nil || string(b) != "not json" {
+			t.Fatalf("private=%v: malformed marker changed: %q, %v", private, b, err)
+		}
 	}
 }
 
