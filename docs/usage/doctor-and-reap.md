@@ -107,7 +107,9 @@ still reads the registry, round status and worktree list to establish ownership 
 | `systmp` | a `rota-smoke.*`, `rota-gate-tmp.*` or `rota-review-<digits>` directory directly in the system temp dir that the current user owns (never a symlink), listed with its size and how long ago anything in it was written | the same rules as `tmp`: held while its newest nested file is under an hour old, a git checkout or host agent lies under it, any process of the current user uses a path at or under it, or any part of its tree is unreadable. Doctor's leaked-temp count is this kind's unheld candidates |
 
 Before removing a worktree, reap checks ownership and work retention again. A checkout that
-gained unmerged commits since discovery stays, including a detached checkout. If Git cannot
+contains ignored files, such as `.env` or build output, is listed with `held: ignored files`
+and stays. This check also runs before removal, so files added since the preview are protected.
+A checkout that gained unmerged commits since discovery stays, including a detached checkout. If Git cannot
 prove its current HEAD is reachable from the base or `origin/<base>`, removal fails and the
 checkout stays. A prunable checkout has no directory left to inspect. On a branch it stays
 removable, because the branch keeps the commits. Detached, the HEAD Git still lists for it
@@ -136,7 +138,7 @@ the same cache before removing old skill trees.
 **What reap never removes.**
 
 - A running agent. A tab with a live agent under it is not listed.
-- Work. A candidate with uncommitted changes, commits not on the base, or a branch not reachable from
+- Work. A candidate with ignored files, uncommitted changes, commits not on the base, or a branch not reachable from
   the base is listed with `held: <why>` and never deleted. There is no flag to override that.
 - A worktree the main checkout's `node_modules` points into (an npm or pnpm link, or a pnpm virtual
   store). It is listed with `held:` and the repair to run in the main checkout; reap it again after.
