@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/gittest"
 )
 
@@ -126,5 +127,80 @@ func TestHitsTornLineSkipped(t *testing.T) {
 	}
 	if _, n, err := c.Hit("Go", "Table tests", ""); err != nil || n != 2 {
 		t.Fatalf("hit after torn line = %d, %v", n, err)
+	}
+}
+
+// A retitle moves the hits recorded on the bullet to its new title, so the
+// stats do not show it as unused.
+func TestReplaceRetitleKeepsHits(t *testing.T) {
+	f := newFixture(t, "")
+	c := f.clone()
+	if _, n, err := c.Hit("Go", "Table tests", "game"); err != nil || n != 1 {
+		t.Fatalf("Hit = %d, %v", n, err)
+	}
+	if _, err := c.Replace(context.Background(), ReplaceIn{Topic: "Go", Old: "**Table tests**", New: "**Subtests**"}); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := statHits(t, c)
+	var got int
+	for _, b := range m["Go"].Items {
+		if b.Title == "Subtests" {
+			got = b.Hits
+		}
+	}
+	if got != 1 {
+		t.Fatalf("hits under the new title = %d, want 1", got)
+	}
+}
+
+// Replace with Old equal to New is a no-op in both stores: it selects nothing,
+// so a fragment no bullet holds is no error.
+func TestReplaceOldEqualsNewIsNoOp(t *testing.T) {
+	f := editFixture(t, "")
+	before, n := goFile(t, f), commitCount(t, f)
+	res, err := f.clone().Replace(context.Background(), ReplaceIn{Topic: "Go", Old: "absent", New: "absent"})
+	if err != nil || res.Changed {
+		t.Fatalf("Replace = %+v, %v", res, err)
+	}
+	if goFile(t, f) != before || commitCount(t, f) != n {
+		t.Fatal("a no-op replace wrote something")
+	}
+}
+
+// The shared hit table (bulletedit.HitCases) gives the external store the same
+// answers as the fake adapter and the local store.
+func TestHitSharedCases(t *testing.T) {
+	file := "# Go\n\n"
+	for _, title := range bulletedit.HitBullets {
+		file += "- **" + title + "** — body <!-- 2026-10-01 -->\n"
+	}
+	for _, tc := range bulletedit.HitCases {
+		t.Run(tc.Name, func(t *testing.T) {
+			f := newFixture(t, "")
+			gittest.Commit(t, f.a, "seed hit cases", "topics/go.md", file)
+			got, _, err := f.clone().Hit("Go", tc.Typed, "")
+			if !errors.Is(err, tc.Err) || got != tc.Stored {
+				t.Fatalf("Hit = %q, %v; want %q, %v", got, err, tc.Stored, tc.Err)
+			}
+		})
+	}
+}
+
+// In pr mode the retitle is on a branch, so the hits stay under the title the
+// base holds.
+func TestPRModeRetitleLeavesHitsUnderBaseTitle(t *testing.T) {
+	f := newFixture(t, `{"write":"pr","branch":"main"}`)
+	c := f.clone()
+	if _, _, err := c.Hit("Go", "Table tests", "game"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Replace(context.Background(), ReplaceIn{Topic: "Go", Old: "**Table tests**", New: "**Subtests**"}); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := statHits(t, c)
+	for _, b := range m["Go"].Items {
+		if b.Title == "Table tests" && b.Hits != 1 {
+			t.Fatalf("hits under the base title = %d, want 1", b.Hits)
+		}
 	}
 }
