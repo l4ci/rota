@@ -150,6 +150,8 @@ func blockedBy(t *testing.T, err error) string {
 
 func TestAssignMarksResetsAndDispatches(t *testing.T) {
 	f := newAssignFixture(t)
+	wt := filepath.Join(f.root, ".worktrees", "ben")
+	gitIn(t, wt, "config", "--worktree", "--unset", "core.hooksPath")
 	res, err := f.assign("12", "", func(o *AssignOpts) {
 		o.Siblings = []string{"13"}
 		o.SettledAnswers = "m: use the lease"
@@ -162,6 +164,10 @@ func TestAssignMarksResetsAndDispatches(t *testing.T) {
 	}
 	if f.be.claims["12"] != "ben@1" || f.be.bstates["12"] != "in-progress" || len(f.be.notes) != 1 || !strings.Contains(f.be.notes[0], "ben") {
 		t.Errorf("claim, state and comment: %+v %+v %v", f.be.claims, f.be.bstates, f.be.notes)
+	}
+	hooks := gitIn(t, wt, "config", "--worktree", "--get", "core.hooksPath")
+	if _, err := os.Stat(filepath.Join(hooks, "pre-push")); err != nil {
+		t.Fatalf("assign did not restore worker hook: %v", err)
 	}
 	s := worker.LoadRegistryTolerant(f.root).Slot("ben")
 	if s.Task() != "12" || s.ClaimID() != "ben@1" || s.Branch() != res.Branch || s.State() != "busy" {

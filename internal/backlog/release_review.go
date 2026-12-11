@@ -199,28 +199,28 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 	}
 	var unproven []string
 	ignoredBy := map[string][]string{}
+	proven := map[tracker.IssueKey]bool{}
 	for _, ref := range linked {
 		is, id, err := b.require(ref)
 		if err != nil {
 			return MergeResult{}, err
 		}
-		if is.State != "open" {
+		if is.State != "open" || proven[is.Key] {
 			continue
 		}
-		unmet, ignoredAcc, err := b.itemUnmetAcceptance(is)
-		if err != nil {
+		notes := b.noteSnapshot(is)
+		if _, err := b.completionAcceptance(is, id, CompleteInput{Reason: "done"}, notes); err != nil {
 			return MergeResult{}, err
 		}
-		if len(unmet) > 0 {
-			return MergeResult{}, AcceptanceRefusalIgnoring(id, unmet, ignoredAcc)
-		}
-		n, ignored, err := b.proofCount(id)
+		n, ignored, err := notes.proofCount(id, b.CountProof)
 		if err != nil {
 			return MergeResult{}, err
 		}
 		if n <= 0 {
 			unproven = append(unproven, id)
 			ignoredBy[id] = ignored
+		} else {
+			proven[is.Key] = true
 		}
 	}
 	if len(unproven) > 0 {
@@ -251,7 +251,14 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 			continue
 		}
 		if is.State == "open" {
-			_, err = b.Complete(id, CompleteInput{Commit: strutil.ShortSHA(sha), Reason: "done"})
+			in := CompleteInput{Commit: strutil.ShortSHA(sha), Reason: "done"}
+			if proven[is.Key] {
+				_, err = b.closeIssue(is, in, "")
+			} else {
+				// An item closed before the gate may have been reopened
+				// during landing. It has not passed a gate yet.
+				_, err = b.Complete(id, in)
+			}
 		} else {
 			_, err = b.applyState(is, "") // the host closed it on merge; it leaves the state label behind
 		}

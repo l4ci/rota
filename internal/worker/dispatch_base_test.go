@@ -22,7 +22,8 @@ func TestDispatchCodexUsesFetchedBase(t *testing.T) {
 			base := gittest.Run(t, dir, "rev-parse", "main")
 			commitIn(t, wt(dir), "merged-work.txt")
 			if scenario != "still unmerged" {
-				gittest.Run(t, wt(dir), "push", "-q", "origin", "HEAD:main")
+				tip := gittest.Run(t, wt(dir), "rev-parse", "HEAD")
+				gittest.Run(t, dir, "push", "-q", "origin", tip+":main")
 				// Even origin/main starts stale; merely consulting it is not enough.
 				gittest.Run(t, dir, "update-ref", "refs/remotes/origin/main", base)
 			}

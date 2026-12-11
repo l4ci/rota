@@ -25,6 +25,7 @@ type gitCall struct {
 	// defines an alias; opaqueConfig the first whose key the guard cannot
 	// read. An alias renames the subcommand (#5133).
 	alias, opaqueConfig string
+	hooksConfig         string
 }
 
 var guardedGitSubcommands = []string{"push", "reset", "branch", "clean", "add"}
@@ -213,9 +214,28 @@ func (g *guard) expandedGitSubcommand(c gitCall, args []string, lost []bool, sc 
 }
 
 func (g *guard) gitCall(c gitCall) error {
+	if c.hooksConfig != "" {
+		g.deny("git %s overrides core.hooksPath and disables worker hooks", c.hooksConfig)
+		return nil
+	}
 	switch c.sub {
 	case "push":
 		return g.push(c)
+	case "config":
+		read := false
+		for _, a := range c.args {
+			if a == "--get" || a == "--get-all" || a == "--get-regexp" || a == "--get-urlmatch" || a == "--list" || a == "-l" || a == "get" || a == "list" {
+				read = true
+			}
+		}
+		if !read {
+			for _, a := range c.args {
+				if strings.EqualFold(a, "core.hooksPath") || strings.HasPrefix(strings.ToLower(a), "core.hookspath=") {
+					g.deny("git config core.hooksPath disables worker hooks")
+					break
+				}
+			}
+		}
 	case "reset":
 		return g.reset(c)
 	case "branch":
@@ -242,6 +262,9 @@ func (c *gitCall) chdir(d string) {
 // refusal; a hidden pair may hold its substitution in the key.
 func (c *gitCall) configPair(opt, pair string, unreadable bool) {
 	key, _, _ := strings.Cut(pair, "=")
+	if strings.EqualFold(key, "core.hooksPath") {
+		c.hooksConfig = opt + pair
+	}
 	switch {
 	case isAliasKey(key) && c.alias == "":
 		c.alias = opt + key
@@ -504,6 +527,10 @@ func (g *guard) reset(c gitCall) error {
 func (g *guard) push(c gitCall) error {
 	args, repo, hasRepo := pushArgs(c.args)
 	short, long, pos := flagsOf(args, pushLongs)
+	if long["--no-verify"] {
+		g.deny("git push --no-verify disables the worker pre-push hook")
+		return nil
+	}
 	if long["--mirror"] {
 		g.deny("git push --mirror overwrites every remote ref")
 		return nil

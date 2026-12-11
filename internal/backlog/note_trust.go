@@ -21,7 +21,10 @@ type NoteTrust func(c tracker.Comment) (bool, error)
 // seam trusts no part: it cannot say who wrote one. A cancelled context is the
 // lookup's error; any other lookup failure leaves that author untrusted.
 func NoteTrustOf(ctx context.Context, src any) NoteTrust {
-	push := TrustOf(ctx, src)
+	return noteTrustWithPush(ctx, src, TrustOf(ctx, src))
+}
+
+func noteTrustWithPush(ctx context.Context, src any, push DecisionTrust) NoteTrust {
 	var owner func(tracker.Comment) bool
 	var ownerErr error
 	resolved := false

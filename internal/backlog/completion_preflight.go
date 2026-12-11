@@ -35,7 +35,7 @@ func (b *Issues) CheckAcceptance(ref string, in CompleteInput) error {
 	if err != nil || is.State == "closed" {
 		return err
 	}
-	_, err = b.completionAcceptance(is, id, in)
+	_, err = b.completionAcceptance(is, id, in, b.noteSnapshot(is))
 	return err
 }
 
@@ -60,11 +60,11 @@ func (f *File) completionAcceptance(ref string, in CompleteInput) (string, error
 	return record, err
 }
 
-func (b *Issues) completionAcceptance(is Issue, id string, in CompleteInput) (string, error) {
-	if in.Reason != "done" {
+func (b *Issues) completionAcceptance(is Issue, id string, in CompleteInput, notes *noteSnapshot) (string, error) {
+	if in.Reason != "done" || !HasAcceptanceIDs(is.Body) {
 		return "", nil
 	}
-	unmet, ignored, err := b.itemUnmetAcceptance(is)
+	unmet, ignored, err := notes.unmetAcceptance(is.Body, b.LookupProof)
 	if err != nil {
 		return "", err
 	}

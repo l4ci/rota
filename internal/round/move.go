@@ -23,6 +23,7 @@ import (
 	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/marker"
+	"github.com/l4ci/rota/internal/pushhook"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
@@ -1346,6 +1347,9 @@ func (e Env) checkout(ctx context.Context, root string, to *worker.Slot, id, tit
 		return err
 	}
 	if _, err := e.Worker.ResetFrom(root, name, id, *branch, guardBase, true); err != nil {
+		return err
+	}
+	if err := pushhook.Install(ctx, e.Git, root, wt); err != nil {
 		return err
 	}
 	if cur, _, _ := e.gitOut(ctx, wt, "symbolic-ref", "--short", "-q", "HEAD"); cur == *branch {

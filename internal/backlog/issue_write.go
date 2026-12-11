@@ -335,11 +335,25 @@ func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 		_, err := tr.AddComment(b.ctx(), n, "Blocked"+suffix+"\n\n"+marker.Line("blocked"))
 		return err == nil, err
 	}
+	notes := b.noteSnapshot(is)
 	acceptanceRecord, err := completionPreflight(itemID, in,
-		func() (string, error) { return b.completionAcceptance(is, itemID, in) },
-		func() (int, []string, error) { return b.proofCount(itemID) })
+		func() (string, error) { return b.completionAcceptance(is, itemID, in, notes) },
+		func() (int, []string, error) { return notes.proofCount(itemID, b.CountProof) })
 	if err != nil {
 		return false, err
+	}
+	return b.closeIssue(is, in, acceptanceRecord)
+}
+
+// closeIssue writes a close whose completion gate has already passed. The
+// merge path uses the pre-merge gate rather than re-reading mutable notes
+// after the PR has landed. It still uses the item's current state and labels.
+func (b *Issues) closeIssue(is Issue, in CompleteInput, acceptanceRecord string) (bool, error) {
+	tr := b.Tracker
+	n := is.Key
+	suffix := ""
+	if note := oneLine(in.Note); note != "" {
+		suffix = " — " + note
 	}
 	if acceptanceRecord != "" {
 		acceptanceRecord = "\n\n" + acceptanceRecord
@@ -381,20 +395,6 @@ func (b *Issues) Reopen(ref string) (bool, error) {
 		}
 	}
 	return true, nil
-}
-
-// proofCount is the number of proof rows an item has, counted by the injected
-// CountProof over the trusted part of its proof note. ignored names the authors
-// whose parts were left out (see NoteTrust).
-func (b *Issues) proofCount(itemID string) (n int, ignored []string, err error) {
-	if b.CountProof == nil {
-		return 0, nil, errors.New("backlog: no proof counter injected")
-	}
-	text, ok, ignored, err := b.NoteGetTrusted(itemID, "proof")
-	if err != nil || !ok {
-		return 0, ignored, err
-	}
-	return b.CountProof(text), ignored, nil
 }
 
 // ---- ready -----------------------------------------------------------------
@@ -566,11 +566,7 @@ func (b *Issues) noteGet(ref, kind string, trust NoteTrust) (string, bool, []str
 			return "", false, ignored, err
 		}
 	}
-	var all strings.Builder
-	for _, p := range parts {
-		all.WriteString(p.rest)
-	}
-	return marker.Norm(all.String()), true, ignored, nil
+	return joinedNoteText(parts), true, ignored, nil
 }
 
 // NotePut upserts the note: edits existing parts in place, adds missing ones,

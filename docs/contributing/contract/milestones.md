@@ -42,19 +42,20 @@ repo: none
 data: {"id": string, "kind": "delivery"|"decision", "body": string}
 exit: 2 when <id> is not `M\d{2,}`; 3 when the milestone doesn't exist; tracker
 old: hv-vision-show <id>
-shim: stdout (the markdown) becomes `body`. Text mode prints the body verbatim. Frontmatter line 4 stays `status:` (smoke 61 reads it).
+shim: stdout (the markdown) becomes `body`. Both stores return LF line endings and exactly one trailing newline; text mode prints that body verbatim. Frontmatter line 4 stays `status:` (smoke 61 reads it).
 
 ### rota milestone put
 rota milestone put <id> --body-file <path|->
 repo: none
 data: {"id": string, "changed": bool}
-exit: 2 when <id> is malformed, --body-file is missing or the body file is unreadable; 3 when the milestone doesn't exist (hint: rota milestone add); 4 when (file mode) the body has no frontmatter `id:` equal to <id>; tracker
+exit: 2 when <id> is malformed, --body-file is missing or the body file is unreadable; 3 when the milestone doesn't exist (hint: rota milestone add); 4 when the body has no frontmatter `id:` equal to <id>; tracker
 old: hv-vision-put <id> --body-file <path|->
 shim: `changed` compares `hv-vision-show <id>` before and after.
 note: file mode: after writing, it regenerates the `## Items` section (a body without one gets it back).
 note: both modes read the body's id the same way: the first whitespace-delimited token of the first `id:` line in the frontmatter, so `id: M03 # note` names M03. Quotes are part of the token, so `id: "M03"` is refused.
 note: there is no `milestone rm`, because milestones end as `archived` via `milestone status`.
-note: in issue mode the label stays authoritative for status, so a body whose `status:` differs from the label is accepted.
+note: both stores check ID format, milestone existence, then the body ID, in that order. `put` normalises line endings to LF and trailing newlines to one; `changed` compares the normalised plan text.
+note: `put` and store `Update` keep the current status (the file's status, defaulting to planned, or the tracker's label status). A differing, missing or repeated `status:` field is accepted and rewritten to that status; use `milestone status` to change it. `Update` callbacks receive the same normalised text as `show`; returning that text or an error writes nothing.
 
 ### rota milestone overview
 rota milestone overview --body-file <path|->
