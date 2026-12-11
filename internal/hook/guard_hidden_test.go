@@ -431,3 +431,69 @@ func TestGuardForgeHiddenWordAtMergeEndpoint(t *testing.T) {
 		})
 	}
 }
+
+// A brace group or a pathname glob in a forge command, subcommand or api
+// word is rewritten by the shell before the CLI runs, so the guard would
+// judge text that never reaches it (#5351). The refusal names the word.
+func TestGuardForgeBraceAndGlobWords(t *testing.T) {
+	for _, tc := range []struct{ line, word string }{
+		{`gh {api,-XPUT,repos/o/r/pulls/12/merge}`, `{api,-XPUT,repos/o/r/pulls/12/merge}`},
+		{`gh pr mer{ge,} 12`, `mer{ge,}`},
+		{`gh pr {merge,12}`, `{merge,12}`},
+		{`glab mr {merge,5}`, `{merge,5}`},
+		{`glab mr mer{ge,} 5`, `mer{ge,}`},
+		{`rota tracker call -- {api,-XPUT,repos/o/r/pulls/12/merge}`, `{api,-XPUT,repos/o/r/pulls/12/merge}`},
+		{`rota tracker call -- pr {merge,12}`, `{merge,12}`},
+		{`gh api -X PUT repos/o/r/pulls/12/mer?e`, `repos/o/r/pulls/12/mer?e`},
+		{`gh api -X PUT repos/o/r/pulls/12/mer*`, `repos/o/r/pulls/12/mer*`},
+		{`gh api -X PUT repos/o/r/pulls/12/mer[g]e`, `repos/o/r/pulls/12/mer[g]e`},
+		{`glab api -X PUT projects/1/merge_requests/2/mer?e`, `projects/1/merge_requests/2/mer?e`},
+		{`gh pr mer[g]e 12`, `mer[g]e`},
+		{`gh pr mer?e 12`, `mer?e`},
+		{`glab mr m*e 5`, `m*e`},
+		{`gh pr merg* 12`, `merg*`},
+		{`rota tracker call -- api -X PUT repos/o/r/pulls/12/mer?e`, `repos/o/r/pulls/12/mer?e`},
+		{`{gh,echo} pr merge 12`, `{gh,echo}`},
+		{`g[h] pr mer?e 12`, `g[h]`},
+		{`/usr/bin/g? api -X PUT repos/o/r/pulls/12/merge`, `/usr/bin/g?`},
+		// Through the wrappers the guard already unwraps.
+		{`env gh {api,-XPUT,repos/o/r/pulls/12/merge}`, `{api,-XPUT,repos/o/r/pulls/12/merge}`},
+		{`command gh pr {merge,12}`, `{merge,12}`},
+		{`sudo gh pr mer{ge,} 12`, `mer{ge,}`},
+		{`bash -c 'gh pr {merge,12}'`, `{merge,12}`},
+		{`sh -c "glab mr {merge,5}"`, `{merge,5}`},
+		{`xargs gh pr {merge,12}`, `{merge,12}`},
+		{`parallel gh pr mer?e ::: 12`, `mer?e`},
+		{`env {gh,echo} pr merge 12`, `{gh,echo}`},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			got := Guard(tc.line, guardEnv())
+			if got == "" || !strings.Contains(got, fmt.Sprintf("%q", tc.word)) {
+				t.Fatalf("Guard(%q) = %q, want a refusal naming %q", tc.line, got, tc.word)
+			}
+		})
+	}
+	for _, line := range []string{
+		`gh api "repos/{owner}/{repo}/pulls"`,
+		`gh api repos/{owner}/{repo}/pulls`,
+		`gh api repos/o/r/issues?state=open`,
+		`gh api repos/o/r/pulls --jq '.[] | select(.a)'`,
+		`gh pr "mer{ge,}" 12`,
+		`gh pr 'mer?e' 12`,
+		`gh issue list --label 'a*'`,
+		`gh pr view 12`,
+		`gh browse *.go`,
+		`git log --format="%{x}"`,
+		`git show HEAD@{1}`,
+		`mkdir d/{a,b}`,
+		`go test ./internal/{hook,shlex}/...`,
+		`ls *.go`,
+		`echo $? $* $@`,
+	} {
+		t.Run("allow "+line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); got != "" {
+				t.Fatalf("Guard(%q) = %q, want it allowed", line, got)
+			}
+		})
+	}
+}

@@ -182,3 +182,20 @@ func TestHeredocHeader(t *testing.T) {
 		}
 	}
 }
+func TestScannerPatternCount(t *testing.T) {
+	for _, c := range []struct {
+		in      string
+		pattern int
+	}{
+		{`a{b,c}`, 1}, {`a?`, 1}, {`a*`, 1}, {`a[b]`, 1}, {`a[b`, 0}, {`{owner}`, 0},
+		{`"a?*"`, 0}, {`'a[b]'`, 0}, {`a\?`, 0}, {`$?`, 0}, {`$*`, 0}, {`a?b*`, 2},
+	} {
+		sc := &Scanner{S: c.in}
+		if _, err := sc.Word(func(byte) bool { return false }); err != nil {
+			t.Fatalf("Word(%q): %v", c.in, err)
+		}
+		if sc.Pattern != c.pattern {
+			t.Errorf("Word(%q) Pattern = %d, want %d", c.in, sc.Pattern, c.pattern)
+		}
+	}
+}

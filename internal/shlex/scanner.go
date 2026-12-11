@@ -20,6 +20,12 @@ type Scanner struct {
 	// Split counts the unquoted expansions the scan passed in a word: text
 	// that the shell word-splits and globs, so one word may become several.
 	Split int
+	// Pattern counts the unquoted brace expansions and pathname globs (`?`,
+	// `*`, `[...]`) the scan passed in a word: the shell rewrites the word
+	// into other words, or into file names, before the program runs.
+	Pattern int
+	// Query counts the `?` globs among them.
+	Query int
 }
 
 // Peek returns the byte n past the cursor, or 0 past the end.
@@ -92,6 +98,20 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 		default:
 			if c == '$' && isExpansionStart(sc.Peek(1)) || c == '{' && sc.braceExpansion() {
 				sc.Split++
+				if c == '{' {
+					sc.Pattern++
+				}
+			}
+			if c == '$' && strings.IndexByte("@*?#!-", sc.Peek(1)) >= 0 && sc.Peek(1) != 0 {
+				// $@, $*, $? ...: the next byte names the parameter, it is not a glob.
+				b.WriteByte(c)
+				sc.I++
+				c = sc.S[sc.I]
+			} else if c == '*' || c == '?' || c == '[' && sc.globClass() {
+				sc.Pattern++
+				if c == '?' {
+					sc.Query++
+				}
 			}
 			b.WriteByte(c)
 			sc.I++
@@ -133,6 +153,21 @@ func (sc *Scanner) braceExpansion() bool {
 		case c == '.' && i+1 < len(sc.S) && sc.S[i+1] == '.':
 			sep = true
 		case c == ' ' || c == '\t' || c == '\n':
+			return false
+		}
+	}
+	return false
+}
+
+// globClass reports whether the unquoted `[` at the cursor has a closing `]`
+// before the word ends, so the shell may read it as a pathname pattern. It
+// fails closed: quotes and escapes inside are not modelled.
+func (sc *Scanner) globClass() bool {
+	for i := sc.I + 1; i < len(sc.S); i++ {
+		switch sc.S[i] {
+		case ']':
+			return true
+		case ' ', '\t', '\n', ';', '|', '&', '<', '>', '(', ')':
 			return false
 		}
 	}

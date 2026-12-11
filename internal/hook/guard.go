@@ -73,15 +73,16 @@ func Guard(command string, env GuardEnv) string {
 }
 
 type guard struct {
-	env    GuardEnv
-	cwd    string   // "" once a cd made it unknowable
-	line   string   // the whole command line, for the mentions-git check
-	lossy  bool     // the script being read came from a word that lost a substitution
-	wrap   scope    // the scope every command of the script being read starts in (parallel)
-	exp    exported // git variables an earlier export on the line set
-	reason string
-	legacy bool            // evaluate the old wrapper reading to preserve a refusal
-	split  map[string]bool // words of the command being read that held an unquoted expansion
+	env     GuardEnv
+	cwd     string   // "" once a cd made it unknowable
+	line    string   // the whole command line, for the mentions-git check
+	lossy   bool     // the script being read came from a word that lost a substitution
+	wrap    scope    // the scope every command of the script being read starts in (parallel)
+	exp     exported // git variables an earlier export on the line set
+	reason  string
+	legacy  bool            // evaluate the old wrapper reading to preserve a refusal
+	split   map[string]bool // words of the command being read that held an unquoted expansion
+	pattern map[string]bool // words of the command being read that held an unquoted brace group or glob
 }
 
 type guardErr string
@@ -127,15 +128,20 @@ func (g *guard) script(s string, depth int) error {
 		if g.reason != "" {
 			return nil
 		}
-		saved := g.split
-		g.split = map[string]bool{}
+		saved, savedPattern := g.split, g.pattern
+		g.split, g.pattern = map[string]bool{}, map[string]bool{}
 		for j, sp := range p.split[i] {
 			if sp {
 				g.split[w[j]] = true
 			}
 		}
+		for j, pt := range p.pattern[i] {
+			if pt {
+				g.pattern[w[j]] = true
+			}
+		}
 		err := g.command(w, p.lost[i], depth, g.wrap)
-		g.split = saved
+		g.split, g.pattern = saved, savedPattern
 		if err != nil {
 			return err
 		}
@@ -343,6 +349,9 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		if err := g.expandedProgram(words[1:], sc); err != nil || g.reason != "" {
 			return err
 		}
+	}
+	if g.patternCommandWord(words); g.reason != "" {
+		return nil
 	}
 	prog := filepath.Base(words[0])
 	rest, restLost := words[1:], lost[1:]

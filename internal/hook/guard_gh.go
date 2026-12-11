@@ -33,24 +33,16 @@ func (g *guard) forge(cli forgeCLI, c guardCall) error {
 // A tracker call must check both providers before emitting that catch-all.
 func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 	args := c.args
-	var pos []string
 	uncertain := c.prefixHidden
-	for i := 0; i < len(args) && len(pos) < 2; i++ {
-		a := args[i]
-		uncertain = uncertain || c.hidden(i)
-		switch {
-		case a == "-R" || a == "--repo" || a == "--hostname":
-			i++
-		case strings.HasPrefix(a, "-"):
-		default:
-			pos = append(pos, a)
-		}
-		if len(pos) == 1 && pos[0] == "api" {
-			break // API options and its endpoint have their own literal positions.
-		}
-	}
+	pos := forgePositionals(args, func(i int) { uncertain = uncertain || c.hidden(i) })
 	if len(pos) == 2 && pos[0] == cli.group && slices.Contains(cli.merge, pos[1]) {
 		g.deny("workers never merge: %s %s %s is the orchestrator's seat", cli.name, pos[0], pos[1])
+	}
+	if !g.legacy && !c.scope.probe {
+		g.patternPositions(cli, pos)
+		if g.reason != "" {
+			return false, nil
+		}
 	}
 	if len(pos) >= 1 && pos[0] == "api" {
 		apiHidden := g.forgeAPI(cli, c)
@@ -68,6 +60,64 @@ func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 	// do not become merge commands merely because they are hidden.
 	return !g.legacy && (uncertain || (c.scope.supplier != "" && (len(pos) == 0 ||
 		(pos[0] == cli.group && len(pos) < 2) || pos[0] == "api"))), nil
+}
+
+// forgePositionals returns the first two positional words of a forge call (one
+// when that is `api`, whose options and endpoint have their own positions),
+// skipping flags and the values of the flags that take one. visit sees each
+// index the walk reads.
+func forgePositionals(args []string, visit func(i int)) []string {
+	var pos []string
+	for i := 0; i < len(args) && len(pos) < 2; i++ {
+		a := args[i]
+		if visit != nil {
+			visit(i)
+		}
+		switch {
+		case a == "-R" || a == "--repo" || a == "--hostname":
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			pos = append(pos, a)
+		}
+		if len(pos) == 1 && pos[0] == "api" {
+			break // API options and its endpoint have their own literal positions.
+		}
+	}
+	return pos
+}
+
+// patternRefusal is the reason for a word whose unquoted brace group or glob
+// the shell rewrites before the forge CLI sees it (#5351).
+const patternRefusal = "guard cannot read unquoted %q in a %s call: a brace group or glob can build a merge call; quote it"
+
+// patternPositions denies a brace group or glob in the group or subcommand word.
+// The merge refusals come first and keep their reasons.
+func (g *guard) patternPositions(cli forgeCLI, pos []string) {
+	if len(pos) > 0 && g.pattern[pos[0]] {
+		g.deny(patternRefusal, pos[0], cli.name)
+	} else if len(pos) == 2 && pos[0] == cli.group && g.pattern[pos[1]] {
+		g.deny(patternRefusal, pos[1], cli.name)
+	}
+}
+
+// patternCommandWord denies a brace group or glob in the command word when the
+// words after it read as a forge call: `{gh,echo} pr merge 12` runs gh. Other
+// programs (`ls *.go`, `mkdir d/{a,b}`) are not this rule's business.
+func (g *guard) patternCommandWord(words []string) {
+	if g.legacy || len(words) < 2 || !g.pattern[words[0]] {
+		return
+	}
+	pos := forgePositionals(words[1:], nil)
+	forge := len(pos) > 0 && (pos[0] == "api" || g.pattern[pos[0]])
+	if len(pos) == 2 {
+		forge = forge || (pos[0] == "tracker" && pos[1] == "call") ||
+			((pos[0] == ghCLI.group || pos[0] == glabCLI.group) &&
+				(g.pattern[pos[1]] || slices.Contains(ghCLI.merge, pos[1]) || slices.Contains(glabCLI.merge, pos[1])))
+	}
+	if forge {
+		g.deny("guard cannot read unquoted command word %q: a brace group or glob can name a forge CLI; quote it", words[0])
+	}
 }
 
 // rotaValueFlags are the flags `rota tracker call` accepts that take the next
@@ -239,6 +289,15 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 			if g.split[a] {
 				g.deny("guard cannot read unquoted %q in a %s api call: word splitting or brace expansion can add a merge path or option; quote it", a, cli.name)
 				return true
+			}
+		}
+		// A glob names a path or option the same way (#5351).
+		if !c.scope.probe {
+			for _, a := range args {
+				if g.pattern[a] {
+					g.deny(patternRefusal, a, cli.name)
+					return true
+				}
 			}
 		}
 	}
