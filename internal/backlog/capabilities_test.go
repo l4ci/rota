@@ -263,3 +263,14 @@ func TestCompleteReasonMatrix(t *testing.T) {
 		})
 	}
 }
+
+// TestIssuesGetClosedCommentsError pins that a failed comments read on a
+// closed not-planned issue surfaces from Get instead of guessing a reason.
+func TestIssuesGetClosedCommentsError(t *testing.T) {
+	b, tr := newIssues(t, `{}`, Issue{Key: tracker.NumKey(3), State: "closed", StateReason: tracker.CloseNotPlanned})
+	boom := &tracker.Error{Kind: tracker.KindRateLimited, Code: 4, Message: "secondary rate limit"}
+	tr.Fail = map[string]error{"comments": boom}
+	if it, err := b.Get("3"); !tracker.IsKind(err, tracker.KindRateLimited) || it != nil {
+		t.Errorf("Get = %+v, %v; want the comments error", it, err)
+	}
+}
