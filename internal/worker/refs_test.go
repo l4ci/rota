@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/verdict"
 )
 
@@ -143,5 +144,27 @@ func TestRefsRefusesMalformedRefsList(t *testing.T) {
 				t.Fatalf("want exit %d naming the shape, got %v", exitcode.ExitRefused, err)
 			}
 		})
+	}
+}
+
+// A record the writer (UpdateIntegration) refuses to decode is reported as
+// that decode error, not as an unknown branch.
+func TestRefsNamesAnUndecodableIntegrationRecord(t *testing.T) {
+	w := integrationWorld(t)
+	integrationPR(t, w)
+	w.setConfig(`{"test":{"full":["true"],"refs":["true"],"refsPattern":"^refs/"}}`)
+	if err := Update(w.dir, func(d *Doc) {
+		bad := jsonx.NewObject()
+		bad.Set("branch", intBranch)
+		bad.Set("members", "x")
+		m := integrationsOf(d.doc)
+		m.Set(intBranch, bad)
+		d.doc.Set("integrations", m)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.env(false).Refs(bg, w.dir, RefsOpts{Branch: intBranch})
+	if err == nil || strings.Contains(err.Error(), "is no integration branch") || !strings.Contains(err.Error(), "members") {
+		t.Fatalf("want the decode error naming members, got %v", err)
 	}
 }

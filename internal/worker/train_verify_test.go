@@ -112,13 +112,13 @@ func TestVerifyRunCachedCancelledRedIsNoFinding(t *testing.T) {
 func TestVerifyRunBlameOnlyNamedCulpritOnAFailedVerdict(t *testing.T) {
 	v, _ := fakeVerifyRun(t, "a", "b")
 	v.res.Members[1].Culprit = true
-	v.blame("full") // verdict not failed yet
+	v.blame() // verdict not failed yet
 	if len(v.cache.f.Culprits) != 0 {
 		t.Fatalf("no blame without a failed verdict: %+v", v.cache.f.Culprits)
 	}
 	v.res.Verdict = landing.GateVerifyFailed
-	v.blame("full")
-	want := trainCacheCulprit{Head: "h-b", Key: trainKey("full", "base", []string{"h-a", "h-b"})}
+	v.blame()
+	want := trainCacheCulprit{Head: "h-b"}
 	if got := v.cache.f.Culprits["b"]; got != want || len(v.cache.f.Culprits) != 1 {
 		t.Errorf("culprits %+v, want b=%+v", v.cache.f.Culprits, want)
 	}
@@ -126,8 +126,8 @@ func TestVerifyRunBlameOnlyNamedCulpritOnAFailedVerdict(t *testing.T) {
 
 func TestVerifyRunForgiveNotesTransientOnce(t *testing.T) {
 	v, _ := fakeVerifyRun(t, "a", "b")
-	v.cache.blame("b", "h-b", "k")
-	v.cache.blame("a", "other-head", "k") // blamed at another head: stays
+	v.cache.blame("b", "h-b")
+	v.cache.blame("a", "other-head") // blamed at another head: stays
 	v.forgive()
 	if !slices.Equal(v.res.Transient, []string{"b"}) || len(v.res.Notes) != 1 || !strings.Contains(v.res.Notes[0], "TRANSIENT b") {
 		t.Fatalf("%+v", v.res)
