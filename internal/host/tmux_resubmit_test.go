@@ -27,7 +27,7 @@ func TestTmuxSubmitPending(t *testing.T) {
 			}
 			pane := tc.pane
 			f := &fake{handler: func(_ string, a []string) Result {
-				checkTmuxTarget(t, a, "=rota:=nia")
+				checkTmuxTarget(t, a, "=rota:", "=rota:=nia")
 				switch a[0] {
 				case "capture-pane":
 					return Result{Stdout: pane}
