@@ -388,6 +388,8 @@ Candidates carry four checks:
   `Subsystem:` field clash on `subsystem:<name>`. By default a scope clash only warns and the item
   stays ready; `round.scopeOverlap: block` makes it fail like a shared file. `--accept-overlap` skips
   both. `assign` copies the issue's `## Touches` into the worker brief after `## Out of scope`.
+  Entries that resemble brief sentinels are withheld, with a count and a notice to read the issue;
+  they still participate in overlap checks.
 
 Every candidate has one of four scope sources, shown as `scopeSource` in `rota round candidates --json`:
 
