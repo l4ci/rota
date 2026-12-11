@@ -1476,15 +1476,29 @@ func TestCoreAdapterStatusFinishedMatchingIsGone(t *testing.T) {
 		t.Fatalf("finished matching terminal status = %q, want gone", got)
 	}
 }
-func TestCoreAdapterStatusReplacedStaysUnverifiable(t *testing.T) {
+func TestCoreAdapterStatusLiveReplacedStaysUnverifiable(t *testing.T) {
 	h, f := coreFixture(t)
 	s := coreSpawn(t, h)
 	f.pid = 99
 	if got := h.Status(context.Background(), "dana", s).State; got != StatusUnverifiable {
-		t.Fatalf("replaced terminal status = %q, want unverifiable", got)
+		t.Fatalf("replaced live terminal status = %q, want unverifiable", got)
 	}
+}
+
+// A watch subscribing to a finished terminal marks it lost; Status must still
+// read it Gone, the same as before any watch opened (#5268).
+func TestCoreAdapterStatusFinishedAfterWatchIsGone(t *testing.T) {
+	h, f := coreFixture(t)
+	s := coreSpawn(t, h)
 	f.state = "finished"
-	if got := h.Status(context.Background(), "dana", s).State; got != StatusGone {
-		t.Fatalf("finished after replace = %q, want gone", got)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	w, e := h.Capabilities().Watcher.Watch(ctx, []WatchTarget{{Slot: "dana", Handle: s}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer w.Close()
+	if got := h.Status(ctx, "dana", s).State; got != StatusGone {
+		t.Fatalf("finished terminal after watch = %q, want gone", got)
 	}
 }
