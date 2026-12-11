@@ -104,6 +104,22 @@ func (b *Issues) require(ref string) (Issue, string, error) {
 	return is, refTag(b.Letter(is), is), nil
 }
 
+// openItem is the shared lookup and closed-item refusal for issue body edits.
+// lookup validates the tracker before resolving the reference.
+func (b *Issues) openItem(ref string) (Issue, error) {
+	is, found, err := b.lookup(ref)
+	if err != nil {
+		return Issue{}, err
+	}
+	if !found {
+		return Issue{}, errf(ErrNotFound, "[%s] is not an open item on the issue tracker (unknown)", ref)
+	}
+	if is.State != "open" {
+		return Issue{}, refused(blockedby.ClosedItem, ErrClosed, "[%s] is closed on the issue tracker", ref)
+	}
+	return is, nil
+}
+
 // number is the issue number a ref spells, without asking the tracker (_number).
 func (b *Issues) number(ref string) (tracker.IssueKey, error) {
 	n, _, err := itemid.ResolveKey(ref)
@@ -218,20 +234,12 @@ func (b *Issues) SetField(ref, field, value string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	tr, err := b.tracker()
+	is, err := b.openItem(ref)
 	if err != nil {
 		return false, err
 	}
-	is, found, err := b.lookup(ref)
-	if err != nil {
-		return false, err
-	}
-	if !found {
-		return false, errf(ErrNotFound, "[%s] is not an open item on the issue tracker (unknown)", ref)
-	}
-	if is.State != "open" {
-		return false, refused(blockedby.ClosedItem, ErrClosed, "[%s] is closed on the issue tracker", ref)
-	}
+	tr := b.Tracker
+
 	n := is.Key
 	if field == "milestone" {
 		if value == "" {
@@ -940,15 +948,11 @@ var _ BodyEditor = (*Issues)(nil)
 
 // SetBody replaces the issue body.
 func (b *Issues) SetBody(ref, body string) (bool, error) {
-	tr, err := b.tracker()
+	is, err := b.openItem(ref)
 	if err != nil {
 		return false, err
 	}
-	is, _, err := b.require(ref)
-	if err != nil {
-		return false, err
-	}
-	return b.editBody(tr, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+	return b.editBody(b.Tracker, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
 		d.SetRaw(body)
 		return true, nil
 	})
@@ -976,18 +980,11 @@ func (b *Issues) SetSection(ref, name, content string) (bool, error) {
 	if strings.TrimSpace(content) == "" {
 		return false, errf(ErrInvalid, "section body is empty")
 	}
-	tr, err := b.tracker()
+	is, err := b.openItem(ref)
 	if err != nil {
 		return false, err
 	}
-	is, _, err := b.require(ref)
-	if err != nil {
-		return false, err
-	}
-	if is.State != "open" {
-		return false, refused(blockedby.ClosedItem, ErrClosed, "[%s] is closed on the issue tracker", ref)
-	}
-	return b.editBody(tr, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+	return b.editBody(b.Tracker, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
 		d.Text = itembody.SetSection(d.Text, name, strings.ReplaceAll(content, "\r\n", "\n"))
 		if strings.EqualFold(name, "acceptance") {
 			d.Text, _ = acceptance.Number(d.Text)
@@ -1064,21 +1061,11 @@ func (b *Issues) Status(ref string) (*Status, error) {
 // block. fn runs on the body this call read; the tracker has no lock, so an edit
 // landing between that read and the write is still lost.
 func (b *Issues) UpdateDetail(ref string, fn func(old string) (string, error)) error {
-	tr, err := b.tracker()
+	is, err := b.openItem(ref)
 	if err != nil {
 		return err
 	}
-	is, found, err := b.lookup(ref)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return errf(ErrNotFound, "[%s] is not an open item on the issue tracker (unknown)", ref)
-	}
-	if is.State != "open" {
-		return refused(blockedby.ClosedItem, ErrClosed, "[%s] is closed on the issue tracker", ref)
-	}
-	_, err = b.editBody(tr, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+	_, err = b.editBody(b.Tracker, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
 		text, err := fn(d.Text)
 		if err != nil {
 			return false, err

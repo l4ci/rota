@@ -35,122 +35,26 @@ func (g *guard) positionalGit(script string, params []string, lost []bool, sc sc
 // parallelSeps start GNU parallel's input sources.
 var parallelSeps = map[string]bool{":::": true, "::::": true, ":::+": true, "::::+": true}
 
-// GNU parallel options the guard reads: those that take a value (as the next
-// word or after `=`), and those that take none. Any other option is
-// unreadable.
-var (
-	parallelValueShort = "jPnNaCdSElsL"
-	parallelFlagShort  = "0kqvturXmgp"
-	parallelValueLong  = map[string]bool{
-		"--jobs": true, "--max-procs": true, "--max-args": true, "--max-replace-args": true,
-		"--max-lines": true, "--arg-file": true, "--colsep": true, "--delimiter": true,
-		"--joblog": true, "--results": true, "--res": true, "--timeout": true, "--retries": true,
-		"--delay": true, "--halt": true, "--nice": true, "--sshlogin": true, "--tmpdir": true,
-		"--memfree": true, "--load": true, "--block": true, "--block-size": true,
-		"--tagstring": true, "--header": true, "--workdir": true, "--wd": true, "--eof": true,
-		"--max-chars": true,
-	}
-	parallelFlagLong = map[string]bool{
-		"--null": true, "--keep-order": true, "--quote": true, "--bar": true, "--progress": true,
-		"--eta": true, "--verbose": true, "--tag": true, "--line-buffer": true, "--lb": true,
-		"--ungroup": true, "--group": true, "--dry-run": true, "--no-run-if-empty": true,
-		"--shuf": true, "--will-cite": true, "--xargs": true, "--plain": true, "--plus": true,
-		"--pipe": true, "--interactive": true, "--version": true, "--help": true,
-	}
-	// parallelReplaceLong rename a replacement string; the value is the new one.
-	parallelReplaceLong = map[string]bool{
-		"--replace": true, "--extensionreplace": true, "--er": true, "--basenamereplace": true,
-		"--bnr": true, "--dirnamereplace": true, "--dnr": true, "--basenameextensionreplace": true,
-		"--bner": true, "--seqreplace": true, "--slotreplace": true,
-	}
-)
-
-// parallelOptions reads GNU parallel's options from args (after the program
-// word). It returns the index the command starts at, the replacement strings
-// the options define, and false when an option is unknown or hidden.
+// parallelOptions reads options until a command or input separator is reached.
 func parallelOptions(args []string, lost []bool) (int, []string, bool) {
 	var replace []string
 	i := 0
-	// optReplace reads the optional replacement string of -i and --replace:
-	// the next word unless it starts with "-" or is a separator, else {}.
-	optReplace := func() bool {
-		if i >= len(args) || strings.HasPrefix(args[i], "-") || parallelSeps[args[i]] {
-			replace = append(replace, "{}")
-			return true
-		}
-		value := args[i]
-		i++
-		replace = append(replace, value)
-		return !hidden(value, lost[i-1])
-	}
 	for i < len(args) {
-		a := args[i]
-		if parallelSeps[a] || !strings.HasPrefix(a, "-") || a == "-" {
-			break
-		}
-		if hidden(a, lost[i]) {
+		o := readWrapperOption("parallel", args[i:], lost[i:])
+		if !o.ok {
 			return i, nil, false
 		}
-		i++
-		if a == "--" {
+		if o.consumed == 0 {
 			break
 		}
-		if strings.HasPrefix(a, "--") {
-			name, value, hasValue := strings.Cut(a, "=")
-			switch {
-			case parallelFlagLong[name] && !hasValue:
-			case parallelValueLong[name] || parallelReplaceLong[name]:
-				if !hasValue {
-					if name == "--replace" { // optional value
-						if !optReplace() {
-							return i, nil, false
-						}
-						continue
-					}
-					if i >= len(args) {
-						return i, nil, false
-					}
-					value, i = args[i], i+1
-					if hidden(value, lost[i-1]) && parallelReplaceLong[name] {
-						return i, nil, false
-					}
-				}
-				if parallelReplaceLong[name] {
-					replace = append(replace, value)
-				}
-			default: // --rpl and anything unknown
-				return i, nil, false
+		i += o.consumed
+		for _, v := range o.values {
+			if v.name == "replace" {
+				replace = append(replace, v.value)
 			}
-			continue
 		}
-		for j := 1; j < len(a); j++ {
-			switch opt := a[j]; {
-			case strings.IndexByte(parallelFlagShort, opt) >= 0:
-				continue
-			case opt == 'i': // optional replacement string
-				if j+1 < len(a) {
-					replace = append(replace, a[j+1:])
-				} else if !optReplace() {
-					return i, nil, false
-				}
-			case opt == 'I' || strings.IndexByte(parallelValueShort, opt) >= 0:
-				value := a[j+1:]
-				if value == "" {
-					if i >= len(args) {
-						return i, nil, false
-					}
-					value, i = args[i], i+1
-					if opt == 'I' && hidden(value, lost[i-1]) {
-						return i, nil, false
-					}
-				}
-				if opt == 'I' {
-					replace = append(replace, value)
-				}
-			default:
-				return i, nil, false
-			}
-			break // a value-taking option ends the bundle
+		if o.end {
+			break
 		}
 	}
 	return i, replace, true
@@ -237,6 +141,18 @@ var findExec = map[string]bool{"-exec": true, "-execdir": true, "-ok": true, "-o
 // -okdir run it in the found file's directory, which the guard does not know.
 // The old opaque scan still runs after it.
 func (g *guard) find(words []string, lost []bool, depth int, sc scope) error {
+	if !g.legacy {
+		if err := g.preserveLegacyRefusal(func() error { return g.find(words, lost, depth, sc) }); err != nil || g.reason != "" {
+			return err
+		}
+	}
+	// Known exec commands are judged with their bounded argv below. Keep
+	// the raw opaque scan only in the legacy reading, where it may supply
+	// an existing refusal. New opaque checks see only the remaining words.
+	opaqueWords := words
+	if !g.legacy {
+		opaqueWords = slices.Clone(words)
+	}
 	args, argsLost := words[1:], lost[1:]
 	for i := 0; i < len(args); i++ {
 		if !findExec[args[i]] {
@@ -257,7 +173,10 @@ func (g *guard) find(words []string, lost []bool, depth int, sc scope) error {
 		if err := g.command(cmd, argsLost[start:end], depth+1, inner); err != nil || g.reason != "" {
 			return err
 		}
+		if !g.legacy {
+			clear(opaqueWords[start+1 : end+1])
+		}
 		i = end
 	}
-	return g.opaque(words, lost, depth, sc)
+	return g.opaque(opaqueWords, lost, depth, sc)
 }

@@ -213,7 +213,7 @@ func planMilestones(root string) []*migMilestone {
 		if t := readOpt(filepath.Join(rota, rotatree.MilestonesDir, name)); t != nil {
 			text = *t
 		}
-		fm, _, body := frontmatter.Parse(text)
+		fm, body := frontmatter.Parse(text)
 		mid := frontmatter.Str(fm, "id")
 		if mid == "" {
 			mid = strings.TrimSuffix(name, ".md")

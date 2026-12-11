@@ -52,7 +52,7 @@ func Query(root, dir string, names []string) (text string, missing []string, err
 		if err != nil {
 			return "", nil, err
 		}
-		_, _, body := frontmatter.Parse(raw)
+		_, body := frontmatter.Parse(raw)
 		body = strings.TrimRight(body, "\n")
 		if body == "" {
 			continue
@@ -95,7 +95,7 @@ func entriesIn(dir string) ([]Entry, error) {
 		if err != nil {
 			return nil, err
 		}
-		fm, _, body := frontmatter.Parse(raw)
+		fm, body := frontmatter.Parse(raw)
 		if name := fileName(f); validName(name) {
 			out = append(out, Entry{name, fm, body, f})
 		}
