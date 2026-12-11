@@ -162,7 +162,7 @@ shim: stdout becomes `body`.
 rota plan put <key> --body-file <path|->
 repo: none
 data: {"key": string, "changed": bool}
-exit: 2 when <key> is malformed, --body-file is missing or unreadable; 3 when the plan doesn't exist (hint: rota plan add); tracker
+exit: 2 when <key> is malformed, --body-file is missing or unreadable, or the body is blank (nothing written); 3 when the plan doesn't exist (hint: rota plan add); tracker
 old: hv-plan-put <key> --body-file <path|->
 shim: `changed` compares `hv-plan-show <key>` before and after.
 note: every plan verb takes the key shape `M\d{2,}-(S\d+|[BFT]\d+)` (issue mode also `#N` and `[BFT]\d+` for item plans), tighter than the `[A-Z]\d+` old `put` and `rm` accepted.
@@ -248,7 +248,7 @@ shim: stdout becomes `body`. Text mode prints the stored body verbatim, so skill
 rota design put <ID> --body-file <path|->
 repo: none
 data: {"id": string, "type": "B"|"F"|"T", "changed": bool}
-exit: 2 when <ID> is malformed, --body-file is missing or unreadable; 3 when the design doesn't exist (hint: rota design add); tracker
+exit: 2 when <ID> is malformed, --body-file is missing or unreadable, or the body is blank (nothing written); 3 when the design doesn't exist (hint: rota design add); tracker
 old: hv-design-put <ID> --body-file <path|->
 shim: `changed` compares `hv-design-show <ID>` before and after.
 note: every design verb takes `[BFT]\d{2,}` in file mode and `[BFT]\d+` in issue mode, which tightens old `put` in file mode. The body is stored whole with no validation, as before.
