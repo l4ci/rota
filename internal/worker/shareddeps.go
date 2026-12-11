@@ -106,12 +106,14 @@ func (e Env) shareDeps(root, slot, wt string, dirs []string) (rows []SharedDir, 
 		default:
 			// A symlink pointing elsewhere or dangling is replaced.
 			os.Remove(it.dst)
-			if err := os.MkdirAll(filepath.Dir(it.dst), 0o777); err == nil {
+			err := os.MkdirAll(filepath.Dir(it.dst), 0o777)
+			if err == nil {
 				err = os.Symlink(it.src, it.dst)
-				if err != nil {
-					row.Action, row.Reason = "skipped", err.Error()
-					break
-				}
+			}
+			if err != nil {
+				row.Action, row.Reason = "skipped", err.Error()
+				shareAll = false
+				break
 			}
 			row.Action = "linked"
 			e.excludeLink(wt, it.rel)
