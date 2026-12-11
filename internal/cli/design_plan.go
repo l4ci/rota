@@ -11,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/plan"
+	"github.com/l4ci/rota/internal/pystr"
 )
 
 // Glue for the design and plan groups. Add, show, put and rm run on
@@ -81,6 +82,19 @@ func readBody(c *Ctx, file string) (string, error) {
 	}
 	// Raw bytes, no newline normalisation; each invalid UTF-8 byte becomes U+FFFD.
 	return string([]rune(string(b))), nil
+}
+
+// readPutBody is readBody for a verb that replaces a stored document: a blank
+// body is a Usage error, as with the item verbs, so an empty pipe never erases it.
+func readPutBody(c *Ctx, file string) (string, error) {
+	text, err := readBody(c, file)
+	if err != nil {
+		return "", err
+	}
+	if pystr.Strip(text) == "" {
+		return "", Usage("empty body")
+	}
+	return text, nil
 }
 
 func idData(id string, changed any) *jsonx.Object {
@@ -190,7 +204,7 @@ func designPut(fs *flag.FlagSet) RunFunc {
 		if err := st.CheckID(id); err != nil {
 			return failAny(err)
 		}
-		text, err := readBody(c, *file)
+		text, err := readPutBody(c, *file)
 		if err != nil {
 			return Result{}, err
 		}
@@ -375,7 +389,7 @@ func planPut(fs *flag.FlagSet) RunFunc {
 		if _, err := st.Resolve(key); err != nil {
 			return failAny(err)
 		}
-		text, err := readBody(c, *file)
+		text, err := readPutBody(c, *file)
 		if err != nil {
 			return Result{}, err
 		}
