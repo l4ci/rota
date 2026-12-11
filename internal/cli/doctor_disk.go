@@ -69,7 +69,7 @@ func (d *Deps) doctorDiskInput(ctx context.Context, in *doctor.Input, cfg any, r
 	if cache := goCacheDir(d.Getenv, d.UserCacheDir); cache != "" && !d.SameVolume(cache, dir) {
 		in.CacheDisk = d.DiskUsage(cache)
 	}
-	in.ScanLeftovers = func() []string {
+	in.ScanLeftovers = func() ([]string, []string) {
 		in, warn := d.doctorReapInput(ctx, root)
 		// Dirs on another volume than the low one give it no space back (#4700):
 		// an empty temp leaves them uncounted.
@@ -77,7 +77,7 @@ func (d *Deps) doctorDiskInput(ctx context.Context, in *doctor.Input, cfg any, r
 		if !d.SameVolume(temp, dir) {
 			temp = ""
 		}
-		return append(doctorLeftovers(ctx, d.Git, root, temp, in, d.ProcessUses), warn...)
+		return doctorLeftovers(ctx, d.Git, root, temp, in, d.ProcessUses), warn
 	}
 }
 
