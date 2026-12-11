@@ -489,6 +489,28 @@ func idLess(a, b string) bool {
 // would read as a shorter one, and a write would then delete the rest. parts
 // are in part order. A note in one comment has no total and always passes.
 func checkNoteComplete(ref, kind string, parts []notePart) error {
+	if countedNoteKind(kind) {
+		// Each author numbers their own parts from 1, so completeness is
+		// per author: two complete notes are not one note with four parts.
+		var authors []string
+		byAuthor := map[string][]notePart{}
+		for _, p := range parts {
+			if _, seen := byAuthor[p.c.Author]; !seen {
+				authors = append(authors, p.c.Author)
+			}
+			byAuthor[p.c.Author] = append(byAuthor[p.c.Author], p)
+		}
+		for _, a := range authors {
+			if err := checkPartsComplete(ref, kind, byAuthor[a]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return checkPartsComplete(ref, kind, parts)
+}
+
+func checkPartsComplete(ref, kind string, parts []notePart) error {
 	total := 0
 	for _, p := range parts {
 		if p.total == 0 {
@@ -514,7 +536,7 @@ func checkNoteComplete(ref, kind string, parts []notePart) error {
 }
 
 func tornNote(ref, kind, format string, a ...any) error {
-	return refused(blockedby.Invalid, nil, "%s note of %s is incomplete: %s; remove it with `rota item note rm` and write it again",
+	return refused(blockedby.Invalid, nil, "%s note of %s is incomplete: %s; a write may be in progress, so retry first; if it is still incomplete after a retry, remove it with `rota item note rm` and write it again",
 		kind, ref, fmt.Sprintf(format, a...))
 }
 
