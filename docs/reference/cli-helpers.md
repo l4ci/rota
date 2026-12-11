@@ -290,7 +290,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 | `rota plan add <milestone>-<unit> --title <text> [--design <ID>] [--repos a,b] [--milestone <M01> [--slice]]` | create a plan stub (issue mode: `<#N>` or `<B7>` item key, milestone optional); refuses (exit 2, nothing written) a title that front matter could not read back, as `design add` does; `--slice` with `--milestone` drops the key and mints the next `S<NN>` one |
 | `rota plan list [--milestone M01]` | list plans |
 | `rota plan show <key>` | print a plan |
-| `rota plan put <key> --body-file <path\|->` | replace a plan's text |
+| `rota plan put <key> --body-file <path\|->` | replace a plan's text; refuses (exit 2, nothing written) a blank body |
 | `rota plan rm <key>` | delete a plan |
 | `rota plan validate-docs <key>` | check doc-by-path deliverables |
 | `rota plan rename-check <old> [-- <pathspec>…]` | files that mention a name |
@@ -305,7 +305,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 | `rota design add <ID> --title <text>` | create a design stub; refuses (exit 2, nothing written) a title that front matter could not read back (a line break, surrounding space, or a string wrapped in `[ ]`) |
 | `rota design list` | list designs |
 | `rota design show <ID>` | print a design |
-| `rota design put <ID> --body-file <path\|->` | replace a design's text |
+| `rota design put <ID> --body-file <path\|->` | replace a design's text; refuses (exit 2, nothing written) a blank body |
 | `rota design rm <ID>` | delete a design |
 | `rota design amend <ID> --section <heading> --mode <append\|replace> --body-file <path\|->` | amend one section of a design |
 
