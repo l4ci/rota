@@ -205,7 +205,7 @@ func itemCreate(fs *flag.FlagSet) RunFunc {
 		given := givenFlags(fs)
 		if given["batch-file"] {
 			for n := range given {
-				if n != "batch-file" && n != "force" && !globalNames[n] {
+				if n != "batch-file" && n != "force" && globalFlags.Lookup(n) == nil {
 					return Result{}, Usage("--batch-file takes no other flag; each record carries its own kind and fields")
 				}
 			}
@@ -216,7 +216,7 @@ func itemCreate(fs *flag.FlagSet) RunFunc {
 		}
 		if given["raw-file"] {
 			for n := range given {
-				if n != "kind" && n != "raw-file" && !globalNames[n] {
+				if n != "kind" && n != "raw-file" && globalFlags.Lookup(n) == nil {
 					return Result{}, Usage("--raw-file takes only --kind")
 				}
 			}

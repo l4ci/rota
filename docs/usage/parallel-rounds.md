@@ -842,6 +842,9 @@ rota layout tabs      # the mobile view (the default): one tab per worker
 rota layout           # which one each project is in: split, tabs or mixed
 ```
 
+The report treats an unreadable or corrupt worker registry as empty and continues with the other
+projects. `split` and `tabs` refuse that registry before moving its panes.
+
 The choice is remembered for the round: after `rota layout split`, every worker `round assign`,
 `round transfer` or a re-dispatch spawns joins the grid instead of getting a tab, until
 `rota layout tabs`. A new round starts in tabs again. A reclaimed worker's pane closes with its

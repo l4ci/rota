@@ -11,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/proc"
+	"github.com/l4ci/rota/internal/projects"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -281,6 +282,25 @@ func TestLayoutAllProjectsDefaultsToTheOnesOpenInHerdr(t *testing.T) {
 	code, _, errs = rotaRunWith(t, deps2, "--json", "-C", other, "layout", "split")
 	if code != ExitResolution || !strings.Contains(errs, "no rota project has a round open in herdr") {
 		t.Errorf("exit %d, stderr %q", code, errs)
+	}
+}
+
+func TestLayoutReportSkipsCorruptRegistry(t *testing.T) {
+	broken, _, _ := layoutProject(t, "herdr", nil)
+	root, _, deps := layoutProject(t, "herdr", []string{"ben"}, "ben")
+	write(t, filepath.Join(broken, ".rota", "workers.json"), "{broken")
+	if _, err := projects.Register(deps.projectsEnv(), root, testNow); err != nil {
+		t.Fatal(err)
+	}
+	code, env, errs := rotaRunWith(t, deps, "--json", "-C", broken, "layout")
+	rows := layoutRows(env)
+	if code != 0 || len(rows) != 1 || jsonx.Str(rows[0], "project") != root {
+		t.Fatalf("exit %d, rows %v: %s", code, rows, errs)
+	}
+	// An arrangement still refuses a corrupt registry before moving panes.
+	code, _, _ = rotaRunWith(t, deps, "--json", "-C", broken, "layout", "split", "--project", broken)
+	if code != ExitUnavailable {
+		t.Fatalf("arrange corrupt registry: exit %d, want %d", code, ExitUnavailable)
 	}
 }
 

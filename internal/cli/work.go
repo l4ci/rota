@@ -115,7 +115,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		} else if res.ExitCode != 0 {
 			return Result{}, Usage("%q is not a valid branch name", branch)
 		}
-		if err := checkClaimID(branch); err != nil {
+		if err := checkClaimID("branch", branch); err != nil {
 			return Result{}, err
 		}
 

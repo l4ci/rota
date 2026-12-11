@@ -588,9 +588,6 @@ func writeEnvelope(w io.Writer, env *jsonx.Object) error {
 	return err
 }
 
-// globalNames are left out of a verb's own flag list in help.
-var globalNames = map[string]bool{"json": true, "h": true, "help": true, "C": true, "cwd": true, "repo": true, "version": true}
-
 func helpResult(path string, cmd *Command, verbFlags *flag.FlagSet) Result {
 	var b strings.Builder
 	data := jsonx.NewObject()
@@ -617,7 +614,7 @@ func helpResult(path string, cmd *Command, verbFlags *flag.FlagSet) Result {
 	if verbFlags != nil {
 		flags := []any{}
 		verbFlags.VisitAll(func(f *flag.Flag) {
-			if globalNames[f.Name] {
+			if globalFlags.Lookup(f.Name) != nil {
 				return
 			}
 			if len(flags) == 0 {
