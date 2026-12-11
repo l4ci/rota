@@ -90,36 +90,15 @@ type Capabilities struct {
 	Umbrella bool
 }
 
-// capabilitiesFor is the one place the capability literals are spelled: the
-// file backend, the single-repo issues backend and the umbrella.
-func capabilitiesFor(k backendKind) Capabilities {
-	if k == kindFile {
-		return Capabilities{}
-	}
-	return Capabilities{
-		IssueIDs: true, ClaimWrites: true, Forge: true,
-		Umbrella: k == kindUmbrella,
-	}
-}
-
-type backendKind int
-
-const (
-	kindFile backendKind = iota
-	kindIssues
-	kindUmbrella
-)
-
-// Optional resolves an optional interface implemented by be.
-func Optional[T any](be Backend) (T, bool) {
-	v, ok := be.(T)
-	return v, ok
-}
+// issuesCapabilities is the single-repo issues backend; the umbrella adds
+// Umbrella and the file backend has the zero Capabilities.
+var issuesCapabilities = Capabilities{IssueIDs: true, ClaimWrites: true, Forge: true}
 
 // ItemTrackerFor is be's ItemTracker: the one gate for callers that degrade
 // without status and notes (no error, unlike ItemTrackerOf).
 func ItemTrackerFor(be Backend) (ItemTracker, bool) {
-	return Optional[ItemTracker](be)
+	it, ok := be.(ItemTracker)
+	return it, ok
 }
 
 // MilestoneStorer is a backend that owns a milestone store: the file backend
@@ -151,9 +130,9 @@ func CapabilitiesFor(cfg any) (Capabilities, error) {
 // resolved issues.source string; "" is the file source.
 func CapabilitiesForSource(source string) Capabilities {
 	if source == config.SourceFile || source == "" {
-		return capabilitiesFor(kindFile)
+		return Capabilities{}
 	}
-	return capabilitiesFor(kindIssues)
+	return issuesCapabilities
 }
 
 // ItemTrackerOf is ItemTrackerFor for the verbs that refuse without it. File mode has none: the
@@ -176,7 +155,8 @@ type RefactorCounter interface {
 
 // RefactorOf resolves the backend's counter; ok is false when it has none.
 func RefactorOf(be Backend) (RefactorCounter, bool) {
-	return Optional[RefactorCounter](be)
+	rc, ok := be.(RefactorCounter)
+	return rc, ok
 }
 
 // FileOps are the verbs only the file backend has. Callers reach them with

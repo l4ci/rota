@@ -914,7 +914,7 @@ func claimStep(be Board, id, claimID string, holders int, resuming bool, mine *o
 			holder string
 			err    error
 		)
-		sc, shared := backlog.Optional[backlog.SharedClaimer](be)
+		sc, shared := be.(backlog.SharedClaimer)
 		switch {
 		case holders <= 1:
 			won, holder, err = be.Claim(id, claimID)

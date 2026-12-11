@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/acceptance"
+	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/fsio"
 )
 
@@ -90,8 +91,15 @@ func completionPreflight(id string, in CompleteInput, acceptance func() (string,
 		return "", err
 	}
 	if in.Reason == "done" && !in.NoProof {
-		if err := requireProof(id, proofCount); err != nil {
+		// MergePRGated instead collects unproven items so they can receive
+		// feedback together.
+		n, ignored, err := proofCount()
+		if err != nil {
 			return "", err
+		}
+		if n <= 0 {
+			return "", refused(blockedby.ProofMissing, ErrProofMissing,
+				"[%s] no proof recorded%s, pass --no-proof to override", id, ignoredNoteSuffix(ignored))
 		}
 	}
 	return record, nil

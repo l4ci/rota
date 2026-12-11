@@ -72,7 +72,7 @@ func (s items) Open(id string) (OpenItem, error) {
 	if err != nil {
 		return OpenItem{}, err
 	}
-	sec, bySection := backlog.Optional[sectioned](be)
+	sec, bySection := be.(sectioned)
 	missing := exitcode.Errf(exitcode.ExitResolution, "item %s not found in BACKLOG.md", id)
 	if bySection {
 		listed, err := sec.Listed(id)

@@ -81,8 +81,10 @@ func open(prefix, desc, color, group, sets, reads, removed string) definition {
 	return d
 }
 
-// MilestoneStatuses and HarnessNames pin finite families. Parity tests in
-// their owning packages keep the vocabularies equal without an import cycle.
+// MilestoneStatuses and HarnessNames pin finite families. MilestoneStatuses is
+// the one spelling of the milestone vocabulary (milestone.Statuses and
+// backlog.MilestoneStatuses read it); a parity test in internal/harness keeps
+// HarnessNames equal to the harness kinds without an import cycle.
 func MilestoneStatuses() []string { return []string{"planned", "active", "shipped", "archived"} }
 func HarnessNames() []string      { return []string{"claude", "codex", "opencode"} }
 

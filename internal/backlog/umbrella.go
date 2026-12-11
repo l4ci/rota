@@ -143,7 +143,9 @@ func (u *Umbrella) Name() string { return "issues" }
 
 // Capabilities: tracker issues across sub-repos.
 func (u *Umbrella) Capabilities() Capabilities {
-	return capabilitiesFor(kindUmbrella)
+	c := issuesCapabilities
+	c.Umbrella = true
+	return c
 }
 
 // Rows lists the open issues of every sub-repo, each naming its owner.

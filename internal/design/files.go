@@ -8,9 +8,6 @@ import (
 	"github.com/l4ci/rota/internal/rotatree"
 )
 
-// ValidID reports whether id is a file-mode design ID.
-func ValidID(id string) bool { return itemid.ValidID(id, itemid.FileIDDigits) }
-
 // files keeps each design in .rota/designs/<ID>.md under root.
 type files struct{ root string }
 

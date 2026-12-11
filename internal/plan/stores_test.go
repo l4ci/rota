@@ -89,7 +89,7 @@ func TestStoresShareTheVerbs(t *testing.T) {
 			if _, _, err := Add(root, st, AddOpts{Key: "M01-S02", Title: "x"}, testDay); exitOf(err) != 4 {
 				t.Errorf("duplicate slice plan: %v, want exit 4", err)
 			}
-			list, err := List(st, "M01")
+			list, err := st.List("M01")
 			if err != nil {
 				t.Fatal(err)
 			}

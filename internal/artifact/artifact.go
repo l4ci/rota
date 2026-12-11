@@ -1,12 +1,11 @@
 // Package artifact holds what the document verbs (milestone, plan, design,
 // spike, proof, debug counter) share: item-file ownership, the keyed-doc stores (FileDocs for
 // .rota/<dir>/<key>.md, NoteDocs for issue notes), the Notes seam to the
-// issue backend, ListDocs, SplitCSV and Repos. Errors are
+// issue backend, and ListDocs. Errors are
 // exitcode.Errors; internal/cli maps them to the exit table.
 package artifact
 
 import (
-	"github.com/l4ci/rota/internal/repos"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -38,10 +37,6 @@ func ListDocs(dir string) ([]Doc, error) {
 	}
 	return docs, nil
 }
-
-// Repos is the sub-repo registry, name to absolute path, from
-// .rota/repos.json (internal/repos).
-func Repos(root string) map[string]string { return repos.Paths(root) }
 
 // TrustedNotes is the optional read behind every proof and acceptance count: the
 // note text from the parts whose author is the current user or has push access,

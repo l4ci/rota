@@ -18,7 +18,9 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/frontmatter"
 	"github.com/l4ci/rota/internal/git"
+	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/stamp"
 )
 
@@ -73,7 +75,6 @@ func (r Ref) Kind() string {
 
 var (
 	qualifiedRe = regexp.MustCompile(`^(` + backlog.MilestonePattern + `)-(?:(` + backlog.SlicePattern + `)|(` + itemid.IDPattern(1) + `))$`)
-	milestoneRe = regexp.MustCompile(`^` + backlog.MilestonePattern + `$`)
 )
 
 // Resolve reads a plan key: M01-S02 (a slice), M01-B07 (an item under a
@@ -96,9 +97,6 @@ func Resolve(key string) (Ref, bool) {
 	}
 	return Ref{}, false
 }
-
-// ValidMilestone reports whether s is M\d{2,}.
-func ValidMilestone(s string) bool { return milestoneRe.MatchString(s) }
 
 // AddOpts are the arguments of Add. Exactly one of Key or (Milestone with
 // Slice) names the plan.
@@ -126,7 +124,7 @@ func parseAdd(o AddOpts, s Store) (Ref, error) {
 	case o.Slice && o.Milestone == "":
 		return Ref{}, exitcode.Errf(exitcode.ExitUsage, "--slice needs --milestone <M01>")
 	case o.Slice:
-		if !ValidMilestone(o.Milestone) {
+		if !ms.ValidID(o.Milestone) {
 			return Ref{}, exitcode.Errf(exitcode.ExitUsage, "milestone must look like M01/M02/…, got %q", o.Milestone)
 		}
 		return Ref{Milestone: o.Milestone, Slice: true}, nil
@@ -150,7 +148,7 @@ func extras(root string, s Store, o AddOpts, r Ref) (design, repo string, err er
 		if len(names) == 0 {
 			return "", "", exitcode.Errf(exitcode.ExitUsage, "--repos %q is empty after parsing", o.Repos)
 		}
-		regs := artifact.Repos(root)
+		regs := repos.Paths(root)
 		var missing []string
 		for _, n := range names {
 			if _, ok := regs[n]; !ok {
@@ -249,9 +247,6 @@ type Entry struct {
 	Key, Milestone, Unit, UnitKind, Title, Status, Created string
 	Repos                                                  []string
 }
-
-// List is the stored plans, optionally only one milestone's.
-func List(s Store, milestone string) ([]Entry, error) { return s.List(milestone) }
 
 func verbs(s Store) artifact.Verbs {
 	return artifact.Verbs{Kind: "plan", Store: s, Check: func(key string) error {

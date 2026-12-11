@@ -11,8 +11,8 @@ import (
 	"strconv"
 
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/itemid"
 	"github.com/l4ci/rota/internal/jsonx"
-	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/rotatree"
 )
 
@@ -37,7 +37,7 @@ func Next(root, kind string) (string, error) {
 			continue
 		}
 		for _, m := range pat.FindAllStringSubmatch(text, -1) {
-			n, err := atoi(m[1])
+			n, err := itemid.Atoi(m[1])
 			if err != nil {
 				return "", err
 			}
@@ -74,16 +74,4 @@ func Next(root, kind string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%s%02d", prefix, next), nil
-}
-
-func atoi(digits string) (int, error) {
-	n := 0
-	for _, r := range digits {
-		d := pystr.DigitValue(r)
-		if n > (int(^uint(0)>>1)-d)/10 {
-			return 0, fmt.Errorf("number out of range: %s", digits)
-		}
-		n = n*10 + d
-	}
-	return n, nil
 }

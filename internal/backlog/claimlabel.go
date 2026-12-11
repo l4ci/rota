@@ -16,18 +16,14 @@ const claimLabelPrefix = labels.ClaimPrefix
 
 // IsClaimLabel reports whether label is a visible, derived claim marker.
 // It recognizes the prefix only; it does not validate the agent or machine.
-func IsClaimLabel(label string, matchers ...tracker.LabelMatcher) bool {
-	var matcher tracker.LabelMatcher
-	if len(matchers) > 0 {
-		matcher = matchers[0]
-	}
+func IsClaimLabel(label string, matcher tracker.LabelMatcher) bool {
 	_, ok := matcher.CutPrefix(label, claimLabelPrefix)
 	return ok
 }
 
 // HasClaimLabel reports whether labels contains a claim marker.
-func HasClaimLabel(labels []string, matchers ...tracker.LabelMatcher) bool {
-	return slices.ContainsFunc(labels, func(label string) bool { return IsClaimLabel(label, matchers...) })
+func HasClaimLabel(labels []string, matcher tracker.LabelMatcher) bool {
+	return slices.ContainsFunc(labels, func(label string) bool { return IsClaimLabel(label, matcher) })
 }
 
 var claimLabelID = regexp.MustCompile(`^([a-z][a-z0-9-]*)@[0-9]+$`)

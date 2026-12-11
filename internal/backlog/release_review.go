@@ -3,7 +3,7 @@ package backlog
 import (
 	"context"
 	"errors"
-	"sort"
+	"slices"
 	"strconv"
 
 	"github.com/l4ci/rota/internal/config"
@@ -73,17 +73,12 @@ func (b *Issues) ReviewQueue() ([]QueueEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	var issues []Issue
-	for _, is := range list {
-		if !b.IsMilestoneTracker(is) {
-			issues = append(issues, is)
-		}
-	}
+	issues := b.itemsOf(list)
 	prs, err := pt.OpenPRs(b.ctx())
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(issues, func(i, j int) bool { return tracker.CompareKeys(issues[i].Key, issues[j].Key) < 0 })
+	sortByKey(issues)
 	out := make([]QueueEntry, 0, len(issues))
 	for _, is := range issues {
 		linked := []tracker.PR{}
@@ -311,13 +306,8 @@ func (b *Issues) releaseIssuesOpt(mid string, optional bool) ([]Issue, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []Issue
-	for _, is := range all {
-		if is.Key != tracking.Key && !b.IsMilestoneTracker(is) {
-			out = append(out, is)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return tracker.CompareKeys(out[i].Key, out[j].Key) < 0 })
+	out := slices.DeleteFunc(b.itemsOf(all), func(is Issue) bool { return is.Key == tracking.Key })
+	sortByKey(out)
 	return out, nil
 }
 
