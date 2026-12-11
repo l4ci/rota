@@ -57,6 +57,31 @@ func TestManagedEntriesComeFromRotatree(t *testing.T) {
 	}
 }
 
+func TestIgnoredRuntimePath(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{rotatree.Rel(rotatree.LedgerFile), true},
+		{rotatree.Rel(rotatree.KnowledgeDir, rotatree.KnowledgeHits+".old"), true},
+		{rotatree.Rel(rotatree.MapDir, "index.lock"), true},
+		{rotatree.Rel(rotatree.PlansDir, "issue.proof"), true},
+		{rotatree.Rel(rotatree.DebugDir, "session.json"), true},
+		{rotatree.Rel(rotatree.ConfigFile), false},
+		{rotatree.Rel("private.env"), false},
+		{rotatree.Rel(rotatree.DebugDir), false},
+		{"nested/" + rotatree.Rel(rotatree.LedgerFile), false},
+		{".codex/private.env", false},
+		{".env", false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			if got := IgnoredRuntimePath(tc.path); got != tc.want {
+				t.Errorf("IgnoredRuntimePath(%q) = %v, want %v", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestGitignoreCRLFInsertUnderHeaderKeepsLineEnds(t *testing.T) {
 	in := rotaHeader + "\r\n" + ignoreLines[1] + "\r\n.worktrees/\r\n"
 	got := MergeGitignore(in, true)
