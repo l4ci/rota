@@ -84,6 +84,7 @@ func repo(wts []wt, branches []string, merged ...string) *fakeGit {
 
 func (f *fakeGit) clean(name string) {
 	f.resp["/r/.worktrees/"+name+"|status --porcelain"] = gitResp{}
+	f.resp["/r/.worktrees/"+name+"|status --porcelain --ignored"] = gitResp{}
 }
 
 type fakeHost struct {
@@ -192,15 +193,18 @@ func TestBranchesCheckedOutOrParkedOrRegisteredAreSkipped(t *testing.T) {
 }
 
 func TestHeldWorktreeIsListedAndNeverDeleted(t *testing.T) {
-	g := repo([]wt{{"dirty", "kit/1-a", ""}, {"ahead", "kit/2-a", ""}, {"clean", "kit/3-a", ""}}, nil, "kit/3-a")
+	g := repo([]wt{{"dirty", "kit/1-a", ""}, {"ahead", "kit/2-a", ""}, {"clean", "kit/3-a", ""}, {"ignored", "kit/4-a", ""}}, nil, "kit/3-a")
 	g.resp["/r/.worktrees/dirty|status --porcelain"] = gitResp{out: " M file.go\n"}
 	g.clean("ahead")
 	g.clean("clean")
+	g.clean("ignored")
+	g.resp["/r/.worktrees/ignored|status --porcelain --ignored"] = gitResp{out: "!! .env\n"}
+	g.resp["/r/.worktrees/ignored|merge-base --is-ancestor HEAD main"] = gitResp{}
 	g.resp["/r/.worktrees/clean|merge-base --is-ancestor HEAD main"] = gitResp{}
 	g.resp["/r/.worktrees/ahead|rev-list --count main..HEAD"] = gitResp{out: "2\n"}
 	in := input(g, nil, []host.Agent{}, nil)
 	res := find(t, in, KindWorktree)
-	want := []string{"worktree:ahead HELD(2 commit(s) not on main)", "worktree:clean", "worktree:dirty HELD(uncommitted changes)"}
+	want := []string{"worktree:ahead HELD(2 commit(s) not on main)", "worktree:clean", "worktree:dirty HELD(uncommitted changes)", "worktree:ignored HELD(ignored files)"}
 	if got := ids(res.Candidates); !reflect.DeepEqual(got, want) {
 		t.Fatalf("candidates = %v", got)
 	}
@@ -216,20 +220,28 @@ func TestHeldWorktreeIsListedAndNeverDeleted(t *testing.T) {
 	if g.ran("--force") || g.ran("-f ") {
 		t.Errorf("worktree removal must not force: %v", g.calls)
 	}
+	if g.ran("worktree remove /r/.worktrees/ignored") {
+		t.Errorf("worktree with ignored files was removed: %v", g.calls)
+	}
 }
 
 func TestStatusFailureHoldsTheWorktree(t *testing.T) {
-	g := repo([]wt{{"odd", "kit/1-a", ""}}, nil)
-	g.resp["/r/.worktrees/odd|status --porcelain"] = gitResp{code: 128, err: "fatal"}
-	res := find(t, input(g, nil, []host.Agent{}, nil), KindWorktree)
-	if got := ids(res.Candidates); !reflect.DeepEqual(got, []string{"worktree:odd HELD(git status failed)"}) {
-		t.Errorf("candidates = %v", got)
+	for _, command := range []string{"status --porcelain", "status --porcelain --ignored"} {
+		t.Run(command, func(t *testing.T) {
+			g := repo([]wt{{"odd", "kit/1-a", ""}}, nil)
+			g.clean("odd")
+			g.resp["/r/.worktrees/odd|"+command] = gitResp{code: 128, err: "fatal"}
+			res := find(t, input(g, nil, []host.Agent{}, nil), KindWorktree)
+			if got := ids(res.Candidates); !reflect.DeepEqual(got, []string{"worktree:odd HELD(git status failed)"}) {
+				t.Errorf("candidates = %v", got)
+			}
+		})
 	}
 }
 
 func TestApplyReprovesWorktreeRetention(t *testing.T) {
 	for _, tc := range []struct {
-		name, branch, status                                      string
+		name, branch, status, ignored                             string
 		ancestry                                                  gitResp
 		locked, remote, unreadableStatus, runnerError, wantRemove bool
 	}{
@@ -240,6 +252,7 @@ func TestApplyReprovesWorktreeRetention(t *testing.T) {
 		{name: "still retained", wantRemove: true},
 		{name: "retained by remote base", ancestry: gitResp{code: 1}, remote: true, wantRemove: true},
 		{name: "new dirty files", status: " M seed\n"},
+		{name: "new ignored files", ignored: "!! .env\n"},
 		{name: "unreadable status", unreadableStatus: true},
 		{name: "ancestry runner error", runnerError: true},
 		{name: "new lock", locked: true},
@@ -256,6 +269,7 @@ func TestApplyReprovesWorktreeRetention(t *testing.T) {
 			// Change current facts without changing the discovery-time verdict.
 			g.resp["merge-base --is-ancestor HEAD main"] = tc.ancestry
 			g.resp["/r/.worktrees/old|status --porcelain"] = gitResp{out: tc.status}
+			g.resp["/r/.worktrees/old|status --porcelain --ignored"] = gitResp{out: tc.ignored}
 			if tc.remote {
 				g.resp["rev-parse --verify -q origin/main"] = gitResp{out: "abc"}
 				g.resp["merge-base --is-ancestor HEAD origin/main"] = gitResp{}
@@ -312,6 +326,43 @@ func TestApplyKeepsNewDetachedCommit(t *testing.T) {
 	}
 	if got := gittest.Run(t, path, "rev-parse", "--short", "HEAD"); got != commit {
 		t.Fatalf("HEAD = %s, want retained checkout at %s", got, commit)
+	}
+}
+
+func TestIgnoredFilesHoldWorktreeWithRealGit(t *testing.T) {
+	for _, file := range []string{".env", "build/output"} {
+		t.Run(file, func(t *testing.T) {
+			t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+			t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+			project := gittest.NewRepo(t, "main")
+			gittest.Commit(t, project, "ignore local files", ".gitignore", ".env\nbuild/\n")
+			path := filepath.Join(project, ".worktrees", "old")
+			gittest.Run(t, project, "worktree", "add", "--detach", path, "main")
+			in := Input{Root: project, Base: "main", Git: git.Exec, Report: &round.Report{}}
+			before := find(t, in, KindWorktree)
+			if got := ids(before.Candidates); !reflect.DeepEqual(got, []string{"worktree:old"}) {
+				t.Fatalf("clean checkout candidates = %v", got)
+			}
+			gittest.Write(t, path, file, "local data\n")
+			if st := gittest.Run(t, path, "status", "--porcelain"); st != "" {
+				t.Fatalf("ordinary status must be clean: %q", st)
+			}
+			after := find(t, in, KindWorktree)
+			if got := ids(after.Candidates); !reflect.DeepEqual(got, []string{"worktree:old HELD(ignored files)"}) {
+				t.Fatalf("ignored-file candidates = %v", got)
+			}
+			if out := Apply(bg, in, after.Candidates); len(out.Reaped) != 0 || len(out.Failed) != 0 {
+				t.Fatalf("held checkout apply = %+v", out)
+			}
+			// A preview from before the file existed cannot authorize its deletion.
+			out := Apply(bg, in, before.Candidates)
+			if len(out.Reaped) != 0 || len(out.Failed) != 1 || !strings.Contains(out.Failed[0].Error, "ignored files") {
+				t.Fatalf("stale preview apply = %+v", out)
+			}
+			if content, err := os.ReadFile(filepath.Join(path, file)); err != nil || string(content) != "local data\n" {
+				t.Fatalf("ignored file lost: content = %q, err = %v", content, err)
+			}
+		})
 	}
 }
 
@@ -1077,6 +1128,7 @@ func TestNodeModulesPointingIntoWorktreeHoldsIt(t *testing.T) {
 	g := &fakeGit{resp: map[string]gitResp{
 		"worktree list --porcelain":                 {out: "worktree " + dir + "\nHEAD abc\nbranch refs/heads/main\n\nworktree " + wtp + "\nHEAD abc\nbranch refs/heads/kit/1-a\n\n"},
 		wtp + "|status --porcelain":                 {},
+		wtp + "|status --porcelain --ignored":       {},
 		wtp + "|merge-base --is-ancestor HEAD main": {},
 	}}
 	in := input(g, nil, []host.Agent{}, nil)

@@ -487,6 +487,15 @@ func (s *state) heldWorktree(ctx context.Context, c *checkout) string {
 	} else if hit != "" {
 		return worker.NodeModulesRefusal(c.path, hit)
 	}
+	if st, code, err := s.git(ctx, c.path, "status", "--porcelain", "--ignored"); err != nil || code != 0 {
+		return "git status failed"
+	} else {
+		for _, line := range strings.Split(st, "\n") {
+			if strings.HasPrefix(line, "!! ") {
+				return "ignored files"
+			}
+		}
+	}
 	return s.heldUnmerged(ctx, c.path, "HEAD")
 }
 
