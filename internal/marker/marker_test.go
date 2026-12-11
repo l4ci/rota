@@ -317,9 +317,9 @@ func TestReportKeyAndParseBoundaries(t *testing.T) {
 }
 
 func TestReportHarnessRoundTrip(t *testing.T) {
-	line := ReportHarness("review-cross", "abcd", "codex")
+	line := ReportHarness("review-cross", "abcd", "reviewer-b")
 	kind, sha, harness, ok := ParseReport(line)
-	if !IsReportKey(line) || !ok || kind != "review-cross" || sha != "abcd" || harness != "codex" {
+	if !IsReportKey(line) || !ok || kind != "review-cross" || sha != "abcd" || harness != "reviewer-b" {
 		t.Fatalf("ParseReport(%q) = %q %q %q %v", line, kind, sha, harness, ok)
 	}
 	if ReportHarness("review-cross", "abcd", "") != Report("review-cross", "abcd") {

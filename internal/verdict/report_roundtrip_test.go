@@ -50,8 +50,8 @@ func TestCrossHarnessReportRoundTrip(t *testing.T) {
 	}
 	rec(ReviewSpec, Pass, "")
 	rec(ReviewQuality, Pass, "")
-	rec(ReviewCross, Fail, "claude")
-	rec(ReviewCross, Pass, "codex")
+	rec(ReviewCross, Fail, "reviewer-a")
+	rec(ReviewCross, Pass, "reviewer-b")
 
 	forge := &roundTripForge{}
 	post := func() {
@@ -73,8 +73,8 @@ func TestCrossHarnessReportRoundTrip(t *testing.T) {
 	}
 	for name, root := range map[string]string{"local": local, "recovered": fresh} {
 		list := Load(root).Branches["b"]
-		if d := BlockingGate(list, head, false); !d.Blocked || d.Record.Harness != "claude" {
-			t.Errorf("%s: decision %+v, want blocked by claude", name, d)
+		if d := BlockingGate(list, head, false); !d.Blocked || d.Record.Harness != "reviewer-a" {
+			t.Errorf("%s: decision %+v, want blocked by reviewer-a", name, d)
 		}
 		need := Need{Depth: "full", HasSpec: true, Cross: true}
 		if cov := CoverageAt(list, head, need); !cov.Covered() {
@@ -83,12 +83,12 @@ func TestCrossHarnessReportRoundTrip(t *testing.T) {
 	}
 
 	// A later PASS from the same harness replaces only that harness's report.
-	rec(ReviewCross, Pass, "claude")
+	rec(ReviewCross, Pass, "reviewer-a")
 	post()
 	if len(forge.notes) != 4 {
 		t.Fatalf("repost grew the thread to %d", len(forge.notes))
 	}
 	if !strings.Contains(forge.notes[2].Body, "Verdict: **PASS**") {
-		t.Fatalf("claude report not updated:\n%s", forge.notes[2].Body)
+		t.Fatalf("reviewer-a report not updated:\n%s", forge.notes[2].Body)
 	}
 }
