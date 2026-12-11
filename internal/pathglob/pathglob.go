@@ -118,7 +118,8 @@ func matchSegments(pattern, file []string) bool {
 // Valid reports whether glob is one every configured glob key accepts: slash
 // separated segments, each a path.Match pattern, or ** as a whole segment for
 // any number of directories (leading, mid-path or trailing, as Match reads
-// it). No leading slash, no empty segment, no braces. One trailing / is the
+// it). No leading slash, no empty segment, no . or .. segment (a leading ./ is
+// dropped by Clean and stays valid), no braces. One trailing / is the
 // directory marker (docs/) and is allowed: Match reads it as /** and MatchEntry
 // trims it before prefix-matching.
 func Valid(glob string) error {
@@ -131,9 +132,17 @@ func Valid(glob string) error {
 	if strings.ContainsAny(glob, "{}") {
 		return fmt.Errorf("glob %q uses braces, which are not supported: list each pattern on its own", glob)
 	}
-	for _, seg := range strings.Split(strings.TrimSuffix(glob, "/"), "/") {
+	// A leading ./ is dropped by Clean before any match, so it is not a segment.
+	body := glob
+	for strings.HasPrefix(body, "./") {
+		body = strings.TrimPrefix(body, "./")
+	}
+	for _, seg := range strings.Split(strings.TrimSuffix(body, "/"), "/") {
 		if seg == "" {
 			return fmt.Errorf("glob %q has an empty path segment", glob)
+		}
+		if seg == "." || seg == ".." {
+			return fmt.Errorf("glob %q has a %q segment, which never equals a repository path: write the path out", glob, seg)
 		}
 		if seg == "**" {
 			continue
