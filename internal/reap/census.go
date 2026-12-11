@@ -106,12 +106,23 @@ func TakeCensus(ctx context.Context, in CensusInput) Census {
 
 	// Count what reap's held rules leave free: what `rota reap --apply` would
 	// remove of each kind.
-	counts := map[string]*Count{KindSysTmp: &c.LeakedTemp, KindTmp: &c.StaleTmp, KindWorktree: &c.Prunable}
 	for _, cd := range res.Candidates {
-		if cd.Held == "" {
-			counts[cd.Kind].N++
-			counts[cd.Kind].Size += cd.Size
+		if cd.Held != "" {
+			continue
 		}
+		var n *Count
+		switch cd.Kind {
+		case KindSysTmp:
+			n = &c.LeakedTemp
+		case KindTmp:
+			n = &c.StaleTmp
+		case KindWorktree:
+			n = &c.Prunable
+		default:
+			continue
+		}
+		n.N++
+		n.Size += cd.Size
 	}
 	return c
 }
