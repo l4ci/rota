@@ -14,7 +14,7 @@ Step labels D1–D6 and D-A1–D-A6 are cited elsewhere: keep them.
 | Detected when | Mode |
 |---|---|
 | `<docs.path>/` missing or empty | First-run (discovery + scaffold) |
-| Post-cycle, from `/rota-work` or Step 8.6 | After-work (propose updates) |
+| Post-cycle, from `/rota-ship` Step 8.6 or `/rota-release` | After-work (propose updates) |
 | `/rota-refactor`, or `/rota-docs restructure` | Restructure (audit + reorganize) |
 | Manual invoke, no signal | First-run if missing; else after-work in manual mode (trigger gate bypassed, Step D1) |
 
@@ -29,7 +29,7 @@ Shared three-mode skeleton with `/rota-qa`: `references/three-mode-skill-shape.m
 Read `docs.path` (default `"docs"`). Missing or empty `<docs.path>/` means first-run (D2–D6). Otherwise branch on `docs.afterWork`:
 
 - **`true`**: Route to the After-work sub-flow as manual mode. Print *"After-work mode is on. Checking docs against changes since the last `docs:` commit."* then start at D-A1. The user running `/rota-docs` by hand is the trigger, so the trigger gate is bypassed and D-A6 omits `Resolves:`.
-- **`false`**: ask (header `"After-work"`, *"`<docs.path>/` is initialized but `docs.afterWork` is off. Enable after-work mode? `/rota-work` and `/rota-ship` will then propose doc updates after each cycle."*): `"Enable (Recommended)"` runs `rota config set docs.afterWork true`, prints *"After-work mode enabled."* and exits; `"Leave off"` exits. Ambiguous answers mean Leave off: never flip a flag the user did not ask for.
+- **`false`**: ask (header `"After-work"`, *"`<docs.path>/` is initialized but `docs.afterWork` is off. Enable after-work mode? `/rota-ship` will then propose doc updates when its cycle trigger fires; `/rota-release` will nudge or dispatch `/rota-docs` after a release."*): `"Enable (Recommended)"` runs `rota config set docs.afterWork true`, prints *"After-work mode enabled."* and exits; `"Leave off"` exits. Ambiguous answers mean Leave off: never flip a flag the user did not ask for.
 
 ### Step D2 — Read Project Signals
 
