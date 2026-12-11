@@ -408,7 +408,10 @@ func TestGuardForgeHiddenWordAtMergeEndpoint(t *testing.T) {
 		{`gh api -X GET repos/o/r/issues/5 $ARGS`, "guard cannot read the gh command positions built by expansions; run the command plainly"}, // already refused
 		{`gh api repos/o/r/pulls/12/mer{ge,ge} -X PUT`, `guard cannot read unquoted "repos/o/r/pulls/12/mer{ge,ge}" in a gh api call: word splitting or brace expansion can add a merge path or option; quote it`},
 		{`gh api repos/o/r/pulls/12/merge -X{GET,PUT}`, "workers never merge: gh api {GET,PUT} repos/o/r/pulls/12/merge is the orchestrator's seat"},
-		// A query string or a quoted brace stays one word.
+		{`gh api repos/o/r/pulls/12/mer{ge," "}`, `guard cannot read unquoted "repos/o/r/pulls/12/mer{ge, }" in a gh api call: word splitting or brace expansion can add a merge path or option; quote it`},
+		{`gh api repos/o/r/pulls/12/mer{g{e,x},ge}`, `guard cannot read unquoted "repos/o/r/pulls/12/mer{g{e,x},ge}" in a gh api call: word splitting or brace expansion can add a merge path or option; quote it`},
+		// A query string, a placeholder or a quoted brace stays one word.
+		{`gh api repos/{owner}/{repo}/pulls`, ""},
 		{`gh api "repos/o/r/issues?state=open"`, ""},
 		{`gh api repos/o/r/issues?state=open`, ""},
 		{`gh api 'repos/o/r/issues/{a,b}'`, ""},

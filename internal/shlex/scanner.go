@@ -100,12 +100,39 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 	return b.String(), nil
 }
 
-// braceExpansion reports whether the unquoted `{` at the cursor opens a brace
-// expansion (`{a,b}` or `{1..3}`), which the shell turns into several words.
+// braceExpansion reports whether the unquoted `{` at the cursor may open a
+// brace expansion (`{a,b}` or `{1..3}`), which the shell turns into several
+// words. It reads the group with the shell's quoting rules (quoted spans and
+// escapes do not end it, nesting counts, only unquoted blanks end the word)
+// and fails closed: a comma or `..` anywhere inside counts, even a quoted one.
 func (sc *Scanner) braceExpansion() bool {
-	rest := sc.S[sc.I+1:]
-	end := strings.IndexAny(rest, "} \t\n")
-	return end > 0 && rest[end] == '}' && (strings.Contains(rest[:end], ",") || strings.Contains(rest[:end], ".."))
+	depth, sep := 0, false
+	for i := sc.I; i < len(sc.S); i++ {
+		switch c := sc.S[i]; {
+		case c == '\\':
+			i++
+		case c == '\'' || c == '"':
+			end := strings.IndexByte(sc.S[i+1:], c)
+			if end < 0 {
+				return false
+			}
+			sep = sep || strings.ContainsAny(sc.S[i+1:i+1+end], ",") || strings.Contains(sc.S[i+1:i+1+end], "..")
+			i += end + 1
+		case c == '{':
+			depth++
+		case c == '}':
+			if depth--; depth == 0 {
+				return sep
+			}
+		case c == ',':
+			sep = true
+		case c == '.' && i+1 < len(sc.S) && sc.S[i+1] == '.':
+			sep = true
+		case c == ' ' || c == '\t' || c == '\n':
+			return false
+		}
+	}
+	return false
 }
 
 // isExpansionStart reports whether b can follow a `$` to start a parameter.
