@@ -35,7 +35,7 @@ func (g *guard) forge(cli forgeCLI, c guardCall) error {
 func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 	args := c.args
 	uncertain := c.prefixHidden
-	pos := forgePositionals(args, func(i int) { uncertain = uncertain || c.hidden(i) })
+	pos, idx := forgePositionals(args, func(i int) { uncertain = uncertain || c.hidden(i) })
 	if len(pos) == 2 && pos[0] == cli.group && slices.Contains(cli.merge, pos[1]) {
 		g.deny("workers never merge: %s %s %s is the orchestrator's seat", cli.name, pos[0], pos[1])
 	}
@@ -58,7 +58,7 @@ func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 	// A brace group or glob is refused last (#5351): the specific refusals and
 	// the unreadable catch-all keep the reasons they give on main.
 	if !unreadable && !g.legacy && !c.scope.probe {
-		g.patternPositions(cli, pos, c.args)
+		g.patternPositions(cli, pos, idx, c.args)
 	}
 	return unreadable, nil
 }
@@ -66,9 +66,8 @@ func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 // forgePositionals returns the first two positional words of a forge call (one
 // when that is `api`, whose options and endpoint have their own positions),
 // skipping flags and the values of the flags that take one. visit sees each
-// index the walk reads.
-func forgePositionals(args []string, visit func(i int)) []string {
-	var pos []string
+// index the walk reads. idx holds the index of each positional word.
+func forgePositionals(args []string, visit func(i int)) (pos []string, idx []int) {
 	for i := 0; i < len(args) && len(pos) < 2; i++ {
 		a := args[i]
 		if visit != nil {
@@ -79,33 +78,36 @@ func forgePositionals(args []string, visit func(i int)) []string {
 			i++
 		case strings.HasPrefix(a, "-"):
 		default:
-			pos = append(pos, a)
+			pos, idx = append(pos, a), append(idx, i)
 		}
 		if len(pos) == 1 && pos[0] == "api" {
 			break // API options and its endpoint have their own literal positions.
 		}
 	}
-	return pos
+	return pos, idx
 }
 
 // patternRefusal is the reason for a word whose unquoted brace group or glob
 // the shell rewrites before the forge CLI sees it (#5351).
 const patternRefusal = "guard cannot read unquoted %q in a %s call: a brace group or glob can build a merge call; quote it"
 
-// patternPositions denies a brace group or glob in the group, subcommand or,
-// for an api call, any argument.
-func (g *guard) patternPositions(cli forgeCLI, pos, args []string) {
+// patternPositions denies a brace group or glob among the words that select
+// the group and the subcommand: the positionals and the flags and flag values
+// before them (`gh -R {o/r,pr} merge 12`). For an api call it covers every
+// argument.
+func (g *guard) patternPositions(cli forgeCLI, pos []string, idx []int, args []string) {
+	end := len(args)
 	switch {
-	case len(pos) > 0 && g.pattern[pos[0]]:
-		g.deny(patternRefusal, pos[0], cli.name)
-	case len(pos) == 2 && pos[0] == cli.group && g.pattern[pos[1]]:
-		g.deny(patternRefusal, pos[1], cli.name)
 	case len(pos) > 0 && pos[0] == "api":
-		for _, a := range args {
-			if g.pattern[a] {
-				g.deny(patternRefusal, a, cli.name)
-				return
-			}
+	case len(pos) == 2 && pos[0] == cli.group:
+		end = idx[1] + 1
+	case len(pos) > 0:
+		end = idx[0] + 1
+	}
+	for _, a := range args[:end] {
+		if g.pattern[a] {
+			g.deny(patternRefusal, a, cli.name)
+			return
 		}
 	}
 }
@@ -132,18 +134,18 @@ func (g *guard) patternCommand(words []string, sc scope) {
 	if filepath.Base(words[i]) != "rota" {
 		return
 	}
-	var verbs []string
+	// Flag values shift the verb positions, so look at every word before `--`.
+	var head []string
 	for _, w := range words[i+1:] {
 		if w == "--" {
 			break
 		}
-		if !strings.HasPrefix(w, "-") {
-			verbs = append(verbs, w)
-		}
+		head = append(head, w)
 	}
-	for n, w := range verbs[:min(len(verbs), 2)] {
-		if g.pattern[w] && (n == 0 || verbs[0] == "tracker") {
-			g.deny("guard cannot read unquoted rota verb word %q: a brace group or glob can build a tracker call; write the verb plainly", w)
+	tracker := slices.Contains(head, "tracker")
+	for n, w := range head {
+		if g.pattern[w] && (tracker || n < 3) {
+			g.deny("guard cannot read unquoted rota word %q: a brace group or glob can build a tracker call; write the verb plainly", w)
 			return
 		}
 	}
