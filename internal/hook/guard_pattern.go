@@ -82,6 +82,19 @@ func expandBracesN(w string, limit int) ([]string, bool) {
 				}
 			}
 		}
+		if end > 0 && len(commas) == 0 {
+			if alts, ok := sequenceAlts(w[start+1 : end]); ok {
+				var out []string
+				for _, alt := range alts {
+					rest, ok := expandBracesN(w[:start]+alt+w[end+1:], limit)
+					if !ok || len(out)+len(rest) > limit {
+						return nil, false
+					}
+					out = append(out, rest...)
+				}
+				return out, true
+			}
+		}
 		if end < 0 || len(commas) == 0 {
 			// Not a group (no close or no comma): the `{` is literal.
 			next := strings.IndexByte(w[start+1:], '{')
@@ -105,4 +118,35 @@ func expandBracesN(w string, limit int) ([]string, bool) {
 		return out, true
 	}
 	return []string{w}, true
+}
+
+// sequenceAlts expands the body of a sequence group (`a..e`, `1..9`, with an
+// optional `..step`). Numbers cannot spell a program name, so a numeric
+// sequence is one stand-in word; a letter sequence yields each letter. ok is
+// false when the body is no sequence.
+func sequenceAlts(body string) ([]string, bool) {
+	parts := strings.Split(body, "..")
+	if len(parts) < 2 || len(parts) > 3 {
+		return nil, false
+	}
+	if isInt(parts[0]) && isInt(parts[1]) && (len(parts) == 2 || isInt(parts[2])) {
+		return []string{"0"}, true
+	}
+	if len(parts[0]) != 1 || len(parts[1]) != 1 || (len(parts) == 3 && !isInt(parts[2])) {
+		return nil, false
+	}
+	lo, hi := parts[0][0], parts[1][0]
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	var out []string
+	for c := int(lo); c <= int(hi); c++ {
+		out = append(out, string(rune(c)))
+	}
+	return out, true
+}
+
+func isInt(s string) bool {
+	s = strings.TrimPrefix(s, "-")
+	return s != "" && isDigits(s)
 }
