@@ -200,9 +200,13 @@ type state struct {
 	checkedAt  map[string]string // the path of that worktree
 	live       *ownership
 	warnings   []string
-	// table is the shared read of the process table (findUses, removeUses);
+	// table is the shared read of the process table (sharedUses, removeUses);
 	// nil until read.
 	table *usesRead
+	// installed is the one read of the installed binaries' versions.
+	installedOnce sync.Once
+	installed     []string
+	installedErr  error
 }
 
 // A finder names the kind it discovers so Find can select sources before
@@ -275,11 +279,18 @@ func installedSkillCache(name string, versions []string, err error) (used bool, 
 	return slices.ContainsFunc(versions, func(v string) bool { return skills.CacheOfVersion(name, v) }), ""
 }
 
+// installedVersions reads the installed binaries' versions once per state: a
+// Find or an Apply. Apply builds a fresh state, so the read is still afresh
+// against Find's, and its removals share one read instead of one per tree.
 func (s *state) installedVersions(ctx context.Context) ([]string, error) {
-	if s.in.InstalledVersions == nil {
-		return nil, fmt.Errorf("no reader for installed versions")
-	}
-	return s.in.InstalledVersions(ctx)
+	s.installedOnce.Do(func() {
+		if s.in.InstalledVersions == nil {
+			s.installedErr = fmt.Errorf("no reader for installed versions")
+			return
+		}
+		s.installed, s.installedErr = s.in.InstalledVersions(ctx)
+	})
+	return s.installed, s.installedErr
 }
 
 // findSkillCache lists the extracted skill trees of other rota versions and
@@ -297,18 +308,17 @@ func findSkillCache(ctx context.Context, s *state) ([]Candidate, error) {
 		}
 		return nil, nil
 	}
-	installed := sync.OnceValues(func() ([]string, error) { return s.installedVersions(ctx) })
 	var out []Candidate
 	for _, e := range ents {
 		switch {
 		case e.IsDir() && s.skillTree(e.Name()):
-			versions, err := installed()
+			versions, err := s.installedVersions(ctx)
 			used, held := installedSkillCache(e.Name(), versions, err)
 			if used {
 				continue
 			}
 			if lease := s.heldSkillCache(ctx); lease != "" {
-				held = lease
+				held = strings.Join(slices.DeleteFunc([]string{held, lease}, func(h string) bool { return h == "" }), "; ")
 			}
 			out = append(out, Candidate{ID: KindSkillCache + ":" + e.Name(), Kind: KindSkillCache, Name: e.Name(), Path: filepath.Join(s.in.SkillCache, e.Name()), Reason: "extracted skills of another rota version", Held: held})
 		case s.orphanExtract(e.Name()):
@@ -398,10 +408,9 @@ func (s *state) warn(format string, a ...any) {
 
 func (s *state) wtDir() string { return filepath.Join(s.root, worker.WorktreeRoot) }
 
-// ScratchCheckout reports whether the checkout at path is a direct child of
+// scratchCheckout reports whether the checkout at path is a direct child of
 // root's .worktrees/ directory, the only place reap lists checkouts from.
-// Doctor counts prunable checkouts through it so its hint matches reap's list.
-func ScratchCheckout(root, path string) bool {
+func scratchCheckout(root, path string) bool {
 	if real, err := filepath.EvalSymlinks(root); err == nil {
 		root = real
 	}
@@ -517,7 +526,7 @@ func findWorktrees(ctx context.Context, s *state) ([]Candidate, error) {
 	var out []Candidate
 	for i := range s.checkouts {
 		c := &s.checkouts[i]
-		if (s.in.PrunableOnly && !c.isPrunable) || !ScratchCheckout(s.root, c.path) || s.live.Worktree(c) {
+		if (s.in.PrunableOnly && !c.isPrunable) || !scratchCheckout(s.root, c.path) || s.live.Worktree(c) {
 			continue
 		}
 		name := filepath.Base(c.path)
