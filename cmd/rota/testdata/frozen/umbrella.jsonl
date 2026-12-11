@@ -87,7 +87,7 @@
 {"name":"create/repos-milestone-native","steps":[{"exit":0,"env":{"data":{"changed":true,"id":"web:6","kind":"tasks","type":"T"},"ok":true},"tree":{".rota/ledger.jsonl":"9c3a0f8c660cf05d"},"db":"97e20b5017ae5575"}]}
 {"name":"create/repos-spaces","steps":[{"exit":0,"env":{"data":{"changed":true,"id":"web:6","kind":"tasks","type":"T"},"ok":true},"tree":{".rota/ledger.jsonl":"73371f624c40ac77"},"db":"214db954a47d0a7b"}]}
 {"name":"create/repos-web-task","steps":[{"exit":0,"env":{"data":{"changed":true,"id":"web:6","kind":"tasks","type":"T"},"ok":true},"tree":{".rota/ledger.jsonl":"5f425a9ee0cd1cdc"},"db":"2ed7db475b781190"}]}
-{"name":"create/several-repos","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"an item lives in exactly one sub-repo in issue mode — capture one item per repo and link them with Related:"},"ok":false},"db":"b531f6a20b50548c"}]}
+{"name":"create/several-repos","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"an item lives in exactly one sub-repo in issue mode — capture one item per repo and link them with Related:"},"ok":false},"db":"b531f6a20b50548c"}]}
 {"name":"create/unknown-repo","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"unknown sub-repo 'nope' (registered: api, web)"},"ok":false},"db":"b531f6a20b50548c"}]}
 {"name":"fieldget/ambiguous-F1","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"[F1] is ambiguous across sub-repos — qualify it: api:1, web:1"},"ok":false},"db":"b531f6a20b50548c"}]}
 {"name":"fieldget/ambiguous-T3","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"[T3] is ambiguous across sub-repos — qualify it: api:3, web:3"},"ok":false},"db":"b531f6a20b50548c"}]}
