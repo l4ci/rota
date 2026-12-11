@@ -522,14 +522,21 @@ func TestUmbrellaTrackingIssuePick(t *testing.T) {
 	u, fakes, _ := newUmbrella(t, `{"issues": {"homeRepo": "api"}}`, map[string][]Issue{
 		"web": {typed(1, "task", "w")},
 		"api": {milestoneTracker(4, "M05 — Closed one", "closed"), milestoneTracker(8, "M05 — Later open", "open"),
-			milestoneTracker(6, "M05 — First open", "open"), milestoneTracker(2, "M055 — Other", "open")},
+			milestoneTracker(6, "M05 — First open", "open"), milestoneTracker(2, "M055 — Other", "open"),
+			// The fake's List ignores label filters; the home lookup must re-check.
+			typed(1, "task", "M05 — Not a tracker")},
 	}, "web", "api")
+	var warnings []string
+	u.Warn = func(s string) { warnings = append(warnings, s) }
 	fakes["web"].Milestones = nil
 	if _, err := u.SetField("web:1", "milestone", "M05"); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(fakes["web"].Milestones, []string{"M05 — First open"}) {
 		t.Errorf("created %v", fakes["web"].Milestones)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("sub-milestone creation emitted duplicate warnings: %v", warnings)
 	}
 }
 

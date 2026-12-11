@@ -1,6 +1,9 @@
 package backlog
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/rotatree"
 )
@@ -33,4 +36,18 @@ func ProofPath(root, id string) string {
 		return ""
 	}
 	return rotatree.File(root, dir, id+".proof")
+}
+
+// detailDir is the directory of an ID's upper-cased first rune. Registry
+// entries without a detail kind (such as S) and empty IDs have no directory.
+func detailDir(id string) string {
+	if id == "" {
+		return ""
+	}
+	r, _ := utf8.DecodeRuneInString(id)
+	t, ok := TypeByLetter(strings.ToUpper(string(r)))
+	if !ok || t.Kind == "" {
+		return ""
+	}
+	return t.Kind
 }
