@@ -1,5 +1,67 @@
 # Changelog
 
+## v0.39.6 — 2026-12-11
+
+The worker guard closes the remaining ways to hide a merge or force push, crashed Core workers can be reclaimed, and the file and issue backends follow one set of create, edit and complete rules.
+
+### Worker guard
+
+- Merge refusals now cover hidden words in gh, glab and `rota tracker call`: a subcommand or endpoint built from an expansion, an unquoted expansion anywhere in an api call (`gh api repos/o/r/pulls/$N`), and any api call to a merge or merge-train path with hidden `--input`, `-f` or `-X` values. Quote read options such as `--jq "$Q"`; the refusal says so.
+- Brace groups and globs that can expand to `gh`, `glab` or `rota` are refused in any position, also behind wrappers the guard does not unwrap (`strace {gh,pr} merge 12`). Letter sequences (`{a..c}`) and a bare `*` or `??` after a program the guard does not know are refused too; `ls *`, `mkdir d/{a,b}` and `go test ./internal/{hook,shlex}/...` still pass.
+- `xargs -I -`, `parallel -i-` and other lone-dash replacement strings can no longer hide a force push.
+- Push base and force rules live in one function, and workers get a worktree-local pre-push hook that enforces them.
+
+### Rounds and workers
+
+- `rota round architecture --skip --note <text>` skips a due architecture review and records why.
+- A crashed Core worker whose terminal is finished now reads as gone, so reclaim runs.
+- Bundle members count toward `round.batch`, and `--take-over` applies to them.
+- `round summary` counts PRs merged outside a gate: reconcile and queue write the same merged park row as wind-down.
+- A tmux worker whose Enter was lost gets its brief resubmitted once, not pasted twice. A failed pane capture no longer reads as a finished turn.
+- Shared dependency links are all or nothing: when a later link fails, the earlier ones are removed and env setup runs.
+- Train diagnosis, transfer relays, freed-slot cleanup and quota refusals each follow one rule.
+
+### Backlog and tracker
+
+- The file backend refuses `item complete --reason blocked` (exit 2): it never closes an item as blocked. Issues keeps a blocked item open, as before.
+- Create, closed-item and body-edit rules are the same on File, Issues and Umbrella. A bad `Repos: a,b` line now exits 2 (was 3).
+- Repeated acceptance edits keep sibling sections.
+- Tracker calls cancelled by the user exit 130 (was 70), and Linear edits check field size before they write.
+- Bug-report redaction keeps argument boundaries, so a secret with spaces (`--token "a b"`, `API_TOKEN=a b`) is hidden whole.
+
+### Knowledge
+
+- `knowledge query` hides undated deprecated bullets, as path recall does.
+- Glossary rewrites keep unparsed lines byte for byte, and external knowledge stops warning about stray files that are only indexed.
+
+### Tests and tooling
+
+- Gate scripts set `PYTHONDONTWRITEBYTECODE`, and shell fixtures ignore the user's global and system Git config.
+- Reap keeps worktrees that hold ignored files.
+
+### Upgrade note
+
+- Worker slots now install a worktree-local pre-push hook. This turns on Git `extensions.worktreeConfig` and sets a per-worktree `core.hooksPath`. A repository that uses a shared `core.worktree` or `core.bare=true` must move that setting first.
+
+### Output and exit-code changes
+
+- Exit 2: `item complete --reason blocked` on the file backend; an umbrella `Repos:` line naming several repositories (was 3); a blank `design put` or `plan put` body (was 0); a malformed file-backend milestone field (was 3); invalid, duplicate or empty roster and support names in `config set` (was 0).
+- Exit 3: claiming a closed file-backend item (was 0); issue-backend `plan add --design` when the design note is missing (was 0).
+- Exit 4: a bad date in `knowledge amend --external --date` (was 2).
+- Exit 5: a verb that resolves a worker's base with an unreadable slot registry (was a silent fallback to the project base). Read-only `layout` now tolerates a corrupt registry (was 5).
+- Exit 124: a worker command that is cancelled or times out before it starts (was 127).
+- Exit 130: a cancelled tracker call (was 70).
+- `config show round.commands.<harness>` for one layer now works (was 3).
+- Failure envelopes keep `blockedBy` and `changed`, so a verb that wrote something before it failed (`item complete`, `milestone put`, `skills update`) says so in its JSON. `skills install/update` gain an `unavailable` list.
+- `round architecture --json` gains `skipAt`, `skipNote` and `skipped`. `worker done` gains `--final-slice`.
+- Issue-backend item plans point at designs as `note:<ID>:design` (was `note:design`). Ledger `detail` must be a JSON object. Glob patterns with `.` or `..` segments are refused.
+- Cross-harness review markers carry `harness=<name>`, and report delivery posts the newest record per harness.
+
+## Stats
+189 commits, 591 files changed, +14068 −5136 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.39.5...v0.39.6
+
 ## v0.39.5 — 2026-12-08
 
 The terminal UI is gone, the worker guard catches git calls with a hidden program or hidden arguments, and the config verbs now agree with the readers.
