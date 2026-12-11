@@ -3,6 +3,7 @@ package hook
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -79,6 +80,7 @@ type guard struct {
 	wrap   scope    // the scope every command of the script being read starts in (parallel)
 	exp    exported // git variables an earlier export on the line set
 	reason string
+	legacy bool // evaluate the old wrapper reading to preserve a refusal
 }
 
 type guardErr string
@@ -143,30 +145,6 @@ var shellKeywords = map[string]bool{
 	"do": true, "while": true, "until": true, "fi": true, "done": true, "time": true,
 }
 
-// wrappers run their argument as a command. The set is the options that take a
-// value and the count of leading positionals (timeout's duration).
-//
-// chdir is the option that changes the wrapped command's directory ("" when
-// there is none): env -C, sudo -D (sudo -C is closefrom, not a directory).
-var wrappers = map[string]struct {
-	withArg map[string]bool
-	pos     int
-	chdir   string
-}{
-	"sudo":    {map[string]bool{"-u": true, "-g": true, "-C": true, "-h": true, "-p": true, "-r": true, "-t": true, "-U": true, "-D": true, "-R": true, "-T": true}, 0, "-D"},
-	"doas":    {map[string]bool{"-u": true, "-C": true}, 0, ""},
-	"env":     {map[string]bool{"-u": true, "-C": true, "-S": true}, 0, "-C"},
-	"nohup":   {nil, 0, ""},
-	"command": {nil, 0, ""},
-	"builtin": {nil, 0, ""},
-	"exec":    {map[string]bool{"-a": true}, 0, ""},
-	"nice":    {map[string]bool{"-n": true}, 0, ""},
-	"ionice":  {map[string]bool{"-c": true, "-n": true, "-p": true}, 0, ""},
-	"setsid":  {nil, 0, ""},
-	"stdbuf":  {map[string]bool{"-i": true, "-o": true, "-e": true}, 0, ""},
-	"timeout": {map[string]bool{"-s": true, "-k": true}, 1, ""},
-}
-
 // scope is what a prefix of one command changes for the command it wraps:
 // a directory (env -C, sudo -D) and the GIT_DIR, GIT_WORK_TREE and GIT_CONFIG*
 // variables.
@@ -184,7 +162,7 @@ type scope struct {
 	// replace is text the supplier replaces inside a word (find's {}): a word
 	// holding one is read as lost.
 	replace []string
-	// probe marks a git call the guard only assumes (expandedProgram): its
+	// probe marks a program rule the guard only assumes (expandedProgram): its
 	// hidden words are the ordinary arguments of an unknown program.
 	probe bool
 }
@@ -302,7 +280,7 @@ func (g *guard) declare(prog string, args []string, lost []bool) error {
 		if strings.HasPrefix(a, "-") || !gitVar(k) || !hasValue {
 			continue
 		}
-		if lost[i] || strings.ContainsAny(v, "$`") {
+		if hidden(v, lost[i]) {
 			return guardErr("export of " + k + " with a value the guard cannot read")
 		}
 		if g.exp == nil {
@@ -351,7 +329,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		}
 		return nil
 	}
-	if lost[0] || strings.ContainsAny(words[0], "$`") {
+	if hidden(words[0], lost[0]) {
 		if err := g.expandedProgram(words[1:], sc); err != nil || g.reason != "" {
 			return err
 		}
@@ -401,7 +379,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		}
 		return nil
 	case prog == "git":
-		return g.git(rest, restLost, sc)
+		return g.git(guardCall{program: prog, args: rest, lost: restLost, scope: sc})
 	case prog == "xargs":
 		return g.xargs(rest, restLost, depth, sc)
 	case prog == "parallel":
@@ -409,9 +387,14 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 	case prog == "find":
 		return g.find(words, lost, depth, sc)
 	case prog == "gh":
-		return g.forge(ghCLI, rest)
+		return g.forge(ghCLI, guardCall{program: prog, args: rest, lost: restLost, scope: sc})
 	case prog == "glab":
-		return g.forge(glabCLI, rest)
+		return g.forge(glabCLI, guardCall{program: prog, args: rest, lost: restLost, scope: sc})
+	}
+	if _, ok := wrapperGrammars[prog]; ok {
+		if err := g.preserveWrapperRefusal(prog, words, lost, depth, sc); err != nil || g.reason != "" {
+			return err
+		}
 	}
 	if prog == "env" {
 		if o, i, v, ok := envSplit(rest); ok {
@@ -421,7 +404,7 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 				return guardErr("an env -S script with quoting or expansion")
 			}
 			// The options before -S (-C, assignments) set the scope it runs in.
-			g.skipWrapped(rest[:o], restLost[:o], wrappers["env"].withArg, 0, "-C", &sc)
+			g.skipWrapped("env", rest[:o], restLost[:o], &sc, g.legacy)
 			fields := strings.Fields(v)
 			fieldsLost := make([]bool, len(fields))
 			for j := range fieldsLost {
@@ -432,8 +415,8 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 			return g.command(fields, fieldsLost, depth+1, sc)
 		}
 	}
-	if w, ok := wrappers[prog]; ok {
-		wrapped := g.skipWrapped(rest, restLost, w.withArg, w.pos, w.chdir, &sc) // a suffix of rest
+	if _, ok := wrapperGrammars[prog]; ok {
+		wrapped := g.skipWrapped(prog, rest, restLost, &sc, g.legacy) // a suffix of rest
 		return g.command(wrapped, restLost[len(restLost)-len(wrapped):], depth+1, sc)
 	}
 	return g.opaque(words, lost, depth, sc)
@@ -453,19 +436,44 @@ func (g *guard) expandedProgram(args []string, sc scope) error {
 	sc.probe = true
 	saved := g.reason
 	g.reason = ""
-	err := g.git(args, nil, sc)
+	err := g.git(guardCall{program: "git", args: args, scope: sc})
 	denied := g.reason != "" || err != nil
 	if !denied {
 		// The expansion may also yield the subcommand (`$(echo git push) -f`).
 		// Only push is assumed: it reaches shared branches, and assuming branch
 		// or clean would deny `$X -d foo` and `$X -f bar`.
 		g.reason = ""
-		err = g.git(append([]string{"push"}, pushProbeArgs(args)...), nil, sc)
+		err = g.git(guardCall{program: "git", args: append([]string{"push"}, pushProbeArgs(args)...), scope: sc})
 		denied = g.reason != "" || err != nil
 	}
 	g.reason = saved
 	if denied {
 		g.deny("guard cannot read the program name, built by an expansion, and the arguments would be a guarded git call if it were git; run the command plainly")
+		return nil
+	}
+	if g.legacy {
+		return nil
+	}
+	// The same unknown program can be a forge CLI. Probe only literal
+	// operations; hidden arguments of an ordinary editor remain data.
+	for _, cli := range []forgeCLI{ghCLI, glabCLI} {
+		g.reason = ""
+		err = g.forge(cli, guardCall{program: cli.name, args: args, scope: sc})
+		denied = g.reason != "" || err != nil
+		g.reason = saved
+		if denied {
+			g.deny("guard cannot read the program name, built by an expansion, and the arguments would be a guarded merge call; run the command plainly")
+			return nil
+		}
+	}
+	if c, ok := trackerCallArgs(guardCall{program: "rota tracker call", args: args, scope: sc}, g.legacy); ok {
+		g.reason = ""
+		err = g.trackerCall(c)
+		denied = g.reason != "" || err != nil
+		g.reason = saved
+		if denied {
+			g.deny("guard cannot read the program name, built by an expansion, and the arguments would be a guarded merge call; run the command plainly")
+		}
 	}
 	return nil
 }
@@ -554,7 +562,7 @@ func (g *guard) opaque(words []string, lost []bool, depth int, sc scope) error {
 		return nil
 	}
 	if prog == "rota" {
-		if args, ok := trackerCallArgs(words[1:]); ok {
+		if args, ok := trackerCallArgs(guardCall{program: "rota tracker call", args: words[1:], lost: lost[1:], scope: sc}, g.legacy); ok {
 			// Only the bare `rota` is known to hand its arguments to the forge
 			// and run nothing else; `./rota` may be any binary, so scan on.
 			if err := g.trackerCall(args); err != nil || g.reason != "" || words[0] == "rota" {
@@ -589,7 +597,7 @@ func (g *guard) opaque(words []string, lost []bool, depth int, sc scope) error {
 				}
 			case "rota":
 				// Not g.command: opaque would scan the rest once per rota word.
-				if args, ok := trackerCallArgs(words[i+1:]); ok {
+				if args, ok := trackerCallArgs(guardCall{program: "rota tracker call", args: words[i+1:], lost: lost[i+1:], scope: sc}, g.legacy); ok {
 					if err := g.trackerCall(args); err != nil {
 						return err
 					}
@@ -689,69 +697,98 @@ func (g *guard) nestedScript(s string, lost bool, depth int) error {
 	return g.script(s, depth+1)
 }
 
+// preserveWrapperRefusal keeps the old interpretation's refusal when a
+// corrected operand boundary or joined directory would otherwise remove it.
+// Both readings use the same grammar. The compatibility reading recurses with
+// legacy set, then restores walk state before the corrected reading runs.
+func (g *guard) preserveWrapperRefusal(prog string, words []string, lost []bool, depth int, sc scope) error {
+	if g.legacy {
+		return nil
+	}
+	before, after := sc, sc
+	oldWords := g.skipWrapped(prog, words[1:], lost[1:], &before, true)
+	newWords := g.skipWrapped(prog, words[1:], lost[1:], &after, false)
+	if len(oldWords) == len(newWords) && before.chdir == after.chdir && before.dir == after.dir {
+		return nil
+	}
+	return g.preserveLegacyRefusal(func() error { return g.command(words, lost, depth, sc) })
+}
+
+// preserveLegacyRefusal isolates the legacy reading's walk state and retains
+// its reason before a corrected reading may introduce a new refusal.
+func (g *guard) preserveLegacyRefusal(check func() error) error {
+	saved := *g
+	g.legacy, g.exp = true, maps.Clone(g.exp)
+	err := check()
+	reason := g.reason
+	*g = saved
+	if reason != "" {
+		g.reason = reason
+	}
+	return err
+}
+
 // skipWrapped drops a wrapper's own options (and assignments, for env) so the
 // wrapped command is left.
 // A chdir option and NAME=value assignments are recorded in sc.
-func (g *guard) skipWrapped(args []string, lost []bool, withArg map[string]bool, pos int, chdir string, sc *scope) []string {
-	i := 0
+func (g *guard) skipWrapped(prog string, args []string, lost []bool, sc *scope, legacy bool) []string {
+	i, pos := 0, wrapperGrammars[prog].pos
 	for i < len(args) {
 		a := args[i]
 		if sc.supplier != "" && lost[i] {
 			// A replaced option or assignment may actually be the program.
 			return args[i:]
 		}
-		switch {
-		case a == "--":
-			i++
-			return args[i:]
-		case chdir != "" && (a == chdir || a == "--chdir"):
-			if i+1 < len(args) {
-				sc.setDir(g.cwd, args[i+1])
-			} else {
-				sc.chdir, sc.dir = true, ""
+		r := readWrapperOptionMode(prog, args[i:], lost[i:], legacy)
+		if r.consumed > 0 {
+			for _, v := range r.values {
+				if v.name == "chdir" {
+					dir := v.value
+					if i+v.index < len(lost) && lost[i+v.index] {
+						dir = ""
+					}
+					sc.setDir(g.cwd, dir)
+				}
 			}
-			i += 2
-		case chdir != "" && strings.HasPrefix(a, "--chdir="):
-			sc.setDir(g.cwd, strings.TrimPrefix(a, "--chdir="))
-			i++
-		case withArg[a]:
-			i += 2
-		case strings.HasPrefix(a, "-") && len(a) > 1:
-			i++
-		case pos > 0 && !envAssign.MatchString(a):
+			i = min(i+r.consumed, len(args))
+			if r.end {
+				return args[i:]
+			}
+			continue
+		}
+		if pos > 0 && !envAssign.MatchString(a) {
 			pos--
 			i++
-		default:
-			if envAssign.MatchString(a) {
-				sc.assign(a)
-				i++
-				continue
-			}
+		} else if envAssign.MatchString(a) {
+			sc.assign(a)
+			i++
+		} else {
 			return args[i:]
 		}
 	}
 	return nil
 }
 
-// envSplit finds env's -S / --split-string option in args. It returns the
-// index of the option word, the index of the word that holds the value, and the
-// value. The wrapped command is left alone when the option is absent.
+// envSplit finds env's split-string option using the same grammar as the
+// wrapper walk. The returned indices retain the value's loss marker.
 func envSplit(args []string) (opt, val int, v string, ok bool) {
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case a == "--":
-			return 0, 0, "", false
-		case a == "-u" || a == "-C" || a == "--unset" || a == "--chdir":
-			i++ // takes a value
-		case (a == "-S" || a == "--split-string") && i+1 < len(args):
-			return i, i + 1, args[i+1], true
-		case strings.HasPrefix(a, "--split-string="):
-			return i, i, strings.TrimPrefix(a, "--split-string="), true
-		case strings.HasPrefix(a, "-S") && len(a) > 2:
-			return i, i, a[2:], true
-		case !strings.HasPrefix(a, "-") && !envAssign.MatchString(a):
-			return 0, 0, "", false // the wrapped command starts here
+	for i := 0; i < len(args); {
+		r := readWrapperOption("env", args[i:], nil)
+		if r.end {
+			break
+		}
+		for _, value := range r.values {
+			if value.name == "split" {
+				return i, i + value.index, value.value, true
+			}
+		}
+		if r.consumed == 0 {
+			if !envAssign.MatchString(args[i]) {
+				break
+			}
+			i++
+		} else {
+			i += r.consumed
 		}
 	}
 	return 0, 0, "", false

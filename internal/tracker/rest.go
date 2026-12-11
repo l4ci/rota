@@ -107,7 +107,7 @@ func (r *REST) do(ctx context.Context, method, path string, in, out any, idem bo
 			return rateLimited("%s %s: rate limited, the tracker asks to wait %s (more than %s)", method, path, wait, r.maxWait())
 		}
 		if err := r.sleep(ctx, wait); err != nil {
-			return internal("%s %s: %v", method, path, err)
+			return interrupted(err, "%s %s: %v", method, path, err)
 		}
 	}
 }
@@ -135,7 +135,7 @@ func (r *REST) send(ctx context.Context, method, path string, body []byte) (int,
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return 0, nil, nil, internal("%s %s: %v", method, path, ctx.Err())
+			return 0, nil, nil, interrupted(ctx.Err(), "%s %s: %v", method, path, ctx.Err())
 		}
 		return 0, nil, nil, Unavailable("%s %s: %v", method, path, err)
 	}
@@ -236,7 +236,7 @@ func Pages(ctx context.Context, fetch func(cursor string) (next string, err erro
 	cursor := ""
 	for {
 		if err := ctx.Err(); err != nil {
-			return internal("%v", err)
+			return interrupted(err, "%v", err)
 		}
 		next, err := fetch(cursor)
 		if err != nil {

@@ -105,7 +105,7 @@ func (s Store) addLocked(scope, target, topic, title, body, date, sha string) (A
 		date = s.today()
 	}
 	body = strings.TrimRight(body, "\n")
-	t, err := s.openTopic(scope, target, topic)
+	t, err := s.openTopic(scope, target, topic, false)
 	if err != nil {
 		return AddResult{}, err
 	}
@@ -235,7 +235,7 @@ func (s Store) amendLocked(candidates []string, explicit bool, topic, fragment, 
 	if next == h.content {
 		return h.file, false, nil
 	}
-	return h.file, true, writeText(h.file, next, fsio.WriteFileAtomic)
+	return h.file, true, writeText(h.file, next)
 }
 
 // RenameResult reports RenameTopic.
@@ -355,7 +355,7 @@ func (s Store) renameLocked(scope, km, sidecar, from, to, title, mode string) (R
 			if _, err := s.FoldHits(scope); err != nil {
 				return err
 			}
-			if err := writeText(km, next, fsio.WriteFileAtomic); err != nil {
+			if err := writeText(km, next); err != nil {
 				return err
 			}
 			if !fileExists(sidecar) {
@@ -442,7 +442,7 @@ func (s Store) Replace(scope, topic, old, new string) (ReplaceResult, error) {
 
 func (s Store) replaceLocked(scope, km, topic, old, new string) (ReplaceResult, error) {
 	res := ReplaceResult{File: km}
-	t, err := s.openTopic(scope, km, topic)
+	t, err := s.openTopic(scope, km, topic, false)
 	if err != nil {
 		return res, err
 	}
@@ -465,7 +465,7 @@ func (s Store) Remove(scope, topic, title string) (RemoveResult, error) {
 	}
 	res := RemoveResult{File: km}
 	err = lockFiles([]string{km}, func() error {
-		t, err := s.openTopic(scope, km, topic)
+		t, err := s.openTopic(scope, km, topic, false)
 		if err != nil {
 			return err
 		}

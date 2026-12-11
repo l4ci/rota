@@ -696,6 +696,9 @@ func (l *Linear) Edit(ctx context.Context, key IssueKey, e IssueEdit) error {
 		var text string
 		text, fields = fieldsProperty(*e.Body)
 		in["description"] = text
+		if err := stateFits("fields", fields.Block); err != nil {
+			return err
+		}
 	}
 	add, err := l.labelIDs(ctx, e.AddLabels, !e.NoCreateLabels)
 	if err != nil {

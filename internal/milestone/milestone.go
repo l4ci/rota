@@ -252,7 +252,7 @@ func updateFile(root, id string, fn func(string) (string, error), identityNoop b
 		if err != nil || (identityNoop && text == canonical) {
 			return old, err
 		}
-		fm, _, _ := frontmatter.Parse(old)
+		fm, _ := frontmatter.Parse(old)
 		status := frontmatter.Str(fm, "status")
 		if status == "" {
 			status = "planned"

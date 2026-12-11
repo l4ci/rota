@@ -126,6 +126,15 @@ func internal(format string, a ...any) *Error {
 	return &Error{Kind: KindInternal, Code: 1, Message: fmt.Sprintf(format, a...)}
 }
 
+// interrupted is a KindInternal failure that keeps the caller's context error
+// as its Cause, so errors.Is(err, context.Canceled) holds and the dispatcher
+// answers 130, not 70.
+func interrupted(cause error, format string, a ...any) *Error {
+	e := internal(format, a...)
+	e.Cause = cause
+	return e
+}
+
 var reCtxFail = regexp.MustCompile(`(?i)context (canceled|deadline exceeded)`)
 
 // IsKind reports whether err is a tracker *Error of kind k.

@@ -10,15 +10,15 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	fm, order, body := Parse("---\nname: x\n# c\ndepends: [a, b,]\nempty: []\n---\n\nbody\n")
+	fm, body := Parse("---\nname: x\n# c\ndepends: [a, b,]\nempty: []\n---\n\nbody\n")
 	if Str(fm, "name") != "x" || !reflect.DeepEqual(fm["depends"], []string{"a", "b"}) || !reflect.DeepEqual(fm["empty"], []string{}) {
 		t.Fatalf("fm = %#v", fm)
 	}
-	if !reflect.DeepEqual(order, []string{"name", "depends", "empty"}) || body != "body\n" {
-		t.Fatalf("order %v body %q", order, body)
+	if body != "body\n" {
+		t.Fatalf("body %q", body)
 	}
 	for _, in := range []string{"no frontmatter", "---\nunterminated: yes\n", "---\n---\nx"} {
-		if fm, _, b := Parse(in); fm != nil || b != in {
+		if fm, b := Parse(in); fm != nil || b != in {
 			t.Errorf("%q: got %v %q", in, fm, b)
 		}
 	}
@@ -39,7 +39,7 @@ func TestUpdateField(t *testing.T) {
 }
 
 func TestCRLF(t *testing.T) {
-	fm, _, body := Parse("---\r\nname: x\r\ndepends: [a, b]\r\n---\r\nbody\r\n")
+	fm, body := Parse("---\r\nname: x\r\ndepends: [a, b]\r\n---\r\nbody\r\n")
 	if Str(fm, "name") != "x" || len(fm["depends"].([]string)) != 2 || body != "body\r\n" {
 		t.Fatalf("fm=%v body=%q", fm, body)
 	}
@@ -90,12 +90,12 @@ func TestRenderRoundTrips(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", title, err)
 		}
-		fm, order, _ := Parse(out + "\nbody\n")
+		fm, _ := Parse(out + "\nbody\n")
 		if Str(fm, "title") != title || Str(fm, "id") != "A1" || !reflect.DeepEqual(fm["depends"], []string{"M01", "M02"}) {
 			t.Errorf("%q: fm = %#v", title, fm)
 		}
-		if !reflect.DeepEqual(order, []string{"id", "title", "depends"}) {
-			t.Errorf("%q: order = %v", title, order)
+		if !strings.HasPrefix(out, "---\nid: A1\ntitle:") {
+			t.Errorf("%q: fields out of order in %q", title, out)
 		}
 	}
 }
@@ -149,7 +149,7 @@ func TestParseFixturesShareFenceRule(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		t.Run(name, func(t *testing.T) {
-			fm, _, _ := Parse(string(raw))
+			fm, _ := Parse(string(raw))
 			if want.Structural {
 				if fm != nil {
 					t.Fatalf("Parse found front matter %v, want none", fm)

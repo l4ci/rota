@@ -118,7 +118,7 @@ func TestMilestoneStoreStatusContract(t *testing.T) {
 							t.Fatalf("list = %+v %v, want status %q", list, err, status)
 						}
 						body, err := st.Show(id)
-						fm, _, _ := frontmatter.Parse(body)
+						fm, _ := frontmatter.Parse(body)
 						if err != nil || frontmatter.Str(fm, "status") != status {
 							t.Fatalf("show status = %q %v, want %q", body, err, status)
 						}

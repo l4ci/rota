@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -320,3 +321,51 @@ func TestRESTClassifyReadsTheErrorBody(t *testing.T) {
 		t.Errorf("unclassified body: %v, want the status mapping's KindFailed", err)
 	}
 }
+
+// Caller cancellation keeps its cause on every REST route, so the dispatcher
+// answers 130; a transport failure with a live context stays unavailable.
+func TestRESTCancellationKeepsItsCause(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	t.Run("send", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		defer srv.Close()
+		err := (&REST{Base: srv.URL}).Do(ctx, "GET", "/x", nil, nil)
+		if !IsKind(err, KindInternal) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("err=%v, want KindInternal wrapping context.Canceled", err)
+		}
+	})
+	t.Run("retry wait", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer srv.Close()
+		live, stop := context.WithCancel(context.Background())
+		defer stop()
+		r := &REST{Base: srv.URL, Sleep: func(context.Context, time.Duration) error { stop(); return live.Err() }}
+		err := r.Do(live, "GET", "/x", nil, nil)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err=%v, want it to wrap context.Canceled", err)
+		}
+	})
+	t.Run("pages", func(t *testing.T) {
+		err := Pages(ctx, func(string) (string, error) { return "", nil })
+		if !IsKind(err, KindInternal) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("err=%v, want KindInternal wrapping context.Canceled", err)
+		}
+	})
+	t.Run("transport failure is not cancellation", func(t *testing.T) {
+		r := &REST{Base: "http://x", Client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, context.DeadlineExceeded
+		})}}
+		err := r.Do(context.Background(), "GET", "/x", nil, nil)
+		if !IsKind(err, KindUnavailable) || errors.Is(err, context.Canceled) {
+			t.Fatalf("err=%v, want KindUnavailable that is not a cancellation", err)
+		}
+	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

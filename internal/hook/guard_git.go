@@ -31,18 +31,10 @@ type gitCall struct {
 
 var guardedGitSubcommands = []string{"push", "reset", "branch", "clean", "add"}
 
-func (g *guard) git(args []string, lost []bool, sc scope) error {
+func (g *guard) git(call guardCall) error {
+	args, lost, sc := call.args, call.lost, call.scope
 	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree, pushConfig: sc.configEnv, mapConfig: sc.configMap,
 		alias: sc.configAlias, opaqueConfig: sc.configOpaque}
-	hiddenAt := func(j int) bool { return hidden(args[j], len(lost) > j && lost[j]) }
-	hiddenFrom := func(j int) bool {
-		for ; j < len(args); j++ {
-			if hiddenAt(j) {
-				return true
-			}
-		}
-		return false
-	}
 	if sc.chdir {
 		c.dir = sc.dir
 	}
@@ -60,14 +52,14 @@ loop:
 			i += 2
 		case a == "-c" || a == "--config-env":
 			if i+1 < len(args) {
-				c.configPair(a+" ", args[i+1], hiddenAt(i+1))
+				c.configPair(a+" ", args[i+1], call.hidden(i+1))
 			}
 			i += 2
 		case strings.HasPrefix(a, "--config-env="):
-			c.configPair("--config-env=", strings.TrimPrefix(a, "--config-env="), hiddenAt(i))
+			c.configPair("--config-env=", strings.TrimPrefix(a, "--config-env="), call.hidden(i))
 			i++
 		case strings.HasPrefix(a, "-c"):
-			c.configPair("-c", a[2:], hiddenAt(i))
+			c.configPair("-c", a[2:], call.hidden(i))
 			i++
 		case a == "--super-prefix" || a == "--namespace":
 			i += 2
@@ -84,7 +76,7 @@ loop:
 		case strings.HasPrefix(a, "-"):
 			i++
 		default:
-			if hiddenAt(i) {
+			if call.hidden(i) {
 				if g.aliased(c, "") {
 					return nil
 				}
@@ -95,7 +87,7 @@ loop:
 				// An unquoted expansion can carry the arguments as well as the
 				// subcommand. With none visible, or another one hidden, the
 				// remaining words say nothing about the call (#5133).
-				if !sc.probe && (i+1 == len(args) || hiddenFrom(i+1)) {
+				if !sc.probe && (i+1 == len(args) || call.hiddenFrom(i+1)) {
 					g.deny("guard cannot read the git subcommand and its arguments, built by expansions; run the command plainly")
 					return nil
 				}
@@ -122,7 +114,7 @@ loop:
 		return err
 	}
 	// A hidden word can be any option, --force or --mirror among them (#5133).
-	if c.sub == "push" && !sc.probe && hiddenFrom(i+1) {
+	if c.sub == "push" && !sc.probe && call.hiddenFrom(i+1) {
 		g.deny("guard cannot read a git push argument built by an expansion; run the command plainly")
 	}
 	return nil
@@ -204,7 +196,7 @@ func (g *guard) expandedGitSubcommand(c gitCall, args []string, lost []bool, sc 
 		if o.configOpaque == "" {
 			o.configOpaque = "an expanded word"
 		}
-		err := g.git(args, lost, o)
+		err := g.git(guardCall{program: "git", args: args, lost: lost, scope: o})
 		denied = g.reason != "" || err != nil
 	}
 	g.reason = saved

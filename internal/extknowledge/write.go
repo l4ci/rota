@@ -14,9 +14,6 @@ import (
 	"github.com/l4ci/rota/internal/topicmatch"
 )
 
-// Slugify is the topic file name for a topic name.
-func Slugify(name string) string { return topicmatch.Slugify(name) }
-
 // exact finds the index entry a write targets; the rule is
 // topicmatch.WriteIndex (never a partial match).
 func exact(want string, topics []Topic) (Topic, bool) {
@@ -212,9 +209,9 @@ func (a *addTarget) Commit(ch bulletedit.Change) (err error) {
 		}
 		p.set(parent.File, insertSubIndex(body, ns.indexLine))
 		p.set(ns.file, ns.heading+"\n\n"+bullet+"\n")
-		p.slug = Slugify(parent.Name + " " + sub)
+		p.slug = topicmatch.Slugify(parent.Name + " " + sub)
 	default:
-		slug := Slugify(in.Topic)
+		slug := topicmatch.Slugify(in.Topic)
 		if slug == "" {
 			return fmt.Errorf("%w: topic %q has no usable file name", ErrNotFound, in.Topic)
 		}
@@ -318,7 +315,7 @@ func checkSubName(name string) (string, error) {
 	if !validIndexName(name) || strings.Contains(name, "[") || strings.Contains(name, ": ") {
 		return "", fmt.Errorf("%w: subtopic name %q must be one line without [, ] or %q", ErrUsage, name, ": ")
 	}
-	slug := Slugify(name)
+	slug := topicmatch.Slugify(name)
 	if slug == "" || slug == "readme" {
 		return "", fmt.Errorf("%w: subtopic %q has no usable file name", ErrUsage, name)
 	}
