@@ -29,7 +29,7 @@ cannot be read or parsed (`registry`): both fail the run instead of passing on s
 | `hook` | herdr's agent integration for each account (`herdr integration status`) | the host is not herdr, or no account is configured |
 | `statusline` | the effective statusline runs `rota statusline dump` | hooks not installed (opt-in) |
 | `stop-hook` | a `Stop` and a `SessionStart` entry marked `# rota-hook`, and the command resolves | hooks not installed (opt-in) |
-| `guard-hook` | a `PreToolUse` entry marked `# rota-hook` in project (`.claude/settings.json`) or user scope, and the command resolves; warns when Codex tiers are set (Codex workers are not guarded) | hooks not installed (opt-in) |
+| `guard-hook` | a `PreToolUse` entry marked `# rota-hook` in project (`.claude/settings.json`) or user scope, and the command resolves; warns when a Codex worker kind is in use (the `codex` binary on PATH, a Codex account or a tier map; Codex workers are not guarded) | hooks not installed (opt-in) |
 | `switch` | with `orchestrator.switchOnUsage` on: the Stop hook and two accounts with a `dir` | the key is off |
 | `skills` | every installed skills root (user and project, Claude and Codex) matches the binary's skill set, and has no missing, edited or unmanaged files | no root has a `.rota-manifest.json` (run `rota skills install`) |
 | `config dir` | the global config dir in use and where it came from (`ROTA_CONFIG_DIR` override, `XDG_CONFIG_HOME` or the default). Warns when a relative `ROTA_CONFIG_DIR` was ignored | never |
