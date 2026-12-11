@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/l4ci/rota/internal/proc"
+	"github.com/l4ci/rota/internal/pushhook"
 	"path/filepath"
 )
 
@@ -15,5 +16,8 @@ func BuildRota(dir string) error {
 	if err != nil || r.ExitCode != 0 {
 		return fmt.Errorf("build fixture rota: %v (exit %d)\n%s%s", err, r.ExitCode, r.Stdout, r.Stderr)
 	}
+	// os.Executable is the test binary here, which cannot answer `hook pre-push`.
+	bin := filepath.Join(dir, "rota")
+	pushhook.Executable = func() (string, error) { return bin, nil }
 	return nil
 }

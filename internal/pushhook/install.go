@@ -12,8 +12,8 @@ import (
 	"github.com/l4ci/rota/internal/repos"
 )
 
-// executable names the installing binary; a test swaps it.
-var executable = os.Executable
+// Executable names the installing binary; test fixtures point it at a built rota.
+var Executable = os.Executable
 
 // hookScript runs the rota that installed the hook, so a different rota first
 // on PATH at push time (an older install, a build run through a variable)
@@ -122,7 +122,7 @@ func Install(ctx context.Context, run git.Runner, poolRoot, wt string) error {
 			}
 		}
 	}
-	exe, err := executable()
+	exe, err := Executable()
 	if err != nil {
 		return fmt.Errorf("resolve installing rota binary: %w", err)
 	}

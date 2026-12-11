@@ -31,9 +31,9 @@ func installedHook(t *testing.T, exe string) string {
 	gittest.Run(t, root, "commit", "-q", "--allow-empty", "-m", "init")
 	wt := filepath.Join(t.TempDir(), "wt")
 	gittest.Run(t, root, "worktree", "add", "-q", "-b", "w", wt)
-	old := executable
-	executable = func() (string, error) { return exe, nil }
-	t.Cleanup(func() { executable = old })
+	old := Executable
+	Executable = func() (string, error) { return exe, nil }
+	t.Cleanup(func() { Executable = old })
 	if err := Install(context.Background(), git.Exec, root, wt); err != nil {
 		t.Fatal(err)
 	}
