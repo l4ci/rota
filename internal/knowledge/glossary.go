@@ -280,8 +280,8 @@ func mergeTerms(byKey map[string]Term, candidates []Term, today string, touch, n
 var noTermsNote = regexp.MustCompile(`(?m)^_\(no terms yet[^)]*\)_\s*$\n?`)
 
 // renderGlossaryBody renders entries sorted by lowercased name, keeping the
-// leading prose, the unparsed text that followed each term and dropping the
-// empty-glossary placeholder.
+// leading prose and the unparsed text that followed each term. It drops the
+// "(no terms yet)" note.
 func renderGlossaryBody(byKey map[string]Term, leading, today string, trailing map[string]string) string {
 	keys := strutil.SortedKeys(byKey)
 	parts := make([]string, len(keys))
