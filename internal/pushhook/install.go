@@ -12,6 +12,31 @@ import (
 	"github.com/l4ci/rota/internal/repos"
 )
 
+// executable names the installing binary; a test swaps it.
+var executable = os.Executable
+
+// hookScript runs the rota that installed the hook, so a different rota first
+// on PATH at push time (an older install, a build run through a variable)
+// cannot answer. PATH is only the fallback when the installer has moved, and
+// a fallback that predates pre-push fails with the fix, not "unknown command".
+func hookScript(exe string) string {
+	q := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
+	return `#!/bin/sh
+rota_bin=` + q + `
+if [ ! -x "$rota_bin" ]; then
+  rota_bin=$(command -v rota) || {
+    echo "rota pre-push: no rota binary found (installed by $rota_bin, none on PATH); install rota and run 'rota update'" >&2
+    exit 1
+  }
+  if "$rota_bin" hook pre-push 2>&1 </dev/null | grep -q 'unknown command'; then
+    echo "rota pre-push: $rota_bin predates the pre-push hook; run 'rota update' to install a current rota" >&2
+    exit 1
+  fi
+fi
+exec "$rota_bin" hook pre-push "$@"
+`
+}
+
 // Directory is private to one worker checkout's git directory.
 func Directory(ctx context.Context, run git.Runner, wt string) (string, error) {
 	r := git.Repo{Dir: wt, Runner: run}
@@ -97,7 +122,14 @@ func Install(ctx context.Context, run git.Runner, poolRoot, wt string) error {
 			}
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "pre-push"), []byte("#!/bin/sh\nexec rota hook pre-push \"$@\"\n"), 0o755); err != nil {
+	exe, err := executable()
+	if err != nil {
+		return fmt.Errorf("resolve installing rota binary: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pre-push"), []byte(hookScript(exe)), 0o755); err != nil {
 		return err
 	}
 	// Enabling worktree config must not make shared core.worktree/core.bare
