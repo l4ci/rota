@@ -6,6 +6,7 @@ import (
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/pushhooktest"
 	"github.com/l4ci/rota/internal/testiso"
 	"github.com/l4ci/rota/internal/worker"
 	"os"
@@ -22,6 +23,11 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	gittest.SetIdentity() // the code under test commits and merges as the process
+	if err := pushhooktest.BuildRota(tw.Dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		tw.Close()
+		os.Exit(1)
+	}
 	code := m.Run()
 	if hit := tw.Check(); hit != "" {
 		fmt.Fprintf(os.Stderr, "FAIL: tests exec'd a host or codex binary from PATH:\n%s", hit)

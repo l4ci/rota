@@ -574,7 +574,8 @@ func milestoneProject(t *testing.T) string {
 func TestResetFromIgnoresCommitsOnThePlainBase(t *testing.T) {
 	b := milestoneProject(t)
 	commitIn(t, wt(b), "activation.txt")
-	gittest.Run(t, wt(b), "push", "-q", "origin", "HEAD:main")
+	tip := gittest.Run(t, wt(b), "rev-parse", "HEAD")
+	gittest.Run(t, b, "push", "-q", "origin", tip+":main")
 	if _, err := (Env{Config: diskConfig}).ResetFrom(b, "w1", "", "park/w1", "origin/milestone/M02", false); err != nil {
 		t.Fatalf("slot with a base-only commit refused: %v", err)
 	}
@@ -585,7 +586,8 @@ func TestResetFromIgnoresCommitsOnThePlainBase(t *testing.T) {
 func TestResetFromStillRefusesUnpushedWork(t *testing.T) {
 	b := milestoneProject(t)
 	commitIn(t, wt(b), "activation.txt")
-	gittest.Run(t, wt(b), "push", "-q", "origin", "HEAD:main")
+	tip := gittest.Run(t, wt(b), "rev-parse", "HEAD")
+	gittest.Run(t, b, "push", "-q", "origin", tip+":main")
 	commitIn(t, wt(b), "mine.txt")
 	_, err := (Env{Config: diskConfig}).ResetFrom(b, "w1", "", "park/w1", "origin/milestone/M02", false)
 	we, ok := err.(*exitcode.Error)
