@@ -36,8 +36,7 @@ func DecideStop(in StopIn, st State, set Settings, ho keepstate.Handoff, handoff
 	if st.OrchestratorHandoff.HandoffFailed {
 		return d // gave up already: never hold the session again
 	}
-	at, err := stamp.Parse(st.UpdatedAt)
-	if err != nil || now.Sub(at) > time.Duration(set.StateMaxAge)*time.Second {
+	if !freshReading(st, set, now) {
 		return d // a stale reading is not acted on
 	}
 	ctxTrip := st.ContextPct != nil && *st.ContextPct >= float64(set.Threshold)
@@ -112,8 +111,12 @@ func mergeStop(cur, decided State) State {
 }
 
 func blockReason(pct float64, threshold int, path string) string {
+	return contextThresholdReason(pct, threshold) + handoffInstruction("the next orchestrator session", path)
+}
+
+func contextThresholdReason(pct float64, threshold int) string {
 	return fmt.Sprintf("Context is at %s%%, at or above the handoff threshold of %d%%. ",
-		trimPct(pct), threshold) + handoffInstruction("the next orchestrator session", path)
+		trimPct(pct), threshold)
 }
 
 func handoffInstruction(recipient, path string) string {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
@@ -38,16 +39,17 @@ func (s Scope) rank() int {
 
 // ReachesWorkers reports whether this scope is read in worker worktrees.
 // Project-local settings are untracked and do not travel to those worktrees.
-func (s Scope) ReachesWorkers() bool { return s == ScopeProject || s == ScopeUser }
+func (s Scope) ReachesWorkers() bool { return slices.Contains(workerScopes, s) }
+
+// workerScopes is the settings precedence order in worker worktrees.
+var workerScopes = []Scope{ScopeProject, ScopeUser}
 
 // GuardReachesWorkers reports whether a marked guard is installed in a scope
 // workers read. Missing or unreadable scopes provide no evidence of a guard.
 func GuardReachesWorkers(files map[Scope]*jsonx.Object) bool {
-	for _, scope := range Scopes {
-		if scope.ReachesWorkers() {
-			if _, ok := MarkedEvents(files[scope])[EventGuard]; ok {
-				return true
-			}
+	for _, scope := range workerScopes {
+		if _, ok := MarkedEvents(files[scope])[EventGuard]; ok {
+			return true
 		}
 	}
 	return false

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/l4ci/rota/internal/jsonx"
 )
 
 func writeSettings(t *testing.T, path, body string) {
@@ -13,6 +15,42 @@ func writeSettings(t *testing.T, path, body string) {
 	}
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWorkerGuardScopes(t *testing.T) {
+	for _, tc := range []struct {
+		scope Scope
+		want  bool
+	}{{ScopeProjectLocal, false}, {ScopeProject, true}, {ScopeUser, true}, {Scope("unknown"), false}} {
+		t.Run(string(tc.scope), func(t *testing.T) {
+			root, user := t.TempDir(), t.TempDir()
+			base := root
+			if tc.scope == ScopeUser {
+				base = user
+			}
+			files := map[Scope]*jsonx.Object{}
+			if path := SettingsPath(tc.scope, base); path != "" {
+				writeSettings(t, path, `{"hooks":{"PreToolUse":[{"hooks":[{"command":"rota hook guard # rota-hook"}]}]}}`)
+				o, err := ReadSettings(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				files[tc.scope] = o
+			}
+			if got := GuardReachesWorkers(files); got != tc.want {
+				t.Errorf("install guard reaches workers = %v, want %v", got, tc.want)
+			}
+			found := false
+			for _, f := range LoadView(root, []string{user}).Worktree() {
+				if _, ok := f.Events[EventGuard]; ok {
+					found = true
+				}
+			}
+			if found != tc.want {
+				t.Errorf("doctor guard reaches workers = %v, want %v", found, tc.want)
+			}
+		})
 	}
 }
 
