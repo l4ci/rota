@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,23 +49,42 @@ func sameTree(t *testing.T, root string, before map[string]string) {
 }
 
 // rota:tree-scan
-func TestCorruptManifestRefusedByUninstallUpdateStatus(t *testing.T) {
+func TestCorruptManifestPolicy(t *testing.T) {
 	for _, body := range []string{"{", "", `{"schema":99,"files":{}}`} {
 		r, s, before := corruptRoot(t, ModeStub, body)
 		for _, o := range []Options{{}, {Mode: ModeFull}} {
-			if _, err := s.Update([]Root{r}, o); err == nil {
-				t.Errorf("update %q mode %q: no error", body, o.Mode)
+			if _, err := s.Update([]Root{r}, o); !errors.Is(err, ErrCorruptManifest) {
+				t.Errorf("update %q mode %q: want corruption, got %v", body, o.Mode, err)
 			}
 			sameTree(t, r.Path, before)
 		}
-		if _, err := Uninstall([]Root{r}, Options{}); err == nil {
-			t.Errorf("uninstall %q: no error", body)
+		if _, err := Uninstall([]Root{r}, Options{}); !errors.Is(err, ErrCorruptManifest) {
+			t.Errorf("uninstall %q: want corruption, got %v", body, err)
 		}
 		sameTree(t, r.Path, before)
-		if _, err := s.Status([]Root{r}, nil, "1"); err == nil {
-			t.Errorf("status %q: no error", body)
+		if _, err := s.Status([]Root{r}, nil, "1"); !errors.Is(err, ErrCorruptManifest) {
+			t.Errorf("status %q: want corruption, got %v", body, err)
 		}
 		sameTree(t, r.Path, before)
+		// Install is the recovery path, but must still preserve user edits.
+		edited := filepath.Join(r.Path, "rota-a", "SKILL.md")
+		if err := os.WriteFile(edited, []byte("my skill\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err := s.Install([]Root{r}, Options{Mode: ModeFull})
+		if err != nil {
+			t.Fatalf("repair %q: %v", body, err)
+		}
+		if len(res) != 1 || res[0].BlockedBy != Unmanaged {
+			t.Errorf("repair lost unmanaged refusal: %+v", res)
+		}
+		m, found, err := ReadManifest(r.Path)
+		if err != nil || !found || m.Mode != ModeFull {
+			t.Errorf("repair %q: %+v %v %v", body, m, found, err)
+		}
+		if b, err := os.ReadFile(edited); err != nil || string(b) != "my skill\n" {
+			t.Errorf("repair lost edit: %q %v", b, err)
+		}
 	}
 }
 
@@ -79,5 +99,8 @@ func TestMissingManifestStillSkipped(t *testing.T) {
 	}
 	if rep, err := s.Status([]Root{r}, nil, "1"); err != nil || rep.Roots[0].Installed {
 		t.Fatalf("%+v %v", rep, err)
+	}
+	if _, err := os.Stat(r.Path); !os.IsNotExist(err) {
+		t.Errorf("missing root was created (including a lock sidecar): %v", err)
 	}
 }
