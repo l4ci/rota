@@ -1,8 +1,8 @@
 ---
 subsystem: cli-dispatch
 summary: the rota command dispatcher, exit-code contract, error translation, per-verb gates and support fence
-touched: 2026-12-08
-last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
+touched: 2026-12-11
+last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
 ---
 
 ## Purpose
@@ -12,8 +12,8 @@ Depends on (by map file): knowledge-and-map, config-and-setup (config, initproj,
 
 ## Entry points
 - cmd/rota/main.go:11 — `main`: `os.Exit(cli.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))`
-- internal/cli/cli.go:292 — `Main`: builds the tree and default deps, calls `run` (cli.go:303, then `runWithContext` at :311); a verb panic becomes an error (cli.go:321)
-- internal/cli/cli.go:27 — `Command`: tree node (groups are `Subs`, verbs `Verb`); `RunFunc` at :63, `Result` at :68, `Ctx` at :74
+- internal/cli/cli.go:293 — `Main`: builds the tree and default deps, calls `run` (cli.go:304, then `runWithContext` at :312); a verb panic becomes an error (cli.go:321)
+- internal/cli/cli.go:27 — `Command`: tree node (groups are `Subs`, verbs `Verb`); `RunFunc` at :64, `Result` at :69, `Ctx` at :75
 - internal/cli/tree.go:14 — `Tree`: the whole command tree
 - internal/cli/tree_gates.go:12 — `applyGates`: applies `gateDecls` (:30, the per-verb pre-verb gate policies) to the tree; the support-fence class is not here but `Command.Fence` (cli.go:42, a `roundcfg.FenceClass`) declared where each verb is registered
 - internal/cli/root.go:17 — `findRoot`: the one project-root lookup in cli (masking on or off)
@@ -33,11 +33,13 @@ Go 1.22, standard library only (`flag`, no cobra).
 ## Conventions specific here
 - Verb shape: `RunFunc func(c *Ctx, args []string) (Result, error)`; `Result.Data` fills the `--json` envelope, `Result.Text` is the plain output.
 - Invariants: verbs never print the envelope, stderr line or exit code themselves; `exitcode` imports nothing from rota (so cli, artifact and worker share it).
-- Every verb sets its own `Command.Fence` (never inherited; `Gates` has no Fence field, cli.go:486 passes the verb's own `Fence` to `runGates`); a verb with none is `FenceUnclassified` (internal/roundcfg/support_fence.go:25) and refused on a support machine, so a new verb fails safe. `gateDecls` names verb paths in the tree and `applyGates` panics on a path that is not there.
-- Branch review verbs share one span: `resolveReviewSpan` (internal/cli/review_span.go:39) returns a `reviewSpan` (branch target, `DefaultBase`, name, head, PR number, since); `review_package.go`, `review.go`, `change.go` and `ship_finish.go` read it. `worker.BranchIssue` and `tracker.BranchPR` are the branch-to-issue and branch-to-PR readers used in verdict and watch glue.
+- Every verb sets its own `Command.Fence` (never inherited; `Gates` has no Fence field, cli.go:425 passes the verb's own `Fence` to `runGates`); a verb with none is `FenceUnclassified` (internal/roundcfg/support_fence.go:25) and refused on a support machine, so a new verb fails safe. `gateDecls` names verb paths in the tree and `applyGates` panics on a path that is not there.
+- Branch review verbs share one span: `resolveReviewSpan` (internal/cli/review_span.go:46) returns a `reviewSpan` (branch target, `DefaultBase`, name, head, PR number, since); `review_package.go`, `review.go`, `change.go` and `ship_finish.go` read it. `worker.BranchIssue` and `tracker.BranchPR` are the branch-to-issue and branch-to-PR readers used in verdict and watch glue.
 - A state file that is unreadable (`fsio.ErrUnreadable`) or a symlink rota refuses to write through (`fsio.ErrLinkRefused`) is translated to exit 5 by `exitmap` (the `Unreadable` class), not 70. `hook install`/`uninstall` map `ErrLinkRefused` themselves (`settingsWriteError`).
-- Global flags: `globalFlags` / `isGlobalFlag` (cli.go:229, :235) name the flags `register` adds; `c.verbArgs` keeps everything else as typed and drops only a global and its value.
-- `hook guard` hands one `hook.DecidePreTool` call both the knowledge-recall and worker-guard decisions; the guard base branch resolves lazily (`hookGuardBase`, hook.go:224). `writeSettings` (hook_install.go:58) writes user-scope settings with `fsio.WriteUserFile` and project-scope with `fsio.WriteProjectFile`, checked before `.claude` is created.
+- Global flags: `globalFlags` / `isGlobalFlag` (cli.go:230, :237) name the flags `register` adds; `c.verbArgs` keeps everything else as typed and drops only a global and its value.
+- `hook pre-push` (`hookPrePush`, hook_push.go:16) is fail-closed: it resolves the push worktree and its slot from the worker registry (`pushhook`, `worker.LoadRegistry`), never from `ROTA_SLOT`.
+- A refusal that carries a `worker.BlockData` in `Error.Data` gets its `blockedBy` and `changed` folded into the verb's failure data by `foldBlockData` (cli.go:556, called from `failWith`). Help leaves out a verb flag that `globalFlags` also names.
+- `hook guard` hands one `hook.DecidePreTool` call both the knowledge-recall and worker-guard decisions; the guard base branch resolves lazily (`hookGuardBase`, hook.go:225). `writeSettings` (hook_install.go:58) writes user-scope settings with `fsio.WriteUserFile` and project-scope with `fsio.WriteProjectFile`, checked before `.claude` is created.
 - Project root comes from `findRoot`; masked (a stray `.rota/` in a registered sub-repo) and missing roots are different errors (`rotatree.ErrMasked`, `ErrNoRoot`).
 - Verb families differ in which domain errors `exitmap.Translate` recognises (`Class` bit flags in `Options`).
 - Tests isolate from the real machine with `isolate_test.go` / `testiso` (blank import) so global config loads as absent.
@@ -46,5 +48,5 @@ Go 1.22, standard library only (`flag`, no cobra).
 - `go vet ./...`
 
 ## Concerns
-- `internal/cli` is the largest package (421 files, 142 without tests); adding a verb touches `tree.go`, its `Fence` on registration, plus its own file group.
+- `internal/cli` is the largest package (430 files, 143 without tests); adding a verb touches `tree.go`, its `Fence` on registration, plus its own file group.
 - `internal/cli/doctor.go`, `reap.go`, `migrate*.go` are thin verbs over packages mapped in other files; the logic is not here.

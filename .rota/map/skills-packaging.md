@@ -1,8 +1,8 @@
 ---
 subsystem: skills-packaging
 summary: the rota-* skill sources, their embedding in the binary, install into Claude Code and Codex, the plugin manifests, install.sh, the docs generators and the agent prompt-override store
-touched: 2026-12-08
-last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
+touched: 2026-12-11
+last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
 ---
 
 ## Purpose
@@ -14,7 +14,7 @@ Depends on (by map file): foundations (fsio), cli-dispatch (verbs in `internal/c
 ## Entry points
 - embed.go:14 — `FS`: the embedded skills, Codex `agents/*.yaml` and shared references
 - internal/skills/set.go:38 — `Embedded`: the embedded set; `Load` at :69
-- internal/skills/install.go:297 — `Set.Install`; `Update` at :315, package func `Uninstall` at :566, `Set.Status(roots, unavailable, version)` at :684
+- internal/skills/install.go:299 — `Set.Install`; `Update` at :319, package func `Uninstall` at :588, `Set.Status(roots, unavailable, version)` at :694
 - internal/skills/get.go:116 — `Set.Serve`: one skill or reference by name (read side)
 - internal/cli/skills.go:21 — `skillsCommands`: the `rota skills` verbs
 - internal/prompts/store.go:85 — `Open`; `Save` :252, `Adopt` :263, `Restore` :271; `Catalog` at internal/prompts/catalog.go:8
@@ -25,7 +25,7 @@ Depends on (by map file): foundations (fsio), cli-dispatch (verbs in `internal/c
 ## Key files / dirs
 - `skills/rota-*/` — 21 skill folders, each `SKILL.md` plus detail files, an optional `agents/*.yaml` (Codex invocation policy) and a `references` symlink to `../references`
 - `skills/references/` — 39 shared reference files (including `README.md`, the index); authoring rules in `authoring-conventions.md`, worker rules in `worker-contract.md`
-- `internal/skills/` — `set.go` (Set, digest), `get.go` (Serve, stubs), `install.go` (roots, manifest, install/update/uninstall/status; `codexSkipped`/`UnavailableAgents` name an agent whose user root was left out, `Status` reports them in `Report.Unavailable` and each root's digest it was judged against in `Want`; manifest checks and changes run under the root lock; unmanaged skill paths are reported), `extract.go` (cache dir; each extracted tree keyed by its digest via `CacheName`), `retry.go` (`OverwriteCommand`: overwrite hint that keeps selections), `links.go` (skips markdown by opening fence length), `layout.go` (`LayoutViolations`), `plugin.go` (Claude Code plugin roots), `brief.go`, `classify.go`, tests
+- `internal/skills/` — `set.go` (Set, digest), `get.go` (Serve, stubs), `install.go` (roots, manifest, install/update/uninstall/status; `codexSkipped`/`UnavailableAgents` name an agent whose user root was left out, `Status` reports them in `Report.Unavailable` and each root's digest it was judged against in `Want`; manifest reads and changes go through `withLockedManifest` under the root lock (Install repairs a corrupt manifest; Update, Uninstall and Status refuse it with `ErrCorruptManifest`; Update skips corrupt roots, updates the rest and returns the joined errors); unmanaged skill paths are reported), `extract.go` (cache dir; each extracted tree keyed by its digest via `CacheName`), `retry.go` (`OverwriteCommand`: overwrite hint that keeps selections), `links.go` (skips markdown by opening fence length), `layout.go` (`LayoutViolations`), `plugin.go` (Claude Code plugin roots), `brief.go`, `classify.go`, tests
 - `internal/prompts/` — store.go (revisioned `Store`: List, Show, Save, Adopt, Restore; errors `ErrConflict`, `ErrCorrupt`, `ErrNewer`), catalog.go (builtin `Section` templates)
 - `embed.go` — the only Go package at the module root (package `rota`), because `go:embed` cannot reach a parent directory
 - `plugin/skills/rota-install/SKILL.md` — the Claude Code plugin's own skill; `.claude-plugin/{plugin,marketplace}.json`
@@ -43,6 +43,7 @@ Go 1.22 (`embed`, `io/fs`); Python 3 standard library only for scripts (no PyYAM
 - Docs lists in other files live between `<!-- generated:skills:<name> begin/end -->` markers; edit `docs/skills/*.md`, then run `python3 scripts/skills-docs.py`. Front matter must stay inside the `fmlite` subset (no comments, tabs, anchors, single quotes).
 - `site-sync.py` output is generated; `docs/contributing/` is left out; `install.md` is linked from GitHub, `llms.txt` is published verbatim.
 - New skill rules go in `skills/references/authoring-conventions.md`, not inline.
+- `internal/cli/skills.go` adds the skipped-agent report to every root verb (`withUnavailable`) and hints `rota skills install` on a corrupt manifest.
 - Install modes are `full` and `stub`; an edited or unmanaged file is reported (`Edited`, `Unmanaged`), not overwritten silently.
 - The prompt store never overwrites a malformed file and rejects a store written by a newer rota; saves carry an expected revision and conflict otherwise.
 

@@ -1,8 +1,8 @@
 ---
 subsystem: gate-landing
 summary: manual-gate registry, landing adapters and freeze, post-gate bookkeeping, footprint overlap, ship and release domain logic
-touched: 2026-12-08
-last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
+touched: 2026-12-11
+last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
 ---
 
 ## Purpose
@@ -18,6 +18,7 @@ Depends on: review-verdicts (proof, flakeledger, testledger via landing), tracke
 - internal/landfreeze/freeze.go:24 — freeze `Record`; `Decide` at :162 (the one admission rule)
 - internal/postgate/postgate.go:55 — `Gate` (per-item bounce accounting); `Train` at :84; `Book` port at :17
 - internal/landing/verdict.go:85 — `ClassifyVerdict`, the single verdict-to-meaning table
+- internal/landing/evidence.go:9 — `Evidence` (what a verify proved); `ClearsFreeze` :26, `Records` :30
 - internal/ship/merge.go:39 — `MergeBranch`; `MergePR` at :110; undo: `PlanUndo` internal/ship/undo.go:52, `ApplyUndo` :200
 - internal/release/flow.go:157 — `PlanPush`; `Detect` internal/release/version.go:239, `Bump` :314
 
@@ -25,7 +26,7 @@ Depends on: review-verdicts (proof, flakeledger, testledger via landing), tracke
 - internal/gate/ — gate.go: registry, Confirm, Refused, audit log (`.rota/gate-audit.jsonl`, ReadAudit/ReadAuditStrict), MergePolicy
 - internal/land/ — land.go: local and forge landing adapters, ConflictError/MergeError/CleanupError; local.go, classify.go (`Kind`: what a `MergeLocal` error means to a caller); subject.go (merge/train/sync subjects, IsCycleMerge)
 - internal/landfreeze/ — freeze.go: freeze record shared by all worktrees, repair issue/PR clearance (item-ID checks through `itemid`)
-- internal/landing/ — shared gate/train result vocabulary: types.go (`GateResult`, `TrainResult`, `TrainPlan`, `Integration` and the train failure/stop/conflict/culprit types), verdict.go (`ClassifyVerdict`, `VerdictMeaning`, `Refused`), approval.go (`ApprovalThread`), round.go (`RoundMemo`); imported by postgate, gatereport, worker, round, roundtick and cli; imports only blockedby, exitcode, flakeledger, testledger and tracker
+- internal/landing/ — shared gate/train result vocabulary: types.go (`GateResult`, `TrainResult`, `TrainPlan`, `Integration` and the train failure/stop/conflict/culprit types), verdict.go (`ClassifyVerdict`, `VerdictMeaning`, `Refused`), approval.go (`ApprovalThread`), round.go (`RoundMemo`), evidence.go (`Evidence`: tier, CI, clean, full/e2e passed; carried on `GateResult.Evidence`, read by the freeze clear and verified-base record); imported by postgate, gatereport, worker, round, roundtick and cli; imports only blockedby, exitcode, flakeledger, testledger and tracker
 - internal/postgate/ — postgate.go (`Book` port, `Gate`, `Train`, landed/bounce/park/notify), run.go (`Env`, `GateRun`, `TrainRun`), options.go; imports only exitcode, gatereport, git and landing
 - internal/gatereport/ — report.go (`RenderReport`: the gate report text and its bug-report marker; imports bugreport, landing, marker; used by postgate)
 - internal/overlap/ — overlap.go: Clean, Shared, Filter, Both, Paths, Dirs; `Clean` delegates to internal/pathglob, `Shared` to `pathglob.MatchEntry` with the `SingleLevel` flavour
@@ -40,6 +41,7 @@ Go, stdlib only. Git and forge access through injected ports (`land.Git`, `ship.
 - Invariants: a merge is pinned to a commit the caller verified (`land.ErrUnpinned`); gates (verdict, approval, proof, provenance, freshness) stay with the callers, run before landing.
 - Invariants: `landing.verdictMeanings` is the one table of what a gate or train verdict means (success, exit-4 refusal and its blockedBy, notify, hold, hold at head, route to a worker); postgate, roundtick, worker and cli read it through `ClassifyVerdict`, and `TestVerdictsAreClassified` fails on a verdict missing from it.
 - Invariants: a gate with `Verbs` refuses without `--confirm` plus a non-empty `--confirm-note`; one without is skill judgment, listed for inventory.
+- Invariants: a verdict may clear a landing freeze only when its `Evidence.ClearsFreeze` (test.full or test.e2e passed); a verified base is recorded only when `Evidence.Records` (unreduced local clean test.full).
 - Invariants: landfreeze writers hold the worker landing lock; the state is never source-controlled and survives a failed gate.
 - Invariants: postgate is the single bounce rule for gate and train; a stale merge and a provenance failure count nothing and never park; no gate or train verdict counts a bounce (review bounces are counted by the round review verbs).
 - Invariants: overlap works on path lists only (callers own the git diff, and take it from `git.DiffFiles`, which lists both names of a rename so a file moved out of a protected path still counts; ship's merge approval, the gate and the train footprint all use it); `Clean` runs first everywhere; `Shared` takes config entries and reads `**` as one level only (`pathglob.SingleLevel`; shared-path exemptions must not widen); `Paths`/`Dirs` take footprints (only trailing `/` marks a directory). Recursive `**` and entry matching live in internal/pathglob (`Match`, `MatchEntry` with its `Flavour`, `MatchUnder`).

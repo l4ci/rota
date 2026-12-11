@@ -109,7 +109,7 @@ Subsystems live in `.rota/MAP.md` (detail in `.rota/map/<name>.md`). Pull with `
 - **doctor-and-reap** — read-only preflight checks (rota doctor) and fail-closed cleanup of what a round left behind (rota reap)
 - **foundations** — leaf primitives every other package builds on: atomic files, locks and line stores, git and process execution, JSON, timestamps, path globs, bullet lines, liveness and small string helpers
 - **gate-landing** — manual-gate registry, landing adapters and freeze, post-gate bookkeeping, footprint overlap, ship and release domain logic
-- **hooks-guard** — Claude Code hooks: statusline state dump, Stop/prompt context guard, SessionStart handoff, PreToolUse worker guard, settings merge, plugin hooks/ dir
+- **hooks-guard** — Claude Code hooks: statusline state dump, Stop/prompt context guard, SessionStart handoff, PreToolUse worker guard, git pre-push guard, settings merge, plugin hooks/ dir
 - **knowledge-and-map** — project knowledge, decisions and glossary files, the external knowledge repo, topic-name matching, the subsystem map and QA indexes, staleness listing and the shared frontmatter parser
 - **review-verdicts** — typed verdict store and routing, review-depth and change-tier policy, proof rows, acceptance-criteria grammar, test and flake ledgers, the test-audit report, failing-test-name parsing, golden records, Go test-path rules
 - **round-orchestration** — orchestrator side of a parallel round: lease, drift report, assign, autopilot tick, watch, escalation, ledger, receipts, launcher

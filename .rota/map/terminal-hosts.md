@@ -1,8 +1,8 @@
 ---
 subsystem: terminal-hosts
 summary: terminal host abstraction (herdr, herdr-core, tmux, Orca) that runs worker sessions, and the herdr pane layout (split/tabs)
-touched: 2026-12-08
-last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
+touched: 2026-12-11
+last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
 ---
 
 ## Purpose
@@ -18,10 +18,10 @@ Depends on: cfgdir, fsio, git, harness, pidlive, proc, shlex, strutil (host); re
 - internal/host/layout.go:26 — Layouter interface (pane moves)
 - internal/host/events.go:30 — Watcher interface (output events)
 - internal/layout/layout.go:459 — Arrange; :225 ToSplit and :344 ToTabs
-- internal/cli/layout.go:25 — `rota layout [split|tabs]`
+- internal/cli/layout.go:25 — `rota layout [split|tabs]` (bare `rota layout` reads the registry tolerantly via `LoadRegistryTolerant`; a mode loads it strictly)
 
 ## Key files / dirs
-- internal/host/ — 40 non-test files: host.go (interface, Kind, Deps, Capabilities), policy.go, resolve.go (Resolve, Solo), herdr.go + herdr_kill/send/status.go, tmux.go (boot wait answers startup dialogs with `DialogKeys`, up to `maxBootDialogs`; a stuck pane returns a `*DialogError`; sessions and windows are targeted by exact name; kill refusals name TMUX_TMPDIR and a missing socket), orca.go + orca_handle/kill/send.go, core.go + core_*.go (herdr-core transport: input, observe, pending, pids, spawn, watch; `spawnSpace` in core_spawn.go picks the herdr space for a Core caller that has none), bootready.go, panelist.go, tabs.go, panes.go, snapshot.go, open.go, label.go, draft.go (dialog/draft), events.go, stream.go, layout.go, address.go, match.go (`MatchAgent`, `AgentRecognizer`), status.go (`AgentStatus`), filesystem.go (`FileSystem.Glob(dir, pattern)` over `fsio.GlobDir`), pickup.go, sendclass.go (pre-input Orca/Core failures classed as not submitted; post-close query failures as unverified), process_evidence.go (process identity: PID plus start time, fail-closed while alive) and process_evidence_store.go (`evidenceStore`: the one locked, enveloped on-disk store the herdr-core `core_pids.go` and Orca `orca_kill.go` backends share), delivery_evidence.go (`relayDeliveryEvidence`: relay-echo matching), dialog.go (`DialogKeys`: startup-dialog grammar; `isStartupNotice` :208: a known one-time banner with an empty prompt is not a dialog; the Core send path applies it too, core.go:326)
+- internal/host/ — 41 non-test files: host.go (interface, Kind, Deps, Capabilities), policy.go, resolve.go (Resolve, Solo), herdr.go + herdr_kill/send/status.go, tmux.go (`SubmitPending` and `submitTyped` share one pickup-confirming submit for a fresh paste and a pending resend; `ReadPane` uses `capture-pane -pJ`, with `-S -` scrollback when lines > 0; boot wait answers startup dialogs with `DialogKeys`, up to `maxBootDialogs`; a stuck pane returns a `*DialogError`; sessions and windows are targeted by exact name; kill refusals name TMUX_TMPDIR and a missing socket), orca.go + orca_handle/kill/send.go, core.go + core_*.go (herdr-core transport: input, observe, pending, pids, spawn, watch; `spawnSpace` in core_spawn.go picks the herdr space for a Core caller that has none), bootready.go, panelist.go, tabs.go, panes.go, pane_read.go (`PaneRead`: `ReadPane` result with row count, wrap guarantee and history support; `paneTail`, `paneRead`, `coreUnwrap`), snapshot.go, open.go, label.go, draft.go (dialog/draft; draft.go:302 applies `isStartupNotice`), events.go, stream.go, layout.go, address.go, match.go (`MatchAgent`, `AgentRecognizer`), status.go (`AgentStatus`), filesystem.go (`FileSystem.Glob(dir, pattern)` over `fsio.GlobDir`), pickup.go, sendclass.go (pre-input Orca/Core failures classed as not submitted; post-close query failures as unverified), process_evidence.go (process identity: PID plus start time, fail-closed while alive) and process_evidence_store.go (`evidenceStore`: the one locked, enveloped on-disk store the herdr-core `core_pids.go` and Orca `orca_kill.go` backends share), delivery_evidence.go (`relayDeliveryEvidence`: relay-echo matching), dialog.go (`DialogKeys`: startup-dialog grammar; `isStartupNotice` :208: a known one-time banner with an empty prompt is not a dialog; the Core send path reaches it through draft.go)
 - internal/layout/ — grid for a wide terminal: left column 40% for the orchestrator (see package comment); state via layout.State
 
 ## Stack
@@ -44,5 +44,5 @@ Go 1.22; shells out to herdr, tmux, Orca binaries only through Deps.Run (`Deps.R
 - bash test/sections/51_herdr_dispatch.sh, 113_tmux_boot_detect.sh, 93_codex_workers.sh, 100_continuous_round.sh touch hosts (smoke only at integration boundaries)
 
 ## Concerns
-- host is about 7800 non-test lines (tmux.go 436); core.go (1059) is the biggest backend, herdr.go (376, plus herdr_kill/send/status.go) and orca.go (412, plus orca_*.go) are split by concern; hand-parsed dialog keys (`DialogKeys`, dialog.go:96, `DialogError` :242) depend on harness prompt text.
+- host is about 8100 non-test lines (tmux.go 456); core.go (1073) is the biggest backend, herdr.go (376, plus herdr_kill/send/status.go) and orca.go (417, plus orca_*.go) are split by concern; hand-parsed dialog keys (`DialogKeys`, dialog.go:96, `DialogError` :242) depend on harness prompt text.
 - host imports harness, and harness reads host facts through HostTraits: the seam is a copy of facts, not a shared type.

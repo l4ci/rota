@@ -1,35 +1,38 @@
 ---
 subsystem: foundations
 summary: leaf primitives every other package builds on: atomic files, locks and line stores, git and process execution, JSON, timestamps, path globs, bullet lines, liveness and small string helpers
-touched: 2026-12-08
-last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
+touched: 2026-12-11
+last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
 ---
 
 ## Purpose
 
 The lowest layer of `internal/`. Each package is the one place for its job: writing state files atomically under a lock (and appending or rewriting line stores), running git, running any external binary, encoding JSON, formatting timestamps, matching configured paths, formatting a knowledge bullet, deciding whether a pid is alive, ordering release versions, naming host-session env vars, reading a git remote URL, and the Python-compatible string behavior some ports must keep.
 
-Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fsio` and `jsonx`; `fsio` imports `jsonx` and `pystr`; `pystr` imports `stamp`; `strutil` imports `pystr`; `bulletfmt` imports `stamp`. `stamp`, `shlex`, `proc`, `jsonx`, `pathglob`, `semver`, `hostenv` and `remoteurl` import no rota package. Used by every other subsystem.
+Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fsio` and `jsonx`; `fsio` imports `jsonx` and `pystr`; `pystr` imports `stamp`; `strutil` imports `pystr`; `bulletfmt` imports `stamp`; `bulletedit` imports `bulletfmt`. `stamp`, `shlex`, `proc`, `jsonx`, `pathglob`, `semver`, `hostenv` and `remoteurl` import no rota package. Used by every other subsystem.
 
 ## Entry points
 - internal/fsio/atomic.go:19 — `WriteFileAtomic`; `WriteJSONAtomic` at writejson.go:15, `UpdateJSON` at writejson.go:50, `Locked` (sidecar advisory lock) at lock.go:40
 - internal/fsio/userfile.go:27 — `WriteUserFile` (rewrites a per-user file; a symlink stays and its target is written, mode kept); `WriteProjectFile` at :40 and `CheckProjectFile` at :52 write a project file only when it resolves under the project root and outside its `.git`; every refusal wraps `ErrLinkRefused` (:19)
 - internal/fsio/lines.go:15 — `AppendLine` (frames the record with `frameLine`, so a torn last line is not fused to the new one); `ReadLines` at :124 (`Lenient`/`Strict` policy) and `RewriteLines` at :147; `ReadJSON[T]` in readjson.go:53
 - internal/git/git.go:51 — `Runner` (`In` at :59 binds ctx and dir into a `Bound`); `Exec` at :64 runs git, `Via` at :70 adapts a `proc.Runner`, `Repo` (git.go:38) wraps a directory
-- internal/proc/proc.go:106 — `Run`: the one external-binary runner (`Cmd` at :51, `Runner` at :103); a completed command keeps its exit code and output when descendants hold its pipes past `WaitDelay`
-- internal/jsonx/jsonx.go:65 — `Decode` (key order preserved); `Marshal` at :131 matches Python `json.dumps(indent=2)`; `Obj` at :429 and `Strings` at :439 build objects
+- internal/proc/proc.go:101 — `Run`: the one external-binary runner (`Cmd` at :51, `Runner` at :98); a completed command keeps its exit code and output when descendants hold its pipes past `WaitDelay`
+- internal/jsonx/jsonx.go:66 — `Decode` (key order preserved); `Marshal` at :132 matches Python `json.dumps(indent=2)`; `Obj` at :426 and `Strings` at :436 build objects
 - internal/stamp/stamp.go:18 — `Format`: UTC, second precision, trailing `Z`; `Parse` at :21; `Date` at :34 and `ParseDate` at :39 for `DateLayout` dates
-- internal/pathglob/pathglob.go:56 — `MatchEntry(Flavour, entry, file)`: entry equal to, a directory above, or a glob of the file, read `Recursive` (as `Match`) or `SingleLevel`; `MatchUnder` at :73, `Match` at :87 (`**` as a segment; a trailing `/` reads as `/**`), `MatchLiteral` at :97 (no directory marker; footprint overlap)
-- internal/bulletfmt/bulletfmt.go:83 — `Title`: bold title of a `- **Title** — body` bullet; `Render` at :122; `ResolveTitle` at :166 (the one title-lookup rule: index, or `ErrNotFound`/`ErrMultiMatch`)
+- internal/pathglob/pathglob.go:56 — `MatchEntry(Flavour, entry, file)`: entry equal to, a directory above, or a glob of the file, read `Recursive` (as `Match`) or `SingleLevel`; `MatchUnder` at :73, `Match` at :88 (`**` as a segment; a trailing `/` reads as `/**`), `MatchLiteral` at :99 (no directory marker; footprint overlap)
+- internal/bulletfmt/bulletfmt.go:83 — `Title`: bold title of a `- **Title** — body` bullet; `Render` at :120; `ResolveTitle` at :166 (the one title-lookup rule: index, or `ErrNotFound`/`ErrMultiMatch`)
 - internal/bulletfmt/marker.go:16 — `CutMarker(line, markers)` with the marker sets `DashOnly`, `DashStar`, `AnyMarker`; `Count` at :26
+- internal/bulletedit/bulletedit.go:85 — `Add`; `Replace` at :102, `Remove` at :138, `Hit` at :153, `Resolve` at :164: the one bullet-edit sequence (select, edit, check the title is free) over a store-supplied `Target`, handing back a `Change`
+- internal/fsio/containment.go:13 — `RelUnderRoot`: lexical containment of a path under a root (no symlink resolution)
 - internal/pidlive/pidlive.go:75 — `Alive`: signal 0 succeeds and the process is not a zombie (state read from `/proc/<pid>/stat` first, `ps` as fallback; `Real.Proc` redirects the /proc root for tests)
 - internal/shlex/shlex.go:24 — `Split`: Python `shlex.split` POSIX mode; `scanner.go` (`Scanner`: `Word`, `Substitution`, `Backtick`) and `heredoc.go` (`HeredocHeader`, `HeredocBody`) read shell words, `$(...)` and here-documents like bash, used by `internal/hook/guard_parse.go`
 
 ## Key files / dirs
-- `internal/fsio/` — `atomic.go` (`WriteFileAtomic`), `writejson.go` (`WriteJSONAtomic`, `UpdateJSON`, `ReadJSONStrictBlank`), `lock.go` (`Locked`, sidecar lock), `marker.go`, `lines.go`, `jsonl.go` (`AppendJSONL`, `ReadJSONL`, now read through `ReadLines` with `Lenient`; both frame a torn last line), `readjson.go`, `readtext.go` (`ReadText`, `ReadUserText`: failures but a missing file marked `Unreadable`), `userfile.go` (`WriteUserFile`, `WriteProjectFile`, `CheckProjectFile`, `ErrLinkRefused`; `resolvePath` walks one component at a time, never cleaning `..` first), `temp.go`, `directory.go` (incl. `GlobDir`: literal dir, base-name pattern), `symlink.go`, `home.go` (`ExpandHome`), `doc.go`, `fsiotest/`, `testdata/`
+- `internal/fsio/` — `atomic.go` (`WriteFileAtomic`), `writejson.go` (`WriteJSONAtomic`, `UpdateJSON`, `ReadJSONStrictBlank`), `lock.go` (`Locked`, sidecar lock), `containment.go` (`RelUnderRoot`), `lines.go`, `jsonl.go` (`AppendJSONL`, `ReadJSONL`, now read through `ReadLines` with `Lenient`; both frame a torn last line), `readjson.go` (`Unreadable`, `UnreadableOwn`), `readtext.go` (`ReadText`, `ReadUserText`: failures but a missing file marked `Unreadable`), `userfile.go` (`WriteUserFile`, `WriteProjectFile`, `CheckProjectFile`, `ErrLinkRefused`; `resolvePath` walks one component at a time, never cleaning `..` first), `temp.go`, `directory.go` (incl. `GlobDir`: literal dir, base-name pattern), `symlink.go`, `home.go` (`ExpandHome`), `doc.go`, `fsiotest/`, `testdata/`
 - `internal/git/` — `git.go` (`Repo`, `Runner`/`Bound`, `Via`, `Base`, `CurrentBranch`, `Dirty`, `DirtyPaths`, `StatusPaths`, `CommonDirVia`, `CommitsSince`, `WorktreePath`), `blame.go` (`BlameLineDates`, `ParseBlameDates`), `diff.go` (`listPaths` is the one `git diff --name-only -z` reader behind `ChangedPaths`, `DiffFiles` and the conflicted-files list; `ChangedPaths`, `ChangedLines`, `RemoteBase`; `DiffFiles` at :88 lists every path a span touches with `--no-renames`, so both names of a rename, the one path list for approval, freshness and footprints), `worktree.go` (`ParseWorktrees`), `ancestry.go` (`IsAncestorWith`, `AncestryError`)
 - `internal/proc/` — `proc.go` (`Cmd`, `Result`, `Run`, `DefaultTimeout`, `NoTimeout`, `WaitDelay`), `duplex.go` (`Duplex`)
 - `internal/jsonx/` — `jsonx.go` ordered `Object`, `Decode`, `Marshal`, `MarshalCompact`, `PyFloat`; `testdata/`
+- `internal/bulletedit/` — `bulletedit.go` (`Kind`, `Refusal`, `Change`, `Target`, `Add`, `Replace`, `Remove`, `Hit`, `Resolve`), `cases.go` (`HitBullets`, `HitCase`: shared cases both stores run); built on `bulletfmt`; callers: internal/knowledge, internal/extknowledge
 - `internal/pathglob/` — `pathglob.go` only (`Clean`, `Match`, `MatchLiteral`, `MatchEntry` with its `Flavour`, `MatchUnder`, `Valid`); callers: knowledge, change, config, overlap, gate, reviewpolicy, roundcfg
 - `internal/bulletfmt/` — `bulletfmt.go` (`Title`, `Render`, `Parse`, `Spans`, `HasTitle`, `End`, `SplitStamp`, `ResolveTitle`), `marker.go` (`CutMarker`, `Count`); callers: knowledge, extknowledge, itembody, milestone, round, cli (belongs with knowledge-and-map by use)
 - `internal/pidlive/` — `pidlive.go` (`Source`, `Real` (reads `/proc` before `ps` for state, command, parents and start ticks), `Alive`, `Running`, `StartTicks`, `Tree`, `KillTree`), `marker.go` (pid-stamped marker `Codec` via `JSON`/`Text`, `Stamp`, `Marker`), `listeners.go` (`Listener`, `Real.Listeners`), `pathuse.go`/`procuse.go`/`lsofuse.go` (`ReadPathUses`: the paths live processes of a uid hold, from /proc or `lsof`, fail closed; `reap` consumes `ProcUse`)
@@ -56,7 +59,7 @@ Go 1.22, standard library only (`os/exec`, `syscall`, `encoding/json`).
 - Callers adapt `git.Runner` and `proc.Runner` instead of carrying their own exec wrappers; tests inject fakes.
 
 ## Test commands
-- `go test ./internal/fsio/... ./internal/git/ ./internal/stamp/ ./internal/pidlive/ ./internal/proc/ ./internal/jsonx/ ./internal/shlex/ ./internal/pystr/ ./internal/strutil/ ./internal/pathglob/ ./internal/bulletfmt/`
+- `go test ./internal/fsio/... ./internal/git/ ./internal/stamp/ ./internal/pidlive/ ./internal/proc/ ./internal/jsonx/ ./internal/shlex/ ./internal/pystr/ ./internal/strutil/ ./internal/pathglob/ ./internal/bulletfmt/ ./internal/bulletedit/`
 
 ## Concerns
 - `jsonx.go` and the `fsio` writers (`atomic.go`, `writejson.go`, `lock.go`) byte-compat requirements make small changes affect every state file; the testdata fixtures guard them.

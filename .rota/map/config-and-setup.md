@@ -1,8 +1,8 @@
 ---
 subsystem: config-and-setup
 summary: layered config, project seeding and registry, on-disk layout paths, version and update checks, and the one-shot migrations
-touched: 2026-12-08
-last_mapped_commit: 16f592728dcfb72400f4d877eabc88bcecb41bf5
+touched: 2026-12-11
+last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
 ---
 
 ## Purpose
@@ -16,18 +16,18 @@ Depends on (by map file): foundations (fsio, git, jsonx, proc, pystr, strutil, s
 - internal/config/keys.go:128 — `Key`: schema row (type, scope, default); `ScopeOf` at :366
 - internal/config/orchestrate.go:30 — `Migrate`: round-key, accounts, merges and scope steps (preview or apply); `Reconcile` at :81, `Diagnose` at :119
 - internal/initproj/init.go:70 — `Init`: seed `.rota/` in a directory
-- internal/projects/projects.go:117 — `Register`: add a project to the machine-wide registry (`List` :173, `Cleanup` :242, `Remove` :256; each opens the registry through `openRegistry`)
+- internal/projects/projects.go:115 — `Register`: add a project to the machine-wide registry (`List` :171, `Cleanup` :240, `Remove` :254; each opens the registry through `openRegistry`)
 - internal/rotatree/rotatree.go:73 — `Dir`, `File` at :76: the in-tree `.rota/` layout; `FindRoot` in root.go:56
 - internal/rotastate/rotastate.go:26 — `CommonDirVia`: git common dir; owns `<git-common-dir>/rota/`
 - internal/rotatree/temproot.go:77 — `FindTempRoot`: the project temp root `<main checkout>/.rota/tmp` (`TempRoot` at :33, `EnclosingTempRoot` :50, `Owned` :144); creates nothing
 - internal/cfgdir/cfgdir.go:43 — `Resolve`: global config dir from an injected `Env` (`Dir` at :78, `DataDir` :89, `StateDir` :100; all three share `xdgDir`)
 - internal/migrate/migrate.go:128 — `Run`: backlog-file to tracker issues migration
-- internal/hvmigrate/hv.go:683 — `RunHv`: the hv-era to rota project migration
+- internal/hvmigrate/hv.go:684 — `RunHv`: the hv-era to rota project migration
 
 ## Key files / dirs
 - `internal/config/` — `config.go` (layering), `global.go` (machine-wide layer), `local.go`, `keys.go`, `schema.go`, `types.go`, `typed.go` (typed schema), `scope.go`, `settings.go`, `autonomy.go`, `change.go`, `labels.go`, `lenses.go`, `reviewdepth.go`, `verbs.go`, `fill.go`, `orchestrate.go` (Migrate, Reconcile, Diagnose), `migrate_{round,accounts,merges,scope,source,files}.go` (config key migrations), `refpage.go` + `reference.tmpl.md`, `genref/main.go` (writes the generated config reference), `testdata/`, `divergent/`
 - `internal/initproj/` — `init.go` (Init, `ErrSeed`), `seed.go`, `blocks.go`, `gitignore.go`, `signals.go`, `umbrella.go`, `check.go` (`Check`, preflight), `testdata/golden`
-- `internal/projects/` — `projects.go` (registry in `$XDG_STATE_HOME/rota`, `Register`, `List`, `Cleanup`, `Remove`; `registryPath` has no side effect, `openRegistry` first moves a registry left in the config dir, under the registry lock)
+- `internal/projects/` — `projects.go` (`Temporary` tests a root against the temp dirs through `fsio.RelUnderRoot`; registry in `$XDG_STATE_HOME/rota`, `Register`, `List`, `Cleanup`, `Remove`; `registryPath` has no side effect, `openRegistry` first moves a registry left in the config dir, under the registry lock)
 - `internal/repos/` — `repos.go` (`Load`, `LoadFile` for a legacy registry file outside root, `Rels`, `Paths`, `Realpath` for `.rota/repos.json`), `edit.go` (locked read-modify-write), `umbrella.go` (`Umbrella`, `VerdictRepo`: the repo name keying a branch's verdicts)
 - `internal/rotatree/` — `rotatree.go` in-tree path helpers (`Config`, `Workers`, `Status`, ...), `root.go` (`FindRoot`, `AtUmbrellaRoot`, `ErrNoRoot`, `ErrMasked`), `temproot.go` the project temp root (`FindTempRoot`, `TempRoot`, `EnclosingTempRoot`, `Owned`), `walk.go`
 - `internal/rotastate/` — `rotastate.go` only: the per-checkout runtime dir (`File`, `SessionDir`, `CodexDir`, `OpencodeDir`, `MainCheckout`)
@@ -57,6 +57,7 @@ Go 1.22, standard library; JSON files read and written through `jsonx` and `fsio
 - `config.Int` and `config set` word range errors through one `rangeWant`; an unknown key wraps `config.ErrUnknownKey`.
 - The legacy registry move returns its failure (the old file stays, the next call retries); a failed removal of a superseded old copy only warns on stderr.
 - The `autonomy.level` key is named once as `config.AutonomyLevelKey`.
+- `round.roster` and `round.support` take lowercase letters, digits and `-` starting with a letter (`main` is reserved for support), trimmed; `config set` checks before writing.
 - `round.role` is machine-local: the global layer refuses it with `ErrLocalOnly` (global.go:33).
 - `config.GitRemote` (settings.go:106) names the git remote cli verbs use instead of a hardcoded `origin`.
 - `legacystate` is the one live dependency on the old layout and names the old spelling on purpose; `hvmigrate` can be deleted without touching it.
