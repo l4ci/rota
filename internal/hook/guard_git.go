@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -575,19 +576,64 @@ func (g *guard) push(c gitCall) error {
 		forced = forced || strings.HasPrefix(spec, "+")
 		readsHead = readsHead || pushesHead(spec)
 	}
-	// A plain push to a base-branch name needs no branch lookup: deny it now.
+	var lits []pushDest
 	for _, spec := range pos {
-		if dst := pushDst(spec); !force && !strings.HasPrefix(spec, "+") && !pushesHead(spec) && g.isBase(dst) {
-			g.deny("git push to %s: workers never land code on the base branch; open a PR", dst)
-			return nil
-		}
+		lits = append(lits, pushDest{
+			ref:    pushDst(spec),
+			head:   pushesHead(spec),
+			forced: force || strings.HasPrefix(spec, "+"),
+			onBase: func(dst string) string {
+				return fmt.Sprintf("git push to %s: workers never land code on the base branch; open a PR", dst)
+			},
+			onForce: func(dst, own string) string {
+				return fmt.Sprintf("force-push to %s: a worker may force only its own branch (%s)", dst, own)
+			},
+		})
+	}
+	if err := g.judgePush(c, lits); err != nil || g.reason != "" {
+		return err
 	}
 	for _, spec := range pos {
 		if !strings.Contains(spec, ":") && !pushesHead(spec) {
-			if err := g.mappedPush(c, remote, named, spec); err != nil || g.reason != "" {
+			mapped, err := g.mappedPush(c, remote, named, spec, force)
+			if err == nil && g.reason == "" {
+				err = g.judgePush(c, mapped)
+			}
+			if err != nil || g.reason != "" {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// pushDest is one branch a push may update, as a reader found it, with the
+// wording of each refusal so the deny reasons stay those of the route.
+type pushDest struct {
+	ref    string // branch name; "" when unknown, which no own branch matches
+	head   bool   // the push names HEAD: ref is the current branch
+	forced bool
+	src    string // when set, the branch being sent, which a forced push also needs to be the own branch
+	// onBase words the refusal of a push to the base branch dst; onForce
+	// words that of a forced push to dst that is not the own branch.
+	onBase  func(dst string) string
+	onForce func(dst, own string) string
+	// baseFirst puts the base refusal before the force refusal when both apply.
+	baseFirst bool
+}
+
+// judgePush is the one place the push rules live: no push to a base branch, and
+// a forced push only to the worker's own branch. The readers above find the
+// destinations; this decides. A plain push to a base-branch name needs no
+// branch lookup, so those are refused before any lookup is made.
+func (g *guard) judgePush(c gitCall, dests []pushDest) error {
+	forced, readsHead := false, false
+	for _, d := range dests {
+		if !d.forced && !d.head && g.isBase(d.ref) {
+			g.deny("%s", d.onBase(d.ref))
+			return nil
+		}
+		forced, readsHead = forced || d.forced, readsHead || d.head
 	}
 	if !forced && !readsHead {
 		return nil
@@ -600,18 +646,21 @@ func (g *guard) push(c gitCall) error {
 	if err != nil {
 		return err
 	}
-	for _, spec := range pos {
-		specForced := force || strings.HasPrefix(spec, "+")
-		dst := pushDst(spec)
-		if pushesHead(spec) {
-			dst = cur
+	for _, d := range dests {
+		if d.head {
+			d.ref = cur
 		}
-		if specForced && (g.isBase(dst) || dst != own) {
-			g.deny("force-push to %s: a worker may force only its own branch (%s)", dst, own)
-			return nil
+		base := g.isBase(d.ref)
+		notOwn := d.ref != own || (d.src != "" && d.src != own)
+		switch {
+		case base && d.baseFirst:
+			g.deny("%s", d.onBase(d.ref))
+		case d.forced && (base || notOwn):
+			g.deny("%s", d.onForce(d.ref, own))
+		case base:
+			g.deny("%s", d.onBase(d.ref))
 		}
-		if g.isBase(dst) {
-			g.deny("git push to %s: workers never land code on the base branch; open a PR", dst)
+		if g.reason != "" {
 			return nil
 		}
 	}
@@ -725,26 +774,34 @@ func (g *guard) refspecless(c gitCall, remote string, named, force bool) error {
 	if force {
 		check = g.forceUpstream
 	}
-	if err := check(c); err != nil || g.reason != "" {
+	dests, err := check(c)
+	if err == nil && g.reason == "" {
+		err = g.judgePush(c, dests)
+	}
+	if err != nil || g.reason != "" {
 		return err
 	}
 	if named && (remote == "" || strings.ContainsAny(remote, "$`")) {
 		remote = "" // not a literal: every remote counts
 	}
-	return g.configuredPush(c, remote, named, force)
+	dests, err = g.configuredPush(c, remote, named, force)
+	if err != nil || g.reason != "" {
+		return err
+	}
+	return g.judgePush(c, dests)
 }
 
-// configuredPush judges what remote.<name>.push, or else push.default, sends a
-// refspec-less push to. remote is the one the line names, "" to resolve it.
-func (g *guard) configuredPush(c gitCall, remote string, named, force bool) error {
+// configuredPush reads what remote.<name>.push, or else push.default, sends a
+// refspec-less push to, and returns those destinations for judgePush. remote is the one the line names, "" to resolve it.
+func (g *guard) configuredPush(c gitCall, remote string, named, force bool) ([]pushDest, error) {
 	const what = "a push with no refspec"
 	cur, err := g.current(c, what)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	cfg, err := g.env.Config(c.dir)
 	if err != nil {
-		return guardErr("could not read the push config for " + what)
+		return nil, guardErr("could not read the push config for " + what)
 	}
 	last := func(key string) string {
 		if v := cfg[key]; len(v) > 0 {
@@ -762,7 +819,7 @@ func (g *guard) configuredPush(c gitCall, remote string, named, force bool) erro
 			case "false", "no", "off", "0":
 			default:
 				g.deny("%s makes this push update every ref, a base branch included: push your own branch by name", key)
-				return nil
+				return nil, nil
 			}
 		}
 		key := "remote." + r + ".push"
@@ -778,56 +835,57 @@ func (g *guard) configuredPush(c gitCall, remote string, named, force bool) erro
 		case "upstream", "tracking", "simple", "":
 			// Git can push to branch.<cur>.merge even when a missing or
 			// narrow fetch mapping leaves both upstream atoms empty.
-			key := "branch." + cur + ".merge"
-			for _, ref := range cfg[key] {
-				if g.isBase(strings.TrimPrefix(ref, "refs/heads/")) {
-					if mode == "" {
-						mode = "simple (default)"
-					}
-					g.deny("push.default=%s uses %s=%s, a base branch: workers never land code there; name your own branch", mode, key, ref)
-					return nil
-				}
+			if mode == "" {
+				mode = "simple (default)"
 			}
+			key := "branch." + cur + ".merge"
+			var dests []pushDest
+			for _, ref := range cfg[key] {
+				dests = append(dests, pushDest{
+					ref: strings.TrimPrefix(ref, "refs/heads/"),
+					onBase: func(string) string {
+						return fmt.Sprintf("push.default=%s uses %s=%s, a base branch: workers never land code there; name your own branch", mode, key, ref)
+					},
+				})
+			}
+			return dests, nil
 		}
-		return nil
+		return nil, nil
 	}
+	var dests []pushDest
 	for _, entry := range specs {
 		spec := entry.ref
 		setting := entry.key + "=" + spec
-		forced := force || strings.HasPrefix(spec, "+")
 		bare := strings.TrimPrefix(spec, "+")
 		switch {
 		case strings.HasPrefix(bare, "^"): // excludes refs, pushes none
 			continue
 		case bare == ":":
 			g.deny("%s pushes every matching branch, a base branch included: push your own branch by name", setting)
-			return nil
+			return nil, nil
 		case strings.HasPrefix(bare, ":"):
 			g.deny("%s deletes a remote ref: not for workers", setting)
-			return nil
+			return nil, nil
 		case strings.Contains(bare, "*"):
-			return guardErr("cannot read the target of " + setting)
+			return nil, guardErr("cannot read the target of " + setting)
 		}
 		dst := pushDst(spec)
 		if pushesHead(spec) {
 			dst = cur
 		}
-		own := dst
-		if forced {
-			if _, own, err = g.branches(c, "a forced push"); err != nil {
-				return err
-			}
-		}
-		switch {
-		case g.isBase(dst):
-			g.deny("%s targets %s, a base branch: workers never land code there; name your own branch", setting, dst)
-			return nil
-		case forced && dst != own:
-			g.deny("%s force-pushes %s: a worker may force only its own branch (%s)", setting, dst, own)
-			return nil
-		}
+		dests = append(dests, pushDest{
+			ref:       dst,
+			forced:    force || strings.HasPrefix(spec, "+"),
+			baseFirst: true,
+			onBase: func(dst string) string {
+				return fmt.Sprintf("%s targets %s, a base branch: workers never land code there; name your own branch", setting, dst)
+			},
+			onForce: func(dst, own string) string {
+				return fmt.Sprintf("%s force-pushes %s: a worker may force only its own branch (%s)", setting, dst, own)
+			},
+		})
 	}
-	return nil
+	return dests, nil
 }
 
 // pushRemotes lists the remotes a push may go to. remote is the one the line
@@ -860,20 +918,20 @@ func pushRemotes(cfg map[string][]string, cur, remote string, named bool) []stri
 	return slices.Compact(remotes)
 }
 
-// mappedPush judges a refspec that names no destination: git then looks the
+// mappedPush reads the destination of a refspec that names none: git then looks the
 // source up in remote.<name>.push and pushes to the destination found there.
 // A per-call config pair may add such a mapping the guard cannot read.
-func (g *guard) mappedPush(c gitCall, remote string, named bool, spec string) error {
+func (g *guard) mappedPush(c gitCall, remote string, named bool, spec string, force bool) ([]pushDest, error) {
 	if c.mapConfig != "" {
 		g.deny("git push %s under per-call config %s: it can redirect the push; name the destination", spec, c.mapConfig)
-		return nil
+		return nil, nil
 	}
 	if c.dir == "" {
-		return nil // no repository to read: judged by name only, as before
+		return nil, nil // no repository to read: judged by name only, as before
 	}
 	cfg, err := g.env.Config(c.dir)
 	if err != nil {
-		return guardErr("could not read the push config for a push of " + spec)
+		return nil, guardErr("could not read the push config for a push of " + spec)
 	}
 	src := branchName(strings.TrimPrefix(spec, "+"))
 	if named && (remote == "" || strings.ContainsAny(remote, "$`")) {
@@ -882,9 +940,10 @@ func (g *guard) mappedPush(c gitCall, remote string, named bool, spec string) er
 	cur := ""
 	if remote == "" && !named {
 		if cur, err = g.current(c, "a push of "+spec); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	var dests []pushDest
 	for _, r := range pushRemotes(cfg, cur, remote, named) {
 		key := "remote." + r + ".push"
 		for _, ref := range cfg[key] {
@@ -902,56 +961,67 @@ func (g *guard) mappedPush(c gitCall, remote string, named bool, spec string) er
 			} else if from != src {
 				continue
 			}
-			if g.isBase(to) {
-				g.deny("%s=%s sends git push %s to %s, a base branch: workers never land code there; name the destination", key, ref, spec, to)
-				return nil
-			}
+			dests = append(dests, pushDest{
+				ref:    to,
+				forced: force || strings.HasPrefix(spec, "+"),
+				onBase: func(to string) string {
+					return fmt.Sprintf("%s=%s sends git push %s to %s, a base branch: workers never land code there; name the destination", key, ref, spec, to)
+				},
+				onForce: func(to, own string) string {
+					return fmt.Sprintf("%s=%s sends git push %s to %s: a worker may force only its own branch (%s)", key, ref, spec, to, own)
+				},
+				baseFirst: true,
+			})
 		}
 	}
-	return nil
+	return dests, nil
 }
 
-// barePush: a push with no refspec and no force updates the current branch or
-// its upstream, so neither may be a base branch.
-func (g *guard) barePush(c gitCall) error {
+// barePush returns the destinations of a push with no refspec and no force:
+// the current branch and its upstream.
+func (g *guard) barePush(c gitCall) ([]pushDest, error) {
 	const what = "a push with no refspec"
 	// The branch is read from the call's directory, not from another git dir.
 	if c.gitDir != "" {
-		return guardErr("git --git-dir with " + what)
+		return nil, guardErr("git --git-dir with " + what)
 	}
 	cur, err := g.current(c, what)
 	if err != nil {
-		return err
-	}
-	if g.isBase(cur) {
-		g.deny("git push from %s: workers never land code on the base branch; open a PR", cur)
-		return nil
+		return nil, err
 	}
 	up, name, err := g.upstream(c, what)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if g.isBase(name) {
-		g.deny("git push to upstream %s: workers never land code on the base branch; name your own branch (git push -u origin %s)", up, cur)
-	}
-	return nil
+	return []pushDest{
+		{ref: cur, onBase: func(cur string) string {
+			return fmt.Sprintf("git push from %s: workers never land code on the base branch; open a PR", cur)
+		}},
+		{ref: name, onBase: func(string) string {
+			return fmt.Sprintf("git push to upstream %s: workers never land code on the base branch; name your own branch (git push -u origin %s)", up, cur)
+		}},
+	}, nil
 }
 
-// forceUpstream: `git push --force[-with-lease]` with no refspec pushes the
-// current branch to its upstream; only allow it when that is the same name.
-func (g *guard) forceUpstream(c gitCall) error {
-	cur, own, err := g.branches(c, "a forced push")
+// forceUpstream returns the destination of `git push --force[-with-lease]` with
+// no refspec: the current branch goes to its upstream.
+func (g *guard) forceUpstream(c gitCall) ([]pushDest, error) {
+	cur, _, err := g.branches(c, "a forced push")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	up, name, err := g.upstream(c, "a forced push")
 	if err != nil || up == "" {
-		return err
+		return nil, err
 	}
-	if g.isBase(name) || name != cur || cur != own {
-		g.deny("force-push to upstream %s: a worker may force only its own branch (%s)", up, own)
-	}
-	return nil
+	return []pushDest{{
+		ref:    name,
+		src:    cur,
+		forced: true,
+		onForce: func(_, own string) string {
+			return fmt.Sprintf("force-push to upstream %s: a worker may force only its own branch (%s)", up, own)
+		},
+	}}, nil
 }
 
 // pushArgs drops the values of push options that take one, so they are not read
