@@ -118,7 +118,7 @@ func suiteItem(t *testing.T) {
 		scn{name: "complete/unresolvable-hash-bumps", argv: j("item", "complete", "B03", "--commit", "deadbee", "--no-proof"), want: 0},
 		scn{name: "complete/dropped-with-note", argv: j("item", "complete", "F02", "--commit", "{h1}", "--reason", "dropped", "--note", "line one\nline two"), want: 0},
 		scn{name: "complete/handed-off-no-proof-needed", argv: j("item", "complete", "B03", "--commit", "{h1}", "--reason", "handed-off"), want: 0},
-		scn{name: "complete/blocked-note", argv: j("item", "complete", "B03", "--commit", "{h1}", "--reason", "blocked", "--note", "waits on X. Related: [B01]"), want: 0},
+		scn{name: "complete/blocked-note", argv: j("item", "complete", "B03", "--commit", "{h1}", "--reason", "blocked", "--note", "waits on X. Related: [B01]"), want: 2},
 		scn{name: "complete/done-ignores-note", argv: j("item", "complete", "B01", "--commit", "{h1}", "--note", "ignored"), want: 0},
 		scn{name: "complete/already-completed", argv: j("item", "complete", "B08", "--commit", "{h1}"), want: 0,
 			check: func(t *testing.T, e envl) { eq(t, e, "data.changed", false) }},

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -60,6 +61,16 @@ type CompleteInput struct {
 	Note        string // one line; ignored for done
 	NoProof     bool   // skip the proof gate
 	UnmetReason string // explicit reason for closing with unmet AC ids
+}
+
+// validateReason is the one closure-reason gate both backends run at the
+// top of Complete, so a library caller gets the check the CLI always had. The
+// reason must be one of ClosureReasons; an empty one is not defaulted.
+func validateReason(reason string) error {
+	if !slices.Contains(ClosureReasons, reason) {
+		return errf(ErrInvalid, "closure reason %q must be one of %s", reason, strings.Join(ClosureReasons, "|"))
+	}
+	return nil
 }
 
 // Comment is one comment of an item.
@@ -394,6 +405,12 @@ func (f *File) isFile(rel string) bool {
 // the commit subject is a refactor form, counters.json since_refactor counts
 // the close for bugs and features.
 func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
+	if err := validateReason(in.Reason); err != nil {
+		return false, err
+	}
+	if in.Reason == "blocked" {
+		return false, errf(ErrInvalid, "the file backend never closes an item as blocked; leave it open or use dropped|handed-off")
+	}
 	if err := f.requireBacklog(); err != nil {
 		return false, err
 	}
