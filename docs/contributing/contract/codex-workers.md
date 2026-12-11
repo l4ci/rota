@@ -18,6 +18,7 @@ refs:
   - internal/cli/hook_push.go
   - internal/worker/pool.go
   - internal/worker/reset.go
+  - internal/round/move.go
   - internal/doctor/doctor.go
   - internal/doctor/codex.go
 ---

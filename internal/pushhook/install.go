@@ -15,8 +15,11 @@ import (
 func Directory(ctx context.Context, run git.Runner, wt string) (string, error) {
 	r := git.Repo{Dir: wt, Runner: run}
 	gd, ok, err := r.Output(ctx, "rev-parse", "--absolute-git-dir")
-	if err != nil || !ok {
-		return "", fmt.Errorf("resolve worker git directory: %v", err)
+	if err != nil {
+		return "", err
+	}
+	if !ok || !filepath.IsAbs(gd) {
+		return "", fmt.Errorf("cannot resolve absolute worker git directory")
 	}
 	cd, ok, err := git.CommonDirVia(ctx, run, wt)
 	if err != nil || !ok || filepath.Clean(gd) == filepath.Clean(cd) {
@@ -63,7 +66,7 @@ func Install(ctx context.Context, run git.Runner, wt string) error {
 		return err
 	}
 	for _, ent := range entries {
-		if ent.Name() == "pre-push" || ent.IsDir() {
+		if ent.Name() == "pre-push" {
 			continue
 		}
 		target := filepath.Join(dir, ent.Name())
