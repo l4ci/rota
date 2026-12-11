@@ -35,6 +35,9 @@ func TestSetFieldParity(t *testing.T) {
 				{"milestone list and closed", "closed", "milestone", "M01, M02", "", false, ErrInvalid},
 				{"unknown item", "unknown", "related", "x", "", false, ErrNotFound},
 				{"closed item", "closed", "related", "x", "", false, ErrClosed},
+				{"unknown field without storage", "unavailable", "NoPe", "x", "", false, ErrInvalid},
+				{"milestone list without storage", "unavailable", "milestone", "M01, M02", "", false, ErrInvalid},
+				{"milestone format without storage", "unavailable", "milestone", "later", "", false, ErrInvalid},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					var b Backend
@@ -49,14 +52,28 @@ func TestSetFieldParity(t *testing.T) {
 						b = issues
 						refs = map[string]string{"open": "1", "closed": "8", "unknown": "99"}
 					}
-					before, err := b.Markdown(-1)
-					if err != nil {
-						t.Fatal(err)
-					}
 					ref := refs[tc.target]
+					var before string
+					if tc.target == "unavailable" {
+						ref = refs["open"]
+						if backend == "file" {
+							b, _ = proj(t, nil)
+						} else {
+							b = &Issues{}
+						}
+					} else {
+						var err error
+						before, err = b.Markdown(-1)
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
 					changed, err := b.SetField(ref, tc.field, tc.value)
 					if !errors.Is(err, tc.err) || changed != tc.changed {
 						t.Fatalf("changed=%v err=%v, want %v, %v", changed, err, tc.changed, tc.err)
+					}
+					if tc.target == "unavailable" {
+						return
 					}
 					if !changed {
 						after, err := b.Markdown(-1)
