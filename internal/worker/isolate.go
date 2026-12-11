@@ -122,7 +122,7 @@ func IsolatedShell(environ []string) func(ctx context.Context, dir, command stri
 			Timeout: proc.NoTimeout, Combined: true, Group: true, Kill: killTree,
 		})
 		if err != nil {
-			return err.Error(), 127
+			return StartFailure(err)
 		}
 		return res.Stdout, res.ExitCode
 	}

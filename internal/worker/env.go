@@ -48,21 +48,45 @@ func (e Env) isAncestor(dir, ancestor, descendant string) (bool, error) {
 	}, ancestor, descendant)
 }
 
-// runGit is the one git adapter of package worker: git on ctx, a failure to
-// start as exit 127, stdout trimmed of one trailing newline.
+// Exit codes a command runner reports when the command did not run to an exit.
+const (
+	// ExitNotStarted is the shell convention for a command that could not start.
+	ExitNotStarted = 127
+	// ExitTimedOut is the code `timeout(1)` uses; the context ran out or was cancelled.
+	ExitTimedOut = 124
+)
+
+// StartFailure folds the error of a command that did not run to an exit into
+// the (output, code) pair the runners return: a spent context is ExitTimedOut
+// and says so, any other failure to start is ExitNotStarted with its message.
+func StartFailure(err error) (string, int) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return "timed out: " + err.Error(), ExitTimedOut
+	}
+	return err.Error(), ExitNotStarted
+}
+
+// runGit is the one git adapter of package worker: git on ctx, stdout trimmed
+// of one trailing newline. A git that did not run returns StartFailure's
+// message as the output: "timed out: ..." with 124 for a spent context, else
+// 127 (git missing).
 func (e Env) runGit(ctx context.Context, dir string, args ...string) (string, int) {
-	out, code, _ := e.runGitErr(ctx, dir, args...)
+	out, code, err := e.runGitErr(ctx, dir, args...)
+	if err != nil {
+		return StartFailure(err)
+	}
 	return out, code
 }
 
 // runGitErr is runGit with the typed start failure kept: err is git.ErrNoGit
-// or the context's error when git did not run (code is then 127), nil when it
+// or the context's error when git did not run (code is then StartFailure's), nil when it
 // ran, whatever its exit status. Callers that must tell "no git" or a
 // cancelled run from a git exit status use this one.
 func (e Env) runGitErr(ctx context.Context, dir string, args ...string) (string, int, error) {
 	res, err := e.Git(ctx, dir, args...)
 	if err != nil {
-		return "", 127, err
+		_, code := StartFailure(err)
+		return "", code, err
 	}
 	return strings.TrimRight(res.Stdout, "\n"), res.ExitCode, nil
 }
@@ -263,7 +287,7 @@ func execShell(ctx context.Context, dir, command string) (string, int) {
 		Timeout: proc.NoTimeout, Combined: true, Group: true, Kill: killTree,
 	})
 	if err != nil {
-		return err.Error(), 127
+		return StartFailure(err)
 	}
 	return res.Stdout, res.ExitCode
 }
