@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/pushhook"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/tracker"
 	"strings"
@@ -153,6 +154,11 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 		}
 	}
 	if retry && (dirty != "" || len(unmerged) > 0) {
+		if !checkOnly {
+			if err := pushhook.Install(context.Background(), e.Git, worktree); err != nil {
+				return res, err
+			}
+		}
 		res.Retained, res.Branch = true, newBranch
 		return res, nil
 	}
@@ -191,6 +197,10 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 	res.Clean = true
 	if checkOnly {
 		return res, nil
+	}
+
+	if err := pushhook.Install(context.Background(), e.Git, worktree); err != nil {
+		return res, err
 	}
 
 	sw, diverged, err := e.taskBranchSwitch(root, newBranch, base)

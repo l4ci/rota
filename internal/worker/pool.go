@@ -6,6 +6,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/pushhook"
 	"github.com/l4ci/rota/internal/repos"
 	"os"
 	"path/filepath"
@@ -164,6 +165,9 @@ func (e Env) PoolInit(ctx context.Context, root string, o InitOpts, acc *Account
 			handle = ""
 		}
 		if err := registerSlot(root, name, branch, abs, base, session, handle); err != nil {
+			return res, err
+		}
+		if err := pushhook.Install(ctx, e.Git, abs); err != nil {
 			return res, err
 		}
 		// Fail fast: a red setup stops the pool here, the slot stays registered
