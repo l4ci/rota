@@ -132,3 +132,21 @@ func TestIssueModeFileOnlyVerbs(t *testing.T) {
 		}
 	}
 }
+
+func TestPutRefusesBlankBody(t *testing.T) {
+	dir := gitRepo(t)
+	rotaIn(t, dir, "design", "add", "B07", "--title", "T")
+	rotaIn(t, dir, "plan", "add", "M01-B07", "--title", "Two")
+	for _, tc := range []struct{ kind, key string }{{"design", "B07"}, {"plan", "M01-B07"}} {
+		rotaStdin(t, dir, "## Goal\nkeep\n", tc.kind, "put", tc.key, "--body-file", "-")
+		_, before, _ := rotaIn(t, dir, tc.kind, "show", tc.key)
+		for _, blank := range []string{"", " \n\t\n"} {
+			if code, _, _ := rotaStdin(t, dir, blank, tc.kind, "put", tc.key, "--body-file", "-"); code != 2 {
+				t.Errorf("%s put blank %q: exit %d, want 2", tc.kind, blank, code)
+			}
+		}
+		if _, after, _ := rotaIn(t, dir, tc.kind, "show", tc.key); after != before {
+			t.Errorf("%s changed by blank put: %q -> %q", tc.kind, before, after)
+		}
+	}
+}
