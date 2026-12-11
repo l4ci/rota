@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+// rota:tree-scan
 func TestBlockReportsUnreadableSourceWithoutWriting(t *testing.T) {
 	for _, fault := range []string{"directory", "permission", "symlink"} {
 		for _, tc := range []struct {
@@ -59,6 +60,7 @@ func TestBlockReportsUnreadableSourceWithoutWriting(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestMapAndQAReportUnreadableSources(t *testing.T) {
 	for _, args := range [][]string{
 		{"map", "index"}, {"qa", "index"}, {"map", "stats"}, {"map", "stats", "--cap"}, {"backlog", "stale", "--kind", "map"},
@@ -120,6 +122,7 @@ func TestExternalTopicsReportUnreadableFiles(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestMissingKnowledgeAndMapSourcesStayEmpty(t *testing.T) {
 	for _, tc := range []struct {
 		args []string

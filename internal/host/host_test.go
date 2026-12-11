@@ -479,7 +479,7 @@ func TestTmuxCaptureAndStatus(t *testing.T) {
 		return Result{Stdout: "CALLER PANE"}
 	}}
 	h := New("tmux", deps(f, nil, &clock{}))
-	if got, err := h.ReadPane(bg, "w1", "rota:w1", 40); got != "CALLER PANE" || err != nil || !strings.Contains(f.log(), "capture-pane -pJ -t =rota:=w1") {
+	if got, err := h.ReadPane(bg, "w1", "rota:w1", 40); got.Text != "CALLER PANE" || err != nil || !strings.Contains(f.log(), "capture-pane -pJ -t =rota:=w1") {
 		t.Errorf("capture call wrong: %s", f.log())
 	}
 	if h.Status(bg, "w1", "rota:w1") != (AgentStatus{}) {
@@ -1103,8 +1103,8 @@ func TestHerdrCapture(t *testing.T) {
 		return Result{}
 	}}
 	h := New("herdr", deps(f, herdrEnv, &clock{}))
-	if got, err := h.ReadPane(bg, "w1", "w9:t7", 60); got != "line1\nline2\n" || err != nil {
-		t.Errorf("ReadPane = %q, %v", got, err)
+	if got, err := h.ReadPane(bg, "w1", "w9:t7", 60); got.Text != "line1\nline2\n" || err != nil {
+		t.Errorf("ReadPane = %q, %v", got.Text, err)
 	}
 	if !strings.Contains(f.log(), "herdr agent read rota-w1-w9-t7 --source recent-unwrapped --lines 60 --format text") {
 		t.Errorf("read call wrong: %s", f.log())

@@ -32,6 +32,7 @@ func TestShellPrefixFileMatchesList(t *testing.T) {
 }
 
 // isolate_env reads the exact names from this file; it must match the Go list.
+// rota:tree-scan
 func TestShellNamesFileMatchesList(t *testing.T) {
 	const namesFile = "../../test/lib/isolation-env-names"
 	want := strings.Join(IsolationVars, "\n") + "\n"

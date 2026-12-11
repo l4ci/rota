@@ -81,6 +81,7 @@ func BenchmarkSentinelScan(b *testing.B) {
 	}
 }
 
+// rota:tree-scan
 func TestSentinelScanDoesNotJoinCaptureInsideLoop(t *testing.T) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "pane.go", nil, 0)

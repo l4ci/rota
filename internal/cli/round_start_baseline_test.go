@@ -12,6 +12,7 @@ import (
 
 // A refused round start leaves the repo-config baseline alone, so the drift
 // stays reported; only a start that succeeds records a new one (#4699).
+// rota:tree-scan
 func TestRoundStartRecordsRepoConfigBaselineOnlyOnSuccess(t *testing.T) {
 	dir := orchProject(t, false)
 	write(t, filepath.Join(dir, ".rota", "BACKLOG.md"), "# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n")

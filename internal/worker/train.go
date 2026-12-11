@@ -82,7 +82,7 @@ type TrainOpts struct {
 	FinalSlice []string
 	// Approve is the merge-approval check for the whole train: files lists the
 	// union of the paths the members change.
-	Approve func(files func() ([]string, error)) (*exitcode.Refusal, error)
+	Approve func(thread func() (landing.ApprovalThread, error), files func() ([]string, error)) (*exitcode.Refusal, error)
 	// VerdictRepo is GateOpts.VerdictRepo, used for every member's check.
 	VerdictRepo string
 	// CheckReviews is GateOpts.CheckReviews, run for every member's check.
@@ -459,8 +459,12 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 		return p.trainPlan, p.res, true, err
 	}
 	var merged []landing.TrainMember
+	var first *landing.GateResult
 	for _, tg := range targets {
 		gr, err := e.Gate(ctx, root, t.memberCheckOpts(tg, in))
+		if tg == o.Targets[0] {
+			first = &gr
+		}
 		if err != nil {
 			if gr.Verdict == landing.GateVerdictBlocked {
 				res.Verdict, res.Culprit = gr.Verdict, tg
@@ -588,7 +592,11 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 			return changed, nil
 		}
 	}
-	pre.Approve = o.Approve
+	if o.Approve != nil {
+		pre.Approve = func(files func() ([]string, error)) (*exitcode.Refusal, error) {
+			return o.Approve(func() (landing.ApprovalThread, error) { return trainApprovalThread(reg, o.Targets[0], first) }, files)
+		}
+	}
 	r, approval, ref, perr := pre.run()
 	switch {
 	case approval:
@@ -1734,4 +1742,19 @@ func (t *trainRun) verifyLanded(p trainPlan, res *landing.TrainResult) (bool, er
 	res.Err = "landed train base does not pass verification: " + strings.Join(checks, ", ")
 	res.Hint = "fix forward; rota round freeze names the blocked base and its repair"
 	return true, nil
+}
+
+// trainApprovalThread is the approval thread of a train: the first argument's,
+// whatever the merge order. The member's check result carries the PR its gate
+// adopted by head, which a check-only gate never writes to the registry, so it
+// overrides the registry's record before TargetApprovalThread decides.
+func trainApprovalThread(reg Registry, target string, checked *landing.GateResult) (landing.ApprovalThread, error) {
+	gt, err := reg.GateTargetAny(target)
+	if err != nil {
+		return landing.ApprovalThread{}, err
+	}
+	if checked != nil && checked.PR != "" {
+		gt.PR = checked.PR
+	}
+	return TargetApprovalThread(gt)
 }

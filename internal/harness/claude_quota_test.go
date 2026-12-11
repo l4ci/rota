@@ -63,6 +63,7 @@ func TestUsageFreshCacheIsReadWithoutRequest(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestUsageStaleCacheFetchesAndWritesCacheAtomically(t *testing.T) {
 	f, cfg, calls := usageRig(t, func(*http.Request) (*http.Response, error) { return resp(200, okBody, nil), nil })
 	path := f.usageCachePath(cfg)

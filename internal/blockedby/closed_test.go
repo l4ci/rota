@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 func declared(t *testing.T) map[string]bool {
@@ -28,6 +30,7 @@ func declared(t *testing.T) map[string]bool {
 // TestBlockedByIsClosed holds the contract docs against the declared set: a
 // blockedBy value a doc quotes that nothing declares is a typo or a new
 // spelling that bypassed this package.
+// rota:tree-scan
 func TestBlockedByIsClosed(t *testing.T) {
 	set := declared(t)
 	files, err := filepath.Glob("../../docs/contributing/contract/*.md")
@@ -68,6 +71,7 @@ func TestBlockedByIsClosed(t *testing.T) {
 // TestAllListsEveryConst holds All() against blockedby.go itself: a string
 // const declared there but left out of All() would go unseen by the doc scan
 // until some doc happened to quote it.
+// rota:tree-scan
 func TestAllListsEveryConst(t *testing.T) {
 	f, err := parser.ParseFile(token.NewFileSet(), "blockedby.go", nil, 0)
 	if err != nil {
@@ -127,12 +131,10 @@ func isBlockedByOperand(e ast.Expr) bool {
 func bareBlockedByLiterals(root string) ([]string, error) {
 	var found []string
 	fset := token.NewFileSet()
-	err := filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
-			return err
+	err := sourceguard.Walk(root, func(p, rel string) error {
+		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
 		}
-		rel, _ := filepath.Rel(root, p)
-		rel = filepath.ToSlash(rel)
 		// The labels registry owns tracker label strings, including "blocked", not blockedBy reasons.
 		if strings.HasPrefix(rel, "blockedby/") || strings.HasPrefix(rel, "labels/") {
 			return nil

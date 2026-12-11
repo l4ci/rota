@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/sourceguard"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -314,9 +314,9 @@ func TestClearCallersNameRegistryGates(t *testing.T) {
 	root := filepath.Join("..", "..", "internal")
 	fset := token.NewFileSet()
 	calls := 0
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
-			return err
+	err := sourceguard.Walk(root, func(p, rel string) error {
+		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
 		}
 		f, perr := parser.ParseFile(fset, p, nil, 0)
 		if perr != nil {

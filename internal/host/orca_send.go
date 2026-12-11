@@ -88,7 +88,8 @@ func (o *orca) send(ctx context.Context, handle, text string) error {
 		return o.verifyBranch(ctx, h)
 	}
 	return confirmPickup(&o.d, Orca, func(time.Duration) (bool, error) {
-		after, e := o.ReadPane(ctx, "", handle, 0)
+		capture, e := o.ReadPane(ctx, "", handle, 0)
+		after := capture.Text
 		if e != nil {
 			return false, e
 		}

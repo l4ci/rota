@@ -23,6 +23,7 @@ func cliSources(t *testing.T) []string {
 
 // Every cli git read goes through Deps; only deps.go names the real runner or
 // builds a bare Repo.
+// rota:tree-scan
 func TestCliGitReadsStayOnDeps(t *testing.T) {
 	files := cliSources(t)
 	for _, f := range files {
@@ -48,6 +49,7 @@ func TestCliGitReadsStayOnDeps(t *testing.T) {
 
 // The working directory and home come from Deps.Getwd and Deps.UserHomeDir;
 // only deps.go names the process reads.
+// rota:tree-scan
 func TestCliCwdAndHomeReadsStayOnDeps(t *testing.T) {
 	files := cliSources(t)
 	for _, f := range files {

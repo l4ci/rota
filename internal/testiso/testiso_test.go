@@ -133,6 +133,7 @@ func TestGitCeilingStopsAtTMPDIR(t *testing.T) {
 
 // Compare the real shell entry point with the tripwire's Go scrub on a fixed
 // environment. The explicit survivors also catch both paths dropping too much.
+// rota:tree-scan
 func TestHostEnvScrubMatchesShell(t *testing.T) {
 	env := []string{
 		"HERDR_PANE_ID=one", "HERDR_FUTURE=two", "HC_SESSION=three",

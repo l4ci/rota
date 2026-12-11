@@ -58,6 +58,7 @@ func gateVerdictConsts(t *testing.T) map[string]string {
 	return found
 }
 
+// rota:tree-scan
 func TestVerdictsAreClassified(t *testing.T) {
 	consts := gateVerdictConsts(t)
 	if len(consts) < 20 {
@@ -79,6 +80,7 @@ func TestVerdictsAreClassified(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestVerdictTickTraits(t *testing.T) {
 	holdHead := map[string]bool{
 		GateStale: true, GateVerifyFailed: true, GateVacuousTests: true, GateInteraction: true,

@@ -1,18 +1,18 @@
 package labels
 
 import (
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 // Explicit tracker label arguments in skills must be registered. Dynamic
@@ -38,83 +38,74 @@ func labelLiterals(root string) ([]string, error) {
 	distinctive = append(distinctive, "type:")
 
 	var hits []string
-	for _, tree := range []string{"internal", "cmd", "skills"} {
-		err := filepath.WalkDir(filepath.Join(root, tree), func(path string, d fs.DirEntry, err error) error {
-			if errors.Is(err, fs.ErrNotExist) && path == filepath.Join(root, tree) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			rel, _ := filepath.Rel(root, path)
-			if d.IsDir() && (rel == "internal/labels" || d.Name() == "testdata") {
-				return filepath.SkipDir
-			}
-			if !d.IsDir() && strings.HasPrefix(rel, "skills/") && strings.HasSuffix(path, ".md") {
-				b, err := os.ReadFile(path)
-				if err != nil {
-					return err
-				}
-				for i, line := range strings.Split(string(b), "\n") {
-					for _, m := range skillLabelArg.FindAllStringSubmatch(line, -1) {
-						if !strings.HasPrefix(m[0], "--label ") && !strings.Contains(line, "rota issues label ") {
-							continue
-						}
-						name := strings.Trim(m[1], "\"'")
-						if name == "" || strings.ContainsAny(name, "${") || strings.HasPrefix(name, "<") {
-							continue
-						}
-						if _, ok := Find(Resolve(nil), name, nil); !ok && name != LegacySupport {
-							hits = append(hits, fmt.Sprintf("%s:%d: unregistered skill label %s", path, i+1, name))
-						}
-					}
-				}
-				return nil
-			}
-			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			fset := token.NewFileSet()
-			f, err := parser.ParseFile(fset, path, nil, 0)
-			if err != nil {
-				return err
-			}
-			ast.Inspect(f, func(n ast.Node) bool {
-				// Discover unregistered families at label parsers, independent of the
-				// registry inventory. A slash family must not disappear from the guard
-				// merely because its registry definition was forgotten.
-				if lit := labelParserLiteral(n); lit != nil {
-					prefix, _ := strconv.Unquote(lit.Value)
-					hits = append(hits, fset.Position(lit.Pos()).String()+": label parser prefix "+prefix)
-				}
-
-				lit, ok := n.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					return true
-				}
-				s, _ := strconv.Unquote(lit.Value)
-				if rel == "internal/round/stale.go" && s == "in-progress" {
-					hits = append(hits, fset.Position(lit.Pos()).String()+": "+s)
-				}
-				// These literals name a CLI verb and a legacy config object, not labels.
-				if s == "refactor" && (rel == "internal/cli/backlog.go" || rel == "internal/config/fill.go") {
-					return true
-				}
-				for _, v := range distinctive {
-					if s == v || (strings.HasSuffix(v, ":") || strings.HasSuffix(v, "/")) && strings.HasPrefix(s, v) && !strings.ContainsAny(s, " \t\r\n") {
-						hits = append(hits, fset.Position(lit.Pos()).String()+": "+s)
-						break
-					}
-				}
-				return true
-			})
+	err := sourceguard.Walk(root, func(path, rel string) error {
+		if !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/") && !strings.HasPrefix(rel, "skills/") {
 			return nil
-		})
-		if err != nil {
-			return nil, err
 		}
-	}
-	return hits, nil
+		if strings.HasPrefix(rel, "internal/labels/") {
+			return nil
+		}
+		if strings.HasPrefix(rel, "skills/") && strings.HasSuffix(path, ".md") {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for i, line := range strings.Split(string(b), "\n") {
+				for _, m := range skillLabelArg.FindAllStringSubmatch(line, -1) {
+					if !strings.HasPrefix(m[0], "--label ") && !strings.Contains(line, "rota issues label ") {
+						continue
+					}
+					name := strings.Trim(m[1], "\"'")
+					if name == "" || strings.ContainsAny(name, "${") || strings.HasPrefix(name, "<") {
+						continue
+					}
+					if _, ok := Find(Resolve(nil), name, nil); !ok && name != LegacySupport {
+						hits = append(hits, fmt.Sprintf("%s:%d: unregistered skill label %s", path, i+1, name))
+					}
+				}
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			// Discover unregistered families at label parsers, independent of the
+			// registry inventory. A slash family must not disappear from the guard
+			// merely because its registry definition was forgotten.
+			if lit := labelParserLiteral(n); lit != nil {
+				prefix, _ := strconv.Unquote(lit.Value)
+				hits = append(hits, fset.Position(lit.Pos()).String()+": label parser prefix "+prefix)
+			}
+
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			s, _ := strconv.Unquote(lit.Value)
+			if rel == "internal/round/stale.go" && s == "in-progress" {
+				hits = append(hits, fset.Position(lit.Pos()).String()+": "+s)
+			}
+			// These literals name a CLI verb and a legacy config object, not labels.
+			if s == "refactor" && (rel == "internal/cli/backlog.go" || rel == "internal/config/fill.go") {
+				return true
+			}
+			for _, v := range distinctive {
+				if s == v || (strings.HasSuffix(v, ":") || strings.HasSuffix(v, "/")) && strings.HasPrefix(s, v) && !strings.ContainsAny(s, " \t\r\n") {
+					hits = append(hits, fset.Position(lit.Pos()).String()+": "+s)
+					break
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	return hits, err
 }
 
 // labelParserLiteral identifies hard-coded prefix parsing without needing an

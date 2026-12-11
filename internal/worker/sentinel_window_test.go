@@ -19,39 +19,6 @@ func TestClassifyIssuesDoneAfterClosedRelay(t *testing.T) {
 	}
 }
 
-// AC-2: a DONE line the terminal soft-wrapped across two lines is joined.
-func TestClassifyDoneSoftWrapped(t *testing.T) {
-	const done = "ROTA-DONE s1 https://github.com/o/r/pull/4093"
-	const width = 40
-	text := strings.Repeat("─", width) + "\n" + done[:width] + "\n" + done[width:] + "\n❯\n"
-	st, ev := ClassifyFor("claude", text, false, 60, host.AgentStatus{})
-	if st != StateDone || ev != "https://github.com/o/r/pull/4093" {
-		t.Fatalf("got %s %q", st, ev)
-	}
-}
-
-// Review of #4140: a continuation is glued on only when the DONE line itself
-// fills the pane width. Each case would join under an always-true width test.
-func TestClassifyDoneNeverJoinsUnrelatedNextLine(t *testing.T) {
-	const url = "ROTA-DONE s1 https://github.com/o/r/pull/1"
-	border := strings.Repeat("─", 60)
-	for name, tc := range map[string]struct{ text, want string }{
-		"prompt after done":        {"● " + url + "\n❯\n", "https://github.com/o/r/pull/1"},
-		"border after done":        {url + "\n" + strings.Repeat("─", len(url)) + "\n", "https://github.com/o/r/pull/1"},
-		"prose after short done":   {border + "\nROTA-DONE s1 pr#1\nDone.\n", "pr#1"},
-		"token after lone done":    {url + "\nDone.\n", "https://github.com/o/r/pull/1"},
-		"reply marker after done":  {strings.Repeat("─", len(url)) + "\n" + url + "\n●\n", "https://github.com/o/r/pull/1"},
-		"sentinel after done line": {strings.Repeat("─", len(url)) + "\n" + url + "\nROTA-DONE\n", "https://github.com/o/r/pull/1"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			st, ev := ClassifyFor("claude", tc.text, false, 60, host.AgentStatus{})
-			if st != StateDone || ev != tc.want {
-				t.Fatalf("got %s %q, want %q", st, ev, tc.want)
-			}
-		})
-	}
-}
-
 // AC-4: a ROTA-DONE that was not accepted says why.
 func TestNoSentinelEvidenceNamesTheReason(t *testing.T) {
 	filler := strings.Repeat("● work\n", 70)
@@ -74,20 +41,21 @@ type wideHost struct {
 	*fakeHost
 	recent, wide string
 	asked        []int
+	screenOnly   bool
 	wideFails    int // wide reads that fail before one succeeds
 }
 
 func (h *wideHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(h) }
-func (h *wideHost) ReadPane(_ context.Context, _, _ string, lines int) (string, error) {
+func (h *wideHost) ReadPane(_ context.Context, _, _ string, lines int) (host.PaneRead, error) {
 	h.asked = append(h.asked, lines)
 	if lines > 60 {
 		if h.wideFails > 0 {
 			h.wideFails--
-			return "", context.DeadlineExceeded
+			return host.PaneRead{Text: "", History: true, Unwrapped: true}, context.DeadlineExceeded
 		}
-		return h.wide, nil
+		return host.PaneRead{Text: h.wide, History: true, Unwrapped: true}, nil
 	}
-	return h.recent, nil
+	return host.PaneRead{Text: h.recent, Rows: len(strings.Split(strings.TrimSuffix(h.recent, "\n"), "\n")), History: !h.screenOnly, Unwrapped: !h.screenOnly}, nil
 }
 
 // AC-2: a DONE followed by more filler than the default window is found by
@@ -116,7 +84,7 @@ func TestPollWidensWindowForDoneBeyondIt(t *testing.T) {
 func widenOnce(h *wideHost, memo *widenMemo, text string, passes int) (st string) {
 	t := pollTarget{name: "w1", handle: "w9:t1", kind: "claude"}
 	for i := 0; i < passes; i++ {
-		st, _ = widenForSentinel(memo, bg, h, t, StateIdle, noSentinelBase, text, 60, host.AgentStatus{})
+		st, _ = widenForSentinel(memo, bg, h, t, StateIdle, noSentinelBase, host.PaneRead{Text: text, Rows: 60, History: true}, 60, host.AgentStatus{})
 	}
 	return st
 }
@@ -149,5 +117,15 @@ func TestWidenRetriesFailedRead(t *testing.T) {
 	h := &wideHost{fakeHost: &fakeHost{}, wide: "ROTA-DONE w1 issues:#7\n" + strings.Repeat("● retry\n", 80), wideFails: 1}
 	if st := widenOnce(h, &widenMemo{}, strings.Repeat("● retry\n", 60), 2); st != StateDone {
 		t.Fatalf("state %s after the failed read, want DONE on the retry", st)
+	}
+}
+
+// A full screen is not proof of available history; the host reports that limit.
+func TestPollDoesNotWidenAScreenOnlyRead(t *testing.T) {
+	dir, f := pollRegistry(t, host.Orca)
+	h := &wideHost{fakeHost: f, recent: strings.Repeat("later output\n", 60), wide: "ROTA-DONE w1 issues:#7\n", screenOnly: true}
+	res, err := envWith(h).Poll(bg, dir, PollOpts{Slot: "w1", Lines: 60})
+	if err != nil || len(res.Slots) != 1 || res.Slots[0].State != StateIdle || countWide(h) != 0 {
+		t.Fatalf("screen-only poll=%+v, %v; reads=%v", res, err, h.asked)
 	}
 }

@@ -38,6 +38,7 @@ func TestWorkerTrainIntegrationFlag(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestWorkerTrainIntegrationFilesItem(t *testing.T) {
 	dir := workerProject(t, `{"test":{"full":["true"]}}`)
 	if err := os.WriteFile(filepath.Join(dir, ".rota", "BACKLOG.md"), []byte("# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n"), 0o644); err != nil {
@@ -88,6 +89,7 @@ func TestWorkerTrainIntegrationFilesItem(t *testing.T) {
 
 // An open item that only shares the title was not filed by rota for this
 // branch: it is never adopted as the interaction item.
+// rota:tree-scan
 func TestWorkerTrainIntegrationIgnoresTitleTwin(t *testing.T) {
 	dir := workerProject(t, `{"test":{"full":["true"]}}`)
 	if err := os.WriteFile(filepath.Join(dir, ".rota", "BACKLOG.md"), []byte("# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n"), 0o644); err != nil {

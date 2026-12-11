@@ -17,6 +17,7 @@ func TestKeyConstantsAreSchemaKeys(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestCallersUseKeyConstants(t *testing.T) {
 	files := []string{
 		"../cli/init.go",

@@ -35,7 +35,9 @@ func TestGateAndTrainRefuseTheSameInput(t *testing.T) {
 			errApprove := errors.New("approval declined")
 			if c.approve {
 				gopts.Approval = &MergeApproval{Policy: gatepolicy.MergePolicy{Mode: gatepolicy.MergeAll}, Clear: func(string, gatepolicy.Confirm, []string) (*exitcode.Refusal, error) { return nil, errApprove }}
-				topts.Approve = func(func() ([]string, error)) (*exitcode.Refusal, error) { return nil, errApprove }
+				topts.Approve = func(func() (landing.ApprovalThread, error), func() ([]string, error)) (*exitcode.Refusal, error) {
+					return nil, errApprove
+				}
 			}
 			g, gerr := w.env(false).Gate(bg, w.dir, gopts)
 			tr, terr := w.train(topts)

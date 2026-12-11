@@ -82,16 +82,21 @@ or an empty change. The runner discovers the tests to run from the test sources,
 executes the scans afresh. This step runs before the selected package checks.
 `FAST_DRY_RUN=1` includes `plan: tree-scans` without executing the guards.
 
-A source-scanning test joins the tier by being discovered: adding one needs no registry edit.
-The discovery follows test helpers across files and finds tests that enumerate directories or
-parse source files from disk. It also recognizes external `grep`, `git grep` and `git ls-files`
-commands, and combines disk reads with repository-root paths reached through helpers.
-A test that runs or reads a path under `scripts/` counts as a scan too.
-Production helpers contribute direct disk reads; the check does not follow their application
-call graphs. The registry holds only `fixtures`: a discovered test that only inspects isolated
-fixtures carries an explicit reason there and stays out of the tier. A fixture entry for a
-test that no longer exists, or without a reason, fails validation. Tests of tooling behavior
-against mutated fixture trees run with their package rather than on every fast run.
+A source guard uses `internal/sourceguard.Walk(root, predicate)`. The shared walker visits
+regular files once per invocation and supplies their on-disk and slash-separated relative
+paths. It skips `.git`, `.worktrees`, `vendor`, `node_modules`, `testdata`, `dist`, the project
+temp root, symlinks and nested checkouts (including `.claude/worktrees/` clones or linked
+worktrees). Guards own their file selection, owner exclusions and violation predicate.
+Walks are not cached, so a fixture changed between calls is scanned again.
+
+A test using the walker joins the tier automatically: discovery follows its local helpers
+across files in the same Go package. Tests that inspect fixed source files, docs or scripts
+declare their scan with a `// rota:tree-scan` line in the test or helper's doc comment.
+Discovery reads these declarations; disk reads and command names do not imply a scan.
+The registry holds only `fixtures`: a declared scan that only inspects isolated fixtures
+carries an explicit reason there and stays out of the tier. A fixture entry for a test that
+no longer exists, has no declaration, or lacks a reason fails validation. Tests of tooling
+behavior against mutated fixture trees run with their package rather than on every fast run.
 Run `go run ./test/treescan --check` to validate the registry without executing its tests.
 
 The source guards also check config environment isolation. Each `_test.go` file
@@ -105,7 +110,8 @@ shell. The exact names both sides drop are `hostenv.IsolationVars`, generated in
 `test/runner.sh` pins its own config dir. After changing either list, regenerate its file
 from the repo root with `go run ./internal/hostenv/gen > test/lib/host-env-prefixes` or
 `go run ./internal/hostenv/gen names > test/lib/isolation-env-names`.
-The fast-tier wiring test runs for scanner changes and in smoke section 175 at the merge gate.
+The fast-tier wiring test runs for scanner or shared walker changes and with the Python
+harness checks at the merge gate.
 
 Round 50 measured `go run ./test/treescan` on base `9c89bab1` and the scan changes
 at `a711d110` on the shared round machine:

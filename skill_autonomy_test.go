@@ -12,6 +12,7 @@ import (
 // reference, and none still reads auto as one hop or names round.autopilot
 // (#1101). The orchestrator files are named: they must read the level even
 // though they never named it before.
+// rota:tree-scan
 func TestSkillsCiteAutonomyReference(t *testing.T) {
 	const ref = "references/autonomy.md"
 	must := map[string]bool{
@@ -52,6 +53,7 @@ func TestSkillsCiteAutonomyReference(t *testing.T) {
 
 // The reference has a row per level and lists every human-reserved stop as
 // holding at every level.
+// rota:tree-scan
 func TestAutonomyReferenceLevelsAndStops(t *testing.T) {
 	b, err := os.ReadFile("skills/references/autonomy.md")
 	if err != nil {

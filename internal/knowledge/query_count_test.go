@@ -7,6 +7,7 @@ import (
 
 // The local store counts a topic's bullets with the same fixture the external
 // store's test reads, so the two cannot disagree on nested or wrapped lines.
+// rota:tree-scan
 func TestTopicStatsCountsSharedFixture(t *testing.T) {
 	b, err := os.ReadFile("../bulletfmt/testdata/count.md")
 	if err != nil {

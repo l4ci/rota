@@ -30,6 +30,7 @@ func TestCutMarker(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestCountSharedFixture(t *testing.T) {
 	b, err := os.ReadFile("testdata/count.md")
 	if err != nil {

@@ -175,6 +175,7 @@ func TestProjectSeedsRotaAndCommit(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestProjectEmptyConfigLeavesRotaDirEmpty(t *testing.T) {
 	dir := Project(t, "")
 	ents, err := os.ReadDir(filepath.Join(dir, ".rota"))

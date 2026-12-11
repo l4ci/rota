@@ -177,6 +177,7 @@ func TestProofRecordFailWritesLog(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestProofRecordPassWritesNoLog(t *testing.T) {
 	dir := backlogProject(t)
 	code, out, _ := rotaIn(t, dir, "proof", "record", "B07", "--json", "--", "echo hi")

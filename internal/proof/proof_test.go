@@ -213,6 +213,7 @@ func TestLegacyRowsAreReadAndSeedTheSidecar(t *testing.T) {
 }
 
 // A value holding the field separator is refused, so every stored row reads back whole.
+// rota:tree-scan
 func TestAddRefusesTheSeparatorAndRowsRoundTrip(t *testing.T) {
 	st := flat(t)
 	for _, o := range []AddOpts{{"a · b", "PASS", "e", "abc1234"}, {"c", "PASS", "e", "a · b"}} {
@@ -263,6 +264,7 @@ func TestMarkAndParseRowsAgreeOnAShortRow(t *testing.T) {
 
 // A PASS re-run after a FAIL with identical evidence must restore the proof;
 // a row equal to the latest row still writes nothing.
+// rota:tree-scan
 func TestAddRestoresPassAfterFail(t *testing.T) {
 	st := flat(t)
 	sha := "abcdef1234567"

@@ -504,28 +504,34 @@ func coreMissing(e error) bool {
 }
 
 // ReadPane maps Core's not_found to ErrPaneGone, as every backend does.
-func (h *coreHost) ReadPane(ctx context.Context, slot, s string, lines int) (string, error) {
+func (h *coreHost) ReadPane(ctx context.Context, slot, s string, lines int) (PaneRead, error) {
 	if s == "" {
-		return "", nil
+		return PaneRead{}, nil
 	}
 	text, e := h.readPane(ctx, s, lines)
 	if coreMissing(e) {
 		e = fmt.Errorf("%w: %w", ErrPaneGone, e)
 	}
-	return text, e
+	if e != nil {
+		return PaneRead{}, e
+	}
+	return text, nil
 }
-func (h *coreHost) readPane(ctx context.Context, s string, lines int) (string, error) {
+func (h *coreHost) readPane(ctx context.Context, s string, lines int) (PaneRead, error) {
 	v, c, t, e := h.terminal(ctx, s)
 	if e != nil {
-		return "", e
+		return PaneRead{}, e
 	}
 	defer c.Close()
 	if e = h.checkProgram(v, t); e != nil {
-		return "", e
+		return PaneRead{}, e
 	}
 	var r struct{ Text string }
 	e = c.call("terminal.read", map[string]any{"terminal": v.Address, "lines": max(0, lines)}, &r)
-	return r.Text, e
+	if e != nil {
+		return PaneRead{}, e
+	}
+	return paneRead(coreUnwrap(r.Text, t.Cols), lines, false, true), nil
 }
 func (h *coreHost) Status(ctx context.Context, slot, s string) AgentStatus {
 	if s == "" {

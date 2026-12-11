@@ -919,6 +919,7 @@ func TestShipUndoItemFromArchive(t *testing.T) {
 // The direct path completes items with the merge commit's own hash. With an
 // ignored backlog the reset leaves that line in place, so only the restore can
 // reopen the item.
+// rota:tree-scan
 func TestShipUndoItemFinishedWithMergeHash(t *testing.T) {
 	shipDeterministic(t)
 	dir := t.TempDir()

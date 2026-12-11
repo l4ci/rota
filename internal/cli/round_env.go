@@ -74,7 +74,10 @@ func buildRoundEnv(ctx context.Context, root string, d *Deps, withForge bool, w 
 			e.HostErr = err.Error()
 		} else if s := h.Capabilities().Snapshotter; s != nil {
 			e.Snapshot, e.HostName = s.Snapshot, h.Kind()
-			e.ReadPane = h.ReadPane
+			e.ReadPane = func(ctx context.Context, slot, handle string, lines int) (string, error) {
+				r, err := h.ReadPane(ctx, slot, handle, lines)
+				return r.Text, err
+			}
 			if tf := h.Capabilities().TabFollower; tf != nil {
 				e.FollowTab = tf.FollowTab
 			}

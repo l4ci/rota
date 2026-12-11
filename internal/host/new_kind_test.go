@@ -34,8 +34,8 @@ func TestNewRefusesSoloAndUnknownKinds(t *testing.T) {
 			if err := h.Kill(context.Background(), "ben", "h"); !errors.Is(err, ErrUnknownKind) {
 				t.Fatalf("Kill error = %v, want ErrUnknownKind", err)
 			}
-			if got, err := h.ReadPane(context.Background(), "ben", "h", 5); got != "" || !errors.Is(err, ErrUnknownKind) {
-				t.Fatalf("ReadPane = %q, %v, want empty and ErrUnknownKind", got, err)
+			if got, err := h.ReadPane(context.Background(), "ben", "h", 5); got.Text != "" || !errors.Is(err, ErrUnknownKind) {
+				t.Fatalf("ReadPane = %q, %v, want empty and ErrUnknownKind", got.Text, err)
 			}
 			if got := h.Status(context.Background(), "ben", "h"); got != (AgentStatus{}) {
 				t.Fatalf("Status = %q, want empty", got)

@@ -88,6 +88,7 @@ func TestSessionDetailUnavailableForAHarnessWithoutUsage(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestSessionDetailCopiesOnlyWhenAsked(t *testing.T) {
 	cd, dir := t.TempDir(), t.TempDir()
 	out := filepath.Join(t.TempDir(), "transcripts")

@@ -23,6 +23,7 @@ import (
 // states and release markers, different things that happen to share the
 // spelling. A future FirstNonEmpty(e.Label, "in-progress") would pass.
 // Concatenated literals ("not" + "-planned") are not caught either.
+// rota:tree-scan
 func TestNoLabelOrRetryDefaultRestatedOutsideConfig(t *testing.T) {
 	banned := restatedLabelDefaults()
 	for _, pkg := range []string{"round", "tracker"} {

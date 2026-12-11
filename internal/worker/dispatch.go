@@ -995,7 +995,7 @@ func recordWorkspaces(root string, st layout.State) error {
 // as an empty one.
 func readText(ctx context.Context, h host.Host, slot, handle string, lines int) string {
 	text, _ := h.ReadPane(ctx, slot, handle, lines)
-	return text
+	return text.Text
 }
 
 // relayPRRefusal explains a `--relay --pr` target that is neither on the review

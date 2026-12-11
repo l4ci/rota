@@ -222,6 +222,7 @@ func TestInitRefusesACorruptCounters(t *testing.T) {
 
 // A blank counters.json reads as empty everywhere else (counter, backlog), so
 // init accepts it and leaves it alone.
+// rota:tree-scan
 func TestInitAcceptsABlankCounters(t *testing.T) {
 	for _, body := range []string{"", "  \n"} {
 		dir := t.TempDir()
@@ -337,6 +338,7 @@ func TestIgnoreLinesCoverCodexAgents(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestRuntimeFileListsMatchManagedIgnores(t *testing.T) {
 	for _, path := range []string{"AGENTS.md", "internal/knowledge/skills_block.md", "docs/reference/rota-folder.md", "docs/contributing/contract/init.md"} {
 		b, err := os.ReadFile(filepath.Join("..", "..", path))

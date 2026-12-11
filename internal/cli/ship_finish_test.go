@@ -198,6 +198,7 @@ func TestShipFinishUsesExplicitMergeWithRetainedBranch(t *testing.T) {
 
 // The debug-cycle signal reads the per-item debug verdicts, which outlive the
 // session `/rota-debug` clears before ship.
+// rota:tree-scan
 func TestShipFinishCountsDebugVerdicts(t *testing.T) {
 	work := finishFixture(t, 1, false)
 	finishProve(t, work, "F71")
@@ -228,6 +229,7 @@ func TestShipFinishCountsDebugVerdicts(t *testing.T) {
 }
 
 // On a tracker the branch refs are "#9" while the store key is "9".
+// rota:tree-scan
 func TestShipFinishCountsDebugVerdictsForIssueRefs(t *testing.T) {
 	work := finishFixture(t, 1, false)
 	gittest.Run(t, work, "checkout", "-q", "rota/fin")

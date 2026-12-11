@@ -1,11 +1,13 @@
 package extknowledge
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
 
-	"github.com/l4ci/rota/internal/bulletfmt"
+	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/stamp"
 )
@@ -119,24 +121,21 @@ func (c Clone) Hit(topic, title, project string) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	var titles []string
+	e := &edit{c: c, name: topic, topic: t}
 	if raw != nil {
-		for _, b := range t.bullets(string(raw)) {
-			titles = append(titles, b.Title)
+		e.lines = strings.Split(string(raw), "\n")
+	}
+	var topics []Topic
+	title, err = bulletedit.Hit(editTarget{edit: e}, title, func(stored string) error {
+		topics, err = c.Topics()
+		if err != nil {
+			return err
 		}
-	}
-	i, err := bulletfmt.ResolveTitle(titles, title)
+		// One O_APPEND write per hit: concurrent rota processes interleave whole
+		// lines, never characters.
+		return fsio.AppendJSONL(p, hitRow{Topic: t.Name, Title: stored, Date: stamp.Date(c.now()), Project: project})
+	})
 	if err != nil {
-		return "", 0, fmt.Errorf("%w (in %q)", err, topic)
-	}
-	title = titles[i]
-	topics, err := c.Topics()
-	if err != nil {
-		return "", 0, err
-	}
-	// One O_APPEND write per hit: concurrent rota processes interleave whole
-	// lines, never characters.
-	if err := fsio.AppendJSONL(p, hitRow{Topic: t.Name, Title: title, Date: stamp.Date(c.now()), Project: project}); err != nil {
 		return "", 0, err
 	}
 	m, _, err := c.tally(topics)
@@ -144,6 +143,45 @@ func (c Clone) Hit(topic, title, project string) (string, int, error) {
 		return "", 0, err
 	}
 	return title, m[hitKey(family(t), title)].n, nil
+}
+
+// rekeyHits moves the hits logged on the bullet titled oldTitle in t's family
+// to newTitle, so a retitle keeps its count. The log is local to this machine
+// and keyed by family and title; other rows stay as they are.
+func (c Clone) rekeyHits(t Topic, oldTitle, newTitle string) error {
+	p := c.hitsPath()
+	if p == "" {
+		return nil
+	}
+	topics, err := c.Topics()
+	if err != nil {
+		return err
+	}
+	return fsio.Locked(p, fsio.LockTimeout, func() error {
+		rows, _, err := c.readHits()
+		if err != nil {
+			return err
+		}
+		from := hitKey(family(t), oldTitle)
+		var out bytes.Buffer
+		moved := false
+		for _, r := range rows {
+			if hitKey(familyOf(r.Topic, topics), r.Title) == from {
+				r.Title = newTitle
+				moved = true
+			}
+			line, err := json.Marshal(r)
+			if err != nil {
+				return err
+			}
+			out.Write(line)
+			out.WriteByte('\n')
+		}
+		if !moved {
+			return nil
+		}
+		return fsio.WriteFileAtomicMode(p, out.Bytes(), 0o600)
+	})
 }
 
 // StatsWithHits is Stats plus, per topic and bullet, the hits on this machine.

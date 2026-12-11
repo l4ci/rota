@@ -10,6 +10,7 @@ import (
 	"github.com/l4ci/rota/internal/gittest"
 )
 
+// rota:tree-scan
 func TestRefreshPoliciesKeepCloneOnFailure(t *testing.T) {
 	for _, mode := range []string{"read", "write"} {
 		for _, problem := range []string{"dirty", "diverged", "offline"} {
@@ -54,6 +55,7 @@ func TestRefreshPoliciesKeepCloneOnFailure(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestSyncForWriteFastForwardsDespiteFreshStamp(t *testing.T) {
 	f := newFixture(t, "")
 	c := f.clone()

@@ -197,7 +197,7 @@ func (t *tmux) PaneOf(ctx context.Context, slot, handle string) string { return 
 // unused, as in Capture.
 func (t *tmux) CapturePane(ctx context.Context, pane string, lines int) string {
 	text, _ := t.ReadPane(ctx, "", pane, lines)
-	return text
+	return text.Text
 }
 
 // SendPane types the text literally and presses enter.

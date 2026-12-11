@@ -122,6 +122,7 @@ func TestUncheckedGitFlagsDiscardedResults(t *testing.T) {
 
 // TestNoUncheckedRawGitInTests fails on a fixture that runs git with exec and
 // drops the error. Use gittest.Run, or keep the error and assert on it.
+// rota:tree-scan
 func TestNoUncheckedRawGitInTests(t *testing.T) {
 	root := filepath.Join("..", "..")
 	for _, tree := range []string{"internal", "cmd"} {

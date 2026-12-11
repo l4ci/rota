@@ -30,6 +30,7 @@ func readOnlyPaths(cmds []*Command, prefix string, out map[string]bool) {
 // "changed" (rota version is not one of them). The contract is checked against
 // the tree and the tree against the contract, so a renamed verb fails here
 // instead of silently losing its exit-1 demotion.
+// rota:tree-scan
 func TestReadOnlySetMatchesContract(t *testing.T) {
 	// Cover version/config/repo and backlog, plus the new worker lookup.
 	var doc string

@@ -47,6 +47,7 @@ func TestReadyAndUpdateDetailSurfaceReadFailure(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestDriftGitLogFailure(t *testing.T) {
 	f := fileBackend(t, "## Bugs\n- **[B01] [P1] a.** x\n")
 	gittest.Init(t, f.Root, "main")

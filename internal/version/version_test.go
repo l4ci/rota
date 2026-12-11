@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +11,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 func TestResolveLinkTimeWins(t *testing.T) {
@@ -79,18 +80,9 @@ func TestLDFlagsSpellingsMatch(t *testing.T) {
 		}
 	}
 	seen := 0
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			switch d.Name() {
-			case ".git", ".worktrees", "node_modules", ".rota":
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if strings.HasSuffix(path, "internal/version/version_test.go") {
+	err = sourceguard.Walk(root, func(path, rel string) error {
+		if strings.HasPrefix(rel, ".rota/") || strings.Contains(rel, "/.rota/") ||
+			rel == "internal/version/version_test.go" {
 			return nil
 		}
 		b, rerr := os.ReadFile(path)

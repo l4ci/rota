@@ -50,6 +50,7 @@ func contractPaths(t *testing.T) []string {
 // Every verb the contract documents resolves to a real verb in the tree. A
 // path is implemented when the walk reaches a verb before running out of words
 // (`block skills` is `block` with a key), or ends on a node that is a verb.
+// rota:tree-scan
 func TestTreeImplementsEveryContractVerb(t *testing.T) {
 	root := Tree()
 	for _, path := range contractPaths(t) {

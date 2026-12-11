@@ -9,6 +9,7 @@ import (
 	"github.com/l4ci/rota/internal/gittest"
 )
 
+// rota:tree-scan
 func TestSkillsOverwriteHintPreservesInvocation(t *testing.T) {
 	for _, tc := range []struct {
 		name, verb, flags, wantFlags string

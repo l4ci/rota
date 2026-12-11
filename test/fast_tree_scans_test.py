@@ -15,12 +15,11 @@ class FastTreeScansTest(unittest.TestCase):
         self.root = Path(scratch.name)
         source = Path(__file__).resolve().parent.parent
         for name in ("test/fast.sh", "test/gofmt.sh",
-                     "internal/harness/kindswitch_test.go", "internal/testiso/nested.go"):
+                     "internal/harness/kindswitch_test.go", "internal/testiso/nested.go",
+                     "internal/sourceguard/walk.go"):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source / name, target)
-        # Before the fix the fast script never reads a scan registry. Keep the
-        # same fixture usable for the RED run, without a missing-file failure.
         scanner = source / "test/treescan"
         if scanner.exists():
             shutil.copytree(scanner, self.root / "test/treescan")
@@ -32,7 +31,9 @@ class FastTreeScansTest(unittest.TestCase):
                 "./internal/harness/TestKindExclusionsStillApply":
                     "The disposable module omits the real exclusion targets.",
                 "./test/treescan/TestRegistry":
-                    "The disposable module uses a minimal integration registry."
+                    "The disposable module uses a minimal integration registry.",
+                "./test/treescan/TestDeclaredScansAndWalkerHelpers":
+                    "Only discovers declarations in planted temporary sources."
             }
         }))
         (self.root / "go.mod").write_text("module github.com/l4ci/rota\n\ngo 1.22\n")
@@ -72,11 +73,11 @@ class FastTreeScansTest(unittest.TestCase):
         (self.root / "leaf/leaf_test.go").write_text('''package leaf
 
 import (
-    "os"
+    "github.com/l4ci/rota/internal/sourceguard"
     "testing"
 )
 
-func inspectSource() { _, _ = os.ReadDir("..") }
+func inspectSource() { _ = sourceguard.Walk("..", func(_, _ string) error { return nil }) }
 func TestNewSourceGuard(t *testing.T) { inspectSource(); t.Fatal("planted scan ran") }
 ''')
         result = self.fast("leaf/leaf_test.go")
@@ -87,12 +88,36 @@ func TestNewSourceGuard(t *testing.T) { inspectSource(); t.Fatal("planted scan r
 
     def test_scanner_changes_select_the_wiring_test(self):
         for file in ("test/treescan/main.go", "test/treescan/main_test.go",
-                     "test/treescan/registry.json"):
+                     "test/treescan/registry.json", "internal/sourceguard/walk.go"):
             with self.subTest(file=file):
                 result = self.fast(file, dry=True)
                 self.assertEqual(result.returncode, 0, result.stdout)
                 self.assertIn("plan: infra", result.stdout)
                 self.assertIn("plan: go ./test/treescan", result.stdout)
+
+    def test_version_guard_ignores_nested_checkouts_and_dist(self):
+        source = Path(__file__).resolve().parent.parent
+        for package in ("version", "strutil", "pystr", "stamp"):
+            target = self.root / "internal" / package
+            target.mkdir()
+            for file in (source / "internal" / package).glob("*.go"):
+                if package == "version" or not file.name.endswith("_test.go"):
+                    shutil.copyfile(file, target / file.name)
+        nested = self.root / ".claude/worktrees/agent"
+        nested.mkdir(parents=True)
+        (nested / ".git").write_text("gitdir: elsewhere\n")
+        # An obsolete symbol is an assertion failure if either tree leaks.
+        for directory in (nested, self.root / "dist"):
+            directory.mkdir(exist_ok=True)
+            symbol = "github.com/l4ci/rota/" + "obsolete.Version"
+            (directory / "build.sh").write_text(
+                f"go build -ldflags '-X {symbol}=1'\n")
+        result = subprocess.run(
+            ["go", "test", "./internal/version", "-run", "^TestLDFlagsSpellingsMatch$", "-count=1"],
+            cwd=self.root, text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, timeout=120,
+            env=dict(os.environ, GOWORK="off", GOPROXY="off"))
+        self.assertEqual(result.returncode, 0, result.stdout)
 
 
 if __name__ == "__main__":

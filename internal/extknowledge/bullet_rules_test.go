@@ -19,6 +19,7 @@ func rulesFixture(t *testing.T, content string) *fixture {
 	return f
 }
 
+// rota:tree-scan
 func TestReplaceNeverSearchesTheStamp(t *testing.T) {
 	const in = "# Go\n\n- **One** — body <!-- 2026-01-01 source:rota -->\n"
 	for _, old := range []string{"2026-01-01", "source:rota", "body <!--"} {
@@ -39,6 +40,7 @@ func TestReplaceNeverSearchesTheStamp(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestAmendTreatsAnIndentedDashLineAsContinuation(t *testing.T) {
 	f := rulesFixture(t, "# Go\n\n- **One** — body <!-- 2026-01-01 -->\n  - nested note\n")
 	if _, err := f.clone().Amend(context.Background(), AmendIn{Topic: "Go", Fragment: "nested note", Text: "more"}); err != nil {
@@ -50,6 +52,7 @@ func TestAmendTreatsAnIndentedDashLineAsContinuation(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestAmendRefusesTwoBulletsInOneFile(t *testing.T) {
 	const in = "# Go\n\n- **One** — has X <!-- 2026-01-01 -->\n- **Two** — has X <!-- 2026-01-01 -->\n"
 	f := rulesFixture(t, in)
@@ -61,6 +64,7 @@ func TestAmendRefusesTwoBulletsInOneFile(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestAmendNeverSearchesTheStamp(t *testing.T) {
 	const in = "# Go\n\n- **One** — body <!-- 2026-01-01 -->\n"
 	f := rulesFixture(t, in)
@@ -72,6 +76,7 @@ func TestAmendNeverSearchesTheStamp(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestRemoveCollapsesBlankLines(t *testing.T) {
 	cases := []struct{ name, in, title, want string }{
 		{"between blanks", "# Go\n\n- **One** — a\n\n- **Two** — b\n\n## B\n", "One", "# Go\n\n- **Two** — b\n\n## B\n"},

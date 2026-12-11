@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/topicmatch"
@@ -116,22 +117,74 @@ func (c Clone) add(ctx context.Context, in AddIn) (WriteResult, error) {
 	}
 	bullet := bulletfmt.Render(in.Title, strings.TrimRight(in.Body, "\n"), st)
 
-	var fam string // the split topic whose files share one title rule
-	if known && (t.Split || t.Parent != "") {
-		fam = family(t)
-	}
-	p := &plan{}
+	a := &addTarget{c: c, ctx: ctx, in: in, pol: pol, t: t, raw: raw, known: known}
 	if known {
-		body := string(raw)
+		if t.Split || t.Parent != "" {
+			a.fam = family(t)
+		}
+	} else if a.parent, a.sub, a.isSub, err = c.newSubtopic(in.Topic); err != nil {
+		return WriteResult{}, err
+	}
+	res, err := bulletedit.Add(a, in.Title, bullet, fmt.Sprintf("knowledge: add %q to %s", in.Title, in.Topic))
+	if err != nil {
+		return a.res, err
+	}
+	if !res.Changed {
+		return WriteResult{Policy: pol}, nil
+	}
+	return a.res, nil
+}
+
+// addTarget is the topic an add writes into: an existing file, a new subtopic
+// of a split topic, or a new topic. It is a bulletedit.Target whose Commit
+// plans the files and lands them.
+type addTarget struct {
+	c     Clone
+	ctx   context.Context
+	in    AddIn
+	pol   Policy
+	t     Topic
+	raw   []byte
+	known bool
+	fam   string // the split topic whose files share one title rule
+	// parent, sub and isSub describe a new subtopic of a split topic.
+	parent Topic
+	sub    string
+	isSub  bool
+	res    WriteResult
+}
+
+func (a *addTarget) Lines() []string                         { return strings.Split(string(a.raw), "\n") }
+func (a *addTarget) Skip(int) bool                           { return false }
+func (a *addTarget) Where() string                           { return fmt.Sprintf("in %q", a.in.Topic) }
+func (a *addTarget) Refuse(bulletedit.Refusal, string) error { return nil }
+func (a *addTarget) CheckFree(string, int) error             { return nil }
+
+// Find is the title namespace an add checks: the split family, the one file of
+// a flat topic, and nothing for a new topic.
+func (a *addTarget) Find(title string) (string, bool, error) {
+	var taken bool
+	var err error
+	switch {
+	case a.known && a.fam != "":
+		taken, err = a.c.familyHasTitle(a.fam, title)
+	case a.known:
+		taken = hasTitle(string(a.raw), title)
+	case a.isSub:
+		taken, err = a.c.familyHasTitle(a.parent.Name, title)
+	}
+	return title, taken, err
+}
+
+func (a *addTarget) Commit(ch bulletedit.Change) (err error) {
+	p := &plan{}
+	bullet := ch.Bullet
+	c, in, t := a.c, a.in, a.t
+	switch {
+	case a.known:
+		body := string(a.raw)
 		if body == "" {
 			body = "# " + t.Name + "\n\n"
-		}
-		if fam != "" {
-			if taken, err := c.familyHasTitle(fam, in.Title); err != nil || taken {
-				return WriteResult{Policy: pol}, err
-			}
-		} else if hasTitle(body, in.Title) {
-			return WriteResult{Policy: pol}, nil
 		}
 		if t.Split {
 			p.set(t.File, insertBulletBelowSubIndex(body, bullet))
@@ -139,31 +192,27 @@ func (c Clone) add(ctx context.Context, in AddIn) (WriteResult, error) {
 			p.set(t.File, insertBullet(body, bullet))
 		}
 		p.slug = t.Slug
-	} else if parent, sub, ok, err := c.newSubtopic(in.Topic); err != nil {
-		return WriteResult{}, err
-	} else if ok {
-		if taken, err := c.familyHasTitle(parent.Name, in.Title); err != nil || taken {
-			return WriteResult{Policy: pol}, err
-		}
+	case a.isSub:
+		parent, sub := a.parent, a.sub
 		hook := in.Hook
 		if hook == "" {
 			hook = in.Title
 		}
 		subSlug := Slugify(sub)
 		if subSlug == "" || subSlug == "readme" {
-			return WriteResult{}, fmt.Errorf("%w: subtopic %q has no usable file name", ErrNotFound, sub)
+			return fmt.Errorf("%w: subtopic %q has no usable file name", ErrNotFound, sub)
 		}
 		if !validIndexName(sub) {
-			return WriteResult{}, fmt.Errorf("%w: subtopic name %q must be one line without ]", ErrContent, sub)
+			return fmt.Errorf("%w: subtopic name %q must be one line without ]", ErrContent, sub)
 		}
 		dir := strings.TrimSuffix(parent.File, "/README.md")
 		rel := dir + "/" + subSlug + ".md"
 		if _, err := os.Lstat(filepath.Join(c.Dir, filepath.FromSlash(rel))); err == nil {
-			return WriteResult{}, fmt.Errorf("%w: %s exists but %s does not list it", ErrContent, rel, parent.File)
+			return fmt.Errorf("%w: %s exists but %s does not list it", ErrContent, rel, parent.File)
 		}
 		readme, err := c.readRegular(filepath.Join(c.Dir, filepath.FromSlash(parent.File)))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return WriteResult{}, err
+			return err
 		}
 		body := string(readme)
 		if body == "" {
@@ -172,13 +221,13 @@ func (c Clone) add(ctx context.Context, in AddIn) (WriteResult, error) {
 		p.set(parent.File, insertSubIndex(body, fmt.Sprintf("- [%s](%s.md) — %s", sub, subSlug, hook)))
 		p.set(rel, "# "+parent.Name+": "+sub+"\n\n"+bullet+"\n")
 		p.slug = Slugify(parent.Name + " " + sub)
-	} else {
+	default:
 		slug := Slugify(in.Topic)
 		if slug == "" {
-			return WriteResult{}, fmt.Errorf("%w: topic %q has no usable file name", ErrNotFound, in.Topic)
+			return fmt.Errorf("%w: topic %q has no usable file name", ErrNotFound, in.Topic)
 		}
 		if !validIndexName(in.Topic) {
-			return WriteResult{}, fmt.Errorf("%w: topic name %q must be one line without ]", ErrContent, in.Topic)
+			return fmt.Errorf("%w: topic name %q must be one line without ]", ErrContent, in.Topic)
 		}
 		hook := in.Hook
 		if hook == "" {
@@ -186,7 +235,7 @@ func (c Clone) add(ctx context.Context, in AddIn) (WriteResult, error) {
 		}
 		idx, err := c.readRegular(filepath.Join(c.Dir, c.indexName()))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return WriteResult{}, err
+			return err
 		}
 		text := string(idx)
 		if text == "" {
@@ -199,8 +248,9 @@ func (c Clone) add(ctx context.Context, in AddIn) (WriteResult, error) {
 		p.set(filepath.ToSlash(filepath.Join(TopicsDir, slug+".md")), "# "+in.Topic+"\n\n"+bullet+"\n")
 		p.slug = slug
 	}
-	p.message = fmt.Sprintf("knowledge: add %q to %s", in.Title, in.Topic)
-	return c.land(ctx, pol, p)
+	p.message = ch.Message
+	a.res, err = c.land(a.ctx, a.pol, p)
+	return err
 }
 
 // hasTitle reports whether a topic file's content holds a bullet titled title.

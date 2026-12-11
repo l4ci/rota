@@ -12,6 +12,7 @@ import (
 // Keep the issue's grep as the acceptance seam. Read/Edit/Skill are also
 // ordinary English: allow those words in prose, but not code-formatted tools,
 // calls or '<name> tool'. Agent is allowed only in the named neutral phrases.
+// rota:tree-scan
 func TestSkillsHarnessNeutral(t *testing.T) {
 	out, err := exec.Command("grep", "-rnE", `\b(Read|Edit|Grep|Glob|Agent|AskUserQuestion|Skill)\b`, "skills/").CombinedOutput()
 	var status *exec.ExitError
@@ -70,6 +71,7 @@ func TestSkillsHarnessNeutral(t *testing.T) {
 
 // Round workers post learnings as issue comments and mark the PR body; the
 // contract, rota-learn and the ship round-worker reference must all say so.
+// rota:tree-scan
 func TestRoundWorkerLearningAligned(t *testing.T) {
 	for _, f := range []string{
 		"skills/references/worker-contract.md",

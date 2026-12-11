@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"testing"
+
+	"github.com/l4ci/rota/internal/bulletedit"
 )
 
 // Replace and bullet-mode rename refuse a title the target topic already
@@ -62,5 +64,38 @@ func TestReplaceAllowsCaseChangeInPlace(t *testing.T) {
 		if err != nil || !res.Changed {
 			t.Errorf("%q: replace = %+v, %v; want a change", md, res, err)
 		}
+	}
+}
+
+// Replace with old equal to new is a no-op in both stores: it selects nothing,
+// so a fragment no bullet holds is no error.
+func TestReplaceOldEqualsNewIsNoOp(t *testing.T) {
+	s := lockedStore(t)
+	writeBullets(t, s, "## A\n\n- **One** — a\n")
+	res, err := s.Replace("", "A", "absent", "absent")
+	if err != nil || res.Changed {
+		t.Fatalf("replace = %+v, %v", res, err)
+	}
+}
+
+// The shared hit table (bulletedit.HitCases) gives the local store the same
+// answers as the fake adapter and the external store.
+func TestHitSharedCases(t *testing.T) {
+	md := "## Arch\n\n"
+	for _, title := range bulletedit.HitBullets {
+		md += "- **" + title + "** — body <!-- 2026-01-01 -->\n"
+	}
+	for _, tc := range bulletedit.HitCases {
+		t.Run(tc.Name, func(t *testing.T) {
+			s := lockedStore(t)
+			writeBullets(t, s, md)
+			res, err := s.Hit("", "Arch", tc.Typed)
+			if !errors.Is(err, tc.Err) {
+				t.Fatalf("err = %v, want %v", err, tc.Err)
+			}
+			if tc.Err == nil && res.Entry.Title != tc.Stored {
+				t.Fatalf("title = %q, want %q", res.Entry.Title, tc.Stored)
+			}
+		})
 	}
 }

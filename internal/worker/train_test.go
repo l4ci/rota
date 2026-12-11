@@ -346,7 +346,7 @@ func TestTrainApprovalFailsBeforeVerify(t *testing.T) {
 	w := trainWorld(t, "touch ran-verify", "b1", "b2")
 	want := fmt.Errorf("needs a human")
 	var files []string
-	res, err := w.train(TrainOpts{Targets: []string{"b1", "b2"}, Approve: func(f func() ([]string, error)) (*exitcode.Refusal, error) {
+	res, err := w.train(TrainOpts{Targets: []string{"b1", "b2"}, Approve: func(_ func() (landing.ApprovalThread, error), f func() ([]string, error)) (*exitcode.Refusal, error) {
 		files, _ = f()
 		return nil, want
 	}})
@@ -592,7 +592,9 @@ func TestTrainLocalVerifyErrorIsError(t *testing.T) {
 func TestTrainApprovalRefusalIsTyped(t *testing.T) {
 	w := trainWorld(t, "true", "b1", "b2")
 	want := &exitcode.Refusal{Err: &exitcode.Error{Exit: exitcode.ExitRefused, Message: "gate"}, Data: BlockData{BlockedBy: "manual gate"}}
-	res, err := w.train(TrainOpts{Targets: []string{"b1", "b2"}, Approve: func(func() ([]string, error)) (*exitcode.Refusal, error) { return want, nil }})
+	res, err := w.train(TrainOpts{Targets: []string{"b1", "b2"}, Approve: func(func() (landing.ApprovalThread, error), func() ([]string, error)) (*exitcode.Refusal, error) {
+		return want, nil
+	}})
 	if res.Verdict != landing.GateApprovalRequired {
 		t.Fatalf("verdict %q", res.Verdict)
 	}
@@ -1759,5 +1761,47 @@ func TestTrainLandsVerifiedPRAfterSlotMovedOn(t *testing.T) {
 	res, err := w.train(TrainOpts{Targets: []string{"w1"}})
 	if err != nil || res.Verdict != landing.GatePass || !res.Changed || !w.onMain("work.txt") {
 		t.Fatalf("train after the slot moved on: %+v, %v", res, err)
+	}
+}
+
+// A train resolves its approval thread from the first argument's check result,
+// so a PR the member gate adopted by head is the thread, as for the gate. The
+// check-only member gate still records nothing in the registry.
+func TestTrainApprovalThreadIsTheAdoptedPR(t *testing.T) {
+	w := newWorld(t, "")
+	w.forge("listed", "1")
+	var th landing.ApprovalThread
+	stop := fmt.Errorf("stop after approval")
+	_, err := w.train(TrainOpts{Targets: []string{"w1"}, Approve: func(thread func() (landing.ApprovalThread, error), _ func() ([]string, error)) (*exitcode.Refusal, error) {
+		var terr error
+		th, terr = thread()
+		if terr != nil {
+			t.Fatal(terr)
+		}
+		return nil, stop
+	}})
+	if err != stop {
+		t.Fatalf("err %v", err)
+	}
+	if th.Kind != "pr" || th.Number != 7 || th.Title != "Merge approval: PR #7" {
+		t.Errorf("thread %+v, want PR #7", th)
+	}
+	if got := LoadRegistryTolerant(w.dir).Slot("w1").PR(); got != "" {
+		t.Errorf("a check-only member gate recorded the PR: %q", got)
+	}
+}
+
+// The thread is the first argument's whatever --order says.
+func TestTrainApprovalThreadIsTheFirstArgumentsWhateverTheOrder(t *testing.T) {
+	w := trainWorld(t, "true", "b1", "b2")
+	os.WriteFile(filepath.Join(w.dir, ".rota", "workers.json"), []byte(`{"slots":[{"name":"b1","branch":"b1","task":"11"},{"name":"b2","branch":"b2","task":"12"}]}`), 0o644)
+	var th landing.ApprovalThread
+	stop := fmt.Errorf("stop after approval")
+	_, err := w.train(TrainOpts{Targets: []string{"b2", "b1"}, Order: []string{"b1", "b2"}, Approve: func(thread func() (landing.ApprovalThread, error), _ func() ([]string, error)) (*exitcode.Refusal, error) {
+		th, _ = thread()
+		return nil, stop
+	}})
+	if err != stop || th.Kind != "issue" || th.Number != 12 || th.Slot != "b2" {
+		t.Fatalf("err %v thread %+v, want issue 12 of b2", err, th)
 	}
 }

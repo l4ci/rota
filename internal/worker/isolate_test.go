@@ -161,6 +161,7 @@ func TestIsolatedEnvironDropsEveryHostSession(t *testing.T) {
 // exact names. CLAUDE_CONFIG_DIR is the one intended difference: test/runner.sh
 // pins its own before it calls isolate_env. The names live in
 // hostenv.IsolationVars, so the script may unset only what it reads.
+// rota:tree-scan
 func TestIsolationExactNamesMatchShell(t *testing.T) {
 	names := []string{"SSH_AUTH_SOCK", "SSH_AGENT_PID", "ROTA_CONFIG_DIR", "ROTA_CORE_STATE_DIR", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "ROTA_KEEP_ME"}
 	env := []string{"PATH=" + os.Getenv("PATH"), "GOCACHE=" + t.TempDir()}

@@ -73,9 +73,9 @@ type movingHost struct {
 	n int
 }
 
-func (h *movingHost) ReadPane(context.Context, string, string, int) (string, error) {
+func (h *movingHost) ReadPane(context.Context, string, string, int) (host.PaneRead, error) {
 	h.n++
-	return string(rune('a' + h.n%26)), nil
+	return host.PaneRead{Text: string(rune('a' + h.n%26)), History: true, Unwrapped: true}, nil
 }
 
 func (h *movingHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(h) }

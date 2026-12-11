@@ -41,11 +41,11 @@ type relayHistoryHost struct {
 }
 
 func (h *relayHistoryHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(h) }
-func (h *relayHistoryHost) ReadPane(_ context.Context, _, _ string, lines int) (string, error) {
+func (h *relayHistoryHost) ReadPane(_ context.Context, _, _ string, lines int) (host.PaneRead, error) {
 	if lines > 60 {
-		return h.history, h.historyErr
+		return host.PaneRead{Text: h.history, History: true}, h.historyErr
 	}
-	return h.recent, nil
+	return host.PaneRead{Text: h.recent, History: true, Unwrapped: true}, nil
 }
 
 func TestPollRelayEchoAlreadyOutsideFirstCapture(t *testing.T) {

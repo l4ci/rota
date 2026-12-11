@@ -1,0 +1,23 @@
+package bulletedit
+
+import "github.com/l4ci/rota/internal/bulletfmt"
+
+// HitBullets are the bullet titles a store seeds before it runs HitCases.
+// "Delta" and "delta" share a title up to case.
+var HitBullets = []string{"Alpha", "Gamma", "Delta", "delta"}
+
+// HitCase is one hit both stores must answer the same way: the typed title and
+// the title the bullet is stored under, or the sentinel that refuses it.
+type HitCase struct {
+	Name, Typed, Stored string
+	Err                 error
+}
+
+// HitCases is the shared table of hit cases. The fake adapter, the local store
+// and the external store all run it.
+var HitCases = []HitCase{
+	{Name: "exact", Typed: "Alpha", Stored: "Alpha"},
+	{Name: "case and space ignored", Typed: "  gAMMA ", Stored: "Gamma"},
+	{Name: "no such bullet", Typed: "Omega", Err: bulletfmt.ErrNotFound},
+	{Name: "two bullets share the title", Typed: "DELTA", Err: bulletfmt.ErrMultiMatch},
+}
