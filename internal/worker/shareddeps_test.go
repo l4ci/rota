@@ -168,3 +168,27 @@ func TestSharedDirsSkippedWhenParentIsFile(t *testing.T) {
 		t.Errorf("failed link was added to info/exclude: %s", exclude)
 	}
 }
+
+func TestSharedDirsLaterFailureRemovesEarlierLinks(t *testing.T) {
+	b := gittest.Project(t, `{}`)
+	wt := gittest.Project(t, `{}`)
+	for _, d := range []string{"node_modules", "web/node_modules"} {
+		if err := os.MkdirAll(filepath.Join(b, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(wt, "web"), []byte("blocked\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env := Env{Config: diskConfig, Shell: (&setupRecorder{}).shell}.WithDefaults()
+	rows, ok := env.shareDeps(b, "w1", wt, []string{"node_modules", "web/node_modules"})
+	if ok {
+		t.Fatal("shareAll = true, want false")
+	}
+	if _, err := os.Lstat(filepath.Join(wt, "node_modules")); err == nil {
+		t.Errorf("earlier link left in place after a later link failed")
+	}
+	if len(rows) != 2 || rows[0].Action != "unlinked" || rows[1].Action != "skipped" {
+		t.Errorf("rows = %+v, want unlinked then skipped", rows)
+	}
+}

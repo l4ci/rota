@@ -113,6 +113,14 @@ func (e Env) shareDeps(root, slot, wt string, dirs []string) (rows []SharedDir, 
 			if err != nil {
 				row.Action, row.Reason = "skipped", err.Error()
 				shareAll = false
+				// Undo the links this call made or kept before the failure, so
+				// envSetup cannot write through them into main's directories.
+				for i := range rows {
+					if rows[i].Action == "linked" || rows[i].Action == "kept" {
+						os.Remove(filepath.Join(wt, rows[i].Dir))
+						rows[i].Action = "unlinked"
+					}
+				}
 				break
 			}
 			row.Action = "linked"
