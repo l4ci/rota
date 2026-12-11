@@ -17,6 +17,9 @@ type Scanner struct {
 	// Dropped counts the substitutions whose text was left out of a word,
 	// including arithmetic that records nothing in Nested.
 	Dropped int
+	// Split counts the unquoted expansions the scan passed in a word: text
+	// that the shell word-splits and globs, so one word may become several.
+	Split int
 }
 
 // Peek returns the byte n past the cursor, or 0 past the end.
@@ -68,14 +71,17 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 				return "", err
 			}
 		case c == '`':
+			sc.Split++
 			if err := sc.Backtick(); err != nil {
 				return "", err
 			}
 		case c == '$' && sc.Peek(1) == '(':
+			sc.Split++
 			if err := sc.Substitution(); err != nil {
 				return "", err
 			}
 		case c == '$' && sc.Peek(1) == '{':
+			sc.Split++
 			// An unquoted parameter expansion is one word: a `<` or `;` in
 			// `${v#<<A}` does not end it or open a here-document.
 			if err := sc.paramExpansion(&b); err != nil {
@@ -84,11 +90,20 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 		case isBreak(c):
 			return b.String(), nil
 		default:
+			if c == '$' && isExpansionStart(sc.Peek(1)) {
+				sc.Split++
+			}
 			b.WriteByte(c)
 			sc.I++
 		}
 	}
 	return b.String(), nil
+}
+
+// isExpansionStart reports whether b can follow a `$` to start a parameter.
+func isExpansionStart(b byte) bool {
+	return b == '_' || b == '@' || b == '*' || b == '?' || b == '#' || b == '!' || b == '-' ||
+		b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
 
 // paramExpansion copies `${...}` at the cursor into b verbatim, up to its

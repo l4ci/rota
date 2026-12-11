@@ -80,7 +80,8 @@ type guard struct {
 	wrap   scope    // the scope every command of the script being read starts in (parallel)
 	exp    exported // git variables an earlier export on the line set
 	reason string
-	legacy bool // evaluate the old wrapper reading to preserve a refusal
+	legacy bool            // evaluate the old wrapper reading to preserve a refusal
+	split  map[string]bool // words of the command being read that held an unquoted expansion
 }
 
 type guardErr string
@@ -126,7 +127,16 @@ func (g *guard) script(s string, depth int) error {
 		if g.reason != "" {
 			return nil
 		}
-		if err := g.command(w, p.lost[i], depth, g.wrap); err != nil {
+		saved := g.split
+		g.split = map[string]bool{}
+		for j, sp := range p.split[i] {
+			if sp {
+				g.split[w[j]] = true
+			}
+		}
+		err := g.command(w, p.lost[i], depth, g.wrap)
+		g.split = saved
+		if err != nil {
 			return err
 		}
 		if g.reason != "" {

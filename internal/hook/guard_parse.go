@@ -21,6 +21,7 @@ import (
 type parsed struct {
 	cmds     [][]string
 	lost     [][]bool
+	split    [][]bool // word held an unquoted expansion
 	nested   []string
 	nestedBy []int
 }
@@ -35,15 +36,16 @@ func parseScript(s string) (parsed, error) {
 	sc := &scanner{Scanner: shlex.Scanner{S: s}}
 	var p parsed
 	var cur []string
-	var curLost []bool
+	var curLost, curSplit []bool
 	lastEnd := -1 // index just past the last word, for `2>file` fd prefixes
 	flush := func() {
 		if len(cur) > 0 {
 			p.cmds = append(p.cmds, cur)
 			p.lost = append(p.lost, curLost)
+			p.split = append(p.split, curSplit)
 			p.nestedBy = append(p.nestedBy, len(sc.Nested))
 		}
-		cur, curLost = nil, nil
+		cur, curLost, curSplit = nil, nil, nil
 	}
 	for sc.I < len(sc.S) {
 		c := sc.S[sc.I]
@@ -85,6 +87,7 @@ func parseScript(s string) (parsed, error) {
 			}
 			cur = dropFdPrefix(cur, lastEnd, sc.I)
 			curLost = curLost[:len(cur)]
+			curSplit = curSplit[:len(cur)]
 			if err := sc.redirect(); err != nil {
 				return p, err
 			}
@@ -95,13 +98,14 @@ func parseScript(s string) (parsed, error) {
 				return p, err
 			}
 		default:
-			dropped := sc.Dropped
+			dropped, split := sc.Dropped, sc.Split
 			w, err := sc.word()
 			if err != nil {
 				return p, err
 			}
 			cur = append(cur, w)
 			curLost = append(curLost, sc.Dropped > dropped)
+			curSplit = append(curSplit, sc.Split > split)
 			lastEnd = sc.I
 		}
 	}

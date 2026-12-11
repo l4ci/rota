@@ -214,6 +214,14 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	// Preserve literal non-merge reads; an unknown or merge endpoint is unsafe.
 	uncertain = uncertain || (optionValueHidden &&
 		(endpointHidden || mergeEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")))
+	readOnly := !fields && (method == "" || method == "GET" || method == "HEAD") &&
+		!strings.HasSuffix(strings.TrimRight(path, "/"), "graphql")
+	uncertain = uncertain || (endpointHidden && !readOnly)
+	write := method != "" && method != "GET" && method != "HEAD"
+	if write && mergeEndpoint {
+		g.deny("workers never merge: %s api %s %s is the orchestrator's seat", cli.name, method, path)
+		return uncertain
+	}
 	// Any hidden word can carry the method or a body (--input, -f after -X
 	// GET), so a call that can reach a merge path is refused for every one.
 	// Do not list the options (#5322). Refusals above keep their reasons.
@@ -225,14 +233,14 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 			}
 		}
 	}
-	readOnly := !fields && (method == "" || method == "GET" || method == "HEAD") &&
-		!strings.HasSuffix(strings.TrimRight(path, "/"), "graphql")
-	uncertain = uncertain || (endpointHidden && !readOnly)
-	if method == "" || method == "GET" || method == "HEAD" {
-		return uncertain
-	}
-	if mergeEndpoint {
-		g.deny("workers never merge: %s api %s %s is the orchestrator's seat", cli.name, method, path)
+	// An unquoted expansion is word-split: $N may become `12/merge -XPUT`.
+	if !uncertain && !g.legacy {
+		for i, a := range args {
+			if c.hidden(i) && g.split[a] {
+				g.deny("guard cannot read unquoted %q in a %s api call: word splitting can add a merge path or option; quote it", a, cli.name)
+				return true
+			}
+		}
 	}
 	return uncertain
 }

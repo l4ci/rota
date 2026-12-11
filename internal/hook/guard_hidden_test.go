@@ -260,7 +260,7 @@ func TestGuardForgeReadOnlyHiddenEndpoint(t *testing.T) {
 	for _, prefix := range []string{"gh", "glab", "rota tracker call --"} {
 		for _, args := range []string{
 			`api "repos/{owner}/{repo}/issues/$N/comments" --paginate`,
-			`api repos/o/r/issues/$N`,
+			`api "repos/o/r/issues/$N"`,
 			`api -X GET "repos/o/r/issues/$N"`,
 			`api --method=GET "repos/o/r/issues/$N"`,
 			`api -X HEAD "repos/o/r/issues/$N"`,
@@ -390,6 +390,24 @@ func TestGuardForgeHiddenWordAtMergeEndpoint(t *testing.T) {
 		{`glab api -X GET projects/1/merge_requests/1/merge -F "a=$V"`, fmt.Sprintf(glab, `a=$V`)},
 		// Already refused by the position check, which keeps its reason.
 		{`gh api repos/o/r/pulls/12/merge --some-flag "$V"`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		// A write method to a merge endpoint keeps the merge reason, hidden words or not.
+		{`gh api --input "$F" repos/o/r/pulls/12/merge`, "workers never merge: gh api POST repos/o/r/pulls/12/merge is the orchestrator's seat"},
+		{`gh api -X PUT repos/o/r/pulls/12/merge -f "a=$V"`, "workers never merge: gh api PUT repos/o/r/pulls/12/merge is the orchestrator's seat"},
+		{`glab api -X PUT projects/1/merge_requests/1/merge -F "a=$V"`, "workers never merge: glab api PUT projects/1/merge_requests/1/merge is the orchestrator's seat"},
+		// A hidden merge endpoint or query string is itself a hidden word.
+		{`gh api "repos/o/r/pulls/$N/merge"`, fmt.Sprintf(gh, `repos/o/r/pulls/$N/merge`)},
+		{`gh api "repos/o/r/pulls/12/merge?x=$V"`, fmt.Sprintf(gh, `repos/o/r/pulls/12/merge?x=$V`)},
+		// The rota tracker call forms judge the same.
+		{`rota tracker call -- api -X GET repos/o/r/pulls/12/merge --input "$F"`, fmt.Sprintf(gh, `$F`)},
+		{`rota tracker call -- api -X GET projects/1/merge_trains/merge_requests/2 -F "a=$V"`, fmt.Sprintf(gh, `a=$V`)}, // tracker call tries gh first
+		{`rota tracker call -- api -X PUT repos/o/r/pulls/12/merge -f "a=$V"`, "workers never merge: gh api PUT repos/o/r/pulls/12/merge is the orchestrator's seat"},
+		// An unquoted expansion is word-split, so it may add a merge path or a method.
+		{`gh api repos/o/r/pulls/$N`, `guard cannot read unquoted "repos/o/r/pulls/$N" in a gh api call: word splitting can add a merge path or option; quote it`},
+		{`glab api projects/1/issues/$N`, `guard cannot read unquoted "projects/1/issues/$N" in a glab api call: word splitting can add a merge path or option; quote it`},
+		{`rota tracker call -- api repos/o/r/pulls/$N`, `guard cannot read unquoted "repos/o/r/pulls/$N" in a gh api call: word splitting can add a merge path or option; quote it`},
+		{`gh api -X GET repos/o/r/issues/5 $ARGS`, "guard cannot read the gh command positions built by expansions; run the command plainly"}, // already refused
+		// A quoted expansion stays one word.
+		{`gh api "repos/o/r/pulls/$N"`, ""},
 		// A readable endpoint that names no merge path keeps today's behaviour.
 		{`gh api repos/o/r/issues/5 --input "$F"`, ""},
 		{`gh api -X GET repos/o/r/issues/5 -f "a=$V"`, ""},
