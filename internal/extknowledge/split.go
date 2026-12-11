@@ -192,12 +192,9 @@ func checkPlan(parent string, plan *SplitPlan) ([]planSub, error) {
 		if name == "" {
 			return nil, fmt.Errorf("%w: a subtopic has an empty name", ErrUsage)
 		}
-		if !validIndexName(name) || strings.Contains(name, "[") || strings.Contains(name, ": ") {
-			return nil, fmt.Errorf("%w: subtopic name %q must be one line without [, ] or %q", ErrUsage, name, ": ")
-		}
-		slug := Slugify(name)
-		if slug == "" || slug == "readme" {
-			return nil, fmt.Errorf("%w: subtopic %q has no usable file name", ErrUsage, name)
+		slug, err := checkSubName(name)
+		if err != nil {
+			return nil, err
 		}
 		if prev, dup := slugs[slug]; dup {
 			return nil, fmt.Errorf("%w: subtopics %q and %q share the file name %s.md", ErrUsage, prev, name, slug)
@@ -448,12 +445,13 @@ func (c Clone) split(ctx context.Context, in SplitIn) (SplitResult, WriteResult,
 		if es := match[i]; es != nil {
 			parts, file, name = es.parts, es.topic.File, es.topic.Name
 		} else {
-			file, name = dir+"/"+s.slug+".md", t.Name+": "+s.name
-			if _, err := os.Lstat(filepath.Join(c.Dir, filepath.FromSlash(file))); err == nil {
-				return res, WriteResult{}, fmt.Errorf("%w: %s exists but %s does not list it", ErrContent, file, t.File)
+			ns, err := c.createSubtopic(dir, t, s.name, s.hook)
+			if err != nil {
+				return res, WriteResult{}, err
 			}
-			parts = fileParts{heading: "# " + name}
-			readme.subIndex = append(readme.subIndex, fmt.Sprintf("- [%s](%s.md) — %s", s.name, s.slug, s.hook))
+			file, name = ns.file, t.Name+": "+s.name
+			parts = fileParts{heading: ns.heading}
+			readme.subIndex = append(readme.subIndex, ns.indexLine)
 			newSubs++
 		}
 		if len(add) > 0 || match[i] == nil {

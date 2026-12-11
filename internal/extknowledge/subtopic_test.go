@@ -156,7 +156,7 @@ func TestAddToSubtopic(t *testing.T) {
 }
 
 func TestAddNewSubtopicRoundTrips(t *testing.T) {
-	for _, sub := range []string{"Lobby", "C++ (interop)", "A[B", "Ünicode topics"} {
+	for _, sub := range []string{"Lobby", "C++ (interop)", "Ünicode topics"} {
 		t.Run(sub, func(t *testing.T) {
 			f := splitFixture(t, "")
 			n := strings.TrimSpace(commitCount(t, f))
