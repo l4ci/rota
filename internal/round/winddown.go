@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/knowledge"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/repos"
@@ -147,6 +148,9 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 	// sidecar (the fold verb takes one scope at a time).
 	if cmds, sidecars := pendingHitFolds(root); len(cmds) > 0 {
 		res.Warnings = append(res.Warnings, "knowledge hits are buffered and not yet in the tracked sidecar: run `"+strings.Join(cmds, "`, `")+"`, then commit "+shlex.Join(sidecars)+" (never while a gate runs)")
+	}
+	if scopes := orphanedHitScopes(root); len(scopes) > 0 {
+		res.Warnings = append(res.Warnings, "knowledge hits cannot be folded because these scopes are not registered: "+strings.Join(scopes, ", ")+"; register each repo again or delete its scope directory")
 	}
 
 	// Parking drops a slot's claim id, so with a tracker that cannot release it
@@ -489,4 +493,33 @@ func pendingHitFolds(root string) (cmds, sidecars []string) {
 		}
 	}
 	return cmds, sidecars
+}
+
+// orphanedHitScopes names unregistered scope directories that still hold hits.
+// Count non-blank buffer lines without interpreting the hit format, so malformed
+// records also stay visible. This inspection never folds or deletes anything.
+func orphanedHitScopes(root string) []string {
+	known := knowledgeTierPaths(root)
+	var scopes []string
+	for _, dir := range fsio.GlobDir(rotatree.File(root, rotatree.KnowledgeDir), "*") {
+		name := filepath.Base(dir)
+		if _, ok := known[name]; ok || !fsio.IsDir(dir) {
+			continue
+		}
+		count := 0
+		_, err := fsio.ReadLines(filepath.Join(dir, rotatree.KnowledgeHits), fsio.Strict, func([]byte) error {
+			count++
+			return nil
+		})
+		path := shlex.Quote(rotatree.Rel(rotatree.KnowledgeDir, name))
+		switch {
+		case os.IsNotExist(err):
+			continue
+		case err != nil:
+			scopes = append(scopes, fmt.Sprintf("%s (hit count unavailable: %v)", path, err))
+		case count > 0:
+			scopes = append(scopes, fmt.Sprintf("%s (%d buffered hit(s))", path, count))
+		}
+	}
+	return scopes
 }

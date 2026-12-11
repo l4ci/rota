@@ -496,21 +496,65 @@ func TestWindDownQuotesRegisteredScope(t *testing.T) {
 	}
 }
 
-func TestWindDownIgnoresUnregisteredHitScope(t *testing.T) {
+func TestWindDownWarnsOnUnregisteredHitScopes(t *testing.T) {
 	f := newAssignFixture(t)
-	dir := filepath.Join(f.root, ".rota", "knowledge", "unregistered")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(f.root, ".rota", "repos.json"), []byte(`{"repos":[{"name":"registered","path":"registered"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "knowledge-hits.jsonl"), []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
+	hit := `{"topic":"a","title":"b","date":"2026-01-01"}`
+	buffers := map[string]string{
+		"old app":    hit + "\n \n" + hit,
+		"other":      hit + "\n",
+		"empty":      " \n\n",
+		"registered": hit + "\n",
+	}
+	for name, buffer := range buffers {
+		dir := filepath.Join(f.root, ".rota", "knowledge", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "knowledge-hits.jsonl"), []byte(buffer), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	res, err := f.windDown(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if warning := strings.Join(res.Warnings, "\n"); strings.Contains(warning, "knowledge tier fold") {
-		t.Fatalf("warnings name an unregistered scope: %v", res.Warnings)
+	want := "knowledge hits cannot be folded because these scopes are not registered: '.rota/knowledge/old app' (2 buffered hit(s)), .rota/knowledge/other (1 buffered hit(s)); register each repo again or delete its scope directory"
+	count := 0
+	for _, warning := range res.Warnings {
+		if strings.Contains(warning, "scopes are not registered") {
+			count++
+			if warning != want {
+				t.Errorf("orphan warning = %q, want %q", warning, want)
+			}
+		}
+		if strings.Contains(warning, "--repo 'old app'") || strings.Contains(warning, "--repo other") {
+			t.Errorf("unregistered scopes must not get unusable fold commands: %q", warning)
+		}
+	}
+	if count != 1 {
+		t.Errorf("got %d orphan warnings, want one listing both scopes: %v", count, res.Warnings)
+	}
+	for name, buffer := range buffers {
+		got, err := os.ReadFile(filepath.Join(f.root, ".rota", "knowledge", name, "knowledge-hits.jsonl"))
+		if err != nil || string(got) != buffer {
+			t.Errorf("buffer %q changed: %q, %v", name, got, err)
+		}
+	}
+}
+
+func TestOrphanedHitScopesNamesUnreadableBuffer(t *testing.T) {
+	root := t.TempDir()
+	// A directory at the buffer path produces a real read error on any user.
+	path := filepath.Join(root, ".rota", "knowledge", "old app", "knowledge-hits.jsonl")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	scopes := orphanedHitScopes(root)
+	if len(scopes) != 1 || !strings.Contains(scopes[0], "'.rota/knowledge/old app' (hit count unavailable:") {
+		t.Fatalf("orphaned scopes = %q, want the unreadable scope and its read error", scopes)
 	}
 }
 
