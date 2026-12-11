@@ -117,13 +117,12 @@ func (e Env) slotFindings(ctx context.Context, root string, rows []*Row, views m
 			continue
 		}
 		parked := r.Branch == "" || worker.IsOwnPark(r.Branch, r.Name) || r.Branch == v.base
-		if r.Issue != "" {
-			held[worker.NormID(r.Issue)] = true
-		}
+		var bundle []string
 		if so := slotObj[r.Name]; so != nil { // a bundled slot holds its members too
-			for _, m := range so.Bundle() {
-				held[worker.NormID(m)] = true
-			}
+			bundle = so.Bundle()
+		}
+		for _, id := range heldOf(r.Issue, bundle) {
+			held[id] = true
 		}
 		if !r.Registered {
 			findings = append(findings, Finding{Kind: UnregisteredWorktree, Slot: r.Name, Detail: fmt.Sprintf("%s has no slot in .rota/workers.json", v.worktree), Repair: "register the slot"})
@@ -205,11 +204,8 @@ func queuedFindings(ctx context.Context, forge Forge, forgeOK bool, queued []wor
 	var notes statusNotes
 	for _, q := range queued {
 		out = append(out, QueuedPR{Issue: q.Issue, PR: q.PR, Branch: q.Branch, From: q.From, Bundle: q.Bundle})
-		if id := queuedIssue(q); id != "" {
-			held[worker.NormID(id)] = true
-		}
-		for _, m := range q.Bundle {
-			held[worker.NormID(m)] = true
+		for _, id := range heldOf(queuedIssue(q), q.Bundle) {
+			held[id] = true
 		}
 		if n, ok := worker.PRRefNumber(q.PR); ok && forgeOK {
 			st, err := forge.PRState(ctx, n)

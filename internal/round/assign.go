@@ -219,29 +219,47 @@ func OpenItems(root string, be Board) int {
 	return openItems(be, worker.LoadRegistryTolerant(root), "")
 }
 
+// heldOf is the items one slot or queued PR holds: the lead, then its bundle
+// members, normalised, with no empty id. The one place that says a member is held.
+func heldOf(lead string, bundle []string) []string {
+	var out []string
+	for _, id := range append([]string{lead}, bundle...) {
+		if id = worker.NormID(id); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// registryHeld is every item the registry holds, in slot then queue order:
+// each slot's lead and bundle members, and each queued PR's.
+func registryHeld(reg worker.Registry) []string {
+	var out []string
+	for _, s := range reg.Slots() {
+		out = append(out, heldOf(s.HeldID(), s.Bundle())...)
+	}
+	for _, q := range reg.PRs() {
+		out = append(out, heldOf(queuedIssue(q), q.Bundle)...)
+	}
+	return out
+}
+
 // openItems counts the items other than except that the roster still holds:
-// each is assigned, or queued as a PR, and neither closed (merged) nor handed
-// away (parking and a hand-off to the human release the slot). A best-of:2
-// issue counts once.
+// each is assigned (a bundle's members with its lead), or queued as a PR, and
+// neither closed (merged) nor handed away (parking and a hand-off to the human
+// release the slot). A best-of:2 issue counts once.
 func openItems(be Board, reg worker.Registry, except string) int {
 	seen := map[string]bool{worker.NormID(except): true}
 	n := 0
-	count := func(id string) {
-		id = worker.NormID(id)
-		if id == "" || seen[id] {
-			return
+	for _, id := range registryHeld(reg) {
+		if seen[id] {
+			continue
 		}
 		seen[id] = true
 		if it, err := be.Get(id); err == nil && it.Closed {
-			return
+			continue
 		}
 		n++
-	}
-	for _, s := range reg.Slots() {
-		count(s.HeldID())
-	}
-	for _, q := range reg.PRs() {
-		count(queuedIssue(q))
 	}
 	return n
 }
@@ -485,7 +503,7 @@ func (e Env) planAssign(ctx context.Context, root string, be Board, o AssignOpts
 		return run, false, err
 	}
 	for _, m := range members {
-		if why := e.offSite(set.Support, set.Role, set.LegacySupportLabel, *m); why != "" {
+		if why := e.offSite(set.Support, set.Role, set.LegacySupportLabel, *m); why != "" && !(o.TakeOver && e.supportPinnedOnly(*m)) {
 			return run, false, blocked(blockedby.Site, "bundle member %s", why)
 		}
 		res.Bundle = append(res.Bundle, worker.NormID(m.ID))
@@ -787,11 +805,18 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 	// A bundle's members are claimed and marked like the lead, each with its own
 	// undo; a resume finds them done.
 	for _, m := range run.members {
-		claim := claimStep(be, m.ID, claimID, 1, resuming, &mine, func() error { return nil }, nil)
+		var memberReclaim func() error
+		if o.TakeOver {
+			memberReclaim = func() error { return e.releaseSupportClaims(be, m.ID, claimID) }
+		}
+		claim := claimStep(be, m.ID, claimID, 1, resuming, &mine, func() error { return nil }, memberReclaim)
 		claim.name, claim.skip = "claim "+m.ID, func() bool { return resuming }
 		state := stateStep(root, be, m.ID, agent, resuming, new(bool))
 		state.name = "in-progress " + m.ID
 		steps = append(steps, claim)
+		if o.TakeOver {
+			steps = append(steps, e.takeOverPinStep(ctx, be, m))
+		}
 		if supportPull {
 			steps = append(steps, e.supportPinStep(ctx, be, m))
 		}
