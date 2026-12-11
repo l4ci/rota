@@ -237,12 +237,9 @@ func TestMilestoneMustExist(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
-	t.Run("a comma list is checked id by id", func(t *testing.T) {
+	t.Run("set refuses a comma list", func(t *testing.T) {
 		f, _ := proj(t, rotaFiles(nil))
-		if _, err := f.SetField("T01", "milestone", "M01, M02"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := f.SetField("T01", "milestone", "M01, M99"); !errors.Is(err, ErrNotFound) {
+		if _, err := f.SetField("T01", "milestone", "M01, M02"); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("err = %v", err)
 		}
 	})
