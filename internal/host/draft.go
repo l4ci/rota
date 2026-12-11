@@ -2,6 +2,7 @@ package host
 
 import (
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -224,6 +225,24 @@ func humanDraft(pane, brief string) string {
 		return ""
 	}
 	return line
+}
+
+// pastePlaceholder is how Claude Code shows a long paste on the prompt line.
+var pastePlaceholder = regexp.MustCompile(`\[Pasted text #\d+( \+\d+ lines)?\]`)
+
+// briefOnPrompt reports whether the pane's last prompt holds the brief's tail
+// or a paste placeholder. A brief already sent in scrollback never counts.
+func briefOnPrompt(pane, brief string) bool {
+	i := strings.LastIndexAny(pane, promptMarkers)
+	if i < 0 {
+		return false
+	}
+	_, size := utf8.DecodeRuneInString(pane[i:])
+	return briefInPrompt(pane[i+size:], brief)
+}
+
+func squeeze(s string) string {
+	return strings.Join(strings.Fields(s), "")
 }
 
 // briefInPrompt: prompt holds a paste placeholder or the brief's tail. The tail
