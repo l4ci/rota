@@ -23,9 +23,10 @@ func hookScript(exe string) string {
 	q := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
 	return `#!/bin/sh
 rota_bin=` + q + `
+installed=$rota_bin
 if [ ! -x "$rota_bin" ]; then
   rota_bin=$(command -v rota) || {
-    echo "rota pre-push: no rota binary found (installed by $rota_bin, none on PATH); install rota and run 'rota update'" >&2
+    echo "rota pre-push: no rota binary found ($installed is missing, none on PATH); install rota and run 'rota update'" >&2
     exit 1
   }
   if "$rota_bin" hook pre-push 2>&1 </dev/null | grep -q 'unknown command'; then

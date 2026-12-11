@@ -22,7 +22,7 @@ func TestPoolInstallsWorktreePushHook(t *testing.T) {
 	}
 	hook := filepath.Join(strings.TrimSpace(r.Stdout), "pre-push")
 	content, err := os.ReadFile(hook)
-	if err != nil || !strings.Contains(string(content), "rota hook pre-push") {
+	if err != nil || !strings.Contains(string(content), `hook pre-push "$@"`) {
 		t.Fatalf("hook = %q, err = %v", content, err)
 	}
 	if got := gittest.Run(t, b, "config", "--get", "extensions.worktreeConfig"); got != "true" {
