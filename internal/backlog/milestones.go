@@ -452,7 +452,7 @@ func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok b
 		if err != nil {
 			return false, errf(ErrMilestoneText, "%s", err)
 		}
-		fm, _, _ := frontmatter.Parse(text)
+		fm, _ := frontmatter.Parse(text)
 		_, children, _ := ms.SplitChildren(d.Text)
 		if _, has := fm["depends"]; has {
 			if _, ok := d.Fields["Depends"]; !ok {

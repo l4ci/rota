@@ -166,7 +166,7 @@ func (s notes) List(milestone string) ([]Entry, error) {
 	}
 	out := []Entry{}
 	for _, p := range plans {
-		fm, _, _ := frontmatter.Parse(p.Text)
+		fm, _ := frontmatter.Parse(p.Text)
 		e := entryOf(fm, p.Milestone+"-"+p.Unit, strutil.OrDefault(frontmatter.Str(fm, "milestone"), p.Milestone), "", "slice")
 		e.Unit = strutil.OrDefault(frontmatter.Str(fm, "unit"), p.Unit)
 		out = append(out, e)

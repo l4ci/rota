@@ -7,7 +7,6 @@ import (
 
 	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/bulletfmt"
-	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/section"
 )
 
@@ -23,17 +22,22 @@ type localTopic struct {
 	content string
 	st, en  int
 	lines   []string
-	where   string // overrides Where when set
 }
 
-// openTopic reads the section; a missing file or topic is ErrNotFound.
-func (s Store) openTopic(scope, km, topic string) (*localTopic, error) {
+// openTopic reads the section; a missing file is ErrNotFound, and so is a
+// missing topic unless missingOK. Hit passes missingOK: a missing topic holds
+// no bullets, so the shared title rule refuses the title as it does the
+// external store's Hit, and a typo cannot leave an orphan tier record.
+func (s Store) openTopic(scope, km, topic string, missingOK bool) (*localTopic, error) {
 	content, err := ReadFile(km)
 	if err != nil {
 		return nil, err
 	}
 	st, en, ok := section.Find(content, topic)
 	if !ok {
+		if missingOK {
+			return &localTopic{s: s, scope: scope, km: km, topic: topic}, nil
+		}
 		return nil, notFound("topic '%s' not found in %s", topic, km)
 	}
 	return &localTopic{s: s, scope: scope, km: km, topic: topic, content: content, st: st, en: en,
@@ -43,9 +47,6 @@ func (s Store) openTopic(scope, km, topic string) (*localTopic, error) {
 func (t *localTopic) Lines() []string { return t.lines }
 func (t *localTopic) Skip(int) bool   { return false }
 func (t *localTopic) Where() string {
-	if t.where != "" {
-		return t.where
-	}
 	return fmt.Sprintf("under '## %s' in %s", t.topic, t.km)
 }
 
@@ -69,7 +70,7 @@ func (t *localTopic) CheckFree(title string, self int) error {
 }
 
 func (t *localTopic) write(body string) error {
-	return writeText(t.km, t.content[:t.st]+body+t.content[t.en:], fsio.WriteFileAtomic)
+	return writeText(t.km, t.content[:t.st]+body+t.content[t.en:])
 }
 
 func (t *localTopic) Commit(c bulletedit.Change) error {
@@ -114,7 +115,7 @@ func (t *localTopic) commitRemove(c bulletedit.Change) error {
 	// and the next section as they always did.
 	file := strings.Split(t.content, "\n")
 	file = bulletfmt.DeleteBullet(file, strings.Count(t.content[:t.st], "\n")+c.Line)
-	if err := writeText(t.km, strings.Join(file, "\n"), fsio.WriteFileAtomic); err != nil {
+	if err := writeText(t.km, strings.Join(file, "\n")); err != nil {
 		return err
 	}
 	sidecar, err := s.TierPath(scope)

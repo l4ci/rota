@@ -56,7 +56,8 @@ func TestTitleLookupKeepsMissingSourceErrors(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				want := `(under "Missing")`
+				// Hit and tier word a missing topic as rm does: one `where`.
+				want := "(under '## Missing' in " + km + ")"
 				if name == "rename" {
 					want = "source topic 'Missing' not found in " + km
 					if missingFile {

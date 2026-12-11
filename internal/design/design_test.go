@@ -188,7 +188,7 @@ func TestAddTitleThroughFrontMatterWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := Show(s, "B07")
-	if fm, _, _ := frontmatter.Parse(got); frontmatter.Str(fm, "title") != "Fix: the #1 thing" || frontmatter.Str(fm, "status") != "draft" {
+	if fm, _ := frontmatter.Parse(got); frontmatter.Str(fm, "title") != "Fix: the #1 thing" || frontmatter.Str(fm, "status") != "draft" {
 		t.Errorf("title did not round-trip: %#v", fm)
 	}
 	err := Add(s, "B08", "x\nstatus: done", testDay)

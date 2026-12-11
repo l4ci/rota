@@ -49,16 +49,15 @@ func Fence(text string) (blockStart, blockEnd, bodyStart int, ok bool) {
 // Parse reads a flat
 // `key: value` / `key: [a, b]` subset between `---` lines. Values stay
 // strings; an inline list comes back as []string. It returns (nil, text)
-// when there is no frontmatter, and never fails. Keys keep file order.
-func Parse(text string) (map[string]any, []string, string) {
+// when there is no frontmatter, and never fails.
+func Parse(text string) (map[string]any, string) {
 	bs, be, body0, ok := Fence(text)
 	if !ok {
-		return nil, nil, text
+		return nil, text
 	}
 	block := text[bs:be]
 	body := strings.TrimLeft(text[body0:], "\n")
 	fm := map[string]any{}
-	var order []string
 	for _, raw := range strings.Split(strings.ReplaceAll(block, "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -69,9 +68,6 @@ func Parse(text string) (map[string]any, []string, string) {
 			continue
 		}
 		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
-		if _, seen := fm[key]; !seen {
-			order = append(order, key)
-		}
 		if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
 			list := []string{}
 			for _, v := range strings.Split(strings.TrimSpace(value[1:len(value)-1]), ",") {
@@ -85,9 +81,9 @@ func Parse(text string) (map[string]any, []string, string) {
 		}
 	}
 	if len(fm) == 0 {
-		return nil, nil, text
+		return nil, text
 	}
-	return fm, order, body
+	return fm, body
 }
 
 // Str returns a frontmatter value as a string ("" when absent or a list).
