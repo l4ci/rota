@@ -39,10 +39,13 @@ func (t trackerMilestones) Add(title, summary string, depends []string, kind str
 
 func (t trackerMilestones) List() ([]ms.Entry, error) { return t.ops.MilestoneList() }
 
-// Show is the plan text plus the newline the old helper printed after it.
+// Show is the normalised plan text, without tracker-owned fields or children.
 func (t trackerMilestones) Show(id string) (string, error) {
 	text, err := t.ops.MilestoneShow(id)
-	return text + "\n", err
+	if err != nil {
+		return "", err
+	}
+	return ms.NormalizeText(text), nil
 }
 
 func (t trackerMilestones) Put(id, text string) (bool, error) { return t.ops.MilestonePut(id, text) }
@@ -50,8 +53,9 @@ func (t trackerMilestones) Put(id, text string) (bool, error) { return t.ops.Mil
 // Update hands fn the text as Show reads it.
 func (t trackerMilestones) Update(id string, fn func(string) (string, error)) (bool, error) {
 	return t.ops.MilestoneUpdate(id, func(old string) (string, error) {
-		next, err := fn(old + "\n")
-		if next == old+"\n" {
+		canonical := ms.NormalizeText(old)
+		next, err := fn(canonical)
+		if next == canonical {
 			next = old
 		}
 		return next, err

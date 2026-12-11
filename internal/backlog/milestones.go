@@ -267,6 +267,9 @@ func (b *Issues) MilestoneList() ([]ms.Entry, error) {
 // MilestoneShow is the milestone plan text: the issue body without its
 // fields block, trailing newlines trimmed.
 func (b *Issues) MilestoneShow(mid string) (string, error) {
+	if err := ms.CheckID(mid); err != nil {
+		return "", err
+	}
 	is, err := b.TrackerIssue(mid)
 	if err != nil {
 		return "", err
@@ -396,10 +399,6 @@ func (b *Issues) nativeMilestone(mt MilestoneTracker, mid string, is Issue) (*tr
 // Depends field. It reports whether the plan text (as MilestoneShow reads
 // it) changed.
 func (b *Issues) MilestonePut(mid, text string) (bool, error) {
-	text, err := milestoneText(mid, text)
-	if err != nil {
-		return false, err
-	}
 	return b.writePlan(mid, func(string) (string, bool, error) { return text, true, nil })
 }
 
@@ -415,24 +414,16 @@ func (b *Issues) MilestoneUpdate(mid string, fn func(old string) (string, error)
 		if err != nil || next == old {
 			return "", false, err
 		}
-		next, err = milestoneText(mid, next)
-		return next, err == nil, err
+		return next, true, nil
 	})
-}
-
-// milestoneText normalises the newlines of a plan text and refuses one without
-// frontmatter `id: <mid>`.
-func milestoneText(mid, text string) (string, error) {
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	if ms.TextID(text) != mid {
-		return "", errf(ErrMilestoneText, "milestone text needs frontmatter with 'id: %s'", mid)
-	}
-	return text, nil
 }
 
 // writePlan reads mid's tracking issue and, in one body edit, replaces its plan
 // text with what plan returns for the body read; ok false leaves it alone.
 func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok bool, err error)) (bool, error) {
+	if err := ms.CheckID(mid); err != nil {
+		return false, err
+	}
 	is, err := b.TrackerIssue(mid)
 	if err != nil {
 		return false, err
@@ -447,6 +438,10 @@ func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok b
 		if err != nil || !ok {
 			return false, err
 		}
+		text, err = ms.PrepareText(mid, text, b.msStatusOf(is))
+		if err != nil {
+			return false, errf(ErrMilestoneText, "%s", err)
+		}
 		fm, _, _ := frontmatter.Parse(text)
 		_, children, _ := ms.SplitChildren(d.Text)
 		if _, has := fm["depends"]; has {
@@ -455,7 +450,6 @@ func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok b
 			}
 			d.Fields["Depends"] = strings.Join(ms.DependsOf(fm), ", ")
 		}
-		text, _ = frontmatter.UpdateField(text, "status", b.msStatusOf(is))
 		d.Text = ms.JoinChildren(text, children)
 		newBody = RenderFieldsBlock(d.Text, d.Order, d.Fields)
 		return true, nil
@@ -463,7 +457,7 @@ func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok b
 	if err != nil {
 		return false, err
 	}
-	return milestonePlanText(is.Body) != milestonePlanText(newBody), nil
+	return ms.NormalizeText(milestonePlanText(is.Body)) != ms.NormalizeText(milestonePlanText(newBody)), nil
 }
 
 // ChildSync is the outcome of SyncMilestoneChildren: whether the tracking
