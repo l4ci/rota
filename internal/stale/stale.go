@@ -87,8 +87,6 @@ func FindReport(repo git.Repo, root, kind string, days int, today time.Time, kno
 	return Report{Entries: es, SkippedUndated: skipped}, err
 }
 
-func fmtDate(t time.Time) string { return stamp.Date(t) }
-
 func findMap(repo git.Repo, root string, days int, today time.Time) ([]Entry, error) {
 	entries, err := mapqa.Entries(root)
 	if err != nil {
@@ -97,7 +95,7 @@ func findMap(repo git.Repo, root string, days int, today time.Time) ([]Entry, er
 	var out []Entry
 	for _, e := range entries {
 		if d, ok := e.TouchedIn(repo, root); ok && isStale(d, today, days) {
-			out = append(out, Entry{e.Name, fmtDate(d)})
+			out = append(out, Entry{e.Name, stamp.Date(d)})
 		}
 	}
 	return out, nil
@@ -129,7 +127,7 @@ func findKnowledge(repo git.Repo, root, file string, days int, today time.Time) 
 		if !ok || !isStale(d, today, days) {
 			continue
 		}
-		out = append(out, Entry{t.Name, fmtDate(d)})
+		out = append(out, Entry{t.Name, stamp.Date(d)})
 	}
 	return out, nil
 }
@@ -165,7 +163,7 @@ func findTodo(days int, today time.Time, todos TodoSource) ([]Entry, int, error)
 			continue
 		}
 		if isStale(d, today, days) {
-			out = append(out, Entry{it.ID, fmtDate(d)})
+			out = append(out, Entry{it.ID, stamp.Date(d)})
 		}
 	}
 	return out, skipped, nil

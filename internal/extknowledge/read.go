@@ -34,7 +34,7 @@ var indexRe = regexp.MustCompile(`^- \[(` + indexNamePattern + `)\]\(topics/([a-
 // it is ignored, never followed, and reported by Malformed.
 var looseIndexRe = regexp.MustCompile(`^- \[[^\]]+\]\(topics/`)
 
-// slugOK is a path stem Slugify could have produced.
+// slugOK is a path stem topicmatch.Slugify could have produced.
 var slugOK = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // Topics lists the index entries, with each topic file's bullet count. A
@@ -119,10 +119,16 @@ func (c Clone) scan() ([]Topic, []string, error) {
 				t.Bullets = bulletCount(string(body))
 			}
 		}
-		if t.Split && t.Stray == "" {
-			// An older rota's flat file beside the folder, with or without a root line.
+		if t.Split {
+			// An older rota's flat file beside the folder, with or without a root
+			// line. A root line whose file the disk lacks is no stray; an indexed
+			// path that is not a regular file stays one, so the walk reports it.
 			flat := TopicsDir + "/" + t.Slug + ".md"
-			if fi, err := os.Lstat(filepath.Join(c.Dir, filepath.FromSlash(flat))); err == nil && fi.Mode().IsRegular() {
+			if t.Stray != "" {
+				if _, err := os.Lstat(filepath.Join(c.Dir, filepath.FromSlash(t.Stray))); errors.Is(err, os.ErrNotExist) {
+					t.Stray = ""
+				}
+			} else if fi, err := os.Lstat(filepath.Join(c.Dir, filepath.FromSlash(flat))); err == nil && fi.Mode().IsRegular() {
 				t.Stray = flat
 			}
 		}
@@ -147,7 +153,7 @@ func subtopics(parent Topic, readme string) (out []Topic, bad []string) {
 		}
 		sub := strings.TrimPrefix(strings.TrimSpace(m[1]), parent.Name+": ")
 		name := parent.Name + ": " + sub
-		out = append(out, Topic{Name: name, Slug: Slugify(name), Hook: strings.TrimSpace(m[3]), File: dir + "/" + m[2] + ".md", Parent: parent.Name})
+		out = append(out, Topic{Name: name, Slug: topicmatch.Slugify(name), Hook: strings.TrimSpace(m[3]), File: dir + "/" + m[2] + ".md", Parent: parent.Name})
 	}
 	return out, bad
 }

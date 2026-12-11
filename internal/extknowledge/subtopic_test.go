@@ -336,3 +336,29 @@ func TestUnreadableStrayFailsEveryWalk(t *testing.T) {
 		t.Error("stats: want an error")
 	}
 }
+
+// An index that lists the flat path beside the folder, with no flat file on
+// disk, has no stray file to warn about.
+func TestNoStrayWhenIndexedFlatFileIsAbsent(t *testing.T) {
+	f := strayFixture(t)
+	gittest.Run(t, f.a, "rm", "-q", "topics/godot.md")
+	gittest.Run(t, f.a, "commit", "-q", "-m", "drop flat file")
+	gittest.Run(t, f.a, "push", "-q")
+	c := f.clone()
+	ts, err := c.Topics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range ts {
+		if x.Stray != "" {
+			t.Fatalf("topic %+v reports a stray for a file the disk lacks", x)
+		}
+	}
+	res, err := c.QueryWith([]string{"Godot"}, QueryOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Strays) != 0 || strings.Contains(res.Text, "stray") {
+		t.Fatalf("false stray warning: %+v", res)
+	}
+}

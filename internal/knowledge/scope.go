@@ -114,9 +114,9 @@ func ReadFile(path string) (string, error) {
 }
 
 // writeText writes text atomically, creating the parent directory first.
-func writeText(path, text string, write func(string, []byte) error) error {
+func writeText(path, text string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
 	}
-	return write(path, []byte(text))
+	return fsio.WriteFileAtomic(path, []byte(text))
 }

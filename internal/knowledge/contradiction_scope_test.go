@@ -1,7 +1,6 @@
 package knowledge
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -19,7 +18,7 @@ func twoScopes(t *testing.T, umbrella, api string) Store {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := writeText(km, md, func(p string, b []byte) error { return os.WriteFile(p, b, 0o644) }); err != nil {
+		if err := writeText(km, md); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -491,7 +491,7 @@ func TestStubOnThroughFrontMatterWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fm, _, _ := frontmatter.Parse(got)
+	fm, _ := frontmatter.Parse(got)
 	if frontmatter.Str(fm, "title") != "Fog: the #1 risk" || !reflect.DeepEqual(fm["depends"], []string{"M00"}) {
 		t.Errorf("did not round-trip: %#v", fm)
 	}
