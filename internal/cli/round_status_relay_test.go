@@ -88,11 +88,11 @@ func TestWorkerPollRejectsSupersededCompletionInTextAndJSON(t *testing.T) {
 }
 
 func (h *statusRelayHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(h) }
-func (h *statusRelayHost) ReadPane(context.Context, string, string, int) (string, error) {
+func (h *statusRelayHost) ReadPane(context.Context, string, string, int) (host.PaneRead, error) {
 	if len(h.captures) > 0 {
 		h.pane, h.captures = h.captures[0], h.captures[1:]
 	}
-	return h.pane, nil
+	return host.PaneRead{Text: h.pane, History: true, Unwrapped: true}, nil
 }
 func (h *statusRelayHost) Status(context.Context, string, string) host.AgentStatus {
 	return host.AgentStatus{State: h.native}

@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
@@ -147,19 +146,10 @@ func lastSentinel(lines []string, gutter bool) (state, evidence string, ok, stal
 		return
 	}
 	inRelay := usagelimit.RelayMask(lines, gutter, false)
-	width, peers := 0, 0
-	for _, l := range lines {
-		n := utf8.RuneCountInString(l)
-		if n > width {
-			width, peers = n, 1
-		} else if n == width {
-			peers++
-		}
-	}
 	// Keep the multiline whitespace/evidence rules, but never search later
 	// lines for a match. Blank prefixes share their first non-whitespace byte
 	// and cached result, so even long blank runs are scanned only once.
-	offset, start, startLine, matchedStart := 0, 0, 0, -1
+	offset, start, matchedStart := 0, 0, -1
 	var matchedState, matchedEvidence string
 	for i, l := range lines {
 		at := offset
@@ -176,12 +166,9 @@ func lastSentinel(lines []string, gutter bool) (state, evidence string, ok, stal
 			continue
 		}
 		if start < at {
-			start, startLine = at, i
+			start = at
 		}
 		for start < len(text) && strings.ContainsRune(" \t\r\n\f", rune(text[start])) {
-			if text[start] == '\n' {
-				startLine++
-			}
 			start++
 		}
 		if start != matchedStart {
@@ -193,8 +180,7 @@ func lastSentinel(lines []string, gutter bool) (state, evidence string, ok, stal
 				}
 			} else if m := doneRe.FindStringSubmatchIndex(rest); m != nil {
 				if ev := strings.TrimSpace(rest[m[4]:m[5]]); !isPlaceholder(ev) {
-					endLine := startLine + strings.Count(rest[:m[5]], "\n")
-					matchedState, matchedEvidence = StateDone, joinWrapped(lines, inRelay, endLine, ev, width, peers)
+					matchedState, matchedEvidence = StateDone, ev
 				}
 			}
 		}
@@ -234,41 +220,6 @@ func noSentinelEvidence(full, window []string, gutter bool, lines int) string {
 		}
 	}
 	return noSentinelBase + ": ROTA-DONE seen only inside a relay echo (masked)"
-}
-
-// reWrapStop starts a line that is never a continuation of a wrapped
-// sentinel: the worker's reply marker (the marker set of reDone), the input
-// prompt, a box border, the permission footer or a sentinel.
-var reWrapStop = regexp.MustCompile(`^\s*(?:[●⏺•❯>┃╭╰│─┌└├⏵?]|ROTA-)`)
-
-// maxWrapJoins bounds how many continuation lines joinWrapped appends.
-const maxWrapJoins = 3
-
-// joinWrapped repairs a DONE line the terminal soft-wrapped (Core hands over
-// the screen as rendered, with no unwrapped read). The pane width is the
-// longest line; the DONE line is wrapped only when it is exactly that wide and
-// another line (a border, a prior wrapped line) is as wide, since a wrapped
-// segment fills the width. The continuation must be one unindented token that
-// is no prompt, border, reply marker or sentinel. Only a one-token evidence is
-// extended, so prose after the sentinel is never glued on.
-// width and peers describe the widest lines, measured once for the capture.
-func joinWrapped(lines []string, inRelay []bool, at int, ev string, width, peers int) string {
-	if ev == "" || strings.ContainsAny(ev, " \t") || at >= len(lines) {
-		return ev
-	}
-	full := utf8.RuneCountInString(lines[at])
-	for n := 0; full == width && peers > 1 && n < maxWrapJoins && at+1 < len(lines); n++ {
-		next := lines[at+1]
-		if next == "" || strings.ContainsAny(next, " \t") || inRelay[at+1] || reWrapStop.MatchString(next) {
-			break
-		}
-		ev += next
-		at++
-		if utf8.RuneCountInString(next) < width {
-			break
-		}
-	}
-	return ev
 }
 
 func firstMatch(res []*regexp.Regexp, s string) string {

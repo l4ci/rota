@@ -134,7 +134,8 @@ func (o *orca) Spawn(ctx context.Context, s SpawnOpts) (string, error) {
 		return h, e
 	}
 	for waited := 0; waited < s.BootTimeout; waited += 2 {
-		p, e := o.ReadPane(ctx, s.Slot, h, 0)
+		capture, e := o.ReadPane(ctx, s.Slot, h, 0)
+		p := capture.Text
 		if errors.Is(e, ErrPaneGone) {
 			// The terminal exited during boot: nothing will come up, so report
 			// the cause now instead of waiting out the boot timeout.
@@ -179,15 +180,19 @@ func orcaReady(p string) bool {
 	return bootReady(p, true)
 }
 
-func (o *orca) ReadPane(ctx context.Context, slot, h string, lines int) (string, error) {
+func (o *orca) ReadPane(ctx context.Context, slot, h string, lines int) (PaneRead, error) {
 	if h == "" {
-		return "", nil
+		return PaneRead{}, nil
 	}
 	v, e := o.decodeOrca(h)
 	if e != nil {
-		return "", e
+		return PaneRead{}, e
 	}
-	return o.readPane(ctx, &v, lines)
+	text, err := o.readPane(ctx, &v, lines)
+	if err != nil {
+		return PaneRead{}, err
+	}
+	return paneRead(text, lines, false, false), nil
 }
 
 func (o *orca) readPane(ctx context.Context, v *orcaHandle, lines int) (string, error) {

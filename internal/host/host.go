@@ -418,13 +418,14 @@ type Host interface {
 	// classes: each adapter's Send passes its result through classifySend, so a
 	// failure with no stated class reads as ErrMaybeSubmitted.
 	Send(ctx context.Context, slot, handle, file string) error
-	// ReadPane is the one pane read. It returns the recent pane text with soft
-	// wraps joined; "" and a nil error for a slot without a handle or a pane
-	// with no text. The error rule is the same on every backend: an error
+	// ReadPane returns the last lines text rows, with soft wraps joined where
+	// supported. PaneRead reports the actual row count, wrap guarantee and
+	// history support. lines <= 0 reads the screen without a history request.
+	// An absent handle yields the zero read and nil error. An error
 	// wrapping ErrPaneGone proves the pane or its window is gone; any other
 	// error says only that the read failed, which is not proof of anything.
-	// Text is "" whenever the error is non-nil.
-	ReadPane(ctx context.Context, slot, handle string, lines int) (string, error)
+	// The read is zero whenever the error is non-nil.
+	ReadPane(ctx context.Context, slot, handle string, lines int) (PaneRead, error)
 	// Status returns the backend's native state and separate reason. The
 	// zero value means no native status. StatusGone proves the session exited;
 	// StatusUnverifiable means the host could not establish whether it lives.
@@ -465,8 +466,8 @@ func (r refused) Spawn(context.Context, SpawnOpts) (string, error) {
 func (r refused) Send(context.Context, string, string, string) error {
 	return classifySend(fmt.Errorf("%w: %w", ErrNotSubmitted, r.err())) // nothing was sent
 }
-func (r refused) ReadPane(context.Context, string, string, int) (string, error) {
-	return "", r.err()
+func (r refused) ReadPane(context.Context, string, string, int) (PaneRead, error) {
+	return PaneRead{}, r.err()
 }
 func (r refused) Status(context.Context, string, string) AgentStatus { return AgentStatus{} }
 func (r refused) Kill(context.Context, string, string) error         { return r.err() }

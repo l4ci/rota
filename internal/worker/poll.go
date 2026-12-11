@@ -14,7 +14,6 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/ledger"
-	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
@@ -87,16 +86,16 @@ func (m *widenMemo) remember(key string, sum [32]byte) {
 // the capture fills the window, no sentinel was accepted and the pane changed
 // since the last wider read. It keeps the wider classification only when that
 // finds a sentinel.
-func widenForSentinel(memo *widenMemo, ctx context.Context, h host.Host, t pollTarget, st, ev, text string, lines int, native host.AgentStatus) (string, string) {
+func widenForSentinel(memo *widenMemo, ctx context.Context, h host.Host, t pollTarget, st, ev string, capture host.PaneRead, lines int, native host.AgentStatus) (string, string) {
 	if st == StateDone || st == StateBlocked || lines <= 0 || lines >= sentinelScanLines {
 		return st, ev
 	}
-	if !strings.HasPrefix(ev, noSentinelBase) || len(pystr.Splitlines(text)) < lines {
+	if !strings.HasPrefix(ev, noSentinelBase) || capture.Rows < lines || !capture.History {
 		return st, ev
 	}
 	// An idle pane that has not changed since the last wider read has nothing
 	// new to find: a wait loop re-classifies the same text every pass.
-	key, sum := t.name+"\x00"+t.handle, sha256.Sum256([]byte(text))
+	key, sum := t.name+"\x00"+t.handle, sha256.Sum256([]byte(capture.Text))
 	if memo.covered(key, sum) {
 		return st, ev
 	}
@@ -105,10 +104,10 @@ func widenForSentinel(memo *widenMemo, ctx context.Context, h host.Host, t pollT
 		return st, ev // a failed read is retried on the next pass
 	}
 	memo.remember(key, sum)
-	if !strings.Contains(wide, "ROTA-DONE") {
+	if !strings.Contains(wide.Text, "ROTA-DONE") {
 		return st, ev
 	}
-	if ws, we := ClassifyFor(t.kind, wide, false, sentinelScanLines, native); ws == StateDone {
+	if ws, we := ClassifyFor(t.kind, wide.Text, false, sentinelScanLines, native); ws == StateDone {
 		return ws, we
 	}
 	return st, ev
@@ -125,12 +124,12 @@ func (e Env) gateRelayCapture(ctx context.Context, h host.Host, t *pollTarget, s
 		return st, ev
 	}
 	history, err := readPane(ctx, h, *t, relayHistoryLines)
-	if err != nil || !doneAfterRelay(t.kind, history, 0, t.relayPending) {
+	if err != nil || !doneAfterRelay(t.kind, history.Text, 0, t.relayPending) {
 		return st, ev
 	}
 	// Use the recovered capture's own sentinel and masking rules. Seeing only
 	// the marker, an idle host or a delivery acknowledgment is not completion.
-	if hs, he := ClassifyFor(t.kind, history, false, 0, host.AgentStatus{}); hs == StateDone {
+	if hs, he := ClassifyFor(t.kind, history.Text, false, 0, host.AgentStatus{}); hs == StateDone {
 		t.relayObserved = true
 		return hs, he
 	}
@@ -759,7 +758,7 @@ func targetOf(targets []pollTarget, name string) pollTarget {
 // scrollback reads differ for a moment after a turn ends).
 func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, settle time.Duration, lines int, memo *widenMemo) (rows []PollRow, settling, slept bool) {
 	tr := h.Capabilities().TurnReader
-	first := map[string]string{}
+	first := map[string]host.PaneRead{}
 	finished := map[string]host.AgentStatus{} // slot -> native status of a finished turn
 	readErr := map[string]error{}             // slot -> why a pane read failed
 	for i, t := range targets {
@@ -771,7 +770,7 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 			}
 		}
 		first[t.name], readErr[t.name] = readPane(ctx, h, t, lines)
-		targets[i].relayObserved = t.relayPending > 0 && relayMarkerVisible(first[t.name], lines, t.relayPending)
+		targets[i].relayObserved = t.relayPending > 0 && relayMarkerVisible(first[t.name].Text, lines, t.relayPending)
 	}
 	if len(finished) < len(targets) {
 		e.Sleep(settle)
@@ -791,11 +790,11 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 			rows = append(rows, row)
 		}
 		if native, ok := finished[t.name]; ok {
-			st, ev := ClassifyFor(t.kind, first[t.name], false, lines, native)
+			st, ev := ClassifyFor(t.kind, first[t.name].Text, false, lines, native)
 			st, ev = widenForSentinel(memo, ctx, h, t, st, ev, first[t.name], lines, native)
-			t.relayMarker = t.relayPending > 0 && relayMarkerVisible(first[t.name], lines, t.relayPending)
+			t.relayMarker = t.relayPending > 0 && relayMarkerVisible(first[t.name].Text, lines, t.relayPending)
 			targets[i].relayMarker = t.relayMarker
-			st, ev = e.gateRelayCapture(ctx, h, &t, st, ev, first[t.name], lines)
+			st, ev = e.gateRelayCapture(ctx, h, &t, st, ev, first[t.name].Text, lines)
 			targets[i].relayObserved = t.relayObserved
 			push(PollRow{t.name, st, ev})
 			continue
@@ -806,13 +805,13 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 			err = readErr[t.name]
 		}
 		native = withReadFailure(native, err)
-		moved := first[t.name] != second
-		st, ev := ClassifyFor(t.kind, second, moved, lines, native)
+		moved := first[t.name].Text != second.Text
+		st, ev := ClassifyFor(t.kind, second.Text, moved, lines, native)
 		st, ev = widenForSentinel(memo, ctx, h, t, st, ev, second, lines, native)
-		t.relayMarker = t.relayPending > 0 && relayMarkerVisible(second, lines, t.relayPending)
+		t.relayMarker = t.relayPending > 0 && relayMarkerVisible(second.Text, lines, t.relayPending)
 		targets[i].relayMarker = t.relayMarker
 		t.relayObserved = t.relayObserved || t.relayMarker
-		st, ev = e.gateRelayCapture(ctx, h, &t, st, ev, second, lines)
+		st, ev = e.gateRelayCapture(ctx, h, &t, st, ev, second.Text, lines)
 		targets[i].relayObserved = t.relayObserved
 		if st == StateUnknown {
 			// herdr says why it could not classify the agent; a failing or
@@ -833,7 +832,7 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 
 // readPane reads a slot's pane. err says the read failed, which is not the
 // same as a pane with no text.
-func readPane(ctx context.Context, h host.Host, t pollTarget, lines int) (text string, err error) {
+func readPane(ctx context.Context, h host.Host, t pollTarget, lines int) (host.PaneRead, error) {
 	return h.ReadPane(ctx, t.name, t.handle, lines)
 }
 

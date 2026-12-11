@@ -545,6 +545,8 @@ The autopilot skips that refusal and continues to the next candidate.
 
 ## Waiting on workers
 
+Pane reads include retained scrollback on tmux and herdr, so a DONE line can still be found after it leaves the visible screen. Core joins token continuations using its terminal width; its plain-text API cannot prove every soft wrap. Orca supplies only the screen. A missing sentinel on a limited capture remains unproven completion.
+
 `rota round wait [<slot>...] [--timeout <s>]` blocks until a worker needs attention and prints
 the slot and its state as JSON, so the orchestrator never polls in its own context. It
 classifies with the same rules as `rota worker poll` (sentinels, `limited`, `dead`, then the

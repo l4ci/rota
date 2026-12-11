@@ -96,13 +96,13 @@ func TestStatusDrivenCompletionRejectsNewerWork(t *testing.T) {
 	}
 }
 
-func (h *relayRoundHost) ReadPane(context.Context, string, string, int) (string, error) {
+func (h *relayRoundHost) ReadPane(context.Context, string, string, int) (host.PaneRead, error) {
 	if len(h.panes) == 0 {
-		return h.capture, nil
+		return host.PaneRead{Text: h.capture, History: true, Unwrapped: true}, nil
 	}
 	pane := h.panes[0]
 	h.panes = h.panes[1:]
-	return pane, nil
+	return host.PaneRead{Text: pane, History: true, Unwrapped: true}, nil
 }
 
 func TestRelayCompletionWithoutCommitAllowsNextAssignment(t *testing.T) {

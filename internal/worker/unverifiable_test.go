@@ -20,8 +20,8 @@ type unreadableHost struct {
 }
 
 func (u unreadableHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(u) }
-func (u unreadableHost) ReadPane(context.Context, string, string, int) (string, error) {
-	return "", u.err
+func (u unreadableHost) ReadPane(context.Context, string, string, int) (host.PaneRead, error) {
+	return host.PaneRead{Text: "", History: true, Unwrapped: true}, u.err
 }
 
 func TestClassifyUnverifiableHostStatus(t *testing.T) {
