@@ -200,7 +200,7 @@ func TestCreate(t *testing.T) {
 	}
 	t.Run("missing section still burns the ID", func(t *testing.T) {
 		f, _ := proj(t, map[string]string{".rota/BACKLOG.md": "# TODO\n\n## Bugs\n", ".rota/counters.json": "{}\n"})
-		if _, err := f.Create(CreateInput{Kind: "tasks", Title: "x"}); !errors.Is(err, ErrNotFound) {
+		if _, err := f.Create(CreateInput{Kind: "tasks", Title: "Fix the thing"}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("err = %v", err)
 		}
 		if !strings.Contains(read(t, f, ".rota/counters.json"), `"tasks": 1`) {
@@ -209,7 +209,7 @@ func TestCreate(t *testing.T) {
 	})
 	t.Run("missing BACKLOG.md leaves the counter alone", func(t *testing.T) {
 		f, _ := proj(t, map[string]string{".rota/counters.json": "{}\n"})
-		if _, err := f.Create(CreateInput{Kind: "tasks", Title: "x"}); !errors.Is(err, ErrNotFound) {
+		if _, err := f.Create(CreateInput{Kind: "tasks", Title: "Fix the thing"}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("err = %v", err)
 		}
 		if read(t, f, ".rota/counters.json") != "{}\n" {
