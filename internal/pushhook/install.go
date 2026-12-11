@@ -87,8 +87,8 @@ func Install(ctx context.Context, run git.Runner, poolRoot, wt string) error {
 		}
 	}
 	// Link standard hook names even when the project has not installed them
-	// yet. Dangling links are ignored by git and start working when a hook is
-	// added later, without waiting for the slot's next assignment.
+	// yet. Git ignores dangling links; they become active as soon as the
+	// project creates their targets.
 	for _, name := range strings.Fields(`applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-receive update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change`) {
 		target := filepath.Join(dir, name)
 		if _, err := os.Lstat(target); os.IsNotExist(err) {
