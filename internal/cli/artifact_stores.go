@@ -102,16 +102,18 @@ func openPlans(c *Ctx) (root string, st plan.Store, err error) {
 		return root, plan.Files(root), nil
 	}
 	item := func(id string) (artifact.Notes, error) {
+		c.deps().freshReads()
 		return itemNotes(c, id, &who{})()
 	}
 	slices := func() (plan.SliceStore, error) {
+		c.deps().freshReads()
 		be, err := issuesBackend(c)
 		if err != nil {
 			return nil, err
 		}
 		return be, nil
 	}
-	return root, plan.NewNotes(item, slices, func(msg string) { c.Warn("%s", msg) }), nil
+	return root, plan.NewNotes(itemNoteLockDir(c, root), item, slices, func(msg string) { c.Warn("%s", msg) }), nil
 }
 
 // openItems is where plan uncertain looks for open item id.
