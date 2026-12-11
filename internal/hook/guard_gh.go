@@ -131,20 +131,24 @@ func (g *guard) patternCommand(words []string, sc scope) {
 		g.deny("guard cannot read unquoted command word %q: a brace group or glob can name a forge CLI; write the program name plainly", words[i])
 		return
 	}
+	// Whatever program the line runs, a word the shell expands may become a
+	// forge CLI: judge it by content, not by the wrapper in front (#5351).
+	for _, w := range words {
+		if g.pattern[w] && patternNames(w, forgeNames) {
+			g.deny("guard cannot read unquoted %q: a brace group or glob can name gh, glab or rota; quote it", w)
+			return
+		}
+	}
 	if filepath.Base(words[i]) != "rota" {
 		return
 	}
-	// Flag values shift the verb positions, so refuse a pattern word at any
-	// position before `--`.
-	var head []string
+	// Flag values shift the verb positions, so look at every word before `--`
+	// for one that can build a tracker call verb.
 	for _, w := range words[i+1:] {
 		if w == "--" {
 			break
 		}
-		head = append(head, w)
-	}
-	for _, w := range head {
-		if g.pattern[w] {
+		if g.pattern[w] && patternNames(w, trackerNames) {
 			g.deny("guard cannot read unquoted rota word %q: a brace group or glob can build a tracker call; write the verb plainly", w)
 			return
 		}
