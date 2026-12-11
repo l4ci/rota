@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -371,5 +372,33 @@ func TestGuardForgePreviewOptionValue(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A hidden word anywhere in an api call is refused when the endpoint names a
+// merge path (#5322), whatever option carries it. A readable non-merge
+// endpoint keeps its behaviour.
+func TestGuardForgeHiddenWordAtMergeEndpoint(t *testing.T) {
+	const gh = `guard cannot read "%s" in a gh api call that can reach a merge path; run the command plainly`
+	const glab = `guard cannot read "%s" in a glab api call that can reach a merge path; run the command plainly`
+	for _, tc := range []struct{ line, reason string }{
+		{`gh api -X GET repos/o/r/pulls/12/merge --input "$F"`, fmt.Sprintf(gh, `$F`)},
+		{`gh api -X GET repos/o/r/pulls/12/merge -f "a=$V"`, fmt.Sprintf(gh, `a=$V`)},
+		{`gh api -X GET repos/o/r/pulls/12/merge -F a=$V`, fmt.Sprintf(gh, `a=$V`)},
+		{`gh api -X GET repos/o/r/pulls/12/merge --field=a=$V`, fmt.Sprintf(gh, `--field=a=$V`)},
+		{`glab api -X GET projects/1/merge_trains/merge_requests/2 --input "$F"`, fmt.Sprintf(glab, `$F`)},
+		{`glab api -X GET projects/1/merge_requests/1/merge -F "a=$V"`, fmt.Sprintf(glab, `a=$V`)},
+		// Already refused by the position check, which keeps its reason.
+		{`gh api repos/o/r/pulls/12/merge --some-flag "$V"`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		// A readable endpoint that names no merge path keeps today's behaviour.
+		{`gh api repos/o/r/issues/5 --input "$F"`, ""},
+		{`gh api -X GET repos/o/r/issues/5 -f "a=$V"`, ""},
+		{`glab api projects/1/issues -F "a=$V"`, ""},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			if got := Guard(tc.line, guardEnv()); got != tc.reason {
+				t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
+			}
+		})
 	}
 }

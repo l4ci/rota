@@ -214,6 +214,17 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	// Preserve literal non-merge reads; an unknown or merge endpoint is unsafe.
 	uncertain = uncertain || (optionValueHidden &&
 		(endpointHidden || mergeEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")))
+	// Any hidden word can carry the method or a body (--input, -f after -X
+	// GET), so a call that can reach a merge path is refused for every one.
+	// Do not list the options (#5322). Refusals above keep their reasons.
+	if !uncertain && !g.legacy && (mergeEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")) {
+		for i, a := range args {
+			if c.hidden(i) {
+				g.deny("guard cannot read %q in a %s api call that can reach a merge path; run the command plainly", a, cli.name)
+				return true
+			}
+		}
+	}
 	readOnly := !fields && (method == "" || method == "GET" || method == "HEAD") &&
 		!strings.HasSuffix(strings.TrimRight(path, "/"), "graphql")
 	uncertain = uncertain || (endpointHidden && !readOnly)
