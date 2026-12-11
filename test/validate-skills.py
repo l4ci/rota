@@ -148,7 +148,7 @@ def check_manual_only(path, text, issues):
         return
     # One parser everywhere (CI has no PyYAML): the one shape rota writes.
     body = yaml_path.read_text(encoding="utf-8")
-    m = re.search(r"(?m)^policy:[ \t]*\n[ \t]+allow_implicit_invocation:[ \t]*(true|false)[ \t]*$", body)
+    m = re.search(r"(?m)^policy:[ \t]*\n[ \t]+allow_implicit_invocation:[ \t]*(true|false)[ \t]*(?:#.*)?$", body)
     val = None if not m else m.group(1) == "true"
     if val is not False:
         issues.append(f"{yaml_path.as_posix()}: needs policy.allow_implicit_invocation: false")
@@ -175,6 +175,18 @@ def check_flag_consistency(skill_files, issues):
     if listed != flagged:
         issues.append(f"{conv.as_posix()}: flagged-skill list {sorted(listed)} differs from the "
                       f"disable-model-invocation flags set {sorted(flagged)}")
+    # The docs page's manual_only key feeds the generated index and site: it follows SKILL.md.
+    for s in sorted(skill_files):
+        page = Path("docs/skills") / f"{s.parent.name}.md"
+        if not page.is_file():
+            continue  # a minimal tree has no docs pages; skilldocs reports a missing page
+        try:
+            docs_flag = load_front_matter(page)[0].get("manual_only")
+        except FmError:
+            continue  # skilldocs reports it
+        if docs_flag is not None and docs_flag != (s.parent.name in flagged):
+            issues.append(f"{page.as_posix()}: manual_only is {str(docs_flag).lower()} but {s.as_posix()} "
+                          f"disable-model-invocation is {str(s.parent.name in flagged).lower()}")
     # Another skill's text must not tell a model to run a flagged skill: it cannot. Only
     # imperative clauses are flagged (a command to run it, or a command whose object it is);
     # prose references ("see", "like ... does", tables) pass, and so does an explicit offer
