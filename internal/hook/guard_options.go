@@ -130,6 +130,12 @@ func readWrapperOptionMode(prog string, args []string, lost []bool, legacy bool)
 		index := 0
 		if !attached {
 			value = spec.fallback
+			if spec.mode == wrapperOptionalNext && len(args) > 1 && args[1] == "-" {
+				// GNU parallel consumes this value and can replace option dashes
+				// or the git subcommand. Refuse this ambiguous reading.
+				r.ok = false
+				return r
+			}
 			takeNext := spec.mode == wrapperRequired || (spec.mode == wrapperOptionalNext && len(args) > 1 && !strings.HasPrefix(args[1], "-") && !parallelSeps[args[1]])
 			if takeNext {
 				if len(args) < 2 {
