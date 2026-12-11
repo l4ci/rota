@@ -4,11 +4,9 @@ package host
 import (
 	"context"
 	"github.com/l4ci/rota/internal/harness"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // Send submits the file and confirms pickup: it returns once the agent is
@@ -85,7 +83,7 @@ func (h *herdr) send(ctx context.Context, slot, handle, file string) error {
 	if jget(r.Stderr, "error.code") == "agent_blocked" {
 		return ErrDialogOpen
 	}
-	if h.briefOnPrompt(ctx, name, text) {
+	if briefOnPrompt(h.promptPane(ctx, name), text) {
 		return h.submitTyped(ctx, name)
 	}
 	return ErrNotSubmitted
@@ -117,34 +115,10 @@ func (h *herdr) SubmitPending(ctx context.Context, slot, handle, file string) (b
 		return false, nil
 	}
 	name := AgentName(slot, handle)
-	if h.Status(ctx, slot, handle).State != StatusIdle || !h.briefOnPrompt(ctx, name, strings.TrimRight(text, "\n")) {
+	if h.Status(ctx, slot, handle).State != StatusIdle || !briefOnPrompt(h.promptPane(ctx, name), strings.TrimRight(text, "\n")) {
 		return false, nil
 	}
 	return true, h.submitTyped(ctx, name)
-}
-
-// pastePlaceholder is how Claude Code shows a long paste on the prompt line.
-var pastePlaceholder = regexp.MustCompile(`\[Pasted text #\d+( \+\d+ lines)?\]`)
-
-// briefOnPrompt reports whether the brief sits unsent on the prompt line: the
-// text after the pane's last prompt marker holds either the tail of text or a
-// paste placeholder. The tail is the brief's last line: it is typed last, so it
-// is there only when the whole brief is. Scrollback above the marker is a brief
-// already sent and never counts. Whitespace is dropped on both sides so soft
-// wraps do not matter.
-func (h *herdr) briefOnPrompt(ctx context.Context, name, text string) bool {
-	pane := h.promptPane(ctx, name)
-	i := strings.LastIndexAny(pane, promptMarkers)
-	if i < 0 {
-		return false
-	}
-	_, size := utf8.DecodeRuneInString(pane[i:])
-	prompt := pane[i+size:]
-	if pastePlaceholder.MatchString(prompt) {
-		return true
-	}
-	tail := briefTail(text)
-	return tail != "" && strings.Contains(squeeze(prompt), tail)
 }
 
 // promptPane is the recent pane text the prompt line is read from.
@@ -163,10 +137,6 @@ func (h *herdr) draftPane(ctx context.Context, name string) string {
 		return r.Stdout
 	}
 	return h.promptPane(ctx, name)
-}
-
-func squeeze(s string) string {
-	return strings.Join(strings.Fields(s), "")
 }
 
 // submitTyped confirms a brief already on the prompt line, pressing Enter

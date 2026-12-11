@@ -438,6 +438,11 @@ branch `<agent>/<issue>-<slug>`, picks the account and dispatches a short signed
 pointer to the standing contract (`round.brief`, else `skills/references/worker-contract.md`), the
 issue to read and dispute, the item's `## Out of scope` section when it has one, the siblings and the settled answers from `--settled-file`.
 
+If a herdr or tmux dispatch reports that the brief was never submitted, retry
+the dispatch. When the brief remains on the prompt, including a collapsed paste
+chip, the retry presses Enter without pasting another copy. Herdr also requires
+the agent to be idle before submitting the pending brief.
+
 If tmux reports a missing socket while replacing a worker, rota refuses to start another
 session. The refusal names `TMUX_TMPDIR` and includes the socket path tmux tried. Check that
 the command uses the same `TMUX_TMPDIR` as the original server; a missing socket alone does
