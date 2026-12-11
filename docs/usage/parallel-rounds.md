@@ -808,10 +808,25 @@ reads like `$X -f bar`, and `git $(echo push --force origin topic) --short` like
 `git $(echo status) --short`. Aliases already in the repo or user config (from an earlier
 `git config alias.p push`) are not read. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces
-(`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen. A harder stop
-belongs on the git or forge side (a pre-push hook, or branch protection that refuses base pushes from worker
-credentials). Codex
-workers have no guard (`doctor` warns when Codex tiers are set); a Codex guard is a separate piece of work.
+(`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen.
+
+Every worker worktree also has a git pre-push hook, for Claude, Codex and OpenCode alike.
+It receives the actual refs and object IDs from git, refuses updates to base branches, and
+allows a non-fast-forward update or deletion only on the slot's registered branch. Normal
+pushes to the worker's branch pass. Assignment, transfer and worktree rebuilding retain this
+hook through a worktree-local `core.hooksPath` and `extensions.worktreeConfig`; main and other
+worktrees keep their own hooks. The project's existing pre-push hook runs afterward with the
+same arguments and input, including hooks managed through a project `core.hooksPath`. Other
+project hooks remain linked through. The text guard stays as an early refusal and rejects
+`git push --no-verify` and changes to `core.hooksPath` without adding new shell parsing rules.
+
+The pre-push hook is the push stop for every harness, including pushes made by scripts or
+binaries. It does not cover forge API writes or `gh pr merge`; those keep the text guard's
+forge merge rule. Codex and OpenCode have no text command guard, so those operations remain
+outside their local guardrail. Hooks can be bypassed by deliberately changing configuration
+or using `--no-verify`; forge branch protection supplies the credential boundary. Projects
+with a shared `core.worktree` or `core.bare=true` must move those settings to the main
+worktree config before rota can enable worktree-local hooks.
 
 ## Layout
 

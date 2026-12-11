@@ -14,6 +14,10 @@ refs:
   - internal/cli/hook_install.go
   - internal/roundwatch/maintainer.go
   - internal/hook
+  - internal/pushhook
+  - internal/cli/hook_push.go
+  - internal/worker/pool.go
+  - internal/worker/reset.go
   - internal/doctor/doctor.go
   - internal/doctor/codex.go
 ---
@@ -148,6 +152,16 @@ old: none (new in D1)
 note: reads the session JSON from stdin, writes the state file, then runs `--then` (through `sh -c`) with the same bytes on stdin and the real stdout and stderr, and returns after it. Without `--then` it prints nothing, which leaves an empty statusline; `rota hook install` never installs that form over an existing statusline (see below). When `ROTA_SLOT` is set (a worker's own session) and the payload carries a `session_id`, the dump also records the session id and `transcript_path` for that slot under `<git-common-dir>/rota/slot-session/<slot>.json`, so the round ledger can name the session and its tokens when the issue ends (#3137); a failure there is silent. The dump runs first and its failure never skips the command. `--then` exiting non-zero still exits 0, with the command's stdout passed through unchanged.
 note: no global `--json`: stdout belongs to the wrapped command. The verb rejects `--json` (exit 2).
 env: `ROTA_TEST_NOW=<rfc3339>` fixes `updatedAt` and the 24 h expiry. Not part of the CLI.
+
+### rota hook pre-push
+rota hook pre-push <remote-name> <remote-url>
+repo: the linked worker worktree where git invokes the hook
+input: git pre-push rows (`local-ref local-sha remote-ref remote-sha`), one per update
+exit: 0 when policy and the project hook pass; nonzero refuses the push, including unreadable registry, malformed input or failed ancestry checks.
+note: the push stop for every harness: Claude, Codex and OpenCode run this through git, without harness hooks or `ROTA_SLOT`. The slot is found by worktree path in the main checkout's worker registry. Base branch updates (main, master, slot base and home base) are refused. Deletes and non-fast-forward updates to any ref other than the registered own branch are refused. New refs and fast-forward updates are allowed. A non-fast-forward is determined by `git merge-base --is-ancestor`, regardless of flags or configured refspecs.
+note: pool provisioning and task reset install a worktree-local `core.hooksPath` under that worktree's git directory and enable `extensions.worktreeConfig`. Assignment, retry, transfer and recreation use these paths. Main and other worktrees receive no rota hook. Shared `core.worktree` or `core.bare=true` requires migration to main's worktree config first; installation refuses rather than changing the main checkout's interpretation.
+note: the previous hooks directory is saved on installation. Other project hooks are linked through. After checking every update, the verb runs an executable project pre-push hook at its original path, preserving its arguments, stdin, working directory and output; a project refusal stops the push. Both project `core.hooksPath` and common `.git/hooks` are supported.
+note: forge API writes and `gh pr merge` do not invoke git push and are not covered. The text guard retains the forge merge rule and early push refusals, including `--no-verify` and `core.hooksPath` overrides. It remains absent for Codex and OpenCode. A deliberately bypassed git hook is outside this guardrail; forge branch protection remains the credential boundary.
 
 ### rota hook stop
 rota hook stop
