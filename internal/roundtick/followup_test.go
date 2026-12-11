@@ -2,6 +2,7 @@ package roundtick
 
 import (
 	"context"
+	"errors"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/landing"
 	"reflect"
@@ -255,7 +256,6 @@ func TestFollowUpPendingReasons(t *testing.T) {
 		{"roster short", busy, fu{size: 2}, "", "roster"},
 		{"manual loop", []Slot{{Name: "ben", State: "idle"}}, fu{manual: true}, "", "round.reviewLoop is manual"},
 		{"accounts cooling", []Slot{{Name: "ben", State: "idle"}}, fu{}, "every account is cooling down", "every account is cooling down"},
-		{"refused", []Slot{{Name: "ben", State: "idle"}}, fu{refuse: map[string]error{"#7": &round.BlockedError{By: blockedby.Overlap, Msg: "the receiver guard said no"}}}, "", "the receiver guard said no"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -295,34 +295,6 @@ func TestFollowUpSupportStartsNothing(t *testing.T) {
 	}
 	if len(x.started) != 0 {
 		t.Fatalf("started %v on a support machine", x.started)
-	}
-}
-
-// #2579: observation proposes the follow-up start without calling Start, and
-// backlog does not propose the slot it would take.
-func TestFollowUpObserveProposesOnly(t *testing.T) {
-	f := &fake{
-		slots: []Slot{{Name: "ben", State: "idle"}, {Name: "dana", State: "working", Issue: "#3"}},
-		cands: []round.Candidate{cand("#5", true)},
-	}
-	x := &fu{list: []FollowUp{{Issue: "#7", PR: "#70", Who: "alice"}}}
-	e := f.env()
-	e.Active = func() []string { return []string{"ben", "dana"} }
-	e.Observe = true
-	x.wire(f, &e)
-	r, err := Run(context.Background(), e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(x.started) != 0 || len(f.assigned) != 0 {
-		t.Fatalf("observation started %v assigned %v", x.started, f.assigned)
-	}
-	var got []string
-	for _, p := range r.Proposed {
-		got = append(got, p.Action.Action+" "+p.Target)
-	}
-	if strings.Join(got, ",") != "followup #7" {
-		t.Fatalf("proposed %v, want only the follow-up on the one idle slot", got)
 	}
 }
 
@@ -458,23 +430,6 @@ func TestFailedQueuedHeadMovedRefuses(t *testing.T) {
 	}
 }
 
-// Observation proposes the failed-gate follow-up and starts nothing.
-func TestFailedQueuedHeadObserveProposes(t *testing.T) {
-	_, e, x := failedQueued(landing.GatePass, "")
-	e.FailedHeads = map[string]FailedHead{"#11": {Head: "11:abc", Why: "stale: base moved"}}
-	e.Observe = true
-	r, err := Run(context.Background(), e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(x.failed) != 0 {
-		t.Fatalf("observation started %v", x.failed)
-	}
-	if !slices.ContainsFunc(r.Proposed, func(p Proposal) bool { return p.Action.Action == "followup" && p.Target == "#11" }) {
-		t.Fatalf("proposed %+v, want the follow-up", r.Proposed)
-	}
-}
-
 // Relay 2, item 3: the moved-head check reads past the tick's read cache, so a
 // push made during the gate starts nothing.
 func TestFailedQueuedHeadReadsFreshHead(t *testing.T) {
@@ -485,5 +440,129 @@ func TestFailedQueuedHeadReadsFreshHead(t *testing.T) {
 	}
 	if len(x.failed) != 0 {
 		t.Fatalf("started %v although the fresh head moved", x.failed)
+	}
+}
+
+// Both kinds preserve their messages while sharing cap, receiver, observation
+// and transfer-error behavior. Exercise the tick so later backlog work must
+// respect the slots and cap a proposed or executed follow-up consumed.
+func TestFollowUpStartOutcomes(t *testing.T) {
+	for _, kind := range []string{"asked", "failed"} {
+		for _, tc := range []struct {
+			name     string
+			observe  bool
+			reserve  bool
+			capped   bool
+			startErr error
+			pending  string
+			deferred string
+			fatal    bool
+		}{
+			{name: "start"},
+			{name: "reserve", reserve: true},
+			{name: "observe", observe: true},
+			{name: "capped", capped: true, pending: "accounts cooling"},
+			{name: "refused", startErr: &round.BlockedError{By: blockedby.Overlap, Msg: "receiver guard"}, pending: "the transfer to dana did not start: receiver guard"},
+			{name: "error", startErr: errors.New("transfer failed\nmore detail"), pending: "the transfer to dana did not start: transfer failed"},
+			{name: "no round", startErr: &round.BlockedError{By: blockedby.NoRound, Msg: "no round"}, fatal: true},
+			{name: "gate running", startErr: &round.BlockedError{By: landing.GateRunning, Msg: "land lock held"}, pending: "the transfer to dana did not start: land lock held", deferred: "gate running, deferred: land lock held"},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				f := &fake{slots: []Slot{{Name: "dana", State: "idle"}}, cands: []round.Candidate{cand("#5", true)}}
+				x := &fu{refuse: map[string]error{}}
+				e := f.env()
+				e.Cap, e.Observe = 1, tc.observe
+				if tc.observe {
+					e.Cap = 2 // backlog has cap left, but must skip the proposed slot
+				}
+				target, suffix := "#7", ", asked by alice on #70"
+				unchecked := "bounce cap, claim, overlap, account preflight and dispatch"
+				pendingPrefix := "alice on #70 waits: "
+				if kind == "asked" {
+					x.list = []FollowUp{{Issue: "#7", PR: "#70", Who: "alice"}}
+				} else {
+					target, suffix = "#11", ", gate failed: stale: conflict"
+					unchecked = "queued record, claim, overlap, account preflight and dispatch"
+					pendingPrefix = "the gate failure on #11 waits: "
+					f.queued = []string{"#11"}
+					e.Head = func(context.Context, string) (string, error) { return "head", nil }
+					e.FailedHeads = map[string]FailedHead{"#11": {Head: "head", Why: "stale: conflict"}}
+				}
+				x.refuse[target] = tc.startErr
+				if tc.deferred != "" {
+					// The held gate stops later follow-up starts in this loop and
+					// (for asked input) the failed-follow-up loop after it.
+					f.cands = nil
+					f.queued = append(f.queued, "#12")
+					e.Head = func(context.Context, string) (string, error) { return "head", nil }
+					e.FailedHeads = map[string]FailedHead{
+						"#11": {Head: "head", Why: "stale: conflict"},
+						"#12": {Head: "head", Why: "stale: conflict"},
+					}
+					if kind == "asked" {
+						x.list = append(x.list, FollowUp{Issue: "#8", PR: "#80"})
+					}
+				}
+				if tc.reserve {
+					e.Active = func() []string { return []string{"ben"} }
+					x.reserve, x.size = []string{"dana"}, 1
+				}
+				if tc.capped {
+					e.Capped = func(context.Context) string { return "accounts cooling" }
+				}
+				x.wire(f, &e)
+				r, err := Run(context.Background(), e)
+				if tc.fatal {
+					if !errors.Is(err, tc.startErr) || !strings.Contains(err.Error(), "follow-up "+target) {
+						t.Fatalf("error %v, want wrapped follow-up refusal %v", err, tc.startErr)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if r.Deferred != tc.deferred {
+					t.Fatalf("deferred %q, want %q", r.Deferred, tc.deferred)
+				}
+				if tc.pending != "" {
+					want := []string{target + ": " + pendingPrefix + tc.pending}
+					if got := needs(r, "followup"); !reflect.DeepEqual(got, want) {
+						t.Fatalf("pending %v, want %v", got, want)
+					}
+					if len(x.started)+len(x.failed) != 0 {
+						t.Fatalf("started %v failed %v on a pending transfer", x.started, x.failed)
+					}
+					if tc.capped {
+						if len(f.assigned) != 0 {
+							t.Fatalf("assigned %v while capped", f.assigned)
+						}
+					} else if tc.deferred == "" && !reflect.DeepEqual(f.assigned, []string{"#5"}) {
+						t.Fatalf("assigned %v, want #5: refused follow-up consumes no cap or slot", f.assigned)
+					}
+					return
+				}
+				detail := "to dana"
+				if tc.reserve {
+					detail += " (reserve)"
+				}
+				wantAction := Action{Action: "followup", Target: target, Detail: detail + suffix}
+				if tc.observe {
+					want := []Proposal{{Action: wantAction, Unchecked: []string{unchecked}}}
+					if !reflect.DeepEqual(r.Proposed, want) || len(r.Did) != 0 || len(x.started)+len(x.failed) != 0 {
+						t.Fatalf("proposals %+v did %+v starts %v %v, want only %+v", r.Proposed, r.Did, x.started, x.failed, want)
+					}
+				} else {
+					if !slices.Contains(r.Did, wantAction) || len(x.started)+len(x.failed) != 1 {
+						t.Fatalf("did %+v starts %v %v, want %v", r.Did, x.started, x.failed, wantAction)
+					}
+					if kind == "failed" && len(needs(r, "gate-failed")) != 0 {
+						t.Fatalf("needs you %+v: started failure must leave needs you", r.NeedsYou)
+					}
+				}
+				if len(f.assigned) != 0 {
+					t.Fatalf("assigned %v after follow-up used the only slot/cap", f.assigned)
+				}
+			})
+		}
 	}
 }
