@@ -58,55 +58,123 @@ func splitKeep(s string) []string {
 	return out
 }
 
-// ParseGlossary reads the entries of a "## Glossary" body in document order.
-// leading is the prose before the first entry (or the "(no terms yet)" note).
-func ParseGlossary(body string) (entries []Term, leading string) {
+// glossSpan is one run of a Glossary body: a term block (term set) or text the
+// term grammar does not model (term nil), kept verbatim.
+type glossSpan struct {
+	term *Term
+	raw  string
+}
+
+// blockEnd is the end of the block that starts at lines[from-1]: the next top
+// bullet, or an unindented prose line after a blank line.
+func blockEnd(lines []string, from int) int {
+	sawBlank := false
+	for i := from; i < len(lines); i++ {
+		l := lines[i]
+		if bulletTop.MatchString(l) {
+			return i
+		}
+		if strings.TrimSpace(l) == "" {
+			sawBlank = true
+		} else if sawBlank && l[0] != ' ' && l[0] != '\t' {
+			return i
+		}
+	}
+	return len(lines)
+}
+
+// scanGlossary is the one scanner of a "## Glossary" body, used by the writer
+// (ParseGlossary) and the reader (glossaryBlocks). lead is the prose before the
+// first bullet; spans follow in document order.
+func scanGlossary(body string) (lead string, spans []glossSpan) {
 	lines := splitKeep(body)
 	i := 0
-	var lead strings.Builder
 	for i < len(lines) && !bulletTop.MatchString(lines[i]) {
-		lead.WriteString(lines[i])
+		lead += lines[i]
 		i++
 	}
 	for i < len(lines) {
 		m := termHead.FindStringSubmatch(strings.TrimRight(lines[i], "\n"))
 		if m == nil {
-			i++
+			// Not a term: keep it, and its sub-lines, up to the next top bullet.
+			j := i + 1
+			for j < len(lines) && !bulletTop.MatchString(lines[j]) {
+				j++
+			}
+			spans = append(spans, glossSpan{raw: strings.Join(lines[i:j], "")})
+			i = j
 			continue
 		}
-		t := Term{Name: strings.TrimSpace(m[1]), Aliases: []string{}, Nots: []string{}}
-		var parts []string
-		if rest := strings.TrimRight(m[2], " \t\r\f\v"); rest != "" {
-			parts = append(parts, rest)
-		}
-		i++
-		for i < len(lines) {
-			sub := lines[i]
-			if bulletTop.MatchString(sub) {
-				break
-			}
-			stripped := strings.TrimSpace(sub)
-			switch {
-			case stripped == "":
-			case aliasLine.MatchString(stripped):
-				if v := strings.TrimSpace(aliasLine.FindStringSubmatch(stripped)[1]); v != "" && v != "_none_" {
-					t.Aliases = pystr.SplitCSV(v)
-				}
-			case notLine.MatchString(stripped):
-				if v := strings.TrimSpace(notLine.FindStringSubmatch(stripped)[1]); v != "" {
-					t.Nots = pystr.SplitCSV(v)
-				}
-			case dateLine.MatchString(stripped):
-				t.Date = dateLine.FindStringSubmatch(stripped)[1]
-			default:
-				parts = append(parts, stripped)
-			}
-			i++
-		}
-		t.Definition = strings.TrimSpace(strings.Join(parts, " "))
-		entries = append(entries, t)
+		end := blockEnd(lines, i+1)
+		t := parseTermBlock(m, lines[i+1:end])
+		spans = append(spans, glossSpan{term: &t, raw: strings.Join(lines[i:end], "")})
+		i = end
 	}
-	return entries, lead.String()
+	return lead, spans
+}
+
+// parseTermBlock reads a term from its head match and its sub-lines.
+func parseTermBlock(m []string, subs []string) Term {
+	t := Term{Name: strings.TrimSpace(m[1]), Aliases: []string{}, Nots: []string{}}
+	var parts []string
+	if rest := strings.TrimRight(m[2], " \t\r\f\v"); rest != "" {
+		parts = append(parts, rest)
+	}
+	for _, sub := range subs {
+		stripped := strings.TrimSpace(sub)
+		switch {
+		case stripped == "":
+		case aliasLine.MatchString(stripped):
+			if v := strings.TrimSpace(aliasLine.FindStringSubmatch(stripped)[1]); v != "" && v != "_none_" {
+				t.Aliases = pystr.SplitCSV(v)
+			}
+		case notLine.MatchString(stripped):
+			if v := strings.TrimSpace(notLine.FindStringSubmatch(stripped)[1]); v != "" {
+				t.Nots = pystr.SplitCSV(v)
+			}
+		case dateLine.MatchString(stripped):
+			t.Date = dateLine.FindStringSubmatch(stripped)[1]
+		default:
+			parts = append(parts, stripped)
+		}
+	}
+	t.Definition = strings.TrimSpace(strings.Join(parts, " "))
+	return t
+}
+
+// ParseGlossary reads the entries of a "## Glossary" body in document order.
+// leading is the prose before the first entry (or the "(no terms yet)" note).
+func ParseGlossary(body string) (entries []Term, leading string) {
+	entries, leading, _ = parseGlossaryKeep(body)
+	return entries, leading
+}
+
+// parseGlossaryKeep is ParseGlossary plus the unparsed text. Text after a term
+// travels with it (keyed by lowercased name) when the entries are re-sorted;
+// two terms with the same lowercased name share one key, so their kept text
+// merges under the last of them. Spans keep their inner newlines; only the
+// group's outer blank lines are trimmed. Text before the first term joins leading.
+func parseGlossaryKeep(body string) (entries []Term, leading string, trailing map[string]string) {
+	lead, spans := scanGlossary(body)
+	trailing = map[string]string{}
+	raw := map[string]string{} // kept spans joined byte for byte, per term
+	last := ""
+	for _, sp := range spans {
+		if sp.term != nil {
+			entries = append(entries, *sp.term)
+			last = strings.ToLower(sp.term.Name)
+			continue
+		}
+		if last == "" {
+			lead += "\n" + sp.raw
+			continue
+		}
+		raw[last] += sp.raw
+	}
+	for k, v := range raw {
+		trailing[k] = "\n\n" + strings.Trim(v, "\n")
+	}
+	return entries, lead, trailing
 }
 
 func buildEntry(t Term, today string) string {
@@ -218,12 +286,13 @@ func mergeTerms(byKey map[string]Term, candidates []Term, today string, touch, n
 var noTermsNote = regexp.MustCompile(`(?m)^_\(no terms yet[^)]*\)_\s*$\n?`)
 
 // renderGlossaryBody renders entries sorted by lowercased name, keeping the
-// leading prose and dropping the empty-glossary placeholder.
-func renderGlossaryBody(byKey map[string]Term, leading, today string) string {
+// leading prose and the unparsed text that followed each term. It drops the
+// "(no terms yet)" note.
+func renderGlossaryBody(byKey map[string]Term, leading, today string, trailing map[string]string) string {
 	keys := strutil.SortedKeys(byKey)
 	parts := make([]string, len(keys))
 	for i, k := range keys {
-		parts[i] = buildEntry(byKey[k], today)
+		parts[i] = buildEntry(byKey[k], today) + trailing[k]
 	}
 	rendered := strings.Join(parts, "\n\n")
 	clean := strings.TrimRight(noTermsNote.ReplaceAllString(leading, ""), "\n")
@@ -288,7 +357,7 @@ func (s Store) glossaryWriteLocked(scope string, t Term, touch, notsProvided boo
 	if err != nil {
 		return "", false, err
 	}
-	entries, leading := ParseGlossary(text[st:en])
+	entries, leading, trailing := parseGlossaryKeep(text[st:en])
 	if c := CheckAliasCollisions(entries, []Term{t}); len(c) > 0 {
 		return "", false, fmt.Errorf("%w: %s", ErrAliasCollision, aliasMessage(c[0]))
 	}
@@ -298,7 +367,7 @@ func (s Store) glossaryWriteLocked(scope string, t Term, touch, notsProvided boo
 		byKey[strings.ToLower(e.Name)] = e
 	}
 	mergeTerms(byKey, []Term{t}, today, touch, notsProvided)
-	next := section.Replace(text, GlossaryTopic, renderGlossaryBody(byKey, leading, today))
+	next := section.Replace(text, GlossaryTopic, renderGlossaryBody(byKey, leading, today, trailing))
 	if next != text {
 		if err := fsio.WriteFileAtomic(path, []byte(next)); err != nil {
 			return "", false, err
@@ -383,7 +452,7 @@ func (s Store) glossaryImportLocked(scope, manifest string, touch bool) (terms [
 		// Nothing to import; the caller still refreshes the block.
 		return nil, false, nil
 	}
-	entries, leading := ParseGlossary(text[st:en])
+	entries, leading, trailing := parseGlossaryKeep(text[st:en])
 	if c := CheckAliasCollisions(entries, cands); len(c) > 0 {
 		return nil, false, fmt.Errorf("%w: batch alias collisions — refusing entire batch:\n  %s", ErrAliasCollision, strings.Join(c, "\n  "))
 	}
@@ -393,7 +462,7 @@ func (s Store) glossaryImportLocked(scope, manifest string, touch bool) (terms [
 		byKey[strings.ToLower(e.Name)] = e
 	}
 	mergeTerms(byKey, cands, today, touch, true)
-	next := section.Replace(text, GlossaryTopic, renderGlossaryBody(byKey, leading, today))
+	next := section.Replace(text, GlossaryTopic, renderGlossaryBody(byKey, leading, today, trailing))
 	if err := fsio.WriteFileAtomic(path, []byte(next)); err != nil {
 		return nil, false, err
 	}
@@ -463,22 +532,12 @@ type glossaryBlock struct{ name, block string }
 
 // glossaryBlocks splits the Glossary body into (name, raw block) pairs.
 func glossaryBlocks(text string) []glossaryBlock {
-	body := section.Body(text, GlossaryTopic)
-	lines := splitKeep(body)
+	_, spans := scanGlossary(section.Body(text, GlossaryTopic))
 	var out []glossaryBlock
-	for i := 0; i < len(lines); {
-		m := termHead.FindStringSubmatch(strings.TrimRight(lines[i], "\n"))
-		if m == nil {
-			i++
-			continue
+	for _, sp := range spans {
+		if sp.term != nil {
+			out = append(out, glossaryBlock{sp.term.Name, strings.TrimRight(sp.raw, "\n")})
 		}
-		block := lines[i]
-		i++
-		for i < len(lines) && !bulletTop.MatchString(lines[i]) {
-			block += lines[i]
-			i++
-		}
-		out = append(out, glossaryBlock{strings.TrimSpace(m[1]), strings.TrimRight(block, "\n")})
 	}
 	return out
 }

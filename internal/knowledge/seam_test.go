@@ -205,3 +205,35 @@ func TestAddRefusesInvalidTitleAndDate(t *testing.T) {
 		})
 	}
 }
+
+// A write rebuilds the term entries but must keep every other line of the
+// Glossary body: prose between terms and bullets that are not a term line.
+func TestGlossaryWriteKeepsUnparsedLinesVerbatim(t *testing.T) {
+	s := lockedStore(t)
+	km, _ := s.KnowledgePath(Umbrella)
+	body := "- **A** — a\n\nSee X.\n- **a*b** — d\n  indented under the odd bullet\n- **B** — b\n"
+	if err := os.WriteFile(km, []byte("# K\n\n## Glossary\n\n"+body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.GlossaryWrite(Umbrella, Term{Name: "C", Definition: "c"}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	got := mustRead(t, km)
+	for _, want := range []string{"\nSee X.\n", "\n- **a*b** — d\n  indented under the odd bullet\n", "- **A** — a\n", "- **B** — b\n", "- **C** — c\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("rewrite lost %q:\n%s", want, got)
+		}
+	}
+	// Byte for byte: no blank line appears between the kept prose and the bullet.
+	const kept = "\n\nSee X.\n- **a*b** — d\n  indented under the odd bullet\n\n- **B** — b\n"
+	if !strings.Contains(got, kept) {
+		t.Errorf("kept lines are not byte for byte, want %q in:\n%s", kept, got)
+	}
+	if strings.Contains(got, "a See X.") {
+		t.Errorf("prose merged into A's definition:\n%s", got)
+	}
+	// A second write of the same content is a no-op: the layout is stable.
+	if _, changed, err := s.GlossaryWrite(Umbrella, Term{Name: "C", Definition: "c"}, false, false); err != nil || changed {
+		t.Fatalf("second write changed=%v err=%v", changed, err)
+	}
+}
