@@ -28,7 +28,7 @@ func TestBulletParityWithPython(t *testing.T) {
 			in.Sets = append(in.Sets, [3]string{l, pick(rng, SettableFields), pick(rng, values)})
 		}
 	}
-	in.Sets = append(in.Sets, [3]string{"- **[B1] t.** x", "title", "y"}, [3]string{"- **[B1] t.** x", "since", "y"}, [3]string{"", "milestone", "M1"})
+	in.Sets = append(in.Sets, [3]string{"", "milestone", "M1"})
 
 	for _, l := range lines {
 		in.Dones = append(in.Dones, [5]string{l, "2026-01-02", "abc1234", pick(rng, ClosureReasons), pick(rng, []string{"", "waiting on x", "a: b", "—"})})
@@ -95,7 +95,7 @@ func TestBulletParityWithPython(t *testing.T) {
 
 	got = nil
 	for _, s := range in.Sets {
-		if r, err := SetField(s[0], s[1], s[2]); err != nil {
+		if r, err := setField(s[0], s[1], s[2]); err != nil {
 			got = append(got, map[string]string{"err": err.Error()})
 		} else {
 			got = append(got, r)
@@ -145,16 +145,12 @@ func TestBulletParityWithPython(t *testing.T) {
 	golden.Check(t, map[string]any{"input": in}, out)
 }
 
-func TestFieldsGetAndSettableErrors(t *testing.T) {
+func TestFieldsGetAndDetailOrder(t *testing.T) {
 	f := ParseFields("- **[B1] t.** Detail: `d` Milestone: M1 Since: abc")
 	if f.Get("detail") != "`d`" || f.Get("milestone") != "M1" || f.Get("since") != "abc" || f.Get("nope") != "" {
 		t.Fatalf("Get: %+v", f)
 	}
-	if _, err := SetField("- **[B1] t.**", "since", "x"); err == nil ||
-		err.Error() != "since is not a settable field; pick one of milestone/related/repos/subsystem/detail" {
-		t.Fatalf("err = %v", err)
-	}
-	if got, _ := SetField("- **[B1] t.** x Milestone: M1 Repos: web", "detail", "p"); got != "- **[B1] t.** x Detail: `p` Milestone: M1 Repos: web" {
+	if got, _ := setField("- **[B1] t.** x Milestone: M1 Repos: web", "detail", "p"); got != "- **[B1] t.** x Detail: `p` Milestone: M1 Repos: web" {
 		t.Fatalf("detail insert order: %q", got)
 	}
 }

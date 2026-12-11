@@ -317,12 +317,16 @@ func (f *File) requireMilestone(value string) error {
 // archived is a RefusedError wrapping ErrClosed; an unknown one wraps
 // ErrNotFound.
 func (f *File) SetField(ref, field, value string) (bool, error) {
+	field, value, err := normalizeSetField(field, value, true)
+	if err != nil {
+		return false, err
+	}
 	if err := f.requireBacklog(); err != nil {
 		return false, err
 	}
 	path := f.backlogPath()
 	changed := false
-	err := fsio.Locked(path, fsio.LockTimeout, func() error {
+	err = fsio.Locked(path, fsio.LockTimeout, func() error {
 		content, err := fsio.ReadText(path)
 		if err != nil {
 			return err
@@ -337,12 +341,12 @@ func (f *File) SetField(ref, field, value string) (bool, error) {
 			return errf(ErrNotFound, "[%s] has no open bullet in .rota/BACKLOG.md (unknown, completed, or archived)", ref)
 		}
 		raw := content[m[0]:m[1]]
-		if field == "milestone" && pystr.Strip(value) != "" {
-			if err := f.requireMilestone(pystr.Strip(value)); err != nil {
+		if field == "milestone" && value != "" {
+			if err := f.requireMilestone(value); err != nil {
 				return err
 			}
 		}
-		if field == "detail" && pystr.Strip(value) != "" {
+		if field == "detail" && value != "" {
 			rel := strings.Trim(value, "` \t")
 			if rel == "" {
 				return errf(ErrInvalid, `detail path is empty; pass "" to clear the pointer`)
@@ -351,7 +355,7 @@ func (f *File) SetField(ref, field, value string) (bool, error) {
 				return errf(ErrNotFound, "detail file %s does not exist", rel)
 			}
 		}
-		line, err := SetField(raw, field, value)
+		line, err := setField(raw, field, value)
 		if err != nil {
 			return errf(ErrInvalid, "%s", err.Error())
 		}
