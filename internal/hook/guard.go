@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/shlex"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // GuardEnv is what the guard needs from the outside world. Every git question
@@ -258,11 +259,7 @@ func gitVar(k string) bool {
 // seed adds the exported variables to sc, under the ones the command set
 // inline. Names go in sorted order so the first-named config variable is stable.
 func (e exported) seed(sc scope) scope {
-	names := make([]string, 0, len(e))
-	for k := range e {
-		names = append(names, k)
-	}
-	slices.Sort(names)
+	names := strutil.SortedKeys(e)
 	for _, k := range names {
 		switch k {
 		case "GIT_DIR":

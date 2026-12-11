@@ -15,6 +15,7 @@ import (
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/status"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Row is one open item as the listing views (the backlog, todo-by-milestone and
@@ -295,11 +296,7 @@ func (l *Listing) cluster(rows []Row, match func(Row) bool) {
 			}
 		}
 	}
-	keys := make([]string, 0, len(title))
-	for k := range title {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := strutil.SortedKeys(title)
 	seen := map[string]bool{}
 	var comps [][]string
 	for _, k := range keys {
@@ -475,13 +472,7 @@ func summaryTopics(text string) (SummaryTopics, bool) {
 	return SummaryTopics{Count: len(names), Shown: names[:min(4, len(names))]}, true
 }
 
-func first10(s string) string {
-	r := []rune(s)
-	if len(r) > 10 {
-		r = r[:10]
-	}
-	return string(r)
-}
+func first10(s string) string { return strutil.Clip(s, 10) }
 
 // render builds the Markdown the backlog view prints, line by line as the helper
 // does: each out entry is one joined segment, and a heading carries its own

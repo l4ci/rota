@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Umbrella is the scope name of the project-level files.
@@ -72,11 +72,7 @@ func (s Store) check(scope string) error {
 		return fmt.Errorf("%w: sub-repo scope '%s' requested but umbrella mode is off (no sub-repos registered); run rota init from the umbrella root", ErrScope, scope)
 	}
 	if _, ok := s.Repos[scope]; !ok {
-		names := make([]string, 0, len(s.Repos))
-		for n := range s.Repos {
-			names = append(names, n)
-		}
-		sort.Strings(names)
+		names := strutil.SortedKeys(s.Repos)
 		return fmt.Errorf("%w: sub-repo '%s' not registered in .rota/repos.json; registered: %s", ErrScope, scope, strings.Join(names, ", "))
 	}
 	return nil

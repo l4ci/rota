@@ -11,6 +11,7 @@ import (
 
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Agents and scopes, as the verbs spell them.
@@ -577,11 +578,7 @@ func Uninstall(roots []Root, o Options) ([]UninstallResult, error) {
 				return err
 			}
 			res.Installed = true
-			var paths []string
-			for p := range m.Files {
-				paths = append(paths, p)
-			}
-			sort.Strings(paths)
+			paths := strutil.SortedKeys(m.Files)
 			for _, p := range paths {
 				st, err := readState(r.Path, p, pathState{Recorded: m.Files[p], Managed: true, Overwrite: o.Overwrite}, false)
 				if err != nil {

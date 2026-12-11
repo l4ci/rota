@@ -11,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/plan"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // planTaskShape is the one task shape plan check reads.
@@ -78,9 +79,7 @@ func runPlanCheck(c *Ctx, args []string) (Result, error) {
 			}
 			return r
 		}, first)
-		if rs := []rune(first); len(rs) > 60 {
-			first = string(rs[:60])
-		}
+		first = strutil.Clip(first, 60)
 		decLines = append(decLines, fmt.Sprintf("%s: %s", id, first))
 	}
 	r := plan.Check(body, ids, decs)

@@ -12,9 +12,10 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Object is a JSON object that remembers key insertion order. A repeated
@@ -174,11 +175,7 @@ func encode(b *strings.Builder, v any, level int) error {
 	case *Object:
 		return encodeObject(b, t.keys, func(k string) any { return t.vals[k] }, level)
 	case map[string]any:
-		keys := make([]string, 0, len(t))
-		for k := range t {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
+		keys := strutil.SortedKeys(t)
 		return encodeObject(b, keys, func(k string) any { return t[k] }, level)
 	case []any:
 		return encodeArray(b, len(t), func(i int) any { return t[i] }, level)

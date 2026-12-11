@@ -3,10 +3,10 @@ package ledger
 import (
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // VerificationMetric counts the round's full local verifications. Unavailable
@@ -127,11 +127,7 @@ func (m GateRefusals) object() *jsonx.Object {
 }
 
 func (m GateRefusals) verdicts() []string {
-	vs := make([]string, 0, len(m.ByVerdict))
-	for v := range m.ByVerdict {
-		vs = append(vs, v)
-	}
-	sort.Strings(vs)
+	vs := strutil.SortedKeys(m.ByVerdict)
 	return vs
 }
 

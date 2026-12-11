@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/pathglob"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // ErrNoCandidates: the directory has no immediate child with a .git entry
@@ -198,11 +199,7 @@ func sortedUnion(a, b []string) []string {
 	for _, n := range b {
 		set[n] = true
 	}
-	var out []string
-	for n := range set {
-		out = append(out, n)
-	}
-	sort.Strings(out)
+	out := strutil.SortedKeys(set)
 	return out
 }
 

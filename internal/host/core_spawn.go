@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // spawnSpace is the herdr space a new worker joins. A caller in a desktop app
@@ -52,11 +52,7 @@ func (h *coreHost) spawnSpace(ctx context.Context, c *coreConn, parent coreTermi
 			found[s] = true
 		}
 	}
-	var spaces []string
-	for s := range found {
-		spaces = append(spaces, s)
-	}
-	sort.Strings(spaces)
+	spaces := strutil.SortedKeys(found)
 	switch len(spaces) {
 	case 1:
 		return spaces[0], nil
