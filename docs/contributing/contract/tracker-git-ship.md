@@ -92,7 +92,7 @@ shim: the old JSON is passed through as `data` (already camelCase). Old exit 1 i
 
 note: Branch arguments for `review scope`, `brief`, `depth`, `scaffolding` and `package` accept a bare name that exists only as `refs/remotes/<remote>/<branch>` (`<remote>` is `git.remote`, default `origin`), resolving it as `<remote>/<branch>`. A local branch wins. Base-branch refusals compare the bare branch name.
 
-note: (#4317) scope, brief, scaffolding, package, depth and change classification share the review span: an explicit `--base` wins where accepted, else the same-repository open PR's resolvable base, else the calling slot's base or the project default. An open integration branch narrows the span to its fix commits using the same `ReviewSince` boundary as the gate; the reported base remains the target branch. Package's explicit `--since` overrides that boundary.
+note: (#4317) scope, brief, scaffolding, package, depth and change classification share the review span: an explicit `--base` wins where accepted, else the same-repository open PR's resolvable base, else the calling slot's base or the project default. An open integration branch narrows the span to its fix commits using the same `ReviewSince` boundary as the gate; the reported base remains the target branch. When the forge exists but the open PR cannot be read, the span falls back to the project base with a warning; a local forge or a missing CLI is silent. An unreadable slot registry is an error, not the project base. `review package` counts only files that differ across the span. Package's explicit `--since` overrides that boundary.
 
 ### rota review brief
 rota review brief [<branch>]
