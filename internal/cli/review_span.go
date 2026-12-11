@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/l4ci/rota/internal/tracker"
@@ -76,8 +77,9 @@ func resolveReviewSpan(c *Ctx, args []string, base, since string) (reviewSpan, e
 // openPRBase points t.Base at the base branch of t.Branch's open PR and returns
 // the PR number, so a PR into a milestone branch is measured against that branch
 // and not against main. It returns 0 and leaves t.Base alone when there is no
-// open PR, the forge cannot be read (the Door read reports that itself) or the
-// PR's base is not a ref in this checkout.
+// open PR, there is no forge to ask (local forge, no CLI) or the PR's base is
+// not a ref in this checkout. A forge that exists but fails is a warning: the
+// span then falls back to the project base, and the caller must hear that.
 func openPRBase(c *Ctx, t *branchTarget, name string) int {
 	root, err := backlogScope(c)
 	if err != nil {
@@ -85,10 +87,14 @@ func openPRBase(c *Ctx, t *branchTarget, name string) int {
 	}
 	f, err := c.deps().forge(c.Context(), c.projectConfig(root), "", t.Dir)
 	if err != nil {
+		if !errors.Is(err, tracker.ErrLocalForge) && !tracker.IsCLIMissing(err) {
+			c.Warn("could not read the open PR for %s, so its base is %s: %v", name, t.Base, err)
+		}
 		return 0
 	}
 	prs, err := f.OpenPRs(c.Context())
 	if err != nil {
+		c.Warn("could not read the open PR for %s, so its base is %s: %v", name, t.Base, err)
 		return 0
 	}
 	pr, ok := tracker.BranchPR(prs, name)
