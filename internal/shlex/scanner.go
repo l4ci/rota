@@ -113,11 +113,15 @@ func (sc *Scanner) braceExpansion() bool {
 			i++
 		case c == '\'' || c == '"':
 			end := strings.IndexByte(sc.S[i+1:], c)
-			if end < 0 {
-				return false
+			// An unterminated span, or one with an escape or expansion the
+			// scan does not model, fails closed.
+			if end < 0 || strings.ContainsAny(sc.S[i+1:i+1+end], "\\$`") {
+				return true
 			}
 			sep = sep || strings.ContainsAny(sc.S[i+1:i+1+end], ",") || strings.Contains(sc.S[i+1:i+1+end], "..")
 			i += end + 1
+		case c == '$' || c == '`':
+			return true // $'..', ${..}, $(..) and backticks are not modelled
 		case c == '{':
 			depth++
 		case c == '}':
