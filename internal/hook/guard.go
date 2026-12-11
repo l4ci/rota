@@ -324,6 +324,14 @@ var multiCall = map[string]bool{"busybox": true, "toybox": true}
 
 // command judges one simple command; lost is parallel to words (see parsed).
 func (g *guard) command(words []string, lost []bool, depth int, sc scope) error {
+	err := g.commandWords(words, lost, depth, sc)
+	if err == nil {
+		g.patternCommand(words, sc)
+	}
+	return err
+}
+
+func (g *guard) commandWords(words []string, lost []bool, depth int, sc scope) error {
 	sc = g.exp.seed(sc)
 	if len(sc.replace) > 0 {
 		lost = slices.Clone(lost)
@@ -349,9 +357,6 @@ func (g *guard) command(words []string, lost []bool, depth int, sc scope) error 
 		if err := g.expandedProgram(words[1:], sc); err != nil || g.reason != "" {
 			return err
 		}
-	}
-	if g.patternCommandWord(words); g.reason != "" {
-		return nil
 	}
 	prog := filepath.Base(words[0])
 	rest, restLost := words[1:], lost[1:]

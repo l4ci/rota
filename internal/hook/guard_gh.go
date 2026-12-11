@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -38,12 +39,6 @@ func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 	if len(pos) == 2 && pos[0] == cli.group && slices.Contains(cli.merge, pos[1]) {
 		g.deny("workers never merge: %s %s %s is the orchestrator's seat", cli.name, pos[0], pos[1])
 	}
-	if !g.legacy && !c.scope.probe {
-		g.patternPositions(cli, pos)
-		if g.reason != "" {
-			return false, nil
-		}
-	}
 	if len(pos) >= 1 && pos[0] == "api" {
 		apiHidden := g.forgeAPI(cli, c)
 		if g.reason != "" {
@@ -58,8 +53,14 @@ func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 	// Literal refusals above retain their reason. Only positions which can
 	// select the group or operation need a literal; a view's data arguments
 	// do not become merge commands merely because they are hidden.
-	return !g.legacy && (uncertain || (c.scope.supplier != "" && (len(pos) == 0 ||
-		(pos[0] == cli.group && len(pos) < 2) || pos[0] == "api"))), nil
+	unreadable := !g.legacy && (uncertain || (c.scope.supplier != "" && (len(pos) == 0 ||
+		(pos[0] == cli.group && len(pos) < 2) || pos[0] == "api")))
+	// A brace group or glob is refused last (#5351): the specific refusals and
+	// the unreadable catch-all keep the reasons they give on main.
+	if !unreadable && !g.legacy && !c.scope.probe {
+		g.patternPositions(cli, pos, c.args)
+	}
+	return unreadable, nil
 }
 
 // forgePositionals returns the first two positional words of a forge call (one
@@ -91,32 +92,60 @@ func forgePositionals(args []string, visit func(i int)) []string {
 // the shell rewrites before the forge CLI sees it (#5351).
 const patternRefusal = "guard cannot read unquoted %q in a %s call: a brace group or glob can build a merge call; quote it"
 
-// patternPositions denies a brace group or glob in the group or subcommand word.
-// The merge refusals come first and keep their reasons.
-func (g *guard) patternPositions(cli forgeCLI, pos []string) {
-	if len(pos) > 0 && g.pattern[pos[0]] {
+// patternPositions denies a brace group or glob in the group, subcommand or,
+// for an api call, any argument.
+func (g *guard) patternPositions(cli forgeCLI, pos, args []string) {
+	switch {
+	case len(pos) > 0 && g.pattern[pos[0]]:
 		g.deny(patternRefusal, pos[0], cli.name)
-	} else if len(pos) == 2 && pos[0] == cli.group && g.pattern[pos[1]] {
+	case len(pos) == 2 && pos[0] == cli.group && g.pattern[pos[1]]:
 		g.deny(patternRefusal, pos[1], cli.name)
+	case len(pos) > 0 && pos[0] == "api":
+		for _, a := range args {
+			if g.pattern[a] {
+				g.deny(patternRefusal, a, cli.name)
+				return
+			}
+		}
 	}
 }
 
-// patternCommandWord denies a brace group or glob in the command word when the
-// words after it read as a forge call: `{gh,echo} pr merge 12` runs gh. Other
-// programs (`ls *.go`, `mkdir d/{a,b}`) are not this rule's business.
-func (g *guard) patternCommandWord(words []string) {
-	if g.legacy || len(words) < 2 || !g.pattern[words[0]] {
+// patternCommand denies a brace group or glob in the command word, whatever
+// words follow: `{gh,pr} merge 12` runs gh, and so can `{gh,pr,merge,12}`. It
+// also denies one in the first words of `rota tracker call`, which name the
+// verb. It runs after the other rules, so their reasons win.
+func (g *guard) patternCommand(words []string, sc scope) {
+	if g.legacy || g.reason != "" {
 		return
 	}
-	pos := forgePositionals(words[1:], nil)
-	forge := len(pos) > 0 && (pos[0] == "api" || g.pattern[pos[0]])
-	if len(pos) == 2 {
-		forge = forge || (pos[0] == "tracker" && pos[1] == "call") ||
-			((pos[0] == ghCLI.group || pos[0] == glabCLI.group) &&
-				(g.pattern[pos[1]] || slices.Contains(ghCLI.merge, pos[1]) || slices.Contains(glabCLI.merge, pos[1])))
+	i := 0
+	for sc.supplier == "" && i < len(words) && (envAssign.MatchString(words[i]) || shellKeywords[words[i]]) {
+		i++
 	}
-	if forge {
-		g.deny("guard cannot read unquoted command word %q: a brace group or glob can name a forge CLI; quote it", words[0])
+	if i == len(words) {
+		return
+	}
+	if g.pattern[words[i]] {
+		g.deny("guard cannot read unquoted command word %q: a brace group or glob can name a forge CLI; write the program name plainly", words[i])
+		return
+	}
+	if filepath.Base(words[i]) != "rota" {
+		return
+	}
+	var verbs []string
+	for _, w := range words[i+1:] {
+		if w == "--" {
+			break
+		}
+		if !strings.HasPrefix(w, "-") {
+			verbs = append(verbs, w)
+		}
+	}
+	for n, w := range verbs[:min(len(verbs), 2)] {
+		if g.pattern[w] && (n == 0 || verbs[0] == "tracker") {
+			g.deny("guard cannot read unquoted rota verb word %q: a brace group or glob can build a tracker call; write the verb plainly", w)
+			return
+		}
 	}
 }
 
@@ -289,15 +318,6 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 			if g.split[a] {
 				g.deny("guard cannot read unquoted %q in a %s api call: word splitting or brace expansion can add a merge path or option; quote it", a, cli.name)
 				return true
-			}
-		}
-		// A glob names a path or option the same way (#5351).
-		if !c.scope.probe {
-			for _, a := range args {
-				if g.pattern[a] {
-					g.deny(patternRefusal, a, cli.name)
-					return true
-				}
 			}
 		}
 	}

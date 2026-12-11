@@ -449,6 +449,16 @@ func TestGuardForgeBraceAndGlobWords(t *testing.T) {
 		{`gh api -X PUT repos/o/r/pulls/12/mer[g]e`, `repos/o/r/pulls/12/mer[g]e`},
 		{`glab api -X PUT projects/1/merge_requests/2/mer?e`, `projects/1/merge_requests/2/mer?e`},
 		{`gh api -X PUT repos/o/r/pulls/1?=/merge`, `repos/o/r/pulls/1?=/merge`},
+		{`{gh,pr} merge 12`, `{gh,pr}`},
+		{`{gh,api} -XPUT repos/o/r/pulls/12/merge`, `{gh,api}`},
+		{`{gh,pr,merge,12}`, `{gh,pr,merge,12}`},
+		{`{glab,mr,merge,5}`, `{glab,mr,merge,5}`},
+		{`{rota,tracker} call -- pr merge 12`, `{rota,tracker}`},
+		{`rota tracker {call,--} pr merge 12`, `{call,--}`},
+		{`rota {tracker,call} -- pr merge 12`, `{tracker,call}`},
+		{`env {gh,pr} merge 12`, `{gh,pr}`},
+		{`FOO=1 {gh,pr,merge,12}`, `{gh,pr,merge,12}`},
+		{`sudo {gh,pr} merge 12`, `{gh,pr}`},
 		{`gh pr mer[g' ']e 12`, `mer[g ]e`},
 		{`gh pr mer[g]e 12`, `mer[g]e`},
 		{`gh pr mer?e 12`, `mer?e`},
@@ -472,6 +482,16 @@ func TestGuardForgeBraceAndGlobWords(t *testing.T) {
 			got := Guard(tc.line, guardEnv())
 			if got == "" || !strings.Contains(got, fmt.Sprintf("%q", tc.word)) {
 				t.Fatalf("Guard(%q) = %q, want a refusal naming %q", tc.line, got, tc.word)
+			}
+		})
+	}
+	for _, tc := range []struct{ line, reason string }{
+		{`gh pr $A{,x} 12`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		{`gh api graphql -f query=@q?.graphql`, "guard could not parse: gh api graphql query query=@q?.graphql is not a literal; run the command plainly"},
+	} {
+		t.Run("keeps "+tc.line, func(t *testing.T) {
+			if got := Guard(tc.line, guardEnv()); got != tc.reason {
+				t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
 			}
 		})
 	}
