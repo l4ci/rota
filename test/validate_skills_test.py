@@ -95,6 +95,52 @@ class ValidateSkillsImportTest(unittest.TestCase):
         self.assertEqual([i for i in issues if "Contents" in i],
                          [f"skills/rota-x/topic.md: {want}", f"skills/references/long.md: {want}"])
 
+    def test_manual_only_reads_quoted_flag_and_trailing_comment(self):
+        # A quoted flag is still true (one reader, fmlite); a trailing YAML comment
+        # on the openai.yaml value is valid YAML and must not fail the check.
+        import tempfile
+        argv = sys.argv
+        sys.argv = ["validate-skills.py", "--bogus"]
+        self.addCleanup(setattr, sys, "argv", argv)
+        mod = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / "skills" / "x"
+            (skill / "agents").mkdir(parents=True)
+            yaml = skill / "agents" / "openai.yaml"
+            text = '---\nname: x\ndescription: d\ndisable-model-invocation: "true"\n---\nbody\n'
+            yaml.write_text("policy:\n  allow_implicit_invocation: false  # manual only\n", encoding="utf-8")
+            issues = []
+            mod.check_manual_only(skill / "SKILL.md", text, issues)
+            self.assertEqual(issues, [])
+            yaml.unlink()
+            mod.check_manual_only(skill / "SKILL.md", text, issues)
+            self.assertEqual(len(issues), 1)
+            self.assertIn("is missing", issues[0])
+
+    def test_docs_manual_only_key_must_match_skill_flag(self):
+        import os
+        import tempfile
+        argv = sys.argv
+        sys.argv = ["validate-skills.py", "--bogus"]
+        self.addCleanup(setattr, sys, "argv", argv)
+        mod = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(tmp)
+            Path("skills/rota-a").mkdir(parents=True)
+            Path("skills/rota-a/SKILL.md").write_text("---\nname: rota-a\ndescription: d\n---\n", encoding="utf-8")
+            Path("docs/skills").mkdir(parents=True)
+            Path("docs/skills/rota-a.md").write_text("---\nskill: rota-a\nmanual_only: true\n---\n", encoding="utf-8")
+            issues = []
+            mod.check_flag_consistency([Path("skills/rota-a/SKILL.md")], issues)
+            self.assertEqual([i for i in issues if "manual_only" in i],
+                             ["docs/skills/rota-a.md: manual_only is true but skills/rota-a/SKILL.md "
+                              "disable-model-invocation is false"])
+            Path("docs/skills/rota-a.md").write_text("---\nskill: rota-a\nmanual_only: false\n---\n", encoding="utf-8")
+            issues = []
+            mod.check_flag_consistency([Path("skills/rota-a/SKILL.md")], issues)
+            self.assertEqual([i for i in issues if "manual_only" in i], [])
+
     def test_manual_only_does_not_import_yaml(self):
         src = (Path(__file__).resolve().parent / "validate-skills.py").read_text(encoding="utf-8")
         self.assertNotIn("import yaml", src)

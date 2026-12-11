@@ -641,33 +641,6 @@ func TestAgentsYamlShips(t *testing.T) {
 	}
 }
 
-// Every skill that opts out of model invocation on Claude Code opts out on
-// Codex too, and the embedded set carries the yaml for it.
-func TestManualOnlySkillsCarryBothFlags(t *testing.T) {
-	s, err := Embedded()
-	if err != nil {
-		t.Fatal(err)
-	}
-	manual := 0
-	for _, name := range s.Skills() {
-		skill, _ := s.File(name + "/SKILL.md")
-		flagged := regexp.MustCompile(`(?m)^disable-model-invocation: true$`).Match(skill)
-		y, hasYaml := s.File(name + "/agents/openai.yaml")
-		if flagged != hasYaml {
-			t.Errorf("%s: disable-model-invocation=%v but agents/openai.yaml present=%v", name, flagged, hasYaml)
-		}
-		if flagged {
-			manual++
-			if !strings.Contains(string(y), "allow_implicit_invocation: false") {
-				t.Errorf("%s: openai.yaml lacks allow_implicit_invocation: false", name)
-			}
-		}
-	}
-	if manual == 0 {
-		t.Error("no manual-only skill found, the check proves nothing")
-	}
-}
-
 func modeRoot(t *testing.T) []Root {
 	return []Root{{Path: t.TempDir(), Agent: Codex, Scope: User}}
 }

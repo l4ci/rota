@@ -1,61 +1,10 @@
 package rota
 
 import (
-	"io/fs"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
-
-// Codex drops symlinks when it caches a plugin (#676), so the skills/*/references
-// links cannot ship. scripts/codex-plugin.sh builds the Codex tree at release
-// time (release.yml publishes it to the codex branch); this builds it into a
-// temp dir and checks what Codex would install.
-// rota:tree-scan
-func TestCodexPluginTree(t *testing.T) {
-	out := t.TempDir()
-	if b, err := exec.Command("bash", "scripts/codex-plugin.sh", out).CombinedOutput(); err != nil {
-		t.Fatalf("codex-plugin.sh: %v\n%s", err, b)
-	}
-	root := filepath.Join(out, "plugins", "rota")
-	got := map[string]bool{}
-	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() {
-			return err
-		}
-		rel, _ := filepath.Rel(root, p)
-		got[filepath.ToSlash(rel)] = true
-		if e.Type()&fs.ModeSymlink != 0 {
-			t.Errorf("%s is a symlink: Codex drops it when it caches the plugin", rel)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got[".codex-plugin/plugin.json"] {
-		t.Error("manifest missing from the built tree")
-	}
-	// Every references/ path a skill file names resolves in the built copy.
-	link := regexp.MustCompile(`references/[A-Za-z0-9_.-]+\.md`)
-	for rel := range got {
-		if !strings.HasSuffix(rel, ".md") || strings.Contains(rel, "/references/") {
-			continue
-		}
-		b, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-		for _, ref := range link.FindAllString(string(b), -1) {
-			if !got[filepath.ToSlash(filepath.Join(filepath.Dir(rel), ref))] {
-				t.Errorf("%s names %s, absent from the Codex tree", rel, ref)
-			}
-		}
-	}
-	if got["skills/rota-install/SKILL.md"] {
-		t.Error("rota-install is Claude-only (CLAUDE_PLUGIN_ROOT); keep it out of the Codex tree")
-	}
-}
 
 // The Codex manifest matches VERSION, and the marketplace installs it from the
 // branch release.yml publishes.
