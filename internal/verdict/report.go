@@ -10,8 +10,20 @@ import (
 
 const reportBodyHeading = "\n### Verdict body\n\n"
 
-func reportHeader(kind, verdict, sha string) string {
-	return fmt.Sprintf("%s\n### Verdict report\n\nKind: `%s`\n\nVerdict: **%s**\n\nReviewed SHA: `%s`\n", marker.Report(kind, sha), kind, verdict, sha)
+// reportHeader opens a report. A review-cross report carries its reviewer
+// harness in the marker, so each harness keeps its own durable comment at a
+// head (#3328, #5256); every other kind is keyed by kind and SHA alone.
+func reportHeader(kind, verdict, sha, harness string) string {
+	return fmt.Sprintf("%s\n### Verdict report\n\nKind: `%s`\n\nVerdict: **%s**\n\nReviewed SHA: `%s`\n", marker.ReportHarness(kind, sha, markerHarness(kind, harness)), kind, verdict, sha)
+}
+
+// markerHarness is the harness that joins a report's marker identity: the
+// cross harness when it is marker-safe, else "" (the plain marker).
+func markerHarness(kind, harness string) string {
+	if kind == ReviewCross && marker.ReportHarnessName(harness) {
+		return harness
+	}
+	return ""
 }
 
 // reportHarnessPrefix opens the optional line right after the report header that
@@ -42,7 +54,7 @@ func reportHarness(text, header string) string {
 // The final JSON block has the existing ParseBody shape, not the store's shape.
 func RenderReport(r Record, artifacts []string) string {
 	var out strings.Builder
-	out.WriteString(reportHeader(r.Kind, r.Verdict, r.Sha))
+	out.WriteString(reportHeader(r.Kind, r.Verdict, r.Sha, r.Harness))
 	if r.Harness != "" {
 		out.WriteString(reportHarnessLine(r.Harness))
 	}

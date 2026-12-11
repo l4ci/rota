@@ -32,7 +32,7 @@ func TestReviewSetMembershipFromStore(t *testing.T) {
 		{"core coverage", CoreReviewsAtHead, []string{"review-spec", "review-quality"}},
 		{"bounce judging", BounceReviewsAtHead, []string{"review-spec", "review-quality", "review-cross", "review-security", "review-perf", "review-ux"}},
 		{"readiness prerequisites", ReadinessReviewsAtHead, []string{"review-spec", "review-quality", "review-cross", "review-security", "review-perf", "review-ux", "second-opinion"}},
-		{"show and report delivery", func(rs []Record, _ string) []Record { return LatestBranchRecords(rs) }, []string{"review-spec", "review-quality", "review-cross", "review-security", "review-perf", "review-ux", "second-opinion", "qa", "behaviour"}},
+		{"show and delivery (one cross harness)", func(rs []Record, _ string) []Record { return LatestBranchRecords(rs) }, []string{"review-spec", "review-quality", "review-cross", "review-security", "review-perf", "review-ux", "second-opinion", "qa", "behaviour"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := tc.query(list, "bbbbbbb123456789")
@@ -99,7 +99,7 @@ func TestReviewSetSelection(t *testing.T) {
 				{"core", CoreReviewsAtHead(list, tc.head), tc.core},
 				{"readiness", ReadinessReviewsAtHead(list, tc.head), tc.core},
 				{"bounce", BounceReviewsAtHead(list, tc.head), tc.bounce},
-				{"show/delivery", LatestBranchRecords(list), tc.all},
+				{"show", LatestBranchRecords(list), tc.all},
 			} {
 				if !slices.EqualFunc(q.got, q.want, func(a, b Record) bool { return reflect.DeepEqual(a, b) }) {
 					t.Errorf("%s: got %+v, want %+v", q.name, q.got, q.want)
