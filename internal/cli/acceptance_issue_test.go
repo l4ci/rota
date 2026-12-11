@@ -227,6 +227,10 @@ func TestPlanPassDecisionNeedsAWriter(t *testing.T) {
 			if d := ddata(t, env); code != 4 || d["changed"] != false || d["blockedBy"] != "unmet acceptance" {
 				t.Fatalf("exit %d data %v, want a refusal", code, d)
 			}
+			msg, _ := envObj(env, "error")["message"].(string)
+			if got := strings.Contains(msg, "cannot report who has write access"); got != (name == "cannot report") {
+				t.Errorf("%s: message %q, trust-source wording = %v", name, msg, got)
+			}
 		})
 	}
 }

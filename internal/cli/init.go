@@ -73,7 +73,7 @@ func refuseHomeInit(c *Ctx, verb string, force bool) error {
 		return nil
 	}
 	return Refused("rota %s would seed your home directory", verb).
-		WithHint("run: rota projects to pick a project, or pass --force to init here")
+		WithHint("run: rota projects to list your projects, then cd into one, or pass --force to init here")
 }
 
 func initErr(err error) error {
