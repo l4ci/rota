@@ -200,13 +200,14 @@ func milestonePut(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return milestoneFail(err, blockedby.IDMismatch)
 		}
+		d := jsonx.Obj("id", id, "changed", changed)
 		// A redraft carries no generated Items section; put it back so the list still agrees with the items.
 		if _, err := syncMilestoneItems(c, id); err != nil {
-			return backlogFail(err)
+			_, ferr := backlogFail(err)
+			e := *asError(ferr)
+			e.KeepData = true
+			return Result{Data: d}, &e
 		}
-		d := jsonx.NewObject()
-		d.Set("id", id)
-		d.Set("changed", changed)
 		return Result{Data: d, Text: id}, nil
 	}
 }
@@ -286,8 +287,12 @@ func milestoneStatus(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return milestoneFail(err, "")
 		}
+		d := jsonx.Obj("id", id, "status", *to, "changed", changed)
 		if _, err := reindex(c, st); err != nil {
-			return milestoneFail(err, "")
+			_, ferr := milestoneFail(err, "")
+			e := *asError(ferr)
+			e.KeepData = true
+			return Result{Data: d}, &e
 		}
 		if steps.after != nil {
 			if err := steps.after(); err != nil {
@@ -299,10 +304,6 @@ func milestoneStatus(fs *flag.FlagSet) RunFunc {
 				return backlogFail(err)
 			}
 		}
-		d := jsonx.NewObject()
-		d.Set("id", id)
-		d.Set("status", *to)
-		d.Set("changed", changed)
 		return Result{Data: d, Text: id + " " + *to}, nil
 	}
 }
