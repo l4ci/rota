@@ -131,18 +131,5 @@ func (s Store) CheckDecisions() (DecisionCheck, error) {
 }
 
 // decisionSections gives readers the same fence-aware topic boundaries as the
-// validator. Body includes the heading's newline, matching section.Topics.
-func decisionSections(content string) []section.Topic {
-	var out []section.Topic
-	for _, topic := range decisionTopics(content) {
-		start := topic.body
-		if start > topic.start && content[start-1] == '\n' {
-			start--
-			if start > topic.start && content[start-1] == '\r' {
-				start--
-			}
-		}
-		out = append(out, section.Topic{Name: topic.name, Body: content[start:topic.end]})
-	}
-	return out
-}
+// validator: the shared section scanner skips fenced headings.
+func decisionSections(content string) []section.Topic { return section.Topics(content) }
