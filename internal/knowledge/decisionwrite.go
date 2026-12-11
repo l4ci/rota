@@ -136,7 +136,7 @@ func (s Store) changeDecisions(change func(string) (string, error)) (bool, error
 			if decisionsFileIsCRLF(s.decisionsPath()) {
 				next = strings.ReplaceAll(next, "\n", "\r\n")
 			}
-			if err = writeText(s.decisionsPath(), next, fsio.WriteFileAtomic); err != nil {
+			if err = writeText(s.decisionsPath(), next); err != nil {
 				return err
 			}
 		}

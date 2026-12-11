@@ -31,7 +31,7 @@ func ListDocs(dir string) ([]Doc, error) {
 		if err != nil {
 			return nil, err
 		}
-		if fm, _, _ := frontmatter.Parse(text); fm != nil {
+		if fm, _ := frontmatter.Parse(text); fm != nil {
 			docs = append(docs, Doc{Stem: strings.TrimSuffix(filepath.Base(f), ".md"), FM: fm})
 		}
 	}

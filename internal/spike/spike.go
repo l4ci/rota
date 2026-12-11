@@ -124,7 +124,7 @@ func Finish(root, name string, today func() time.Time) (changed bool, err error)
 		return
 	}
 	return spikeDocs(root).Update(name, func(content string) (string, error) {
-		fm, _, _ := frontmatter.Parse(content)
+		fm, _ := frontmatter.Parse(content)
 		if _, has := fm["status"]; !has {
 			return "", exitcode.Errf(exitcode.ExitInternal, "status field not found in .rota/spikes/%s.md", name)
 		}

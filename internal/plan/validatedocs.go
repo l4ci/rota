@@ -41,7 +41,7 @@ func ValidateDocs(root, key string) (mismatches []Mismatch, text string, err err
 	if rerr != nil {
 		return nil, "", exitcode.Errf(exitcode.ExitResolution, "plan not found: %s", planPath)
 	}
-	fm, _, body := frontmatter.Parse(content)
+	fm, body := frontmatter.Parse(content)
 	if fm == nil {
 		return nil, "", exitcode.Errf(exitcode.ExitInternal, "plan %s has no parseable frontmatter", planPath)
 	}

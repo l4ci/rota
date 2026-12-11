@@ -61,7 +61,7 @@ func (s Store) Hit(scope, topic, title string) (HitResult, error) {
 		if err != nil {
 			return err
 		}
-		t, err := s.hitTopic(scope, km, topic)
+		t, err := s.openTopic(scope, km, topic, true)
 		if err != nil {
 			return err
 		}
@@ -79,22 +79,6 @@ func (s Store) Hit(scope, topic, title string) (HitResult, error) {
 	return res, err
 }
 
-// hitTopic opens topic for a hit: a missing topic holds no bullets, so the
-// shared title rule refuses the title as it does the external store's Hit, and
-// a typo cannot leave an orphan tier record. Hit keys its tier and
-// contradiction rows by the stored title, never the typed one.
-func (s Store) hitTopic(scope, km, topic string) (*localTopic, error) {
-	content, err := ReadFile(km)
-	if err != nil {
-		return nil, err
-	}
-	t := &localTopic{s: s, scope: scope, km: km, topic: topic, where: fmt.Sprintf("under %q", topic)}
-	if start, end, ok := section.Find(content, topic); ok {
-		t.lines = strings.Split(content[start:end], "\n")
-	}
-	return t, nil
-}
-
 // storedTitle is the title the one bullet under topic carries, by the shared
 // title rule; tier verbs use it to key their records.
 func (s Store) storedTitle(scope, topic, title string) (string, error) {
@@ -102,7 +86,7 @@ func (s Store) storedTitle(scope, topic, title string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	t, err := s.hitTopic(scope, km, topic)
+	t, err := s.openTopic(scope, km, topic, true)
 	if err != nil {
 		return "", err
 	}
