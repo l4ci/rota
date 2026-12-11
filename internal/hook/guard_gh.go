@@ -134,7 +134,8 @@ func (g *guard) patternCommand(words []string, sc scope) {
 	if filepath.Base(words[i]) != "rota" {
 		return
 	}
-	// Flag values shift the verb positions, so look at every word before `--`.
+	// Flag values shift the verb positions, so refuse a pattern word at any
+	// position before `--`.
 	var head []string
 	for _, w := range words[i+1:] {
 		if w == "--" {
@@ -142,9 +143,8 @@ func (g *guard) patternCommand(words []string, sc scope) {
 		}
 		head = append(head, w)
 	}
-	tracker := slices.Contains(head, "tracker")
-	for n, w := range head {
-		if g.pattern[w] && (tracker || n < 3) {
+	for _, w := range head {
+		if g.pattern[w] {
 			g.deny("guard cannot read unquoted rota word %q: a brace group or glob can build a tracker call; write the verb plainly", w)
 			return
 		}

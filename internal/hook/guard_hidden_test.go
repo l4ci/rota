@@ -454,6 +454,7 @@ func TestGuardForgeBraceAndGlobWords(t *testing.T) {
 		{`glab -R {o/r,mr} merge 5`, `{o/r,mr}`},
 		{`rota --repo x tracker {call,--} pr merge 12`, `{call,--}`},
 		{`rota -C d {tracker,call} -- pr merge 12`, `{tracker,call}`},
+		{`rota --repo x --cwd y {tracker,call} -- pr merge 12`, `{tracker,call}`},
 		{`{gh,pr} merge 12`, `{gh,pr}`},
 		{`{gh,api} -XPUT repos/o/r/pulls/12/merge`, `{gh,api}`},
 		{`{gh,pr,merge,12}`, `{gh,pr,merge,12}`},
