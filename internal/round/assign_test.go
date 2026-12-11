@@ -1923,3 +1923,29 @@ func TestAssignDispatchRefusalHintsAtPlainRerun(t *testing.T) {
 		t.Errorf("claim after re-run %q (more %v), want %q alone", got, f.be.more["12"], first)
 	}
 }
+
+// corruptingHost fails the send and leaves the registry unreadable, so the
+// idle mark the failed dispatch writes next cannot land.
+type corruptingHost struct {
+	*hostFake
+	root string
+}
+
+func (c *corruptingHost) Send(context.Context, string, string, string) error {
+	os.WriteFile(worker.RegistryPath(c.root), []byte(`{"slots": [{"name": "ben"`), 0o644)
+	return errors.New("pane refused input")
+}
+
+// A registry write that fails after a failed dispatch leaves the slot busy
+// with no pane: the error must reach the caller, not vanish.
+func TestAssignReportsAFailedIdleMarkAfterADispatchFailure(t *testing.T) {
+	f := newAssignFixture(t)
+	f.wire(func(w *worker.Env) {
+		w.NewHost = func(host.Kind) host.Host { return &corruptingHost{hostFake: f.host, root: f.root} }
+	})
+	_, err := f.assign("12", "ben", nil)
+	var xe *exitcode.Error
+	if !errors.As(err, &xe) || !strings.Contains(xe.Hint, "mark slot ben idle failed") {
+		t.Fatalf("the failed idle mark must surface with the dispatch error: %v", err)
+	}
+}

@@ -445,9 +445,6 @@ func (o AssignOpts) checkFlags(set roundcfg.Settings) (tier, reason string, err 
 	if _, err := o.bundleIDs(); err != nil {
 		return "", "", err
 	}
-	if o.Tier != "" && !roundcfg.ValidTier(o.Tier) {
-		return "", "", usage("--tier must be one of %s", strings.Join(roundcfg.Tiers, ", "))
-	}
 	if err := CheckWorkerFlags(o.Model, o.Kind); err != nil {
 		return "", "", err
 	}
@@ -461,11 +458,8 @@ func (o AssignOpts) checkFlags(set roundcfg.Settings) (tier, reason string, err 
 	if tier == "" {
 		tier = set.Tier
 	}
-	reason = strings.TrimSpace(o.TierReason)
-	if roundcfg.TierRank(tier) > roundcfg.TierRank(set.Tier) && reason == "" {
-		return "", "", usage("--tier %s is above the default tier %s: say why with --tier-reason", tier, set.Tier)
-	}
-	return tier, reason, nil
+	reason, err = checkTier(set, o.Tier, tier, o.TierReason, true)
+	return tier, reason, err
 }
 
 // planAssign makes every refusal assign can make before it marks anything and
@@ -1024,7 +1018,7 @@ func failedChecks(r Readiness) string {
 	var out []string
 	for _, c := range r.Checks {
 		if !c.OK {
-			out = append(out, c.Name+" ("+strings.Join(c.Detail, "; ")+")")
+			out = append(out, c.String())
 		}
 	}
 	return strings.Join(out, ", ")
@@ -1064,4 +1058,18 @@ func (p *Placement) headroomOr(h *float64) *float64 {
 		return p.Headroom
 	}
 	return h
+}
+
+// checkTier validates the --tier flag and returns the trimmed --tier-reason.
+// effective is the tier the worker starts on (the flag or its default); when
+// needReason is set, a tier above the default tier must say why.
+func checkTier(set roundcfg.Settings, flag, effective, reasonFlag string, needReason bool) (string, error) {
+	if flag != "" && !roundcfg.ValidTier(flag) {
+		return "", usage("--tier must be one of %s", strings.Join(roundcfg.Tiers, ", "))
+	}
+	reason := strings.TrimSpace(reasonFlag)
+	if needReason && roundcfg.TierRank(effective) > roundcfg.TierRank(set.Tier) && reason == "" {
+		return "", usage("--tier %s is above the default tier %s: say why with --tier-reason", effective, set.Tier)
+	}
+	return reason, nil
 }

@@ -112,11 +112,11 @@ func (e Env) QuotaCap(ctx context.Context, root string, set roundcfg.Settings) C
 	var pools []string
 	for _, k := range harness.Kinds() {
 		h := harness.ResolveAccounts(k)
-		p := e.poolOf(ctx, root, h)
-		key := e.poolKey(root, h)
 		if !slices.Contains(allowed, k) {
 			continue
 		}
+		p := e.poolOf(ctx, root, h)
+		key := e.poolKey(root, h)
 		if !p.closed {
 			open = true
 		}

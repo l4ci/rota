@@ -5,7 +5,6 @@ import (
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/verdict"
 	"github.com/l4ci/rota/internal/worker"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -99,8 +98,7 @@ func deferredSources(be backlog.Backend, it backlog.Item) []int {
 	}
 	var out []int
 	for _, ref := range strings.FieldsFunc(it.Fields.Related, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
-		if num, ok := tracker.PRRefNumber(ref); ok {
-			n, _ := strconv.Atoi(num)
+		if n, ok := worker.PRRefNumber(ref); ok {
 			out = append(out, n)
 		}
 	}
