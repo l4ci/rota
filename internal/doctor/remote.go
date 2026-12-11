@@ -58,7 +58,7 @@ func (s RemoteScanner) Scan(ctx context.Context, root string, cfg any) RemoteSca
 		return tr, err
 	}
 	out := RemoteScan{}
-	out.StaleClaims, out.Warnings = s.staleClaims(ctx, root, cfg, get)
+	out.StaleClaims, out.Warnings = s.staleClaims(ctx, root, get)
 	out.Labels = scanLabels(ctx, cfg, func() (Tracker, error) { return get(ctx, root) })
 	return out
 }
@@ -72,7 +72,7 @@ type scanForge struct {
 
 func (f scanForge) LabelMatcher() tracker.LabelMatcher { return f.Tracker.LabelMatcher() }
 
-func (s RemoteScanner) staleClaims(ctx context.Context, root string, cfg any, get func(context.Context, string) (Tracker, error)) ([]StaleClaim, []string) {
+func (s RemoteScanner) staleClaims(ctx context.Context, root string, get func(context.Context, string) (Tracker, error)) ([]StaleClaim, []string) {
 	env := s.RoundEnv(ctx)
 	if env.RoundErr != nil {
 		return nil, []string{env.RoundErr.Error()}

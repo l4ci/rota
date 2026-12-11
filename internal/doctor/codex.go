@@ -62,8 +62,7 @@ func (d *runner) harnessChecks() []Check {
 func (d *runner) harnessCheck(kind string, plan harness.Doctor) Check {
 	in := d.in.Kinds[kind]
 	name := plan.Check
-	look := func(name string) (string, bool) { return d.in.Look(name) }
-	bin, have := look(plan.Binary)
+	bin, have := d.in.Look(plan.Binary)
 	homes := in.Homes
 	if !have {
 		if !hasAccounts(homes) {
@@ -71,7 +70,7 @@ func (d *runner) harnessCheck(kind string, plan harness.Doctor) Check {
 		}
 		return fail(name, plan.Binary+" not found on PATH, but "+in.AccountsKey+" has "+plan.Binary+" accounts: "+homeNames(homes), plan.InstallHint)
 	}
-	p := harness.Probe{Look: look, Run: func(ctx context.Context, bin string, args, env []string) (harness.Result, error) {
+	p := harness.Probe{Look: d.in.Look, Run: func(ctx context.Context, bin string, args, env []string) (harness.Result, error) {
 		r, err := d.exec(ctx, bin, args, env)
 		return harness.Result{Stdout: r.Stdout, Stderr: r.Stderr, ExitCode: r.ExitCode}, err
 	}}

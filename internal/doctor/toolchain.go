@@ -6,6 +6,7 @@ import (
 
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/proc"
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 // run runs a looked-up tool; ok is false when it could not run at all.
@@ -38,7 +39,7 @@ func (d *runner) git() Check {
 	if !ok {
 		return fail("git", "git not found on PATH", "install git")
 	}
-	r, ran := d.run(bin, []string{"check-ignore", "-q", ".worktrees/x"}, nil)
+	r, ran := d.run(bin, []string{"check-ignore", "-q", rotatree.WorktreeRoot + "/x"}, nil)
 	switch {
 	case !ran:
 		return fail("git", "git could not run", "install git")
@@ -60,12 +61,8 @@ func (d *runner) jq() Check {
 	return pass("jq", "jq on PATH")
 }
 
-// roundHost is the host a round runs on, resolved by worker.ResolveHost when
-// the input was gathered, so doctor checks what the round verbs will drive.
-func (d *runner) roundHost() host.Kind { return d.in.RoundHost }
-
 func (d *runner) host() Check {
-	if diagnose := host.CapabilitiesForKind(d.roundHost()).Diagnose; diagnose != nil {
+	if diagnose := host.CapabilitiesForKind(d.in.RoundHost).Diagnose; diagnose != nil {
 		h := diagnose(host.Probe{
 			Getenv: d.in.Getenv,
 			Dial:   d.in.Dial,
