@@ -131,6 +131,11 @@ func redactArgs(args []string, e Env) []string {
 			hide = isSecretFlagArg(a)
 			continue
 		}
+		if name, _, ok := strings.Cut(a, "="); ok && strings.HasPrefix(a, "-") && reSecretFlag.MatchString(name) {
+			// An inline secret value is one argv element: hide all of it, spaces included.
+			out[i] = name + "=<redacted>"
+			continue
+		}
 		out[i] = Redact(a, e)
 		hide = isSecretFlagArg(a)
 		if !hide && reSecretEnv.MatchString(a) {
@@ -457,12 +462,14 @@ func Draft(r Record, env Environment, red Env) (title, body string) {
 	}
 	title = truncate(Redact(title+": "+what, red), 90)
 
+	// Redact arguments with their boundaries intact before flattening them.
+	cmd := Redact(strings.TrimSpace("rota "+r.Verb+" "+strings.Join(redactArgs(r.Args, red), " ")), red)
+
 	var b strings.Builder
 	b.WriteString("## Summary\n\n" + orNone(Redact(what, red)) + "\n\n")
 	b.WriteString("## What happened\n\n")
 	if r.Verb != "" {
-		cmd := strings.TrimSpace("rota " + r.Verb + " " + strings.Join(r.Args, " "))
-		b.WriteString("`" + Redact(cmd, red) + "`")
+		b.WriteString("`" + cmd + "`")
 		if r.Exit != 0 {
 			fmt.Fprintf(&b, " failed with exit %d", r.Exit)
 		}
@@ -480,7 +487,7 @@ func Draft(r Record, env Environment, red Env) (title, body string) {
 	b.WriteString("## Expected\n\n" + orNone(Redact(r.Expected, red)) + "\n\n")
 	b.WriteString("## Repro\n\n")
 	if r.Verb != "" {
-		b.WriteString("1. Run `" + Redact(strings.TrimSpace("rota "+r.Verb+" "+strings.Join(r.Args, " ")), red) + "`\n\n")
+		b.WriteString("1. Run `" + cmd + "`\n\n")
 	} else {
 		b.WriteString("_Fill in the steps._\n\n")
 	}

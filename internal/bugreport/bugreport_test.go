@@ -443,3 +443,41 @@ func TestTruncateGuardsNonPositiveWidth(t *testing.T) {
 		t.Errorf("truncate cut = %q", got)
 	}
 }
+
+func TestSpacedSecretArgValuesStayWholeAcrossAddAndDraft(t *testing.T) {
+	root := project(t)
+	ctx := context.Background()
+	cases := [][]string{
+		{"--password", "alpha beta"},
+		{"--password=alpha beta"},
+	}
+	for _, args := range cases {
+		// Draft of a raw (or legacy, never re-redacted) record.
+		title, body := Draft(Record{Verb: "x", Args: args}, Environment{}, Env{})
+		for _, leak := range []string{"alpha", "beta"} {
+			if strings.Contains(body, leak) || strings.Contains(title, leak) {
+				t.Errorf("Draft(%q) leaks %q:\n%s", args, leak, body)
+			}
+		}
+		if n := strings.Count(body, "<redacted>"); n != 2 {
+			t.Errorf("Draft(%q): want both command occurrences masked, got %d:\n%s", args, n, body)
+		}
+		// Add stores the record whole-masked.
+		if got := redactArgs(args, Env{}); strings.Contains(strings.Join(got, " "), "alpha") || strings.Contains(strings.Join(got, " "), "beta") {
+			t.Errorf("redactArgs(%q) = %q", args, got)
+		}
+	}
+	rec, err := Add(ctx, git.Exec, root, Env{}, Record{Source: SourceAuto, Verb: "x", Exit: 70, Args: []string{"--note", "keep me", "--password=alpha beta", "--force"}, Error: "e"}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := Load(ctx, git.Exec, root)
+	if err != nil || len(all) == 0 {
+		t.Fatalf("Load: %v %v", all, err)
+	}
+	got := all[len(all)-1]
+	want := []string{"--note", "keep me", "--password=<redacted>", "--force"}
+	if strings.Join(got.Args, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("stored args = %q, want %q (added %q)", got.Args, want, rec.Args)
+	}
+}
