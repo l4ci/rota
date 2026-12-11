@@ -78,23 +78,6 @@ func (e Env) holdsLease(ctx context.Context, root string) (bool, error) {
 	return held, err
 }
 
-// freeSender is freeSlot for a transfer's sender; spent drops its saved Core
-// delivery with the work.
-func freeSender(root, name string, spent bool, now string) error {
-	return editSlot(root, name, func(s *worker.Slot) error {
-		if spent {
-			s.ClearCoreDelivery()
-		}
-		s.Park(false, now)
-		return nil
-	})
-}
-
-// freeSlot records a slot as idle and parked: no issue, no claim, no PR.
-func freeSlot(root, name string, clearHandle bool, now string) error {
-	return editSlot(root, name, func(s *worker.Slot) error { s.Park(clearHandle, now); return nil })
-}
-
 // handoff is the stand-in for D1's note: one comment on the issue, ending with
 // a marker C4's answer rule never reads as an answer.
 type handoff struct {
@@ -767,7 +750,7 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 	}
 	if run.sender != nil {
 		run.senderSpent = e.Worker.CoreConsumed(ctx, root, run.sender)
-		run.smoke = run.sender.SmokeSection() // freeSender clears it
+		run.smoke = run.sender.SmokeSection() // freeSlot clears it
 	} else if run.receiver != nil {
 		run.smoke = run.receiver.SmokeSection() // a resuming receiver already holds it
 	}
@@ -1054,7 +1037,7 @@ func (e Env) transferToHumanSteps(ctx context.Context, root string, be Board, o 
 		}}},
 		finish: &step{name: "free the sender", do: func() error {
 			if run.sender != nil {
-				return wrap(freeSender(root, from, run.senderSpent, stamp.Format(e.Worker.Now())))
+				return wrap(freeSlot(root, from, freeSlotOpts{keepRelays: true, spent: run.senderSpent}, stamp.Format(e.Worker.Now())))
 			}
 			return wrap(worker.RemoveQueuedPR(root, run.rec.PR))
 		}},
@@ -1223,7 +1206,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 			return wrap(e.Forge.RemoveLabels(ctx, run.it.IssueKey(), []string{e.NeedsHuman}))
 		}}},
 		finish: &step{name: "free the sender", skip: func() bool { return resuming || sender == nil }, do: func() error {
-			return wrap(freeSender(root, from, run.senderSpent, stamp.Format(e.Worker.Now())))
+			return wrap(freeSlot(root, from, freeSlotOpts{keepRelays: true, spent: run.senderSpent}, stamp.Format(e.Worker.Now())))
 		}},
 	}, &released{})
 	steps = append(steps,

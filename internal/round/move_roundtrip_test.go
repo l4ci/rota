@@ -26,7 +26,7 @@ func (f *moveFx) queueBen(t *testing.T) string {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := freeSlot(f.root, "ben", false, ""); err != nil {
+	if err := freeSlot(f.root, "ben", freeSlotOpts{}, ""); err != nil {
 		t.Fatal(err)
 	}
 	return branch
