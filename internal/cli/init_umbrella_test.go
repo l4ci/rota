@@ -251,6 +251,23 @@ func TestInitUmbrellaRunsInitFinish(t *testing.T) {
 	}
 }
 
+// The home-directory refusal sends the user to list projects, not to a picker
+// (the projects screen is gone; `rota projects` only lists).
+func TestInitRefusesHomeHintNamesNoPicker(t *testing.T) {
+	projectsXDG(t)
+	home := t.TempDir()
+	d := testDeps()
+	d.UserHomeDir = func() (string, error) { return home, nil }
+	code, env, _ := rotaRunWith(t, d, "--json", "-C", home, "init")
+	if code != ExitRefused {
+		t.Fatalf("code=%d env=%v, want refused", code, env)
+	}
+	hint, _ := envObj(env, "error")["hint"].(string)
+	if strings.Contains(hint, "pick") || !strings.Contains(hint, "rota projects") || !strings.Contains(hint, "cd into one") {
+		t.Errorf("hint = %q", hint)
+	}
+}
+
 // init umbrella refuses the home directory like init, and --list stays free.
 func TestInitUmbrellaRefusesHome(t *testing.T) {
 	projectsXDG(t)

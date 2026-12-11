@@ -384,7 +384,8 @@ func configUnset(fs *flag.FlagSet) RunFunc {
 			}
 			if !*local {
 				// Every path but --local rewrites the tracked file.
-				if res, err := supportRefusal(c, root, "rota config unset "+key); err != nil {
+				if res, err := supportRefusalHint(root, "rota config unset "+key, c.deps().Config,
+					"run this on the main machine, or pass --local to remove the key from .rota/config.local.json (`rota config unset --local "+key+"`)"); err != nil {
 					return res, err
 				}
 			}

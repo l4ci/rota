@@ -62,13 +62,19 @@ func supportRefusal(c *Ctx, root, what string) (Result, error) {
 
 // supportRefusalWith is supportRefusal reading the config through load.
 func supportRefusalWith(c *Ctx, root, what string, load func(string) any) (Result, error) {
+	return supportRefusalHint(root, what, load, "run this on the main machine, or unset round.role in .rota/config.local.json")
+}
+
+// supportRefusalHint is supportRefusalWith with the hint a verb names for
+// itself, where the generic one would loop back into the same refusal.
+func supportRefusalHint(root, what string, load func(string) any, hint string) (Result, error) {
 	support, res, err := supportMachineWith(root, what, load)
 	if err != nil || !support {
 		return res, err
 	}
 	return blockedRefusal(nil, blockedby.Role,
 		fmt.Sprintf("%s is refused on a support machine (round.role support): only the main orchestrator merges and writes tracked .rota/ content", what),
-		"run this on the main machine, or unset round.role in .rota/config.local.json",
+		hint,
 		"role", roundcfg.RoleSupport)
 }
 
