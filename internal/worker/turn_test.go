@@ -2,6 +2,8 @@ package worker
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -283,3 +285,38 @@ func (h turnHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(
 func (h turnPollHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(h) }
 
 func (h turnWatcher) Capabilities() host.Capabilities { return host.CapabilitiesOf(h) }
+
+// finishedUnreadableHost numbers its turns like herdr and fails every pane
+// read with err.
+type finishedUnreadableHost struct {
+	unreadableHost
+	turn host.Turn
+}
+
+func (h finishedUnreadableHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(h) }
+func (h finishedUnreadableHost) Turn(context.Context, string, string) (host.Turn, bool) {
+	return h.turn, true
+}
+
+func TestPollFinishedTurnReadsAFailedPaneCapture(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"a pane the host says is gone": {fmt.Errorf("window: %w", host.ErrPaneGone), StateDead},
+		"an unreadable pane":           {errors.New("read failed"), "UNVERIFIABLE"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, f := pollRegistry(t, "herdr")
+			if _, err := UpdateSlot(dir, "w1", func(s *Slot) { s.SetHandle("w9:t1"); s.SetTurnSeq(40) }); err != nil {
+				t.Fatal(err)
+			}
+			f.status["w1"] = host.AgentStatus{State: "done"}
+			h := finishedUnreadableHost{unreadableHost{f, tc.err}, host.Turn{Status: "done", StateSeq: 52, CompletionSeq: 52}}
+			res, err := envWith(h).Poll(bg, dir, PollOpts{Lines: 60, Slot: "w1"})
+			if err != nil || len(res.Slots) != 1 || res.Slots[0].State != tc.want {
+				t.Fatalf("%+v %v, want state %s", res, err, tc.want)
+			}
+		})
+	}
+}

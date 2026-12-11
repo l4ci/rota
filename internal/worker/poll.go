@@ -790,6 +790,7 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 			rows = append(rows, row)
 		}
 		if native, ok := finished[t.name]; ok {
+			native = withReadFailure(native, readErr[t.name])
 			st, ev := ClassifyFor(t.kind, first[t.name].Text, false, lines, native)
 			st, ev = widenForSentinel(memo, ctx, h, t, st, ev, first[t.name], lines, native)
 			t.relayMarker = t.relayPending > 0 && relayMarkerVisible(first[t.name].Text, lines, t.relayPending)
