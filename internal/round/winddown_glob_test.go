@@ -13,6 +13,9 @@ func TestPendingHitFoldsRootWithMetacharacters(t *testing.T) {
 	if err := os.MkdirAll(scope, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, ".rota", "repos.json"), []byte(`{"repos":[{"name":"sub","path":"sub"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(scope, "knowledge-hits.jsonl"), []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
