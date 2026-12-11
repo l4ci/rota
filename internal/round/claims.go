@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -123,11 +124,7 @@ func claimFindings(ctx context.Context, board Board, reg worker.Registry, rows [
 		for key := range claimLabelled {
 			refs[key.String()] = true
 		}
-		var sorted []string
-		for ref := range refs {
-			sorted = append(sorted, ref)
-		}
-		slices.Sort(sorted)
+		sorted := strutil.SortedKeys(refs)
 		for _, ref := range sorted {
 			add, remove, err := syncer.ClaimLabelDrift(ref)
 			if err != nil {

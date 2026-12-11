@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/pathglob"
 	"github.com/l4ci/rota/internal/section"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 var pathsField = regexp.MustCompile(`<!-- paths: (.*?) -->`)
@@ -124,11 +124,7 @@ func (s Store) PathEntries(file string) ([]PathEntry, error) {
 		return tiersErr
 	}
 	errs = append(errs, readKnowledge(Umbrella, rel))
-	var names []string
-	for name := range s.Repos {
-		names = append(names, name)
-	}
-	sort.Strings(names)
+	names := strutil.SortedKeys(s.Repos)
 	for _, name := range names {
 		if local, ok := relativeFile(s.Repos[name], file); ok {
 			errs = append(errs, readKnowledge(name, local))

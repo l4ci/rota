@@ -564,11 +564,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 				set[p] = true
 			}
 		}
-		list := make([]string, 0, len(set))
-		for f := range set {
-			list = append(list, f)
-		}
-		sort.Strings(list)
+		list := strutil.SortedKeys(set)
 		return list, nil
 	}
 	// 2. The pre-merge policy the gate shares (premerge.go): an expired ledger

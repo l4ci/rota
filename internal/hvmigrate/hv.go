@@ -30,6 +30,7 @@ import (
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/skills"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // ErrNoState: neither .hv/ nor .rota/ is here or in any parent (exit 3).
@@ -1001,11 +1002,7 @@ func removeLegacyInstall(root string) (removed int, kept []string, err error) {
 			}
 		}
 	}
-	paths := make([]string, 0, len(m.Files))
-	for p := range m.Files {
-		paths = append(paths, p)
-	}
-	sort.Strings(paths)
+	paths := strutil.SortedKeys(m.Files)
 	var gone []string
 	for _, p := range paths {
 		if !filepath.IsLocal(filepath.FromSlash(p)) || !strings.HasPrefix(p, "hv-") || !strings.Contains(p, "/") || symlinkedDir(root, p) {

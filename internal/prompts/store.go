@@ -11,12 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 var (
@@ -225,11 +225,7 @@ func (s Store) List() ([]View, error) {
 	for n := range d.Sections {
 		names[n] = true
 	}
-	sorted := make([]string, 0, len(names))
-	for n := range names {
-		sorted = append(sorted, n)
-	}
-	sort.Strings(sorted)
+	sorted := strutil.SortedKeys(names)
 	out := make([]View, 0, len(sorted))
 	for _, n := range sorted {
 		v, err := s.view(n, d)

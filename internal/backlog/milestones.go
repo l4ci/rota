@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/marker"
 	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -253,11 +254,7 @@ func (b *Issues) MilestoneList() ([]ms.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(all))
-	for id := range all {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
+	ids := strutil.SortedKeys(all)
 	rows := []ms.Entry{}
 	for _, id := range ids {
 		is := all[id]

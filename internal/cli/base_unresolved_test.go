@@ -152,3 +152,21 @@ func TestReviewExplicitBasePreconditions(t *testing.T) {
 		}
 	}
 }
+
+// The hook helpers and configuredBase read git.baseBranch through baseBranchOf,
+// so a set-but-missing base is named by the same value everywhere.
+func TestNoHandoffBaseMsgNamesConfiguredKey(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, ".rota"), 0o755)
+	os.WriteFile(filepath.Join(dir, ".rota", "config.json"), []byte(`{"git":{"baseBranch":"develop"}}`), 0o644)
+	cfg := config.Load(cfgdir.OSEnv(), dir)
+	if got := baseBranchOf(cfg); got != "develop" {
+		t.Fatalf("baseBranchOf = %q; want develop", got)
+	}
+	if got := noHandoffBaseMsg(cfg); !strings.Contains(got, `git.baseBranch "develop"`) {
+		t.Errorf("noHandoffBaseMsg = %q; want it to name the configured key", got)
+	}
+	if got := noHandoffBaseMsg(nil); got != noBaseMsg {
+		t.Errorf("unset: noHandoffBaseMsg = %q; want the shared candidate list", got)
+	}
+}

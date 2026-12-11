@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/l4ci/rota/internal/bulletfmt"
@@ -12,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // ErrAliasCollision: an alias already belongs to another term, or two terms of
@@ -220,11 +220,7 @@ var noTermsNote = regexp.MustCompile(`(?m)^_\(no terms yet[^)]*\)_\s*$\n?`)
 // renderGlossaryBody renders entries sorted by lowercased name, keeping the
 // leading prose and dropping the empty-glossary placeholder.
 func renderGlossaryBody(byKey map[string]Term, leading, today string) string {
-	keys := make([]string, 0, len(byKey))
-	for k := range byKey {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := strutil.SortedKeys(byKey)
 	parts := make([]string, len(keys))
 	for i, k := range keys {
 		parts[i] = buildEntry(byKey[k], today)

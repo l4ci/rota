@@ -333,9 +333,7 @@ func ReviewRelayText(b worker.ReviewBatch) string {
 		case text == "":
 			continue
 		}
-		if r := []rune(text); len(r) > itemLimit {
-			text = string(r[:itemLimit]) + " [cut: read the rest on the PR]"
-		}
+		text = strutil.Cut(text, itemLimit, itemLimit, " [cut: read the rest on the PR]")
 		items = append(items, item{authorToken(strutil.FirstNonEmpty(it.Author, "reviewer")), text})
 	}
 	var sb strings.Builder
