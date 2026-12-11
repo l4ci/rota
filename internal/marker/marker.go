@@ -71,6 +71,22 @@ const (
 // Report is the identity of one rendered report on a PR or item.
 func Report(kind, sha string) string { return Line(KindReport, kind, "sha="+sha) }
 
+// ReportHarness is Report for a kind whose records coexist per reviewer
+// harness: the harness joins the identity, so a second harness's report at the
+// same head gets its own comment instead of replacing the first. An empty
+// harness yields the plain Report marker.
+func ReportHarness(kind, sha, harness string) string {
+	if harness == "" {
+		return Report(kind, sha)
+	}
+	return Line(KindReport, kind, "sha="+sha, "harness="+harness)
+}
+
+// ReportHarnessName reports whether name can ride in a report marker.
+func ReportHarnessName(name string) bool { return harnessNameRe.MatchString(name) }
+
+var harnessNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+
 // ReportPrefix opens a report marker, including the space before its arguments.
 // File-backed report sections use it to find the next report boundary.
 const ReportPrefix = Prefix + KindReport + " "
@@ -81,16 +97,17 @@ func IsReportKey(key string) bool {
 	return strings.HasPrefix(key, ReportPrefix) && strings.HasSuffix(key, " -->")
 }
 
-var reportRe = regexp.MustCompile(`^<!-- rota:report ([a-z-]+) sha=([0-9a-f]{4,64}) -->$`)
+var reportRe = regexp.MustCompile(`^<!-- rota:report ([a-z-]+) sha=([0-9a-f]{4,64})(?: harness=([a-z0-9][a-z0-9._-]*))? -->$`)
 
-// ParseReport reads one complete report marker line into its kind and SHA.
+// ParseReport reads one complete report marker line into its kind, SHA and
+// the harness of a per-harness report ("" for the plain marker).
 // Reports use the rota prefix only, matching the original verdict reader.
-func ParseReport(line string) (kind, sha string, ok bool) {
+func ParseReport(line string) (kind, sha, harness string, ok bool) {
 	m := reportRe.FindStringSubmatch(line)
 	if m == nil {
-		return "", "", false
+		return "", "", "", false
 	}
-	return m[1], m[2], true
+	return m[1], m[2], m[3], true
 }
 
 // opener matches `<!-- ` plus either prefix's name, up to the kind.

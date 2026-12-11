@@ -44,8 +44,8 @@ func BounceReviewsAtHead(records []Record, head string) []Record {
 }
 
 // LatestBranchRecords returns one latest record per branch kind in display
-// order. Show and report delivery include stale records: show labels them,
-// while delivery retries reports even after the branch moves on.
+// order, for show: it includes stale records and labels them. Report delivery
+// uses DeliveryBranchRecords, which also keeps each cross harness.
 func LatestBranchRecords(records []Record) []Record {
 	return latestRecords(records, BranchKinds)
 }
@@ -88,6 +88,34 @@ func latestPerHarness(records []Record, kinds []string, head string) []Record {
 				out = append(out, r)
 			}
 		}
+	}
+	return out
+}
+
+// DeliveryBranchRecords returns the records report delivery posts: the latest
+// of each branch kind, except review-cross keeps the newest record of every
+// harness, since each harness has its own durable report (#3328, #5256).
+func DeliveryBranchRecords(records []Record) []Record {
+	var out []Record
+	for _, kind := range BranchKinds {
+		if kind != ReviewCross {
+			if r, ok := Latest(records, kind); ok {
+				out = append(out, r)
+			}
+			continue
+		}
+		seen := map[string]bool{}
+		var cross []Record
+		for i := len(records) - 1; i >= 0; i-- {
+			if r := records[i]; r.Kind == kind && !seen[r.Harness] {
+				seen[r.Harness] = true
+				cross = append(cross, r)
+			}
+		}
+		// Oldest first: a first post creates comments in this order, and
+		// recovery reads comment order as recency (CrossAtBy takes the newest).
+		slices.Reverse(cross)
+		out = append(out, cross...)
 	}
 	return out
 }
