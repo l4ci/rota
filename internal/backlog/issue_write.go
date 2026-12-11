@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/acceptance"
+	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/itembody"
@@ -426,9 +427,10 @@ func noteLimit(raw string) int {
 }
 
 type notePart struct {
-	idx  int
-	c    tracker.Comment
-	rest string
+	idx   int
+	total int // the n of an `i/n` header, 0 for a note in one comment
+	c     tracker.Comment
+	rest  string
 }
 
 // noteComments is the `kind` note's comments in part order, with the text after
@@ -455,7 +457,13 @@ func noteParts(comments []tracker.Comment, kind string) ([]notePart, error) {
 				return nil, err
 			}
 		}
-		found = append(found, notePart{idx, c, nt.Rest})
+		total := 0
+		if nt.Total != "" {
+			if total, err = itemid.Atoi(nt.Total); err != nil {
+				return nil, err
+			}
+		}
+		found = append(found, notePart{idx, total, c, nt.Rest})
 	}
 	sort.SliceStable(found, func(i, j int) bool {
 		if found[i].idx != found[j].idx {
@@ -474,6 +482,40 @@ func idLess(a, b string) bool {
 		return x < y
 	}
 	return a < b
+}
+
+// checkNoteComplete refuses a note whose header total does not match its
+// parts: a part is missing, repeated or counts a different total. Such a note
+// would read as a shorter one, and a write would then delete the rest. parts
+// are in part order. A note in one comment has no total and always passes.
+func checkNoteComplete(ref, kind string, parts []notePart) error {
+	total := 0
+	for _, p := range parts {
+		if p.total == 0 {
+			continue
+		}
+		if total != 0 && p.total != total {
+			return tornNote(ref, kind, "its parts disagree on the part total (%d and %d)", total, p.total)
+		}
+		total = p.total
+	}
+	if total == 0 {
+		return nil
+	}
+	if len(parts) != total {
+		return tornNote(ref, kind, "its parts say %d but %d are present", total, len(parts))
+	}
+	for i, p := range parts {
+		if p.idx != i+1 {
+			return tornNote(ref, kind, "part %d of %d is missing", i+1, total)
+		}
+	}
+	return nil
+}
+
+func tornNote(ref, kind, format string, a ...any) error {
+	return refused(blockedby.Invalid, nil, "%s note of %s is incomplete: %s; remove it with `rota item note rm` and write it again",
+		kind, ref, fmt.Sprintf(format, a...))
 }
 
 func checkNoteKind(kind string) error {
@@ -517,6 +559,13 @@ func (b *Issues) noteGet(ref, kind string, trust NoteTrust) (string, bool, []str
 	if err != nil || len(parts) == 0 {
 		return "", false, ignored, err
 	}
+	// A whole read of a counted note spans authors, whose parts number from 1
+	// each; only the parts one author's write would rewrite are checked.
+	if trust != nil || !artifact.CountedNoteKind(kind) {
+		if err := checkNoteComplete(ref, kind, parts); err != nil {
+			return "", false, ignored, err
+		}
+	}
 	var all strings.Builder
 	for _, p := range parts {
 		all.WriteString(p.rest)
@@ -550,6 +599,9 @@ func (b *Issues) NotePut(ref, kind, text string) (bool, error) {
 		if existing, _, err = trustedNoteParts(existing, NoteTrustOf(b.ctx(), tr)); err != nil {
 			return false, err
 		}
+	}
+	if err := checkNoteComplete(ref, kind, existing); err != nil {
+		return false, err
 	}
 	want := marker.Parts(kind, text, noteLimit(b.NoteLimit))
 	changed := false

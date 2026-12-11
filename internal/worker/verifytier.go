@@ -2,8 +2,10 @@ package worker
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/l4ci/rota/internal/flakeledger"
+	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/testledger"
 )
 
@@ -13,7 +15,7 @@ import (
 // tier's VerifyResult into the same answer: which commands count as verified,
 // what was excused, and the note lines for an empty or red tier.
 const (
-	tierFull = "test.full"
+	tierFull = landing.FullTier
 	tierE2E  = "test.e2e"
 )
 
@@ -123,11 +125,46 @@ type tierWalk struct {
 	fullEmpty bool   // test.full had no commands
 	fullRed   bool   // test.full failed
 	e2eGreen  bool   // test.e2e ran with commands and passed
+
+	// ev is what the walk proved so far. The caller seeds Tier and CI; take
+	// fills the rest. fullCmds are the test.full commands a clean pass names.
+	ev       landing.Evidence
+	fullCmds []string
+}
+
+// foldEvidence adds one tier's result to ev: the one rule for what a tier's
+// pass proves, shared by the walk (gate and train) and the train's per-prefix
+// test.full runs. ok says the tier ran commands and they passed; flaked says an
+// earlier run of this verify flaked.
+func foldEvidence(ev landing.Evidence, tier string, fullCmds []string, vr VerifyResult, ok, flaked bool) landing.Evidence {
+	if tier == tierFull {
+		ev.FullPassed, ev.Clean = ok, !flaked && cleanFullRun(fullCmds, vr)
+		return ev
+	}
+	ev.E2EPassed = ok
+	ev.Clean = ev.Clean && !flaked && !vr.Cached && len(vr.Excluded) == 0 && len(vr.Flaky) == 0
+	return ev
+}
+
+// cleanFullRun says one test.full run proves its tree without help: it ran,
+// passed, came from no cache, excused nothing and flaked nowhere, and every
+// command in cmds passed.
+func cleanFullRun(cmds []string, vr VerifyResult) bool {
+	if len(cmds) == 0 || vr.Cached || vr.NoCommands || !vr.OK() || len(vr.Excluded) > 0 || len(vr.Flaky) > 0 {
+		return false
+	}
+	for _, c := range cmds {
+		if !slices.Contains(vr.Verified, c) {
+			return false
+		}
+	}
+	return true
 }
 
 // walk runs the tiers from first through the shared runner. ended is true when
 // a callback or an error ended it; a red tier whose red says false is not ended.
 func (w *tierWalk) walk(cfg GateConfig, first string) (ended bool, err error) {
+	w.fullCmds = cfg.Full
 	_, err = verifyTiers(cfg, first, func(tier string, cmds []string) (bool, error) {
 		w.at = tier
 		vr, err := w.run(tier, cmds)
@@ -168,6 +205,8 @@ func (w *tierWalk) take(tier string, vr VerifyResult) (ended, ok bool, err error
 	} else if w.e2eVerified != nil {
 		*w.e2eVerified = out.Verified
 	}
+	// A flake anywhere in the verify (the sink is cumulative) keeps the pass unclean.
+	w.ev = foldEvidence(w.ev, tier, w.fullCmds, vr, out.OK, w.flaky != nil && len(*w.flaky) > 0)
 	*w.excluded = append(*w.excluded, out.Excluded...)
 	if out.OK {
 		w.e2eGreen = w.e2eGreen || tier == tierE2E

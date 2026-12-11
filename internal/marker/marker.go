@@ -116,9 +116,9 @@ func NoteHeader(kind string, i, n int) string {
 
 // Note is a parsed note comment. Kind is proof, design, acceptance, plan or plan:S<n>.
 // Part is the digits before the slash of an `i/n` header, "" for a note in one
-// comment (the caller owns the integer conversion and its overflow). Rest is
-// the text after the header line.
-type Note struct{ Kind, Part, Rest string }
+// comment (the caller owns the integer conversion and its overflow). Total is
+// the digits after the slash, "" likewise. Rest is the text after the header line.
+type Note struct{ Kind, Part, Total, Rest string }
 
 // ParseNote reads a note comment, which must start with its marker.
 func ParseNote(body string) (Note, bool) {
@@ -129,7 +129,7 @@ func ParseNote(body string) (Note, bool) {
 	}
 	n := Note{Kind: body[m[2]:m[3]], Rest: body[m[1]:]}
 	if m[4] >= 0 {
-		n.Part = body[m[4]:m[5]]
+		n.Part, n.Total = body[m[4]:m[5]], body[m[6]:m[7]]
 	}
 	return n, true
 }

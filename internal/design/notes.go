@@ -10,15 +10,18 @@ import (
 
 // notes keeps each design as the `design` note of the item's issue.
 type notes struct {
-	open func() (artifact.Notes, error)
-	warn func(string)
+	lockDir string
+	open    func() (artifact.Notes, error)
+	warn    func(string)
 }
 
 // NewNotes is the issue-mode store. open resolves the item's notes on first
 // use, so an ID the module rejects never reaches the tracker. warn receives
-// notices, for example that List cannot list designs from a tracker.
-func NewNotes(open func() (artifact.Notes, error), warn func(string)) Store {
-	return notes{open, warn}
+// notices, for example that List cannot list designs from a tracker. Update
+// locks the design under lockDir, which every checkout of the repository
+// shares (the rotastate dir under the git common dir).
+func NewNotes(lockDir string, open func() (artifact.Notes, error), warn func(string)) Store {
+	return notes{lockDir, open, warn}
 }
 
 // List warns and returns no designs: they live on their issues and the notes
@@ -60,17 +63,16 @@ func (s notes) Replace(id, text string) (bool, error) { return s.docs().Replace(
 
 func (s notes) Remove(id string) error { return s.docs().Remove(id) }
 
-// Update reads the note, applies fn and writes the result back. The tracker
-// offers no lock over a note, so a concurrent edit between the read and the
-// write is last-writer-wins, as with Replace.
+// Update reads the note, applies fn and writes the result back, all under the
+// item's note lock (artifact.UpdateNote): two amends of one design run one
+// after the other and both land. A missing design is exit 3, as for Replace.
 func (s notes) Update(id string, fn func(string) (string, error)) (bool, error) {
-	old, err := s.Read(id)
-	if err != nil {
-		return false, err
-	}
-	text, err := fn(strings.TrimSuffix(old, "\n"))
-	if err != nil {
-		return false, err
-	}
-	return s.Replace(id, text)
+	id = normID(id)
+	return artifact.UpdateNote(s.lockDir, id, "design", s.open, func(old string, found bool) (string, bool, error) {
+		if !found {
+			return "", false, exitcode.Errf(exitcode.ExitResolution, "design note for %s not found", id)
+		}
+		text, err := fn(strings.TrimSuffix(old, "\n"))
+		return text, err == nil, err
+	})
 }
