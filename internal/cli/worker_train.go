@@ -258,9 +258,9 @@ func prepareTrain(c *Ctx, ctx context.Context, root string, o trainRunOpts) (pos
 	if err != nil {
 		return postgate.Env{}, postgate.Request{}, err
 	}
-	approve := func(files func() ([]string, error)) (*exitcode.Refusal, error) {
+	approve := func(thread func() (landing.ApprovalThread, error), files func() ([]string, error)) (*exitcode.Refusal, error) {
 		req := o.Approval
-		req.Thread = func() (landing.ApprovalThread, error) { return worker.SlotApprovalThread(root, o.Targets[0]) }
+		req.Thread = thread
 		return clearMerge(c, policy, "train "+strings.Join(o.Targets, ", ")+" into "+o.Base, o.Confirm, req, files, nil)
 	}
 	syncBase, err := milestoneSyncBase(c, ctx, root, o.Base)

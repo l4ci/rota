@@ -246,7 +246,7 @@ func TestTargetApprovalThread(t *testing.T) {
 	}
 }
 
-func TestSlotApprovalThread(t *testing.T) {
+func TestTrainApprovalThreadFromRegistry(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".rota"), 0o755); err != nil {
 		t.Fatal(err)
@@ -277,17 +277,17 @@ func TestSlotApprovalThread(t *testing.T) {
 		// an unrecorded PR is gated by number
 		{"#123", "pr", 123, "Merge approval: PR #123", ""},
 	} {
-		th, err := SlotApprovalThread(root, c.ref)
+		th, err := trainApprovalThread(LoadRegistryTolerant(root), c.ref, nil)
 		if err != nil || th.Kind != c.kind || th.Number != c.n || th.Title != c.title || th.Slot != c.slot {
 			t.Errorf("%s: %+v %v", c.ref, th, err)
 		}
 	}
 	for _, s := range []string{"d", "e"} {
-		if _, err := SlotApprovalThread(root, s); err == nil || !strings.Contains(err.Error(), "approval thread") {
+		if _, err := trainApprovalThread(LoadRegistryTolerant(root), s, nil); err == nil || !strings.Contains(err.Error(), "approval thread") {
 			t.Errorf("%s: %v", s, err)
 		}
 	}
-	if _, err := SlotApprovalThread(root, "zz"); err == nil {
+	if _, err := trainApprovalThread(LoadRegistryTolerant(root), "zz", nil); err == nil {
 		t.Error("unknown slot")
 	}
 }
