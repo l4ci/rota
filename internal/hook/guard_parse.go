@@ -120,14 +120,14 @@ func parseScript(s string) (parsed, error) {
 
 // patternWord reports whether a word with n unquoted brace groups or globs
 // (q of them `?`) may become other words or file names. One `?` in front of a
-// `key=value` query (`issues?state=open`) is the URL query separator, which no
+// `key=value` query without a `/` (`issues?state=open`) is the URL query separator, which no
 // file name expansion can turn into a path: such a word stays one word.
 func patternWord(w string, n, q int) bool {
 	if n == 0 {
 		return false
 	}
 	i := strings.IndexByte(w, '?')
-	return !(n == 1 && q == 1 && i > 0 && strings.Contains(w[i:], "="))
+	return !(n == 1 && q == 1 && i > 0 && strings.Contains(w[i:], "=") && !strings.Contains(w[i:], "/"))
 }
 
 // dropFdPrefix removes a bare-digit word glued to a redirection (`2>x`).

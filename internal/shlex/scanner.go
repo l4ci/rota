@@ -102,8 +102,8 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 					sc.Pattern++
 				}
 			}
-			if c == '$' && strings.IndexByte("@*?#!-", sc.Peek(1)) >= 0 && sc.Peek(1) != 0 {
-				// $@, $*, $? ...: the next byte names the parameter, it is not a glob.
+			if c == '$' && strings.IndexByte("@*?#!-$", sc.Peek(1)) >= 0 && sc.Peek(1) != 0 {
+				// $@, $*, $?, $$ ...: the next byte names the parameter, it is not a glob.
 				b.WriteByte(c)
 				sc.I++
 				c = sc.S[sc.I]

@@ -188,7 +188,7 @@ func TestScannerPatternCount(t *testing.T) {
 		pattern int
 	}{
 		{`a{b,c}`, 1}, {`a?`, 1}, {`a*`, 1}, {`a[b]`, 1}, {`a[b`, 0}, {`{owner}`, 0},
-		{`"a?*"`, 0}, {`'a[b]'`, 0}, {`a\?`, 0}, {`$?`, 0}, {`$*`, 0}, {`a?b*`, 2},
+		{`"a?*"`, 0}, {`'a[b]'`, 0}, {`a\?`, 0}, {`$?`, 0}, {`$*`, 0}, {`a?b*`, 2}, {`$$?`, 1}, {`$$$?`, 0},
 	} {
 		sc := &Scanner{S: c.in}
 		if _, err := sc.Word(func(byte) bool { return false }); err != nil {
