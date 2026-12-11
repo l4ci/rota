@@ -710,11 +710,18 @@ func (e Env) gate(ctx context.Context, target, base string) Merged {
 	if g.AlreadyMerged {
 		return Merged{Target: target, AlreadyMerged: true} // silent, as in a train
 	}
-	v := g.Verdict
-	if v == "" {
-		v = "gate-error"
-	}
+	v := gateVerdict(g.Verdict)
 	return Merged{Target: target, Verdict: v, Hold: landing.ClassifyVerdict(v).Hold, Detail: g.Detail}
+}
+
+// gateVerdict names an empty gate verdict "gate-error", so merge() holds it
+// at its head instead of re-gating the PR every tick. The gate path and the
+// train's excluded members both go through it.
+func gateVerdict(v string) string {
+	if v == "" {
+		return "gate-error"
+	}
+	return v
 }
 
 func excludedIdx(cs []landing.TrainCulprit, target string) int {
@@ -745,7 +752,8 @@ func (e Env) train(ctx context.Context, targets []string, base string) []Merged 
 			m.AlreadyMerged = true
 		case excludedIdx(tr.Excluded, t) >= 0:
 			c := tr.Excluded[excludedIdx(tr.Excluded, t)]
-			m.Verdict, m.Hold, m.Detail = c.Gate.Verdict, landing.ClassifyVerdict(c.Gate.Verdict).Hold, strutil.FirstLine(c.Gate.Err)
+			cv := gateVerdict(c.Gate.Verdict)
+			m.Verdict, m.Hold, m.Detail = cv, landing.ClassifyVerdict(cv).Hold, strutil.FirstLine(c.Gate.Err)
 		case slices.Contains(tr.Landed, t):
 			m.Landed, m.Detail = true, "train into "+base
 		case v == "base-moved":
