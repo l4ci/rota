@@ -2,6 +2,7 @@ package round
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/git"
@@ -344,6 +345,13 @@ func TestWindDownRefusesOnInvalidRoundConfig(t *testing.T) {
 }
 
 func TestTierSidecarPaths(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".rota"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".rota", "repos.json"), []byte(`{"repos":[{"name":"web","path":"web"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		in   string
 		want string
@@ -351,10 +359,11 @@ func TestTierSidecarPaths(t *testing.T) {
 		{" M .rota/knowledge-tier.json\n", ".rota/knowledge-tier.json"},
 		{" M .rota/knowledge-tier.json\n M .rota/knowledge/web/knowledge-tier.json\n", ".rota/knowledge-tier.json .rota/knowledge/web/knowledge-tier.json"},
 		{" M .rota/knowledge-tier.json\n M internal/x.go\n", ""},
+		{" M .rota/knowledge/unknown/knowledge-tier.json\n", ""},
 		{" M internal/x.go\n", ""},
 		{"", ""},
 	} {
-		if got := strings.Join(tierSidecarPaths(c.in), " "); got != c.want {
+		if got := strings.Join(tierSidecarPaths(root, c.in), " "); got != c.want {
 			t.Errorf("tierSidecarPaths(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
@@ -407,6 +416,9 @@ func TestWindDownWarnsOnBufferedHits(t *testing.T) {
 func TestWindDownNamesFoldPerScopeBuffer(t *testing.T) {
 	f := newAssignFixture(t)
 	f.verifyWith(t, `["true"]`)
+	if err := os.WriteFile(filepath.Join(f.root, ".rota", "repos.json"), []byte(`{"repos":[{"name":"web","path":"web"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	dir := filepath.Join(f.root, ".rota", "knowledge", "web")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -425,6 +437,80 @@ func TestWindDownNamesFoldPerScopeBuffer(t *testing.T) {
 	}
 	if !strings.Contains(w, "commit .rota/knowledge/web/knowledge-tier.json") {
 		t.Errorf("warnings = %v, want the sub-repo sidecar path to commit", res.Warnings)
+	}
+}
+
+func TestWindDownQuotesRegisteredScope(t *testing.T) {
+	for _, c := range []struct {
+		name, command, sidecar string
+	}{
+		{"my app", "rota --repo 'my app' knowledge tier fold", "'.rota/knowledge/my app/knowledge-tier.json'"},
+		{"app'$(echo unsafe);", `rota --repo 'app'\''$(echo unsafe);' knowledge tier fold`, `'.rota/knowledge/app'\''$(echo unsafe);/knowledge-tier.json'`},
+		{"café", "rota --repo 'café' knowledge tier fold", "'.rota/knowledge/café/knowledge-tier.json'"},
+		{"app\nname", "rota --repo 'app\nname' knowledge tier fold", "'.rota/knowledge/app\nname/knowledge-tier.json'"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newAssignFixture(t)
+			f.verifyWith(t, `["true"]`)
+			registry, err := json.Marshal(map[string]any{"repos": []map[string]string{{"name": c.name, "path": c.name}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(f.root, ".rota", "repos.json"), registry, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(f.root, ".rota", "knowledge", c.name)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "knowledge-hits.jsonl"), []byte("{}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			res, err := f.windDown(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			warning := strings.Join(res.Warnings, "\n")
+			if !strings.Contains(warning, "`"+c.command+"`") || !strings.Contains(warning, "commit "+c.sidecar) {
+				t.Fatalf("warnings = %v, want command %s and sidecar %s", res.Warnings, c.command, c.sidecar)
+			}
+			// Git quotes spaces, newlines and non-ASCII bytes in porcelain output.
+			// Once folded, the clean-base refusal must still offer a usable hint.
+			sidecar := filepath.Join(dir, "knowledge-tier.json")
+			if err := os.WriteFile(sidecar, []byte("{}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{"add", "--", sidecar}, {"commit", "-m", "sidecar"}} {
+				if res, err := f.env.Git(bg, f.root, args...); err != nil || res.ExitCode != 0 {
+					t.Fatalf("git %v: %v %s", args, err, res.Stderr)
+				}
+			}
+			if err := os.WriteFile(sidecar, []byte("{\"hits\":1}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var ee *exitcode.Error
+			if err := f.env.requireBase(bg, f.root); !errors.As(err, &ee) || ee.Hint != "commit it: git add "+c.sidecar+" && git commit -m 'Fold knowledge hits'" {
+				t.Fatalf("requireBase = %v, want a quoted git add hint for %s", err, c.name)
+			}
+		})
+	}
+}
+
+func TestWindDownIgnoresUnregisteredHitScope(t *testing.T) {
+	f := newAssignFixture(t)
+	dir := filepath.Join(f.root, ".rota", "knowledge", "unregistered")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "knowledge-hits.jsonl"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.windDown(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if warning := strings.Join(res.Warnings, "\n"); strings.Contains(warning, "knowledge tier fold") {
+		t.Fatalf("warnings name an unregistered scope: %v", res.Warnings)
 	}
 }
 

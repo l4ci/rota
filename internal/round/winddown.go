@@ -10,14 +10,16 @@ import (
 	"github.com/l4ci/rota/internal/strutil"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
-	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/knowledge"
 	"github.com/l4ci/rota/internal/ledger"
+	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/roundcfg"
+	"github.com/l4ci/rota/internal/shlex"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -144,7 +146,7 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 	// them: name the command that folds each scope's buffer into its tracked
 	// sidecar (the fold verb takes one scope at a time).
 	if cmds, sidecars := pendingHitFolds(root); len(cmds) > 0 {
-		res.Warnings = append(res.Warnings, "knowledge hits are buffered and not yet in the tracked sidecar: run `"+strings.Join(cmds, "`, `")+"`, then commit "+strings.Join(sidecars, " ")+" (never while a gate runs)")
+		res.Warnings = append(res.Warnings, "knowledge hits are buffered and not yet in the tracked sidecar: run `"+strings.Join(cmds, "`, `")+"`, then commit "+shlex.Join(sidecars)+" (never while a gate runs)")
 	}
 
 	// Parking drops a slot's claim id, so with a tracker that cannot release it
@@ -409,35 +411,60 @@ func (e Env) requireBase(ctx context.Context, root string) error {
 		return &exitcode.Error{Exit: exitcode.ExitUnavailable, Message: "git status failed in " + root}
 	}
 	if strings.TrimSpace(out) != "" {
-		if paths := tierSidecarPaths(out); len(paths) > 0 {
+		if paths := tierSidecarPaths(root, out); len(paths) > 0 {
 			return &exitcode.Error{Exit: exitcode.ExitResolution, Message: "the only uncommitted change is folded knowledge-hit bookkeeping (knowledge-tier.json)",
-				Hint: "commit it: git add " + strings.Join(paths, " ") + " && git commit -m 'Fold knowledge hits'"}
+				Hint: "commit it: git add " + shlex.Join(paths) + " && git commit -m 'Fold knowledge hits'"}
 		}
 		return &exitcode.Error{Exit: exitcode.ExitResolution, Message: "the project root has uncommitted changes to tracked files", Hint: "commit or stash them: wind-down verifies the base as it is"}
 	}
 	return nil
 }
 
-// tierSidecarPath is the only shape the commit hint may echo into a shell.
-var tierSidecarPath = regexp.MustCompile(`^\.rota/(knowledge/[A-Za-z0-9._-]+/)?knowledge-tier\.json$`)
+// knowledgeTierPaths uses knowledge's registry-based scope resolution for both
+// wind-down hints, rather than imposing another rule on sub-repo names.
+func knowledgeTierPaths(root string) map[string]string {
+	s := knowledge.Store{Root: root, Repos: repos.Paths(root)}
+	paths := map[string]string{}
+	for _, name := range append([]string{""}, strutil.SortedKeys(s.Repos)...) {
+		if path, err := s.TierPath(name); err == nil {
+			paths[name] = path
+		}
+	}
+	return paths
+}
 
 // tierSidecarPaths returns the paths of a `git status --porcelain` listing
 // when every one is a knowledge-tier.json sidecar (bookkeeping `rota knowledge
 // tier fold` wrote, which one commit settles), else nil. The hint names these
 // paths, so it works in a single-repo project and an umbrella alike.
-func tierSidecarPaths(porcelain string) []string {
+func tierSidecarPaths(root, porcelain string) []string {
+	allowed := map[string]bool{}
+	for _, path := range knowledgeTierPaths(root) {
+		rel, err := filepath.Rel(root, path)
+		if err == nil {
+			allowed[filepath.ToSlash(rel)] = true
+		}
+	}
 	var paths []string
 	for _, l := range strings.Split(strings.TrimRight(porcelain, "\n"), "\n") {
-		if len(l) < 4 || !tierSidecarPath.MatchString(l[3:]) {
+		if len(l) < 4 {
 			return nil
 		}
-		paths = append(paths, l[3:])
+		path := l[3:]
+		if strings.HasPrefix(path, `"`) {
+			var err error
+			path, err = strconv.Unquote(path)
+			if err != nil {
+				return nil
+			}
+		}
+		if !allowed[path] {
+			return nil
+		}
+		paths = append(paths, path)
 	}
 	return paths
 }
-
-// hitScopeName is the only sub-repo name echoed into the fold command.
-var hitScopeName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 // pendingHitFolds returns one `rota knowledge tier fold` command per scope
 // under root's .rota whose knowledge-hits.jsonl holds buffered hits: the bare
@@ -448,17 +475,17 @@ func pendingHitFolds(root string) (cmds, sidecars []string) {
 		fi, err := os.Stat(f)
 		return err == nil && fi.Size() > 0
 	}
-	if nonEmpty(rotatree.File(root, rotatree.KnowledgeHits)) {
-		cmds = append(cmds, "rota knowledge tier fold")
-		sidecars = append(sidecars, rotatree.Rel(rotatree.KnowledgeTier))
-	}
-	scopes := rotatree.File(root, rotatree.KnowledgeDir)
-	for _, d := range fsio.GlobDir(scopes, "*") {
-		f := filepath.Join(d, rotatree.KnowledgeHits)
-		name := filepath.Base(d)
-		if nonEmpty(f) && hitScopeName.MatchString(name) {
-			cmds = append(cmds, "rota --repo "+name+" knowledge tier fold")
-			sidecars = append(sidecars, rotatree.Rel(rotatree.KnowledgeDir, name, rotatree.KnowledgeTier))
+	paths := knowledgeTierPaths(root)
+	for _, name := range strutil.SortedKeys(paths) {
+		path := paths[name]
+		if nonEmpty(filepath.Join(filepath.Dir(path), rotatree.KnowledgeHits)) {
+			cmd := "rota knowledge tier fold"
+			if name != "" {
+				cmd = "rota --repo " + shlex.Quote(name) + " knowledge tier fold"
+			}
+			cmds = append(cmds, cmd)
+			rel, _ := filepath.Rel(root, path)
+			sidecars = append(sidecars, filepath.ToSlash(rel))
 		}
 	}
 	return cmds, sidecars
