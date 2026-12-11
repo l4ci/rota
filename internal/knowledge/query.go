@@ -162,7 +162,13 @@ func renderQuery(topics []queryTopic, o QueryOpts) (string, error) {
 			bullet := lines[sp.Start:sp.End]
 			title, stampAt, ok := datedSpan(bullet)
 			if !ok {
-				continue
+				// Undated bullets take the deprecated gate too (path recall
+				// is the reference); a titleless span has no tier to read
+				// and prints unchanged.
+				title, stampAt = sp.Title, -1
+				if title == "" {
+					continue
+				}
 			}
 			tier := ""
 			if tiered(name) {
@@ -174,7 +180,9 @@ func renderQuery(topics []queryTopic, o QueryOpts) (string, error) {
 			}
 			out = append(out, lines[done:sp.Start]...)
 			done = sp.End
-			if o.Tier != "" && tier != o.Tier {
+			// An undated bullet is hidden only when deprecated, as in path
+			// recall: its backfilled default tier is no signal for --tier.
+			if o.Tier != "" && tier != o.Tier && stampAt >= 0 {
 				continue
 			}
 			if tier == Deprecated && !o.IncludeDeprecated {
@@ -182,7 +190,7 @@ func renderQuery(topics []queryTopic, o QueryOpts) (string, error) {
 			}
 			from := len(out)
 			out = append(out, bullet...)
-			if tier == Provisional {
+			if tier == Provisional && stampAt >= 0 {
 				out[from+stampAt] = markProvisional(bullet[stampAt])
 			}
 		}
