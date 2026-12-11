@@ -16,6 +16,7 @@ import (
 // keeps a shell copy of the TempRootVia rule (#2499). This pins the copy to the
 // Go rule: both run over the same fixture shapes and must name the same root
 // (or none) and leave the same mode and .gitignore behind (#3579).
+// rota:tree-scan
 func TestProjectTmpShellMatchesTempRootVia(t *testing.T) {
 	script, err := filepath.Abs(filepath.Join("..", "..", "test", "lib", "project-tmp.sh"))
 	if err != nil {

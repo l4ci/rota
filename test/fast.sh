@@ -66,6 +66,7 @@ FAST_PATH_MAP=(
   'test/*_test.py|infra'
   'test/fast.sh|infra'
   'test/treescan/*|infra'
+  'internal/sourceguard/*|infra'
   'skills/*|docs'
   'docs/*|docs'
   '*.md|docs'

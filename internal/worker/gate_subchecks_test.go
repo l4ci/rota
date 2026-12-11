@@ -25,6 +25,7 @@ func subcheckMarker(t *testing.T, check, first, retry string) string {
 
 // The golden line is also asserted, byte for byte, against the emitter's output
 // by test/gate_retry_test.py, so neither side of the seam can drift alone.
+// rota:tree-scan
 func TestGateSubchecksParsesGoldenEmitterRecord(t *testing.T) {
 	golden, err := os.ReadFile("../../test/fixtures/rota-flaky.golden")
 	if err != nil {

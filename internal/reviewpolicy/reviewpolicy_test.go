@@ -206,6 +206,7 @@ func TestLensesMatch(t *testing.T) {
 
 // rota's own .rota/config.json enables the security lens for the shell-out
 // and file-write code, so a diff touching those files triggers it (#2064).
+// rota:tree-scan
 func TestOwnConfigTriggersSecurityLens(t *testing.T) {
 	raw, err := os.ReadFile("../../.rota/config.json")
 	if err != nil {

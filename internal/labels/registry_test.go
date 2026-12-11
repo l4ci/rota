@@ -109,6 +109,7 @@ func TestDiffBucketsAndExtras(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestReferencePageIsCurrent(t *testing.T) {
 	got, err := os.ReadFile("../../docs/reference/labels.md")
 	if err != nil {

@@ -36,6 +36,7 @@ func wantRefused(t *testing.T, verb []string, code int, output, path, file strin
 
 // A verb that would write an unparseable counters.json refuses and leaves it
 // as it is (#4440).
+// rota:tree-scan
 func TestCorruptCountersAreNotOverwritten(t *testing.T) {
 	for _, argv := range [][]string{
 		{"id", "next", "--kind", "bugs"},

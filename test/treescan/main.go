@@ -1,5 +1,5 @@
 // treescan keeps tests that inspect other repository files in the fast tier.
-// It uses only the standard library so fixture modules can run it unchanged.
+// Tests declare scans by using sourceguard.Walk or a rota:tree-scan directive.
 package main
 
 import (
@@ -11,16 +11,16 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 // registry holds only what discovery cannot know: why a discovered test is
@@ -35,12 +35,9 @@ type inventory struct {
 }
 
 type function struct {
-	scans    bool
-	reads    bool
-	executes bool
-	rootHint bool
-	calls    []string
-	test     string
+	scans bool
+	calls []string
+	test  string
 }
 
 func main() {
@@ -150,63 +147,42 @@ func testName(name string) bool {
 	return true
 }
 
-// discover parses every Go file, including build-tagged files. Test helpers
-// are joined across files in the same Go package; recursive calls terminate.
+// discover reads declarations, including build-tagged files. Local helper
+// references propagate the declaration across files within one Go package.
+// Disk operations, source path strings and external commands imply nothing.
 func discover(root string) (inventory, error) {
 	inv := inventory{Tests: map[string]bool{}, Candidates: map[string]bool{}}
 	groups := map[string]map[string][]function{}
-	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() {
-			if name != root {
-				switch entry.Name() {
-				case ".git", ".worktrees", "vendor", "node_modules", "testdata":
-					return filepath.SkipDir
-				}
-				// The project temp root holds scratch, never source (#2499).
-				if filepath.ToSlash(name) == filepath.ToSlash(filepath.Join(root, ".rota", "tmp")) {
-					return filepath.SkipDir
-				}
-				if _, err := os.Stat(filepath.Join(name, ".git")); err == nil {
-					return filepath.SkipDir
-				} else if !os.IsNotExist(err) {
-					return err
-				}
-			}
-			return nil
-		}
+	err := sourceguard.Walk(root, func(name, rel string) error {
 		if !strings.HasSuffix(name, ".go") {
 			return nil
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution)
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(root, filepath.Dir(name))
-		if err != nil {
-			return err
-		}
-		pkg := "./" + filepath.ToSlash(rel)
-		if rel == "." {
+		pkg := "./" + filepath.ToSlash(filepath.Dir(rel))
+		if filepath.Dir(rel) == "." {
 			pkg = "."
 		}
 		group := pkg + ":" + file.Name.Name
 		if groups[group] == nil {
 			groups[group] = map[string][]function{}
 		}
-		imports := map[string]string{}
+		imports := map[string]bool{}
 		for _, imp := range file.Imports {
 			p, err := strconv.Unquote(imp.Path.Value)
 			if err != nil {
 				return err
 			}
-			alias := path.Base(p)
+			if p != "github.com/l4ci/rota/internal/sourceguard" {
+				continue
+			}
+			alias := "sourceguard"
 			if imp.Name != nil {
 				alias = imp.Name.Name
 			}
-			imports[alias] = p
+			imports[alias] = true
 		}
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -214,92 +190,32 @@ func discover(root string) (inventory, error) {
 				continue
 			}
 			f := function{}
-			if !strings.HasSuffix(name, "_test.go") {
-				// Production helpers contribute direct reads only. Following
-				// application call graphs would classify fixture tests as guards.
-				ast.Inspect(fn.Body, func(n ast.Node) bool {
-					if sel, ok := n.(*ast.SelectorExpr); ok {
-						if id, ok := sel.X.(*ast.Ident); ok && diskReader(imports[id.Name], sel.Sel.Name) {
-							f.reads = true
-						}
+			if fn.Doc != nil {
+				for _, comment := range fn.Doc.List {
+					if strings.TrimSpace(strings.TrimPrefix(comment.Text, "//")) == "rota:tree-scan" {
+						f.scans = true
 					}
-					return true
-				})
-				groups[group][fn.Name.Name] = append(groups[group][fn.Name.Name], f)
-				continue
-			}
-			sourceHint := false
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				if lit, ok := n.(*ast.BasicLit); ok && sourcePath([]ast.Expr{lit}) {
-					sourceHint = true
 				}
-				return true
-			})
-			if fn.Recv == nil && testName(fn.Name.Name) {
+			}
+			if strings.HasSuffix(name, "_test.go") && fn.Recv == nil && testName(fn.Name.Name) {
 				f.test = pkg + "/" + fn.Name.Name
 				inv.Tests[f.test] = true
 			}
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				// References count too: a helper passed to t.Run, or a
-				// directory function assigned to a local variable, can scan.
+				// References include helpers passed to t.Run or assigned locally.
 				if id, ok := n.(*ast.Ident); ok {
 					f.calls = append(f.calls, id.Name)
+					if imports["."] && id.Name == "Walk" {
+						f.scans = true
+					}
 				}
 				if sel, ok := n.(*ast.SelectorExpr); ok {
-					if id, ok := sel.X.(*ast.Ident); ok {
-						if scanCall(imports[id.Name], sel.Sel.Name, nil) {
-							f.scans = true
-						}
-						if imports[id.Name] == "os/exec" && (sel.Sel.Name == "Command" || sel.Sel.Name == "CommandContext") {
-							f.executes = true
-						}
-						if diskReader(imports[id.Name], sel.Sel.Name) {
-							f.reads = true
-						}
+					if id, ok := sel.X.(*ast.Ident); ok && imports[id.Name] && sel.Sel.Name == "Walk" {
+						f.scans = true
 					}
-				}
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				switch callee := call.Fun.(type) {
-				case *ast.Ident:
-					f.calls = append(f.calls, callee.Name)
-					if p := imports["."]; p != "" {
-						if scanCall(p, callee.Name, call.Args) {
-							f.scans = true
-						}
-						if diskReader(p, callee.Name) {
-							f.reads = true
-						}
-					}
-				case *ast.SelectorExpr:
-					if id, ok := callee.X.(*ast.Ident); ok {
-						if p, imported := imports[id.Name]; imported {
-							if p == "path/filepath" && (callee.Sel.Name == "Abs" || callee.Sel.Name == "Join") {
-								for _, arg := range call.Args {
-									if lit, ok := arg.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-										value, _ := strconv.Unquote(lit.Value)
-										if value == ".." || value == "../.." {
-											f.rootHint = true
-										}
-									}
-								}
-							}
-							if scanCall(p, callee.Sel.Name, call.Args) {
-								f.scans = true
-							}
-							break
-						}
-					}
-					// Local methods can contain the scan too. Resolve conservatively by name.
-					f.calls = append(f.calls, callee.Sel.Name)
 				}
 				return true
 			})
-			// A path assembled before the read still depends on source/docs.
-			// Keep these hints local; helper reachability is handled below.
-			f.scans = f.scans || (f.reads || f.executes) && sourceHint
 			groups[group][fn.Name.Name] = append(groups[group][fn.Name.Name], f)
 		}
 		return nil
@@ -308,125 +224,33 @@ func discover(root string) (inventory, error) {
 		return inv, err
 	}
 	for _, funcs := range groups {
-		var reachesScan func(string, map[string]bool) function
-		reachesScan = func(name string, seen map[string]bool) function {
+		var reachesScan func(string, map[string]bool) bool
+		reachesScan = func(name string, seen map[string]bool) bool {
 			if seen[name] {
-				return function{}
+				return false
 			}
 			seen[name] = true
-			var result function
 			for _, f := range funcs[name] {
-				result.scans = result.scans || f.scans
-				result.reads = result.reads || f.reads
-				result.rootHint = result.rootHint || f.rootHint
+				if f.scans {
+					return true
+				}
 				for _, next := range f.calls {
-					reached := reachesScan(next, seen)
-					result.scans = result.scans || reached.scans
-					result.reads = result.reads || reached.reads
-					result.rootHint = result.rootHint || reached.rootHint
+					if reachesScan(next, seen) {
+						return true
+					}
 				}
 			}
-			return result
+			return false
 		}
 		for name, variants := range funcs {
 			for _, f := range variants {
-				if f.test == "" {
-					continue
-				}
-				reached := reachesScan(name, map[string]bool{})
-				if reached.scans || reached.reads && reached.rootHint {
+				if f.test != "" && reachesScan(name, map[string]bool{}) {
 					inv.Candidates[f.test] = true
 				}
 			}
 		}
 	}
 	return inv, nil
-}
-
-func diskReader(pkg, name string) bool {
-	return pkg == "os" && (name == "ReadFile" || name == "Open") || pkg == "io/ioutil" && name == "ReadFile"
-}
-
-func scanCall(pkg, name string, args []ast.Expr) bool {
-	switch pkg {
-	case "path/filepath":
-		return name == "Walk" || name == "WalkDir" || name == "Glob"
-	case "os":
-		return name == "ReadDir" || (name == "ReadFile" || name == "Open") && sourcePath(args)
-	case "io/ioutil":
-		return name == "ReadDir" || name == "ReadFile" && sourcePath(args)
-	case "io/fs":
-		return name == "ReadDir" || name == "WalkDir" || name == "Glob"
-	case "os/exec":
-		return execScan(name, args)
-	case "go/parser":
-		if name == "ParseDir" {
-			return true
-		}
-		if name == "ParseFile" && len(args) > 2 {
-			id, ok := args[2].(*ast.Ident)
-			return ok && id.Name == "nil"
-		}
-	}
-	return false
-}
-
-// execScan recognizes external tree enumerators, including aliased imports and
-// CommandContext. Other commands qualify through source-path hints in their
-// containing helper, for example a repository hook resolved with filepath.Abs.
-func execScan(name string, args []ast.Expr) bool {
-	if name == "CommandContext" {
-		if len(args) == 0 {
-			return false
-		}
-		args = args[1:]
-	} else if name != "Command" {
-		return false
-	}
-	if len(args) == 0 {
-		return false
-	}
-	literal := func(expr ast.Expr) string {
-		if lit, ok := expr.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-			value, _ := strconv.Unquote(lit.Value)
-			return value
-		}
-		return ""
-	}
-	tool := path.Base(literal(args[0]))
-	if tool == "grep" || tool == "egrep" || tool == "fgrep" || tool == "rg" {
-		return true
-	}
-	if tool == "git" {
-		for _, arg := range args[1:] {
-			if value := literal(arg); value == "grep" || value == "ls-files" {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// Fixed source/doc reads also depend on files outside the Go build graph.
-// Hints and disk reads propagate through local helpers, including repo-root
-// helpers; fixture-only callers must explain their exemption in the registry.
-func sourcePath(args []ast.Expr) bool {
-	if len(args) == 0 {
-		return false
-	}
-	found := false
-	ast.Inspect(args[0], func(n ast.Node) bool {
-		lit, ok := n.(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
-			return true
-		}
-		value, err := strconv.Unquote(lit.Value)
-		if err == nil && (value == ".." || strings.Contains(value, "../") || strings.Contains(value, ".go") || strings.Contains(value, ".md") || value == "VERSION" || strings.HasPrefix(value, "hooks/") || strings.HasPrefix(value, "scripts/") || strings.HasPrefix(value, ".github/")) {
-			found = true
-		}
-		return true
-	})
-	return found
 }
 
 func validate(r registry, inv inventory) error {
@@ -437,6 +261,8 @@ func validate(r registry, inv inventory) error {
 		}
 		if !inv.Tests[key] {
 			problems = append(problems, "stale fixture "+key)
+		} else if !inv.Candidates[key] {
+			problems = append(problems, "fixture is not a declared scan: "+key)
 		}
 	}
 	sort.Strings(problems)

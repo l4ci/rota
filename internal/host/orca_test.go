@@ -558,6 +558,7 @@ func TestOrcaIdentityFilesWriteAtomicallyAtMode0600(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestOrcaFailedIdentityWriteLeavesNoTornFile(t *testing.T) {
 	f := newOrcaFake(t)
 	fs := &identityFS{failAtomic: true}

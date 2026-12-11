@@ -510,6 +510,7 @@ func TestKnowledgeExternalMissingAndStraysSameWithMatch(t *testing.T) {
 }
 
 // Doctor reports unreadable indexed files and strays through its real stats walk.
+// rota:tree-scan
 func TestDoctorReportsUnreadableExternalFiles(t *testing.T) {
 	for _, rel := range []string{"README.md", "topics/go.md", "topics/git/README.md", "topics/git/hooks.md", "topics/git.md"} {
 		t.Run(rel, func(t *testing.T) {

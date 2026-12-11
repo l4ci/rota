@@ -7,6 +7,7 @@ import (
 
 // `tier set` and `tier get` read a title as `hit` does: a case variant reaches
 // the stored bullet's record, and an unknown title is refused without a write.
+// rota:tree-scan
 func TestKnowledgeTierResolvesStoredTitle(t *testing.T) {
 	dir := knProject(t, false)
 	set := knNew(t, dir, "", "knowledge", "tier", "set", "--topic", "Architecture", "--title", " alpha RULE ", "--tier", "deprecated", "--json")

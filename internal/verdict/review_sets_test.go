@@ -4,24 +4,18 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 // AC-2 is an architecture boundary: callers select named queries instead of
 // reconstructing the latest-record loop for their own list of review kinds.
 func TestReviewKindLoopsStayInVerdict(t *testing.T) {
-	err := filepath.WalkDir("..", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			if path == filepath.Join("..", "verdict") {
-				return filepath.SkipDir
-			}
+	err := sourceguard.Walk("..", func(path, rel string) error {
+		if strings.HasPrefix(rel, "verdict/") {
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

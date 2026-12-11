@@ -146,6 +146,7 @@ func TestTwoProcessInstallUninstall(t *testing.T) {
 // Linux, an open sidecar fd confirms each child has reached lock acquisition,
 // so the test needs no scheduling delay to cross the old pre-lock check.
 // Stop the second child there until the first finishes, making it lose the race.
+// rota:tree-scan
 func TestTwoProcessUninstall(t *testing.T) {
 	if root := os.Getenv("ROTA_SKILLS_REMOVE_RACE_ROOT"); root != "" {
 		roots := []Root{{Path: root, Agent: Claude, Scope: User}}

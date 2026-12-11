@@ -4,11 +4,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 // literalAllowed names the files that may spell ".rota" on purpose, each with
@@ -70,46 +71,37 @@ func TestIsLeak(t *testing.T) {
 func TestNoLiteralRotaDir(t *testing.T) {
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()
-	for _, tree := range []string{"internal", "cmd"} {
-		err := filepath.WalkDir(filepath.Join(root, tree), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			rel := filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator)))
-			if d.IsDir() {
-				if rel == "internal/rotatree" || d.Name() == "testdata" {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || literalAllowed[rel] != "" {
-				return nil
-			}
-			f, err := parser.ParseFile(fset, path, nil, 0)
-			if err != nil {
-				return err
-			}
-			ast.Inspect(f, func(n ast.Node) bool {
-				lit, ok := n.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					return true
-				}
-				s, err := strconv.Unquote(lit.Value)
-				if err == nil && isLeak(rel, s) {
-					t.Errorf("%s: literal %q; use rotatree.Dir, rotatree.File or rotatree.Rel", fset.Position(lit.Pos()), s)
-				}
-				return true
-			})
+	err := sourceguard.Walk(root, func(path, rel string) error {
+		if (!strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/")) ||
+			strings.HasPrefix(rel, "internal/rotatree/") ||
+			!strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") || literalAllowed[rel] != "" {
 			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			s, err := strconv.Unquote(lit.Value)
+			if err == nil && isLeak(rel, s) {
+				t.Errorf("%s: literal %q; use rotatree.Dir, rotatree.File or rotatree.Rel", fset.Position(lit.Pos()), s)
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
 // TestMessageAllowedEntriesUsed fails on an allowlist entry no literal matches,
 // so a dead entry cannot quietly widen the exemption.
+// rota:tree-scan
 func TestMessageAllowedEntriesUsed(t *testing.T) {
 	root := filepath.Join("..", "..")
 	fset := token.NewFileSet()

@@ -69,6 +69,7 @@ func observeMerge(w *world, msg, pinned string) mergeOutcome {
 // through test/fakes/fake_forge.py (as gh and as glab) on identical worlds, and
 // requires the same observable outcome. A mode one fake does not know, or a
 // merge one accepts and the other refuses, fails here instead of in smoke.
+// rota:tree-scan
 func TestForgeFakesAgree(t *testing.T) {
 	py, err := filepath.Abs("../../test/fakes/fake_forge.py")
 	if err != nil {
@@ -132,6 +133,7 @@ func TestForgeFakesAgree(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestPythonForgeFakeRefusesAnUnknownMode(t *testing.T) {
 	w := newWorld(t, ghURL)
 	cmd := exec.Command("python3", "../../test/fakes/fake_forge.py", "pr", "merge", "7")
@@ -488,6 +490,7 @@ var _ tracker.IssueTrust = (*fakeForge)(nil)
 // and `glab`) and through fake_forge.py: same error kind either way.
 // The named exception: an absent pin merges on the tracker fake and is
 // refused by the forge fake, which models a forge that requires the pin.
+// rota:tree-scan
 func TestTrackerFakeMergeAgreesWithForgeFake(t *testing.T) {
 	forgePy, _ := filepath.Abs("../../test/fakes/fake_forge.py")
 	trackerPy, _ := filepath.Abs("../../test/fakes/fake_tracker.py")

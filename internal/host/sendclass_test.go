@@ -62,6 +62,7 @@ func TestClassifySend(t *testing.T) {
 // A backend that returns its send result without classifySend would let a plain
 // error reach dispatch unclassified. Every Host.Send in the package, one per
 // backend, must be a single `return classifySend(...)`.
+// rota:tree-scan
 func TestEverySendReturnsThroughClassifySend(t *testing.T) {
 	fset := token.NewFileSet()
 	pkgs, err := parser.ParseDir(fset, ".", func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)

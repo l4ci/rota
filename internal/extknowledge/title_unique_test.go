@@ -47,6 +47,7 @@ func TestReplaceAllowsCaseAndFreeTitlesInSplitFamily(t *testing.T) {
 
 // Replace refuses a title another bullet of the topic holds and writes nothing;
 // a case change in place stays allowed.
+// rota:tree-scan
 func TestReplaceRefusesATakenTitle(t *testing.T) {
 	f := editFixture(t, "")
 	c := f.clone()

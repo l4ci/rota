@@ -23,6 +23,7 @@ var notFromAssign = map[string]bool{
 
 // #4465 AC-3: every blockedBy kind the packages on the assign path name is
 // classified, or listed above as another verb's.
+// rota:tree-scan
 func TestRefusalKindsAreClassified(t *testing.T) {
 	values := map[string]string{} // const name -> kind
 	decl, err := parser.ParseFile(token.NewFileSet(), "../blockedby/blockedby.go", nil, 0)

@@ -378,6 +378,7 @@ func TestHeldLockUnder(t *testing.T) {
 
 // TestSidecarNamingStaysInFsio: no non-test package outside fsio builds or
 // globs a lock sidecar name; it asks fsio.
+// rota:tree-scan
 func TestSidecarNamingStaysInFsio(t *testing.T) {
 	root := filepath.Join("..", "..")
 	var bad []string

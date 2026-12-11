@@ -278,6 +278,7 @@ func TestFileStoreRoundTrip(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestFileStoreAddRefusesExistingMilestone(t *testing.T) {
 	for _, tc := range []struct {
 		name, counter string
@@ -508,6 +509,7 @@ func TestStubOnThroughFrontMatterWriter(t *testing.T) {
 
 // Update hands fn the text read under the file's lock, which is still held
 // while fn runs, and refuses what Put refuses.
+// rota:tree-scan
 func TestFileStoreUpdate(t *testing.T) {
 	root := project(t)
 	st := FileStore{Root: root}

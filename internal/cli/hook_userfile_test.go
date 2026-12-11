@@ -42,6 +42,7 @@ func TestHookInstallKeepsSymlinkedSettings(t *testing.T) {
 
 // Rule A (#4438): a project file linked out of the project is refused with
 // exit 5, naming the link and its target, and the target is left alone.
+// rota:tree-scan
 func TestProjectFileLinkOutOfProjectIsRefused(t *testing.T) {
 	dir := orchProject(t, false)
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
@@ -137,6 +138,7 @@ func TestUserFileLinkIntoUnwritableDirIsRefused(t *testing.T) {
 // A repository that links .claude out of the project gets no project-scope
 // settings written or directories created there: the resolved path decides,
 // not only the file's own link (#4438).
+// rota:tree-scan
 func TestHookInstallRefusesClaudeDirLinkedOutOfProject(t *testing.T) {
 	for name, existing := range map[string]bool{"existing": true, "dangling": false} {
 		t.Run(name, func(t *testing.T) {

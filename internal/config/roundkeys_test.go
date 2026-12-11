@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/l4ci/rota/internal/testiso"
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 // Guard key names in every expression, including local aliases, maps and
@@ -25,25 +24,8 @@ func roundKeyLiterals(t *testing.T, root string) []string {
 	t.Helper()
 	var hits []string
 	fset := token.NewFileSet()
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if testiso.NestedCheckout(root, path, d) || testiso.ProjectTemp(root, path, d) {
-				return fs.SkipDir
-			}
-			switch d.Name() {
-			case ".git", ".worktrees", "node_modules", "vendor", "testdata":
-				return fs.SkipDir
-			}
-			if filepath.ToSlash(rel) == "internal/config" {
-				return fs.SkipDir
-			}
+	err := sourceguard.Walk(root, func(path, rel string) error {
+		if strings.HasPrefix(rel, "internal/config/") {
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -93,9 +75,6 @@ func TestRoundKeyGuard(t *testing.T) {
 		{"prefix", "internal/x/x.go", `var v = "round.tiers." + kind + "." + tier`, 1},
 		{"config", "internal/config/x.go", `const key = "round.scope"`, 0},
 		{"test", "internal/x/x_test.go", `var v = "round.scope"`, 0},
-		{"fixture", "internal/x/testdata/x.go", `var v = "round.scope"`, 0},
-		{"worktree", ".worktrees/x/x.go", `var v = "round.scope"`, 0},
-		{"project temp root", ".rota/tmp/scratch.go", `var v = (`, 0},
 		{"comment", "internal/x/x.go", `// "round.scope"`, 0},
 		{"diagnostic", "internal/x/x.go", `var v = "round.scope must be valid"`, 0},
 		{"other key", "internal/x/x.go", `var v = "work.tdd"`, 0},

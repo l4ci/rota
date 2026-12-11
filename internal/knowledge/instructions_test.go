@@ -12,6 +12,7 @@ import (
 // An AGENTS.md link the kernel cannot open (a component after a file) reads
 // as absent, so InstructionsInit must refuse it rather than resolve it to an
 // existing file and overwrite it (#4438).
+// rota:tree-scan
 func TestInstructionsInitRefusesLinkThroughAFile(t *testing.T) {
 	for _, dest := range []string{"file.txt/../inner.md", "inner.md/", "inner.md/."} {
 		t.Run(dest, func(t *testing.T) {

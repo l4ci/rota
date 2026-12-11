@@ -23,6 +23,7 @@ type hitStore struct {
 
 // Exercise the append/read contract at both public store seams. The log
 // adapters deliberately retain their distinct formats (external adds project).
+// rota:tree-scan
 func TestHitAppendReadContract(t *testing.T) {
 	for _, store := range []string{"knowledge", "extknowledge"} {
 		for _, tc := range []struct {

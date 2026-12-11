@@ -39,6 +39,7 @@ var gateConsts = map[string]string{
 // to clearGate, clearMerge and mergeApproval and requires each calling verb
 // to appear under its gate in gate.Registry, and every registered verb of an
 // enforced gate to have such a call.
+// rota:tree-scan
 func TestRegistryListsEveryGateClearingVerb(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {

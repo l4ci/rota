@@ -9,6 +9,7 @@ import (
 	"testing"
 )
 
+// rota:tree-scan
 func TestWriteUserFile(t *testing.T) {
 	read := func(t *testing.T, p string) string {
 		t.Helper()

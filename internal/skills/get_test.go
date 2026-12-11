@@ -215,6 +215,7 @@ func TestEveryEmbeddedReferenceRetrievable(t *testing.T) {
 	}
 }
 
+// rota:tree-scan
 func TestExtractTracksSkillContent(t *testing.T) {
 	for _, version := range []string{"1.0.0", "dev", "0.0.0-20261128000000-abcdef123456", "0.0.0-20261128000000-abcdef123456+dirty"} {
 		t.Run(version, func(t *testing.T) {

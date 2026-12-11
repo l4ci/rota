@@ -277,6 +277,7 @@ func TestKeysMetadata(t *testing.T) {
 
 // docs/reference/config-options.md is generated from the schema. Regenerate:
 // go generate ./internal/config
+// rota:tree-scan
 func TestReferencePageIsCurrent(t *testing.T) {
 	got, err := os.ReadFile("../../docs/reference/config-options.md")
 	if err != nil {

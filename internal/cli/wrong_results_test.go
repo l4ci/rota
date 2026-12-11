@@ -156,6 +156,7 @@ func TestDebugDecisionsRefuseAnUnreadableStore(t *testing.T) {
 }
 
 // A bad tag in any record refuses the batch before anything is filed (#4693).
+// rota:tree-scan
 func TestItemCreateBatchBadTagFilesNothing(t *testing.T) {
 	root := trackerProject(t, "")
 	bl := filepath.Join(root, ".rota", "BACKLOG.md")

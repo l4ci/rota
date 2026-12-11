@@ -2,14 +2,13 @@ package harness
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/l4ci/rota/internal/testiso"
+	"github.com/l4ci/rota/internal/sourceguard"
 )
 
 // Nothing outside this package names a worker kind (#584): a kind's behaviour
@@ -66,20 +65,8 @@ func repoRoot(t *testing.T) string {
 func kindNames(t *testing.T, root string) []string {
 	t.Helper()
 	var hits []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(root, path)
-		rel = filepath.ToSlash(rel)
-		if d.IsDir() {
-			if testiso.NestedCheckout(root, path, d) || testiso.ProjectTemp(root, path, d) {
-				return filepath.SkipDir
-			}
-			switch rel {
-			case ".git", ".worktrees", "internal/harness", "node_modules":
-				return filepath.SkipDir
-			}
+	err := sourceguard.Walk(root, func(path, rel string) error {
+		if strings.HasPrefix(rel, "internal/harness/") {
 			return nil
 		}
 		if !strings.HasSuffix(rel, ".go") {
@@ -135,6 +122,7 @@ func TestNoKindNamedOutsideHarness(t *testing.T) {
 
 // Every notKinds entry must still excuse a line: one that no longer does is
 // dead weight that would hide a future hit.
+// rota:tree-scan
 func TestKindExclusionsStillApply(t *testing.T) {
 	root := repoRoot(t)
 	for _, n := range notKinds {
