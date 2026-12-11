@@ -58,8 +58,13 @@ func (e Env) supportClaims(be Board, id, except string) []string {
 	if err != nil || st == nil {
 		return nil
 	}
+	return slices.DeleteFunc(supportClaimsOf(st, set.Support), func(c string) bool { return c == except })
+}
+
+// supportClaimsOf are the open claims in st whose slot prefix is <support>-.
+func supportClaimsOf(st *backlog.Status, support string) []string {
 	return slices.DeleteFunc(slices.Clone(openClaimsOf(st)), func(c string) bool {
-		return c == except || !strings.HasPrefix(c, set.Support+"-")
+		return !strings.HasPrefix(c, support+"-")
 	})
 }
 
@@ -348,10 +353,7 @@ func (e Env) ReturnSupport(ctx context.Context, root string, be Board, id, reaso
 		return out, err
 	}
 	if st != nil {
-		for _, claim := range openClaimsOf(st) {
-			if !strings.HasPrefix(claim, e.Round.Support+"-") {
-				continue
-			}
+		for _, claim := range supportClaimsOf(st, e.Round.Support) {
 			if _, err := be.Release(it.ID, claim); err != nil {
 				return out, fmt.Errorf("%s: release %s: %w", tracker.RefOf(it.ID), claim, err)
 			}

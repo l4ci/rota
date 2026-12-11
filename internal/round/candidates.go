@@ -581,11 +581,7 @@ func (c Candidate) NotReady() []string {
 		if ch.OK {
 			continue
 		}
-		w := ch.Name
-		if len(ch.Detail) > 0 {
-			w += ": " + strings.Join(ch.Detail, "; ")
-		}
-		why = append(why, w)
+		why = append(why, ch.String())
 	}
 	if c.PickErr != "" {
 		why = append(why, c.PickErr)
