@@ -256,8 +256,7 @@ func HandoffPath(branch, repo string) (string, error) {
 		name += "@" + repo
 	}
 	p := rotatree.Rel(rotatree.HandoffDir, name+".md")
-	rel, err := filepath.Rel(rotatree.Rel(rotatree.HandoffDir), filepath.FromSlash(p))
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+	if _, ok := fsio.RelUnderRoot(rotatree.Rel(rotatree.HandoffDir), filepath.FromSlash(p)); !ok {
 		return "", ErrEscapes
 	}
 	return p, nil

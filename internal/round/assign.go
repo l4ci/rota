@@ -14,6 +14,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/ledger"
@@ -195,8 +196,8 @@ func inCache(p, cache string) bool {
 	if p == "" || cache == "" {
 		return false
 	}
-	rel, err := filepath.Rel(cache, p)
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	rel, ok := fsio.RelUnderRoot(cache, p)
+	return ok && rel != "." // The contract must be a descendant, not the cache root.
 }
 
 // briefMissingMsg is the refusal text when no contract was found: it names a

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 )
 
@@ -74,8 +75,8 @@ func inTree(root, p string) bool {
 	if real, e := filepath.EvalSymlinks(p); e == nil {
 		p = real
 	}
-	rel, e := filepath.Rel(root, filepath.Clean(p))
-	return e == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+	_, ok := fsio.RelUnderRoot(root, filepath.Clean(p))
+	return ok
 }
 
 type coreSpawnIntent struct {

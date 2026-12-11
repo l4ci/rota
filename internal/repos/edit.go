@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -42,8 +41,8 @@ func Add(root, path, name string) (r Repo, changed bool, err error) {
 	if _, err := os.Stat(filepath.Join(abs, ".git")); err != nil {
 		return Repo{}, false, fmt.Errorf("%w: %s has no .git", ErrNotRepo, path)
 	}
-	rel, err := filepath.Rel(Realpath(root), abs)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	rel, ok := fsio.RelUnderRoot(Realpath(root), abs)
+	if !ok || rel == "." { // A sub-repo must be strictly below the umbrella.
 		return Repo{}, false, fmt.Errorf("%w: %s", ErrOutside, path)
 	}
 	if name == "" {
