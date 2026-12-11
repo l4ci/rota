@@ -120,7 +120,8 @@ func listPaths(run Bound, opts ...string) ([]string, error) {
 }
 
 // ChangedLines counts the added and deleted lines `git diff --numstat <span>`
-// reports. A non-zero exit is an error.
+// reports, with renames counted as deletions and additions and paths counted
+// across the whole repository. A non-zero exit is an error.
 func ChangedLines(ctx context.Context, run Runner, dir, span string) (int, error) {
 	lines, _, err := ChangedLinesCounted(ctx, run, dir, span)
 	return lines, err
@@ -130,12 +131,12 @@ func ChangedLines(ctx context.Context, run Runner, dir, span string) (int, error
 // change: counted is false when numstat marks an entry binary (dashes), which
 // a binary file or a -diff .gitattributes entry does and which counts for 0.
 func ChangedLinesCounted(ctx context.Context, run Runner, dir, span string) (lines int, counted bool, err error) {
-	res, err := run(ctx, dir, "diff", "--numstat", "--end-of-options", span)
+	res, err := run(ctx, dir, "diff", "--numstat", "--no-renames", "--no-relative", "--end-of-options", span)
 	if err != nil {
 		return 0, false, err
 	}
 	if res.ExitCode != 0 {
-		return 0, false, &ExitError{"diff --numstat " + span, res.ExitCode, res.Stderr}
+		return 0, false, &ExitError{"diff --numstat --no-renames --no-relative --end-of-options " + span, res.ExitCode, res.Stderr}
 	}
 	counted = true
 	for _, l := range strings.Split(res.Stdout, "\n") {
