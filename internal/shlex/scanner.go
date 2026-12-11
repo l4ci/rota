@@ -17,6 +17,9 @@ type Scanner struct {
 	// Dropped counts the substitutions whose text was left out of a word,
 	// including arithmetic that records nothing in Nested.
 	Dropped int
+	// Split counts the unquoted expansions the scan passed in a word: text
+	// that the shell word-splits and globs, so one word may become several.
+	Split int
 }
 
 // Peek returns the byte n past the cursor, or 0 past the end.
@@ -68,14 +71,17 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 				return "", err
 			}
 		case c == '`':
+			sc.Split++
 			if err := sc.Backtick(); err != nil {
 				return "", err
 			}
 		case c == '$' && sc.Peek(1) == '(':
+			sc.Split++
 			if err := sc.Substitution(); err != nil {
 				return "", err
 			}
 		case c == '$' && sc.Peek(1) == '{':
+			sc.Split++
 			// An unquoted parameter expansion is one word: a `<` or `;` in
 			// `${v#<<A}` does not end it or open a here-document.
 			if err := sc.paramExpansion(&b); err != nil {
@@ -84,11 +90,59 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 		case isBreak(c):
 			return b.String(), nil
 		default:
+			if c == '$' && isExpansionStart(sc.Peek(1)) || c == '{' && sc.braceExpansion() {
+				sc.Split++
+			}
 			b.WriteByte(c)
 			sc.I++
 		}
 	}
 	return b.String(), nil
+}
+
+// braceExpansion reports whether the unquoted `{` at the cursor may open a
+// brace expansion (`{a,b}` or `{1..3}`), which the shell turns into several
+// words. It reads the group with the shell's quoting rules (quoted spans and
+// escapes do not end it, nesting counts, only unquoted blanks end the word)
+// and fails closed: a comma or `..` anywhere inside counts, even a quoted one.
+func (sc *Scanner) braceExpansion() bool {
+	depth, sep := 0, false
+	for i := sc.I; i < len(sc.S); i++ {
+		switch c := sc.S[i]; {
+		case c == '\\':
+			i++
+		case c == '\'' || c == '"':
+			end := strings.IndexByte(sc.S[i+1:], c)
+			// An unterminated span, or one with an escape or expansion the
+			// scan does not model, fails closed.
+			if end < 0 || strings.ContainsAny(sc.S[i+1:i+1+end], "\\$`") {
+				return true
+			}
+			sep = sep || strings.ContainsAny(sc.S[i+1:i+1+end], ",") || strings.Contains(sc.S[i+1:i+1+end], "..")
+			i += end + 1
+		case c == '$' || c == '`':
+			return true // $'..', ${..}, $(..) and backticks are not modelled
+		case c == '{':
+			depth++
+		case c == '}':
+			if depth--; depth == 0 {
+				return sep
+			}
+		case c == ',':
+			sep = true
+		case c == '.' && i+1 < len(sc.S) && sc.S[i+1] == '.':
+			sep = true
+		case c == ' ' || c == '\t' || c == '\n':
+			return false
+		}
+	}
+	return false
+}
+
+// isExpansionStart reports whether b can follow a `$` to start a parameter.
+func isExpansionStart(b byte) bool {
+	return b == '_' || b == '@' || b == '*' || b == '?' || b == '#' || b == '!' || b == '-' ||
+		b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
 }
 
 // paramExpansion copies `${...}` at the cursor into b verbatim, up to its

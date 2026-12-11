@@ -217,11 +217,30 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	readOnly := !fields && (method == "" || method == "GET" || method == "HEAD") &&
 		!strings.HasSuffix(strings.TrimRight(path, "/"), "graphql")
 	uncertain = uncertain || (endpointHidden && !readOnly)
-	if method == "" || method == "GET" || method == "HEAD" {
+	write := method != "" && method != "GET" && method != "HEAD"
+	if write && mergeEndpoint {
+		g.deny("workers never merge: %s api %s %s is the orchestrator's seat", cli.name, method, path)
 		return uncertain
 	}
-	if mergeEndpoint {
-		g.deny("workers never merge: %s api %s %s is the orchestrator's seat", cli.name, method, path)
+	// Any hidden word can carry the method or a body (--input, -f after -X
+	// GET), so a call that can reach a merge path is refused for every one.
+	// Do not list the options (#5322). Refusals above keep their reasons.
+	if !uncertain && !g.legacy && (mergeEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")) {
+		for i, a := range args {
+			if c.hidden(i) {
+				g.deny("guard cannot read %q in a %s api call that can reach a merge path; run the command plainly", a, cli.name)
+				return true
+			}
+		}
+	}
+	// An unquoted expansion is word-split: $N may become `12/merge -XPUT`.
+	if !uncertain && !g.legacy {
+		for _, a := range args {
+			if g.split[a] {
+				g.deny("guard cannot read unquoted %q in a %s api call: word splitting or brace expansion can add a merge path or option; quote it", a, cli.name)
+				return true
+			}
+		}
 	}
 	return uncertain
 }
