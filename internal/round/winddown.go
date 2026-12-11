@@ -265,7 +265,7 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 				tolerate:   tolerateMissing(&res.Warnings, issue),
 				tolerateOf: func(id string) func(string, error) error { return tolerateMissing(&res.Warnings, id) },
 				finish: &step{name: "free the slot", do: func() error {
-					return editSlot(root, name, func(s *worker.Slot) error { s.Park(!sessionKept, stamp.Format(e.Worker.Now())); return nil })
+					return freeSlot(root, name, freeSlotOpts{clearHandle: !sessionKept}, stamp.Format(e.Worker.Now()))
 				}},
 			}, &released{})); err != nil {
 				return res, err

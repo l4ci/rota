@@ -275,7 +275,7 @@ func (e Env) retireSlot(ctx context.Context, root string, v pickView, id string,
 			if _, err := e.Park(ctx, root, v.Slot, "pick"); err != nil {
 				return err
 			}
-			return freeSlot(root, v.Slot, false, stamp.Format(e.Worker.Now()))
+			return freeSlot(root, v.Slot, freeSlotOpts{}, stamp.Format(e.Worker.Now()))
 		}
 		st = "uncommitted changes"
 	}
