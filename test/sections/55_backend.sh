@@ -174,8 +174,12 @@ MD
   eq "no proof" "4:proof missing:false" "$rc:$(echo "$OUT" | jget data.blockedBy):$(echo "$OUT" | jget data.changed)"
   cmp -s .rota/BACKLOG.md pre.md || fail "no-proof close wrote BACKLOG.md"
   # --no-proof with reason and note
-  hvj item complete B04 --commit "$C1" --no-proof --reason blocked --note "waiting on X" >/dev/null
-  eq "reason/note line" "- ~~**[B04] [P2] No proof.** Desc.~~ Done $TODAY [\`$C1\`] (blocked: waiting on X)" "$(grep -F '[B04]' .rota/BACKLOG.md | head -1)"
+  cp .rota/BACKLOG.md pre.md
+  rc=0; OUT="$(hvj item complete B04 --commit "$C1" --no-proof --reason blocked --note "waiting on X" 2>/dev/null)" || rc=$?
+  eq "file blocked refused" "2" "$rc"
+  cmp -s .rota/BACKLOG.md pre.md || fail "refused blocked close wrote BACKLOG.md"
+  hvj item complete B04 --commit "$C1" --no-proof --reason handed-off --note "waiting on X" >/dev/null
+  eq "reason/note line" "- ~~**[B04] [P2] No proof.** Desc.~~ Done $TODAY [\`$C1\`] (handed-off: waiting on X)" "$(grep -F '[B04]' .rota/BACKLOG.md | head -1)"
   # refactor: commit leaves counters alone
   hvj item complete B02 --commit "$R1" >/dev/null
   eq "refactor counter" "3 5" "$(cnt)"

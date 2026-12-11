@@ -113,16 +113,18 @@ pass "item complete rejects unknown ID"
 "$ROTA_BIN" item complete B71 --commit "$HASH" --reason done --no-proof >/dev/null
 grep -qF "Done $(date +%Y-%m-%d) [\`$HASH\`]" .rota/BACKLOG.md || fail "done reason changed marker"
 grep -E "^- ~~.*\[B71\].*~~ Done [0-9-]+ \[\`$HASH\`\]$" .rota/BACKLOG.md >/dev/null || fail "--reason done must render the plain marker"
-"$ROTA_BIN" item complete B72 --commit "$HASH" --reason blocked --note "waiting on upstream (see #9)" >/dev/null
-grep -qF "[\`$HASH\`] (blocked: waiting on upstream (see #9))" .rota/BACKLOG.md || fail "blocked reason+note not rendered"
+"$ROTA_BIN" item complete B72 --commit "$HASH" --reason handed-off --note "waiting on upstream (see #9)" >/dev/null
+grep -qF "[\`$HASH\`] (handed-off: waiting on upstream (see #9))" .rota/BACKLOG.md || fail "handed-off reason+note not rendered"
 "$ROTA_BIN" item complete B73 --commit "$HASH" --reason dropped >/dev/null
 grep -E "^- ~~.*\[B73\].*~~ Done [0-9-]+ \[\`$HASH\`\] \(dropped\)$" .rota/BACKLOG.md >/dev/null || fail "dropped reason without note not rendered"
-[ "$(hvj item field get B72 --name reason | jget data.value)" = "blocked" ] || fail "item field reason"
+[ "$(hvj item field get B72 --name reason | jget data.value)" = "handed-off" ] || fail "item field reason"
 [ "$(hvj item field get B72 --name note | jget data.value)" = "waiting on upstream (see #9)" ] || fail "item field note"
 [ "$(hvj item field get B71 --name reason | jget data.value)" = "done" ] || fail "item field reason for plain done"
-grep -qF "{\"id\":\"B72\",\"type\":\"B\",\"date\":\"$(date +%Y-%m-%d)\",\"reason\":\"blocked\"}" <<<"$(hvj summary | jget data.recent)" || fail "summary missing reason"
+grep -qF "{\"id\":\"B72\",\"type\":\"B\",\"date\":\"$(date +%Y-%m-%d)\",\"reason\":\"handed-off\"}" <<<"$(hvj summary | jget data.recent)" || fail "summary missing reason"
 rc=0; "$ROTA_BIN" item complete B01 --commit "$HASH" --reason bogus 2>/dev/null || rc=$?
 [ "$rc" = "2" ] || fail "invalid --reason should exit 2, got $rc"
+rc=0; "$ROTA_BIN" item complete B01 --commit "$HASH" --reason blocked 2>/dev/null || rc=$?
+[ "$rc" = "2" ] || fail "file backend --reason blocked should exit 2, got $rc"
 pass "item complete --reason/--note renders, reads back via item field get and summary"
 
 echo "item field set"
