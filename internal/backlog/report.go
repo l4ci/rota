@@ -30,8 +30,8 @@ func PostReport(be Backend, ref, markdown string) error {
 }
 
 func (f *File) postReport(ref, key, markdown string) error {
-	dir := detailDir(ref)
-	if dir == "" {
+	path := DetailPath(f.Root, ref)
+	if path == "" {
 		return errf(ErrNotFound, "[%s] has no detail directory (expected B/F/T prefix)", ref)
 	}
 	_, title, ok := FindOrigin(f.Corpus(), ref)
@@ -41,7 +41,6 @@ func (f *File) postReport(ref, key, markdown string) error {
 	if title == "" {
 		title = ref
 	}
-	path := f.rota(dir, ref+".md")
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
 	}

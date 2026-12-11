@@ -106,6 +106,13 @@ func highestMilestoneNumber(found []tracker.Milestone) int {
 // The lowest open number wins per MNN (the lowest closed when none is open);
 // duplicates are reported through Warn.
 func (b *Issues) trackingIssues() (map[string]Issue, error) {
+	return b.lookupTrackingIssues(false, b.warn)
+}
+
+// lookupTrackingIssues shares selection while preserving the callers' policies:
+// normal milestone reads warn on duplicates; sub-milestone creation re-checks
+// labels returned by the home tracker and stays silent about duplicates.
+func (b *Issues) lookupTrackingIssues(recheckLabel bool, warn func(string)) (map[string]Issue, error) {
 	tr, err := b.tracker()
 	if err != nil {
 		return nil, err
@@ -118,6 +125,9 @@ func (b *Issues) trackingIssues() (map[string]Issue, error) {
 	groups := map[string][]Issue{}
 	var order []string
 	for _, is := range list {
+		if recheckLabel && !tracker.HasLabel(tr, is.Labels, label) {
+			continue
+		}
 		if id, _, ok := ms.ParseTitle(is.Title); ok {
 			if _, seen := groups[id]; !seen {
 				order = append(order, id)
@@ -128,14 +138,9 @@ func (b *Issues) trackingIssues() (map[string]Issue, error) {
 	out := map[string]Issue{}
 	for _, mid := range order {
 		g := groups[mid]
-		sort.SliceStable(g, func(i, j int) bool {
-			if (g[i].State != "open") != (g[j].State != "open") {
-				return g[j].State != "open"
-			}
-			return tracker.CompareKeys(g[i].Key, g[j].Key) < 0
-		})
+		sort.SliceStable(g, func(i, j int) bool { return trackerBefore(g[i], g[j]) })
 		out[mid] = g[0]
-		if len(g) > 1 {
+		if len(g) > 1 && warn != nil {
 			keys := make([]tracker.IssueKey, len(g))
 			for i, is := range g {
 				keys[i] = is.Key
@@ -145,10 +150,18 @@ func (b *Issues) trackingIssues() (map[string]Issue, error) {
 			for _, k := range keys {
 				parts = append(parts, k.Ref())
 			}
-			b.warn(fmt.Sprintf("%d tracking issues carry %s (%s); using %s", len(g), mid, strings.Join(parts, ", "), g[0].Key.Ref()))
+			warn(fmt.Sprintf("%d tracking issues carry %s (%s); using %s", len(g), mid, strings.Join(parts, ", "), g[0].Key.Ref()))
 		}
 	}
 	return out, nil
+}
+
+// trackerBefore orders tracking issues: open before closed, then lower key.
+func trackerBefore(a, b Issue) bool {
+	if (a.State == "open") != (b.State == "open") {
+		return a.State == "open"
+	}
+	return tracker.CompareKeys(a.Key, b.Key) < 0
 }
 
 // TrackerIssue is the tracking issue of milestone mid; the error wraps
@@ -601,6 +614,15 @@ func unitLess(a, b string) bool {
 	return a < b
 }
 
+func sortedSliceUnits(parts map[string][]slicePart) []string {
+	units := make([]string, 0, len(parts))
+	for u := range parts {
+		units = append(units, u)
+	}
+	sort.Slice(units, func(i, j int) bool { return unitLess(units[i], units[j]) })
+	return units
+}
+
 // SliceUnits is the sorted SNN units that have a plan note on the tracking
 // issue of mid.
 func (b *Issues) SliceUnits(mid string) ([]string, error) {
@@ -612,12 +634,7 @@ func (b *Issues) SliceUnits(mid string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	units := make([]string, 0, len(parts))
-	for u := range parts {
-		units = append(units, u)
-	}
-	sort.Slice(units, func(i, j int) bool { return unitLess(units[i], units[j]) })
-	return units, nil
+	return sortedSliceUnits(parts), nil
 }
 
 // SlicePlans is every slice plan note, ordered by milestone then unit. mid ""
@@ -646,11 +663,7 @@ func (b *Issues) SlicePlans(mid string) ([]SlicePlan, error) {
 		if err != nil {
 			return nil, err
 		}
-		units := make([]string, 0, len(parts))
-		for u := range parts {
-			units = append(units, u)
-		}
-		sort.Slice(units, func(i, j int) bool { return unitLess(units[i], units[j]) })
+		units := sortedSliceUnits(parts)
 		for _, u := range units {
 			ps := parts[u]
 			sort.SliceStable(ps, func(i, j int) bool {

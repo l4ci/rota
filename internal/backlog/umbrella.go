@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/config"
-	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/tracker"
@@ -178,10 +177,7 @@ func (u *Umbrella) closed() ([]closedEntry, error) {
 		return nil, err
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].closedAt != out[j].closedAt {
-			return out[i].closedAt > out[j].closedAt
-		}
-		return tracker.CompareKeys(out[i].key, out[j].key) > 0
+		return closedBefore(out[i].closedAt, out[i].key, out[j].closedAt, out[j].key)
 	})
 	return out, nil
 }
@@ -585,15 +581,6 @@ func (u *Umbrella) homeSub() (*Issues, error) {
 	return u.sub(name)
 }
 
-// trackerBefore orders tracking issues of one milestone: open before closed,
-// then the lower number.
-func trackerBefore(a, b Issue) bool {
-	if (a.State == "open") != (b.State == "open") {
-		return a.State == "open"
-	}
-	return tracker.CompareKeys(a.Key, b.Key) < 0
-}
-
 // createSubMilestone is _create_sub_milestone: the first use of mid in sub
 // creates its native milestone "MNN — <title>", titled after the home
 // tracking issue. ok is false when the milestone has no tracking issue.
@@ -602,27 +589,12 @@ func (u *Umbrella) createSubMilestone(sub *Issues, mid string) (string, bool, er
 	if err != nil {
 		return "", false, err
 	}
-	tr, err := home.tracker()
+	all, err := home.lookupTrackingIssues(true, nil)
 	if err != nil {
 		return "", false, err
 	}
-	all, err := tr.List(u.ctx(), tracker.ListFilter{State: "all", Labels: []string{config.Label(u.Cfg, "milestoneTracker")}})
-	if err != nil {
-		return "", false, err
-	}
-	var best *Issue
-	for i := range all {
-		is := all[i]
-		id, _, ok := ms.ParseTitle(is.Title)
-		if !tracker.HasLabel(tr, is.Labels, config.Label(u.Cfg, "milestoneTracker")) || !ok || id != mid {
-			continue
-		}
-		// Lowest open number wins; the lowest closed one when none is open.
-		if best == nil || trackerBefore(is, *best) {
-			best = &all[i]
-		}
-	}
-	if best == nil {
+	best, ok := all[mid]
+	if !ok {
 		return "", false, nil
 	}
 	native := pystr.Strip(best.Title)

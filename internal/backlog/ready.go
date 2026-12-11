@@ -226,8 +226,8 @@ func (f *File) AddComment(ref, kind, text string) (string, error) {
 	if !validCommentKind(kind) {
 		return "", commentKindErr()
 	}
-	dir := detailDir(ref)
-	if dir == "" {
+	path := DetailPath(f.Root, ref)
+	if path == "" {
 		return "", errf(ErrNotFound, "[%s] has no detail directory (expected B/F/T prefix)", ref)
 	}
 	_, title, ok := FindOrigin(f.Corpus(), ref)
@@ -246,7 +246,6 @@ func (f *File) AddComment(ref, kind, text string) (string, error) {
 			row += "\n"
 		}
 	}
-	path := f.rota(dir, ref+".md")
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return "", err
 	}

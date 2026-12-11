@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/fsio"
@@ -113,19 +112,6 @@ func (f *File) proofRows(id string) (int, error) {
 	return f.CountProof(content), nil
 }
 
-// detailDir is detail_dir_for_id: the detail directory of an ID's prefix
-// (upper-cased), "" for a prefix without one.
-func detailDir(id string) string {
-	if id == "" {
-		return ""
-	}
-	t, ok := TypeByLetter(strings.ToUpper(id[:1]))
-	if !ok {
-		return ""
-	}
-	return t.Kind
-}
-
 // sectionForDir is the open-section heading of a detail directory, "Unknown"
 // for a directory the registry does not list.
 func sectionForDir(dir string) string {
@@ -167,15 +153,10 @@ func (f *File) Append(sec, line string) error {
 		if err != nil {
 			return err
 		}
-		_, end, ok := section.Find(content, name)
+		content, ok := insertIntoSection(content, name, line, false, appendLayout)
 		if !ok {
 			return errf(ErrNotFound, "section '%s' not found", sec)
 		}
-		tail := ""
-		if content[end:] != "" {
-			tail = "\n" + content[end:]
-		}
-		content = strings.TrimRight(content[:end], "\n") + "\n" + line + "\n" + tail
 		return fsio.WriteFileAtomic(path, []byte(content))
 	})
 	if err != nil {
@@ -287,7 +268,8 @@ func (f *File) Create(in CreateInput) (CreateResult, error) {
 		parts = append(parts, d)
 	}
 	res := CreateResult{ID: id, Type: typeLetter(in.Kind)}
-	rel := rotatree.Rel(in.Kind, id+".md")
+	path := DetailPath(f.Root, id)
+	rel := filepath.ToSlash(DetailPath("", id))
 	if in.HasBody {
 		parts = append(parts, "Detail: `"+rel+"`")
 	}
@@ -298,7 +280,6 @@ func (f *File) Create(in CreateInput) (CreateResult, error) {
 		return CreateResult{}, err
 	}
 	if in.HasBody {
-		path := filepath.Join(f.Root, filepath.FromSlash(rel))
 		// The bullet exists from here on: a failure keeps the id so a retry adopts it.
 		if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 			return res, err
@@ -448,11 +429,7 @@ func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
 		if err != nil {
 			return errf(ErrInvalid, "%s", err.Error())
 		}
-		if _, end, ok := section.Find(content, "Completed"); !ok {
-			content = strings.TrimRight(content, "\n") + "\n\n## Completed\n\n" + done + "\n"
-		} else {
-			content = strings.TrimRight(content[:end], "\n") + "\n" + done + "\n" + content[end:]
-		}
+		content, _ = insertIntoSection(content, "Completed", done, true, completeLayout)
 		if acceptanceRecord != "" {
 			if err := fsio.Locked(detailPath, fsio.LockTimeout, func() error {
 				body, err := fsio.ReadText(detailPath)
@@ -601,26 +578,7 @@ func (f *File) Reopen(ref string) (bool, error) {
 		if target == "Unknown" {
 			return errf(ErrInvalid, "[%s] has unsupported prefix (expected B/F/T)", ref)
 		}
-		if s, e, ok := section.Find(content, target); !ok {
-			block := "## " + target + "\n" + activeLine + "\n\n"
-			if cs2, _, ok := section.Find(content, "Completed"); !ok {
-				content = strings.TrimRight(content, "\n") + "\n\n" + block
-			} else {
-				h := strings.LastIndex(content[:cs2], "## Completed")
-				content = content[:h] + block + content[h:]
-			}
-		} else {
-			body := content[s:e]
-			hasBullet := false
-			for _, ln := range pystr.Splitlines(body) {
-				hasBullet = hasBullet || strings.HasPrefix(ln, "- ")
-			}
-			nb := "\n" + activeLine + "\n\n"
-			if hasBullet {
-				nb = strings.TrimRight(body, "\n") + "\n" + activeLine + "\n\n"
-			}
-			content = content[:s] + nb + content[e:]
-		}
+		content, _ = insertIntoSection(content, target, activeLine, true, reopenLayout)
 		// If Archive was interrupted after its destination write, the same
 		// completed source can still be present in both documents.
 		if source == "backlog" {
@@ -698,9 +656,7 @@ func (f *File) UpdateDetail(ref string, fn func(old string) (string, error)) err
 	if !ok {
 		return errf(ErrNoDetail, "[%s] has no detail file to rewrite", ref)
 	}
-	r, _ := utf8.DecodeRuneInString(ref)
-	t, _ := TypeByLetter(strings.ToUpper(string(r)))
-	path := f.rota(t.Kind, ref+".md")
+	path := DetailPath(f.Root, ref)
 	return fsio.Locked(path, fsio.LockTimeout, func() error {
 		old, err := fsio.ReadText(path)
 		if err != nil {
