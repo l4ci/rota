@@ -39,8 +39,12 @@ func (d *runner) disk() (Check, bool) {
 	detail := fmt.Sprintf("%s has %s free (%.0f%%), under the %d%% threshold", disk.Path, strutil.HumanBytes(disk.Free), pct, min)
 	hint := "free space before a round; set doctor.minFreeDiskPercent to change the threshold"
 	if d.in.ScanLeftovers != nil {
-		if left := d.in.ScanLeftovers(); len(left) > 0 {
+		left, warn := d.in.ScanLeftovers()
+		if len(left) > 0 {
 			hint = "reclaimable rota leftovers: " + strings.Join(left, "; ")
+		}
+		if len(warn) > 0 {
+			hint += "; " + strings.Join(warn, "; ")
 		}
 	}
 	return Check{Name: "disk", Status: Warn, Detail: detail, Hint: hint}, true
