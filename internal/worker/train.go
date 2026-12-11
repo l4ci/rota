@@ -302,7 +302,9 @@ type trainVerified struct {
 	passing int
 	// full records only fresh, clean local test.full evidence for exact prefixes.
 	// Cache keys omit command configuration, so a cache hit cannot create it.
-	full map[int]bool
+	full map[int]landing.Evidence
+	// e2eGreen says test.e2e ran on the whole train and passed.
+	e2eGreen bool
 }
 
 func (e Env) train(ctx context.Context, root string, o TrainOpts, cache *trainCache, gated map[string]bool) (landing.TrainResult, error) {
@@ -931,22 +933,22 @@ func (t *trainRun) pickTier(p trainPlanning) trainPlanning {
 		}
 		tier = change.Higher(tier, now.Tier)
 	}
-	res.Tier = string(tier)
-	if tier == change.TierFull || p.onCI {
+	plan := planTier(tierPlanInput{
+		Subject: "train", Base: t.o.Base, Cfg: p.in.cfg, Tier: tier, Reason: "every member is " + string(tier) + " or less", CI: p.onCI,
+		ListFiles: func() ([]string, error) { return files, nil },
+		Frozen:    func() bool { return t.e.repairNeedsFullTiers(t.ctx, t.root, t.o.Base) },
+	})
+	res.Tier = string(plan.Tier)
+	if plan.Note != "" {
+		res.Notes = append(res.Notes, plan.Note)
+	}
+	if plan.Cfg == nil {
 		return p
 	}
-	cfg, ran, skipped := p.in.cfg.forTier(tier, files)
-	if len(skipped) == 0 {
-		return p
-	}
-	if t.e.repairNeedsFullTiers(t.ctx, t.root, t.o.Base) {
-		res.Notes = append(res.Notes, tierKeptNote("train", tier, "every member is "+string(tier)+" or less", t.o.Base))
-		return p
-	}
-	p.tierCfg, p.tierRan, res.Skipped = &cfg, ran, skipped
+	cfg := *plan.Cfg
+	p.tierCfg, p.tierRan, res.Skipped = plan.Cfg, plan.Ran, plan.Skipped
 	ctx, e, ledger := t.ctx, t.e, p.in.ledger
 	p.verify = func(dir string) (VerifyResult, error) { return e.runGateVerify(ctx, cfg.Full, dir, ledger) }
-	res.Notes = append(res.Notes, fmt.Sprintf("GATE-TIER train — %s (every member is %s or less); ran %s; skipped %s", tier, tier, ran, strings.Join(skipped, ", ")))
 	return p
 }
 
@@ -956,7 +958,7 @@ func (t *trainRun) pickTier(p trainPlanning) trainPlanning {
 // and the bisect.
 func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVerified, landing.TrainResult, bool, error) {
 	result = cloneTrainResult(result)
-	v := trainVerified{passing: len(result.Members), full: map[int]bool{}}
+	v := trainVerified{passing: len(result.Members), full: map[int]landing.Evidence{}}
 
 	e, ctx, o, res, scratch := t.e, t.ctx, t.o, &result, p.scratch
 	baseSHA := p.baseSHA
@@ -1004,12 +1006,13 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 	cachedFull := vr.cached(fullTierName, func() (VerifyResult, error) { return p.verify(scratch) })
 	full := func(k int) (VerifyResult, error) {
 		r, err := cachedFull(k)
-		clean := err == nil && !p.onCI && p.tierCfg == nil && !r.Cached && !r.NoCommands && r.OK() && len(r.Excluded) == 0 && len(r.Flaky) == 0 && len(p.in.cfg.Full) > 0
-		for _, cmd := range p.in.cfg.Full {
-			clean = clean && slices.Contains(r.Verified, cmd)
+		ev := landing.Evidence{Tier: tierFull, CI: p.onCI, FullPassed: err == nil && !r.NoCommands && r.OK()}
+		if p.tierCfg != nil {
+			ev.Tier = p.tierRan
 		}
-		if !r.Cached {
-			v.full[k] = clean
+		ev.Clean = err == nil && p.tierCfg == nil && cleanFullRun(p.in.cfg.Full, r)
+		if prev, ok := v.full[k]; !ok || !r.Cached || !prev.Clean { // a cache hit never undoes fresh evidence
+			v.full[k] = ev
 		}
 		return r, err
 	}
@@ -1058,6 +1061,7 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		return v, result, true, nil
 	}
 	green := !w.fullRed
+	v.e2eGreen = w.e2eGreen
 
 	// A member earlier named culprit that this verified train carries was flaky:
 	// the failure did not reproduce on a different combination.
@@ -1225,7 +1229,10 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 	}
 	// LandVerified member gates deliberately write no record. Only the train
 	// knows which exact prefix passed a fresh, clean full verification.
-	if passing > 0 && prefix.full[passing] && !p.onCI && p.tierCfg == nil && len(res.Excluded) == 0 && len(res.Flaky) == 0 {
+	// An exclusion or flake in any tier of the run keeps the prefix unrecorded.
+	ev := prefix.full[passing]
+	ev.Clean = ev.Clean && len(res.Excluded) == 0 && len(res.Flaky) == 0
+	if passing > 0 && ev.Records() {
 		tree, _ := t.git(root, "rev-parse", "HEAD^{tree}")
 		want, _ := t.git(root, "rev-parse", tips[passing]+"^{tree}")
 		commit, _ := t.git(root, "rev-parse", "HEAD")
@@ -1240,7 +1247,9 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 	if verdict == "" {
 		res.Verdict = landing.GatePass
 	}
-	if res.Verdict == landing.GatePass && passing == len(res.Members) && passing > 0 && len(res.Verified) > 0 {
+	whole := prefix.full[passing]
+	whole.E2EPassed = prefix.e2eGreen
+	if res.Verdict == landing.GatePass && passing == len(res.Members) && passing > 0 && whole.ClearsFreeze() {
 		if err := e.clearVerifiedFreeze(ctx, root, o.Base); err != nil {
 			return res, err
 		}
