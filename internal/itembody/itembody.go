@@ -198,11 +198,44 @@ func SetSection(text, name, content string) string {
 	if acceptance {
 		heading = text[:loc[0]] + AcceptanceHeading
 	}
+	rest := text[end:]
+	if acceptance {
+		rest = promoteSiblings(rest, headingLevel(text[loc[0]:]))
+	}
 	sec := heading + "\n\n" + content + "\n"
 	if end < len(text) {
 		sec += "\n"
 	}
-	return sec + text[end:]
+	return sec + rest
+}
+
+// headingLevel is the number of leading '#' of text.
+func headingLevel(text string) int {
+	return strings.IndexFunc(text, func(r rune) bool { return r != '#' })
+}
+
+// promoteSiblings keeps ownership stable when a level-from Acceptance heading
+// is written as the canonical level-2 one. rest is the text after the section;
+// its headings up to the first one above level from were siblings (or their
+// subsections) of the old heading, so each moves up by from-2 levels and stays
+// a sibling of the new one. A heading at level 2 or 1 needs no shift.
+func promoteSiblings(rest string, from int) string {
+	shift := from - 2
+	if shift <= 0 {
+		return rest
+	}
+	lines := strings.SplitAfter(rest, "\n")
+	for i, l := range lines {
+		if !anyHeadRe.MatchString(l) {
+			continue
+		}
+		lvl := headingLevel(l)
+		if lvl < from {
+			break
+		}
+		lines[i] = l[shift:]
+	}
+	return strings.Join(lines, "")
 }
 
 // lineSuffixRe matches a trailing line position on a path token: :N, :N-M or

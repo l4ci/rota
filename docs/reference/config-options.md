@@ -228,7 +228,7 @@ Every key, by group. Scope is the layer the key belongs in, with the file `rota 
 |-----|-------|------|---------|--------|-------------|
 | `docs.path` | project (tracked) | path | `"docs"` |  | Project-relative documentation folder that /rota-docs reads and writes. |
 | `docs.autoCreate` | taste (tracked) | bool | `false` |  | Whether the after-work docs flow writes proposed updates without waiting for approval. |
-| `docs.afterWork` | taste (tracked) | bool | `false` |  | Whether /rota-work, /rota-ship and /rota-release run the docs after-work flow when their primary action finishes. |
+| `docs.afterWork` | taste (tracked) | bool | `false` |  | Whether /rota-ship runs the docs after-work flow and /rota-release nudges or dispatches it when their primary action finishes. |
 
 ### git
 

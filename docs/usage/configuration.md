@@ -946,7 +946,7 @@ Whether `/rota-docs` after-work mode writes proposed doc updates without pausing
 - **Type:** boolean
 - **Default:** `false`
 
-Gate for the after-work docs flow. When `true`, the skills [`/rota-work`](running-work.md), `/rota-ship`, and [`/rota-release`](../skills/rota-release.md) trigger the docs after-work flow after their primary action completes. `/rota-work` and `/rota-ship` only fire on cycles that resolve 2+ items or touch 5+ files (small fixes don't trigger); `/rota-release` fires on every successful release (release notes are inherently user-facing). `/rota-work` only nudges, in a one-line terminal report, at either autonomy level. `/rota-ship` runs the after-work flow inline, with its approval gate as the checkpoint. `/rota-release` nudges under `autonomy.level: off` and auto-dispatches `/rota-docs` under `auto`. `rota ship finish` reports whether the docs trigger fired.
+Gate for the after-work docs flow. When `true`, `/rota-ship` and [`/rota-release`](../skills/rota-release.md) trigger it after their primary action completes. `/rota-ship` fires on cycles that resolve 2+ items, touch 5+ files, or take 2+ debug cycles to root-cause a hard bug; it runs the after-work flow inline, with its approval gate as the checkpoint. `/rota-release` fires on every successful release: it nudges under `autonomy.level: off` and auto-dispatches `/rota-docs` under `roundtrip` or `auto`. [`/rota-work`](running-work.md) does not read this flag; its after-cycle step only emits a learn nudge that also mentions `/rota-docs`. `rota ship finish` reports whether the docs trigger fired.
 
 ```json
 { "docs": { "afterWork": true } }

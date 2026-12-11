@@ -1,6 +1,6 @@
 # References
 
-Extracted choreography that two or more skills share: UX shapes, decision tables, multi-step protocols. Skills cite these inline. Each file's opening line names its consumers; `grep -l "references/<name>" rota-*/SKILL.md` lists them.
+Extracted choreography that two or more skills share: UX shapes, decision tables, multi-step protocols. Skills cite these inline. Each file's opening line names its consumers; from the repo root, `rg -l 'references/<name>' skills/rota-*/*.md` lists citations in skill entry points and sibling files.
 
 See KNOWLEDGE.md "Skill Authoring: Prose & References" for when to extract (≥30 lines of self-contained choreography) and how to size a reference (per cohesive scope, not per consumer).
 
@@ -13,6 +13,7 @@ See KNOWLEDGE.md "Skill Authoring: Prose & References" for when to extract (≥3
 | [`authoring-conventions.md`](authoring-conventions.md) | Authoring rules shared across SKILL.md files. |
 | [`breakdown.md`](breakdown.md) | Milestone Capabilities, the child issue shape (`## Change`, Touches copied from capabilities), the confirm line and `rota milestone check` for a 3+ split. |
 | [`context-load-protocol.md`](context-load-protocol.md) | Context reads before a cycle-starting skill proposes anything. |
+| [`cross-harness-run.md`](cross-harness-run.md) | Headless runs on another harness for the plan critic, cross-harness reviewer and release range review. |
 | [`dependent-items.md`](dependent-items.md) | Dependency edges, `--depends-on`, creation order, expand → migrate → contract. |
 | [`design-exploration.md`](design-exploration.md) | Draft, approve, write, hand-off shape for skills that negotiate what to build. |
 | [`detail-files.md`](detail-files.md) | Detail-file template for items whose input exceeds 3 sentences. |
@@ -29,6 +30,7 @@ See KNOWLEDGE.md "Skill Authoring: Prose & References" for when to extract (≥3
 | [`manual-gates.md`](manual-gates.md) | The manual-gate registry: verb-enforced gates and skill-only callouts. |
 | [`persistence-skills.md`](persistence-skills.md) | Shared spine, gate strengths and umbrella scoping for `/rota-learn` and `/rota-decide`. |
 | [`package-check.md`](package-check.md) | Registry existence and age check for new packages a spike or plan would recommend (`research.packageCheck`). |
+| [`plan-critic.md`](plan-critic.md) | Adversarial plan check, critic brief and handling findings. |
 | [`planning-dial.md`](planning-dial.md) | Rubric for how much planning an item earns: pointers, spec, research round, adversarial pass. |
 | [`post-cycle-trigger-gate.md`](post-cycle-trigger-gate.md) | Trigger condition and nudge-or-dispatch sequence for post-cycle steps. |
 | [`refactor-design-approaches.md`](refactor-design-approaches.md) | Competing-design choreography for `/rota-refactor --designs`. |
