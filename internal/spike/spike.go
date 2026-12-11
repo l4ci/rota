@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -77,11 +76,7 @@ func add(run gitx.Runner, root, gitDir, path, name, question, repo string, today
 	if repo0.Check(ctx, "rev-parse", "--git-dir") != nil {
 		regs := repos.Paths(root)
 		if repo == "" && len(regs) > 0 {
-			names := make([]string, 0, len(regs))
-			for n := range regs {
-				names = append(names, n)
-			}
-			sort.Strings(names)
+			names := strutil.SortedKeys(regs)
 			return "", exitcode.Errf(exitcode.ExitUsage, "spike add from the umbrella root requires --repo <name>").
 				WithHint("registered sub-repos: " + strings.Join(names, " "))
 		}

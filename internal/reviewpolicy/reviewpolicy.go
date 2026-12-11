@@ -15,6 +15,7 @@ import (
 	"github.com/l4ci/rota/internal/gopath"
 	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/pathglob"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // Signals name which rule decided a review depth.
@@ -110,11 +111,7 @@ func Decide(p config.ReviewPolicy, in Input) Decision {
 			raise(d, SignalScopeDrift, "diff touches files the issue never named: "+strings.Join(drift, ", "))
 		}
 	}
-	globs := make([]string, 0, len(p.Paths))
-	for g := range p.Paths {
-		globs = append(globs, g)
-	}
-	slices.Sort(globs)
+	globs := strutil.SortedKeys(p.Paths)
 	for _, g := range globs {
 		for _, f := range in.Files {
 			if pathglob.MatchEntry(pathglob.Recursive, g, f) {

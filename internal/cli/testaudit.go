@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/l4ci/rota/internal/config"
@@ -14,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/suiteaudit"
 )
 
@@ -225,11 +225,7 @@ func auditInventoryText(r suiteaudit.InventoryReport) string {
 			continue
 		}
 		fmt.Fprintf(&b, "Playwright %s: %d scenarios, %d project runs\n", p.Config, p.Scenarios, p.Runs)
-		names := []string{}
-		for n := range p.Projects {
-			names = append(names, n)
-		}
-		sort.Strings(names)
+		names := strutil.SortedKeys(p.Projects)
 		for _, n := range names {
 			fmt.Fprintf(&b, "  project %s: %d runs\n", n, p.Projects[n])
 		}

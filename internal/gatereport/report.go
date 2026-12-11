@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/bugreport"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/marker"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // RenderReport describes a completed gate without changing its outcome.
@@ -50,9 +52,7 @@ func publicGateText(text string) string {
 	text, _, _ = strings.Cut(text, "\n")
 	text = localPathRE.ReplaceAllString(text, "${1}[local path]")
 	text = bugreport.Redact(text, bugreport.Env{})
-	if chars := []rune(text); len(chars) > 512 {
-		const suffix = "… (truncated; see local gate output)"
-		text = string(chars[:512-len([]rune(suffix))]) + suffix
-	}
+	const suffix = "… (truncated; see local gate output)"
+	text = strutil.Cut(text, 512, 512-utf8.RuneCountInString(suffix), suffix)
 	return marker.ReportProse(text)
 }

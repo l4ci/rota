@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/limits"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/usagelimit"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -263,11 +264,7 @@ func noAccount(entries []worker.PoolEntry, restriction string, cfg any) error {
 	}
 	var why []string
 	if len(cooling) > 0 {
-		pool := make([]string, 0, len(keys))
-		for k := range keys {
-			pool = append(pool, k)
-		}
-		slices.Sort(pool)
+		pool := strutil.SortedKeys(keys)
 		text := "every " + strings.Join(pool, " and ") + " account is cooling down"
 		if len(resets) > 0 {
 			text += "; slots fill again at " + stamp.Display(earliest(resets))
