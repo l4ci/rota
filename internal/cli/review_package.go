@@ -200,9 +200,19 @@ func reviewOwnCommitsDiff(c *Ctx, dir, span string) (stat, diff string, files in
 	if err != nil {
 		return "", "", 0, err
 	}
+	// A file the own commits touch counts only when it differs across the
+	// span: one added and deleted again is not part of the diff.
+	net, err := git.ChangedPaths(ctx, c.deps().Git, dir, span)
+	if err != nil {
+		return "", "", 0, diffErr(err)
+	}
+	inDiff := map[string]bool{}
+	for _, n := range net {
+		inDiff[n] = true
+	}
 	seen := map[string]bool{}
 	for _, n := range strings.Split(names, "\n") {
-		if n = strings.TrimSpace(n); n != "" {
+		if n = strings.TrimSpace(n); n != "" && inDiff[n] {
 			seen[n] = true
 		}
 	}

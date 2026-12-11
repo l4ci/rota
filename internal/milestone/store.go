@@ -13,10 +13,12 @@ type Store interface {
 	Add(title, summary string, depends []string, kind string) (id string, err error)
 	// List is every milestone in ID order, with Ready set from its depends.
 	List() ([]Entry, error)
-	// Show is the stored milestone text.
+	// Show is the milestone text with LF endings and one trailing newline.
 	Show(id string) (string, error)
 	// Put replaces the milestone text, which must carry frontmatter with
-	// `id: <id>`. changed is false when the text is already in place.
+	// `id: <id>`. IDs are checked before existence, then the text ID. The
+	// current status stays authoritative: use SetStatus for lifecycle changes.
+	// Text is normalised as Show reads it; changed compares that form.
 	Put(id, text string) (changed bool, err error)
 	// Update rewrites the milestone text from what the store holds at write
 	// time: fn gets it and returns the new text, under the rules of Put.
@@ -52,7 +54,7 @@ func (s FileStore) Add(title, summary string, depends []string, kind string) (st
 // List reads the detail files; see List.
 func (s FileStore) List() ([]Entry, error) { return List(s.Root) }
 
-// Show is the detail file, verbatim.
+// Show is the normalised detail file.
 func (s FileStore) Show(id string) (string, error) { return Show(s.Root, id) }
 
 // Put replaces the detail file; see Put.
