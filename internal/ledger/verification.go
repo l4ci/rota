@@ -83,7 +83,12 @@ func DecodeEntry(line []byte) (Entry, error) {
 		return Entry{}, errors.New("incomplete ledger event")
 	}
 	e.TS = ts
-	d, _ := o.Get("detail")
-	e.Detail, _ = d.(*jsonx.Object)
+	if d, present := o.Get("detail"); present {
+		var ok bool
+		e.Detail, ok = d.(*jsonx.Object)
+		if !ok {
+			return Entry{}, errors.New("detail is not a JSON object")
+		}
+	}
 	return e, nil
 }

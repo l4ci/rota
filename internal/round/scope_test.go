@@ -210,7 +210,7 @@ func TestTouchEntriesHideSentinelsFromBriefOnly(t *testing.T) {
 		t.Errorf("touchEntries = %+v want %+v", got, want)
 	}
 	be := &fakeRemote{details: map[string]string{"#9": body}}
-	if got := touches(be, "#9"); got != "- POST /items\n- `Worker.Slot`" {
+	if got := touches(be, "#9"); got != "- POST /items\n- `Worker.Slot`\n[1 entry(s) withheld: read the issue]" {
 		t.Errorf("brief = %q", got)
 	}
 }

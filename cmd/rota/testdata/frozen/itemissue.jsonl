@@ -82,7 +82,7 @@
 {"name":"fieldset/gitlab-milestone/github","steps":[{"exit":0,"env":{"data":{"changed":true,"field":"milestone","id":"2","type":"B","value":"M07"},"ok":true},"db":"19a7cb722ff13e56"}]}
 {"name":"fieldset/gitlab-milestone/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"field":"milestone","id":"2","type":"B","value":"M07"},"ok":true},"db":"19a7cb722ff13e56"}]}
 {"name":"fieldset/milestone","steps":[{"exit":0,"env":{"data":{"changed":true,"field":"milestone","id":"2","type":"B","value":"M07"},"ok":true},"db":"19a7cb722ff13e56"}]}
-{"name":"fieldset/milestone-bad-format","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"issue mode takes one milestone ID like M07, got 'later'"},"ok":false},"db":"396d7faf5419e420"}]}
+{"name":"fieldset/milestone-bad-format","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"expected one milestone ID like M07, got 'later'"},"ok":false},"db":"396d7faf5419e420"}]}
 {"name":"fieldset/milestone-clear","steps":[{"exit":0,"env":{"data":{"changed":true,"field":"milestone","id":"1","type":"F","value":""},"ok":true},"db":"c325c3df19dba40d"}]}
 {"name":"fieldset/milestone-clear-none","steps":[{"exit":0,"env":{"data":{"changed":false,"field":"milestone","id":"2","type":"B","value":""},"ok":true},"db":"396d7faf5419e420"}]}
 {"name":"fieldset/milestone-missing","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"milestone M99 not found on the tracker; list milestones with: rota milestone list, or create it with /rota-vision (M07-S05)"},"ok":false},"db":"396d7faf5419e420"}]}

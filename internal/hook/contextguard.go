@@ -1,7 +1,6 @@
 package hook
 
 import (
-	"fmt"
 	"github.com/l4ci/rota/internal/keepstate"
 	"time"
 
@@ -14,11 +13,17 @@ const (
 	GuardAuto = "auto"
 )
 
+// freshReading reports whether a session's statusline timestamp is recent
+// enough to act on, independently of which measurements it contains.
+func freshReading(st State, set Settings, now time.Time) bool {
+	at, err := stamp.Parse(st.UpdatedAt)
+	return err == nil && now.Sub(at) <= time.Duration(set.StateMaxAge)*time.Second
+}
+
 // guardReading is the session's context percentage when its statusline
 // reading is fresh; ok is false for a stale or missing one.
 func guardReading(st State, set Settings, now time.Time) (pct float64, ok bool) {
-	at, err := stamp.Parse(st.UpdatedAt)
-	if err != nil || now.Sub(at) > time.Duration(set.StateMaxAge)*time.Second || st.ContextPct == nil {
+	if !freshReading(st, set, now) || st.ContextPct == nil {
 		return 0, false
 	}
 	return *st.ContextPct, true
@@ -51,9 +56,8 @@ func DecideGuardPrompt(st State, set Settings, now time.Time) GuardPromptDecisio
 		return d
 	}
 	d.State.GuardWarned, d.Persist = true, true
-	d.Line = fmt.Sprintf("Context is at %s%%, at or above the handoff threshold of %d%%. "+
-		"Run /rota-pause at the next task boundary so planning state survives compaction.",
-		trimPct(pct), set.Threshold)
+	d.Line = contextThresholdReason(pct, set.Threshold) +
+		"Run /rota-pause at the next task boundary so planning state survives compaction."
 	return d
 }
 
@@ -89,9 +93,8 @@ func DecideGuardStop(st State, set Settings, ho keepstate.Handoff, now time.Time
 	if !holdForHandoff(&d, &d.State.GuardHandoff, set, ho, now, handoffRule{countAll: true}) {
 		return d
 	}
-	d.Reason = fmt.Sprintf("Context is at %s%%, at or above the handoff threshold of %d%%. "+
-		"Finish the current task step, then run /rota-pause at the next task boundary before you stop.",
-		trimPct(pct), set.Threshold)
+	d.Reason = contextThresholdReason(pct, set.Threshold) +
+		"Finish the current task step, then run /rota-pause at the next task boundary before you stop."
 	return d
 }
 

@@ -388,6 +388,8 @@ Candidates carry four checks:
   `Subsystem:` field clash on `subsystem:<name>`. By default a scope clash only warns and the item
   stays ready; `round.scopeOverlap: block` makes it fail like a shared file. `--accept-overlap` skips
   both. `assign` copies the issue's `## Touches` into the worker brief after `## Out of scope`.
+  Entries that resemble brief sentinels are withheld, with a count and a notice to read the issue;
+  they still participate in overlap checks.
 
 Every candidate has one of four scope sources, shown as `scopeSource` in `rota round candidates --json`:
 
@@ -1262,6 +1264,10 @@ then adds what the repo shows: runs per Playwright project and spec from `playwr
 module, helpers declared in more than one test file, `package.json` test scripts that no `test.fast`,
 `test.full` or `test.e2e` command references, and README counts that disagree with `--list`. It runs
 no suite and changes no test. A report with no missing evidence records an audit checkpoint.
+
+A ledger line whose `detail` is present but is not a JSON object makes the ledger evidence
+unavailable, including when `detail` is `null`. A missing `detail` is allowed; a verification
+event without measurements is reported as a malformed event.
 
 Two opt-in thresholds (0, the default, disables each) make `/rota-work` and `/rota-orchestrate`
 suggest a maintenance round in their reconcile step: `test.audit.maxFullGateSeconds` (the latest

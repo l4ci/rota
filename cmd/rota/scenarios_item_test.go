@@ -205,7 +205,7 @@ func suiteItem(t *testing.T) {
 		set("unknown-field", "B01", "colour", "red", 2),
 		scn{name: "fieldset/missing-value", argv: j("item", "field", "set", "B01", "--name", "milestone"), want: 2},
 		scn{name: "fieldset/missing-name", argv: j("item", "field", "set", "B01", "--value", "x"), want: 2},
-		scn{name: "fieldset/no-backlog", fx: fx{noBacklog: true}, argv: j("item", "field", "set", "B01", "--name", "milestone", "--value", "x"), want: 3},
+		scn{name: "fieldset/no-backlog", fx: fx{noBacklog: true}, argv: j("item", "field", "set", "B01", "--name", "milestone", "--value", "M01"), want: 3},
 		scn{name: "fieldset/issues-detail-refused", fx: fx{config: issuesConfig}, goOnly: true, want: 4,
 			argv:  j("item", "field", "set", "12", "--name", "detail", "--value", "x"),
 			check: func(t *testing.T, e envl) { eq(t, e, "data.blockedBy", "backend") }},

@@ -214,9 +214,9 @@ func (b *Issues) Create(in CreateInput) (CreateResult, error) {
 // in the body's fields block. A closed issue is a RefusedError wrapping
 // ErrClosed, an unknown one ErrNotFound.
 func (b *Issues) SetField(ref, field, value string) (bool, error) {
-	field = strings.ToLower(field)
-	if field == "detail" || !slices.Contains(SettableFields, field) {
-		return false, errf(ErrInvalid, "%s is not a settable field; pick one of milestone/related/repos/subsystem", field)
+	field, value, err := normalizeSetField(field, value, false)
+	if err != nil {
+		return false, err
 	}
 	tr, err := b.tracker()
 	if err != nil {
@@ -232,7 +232,6 @@ func (b *Issues) SetField(ref, field, value string) (bool, error) {
 	if is.State != "open" {
 		return false, refused(blockedby.ClosedItem, ErrClosed, "[%s] is closed on the issue tracker", ref)
 	}
-	value = pystr.Strip(value)
 	n := is.Key
 	if field == "milestone" {
 		if value == "" {
@@ -259,7 +258,6 @@ func (b *Issues) SetField(ref, field, value string) (bool, error) {
 		return true, nil
 	}
 	name := strings.ToUpper(field[:1]) + field[1:]
-	value = oneLine(value)
 	return b.editBody(tr, n, is.Body, func(d *BodyDoc) (bool, error) {
 		if d.Fields[name] == value {
 			return false, nil

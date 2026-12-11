@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -103,7 +104,7 @@ func SessionDetail(commonDir, slot, kind string, since time.Time, copyDir string
 		return d
 	}
 	d.Set(keySession, s.ID)
-	d.Set(keyTranscript, cmpOr(s.Transcript, Unavailable))
+	d.Set(keyTranscript, cmp.Or(s.Transcript, Unavailable))
 	tok, subs, err := harness.TranscriptUsage(kind, s.Transcript)
 	if err != nil {
 		d.Set(keyTokens, Unavailable)
@@ -129,13 +130,6 @@ func SessionDetail(commonDir, slot, kind string, since time.Time, copyDir string
 		}
 	}
 	return d
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 func copyTranscript(s Session, dir string) (string, error) {

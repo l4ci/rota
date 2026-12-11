@@ -198,17 +198,9 @@ func (a *addTarget) Commit(ch bulletedit.Change) (err error) {
 		if hook == "" {
 			hook = in.Title
 		}
-		subSlug := Slugify(sub)
-		if subSlug == "" || subSlug == "readme" {
-			return fmt.Errorf("%w: subtopic %q has no usable file name", ErrNotFound, sub)
-		}
-		if !validIndexName(sub) {
-			return fmt.Errorf("%w: subtopic name %q must be one line without ]", ErrContent, sub)
-		}
-		dir := strings.TrimSuffix(parent.File, "/README.md")
-		rel := dir + "/" + subSlug + ".md"
-		if _, err := os.Lstat(filepath.Join(c.Dir, filepath.FromSlash(rel))); err == nil {
-			return fmt.Errorf("%w: %s exists but %s does not list it", ErrContent, rel, parent.File)
+		ns, err := c.createSubtopic(strings.TrimSuffix(parent.File, "/README.md"), parent, sub, hook)
+		if err != nil {
+			return err
 		}
 		readme, err := c.readRegular(filepath.Join(c.Dir, filepath.FromSlash(parent.File)))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -218,8 +210,8 @@ func (a *addTarget) Commit(ch bulletedit.Change) (err error) {
 		if body == "" {
 			body = "# " + parent.Name + "\n\n"
 		}
-		p.set(parent.File, insertSubIndex(body, fmt.Sprintf("- [%s](%s.md) — %s", sub, subSlug, hook)))
-		p.set(rel, "# "+parent.Name+": "+sub+"\n\n"+bullet+"\n")
+		p.set(parent.File, insertSubIndex(body, ns.indexLine))
+		p.set(ns.file, ns.heading+"\n\n"+bullet+"\n")
 		p.slug = Slugify(parent.Name + " " + sub)
 	default:
 		slug := Slugify(in.Topic)
@@ -314,6 +306,44 @@ func (c Clone) newSubtopic(name string) (parent Topic, sub string, ok bool, err 
 	return Topic{}, "", false, fmt.Errorf("%w: %q has no topic %q to hold a subtopic; add to %q first, then split it: rota knowledge split --external --topic %q", ErrNotFound, name, head, head, head)
 }
 
+// newSub is a subtopic file about to be created: where it goes and the two
+// lines every creation writes (the parent's sub-index entry and its heading).
+type newSub struct {
+	file, indexLine, heading string
+}
+
+// checkSubName is the one rule for a subtopic name, shared by add and split:
+// one line, no [, ] or ": ", and a usable file name. It returns the slug.
+func checkSubName(name string) (string, error) {
+	if !validIndexName(name) || strings.Contains(name, "[") || strings.Contains(name, ": ") {
+		return "", fmt.Errorf("%w: subtopic name %q must be one line without [, ] or %q", ErrUsage, name, ": ")
+	}
+	slug := Slugify(name)
+	if slug == "" || slug == "readme" {
+		return "", fmt.Errorf("%w: subtopic %q has no usable file name", ErrUsage, name)
+	}
+	return slug, nil
+}
+
+// createSubtopic checks sub's name and that its file in dir (the parent's
+// directory) is free, and renders the sub-index line and heading for it under
+// parent. Add and split both call it; each writes the results into its own plan.
+func (c Clone) createSubtopic(dir string, parent Topic, sub, hook string) (newSub, error) {
+	slug, err := checkSubName(sub)
+	if err != nil {
+		return newSub{}, err
+	}
+	rel := dir + "/" + slug + ".md"
+	if _, err := os.Lstat(filepath.Join(c.Dir, filepath.FromSlash(rel))); err == nil {
+		return newSub{}, fmt.Errorf("%w: %s exists but %s does not list it", ErrContent, rel, parent.File)
+	}
+	return newSub{
+		file:      rel,
+		indexLine: fmt.Sprintf("- [%s](%s.md) — %s", sub, slug, hook),
+		heading:   "# " + parent.Name + ": " + sub,
+	}, nil
+}
+
 // insertBulletBelowSubIndex puts bullet above the first bullet of a split
 // topic's README that is not a sub-index line, or at its end.
 func insertBulletBelowSubIndex(body, bullet string) string {
@@ -367,10 +397,8 @@ func (c Clone) Amend(ctx context.Context, in AmendIn) (res WriteResult, err erro
 	if in.Text == "" && in.Date == "" && in.Seen == nil {
 		return WriteResult{}, fmt.Errorf("%w: amend needs text, a date or a seen list", ErrUsage)
 	}
-	if in.Date != "" {
-		if _, err := stamp.ParseDate(in.Date); err != nil {
-			return WriteResult{}, fmt.Errorf("%w: date %q is not a real YYYY-MM-DD", ErrUsage, in.Date)
-		}
+	if err := bulletfmt.CheckDate(in.Date); err != nil {
+		return WriteResult{}, err
 	}
 	err = c.mutate(ctx, func() error {
 		res, err = c.amend(ctx, in)
