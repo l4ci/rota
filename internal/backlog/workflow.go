@@ -106,9 +106,16 @@ func (f *File) exists(ref string) error {
 	return nil
 }
 
-// Claim is a no-op in file mode: status.json is the lock. The item must exist.
+// Claim is a no-op in file mode: status.json is the lock. The item must be open.
 func (f *File) Claim(ref, claimID string) (bool, string, error) {
-	return true, claimID, f.exists(ref)
+	it, err := f.Get(ref)
+	if err != nil {
+		return false, "", err
+	}
+	if it.Closed {
+		return false, "", errf(ErrNotFound, "[%s] is closed", ref)
+	}
+	return true, claimID, nil
 }
 
 // HandReleaser is a backend whose release can be marked as a person's own, so

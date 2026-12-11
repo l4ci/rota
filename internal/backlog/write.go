@@ -645,13 +645,14 @@ var ErrNoDetail = fmt.Errorf("no detail file: %w", ErrNotFound)
 // DetailWriter rewrites an open item's detail text: the detail file of the
 // file backend, the issue body above the fields block of a tracker. fn gets the
 // stored text and returns the new one; an fn error aborts without a write.
+// Leading and trailing LF newlines are trimmed from the new text.
 // Callers reach it with `dw, ok := be.(backlog.DetailWriter)`.
 type DetailWriter interface {
 	UpdateDetail(ref string, fn func(old string) (string, error)) error
 }
 
 // UpdateDetail rewrites the item's detail file, which it reads and writes under
-// the file's lock; the item must already have one.
+// the file's lock; the item must be open and already have a detail file.
 func (f *File) UpdateDetail(ref string, fn func(old string) (string, error)) error {
 	_, ok, err := f.Detail(ref) // no lock file for a missing detail file
 	if err != nil {
@@ -662,6 +663,13 @@ func (f *File) UpdateDetail(ref string, fn func(old string) (string, error)) err
 	}
 	path := DetailPath(f.Root, ref)
 	return fsio.Locked(path, fsio.LockTimeout, func() error {
+		it, err := f.Get(ref)
+		if err != nil {
+			return err
+		}
+		if it.Closed {
+			return refused(blockedby.ClosedItem, ErrClosed, "[%s] is closed", ref)
+		}
 		old, err := fsio.ReadText(path)
 		if err != nil {
 			return err
@@ -670,7 +678,7 @@ func (f *File) UpdateDetail(ref string, fn func(old string) (string, error)) err
 		if err != nil {
 			return err
 		}
-		return fsio.WriteFileAtomic(path, []byte(text))
+		return fsio.WriteFileAtomic(path, []byte(strings.Trim(text, "\n")))
 	})
 }
 
