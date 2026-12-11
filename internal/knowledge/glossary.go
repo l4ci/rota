@@ -151,10 +151,13 @@ func ParseGlossary(body string) (entries []Term, leading string) {
 
 // parseGlossaryKeep is ParseGlossary plus the unparsed text. Text after a term
 // travels with it (keyed by lowercased name) when the entries are re-sorted;
-// text before the first term joins leading.
+// two terms with the same lowercased name share one key, so their kept text
+// merges under the last of them. Spans keep their inner newlines; only the
+// group's outer blank lines are trimmed. Text before the first term joins leading.
 func parseGlossaryKeep(body string) (entries []Term, leading string, trailing map[string]string) {
 	lead, spans := scanGlossary(body)
 	trailing = map[string]string{}
+	raw := map[string]string{} // kept spans joined byte for byte, per term
 	last := ""
 	for _, sp := range spans {
 		if sp.term != nil {
@@ -166,7 +169,10 @@ func parseGlossaryKeep(body string) (entries []Term, leading string, trailing ma
 			lead += "\n" + sp.raw
 			continue
 		}
-		trailing[last] += "\n\n" + strings.Trim(sp.raw, "\n")
+		raw[last] += sp.raw
+	}
+	for k, v := range raw {
+		trailing[k] = "\n\n" + strings.Trim(v, "\n")
 	}
 	return entries, lead, trailing
 }

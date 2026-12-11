@@ -224,6 +224,11 @@ func TestGlossaryWriteKeepsUnparsedLinesVerbatim(t *testing.T) {
 			t.Errorf("rewrite lost %q:\n%s", want, got)
 		}
 	}
+	// Byte for byte: no blank line appears between the kept prose and the bullet.
+	const kept = "\n\nSee X.\n- **a*b** — d\n  indented under the odd bullet\n\n- **B** — b\n"
+	if !strings.Contains(got, kept) {
+		t.Errorf("kept lines are not byte for byte, want %q in:\n%s", kept, got)
+	}
 	if strings.Contains(got, "a See X.") {
 		t.Errorf("prose merged into A's definition:\n%s", got)
 	}
