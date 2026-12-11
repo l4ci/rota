@@ -169,13 +169,9 @@ func unmetAcceptance(body, note, proof string, decisions []string, lookup func(t
 	return unmet
 }
 
-// AcceptanceRefusal is shared by item completion and the pre-merge gate.
-func AcceptanceRefusal(id string, unmet []acceptance.Status) *RefusedError {
-	return AcceptanceRefusalIgnoring(id, unmet, nil)
-}
-
-// AcceptanceRefusalIgnoring is AcceptanceRefusal naming the authors whose proof
-// or acceptance notes were left out of the count (NoteTrust).
+// AcceptanceRefusalIgnoring is the unmet-acceptance refusal shared by item
+// completion and the pre-merge gate. It names the authors whose proof or
+// acceptance notes were left out of the count (NoteTrust).
 func AcceptanceRefusalIgnoring(id string, unmet []acceptance.Status, ignored []string) *RefusedError {
 	var lines []string
 	for _, st := range unmet {

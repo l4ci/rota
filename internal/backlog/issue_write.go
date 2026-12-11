@@ -215,11 +215,7 @@ func (b *Issues) Create(in CreateInput) (CreateResult, error) {
 // ErrClosed, an unknown one ErrNotFound.
 func (b *Issues) SetField(ref, field, value string) (bool, error) {
 	field = strings.ToLower(field)
-	ok := false
-	for _, f := range SettableFields {
-		ok = ok || (f == field && f != "detail")
-	}
-	if !ok {
+	if field == "detail" || !slices.Contains(SettableFields, field) {
 		return false, errf(ErrInvalid, "%s is not a settable field; pick one of milestone/related/repos/subsystem", field)
 	}
 	tr, err := b.tracker()

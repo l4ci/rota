@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
-	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/frontmatter"
 	"github.com/l4ci/rota/internal/fsio"
@@ -65,7 +65,7 @@ func ValidateDocs(root, key string) (mismatches []Mismatch, text string, err err
 	if csv := strings.TrimSpace(frontmatter.Str(fm, "repo")); csv != "" {
 		targetRepos = pystr.SplitCSV(csv)
 	}
-	allRepos := artifact.Repos(root)
+	allRepos := repos.Paths(root)
 
 	candidates := fileTokens(tasksLines(body))
 

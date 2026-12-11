@@ -19,6 +19,7 @@ import (
 	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/frontmatter"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/stamp"
 )
 
@@ -74,7 +75,7 @@ func add(run gitx.Runner, root, gitDir, path, name, question, repo string, today
 	repo0 := gitx.Repo{Dir: gitDir, Runner: run}
 	ctx := context.Background()
 	if repo0.Check(ctx, "rev-parse", "--git-dir") != nil {
-		regs := artifact.Repos(root)
+		regs := repos.Paths(root)
 		if repo == "" && len(regs) > 0 {
 			names := make([]string, 0, len(regs))
 			for n := range regs {
@@ -189,7 +190,7 @@ func List(run gitx.Runner, root, dir string) ([]Entry, error) {
 			s = spikeBranches(run, dir)
 		} else {
 			if regs == nil {
-				regs = artifact.Repos(root)
+				regs = repos.Paths(root)
 			}
 			if p, ok := regs[repo]; ok {
 				s = spikeBranches(run, p)

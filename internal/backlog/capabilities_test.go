@@ -9,7 +9,7 @@ import (
 )
 
 // Hand-written expectations per backend, deliberately not derived from
-// capabilitiesFor so a wrong flag there fails a test.
+// the production literals so a wrong flag there fails a test.
 var (
 	literalFile   = Capabilities{}
 	literalIssues = Capabilities{
@@ -129,11 +129,11 @@ func TestOptionalInterfaces(t *testing.T) {
 		resolve func(Backend) bool
 	}{
 		{"ItemStatus", func(b Backend) bool { _, ok := ItemTrackerFor(b); return ok }},
-		{"SharedClaims", func(b Backend) bool { _, ok := Optional[SharedClaimer](b); return ok }},
-		{"ClaimHistory", func(b Backend) bool { _, ok := Optional[ClaimHistorian](b); return ok }},
-		{"ClaimLabels", func(b Backend) bool { _, ok := Optional[ClaimLabelSyncer](b); return ok }},
-		{"BodyEdit", func(b Backend) bool { _, ok := Optional[BodyEditor](b); return ok }},
-		{"SectionEdit", func(b Backend) bool { _, ok := Optional[SectionEditor](b); return ok }},
+		{"SharedClaims", func(b Backend) bool { _, ok := b.(SharedClaimer); return ok }},
+		{"ClaimHistory", func(b Backend) bool { _, ok := b.(ClaimHistorian); return ok }},
+		{"ClaimLabels", func(b Backend) bool { _, ok := b.(ClaimLabelSyncer); return ok }},
+		{"BodyEdit", func(b Backend) bool { _, ok := b.(BodyEditor); return ok }},
+		{"SectionEdit", func(b Backend) bool { _, ok := b.(SectionEditor); return ok }},
 	}
 	for _, c := range []struct {
 		name string
@@ -201,8 +201,8 @@ type optionalOnlyIssues struct{ *Issues }
 func (*optionalOnlyIssues) Capabilities() Capabilities { return Capabilities{} }
 
 func TestOptional(t *testing.T) {
-	be := &optionalOnlyIssues{Issues: &Issues{}}
-	if _, ok := Optional[SharedClaimer](be); !ok {
+	var be Backend = &optionalOnlyIssues{Issues: &Issues{}}
+	if _, ok := be.(SharedClaimer); !ok {
 		t.Error("implemented interface did not resolve without a flag")
 	}
 	if _, ok := ItemTrackerFor(be); !ok {

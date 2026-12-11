@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -120,12 +121,7 @@ func (f *File) Ready(ref string) ([]string, error) {
 }
 
 func validCommentKind(kind string) bool {
-	for _, k := range CommentKinds {
-		if k == kind {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(CommentKinds, kind)
 }
 
 func commentKindErr() error {

@@ -10,6 +10,7 @@ import (
 	"github.com/l4ci/rota/internal/design"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/jsonx"
+	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/plan"
 	"github.com/l4ci/rota/internal/pystr"
 )
@@ -308,14 +309,14 @@ func planList(fs *flag.FlagSet) RunFunc {
 		if err := noArgs(args); err != nil {
 			return Result{}, err
 		}
-		if *milestone != "" && !plan.ValidMilestone(*milestone) {
+		if *milestone != "" && !ms.ValidID(*milestone) {
 			return Result{}, Usage("--milestone must look like M01, got %q", *milestone)
 		}
 		_, st, err := openPlans(c)
 		if err != nil {
 			return Result{}, err
 		}
-		list, err := plan.List(st, *milestone)
+		list, err := st.List(*milestone)
 		if err != nil {
 			return failAny(err)
 		}

@@ -2,7 +2,6 @@ package backlog
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/itemid"
 	ms "github.com/l4ci/rota/internal/milestone"
@@ -102,7 +101,7 @@ func (b *Issues) Name() string { return "issues" }
 
 // Capabilities: tracker issues.
 func (b *Issues) Capabilities() Capabilities {
-	return capabilitiesFor(kindIssues)
+	return issuesCapabilities
 }
 
 // Rows lists the open issues.
@@ -330,13 +329,23 @@ func (b *Issues) items(state string) ([]Issue, error) {
 	if err != nil {
 		return nil, err
 	}
+	return b.itemsOf(issues), nil
+}
+
+// itemsOf drops the milestone trackers from issues.
+func (b *Issues) itemsOf(issues []Issue) []Issue {
 	var items []Issue
 	for _, is := range issues {
 		if !b.IsMilestoneTracker(is) {
 			items = append(items, is)
 		}
 	}
-	return items, nil
+	return items
+}
+
+// sortByKey orders issues by issue number.
+func sortByKey(issues []Issue) {
+	sort.SliceStable(issues, func(i, j int) bool { return tracker.CompareKeys(issues[i].Key, issues[j].Key) < 0 })
 }
 
 // openIssues is the open items sorted by issue number.
@@ -345,7 +354,7 @@ func (b *Issues) openIssues() ([]Issue, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(items, func(i, j int) bool { return tracker.CompareKeys(items[i].Key, items[j].Key) < 0 })
+	sortByKey(items)
 	return items, nil
 }
 
@@ -388,8 +397,8 @@ func (b *Issues) closedLines() ([]string, error) {
 // type, then the newest closedLimit closed ones as Done lines (all when
 // closedLimit is negative, none when 0). The usual caller passes 20.
 func (b *Issues) Markdown(closedLimit int) (string, error) {
-	if b.Tracker == nil {
-		return "", errors.New("issues backend has no tracker")
+	if _, err := b.tracker(); err != nil {
+		return "", err
 	}
 	sections, err := b.openByLetter()
 	if err != nil {
@@ -428,14 +437,15 @@ func renderBacklog(sections map[string][]string, done []string) string {
 // reference, an absent issue, a milestone tracking issue or a type-letter
 // mismatch (_lookup). Other tracker failures are returned as they are.
 func (b *Issues) lookup(ref string) (Issue, bool, error) {
-	if b.Tracker == nil {
-		return Issue{}, false, errors.New("issues backend has no tracker")
+	tr, err := b.tracker()
+	if err != nil {
+		return Issue{}, false, err
 	}
 	n, letter, err := itemid.ResolveKey(ref)
 	if err != nil {
 		return Issue{}, false, nil
 	}
-	is, err := b.Tracker.Get(b.ctx(), n, false)
+	is, err := tr.Get(b.ctx(), n, false)
 	if tracker.IsKind(err, tracker.KindNotFound) {
 		return Issue{}, false, nil
 	}
@@ -466,8 +476,8 @@ func (b *Issues) Get(ref string) (*Item, error) {
 // order Markdown renders. Milestone tracking issues are not items. One tracker
 // call per state.
 func (b *Issues) List(includeClosed bool) ([]Item, error) {
-	if b.Tracker == nil {
-		return nil, errors.New("issues backend has no tracker")
+	if _, err := b.tracker(); err != nil {
+		return nil, err
 	}
 	open, err := b.openIssues()
 	if err != nil {

@@ -127,7 +127,7 @@ func planPass(fs *flag.FlagSet) RunFunc {
 
 		changed := false
 		if renumbered {
-			ed, can := backlog.Optional[backlog.BodyEditor](be)
+			ed, can := be.(backlog.BodyEditor)
 			if !can {
 				return Result{}, Failed("this backend cannot write acceptance ids into the body")
 			}

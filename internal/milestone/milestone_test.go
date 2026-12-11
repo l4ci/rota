@@ -130,7 +130,7 @@ func TestMatchesOldHelpers(t *testing.T) {
 	if !reflect.DeepEqual(list, want) {
 		t.Errorf("list = %+v", list)
 	}
-	if ids, _ := Active(root); !reflect.DeepEqual(ids, strings.Fields(golden.Read(t, "active.txt"))) {
+	if ids := ActiveIDs(list); !reflect.DeepEqual(ids, strings.Fields(golden.Read(t, "active.txt"))) {
 		t.Errorf("active = %v", ids)
 	}
 	setStat(root, "M02", "shipped")

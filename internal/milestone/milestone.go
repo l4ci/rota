@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,12 +20,13 @@ import (
 	"github.com/l4ci/rota/internal/counter"
 	"github.com/l4ci/rota/internal/frontmatter"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/stamp"
 )
 
 // Statuses are the legal milestone states, in ROTA_MILESTONE_STATUSES order.
-var Statuses = []string{"planned", "active", "shipped", "archived"}
+var Statuses = labels.MilestoneStatuses()
 
 // fmID is private on purpose: TextID is its one reader, for the file and the
 // issue store. It mirrors the retired Python
@@ -95,12 +97,7 @@ func CheckID(id string) error {
 
 // ValidStatus reports whether s is one of the four statuses.
 func ValidStatus(s string) bool {
-	for _, v := range Statuses {
-		if v == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(Statuses, s)
 }
 
 func detailPath(root, id string) string { return rotatree.Doc(root, rotatree.MilestonesDir, id) }
@@ -214,15 +211,6 @@ func List(root string) ([]Entry, error) {
 	}
 	MarkReady(out)
 	return out, nil
-}
-
-// Active lists the IDs of active milestones in List order.
-func Active(root string) ([]string, error) {
-	list, err := List(root)
-	if err != nil {
-		return nil, err
-	}
-	return ActiveIDs(list), nil
 }
 
 // Show is the stored milestone text with normalised newlines.
