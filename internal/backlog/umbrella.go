@@ -367,7 +367,7 @@ func (u *Umbrella) createTarget(in CreateInput) (name string, rest []Field, err 
 		}
 	}
 	if len(names) > 1 {
-		return "", nil, errf(ErrNotFound, "an item lives in exactly one sub-repo in issue mode — capture one item "+
+		return "", nil, errf(ErrInvalid, "an item lives in exactly one sub-repo in issue mode — capture one item "+
 			"per repo and link them with Related:")
 	}
 	switch {
@@ -404,6 +404,10 @@ func (u *Umbrella) CreateTarget(in CreateInput) string {
 // Create captures one item in one sub-repo: the Repos field, else Scope, else
 // the sub-repo the caller works in. The ID is "<repo>:<number>".
 func (u *Umbrella) Create(in CreateInput) (CreateResult, error) {
+	// Input rules first: bad input is ErrInvalid whatever the target.
+	if _, _, err := checkCreate(in); err != nil {
+		return CreateResult{}, err
+	}
 	name, rest, err := u.createTarget(in)
 	if err != nil {
 		return CreateResult{}, err
