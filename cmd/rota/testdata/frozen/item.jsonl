@@ -29,7 +29,7 @@
 {"name":"complete/already-completed","steps":[{"exit":0,"env":{"data":{"changed":false,"commit":"1893ad2","id":"B08","reason":"done","type":"B"},"ok":true}}]}
 {"name":"complete/archived-id-noop","steps":[{"exit":0,"env":{"data":{"changed":false,"commit":"1893ad2","id":"B05","reason":"done","type":"B"},"ok":true}}]}
 {"name":"complete/bad-reason","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"--reason must be done|handed-off|blocked|dropped"},"ok":false}}]}
-{"name":"complete/blocked-note","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"1893ad2","id":"B03","reason":"blocked","type":"B"},"ok":true},"tree":{".rota/BACKLOG.md":"fa03a9d90070c7d2",".rota/counters.json":"aab9151adc86dac3"}}]}
+{"name":"complete/blocked-note","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"the file backend never closes an item as blocked; leave it open or use dropped|handed-off"},"ok":false}}]}
 {"name":"complete/default-commit","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"a14968b","id":"B01","reason":"done","type":"B"},"ok":true},"tree":{".rota/BACKLOG.md":"18708da6045a8b4c",".rota/counters.json":"aab9151adc86dac3"}}]}
 {"name":"complete/done-ignores-note","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"1893ad2","id":"B01","reason":"done","type":"B"},"ok":true},"tree":{".rota/BACKLOG.md":"1bf9f23707aa7317",".rota/counters.json":"aab9151adc86dac3"}}]}
 {"name":"complete/done-with-proof/archive-plain","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"1893ad2","id":"B01","reason":"done","type":"B"},"ok":true},"tree":{".rota/BACKLOG.md":"1bf9f23707aa7317",".rota/counters.json":"aab9151adc86dac3"}}]}

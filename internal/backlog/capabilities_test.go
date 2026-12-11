@@ -4,7 +4,6 @@ import (
 	"errors"
 	"github.com/l4ci/rota/internal/tracker"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -84,26 +83,24 @@ func TestBackendBehavior(t *testing.T) {
 // TestBlockedCompletion pins what Complete(reason=blocked) does on each
 // backend, through the Backend interface alone. The two differ on purpose and
 // the contract (docs/contributing/contract/backlog.md, item complete) says so:
-// the file backend closes the bullet into ## Completed with a (blocked: note)
-// mark; the issues backend leaves the issue open, adds the blocked label and a
-// blocked comment. Neither runs the proof gate; repeating it is a no-op.
+// the file backend refuses it (it never closes an item as blocked) and leaves
+// the bullet open; the issues backend leaves the issue open, adds the blocked
+// label and a blocked comment. Neither runs the proof gate; repeating it on
+// issues is a no-op.
 func TestBlockedCompletion(t *testing.T) {
 	in := CompleteInput{Commit: "abc", Date: "2026-10-06", Reason: "blocked", Note: "waiting"}
-	t.Run("file closes the bullet", func(t *testing.T) {
+	t.Run("file refuses", func(t *testing.T) {
 		f, _ := proj(t, rotaFiles(nil))
 		var be Backend = f
-		if changed, err := be.Complete("B01", in); err != nil || !changed {
-			t.Fatalf("Complete = %v, %v", changed, err)
+		before := read(t, f, ".rota/BACKLOG.md")
+		if changed, err := be.Complete("B01", in); !errors.Is(err, ErrInvalid) || changed {
+			t.Fatalf("Complete = %v, %v; want ErrInvalid", changed, err)
 		}
-		it, err := be.Get("B01")
-		if err != nil || !it.Closed || it.Reason != "blocked" || it.Note != "waiting" {
-			t.Errorf("Get = %+v, %v; want closed, reason blocked, note waiting", it, err)
+		if it, err := be.Get("B01"); err != nil || it.Closed {
+			t.Errorf("Get = %+v, %v; want still open", it, err)
 		}
-		if again, err := be.Complete("B01", in); err != nil || again {
-			t.Errorf("Complete twice = %v, %v; want a no-op", again, err)
-		}
-		if !strings.Contains(read(t, f, ".rota/BACKLOG.md"), "Done 2026-10-06 [`abc`] (blocked: waiting)\n") {
-			t.Error(read(t, f, ".rota/BACKLOG.md"))
+		if read(t, f, ".rota/BACKLOG.md") != before {
+			t.Error("BACKLOG.md changed on a refused blocked completion")
 		}
 	})
 	t.Run("issues keeps the issue open", func(t *testing.T) {
@@ -215,5 +212,65 @@ func TestCapabilitiesForSource(t *testing.T) {
 		if got := CapabilitiesForSource(src).IssueIDs; got != issue {
 			t.Errorf("CapabilitiesForSource(%q).IssueIDs = %v, want %v", src, got, issue)
 		}
+	}
+}
+
+// TestCompleteReasonMatrix runs every closure reason through both backends via
+// the Backend interface: an unknown or empty reason is refused with ErrInvalid
+// before anything is written, and Get returns the reason and note a closed
+// item was completed with where the backend stores them.
+func TestCompleteReasonMatrix(t *testing.T) {
+	file := func(t *testing.T) (Backend, string) {
+		f, _ := proj(t, rotaFiles(nil))
+		return f, "B01"
+	}
+	issues := func(t *testing.T) (Backend, string) {
+		b, _ := newIssues(t, `{}`, open(6))
+		return b, "6"
+	}
+	for _, c := range []struct {
+		name string
+		open func(*testing.T) (Backend, string)
+	}{{"file", file}, {"issues", issues}} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, bad := range []string{"bogus", "", "Done"} {
+				be, id := c.open(t)
+				changed, err := be.Complete(id, CompleteInput{Commit: "abc", Date: "2026-10-06", Reason: bad, NoProof: true})
+				if !errors.Is(err, ErrInvalid) || changed {
+					t.Errorf("Complete(%q) = %v, %v; want ErrInvalid", bad, changed, err)
+				}
+				if it, err := be.Get(id); err != nil || it.Closed {
+					t.Errorf("Complete(%q) left Get = %+v, %v; want open", bad, it, err)
+				}
+			}
+			for _, reason := range []string{"handed-off", "dropped"} {
+				be, id := c.open(t)
+				if changed, err := be.Complete(id, CompleteInput{Commit: "abc", Date: "2026-10-06", Reason: reason, Note: "why not"}); err != nil || !changed {
+					t.Fatalf("Complete(%s) = %v, %v", reason, changed, err)
+				}
+				it, err := be.Get(id)
+				if err != nil || !it.Closed || it.Reason != reason || it.Note != "why not" {
+					t.Errorf("Get after %s = %+v, %v; want closed, reason %s, note %q", reason, it, err, reason, "why not")
+				}
+			}
+			be, id := c.open(t)
+			if changed, err := be.Complete(id, CompleteInput{Commit: "abc", Date: "2026-10-06", Reason: "done", NoProof: true, UnmetReason: "test"}); err != nil || !changed {
+				t.Fatalf("Complete(done) = %v, %v", changed, err)
+			}
+			if it, err := be.Get(id); err != nil || !it.Closed || it.Reason != "done" {
+				t.Errorf("Get after done = %+v, %v", it, err)
+			}
+		})
+	}
+}
+
+// TestIssuesGetClosedCommentsError pins that a failed comments read on a
+// closed not-planned issue surfaces from Get instead of guessing a reason.
+func TestIssuesGetClosedCommentsError(t *testing.T) {
+	b, tr := newIssues(t, `{}`, Issue{Key: tracker.NumKey(3), State: "closed", StateReason: tracker.CloseNotPlanned})
+	boom := &tracker.Error{Kind: tracker.KindRateLimited, Code: 4, Message: "secondary rate limit"}
+	tr.Fail = map[string]error{"comments": boom}
+	if it, err := b.Get("3"); !tracker.IsKind(err, tracker.KindRateLimited) || it != nil {
+		t.Errorf("Get = %+v, %v; want the comments error", it, err)
 	}
 }

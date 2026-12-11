@@ -300,6 +300,9 @@ func (b *Issues) SetField(ref, field, value string) (bool, error) {
 // already blocked) issue. A `done` close without a proof row is a RefusedError
 // wrapping ErrProofMissing.
 func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
+	if err := validateReason(in.Reason); err != nil {
+		return false, err
+	}
 	tr, err := b.tracker()
 	if err != nil {
 		return false, err

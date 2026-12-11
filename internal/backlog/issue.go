@@ -6,6 +6,7 @@ import (
 	"github.com/l4ci/rota/internal/itemid"
 	ms "github.com/l4ci/rota/internal/milestone"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -466,7 +467,41 @@ func (b *Issues) Get(ref string) (*Item, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, ref)
 	}
-	return b.item(is), nil
+	it := b.item(is)
+	if it.Closed && is.StateReason == tracker.CloseNotPlanned {
+		if err := b.closeReason(is.Key, it); err != nil {
+			return nil, err
+		}
+	}
+	return it, nil
+}
+
+// closeReason fills Reason and Note of a not-planned item from the newest
+// "Closed: <reason>[ — <note>]" comment Complete posted, so handed-off does not
+// read back as dropped. An issue closed elsewhere has no such comment and
+// keeps the "dropped" default. List skips this: it costs a call per item.
+func (b *Issues) closeReason(key tracker.IssueKey, it *Item) error {
+	comments, err := b.Tracker.Comments(b.ctx(), key)
+	if err != nil {
+		return err
+	}
+	for i := len(comments) - 1; i >= 0; i-- {
+		body := comments[i].Body
+		if !strings.Contains(body, marker.Line("closed")) {
+			continue
+		}
+		first, _, _ := strings.Cut(body, "\n")
+		rest, ok := strings.CutPrefix(first, "Closed: ")
+		if !ok {
+			continue
+		}
+		reason, note, _ := strings.Cut(rest, " — ")
+		if slices.Contains(ClosureReasons, reason) && reason != "done" && reason != "blocked" {
+			it.Reason, it.Note = reason, note
+			return nil
+		}
+	}
+	return nil
 }
 
 // List returns the open items by type (Bugs, Features, Tasks), each sorted by
