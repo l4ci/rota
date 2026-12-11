@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -141,5 +142,42 @@ func TestLinearStateIsVersioned(t *testing.T) {
 	md, _ := input(shape(t, s, "AttachmentCreate"))["metadata"].(map[string]any)
 	if md["v"] != float64(1) {
 		t.Fatalf("metadata = %v, want v 1", md)
+	}
+}
+
+// An oversized fields block on Edit fails before the first mutation: no issue
+// update, no label created, the old text and attachment stay.
+func TestLinearEditChecksFieldsCapBeforeAnyMutation(t *testing.T) {
+	ctx := context.Background()
+	l, s := fakeLinear(t, lineartest.Options{})
+	oldBody := "old text\n\n" + marker.FieldsBlock([]string{"Priority: P1"})
+	k := linearCreate(t, l, "t", oldBody)
+	before := s.Attachments(string(k))
+	n := len(s.Requests())
+	body := "new text\n\n" + marker.FieldsBlock([]string{"Related: " + strings.Repeat("x", 64<<10)})
+	err := l.Edit(ctx, k, IssueEdit{Body: &body, AddLabels: []string{"brand-new"}})
+	if !IsKind(err, KindFailed) {
+		t.Fatalf("Edit with an oversized fields block = %v, want the validation refusal", err)
+	}
+	for _, op := range since(s, n) {
+		if strings.HasPrefix(op, "Issue") && op != "IssueID" || strings.HasPrefix(op, "Attachment") || strings.HasPrefix(op, "IssueLabel") {
+			t.Errorf("an oversized fields block still ran %s: %v", op, since(s, n))
+		}
+	}
+	if got := s.Description(string(k)); got != "old text" {
+		t.Errorf("description %q, want the old text unchanged", got)
+	}
+	if got := s.Attachments(string(k)); !maps.Equal(got, before) {
+		t.Errorf("attachments %v, want %v unchanged", got, before)
+	}
+	if got := s.Labels(string(k)); slices.Contains(got, "brand-new") {
+		t.Errorf("labels %v: a label was made before validation", got)
+	}
+	ok := "new text\n\n" + marker.FieldsBlock([]string{"Priority: P2"})
+	if err := l.Edit(ctx, k, IssueEdit{Body: &ok}); err != nil {
+		t.Fatalf("valid Edit = %v", err)
+	}
+	if got := s.Description(string(k)); got != "new text" {
+		t.Errorf("description %q after a valid edit, want new text", got)
 	}
 }

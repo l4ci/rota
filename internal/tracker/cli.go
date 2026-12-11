@@ -344,9 +344,7 @@ func (c *CLI) run(ctx context.Context, args []string, stdin io.Reader, retryRead
 		case err == nil:
 			return Result{Stdout: []byte(res.Stdout), Stderr: []byte(res.Stderr), ExitCode: res.ExitCode}, nil
 		case ctx.Err() != nil:
-			e := internal("%s: %v", cli, ctx.Err())
-			e.Cause = ctx.Err() // a signal: the dispatcher answers 130, not 70
-			return Result{}, e
+			return Result{}, interrupted(ctx.Err(), "%s: %v", cli, ctx.Err())
 		case actx.Err() != nil:
 			e := Unavailable("%s timed out after %s", cli, c.timeout())
 			e.timedOut = true
@@ -426,7 +424,7 @@ func (c *CLI) sleep(ctx context.Context, d time.Duration) error {
 	case <-t.C:
 		return nil
 	case <-ctx.Done():
-		return internal("rate-limit wait cancelled: %v", ctx.Err())
+		return interrupted(ctx.Err(), "rate-limit wait cancelled: %v", ctx.Err())
 	}
 }
 
