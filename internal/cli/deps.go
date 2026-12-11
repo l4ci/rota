@@ -164,7 +164,7 @@ type Deps struct {
 
 	UpdateEnv        func() update.Env
 	InstalledVersion func() string
-	SeedBase         func(root string) error
+	SeedBase         func(root string) (bool, error)
 	IsTerminal       func(f any) bool
 	// Keychain is the OS keychain `rota connect` stores secrets in; nil means
 	// none on this machine. ConnTesters make the authenticated read of a

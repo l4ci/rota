@@ -77,11 +77,12 @@ type UmbrellaResult struct {
 }
 
 // Umbrella is hv-bootstrap followed by hv-umbrella-init. seed runs the base
-// seeding (what plain `rota init` does); it is called after the candidate check,
+// seeding (what plain `rota init` does) and reports whether it changed anything,
+// migrations of existing files included; it is called after the candidate check,
 // so ErrNoCandidates leaves nothing behind. Re-running never overwrites: the
 // registry is rebuilt from the selection plus prior registrations still on
 // disk, and the .gitignore block only appends missing lines.
-func Umbrella(root string, opts UmbrellaOptions, seed func() error) (UmbrellaResult, error) {
+func Umbrella(root string, opts UmbrellaOptions, seed func() (bool, error)) (UmbrellaResult, error) {
 	found, err := candidates(root)
 	if err != nil {
 		return UmbrellaResult{}, err
@@ -93,8 +94,10 @@ func Umbrella(root string, opts UmbrellaOptions, seed func() error) (UmbrellaRes
 	reposPath := rotatree.Repos(root)
 	oldRegistry, _ := os.ReadFile(reposPath)
 
+	seeded := false
 	if seed != nil {
-		if err := seed(); err != nil {
+		var err error
+		if seeded, err = seed(); err != nil {
 			return UmbrellaResult{}, err
 		}
 	}
@@ -173,7 +176,7 @@ func Umbrella(root string, opts UmbrellaOptions, seed func() error) (UmbrellaRes
 		res.Created = []string{}
 	}
 	newRegistry, _ := os.ReadFile(reposPath)
-	res.Changed = len(res.Created) > 0 || !bytes.Equal(oldRegistry, newRegistry) || ignored
+	res.Changed = seeded || len(res.Created) > 0 || !bytes.Equal(oldRegistry, newRegistry) || ignored
 	return res, nil
 }
 
