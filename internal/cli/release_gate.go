@@ -88,7 +88,7 @@ func releasePush(fs *flag.FlagSet) RunFunc {
 			},
 		}, release.PushRequest{Dir: dir, Tag: tag, Branch: *branchFlag, Mode: mode})
 		if err != nil {
-			return failData(err), err
+			return Result{}, err
 		}
 		if res, err := clearGate(c, gate.TagPush, tag, conf, nil, nil); err != nil {
 			return res, err
@@ -136,7 +136,7 @@ func releasePublish(fs *flag.FlagSet) RunFunc {
 		cfg := c.projectConfig(dir)
 		provider, err := actorForge(c, cfg, dir)
 		if err != nil {
-			return failData(err), err
+			return Result{}, err
 		}
 		host := release.Host(provider, url)
 		data := func(url string, changed bool) any {
