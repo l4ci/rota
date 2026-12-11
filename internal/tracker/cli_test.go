@@ -609,3 +609,20 @@ func TestRunKeepsCancelCause(t *testing.T) {
 		t.Fatalf("err=%v, want it to wrap context.Canceled", err)
 	}
 }
+
+// Cancelling during the rate-limit wait keeps the cause, so the dispatcher
+// answers 130 instead of 70.
+func TestRunRateLimitWaitKeepsCancelCause(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &fakeCLI{answer: func(int, []string) (string, string, int) {
+		cancel()
+		return "", "API rate limit exceeded", 1
+	}}
+	c := f.cli("github")
+	c.Sleep = nil
+	c.RetryWait = time.Hour
+	_, err := c.Run(ctx, []string{"issue", "view", "1"}, nil)
+	if !IsKind(err, KindInternal) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err=%v, want KindInternal wrapping context.Canceled", err)
+	}
+}
