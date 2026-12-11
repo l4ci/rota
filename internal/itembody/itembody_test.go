@@ -222,7 +222,7 @@ func TestSetSectionAcceptanceRoundTrip(t *testing.T) {
 	for _, c := range []struct{ name, text, want string }{
 		{"exact", "Intro\n\n## Acceptance\n\n- [ ] old\n\n## Pointers\n\n- p\n", "Intro\n\n## Acceptance\n\n- [ ] new\n\n## Pointers\n\n- p\n"},
 		{"criteria suffix", "Intro\n\n## Acceptance criteria\n\n- [ ] AC-1: a\n", "Intro\n\n## Acceptance\n\n- [ ] new\n"},
-		{"other level and case", "Intro\n\n### ACCEPTANCE criteria\n\n- [ ] old\n\n### Pointers\n\n- p\n", "Intro\n\n## Acceptance\n\n- [ ] new\n\n### Pointers\n\n- p\n"},
+		{"other level and case", "Intro\n\n### ACCEPTANCE criteria\n\n- [ ] old\n\n### Pointers\n\n- p\n", "Intro\n\n## Acceptance\n\n- [ ] new\n\n## Pointers\n\n- p\n"},
 		{"level one", "# Acceptance\n\n- [ ] old\n\n# Next\n", "## Acceptance\n\n- [ ] new\n\n# Next\n"},
 	} {
 		got := SetSection(c.text, "acceptance", "- [ ] new\n")
@@ -232,11 +232,33 @@ func TestSetSectionAcceptanceRoundTrip(t *testing.T) {
 		if n := len(AcceptanceHeadRe.FindAllString(got, -1)); n != 1 {
 			t.Errorf("%s: %d acceptance headings, want 1", c.name, n)
 		}
-		// A deeper heading is promoted to ##, so its former siblings become
-		// subsections; a second write is stable only for the other cases.
-		if again := SetSection(got, "acceptance", "- [ ] new\n"); again != got && c.name != "other level and case" {
+		// A deeper heading is promoted to ##, and its former siblings are
+		// promoted with it, so a second write changes nothing.
+		if again := SetSection(got, "acceptance", "- [ ] new\n"); again != got {
 			t.Errorf("%s: second write changed the body: %q", c.name, again)
 		}
+	}
+}
+
+// Canonicalizing a deeper Acceptance heading keeps its former siblings
+// siblings: repeated writes keep Pointers and Try it, Section reads only the
+// criteria, and nested subsections of a sibling keep their relative depth.
+func TestSetSectionAcceptancePreservesSiblings(t *testing.T) {
+	text := "Intro\n\n### Acceptance criteria\n\n- [ ] old\n\n#### Detail\n\nd\n\n### Pointers\n\n- keep/me.go\n\n#### Sub\n\ns\n\n### Try it\n\n```\nrun\n```\n\n## Top\n\nt\n"
+	got := SetSection(text, "acceptance", "- [ ] new")
+	for i := 0; i < 3; i++ {
+		got = SetSection(got, "acceptance", "- [ ] new")
+	}
+	acc, _ := Section(got, AcceptanceHeadRe)
+	if strings.Contains(acc, "keep/me.go") || strings.Contains(acc, "run") || strings.Contains(acc, "Pointers") {
+		t.Errorf("acceptance absorbed former siblings: %q", acc)
+	}
+	ptr, ok := Section(got, PointersHeadRe)
+	if !ok || !strings.Contains(ptr, "keep/me.go") || !strings.Contains(ptr, "### Sub") {
+		t.Errorf("Pointers lost or flattened: %q", ptr)
+	}
+	if !strings.Contains(got, "## Try it\n\n```\nrun\n```") || !strings.Contains(got, "## Top\n\nt\n") {
+		t.Errorf("Try it or following section damaged: %q", got)
 	}
 }
 

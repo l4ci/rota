@@ -569,7 +569,7 @@ func TestIssuesSetSection(t *testing.T) {
 		{"lowercase heading normalised", "5", "acceptance", "- [ ] new", true, nil,
 			`get[5] edit[5,{"body":"## Acceptance\n\n- [ ] AC-1: new\n\n## Pointers\n\n- p"}]`},
 		{"deeper heading normalised", "6", "acceptance", "- [ ] new", true, nil,
-			`get[6] edit[6,{"body":"## Acceptance\n\n- [ ] AC-1: new\n\n### Pointers\n\n- p"}]`},
+			`get[6] edit[6,{"body":"## Acceptance\n\n- [ ] AC-1: new\n\n## Pointers\n\n- p"}]`},
 		{"empty body", "2", "acceptance", " \n", false, ErrInvalid, ``},
 		{"bad name", "2", "a\nb", "x", false, ErrInvalid, ``},
 		{"unknown", "99", "acceptance", "x", false, ErrNotFound, `get[99]`},
