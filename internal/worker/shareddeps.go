@@ -58,6 +58,7 @@ func safeRel(dir string) (string, bool) {
 // It is all or nothing: when any directory cannot be shared (a lockfile differs
 // from main's, the directory is missing in main, the slot holds a real one),
 // none is, and every link rota made is removed so the slot installs its own.
+// A link that fails part way also removes the links made earlier in the call.
 // shareAll reports that every directory is shared (linked or kept).
 func (e Env) shareDeps(root, slot, wt string, dirs []string) (rows []SharedDir, shareAll bool) {
 	type item struct{ rel, src, dst, reason string }
@@ -113,6 +114,14 @@ func (e Env) shareDeps(root, slot, wt string, dirs []string) (rows []SharedDir, 
 			if err != nil {
 				row.Action, row.Reason = "skipped", err.Error()
 				shareAll = false
+				// Undo the links this call made or kept before the failure, so
+				// envSetup cannot write through them into main's directories.
+				for i := range rows {
+					if rows[i].Action == "linked" || rows[i].Action == "kept" {
+						os.Remove(filepath.Join(wt, rows[i].Dir))
+						rows[i].Action = "unlinked"
+					}
+				}
 				break
 			}
 			row.Action = "linked"
