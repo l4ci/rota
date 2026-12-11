@@ -2,6 +2,7 @@
 package followup
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"regexp"
@@ -94,16 +95,44 @@ func newFollowUp(f verdict.Finding, pr, kind, v string) followUp {
 	if fix := strings.TrimSpace(f.Fix); fix != "" {
 		ac = fix
 	}
-	return followUp{key: findingKey(title, f.File), block: b.String(), ac: ac}
+	key := findingKey(title, f.File)
+	// Frame the raw Markdown by byte length: headings, Where lines and even
+	// marker-looking prose inside it cannot become independent identities.
+	block := fmt.Sprintf("<!-- rota:followup %s %d -->\n%s", base64.RawURLEncoding.EncodeToString([]byte(key)), b.Len(), b.String())
+	return followUp{key: key, block: block, ac: ac}
 }
 
 var (
-	whereRe = regexp.MustCompile("(?m)^Where: `([^`]+)`$")
+	findingFrameRe = regexp.MustCompile(`(?m)^<!-- rota:followup ([A-Za-z0-9_-]+) ([0-9]+) -->\n`)
+	whereRe        = regexp.MustCompile("(?m)^Where: `([^`]+)`$")
 )
 
 // presentFindings is the findings (title and file) an item body already holds.
 func presentFindings(body string) map[string]bool {
 	have := map[string]bool{}
+	for {
+		m := findingFrameRe.FindStringSubmatchIndex(body)
+		if m == nil {
+			break
+		}
+		key, err := base64.RawURLEncoding.DecodeString(body[m[2]:m[3]])
+		n, sizeErr := strconv.Atoi(body[m[4]:m[5]])
+		if err != nil || sizeErr != nil || n > len(body)-m[1] || !strings.ContainsRune(string(key), '\x00') {
+			// An edited or malformed frame still gets the legacy best effort.
+			legacyFindings(body[:m[1]], have)
+			body = body[m[1]:]
+			continue
+		}
+		legacyFindings(body[:m[0]], have)
+		have[string(key)] = true
+		body = body[m[1]+n:]
+	}
+	legacyFindings(body, have)
+	return have
+}
+
+// legacyFindings retains identities from bodies written before framing.
+func legacyFindings(body string, have map[string]bool) {
 	for _, blk := range strings.Split("\n"+body, "\n### ")[1:] {
 		title, rest, _ := strings.Cut(blk, "\n")
 		if i := strings.Index(rest, "\n## "); i >= 0 {
@@ -120,7 +149,6 @@ func presentFindings(body string) map[string]bool {
 		}
 		have[findingKey(title, file)] = true
 	}
-	return have
 }
 
 const acceptanceHead = "\n## Acceptance\n"
