@@ -98,9 +98,14 @@ func configuredBase(d *Deps, dir string) string {
 	if err != nil {
 		return ""
 	}
-	v, _ := config.Lookup(d.Config(root), "git.baseBranch")
-	s, _ := v.(string)
-	return s
+	return baseBranchOf(d.Config(root))
+}
+
+// baseBranchOf is the one read of the git.baseBranch key from a config snapshot:
+// the value as set, "" when unset. Callers that hold a snapshot already (the
+// hooks) use it instead of reading the key again.
+func baseBranchOf(cfg any) string {
+	return config.StringIfSet(cfg, "git.baseBranch")
 }
 
 // noBaseMsg is the one "nothing resolved" message for every verb that needs a base.
