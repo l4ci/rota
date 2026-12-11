@@ -78,11 +78,6 @@ type Cmd struct {
 	// capturing output. Stdin, Combined and MaxOutput are ignored. Run does not
 	// wait out WaitDelay for pipes the child's descendants keep open.
 	Stdio *Stdio
-	// Detach starts the command and returns at once with a zero Result; the
-	// child is reaped in the background and its exit is not reported. Only a
-	// failure to start is an error. Timeout and ctx do not reach a detached
-	// child. Its stdio is the null device unless Stdio is set.
-	Detach bool
 	// Grace, when > 0, ends the command on cancel with SIGTERM and kills it
 	// only after Grace; the default is an immediate kill. With Group, the
 	// group kill wins: Grace then only sets how long the pipes are drained.
@@ -104,9 +99,6 @@ type Runner func(ctx context.Context, c Cmd) (Result, error)
 
 // Run is the production Runner.
 func Run(ctx context.Context, c Cmd) (Result, error) {
-	if c.Detach {
-		return detach(c)
-	}
 	ctx, cancel := withTimeout(ctx, c)
 	defer cancel()
 	cmd := newCmd(ctx, c)
@@ -185,19 +177,6 @@ func start(cmd *exec.Cmd, onStart func(p *os.Process)) error {
 	return nil
 }
 
-// detach starts c without ctx or a timeout and reaps it in the background.
-func detach(c Cmd) (Result, error) {
-	cmd := newCmd(nil, c)
-	if c.Stdio != nil {
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Stdio.In, c.Stdio.Out, c.Stdio.Err
-	}
-	if err := start(cmd, c.OnStart); err != nil {
-		return Result{}, err
-	}
-	go cmd.Wait()
-	return Result{}, nil
-}
-
 // capBuf is a buffer that keeps at most max bytes (no limit when max <= 0) and
 // swallows the rest, so the pipe behind it keeps draining.
 type capBuf struct {
@@ -220,15 +199,9 @@ func (b *capBuf) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// newCmd turns c into an *exec.Cmd: Dir, the environment and Group. A nil ctx
-// builds a plain exec.Command (detach, which ctx must not reach).
+// newCmd turns c into an *exec.Cmd: Dir, the environment and Group.
 func newCmd(ctx context.Context, c Cmd) *exec.Cmd {
-	var cmd *exec.Cmd
-	if ctx == nil {
-		cmd = exec.Command(c.Name, c.Args...)
-	} else {
-		cmd = exec.CommandContext(ctx, c.Name, c.Args...)
-	}
+	cmd := exec.CommandContext(ctx, c.Name, c.Args...)
 	cmd.Dir = c.Dir
 	if c.Environ != nil {
 		cmd.Env = c.Environ

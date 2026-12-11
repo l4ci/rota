@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/l4ci/rota/internal/cfgdir"
@@ -44,8 +43,7 @@ func Temporary(env cfgdir.Env, root string) bool {
 		if dir == "" {
 			continue
 		}
-		rel, err := filepath.Rel(repos.Realpath(dir), root)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if _, ok := fsio.RelUnderRoot(repos.Realpath(dir), root); ok {
 			return true
 		}
 	}

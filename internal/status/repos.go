@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
 )
@@ -30,8 +31,8 @@ func HasCode(dir string, registry []repos.Repo) bool {
 	real := repos.Realpath(dir)
 	sub := map[string]bool{}
 	for _, r := range registry {
-		rel, err := filepath.Rel(real, r.Path)
-		if err != nil || rel == "" || strings.HasPrefix(rel, "..") {
+		rel, ok := fsio.RelUnderRoot(real, r.Path)
+		if !ok {
 			continue
 		}
 		sub[strings.SplitN(rel, string(filepath.Separator), 2)[0]] = true

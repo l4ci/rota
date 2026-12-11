@@ -1198,3 +1198,42 @@ func TestApplyRefusesAHandBuiltNonOwnedBranch(t *testing.T) {
 		t.Errorf("apply = %+v, calls %v", out, g.calls)
 	}
 }
+
+func TestSkillCacheHeldNamesBothCauses(t *testing.T) {
+	cache := t.TempDir()
+	if err := os.Mkdir(filepath.Join(cache, "old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	in := input(repo(nil, nil), nil, nil, nil)
+	in.SkillCache, in.SkillCacheKeep, in.Lease = cache, "current", &fakeLease{st: roundlease.Live}
+	in.InstalledVersions = func(context.Context) ([]string, error) { return nil, errors.New("boom") }
+	found := find(t, in, KindSkillCache)
+	if len(found.Candidates) != 1 {
+		t.Fatalf("candidates = %v", ids(found.Candidates))
+	}
+	held := found.Candidates[0].Held
+	for _, want := range []string{"cannot tell which trees installed rota binaries use", "round lease may still reference"} {
+		if !strings.Contains(held, want) {
+			t.Errorf("Held %q lacks %q", held, want)
+		}
+	}
+}
+
+func TestApplyReadsInstalledVersionsOncePerApply(t *testing.T) {
+	cache := t.TempDir()
+	for _, n := range []string{"a", "b", "c"} {
+		if err := os.Mkdir(filepath.Join(cache, n), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := 0
+	in := input(repo(nil, nil), nil, nil, nil)
+	in.SkillCache, in.SkillCacheKeep = cache, "current"
+	in.InstalledVersions = func(context.Context) ([]string, error) { reads++; return []string{"other"}, nil }
+	found := find(t, in, KindSkillCache)
+	reads = 0
+	got := Apply(bg, in, found.Candidates)
+	if len(got.Reaped) != 3 || reads != 1 {
+		t.Errorf("reaped %d, reads %d; want 3 trees on one read: %+v", len(got.Reaped), reads, got)
+	}
+}

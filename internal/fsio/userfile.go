@@ -65,9 +65,9 @@ func checkProjectFile(root, path string) (target, via string, err error) {
 	if target, via, err = resolveOrRefuse(path); err != nil {
 		return "", "", err
 	}
-	rel, err := filepath.Rel(realRoot, target)
+	rel, ok := RelUnderRoot(realRoot, target)
 	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
-	if err != nil || !filepath.IsLocal(rel) || strings.EqualFold(first, ".git") {
+	if !ok || strings.EqualFold(first, ".git") {
 		return "", "", refuseLink(path, target, via, "outside the project; rota writes a project file only inside the project")
 	}
 	return target, via, nil

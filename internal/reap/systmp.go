@@ -85,7 +85,8 @@ func findSysTmp(_ context.Context, s *state) ([]Candidate, error) {
 		return nil, nil
 	}
 	sort.Slice(ents, func(i, j int) bool { return ents[i].name < ents[j].name })
-	uses, usesErr := s.findUses()
+	r := s.sharedUses() // one read shared by every finder of a Find: without /proc it is a whole lsof run
+	uses, usesErr := r.uses, r.err
 	var out []Candidate
 	for _, e := range ents {
 		out = append(out, Candidate{ID: KindSysTmp + ":" + e.name, Kind: KindSysTmp, Name: e.name, Path: e.path, Size: e.size,

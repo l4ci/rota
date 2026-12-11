@@ -30,7 +30,7 @@ func TestNewCmdEnvAndGroupRules(t *testing.T) {
 			func(env []string) bool { return env != nil && len(env) == 0 }, false},
 		{"Group sets Setpgid", Cmd{Group: true}, context.Background(),
 			func(env []string) bool { return env == nil }, true},
-		{"nil ctx (detach) still honours Dir, env and Group", Cmd{Dir: os.TempDir(), Environ: []string{"A=1"}, Group: true}, nil,
+		{"Dir, Environ and Group together", Cmd{Dir: os.TempDir(), Environ: []string{"A=1"}, Group: true}, context.Background(),
 			func(env []string) bool { return slices.Equal(env, []string{"A=1"}) }, true},
 	}
 	for _, tc := range tests {
@@ -50,7 +50,7 @@ func TestNewCmdEnvAndGroupRules(t *testing.T) {
 	}
 }
 
-func TestDetachBuildsThroughNewCmd(t *testing.T) {
+func TestRunBuildsThroughNewCmd(t *testing.T) {
 	dir := t.TempDir()
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -60,7 +60,7 @@ func TestDetachBuildsThroughNewCmd(t *testing.T) {
 	var pid, pgid int
 	_, err = Run(context.Background(), Cmd{
 		Name: "sh", Args: []string{"-c", "pwd; echo $PROC_D"},
-		Dir: dir, Env: []string{"PROC_D=detached"}, Group: true, Detach: true,
+		Dir: dir, Env: []string{"PROC_D=built"}, Group: true,
 		Stdio: &Stdio{Out: w},
 		OnStart: func(p *os.Process) {
 			pid = p.Pid
@@ -72,10 +72,10 @@ func TestDetachBuildsThroughNewCmd(t *testing.T) {
 		t.Fatal(err)
 	}
 	if pgid != pid {
-		t.Errorf("detached Group command: pgid = %d, want its own group %d", pgid, pid)
+		t.Errorf("Group command: pgid = %d, want its own group %d", pgid, pid)
 	}
 	out, _ := io.ReadAll(r)
-	if want := dir + "\ndetached\n"; string(out) != want {
+	if want := dir + "\nbuilt\n"; string(out) != want {
 		t.Errorf("Dir/Env not applied: output %q, want %q", out, want)
 	}
 }

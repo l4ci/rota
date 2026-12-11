@@ -256,7 +256,7 @@ func TestDoctorDiskUsesInjectedDirectories(t *testing.T) {
 			})
 			diskWarn, cacheWarn := false, false
 			for _, c := range rep.Checks {
-				if c.Name == "disk" && c.Status == doctor.Warn && strings.Contains(c.Detail, "1%") && strings.Contains(c.Hint, temp) {
+				if c.Name == "disk" && c.Status == doctor.Warn && strings.Contains(c.Detail, "1.0%") && strings.Contains(c.Hint, temp) {
 					diskWarn = true
 				}
 				if c.Name == "go-cache-disk" && c.Status == doctor.Warn && strings.Contains(c.Hint, "go clean -cache") {
