@@ -380,7 +380,7 @@ func TestUmbrellaCreateRouting(t *testing.T) {
 		msg    string
 	}{
 		"none":        {nil, "", ErrNotFound, "needs a target sub-repo"},
-		"several":     {[]Field{{"Repos", "web,api"}}, "", ErrNotFound, "exactly one sub-repo"},
+		"several":     {[]Field{{"Repos", "web,api"}}, "", ErrInvalid, "exactly one sub-repo"},
 		"unknown":     {[]Field{{"Repos", "nope"}}, "", ErrNotFound, "unknown sub-repo 'nope'"},
 		"conflict":    {[]Field{{"Repos", "web"}}, "api", ErrInvalid, "different sub-repos"},
 		"blank names": {[]Field{{"Repos", " , "}}, "", ErrNotFound, "needs a target sub-repo"},
@@ -399,7 +399,7 @@ func TestUmbrellaCreateRouting(t *testing.T) {
 	}
 	t.Run("validation after routing", func(t *testing.T) {
 		u, _, _ := twoRepos(t)
-		_, err := u.Create(CreateInput{Kind: "tasks", Title: "x", Tag: "P1", Fields: []Field{{"Repos", "web"}}})
+		_, err := u.Create(CreateInput{Kind: "tasks", Title: "Fix the thing", Tag: "P1", Fields: []Field{{"Repos", "web"}}})
 		if !errors.Is(err, ErrInvalid) {
 			t.Errorf("bad tag: %v", err)
 		}

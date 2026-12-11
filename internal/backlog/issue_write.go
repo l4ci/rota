@@ -196,11 +196,9 @@ func (b *Issues) Create(in CreateInput) (CreateResult, error) {
 	if d := pystr.Strip(in.Desc); d != "" {
 		parts = append(parts, d)
 	}
-	if in.HasBody {
-		if body := strings.Trim(string([]rune(string(in.Body))), "\n"); body != "" {
-			body, _ = acceptance.Number(body)
-			parts = append(parts, body)
-		}
+	if in.hasBody() {
+		body, _ := acceptance.Number(strings.Trim(string(in.Body), "\n"))
+		parts = append(parts, body)
 	}
 	full := RenderFieldsBlock(strings.Join(parts, "\n\n"), names, values)
 	if err := tr.EnsureLabels(b.ctx(), labels, b.AutoCreate()); err != nil {

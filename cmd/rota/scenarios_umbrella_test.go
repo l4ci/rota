@@ -450,7 +450,7 @@ func suiteUmbrella(t *testing.T) {
 		cr("repos-milestone-created", 0, "--kind", "tasks", "--title", "With ms", "--repos", "api", "--milestone", "M07"),
 		cr("milestone-missing", 3, "--kind", "tasks", "--title", "Frozen item", "--repos", "api", "--milestone", "M99"),
 		cr("no-target", 3, "--kind", "tasks", "--title", "Nowhere"),
-		cr("several-repos", 3, "--kind", "tasks", "--title", "Both", "--repos", "web,api"),
+		cr("several-repos", 2, "--kind", "tasks", "--title", "Both", "--repos", "web,api"),
 		cr("unknown-repo", 3, "--kind", "tasks", "--title", "Bad", "--repos", "nope"),
 		cr("bad-tag", 2, "--kind", "bugs", "--title", "Frozen item", "--tag", "Major", "--repos", "web"),
 		cr("no-title", 2, "--kind", "tasks", "--repos", "web"),

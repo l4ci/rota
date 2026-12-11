@@ -39,7 +39,8 @@ done
   RC hvj item create --kind tasks --title "Nowhere"
   eq "create missing repo exit" "3" "$RCV"
   RC hvj item create --kind tasks --title "Both" --repos ghrepo,glrepo
-  eq "create multi-repo exit" "3" "$RCV"
+  eq "create multi-repo exit" "2" "$RCV"
+  has "create multi-repo message" "exactly one sub-repo" "$ERR$OUT"
   RC hvj item create --kind tasks --title "Bad" --repos nope
   eq "create unknown repo exit" "3" "$RCV"
   # each item went to its own tracker

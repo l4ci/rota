@@ -202,10 +202,10 @@ func checkCreate(in CreateInput) (title string, fields []Field, err error) {
 	if !ok {
 		return "", nil, errf(ErrInvalid, "unknown kind '%s' (expected bugs|features|tasks)", in.Kind)
 	}
-	title = oneLine(in.Title)
-	if title == "" {
-		return "", nil, errf(ErrInvalid, "--title is required")
+	if err := CheckTitle(in.Title); err != nil {
+		return "", nil, err
 	}
+	title = oneLine(in.Title)
 	if err := CheckTag(in.Kind, in.Tag); err != nil {
 		return "", nil, err
 	}
@@ -230,6 +230,12 @@ func checkCreate(in CreateInput) (title string, fields []Field, err error) {
 		fields = append(fields, Field{fv.Name, v})
 	}
 	return title, fields, nil
+}
+
+// hasBody reports whether in carries a body worth writing: a blank body (only
+// whitespace) counts as none on every backend.
+func (in CreateInput) hasBody() bool {
+	return in.HasBody && pystr.Strip(string(in.Body)) != ""
 }
 
 // Create captures one item: it mints the ID, appends the bullet (Since
@@ -270,7 +276,7 @@ func (f *File) Create(in CreateInput) (CreateResult, error) {
 	res := CreateResult{ID: id, Type: typeLetter(in.Kind)}
 	path := DetailPath(f.Root, id)
 	rel := filepath.ToSlash(DetailPath("", id))
-	if in.HasBody {
+	if in.hasBody() {
 		parts = append(parts, "Detail: `"+rel+"`")
 	}
 	for _, fv := range fields {
@@ -279,7 +285,7 @@ func (f *File) Create(in CreateInput) (CreateResult, error) {
 	if err := f.Append(sectionForDir(in.Kind), strings.Join(parts, " ")); err != nil {
 		return CreateResult{}, err
 	}
-	if in.HasBody {
+	if in.hasBody() {
 		// The bullet exists from here on: a failure keeps the id so a retry adopts it.
 		if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 			return res, err

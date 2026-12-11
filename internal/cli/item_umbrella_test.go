@@ -122,7 +122,7 @@ func TestUmbrellaCreateTarget(t *testing.T) {
 		{"deep cwd", "api/src", nil, 0, "api:3"},
 		{"field wins over cwd", "web", []string{"--repos", "api"}, 0, "api:4"},
 		{"no target", "", nil, ExitResolution, ""},
-		{"several", "", []string{"--repos", "web,api"}, ExitResolution, ""},
+		{"several", "", []string{"--repos", "web,api"}, ExitUsage, ""},
 		{"unknown repo", "", []string{"--repos", "nope"}, ExitResolution, ""},
 		{"flag and field differ", "", []string{"--repo", "web", "--repos", "api"}, ExitUsage, ""},
 		{"unregistered flag", "", []string{"--repo", "nope"}, ExitResolution, ""},
