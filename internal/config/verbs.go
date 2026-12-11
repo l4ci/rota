@@ -123,6 +123,15 @@ func Show(env cfgdir.Env, root string, key string, one bool) ([]Entry, error) {
 	return nil, fmt.Errorf("%w %q", ErrUnknownKey, key)
 }
 
+// commandChild is the one-key display of a supported command child in a single
+// layer: that layer's value with source, or "" and "default" when it holds none.
+func commandChild(layer any, key, source string) []Entry {
+	if v, ok := walk(layer, key); ok {
+		return []Entry{{Key: key, Value: v, Source: source}}
+	}
+	return []Entry{{Key: key, Value: "", Source: "default"}}
+}
+
 // Default is the default of k as a fresh value, so callers cannot edit the table.
 func Default(k Key) any {
 	if list, isList := k.Default.([]any); isList {
@@ -235,7 +244,7 @@ func SetIn(root, key, raw string, layer Layer) (SetResult, error) {
 		return SetResult{}, err
 	}
 	return autonomySet(root, key, func() (SetResult, error) {
-		return setAt(layer.path(root), layer.notObject(), key, raw, updateLayer)
+		return setAt(layer.path(root), layer.notObject(), key, raw, fsio.UpdateJSONStrictBlank)
 	})
 }
 
@@ -273,15 +282,6 @@ func ReadLayer(path string) ([]byte, error) {
 		return []byte("{}"), nil
 	}
 	return raw, err
-}
-
-// updateLayer is fsio.UpdateJSONStrict for a project layer: a blank file
-// starts from def, as a missing one does.
-func updateLayer(path string, def any, mutate func(any) (any, error)) error {
-	if raw, err := ReadLayer(path); err == nil && string(raw) == "{}" {
-		return fsio.UpdateJSON(path, def, mutate)
-	}
-	return fsio.UpdateJSONStrict(path, def, mutate)
 }
 
 // CheckLayer is nil when the layer's file is missing or holds a JSON object,

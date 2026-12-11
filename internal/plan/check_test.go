@@ -101,6 +101,8 @@ func TestCheckSize(t *testing.T) {
 		{"files at the limit", task(1, "a, b, c, d, e"), lim, nil},
 		{"files check off", task(1, "a, b, c, d, e, f"), Limits{MaxTasks: 3}, nil},
 		{"nested files bullets count", "- **T1** — t\n  - Serves: AC-1\n  - Files:\n    - a\n    - b\n    - c\n  - Verify: x\n", Limits{MaxFilesPerTask: 2}, []string{"T1 names 3 files (plan.maxFilesPerTask is 2): consider splitting it"}},
+		{"star markers count files", "* **T1** — t\n  * Serves: AC-1\n  * Files: a, b, c, d, e, f, g\n  * Verify: x\n", lim, []string{"T1 names 7 files (plan.maxFilesPerTask is 5): consider splitting it"}},
+		{"star nested files bullets count", "* **T1** — t\n  * Files:\n    * a\n    * b\n    * c\n", Limits{MaxFilesPerTask: 2}, []string{"T1 names 3 files (plan.maxFilesPerTask is 2): consider splitting it"}},
 		{"placeholder files is none", "- **T1** — t\n  - Files: _(paths)_\n", Limits{MaxFilesPerTask: 1}, nil},
 		{"one warning per wide task", task(1, "a, b, c") + task(2, "a, b, c") + task(3, "a"), Limits{MaxFilesPerTask: 2}, []string{
 			"T1 names 3 files (plan.maxFilesPerTask is 2): consider splitting it",

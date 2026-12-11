@@ -622,12 +622,3 @@ func trackerRefusal(err error) error {
 	}
 	return out
 }
-
-// failData is the Result carrying the failure data err holds, if any.
-func failData(err error) Result {
-	var e *Error
-	if errors.As(err, &e) {
-		return Result{Data: e.Data}
-	}
-	return Result{}
-}

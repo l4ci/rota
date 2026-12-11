@@ -51,7 +51,7 @@ data: {"id": string, "changed": bool}
 exit: 2 when <id> is malformed, --body-file is missing or the body file is unreadable; 3 when the milestone doesn't exist (hint: rota milestone add); 4 when the body has no frontmatter `id:` equal to <id>; tracker
 old: hv-vision-put <id> --body-file <path|->
 shim: `changed` compares `hv-vision-show <id>` before and after.
-note: file mode: after writing, it regenerates the `## Items` section (a body without one gets it back).
+note: file mode: after writing, it regenerates the `## Items` section (a body without one gets it back). If regeneration fails, the failure envelope keeps `id` and the completed write's `changed`, including on exit 5; the write is not rolled back.
 note: both modes read the body's id the same way: the first whitespace-delimited token of the first `id:` line in the frontmatter, so `id: M03 # note` names M03. Quotes are part of the token, so `id: "M03"` is refused.
 note: there is no `milestone rm`, because milestones end as `archived` via `milestone status`.
 note: both stores check ID format, milestone existence, then the body ID, in that order. `put` normalises line endings to LF and trailing newlines to one; `changed` compares the normalised plan text.
@@ -71,7 +71,7 @@ repo: none
 data: {"id": string, "status": string, "changed": bool}; on exit 4 `{"blockedBy": "unfinished milestone", "changed": false, "open": []string, "unticked": []string}`
 exit: 2 when <id> is malformed or --to is missing or not one of the four; 3 when the milestone doesn't exist; 4 when `--to shipped` and the milestone still has an open child item (the set `milestone check` reads) or an unticked `- [ ]` criterion in its own body, with a hint naming `rota milestone check <id>` and `--force`; 4 when a branch step is refused: the push of `milestone/<id>` was rejected (including a protected branch; the message names the branch and the status is unchanged), or `--to planned` from active finds `milestone/<id>` holding commits that are not on the base; 5 when origin cannot be read for the branch (`ls-remote` or `fetch` fails; unavailable); 2 when `--to archived` finds `milestone/<id>` on origin and `--branch` is missing, or `--branch` is not keep or delete; tracker
 old: hv-vision-status <id> <to>    (--to was positional 2)
-shim: `changed` compares the `status:` line (`hv-vision-show`) before and after. The old helper also runs hv-vision-index on every call, and the new verb keeps that side effect, with `changed: false` too.
+shim: `changed` compares the `status:` line (`hv-vision-show`) before and after. The old helper also runs hv-vision-index on every call, and the new verb keeps that side effect, with `changed: false` too. If index regeneration fails after the status write, the failure envelope keeps `id`, `status` and the status write's `changed`, including on exit 5; the status is not rolled back.
 note: shipping records a closing summary: closed child items, milestone acceptance checkbox status and the `## Decisions` list. It is the tracking issue's closing comment on the issue backend and `## Shipped` in the file milestone.
 note: in an umbrella, `changed` is true when any sub-repo was written, also when only another sub-repo's native milestone moved.
 note: `--force` skips the ship audit. `planned`, `active` and `archived` never run it. The audit does not look at proof rows per item.

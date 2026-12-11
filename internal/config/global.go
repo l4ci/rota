@@ -210,6 +210,13 @@ func ShowGlobal(dir, key string, one bool) ([]Entry, error) {
 		out = append(out, e)
 	}
 	if len(out) == 0 && one {
+		if IsCommandKey(key) {
+			doc := readObject(GlobalPath(dir))
+			if doc == nil {
+				doc = jsonx.NewObject()
+			}
+			return commandChild(doc, key, "global"), nil
+		}
 		return nil, fmt.Errorf("%w %q", ErrUnknownKey, key)
 	}
 	return out, nil

@@ -643,7 +643,10 @@ func completeItem(be backlog.Backend, ref string, in backlog.CompleteInput, gist
 		if gist != "" {
 			mid, err := backlog.LogDecision(be, it, backlog.DecisionRef(id), gist)
 			if err != nil {
-				return Result{}, err
+				_, ferr := backlogFail(err)
+				e := *asError(ferr)
+				e.KeepData = true
+				return Result{Data: data}, &e
 			}
 			data.Set("decisionLog", mid)
 			text += "; no milestone to log the decision in"

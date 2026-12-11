@@ -21,6 +21,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/tracker"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // Command is a group (Subs) or a verb (Verb) in the rota tree.
@@ -514,6 +515,8 @@ func failWith(c *Ctx, stdout io.Writer, err error, res Result) int {
 			hear(c.Path, res.Data, e)
 		}
 		res = Result{}
+	} else {
+		res.Data = foldBlockData(res.Data, e.Data)
 	}
 	if !c.JSON && res.Text != "" {
 		fmt.Fprint(stdout, strings.TrimSuffix(res.Text, "\n")+"\n")
@@ -542,6 +545,38 @@ func failWith(c *Ctx, stdout io.Writer, err error, res Result) int {
 		writeEnvelope(stdout, env)
 	}
 	return e.Exit
+}
+
+// foldBlockData lays the blockedBy and changed of a worker.BlockData carried
+// on Error.Data over the verb's own failure data, so every refusal names what
+// blocked it without its verb copying the fields. changed is the OR of the
+// verb's value and BlockData's. An empty BlockedBy leaves
+// the one data already has. Other Error.Data stands in only when the verb
+// returned none.
+func foldBlockData(data, errData any) any {
+	bd, ok := errData.(worker.BlockData)
+	if !ok {
+		if data == nil {
+			return errData
+		}
+		return data
+	}
+	d, ok := data.(*jsonx.Object)
+	if !ok {
+		if data != nil {
+			return data // a verb's own non-object data stands
+		}
+		d = jsonx.NewObject()
+	}
+	if bd.BlockedBy != "" {
+		d.Set("blockedBy", bd.BlockedBy)
+	}
+	// A verb's own changed stands: BlockData.Changed only knows the change of
+	// the step that refused (the reset), not of the verb around it.
+	prior, _ := d.Get("changed")
+	was, _ := prior.(bool)
+	d.Set("changed", was || bd.Changed)
+	return d
 }
 
 func writeEnvelope(w io.Writer, env *jsonx.Object) error {
