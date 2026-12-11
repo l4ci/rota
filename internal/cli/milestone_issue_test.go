@@ -148,6 +148,9 @@ func TestIssueModeSlicePlans(t *testing.T) {
 	root := trackerProject(t, issuesConfig)
 	fake := msFixture()
 	deps := withTracker(t, fake)
+	if code, _, msg := issueRunWith(t, deps, root, "design", "add", "F07", "--title", "Design"); code != 0 {
+		t.Fatal(msg)
+	}
 
 	_, env, stderr := issueRunWith(t, deps, root, "plan", "add", "--milestone", "M02", "--slice", "--title", "First", "--design", "F07", "--repos", "")
 	_ = stderr

@@ -163,6 +163,34 @@ An ID is the type letter plus the issue number: `#42` is `F42`, `B42` or `T42`. 
 - **Notes** are marker comments on the issue, edited in place: `proof`, `design`, `plan`, `acceptance`. Read them with `rota item note show <ID> --kind design`, `rota design show`, `rota plan show`.
 - **Comments** record `question`, `answer`, `decision` and `feedback`. Decisions are binding for later sessions.
 
+### Plan keys and creation
+
+Every plan verb resolves a key by its storage owner. The same rule applies to
+`plan add`, `plan show`, `plan put` and `plan rm`:
+
+| Plan | Files | Tracker notes |
+| --- | --- | --- |
+| Item | The full milestone and item key, such as `M01-B07` | The item alone; `M01-B07`, `M02-B07` and `B07` name the same plan |
+| Slice | The full milestone and slice key, such as `M01-S02` | The same full key, on the milestone tracking issue |
+
+File item plans require a milestone and zero-padded units when added. Tracker
+item plans also accept bare references such as `'#7'` and `PROJ-123`; a supplied
+milestone does not select another plan or validate membership. Adding an existing
+plan refuses with exit 4. Thus a second file plan under another milestone is
+distinct, while a second note plan on the same item is refused.
+
+An explicit `--design` must name an existing design in either backend. Files link
+to `.rota/designs/<ID>.md`; notes link to `note:<ID>:design` for the item named by
+the flag, including when that item differs from the plan's item.
+
+Slice creation locks the milestone while choosing and storing a unit, including
+explicit slice keys. Tracker creation uses a local lock shared by linked Git
+worktrees. Separate clones and other machines do not share that lock; the tracker
+provides no atomic create-if-absent operation.
+
+`plan list` reads item and slice files. With tracker notes it lists slice plans
+only and emits a warning; item plans remain on their individual issues.
+
 Jira and Linear keep note markers outside the text people see. If saving that
 state fails, rota removes a newly posted comment or restores an edited comment's
 previous text. If the cleanup also fails, rota reports both errors: for an edit
