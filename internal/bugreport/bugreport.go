@@ -131,8 +131,8 @@ func redactArgs(args []string, e Env) []string {
 			hide = isSecretFlagArg(a)
 			continue
 		}
-		if name, _, ok := strings.Cut(a, "="); ok && strings.HasPrefix(a, "-") && reSecretFlag.MatchString(name) {
-			// An inline secret value is one argv element: hide all of it, spaces included.
+		if name, _, ok := strings.Cut(a, "="); ok && reSecretKey.MatchString(name) {
+			// An inline secret value (flag, env or key name) is one argv element: hide all of it, spaces included.
 			out[i] = name + "=<redacted>"
 			continue
 		}
@@ -264,6 +264,7 @@ var (
 	reFlagValue  = regexp.MustCompile(`(?i)((?:--?` + secretFlagName + `\s+)+)("[^"]*"|'[^']*'|\S+)`)
 	reEnvValue   = regexp.MustCompile(`\b([A-Z][A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|ACCESS_KEY)[A-Z0-9_]*)(\s+)(\S+)`)
 	reSecretFlag = regexp.MustCompile(`(?i)^--?` + secretFlagName + `$`)
+	reSecretKey  = regexp.MustCompile(`(?i)^-{0,2}` + secretFlagName + `$`)
 	reSecretEnv  = regexp.MustCompile(`^[A-Z][A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY|ACCESS_KEY)[A-Z0-9_]*$`)
 )
 

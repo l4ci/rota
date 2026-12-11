@@ -450,6 +450,8 @@ func TestSpacedSecretArgValuesStayWholeAcrossAddAndDraft(t *testing.T) {
 	cases := [][]string{
 		{"--password", "alpha beta"},
 		{"--password=alpha beta"},
+		{"API_TOKEN=alpha beta"},
+		{"token=alpha beta"},
 	}
 	for _, args := range cases {
 		// Draft of a raw (or legacy, never re-redacted) record.
@@ -467,7 +469,7 @@ func TestSpacedSecretArgValuesStayWholeAcrossAddAndDraft(t *testing.T) {
 			t.Errorf("redactArgs(%q) = %q", args, got)
 		}
 	}
-	rec, err := Add(ctx, git.Exec, root, Env{}, Record{Source: SourceAuto, Verb: "x", Exit: 70, Args: []string{"--note", "keep me", "--password=alpha beta", "--force"}, Error: "e"}, t0)
+	rec, err := Add(ctx, git.Exec, root, Env{}, Record{Source: SourceAuto, Verb: "x", Exit: 70, Args: []string{"--note", "keep me", "--password=alpha beta", "API_TOKEN=alpha beta", "token=alpha beta", "--force"}, Error: "e"}, t0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +478,7 @@ func TestSpacedSecretArgValuesStayWholeAcrossAddAndDraft(t *testing.T) {
 		t.Fatalf("Load: %v %v", all, err)
 	}
 	got := all[len(all)-1]
-	want := []string{"--note", "keep me", "--password=<redacted>", "--force"}
+	want := []string{"--note", "keep me", "--password=<redacted>", "API_TOKEN=<redacted>", "token=<redacted>", "--force"}
 	if strings.Join(got.Args, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("stored args = %q, want %q (added %q)", got.Args, want, rec.Args)
 	}
