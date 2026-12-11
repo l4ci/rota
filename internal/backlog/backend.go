@@ -55,9 +55,11 @@ type Backend interface {
 	// SetField sets, replaces or clears one trailing field (milestone,
 	// related, repos, subsystem, detail) on an open item. changed is false
 	// when the stored value already matched. A closed item is a RefusedError
-	// wrapping ErrClosed. Field names ignore case and values collapse whitespace.
+	// wrapping ErrClosed. Field names ignore case; values collapse whitespace
+	// and strip control and format characters.
 	// Invalid field names or milestone formats wrap ErrInvalid before item lookup;
-	// non-empty milestones take one ID. Detail pointers are file-only.
+	// non-empty milestones take valid, existing IDs. File mode accepts a comma
+	// list; issue mode takes one ID. Detail pointers are file-only.
 	SetField(ref, field, value string) (changed bool, err error)
 	// Complete closes an item with a reason. changed is false when it is
 	// already completed. A `done` close without proof is a RefusedError
