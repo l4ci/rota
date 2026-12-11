@@ -245,23 +245,17 @@ func resetData(r worker.ResetResult) *jsonx.Object {
 	return d
 }
 
-// addBlockData adds the blockedBy and changed of err's worker.BlockData to d,
-// whatever the exit code, and keeps d on an exit the dispatcher would drop it
-// on. An empty BlockedBy leaves the one d already has. It reports whether err
-// carries one.
-func addBlockData(d *jsonx.Object, err error) bool {
+// keepBlockData keeps err's data on an exit the dispatcher would drop it on
+// when err carries a worker.BlockData (failWith folds its fields into the
+// envelope). It reports whether err carries one.
+func keepBlockData(err error) bool {
 	var we *exitcode.Error
 	if !errors.As(err, &we) {
 		return false
 	}
-	bd, ok := we.Data.(worker.BlockData)
-	if !ok {
+	if _, ok := we.Data.(worker.BlockData); !ok {
 		return false
 	}
-	if bd.BlockedBy != "" {
-		d.Set("blockedBy", bd.BlockedBy)
-	}
-	d.Set("changed", bd.Changed)
 	we.KeepData = true
 	return true
 }
@@ -271,7 +265,7 @@ func addResetBlock(d *jsonx.Object, err *exitcode.Error) {
 	if err.Exit == ExitRefused { // exit 4 failure data names what blocked it
 		d.Set("blockedBy", blockedby.SlotHoldsWork)
 	}
-	addBlockData(d, err) // a fence names itself, not the dirty-slot guard
+	keepBlockData(err) // a fence names itself, not the dirty-slot guard: failWith folds it over this default
 }
 
 func workerReset(fs *flag.FlagSet) RunFunc {
@@ -582,7 +576,7 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 			if res.Delivery != "" {
 				d = jsonx.Obj("slot", res.Slot, "handle", res.Handle, "address", host.HandleAddress(res.Handle), "delivery", res.Delivery)
 			}
-			if addBlockData(d, err) || res.Delivery != "" {
+			if keepBlockData(err) || res.Delivery != "" {
 				return Result{Data: d}, err
 			}
 			return Result{}, err
@@ -813,7 +807,7 @@ func sessionEnsure(fs *flag.FlagSet) RunFunc {
 		st, err := workerEnvCtx(c, ctx).SessionEnsure(ctx, root, opts)
 		if err != nil {
 			d := jsonx.NewObject()
-			if addBlockData(d, err) {
+			if keepBlockData(err) {
 				return Result{Data: d}, err
 			}
 			return Result{}, err
