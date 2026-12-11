@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -105,6 +106,12 @@ func decisionInsert(content, topic, entry string) (string, error) {
 	return prefix + "## " + topic + "\n\n" + entry + "\n" + content[pos:], nil
 }
 
+// decisionsFileIsCRLF reports whether the file on disk uses CRLF line endings.
+func decisionsFileIsCRLF(path string) bool {
+	b, err := os.ReadFile(path)
+	return err == nil && bytes.Contains(b, []byte("\r\n"))
+}
+
 // changeDecisions serializes file read/modify/write and its index refresh.
 func (s Store) changeDecisions(change func(string) (string, error)) (bool, error) {
 	changed := false
@@ -125,6 +132,10 @@ func (s Store) changeDecisions(change func(string) (string, error)) (bool, error
 		}
 		changed = next != raw
 		if changed {
+			// The change func works on LF text; a CRLF file stays CRLF.
+			if decisionsFileIsCRLF(s.decisionsPath()) {
+				next = strings.ReplaceAll(next, "\n", "\r\n")
+			}
 			if err = writeText(s.decisionsPath(), next, fsio.WriteFileAtomic); err != nil {
 				return err
 			}

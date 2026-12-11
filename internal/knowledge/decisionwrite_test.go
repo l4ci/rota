@@ -34,7 +34,7 @@ func TestAddDecisionCRLFFileEndsWithOneLineEnding(t *testing.T) {
 	got := string(b)
 	crlf := strings.Count(got, "\r\n")
 	lf := strings.Count(got, "\n")
-	if crlf != 0 && crlf != lf {
+	if crlf != lf {
 		t.Fatalf("mixed line endings: %d CRLF of %d LF:\n%q", crlf, lf, got)
 	}
 	if !strings.Contains(got, "### Another") {
