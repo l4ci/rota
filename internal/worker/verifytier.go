@@ -132,6 +132,20 @@ type tierWalk struct {
 	fullCmds []string
 }
 
+// foldEvidence adds one tier's result to ev: the one rule for what a tier's
+// pass proves, shared by the walk (gate and train) and the train's per-prefix
+// test.full runs. ok says the tier ran commands and they passed; flaked says an
+// earlier run of this verify flaked.
+func foldEvidence(ev landing.Evidence, tier string, fullCmds []string, vr VerifyResult, ok, flaked bool) landing.Evidence {
+	if tier == tierFull {
+		ev.FullPassed, ev.Clean = ok, !flaked && cleanFullRun(fullCmds, vr)
+		return ev
+	}
+	ev.E2EPassed = ok
+	ev.Clean = ev.Clean && !flaked && !vr.Cached && len(vr.Excluded) == 0 && len(vr.Flaky) == 0
+	return ev
+}
+
 // cleanFullRun says one test.full run proves its tree without help: it ran,
 // passed, came from no cache, excused nothing and flaked nowhere, and every
 // command in cmds passed.
@@ -188,14 +202,11 @@ func (w *tierWalk) take(tier string, vr VerifyResult) (ended, ok bool, err error
 	}
 	if full {
 		*w.verified = out.Verified
-		w.ev.FullPassed, w.ev.Clean = out.OK, cleanFullRun(w.fullCmds, vr)
-	} else {
-		w.ev.E2EPassed = out.OK
-		w.ev.Clean = w.ev.Clean && !vr.Cached && len(vr.Excluded) == 0 && len(vr.Flaky) == 0
-		if w.e2eVerified != nil {
-			*w.e2eVerified = out.Verified
-		}
+	} else if w.e2eVerified != nil {
+		*w.e2eVerified = out.Verified
 	}
+	// A flake anywhere in the verify (the sink is cumulative) keeps the pass unclean.
+	w.ev = foldEvidence(w.ev, tier, w.fullCmds, vr, out.OK, w.flaky != nil && len(*w.flaky) > 0)
 	*w.excluded = append(*w.excluded, out.Excluded...)
 	if out.OK {
 		w.e2eGreen = w.e2eGreen || tier == tierE2E

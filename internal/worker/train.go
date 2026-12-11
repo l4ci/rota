@@ -303,8 +303,9 @@ type trainVerified struct {
 	// full records only fresh, clean local test.full evidence for exact prefixes.
 	// Cache keys omit command configuration, so a cache hit cannot create it.
 	full map[int]landing.Evidence
-	// e2eGreen says test.e2e ran on the whole train and passed.
-	e2eGreen bool
+	// walked is the evidence of the walk over the whole train (test.full on all
+	// members, then test.e2e); a shorter prefix has only its own full run.
+	walked landing.Evidence
 }
 
 func (e Env) train(ctx context.Context, root string, o TrainOpts, cache *trainCache, gated map[string]bool) (landing.TrainResult, error) {
@@ -1004,13 +1005,15 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 	}
 	vr.cmds = map[string][]string{fullTierName: p.verifyCfg().Full, tierE2E: p.verifyCfg().E2E}
 	cachedFull := vr.cached(fullTierName, func() (VerifyResult, error) { return p.verify(scratch) })
+	// seed is the evidence's tier and where it ran; the walk and each prefix's
+	// test.full run fold their results into it through foldEvidence.
+	seed := landing.Evidence{Tier: tierFull, CI: p.onCI}
+	if p.tierCfg != nil {
+		seed.Tier = p.tierRan
+	}
 	full := func(k int) (VerifyResult, error) {
 		r, err := cachedFull(k)
-		ev := landing.Evidence{Tier: tierFull, CI: p.onCI, FullPassed: err == nil && !r.NoCommands && r.OK()}
-		if p.tierCfg != nil {
-			ev.Tier = p.tierRan
-		}
-		ev.Clean = err == nil && p.tierCfg == nil && cleanFullRun(p.in.cfg.Full, r)
+		ev := foldEvidence(seed, tierFull, p.in.cfg.Full, r, err == nil && !r.NoCommands && r.OK(), false)
 		if prev, ok := v.full[k]; !ok || !r.Cached || !prev.Clean { // a cache hit never undoes fresh evidence
 			v.full[k] = ev
 		}
@@ -1020,6 +1023,7 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 	// 4b. E2E: the most expensive tier runs once, on the train result, after
 	// test.full passed. A red e2e bisects the same way a red full does.
 	w := &tierWalk{
+		ev:      seed,
 		subject: trainSubject.CIWho,
 		run: func(tier string, _ []string) (VerifyResult, error) {
 			if tier == tierFull {
@@ -1061,7 +1065,7 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		return v, result, true, nil
 	}
 	green := !w.fullRed
-	v.e2eGreen = w.e2eGreen
+	v.walked = w.ev
 
 	// A member earlier named culprit that this verified train carries was flaky:
 	// the failure did not reproduce on a different combination.
@@ -1231,6 +1235,9 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 	// knows which exact prefix passed a fresh, clean full verification.
 	// An exclusion or flake in any tier of the run keeps the prefix unrecorded.
 	ev := prefix.full[passing]
+	if passing == len(res.Members) {
+		ev = prefix.walked
+	}
 	ev.Clean = ev.Clean && len(res.Excluded) == 0 && len(res.Flaky) == 0
 	if passing > 0 && ev.Records() {
 		tree, _ := t.git(root, "rev-parse", "HEAD^{tree}")
@@ -1247,9 +1254,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 	if verdict == "" {
 		res.Verdict = landing.GatePass
 	}
-	whole := prefix.full[passing]
-	whole.E2EPassed = prefix.e2eGreen
-	if res.Verdict == landing.GatePass && passing == len(res.Members) && passing > 0 && whole.ClearsFreeze() {
+	if res.Verdict == landing.GatePass && passing == len(res.Members) && passing > 0 && prefix.walked.ClearsFreeze() {
 		if err := e.clearVerifiedFreeze(ctx, root, o.Base); err != nil {
 			return res, err
 		}
