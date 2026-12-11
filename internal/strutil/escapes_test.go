@@ -42,6 +42,12 @@ func TestSanitize(t *testing.T) {
 		// OSC 8 hyperlinks: untrusted text cannot smuggle its own link, ST- or BEL-terminated.
 		{"a\x1b]8;;https://evil.example\x1b\\click\x1b]8;;\x1b\\ b", false, "aclick b"},
 		{"a\x1b]8;;https://evil.example\x07click\x1b]8;;\x07 b", false, "aclick b"},
+		// Format runes (unicode.Cf) hide or reorder text: bidi override, zero-width space, tag character.
+		{"a‮b", false, "ab"},
+		{"a​b", false, "ab"},
+		{"a\U000e0041b", false, "ab"},
+		{"a­b", true, "ab"},
+		{"ünï ß 日本", false, "ünï ß 日本"},
 	} {
 		if got := Sanitize(tc.in, tc.keepNL); got != tc.want {
 			t.Errorf("Sanitize(%q, %v) = %q, want %q", tc.in, tc.keepNL, got, tc.want)

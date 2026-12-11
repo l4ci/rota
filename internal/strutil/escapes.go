@@ -63,7 +63,8 @@ func Strip(s string) string {
 
 // Sanitize makes text from outside (a forge title, a registry line) safe to
 // print: CSI sequences are removed, then the remaining control characters
-// (C0, DEL, C1). Tabs become spaces; newlines stay with keepNL and become
+// (C0, DEL, C1) and format runes (zero-width, bidi, soft hyphen, tag
+// characters), by the same isControl rule. Tabs become spaces; newlines stay with keepNL and become
 // spaces without it.
 func Sanitize(s string, keepNL bool) string {
 	return strings.Map(func(r rune) rune {
@@ -72,7 +73,7 @@ func Sanitize(s string, keepNL bool) string {
 			return r
 		case r == '\n' || r == '\t':
 			return ' '
-		case r < 0x20 || (r >= 0x7f && r < 0xa0):
+		case isControl(r):
 			return -1
 		}
 		return r
