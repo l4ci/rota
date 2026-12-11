@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/itembody"
+	"github.com/l4ci/rota/internal/section"
 )
 
 // Unknown is a task whose Serves line names criteria the item does not have.
@@ -34,11 +35,37 @@ func (r Report) Ok() bool {
 }
 
 var (
-	taskBullet  = regexp.MustCompile(`^(\s*)[-*]\s+\*{0,2}(T\d+)\b`)
-	verifyBul   = regexp.MustCompile(`(?i)^(\s*)[-*]\s+\*{0,2}Verify\*{0,2}:\*{0,2}\s*(.*)$`)
-	acNumberRe  = regexp.MustCompile(`\d+`)
-	nonBlankSub = regexp.MustCompile(`^(\s*)[-*]\s+(.+)$`)
+	taskBullet = regexp.MustCompile(`^(\s*)[-*]\s+\*{0,2}(T\d+)\b`)
+	verifyBul  = regexp.MustCompile(`(?i)^(\s*)[-*]\s+\*{0,2}Verify\*{0,2}:\*{0,2}\s*(.*)$`)
+	acNumberRe = regexp.MustCompile(`\d+`)
+	bulletRe   = regexp.MustCompile(`^(\s*)[-*]\s+(.+)$`)
 )
+
+// tasksLines is the Tasks section of a plan body as lines, CRs stripped.
+func tasksLines(body string) []string {
+	return strings.Split(strings.ReplaceAll(section.Body(body, "Tasks"), "\r", ""), "\n")
+}
+
+// subBullets returns the text of every bullet nested under lines[i], a bullet
+// at indent base, and the index of the first line after the block. Blank lines
+// are skipped; a non-bullet or a bullet at indent base or shallower ends it.
+// Either marker, `-` or `*`, counts.
+func subBullets(lines []string, i, base int) (texts []string, end int) {
+	end = i + 1
+	for end < len(lines) {
+		if strings.TrimSpace(lines[end]) == "" {
+			end++
+			continue
+		}
+		bm := bulletRe.FindStringSubmatch(lines[end])
+		if bm == nil || len(bm[1]) <= base {
+			break
+		}
+		texts = append(texts, bm[2])
+		end++
+	}
+	return texts, end
+}
 
 // taskBlock is one top-level task bullet of the Tasks section: its id and the
 // lines under it, up to the next task at the same or a shallower indent.
@@ -49,7 +76,7 @@ type taskBlock struct {
 
 func taskBlocks(body string) []taskBlock {
 	var out []taskBlock
-	lines := strings.Split(strings.ReplaceAll(tasksSection(body), "\r", ""), "\n")
+	lines := tasksLines(body)
 	for i := 0; i < len(lines); {
 		m := taskBullet.FindStringSubmatch(lines[i])
 		if m == nil {
@@ -163,16 +190,9 @@ func hasVerify(block []string) bool {
 		if tail := strings.TrimSpace(m[2]); tail != "" && !placeholder.MatchString(tail) {
 			return true
 		}
-		base := len(m[1])
-		for _, nxt := range block[i+1:] {
-			if strings.TrimSpace(nxt) == "" {
-				continue
-			}
-			sm := nonBlankSub.FindStringSubmatch(nxt)
-			if sm == nil || len(sm[1]) <= base {
-				break
-			}
-			if !placeholder.MatchString(strings.TrimSpace(sm[2])) {
+		subs, _ := subBullets(block, i, len(m[1]))
+		for _, sub := range subs {
+			if !placeholder.MatchString(strings.TrimSpace(sub)) {
 				return true
 			}
 		}
