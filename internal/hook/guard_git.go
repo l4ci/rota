@@ -44,6 +44,13 @@ loop:
 	for i < len(args) {
 		a := args[i]
 		switch {
+		case sc.supplier != "" && call.hidden(i):
+			// A replacement-bearing word can become the subcommand even
+			// when its original text looks like a global option.
+			if !g.aliased(c, "") {
+				g.suppliedGitDeny(sc.supplier)
+			}
+			return nil
 		case a == "-C":
 			if i+1 >= len(args) {
 				return guardErr("git -C without a directory")
@@ -78,10 +85,6 @@ loop:
 		default:
 			if call.hidden(i) {
 				if g.aliased(c, "") {
-					return nil
-				}
-				if sc.supplier != "" {
-					g.suppliedGitDeny(sc.supplier)
 					return nil
 				}
 				// An unquoted expansion can carry the arguments as well as the

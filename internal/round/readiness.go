@@ -36,6 +36,14 @@ type Check struct {
 	Detail []string
 }
 
+// String reads `name: a; b`, or just the name when there is no detail.
+func (c Check) String() string {
+	if len(c.Detail) == 0 {
+		return c.Name
+	}
+	return c.Name + ": " + strings.Join(c.Detail, "; ")
+}
+
 // Overlap says which in-flight item an item's footprint collides with.
 type Overlap struct {
 	With  string

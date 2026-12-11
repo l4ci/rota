@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/exitcode"
@@ -31,6 +30,9 @@ type DoneRequest struct {
 	Targeted string
 	// RequireRed turns the missing-RED and unchecked-diff warnings into refusals.
 	RequireRed bool
+	// FinalSlice marks the PR as the last slice of a partial-slice issue, which
+	// may close it (the gate's --final-slice); the closing advisory honours it.
+	FinalSlice bool
 }
 
 // DoneDeps is what done needs from outside package worker: the proof store, the
@@ -222,25 +224,19 @@ func donePRSections(env Env, req DoneRequest, dp DoneDeps, reg Registry, sl *Slo
 		}
 	}
 	if issues != nil {
-		doneClosesWarning(env, dp, sl, pr, res, forge, issues)
+		doneClosesWarning(env, dp, sl, pr, req.FinalSlice, res, forge, issues)
 	}
 }
 
 // doneClosesWarning runs the gate's closing check on the PR. The partial-slice
 // rule needs the forge's closing references: a forge or tracker that cannot be
 // opened leaves the check to the gate, like the other advisory reads.
-func doneClosesWarning(env Env, dp DoneDeps, sl *Slot, pr donePR, res *DoneResult, forge Forge, issues Issues) {
-	lead, ok := tracker.ParseKey(HeldID(sl.Task(), sl.Branch(), sl.Name()))
-	if !ok {
+func doneClosesWarning(env Env, dp DoneDeps, sl *Slot, pr donePR, finalSlice bool, res *DoneResult, forge Forge, issues Issues) {
+	keys := bundleKeys(HeldID(sl.Task(), sl.Branch(), sl.Name()), sl.Bundle())
+	if keys == nil {
 		return
 	}
-	keys := []tracker.IssueKey{lead}
-	for _, id := range sl.Bundle() {
-		if k, ok := tracker.ParseKey(id); ok && !slices.Contains(keys, k) {
-			keys = append(keys, k)
-		}
-	}
-	out := checkCloses(env.Ctx, closesInput{Slot: sl.Name(), PR: pr.URL, Keys: keys, Issues: issues, Forge: forge,
+	out := checkCloses(env.Ctx, closesInput{Slot: sl.Name(), PR: pr.URL, Keys: keys, FinalSlice: finalSlice, Issues: issues, Forge: forge,
 		Source: tracker.ClosingSource{Body: pr.Body, Title: pr.Title, Branch: pr.Branch}})
 	switch {
 	case out.Verdict != "":

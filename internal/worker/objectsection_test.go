@@ -32,7 +32,7 @@ func TestObjectSectionRoundTrip(t *testing.T) {
 		t.Fatalf("missing section = %+v, want zero", got)
 	}
 	for i := 0; i < 3; i++ {
-		if err := objSec.Update(root, func(r objRec) objRec { r.Name = "a"; r.N++; return r }); err != nil {
+		if err := Update(root, func(d *Doc) { objSec.Edit(d, func(r objRec) objRec { r.Name = "a"; r.N++; return r }) }); err != nil {
 			t.Fatal(err)
 		}
 	}

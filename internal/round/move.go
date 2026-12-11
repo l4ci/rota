@@ -611,14 +611,8 @@ func (o TransferOpts) checkFlags(set roundcfg.Settings) (toHuman bool, reason st
 	case o.CapReason != ledger.CapAmbiguousCriteria && o.CapReason != ledger.CapTier && o.CapReason != ledger.CapFresh:
 		return false, "", usage("--cap-reason must be %s, %s or %s", ledger.CapAmbiguousCriteria, ledger.CapTier, ledger.CapFresh)
 	}
-	if o.Tier != "" && !roundcfg.ValidTier(o.Tier) {
-		return false, "", usage("--tier must be one of %s", strings.Join(roundcfg.Tiers, ", "))
-	}
-	reason = strings.TrimSpace(o.TierReason)
-	if !toHuman && roundcfg.TierRank(o.Tier) > roundcfg.TierRank(set.Tier) && reason == "" {
-		return false, "", usage("--tier %s is above the default tier %s: say why with --tier-reason", o.Tier, set.Tier)
-	}
-	return toHuman, reason, nil
+	reason, err = checkTier(set, o.Tier, o.Tier, o.TierReason, !toHuman)
+	return toHuman, reason, err
 }
 
 // planTransfer makes every refusal Transfer can make before it moves anything

@@ -3,6 +3,7 @@ package worker
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/gittest"
@@ -128,5 +129,42 @@ func TestSharedDirsKeepsRealDirectory(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(wt, "node_modules", "own")); err != nil {
 		t.Errorf("the slot's own directory was touched: %v", err)
+	}
+}
+
+func TestSharedDirsSkippedWhenParentIsFile(t *testing.T) {
+	b := gittest.Project(t, `{}`)
+	wt := gittest.Project(t, `{}`)
+	if err := os.MkdirAll(filepath.Join(b, "web", "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(wt, "web")
+	if err := os.WriteFile(parent, []byte("blocked\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &setupRecorder{}
+	env := Env{Config: diskConfig, Shell: r.shell}.WithDefaults()
+	rows, err := env.slotDeps(bg, b, "w1", wt, DepsConfig{
+		SharedDirs: []string{"web/node_modules"},
+		EnvSetup:   "npm ci",
+	}, 20000, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v, want one skipped row", rows)
+	}
+	if row := rows[0]; row.Action != "skipped" || !strings.Contains(row.Reason, parent) {
+		t.Errorf("row = %+v, want skipped with a reason naming %s", row, parent)
+	}
+	if len(r.runs) != 1 || !strings.HasPrefix(r.runs[0], wt+"|") || !strings.HasSuffix(r.runs[0], "; npm ci") {
+		t.Errorf("envSetup runs = %v, want npm ci in the slot", r.runs)
+	}
+	exclude, err := os.ReadFile(filepath.Join(wt, ".git", "info", "exclude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(exclude), "/web/node_modules") {
+		t.Errorf("failed link was added to info/exclude: %s", exclude)
 	}
 }

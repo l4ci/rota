@@ -108,10 +108,10 @@ func (v *verifyRun) cached(tier string, run func() (VerifyResult, error)) func(i
 }
 
 // blame remembers the member the bisect named, to recognise it as flaky later.
-func (v *verifyRun) blame(tier string) {
+func (v *verifyRun) blame() {
 	for i, m := range v.res.Members {
 		if m.Culprit && v.res.Verdict == landing.GateVerifyFailed {
-			v.cache.blame(m.Branch, v.heads[i], trainKey(v.tierKey(tier), v.baseSHA, v.heads[:i+1]))
+			v.cache.blame(m.Branch, v.heads[i])
 		}
 	}
 }
@@ -159,7 +159,7 @@ func (v *verifyRun) bisect(tier string, run func(int) (VerifyResult, error), fai
 	v.phase("%s", diagnoseEstimate(v.n, v.lastVerify))
 	v.passing, stop, err = v.bisectTrain(tier, run, failed)
 	if v.ctx.Err() == nil {
-		v.blame(key)
+		v.blame()
 	}
 	return stop, err
 }

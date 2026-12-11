@@ -95,6 +95,9 @@ func (e Env) Refs(ctx context.Context, root string, o RefsOpts) (RefsResult, err
 		}
 	}
 	if !ok {
+		if err := reg.integrationDecodeError(); err != nil {
+			return RefsResult{}, err
+		}
 		return RefsResult{}, exitcode.Errf(exitcode.ExitResolution, "%s is no integration branch of this round", o.Branch).WithHint("`rota round status` lists them")
 	}
 	res := RefsResult{Branch: rec.Branch}

@@ -3,6 +3,8 @@ package round
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/fsio"
@@ -141,7 +143,15 @@ func (d *delivery) steps(ctx context.Context, e Env, root string) ([]step, error
 			Branch: d.Branch(), Model: d.Model, Kind: d.Kind})
 		d.Shared = dr.Shared
 		if err != nil {
-			editSlot(root, d.Slot, func(s *worker.Slot) error { return s.MarkState("idle", "") })
+			if merr := editSlot(root, d.Slot, func(s *worker.Slot) error { return s.MarkState("idle", "") }); merr != nil {
+				note := fmt.Sprintf("mark slot %s idle failed: %v; the slot stays busy with no brief delivered", d.Slot, merr)
+				var xe *exitcode.Error
+				if errors.As(err, &xe) {
+					xe.Hint = strings.TrimSpace(xe.Hint + " " + note)
+					return err
+				}
+				return errors.Join(err, errors.New(note))
+			}
 			return err
 		}
 		d.Dispatched, d.Changed = true, true
