@@ -140,6 +140,11 @@ print(";".join("|".join(r[k] for k in ("date", "check", "result", "sha", "eviden
     grep "^design: note:$F1:design$" >/dev/null <<<"$OUT" || fail "$prov plan show design pointer"
     grep "^key: $MID-$F1$" >/dev/null <<<"$OUT" || fail "$prov plan show key"
     eq "plan add twice refused" "4" "$(RC hvj plan add "$MID-$F1" --title "again")"
+    # Stored plans using the old same-item pointer remain readable.
+    sed "s/^design: note:$F1:design$/design: note:design/" <<<"$OUT" > "$P/legacy-plan.md"
+    hvj plan put "$MID-$F1" --body-file "$P/legacy-plan.md" >/dev/null
+    OUT="$("$ROTA_BIN" plan show "$MID-$F1")" || vfail
+    grep "^design: note:design$" >/dev/null <<<"$OUT" || fail "$prov legacy plan design pointer"
     printf 'plan body\n' > "$P/p.md"
     hvj plan put "$MID-$F1" --body-file "$P/p.md" >/dev/null
     eq "plan put shows" "plan body" "$("$ROTA_BIN" plan show "$MID-$F1")"
