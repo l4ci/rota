@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/l4ci/rota/internal/bulletfmt"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/pathglob"
 	"github.com/l4ci/rota/internal/section"
 )
@@ -64,8 +65,8 @@ func scopedMatch(block, file string) bool {
 }
 
 func relativeFile(root, file string) (string, bool) {
-	rel, err := filepath.Rel(root, file)
-	return filepath.ToSlash(rel), err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	rel, ok := fsio.RelUnderRoot(root, file)
+	return filepath.ToSlash(rel), ok
 }
 
 // PathEntries reads umbrella and applicable repo-local knowledge, plus the

@@ -35,3 +35,20 @@ func TestHasCode(t *testing.T) {
 		t.Error("an unreadable directory has code")
 	}
 }
+
+func TestHasCodeDotDotPrefixRepo(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "..foo")
+	if err := os.MkdirAll(filepath.Join(path, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Registration accepts this descendant; status must agree that its code
+	// belongs to the sub-repo rather than the umbrella.
+	r, _, err := repos.Add(root, path, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if HasCode(root, []repos.Repo{r}) {
+		t.Error("registered ..foo descendant counted as umbrella code")
+	}
+}
