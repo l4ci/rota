@@ -5,6 +5,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/frontmatter"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/itemid"
 	"github.com/l4ci/rota/internal/strutil"
 )
@@ -23,16 +24,19 @@ type SliceStore interface {
 // milestone part of the key is ignored) and slice plans on the milestone's
 // tracking issue.
 type notes struct {
-	item   func(item string) (artifact.Notes, error)
-	slices func() (SliceStore, error)
-	warn   func(string)
+	lockDir string
+	item    func(item string) (artifact.Notes, error)
+	slices  func() (SliceStore, error)
+	warn    func(string)
 }
 
 // NewNotes is the issue-mode store. item resolves an item's notes (an unknown
 // item is exit 3) and slices opens the slice plans, each on first use; warn
-// receives notices, for example that List covers slice plans only.
-func NewNotes(item func(string) (artifact.Notes, error), slices func() (SliceStore, error), warn func(string)) Store {
-	return notes{item, slices, warn}
+// receives notices, for example that List covers slice plans only. Creation
+// locks under lockDir, shared by every checkout through the git common dir.
+// Both openers must refresh cached reads when called under that lock.
+func NewNotes(lockDir string, item func(string) (artifact.Notes, error), slices func() (SliceStore, error), warn func(string)) Store {
+	return notes{lockDir, item, slices, warn}
 }
 
 // Resolve: on the issue backend an item plan goes without its milestone.
@@ -46,17 +50,23 @@ func (notes) Resolve(key string) (Ref, error) {
 // CheckNew: issue numbers have any digit count, so there is nothing more.
 func (notes) CheckNew(Ref) error { return nil }
 
-// DesignRef: an item plan points at the item's own design note, a slice plan
-// at the note of the item it names.
-func (notes) DesignRef(slice bool, design string) (string, error) {
+// DesignRef checks that the named item's design exists and retains that item
+// in the pointer, for both item and slice plans.
+func (s notes) DesignRef(_ bool, design string) (string, error) {
 	ref, err := itemid.ParseIssueRef(design)
 	if err != nil {
 		return "", exitcode.Errf(exitcode.ExitUsage, "--design must be an item ID like 3, F3 or PROJ-123, got %q", design)
 	}
-	if slice {
-		return "note:" + ref.ID + ":design", nil
+	n, err := s.item(ref.ID)
+	if err != nil {
+		return "", err
 	}
-	return "note:design", nil
+	if _, ok, err := n.NoteGet(ref.ID, "design"); err != nil {
+		return "", err
+	} else if !ok {
+		return "", exitcode.Errf(exitcode.ExitResolution, "--design note for %s not found", ref.ID)
+	}
+	return "note:" + ref.ID + ":design", nil
 }
 
 // docs opens a key's note: a slice plan is a slice of its milestone's
@@ -94,6 +104,20 @@ func (n sliceNote) Put(text string) (bool, error) { return n.sl.SlicePut(n.mid, 
 func (n sliceNote) Rm() (bool, error)             { return n.sl.SliceRm(n.mid, n.unit) }
 
 func (s notes) Create(r Ref, render func(unit string) string) (string, error) {
+	lock := artifact.NoteLockPath(s.lockDir, r.Milestone, "plan-slices")
+	if !r.Slice {
+		lock = artifact.NoteLockPath(s.lockDir, r.Item.ID, "plan")
+	}
+	var key string
+	err := fsio.Locked(lock, fsio.LockTimeout, func() error {
+		var err error
+		key, err = s.create(r, render)
+		return err
+	})
+	return key, err
+}
+
+func (s notes) create(r Ref, render func(unit string) string) (string, error) {
 	milestone, unit := r.Milestone, r.UnitID()
 	if !r.Slice {
 		n, err := s.item(unit)

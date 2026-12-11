@@ -120,6 +120,9 @@ func keysOf(m map[string]any) []string {
 func TestIssueModePlan(t *testing.T) {
 	root := trackerProject(t, issuesConfig)
 	deps := withTracker(t, issueFixture())
+	if code, _, msg := issueRunWith(t, deps, root, "design", "add", "F07", "--title", "Design"); code != 0 {
+		t.Fatal(msg)
+	}
 	code, env, stderr := issueRunWith(t, deps, root, "plan", "add", "M02-F7", "--title", "Export plan", "--design", "F07")
 	if code != 0 {
 		t.Fatalf("add: exit %d: %s", code, stderr)
@@ -138,7 +141,7 @@ func TestIssueModePlan(t *testing.T) {
 	}
 	_, env, _ = issueRunWith(t, deps, root, "plan", "show", "M02-F7")
 	body, _ := ddata(t, env)["body"].(string)
-	if !strings.Contains(body, "unit: F7\nunitKind: item\ndesign: note:design\ntitle: Export plan\n") {
+	if !strings.Contains(body, "unit: F7\nunitKind: item\ndesign: note:F07:design\ntitle: Export plan\n") {
 		t.Errorf("show body: %q", body)
 	}
 	// The milestone part of an item key is ignored.
@@ -163,6 +166,9 @@ func TestIssueModePlan(t *testing.T) {
 func TestIssueModePlanWithoutMilestone(t *testing.T) {
 	root := trackerProject(t, issuesConfig)
 	deps := withTracker(t, issueFixture())
+	if code, _, msg := issueRunWith(t, deps, root, "design", "add", "F07", "--title", "Design"); code != 0 {
+		t.Fatal(msg)
+	}
 	code, env, stderr := issueRunWith(t, deps, root, "plan", "add", "#7", "--title", "Export plan")
 	if d := ddata(t, env); code != 0 || d["key"] != "#7" || d["unitKind"] != "item" {
 		t.Fatalf("add: %d %v %s", code, env, stderr)

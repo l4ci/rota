@@ -7,7 +7,10 @@ import (
 )
 
 func TestDesignRefByStore(t *testing.T) {
-	notes := NewNotes(nil, nil, nil)
+	notes, n, _ := itemStore(t)
+	for _, ref := range []string{"F3", "3", "B07", "F123"} {
+		n.NotePut(ref, "design", "# Design")
+	}
 	for _, c := range []struct {
 		design string
 		issue  bool

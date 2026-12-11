@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -44,6 +45,41 @@ func TestChangedPathsAndLines(t *testing.T) {
 	}
 	if _, err := repo.ChangedLines(ctx, "nope...feat"); err == nil {
 		t.Fatal("bad span: want error")
+	}
+}
+
+func TestChangedLinesIgnoresDiffConfig(t *testing.T) {
+	dir := gittest.NewRepo(t, "main")
+	gittest.Run(t, dir, "checkout", "-q", "-b", "feat")
+	gittest.Run(t, dir, "mv", "seed", "renamed.txt")
+	writeFile(t, dir, "outside.txt", "1\n2\n3\n")
+	writeFile(t, dir, "sub/added.txt", "1\n2\n")
+	gittest.Run(t, dir, "add", "renamed.txt", "outside.txt", "sub/added.txt")
+	gittest.Run(t, dir, "commit", "-q", "-m", "rename and add files")
+
+	check := func(t *testing.T) {
+		t.Helper()
+		for _, cwd := range []string{dir, filepath.Join(dir, "sub")} {
+			// The one-line move is a deletion plus an addition (2),
+			// alongside three root lines and two subdirectory lines.
+			got, counted, err := ChangedLinesCounted(context.Background(), Exec, cwd, "main...feat")
+			if err != nil || got != 7 || !counted {
+				t.Errorf("cwd=%s: lines=%d, counted=%v, err=%v; want 7, true, nil", cwd, got, counted, err)
+			}
+			if got, err := (Repo{Dir: cwd}).ChangedLines(context.Background(), "main...feat"); err != nil || got != 7 {
+				t.Errorf("cwd=%s: ChangedLines=%d, err=%v; want 7, nil", cwd, got, err)
+			}
+		}
+	}
+	t.Run("defaults", check)
+	for _, renames := range []string{"false", "true"} {
+		for _, relative := range []string{"false", "true"} {
+			t.Run("renames="+renames+"/relative="+relative, func(t *testing.T) {
+				gittest.Run(t, dir, "config", "diff.renames", renames)
+				gittest.Run(t, dir, "config", "diff.relative", relative)
+				check(t)
+			})
+		}
 	}
 }
 
@@ -117,6 +153,17 @@ func TestCountLinesSkipsBinary(t *testing.T) {
 	if got := countLines("3\t1\ta.go\n-\t-\timg.png\n\n"); got != 4 {
 		t.Fatalf("got %d, want 4", got)
 	}
+}
+
+func TestChangedLinesCountedBinary(t *testing.T) {
+	dir := gittest.NewRepo(t, "main")
+	gittest.Run(t, dir, "checkout", "-q", "-b", "feat")
+	gittest.Commit(t, dir, "add binary", "img.bin", "a\x00b\x00\x01")
+	n, counted, err := ChangedLinesCounted(context.Background(), Exec, dir, "main...feat")
+	if err != nil || n != 0 || counted {
+		t.Fatalf("lines=%d, counted=%v, err=%v; want 0, false, nil", n, counted, err)
+	}
+	t.Logf("binary lines=%d, counted=%v", n, counted)
 }
 
 func TestRemoteBase(t *testing.T) {
@@ -204,9 +251,9 @@ func TestChangedPathsRenameBinaryEmpty(t *testing.T) {
 	if want := []string{"img.bin", "renamed.txt"}; !reflect.DeepEqual(paths, want) {
 		t.Fatalf("paths = %v, want %v", paths, want)
 	}
-	// the rename is a pure move (0 lines); the binary file counts for nothing
-	if n, err := repo.ChangedLines(ctx, "main...feat"); err != nil || n != 0 {
-		t.Fatalf("lines = %d, %v; want 0", n, err)
+	// The one-line rename is a deletion plus an addition; the binary adds nothing.
+	if n, err := repo.ChangedLines(ctx, "main...feat"); err != nil || n != 2 {
+		t.Fatalf("lines = %d, %v; want 2", n, err)
 	}
 }
 

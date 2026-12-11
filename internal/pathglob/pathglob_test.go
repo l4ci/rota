@@ -1,6 +1,9 @@
 package pathglob
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestMatch(t *testing.T) {
 	for _, c := range []struct {
@@ -136,6 +139,30 @@ func TestValid(t *testing.T) {
 	} {
 		if err := Valid(g); err == nil {
 			t.Errorf("Valid(%q) = nil, want an error", g)
+		}
+	}
+}
+
+// A . or .. segment never equals a clean repository path, so Match could never
+// satisfy it: Valid names the glob and the segment. A leading ./ that Clean
+// drops and a trailing / directory marker stay valid.
+func TestValidRejectsDotSegments(t *testing.T) {
+	for _, tc := range []struct{ glob, seg string }{
+		{"docs/../x", ".."}, {"a/./b", "."}, {"./a/./b", "."}, {"../x", ".."},
+		{"a/..", ".."}, {"a/./", "."}, {".", "."}, {"./.", "."}, {"./../x", ".."},
+	} {
+		err := Valid(tc.glob)
+		if err == nil {
+			t.Errorf("Valid(%q) = nil, want an error", tc.glob)
+			continue
+		}
+		if msg := err.Error(); !strings.Contains(msg, tc.glob) || !strings.Contains(msg, `"`+tc.seg+`"`) {
+			t.Errorf("Valid(%q) = %q, want it to name the glob and segment %q", tc.glob, msg, tc.seg)
+		}
+	}
+	for _, g := range []string{"./a", "./docs/", "a/.hidden", "a/..x", "a/b..", "./.github/**"} {
+		if err := Valid(g); err != nil {
+			t.Errorf("Valid(%q) = %v, want nil", g, err)
 		}
 	}
 }
