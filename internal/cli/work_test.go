@@ -79,6 +79,17 @@ func TestWorkStartCreatesBranchAndRegisters(t *testing.T) {
 	}
 }
 
+func TestWorkStartInvalidClaimBranchNamesBranchFlag(t *testing.T) {
+	root := workRepo(t, "")
+	code, _, stderr := rotaInWith(t, workDeps(""), root, "work", "start", "B01", "--branch", "a-->b")
+	if code != ExitUsage || !strings.Contains(stderr, "--branch must be a claim ID") || strings.Contains(stderr, "--as") {
+		t.Fatalf("exit %d, stderr %q; want --branch usage error", code, stderr)
+	}
+	if branch := gittest.Run(t, root, "branch", "--show-current"); branch != "main" || len(status.Entries(root)) != 0 {
+		t.Fatalf("invalid branch changed work state: branch %q, entries %v", branch, status.Entries(root))
+	}
+}
+
 func TestWorkStartSecondRunChangesNothing(t *testing.T) {
 	root := workRepo(t, "")
 	deps := workDeps("")

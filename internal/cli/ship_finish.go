@@ -143,7 +143,7 @@ func shipFinish(fs *flag.FlagSet) RunFunc {
 		}
 		learnObj.Set("nudge", nudge)
 
-		docs := finishGate(cycle.Gate(sig), done)
+		docs := learn
 		if on, e := config.Bool(cfg, "docs.afterWork"); e != nil {
 			return Result{}, &Error{Exit: ExitInternal, Message: e.Error()}
 		} else if !on && done {

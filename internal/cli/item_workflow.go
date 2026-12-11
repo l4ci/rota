@@ -208,10 +208,10 @@ func commentRow(r backlog.Comment) []string {
 
 // ---- item claim / release / state -----------------------------------------
 
-// checkClaimID checks --as: non-empty, no whitespace, no "-->".
-func checkClaimID(as string) error {
+// checkClaimID validates an ID and names the flag that supplied it.
+func checkClaimID(flagName, as string) error {
 	if as == "" || strings.Contains(as, "-->") || strings.IndexFunc(as, pystr.IsSpace) >= 0 {
-		return Usage("--as must be a claim ID: non-empty, no whitespace, no -->")
+		return Usage("--%s must be a claim ID: non-empty, no whitespace, no -->", flagName)
 	}
 	return nil
 }
@@ -222,7 +222,7 @@ func itemClaim(fs *flag.FlagSet) RunFunc {
 		if err := argCount(args, 1, 1, "item claim takes one item ID"); err != nil {
 			return Result{}, err
 		}
-		if err := checkClaimID(*as); err != nil {
+		if err := checkClaimID("as", *as); err != nil {
 			return Result{}, err
 		}
 		be, wf, id, typ, err := itemFlow(c, args[0])
@@ -254,7 +254,7 @@ func itemRelease(fs *flag.FlagSet) RunFunc {
 		if err := argCount(args, 1, 1, "item release takes one item ID"); err != nil {
 			return Result{}, err
 		}
-		if err := checkClaimID(*as); err != nil {
+		if err := checkClaimID("as", *as); err != nil {
 			return Result{}, err
 		}
 		be, wf, id, typ, err := itemFlow(c, args[0])
