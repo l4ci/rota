@@ -549,7 +549,8 @@ func failWith(c *Ctx, stdout io.Writer, err error, res Result) int {
 
 // foldBlockData lays the blockedBy and changed of a worker.BlockData carried
 // on Error.Data over the verb's own failure data, so every refusal names what
-// blocked it without its verb copying the fields. An empty BlockedBy leaves
+// blocked it without its verb copying the fields. changed is the OR of the
+// verb's value and BlockData's. An empty BlockedBy leaves
 // the one data already has. Other Error.Data stands in only when the verb
 // returned none.
 func foldBlockData(data, errData any) any {
@@ -570,7 +571,11 @@ func foldBlockData(data, errData any) any {
 	if bd.BlockedBy != "" {
 		d.Set("blockedBy", bd.BlockedBy)
 	}
-	d.Set("changed", bd.Changed)
+	// A verb's own changed stands: BlockData.Changed only knows the change of
+	// the step that refused (the reset), not of the verb around it.
+	prior, _ := d.Get("changed")
+	was, _ := prior.(bool)
+	d.Set("changed", was || bd.Changed)
 	return d
 }
 

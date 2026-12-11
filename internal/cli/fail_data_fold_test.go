@@ -35,6 +35,11 @@ func TestFailWithFoldsBlockDataIntoEnvelope(t *testing.T) {
 	}{
 		"no result data": {Result{}, worker.BlockData{BlockedBy: blockedby.ResetGuard, Changed: true}, blockedby.ResetGuard, true},
 		"verb data kept": {Result{Data: jsonx.Obj("slot", "dana", "changed", false)}, worker.BlockData{BlockedBy: blockedby.ResetGuard}, blockedby.ResetGuard, false},
+		// The verb changed state around the step that refused (assign kept its claim,
+		// a review relay posted its escalation): BlockData.Changed must not undo that.
+		"verb changed true kept":  {Result{Data: jsonx.Obj("changed", true)}, worker.BlockData{BlockedBy: blockedby.ResetGuard}, blockedby.ResetGuard, true},
+		"block changed true kept": {Result{Data: jsonx.Obj("changed", false)}, worker.BlockData{BlockedBy: blockedby.Dispatch, Changed: true}, blockedby.Dispatch, true},
+		"max bounces escalation":  {Result{Data: jsonx.Obj("escalated", true, "changed", true)}, worker.BlockData{BlockedBy: blockedby.MaxBounces}, blockedby.MaxBounces, true},
 	} {
 		code, d := failEnvelope(t, tc.res, &Error{Exit: ExitRefused, Message: "slot holds work", Data: tc.bd})
 		if code != ExitRefused {
@@ -56,5 +61,17 @@ func TestFailWithExit5KeepsBlockDataWithKeepData(t *testing.T) {
 	bd := worker.BlockData{BlockedBy: blockedby.Host}
 	if _, d := failEnvelope(t, Result{}, &Error{Exit: ExitUnavailable, Message: "x", Data: bd, KeepData: true}); d["blockedBy"] != blockedby.Host {
 		t.Errorf("exit 5 with KeepData lost blockedBy: %v", d)
+	}
+}
+
+// A verb that returns no data still reports the data its error carries (the
+// tracker refusals set it on Error.Data); a verb's own data wins.
+func TestFailWithFallsBackToErrorDataOnlyWhenVerbHasNone(t *testing.T) {
+	carried := jsonx.Obj("blockedBy", "forge")
+	if _, d := failEnvelope(t, Result{}, &Error{Exit: ExitRefused, Message: "x", Data: carried}); d["blockedBy"] != "forge" {
+		t.Errorf("error data not reported: %v", d)
+	}
+	if _, d := failEnvelope(t, Result{Data: jsonx.Obj("own", true)}, &Error{Exit: ExitRefused, Message: "x", Data: carried}); d["own"] != true || d["blockedBy"] != nil {
+		t.Errorf("verb data must win: %v", d)
 	}
 }
