@@ -97,7 +97,7 @@ func TestMilestoneStoreTextContract(t *testing.T) {
 func TestMilestoneStoreStatusContract(t *testing.T) {
 	for _, backend := range []string{"file", "tracker"} {
 		for _, status := range []string{"planned", "active", "shipped", "archived"} {
-			for _, field := range []string{"status: bogus\n", "status: shipped\n", "", "status: active\nstatus: shipped\n"} {
+			for _, field := range []string{"status: bogus\n", "status: shipped\n", "", "status: active\nstatus: shipped\n", "\tstatus : shipped\n", "status: active\n\u00a0status\u00a0: shipped\n"} {
 				t.Run(backend+"/"+status+"/"+field, func(t *testing.T) {
 					st := newMilestoneContractStore(t, backend)
 					id, err := st.Add("Title", "Summary.", nil, "delivery")
