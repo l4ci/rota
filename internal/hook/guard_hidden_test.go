@@ -431,3 +431,139 @@ func TestGuardForgeHiddenWordAtMergeEndpoint(t *testing.T) {
 		})
 	}
 }
+
+// A brace group or a pathname glob in a forge command, subcommand or api
+// word is rewritten by the shell before the CLI runs, so the guard would
+// judge text that never reaches it (#5351). The refusal names the word.
+func TestGuardForgeBraceAndGlobWords(t *testing.T) {
+	for _, tc := range []struct{ line, word string }{
+		{`gh {api,-XPUT,repos/o/r/pulls/12/merge}`, `{api,-XPUT,repos/o/r/pulls/12/merge}`},
+		{`gh pr mer{ge,} 12`, `mer{ge,}`},
+		{`gh pr {merge,12}`, `{merge,12}`},
+		{`glab mr {merge,5}`, `{merge,5}`},
+		{`glab mr mer{ge,} 5`, `mer{ge,}`},
+		{`rota tracker call -- {api,-XPUT,repos/o/r/pulls/12/merge}`, `{api,-XPUT,repos/o/r/pulls/12/merge}`},
+		{`rota tracker call -- pr {merge,12}`, `{merge,12}`},
+		{`gh api -X PUT repos/o/r/pulls/12/mer?e`, `repos/o/r/pulls/12/mer?e`},
+		{`gh api -X PUT repos/o/r/pulls/12/mer*`, `repos/o/r/pulls/12/mer*`},
+		{`gh api -X PUT repos/o/r/pulls/12/mer[g]e`, `repos/o/r/pulls/12/mer[g]e`},
+		{`glab api -X PUT projects/1/merge_requests/2/mer?e`, `projects/1/merge_requests/2/mer?e`},
+		{`gh api -X PUT repos/o/r/pulls/1?=/merge`, `repos/o/r/pulls/1?=/merge`},
+		{`gh -R {o/r,pr} merge 12`, `{o/r,pr}`},
+		{`gh --repo {o/r,pr} merge 12`, `{o/r,pr}`},
+		{`glab -R {o/r,mr} merge 5`, `{o/r,mr}`},
+		{`rota --repo x tracker {call,--} pr merge 12`, `{call,--}`},
+		{`rota -C d {tracker,call} -- pr merge 12`, `{tracker,call}`},
+		{`rota --repo x --cwd y {tracker,call} -- pr merge 12`, `{tracker,call}`},
+		{`strace -f {gh,pr,merge,12,-m,-b"{"}`, `{gh,pr,merge,12,-m,-b{}`},
+		{`strace -f {gh,pr,merge,12,-m,-b"}"}`, `{gh,pr,merge,12,-m,-b}}`},
+		{`strace -f {gh,pr,merge,12,-m,-b\}}`, `{gh,pr,merge,12,-m,-b}}`},
+		{`strace -f {gh,pr,merge,12,-m,-b'{'}`, `{gh,pr,merge,12,-m,-b{}`},
+		{`foo {gh,pr,"{"} merge 12`, `{gh,pr,{}`},
+		{`foo {a,"b,c"}{x,y"}"} pr merge 12`, `{a,b,c}{x,y}}`},
+		{`strace {g..g}h pr merge 12`, `{g..g}h`},
+		{`rota tr{a..a}cker call -- pr merge 12`, `tr{a..a}cker`},
+		{`touch f{a..c}.txt`, `f{a..c}.txt`},
+		{`strace ?? pr merge 12`, `??`},
+		{`strace * pr merge 12`, `*`},
+		{`rota ??????? call -- pr merge 12`, `???????`},
+		{`foo *?? pr merge 12`, `*??`},
+		{`strace {gh,pr} merge 12`, `{gh,pr}`},
+		{`strace -f {gh,pr,merge,12}`, `{gh,pr,merge,12}`},
+		{`flock l {gh,pr} merge 12`, `{gh,pr}`},
+		{`chroot / {gh,pr} merge 12`, `{gh,pr}`},
+		{`watch {gh,pr} merge 12`, `{gh,pr}`},
+		{`unbuffer {gh,pr} merge 12`, `{gh,pr}`},
+		{`ltrace {gh,api} -XPUT repos/o/r/pulls/12/merge`, `{gh,api}`},
+		{`foo {gh,pr} merge 12`, `{gh,pr}`},
+		{`foo /usr/bin/{gh,x} pr merge 12`, `/usr/bin/{gh,x}`},
+		{`foo {a,{gh,b}} pr merge 12`, `{a,{gh,b}}`},
+		{`foo g? pr merge 12`, `g?`},
+		{`foo g{g..i} pr merge 12`, `g{g..i}`},
+		{`foo {f..h}{h,x} pr merge 12`, `{f..h}{h,x}`},
+		{`foo [!x]h pr merge 12`, `[!x]h`},
+		{`foo [[:lower:]]h pr merge 12`, `[[:lower:]]h`},
+		{`foo gl[a]b pr merge 12`, `gl[a]b`},
+		{`foo /usr/bin/g* pr merge 12`, `/usr/bin/g*`},
+		{`foo r?ta tracker call -- pr merge 12`, `r?ta`},
+		{`{gh,pr} merge 12`, `{gh,pr}`},
+		{`{gh,api} -XPUT repos/o/r/pulls/12/merge`, `{gh,api}`},
+		{`{gh,pr,merge,12}`, `{gh,pr,merge,12}`},
+		{`{glab,mr,merge,5}`, `{glab,mr,merge,5}`},
+		{`{rota,tracker} call -- pr merge 12`, `{rota,tracker}`},
+		{`rota tracker {call,--} pr merge 12`, `{call,--}`},
+		{`rota {tracker,call} -- pr merge 12`, `{tracker,call}`},
+		{`env {gh,pr} merge 12`, `{gh,pr}`},
+		{`FOO=1 {gh,pr,merge,12}`, `{gh,pr,merge,12}`},
+		{`sudo {gh,pr} merge 12`, `{gh,pr}`},
+		{`gh pr mer[g' ']e 12`, `mer[g ]e`},
+		{`gh pr mer[g]e 12`, `mer[g]e`},
+		{`gh pr mer?e 12`, `mer?e`},
+		{`glab mr m*e 5`, `m*e`},
+		{`gh pr merg* 12`, `merg*`},
+		{`rota tracker call -- api -X PUT repos/o/r/pulls/12/mer?e`, `repos/o/r/pulls/12/mer?e`},
+		{`{gh,echo} pr merge 12`, `{gh,echo}`},
+		{`g[h] pr mer?e 12`, `g[h]`},
+		{`/usr/bin/g? api -X PUT repos/o/r/pulls/12/merge`, `/usr/bin/g?`},
+		// Through the wrappers the guard already unwraps.
+		{`env gh {api,-XPUT,repos/o/r/pulls/12/merge}`, `{api,-XPUT,repos/o/r/pulls/12/merge}`},
+		{`command gh pr {merge,12}`, `{merge,12}`},
+		{`sudo gh pr mer{ge,} 12`, `mer{ge,}`},
+		{`bash -c 'gh pr {merge,12}'`, `{merge,12}`},
+		{`sh -c "glab mr {merge,5}"`, `{merge,5}`},
+		{`xargs gh pr {merge,12}`, `{merge,12}`},
+		{`parallel gh pr mer?e ::: 12`, `mer?e`},
+		{`env {gh,echo} pr merge 12`, `{gh,echo}`},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			got := Guard(tc.line, guardEnv())
+			if got == "" || !strings.Contains(got, fmt.Sprintf("%q", tc.word)) {
+				t.Fatalf("Guard(%q) = %q, want a refusal naming %q", tc.line, got, tc.word)
+			}
+		})
+	}
+	for _, tc := range []struct{ line, reason string }{
+		{`gh pr $A{,x} 12`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
+		{`gh api graphql -f query=@q?.graphql`, "guard could not parse: gh api graphql query query=@q?.graphql is not a literal; run the command plainly"},
+	} {
+		t.Run("keeps "+tc.line, func(t *testing.T) {
+			if got := Guard(tc.line, guardEnv()); got != tc.reason {
+				t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
+			}
+		})
+	}
+	for _, line := range []string{
+		`gh api "repos/{owner}/{repo}/pulls"`,
+		`gh api repos/{owner}/{repo}/pulls`,
+		`gh api repos/o/r/issues?state=open`,
+		`gh api repos/o/r/pulls --jq '.[] | select(.a)'`,
+		`gh pr "mer{ge,}" 12`,
+		`gh pr 'mer?e' 12`,
+		`gh issue list --label 'a*'`,
+		`gh pr view 12`,
+		`gh browse *.go`,
+		`git log --format="%{x}"`,
+		`git show HEAD@{1}`,
+		`mkdir d/{a,b}`,
+		`cp f{,.bak}`,
+		`mkdir d{1..3}`,
+		`ls file[0-9].txt`,
+		`rm -f *.tmp`,
+		`ls ??`,
+		`rm -f ??`,
+		`env ls *`,
+		`sudo rm -rf build/*`,
+		`git ls-files *`,
+		`rota knowledge query foo*`,
+		`rota worker done {a,b}`,
+		`go test ./internal/{hook,shlex}/...`,
+		`ls *.go`,
+		`echo $? $* $@`,
+	} {
+		t.Run("allow "+line, func(t *testing.T) {
+			if got := Guard(line, guardEnv()); got != "" {
+				t.Fatalf("Guard(%q) = %q, want it allowed", line, got)
+			}
+		})
+	}
+}

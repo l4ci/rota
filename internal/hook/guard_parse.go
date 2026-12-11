@@ -22,6 +22,8 @@ type parsed struct {
 	cmds     [][]string
 	lost     [][]bool
 	split    [][]bool // word held an unquoted expansion
+	pattern  [][]bool // word held an unquoted brace group or glob
+	opaque   [][]bool // word held a brace group with a quoted or escaped brace or comma
 	nested   []string
 	nestedBy []int
 }
@@ -36,16 +38,18 @@ func parseScript(s string) (parsed, error) {
 	sc := &scanner{Scanner: shlex.Scanner{S: s}}
 	var p parsed
 	var cur []string
-	var curLost, curSplit []bool
+	var curLost, curSplit, curPattern, curOpaque []bool
 	lastEnd := -1 // index just past the last word, for `2>file` fd prefixes
 	flush := func() {
 		if len(cur) > 0 {
 			p.cmds = append(p.cmds, cur)
 			p.lost = append(p.lost, curLost)
 			p.split = append(p.split, curSplit)
+			p.pattern = append(p.pattern, curPattern)
+			p.opaque = append(p.opaque, curOpaque)
 			p.nestedBy = append(p.nestedBy, len(sc.Nested))
 		}
-		cur, curLost, curSplit = nil, nil, nil
+		cur, curLost, curSplit, curPattern, curOpaque = nil, nil, nil, nil, nil
 	}
 	for sc.I < len(sc.S) {
 		c := sc.S[sc.I]
@@ -88,6 +92,8 @@ func parseScript(s string) (parsed, error) {
 			cur = dropFdPrefix(cur, lastEnd, sc.I)
 			curLost = curLost[:len(cur)]
 			curSplit = curSplit[:len(cur)]
+			curPattern = curPattern[:len(cur)]
+			curOpaque = curOpaque[:len(cur)]
 			if err := sc.redirect(); err != nil {
 				return p, err
 			}
@@ -98,7 +104,7 @@ func parseScript(s string) (parsed, error) {
 				return p, err
 			}
 		default:
-			dropped, split := sc.Dropped, sc.Split
+			dropped, split, pattern, query, opaque := sc.Dropped, sc.Split, sc.Pattern, sc.Query, sc.Opaque
 			w, err := sc.word()
 			if err != nil {
 				return p, err
@@ -106,12 +112,26 @@ func parseScript(s string) (parsed, error) {
 			cur = append(cur, w)
 			curLost = append(curLost, sc.Dropped > dropped)
 			curSplit = append(curSplit, sc.Split > split)
+			curOpaque = append(curOpaque, sc.Opaque > opaque)
+			curPattern = append(curPattern, patternWord(w, sc.Pattern-pattern, sc.Query-query))
 			lastEnd = sc.I
 		}
 	}
 	flush()
 	p.nested = sc.Nested
 	return p, nil
+}
+
+// patternWord reports whether a word with n unquoted brace groups or globs
+// (q of them `?`) may become other words or file names. One `?` in front of a
+// `key=value` query without a `/` (`issues?state=open`) is the URL query separator, which no
+// file name expansion can turn into a path: such a word stays one word.
+func patternWord(w string, n, q int) bool {
+	if n == 0 {
+		return false
+	}
+	i := strings.IndexByte(w, '?')
+	return !(n == 1 && q == 1 && i > 0 && strings.Contains(w[i:], "=") && !strings.Contains(w[i:], "/"))
 }
 
 // dropFdPrefix removes a bare-digit word glued to a redirection (`2>x`).

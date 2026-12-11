@@ -20,6 +20,15 @@ type Scanner struct {
 	// Split counts the unquoted expansions the scan passed in a word: text
 	// that the shell word-splits and globs, so one word may become several.
 	Split int
+	// Pattern counts the unquoted brace expansions and pathname globs (`?`,
+	// `*`, `[...]`) the scan passed in a word: the shell rewrites the word
+	// into other words, or into file names, before the program runs.
+	Pattern int
+	// Query counts the `?` globs among them.
+	Query int
+	// Opaque counts the brace groups among them that hold a quoted or escaped
+	// brace or comma, which the unquoted text of the word no longer shows.
+	Opaque int
 }
 
 // Peek returns the byte n past the cursor, or 0 past the end.
@@ -90,8 +99,29 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 		case isBreak(c):
 			return b.String(), nil
 		default:
-			if c == '$' && isExpansionStart(sc.Peek(1)) || c == '{' && sc.braceExpansion() {
+			group, opaque := false, false
+			if c == '{' {
+				group, opaque = sc.braceExpansion()
+			}
+			if c == '$' && isExpansionStart(sc.Peek(1)) || group {
 				sc.Split++
+				if c == '{' {
+					sc.Pattern++
+					if opaque {
+						sc.Opaque++
+					}
+				}
+			}
+			if c == '$' && strings.IndexByte("@*?#!-$", sc.Peek(1)) >= 0 && sc.Peek(1) != 0 {
+				// $@, $*, $?, $$ ...: the next byte names the parameter, it is not a glob.
+				b.WriteByte(c)
+				sc.I++
+				c = sc.S[sc.I]
+			} else if c == '*' || c == '?' || c == '[' && sc.globClass() {
+				sc.Pattern++
+				if c == '?' {
+					sc.Query++
+				}
 			}
 			b.WriteByte(c)
 			sc.I++
@@ -105,34 +135,57 @@ func (sc *Scanner) Word(isBreak func(byte) bool) (string, error) {
 // words. It reads the group with the shell's quoting rules (quoted spans and
 // escapes do not end it, nesting counts, only unquoted blanks end the word)
 // and fails closed: a comma or `..` anywhere inside counts, even a quoted one.
-func (sc *Scanner) braceExpansion() bool {
+func (sc *Scanner) braceExpansion() (group, opaque bool) {
 	depth, sep := 0, false
 	for i := sc.I; i < len(sc.S); i++ {
 		switch c := sc.S[i]; {
 		case c == '\\':
+			if i+1 < len(sc.S) && strings.IndexByte("{},", sc.S[i+1]) >= 0 {
+				opaque = true
+			}
 			i++
 		case c == '\'' || c == '"':
 			end := strings.IndexByte(sc.S[i+1:], c)
 			// An unterminated span, or one with an escape or expansion the
 			// scan does not model, fails closed.
-			if end < 0 || strings.ContainsAny(sc.S[i+1:i+1+end], "\\$`") {
-				return true
+			if end < 0 {
+				return true, true
 			}
-			sep = sep || strings.ContainsAny(sc.S[i+1:i+1+end], ",") || strings.Contains(sc.S[i+1:i+1+end], "..")
+			body := sc.S[i+1 : i+1+end]
+			if strings.ContainsAny(body, "\\$`") {
+				return true, true
+			}
+			opaque = opaque || strings.ContainsAny(body, "{},")
+			sep = sep || strings.ContainsAny(body, ",") || strings.Contains(body, "..")
 			i += end + 1
 		case c == '$' || c == '`':
-			return true // $'..', ${..}, $(..) and backticks are not modelled
+			return true, opaque // $'..', ${..}, $(..) and backticks are not modelled
 		case c == '{':
 			depth++
 		case c == '}':
 			if depth--; depth == 0 {
-				return sep
+				return sep, opaque && sep
 			}
 		case c == ',':
 			sep = true
 		case c == '.' && i+1 < len(sc.S) && sc.S[i+1] == '.':
 			sep = true
 		case c == ' ' || c == '\t' || c == '\n':
+			return false, false
+		}
+	}
+	return false, false
+}
+
+// globClass reports whether the unquoted `[` at the cursor has a closing `]`
+// before the word ends, so the shell may read it as a pathname pattern. It
+// fails closed: quotes and escapes inside are not modelled.
+func (sc *Scanner) globClass() bool {
+	for i := sc.I + 1; i < len(sc.S); i++ {
+		switch sc.S[i] {
+		case ']', '\'', '"', '\\':
+			return true // quoted or escaped text inside is not modelled: fail closed
+		case ' ', '\t', '\n', ';', '|', '&', '<', '>', '(', ')':
 			return false
 		}
 	}

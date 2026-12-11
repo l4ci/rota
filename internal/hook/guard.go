@@ -73,15 +73,17 @@ func Guard(command string, env GuardEnv) string {
 }
 
 type guard struct {
-	env    GuardEnv
-	cwd    string   // "" once a cd made it unknowable
-	line   string   // the whole command line, for the mentions-git check
-	lossy  bool     // the script being read came from a word that lost a substitution
-	wrap   scope    // the scope every command of the script being read starts in (parallel)
-	exp    exported // git variables an earlier export on the line set
-	reason string
-	legacy bool            // evaluate the old wrapper reading to preserve a refusal
-	split  map[string]bool // words of the command being read that held an unquoted expansion
+	env     GuardEnv
+	cwd     string   // "" once a cd made it unknowable
+	line    string   // the whole command line, for the mentions-git check
+	lossy   bool     // the script being read came from a word that lost a substitution
+	wrap    scope    // the scope every command of the script being read starts in (parallel)
+	exp     exported // git variables an earlier export on the line set
+	reason  string
+	legacy  bool            // evaluate the old wrapper reading to preserve a refusal
+	split   map[string]bool // words of the command being read that held an unquoted expansion
+	pattern map[string]bool // words of the command being read that held an unquoted brace group or glob
+	quoted  map[string]bool // words whose brace group holds a quoted or escaped brace or comma
 }
 
 type guardErr string
@@ -127,15 +129,25 @@ func (g *guard) script(s string, depth int) error {
 		if g.reason != "" {
 			return nil
 		}
-		saved := g.split
-		g.split = map[string]bool{}
+		saved, savedPattern, savedQuoted := g.split, g.pattern, g.quoted
+		g.split, g.pattern, g.quoted = map[string]bool{}, map[string]bool{}, map[string]bool{}
 		for j, sp := range p.split[i] {
 			if sp {
 				g.split[w[j]] = true
 			}
 		}
+		for j, pt := range p.pattern[i] {
+			if pt {
+				g.pattern[w[j]] = true
+			}
+		}
+		for j, op := range p.opaque[i] {
+			if op {
+				g.quoted[w[j]] = true
+			}
+		}
 		err := g.command(w, p.lost[i], depth, g.wrap)
-		g.split = saved
+		g.split, g.pattern, g.quoted = saved, savedPattern, savedQuoted
 		if err != nil {
 			return err
 		}
@@ -318,6 +330,14 @@ var multiCall = map[string]bool{"busybox": true, "toybox": true}
 
 // command judges one simple command; lost is parallel to words (see parsed).
 func (g *guard) command(words []string, lost []bool, depth int, sc scope) error {
+	err := g.commandWords(words, lost, depth, sc)
+	if err == nil {
+		g.patternCommand(words, sc)
+	}
+	return err
+}
+
+func (g *guard) commandWords(words []string, lost []bool, depth int, sc scope) error {
 	sc = g.exp.seed(sc)
 	if len(sc.replace) > 0 {
 		lost = slices.Clone(lost)
