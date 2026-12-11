@@ -764,6 +764,11 @@ func TestGuardHookCheck(t *testing.T) {
 	if c := o.check(t, have, "guard-hook"); c.Status != Fail || !strings.Contains(c.Hint, "rota hook install --scope") {
 		t.Fatalf("missing: %+v", c)
 	}
+	// An unreadable worker scope remains a diagnostic, not guard evidence.
+	o.write(t, filepath.Join(o.b, "settings.json"), `{nope`)
+	if c := o.check(t, have, "guard-hook"); c.Status != Fail || !strings.Contains(c.Detail, "cannot read "+filepath.Join(o.b, "settings.json")) {
+		t.Fatalf("unreadable: %+v", c)
+	}
 	// Project-local alone does not reach a worker worktree.
 	o.write(t, filepath.Join(o.root, ".claude", "settings.local.json"), guard)
 	if c := o.check(t, have, "guard-hook"); c.Status != Fail || !strings.Contains(c.Detail, "project-local") {
