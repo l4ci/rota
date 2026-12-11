@@ -3,6 +3,8 @@ package extknowledge
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -65,6 +67,57 @@ func TestMigrateSeenMovesTrailingSuffixes(t *testing.T) {
 		if want[ch.Title] != ch.Seen {
 			t.Errorf("%s: seen %q, want %q", ch.Title, ch.Seen, want[ch.Title])
 		}
+	}
+}
+
+func TestMigrateSeenSkipsSubIndexAndFencedLines(t *testing.T) {
+	for _, fence := range []string{"```", "~~~"} {
+		t.Run(fence, func(t *testing.T) {
+			f := splitFixture(t, "")
+			body := "# Godot\n\n" +
+				"- [Networking](networking.md) — gotchas (seen on Godot 4.6)\n\n" +
+				fence + "text\n- **Example** — Leave literal (seen on Godot 4.6)\n" + fence + "\n\n" +
+				"- **Real** — Migrate this (seen on Godot 4.6)\n" +
+				"  Keep continuation (seen on Godot 4.5)\n" +
+				"  " + fence + "text\n- **Nested example** — Leave literal (seen on Godot 4.6)\n  " + fence + "\n"
+			gittest.Commit(t, f.a, "seed migration cases", "topics/godot/README.md", body)
+			gittest.Run(t, f.a, "push", "-q")
+			want := strings.Replace(body, "- **Real** — Migrate this (seen on Godot 4.6)",
+				"- **Real** — Migrate this <!-- seen:godot@4.6 -->", 1)
+			wantChanges := []MigrateChange{{Topic: "Godot", Title: "Real", Seen: "godot@4.6"}}
+			for _, apply := range []bool{false, true} {
+				rep, err := f.clone().MigrateSeen(context.Background(), apply)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(rep.Changes, wantChanges) {
+					t.Errorf("apply=%v changes = %+v, want %+v", apply, rep.Changes, wantChanges)
+				}
+				foundContinuation := false
+				for _, review := range rep.ManualReview {
+					if review.Title != "Real" {
+						t.Errorf("apply=%v unexpected review: %+v", apply, review)
+					}
+					if review.Text == "(seen on Godot 4.5) on a continuation line" {
+						foundContinuation = true
+					}
+				}
+				if !foundContinuation {
+					t.Errorf("apply=%v continuation was not flagged for manual review", apply)
+				}
+				raw, err := os.ReadFile(filepath.Join(f.a, "topics/godot/README.md"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantFile := body
+				if apply {
+					wantFile = want
+				}
+				if string(raw) != wantFile {
+					t.Errorf("apply=%v file = %q, want %q", apply, raw, wantFile)
+				}
+			}
+		})
 	}
 }
 

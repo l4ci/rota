@@ -6,8 +6,10 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/l4ci/rota/internal/bulletedit"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/gittest"
 )
 
@@ -202,5 +204,39 @@ func TestPRModeRetitleLeavesHitsUnderBaseTitle(t *testing.T) {
 		if b.Title == "Table tests" && b.Hits != 1 {
 			t.Fatalf("hits under the base title = %d, want 1", b.Hits)
 		}
+	}
+}
+
+// A hit appended while the log is locked (as rekeyHits holds it between its
+// read and its rename) waits for the lock, so the rewrite cannot drop the row.
+func TestHitWaitsForHitsLock(t *testing.T) {
+	f := newFixture(t, "")
+	c := f.clone()
+	done := make(chan error, 1)
+	early := false
+	err := fsio.Locked(c.hitsPath(), fsio.LockTimeout, func() error {
+		go func() {
+			_, _, err := c.Hit("Go", "Table tests", "game")
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			early = true
+			t.Errorf("Hit finished while the hits lock was held (err %v)", err)
+		case <-time.After(300 * time.Millisecond):
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !early {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, _ := statHits(t, c)
+	if n := m["Go"].Items[0].Hits; n != 1 {
+		t.Fatalf("hits after the lock released = %d, want 1", n)
 	}
 }

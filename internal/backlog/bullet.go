@@ -197,9 +197,8 @@ func ParseFields(line string) Fields {
 	return f
 }
 
-// SetField sets, replaces or clears one trailing field on a bullet line
-// (set_todo_field). field is lowercase and one of SettableFields; the error
-// text is Python's ValueError message.
+// setField formats one trailing field on a bullet line (set_todo_field).
+// Callers validate and normalize the field and value with normalizeSetField.
 //
 //   - present: the value is replaced in place, other fields untouched.
 //   - absent: " Name: value" is appended; detail goes before the first other
@@ -207,18 +206,6 @@ func ParseFields(line string) Fields {
 //   - detail values are written backticked, as capture writes them.
 //   - an empty or whitespace-only value drops the " Name: ..." segment,
 //     delimited by the same next-field lookahead the parser uses.
-func SetField(line, field, value string) (string, error) {
-	settable := false
-	for _, f := range SettableFields {
-		settable = settable || f == field
-	}
-	if !settable {
-		return "", errors.New(field + " is not a settable field; pick one of " + strings.Join(SettableFields, "/"))
-	}
-	return setField(line, field, value)
-}
-
-// setField is SetField without the settable-name check.
 func setField(line, field, value string) (string, error) {
 	cap := capitalize(field)
 	marker := cap + ":"

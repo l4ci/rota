@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -132,8 +133,15 @@ func (c Clone) Hit(topic, title, project string) (string, int, error) {
 			return err
 		}
 		// One O_APPEND write per hit: concurrent rota processes interleave whole
-		// lines, never characters.
-		return fsio.AppendJSONL(p, hitRow{Topic: t.Name, Title: stored, Date: stamp.Date(c.now()), Project: project})
+		// lines, never characters. The lock is the one rekeyHits holds across its
+		// read and rename, so a retitle cannot drop this row.
+		// Locked would create the state dir 0777; keep it private.
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			return err
+		}
+		return fsio.Locked(p, fsio.LockTimeout, func() error {
+			return fsio.AppendJSONL(p, hitRow{Topic: t.Name, Title: stored, Date: stamp.Date(c.now()), Project: project})
+		})
 	})
 	if err != nil {
 		return "", 0, err

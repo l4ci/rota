@@ -90,17 +90,9 @@ func (c Clone) migrateSeen(ctx context.Context, apply bool) (MigrateReport, erro
 		}
 		lines := strings.Split(f.Content, "\n")
 		touched := false
-		for i, l := range lines {
-			if !strings.HasPrefix(l, "- ") && !(strings.HasPrefix(l, " ") || strings.HasPrefix(l, "\t")) {
-				continue
-			}
-			if !strings.HasPrefix(l, "- ") {
-				// A continuation line: left alone, flagged when it holds a suffix.
-				if m := anySeenRe.FindString(l); m != "" {
-					rep.ManualReview = append(rep.ManualReview, MigrateReview{f.Topic.Name, owner(lines, i), m + " on a continuation line"})
-				}
-				continue
-			}
+		for _, b := range f.bullets() {
+			i := b.Line
+			l := lines[i]
 			nl, ch, reviews, err := migrateLine(f.Topic, l)
 			if err != nil {
 				return MigrateReport{}, err
@@ -110,6 +102,11 @@ func (c Clone) migrateSeen(ctx context.Context, apply bool) (MigrateReport, erro
 				rep.Changes = append(rep.Changes, *ch)
 				lines[i] = nl
 				touched = true
+			}
+			for _, continuation := range lines[i+1 : bulletfmt.End(lines, i)] {
+				if m := anySeenRe.FindString(continuation); m != "" {
+					rep.ManualReview = append(rep.ManualReview, MigrateReview{f.Topic.Name, titleOrLine(l), m + " on a continuation line"})
+				}
 			}
 		}
 		if touched {
@@ -129,16 +126,6 @@ func (c Clone) migrateSeen(ctx context.Context, apply bool) (MigrateReport, erro
 	rep.Write, err = c.land(ctx, pol, p)
 	rep.Changed = err == nil
 	return rep, err
-}
-
-// owner is the title of the bullet a continuation line at index i belongs to.
-func owner(lines []string, i int) string {
-	for j := i - 1; j >= 0; j-- {
-		if strings.HasPrefix(lines[j], "- ") {
-			return titleOrLine(lines[j])
-		}
-	}
-	return ""
 }
 
 // migrateLine rewrites one bullet line. ch is nil when the line is unchanged.
