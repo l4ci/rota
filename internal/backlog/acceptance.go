@@ -68,8 +68,13 @@ func TrustedDecisionIDs(comments []tracker.Comment, trust DecisionTrust) (ids []
 	return ids, unchecked, nil
 }
 
+// ErrNoDecisionTrust: the backend cannot say who has write access, so no
+// decision comment on it counts.
+var ErrNoDecisionTrust = errors.New("this backend cannot report who has write access, so a decision comment cannot settle a criterion")
+
 // DecisionIDs is the item's trusted decision comments, for `plan pass --decision`;
-// unchecked reports the authors whose access could not be looked up.
+// unchecked reports the authors whose access could not be looked up. A tracker
+// with no trust source is ErrNoDecisionTrust.
 func (b *Issues) DecisionIDs(ref string) (ids []string, unchecked error, err error) {
 	is, _, err := b.require(ref)
 	if err != nil {
@@ -79,7 +84,11 @@ func (b *Issues) DecisionIDs(ref string) (ids []string, unchecked error, err err
 	if err != nil {
 		return nil, nil, err
 	}
-	return TrustedDecisionIDs(comments, TrustOf(b.ctx(), b.Tracker))
+	trust := TrustOf(b.ctx(), b.Tracker)
+	if trust == nil {
+		return nil, nil, ErrNoDecisionTrust
+	}
+	return TrustedDecisionIDs(comments, trust)
 }
 
 // PlanDecisions lists decision comments in tracker order for plan check. It

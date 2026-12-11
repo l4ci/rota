@@ -403,6 +403,17 @@ func Unset(root, key string, layer Layer) (removed bool, err error) {
 	return unsetAt(layer.path(root), layer.notObject(), key)
 }
 
+// Has is whether the layer's file holds key: what Unset on that layer would
+// remove.
+func Has(root, key string, layer Layer) (bool, error) {
+	cur, err := readStrictObject(layer.path(root), layer.notObject())
+	if err != nil {
+		return false, err
+	}
+	_, ok := Lookup(cur, key)
+	return ok, nil
+}
+
 // unsetAt is Unset on the config file at path.
 func unsetAt(path string, notObject error, key string) (removed bool, err error) {
 	cur, err := readStrictObject(path, notObject)

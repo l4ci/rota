@@ -72,7 +72,7 @@ pass "migrate milestones previews, applies and is idempotent"
   gh issue close 2 >/dev/null
   cp "$ML/db.json" "$ML/before.json"
   OUT=$(hvj migrate labels) || vfail
-  [ "$(echo "$OUT" | jget 'data.changed')" = "false" ] || fail "label preview changed state: $OUT"
+  [ "$(echo "$OUT" | jget 'data.changed')" = "true" ] || fail "label preview must report the change apply would make: $OUT"
   [ "$(echo "$OUT" | jget 'data.issues[0].id')" = "1" ] || fail "preview must list the open legacy issue: $OUT"
   cmp "$ML/db.json" "$ML/before.json" || fail "label preview wrote to the tracker"
   OUT=$(hvj migrate labels --apply) || vfail
