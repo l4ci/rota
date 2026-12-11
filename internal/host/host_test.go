@@ -52,7 +52,7 @@ func TestCapabilities(t *testing.T) {
 		Herdr: {Resubmitter: true, Explainer: true, Labeler: true, TurnReader: true, Watcher: true,
 			PaneSweeper: true, Layouter: true, TabOpener: true, SessionStarter: true, TabLister: true,
 			PaneHost: true, OutputWatcher: true, Snapshotter: true, AgentRecognizer: true},
-		Tmux: {TabOpener: true, PaneHost: true, Operator: true, Snapshotter: true},
+		Tmux: {Resubmitter: true, TabOpener: true, PaneHost: true, Operator: true, Snapshotter: true},
 	}
 	for kind, w := range want {
 		if got := of(New(kind, Deps{}).Capabilities()); got != w {

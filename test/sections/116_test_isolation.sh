@@ -20,6 +20,19 @@ esac
 [ -d "$IS/env/home" ] || fail "isolate_env did not create the pinned home"
 pass "isolate_env strips HERDR_*/TMUX*/ssh-agent state and pins HOME/XDG"
 
+# Hostile parent Git config (absolute GIT_CONFIG_GLOBAL/SYSTEM beat HOME) must not reach fixture Git children,
+# and a config chosen after isolation still applies (#5271).
+HC="$IS/hostile.gitconfig"
+printf '[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /bin/false\n' > "$HC"
+HR="$IS/hostile-repo"; git init -q "$HR"
+env GIT_CONFIG_GLOBAL="$HC" GIT_CONFIG_SYSTEM="$HC" bash -c '. "$1"; isolate_env "$2"
+  git -C "$3" -c user.email=t@t -c user.name=t commit -q --allow-empty -m seed' _ "$ISO" "$IS/hostile-env" "$HR" \
+  || fail "isolate_env left hostile global/system git config active: seed commit failed"
+printf '[user]\n\tname = scratch\n' > "$IS/scratch.gitconfig"
+[ "$(env GIT_CONFIG_GLOBAL="$HC" bash -c '. "$1"; isolate_env "$2"; GIT_CONFIG_GLOBAL="$3" git config --global user.name' _ "$ISO" "$IS/hostile-env2" "$IS/scratch.gitconfig")" = scratch ] \
+  || fail "a git config chosen after isolate_env was not honoured"
+pass "isolate_env neutralizes hostile global/system git config and keeps later overrides"
+
 # The worktree guard fails when the repo's worktree list changes, and only then.
 GR="$IS/repo"; git init -q "$GR"
 git -C "$GR" -c user.email=t@t -c user.name=t commit -q --allow-empty -m seed

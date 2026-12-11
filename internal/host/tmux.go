@@ -199,6 +199,16 @@ func (t *tmux) Send(ctx context.Context, slot, handle, file string) error {
 	return classifySend(t.sendFile(ctx, handle, file, "rota-"+slot))
 }
 
+// SubmitPending submits a brief a previous Send left on the prompt without
+// pasting it again. tmux has no native status, so pane text decides.
+func (t *tmux) SubmitPending(ctx context.Context, slot, handle, file string) (bool, error) {
+	text, err := t.d.readFile(file)
+	if err != nil || !briefOnPrompt(t.pane(ctx, handle), text) {
+		return false, nil
+	}
+	return true, t.submitTyped(ctx, handle)
+}
+
 func (t *tmux) sendFile(ctx context.Context, handle, file, buf string) error {
 	read := func() string { return t.draftPane(ctx, handle) }
 	press := func(k string) {
@@ -227,6 +237,12 @@ func (t *tmux) sendFile(ctx context.Context, handle, file, buf string) error {
 		return ErrNotSubmitted
 	}
 	t.tmux(ctx, "delete-buffer", "-b", buf)
+	return t.submitTyped(ctx, handle)
+}
+
+// submitTyped presses Enter and confirms pickup against the pane just before
+// each nudge, using the same policy for an initial paste and a pending resend.
+func (t *tmux) submitTyped(ctx context.Context, handle string) error {
 	// The paste, or a chip it renders during the settle before Enter, changes
 	// the pane. The baseline is read inside the nudge, just before each Enter,
 	// so only a change after the submit proves the brief was picked up.
