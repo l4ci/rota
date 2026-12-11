@@ -154,14 +154,15 @@ func (e Env) askedFollowUps(ctx context.Context, r *Result, started int, taken [
 			pending(f, "round.reviewLoop is manual; run `rota round transfer "+f.Issue+" --to <free round slot> --body-file <review>`; reserve slots take follow-ups from the auto tick only")
 			continue
 		}
-		started, taken, err = e.startFollowUp(ctx, r, started, taken, followUpStart{
+		var stop bool
+		started, taken, stop, err = e.startFollowUp(ctx, r, started, taken, followUpStart{
 			target:    f.Issue,
 			detail:    ", asked by " + strutil.FirstNonEmpty(f.Who, "a person") + " on " + f.PR,
 			unchecked: "bounce cap, claim, overlap, account preflight and dispatch",
 			pending:   func(why string) { pending(f, why) },
 			start:     func(slot string, reserve bool) error { return src.Start(ctx, f, slot, reserve) },
 		})
-		if err != nil || r.Deferred != "" {
+		if err != nil || stop {
 			return started, taken, err
 		}
 	}
@@ -177,20 +178,21 @@ type followUpStart struct {
 }
 
 // startFollowUp shares the cap, receiver, proposal and transfer rules. A failed
-// start consumes neither cap nor slot; a gate refusal defers later follow-ups.
-func (e Env) startFollowUp(ctx context.Context, r *Result, started int, taken []string, f followUpStart) (int, []string, error) {
+// start consumes neither cap nor slot. stop reports a gate refusal from this
+// start; an earlier merge deferral must not truncate the caller's loop.
+func (e Env) startFollowUp(ctx context.Context, r *Result, started int, taken []string, f followUpStart) (int, []string, bool, error) {
 	switch {
 	case r.Capped != "":
 		f.pending(r.Capped)
-		return started, taken, nil
+		return started, taken, false, nil
 	case started >= e.cap():
 		f.pending(fmt.Sprintf("this tick already used %d of round.autopilotCap", started))
-		return started, taken, nil
+		return started, taken, false, nil
 	}
 	slot, reserve, why := e.followUpSlot(ctx, taken)
 	if slot == "" {
 		f.pending(why)
-		return started, taken, nil
+		return started, taken, false, nil
 	}
 	detail := "to " + slot
 	if reserve {
@@ -199,7 +201,7 @@ func (e Env) startFollowUp(ctx context.Context, r *Result, started int, taken []
 	a := Action{Action: "followup", Target: f.target, Detail: detail + f.detail}
 	r.propose(a, f.unchecked)
 	if e.Observe {
-		return started + 1, append(taken, slot), nil
+		return started + 1, append(taken, slot), false, nil
 	}
 	err := f.start(slot, reserve)
 	switch {
@@ -211,15 +213,16 @@ func (e Env) startFollowUp(ctx context.Context, r *Result, started int, taken []
 			f.onSuccess()
 		}
 	case !isRefusal(err) && errors.As(err, new(*round.BlockedError)):
-		return started, taken, fmt.Errorf("follow-up %s: %w", f.target, err) // no round to work for
+		return started, taken, false, fmt.Errorf("follow-up %s: %w", f.target, err) // no round to work for
 	default:
 		// Nothing the follow-up consumed moved; the next tick tries again.
 		f.pending("the transfer to " + slot + " did not start: " + strutil.FirstLine(err.Error()))
 		if scope, blk := scopeOf(err); scope == scopeGate {
 			r.Deferred = "gate running, deferred: " + blk.Msg
+			return started, taken, true, nil
 		}
 	}
-	return started, taken, nil
+	return started, taken, false, nil
 }
 
 // followUpSlot picks a follow-up's receiver: the first idle active slot, else
@@ -318,7 +321,8 @@ func (e Env) failedFollowUps(ctx context.Context, r *Result, started int, taken 
 		pending := func(reason string) {
 			r.NeedsYou = append(r.NeedsYou, Item{Kind: "followup", Target: ref, Why: "the gate failure on " + ref + " waits: " + reason})
 		}
-		started, taken, err = e.startFollowUp(ctx, r, started, taken, followUpStart{
+		var stop bool
+		started, taken, stop, err = e.startFollowUp(ctx, r, started, taken, followUpStart{
 			target:    ref,
 			detail:    ", gate failed: " + why,
 			unchecked: "queued record, claim, overlap, account preflight and dispatch",
@@ -329,7 +333,7 @@ func (e Env) failedFollowUps(ctx context.Context, r *Result, started int, taken 
 				r.NeedsYou = slices.DeleteFunc(r.NeedsYou, func(it Item) bool { return it.Kind == "gate-failed" && it.Target == ref })
 			},
 		})
-		if err != nil || r.Deferred != "" {
+		if err != nil || stop {
 			return started, taken, err
 		}
 	}

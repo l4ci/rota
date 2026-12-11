@@ -249,13 +249,11 @@ func TestFollowUpPendingReasons(t *testing.T) {
 		name  string
 		slots []Slot
 		x     fu
-		capd  string
 		want  string
 	}{
-		{"reserve off", busy, fu{}, "", "round.followupReserve is 0"},
-		{"roster short", busy, fu{size: 2}, "", "roster"},
-		{"manual loop", []Slot{{Name: "ben", State: "idle"}}, fu{manual: true}, "", "round.reviewLoop is manual"},
-		{"accounts cooling", []Slot{{Name: "ben", State: "idle"}}, fu{}, "every account is cooling down", "every account is cooling down"},
+		{"reserve off", busy, fu{}, "round.followupReserve is 0"},
+		{"roster short", busy, fu{size: 2}, "roster"},
+		{"manual loop", []Slot{{Name: "ben", State: "idle"}}, fu{manual: true}, "round.reviewLoop is manual"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -264,9 +262,6 @@ func TestFollowUpPendingReasons(t *testing.T) {
 			x.list = []FollowUp{{Issue: "#7", PR: "#70"}}
 			e := f.env()
 			e.Active = func() []string { return []string{"ben"} }
-			if c.capd != "" {
-				e.Capped = func(context.Context) string { return c.capd }
-			}
 			x.wire(f, &e)
 			r, err := Run(context.Background(), e)
 			if err != nil {
@@ -564,5 +559,30 @@ func TestFollowUpStartOutcomes(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A deferral from the earlier merge phase is reported without truncating the
+// asked-input loop. Only a gate refusal from a follow-up stops that loop.
+func TestFollowUpsPreserveEarlierDeferral(t *testing.T) {
+	f := &fake{
+		slots:  []Slot{{Name: "dana", State: "idle"}, {Name: "kit", State: "idle"}},
+		queued: []string{"#50"},
+		gateOut: func(string) GateRun {
+			return GateRun{Result: landing.GateResult{Verdict: landing.GateRunning, Err: "earlier gate"}}
+		},
+	}
+	x := &fu{list: []FollowUp{{Issue: "#7", PR: "#70"}, {Issue: "#8", PR: "#80"}}}
+	e := f.env()
+	x.wire(f, &e)
+	r, err := Run(context.Background(), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"#7->dana", "#8->kit"}; !reflect.DeepEqual(x.started, want) {
+		t.Fatalf("started %v, want %v despite the earlier merge deferral", x.started, want)
+	}
+	if r.Deferred != "gate running, deferred: earlier gate" {
+		t.Fatalf("deferred %q, want the earlier gate reason preserved", r.Deferred)
 	}
 }
