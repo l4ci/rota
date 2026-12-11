@@ -50,8 +50,6 @@ func TestIncompleteVerificationRowsAreMalformed(t *testing.T) {
 	const suite = `{"command":"unit","wallSeconds":4,"exitCode":0}`
 	for name, detail := range map[string]string{
 		"no detail":       ``,
-		"null detail":     `,"detail":null`,
-		"text detail":     `,"detail":"x"`,
 		"no tier":         `,"detail":{"wallSeconds":12,"suites":[` + suite + `]}`,
 		"tier not text":   `,"detail":{"tier":1,"wallSeconds":12,"suites":[` + suite + `]}`,
 		"no wall":         `,"detail":{"tier":"test.full","suites":[` + suite + `]}`,
@@ -92,6 +90,12 @@ func TestUnreadableLedgerLineMakesEvidenceUnavailable(t *testing.T) {
 		"bad time":      `{"kind":"merge","ts":"yesterday"}`,
 		"kind not text": `{"kind":1,"ts":"2026-11-06T10:00:00Z"}`,
 		"pr not text":   `{"kind":"merge","ts":"2026-11-06T10:00:00Z","pr":1}`,
+		"time not text": `{"kind":"merge","ts":1}`,
+		"text detail":   `{"kind":"verification","ts":"2026-11-06T10:00:00Z","detail":"x"}`,
+		"null detail":   `{"kind":"verification","ts":"2026-11-06T10:00:00Z","detail":null}`,
+		"number detail": `{"kind":"verification","ts":"2026-11-06T10:00:00Z","detail":1}`,
+		"bool detail":   `{"kind":"verification","ts":"2026-11-06T10:00:00Z","detail":false}`,
+		"array detail":  `{"kind":"verification","ts":"2026-11-06T10:00:00Z","detail":[]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -102,7 +106,8 @@ func TestUnreadableLedgerLineMakesEvidenceUnavailable(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := ReadTelemetry(root, Checkpoint{}, 0, 0)
-			if r.Complete || r.MergedPRsSinceAudit != nil {
+			if r.Complete || r.MergedPRsSinceAudit != nil || r.LastFullGateSeconds != nil || len(r.Suites) != 0 ||
+				!strings.Contains(strings.Join(r.Unavailable, " "), "ledger: unavailable (") {
 				t.Fatalf("accepted: %+v", r)
 			}
 		})

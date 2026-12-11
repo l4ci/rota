@@ -1263,6 +1263,10 @@ module, helpers declared in more than one test file, `package.json` test scripts
 `test.full` or `test.e2e` command references, and README counts that disagree with `--list`. It runs
 no suite and changes no test. A report with no missing evidence records an audit checkpoint.
 
+A ledger line whose `detail` is present but is not a JSON object makes the ledger evidence
+unavailable, including when `detail` is `null`. A missing `detail` is allowed; a verification
+event without measurements is reported as a malformed event.
+
 Two opt-in thresholds (0, the default, disables each) make `/rota-work` and `/rota-orchestrate`
 suggest a maintenance round in their reconcile step: `test.audit.maxFullGateSeconds` (the latest
 measured `test.full` after the last audit is slower) and `test.audit.prsBetweenAudits` (that many
