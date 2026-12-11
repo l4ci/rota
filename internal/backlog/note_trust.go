@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -44,7 +45,7 @@ func NoteTrustOf(ctx context.Context, src any) NoteTrust {
 }
 
 // countedNoteKind is a note kind whose rows gate completion: proof and acceptance.
-func countedNoteKind(kind string) bool { return kind == "proof" || kind == "acceptance" }
+func countedNoteKind(kind string) bool { return artifact.CountedNoteKind(kind) }
 
 // trustedNoteParts keeps the parts trust vouches for and names, sorted and
 // without repeats, the authors of the parts it drops.
