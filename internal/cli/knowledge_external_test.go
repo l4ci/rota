@@ -557,3 +557,23 @@ func TestDoctorReportsUnreadableExternalFiles(t *testing.T) {
 		})
 	}
 }
+
+// A calendar-impossible date is the same refusal (exit 4, nothing written) on
+// external add and external amend.
+func TestKnowledgeExternalBadDateExitsAlike(t *testing.T) {
+	project, clone, _ := extFixture(t, "")
+	if o := knNew(t, project, "b", "knowledge", "add", "--external", "--topic", "Go", "--title", "T1", "--body-file", "-", "--date", "2026-01-05"); o.rc != 0 {
+		t.Fatalf("seed add: %+v", o)
+	}
+	head := gittest.Run(t, clone, "rev-parse", "HEAD")
+	for _, bad := range []string{"2026-02-30", "26-1-1", "yesterday"} {
+		add := knNew(t, project, "b", "knowledge", "add", "--external", "--topic", "Go", "--title", "T2", "--body-file", "-", "--date", bad)
+		amend := knNew(t, project, "", "knowledge", "amend", "--external", "--topic", "Go", "--fragment", "T1", "--date", bad)
+		if add.rc != ExitRefused || amend.rc != ExitRefused {
+			t.Errorf("date %q: add rc=%d %q, amend rc=%d %q; want both %d", bad, add.rc, add.stderr, amend.rc, amend.stderr, ExitRefused)
+		}
+	}
+	if gittest.Run(t, clone, "rev-parse", "HEAD") != head || gittest.Run(t, clone, "status", "--porcelain") != "" {
+		t.Fatal("a refused date wrote something")
+	}
+}
