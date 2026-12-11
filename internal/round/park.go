@@ -56,7 +56,8 @@ func (e Env) gitOut(ctx context.Context, dir string, args ...string) (string, st
 	res, err := e.Git(ctx, dir, args...)
 	out, errOut, code := res.Stdout, res.Stderr, res.ExitCode
 	if err != nil {
-		return "", err.Error(), 127
+		msg, code := worker.StartFailure(err)
+		return "", msg, code
 	}
 	return strings.TrimRight(out, "\n"), strings.TrimSpace(errOut), code
 }
