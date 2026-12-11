@@ -545,6 +545,12 @@ func (h *coreHost) Status(ctx context.Context, slot, s string) AgentStatus {
 		return AgentStatus{State: StatusUnverifiable, Reason: e.Error()}
 	}
 	defer c.Close()
+	// A finished terminal that still matches our identity is proven gone, as
+	// Kill reads it and as herdr reads an exited agent (#5268). Only a
+	// terminal live under another program, or marked lost, stays unverifiable.
+	if coreMatch(v, t) && t.State == "finished" && !h.markedLost(v) {
+		return AgentStatus{State: StatusGone}
+	}
 	if h.checkProgram(v, t) != nil {
 		return AgentStatus{State: StatusUnverifiable, Reason: "worker program was lost or replaced by a shell; recover/reassign"}
 	}
@@ -986,6 +992,17 @@ func (h *coreHost) invalidate(v coreHandle) error {
 		return e
 	}
 	return h.d.FS.WriteFileAtomic(p+".lost", []byte("worker program was lost or replaced; recover/reassign"))
+}
+
+// markedLost reports whether an earlier check recorded the program as
+// replaced. An unreadable record counts as lost: fail closed.
+func (h *coreHost) markedLost(v coreHandle) bool {
+	p, e := h.recordPath(v)
+	if e != nil {
+		return true
+	}
+	_, e = h.d.FS.ReadFile(p + ".lost")
+	return !errors.Is(e, os.ErrNotExist)
 }
 func (h *coreHost) checkProgram(v coreHandle, t coreTerminal) error {
 	p, e := h.recordPath(v)

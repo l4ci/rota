@@ -1464,3 +1464,27 @@ func TestCoreSpawnFromMobileCallerRefusesWithoutOneProjectSpace(t *testing.T) {
 		})
 	}
 }
+
+// A finished terminal that still matches our identity is proven gone, as
+// herdr reads an exited agent (#5268). A replaced-by-shell terminal and a
+// transport error stay unverifiable.
+func TestCoreAdapterStatusFinishedMatchingIsGone(t *testing.T) {
+	h, f := coreFixture(t)
+	s := coreSpawn(t, h)
+	f.state = "finished"
+	if got := h.Status(context.Background(), "dana", s).State; got != StatusGone {
+		t.Fatalf("finished matching terminal status = %q, want gone", got)
+	}
+}
+func TestCoreAdapterStatusReplacedStaysUnverifiable(t *testing.T) {
+	h, f := coreFixture(t)
+	s := coreSpawn(t, h)
+	f.pid = 99
+	if got := h.Status(context.Background(), "dana", s).State; got != StatusUnverifiable {
+		t.Fatalf("replaced terminal status = %q, want unverifiable", got)
+	}
+	f.state = "finished"
+	if got := h.Status(context.Background(), "dana", s).State; got != StatusGone {
+		t.Fatalf("finished after replace = %q, want gone", got)
+	}
+}
