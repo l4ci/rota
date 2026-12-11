@@ -224,6 +224,8 @@ func TestRunTable(t *testing.T) {
 		{"hook skips for detected tmux", Input{Dispatch: "subagent", RoundHost: host.Tmux, Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: good}}}, all, with(nil), "hook", Skip, "not herdr", ""},
 		{"hook skips off herdr", Input{Dispatch: "tmux", Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: good}}}, all, with(nil), "hook", Skip, "not herdr", ""},
 		{"hook skips without accounts", Input{Dispatch: "herdr", RoundHost: host.Herdr}, all, with(nil), "hook", Skip, "no accounts", ""},
+		{"hook skips an account without a dir", Input{Dispatch: "herdr", RoundHost: host.Herdr, Accounts: []config.Account{{Kind: config.KindClaude, Name: "nodir"}}}, all, with(nil), "hook", Skip, "has a dir", ""},
+		{"hook leaves a dirless account out of the probe", Input{Dispatch: "herdr", RoundHost: host.Herdr, Accounts: []config.Account{{Kind: config.KindClaude, Name: "nodir"}, {Kind: config.KindClaude, Name: "a", Dir: good}}}, all, with(nil), "hook", Pass, "a: current", ""},
 		{"hook skips without herdr", herdrIn, without("herdr"), with(nil), "hook", Skip, "see host", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -328,7 +330,8 @@ func TestDiskCheck(t *testing.T) {
 		detail string
 		hint   string
 	}{
-		{"low free space warns", Input{Disk: &Disk{Path: "/tmp", Free: 3 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10, ScanLeftovers: func() ([]string, []string) { return left, nil }}, Warn, "3.0 GiB free (4%), under the 10% threshold", "3 leaked temp dirs"},
+		{"low free space warns", Input{Disk: &Disk{Path: "/tmp", Free: 3 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10, ScanLeftovers: func() ([]string, []string) { return left, nil }}, Warn, "3.0 GiB free (4.0%), under the 10% threshold", "3 leaked temp dirs"},
+		{"share just under the threshold does not round up to it", Input{Disk: &Disk{Path: "/tmp", Free: 46, Total: 1000}, MinFreeDiskPercent: 5}, Warn, "(4.6%), under the 5% threshold", "doctor.minFreeDiskPercent"},
 		{"cleanup warning without leftovers keeps the threshold hint", Input{Disk: &Disk{Path: "/tmp", Free: 3 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10, ScanLeftovers: func() ([]string, []string) { return nil, []string{"cleanup unavailable: registry corrupt"} }}, Warn, "/tmp has", "change the threshold; cleanup unavailable: registry corrupt"},
 		{"leftovers and a warning list both", Input{Disk: &Disk{Path: "/tmp", Free: 3 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10, ScanLeftovers: func() ([]string, []string) { return left, []string{"temp root not checked: x"} }}, Warn, "/tmp has", "3 leaked temp dirs under /tmp (1.2 GiB); temp root not checked: x"},
 		{"low space with nothing to reclaim still warns", Input{Disk: &Disk{Path: "/tmp", Free: 3 * gib, Total: 75 * gib}, MinFreeDiskPercent: 10}, Warn, "/tmp has", "doctor.minFreeDiskPercent"},

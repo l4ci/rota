@@ -75,7 +75,7 @@ type Input struct {
 	Getenv func(string) string
 	Dial   func(context.Context, string) (net.Conn, error)
 
-	// Labels is the bounded remote label scan; nil outside an issue backend.
+	// Labels is the remote label scan (one open-issue list); nil outside an issue backend.
 	Labels *LabelState
 	// StaleClaims are remote claims past their activity threshold; empty adds no rows.
 	StaleClaims []StaleClaim
