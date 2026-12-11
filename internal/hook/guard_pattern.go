@@ -38,6 +38,12 @@ func patternNames(word string, names []string) bool {
 		if strings.Trim(base, "*?[]") == "" {
 			continue
 		}
+		// Bash negates a class with `!`, Go with `^`; POSIX classes
+		// (`[[:alpha:]]`) are not Go syntax at all, so they match anything.
+		if strings.Contains(base, "[:") || strings.Contains(base, "[=") || strings.Contains(base, "[.") {
+			return true
+		}
+		base = strings.ReplaceAll(base, "[!", "[^")
 		for _, n := range names {
 			if m, err := path.Match(base, n); m || err != nil {
 				return true
