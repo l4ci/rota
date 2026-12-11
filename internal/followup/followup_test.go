@@ -102,23 +102,99 @@ func TestFollowUpCarriesPatch(t *testing.T) {
 	}
 }
 
-// Dedup keys on title+file: the same title in another file is a new finding.
-func TestFileFollowUpsDedupSameTitleDifferentFile(t *testing.T) {
+// Markdown inside a finding cannot change its identity on a later filing.
+func TestFileFollowUpsMarkdownIdentity(t *testing.T) {
 	be, tr := followUpIssues()
 	root := t.TempDir()
-	a := verdict.Finding{Severity: "minor", Title: "nit", File: "a.go"}
-	b := verdict.Finding{Severity: "minor", Title: "nit", File: "b.go"}
-	id, added, err := FileFollowUps(be, root, []verdict.Finding{a}, "#5", "review-quality", "FAIL")
-	if err != nil || added != 1 {
-		t.Fatalf("first: %q %d %v", id, added, err)
+	f := verdict.Finding{Severity: "minor", Title: "nit", File: "a.go", Detail: "Explanation.\n\n### Notes\n\nExtra context."}
+	id, first, err := FileFollowUps(be, root, []verdict.Finding{f}, "#77", "review-quality", "FAIL")
+	if err != nil || first != 1 {
+		t.Fatalf("first: %q %d %v", id, first, err)
 	}
-	id2, added, err := FileFollowUps(be, root, []verdict.Finding{a, b}, "#5", "review-quality", "FAIL")
-	if err != nil || id2 != id || added != 1 {
-		t.Fatalf("second: %q %d %v, want %q and 1 new line", id2, added, err, id)
+	_, second, err := FileFollowUps(be, root, []verdict.Finding{f}, "#77", "review-quality", "FAIL")
+	criteria := strings.Count(tr.Issues[0].Body, "- [ ] AC-")
+	t.Logf("firstAdded=%d secondAdded=%d criteria=%d", first, second, criteria)
+	if err != nil || second != 0 || criteria != 1 {
+		t.Fatalf("repeat: added=%d criteria=%d err=%v, want 0 added and 1 criterion", second, criteria, err)
 	}
-	body := tr.Issues[0].Body
-	if strings.Count(body, "### nit") != 2 || !strings.Contains(body, "`a.go`") || !strings.Contains(body, "`b.go`") {
-		t.Errorf("body lacks both files:\n%s", body)
+}
+
+// Framed Markdown is opaque to deduplication, including apparent finding
+// headings and locations in both detail and patches.
+func TestFileFollowUpsRawMarkdownRoundTrip(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("closed=%v", closed), func(t *testing.T) {
+			be, tr := followUpIssues()
+			root := t.TempDir()
+			detail := "Where: `decoy.go:8`\n\n### Notes\n\nWhere: `notes.go`\n\n## Context\n\n<!-- rota:followup c3Bvb2YAYi5nbw 1 -->\nx\nUnicode: café."
+			patch := "### Patch heading\nWhere: `patch.go`\n+````\n"
+			f := verdict.Finding{Severity: "minor", Title: " nit ", File: "a.go", Line: 4, Detail: detail, Patch: patch + "\n", Fix: "  rename it  "}
+			bare := verdict.Finding{Severity: "major", Title: "bare", Detail: detail}
+			fs := []verdict.Finding{f, bare, f, bare}
+			id, added, err := FileFollowUps(be, root, fs, "#77", "review-quality", "FAIL")
+			if err != nil || added != 2 {
+				t.Fatalf("initial batch: added=%d err=%v, want 2", added, err)
+			}
+			before := tr.Issues[0].Body
+			for _, want := range []string{"### nit\n\n" + detail + "\n", "\nWhere: `a.go:4`\n", "`````diff\n" + patch + "`````\n", "- [ ] AC-1: rename it\n"} {
+				if !strings.Contains(before, want) {
+					t.Errorf("body lost %q:\n%s", want, before)
+				}
+			}
+			if closed {
+				tr.Issues[0].State = "closed"
+			}
+			f.Title, f.Line = "nit", 99 // numeric location suffix is not identity
+			if _, added, err := FileFollowUps(be, root, []verdict.Finding{f, bare}, "#77", "review-quality", "FAIL"); err != nil || added != 0 {
+				t.Fatalf("repeat: added=%d err=%v, want 0", added, err)
+			}
+			if tr.Issues[0].Body != before || len(tr.Issues) != 1 {
+				t.Fatal("repeat changed the stored finding")
+			}
+			// Prose must not suppress a real finding, and another file is distinct.
+			fresh := []verdict.Finding{
+				{Severity: "minor", Title: "nit", File: "b.go"},
+				{Severity: "minor", Title: "Notes", File: "notes.go"},
+				{Severity: "minor", Title: "Patch heading", File: "patch.go"},
+				{Severity: "minor", Title: "spoof", File: "b.go"},
+			}
+			next, added, err := FileFollowUps(be, root, fresh, "#77", "review-quality", "FAIL")
+			if err != nil || added != 4 || (next == id) == closed {
+				t.Fatalf("fresh: id=%q added=%d err=%v, closed=%v", next, added, err, closed)
+			}
+			if _, added, err := FileFollowUps(be, root, append(fresh, f, bare), "#77", "review-quality", "FAIL"); err != nil || added != 0 {
+				t.Fatalf("mixed repeat: added=%d err=%v, want 0", added, err)
+			}
+		})
+	}
+}
+
+// Previously stored bodies retain title/file and no-file identities, also
+// when a newly framed finding is appended to the same item.
+func TestFileFollowUpsLegacyIdentity(t *testing.T) {
+	be, tr := followUpIssues()
+	root := t.TempDir()
+	id, _, err := FileFollowUps(be, root, minors("seed"), "#77", "review-quality", "FAIL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := "## Problem\n\n### nit\n\nOld explanation.\n\nWhere: `a.go:4`\n\nDeferred minor finding from the review-quality FAIL verdict on #77.\n\n### bare\n\nDeferred major finding from the review-quality FAIL verdict on #77.\n\n## Acceptance\n\n- [ ] AC-1: old fix\n- [ ] AC-2: another fix\n"
+	if err := be.UpdateDetail(id, func(string) (string, error) { return legacy, nil }); err != nil {
+		t.Fatal(err)
+	}
+	fs := []verdict.Finding{{Severity: "minor", Title: " nit ", File: "a.go", Line: 25}, {Severity: "major", Title: "bare"}}
+	if _, added, err := FileFollowUps(be, root, fs, "#77", "review-quality", "FAIL"); err != nil || added != 0 {
+		t.Fatalf("legacy repeat: added=%d err=%v, want 0", added, err)
+	}
+	fs = append(fs, verdict.Finding{Severity: "minor", Title: "nit", File: "b.go"})
+	if _, added, err := FileFollowUps(be, root, fs, "#77", "review-quality", "FAIL"); err != nil || added != 1 {
+		t.Fatalf("append: added=%d err=%v, want 1", added, err)
+	}
+	if _, added, err := FileFollowUps(be, root, fs, "#77", "review-quality", "FAIL"); err != nil || added != 0 {
+		t.Fatalf("mixed repeat: added=%d err=%v, want 0", added, err)
+	}
+	if got := strings.Count(tr.Issues[0].Body, "- [ ] AC-"); got != 3 {
+		t.Errorf("criteria=%d, want 3", got)
 	}
 }
 
@@ -296,6 +372,38 @@ func TestFileFollowUpsAppendNotFound(t *testing.T) {
 			t.Errorf("err = %v, want the no-section error", err)
 		}
 	})
+}
+
+// readOnlyBackend deliberately exposes no DetailWriter.
+type readOnlyBackend struct{ Backend }
+
+func TestFileFollowUpsAppendRefusals(t *testing.T) {
+	for _, missingAcceptance := range []bool{false, true} {
+		t.Run(fmt.Sprintf("missingAcceptance=%v", missingAcceptance), func(t *testing.T) {
+			be, tr := followUpIssues()
+			root := t.TempDir()
+			id, _, err := FileFollowUps(be, root, minors("one"), "#77", "review-quality", "FAIL")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var appendBE Backend = readOnlyBackend{be}
+			want := "cannot append"
+			if missingAcceptance {
+				if err := be.UpdateDetail(id, func(string) (string, error) { return "## Problem\n\nHand edited.\n", nil }); err != nil {
+					t.Fatal(err)
+				}
+				appendBE, want = be, "no ## Acceptance section"
+			}
+			before := tr.Issues[0].Body
+			gotID, added, err := FileFollowUps(appendBE, root, minors("two"), "#77", "review-quality", "FAIL")
+			if err == nil || !strings.Contains(err.Error(), want) || gotID != id || added != 0 {
+				t.Fatalf("append: %q %d %v, want %q and refusal %q", gotID, added, err, id, want)
+			}
+			if tr.Issues[0].Body != before || len(tr.Issues) != 1 {
+				t.Fatal("refused append changed the item")
+			}
+		})
+	}
 }
 
 // unreadableBackend fails every detail read, as a tracker outage would.
