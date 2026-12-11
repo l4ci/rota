@@ -266,6 +266,16 @@ func TestValidateDocsCustomSegmentAndCRLF(t *testing.T) {
 	}
 }
 
+func TestValidateDocsStarMarkers(t *testing.T) {
+	root := project(t)
+	os.MkdirAll(filepath.Join(root, ".rota/plans"), 0o777)
+	os.WriteFile(rotatree.Doc(root, rotatree.PlansDir, "M01-B01"), []byte("---\nkey: M01-B01\n---\n## Tasks\n* **T1** x\n  * Files: docs/a.md\n  * Files:\n    * docs/b.md\n"), 0o644)
+	ms, _, err := ValidateDocs(root, "M01-B01")
+	if err != nil || len(ms) != 2 {
+		t.Fatalf("got %+v %v", ms, err)
+	}
+}
+
 func TestRenameCheck(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	gittest.Init(t, dir, "main")

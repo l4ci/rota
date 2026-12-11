@@ -349,6 +349,15 @@ func (b *Issues) openIssues() ([]Issue, error) {
 	return items, nil
 }
 
+// closedBefore sorts newest first, then higher issue key. Stable callers
+// retain their input (or sub-repo registry) order for equal timestamps and keys.
+func closedBefore(aTime string, aKey tracker.IssueKey, bTime string, bKey tracker.IssueKey) bool {
+	if aTime != bTime {
+		return aTime > bTime
+	}
+	return tracker.CompareKeys(aKey, bKey) > 0
+}
+
 // closedIssues is the closed items, newest first.
 func (b *Issues) closedIssues() ([]Issue, error) {
 	items, err := b.items("closed")
@@ -357,10 +366,7 @@ func (b *Issues) closedIssues() ([]Issue, error) {
 	}
 	// reverse=True with a stable sort keeps the input order of equal keys.
 	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].ClosedAt != items[j].ClosedAt {
-			return items[i].ClosedAt > items[j].ClosedAt
-		}
-		return tracker.CompareKeys(items[i].Key, items[j].Key) > 0
+		return closedBefore(items[i].ClosedAt, items[i].Key, items[j].ClosedAt, items[j].Key)
 	})
 	return items, nil
 }

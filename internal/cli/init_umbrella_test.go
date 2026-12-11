@@ -52,7 +52,11 @@ func TestInitUmbrellaRegisters(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, ".git"), 0o755)
 	var seededAt string
 	d := testDeps()
-	d.SeedBase = func(r string) error { seededAt = r; return os.MkdirAll(filepath.Join(r, ".rota", "bugs"), 0o755) }
+	d.SeedBase = func(r string) (bool, error) {
+		seededAt = r
+		_, statErr := os.Stat(filepath.Join(r, ".rota", "bugs"))
+		return statErr != nil, os.MkdirAll(filepath.Join(r, ".rota", "bugs"), 0o755)
+	}
 
 	code, env, stderr := umbRunWith(t, d, "--json", "-C", root, "init", "umbrella", "--repos", "web,nope")
 	data := umbData(env)
@@ -285,5 +289,30 @@ func TestInitUmbrellaRefusesHome(t *testing.T) {
 	}
 	if code, env, _ := initRunWith(t, d, home, "init", "umbrella", "--all", "--force"); code != 0 {
 		t.Fatalf("--force: code=%d env=%v", code, env)
+	}
+}
+
+// The CLI carries the base seed's outcome: a seed that only migrated an
+// existing file still reports changed.
+func TestInitUmbrellaKeepsSeedOutcome(t *testing.T) {
+	root := umbrellaFixture(t, "web")
+	os.MkdirAll(filepath.Join(root, ".git"), 0o755)
+	d := testDeps()
+	seedChanged := false
+	d.SeedBase = func(string) (bool, error) { return seedChanged, nil }
+	run := func() any {
+		code, env, stderr := umbRunWith(t, d, "--json", "-C", root, "init", "umbrella", "--all")
+		if code != 0 {
+			t.Fatalf("code=%d env=%v stderr=%s", code, env, stderr)
+		}
+		return umbData(env)["changed"]
+	}
+	run() // first run registers web
+	if got := run(); got != false {
+		t.Fatalf("stable rerun changed=%v", got)
+	}
+	seedChanged = true
+	if got := run(); got != true {
+		t.Fatalf("seed migration changed=%v", got)
 	}
 }

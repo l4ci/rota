@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"github.com/l4ci/rota/internal/repos"
@@ -206,12 +205,8 @@ func reviewRelayResult(res round.Relayed, set roundcfg.Settings, err error) (Res
 	if err != nil {
 		d.Set("escalated", res.Escalated)
 		d.Set("changed", res.Escalated)
-		var we *exitcode.Error
-		if errors.As(err, &we) {
-			if bd, ok := exitcode.DataOf[worker.BlockData](err); ok {
-				d.Set("blockedBy", bd.BlockedBy)
-				return Result{Data: d}, err
-			}
+		if _, ok := exitcode.DataOf[worker.BlockData](err); ok {
+			return Result{Data: d}, err // failWith folds blockedBy
 		}
 		return Result{}, err
 	}
