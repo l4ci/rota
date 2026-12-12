@@ -182,3 +182,15 @@ const (
 	GateAssumptionsMissing = blockedby.AssumptionsMissing
 	GateRulingsMissing     = blockedby.RulingsMissing
 )
+
+// GateVerdictFailed says a recorded gate verdict means the PR was turned away
+// for a defect: not landed and not merely waiting (approval, another gate
+// running, a cancel, a plan answer). The watch and status use it to tell a
+// bounced PR from one that cleared.
+func GateVerdictFailed(verdict string) bool {
+	switch verdict {
+	case "", GatePass, GateMergedRemotely, GateAlreadyMerged, GateApprovalRequired, GateRunning, GateCancelled, GatePlan:
+		return false
+	}
+	return true
+}

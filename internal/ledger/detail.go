@@ -12,6 +12,7 @@ const (
 	keyBundle     = "bundle"    // assign: the bundled issue ids, comma-joined
 	keyPlacement  = "placement" // assign: where the slot was placed and why
 	keyVerdict    = "verdict"   // gate, train
+	keySHA        = "sha"       // gate: the head the gate judged
 	keyTier       = "tier"      // gate, train, verification
 	keySkipped    = "skipped"   // gate, train
 	keyRequestID  = "requestId" // train
@@ -86,7 +87,13 @@ func AssignDetail(headroom *float64, bundle, placement string) *jsonx.Object {
 
 // GateDetail is the detail of a gate row. skipped is a []any of tier names or nil.
 func GateDetail(verdict, tier string, skipped any) *jsonx.Object {
-	return detail(keyVerdict, verdict, keyTier, tier, keySkipped, skipped)
+	return GateDetailAt(verdict, tier, skipped, "")
+}
+
+// GateDetailAt is GateDetail plus the head the gate judged ("" when unknown): it
+// lets a later reader tell a verdict on an older head from one on the current head.
+func GateDetailAt(verdict, tier string, skipped any, sha string) *jsonx.Object {
+	return detail(keyVerdict, verdict, keyTier, tier, keySkipped, skipped, keySHA, sha)
 }
 
 // TrainDetail is the detail of a train row.
@@ -156,6 +163,9 @@ func ReplyDetail(event, body string, seq int) *jsonx.Object {
 
 // Verdict reads a gate or train row's verdict, "" when absent.
 func (e Entry) Verdict() string { return e.detailStr(keyVerdict) }
+
+// GateSHA reads the head a gate row judged, "" when the row has none.
+func (e Entry) GateSHA() string { return e.detailStr(keySHA) }
 
 // Tier reads a gate, train or verification row's tier, "" when absent.
 func (e Entry) Tier() string { return e.detailStr(keyTier) }

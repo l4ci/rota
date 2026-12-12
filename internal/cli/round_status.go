@@ -304,6 +304,7 @@ func rowList(rows []round.Row) []any {
 		}
 		setIf(o, "state", r.State)
 		setIf(o, "outcome", r.Outcome)
+		setIf(o, "gateFailed", r.GateFailed)
 		setIf(o, "tab", r.Tab)
 		o.Set("registered", r.Registered)
 		o.Set("drift", jsonx.Strings(r.Drift))
@@ -367,6 +368,10 @@ func dash(s string) string {
 func hostStateText(r round.Row) string {
 	if r.HostState == worker.LivenessUnverifiable && r.Evidence != "" {
 		return r.HostState + ":" + r.Evidence
+	}
+	// A PR the last gate refused, still at the head it judged, is not plain done.
+	if r.GateFailed != "" {
+		return strutil.FirstNonEmpty(r.HostState, "done") + "/gate-failed@" + r.GateFailed
 	}
 	// A partial or failed report shows beside the state; a plain done adds nothing.
 	if worker.OutcomeOpen(r.Outcome) {
