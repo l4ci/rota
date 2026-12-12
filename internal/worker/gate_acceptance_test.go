@@ -117,3 +117,19 @@ func TestCheckClosesIgnoresNotesFromAnAuthorWithoutPush(t *testing.T) {
 		t.Fatalf("outcome %+v: want unmet acceptance naming mallory", out)
 	}
 }
+
+// A trusted acceptance note that lacks a part must not let the PR land, even
+// when the surviving part marks every criterion met. Same fixture as
+// internal/backlog TestUnmetAcceptanceRefusesIncompleteNote.
+func TestCheckClosesRefusesIncompleteAcceptanceNote(t *testing.T) {
+	key := tracker.NumKey(5)
+	is := tracker.Issue{Key: key, State: "open", Body: "## Acceptance\n- [ ] AC-1: works\n", Comments: []tracker.Comment{
+		{ID: "1", Author: "maintainer", Body: "<!-- rota:acceptance 1/2 -->\n- AC-1 · 2026-12-11 · abc1234 · tests · works\n"},
+		{ID: "2", Author: "maintainer", Body: "<!-- rota:proof -->\n## Proof\n- 2026-12-11 · tests · PASS · abc1234 · ok\n"},
+	}}
+	issues := &acceptanceIssues{items: map[tracker.IssueKey]tracker.Issue{key: is}}
+	out := checkCloses(context.Background(), closesInput{Slot: "kit", PR: "https://github.com/o/r/pull/12", Keys: keys(5), Source: tracker.ClosingSource{Body: "Closes #5"}, Issues: issues, Forge: &seamReporter{nums: []int{5}, known: true}})
+	if out.Broke == "" || !strings.Contains(out.Broke, "incomplete") {
+		t.Fatalf("gate accepted a torn acceptance note: %+v", out)
+	}
+}

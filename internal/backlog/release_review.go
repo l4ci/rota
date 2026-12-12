@@ -207,7 +207,7 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 		if _, err := b.completionAcceptance(is, id, CompleteInput{Reason: "done"}, notes); err != nil {
 			return MergeResult{}, err
 		}
-		n, ignored, err := notes.proofCount(id, b.CountProof)
+		n, ignored, err := notes.proofCount(b.CountProof)
 		if err != nil {
 			return MergeResult{}, err
 		}
