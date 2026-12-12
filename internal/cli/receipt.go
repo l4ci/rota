@@ -229,8 +229,10 @@ type inputsFunc func(c *Ctx, root string, args []string) []string
 
 // fingerprint is the call's identity: the repo, the positional arguments and
 // every flag the caller set, except the request id itself. A *-file flag counts
-// by its content, not its path: stdin ("-") is read once here and handed back to
-// the verb, so "the same arguments" means the same inputs.
+// by its content as well as its path (the hash is appended to the path, so a
+// rename is a different call): stdin ("-") and each file are read once here and
+// handed back to the verb through readBodyInput, so "the same arguments" means
+// the same bytes the verb acts on.
 func fingerprint(c *Ctx, fs *flag.FlagSet, args []string) string {
 	var parts []string
 	fs.Visit(func(f *flag.Flag) {
@@ -246,6 +248,12 @@ func fingerprint(c *Ctx, fs *flag.FlagSet, args []string) string {
 			}
 			if v == "-" && err == nil {
 				c.Stdin = bytes.NewReader(b)
+			} else if v != "-" && err == nil {
+				// The verb reads these same bytes, not the path again.
+				if c.fileInputs == nil {
+					c.fileInputs = map[string][]byte{}
+				}
+				c.fileInputs[v] = b
 			}
 			if err != nil {
 				v += "#unreadable"

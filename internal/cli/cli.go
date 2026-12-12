@@ -100,6 +100,12 @@ type Ctx struct {
 	// verbArgs is what followed the verb words, global flags removed: what
 	// the bug log records.
 	verbArgs []string
+
+	// readFile reads a path input; nil means os.ReadFile. Tests inject it.
+	readFile func(string) ([]byte, error)
+	// fileInputs holds the bytes a receipted call already read from each
+	// *-file path, so the verb acts on the bytes the fingerprint hashed.
+	fileInputs map[string][]byte
 }
 
 // Context is the verb's context. run cancels it on SIGINT and SIGTERM, so a

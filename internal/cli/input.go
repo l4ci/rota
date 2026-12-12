@@ -18,8 +18,14 @@ func readBodyInput(c *Ctx, flagName, path string, exit int) ([]byte, error) {
 	var err error
 	if path == "-" {
 		b, err = io.ReadAll(c.Stdin)
+	} else if cached, ok := c.fileInputs[path]; ok {
+		b = cached
 	} else {
-		b, err = os.ReadFile(path)
+		read := os.ReadFile
+		if c.readFile != nil {
+			read = c.readFile
+		}
+		b, err = read(path)
 	}
 	if err != nil {
 		return nil, exitcode.Errf(exit, "cannot read --%s: %v: %s", flagName, unwrapPathErr(err), path)
