@@ -1108,22 +1108,8 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 		if rec == nil {
 			return nil
 		}
-		pr, relays := rec.PR, append([]any{}, rec.Relays...)
-		if err := editSlot(root, o.To, func(s *worker.Slot) error {
-			s.SetPR(pr)
-			s.AppendRelays(relays)
-			seen := o.ReviewSeen
-			if seen == "" && rec.Adopted {
-				seen = rec.ReviewSeen
-			}
-			if seen != "" {
-				s.SetReviewSeen(seen)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		return worker.RemoveQueuedPR(root, pr)
+		_, err := worker.AdoptQueuedPR(root, rec.PR, o.To, o.ReviewSeen)
+		return err
 	}
 
 	// The receiver resuming its transfer keeps the attempt its brief named.
