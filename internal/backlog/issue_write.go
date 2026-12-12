@@ -341,7 +341,7 @@ func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 	notes := b.noteSnapshot(is)
 	acceptanceRecord, err := completionPreflight(itemID, in,
 		func() (string, error) { return b.completionAcceptance(is, itemID, in, notes) },
-		func() (int, []string, error) { return notes.proofCount(itemID, b.CountProof) })
+		func() (int, []string, error) { return notes.proofCount(b.CountProof) })
 	if err != nil {
 		return false, err
 	}

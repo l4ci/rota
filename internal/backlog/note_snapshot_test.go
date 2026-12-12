@@ -2,6 +2,7 @@ package backlog
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -139,5 +140,33 @@ func TestAcceptanceSnapshotNormalizesProof(t *testing.T) {
 	}
 	if err := b.CheckAcceptance("1", CompleteInput{Reason: "done"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// tornAcceptance is one trusted author's acceptance note that says 2 parts but
+// has only part 1, which marks AC-1 met. The same fixture shape is used by
+// note_trust_test.go and internal/worker/gate_acceptance_test.go.
+func tornAcceptance(author string) []tracker.Comment {
+	return []tracker.Comment{{ID: "1", Author: author, Body: "<!-- rota:acceptance 1/2 -->\n- AC-1 · 2026-12-11 · abc1234 · tests · works\n"}}
+}
+
+func provenPass() tracker.Comment {
+	return proofNote("maintainer", "- 2026-12-11 · tests · PASS · abc1234 · ok\n")
+}
+
+func TestUnmetAcceptanceRefusesIncompleteNote(t *testing.T) {
+	cases := map[string][]tracker.Comment{
+		"missing part":   append(tornAcceptance("maintainer"), provenPass()),
+		"duplicate part": append([]tracker.Comment{{ID: "1", Author: "maintainer", Body: "<!-- rota:acceptance 1/2 -->\n- AC-1 · 2026-12-11 · abc1234 · tests · works\n"}, {ID: "2", Author: "maintainer", Body: "<!-- rota:acceptance 1/2 -->\nx\n"}}, provenPass()),
+		"mixed authors":  append(append(tornAcceptance("maintainer"), tracker.Comment{ID: "2", Author: "fake-user", Body: "<!-- rota:acceptance 2/2 -->\n\n"}), provenPass()),
+	}
+	for name, comments := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := UnmetAcceptance("1", trustAC, comments, proof.Lookup, nil, func(c tracker.Comment) (bool, error) { return c.Author == "maintainer", nil })
+			var ref *RefusedError
+			if !errors.As(err, &ref) || !strings.Contains(ref.Msg, "incomplete") {
+				t.Fatalf("want incomplete-note refusal, got %v", err)
+			}
+		})
 	}
 }

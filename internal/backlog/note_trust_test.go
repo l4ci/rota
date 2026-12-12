@@ -63,12 +63,12 @@ func TestUnmetAcceptanceIgnoresUntrustedNotes(t *testing.T) {
 	b := trustIssues(t, mark, proof)
 	is, _, _ := b.require("1")
 	comments, _ := b.Tracker.Comments(context.Background(), is.Key)
-	unmet, ignored, err := UnmetAcceptance(is.Body, comments, lookup, nil, NoteTrustOf(context.Background(), b.Tracker))
+	unmet, ignored, err := UnmetAcceptance("1", is.Body, comments, lookup, nil, NoteTrustOf(context.Background(), b.Tracker))
 	if err != nil || len(unmet) != 1 || len(ignored) != 1 || ignored[0] != "mallory" {
 		t.Fatalf("unmet %v ignored %v err %v", unmet, ignored, err)
 	}
 	mark.Author, proof.Author = "maintainer", "fake-user"
-	unmet, ignored, err = UnmetAcceptance(is.Body, []tracker.Comment{mark, proof}, lookup, nil, NoteTrustOf(context.Background(), b.Tracker))
+	unmet, ignored, err = UnmetAcceptance("1", is.Body, []tracker.Comment{mark, proof}, lookup, nil, NoteTrustOf(context.Background(), b.Tracker))
 	if err != nil || len(unmet) != 0 || len(ignored) != 0 {
 		t.Fatalf("trusted notes must count: unmet %v ignored %v err %v", unmet, ignored, err)
 	}
@@ -160,5 +160,14 @@ func TestTornNoteRefusalSaysRetryBeforeRemove(t *testing.T) {
 	retry, rm := strings.Index(ref.Msg, "retry"), strings.Index(ref.Msg, "rota item note rm")
 	if retry < 0 || rm < 0 || retry > rm || !strings.Contains(ref.Msg, "still") {
 		t.Fatalf("retry must come before rm and rm only after a failed retry: %q", ref.Msg)
+	}
+}
+
+// item show reads the acceptance note through NoteGetTrusted: the same torn
+// fixture the gate and the snapshot refuse (see note_snapshot_test.go).
+func TestNoteGetTrustedRefusesTornAcceptance(t *testing.T) {
+	b := trustIssues(t, tornAcceptance("maintainer")...)
+	if _, _, _, err := b.NoteGetTrusted("1", "acceptance"); err == nil || !strings.Contains(err.Error(), "incomplete") {
+		t.Fatalf("want incomplete refusal, got %v", err)
 	}
 }
