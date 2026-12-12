@@ -63,14 +63,8 @@ func (e Env) acceptable(ctx context.Context, root string, be Board, s *worker.Sl
 	if err != nil {
 		return false
 	}
-	if d, err := DecisionOf(be.Capabilities(), *it); err == nil && d == DecisionResearch {
-		return true
-	}
-	if !IsReviewTitle(it.Title) {
-		return false
-	}
-	minted, err := e.mintedReview(ctx, root, be, it)
-	return err == nil && minted
+	d, err := e.Deliverable(ctx, root, be, it)
+	return err == nil && d != DeliverPR
 }
 
 // settled is the slot half of parkable: no partial or failed report, a state
