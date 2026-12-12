@@ -95,15 +95,23 @@ func (runner gateRun) stepPRMatches(result landing.GateResult, target GateTarget
 		g.verdict(landing.GatePRMismatch, "error: "+msg, "")
 		return true, nil
 	}
-	// OPEN, MERGED or CLOSED on both forges.
-	switch {
-	case info.State != "OPEN":
-		g.res.AlreadyMerged = info.State == "MERGED"
-		return finish(mismatch(fmt.Sprintf("PR %s is %s, not open", g.prNum, info.State)))
-	case info.Base != cmp.Or(g.o.PRBase, g.o.Base):
-		return finish(mismatch(fmt.Sprintf("PR %s targets '%s', the gate's base is '%s' — stacked PR?", g.prNum, info.Base, cmp.Or(g.o.PRBase, g.o.Base))))
-	case info.Head != g.branch:
-		return finish(mismatch(fmt.Sprintf("PR %s is headed by '%s', slot %s verified '%s'", g.prNum, info.Head, g.o.Slot, g.branch)))
+	// check holds one PR read to its identity: open, aimed at the gate's base and
+	// headed by the slot's branch. It runs on every read, first or re-read, and
+	// the SHA is compared last. OPEN, MERGED or CLOSED on both forges.
+	check := func(info *tracker.PRInfo) string {
+		switch {
+		case info.State != "OPEN":
+			g.res.AlreadyMerged = info.State == "MERGED"
+			return fmt.Sprintf("PR %s is %s, not open", g.prNum, info.State)
+		case info.Base != cmp.Or(g.o.PRBase, g.o.Base):
+			return fmt.Sprintf("PR %s targets '%s', the gate's base is '%s' — stacked PR?", g.prNum, info.Base, cmp.Or(g.o.PRBase, g.o.Base))
+		case info.Head != g.branch:
+			return fmt.Sprintf("PR %s is headed by '%s', slot %s verified '%s'", g.prNum, info.Head, g.o.Slot, g.branch)
+		}
+		return ""
+	}
+	if msg := check(info); msg != "" {
+		return finish(mismatch(msg))
 	}
 	// The forge can lag a push: origin has the commit and the PR still names the
 	// old head. Read again a bounded number of times before calling it a mismatch.
@@ -114,8 +122,8 @@ func (runner gateRun) stepPRMatches(result landing.GateResult, target GateTarget
 			return finish(g.broke(fmt.Sprintf("could not re-read PR %s from %s", g.prNum, g.provider)))
 		}
 		info = &v
-		if info.State != "OPEN" || info.Head != g.branch {
-			break
+		if msg := check(info); msg != "" {
+			return finish(mismatch(msg))
 		}
 	}
 	if info.HeadSHA != g.verified {

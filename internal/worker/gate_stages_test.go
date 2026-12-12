@@ -6,6 +6,7 @@ import (
 	"github.com/l4ci/rota/internal/landing"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
@@ -100,6 +101,63 @@ func TestGatePRMatchesSuppliedHead(t *testing.T) {
 			}
 			if info.Head != c.branch || info.Base != c.base || info.HeadSHA != head {
 				t.Fatalf("changed supplied PR: %+v", info)
+			}
+		})
+	}
+}
+
+// seqPRForge answers each PRView with the next info, repeating the last.
+type seqPRForge struct {
+	Forge
+	infos []tracker.PRInfo
+	calls *int
+}
+
+func (f seqPRForge) PRView(context.Context, int) (tracker.PRInfo, error) {
+	i := min(*f.calls, len(f.infos)-1)
+	*f.calls++
+	return f.infos[i], nil
+}
+
+// The forge can lag a push. Every re-read gets the same state, base and branch
+// checks as the first, so a PR retargeted or closed while the SHA catches up is
+// refused with its own verdict, not accepted on a matching SHA.
+func TestGatePRMatchesRetryRechecksIdentity(t *testing.T) {
+	dir := gittest.NewRepo(t, "main")
+	gittest.Commit(t, dir, "head", "work.txt", "work")
+	head := gittest.Run(t, dir, "rev-parse", "HEAD")
+	e := Env{Config: diskConfig, Git: git.Exec, Sleep: func(time.Duration) {}}
+	run := gateRun{Env: e.withContext(bg), e: e, ctx: bg, root: dir, o: GateOpts{Slot: "kit", Base: "main"}}
+	lagging := tracker.PRInfo{State: "OPEN", Head: "kit/5-second", Base: "main", HeadSHA: "old"}
+	for _, c := range []struct {
+		name    string
+		reread  tracker.PRInfo
+		wantErr string
+		merged  bool
+	}{
+		{"base changed", tracker.PRInfo{State: "OPEN", Head: "kit/5-second", Base: "kit/5-first", HeadSHA: head}, "targets 'kit/5-first'", false},
+		{"merged", tracker.PRInfo{State: "MERGED", Head: "kit/5-second", Base: "main", HeadSHA: head}, "is MERGED, not open", true},
+		{"closed", tracker.PRInfo{State: "CLOSED", Head: "kit/5-second", Base: "main", HeadSHA: head}, "is CLOSED, not open", false},
+		{"branch changed", tracker.PRInfo{State: "OPEN", Head: "kit/6-other", Base: "main", HeadSHA: head}, "is headed by 'kit/6-other'", false},
+		{"unchanged catches up", tracker.PRInfo{State: "OPEN", Head: "kit/5-second", Base: "main", HeadSHA: head}, "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			calls := 0
+			forged := gateForgeResult{provider: "github", forge: seqPRForge{infos: []tracker.PRInfo{lagging, c.reread}, calls: &calls}}
+			target := GateTarget{Branch: "kit/5-second", PR: ghURL}
+			first := lagging
+			_, result, done, err := run.stepPRMatches(landing.GateResult{}, target, forged, true, gateRefsResult{head: "HEAD"}, &first)
+			if err != nil || done != (c.wantErr != "") || result.AlreadyMerged != c.merged {
+				t.Fatalf("result=%+v done=%v err=%v", result, done, err)
+			}
+			if c.wantErr == "" {
+				if result.Verdict != "" {
+					t.Fatalf("verdict=%q, want none", result.Verdict)
+				}
+				return
+			}
+			if result.Verdict != landing.GatePRMismatch || !strings.Contains(result.Err, c.wantErr) {
+				t.Fatalf("verdict=%q err=%q, want mismatch containing %q", result.Verdict, result.Err, c.wantErr)
 			}
 		})
 	}
