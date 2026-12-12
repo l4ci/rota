@@ -280,7 +280,7 @@ func watchResult(c *Ctx, root, cd string, lenv roundlease.Env, res roundwatch.Re
 			text = append(text, an.Text())
 		}
 	}
-	text = addTrainNudge(c, root, d, text)
+	text = addWatchTrainNudge(c, root, cd, d, text)
 	if stopped != "" {
 		d.Set("autopilotStopped", stopped)
 		text = append(text, "autopilot\tstopped\t"+stopped)

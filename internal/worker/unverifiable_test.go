@@ -172,3 +172,46 @@ func TestWaitOnEventsReturnsAnUnverifiableSlotWhenItComesDue(t *testing.T) {
 		t.Errorf("returned after %s: the event wait was not bounded by the deadline", took)
 	}
 }
+
+// flakyStatusHost answers its first Status call as unverifiable and every
+// later one as working: one probe lost contact, the next one did not.
+type flakyStatusHost struct {
+	watcherHost
+	mu    sync.Mutex
+	calls int
+}
+
+func (f *flakyStatusHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(f) }
+func (f *flakyStatusHost) Status(context.Context, string, string) host.AgentStatus {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.calls == 1 {
+		return host.AgentStatus{State: host.StatusUnverifiable, Reason: "host-unreachable"}
+	}
+	return host.AgentStatus{State: "working"}
+}
+
+// #5369 AC-3: a slot one probe reports unverifiable past the threshold is
+// probed again before the wait returns it; a live second read ends it.
+func TestWaitProbesAnOverdueUnverifiableSlotAgainBeforeReturningIt(t *testing.T) {
+	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+	h := &flakyStatusHost{watcherHost: watcherHost{newWaitHost("herdr")}}
+	h.set("w1", "working...\n", host.AgentStatus{})
+	e := envWith(h)
+	after := 30 * time.Minute
+	if err := Update(dir, func(d *Doc) {
+		s := d.Slot("w1")
+		s.Raw().Set("state", "unverifiable")
+		s.Raw().Set("activeAt", stamp.Format(e.Now().Add(-40*time.Minute)))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.Wait(bg, dir, WaitOpts{Timeout: 200 * time.Millisecond, UnverifiableAfter: after})
+	if err != nil || !res.TimedOut {
+		t.Fatalf("one lost probe was reported: %+v %v", res, err)
+	}
+	if h.calls < 2 {
+		t.Errorf("status probed %d times, want a second probe before reporting", h.calls)
+	}
+}
