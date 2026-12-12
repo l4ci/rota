@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -481,5 +482,43 @@ func TestReceiptShowPendingPrintsTheOriginalArguments(t *testing.T) {
 	_, out, _ = rotaIn(t, dir, "receipt", "show", "fail-2")
 	if !strings.Contains(out, "--agent=ben 42") {
 		t.Errorf("text must print the arguments: %q", out)
+	}
+}
+
+// A *-file path is read once per receipted call: the verb gets the bytes the
+// fingerprint hashed, even when the file changes in between.
+func TestReceiptFileInputReadOnceFeedsFingerprintAndVerb(t *testing.T) {
+	dir := workerProject(t, `{}`)
+	reads := 0
+	var got string
+	verb := func(fs *flag.FlagSet) RunFunc {
+		body := fs.String("body-file", "", "")
+		return func(c *Ctx, args []string) (Result, error) {
+			b, err := readBodyInput(c, "body-file", *body, ExitUsage)
+			got = string(b)
+			d := jsonx.NewObject()
+			d.Set("changed", true)
+			return Result{Data: d}, err
+		}
+	}
+	old, _ := os.Getwd()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chdir(old) })
+	fs := flag.NewFlagSet("x", flag.ContinueOnError)
+	run := receipted("round assign", verb)(fs)
+	if err := fs.Parse([]string{"--request-id", "r1", "--body-file", "answers.md", "42"}); err != nil {
+		t.Fatal(err)
+	}
+	c := &Ctx{Path: "rota round assign", Stderr: &bytes.Buffer{}, dashAt: -1, readFile: func(string) ([]byte, error) {
+		reads++
+		return []byte(fmt.Sprintf("version %d", reads)), nil // the file changes on every read
+	}}
+	if _, err := run(c, fs.Args()); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 || got != "version 1" {
+		t.Errorf("one read must feed both: reads=%d verb got %q", reads, got)
 	}
 }
