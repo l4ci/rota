@@ -129,10 +129,13 @@ type NoteSlot interface {
 }
 
 // NoteDocs keeps one document per key as a note. Open resolves key to its
-// slot and the name errors use for it.
+// slot and the name errors use for it. LockPath, when set, names the lockfile
+// that Create holds around its existence check and write; a caller that
+// already holds a wider lock leaves it nil so no lock is taken twice.
 type NoteDocs struct {
-	Kind string
-	Open func(key string) (slot NoteSlot, what string, err error)
+	Kind     string
+	Open     func(key string) (slot NoteSlot, what string, err error)
+	LockPath func(key string) string
 }
 
 // CreateNote stores text in an empty slot, refusing (exit 4) when it holds
@@ -147,13 +150,21 @@ func CreateNote(kind string, slot NoteSlot, what, text string) error {
 	return err
 }
 
-// Create stores a new note under key, refusing (exit 4) when it exists.
+// Create stores a new note under key, refusing (exit 4) when it exists. With
+// LockPath set, the slot is opened and checked under that lock, so two
+// creators sharing it cannot both see an empty slot.
 func (d NoteDocs) Create(key, text string) error {
-	slot, what, err := d.Open(key)
-	if err != nil {
-		return err
+	create := func() error {
+		slot, what, err := d.Open(key)
+		if err != nil {
+			return err
+		}
+		return CreateNote(d.Kind, slot, what, text)
 	}
-	return CreateNote(d.Kind, slot, what, text)
+	if d.LockPath == nil {
+		return create()
+	}
+	return fsio.Locked(d.LockPath(key), fsio.LockTimeout, create)
 }
 
 // Read adds the newline the old helper printed after a note.
