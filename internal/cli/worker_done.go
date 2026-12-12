@@ -108,15 +108,26 @@ func doneDeps(c *Ctx, root, poolRoot string) worker.DoneDeps {
 			return targetedProof(c, open, root, dir, command, base, head, ids)
 		},
 		// A backlog that cannot be read treats the item as code.
-		IsReview: func(id string) bool {
+		// The same minted check as `round accept`, trusted comment included: a
+		// code item named like a review still needs its PR. Only a review-shaped
+		// title builds the forge env. A backlog that cannot be read treats the item as
+		// code; a failed trust lookup is an error.
+		IsReview: func(id string) (bool, error) {
 			be, err := open()
 			if err != nil {
-				return false
+				return false, nil
 			}
 			it, err := be.Get(id)
-			// Title and the registry's minted record, as `round accept` requires:
-			// a code item named like a review still needs its PR.
-			return err == nil && round.IsReviewTitle(it.Title) && round.MintedReviews(poolRoot)[worker.NormID(it.ID)]
+			if err != nil {
+				return false, nil
+			}
+			if !round.IsReviewTitle(it.Title) {
+				return false, nil
+			}
+			d := c.deps()
+			env := buildRoundEnv(c.Context(), poolRoot, d, true, d.workerEnv().WithDefaults(), nil)
+			dl, err := env.Deliverable(c.Context(), poolRoot, be, it)
+			return dl == round.DeliverReview, err
 		},
 	}
 }

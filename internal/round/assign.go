@@ -862,13 +862,18 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 			return worker.RecordItemStart(root, worker.NormID(id), e.now())
 		}},
 	}...)
+	// What the item delivers decides the brief; a failed mint lookup stops here.
+	deliver, err := e.Deliverable(ctx, root, be, it)
+	if err != nil {
+		return nil, nil, err
+	}
 	set := e.Round
 	d := &delivery{Slot: agent, Task: id, Branch: func() string { return res.Branch }, Kind: run.kind, Model: res.Model, Placement: run.placement, Round: rnd,
 		Brief: func() string {
 			return e.taskBrief(ctx, root, be, taskBriefSpec{agent: agent, id: id, branch: res.Branch, contract: run.brief,
 				decisions: run.decisions, decisionContext: run.decisionContext, siblings: o.Siblings, bundle: res.Bundle,
 				tier: briefFacts{kind: run.kind, tier: run.tier, model: res.Model, reason: run.reason, pick: run.pick, decision: run.decision,
-					review: IsReviewTitle(it.Title), smoke: res.SmokeSection, attempt: attempt, base: run.base,
+					review: deliver == DeliverReview, smoke: res.SmokeSection, attempt: attempt, base: run.base,
 					sibling: bo.otherSlot(), siblingBranch: bo.otherBranch()}.tierBrief(set)})
 		}}
 	// 8-9. The account, the pointer brief and the hand-off.

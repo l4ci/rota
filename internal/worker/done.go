@@ -65,8 +65,9 @@ type DoneDeps struct {
 	// It returns the expanded command, "" when expansion failed.
 	RunTargeted func(dir, command, base, head string, ids []string) (string, error)
 	// IsReview reports whether item id is an architecture-review item: it ends
-	// with the issues it filed, never a PR. nil means no item is.
-	IsReview func(id string) bool
+	// with the issues it filed, never a PR. nil means no item is. An error is a
+	// failed lookup, not "no".
+	IsReview func(id string) (bool, error)
 }
 
 // DoneResult is what done reports, set field by field as the sequence gets
@@ -141,8 +142,14 @@ func done(req DoneRequest, dp DoneDeps, res *DoneResult) error {
 	dir := doneDir(sl, req.Root)
 	// A review ends with the issues it filed, not a PR: no pushed branch, proof
 	// or acceptance marks to check. `round accept` closes the item.
-	if dp.IsReview != nil && dp.IsReview(id) {
-		return markDone(env, req, dp, sl, id, res)
+	if dp.IsReview != nil {
+		review, err := dp.IsReview(id)
+		if err != nil {
+			return fail(exitcode.ExitUnavailable, "could not tell whether "+id+" is a minted review: "+err.Error())
+		}
+		if review {
+			return markDone(env, req, dp, sl, id, res)
+		}
 	}
 	// Done is the worker's last action: a late edit or commit after it moves
 	// the head a review or the gate has already bound to.

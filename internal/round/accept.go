@@ -49,15 +49,12 @@ func (e Env) Accept(ctx context.Context, root string, be Board, in AcceptInput) 
 		if err != nil {
 			return res, wrap(err)
 		}
-		if it.Closed && IsReviewTitle(it.Title) {
-			if minted, err := e.mintedReview(ctx, root, be, it); err != nil {
+		if it.Closed {
+			if d, err := e.Deliverable(ctx, root, be, it); err != nil {
 				return res, err
-			} else if minted {
+			} else if d != DeliverPR {
 				return res, nil
 			}
-		}
-		if d, _ := DecisionOf(be.Capabilities(), *it); it.Closed && d == DecisionResearch {
-			return res, nil
 		}
 		return res, blocked(blockedby.NoSlotHolds, "no slot holds %s", tracker.RefOf(id))
 	}

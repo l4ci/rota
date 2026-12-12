@@ -87,6 +87,10 @@ func TestAcceptHostedReviewKeepsCompletionGuards(t *testing.T) {
 func TestHostedReviewBriefEndsWithReviewCompletion(t *testing.T) {
 	f := newAssignFixture(t)
 	f.be.items["12"].Title = ReviewTitle("cli")
+	// Only a review the round minted gets the review brief.
+	if err := worker.Update(f.root, func(d *worker.Doc) { RecordReviewItems(d, []string{"12"}) }); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.assign("12", "ben", nil); err != nil {
 		t.Fatal(err)
 	}

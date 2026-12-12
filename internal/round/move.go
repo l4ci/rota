@@ -1089,6 +1089,10 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 	id, from, rnd := run.id, run.from, run.rnd
 	sender, rec, receiver, resuming := run.sender, run.rec, run.receiver, run.resuming
 	moved := func() bool { return resuming }
+	deliver, err := e.Deliverable(ctx, root, be, run.it)
+	if err != nil {
+		return nil, nil, err
+	}
 	steps := e.transferHeadSteps(ctx, root, be, o, run, res)
 	// The bundle's members get the lead's handoff comment.
 	for _, m := range run.bundle {
@@ -1125,7 +1129,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 			text := e.taskBrief(ctx, root, be, taskBriefSpec{agent: o.To, id: id, branch: run.branch, contract: run.brief,
 				decisions: run.decisions, decisionContext: run.decisionContext, bundle: run.bundle, noHandoffNote: true,
 				tier: briefFacts{kind: run.kind, tier: run.tier, model: run.model, reason: run.reason, pick: run.pick, decision: run.decision,
-					review: IsReviewTitle(run.it.Title), smoke: run.smoke, attempt: attempt, base: run.base}.tierBrief(e.Round)})
+					review: deliver == DeliverReview, smoke: run.smoke, attempt: attempt, base: run.base}.tierBrief(e.Round)})
 			text += fmt.Sprintf("\nThis issue was handed to you by %s. Read its latest rota:handoff comment first (it ends with a `%s` marker), then continue from the pushed work on %s, already checked out in your worktree.\n",
 				res.From, marker.Handoff(res.From, rnd), run.branch)
 			if rec != nil {

@@ -98,8 +98,12 @@ func (e Env) RebuildTaskBrief(ctx context.Context, root string, be Board, o work
 		return "", o, blocked(blockedby.ModelLabel, "model:%s cannot apply: the launch command has no {model} placeholder", pick.Model)
 	}
 	o.Task, o.Branch = s.Task(), s.Branch()
+	deliver, err := e.Deliverable(ctx, root, be, it)
+	if err != nil {
+		return "", o, err
+	}
 	facts := briefFacts{kind: o.Kind, tier: s.Tier(), model: o.Model, reason: s.TierReason(), pick: pick, decision: decision,
-		review: IsReviewTitle(it.Title), smoke: s.SmokeSection(), attempt: s.Attempt()}
+		review: deliver == DeliverReview, smoke: s.SmokeSection(), attempt: s.Attempt()}
 	if s.HomeBase() != "" { // the slot is routed to a milestone branch
 		facts.base = s.Base()
 	}

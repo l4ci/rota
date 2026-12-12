@@ -437,16 +437,26 @@ func TestDoneArchitectureReviewNeedsNoPR(t *testing.T) {
 	t.Run("a review item with an unpushed branch frees the slot", func(t *testing.T) {
 		r := newDoneRig(t, oneSlot, fastCfg)
 		r.remote = ""
-		r.deps.IsReview = func(id string) bool { return id == "7" }
+		r.deps.IsReview = func(id string) (bool, error) { return id == "7", nil }
 		res, err := r.done(DoneRequest{})
 		if err != nil || !res.Changed || r.state() != "done" {
 			t.Fatalf("res %+v err %v state %s", res, err, r.state())
 		}
 	})
+	t.Run("a failed minted-review lookup is an error, not a code item", func(t *testing.T) {
+		r := newDoneRig(t, oneSlot, fastCfg)
+		r.remote = ""
+		r.deps.IsReview = func(id string) (bool, error) { return false, errors.New("permission lookup failed") }
+		_, err := r.done(DoneRequest{})
+		wantExit(t, err, exitcode.ExitUnavailable)
+		if r.state() == "done" {
+			t.Fatal("a failed lookup must not complete the slot")
+		}
+	})
 	t.Run("a code item with an unpushed branch still refuses", func(t *testing.T) {
 		r := newDoneRig(t, oneSlot, fastCfg)
 		r.remote = ""
-		r.deps.IsReview = func(id string) bool { return false }
+		r.deps.IsReview = func(id string) (bool, error) { return false, nil }
 		res, err := r.done(DoneRequest{})
 		wantExit(t, err, exitcode.ExitRefused)
 		if res == nil || !res.Unpushed || !strings.Contains(err.Error(), "never pushed") || r.state() == "done" {

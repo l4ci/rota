@@ -404,6 +404,34 @@ func (e Env) mintedReview(ctx context.Context, root string, be Board, it *backlo
 	return false, nil
 }
 
+// Deliverable is what an assigned item must end with.
+type Deliverable int
+
+const (
+	DeliverPR      Deliverable = iota // a PR: the ordinary item
+	DeliverFinding                    // a finding comment: a decision:research item
+	DeliverReview                     // filed review issues, no PR: a review the round minted
+)
+
+// Deliverable answers what item it must deliver. The brief, the accept hint
+// and `worker done` all ask it, so a worker is never told to skip a PR that
+// accept then refuses. A research item keeps its finding. A review-shaped
+// title delivers a review only when mintedReview accepts it; any other title
+// starts no tracker read. A failed trust lookup is an error, not a PR.
+func (e Env) Deliverable(ctx context.Context, root string, be Board, it *backlog.Item) (Deliverable, error) {
+	if d, err := DecisionOf(be.Capabilities(), *it); err == nil && d == DecisionResearch {
+		return DeliverFinding, nil
+	}
+	if !IsReviewTitle(it.Title) {
+		return DeliverPR, nil
+	}
+	minted, err := e.mintedReview(ctx, root, be, it)
+	if err != nil || !minted {
+		return DeliverPR, err
+	}
+	return DeliverReview, nil
+}
+
 // ReviewSince is the time the last review was minted, "" when none was.
 func ReviewSince(root string) string {
 	return ReviewOf(worker.LoadRegistryTolerant(root)).At // display; Architecture reads the registry strictly right after
