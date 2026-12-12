@@ -181,8 +181,8 @@ func TestWaitingPRsReadsDoneSlotsAndQueue(t *testing.T) {
 	})
 	got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir)
 	want := []waitingPR{
-		{PR: "https://example.test/o/r/pull/11", Branch: "a/1-x", Base: "main", Reviewed: true, ReadySince: nudgeReviewedAt},
-		{PR: "#13", Branch: "c/3-z", Base: "main", Reviewed: false},
+		{PR: "https://example.test/o/r/pull/11", Slot: "a", Branch: "a/1-x", Base: "main", Reviewed: true, ReadySince: nudgeReviewedAt},
+		{PR: "#13", Slot: "c", Branch: "c/3-z", Base: "main", Reviewed: false},
 		{PR: "#12", Branch: "b/2-y", Base: "cycle", Reviewed: true, ReadySince: nudgeReviewedAt},
 		{PR: "#19", Branch: "gone/9-q", Base: "main", Reviewed: false},
 	}
@@ -208,7 +208,7 @@ func TestWaitingPRsFillsEmptyBaseFromConfiguredBase(t *testing.T) {
 	})
 	got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir)
 	want := []waitingPR{
-		{PR: "#11", Branch: "a/1-x", Base: "feat/x", Reviewed: true, ReadySince: nudgeReviewedAt},
+		{PR: "#11", Slot: "a", Branch: "a/1-x", Base: "feat/x", Reviewed: true, ReadySince: nudgeReviewedAt},
 		{PR: "#12", Branch: "b/2-y", Base: "feat/x", Reviewed: true, ReadySince: nudgeReviewedAt},
 	}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
@@ -582,5 +582,55 @@ func TestWaitingPRsBodyReadOnceAndFailsClosed(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// #5369 AC-1: a nudge whose PRs a running gate or train all holds is dropped;
+// one with a PR outside the gate stays, and a holder that names no slot hides
+// nothing.
+func TestGatedNudgesDroppedOnlyWhenEveryPRIsInsideTheGate(t *testing.T) {
+	waiting := []waitingPR{{PR: "11", Slot: "ben"}, {PR: "12", Slot: "dana"}, {PR: "13", Slot: "kit"}}
+	nudge := func(prs ...string) []trainNudge { return []trainNudge{{Base: "main", PRs: prs}} }
+	for name, tc := range map[string]struct {
+		gate worker.LandGate
+		prs  []string
+		want int
+	}{
+		"free lock":           {worker.LandGate{}, []string{"11", "12"}, 1},
+		"all inside":          {worker.LandGate{Held: true, Slots: map[string]bool{"ben": true, "dana": true}}, []string{"11", "12"}, 0},
+		"one outside":         {worker.LandGate{Held: true, Slots: map[string]bool{"ben": true}}, []string{"11", "12"}, 1},
+		"holder names no one": {worker.LandGate{Held: true, All: true, Slots: map[string]bool{}}, []string{"11", "12"}, 1},
+	} {
+		if got := len(gatedNudgesDropped(nudge(tc.prs...), waiting, tc.gate)); got != tc.want {
+			t.Errorf("%s: %d nudges, want %d", name, got, tc.want)
+		}
+	}
+}
+
+// #5369 AC-2: a re-armed watch reports a nudge once for one waiting set and
+// gate state; a changed set or a cleared queue reports it again.
+func TestWatchReportsARepeatedTrainNudgeOnce(t *testing.T) {
+	root := nudgeRepo(t, 2)
+	c := &Ctx{Deps: testDeps(), ctx: context.Background()}
+	cd, err := rotastatetest.CommonDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	watch := func() Result {
+		return watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonChange}, &roundtick.Result{}, "")
+	}
+	const line = "nudge\ttrain\t2 reviewed PRs wait on feat/x (#11 #12)"
+	if res := watch(); !strings.Contains(res.Text, line) {
+		t.Fatalf("first watch must nudge:\n%s", res.Text)
+	}
+	res := watch()
+	if strings.Contains(res.Text, "nudge\ttrain") {
+		t.Errorf("same set, same gate: repeated nudge\n%s", res.Text)
+	}
+	if _, has := res.Data.(*jsonx.Object).Get("trainNudge"); has {
+		t.Error("same set, same gate: repeated trainNudge key")
+	}
+	if got := nudgeSignature([]trainNudge{{Base: "feat/x", PRs: []string{"11", "12"}}}, worker.LandGate{Held: true, Holder: "#11"}); got == nudgeSignature([]trainNudge{{Base: "feat/x", PRs: []string{"11", "12"}}}, worker.LandGate{}) {
+		t.Error("a gate state change must change the signature")
 	}
 }

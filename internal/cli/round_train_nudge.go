@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -12,8 +14,10 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/config"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/roundtick"
 	"github.com/l4ci/rota/internal/stamp"
@@ -27,6 +31,7 @@ import (
 // the one rule the tick and the nudge share.
 type waitingPR struct {
 	PR, Base   string
+	Slot       string // the slot that holds the PR, or the queued record's origin slot
 	Branch     string
 	Reviewed   bool
 	ReadySince time.Time
@@ -229,7 +234,9 @@ func readyTrainNudges(c *Ctx, root string) []trainNudge {
 	if err != nil {
 		return nil
 	}
-	ns := planNudges(c, root, trainNudgesWithFill(waitingPRs(c, root), fill, c.deps().Now()))
+	gate, _ := c.deps().workerEnv().LandGate(c.Context(), root)
+	waiting := waitingPRs(c, root)
+	ns := planNudges(c, root, gatedNudgesDropped(trainNudgesWithFill(waiting, fill, c.deps().Now()), waiting, gate))
 	if len(ns) > 0 {
 		n := freeSlotAssignment(c, root)
 		for i := range ns {
@@ -237,6 +244,35 @@ func readyTrainNudges(c *Ctx, root string) []trainNudge {
 		}
 	}
 	return ns
+}
+
+// gatedNudgesDropped drops a nudge whose PRs a running gate or train all
+// holds: a nudge to land them says nothing new. A nudge with one PR outside
+// the gate stays, as does everything under a holder that names no slot or PR
+// (All): the nudge is advice.
+func gatedNudgesDropped(ns []trainNudge, waiting []waitingPR, gate worker.LandGate) []trainNudge {
+	if !gate.Held || gate.All || len(gate.Slots) == 0 {
+		return ns
+	}
+	slotOf := map[string]string{}
+	for _, w := range waiting {
+		if n, ok := worker.PRRefNumber(w.PR); ok {
+			slotOf[fmt.Sprint(n)] = w.Slot
+		}
+	}
+	var out []trainNudge
+	for _, n := range ns {
+		inside := len(n.PRs) > 0
+		for _, pr := range n.PRs {
+			if !gate.Slots[slotOf[pr]] {
+				inside = false
+			}
+		}
+		if !inside {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // trainHoldingLines reads current progress without consuming changed-only
@@ -437,13 +473,13 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 				}
 			}
 			rd := reviewed(s.Branch(), s.HeldID(), s.Name(), s.PR(), s.Base(), at)
-			out = append(out, waitingPR{PR: s.PR(), Branch: s.Branch(), Base: s.Base(), Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate})
+			out = append(out, waitingPR{PR: s.PR(), Slot: s.Name(), Branch: s.Branch(), Base: s.Base(), Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate})
 		}
 	}
 	for _, q := range reg.PRs() {
 		if q.PR != "" {
 			rd := reviewed(q.Branch, q.Issue, q.From, q.PR, q.Base, time.Time{})
-			out = append(out, waitingPR{PR: q.PR, Branch: q.Branch, Base: q.Base, Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate})
+			out = append(out, waitingPR{PR: q.PR, Slot: q.From, Branch: q.Branch, Base: q.Base, Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate})
 		}
 	}
 	return openOnly(c, root, fillDefaultBase(out, defaultBase(c, root)))
@@ -563,5 +599,47 @@ func addTrainNudge(c *Ctx, root string, d *jsonx.Object, text []string) []string
 		return text
 	}
 	d.Set("trainNudge", rows)
+	return append(text, trainNudgeLines(nudges)...)
+}
+
+// nudgeSeenFile records the train nudge the watch last reported.
+const nudgeSeenFile = "round-watch-nudge.json"
+
+// nudgeSignature names a nudge set and the gate state it was read under: the
+// base and PRs of every nudge, and the land lock's holder.
+func nudgeSignature(ns []trainNudge, gate worker.LandGate) string {
+	var parts []string
+	for _, n := range ns {
+		parts = append(parts, n.Base+":"+strings.Join(n.PRs, ","))
+	}
+	sort.Strings(parts)
+	state := "free"
+	if gate.Held {
+		state = "held:" + gate.Holder
+	}
+	return strings.Join(parts, ";") + "|" + state
+}
+
+// addWatchTrainNudge is addTrainNudge for `round watch`: a re-armed watch
+// reports a nudge once per waiting PR set and gate state, then stays quiet
+// until either moves. An empty set clears the record, so a PR that waits again
+// is news.
+func addWatchTrainNudge(c *Ctx, root, cd string, d *jsonx.Object, text []string) []string {
+	nudges := readyTrainNudges(c, root)
+	path := rotastate.File(cd, nudgeSeenFile)
+	if len(nudges) == 0 {
+		_ = os.Remove(path)
+		return text
+	}
+	gate, _ := c.deps().workerEnv().LandGate(c.Context(), root)
+	sig := nudgeSignature(nudges, gate)
+	if prev, err := os.ReadFile(path); err == nil && string(prev) == sig {
+		return text
+	}
+	// A failed write only repeats a nudge.
+	if os.MkdirAll(filepath.Dir(path), 0o755) == nil {
+		_ = fsio.WriteFileAtomic(path, []byte(sig))
+	}
+	d.Set("trainNudge", trainNudgeData(nudges))
 	return append(text, trainNudgeLines(nudges)...)
 }

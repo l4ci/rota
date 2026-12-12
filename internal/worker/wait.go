@@ -177,6 +177,8 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 	// orchestrator but a park (`round reconcile --apply`), so it is not news.
 	// Merged is final, so each slot is asked about once per wait.
 	merged := map[string]bool{}
+	// reprobed: slots already probed a second time for an overdue unverifiable read.
+	reprobed := map[string]bool{}
 	// overdue: the slot has been unverifiable for o.UnverifiableAfter, read
 	// from the activeAt its change to that state stamped (after it was recorded
 	// below). Contact lost for that long is news once; a short outage is not.
@@ -259,6 +261,14 @@ wait:
 		}
 		last = rows
 		for _, r := range rows {
+			// One probe is not proof: a slot about to be reported as lost
+			// contact is probed once more first, and a live read ends it.
+			if r.State == StateUnverifiable && !reprobed[r.Name] && overdue(r.Name) {
+				reprobed[r.Name] = true
+				if again, _, _ := e.classify(ctx, h, []pollTarget{targetOf(targets, r.Name)}, o.Settle, o.Lines, memo); len(again) == 1 && ctx.Err() == nil {
+					r = again[0]
+				}
+			}
 			t := targetOf(targets, r.Name)
 			key := rowKey(t, r)
 			answered := paneMoved(r) && t.ev != nil
