@@ -65,6 +65,14 @@ parked "$CX" ben || fail "the flag refusal must leave ben parked"
 [ ! -e "$DEFH/config.toml" ] || fail "nothing is written to the Codex home"
 pass "a codex missing a launch flag is refused with blockedBy codex flags"
 
+# A codex that rejects the folder-trust -c setting is refused in preflight, naming
+# its version, with nothing claimed.
+ROTA_FAKE_CODEX_REJECT_TRUST=1 cxrc round assign F01 --agent ben --kind codex --holder-pid "$HOLDER"
+[ "$RC" = "5" ] || fail "a rejected trust setting should exit 5: $RC $OUT"
+case "$ERR$OUT" in *"0.159.2"*"folder-trust"*) ;; *) fail "the refusal should name the codex version and the trust setting: $ERR $OUT" ;; esac
+parked "$CX" ben || fail "the trust refusal must leave ben parked"
+pass "a codex that cannot parse the trust setting is refused in preflight"
+
 # Not logged in: exit 5 with the plain login hint, and nothing is written into the
 # default Codex home beyond herdr's own integration.
 cxrc round assign F01 --agent ben --kind codex --holder-pid "$HOLDER"
@@ -92,7 +100,7 @@ cxrc round assign F01 --agent ben --kind codex --holder-pid "$HOLDER"
 grep -qF "tab create --workspace w9 --cwd $CX/.worktrees/ben --label ben --no-focus" "$FH/log" || fail "tab create missing: $(cat "$FH/log")"
 case "$(cat "$FH/log")" in *"--env CODEX_HOME"*) fail "the default home must not set CODEX_HOME: $(cat "$FH/log")" ;; esac
 case "$(cat "$FH/log")" in *CLAUDE_CONFIG_DIR*) fail "a codex tab must not carry CLAUDE_CONFIG_DIR" ;; esac
-grep -qE "agent start rota-ben-w9-t[0-9]+ --kind codex --pane [^ ]+ --timeout [0-9]+ -- -c projects\.\"$CX/\.worktrees/ben\"\.trust_level=\"trusted\" -c check_for_update_on_startup=false -c features\.hooks=true -c hooks\.UserPromptSubmit=.* --model c-std --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust --no-daemon --no-alt-screen\$" "$FH/log" || fail "agent start should be --kind codex with trust, no update check and the default command: $(cat "$FH/log")"
+grep -qE "agent start rota-ben-w9-t[0-9]+ --kind codex --pane [^ ]+ --timeout [0-9]+ -- -c projects=\{\"$CX/\.worktrees/ben\"=\{trust_level=\"trusted\"\}\} -c check_for_update_on_startup=false -c features\.hooks=true -c hooks\.UserPromptSubmit=.* --model c-std --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust --no-daemon --no-alt-screen\$" "$FH/log" || fail "agent start should be --kind codex with trust, no update check and the default command: $(cat "$FH/log")"
 pass "a logged-in default home starts a codex pane: --kind codex, no CODEX_HOME, trust on the launch line"
 
 # #3: the pane's hook blocks unsigned text. The launch carries a UserPromptSubmit

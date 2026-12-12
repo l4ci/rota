@@ -72,7 +72,7 @@ func TestSigning(t *testing.T) {
 	home = CodexSlotDir(cd, "w1")
 	os.MkdirAll(home, 0o700)
 	launch, key, err := (codex{}).Prepare("codex --model x --dangerously-bypass-hook-trust", func() (string, error) { return "/opt/rota", nil }, Setup{StateDir: home, Worktree: "/wt"})
-	if err != nil || len(key) != 32 || !strings.Contains(launch, "prompt-check") || !strings.Contains(launch, "codex -c 'projects.") && strings.Contains(launch, "-c features.hooks=true") {
+	if err != nil || len(key) != 32 || !strings.Contains(launch, "prompt-check") || !strings.Contains(launch, "codex -c 'projects={") && strings.Contains(launch, "-c features.hooks=true") {
 		t.Fatalf("Prepare: %q %v %v", launch, key, err)
 	}
 	signed := (codex{}).Sign(key, payload)
