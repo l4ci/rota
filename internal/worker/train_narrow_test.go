@@ -277,7 +277,7 @@ func TestRerunCommandsReadsTheGateLog(t *testing.T) {
 	const check = "SECTION_LIST={check} bash test/gate.sh"
 	const template = "go test -json -count=1 {packages} -run {tests}"
 	log := func(body string) VerifyResult {
-		return VerifyResult{Failed: []string{"bash test/gate.sh"}, Log: "== bash test/gate.sh\n" + body}
+		return VerifyResult{Failed: []string{"bash test/gate.sh"}, Log: "== bash test/gate.sh\n" + body, FailedRuns: []VerifyRun{{Command: "bash test/gate.sh", Output: body}}}
 	}
 	for _, c := range []struct {
 		name, log, check string
@@ -331,7 +331,7 @@ func TestRerunCommandsConfiguredGoCheck(t *testing.T) {
 		{"selected lint permits Go selection", "unit", "FAIL lint (exit 1)\nFAILED-CHECK lint\nFAIL unit (exit 1)\n" + goOutput, []string{goCommand, "check-one 'lint'"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			failed := VerifyResult{Failed: []string{full}, Log: "== " + full + "\n" + tc.log}
+			failed := VerifyResult{Failed: []string{full}, Log: "== " + full + "\n" + tc.log, FailedRuns: []VerifyRun{{Command: full, Output: tc.log}}}
 			cfg := ParseGateConfig(parseCfg(fmt.Sprintf(`{"test":{"goCheck":%q}}`, tc.goCheck)))
 			got, _ := rerunCommands(failed, "go test -count=1 {packages} -run {tests}", "check-one {check}", cfg.goCheck, false)
 			if strings.Join(got, "|") != strings.Join(tc.want, "|") {
