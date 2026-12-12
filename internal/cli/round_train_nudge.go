@@ -235,7 +235,8 @@ func readyTrainNudges(c *Ctx, root string) []trainNudge {
 		return nil
 	}
 	gate, _ := c.deps().workerEnv().LandGate(c.Context(), root)
-	ns := planNudges(c, root, trainNudgesWithFill(outsideGate(waitingPRs(c, root), gate), fill, c.deps().Now()))
+	waiting := waitingPRs(c, root)
+	ns := planNudges(c, root, gatedNudgesDropped(trainNudgesWithFill(waiting, fill, c.deps().Now()), waiting, gate))
 	if len(ns) > 0 {
 		n := freeSlotAssignment(c, root)
 		for i := range ns {
@@ -245,17 +246,30 @@ func readyTrainNudges(c *Ctx, root string) []trainNudge {
 	return ns
 }
 
-// outsideGate drops the PRs a running gate or train already lands: a nudge to
-// land them says nothing new. A holder that names no slot or PR (All) gates
-// every slot, so it hides nothing: the nudge stays advice.
-func outsideGate(waiting []waitingPR, gate worker.LandGate) []waitingPR {
+// gatedNudgesDropped drops a nudge whose PRs a running gate or train all
+// holds: a nudge to land them says nothing new. A nudge with one PR outside
+// the gate stays, as does everything under a holder that names no slot or PR
+// (All): the nudge is advice.
+func gatedNudgesDropped(ns []trainNudge, waiting []waitingPR, gate worker.LandGate) []trainNudge {
 	if !gate.Held || gate.All || len(gate.Slots) == 0 {
-		return waiting
+		return ns
 	}
-	var out []waitingPR
+	slotOf := map[string]string{}
 	for _, w := range waiting {
-		if !gate.Slots[w.Slot] {
-			out = append(out, w)
+		if n, ok := worker.PRRefNumber(w.PR); ok {
+			slotOf[fmt.Sprint(n)] = w.Slot
+		}
+	}
+	var out []trainNudge
+	for _, n := range ns {
+		inside := len(n.PRs) > 0
+		for _, pr := range n.PRs {
+			if !gate.Slots[slotOf[pr]] {
+				inside = false
+			}
+		}
+		if !inside {
+			out = append(out, n)
 		}
 	}
 	return out
