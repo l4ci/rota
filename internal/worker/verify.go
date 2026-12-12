@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/flakeledger"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/gotestout"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/testledger"
 )
@@ -25,7 +27,10 @@ type VerifyResult struct {
 	NoCommands  bool                // test.full is empty: nothing was run
 	Verified    []string            // commands that passed
 	Failed      []string            // commands that failed
-	Log         string              // every command's output, as it ran
+	Log         string              // every command's output, as it ran: display only, never parsed for diagnosis
+	// FailedRuns is each failed command's own run. Diagnosis reads these, not
+	// Log. Passing runs are not kept, so memory stays bounded by the failures.
+	FailedRuns []VerifyRun
 	// LogPath is the same log on disk, set only when a command failed. The
 	// caller owns it: report it, or remove it.
 	LogPath string
@@ -43,6 +48,43 @@ type VerifyResult struct {
 	// failing tests all had an unexpired entry (see internal/testledger), so
 	// the command counts as verified.
 	Excluded []testledger.Entry
+}
+
+// VerifyRun is one failed command's run: its output, retry output included.
+type VerifyRun struct {
+	Command string
+	Output  string
+}
+
+// FailedOutput is the output of the first failed run of cmd; "" when cmd did
+// not fail or ran on a CI check, which has no per-command output.
+func (r VerifyResult) FailedOutput(cmd string) string {
+	for _, run := range r.FailedRuns {
+		if run.Command == cmd {
+			return run.Output
+		}
+	}
+	return ""
+}
+
+// FailingTests names the tests the failed commands' own outputs name, each
+// output parsed alone so a later passing command cannot hide them. A result
+// with no recorded runs (CI) falls back to its log, which is one check list.
+func (r VerifyResult) FailingTests() []string {
+	if len(r.FailedRuns) == 0 {
+		names, _ := gotestout.FailingTests(r.Log)
+		return names
+	}
+	var all []string
+	for _, run := range r.FailedRuns {
+		names, _ := gotestout.FailingTests(run.Output)
+		for _, n := range names {
+			if !slices.Contains(all, n) {
+				all = append(all, n)
+			}
+		}
+	}
+	return all
 }
 
 // OK is true when every configured command passed (or none was configured;
@@ -129,6 +171,7 @@ func runVerifyCmds(ctx context.Context, shell func(ctx context.Context, dir, com
 			res.Excluded = append(res.Excluded, excused...)
 		default:
 			res.Failed = append(res.Failed, c)
+			res.FailedRuns = append(res.FailedRuns, VerifyRun{Command: c, Output: out})
 		}
 	}
 	res.Log = log.String()
