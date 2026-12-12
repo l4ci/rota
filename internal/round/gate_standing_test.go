@@ -45,6 +45,14 @@ func TestLastGateFailed(t *testing.T) {
 	if _, failed := LastGateFailed(rows); failed {
 		t.Fatal("a later pass clears the failure")
 	}
+	for _, v := range []string{landing.GateFresh, landing.GateFreeze} {
+		if _, failed := LastGateFailed([]ledger.Entry{gateRow("w3", "#9", v, "a")}); failed {
+			t.Fatalf("%s is no failure", v)
+		}
+		if st := StandingOf([]ledger.Entry{gateRow("w3", "#9", v, "a")}, "w3", "#9", "a"); st.Stale() {
+			t.Fatalf("%s must not mark the row gate-failed", v)
+		}
+	}
 	if _, failed := LastGateFailed([]ledger.Entry{gateRow("w3", "#9", landing.GateApprovalRequired, "a")}); failed {
 		t.Fatal("approval-required is a wait, not a failure")
 	}
