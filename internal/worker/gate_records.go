@@ -114,7 +114,7 @@ func (g *gateRun) partialLifted(headRef string) (string, bool) {
 		if err != nil || !backlog.HasAcceptanceIDs(is.Body) {
 			return "", false
 		}
-		if unmet, _, err := backlog.UnmetAcceptance(is.Body, is.Comments, atHead, trust, noteTrust); err != nil || len(unmet) > 0 {
+		if unmet, _, err := backlog.UnmetAcceptance(key.Ref(), is.Body, is.Comments, atHead, trust, noteTrust); err != nil || len(unmet) > 0 {
 			return "", false
 		}
 	}

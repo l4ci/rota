@@ -446,3 +446,22 @@ func TestMilestoneStatusUnchangedWhenNothingWritten(t *testing.T) {
 		t.Errorf("changed = %v, %v; want false", changed, err)
 	}
 }
+
+// SlicePlans keeps no part totals, so a torn slice plan lists from the parts
+// present while SliceGet refuses it. That is safe: SlicePlans only feeds the
+// plan listing (internal/plan/notes.go List), which reads frontmatter from part
+// 1, and no landing or acceptance decision reads a slice plan.
+func TestSlicePlansListsTornNoteWhileSliceGetRefuses(t *testing.T) {
+	f := &trackertest.MS{Fake: &trackertest.Fake{Issues: []tracker.Issue{
+		{Key: tracker.NumKey(3), Title: "M02 — Sharing", Labels: []string{"milestone-tracker"}, State: "open",
+			Comments: []tracker.Comment{{ID: "1", Author: "maintainer", Body: "<!-- rota:plan:S01 1/2 -->\n---\nunit: S01\n---\nbody\n"}}},
+	}}}
+	b := msIssues(f)
+	plans, err := b.SlicePlans("M02")
+	if err != nil || len(plans) != 1 || !strings.Contains(plans[0].Text, "unit: S01") {
+		t.Fatalf("SlicePlans of a torn note: %+v %v", plans, err)
+	}
+	if _, _, err := b.SliceGet("M02", "S01"); err == nil || !strings.Contains(err.Error(), "incomplete") {
+		t.Fatalf("SliceGet must refuse a torn note, got %v", err)
+	}
+}

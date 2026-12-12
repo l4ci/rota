@@ -142,8 +142,8 @@ func HasAcceptanceIDs(body string) bool {
 // trust says the comment's author has write access; a nil trust counts none.
 // The acceptance and proof notes count only the parts noteTrust vouches for (a
 // nil noteTrust vouches for all); ignored names the authors of the rest.
-func UnmetAcceptance(body string, comments []tracker.Comment, lookup func(text, sha, check string) (string, bool), trust DecisionTrust, noteTrust NoteTrust) (unmet []acceptance.Status, ignored []string, err error) {
-	s := &noteSnapshot{comments: comments, trust: trust, noteTrust: noteTrust}
+func UnmetAcceptance(ref, body string, comments []tracker.Comment, lookup func(text, sha, check string) (string, bool), trust DecisionTrust, noteTrust NoteTrust) (unmet []acceptance.Status, ignored []string, err error) {
+	s := &noteSnapshot{ref: ref, comments: comments, trust: trust, noteTrust: noteTrust}
 	return s.unmetAcceptance(body, lookup)
 }
 
