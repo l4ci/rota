@@ -443,6 +443,12 @@ func (h *coreHost) spawnLocked(ctx context.Context, c *coreConn, parent coreTerm
 		if e = h.checkProgram(v, t); e != nil {
 			if t.State == "finished" {
 				e = h.startupExit(c, t, e)
+				// The program ended before any tree was observed, so there
+				// is nothing to prove gone. Record that, so a later Kill
+				// clears the slot instead of refusing for missing evidence.
+				if we := h.rememberPIDs(v, nil); we != nil {
+					e = fmt.Errorf("%w (startup-exit evidence not recorded: %v)", e, we)
+				}
 			}
 			return s, e
 		}

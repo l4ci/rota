@@ -110,7 +110,7 @@ No `data.findings` → no candidates. Otherwise carry the matches into the brief
 
 ## Step 7 — Dispatch the Reviewers
 
-**Gate.** If `rota verdict show <branch> --json` has a review record with `verdict` PASS and `stale: false`, skip this step and report that verdict.
+**Gate.** Run `rota review depth <branch> --json` and read `data.coverage` (the gate's own coverage rule, measured at the head). Skip this step and report the recorded verdicts only when `coverage.reuse` is `true`: every review the depth needs (both core kinds at `full`, the cross-harness review and each triggered lens) is recorded at head and none is a FAIL. Otherwise dispatch only what `coverage.core`, `coverage.cross` and `coverage.lenses` still name, and reuse the records already at head. A complete set holding a FAIL (`coverage.blocking`) is not a skip: report it as blocking. One PASS alone, such as a spec review with no standards review, never skips the step.
 
 **Depth.** Run `rota review depth <branch> --json`; it reads the labels of a round branch's issue itself, so `risk:high` and `best-of:2` reach it without a flag. `full` dispatches both reviewers; `light` (a small diff or a labelled attempt, per `ship.review`) dispatches the Spec reviewer only, on the `standard` tier (`round.tiers.claude.standard`, not the orchestrator model; same brief and rubric as `full`): skip the Standards brief, record only `review-spec` in Step 8, and say in the report that the Standards axis was not run (the deterministic gate covers its mechanical half). A branch with no referenced items has no spec: it keeps Standards only, below. `none` is `/rota-ship`'s to skip; a direct `/rota-review` is an explicit request and runs `full`. What a full review checks does not change.
 

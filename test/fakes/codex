@@ -8,8 +8,16 @@
 #                  "Not logged in" and exit 1. With CODEX_HOME unset it reads
 #                  $FAKE_DEFAULT_CODEX_HOME (the stand-in for the default
 #                  Codex home); with neither set it is "Not logged in".
+#   -c <trust> features list  the trust-setting probe: exit 0, or Codex 0.177's
+#                  "unknown configuration field" error with $ROTA_FAKE_CODEX_REJECT_TRUST=1
 #   app-server --listen stdio://  opt-in ROTA_FAKE_CODEX_QUOTA_FILE fixture
 #   exec --json <prompt>  opt-in contract fixture; never invokes a model
+if [ "$1" = -c ] && [ "${3:-}" = features ] && [ "${4:-}" = list ]; then
+  if [ "${ROTA_FAKE_CODEX_REJECT_TRUST:-}" = 1 ]; then
+    echo "Error: unknown configuration field \`projects.*.worktrees/ben\"\` for -c/--config." >&2; exit 1
+  fi
+  exit 0
+fi
 case "$1 $2" in
   "app-server --listen")
     [ "${3:-}" = stdio:// ] && [ -n "${ROTA_FAKE_CODEX_QUOTA_FILE:-}" ] || { echo "fake codex: quota fixture is not enabled" >&2; exit 98; }

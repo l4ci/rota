@@ -825,7 +825,7 @@ func TestAssignCodexResolvesAndStarts(t *testing.T) {
 	if err != nil || !res.Dispatched || res.Kind != harness.Codex || res.Model != "c-s" {
 		t.Fatalf("%v %+v", err, res)
 	}
-	if !strings.HasPrefix(f.host.launch, "codex -c 'projects.") || !strings.Contains(f.host.launch, "check_for_update_on_startup=false -c features.hooks=true ") || !strings.Contains(f.host.launch, " --model c-s ") || strings.Contains(f.host.launch, "{model}") {
+	if !strings.HasPrefix(f.host.launch, "codex -c 'projects={") || !strings.Contains(f.host.launch, "check_for_update_on_startup=false -c features.hooks=true ") || !strings.Contains(f.host.launch, " --model c-s ") || strings.Contains(f.host.launch, "{model}") {
 		t.Errorf("launch = %q", f.host.launch)
 	}
 	for _, e := range f.host.env {
@@ -879,7 +879,7 @@ func TestAssignCodexWithoutTierMap(t *testing.T) {
 	if err != nil || !res.Dispatched || res.Model != "" {
 		t.Fatalf("an unset codex map dispatches with no model: %v %+v", err, res)
 	}
-	if !strings.HasPrefix(f.host.launch, "codex -c 'projects.") || !strings.Contains(f.host.launch, "hooks.UserPromptSubmit=") || !strings.Contains(f.host.launch, " --dangerously-bypass-approvals-and-sandbox ") || strings.Contains(f.host.launch, "--model") {
+	if !strings.HasPrefix(f.host.launch, "codex -c 'projects={") || !strings.Contains(f.host.launch, "hooks.UserPromptSubmit=") || !strings.Contains(f.host.launch, " --dangerously-bypass-approvals-and-sandbox ") || strings.Contains(f.host.launch, "--model") {
 		t.Errorf("launch = %q", f.host.launch)
 	}
 

@@ -52,6 +52,9 @@ func (r *codexRig) env(h host.Host) Env {
 	e.Run = func(_ context.Context, name string, args, env []string) (host.Result, error) {
 		call := strings.TrimPrefix(name, "/fake/") + " " + strings.Join(args, " ")
 		r.calls = append(r.calls, call+" | "+strings.Join(env, " "))
+		if strings.HasPrefix(call, "codex -c projects=") && strings.HasSuffix(call, " features list") {
+			return host.Result{}, nil
+		}
 		switch call {
 		case "codex --version":
 			v := r.version
@@ -286,7 +289,7 @@ func TestDispatchCodexSpawnsOnTheDefaultHome(t *testing.T) {
 	keyPath := filepath.Join(slotDir, harness.PromptKeyFile)
 	_, _, largs, lerr := host.LaunchArgs(f.spawnOpts.Launch)
 	wt := filepath.Join(dir, ".worktrees", "w1")
-	trust := []string{"-c", "projects.\"" + wt + "\".trust_level=\"trusted\"", "-c", "check_for_update_on_startup=false"}
+	trust := []string{"-c", "projects={\"" + wt + "\"={trust_level=\"trusted\"}}", "-c", "check_for_update_on_startup=false"}
 	want := append(append(trust, harness.CodexHookArgs("/opt/rota", keyPath)...), "--model", "gpt-x", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust", "--no-daemon", "--no-alt-screen")
 	if f.spawnOpts.HarnessKind != harness.Codex || accountEnv(f.spawnOpts) != "" || lerr != nil || strings.Join(largs, "\x00") != strings.Join(want, "\x00") {
 		t.Errorf("spawn opts = %+v (args %q, want %q)", f.spawnOpts, largs, want)

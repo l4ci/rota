@@ -160,3 +160,40 @@ func TestCoreSnapshotMatchesHandleWithBarePids(t *testing.T) {
 		t.Fatalf("older handle no longer matches: %+v %v", agents, e)
 	}
 }
+
+// A worker that exits during startup finishes before the first process-evidence
+// write. The finished terminal holds nothing to kill, so Kill must clear it
+// (AC-1), also once Core removed the terminal (AC-2), without a manual .pids.
+func TestCoreKillClearsStartupExitBeforeEvidenceWrite(t *testing.T) {
+	for _, removed := range []bool{false, true} {
+		h, f, _, _ := corePidFixture(t)
+		f.state = "finished"
+		s, e := h.Spawn(context.Background(), SpawnOpts{Slot: "dana", Cwd: "/work", Launch: "codex"})
+		if s == "" || e == nil || !strings.Contains(e.Error(), "finished during startup") {
+			t.Fatalf("removed=%v: want startup exit with handle: %q %v", removed, s, e)
+		}
+		f.missing = removed
+		if err := h.Kill(context.Background(), "dana", s); err != nil {
+			t.Fatalf("removed=%v: startup-exit slot not cleared: %v", removed, err)
+		}
+	}
+}
+
+// AC-3: a live terminal with no recorded evidence and no observable tree keeps
+// the refusal.
+func TestCoreKillRefusesLiveTerminalWithoutEvidence(t *testing.T) {
+	h, f, c, tab := corePidFixture(t)
+	tab.set(77, true, 100)
+	s := coreSpawn(t, h)
+	v, _ := c.owned(s)
+	st, _ := c.pidStore(v)
+	if e := c.d.FS.Remove(st.path); e != nil {
+		t.Fatal(e)
+	}
+	c.d.Tree = func(int) []int { return nil }
+	_ = f
+	err := h.Kill(context.Background(), "dana", s)
+	if err == nil || !strings.Contains(err.Error(), "without process evidence") {
+		t.Fatalf("live terminal must keep the refusal: %v", err)
+	}
+}

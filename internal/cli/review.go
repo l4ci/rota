@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/pystr"
@@ -511,6 +512,7 @@ func reviewDepth(fs *flag.FlagSet) RunFunc {
 			text += fmt.Sprintf("\nREVIEW-LENS %s — %s (%s)", t.Branch, l.Name, l.Why)
 		}
 		data.Set("lenses", lenses)
+		data.Set("coverage", reviewCoverage(c, t, res, depth))
 		// A bundled branch closes more than its lead: the reviewer checks every
 		// bundled issue's acceptance.
 		if len(res.Members) > 0 {
@@ -535,6 +537,42 @@ func reviewDepth(fs *flag.FlagSet) RunFunc {
 		}
 		return Result{Data: data, Text: text}, nil
 	}
+}
+
+// reviewCoverage answers whether the review records at t's head already satisfy
+// the review the gate would ask for, and which reviewer work remains. It reuses
+// the gate's ReviewNeed and CoverageAt, so the skills' reuse shortcut cannot
+// disagree with the gate (#5362). A direct /rota-review at depth none is an
+// explicit request and runs full, so none is measured as full here.
+// reuse is the one flag a skill reads: covered and not blocking.
+func reviewCoverage(c *Ctx, t reviewSpan, res worker.ReviewDepth, depth config.ReviewDepth) *jsonx.Object {
+	if depth == config.DepthNone {
+		depth = config.DepthFull
+	}
+	var list []verdict.Record
+	if root, err := backlogScope(c); err == nil {
+		list = verdict.Load(root).Branch(repos.VerdictRepo(c.deps().Git, root, t.Dir, c.Repo), t.Name)
+	}
+	cov := verdict.CoverageAt(list, t.Head, res.ReviewNeed(depth))
+	_, blocking := verdict.BlockingAtHead(list, t.Head)
+	lenses := cov.Lenses
+	if lenses == nil {
+		lenses = []string{}
+	}
+	core := cov.Core
+	if core == nil {
+		core = []string{}
+	}
+	o := jsonx.NewObject()
+	o.Set("depth", string(depth))
+	o.Set("head", t.Head)
+	o.Set("covered", cov.Covered())
+	o.Set("blocking", blocking)
+	o.Set("reuse", cov.Covered() && !blocking)
+	o.Set("core", core)
+	o.Set("cross", cov.Cross)
+	o.Set("lenses", lenses)
+	return o
 }
 
 func baseSource(prNum int) string {

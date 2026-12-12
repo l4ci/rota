@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"encoding/json"
 	"os/exec"
 	"strings"
@@ -121,9 +122,44 @@ func TestCodexResume(t *testing.T) {
 }
 
 func TestCodexLaunchArgs(t *testing.T) {
-	got := codexLaunchArgs("/wt/ben")
-	want := []string{"-c", `projects."/wt/ben".trust_level="trusted"`, "-c", "check_for_update_on_startup=false"}
-	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
-		t.Errorf("%q, want %q", got, want)
+	for _, tc := range []struct{ wt, trust string }{
+		{"/wt/ben", `projects={"/wt/ben"={trust_level="trusted"}}`},
+		// A dotted path must stay one key: Codex 0.177 splits a quoted dotted key at the dot.
+		{"/repo/.worktrees/ben", `projects={"/repo/.worktrees/ben"={trust_level="trusted"}}`},
+		{`/a"b\c`, `projects={"/a\"b\\c"={trust_level="trusted"}}`},
+	} {
+		got := codexLaunchArgs(tc.wt)
+		want := []string{"-c", tc.trust, "-c", "check_for_update_on_startup=false"}
+		if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// Codex 0.177.1 rejects a -c key it cannot parse and exits at startup, so a
+// codex that does so must be refused before anything is claimed.
+func TestCodexPreflightRefusesATrustSettingCodexCannotParse(t *testing.T) {
+	o := coreOpts(t)
+	o.Worktree = "/repo/.worktrees/ben"
+	var trustProbe string
+	p := Probe{Look: func(n string) (string, bool) { return n, true }, Run: func(_ context.Context, _ string, args, _ []string) (Result, error) {
+		switch strings.Join(args, " ") {
+		case "--version":
+			return Result{Stdout: "codex-cli 0.150.0"}, nil
+		case "--help":
+			return Result{Stdout: "--no-alt-screen --no-daemon"}, nil
+		case "login status":
+			return Result{}, nil
+		}
+		trustProbe = strings.Join(args, " ")
+		return Result{ExitCode: 1, Stderr: "Error: unknown configuration field `projects.x` for -c/--config.\n"}, nil
+	}}
+	_, err := (codex{}).Preflight(context.Background(), p, o)
+	r, ok := err.(*Refusal)
+	if !ok || r.Class != Unavailable || !strings.Contains(r.Msg, "0.150.0") || !strings.Contains(r.Msg, "trust") {
+		t.Fatalf("want an Unavailable refusal naming the version, got %#v", err)
+	}
+	if !strings.Contains(trustProbe, `projects={"/repo/.worktrees/ben"={trust_level="trusted"}}`) {
+		t.Errorf("probe must use the launch line's trust setting, got %q", trustProbe)
 	}
 }
