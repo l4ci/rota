@@ -409,6 +409,43 @@ func RemoveQueuedPR(root, ref string) error {
 	})
 }
 
+// AdoptQueuedPR moves the queued record for ref onto slot in one registry
+// update: it re-reads the record under the lock (so a relay logged after the
+// caller planned is kept), sets the slot's PR, relays and review cursor, and
+// removes the record. reviewSeen "" falls back to the cursor of a record
+// rebuilt from an open PR. adopted is false when no record is left (a resumed
+// adoption), which changes nothing. A slot that is not in the registry is an
+// error and leaves the record.
+func AdoptQueuedPR(root, ref, slot, reviewSeen string) (adopted bool, err error) {
+	missing := false
+	err = Update(root, func(d *Doc) {
+		s := d.Slot(slot)
+		if s == nil {
+			missing = true
+			return
+		}
+		o := d.queuedByRef(ref)
+		if o == nil {
+			return
+		}
+		rec := queuedFrom(o)
+		s.SetPR(rec.PR)
+		s.AppendRelays(slices.Clone(rec.Relays))
+		if reviewSeen == "" && rec.Adopted {
+			reviewSeen = rec.ReviewSeen
+		}
+		if reviewSeen != "" {
+			s.SetReviewSeen(reviewSeen)
+		}
+		d.dropQueued(func(q *jsonx.Object) bool { return q == o })
+		adopted = true
+	})
+	if err == nil && missing {
+		err = fmt.Errorf("slot %s is not in the registry", slot)
+	}
+	return adopted, err
+}
+
 // KeepRelays saves a slot's relay log before its next task resets it, so a PR
 // that waits in review keeps the relays that were sent about it (#3266). It is
 // keyed by PR only: by dispatch time the slot may already sit on the next
