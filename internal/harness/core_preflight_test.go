@@ -39,6 +39,9 @@ func TestCoreCodexPreflight(t *testing.T) {
 				case "login status":
 					return Result{}, nil
 				}
+				if strings.HasSuffix(strings.Join(args, " "), "features list") {
+					return Result{}, nil
+				}
 				t.Errorf("unexpected probe %s %v", bin, args)
 				return Result{}, nil
 			}}

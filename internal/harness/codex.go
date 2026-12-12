@@ -280,16 +280,23 @@ func CodexSlotDir(commonDir, slot string) string {
 	return filepath.Join(CodexSlotsDir(commonDir), slot)
 }
 
+// codexTrustArg is the -c value that trusts a worktree. The path is a key of
+// an inline table, not of a dotted key: Codex 0.177 splits a quoted dotted key
+// at every dot, so `projects."/r/.worktrees/x".trust_level` dies at startup.
+func codexTrustArg(worktree string) string {
+	if abs, err := filepath.Abs(worktree); err == nil {
+		worktree = abs
+	}
+	return "projects={" + tomlString(worktree) + "={trust_level=\"trusted\"}}"
+}
+
 // codexLaunchArgs are the codex flags that keep a dialog out of an unattended
 // pane without writing to a Codex home: the slot's worktree trusted, and no
 // update check.
 func codexLaunchArgs(worktree string) []string {
 	var out []string
 	if worktree != "" {
-		if abs, err := filepath.Abs(worktree); err == nil {
-			worktree = abs
-		}
-		out = append(out, "-c", "projects."+tomlString(worktree)+".trust_level=\"trusted\"")
+		out = append(out, "-c", codexTrustArg(worktree))
 	}
 	return append(out, "-c", "check_for_update_on_startup=false")
 }
@@ -364,6 +371,12 @@ func (c codex) Preflight(ctx context.Context, p Probe, o PreflightOpts) (Setup, 
 	miss := checkFlags(ctx, p, bin, accountEnv("CODEX_HOME", home), LaunchFlags(o.Launch))
 	if err := missingFlagsRefusal(miss, c.Kind(), c.CommandKey(), BlockCodexFlags); err != nil {
 		return set, err
+	}
+	// Codex validates a -c key at startup and exits on one it cannot parse, so
+	// `features list` (no model call, no write) shows it before a worker dies.
+	tr, terr := p.Run(ctx, bin, []string{"-c", codexTrustArg(o.Worktree), "features", "list"}, accountEnv("CODEX_HOME", home))
+	if terr == nil && tr.ExitCode != 0 && strings.Contains(tr.Stdout+tr.Stderr, "unknown configuration field") {
+		return set, refuse(Unavailable, "codex %s cannot accept the folder-trust setting rota passes with -c (%s); update codex", set.Version, strings.TrimSpace(tr.Stderr+tr.Stdout))
 	}
 
 	for _, f := range CheckCodexHome(ctx, p, bin, herdr, Home{Slot: acct.Name, Dir: home}) {

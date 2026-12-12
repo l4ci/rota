@@ -54,7 +54,7 @@ codex login
 Log in once. Slots need no login of their own.
 
 rota writes nothing to `config.toml` or `auth.json` in the Codex home. The two dialogs that would stall an
-unattended pane are answered on the launch line instead: `-c 'projects."<worktree>".trust_level="trusted"'`
+unattended pane are answered on the launch line instead: `-c 'projects={"<worktree>"={trust_level="trusted"}}'`
 trusts the slot's worktree, and `-c check_for_update_on_startup=false` turns off the update check. Under herdr,
 `assign` also checks herdr's Codex integration in that home and installs it when it is missing; that install is
 herdr's own and happens once.
