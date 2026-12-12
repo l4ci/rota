@@ -380,7 +380,7 @@ func gateReleasedText(entries []ledger.Entry, from string) string {
 // failed gate: review the delta), or still the failed head. "" when the slot has
 // no PR, no verdict, or its verdict is not a failure.
 func slotGateNote(c *Ctx, root string, n *roundwatch.SlotNews) string {
-	if n.State != "done" {
+	if !worker.IsDone(n.State) {
 		return ""
 	}
 	s := worker.LoadRegistryTolerant(root).Slot(n.Slot)
