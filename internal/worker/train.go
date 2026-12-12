@@ -277,7 +277,7 @@ func tipAt(tips []string, k int) string {
 // failureOf describes one failed verify run of the tree with members merged.
 func failureOf(tier string, vr VerifyResult, members int, tip string) landing.TrainFailure {
 	f := landing.TrainFailure{Tier: tier, Command: strings.Join(vr.Failed, "; "), Members: members, Tip: tip}
-	f.Tests, _ = gotestout.FailingTests(vr.Log)
+	f.Tests = vr.FailingTests()
 	return f
 }
 
@@ -1311,7 +1311,7 @@ func (e Env) trainMoved(res landing.TrainResult, culprit, msg string) (landing.T
 // failedSummary names what a red tier failed: its failing tests when the log
 // shows them, else the failed commands.
 func failedSummary(failed VerifyResult) string {
-	if tests, _ := gotestout.FailingTests(failed.Log); len(tests) > 0 {
+	if tests := failed.FailingTests(); len(tests) > 0 {
 		return strings.Join(tests, ", ")
 	}
 	return strings.Join(failed.Failed, "; ")
@@ -1372,7 +1372,7 @@ func (t *trainRun) rerunRed(p trainPlan, res *landing.TrainResult, tier string, 
 	}
 	var entries []flakeledger.Entry
 	for _, c := range failed.Failed {
-		out := logSection(failed.Log, c)
+		out := failed.FailedOutput(c)
 		tests, _ := gotestout.FailingTests(out)
 		if len(tests) == 0 { // a smoke section is no Go test: the ledger still needs a name
 			for _, ck := range gateChecks(out) {
@@ -1398,7 +1398,7 @@ func (t *trainRun) rerunRed(p trainPlan, res *landing.TrainResult, tier string, 
 // runs, no member is blamed, and the answer carries the evidence in res.Stop.
 func (t *trainRun) stopTrain(res *landing.TrainResult, p trainPlan, tier, baseSHA string, failed VerifyResult) {
 	st := &landing.TrainStop{Tier: tier, Command: strings.Join(failed.Failed, "; "), Scratch: p.scratch, Base: baseSHA}
-	st.Tests, _ = gotestout.FailingTests(failed.Log)
+	st.Tests = failed.FailingTests()
 	for i, m := range res.Members {
 		st.Members = append(st.Members, landing.TrainStopMember{Target: m.Target, SHA: p.heads[i]})
 	}

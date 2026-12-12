@@ -129,7 +129,7 @@ func (t *trainRun) classifyRed(p trainPlan, res *landing.TrainResult, k int, fai
 		}
 	}
 	for _, c := range failed.Failed {
-		res.Notes = append(res.Notes, unreproducedNote(c, logSection(failed.Log, c)))
+		res.Notes = append(res.Notes, unreproducedNote(c, failed.FailedOutput(c)))
 	}
 	return redClass{unreproduced: true}, nil
 }
@@ -253,7 +253,7 @@ func rerunSet(failed VerifyResult, template, check, goCheck string, skipRetried 
 	}
 	for _, c := range failed.Failed {
 		from = c
-		out := logSection(failed.Log, c)
+		out := failed.FailedOutput(c)
 		checks := gateChecks(out)
 		if !narrowing || len(checks) == 0 {
 			tests(out, c)
@@ -421,26 +421,4 @@ func testsCommand(out, template string) (string, bool) {
 		return "", false
 	}
 	return expandTestTemplate(template, nil, packages, names), true
-}
-
-// logSection is the output runVerifyCmds logged for cmd ("== <cmd>" up to the
-// next command's header; a retry's output stays in its section).
-func logSection(log, cmd string) string {
-	head := "== " + cmd + "\n"
-	start := strings.Index(log, head)
-	if start < 0 {
-		return ""
-	}
-	rest := log[start+len(head):]
-	for off := 0; ; {
-		i := strings.Index(rest[off:], "\n== ")
-		if i < 0 {
-			return rest
-		}
-		at := off + i + 1
-		if !strings.HasPrefix(rest[at:], "== RETRY ") {
-			return rest[:at]
-		}
-		off = at
-	}
 }
