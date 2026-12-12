@@ -36,6 +36,8 @@ type reviewForge struct {
 	head    string // "" keeps the default head used by older fixtures
 	// failPosts makes posting a comment fail.
 	failPosts bool
+	// openPRs is the JSON `gh pr list --state open` serves; "" means no open PR.
+	openPRs string
 }
 
 func (f *reviewForge) exec(_ context.Context, cmd proc.Cmd) (proc.Result, error) {
@@ -52,6 +54,11 @@ func (f *reviewForge) exec(_ context.Context, cmd proc.Cmd) (proc.Result, error)
 			head = "abc123"
 		}
 		return proc.Result{Stdout: `{"headRefName":"nia/577-x","headRefOid":"` + head + `","baseRefName":"main","state":"` + state + `"}`}, nil
+	case strings.HasPrefix(line, "gh pr list --state open"):
+		if f.openPRs == "" {
+			return proc.Result{Stdout: "[]"}, nil
+		}
+		return proc.Result{Stdout: f.openPRs}, nil
 	case strings.Contains(line, "-X POST"):
 		if f.failPosts {
 			return proc.Result{Stderr: "boom", ExitCode: 1}, nil
@@ -693,5 +700,42 @@ func TestReviewRelayAtCapSeesAnotherSlotsEscalation(t *testing.T) {
 	d := data(t, out)
 	if code != ExitRefused || d["blockedBy"] != "maxBounces" || !strings.Contains(errOut, "still open") || len(f.posted) != 0 {
 		t.Fatalf("%d %v %s posted=%d", code, d, errOut, len(f.posted))
+	}
+}
+
+// A slot whose branch heads an open PR the registry never recorded: the
+// relay looks the PR up by branch, records it and carries the review marker (#5370).
+func TestWorkerDispatchReviewThroughRecordsAnUnrecordedPR(t *testing.T) {
+	f := &reviewForge{comments: []string{"please rename x"}}
+	c, dir, brief := relaySlot(t, f)
+	branch := worker.LoadRegistryTolerant(dir).Slot("w1").Branch()
+	f.openPRs = `[{"number":9,"title":"t","body":"","headRefName":"` + branch + `","baseRefName":"main","url":"` + prURL + `","updatedAt":"2026-10-08T10:00:00Z","isCrossRepository":false}]`
+	if err := worker.Update(dir, func(d *worker.Doc) { d.Slot("w1").SetPR("") }); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := rotaInWith(t, c.Deps, dir, "worker", "dispatch", "w1", "--body-file", brief, "--relay", "--review-through", "2026-10-08T10:00:30Z"); code != 0 {
+		t.Fatalf("relay: %d %s", code, errOut)
+	}
+	s := worker.LoadRegistryTolerant(dir).Slot("w1")
+	if s.PR() != prURL {
+		t.Errorf("PR not recorded: %q", s.PR())
+	}
+	if s.ReviewSeen() == "" {
+		t.Error("review marker not set")
+	}
+}
+
+// With no open PR for the branch the refusal stays (exit 3) and nothing is recorded.
+func TestWorkerDispatchReviewThroughNoOpenPRStillRefuses(t *testing.T) {
+	c, dir, brief := relaySlot(t, &reviewForge{})
+	if err := worker.Update(dir, func(d *worker.Doc) { d.Slot("w1").SetPR("") }); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := rotaInWith(t, c.Deps, dir, "worker", "dispatch", "w1", "--body-file", brief, "--relay", "--review-through", "2026-10-08T10:00:30Z")
+	if code != 3 || !strings.Contains(errOut, "has no PR whose review input") {
+		t.Errorf("%d %s", code, errOut)
+	}
+	if got := worker.LoadRegistryTolerant(dir).Slot("w1").PR(); got != "" {
+		t.Errorf("PR recorded: %q", got)
 	}
 }
