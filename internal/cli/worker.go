@@ -30,6 +30,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/usagelimit"
 	"github.com/l4ci/rota/internal/verdict"
 	"github.com/l4ci/rota/internal/worker"
@@ -545,7 +546,9 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 		defer cleanup()
 		if reviewThrough != nil && opts.PR == "" {
 			if s := worker.LoadRegistryTolerant(root).Slot(slot); s != nil && s.PR() == "" {
-				return Result{}, Resolution("slot '%s' has no PR whose review input a relay could carry: --review-through needs one", slot)
+				if err := recordOpenBranchPR(c, root, s); err != nil {
+					return Result{}, err
+				}
 			}
 		}
 		opts.BodyFile = path
@@ -624,6 +627,32 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 		}
 		return Result{Data: d, Text: fmt.Sprintf("%s: %s (%s)", verb, res.Slot, host.HandleAddress(res.Handle))}, nil
 	}
+}
+
+// recordOpenBranchPR records on the slot the open PR its branch heads, the
+// repair `round status` offers for pr-unrecorded, so a review relay can carry
+// its marker (#5370). No open PR for the branch is the refusal.
+func recordOpenBranchPR(c *Ctx, root string, s *worker.Slot) error {
+	refuse := Resolution("slot '%s' has no PR whose review input a relay could carry: --review-through needs one", s.Name())
+	if s.Branch() == "" {
+		return refuse
+	}
+	ctx, stop := c.workerContext()
+	defer stop()
+	fg, err := c.deps().forge(ctx, c.projectConfig(root), "", root)
+	if err != nil {
+		return err
+	}
+	prs, err := fg.OpenPRs(ctx)
+	if err != nil {
+		return err
+	}
+	pr, ok := tracker.BranchPR(prs, s.Branch())
+	if !ok {
+		return refuse
+	}
+	_, err = worker.UpdateSlot(root, s.Name(), func(s *worker.Slot) { s.SetPR(pr.URL) })
+	return err
 }
 
 // consumeReviewRelay moves the slot's review cursor past the review input dated
