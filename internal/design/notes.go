@@ -52,7 +52,7 @@ func (s notes) docs() artifact.NoteDocs {
 			return nil, "", err
 		}
 		return artifact.ItemNote{Notes: n, Ref: id, Kind: "design"}, id, nil
-	}}
+	}, LockPath: func(id string) string { return artifact.NoteLockPath(s.lockDir, normID(id), "design") }}
 }
 
 func (s notes) Create(id, text string) error { return s.docs().Create(id, text) }
