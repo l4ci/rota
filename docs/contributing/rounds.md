@@ -66,6 +66,9 @@ env -i PATH="$(dirname "$(command -v go)"):/usr/bin:/bin" HOME=/nonexistent \
 ```
 
 A fixture that assigns a worker must carry its own `skills/references/worker-contract.md`; see `newScopeFx`.
+Round fixtures use `round.Env.WithWorkerEnv` to wire worker operations and the round's
+clock, environment, home and config reads from the same `worker.Env`. Tests that only
+need a few worker operations can supply `Env.Worker` and the machine functions directly.
 
 Before a PR, a worker runs targeted checks only, as the [worker contract](../../skills/references/worker-contract.md)
 says: `rota test run fast`. In this repo that runs `test/fast.sh`, which maps the changed files to

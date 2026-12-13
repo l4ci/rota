@@ -192,8 +192,8 @@ func (e Env) planSwitch(ctx context.Context, root string, be Board, o SwitchOpts
 // with --account only that one. A named account at its limit is refused as
 // limited; no usable account is the quota (or no-login) refusal.
 func (e Env) switchPlacement(ctx context.Context, root string, o SwitchOpts, res *Switched) (Placement, error) {
-	cfg := e.Worker.Config(root)
-	home, _ := e.Worker.Home()
+	cfg := e.Config(root)
+	home, _ := e.Home()
 	all := harness.AccountsFor(cfg, res.ToKind, home).Entries
 	var names []string
 	for _, a := range all {
@@ -227,8 +227,8 @@ func (e Env) switchPlacement(ctx context.Context, root string, o SwitchOpts, res
 // currentAccountLimit is the `limited` check for the account the slot already
 // runs under, which a repeated call names instead of placing.
 func (e Env) currentAccountLimit(ctx context.Context, root string, o SwitchOpts, res *Switched) error {
-	cfg := e.Worker.Config(root)
-	home, _ := e.Worker.Home()
+	cfg := e.Config(root)
+	home, _ := e.Home()
 	all := harness.AccountsFor(cfg, res.ToKind, home).Entries
 	list := slices.DeleteFunc(slices.Clone(all), func(a harness.AccountEntry) bool { return a.Name != o.Account })
 	if len(list) == 0 {
@@ -355,7 +355,7 @@ func (e Env) switchDispatch(ctx context.Context, root string, run *switchRun, re
 	s := run.slot
 	pr, relays, seen := s.PR(), s.Relays(), s.ReviewSeen()
 	text := run.brief + e.continuation(run, res, note)
-	path, cleanup, err := fsio.WriteTemp(e.Worker.Getenv("TMPDIR"), "rota-round-brief-", []byte(text))
+	path, cleanup, err := fsio.WriteTemp(e.Getenv("TMPDIR"), "rota-round-brief-", []byte(text))
 	if err != nil {
 		return wrap(err)
 	}

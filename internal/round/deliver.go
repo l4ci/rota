@@ -113,7 +113,7 @@ func (d *delivery) steps(ctx context.Context, e Env, root string) ([]step, error
 			if solo {
 				return nil
 			}
-			path, cleanup, err := fsio.WriteTemp(e.Worker.Getenv("TMPDIR"), "rota-round-brief-", []byte(text))
+			path, cleanup, err := fsio.WriteTemp(e.Getenv("TMPDIR"), "rota-round-brief-", []byte(text))
 			if err != nil {
 				return d.wrap(err)
 			}

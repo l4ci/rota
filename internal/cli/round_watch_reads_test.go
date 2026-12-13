@@ -37,7 +37,7 @@ func TestWatchForgeSeesAChangeBetweenPasses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return round.Env{Worker: round.FromWorkerEnv(worker.Env{Config: worker.NoConfig}), Git: git.Exec, Base: "feat/x", HostName: "solo", Forge: f}
+		return (round.Env{Git: git.Exec, Base: "feat/x", HostName: "solo", Forge: f}).WithWorkerEnv(worker.Env{Config: worker.NoConfig})
 	}
 	c := &Ctx{Deps: deps, ctx: context.Background()}
 	pass := func() string {

@@ -231,7 +231,7 @@ func (e Env) queuePR(ctx context.Context, root string, be Board, name string) er
 		Base: strutil.FirstNonEmpty(s.Base(), e.Base), From: name, ClaimID: s.ClaimID(),
 		Round: e.currentRound(ctx, root), Relays: s.Relays(), Bundle: s.Bundle(), DecisionContext: s.BriefDecisionContext(), SettledAnswers: s.BriefSettledAnswers(),
 		// Input the worker already had is not a follow-up (#2580).
-		ReviewSeen: strutil.FirstNonEmpty(s.ReviewSeen(), worker.ReviewBaseline(e.Worker.Now())),
+		ReviewSeen: strutil.FirstNonEmpty(s.ReviewSeen(), worker.ReviewBaseline(e.Now())),
 	}
 	var held string
 	freed := false
@@ -249,7 +249,7 @@ func (e Env) queuePR(ctx context.Context, root string, be Board, name string) er
 		if !merged {
 			doc.QueuePR(rec)
 		}
-		parkFreedSlot(doc, current, freeSlotOpts{}, stamp.Format(e.Worker.Now()))
+		parkFreedSlot(doc, current, freeSlotOpts{}, stamp.Format(e.Now()))
 		freed = true
 	}); err != nil {
 		return err
@@ -309,7 +309,7 @@ func (e Env) closeReview(ctx context.Context, root string, be Board, s *worker.S
 // checked first using that artifact as a recorded override reason. before logs
 // a research decision only after that check succeeds.
 func (e Env) closeNoPR(ctx context.Context, root string, be Board, s *worker.Slot, it *backlog.Item, did, note string, before func() error) error {
-	in := backlog.CompleteInput{Date: stamp.Date(e.Worker.Now()), Reason: "done", Note: note, NoProof: true, UnmetReason: did + note}
+	in := backlog.CompleteInput{Date: stamp.Date(e.Now()), Reason: "done", Note: note, NoProof: true, UnmetReason: did + note}
 	if checker, ok := be.(backlog.AcceptanceChecker); ok {
 		if err := checker.CheckAcceptance(it.ID, in); err != nil {
 			return wrap(err)
@@ -329,6 +329,6 @@ func (e Env) closeNoPR(ctx context.Context, root string, be Board, s *worker.Slo
 			{name: "close note", do: func() error { _, err := be.AddComment(it.ID, "feedback", did+note+"."); return wrap(err) }},
 			{name: "complete", do: func() error { _, err := be.Complete(it.ID, in); return wrap(err) }},
 		},
-		finish: &step{name: "free the slot", do: func() error { return freeSlot(root, name, freeSlotOpts{}, stamp.Format(e.Worker.Now())) }},
+		finish: &step{name: "free the slot", do: func() error { return freeSlot(root, name, freeSlotOpts{}, stamp.Format(e.Now())) }},
 	}, &released{}))
 }

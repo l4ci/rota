@@ -97,7 +97,7 @@ type assignFixture struct {
 // a new Worker from the changed worker.Env, never by reaching into the old one.
 func (f *assignFixture) wire(mod func(*worker.Env)) {
 	mod(&f.ws)
-	f.env.Worker = wk(f.ws)
+	f.env = f.env.WithWorkerEnv(f.ws)
 }
 
 func newAssignFixture(t *testing.T) *assignFixture {
@@ -112,11 +112,11 @@ func newAssignFixture(t *testing.T) *assignFixture {
 	}
 	h := &hostFake{}
 	f := &assignFixture{root: root, host: h}
-	f.env = Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig}), Lease: fakeLease("h", 100)}
+	f.env = (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
 	f.env.Label, f.env.NeedsHuman, f.env.NeedsReview, f.env.SupportLabel = configLabels()
 	f.ws = worker.Env{Config: diskConfig, Git: git.Exec, NewHost: func(host.Kind) host.Host { return h },
 		Sleep: func(time.Duration) {}, Now: time.Now, Getenv: noEnv}
-	f.env.Worker = wk(f.ws)
+	f.env = f.env.WithWorkerEnv(f.ws)
 	fb := &fakeRemote{msRoot: root}
 	fb.add("12", "Add the round assign verb now please", "M01", false, "## Acceptance\n- [ ] works\n\nedits internal/cli/round.go")
 	fb.add("13", "Second issue", "M01", false, "## Acceptance\n- [ ] ok\n\nalso edits internal/cli/round.go")

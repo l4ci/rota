@@ -128,12 +128,17 @@ type Env struct {
 	// Lease reads the orchestrator lease; the zero value is the real process
 	// table and host name.
 	Lease roundlease.Env
-	// Worker is every worker operation the round performs. It is the one owner
-	// of the clock (Now, which dates timed-out escalations), the environment
-	// reader (Getenv, for the lease, host and brief lookups) and Accounts, the
-	// meter reader that quota and the ledger read; picking an account is
-	// AccountPicking's job. Nil is not usable: every verb panics on it, so build
-	// it with FromWorkerEnv (the zero Env is not a working one).
+	// Machine reads belong to the round. WithWorkerEnv wires the same functions
+	// into Worker so timestamps and machine settings agree across both layers.
+	Now func() time.Time
+	// Getenv reads the lease, host and brief environment.
+	Getenv func(string) string
+	// Home resolves account and skill directories.
+	Home func() (string, error)
+	// Config returns the merged project config (config.Label, config.Load).
+	Config func(root string) any
+	// Worker is every worker operation the round performs, including the
+	// account meters. Build it with WithWorkerEnv, or supply a fake in tests.
 	Worker Worker
 	// Login reads a slot account's Claude login for the no-login check
 	// (SlotLoginProblem). The zero value reads credentials files only, never the
@@ -188,11 +193,11 @@ func (e Env) WithAccounts(a *worker.Accounts) Env {
 	return e
 }
 
-// getenv is the env's environment reader, from the worker env.
-func (e Env) getenv() func(string) string { return e.Worker.Getenv }
+// getenv is the round's environment reader.
+func (e Env) getenv() func(string) string { return e.Getenv }
 
-// now is the env's clock, from the worker env.
-func (e Env) now() time.Time { return e.Worker.Now() }
+// now is the round's clock.
+func (e Env) now() time.Time { return e.Now() }
 
 // Row is one line of `rota round status`.
 type Row struct {
@@ -540,7 +545,7 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 
 	rep.Findings = append(rep.Findings, workflowLabelFindings(e.Label, stale, labelled, labelsOK, held)...)
 
-	now := e.Worker.Now
+	now := e.Now
 	waiting := map[string]bool{}
 	for _, x := range escalation.Load(root) {
 		if escalation.IsOpen(x) && x.Slot != "" {
@@ -549,7 +554,7 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 	}
 	rep.Findings = append(rep.Findings, e.stalledFindings(ctx, root, rows, rep.views, slotObj, hostOK, alive, waiting)...)
 
-	rep.Findings = append(rep.Findings, itemTimeoutFindings(rows, e.Round.ItemTimeoutMinutes, reg.ItemStart, e.Worker.Now)...)
+	rep.Findings = append(rep.Findings, itemTimeoutFindings(rows, e.Round.ItemTimeoutMinutes, reg.ItemStart, e.Now)...)
 
 	findings, warnings := claimFindings(ctx, e.Board, reg, rows, slotObj, reg.PRs(), labelled, fs.claimLabelled, labelsOK)
 	rep.Findings = append(rep.Findings, findings...)
@@ -572,7 +577,7 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 		}
 		staleClaims, warnings := e.staleClaims(ctx, root, e.Board, claimedItems, snapshot)
 		rep.Warnings = append(rep.Warnings, warnings...)
-		rep.Findings = append(rep.Findings, staleClaimFindings(staleClaims, e.Worker.Now)...)
+		rep.Findings = append(rep.Findings, staleClaimFindings(staleClaims, e.Now)...)
 	}
 
 	lease, leaseState, leaseErr := e.ReadLease(ctx, root)

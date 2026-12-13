@@ -43,7 +43,7 @@ func (e Env) SlotLoginProblem(s *worker.Slot) string {
 	if s == nil || s.ConfigDir() == "" || !harness.ResolveAccounts(s.Kind()).UsageMeter() {
 		return ""
 	}
-	home, _ := e.Worker.Home()
+	home, _ := e.Home()
 	return e.Login.Problem(usagelimit.ExpandConfigDirIn(s.ConfigDir(), home))
 }
 

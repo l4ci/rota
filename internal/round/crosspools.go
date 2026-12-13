@@ -16,8 +16,8 @@ import (
 // worker placement uses (100 minus the most-used window), so a Claude 5h/7d
 // meter and a Codex weekly one compare directly.
 func (e Env) CrossPools(ctx context.Context, root string) (worker.CrossPools, error) {
-	cfg := e.Worker.Config(root)
-	home, _ := e.Worker.Home()
+	cfg := e.Config(root)
+	home, _ := e.Home()
 	set := e.Round
 	var reviewKinds []string
 	for _, a := range config.ReviewAccounts(cfg) {

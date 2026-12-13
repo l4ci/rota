@@ -157,7 +157,7 @@ func supportBranchHeads(ctx context.Context, env round.Env, root string) map[str
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	remote, err := config.GitRemote(env.Worker.Config(root))
+	remote, err := config.GitRemote(env.Config(root))
 	if err != nil {
 		return out
 	}

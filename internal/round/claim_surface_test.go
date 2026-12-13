@@ -63,8 +63,8 @@ func TestClaimSurfaceStale(t *testing.T) {
 			}
 			be := &backlog.Issues{Tracker: tr, Cfg: map[string]any{}}
 			forge := (&fakeRemote{}).asForge()
-			e := Env{Forge: forge, Worker: wk(worker.Env{Config: worker.NoConfig, Now: func() time.Time { return at.Add(6 * time.Hour) }}),
-				Round: roundcfg.Settings{ClaimStaleMinutes: 240}, Git: func(context.Context, string, ...string) (git.Result, error) { return git.Result{}, nil }}
+			e := (Env{Forge: forge,
+				Round: roundcfg.Settings{ClaimStaleMinutes: 240}, Git: func(context.Context, string, ...string) (git.Result, error) { return git.Result{}, nil }}).WithWorkerEnv(worker.Env{Config: worker.NoConfig, Now: func() time.Time { return at.Add(6 * time.Hour) }})
 			got, warnings := e.StaleClaims(bg, t.TempDir(), be, []tracker.IssueKey{key})
 			if len(got) != 1 || got[0].Holder != "remote-ben@3" || !got[0].Last.Equal(at) || len(warnings) != 0 {
 				t.Fatalf("stale=%+v warnings=%v, want holder remote-ben@3 at %v", got, warnings, at)

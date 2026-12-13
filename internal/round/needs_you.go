@@ -41,7 +41,7 @@ func (e Env) NeedsYou(ctx context.Context, root string) ([]MaintainerWait, []str
 	if e.Forge == nil && e.NeedsHuman != "" && e.ForgeErr != "" {
 		// File-mode rounds have no needs-human labels to read. A missing
 		// forge there does not make their local escalation count incomplete.
-		if caps, err := backlog.CapabilitiesFor(e.Worker.Config(root)); err != nil || caps.IssueIDs {
+		if caps, err := backlog.CapabilitiesFor(e.Config(root)); err != nil || caps.IssueIDs {
 			warnings = append(warnings, "maintainer digest forge unavailable: "+e.ForgeErr)
 		}
 	}

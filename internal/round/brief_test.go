@@ -186,7 +186,7 @@ func TestTryItBriefFollowsTheGatesTrustDecision(t *testing.T) {
 		"vouched body":     {source: "github", forge: trustingForge{a: tracker.Authorship{Author: "ann", Body: "## Try it\n- echo vouched\n"}}, steps: "- `echo vouched`"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			steps, why := Env{Forge: tc.forge, Worker: wk(worker.Env{Config: diskConfig})}.tryItBrief(bg, tryItRoot(t, tc.source), be, "9")
+			steps, why := (Env{Forge: tc.forge}).WithWorkerEnv(worker.Env{Config: diskConfig}).tryItBrief(bg, tryItRoot(t, tc.source), be, "9")
 			if steps != tc.steps || !strings.Contains(why, tc.whyContains) || (tc.whyContains == "" && why != "") {
 				t.Errorf("steps %q why %q", steps, why)
 			}

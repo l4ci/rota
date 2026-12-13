@@ -104,7 +104,7 @@ func (e Env) ReviewRelay(ctx context.Context, root string, o ReviewOpts) (Relaye
 		out.Nothing, out.PRState = true, strings.ToUpper(pr.State)
 		return out, nil
 	}
-	batch, err := worker.PendingReview(ctx, o.Forge, s, o.Verdict, pr.HeadSHA, e.Worker.Now())
+	batch, err := worker.PendingReview(ctx, o.Forge, s, o.Verdict, pr.HeadSHA, e.Now())
 	if err != nil {
 		return out, err
 	}
@@ -134,7 +134,7 @@ func (e Env) ReviewRelay(ctx context.Context, root string, o ReviewOpts) (Relaye
 		return out, &exitcode.Error{Exit: exitcode.ExitRefused, Message: fmt.Sprintf("slot '%s' has no session to relay into", o.Slot),
 			Hint: "the pane is gone: re-dispatch the task or transfer the item", Data: worker.BlockData{BlockedBy: blockedby.Handle}}
 	}
-	path, cleanup, err := fsio.WriteTemp(e.Worker.Getenv("TMPDIR"), "rota-review-relay-*", []byte(ReviewRelayText(batch)))
+	path, cleanup, err := fsio.WriteTemp(e.Getenv("TMPDIR"), "rota-review-relay-*", []byte(ReviewRelayText(batch)))
 	if err != nil {
 		return out, err
 	}
@@ -163,7 +163,7 @@ func (e Env) ReviewRelay(ctx context.Context, root string, o ReviewOpts) (Relaye
 		}
 		// The same text goes to the slot's inbox first: the pane copy can cross the
 		// worker's ROTA-DONE, and `worker done` refuses while mail is unread.
-		mail, err := e.Worker.PostMail(ctx, root, o.Slot, worker.MailReview, ReviewRelayText(batch), e.Worker.Now())
+		mail, err := e.Worker.PostMail(ctx, root, o.Slot, worker.MailReview, ReviewRelayText(batch), e.Now())
 		if err != nil {
 			return errors.Join(err, rollbackErr(unseen()))
 		}

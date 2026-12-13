@@ -75,7 +75,7 @@ func TestItemClockSurvivesATransferToAnotherSlot(t *testing.T) {
 	}
 }
 
-// The timeout park resolves the lease holder through Env.Worker.Getenv, not the
+// The timeout park resolves the lease holder through Env.Getenv, not the
 // process environment.
 func TestItemTimeoutApplyReadsHolderFromEnvGetenv(t *testing.T) {
 	f := newMoveFx(t)
@@ -97,7 +97,7 @@ func TestItemTimeoutApplyReadsHolderFromEnvGetenv(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !asked {
-		t.Error("the transfer must read the holder through Env.Worker.Getenv")
+		t.Error("the transfer must read the holder through Env.Getenv")
 	}
 	if !hasKind(kinds(out.Repaired)["ben"], ItemTimeout) || !slices.Contains(f.forge.labels[12], "needs-human") {
 		t.Fatalf("apply must park it: %+v warnings %v", out, out.Report.Warnings)

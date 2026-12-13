@@ -30,7 +30,7 @@ func adoptFixture(t *testing.T) (string, Env, *fakeRemote) {
 	fb := &fakeRemote{}
 	fb.add("12", "Thing", "M01", false, filesBody)
 	fb.add("13", "Other", "M01", false, filesBody)
-	return root, Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig})}, fb
+	return root, (Env{Git: git.Exec, Base: "main"}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig}), fb
 }
 
 func TestAdoptRegistersExternalSlot(t *testing.T) {
@@ -114,7 +114,7 @@ func TestAdoptRefusesRegisteredBranch(t *testing.T) {
 
 func TestAdoptRefusesTheBaseAndParkBranches(t *testing.T) {
 	root := newRepo(t, map[string]string{"ben": "park/ben", "codex-a": "codex/12-thing"})
-	e, be := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig})}, &fakeRemote{}
+	e, be := (Env{Git: git.Exec, Base: "main"}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig}), &fakeRemote{}
 	be.add("12", "Thing", "M01", false, filesBody)
 	for _, ref := range []string{"main", "park/ben", filepath.Join(root, ".worktrees", "ben")} {
 		_, err := e.Adopt(bg, root, be, AdoptOpts{Ref: ref, Issue: "12"})
@@ -283,7 +283,7 @@ func TestAdoptRefusesStaleOtherHolder(t *testing.T) {
 	root, e, be, remote := adoptClaimHistoryFixture(t, []tracker.Comment{{Body: "<!-- rota:claim dana@5 -->", CreatedAt: now.Add(-5 * time.Hour)}})
 	e.Forge = remote
 	e.Round = roundcfg.Settings{ClaimStaleMinutes: 240, ClaimStaleMinutesMajor: 480}
-	e.Worker = wk(worker.Env{Getenv: noEnv, Config: diskConfig, Now: func() time.Time { return now }})
+	e = e.WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig, Now: func() time.Time { return now }})
 	e.Git = func(ctx context.Context, dir string, args ...string) (git.Result, error) {
 		if len(args) > 0 && args[0] == "ls-remote" {
 			return git.Result{}, nil

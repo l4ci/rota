@@ -30,8 +30,8 @@ func TestTickWithEveryAccountCoolingFillsNothingAndSaysWhy(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
-	renv := round.Env{Worker: round.FromWorkerEnv(worker.Env{Config: diskConfig, Now: func() time.Time { return now }, Accounts: &worker.Accounts{Env: worker.Env{Config: diskConfig, Now: func() time.Time { return now }},
-		Read: claudeReading(100, func() *time.Time { r := now.Add(time.Hour); return &r }(), 0)}})}
+	renv := (round.Env{}).WithWorkerEnv(worker.Env{Config: diskConfig, Now: func() time.Time { return now }, Accounts: &worker.Accounts{Env: worker.Env{Config: diskConfig, Now: func() time.Time { return now }},
+		Read: claudeReading(100, func() *time.Time { r := now.Add(time.Hour); return &r }(), 0)}})
 
 	assigned := 0
 	e := roundtick.Env{
