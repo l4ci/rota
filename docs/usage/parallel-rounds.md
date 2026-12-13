@@ -1375,6 +1375,8 @@ One merge approval covers the whole train. Bounces are not counted.
 
 To find the members that can go together before a train refuses, run `rota worker train <members> --base <branch> --plan`. It runs no tests and pushes nothing. It lists the member pairs that conflict, names the largest conflict-free subset in merge order, lists the rest as order-blocked with the member each conflicts with, and prints the `rota worker train ... --order ...` line that lands that subset. It exits 0 with or without conflicts.
 
+The preview asks Git about every pair, including members whose changed paths do not match exactly: adding a file `a` conflicts with adding `a/b`. A reported conflict can therefore have no shared paths. The preview checks pairs only; it does not detect interactions that require three or more members together.
+
 To stop a train that is running or still queued, run `rota worker train cancel --request-id <id>`.
 The id is the `requestId` the train printed (pass your own with `--request-id` to know it up front),
 and `rota round status` lists each running train with it. Ctrl-C or SIGTERM on the train does the

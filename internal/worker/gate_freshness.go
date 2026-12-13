@@ -136,7 +136,7 @@ func (runner gateRun) stepPRMatches(result landing.GateResult, target GateTarget
 }
 
 // pairwisePaths is the shared footprint check for train ordering, conflict
-// attribution, preview pruning and stale-merge notes. Only the gate filters
+// attribution, preview reporting and stale-merge notes. Only the gate filters
 // round.sharedPaths; the train passes nil so it sees every shared path.
 func pairwisePaths(a, b, shared []string) []string {
 	return overlap.Both(a, b, shared)
@@ -144,8 +144,8 @@ func pairwisePaths(a, b, shared []string) []string {
 
 // pairwiseMergeConflict distinguishes a real conflict from a broken git probe.
 // A non-zero failedCode means the probe failed; output is kept for diagnostics.
-// Callers choose whether to prune disjoint paths first: the gate probes even
-// disjoint footprints, since renames can conflict without a shared path.
+// Disjoint footprints can still conflict, so exact path intersection must not
+// suppress this probe.
 func pairwiseMergeConflict(runGit func(string, ...string) (string, int), root, a, b string) (conflict bool, output string, failedCode int) {
 	out, code := runGit(root, "merge-tree", "--write-tree", "--no-messages", a, b)
 	switch code {
