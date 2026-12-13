@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/fsio"
@@ -130,8 +131,8 @@ type NoteSlot interface {
 
 // NoteDocs keeps one document per key as a note. Open resolves key to its
 // slot and the name errors use for it. LockPath, when set, names the lockfile
-// that Create holds around its existence check and write; a caller that
-// already holds a wider lock leaves it nil so no lock is taken twice.
+// held by every mutation, including opening a fresh slot. Open must discard
+// cached reads. A caller already holding a wider lock leaves LockPath nil.
 type NoteDocs struct {
 	Kind     string
 	Open     func(key string) (slot NoteSlot, what string, err error)
@@ -154,17 +155,25 @@ func CreateNote(kind string, slot NoteSlot, what, text string) error {
 // LockPath set, the slot is opened and checked under that lock, so two
 // creators sharing it cannot both see an empty slot.
 func (d NoteDocs) Create(key, text string) error {
-	create := func() error {
+	return d.mutate(key, func(slot NoteSlot, what string) error {
+		return CreateNote(d.Kind, slot, what, text)
+	})
+}
+
+// mutate owns the lock/open order for every note mutation. Open runs only
+// after acquisition, so cached clients can refresh against the prior writer.
+func (d NoteDocs) mutate(key string, fn func(NoteSlot, string) error) error {
+	run := func() error {
 		slot, what, err := d.Open(key)
 		if err != nil {
 			return err
 		}
-		return CreateNote(d.Kind, slot, what, text)
+		return fn(slot, what)
 	}
 	if d.LockPath == nil {
-		return create()
+		return run()
 	}
-	return fsio.Locked(d.LockPath(key), fsio.LockTimeout, create)
+	return fsio.Locked(d.LockPath(key), fsio.LockTimeout, run)
 }
 
 // Read adds the newline the old helper printed after a note.
@@ -185,32 +194,54 @@ func (d NoteDocs) Read(key string) (string, error) {
 
 // Replace overwrites an existing note; changed is false when it already reads text.
 func (d NoteDocs) Replace(key, text string) (bool, error) {
-	slot, what, err := d.Open(key)
-	if err != nil {
-		return false, err
-	}
-	if _, ok, err := slot.Get(); err != nil {
-		return false, err
-	} else if !ok {
-		return false, d.missing(what)
-	}
-	return slot.Put(text)
+	return d.update(key, func(_ string, found bool, what string) (string, bool, error) {
+		if !found {
+			return "", false, d.missing(what)
+		}
+		return text, true, nil
+	})
 }
 
-// Remove deletes an existing note.
+// Update applies fn to an existing note under the same lock as replacement,
+// creation and removal. Callbacks receive text without the final newline.
+func (d NoteDocs) Update(key string, fn func(string) (string, error)) (bool, error) {
+	return d.update(key, func(old string, found bool, what string) (string, bool, error) {
+		if !found {
+			return "", false, d.missing(what)
+		}
+		text, err := fn(strings.TrimSuffix(old, "\n"))
+		return text, err == nil, err
+	})
+}
+
+func (d NoteDocs) update(key string, fn func(string, bool, string) (string, bool, error)) (changed bool, err error) {
+	err = d.mutate(key, func(slot NoteSlot, what string) error {
+		old, found, err := slot.Get()
+		if err != nil {
+			return err
+		}
+		text, write, err := fn(old, found, what)
+		if err != nil || !write {
+			return err
+		}
+		changed, err = slot.Put(text)
+		return err
+	})
+	return
+}
+
+// Remove deletes an existing note while holding its mutation lock.
 func (d NoteDocs) Remove(key string) error {
-	slot, what, err := d.Open(key)
-	if err != nil {
-		return err
-	}
-	removed, err := slot.Rm()
-	if err != nil {
-		return err
-	}
-	if !removed {
-		return d.missing(what)
-	}
-	return nil
+	return d.mutate(key, func(slot NoteSlot, what string) error {
+		removed, err := slot.Rm()
+		if err != nil {
+			return err
+		}
+		if !removed {
+			return d.missing(what)
+		}
+		return nil
+	})
 }
 
 func (d NoteDocs) missing(what string) *exitcode.Error {

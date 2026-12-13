@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -215,68 +214,34 @@ func TestStoresShareTheVerbs(t *testing.T) {
 	}
 }
 
-// concurrentSlices is a tracker boundary safe to call from concurrent clients.
-// Yielding after a snapshot lets another client use the same remote view.
-type concurrentSlices struct {
-	*slicesFake
-	mu sync.Mutex
-}
-
-func (f *concurrentSlices) SliceUnits(mid string) ([]string, error) {
-	f.mu.Lock()
-	units, err := f.slicesFake.SliceUnits(mid)
-	f.mu.Unlock()
-	runtime.Gosched()
-	return units, err
-}
-func (f *concurrentSlices) SliceGet(mid, unit string) (string, bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.slicesFake.SliceGet(mid, unit)
-}
-func (f *concurrentSlices) SlicePut(mid, unit, text string) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.slicesFake.SlicePut(mid, unit, text)
-}
-
+// The tracker allocation case crosses the real multipart writer in artifact's
+// document-store tests; file allocation keeps its filesystem contract here.
 func TestStoresConcurrentSliceCreation(t *testing.T) {
-	for _, backend := range []string{"files", "notes"} {
-		t.Run(backend, func(t *testing.T) {
-			root := project(t)
-			sl := &concurrentSlices{slicesFake: &slicesFake{m: map[[2]string]string{}}}
-			store := func() Store {
-				if backend == "files" {
-					return Files(root)
-				}
-				return NewNotes(root, nil, func() (SliceStore, error) { return sl, nil }, nil)
+	root := project(t)
+	var wg sync.WaitGroup
+	keys := make(chan string, 16)
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			key, _, err := Add(root, Files(root), AddOpts{Milestone: "M01", Slice: true, Title: fmt.Sprint(i)}, testDay)
+			if err != nil {
+				t.Error(err)
+				return
 			}
-			var wg sync.WaitGroup
-			keys := make(chan string, 16)
-			for i := 0; i < 16; i++ {
-				wg.Add(1)
-				go func(i int) {
-					defer wg.Done()
-					key, _, err := Add(root, store(), AddOpts{Milestone: "M01", Slice: true, Title: fmt.Sprint(i)}, testDay)
-					if err != nil {
-						t.Error(err)
-						return
-					}
-					keys <- key
-				}(i)
-			}
-			wg.Wait()
-			close(keys)
-			seen := map[string]bool{}
-			for key := range keys {
-				if seen[key] {
-					t.Errorf("two creations returned %s", key)
-				}
-				seen[key] = true
-			}
-			if len(seen) != 16 {
-				t.Fatalf("created %d distinct plans, want 16", len(seen))
-			}
-		})
+			keys <- key
+		}(i)
+	}
+	wg.Wait()
+	close(keys)
+	seen := map[string]bool{}
+	for key := range keys {
+		if seen[key] {
+			t.Errorf("two creations returned %s", key)
+		}
+		seen[key] = true
+	}
+	if len(seen) != 16 {
+		t.Fatalf("created %d distinct plans, want 16", len(seen))
 	}
 }

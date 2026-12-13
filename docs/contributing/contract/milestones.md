@@ -141,7 +141,7 @@ note: the old `--repo` free-text tag list is renamed `--repos`, because `--repo`
 note: `--design` takes a design ID instead of a `.rota/designs/…` path, and the shim builds the path.
 note: in issue mode an item key may omit the milestone (`#7`, `F7`; a `#` needs quoting in a shell). `data.key` echoes the key as given, and `show`, `put` and `rm` accept the same forms. File mode still needs `M01-B07`.
 note: in issue mode an item plan is a note on the item's issue, so its milestone is never validated; only a slice plan needs the milestone's tracker issue.
-note: key identity follows the storage owner for every plan verb: files use the full milestone-unit key; notes use the item alone for item plans and the full milestone-slice key for slice plans. See [Plan keys and creation](../../usage/issue-backend.md#plan-keys-and-creation). An explicit `--design` must exist; notes retain the named item's design as `note:<ID>:design` for both item and slice plans. Slice creation, explicit or minted, holds a per-milestone lock through the write. Note locks are shared through the Git common state directory, with reads refreshed after acquisition; separate clones or machines are not serialized.
+note: key identity follows the storage owner for every plan verb: files use the full milestone-unit key; notes use the item alone for item plans and the full milestone-slice key for slice plans. See [Plan keys and creation](../../usage/issue-backend.md#plan-keys-and-creation). An explicit `--design` must exist; notes retain the named item's design as `note:<ID>:design` for both item and slice plans. Slice creation, explicit or minted, holds a per-milestone lock through the write; replacement and removal use the same lock. Item-plan creation, replacement and removal use the canonical item-note lock. Note locks are shared through the Git common state directory, with reads refreshed after acquisition; separate clones or machines are not serialized.
 
 ### rota plan list
 rota plan list [--milestone M01]
@@ -254,6 +254,7 @@ exit: 2 when <ID> is malformed, --body-file is missing or unreadable, or the bod
 old: hv-design-put <ID> --body-file <path|->
 shim: `changed` compares `hv-design-show <ID>` before and after.
 note: every design verb takes `[BFT]\d{2,}` in file mode and `[BFT]\d+` in issue mode, which tightens old `put` in file mode. The body is stored whole with no validation, as before.
+note: issue-mode design creation, replacement, removal and Store callback updates share one canonical item-note lock. The slot opens fresh after acquisition, so multipart writes cannot interleave with another participating mutation, including aliases and linked worktrees. Separate clones and external tracker edits remain outside that lock.
 
 ### rota design rm
 rota design rm <ID>

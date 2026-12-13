@@ -90,7 +90,19 @@ func (s notes) docs() artifact.NoteDocs {
 			return nil, "", err
 		}
 		return artifact.ItemNote{Notes: n, Ref: item, Kind: "plan"}, item, nil
+	}, LockPath: func(key string) string {
+		r, _ := Resolve(key) // the verb validates before calling the store
+		return s.lockPath(r)
 	}}
+}
+
+// lockPath keeps item aliases together and all slice mutations under the
+// milestone allocation lock. No slice path takes a second per-note lock.
+func (s notes) lockPath(r Ref) string {
+	if r.Slice {
+		return artifact.NoteLockPath(s.lockDir, r.Milestone, "plan-slices")
+	}
+	return artifact.NoteLockPath(s.lockDir, r.Item.ID, "plan")
 }
 
 // sliceNote is the NoteSlot of one slice plan.
@@ -104,10 +116,12 @@ func (n sliceNote) Put(text string) (bool, error) { return n.sl.SlicePut(n.mid, 
 func (n sliceNote) Rm() (bool, error)             { return n.sl.SliceRm(n.mid, n.unit) }
 
 func (s notes) Create(r Ref, render func(unit string) string) (string, error) {
-	lock := artifact.NoteLockPath(s.lockDir, r.Milestone, "plan-slices")
 	if !r.Slice {
-		lock = artifact.NoteLockPath(s.lockDir, r.Item.ID, "plan")
+		unit := r.UnitID()
+		key := r.Milestone + "-" + unit
+		return key, s.docs().Create(unit, render(unit))
 	}
+	lock := s.lockPath(r)
 	var key string
 	err := fsio.Locked(lock, fsio.LockTimeout, func() error {
 		var err error
@@ -119,14 +133,6 @@ func (s notes) Create(r Ref, render func(unit string) string) (string, error) {
 
 func (s notes) create(r Ref, render func(unit string) string) (string, error) {
 	milestone, unit := r.Milestone, r.UnitID()
-	if !r.Slice {
-		n, err := s.item(unit)
-		if err != nil {
-			return "", err
-		}
-		err = artifact.CreateNote("plan", artifact.ItemNote{Notes: n, Ref: unit, Kind: "plan"}, unit, render(unit))
-		return milestone + "-" + unit, err
-	}
 	sl, err := s.slices()
 	if err != nil {
 		return "", err
