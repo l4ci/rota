@@ -884,10 +884,10 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 	return append(steps, ds...), d, nil
 }
 
-// reserveStep takes the slot for the issue right after the claim. The plan
-// read the registry outside its lock, so a concurrent assign or the autopilot
-// tick may have filled the slot since; the compare-and-set refuses the later
-// writer before it marks the issue or binds, instead of overwriting the first one's binding.
+// reserveStep takes the slot after planning: assignment calls it after the
+// claim, transfer before moving work. The plan read outside the registry lock,
+// so another caller may have filled the slot since. The compare-and-set
+// refuses the later writer before it can overwrite the first one's binding.
 func reserveStep(root, agent, id string, resuming bool, mine *ownership) step {
 	return step{name: "reserve the slot", skip: func() bool { return resuming }, do: func() error {
 		held, ok, err := worker.ReserveSlot(root, agent, id)
@@ -899,7 +899,7 @@ func reserveStep(root, agent, id string, resuming bool, mine *ownership) step {
 		// the same issue "won" the same idempotent claim: it is the winner's.
 		mine.sameIssue = !ok && worker.NormID(held) == worker.NormID(id)
 		if !ok {
-			return blocked(blockedby.SlotBusy, "slot %s was filled by another assign: it holds %s", agent, held)
+			return blocked(blockedby.SlotBusy, "slot %s was filled by another caller: it holds %s", agent, held)
 		}
 		return nil
 	}, undo: func() error { return worker.ReleaseReserved(root, agent, id) }}

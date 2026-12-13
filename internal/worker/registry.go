@@ -778,11 +778,11 @@ func UpdateChanged(root string, mutate func(d *Doc)) (bool, error) {
 	return update(root, slotsDefault(), mutate)
 }
 
-// ReserveSlot is the compare-and-set that serialises two assigns on one slot:
-// under the registry lock it takes the slot for task when the slot still holds
-// nothing, and otherwise reports what it holds. An assign plans against a read
+// ReserveSlot serialises assignments and transfers on one slot with a
+// compare-and-set: under the registry lock it takes the slot for task when it holds
+// nothing, and otherwise reports what it holds. Each caller plans against a read
 // that the lock does not cover, so the slot may have been filled since (by a
-// manual assign or the autopilot tick); the later writer is refused here.
+// manual assign, transfer or the autopilot tick); the later writer is refused here.
 func ReserveSlot(root, name, task string) (held string, ok bool, err error) {
 	found, err := UpdateSlot(root, name, func(s *Slot) {
 		if held = s.HeldID(); held != "" {

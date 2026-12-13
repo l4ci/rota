@@ -868,6 +868,10 @@ func TestTransferDispatchFailureKeepsTheMoveAndResumes(t *testing.T) {
 	if st := f.slot("dana").State(); st != "idle" {
 		t.Errorf("slot state after a failed dispatch: %q", st)
 	}
+	attempt := f.slot("dana").Attempt()
+	if attempt == "" {
+		t.Fatal("failed dispatch must retain its attempt")
+	}
 	f.wire(func(w *worker.Env) {
 		w.NewHost = func(host.Kind) host.Host { return &killHost{hostFake: f.host, killed: &f.killed} }
 	})
@@ -883,6 +887,9 @@ func TestTransferDispatchFailureKeepsTheMoveAndResumes(t *testing.T) {
 	}
 	if n != 1 || f.be.claims["12"] != "dana@1" {
 		t.Errorf("a resume posts and claims nothing new: %d %v", n, f.be.claims)
+	}
+	if got := f.slot("dana").Attempt(); got != attempt {
+		t.Errorf("resume replaced attempt %s with %s", attempt, got)
 	}
 	if cur := gitIn(t, f.wt("dana"), "symbolic-ref", "--short", "HEAD"); cur != branch {
 		t.Errorf("dana on %s", cur)

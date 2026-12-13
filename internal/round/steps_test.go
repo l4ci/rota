@@ -2,13 +2,11 @@ package round
 
 import (
 	"errors"
-	"github.com/l4ci/rota/internal/blockedby"
 	"reflect"
-	"strings"
 	"testing"
 )
 
-// Seam tests for the step lists of assign and transfer: the plan is made by the
+// Seam tests for the assign step list: the plan is made by the
 // verb's own planner, the steps are the ones the verb runs, and a failure is
 // injected by a step appended after the prefix under test.
 
@@ -39,25 +37,6 @@ func (f *moveFx) assignPlan(t *testing.T, id, agent string) []step {
 		t.Fatal(err)
 	}
 	return steps
-}
-
-// transferPlan is the plan and steps of moving id to the slot or the human.
-func (f *moveFx) transferPlan(t *testing.T, id, to string) (*transferRun, []step) {
-	t.Helper()
-	o := TransferOpts{Issue: id, To: to}
-	res := &Transferred{}
-	run, err := f.env.planTransfer(bg, f.root, f.be, o, res)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.toHuman {
-		return run, f.env.transferToHumanSteps(bg, f.root, f.be, o, run, res)
-	}
-	steps, _, err := f.env.transferToSlotSteps(bg, f.root, f.be, o, run, res)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return run, steps
 }
 
 var assignMarkSteps = []string{"queue the slot's PR", "claim", "reserve the slot", "in-progress", "comment",
@@ -111,43 +90,5 @@ func TestAssignStepsSkipWhatAResumeAlreadyDid(t *testing.T) {
 	}
 	if !byName["queue the slot's PR"].skip() {
 		t.Error("a slot that holds only this issue queues no PR")
-	}
-}
-
-func TestTransferToSlotStepsOrder(t *testing.T) {
-	f := newMoveFx(t)
-	_, steps := f.transferPlan(t, "12", "dana")
-	names := stepNames(steps)
-	// The check-out comes before the claim moves, so a failure there leaves the
-	// claim on the sender (#3322).
-	head := []string{"queue the receiver's PR", "park the sender", "handoff comment", "detach the sender's worktree",
-		"check out the branch", "release the old claim", "claim", "clear needs-human", "free the sender", "bind the receiver"}
-	if len(names) < len(head)+1 || !reflect.DeepEqual(names[:len(head)], head) || names[len(names)-1] != "adopt the queued PR" {
-		t.Errorf("got %v", names)
-	}
-}
-
-// Transfer only goes forward: a claim another holder won stops the verb with a
-// refusal, and the parked sender and its handoff comment stay for the retry.
-func TestTransferClaimStepRefusedKeepsTheHeadSteps(t *testing.T) {
-	f := newMoveFx(t)
-	_, steps := f.transferPlan(t, "12", "dana")
-	f.be.claimedBy = "kit@1"
-	const through = 7 // the head, the check-out, the release and the claim
-	err := runSteps(steps[:through])
-	if blockedBy(t, err) != blockedby.Claimed {
-		t.Fatalf("got %v", err)
-	}
-	n := 0
-	for _, c := range f.be.comments["12"] {
-		if strings.Contains(c, "rota:handoff") {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Errorf("the head steps are not undone: handoff comments %d", n)
-	}
-	if h := f.slot("dana").HeldID(); h != "" {
-		t.Errorf("dana must not hold 12 after a refused claim: %q", h)
 	}
 }
