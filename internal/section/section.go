@@ -28,7 +28,7 @@ import (
 // may therefore begin with "\n" or not, exactly as in Python.
 func Find(content, name string) (start, end int, ok bool) {
 	head := "## " + name
-	fenced := fencedLineStarts(content)
+	fenced := FencedLineStarts(content)
 	for p := 0; p <= len(content); p++ {
 		if p > 0 && content[p-1] != '\n' {
 			continue
@@ -54,11 +54,11 @@ func Find(content, name string) (start, end int, ok bool) {
 	return 0, 0, false
 }
 
-// fencedLineStarts is the set of line-start offsets inside a fenced code block,
+// FencedLineStarts is the set of line-start offsets inside a fenced code block,
 // fence lines included. A fence opens with 0-3 spaces then three or more
 // backticks or tildes, and closes with the same character, at least as many,
 // and nothing else on the line. A heading inside a fence is example text.
-func fencedLineStarts(content string) map[int]bool {
+func FencedLineStarts(content string) map[int]bool {
 	out := map[int]bool{}
 	var fence byte
 	width := 0
@@ -157,7 +157,7 @@ type topicHead struct{ line, start, end int }
 // a heading is a line that starts with "## " and has at least one more
 // character. lines is the line count of content split on "\n".
 func topicHeads(content string) (heads []topicHead, lines int) {
-	fenced := fencedLineStarts(content)
+	fenced := FencedLineStarts(content)
 	for pos := 0; pos <= len(content); lines++ {
 		lineEnd, next := len(content), len(content)+1
 		if eol := strings.IndexByte(content[pos:], '\n'); eol >= 0 {

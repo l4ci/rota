@@ -6,8 +6,37 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/acceptance"
+	"github.com/l4ci/rota/internal/proof"
 	"github.com/l4ci/rota/internal/tracker"
 )
+
+func TestUnmetAcceptanceExcludesFencedExamples(t *testing.T) {
+	for _, fence := range []string{"```", "~~~", "````"} {
+		t.Run(fence, func(t *testing.T) {
+			example := fence + "markdown\n- [ ] example only\n- [ ] AC-99: explicit example\n" + fence + "\n"
+			if HasAcceptanceIDs("## Acceptance\n" + example) {
+				t.Fatal("literal IDs created a completion requirement")
+			}
+			body, _ := acceptance.Number("## Acceptance\n\n- [ ] actual criterion\n\nExample output:\n\n" + example)
+			comments := []tracker.Comment{
+				{ID: "1", Body: "<!-- rota:acceptance -->\n" + acceptance.RenderMarks([]acceptance.Mark{
+					{ID: "AC-1", Date: "2026-12-13", Sha: "abc1234", Check: "tests", Text: "actual criterion"},
+					{ID: "AC-99", Date: "2026-12-13", Sha: "abc1234", Check: "tests", Text: "removed criterion"},
+				})},
+				{ID: "2", Body: "<!-- rota:proof -->\n## Proof\n- 2026-12-13 · tests · PASS · abc1234 · ok\n"},
+			}
+			unmet, ignored, err := UnmetAcceptance("1", body, comments, proof.Lookup, nil, nil)
+			if err != nil || len(unmet) != 0 || len(ignored) != 0 {
+				t.Fatalf("PASS for real criterion must complete: unmet %v, ignored %v, err %v", unmet, ignored, err)
+			}
+			unmet, _, err = UnmetAcceptance("1", body, comments[1:], proof.Lookup, nil, nil)
+			if err != nil || len(unmet) != 1 || unmet[0].ID != "AC-1" || unmet[0].Text != "actual criterion" {
+				t.Fatalf("only real criterion must require a mark: unmet %v, err %v", unmet, err)
+			}
+		})
+	}
+}
 
 // A failed access lookup for one author leaves that comment untrusted and does
 // not fail the check for the others.
