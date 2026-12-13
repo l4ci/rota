@@ -101,6 +101,7 @@ type Deps struct {
 	Alive func(pid int) bool
 	// Tree returns pid and all its descendants. Taken BEFORE a close:
 	// afterwards orphaned children are reparented and unfindable.
+	// Nil means the process table is unreadable, so descendants are unknown.
 	Tree func(pid int) []int
 	// Start returns pid's process start time, comparable only with another read
 	// from the same Start. A recorded pid whose start differs is a reused number.
@@ -115,6 +116,15 @@ type Deps struct {
 	// Stderr receives the one-line reports a host makes about itself (a
 	// notification that never reached a human). Nil means os.Stderr.
 	Stderr io.Writer
+}
+
+// processTree refuses incomplete evidence before a close can orphan children.
+func (d *Deps) processTree(pid int) ([]int, error) {
+	tree := d.Tree(pid)
+	if tree == nil {
+		return nil, fmt.Errorf("process table unreadable for pid %d; descendants unknown", pid)
+	}
+	return tree, nil
 }
 
 func (d *Deps) fill() {

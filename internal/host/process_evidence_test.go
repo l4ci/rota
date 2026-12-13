@@ -45,7 +45,7 @@ func TestProcessEvidenceRefreshAfterRootExit(t *testing.T) {
 	p.set(123, false, 10)
 	p.set(789, true, 300)
 	d.Tree = func(pid int) []int { return []int{pid, 789} }
-	ev = ev.refresh(d)
+	ev = refreshEvidence(t, ev, d)
 	if want := (processEvidence{{456, 100}, {789, 300}}); !reflect.DeepEqual(ev, want) {
 		t.Fatalf("surviving child and its new descendant: got %v, want %v", ev, want)
 	}
@@ -58,7 +58,7 @@ func TestProcessEvidenceRefreshAfterRootExit(t *testing.T) {
 		}
 		return []int{pid}
 	}
-	ev = ev.refresh(d)
+	ev = refreshEvidence(t, ev, d)
 	if want := (processEvidence{{789, 300}}); !reflect.DeepEqual(ev, want) {
 		t.Fatalf("reused PID acquired descendants: got %v, want %v", ev, want)
 	}
@@ -86,7 +86,7 @@ func TestProcessEvidenceUnknownIdentityBlocksWithoutExpanding(t *testing.T) {
 			}
 			p.hidden[456] = !unknownAtObservation
 			d.Tree = func(int) []int { return []int{456, 789} }
-			ev = ev.refresh(d)
+			ev = refreshEvidence(t, ev, d)
 			if len(ev) != 1 || ev[0].PID != 456 || !ev[0].survives(d) {
 				t.Fatalf("unknown identity must block without expanding: %v", ev)
 			}
@@ -94,7 +94,7 @@ func TestProcessEvidenceUnknownIdentityBlocksWithoutExpanding(t *testing.T) {
 				t.Fatalf("assigned today's identity to an unknown old PID: %v", ev)
 			}
 			p.set(456, false, 100)
-			if got := ev.refresh(d); len(got) != 0 {
+			if got := refreshEvidence(t, ev, d); len(got) != 0 {
 				t.Fatalf("exited unknown process kept: %v", got)
 			}
 		})
@@ -146,7 +146,7 @@ func TestProcessEvidenceLegacyStaysUnknown(t *testing.T) {
 	d, p := evidenceFixture()
 	p.set(3, true, 999)
 	d.Tree = func(int) []int { return []int{3, 789} }
-	ev := unknownProcesses([]int{3}).refresh(d)
+	ev := refreshEvidence(t, unknownProcesses([]int{3}), d)
 	if want := (processEvidence{{PID: 3}}); !reflect.DeepEqual(ev, want) {
 		t.Fatalf("legacy evidence acquired current incarnation/descendants: %v", ev)
 	}
@@ -184,4 +184,13 @@ func TestOrcaProcessesGone(t *testing.T) {
 	if !o.processesGone(h) {
 		t.Fatal("empty evidence must mean gone")
 	}
+}
+
+func refreshEvidence(t *testing.T, ev processEvidence, d Deps) processEvidence {
+	t.Helper()
+	out, err := ev.refresh(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
