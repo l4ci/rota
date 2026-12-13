@@ -3,6 +3,8 @@ package worker
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,16 +35,23 @@ func guardLockfiles(root, wt string) []string {
 }
 
 // lockfilesDiffer reports the first lockfile whose content in the slot is not
-// main's. A file absent from both is equal.
-func lockfilesDiffer(root, wt string) (string, bool) {
+// main's, or a read error that prevents comparison. A file absent from both
+// is equal.
+func lockfilesDiffer(root, wt string) (string, bool, error) {
 	for _, n := range guardLockfiles(root, wt) {
-		a, _ := os.ReadFile(filepath.Join(root, n))
-		b, _ := os.ReadFile(filepath.Join(wt, n))
+		a, err := os.ReadFile(filepath.Join(root, n))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return n, false, err
+		}
+		b, err := os.ReadFile(filepath.Join(wt, n))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return n, false, err
+		}
 		if !bytes.Equal(a, b) {
-			return n, true
+			return n, true, nil
 		}
 	}
-	return "", false
+	return "", false, nil
 }
 
 // safeRel cleans a configured directory and refuses one that leaves the repo.
@@ -56,14 +65,15 @@ func safeRel(dir string) (string, bool) {
 
 // shareDeps links each of dirs from the main checkout into the slot worktree.
 // It is all or nothing: when any directory cannot be shared (a lockfile differs
-// from main's, the directory is missing in main, the slot holds a real one),
-// none is, and every link rota made is removed so the slot installs its own.
+// from main's or cannot be read, the directory is missing in main, the slot
+// holds a real one), none is, and every link rota made is removed so the slot
+// installs its own.
 // A link that fails part way also removes the links made earlier in the call.
 // shareAll reports that every directory is shared (linked or kept).
 func (e Env) shareDeps(root, slot, wt string, dirs []string) (rows []SharedDir, shareAll bool) {
 	type item struct{ rel, src, dst, reason string }
 	var items []item
-	lock, differ := lockfilesDiffer(root, wt)
+	lock, differ, readErr := lockfilesDiffer(root, wt)
 	for _, d := range dirs {
 		rel, ok := safeRel(d)
 		if !ok {
@@ -72,6 +82,8 @@ func (e Env) shareDeps(root, slot, wt string, dirs []string) (rows []SharedDir, 
 		}
 		it := item{rel: rel, src: filepath.Join(root, rel), dst: filepath.Join(wt, rel)}
 		switch {
+		case readErr != nil:
+			it.reason = "cannot compare lockfiles: " + readErr.Error()
 		case differ:
 			it.reason = lock + " differs from main's"
 		case !fsio.IsDir(it.src):
