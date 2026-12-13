@@ -465,6 +465,9 @@ Assignments and transfers reserve the slot under the same registry lock. If anot
 transfer or autopilot tick has taken the slot since planning, the later caller exits 4 with
 `blockedBy: "slot busy"` without changing the winner's binding, checkout or session.
 An assignment releases its losing claim; a transfer leaves the sender's claim in place.
+When queuing completed work first, both callers compare the slot's task and claim again
+under the registry lock after parking. If either changed, queuing refuses as `slot busy`
+without freeing the new owner or writing a stale queue record.
 The autopilot skips that refusal and continues to the next candidate.
 
 - **Milestone base.** An issue tagged to an active milestone is cut from `origin/milestone/<id>`

@@ -221,13 +221,29 @@ func (e Env) queuePR(ctx context.Context, root string, be Board, name string) er
 		// Input the worker already had is not a follow-up (#2580).
 		ReviewSeen: strutil.FirstNonEmpty(s.ReviewSeen(), worker.ReviewBaseline(e.Worker.Now())),
 	}
+	var held string
+	freed := false
 	if err := worker.Update(root, func(doc *worker.Doc) {
+		current := doc.Slot(name)
+		if current == nil {
+			return
+		}
+		held = current.HeldID()
+		// Park ran outside the registry lock. A caller that has since taken
+		// the slot owns its binding: neither queue nor free this stale snapshot.
+		if held != s.HeldID() || current.ClaimID() != s.ClaimID() {
+			return
+		}
 		if !merged {
 			doc.QueuePR(rec)
 		}
-		parkFreedSlot(doc, doc.Slot(name), freeSlotOpts{}, stamp.Format(e.Worker.Now()))
+		parkFreedSlot(doc, current, freeSlotOpts{}, stamp.Format(e.Worker.Now()))
+		freed = true
 	}); err != nil {
 		return err
+	}
+	if !freed {
+		return blocked(blockedby.SlotBusy, "slot %s changed while queuing its PR: it holds %s", name, strutil.FirstNonEmpty(held, "nothing"))
 	}
 	if merged {
 		e.noteMergedPark(ctx, root, name, s.HeldID(), pr, s.Kind())

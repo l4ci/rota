@@ -1,6 +1,7 @@
 package round
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,6 +12,76 @@ import (
 type transferInterleaveBoard struct {
 	Board
 	duringHandoff func()
+}
+
+type queueInterleaveForge struct {
+	Forge
+	afterState func(int)
+}
+
+func (f *queueInterleaveForge) PRState(ctx context.Context, n int) (string, error) {
+	state, err := f.Forge.PRState(ctx, n)
+	f.afterState(n)
+	return state, err
+}
+
+func TestQueueReservationPreservesConcurrentWinner(t *testing.T) {
+	for _, operation := range []string{"assignment", "transfer"} {
+		t.Run(operation, func(t *testing.T) {
+			f := newMoveFx(t)
+			if _, err := f.assign("13", "dana"); err != nil {
+				t.Fatal(err)
+			}
+			f.finish(t, "dana", "#8")
+			f.be.add("15", "Fourth issue", "M01", false, "## Acceptance\n- [ ] works\n\n## Files\n- internal/fourth.go")
+			fired := false
+			var assertWinner func()
+			f.env.Forge = &queueInterleaveForge{Forge: f.env.Forge, afterState: func(n int) {
+				if n != 8 || fired || gitIn(t, f.wt("dana"), "symbolic-ref", "--short", "HEAD") != "park/dana" {
+					return
+				}
+				// The outer queue has parked, but has not freed its snapshot.
+				// This writer queues the completed PR and takes the receiver.
+				fired = true
+				if _, err := f.env.Assign(bg, f.root, f.be, AssignOpts{ID: "14", Agent: "dana", AcceptOverlap: true}); err != nil {
+					t.Fatal(err)
+				}
+				want := f.slot("dana")
+				spawns, kills := len(f.host.spawned), len(f.killed)
+				assertWinner = func() {
+					if got := f.slot("dana"); !reflect.DeepEqual(got.Raw(), want.Raw()) {
+						t.Errorf("stale queue changed winner: got %+v want %+v", got.Raw(), want.Raw())
+					}
+					if len(f.host.spawned) != spawns || len(f.killed) != kills {
+						t.Error("stale queue changed live sessions")
+					}
+					if got := gitIn(t, f.wt("dana"), "symbolic-ref", "--short", "HEAD"); got != want.Branch() {
+						t.Errorf("winner checkout changed: %s", got)
+					}
+				}
+			}}
+			var err error
+			if operation == "assignment" {
+				_, err = f.assign("15", "dana")
+			} else {
+				_, err = f.transfer("12", "dana", nil)
+			}
+			if assertWinner == nil {
+				t.Fatal("interleave hook not reached")
+			}
+			if err == nil || blockedBy(t, err) != blockedby.SlotBusy {
+				t.Errorf("stale queue must lose with slot-busy: %v", err)
+			}
+			assertWinner()
+			q := f.queued()
+			if len(q) != 1 || q[0].Issue != "13" || q[0].PR != "#8" {
+				t.Errorf("winner's queued PR changed: %v", q)
+			}
+			if f.be.claims["12"] != "ben@1" || f.be.claims["13"] != "dana@1" || f.be.claims["14"] != "dana@1" || f.be.claims["15"] != "" {
+				t.Errorf("stale queue changed or stranded claims: %v", f.be.claims)
+			}
+		})
+	}
 }
 
 func (b *transferInterleaveBoard) AddComment(ref, kind, text string) (string, error) {
