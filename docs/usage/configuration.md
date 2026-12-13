@@ -179,7 +179,14 @@ observed in the live terminal's tree.
 complete process tree. Cleanup refuses before closing the session, so its
 children remain discoverable for a retry. Restore process-table access (`/proc`
 or `ps`) and retry cleanup. This applies to tmux, herdr, Core and Orca; an absent
-root process alone cannot prove that its descendants exited.
+root process alone cannot prove that its descendants exited. Core status,
+pane reads and watches remain available while tree discovery is unavailable.
+
+For tmux or Core, you can instead close that worker's window or terminal by
+hand, stop any remaining worker processes, and retry cleanup. Core still
+checks its retained process evidence and refuses if it is missing or a
+recorded process remains alive. `round reclaim --force` does not bypass kill
+proof.
 
 If Orca's terminal list or Core's `terminal.get` fails after a close, cleanup
 reports that the close could not be verified, even when no recorded PID is
