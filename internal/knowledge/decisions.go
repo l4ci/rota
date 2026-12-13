@@ -59,9 +59,15 @@ func (s Store) DecisionsStats() ([]Stat, error) {
 	}
 	var stats = []Stat{}
 	content = ActiveDecisions(content)
-	topics := decisionTopics(content)
-	for i, t := range decisionSections(content) {
-		stats = append(stats, Stat{t.Name, len(topics[i].entries), len(t.Body)})
+	// Keep each count attached to the body selected by the topic reader.
+	for _, t := range decisionSections(content) {
+		count := 0
+		for _, line := range decisionLines(t.Body) {
+			if line.structural && strings.HasPrefix(line.text, "### ") {
+				count++
+			}
+		}
+		stats = append(stats, Stat{t.Name, count, len(t.Body)})
 	}
 	return stats, nil
 }
@@ -130,6 +136,5 @@ func (s Store) CheckDecisions() (DecisionCheck, error) {
 	return CheckDecisions(content), nil
 }
 
-// decisionSections gives readers the same fence-aware topic boundaries as the
-// validator: the shared section scanner skips fenced headings.
+// decisionSections uses the shared fence-aware topic boundaries for readers.
 func decisionSections(content string) []section.Topic { return section.Topics(content) }
