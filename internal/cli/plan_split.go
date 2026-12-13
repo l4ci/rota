@@ -45,7 +45,7 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 		if !issue {
 			return blockedRefusal(nil, blockedby.Backend, "plan split needs the issue backend", "")
 		}
-		be, wf, id, _, err := itemTrack(c, ref, "plan split", backlog.FileNoteHint)
+		be, wf, id, parentType, err := itemTrack(c, ref, "plan split", backlog.FileNoteHint)
 		if err != nil {
 			return backlogFail(err)
 		}
@@ -54,6 +54,7 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 			return Result{}, Refused("backend cannot record the split on the parent")
 		}
 		var childID, childLink string
+		childType := parentType
 		created := false
 		changed, err := artifact.UpdateNote(itemNoteLockDir(c, root), id, "plan", func() (artifact.Notes, error) {
 			c.deps().freshReads()
@@ -66,6 +67,7 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 			if parent.Closed || !parent.HasLabel(labels.PartialSlice) {
 				return "", false, Refused("plan split needs an open parent labelled partial-slice")
 			}
+			childType = parent.Type
 			if !found {
 				return "", false, Resolution("plan note for %s not found", id)
 			}
@@ -87,6 +89,12 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 				childID = adopt
 			}
 			if childID == "" {
+				childID, err = findSplitChild(be, id, source)
+				if err != nil {
+					return "", false, err
+				}
+			}
+			if childID == "" {
 				link := parent.URL
 				if link == "" {
 					link = parent.IssueKey().Ref()
@@ -101,7 +109,8 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 						fields = append(fields, backlog.Field{Name: strings.ToUpper(name[:1]) + name[1:], Value: value})
 					}
 				}
-				result, err := be.Create(backlog.CreateInput{Kind: "tasks", Title: t.Title, Fields: fields, HasBody: true, Body: []byte(text)})
+				typ, _ := backlog.TypeByLetter(parent.Type)
+				result, err := be.Create(backlog.CreateInput{Kind: typ.Kind, Title: t.Title, Fields: fields, HasBody: true, Body: []byte(text)})
 				childID = result.ID
 				created = childID != ""
 				if err != nil {
@@ -114,18 +123,21 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 			} else {
 				childIssue, err = be.Get(childID)
 				if err != nil {
+					childID = ""
 					return "", false, err
 				}
 				childBody, _, err := be.Detail(childID)
 				if err != nil {
+					childID = ""
 					return "", false, err
 				}
-				if childIssue.Type != "T" || strings.TrimSpace(section.Body(childBody, "Split source")) != source {
+				if strings.TrimSpace(section.Body(childBody, "Split source")) != source {
 					childID = ""
 					return "", false, Refused("--child does not identify this parent's %s split", *task)
 				}
 				childID = childIssue.ID
 			}
+			childType = childIssue.Type
 			childLink = childIssue.URL
 			if childLink == "" {
 				childLink = childIssue.IssueKey().Ref()
@@ -135,7 +147,7 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 			}
 			return t.Delegate(old, childID, childLink), true, nil
 		})
-		data := jsonx.Obj("id", childID, "type", "T", "parent", id, "task", *task, "changed", created || changed)
+		data := jsonx.Obj("id", childID, "type", childType, "parent", id, "task", *task, "changed", created || changed)
 		if err != nil {
 			return splitFailure(data, err, childID, id, *task)
 		}
@@ -161,6 +173,36 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 		data.Set("changed", created || changed || bodyChanged)
 		return Result{Data: data, Text: strutil.Sanitize(childID, false)}, nil
 	}
+}
+
+// findSplitChild recovers an interrupted split even when the caller lost the
+// error's child ID. Read failures stop creation, and ambiguous sources need an
+// explicit choice instead of silently adopting one issue from several.
+func findSplitChild(be backlog.Backend, parent, source string) (string, error) {
+	items, err := be.List(false)
+	if err != nil {
+		return "", err
+	}
+	var matches []string
+	for _, item := range items {
+		if item.ID == parent || item.Closed {
+			continue
+		}
+		body, _, err := be.Detail(item.ID)
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(section.Body(body, "Split source")) == source {
+			matches = append(matches, item.ID)
+		}
+	}
+	if len(matches) > 1 {
+		return "", Refused("multiple open children match this parent and task (%s); select one with --child <ID>", strings.Join(matches, ", "))
+	}
+	if len(matches) == 1 {
+		return matches[0], nil
+	}
+	return "", nil
 }
 
 func planSplitRef(key string) (string, error) {

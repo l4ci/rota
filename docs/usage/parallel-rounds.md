@@ -1211,13 +1211,18 @@ rota round assign <child-id> --agent dana
 The child carries the task instructions and the acceptance criteria named by its
 `Serves:` line, and links back to the parent. The parent records the child under
 `Split tasks` and replaces that task's plan instructions with a delegation notice.
+The child inherits the parent's issue type. Set its size and risk labels explicitly.
 Another slot can keep working on the parent; each issue still has its own claim.
 If that worker has already read the original plan, relay the delegation before
 assigning the child.
-Repeating a successful split returns the same child. If a tracker write fails after
-creating the child, use the error's `--child <ID>` command to finish the parent update
-without creating another issue. Plan-note locks coordinate checkouts on one machine;
+A plain rerun also adopts an open child whose `Split source` matches the parent and
+task, including after a failed plan write. Use `--child <ID>` to select a child
+explicitly when more than one matches. Plan-note locks coordinate checkouts on one machine;
 coordinate splits across machines through the issue thread.
+After the child merges, have an author with write access record a decision comment
+on the parent referencing that merge, then mark the served criterion with
+`rota plan pass <parent> AC-n --decision <parent-decision-comment-id>`; the child's
+proof does not mark the parent automatically.
 
 `rota worker gate <slot> --base <branch>` is the one merge path in a round. It checks the branch is
 fresh, the PR is the worker's, provenance holds and the PR body closes the slot's issue

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,7 +31,7 @@ func TestPlanSplitCreatesChildAndDelegatesTask(t *testing.T) {
 	runOKWith(t, deps, root, 0, "item", "claim", "7", "--as", "alice@87")
 	d := runOKWith(t, deps, root, 0, "plan", "split", "#7", "--task", "T1")
 	child, _ := get(d, "id").(string)
-	if child == "" || child == "7" || get(d, "type") != "T" || get(d, "parent") != "7" || get(d, "changed") != true {
+	if child == "" || child == "7" || get(d, "type") != "F" || get(d, "parent") != "7" || get(d, "changed") != true {
 		t.Fatalf("split answer: %v", d)
 	}
 	shown := runOKWith(t, deps, root, 0, "item", "show", child)
@@ -151,9 +152,6 @@ func TestPlanSplitRecoversTrackerWrites(t *testing.T) {
 			}
 			delete(fake.Fail, failed)
 			args := []string{"plan", "split", "7", "--task", "T1"}
-			if failed == "edit_comment" {
-				args = append(args, "--child", child)
-			}
 			repaired := runOKWith(t, deps, root, 0, args...)
 			if get(repaired, "id") != child || len(fake.Issues) != 4 {
 				t.Fatalf("repair duplicated child: %v issues=%d", repaired, len(fake.Issues))
@@ -217,5 +215,97 @@ func TestPlanSplitRejectsForeignChild(t *testing.T) {
 	parent, _ := fakes["api"].Get(context.Background(), tracker.NumKey(1), true)
 	if strings.Contains(parent.Body, "Split tasks") || len(fakes["api"].Issues) != 1 {
 		t.Fatalf("foreign-child refusal wrote the parent or created a child: %+v", parent)
+	}
+}
+
+type splitChildReadFailure struct {
+	*trackertest.Fake
+	key   tracker.IssueKey
+	allow int
+}
+
+func (f *splitChildReadFailure) Get(ctx context.Context, key tracker.IssueKey, comments bool) (tracker.Issue, error) {
+	if key == f.key {
+		if f.allow == 0 {
+			return tracker.Issue{}, &tracker.Error{Kind: tracker.KindUnavailable, Message: "child read unavailable"}
+		}
+		f.allow--
+	}
+	return f.Fake.Get(ctx, key, comments)
+}
+
+func TestPlanSplitUnreadChildDoesNotClaimExistence(t *testing.T) {
+	for _, kind := range []string{"missing", "get", "detail"} {
+		t.Run(kind, func(t *testing.T) {
+			root, deps, fake := splitFixture(t)
+			child := "999"
+			want := ExitResolution
+			if kind != "missing" {
+				d := runOKWith(t, deps, root, 0, "plan", "split", "7", "--task", "T1")
+				child = fmt.Sprint(get(d, "id"))
+				reader := &splitChildReadFailure{Fake: fake, key: tracker.IssueKey(child)}
+				if kind == "detail" {
+					reader.allow = 1
+				}
+				deps = withTracker(t, reader)
+				want = ExitUnavailable
+			}
+			code, env, stderr := issueRunWith(t, deps, root, "plan", "split", "7", "--task", "T1", "--child", child)
+			if code != want || strings.Contains(stderr, " exists") || strings.Contains(stderr, "--child "+child) || get(issueData(t, env), "id") != "" {
+				t.Fatalf("unread child must report only its read error: exit %d %v %s", code, env, stderr)
+			}
+		})
+	}
+}
+
+func TestPlanSplitInheritsParentType(t *testing.T) {
+	for _, tc := range []struct{ letter, label string }{
+		{"B", "type:bug"}, {"F", "type:feature"}, {"T", "type:task"},
+	} {
+		t.Run(tc.letter, func(t *testing.T) {
+			root, deps, fake := splitFixture(t)
+			fake.Issues[0].Labels = []string{tc.label, "partial-slice", "size:Major", "risk:high"}
+			d := runOKWith(t, deps, root, 0, "plan", "split", "7", "--task", "T1")
+			child := tracker.IssueKey(fmt.Sprint(get(d, "id")))
+			issue, err := fake.Get(context.Background(), child, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if get(d, "type") != tc.letter || !slices.Equal(issue.Labels, []string{tc.label}) {
+				t.Fatalf("child must inherit type only, leaving size/risk to the operator: %v labels=%v", d, issue.Labels)
+			}
+		})
+	}
+}
+
+func TestPlanSplitHelpNamesKey(t *testing.T) {
+	code, env, stderr := issueRun(t, t.TempDir(), "plan", "split", "--help")
+	details, _ := ddata(t, env)["details"].(string)
+	if code != 0 || !strings.Contains(details, "rota plan split <key> --task <Tn>") {
+		t.Fatalf("help must show the parent key: exit %d details=%q %s", code, details, stderr)
+	}
+}
+
+func TestPlanSplitAmbiguousRecoveryRequiresChild(t *testing.T) {
+	root, deps, fake := splitFixture(t)
+	d := runOKWith(t, deps, root, 0, "plan", "split", "7", "--task", "T1")
+	child := fmt.Sprint(get(d, "id"))
+	issue, err := fake.Get(context.Background(), tracker.IssueKey(child), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An older interrupted split or another machine may have left two open
+	// children with this source. Neither should be selected arbitrarily.
+	if _, err := fake.Create(context.Background(), issue.Title, issue.Body, issue.Labels, issue.Milestone); err != nil {
+		t.Fatal(err)
+	}
+	runOKWith(t, deps, root, 0, "plan", "put", "7", "--body-file", bodyFile(t, splitPlan))
+	d = runOKWith(t, deps, root, ExitRefused, "plan", "split", "7", "--task", "T1")
+	if get(d, "changed") != false || len(fake.Issues) != 5 {
+		t.Fatalf("ambiguous recovery must create no issue: %v issues=%d", d, len(fake.Issues))
+	}
+	d = runOKWith(t, deps, root, 0, "plan", "split", "7", "--task", "T1", "--child", child)
+	if get(d, "id") != child || len(fake.Issues) != 5 {
+		t.Fatalf("explicit recovery: %v issues=%d", d, len(fake.Issues))
 	}
 }
