@@ -434,7 +434,7 @@ func TestInstallRefusesNonArrayHooks(t *testing.T) {
 func TestLoadSettings(t *testing.T) {
 	cfg := func(s string) any { v, _ := jsonx.Decode([]byte(s)); return v }
 	s, err := LoadSettings(cfg(`{}`))
-	if err != nil || s != (Settings{75, 120, 900, 2, false, 0}) {
+	if err != nil || s != (Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxAge: 900, HandoffMaxBlks: 2, ContextGuard: "block"}) {
 		t.Fatalf("%+v %v", s, err)
 	}
 	// A bad usageThreshold matters only once switchOnUsage is on.
@@ -444,7 +444,17 @@ func TestLoadSettings(t *testing.T) {
 	if s, err := LoadSettings(cfg(`{"orchestrator":{"switchOnUsage":true}}`)); err != nil || !s.SwitchOnUsage || s.UsageThreshold != 90 {
 		t.Errorf("switching on: %+v %v", s, err)
 	}
-
+	for _, value := range []string{`"off"`, `"block"`, `"invalid"`, `false`} {
+		c := cfg(`{"orchestrator":{"contextGuard":` + value + `}}`)
+		_, err := LoadSettings(c)
+		valid := value == `"off"` || value == `"block"`
+		if (err == nil) != valid {
+			t.Errorf("contextGuard=%s: err=%v", value, err)
+		}
+		if _, err := LoadContextSettings(c); err != nil {
+			t.Errorf("orchestrator contextGuard must not disable the solo guard: %v", err)
+		}
+	}
 }
 
 func TestReadOrchestratorNote(t *testing.T) {

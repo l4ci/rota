@@ -37,7 +37,9 @@ type State struct {
 
 	// Each Stop rule owns its handoff budget, preserved across refreshes.
 	OrchestratorHandoff HandoffState `json:"orchestratorHandoff"`
-	GuardHandoff        HandoffState `json:"guardHandoff"`
+	// Usage keeps its session budget when a context crossing resets.
+	OrchestratorUsageHandoff HandoffState `json:"orchestratorUsageHandoff"`
+	GuardHandoff             HandoffState `json:"guardHandoff"`
 
 	// GuardWarned is set once the context guard has warned a non-orchestrator
 	// session, and cleared when the reading falls below the threshold.
@@ -47,12 +49,15 @@ type State struct {
 	UsageHandoff *keepstate.UsageHandoff `json:"usageHandoff,omitempty"`
 }
 
-// HandoffState is one role's block history. Orchestrators count re-entered
-// stops for the session; guards count every block in a threshold crossing.
+// HandoffState is one role's block history. Context handoffs count every
+// block per threshold crossing; usage handoffs count re-entered stops.
 type HandoffState struct {
 	HandoffBlocks int    `json:"handoffBlocks,omitempty"`
 	BlockedAt     string `json:"blockedAt,omitempty"`
 	HandoffFailed bool   `json:"handoffFailed,omitempty"`
+	// HandoffWritten latches an accepted orchestrator context handoff until
+	// a fresh reading falls below the threshold.
+	HandoffWritten bool `json:"handoffWritten,omitempty"`
 }
 
 var sessionIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)

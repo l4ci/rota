@@ -194,7 +194,7 @@ func TestApplySessionStop(t *testing.T) {
 		}
 	}
 	d := applyStop(t, StopIn{}, st(80), set, none, t0)
-	if !strings.Contains(d.Reason, "80%") || !strings.Contains(d.Reason, "75%") || !strings.Contains(d.Reason, "/h.md") || !strings.Contains(d.Reason, "/exit") {
+	if !strings.Contains(d.Reason, "80%") || !strings.Contains(d.Reason, "75%") || !strings.Contains(d.Reason, "/h.md") || (strings.Contains(d.Reason, "/exit") || !strings.Contains(d.Reason, "Ask the maintainer to /clear or /compact and then run /rota-orchestrate.")) {
 		t.Errorf("reason: %s", d.Reason)
 	}
 	// A stale reading or a missing percentage passes.
@@ -244,7 +244,7 @@ func TestApplySessionStopUsage(t *testing.T) {
 		}
 	}
 	d := applyStop(t, sup, st(91, 10), set, none, t0)
-	if !strings.Contains(d.Reason, "91%") || !strings.Contains(d.Reason, "five_hour") || !strings.Contains(d.Reason, "90%") || !strings.Contains(d.Reason, "/exit") {
+	if !strings.Contains(d.Reason, "91%") || !strings.Contains(d.Reason, "five_hour") || !strings.Contains(d.Reason, "90%") || (strings.Contains(d.Reason, "/exit") || !strings.Contains(d.Reason, "Ask the maintainer to /clear or /compact and then run /rota-orchestrate.")) {
 		t.Errorf("reason: %s", d.Reason)
 	}
 	m := d.State.UsageHandoff

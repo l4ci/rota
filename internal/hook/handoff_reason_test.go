@@ -17,7 +17,7 @@ func TestHookHandoffReasonsByteExact(t *testing.T) {
 				"Write the handoff for the next orchestrator session to /handoff 100%.md now: first line \"<!-- rota-handoff: orchestrator -->\", " +
 				"second line \"<!-- written <UTC timestamp, YYYY-MM-DDTHH:MM:SSZ> -->\", then the body from " +
 				"references/handoff-template.md with a \"## Round state\" section (slots, who holds what, merges pending, escalations open). " +
-				"Commit nothing you do not own. Then run /exit.",
+				"Commit nothing you do not own. Ask the maintainer to /clear or /compact and then run /rota-orchestrate.",
 		},
 		{
 			name: "usage without reset",
@@ -27,7 +27,7 @@ func TestHookHandoffReasonsByteExact(t *testing.T) {
 				"Write the handoff for it to /handoff.md now: first line \"<!-- rota-handoff: orchestrator -->\", " +
 				"second line \"<!-- written <UTC timestamp, YYYY-MM-DDTHH:MM:SSZ> -->\", then the body from " +
 				"references/handoff-template.md with a \"## Round state\" section (slots, who holds what, merges pending, escalations open). " +
-				"Commit nothing you do not own. Then run /exit.",
+				"Commit nothing you do not own. Ask the maintainer to /clear or /compact and then run /rota-orchestrate.",
 		},
 		{
 			name: "usage with reset",
@@ -39,7 +39,7 @@ func TestHookHandoffReasonsByteExact(t *testing.T) {
 				"Write the handoff for it to /handoff.md now: first line \"<!-- rota-handoff: orchestrator -->\", " +
 				"second line \"<!-- written <UTC timestamp, YYYY-MM-DDTHH:MM:SSZ> -->\", then the body from " +
 				"references/handoff-template.md with a \"## Round state\" section (slots, who holds what, merges pending, escalations open). " +
-				"Commit nothing you do not own. Then run /exit.",
+				"Commit nothing you do not own. Ask the maintainer to /clear or /compact and then run /rota-orchestrate.",
 		},
 	}
 	for _, tc := range cases {
