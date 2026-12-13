@@ -212,12 +212,12 @@ func continues(line string) bool {
 // indented continuations and any fenced block opened by a continuation.
 func End(lines []string, i int) int {
 	end := i + 1
-	var fence codeFence
+	var fence CodeFence
 	for end < len(lines) {
 		if fence.char == 0 && !continues(lines[end]) {
 			break
 		}
-		fence.literal(strings.TrimLeft(lines[end], " \t"))
+		fence.Literal(strings.TrimLeft(lines[end], " \t"))
 		end++
 	}
 	return end
@@ -237,9 +237,9 @@ type Span struct {
 // starts and ends. Lines inside backtick or tilde fences are literal text.
 func Spans(lines []string) []Span {
 	var out []Span
-	var fence codeFence
+	var fence CodeFence
 	for i := 0; i < len(lines); {
-		if fence.literal(lines[i]) || !strings.HasPrefix(lines[i], "- ") {
+		if fence.Literal(lines[i]) || !strings.HasPrefix(lines[i], "- ") {
 			i++
 			continue
 		}
@@ -251,14 +251,18 @@ func Spans(lines []string) []Span {
 	return out
 }
 
-// codeFence tracks Markdown fences, including longer closing fences. A close
-// must use the opening character, at least its width, and no trailing text.
-type codeFence struct {
+// CodeFence tracks Markdown fences, including longer closing fences. The zero
+// value is outside a fence. A close must use the opening character, at least
+// its width, and no trailing text.
+type CodeFence struct {
 	char  byte
 	width int
 }
 
-func (f *codeFence) literal(line string) bool {
+// Literal advances the fence state and reports whether line is literal text,
+// including opening and closing fence lines. Callers handling indented bullet
+// continuations can remove their container indentation before calling.
+func (f *CodeFence) Literal(line string) bool {
 	inside := f.char != 0
 	t := strings.TrimLeft(line, " ")
 	if len(line)-len(t) > 3 || len(t) < 3 || (t[0] != '`' && t[0] != '~') {
