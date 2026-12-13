@@ -200,3 +200,22 @@ func TestPlanSplitUmbrella(t *testing.T) {
 		t.Fatalf("umbrella retry: %v", again)
 	}
 }
+
+func TestPlanSplitRejectsForeignChild(t *testing.T) {
+	root, deps, fakes, _ := umbrellaProject(t)
+	for _, repo := range []string{"web", "api"} {
+		parent := &fakes[repo].Issues[0]
+		parent.Labels = append(parent.Labels, "partial-slice")
+		parent.Body = "## Acceptance\n\n- [ ] AC-1: export records parse\n- [ ] AC-2: export records print\n"
+		parent.Comments = append(parent.Comments, tracker.Comment{ID: "201", Author: "fake-user", Body: marker.NoteHeader("plan", 1, 1) + splitPlan})
+	}
+	web := runOKWith(t, deps, root, 0, "--repo", "web", "plan", "split", "1", "--task", "T1")
+	child := fmt.Sprint(get(web, "id"))
+	// Both parents are issue 1, and both plans have T1. Their children still
+	// belong to different parents: a qualified child cannot cross repositories.
+	runOKWith(t, deps, root, ExitRefused, "--repo", "api", "plan", "split", "1", "--task", "T1", "--child", child)
+	parent, _ := fakes["api"].Get(context.Background(), tracker.NumKey(1), true)
+	if strings.Contains(parent.Body, "Split tasks") || len(fakes["api"].Issues) != 1 {
+		t.Fatalf("foreign-child refusal wrote the parent or created a child: %+v", parent)
+	}
+}

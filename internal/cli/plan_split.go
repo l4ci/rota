@@ -77,7 +77,7 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 			if err != nil {
 				return "", false, err
 			}
-			source := fmt.Sprintf("Parent: %s\nTask: %s", parent.IssueKey().Ref(), *task)
+			source := fmt.Sprintf("Parent: %s\nTask: %s", parent.ID, *task)
 			childID = t.Child
 			if childID != "" && adopt != "" && adopt != childID {
 				return "", false, Refused("%s is already split to %s", *task, childID)
