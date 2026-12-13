@@ -12,6 +12,7 @@ import (
 	"github.com/l4ci/rota/internal/land"
 	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/strutil"
 	"math/bits"
 	"os"
@@ -55,64 +56,8 @@ const (
 	OnFailStop   = "stop"
 )
 
-// TrainOpts are the flags of `rota worker train`.
-type TrainOpts struct {
-	// NoWait is GateOpts.NoWait for an autopilot train.
-	NoWait  bool
-	Targets []string // slot names or PR refs, in merge order
-	// Round reads the round lease for the train's ledger entries; Train makes
-	// one when nil, so the whole train reads the lease once.
-	Round *landing.RoundMemo
-	Base  string
-	// SyncBase is the project base branch to merge into Base before the
-	// members, when Base is a milestone branch; "" for a train on the base.
-	SyncBase string
-	// LandGreen lands the verified prefix before the culprit when the train
-	// fails verification.
-	LandGreen bool
-	// OnFail is what a red tier does next: OnFailBisect (the default, "") bisects
-	// growing prefixes to name a culprit; OnFailStop ends the train at once with
-	// the failure as evidence and no attribution.
-	OnFail string
-	// NoVerify lets the train run with an empty test.full (it is refused
-	// otherwise); a set test.full is still run.
-	NoVerify bool
-	// FinalSlice names the targets that are the last slice of their
-	// partial-slice issue (GateOpts.FinalSlice, per member).
-	FinalSlice []string
-	// Approve is the merge-approval check for the whole train: files lists the
-	// union of the paths the members change.
-	Approve func(thread func() (landing.ApprovalThread, error), files func() ([]string, error)) (*exitcode.Refusal, error)
-	// VerdictRepo is GateOpts.VerdictRepo, used for every member's check.
-	VerdictRepo string
-	// CheckReviews is GateOpts.CheckReviews, run for every member's check.
-	CheckReviews bool
-	// Order replaces the computed merge order; see orderTrain.
-	Order []string
-	// Say receives each line of the order report before the scratch merge.
-	Say func(string)
-	// Plan previews the train: it checks the members and maps their conflicts,
-	// then answers with TrainResult.Plan. No tests run, nothing is pushed and the
-	// land lock is not taken.
-	Plan bool
-	// ItemBody is GateOpts.ItemBody for every member's behaviour run (#915);
-	// nil leaves the run out.
-	ItemBody func(issue string) (body string, found bool, err error)
-	// Integration names the integration branch of the round
-	// (integration/r<round>-<name>): the members merge into it, it is pushed
-	// and verified, and nothing lands on Base. "" is a plain train.
-	Integration string
-	// Onto stacks the integration branch on another open one (by name): the
-	// branch is built on that branch's tip and its PR targets it, until it
-	// lands (#3098). "" is an integration branch on Base.
-	Onto string
-	// ontoBase is the base Onto's branch integrates into, set by resolveOnto.
-	ontoBase string
-	// RequestID is the receipt id of this call. When set, the train writes a
-	// live marker under it (see TrainRun) so `rota worker train cancel` can
-	// find and stop it; "" writes none.
-	RequestID string
-}
+// TrainOpts are the shared flags of `rota worker train`.
+type TrainOpts = postgate.TrainOpts
 
 // cloneTrainResult gives a stage its own writable slices, including member flags.
 func cloneTrainResult(r landing.TrainResult) landing.TrainResult {
@@ -150,13 +95,13 @@ func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.Train
 	if err := refuseIntegrationPRs(root, o.Targets); err != nil {
 		return landing.TrainResult{}, err
 	}
-	o, err := resolveOnto(root, o)
+	o, ontoBase, err := resolveOnto(root, o)
 	if err != nil {
 		return landing.TrainResult{}, err
 	}
 	var res landing.TrainResult
 	if o.Plan { // a preview changes nothing, so it does not queue behind a landing
-		return e.train(ctx, root, o, nil, nil)
+		return e.train(ctx, root, o, ontoBase, nil, nil)
 	}
 	if o.RequestID != "" {
 		release, err := e.claimTrainRun(ctx, root, o)
@@ -178,7 +123,7 @@ func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.Train
 	err = lock(func(bool) (err error) {
 		cache := loadTrainCache(root)
 		gated := map[string]bool{}
-		res, err = e.train(ctx, root, o, cache, gated)
+		res, err = e.train(ctx, root, o, ontoBase, cache, gated)
 		book := e
 		book.Ctx = ctx
 		if ctx.Err() != nil && res.Verdict != landing.GatePass {
@@ -206,13 +151,15 @@ func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.Train
 // trainRun holds invocation dependencies only. Results travel through the
 // typed plan and verification values below, never through this receiver.
 type trainRun struct {
-	Env   // Invocation-bound git helpers; e retains other dependency contexts.
-	e     Env
-	ctx   context.Context
-	root  string
-	o     TrainOpts
-	cache *trainCache
-	gated map[string]bool // members whose landing ran a real gate and wrote a ledger entry
+	Env  // Invocation-bound git helpers; e retains other dependency contexts.
+	e    Env
+	ctx  context.Context
+	root string
+	o    TrainOpts
+	// ontoBase is the project base beneath the resolved integration branch.
+	ontoBase string
+	cache    *trainCache
+	gated    map[string]bool // members whose landing ran a real gate and wrote a ledger entry
 }
 
 // The ledger's lease lookup still takes an Env. Bind only this bookkeeping
@@ -252,9 +199,9 @@ type trainPlan struct {
 
 // memberCheckOpts is the read-only gate check a train member passes before it
 // is built, the one collector of the member's record gaps.
-func (t *trainRun) memberCheckOpts(target string, in gateInput) GateOpts {
+func (t *trainRun) memberCheckOpts(target string) GateOpts {
 	o := t.o
-	return GateOpts{Slot: target, Base: o.Base, PRBase: o.ontoBase, CheckOnly: true, FinalSlice: slices.Contains(o.FinalSlice, target), VerdictRepo: o.VerdictRepo, CheckReviews: o.CheckReviews, in: &in}
+	return GateOpts{Slot: target, Base: o.Base, PRBase: t.ontoBase, CheckOnly: true, FinalSlice: slices.Contains(o.FinalSlice, target), VerdictRepo: o.VerdictRepo, CheckReviews: o.CheckReviews}
 }
 
 // phase reports the stage the train is in on o.Say, one PHASE line per change
@@ -308,8 +255,8 @@ type trainVerified struct {
 	walked landing.Evidence
 }
 
-func (e Env) train(ctx context.Context, root string, o TrainOpts, cache *trainCache, gated map[string]bool) (landing.TrainResult, error) {
-	t := &trainRun{Env: e.withContext(ctx), e: e, ctx: ctx, root: root, o: o, cache: cache, gated: gated}
+func (e Env) train(ctx context.Context, root string, o TrainOpts, ontoBase string, cache *trainCache, gated map[string]bool) (landing.TrainResult, error) {
+	t := &trainRun{Env: e.withContext(ctx), e: e, ctx: ctx, root: root, o: o, ontoBase: ontoBase, cache: cache, gated: gated}
 	start := landingStageResult[struct{}, landing.TrainResult]{Result: landing.TrainResult{Base: o.Base}}
 	planned := runLandingStage(start, t.plan)
 	defer func() {
@@ -416,7 +363,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 		}
 	}
 	if o.Integration != "" {
-		if p.integration, err = integrationPlan(reg, o, withPR, len(o.Targets)); err != nil {
+		if p.integration, err = integrationPlan(reg, o, t.ontoBase, withPR, len(o.Targets)); err != nil {
 			return p.trainPlan, p.res, true, err
 		}
 	}
@@ -444,7 +391,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 		}
 		// A PR outside the registry derives its repair issue from its head branch.
 		if gt.External {
-			gr, err := e.Gate(ctx, root, GateOpts{Slot: tg, Base: o.Base, PRBase: o.ontoBase, CheckOnly: true, NoVerdict: true, in: &in})
+			gr, err := e.gateWithInput(ctx, root, GateOpts{Slot: tg, Base: o.Base, PRBase: t.ontoBase, CheckOnly: true, NoVerdict: true}, &in)
 			if err != nil {
 				return p.trainPlan, p.res, true, err
 			}
@@ -464,7 +411,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 	var merged []landing.TrainMember
 	var first *landing.GateResult
 	for _, tg := range targets {
-		gr, err := e.Gate(ctx, root, t.memberCheckOpts(tg, in))
+		gr, err := e.gateWithInput(ctx, root, t.memberCheckOpts(tg), &in)
 		if tg == o.Targets[0] {
 			first = &gr
 		}
@@ -1101,9 +1048,9 @@ func (t *trainRun) behaviourStage(p trainPlan, result landing.TrainResult, v tra
 			done, err := trainBrokeResult(res, "git checkout "+p.tips[i+1]+" failed in the scratch tree")
 			return v, result, done, err
 		}
-		check := t.memberCheckOpts(m.Target, p.in)
-		check.ItemBody, check.BehaviourDir, check.in = o.ItemBody, p.scratch, &p.in
-		gr, err := e.Gate(ctx, root, check)
+		check := t.memberCheckOpts(m.Target)
+		check.ItemBody, check.BehaviourDir = o.ItemBody, p.scratch
+		gr, err := e.gateWithInput(ctx, root, check, &p.in)
 		if ctx.Err() != nil { // a step the cancel stopped is no finding
 			return v, result, true, nil
 		}
@@ -1193,7 +1140,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 				landSlot = m.PR
 			}
 		}
-		gr, err := shielded.Gate(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round, in: &p.in})
+		gr, err := shielded.gateWithInput(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round}, &p.in)
 		res.Members[i].MergeCommit = gr.MergeCommit
 		res.Notes = appendNew(res.Notes, gr.Notes...)
 		res.Notes = appendNew(res.Notes, gr.Warnings...)

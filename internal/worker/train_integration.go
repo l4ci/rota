@@ -62,30 +62,30 @@ func integrationOpts(o TrainOpts) error {
 // branch it stacks on: that branch is the train's base, so the members and a's
 // tip merge onto it and its PR targets it. The base the caller gave must be
 // the one a integrates into, since that is where b returns when a lands.
-func resolveOnto(root string, o TrainOpts) (TrainOpts, error) {
+func resolveOnto(root string, o TrainOpts) (TrainOpts, string, error) {
 	if o.Onto == "" {
-		return o, nil
+		return o, "", nil
 	}
 	reg, err := LoadRegistry(root)
 	if err != nil {
-		return o, err
+		return o, "", err
 	}
 	round, ok := reg.Round()
 	if !ok {
-		return o, fail(exitcode.ExitResolution, "no round recorded: an integration branch is named for its round (rota round start)")
+		return o, "", fail(exitcode.ExitResolution, "no round recorded: an integration branch is named for its round (rota round start)")
 	}
 	branch := IntegrationBranch(round, o.Onto)
 	rec, ok := reg.IntegrationByBranch(branch)
 	switch {
 	case !ok:
-		return o, fail(exitcode.ExitRefused, fmt.Sprintf("--onto %s: %s is not an open integration (rota has no record of it)", o.Onto, branch))
+		return o, "", fail(exitcode.ExitRefused, fmt.Sprintf("--onto %s: %s is not an open integration (rota has no record of it)", o.Onto, branch))
 	case rec.Landed:
-		return o, fail(exitcode.ExitRefused, fmt.Sprintf("--onto %s: %s already landed; train onto %s without --onto", o.Onto, branch, rec.Base))
+		return o, "", fail(exitcode.ExitRefused, fmt.Sprintf("--onto %s: %s already landed; train onto %s without --onto", o.Onto, branch, rec.Base))
 	case rec.Base != o.Base:
-		return o, fail(exitcode.ExitUsage, fmt.Sprintf("--onto %s: %s integrates into %s, not %s; pass --base %s", o.Onto, branch, rec.Base, o.Base, rec.Base))
+		return o, "", fail(exitcode.ExitUsage, fmt.Sprintf("--onto %s: %s integrates into %s, not %s; pass --base %s", o.Onto, branch, rec.Base, o.Base, rec.Base))
 	}
-	o.ontoBase, o.Base = rec.Base, branch
-	return o, nil
+	o.Base = branch
+	return o, rec.Base, nil
 }
 
 // refuseIntegrationPRs refuses a train with an integration PR among its
@@ -125,7 +125,7 @@ func (e Env) WithIntegrationLock(ctx context.Context, root, name string, fn func
 
 // integrationPlan starts the record of the run: the branch named for the
 // round, carrying the earlier record when the branch has one.
-func integrationPlan(reg Registry, o TrainOpts, withPR, targets int) (*landing.Integration, error) {
+func integrationPlan(reg Registry, o TrainOpts, ontoBase string, withPR, targets int) (*landing.Integration, error) {
 	if withPR != targets {
 		return nil, fail(exitcode.ExitUsage, "an integration train merges PRs: every member needs an open PR")
 	}
@@ -135,7 +135,7 @@ func integrationPlan(reg Registry, o TrainOpts, withPR, targets int) (*landing.I
 	}
 	it := landing.Integration{Name: o.Integration, Branch: IntegrationBranch(round, o.Integration), Round: round, Base: o.Base}
 	if o.Onto != "" {
-		it.Onto, it.OntoBase = o.Base, o.ontoBase
+		it.Onto, it.OntoBase = o.Base, ontoBase
 	}
 	if rec, ok := reg.IntegrationByBranch(it.Branch); ok {
 		if rec.Landed {

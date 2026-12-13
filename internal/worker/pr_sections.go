@@ -120,7 +120,7 @@ func (t *trainRun) filterPRSections(res *landing.TrainResult, in gateInput, reg 
 // every record gap, in the order `rota worker gate` does. It keeps the
 // prefilter's result when the check found no further gap.
 func (t *trainRun) fullGaps(in gateInput, target string, dropped landing.GateResult) (landing.GateResult, error) {
-	full, err := t.e.Gate(t.ctx, t.root, t.memberCheckOpts(target, in))
+	full, err := t.e.gateWithInput(t.ctx, t.root, t.memberCheckOpts(target), &in)
 	if err != nil && full.Verdict != landing.GateVerdictBlocked {
 		return dropped, err
 	}
