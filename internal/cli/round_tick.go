@@ -310,7 +310,11 @@ func (w *tickWorld) FreshForge(ctx context.Context) (roundtick.PRViewer, error) 
 // timestamps as the nudge. A missing timestamp leaves the count rule usable.
 func (w *tickWorld) Waiting() []roundtick.ReadyPR {
 	var out []roundtick.ReadyPR
-	for _, p := range waitingPRsWithState(w.c, w.root, w.state) {
+	waiting, err := waitingPRsWithState(w.c, w.root, w.state)
+	if err != nil {
+		w.c.Warn("%v", err)
+	}
+	for _, p := range waiting {
 		out = append(out, roundtick.ReadyPR{PR: p.PR, Reviewed: p.Reviewed, ReadySince: p.ReadySince, Immediate: p.Immediate})
 	}
 	return out
