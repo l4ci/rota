@@ -524,7 +524,7 @@ func (e Env) queuedChanged(ctx context.Context, root string, q worker.QueuedPR, 
 	if res, err := e.Git(ctx, root, "rev-parse", "--verify", "-q", "refs/remotes/"+remote+"/"+branch); err == nil && res.ExitCode == 0 {
 		head = remote + "/" + branch
 	}
-	paths, err := git.ChangedPaths(ctx, e.Git, root, git.RemoteBase(ctx, e.Git, root, remote, base)+"..."+head)
+	paths, err := git.DiffFiles(ctx, e.Git, root, git.RemoteBase(ctx, e.Git, root, remote, base)+"..."+head)
 	if err != nil {
 		return nil
 	}
@@ -540,7 +540,7 @@ func (e Env) changed(ctx context.Context, remote, wt, base string, shared []stri
 			seen[p] = true
 		}
 	}
-	if paths, err := git.ChangedPaths(ctx, e.Git, wt, git.RemoteBase(ctx, e.Git, wt, remote, base)+"...HEAD"); err == nil {
+	if paths, err := git.DiffFiles(ctx, e.Git, wt, git.RemoteBase(ctx, e.Git, wt, remote, base)+"...HEAD"); err == nil {
 		for _, p := range paths {
 			add(p)
 		}

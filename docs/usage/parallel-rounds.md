@@ -400,12 +400,14 @@ Every candidate has one of four scope sources, shown as `scopeSource` in `rota r
 
 `candidates`, `assign`, `transfer` and `adopt` compare inferred entries like declared ones, but a clash that involves an inferred entry on either side only warns, even under `round.scopeOverlap: block`. The overlap detail says `inferred scopes`, and the JSON overlap carries `inferred: true`. A shared file path still blocks as before.
 
+Committed renames contribute both the old and new paths, in local slot changes and queued
+branch fallbacks as well as open PR file lists. A candidate naming the old path still clashes.
 The slot's local changes include individual untracked files, even inside a new directory.
 If a candidate names one of those files, the overlap check refuses it. Paths with spaces or
 non-ASCII characters are matched by their actual names, including when filtering `round.sharedPaths`.
 
 The overlap check cannot see files an issue will create, paths nobody wrote down, two issues editing
-the same function, generated files every issue touches (list those in `round.sharedPaths`), renames,
+the same function, generated files every issue touches (list those in `round.sharedPaths`),
 or another machine's round. Read two issues' bodies before you run them side by side.
 
 A directory in an issue's `## Pointers` (`src/app/ui/`) matches every file below it, so it overlaps almost any other issue. That clash only warns, never refuses, and so does an identical directory both issues list: assign proceeds unless an exact file or glob is shared. A refusal names only the exact clashing files. The overlap detail says `from directory src/app/ui/: warning only; name exact files in the pointers`, and the JSON overlap lists the directories under `dirs`. Name the files in the issue, or add a file every issue mentions in a footer to `round.sharedPaths`.
