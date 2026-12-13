@@ -156,8 +156,14 @@ func TestExitCodesAndEnvelope(t *testing.T) {
 		{[]string{"cwd", "--repo", "x"}, 2, "", "rota cwd: unknown flag \"--repo\"\n"},
 		{[]string{"--repo", "x", "cwd"}, 2, "", "rota cwd: unknown flag \"--repo\"\n"},
 		{[]string{"--repo"}, 2, "", "rota: flag --repo needs a value\n"},
+		{[]string{"---help", "grp", "echo"}, 2, "", "bad flag syntax"},
+		{[]string{"--json=maybe", "grp", "echo"}, 2, "", "invalid value \"maybe\" for --json"},
+		{[]string{"--help", "false", "grp", "echo"}, 2, "", "unknown command \"false\""},
+		{[]string{"grp", "echo", "--force", "false"}, 0, "title= force=true args=false\n", ""},
 		// A parse error still answers in JSON when --json is a token.
 		{[]string{"grp", "echo", "--bogus", "--json"}, 2, `{"ok": false, "error": {"code": "usage", "exit": 2, "message": "unknown flag \"--bogus\""}}` + "\n", ""},
+		{[]string{"--cwd", "--json", "grp", "echo", "--bogus"}, 2, `{"ok": false, "error": {"code": "usage", "exit": 2, "message": "unknown flag \"--bogus\""}}` + "\n", ""},
+		{[]string{"grp", "echo", "--title", "--json", "--bogus"}, 2, `{"ok": false, "error": {"code": "usage", "exit": 2, "message": "unknown flag \"--bogus\""}}` + "\n", ""},
 		// Verb outcomes.
 		{[]string{"fail", "refused", "--json"}, 4, `{"ok": false, "error": {"code": "refused", "exit": 4, "message": "already exists", "hint": "pick another name"}}` + "\n", "rota fail: already exists\nhint: pick another name\n"},
 		// Failure data rides beside error on exit 1 and 4 only.
@@ -207,6 +213,121 @@ func TestHelp(t *testing.T) {
 	}
 	if got := call("grp", "echo", "-h"); got.code != 0 || !strings.HasPrefix(got.stdout, "rota grp echo: echo args") || !strings.Contains(got.stdout, "--title") {
 		t.Fatalf("verb help: %+v", got)
+	}
+}
+
+func TestHelpReturnsBeforeValidation(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chdir(wd) })
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, ".rota", "config.json"), "{broken")
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got := call("grp", "echo"); got.code != 5 {
+		t.Fatalf("fixture should fail the config gate: %+v", got)
+	}
+	for _, args := range [][]string{
+		{"--help", "grp", "echo"},
+		{"-C", filepath.Join(dir, "missing"), "--repo", "bogus", "grp", "echo", "-h"},
+	} {
+		got := call(args...)
+		if got.code != 0 || !strings.HasPrefix(got.stdout, "rota grp echo: echo args\n") || got.stderr != "" {
+			t.Fatalf("help should return before cwd, gates and repo resolution: %+v", got)
+		}
+	}
+}
+
+func TestGlobalFlagOverridesAcrossVerb(t *testing.T) {
+	const plain = "title= force=false args=\n"
+	const machine = `{"ok": true, "data": {"repo": "", "title": "", "force": false, "args": []}}` + "\n"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"json false across verb", []string{"--json", "grp", "echo", "--json=false"}, plain},
+		{"json false between command words", []string{"grp", "--json", "echo", "--json=false"}, plain},
+		{"json false before verb", []string{"--json", "grp", "--json=false", "echo"}, plain},
+		{"json false after verb", []string{"grp", "echo", "--json", "--json=false"}, plain},
+		{"json true across verb", []string{"--json=false", "grp", "echo", "--json"}, machine},
+		{"json omitted later", []string{"--json", "grp", "echo"}, machine},
+		{"help false across verb", []string{"--help", "grp", "echo", "--help=false"}, plain},
+		{"short help clears long", []string{"--help", "grp", "echo", "-h=false"}, plain},
+		{"long help clears short", []string{"-h", "grp", "echo", "--help=false"}, plain},
+		{"help false before verb", []string{"-h", "grp", "--help=false", "echo"}, plain},
+		{"help false after verb", []string{"grp", "echo", "--help", "-h=false"}, plain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := call(tc.args...)
+			if got.code != 0 || got.stdout != tc.want || got.stderr != "" {
+				t.Fatalf("rota %v: %+v, want stdout=%q", tc.args, got, tc.want)
+			}
+		})
+	}
+	for _, args := range [][]string{
+		{"--help", "grp", "echo"},
+		{"-h", "grp", "echo"},
+		{"--help=false", "grp", "echo", "-h"},
+		{"-h=false", "grp", "echo", "--help"},
+	} {
+		got := call(args...)
+		if got.code != 0 || !strings.HasPrefix(got.stdout, "rota grp echo: echo args\n") || got.stderr != "" {
+			t.Fatalf("rota %v: %+v, want verb help", args, got)
+		}
+	}
+}
+
+func TestGlobalStringOverridesAcrossVerb(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chdir(wd) })
+	dir := t.TempDir()
+	web := filepath.Join(dir, "web")
+	missing := filepath.Join(dir, "missing")
+	if err := os.MkdirAll(web, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, ".rota", "repos.json"), `{"repos": [{"name": "web", "path": "web"}]}`)
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	realWeb := filepath.Join(realDir, "web")
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"cwd clear across verb", []string{"-C", missing, "cwd", "--cwd="}, realDir + "\n"},
+		{"cwd clear reverse alias", []string{"--cwd", missing, "cwd", "-C="}, realDir + "\n"},
+		{"cwd clear before verb", []string{"-C", missing, "--cwd=", "cwd"}, realDir + "\n"},
+		{"cwd clear after verb", []string{"cwd", "--cwd", missing, "-C="}, realDir + "\n"},
+		{"cwd omitted later", []string{"--cwd", web, "cwd"}, realWeb + "\n"},
+		{"cwd replaced across verb", []string{"-C", missing, "cwd", "--cwd", web}, realWeb + "\n"},
+		{"repo clear across verb", []string{"--repo", "bogus", "repo", "--repo="}, ""},
+		{"repo clear before verb", []string{"--repo", "bogus", "--repo=", "repo"}, ""},
+		{"repo clear after verb", []string{"repo", "--repo", "bogus", "--repo="}, ""},
+		{"repo omitted later", []string{"--repo", "web", "repo"}, realWeb + "\n"},
+		{"repo replaced across verb", []string{"--repo", "bogus", "repo", "--repo", "web"}, realWeb + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.Chdir(dir); err != nil {
+				t.Fatal(err)
+			}
+			got := call(tc.args...)
+			if got.code != 0 || got.stdout != tc.want || got.stderr != "" {
+				t.Fatalf("rota %v: %+v, want stdout=%q", tc.args, got, tc.want)
+			}
+		})
 	}
 }
 

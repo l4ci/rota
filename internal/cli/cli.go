@@ -218,17 +218,19 @@ type globals struct {
 
 // register adds the globals to fs. preVerb adds --version and --repo, which
 // before the verb are always accepted; after it, --repo only on repo verbs.
+// Current values are the defaults so registration for the next parsing phase
+// preserves earlier assignments, while both phases write to the same globals.
 func (g *globals) register(fs *flag.FlagSet, preVerb, repo bool) {
-	fs.BoolVar(&g.json, "json", false, "machine output: one JSON envelope on stdout")
-	fs.BoolVar(&g.help, "h", false, "help")
-	fs.BoolVar(&g.help, "help", false, "help")
-	fs.StringVar(&g.cwd, "C", "", "run as if started in `dir`")
-	fs.StringVar(&g.cwd, "cwd", "", "run as if started in `dir`")
+	fs.BoolVar(&g.json, "json", g.json, "machine output: one JSON envelope on stdout")
+	fs.BoolVar(&g.help, "h", g.help, "help")
+	fs.BoolVar(&g.help, "help", g.help, "help")
+	fs.StringVar(&g.cwd, "C", g.cwd, "run as if started in `dir`")
+	fs.StringVar(&g.cwd, "cwd", g.cwd, "run as if started in `dir`")
 	if preVerb || repo {
-		fs.StringVar(&g.repo, "repo", "", "umbrella sub-repo `name`")
+		fs.StringVar(&g.repo, "repo", g.repo, "umbrella sub-repo `name`")
 	}
 	if preVerb {
-		fs.BoolVar(&g.version, "version", false, "print the rota version")
+		fs.BoolVar(&g.version, "version", g.version, "print the rota version")
 	}
 }
 
@@ -243,18 +245,6 @@ var globalFlags = func() *flag.FlagSet {
 func isGlobalFlag(tok string) bool {
 	name, _, _ := strings.Cut(strings.TrimLeft(tok, "-"), "=")
 	return globalFlags.Lookup(name) != nil
-}
-
-func (g *globals) merge(o globals) {
-	g.json = g.json || o.json
-	g.help = g.help || o.help
-	g.version = g.version || o.version
-	if o.cwd != "" {
-		g.cwd = o.cwd
-	}
-	if o.repo != "" {
-		g.repo = o.repo
-	}
 }
 
 func newFlagSet(name string) *flag.FlagSet {
@@ -377,8 +367,7 @@ func runWithContext(ctx context.Context, root *Command, deps *Deps, args []strin
 		if cmd.ReadOnly {
 			runVerb = demoteRefusal(runVerb)
 		}
-		var post globals
-		post.register(verbFlags, false, cmd.Repo)
+		g.register(verbFlags, false, cmd.Repo)
 		c.verbArgs = nil
 		for ; i < len(args); i++ {
 			tok := args[i]
@@ -404,7 +393,6 @@ func runWithContext(ctx context.Context, root *Command, deps *Deps, args []strin
 			}
 			i += n - 1
 		}
-		g.merge(post)
 	}
 	c.JSON = g.json
 
