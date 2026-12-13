@@ -233,7 +233,7 @@ type conflictGit struct{ *fakeGit }
 
 func (c *conflictGit) Run(args ...string) (r git.Result, err error) {
 	r, err = c.fakeGit.Run(args...)
-	if strings.HasPrefix(strings.Join(args, " "), "diff --name-only -z --diff-filter=U") {
+	if strings.HasPrefix(strings.Join(args, " "), "diff --name-only -z --no-relative --diff-filter=U") {
 		return git.Result{Stdout: "x.go\x00"}, nil
 	}
 	if strings.HasPrefix(strings.Join(args, " "), "merge --no-ff") {
