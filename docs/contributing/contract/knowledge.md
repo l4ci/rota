@@ -301,7 +301,7 @@ repo: none (umbrella `.rota/DECISIONS.md` only)
 data: {"topics": [{"name": string, "bullets": number, "decisions": number, "bytes": number}]}
 exit: implied only. A missing DECISIONS.md gives `{"topics": []}`.
 old: none
-note: the text is one `<heading>: <n> decisions, <n> bytes` line per topic. `decisions` and `bullets` are as in `decisions topics`.
+note: the text is one `<heading>: <n> decisions, <n> bytes` line per topic. `decisions` and `bullets` are as in `decisions topics`. Each count and byte size is taken from the same topic span the readers select, so an empty `## ` heading before or between topics shifts no count onto another topic and adds no topic of its own (#5421).
 
 ### rota glossary read
 rota glossary read <term>…

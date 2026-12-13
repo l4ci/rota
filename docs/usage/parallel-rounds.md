@@ -406,6 +406,9 @@ The slot's local changes include individual untracked files, even inside a new d
 If a candidate names one of those files, the overlap check refuses it. Paths with spaces or
 non-ASCII characters are matched by their actual names, including when filtering `round.sharedPaths`.
 
+A staged rename that is not committed yet counts only its new path, so a candidate naming the
+old path does not clash until the rename is committed.
+
 The overlap check cannot see files an issue will create, paths nobody wrote down, two issues editing
 the same function, generated files every issue touches (list those in `round.sharedPaths`),
 or another machine's round. Read two issues' bodies before you run them side by side.

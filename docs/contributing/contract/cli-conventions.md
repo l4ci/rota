@@ -23,7 +23,7 @@ The argument rule, exactly:
 3. A token is a flag when it starts with `-` and is not `-` alone, which means stdin. `--name` and `-name` are the same flag. Docs and skills always write two dashes, except for the short globals `-C` and `-h`.
 4. A flag that takes a value always takes the next token, even one that starts with `-`. `--title --json` sets the title to `--json`, and does not turn on JSON output. `--name=value` is the same as `--name value`.
 5. A boolean flag takes no separate token. `--flag` means true, and `--flag=false` is allowed.
-6. Giving the same flag twice keeps the last value, unless the verb contract defines that flag as repeatable (a list).
+6. Giving the same flag twice keeps the last value, unless the verb contract defines that flag as repeatable (a list). This holds for global flags across the verb boundary too: the last assignment wins whether it comes before, between or after the command words, and an explicit empty or false value (`--json=false`, `-h=false`, `--cwd=`, `--repo=`) clears an earlier one (#5407).
 7. `--` ends flag parsing. Every later token is positional, including ones that look like flags.
 8. An unknown flag is a usage error (exit 2) naming the flag.
 
