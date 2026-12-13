@@ -2,6 +2,7 @@ package gittest
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -85,6 +86,15 @@ func TestRunnerEnvReplacesDefault(t *testing.T) {
 	r := Runner{Env: append([]string{
 		"GIT_AUTHOR_NAME=other", "GIT_AUTHOR_EMAIL=o@o", "GIT_COMMITTER_NAME=other", "GIT_COMMITTER_EMAIL=o@o",
 	}, "PATH="+os.Getenv("PATH"), "HOME="+t.TempDir())}
+	// Explicit complete environments retain caller-owned command-scope config.
+	r.Env = append(r.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=rota.owned", "GIT_CONFIG_VALUE_0=count",
+		"GIT_CONFIG_PARAMETERS='rota.parameters=owned'")
+	if got := r.Run(t, dir, "config", "rota.owned"); got != "count" {
+		t.Fatalf("explicit COUNT config = %q", got)
+	}
+	if got := r.Run(t, dir, "config", "rota.parameters"); got != "owned" {
+		t.Fatalf("explicit PARAMETERS config = %q", got)
+	}
 	r.Commit(t, dir, "by other", "f", "1")
 	if got := Run(t, dir, "log", "-1", "--format=%an"); got != "other" {
 		t.Errorf("author = %q, want other", got)
@@ -134,23 +144,63 @@ func TestQuietEnvMatchesQuiet(t *testing.T) {
 	}
 }
 
-// TestRunIgnoresUserGitConfig: a developer's global config (signing, hooks)
-// must not reach a fixture commit.
-func TestRunIgnoresUserGitConfig(t *testing.T) {
+// Cross the subprocess seam so environment config reaches setup itself, not
+// just Git after setup. Cover fixture children and SetIdentity's process setup.
+func TestGitIgnoresInheritedConfig(t *testing.T) {
+	if mode := os.Getenv("ROTA_GITTEST_CONFIG_CHILD"); mode != "" {
+		var dir string
+		want := "parent <p@p> parent <p@p>"
+		if mode == "runner" {
+			dir = NewRepo(t, "main")
+		} else {
+			ident := FixtureIdentity
+			want = "Fixture <fixture@example.com> Fixture <fixture@example.com>"
+			if mode == "cli" {
+				ident = CLIGoldenIdentity
+				want = "t <t@x> t <t@x>"
+			}
+			SetIdentity(ident...)
+			dir = t.TempDir()
+			for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"commit", "-q", "--allow-empty", "-m", "seed"}} {
+				cmd := exec.Command("git", args...)
+				cmd.Dir = dir
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("process git %v: %v\n%s", args, err, out)
+				}
+			}
+		}
+		if got := Run(t, dir, "log", "-1", "--format=%an <%ae> %cn <%ce>"); got != want {
+			t.Fatalf("commit identity = %q, want %q", got, want)
+		}
+		if got := Run(t, dir, "log", "-1", "--format=%G?"); got != "N" {
+			t.Fatalf("signature = %q, want unsigned", got)
+		}
+		return
+	}
 	home := TempDir(t)
 	hooks := filepath.Join(home, "hooks")
 	Write(t, hooks, "pre-commit", "#!/bin/sh\nexit 1\n")
 	if err := os.Chmod(filepath.Join(hooks, "pre-commit"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	Write(t, home, ".gitconfig", "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[core]\n\thooksPath = "+hooks+"\n")
+	Write(t, home, "hostile.gitconfig", "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /bin/false\n[core]\n\thooksPath = "+hooks+"\n")
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "xdg"))
-	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
-	t.Setenv("GIT_CONFIG_SYSTEM", filepath.Join(home, ".gitconfig"))
-	dir := NewRepo(t, "main")
-	if got := Run(t, dir, "log", "-1", "--format=%G?"); got != "N" {
-		t.Errorf("signature status = %q, want N (unsigned)", got)
+	for name, env := range map[string][]string{
+		"clean":      nil,
+		"files":      {"GIT_CONFIG_GLOBAL=" + filepath.Join(home, "hostile.gitconfig"), "GIT_CONFIG_SYSTEM=" + filepath.Join(home, "hostile.gitconfig")},
+		"count":      {"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=commit.gpgsign", "GIT_CONFIG_VALUE_0=true", "GIT_CONFIG_KEY_1=gpg.program", "GIT_CONFIG_VALUE_1=/bin/false"},
+		"parameters": {"GIT_CONFIG_PARAMETERS='commit.gpgsign=true' 'gpg.program=/bin/false'"},
+	} {
+		for _, mode := range []string{"runner", "fixture", "cli"} {
+			t.Run(name+"/"+mode, func(t *testing.T) {
+				cmd := exec.Command(os.Args[0], "-test.run=^TestGitIgnoresInheritedConfig$", "-test.count=1")
+				cmd.Env = append(append(os.Environ(), "ROTA_GITTEST_CONFIG_CHILD="+mode,
+					"GIT_AUTHOR_NAME=parent", "GIT_AUTHOR_EMAIL=p@p", "GIT_COMMITTER_NAME=parent", "GIT_COMMITTER_EMAIL=p@p"), env...)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("Git isolation failed: %v\n%s", err, out)
+				}
+			})
+		}
 	}
 }
 

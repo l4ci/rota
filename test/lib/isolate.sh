@@ -21,8 +21,14 @@ isolate_env() {
   while IFS= read -r v; do unset "$v"; done < "$(dirname "${BASH_SOURCE[0]}")/isolation-env-names"
   export HOME="$dir/home" XDG_CONFIG_HOME="$dir/xdg/config" XDG_CACHE_HOME="$dir/xdg/cache" \
     XDG_DATA_HOME="$dir/xdg/data" XDG_STATE_HOME="$dir/xdg/state"
-  # An absolute GIT_CONFIG_GLOBAL/SYSTEM beats HOME, so replacing HOME is not enough: match
-  # internal/testiso (#4619). A config a test selects after this call still applies (#5271).
+  # Match internal/gitiso: environment entries beat file isolation, too.
+  # Drop only inherited config channels; tests can install their own after setup.
+  for v in $(compgen -e); do
+    case "$v" in
+      GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_*|GIT_CONFIG_VALUE_*) unset "$v" ;;
+    esac
+  done
+  # Absolute GLOBAL/SYSTEM paths beat HOME. Later scratch files still apply.
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
   mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME"
 }

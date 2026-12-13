@@ -113,6 +113,12 @@ shell. The exact names both sides drop are `hostenv.IsolationVars`, generated in
 `test/runner.sh` pins its own config dir. After changing either list, regenerate its file
 from the repo root with `go run ./internal/hostenv/gen > test/lib/host-env-prefixes` or
 `go run ./internal/hostenv/gen names > test/lib/isolation-env-names`.
+Git configuration isolation shares `internal/gitiso` between Go process setup and
+fixture Git. It disables inherited global/system files and drops `GIT_CONFIG_COUNT`,
+`GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` and `GIT_CONFIG_PARAMETERS`; shell
+`isolate_env` follows the same policy. Tests can install scratch config after setup.
+A non-nil `gittest.Runner.Env` is a complete caller-owned environment and keeps its
+entries, including deliberate `QuietEnv` configuration.
 The fast-tier wiring test runs for scanner or shared walker changes and with the Python
 harness checks at the merge gate.
 

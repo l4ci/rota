@@ -16,25 +16,26 @@
 // git walk up to the real checkout and write its .rota/ (#3478, #3508). Git
 // never looks at or above a ceiling, so a worktree cwd outside it is unaffected.
 //
-// Finally it points GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM at /dev/null in the
+// Finally it drops inherited command-scope Git config and points
+// GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM at /dev/null in the
 // process environment, so a git child of the code under test (which inherits
 // it) ignores the developer's signing key, hooksPath and ~/.gitconfig just as
 // gittest.Run does for fixture setup. A test of git configuration itself
-// selects its own file with t.Setenv.
+// selects its own file or environment entries with t.Setenv after init.
 package testiso
 
 import (
 	"os"
 	"path/filepath"
 
+	"github.com/l4ci/rota/internal/gitiso"
 	"github.com/l4ci/rota/internal/hostenv"
 )
 
 func init() {
 	hostenv.Scrub()
 	os.Setenv("GIT_CEILING_DIRECTORIES", os.TempDir())
-	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	os.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	gitiso.Scrub()
 	d, err := os.MkdirTemp("", "rota-test-no-global-")
 	if err != nil {
 		panic(err)
