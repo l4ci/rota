@@ -9,7 +9,7 @@ import (
 )
 
 // Kill asks the session to exit, closes its tab, and proves it is gone. It
-// records the pane's process PIDs first (claude plus its MCP children) and
+// records the pane's process roots and their descendants first and
 // fails unless `tab get` reports not-found and every recorded PID has exited. Closed tab
 // ids are never reused, so a not-found `tab get` is unambiguous; any other failure proves nothing. `/exit` is a
 // client-side command, so there is no wait: it produces no turn to observe;
@@ -35,9 +35,17 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 		}
 		pids = processPIDs(pi.Stdout)
 	}
+	// The native foreground list can omit children in another process group.
+	// Observe their trees before /exit or close can reparent those children.
+	observed := append([]int(nil), pids...)
+	for _, pid := range pids {
+		if pid > 0 {
+			observed = append(observed, h.d.Tree(pid)...)
+		}
+	}
 	kind, target := "tab", handle
 	out, err := runKill(killSteps{
-		deps: &h.d, procs: observeProcesses(h.d, pids), unverifiedBefore: evidenceUnknown,
+		deps: &h.d, procs: observeProcesses(h.d, observed), unverifiedBefore: evidenceUnknown,
 		close: func() error {
 			h.herdr(ctx, "agent", "prompt", name, "/exit")
 			// A handle naming a pane is one that shares its tab with panes rota does

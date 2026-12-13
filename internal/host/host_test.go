@@ -1112,38 +1112,83 @@ func TestHerdrCapture(t *testing.T) {
 
 }
 
-func TestHerdrKill(t *testing.T) {
-	closed := false
-	f := &fake{}
-	f.handler = func(_ string, a []string) Result {
-		switch a[0] + " " + a[1] {
-		case "agent get":
-			return Result{Stdout: agentJSON("idle")}
-		case "pane process-info":
-			return Result{Stdout: `{"result":{"process_info":{"foreground_processes":[{"pid":10},{"pid":11}],"shell_pid":9}}}`}
-		case "tab close":
-			closed = true
-		case "tab get":
-			if closed {
-				return Result{ExitCode: 1, Stderr: herdrErr("tab_not_found")}
+func TestHerdrKillObservedTree(t *testing.T) {
+	for _, tc := range []struct {
+		name                                            string
+		childAlive, reused, unknownBefore, unknownAfter bool
+		wantSurvivor                                    bool
+	}{
+		{name: "unlisted child survives", childAlive: true, wantSurvivor: true},
+		{name: "complete tree exits"},
+		{name: "child pid reused", childAlive: true, reused: true},
+		{name: "unreadable observed start", childAlive: true, reused: true, unknownBefore: true, wantSurvivor: true},
+		{name: "unreadable current start", childAlive: true, unknownAfter: true, wantSurvivor: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			closed, exitRequested := false, false
+			f := &fake{handler: func(_ string, a []string) Result {
+				switch a[0] + " " + a[1] {
+				case "agent get":
+					return Result{Stdout: agentJSON("idle")}
+				case "pane process-info":
+					return Result{Stdout: `{"result":{"process_info":{"foreground_processes":[{"pid":10}],"shell_pid":9}}}`}
+				case "agent prompt":
+					exitRequested = true
+				case "tab close":
+					closed = true
+				case "tab get":
+					if closed {
+						return Result{ExitCode: 1, Stderr: herdrErr("tab_not_found")}
+					}
+					return Result{Stdout: `{"result":{"tab":{"pane_count":1}}}`}
+				}
+				return Result{}
+			}}
+			d := deps(f, herdrEnv, &clock{})
+			d.KillWait = 1
+			d.Tree = func(p int) []int {
+				if exitRequested || closed {
+					t.Fatal("process tree must be observed before /exit or close")
+				}
+				if p == 9 {
+					return []int{9, 10, 11, 12}
+				}
+				return []int{10, 11}
 			}
-			return Result{Stdout: `{"result":{"tab":{"pane_count":1}}}`}
-		}
-		return Result{}
-	}
-	var checked []int
-	d := deps(f, herdrEnv, &clock{})
-	d.Alive = func(p int) bool { checked = append(checked, p); return false }
-	if err := New("herdr", d).Kill(bg, "w1", "w9:t7"); err != nil {
-		t.Fatalf("Kill = %v", err)
-	}
-	log := f.log()
-	iExit, iClose := strings.Index(log, "agent prompt rota-w1-w9-t7 /exit"), strings.Index(log, "tab close w9:t7")
-	if iExit < 0 || iClose < iExit {
-		t.Errorf("want /exit before tab close:\n%s", log)
-	}
-	if !reflect.DeepEqual(checked, []int{10, 11, 9}) {
-		t.Errorf("pids checked = %v, want [10 11 9]", checked)
+			observed := map[int]int{}
+			d.Start = func(p int) (uint64, bool) {
+				if !exitRequested {
+					observed[p]++
+				}
+				if p == 11 {
+					if (!closed && tc.unknownBefore) || (closed && tc.unknownAfter) {
+						return 0, false
+					}
+					if closed && tc.reused {
+						return 200, true
+					}
+				}
+				return 100, true
+			}
+			d.Alive = func(p int) bool { return !closed || (p == 11 && tc.childAlive) }
+			err := New("herdr", d).Kill(bg, "w1", "w9:t7")
+			if tc.wantSurvivor {
+				want := "slot 'w1' previous session is still running (tab w9:t7, pids 11); not spawning a second one"
+				if err == nil || err.Error() != want {
+					t.Fatalf("Kill = %v, want %q", err, want)
+				}
+			} else if err != nil {
+				t.Fatalf("Kill = %v, want success", err)
+			}
+			if !reflect.DeepEqual(observed, map[int]int{9: 1, 10: 1, 11: 1, 12: 1}) {
+				t.Errorf("pre-exit identity observations = %v, want each root/descendant once", observed)
+			}
+			log := f.log()
+			iExit, iClose := strings.Index(log, "agent prompt rota-w1-w9-t7 /exit"), strings.Index(log, "tab close w9:t7")
+			if iExit < 0 || iClose < iExit {
+				t.Errorf("want /exit before tab close:\n%s", log)
+			}
+		})
 	}
 }
 
