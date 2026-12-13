@@ -176,6 +176,13 @@ data: {"key": string, "changed": true}
 exit: 2 when <key> is malformed; 3 when the plan doesn't exist (not an idempotent no-op, because smoke 12/58 expect failure); tracker
 old: hv-plan-rm <key>
 
+### rota plan split
+rota plan split <key> --task <Tn> [--child <ID>]
+repo: scoped
+data: {"id": string, "type": "T", "parent": string, "task": string, "changed": bool}
+exit: 3 when the item, plan or task is missing; 4 on the file backend, a closed parent, a parent without `partial-slice`, or a task without valid `Serves:` criteria and `Verify:`; 5 on tracker failure
+note: splits one task of a partial-slice issue's plan into a task issue. The child carries only the acceptance criteria named by the task's `Serves:` line, with their original ids, the task instructions and a link to the parent. Related, milestone, repos and subsystem fields link it to the same project context. Claims are untouched. The parent plan replaces the task's implementation instructions with a delegation notice, retaining criterion coverage; its issue body records the child under `## Split tasks`. An already split task returns the same child and repairs a missing body record. Tracker writes are not transactional: if child creation succeeds but the plan write fails, failure data retains the child id and the error gives `--child <ID>` to finish recording that existing child. The flag validates the child's parent/task source before adopting it; never blindly repeat a failed creation. Shared-checkout plan-note locking serializes splits with other plan writes, but cannot serialize different machines.
+
 ### rota plan pass
 rota plan pass <key> <AC-id> (--proof <sha>:<check> | --decision <comment>)
 repo: none

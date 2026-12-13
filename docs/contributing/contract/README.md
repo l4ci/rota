@@ -67,7 +67,7 @@ Field types use JSON names (`string`, `number`, `bool`, `object`, `[]string`). `
 | map | `query`, `index`, `stats` | A5 |
 | qa | `query`, `index` | A5 |
 | milestone | `add`, `list`, `show`, `put`, `status`, `active`, `index` | A6 |
-| plan | `add`, `list`, `show`, `put`, `rm`, `validate-docs`, `rename-check`, `uncertain` | A6 |
+| plan | `add`, `list`, `show`, `put`, `rm`, `split`, `validate-docs`, `rename-check`, `uncertain` | A6 |
 | design | `add`, `list`, `show`, `put`, `rm`, `amend` | A6 |
 | spike | `add`, `finish`, `list`, `show` | A6 |
 | verdict | `add`, `post`, `show`, `route`, and `debug verdict` | B2 |
