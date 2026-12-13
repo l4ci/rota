@@ -64,7 +64,8 @@ func TestDoctorLeftoversFromLinkedWorktreeHoldRegisteredSlotTmp(t *testing.T) {
 		if in == nil || len(warn) != 0 {
 			t.Fatalf("%s: input %v, warnings %v", name, in, warn)
 		}
-		hint := strings.Join(doctorLeftovers(context.Background(), d.Git, dir, "", in, d.ProcessUses), "\n")
+		left, _ := doctorLeftovers(context.Background(), d.Git, dir, "", in, d.ProcessUses)
+		hint := strings.Join(left, "\n")
 		if strings.Contains(hint, "--kind tmp") {
 			t.Errorf("%s: doctor counts a registered slot's temp dir: %s", name, hint)
 		}
