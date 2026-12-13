@@ -323,3 +323,13 @@ func TestFencedHeadingsAreNotTopics(t *testing.T) {
 		t.Errorf("Find(Arch) body = %q (ok=%v), want it to span the fence and stop at After", content[s:e], ok)
 	}
 }
+
+func TestBacktickInFenceInfoLeavesHeadingsVisible(t *testing.T) {
+	content := "## Before\n```lang`invalid\n## After\nbody\n"
+	if got := Topics(content); len(got) != 2 || got[1].Name != "After" {
+		t.Fatalf("Topics = %+v, want Before and After", got)
+	}
+	if got := Body(content, "After"); got != "\nbody\n" {
+		t.Fatalf("Body(After) = %q, want newline + body + newline", got)
+	}
+}
