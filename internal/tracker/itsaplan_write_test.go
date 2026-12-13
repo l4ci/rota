@@ -242,6 +242,10 @@ func TestItsaplanRereadsLabelsMadeByAnotherWriter(t *testing.T) {
 		"add-no-create": func(it *Itsaplan) error { return it.AddLabels(ctx, "MKT-1", []string{"late"}, false) },
 		"ensure":        func(it *Itsaplan) error { return it.EnsureLabels(ctx, []string{"late"}, true) },
 		"remove":        func(it *Itsaplan) error { return it.RemoveLabels(ctx, "MKT-1", []string{"late"}) },
+		"edit-no-create": func(it *Itsaplan) error {
+			title, body := "changed", "new text\n\n"+fieldsBlock
+			return it.Edit(ctx, "MKT-1", IssueEdit{Title: &title, Body: &body, AddLabels: []string{"late"}, NoCreateLabels: true})
+		},
 	}
 	// stale is an adapter that read the project before "late" existed.
 	stale := func(t *testing.T) (*Itsaplan, *itsaplantest.Server) {
@@ -276,6 +280,12 @@ func TestItsaplanRereadsLabelsMadeByAnotherWriter(t *testing.T) {
 			}
 			if n := s.Count("/projects/MKT/labels"); n != 0 {
 				t.Errorf("%d label creations", n)
+			}
+			if name == "edit-no-create" {
+				is, err := it.Get(ctx, "MKT-1", false)
+				if err != nil || is.Title != "changed" || is.Body != "new text\n\n"+fieldsBlock {
+					t.Errorf("mixed edit after metadata refresh: %+v, %v", is, err)
+				}
 			}
 		})
 	}
