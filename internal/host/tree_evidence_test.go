@@ -1,9 +1,12 @@
 package host
 
 import (
+	"context"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/l4ci/rota/internal/pidlive"
 )
@@ -72,6 +75,37 @@ func TestCoreKillRejectsUnknownDescendants(t *testing.T) {
 	assertUnknownTree(t, h.Kill(bg, "dana", handle))
 	if f.kills != 0 {
 		t.Fatal("closed the terminal before collecting complete process evidence")
+	}
+}
+
+func TestCoreReadsTolerateUnknownDescendants(t *testing.T) {
+	h, f, c, tab := corePidFixture(t, 77)
+	tab.set(77, true, 100)
+	handle := coreSpawn(t, h)
+	before := readProcs(t, c, handle)
+	c.d.Tree = unreadableTree
+	ctx, cancel := context.WithTimeout(bg, time.Second)
+	defer cancel()
+	if got := h.Status(ctx, "dana", handle); got.State != StatusIdle {
+		t.Fatalf("unreadable process table hid native status: %+v", got)
+	}
+	if got, err := h.ReadPane(ctx, "dana", handle, 0); err != nil || got.Text != "› \n" {
+		t.Fatalf("unreadable process table blocked terminal read: %+v, %v", got, err)
+	}
+	w, err := h.Capabilities().Watcher.Watch(ctx, []WatchTarget{{Slot: "dana", Handle: handle}})
+	if err != nil {
+		t.Fatalf("unreadable process table blocked watch snapshot: %v", err)
+	}
+	defer w.Close()
+	if slot, err := w.Next(ctx); err != nil || slot != "dana" {
+		t.Fatalf("watch snapshot did not wake the slot: %q, %v", slot, err)
+	}
+	if got := readProcs(t, c, handle); !reflect.DeepEqual(got, before) {
+		t.Fatalf("unknown observation changed retained evidence: %v, want %v", got, before)
+	}
+	assertUnknownTree(t, h.Kill(ctx, "dana", handle))
+	if f.kills != 0 {
+		t.Fatal("status or watch observations allowed an unproved kill")
 	}
 }
 

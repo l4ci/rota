@@ -991,9 +991,12 @@ func (h *coreHost) remember(v coreHandle, t coreTerminal) error {
 	if coreProgram(v, t) != nil {
 		return nil
 	}
-	tree, err := h.d.processTree(t.PID)
-	if err != nil {
-		return err
+	tree := h.d.Tree(t.PID)
+	if tree == nil {
+		// Observation is best effort: keep the existing evidence unchanged
+		// without failing status or watch reads. Kill decides whether its
+		// process evidence is complete through processTree instead.
+		return nil
 	}
 	return h.rememberPIDs(v, tree)
 }
