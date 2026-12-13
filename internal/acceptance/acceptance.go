@@ -42,6 +42,7 @@ func one(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // scan walks the criteria lines of body: fn gets the 0-based line index, the
 // checkbox prefix, the text after it and the parsed id number (-1 if none).
+// Fenced examples use section's literal-line rule without changing raw text.
 func scan(body string, fn func(i int, prefix, rest string, n int)) {
 	s, e, ok := section.Find(body, "Acceptance")
 	if !ok {
@@ -50,7 +51,14 @@ func scan(body string, fn func(i int, prefix, rest string, n int)) {
 	// Line index of the section start.
 	first := strings.Count(body[:s], "\n")
 	lines := strings.Split(body[s:e], "\n")
+	fenced := section.FencedLineStarts(body[s:e])
+	pos := 0
 	for j, l := range lines {
+		literal := fenced[pos]
+		pos += len(l) + 1
+		if literal {
+			continue
+		}
 		m := checkboxRe.FindStringSubmatch(strings.TrimRight(l, "\r"))
 		if m == nil || one(m[2]) == "" {
 			continue
