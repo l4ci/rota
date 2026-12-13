@@ -133,13 +133,14 @@ func Parent(src Source, pid int) (ppid int, comm string, ok bool) {
 	return pp, comm, ok && comm != ""
 }
 
-// Tree lists root and its descendants, breadth first. An unreadable table
-// leaves root alone.
+// Tree lists root and its descendants, breadth first. Nil means the process
+// table could not be read: descendants are unknown, not absent. A readable
+// table always returns at least root.
 func Tree(src Source, root int) []int {
 	out := []int{root}
 	ppids, ok := src.Parents()
 	if !ok {
-		return out
+		return nil
 	}
 	kids := map[int][]int{}
 	for p, pp := range ppids {
@@ -161,6 +162,10 @@ func Tree(src Source, root int) []int {
 // start time). The error is the group kill's.
 func KillTree(src Source, pid int) error {
 	tree := Tree(src, pid)
+	if tree == nil {
+		// Unknown descendants must not prevent the process-group kill.
+		tree = []int{pid}
+	}
 	starts := make(map[int]uint64, len(tree))
 	for _, p := range tree[1:] {
 		if _, st, ok := src.Stat(p); ok {

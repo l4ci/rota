@@ -42,7 +42,10 @@ func (h *coreHost) killEvidence(v coreHandle, t coreTerminal) (coreEvidence, err
 	}
 	var ev coreEvidence
 	if t.State == "live" && t.PID > 0 {
-		ev.observed = h.d.Tree(t.PID)
+		ev.observed, e = h.d.processTree(t.PID)
+		if e != nil {
+			return ev, fmt.Errorf("refusing Core kill without process evidence: %w", e)
+		}
 	}
 	ev.procs = processEvidence(file.Procs).retain(h.d, ev.observed)
 	// Fail closed on missing evidence: a kill needs either the live tree it

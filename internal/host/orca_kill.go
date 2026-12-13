@@ -131,10 +131,17 @@ func (o *orca) processesLocked(h orcaHandle, mode orcaEvidenceMode) (processEvid
 	} else {
 		// First observation of the newly launched worker, before its root
 		// exits. Subsequent refreshes require the retained incarnation.
-		evidence = observeProcesses(o.d, append([]int{pid}, o.d.Tree(pid)...))
+		tree, err := o.d.processTree(pid)
+		if err != nil {
+			return nil, fmt.Errorf("Orca process evidence: %w", err)
+		}
+		evidence = observeProcesses(o.d, tree)
 	}
 	if mode != orcaReadEvidence {
-		evidence = evidence.refresh(o.d)
+		evidence, e = evidence.refresh(o.d)
+		if e != nil {
+			return nil, fmt.Errorf("Orca process evidence: %w", e)
+		}
 		if e := store.Save(evidence); e != nil {
 			return nil, e
 		}

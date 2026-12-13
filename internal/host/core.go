@@ -991,7 +991,11 @@ func (h *coreHost) remember(v coreHandle, t coreTerminal) error {
 	if coreProgram(v, t) != nil {
 		return nil
 	}
-	return h.rememberPIDs(v, h.d.Tree(t.PID))
+	tree, err := h.d.processTree(t.PID)
+	if err != nil {
+		return err
+	}
+	return h.rememberPIDs(v, tree)
 }
 func (h *coreHost) invalidate(v coreHandle) error {
 	p, e := h.recordPath(v)
