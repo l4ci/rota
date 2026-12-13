@@ -175,6 +175,12 @@ and polling refuse to reconstruct missing history from a PID file. Core keeps
 its existing compatibility rule: legacy bare PIDs count only when independently
 observed in the live terminal's tree.
 
+**`process table unreadable …; descendants unknown`:** rota cannot capture a
+complete process tree. Cleanup refuses before closing the session, so its
+children remain discoverable for a retry. Restore process-table access (`/proc`
+or `ps`) and retry cleanup. This applies to tmux, herdr, Core and Orca; an absent
+root process alone cannot prove that its descendants exited.
+
 If Orca's terminal list or Core's `terminal.get` fails after a close, cleanup
 reports that the close could not be verified, even when no recorded PID is
 alive. Restore access to the host and retry cleanup. rota retains ownership
