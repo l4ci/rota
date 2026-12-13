@@ -33,7 +33,7 @@ func (runner gateRun) stepCIVerifier(result landing.GateResult, forged gateForge
 		return g.ci, *g.res, done, err
 	}
 
-	if g.in.cfg.where != WhereCI || g.o.skipsVerify() {
+	if g.in.cfg.where != WhereCI || skipsGateVerify(g.o) {
 		return finish(false, nil)
 	}
 	ci, msg := g.e.newCIVerifier(g.ctx, g.root, g.forge, g.in.cfg)
@@ -59,8 +59,8 @@ func (runner gateRun) stepPremerge(result landing.GateResult, target GateTarget,
 		Subject:      gateSubject(g.o.Slot),
 		In:           g.in,
 		Now:          g.e.Now(),
-		SkipLedger:   g.o.CheckOnly || g.o.skipsVerify(),
-		SkipNoVerify: g.o.skipsVerify(),
+		SkipLedger:   g.o.CheckOnly || skipsGateVerify(g.o),
+		SkipNoVerify: skipsGateVerify(g.o),
 		Files:        g.changedFiles,
 	}
 	if g.ci != nil {
@@ -102,7 +102,7 @@ func (runner gateRun) stepForgeMergeable(result landing.GateResult, target GateT
 		return struct{}{}, *g.res, done, err
 	}
 
-	if g.remote && !g.o.skipsVerify() {
+	if g.remote && !skipsGateVerify(g.o) {
 		return finish(g.forgeRefuses(), nil)
 	}
 	return finish(false, nil)
@@ -122,7 +122,7 @@ func (runner gateRun) stepTier(result landing.GateResult, target GateTarget, for
 		return g.tierCfg, *g.res, done, err
 	}
 
-	if g.o.skipsVerify() {
+	if skipsGateVerify(g.o) {
 		return finish(false, nil)
 	}
 	span := g.baseRef + "..." + g.verified
@@ -164,7 +164,7 @@ func (runner gateRun) stepVerifyFirst(result landing.GateResult, target GateTarg
 		return gateVerification{tree: g.verifiedTree, ciRun: g.ciRun}, *g.res, done, err
 	}
 
-	if g.o.skipsVerify() {
+	if skipsGateVerify(g.o) {
 		return finish(false, nil)
 	}
 	check, what := g.verifyLocal, "the gate"
@@ -410,7 +410,7 @@ func (runner gateRun) stepVerify(result landing.GateResult, target GateTarget, f
 	}
 
 	res, o := g.res, g.o
-	if o.skipsVerify() {
+	if skipsGateVerify(o) {
 		res.Verdict, res.VerifySkipped = landing.GatePass, true
 		if !o.LandVerified {
 			res.Notes = append(res.Notes, noVerifyFlagNote(o.Slot))

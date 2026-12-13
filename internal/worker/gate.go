@@ -9,6 +9,7 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/testledger"
@@ -80,97 +81,12 @@ func noVerifyRefusal(what string) (msg, hint string) {
 		"set it with `rota config set test.full '[\"<command>\"]'`, or pass --no-verify to merge unverified on purpose"
 }
 
-// GateOpts are the flags of `rota worker gate`.
-type GateOpts struct {
-	// NoWait is the autopilot's landing mode: defer if any gate or train is
-	// running or queued, without entering the gate or waiting on the land lock.
-	NoWait    bool
-	Slot      string
-	Base      string
-	CheckOnly bool
-	NoVerify  bool
-	// PRBase is the branch the PR is expected to target when that is not Base:
-	// a member of a stacked integration branch (#3098) merges onto the branch
-	// under it but its PR targets the base that branch lands on.
-	PRBase string
-	// FinalSlice marks the PR as the last slice of a partial-slice issue, the
-	// one PR allowed to close it (--final-slice). Without it a PR the forge
-	// says closes a partial-slice issue is refused (stepCloses).
-	FinalSlice bool
-	// Prune makes a pass that releases an adopted slot also remove its
-	// worktree and branch.
-	Prune bool
-	// Round reads the round lease for the gate's ledger entries; the gate makes
-	// one when nil. A caller that writes more entries after the gate shares it.
-	Round *landing.RoundMemo
-	// LandVerified marks a landing step of a merge train (see Train): the
-	// train merged the PRs together and verified that tree once, so this gate
-	// only lands. It does not verify (no NO-VERIFY note either: the train
-	// reports its own) and does not refuse a branch behind the base only
-	// because an earlier train member landed.
-	LandVerified bool
-	// LandVerifiedTip binds an integration PR's LandVerified to the tip its
-	// train verified (#3096): a head pinned anywhere else refuses the merge,
-	// since the skipped verify never saw it.
-	LandVerifiedTip string
-	// LandVerifiedBase is the base commit that verify merged: a base that moved
-	// since refuses the merge for the same reason.
-	LandVerifiedBase string
-	// HoldsLandLock says the caller already holds the repository's land lock
-	// (the train does, through its landing steps), so the gate does not retake
-	// it. Without it a gate takes the lock itself unless it is CheckOnly.
-	HoldsLandLock bool
-	// The review-verdict gate (B3) runs after provenance, also under CheckOnly.
-	// It reads the verdict store itself (verdict.BlockingGate); a blocking
-	// record stops the gate with verdict verdict-blocked and is returned as is.
-	// NoVerdict is the only way past it, for a run another gate already judged.
-	NoVerdict bool
-	// VerdictRepo is the sub-repo name keying the store in an umbrella, else "".
-	VerdictRepo string
-	// CheckReviews makes the gate refuse a branch lacking the review verdicts
-	// its resolved review depth needs, read with verdict.Recorded at the
-	// checked tip (the full sha). Unset skips that check.
-	CheckReviews bool
-	// ReviewsOnly asks only whether the head has the review verdicts its depth
-	// needs: a read-only run (CheckOnly with CheckReviews) that skips the stages
-	// judging the branch itself (freshness, provenance, closes, claim, the
-	// recorded verdict). It ends review-missing, fresh, or the verdict of a
-	// stage before them (the forge, the slot, the PR). The autopilot asks it
-	// before it gates, since the gate's freshness check runs first and reads a
-	// done awaiting review as stale.
-	ReviewsOnly bool
-	// Observe is ReviewsOnly with no writes at all, for a read-only autopilot
-	// preview: it judges the remote refs as last fetched instead of fetching,
-	// and reads local verdicts only, without recovering PR verdict reports
-	// into the store. Execution's own ReviewsOnly run does both.
-	Observe bool
-	// Approval is the merge-approval gate (B1), run after provenance and right
-	// before the merge, never under CheckOnly. Its thread comes from the
-	// resolved target. A refusal or an error stops the gate with verdict
-	// approval-required; the refusal lands in GateResult.Refusal
-	// and its error, or an adapter's own, is returned as is. Nil skips approval.
-	Approval interface {
-		Check(string, func() ([]string, error), func() (landing.ApprovalThread, error)) (*exitcode.Refusal, error)
-	}
-	// ItemBody reads the body of an item (#899), whose `## Try it` steps the
-	// gate runs on the scratch merge after test.full and test.e2e. found is
-	// false for an item the backend does not know. nil leaves the behaviour
-	// run out: callers that did not wire it.
-	ItemBody func(issue string) (body string, found bool, err error)
-	// BehaviourDir turns a CheckOnly gate into the train's behaviour step
-	// (#915): once the checks pass, the item's Try it steps run in this
-	// directory, the train's scratch tree with the member merged. A failing step
-	// ends the gate with verify-failed, as at the gate's own merge.
-	BehaviourDir string
-	// in is the gate input a train loaded before any member landed. Set, the
-	// gate uses it instead of reading root again, which by then may carry a
-	// landed member's .rota/config.json. Only the train sets it.
-	in *gateInput
-}
+// GateOpts are the shared flags of `rota worker gate`.
+type GateOpts = postgate.GateOpts
 
-// skipsVerify says the gate runs no verify tier: --no-verify, or a train's
+// skipsGateVerify says the gate runs no verify tier: --no-verify, or a train's
 // landing step whose tree the train already verified.
-func (o GateOpts) skipsVerify() bool { return o.NoVerify || o.LandVerified }
+func skipsGateVerify(o GateOpts) bool { return o.NoVerify || o.LandVerified }
 
 // GateTarget is what a gate argument resolves to: a slot, or the queued record
 // of a PR whose slot moved on. Both carry the branch, PR, base and relay log the
@@ -339,6 +255,11 @@ type Issues interface {
 // passing gate of a queued PR drops its record. The environment defaults are
 // applied here, once; everything below takes Env as given.
 func (e Env) Gate(ctx context.Context, root string, o GateOpts) (landing.GateResult, error) {
+	return e.gateWithInput(ctx, root, o, nil)
+}
+
+// gateWithInput reuses the train's input snapshot after earlier members land.
+func (e Env) gateWithInput(ctx context.Context, root string, o GateOpts, input *gateInput) (landing.GateResult, error) {
 	e = e.WithDefaults()
 	if o.Round == nil {
 		o.Round = &landing.RoundMemo{}
@@ -350,7 +271,7 @@ func (e Env) Gate(ctx context.Context, root string, o GateOpts) (landing.GateRes
 		o.CheckOnly, o.CheckReviews = true, true
 	}
 	if o.CheckOnly || o.HoldsLandLock { // read-only, or the caller already holds the land lock
-		res, err := e.gate(ctx, root, o)
+		res, err := e.gate(ctx, root, o, input)
 		res.Round = o.Round
 		return res, err
 	}
@@ -370,7 +291,7 @@ func (e Env) Gate(ctx context.Context, root string, o GateOpts) (landing.GateRes
 	}
 	land := func() error {
 		return e.withLandingRun(ctx, root, EncodeLandHolder(root, o.Slot), o.NoWait, func(bool) (err error) {
-			res, err = e.gate(ctx, root, o)
+			res, err = e.gate(ctx, root, o, input)
 			return err
 		})
 	}
@@ -422,7 +343,7 @@ func (e Env) gateRunKey(ctx context.Context, root, arg string) (common, key stri
 }
 
 // gate reads the registry and the gate input, then runs the step table.
-func (e Env) gate(ctx context.Context, root string, o GateOpts) (landing.GateResult, error) {
+func (e Env) gate(ctx context.Context, root string, o GateOpts, input *gateInput) (landing.GateResult, error) {
 	res := landing.GateResult{Slot: o.Slot, Base: o.Base}
 	reg, err := LoadRegistry(root)
 	if err != nil {
@@ -437,8 +358,8 @@ func (e Env) gate(ctx context.Context, root string, o GateOpts) (landing.GateRes
 	}
 	res.Issue, res.TargetSlot = t.Issue, t.Name
 	var in gateInput
-	if o.in != nil {
-		in = *o.in
+	if input != nil {
+		in = *input
 	} else if in, err = e.GateInput(root); err != nil {
 		return res, err
 	}

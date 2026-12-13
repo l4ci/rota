@@ -70,7 +70,7 @@ func (e Env) landIntegration(ctx context.Context, root string, o GateOpts, branc
 		}
 		notes = n
 	}
-	r, err := e.gate(ctx, root, o)
+	r, err := e.gate(ctx, root, o, nil)
 	*res = r
 	if err != nil {
 		return err
