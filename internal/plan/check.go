@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/section"
 )
@@ -41,9 +42,20 @@ var (
 	bulletRe   = regexp.MustCompile(`^(\s*)[-*]\s+(.+)$`)
 )
 
-// tasksLines is the Tasks section of a plan body as lines, CRs stripped.
+// tasksLines is the structural view shared by all plan readers: CRs and fenced
+// examples removed, with indentation and unfenced text otherwise untouched.
+// Section extraction and the stored document retain their raw Markdown.
 func tasksLines(body string) []string {
-	return strings.Split(strings.ReplaceAll(section.Body(body, "Tasks"), "\r", ""), "\n")
+	lines := strings.Split(strings.ReplaceAll(section.Body(body, "Tasks"), "\r", ""), "\n")
+	var fence bulletfmt.CodeFence
+	out := lines[:0]
+	for _, line := range lines {
+		// Fences may be nested inside a task or one of its sub-bullets.
+		if !fence.Literal(strings.TrimLeft(line, " \t")) {
+			out = append(out, line)
+		}
+	}
+	return out
 }
 
 // subBullets returns the text of every bullet nested under lines[i], a bullet
