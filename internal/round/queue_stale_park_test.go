@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/l4ci/rota/internal/blockedby"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -88,5 +89,30 @@ func TestQueuePRSingleCallerParksAndQueues(t *testing.T) {
 	}
 	if reg.QueuedPR("https://github.com/o/r/pull/77") == nil {
 		t.Fatal("PR not queued")
+	}
+}
+
+// A caller that takes the worktree while Park's push is in flight owns it: Park
+// must not switch it to park/<agent> and must not report the slot parked (#5447).
+func TestParkLeavesAWorktreeMovedDuringItsPush(t *testing.T) {
+	f := newMoveFx(t)
+	const other = "ben/13-other"
+	inner := f.env.Git
+	f.env.Git = func(ctx context.Context, dir string, args ...string) (git.Result, error) {
+		res, err := inner(ctx, dir, args...)
+		if len(args) > 0 && args[0] == "push" {
+			gitIn(t, f.wt("ben"), "switch", "-q", "-c", other)
+		}
+		return res, err
+	}
+	p, err := f.env.Park(bg, f.root, "ben", "assign")
+	if err == nil {
+		t.Fatalf("a worktree moved mid-park must refuse, got %+v", p)
+	}
+	if p.Moved {
+		t.Fatal("Park reports the worktree moved")
+	}
+	if got := gitIn(t, f.wt("ben"), "symbolic-ref", "--short", "HEAD"); got != other {
+		t.Fatalf("worktree on %q, want it left on %q", got, other)
 	}
 }
