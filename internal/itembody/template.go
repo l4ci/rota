@@ -83,7 +83,7 @@ var (
 // describe repro/expected/actual in the description before the first heading.
 func CheckTemplate(kind, tag, body string) []TemplateSection {
 	description := body
-	if loc := anyHeadRe.FindStringIndex(body); loc != nil {
+	if loc := viewBody(body).heading(anyHeadRe, 0); loc != nil {
 		description = body[:loc[0]]
 	}
 	var missing []TemplateSection

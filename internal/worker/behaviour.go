@@ -72,7 +72,7 @@ func TrustedTryIt(ctx context.Context, s TryItSource) (body, skip string, err er
 	if err != nil {
 		return readErr(err)
 	}
-	if !itembody.TryItHeadRe.MatchString(a.Body) {
+	if _, ok := itembody.Section(a.Body, itembody.TryItHeadRe); !ok {
 		return "", ref + noTryItSection, nil
 	}
 	if a.Author == "" {
@@ -103,7 +103,7 @@ const noTryItSection = " has no ## Try it section"
 func NoTryIt(skip string) bool { return strings.HasSuffix(skip, noTryItSection) }
 
 func sectioned(body, ref string) (string, string, error) {
-	if !itembody.TryItHeadRe.MatchString(body) {
+	if _, ok := itembody.Section(body, itembody.TryItHeadRe); !ok {
 		return "", ref + noTryItSection, nil
 	}
 	return body, "", nil
