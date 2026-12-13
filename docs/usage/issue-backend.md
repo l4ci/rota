@@ -185,9 +185,15 @@ to `.rota/designs/<ID>.md`; notes link to `note:<ID>:design` for the item named 
 the flag, including when that item differs from the plan's item.
 
 Slice creation locks the milestone while choosing and storing a unit, including
-explicit slice keys. Tracker creation uses a local lock shared by linked Git
-worktrees. Separate clones and other machines do not share that lock; the tracker
-provides no atomic create-if-absent operation.
+explicit slice keys. Slice replacement and removal use that same lock. Item-plan
+and design creation, replacement, removal and callback updates share a lock per
+note, including aliases for the same item. Each mutation refreshes its reads
+after acquiring the lock, so overlapping multipart replacements store a complete
+caller value.
+
+These local locks are shared by linked Git worktrees. Separate clones, other
+machines and manual tracker edits do not share them; the tracker provides no
+atomic create-if-absent operation.
 
 `plan list` reads item and slice files. With tracker notes it lists slice plans
 only and emits a warning; item plans remain on their individual issues.
