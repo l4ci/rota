@@ -1200,6 +1200,30 @@ items keep their existing done flow. An intentional close with gaps uses
 and reason. The merger handles this; a worker never closes an issue to bypass the refusal.
 The gate skips acceptance once that issue is explicitly closed.
 
+To run separate plan tasks of a `partial-slice` issue in parallel, split a task into
+its own issue before assigning it:
+
+```bash
+rota plan split 2325 --task T5
+rota round assign <child-id> --agent dana
+```
+
+The child carries the task instructions and the acceptance criteria named by its
+`Serves:` line, and links back to the parent. The parent records the child under
+`Split tasks` and replaces that task's plan instructions with a delegation notice.
+The child inherits the parent's issue type. Set its size and risk labels explicitly.
+Another slot can keep working on the parent; each issue still has its own claim.
+If that worker has already read the original plan, relay the delegation before
+assigning the child.
+A plain rerun also adopts an open child whose `Split source` matches the parent and
+task, including after a failed plan write. Use `--child <ID>` to select a child
+explicitly when more than one matches. Plan-note locks coordinate checkouts on one machine;
+coordinate splits across machines through the issue thread.
+After the child merges, have an author with write access record a decision comment
+on the parent referencing that merge, then mark the served criterion with
+`rota plan pass <parent> AC-n --decision <parent-decision-comment-id>`; the child's
+proof does not mark the parent automatically.
+
 `rota worker gate <slot> --base <branch>` is the one merge path in a round. It checks the branch is
 fresh, the PR is the worker's, provenance holds and the PR body closes the slot's issue
 (`Closes #N`, unless the issue is labelled `partial-slice`), then builds a scratch

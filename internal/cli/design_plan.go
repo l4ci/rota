@@ -35,6 +35,7 @@ func designPlanCommands() []*Command {
 			{Name: "show", Fence: fenceAllowed, Summary: "print a plan", Verb: noFlags(runPlanShow)},
 			{Name: "put", Fence: fenceAllowed, Summary: "replace a plan's text", Verb: planPut},
 			{Name: "rm", Fence: fenceAllowed, Summary: "delete a plan", Verb: noFlags(runPlanRm)},
+			{Name: "split", Fence: fenceAllowed, Repo: true, Summary: "split a plan task into a child issue", Details: "Usage: rota plan split <key> --task <Tn> [--child <ID>]", Verb: planSplit},
 			{Name: "validate-docs", Fence: fenceAllowed, Summary: "check doc-by-path deliverables", Verb: noFlags(runPlanValidateDocs)},
 			{Name: "rename-check", Fence: fenceAllowed, Summary: "files that mention a name", Verb: noFlags(runPlanRenameCheck)},
 			{Name: "pass", Fence: fenceAllowed, Summary: "mark an acceptance criterion met by a proof row", Verb: planPass},
