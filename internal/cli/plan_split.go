@@ -9,6 +9,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/plan"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/strutil"
@@ -62,7 +63,7 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 			if err != nil {
 				return "", false, err
 			}
-			if parent.Closed || !parent.HasLabel("partial-slice") {
+			if parent.Closed || !parent.HasLabel(labels.PartialSlice) {
 				return "", false, Refused("plan split needs an open parent labelled partial-slice")
 			}
 			if !found {
