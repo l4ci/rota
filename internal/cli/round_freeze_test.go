@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
@@ -9,8 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/backlog/trackertest"
+	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/roundhook"
 	"github.com/l4ci/rota/internal/roundlease"
+	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -186,5 +191,35 @@ func TestRoundFreezeRejectsRepairInjection(t *testing.T) {
 		if string(before) != string(after) {
 			t.Errorf("refused repair changed freeze: %s", after)
 		}
+	}
+}
+
+func TestRoundFreezeKeyRepairAssignment(t *testing.T) {
+	f := newScopeFx(t, "warn", "")
+	fake := &trackertest.Fake{Issues: []tracker.Issue{
+		{Key: "PROJ-123", Title: "Repair the frozen base", State: "open", Labels: []string{"type:task"}, Body: "## Acceptance\n- [ ] Repair the frozen base.\n"},
+		{Key: "PROJ-124", Title: "Unrelated work", State: "open", Labels: []string{"type:task"}, Body: "## Acceptance\n- [ ] Finish unrelated work.\n"},
+	}}
+	f.deps.NewTracker = func(context.Context, string, any) (backlog.Tracker, error) { return fake, nil }
+	p := seedFreeze(t, f.root, "main")
+	code, out, stderr := rotaInWith(t, f.deps, f.root, "--json", "round", "freeze", "--repair-issue", "proj-123")
+	if code != 0 {
+		t.Fatalf("designate key repair: %d %s %s", code, out, stderr)
+	}
+	code, out, stderr = rotaInWith(t, f.deps, f.root, "--json", "round", "freeze")
+	if code != 0 || data(t, out)["freeze"].(map[string]any)["repairIssue"] != "proj-123" {
+		t.Fatalf("read key repair: %d %s %s", code, out, stderr)
+	}
+	code, out, stderr = rotaInWith(t, f.deps, f.root, "--json", "round", "assign", "PROJ-124", "--agent", "dana", "--holder-pid", "4242")
+	if code != 4 || data(t, out)["blockedBy"] != "freeze" {
+		t.Fatalf("unrelated issue must remain frozen: %d %s %s", code, out, stderr)
+	}
+	code, out, stderr = rotaInWith(t, f.deps, f.root, "--json", "round", "assign", "PROJ-123", "--agent", "dana", "--holder-pid", "4242")
+	if code != 0 || data(t, out)["dispatched"] != true || data(t, out)["id"] != "PROJ-123" {
+		t.Fatalf("designated key repair must be assigned: %d %s %s", code, out, stderr)
+	}
+	stored, err := landfreeze.Read(p)
+	if err != nil || stored == nil || !stored.Active || stored.RepairIssue != "proj-123" {
+		t.Fatalf("assignment must keep the active freeze and its repair: %+v %v", stored, err)
 	}
 }

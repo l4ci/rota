@@ -8,13 +8,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/l4ci/rota/internal/itemid"
 	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/itemid"
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
@@ -83,8 +83,6 @@ func Save(path string, r *Record) error {
 	return fsio.WriteJSONAtomic(path, r)
 }
 
-func issueID(s string) string { return strings.TrimPrefix(strings.TrimSpace(s), "#") }
-
 // prID is the PR number of a ref in the one grammar (tracker.PRNumber), as
 // text; "" for anything else.
 func prID(s string) string {
@@ -118,7 +116,7 @@ func (r *Record) frozen() bool { return r != nil && r.Active }
 
 // allows grants an exception only to the explicitly designated repair.
 func (r *Record) allows(issue, pr string) bool {
-	return !r.frozen() || (r.RepairIssue != "" && issueID(issue) == issueID(r.RepairIssue)) || (r.RepairPR != "" && samePR(pr, r.RepairPR))
+	return !r.frozen() || (r.RepairIssue != "" && tracker.NormRef(issue) == tracker.NormRef(r.RepairIssue)) || (r.RepairPR != "" && samePR(pr, r.RepairPR))
 }
 
 // Subject is what a landing or assignment asks to do while a freeze may hold.
@@ -218,12 +216,14 @@ func positiveID(s string) bool {
 	return err == nil && n > 0
 }
 
-// ValidateRepair accepts tracker numbers or file-backend item IDs for issues,
+// ValidateRepair accepts tracker numbers, keys or file-backend item IDs for issues,
 // and positive numbers or URLs for PRs. Issue whitespace is never normalized.
 func ValidateRepair(issue, pr string) error {
 	id := strings.TrimPrefix(issue, "#")
-	if issue != "" && (strutil.HasControl(issue) || (!positiveID(id) && !itemid.ValidID(id, itemid.FileIDDigits))) {
-		return fmt.Errorf("--repair-issue requires a positive issue number or backlog item ID")
+	// ParseKey also accepts signed numbers; keep those on the strict numeric path.
+	key, _ := tracker.ParseKey(issue)
+	if issue != "" && (strutil.HasControl(issue) || id != strings.TrimSpace(id) || (!positiveID(id) && !itemid.ValidID(id, itemid.FileIDDigits) && key.Project() == "")) {
+		return fmt.Errorf("--repair-issue requires a positive issue number, tracker key or backlog item ID")
 	}
 	if pr != "" {
 		if strutil.HasControl(pr) {
