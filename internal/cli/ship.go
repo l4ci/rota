@@ -131,34 +131,25 @@ func (v shipVerdictLookup) BlockAt(branch, head string) error {
 
 // shipPRVerdict is the verdict gate for the head branch of PR pr, with the PR
 // number added to the refusal data.
-func shipPRVerdict(c *Ctx, pr int, branch string) (Result, error) {
+func shipPRVerdict(c *Ctx, pr tracker.PR, head string) (Result, error) {
 	dir, err := gitDir(c)
 	if err != nil {
 		return Result{}, err
 	}
-	root, cfg, err := c.Project()
+	root, _, err := c.Project()
 	if err != nil {
 		return Result{}, err
 	}
 	v := shipVerdict(c, dir, root)
-	// PR merges can run on a clone with no local head branch. Bind recovery and
-	// staleness to the forge head rather than an absent or stale checkout ref.
-	head := ""
-	if issue, e := c.issueBackend(root); e == nil && issue {
-		f, e := c.deps().forge(c.Context(), cfg, "", dir)
-		if e == nil {
-			info, e := f.PRView(c.Context(), pr)
-			if e == nil && info.Head == branch {
-				head = info.HeadSHA
-			}
-		}
-		lookupVerdicts(c, verdictBranch{root: root, dir: dir, repo: v.repo, branch: branch, key: verdict.BranchKey(v.repo, branch), head: head})
-	}
+	branch := pr.Branch
+	// Recovery and staleness use the head MergePRGated pinned for landing,
+	// including on clones without a local head branch.
+	lookupPRVerdicts(c, verdictBranch{root: root, dir: dir, repo: v.repo, branch: branch, key: verdict.BranchKey(v.repo, branch), head: head}, pr)
 	check := v.local()
 	if err := check.BlockAt(branch, head); err != nil {
 		res, e := shipErr(err)
 		if d, ok := res.Data.(*jsonx.Object); ok {
-			d.Set("pr", pr)
+			d.Set("pr", pr.Number)
 		}
 		return res, e
 	}
@@ -503,10 +494,10 @@ func shipPRMerge(fs *flag.FlagSet) RunFunc {
 		}
 		// The verdict check (B3) runs before the merge-approval gate (B1), so
 		// a branch that would be refused never writes an audit line.
-		approve := func(branch string, files func() ([]string, error)) (*exitcode.Refusal, error) {
-			if branch == "" {
+		approve := func(selected tracker.PR, head string, files func() ([]string, error)) (*exitcode.Refusal, error) {
+			if selected.Branch == "" {
 				c.Warn("could not resolve the head branch of PR %d; verdicts not checked", pr)
-			} else if res, err := shipPRVerdict(c, pr, branch); err != nil {
+			} else if res, err := shipPRVerdict(c, selected, head); err != nil {
 				return refusalOf(res, err)
 			}
 			req.Thread = func() (landing.ApprovalThread, error) {

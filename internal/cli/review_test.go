@@ -340,8 +340,17 @@ func (f *a8Forge) ClosedNumbers(body string) []int {
 	return tracker.GitHubClosedNumbers(body)
 }
 
-func (f *a8Forge) PRView(context.Context, int) (tracker.PRInfo, error) {
-	return tracker.PRInfo{HeadSHA: "feedface00000000000000000000000000000001"}, nil
+func (f *a8Forge) PRView(_ context.Context, number int) (tracker.PRInfo, error) {
+	for _, pr := range f.prs {
+		if pr.Number == number {
+			head := pr.HeadSHA
+			if head == "" {
+				head = "feedface00000000000000000000000000000001"
+			}
+			return tracker.PRInfo{Head: pr.Branch, HeadSHA: head}, nil
+		}
+	}
+	return tracker.PRInfo{}, nil
 }
 
 func (f *a8Forge) PRMerge(_ context.Context, pr int, _ tracker.MergeOpts) (string, error) {

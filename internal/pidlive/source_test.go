@@ -1,6 +1,7 @@
 package pidlive
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -52,6 +54,56 @@ func TestTreeListsDescendantsBreadthFirst(t *testing.T) {
 	}}
 	if got := Tree(src, 10); !reflect.DeepEqual(got, []int{10, 11, 12, 13}) {
 		t.Errorf("Tree = %v", got)
+	}
+}
+
+func TestTreeDistinguishesUnreadableTable(t *testing.T) {
+	if got := Tree(fixed("", false), 7); got != nil {
+		t.Fatalf("unreadable table must report unknown descendants, got %v", got)
+	}
+	if got := Tree(fakeTable{}, 7); !reflect.DeepEqual(got, []int{7}) {
+		t.Fatalf("readable table without descendants = %v, want [7]", got)
+	}
+}
+
+func TestKillTreeUnreadableTableStillKillsGroup(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "sleep 30 & echo $!; wait")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-exited
+	})
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil || child <= 0 {
+		t.Fatalf("child pid %q: %v", line, err)
+	}
+	if err := KillTree(fixed("", false), cmd.Process.Pid); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("group leader survived KillTree with an unreadable table")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for Alive(child) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if Alive(child) {
+		t.Fatal("child in the process group survived KillTree with an unreadable table")
 	}
 }
 
@@ -163,7 +215,7 @@ func TestRealParentsParsesPSTable(t *testing.T) {
 	if !ok || !reflect.DeepEqual(got, map[int]int{1: 0, 10: 1, 11: 10}) {
 		t.Errorf("Parents = %v %v", got, ok)
 	}
-	if got := Tree(Real{Proc: noProc(t), PS: func(...string) (string, error) { return "", errors.New("no ps") }}, 7); !reflect.DeepEqual(got, []int{7}) {
+	if got := Tree(Real{Proc: noProc(t), PS: func(...string) (string, error) { return "", errors.New("no ps") }}, 7); got != nil {
 		t.Errorf("Tree on unreadable table = %v", got)
 	}
 }

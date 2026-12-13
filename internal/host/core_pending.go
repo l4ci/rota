@@ -99,7 +99,10 @@ func (h *coreHost) resolvePending(ctx context.Context, s string) (string, error)
 		if t.State != "live" || t.PID <= 0 || t.Address == "" || strings.Contains(t.Address, "/") || t.Created == 0 {
 			return fmt.Errorf("Core pending cleanup lacks a live local program identity; evidence retained")
 		}
-		pids := h.d.Tree(t.PID)
+		pids, err := h.d.processTree(t.PID)
+		if err != nil {
+			return fmt.Errorf("Core pending cleanup lacks process-tree evidence: %w", err)
+		}
 		rootFound := false
 		for _, pid := range pids {
 			if pid == t.PID {

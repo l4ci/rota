@@ -1,0 +1,155 @@
+package cli
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/l4ci/rota/internal/tracker"
+	"github.com/l4ci/rota/internal/verdict"
+)
+
+// A branch can have two open PRs (for example, against different bases). The
+// report on the other PR must not clear the selected PR's blocking review.
+func TestShipPRMergeUsesSelectedPRReport(t *testing.T) {
+	backend := a8Fixture()
+	backend.prs[0].SameRepository = true
+	other := backend.prs[0]
+	other.Number, other.Base = 20, "release"
+	backend.prs = append([]tracker.PR{other}, backend.prs...)
+	root, deps := a8Project(t, backend)
+	head := "feedface00000000000000000000000000000001"
+	fail := verdict.RenderReport(verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Fail, Sha: head, Summary: "selected PR failed"}, nil)
+	pass := verdict.RenderReport(verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Pass, Sha: head}, nil)
+	var reportPRs []int
+	branchLookups := 0
+	fake := &forge{answer: func(_ string, args []string) (string, string, int) {
+		call := strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(call, "pr list "):
+			branchLookups++
+			return `[{"number":20,"headRefName":"feat/ten","isCrossRepository":false},{"number":10,"headRefName":"feat/ten","isCrossRepository":false}]`, "", 0
+		case strings.HasPrefix(call, "pr view 10 "):
+			return `{"headRefName":"feat/ten","headRefOid":"` + head + `","state":"OPEN"}`, "", 0
+		case strings.Contains(call, "issues/10/comments"):
+			reportPRs = append(reportPRs, 10)
+			raw, _ := json.Marshal([]any{map[string]any{"id": 1, "body": fail, "user": map[string]string{"login": "reviewer"}}})
+			return string(raw), "", 0
+		case strings.Contains(call, "issues/20/comments"):
+			reportPRs = append(reportPRs, 20)
+			raw, _ := json.Marshal([]any{map[string]any{"id": 1, "body": pass, "user": map[string]string{"login": "reviewer"}}})
+			return string(raw), "", 0
+		case strings.HasPrefix(call, "api user"):
+			return `{"login":"reviewer"}`, "", 0
+		}
+		return "[]", "", 0
+	}}
+	deps.TrackerOptions = useForge(t, fake).TrackerOptions
+	out := trRunWith(t, deps, root, "", "ship", "pr-merge", "10", "--json")
+	d := data(t, out.stdout)
+	t.Logf("two open PRs: report PRs=%v; branch lookups=%d", reportPRs, branchLookups)
+	if out.code != 4 || d["blockedBy"] != "verdict" || d["pr"] != float64(10) || len(backend.merged) != 0 {
+		t.Fatalf("selected PR's FAIL must block: %+v data=%v report PRs=%v", out, d, reportPRs)
+	}
+	if branchLookups != 0 || len(reportPRs) != 1 || reportPRs[0] != 10 {
+		t.Fatalf("approval must recover only selected PR without branch lookup: PRs=%v lookups=%d", reportPRs, branchLookups)
+	}
+}
+
+// The first tracker read pins the old head. A later forge read would see the
+// pushed head's PASS; approval must still reject the pinned head's FAIL.
+func TestShipPRMergeKeepsPinnedVerdictHead(t *testing.T) {
+	backend := a8Fixture()
+	backend.prs[0].SameRepository = true
+	root, deps := a8Project(t, backend)
+	write(t, filepath.Join(root, ".rota", "config.json"), `{"forge":{"provider":"github"},"issues":{"source":"github"},"ship":{"mergeApproval":"all"}}`)
+	pinned := "feedface00000000000000000000000000000001"
+	moved := "abcdef1234567000000000000000000000000000"
+	fail := verdict.RenderReport(verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Fail, Sha: pinned, Summary: "pinned head failed"}, nil)
+	pass := verdict.RenderReport(verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Pass, Sha: moved}, nil)
+	headReads := 0
+	fake := &forge{answer: func(_ string, args []string) (string, string, int) {
+		call := strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(call, "pr list "):
+			return `[{"number":10,"headRefName":"feat/ten","isCrossRepository":false}]`, "", 0
+		case strings.HasPrefix(call, "pr view 10 "):
+			headReads++
+			return `{"headRefName":"feat/ten","headRefOid":"` + moved + `","state":"OPEN"}`, "", 0
+		case strings.Contains(call, "issues/10/comments"):
+			raw, _ := json.Marshal([]any{
+				map[string]any{"id": 1, "body": fail, "user": map[string]string{"login": "reviewer"}},
+				map[string]any{"id": 2, "body": pass, "user": map[string]string{"login": "reviewer"}},
+			})
+			return string(raw), "", 0
+		case strings.HasPrefix(call, "api user"):
+			return `{"login":"reviewer"}`, "", 0
+		}
+		return "[]", "", 0
+	}}
+	deps.TrackerOptions = useForge(t, fake).TrackerOptions
+	out := trRunWith(t, deps, root, "", "ship", "pr-merge", "10", "--confirm", "--confirm-note", "approved", "--json")
+	d := data(t, out.stdout)
+	t.Logf("head reads after pin=%d; merge calls=%d; approval audit rows=%d", headReads, len(backend.merged), len(gateAudit(t, root)))
+	if out.code != 4 || d["blockedBy"] != "verdict" || d["sha"] != pinned || d["stale"] != false || len(backend.merged) != 0 || len(gateAudit(t, root)) != 0 {
+		t.Fatalf("new head's PASS must not bypass pinned FAIL or write approval: %+v data=%v", out, d)
+	}
+	if headReads != 0 {
+		t.Fatalf("verdict check re-read the head instead of using the pin: %d reads", headReads)
+	}
+}
+
+func TestShipPRMergeForkDoesNotRecoverReports(t *testing.T) {
+	backend := a8Fixture()
+	// False covers both a confirmed fork and missing ownership metadata.
+	backend.prs[0].SameRepository = false
+	root, deps := a8Project(t, backend)
+	fake := &forge{answer: func(_ string, args []string) (string, string, int) {
+		t.Errorf("fork merge tried recovering reports: %v", args)
+		return "[]", "", 0
+	}}
+	deps.TrackerOptions = useForge(t, fake).TrackerOptions
+	code, _, msg := a8RunWith(t, deps, root, "ship", "pr-merge", "10", "--items", "F1")
+	if code != 0 || len(backend.merged) != 1 {
+		t.Fatalf("fork with explicit items: exit %d: %s; merged=%v", code, msg, backend.merged)
+	}
+}
+
+func TestShipPRMergeRecoversUmbrellaPRVerdict(t *testing.T) {
+	root := newRepo(t, t.TempDir(), "umbrella", "main")
+	write(t, filepath.Join(root, ".rota", "config.json"), `{"forge":{"provider":"github"},"issues":{"source":"github","homeRepo":"web"}}`)
+	write(t, filepath.Join(root, ".rota", "repos.json"), `{"repos":[{"name":"web","path":"web"}]}`)
+	web := newRepo(t, root, "web", "main")
+	backend := a8Fixture()
+	backend.prs[0].SameRepository = true
+	deps := withTracker(t, backend)
+	head := "feedface00000000000000000000000000000001"
+	report := verdict.RenderReport(verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Fail, Sha: head}, nil)
+	fake := &forge{answer: func(_ string, args []string) (string, string, int) {
+		call := strings.Join(args, " ")
+		switch {
+		case strings.Contains(call, "issues/10/comments"):
+			raw, _ := json.Marshal([]any{map[string]any{"id": 1, "body": report, "user": map[string]string{"login": "reviewer"}}})
+			return string(raw), "", 0
+		case strings.HasPrefix(call, "api user"):
+			return `{"login":"reviewer"}`, "", 0
+		}
+		t.Errorf("unexpected recovery read: %s", call)
+		return "[]", "", 0
+	}}
+	deps.TrackerOptions = useForge(t, fake).TrackerOptions
+	code, d, msg := a8RunWith(t, deps, root, "ship", "pr-merge", "10", "--repo", "web", "--items", "web:1")
+	if code != 4 || d["blockedBy"] != "verdict" || len(backend.merged) != 0 {
+		t.Fatalf("umbrella selected PR FAIL: exit %d data=%v %s", code, d, msg)
+	}
+	for _, dir := range fake.dirs {
+		if dir != web {
+			t.Errorf("recovery read %q, want sub-repository %q", dir, web)
+		}
+	}
+	store := verdict.Load(root)
+	if len(store.Branches["web:feat/ten"]) != 1 || len(store.Branches["feat/ten"]) != 0 {
+		t.Fatalf("recovered into wrong repository key: %+v", store.Branches)
+	}
+}

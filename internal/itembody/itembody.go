@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/bulletfmt"
-	"github.com/l4ci/rota/internal/section"
+	"github.com/l4ci/rota/internal/mdfence"
 )
 
 var (
@@ -74,7 +74,7 @@ type bodyView struct {
 }
 
 func viewBody(text string) bodyView {
-	return bodyView{text: text, fenced: section.FencedLineStarts(text)}
+	return bodyView{text: text, fenced: mdfence.LineStarts(text)}
 }
 
 func (v bodyView) heading(head *regexp.Regexp, from int) []int {

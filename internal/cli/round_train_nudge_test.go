@@ -634,3 +634,28 @@ func TestWatchReportsARepeatedTrainNudgeOnce(t *testing.T) {
 		t.Error("a gate state change must change the signature")
 	}
 }
+
+// A policy, fill or store that fails to read holds the PR and reports the
+// error, instead of falling back to a default that could let it merge (#5444).
+func TestWaitingPRsWithStateHoldsOnFailedRead(t *testing.T) {
+	for name, cfg := range map[string]string{
+		"policy": `{"ship":{"review":"bogus"}}`,
+		"fill":   `{"round":{"trainMax":"many"}}`,
+		"store":  `{"round":{"support":"nowhere"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := nudgeProject(t, []string{"a/1-x"}, []string{"a/1-x"})
+			os.WriteFile(filepath.Join(dir, ".rota", "config.json"), []byte(cfg), 0o644)
+			addRegistryRows(t, dir, map[string][]map[string]any{
+				"slots": {{"name": "a", "state": "done", "branch": "a/1-x", "pr": "#11"}},
+			})
+			got, err := waitingPRsWithState(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir, roundtick.State{})
+			if err == nil {
+				t.Fatalf("no error reported for a failed %s read", name)
+			}
+			if len(got) != 1 || got[0].Reviewed {
+				t.Errorf("waiting = %+v, want the PR listed and held", got)
+			}
+		})
+	}
+}

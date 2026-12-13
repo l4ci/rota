@@ -1,10 +1,13 @@
 package roundtick
 
 import (
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/verdict"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 func TestReadinessOf(t *testing.T) {
@@ -68,5 +71,47 @@ func TestReadinessStaleCrossFail(t *testing.T) {
 		if got := ReadinessOf(in).Ready; got != none {
 			t.Errorf("review:none %v: ready = %v, want %v", none, got, none)
 		}
+	}
+}
+
+type fakeBounces struct {
+	head     string
+	countErr error
+}
+
+func (f fakeBounces) Count(string) (int, string, error) { return 0, f.head, f.countErr }
+func (fakeBounces) Record(*landing.RoundMemo, string, string, string, int) (worker.BounceRecord, error) {
+	return worker.BounceRecord{}, nil
+}
+func (fakeBounces) Clear(string) error { return nil }
+
+// A failed policy, fill, store or bounce-count read holds the PR and reports
+// the error, since the zero fallback could otherwise let a PR merge that the
+// real value would have held (#5444).
+func TestReadinessReadsHoldOnFailedRead(t *testing.T) {
+	const head = "bbbbbbb1234"
+	at := time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)
+	pr := ReadinessPR{Head: head, PR: "#7", Target: "w1", Issue: "7",
+		Records: []verdict.Record{{Kind: verdict.ReviewSpec, Verdict: verdict.Pass, Sha: head, RecordedAt: at.Format(time.RFC3339)}}}
+	boom := errors.New("boom")
+	ok := ReadinessReads{Store: fakeBounces{}}
+	if got, err := ok.Of(pr); err != nil || !got.Ready {
+		t.Fatalf("clean reads: got %+v, %v; want ready", got, err)
+	}
+	for name, reads := range map[string]ReadinessReads{
+		"policy": {Store: fakeBounces{}, PolicyErr: boom},
+		"fill":   {Store: fakeBounces{}, FillErr: boom},
+		"store":  {StoreErr: boom},
+		"count":  {Store: fakeBounces{countErr: boom}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := reads.Of(pr)
+			if got.Ready {
+				t.Errorf("PR ready despite a failed %s read", name)
+			}
+			if !errors.Is(err, boom) {
+				t.Errorf("err = %v, want it to wrap the read error", err)
+			}
+		})
 	}
 }

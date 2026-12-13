@@ -20,11 +20,7 @@ func lookupVerdicts(c *Ctx, t verdictBranch) []verdict.Record {
 		err = e
 		if err == nil {
 			if pr, found := tracker.BranchPR(prs, t.branch); found {
-				if source, ok := f.(verdict.ReportSource); ok {
-					err = verdict.RecoverPR(c.Context(), t.root, t.key, t.head, pr.Number, source)
-				} else {
-					err = fmt.Errorf("%s cannot resolve the authenticated report author", f.Provider())
-				}
+				err = recoverPRVerdicts(c, t, f, pr.Number)
 			}
 		}
 	}
@@ -32,4 +28,26 @@ func lookupVerdicts(c *Ctx, t verdictBranch) []verdict.Record {
 		c.Warn("could not recover PR verdicts for %s: %v", t.branch, err)
 	}
 	return verdict.ForHead(verdict.Load(t.root).Branches[t.key], t.head)
+}
+
+// lookupPRVerdicts recovers from the already selected PR, retaining the
+// same-repository restriction without resolving a branch to another PR.
+func lookupPRVerdicts(c *Ctx, t verdictBranch, pr tracker.PR) {
+	if !pr.SameRepository {
+		return
+	}
+	f, err := c.deps().forge(c.Context(), c.projectConfig(t.root), "", t.dir)
+	if err == nil {
+		err = recoverPRVerdicts(c, t, f, pr.Number)
+	}
+	if err != nil {
+		c.Warn("could not recover PR verdicts for %s: %v", t.branch, err)
+	}
+}
+
+func recoverPRVerdicts(c *Ctx, t verdictBranch, f tracker.Forge, pr int) error {
+	if source, ok := f.(verdict.ReportSource); ok {
+		return verdict.RecoverPR(c.Context(), t.root, t.key, t.head, pr, source)
+	}
+	return fmt.Errorf("%s cannot resolve the authenticated report author", f.Provider())
 }

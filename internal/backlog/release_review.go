@@ -27,12 +27,12 @@ type PRTracker interface {
 }
 
 // MergeApprover is the gate MergePRGated runs once the PR and its items
-// resolve, before the proof check: branch is the PR's head branch ("" when
-// the forge reported none), for the verdict check (B3), and files lists the
+// resolve, before the proof check: pr is the selected open PR and head is its
+// pinned commit for the verdict check (B3), and files lists the
 // PR's changed paths on demand, for merge approval (B1). A non-nil error stops
 // the merge with nothing changed; a refusal does the same and comes back in
 // MergeResult.Refusal.
-type MergeApprover func(branch string, files func() ([]string, error)) (*exitcode.Refusal, error)
+type MergeApprover func(pr tracker.PR, head string, files func() ([]string, error)) (*exitcode.Refusal, error)
 
 // Lander puts PR pr on the base branch pinned to head, the commit the gates
 // judged, and returns the merge commit sha. The landing adapter lives outside
@@ -184,7 +184,7 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 		return MergeResult{}, err
 	}
 	if approve != nil {
-		ref, err := approve(found.Branch, func() ([]string, error) { return pt.PRFiles(b.ctx(), pr) })
+		ref, err := approve(*found, info.HeadSHA, func() ([]string, error) { return pt.PRFiles(b.ctx(), pr) })
 		if ref != nil {
 			return MergeResult{Refusal: ref}, nil
 		}

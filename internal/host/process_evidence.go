@@ -64,17 +64,21 @@ func (ev processEvidence) retain(d Deps, observed []int) processEvidence {
 // refresh discovers children of retained processes only with a readable,
 // matching incarnation. Unknown identity can block cleanup but cannot grant
 // ownership of a current stranger's descendants or acquire its start time.
-func (ev processEvidence) refresh(d Deps) processEvidence {
+func (ev processEvidence) refresh(d Deps) (processEvidence, error) {
 	var observed []int
 	for _, p := range ev {
 		if p.Start == 0 || !d.Alive(p.PID) {
 			continue
 		}
 		if cur, ok := d.Start(p.PID); ok && cur == p.Start {
-			observed = append(observed, d.Tree(p.PID)...)
+			tree, err := d.processTree(p.PID)
+			if err != nil {
+				return nil, err
+			}
+			observed = append(observed, tree...)
 		}
 	}
-	return ev.retain(d, observed)
+	return ev.retain(d, observed), nil
 }
 
 // unknownProcesses preserves legacy Orca's conservative blocker semantics,

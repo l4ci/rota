@@ -179,6 +179,11 @@ func (e Env) Park(ctx context.Context, root, name, verb string) (Parked, error) 
 	}
 	p.Head = headOf(branch)
 	if cur == branch {
+		// The push above ran over the network. A caller that took the worktree
+		// meanwhile owns it: switching now would park its work (#5447).
+		if now, _, code := e.gitOut(ctx, wt, "symbolic-ref", "--short", "-q", "HEAD"); code != 0 || now != branch {
+			return p, unavailable("slot %s worktree moved off %s while it was parked: left as found", name, branch)
+		}
 		if _, errOut, code := e.gitOut(ctx, wt, "switch", "-q", "-C", parkBr, base); code != 0 {
 			return p, unavailable("could not switch %s to %s at %s: %s", name, parkBr, base, errOut)
 		}

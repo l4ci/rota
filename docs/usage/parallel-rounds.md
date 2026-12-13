@@ -1340,8 +1340,10 @@ Headings inside backtick or tilde code fences are literal examples: they do not 
 sections, satisfy template headings, or direct section updates. Within an actual `## Try it`
 section, fenced commands and `expect:` lines are examples too and do not run. The parser keeps
 the original issue line numbers for actual steps. Longer fences need a closing fence of at least
-the same length and marker; an unclosed fence makes the remaining lines literal. Section reads
-still return the raw contents, including fenced examples.
+the same length and marker; an unclosed fence makes the remaining lines literal. A backtick
+fence's info string cannot contain a backtick; such a line leaves the following headings and
+criteria visible. Tilde fences allow backticks in their info strings. Section reads still return
+the raw contents, including fenced examples.
 
 A branch that is only behind the base is merged as is when the merge is clean, even when both sides
 changed a file: the `STALE-MERGE` note names the shared files (`round.sharedPaths` aside) and the gate

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/mdfence"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/rotatree"
 )
@@ -28,7 +29,7 @@ import (
 // may therefore begin with "\n" or not, exactly as in Python.
 func Find(content, name string) (start, end int, ok bool) {
 	head := "## " + name
-	fenced := FencedLineStarts(content)
+	fenced := mdfence.LineStarts(content)
 	for p := 0; p <= len(content); p++ {
 		if p > 0 && content[p-1] != '\n' {
 			continue
@@ -52,44 +53,6 @@ func Find(content, name string) (start, end int, ok bool) {
 		}
 	}
 	return 0, 0, false
-}
-
-// FencedLineStarts is the set of line-start offsets inside a fenced code block,
-// fence lines included. A fence opens with 0-3 spaces then three or more
-// backticks or tildes, and closes with the same character, at least as many,
-// and nothing else on the line. A heading inside a fence is example text.
-func FencedLineStarts(content string) map[int]bool {
-	out := map[int]bool{}
-	var fence byte
-	width := 0
-	for pos := 0; pos < len(content); {
-		end, next := len(content), len(content)
-		if eol := strings.IndexByte(content[pos:], '\n'); eol >= 0 {
-			end = pos + eol
-			next = end + 1
-		}
-		line := strings.TrimRight(content[pos:end], "\r")
-		t := strings.TrimLeft(line, " ")
-		inFence := fence != 0
-		if len(line)-len(t) <= 3 && len(t) >= 3 && (t[0] == '`' || t[0] == '~') {
-			n := 0
-			for n < len(t) && t[n] == t[0] {
-				n++
-			}
-			if n >= 3 {
-				if fence == 0 {
-					fence, width, inFence = t[0], n, true
-				} else if t[0] == fence && n >= width && strings.TrimSpace(t[n:]) == "" {
-					fence, width = 0, 0
-				}
-			}
-		}
-		if inFence {
-			out[pos] = true
-		}
-		pos = next
-	}
-	return out
 }
 
 // nextHeading is the offset of the first "## " that starts a line at or after
@@ -157,7 +120,7 @@ type topicHead struct{ line, start, end int }
 // a heading is a line that starts with "## " and has at least one more
 // character. lines is the line count of content split on "\n".
 func topicHeads(content string) (heads []topicHead, lines int) {
-	fenced := FencedLineStarts(content)
+	fenced := mdfence.LineStarts(content)
 	for pos := 0; pos <= len(content); lines++ {
 		lineEnd, next := len(content), len(content)+1
 		if eol := strings.IndexByte(content[pos:], '\n'); eol >= 0 {

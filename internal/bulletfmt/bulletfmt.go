@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/l4ci/rota/internal/mdfence"
 	"github.com/l4ci/rota/internal/stamp"
 )
 
@@ -212,9 +213,9 @@ func continues(line string) bool {
 // indented continuations and any fenced block opened by a continuation.
 func End(lines []string, i int) int {
 	end := i + 1
-	var fence CodeFence
+	var fence mdfence.Scanner
 	for end < len(lines) {
-		if fence.char == 0 && !continues(lines[end]) {
+		if !fence.Inside() && !continues(lines[end]) {
 			break
 		}
 		fence.Literal(strings.TrimLeft(lines[end], " \t"))
@@ -237,7 +238,7 @@ type Span struct {
 // starts and ends. Lines inside backtick or tilde fences are literal text.
 func Spans(lines []string) []Span {
 	var out []Span
-	var fence CodeFence
+	var fence mdfence.Scanner
 	for i := 0; i < len(lines); {
 		if fence.Literal(lines[i]) || !strings.HasPrefix(lines[i], "- ") {
 			i++
@@ -249,43 +250,6 @@ func Spans(lines []string) []Span {
 		i = end
 	}
 	return out
-}
-
-// CodeFence tracks Markdown fences, including longer closing fences. The zero
-// value is outside a fence. A close must use the opening character, at least
-// its width, and no trailing text.
-type CodeFence struct {
-	char  byte
-	width int
-}
-
-// Literal advances the fence state and reports whether line is literal text,
-// including opening and closing fence lines. Callers handling indented bullet
-// continuations can remove their container indentation before calling.
-func (f *CodeFence) Literal(line string) bool {
-	inside := f.char != 0
-	t := strings.TrimLeft(line, " ")
-	if len(line)-len(t) > 3 || len(t) < 3 || (t[0] != '`' && t[0] != '~') {
-		return inside
-	}
-	n := 0
-	for n < len(t) && t[n] == t[0] {
-		n++
-	}
-	if n < 3 {
-		return inside
-	}
-	if !inside {
-		if t[0] == '`' && strings.Contains(t[n:], "`") {
-			return false
-		}
-		f.char, f.width = t[0], n
-		return true
-	}
-	if t[0] == f.char && n >= f.width && strings.TrimSpace(t[n:]) == "" {
-		f.char, f.width = 0, 0
-	}
-	return true
 }
 
 // EndOffset is End in byte offsets: the offset just past the bullet starting at

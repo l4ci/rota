@@ -367,7 +367,11 @@ func (t *tmux) Kill(ctx context.Context, slot, handle string) error {
 	}
 	pid, before := probe()
 	if pid != 0 {
-		pids = t.d.Tree(pid)
+		var err error
+		pids, err = t.d.processTree(pid)
+		if err != nil {
+			return fmt.Errorf("slot '%s' previous session could not be verified (window %s): %w; not spawning a second one", slot, handle, err)
+		}
 	}
 	out, err := runKill(killSteps{
 		deps: &t.d, procs: observeProcesses(t.d, pids), unverifiedBefore: before == presentUnknown,

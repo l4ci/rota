@@ -40,7 +40,11 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 	observed := append([]int(nil), pids...)
 	for _, pid := range pids {
 		if pid > 0 {
-			observed = append(observed, h.d.Tree(pid)...)
+			tree, err := h.d.processTree(pid)
+			if err != nil {
+				return fmt.Errorf("slot '%s' previous session could not be verified (tab %s): %w; not spawning a second one", slot, handle, err)
+			}
+			observed = append(observed, tree...)
 		}
 	}
 	kind, target := "tab", handle
