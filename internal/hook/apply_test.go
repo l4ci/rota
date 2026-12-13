@@ -1,15 +1,19 @@
 package hook
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/l4ci/rota/internal/keepstate"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/keepstate"
 )
 
 func guardState(pct float64, updated string) State {
@@ -59,26 +63,96 @@ func applyGuardPrompt(t *testing.T, st State, set Settings, now time.Time) Sessi
 	return applyRule(t, GuardPrompt, StopIn{}, st, set, keepstate.Handoff{}, now)
 }
 
-func TestApplySessionPromptPersistsCrossing(t *testing.T) {
-	cd := t.TempDir()
-	path, err := StatePath(cd, "session")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := UpdateState(path, func(State, bool) State {
-		return State{SessionID: "session", UpdatedAt: t0.Format(time.RFC3339), ContextPct: pf(75)}
-	}); err != nil {
-		t.Fatal(err)
-	}
-	in := SessionIn{Action: GuardPrompt, CommonDir: cd, SessionID: "session", HandoffPath: filepath.Join(cd, "handoff.md"),
-		Settings: Settings{Threshold: 75, StateMaxAge: 120}, Now: func() time.Time { return t0 }}
-	d, ok := ApplySession(in)
-	if !ok || !strings.Contains(d.Line, "/rota-pause") {
-		t.Fatalf("first warning: %+v, ok=%v", d, ok)
-	}
-	again, ok := ApplySession(in)
-	if !ok || again.Line != "" {
-		t.Fatalf("warning repeated after persisted crossing: %+v, ok=%v", again, ok)
+// Two calls load the same snapshot before either proceeds to its decision.
+// Real session files exercise the transaction rather than a counter merger.
+func TestApplySessionConcurrentDecisions(t *testing.T) {
+	for _, action := range []Action{GuardPrompt, GuardStop, StopHandoff} {
+		t.Run(fmt.Sprint(action), func(t *testing.T) {
+			cd := t.TempDir()
+			path, _ := StatePath(cd, "session")
+			initial := guardState(95, t0.Format(time.RFC3339))
+			initial.OrchestratorUsageHandoff = HandoffState{HandoffBlocks: 7}
+			initial.UsageHandoff = &keepstate.UsageHandoff{Window: WindowFiveHour, UsedPct: 99}
+			if action != GuardStop {
+				initial.GuardHandoff = HandoffState{HandoffBlocks: 8}
+			}
+			if action != StopHandoff {
+				initial.OrchestratorHandoff = HandoffState{HandoffBlocks: 9}
+			}
+			if err := UpdateState(path, func(State, bool) State { return initial }); err != nil {
+				t.Fatal(err)
+			}
+			var ready sync.WaitGroup
+			ready.Add(2)
+			release := make(chan struct{})
+			type result struct {
+				d  SessionDecision
+				ok bool
+			}
+			results := make(chan result, 2)
+			in := SessionIn{Action: action, CommonDir: cd, SessionID: "session", HandoffPath: filepath.Join(cd, "handoff.md"),
+				Settings: Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxBlks: 2}, Now: func() time.Time {
+					ready.Done()
+					<-release
+					return t0
+				}}
+			for range 2 {
+				go func() { d, ok := ApplySession(in); results <- result{d, ok} }()
+			}
+			ready.Wait()
+			close(release)
+			warnings, blocks := 0, 0
+			for range 2 {
+				r := <-results
+				if !r.ok {
+					t.Fatal("readable session did not reach a decision")
+				}
+				if r.d.Line != "" {
+					warnings++
+				}
+				if r.d.Block {
+					blocks++
+				}
+			}
+			in.Now = func() time.Time { return t0 }
+			stored, found, err := ReadState(path)
+			if !found || err != nil {
+				t.Fatalf("stored found=%v err=%v", found, err)
+			}
+			next, ok := ApplySession(in)
+			if !ok {
+				t.Fatal("next invocation did not reach a decision")
+			}
+			t.Logf("warnings=%d blocks=%d nextBlock=%v guardBlocks=%d orchestratorBlocks=%d", warnings, blocks, next.Block, stored.GuardHandoff.HandoffBlocks, stored.OrchestratorHandoff.HandoffBlocks)
+			if action == GuardPrompt {
+				if warnings != 1 || !stored.GuardWarned || next.Line != "" {
+					t.Errorf("warnings=%d, stored warned=%v, next line=%q; want one persisted warning", warnings, stored.GuardWarned, next.Line)
+				}
+			} else {
+				budget := stored.GuardHandoff
+				if action == StopHandoff {
+					budget = stored.OrchestratorHandoff
+				}
+				if blocks != 2 || budget.HandoffBlocks != 2 || next.Block {
+					t.Errorf("blocks=%d, stored budget=%+v, next block=%v; want two blocks and cap release", blocks, budget, next.Block)
+				}
+				capped, found, err := ReadState(path)
+				budget = capped.GuardHandoff
+				if action == StopHandoff {
+					budget = capped.OrchestratorHandoff
+				}
+				if !found || err != nil || budget.HandoffBlocks != 2 || !budget.HandoffFailed {
+					t.Errorf("cap release not persisted: %+v found=%v err=%v", budget, found, err)
+				}
+			}
+			if (action != GuardStop && stored.GuardHandoff != initial.GuardHandoff) ||
+				(action != StopHandoff && stored.OrchestratorHandoff != initial.OrchestratorHandoff) ||
+				stored.OrchestratorUsageHandoff != initial.OrchestratorUsageHandoff ||
+				(action != GuardPrompt && stored.GuardWarned) ||
+				(action != StopHandoff && !reflect.DeepEqual(stored.UsageHandoff, initial.UsageHandoff)) {
+				t.Errorf("independent rule fields changed: %+v", stored)
+			}
+		})
 	}
 }
 
@@ -116,6 +190,101 @@ func TestApplySessionUnavailable(t *testing.T) {
 	}
 }
 
+func TestApplySessionPersistenceFailures(t *testing.T) {
+	for _, action := range []Action{StopHandoff, GuardStop, GuardPrompt} {
+		for _, failure := range []string{"lock", "write"} {
+			t.Run(fmt.Sprintf("%d/%s", action, failure), func(t *testing.T) {
+				if failure == "write" && os.Geteuid() == 0 {
+					t.Skip("root bypasses directory write permissions")
+				}
+				cd := t.TempDir()
+				path, _ := StatePath(cd, "session")
+				initial := guardState(95, t0.Format(time.RFC3339))
+				if err := UpdateState(path, func(State, bool) State { return initial }); err != nil {
+					t.Fatal(err)
+				}
+				before, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if failure == "lock" {
+					if err := os.Remove(fsio.LockPath(path)); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Mkdir(fsio.LockPath(path), 0700); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if err := os.Chmod(filepath.Dir(path), 0500); err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() {
+						if err := os.Chmod(filepath.Dir(path), 0700); err != nil {
+							t.Error(err)
+						}
+					})
+				}
+				d, ok := ApplySession(SessionIn{Action: action, CommonDir: cd, SessionID: "session", HandoffPath: filepath.Join(cd, "h.md"),
+					Settings: Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxBlks: 2}, Now: func() time.Time { return t0 }})
+				if !ok || !d.Persist || (action == GuardPrompt && d.Line == "") || (action != GuardPrompt && !d.Block) {
+					t.Fatalf("persistence failure suppressed decision: %+v, ok=%v", d, ok)
+				}
+				after, err := os.ReadFile(path)
+				if err != nil || !bytes.Equal(after, before) {
+					t.Fatalf("failed persistence changed state: %s, err=%v", after, err)
+				}
+			})
+		}
+	}
+}
+
+func TestApplySessionRechecksState(t *testing.T) {
+	for _, action := range []Action{StopHandoff, GuardStop, GuardPrompt} {
+		for _, change := range []string{"low", "missing", "malformed"} {
+			t.Run(fmt.Sprintf("%d/%s", action, change), func(t *testing.T) {
+				cd := t.TempDir()
+				path, _ := StatePath(cd, "session")
+				if err := UpdateState(path, func(State, bool) State { return guardState(95, t0.Format(time.RFC3339)) }); err != nil {
+					t.Fatal(err)
+				}
+				in := SessionIn{Action: action, CommonDir: cd, SessionID: "session", HandoffPath: filepath.Join(cd, "h.md"),
+					Settings: Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxBlks: 2}, Now: func() time.Time {
+						var err error
+						switch change {
+						case "low":
+							err = UpdateState(path, func(st State, _ bool) State { st.ContextPct = pf(20); return st })
+						case "missing":
+							err = os.Remove(path)
+						case "malformed":
+							err = os.WriteFile(path, []byte("{"), 0600)
+						}
+						if err != nil {
+							t.Fatal(err)
+						}
+						if change != "missing" {
+							if err := os.Chtimes(path, t0, t0); err != nil {
+								t.Fatal(err)
+							}
+						}
+						return t0
+					}}
+				d, ok := ApplySession(in)
+				if d.Block || d.Line != "" || d.Persist || ok != (change == "low") {
+					t.Fatalf("obsolete snapshot acted on: %+v ok=%v", d, ok)
+				}
+				fi, err := os.Stat(path)
+				if change == "missing" {
+					if !os.IsNotExist(err) {
+						t.Fatalf("missing state recreated: %v", err)
+					}
+				} else if err != nil || !fi.ModTime().Equal(t0) {
+					t.Fatalf("silent decision rewrote state: %v err=%v", fi, err)
+				}
+			})
+		}
+	}
+}
+
 func TestApplySessionKeepsConcurrentRefresh(t *testing.T) {
 	for _, action := range []Action{StopHandoff, GuardStop, GuardPrompt} {
 		t.Run(fmt.Sprint(action), func(t *testing.T) {
@@ -129,9 +298,9 @@ func TestApplySessionKeepsConcurrentRefresh(t *testing.T) {
 			var refreshed State
 			d, ok := ApplySession(SessionIn{Action: action, CommonDir: cd, SessionID: "session", HandoffPath: filepath.Join(cd, "h.md"),
 				Settings: Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxBlks: 2}, Now: func() time.Time {
-					// Refresh after the decision's state read, before its update.
+					// Refresh after the fallback snapshot, before the transaction.
 					if err := UpdateState(path, func(cur State, _ bool) State {
-						cur.Cwd, cur.UpdatedAt, cur.ContextPct = "/new", t0.Add(time.Second).Format(time.RFC3339), pf(20)
+						cur.Cwd, cur.UpdatedAt, cur.ContextPct = "/new", t0.Add(time.Second).Format(time.RFC3339), pf(85)
 						cur.Raw, cur.RateLimits = json.RawMessage(`{"refresh":true}`), rl(10, 20, 123)
 						// Other hook rules own these fields.
 						if action == GuardPrompt {
@@ -166,7 +335,7 @@ func TestApplySessionKeepsConcurrentRefresh(t *testing.T) {
 			if err != nil || !found {
 				t.Fatalf("read: found=%v, err=%v", found, err)
 			}
-			if got.Cwd != "/new" || got.UpdatedAt != t0.Add(time.Second).Format(time.RFC3339) || got.ContextPct == nil || *got.ContextPct != 20 || !reflect.DeepEqual(got.Raw, refreshed.Raw) || !reflect.DeepEqual(got.RateLimits, refreshed.RateLimits) {
+			if got.Cwd != "/new" || got.UpdatedAt != t0.Add(time.Second).Format(time.RFC3339) || got.ContextPct == nil || *got.ContextPct != 85 || !reflect.DeepEqual(got.Raw, refreshed.Raw) || !reflect.DeepEqual(got.RateLimits, refreshed.RateLimits) {
 				t.Fatalf("refresh overwritten: %+v", got)
 			}
 			if !got.GuardWarned || (action != StopHandoff && got.OrchestratorHandoff != refreshed.OrchestratorHandoff) ||
