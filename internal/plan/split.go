@@ -7,10 +7,10 @@ import (
 
 	"github.com/l4ci/rota/internal/acceptance"
 	"github.com/l4ci/rota/internal/backlog"
-	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/itemid"
+	"github.com/l4ci/rota/internal/mdfence"
 	"github.com/l4ci/rota/internal/section"
 )
 
@@ -53,7 +53,7 @@ func TaskForSplit(body, criteriaBody, id string) (SplitTask, error) {
 	raw := body[s:e]
 	lines := strings.SplitAfter(raw, "\n")
 	fenced := map[int]bool{}
-	var fence bulletfmt.CodeFence
+	var fence mdfence.Scanner
 	var offsets []int
 	pos := 0
 	for _, line := range lines {
