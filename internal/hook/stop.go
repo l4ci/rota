@@ -129,7 +129,7 @@ func mergeStop(cur, decided State) State {
 }
 
 func blockReason(pct float64, threshold int, path string) string {
-	return contextThresholdReason(pct, threshold) + handoffInstruction("the next orchestrator session", path)
+	return contextThresholdReason(pct, threshold) + handoffInstruction("the next orchestrator session", path, closeContext)
 }
 
 func contextThresholdReason(pct float64, threshold int) string {
@@ -137,12 +137,20 @@ func contextThresholdReason(pct float64, threshold int) string {
 		trimPct(pct), threshold)
 }
 
-func handoffInstruction(recipient, path string) string {
+// closeContext ends a context block: the process stays up, so the maintainer
+// clears or compacts. closeUsage ends a usage block: only an exit lets the
+// keepalive supervisor restart under another account.
+const (
+	closeContext = "Ask the maintainer to /clear or /compact and then run /rota-orchestrate."
+	closeUsage   = "Then run /exit."
+)
+
+func handoffInstruction(recipient, path, closing string) string {
 	return fmt.Sprintf("Write the handoff for %s to %s now: first line %q, "+
 		"second line \"<!-- written <UTC timestamp, YYYY-MM-DDTHH:MM:SSZ> -->\", then the body from "+
 		"references/handoff-template.md with a \"## Round state\" section (slots, who holds what, merges pending, escalations open). "+
-		"Commit nothing you do not own. Ask the maintainer to /clear or /compact and then run /rota-orchestrate.",
-		recipient, path, HandoffMarker)
+		"Commit nothing you do not own. %s",
+		recipient, path, HandoffMarker, closing)
 }
 
 func trimPct(p float64) string {

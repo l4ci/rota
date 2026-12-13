@@ -110,7 +110,7 @@ hook response. For statusline diagnostics, use `ROTA_STATUSLINE_DEBUG=1`.
 
 ## 💓 Keepalive
 
-The hooks end an orchestrator session cleanly. `rota keepalive run` starts the next one. Start the
+On a usage switch the hook asks the orchestrator session to exit cleanly. `rota keepalive run` starts the next one. Start the
 orchestrator under it, in the pane it will own:
 
 ```sh
@@ -314,8 +314,9 @@ cannot tell whether the orchestrator runs under `rota keepalive run`.
 ### At the threshold
 
 When the larger of the 5-hour and weekly `used_percentage` reaches `orchestrator.usageThreshold`, the Stop
-hook asks for a handoff, then asks the maintainer to `/clear` or `/compact` and run
-`/rota-orchestrate`, and records which window tripped. Its retry budget is separate
+hook asks for a handoff, then asks the session to run `/exit` so the supervisor can restart it under
+another account, and records which window tripped. (A context crossing differs: the hook asks the maintainer
+to `/clear` or `/compact` and run `/rota-orchestrate`, and the process stays up.) Its retry budget is separate
 from context crossings; `orchestrator.contextGuard: off` does not disable this rule. A session with no rate-limit reading (API billing) is never asked.
 
 ### The restart
