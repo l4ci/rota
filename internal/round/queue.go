@@ -208,6 +208,18 @@ func (e Env) queuePR(ctx context.Context, root string, be Board, name string) er
 	if q := reg.QueuedPR(s.PR()); q != nil && queuedIssue(*q) != s.HeldID() {
 		return blocked(blockedby.SlotBusy, "%s", busyMsg(name, s.HeldID(), fmt.Sprintf("its recorded PR %s is already queued for %s", s.PR(), q.Issue)))
 	}
+	// The forge calls above can outlast a competing caller that bound the slot
+	// to a new task. Park would switch that caller's worktree, so re-read and
+	// park only a slot that still holds the same issue under the same claim.
+	if cur, err := worker.LoadRegistry(root); err != nil {
+		return err
+	} else if now := cur.Slot(name); now == nil || now.HeldID() != s.HeldID() || now.ClaimID() != s.ClaimID() {
+		held := ""
+		if now != nil {
+			held = now.HeldID()
+		}
+		return blocked(blockedby.SlotBusy, "slot %s changed while queuing its PR: it holds %s", name, strutil.FirstNonEmpty(held, "nothing"))
+	}
 	p, err := e.Park(ctx, root, name, "assign")
 	if err != nil {
 		return err
