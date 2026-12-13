@@ -461,9 +461,10 @@ touches before implementing. A missing or empty DECISIONS.md adds no text. The a
 context so re-briefing, resuming and transfer keep the same entries even if DECISIONS.md later changes.
 Workers escalate a conflict between the issue and a binding decision before implementing.
 
-Concurrent assignments reserve the slot under the registry lock. If another manual assign or
-autopilot tick has taken the slot since planning, the later assign exits 4 with
-`blockedBy: "slot busy"` and releases its claim without changing the winner's binding.
+Assignments and transfers reserve the slot under the same registry lock. If another assign,
+transfer or autopilot tick has taken the slot since planning, the later caller exits 4 with
+`blockedBy: "slot busy"` without changing the winner's binding, checkout or session.
+An assignment releases its losing claim; a transfer leaves the sender's claim in place.
 The autopilot skips that refusal and continues to the next candidate.
 
 - **Milestone base.** An issue tagged to an active milestone is cut from `origin/milestone/<id>`
