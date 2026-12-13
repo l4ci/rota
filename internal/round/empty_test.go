@@ -58,7 +58,7 @@ func TestWhyEmptyConceptHint(t *testing.T) {
 			if tt.tracker {
 				be = storeBoard{Board: remote, st: milestone.FileStore{Root: milestoneRoot}}
 			}
-			e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Config: worker.NoConfig})}
+			e := (Env{Git: git.Exec, Base: "main"}).WithWorkerEnv(worker.Env{Config: worker.NoConfig})
 			got, err := e.WhyEmpty(bg, root, be, roundcfg.ScopeOpen, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -86,7 +86,7 @@ func TestMilestoneScopeFallsBackWithoutUnfinishedMilestones(t *testing.T) {
 	be := &fakeRemote{msRoot: root}
 	be.add("1", "open one", "", false, "")
 	be.add("2", "open two", "", false, "")
-	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Config: worker.NoConfig})}
+	e := (Env{Git: git.Exec, Base: "main"}).WithWorkerEnv(worker.Env{Config: worker.NoConfig})
 	for _, sc := range []string{roundcfg.ScopeMilestone, roundcfg.ScopeNext} {
 		cs, err := e.Candidates(bg, root, be, CandidateOpts{Scope: sc})
 		if err != nil || len(cs) != 2 {
@@ -116,7 +116,7 @@ func TestMilestoneScopeFallsBackWithoutUnfinishedMilestones(t *testing.T) {
 
 func TestWhyEmptyNamesReasonAndNextCommand(t *testing.T) {
 	root := newRepo(t, nil)
-	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Config: worker.NoConfig})}
+	e := (Env{Git: git.Exec, Base: "main"}).WithWorkerEnv(worker.Env{Config: worker.NoConfig})
 	be := &fakeRemote{msRoot: root}
 	why := func(scope string, slate ...string) Empty {
 		t.Helper()
@@ -191,7 +191,7 @@ func TestMilestoneScopeReadsTrackerMilestonesWithoutFiles(t *testing.T) {
 		{ID: "M01", Status: "active"},
 		{ID: "M02", Status: "planned"},
 	}}}
-	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Config: worker.NoConfig})}
+	e := (Env{Git: git.Exec, Base: "main"}).WithWorkerEnv(worker.Env{Config: worker.NoConfig})
 	cs, err := e.Candidates(bg, root, be, CandidateOpts{Scope: roundcfg.ScopeMilestone})
 	if err != nil || len(cs) != 1 || cs[0].ID != "1" {
 		t.Fatalf("milestone scope should list only the active tracker milestone: %v %v", ids(cs), err)

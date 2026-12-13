@@ -115,7 +115,7 @@ func TestRelayCompletionWithoutCommitAllowsNextAssignment(t *testing.T) {
 			head := gitIn(t, f.wt("ben"), "rev-parse", "HEAD")
 			h := &relayRoundHost{hostFake: f.host}
 			f.ws.NewHost = func(host.Kind) host.Host { return h }
-			f.env.Worker = wk(f.ws)
+			f.env = f.env.WithWorkerEnv(f.ws)
 			brief := filepath.Join(t.TempDir(), "reply.md")
 			if err := os.WriteFile(brief, []byte("Clarify the PR body.\n"), 0o600); err != nil {
 				t.Fatal(err)

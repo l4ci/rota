@@ -111,7 +111,7 @@ func (e Env) orphanRecord(be Board, reg worker.Registry, id, receiver string, pr
 		return nil, nil, err
 	}
 	rec := &worker.QueuedPR{Issue: id, Branch: pr.Branch, PR: pr.URL, Base: pr.Base, From: agent, Round: rnd,
-		ReviewSeen: worker.ReviewBaseline(e.Worker.Now()), Adopted: true}
+		ReviewSeen: worker.ReviewBaseline(e.Now()), Adopted: true}
 	if len(claims) > 0 {
 		rec.ClaimID = claims[0]
 		rec.From, _, _ = strings.Cut(claims[0], "@")

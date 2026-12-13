@@ -90,7 +90,7 @@ func TestWatchMaintainerWarningsOnlyOnChange(t *testing.T) {
 	deps.RoundEnv = func(ctx context.Context, root string, o RoundOpts) round.Env {
 		e := original(ctx, root, o)
 		e.NeedsHuman, e.ForgeErr = "needs-human", state
-		e.Worker = round.FromWorkerEnv(worker.Env{Config: func(string) any { return cfg }})
+		e = e.WithWorkerEnv(worker.Env{Config: func(string) any { return cfg }})
 		return e
 	}
 	var stderr bytes.Buffer

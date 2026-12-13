@@ -230,7 +230,7 @@ func (e Env) giveBackSteps(ctx context.Context, r slotRelease, out *released) []
 	}
 	return append(steps, step{name: "free the slot", do: func() error {
 		return wrap(worker.Update(r.root, func(doc *worker.Doc) {
-			parkFreedSlot(doc, doc.Slot(r.slot), freeSlotOpts{keepRelays: true, spent: spent, gone: gone}, stamp.Format(e.Worker.Now()))
+			parkFreedSlot(doc, doc.Slot(r.slot), freeSlotOpts{keepRelays: true, spent: spent, gone: gone}, stamp.Format(e.Now()))
 		}))
 	}})
 }

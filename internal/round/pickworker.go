@@ -111,8 +111,8 @@ type workerPickIn struct {
 // pickWorker picks the account and harness for a worker. No usable account is
 // the quota (or no-login) refusal.
 func (e Env) pickWorker(ctx context.Context, root string, in workerPickIn) (Placement, error) {
-	cfg := e.Worker.Config(root)
-	home, _ := e.Worker.Home()
+	cfg := e.Config(root)
+	home, _ := e.Home()
 	ms := e.readMeters(ctx, root, in.Kinds)
 	load := e.accountLoad(root, in.Set, in.Slot)
 
@@ -197,7 +197,7 @@ func (e Env) poolEntries(ctx context.Context, ms meterReadings, kind string, lis
 			if e.AccountPicking {
 				dir := acct.Dir
 				if acct.Name == "" { // the orchestrator's own login
-					dir = hz.AmbientAccount(e.Worker.Getenv).ConfigDir
+					dir = hz.AmbientAccount(e.Getenv).ConfigDir
 				}
 				if why := e.Worker.Accounts().LoginProblem(dir); why != "" {
 					pe.Skip = "no login (" + why + ")"
@@ -286,5 +286,5 @@ func accountLabel(name string) string {
 // own choosing (and checks that account's login), so the login of the account
 // the slot ran under last no longer decides whether it can take work.
 func (e Env) placesAccounts(root string) bool {
-	return root != "" && e.AccountPicking && !worker.IsSoloHost(e.HostName) && poolConfigured(e.Worker.Config(root), e.Round)
+	return root != "" && e.AccountPicking && !worker.IsSoloHost(e.HostName) && poolConfigured(e.Config(root), e.Round)
 }

@@ -37,7 +37,7 @@ func briefContractEnv(t *testing.T) (Env, string, string, string) {
 		}
 		return ""
 	}
-	return Env{Worker: wk(worker.Env{Getenv: getenv, Config: func(string) any { return nil }})}, root, home, filepath.Join(userCache, "rota", "skills")
+	return (Env{}).WithWorkerEnv(worker.Env{Getenv: getenv, Config: func(string) any { return nil }}), root, home, filepath.Join(userCache, "rota", "skills")
 }
 
 // round.brief wins, then the project's checkout copy, then an installed

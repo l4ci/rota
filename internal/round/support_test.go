@@ -32,7 +32,7 @@ func TestCandidatesPinnedElsewhereShown(t *testing.T) {
 	be.items["3"].Labels = []string{"machine:main"}
 	be.items["4"].Labels = []string{"machine:other", "machine:mac"}
 	be.items["5"].Labels = []string{"machine:other", "machine:main"}
-	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig}), Lease: fakeLease("h", 100)}
+	e := (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
 	for _, tc := range []struct {
 		role    string
 		blocked []string
@@ -81,7 +81,7 @@ func TestSupportCandidatesPinnedFirstThenUnpinned(t *testing.T) {
 	be.items["2"].Labels = []string{"machine:mac"}
 	be.items["3"].Labels = []string{"machine:main"}
 	be.items["4"].Labels = []string{"machine:mac"}
-	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig})}
+	e := (Env{Git: git.Exec, Base: "main"}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
 	for _, tc := range []struct {
 		role string
 		want []string
@@ -113,7 +113,7 @@ func TestCandidatesLegacySupportBlocked(t *testing.T) {
 	be := &fakeRemote{}
 	be.add("1", "work", "", false, "")
 	be.items["1"].Labels = []string{"site:support"}
-	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig})}
+	e := (Env{Git: git.Exec, Base: "main"}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
 	cs, err := e.RoundCandidates(bg, root, be, roundcfg.Settings{Scope: roundcfg.ScopeOpen, Support: "mac", Role: roundcfg.RoleMain}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -477,7 +477,7 @@ func TestSupportQueueGroupsWaitingActiveAndUnknown(t *testing.T) {
 	}
 	be.claims = map[string]string{"2": "mac-ben", "3": "main-kit"}
 	be.gone = map[string]bool{}
-	e := Env{SupportLabel: label, Worker: wk(worker.Env{Config: worker.NoConfig})}
+	e := (Env{SupportLabel: label}).WithWorkerEnv(worker.Env{Config: worker.NoConfig})
 	got, err := e.SupportQueue(bg, be, "mac")
 	if err != nil {
 		t.Fatal(err)
@@ -656,7 +656,7 @@ func TestSupportCandidatesFollowRoundScope(t *testing.T) {
 	be.add("4", "pinned outside", "", false, "")
 	be.items["2"].Labels = []string{"machine:mac"}
 	be.items["4"].Labels = []string{"machine:mac"}
-	e := Env{Git: git.Exec, Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig})}
+	e := (Env{Git: git.Exec}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
 	cs, err := e.RoundCandidates(bg, root, be, roundcfg.Settings{Scope: roundcfg.ScopeMilestone, Support: "mac", Role: roundcfg.RoleSupport}, "")
 	if err != nil {
 		t.Fatal(err)

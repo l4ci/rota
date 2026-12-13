@@ -4,11 +4,9 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/cfgdir"
 	"github.com/l4ci/rota/internal/config"
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/pushhooktest"
 	"github.com/l4ci/rota/internal/testiso"
-	"github.com/l4ci/rota/internal/worker"
 	"os"
 	"testing"
 )
@@ -37,17 +35,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// noEnv is an empty process environment for Env.Worker.Getenv.
+// noEnv is an empty process environment for Env.Getenv.
 func noEnv(string) string { return "" }
 
 // diskConfig reads the .rota/config.json a test wrote, as cli's Deps.Config does.
 func diskConfig(root string) any { return config.Load(cfgdir.OSEnv(), root) }
-
-// wk adapts w as an Env.Worker, defaulting its Git to the real runner the way
-// the tests' Env literals do.
-func wk(w worker.Env) Worker {
-	if w.Git == nil {
-		w.Git = git.Exec
-	}
-	return FromWorkerEnv(w)
-}

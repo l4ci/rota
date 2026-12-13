@@ -10,18 +10,10 @@ import (
 )
 
 // Worker is every worker operation a round performs, listed once: the seam
-// between round and internal/worker. Env.Worker holds one; FromWorkerEnv adapts
+// between round and internal/worker. Env.Worker holds one; WithWorkerEnv adapts
 // the concrete worker.Env behind it, and a test fakes the few methods its verb
 // reaches.
 type Worker interface {
-	// The clock, environment reader, home directory and project config a round
-	// reads for itself. Config returns the merged project config in the untyped
-	// form the config package reads everywhere (config.Label, config.Load).
-	Now() time.Time
-	Getenv(key string) string
-	Home() (string, error)
-	Config(root string) any
-
 	// Accounts is the meter reader quota and the ledger read; nil means none.
 	// WithAccounts returns the worker with it set.
 	Accounts() *worker.Accounts
@@ -63,14 +55,15 @@ type Worker interface {
 // fields, or free functions taking the env, on the worker side.
 type envWorker struct{ worker.Env }
 
-// FromWorkerEnv adapts w as the Worker a round runs against. It is the only
-// place round holds the concrete worker.Env.
-func FromWorkerEnv(w worker.Env) Worker { return &envWorker{w} }
+// WithWorkerEnv wires the worker operations and the round's machine reads from
+// the same environment. Resolve defaults once so an injected clock is shared.
+func (e Env) WithWorkerEnv(w worker.Env) Env {
+	w = w.WithDefaults()
+	e.Now, e.Getenv, e.Home, e.Config = w.Now, w.Getenv, w.Home, w.Config
+	e.Worker = &envWorker{w}
+	return e
+}
 
-func (w *envWorker) Now() time.Time             { return w.WithDefaults().Now() }
-func (w *envWorker) Getenv(key string) string   { return w.WithDefaults().Getenv(key) }
-func (w *envWorker) Home() (string, error)      { return w.WithDefaults().Home() }
-func (w *envWorker) Config(root string) any     { return w.WithDefaults().Config(root) }
 func (w *envWorker) Accounts() *worker.Accounts { return w.Env.Accounts }
 func (w *envWorker) Ledger() *ledger.Recorder   { return w.Env.Ledger() }
 func (w *envWorker) WithAccounts(a *worker.Accounts) Worker {

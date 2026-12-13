@@ -365,7 +365,7 @@ func (e Env) Reclaim(ctx context.Context, root string, be Board, o ReclaimOpts) 
 	if !ok {
 		return res, blocked(blockedby.NoRound, "this process holds no round lease: run rota round start first")
 	}
-	now := e.Worker.Now
+	now := e.Now
 	h := e.Health(ctx, root, s, now())
 	res.Health, res.Issue = h.Health, h.Issue
 	if h.Health == HealthIdle {
@@ -1028,7 +1028,7 @@ func (e Env) transferToHumanSteps(ctx context.Context, root string, be Board, o 
 		}}},
 		finish: &step{name: "free the sender", do: func() error {
 			if run.sender != nil {
-				return wrap(freeSlot(root, from, freeSlotOpts{keepRelays: true, spent: run.senderSpent}, stamp.Format(e.Worker.Now())))
+				return wrap(freeSlot(root, from, freeSlotOpts{keepRelays: true, spent: run.senderSpent}, stamp.Format(e.Now())))
 			}
 			return wrap(worker.RemoveQueuedPR(root, run.rec.PR))
 		}},
@@ -1198,7 +1198,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 			return wrap(e.Forge.RemoveLabels(ctx, run.it.IssueKey(), []string{e.NeedsHuman}))
 		}}},
 		finish: &step{name: "free the sender", skip: func() bool { return resuming || sender == nil }, do: func() error {
-			return wrap(freeSlot(root, from, freeSlotOpts{keepRelays: true, spent: run.senderSpent}, stamp.Format(e.Worker.Now())))
+			return wrap(freeSlot(root, from, freeSlotOpts{keepRelays: true, spent: run.senderSpent}, stamp.Format(e.Now())))
 		}},
 	}, &released{})
 	steps = append(steps,

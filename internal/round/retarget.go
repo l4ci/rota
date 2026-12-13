@@ -114,7 +114,7 @@ func (e Env) retarget(ctx context.Context, root string, f Finding) error {
 	}
 	// The slot leaves the gate set until its next `worker done`: the tick
 	// gates done slots only, and the worker must merge the new base first.
-	at := stamp.Format(e.Worker.Now())
+	at := stamp.Format(e.Now())
 	if err := editSlot(root, f.Slot, func(s *worker.Slot) error {
 		s.RouteBase(f.to)
 		s.SetRoutedTag(f.tag)
@@ -124,13 +124,13 @@ func (e Env) retarget(ctx context.Context, root string, f Finding) error {
 	}
 	text := fmt.Sprintf("BASE %s\nThe base of your PR changed: it now targets %s. Before the PR merges: `git fetch %s %s`, then `git merge %s/%s` into your branch (a merge, never a rebase), resolve every conflict, re-run your targeted checks, record proof at the merged head, push and run `rota worker done %s` again.\n",
 		s.PR(), want, remote, want, remote, want, f.Slot)
-	if _, err := e.Worker.PostMail(ctx, root, f.Slot, worker.MailBase, text, e.Worker.Now()); err != nil {
+	if _, err := e.Worker.PostMail(ctx, root, f.Slot, worker.MailBase, text, e.Now()); err != nil {
 		return err
 	}
 	if s.PaneHandle() == "" {
 		return nil // the mail waits in the inbox: `worker done` refuses while it is unread
 	}
-	path, cleanup, err := fsio.WriteTemp(e.Worker.Getenv("TMPDIR"), "rota-base-relay-*", []byte(text))
+	path, cleanup, err := fsio.WriteTemp(e.Getenv("TMPDIR"), "rota-base-relay-*", []byte(text))
 	if err != nil {
 		return err
 	}

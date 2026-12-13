@@ -30,7 +30,7 @@ func roundFixture(t *testing.T, agents []host.Agent) (string, *Deps) {
 	}
 	d := testDeps()
 	d.RoundEnv = func(_ context.Context, _ string, o RoundOpts) round.Env {
-		e := round.Env{Worker: round.FromWorkerEnv(worker.Env{Config: worker.NoConfig}), Git: git.Exec, Base: "feat/x", ForgeErr: "fake: no forge"}
+		e := (round.Env{Git: git.Exec, Base: "feat/x", ForgeErr: "fake: no forge"}).WithWorkerEnv(worker.Env{Config: worker.NoConfig})
 		if agents != nil {
 			e.Snapshot = func(context.Context) ([]host.Agent, error) { return agents, nil }
 			e.HostName = "herdr"
@@ -44,10 +44,10 @@ func TestRoundStatusAndReconcile(t *testing.T) {
 	root, deps := roundFixture(t, []host.Agent{})
 	// Re-point the fake at the real worktree path now that root is known.
 	deps.RoundEnv = func(_ context.Context, _ string, o RoundOpts) round.Env {
-		return withRoundOpts(round.Env{Worker: round.FromWorkerEnv(worker.Env{Config: worker.NoConfig}), Git: git.Exec, Base: "feat/x", HostName: "herdr", ForgeErr: "fake: no forge",
+		return withRoundOpts((round.Env{Git: git.Exec, Base: "feat/x", HostName: "herdr", ForgeErr: "fake: no forge",
 			Snapshot: func(context.Context) ([]host.Agent, error) {
 				return []host.Agent{{Tab: "w1:t1", Name: "dana", Cwd: filepath.Join(root, ".worktrees", "dana"), Status: host.AgentStatus{State: "working"}}}, nil
-			}}, o)
+			}}).WithWorkerEnv(worker.Env{Config: worker.NoConfig}), o)
 	}
 	code, out, _ := rotaInWith(t, deps, root, "--json", "round", "status")
 	if code != 0 {
@@ -409,6 +409,6 @@ func TestRoundStatusShowsNoLoginSlot(t *testing.T) {
 // withRoundOpts applies the verb's RoundOpts to a fake env, as the real
 // builder does: the worker env it runs on and the account option.
 func withRoundOpts(e round.Env, o RoundOpts) round.Env {
-	e.Worker = round.FromWorkerEnv(o.Worker)
+	e = e.WithWorkerEnv(o.Worker)
 	return e.WithAccounts(o.Accounts)
 }

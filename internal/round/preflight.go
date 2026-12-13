@@ -117,7 +117,7 @@ func (e Env) preflight(ctx context.Context, root string, be backlog.Backend, in 
 // kind, else claude, and the orchestrator's own login.
 func (e Env) placeWorker(ctx context.Context, root string, in preflightIn, out preflightOut) (kind, source string, pl *Placement, err error) {
 	set := in.Settings
-	cfg := e.Worker.Config(root)
+	cfg := e.Config(root)
 	kind, source = resolveKind(in.FlagKind, out.Pick.Harness, "", in.SlotKind, in.Resuming)
 	pinned := source == KindFromFlag || source == KindFromLabel || source == KindFromSlotResume
 	if in.Fixed != nil {

@@ -130,7 +130,7 @@ func TestMixedConfigClaudeAssignIsRefusedByQuota(t *testing.T) {
 	}
 }
 
-// The account pool is read through Worker.Config: no .rota/config.json exists.
+// The account pool is read through Env.Config: no .rota/config.json exists.
 func TestQuotaCapReadsAccountsFromTheInjectedConfig(t *testing.T) {
 	f := newAssignFixture(t)
 	v, err := jsonx.Decode([]byte(`{"round":{"accounts":[{"kind":"codex","name":"c1","dir":"/h1"}]}}`))

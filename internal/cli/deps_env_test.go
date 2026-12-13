@@ -68,7 +68,7 @@ func TestRoundEnvAccountsAndGit(t *testing.T) {
 	// The verbs that build RoundEnv plus workerEnvCtx (adopt, review relay,
 	// winddown) get the meter reader but never pick.
 	plain := d.RoundEnv(context.Background(), root, RoundOpts{Worker: d.workerEnv()})
-	plain.Worker = round.FromWorkerEnv(workerEnvCtx(c, context.Background()))
+	plain = plain.WithWorkerEnv(workerEnvCtx(c, context.Background()))
 	if plain.AccountPicking {
 		t.Error("RoundEnv + workerEnvCtx: account picking must stay off")
 	}

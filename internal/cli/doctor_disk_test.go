@@ -57,7 +57,7 @@ func TestDoctorLeftoverHintsWithoutRunnableReap(t *testing.T) {
 				return git.Result{Stdout: "worktree " + root + "\n"}, nil
 			}
 			d.ReapEnv = func(context.Context, string) (round.Env, reap.HostOps) {
-				return round.Env{Git: d.Git, Base: "main", Worker: round.FromWorkerEnv(worker.Env{Config: worker.NoConfig})}, nil
+				return (round.Env{Git: d.Git, Base: "main"}).WithWorkerEnv(worker.Env{Config: worker.NoConfig}), nil
 			}
 			project := root
 			if state == "no-project" {
@@ -454,10 +454,10 @@ func TestDoctorDiskCensusWarnings(t *testing.T) {
 				return git.Result{Stdout: "worktree " + root + "\n"}, nil
 			}
 			d.ReapEnv = func(context.Context, string) (round.Env, reap.HostOps) {
-				return round.Env{
-					Git: d.Git, Base: "main", Worker: round.FromWorkerEnv(worker.Env{Config: worker.NoConfig}),
+				return (round.Env{
+					Git: d.Git, Base: "main",
 					Snapshot: func(context.Context) ([]host.Agent, error) { return nil, nil },
-				}, nil
+				}).WithWorkerEnv(worker.Env{Config: worker.NoConfig}), nil
 			}
 			d.TempDir = func() string { return sys }
 			d.ProcessUses = func() ([]reap.ProcUse, error) { return nil, nil }

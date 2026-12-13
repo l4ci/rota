@@ -29,7 +29,7 @@ func supportStatusDeps(t *testing.T) (string, *Deps, *trackertest.Fake) {
 	d := testDeps()
 	d.NewTracker = func(context.Context, string, any) (backlog.Tracker, error) { return fake, nil }
 	d.RoundEnv = func(context.Context, string, RoundOpts) round.Env {
-		return round.Env{Forge: returnForge{fake}, SupportLabel: "machine:mac", Worker: round.FromWorkerEnv(worker.Env{Config: worker.NoConfig}), Round: roundcfg.Settings{Support: "mac"}, Git: func(context.Context, string, ...string) (git.Result, error) { return git.Result{}, nil }}
+		return (round.Env{Forge: returnForge{fake}, SupportLabel: "machine:mac", Round: roundcfg.Settings{Support: "mac"}, Git: func(context.Context, string, ...string) (git.Result, error) { return git.Result{}, nil }}).WithWorkerEnv(worker.Env{Config: worker.NoConfig})
 	}
 	return root, d, fake
 }

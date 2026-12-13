@@ -15,7 +15,7 @@ import (
 
 func TestStartTakesTheHolderPIDFromTheEnv(t *testing.T) {
 	root := newRepo(t, nil)
-	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig}), Lease: fakeLease("h", 100, 200), HolderPID: 100}
+	e := (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100, 200), HolderPID: 100}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
 	st, err := e.Start(bg, root, StartOpts{Scope: roundcfg.ScopeMilestone, Settings: startOpts(roundcfg.ScopeMilestone).Settings, DefaultNum: 2, Dispatch: "tmux"})
 	if err != nil {
 		t.Fatal(err)

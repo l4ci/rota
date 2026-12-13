@@ -278,7 +278,7 @@ func (e Env) parkMerged(ctx context.Context, root, name string) error {
 			return nil
 		}}},
 		finish: &step{name: "free the slot", do: func() error {
-			return freeSlot(root, name, freeSlotOpts{}, stamp.Format(e.Worker.Now()))
+			return freeSlot(root, name, freeSlotOpts{}, stamp.Format(e.Now()))
 		}},
 	}, &released{})); err != nil {
 		return err
@@ -303,7 +303,7 @@ func (e Env) noteParkRow(ctx context.Context, root string, pe ledger.Entry, warn
 	if cd, err := e.commonDir(ctx, root); err != nil {
 		ledger.SetUnavailable(pe.Detail)
 	} else {
-		worker.LedgerSessionAt(cd, e.Worker.Config(root), root, pe, pe.Detail, warn)
+		worker.LedgerSessionAt(cd, e.Config(root), root, pe, pe.Detail, warn)
 	}
 	e.Worker.Ledger().Note(root, pe)
 }

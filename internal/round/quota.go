@@ -57,7 +57,7 @@ func (e Env) meterPool(ctx context.Context, root string) pool {
 // loggedPool reads the accounts of a kind with no usage meter through the
 // limits the watcher logged.
 func (e Env) loggedPool(root string, h harness.Accounts) (p pool) {
-	logins := harness.AccountsFor(e.Worker.Config(root), h.Kind(), "").Entries
+	logins := harness.AccountsFor(e.Config(root), h.Kind(), "").Entries
 	cooling := limits.Cooling(limits.Load(root), h.Kind(), e.now())
 	for _, l := range logins {
 		if at, ok := cooling[l.Name]; ok {
@@ -78,7 +78,7 @@ func (e Env) poolOf(ctx context.Context, root string, h harness.Accounts) pool {
 
 // poolKey is the config key of the kind's accounts.
 func (e Env) poolKey(root string, h harness.Accounts) string {
-	return harness.AccountsFor(e.Worker.Config(root), h.Kind(), "").Key
+	return harness.AccountsFor(e.Config(root), h.Kind(), "").Key
 }
 
 // QuotaCap reads the account headroom behind the roster. The cap drops to the
@@ -101,7 +101,7 @@ func (e Env) QuotaCap(ctx context.Context, root string, set roundcfg.Settings) C
 		}
 		return n
 	}
-	allowed := allowedKinds(e.Worker.Config(root), set)
+	allowed := allowedKinds(e.Config(root), set)
 	if len(allowed) == 0 {
 		c.Effective = held()
 		c.Reason = "no worker account: every harness in round.harnesses has only review.accounts logins; add one to round.accounts or list another harness"

@@ -20,13 +20,13 @@ import (
 
 // remote is the configured git remote (git.remote, origin when unset), refused
 // when it is not a valid remote name.
-func (e Env) remote(root string) (string, error) { return config.GitRemote(e.Worker.Config(root)) }
+func (e Env) remote(root string) (string, error) { return config.GitRemote(e.Config(root)) }
 
 // remoteName is remote for the read-only ref lookups, which never refuse: an
 // invalid git.remote reads as origin there, and the verbs that fetch or push
 // (assign, park, retarget) surface the refusal.
 func (e Env) remoteName(root string) string {
-	if e.Worker == nil {
+	if e.Config == nil {
 		return "origin"
 	}
 	if r, err := e.remote(root); err == nil {

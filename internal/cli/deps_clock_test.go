@@ -36,7 +36,7 @@ func TestDepsClockAndGetenvReachWorkerAndAccounts(t *testing.T) {
 		t.Errorf("worker env does not follow Deps")
 	}
 	r := d.RoundEnvLocal(context.Background(), t.TempDir())
-	if !r.Worker.Now().Equal(pinned) || r.Worker.Getenv("ROTA_ACCOUNT_USAGE_DIR") != "/swapped" {
+	if !r.Now().Equal(pinned) || r.Getenv("ROTA_ACCOUNT_USAGE_DIR") != "/swapped" {
 		t.Errorf("round env does not follow Deps")
 	}
 }

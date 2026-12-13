@@ -4,25 +4,63 @@ import (
 	"context"
 	"errors"
 	"github.com/l4ci/rota/internal/landing"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/worker"
 )
+
+func TestMachineReadsBelongToRoundEnv(t *testing.T) {
+	envType := reflect.TypeOf(Env{})
+	workerType := reflect.TypeOf((*Worker)(nil)).Elem()
+	for _, name := range []string{"Now", "Getenv", "Home", "Config"} {
+		if field, ok := envType.FieldByName(name); !ok || field.Type.Kind() != reflect.Func {
+			t.Errorf("round.Env needs its own %s function", name)
+		}
+		if _, ok := workerType.MethodByName(name); ok {
+			t.Errorf("round.Worker still declares machine read %s", name)
+		}
+	}
+}
+
+// Advancing one injected clock dates both the round and the worker's ledger
+// writes, including after WithAccounts copies the worker adapter.
+func TestRoundAndWorkerShareClock(t *testing.T) {
+	root := newRepo(t, nil)
+	at := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+	e := (Env{}).WithWorkerEnv(worker.Env{Config: worker.NoConfig, Now: func() time.Time { return at }})
+	e = e.WithAccounts(&worker.Accounts{Env: worker.Env{Config: worker.NoConfig}})
+	for i := 0; i < 2; i++ {
+		if got := e.now(); !got.Equal(at) {
+			t.Fatalf("round time = %v, want %v", got, at)
+		}
+		if err := e.Worker.Ledger().AppendErr(root, ledger.Entry{Kind: ledger.KindDone}); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := ledger.Load(root)
+		if err != nil || len(entries) != i+1 {
+			t.Fatalf("ledger = %v, %v", entries, err)
+		}
+		if got := entries[i].TS; !got.Equal(at) {
+			t.Fatalf("worker ledger time = %v, want %v", got, at)
+		}
+		at = at.Add(time.Hour)
+	}
+}
 
 // fakeWorker is a Worker that answers only the methods a test overrides; any
 // other call panics on the nil embedded interface, which fails the test that
 // reached an operation it did not mean to.
 type fakeWorker struct {
 	Worker
-	now      time.Time
 	gate     worker.LandGate
 	gateErr  error
 	accounts *worker.Accounts
 }
 
-func (f *fakeWorker) Now() time.Time             { return f.now }
 func (f *fakeWorker) Accounts() *worker.Accounts { return f.accounts }
 func (f *fakeWorker) WithAccounts(a *worker.Accounts) Worker {
 	c := *f
@@ -85,11 +123,11 @@ func TestRefuseWhileGateRunsReadsTheWorkerSeam(t *testing.T) {
 	}
 }
 
-// The round's clock is the Worker's, and WithAccounts turns picking on through
+// The round owns its clock, and WithAccounts turns picking on through
 // the Worker without touching the original.
-func TestEnvClockAndAccountsComeFromTheWorker(t *testing.T) {
+func TestEnvClockAndWorkerAccounts(t *testing.T) {
 	at := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
-	e := Env{Worker: &fakeWorker{now: at}}
+	e := Env{Now: func() time.Time { return at }, Worker: &fakeWorker{}}
 	if got := e.now(); !got.Equal(at) {
 		t.Errorf("now = %v, want %v", got, at)
 	}

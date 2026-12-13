@@ -153,7 +153,7 @@ func TestCandidatesTemplateKeepsDecisionErrorsLocal(t *testing.T) {
 	be.items["1"].Labels = []string{"decision:unknown"}
 	be.add("2", "An ordinary task", "", false, "")
 	be.items["2"].Type = "T"
-	e := Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig})}
+	e := (Env{Git: git.Exec, Base: "main"}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
 	cs, err := e.RoundCandidates(bg, root, be, roundcfg.Settings{Scope: roundcfg.ScopeOpen}, "")
 	if err != nil {
 		t.Fatalf("one invalid decision must not abort the candidate list: %v", err)

@@ -145,7 +145,7 @@ type skillInstalls struct {
 
 // skillInstalls resolves the installs for the project at root.
 func (e Env) skillInstalls(root string) skillInstalls {
-	home, dirs, _ := worker.SkillClaudeDirs(e.getenv(), e.Worker.Home, e.Worker.Config(root))
+	home, dirs, _ := worker.SkillClaudeDirs(e.getenv(), e.Home, e.Config(root))
 	return skillInstalls{home, dirs}
 }
 

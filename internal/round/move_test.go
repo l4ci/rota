@@ -92,11 +92,11 @@ func newMoveFxN(t *testing.T, n int) *moveFx {
 	gittest.Run(t, f.root, "push", "-q", "origin", "main")
 	milestoneDoc(t, f.root, "M01", "active")
 
-	f.env = Env{Git: git.Exec, Base: "main", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig}), Lease: fakeLease("h", 100), Round: roundcfg.Settings{StallMinutes: 30}, Forge: f.forge.asForge()}
+	f.env = (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100), Round: roundcfg.Settings{StallMinutes: 30}, Forge: f.forge.asForge()}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
 	f.env.Label, f.env.NeedsHuman, f.env.NeedsReview, f.env.SupportLabel = configLabels()
 	f.ws = worker.Env{Config: diskConfig, Git: git.Exec, Getenv: noEnv, Now: func() time.Time { return f.now }, Sleep: func(time.Duration) {},
 		NewHost: func(host.Kind) host.Host { return &killHost{hostFake: f.host, killed: &f.killed} }}
-	f.env.Worker = wk(f.ws)
+	f.env = f.env.WithWorkerEnv(f.ws)
 
 	fb := f.be
 	fb.add("12", "Add the round assign verb now please", "M01", false, "## Acceptance\n- [ ] works\n\nedits internal/cli/round.go")

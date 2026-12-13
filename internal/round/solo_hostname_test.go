@@ -20,7 +20,7 @@ func soloEnv(t *testing.T, cfg string) (Env, string) {
 	t.Helper()
 	root := newRepo(t, nil)
 	(&assignFixture{root: root}).config(t, cfg)
-	e := Env{HostName: host.Solo, Git: git.Exec, Base: "main", Lease: fakeLease("h", 100), Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig})}
+	e := (Env{HostName: host.Solo, Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
 	e = e.WithAccounts(&worker.Accounts{Env: worker.Env{Config: diskConfig}})
 	return e, root
 }

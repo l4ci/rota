@@ -33,7 +33,7 @@ func TestTakenOutsideSkipsStatusWithoutItemTracker(t *testing.T) {
 	fr.add("12", "claimed by comment", "M01", false, "")
 	fr.claims = map[string]string{"12": "mac-ben@1"}
 	be := &noStatusBoard{Backend: fr}
-	e := Env{Git: git.Exec, Forge: fr.asForge(), Label: "in-progress", Worker: wk(worker.Env{Getenv: noEnv, Config: diskConfig})}
+	e := (Env{Git: git.Exec, Forge: fr.asForge(), Label: "in-progress"}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
 	if _, err := e.Candidates(bg, root, be, CandidateOpts{Scope: roundcfg.ScopeOpen, Support: "mac", Role: roundcfg.RoleMain}); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestSupportQueueMarksItemsUnknownWithoutItemTracker(t *testing.T) {
 	}
 	fr.claims = map[string]string{"2": "mac-ben"}
 	be := &noStatusBoard{Backend: fr}
-	e := Env{SupportLabel: label, Worker: wk(worker.Env{Config: worker.NoConfig})}
+	e := (Env{SupportLabel: label}).WithWorkerEnv(worker.Env{Config: worker.NoConfig})
 	got, err := e.SupportQueue(bg, be, "mac")
 	if err != nil {
 		t.Fatal(err)
