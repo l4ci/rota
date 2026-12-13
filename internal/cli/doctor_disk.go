@@ -28,7 +28,7 @@ func statDisk(dir string) *doctor.Disk {
 // dirs a smoke or gate run leaked, and git worktrees whose directory is gone.
 // reap.TakeCensus does the counting, so the numbers match `rota reap`. It only
 // runs once the disk is low, because sizing the temp dirs walks them.
-func doctorLeftovers(ctx context.Context, run git.Runner, root, temp string, tmp *reap.Input, processUses func() ([]reap.ProcUse, error)) []string {
+func doctorLeftovers(ctx context.Context, run git.Runner, root, temp string, tmp *reap.Input, processUses func() ([]reap.ProcUse, error)) (leftovers, warnings []string) {
 	c := reap.TakeCensus(ctx, reap.CensusInput{Root: root, SystemTemp: temp, Reap: tmp, ProcessUses: processUses, Git: run})
 	var out []string
 	if c.LeakedTemp.N > 0 {
@@ -43,11 +43,10 @@ func doctorLeftovers(ctx context.Context, run git.Runner, root, temp string, tmp
 	if c.StaleTmp.N > 0 {
 		out = append(out, fmt.Sprintf("%d entries under %s (%s) that `rota reap --kind tmp --apply` would remove; preview with `rota reap --kind tmp`", c.StaleTmp.N, tmp.TempRoot, strutil.HumanBytes(uint64(c.StaleTmp.Size))))
 	}
-	out = append(out, c.Warnings...)
 	if c.Prunable.N > 0 {
 		out = append(out, fmt.Sprintf("%d stale scratch worktrees that `rota reap --kind worktree --prunable --apply` would remove; preview with `rota reap --kind worktree --prunable`", c.Prunable.N))
 	}
-	return out
+	return out, c.Warnings
 }
 
 // doctorDiskInput fills the disk fields of in: the threshold from config
@@ -77,7 +76,8 @@ func (d *Deps) doctorDiskInput(ctx context.Context, in *doctor.Input, cfg any, r
 		if !d.SameVolume(temp, dir) {
 			temp = ""
 		}
-		return doctorLeftovers(ctx, d.Git, root, temp, in, d.ProcessUses), warn
+		left, censusWarn := doctorLeftovers(ctx, d.Git, root, temp, in, d.ProcessUses)
+		return left, append(warn, censusWarn...)
 	}
 }
 

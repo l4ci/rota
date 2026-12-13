@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/itemid"
 )
 
@@ -49,21 +48,21 @@ func NoteLockPath(lockDir, ref, kind string) string {
 // call slower than fsio.LockTimeout makes a waiting update fail with
 // fsio.ErrLockTimeout, and it is not retried.
 func UpdateNote(lockDir, ref, kind string, open func() (Notes, error), fn func(old string, found bool) (text string, write bool, err error)) (changed bool, err error) {
-	err = fsio.Locked(NoteLockPath(lockDir, ref, kind), fsio.LockTimeout, func() error {
-		n, err := open()
-		if err != nil {
-			return err
-		}
-		old, found, _, err := TrustedText(n, ref, kind)
-		if err != nil {
-			return err
-		}
-		text, write, err := fn(old, found)
-		if err != nil || !write {
-			return err
-		}
-		changed, err = n.NotePut(ref, kind, text)
-		return err
+	d := NoteDocs{LockPath: func(string) string { return NoteLockPath(lockDir, ref, kind) },
+		Open: func(string) (NoteSlot, string, error) {
+			n, err := open()
+			return trustedItemNote{ItemNote{Notes: n, Ref: ref, Kind: kind}}, ref, err
+		},
+	}
+	return d.update(ref, func(old string, found bool, _ string) (string, bool, error) {
+		return fn(old, found)
 	})
-	return changed, err
+}
+
+// Counted notes rewrite trusted parts only; document notes read the whole text.
+type trustedItemNote struct{ ItemNote }
+
+func (n trustedItemNote) Get() (string, bool, error) {
+	text, found, _, err := TrustedText(n.Notes, n.Ref, n.Kind)
+	return text, found, err
 }

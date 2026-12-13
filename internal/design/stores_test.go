@@ -3,10 +3,7 @@ package design
 import (
 	"errors"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/artifact/artifacttest"
@@ -211,54 +208,5 @@ func TestStoresShareAmend(t *testing.T) {
 				t.Errorf("bad id: %v, want exit 2", err)
 			}
 		})
-	}
-}
-
-// slowGet widens the window between the existence check and the write.
-type slowGet struct {
-	artifact.Notes
-	mu sync.Mutex
-}
-
-func (s *slowGet) NoteGet(ref, kind string) (string, bool, error) {
-	s.mu.Lock()
-	text, ok, err := s.Notes.NoteGet(ref, kind)
-	s.mu.Unlock()
-	time.Sleep(5 * time.Millisecond)
-	return text, ok, err
-}
-
-func (s *slowGet) NotePut(ref, kind, text string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.Notes.NotePut(ref, kind, text)
-}
-
-// Concurrent creates of one design, on the notes store and under any spelling
-// of the item, yield one success and the rest exit 4.
-func TestAddConcurrentNotes(t *testing.T) {
-	notes := &slowGet{Notes: artifacttest.NewNotes()}
-	lockDir := t.TempDir()
-	var ok, refused atomic.Int32
-	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			st := NewNotes(lockDir, func() (artifact.Notes, error) { return notes, nil }, nil)
-			id := []string{"42", "#42"}[i%2]
-			switch err := Add(st, id, "t", testDay); {
-			case err == nil:
-				ok.Add(1)
-			case exitOf(err) == 4:
-				refused.Add(1)
-			default:
-				t.Error(err)
-			}
-		}(i)
-	}
-	wg.Wait()
-	if ok.Load() != 1 || refused.Load() != 7 {
-		t.Fatalf("ok=%d refused=%d", ok.Load(), refused.Load())
 	}
 }

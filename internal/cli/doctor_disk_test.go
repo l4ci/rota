@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/doctor"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/reap"
@@ -63,7 +64,8 @@ func TestDoctorLeftoverHintsWithoutRunnableReap(t *testing.T) {
 				project = ""
 			}
 			in, _ := d.doctorReapInput(context.Background(), project)
-			got := strings.Join(doctorLeftovers(context.Background(), d.Git, project, sys, in, d.ProcessUses), "\n")
+			left, _ := doctorLeftovers(context.Background(), d.Git, project, sys, in, d.ProcessUses)
+			got := strings.Join(left, "\n")
 			if !strings.Contains(got, "1 leaked temp dirs") || strings.Contains(got, "`rota reap") {
 				t.Fatalf("unrunnable reap hint or lost count: %s", got)
 			}
@@ -90,7 +92,8 @@ func TestDoctorPrunableHintRemovesOnlyCountedCheckouts(t *testing.T) {
 	if in == nil || len(warn) != 0 {
 		t.Fatalf("input: %v, warnings: %v", in, warn)
 	}
-	hint := strings.Join(doctorLeftovers(context.Background(), d.Git, root, "", in, nil), "\n")
+	left, _ := doctorLeftovers(context.Background(), d.Git, root, "", in, nil)
+	hint := strings.Join(left, "\n")
 	preview := "rota reap --kind worktree --prunable"
 	apply := preview + " --apply"
 	if !strings.HasPrefix(hint, "1 stale scratch worktrees") || !strings.Contains(hint, "`"+apply+"`") {
@@ -141,7 +144,8 @@ func TestDoctorSysTmpHintRunsInProject(t *testing.T) {
 	if in == nil || len(warn) != 0 {
 		t.Fatalf("input: %v, warnings: %v", in, warn)
 	}
-	hint := strings.Join(doctorLeftovers(context.Background(), d.Git, root, sys, in, d.ProcessUses), "\n")
+	left, _ := doctorLeftovers(context.Background(), d.Git, root, sys, in, d.ProcessUses)
+	hint := strings.Join(left, "\n")
 	for _, command := range []string{"rota reap --kind systmp", "rota reap --kind systmp --apply"} {
 		if !strings.Contains(hint, "`"+command+"`") {
 			t.Fatalf("missing runnable command %q: %s", command, hint)
@@ -365,15 +369,15 @@ func TestDoctorLeftoversListsStaleProjectTempEntries(t *testing.T) {
 	in := reapInput(root, tempRoot, "worktree "+root+"\n")
 	in.ProcessUses = func() ([]reap.ProcUse, error) { return nil, nil }
 	want := "2 entries under " + tempRoot + " (2.0 KiB) that `rota reap --kind tmp --apply` would remove; preview with `rota reap --kind tmp`"
-	got := doctorLeftovers(context.Background(), run, "", t.TempDir(), &in, nil)
+	got, _ := doctorLeftovers(context.Background(), run, "", t.TempDir(), &in, nil)
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("leftovers = %q, want [%q]", got, want)
 	}
-	if got := doctorLeftovers(context.Background(), run, "", t.TempDir(), nil, nil); len(got) != 0 {
+	if got, _ := doctorLeftovers(context.Background(), run, "", t.TempDir(), nil, nil); len(got) != 0 {
 		t.Fatalf("no temp root: leftovers = %q", got)
 	}
 	in.TempRoot = filepath.Join(tempRoot, "absent")
-	if got := doctorLeftovers(context.Background(), run, "", t.TempDir(), &in, nil); len(got) != 0 {
+	if got, _ := doctorLeftovers(context.Background(), run, "", t.TempDir(), &in, nil); len(got) != 0 {
 		t.Fatalf("missing temp root was created or listed: %q", got)
 	}
 }
@@ -396,28 +400,109 @@ func ageTree(t *testing.T, dir string, ts time.Time) {
 	os.Chtimes(dir, ts, ts)
 }
 
-// Doctor's hint says `rota reap --kind tmp` lists what it counted, so an
-// unowned root (no rota .gitignore) must read 0 on both sides.
-func TestDoctorAndReapAgreeOnAnUnownedTempRoot(t *testing.T) {
-	now := time.Now()
-	tempRoot := t.TempDir()
-	old := filepath.Join(tempRoot, "old-run")
-	if err := os.MkdirAll(old, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ageTree(t, old, now.Add(-3*time.Hour))
-	run := func(context.Context, string, ...string) (git.Result, error) { return git.Result{ExitCode: 1}, nil }
-	in := reapInput(t.TempDir(), tempRoot, "worktree /nowhere\n")
-	got := doctorLeftovers(context.Background(), run, "", t.TempDir(), &in, nil)
-	if len(got) != 1 || !strings.Contains(got[0], "not a temp root") || strings.Contains(got[0], "entries under") {
-		t.Errorf("doctor counted an unowned root or dropped reap's warning: %q", got)
-	}
-	res, err := reap.Find(context.Background(), in, []string{reap.KindTmp})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Candidates) != 0 {
-		t.Errorf("reap listed %v from an unowned root", res.Candidates)
+// An unowned temp root produces a real census warning, not reclaimable space.
+// Follow it through the CLI adapter into doctor's final disk hint.
+func TestDoctorDiskCensusWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		name, preflight string
+		leaked          bool
+	}{
+		{name: "no-leftovers"},
+		{name: "with-leftovers", leaked: true},
+		{name: "invalid-registry", preflight: "registry"},
+		{name: "invalid-round-config", preflight: "round"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, sys := t.TempDir(), t.TempDir()
+			tempRoot := filepath.Join(root, ".rota", "tmp")
+			old := filepath.Join(tempRoot, "old-run")
+			if err := os.MkdirAll(old, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			ageTree(t, old, time.Now().Add(-3*time.Hour))
+			warning := tempRoot + " is not a temp root rota made (a symlink, or no rota .gitignore); tmp candidates skipped"
+			var wantLeft, wantWarn []string
+			if tc.leaked {
+				leaked := filepath.Join(sys, "rota-smoke.old")
+				if err := os.Mkdir(leaked, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				ageTree(t, leaked, time.Now().Add(-3*time.Hour))
+				wantLeft = []string{"1 leaked temp dirs under " + sys + " (1.0 KiB) that `rota reap --kind systmp --apply` would remove; preview with `rota reap --kind systmp`"}
+			}
+			if tc.preflight != "" {
+				path, body := "workers.json", "broken"
+				if tc.preflight == "round" {
+					path, body = "config.json", `{"round":{"roster":42}}`
+				}
+				if err := os.WriteFile(filepath.Join(root, ".rota", path), []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				// A file in place of the system temp root makes ReadDir fail on every
+				// platform, including when tests run as root.
+				sys = filepath.Join(sys, "not-a-directory")
+				if err := os.WriteFile(sys, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				warning = "system temp dir unreadable: "
+			}
+			d := testDeps()
+			d.Git = func(_ context.Context, _ string, args ...string) (git.Result, error) {
+				if args[0] == "rev-parse" {
+					return git.Result{Stdout: filepath.Join(root, ".git") + "\n"}, nil
+				}
+				return git.Result{Stdout: "worktree " + root + "\n"}, nil
+			}
+			d.ReapEnv = func(context.Context, string) (round.Env, reap.HostOps) {
+				return round.Env{
+					Git: d.Git, Base: "main", Worker: round.FromWorkerEnv(worker.Env{Config: worker.NoConfig}),
+					Snapshot: func(context.Context) ([]host.Agent, error) { return nil, nil },
+				}, nil
+			}
+			d.TempDir = func() string { return sys }
+			d.ProcessUses = func() ([]reap.ProcUse, error) { return nil, nil }
+			d.DiskUsage = fixedDisk(1000, 100000)
+			d.SameVolume = func(string, string) bool { return true }
+			in := doctor.Input{
+				Dir: root,
+				Exec: func(context.Context, proc.Cmd) (proc.Result, error) {
+					return proc.Result{}, nil
+				},
+				Look: func(string) (string, bool) { return "", false },
+			}
+			d.doctorDiskInput(context.Background(), &in, nil, root)
+			left, warn := in.ScanLeftovers()
+			t.Logf("reclaimable entries: %d; diagnostics: %d", len(left), len(warn))
+			if !reflect.DeepEqual(left, wantLeft) {
+				t.Errorf("leftovers = %q, want %q", left, wantLeft)
+			}
+			if tc.preflight != "" {
+				if len(warn) != 2 || !strings.HasPrefix(warn[0], "cleanup unavailable: ") || !strings.HasPrefix(warn[1], warning) {
+					t.Fatalf("preflight and census diagnostics must both survive: %q", warn)
+				}
+				wantWarn = warn
+			} else {
+				wantWarn = []string{warning}
+				if !reflect.DeepEqual(warn, wantWarn) {
+					t.Errorf("census warnings = %q, want %q", warn, wantWarn)
+				}
+			}
+			for _, check := range doctor.Run(context.Background(), in).Checks {
+				if check.Name != "disk" {
+					continue
+				}
+				want := "free space before a round; set doctor.minFreeDiskPercent to change the threshold"
+				if tc.leaked {
+					want = "reclaimable rota leftovers: " + wantLeft[0]
+				}
+				want += "; " + strings.Join(wantWarn, "; ")
+				if check.Status != doctor.Warn || check.Hint != want {
+					t.Fatalf("census diagnostic lost or labeled reclaimable: %+v", check)
+				}
+				return
+			}
+			t.Fatal("missing low-disk warning")
+		})
 	}
 }
 
@@ -441,7 +526,7 @@ func TestDoctorLeftoversSkipsHeldTmpEntries(t *testing.T) {
 		return []reap.ProcUse{{PID: 7, Paths: []string{filepath.Join(tempRoot, "busy")}}}, nil
 	}
 	run := func(context.Context, string, ...string) (git.Result, error) { return git.Result{ExitCode: 1}, nil }
-	got := doctorLeftovers(context.Background(), run, "", t.TempDir(), &in, nil)
+	got, _ := doctorLeftovers(context.Background(), run, "", t.TempDir(), &in, nil)
 	if len(got) != 1 || !strings.HasPrefix(got[0], "1 entries under ") {
 		t.Fatalf("leftovers = %q, want one line counting only the unheld entry", got)
 	}

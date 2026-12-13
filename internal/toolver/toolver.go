@@ -44,7 +44,7 @@ var npmAliases = map[string]string{
 
 var (
 	specRe      = regexp.MustCompile(`^(\d+(?:\.\d+){0,2})`)
-	goModRe     = regexp.MustCompile(`(?m)^go\s+(\d+\.\d+(?:\.\d+)?)\s*$`)
+	goModRe     = regexp.MustCompile(`(?m)^go\s+(\d+\.\d+(?:\.\d+)?)\s*(?://[^\n]*)?$`)
 	pyReqRe     = regexp.MustCompile(`(?m)^requires-python\s*=\s*["']([^"']*)["']`)
 	pyBoundRe   = regexp.MustCompile(`(?:>=|~=|==|>)\s*(\d+(?:\.\d+)*)`)
 	swiftToolRe = regexp.MustCompile(`swift-tools-version\s*:?\s*(\d+(?:\.\d+)*)`)

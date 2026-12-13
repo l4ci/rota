@@ -148,6 +148,8 @@ printf '%s' "$BODY" | rota knowledge add --external --topic Godot --title "Tween
 
 `--seen` takes `tool@version` entries separated by spaces or commas. Tool names are lowercase. A bare tool (`--seen godot`) takes its version from the project's manifests and exits 3 naming the tool when none is found. `query --external` marks a bullet whose project runs a newer major.minor, for example `(seen on godot 4.6, project on 4.8: recheck)`.
 
+For Go, detection reads the `go` directive in `go.mod`, including directives with a trailing `//` comment. The nearest manifest supplying a tool's version wins within the project.
+
 ## Edit a bullet
 
 Three verbs change a bullet that is already there. Each needs a clean, current clone, edits one bullet, commits with no trailer and lands by the repo's policy like `add`, printing where it went. A rejected push gets the same single `git pull --rebase` retry.
