@@ -48,6 +48,7 @@ FAST_PATH_MAP=(
   'test/lib/*|infra'
   # each test library also runs the section that tests its behaviour (#4740)
   'test/lib/isolate.sh|section:116_test_isolation.sh'
+  'test/lib/isolate.sh|section:181_git_environment_isolation.sh'
   'test/lib/gate-lock*|section:107_gate_lock.sh'
   'test/lib/forge_state.sh|section:176_shared_forge_fakes.sh'
   'test/lib/common.sh|section:178_json_helpers.sh'

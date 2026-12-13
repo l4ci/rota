@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/gitiso"
 )
 
 // Identity is the default author and committer of a fixture commit, so a test
@@ -31,7 +33,7 @@ var FixtureIdentity = []string{"GIT_AUTHOR_NAME=Fixture", "GIT_AUTHOR_EMAIL=fixt
 var CLIGoldenIdentity = []string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@x", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@x"}
 
 // Runner runs git with a fixed environment. The zero value is Identity under
-// the test process's environment with the user's and system git config off; a non-nil Env replaces both, for a
+// the test process's environment with inherited Git config isolated; a non-nil Env replaces both, for a
 // harness that pins dates, HOME and PATH itself.
 type Runner struct {
 	Env []string
@@ -46,9 +48,7 @@ func (r Runner) Run(t testing.TB, dir string, args ...string) string {
 	if r.Env != nil {
 		cmd.Env = r.Env
 	} else {
-		// Last, so they win over a developer's own values: a global signing
-		// key, hooksPath or init template must not reach a fixture.
-		cmd.Env = append(append(slices.Clone(Identity), os.Environ()...), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		cmd.Env = append(slices.Clone(Identity), gitiso.Env(os.Environ())...)
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -179,12 +179,11 @@ func Project(t testing.TB, config string) string {
 // SetIdentity puts Identity (or ident, when given as KEY=value pairs) in the
 // test process's environment, for a TestMain whose code under test commits or
 // merges itself (the gate, ship). It also turns the user's and system git
-// config off for those children, as Runner does for fixture git, so a
+// config off and drops inherited environment config, as Runner does for fixture git, so a
 // developer's signing key or hooks cannot fail a valid merge. A test of git
 // configuration selects its own file with t.Setenv afterwards.
 func SetIdentity(ident ...string) {
-	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	os.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	gitiso.Scrub()
 	if len(ident) == 0 {
 		ident = Identity
 	}
