@@ -1,7 +1,10 @@
 package roundtick
 
 import (
+	"errors"
 	"fmt"
+	"github.com/l4ci/rota/internal/config"
+	"github.com/l4ci/rota/internal/roundcfg"
 	"time"
 
 	"github.com/l4ci/rota/internal/stamp"
@@ -94,4 +97,87 @@ func reviewReadySince(records []verdict.Record, head string) time.Time {
 		}
 	}
 	return since
+}
+
+// ReadinessReads is the project-wide reads every PR's readiness depends on,
+// each with its read error. A failed read never falls back to its zero value
+// silently: Of holds the PR and reports the error, since the zero policy, fill
+// or store could let a PR merge that the real value would have held.
+type ReadinessReads struct {
+	Policy    config.ReviewPolicy
+	PolicyErr error
+	Fill      roundcfg.TrainFill
+	FillErr   error
+	Store     worker.BounceStore
+	StoreErr  error
+}
+
+// ReadReadiness reads the three inputs from the merged config and the bounce
+// store opener.
+func ReadReadiness(cfg any, openStore func() (worker.BounceStore, error)) ReadinessReads {
+	var r ReadinessReads
+	r.Policy, r.PolicyErr = config.ReviewPolicyOf(cfg)
+	r.Fill, r.FillErr = roundcfg.TrainFillFromConfig(cfg)
+	r.Store, r.StoreErr = openStore()
+	return r
+}
+
+// Err joins the failed project-wide reads, nil when all three read.
+func (r ReadinessReads) Err() error {
+	var errs []error
+	if r.PolicyErr != nil {
+		errs = append(errs, fmt.Errorf("review policy: %w", r.PolicyErr))
+	}
+	if r.FillErr != nil {
+		errs = append(errs, fmt.Errorf("train fill: %w", r.FillErr))
+	}
+	if r.StoreErr != nil {
+		errs = append(errs, fmt.Errorf("bounce store: %w", r.StoreErr))
+	}
+	return errors.Join(errs...)
+}
+
+// ReadinessPR is what the caller resolves per PR: the branch head ("" when it
+// cannot be resolved), the autopilot state, the recorded verdicts and a lazy
+// review-depth resolver.
+type ReadinessPR struct {
+	Head, PR, Target, Issue string
+	State                   State
+	DoneAt                  time.Time
+	Records                 []verdict.Record
+	Depth                   func() (worker.ReviewDepth, error)
+}
+
+// Of assembles the ReadinessOf input for one PR. A failed policy, fill, store
+// or bounce-count read returns a not-ready verdict and the error.
+func (r ReadinessReads) Of(p ReadinessPR) (Readiness, error) {
+	if p.Head == "" {
+		return Readiness{}, nil
+	}
+	if err := r.Err(); err != nil {
+		return Readiness{}, err
+	}
+	bounceHead := ""
+	if p.Issue != "" && r.Store != nil {
+		_, head, err := r.Store.Count(p.Issue)
+		if err != nil {
+			return Readiness{}, fmt.Errorf("bounce count for %s: %w", p.Issue, err)
+		}
+		bounceHead = head
+	}
+	// Keep the done clock for disabled project reviews even if an optional
+	// review was recorded. Missing reviews need the branch's resolved depth.
+	reviewOff := r.Fill.Enabled() && r.Policy.Default == config.DepthNone
+	if r.Fill.Enabled() && len(verdict.Recorded(p.Records, p.Head)) == 0 {
+		res, err := p.Depth()
+		reviewOff = err == nil && res.Depth == config.DepthNone
+	}
+	return ReadinessOf(ReadinessInput{
+		Head: p.Head, PR: p.PR, Names: []string{p.Target}, State: p.State,
+		BounceHead: bounceHead, ReviewOff: reviewOff, DoneAt: p.DoneAt,
+		Records: p.Records, CrossNone: func() bool {
+			res, err := p.Depth()
+			return err == nil && res.CrossOffByLabel()
+		},
+	}), nil
 }

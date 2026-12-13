@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -22,7 +21,6 @@ import (
 	"github.com/l4ci/rota/internal/roundtick"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/tracker"
-	"github.com/l4ci/rota/internal/verdict"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -362,22 +360,21 @@ func waitingPRs(c *Ctx, root string) []waitingPR {
 			state = roundtick.LoadState(cd, round)
 		}
 	}
-	return waitingPRsWithState(c, root, state)
+	out, err := waitingPRsWithState(c, root, state)
+	if err != nil {
+		c.Warn("%v", err)
+	}
+	return out
 }
 
-func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR {
+// waitingPRsWithState lists the waiting PRs with their readiness. A PR whose
+// readiness inputs failed to read is listed not ready, and the error comes
+// back with it for the caller to report.
+func waitingPRsWithState(c *Ctx, root string, state roundtick.State) ([]waitingPR, error) {
 	reg := worker.LoadRegistryTolerant(root)
 	cfg := c.projectConfig(root)
-	policy, _ := config.ReviewPolicyOf(cfg)
-	fill, _ := roundcfg.TrainFillFromConfig(cfg) // callers refuse a bad value before this
-	store, _ := c.deps().workerEnv().BounceStore(root)
-	bounceHead := func(issue string) string {
-		if store == nil || issue == "" {
-			return ""
-		}
-		_, head, _ := store.Count(issue)
-		return head
-	}
+	reads := roundtick.ReadReadiness(cfg, func() (worker.BounceStore, error) { return c.deps().workerEnv().BounceStore(root) })
+	var readErrs []error
 	vc := shipVerdict(c, root, root)
 	defBase := ""
 	// prBody reads a waiting PR's body, once per PR per pass, so the Door line
@@ -445,23 +442,14 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 			return roundtick.Readiness{}
 		}
 		head := strings.TrimSpace(r.Stdout)
-		records := vc.Store.Branch(vc.Repo, branch)
-		depth := resolveDepth(branch, pr, base)
-		// Keep the done clock for disabled project reviews even if an optional
-		// review was recorded. Missing reviews need the branch's resolved depth.
-		reviewOff := fill.Enabled() && policy.Default == config.DepthNone
-		if fill.Enabled() && len(verdict.Recorded(records, head)) == 0 {
-			res, err := depth()
-			reviewOff = err == nil && res.Depth == config.DepthNone
-		}
-		return roundtick.ReadinessOf(roundtick.ReadinessInput{
-			Head: head, PR: pr, Names: []string{target}, State: state,
-			BounceHead: bounceHead(issue), ReviewOff: reviewOff, DoneAt: doneAt,
-			Records: records, CrossNone: func() bool {
-				res, err := depth()
-				return err == nil && res.CrossOffByLabel()
-			},
+		rd, err := reads.Of(roundtick.ReadinessPR{
+			Head: head, PR: pr, Target: target, Issue: issue, State: state, DoneAt: doneAt,
+			Records: vc.Store.Branch(vc.Repo, branch), Depth: resolveDepth(branch, pr, base),
 		})
+		if err != nil {
+			readErrs = append(readErrs, fmt.Errorf("PR %s held: %w", pr, err))
+		}
+		return rd
 	}
 	var out []waitingPR
 	for _, s := range reg.Slots() {
@@ -482,7 +470,7 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) []waitingPR
 			out = append(out, waitingPR{PR: q.PR, Slot: q.From, Branch: q.Branch, Base: q.Base, Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate})
 		}
 	}
-	return openOnly(c, root, fillDefaultBase(out, defaultBase(c, root)))
+	return openOnly(c, root, fillDefaultBase(out, defaultBase(c, root))), errors.Join(readErrs...)
 }
 
 // openOnly drops the PRs the forge no longer lists as open: gate and train
