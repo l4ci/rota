@@ -83,9 +83,9 @@ func TestChangedLinesIgnoresDiffConfig(t *testing.T) {
 	}
 }
 
-// ChangedPaths returns byte-exact repository paths: no display quoting, no
+// Path lists return byte-exact repository paths: no display quoting, no
 // trimming, whatever core.quotePath says. The names feed path matching.
-func TestChangedPathsExactNames(t *testing.T) {
+func TestPathListsExactNames(t *testing.T) {
 	dir := gittest.NewRepo(t, "main")
 	ctx := context.Background()
 	gittest.Run(t, dir, "checkout", "-q", "-b", "feat")
@@ -106,25 +106,27 @@ func TestChangedPathsExactNames(t *testing.T) {
 	gittest.Run(t, dir, "commit", "-q", "-m", "odd names")
 	for _, quote := range []string{"true", "false"} {
 		gittest.Run(t, dir, "config", "core.quotePath", quote)
-		got, err := ChangedPaths(ctx, Exec, dir, "main...feat")
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := append([]string(nil), names...)
-		sort.Strings(got)
-		sort.Strings(want)
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("core.quotePath=%s: paths = %q, want %q", quote, got, want)
-		}
-		// a consumer matching the returned names against declared entries
-		// finds them: exact, directory and glob
-		for _, entry := range []string{" lead.txt", "trail.txt ", "sp ace/", "café.*"} {
-			hit := false
-			for _, p := range got {
-				hit = hit || pathglob.MatchEntry(pathglob.SingleLevel, entry, p)
+		for _, list := range []func(context.Context, Runner, string, string) ([]string, error){ChangedPaths, DiffFiles} {
+			got, err := list(ctx, Exec, dir, "main...feat")
+			if err != nil {
+				t.Fatal(err)
 			}
-			if !hit {
-				t.Errorf("core.quotePath=%s: entry %q matches none of %q", quote, entry, got)
+			want := append([]string(nil), names...)
+			sort.Strings(got)
+			sort.Strings(want)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("core.quotePath=%s: paths = %q, want %q", quote, got, want)
+			}
+			// a consumer matching the returned names against declared entries
+			// finds them: exact, directory and glob
+			for _, entry := range []string{" lead.txt", "trail.txt ", "sp ace/", "café.*"} {
+				hit := false
+				for _, p := range got {
+					hit = hit || pathglob.MatchEntry(pathglob.SingleLevel, entry, p)
+				}
+				if !hit {
+					t.Errorf("core.quotePath=%s: entry %q matches none of %q", quote, entry, got)
+				}
 			}
 		}
 	}
@@ -193,14 +195,28 @@ func TestRemoteBase(t *testing.T) {
 
 func TestExitErrorCarriesStderr(t *testing.T) {
 	dir := gittest.NewRepo(t, "main")
-	_, err := ChangedPaths(context.Background(), Exec, dir, "nope...main")
 	var ee *ExitError
-	if !errors.As(err, &ee) || ee.ExitCode == 0 || !strings.Contains(ee.Stderr, "nope") {
-		t.Fatalf("err = %#v, want ExitError with git's stderr", err)
+	for _, list := range []func(context.Context, Runner, string, string) ([]string, error){ChangedPaths, DiffFiles} {
+		_, err := list(context.Background(), Exec, dir, "nope...main")
+		if !errors.As(err, &ee) || ee.ExitCode == 0 || !strings.Contains(ee.Stderr, "nope") {
+			t.Fatalf("err = %#v, want ExitError with git's stderr", err)
+		}
 	}
-	_, err = Repo{Dir: dir}.ChangedLines(context.Background(), "nope...main")
+	_, err := Repo{Dir: dir}.ChangedLines(context.Background(), "nope...main")
 	if !errors.As(err, &ee) || ee.Stderr == "" {
 		t.Fatalf("lines err = %#v", err)
+	}
+}
+
+func TestPathListsPropagateRunnerFailure(t *testing.T) {
+	want := errors.New("runner failed")
+	fail := func(context.Context, string, ...string) (Result, error) {
+		return Result{}, want
+	}
+	for _, list := range []func(context.Context, Runner, string, string) ([]string, error){ChangedPaths, DiffFiles} {
+		if got, err := list(context.Background(), fail, ".", "main...feat"); got != nil || !errors.Is(err, want) {
+			t.Errorf("paths = %q, err = %v; want nil, %v", got, err, want)
+		}
 	}
 }
 
@@ -219,8 +235,8 @@ func TestPathListingErrorNamesOptions(t *testing.T) {
 		want string
 	}{
 		{changed, "git diff --name-only -z --no-relative --end-of-options a..b exited 128"},
-		{files, "git diff --name-only -z --no-renames --end-of-options a..b exited 128"},
-		{unmerged, "git diff --name-only -z --diff-filter=U exited 128"},
+		{files, "git diff --name-only -z --no-relative --no-renames --end-of-options a..b exited 128"},
+		{unmerged, "git diff --name-only -z --no-relative --diff-filter=U exited 128"},
 	} {
 		if tc.err == nil || tc.err.Error() != tc.want {
 			t.Errorf("err = %v, want %q", tc.err, tc.want)
@@ -228,12 +244,14 @@ func TestPathListingErrorNamesOptions(t *testing.T) {
 	}
 }
 
-func TestChangedPathsRenameBinaryEmpty(t *testing.T) {
+func TestPathListsRenameBinaryEmpty(t *testing.T) {
 	dir := gittest.NewRepo(t, "main")
 	ctx := context.Background()
 	repo := Repo{Dir: dir}
-	if p, err := ChangedPaths(ctx, Exec, dir, "main...main"); err != nil || len(p) != 0 {
-		t.Fatalf("empty diff: %v, %v", p, err)
+	for _, list := range []func(context.Context, Runner, string, string) ([]string, error){ChangedPaths, DiffFiles} {
+		if p, err := list(ctx, Exec, dir, "main...main"); err != nil || p != nil {
+			t.Fatalf("empty diff: %v, %v", p, err)
+		}
 	}
 	if n, err := repo.ChangedLines(ctx, "main...main"); err != nil || n != 0 {
 		t.Fatalf("empty lines: %d, %v", n, err)
@@ -250,6 +268,10 @@ func TestChangedPathsRenameBinaryEmpty(t *testing.T) {
 	sort.Strings(paths)
 	if want := []string{"img.bin", "renamed.txt"}; !reflect.DeepEqual(paths, want) {
 		t.Fatalf("paths = %v, want %v", paths, want)
+	}
+	files, err := DiffFiles(ctx, Exec, dir, "main...feat")
+	if want := []string{"img.bin", "renamed.txt", "seed"}; err != nil || !reflect.DeepEqual(files, want) {
+		t.Fatalf("files = %v, %v; want %v", files, err, want)
 	}
 	// The one-line rename is a deletion plus an addition; the binary adds nothing.
 	if n, err := repo.ChangedLines(ctx, "main...feat"); err != nil || n != 2 {
