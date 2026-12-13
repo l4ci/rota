@@ -763,8 +763,8 @@ func (t *trainRun) pushSync(p trainPlan) error {
 
 // preview answers --plan: the pairs of members that really conflict, the
 // largest conflict-free subset in merge order and the members left out. It runs
-// no tests and touches no ref. Only pairs sharing a path are merge-tried, with
-// git merge-tree; three-way interactions between members are not looked for.
+// no tests and touches no ref. Every pair is merge-tried with git merge-tree;
+// three-way interactions between members are not looked for.
 func (t *trainRun) preview(p *trainPlanning) (bool, error) {
 	root, res := t.root, &p.res
 	foots, err := t.trainFootprints(root, p.baseRef, res.Members, p.headRef)
@@ -780,9 +780,6 @@ func (t *trainRun) preview(p *trainPlanning) (bool, error) {
 	for i := 0; i < n; i++ {
 		for j := i + 1; j < n; j++ {
 			both := pairwisePaths(foots[i].paths, foots[j].paths, nil)
-			if len(both) == 0 {
-				continue
-			}
 			conflict, _, code := pairwiseMergeConflict(t.git, root, p.headRef(res.Members[i]), p.headRef(res.Members[j]))
 			if code != 0 {
 				return trainBrokeResult(res, fmt.Sprintf("git merge-tree of %s and %s exited %d", memberLabel(res.Members[i]), memberLabel(res.Members[j]), code))

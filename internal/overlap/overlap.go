@@ -3,8 +3,9 @@
 //
 //   - Both compares two lists of CHANGED files (git diff output of two
 //     branches) by exact path equality, minus round.sharedPaths. The merge
-//     gate and the train use it: a real git conflict needs the same file
-//     edited on both sides, so a glob or directory has no meaning there.
+//     gate and the train use it for advisory shared paths, not Git conflict
+//     detection: disjoint changed paths can still conflict. Globs and
+//     directories have no meaning in these changed-file lists.
 //   - Paths compares two declared FOOTPRINTS (an issue's pointers, an open
 //     PR's files) where an entry may be a glob or a trailing-`/` directory.
 //     The readiness check uses it to warn before work starts, when only the
@@ -58,7 +59,7 @@ func Filter(paths, shared []string) []string {
 }
 
 // Both returns the sorted paths present in both lists that no shared entry
-// covers: the conflicting overlap of two branches' changes. It compares
+// covers: the shared portion of two branches' changes. It compares
 // changed files by exact equality; see the package doc for Paths.
 func Both(a, b, shared []string) []string {
 	inA := map[string]bool{}

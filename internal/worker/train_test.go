@@ -1071,27 +1071,60 @@ func planWorld(t *testing.T) *world {
 }
 
 func TestTrainPlanNamesLargestConflictFreeSubset(t *testing.T) {
-	w := planWorld(t)
-	before := gittest.Run(t, w.dir, "rev-parse", "main")
-	res, err := w.train(TrainOpts{Targets: []string{"b1", "b2", "b3"}, Plan: true})
-	if err != nil || res.Plan == nil || res.Changed || len(res.Landed) != 0 {
-		t.Fatalf("%+v %v", res, err)
-	}
-	p := res.Plan
-	if len(p.Conflicts) != 1 || p.Conflicts[0].A != "b1" || p.Conflicts[0].B != "b2" || strings.Join(p.Conflicts[0].Paths, ",") != "clash.txt" {
-		t.Errorf("conflicts: %+v", p.Conflicts)
-	}
-	if strings.Join(p.Landable, ",") != "b1,b3" {
-		t.Errorf("landable: %v", p.Landable)
-	}
-	if len(p.Blocked) != 1 || p.Blocked[0].Target != "b2" || strings.Join(p.Blocked[0].By, ",") != "b1" {
-		t.Errorf("blocked: %+v", p.Blocked)
-	}
-	if want := "rota worker train --base main --order b1,b3 b1 b3"; p.Command != want {
-		t.Errorf("command %q, want %q", p.Command, want)
-	}
-	if after := gittest.Run(t, w.dir, "rev-parse", "main"); after != before || w.onMain("b3.txt") {
-		t.Error("a plan must push and land nothing")
+	for _, c := range []struct {
+		name   string
+		shared string
+	}{
+		{"shared-file", "clash.txt"},
+		{"file-directory", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var w *world
+			if c.name == "file-directory" {
+				w = trainWorld(t, "false", "b1", "b2", "b3")
+				gittest.Run(t, w.dir, "checkout", "-q", "b1")
+				trainWrite(t, w, "a", "file")
+				gittest.Run(t, w.dir, "checkout", "-q", "b2")
+				if err := os.Mkdir(filepath.Join(w.dir, "a"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				trainWrite(t, w, "a/b", "child")
+				gittest.Run(t, w.dir, "checkout", "-q", "main")
+			} else {
+				w = planWorld(t)
+			}
+			before := gittest.Run(t, w.dir, "show-ref")
+			remoteBefore := gittest.Run(t, w.origin, "show-ref")
+			e := w.env(false)
+			e.Shell = func(_ context.Context, _, command string) (string, int) {
+				t.Errorf("preview ran a verification command: %s", command)
+				return "", 1
+			}
+			res, err := e.Train(bg, w.dir, TrainOpts{Base: "main", Targets: []string{"b1", "b2", "b3"}, Plan: true})
+			if err != nil || res.Verdict != landing.GatePlan || res.Plan == nil || res.Changed || len(res.Landed) != 0 {
+				t.Fatalf("%+v %v", res, err)
+			}
+			p := res.Plan
+			if len(p.Conflicts) != 1 || p.Conflicts[0].A != "b1" || p.Conflicts[0].B != "b2" || strings.Join(p.Conflicts[0].Paths, ",") != c.shared {
+				t.Errorf("conflicts: %+v", p.Conflicts)
+			}
+			if strings.Join(p.Landable, ",") != "b1,b3" {
+				t.Errorf("landable: %v", p.Landable)
+			}
+			if len(p.Blocked) != 1 || p.Blocked[0].Target != "b2" || strings.Join(p.Blocked[0].By, ",") != "b1" {
+				t.Errorf("blocked: %+v", p.Blocked)
+			}
+			if want := "rota worker train --base main --order b1,b3 b1 b3"; p.Command != want {
+				t.Errorf("command %q, want %q", p.Command, want)
+			}
+			t.Logf("conflicts=%d landable=%s command=%s", len(p.Conflicts), strings.Join(p.Landable, ","), p.Command)
+			if after := gittest.Run(t, w.dir, "show-ref"); after != before {
+				t.Error("a plan must move no local refs")
+			}
+			if after := gittest.Run(t, w.origin, "show-ref"); after != remoteBefore {
+				t.Error("a plan must move no remote refs")
+			}
+		})
 	}
 }
 
@@ -1162,10 +1195,23 @@ func TestTrainWithoutPlanStillStopsOnOrderConflict(t *testing.T) {
 }
 
 func TestPairwiseMergeFailureIsCheckBroke(t *testing.T) {
-	for _, plan := range []bool{true, false} {
-		t.Run(fmt.Sprintf("plan=%v", plan), func(t *testing.T) {
-			w := planWorld(t)
-			if !plan {
+	for _, c := range []struct {
+		name     string
+		plan     bool
+		disjoint bool
+	}{
+		{"preview shared paths", true, false},
+		{"preview disjoint paths", true, true},
+		{"gate", false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var w *world
+			if c.disjoint {
+				w = trainWorld(t, "false", "b1", "b2")
+			} else {
+				w = planWorld(t)
+			}
+			if !c.plan {
 				trainWrite(t, w, "main-only.txt", "main advanced")
 			}
 			e := w.env(false).WithDefaults()
@@ -1181,7 +1227,7 @@ func TestPairwiseMergeFailureIsCheckBroke(t *testing.T) {
 			var changed bool
 			var err error
 			wantMessage := "git merge-tree main b1 exited 128: injected failure"
-			if plan {
+			if c.plan {
 				res, runErr := e.Train(bg, w.dir, TrainOpts{Base: "main", Targets: []string{"b1", "b2"}, Plan: true})
 				verdict, message, changed, err = res.Verdict, res.Err, res.Changed, runErr
 				wantMessage = "git merge-tree of b1 and b2 exited 128"
