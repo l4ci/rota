@@ -28,48 +28,54 @@ type SessionDecision struct {
 	Line string
 }
 
-// ApplySession loads a readable session, applies its hook rule and persists
-// only the fields its rule merges onto the fresh state. An empty HandoffPath
-// means the session has nowhere to file a note, so no rule asks for one: all
+// ApplySession decides and persists under the session lock, merging only the
+// rule's owned fields. An empty HandoffPath means the session has nowhere to
+// file a note, so no rule asks for one: all
 // actions pass and leave the state untouched. That case, like an invalid,
 // missing or unreadable session, fails open (ok is false); a write failure does not suppress a decision.
 func ApplySession(in SessionIn) (d SessionDecision, ok bool) {
-	if in.HandoffPath == "" {
+	if in.HandoffPath == "" || in.Action < StopHandoff || in.Action > GuardPrompt {
 		return d, false
 	}
 	path, err := StatePath(in.CommonDir, in.SessionID)
 	if err != nil {
 		return d, false
 	}
+	// Retain a readable snapshot for fail-open decisions if locking fails.
+	// Successful transactions decide from the state reloaded under the lock.
 	st, found, err := ReadState(path)
 	if err != nil || !found {
 		return d, false
 	}
 	now := in.Now()
-	var merge func(cur, decided State) State
-	switch in.Action {
-	case StopHandoff:
-		d.StopDecision = DecideStop(in.Stop, st, in.Settings, StatHandoff(in.HandoffPath), in.HandoffPath, now)
-		merge = mergeStop
-	case GuardStop:
-		d.StopDecision = DecideGuardStop(st, in.Settings, StatHandoff(in.HandoffPath), now)
-		merge = mergeGuardStop
-	case GuardPrompt:
-		p := DecideGuardPrompt(st, in.Settings, now)
-		d.State, d.Persist, d.Line = p.State, p.Persist, p.Line
-		merge = mergeGuardWarned
-	default:
-		return d, false
+	decide := func(cur State) State {
+		switch in.Action {
+		case StopHandoff:
+			d.StopDecision = DecideStop(in.Stop, cur, in.Settings, StatHandoff(in.HandoffPath), in.HandoffPath, now)
+			return mergeStop(cur, d.State)
+		case GuardStop:
+			d.StopDecision = DecideGuardStop(cur, in.Settings, StatHandoff(in.HandoffPath), now)
+			return mergeGuardStop(cur, d.State)
+		case GuardPrompt:
+			p := DecideGuardPrompt(cur, in.Settings, now)
+			d.State, d.Persist, d.Line = p.State, p.Persist, p.Line
+			return mergeGuardWarned(cur, d.State)
+		}
+		return cur
 	}
-	if d.Persist {
-		_ = UpdateState(path, func(cur State, found bool) State {
-			if !found {
-				cur = st
-			}
-			// A statusline refresh may have landed since the decision: the
-			// rule's merge keeps its readings and the other rules' fields.
-			return merge(cur, d.State)
-		})
+	err = updateState(path, func(cur State, found bool) (State, bool) {
+		if !found {
+			return cur, false
+		}
+		ok = true
+		next := decide(cur)
+		return next, d.Persist
+	})
+	if err != nil && !ok {
+		// A lock failure keeps the old fail-open policy: return a decision
+		// from the readable snapshot even when its claim cannot be saved.
+		ok = true
+		decide(st)
 	}
-	return d, true
+	return d, ok
 }

@@ -128,9 +128,21 @@ func writeState(path string, st State) error {
 // UpdateState is a locked read-modify-write of one state file. mutate sees
 // the current state (found false and zero when missing or unreadable).
 func UpdateState(path string, mutate func(st State, found bool) State) error {
+	return updateState(path, func(st State, found bool) (State, bool) {
+		return mutate(st, found), true
+	})
+}
+
+// updateState also permits a read-only transaction: a silent hook decision
+// must not create missing state or refresh an unchanged session's mtime.
+func updateState(path string, mutate func(st State, found bool) (State, bool)) error {
 	return fsio.Locked(path, lockWait, func() error {
 		st, found, _ := ReadState(path)
-		return writeState(path, mutate(st, found))
+		st, persist := mutate(st, found)
+		if !persist {
+			return nil
+		}
+		return writeState(path, st)
 	})
 }
 
