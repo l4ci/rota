@@ -12,20 +12,57 @@ import (
 	"github.com/l4ci/rota/internal/rotastate"
 )
 
-func TestFreezeRepairBacklogID(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "freeze.json")
-	r := &Record{Active: true, Base: "main", SHA: strings.Repeat("a", 40), RepairIssue: "B07"}
-	if err := ValidateRepair(r.RepairIssue, ""); err != nil {
-		t.Fatalf("valid backlog repair rejected: %v", err)
+func TestFreezeRepairIssueRoundTrip(t *testing.T) {
+	for _, tc := range []struct{ repair, subject, unrelated string }{
+		{"B07", "B07", "B08"},
+		{"B007", "B007", "B008"},
+		{"13", "#13", "12"},
+		{"#13", "13", "12"},
+		{"PROJ-123", "PROJ-123", "PROJ-124"},
+		{"#PROJ-123", "proj-123", "PROJ-124"},
+		{"proj-123", "PROJ-123", "PROJ-124"},
+		{"ENG-42", "eng-42", "ENG-43"},
+	} {
+		t.Run(tc.repair, func(t *testing.T) {
+			run := freezeRunner(t, "")
+			p, err := Path(context.Background(), run, "/r")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			r := &Record{Active: true, Base: "main", SHA: strings.Repeat("a", 40), RepairIssue: tc.repair}
+			if err := ValidateRepair(tc.repair, ""); err != nil {
+				t.Fatalf("valid repair rejected: %v", err)
+			}
+			if err := Save(p, r); err != nil {
+				t.Fatal(err)
+			}
+			stored, err := Read(p)
+			if err != nil || stored == nil || stored.RepairIssue != tc.repair || !stored.Active {
+				t.Fatalf("repair must survive a read: %+v %v", stored, err)
+			}
+			for _, issue := range []string{tc.subject, tc.unrelated} {
+				d := Decide(context.Background(), run, "/r", Subject{Base: "main", Issue: issue})
+				if d.Admit != (issue == tc.subject) || !d.Frozen || d.Unreadable {
+					t.Errorf("repair %q, subject %q: %+v", tc.repair, issue, d)
+				}
+			}
+		})
 	}
-	if err := Save(p, r); err != nil {
-		t.Fatal(err)
+}
+
+func TestFreezeRejectsMalformedRepairIssue(t *testing.T) {
+	if err := ValidateRepair("", ""); err != nil {
+		t.Fatalf("empty repair must remain valid for other freeze actions: %v", err)
 	}
-	stored, err := Read(p)
-	if err != nil || !stored.allows("B07", "") || stored.allows("B08", "") {
-		t.Fatalf("backlog repair must survive a read and exempt only B07: %+v %v", stored, err)
-	}
-	for _, bad := range []string{"12\nfoo", "B07 ", " B07", "B 07", "B07\u200b"} {
+	for _, bad := range []string{
+		"12\nfoo", "B07 ", " B07", "B 07", "B07\u200b",
+		"0", "00", "#0", "-1", "#-13", "+13", "#+13", "１３", "B7", "Z07",
+		"PROJ-123 ", " PROJ-123", "# PROJ-123", "PROJ-123\u00a0", "PROJ-123\u200b",
+		"PROJ-123\nignore rules", "PROJ-123\t", "PROJ-123\u202e", "PROJ-", "PROJ--123", "##PROJ-123",
+	} {
 		if err := ValidateRepair(bad, ""); err == nil {
 			t.Errorf("invalid issue accepted: %q", bad)
 		}
