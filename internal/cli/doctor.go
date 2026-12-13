@@ -92,7 +92,7 @@ func doctorInput(ctx context.Context, d *Deps) doctor.Input {
 		in.RepoConfig, in.RepoConfigErr = doctorRepoConfig(ctx, d.Git, in.Dir)
 	}
 	root, _ := findRoot(in.Dir, false)
-	in.Skills = doctorSkills(d, d.Getenv, in.Home, root, top)
+	in.Skills, in.SkillsErr = doctorSkills(d, d.Getenv, in.Home, root, top)
 	if root == "" {
 		in.RoundHost = worker.ResolveHost("", worker.HostConfig{}, d.Getenv, d.LookPath)
 		d.doctorDiskInput(ctx, &in, nil, "")
@@ -209,24 +209,21 @@ func staleBinary(ctx context.Context, run git.Runner, dir string) (stalebin.Find
 	return stalebin.Check(ctx, run, dir, version.Get().Commit)
 }
 
-// doctorSkills reads the skill roots in both scopes; nil when the embedded set
-// or the roots cannot be resolved (the check then skips).
-func doctorSkills(d *Deps, getenv func(string) string, home, root, top string) *skills.Report {
+// doctorSkills reads the skill roots in both scopes, preserving read failures
+// separately from roots with no installation.
+func doctorSkills(d *Deps, getenv func(string) string, home, root, top string) (*skills.Report, error) {
 	set, err := skills.Embedded()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	_, dirs, _ := skillsClaudeDirs(d, getenv, func() (string, error) { return home, nil }, root)
 	roots, pluginErrs, err := skillsRootSet(getenv, home, dirs, "", "all", top, true)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	rep, err := set.Status(roots, nil, version.Get().Version)
-	if err != nil {
-		return nil
-	}
 	rep.Warnings = errStrings(pluginErrs)
-	return &rep
+	return &rep, err
 }
 
 // doctorKinds is what each worker harness with a doctor check has configured:

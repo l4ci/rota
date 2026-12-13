@@ -8,8 +8,8 @@ import (
 )
 
 // skills compares the installed skill sets with the binary's. It skips until
-// something is installed (the repo's opt-in rule) and fails only on a broken
-// install: another digest, or missing, edited or unmanaged files.
+// something is installed (the repo's opt-in rule) and fails on read errors or a
+// broken install: another digest, or missing, edited or unmanaged files.
 func (d *runner) skills() Check {
 	c := d.skillsCheck()
 	rep := d.in.Skills
@@ -28,6 +28,9 @@ func (d *runner) skillsCheck() Check {
 	const name = "skills"
 	const installHint = "run: rota skills install"
 	const pluginHint = "run /rota:rota-install in Claude Code (binary to the plugin's version) or claude plugin update rota@rota"
+	if err := d.in.SkillsErr; err != nil {
+		return fail(name, err.Error(), installHint)
+	}
 	var have []skills.RootStatus
 	if rep := d.in.Skills; rep != nil {
 		for _, r := range rep.Roots {

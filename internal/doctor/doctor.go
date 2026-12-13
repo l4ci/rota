@@ -129,6 +129,9 @@ type Input struct {
 	// Skills is the state of the installed skill sets (skills.Set.Status);
 	// nil when nothing was read.
 	Skills *skills.Report
+	// SkillsErr is a failure resolving or reading the installed skill sets;
+	// it must not be interpreted as an absent installation.
+	SkillsErr error
 
 	// StaleMilestoneFiles are the .rota/milestones/*.md names left over while
 	// milestones live on the tracker; empty adds no line.
