@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/itembody"
+	"github.com/l4ci/rota/internal/mdfence"
 	"github.com/l4ci/rota/internal/section"
 )
 
@@ -47,7 +47,7 @@ var (
 // Section extraction and the stored document retain their raw Markdown.
 func tasksLines(body string) []string {
 	lines := strings.Split(strings.ReplaceAll(section.Body(body, "Tasks"), "\r", ""), "\n")
-	var fence bulletfmt.CodeFence
+	var fence mdfence.Scanner
 	out := lines[:0]
 	for _, line := range lines {
 		// Fences may be nested inside a task or one of its sub-bullets.
