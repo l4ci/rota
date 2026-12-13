@@ -938,7 +938,9 @@ Runs only under `autonomy.level: auto`; under `off` or `roundtrip` both verbs ex
 1. repair the safe drift (`reconcile --apply`);
 2. gate and merge every finished PR, as one `worker train` when several wait, at most
    `round.autopilotCap` (default 3) per tick, and only under `ship.mergeApproval: none`.
-   When train fill thresholds are enabled, wait for their count or age rule first;
+   When train fill thresholds are enabled, wait for their count or age rule first.
+   When the tick cannot read the review policy, the train fill settings, the bounce store
+   or a PR's bounce count, it holds the PR and warns; it never guesses a default;
 3. start the [follow-ups](#follow-ups) a person asked for, before any backlog work and within
    the same `round.autopilotCap`;
 4. run the architecture-review trigger (`rota round architecture`): when the
