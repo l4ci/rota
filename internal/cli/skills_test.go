@@ -385,19 +385,13 @@ func TestSkillsCoverWorkAccounts(t *testing.T) {
 		}
 	}
 
-	// doctor reads the same roots, so the lagging account would show there.
-	rep := doctorSkills(testDeps(), os.Getenv, home, proj, "")
-	if rep == nil {
-		t.Fatal("doctor skills nil")
-	}
-	n := 0
-	for _, r := range rep.Roots {
-		if r.Agent == "claude" && r.Scope == "user" && r.Installed {
-			n++
-		}
-	}
-	if n != 3 {
-		t.Errorf("doctor sees %d installed claude user roots, want 3", n)
+	// Exercise doctor's CLI seam, including each configured account root.
+	deps := doctorDeps(t, map[string]string{"git": `case "$1" in remote) exit 2;; esac; exit 0`})
+	t.Setenv("HOME", home)
+	_, out, _ := rotaInWith(t, deps, proj, "doctor", "--json")
+	_, checks := doctorData(t, out)
+	if c := checks["skills"]; c["status"] != "pass" || !strings.Contains(c["detail"].(string), "3 roots match") {
+		t.Errorf("doctor account roots: %v", c)
 	}
 
 	code, env, _ = skillsRun(t, home, proj, "skills", "uninstall", "--agent", "claude")

@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/doctor"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/pidlive"
 	"github.com/l4ci/rota/internal/skills"
@@ -171,6 +174,84 @@ func TestDoctorSkillsCheck(t *testing.T) {
 	os.WriteFile(filepath.Join(home, ".claude", "skills", "rota-work", "SKILL.md"), []byte("mine\n"), 0o644)
 	if c := skills(); c["status"] != "fail" || c["hint"] != "run: rota skills update --overwrite" {
 		t.Errorf("edited: %v", c)
+	}
+}
+
+// A manifest read failure remains a failed check, without repairing the install.
+func TestDoctorSkillsReadFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope, agent string
+		otherRoots         bool
+	}{
+		{"only installed root", "user", "claude", false},
+		{"user claude beside healthy roots", "user", "claude", true},
+		{"user codex beside healthy roots", "user", "codex", true},
+		{"project claude beside healthy roots", "project", "claude", true},
+		{"project codex beside healthy roots", "project", "codex", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := doctorDeps(t, map[string]string{"git": `case "$1" in remote) exit 2;; esac; exit 0`})
+			dir, _ := filepath.EvalSymlinks(t.TempDir())
+			gittest.Init(t, dir, "main")
+			installScope, installAgent := tc.scope, tc.agent
+			if tc.otherRoots {
+				installScope, installAgent = "", "all"
+			}
+			if code, out, stderr := rotaInWith(t, d, dir, "skills", "install", "--scope", installScope, "--agent", installAgent); code != 0 {
+				t.Fatalf("install: %d %s %s", code, out, stderr)
+			}
+			_, out, _ := rotaInWith(t, d, dir, "doctor", "--json")
+			_, checks := doctorData(t, out)
+			if c := checks["skills"]; c["status"] != "pass" {
+				t.Fatalf("before corruption: %v", c)
+			}
+			base := os.Getenv("HOME")
+			if tc.scope == "project" {
+				base = dir
+			}
+			agentDir := ".claude"
+			if tc.agent == "codex" {
+				agentDir = ".agents"
+			}
+			root := filepath.Join(base, agentDir, "skills")
+			manifest := filepath.Join(root, skills.ManifestName)
+			if err := os.WriteFile(manifest, []byte("{"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			snapshot := func() map[string]string {
+				t.Helper()
+				files := map[string]string{}
+				if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+					if err != nil || entry.IsDir() {
+						return err
+					}
+					b, err := os.ReadFile(path)
+					files[path] = string(b)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return files
+			}
+			before := snapshot()
+			code, out, _ := rotaInWith(t, d, dir, "doctor", "--json")
+			ok, checks := doctorData(t, out)
+			c := checks["skills"]
+			if code != 1 || ok || c["status"] != "fail" {
+				t.Errorf("corrupt manifest: exit %d, ok %v, check %v", code, ok, c)
+			}
+			for _, want := range []string{root, "skills manifest is corrupt", "unexpected end of JSON input"} {
+				if !strings.Contains(c["detail"].(string), want) {
+					t.Errorf("detail %q must contain %q", c["detail"], want)
+				}
+			}
+			if c["hint"] != "run: rota skills install" {
+				t.Errorf("repair hint: %v", c)
+			}
+			if after := snapshot(); !reflect.DeepEqual(before, after) {
+				t.Error("doctor changed the corrupt manifest or installed files")
+			}
+		})
 	}
 }
 
