@@ -854,7 +854,8 @@ Settings for the orchestrator handoff (`rota hook stop`, `rota hook session-star
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `orchestrator.handoffThreshold` | `75` | Context percentage (integer, 1 to 100) at which the Stop hook blocks the orchestrator until it has written a handoff. |
+| `orchestrator.handoffThreshold` | `75` | Context percentage (integer, 1 to 100) at which the Stop hook asks for an orchestrator handoff, once per crossing. |
+| `orchestrator.contextGuard` | `block` | `block` asks for the handoff with at most 2 Stop blocks per crossing; `off` disables this context block for maintainers who stay in one session. Usage switching remains independent. |
 | `orchestrator.model` | `opus` | Model of the orchestrator session and of planning, exploration and verification subagents. |
 | `orchestrator.command` | unset | Command `rota orchestrate` and `rota worker session ensure` start for a Claude orchestrator. Unset builds `claude --model <orchestrator.model> --permission-mode auto`. |
 | `orchestrator.restartPrompt` | `Continue as orchestrator: read the handoff injected at session start, run rota round status, and resume the round.` | Appended as the last argument of a restart, never of the first start (non-empty string). |
@@ -862,6 +863,8 @@ Settings for the orchestrator handoff (`rota hook stop`, `rota hook session-star
 | `orchestrator.switchOnUsage` | `false` | Opt in to moving the orchestrator to another account before a usage limit: the Stop hook then also blocks for a handoff at `usageThreshold`, and `rota keepalive run` restarts under another account (boolean). See [unattended rounds](unattended-rounds.md). |
 | `orchestrator.usageThreshold` | `90` | Percent (integer, 1 to 100) of the 5-hour or weekly window at which the Stop hook asks for that handoff. Read only when `switchOnUsage` is `true`. |
 | `orchestrator.escalateIssue` | `0` | Issue number, or a key like `PROJ-123` on a key-based tracker, the breaker's escalation comment goes on (integer or string). `0` or empty is unset: the breaker raises a host notification and a warning only. |
+
+After a requested handoff is written, later stops in the same crossing pass even after the note ages. A fresh context reading below `orchestrator.handoffThreshold` resets the crossing, including after `/compact`. The hook asks the agent to ask the maintainer to `/clear` or `/compact` and then run `/rota-orchestrate`; it does not end the round. To stay in one session without context blocks, run `rota config set orchestrator.contextGuard off`.
 
 An invalid `restartPrompt` or `escalateIssue` makes `rota keepalive run` (and, for `escalateIssue`, `rota limit watch`) exit 5 and name the command that fixes it. Any other out-of-range value here exits 70 in a verb that reads it. The hooks treat a bad value as a pass and never block. The state age limit (120 s), handoff age limit (900 s), block cap (2), restart cap (10), breaker (3) and backoff (5 s) are fixed; see [Upgrading from the old keys](#upgrading-from-the-old-keys).
 

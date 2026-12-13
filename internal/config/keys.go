@@ -323,6 +323,7 @@ var Keys = []Key{
 	k("work.contextGuard", ScopeTaste, "warn", false, TypeEnum, "/rota-work: What a session that is not an orchestrator does at orchestrator.handoffThreshold, where rota hooks are installed. warn adds one line to the next prompt recommending /rota-pause; auto also has the Stop hook ask for /rota-pause at the next task boundary, a couple of times; off does nothing.", "warn", "off", "auto"),
 
 	bounded(k("orchestrator.handoffThreshold", ScopeMachine, num("75"), false, TypeInt, "Context percentage, 1 to 100, at which the Stop hook blocks until the orchestrator writes a handoff."), 1, 100),
+	k("orchestrator.contextGuard", ScopeMachine, "block", false, TypeEnum, "Orchestrator Stop hook at handoffThreshold: block asks for a handoff once per context crossing, with a capped block budget; off disables the context block. Usage switching remains independent.", "block", "off"),
 	k("orchestrator.restartPrompt", ScopeMachine, "Continue as orchestrator: read the handoff injected at session start, run rota round status, and resume the round.", false, TypeString, "Text appended as the last argument of a restart. Must not be empty."),
 	bounded(k(EscalateIssueKey, ScopeMachine, num("0"), false, TypeIssue, "Issue number, or key like PROJ-123 on a key-based tracker, the breaker's escalation comment goes on. 0 leaves it unset: a host notification and a warning only."), 0, MaxInt),
 	// #19 launcher key: read by `rota orchestrate`.

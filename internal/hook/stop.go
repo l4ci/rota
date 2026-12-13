@@ -33,13 +33,14 @@ type StopDecision struct {
 // appears in the block reason.
 func DecideStop(in StopIn, st State, set Settings, ho keepstate.Handoff, handoffPath string, now time.Time) StopDecision {
 	d := StopDecision{State: st}
-	if st.OrchestratorHandoff.HandoffFailed {
-		return d // gave up already: never hold the session again
-	}
 	if !freshReading(st, set, now) {
 		return d // a stale reading is not acted on
 	}
-	ctxTrip := st.ContextPct != nil && *st.ContextPct >= float64(set.Threshold)
+	if st.ContextPct != nil && *st.ContextPct < float64(set.Threshold) && st.OrchestratorHandoff != (HandoffState{}) {
+		d.State.OrchestratorHandoff = HandoffState{}
+		d.Persist = true
+	}
+	ctxTrip := set.ContextGuard != "off" && st.ContextPct != nil && *st.ContextPct >= float64(set.Threshold)
 	var usage *keepstate.UsageHandoff
 	if set.SwitchOnUsage && in.Supervised && !now.Before(in.HoldUntil) {
 		if w, p, r, ok := UsageOf(st.RateLimits); ok && p >= float64(set.UsageThreshold) {
@@ -49,7 +50,20 @@ func DecideStop(in StopIn, st State, set Settings, ho keepstate.Handoff, handoff
 	if !ctxTrip && usage == nil {
 		return d
 	}
-	if !holdForHandoff(&d, &d.State.OrchestratorHandoff, set, ho, now, handoffRule{reentered: in.StopHookActive}) {
+	contextOnly := usage == nil
+	budget := &d.State.OrchestratorHandoff
+	if !contextOnly {
+		budget = &d.State.OrchestratorUsageHandoff
+	}
+	if budget.HandoffFailed || (contextOnly && budget.HandoffWritten) {
+		return d
+	}
+	rule := handoffRule{reentered: in.StopHookActive, countAll: contextOnly, requestedOnly: contextOnly}
+	if !holdForHandoff(&d, budget, set, ho, now, rule) {
+		if contextOnly && !budget.HandoffFailed {
+			budget.HandoffWritten = true
+			d.Persist = true
+		}
 		return d
 	}
 	if usage != nil {
@@ -71,6 +85,9 @@ type handoffRule struct {
 	// countAll counts every block, so a first stop is held no more than a
 	// re-entered one (the context guard).
 	countAll bool
+	// requestedOnly requires a request in this crossing, then accepts a
+	// handoff written since that block even after its freshness window.
+	requestedOnly bool
 }
 
 // holdForHandoff is the block rule both Stop deciders share, run once their
@@ -82,11 +99,11 @@ func holdForHandoff(d *StopDecision, budget *HandoffState, set Settings, ho keep
 	if budget.BlockedAt != "" {
 		blockedAt, _ = stamp.Parse(budget.BlockedAt)
 	}
-	if ho.Exists {
+	if ho.Exists && (!r.requestedOnly || !blockedAt.IsZero()) {
 		newer := !ho.ModTime.Before(blockedAt)
 		fresh := ho.Fresh(time.Duration(set.HandoffMaxAge)*time.Second, now)
-		if newer && (r.reentered || fresh) {
-			return false // the handoff is written: the session is exiting
+		if newer && (r.reentered || fresh || r.requestedOnly) {
+			return false // the requested handoff is written
 		}
 	}
 	if r.reentered || r.countAll {
@@ -106,12 +123,13 @@ func holdForHandoff(d *StopDecision, budget *HandoffState, set Settings, ho keep
 // mergeStop carries only the orchestrator's counters and usage handoff.
 func mergeStop(cur, decided State) State {
 	cur.OrchestratorHandoff = decided.OrchestratorHandoff
+	cur.OrchestratorUsageHandoff = decided.OrchestratorUsageHandoff
 	cur.UsageHandoff = decided.UsageHandoff
 	return cur
 }
 
 func blockReason(pct float64, threshold int, path string) string {
-	return contextThresholdReason(pct, threshold) + handoffInstruction("the next orchestrator session", path)
+	return contextThresholdReason(pct, threshold) + handoffInstruction("the next orchestrator session", path, closeContext)
 }
 
 func contextThresholdReason(pct float64, threshold int) string {
@@ -119,12 +137,20 @@ func contextThresholdReason(pct float64, threshold int) string {
 		trimPct(pct), threshold)
 }
 
-func handoffInstruction(recipient, path string) string {
+// closeContext ends a context block: the process stays up, so the maintainer
+// clears or compacts. closeUsage ends a usage block: only an exit lets the
+// keepalive supervisor restart under another account.
+const (
+	closeContext = "Ask the maintainer to /clear or /compact and then run /rota-orchestrate."
+	closeUsage   = "Then run /exit."
+)
+
+func handoffInstruction(recipient, path, closing string) string {
 	return fmt.Sprintf("Write the handoff for %s to %s now: first line %q, "+
 		"second line \"<!-- written <UTC timestamp, YYYY-MM-DDTHH:MM:SSZ> -->\", then the body from "+
 		"references/handoff-template.md with a \"## Round state\" section (slots, who holds what, merges pending, escalations open). "+
-		"Commit nothing you do not own. Then run /exit.",
-		recipient, path, HandoffMarker)
+		"Commit nothing you do not own. %s",
+		recipient, path, HandoffMarker, closing)
 }
 
 func trimPct(p float64) string {

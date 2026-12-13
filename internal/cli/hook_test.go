@@ -215,10 +215,20 @@ func TestHookStopLoopPrevention(t *testing.T) {
 	if _, out, _ := rotaStdin(t, dir, stopPayload(dir, true), "hook", "stop"); out != "" {
 		t.Errorf("active with handoff should pass: %q", out)
 	}
-	// Without it: blocks twice more, then gives up and records handoffFailed.
+	// The completed crossing stays complete even when the note is consumed.
 	os.Remove(h)
+	if _, out, _ := rotaStdin(t, dir, stopPayload(dir, false), "hook", "stop"); out != "" {
+		t.Fatalf("accepted handoff should stay accepted: %q", out)
+	}
+	// A fresh low reading resets the crossing. Every stop in the next
+	// crossing counts toward the two-block cap, even without re-entry.
+	dumpAt(t, dir, 74)
+	if _, out, _ := rotaStdin(t, dir, stopPayload(dir, false), "hook", "stop"); out != "" {
+		t.Fatalf("low reading should pass: %q", out)
+	}
+	dumpAt(t, dir, 90)
 	for i := 0; i < 2; i++ {
-		if _, out, _ := rotaStdin(t, dir, stopPayload(dir, true), "hook", "stop"); !strings.Contains(out, "block") {
+		if _, out, _ := rotaStdin(t, dir, stopPayload(dir, false), "hook", "stop"); !strings.Contains(out, "block") {
 			t.Fatalf("reblock %d: %q", i, out)
 		}
 	}

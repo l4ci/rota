@@ -75,7 +75,7 @@ for pct in 74 75 99; do
     [ -z "$OUT" ] || fail "D1: 74% must pass, got: $OUT"
   else
     [ "$(echo "$OUT" | jget decision)" = "block" ] || fail "D1: $pct% must block: $OUT"
-    case "$(echo "$OUT" | jget reason)" in *"$HANDOFF"*"/exit"*) ;; *) fail "D1: reason should name the handoff path and /exit: $OUT" ;; esac
+    case "$(echo "$OUT" | jget reason)" in *"$HANDOFF"*"Ask the maintainer to /clear or /compact and then run /rota-orchestrate."*) ;; *) fail "D1: reason should name the handoff path and maintainer continuation: $OUT" ;; esac
   fi
   python3 - "$SESS" <<'PY'
 import json, sys
@@ -116,6 +116,12 @@ python3 -c 'import os,sys; os.utime(sys.argv[1], (int(sys.argv[2])+5,)*2)' "$HAN
 OUT="$(stop_in true | oh "$ORCH" hook stop)"
 [ -z "$OUT" ] || fail "D1: stop_hook_active with a new handoff must pass: $OUT"
 rm -f "$HANDOFF"
+OUT="$(stop_in false | oh "$ORCH" hook stop)" || vfail
+[ -z "$OUT" ] || fail "D1: an accepted handoff must stay accepted after removal: $OUT"
+dump_pct 74
+OUT="$(stop_in false | oh "$ORCH" hook stop)" || vfail
+[ -z "$OUT" ] || fail "D1: low reading must reset the crossing: $OUT"
+dump_pct 90
 for i in 1 2; do
   [ "$(stop_in true | oh "$ORCH" hook stop | jget decision)" = "block" ] || fail "D1: reblock $i without a handoff"
 done

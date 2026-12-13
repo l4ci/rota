@@ -55,7 +55,7 @@ func usageReason(m keepstate.UsageHandoff, threshold int, path string) string {
 	}
 	return fmt.Sprintf("Usage is at %s%% of the %s window%s, at or above the switch threshold of %d%%. "+
 		"The next orchestrator session may run under another account. ",
-		trimPct(m.UsedPct), m.Window, reset, threshold) + handoffInstruction("it", path)
+		trimPct(m.UsedPct), m.Window, reset, threshold) + handoffInstruction("it", path, closeUsage)
 }
 
 // UsageMarker finds the newest usage handoff written at or after since in the

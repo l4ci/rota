@@ -9,8 +9,9 @@ type Settings struct {
 	HandoffMaxAge  int // config.HandoffMaxAgeSeconds
 	HandoffMaxBlks int // HandoffMaxBlocks
 
-	SwitchOnUsage  bool // switchOnUsage (D4, #206)
-	UsageThreshold int  // usageThreshold, percent 1..100
+	SwitchOnUsage  bool   // switchOnUsage (D4, #206)
+	UsageThreshold int    // usageThreshold, percent 1..100
+	ContextGuard   string // contextGuard: block (default) or off
 }
 
 // StateMaxAgeSeconds is how old the statusline state file may be and still
@@ -34,6 +35,10 @@ func LoadContextSettings(cfg any) (Settings, error) {
 func LoadSettings(cfg any) (Settings, error) {
 	s, err := LoadContextSettings(cfg)
 	if err != nil {
+		return s, err
+	}
+	s.ContextGuard = config.String(cfg, "orchestrator.contextGuard")
+	if err := config.CheckEnum("orchestrator.contextGuard", s.ContextGuard); err != nil {
 		return s, err
 	}
 	if s.SwitchOnUsage, err = config.SwitchOnUsage(cfg); err != nil {

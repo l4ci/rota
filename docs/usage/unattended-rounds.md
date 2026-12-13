@@ -65,11 +65,16 @@ This path is the orchestrator's. Every other session gets the lighter `work.cont
 1. Every statusline refresh writes the session's state (context percentage, rate limits) under the git
    common dir, as `rota/session/<session_id>.json`.
 2. When the orchestrator tries to stop and the state shows `orchestrator.handoffThreshold` percent
-   (default 75) or more, the Stop hook blocks. It tells the orchestrator to write
-   `.rota/handoff/<base>.md` and run `/exit`.
-3. If the hook blocked 2 more times after the first block and still
-   found no handoff, it gives up and records `orchestratorHandoff.handoffFailed` in the
-   state, so a session that cannot write a handoff is not held forever.
+   (default 75) or more, `orchestrator.contextGuard: block` (default) asks for a handoff
+   to `.rota/handoff/<base>.md`. The agent then asks the maintainer to `/clear` or
+   `/compact` and run `/rota-orchestrate`. The round and its workers keep running.
+3. Once the requested handoff is written, later stops in that crossing pass, even
+   after the note ages or is consumed. If no handoff is written, the hook blocks at
+   most 2 times, counting every stop, then passes and records
+   `orchestratorHandoff.handoffFailed`. A fresh reading below the threshold resets
+   the crossing, so compaction can re-arm the guard. Set
+   `orchestrator.contextGuard: off` to disable these context blocks while staying
+   in one session; usage switching remains available.
 
 Invalid handoff settings let the handoff rule pass; the orchestrator still gets the
 watch reminder when workers are active without a watch. The context guard reads
@@ -105,7 +110,7 @@ hook response. For statusline diagnostics, use `ROTA_STATUSLINE_DEBUG=1`.
 
 ## 💓 Keepalive
 
-The hooks end an orchestrator session cleanly. `rota keepalive run` starts the next one. Start the
+On a usage switch the hook asks the orchestrator session to exit cleanly. `rota keepalive run` starts the next one. Start the
 orchestrator under it, in the pane it will own:
 
 ```sh
@@ -309,8 +314,10 @@ cannot tell whether the orchestrator runs under `rota keepalive run`.
 ### At the threshold
 
 When the larger of the 5-hour and weekly `used_percentage` reaches `orchestrator.usageThreshold`, the Stop
-hook blocks the way it does for context. It asks for the handoff and `/exit`, and records which window
-tripped. A session with no rate-limit reading (API billing) is never asked.
+hook asks for a handoff, then asks the session to run `/exit` so the supervisor can restart it under
+another account, and records which window tripped. (A context crossing differs: the hook asks the maintainer
+to `/clear` or `/compact` and run `/rota-orchestrate`, and the process stays up.) Its retry budget is separate
+from context crossings; `orchestrator.contextGuard: off` does not disable this rule. A session with no rate-limit reading (API billing) is never asked.
 
 ### The restart
 
