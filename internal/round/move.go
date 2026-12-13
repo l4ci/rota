@@ -981,9 +981,6 @@ func (e Env) transferHeadSteps(ctx context.Context, root string, be Board, o Tra
 	tolerate := tolerateMissing(&res.Warnings, id)
 	moved := func() bool { return run.resuming || run.fromHuman }
 	steps := []step{
-		{name: "queue the receiver's PR", skip: func() bool { return !run.queueTo }, do: func() error {
-			return wrap(e.queuePR(ctx, root, be, o.To))
-		}},
 		{name: "park the sender", skip: moved, do: func() (err error) {
 			run.oldClaim = from + "@" + strconv.Itoa(rnd)
 			if run.sender != nil {
@@ -1093,7 +1090,18 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 	if err != nil {
 		return nil, nil, err
 	}
-	steps := e.transferHeadSteps(ctx, root, be, o, run, res)
+	// Queue eligible completed work first, then acquire the same reservation
+	// as Assign before parking the sender or changing the receiver's checkout.
+	// A failed move releases only an unbound reservation; a failed dispatch
+	// keeps its binding and attempt for the existing resume path.
+	var mine ownership
+	steps := []step{
+		{name: "queue the receiver's PR", skip: func() bool { return !run.queueTo }, do: func() error {
+			return wrap(e.queuePR(ctx, root, be, o.To))
+		}},
+		reserveStep(root, o.To, id, resuming, &mine),
+	}
+	steps = append(steps, e.transferHeadSteps(ctx, root, be, o, run, res)...)
 	// The bundle's members get the lead's handoff comment.
 	for _, m := range run.bundle {
 		steps = append(steps, step{name: "handoff comment of " + m, skip: moved, do: func() error {
