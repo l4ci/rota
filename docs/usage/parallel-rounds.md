@@ -1309,6 +1309,13 @@ in the PR body, and stored refs and the pixel tolerance stay untouched.
 
 After `test.full` and `test.e2e` pass, the gate runs the `## Try it` steps of the slot's issue on the merged tree, in order, stopping at the first failure. A step fails on a non-zero exit or a missing `expect:` substring (`verify-failed`, nothing lands). The steps run only when the issue's author and last editor have write access on the forge (a file issue source runs unchecked); otherwise the gate notes `BEHAVIOUR-SKIP` and continues. The transcript goes to `.rota/qa-runs/behaviour/` and a `behaviour` verdict is recorded. `--check-only` and `--no-verify` skip the run.
 
+Headings inside backtick or tilde code fences are literal examples: they do not select or end item
+sections, satisfy template headings, or direct section updates. Within an actual `## Try it`
+section, fenced commands and `expect:` lines are examples too and do not run. The parser keeps
+the original issue line numbers for actual steps. Longer fences need a closing fence of at least
+the same length and marker; an unclosed fence makes the remaining lines literal. Section reads
+still return the raw contents, including fenced examples.
+
 A branch that is only behind the base is merged as is when the merge is clean, even when both sides
 changed a file: the `STALE-MERGE` note names the shared files (`round.sharedPaths` aside) and the gate
 verifies the merged tree. Only a conflict sends it back as `stale`. A `stale` or `provenance-fail` refusal is not a bounce: it is

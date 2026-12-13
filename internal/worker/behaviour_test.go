@@ -63,7 +63,7 @@ func behaviourRecord(t *testing.T, w *world) verdict.Record {
 }
 
 func TestGateBehaviourPassRecordsAndComments(t *testing.T) {
-	w, gate := behaviourWorld(t, "## Try it\n\n- test -f work.txt && echo \"port $ROTA_PORT_BASE $ROTA_PORT_BLOCK $ROTA_DB_SUFFIX\"\n  expect: port 20100 100 _w1\n- echo second\n")
+	w, gate := behaviourWorld(t, "```markdown\n## Try it\n- exit 99\n```\n\n## Try it\n\n- test -f work.txt && echo \"port $ROTA_PORT_BASE $ROTA_PORT_BLOCK $ROTA_DB_SUFFIX\"\n  expect: port 20100 100 _w1\n~~~sh\n- exit 98\nexpect: EXAMPLE\n~~~\n- echo second\n")
 	res, err := gate(GateOpts{})
 	if err != nil || res.Verdict != landing.GatePass || !res.Changed {
 		t.Fatalf("%+v %v", res, err)
@@ -625,6 +625,7 @@ func (s *stubTrust) CanPush(_ context.Context, l string) (bool, error) {
 
 func TestTrustedTryIt(t *testing.T) {
 	const body = "## Try it\n- echo a\n"
+	const example = "```markdown\n## Try it\n- echo EXAMPLE\nexpect:\n```\n"
 	file := func() (string, bool, error) { return body, true, nil }
 	for name, tc := range map[string]struct {
 		s          TryItSource
@@ -634,19 +635,22 @@ func TestTrustedTryIt(t *testing.T) {
 		wantAsked  []string
 		wantNoSect bool
 	}{
-		"file":            {s: TryItSource{Source: "file", Issue: "B07", FileBody: file}, wantBody: body},
-		"empty is file":   {s: TryItSource{Issue: "B07", FileBody: file}, wantBody: body},
-		"file not found":  {s: TryItSource{Source: "file", Issue: "9", FileBody: func() (string, bool, error) { return "", false, nil }}, wantSkip: "#9 is not in the backlog"},
-		"file read fails": {s: TryItSource{Source: "file", Issue: "9", FileBody: func() (string, bool, error) { return "", false, errors.New("io") }}, wantErr: "cannot read #9 to look for its ## Try it steps: io"},
-		"file no section": {s: TryItSource{Source: "file", Issue: "9", FileBody: func() (string, bool, error) { return "## Goal\n", true, nil }}, wantSkip: "#9 has no ## Try it section", wantNoSect: true},
-		"repo-qualified":  {s: TryItSource{Source: "github", Issue: "o/r#5", Trust: &stubTrust{}}, wantSkip: "o/r#5 is a repo-qualified key, and the trust check reads only the root repo"},
-		"no trust":        {s: TryItSource{Source: "jira", Issue: "9"}, wantSkip: "the jira issue source cannot say whether #9's author is a collaborator"},
-		"read fails":      {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{err: errors.New("down")}}, wantErr: "cannot read who wrote #9 to trust its ## Try it steps: down", wantAsked: []string{"authorship"}},
-		"no section":      {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Author: "eve", Body: "x"}}}, wantSkip: "#9 has no ## Try it section", wantNoSect: true, wantAsked: []string{"authorship"}},
-		"trusted":         {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Author: "ann", Body: body}}}, wantBody: body, wantAsked: []string{"authorship", "canpush ann"}},
-		"editor":          {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Author: "ann", Editor: "eve", Edited: true, Body: body}}}, wantSkip: "last editor eve of #9 is not a collaborator with write access", wantAsked: []string{"authorship", "canpush ann", "canpush eve"}},
-		"unknown author":  {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Body: body}}}, wantSkip: "the author of #9 is unknown", wantAsked: []string{"authorship"}},
-		"unknown editor":  {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Author: "ann", Edited: true, Body: body}}}, wantSkip: "the last editor of #9 is unknown", wantAsked: []string{"authorship"}},
+		"file":                           {s: TryItSource{Source: "file", Issue: "B07", FileBody: file}, wantBody: body},
+		"empty is file":                  {s: TryItSource{Issue: "B07", FileBody: file}, wantBody: body},
+		"file not found":                 {s: TryItSource{Source: "file", Issue: "9", FileBody: func() (string, bool, error) { return "", false, nil }}, wantSkip: "#9 is not in the backlog"},
+		"file read fails":                {s: TryItSource{Source: "file", Issue: "9", FileBody: func() (string, bool, error) { return "", false, errors.New("io") }}, wantErr: "cannot read #9 to look for its ## Try it steps: io"},
+		"file no section":                {s: TryItSource{Source: "file", Issue: "9", FileBody: func() (string, bool, error) { return "## Goal\n", true, nil }}, wantSkip: "#9 has no ## Try it section", wantNoSect: true},
+		"file example only":              {s: TryItSource{Source: "file", Issue: "9", FileBody: func() (string, bool, error) { return example, true, nil }}, wantSkip: "#9 has no ## Try it section", wantNoSect: true},
+		"repo-qualified":                 {s: TryItSource{Source: "github", Issue: "o/r#5", Trust: &stubTrust{}}, wantSkip: "o/r#5 is a repo-qualified key, and the trust check reads only the root repo"},
+		"no trust":                       {s: TryItSource{Source: "jira", Issue: "9"}, wantSkip: "the jira issue source cannot say whether #9's author is a collaborator"},
+		"read fails":                     {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{err: errors.New("down")}}, wantErr: "cannot read who wrote #9 to trust its ## Try it steps: down", wantAsked: []string{"authorship"}},
+		"no section":                     {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Author: "eve", Body: "x"}}}, wantSkip: "#9 has no ## Try it section", wantNoSect: true, wantAsked: []string{"authorship"}},
+		"example only":                   {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Author: "eve", Body: example}}}, wantSkip: "#9 has no ## Try it section", wantNoSect: true, wantAsked: []string{"authorship"}},
+		"example before trusted section": {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Author: "ann", Body: example + body}}}, wantBody: example + body, wantAsked: []string{"authorship", "canpush ann"}},
+		"trusted":                        {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Author: "ann", Body: body}}}, wantBody: body, wantAsked: []string{"authorship", "canpush ann"}},
+		"editor":                         {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Author: "ann", Editor: "eve", Edited: true, Body: body}}}, wantSkip: "last editor eve of #9 is not a collaborator with write access", wantAsked: []string{"authorship", "canpush ann", "canpush eve"}},
+		"unknown author":                 {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Body: body}}}, wantSkip: "the author of #9 is unknown", wantAsked: []string{"authorship"}},
+		"unknown editor":                 {s: TryItSource{Source: "github", Issue: "9", Trust: &stubTrust{a: tracker.Authorship{Author: "ann", Edited: true, Body: body}}}, wantSkip: "the last editor of #9 is unknown", wantAsked: []string{"authorship"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b, skip, err := TrustedTryIt(bg, tc.s)

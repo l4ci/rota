@@ -27,13 +27,20 @@ type TryStep struct {
 // with no text, is an error naming its line, since a check the author thinks
 // is there must not silently vanish.
 func ParseTryIt(body string) (steps []TryStep, ok bool, err error) {
-	loc := TryItHeadRe.FindStringIndex(body)
+	v := viewBody(body)
+	loc := v.heading(TryItHeadRe, 0)
 	if loc == nil {
 		return nil, false, nil
 	}
-	sec, _ := Section(body, TryItHeadRe)
+	sec := body[loc[1]:v.sectionEnd(loc[0], loc[1])]
 	first := strings.Count(body[:loc[1]], "\n") + 1 // the line the section text starts on
-	for i, raw := range strings.Split(sec, "\n") {
+	pos := loc[1]
+	for i, raw := range strings.SplitAfter(sec, "\n") {
+		literal := v.fenced[pos]
+		pos += len(raw)
+		if literal {
+			continue
+		}
 		line := strings.TrimSpace(raw)
 		text := line
 		item, bullet := bulletfmt.CutMarker(line, bulletfmt.DashStar)

@@ -20,6 +20,34 @@ func TestSetSectionFilesAlias(t *testing.T) {
 	}
 }
 
+func TestFencedSectionRoundTrip(t *testing.T) {
+	for _, fence := range []struct{ name, open, close string }{
+		{"backticks", "```markdown", "```"},
+		{"tildes", "~~~markdown", "~~~"},
+		{"long fence", "````markdown", "`````"},
+	} {
+		t.Run(fence.name, func(t *testing.T) {
+			example := "Example:\n\n" + fence.open + "\n## Files\n- example.go\n" + fence.close + "\n\n"
+			raw := "\n- real.go\n### Group\n" + fence.open + "\n## Files\n- nested-example.go\n" + fence.close + "\n"
+			text := example + "## Files" + raw + "## Files touched\n- second.go\n"
+			if got, ok := Section(text, FilesHeadRe); !ok || got != raw {
+				t.Errorf("Section = (%q, %v), want raw actual section %q", got, ok, raw)
+			}
+			if got := Sections(text, FilesHeadRe); !reflect.DeepEqual(got, []string{raw, "\n- second.go\n"}) {
+				t.Errorf("Sections = %q, want actual sections in order", got)
+			}
+			got := SetSection(text, "files", "- new.go")
+			want := example + "## Files\n\n- new.go\n\n## Files touched\n- second.go\n"
+			if got != want {
+				t.Errorf("SetSection = %q, want %q", got, want)
+			}
+			if sec, ok := Section(got, FilesHeadRe); !ok || strings.TrimSpace(sec) != "- new.go" {
+				t.Errorf("read back = (%q, %v), want new actual content", sec, ok)
+			}
+		})
+	}
+}
+
 // Exercise heading recognition through the writer/reader seam rather than
 // pinning how the shared regular expressions are built.
 func TestSetSectionNamedRoundTrip(t *testing.T) {
@@ -113,6 +141,9 @@ func TestSection(t *testing.T) {
 		{"higher level ends it", "### Files\n- a\n## Sub\nz\n", "\n- a\n", true},
 		{"to EOF", "intro\n## Files\n- a\n", "\n- a\n", true},
 		{"first match wins", "## Files\n- a\n## Files\n- b\n", "\n- a\n", true},
+		{"only fenced heading", "```markdown\n## Files\n- example.go\n```\n", "", false},
+		{"unclosed before heading", "~~~markdown\n## Files\n- example.go\n", "", false},
+		{"unclosed in section keeps raw tail", "## Files\n- a\n````markdown\n```\n## Next\n- example.go\n", "\n- a\n````markdown\n```\n## Next\n- example.go\n", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,6 +163,10 @@ func TestHasDependsOn(t *testing.T) {
 		{"", false},
 		{"text\n## Depends on\n- #1\n", true},
 		{"## Files\n- a\n", false},
+		{"```markdown\n## Depends on\n- #1\n```\n", false},
+		{"~~~~markdown\n~~~\n## Depends on\n- #1\n~~~~\n", false},
+		{"~~~markdown\n## Depends on\n- #1\n", false},
+		{"```markdown\n## Depends on\n```\n### DEPENDS\tON\n- #2\n", true},
 	}
 	for _, tc := range tests {
 		if got := HasDependsOn([]byte(tc.body)); got != tc.want {
@@ -244,7 +279,8 @@ func TestSetSectionAcceptanceRoundTrip(t *testing.T) {
 // siblings: repeated writes keep Pointers and Try it, Section reads only the
 // criteria, and nested subsections of a sibling keep their relative depth.
 func TestSetSectionAcceptancePreservesSiblings(t *testing.T) {
-	text := "Intro\n\n### Acceptance criteria\n\n- [ ] old\n\n#### Detail\n\nd\n\n### Pointers\n\n- keep/me.go\n\n#### Sub\n\ns\n\n### Try it\n\n```\nrun\n```\n\n## Top\n\nt\n"
+	example := "```markdown\n# Literal parent\n### Acceptance criteria\n#### Literal child\n```\n"
+	text := "Intro\n\n" + example + "\n### Acceptance criteria\n\n- [ ] old\n\n#### Detail\n\nd\n\n### Pointers\n\n- keep/me.go\n\n#### Sub\n\ns\n\n" + example + "\n### Try it\n\n```\nrun\n```\n\n## Top\n\nt\n"
 	got := SetSection(text, "acceptance", "- [ ] new")
 	for i := 0; i < 3; i++ {
 		got = SetSection(got, "acceptance", "- [ ] new")
@@ -259,6 +295,9 @@ func TestSetSectionAcceptancePreservesSiblings(t *testing.T) {
 	}
 	if !strings.Contains(got, "## Try it\n\n```\nrun\n```") || !strings.Contains(got, "## Top\n\nt\n") {
 		t.Errorf("Try it or following section damaged: %q", got)
+	}
+	if strings.Count(got, example) != 2 {
+		t.Errorf("literal Acceptance examples changed: %q", got)
 	}
 }
 

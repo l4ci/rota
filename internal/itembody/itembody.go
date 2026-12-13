@@ -5,13 +5,14 @@
 package itembody
 
 import (
-	"github.com/l4ci/rota/internal/bulletfmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/l4ci/rota/internal/bulletfmt"
+	"github.com/l4ci/rota/internal/section"
 )
 
 var (
@@ -65,42 +66,70 @@ func headingRe(name string, aliases ...string) *regexp.Regexp {
 	return regexp.MustCompile(`(?mi)^#{1,6}[ \t]+(?:` + strings.Join(names, "|") + `)[ \t]*$`)
 }
 
+// bodyView keeps literal-line classification and offsets in the original body
+// together. Readers keep raw section bytes; interpreters can skip literal lines.
+type bodyView struct {
+	text   string
+	fenced map[int]bool
+}
+
+func viewBody(text string) bodyView {
+	return bodyView{text: text, fenced: section.FencedLineStarts(text)}
+}
+
+func (v bodyView) heading(head *regexp.Regexp, from int) []int {
+	for _, loc := range head.FindAllStringIndex(v.text[from:], -1) {
+		loc[0] += from
+		loc[1] += from
+		if !v.fenced[loc[0]] {
+			return loc
+		}
+	}
+	return nil
+}
+
 // sectionEnd is the one end-of-section rule: a section whose heading starts at
 // headStart and whose text starts at from runs to the next heading of the same
 // or a higher level, so deeper subsections belong to it. It returns the index
 // in text where the section ends, len(text) when nothing ends it. Section (the
 // reader) and SetSection (the writer) both use it, so what one writes the
 // other reads back whole.
-func sectionEnd(text string, headStart, from int) int {
-	level := strings.IndexFunc(text[headStart:], func(r rune) bool { return r != '#' })
-	if n := regexp.MustCompile(`(?m)^#{1,` + strconv.Itoa(level) + `}[ \t]`).FindStringIndex(text[from:]); n != nil {
-		return from + n[0]
+func (v bodyView) sectionEnd(headStart, from int) int {
+	level := headingLevel(v.text[headStart:])
+	for _, loc := range anyHeadRe.FindAllStringIndex(v.text[from:], -1) {
+		start := from + loc[0]
+		if !v.fenced[start] && headingLevel(v.text[start:]) <= level {
+			return start
+		}
 	}
-	return len(text)
+	return len(v.text)
 }
 
 // Section is the text under the first heading matching head, up to the next
 // heading of the same or a higher level (see sectionEnd). ok is false when
 // there is none.
 func Section(text string, head *regexp.Regexp) (string, bool) {
-	loc := head.FindStringIndex(text)
+	v := viewBody(text)
+	loc := v.heading(head, 0)
 	if loc == nil {
 		return "", false
 	}
-	return text[loc[1]:sectionEnd(text, loc[0], loc[1])], true
+	return text[loc[1]:v.sectionEnd(loc[0], loc[1])], true
 }
 
 // Sections is every section under head, in order. A bundle's issue bodies are
 // joined, so the joined text can hold one Files section per issue.
 func Sections(text string, head *regexp.Regexp) []string {
 	var out []string
-	for {
-		sec, ok := Section(text, head)
-		if !ok {
+	v := viewBody(text)
+	for from := 0; ; {
+		loc := v.heading(head, from)
+		if loc == nil {
 			return out
 		}
-		out = append(out, sec)
-		text = text[head.FindStringIndex(text)[1]+len(sec):]
+		end := v.sectionEnd(loc[0], loc[1])
+		out = append(out, text[loc[1]:end])
+		from = end
 	}
 }
 
@@ -145,7 +174,7 @@ func SortedEntries(entries []string) []string {
 }
 
 // HasDependsOn reports whether body already carries a Depends on heading.
-func HasDependsOn(body []byte) bool { return DependsHeadRe.Match(body) }
+func HasDependsOn(body []byte) bool { return viewBody(string(body)).heading(DependsHeadRe, 0) != nil }
 
 // AppendDependsOn adds a "## Depends on" section, one bullet per reference,
 // after body.
@@ -176,7 +205,8 @@ func SetSection(text, name, content string) string {
 	content = strings.Trim(content, "\n")
 	acceptance := strings.EqualFold(name, "acceptance")
 	head := sectionHeading(name)
-	loc := head.FindStringIndex(text)
+	v := viewBody(text)
+	loc := v.heading(head, 0)
 	if loc != nil && acceptance {
 		if i := strings.IndexByte(text[loc[1]:], '\n'); i >= 0 {
 			loc[1] += i
@@ -193,7 +223,7 @@ func SetSection(text, name, content string) string {
 		}
 		return sec
 	}
-	end := sectionEnd(text, loc[0], loc[1])
+	end := v.sectionEnd(loc[0], loc[1])
 	heading := text[:loc[1]]
 	if acceptance {
 		heading = text[:loc[0]] + AcceptanceHeading
@@ -225,8 +255,12 @@ func promoteSiblings(rest string, from int) string {
 		return rest
 	}
 	lines := strings.SplitAfter(rest, "\n")
+	fenced := viewBody(rest).fenced
+	pos := 0
 	for i, l := range lines {
-		if !anyHeadRe.MatchString(l) {
+		literal := fenced[pos]
+		pos += len(l)
+		if literal || !anyHeadRe.MatchString(l) {
 			continue
 		}
 		lvl := headingLevel(l)
