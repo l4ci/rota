@@ -181,6 +181,11 @@ func (t *Itsaplan) Edit(ctx context.Context, key IssueKey, e IssueEdit) error {
 	if err != nil {
 		return err
 	}
+	if len(uniq(e.AddLabels)) > 0 {
+		if err := t.EnsureLabels(ctx, e.AddLabels, !e.NoCreateLabels); err != nil {
+			return err
+		}
+	}
 	in := map[string]any{}
 	if e.Title != nil {
 		in["title"] = *e.Title

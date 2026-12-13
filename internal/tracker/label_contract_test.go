@@ -23,7 +23,7 @@ type labelFixture struct {
 func labelFixtures(t *testing.T) map[string]func(*testing.T) labelFixture {
 	ctx := context.Background()
 	finish := func(t *testing.T, tr IssueTracker, free bool) labelFixture {
-		key, err := tr.Create(ctx, "label me", "", nil, "")
+		key, err := tr.Create(ctx, "label me", "original body\n\n"+fieldsBlock, []string{"kept"}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,6 +53,7 @@ func labelFixtures(t *testing.T) map[string]func(*testing.T) labelFixture {
 // The label policy (IssueTracker, AddLabels and IssueEdit.NoCreateLabels): with
 // auto-create off, a label the tracker does not know fails with KindNotFound
 // and is neither created nor added, through AddLabels and through Edit alike.
+// A refused mixed edit must preserve the issue's title, body and stored fields.
 // A free-text tracker has no unknown label and adds it. Run against every
 // adapter fake.
 func TestLabelContractAutoCreateOff(t *testing.T) {
@@ -61,11 +62,15 @@ func TestLabelContractAutoCreateOff(t *testing.T) {
 		for _, via := range []string{"AddLabels", "Edit"} {
 			t.Run(name+"/"+via, func(t *testing.T) {
 				f := mk(t)
-				var err error
+				before, err := f.tracker.Get(ctx, f.key, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				title, body := "changed title", "changed body\n\n<!-- rota:fields\nSince: def\n-->"
 				if via == "AddLabels" {
 					err = f.tracker.AddLabels(ctx, f.key, []string{"brand-new"}, false)
 				} else {
-					err = f.tracker.Edit(ctx, f.key, IssueEdit{AddLabels: []string{"brand-new"}, NoCreateLabels: true})
+					err = f.tracker.Edit(ctx, f.key, IssueEdit{Title: &title, Body: &body, AddLabels: []string{"brand-new"}, RemoveLabels: []string{"kept"}, NoCreateLabels: true})
 				}
 				is, gerr := f.tracker.Get(ctx, f.key, false)
 				if gerr != nil {
@@ -81,6 +86,9 @@ func TestLabelContractAutoCreateOff(t *testing.T) {
 				if !IsKind(err, KindNotFound) || has {
 					t.Fatalf("err=%v labels=%v, want KindNotFound and no label", err, is.Labels)
 				}
+				if is.Title != before.Title || is.Body != before.Body || !slices.Equal(is.Labels, before.Labels) {
+					t.Fatalf("refused edit changed issue: before=%+v after=%+v", before, is)
+				}
 			})
 		}
 	}
@@ -94,10 +102,11 @@ func TestLabelContractAutoCreateOn(t *testing.T) {
 			t.Run(name+"/"+via, func(t *testing.T) {
 				f := mk(t)
 				var err error
+				title, body := "changed title", "changed body\n\n<!-- rota:fields\nSince: def\n-->"
 				if via == "AddLabels" {
 					err = f.tracker.AddLabels(ctx, f.key, []string{"made"}, true)
 				} else {
-					err = f.tracker.Edit(ctx, f.key, IssueEdit{AddLabels: []string{"made"}})
+					err = f.tracker.Edit(ctx, f.key, IssueEdit{Title: &title, Body: &body, AddLabels: []string{"made"}})
 				}
 				if err != nil {
 					t.Fatal(err)
@@ -106,10 +115,36 @@ func TestLabelContractAutoCreateOn(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !slices.Contains(is.Labels, "made") {
-					t.Fatalf("labels=%v, want made", is.Labels)
+				if !slices.Contains(is.Labels, "made") || !slices.Contains(is.Labels, "kept") {
+					t.Fatalf("labels=%v, want made and kept", is.Labels)
+				}
+				if via == "Edit" && (is.Title != title || is.Body != body) {
+					t.Fatalf("mixed edit: title=%q body=%q", is.Title, is.Body)
 				}
 			})
 		}
+	}
+}
+
+func TestLabelContractMixedEditExistingLabel(t *testing.T) {
+	ctx := context.Background()
+	for name, mk := range labelFixtures(t) {
+		t.Run(name, func(t *testing.T) {
+			f := mk(t)
+			if err := f.tracker.EnsureLabels(ctx, []string{"existing"}, true); err != nil {
+				t.Fatal(err)
+			}
+			title, body := "changed title", "changed body\n\n<!-- rota:fields\nSince: def\n-->"
+			if err := f.tracker.Edit(ctx, f.key, IssueEdit{Title: &title, Body: &body, AddLabels: []string{"existing"}, NoCreateLabels: true}); err != nil {
+				t.Fatal(err)
+			}
+			is, err := f.tracker.Get(ctx, f.key, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if is.Title != title || is.Body != body || !slices.Contains(is.Labels, "existing") || !slices.Contains(is.Labels, "kept") {
+				t.Fatalf("mixed existing-label edit: %+v", is)
+			}
+		})
 	}
 }
