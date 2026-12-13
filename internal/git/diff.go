@@ -78,8 +78,7 @@ func RemoteBase(ctx context.Context, run Runner, dir, remote, base string) strin
 // ChangedPaths lists the paths `git diff --name-only <span>` reports (the new
 // name of a rename), as listPaths reads them.
 func ChangedPaths(ctx context.Context, run Runner, dir, span string) ([]string, error) {
-	// --no-relative: under diff.relative a subdirectory would list only its own files.
-	return listPaths(run.In(ctx, dir), "--no-relative", "--end-of-options", span)
+	return listPaths(run.In(ctx, dir), "--end-of-options", span)
 }
 
 // DiffFiles lists every path `git diff <span>` touches, both names of a
@@ -97,12 +96,14 @@ func UnmergedPaths(run Bound) ([]string, error) {
 }
 
 // listPaths runs `git diff --name-only -z <opts>` and splits what it prints.
+// --no-relative keeps paths repository-relative and includes files outside cwd,
+// even when the user's diff.relative is enabled.
 // -z keeps git from C-quoting unusual names, which no glob would match, and
 // from newline-separating them, so each path comes back byte-exact: spaces,
 // tabs, newlines, quotes and non-ASCII included. No paths is a nil slice. A
 // non-zero exit is an error.
 func listPaths(run Bound, opts ...string) ([]string, error) {
-	args := append([]string{"diff", "--name-only", "-z"}, opts...)
+	args := append([]string{"diff", "--name-only", "-z", "--no-relative"}, opts...)
 	res, err := run(args...)
 	if err != nil {
 		return nil, err
