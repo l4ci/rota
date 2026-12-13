@@ -210,7 +210,7 @@ func TestDoctorSkillsReadFailure(t *testing.T) {
 				base = dir
 			}
 			agentDir := ".claude"
-			if tc.agent == "codex" {
+			if tc.agent == skills.Codex {
 				agentDir = ".agents"
 			}
 			root := filepath.Join(base, agentDir, "skills")
