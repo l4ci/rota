@@ -1,5 +1,48 @@
 # Changelog
 
+## v0.40.0 — 2026-12-13
+
+`rota plan split` turns a plan task into a child issue, merges hold when their readiness inputs cannot be read, and worker cleanup refuses to kill what it cannot see.
+
+### New
+
+- `rota plan split <key> --task <Tn> [--child <ID>]` files one plan task as a child issue, or links an existing one. Running it again adopts the child it already filed instead of filing a second. It needs the issue backend and an open parent labelled `partial-slice`.
+- New machine key `orchestrator.contextGuard`: `block` (default) makes the orchestrator's Stop hook ask for a handoff once per context crossing; `rota config set orchestrator.contextGuard off` turns the block off.
+
+### Gate and landing
+
+- A PR is held, not merged, when a merge readiness input fails to read. Every gate re-read of a PR checks its state, base and branch again, and ship verdict checks are pinned to the selected PR and head.
+- Train previews probe every pair of PRs for Git conflicts, including PRs that touch disjoint paths. Train failures are diagnosed from the per-command verify results.
+- The gate snapshot refuses torn acceptance and proof notes. Readiness footprints count rename sources. Landing-freeze repairs accept tracker keys.
+
+### Rounds and workers
+
+- Park re-reads HEAD before it switches a worktree to its park branch, and a queued PR skips Park when the slot has changed hands. Transfers reserve the receiver before they move work.
+- Worker cleanup fails closed: when the host cannot list a worker's descendant processes, the kill is refused. Status and watch reads still work. Herdr descendants are observed before cleanup, and a Core worker that exits at startup records empty process evidence.
+- The watch and `round status` name the head and a failed gate. Repeated train nudges are quieter, and a nudge is dropped only when a gate holds every PR in it.
+- Review reuse needs recorded coverage, not one PASS verdict. A review relay records the slot's open PR.
+- Orchestrator context handoffs complete across a crossing. Codex worktrees are trusted through an inline table, so dotted paths survive.
+
+### Backlog and tracker
+
+- Fenced code examples no longer count as real content in item sections, Try it steps, acceptance criteria or plan checks. One Markdown fence scanner serves every body reader.
+- Note document edits and note-backed design creates run under a lock. Itsaplan edits check for missing labels first. Decision counts stay inside their displayed topic.
+
+### CLI and doctor
+
+- An explicit global flag keeps its value for the whole verb when it is repeated. Diff path lists stay repository-wide when run from a subdirectory.
+- `rota doctor` now fails its `skills` check (exit 1) when it cannot read the installed skills, where it used to skip them. Disk warnings keep the census diagnostics. Dependency sharing is refused after a lockfile read error. Session hook decisions are written together with their state.
+
+### Tests and tooling
+
+- Test setup ignores Git config from the inherited environment, and a check keeps the Go and shell Git isolation lists in step.
+
+### Stats
+
+88 commits, 293 files changed, +7468 −1828 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.39.6...v0.40.0
+
 ## v0.39.6 — 2026-12-11
 
 The worker guard closes the remaining ways to hide a merge or force push, crashed Core workers can be reclaimed, and the file and issue backends follow one set of create, edit and complete rules.
