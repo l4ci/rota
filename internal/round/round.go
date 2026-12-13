@@ -28,6 +28,7 @@ import (
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/labels"
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/limits"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/roundlease"
@@ -240,6 +241,10 @@ type Row struct {
 	// Outcome is the outcome the slot's worker reported through
 	// `worker done --outcome` ("" when it reported none).
 	Outcome string
+	// GateFailed is the short head sha the last gate refused for a defect, set
+	// only while the PR's head is still that sha: the slot says done, but a
+	// bounce is waiting, not a review.
+	GateFailed string
 }
 
 // inWorktreeRoot says whether cwd is <root>/.worktrees or inside it.
@@ -576,6 +581,7 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 	// Host and forge reads can outlast a relay or a session replacement. Re-read
 	// without writing: a missing/unreadable registry cannot vouch for completion.
 	current := worker.LoadRegistryTolerant(root)
+	ledgerRows, _ := ledger.Load(root) // best effort: no ledger, no gate note
 	for _, r := range rows {
 		if r.HostState == ExternalHost {
 			// Merged stays listed until the gate or reconcile --apply releases it.
@@ -595,6 +601,11 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 			}
 			if !done {
 				r.HostState = "working"
+			}
+		}
+		if r.PR != "" && r.Branch != "" && len(ledgerRows) > 0 {
+			if st := e.Standing(ctx, root, ledgerRows, r.Name, r.PR, r.Branch); st.Stale() {
+				r.GateFailed = Short(st.SHA)
 			}
 		}
 		rep.Rows = append(rep.Rows, *r)

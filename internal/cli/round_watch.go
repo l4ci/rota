@@ -12,12 +12,14 @@ import (
 
 	"github.com/l4ci/rota/internal/escalation"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/roundhook"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/roundtick"
 	"github.com/l4ci/rota/internal/roundwatch"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -231,6 +233,10 @@ func watchResult(c *Ctx, root, cd string, lenv roundlease.Env, res roundwatch.Re
 		d.Set("evidence", n.Evidence)
 		d.Set("source", n.Source)
 		text = append(text, fmt.Sprintf("slot\t%s\t%s\t%s", n.Slot, n.State, n.Evidence))
+		if note := slotGateNote(c, root, n); note != "" {
+			d.Set("gateNote", note)
+			text = append(text, "gate\t"+note)
+		}
 	}
 	changes := make([]any, 0, len(res.Changes))
 	for _, ch := range res.Changes {
@@ -247,7 +253,8 @@ func watchResult(c *Ctx, root, cd string, lenv roundlease.Env, res roundwatch.Re
 		}
 		changes = append(changes, o)
 		if ch.Key == roundwatch.GateKey && ch.To == "" {
-			text = append(text, fmt.Sprintf("gate cleared (was %s): assign now", ch.From))
+			entries, _ := ledger.Load(root)
+			text = append(text, gateReleasedText(entries, ch.From))
 			continue
 		}
 		text = append(text, fmt.Sprintf("change\t%s\t%s -> %s", ch.Key.String(), dash(ch.From), dash(ch.To)))
@@ -347,4 +354,49 @@ func autopilotWatch(c *Ctx, ctx context.Context, env roundwatch.Env, opts roundw
 		note = "tick failed: " + res.TickErr.Error()
 	}
 	return watchResult(c, root, cd, lenv, res.Result, res.Tick, note), nil
+}
+
+// gateReleasedText is the watch line for a released land lock. A lock that a
+// failed gate released is no cue to assign: the PR bounced and the slot still
+// holds the work.
+func gateReleasedText(entries []ledger.Entry, from string) string {
+	en, failed := round.LastGateFailed(entries)
+	if !failed {
+		return fmt.Sprintf("gate cleared (was %s): assign now", from)
+	}
+	what := strutil.FirstNonEmpty(en.Slot, "a PR")
+	if en.PR != "" {
+		what += " " + en.PR
+	}
+	at := ""
+	if sha := en.GateSHA(); sha != "" {
+		at = " at " + round.Short(sha)
+	}
+	return fmt.Sprintf("gate failed (was %s): %s %s%s; the PR is bounced and nothing landed, do not assign yet", from, what, en.Verdict(), at)
+}
+
+// slotGateNote says, for a slot reporting done, how its head stands against the
+// last gate verdict on record: newer than it (a re-report after a bounce or a
+// failed gate: review the delta), or still the failed head. "" when the slot has
+// no PR, no verdict, or its verdict is not a failure.
+func slotGateNote(c *Ctx, root string, n *roundwatch.SlotNews) string {
+	if !worker.IsDone(n.State) {
+		return ""
+	}
+	s := worker.LoadRegistryTolerant(root).Slot(n.Slot)
+	if s == nil || s.PR() == "" || s.Branch() == "" {
+		return ""
+	}
+	entries, _ := ledger.Load(root)
+	return slotGateText(n.Slot, s.PR(), roundEnv(c, c.Context(), root).Standing(c.Context(), root, entries, n.Slot, s.PR(), s.Branch()))
+}
+
+func slotGateText(slot, pr string, st round.GateStanding) string {
+	switch {
+	case st.Newer():
+		return fmt.Sprintf("%s done %s @%s: head is newer than the last gate verdict on record (%s at %s): review the delta", slot, pr, round.Short(st.Head), st.Verdict, round.Short(st.SHA))
+	case st.Stale():
+		return fmt.Sprintf("%s done %s @%s: the last gate failed (%s) at this head and nothing was pushed since: no new work to review", slot, pr, round.Short(st.Head), st.Verdict)
+	}
+	return ""
 }

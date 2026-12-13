@@ -205,3 +205,16 @@ func TestGateResultOutcome(t *testing.T) {
 		}
 	}
 }
+
+func TestGateVerdictFailedIsDerivedFromTheMeaning(t *testing.T) {
+	for v, want := range map[string]bool{
+		GateVerifyFailed: true, GateStale: true, GateProvenanceFail: true, GateInteraction: true, GateVacuousTests: true,
+		GateFresh: false, GatePass: false, GateAlreadyMerged: false, GateMergedRemotely: false,
+		GateFreeze: false, GateOrder: false, GateForge: false, GateRunning: false, GateApprovalRequired: false, GateCancelled: false,
+		"no-such-verdict": false, "": false,
+	} {
+		if got := GateVerdictFailed(v); got != want {
+			t.Errorf("GateVerdictFailed(%q) = %v, want %v", v, got, want)
+		}
+	}
+}

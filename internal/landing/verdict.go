@@ -182,3 +182,14 @@ const (
 	GateAssumptionsMissing = blockedby.AssumptionsMissing
 	GateRulingsMissing     = blockedby.RulingsMissing
 )
+
+// GateVerdictFailed says a recorded gate verdict means the PR was turned away
+// for a defect its worker fixes with a push: derived from ClassifyVerdict, so a
+// success (fresh, pass, already-merged), a wait (freeze, order, forge, approval,
+// another gate running), a cancel and an unclassified verdict all read as not
+// failed. Only a verdict that goes back to a worker or holds at the head counts.
+// The watch and status use it to tell a bounced PR from one that cleared.
+func GateVerdictFailed(verdict string) bool {
+	m := ClassifyVerdict(verdict)
+	return !m.Success && (m.Notify || m.HoldHead || m.RouteToWorker)
+}
