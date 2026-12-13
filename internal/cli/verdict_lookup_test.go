@@ -50,6 +50,8 @@ func TestShipPRMergeRecoversRemoteFailWithoutLocalBranch(t *testing.T) {
 	backend := a8Fixture()
 	root, deps := a8Project(t, backend)
 	prHead := "abcdef1234567"
+	backend.prs[0].HeadSHA = prHead
+	backend.prs[0].SameRepository = true
 	report := verdict.RenderReport(verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Fail, Sha: prHead, Summary: "remote FAIL"}, nil)
 	unverified := verdict.RenderReport(verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Pass, Sha: prHead}, nil)
 	fake := &forge{answer: func(_ string, args []string) (string, string, int) {
@@ -82,6 +84,7 @@ func TestShipPRMergeRecoversRemoteFailWithoutLocalBranch(t *testing.T) {
 	// A later push must not turn a cached report into an authoritative local
 	// stale FAIL: AC-3 applies after recovery as well as on a fresh clone.
 	prHead = "1234567abcdef"
+	backend.prs[0].HeadSHA = prHead
 	out = trRunWith(t, deps, root, "", "ship", "pr-merge", "10", "--json")
 	if out.code != 0 || len(backend.merged) != 1 {
 		t.Fatalf("old cached PR report counted at new head: %+v", out)
@@ -172,6 +175,8 @@ func TestVerdictRecoveryPreservesLocalBranch(t *testing.T) {
 			report := verdict.RenderReport(verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Pass, Sha: head}, nil)
 			backend := a8Fixture()
 			backend.prs[0].Branch = "feat/x"
+			backend.prs[0].HeadSHA = strings.TrimSpace(head)
+			backend.prs[0].SameRepository = true
 			fake := &forge{answer: func(_ string, args []string) (string, string, int) {
 				call := strings.Join(args, " ")
 				switch {
