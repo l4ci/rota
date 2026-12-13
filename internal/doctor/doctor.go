@@ -160,7 +160,7 @@ type Input struct {
 	// ScanLeftovers names what rota left behind that would give space back
 	// (stale scratch worktrees, leaked temp dirs); it walks the disk, so it
 	// runs only once Disk is low. Nil adds no leftovers. Its second result is
-	// preflight warnings (cleanup unavailable): they are not leftovers.
+	// census and preflight warnings (cleanup unavailable): they are not leftovers.
 	Disk               *Disk
 	MinFreeDiskPercent int
 	ScanLeftovers      func() (leftovers, warnings []string)
