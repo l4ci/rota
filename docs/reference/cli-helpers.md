@@ -28,7 +28,9 @@ See [parallel rounds](../usage/parallel-rounds.md) and [unattended rounds](../us
 
 - **Global flags.** `--json` prints one JSON envelope on stdout, `-C <dir>` runs
   as if started in `<dir>`, `--repo <name>` scopes a verb to an umbrella
-  sub-repo, `-h` prints help for any group or verb.
+  sub-repo, `-h` prints help for any group or verb. Repeated globals keep the
+  last value across command words and the verb, including aliases, explicit
+  false values such as `--json=false` and empty values such as `--cwd=`.
 - **No prompts.** `rota` never asks anything. A missing decision is exit 2 naming
   the flag. Skills do the asking. The exception is `rota setup`, which prompts only on a terminal.
 - **Bodies on stdin.** Any flag that takes a file path also accepts `-`
