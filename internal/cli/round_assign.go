@@ -63,6 +63,9 @@ func roundAssign(fs *flag.FlagSet) RunFunc {
 		if *acceptCodex {
 			c.Warn("--accept-codex-version is deprecated and does nothing: rota no longer checks the Codex version")
 		}
+		if err := round.CheckWorkerFlags(*model, *kind); err != nil {
+			return backlogFail(err)
+		}
 		root, err := c.Root()
 		if err != nil {
 			return Result{}, err
