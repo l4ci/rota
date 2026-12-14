@@ -99,11 +99,11 @@ func TestKillTreeUnreadableTableStillKillsGroup(t *testing.T) {
 		t.Fatal("group leader survived KillTree with an unreadable table")
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for Alive(child) && time.Now().Before(deadline) {
+	for Alive(child) {
+		if !time.Now().Before(deadline) {
+			t.Fatal("child in the process group survived KillTree with an unreadable table")
+		}
 		time.Sleep(10 * time.Millisecond)
-	}
-	if Alive(child) {
-		t.Fatal("child in the process group survived KillTree with an unreadable table")
 	}
 }
 

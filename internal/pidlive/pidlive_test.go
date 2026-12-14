@@ -52,6 +52,35 @@ func TestAliveInTable(t *testing.T) {
 	}
 }
 
+type stateFuncSource struct {
+	fixedState
+	state func(int) (string, bool)
+}
+
+func (s stateFuncSource) State(pid int) (string, bool) { return s.state(pid) }
+
+func TestAliveInUnreadableStateAfterReap(t *testing.T) {
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	src := stateFuncSource{state: func(int) (string, bool) {
+		// AliveIn's first signal check has succeeded. Reap the process before
+		// reporting an unreadable state, without relying on scheduler timing.
+		if err := cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err == nil {
+			t.Fatal("killed process exited successfully")
+		}
+		return "", false
+	}}
+	if AliveIn(src, cmd.Process.Pid) {
+		t.Fatal("process reaped during the state read must read as dead")
+	}
+}
+
 // pid 1 belongs to another user for a non-root test run: kill -0 gives EPERM,
 // which must still read as alive.
 func TestAliveEPERMIsAlive(t *testing.T) {
