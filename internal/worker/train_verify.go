@@ -26,6 +26,8 @@ type verifyRun struct {
 	// cmds is each tier's command list by tier name. It is part of the verdict
 	// key, so a command added to a tier misses the pass cached before it (#4995).
 	cmds map[string][]string
+	// medians is a snapshot taken before this train records its first run.
+	medians map[string]float64
 
 	// Collaborators.
 	phase func(format string, args ...any)
@@ -134,6 +136,9 @@ func (v *verifyRun) bisect(tier string, run func(int) (VerifyResult, error), fai
 	if v.res.Original == nil {
 		orig := failureOf(tier, failed, v.n, tipAt(v.tips, v.n))
 		v.res.Original = &orig
+	}
+	if v.slowTimeout(tier, failed) {
+		return true, nil
 	}
 	if v.onFailStop {
 		v.stop(tier, failed)
