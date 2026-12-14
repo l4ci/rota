@@ -8,8 +8,9 @@
 //
 // Run returns ErrNothingToMigrate when the backlog is missing (CLI exit 3),
 // ErrUmbrellaMigrate when the project registers sub-repos (CLI exit 4), and
-// ErrBadMap when the issue map is not a JSON object (CLI exit 70). Tracker and
-// filesystem errors propagate with any progress already made.
+// ErrBadMap when the issue map is not a JSON object (CLI exit 70), and
+// ErrSourceUnreadable for unreadable planning inputs (CLI exit 5). Tracker
+// and filesystem errors propagate with any progress already made.
 //
 // The dependencies follow the data being converted: backlog parses file items
 // and provides the issue backend; config resolves label names; frontmatter
@@ -46,7 +47,7 @@ import (
 	"github.com/l4ci/rota/internal/worker"
 )
 
-// Migration errors; the verb maps them to exits 3, 4 and 70.
+// Migration errors; the verb maps them to exits 3, 4, 5 and 70.
 var (
 	// ErrNothingToMigrate: .rota/BACKLOG.md does not exist.
 	ErrNothingToMigrate = errors.New("nothing to migrate")
@@ -54,6 +55,8 @@ var (
 	ErrUmbrellaMigrate = errors.New("umbrella mode: migrate each sub-repo separately")
 	// ErrBadMap: .rota/issue-map.json is valid JSON but not an object.
 	ErrBadMap = errors.New("issue-map.json is not a JSON object")
+	// ErrSourceUnreadable distinguishes planning inputs from migration progress.
+	ErrSourceUnreadable = errors.New("migration source unreadable")
 )
 
 // Tracker is the part of tracker.Adapter the migration calls: the
@@ -122,9 +125,9 @@ var (
 const frozenPrefix = "> Frozen:"
 
 // Run runs the migration. The error is ErrNothingToMigrate,
-// ErrUmbrellaMigrate, ErrBadMap, a *tracker.Error when the forge stopped the
-// run (the map keeps the progress), or another failure of a write; the result
-// is non-nil whenever a run got as far as planning.
+// ErrUmbrellaMigrate, ErrBadMap, ErrSourceUnreadable, a *tracker.Error when the
+// forge stopped the run (the map keeps the progress), or another failure of a
+// write; the result is non-nil whenever a run got as far as planning.
 func Run(o Options) (*Result, error) {
 	if o.Sleep == nil {
 		o.Sleep = time.Sleep
@@ -150,11 +153,11 @@ func Run(o Options) (*Result, error) {
 		mapRel: rotatree.IssueMap(o.Root), res: &Result{}}
 	m.items, err = planItems(o.Root, text, o.Warn)
 	if err != nil {
-		return m.res, err
+		return m.res, fmt.Errorf("%w: %w", ErrSourceUnreadable, err)
 	}
 	m.ms, err = planMilestones(o.Root)
 	if err != nil {
-		return m.res, err
+		return m.res, fmt.Errorf("%w: %w", ErrSourceUnreadable, err)
 	}
 	m.msIDs = map[string]bool{}
 	for _, ms := range m.ms {
