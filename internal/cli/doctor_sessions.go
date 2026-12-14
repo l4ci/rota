@@ -8,6 +8,7 @@ import (
 
 	"github.com/l4ci/rota/internal/doctor"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -24,6 +25,10 @@ func (d *Deps) doctorSessions(ctx context.Context, root string) (doctor.SessionS
 	if err != nil {
 		return doctor.SessionState{}, err
 	}
+	// The round's own members, not the whole config roster: a roster slot
+	// past `round start --slots` that holds no work is outside the round.
+	active, draining := round.Members(reg, set)
+	members := append(slices.Clone(active), draining...)
 	state := doctor.SessionState{}
 	for _, slot := range reg.Slots() {
 		wt := slot.Worktree()
@@ -32,7 +37,7 @@ func (d *Deps) doctorSessions(ctx context.Context, root string) (doctor.SessionS
 		}
 		state.Slots = append(state.Slots, doctor.SessionSlot{
 			Name: slot.Name(), Worktree: wt, Handle: slot.PaneHandle(),
-			InRound: slices.Contains(set.Roster, slot.Name()),
+			InRound: slices.Contains(members, slot.Name()),
 		})
 	}
 	// Include removed/unregistered slots, whose live session is still a leak.

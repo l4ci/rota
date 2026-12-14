@@ -121,3 +121,44 @@ func TestDoctorSessionsWithoutSlotsDoesNotProbeHost(t *testing.T) {
 		t.Fatalf("no-slot check = %+v, %v; host probes %d, want no check and no host probe", st, err, probes)
 	}
 }
+
+// A roster slot past the round's --slots count and holding no work is outside
+// the round: its live session is a leak even though the config roster names it.
+func TestDoctorSessionsInRoundUsesRoundMembers(t *testing.T) {
+	root := workerProject(t, `{"round":{"dispatch":"tmux","roster":["ben","dana","nia"]}}`)
+	ctx := context.Background()
+	if err := worker.Update(root, func(d *worker.Doc) {
+		d.SetRound(88)
+		d.SetSlotCount(1)
+		for _, n := range []string{"ben", "dana"} {
+			d.AppendSlot(worker.NewSlot(n, "park/"+n, filepath.Join(root, worker.WorktreeRoot, n), "main", "rota:"+n))
+		}
+		// Past the count but holding an item: draining, still in the round.
+		d.AppendSlot(worker.NewSlot("nia", "nia/42-x", filepath.Join(root, worker.WorktreeRoot, "nia"), "main", "rota:nia"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := doctorDeps(t, nil)
+	lease := roundlease.Env{Host: "fixture", Alive: func(int) bool { return true }, StartTime: func(int) (uint64, bool) { return 1, true }, Now: func() time.Time { return time.Unix(1, 0) }}
+	cd, err := worker.CommonDir(ctx, d.Git, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := lease.Acquire(cd, root, roundlease.Holder{PID: 123, Start: 1}, 88); err != nil {
+		t.Fatal(err)
+	}
+	d.ReapEnv = func(context.Context, string) (round.Env, reap.HostOps) {
+		return round.Env{Git: d.Git, HostName: host.Tmux, Lease: lease, Snapshot: func(context.Context) ([]host.Agent, error) { return nil, nil }}, nil
+	}
+	st, err := d.doctorSessions(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, s := range st.Slots {
+		got[s.Name] = s.InRound
+	}
+	if !got["ben"] || got["dana"] || !got["nia"] {
+		t.Fatalf("InRound = %v, want ben+nia only", got)
+	}
+}
