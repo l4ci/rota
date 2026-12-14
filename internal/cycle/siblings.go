@@ -39,8 +39,6 @@ func Classify(p string, tracked func(string) bool, itemIDs []string) Kind {
 		return ToolSibling
 	case path.Base(path.Dir(p)) != "." && strings.HasSuffix(path.Dir(p), ".xcworkspace") && base == "contents.xcworkspacedata":
 		return ToolSibling
-	case strings.HasSuffix(path.Dir(p), ".xcodeproj") && base == "project.pbxproj":
-		return ToolSibling
 	}
 	// Beside a tracked file, for a toolchain suffix only: Foo.gd.import next
 	// to tracked Foo.gd. Any other suffix (config.json.local, main.go.orig)
