@@ -3,6 +3,7 @@ refs:
   - internal/worker
   - internal/proof
   - internal/flakeledger
+  - internal/gotestout
   - internal/cli/flakes.go
   - internal/cli/worker.go
   - internal/cli/worker_verified.go
