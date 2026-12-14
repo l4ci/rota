@@ -22,6 +22,8 @@ type fp struct {
 	ppid  int
 	start uint64
 	comm  string
+	exe   string // the executable path, "" when unread
+	argv0 string
 	paths []string
 	// hidden: missing from the path table, as a process that denies its reads
 	// (systemd --user) is; Parents, Stat and Comm still answer for it.
@@ -29,6 +31,9 @@ type fp struct {
 	dead   bool
 	// ignoresTerm: SIGTERM leaves it running.
 	ignoresTerm bool
+	// startUnread: the signal sender cannot read its start time again, so
+	// it answers pidlive.ErrUnproven, as pidlive.Signal does.
+	startUnread bool
 }
 
 // procWorld is a fake process table and signal sender: no test here sends a
@@ -111,7 +116,7 @@ func (w *procWorld) uses() ([]ProcUse, error) {
 	var out []ProcUse
 	for _, pid := range pids {
 		p := w.p[pid]
-		out = append(out, ProcUse{PID: pid, PPID: p.ppid, Start: p.start, Comm: p.comm, Paths: p.paths})
+		out = append(out, ProcUse{PID: pid, PPID: p.ppid, Start: p.start, Comm: p.comm, Exe: p.exe, Argv0: p.argv0, Paths: p.paths})
 	}
 	return out, nil
 }
@@ -123,6 +128,9 @@ func (w *procWorld) signal(pid int, start uint64, sig syscall.Signal) error {
 	p := w.p[pid]
 	if p == nil || p.dead || p.start != start {
 		return syscall.ESRCH
+	}
+	if p.startUnread {
+		return fmt.Errorf("pid %d: %w", pid, pidlive.ErrUnproven)
 	}
 	if sig == 0 {
 		return nil
@@ -249,6 +257,68 @@ func TestProcessWithSessionInItsLineIsNotListed(t *testing.T) {
 		"descendant herdr":    func(w *procWorld) { w.p[502].comm = "herdr" },
 		// a denied descendant, missing from the path table, still shields
 		"hidden descendant claude": func(w *procWorld) { w.p[504] = &fp{ppid: 503, start: 5040, comm: "claude", hidden: true} },
+	}
+	for name, edit := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := world()
+			edit(w)
+			if res := findProcs(t, procInput(t, w)); len(res.Candidates) != 0 {
+				t.Errorf("candidates = %v", ids(res.Candidates))
+			}
+		})
+	}
+}
+
+// AC-2: a Claude Code session names its process after its version (comm
+// "2.1.346") once it re-executes itself. When its "claude" wrapper is gone it
+// sits under systemd --user with its cwd in a worktree, and its MCP servers
+// below it; its executable path or argv[0] still names the harness, so it and
+// its children stay off the list (bounce of #5489, observed on this host).
+func TestProcessOrphanedVersionNamedSessionIsNotListed(t *testing.T) {
+	const exe = "/home/vo/.local/share/claude/versions/2.1.346"
+	session := func(w *procWorld) {
+		w.p[601] = &fp{ppid: 1364, start: 6010, comm: "2.1.346", exe: exe, argv0: exe, paths: []string{"/r/.worktrees/kit", exe}}
+		w.p[602] = &fp{ppid: 601, start: 6020, comm: "npm exec @playwright/mcp", paths: []string{"/r/.worktrees/kit"}}
+		w.p[603] = &fp{ppid: 602, start: 6030, comm: "sh", paths: []string{"/r/.worktrees/kit"}}
+		w.p[604] = &fp{ppid: 603, start: 6040, comm: "node", paths: []string{"/r/.worktrees/kit"}}
+	}
+	cases := map[string]func(w *procWorld){
+		"by exe":   func(w *procWorld) { session(w); w.p[601].argv0 = "" },
+		"by argv0": func(w *procWorld) { session(w); w.p[601].exe = "" },
+		"codex by exe path": func(w *procWorld) {
+			session(w)
+			w.p[601].comm, w.p[601].argv0, w.p[601].exe = "MainThread", "", "/home/vo/.npm/lib/node_modules/@openai/codex/vendor/x86_64/codex/codex"
+		},
+		"by exe and argv0": session,
+	}
+	for name, edit := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := world()
+			w.p = map[int]*fp{1: w.p[1], 1364: w.p[1364], 4973: w.p[4973], 2135: w.p[2135], 2148: w.p[2148], 900: w.p[900]}
+			edit(w)
+			if res := findProcs(t, procInput(t, w)); len(res.Candidates) != 0 {
+				t.Errorf("candidates = %v", ids(res.Candidates))
+			}
+		})
+	}
+	// A harness name only in an ordinary path (a project dir called claude)
+	// shields nothing: only the executable and argv[0] count.
+	w := world()
+	w.p[501].paths = append(w.p[501].paths, "/home/vo/claude/notes.md")
+	if res := findProcs(t, procInput(t, w)); !reflect.DeepEqual(ids(res.Candidates), []string{"process:501"}) {
+		t.Errorf("open file under a claude dir: candidates = %v", ids(res.Candidates))
+	}
+}
+
+// A process whose name cannot be read is not known not to be a session: it
+// shields its whole line, above or below, like a session does (fail closed).
+func TestProcessWithUnreadableCommShieldsItsLine(t *testing.T) {
+	cases := map[string]func(w *procWorld){
+		"itself":     func(w *procWorld) { w.p[501].comm = "" },
+		"descendant": func(w *procWorld) { w.p[503].comm = "" },
+		"hidden descendant": func(w *procWorld) {
+			w.p[504] = &fp{ppid: 503, start: 5040, hidden: true}
+		},
 	}
 	for name, edit := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -417,6 +487,27 @@ func TestProcessApplyKillsOnlyTheSameStillCandidate(t *testing.T) {
 		for _, s := range w.sent {
 			if strings.HasPrefix(s, "KILL") {
 				t.Errorf("sent %v: a reused pid got SIGKILL", w.sent)
+			}
+		}
+	})
+	// An unreadable start time is not proven the same process: it is not
+	// counted as ended, gets no SIGKILL, and the candidate reports the failure.
+	t.Run("start time unreadable", func(t *testing.T) {
+		w := world()
+		w.p[501].ignoresTerm = true
+		w.onSignal = func(w *procWorld, pid int, sig syscall.Signal) {
+			if pid == 501 && sig == syscall.SIGTERM {
+				w.p[501].startUnread = true
+			}
+		}
+		in := procInput(t, w)
+		applied := Apply(bg, in, findProcs(t, in).Candidates)
+		if len(applied.Failed) != 1 || !strings.Contains(applied.Failed[0].Error, "not proven") {
+			t.Fatalf("apply = %+v", applied)
+		}
+		for _, s := range w.sent {
+			if strings.HasPrefix(s, "KILL") {
+				t.Errorf("sent %v: an unproven process got SIGKILL", w.sent)
 			}
 		}
 	})

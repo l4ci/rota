@@ -261,3 +261,30 @@ func TestReadProcUsesWithoutStatKeepsPaths(t *testing.T) {
 		t.Errorf("use = %+v, want paths and no start", u)
 	}
 }
+
+// The table names each process's executable and argv[0] (#5462 bounce): a
+// session that renamed itself after its version is still told by them.
+func TestReadProcUsesFillsExeAndArgv0(t *testing.T) {
+	const exe = "/home/vo/.local/share/claude/versions/2.1.346"
+	root := fakeProc(t, map[string]map[string]string{
+		"100": {"cwd": "/w/a", "exe": exe},
+		"200": {"cwd": "/w/b"},
+	}, nil)
+	if err := os.WriteFile(filepath.Join(root, "100", "cmdline"), []byte(exe+"\x00--resume\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	uses, err := ReadProcUses(root, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int]ProcUse{}
+	for _, u := range uses {
+		got[u.PID] = u
+	}
+	if u := got[100]; u.Exe != exe || u.Argv0 != exe {
+		t.Errorf("pid 100 = %+v, want exe and argv0 %q", u, exe)
+	}
+	if u := got[200]; u.Exe != "" || u.Argv0 != "" {
+		t.Errorf("pid 200 = %+v, want no exe or argv0", u)
+	}
+}

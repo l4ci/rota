@@ -28,7 +28,8 @@ import (
 //  2. One of its paths lies in an owned root: a direct child of .worktrees/,
 //     of the project temp root, or a leaked run dir in the system temp dir.
 //  3. Neither it, an ancestor, nor a descendant is an agent session or a
-//     terminal host server (by name: a name only ever shields).
+//     terminal host server, by its name, executable path or argv[0], or has
+//     a name that cannot be read (a name only ever shields).
 //  4. It is not the running rota, an ancestor of it, or above it.
 //
 // It is held, listed and never signalled, while a host agent works in its
@@ -77,6 +78,20 @@ func shieldComm(comm string) bool {
 		return true
 	}
 	return host.ServerComm(comm) || comm == string(host.HerdrCore)
+}
+
+// shieldPath reports whether an element of p, an executable path or argv[0],
+// names an agent harness. A Claude Code session renames itself after its
+// version (comm "2.1.346") yet runs .../claude/versions/2.1.346, and a native
+// codex runs .../codex/codex, so its line stays shielded (AC-2). Matching any
+// element is wide on purpose: a name only ever shields.
+func shieldPath(p string) bool {
+	for _, el := range strings.Split(p, "/") {
+		if _, ok := harness.ForBinary(el); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func findProcesses(_ context.Context, s *state) ([]Candidate, error) {
@@ -172,11 +187,21 @@ func (s *state) scanProcesses(uses []ProcUse, usesErr error) (sc procScan, why s
 	for _, k := range kids {
 		sort.Ints(k)
 	}
-	comm := func(pid int) string {
-		if u := byPID[pid]; u != nil && u.Comm != "" {
-			return u.Comm
+	// shielded is rule 3 for one process. A name that cannot be read is not
+	// known not to be a session, so it shields too (fail closed).
+	shielded := func(pid int) bool {
+		u := byPID[pid]
+		if u != nil && (shieldPath(u.Exe) || shieldPath(u.Argv0)) {
+			return true
 		}
-		return src.Comm(pid)
+		c := ""
+		if u != nil {
+			c = u.Comm
+		}
+		if c == "" {
+			c = src.Comm(pid)
+		}
+		return c == "" || shieldComm(c)
 	}
 	start := func(pid int) (uint64, bool) {
 		if u := byPID[pid]; u != nil && u.Start != 0 {
@@ -218,10 +243,10 @@ func (s *state) scanProcesses(uses []ProcUse, usesErr error) (sc procScan, why s
 				break
 			}
 		}
-		if root == "" || shieldedAbove(src, u, comm) {
+		if root == "" || shieldedAbove(src, u, shielded) {
 			continue
 		}
-		tree, ok := descendants(u, kids, comm, start, selfLine)
+		tree, ok := descendants(u, kids, shielded, start, selfLine)
 		if !ok {
 			continue
 		}
@@ -268,14 +293,14 @@ func parentGone(src interface {
 // or the walk up cannot be finished: then u is unproven and stays off the list.
 func shieldedAbove(src interface {
 	Stat(int) (int, uint64, bool)
-}, u ProcUse, comm func(int) string) bool {
+}, u ProcUse, shielded func(int) bool) bool {
 	seen := map[int]bool{}
 	for cur, n := u.PID, 0; ; n++ {
 		if n >= maxAncestry || seen[cur] {
 			return true
 		}
 		seen[cur] = true
-		if shieldComm(comm(cur)) {
+		if shielded(cur) {
 			return true
 		}
 		if cur <= 1 {
@@ -296,7 +321,7 @@ func shieldedAbove(src interface {
 // a descendant is a session, a host server or rota's own line (rules 3, 4).
 // A descendant whose start time cannot be read stays in the shield check but
 // is never signalled.
-func descendants(u ProcUse, kids map[int][]int, comm func(int) string, start func(int) (uint64, bool), selfLine map[int]bool) (tree []procKey, ok bool) {
+func descendants(u ProcUse, kids map[int][]int, shielded func(int) bool, start func(int) (uint64, bool), selfLine map[int]bool) (tree []procKey, ok bool) {
 	tree = []procKey{{u.PID, u.Start}}
 	seen := map[int]bool{u.PID: true}
 	queue := []int{u.PID}
@@ -308,7 +333,7 @@ func descendants(u ProcUse, kids map[int][]int, comm func(int) string, start fun
 				continue
 			}
 			seen[k] = true
-			if selfLine[k] || shieldComm(comm(k)) {
+			if selfLine[k] || shielded(k) {
 				return nil, false
 			}
 			if st, ok := start(k); ok {

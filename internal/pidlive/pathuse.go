@@ -40,7 +40,7 @@ func joinPS(ctx context.Context, run proc.Runner, uses []ProcUse) {
 	rows := parsePSTable(res.Stdout)
 	for i := range uses {
 		if r, ok := rows[uses[i].PID]; ok {
-			uses[i].PPID, uses[i].Start, uses[i].Comm = r.PPID, r.Start, r.Comm
+			uses[i].PPID, uses[i].Start, uses[i].Comm, uses[i].Exe = r.PPID, r.Start, r.Comm, r.Exe
 		}
 	}
 }
@@ -48,7 +48,7 @@ func joinPS(ctx context.Context, run proc.Runner, uses []ProcUse) {
 // parsePSTable reads `ps -A -o pid=,ppid=,lstart=,comm=` output: pid, ppid,
 // the five lstart fields ("Mon Oct 20 12:00:00 2026", read as Real.Stat reads
 // them) and the command, a path on macOS that may hold spaces, kept as its
-// base name. A line that does not parse is skipped.
+// base name, and as Exe when it is a path. A line that does not parse is skipped.
 func parsePSTable(out string) map[int]ProcUse {
 	rows := map[int]ProcUse{}
 	for _, line := range strings.Split(out, "\n") {
@@ -68,7 +68,12 @@ func parsePSTable(out string) map[int]ProcUse {
 			rest = strings.TrimLeft(rest, " \t")
 			rest = rest[len(field):]
 		}
-		rows[pid] = ProcUse{PID: pid, PPID: pp, Start: uint64(t.Unix()), Comm: filepath.Base(strings.TrimSpace(rest))}
+		cmd := strings.TrimSpace(rest)
+		r := ProcUse{PID: pid, PPID: pp, Start: uint64(t.Unix()), Comm: filepath.Base(cmd)}
+		if strings.HasPrefix(cmd, "/") {
+			r.Exe = cmd // macOS ps names the executable's path
+		}
+		rows[pid] = r
 	}
 	return rows
 }
