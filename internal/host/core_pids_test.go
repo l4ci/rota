@@ -2,6 +2,9 @@ package host
 
 import (
 	"context"
+	"errors"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -195,5 +198,225 @@ func TestCoreKillRefusesLiveTerminalWithoutEvidence(t *testing.T) {
 	err := h.Kill(context.Background(), "dana", s)
 	if err == nil || !strings.Contains(err.Error(), "without process evidence") {
 		t.Fatalf("live terminal must keep the refusal: %v", err)
+	}
+}
+
+// The terminal root can exit before a retained child spawns its own child.
+// Closing the native terminal then ends the retained child, but not its child.
+func TestCoreKillRefreshesRetainedDescendantsAfterRootExit(t *testing.T) {
+	h, f, c, tab := corePidFixture(t, 77)
+	tab.set(42, true, 10)
+	tab.set(77, true, 100)
+	s := coreSpawn(t, h)
+	tab.set(42, false, 10)
+	f.state = "finished"
+	tab.set(88, true, 300)
+	c.d.Tree = func(pid int) []int {
+		if pid == 77 {
+			return []int{77, 88}
+		}
+		return []int{pid}
+	}
+	v, err := c.owned(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := c.pidStore(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent, err := c.spawnIntentPath(v.Endpoint, v.Core, v.Slot, v.Cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var beforeClose evidenceFile
+	var readErr error
+	f.onKill = func() {
+		beforeClose, readErr = store.Load()
+		tab.set(77, false, 100)
+	}
+	if err := h.Kill(context.Background(), "dana", s); err == nil || !strings.Contains(err.Error(), "surviving pids: 88") {
+		t.Fatalf("cleanup must refuse while the later descendant survives: %v", err)
+	}
+	if want := (processEvidence{{77, 100}, {88, 300}}); readErr != nil || !reflect.DeepEqual(beforeClose.Procs, want) {
+		t.Fatalf("complete proof must persist before close: got %v, error %v, want %v", beforeClose.Procs, readErr, want)
+	}
+	if _, err := c.d.FS.Stat(intent); err != nil {
+		t.Fatalf("failed cleanup lost spawn intent: %v", err)
+	}
+	// Retry through an absent native handle: only the saved new descendant
+	// can prevent false success now that its parent has also exited.
+	f.missing = true
+	if err := h.Kill(context.Background(), "dana", s); err == nil || !strings.Contains(err.Error(), "surviving pids: 88") {
+		t.Fatalf("retry lost the later descendant: %v", err)
+	}
+	tab.set(88, false, 300)
+	if err := h.Kill(context.Background(), "dana", s); err != nil {
+		t.Fatalf("cleanup refused after all observed incarnations exited: %v", err)
+	}
+	if _, err := c.d.FS.Stat(intent); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("successful cleanup kept spawn intent: %v", err)
+	}
+	if f.kills != 1 {
+		t.Fatalf("absent terminal received another kill: %d", f.kills)
+	}
+}
+
+func TestCoreKillRefreshesRetainedDescendantsWithAbsentTerminal(t *testing.T) {
+	h, f, c, tab := corePidFixture(t, 77)
+	tab.set(42, true, 10)
+	tab.set(77, true, 100)
+	s := coreSpawn(t, h)
+	tab.set(42, false, 10)
+	f.missing = true
+	tab.set(88, true, 300)
+	c.d.Tree = func(pid int) []int {
+		if pid == 77 {
+			return []int{77, 88}
+		}
+		return []int{pid}
+	}
+	if err := h.Kill(context.Background(), "dana", s); err == nil || !strings.Contains(err.Error(), "88") {
+		t.Fatalf("absent terminal lost the later descendant: %v", err)
+	}
+	if want := (processEvidence{{77, 100}, {88, 300}}); !reflect.DeepEqual(readProcs(t, c, s), want) {
+		t.Fatalf("later descendant not persisted: got %v, want %v", readProcs(t, c, s), want)
+	}
+	tab.set(77, false, 100)
+	if err := h.Kill(context.Background(), "dana", s); err == nil || !strings.Contains(err.Error(), "surviving pids: 88") {
+		t.Fatalf("absent-terminal retry lost the later descendant: %v", err)
+	}
+	tab.set(88, false, 300)
+	if err := h.Kill(context.Background(), "dana", s); err != nil {
+		t.Fatal(err)
+	}
+	if f.kills != 0 {
+		t.Fatalf("absent terminal received kill RPCs: %d", f.kills)
+	}
+}
+
+func TestCoreKillRetainedIdentityDoesNotAdoptStrangers(t *testing.T) {
+	for _, kind := range []string{"reused", "observed-unreadable", "current-unreadable"} {
+		t.Run(kind, func(t *testing.T) {
+			h, f, c, tab := corePidFixture(t, 77)
+			tab.set(42, true, 10)
+			tab.set(77, true, 100)
+			tab.hidden[77] = kind == "observed-unreadable"
+			s := coreSpawn(t, h)
+			tab.set(42, false, 10)
+			f.state = "finished"
+			tab.hidden[77] = kind == "current-unreadable"
+			if kind == "reused" {
+				tab.set(77, true, 200)
+			}
+			tab.set(88, true, 300)
+			c.d.Tree = func(pid int) []int { return []int{pid, 88} }
+			err := h.Kill(context.Background(), "dana", s)
+			want := processEvidence{}
+			if kind == "reused" {
+				if err != nil {
+					t.Fatalf("reused PID or its stranger descendants blocked cleanup: %v", err)
+				}
+			} else {
+				if err == nil || !strings.Contains(err.Error(), "surviving pids: 77") || strings.Contains(err.Error(), "88") {
+					t.Fatalf("unknown identity must block without adopting descendants: %v", err)
+				}
+				start := uint64(100)
+				if kind == "observed-unreadable" {
+					start = 0 // today's readable identity cannot upgrade the old unknown
+				}
+				want = processEvidence{{77, start}}
+			}
+			if got := readProcs(t, c, s); !reflect.DeepEqual(got, want) {
+				t.Fatalf("untrusted descendants or identity persisted: got %v, want %v", got, want)
+			}
+			tab.set(77, false, 100)
+			if err := h.Kill(context.Background(), "dana", s); err != nil {
+				t.Fatalf("stranger descendant still blocks after retained process exited: %v", err)
+			}
+		})
+	}
+}
+
+type refuseCoreEvidenceFS struct{ FileSystem }
+
+func (f refuseCoreEvidenceFS) WriteFileAtomic(path string, data []byte) error {
+	if strings.HasSuffix(path, ".pids") {
+		return os.ErrPermission
+	}
+	return f.FileSystem.WriteFileAtomic(path, data)
+}
+
+func TestCoreKillRefusesUnpersistedRefreshedDescendants(t *testing.T) {
+	h, f, c, tab := corePidFixture(t, 77)
+	tab.set(42, true, 10)
+	tab.set(77, true, 100)
+	s := coreSpawn(t, h)
+	before := readProcs(t, c, s)
+	tab.set(42, false, 10)
+	f.state = "finished"
+	tab.set(88, true, 300)
+	c.d.Tree = func(pid int) []int { return []int{pid, 88} }
+	fs := c.d.FS
+	c.d.FS = refuseCoreEvidenceFS{fs}
+	if err := h.Kill(context.Background(), "dana", s); err == nil || !strings.Contains(err.Error(), "pre-close process evidence could not persist") {
+		t.Fatalf("unpersisted evidence must refuse before close: %v", err)
+	}
+	if f.kills != 0 {
+		t.Fatalf("closed before persisting new descendants: %d", f.kills)
+	}
+	if got := readProcs(t, c, s); !reflect.DeepEqual(got, before) {
+		t.Fatalf("failed save changed evidence: got %v, want %v", got, before)
+	}
+	c.d.FS = fs
+	f.onKill = func() {
+		tab.set(77, false, 100)
+		tab.set(88, false, 300)
+	}
+	if err := h.Kill(context.Background(), "dana", s); err != nil {
+		t.Fatalf("cleanup refused after both descendants exited on close: %v", err)
+	}
+	if f.kills != 1 {
+		t.Fatalf("successful retry did not close the terminal: %d", f.kills)
+	}
+}
+
+func TestCoreKillRefusesUntrustedCleanupInputs(t *testing.T) {
+	for _, kind := range []string{"invalid-handle", "changed-ownership", "initial-transport", "corrupt-evidence", "unreadable-evidence"} {
+		t.Run(kind, func(t *testing.T) {
+			h, f, c, _ := corePidFixture(t)
+			s := coreSpawn(t, h)
+			switch kind {
+			case "invalid-handle":
+				s = "invalid"
+			case "changed-ownership":
+				f.labels["rota.owner"] = "foreign"
+			case "initial-transport":
+				f.failMethod = "terminal.get"
+			case "corrupt-evidence":
+				writePIDs(t, c, s, "{")
+			case "unreadable-evidence":
+				v, err := c.owned(s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				store, err := c.pidStore(v)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(store.path); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(store.path, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := h.Kill(context.Background(), "dana", s); err == nil {
+				t.Fatal("untrusted cleanup input permitted close")
+			}
+			if f.kills != 0 {
+				t.Fatalf("untrusted cleanup input killed a terminal: %d", f.kills)
+			}
+		})
 	}
 }

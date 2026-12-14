@@ -344,6 +344,8 @@ func migrateIssuesFail(res *migrate.Result, err error) (Result, error) {
 		return blockedRefusal(nil, blockedby.Umbrella, err.Error(), "run rota migrate issues inside each sub-repo")
 	case errors.Is(err, migrate.ErrBadMap):
 		return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+	case errors.Is(err, migrate.ErrSourceUnreadable):
+		return Result{}, Unavailable("%s", err.Error()).WithHint("fix the source file or directory's permissions or contents, then rerun the migration")
 	case errors.As(err, &te):
 		progress := fmt.Sprintf("%d of %d migrated", res.Migrated, res.Total)
 		if errors.Is(te, context.Canceled) {

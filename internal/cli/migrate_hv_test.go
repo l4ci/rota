@@ -2,8 +2,10 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -84,6 +86,49 @@ func TestMigrateHvRunsOnAnUnmigratedProject(t *testing.T) {
 	code, out, _ = rotaInWith(t, d, dir, "--json", "migrate", "hv", "--apply")
 	if code != 0 || !strings.Contains(out, `"noop": true`) {
 		t.Errorf("second apply: exit %d %s", code, out)
+	}
+}
+
+func TestMigrateHvManifestUserErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		directory bool
+	}{
+		{name: "malformed", raw: `{"schema":1,"files":`},
+		{name: "nonobject", raw: `[]`},
+		{name: "unreadable", directory: true},
+	} {
+		for _, apply := range []bool{false, true} {
+			for _, jsonMode := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/apply=%v/json=%v", tc.name, apply, jsonMode), func(t *testing.T) {
+					doctorFakes(t, nil)
+					home := t.TempDir()
+					t.Setenv("HOME", home)
+					t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+					root := gitRepo(t)
+					// A resumed migration has a current state directory, so an
+					// internal error really would append to its bugreport log.
+					write(t, filepath.Join(root, ".rota", "BACKLOG.md"), "<!-- hv:fields -->\n")
+					path := filepath.Join(home, ".claude", "skills", ".hv-manifest.json")
+					if tc.directory {
+						if err := os.MkdirAll(path, 0o755); err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						write(t, path, tc.raw)
+					}
+					write(t, filepath.Join(filepath.Dir(path), "hv-work", "SKILL.md"), "legacy skill\n")
+					before, beforeHome := migrationRefusalTree(t, root), migrationRefusalTree(t, home)
+					d := testDeps()
+					d.RecordMistakes = true
+					o := trRunWith(t, d, root, "", migrationRefusalArgs("hv", apply, jsonMode)...)
+					checkMigrationUserError(t, o, path, "--skip-skills", jsonMode)
+					if !reflect.DeepEqual(before, migrationRefusalTree(t, root)) || !reflect.DeepEqual(beforeHome, migrationRefusalTree(t, home)) {
+						t.Error("manifest refusal changed project or skill bytes (including backup or bugreport log)")
+					}
+				})
+			}
+		}
 	}
 }
 

@@ -254,6 +254,25 @@ Use this flag alone, without a body file
 or other dispatch flags. Definite Core rejections, including `invalid_params`,
 report not submitted and allow a normal retry without confirmation.
 
+A busy Claude worker can consume a relay during its current turn, and its echo
+may leave the bounded capture before the next dispatch. Without reliable echo
+or turn evidence, the saved delivery stays `submitted` and blocks the next relay.
+`--confirm-not-submitted` refuses this state and names `--confirm-delivered`.
+Inspect the original terminal screen and confirm that the worker acted on the
+message, then acknowledge that delivery:
+
+```bash
+rota worker dispatch ben --confirm-delivered
+```
+
+This flag sends no input. It saves the original delivery identity and payload
+with a timestamped manual confirmation audit, clears the pending delivery and
+lets you send the next relay. The terminal, signing key, relay history and
+sequence remain intact. It confirms pickup only; the worker's work stays pending.
+Use the flag alone. It refuses unknown deliveries, unreadable screens and replaced
+programs. A submitted delivery without evidence or this explicit confirmation
+remains blocked; retrying the original message alone may still report `submitted`.
+
 A fresh Core send that fails while checking the terminal, program, screen or
 readiness also reports not submitted. A prior delivery receipt keeps its existing
 delivery classification. Orca reports not submitted for oversize briefs, invalid
@@ -276,7 +295,11 @@ These client receipts do not promise formal exactly-once delivery
 against arbitrary concurrent human edits. Ownership records and delivery receipts
 live under `$XDG_STATE_HOME/rota/herdr-core` (default
 `~/.local/state/rota/herdr-core`); retain them through recovery so cleanup can
-verify the original terminal incarnation and observed processes.
+verify the original terminal incarnation and observed processes. Before closing a
+worker terminal, cleanup also discovers descendants of retained live processes
+whose start identities still match, even after the original root exits. It saves
+that evidence before closing and refuses cleanup while an observed process
+survives or descendant discovery is unreadable.
 An uncertain worker creation retains a pending ownership handle in the pool.
 Recovery must reconcile its original creation token before closing it; missing
 or ambiguous evidence retains the slot and worktree rather than claiming cleanup.
@@ -1404,7 +1427,11 @@ Gates and trains on one repository queue on a single lock (`<git-common-dir>/rot
 
 With `test.fullWhere` set to `ci` the train pushes its merged tree as `rota/ci/train` and waits for CI instead of running `test.full` here (`test.e2e` still runs here, after CI is green); bisect pushes each prefix the same way, one CI run per step. `test.ciChecks` names the checks that must pass and must not be empty. If a listed check never appears or CI does not finish in time the verdict is `ci-not-run` or `verify-timeout`, and nothing lands; a member that changes the CI definition stops it as `ci-config-changed`. See [running the full tier on CI](configuration.md#running-the-full-tier-on-ci).
 
-A red train, from either tier, bisects (up to ceil(log2 n) extra verifies, on the assumption that the base is green; a red base is reported as such): it verifies growing prefixes of the order and names the first member whose merge
+Before retrying or bisecting a red tier, the train checks for a slow run whose failures are all explicit test timeouts. If its measured duration is **more than three times** the median of prior successful local verification runs for the same tier and ordered command list, it stops with `TRAIN-FAIL transient`. Nothing lands, no member is blamed, and the autopilot retries every member on its next tick. The message names the tier that ran (such as `test.small`), the duration and the median. This is an unattributed failure: machine contention is possible, but a timeout regression is still possible too. Retry when the machine settles.
+
+The timeout check recognises Vitest and Playwright failure details with matching failure counts (adjacent Vitest headings may share one timeout detail), and Go package timeout panics when every failed package timed out and no assertion failure is reported. Missing history, missing measurements, CI runs, unknown output and mixed timeout/assertion failures keep the usual diagnosis. The baseline comes from the verification rows in the local `.rota/ledger.jsonl`; failed runs do not enter the median, and this train's run cannot set its own baseline. A transient failure never becomes a cached pass. This check also applies with `--on-fail stop`.
+
+Other red trains, from either tier, bisect (up to ceil(log2 n) extra verifies, on the assumption that the base is green; a red base is reported as such): the train verifies growing prefixes of the order and names the first member whose merge
 breaks the tree. Before it blames that member, the train reruns only the failing tests on the base plus that member alone, so a red ends in one of three classes:
 
 - **Culprit**: the member is red alone. The verdict is `verify-failed` and the member is named `culprit`. Send it back to its worker.

@@ -23,42 +23,41 @@ func readCorePIDs(s evidenceStore) (evidenceFile, error) {
 	return f, nil
 }
 
-// coreEvidence is what a kill must prove gone.
-type coreEvidence struct {
-	procs    processEvidence
-	observed []int // the live terminal's tree right now
-}
-
-// killEvidence gathers the recorded incarnations plus the live terminal's tree.
-// Legacy bare pids (an older handle's and the old file's) are never counted or proved; they matter only through the tree.
-func (h *coreHost) killEvidence(v coreHandle, t coreTerminal) (coreEvidence, error) {
+// killEvidence refreshes and persists the complete set a kill must prove gone.
+// Legacy bare pids are trusted only through the live terminal's tree.
+func (h *coreHost) killEvidence(v coreHandle, t coreTerminal) (processEvidence, error) {
 	s, e := h.pidStore(v)
 	if e != nil {
-		return coreEvidence{}, e
+		return nil, e
 	}
-	file, e := readCorePIDs(s)
-	if e != nil {
-		return coreEvidence{}, e
-	}
-	var ev coreEvidence
-	if t.State == "live" && t.PID > 0 {
-		ev.observed, e = h.d.processTree(t.PID)
+	var evidence processEvidence
+	e = s.Locked(func() error {
+		file, e := readCorePIDs(s)
 		if e != nil {
-			return ev, fmt.Errorf("refusing Core kill without process evidence: %w", e)
+			return e
 		}
-	}
-	ev.procs = processEvidence(file.Procs).retain(h.d, ev.observed)
-	// Fail closed on missing evidence: a kill needs either the live tree it
-	// can observe now or the retained .pids file the spawn wrote. An older
-	// handle's bare v.PIDs carry no start times, so they prove nothing and are not
-	// counted: with the file missing (the spawn-time write failed) and no live
-	// tree, the proof set is empty and the kill would only prove the terminal
-	// gone. A file that exists, even empty or legacy-only, records that the
-	// evidence persisted and the proof set is exactly what it retains.
-	if !file.Found && len(ev.observed) == 0 {
-		return ev, fmt.Errorf("refusing Core kill without process evidence")
-	}
-	return ev, nil
+		var observed []int
+		if t.State == "live" && t.PID > 0 {
+			observed, e = h.d.processTree(t.PID)
+			if e != nil {
+				return fmt.Errorf("refusing Core kill without process evidence: %w", e)
+			}
+		}
+		// Without a live tree, only a saved file proves what was observed.
+		// Bare handle PIDs carry no start identities and cannot fill this gap.
+		if !file.Found && len(observed) == 0 {
+			return fmt.Errorf("refusing Core kill without process evidence")
+		}
+		evidence, e = processEvidence(file.Procs).retain(h.d, observed).refresh(h.d)
+		if e != nil {
+			return fmt.Errorf("refusing Core kill without process evidence: %w", e)
+		}
+		if e = s.Save(evidence); e != nil {
+			return fmt.Errorf("Core pre-close process evidence could not persist: %w", e)
+		}
+		return nil
+	})
+	return evidence, e
 }
 
 // rememberPIDs persists the live terminal's tree with start times beside the
