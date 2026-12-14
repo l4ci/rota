@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"errors"
 	"github.com/l4ci/rota/internal/itemid"
 	"github.com/l4ci/rota/internal/milestone"
 	"os"
@@ -59,18 +60,33 @@ var (
 
 var migOrder = []string{"Related", "Repos", "Subsystem", "Captured"}
 
-// readOpt is a file's text, or nil when it cannot be read.
-func readOpt(path string) *string {
-	t, err := fsio.ReadText(path)
-	if err != nil {
-		return nil
+// readOpt is a file's text, or nil when the optional file is absent.
+func readOpt(path string) (*string, error) {
+	t, err := fsio.ReadUserText(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	return &t
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// readDirOpt treats only an absent optional source directory as empty.
+func readDirOpt(path string) ([]os.DirEntry, error) {
+	entries, err := os.ReadDir(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fsio.Unreadable(err)
+	}
+	return entries, nil
 }
 
 // planItems is the open Bugs, Features and Tasks bullets of BACKLOG.md with
 // their detail, proof, design and plan text. warn gets the drop notices.
-func planItems(root, backlogText string, warn func(string)) []*migItem {
+func planItems(root, backlogText string, warn func(string)) ([]*migItem, error) {
 	rota := rotatree.Dir(root)
 	var items []*migItem
 	for _, e := range backlog.OpenBullets(backlogText) {
@@ -106,7 +122,11 @@ func planItems(root, backlogText string, warn func(string)) []*migItem {
 		it.since = pystr.Strip(e.Fields.Since)
 		if t, ok := backlog.TypeByLetter(e.ID[:1]); ok {
 			// Proof rows recorded since the sidecar existed are there, not in the detail file.
-			if sc := readOpt(filepath.Join(rota, t.Kind, e.ID+".proof")); sc != nil {
+			sc, err := readOpt(filepath.Join(rota, t.Kind, e.ID+".proof"))
+			if err != nil {
+				return nil, err
+			}
+			if sc != nil {
 				if s, end, ok := section.Find(*sc, "Proof"); ok {
 					if at := strings.LastIndex((*sc)[:s], "## Proof"); at >= 0 {
 						proof := pystr.Strip((*sc)[at:end])
@@ -114,7 +134,11 @@ func planItems(root, backlogText string, warn func(string)) []*migItem {
 					}
 				}
 			}
-			if d := readOpt(filepath.Join(rota, t.Kind, e.ID+".md")); d != nil {
+			d, err := readOpt(filepath.Join(rota, t.Kind, e.ID+".md"))
+			if err != nil {
+				return nil, err
+			}
+			if d != nil {
 				detail := *d
 				if s, end, ok := section.Find(detail, "Proof"); ok {
 					if at := strings.LastIndex(detail[:s], "## Proof"); at >= 0 {
@@ -131,8 +155,15 @@ func planItems(root, backlogText string, warn func(string)) []*migItem {
 				}
 			}
 		}
-		it.design = readOpt(filepath.Join(rota, rotatree.DesignsDir, e.ID+".md"))
-		plans, _ := os.ReadDir(filepath.Join(rota, rotatree.PlansDir))
+		var err error
+		it.design, err = readOpt(filepath.Join(rota, rotatree.DesignsDir, e.ID+".md"))
+		if err != nil {
+			return nil, err
+		}
+		plans, err := readDirOpt(filepath.Join(rota, rotatree.PlansDir))
+		if err != nil {
+			return nil, err
+		}
 		var names []string
 		for _, p := range plans {
 			names = append(names, p.Name())
@@ -141,7 +172,10 @@ func planItems(root, backlogText string, warn func(string)) []*migItem {
 		planRe := regexp.MustCompile(`\A` + milestone.TokenPattern + `-` + regexp.QuoteMeta(e.ID) + `\.md\z`)
 		for _, n := range names {
 			if planRe.MatchString(n) {
-				it.plan = readOpt(filepath.Join(rota, rotatree.PlansDir, n))
+				it.plan, err = readOpt(filepath.Join(rota, rotatree.PlansDir, n))
+				if err != nil {
+					return nil, err
+				}
 				break
 			}
 		}
@@ -191,14 +225,17 @@ func planItems(root, backlogText string, warn func(string)) []*migItem {
 			it.body = &line
 		}
 	}
-	return items
+	return items, nil
 }
 
 // planMilestones is the planned and active milestones of .rota/milestones with
 // their slice plans.
-func planMilestones(root string) []*migMilestone {
+func planMilestones(root string) ([]*migMilestone, error) {
 	rota := rotatree.Dir(root)
-	entries, _ := os.ReadDir(filepath.Join(rota, rotatree.MilestonesDir))
+	entries, err := readDirOpt(filepath.Join(rota, rotatree.MilestonesDir))
+	if err != nil {
+		return nil, err
+	}
 	var names []string
 	for _, e := range entries {
 		n := e.Name()
@@ -210,7 +247,11 @@ func planMilestones(root string) []*migMilestone {
 	var out []*migMilestone
 	for _, name := range names {
 		text := ""
-		if t := readOpt(filepath.Join(rota, rotatree.MilestonesDir, name)); t != nil {
+		t, err := readOpt(filepath.Join(rota, rotatree.MilestonesDir, name))
+		if err != nil {
+			return nil, err
+		}
+		if t != nil {
 			text = *t
 		}
 		fm, body := frontmatter.Parse(text)
@@ -241,7 +282,10 @@ func planMilestones(root string) []*migMilestone {
 		case []string:
 			ms.depends = milestone.IDs(strings.Join(d, ", "))
 		}
-		plans, _ := os.ReadDir(filepath.Join(rota, rotatree.PlansDir))
+		plans, err := readDirOpt(filepath.Join(rota, rotatree.PlansDir))
+		if err != nil {
+			return nil, err
+		}
 		var pn []string
 		for _, p := range plans {
 			pn = append(pn, p.Name())
@@ -250,7 +294,10 @@ func planMilestones(root string) []*migMilestone {
 		sliceRe := regexp.MustCompile(`\A` + regexp.QuoteMeta(mid) + `-(S\p{Nd}+)\.md\z`)
 		for _, n := range pn {
 			if sm := sliceRe.FindStringSubmatch(n); sm != nil {
-				t := readOpt(filepath.Join(rota, rotatree.PlansDir, n))
+				t, err := readOpt(filepath.Join(rota, rotatree.PlansDir, n))
+				if err != nil {
+					return nil, err
+				}
 				txt := ""
 				if t != nil {
 					txt = *t
@@ -260,7 +307,7 @@ func planMilestones(root string) []*migMilestone {
 		}
 		out = append(out, ms)
 	}
-	return out
+	return out, nil
 }
 
 // ---- item ID tokens ---------------------------------------------------------

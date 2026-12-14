@@ -5,13 +5,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/hook"
@@ -131,17 +134,6 @@ func TestRewriteSettingsDropsHvHookNextToRotaOne(t *testing.T) {
 	}
 }
 
-func TestSymlinkedDirFindsSymlinkedParent(t *testing.T) {
-	root, outside := t.TempDir(), t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(root, "skills")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-
-	if !symlinkedDir(root, "skills/hv-work/SKILL.md") {
-		t.Fatal("symlinkedDir did not flag the symlinked parent")
-	}
-}
-
 // ---- end to end ------------------------------------------------------------
 
 func write(t *testing.T, path, text string) {
@@ -235,6 +227,173 @@ func TestRunHvDryRunWritesNothing(t *testing.T) {
 	}
 	if len(snapshot(t, dir)) != len(before) || len(snapshot(t, home)) != len(beforeHome) {
 		t.Error("dry-run added or removed files")
+	}
+}
+
+func TestRunHvRefusesInvalidLegacyManifest(t *testing.T) {
+	for _, raw := range []string{`{"schema":1,"files":`, `null`, `[]`, `"manifest"`} {
+		for _, apply := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/apply=%v", raw, apply), func(t *testing.T) {
+				dir, home := t.TempDir(), t.TempDir()
+				hvProject(t, dir)
+				root := filepath.Join(home, ".claude", "skills")
+				hvSkillsRoot(t, root)
+				mp := filepath.Join(root, legacyManifest)
+				write(t, mp, raw)
+				before, beforeHome := snapshot(t, dir), snapshot(t, home)
+				o := hvOpts(t, dir, home)
+				o.Apply = apply
+				rep, err := RunHv(o)
+				if !errors.Is(err, fsio.ErrUnreadable) || !strings.Contains(err.Error(), mp) {
+					t.Errorf("RunHv = %+v, %v; want unreadable diagnosis naming %s", rep, err, mp)
+				}
+				if rep != nil {
+					for _, s := range rep.Skills {
+						if s.Removed != 0 || s.Reinstalled {
+							t.Errorf("invalid manifest reported successful skills migration: %+v", s)
+						}
+					}
+				}
+				if !reflect.DeepEqual(before, snapshot(t, dir)) || !reflect.DeepEqual(beforeHome, snapshot(t, home)) {
+					t.Error("invalid manifest migration changed project or skills bytes")
+				}
+			})
+		}
+	}
+}
+
+func TestRunHvReportsInvalidUTF8(t *testing.T) {
+	for _, rel := range []string{".gitignore", "AGENTS.md", "CLAUDE.md", ".hv/BACKLOG.md", ".hv/config.json", ".hv/config.local.json", ".hv/MILESTONES.md"} {
+		for _, apply := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/apply=%v", rel, apply), func(t *testing.T) {
+				dir, home := t.TempDir(), t.TempDir()
+				hvProject(t, dir)
+				// A second valid instruction file triggers block regeneration
+				// even when AGENTS.md is skipped by text planning.
+				write(t, filepath.Join(dir, "CLAUDE.md"), "<!-- hv-knowledge-start -->\nold\n<!-- hv-knowledge-end -->\n")
+				raw := "<!-- hv:fields -->\n`.hv/features/F1.md`\n\xff\r\n"
+				write(t, filepath.Join(dir, rel), raw)
+				gittest.Run(t, dir, "add", "-A")
+				gittest.Run(t, dir, "commit", "-qm", "encoding fixture")
+				before := snapshot(t, dir)
+				o := hvOpts(t, dir, home)
+				o.Apply, o.SkipSkills = apply, true
+				rep, err := RunHv(o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				found := false
+				for _, msg := range rep.ManualReview {
+					if strings.Contains(msg, filepath.FromSlash(rel)+":") && strings.Contains(msg, "invalid UTF-8") {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("no invalid UTF-8 diagnosis for %s: %v", rel, rep.ManualReview)
+				}
+				afterRel := rel
+				if apply {
+					afterRel = strings.Replace(rel, ".hv/", ".rota/", 1)
+					if got := read(t, filepath.Join(dir, ".rota/features/F1.md")); !strings.HasPrefix(got, "<!-- rota:fields") {
+						t.Errorf("valid text did not migrate: %q", got)
+					}
+				} else if !reflect.DeepEqual(before, snapshot(t, dir)) {
+					t.Error("preview changed bytes")
+				}
+				if got := read(t, filepath.Join(dir, afterRel)); got != raw {
+					t.Errorf("invalid UTF-8 bytes changed: got %q want %q", got, raw)
+				}
+			})
+		}
+	}
+}
+
+func TestRunHvExcludedPathsHaveNoEncodingWarnings(t *testing.T) {
+	for _, apply := range []bool{false, true} {
+		t.Run(fmt.Sprintf("apply=%v", apply), func(t *testing.T) {
+			dir, home, outside := t.TempDir(), t.TempDir(), t.TempDir()
+			hvProject(t, dir)
+			write(t, filepath.Join(outside, "invalid.md"), "\xff")
+			if err := os.Symlink(filepath.Join(outside, "invalid.md"), filepath.Join(dir, ".hv", "linked.md")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(dir, ".hv", "directory.md"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(dir, ".hv", "bin", "ignored.md"), "\xff")
+			o := hvOpts(t, dir, home)
+			o.Apply, o.SkipSkills = apply, true
+			rep, err := RunHv(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, msg := range rep.ManualReview {
+				if strings.Contains(msg, "UTF-8") {
+					t.Errorf("spurious encoding warning: %s", msg)
+				}
+			}
+			if read(t, filepath.Join(outside, "invalid.md")) != "\xff" {
+				t.Error("symlink target changed")
+			}
+		})
+	}
+}
+
+func TestRunHvLegacyManifestCompatibility(t *testing.T) {
+	for _, empty := range []bool{false, true} {
+		t.Run(fmt.Sprintf("empty=%v", empty), func(t *testing.T) {
+			dir, home, outside := t.TempDir(), t.TempDir(), t.TempDir()
+			hvProject(t, dir)
+			root := filepath.Join(home, ".claude", "skills")
+			hvSkillsRoot(t, root)
+			write(t, filepath.Join(outside, "SKILL.md"), "keep")
+			if err := os.Symlink(outside, filepath.Join(root, "hv-link")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(root, "hv-dir", "SKILL.md"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			manifest := fmt.Sprintf(`{"schema":1,"files":{"hv-work/SKILL.md":%q,"hv-plan/SKILL.md":%q,"mine/SKILL.md":%q,"hv-alone":%q,"../outside":%q,"hv-link/SKILL.md":%q,"hv-dir/SKILL.md":%q}}`,
+				sha("work"), sha("original"), sha("user skill"), sha("keep"), sha("keep"), sha("keep"), sha("keep"))
+			if empty {
+				manifest = `{"schema":1,"files":{}}`
+			}
+			write(t, filepath.Join(root, legacyManifest), manifest)
+			write(t, filepath.Join(root, legacyManifest+".lock"), "")
+			o := hvOpts(t, dir, home)
+			o.Apply = true
+			rep, err := RunHv(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rep.Skills) != 1 || !rep.Skills[0].Reinstalled {
+				t.Fatalf("skills: %+v", rep.Skills)
+			}
+			s := rep.Skills[0]
+			if empty {
+				if s.Removed != 0 || len(s.Kept) != 0 || read(t, filepath.Join(root, "hv-work", "SKILL.md")) != "work" {
+					t.Errorf("empty manifest changed legacy files: %+v", s)
+				}
+			} else {
+				want := []string{"../outside", "hv-alone", "hv-dir/SKILL.md", "hv-link/SKILL.md", "hv-plan/SKILL.md", "mine/SKILL.md"}
+				if s.Removed != 1 || !reflect.DeepEqual(s.Kept, want) {
+					t.Errorf("guarded removal: %+v, want kept %v", s, want)
+				}
+				if _, err := os.Stat(filepath.Join(root, "hv-work")); !os.IsNotExist(err) {
+					t.Errorf("empty managed directory was not pruned: %v", err)
+				}
+			}
+			if read(t, filepath.Join(outside, "SKILL.md")) != "keep" || read(t, filepath.Join(root, "hv-plan", "SKILL.md")) != "edited by the user" || read(t, filepath.Join(root, "mine", "SKILL.md")) != "user skill" {
+				t.Error("retained files changed")
+			}
+			if _, err := os.Stat(filepath.Join(root, legacyManifest+".lock")); err != nil {
+				t.Fatal(err)
+			}
+			backup := filepath.Join(dir, rep.Projects[0].Backup, "external", "skills-0", legacyManifest)
+			if read(t, backup) != manifest {
+				t.Error("manifest backup changed bytes")
+			}
+		})
 	}
 }
 
@@ -482,6 +641,8 @@ func TestRunHvSkipSkillsLeavesInstallsAlone(t *testing.T) {
 	hvProject(t, dir)
 	root := filepath.Join(home, ".agents", "skills")
 	hvSkillsRoot(t, root)
+	write(t, filepath.Join(home, ".claude", "skills", legacyManifest), `{"files":`)
+	beforeHome := snapshot(t, home)
 	o := hvOpts(t, dir, home)
 	o.Apply, o.SkipSkills = true, true
 	rep, err := RunHv(o)
@@ -490,6 +651,9 @@ func TestRunHvSkipSkillsLeavesInstallsAlone(t *testing.T) {
 	}
 	if len(rep.Skills) != 0 {
 		t.Errorf("skills touched: %+v", rep.Skills)
+	}
+	if !reflect.DeepEqual(beforeHome, snapshot(t, home)) {
+		t.Error("skip-skills changed valid or malformed legacy installs")
 	}
 	if read(t, filepath.Join(root, "hv-work", "SKILL.md")) != "work" {
 		t.Error("hv skill removed")

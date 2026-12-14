@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/hvmigrate"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/legacystate"
@@ -61,6 +62,8 @@ func migrateHv(fs *flag.FlagSet) RunFunc {
 				return Result{}, Resolution("%s", err.Error())
 			case errors.Is(err, hvmigrate.ErrGit):
 				return Result{}, Unavailable("%s", strings.TrimPrefix(err.Error(), "git: "))
+			case errors.Is(err, fsio.ErrUnreadable):
+				return Result{}, Unavailable("%s", err.Error()).WithHint("fix the file's permissions or contents, or pass --skip-skills to leave legacy skills alone")
 			}
 			return Result{}, knErr(err)
 		}

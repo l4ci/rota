@@ -120,6 +120,115 @@ func TestMigratePreviewTouchesNothing(t *testing.T) {
 	}
 }
 
+func TestMigrateRefusesUnreadableSources(t *testing.T) {
+	for _, rel := range []string{
+		"features/F01.md", "features/F01.proof", "designs/T01.md",
+		"plans/M01-F01.md", "milestones/M01.md", "plans/M01-S01.md",
+		"plans", "milestones", "milestone-plans",
+	} {
+		for _, apply := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/apply=%v", rel, apply), func(t *testing.T) {
+				root := migProject(t, nil)
+				source := rel
+				if rel == "milestone-plans" {
+					// With no items, milestone planning owns the plans listing.
+					source = "plans"
+					if err := os.WriteFile(filepath.Join(root, ".rota", "BACKLOG.md"), []byte("# TODO\n"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				path := filepath.Join(root, ".rota", source)
+				if err := os.RemoveAll(path); err != nil {
+					t.Fatal(err)
+				}
+				if strings.HasSuffix(rel, ".md") || strings.HasSuffix(rel, ".proof") {
+					if err := os.Mkdir(path, 0o755); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.WriteFile(path, []byte("not a directory"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				before := migrationTree(t, root)
+				f := &trackertest.MS{Fake: &trackertest.Fake{}}
+				o, _, _ := newMig(t, root, apply, f)
+				built := false
+				o.Tracker = func() (Tracker, error) { built = true; return f, nil }
+				res, err := Run(o)
+				if !errors.Is(err, fsio.ErrUnreadable) || !strings.Contains(err.Error(), path) {
+					t.Errorf("Run = %+v, %v; want unreadable refusal naming %s", res, err, path)
+				}
+				if built || len(f.Calls) != 0 || len(f.Issues) != 0 || len(f.Native) != 0 {
+					t.Errorf("planning failure reached tracker: built=%v, %+v", built, f)
+				}
+				if after := migrationTree(t, root); !reflect.DeepEqual(before, after) {
+					t.Errorf("planning failure changed local state: before=%v after=%v", before, after)
+				}
+			})
+		}
+	}
+}
+
+func migrationTree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			out[path] = "directory"
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		out[path] = "file:" + string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestMigrateOptionalArtifacts(t *testing.T) {
+	for _, blank := range []bool{false, true} {
+		for _, apply := range []bool{false, true} {
+			t.Run(fmt.Sprintf("blank=%v/apply=%v", blank, apply), func(t *testing.T) {
+				root := migProject(t, nil)
+				for _, rel := range []string{"features", "designs", "plans", "milestones"} {
+					if err := os.RemoveAll(filepath.Join(root, ".rota", rel)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if blank {
+					for _, rel := range []string{"features/F01.md", "features/F01.proof", "designs/T01.md", "plans/M01-F01.md", "milestones/M01.md"} {
+						path := filepath.Join(root, ".rota", rel)
+						if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+							t.Fatal(err)
+						}
+						if err := os.WriteFile(path, []byte(" \r\n\t"), 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				f := &trackertest.MS{Fake: &trackertest.Fake{}}
+				o, _, _ := newMig(t, root, apply, f)
+				res, err := Run(o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, op := range res.Ops {
+					if op.Action == "note" || op.Action == "create-milestone" {
+						t.Errorf("empty artifacts produced op: %+v", op)
+					}
+				}
+				if res.Total != 4 || (apply && (!res.Done || len(f.Issues) != 4)) {
+					t.Errorf("optional artifacts prevented migration: %+v", res)
+				}
+			})
+		}
+	}
+}
+
 func TestMigrateApplyAndNoop(t *testing.T) {
 	root := migProject(t, nil)
 	f := &trackertest.MS{Fake: &trackertest.Fake{}}
@@ -524,52 +633,36 @@ func TestMigratePreviewAndApplyPlanTheSameOps(t *testing.T) {
 	}
 }
 
-// Proof rows recorded in the file-mode sidecar (#1547) migrate; the sidecar
-// wins over rows an older rota left in the detail file.
-func TestPlanItemsReadsTheProofSidecar(t *testing.T) {
-	root := migProject(t, map[string]string{
-		".rota/features/F01.proof": "# F01\n\n## Proof\n\n- 2026-01-01 · fresh · PASS · abc1234 · sidecar row\n",
-	})
-	text, err := os.ReadFile(filepath.Join(root, ".rota", "BACKLOG.md"))
-	if err != nil {
-		t.Fatal(err)
+// Proof sidecars win over legacy inline rows; without one, inline proof
+// migrates as a note and leaves the detail body.
+func TestMigrateProofSources(t *testing.T) {
+	for _, sidecar := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sidecar=%v", sidecar), func(t *testing.T) {
+			files := map[string]string{}
+			want := "- ok"
+			if sidecar {
+				files[".rota/features/F01.proof"] = "# F01\r\n\r\n## Proof\r\n\r\n- sidecar row\r"
+				want = "sidecar row"
+			}
+			root := migProject(t, files)
+			f := &trackertest.MS{Fake: &trackertest.Fake{}}
+			o, _, _ := newMig(t, root, true, f)
+			if _, err := Run(o); err != nil {
+				t.Fatal(err)
+			}
+			feature := f.Issues[3]
+			if len(feature.Comments) != 1 || !strings.Contains(feature.Comments[0].Body, want) {
+				t.Fatalf("proof notes = %+v, want %q", feature.Comments, want)
+			}
+			proof := feature.Comments[0].Body
+			if strings.Contains(proof, "\r") || (sidecar && strings.Contains(proof, "- ok")) {
+				t.Errorf("unexpected proof text: %q", proof)
+			}
+			if strings.Contains(feature.Body, "## Proof") || !strings.Contains(feature.Body, "body text") {
+				t.Errorf("detail body = %q", feature.Body)
+			}
+		})
 	}
-	for _, it := range planItems(root, string(text), func(string) {}) {
-		if it.id != "F01" {
-			continue
-		}
-		if it.proof == nil || !strings.Contains(*it.proof, "sidecar row") || strings.Contains(*it.proof, "- ok") {
-			t.Fatalf("proof = %v, want the sidecar rows only", it.proof)
-		}
-		if it.body != nil && strings.Contains(*it.body, "## Proof") {
-			t.Errorf("body keeps the legacy proof section: %q", *it.body)
-		}
-		return
-	}
-	t.Fatal("F01 not planned")
-}
-
-// With no sidecar, the proof rows come from the detail file's Proof section,
-// and the section leaves the body.
-func TestPlanItemsFallsBackToTheDetailFileProof(t *testing.T) {
-	root := migProject(t, nil)
-	text, err := os.ReadFile(filepath.Join(root, ".rota", "BACKLOG.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, it := range planItems(root, string(text), func(string) {}) {
-		if it.id != "F01" {
-			continue
-		}
-		if it.proof == nil || !strings.Contains(*it.proof, "- ok") {
-			t.Fatalf("proof = %v, want the detail file rows", it.proof)
-		}
-		if it.body == nil || strings.Contains(*it.body, "## Proof") || !strings.Contains(*it.body, "body text") {
-			t.Errorf("body = %v, want the detail text without its Proof section", it.body)
-		}
-		return
-	}
-	t.Fatal("F01 not planned")
 }
 
 // setPace sets the bulk pace for the test and restores it after.
