@@ -75,6 +75,8 @@ Work only this task, then stop.
   variables, say so in your PR instead of changing its test suite.
 - Stay in your worktree. Confirm `pwd` before editing and use worktree-rooted
   paths. An absolute path under the main checkout silently edits the WRONG tree.
+  During a round, read base files with `git show` or `git archive`, never
+  `git worktree add`: linked worktrees share the round's Git metadata.
 - Scratch. Your session runs with `TMPDIR` set to your slot's own dir under the project temp
   root (`.rota/tmp/slots/<slot>`): write every temp file (PR bodies, briefs, extracts, scratch
   HOMEs) under `$TMPDIR`, never `/tmp` or the shared harness temp dir, and never a fixed file
