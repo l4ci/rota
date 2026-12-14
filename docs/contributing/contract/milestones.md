@@ -5,6 +5,7 @@ refs:
   - internal/cli/milestone.go
   - internal/cli/plan_pass.go
   - internal/cli/acceptance_marks.go
+  - internal/debugctr
 ---
 
 ## A6: milestones, plans, designs, spikes, proof, debug
@@ -407,7 +408,7 @@ data: {"changed": bool}
 exit: 5 when not in a git repository
 old: hv-debug-counter clear
 shim: `changed` is false when no state file existed. `clear` stays idempotent.
-note: initialization, attempt updates and clear share the session state-file lock. Clear waits for an active writer before removing the file; an attempt update ordered after clear exits 3 with the init hint and leaves the file absent.
+note: initialization, attempt updates and clear share the session state-file lock. Clear waits for an active writer before removing the file; an attempt update that finds no session under the lock exits 3 with the init hint and leaves the file absent.
 
 ### rota debug session put
 rota debug session put <slug> --body-file <path|->
