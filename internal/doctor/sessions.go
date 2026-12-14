@@ -45,10 +45,16 @@ func (d *runner) agentSessions() []Check {
 	if err != nil {
 		return unknown(err.Error())
 	}
+	parents := make(map[int]int, len(rows))
+	for _, p := range rows {
+		parents[p.PID] = p.PPID
+	}
 	type sessionProcess struct {
-		cwd   string
-		age   time.Duration
-		known bool
+		pid     int
+		cwd     string
+		age     time.Duration
+		known   bool
+		session bool
 	}
 	var processes []sessionProcess
 	unreadable := false
@@ -73,7 +79,10 @@ func (d *runner) agentSessions() []Check {
 		if session && p.Comm != "" {
 			age, known = d.in.ProcessAge(p.Start)
 		}
-		processes = append(processes, sessionProcess{cwd, age, known && stateOK && state != ""})
+		processes = append(processes, sessionProcess{
+			pid: p.PID, cwd: cwd, age: age,
+			known: known && stateOK && state != "", session: session && p.Comm != "",
+		})
 	}
 	var checks []Check
 	for _, slot := range state.Slots {
@@ -84,13 +93,30 @@ func (d *runner) agentSessions() []Check {
 				agents = append(agents, a)
 			}
 		}
-		var ages []time.Duration
-		unknownEvidence := false
+		var slotProcesses []sessionProcess
+		sessions := map[int]bool{}
 		for _, p := range processes {
 			if worker.PathContains(slot.Worktree, p.cwd) {
-				ages = append(ages, p.age)
-				unknownEvidence = unknownEvidence || !p.known
+				slotProcesses = append(slotProcesses, p)
+				if p.session {
+					sessions[p.pid] = true
+				}
 			}
+		}
+		var ages []time.Duration
+		unknownEvidence := false
+		for _, p := range slotProcesses {
+			if p.session {
+				// A wrapper and its native child are one session. Only the
+				// topmost session process in this worktree contributes an age.
+				nested, cyclic := sessionAncestor(p.pid, parents, sessions)
+				unknownEvidence = unknownEvidence || cyclic
+				if nested && !cyclic {
+					continue
+				}
+			}
+			ages = append(ages, p.age)
+			unknownEvidence = unknownEvidence || !p.known
 		}
 		if len(agents) == 0 && len(ages) == 0 {
 			continue
@@ -113,4 +139,18 @@ func (d *runner) agentSessions() []Check {
 		checks = append(checks, unknown("a possible agent process working directory is unreadable")...)
 	}
 	return checks
+}
+
+// sessionAncestor follows only the shared table's PPIDs. Missing ancestors
+// end the observed tree; a cycle cannot establish a topmost session.
+func sessionAncestor(pid int, parents map[int]int, sessions map[int]bool) (found, cyclic bool) {
+	seen := map[int]bool{pid: true}
+	for parent := parents[pid]; parent > 0; parent = parents[parent] {
+		if seen[parent] {
+			return found, true
+		}
+		seen[parent] = true
+		found = found || sessions[parent]
+	}
+	return found, false
 }

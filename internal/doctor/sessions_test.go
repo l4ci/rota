@@ -15,11 +15,15 @@ type sessionProcs struct {
 	pidlive.Source
 	state                          string
 	unreadableState, unreadableCwd bool
+	cwds                           map[int]string
 }
 
-func (s sessionProcs) Cwd(int) string {
+func (s sessionProcs) Cwd(pid int) string {
 	if s.unreadableCwd {
 		return ""
+	}
+	if s.cwds != nil {
+		return s.cwds[pid]
 	}
 	return "/p/.worktrees/ben/subdir"
 }
@@ -69,6 +73,76 @@ func TestDoctorNativeClaudeSession(t *testing.T) {
 	c := statusOf(Run(context.Background(), in), "agent sessions")
 	if c.Status != Warn || !strings.Contains(c.Detail, "27h0m0s") || !strings.Contains(c.Hint, "rota:ben") {
 		t.Fatalf("native Claude session = %+v; want warning with age and session", c)
+	}
+}
+
+func TestDoctorWrapperAndChildAreOneSession(t *testing.T) {
+	const exe = "/home/u/.local/share/claude/versions/2.1.346"
+	// The native child is deliberately first; the wrapper's earlier start
+	// determines the session age regardless of process-table ordering.
+	in := sessionInput([]pidlive.ProcUse{
+		{PID: 43, PPID: 42, Start: 96400, Comm: "2.1.346", Exe: exe},
+		{PID: 42, PPID: 1, Start: 2800, Comm: "claude", Exe: exe},
+	})
+	report := Run(context.Background(), in)
+	c := statusOf(report, "agent sessions")
+	count := 0
+	for _, check := range report.Checks {
+		if check.Name == "agent sessions" {
+			count++
+		}
+	}
+	t.Logf("session checks=%d; status=%s; detail=%s", count, c.Status, c.Detail)
+	if count != 1 || c.Status != Warn || !strings.Contains(c.Detail, "27h0m0s") || !strings.Contains(c.Hint, "rota:ben") {
+		t.Fatalf("wrapper and native child = %+v; want one session warning with the wrapper's 27h age", c)
+	}
+}
+
+func TestDoctorSessionProcessTrees(t *testing.T) {
+	const exe = "/home/u/.local/share/claude/versions/2.1.346"
+	for _, tc := range []struct {
+		name, want, age string
+		rows            []pidlive.ProcUse
+		cwds            map[int]string
+		noHostAgent     bool
+	}{
+		{name: "unrelated sessions remain ambiguous", want: Skip, rows: []pidlive.ProcUse{
+			{PID: 42, PPID: 1, Start: 2800, Comm: "claude", Exe: exe},
+			{PID: 43, PPID: 1, Start: 96400, Comm: "2.1.346", Exe: exe},
+		}},
+		{name: "ancestor through a shell", want: Warn, age: "27h0m0s", rows: []pidlive.ProcUse{
+			{PID: 44, PPID: 43, Start: 96400, Comm: "2.1.346", Exe: exe},
+			{PID: 43, PPID: 42, Start: 96300, Comm: "sh"},
+			{PID: 42, PPID: 1, Start: 2800, Comm: "claude", Exe: exe},
+		}},
+		{name: "ancestor in another worktree", want: Warn, age: "1h0m0s", rows: []pidlive.ProcUse{
+			{PID: 42, PPID: 1, Start: 2800, Comm: "claude", Exe: exe},
+			{PID: 43, PPID: 42, Start: 96400, Comm: "2.1.346", Exe: exe},
+		}, cwds: map[int]string{42: "/p/.worktrees/dana", 43: "/p/.worktrees/ben"}},
+		{name: "cycle remains unknown without a host agent", want: Skip, noHostAgent: true, rows: []pidlive.ProcUse{
+			{PID: 42, PPID: 43, Start: 2800, Comm: "claude", Exe: exe},
+			{PID: 43, PPID: 42, Start: 96400, Comm: "2.1.346", Exe: exe},
+		}},
+		{name: "unnamed child remains unknown", want: Skip, rows: []pidlive.ProcUse{
+			{PID: 42, PPID: 1, Start: 2800, Comm: "claude", Exe: exe},
+			{PID: 43, PPID: 42},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := sessionInput(tc.rows)
+			if tc.cwds != nil {
+				in.Procs = sessionProcs{cwds: tc.cwds}
+			}
+			if tc.noHostAgent {
+				in.AgentSessions = func(context.Context) (SessionState, error) {
+					return SessionState{Slots: []SessionSlot{{Name: "ben", Worktree: "/p/.worktrees/ben"}}}, nil
+				}
+			}
+			c := statusOf(Run(context.Background(), in), "agent sessions")
+			if c.Status != tc.want || tc.age != "" && !strings.Contains(c.Detail, tc.age) {
+				t.Fatalf("session tree = %+v; want %s with age %q", c, tc.want, tc.age)
+			}
+		})
 	}
 }
 
