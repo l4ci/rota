@@ -5,17 +5,70 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/l4ci/rota/internal/doctor"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/pidlive"
+	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/reap"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/worker"
 )
+
+type doctorSessionSource struct{ pidlive.Source }
+
+func (doctorSessionSource) Cwd(int) string           { return "/p/.worktrees/ben" }
+func (doctorSessionSource) State(int) (string, bool) { return "S", true }
+
+func TestDoctorSessionsUsesSharedProcessTable(t *testing.T) {
+	root := workerProject(t, `{}`)
+	d := doctorDeps(t, nil)
+	d.Getwd = func() (string, error) { return root, nil }
+	d.Procs = doctorSessionSource{}
+	reads, psCalls := 0, 0
+	d.ProcessUses = func() ([]pidlive.ProcUse, error) {
+		reads++
+		return []pidlive.ProcUse{{PID: 42, Start: 1000, Comm: "claude"}}, nil
+	}
+	d.Proc = func(_ context.Context, cmd proc.Cmd) (proc.Result, error) {
+		if cmd.Name == "ps" {
+			psCalls++
+			return proc.Result{}, errors.New("no separate process table")
+		}
+		if cmd.Name == "getconf" {
+			return proc.Result{Stdout: "100\n"}, nil
+		}
+		return proc.Result{}, nil
+	}
+	in := doctorInput(context.Background(), d)
+	in.AgentSessions = func(context.Context) (doctor.SessionState, error) {
+		return doctor.SessionState{Host: host.Tmux,
+			Slots:  []doctor.SessionSlot{{Name: "ben", Worktree: "/p/.worktrees/ben"}},
+			Agents: []host.Agent{{Tab: "rota:ben", Cwd: "/p/.worktrees/ben"}}}, nil
+	}
+	report := doctor.Run(context.Background(), in)
+	var session doctor.Check
+	for _, c := range report.Checks {
+		if c.Name == "agent sessions" {
+			session = c
+		}
+	}
+	t.Logf("shared table reads=%d; separate ps reads=%d", reads, psCalls)
+	if session.Status != doctor.Warn || !strings.Contains(session.Detail, "age ") || reads != 1 || psCalls != 0 {
+		t.Fatalf("session = %+v, table reads=%d, ps calls=%d; want age warning from one shared table and no separate ps", session, reads, psCalls)
+	}
+	// The low-disk census consumes this same observation, even when it runs
+	// after the session check. It must not enumerate the process table again.
+	in.ScanLeftovers()
+	if reads != 1 {
+		t.Fatalf("session plus census read the process table %d times, want 1", reads)
+	}
+}
 
 func TestDoctorSessionsSharedRegistryAndLease(t *testing.T) {
 	root := workerProject(t, `{"round":{"dispatch":"tmux","roster":["ben"]}}`)

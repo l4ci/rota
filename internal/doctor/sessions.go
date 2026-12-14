@@ -3,13 +3,11 @@ package doctor
 import (
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
-	"github.com/l4ci/rota/internal/pidlive"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -41,21 +39,26 @@ func (d *runner) agentSessions() []Check {
 	if len(state.Slots) == 0 {
 		return nil
 	}
-	if d.in.Exec == nil || d.in.Procs == nil {
+	if d.in.ProcessUses == nil || d.in.ProcessAge == nil || d.in.Procs == nil {
 		return unknown("process table unavailable")
 	}
-	rows, err := pidlive.ReadAges(d.ctx, d.in.Exec, CallTimeout)
+	rows, err := d.in.ProcessUses()
 	if err != nil {
 		return unknown(err.Error())
 	}
 	type sessionProcess struct {
-		cwd string
-		age time.Duration
+		cwd   string
+		age   time.Duration
+		known bool
 	}
 	var processes []sessionProcess
 	unreadable := false
 	for _, p := range rows {
-		if !slices.Contains(harness.Kinds(), filepath.Base(p.Comm)) || strings.HasPrefix(p.State, "Z") {
+		if _, ok := harness.ForBinary(filepath.Base(p.Comm)); !ok {
+			continue
+		}
+		state, stateOK := d.in.Procs.State(p.PID)
+		if stateOK && strings.HasPrefix(state, "Z") {
 			continue
 		}
 		cwd := d.in.Procs.Cwd(p.PID)
@@ -63,7 +66,8 @@ func (d *runner) agentSessions() []Check {
 			unreadable = true
 			continue
 		}
-		processes = append(processes, sessionProcess{cwd, p.Age})
+		age, known := d.in.ProcessAge(p.Start)
+		processes = append(processes, sessionProcess{cwd, age, known && stateOK && state != ""})
 	}
 	var checks []Check
 	for _, slot := range state.Slots {
@@ -75,9 +79,11 @@ func (d *runner) agentSessions() []Check {
 			}
 		}
 		var ages []time.Duration
+		unknownAge := false
 		for _, p := range processes {
 			if worker.PathContains(slot.Worktree, p.cwd) {
 				ages = append(ages, p.age)
+				unknownAge = unknownAge || !p.known
 			}
 		}
 		if len(agents) == 0 && len(ages) == 0 {
@@ -85,7 +91,7 @@ func (d *runner) agentSessions() []Check {
 		}
 		// Cwd proves ownership, not which of several co-located sessions owns
 		// a process. Do not invent an age or bless ambiguous live handles.
-		if len(agents) != 1 || len(ages) != 1 || agents[0].Handle() == "" || agents[0].Status.State == host.StatusUnverifiable {
+		if unknownAge || len(agents) != 1 || len(ages) != 1 || agents[0].Handle() == "" || agents[0].Status.State == host.StatusUnverifiable {
 			checks = append(checks, skip("agent sessions", "slot "+slot.Name+": cannot associate a live agent process and age with a unique host session"))
 			continue
 		}

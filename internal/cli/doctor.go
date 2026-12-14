@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/l4ci/rota/internal/agents"
 	"github.com/l4ci/rota/internal/cfgdir"
@@ -21,6 +23,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/legacystate"
 	"github.com/l4ci/rota/internal/migrate"
+	"github.com/l4ci/rota/internal/pidlive"
 	"github.com/l4ci/rota/internal/repoconfig"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
@@ -67,7 +70,23 @@ func runDoctor(c *Ctx, args []string) (Result, error) {
 
 // doctorInput gathers the environment through the invocation dependencies.
 func doctorInput(ctx context.Context, d *Deps) doctor.Input {
-	in := doctor.Input{Getenv: d.Getenv, Exec: d.Proc, Credentials: d.credentials(), Look: func(name string) (string, bool) {
+	// The disk census and session check share one invocation's observation,
+	// including errors; neither silently replaces an unreadable table.
+	invocation := *d
+	if d.ProcessUses != nil {
+		invocation.ProcessUses = sync.OnceValues(d.ProcessUses)
+	}
+	d = &invocation
+	clock := sync.OnceValues(func() (pidlive.StartClock, error) {
+		return pidlive.ReadStartClock(ctx, d.Proc, d.Now())
+	})
+	in := doctor.Input{ProcessUses: d.ProcessUses, ProcessAge: func(start uint64) (time.Duration, bool) {
+		c, err := clock()
+		if err != nil {
+			return 0, false
+		}
+		return c.Age(start)
+	}, Getenv: d.Getenv, Exec: d.Proc, Credentials: d.credentials(), Look: func(name string) (string, bool) {
 		path, err := d.LookPath(name)
 		return path, err == nil
 	}}
