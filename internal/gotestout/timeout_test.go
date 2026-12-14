@@ -28,3 +28,17 @@ func TestTimeoutOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestTimeoutOnlyGoUnknownFailure(t *testing.T) {
+	out := "exit status 1\nFAIL\tother/package\t0.01s\npanic: test timed out after 10m0s\nFAIL\tslow/package\t600s\nFAIL\n"
+	if TimeoutOnly(out) {
+		t.Fatal("an unnamed failure in another package is not timeout-only")
+	}
+}
+
+func TestTimeoutOnlyVitestGrouped(t *testing.T) {
+	out := " FAIL  a.test.ts > saves\n FAIL  a.test.ts > loads\nError: Test timed out in 5000ms.\n Tests  2 failed (2)\n"
+	if !TimeoutOnly(out) {
+		t.Fatal("consecutive Vitest failure headings can share one timeout detail")
+	}
+}
