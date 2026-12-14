@@ -39,6 +39,11 @@ Entries are grouped under short topic headings such as `Build & Tooling`,
 top. New entries carry an HTML-comment date stamp (`<!-- YYYY-MM-DD -->`) so
 you can tell at a glance how fresh a piece of knowledge is.
 
+`rota knowledge rename-topic --from <old> --to <new>` renames the real topic
+heading and carries its tier and hit metadata to the new name. Headings inside
+backtick or tilde code fences are examples and stay unchanged. A source heading
+that appears only inside a fence is treated as missing.
+
 In **umbrella mode**, `KNOWLEDGE.md` is hybrid: cross-repo learnings live in
 the umbrella `.rota/KNOWLEDGE.md`, repo-local ones in
 `.rota/knowledge/<name>/KNOWLEDGE.md`. `/rota-learn` (and `--term` Glossary

@@ -133,6 +133,57 @@ func TestWorkStartRefusesUserChange(t *testing.T) {
 	}
 }
 
+func TestWorkStartRefusesProjectDefinitionEdit(t *testing.T) {
+	for _, mixed := range []bool{false, true} {
+		name := "project only"
+		if mixed {
+			name = "with generated siblings"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := workRepo(t, issuesConfig)
+			const project = "App.xcodeproj/project.pbxproj"
+			write(t, filepath.Join(root, project), "PRODUCT_BUNDLE_IDENTIFIER = com.example.app;\n")
+			gittest.Run(t, root, "add", "--", project)
+			gittest.Run(t, root, "commit", "-q", "-m", "add project definition")
+			head := gittest.Run(t, root, "rev-parse", "HEAD")
+			const edited = "PRODUCT_BUNDLE_IDENTIFIER = com.example.changed;\n"
+			write(t, filepath.Join(root, project), edited)
+			if mixed {
+				write(t, filepath.Join(root, "Foo.gd.uid"), "uid://x\n")
+				write(t, filepath.Join(root, ".DS_Store"), "x")
+			}
+			dirty := gittest.Run(t, root, "status", "--porcelain")
+			fake := flowFixture()
+			deps := workDeps("")
+			deps.NewTracker = withTracker(t, fake).NewTracker
+
+			d := runOKWith(t, deps, root, ExitFailed, "work", "start", "7")
+			if !reflect.DeepEqual(list(d, "dirty"), []any{project}) || get(d, "changed") != false {
+				t.Fatalf("refusal data %v", d)
+			}
+			if got := gittest.Run(t, root, "rev-parse", "HEAD"); got != head {
+				t.Fatalf("refusal committed changes: HEAD %s, want %s", got, head)
+			}
+			if branch := gittest.Run(t, root, "branch", "--show-current"); branch != "main" || gittest.Run(t, root, "branch", "--list", "rota/*") != "" {
+				t.Fatal("refusal created or checked out a task branch")
+			}
+			if entries := status.Entries(root); len(entries) != 0 {
+				t.Fatalf("refusal registered a cycle: %v", entries)
+			}
+			if got := gittest.Run(t, root, "status", "--porcelain"); got != dirty {
+				t.Fatalf("refusal changed dirty paths: %q, want %q", got, dirty)
+			}
+			if got, err := os.ReadFile(filepath.Join(root, project)); err != nil || string(got) != edited {
+				t.Fatalf("refusal changed project contents: %q, %v", got, err)
+			}
+			item := runOKWith(t, deps, root, 0, "item", "show", "7")
+			if get(item, "claimedBy") != nil || get(item, "state") != nil || len(list(item, "comments")) != 0 || len(list(item, "assignees")) != 0 {
+				t.Fatalf("refusal changed tracker claim: %v", item)
+			}
+		})
+	}
+}
+
 func TestWorkStartSweepsSiblings(t *testing.T) {
 	root := workRepo(t, "")
 	write(t, filepath.Join(root, "Foo.gd.uid"), "uid://x\n")

@@ -15,6 +15,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/verdict"
 )
@@ -162,8 +163,8 @@ func followUpHead(pr string) string {
 // criteria end the Acceptance section, numbered after the highest AC id.
 // ok is false when the body has no Acceptance section to extend.
 func addFollowUps(body string, fs []followUp) (out string, ok bool) {
-	i := strings.Index(body, acceptanceHead)
-	if i < 0 {
+	i, _, _, found := section.Locate(body, "Acceptance")
+	if !found {
 		return body, false
 	}
 	var blocks strings.Builder
@@ -173,7 +174,7 @@ func addFollowUps(body string, fs []followUp) (out string, ok bool) {
 		acs = append(acs, f.ac)
 	}
 	head, tail := strings.TrimRight(body[:i], "\n"), body[i:]
-	return acceptance.Append(head+"\n"+blocks.String()+tail, acs...)
+	return acceptance.Append(head+"\n"+blocks.String()+"\n"+tail, acs...)
 }
 
 // FileFollowUps maps findings (the deferred ones a verdict carries) to follow-up
