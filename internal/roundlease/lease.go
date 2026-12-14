@@ -270,17 +270,6 @@ func (e Env) ClearStale(commonDir string) (Lease, bool, error) {
 	return gone, cleared, err
 }
 
-// hostServer reports whether comm is a terminal host's server (host.ServerProc).
-// Every pane on it shares that ancestor, so it can never be the holder (#205).
-func hostServer(comm string) bool {
-	for _, k := range host.PaneKinds {
-		if host.CapabilitiesForKind(k).Server.Match(comm) {
-			return true
-		}
-	}
-	return false
-}
-
 // transient are the processes between rota and the orchestrator that exit with
 // the command: shells and wrappers.
 var transient = map[string]bool{
@@ -328,7 +317,7 @@ func (e Env) Discover(pid int, getenv func(string) string) Holder {
 				h.Unverified = n == 0
 				break
 			}
-			if hostServer(comm) {
+			if host.ServerComm(comm) {
 				if below != 0 {
 					pid = below
 				}

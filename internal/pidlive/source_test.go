@@ -329,3 +329,34 @@ func TestRealReadsStateThroughPSWithoutProc(t *testing.T) {
 
 // noProc is a /proc root that does not exist, so Real reads through ps.
 func noProc(t *testing.T) string { return filepath.Join(t.TempDir(), "absent") }
+
+// noStat is a table that sees pid alive but cannot read its start time, as
+// when it exits between the state and the stat read.
+type noStat struct{ fakeTable }
+
+func (noStat) Stat(int) (int, uint64, bool) { return 0, 0, false }
+
+// A recorded start that cannot be read again is not proven the same process:
+// Signal refuses it with ErrUnproven, never ESRCH (the process may well live),
+// and sends nothing (bounce of #5489: reap's SIGKILL must prove identity).
+func TestSignalRefusesUnreadableStart(t *testing.T) {
+	c := exec.Command("sleep", "30")
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- c.Wait() }()
+	t.Cleanup(func() { c.Process.Kill() })
+	pid := c.Process.Pid
+	src := noStat{fakeTable{rows: map[int]Row{pid: {State: "S"}}}}
+
+	err := Signal(src, pid, 50, syscall.SIGTERM)
+	if !errors.Is(err, ErrUnproven) || errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("unreadable start: err = %v, want ErrUnproven", err)
+	}
+	select {
+	case <-exited:
+		t.Fatal("a process whose start time could not be read was signalled")
+	case <-time.After(200 * time.Millisecond):
+	}
+}

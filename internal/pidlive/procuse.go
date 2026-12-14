@@ -14,9 +14,21 @@ import (
 
 // ProcUse is what one live process holds by path: its working directory, its
 // executable, every open file, every file it maps into memory, and the HOME
-// and TMPDIR it started with.
+// and TMPDIR it started with. PPID, Start and Comm come from the same read
+// (/proc/<pid>/stat and comm, or one ps call joined to lsof where there is no
+// /proc), so one table answers both "who uses this path" and "whose child is
+// it". Start is only comparable with another read from the same source, and is
+// 0 when it could not be read; Comm is then "" too. Exe (the executable's
+// path) and Argv0 (the first word of its command line) are "" when unread:
+// they tell a process that renamed itself (a Claude Code session names itself
+// after its version) by what it runs.
 type ProcUse struct {
 	PID   int
+	PPID  int
+	Start uint64
+	Comm  string
+	Exe   string
+	Argv0 string
 	Paths []string
 }
 
@@ -120,7 +132,15 @@ func readProcEntries(dir string, pid int) (u ProcUse, ok bool, err error) {
 		if err != nil && !unreadable(err) {
 			return u, false, err
 		}
+		if link == "exe" && strings.HasPrefix(p, "/") {
+			u.Exe = p
+		}
 		add(p)
+	}
+	// argv[0] is best effort, like the name below: a process that renamed
+	// itself may still show what it runs here.
+	if b, err := os.ReadFile(filepath.Join(dir, "cmdline")); err == nil {
+		u.Argv0, _, _ = strings.Cut(string(b), "\x00")
 	}
 	fds, err := os.ReadDir(filepath.Join(dir, "fd"))
 	if err != nil && !unreadable(err) {
@@ -153,6 +173,17 @@ func readProcEntries(dir string, pid int) (u ProcUse, ok bool, err error) {
 		for _, key := range procEnvKeys {
 			if v, found := strings.CutPrefix(string(kv), key); found {
 				add(v)
+			}
+		}
+	}
+	// Parent, start time and name are best effort: a process whose stat is
+	// unreadable keeps its paths, and only loses its start time (0), which
+	// no identity check accepts.
+	if b, err := os.ReadFile(filepath.Join(dir, "stat")); err == nil {
+		if _, pp, st, ok := parseProcStat(string(b)); ok {
+			u.PPID, u.Start = pp, st
+			if c, err := os.ReadFile(filepath.Join(dir, "comm")); err == nil {
+				u.Comm = strings.TrimSpace(string(c))
 			}
 		}
 	}

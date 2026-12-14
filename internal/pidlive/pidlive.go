@@ -109,12 +109,29 @@ func Running(src Source, pid int, start uint64) bool {
 	return !ok || cur == start
 }
 
+// ErrUnproven is Signal's refusal of a pid whose recorded start time cannot be
+// read again: it may be the same process or a reused pid, so it is neither
+// signalled nor reported gone.
+var ErrUnproven = errors.New("start time unreadable: not proven the same process")
+
 // Signal sends sig to pid only while pid is still the process recorded with
-// start (see Running). A pid that exited or was reused by another process
-// answers syscall.ESRCH without signalling, as a kill of a gone pid does.
+// start: alive and, when a start time (non-zero) was recorded, read again and
+// equal. A pid that exited or was reused by another process answers
+// syscall.ESRCH without signalling, as a kill of a gone pid does. A recorded
+// start that cannot be read again proves nothing either way: ErrUnproven, no
+// signal. (Running, a liveness wait, reads that case as still running.)
 func Signal(src Source, pid int, start uint64, sig syscall.Signal) error {
-	if !Running(src, pid, start) {
+	if !AliveIn(src, pid) {
 		return syscall.ESRCH
+	}
+	if start != 0 {
+		_, cur, ok := src.Stat(pid)
+		switch {
+		case !ok:
+			return fmt.Errorf("pid %d: %w", pid, ErrUnproven)
+		case cur != start:
+			return syscall.ESRCH
+		}
 	}
 	return syscall.Kill(pid, sig)
 }

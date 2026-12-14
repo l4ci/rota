@@ -1,5 +1,5 @@
 // Package reap is the logic behind `rota reap`: it finds what a round left
-// behind that nothing live owns (worktrees, branches, tabs) and,
+// behind that nothing live owns (processes, worktrees, branches, tabs) and,
 // on request, removes the part that is provably safe to remove.
 //
 // The rules are fixed by the verb contract and are all fail-closed:
@@ -17,6 +17,9 @@
 //     process table cannot be fully read.
 //   - Registered slots, park/* worktrees and branches, the base branch and
 //     any branch checked out in a worktree are never candidates.
+//   - A process candidate is proven from the process table and rota-owned
+//     paths, never from its name (process.go); a name only shields. It is
+//     signalled by explicit pid and start time, never as a process group.
 //
 // Nothing here reaches os/exec: git and the host are injected, so tests need
 // no real git, herdr or tmux.
@@ -35,11 +38,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/initproj"
+	"github.com/l4ci/rota/internal/pidlive"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/skills"
@@ -57,10 +62,15 @@ const (
 	KindTmp = "tmp"
 	// KindSysTmp is a smoke, gate or review dir a run leaked in the system temp dir.
 	KindSysTmp = "systmp"
+	// KindProcess is a process left running in a rota-owned path after its
+	// parent died (#5462).
+	KindProcess = "process"
 )
 
 // Kinds lists every kind, in the order candidates are found and removed.
-var Kinds = []string{KindWorktree, KindBranch, KindTab, KindLease, KindSkillCache, KindTmp, KindSysTmp}
+// Processes come first, so an orphan is ended before the worktree, tmp and
+// systmp removals run in the directories it uses.
+var Kinds = []string{KindProcess, KindWorktree, KindBranch, KindTab, KindLease, KindSkillCache, KindTmp, KindSysTmp}
 
 // Candidate is something to reap. Held, when set, says why it must not be.
 type Candidate struct {
@@ -75,6 +85,10 @@ type Candidate struct {
 	Prunable bool
 	// Size is the bytes under a tmp or systmp candidate, 0 for other kinds.
 	Size int64
+	// PID and Start identify a process candidate (its start time as the
+	// process table reads it); 0 for other kinds.
+	PID   int
+	Start uint64
 }
 
 // Failure is one deletion that did not happen.
@@ -96,6 +110,10 @@ type LeaseOps interface {
 
 // Input is everything Find and Apply need from the outside.
 type Input struct {
+	// ApplyProcesses permits Apply to end process candidates. The CLI sets
+	// it only when process is explicitly named in --kind; otherwise those
+	// candidates stay listed and Apply returns the command that ends them.
+	ApplyProcesses bool
 	// PrunableOnly narrows worktree discovery to Git's prunable entries.
 	PrunableOnly bool
 	Root         string // project root
@@ -148,6 +166,17 @@ type Input struct {
 	// macOS), the shared read stands for applyUsesMaxAge and a process that
 	// opens an old entry inside that window can lose it: the accepted race.
 	CheapProcessUses bool
+	// Procs answers for any process, also one the path table leaves out: the
+	// parent's name, the ancestry walk and the descendant tree. Nil lists no
+	// process candidate.
+	Procs pidlive.Source
+	// Self is the running rota's pid, never a candidate nor any of its
+	// ancestors; 0 is os.Getpid().
+	Self int
+	// Signal sends sig to pid only while it is the process started at start,
+	// answering syscall.ESRCH otherwise (pidlive.Signal); sig 0 asks whether it
+	// still runs. Nil ends no process.
+	Signal func(pid int, start uint64, sig syscall.Signal) error
 	// Progress is told each slow step before Find or Apply takes it, and every
 	// applyProgressEvery removals of Apply. Nil says nothing.
 	Progress func(step string)
@@ -207,6 +236,9 @@ type state struct {
 	installedOnce sync.Once
 	installed     []string
 	installedErr  error
+	// procEnded is how Apply's one pass over the process candidates ended
+	// each, by ID (endProcesses).
+	procEnded map[string]error
 }
 
 // A finder names the kind it discovers so Find can select sources before
@@ -219,6 +251,7 @@ type finder struct {
 }
 
 var finders = []finder{
+	{KindProcess, findProcesses, removeProcess},
 	{KindWorktree, findWorktrees, removeWorktree},
 	{KindBranch, findBranches, removeBranch},
 	{KindTab, findTabs, removeTab},
@@ -616,13 +649,26 @@ func findTabs(ctx context.Context, s *state) ([]Candidate, error) {
 	return out, nil
 }
 
-// Apply removes every candidate without Held. A removal that fails is a
+// Apply removes every candidate without Held, leaving processes listed only
+// unless Input.ApplyProcesses is set. A removal that fails is a
 // Failure and the rest still run. Each removal re-proves its own safety
 // first: a worktree or tab is re-checked against the live set so an
 // agent that appeared since Find is never disturbed. Worktree retention is
 // checked again, and git also refuses a dirty or locked worktree on its own.
 func Apply(ctx context.Context, in Input, cands []Candidate) Result {
 	var res Result
+	if !in.ApplyProcesses {
+		var selected []Candidate
+		for _, c := range cands {
+			if c.Kind != KindProcess {
+				selected = append(selected, c)
+			}
+		}
+		if len(selected) != len(cands) {
+			res.Warnings = append(res.Warnings, "process candidates listed only; run rota reap --apply --kind process to end them")
+		}
+		cands = selected
+	}
 	var s *state
 	var err error
 	if in.Refresh != nil {
@@ -647,10 +693,19 @@ func Apply(ctx context.Context, in Input, cands []Candidate) Result {
 		return res
 	}
 	free := 0
+	var procs []Candidate
 	for _, c := range cands {
 		if c.Held == "" {
 			free++
+			if c.Kind == KindProcess {
+				procs = append(procs, c)
+			}
 		}
+	}
+	// The processes end in one pass, so N orphans wait out one grace period,
+	// not N.
+	if len(procs) > 0 {
+		s.procEnded = s.endProcesses(procs)
 	}
 	for _, c := range cands {
 		if c.Held != "" {
@@ -665,7 +720,7 @@ func Apply(ctx context.Context, in Input, cands []Candidate) Result {
 			}
 		}
 	}
-	res.Warnings = s.warnings
+	res.Warnings = append(res.Warnings, s.warnings...)
 	return res
 }
 

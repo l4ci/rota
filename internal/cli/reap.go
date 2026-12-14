@@ -46,7 +46,7 @@ func reapCommand() *Command {
 func reapVerb(fs *flag.FlagSet) RunFunc {
 	kind := fs.String("kind", "", "only these kinds, comma-separated: "+strings.Join(reap.Kinds, ", "))
 	prunable := fs.Bool("prunable", false, "only worktrees Git marks prunable; requires --kind worktree")
-	apply := fs.Bool("apply", false, "delete the candidates that hold no work, in the system temp dir too unless --kind excludes systmp (default: preview)")
+	apply := fs.Bool("apply", false, "delete the candidates that hold no work, in the system temp dir too unless --kind excludes systmp; end orphaned processes only when process is explicitly named in --kind (default: preview)")
 	return func(c *Ctx, args []string) (Result, error) {
 		if err := noArgs(args); err != nil {
 			return Result{}, err
@@ -81,6 +81,7 @@ func reapVerb(fs *flag.FlagSet) RunFunc {
 			c.Warn("%s", w)
 		}
 		in.PrunableOnly = *prunable
+		in.ApplyProcesses = slices.Contains(kinds, reap.KindProcess)
 		in.Progress = func(step string) { fmt.Fprintf(c.Stderr, "%s: %s\n", c.Path, step) }
 		found, err := reap.Find(ctx, in, kinds)
 		if err != nil {
@@ -133,6 +134,10 @@ func reapCandidateRows(found []reap.Candidate) (rows []any, lines []string) {
 		setIf(o, "path", cd.Path)
 		o.Set("reason", cd.Reason)
 		setIf(o, "held", cd.Held)
+		if cd.PID > 0 {
+			o.Set("pid", cd.PID)
+			o.Set("start", cd.Start)
+		}
 		rows = append(rows, o)
 		line := cd.ID + "\t" + cd.Reason
 		if cd.Held != "" {
@@ -171,6 +176,12 @@ func (d *Deps) reapInput(ctx context.Context, root string, roster []string) (rea
 	}
 	in := reap.Input{Root: root, Base: env.Base, Git: env.Git, Report: rep, Host: ops, Lease: env, Adopted: adopted, Roster: roster,
 		ProcessUses: d.ProcessUses, CheapProcessUses: procFS(), SystemTemp: d.TempDir()}
+	if d.EndProcess != nil {
+		in.Procs, in.Signal = d.procs(), d.EndProcess
+		if d.PID != nil {
+			in.Self = d.PID()
+		}
+	}
 	if remote, err := config.GitRemote(d.Config(root)); err == nil {
 		in.Remote = remote
 	}

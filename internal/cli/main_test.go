@@ -91,6 +91,9 @@ func testDeps() *Deps {
 	// doctor's disk check reads the real volume: pin a healthy one so a full
 	// developer disk does not add a line to every doctor golden (#85).
 	d.DiskUsage = fixedDisk(50, 100)
+	// No test reads a real orphan or signals a real process (#5462): the
+	// process kind of reap is off unless a test swaps in a recorder.
+	d.EndProcess = nil
 	d.Host = func(kind host.Kind) host.Host {
 		if kind == "herdr" {
 			return &absentHerdr{}
