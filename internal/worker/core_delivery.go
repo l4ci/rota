@@ -195,6 +195,8 @@ func (e Env) coreRetry(ctx context.Context, root string, o DispatchOpts, t *disp
 			message := "Core has an unresolved delivery (state: " + state + "); inspect the original terminal and retry that message to reconcile; to give the issue to another slot without waiting, run rota round transfer " + transferID(o) + " --to <free slot> (slot " + o.Slot + " stays blocked until the delivery is confirmed)"
 			if state == "unknown" {
 				message += "; before using rota worker dispatch " + o.Slot + " --confirm-not-submitted, the maintainer must confirm after reading the original terminal screen that nothing was typed"
+			} else if state == "submitted" {
+				message += "; " + coreDeliveredHint(o.Slot)
 			}
 			return true, res, fail(exitcode.ExitUnavailable, message)
 		}
@@ -306,6 +308,9 @@ func (e Env) ConfirmCoreNotSubmitted(ctx context.Context, root, slot string) err
 		}
 		if state := jsonx.Str(p, "state"); state != "unknown" {
 			reconcileErr = fail(exitcode.ExitRefused, "slot '"+slot+"' has a Core delivery in state: "+state+"; retry the original dispatch to reconcile; to give the issue to another slot without waiting, run rota round transfer "+transferID(DispatchOpts{Task: s.HeldID()})+" --to <free slot>")
+			if state == "submitted" {
+				reconcileErr = fail(exitcode.ExitRefused, reconcileErr.Error()+"; "+coreDeliveredHint(slot))
+			}
 			return
 		}
 		payload := jsonx.Str(p, "payload")
@@ -361,6 +366,54 @@ func (e Env) ConfirmCoreNotSubmitted(ctx context.Context, root, slot string) err
 		return err
 	}
 	return reconcileErr
+}
+
+func coreDeliveredHint(slot string) string {
+	return "after inspecting the original terminal and confirming the worker acted on the message, run rota worker dispatch " + slot + " --confirm-delivered (sends no input)"
+}
+
+// ConfirmCoreDelivered records an operator's screen-checked assertion that the
+// worker acted on its submitted message. ReadPane verifies the original live
+// program is still readable; it is not automatic evidence of consumption. No
+// send or receipt retry is allowed here. Keep the delivery's identity as an audit
+// beside the slot, then remove the pending record so a new relay can proceed.
+func (e Env) ConfirmCoreDelivered(ctx context.Context, root, slot string) error {
+	e = e.WithDefaults()
+	if err := SoloRefusal(root, "solo rounds have no Core deliveries"); err != nil {
+		return err
+	}
+	h := e.NewHost(e.hostKind(root))
+	if !receipts(h) {
+		return fail(exitcode.ExitRefused, "delivery confirmation requires herdr-core")
+	}
+	if err := h.Require(); err != nil {
+		return fail(exitcode.ExitUnavailable, err.Error())
+	}
+	var confirmErr error
+	err := Update(root, func(d *Doc) {
+		s := d.Slot(slot)
+		if s == nil {
+			confirmErr = fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' is not in the pool", slot))
+			return
+		}
+		p := corePending(s)
+		if s.IsExternal() || s.PaneHandle() == "" || p == nil || jsonx.Str(p, "state") != "submitted" || jsonx.Str(p, "payload") == "" {
+			confirmErr = fail(exitcode.ExitRefused, "slot has no submitted Core delivery to confirm")
+			return
+		}
+		if _, err := h.ReadPane(ctx, slot, s.PaneHandle(), 200); err != nil {
+			confirmErr = fail(exitcode.ExitRefused, err.Error())
+			return
+		}
+		p.Set("confirmedDeliveredByHand", true)
+		p.Set("confirmedAt", stamp.Format(e.Now()))
+		s.o.Set("coreDeliveryConfirmed", p)
+		s.ClearCoreDelivery()
+	})
+	if err != nil {
+		return err
+	}
+	return confirmErr
 }
 
 // transferID is the issue the hint tells the orchestrator to move; the brief's

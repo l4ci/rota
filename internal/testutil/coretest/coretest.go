@@ -135,7 +135,10 @@ func (s *Server) serve(c net.Conn) {
 				s.mu.Unlock()
 				return
 			}
-			if s.status == "working" {
+			if s.mode == "submitted" {
+				// Accepted input with no exact echo in the bounded capture.
+				s.screen = "● Working…\n› \n"
+			} else if s.status == "working" {
 				// Codex shows only the first few queued-input lines, rather than a
 				// submitted prompt echo. Keep the exact relay identity in that preview.
 				lines := strings.Split(text, "\n")

@@ -134,3 +134,116 @@ func TestWorkerDispatchConfirmNotSubmitted(t *testing.T) {
 		})
 	}
 }
+
+// Claude can consume an injected relay within the running turn. Its echo may
+// leave the capture before another dispatch, leaving only submitted evidence.
+func TestWorkerDispatchConfirmDeliveredBusyRelay(t *testing.T) {
+	dir := workerProject(t, `{"round":{"dispatch":"herdr-core"}}`)
+	deps := testDeps()
+	pinNow(deps, "2026-12-14T12:34:56Z")
+	peer, h := coretest.New(t, "claude-code")
+	useHost(deps, h)
+	deps.Getenv = func(string) string { return "" }
+	if code, out, errs := rotaInWith(t, deps, dir, "worker", "pool", "init", "--slots", "1", "--base", "main"); code != 0 {
+		t.Fatalf("pool: %d %s %s", code, out, errs)
+	}
+	handle, err := h.Spawn(context.Background(), host.SpawnOpts{Slot: "w1", Cwd: filepath.Join(dir, ".worktrees", "w1"), Launch: "claude", BootTimeout: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Update(dir, func(d *worker.Doc) {
+		d.Slot("w1").Dispatch(handle, "T1", harness.Claude, "2026-12-14T00:00:00Z")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	brief := filepath.Join(t.TempDir(), "relay")
+	if err := os.WriteFile(brief, []byte("inspect the reported bug"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	send := []string{"worker", "dispatch", "w1", "--relay", "--body-file", brief, "--json"}
+	peer.Busy()
+	peer.Mode("submitted")
+	code, out, errs := rotaInWith(t, deps, dir, send...)
+	if code != 0 || data(t, out)["delivery"] != "submitted" {
+		t.Fatalf("busy relay: %d %s %s; want submitted", code, out, errs)
+	}
+	// The worker has acted on the message, but its exact echo is outside the
+	// bounded capture. No extra turn boundary, done event or push proves it.
+	peer.Capture("● Inspected the reported bug; preparing a fix.\n❯ \n", "\x18\x1b[H\x1b[2J❯ \x1b[?9001l", 100, 30)
+	next := filepath.Join(t.TempDir(), "next")
+	if err := os.WriteFile(next, []byte("include the reproducer in the PR"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	later := []string{"worker", "dispatch", "w1", "--relay", "--body-file", next, "--json"}
+	code, out, errs = rotaInWith(t, deps, dir, later...)
+	if code != 5 || !strings.Contains(out+errs, "--confirm-delivered") || strings.Contains(out+errs, "--confirm-not-submitted") {
+		t.Fatalf("submitted refusal must name the screen-confirmed delivery remedy: %d %s %s", code, out, errs)
+	}
+	code, out, errs = rotaInWith(t, deps, dir, "worker", "dispatch", "w1", "--confirm-not-submitted")
+	if code != 4 || !strings.Contains(out+errs, "--confirm-delivered") || !strings.Contains(out+errs, "state: submitted") {
+		t.Fatalf("non-submission refusal must name delivered confirmation: %d %s %s", code, out, errs)
+	}
+	// The delivered assertion has a deliberately narrower scope than the
+	// unknown-delivery recovery flag: only an accepted submission qualifies.
+	for _, state := range []string{"prepared", "unknown", "not-submitted", "queued", "picked-up"} {
+		if err := worker.Update(dir, func(d *worker.Doc) {
+			p, _ := d.Slot("w1").Raw().Get("coreDelivery")
+			p.(*jsonx.Object).Set("state", state)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, _ := rotaInWith(t, deps, dir, "worker", "dispatch", "w1", "--confirm-delivered"); code != 4 {
+			t.Fatalf("%s confirmation exit=%d, want 4", state, code)
+		}
+		slot := worker.LoadRegistryTolerant(dir).Slot("w1")
+		if _, audited := slot.Raw().Get("coreDeliveryConfirmed"); audited || slot.CoreDeliveryState() != state {
+			t.Fatalf("refusal changed %s evidence: %v", state, slot.Raw())
+		}
+	}
+	if err := worker.Update(dir, func(d *worker.Doc) {
+		p, _ := d.Slot("w1").Raw().Get("coreDelivery")
+		p.(*jsonx.Object).Set("state", "submitted")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"replaced", "unreadable"} {
+		peer.Mode(mode)
+		if code, _, _ := rotaInWith(t, deps, dir, "worker", "dispatch", "w1", "--confirm-delivered"); code != 4 {
+			t.Fatalf("%s confirmation exit=%d, want 4", mode, code)
+		}
+	}
+	peer.Mode("")
+	code, out, errs = rotaInWith(t, deps, dir, "worker", "dispatch", "w1", "--confirm-delivered", "--json")
+	if code != 0 || data(t, out)["delivery"] != "picked-up" {
+		t.Fatalf("confirm delivered: %d %s %s", code, out, errs)
+	}
+	slot := worker.LoadRegistryTolerant(dir).Slot("w1")
+	if _, pending := slot.Raw().Get("coreDelivery"); pending {
+		t.Fatal("confirmation left the pending delivery behind")
+	}
+	confirmed, _ := slot.Raw().Get("coreDeliveryConfirmed")
+	audit := confirmed.(*jsonx.Object)
+	if slot.Handle() != handle || len(slot.Relays()) != 1 || slot.RelaySeq() != 1 || !strings.Contains(jsonx.Str(audit, "payload"), "inspect the reported bug") || !strings.HasPrefix(jsonx.Str(audit, "request"), "relay:") || !jsonx.Bool(audit, "confirmedDeliveredByHand") || jsonx.Str(audit, "confirmedAt") != "2026-12-14T12:34:56Z" {
+		t.Fatalf("confirmation lost ownership, provenance or audit: %v", slot.Raw())
+	}
+	if _, sends, _ := peer.Counts(); sends != 1 {
+		t.Fatalf("confirmation sent input: %d sends", sends)
+	}
+	if code, out, errs := rotaInWith(t, deps, dir, later...); code != 0 {
+		t.Fatalf("next relay: %d %s %s", code, out, errs)
+	}
+	if runs, sends, _ := peer.Counts(); runs != 1 || sends != 2 {
+		t.Fatalf("recovery runs=%d sends=%d, want 1 and 2", runs, sends)
+	}
+	slot = worker.LoadRegistryTolerant(dir).Slot("w1")
+	if len(slot.Relays()) != 2 || slot.RelaySeq() != 2 {
+		t.Fatalf("next relay lost sequence: %v", slot.Raw())
+	}
+	confirmed, _ = slot.Raw().Get("coreDeliveryConfirmed")
+	if jsonx.Str(confirmed.(*jsonx.Object), "request") != jsonx.Str(audit, "request") {
+		t.Fatal("next relay erased confirmation provenance")
+	}
+	if code, _, _ := rotaInWith(t, deps, dir, "worker", "dispatch", "absent", "--confirm-delivered"); code != 3 {
+		t.Fatalf("missing slot confirmation exit=%d, want 3", code)
+	}
+}
