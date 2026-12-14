@@ -65,7 +65,10 @@ This check reads the main checkout's registry even from a linked worktree. It ma
 agents to worktrees by working directory, using the same rule as reap. Doctor and reap
 recognize sessions by the command basename or an element of the executable or launch
 path, so native Claude sessions named after their version are recognized too. Ordinary
-open-file paths do not identify a session. An unnamed process in a slot worktree makes
+open-file paths do not identify a session. Related session processes in the same
+worktree count as one session: a wrapper and its native child use the topmost
+session ancestor's age. Unrelated sessions remain ambiguous and report `skip`.
+An unnamed process in a slot worktree makes
 the check report `skip`, even if the host lists no agent there.
 
 Ages come from the start times in the shared process table used by reap. Linux converts
