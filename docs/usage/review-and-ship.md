@@ -47,6 +47,11 @@ Recording a spec `PASS` or `CONCERNS` asks for quality review only when no local
 
 Each finding is blocking or not. By default `blocker` and `major` findings block and `minor` and `info` do not. A finding's explicit `blocking` flag overrides that default, and `detail` must say why. The override is accepted, never refused, and the verdict output and the posted verdict report name every finding whose flag departs from its severity default (`rota verdict add` and `show` list them as `overrides`; the report reads `(deferred, overrides major default)`). Only blocking findings are relayed to a round worker and count toward a bounce. Non-blocking findings above `info` are deferred: `rota verdict add --file-deferred --pr <ref>` collects them in one follow-up task item per PR, related to it, instead of relaying them. A later verdict on the same PR adds to that item. Repeated filing skips a finding with the same title and file, even when its detail or patch contains Markdown headings or location-looking text. Existing follow-up items remain eligible for deduplication. `review.fileDeferred` sets the floor: `major` (default; major and blocker findings are filed, while minor findings stay in the verdict record and the output lists them as kept), `minor` (minor, major and blocker findings) or `off` (none). A PR whose issue is itself a deferred-findings item files nothing.
 
+Appending a finding preserves earlier detail and patch text, including fenced
+`## Acceptance` examples. New finding blocks go before the real Acceptance
+section and their criteria go inside it. Trailing whitespace on that heading is
+accepted; a heading found only inside a code fence is treated as missing.
+
 You can run `/rota-review` at any time on a branch, not only before shipping. On the [issue backend](issue-backend.md), `/rota-review --queue` reviews the PRs waiting on `needs-review` items and merges the ones that pass. When it requests changes, it leaves a `feedback` handoff pointing to the marked report so `/rota-work` can resume from the findings.
 
 ## 🚢 /rota-ship
