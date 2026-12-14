@@ -3,43 +3,97 @@ package pidlive
 import (
 	"context"
 	"errors"
+	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/l4ci/rota/internal/proc"
 )
 
-func TestReadAges(t *testing.T) {
-	rows, err := ReadAges(context.Background(), func(_ context.Context, c proc.Cmd) (proc.Result, error) {
-		if c.Timeout != time.Second {
-			t.Fatalf("timeout missing: %+v", c)
+func TestStartClockLinux(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "uptime"), []byte("100000.75 200000.00\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	clock, err := readStartClock(context.Background(), root, func(_ context.Context, c proc.Cmd) (proc.Result, error) {
+		if c.Name != "getconf" || len(c.Args) != 1 || c.Args[0] != "CLK_TCK" || c.Timeout == 0 {
+			t.Fatalf("unexpected clock probe: %+v", c)
 		}
-		return proc.Result{Stdout: "42 1-03:00:00 S /opt/Agent App/claude\n43 04:05 S+ codex\n44 02:03:04 Z bash"}, nil
-	}, time.Second)
+		// Deliberately use a rate other than 100 to catch hard-coded ticks.
+		return proc.Result{Stdout: "250\n"}, nil
+	}, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 3 || rows[0].PID != 42 || rows[0].Age != 27*time.Hour || rows[0].Comm != "/opt/Agent App/claude" || rows[1].Age != 245*time.Second || rows[2].Age != 7384*time.Second {
-		t.Fatalf("ages = %+v", rows)
+	// Start 2800.5 seconds after boot; age is 97200.25 seconds (27h).
+	if age, ok := clock.Age(700125); !ok || age != 27*time.Hour {
+		t.Fatalf("age = %s, %v; want 27h", age, ok)
+	}
+	for _, start := range []uint64{0, 25000188, math.MaxUint64} {
+		if age, ok := clock.Age(start); ok {
+			t.Errorf("start %d: invented age %s", start, age)
+		}
 	}
 }
 
-func TestReadAgesUnavailable(t *testing.T) {
-	for _, output := range []string{"", "42 00:01", "42 bad S claude", "bad 00:01 S claude", "42 00:61 S claude", "42 -1-00:00:01 S claude"} {
-		_, err := ReadAges(context.Background(), func(context.Context, proc.Cmd) (proc.Result, error) { return proc.Result{Stdout: output}, nil }, time.Second)
-		if err == nil {
-			t.Errorf("%q accepted", output)
+func TestStartClockWithoutProc(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	clock, err := readStartClock(context.Background(), filepath.Join(t.TempDir(), "no-proc"), func(context.Context, proc.Cmd) (proc.Result, error) {
+		t.Fatal("clock without /proc must not run a process-table reader")
+		return proc.Result{}, nil
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if age, ok := clock.Age(uint64(now.Add(-27 * time.Hour).Unix())); !ok || age != 27*time.Hour {
+		t.Fatalf("ps start age = %s, %v; want 27h", age, ok)
+	}
+	for _, start := range []uint64{0, uint64(now.Unix() + 1), math.MaxUint64} {
+		if age, ok := clock.Age(start); ok {
+			t.Errorf("start %d: invented age %s", start, age)
 		}
 	}
-	for _, result := range []struct {
-		code int
-		err  error
-	}{{1, nil}, {0, errors.New("no ps")}} {
-		_, err := ReadAges(context.Background(), func(context.Context, proc.Cmd) (proc.Result, error) {
-			return proc.Result{ExitCode: result.code}, result.err
-		}, time.Second)
-		if err == nil {
-			t.Fatal("failed ps accepted")
-		}
+	if _, ok := (StartClock{}).Age(1); ok {
+		t.Fatal("zero clock invented an age")
+	}
+}
+
+func TestStartClockUnreadable(t *testing.T) {
+	for _, tc := range []struct {
+		name, uptime, ticks string
+		code                int
+		err                 error
+	}{
+		{name: "missing uptime"},
+		{name: "empty uptime", uptime: " "},
+		{name: "malformed uptime", uptime: "bad"},
+		{name: "negative uptime", uptime: "-1"},
+		{name: "infinite uptime", uptime: "Inf"},
+		{name: "nan uptime", uptime: "NaN"},
+		{name: "overflow uptime", uptime: "10000000000"},
+		{name: "missing getconf", uptime: "100 0", err: errors.New("not installed")},
+		{name: "failed getconf", uptime: "100 0", code: 1, ticks: "100"},
+		{name: "empty ticks", uptime: "100 0"},
+		{name: "malformed ticks", uptime: "100 0", ticks: "bad"},
+		{name: "zero ticks", uptime: "100 0", ticks: "0"},
+		{name: "negative ticks", uptime: "100 0", ticks: "-1"},
+		{name: "overflow ticks", uptime: "100 0", ticks: "18446744073709551615"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if tc.uptime != "" {
+				if err := os.WriteFile(filepath.Join(root, "uptime"), []byte(tc.uptime), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := readStartClock(context.Background(), root, func(context.Context, proc.Cmd) (proc.Result, error) {
+				return proc.Result{Stdout: tc.ticks, ExitCode: tc.code}, tc.err
+			}, time.Time{})
+			if err == nil {
+				t.Fatal("unreadable time base accepted")
+			}
+		})
 	}
 }

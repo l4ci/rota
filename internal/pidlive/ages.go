@@ -3,6 +3,9 @@ package pidlive
 import (
 	"context"
 	"fmt"
+	"math"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -10,72 +13,76 @@ import (
 	"github.com/l4ci/rota/internal/proc"
 )
 
-// ProcessAge is one process's elapsed lifetime and executable from ps.
-type ProcessAge struct {
-	PID         int
-	Age         time.Duration
-	State, Comm string
+// StartClock converts ProcUse.Start to elapsed age without another process
+// table read. Linux starts are clock ticks since boot; ps starts on hosts
+// without /proc are Unix seconds. The zero clock cannot prove an age.
+type StartClock struct {
+	now    time.Time
+	uptime time.Duration
+	ticks  uint64
 }
 
-// ReadAges reads the current user's process table, including detached sessions.
-// POSIX etime is available on Linux and macOS. A failed or incomplete table is
-// an error, never proof that no processes are alive.
-func ReadAges(ctx context.Context, run proc.Runner, timeout time.Duration) ([]ProcessAge, error) {
-	r, err := run(ctx, proc.Cmd{Name: "ps", Args: []string{"-x", "-o", "pid=,etime=,stat=,comm="}, Timeout: timeout, Env: []string{"LC_ALL=C"}})
+// ReadStartClock samples the time base of ReadPathUses. Linux needs uptime
+// and CLK_TCK, not a second ps table; other hosts use the caller's clock.
+func ReadStartClock(ctx context.Context, run proc.Runner, now time.Time) (StartClock, error) {
+	return readStartClock(ctx, "/proc", run, now)
+}
+
+func readStartClock(ctx context.Context, procRoot string, run proc.Runner, now time.Time) (StartClock, error) {
+	if _, err := os.Stat(procRoot); os.IsNotExist(err) {
+		return StartClock{now: now}, nil
+	} else if err != nil {
+		return StartClock{}, err
+	}
+	b, err := os.ReadFile(filepath.Join(procRoot, "uptime"))
 	if err != nil {
-		return nil, fmt.Errorf("ps: %w", err)
+		return StartClock{}, err
 	}
-	if r.ExitCode != 0 || strings.TrimSpace(r.Stdout) == "" {
-		return nil, fmt.Errorf("ps failed or returned no process table")
+	fields := strings.Fields(string(b))
+	if len(fields) == 0 {
+		return StartClock{}, fmt.Errorf("process uptime unavailable")
 	}
-	var out []ProcessAge
-	for _, line := range strings.Split(strings.TrimSpace(r.Stdout), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 4 {
-			return nil, fmt.Errorf("unreadable ps row")
-		}
-		pid, err := strconv.Atoi(f[0])
-		age, ok := processAge(f[1])
-		if err != nil || pid <= 0 || !ok {
-			return nil, fmt.Errorf("unreadable process identity or age")
-		}
-		out = append(out, ProcessAge{PID: pid, Age: age, State: f[2], Comm: strings.Join(f[3:], " ")})
+	seconds, err := strconv.ParseFloat(fields[0], 64)
+	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 || seconds >= float64(math.MaxInt64)/float64(time.Second) {
+		return StartClock{}, fmt.Errorf("invalid process uptime")
 	}
-	return out, nil
+	r, err := run(ctx, proc.Cmd{Name: "getconf", Args: []string{"CLK_TCK"}, Timeout: 5 * time.Second, Env: []string{"LC_ALL=C"}})
+	if err != nil {
+		return StartClock{}, fmt.Errorf("getconf CLK_TCK: %w", err)
+	}
+	ticks, err := strconv.ParseUint(strings.TrimSpace(r.Stdout), 10, 64)
+	if r.ExitCode != 0 || err != nil || ticks == 0 || ticks > uint64(time.Second) {
+		return StartClock{}, fmt.Errorf("process clock tick rate unavailable")
+	}
+	return StartClock{uptime: time.Duration(seconds * float64(time.Second)), ticks: ticks}, nil
 }
 
-// processAge parses ps [[dd-]hh:]mm:ss without depending on locale or a wall clock.
-func processAge(raw string) (time.Duration, bool) {
-	days := 0
-	if day, rest, ok := strings.Cut(raw, "-"); ok {
-		var err error
-		days, err = strconv.Atoi(day)
-		if err != nil || days < 0 {
-			return 0, false
-		}
-		raw = rest
-	}
-	f := strings.Split(raw, ":")
-	if len(f) < 2 || len(f) > 3 {
+// Age returns whole seconds, as ps etime did. Missing starts, future starts
+// and a missing time base are unknown rather than invented ages.
+func (c StartClock) Age(start uint64) (time.Duration, bool) {
+	if start == 0 {
 		return 0, false
 	}
-	n := days * 86400
-	for i, v := range f {
-		part, err := strconv.Atoi(v)
-		if err != nil || part < 0 || (i > 0 && part >= 60) {
+	var age time.Duration
+	if c.ticks != 0 {
+		seconds := start / c.ticks
+		if seconds > uint64(math.MaxInt64)/uint64(time.Second) {
 			return 0, false
 		}
-		if i == 0 {
-			if len(f) == 3 {
-				n += part * 3600
-			} else {
-				n += part * 60
-			}
-		} else if i == len(f)-1 {
-			n += part
-		} else {
-			n += part * 60
+		elapsed := time.Duration(seconds)*time.Second + time.Duration(start%c.ticks)*time.Second/time.Duration(c.ticks)
+		if elapsed < 0 || elapsed > c.uptime {
+			return 0, false
 		}
+		age = c.uptime - elapsed
+	} else {
+		if c.now.IsZero() || start > math.MaxInt64 {
+			return 0, false
+		}
+		at := time.Unix(int64(start), 0)
+		if at.After(c.now) {
+			return 0, false
+		}
+		age = c.now.Sub(at)
 	}
-	return time.Duration(n) * time.Second, true
+	return age.Truncate(time.Second), true
 }

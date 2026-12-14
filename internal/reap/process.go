@@ -70,30 +70,6 @@ func (sc procScan) candidate(pid int) (Candidate, bool) {
 	return Candidate{}, false
 }
 
-// shieldComm reports whether comm names an agent session or a terminal host
-// server, which keeps every process in its line off the list (AC-2). It never
-// selects a candidate (AC-3).
-func shieldComm(comm string) bool {
-	if _, ok := harness.ForBinary(comm); ok {
-		return true
-	}
-	return host.ServerComm(comm) || comm == string(host.HerdrCore)
-}
-
-// shieldPath reports whether an element of p, an executable path or argv[0],
-// names an agent harness. A Claude Code session renames itself after its
-// version (comm "2.1.346") yet runs .../claude/versions/2.1.346, and a native
-// codex runs .../codex/codex, so its line stays shielded (AC-2). Matching any
-// element is wide on purpose: a name only ever shields.
-func shieldPath(p string) bool {
-	for _, el := range strings.Split(p, "/") {
-		if _, ok := harness.ForBinary(el); ok {
-			return true
-		}
-	}
-	return false
-}
-
 func findProcesses(_ context.Context, s *state) ([]Candidate, error) {
 	if s.in.Procs == nil {
 		return nil, nil
@@ -191,17 +167,14 @@ func (s *state) scanProcesses(uses []ProcUse, usesErr error) (sc procScan, why s
 	// known not to be a session, so it shields too (fail closed).
 	shielded := func(pid int) bool {
 		u := byPID[pid]
-		if u != nil && (shieldPath(u.Exe) || shieldPath(u.Argv0)) {
-			return true
-		}
-		c := ""
+		c, exe, argv0 := "", "", ""
 		if u != nil {
-			c = u.Comm
+			c, exe, argv0 = u.Comm, u.Exe, u.Argv0
 		}
 		if c == "" {
 			c = src.Comm(pid)
 		}
-		return c == "" || shieldComm(c)
+		return c == "" || harness.IsSessionProcess(c, exe, argv0) || host.ServerComm(c) || c == string(host.HerdrCore)
 	}
 	start := func(pid int) (uint64, bool) {
 		if u := byPID[pid]; u != nil && u.Start != 0 {

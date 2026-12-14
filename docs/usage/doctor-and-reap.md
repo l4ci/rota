@@ -62,9 +62,20 @@ Each warning names the slot, the session's age and the host terminal to open and
 Doctor never ends a session. A parked worker between issues stays quiet while its round is
 running, it is in that round's roster and its live session matches the recorded handle.
 This check reads the main checkout's registry even from a linked worktree. It matches host
-agents to worktrees by working directory, using the same rule as reap, and reads process
-ages with `ps`. If the host or process table is unavailable, or a session's process and age
+agents to worktrees by working directory, using the same rule as reap. Doctor and reap
+recognize sessions by the command basename or an element of the executable or launch
+path, so native Claude sessions named after their version are recognized too. Ordinary
+open-file paths do not identify a session. Related session processes in the same
+worktree count as one session: a wrapper and its native child use the topmost
+session ancestor's age. Unrelated sessions remain ambiguous and report `skip`.
+An unnamed process in a slot worktree makes
+the check report `skip`, even if the host lists no agent there.
+
+Ages come from the start times in the shared process table used by reap. Linux converts
+clock ticks since boot using uptime and `getconf CLK_TCK`; macOS uses the table's `ps`
+start timestamps. If the host, process table or age time base is unavailable, or a session's process and age
 cannot be associated unambiguously, it reports `skip`. It adds no line for healthy sessions.
+On macOS this uses reap's full `lsof` scan, so checking sessions may take longer than `ps` alone.
 
 `disk` also appears only when something is wrong. When the free share of the volume holding the project (else the working directory) is under `doctor.minFreeDiskPercent` (default 10; `0` turns it off), doctor prints `warn disk`, which never fails the run, and its hint names what rota left behind that would give space back: temp dirs a smoke, gate or review run leaked (`rota-smoke.*`, `rota-gate-tmp.*`, `rota-review-<digits>` in the system temp dir, named only when that dir is on the same volume as the low one; preview with `rota reap --kind systmp`, `--apply` to remove), entries older than 1h under the project temp root (`.rota/tmp/`; preview with `rota reap --kind tmp`, `--apply` to remove) and scratch worktrees whose directory is gone (preview with `rota reap --kind worktree --prunable`, `--apply` to remove only those checkouts). It also counts processes left running in rota-owned paths after their parent died, by the `process` kind's rule (preview with `rota reap --kind process`, end them with `rota reap --apply --kind process`). Outside a rota project or Git repository, doctor still counts leaked system temp dirs on that volume but asks you to inspect them manually; it gives no reap command that would refuse there. An invalid registry or round config also suppresses cleanup commands until repaired. `rota reap` lists the rest of the stale scratch worktrees. `go-cache-disk` is the same warning for the volume holding the Go build cache (`go env GOCACHE`), under the same threshold; a full cache volume fails a gate with `no space left on device`. Its hint is `go clean -cache`. See [`doctor.minFreeDiskPercent`](configuration.md#doctorminfreediskpercent).
 

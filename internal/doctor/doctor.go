@@ -186,6 +186,10 @@ type Input struct {
 	// AgentSessions reads the host snapshot and the round's recorded slots.
 	// Nil outside a project; an unavailable observation must report skip.
 	AgentSessions func(context.Context) (SessionState, error)
+	// ProcessUses is the shared pidlive path/identity table; ProcessAge converts
+	// its source-specific Start to an age without reading another process table.
+	ProcessUses func() ([]pidlive.ProcUse, error)
+	ProcessAge  func(uint64) (time.Duration, bool)
 
 	// StaleBinary is set when the installed rota is behind the rota source
 	// checkout Dir is in (stalebin.Check); nil adds no line.
