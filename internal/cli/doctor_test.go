@@ -83,6 +83,8 @@ func doctorData(t *testing.T, out string) (bool, map[string]map[string]any) {
 	order = strings.Replace(order, "verify,", "", 1)
 	// The test line (lock width, shard count) appears in any project.
 	order = strings.Replace(order, "test,", "", 1)
+	// Agent sessions adds optional warnings or skips only inside a project.
+	order = strings.ReplaceAll(order, "agent sessions,", "")
 	if order != "git,jq,host,tracker,accounts,hook,statusline,stop-hook,guard-hook,switch,skills,codex,opencode,config dir,state dir," {
 		t.Errorf("check order %s", order)
 	}

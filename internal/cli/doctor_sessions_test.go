@@ -1,0 +1,104 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/l4ci/rota/internal/doctor"
+	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/reap"
+	"github.com/l4ci/rota/internal/round"
+	"github.com/l4ci/rota/internal/roundlease"
+	"github.com/l4ci/rota/internal/worker"
+)
+
+func TestDoctorSessionsSharedRegistryAndLease(t *testing.T) {
+	root := workerProject(t, `{"round":{"dispatch":"tmux","roster":["ben"]}}`)
+	wt := filepath.Join(root, worker.WorktreeRoot, "ben")
+	removed := filepath.Join(root, worker.WorktreeRoot, "former")
+	gittest.Run(t, root, "worktree", "add", "-b", "park/ben", wt)
+	gittest.Run(t, root, "worktree", "add", "-b", "park/former", removed)
+	if err := worker.Update(root, func(d *worker.Doc) {
+		d.SetRound(88)
+		d.AppendSlot(worker.NewSlot("ben", "park/ben", wt, "main", "rota:ben"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := doctorDeps(t, nil)
+	ctx := context.Background()
+	lease := roundlease.Env{Host: "fixture", Alive: func(int) bool { return true }, StartTime: func(int) (uint64, bool) { return 1, true }, Now: func() time.Time { return time.Unix(1, 0) }}
+	cd, err := worker.CommonDir(ctx, d.Git, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := roundlease.Holder{PID: 123, Start: 1}
+	if _, _, _, err := lease.Acquire(cd, root, holder, 88); err != nil {
+		t.Fatal(err)
+	}
+	d.ReapEnv = func(context.Context, string) (round.Env, reap.HostOps) {
+		return round.Env{Git: d.Git, HostName: host.Tmux, Lease: lease, Snapshot: func(context.Context) ([]host.Agent, error) {
+			return []host.Agent{{Tab: "rota:ben", Cwd: wt}}, nil
+		}}, nil
+	}
+	find := func(st doctor.SessionState, name string) doctor.SessionSlot {
+		for _, s := range st.Slots {
+			if s.Name == name {
+				return s
+			}
+		}
+		t.Fatalf("no slot %s: %+v", name, st)
+		return doctor.SessionSlot{}
+	}
+	// The linked checkout has no registry of its own.
+	st, err := d.doctorSessions(ctx, wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ben, former := find(st, "ben"), find(st, "former")
+	if !st.Running || !ben.InRound || ben.Handle != "rota:ben" || former.InRound || former.Handle != "" {
+		t.Fatalf("shared round state = %+v", st)
+	}
+	// Another numbered round cannot bless the stale registry's handle.
+	if _, err := lease.Release(cd, holder); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := lease.Acquire(cd, root, holder, 89); err != nil {
+		t.Fatal(err)
+	}
+	st, err = d.doctorSessions(ctx, wt)
+	if err != nil || find(st, "ben").InRound {
+		t.Fatalf("stale registry exemption = %+v, %v", st, err)
+	}
+	if _, err := lease.Release(cd, holder); err != nil {
+		t.Fatal(err)
+	}
+	st, err = d.doctorSessions(ctx, wt)
+	if err != nil || st.Running {
+		t.Fatalf("released lease = %+v, %v", st, err)
+	}
+	// Preserve an unreadable registry as uncertainty instead of an empty pool.
+	if err := os.WriteFile(worker.RegistryPath(root), []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.doctorSessions(ctx, wt); err == nil {
+		t.Fatal("unreadable registry accepted")
+	}
+}
+
+func TestDoctorSessionsHostUnavailable(t *testing.T) {
+	root := workerProject(t, `{}`)
+	d := doctorDeps(t, nil)
+	for _, snapshot := range []func(context.Context) ([]host.Agent, error){nil, func(context.Context) ([]host.Agent, error) { return nil, errors.New("host down") }} {
+		d.ReapEnv = func(context.Context, string) (round.Env, reap.HostOps) {
+			return round.Env{HostName: host.Tmux, Snapshot: snapshot}, nil
+		}
+		if _, err := d.doctorSessions(context.Background(), root); err == nil {
+			t.Fatal("unavailable host accepted")
+		}
+	}
+}

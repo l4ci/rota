@@ -122,6 +122,9 @@ func doctorInput(ctx context.Context, d *Deps) doctor.Input {
 	}
 	in.RegistryErr = worker.CheckRegistry(root)
 	in.Slots, in.Procs = doctorSlotBlocks(root), d.procs()
+	in.AgentSessions = func(ctx context.Context) (doctor.SessionState, error) {
+		return d.doctorSessions(ctx, root)
+	}
 	issue, issueErr := issueBackend(d, root)
 	if issueErr != nil {
 		in.StaleClaimWarnings = []string{issueErr.Error()}

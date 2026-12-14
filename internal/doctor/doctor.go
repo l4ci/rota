@@ -183,6 +183,10 @@ type Input struct {
 	// pool elsewhere, so it fails the registry check, as reap refuses it.
 	RegistryErr error
 
+	// AgentSessions reads the host snapshot and the round's recorded slots.
+	// Nil outside a project; an unavailable observation must report skip.
+	AgentSessions func(context.Context) (SessionState, error)
+
 	// StaleBinary is set when the installed rota is behind the rota source
 	// checkout Dir is in (stalebin.Check); nil adds no line.
 	StaleBinary *stalebin.Finding
@@ -278,6 +282,7 @@ func (d *runner) checkTable() []checkEntry {
 		{d.staleClaims, false},
 		{optional(d.staleMilestones), false},
 		{optional(d.registry), false},
+		{d.agentSessions, false},
 		{optional(d.ports), false},
 		{optional(d.repoConfig), false},
 		{optional(d.staleBinary), false},
