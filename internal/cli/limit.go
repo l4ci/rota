@@ -131,7 +131,7 @@ func buildLimits(ctx context.Context, c *Ctx, root string, cfg any, set limits.S
 			}
 			kind, account := round.SlotAccount(s)
 			out = append(out, limits.Target{Session: name, Pane: pane, Account: account, Kind: kind,
-				Issue: s.HeldID()})
+				Issue: s.HeldID(), Attempt: s.Attempt(), Handle: handle})
 		}
 		return out
 	}

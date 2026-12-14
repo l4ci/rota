@@ -168,7 +168,7 @@ func TestOrchestratorDataSleepsThenResumes(t *testing.T) {
 func slotRig(t *testing.T) *rig {
 	r := newRig(t)
 	r.targets = append(r.targets,
-		Target{Session: "ben", Pane: "pb", Account: "a", Issue: "67"},
+		Target{Session: "ben", Pane: "pb", Handle: "hb", Attempt: "attempt-1", Account: "a", Issue: "67"},
 		Target{Session: "dana", Pane: "pd", Account: "b"})
 	r.panes["ben"] = "working...\n" + limitMsg
 	r.meters["a"] = Reading{Known: true, Cooling: true, ResetsAt: t0.Add(2 * time.Hour), Window: WindowFiveHour}
@@ -446,6 +446,34 @@ func TestResumeFailsWhenPaneIsGone(t *testing.T) {
 	}
 }
 
+func TestWaitCannotResumeReplacementRecipient(t *testing.T) {
+	for _, change := range []string{"issue", "attempt", "account", "kind", "handle", "pane", "idle"} {
+		t.Run(change, func(t *testing.T) {
+			r := slotRig(t)
+			r.set.Mode = ModeSleep
+			r.build()
+			r.step(true)
+			original := r.only()
+			changeRecipient(&r.targets[1], change)
+			r.now = t0.Add(time.Minute)
+			r.build()
+			r.step(false)
+			if at := Cooling(r.entries(), "", r.now)["a"]; at != t0.Add(2*time.Hour) {
+				t.Fatalf("retired recipient lost account cooling: %v", at)
+			}
+			r.now = t0.Add(3 * time.Hour)
+			r.build() // a fresh watcher must validate the persisted recipient too
+			r.step(false)
+			if len(r.sent) != 0 {
+				t.Fatalf("old wait sent to replacement %s: %v", change, r.sent)
+			}
+			if e := r.only(); e != original {
+				t.Fatalf("historical wait changed: %+v", e)
+			}
+		})
+	}
+}
+
 func TestIDsCountUp(t *testing.T) {
 	r := slotRig(t)
 	r.set.Mode = ModeSleep
@@ -637,7 +665,7 @@ const codexLimitMsg = "You've hit your usage limit. Upgrade to Pro (https://chat
 func codexRig(t *testing.T) *rig {
 	r := newRig(t)
 	r.targets = append(r.targets,
-		Target{Session: "ben", Pane: "pb", Account: "c1", Kind: "codex", Issue: "67"},
+		Target{Session: "ben", Pane: "pb", Handle: "hb", Attempt: "attempt-1", Account: "c1", Kind: "codex", Issue: "67"},
 		Target{Session: "dana", Pane: "pd", Account: "c2", Kind: "codex"})
 	r.panes["ben"] = "working...\n" + codexLimitMsg
 	r.meters["c1"] = Reading{Known: true}
