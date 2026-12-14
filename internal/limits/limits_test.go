@@ -100,12 +100,15 @@ func (r *rig) IdleSlot(_ context.Context, _, a string) (string, bool) {
 
 func (r *rig) Transfer(_ context.Context, issue, to string) error {
 	r.xfers = append(r.xfers, issue+"->"+to)
+	if r.xferErr != nil {
+		return r.xferErr
+	}
 	for i := range r.targets { // the sender is parked, so idle
 		if r.targets[i].Issue == issue {
 			r.targets[i].Issue = ""
 		}
 	}
-	return r.xferErr
+	return nil
 }
 
 func (r *rig) Switch(_ context.Context, slot, account string) error {
