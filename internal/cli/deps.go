@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/l4ci/rota/internal/backlog"
@@ -53,6 +54,11 @@ type Deps struct {
 	// tmp kind of reap; an error means the table could not be fully read. A
 	// test swaps it.
 	ProcessUses func() ([]pidlive.ProcUse, error)
+	// EndProcess sends sig to pid only while it is the process started at
+	// start (pidlive.Signal), for reap's process kind. Nil turns that kind
+	// off: it lists nothing and ends nothing. Tests leave it nil or swap in a
+	// recorder, so no test reads a real orphan or signals a real process.
+	EndProcess func(pid int, start uint64, sig syscall.Signal) error
 
 	// ReviewRemoveAll is the filesystem boundary for disposable review cleanup.
 	ReviewRemoveAll func(string) error
@@ -204,6 +210,9 @@ func defaultDeps() *Deps {
 	d.TrainPlan = planTrainNudge
 	d.ProcessUses = func() ([]pidlive.ProcUse, error) {
 		return pidlive.ReadPathUses(context.Background(), d.Proc, os.Getuid())
+	}
+	d.EndProcess = func(pid int, start uint64, sig syscall.Signal) error {
+		return pidlive.Signal(d.procs(), pid, start, sig)
 	}
 	d.Config = func(root string) any { return config.Load(d.projectsEnv(), root) }
 	// The defaults carry the disk loader themselves, so a direct caller of the

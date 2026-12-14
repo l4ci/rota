@@ -14,9 +14,16 @@ import (
 
 // ProcUse is what one live process holds by path: its working directory, its
 // executable, every open file, every file it maps into memory, and the HOME
-// and TMPDIR it started with.
+// and TMPDIR it started with. PPID, Start and Comm come from the same read
+// (/proc/<pid>/stat and comm, or one ps call joined to lsof where there is no
+// /proc), so one table answers both "who uses this path" and "whose child is
+// it". Start is only comparable with another read from the same source, and is
+// 0 when it could not be read; Comm is then "" too.
 type ProcUse struct {
 	PID   int
+	PPID  int
+	Start uint64
+	Comm  string
 	Paths []string
 }
 
@@ -153,6 +160,17 @@ func readProcEntries(dir string, pid int) (u ProcUse, ok bool, err error) {
 		for _, key := range procEnvKeys {
 			if v, found := strings.CutPrefix(string(kv), key); found {
 				add(v)
+			}
+		}
+	}
+	// Parent, start time and name are best effort: a process whose stat is
+	// unreadable keeps its paths, and only loses its start time (0), which
+	// no identity check accepts.
+	if b, err := os.ReadFile(filepath.Join(dir, "stat")); err == nil {
+		if _, pp, st, ok := parseProcStat(string(b)); ok {
+			u.PPID, u.Start = pp, st
+			if c, err := os.ReadFile(filepath.Join(dir, "comm")); err == nil {
+				u.Comm = strings.TrimSpace(string(c))
 			}
 		}
 	}

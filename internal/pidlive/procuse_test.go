@@ -211,3 +211,53 @@ func TestReadProcUsesSkipsNonDumpableProcesses(t *testing.T) {
 		t.Fatalf("uses = %v, want only pid 100", uses)
 	}
 }
+
+// The process table carries each process's parent, start time and command
+// name from the same /proc read as its paths (#5462): reap's process kind and
+// the doctor session warning read one table, never a second scan. A comm may
+// hold spaces and parentheses, so the fields after it are found from the last ")".
+func TestReadProcUsesFillsParentStartAndComm(t *testing.T) {
+	root := fakeProc(t, map[string]map[string]string{
+		"100": {"cwd": "/w/a"},
+		"200": {"cwd": "/w/b"},
+	}, nil)
+	stat := func(pid, comm, rest string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, pid, "stat"), []byte(pid+" ("+comm+") "+rest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, pid, "comm"), []byte(comm+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime cutime cstime priority nice threads itrealvalue starttime
+	stat("100", "tmux: server", "S 1364 100 100 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4242 0 0")
+	stat("200", "a) (b", "S 1 200 200 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 777 0 0")
+	uses, err := ReadProcUses(root, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int]ProcUse{}
+	for _, u := range uses {
+		got[u.PID] = u
+	}
+	if u := got[100]; u.PPID != 1364 || u.Start != 4242 || u.Comm != "tmux: server" {
+		t.Errorf("pid 100 = %+v, want ppid 1364, start 4242, comm %q", u, "tmux: server")
+	}
+	if u := got[200]; u.PPID != 1 || u.Start != 777 || u.Comm != "a) (b" {
+		t.Errorf("pid 200 = %+v, want ppid 1, start 777, comm %q", u, "a) (b")
+	}
+}
+
+// A process whose stat cannot be read keeps its paths, with no start time:
+// the tmp kinds still see what it uses, and the process kind skips it.
+func TestReadProcUsesWithoutStatKeepsPaths(t *testing.T) {
+	root := fakeProc(t, map[string]map[string]string{"100": {"cwd": "/w/a"}}, nil)
+	uses, err := ReadProcUses(root, os.Getuid())
+	if err != nil || len(uses) != 1 {
+		t.Fatalf("uses=%+v err=%v", uses, err)
+	}
+	if u := uses[0]; u.Start != 0 || u.PPID != 0 || len(u.Paths) != 1 {
+		t.Errorf("use = %+v, want paths and no start", u)
+	}
+}

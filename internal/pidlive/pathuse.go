@@ -3,6 +3,10 @@ package pidlive
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/l4ci/rota/internal/proc"
 )
@@ -17,5 +21,54 @@ func readPathUses(ctx context.Context, procRoot string, run proc.Runner, uid int
 	if _, err := os.Stat(procRoot); err == nil {
 		return ReadProcUses(procRoot, uid)
 	}
-	return ReadLsofUses(ctx, run, uid)
+	uses, err := ReadLsofUses(ctx, run, uid)
+	if err == nil {
+		joinPS(ctx, run, uses)
+	}
+	return uses, err
+}
+
+// joinPS fills the parent, start time and command name of each lsof row from
+// one `ps -A -o pid=,ppid=,lstart=,comm=` call. Best effort: a failed ps or a
+// pid it does not list leaves the row's zero values, so the paths still hold
+// what they hold and no process gets an identity it was not read with.
+func joinPS(ctx context.Context, run proc.Runner, uses []ProcUse) {
+	res, err := run(ctx, proc.Cmd{Name: "ps", Args: []string{"-A", "-o", "pid=,ppid=,lstart=,comm="}, Env: []string{"LC_ALL=C"}})
+	if err != nil || res.ExitCode != 0 {
+		return
+	}
+	rows := parsePSTable(res.Stdout)
+	for i := range uses {
+		if r, ok := rows[uses[i].PID]; ok {
+			uses[i].PPID, uses[i].Start, uses[i].Comm = r.PPID, r.Start, r.Comm
+		}
+	}
+}
+
+// parsePSTable reads `ps -A -o pid=,ppid=,lstart=,comm=` output: pid, ppid,
+// the five lstart fields ("Mon Oct 20 12:00:00 2026", read as Real.Stat reads
+// them) and the command, a path on macOS that may hold spaces, kept as its
+// base name. A line that does not parse is skipped.
+func parsePSTable(out string) map[int]ProcUse {
+	rows := map[int]ProcUse{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 8 {
+			continue
+		}
+		pid, e1 := strconv.Atoi(f[0])
+		pp, e2 := strconv.Atoi(f[1])
+		t, e3 := time.ParseInLocation("Mon Jan _2 15:04:05 2006", strings.Join(f[2:7], " "), time.Local)
+		if e1 != nil || e2 != nil || e3 != nil || t.Unix() <= 0 {
+			continue
+		}
+		// The command is the rest of the line after lstart, spaces kept.
+		rest := line
+		for _, field := range f[:7] {
+			rest = strings.TrimLeft(rest, " \t")
+			rest = rest[len(field):]
+		}
+		rows[pid] = ProcUse{PID: pid, PPID: pp, Start: uint64(t.Unix()), Comm: filepath.Base(strings.TrimSpace(rest))}
+	}
+	return rows
 }

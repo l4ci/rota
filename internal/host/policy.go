@@ -186,6 +186,19 @@ func (s ServerProc) Match(comm string) bool {
 	return s.Comm != "" && (comm == s.Comm || (s.Renames && strings.HasPrefix(comm, s.Comm+":")))
 }
 
+// ServerComm reports whether comm is a terminal host's server process
+// (Capabilities.Server of any pane kind). Every pane on it shares that
+// ancestor, so it is never a round lease holder (#205), and a process under
+// it has a live parent, never an orphan (#5462).
+func ServerComm(comm string) bool {
+	for _, k := range PaneKinds {
+		if CapabilitiesForKind(k).Server.Match(comm) {
+			return true
+		}
+	}
+	return false
+}
+
 // Probe is what a host's Diagnose may touch; the caller fills every field.
 type Probe struct {
 	Getenv func(string) string

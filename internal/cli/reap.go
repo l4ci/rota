@@ -133,6 +133,10 @@ func reapCandidateRows(found []reap.Candidate) (rows []any, lines []string) {
 		setIf(o, "path", cd.Path)
 		o.Set("reason", cd.Reason)
 		setIf(o, "held", cd.Held)
+		if cd.PID > 0 {
+			o.Set("pid", cd.PID)
+			o.Set("start", cd.Start)
+		}
 		rows = append(rows, o)
 		line := cd.ID + "\t" + cd.Reason
 		if cd.Held != "" {
@@ -171,6 +175,12 @@ func (d *Deps) reapInput(ctx context.Context, root string, roster []string) (rea
 	}
 	in := reap.Input{Root: root, Base: env.Base, Git: env.Git, Report: rep, Host: ops, Lease: env, Adopted: adopted, Roster: roster,
 		ProcessUses: d.ProcessUses, CheapProcessUses: procFS(), SystemTemp: d.TempDir()}
+	if d.EndProcess != nil {
+		in.Procs, in.Signal = d.procs(), d.EndProcess
+		if d.PID != nil {
+			in.Self = d.PID()
+		}
+	}
 	if remote, err := config.GitRemote(d.Config(root)); err == nil {
 		in.Remote = remote
 	}

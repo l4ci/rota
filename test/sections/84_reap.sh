@@ -83,4 +83,14 @@ rp_git rev-parse -q --verify refs/heads/codex/7-ext >/dev/null || fail "reap[ext
 [ -d "$TMP_RP/outside" ] || fail "reap[external]: the external worktree was deleted"
 pass "reap[external]: a merged branch checked out outside .worktrees/ is listed as held, never deleted"
 
+# the process kind (#5462) is a --kind value and previews from the real process
+# table without ending anything; the fixture's .worktrees/ holds no orphan, so
+# any candidate here can only be a real leftover elsewhere, and only of its kind.
+# Ending processes is covered by internal/reap and internal/cli with a recorded
+# table: smoke never sends a signal to a process it did not start.
+OUT="$(rp_run --kind process)" || fail "reap[process]: --kind process was refused: $OUT"
+printf '%s' "$OUT" | python3 -c 'import json,sys; sys.exit(any(c["kind"] != "process" for c in json.load(sys.stdin)["data"]["candidates"]))' || fail "reap[process]: --kind process listed another kind: $OUT"
+[ "$(printf '%s' "$OUT" | rp_field changed)" = "false" ] || fail "reap[process]: a preview changed something: $OUT"
+pass "reap[process]: --kind process is accepted and previews without ending anything"
+
 rm -rf "${TMP_RP:?}"

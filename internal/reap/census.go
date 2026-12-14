@@ -20,6 +20,7 @@ type Census struct {
 	LeakedTemp    Count    // systmp candidates reap lists and does not hold
 	StaleTmp      Count    // project temp root entries reap lists and does not hold
 	Prunable      Count    // .worktrees/ checkouts git marks prunable
+	Orphans       Count    // process candidates reap lists and does not hold
 	Warnings      []string // what reap warns while listing, so doctor can show it
 	CanReapSysTmp bool     // the systmp count came from a runnable project reap input
 }
@@ -31,8 +32,9 @@ type CensusInput struct {
 	SystemTemp string
 	// Reap is reap's own input, the one `rota reap` lists with. The tmp class
 	// is the candidates `rota reap --kind tmp` lists that are not held, the
-	// worktree class the prunable unheld ones of `--kind worktree`. Nil skips
-	// both.
+	// worktree class the prunable unheld ones of `--kind worktree`, and the
+	// orphan class the unheld ones of `--kind process` when it reads processes
+	// (Procs). Nil skips all three.
 	Reap *Input
 	// ProcessUses is the process table reader a live process's use of a dir is
 	// proven with. When set it is authoritative and Reap's own is ignored; when
@@ -57,6 +59,9 @@ func TakeCensus(ctx context.Context, in CensusInput) Census {
 		}
 		if in.Root != "" {
 			kinds = append(kinds, KindWorktree)
+		}
+		if ri.Procs != nil {
+			kinds = append(kinds, KindProcess)
 		}
 	}
 	ri.SystemTemp = in.SystemTemp
@@ -118,6 +123,8 @@ func TakeCensus(ctx context.Context, in CensusInput) Census {
 			n = &c.StaleTmp
 		case KindWorktree:
 			n = &c.Prunable
+		case KindProcess:
+			n = &c.Orphans
 		default:
 			continue
 		}

@@ -25,7 +25,8 @@ func statDisk(dir string) *doctor.Disk {
 }
 
 // doctorLeftovers names what rota left behind that would give disk back: temp
-// dirs a smoke or gate run leaked, and git worktrees whose directory is gone.
+// dirs a smoke or gate run leaked, git worktrees whose directory is gone, and
+// processes a dead run left in rota-owned paths.
 // reap.TakeCensus does the counting, so the numbers match `rota reap`. It only
 // runs once the disk is low, because sizing the temp dirs walks them.
 func doctorLeftovers(ctx context.Context, run git.Runner, root, temp string, tmp *reap.Input, processUses func() ([]reap.ProcUse, error)) (leftovers, warnings []string) {
@@ -45,6 +46,9 @@ func doctorLeftovers(ctx context.Context, run git.Runner, root, temp string, tmp
 	}
 	if c.Prunable.N > 0 {
 		out = append(out, fmt.Sprintf("%d stale scratch worktrees that `rota reap --kind worktree --prunable --apply` would remove; preview with `rota reap --kind worktree --prunable`", c.Prunable.N))
+	}
+	if c.Orphans.N > 0 {
+		out = append(out, fmt.Sprintf("%d orphaned processes left in rota-owned paths that `rota reap --kind process --apply` would end; preview with `rota reap --kind process`", c.Orphans.N))
 	}
 	return out, c.Warnings
 }
