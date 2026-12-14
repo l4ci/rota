@@ -944,6 +944,7 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		fullTierName = tierFull + "@ci"
 	}
 	vr.cmds = map[string][]string{fullTierName: p.verifyCfg().Full, tierE2E: p.verifyCfg().E2E}
+	vr.medians = trainTierMedians(t.root, vr.cmds)
 	cachedFull := vr.cached(fullTierName, func() (VerifyResult, error) { return p.verify(scratch) })
 	// seed is the evidence's tier and where it ran; the walk and each prefix's
 	// test.full run fold their results into it through foldEvidence.
@@ -980,7 +981,7 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		},
 		red: func(tier string, r VerifyResult) (bool, error) {
 			if tier == tierFull {
-				return vr.bisect(tierFull, full, r, fullTierName)
+				return vr.bisect(fullTierName, full, r, fullTierName)
 			}
 			return vr.bisect(tierE2E, e2e, r, tierE2E)
 		},
