@@ -78,8 +78,9 @@ func Alive(pid int) bool { return AliveIn(Real{}, pid) }
 //
 // kill -0 succeeds for a zombie, so the state is read too. EPERM means the
 // process exists under another user: alive. An unreadable state falls back to
-// the signal result. A zombie is dead on purpose: it has exited and can never
-// act, so a lease it holds would otherwise be stuck until its parent reaps it.
+// a fresh signal check, since the process may have been reaped during the read.
+// A zombie is dead on purpose: it has exited and can never act, so a lease it
+// holds would otherwise be stuck until its parent reaps it.
 func AliveIn(src Source, pid int) bool {
 	if pid <= 0 {
 		return false
@@ -89,7 +90,8 @@ func AliveIn(src Source, pid int) bool {
 	}
 	stat, ok := src.State(pid)
 	if !ok {
-		return true
+		err := syscall.Kill(pid, 0)
+		return err == nil || errors.Is(err, syscall.EPERM)
 	}
 	stat = strings.TrimSpace(stat)
 	return stat != "" && !strings.HasPrefix(stat, "Z")
