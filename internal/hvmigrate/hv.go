@@ -28,6 +28,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/legacystate"
 	"github.com/l4ci/rota/internal/repos"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/skills"
 	"github.com/l4ci/rota/internal/strutil"
@@ -442,6 +443,7 @@ type hvPlan struct {
 	edits      []hvEdit // project files, at the state folder's current name
 	stamps     []hvEdit // configs with rota.version written last, after the edits
 	blocks     bool
+	skipBlocks bool // regeneration must not rewrite a skipped invalid text file
 	stamp      bool
 	manual     []string
 	accounts   []string // configDirs from work.accounts
@@ -480,6 +482,13 @@ func planProject(dir, scope, state string, want string) (*hvPlan, error) {
 			return "", false
 		}
 		if !utf8.Valid(b) {
+			p.manual = append(p.manual, fmt.Sprintf("%s: invalid UTF-8; not rewritten", filepath.Join(scopeRel(scope), rel)))
+			// Blocks writes instructions and the milestone index outside the
+			// planned edits. Preserve these skipped files there as well.
+			switch rel {
+			case "AGENTS.md", "CLAUDE.md", filepath.Join(state, rotatree.MilestonesFile):
+				p.skipBlocks = true
+			}
 			return "", false
 		}
 		return string(b), true
@@ -573,6 +582,9 @@ func planProject(dir, scope, state string, want string) (*hvPlan, error) {
 	}
 	if readErr != nil {
 		return nil, readErr
+	}
+	if p.blocks && p.skipBlocks {
+		p.manual = append(p.manual, fmt.Sprintf("%s: managed blocks not regenerated to preserve invalid UTF-8 files; repair the text, then run rota init", scope))
 	}
 	sort.Slice(p.edits, func(i, j int) bool { return p.edits[i].rel < p.edits[j].rel })
 	return p, nil
@@ -768,11 +780,18 @@ func RunHv(o HvOptions) (*HvReport, error) {
 	}
 
 	// Old skills installs.
-	var legacyRoots []skills.Root
+	var legacyRoots []legacyInstall
 	if !o.SkipSkills {
-		var err error
-		if legacyRoots, err = legacySkillRoots(o, projs); err != nil {
+		roots, err := legacySkillRoots(o, projs)
+		if err != nil {
 			return nil, err
+		}
+		for _, r := range roots {
+			files, err := readLegacyManifest(r.Path)
+			if err != nil {
+				return nil, err
+			}
+			legacyRoots = append(legacyRoots, legacyInstall{Root: r, files: files})
 		}
 		work = work || len(legacyRoots) > 0
 	}
@@ -810,7 +829,7 @@ func RunHv(o HvOptions) (*HvReport, error) {
 	return rep, applyHv(o, projs, legacyRoots, settingsEdits, rep, want)
 }
 
-func applyHv(o HvOptions, projs []*hvProj, legacyRoots []skills.Root, settingsEdits []hvEdit, rep *HvReport, want string) error {
+func applyHv(o HvOptions, projs []*hvProj, legacyRoots []legacyInstall, settingsEdits []hvEdit, rep *HvReport, want string) error {
 	now := o.Now
 	if now == nil {
 		now = time.Now
@@ -852,7 +871,7 @@ func applyHv(o HvOptions, projs []*hvProj, legacyRoots []skills.Root, settingsEd
 				return err
 			}
 		}
-		if pl.blocks {
+		if pl.blocks && !pl.skipBlocks {
 			var ms func() (bool, error)
 			if o.Milestone != nil {
 				ms = o.Milestone(p.dir)
@@ -873,13 +892,13 @@ func applyHv(o HvOptions, projs []*hvProj, legacyRoots []skills.Root, settingsEd
 		if err := copyFile(filepath.Join(r.Path, legacyManifest), filepath.Join(rootBackup, "external", fmt.Sprintf("skills-%d", k), legacyManifest)); err != nil {
 			return err
 		}
-		removed, kept, err := removeLegacyInstall(r.Path)
+		removed, kept, err := removeLegacyInstall(r.Path, r.files)
 		if err != nil {
 			return err
 		}
 		rep.Skills[k].Removed, rep.Skills[k].Kept = removed, kept
 		if o.Skills != nil {
-			res, err := o.Skills.Install([]skills.Root{r}, skills.Options{Version: o.Version})
+			res, err := o.Skills.Install([]skills.Root{r.Root}, skills.Options{Version: o.Version})
 			if err != nil {
 				return err
 			}
@@ -975,34 +994,45 @@ func projectTop(o HvOptions, dir string) (string, error) {
 	return top, nil
 }
 
-type legacyManifestFile struct {
-	Schema int               `json:"schema"`
-	Files  map[string]string `json:"files"`
+type legacyInstall struct {
+	skills.Root
+	files map[string]string
 }
 
-// removeLegacyInstall deletes exactly the files the root's hv manifest lists
-// (and whose content still matches it), the directories that leaves empty,
-// and the manifest. Files the user edited or added stay.
-func removeLegacyInstall(root string) (removed int, kept []string, err error) {
+// readLegacyManifest validates ownership before any project or install changes.
+// Keep the legacy interpretation of fields inside an otherwise valid object.
+func readLegacyManifest(root string) (map[string]string, error) {
 	mp := filepath.Join(root, legacyManifest)
 	raw, err := os.ReadFile(mp)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	var m legacyManifestFile
-	v, derr := jsonx.Decode(raw)
-	if obj, ok := v.(*jsonx.Object); derr == nil && ok {
-		files, _ := getObj(obj, "files")
-		m.Files = map[string]string{}
-		if files != nil {
-			for _, k := range files.Keys() {
-				h, _ := files.Get(k)
-				s, _ := h.(string)
-				m.Files[k] = s
-			}
+	v, err := jsonx.Decode(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: invalid legacy skills manifest: %w", mp, err)
+	}
+	obj, ok := v.(*jsonx.Object)
+	if !ok {
+		return nil, fmt.Errorf("%s: legacy skills manifest is not a JSON object", mp)
+	}
+	files, _ := getObj(obj, "files")
+	out := map[string]string{}
+	if files != nil {
+		for _, k := range files.Keys() {
+			h, _ := files.Get(k)
+			s, _ := h.(string)
+			out[k] = s
 		}
 	}
-	paths := strutil.SortedKeys(m.Files)
+	return out, nil
+}
+
+// removeLegacyInstall deletes exactly the files the validated hv manifest lists
+// (and whose content still matches it), the directories that leaves empty,
+// and the manifest. Files the user edited or added stay.
+func removeLegacyInstall(root string, files map[string]string) (removed int, kept []string, err error) {
+	mp := filepath.Join(root, legacyManifest)
+	paths := strutil.SortedKeys(files)
 	var gone []string
 	for _, p := range paths {
 		if !filepath.IsLocal(filepath.FromSlash(p)) || !strings.HasPrefix(p, "hv-") || !strings.Contains(p, "/") || symlinkedDir(root, p) {
@@ -1023,7 +1053,7 @@ func removeLegacyInstall(root string) (removed int, kept []string, err error) {
 			return removed, kept, rerr
 		}
 		sum := sha256.Sum256(b)
-		if hex.EncodeToString(sum[:]) != m.Files[p] {
+		if hex.EncodeToString(sum[:]) != files[p] {
 			kept = append(kept, p)
 			continue
 		}

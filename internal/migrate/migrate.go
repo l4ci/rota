@@ -148,8 +148,14 @@ func Run(o Options) (*Result, error) {
 	}
 	m := &migrator{o: o, ctx: migrateCtx(o.Ctx), apply: o.Apply, msCache: map[string]bool{}, noMS: map[string]bool{},
 		mapRel: rotatree.IssueMap(o.Root), res: &Result{}}
-	m.items = planItems(o.Root, text, o.Warn)
-	m.ms = planMilestones(o.Root)
+	m.items, err = planItems(o.Root, text, o.Warn)
+	if err != nil {
+		return m.res, err
+	}
+	m.ms, err = planMilestones(o.Root)
+	if err != nil {
+		return m.res, err
+	}
 	m.msIDs = map[string]bool{}
 	for _, ms := range m.ms {
 		m.msIDs[ms.id] = true
