@@ -268,7 +268,7 @@ Open items, their detail files, proof rows, design and plan artifacts, and plann
 
 The run is resumable: `.rota/issue-map.json` records each old ID, its new ID and URL. Commit it. A rate limit (exit 6) stops the run with the map saved; wait and re-run. `--limit N` creates at most N items per run. Writes are paced at a fixed one second.
 
-Preview and apply stop with the source path if a detail, proof, design, plan, milestone or slice cannot be read, or a source directory cannot be listed. This happens before tracker access, progress writes or backlog freezing. Missing optional sources and readable blank artifacts remain valid.
+Preview and apply stop with exit 5 and the source path if a detail, proof, design, plan, milestone or slice cannot be read, or a source directory cannot be listed. Fix the source's permissions or contents, then rerun the migration. This happens before tracker access, progress writes or backlog freezing and creates no rota bug report. Missing optional sources and readable blank artifacts remain valid.
 
 On a tracker with no milestones (Linear or It's a Plan) a milestone is reported as skipped and its items migrate without a `Milestone` field. A forge is found from `origin`; It's a Plan is not one, so set `issues.source itsaplan`, `issues.connection` and `issues.itsaplan.project` before the run.
 
