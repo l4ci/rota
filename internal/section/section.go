@@ -28,6 +28,14 @@ import (
 // after the heading that stops at a "\n" or at the end of the text. The body
 // may therefore begin with "\n" or not, exactly as in Python.
 func Find(content, name string) (start, end int, ok bool) {
+	_, start, end, ok = Locate(content, name)
+	return start, end, ok
+}
+
+// Locate is Find with the heading's byte offset as well as its body range.
+// The heading spans [heading, start), including trailing whitespace as
+// described by Find. Writers use it to edit the same section readers select.
+func Locate(content, name string) (heading, start, end int, ok bool) {
 	head := "## " + name
 	fenced := mdfence.LineStarts(content)
 	for p := 0; p <= len(content); p++ {
@@ -48,11 +56,11 @@ func Find(content, name string) (start, end int, ok bool) {
 		}
 		for j := runEnd; j >= s; j-- {
 			if j == len(content) || content[j] == '\n' {
-				return j, nextHeading(content, j, fenced), true
+				return p, j, nextHeading(content, j, fenced), true
 			}
 		}
 	}
-	return 0, 0, false
+	return 0, 0, 0, false
 }
 
 // nextHeading is the offset of the first "## " that starts a line at or after
