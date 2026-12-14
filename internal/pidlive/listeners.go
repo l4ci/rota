@@ -11,7 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/proc"
 )
 
-// Listener is one TCP listener: its port and the pid that holds it. PID is 0
+// Listener is one TCP listener's port/PID ownership pair. PID is 0
 // when the scanner may not see the owner.
 type Listener struct{ Port, PID int }
 
@@ -68,8 +68,8 @@ func addListener(ls []Listener, l Listener) []Listener {
 	return append(ls, l)
 }
 
-// parseSS reads `ss -ltnpH` output. A listener whose process ss may not see
-// has PID 0.
+// parseSS reads every visible owner in `ss -ltnpH` output. A listener whose
+// process ss may not see has PID 0.
 func parseSS(out string) []Listener {
 	var ls []Listener
 	for _, line := range strings.Split(out, "\n") {
@@ -83,10 +83,14 @@ func parseSS(out string) []Listener {
 		}
 		l := Listener{}
 		l.Port, _ = strconv.Atoi(m[1])
-		if p := ssPID.FindStringSubmatch(line); p != nil {
-			l.PID, _ = strconv.Atoi(p[1])
+		owners := ssPID.FindAllStringSubmatch(line, -1)
+		if len(owners) == 0 {
+			ls = addListener(ls, l)
 		}
-		ls = addListener(ls, l)
+		for _, p := range owners {
+			l.PID, _ = strconv.Atoi(p[1])
+			ls = addListener(ls, l)
+		}
 	}
 	return ls
 }

@@ -506,7 +506,9 @@ The autopilot skips that refusal and continues to the next candidate.
   [Codex workers](codex-workers.md). An issue can ask for its own harness and model: label it
   `harness:claude` or `harness:codex`, and optionally `model:<id>` (file backend: end the bullet with
   `Harness: codex Model: <id>`). Harness: `--kind`, then the label, then the usage pick below; a slot resuming its own issue keeps its kind and account. `kindSource` in `round status` and `assign --check-only` names the winner. Model: `--model <id>`, then the label, then the tier map, else the harness default.
-  An unknown harness, two labels of one key, or a model id with anything beyond letters, digits and
+  An unknown `--kind` or malformed `--model` flag on `round assign` is a usage error (exit 2)
+  before issue lookup, even offline, and leaves no pending receipt or retry guidance.
+  An unknown harness label, two labels of one key, or a model label with anything beyond letters, digits and
   `. _ : / @ -` refuses with exit 4 (`blockedBy` `harness label` or `model label`). A model named by
   flag or label needs a `{model}` placeholder in the harness's command. `round candidates` and
   `round status` show the choice.
