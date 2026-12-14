@@ -34,7 +34,7 @@ printf '[user]\n\tname = scratch\n' > "$IS/scratch.gitconfig"
 pass "isolate_env neutralizes hostile global/system git config and keeps later overrides"
 
 # The worktree guard fails when the repo's worktree list changes, and only then.
-GR="$IS/repo"; git init -q "$GR"
+GR="$IS/repo [guard]"; git init -q "$GR"
 git -C "$GR" -c user.email=t@t -c user.name=t commit -q --allow-empty -m seed
 git -C "$GR" worktree add -q -b park/ben "$GR/.worktrees/ben"
 guard() { bash -c '. "$1"; worktree_guard_check "$2" "$3"' _ "$ISO" "$@"; }
@@ -60,3 +60,40 @@ git -C "$GR" worktree remove --force "$IS/other-scratch"
 git -C "$GR" worktree remove --force "$IS/rota-train-abc123/tree"
 git -C "$GR" worktree remove --force "$IS/rota-ci-def456/tree"
 pass "worktree guard ignores rota's scratch trees and still flags any other worktree"
+
+# A worker's scratch worktree shares the main checkout's git dir, even when
+# the guard runs from a linked gate tree (#5460). Resolve the project temp
+# root with the harness helper; the run's TMPDIR is unrelated to that root.
+mkdir -p "$GR/.rota"
+PT="$(bash -c '. "$1"; project_tmp "$2"' _ "$TESTDIR/lib/project-tmp.sh" "$GR")" \
+  || fail "project_tmp failed"
+git -C "$GR" worktree add -q --detach "$IS/gate-tree"
+bash -c '. "$1"; worktree_snapshot "$2"' _ "$ISO" "$IS/gate-tree" > "$IS/before" \
+  || fail "worktree_snapshot from a linked tree failed"
+git -C "$GR" worktree add -q --detach "$PT/slots/nia/relay-base"
+guard "$IS/before" "$IS/gate-tree" >/dev/null 2>&1 \
+  || fail "worktree guard flagged an added worker scratch tree"
+bash -c '. "$1"; worktree_snapshot "$2"' _ "$ISO" "$IS/gate-tree" > "$IS/during" \
+  || fail "worktree_snapshot with a worker scratch tree failed"
+git -C "$GR" worktree remove --force "$PT/slots/nia/relay-base"
+guard "$IS/during" "$IS/gate-tree" >/dev/null 2>&1 \
+  || fail "worktree guard flagged a removed worker scratch tree"
+pass "worktree guard ignores added and removed worker scratch trees from a linked checkout"
+
+# Only descendants of the actual slots/<slot>/ directory are exempt. A temp
+# tree beside slots, a similarly named directory or a lookalike elsewhere is
+# still a leak, as is removing one of those trees during the run.
+for foreign in "$PT/other-scratch" "$PT/slots-near/nia/tree" "$IS/slots/nia/tree"; do
+  git -C "$GR" worktree add -q --detach "$foreign"
+  if guard "$IS/before" "$IS/gate-tree" >/dev/null 2>&1; then
+    fail "worktree guard missed an added foreign worktree: $foreign"
+  fi
+  bash -c '. "$1"; worktree_snapshot "$2"' _ "$ISO" "$IS/gate-tree" > "$IS/foreign" \
+    || fail "worktree_snapshot with a foreign tree failed"
+  git -C "$GR" worktree remove --force "$foreign"
+  if guard "$IS/foreign" "$IS/gate-tree" >/dev/null 2>&1; then
+    fail "worktree guard missed a removed foreign worktree: $foreign"
+  fi
+done
+guard "$IS/before" "$IS/gate-tree" >/dev/null 2>&1 || fail "worktree guard flagged the restored repo"
+pass "worktree guard still flags added and removed worktrees outside the worker scratch directories"

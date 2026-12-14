@@ -37,10 +37,18 @@ isolate_env() {
 # not HEADs: a worker committing in its own slot mid-run is not a leak. rota's
 # own scratch trees (a train's rota-train-*/tree, a CI verify's rota-ci-*/tree)
 # are left out: a gate or train running beside this run owns them, and they come
-# and go by design (#427).
+# and go by design (#427). Worker scratch worktrees under the project temp
+# root's slots/<slot>/ directories are also owned by concurrent sessions (#5460).
 worktree_snapshot() {
+  local tmp_root path
+  tmp_root="$(. "$(dirname "${BASH_SOURCE[0]}")/project-tmp.sh" && project_tmp "$1")" || tmp_root=""
   git -C "$1" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' \
-    | grep -Ev '/rota-(train|ci)-[^/]+/tree$' | sort
+    | grep -Ev '/rota-(train|ci)-[^/]+/tree$' | while IFS= read -r path; do
+      if [ -n "$tmp_root" ]; then
+        case "$path" in "$tmp_root"/slots/*/*) continue ;; esac
+      fi
+      printf '%s\n' "$path"
+    done | sort
 }
 
 # worktree_guard_check <before-file> <repo>: fail, naming the difference, when the
