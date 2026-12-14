@@ -61,6 +61,78 @@ func TestDoctorLeakedSessions(t *testing.T) {
 	}
 }
 
+func TestDoctorNativeClaudeSession(t *testing.T) {
+	in := sessionInput([]pidlive.ProcUse{{
+		PID: 42, Start: 2800, Comm: "2.1.346",
+		Exe: "/home/u/.local/share/claude/versions/2.1.346",
+	}})
+	c := statusOf(Run(context.Background(), in), "agent sessions")
+	if c.Status != Warn || !strings.Contains(c.Detail, "27h0m0s") || !strings.Contains(c.Hint, "rota:ben") {
+		t.Fatalf("native Claude session = %+v; want warning with age and session", c)
+	}
+}
+
+func TestDoctorSessionExecutableIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		row  pidlive.ProcUse
+		want string
+	}{
+		{name: "native argv0", row: pidlive.ProcUse{Comm: "2.1.346", Argv0: "/home/u/.local/share/claude/versions/2.1.346"}, want: Warn},
+		{name: "native codex", row: pidlive.ProcUse{Comm: "MainThread", Exe: "/home/u/.npm/lib/node_modules/@openai/codex/vendor/x86_64/codex/codex"}, want: Warn},
+		{name: "comm basename only", row: pidlive.ProcUse{Comm: "/home/u/claude/editor"}, want: Skip},
+		{name: "whole path elements only", row: pidlive.ProcUse{Comm: "editor", Exe: "/home/u/not-claude/editor"}, want: Skip},
+		{name: "open file is not identity", row: pidlive.ProcUse{Comm: "editor", Paths: []string{"/home/u/claude/notes.md"}}, want: Skip},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.row.PID, tc.row.Start = 42, 2800
+			c := statusOf(Run(context.Background(), sessionInput([]pidlive.ProcUse{tc.row})), "agent sessions")
+			if c.Status != tc.want || tc.want == Warn && !strings.Contains(c.Detail, "27h0m0s") {
+				t.Fatalf("session identity = %+v; want %s (with age for a session)", c, tc.want)
+			}
+		})
+	}
+}
+
+func TestDoctorSessionWithoutCommIsUnknown(t *testing.T) {
+	// A failed macOS ps join leaves the lsof row with paths but no identity.
+	// No host agent was observed, so the row itself must keep this uncertain.
+	in := sessionInput([]pidlive.ProcUse{{PID: 42, Paths: []string{"/p/.worktrees/ben/subdir"}}})
+	in.AgentSessions = func(context.Context) (SessionState, error) {
+		return SessionState{Slots: []SessionSlot{{Name: "ben", Worktree: "/p/.worktrees/ben"}}}, nil
+	}
+	c := statusOf(Run(context.Background(), in), "agent sessions")
+	if c.Status != Skip || !strings.Contains(c.Detail, "ben") {
+		t.Fatalf("unnamed process in slot = %+v; want skip naming the uncertain slot", c)
+	}
+}
+
+func TestDoctorSessionUnknownCommScoping(t *testing.T) {
+	for _, tc := range []struct {
+		name, slot, want string
+		knownSession     bool
+	}{
+		{name: "unknown beside a known session", slot: "ben", knownSession: true, want: Skip},
+		{name: "unknown outside the slot", slot: "be"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := []pidlive.ProcUse{{PID: 43}}
+			var agents []host.Agent
+			if tc.knownSession {
+				rows = append(rows, pidlive.ProcUse{PID: 42, Start: 2800, Comm: "claude"})
+				agents = []host.Agent{{Tab: "rota:ben", Cwd: "/p/.worktrees/ben"}}
+			}
+			in := sessionInput(rows)
+			in.AgentSessions = func(context.Context) (SessionState, error) {
+				return SessionState{Slots: []SessionSlot{{Name: tc.slot, Worktree: "/p/.worktrees/" + tc.slot}}, Agents: agents}, nil
+			}
+			if c := statusOf(Run(context.Background(), in), "agent sessions"); c.Status != tc.want {
+				t.Fatalf("unknown process evidence = %+v; want %q", c, tc.want)
+			}
+		})
+	}
+}
+
 func TestDoctorSessionRoundOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		name                 string

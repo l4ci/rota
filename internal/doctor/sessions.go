@@ -2,7 +2,6 @@ package doctor
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -54,7 +53,10 @@ func (d *runner) agentSessions() []Check {
 	var processes []sessionProcess
 	unreadable := false
 	for _, p := range rows {
-		if _, ok := harness.ForBinary(filepath.Base(p.Comm)); !ok {
+		session := harness.IsSessionProcess(p.Comm, p.Exe, p.Argv0)
+		// A failed identity join leaves the path row useful but cannot prove
+		// that a process in a slot is not a session, even if the host misses it.
+		if !session && p.Comm != "" {
 			continue
 		}
 		state, stateOK := d.in.Procs.State(p.PID)
@@ -66,7 +68,11 @@ func (d *runner) agentSessions() []Check {
 			unreadable = true
 			continue
 		}
-		age, known := d.in.ProcessAge(p.Start)
+		var age time.Duration
+		known := false
+		if session && p.Comm != "" {
+			age, known = d.in.ProcessAge(p.Start)
+		}
 		processes = append(processes, sessionProcess{cwd, age, known && stateOK && state != ""})
 	}
 	var checks []Check
@@ -79,11 +85,11 @@ func (d *runner) agentSessions() []Check {
 			}
 		}
 		var ages []time.Duration
-		unknownAge := false
+		unknownEvidence := false
 		for _, p := range processes {
 			if worker.PathContains(slot.Worktree, p.cwd) {
 				ages = append(ages, p.age)
-				unknownAge = unknownAge || !p.known
+				unknownEvidence = unknownEvidence || !p.known
 			}
 		}
 		if len(agents) == 0 && len(ages) == 0 {
@@ -91,7 +97,7 @@ func (d *runner) agentSessions() []Check {
 		}
 		// Cwd proves ownership, not which of several co-located sessions owns
 		// a process. Do not invent an age or bless ambiguous live handles.
-		if unknownAge || len(agents) != 1 || len(ages) != 1 || agents[0].Handle() == "" || agents[0].Status.State == host.StatusUnverifiable {
+		if unknownEvidence || len(agents) != 1 || len(ages) != 1 || agents[0].Handle() == "" || agents[0].Status.State == host.StatusUnverifiable {
 			checks = append(checks, skip("agent sessions", "slot "+slot.Name+": cannot associate a live agent process and age with a unique host session"))
 			continue
 		}
@@ -104,7 +110,7 @@ func (d *runner) agentSessions() []Check {
 			Hint:   fmt.Sprintf("open session %s in %s and exit the agent, or close that terminal", a.Handle(), state.Host)})
 	}
 	if unreadable {
-		checks = append(checks, unknown("an agent process working directory is unreadable")...)
+		checks = append(checks, unknown("a possible agent process working directory is unreadable")...)
 	}
 	return checks
 }
