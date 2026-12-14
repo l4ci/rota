@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -80,6 +81,33 @@ func TestReapProcessKindListsAndEndsAnOrphan(t *testing.T) {
 	}
 	if len(sent) != 0 {
 		t.Fatalf("preview signalled %v", sent)
+	}
+	// AC-9: default discovery still lists processes during --apply, but
+	// ending them requires naming process explicitly in --kind.
+	for _, json := range []bool{true, false} {
+		args := []string{"reap", "--apply"}
+		if json {
+			args = append([]string{"--json"}, args...)
+		}
+		code, out, errOut = rotaInWith(t, deps, root, args...)
+		if code != 0 || !strings.Contains(out+errOut, "process:501") {
+			t.Fatalf("bare apply = %d %s %s", code, out, errOut)
+		}
+		if len(sent) != 0 || procs[501].start != 5010 {
+			t.Fatalf("bare apply ended the process: sent %v; procs %v", sent, procs)
+		}
+		if !strings.Contains(out+errOut, "rota reap --apply --kind process") {
+			t.Errorf("bare apply omitted the explicit-process hint: %s %s", out, errOut)
+		}
+		if json {
+			d := data(t, out)
+			// Other kinds still apply: the fixture's merged branch goes,
+			// while its process candidate stays running.
+			reaped := d["reaped"].([]any)
+			if slices.Contains(reaped, any("process:501")) || !slices.Contains(reaped, any("branch:kit/9-gone")) || len(d["failed"].([]any)) != 0 || d["changed"] != true {
+				t.Errorf("bare apply = %v", d)
+			}
+		}
 	}
 	code, out, errOut = rotaInWith(t, deps, root, "--json", "reap", "--kind", "process", "--apply")
 	if d := data(t, out); code != 0 || !reflect.DeepEqual(d["reaped"], []any{"process:501"}) {

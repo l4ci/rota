@@ -110,6 +110,10 @@ type LeaseOps interface {
 
 // Input is everything Find and Apply need from the outside.
 type Input struct {
+	// ApplyProcesses permits Apply to end process candidates. The CLI sets
+	// it only when process is explicitly named in --kind; otherwise those
+	// candidates stay listed and Apply returns the command that ends them.
+	ApplyProcesses bool
 	// PrunableOnly narrows worktree discovery to Git's prunable entries.
 	PrunableOnly bool
 	Root         string // project root
@@ -645,13 +649,26 @@ func findTabs(ctx context.Context, s *state) ([]Candidate, error) {
 	return out, nil
 }
 
-// Apply removes every candidate without Held. A removal that fails is a
+// Apply removes every candidate without Held, leaving processes listed only
+// unless Input.ApplyProcesses is set. A removal that fails is a
 // Failure and the rest still run. Each removal re-proves its own safety
 // first: a worktree or tab is re-checked against the live set so an
 // agent that appeared since Find is never disturbed. Worktree retention is
 // checked again, and git also refuses a dirty or locked worktree on its own.
 func Apply(ctx context.Context, in Input, cands []Candidate) Result {
 	var res Result
+	if !in.ApplyProcesses {
+		var selected []Candidate
+		for _, c := range cands {
+			if c.Kind != KindProcess {
+				selected = append(selected, c)
+			}
+		}
+		if len(selected) != len(cands) {
+			res.Warnings = append(res.Warnings, "process candidates listed only; run rota reap --apply --kind process to end them")
+		}
+		cands = selected
+	}
 	var s *state
 	var err error
 	if in.Refresh != nil {
@@ -703,7 +720,7 @@ func Apply(ctx context.Context, in Input, cands []Candidate) Result {
 			}
 		}
 	}
-	res.Warnings = s.warnings
+	res.Warnings = append(res.Warnings, s.warnings...)
 	return res
 }
 

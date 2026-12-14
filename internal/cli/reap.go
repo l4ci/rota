@@ -46,7 +46,7 @@ func reapCommand() *Command {
 func reapVerb(fs *flag.FlagSet) RunFunc {
 	kind := fs.String("kind", "", "only these kinds, comma-separated: "+strings.Join(reap.Kinds, ", "))
 	prunable := fs.Bool("prunable", false, "only worktrees Git marks prunable; requires --kind worktree")
-	apply := fs.Bool("apply", false, "delete the candidates that hold no work, in the system temp dir too unless --kind excludes systmp, and end orphaned processes unless --kind excludes process (default: preview)")
+	apply := fs.Bool("apply", false, "delete the candidates that hold no work, in the system temp dir too unless --kind excludes systmp; end orphaned processes only when process is explicitly named in --kind (default: preview)")
 	return func(c *Ctx, args []string) (Result, error) {
 		if err := noArgs(args); err != nil {
 			return Result{}, err
@@ -81,6 +81,7 @@ func reapVerb(fs *flag.FlagSet) RunFunc {
 			c.Warn("%s", w)
 		}
 		in.PrunableOnly = *prunable
+		in.ApplyProcesses = slices.Contains(kinds, reap.KindProcess)
 		in.Progress = func(step string) { fmt.Fprintf(c.Stderr, "%s: %s\n", c.Path, step) }
 		found, err := reap.Find(ctx, in, kinds)
 		if err != nil {

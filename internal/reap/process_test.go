@@ -442,11 +442,32 @@ func TestProcessFailsClosed(t *testing.T) {
 	})
 }
 
+// AC-9: the apply path itself requires explicit permission to end processes.
+func TestReapApplyListsProcessesWithoutEndingThem(t *testing.T) {
+	w := world()
+	in := procInput(t, w)
+	found := findProcs(t, in)
+	if !reflect.DeepEqual(ids(found.Candidates), []string{"process:501"}) {
+		t.Fatalf("candidates = %v", found.Candidates)
+	}
+	applied := Apply(bg, in, found.Candidates)
+	if len(w.sent) != 0 || w.p[501].dead || w.p[502].dead || w.p[503].dead {
+		t.Fatalf("default apply ended the process tree: %v", w.sent)
+	}
+	if len(applied.Reaped) != 0 || len(applied.Failed) != 0 {
+		t.Errorf("default apply = %+v", applied)
+	}
+	if !strings.Contains(strings.Join(applied.Warnings, "\n"), "rota reap --apply --kind process") {
+		t.Errorf("default apply omitted the explicit-process hint: %+v", applied)
+	}
+}
+
 // AC-5: SIGTERM to the candidate and each descendant by explicit pid, and no
 // SIGKILL to what ended.
 func TestProcessApplyTermsTheTreeByPid(t *testing.T) {
 	w := world()
 	in := procInput(t, w)
+	in.ApplyProcesses = true
 	res := findProcs(t, in)
 	applied := Apply(bg, in, res.Candidates)
 	if !reflect.DeepEqual(applied.Reaped, []string{"process:501"}) || len(applied.Failed) != 0 {
@@ -464,6 +485,7 @@ func TestProcessApplyKillsOnlyTheSameStillCandidate(t *testing.T) {
 		w := world()
 		w.p[501].ignoresTerm = true
 		in := procInput(t, w)
+		in.ApplyProcesses = true
 		applied := Apply(bg, in, findProcs(t, in).Candidates)
 		if !reflect.DeepEqual(applied.Reaped, []string{"process:501"}) {
 			t.Fatalf("apply = %+v", applied)
@@ -480,6 +502,7 @@ func TestProcessApplyKillsOnlyTheSameStillCandidate(t *testing.T) {
 			}
 		}
 		in := procInput(t, w)
+		in.ApplyProcesses = true
 		applied := Apply(bg, in, findProcs(t, in).Candidates)
 		if !reflect.DeepEqual(applied.Reaped, []string{"process:501"}) {
 			t.Fatalf("apply = %+v", applied)
@@ -501,6 +524,7 @@ func TestProcessApplyKillsOnlyTheSameStillCandidate(t *testing.T) {
 			}
 		}
 		in := procInput(t, w)
+		in.ApplyProcesses = true
 		applied := Apply(bg, in, findProcs(t, in).Candidates)
 		if len(applied.Failed) != 1 || !strings.Contains(applied.Failed[0].Error, "not proven") {
 			t.Fatalf("apply = %+v", applied)
@@ -521,6 +545,7 @@ func TestProcessApplyKillsOnlyTheSameStillCandidate(t *testing.T) {
 			}
 		}
 		in := procInput(t, w)
+		in.ApplyProcesses = true
 		applied := Apply(bg, in, findProcs(t, in).Candidates)
 		if len(applied.Failed) != 1 || !strings.Contains(applied.Failed[0].Error, "501") {
 			t.Fatalf("apply = %+v", applied)
@@ -537,6 +562,7 @@ func TestProcessApplyKillsOnlyTheSameStillCandidate(t *testing.T) {
 func TestProcessApplyReproves(t *testing.T) {
 	w := world()
 	in := procInput(t, w)
+	in.ApplyProcesses = true
 	cands := findProcs(t, in).Candidates
 	w.p[501].ppid = 2148 // adopted by a live shell since the listing
 	applied := Apply(bg, in, cands)
@@ -553,6 +579,7 @@ func TestProcessApplyReproves(t *testing.T) {
 func TestProcessApplyNeedsProc(t *testing.T) {
 	w := world()
 	in := procInput(t, w)
+	in.ApplyProcesses = true
 	in.CheapProcessUses = false
 	applied := Apply(bg, in, findProcs(t, in).Candidates)
 	if len(applied.Failed) != 1 || !strings.Contains(applied.Failed[0].Error, "/proc") {
