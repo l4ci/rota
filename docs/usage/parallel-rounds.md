@@ -276,7 +276,11 @@ These client receipts do not promise formal exactly-once delivery
 against arbitrary concurrent human edits. Ownership records and delivery receipts
 live under `$XDG_STATE_HOME/rota/herdr-core` (default
 `~/.local/state/rota/herdr-core`); retain them through recovery so cleanup can
-verify the original terminal incarnation and observed processes.
+verify the original terminal incarnation and observed processes. Before closing a
+worker terminal, cleanup also discovers descendants of retained live processes
+whose start identities still match, even after the original root exits. It saves
+that evidence before closing and refuses cleanup while an observed process
+survives or descendant discovery is unreadable.
 An uncertain worker creation retains a pending ownership handle in the pool.
 Recovery must reconcile its original creation token before closing it; missing
 or ambiguous evidence retains the slot and worktree rather than claiming cleanup.
