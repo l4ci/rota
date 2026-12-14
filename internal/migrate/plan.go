@@ -78,7 +78,10 @@ func readDirOpt(path string) ([]os.DirEntry, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	return entries, err
+	if err != nil {
+		return nil, fsio.Unreadable(err)
+	}
+	return entries, nil
 }
 
 // planItems is the open Bugs, Features and Tasks bullets of BACKLOG.md with

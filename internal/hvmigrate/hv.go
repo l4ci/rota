@@ -1005,15 +1005,15 @@ func readLegacyManifest(root string) (map[string]string, error) {
 	mp := filepath.Join(root, legacyManifest)
 	raw, err := os.ReadFile(mp)
 	if err != nil {
-		return nil, err
+		return nil, fsio.UnreadableOwn(err)
 	}
 	v, err := jsonx.Decode(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%s: invalid legacy skills manifest: %w", mp, err)
+		return nil, fsio.UnreadableOwn(fmt.Errorf("%s: invalid legacy skills manifest: %w", mp, err))
 	}
 	obj, ok := v.(*jsonx.Object)
 	if !ok {
-		return nil, fmt.Errorf("%s: legacy skills manifest is not a JSON object", mp)
+		return nil, fsio.UnreadableOwn(fmt.Errorf("%s: legacy skills manifest is not a JSON object", mp))
 	}
 	files, _ := getObj(obj, "files")
 	out := map[string]string{}

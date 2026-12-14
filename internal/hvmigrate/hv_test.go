@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/hook"
@@ -243,8 +244,8 @@ func TestRunHvRefusesInvalidLegacyManifest(t *testing.T) {
 				o := hvOpts(t, dir, home)
 				o.Apply = apply
 				rep, err := RunHv(o)
-				if err == nil || !strings.Contains(err.Error(), mp) {
-					t.Errorf("RunHv = %+v, %v; want diagnosis naming %s", rep, err, mp)
+				if !errors.Is(err, fsio.ErrUnreadable) || !strings.Contains(err.Error(), mp) {
+					t.Errorf("RunHv = %+v, %v; want unreadable diagnosis naming %s", rep, err, mp)
 				}
 				if rep != nil {
 					for _, s := range rep.Skills {

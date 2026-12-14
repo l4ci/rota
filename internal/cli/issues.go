@@ -11,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/issues"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/migrate"
@@ -344,6 +345,8 @@ func migrateIssuesFail(res *migrate.Result, err error) (Result, error) {
 		return blockedRefusal(nil, blockedby.Umbrella, err.Error(), "run rota migrate issues inside each sub-repo")
 	case errors.Is(err, migrate.ErrBadMap):
 		return Result{}, &Error{Exit: ExitInternal, Message: err.Error()}
+	case errors.Is(err, fsio.ErrUnreadable):
+		return Result{}, Unavailable("%s", err.Error()).WithHint("fix the source file or directory's permissions or contents, then rerun the migration")
 	case errors.As(err, &te):
 		progress := fmt.Sprintf("%d of %d migrated", res.Migrated, res.Total)
 		if errors.Is(te, context.Canceled) {

@@ -154,8 +154,8 @@ func TestMigrateRefusesUnreadableSources(t *testing.T) {
 				built := false
 				o.Tracker = func() (Tracker, error) { built = true; return f, nil }
 				res, err := Run(o)
-				if err == nil || !strings.Contains(err.Error(), path) {
-					t.Errorf("Run = %+v, %v; want refusal naming %s", res, err, path)
+				if !errors.Is(err, fsio.ErrUnreadable) || !strings.Contains(err.Error(), path) {
+					t.Errorf("Run = %+v, %v; want unreadable refusal naming %s", res, err, path)
 				}
 				if built || len(f.Calls) != 0 || len(f.Issues) != 0 || len(f.Native) != 0 {
 					t.Errorf("planning failure reached tracker: built=%v, %+v", built, f)
