@@ -1,4 +1,7 @@
 echo "milestone add / status / active / list / index"
+# Reset milestone details as well as the counter: another section in this
+# shard may already have created M01.md.
+rm -rf .rota/milestones
 # Reset milestones counter so the next mint is M01.
 python3 -c "
 import json
