@@ -146,6 +146,9 @@ func (r *REST) send(ctx context.Context, method, path string, body []byte) (int,
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
+		if ctx.Err() != nil {
+			return 0, nil, nil, interrupted(ctx.Err(), "%s %s: reading the response: %v", method, path, ctx.Err())
+		}
 		return 0, nil, nil, Unavailable("%s %s: reading the response: %v", method, path, err)
 	}
 	if int64(len(raw)) > limit {

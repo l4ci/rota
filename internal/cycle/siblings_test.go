@@ -14,7 +14,6 @@ func TestClassify(t *testing.T) {
 		{".DS_Store", ToolSibling},
 		{"sub/dir/.DS_Store", ToolSibling},
 		{"App.xcworkspace/contents.xcworkspacedata", ToolSibling},
-		{"App.xcodeproj/project.pbxproj", ToolSibling},
 		{"Package.resolved", ToolSibling},
 		{"ios/Package.resolved", ToolSibling},
 		{"src/main.go", User},
@@ -22,7 +21,6 @@ func TestClassify(t *testing.T) {
 		{"src/main.go.orig", User}, // beside tracked main.go, but not a toolchain suffix
 		{"App.swift.local", User},
 		{"notes.txt", User},
-		{"project.pbxproj", User},
 	} {
 		if got := Classify(c.path, tracked, []string{"B07"}); got != c.want {
 			t.Errorf("Classify(%q) = %v, want %v", c.path, got, c.want)

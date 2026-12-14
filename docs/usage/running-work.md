@@ -21,6 +21,8 @@ On the file backend, the target item's `.rota/designs/<ID>.md` and `.rota/plans/
 
 **Start in one call:** `rota work start` does the clean-tree guard, the sibling sweep, the branch name (`rota/<id>-<slug>`, or `--branch <name>`), the branch or worktree per [`work.isolation`](#isolation-branch-vs-worktree), the status registration and, on a tracker, the claim. Rerunning it changes nothing. Round workers and umbrella projects keep the step-by-step path; the verb refuses them.
 
+Xcode project-definition edits (`*.xcodeproj/project.pbxproj`) stop a fresh `rota work start`, even alongside generated siblings. Commit or stash them first; the command cannot tell harmless regeneration from a meaningful project change and leaves the entire dirty tree untouched.
+
 ```mermaid
 sequenceDiagram
     participant U as User
