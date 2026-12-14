@@ -182,6 +182,11 @@ construction, before the train starts.
 
 There are no servers and no ports in this repo.
 
+The gate and smoke worktree guard ignores concurrent train/CI scratch trees and
+worker scratch worktrees under the project temp root's `slots/<slot>/` directories.
+Other added or removed worktrees still fail the guard. Workers inspecting the base
+during a round use `git show` or `git archive` instead of `git worktree add`.
+
 ## Contract doc stamps
 
 Every `docs/contributing/contract/*.md` opens with frontmatter naming the repo paths it describes:
