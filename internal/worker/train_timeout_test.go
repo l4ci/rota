@@ -102,3 +102,16 @@ func TestTrainTierMediansMatchSuccessfulTierCommands(t *testing.T) {
 		t.Fatalf("medians = %v, want only test.small:90", got)
 	}
 }
+
+func TestTrainCIFailureTierIsFull(t *testing.T) {
+	w := newWorld(t, "")
+	tr := &trainRun{e: w.env(false), ctx: bg, root: w.dir, o: TrainOpts{OnFail: OnFailStop}, cache: loadTrainCache(w.dir)}
+	p := trainPlan{onCI: true, in: gateInput{cfg: GateConfig{Full: []string{"unit"}}}, heads: []string{"ha"}, tips: []string{"base", "a"},
+		verify: func(string) (VerifyResult, error) {
+			return VerifyResult{CI: true, Failed: []string{"unit"}}, nil
+		}}
+	_, res, stopped, err := tr.verifyStage(p, landing.TrainResult{Members: []landing.TrainMember{{Target: "a"}}})
+	if err != nil || !stopped || res.Original == nil || res.Original.Tier != "test.full" || res.Stop == nil || res.Stop.Tier != "test.full" || strings.Contains(res.Err, "@ci") {
+		t.Fatalf("CI cache identity must not change the public tier: stopped=%v err=%v result=%+v", stopped, err, res)
+	}
+}

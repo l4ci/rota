@@ -981,7 +981,11 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		},
 		red: func(tier string, r VerifyResult) (bool, error) {
 			if tier == tierFull {
-				return vr.bisect(fullTierName, full, r, fullTierName)
+				actualTier := fullTierName
+				if p.onCI {
+					actualTier = tierFull // @ci distinguishes cache keys, not public tier names
+				}
+				return vr.bisect(actualTier, full, r, fullTierName)
 			}
 			return vr.bisect(tierE2E, e2e, r, tierE2E)
 		},
