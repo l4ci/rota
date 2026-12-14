@@ -72,15 +72,14 @@ func runDoctor(c *Ctx, args []string) (Result, error) {
 func doctorInput(ctx context.Context, d *Deps) doctor.Input {
 	// The disk census and session check share one invocation's observation,
 	// including errors; neither silently replaces an unreadable table.
-	invocation := *d
+	processUses := d.ProcessUses
 	if d.ProcessUses != nil {
-		invocation.ProcessUses = sync.OnceValues(d.ProcessUses)
+		processUses = sync.OnceValues(d.ProcessUses)
 	}
-	d = &invocation
 	clock := sync.OnceValues(func() (pidlive.StartClock, error) {
 		return pidlive.ReadStartClock(ctx, d.Proc, d.Now())
 	})
-	in := doctor.Input{ProcessUses: d.ProcessUses, ProcessAge: func(start uint64) (time.Duration, bool) {
+	in := doctor.Input{ProcessUses: processUses, ProcessAge: func(start uint64) (time.Duration, bool) {
 		c, err := clock()
 		if err != nil {
 			return 0, false

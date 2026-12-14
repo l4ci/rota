@@ -72,6 +72,12 @@ func (d *Deps) doctorDiskInput(ctx context.Context, in *doctor.Input, cfg any, r
 	if cache := goCacheDir(d.Getenv, d.UserCacheDir); cache != "" && !d.SameVolume(cache, dir) {
 		in.CacheDisk = d.DiskUsage(cache)
 	}
+	// doctorInput shares its one table observation with the session check.
+	// Direct callers of this helper retain the dependency's reader.
+	processUses := in.ProcessUses
+	if processUses == nil {
+		processUses = d.ProcessUses
+	}
 	in.ScanLeftovers = func() ([]string, []string) {
 		in, warn := d.doctorReapInput(ctx, root)
 		// Dirs on another volume than the low one give it no space back (#4700):
@@ -80,7 +86,7 @@ func (d *Deps) doctorDiskInput(ctx context.Context, in *doctor.Input, cfg any, r
 		if !d.SameVolume(temp, dir) {
 			temp = ""
 		}
-		left, censusWarn := doctorLeftovers(ctx, d.Git, root, temp, in, d.ProcessUses)
+		left, censusWarn := doctorLeftovers(ctx, d.Git, root, temp, in, processUses)
 		return left, append(warn, censusWarn...)
 	}
 }
