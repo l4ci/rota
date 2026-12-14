@@ -92,6 +92,11 @@ func TestDoctorSessionsSharedRegistryAndLease(t *testing.T) {
 
 func TestDoctorSessionsHostUnavailable(t *testing.T) {
 	root := workerProject(t, `{}`)
+	if err := worker.Update(root, func(d *worker.Doc) {
+		d.AppendSlot(worker.NewSlot("ben", "park/ben", "", "main", "rota:ben"))
+	}); err != nil {
+		t.Fatal(err)
+	}
 	d := doctorDeps(t, nil)
 	for _, snapshot := range []func(context.Context) ([]host.Agent, error){nil, func(context.Context) ([]host.Agent, error) { return nil, errors.New("host down") }} {
 		d.ReapEnv = func(context.Context, string) (round.Env, reap.HostOps) {
@@ -100,5 +105,19 @@ func TestDoctorSessionsHostUnavailable(t *testing.T) {
 		if _, err := d.doctorSessions(context.Background(), root); err == nil {
 			t.Fatal("unavailable host accepted")
 		}
+	}
+}
+
+func TestDoctorSessionsWithoutSlotsDoesNotProbeHost(t *testing.T) {
+	root := workerProject(t, `{}`)
+	d := doctorDeps(t, nil)
+	probes := 0
+	d.ReapEnv = func(context.Context, string) (round.Env, reap.HostOps) {
+		probes++
+		return round.Env{}, nil
+	}
+	st, err := d.doctorSessions(context.Background(), root)
+	if err != nil || len(st.Slots) != 0 || probes != 0 {
+		t.Fatalf("no-slot check = %+v, %v; host probes %d, want no check and no host probe", st, err, probes)
 	}
 }

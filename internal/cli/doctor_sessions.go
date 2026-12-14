@@ -24,26 +24,7 @@ func (d *Deps) doctorSessions(ctx context.Context, root string) (doctor.SessionS
 	if err != nil {
 		return doctor.SessionState{}, err
 	}
-	env, _ := d.ReapEnv(ctx, root)
-	state := doctor.SessionState{Host: env.HostName}
-	if env.Snapshot == nil {
-		return state, fmt.Errorf("host snapshot unavailable")
-	}
-	state.Agents, err = env.Snapshot(ctx)
-	if err != nil {
-		return state, err
-	}
-	lease, status, err := env.ReadLease(ctx, root)
-	if err != nil {
-		return state, err
-	}
-	if status == roundlease.Foreign {
-		return state, fmt.Errorf("round lease belongs to another machine")
-	}
-	state.Running = status == roundlease.Live
-	currentRound, _ := reg.Round()
-	// An old registry cannot grant an exemption under a new lease.
-	sameRound := lease.Round > 0 && currentRound == lease.Round
+	state := doctor.SessionState{}
 	for _, slot := range reg.Slots() {
 		wt := slot.Worktree()
 		if wt == "" {
@@ -51,7 +32,7 @@ func (d *Deps) doctorSessions(ctx context.Context, root string) (doctor.SessionS
 		}
 		state.Slots = append(state.Slots, doctor.SessionSlot{
 			Name: slot.Name(), Worktree: wt, Handle: slot.PaneHandle(),
-			InRound: sameRound && slices.Contains(set.Roster, slot.Name()),
+			InRound: slices.Contains(set.Roster, slot.Name()),
 		})
 	}
 	// Include removed/unregistered slots, whose live session is still a leak.
@@ -71,6 +52,35 @@ func (d *Deps) doctorSessions(ctx context.Context, root string) (doctor.SessionS
 		})
 		if !known {
 			state.Slots = append(state.Slots, doctor.SessionSlot{Name: filepath.Base(wt.Path), Worktree: wt.Path})
+		}
+	}
+	// An empty pool has no sessions to check. In particular, do not ask a
+	// configured host to inspect terminals unrelated to any slot worktree.
+	if len(state.Slots) == 0 {
+		return state, nil
+	}
+	env, _ := d.ReapEnv(ctx, root)
+	state.Host = env.HostName
+	if env.Snapshot == nil {
+		return state, fmt.Errorf("host snapshot unavailable")
+	}
+	state.Agents, err = env.Snapshot(ctx)
+	if err != nil {
+		return state, err
+	}
+	lease, status, err := env.ReadLease(ctx, root)
+	if err != nil {
+		return state, err
+	}
+	if status == roundlease.Foreign {
+		return state, fmt.Errorf("round lease belongs to another machine")
+	}
+	state.Running = status == roundlease.Live
+	currentRound, _ := reg.Round()
+	// An old registry cannot grant an exemption under a new lease.
+	if lease.Round <= 0 || currentRound != lease.Round {
+		for i := range state.Slots {
+			state.Slots[i].InRound = false
 		}
 	}
 	return state, nil
