@@ -12,6 +12,10 @@ import (
 type Entry struct {
 	ID         string
 	Session    string // the orchestrator's session name or a slot name
+	Issue      string // worker recipient identity; absent on legacy rows
+	Attempt    string
+	Handle     string
+	Pane       string
 	Window     string
 	Source     string
 	DetectedAt string
@@ -40,6 +44,7 @@ func entryFrom(o *jsonx.Object) Entry {
 	cycles, _ := jsonx.Int(n)
 	return Entry{
 		ID: jsonx.Str(o, "id"), Session: jsonx.Str(o, "session"), Window: jsonx.Str(o, "window"),
+		Issue: jsonx.Str(o, "issue"), Attempt: jsonx.Str(o, "attempt"), Handle: jsonx.Str(o, "handle"), Pane: jsonx.Str(o, "pane"),
 		Source: jsonx.Str(o, "source"), DetectedAt: jsonx.Str(o, "detectedAt"), ResetsAt: jsonx.Str(o, "resetsAt"),
 		Action: jsonx.Str(o, "action"), Account: jsonx.Str(o, "account"), Kind: jsonx.Str(o, "kind"), To: jsonx.Str(o, "to"),
 		Status: jsonx.Str(o, "status"), Cycles: cycles, ResolvedAt: jsonx.Str(o, "resolvedAt"), Note: jsonx.Str(o, "note"),
@@ -51,6 +56,11 @@ func (l Entry) Object() *jsonx.Object {
 	o := jsonx.NewObject()
 	o.Set("id", l.ID)
 	o.Set("session", l.Session)
+	for _, kv := range [][2]string{{"issue", l.Issue}, {"attempt", l.Attempt}, {"handle", l.Handle}, {"pane", l.Pane}} {
+		if kv[1] != "" {
+			o.Set(kv[0], kv[1])
+		}
+	}
 	o.Set("window", l.Window)
 	o.Set("source", l.Source)
 	o.Set("detectedAt", l.DetectedAt)
