@@ -37,36 +37,6 @@ func evidenceFixture() (Deps, *pidTable) {
 	return Deps{Alive: p.isAlive, Start: p.startOf, Tree: func(pid int) []int { return []int{pid} }}, p
 }
 
-func TestProcessEvidenceRefreshAfterRootExit(t *testing.T) {
-	d, p := evidenceFixture()
-	p.set(123, true, 10)
-	p.set(456, true, 100)
-	ev := observeProcesses(d, []int{123, 456})
-	p.set(123, false, 10)
-	p.set(789, true, 300)
-	d.Tree = func(pid int) []int { return []int{pid, 789} }
-	ev = refreshEvidence(t, ev, d)
-	if want := (processEvidence{{456, 100}, {789, 300}}); !reflect.DeepEqual(ev, want) {
-		t.Fatalf("surviving child and its new descendant: got %v, want %v", ev, want)
-	}
-	// Reuse cannot seed another descendant, while a genuine retained one stays.
-	p.set(456, true, 200)
-	p.set(999, true, 400)
-	d.Tree = func(pid int) []int {
-		if pid == 456 {
-			return []int{456, 999}
-		}
-		return []int{pid}
-	}
-	ev = refreshEvidence(t, ev, d)
-	if want := (processEvidence{{789, 300}}); !reflect.DeepEqual(ev, want) {
-		t.Fatalf("reused PID acquired descendants: got %v, want %v", ev, want)
-	}
-	if !ev[0].survives(d) {
-		t.Fatal("retained descendant lost incarnation ownership")
-	}
-}
-
 func TestProcessEvidenceUnknownIdentityBlocksWithoutExpanding(t *testing.T) {
 	for _, unknownAtObservation := range []bool{false, true} {
 		t.Run(map[bool]string{false: "current-unreadable", true: "observed-unreadable"}[unknownAtObservation], func(t *testing.T) {

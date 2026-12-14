@@ -14,6 +14,8 @@ import (
 
 	"github.com/l4ci/rota/internal/doctor"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/reap"
+	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/update"
 	"github.com/l4ci/rota/internal/worker"
@@ -49,6 +51,16 @@ func invocationDeps() *Deps {
 				}
 			}
 			return "", os.ErrNotExist
+		}
+	}
+	if d.Getenv("ROTA_TEST_DOCTOR_PATH") != "" {
+		// Doctor's tool lookup is faked, but a host snapshot execs the real
+		// CLI on the ambient PATH. A doctor fixture proves no live sessions.
+		reapEnv := d.ReapEnv
+		d.ReapEnv = func(ctx context.Context, root string) (round.Env, reap.HostOps) {
+			e, ops := reapEnv(ctx, root)
+			e.Snapshot = nil
+			return e, ops
 		}
 	}
 	if disk := d.Getenv("ROTA_TEST_DOCTOR_DISK"); disk != "" {

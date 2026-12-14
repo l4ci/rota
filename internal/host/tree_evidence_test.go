@@ -69,12 +69,27 @@ func TestHerdrKillRejectsUnknownDescendants(t *testing.T) {
 }
 
 func TestCoreKillRejectsUnknownDescendants(t *testing.T) {
-	h, f, c, _ := corePidFixture(t)
-	handle := coreSpawn(t, h)
-	c.d.Tree = unreadableTree
-	assertUnknownTree(t, h.Kill(bg, "dana", handle))
-	if f.kills != 0 {
-		t.Fatal("closed the terminal before collecting complete process evidence")
+	for _, state := range []string{"live", "finished", "absent"} {
+		t.Run(state, func(t *testing.T) {
+			h, f, c, tab := corePidFixture(t, 77)
+			tab.set(42, true, 10)
+			tab.set(77, true, 100)
+			handle := coreSpawn(t, h)
+			before := readProcs(t, c, handle)
+			if state != "live" {
+				tab.set(42, false, 10)
+				f.state = "finished"
+				f.missing = state == "absent"
+			}
+			c.d.Tree = unreadableTree
+			assertUnknownTree(t, h.Kill(bg, "dana", handle))
+			if f.kills != 0 {
+				t.Fatal("closed the terminal before collecting complete process evidence")
+			}
+			if got := readProcs(t, c, handle); !reflect.DeepEqual(got, before) {
+				t.Fatalf("failed refresh changed retained evidence: got %v, want %v", got, before)
+			}
+		})
 	}
 }
 

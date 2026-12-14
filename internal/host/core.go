@@ -904,11 +904,8 @@ func (h *coreHost) Kill(ctx context.Context, slot, s string) error {
 	if e != nil {
 		return e
 	}
-	if e = h.rememberPIDs(v, ev.observed); e != nil {
-		return fmt.Errorf("Core pre-close process evidence could not persist: %w", e)
-	}
 	out, e := runKill(killSteps{
-		deps: &h.d, procs: ev.procs,
+		deps: &h.d, procs: ev,
 		close: func() error {
 			if missing {
 				return nil

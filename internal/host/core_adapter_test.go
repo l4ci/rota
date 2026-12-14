@@ -76,6 +76,7 @@ type coreFake struct {
 	observes           int
 	blocked            bool
 	kills              int
+	onKill             func()
 	missing            bool
 	loseRun            bool
 	runs               int
@@ -191,6 +192,9 @@ func (f *coreFake) serve(c net.Conn) {
 			}
 			v = map[string]any{"turn": 1, "started": true}
 		case "terminal.kill":
+			if f.onKill != nil {
+				f.onKill()
+			}
 			f.kills++
 			f.killed = append(f.killed, q.Params["terminal"].(string))
 			f.state = "finished"

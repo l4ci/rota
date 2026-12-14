@@ -382,6 +382,79 @@ func TestLimitWatcherIdleSlotNeverPicksASlotTransferRefuses(t *testing.T) {
 	}
 }
 
+func TestLimitWatcherBindsPersistedWaitToRegistryRecipient(t *testing.T) {
+	for _, change := range []string{"same", "attempt", "issue", "account", "kind", "handle"} {
+		t.Run(change, func(t *testing.T) {
+			dir := limProject(t)
+			s := worker.NewSlot("ben", "ben/67-work", filepath.Join(dir, ".worktrees", "ben"), "main", "old-terminal")
+			s.Raw().Set("task", "67")
+			s.Raw().Set("attempt", "attempt-1")
+			s.Raw().Set("account", "old-account")
+			save := func() {
+				t.Helper()
+				if err := worker.Update(dir, func(d *worker.Doc) { d.SetSlots([]*worker.Slot{s}) }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			save()
+			deps, f := limDeps()
+			deps.Getenv = func(string) string { return "" }
+			now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+			deps.Now = func() time.Time { return now }
+			set := limits.Settings{Mode: limits.ModeSleep, Fallback: time.Hour, Margin: time.Minute, MaxResumes: 3, Prompt: "Continue."}
+			build := func() *limitRig {
+				t.Helper()
+				rig, err := buildLimits(context.Background(), &Ctx{Deps: deps}, dir, config.Load(cfgdir.OSEnv(), dir), set, os.Getpid(), time.Second, nil, func(string, ...any) {})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(rig.Cancel)
+				return rig
+			}
+			rig := build()
+			// Use the real target builder, storage and watcher; only host I/O and
+			// the account endpoint are replaced at their boundaries.
+			rig.W.Meter = nil
+			f.panes["old-terminal"] = "You've hit your usage limit."
+			rig.W.Step(context.Background(), nil, true)
+			entries := limits.Load(dir)
+			if len(entries) != 1 {
+				t.Fatalf("detection: %+v", entries)
+			}
+			old := entries[0]
+			if old.Issue != "67" || old.Attempt != "attempt-1" || old.Handle != "old-terminal" ||
+				old.Pane != "old-terminal" || old.Account != "old-account" || old.Kind != "" {
+				t.Fatalf("production target lost recipient identity: %+v", old)
+			}
+			switch change {
+			case "attempt":
+				s.Raw().Set("attempt", "attempt-2")
+			case "issue":
+				s.Raw().Set("task", "9999")
+			case "account":
+				s.Raw().Set("account", "new-account")
+			case "kind":
+				s.Raw().Set("kind", "codex")
+			case "handle":
+				s.SetHandle("new-terminal")
+			}
+			save()
+			now = now.Add(time.Hour + time.Minute)
+			// Restarting the watcher must preserve the same eligibility rule.
+			rig = build()
+			rig.W.Step(context.Background(), nil, false)
+			entries = limits.Load(dir)
+			if change == "same" {
+				if len(f.sent) != 1 || f.sent[0] != "old-terminal: Continue." || entries[0].Status != limits.StatusResumed {
+					t.Fatalf("matching recipient did not resume: %v, %+v", f.sent, entries)
+				}
+			} else if len(f.sent) != 0 || entries[0] != old {
+				t.Fatalf("replacement received old action: %v, %+v", f.sent, entries)
+			}
+		})
+	}
+}
+
 func mustPayload(t *testing.T, s string) hook.Payload {
 	t.Helper()
 	p, err := hook.ParsePayload([]byte(s))
