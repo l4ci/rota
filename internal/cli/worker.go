@@ -463,6 +463,7 @@ func bodyPath(c *Ctx, path string) (string, func(), error) {
 
 func workerDispatch(fs *flag.FlagSet) RunFunc {
 	confirmNotSubmitted := fs.Bool("confirm-not-submitted", false, "after screen inspection confirms nothing was typed: clear the unknown Core delivery without sending")
+	confirmDelivered := fs.Bool("confirm-delivered", false, "after screen inspection confirms the worker acted on the message: clear the submitted Core delivery without sending")
 	body := fs.String("body-file", "", "brief to send; - reads stdin")
 	task := fs.String("task", "", "task id: recreates the slot's session and cuts its branch")
 	relay := fs.Bool("relay", false, "inject into the running session as an orchestrator relay")
@@ -477,12 +478,21 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		if *confirmNotSubmitted {
+		if *confirmNotSubmitted || *confirmDelivered {
+			confirmation := "confirm-not-submitted"
+			if *confirmDelivered {
+				confirmation = "confirm-delivered"
+			}
 			sends := []string{"body-file", "task", "relay", "pr", "round", "review-through", "boot-timeout", "kind", "accept-codex-version"}
+			if *confirmDelivered {
+				sends = append(sends, "confirm-not-submitted")
+			} else {
+				sends = append(sends, "confirm-delivered")
+			}
 			combined := false
 			fs.Visit(func(f *flag.Flag) { combined = combined || slices.Contains(sends, f.Name) })
 			if combined {
-				return Result{}, Usage("--confirm-not-submitted must be used alone")
+				return Result{}, Usage("--%s must be used alone", confirmation)
 			}
 			root, err := c.Root()
 			if err != nil {
@@ -490,6 +500,12 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 			}
 			ctx, stop := c.workerContext()
 			defer stop()
+			if *confirmDelivered {
+				if err := workerEnvCtx(c, ctx).ConfirmCoreDelivered(ctx, root, slot); err != nil {
+					return Result{}, err
+				}
+				return Result{Data: jsonx.Obj("slot", slot, "delivery", "picked-up", "changed", true), Text: fmt.Sprintf("%s: confirmed delivered; send the next relay when ready", slot)}, nil
+			}
 			if err := workerEnvCtx(c, ctx).ConfirmCoreNotSubmitted(ctx, root, slot); err != nil {
 				return Result{}, err
 			}
