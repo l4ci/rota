@@ -13,6 +13,7 @@ Three verbs move an assigned issue:
 
 All three push the branch before moving the slot off it, so no work is lost. A slot that cannot push is the exception; worktrees share one object store, so the receiver can take the work by sha:
 
+- A Core relay stuck in `submitted`: inspect the original worker screen. If the worker acted on the message, `rota worker dispatch <slot> --confirm-delivered` records the manual confirmation and clears the pending delivery without sending input; then send the next relay. `--confirm-not-submitted` stays refused for `submitted`.
 - Relays refused for an unresolved delivery while the worker waits on a prompt: `rota round transfer <issue> --to <free slot> --note-file <note>`, the note naming the unpushed tested commit; the receiver pushes it and opens the PR.
 - A dirty stuck slot (transfer refuses a dirty worktree): save `git diff` to a patch, `git stash push -m "<why>"`, and name the stash sha in the transfer note; the receiver runs `git stash apply <sha>`. Unpushed commits move the same way: name the sha, the receiver cherry-picks it.
 - A transfer that fails at dispatch ("never picked up the brief") leaves the receiver bound and blocked: read its pane, then `rota worker dispatch <slot> --confirm-not-submitted`, or transfer the issue again to another free slot.

@@ -254,6 +254,25 @@ Use this flag alone, without a body file
 or other dispatch flags. Definite Core rejections, including `invalid_params`,
 report not submitted and allow a normal retry without confirmation.
 
+A busy Claude worker can consume a relay during its current turn, and its echo
+may leave the bounded capture before the next dispatch. Without reliable echo
+or turn evidence, the saved delivery stays `submitted` and blocks the next relay.
+`--confirm-not-submitted` refuses this state and names `--confirm-delivered`.
+Inspect the original terminal screen and confirm that the worker acted on the
+message, then acknowledge that delivery:
+
+```bash
+rota worker dispatch ben --confirm-delivered
+```
+
+This flag sends no input. It saves the original delivery identity and payload
+with a timestamped manual confirmation audit, clears the pending delivery and
+lets you send the next relay. The terminal, signing key, relay history and
+sequence remain intact. It confirms pickup only; the worker's work stays pending.
+Use the flag alone. It refuses unknown deliveries, unreadable screens and replaced
+programs. A submitted delivery without evidence or this explicit confirmation
+remains blocked; retrying the original message alone may still report `submitted`.
+
 A fresh Core send that fails while checking the terminal, program, screen or
 readiness also reports not submitted. A prior delivery receipt keeps its existing
 delivery classification. Orca reports not submitted for oversize briefs, invalid
