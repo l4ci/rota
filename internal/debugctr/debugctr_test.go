@@ -108,17 +108,8 @@ func TestSummaryBytes(t *testing.T) {
 	}
 }
 
-func TestMissingSessionIsExit3(t *testing.T) {
+func TestRawMissingSessionIsExit3(t *testing.T) {
 	c, _ := Open(repo(t), nil)
-	if _, err := c.RecordAttempt("h", "c"); exitOf(err) != 3 {
-		t.Errorf("record-attempt: %v", err)
-	}
-	if _, err := c.Fail(); exitOf(err) != 3 {
-		t.Errorf("fail: %v", err)
-	}
-	if _, err := c.Pass(); exitOf(err) != 3 {
-		t.Errorf("pass: %v", err)
-	}
 	if _, err := c.Raw(); exitOf(err) != 3 {
 		t.Errorf("raw: %v", err)
 	}

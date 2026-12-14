@@ -115,6 +115,11 @@ func (c *Counter) Init(bugID string) (created bool, err error) {
 
 func (c *Counter) update(mutate func(*jsonx.Object) error) error {
 	return fsio.UpdateJSONStrictBlank(c.Path, c.def(), func(v any) (any, error) {
+		// The strict reader defaults a missing file. Require the session while
+		// still holding its lock, so an update cannot undo a concurrent clear.
+		if err := c.require(); err != nil {
+			return nil, err
+		}
 		o := asObj(v)
 		if err := mutate(o); err != nil {
 			return nil, err
@@ -125,9 +130,6 @@ func (c *Counter) update(mutate func(*jsonx.Object) error) error {
 
 // RecordAttempt appends a pending attempt and returns its number.
 func (c *Counter) RecordAttempt(hypothesis, commit string) (int, error) {
-	if err := c.require(); err != nil {
-		return 0, err
-	}
 	n := 0
 	err := c.update(func(o *jsonx.Object) error {
 		list := attemptsOf(o)
@@ -146,9 +148,6 @@ func (c *Counter) RecordAttempt(hypothesis, commit string) (int, error) {
 
 // closeLast ends the last pending attempt with outcome and returns it.
 func (c *Counter) closeLast(outcome string, mutate func(o *jsonx.Object)) (attempt, failed int, err error) {
-	if err = c.require(); err != nil {
-		return
-	}
 	err = c.update(func(o *jsonx.Object) error {
 		list := attemptsOf(o)
 		if len(list) == 0 {
@@ -186,12 +185,16 @@ func (c *Counter) Pass() (int, error) {
 }
 
 // Clear removes the state file; false when there was none.
-func (c *Counter) Clear() (bool, error) {
-	err := os.Remove(c.Path)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	return err == nil, err
+func (c *Counter) Clear() (changed bool, err error) {
+	err = fsio.Locked(c.Path, fsio.LockTimeout, func() error {
+		err := os.Remove(c.Path)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		changed = err == nil
+		return err
+	})
+	return
 }
 
 // Raw is the state file's text, verbatim.

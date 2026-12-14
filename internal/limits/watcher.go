@@ -44,6 +44,10 @@ type Target struct {
 	// Issue is the issue the slot holds, "" for an idle slot (nothing to
 	// lose, so its limit is not handled).
 	Issue string
+	// Attempt and Handle distinguish assignment and terminal lifetimes even
+	// when the standing slot name or held issue is reused.
+	Attempt string
+	Handle  string
 }
 
 // Reading is what the account meter says about one account.
@@ -197,16 +201,20 @@ func (w *Watcher) RunFor(ctx context.Context, feed <-chan Match, d time.Duration
 					more = false
 				}
 			}
-		case <-w.After(w.wait()):
+		case <-w.After(w.wait(ctx)):
 		}
 	}
 }
 
 // wait is the time to the next pass: a tick, or sooner when an entry is due.
-func (w *Watcher) wait() time.Duration {
+func (w *Watcher) wait(ctx context.Context) time.Duration {
 	d := w.Tick
 	now := w.Now()
+	targets := w.Targets(ctx)
 	for _, e := range Waiting(Load(w.Root)) {
+		if t, found := findTarget(targets, e.Session); found && !sameRecipient(e, t) {
+			continue
+		}
 		if at, ok := e.Resets(); ok {
 			if until := at.Add(w.Settings.Margin).Sub(now); until < d {
 				d = until
@@ -308,7 +316,7 @@ func (w *Watcher) text(ctx context.Context, now time.Time, targets []Target, m M
 	if !ok {
 		return
 	}
-	if latest, has := latestFor(Load(w.Root), t.Session); has && latest.Status == StatusWaiting {
+	if latest, has := latestFor(Load(w.Root), t); has && latest.Status == StatusWaiting {
 		return
 	}
 	o := obs{source: SourceText, window: WindowUnknown, text: line}
@@ -342,10 +350,25 @@ func (w *Watcher) text(ctx context.Context, now time.Time, targets []Target, m M
 	w.detect(ctx, now, t, o)
 }
 
-// latestFor is the newest entry of a session.
-func latestFor(list []Entry, session string) (Entry, bool) {
+// sameRecipient decides whether a stored action still belongs to the live
+// recipient. Legacy worker rows cannot establish identity. The orchestrator
+// retains its existing session-name policy.
+func sameRecipient(e Entry, t Target) bool {
+	if e.Session != t.Session {
+		return false
+	}
+	if t.Orchestrator && e.Session == Orchestrator {
+		return true
+	}
+	return e.Issue != "" && e.Attempt != "" && e.Handle != "" && e.Pane != "" &&
+		e.Issue == t.Issue && e.Attempt == t.Attempt && e.Handle == t.Handle && e.Pane == t.Pane &&
+		e.Account == t.Account && e.Kind == t.Kind
+}
+
+// latestFor is the newest entry belonging to the current recipient.
+func latestFor(list []Entry, t Target) (Entry, bool) {
 	for i := len(list) - 1; i >= 0; i-- {
-		if list[i].Session == session {
+		if sameRecipient(list[i], t) {
 			return list[i], true
 		}
 	}
@@ -356,7 +379,7 @@ func latestFor(list []Entry, session string) (Entry, bool) {
 
 // detect records a limit seen on a session, or advances the one it continues.
 func (w *Watcher) detect(ctx context.Context, now time.Time, t Target, o obs) {
-	latest, has := latestFor(Load(w.Root), t.Session)
+	latest, has := latestFor(Load(w.Root), t)
 	if has && latest.Status == StatusWaiting {
 		return
 	}
@@ -375,6 +398,9 @@ func (w *Watcher) detect(ctx context.Context, now time.Time, t Target, o obs) {
 
 	e := Entry{Session: t.Session, Window: o.window, Source: o.source, DetectedAt: Time(now),
 		ResetsAt: Time(o.resetsAt), Account: t.Account, Kind: t.Kind, Status: StatusWaiting}
+	if !t.Orchestrator {
+		e.Issue, e.Attempt, e.Handle, e.Pane = t.Issue, t.Attempt, t.Handle, t.Pane
+	}
 	if !o.hasReset {
 		e.Note = fmt.Sprintf("no reset time found; sleeping the fallback %s", w.Settings.Fallback)
 	}
@@ -494,6 +520,9 @@ func (w *Watcher) resumeDue(ctx context.Context, now time.Time, targets []Target
 		if !found {
 			w.fail(&e, now, "the session's pane is gone, so the resume prompt could not be typed")
 			continue
+		}
+		if !sameRecipient(e, t) {
+			continue // retain history and account cooling without acting on a replacement
 		}
 		if w.Send == nil {
 			w.warn("no way to type the resume prompt into %s", e.Session)

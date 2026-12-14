@@ -458,6 +458,13 @@ not prove the worker exited.
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
 
+If an issue lacks acceptance criteria, settle them and write criterion bullets into a file,
+then run `rota item section set <ID> --name Acceptance --body-file <file>` before assignment.
+The writer numbers the criteria as `AC-n`. The normal brief quotes that issue section, and
+the reviewer uses the same criteria. Keep existing criteria intact; use `--settled-file` for
+verbatim answers and ordering, overlap and decision notes. Workers mark met criteria on the
+issue after PASS proof (see [Merge approval](#merge-approval)).
+
 `--decision-topics` takes comma-separated DECISIONS.md topics, using the same matching rules as
 `rota decisions query`. The brief includes each matching active entry in full, including its
 Forbids and Permits; retired and superseded entries are excluded. Unknown topics are a usage error.
@@ -499,7 +506,9 @@ The autopilot skips that refusal and continues to the next candidate.
   [Codex workers](codex-workers.md). An issue can ask for its own harness and model: label it
   `harness:claude` or `harness:codex`, and optionally `model:<id>` (file backend: end the bullet with
   `Harness: codex Model: <id>`). Harness: `--kind`, then the label, then the usage pick below; a slot resuming its own issue keeps its kind and account. `kindSource` in `round status` and `assign --check-only` names the winner. Model: `--model <id>`, then the label, then the tier map, else the harness default.
-  An unknown harness, two labels of one key, or a model id with anything beyond letters, digits and
+  An unknown `--kind` or malformed `--model` flag on `round assign` is a usage error (exit 2)
+  before issue lookup, even offline, and leaves no pending receipt or retry guidance.
+  An unknown harness label, two labels of one key, or a model label with anything beyond letters, digits and
   `. _ : / @ -` refuses with exit 4 (`blockedBy` `harness label` or `model label`). A model named by
   flag or label needs a `{model}` placeholder in the harness's command. `round candidates` and
   `round status` show the choice.

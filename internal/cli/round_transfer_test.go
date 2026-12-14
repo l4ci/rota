@@ -7,59 +7,79 @@ import (
 	"testing"
 
 	"github.com/l4ci/rota/internal/proc"
+	"github.com/l4ci/rota/internal/receipt"
 	"github.com/l4ci/rota/internal/rotastatetest"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
 
-func TestRoundWorkerFlagUsageParity(t *testing.T) {
-	for _, tc := range []struct{ flag, value, message string }{
-		{"--model", "a b", `--model "a b" is not a valid model id (letters, digits, . _ : / @ -)`},
-		{"--kind", "bogus", "--kind must be one of claude, codex, opencode"},
+func TestRoundWorkerFlagsBeforeReads(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		flags         []string
+	}{
+		{"model", `--model "a b" is not a valid model id (letters, digits, . _ : / @ -)`, []string{"--model", "a b"}},
+		{"kind", "--kind must be one of claude, codex, opencode", []string{"--kind", "bogus"}},
+		{"both", `--model "a b" is not a valid model id (letters, digits, . _ : / @ -)`, []string{"--kind", "bogus", "--model", "a b"}},
 	} {
 		for _, verb := range []string{"assign", "switch", "transfer"} {
-			t.Run(verb+tc.flag, func(t *testing.T) {
-				f := newScopeFx(t, "warn", "")
-				args := []string{"round", verb}
-				switch verb {
-				case "assign":
-					args = append(args, "2", "--agent", "dana")
-				case "switch":
-					args = append(args, "ben")
-				case "transfer":
-					args = append(args, "1", "--to", "dana")
-				}
-				args = append(args, "--holder-pid", "4242", tc.flag, tc.value)
-				code, _, stderr := rotaInWith(t, f.deps, f.root, args...)
-				if code != 2 || strings.TrimSpace(stderr) != "rota round "+verb+": "+tc.message {
-					t.Fatalf("want exit 2 and %q, got %d: %s", tc.message, code, stderr)
-				}
-			})
+			for _, state := range []string{"healthy", "unreadable"} {
+				t.Run(verb+"/"+tc.name+"/"+state, func(t *testing.T) {
+					f := newScopeFx(t, "warn", "")
+					if state == "unreadable" {
+						// Neither lease nor registry can be decoded.
+						write(t, filepath.Join(f.root, ".rota", "workers.json"), "{")
+						cd, err := rotastatetest.CommonDir(f.root)
+						if err != nil {
+							t.Fatal(err)
+						}
+						write(t, filepath.Join(cd, "rota", roundlease.FileName), "{")
+					}
+					reads := 0
+					// The regression's old unavailable error drops data; assert its
+					// usage behavior here instead of the package-wide tripwire.
+					f.deps.DroppedData = nil
+					f.deps.TrackerOptions = []tracker.Option{tracker.WithExec(func(context.Context, proc.Cmd) (proc.Result, error) {
+						reads++
+						return proc.Result{ExitCode: 1, Stderr: "offline probe"}, nil
+					}, func(n string) (string, error) { return "/fake/" + n, nil })}
+					args := []string{"round", verb}
+					switch verb {
+					case "assign":
+						args = append(args, "2", "--agent", "dana")
+					case "switch":
+						args = append(args, "ben")
+					case "transfer":
+						args = append(args, "1", "--to", "dana")
+					}
+					args = append(args, tc.flags...)
+					// Repeating a typo must not warn about interrupted remote work.
+					for range 2 {
+						code, _, stderr := rotaInWith(t, f.deps, f.root, args...)
+						_, pending, err := receipt.New(f.root).Pending("round "+verb, callTarget(&Ctx{}, args[2:3]))
+						if err != nil {
+							t.Fatal(err)
+						}
+						t.Logf("exit=%d tracker reads=%d pending receipt=%v", code, reads, pending)
+						if code != 2 || strings.TrimSpace(stderr) != "rota round "+verb+": "+tc.message || reads != 0 || pending {
+							t.Errorf("want flag usage error before reads and no pending receipt, got exit %d, forge reads %d, pending %v: %s", code, reads, pending, stderr)
+						}
+					}
+				})
+			}
 		}
 	}
 }
 
-func TestRoundTransferBadWorkerFlagsBeforeReads(t *testing.T) {
-	for _, flags := range [][]string{{"--model", "a b"}, {"--kind", "bogus"}} {
-		t.Run(flags[0], func(t *testing.T) {
+func TestRoundAssignArgumentCountBeforeWorkerFlags(t *testing.T) {
+	for _, ids := range [][]string{nil, {"1", "2"}} {
+		t.Run(strings.Join(ids, ","), func(t *testing.T) {
 			f := newScopeFx(t, "warn", "")
-			// No lease or registry can be decoded; count any forge access.
-			write(t, filepath.Join(f.root, ".rota", "workers.json"), "{")
-			cd, err := rotastatetest.CommonDir(f.root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			write(t, filepath.Join(cd, "rota", roundlease.FileName), "{")
-			reads := 0
-			f.deps.TrackerOptions = []tracker.Option{tracker.WithExec(func(context.Context, proc.Cmd) (proc.Result, error) {
-				reads++
-				return proc.Result{Stdout: `{"number":1,"title":"Holder","body":"","labels":[],"state":"OPEN"}`}, nil
-			}, func(n string) (string, error) { return "/fake/" + n, nil })}
-			args := append([]string{"round", "transfer", "1", "--to", "dana"}, flags...)
+			args := append([]string{"round", "assign", "--kind", "bogus", "--model", "a b"}, ids...)
 			code, _, stderr := rotaInWith(t, f.deps, f.root, args...)
-			if code != 2 || !strings.Contains(stderr, flags[0]) || reads != 0 {
-				t.Fatalf("want flag usage error before reads, got exit %d, forge reads %d: %s", code, reads, stderr)
+			if code != 2 || strings.TrimSpace(stderr) != "rota round assign: round assign takes one item ID" {
+				t.Fatalf("want positional usage error first, got exit %d: %s", code, stderr)
 			}
 		})
 	}

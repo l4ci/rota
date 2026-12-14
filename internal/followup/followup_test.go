@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/acceptance"
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -102,20 +103,49 @@ func TestFollowUpCarriesPatch(t *testing.T) {
 	}
 }
 
-// Markdown inside a finding cannot change its identity on a later filing.
-func TestFileFollowUpsMarkdownIdentity(t *testing.T) {
-	be, tr := followUpIssues()
-	root := t.TempDir()
-	f := verdict.Finding{Severity: "minor", Title: "nit", File: "a.go", Detail: "Explanation.\n\n### Notes\n\nExtra context."}
-	id, first, err := FileFollowUps(be, root, []verdict.Finding{f}, "#77", "review-quality", "FAIL")
-	if err != nil || first != 1 {
-		t.Fatalf("first: %q %d %v", id, first, err)
-	}
-	_, second, err := FileFollowUps(be, root, []verdict.Finding{f}, "#77", "review-quality", "FAIL")
-	criteria := strings.Count(tr.Issues[0].Body, "- [ ] AC-")
-	t.Logf("firstAdded=%d secondAdded=%d criteria=%d", first, second, criteria)
-	if err != nil || second != 0 || criteria != 1 {
-		t.Fatalf("repeat: added=%d criteria=%d err=%v, want 0 added and 1 criterion", second, criteria, err)
+// Appending a different finding must preserve the earlier frame and its raw
+// detail/patch, even when either contains an Acceptance example.
+func TestFileFollowUpsStructuralAcceptance(t *testing.T) {
+	for _, heading := range []string{"## Acceptance", "## Acceptance  \t"} {
+		t.Run(heading, func(t *testing.T) {
+			be, tr := followUpIssues()
+			root := t.TempDir()
+			detail := "Explanation.\n\n### Notes\n\n```markdown\n## Acceptance\n- [ ] AC-99: example only\n```"
+			patch := "~~~markdown\n## Acceptance\n~~~\n+````\n"
+			one := verdict.Finding{Severity: "minor", Title: "one", File: "one.go", Detail: detail, Patch: patch}
+			two := verdict.Finding{Severity: "minor", Title: "two", File: "two.go"}
+			id, first, err := FileFollowUps(be, root, []verdict.Finding{one}, "#77", "review-quality", "FAIL")
+			if err != nil || first != 1 {
+				t.Fatalf("first: id=%q added=%d err=%v", id, first, err)
+			}
+			// Only change the real heading, leaving the detail's example intact.
+			if err := be.UpdateDetail(id, func(body string) (string, error) {
+				i := strings.LastIndex(body, "## Acceptance\n")
+				return body[:i] + heading + body[i+len("## Acceptance"):], nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			before := tr.Issues[0].Body
+			// Pin the entire existing frame, including its identity and byte count.
+			frame := before[strings.Index(before, "<!-- rota:followup "):strings.LastIndex(before, heading+"\n")]
+			next, second, err := FileFollowUps(be, root, []verdict.Finding{two}, "#77", "review-quality", "FAIL")
+			if err != nil || next != id || second != 1 {
+				t.Fatalf("second: id=%q added=%d err=%v", next, second, err)
+			}
+			after := tr.Issues[0].Body
+			if !strings.Contains(after, frame) || !strings.Contains(after, detail) || !strings.Contains(after, "`````diff\n"+patch+"`````\n") {
+				t.Errorf("append changed the original frame, detail or patch:\n%s", after)
+			}
+			_, repeat, err := FileFollowUps(be, root, []verdict.Finding{one, two}, "#77", "review-quality", "FAIL")
+			criteria, duplicates := acceptance.Parse(tr.Issues[0].Body)
+			t.Logf("firstAdded=%d secondAdded=%d repeatAdded=%d realCriteria=%d", first, second, repeat, len(criteria))
+			if err != nil || repeat != 0 || len(duplicates) != 0 || len(criteria) != 2 || criteria[0].ID != "AC-1" || criteria[1].ID != "AC-2" {
+				t.Errorf("retry: added=%d criteria=%+v err=%v", repeat, criteria, err)
+			}
+			if tr.Issues[0].Body != after || len(tr.Issues) != 1 {
+				t.Error("retry changed the item")
+			}
+		})
 	}
 }
 
@@ -378,8 +408,13 @@ func TestFileFollowUpsAppendNotFound(t *testing.T) {
 type readOnlyBackend struct{ Backend }
 
 func TestFileFollowUpsAppendRefusals(t *testing.T) {
-	for _, missingAcceptance := range []bool{false, true} {
-		t.Run(fmt.Sprintf("missingAcceptance=%v", missingAcceptance), func(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"read-only backend", ""},
+		{"missing section", "## Problem\n\nHand edited.\n"},
+		{"backtick example only", "## Problem\n\n```markdown\n## Acceptance\n- [ ] example only\n```\n"},
+		{"tilde example only", "## Problem\n\n~~~~markdown\n## Acceptance\n- [ ] example only\n~~~~\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			be, tr := followUpIssues()
 			root := t.TempDir()
 			id, _, err := FileFollowUps(be, root, minors("one"), "#77", "review-quality", "FAIL")
@@ -388,8 +423,8 @@ func TestFileFollowUpsAppendRefusals(t *testing.T) {
 			}
 			var appendBE Backend = readOnlyBackend{be}
 			want := "cannot append"
-			if missingAcceptance {
-				if err := be.UpdateDetail(id, func(string) (string, error) { return "## Problem\n\nHand edited.\n", nil }); err != nil {
+			if tc.body != "" {
+				if err := be.UpdateDetail(id, func(string) (string, error) { return tc.body, nil }); err != nil {
 					t.Fatal(err)
 				}
 				appendBE, want = be, "no ## Acceptance section"

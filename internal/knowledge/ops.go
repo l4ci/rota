@@ -319,7 +319,7 @@ func (s Store) renameLocked(scope, km, sidecar, from, to, title, mode string) (R
 	if content == "" {
 		return RenameResult{}, notFound("%s not found or empty", km)
 	}
-	srcStart, srcEnd, ok := section.Find(content, from)
+	srcHeading, srcStart, srcEnd, ok := section.Locate(content, from)
 	if !ok {
 		return RenameResult{}, notFound("source topic '%s' not found in %s", from, km)
 	}
@@ -369,12 +369,7 @@ func (s Store) renameLocked(scope, km, sidecar, from, to, title, mode string) (R
 		if dstOK {
 			return RenameResult{}, fmt.Errorf("%w: target topic '%s' already exists in %s — use a bullet title to move bullets individually", ErrExists, to, km)
 		}
-		re := regexp.MustCompile(`(?m)^## ` + regexp.QuoteMeta(from) + `\s*$`)
-		loc := re.FindStringIndex(content)
-		if loc == nil {
-			return RenameResult{}, fmt.Errorf("failed to rewrite '## %s' heading", from)
-		}
-		next := content[:loc[0]] + "## " + to + content[loc[1]:]
+		next := content[:srcHeading] + "## " + to + content[srcStart:]
 		if err := save(next, func(sc *Sidecar) (bool, error) { n, err := sc.RekeyTopic(from, to); return n > 0, err }); err != nil {
 			return RenameResult{}, err
 		}
