@@ -76,6 +76,9 @@ func fixture(t *testing.T, name string) string {
 }
 
 // fake answers by "<tool> <args>" prefix; a tool missing from have is not on PATH.
+// Result keeps the tests short.
+type Result = proc.Result
+
 type fake struct {
 	have  map[string]bool
 	reply map[string]Result // key: tool + " " + joined args

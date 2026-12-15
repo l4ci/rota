@@ -25,8 +25,6 @@ import (
 )
 
 // Check statuses.
-
-// Check statuses.
 const (
 	Pass = "pass"
 	Fail = "fail"
@@ -56,9 +54,6 @@ func (r Report) OK() bool {
 	}
 	return true
 }
-
-// Result is what a finished command left behind.
-type Result = proc.Result
 
 // CallTimeout bounds each tool call, so a hung herdr cannot hang the verb.
 const CallTimeout = 20 * time.Second
