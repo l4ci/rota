@@ -10,6 +10,7 @@ import (
 
 	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/bulletfmt"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/topicmatch"
 )
@@ -446,9 +447,8 @@ func (c Clone) startBranch(ctx context.Context, cur string) string {
 	return cur
 }
 
-// writable refuses a destination a write would follow out of the clone or
-// clobber: anything that exists and is not a regular file, or a regular file
-// git does not track.
+// writable refuses to clobber anything that exists and is not a regular file,
+// or a regular file git does not track.
 func (c Clone) writable(ctx context.Context, rel, dst string) error {
 	fi, err := os.Lstat(dst)
 	if errors.Is(err, os.ErrNotExist) {
@@ -490,13 +490,21 @@ func (c Clone) land(ctx context.Context, pol Policy, p *plan) (res WriteResult, 
 	}
 	res.Policy = pol
 	for _, rel := range p.order {
-		if err := c.writable(ctx, rel, filepath.Join(c.Dir, filepath.FromSlash(rel))); err != nil {
+		dst := filepath.Join(c.Dir, filepath.FromSlash(rel))
+		if err := c.writable(ctx, rel, dst); err != nil {
+			return res, err
+		}
+		if _, err := fsio.CheckProjectFile(c.Dir, dst); err != nil {
 			return res, err
 		}
 	}
 	for _, rel := range p.deletes {
-		if fi, err := os.Lstat(filepath.Join(c.Dir, filepath.FromSlash(rel))); err == nil && !fi.Mode().IsRegular() {
+		dst := filepath.Join(c.Dir, filepath.FromSlash(rel))
+		if fi, err := os.Lstat(dst); err == nil && !fi.Mode().IsRegular() {
 			return res, fmt.Errorf("%w: %s is not a regular file; refusing to delete it", ErrDirty, rel)
+		}
+		if _, err := fsio.CheckProjectFile(c.Dir, dst); err != nil {
+			return res, err
 		}
 	}
 	if pol.Write == "pr" {
@@ -560,16 +568,16 @@ func (c Clone) land(ctx context.Context, pol Policy, p *plan) (res WriteResult, 
 func (c Clone) writeAndCommit(ctx context.Context, p *plan) error {
 	for _, rel := range p.order {
 		dst := filepath.Join(c.Dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		if _, err := fsio.CheckProjectFile(c.Dir, dst); err != nil {
 			return err
 		}
-		if err := c.insideClone(filepath.Dir(dst)); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
 		if err := c.writable(ctx, rel, dst); err != nil {
 			return err
 		}
-		if err := os.WriteFile(dst, []byte(p.files[rel]), 0o644); err != nil {
+		if err := fsio.WriteProjectFileMode(c.Dir, dst, []byte(p.files[rel]), 0o644); err != nil {
 			return err
 		}
 	}
@@ -577,6 +585,9 @@ func (c Clone) writeAndCommit(ctx context.Context, p *plan) error {
 		return err
 	}
 	for _, rel := range p.deletes {
+		if _, err := fsio.CheckProjectFile(c.Dir, filepath.Join(c.Dir, filepath.FromSlash(rel))); err != nil {
+			return err
+		}
 		if _, err := c.out(ctx, "ls-files", "--error-unmatch", "--", lit(rel)); err != nil {
 			// Not tracked (a stray the clone never committed): just delete it.
 			if err := os.Remove(filepath.Join(c.Dir, filepath.FromSlash(rel))); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -604,13 +615,17 @@ func (c Clone) writeAndCommit(ctx context.Context, p *plan) error {
 func (c Clone) rollback(ctx context.Context, p *plan) {
 	var tracked []string
 	for _, rel := range append(append([]string(nil), p.order...), p.deletes...) {
+		dst := filepath.Join(c.Dir, filepath.FromSlash(rel))
+		if _, err := fsio.CheckProjectFile(c.Dir, dst); err != nil {
+			continue // a changed layout must not send cleanup outside the clone
+		}
 		if _, err := c.out(ctx, "cat-file", "-e", "HEAD:"+rel); err == nil {
 			tracked = append(tracked, rel)
 			continue
 		}
 		_, _ = c.out(ctx, "rm", "-q", "--cached", "--ignore-unmatch", "--", lit(rel))
-		if fi, err := os.Lstat(filepath.Join(c.Dir, filepath.FromSlash(rel))); err == nil && fi.Mode().IsRegular() {
-			_ = os.Remove(filepath.Join(c.Dir, filepath.FromSlash(rel)))
+		if fi, err := os.Lstat(dst); err == nil && fi.Mode().IsRegular() {
+			_ = os.Remove(dst)
 		}
 	}
 	if len(tracked) > 0 {
@@ -624,7 +639,11 @@ func (c Clone) rollback(ctx context.Context, p *plan) {
 func (c Clone) pruneEmptyDirs(rels []string) {
 	for _, rel := range rels {
 		for d := filepath.Dir(filepath.FromSlash(rel)); d != "." && d != ""; d = filepath.Dir(d) {
-			if fi, err := os.Lstat(filepath.Join(c.Dir, d)); err != nil || !fi.IsDir() || os.Remove(filepath.Join(c.Dir, d)) != nil {
+			dst := filepath.Join(c.Dir, d)
+			if _, err := fsio.CheckProjectFile(c.Dir, dst); err != nil {
+				break
+			}
+			if fi, err := os.Lstat(dst); err != nil || !fi.IsDir() || os.Remove(dst) != nil {
 				break
 			}
 		}

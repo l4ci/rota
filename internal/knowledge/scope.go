@@ -100,7 +100,7 @@ func (s Store) TierPath(scope string) (string, error) {
 	if err := s.check(scope); err != nil {
 		return "", err
 	}
-	return filepath.Join(s.dir(scope), "knowledge-tier.json"), nil
+	return filepath.Join(s.dir(scope), rotatree.KnowledgeTier), nil
 }
 
 // ReadFile returns the file's text with newlines normalized (fsio.ReadUserText),

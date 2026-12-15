@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"github.com/l4ci/rota/internal/proc"
 	"os"
 	"path/filepath"
@@ -11,13 +12,38 @@ import (
 )
 
 func TestTestAuditUnavailable(t *testing.T) {
-	root := tierProject(t, `{}`)
-	code, out, errout := rotaInWith(t, testDeps(), root, "test-audit", "--check", "--json")
-	if code != 0 {
-		t.Fatalf("test-audit must report unavailable evidence without failing: exit %d %s %s", code, out, errout)
+	type auditCase struct {
+		name, cfg string
+		code      int
+		errorText string
 	}
-	if !strings.Contains(out, "unavailable") {
-		t.Fatalf("missing evidence must stay unavailable: %s", out)
+	cases := []auditCase{{"defaults", "{}", ExitOK, ""}}
+	for _, key := range []string{"maxFullGateSeconds", "prsBetweenAudits"} {
+		for _, raw := range []string{"0", "1073741824", "1073741825", "-1", `"many"`} {
+			code, errorText := ExitOK, ""
+			switch raw {
+			case "1073741825", "-1", `"many"`:
+				code, errorText = ExitUsage, "test.audit."+key+" must be an integer, 0 or more"
+			}
+			cases = append(cases, auditCase{
+				key + "=" + raw, fmt.Sprintf(`{"test":{"audit":{%q:%s}}}`, key, raw), code, errorText,
+			})
+		}
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := tierProject(t, tc.cfg)
+			code, out, errout := rotaInWith(t, testDeps(), root, "test-audit", "--check", "--json")
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d: %s %s", code, tc.code, out, errout)
+			}
+			if tc.code == ExitOK && !strings.Contains(out, "unavailable") {
+				t.Fatalf("missing evidence must stay unavailable: %s", out)
+			}
+			if tc.errorText != "" && !strings.Contains(errout, tc.errorText) {
+				t.Fatalf("error %q must contain %q", errout, tc.errorText)
+			}
+		})
 	}
 }
 

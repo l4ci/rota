@@ -83,7 +83,7 @@ func TestIgnoredRuntimePath(t *testing.T) {
 }
 
 func TestGitignoreCRLFInsertUnderHeaderKeepsLineEnds(t *testing.T) {
-	in := rotaHeader + "\r\n" + ignoreLines[1] + "\r\n.worktrees/\r\n"
+	in := RotaHeader + "\r\n" + ignoreLines[1] + "\r\n.worktrees/\r\n"
 	got := MergeGitignore(in, true)
 	if strings.Contains(strings.ReplaceAll(got, "\r\n", ""), "\n") {
 		t.Errorf("mixed line ends: %q", got)

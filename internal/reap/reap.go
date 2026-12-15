@@ -656,7 +656,9 @@ func findTabs(ctx context.Context, s *state) ([]Candidate, error) {
 // first: a worktree or tab is re-checked against the live set so an
 // agent that appeared since Find is never disturbed. Worktree retention is
 // checked again, and git also refuses a dirty or locked worktree on its own.
-func Apply(ctx context.Context, in Input, cands []Candidate) Result {
+// kinds selects which later kinds may be discovered again after a holder is
+// removed; when omitted, only kinds present in cands are selected.
+func Apply(ctx context.Context, in Input, cands []Candidate, kinds ...string) Result {
 	var res Result
 	if !in.ApplyProcesses {
 		var selected []Candidate
@@ -722,7 +724,55 @@ func Apply(ctx context.Context, in Input, cands []Candidate) Result {
 		}
 	}
 	res.Warnings = append(res.Warnings, s.warnings...)
+	recheckFreed(ctx, in, cands, kinds, &res)
 	return res
+}
+
+// recheckFreed discovers what successful earlier removals released, without
+// retrying failed removals or widening the caller's kind selection. Held is
+// decided by Find again; the removers still re-prove every safety rule.
+func recheckFreed(ctx context.Context, in Input, cands []Candidate, kinds []string, res *Result) {
+	if len(kinds) == 0 {
+		for _, c := range cands {
+			kinds = append(kinds, c.Kind)
+		}
+	}
+	freed := map[string]bool{}
+	for _, id := range res.Reaped {
+		kind, _, _ := strings.Cut(id, ":")
+		switch kind {
+		case KindProcess:
+			freed[KindTmp], freed[KindSysTmp] = true, true
+		case KindWorktree:
+			freed[KindBranch], freed[KindTmp], freed[KindSysTmp] = true, true, true
+		}
+	}
+	var later []string
+	for _, kind := range Kinds {
+		if freed[kind] && slices.Contains(kinds, kind) {
+			later = append(later, kind)
+		}
+	}
+	if len(later) == 0 {
+		return
+	}
+	found, err := Find(ctx, in, later)
+	if err != nil {
+		res.Failed = append(res.Failed, Failure{"rediscovery", err.Error()})
+		return
+	}
+	res.Warnings = append(res.Warnings, found.Warnings...)
+	attempted := map[string]bool{}
+	for _, c := range cands {
+		if c.Held == "" {
+			attempted[c.ID] = true
+		}
+	}
+	found.Candidates = slices.DeleteFunc(found.Candidates, func(c Candidate) bool { return attempted[c.ID] })
+	applied := Apply(ctx, in, found.Candidates)
+	res.Reaped = append(res.Reaped, applied.Reaped...)
+	res.Failed = append(res.Failed, applied.Failed...)
+	res.Warnings = append(res.Warnings, applied.Warnings...)
 }
 
 // remove dispatches to the kind's registered remover.
