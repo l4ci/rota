@@ -11,25 +11,14 @@ import (
 type notes struct {
 	lockDir string
 	open    func() (artifact.Notes, error)
-	warn    func(string)
 }
 
 // NewNotes is the issue-mode store. open resolves the item's notes on first
-// use, so an ID the module rejects never reaches the tracker. warn receives
-// notices, for example that List cannot list designs from a tracker. Every
+// use, so an ID the module rejects never reaches the tracker. Every
 // mutation locks the design under lockDir, shared through the git common
 // state directory. open must refresh cached reads when called under the lock.
-func NewNotes(lockDir string, open func() (artifact.Notes, error), warn func(string)) Store {
-	return notes{lockDir, open, warn}
-}
-
-// List warns and returns no designs: they live on their issues and the notes
-// seam cannot enumerate them.
-func (s notes) List() ([]Entry, error) {
-	if s.warn != nil {
-		s.warn("designs live on their issues (issues.source is a tracker) and cannot be listed from one")
-	}
-	return []Entry{}, nil
+func NewNotes(lockDir string, open func() (artifact.Notes, error)) Store {
+	return notes{lockDir, open}
 }
 
 // CheckID: the item references the issue backend resolves, a number, a lettered

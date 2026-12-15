@@ -25,6 +25,13 @@ import (
 //     (`systemd` whose own parent is pid 1), the subreaper an orphan lands
 //     under on a systemd host. Any other parent, a terminal host server
 //     included, is alive.
+//     Under the user's service manager the parent alone proves little: a
+//     service the manager started has it as parent from birth. The cgroup
+//     tells them apart. A process in a `.scope` unit is an orphan. One in a
+//     `.service` unit is held, as a possible user service, unless that unit is
+//     the terminal host's own (herdr-core.service, or the unit a tmux or
+//     herdr server runs in), whose leftover children are orphans. A cgroup
+//     that cannot be read is held. A ppid 1 orphan needs no such proof.
 //  2. One of its paths lies in an owned root: a direct child of .worktrees/,
 //     of the project temp root, or a leaked run dir in the system temp dir.
 //  3. Neither it, an ancestor, nor a descendant is an agent session or a
@@ -33,7 +40,8 @@ import (
 //  4. It is not the running rota, an ancestor of it, or above it.
 //
 // It is held, listed and never signalled, while a host agent works in its
-// root, another live process outside the orphan trees of that root uses the
+// root, its root is a checkout the worktree kind keeps (locked, parked, on the
+// base branch or held by a registered slot), another live process outside the orphan trees of that root uses the
 // root, or the root is a temp entry younger than LeftoverAge.
 
 // processTermGrace is how long ending processes waits after SIGTERM before it
@@ -134,6 +142,7 @@ type orphan struct {
 	root   string
 	temp   bool   // root is a temp entry (ownedRoots.root)
 	parent string // how its parent is gone
+	hold   string // why the cgroup rule holds it, "" when it proves an orphan
 	tree   []procKey
 }
 
@@ -144,6 +153,7 @@ func (s *state) scanProcesses(uses []ProcUse, usesErr error) (sc procScan, why s
 		return sc, "process table unreadable: " + usesErr.Error()
 	}
 	src := s.in.Procs
+	s.hostUnits = nil
 	ppids, ok := src.Parents()
 	if !ok {
 		return sc, "process parents unreadable"
@@ -206,9 +216,13 @@ func (s *state) scanProcesses(uses []ProcUse, usesErr error) (sc procScan, why s
 		if u.Start == 0 || selfLine[u.PID] {
 			continue
 		}
-		parent, gone := parentGone(src, u)
+		parent, gone, viaManager := parentGone(src, u)
 		if !gone {
 			continue
+		}
+		hold := ""
+		if viaManager {
+			hold = s.managerChildHold(src, u.PID, ppids)
 		}
 		root, temp := "", false
 		for _, p := range u.Paths {
@@ -223,7 +237,7 @@ func (s *state) scanProcesses(uses []ProcUse, usesErr error) (sc procScan, why s
 		if !ok {
 			continue
 		}
-		found = append(found, orphan{use: u, root: root, temp: temp, parent: parent, tree: tree})
+		found = append(found, orphan{use: u, root: root, temp: temp, parent: parent, hold: hold, tree: tree})
 	}
 
 	sc.trees = map[int][]procKey{}
@@ -240,26 +254,63 @@ func (s *state) scanProcesses(uses []ProcUse, usesErr error) (sc procScan, why s
 }
 
 // parentGone reports whether u's parent is gone (rule 1) and how. A parent
-// whose name or own parent cannot be read is not proven gone.
+// whose name or own parent cannot be read is not proven gone. viaManager is
+// true when the parent is the user's service manager, which proves nothing
+// until managerChildHold reads the cgroup.
 func parentGone(src interface {
 	Stat(int) (int, uint64, bool)
 	Comm(int) string
-}, u ProcUse) (string, bool) {
+}, u ProcUse) (parent string, gone, viaManager bool) {
 	if u.PPID == 1 {
-		return "ppid 1", true
+		return "ppid 1", true, false
 	}
 	if u.PPID <= 1 {
-		return "", false
+		return "", false, false
 	}
 	gpp, _, ok := src.Stat(u.PPID)
 	pc := src.Comm(u.PPID)
 	if !ok || pc == "" {
-		return "", false
+		return "", false, false
 	}
 	if pc == "systemd" && gpp == 1 {
-		return fmt.Sprintf("ppid %d %s", u.PPID, pc), true
+		return fmt.Sprintf("ppid %d %s", u.PPID, pc), true, true
 	}
-	return "", false
+	return "", false, false
+}
+
+// herdrCoreUnit is the unit the terminal host runs in under systemd.
+const herdrCoreUnit = "herdr-core.service"
+
+// managerChildHold decides what a child of the user's service manager is: ""
+// when its cgroup proves an orphan, else why it is held. Only a `.scope` unit
+// and the terminal host's own unit prove an orphan; any other unit may be a
+// user service. A cgroup rota cannot read holds (fail closed).
+func (s *state) managerChildHold(src interface{ Comm(int) string }, pid int, ppids map[int]int) string {
+	cg, ok := s.in.Procs.(interface{ Cgroup(int) (string, bool) })
+	if !ok {
+		return "its cgroup cannot be read: it may be a user service"
+	}
+	unit, ok := cg.Cgroup(pid)
+	if !ok {
+		return "its cgroup cannot be read: it may be a user service"
+	}
+	if strings.HasSuffix(unit, ".scope") || unit == herdrCoreUnit {
+		return ""
+	}
+	if s.hostUnits == nil {
+		s.hostUnits = map[string]bool{}
+		for p := range ppids {
+			if c := src.Comm(p); host.ServerComm(c) || c == string(host.HerdrCore) {
+				if u, ok := cg.Cgroup(p); ok {
+					s.hostUnits[u] = true
+				}
+			}
+		}
+	}
+	if s.hostUnits[unit] {
+		return ""
+	}
+	return "runs in unit " + unit + ": it may be a user service"
 }
 
 // shieldedAbove reports whether u or an ancestor is a session or host server,
@@ -325,11 +376,21 @@ func (s *state) heldProcess(o orphan, found []orphan, uses []ProcUse, ages map[s
 	if s.live.agentIn(o.root) {
 		return "a host agent works in " + s.display(o.root)
 	}
+	// (a1) a possible user service, by its cgroup.
+	if o.hold != "" {
+		return o.hold
+	}
+	// (a2) the worktree kind would keep this checkout (AC-3 of #5531).
+	if h := s.live.checkoutHold(o.root); h != "" {
+		return "checkout " + s.display(o.root) + " " + h
+	}
 	// (b) another live process uses its root: the run is still going. Every
 	// orphan tree in the same root is what is to be ended, so it does not count.
 	mine := map[int]bool{}
 	for _, f := range found {
-		if f.root == o.root {
+		// An orphan held as a possible user service is alive: it counts as a
+		// live process using the root, not as part of what is to be ended.
+		if f.root == o.root && f.hold == "" {
 			for _, k := range f.tree {
 				mine[k.pid] = true
 			}

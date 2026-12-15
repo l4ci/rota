@@ -150,3 +150,18 @@ func TestPutRefusesBlankBody(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanValidateDocsReadErrors(t *testing.T) {
+	dir := gitRepo(t)
+	if err := os.MkdirAll(filepath.Join(dir, ".rota/plans/M01-B07.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := rotaIn(t, dir, "plan", "validate-docs", "M01-B07")
+	if code != 5 || !strings.Contains(stderr, "is a directory") {
+		t.Fatalf("directory plan: exit %d, stdout %q, stderr %q; want exit 5 with cause", code, out, stderr)
+	}
+	code, _, stderr = rotaIn(t, dir, "plan", "validate-docs", "M01-B08")
+	if code != 3 || !strings.Contains(stderr, "plan not found: .rota/plans/M01-B08.md") {
+		t.Fatalf("missing plan: exit %d, stderr %q", code, stderr)
+	}
+}

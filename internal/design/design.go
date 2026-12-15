@@ -30,9 +30,6 @@ type Store interface {
 	// Update rewrites an existing design from its stored text; changed is
 	// false when fn returns the text it was given. fn's error aborts the write.
 	Update(id string, fn func(old string) (string, error)) (changed bool, err error)
-	// List is the stored designs in ID order. A notes store cannot list: designs
-	// live on their issues, so it warns and returns none.
-	List() ([]Entry, error)
 }
 
 // Add creates the design stub, dated by today; an existing design is exit 4.

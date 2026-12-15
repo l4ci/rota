@@ -209,7 +209,7 @@ note: fenced code examples in `## Tasks` are excluded from task, Serves, Honors,
 rota plan validate-docs <key>
 repo: none
 data: {"key": string, "valid": bool, "mismatches": [{"path": string, "targetRepo"?: string, "issue": string, "suggestion"?: string}]}
-exit: 2 when <key> is malformed; 3 when the plan file doesn't exist; backend (file-only); 70 when the plan has no parseable frontmatter (old 2)
+exit: 2 when <key> is malformed; 3 when the plan file doesn't exist; 5 when the plan file cannot be read (including a directory at its path); backend (file-only); 70 when the plan has no parseable frontmatter (old 2)
 old: hv-plan-validate-docs <key>
 shim: empty stdout gives `valid: true, mismatches: []`. Otherwise it parses each `  - <path>` block: `target repo: <r>` becomes `targetRepo`, the issue line becomes `issue`, and `suggested alternative: <x>` becomes `suggestion`. Text mode prints the old stdout unchanged.
 note: a classifier, not a check: mismatches exit 0 with `valid: false` and no `warnings`, because they block nothing and exit 1 would only break `set -e` callers.

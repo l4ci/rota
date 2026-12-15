@@ -20,10 +20,10 @@ var (
 	codeSpanRe = regexp.MustCompile("`[^`]+`")
 )
 
-// OpenItem is what Uncertain reads of one open item: its ID and type as the
+// openItem is what Uncertain reads of one open item: its ID and type as the
 // backlog knows them, its backlog line, and for a Major item its detail text
 // (HasDetail is false when there is none).
-type OpenItem struct {
+type openItem struct {
 	ID, Type  string
 	Major     bool
 	Line      string
@@ -31,17 +31,12 @@ type OpenItem struct {
 	HasDetail bool
 }
 
-// Items finds open items. An item that does not exist or is not open is exit 3.
-type Items interface {
-	Open(id string) (OpenItem, error)
-}
-
 // Uncertain ports the retired uncertain helper: whether an open item warrants a peek before
 // planning. Only Major items can be uncertain; the reasons are "no detail
 // file", "multiple open-question signals" and "no concrete identifiers
 // (unknown surface)". It returns the item's ID and type for the answer.
-func Uncertain(src Items, id string) (itemID, typ string, reasons []string, err error) {
-	it, err := src.Open(id)
+func Uncertain(be backlog.Backend, id string) (itemID, typ string, reasons []string, err error) {
+	it, err := readOpenItem(be, id)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -51,58 +46,46 @@ func Uncertain(src Items, id string) (itemID, typ string, reasons []string, err 
 	return it.ID, it.Type, uncertainReasons(it.Line, it.Detail, it.HasDetail), nil
 }
 
-// NewItems reads open items from a backlog backend; open yields it, on the
-// first lookup, for the item asked about.
-func NewItems(open func() (backlog.Backend, error)) Items { return items{open} }
-
-type items struct {
-	open func() (backlog.Backend, error)
-}
-
 // sectioned is a backend whose open items live under particular headings, so
 // an item that is not closed can still be outside them (the file backlog).
 type sectioned interface {
 	Listed(ref string) (bool, error)
 }
 
-// Open takes the backend's detail (the detail file, or the issue body without
+// readOpenItem takes the backend's detail (the detail file, or the issue body without
 // the fields block) for a Major item. Only open items count.
-func (s items) Open(id string) (OpenItem, error) {
-	be, err := s.open()
-	if err != nil {
-		return OpenItem{}, err
-	}
+func readOpenItem(be backlog.Backend, id string) (openItem, error) {
 	sec, bySection := be.(sectioned)
 	missing := exitcode.Errf(exitcode.ExitResolution, "item %s not found in BACKLOG.md", id)
 	if bySection {
 		listed, err := sec.Listed(id)
 		if errors.Is(err, backlog.ErrNotFound) {
-			return OpenItem{}, exitcode.Errf(exitcode.ExitResolution, ".rota/BACKLOG.md not found")
+			return openItem{}, exitcode.Errf(exitcode.ExitResolution, ".rota/BACKLOG.md not found")
 		}
 		if err != nil {
-			return OpenItem{}, err
+			return openItem{}, err
 		}
 		if !listed {
-			return OpenItem{}, missing
+			return openItem{}, missing
 		}
 	}
 	it, err := be.Get(id)
 	if bySection && errors.Is(err, backlog.ErrNotFound) {
-		return OpenItem{}, missing // an indented bullet: listed, but no item
+		return openItem{}, missing // an indented bullet: listed, but no item
 	}
 	if err != nil {
-		return OpenItem{}, err
+		return openItem{}, err
 	}
 	if it.Closed {
-		return OpenItem{}, exitcode.Errf(exitcode.ExitResolution, "item %s is not open", it.ID)
+		return openItem{}, exitcode.Errf(exitcode.ExitResolution, "item %s is not open", it.ID)
 	}
-	out := OpenItem{ID: it.ID, Type: it.Type, Line: it.Line}
+	out := openItem{ID: it.ID, Type: it.Type, Line: it.Line}
 	if !strings.EqualFold(it.Tag, "major") {
 		return out, nil
 	}
 	out.Major = true
 	if out.Detail, out.HasDetail, err = be.Detail(it.ID); err != nil {
-		return OpenItem{}, err
+		return openItem{}, err
 	}
 	return out, nil
 }
