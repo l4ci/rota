@@ -2,6 +2,7 @@ package backlog
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -65,7 +66,7 @@ func TestSetFieldParity(t *testing.T) {
 						refs = map[string]string{"open": "1", "closed": "8", "unknown": "99"}
 					}
 					ref := refs[tc.target]
-					var before string
+					var before []Item
 					if tc.target == "unavailable" {
 						ref = refs["open"]
 						if backend == "file" {
@@ -75,7 +76,7 @@ func TestSetFieldParity(t *testing.T) {
 						}
 					} else {
 						var err error
-						before, err = b.Markdown(-1)
+						before, err = b.List(true)
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -88,9 +89,9 @@ func TestSetFieldParity(t *testing.T) {
 						return
 					}
 					if !changed {
-						after, err := b.Markdown(-1)
-						if err != nil || after != before {
-							t.Fatalf("no-op or refusal changed backlog: err=%v\nbefore: %s\nafter: %s", err, before, after)
+						after, err := b.List(true)
+						if err != nil || !reflect.DeepEqual(after, before) {
+							t.Fatalf("no-op or refusal changed backlog: err=%v\nbefore: %+v\nafter: %+v", err, before, after)
 						}
 					}
 					if tc.err != nil {

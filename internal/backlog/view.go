@@ -65,8 +65,8 @@ func OpenRows(be Backend) (rows []Row, md string, ok bool, err error) {
 	if err != nil {
 		return nil, "", false, err
 	}
-	if !be.Capabilities().IssueIDs {
-		if md, err = be.Markdown(0); err != nil {
+	if f, isFile := be.(*File); isFile {
+		if md, err = f.Markdown(0); err != nil {
 			return nil, "", false, err
 		}
 	}
