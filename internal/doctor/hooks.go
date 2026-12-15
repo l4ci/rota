@@ -230,7 +230,7 @@ func (d *runner) switchCheck() Check {
 func (d *runner) stopHook() Check {
 	const name = "stop-hook"
 	events := []string{"Stop", "SessionStart"}
-	c, ok := d.rotaHooks(name, stopHookHint, d.hooks().InScope(), events, func(missing []string) string {
+	c, ok := d.rotaHooks(name, stopHookHint, false, events, func(missing []string) string {
 		return "no # rota-hook entry for " + strings.Join(missing, " and ")
 	})
 	if !ok {
@@ -243,7 +243,7 @@ func (d *runner) stopHook() Check {
 // scope: project-local is untracked, so a worker worktree never reads it.
 func (d *runner) guardHook() Check {
 	const name = "guard-hook"
-	c, ok := d.rotaHooks(name, guardHookHint, d.hooks().Worktree(), []string{hook.EventGuard}, func([]string) string {
+	c, ok := d.rotaHooks(name, guardHookHint, true, []string{hook.EventGuard}, func([]string) string {
 		return "no # rota-hook PreToolUse entry in project or user scope (project-local does not reach worker worktrees)"
 	})
 	if !ok {
@@ -257,19 +257,85 @@ func (d *runner) guardHook() Check {
 	return pass(name, "PreToolUse guard runs rota")
 }
 
+// hookScope is the settings files one account's Claude session reads: the
+// project files plus that account's user file. label names the account; it is
+// empty for the no-account default scope.
+type hookScope struct {
+	label string
+	files []hook.File
+}
+
+// hookScopes returns one scope per account config dir, as statusline sees
+// them. worktree keeps only the files a worker worktree reads.
+func (d *runner) hookScopes(worktree bool) []hookScope {
+	proj := d.hooks().Project()
+	users := d.userFiles()
+	if len(users) == 0 {
+		users = []userFile{{}}
+	}
+	var scopes []hookScope
+	for _, u := range users {
+		files := append([]hook.File{}, proj...)
+		label := ""
+		if u.Label != "" {
+			files = append(files, u.File)
+			label = d.accountLabel(u.Label)
+		}
+		if worktree {
+			var kept []hook.File
+			for _, f := range files {
+				if f.Scope.ReachesWorkers() {
+					kept = append(kept, f)
+				}
+			}
+			files = kept
+		}
+		scopes = append(scopes, hookScope{label: label, files: files})
+	}
+	return scopes
+}
+
+// accountLabel names the account whose config dir is dir, with the dir.
+func (d *runner) accountLabel(dir string) string {
+	for _, a := range d.in.Accounts {
+		if a.Dir == dir {
+			return "account " + a.Name + " (" + d.expand(dir) + ")"
+		}
+	}
+	return dir
+}
+
 // rotaHooks is the skeleton of the hook checks: skip outside a project or
-// without the opt-in, then every event needs a "# rota-hook" entry in files
-// (the first file that has it wins) whose command resolves. ok is false when
-// c is the skip or failure to report; noEntry words the missing events.
-func (d *runner) rotaHooks(name, hint string, files []hook.File, events []string, noEntry func(missing []string) string) (c Check, ok bool) {
+// without the opt-in, then in every account's scope each event needs a
+// "# rota-hook" entry (the first file that has it wins) whose command
+// resolves. ok is false when c is the skip or failure to report; noEntry
+// words the missing events. A failure names each account that lacks one.
+func (d *runner) rotaHooks(name, hint string, worktree bool, events []string, noEntry func(missing []string) string) (c Check, ok bool) {
 	if d.in.ProjectRoot == "" {
 		return skip(name, "not inside a rota project"), false
 	}
 	if in, bad := d.optIn(); !in {
 		return notInstalled(name, bad), false
 	}
+	var problems []string
+	for _, sc := range d.hookScopes(worktree) {
+		if msg := d.scopeProblem(sc, events, noEntry); msg != "" {
+			if sc.label != "" {
+				msg = sc.label + ": " + msg
+			}
+			problems = append(problems, msg)
+		}
+	}
+	if len(problems) > 0 {
+		return fail(name, strings.Join(problems, "; "), hint), false
+	}
+	return Check{}, true
+}
+
+// scopeProblem is why a scope lacks a working entry for every event, or "".
+func (d *runner) scopeProblem(sc hookScope, events []string, noEntry func(missing []string) string) string {
 	found := map[string]string{}
-	for _, f := range files {
+	for _, f := range sc.files {
 		for ev, cmd := range f.Events {
 			if _, ok := found[ev]; !ok {
 				found[ev] = cmd
@@ -284,18 +350,18 @@ func (d *runner) rotaHooks(name, hint string, files []hook.File, events []string
 	}
 	if len(missing) > 0 {
 		detail := noEntry(missing)
-		if bad := unreadable(files); len(bad) > 0 {
+		if bad := unreadable(sc.files); len(bad) > 0 {
 			detail += " (cannot read " + strings.Join(bad, ", ") + ")"
 		}
-		return fail(name, detail, hint), false
+		return detail
 	}
 	for _, ev := range events {
 		first := strings.Fields(found[ev])[0]
 		if _, ok := d.resolve(first); !ok {
-			return fail(name, ev+" hook runs "+first+", which is not found", hint), false
+			return ev + " hook runs " + first + ", which is not found"
 		}
 	}
-	return Check{}, true
+	return ""
 }
 
 // kindInUse is whether a project runs workers of a harness kind. The kind's

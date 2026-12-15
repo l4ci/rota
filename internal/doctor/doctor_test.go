@@ -729,7 +729,7 @@ func TestStopHookCheck(t *testing.T) {
 		t.Fatalf("not installed: %+v", c)
 	}
 	// Only Stop installed.
-	o.write(t, filepath.Join(o.a, "settings.json"), `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"rota hook stop # rota-hook"}]}]}}`)
+	o.write(t, filepath.Join(o.root, ".claude", "settings.json"), `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"rota hook stop # rota-hook"}]}]}}`)
 	if c := o.check(t, map[string]bool{"rota": true}, "stop-hook"); c.Status != Fail || !strings.Contains(c.Detail, "SessionStart") || strings.Contains(c.Detail, "Stop and") {
 		t.Fatalf("half: %+v", c)
 	}
@@ -747,6 +747,32 @@ func TestStopHookCheck(t *testing.T) {
 	o2.write(t, filepath.Join(o2.root, ".claude", "settings.json"), `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"rota hook stop"}]}]}}`)
 	if c := o2.check(t, map[string]bool{"rota": true}, "stop-hook"); c.Status != Skip {
 		t.Fatalf("unmarked: %+v", c)
+	}
+}
+
+// #5530: the Stop and guard hooks are judged per account, as statusline is.
+// A hook in only one account's settings fails and names the other; switch
+// fails too, since a usage switch would move work to the account without it.
+func TestHookChecksPerAccount(t *testing.T) {
+	have := map[string]bool{"rota": true}
+	both := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"rota hook stop # rota-hook"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"rota hook session-start # rota-hook"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"rota hook guard # rota-hook"}]}]}}`
+	o := newOrch(t)
+	o.write(t, filepath.Join(o.a, "settings.json"), both)
+	f := &fake{have: have, reply: map[string]Result{}}
+	r := Run(context.Background(), Input{Exec: f.exec, Look: f.look, ProjectRoot: o.root, SwitchOnUsage: true, Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: o.a}, {Kind: config.KindClaude, Name: "b", Dir: o.b}}})
+	for _, n := range []string{"stop-hook", "guard-hook", "switch"} {
+		c := statusOf(r, n)
+		if c.Status != Fail || !strings.Contains(c.Detail, "account b") || strings.Contains(c.Detail, "account a") {
+			t.Errorf("%s: %+v", n, c)
+		}
+	}
+	// Both accounts carrying the hooks passes.
+	o.write(t, filepath.Join(o.b, "settings.json"), both)
+	r = Run(context.Background(), Input{Exec: f.exec, Look: f.look, ProjectRoot: o.root, SwitchOnUsage: true, Accounts: []config.Account{{Kind: config.KindClaude, Name: "a", Dir: o.a}, {Kind: config.KindClaude, Name: "b", Dir: o.b}}})
+	for _, n := range []string{"stop-hook", "guard-hook", "switch"} {
+		if c := statusOf(r, n); c.Status != Pass {
+			t.Errorf("both %s: %+v", n, c)
+		}
 	}
 }
 
@@ -782,6 +808,7 @@ func TestGuardHookCheck(t *testing.T) {
 	}
 	// User scope counts too.
 	o2 := newOrch(t)
+	o2.write(t, filepath.Join(o2.a, "settings.json"), guard)
 	o2.write(t, filepath.Join(o2.b, "settings.json"), guard)
 	if c := o2.check(t, have, "guard-hook"); c.Status != Pass {
 		t.Fatalf("user: %+v", c)
