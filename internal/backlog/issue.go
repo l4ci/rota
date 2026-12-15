@@ -307,21 +307,6 @@ func (b *Issues) doneLine(is Issue) string {
 	return "- ~~" + b.bulletInner(is) + "~~ Done " + date + " [`" + is.Key.Ref() + "`]" + suffix
 }
 
-// openByLetter is the open item bullets by type letter, each section sorted by
-// issue number.
-func (b *Issues) openByLetter() (map[string][]string, error) {
-	items, err := b.openIssues()
-	if err != nil {
-		return nil, err
-	}
-	out := map[string][]string{"B": nil, "F": nil, "T": nil}
-	for _, is := range items {
-		l := b.Letter(is)
-		out[l] = append(out[l], "- "+b.bulletInner(is))
-	}
-	return out, nil
-}
-
 // items returns the tracker's issues in state without the milestone trackers.
 func (b *Issues) items(state string) ([]Issue, error) {
 	issues, err := b.Tracker.List(b.ctx(), tracker.ListFilter{State: state})
@@ -377,59 +362,6 @@ func (b *Issues) closedIssues() ([]Issue, error) {
 		return closedBefore(items[i].ClosedAt, items[i].Key, items[j].ClosedAt, items[j].Key)
 	})
 	return items, nil
-}
-
-// closedLines is the Done lines of the closed items, newest first.
-func (b *Issues) closedLines() ([]string, error) {
-	items, err := b.closedIssues()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, len(items))
-	for i, is := range items {
-		out[i] = b.doneLine(is)
-	}
-	return out, nil
-}
-
-// Markdown renders the backlog as BACKLOG.md-shaped text: the open issues by
-// type, then the newest closedLimit closed ones as Done lines (all when
-// closedLimit is negative, none when 0). The usual caller passes 20.
-func (b *Issues) Markdown(closedLimit int) (string, error) {
-	if _, err := b.tracker(); err != nil {
-		return "", err
-	}
-	sections, err := b.openByLetter()
-	if err != nil {
-		return "", err
-	}
-	var done []string
-	if closedLimit != 0 {
-		if done, err = b.closedLines(); err != nil {
-			return "", err
-		}
-		if closedLimit > 0 && len(done) > closedLimit {
-			done = done[:closedLimit]
-		}
-	}
-	return renderBacklog(sections, done), nil
-}
-
-// renderBacklog is _render_backlog: the open bullets by type letter, then the
-// Done lines, as BACKLOG.md-shaped text.
-func renderBacklog(sections map[string][]string, done []string) string {
-	out := []string{"# Backlog", ""}
-	for _, l := range itemid.ItemLetters {
-		bullets := sections[string(l)]
-		out = append(out, "## "+sectionOfLetter(string(l)), "")
-		out = append(out, bullets...)
-		if len(bullets) > 0 {
-			out = append(out, "")
-		}
-	}
-	out = append(out, "## Completed", "")
-	out = append(out, done...)
-	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
 }
 
 // lookup finds the issue behind ref, or reports not found for a malformed
