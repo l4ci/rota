@@ -230,7 +230,13 @@ func TestMigrateOptionalArtifacts(t *testing.T) {
 }
 
 func TestMigrateApplyAndNoop(t *testing.T) {
-	root := migProject(t, nil)
+	root := migProject(t, map[string]string{
+		".rota/plans/M00-F01.md":   "first item plan",
+		".rota/plans/M02-F01.md":   "later item plan",
+		".rota/plans/M01-S٠٢.md":   "Unicode slice plan",
+		".rota/plans/M01-Sword.md": "invalid slice plan",
+		".rota/plans/Mbad-B01.md":  "invalid milestone plan",
+	})
 	f := &trackertest.MS{Fake: &trackertest.Fake{}}
 	o, warns, _ := newMig(t, root, true, f)
 	res, err := Run(o)
@@ -247,8 +253,17 @@ func TestMigrateApplyAndNoop(t *testing.T) {
 	if got := f.Issues[1].Body; !strings.Contains(got, "Related: [F4]") || !strings.Contains(got, "Since: abc1234") || !strings.Contains(got, "Related before migration (not migrated): B08") {
 		t.Errorf("B01 body %q", got)
 	}
-	if len(f.Issues[3].Comments) != 1 || !strings.HasPrefix(f.Issues[3].Comments[0].Body, "<!-- rota:proof -->") {
+	if len(f.Issues[3].Comments) != 2 || !strings.HasPrefix(f.Issues[3].Comments[0].Body, "<!-- rota:proof -->") {
 		t.Errorf("F01 comments %+v", f.Issues[3].Comments)
+	}
+	if got := f.Issues[3].Comments[1].Body; !strings.Contains(got, "first item plan") || strings.Contains(got, "later item plan") {
+		t.Errorf("item plan selection: %q", got)
+	}
+	if len(f.Issues[0].Comments) != 2 || !strings.Contains(f.Issues[0].Comments[1].Body, "Unicode slice plan") {
+		t.Errorf("milestone slice plans: %+v", f.Issues[0].Comments)
+	}
+	if len(f.Issues[1].Comments) != 0 {
+		t.Errorf("invalid item plan migrated: %+v", f.Issues[1].Comments)
 	}
 	if got := f.Issues[4].Comments[0].Body; !strings.Contains(got, "[B2]") && !strings.Contains(got, "F4") {
 		t.Errorf("design not rewritten: %q", got)

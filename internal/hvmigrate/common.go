@@ -23,7 +23,7 @@ var (
 	ErrGit = errors.New("git")
 )
 
-// word or phrase, for the verb's failure data.
+// Refusal names the blocked safety precondition and its explanation.
 type Refusal struct{ Blocked, Message string }
 
 func (r *Refusal) Error() string { return r.Message }
@@ -46,8 +46,6 @@ func getString(o *jsonx.Object, k string) string {
 	s, _ := v.(string)
 	return s
 }
-
-// stampVersion writes rota.version and drops the legacy forms: hv.version and
 
 func copyFile(src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o777); err != nil {

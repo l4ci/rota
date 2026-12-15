@@ -246,12 +246,8 @@ func Removed(root string) []string {
 // into issues.source and forge.provider; `config check` names them.
 func Legacy(root string) []string {
 	out := []string{}
-	raw, err := os.ReadFile(configPath(root))
-	if err != nil {
-		return out
-	}
-	doc, ok := decodeObject(raw)
-	if !ok {
+	doc := readObject(configPath(root))
+	if doc == nil {
 		return out
 	}
 	for _, k := range LegacyKeys {

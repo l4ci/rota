@@ -143,7 +143,8 @@ func readTestAuditTelemetry(c *Ctx, root string, cfg any) (suiteaudit.Telemetry,
 			return 0, err
 		}
 		n, ok := jsonx.Int(v)
-		if !ok || n < 0 {
+		min, max := config.Bounds(key)
+		if !ok || n < min || n > max {
 			return 0, Usage("%s must be an integer, 0 or more", key)
 		}
 		return n, nil

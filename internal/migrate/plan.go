@@ -84,9 +84,45 @@ func readDirOpt(path string) ([]os.DirEntry, error) {
 	return entries, nil
 }
 
+type planFiles func() (map[string]string, map[string][]migSlice, error)
+
+// planCatalog lazily indexes optional plan filenames once for both planning passes.
+// os.ReadDir returns names sorted, preserving the first matching item plan.
+func planCatalog(root string) planFiles {
+	var items map[string]string
+	var slices map[string][]migSlice
+	var err error
+	return func() (map[string]string, map[string][]migSlice, error) {
+		if items != nil {
+			return items, slices, err
+		}
+		items, slices = map[string]string{}, map[string][]migSlice{}
+		var entries []os.DirEntry
+		entries, err = readDirOpt(rotatree.File(root, rotatree.PlansDir))
+		if err != nil {
+			return items, slices, err
+		}
+		re := regexp.MustCompile(`\A(` + milestone.TokenPattern + `)-(` + itemid.IDPattern(1) + `)\.md\z|\A([\s\S]*)-(S\p{Nd}+)\.md\z`)
+		for _, e := range entries {
+			m := re.FindStringSubmatch(e.Name())
+			if m == nil {
+				continue
+			}
+			if m[1] != "" {
+				if _, ok := items[m[2]]; !ok {
+					items[m[2]] = e.Name()
+				}
+			} else {
+				slices[m[3]] = append(slices[m[3]], migSlice{m[4], e.Name()})
+			}
+		}
+		return items, slices, nil
+	}
+}
+
 // planItems is the open Bugs, Features and Tasks bullets of BACKLOG.md with
 // their detail, proof, design and plan text. warn gets the drop notices.
-func planItems(root, backlogText string, warn func(string)) ([]*migItem, error) {
+func planItems(root, backlogText string, warn func(string), plans planFiles) ([]*migItem, error) {
 	rota := rotatree.Dir(root)
 	var items []*migItem
 	for _, e := range backlog.OpenBullets(backlogText) {
@@ -160,23 +196,14 @@ func planItems(root, backlogText string, warn func(string)) ([]*migItem, error) 
 		if err != nil {
 			return nil, err
 		}
-		plans, err := readDirOpt(filepath.Join(rota, rotatree.PlansDir))
+		itemPlans, _, err := plans()
 		if err != nil {
 			return nil, err
 		}
-		var names []string
-		for _, p := range plans {
-			names = append(names, p.Name())
-		}
-		sort.Strings(names)
-		planRe := regexp.MustCompile(`\A` + milestone.TokenPattern + `-` + regexp.QuoteMeta(e.ID) + `\.md\z`)
-		for _, n := range names {
-			if planRe.MatchString(n) {
-				it.plan, err = readOpt(filepath.Join(rota, rotatree.PlansDir, n))
-				if err != nil {
-					return nil, err
-				}
-				break
+		if name, ok := itemPlans[e.ID]; ok {
+			it.plan, err = readOpt(filepath.Join(rota, rotatree.PlansDir, name))
+			if err != nil {
+				return nil, err
 			}
 		}
 		items = append(items, it)
@@ -230,7 +257,7 @@ func planItems(root, backlogText string, warn func(string)) ([]*migItem, error) 
 
 // planMilestones is the planned and active milestones of .rota/milestones with
 // their slice plans.
-func planMilestones(root string) ([]*migMilestone, error) {
+func planMilestones(root string, plans planFiles) ([]*migMilestone, error) {
 	rota := rotatree.Dir(root)
 	entries, err := readDirOpt(filepath.Join(rota, rotatree.MilestonesDir))
 	if err != nil {
@@ -282,28 +309,20 @@ func planMilestones(root string) ([]*migMilestone, error) {
 		case []string:
 			ms.depends = milestone.IDs(strings.Join(d, ", "))
 		}
-		plans, err := readDirOpt(filepath.Join(rota, rotatree.PlansDir))
+		_, slicePlans, err := plans()
 		if err != nil {
 			return nil, err
 		}
-		var pn []string
-		for _, p := range plans {
-			pn = append(pn, p.Name())
-		}
-		sort.Strings(pn)
-		sliceRe := regexp.MustCompile(`\A` + regexp.QuoteMeta(mid) + `-(S\p{Nd}+)\.md\z`)
-		for _, n := range pn {
-			if sm := sliceRe.FindStringSubmatch(n); sm != nil {
-				t, err := readOpt(filepath.Join(rota, rotatree.PlansDir, n))
-				if err != nil {
-					return nil, err
-				}
-				txt := ""
-				if t != nil {
-					txt = *t
-				}
-				ms.slices = append(ms.slices, migSlice{sm[1], txt})
+		for _, p := range slicePlans[mid] {
+			t, err := readOpt(filepath.Join(rota, rotatree.PlansDir, p.text))
+			if err != nil {
+				return nil, err
 			}
+			txt := ""
+			if t != nil {
+				txt = *t
+			}
+			ms.slices = append(ms.slices, migSlice{p.unit, txt})
 		}
 		out = append(out, ms)
 	}
@@ -322,7 +341,7 @@ type tokenMatch struct {
 func tokenMatches(s string) []tokenMatch {
 	var out []tokenMatch
 	for i := 0; i < len(s); {
-		r, n := utf8.DecodeRuneInString(s[i:])
+		_, n := utf8.DecodeRuneInString(s[i:])
 		if n == 1 && strings.IndexByte(itemid.ItemLetters, s[i]) >= 0 {
 			prev, _ := utf8.DecodeLastRuneInString(s[:i])
 			if i == 0 || !(pystr.IsWord(prev) || prev == '/' || prev == '-') {
@@ -344,7 +363,6 @@ func tokenMatches(s string) []tokenMatch {
 				}
 			}
 		}
-		_ = r
 		i += n
 	}
 	return out

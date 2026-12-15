@@ -194,7 +194,7 @@ func rewriteGitignore(s string) (string, int) {
 		cr := l[len(t):]
 		switch {
 		case t == "# ── hv ──":
-			lines[i] = "# ── rota ──" + cr
+			lines[i] = initproj.RotaHeader + cr
 			n++
 		case gitignoreHv.MatchString(t):
 			lines[i] = gitignoreHv.ReplaceAllString(t, "${1}.rota${2}") + cr

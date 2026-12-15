@@ -12,7 +12,8 @@ import (
 )
 
 const (
-	rotaHeader      = "# ── rota ──"
+	// RotaHeader begins the managed rota ignore block, including migrated blocks.
+	RotaHeader      = "# ── rota ──"
 	umbrellaHeader  = "# ── rota umbrella ──"
 	worktreesHeader = "# Worker worktrees (rota worker pool, parallel rounds)"
 )
@@ -23,7 +24,7 @@ func relDir(name string) string  { return rotatree.Rel(name) + "/" }
 // ignoreLines is the managed block: most of .rota/ travels with the repo, so only
 // machine-specific or regenerated paths are ignored. The header is first.
 var ignoreLines = []string{
-	rotaHeader,
+	RotaHeader,
 	rel(rotatree.StatusFile),
 	rel(rotatree.ReposFile),
 	rel(rotatree.ConfigLocalFile),
@@ -129,7 +130,7 @@ func mergeIgnore(text string, exists bool, header string, wanted []string) strin
 // MergeGitignore is the project init's .gitignore handling: the managed block,
 // then the worktrees directory under its own header.
 func MergeGitignore(cur string, exists bool) string {
-	out := mergeIgnore(cur, exists, rotaHeader, ignoreLines[1:])
+	out := mergeIgnore(cur, exists, RotaHeader, ignoreLines[1:])
 	return mergeIgnore(out, true, worktreesHeader, []string{worktreesLine})
 }
 
