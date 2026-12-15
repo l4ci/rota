@@ -333,3 +333,21 @@ func TestBacktickInFenceInfoLeavesHeadingsVisible(t *testing.T) {
 		t.Fatalf("Body(After) = %q, want newline + body + newline", got)
 	}
 }
+
+func TestReplaceBodyLayout(t *testing.T) {
+	cases := []struct{ name, in, body, want string }{
+		{"middle gets trailing blank", "## A\nold\n\n## B\nb\n", "x\ny", "## A\n\nx\ny\n\n## B\nb\n"},
+		{"last has no trailing blank", "## A\nold\n\n## B\nb\n\n", "x", "## A\nold\n\n## B\n\nx\n"},
+		{"caller newlines are normalised", "## A\nold\n## B\n", "\n\nx\n\n", "## A\n\nx\n\n## B\n"},
+		{"missing section appended", "## A\na\n", "x", "## A\na\n\n## B\n\nx\n"},
+	}
+	for _, c := range cases {
+		name := "B"
+		if c.name == "middle gets trailing blank" || c.name == "caller newlines are normalised" {
+			name = "A"
+		}
+		if got := ReplaceBody(c.in, name, c.body); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
