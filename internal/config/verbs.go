@@ -272,10 +272,10 @@ func LocalListMaskWarning(env cfgdir.Env, root, key string, value any) string {
 	return ""
 }
 
-// ReadLayer is os.ReadFile for a project layer (config.json or
-// config.local.json), with the one rule every reader and writer of those two
-// shares: a blank file, one holding only whitespace, reads as {}. A file that
-// does not parse is returned as it is, for the caller to refuse.
+// ReadLayer is os.ReadFile for a config layer (global, project or local),
+// with the one rule every reader and writer shares: a blank file, one holding
+// only whitespace, reads as {}. A file that does not parse is returned as it is,
+// for the caller to refuse.
 func ReadLayer(path string) ([]byte, error) {
 	raw, err := os.ReadFile(path)
 	if err == nil && len(bytes.TrimSpace(raw)) == 0 {
