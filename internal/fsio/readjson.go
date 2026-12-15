@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/jsonx"
 )
@@ -46,10 +47,10 @@ func LoadJSON(path string, def any) any {
 }
 
 // ReadJSON decodes the JSON state file at path into a T. A missing file is
-// found=false with no error; an empty or malformed one is an error wrapping
-// ErrUnreadable that names path; any other read failure is returned as is.
-// The caller keeps its own validation of the decoded value, and decides what
-// an unreadable file means for it.
+// found=false with no error; an empty, malformed or invalid UTF-8 file is an
+// error wrapping ErrUnreadable that names path. Any other read failure is
+// returned as is. The caller keeps its own validation of the decoded value,
+// and decides what an unreadable file means for it.
 func ReadJSON[T any](path string) (v T, found bool, err error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -57,6 +58,9 @@ func ReadJSON[T any](path string) (v T, found bool, err error) {
 	}
 	if err != nil {
 		return v, false, err
+	}
+	if !utf8.Valid(b) {
+		return v, false, fmt.Errorf("%w: %s is not valid UTF-8; fix or remove it, rota will not overwrite it", ErrUnreadable, path)
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		var zero T

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/landing"
@@ -174,23 +175,34 @@ func TestRecordVerifiedBaseKeepsRecordsOnReadError(t *testing.T) {
 }
 
 func TestRecordVerifiedBaseReplacesCorruptStore(t *testing.T) {
-	root := gittest.NewRepo(t, "main")
-	p, err := verifiedBasePath(bg, git.Exec, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte("{"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	rec := VerifiedBase{Base: "main", Commit: "c", Tree: gittest.Run(t, root, "rev-parse", "HEAD^{tree}"), By: "gate", At: "now", Commands: []string{"true"}}
-	if err := RecordVerifiedBase(bg, git.Exec, root, rec); err != nil {
-		t.Fatal(err)
-	}
-	if _, match, reason, err := MatchVerifiedBase(bg, git.Exec, root, "main", []string{"true"}); err != nil || !match {
-		t.Fatalf("corrupt store not replaced: %s %v", reason, err)
+	for name, raw := range map[string]string{
+		"malformed JSON": "{",
+		"invalid UTF-8":  "{\"a\":{\"by\":\"x\xffy\"}}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := gittest.NewRepo(t, "main")
+			p, err := verifiedBasePath(bg, git.Exec, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(raw), 0644); err != nil {
+				t.Fatal(err)
+			}
+			rec := VerifiedBase{Base: "main", Commit: "c", Tree: gittest.Run(t, root, "rev-parse", "HEAD^{tree}"), By: "gate", At: "now", Commands: []string{"true"}}
+			if err := RecordVerifiedBase(bg, git.Exec, root, rec); err != nil {
+				t.Fatal(err)
+			}
+			if _, match, reason, err := MatchVerifiedBase(bg, git.Exec, root, "main", []string{"true"}); err != nil || !match {
+				t.Fatalf("corrupt store not replaced: %s %v", reason, err)
+			}
+			records, found, err := fsio.ReadJSON[map[string]VerifiedBase](p)
+			if err != nil || !found || len(records) != 1 {
+				t.Fatalf("got %v found=%v err=%v, want only the new record", records, found, err)
+			}
+		})
 	}
 }
 
