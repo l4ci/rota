@@ -21,21 +21,37 @@ func normalizeSetField(field, value string, fileMode bool) (string, string, erro
 	if !slices.Contains(allowed, field) {
 		return "", "", errf(ErrInvalid, "%s is not a settable field; pick one of %s", field, strings.Join(allowed, "/"))
 	}
-	// Fold whitespace first so control whitespace still separates words.
-	value = oneLine(strutil.Sanitize(oneLine(value), false))
-	if field == "milestone" && value != "" {
+	value, err := normalizeFieldValue(field, value, fileMode)
+	if err != nil {
+		return "", "", err
+	}
+	return field, value, nil
+}
+
+// normalizeFieldValue is the one value rule Create and set-field share: fold
+// whitespace, strip control and format runes, fold again, then hold a milestone
+// to the ID grammar (one ID in issue mode, a comma list joined ", " in file mode).
+func normalizeFieldValue(field, value string, fileMode bool) (string, error) {
+	value = cleanFieldValue(value)
+	if strings.ToLower(field) == "milestone" && value != "" {
 		ids := strings.Split(value, ",")
 		if !fileMode && len(ids) != 1 {
-			return "", "", errf(ErrInvalid, "expected one milestone ID like M07, got '%s'", value)
+			return "", errf(ErrInvalid, "expected one milestone ID like M07, got '%s'", value)
 		}
 		for i, id := range ids {
 			id = strings.TrimSpace(id)
 			if id == "" || ms.LeadingID(id) != id {
-				return "", "", errf(ErrInvalid, "expected one milestone ID like M07, got '%s'", id)
+				return "", errf(ErrInvalid, "expected one milestone ID like M07, got '%s'", id)
 			}
 			ids[i] = id
 		}
 		value = strings.Join(ids, ", ")
 	}
-	return field, value, nil
+	return value, nil
+}
+
+// cleanFieldValue folds whitespace first so control whitespace still separates
+// words, strips control and format runes, then folds again.
+func cleanFieldValue(value string) string {
+	return oneLine(strutil.Sanitize(oneLine(value), false))
 }
