@@ -18,9 +18,9 @@ type Listener struct{ Port, PID int }
 // scanTimeout bounds one ss or lsof call, so a hung scanner cannot stall a caller.
 const scanTimeout = 20 * time.Second
 
-// ScanFunc runs the listener scanner name with args and returns its stdout;
+// ScanFunc runs the scanner name with args and returns its stdout;
 // ok is false when the tool is missing or exited non-zero. A test of the
-// listener scan sets Real.Scan.
+// listener or cwd scan sets Real.Scan.
 type ScanFunc func(ctx context.Context, name string, args ...string) (stdout string, ok bool)
 
 func (r Real) scan(ctx context.Context, name string, args ...string) (string, bool) {

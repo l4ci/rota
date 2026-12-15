@@ -159,6 +159,87 @@ func TestParseLsofCwd(t *testing.T) {
 	}
 }
 
+func TestRealCwdReadsProcRoot(t *testing.T) {
+	r := Real{Proc: t.TempDir(), Scan: func(context.Context, string, ...string) (string, bool) {
+		t.Error("scanner ran despite a readable cwd link")
+		return "", false
+	}}
+	dir := filepath.Join(r.Proc, strconv.Itoa(selfPID()))
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := t.TempDir()
+	if err := os.Symlink(want, filepath.Join(dir, "cwd")); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Cwd(selfPID()); got != want {
+		t.Fatalf("Cwd = %q, want %q", got, want)
+	}
+}
+
+func TestRealCwdFallsBackToScan(t *testing.T) {
+	r := Real{Proc: noProc(t), Scan: func(_ context.Context, name string, args ...string) (string, bool) {
+		if name != "lsof" || !reflect.DeepEqual(args, []string{"-a", "-p", "4242", "-d", "cwd", "-Fn"}) {
+			t.Errorf("unexpected scan: %s %v", name, args)
+		}
+		return "p4242\nn/recorded/cwd\n", true
+	}}
+	if got := r.Cwd(4242); got != "/recorded/cwd" {
+		t.Fatalf("Cwd = %q, want /recorded/cwd", got)
+	}
+}
+
+func TestRealCwdScanFailureReturnsEmpty(t *testing.T) {
+	r := Real{Proc: noProc(t), Scan: func(context.Context, string, ...string) (string, bool) {
+		// Even partial stdout from a failed scan must not supply a cwd.
+		return "p4242\nn/untrusted/cwd\n", false
+	}}
+	if got := r.Cwd(4242); got != "" {
+		t.Fatalf("Cwd after scan failure = %q, want empty", got)
+	}
+}
+
+// Keep each ps reader's field-count and bad-row policy while sharing lstart.
+func TestPSReadersKeepValidation(t *testing.T) {
+	const date = "Sun Oct  5 09:03:07 2025"
+	want := uint64(time.Date(2025, 10, 5, 9, 3, 7, 0, time.Local).Unix())
+	for _, tc := range []struct {
+		name, stat, table string
+		ok                bool
+	}{
+		{"valid", "1 " + date, "4242 1 " + date + " /Applications/My  App/my app", true},
+		{"bad parent", "x " + date, "4242 x " + date + " /bin/x", false},
+		{"short", "1 Sun Oct 5 2025", "4242 1 " + date, false},
+		{"bad date", "1 Sun Oct 32 09:03:07 2025", "4242 1 Sun Oct 32 09:03:07 2025 /bin/x", false},
+		{"nonpositive start", "1 Mon Jan 1 00:00:00 1900", "4242 1 Mon Jan 1 00:00:00 1900 /bin/x", false},
+		{"zero start", "1 " + time.Unix(0, 0).In(time.Local).Format("Mon Jan _2 15:04:05 2006"), "4242 1 " + time.Unix(0, 0).In(time.Local).Format("Mon Jan _2 15:04:05 2006") + " /bin/x", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Real{Proc: noProc(t), PS: func(...string) (string, error) { return tc.stat, nil }}
+			pp, start, ok := r.Stat(4242)
+			if ok != tc.ok || (ok && (pp != 1 || start != want)) {
+				t.Errorf("Stat = %d %d %v, want valid=%v", pp, start, ok, tc.ok)
+			}
+			rows := parsePSTable("garbage\n" + tc.table + "\n9999 1 " + date + " /bin/sh\n")
+			row, ok := rows[4242]
+			if ok != tc.ok || (ok && (row.PPID != 1 || row.Start != want || row.Comm != "my app" || row.Exe != "/Applications/My  App/my app")) {
+				t.Errorf("table row = %+v, %v, want valid=%v", row, ok, tc.ok)
+			}
+			wantRows := 1
+			if tc.ok {
+				wantRows++
+			}
+			if len(rows) != wantRows || rows[9999].Comm != "sh" {
+				t.Errorf("bad rows must not discard the valid row: %+v", rows)
+			}
+		})
+	}
+	r := Real{Proc: noProc(t), PS: func(...string) (string, error) { return "1 " + date + " extra", nil }}
+	if _, _, ok := r.Stat(4242); ok {
+		t.Error("Stat accepted more than six fields")
+	}
+}
+
 // psTable is a Real over a recorded ps table keyed by pid: "ppid lstart" and comm.
 func psTable(rows map[string][2]string) Real {
 	return Real{PS: func(args ...string) (string, error) {

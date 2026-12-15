@@ -74,7 +74,10 @@ func Text() Codec[Stamp] {
 			}
 			s := Stamp{PID: pid}
 			if len(f) > 1 {
-				s.Start, _ = strconv.ParseUint(f[1], 10, 64)
+				s.Start, err = strconv.ParseUint(f[1], 10, 64)
+				if err != nil {
+					return Stamp{}, false
+				}
 			}
 			return s, true
 		},

@@ -174,7 +174,7 @@ func TestTextCodec(t *testing.T) {
 			t.Errorf("decode %q = %+v, %v", body, got, ok)
 		}
 	}
-	for _, bad := range []string{"", "  \n", "abc"} {
+	for _, bad := range []string{"", "  \n", "abc", "4242 x\n", "4242 -1\n", "4242 18446744073709551616\n"} {
 		if _, ok := c.Decode([]byte(bad)); ok {
 			t.Errorf("decode %q succeeded", bad)
 		}
