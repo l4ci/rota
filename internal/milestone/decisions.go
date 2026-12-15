@@ -27,9 +27,5 @@ func AppendDecision(text, ref, gist string) (out string, changed bool) {
 			lines = append(lines, l)
 		}
 	}
-	body := "\n" + strings.Join(append(lines, line), "\n") + "\n"
-	if s, e, ok := section.Find(text, DecisionsSection); ok && e < len(text) && s <= e {
-		body += "\n"
-	}
-	return section.Replace(text, DecisionsSection, body), true
+	return section.ReplaceBody(text, DecisionsSection, strings.Join(append(lines, line), "\n")), true
 }
