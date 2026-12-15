@@ -90,12 +90,34 @@ func TestRoundBounceRefusesWithoutBlockingFindings(t *testing.T) {
 }
 
 func TestRoundBounceCountsWithABlockingFinding(t *testing.T) {
-	dir, head := bounceFixture(t, `{"findings":[{"severity":"minor","title":"nit"},{"severity":"major","title":"real"}]}`)
-	if code, _, errOut := rotaIn(t, dir, "round", "bounce", "31", "--head", head, "--json"); code != 0 {
-		t.Fatalf("blocking finding: %d %s", code, errOut)
-	}
-	if n := worker.LoadRegistryTolerant(dir).Bounces("31"); n != 1 {
-		t.Errorf("registry says %d bounces, want 1", n)
+	for _, mode := range []string{"explicit", "resolved", "forced-resolved"} {
+		t.Run(mode, func(t *testing.T) {
+			dir, head := bounceFixture(t, `{"findings":[{"severity":"minor","title":"nit"},{"severity":"major","title":"real"}]}`)
+			args := []string{"round", "bounce", "31", "--json"}
+			switch mode {
+			case "explicit":
+				args = append(args, "--head", head)
+			case "forced-resolved":
+				args = append(args, "--force")
+			}
+			for attempt := 1; attempt <= 2; attempt++ {
+				code, out, errOut := rotaIn(t, dir, args...)
+				if code != 0 {
+					t.Fatalf("bounce %d: %d %s %s", attempt, code, out, errOut)
+				}
+				if n := data(t, out)["bounces"]; n != float64(1) {
+					t.Errorf("bounce %d reports %v bounces, want 1", attempt, n)
+				}
+			}
+			reg := worker.LoadRegistryTolerant(dir)
+			t.Logf("after two calls: bounces=%d head=%q", reg.Bounces("31"), reg.BounceHead("31"))
+			if n := reg.Bounces("31"); n != 1 {
+				t.Errorf("registry says %d bounces, want 1", n)
+			}
+			if got := reg.BounceHead("31"); got != head {
+				t.Errorf("recorded head %q, want %q", got, head)
+			}
+		})
 	}
 }
 
