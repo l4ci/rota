@@ -238,7 +238,9 @@ func (r Real) Comm(pid int) string {
 }
 
 // Cgroup is the systemd unit pid runs in, read from /proc/<pid>/cgroup: the
-// innermost path component ending in ".service" or ".scope". ok is false where
+// first ".service" or ".scope" path component after the user manager's
+// `user@<uid>.service` (the unit systemd counts it in, not a nested payload
+// scope). ok is false where
 // /proc is absent, the file is unreadable or the path names no unit.
 func (r Real) Cgroup(pid int) (unit string, ok bool) {
 	b, err := os.ReadFile(filepath.Join(r.procRoot(), strconv.Itoa(pid), "cgroup"))
@@ -257,9 +259,15 @@ func ParseCgroupUnit(text string) (string, bool) {
 			continue
 		}
 		parts := strings.Split(f[2], "/")
-		for i := len(parts) - 1; i >= 0; i-- {
-			if strings.HasSuffix(parts[i], ".service") || strings.HasSuffix(parts[i], ".scope") {
-				return parts[i], true
+		for i, p := range parts {
+			if strings.HasPrefix(p, "user@") && strings.HasSuffix(p, ".service") {
+				parts = parts[i+1:]
+				break
+			}
+		}
+		for _, p := range parts {
+			if strings.HasSuffix(p, ".service") || strings.HasSuffix(p, ".scope") {
+				return p, true
 			}
 		}
 	}

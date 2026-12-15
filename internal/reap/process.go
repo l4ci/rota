@@ -282,8 +282,8 @@ func parentGone(src interface {
 const herdrCoreUnit = "herdr-core.service"
 
 // managerChildHold decides what a child of the user's service manager is: ""
-// when its cgroup proves an orphan, else why it is held. A `.scope` unit and
-// the terminal host's own unit prove an orphan; any other `.service` may be a
+// when its cgroup proves an orphan, else why it is held. Only a `.scope` unit
+// and the terminal host's own unit prove an orphan; any other unit may be a
 // user service. A cgroup rota cannot read holds (fail closed).
 func (s *state) managerChildHold(src interface{ Comm(int) string }, pid int, ppids map[int]int) string {
 	cg, ok := s.in.Procs.(interface{ Cgroup(int) (string, bool) })
@@ -294,7 +294,7 @@ func (s *state) managerChildHold(src interface{ Comm(int) string }, pid int, ppi
 	if !ok {
 		return "its cgroup cannot be read: it may be a user service"
 	}
-	if !strings.HasSuffix(unit, ".service") || unit == herdrCoreUnit {
+	if strings.HasSuffix(unit, ".scope") || unit == herdrCoreUnit {
 		return ""
 	}
 	if s.hostUnits == nil {
@@ -310,7 +310,7 @@ func (s *state) managerChildHold(src interface{ Comm(int) string }, pid int, ppi
 	if s.hostUnits[unit] {
 		return ""
 	}
-	return "runs in user service " + unit
+	return "runs in unit " + unit + ": it may be a user service"
 }
 
 // shieldedAbove reports whether u or an ancestor is a session or host server,
@@ -382,13 +382,15 @@ func (s *state) heldProcess(o orphan, found []orphan, uses []ProcUse, ages map[s
 	}
 	// (a2) the worktree kind would keep this checkout (AC-3 of #5531).
 	if h := s.live.checkoutHold(o.root); h != "" {
-		return h + " " + s.display(o.root)
+		return "checkout " + s.display(o.root) + " " + h
 	}
 	// (b) another live process uses its root: the run is still going. Every
 	// orphan tree in the same root is what is to be ended, so it does not count.
 	mine := map[int]bool{}
 	for _, f := range found {
-		if f.root == o.root {
+		// An orphan held as a possible user service is alive: it counts as a
+		// live process using the root, not as part of what is to be ended.
+		if f.root == o.root && f.hold == "" {
 			for _, k := range f.tree {
 				mine[k.pid] = true
 			}

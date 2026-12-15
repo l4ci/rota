@@ -652,7 +652,8 @@ func TestProcessUnderManagerIsProvenByCgroup(t *testing.T) {
 		held         string // substring of Held, "" for a candidate
 	}{
 		{name: "scope", cgroup: "app-x.scope"},
-		{name: "user service", cgroup: "npm-dev.service", held: "user service npm-dev.service"},
+		{name: "user service", cgroup: "npm-dev.service", held: "unit npm-dev.service"},
+		{name: "other unit kind", cgroup: "x.slice", held: "unit x.slice"},
 		{name: "herdr-core unit", cgroup: "herdr-core.service"},
 		{name: "tmux server unit", cgroup: "tmux-host.service", edit: func(w *procWorld) { w.p[4973].cgroup = "tmux-host.service" }},
 		{name: "unreadable", cgroup: "", held: "cgroup cannot be read"},
@@ -677,5 +678,22 @@ func TestProcessUnderManagerIsProvenByCgroup(t *testing.T) {
 	w.p[501].ppid, w.p[501].cgroup = 1, ""
 	if res := findProcs(t, procInput(t, w)); len(res.Candidates) != 1 || res.Candidates[0].Held != "" {
 		t.Errorf("ppid 1: candidates = %v", ids(res.Candidates))
+	}
+}
+
+// A held user service in a root is a live process using it: a ppid-1 orphan in
+// the same root is held too, not ended beside the running service.
+func TestProcessHeldServiceHoldsOrphanInSameRoot(t *testing.T) {
+	w := world()
+	w.p[501].cgroup = "npm-dev.service"
+	w.p[510] = &fp{ppid: 1, start: 5100, comm: "node", paths: []string{"/r/.worktrees/kit/web"}}
+	res := findProcs(t, procInput(t, w))
+	if len(res.Candidates) != 2 {
+		t.Fatalf("candidates = %v", ids(res.Candidates))
+	}
+	for _, c := range res.Candidates {
+		if c.Held == "" {
+			t.Errorf("%s is not held: %v", c.ID, ids(res.Candidates))
+		}
 	}
 }

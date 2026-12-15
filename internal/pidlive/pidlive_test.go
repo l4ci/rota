@@ -192,7 +192,9 @@ func TestParseCgroupUnit(t *testing.T) {
 		"0::/user.slice/user-1000.slice/user@1000.service/app.slice/npm.service\n": "npm.service",
 		"0::/user.slice/user@1000.service/app.slice/vte-spawn-1.scope/sub\n":       "vte-spawn-1.scope",
 		"1:cpu:/x\n1:name=systemd:/user.slice/app.slice/a.service\n":               "a.service",
-		"0::/\n": "",
+		"0::/user.slice/user@1000.service/app.slice/foo.service/payload.scope\n":   "foo.service",
+		"0::/system.slice/ssh.service\n":                                           "ssh.service",
+		"0::/\n":                                                                   "",
 	} {
 		got, ok := ParseCgroupUnit(in)
 		if got != want || ok != (want != "") {

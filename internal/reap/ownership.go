@@ -117,11 +117,11 @@ func (o *ownership) checkoutHold(root string) string {
 		}
 		switch {
 		case c.isLocked:
-			return "checkout is locked"
+			return "is locked"
 		case protectedBranch(c.branch, o.base):
-			return "checkout is on parked or base branch " + c.branch
+			return "is on parked or base branch " + c.branch
 		case o.slotHolds(c.path), o.rowAgent[filepath.Base(c.path)]:
-			return "checkout is held by a registered slot"
+			return "is held by a registered slot"
 		}
 	}
 	return ""
