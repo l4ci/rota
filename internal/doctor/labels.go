@@ -30,7 +30,7 @@ func labelCheck(state LabelState) Check {
 		return Check{Name: "labels", Status: Skip, Detail: "name-only tracker: registry definition checks are report-only; labels cannot be synchronized"}
 	}
 	var missing, undescribed []string
-	for _, change := range labels.Diff(state.Entries, state.Existing, state.Used, state.Metadata, state.Matcher) {
+	for _, change := range labels.Diff(state.Entries, state.Existing, state.Used, true, state.Matcher) {
 		switch change.Kind {
 		case labels.Missing:
 			missing = append(missing, change.Label.Name)

@@ -109,15 +109,6 @@ func baselinePath(ctx context.Context, run Runner, dir string) (string, error) {
 	return rotastate.File(common, baselineName), nil
 }
 
-// Record writes the current repo-scope config as the baseline.
-func Record(ctx context.Context, run Runner, dir string) error {
-	save, err := Snapshot(ctx, run, dir)
-	if err != nil {
-		return err
-	}
-	return save()
-}
-
 // Snapshot reads the current repo-scope config and writes nothing. save records
 // that reading as the baseline, so a caller can take it before an operation and
 // keep it only if the operation succeeds.
@@ -146,8 +137,8 @@ func write(path string, cur map[string]string) error {
 }
 
 // Check compares the current repo-scope config with the baseline, ignoring
-// branch tracking keys. It never writes. With no baseline recorded it reports HasBaseline false, nothing
-// drifted, and the risky keys already present.
+// branch tracking keys. It never writes. With no baseline recorded it reports
+// HasBaseline false, nothing drifted, and the risky keys already present.
 func Check(ctx context.Context, run Runner, dir string) (Drift, error) {
 	path, err := baselinePath(ctx, run, dir)
 	if err != nil {
