@@ -85,11 +85,11 @@ func (e globalCorrupt) Error() string        { return e.path + " is not a valid 
 func (e globalCorrupt) Is(target error) bool { return target == ErrCorrupt }
 
 // LoadGlobal is the global config's values by dotted schema key. A missing
-// file is no values and no error; a file that is not a JSON object is an error
-// (ErrCorrupt), for the caller to warn about. Keys outside the schema, the
-// project-owned ones, round.role and nulls are dropped.
+// or blank file is no values and no error. A non-blank file that is not a JSON
+// object is an error (ErrCorrupt), for the caller to warn about. Keys outside
+// the schema, the project-owned ones, round.role and nulls are dropped.
 func LoadGlobal(dir string) (map[string]any, error) {
-	raw, err := os.ReadFile(GlobalPath(dir))
+	raw, err := ReadLayer(GlobalPath(dir))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -118,7 +118,7 @@ func LoadGlobal(dir string) (map[string]any, error) {
 func updateGlobal(dir string, stamp bool, mutate func(any) (any, error)) error {
 	var undo func()
 	path := GlobalPath(dir)
-	err := fsio.UpdateJSONStrict(path, jsonx.NewObject(), func(doc any) (any, error) {
+	err := fsio.UpdateJSONStrictBlank(path, jsonx.NewObject(), func(doc any) (any, error) {
 		if stamp {
 			prev, perr := os.ReadFile(globalStampPath(dir))
 			had := perr == nil

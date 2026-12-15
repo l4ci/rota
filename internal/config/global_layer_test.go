@@ -133,20 +133,6 @@ func TestGlobalChangeReachesEveryProject(t *testing.T) {
 	}
 }
 
-func TestMissingOrCorruptGlobalIsSkipped(t *testing.T) {
-	root, env := layerRig(t, "", `{"work":{"mergeStrategy":"pr"}}`, "")
-	if e := showOne(t, env, root, "work.mergeStrategy"); e.Value != "pr" || e.Source != "project" {
-		t.Errorf("missing global: %v (%s)", e.Value, e.Source)
-	}
-	root, env = layerRig(t, `{not json`, `{"work":{"mergeStrategy":"pr"}}`, "")
-	if e := showOne(t, env, root, "work.mergeStrategy"); e.Value != "pr" {
-		t.Errorf("corrupt global: %v", e.Value)
-	}
-	if e := showOne(t, env, root, "work.isolation"); e.Source != "default" {
-		t.Errorf("corrupt global leaked: %v (%s)", e.Value, e.Source)
-	}
-}
-
 func TestResetAppliesTheRequiredKeyRule(t *testing.T) {
 	const key = "docs.path" // a required key
 	cases := []struct {

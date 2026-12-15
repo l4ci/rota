@@ -138,23 +138,64 @@ func TestSetupOffersGlobalAsDefault(t *testing.T) {
 	}
 }
 
-func TestInitWarnsOnCorruptGlobal(t *testing.T) {
-	gdir := isolateGlobal(t)
-	writeFile(t, config.GlobalPath(gdir), `{not json`)
-	dir := t.TempDir()
-	var warn bytes.Buffer
-	old := config.WarnWriter
-	config.WarnWriter = &warn
-	t.Cleanup(func() { config.WarnWriter = old })
-	code, _, errOut := initRun(t, dir, "init")
-	if code != 0 {
-		t.Errorf("want success, got %d %q", code, errOut)
-	}
-	if !strings.Contains(warn.String(), "global config skipped") {
-		t.Errorf("no corrupt-global warning, got %q", warn.String())
-	}
-	if v := cfgValue(t, dir, "work.isolation"); v != "branch" {
-		t.Errorf("work.isolation = %v", v)
+func TestGlobalConfigFileShapes(t *testing.T) {
+	for _, tc := range []struct {
+		name, body       string
+		missing, corrupt bool
+	}{
+		{name: "missing", missing: true},
+		{name: "zero-byte"},
+		{name: "whitespace", body: " \n\t "},
+		{name: "syntax-error", body: "{not json", corrupt: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gdir := isolateGlobal(t)
+			path := config.GlobalPath(gdir)
+			if !tc.missing {
+				writeFile(t, path, tc.body)
+			}
+			dir := trackerProject(t, `{"work":{"mergeStrategy":"pr"}}`)
+			var warn bytes.Buffer
+			old := config.WarnWriter
+			config.WarnWriter = &warn
+			t.Cleanup(func() { config.WarnWriter = old })
+			if code, _, errOut := initRun(t, dir, "init"); code != 0 {
+				t.Fatalf("init: %d %s", code, errOut)
+			}
+			for range 2 {
+				if v := cfgValue(t, dir, "work.isolation"); v != "branch" {
+					t.Errorf("work.isolation = %v, want default branch", v)
+				}
+				if v := cfgValue(t, dir, "work.mergeStrategy"); v != "pr" {
+					t.Errorf("work.mergeStrategy = %v, want project pr", v)
+				}
+			}
+			wantWarnings, wantSet := 0, 0
+			if tc.corrupt {
+				wantWarnings, wantSet = 1, ExitUnavailable
+			}
+			warnings := strings.Count(warn.String(), "global config skipped")
+			if warnings != wantWarnings {
+				t.Errorf("warnings = %d, want %d: %s", warnings, wantWarnings, &warn)
+			}
+			if tc.corrupt && !strings.Contains(warn.String(), path+" is not a valid JSON object") {
+				t.Errorf("corrupt warning does not name file: %s", &warn)
+			}
+			code, _, errOut := initRun(t, dir, "config", "set", "--global", "work.isolation", "worktree")
+			t.Logf("input bytes=%d; warnings=%d; set exit=%d", len(tc.body), warnings, code)
+			if code != wantSet {
+				t.Errorf("set --global: exit %d, want %d: %s", code, wantSet, errOut)
+			}
+			if tc.corrupt {
+				if raw, err := os.ReadFile(path); err != nil || string(raw) != tc.body {
+					t.Errorf("corrupt global changed: %q, %v", raw, err)
+				}
+			} else if code == 0 {
+				if v := cfgValue(t, dir, "work.isolation"); v != "worktree" {
+					t.Errorf("work.isolation = %v, want written global worktree", v)
+				}
+			}
+		})
 	}
 }
 
