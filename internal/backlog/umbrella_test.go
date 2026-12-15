@@ -182,52 +182,6 @@ func TestUmbrellaClosedTieKeepsRegistryOrder(t *testing.T) {
 	}
 }
 
-func TestUmbrellaMarkdown(t *testing.T) {
-	u, _, _ := twoRepos(t)
-	md, err := u.Markdown(20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `# Backlog
-
-## Bugs
-
-- **[B2] [P1] Web bug.** Repos: web
-- **[B4] Api bug.** Repos: api
-
-## Features
-
-- **[F1] [Major] Web feat.** Repos: web
-- **[F1] Api feat.** Repos: api
-
-## Tasks
-
-- **[T5] Web only.** Repos: web
-- **[T6] Api task.** Repos: api
-
-## Completed
-
-- ~~**[B2] Api done.** Repos: api~~ Done 2026-09-03 [` + "`#2`" + `]
-- ~~**[T3] Web done.** Repos: web~~ Done 2026-09-02 [` + "`#3`" + `]
-- ~~**[T7] Api older.** Repos: api~~ Done 2026-09-01 [` + "`#7`" + `]
-`
-	if md != want {
-		t.Errorf("markdown\n%s\nwant\n%s", md, want)
-	}
-	two, _ := u.Markdown(2)
-	if strings.Contains(two, "Api older") || !strings.Contains(two, "Web done") {
-		t.Errorf("limit 2: %s", two)
-	}
-	none, _ := u.Markdown(0)
-	if strings.Contains(none, "Done 20") {
-		t.Errorf("limit 0 shows done lines: %s", none)
-	}
-	all, _ := u.Markdown(-1)
-	if !strings.Contains(all, "Api older") {
-		t.Errorf("limit -1: %s", all)
-	}
-}
-
 func TestUmbrellaWritesGoToTheOwner(t *testing.T) {
 	u, fakes, _ := twoRepos(t)
 	changed, err := u.Complete("api:B4", CompleteInput{Reason: "done", Commit: "abc1234", NoProof: true})

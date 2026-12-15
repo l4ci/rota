@@ -29,7 +29,7 @@ func (d *runner) ports() (Check, bool) {
 		ls, ok = d.in.Procs.Listeners(d.ctx)
 	}
 	if !ok {
-		return skip("ports", "cannot scan listeners: ss and lsof are missing or failed, so port blocks are not checked"), true
+		return unobserved("ports", "cannot scan listeners: ss and lsof are missing or failed, so port blocks are not checked"), true
 	}
 	var found []string
 	for _, b := range d.in.Slots {

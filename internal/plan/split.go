@@ -10,7 +10,6 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/itemid"
-	"github.com/l4ci/rota/internal/mdfence"
 	"github.com/l4ci/rota/internal/section"
 )
 
@@ -49,63 +48,33 @@ func TaskForSplit(body, criteriaBody, id string) (SplitTask, error) {
 	if !ValidTaskID(id) {
 		return SplitTask{}, exitcode.Errf(exitcode.ExitUsage, "--task must look like T1, got %q", id)
 	}
-	s, e, _ := section.Find(body, "Tasks")
-	raw := body[s:e]
-	lines := strings.SplitAfter(raw, "\n")
-	fenced := map[int]bool{}
-	var fence mdfence.Scanner
-	var offsets []int
-	pos := 0
-	for _, line := range lines {
-		offsets = append(offsets, pos)
-		fenced[pos] = fence.Literal(strings.TrimLeft(strings.TrimRight(line, "\r\n"), " \t"))
-		pos += len(line)
-	}
 	var matches []SplitTask
-	for i := 0; i < len(lines); {
-		m := taskBullet.FindStringSubmatch(strings.TrimRight(lines[i], "\r\n"))
-		if fenced[offsets[i]] || m == nil {
-			i++
+	var blocks [][]string
+	for _, tb := range taskBlocks(body) {
+		if tb.name != id {
 			continue
 		}
-		j := i + 1
-		for j < len(lines) {
-			next := taskBullet.FindStringSubmatch(strings.TrimRight(lines[j], "\r\n"))
-			if !fenced[offsets[j]] && next != nil && len(next[1]) <= len(m[1]) {
-				break
+		t := SplitTask{ID: id, start: tb.start, end: tb.end}
+		m := taskBullet.FindStringSubmatch(tb.head)
+		t.Title = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(tb.head[len(m[0]):]), "*—:- \t"))
+		t.Text = strings.TrimSpace(body[t.start:t.end])
+		for _, line := range tb.lines {
+			if sm := itembody.ServesRe.FindStringSubmatch(line); sm != nil && !placeholder.MatchString(strings.TrimSpace(sm[1])) {
+				t.serves = append(t.serves, itembody.ACIDRe.FindAllString(sm[1], -1)...)
 			}
-			j++
+			if hm := itembody.HonorsRe.FindStringSubmatch(line); hm != nil && !placeholder.MatchString(strings.TrimSpace(hm[1])) {
+				t.honors = append(t.honors, hm[1])
+			}
+			if cm := splitChild.FindStringSubmatch(line); cm != nil {
+				child, err := SplitChildID(cm[1])
+				if err != nil || t.Child != "" {
+					return SplitTask{}, exitcode.Errf(exitcode.ExitRefused, "%s has an invalid or repeated Split child record", id)
+				}
+				t.Child = child
+			}
 		}
-		if m[2] == id {
-			end := e
-			if j < len(lines) {
-				end = s + offsets[j]
-			}
-			t := SplitTask{ID: id, start: s + offsets[i], end: end}
-			t.Title = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(lines[i][len(m[0]):]), "*—:- \t"))
-			t.Text = strings.TrimSpace(body[t.start:t.end])
-			for k := i + 1; k < j; k++ {
-				if fenced[offsets[k]] {
-					continue
-				}
-				line := strings.TrimRight(lines[k], "\r\n")
-				if sm := itembody.ServesRe.FindStringSubmatch(line); sm != nil {
-					t.serves = append(t.serves, itembody.ACIDRe.FindAllString(sm[1], -1)...)
-				}
-				if hm := itembody.HonorsRe.FindStringSubmatch(line); hm != nil {
-					t.honors = append(t.honors, hm[1])
-				}
-				if cm := splitChild.FindStringSubmatch(line); cm != nil {
-					child, err := SplitChildID(cm[1])
-					if err != nil || t.Child != "" {
-						return SplitTask{}, exitcode.Errf(exitcode.ExitRefused, "%s has an invalid or repeated Split child record", id)
-					}
-					t.Child = child
-				}
-			}
-			matches = append(matches, t)
-		}
-		i = j
+		matches = append(matches, t)
+		blocks = append(blocks, tb.lines)
 	}
 	if len(matches) == 0 {
 		return SplitTask{}, exitcode.Errf(exitcode.ExitResolution, "task %s not found under ## Tasks", id)
@@ -120,7 +89,7 @@ func TaskForSplit(body, criteriaBody, id string) (SplitTask, error) {
 	if err := backlog.CheckTitle(t.Title); err != nil {
 		return SplitTask{}, exitcode.Errf(exitcode.ExitRefused, "%s needs a real title: %v", id, err)
 	}
-	if len(t.serves) == 0 || !hasVerify(tasksLines("## Tasks\n"+t.Text)) {
+	if len(t.serves) == 0 || !hasVerify(blocks[0]) {
 		return SplitTask{}, exitcode.Errf(exitcode.ExitRefused, "%s needs Serves: AC-n and Verify: before splitting", id)
 	}
 	numbered, _ := acceptance.Number(criteriaBody)
