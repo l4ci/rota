@@ -487,3 +487,37 @@ func TestConcurrentFirstCallsMoveTheLegacyRegistryOnce(t *testing.T) {
 		}
 	}
 }
+
+// A registry that parses but is not an object still holds registrations: Register
+// and prune refuse it and leave it as it is; List reads nothing from it.
+func TestNonObjectRegistryIsNeverReplaced(t *testing.T) {
+	const arr = `[{"path":"/srv/a","name":"a","lastSeen":"2026-01-01T00:00:00Z"}]`
+	t.Run("Register refuses", func(t *testing.T) {
+		x, env := isolate(t)
+		path := stateRegistry(t, x, arr)
+		added, err := Register(env, t.TempDir(), time.Now())
+		if added || !errors.Is(err, fsio.ErrUnreadable) || !strings.Contains(err.Error(), path) {
+			t.Errorf("added=%v err=%v, want ErrUnreadable naming %s", added, err, path)
+		}
+		if b, _ := os.ReadFile(path); string(b) != arr {
+			t.Errorf("registry was rewritten: %q", b)
+		}
+	})
+	t.Run("List is empty", func(t *testing.T) {
+		x, env := isolate(t)
+		stateRegistry(t, x, arr)
+		if ps, err := List(env); err != nil || len(ps) != 0 {
+			t.Errorf("%v %v", ps, err)
+		}
+	})
+	t.Run("prune refuses", func(t *testing.T) {
+		x, env := isolate(t)
+		path := stateRegistry(t, x, arr)
+		if _, err := Cleanup(env); !errors.Is(err, fsio.ErrUnreadable) {
+			t.Errorf("err = %v, want ErrUnreadable", err)
+		}
+		if b, _ := os.ReadFile(path); string(b) != arr {
+			t.Errorf("registry was rewritten: %q", b)
+		}
+	})
+}
