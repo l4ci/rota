@@ -11,14 +11,14 @@ import (
 // ErrSectionExists: the changelog already has a section for the version.
 var ErrSectionExists = errors.New("changelog already has a section for this version")
 
-// ErrUnreleased: the changelog still holds a `## Unreleased` section, whose
-// entries the new release section would leave behind to ship again.
+// ErrUnreleased: the changelog still holds a `## Unreleased` or `## [Unreleased]`
+// section, whose entries the new release section would leave behind to ship again.
 var ErrUnreleased = errors.New("changelog has an Unreleased section")
 
 var (
 	h1Re = regexp.MustCompile(`^#\s+\S`)
-	// unreleasedRe: a `## Unreleased` heading, any case, at the line start.
-	unreleasedRe = regexp.MustCompile(`(?mi)^## unreleased\b`)
+	// unreleasedRe: a plain or bracketed Unreleased heading, any case, at the line start.
+	unreleasedRe = regexp.MustCompile(`(?mi)^## \[?unreleased\b`)
 )
 
 // UpdateChangelog is the body of hv-release-update-changelog: it returns the
