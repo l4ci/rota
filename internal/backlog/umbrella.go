@@ -499,16 +499,12 @@ func (u *Umbrella) NoteGet(ref, kind string) (text string, ok bool, err error) {
 
 // NoteGetTrusted is NoteGet over the parts whose author counts (Issues.NoteGetTrusted).
 func (u *Umbrella) NoteGetTrusted(ref, kind string) (text string, ok bool, ignored []string, err error) {
-	var t struct {
-		text    string
-		ok      bool
-		ignored []string
-	}
-	_, _, err = viaOwner2(u, ref, func(s *Issues, plain string) (int, int, error) {
-		t.text, t.ok, t.ignored, err = s.NoteGetTrusted(plain, kind)
-		return 0, 0, err
+	err = u.onOwner(ref, func(s *Issues, plain string) error {
+		var readErr error
+		text, ok, ignored, readErr = s.NoteGetTrusted(plain, kind)
+		return readErr
 	})
-	return t.text, t.ok, t.ignored, err
+	return
 }
 
 // NotePut writes the item's durable note.

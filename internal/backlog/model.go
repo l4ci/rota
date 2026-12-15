@@ -5,7 +5,6 @@ import (
 	"github.com/l4ci/rota/internal/itemid"
 	"regexp"
 	"strconv"
-	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/tracker"
@@ -131,5 +130,3 @@ func ParseRef(s string) (Ref, error) {
 	}
 	return Ref{Letter: letter, Number: n}, nil
 }
-
-func decodeRune(s string) (rune, int) { return utf8.DecodeRuneInString(s) }

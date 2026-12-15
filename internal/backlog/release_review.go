@@ -87,7 +87,7 @@ func (b *Issues) ReviewQueue() ([]QueueEntry, error) {
 				linked = append(linked, pr)
 			}
 		}
-		out = append(out, QueueEntry{ID: is.Key.String(), Type: b.Letter(is), Number: is.Num(), Title: is.Title, PRs: linked})
+		out = append(out, QueueEntry{ID: is.Key.String(), Type: b.Letter(is), Number: is.Num(), Title: displayTitle(is.Title), PRs: linked})
 	}
 	return out, nil
 }
