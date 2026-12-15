@@ -11,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/change"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/reviewpolicy"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -111,6 +112,60 @@ func TestResolveReviewDepthTier(t *testing.T) {
 
 // testDocsPaths mirrors the change.docsPaths default in internal/config/keys.go.
 var testDocsPaths = []string{"*.md", "docs/**", "**/*.png", "**/*.jpg", "**/*.jpeg", "**/*.gif", "**/*.svg", "**/*.webp"}
+
+func TestBinaryDiffSizeConsumers(t *testing.T) {
+	for _, tc := range []struct {
+		name, numstat, files string
+		lines                int
+		footprintLines       int
+		depth                config.ReviewDepth
+		tier                 change.Tier
+	}{
+		{"binary only", "-\t-\tlogo.png\n", "logo.png\x00", -1, 0, config.DepthFull, change.TierFull},
+		{"binary and text", "-\t-\tlogo.png\n2\t1\tmain.go\n", "logo.png\x00main.go\x00", -1, 3, config.DepthFull, change.TierFull},
+		{"text only", "2\t1\tmain.go\n", "main.go\x00", 3, 3, config.DepthLight, change.TierSmall},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(_ context.Context, _ string, args ...string) (git.Result, error) {
+				switch {
+				case len(args) > 1 && args[0] == "diff" && args[1] == "--numstat":
+					return git.Result{Stdout: tc.numstat}, nil
+				case len(args) > 1 && args[0] == "diff" && args[1] == "--name-only":
+					return git.Result{Stdout: tc.files}, nil
+				default:
+					t.Fatalf("unexpected git args: %v", args)
+					return git.Result{}, nil
+				}
+			}
+			policy := change.Policy{SmallBelow: 50, SmallPaths: []string{"**"}}
+			tier := ClassifyChange(context.Background(), ChangeSources{Policy: policy, Git: run, Span: "base...head"})
+			if tier.Tier != tc.tier || tier.Lines != tc.lines {
+				t.Errorf("change tier = %+v, want %s with %d lines", tier, tc.tier, tc.lines)
+			}
+			train := &trainRun{ctx: context.Background(), e: Env{Git: run}}
+			foots, err := train.trainFootprints("", "base", []landing.TrainMember{{Branch: "head"}}, func(m landing.TrainMember) string { return m.Branch })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(foots) != 1 || foots[0].lines != tc.footprintLines {
+				t.Errorf("train footprints = %+v, want one with %d countable lines", foots, tc.footprintLines)
+			}
+			for _, tiersOn := range []bool{false, true} {
+				src := ReviewSources{Policy: config.ReviewPolicy{Default: config.DepthFull, LightBelow: 50}, Git: run, Span: "base...head"}
+				if tiersOn {
+					src.Change = policy
+				}
+				depth, err := ResolveReviewDepth(context.Background(), src)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if depth.Depth != tc.depth || depth.Changed != tc.lines {
+					t.Errorf("tiers on=%v: review depth = %s with %d lines (%s), want %s with %d lines", tiersOn, depth.Depth, depth.Changed, depth.Why, tc.depth, tc.lines)
+				}
+			}
+		})
+	}
+}
 
 // #3927: a one-way Door line raises the depth with tiers on (the tier and the
 // policy share the fact) and with tiers off, and the PR body is read once.

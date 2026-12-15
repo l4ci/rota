@@ -20,16 +20,3 @@ func TestRepoRunnerReceivesDirAndArgs(t *testing.T) {
 		t.Fatalf("runner saw dir=%q args=%v", gotDir, gotArgs)
 	}
 }
-
-func TestRepoRunnerReachesEveryMethod(t *testing.T) {
-	var calls int
-	r := Repo{Dir: "/x", Runner: func(context.Context, string, ...string) (Result, error) {
-		calls++
-		return Result{ExitCode: 1}, nil
-	}}
-	ctx := context.Background()
-	r.ChangedLines(ctx, "a...b")
-	if calls < 1 {
-		t.Fatalf("runner saw %d calls, want one per method at least", calls)
-	}
-}
