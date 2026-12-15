@@ -14,11 +14,17 @@ type LabelState struct {
 	Used     map[string]bool
 	Matcher  labels.NameMatcher
 	Problem  string
+	// Unsupported marks a Problem that is a tracker capability gap, not a
+	// failed read: the subject is out of scope, so the check skips.
+	Unsupported bool
 }
 
 func labelCheck(state LabelState) Check {
-	if state.Problem != "" {
+	if state.Problem != "" && state.Unsupported {
 		return Check{Name: "labels", Status: Skip, Detail: "label registry scan unavailable: " + state.Problem}
+	}
+	if state.Problem != "" {
+		return Check{Name: "labels", Status: Warn, Detail: "label registry scan unavailable: " + state.Problem, Hint: "retry rota doctor when the tracker is reachable"}
 	}
 	if !state.Metadata {
 		return Check{Name: "labels", Status: Skip, Detail: "name-only tracker: registry definition checks are report-only; labels cannot be synchronized"}

@@ -129,7 +129,7 @@ func scanLabels(ctx context.Context, cfg any, get func() (Tracker, error)) *Labe
 	}
 	lister, ok := tr.(tracker.LabelLister)
 	if !ok {
-		state.Problem = "tracker does not support listing label definitions"
+		state.Problem, state.Unsupported = "tracker does not support listing label definitions", true
 		return state
 	}
 	_, state.Metadata = tr.(tracker.LabelManager)

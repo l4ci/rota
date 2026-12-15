@@ -21,14 +21,21 @@ func (d *Deps) doctorSessions(ctx context.Context, root string) (doctor.SessionS
 	if err != nil {
 		return doctor.SessionState{}, err
 	}
-	set, err := d.roundSettings(root, roundConfigRequired)
-	if err != nil {
-		return doctor.SessionState{}, err
+	// Only InRound needs the round settings. A bad round.* value must not hide
+	// the leak scan (the config check reports it), so without settings every
+	// registered slot counts as a member and the handle match still decides.
+	var members []string
+	set, settingsOK := d.tolerantRoundSettings(root)
+	if settingsOK {
+		// The round's own members, not the whole config roster: a roster slot
+		// past `round start --slots` that holds no work is outside the round.
+		active, draining := round.Members(reg, set)
+		members = append(slices.Clone(active), draining...)
+	} else {
+		for _, slot := range reg.Slots() {
+			members = append(members, slot.Name())
+		}
 	}
-	// The round's own members, not the whole config roster: a roster slot
-	// past `round start --slots` that holds no work is outside the round.
-	active, draining := round.Members(reg, set)
-	members := append(slices.Clone(active), draining...)
 	state := doctor.SessionState{}
 	for _, slot := range reg.Slots() {
 		wt := slot.Worktree()

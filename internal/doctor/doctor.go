@@ -80,6 +80,10 @@ type Input struct {
 	// StaleClaims are remote claims past their activity threshold; empty adds no rows.
 	StaleClaims []StaleClaim
 	// StaleClaimWarnings explain why the remote scan could not finish.
+	//
+	// Status rule for every check: a check that could not observe its subject
+	// reports Warn with a retry Hint (see unobserved), whatever the cause.
+	// Skip is only for a subject out of scope (nothing configured, wrong host).
 	StaleClaimWarnings []string
 
 	Dir  string // working directory: where git runs
@@ -318,6 +322,14 @@ type runner struct {
 }
 
 func pass(name, detail string) Check { return Check{Name: name, Status: Pass, Detail: detail} }
+
+// unobserved is the one status for a check that could not observe its
+// subject: Warn with a retry hint. Skip is only for a subject out of scope
+// (nothing configured, wrong host). A state that was read and found corrupt is
+// not an observe failure and may Fail (see registry).
+func unobserved(name, detail string) Check {
+	return Check{Name: name, Status: Warn, Detail: detail, Hint: "retry rota doctor once the cause is fixed"}
+}
 
 func skip(name, detail string) Check { return Check{Name: name, Status: Skip, Detail: detail} }
 
