@@ -58,6 +58,24 @@ func TestReadJSONOtherReadErrorIsNotUnreadable(t *testing.T) {
 	}
 }
 
+func TestReadJSONRefusesInvalidUTF8(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "invalid.json")
+	if err := os.WriteFile(path, []byte("{\"a\":\"x\xffy\"}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := ReadJSON[map[string]string](path)
+	if !errors.Is(err, ErrUnreadable) {
+		t.Fatalf("got %v found=%v err=%v, want ErrUnreadable", got, found, err)
+	}
+	if got != nil || found {
+		t.Fatalf("got %v found=%v, want nil and false", got, found)
+	}
+	want := "state file unreadable: " + path + " is not valid UTF-8; fix or remove it, rota will not overwrite it"
+	if err.Error() != want {
+		t.Fatalf("err = %q, want %q", err, want)
+	}
+}
+
 // A strict read refuses invalid UTF-8 as ErrUnreadable (#4908).
 func TestReadJSONStrictBlankRefusesInvalidUTF8(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "c.json")
