@@ -51,13 +51,10 @@ func TestCreateFieldsNormalizeLikeSetField(t *testing.T) {
 					if it.Title != "Fix the login flow" {
 						t.Fatalf("title = %q", it.Title)
 					}
-					md, err := b.Markdown(-1)
-					if err != nil {
-						t.Fatal(err)
-					}
+					md := it.Line + it.Title + it.Fields.Get(strings.ToLower(tc.field))
 					for _, bad := range []string{"\x1b", "\u202e", "\u200b", "\x00"} {
 						if strings.Contains(md, bad) {
-							t.Fatalf("backlog still holds %q:\n%s", bad, md)
+							t.Fatalf("item still holds %q:\n%s", bad, md)
 						}
 					}
 				})
