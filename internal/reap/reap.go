@@ -225,6 +225,7 @@ type state struct {
 	root       string
 	hostOK     bool
 	checkouts  []checkout
+	hostUnits  map[string]bool   // units the terminal host servers run in, read once per scan
 	checkedOut map[string]bool   // branches checked out in any worktree
 	checkedAt  map[string]string // the path of that worktree
 	live       *ownership

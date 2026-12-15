@@ -29,6 +29,8 @@ type fp struct {
 	// (systemd --user) is; Parents, Stat and Comm still answer for it.
 	hidden bool
 	dead   bool
+	// cgroup is the unit /proc/<pid>/cgroup names, "" when unreadable.
+	cgroup string
 	// ignoresTerm: SIGTERM leaves it running.
 	ignoresTerm bool
 	// startUnread: the signal sender cannot read its start time again, so
@@ -54,11 +56,11 @@ func world() *procWorld {
 	return &procWorld{p: map[int]*fp{
 		1:    {ppid: 0, start: 1, comm: "systemd", hidden: true},
 		1364: {ppid: 1, start: 13, comm: "systemd", hidden: true},
-		4973: {ppid: 1364, start: 49, comm: "tmux: server", paths: []string{"/home/vo"}},
+		4973: {ppid: 1364, start: 49, comm: "tmux: server", cgroup: "tmux-spawn-1.scope", paths: []string{"/home/vo"}},
 		2135: {ppid: 1364, start: 21, comm: "herdr-core", paths: []string{"/home/vo"}},
 		2148: {ppid: 2135, start: 22, comm: "zsh", paths: []string{"/home/vo"}},
 		900:  {ppid: 2148, start: 90, comm: "rota", paths: []string{"/r"}},
-		501:  {ppid: 1364, start: 5010, comm: "node", paths: []string{"/r/.worktrees/kit/web", "/usr/bin/node"}},
+		501:  {ppid: 1364, start: 5010, comm: "node", cgroup: "vte-spawn-1.scope", paths: []string{"/r/.worktrees/kit/web", "/usr/bin/node"}},
 		502:  {ppid: 501, start: 5020, comm: "chrome", paths: []string{"/r/.worktrees/kit"}},
 		503:  {ppid: 502, start: 5030, comm: "chrome", paths: []string{"/usr/lib/chrome"}},
 	}}
@@ -86,6 +88,13 @@ func (w *procWorld) Comm(pid int) string {
 }
 
 func (w *procWorld) Cwd(int) string { return "" }
+
+func (w *procWorld) Cgroup(pid int) (string, bool) {
+	if p := w.p[pid]; p != nil && !p.dead && p.cgroup != "" {
+		return p.cgroup, true
+	}
+	return "", false
+}
 
 func (w *procWorld) Parents() (map[int]int, bool) {
 	if w.parentsErr {
@@ -599,5 +608,92 @@ func TestTakeCensusCountsOrphans(t *testing.T) {
 	c := TakeCensus(bg, CensusInput{Root: root, Reap: &in, Git: in.Git})
 	if c.Orphans.N != 1 {
 		t.Errorf("orphans = %+v, want 1 (601 is held by a live shell); warnings %v", c.Orphans, c.Warnings)
+	}
+}
+
+// A process in a checkout the worktree kind would keep (locked, parked, on the
+// base branch, or held by a registered slot) is held, listed and never ended.
+func TestProcessInKeptCheckoutIsHeld(t *testing.T) {
+	cases := map[string]wt{
+		"locked":      {name: "kit", branch: "kit/5-a", extra: "locked"},
+		"parked":      {name: "kit", branch: "park/kit"},
+		"base branch": {name: "kit", branch: "main"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := world()
+			in := procInput(t, w)
+			in.Git = repo([]wt{c}, nil).run
+			res := findProcs(t, in)
+			if len(res.Candidates) != 1 || res.Candidates[0].Held == "" {
+				t.Fatalf("candidates = %v", ids(res.Candidates))
+			}
+			if !strings.Contains(res.Candidates[0].Held, "checkout") {
+				t.Errorf("held = %q", res.Candidates[0].Held)
+			}
+		})
+	}
+	// An ordinary checkout holds nothing.
+	w := world()
+	in := procInput(t, w)
+	in.Git = repo([]wt{{name: "kit", branch: "kit/5-a"}}, nil).run
+	if res := findProcs(t, in); len(res.Candidates) != 1 || res.Candidates[0].Held != "" {
+		t.Errorf("plain checkout: candidates = %v", ids(res.Candidates))
+	}
+}
+
+// Under the user's service manager the cgroup proves an orphan: a `.scope` or
+// the terminal host's own unit is one, any other `.service` or an unreadable
+// cgroup is held as a possible user service. ppid 1 needs no cgroup.
+func TestProcessUnderManagerIsProvenByCgroup(t *testing.T) {
+	cases := []struct {
+		name, cgroup string
+		edit         func(w *procWorld)
+		held         string // substring of Held, "" for a candidate
+	}{
+		{name: "scope", cgroup: "app-x.scope"},
+		{name: "user service", cgroup: "npm-dev.service", held: "unit npm-dev.service"},
+		{name: "other unit kind", cgroup: "x.slice", held: "unit x.slice"},
+		{name: "herdr-core unit", cgroup: "herdr-core.service"},
+		{name: "tmux server unit", cgroup: "tmux-host.service", edit: func(w *procWorld) { w.p[4973].cgroup = "tmux-host.service" }},
+		{name: "unreadable", cgroup: "", held: "cgroup cannot be read"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := world()
+			w.p[501].cgroup = c.cgroup
+			if c.edit != nil {
+				c.edit(w)
+			}
+			res := findProcs(t, procInput(t, w))
+			if len(res.Candidates) != 1 {
+				t.Fatalf("candidates = %v", ids(res.Candidates))
+			}
+			if h := res.Candidates[0].Held; (c.held == "") != (h == "") || !strings.Contains(h, c.held) {
+				t.Errorf("held = %q, want %q", h, c.held)
+			}
+		})
+	}
+	w := world()
+	w.p[501].ppid, w.p[501].cgroup = 1, ""
+	if res := findProcs(t, procInput(t, w)); len(res.Candidates) != 1 || res.Candidates[0].Held != "" {
+		t.Errorf("ppid 1: candidates = %v", ids(res.Candidates))
+	}
+}
+
+// A held user service in a root is a live process using it: a ppid-1 orphan in
+// the same root is held too, not ended beside the running service.
+func TestProcessHeldServiceHoldsOrphanInSameRoot(t *testing.T) {
+	w := world()
+	w.p[501].cgroup = "npm-dev.service"
+	w.p[510] = &fp{ppid: 1, start: 5100, comm: "node", paths: []string{"/r/.worktrees/kit/web"}}
+	res := findProcs(t, procInput(t, w))
+	if len(res.Candidates) != 2 {
+		t.Fatalf("candidates = %v", ids(res.Candidates))
+	}
+	for _, c := range res.Candidates {
+		if c.Held == "" {
+			t.Errorf("%s is not held: %v", c.ID, ids(res.Candidates))
+		}
 	}
 }
