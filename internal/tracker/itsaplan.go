@@ -361,11 +361,11 @@ func (t *Itsaplan) norm(m *itsaplanMeta, d itsaplanIssue) Issue {
 
 // seq is the sequence number of key, which must belong to the project.
 func (t *Itsaplan) seq(key IssueKey) (int, error) {
-	k, ok := ParseKey(string(key))
-	n, numbered := k.Seq()
-	if !ok || !numbered || !strings.EqualFold(k.Project(), t.project) {
-		return 0, &Error{Kind: KindNotFound, Code: 1, Message: fmt.Sprintf("not an issue of It's a Plan project %s: %q", t.project, string(key))}
+	k, err := projectKey(key, t.project, "It's a Plan")
+	if err != nil {
+		return 0, err
 	}
+	n, _ := k.Seq()
 	return n, nil
 }
 
@@ -387,9 +387,9 @@ func (t *Itsaplan) issue(ctx context.Context, key IssueKey) (itsaplanIssue, erro
 
 // issueID is key's issue id, read once per adapter.
 func (t *Itsaplan) issueID(ctx context.Context, key IssueKey) (int, error) {
-	k, ok := ParseKey(string(key))
-	if !ok {
-		return 0, &Error{Kind: KindNotFound, Code: 1, Message: fmt.Sprintf("not an issue of It's a Plan project %s: %q", t.project, string(key))}
+	k, err := projectKey(key, t.project, "It's a Plan")
+	if err != nil {
+		return 0, err
 	}
 	t.mu.Lock()
 	id := t.ids[k]
@@ -402,6 +402,9 @@ func (t *Itsaplan) issueID(ctx context.Context, key IssueKey) (int, error) {
 }
 
 func (t *Itsaplan) Get(ctx context.Context, key IssueKey, withComments bool) (Issue, error) {
+	if _, err := t.seq(key); err != nil {
+		return Issue{}, err
+	}
 	m, err := t.projectMeta(ctx)
 	if err != nil {
 		return Issue{}, err

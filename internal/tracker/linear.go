@@ -543,12 +543,13 @@ func (l *Linear) norm(d linearIssue) Issue {
 
 // ident is key as Linear's issue(id:) takes it; the key is checked first, so
 // a number or a stray string never reaches the API.
-func ident(key IssueKey) (string, error) {
+func (l *Linear) ident(key IssueKey) (string, error) {
 	k, ok := ParseKey(string(key))
 	if _, numbered := k.Number(); !ok || numbered {
 		return "", &Error{Kind: KindNotFound, Code: 1, Message: "not a Linear issue identifier: " + fmt.Sprintf("%q", string(key))}
 	}
-	return string(k), nil
+	k, err := projectKey(k, l.team, "Linear")
+	return string(k), err
 }
 
 // issue reads key with every attachment of rota's state.
@@ -556,7 +557,7 @@ func (l *Linear) issue(ctx context.Context, key IssueKey) (linearIssue, error) {
 	var d struct {
 		Issue *linearIssue `json:"issue"`
 	}
-	id, err := ident(key)
+	id, err := l.ident(key)
 	if err != nil {
 		return linearIssue{}, err
 	}
@@ -599,7 +600,7 @@ func (l *Linear) moreAttachments(ctx context.Context, d *linearIssue) error {
 
 // issueID is key's Linear id, read once per adapter.
 func (l *Linear) issueID(ctx context.Context, key IssueKey) (string, error) {
-	k, err := ident(key)
+	k, err := l.ident(key)
 	if err != nil {
 		return "", err
 	}
@@ -960,12 +961,8 @@ func (l *Linear) marked(key IssueKey, issueID string) markedComments {
 			if err != nil {
 				return "", err
 			}
-			for _, c := range comments {
-				if c.ID == id {
-					return c.Body, nil
-				}
-			}
-			return "", &Error{Kind: KindNotFound, Code: 1, Message: "Linear comment " + id + " not found"}
+			c, err := issueComment(comments, id, "Linear")
+			return c.Body, err
 		},
 		post: func(ctx context.Context, shown string) (string, error) {
 			var d struct {
@@ -1030,7 +1027,11 @@ func (l *Linear) EditComment(ctx context.Context, key IssueKey, commentID, body 
 }
 
 func (l *Linear) DeleteComment(ctx context.Context, key IssueKey, commentID string) error {
-	if _, err := ident(key); err != nil {
+	issueID, err := l.issueID(ctx, key)
+	if err != nil {
+		return err
+	}
+	if _, err := l.marked(key, issueID).read(ctx, commentID); err != nil {
 		return err
 	}
 	if err := l.deleteComment(ctx, commentID); err != nil {
@@ -1053,7 +1054,7 @@ func (l *Linear) deleteComment(ctx context.Context, id string) error {
 
 // CommentURL is the comment's own link, as Linear reports it.
 func (l *Linear) CommentURL(ctx context.Context, key IssueKey, commentID string) (string, error) {
-	if _, err := ident(key); err != nil {
+	if _, err := l.ident(key); err != nil {
 		return "", err
 	}
 	var d struct {
