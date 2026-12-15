@@ -349,7 +349,7 @@ func (b *Issues) MilestoneStatus(mid, status string) (bool, error) {
 		}
 		changed = true
 	}
-	wrote, err := b.editBody(mt, n, is.Body, func(d *BodyDoc) (bool, error) {
+	wrote, err := b.editBody(n, is.Body, func(d *BodyDoc) (bool, error) {
 		newText, _ := frontmatter.UpdateField(d.Text, "status", status)
 		if newText == d.Text {
 			return false, nil
@@ -438,12 +438,11 @@ func (b *Issues) writePlan(mid string, plan func(body string) (text string, ok b
 	if err != nil {
 		return false, err
 	}
-	mt, err := b.milestoneTracker()
-	if err != nil {
+	if _, err := b.milestoneTracker(); err != nil {
 		return false, err
 	}
 	newBody := is.Body
-	_, err = b.editBody(mt, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+	_, err = b.editBody(is.Key, is.Body, func(d *BodyDoc) (bool, error) {
 		text, ok, err := plan(is.Body)
 		if err != nil || !ok {
 			return false, err
@@ -528,7 +527,7 @@ func (b *Issues) SyncMilestoneChildren(mid string) (ChildSync, error) {
 		return r, nil
 	}
 	r.Changed = true
-	_, err = b.editBody(tr, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+	_, err = b.editBody(is.Key, is.Body, func(d *BodyDoc) (bool, error) {
 		d.Text = ms.JoinChildren(plan, section)
 		return true, nil
 	})

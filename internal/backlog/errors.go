@@ -16,8 +16,6 @@ var (
 	ErrProofMissing = errors.New("proof missing")
 	// ErrClosed: a field write on a completed or archived item.
 	ErrClosed = errors.New("item is closed")
-	// ErrNotPorted: the issue backend has no implementation of the verb yet.
-	ErrNotPorted = errors.New("not ported yet")
 )
 
 // kindErr carries a plain message and answers errors.Is for one sentinel.

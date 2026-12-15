@@ -209,7 +209,7 @@ func (b *Issues) Create(in CreateInput) (CreateResult, error) {
 		return CreateResult{}, err
 	}
 	if strings.Contains(full, "{ID}") {
-		if _, err := b.editBody(tr, n, full, func(d *BodyDoc) (bool, error) {
+		if _, err := b.editBody(n, full, func(d *BodyDoc) (bool, error) {
 			d.SetRaw(strings.ReplaceAll(full, "{ID}", KeyTag(letter, n)))
 			return true, nil
 		}); err != nil {
@@ -264,7 +264,7 @@ func (b *Issues) SetField(ref, field, value string) (bool, error) {
 		return true, nil
 	}
 	name := strings.ToUpper(field[:1]) + field[1:]
-	return b.editBody(tr, n, is.Body, func(d *BodyDoc) (bool, error) {
+	return b.editBody(n, is.Body, func(d *BodyDoc) (bool, error) {
 		if d.Fields[name] == value {
 			return false, nil
 		}
@@ -315,10 +315,6 @@ func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 		return false, nil
 	}
 	n := is.Key
-	suffix := ""
-	if note := oneLine(in.Note); note != "" {
-		suffix = " — " + note
-	}
 	if in.Reason == "blocked" {
 		label := config.Label(b.Cfg, "blocked")
 		if tracker.HasLabel(b.Tracker, is.Labels, label) {
@@ -335,7 +331,7 @@ func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 		} else if err := tr.AddLabels(b.ctx(), n, []string{label}, b.AutoCreate()); err != nil {
 			return false, err
 		}
-		_, err := tr.AddComment(b.ctx(), n, "Blocked"+suffix+"\n\n"+marker.Line("blocked"))
+		_, err := tr.AddComment(b.ctx(), n, "Blocked"+completionSuffix(in.Note)+"\n\n"+marker.Line("blocked"))
 		return err == nil, err
 	}
 	notes := b.noteSnapshot(is)
@@ -348,16 +344,20 @@ func (b *Issues) Complete(ref string, in CompleteInput) (bool, error) {
 	return b.closeIssue(is, in, acceptanceRecord)
 }
 
+func completionSuffix(note string) string {
+	if note = oneLine(note); note != "" {
+		return " — " + note
+	}
+	return ""
+}
+
 // closeIssue writes a close whose completion gate has already passed. The
 // merge path uses the pre-merge gate rather than re-reading mutable notes
 // after the PR has landed. It still uses the item's current state and labels.
 func (b *Issues) closeIssue(is Issue, in CompleteInput, acceptanceRecord string) (bool, error) {
 	tr := b.Tracker
 	n := is.Key
-	suffix := ""
-	if note := oneLine(in.Note); note != "" {
-		suffix = " — " + note
-	}
+	suffix := completionSuffix(in.Note)
 	if acceptanceRecord != "" {
 		acceptanceRecord = "\n\n" + acceptanceRecord
 	}
@@ -953,7 +953,7 @@ func (b *Issues) SetBody(ref, body string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return b.editBody(b.Tracker, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+	return b.editBody(is.Key, is.Body, func(d *BodyDoc) (bool, error) {
 		d.SetRaw(body)
 		return true, nil
 	})
@@ -985,7 +985,7 @@ func (b *Issues) SetSection(ref, name, content string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return b.editBody(b.Tracker, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+	return b.editBody(is.Key, is.Body, func(d *BodyDoc) (bool, error) {
 		d.Text = itembody.SetSection(d.Text, name, strings.ReplaceAll(content, "\r\n", "\n"))
 		if strings.EqualFold(name, "acceptance") {
 			d.Text, _ = acceptance.Number(d.Text)
@@ -1041,13 +1041,9 @@ func (b *Issues) Status(ref string) (*Status, error) {
 			notes = append(notes, nt.Kind)
 		}
 	}
-	title := oneLine(strings.ReplaceAll(is.Title, "*", ""))
-	if title == "" {
-		title = "(untitled)"
-	}
 
 	st := &Status{ClaimedAt: claims.ClaimedAt,
-		ID: is.Key.String(), Type: b.Letter(is), Title: title, Status: is.State,
+		ID: is.Key.String(), Type: b.Letter(is), Title: displayTitle(is.Title), Status: is.State,
 		State: strings.Join(state, ","), Assignees: append([]string{}, is.Assignees...),
 		Milestone: milestone(is, block), Body: is.Body, Notes: notes, Comments: commentRows(comments, ""), HandReleased: claims.HandReleased,
 	}
@@ -1066,7 +1062,7 @@ func (b *Issues) UpdateDetail(ref string, fn func(old string) (string, error)) e
 	if err != nil {
 		return err
 	}
-	_, err = b.editBody(b.Tracker, is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+	_, err = b.editBody(is.Key, is.Body, func(d *BodyDoc) (bool, error) {
 		text, err := fn(d.Text)
 		if err != nil {
 			return false, err

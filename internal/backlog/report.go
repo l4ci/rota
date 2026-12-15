@@ -1,12 +1,8 @@
 package backlog
 
 import (
-	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 
-	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/tracker"
@@ -30,27 +26,7 @@ func PostReport(be Backend, ref, markdown string) error {
 }
 
 func (f *File) postReport(ref, key, markdown string) error {
-	path := DetailPath(f.Root, ref)
-	if path == "" {
-		return errf(ErrNotFound, "[%s] has no detail directory (expected B/F/T prefix)", ref)
-	}
-	_, title, ok := FindOrigin(f.Corpus(), ref)
-	if !ok {
-		return errf(ErrNotFound, "[%s] not found in BACKLOG.md or ARCHIVE.md", ref)
-	}
-	if title == "" {
-		title = ref
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
-		return err
-	}
-	return fsio.Locked(path, fsio.LockTimeout, func() error {
-		content, err := fsio.ReadText(path)
-		if errors.Is(err, os.ErrNotExist) {
-			content = "# " + ref + ": " + title + "\n\n> Related TODO entry: `[" + ref + "]` in `.rota/BACKLOG.md`\n"
-		} else if err != nil {
-			return err
-		}
+	return f.editDetailFile(ref, func(content string) string {
 		body := section.Body(content, "Reports")
 		start := -1
 		if strings.HasPrefix(body, key+"\n") {
@@ -72,11 +48,7 @@ func (f *File) postReport(ref, key, markdown string) error {
 				body += "\n\n" + markdown + "\n"
 			}
 		}
-		out := section.Replace(content, "Reports", body)
-		if out == content {
-			return nil
-		}
-		return fsio.WriteFileAtomic(path, []byte(out))
+		return section.Replace(content, "Reports", body)
 	})
 }
 

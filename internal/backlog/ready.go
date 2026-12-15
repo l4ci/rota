@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/fsio"
@@ -136,7 +137,7 @@ func parseLogRow(line string) (who, kind, text string, ok bool) {
 	}
 	i := 0
 	for i < len(rest) {
-		r, n := decodeRune(rest[i:])
+		r, n := utf8.DecodeRuneInString(rest[i:])
 		if pystr.IsSpace(r) {
 			break
 		}
@@ -152,7 +153,7 @@ func parseLogRow(line string) (who, kind, text string, ok bool) {
 	}
 	j := 0
 	for j < len(rest) {
-		r, n := decodeRune(rest[j:])
+		r, n := utf8.DecodeRuneInString(rest[j:])
 		if !pystr.IsWord(r) {
 			break
 		}
@@ -222,35 +223,15 @@ func (f *File) AddComment(ref, kind, text string) (string, error) {
 	if !validCommentKind(kind) {
 		return "", commentKindErr()
 	}
-	path := DetailPath(f.Root, ref)
-	if path == "" {
-		return "", errf(ErrNotFound, "[%s] has no detail directory (expected B/F/T prefix)", ref)
-	}
-	_, title, ok := FindOrigin(f.Corpus(), ref)
-	if !ok {
-		return "", errf(ErrNotFound, "[%s] not found in BACKLOG.md or ARCHIVE.md", ref)
-	}
-	if title == "" {
-		title = ref
-	}
-	lines := strings.Split(strings.Trim(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")
-	row := "- " + stamp.Date(f.today()) + " · " + kind + " · " + pystr.Strip(lines[0]) + "\n"
-	for _, l := range lines[1:] {
-		if pystr.Strip(l) != "" {
-			row += "  " + l + "\n"
-		} else {
-			row += "\n"
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
-		return "", err
-	}
-	err := fsio.Locked(path, fsio.LockTimeout, func() error {
-		content, err := fsio.ReadText(path)
-		if errors.Is(err, os.ErrNotExist) {
-			content = "# " + ref + ": " + title + "\n\n> Related TODO entry: `[" + ref + "]` in `.rota/BACKLOG.md`\n"
-		} else if err != nil {
-			return err
+	err := f.editDetailFile(ref, func(content string) string {
+		lines := strings.Split(strings.Trim(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")
+		row := "- " + stamp.Date(f.today()) + " · " + kind + " · " + pystr.Strip(lines[0]) + "\n"
+		for _, l := range lines[1:] {
+			if pystr.Strip(l) != "" {
+				row += "  " + l + "\n"
+			} else {
+				row += "\n"
+			}
 		}
 		var out string
 		if _, _, has := section.Find(content, "Log"); has {
@@ -258,7 +239,38 @@ func (f *File) AddComment(ref, kind, text string) (string, error) {
 		} else {
 			out = strings.TrimRight(content, "\n") + "\n\n## Log\n\n" + row
 		}
-		return fsio.WriteFileAtomic(path, []byte(out))
+		return out
 	})
 	return "", err
+}
+
+// editDetailFile bootstraps and edits an item's detail file under its lock.
+func (f *File) editDetailFile(ref string, mutate func(string) string) error {
+	path := DetailPath(f.Root, ref)
+	if path == "" {
+		return errf(ErrNotFound, "[%s] has no detail directory (expected B/F/T prefix)", ref)
+	}
+	_, title, ok := FindOrigin(f.Corpus(), ref)
+	if !ok {
+		return errf(ErrNotFound, "[%s] not found in BACKLOG.md or ARCHIVE.md", ref)
+	}
+	if title == "" {
+		title = ref
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+		return err
+	}
+	return fsio.Locked(path, fsio.LockTimeout, func() error {
+		content, err := fsio.ReadText(path)
+		if errors.Is(err, os.ErrNotExist) {
+			content = "# " + ref + ": " + title + "\n\n> Related TODO entry: `[" + ref + "]` in `.rota/BACKLOG.md`\n"
+		} else if err != nil {
+			return err
+		}
+		out := mutate(content)
+		if out == content {
+			return nil
+		}
+		return fsio.WriteFileAtomic(path, []byte(out))
+	})
 }

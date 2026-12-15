@@ -17,7 +17,7 @@ func TestEditBody(t *testing.T) {
 	}
 	t.Run("splits, mutates then renders in order", func(t *testing.T) {
 		b, f := newIssues()
-		ok, err := b.editBody(f, key, body, func(d *BodyDoc) (bool, error) {
+		ok, err := b.editBody(key, body, func(d *BodyDoc) (bool, error) {
 			if d.Text != "Intro\n\n" && strings.TrimSpace(d.Text) != "Intro" {
 				t.Fatalf("text = %q", d.Text)
 			}
@@ -40,18 +40,18 @@ func TestEditBody(t *testing.T) {
 	})
 	t.Run("no change writes nothing", func(t *testing.T) {
 		b, f := newIssues()
-		ok, err := b.editBody(f, key, body, func(d *BodyDoc) (bool, error) { return false, nil })
+		ok, err := b.editBody(key, body, func(d *BodyDoc) (bool, error) { return false, nil })
 		if err != nil || ok || f.Issues[0].Body != body {
 			t.Fatalf("ok=%v err=%v body=%q", ok, err, f.Issues[0].Body)
 		}
 	})
 	t.Run("raw replace is verbatim and an identical body is skipped", func(t *testing.T) {
 		b, f := newIssues()
-		ok, err := b.editBody(f, key, body, func(d *BodyDoc) (bool, error) { d.SetRaw("plain {x}"); return true, nil })
+		ok, err := b.editBody(key, body, func(d *BodyDoc) (bool, error) { d.SetRaw("plain {x}"); return true, nil })
 		if err != nil || !ok || f.Issues[0].Body != "plain {x}" {
 			t.Fatalf("ok=%v err=%v body=%q", ok, err, f.Issues[0].Body)
 		}
-		ok, err = b.editBody(f, key, "plain {x}", func(d *BodyDoc) (bool, error) { d.SetRaw("plain {x}"); return true, nil })
+		ok, err = b.editBody(key, "plain {x}", func(d *BodyDoc) (bool, error) { d.SetRaw("plain {x}"); return true, nil })
 		if err != nil || ok {
 			t.Fatalf("identical raw wrote: ok=%v err=%v", ok, err)
 		}

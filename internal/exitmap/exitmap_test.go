@@ -54,7 +54,6 @@ func TestTranslateTable(t *testing.T) {
 		{"backlog not found", fmt.Errorf("w: %w", backlog.ErrNotFound), backlogOpts, 3, ""},
 		{"backlog tracker not found", trk(tracker.KindNotFound), backlogOpts, 3, ""},
 		{"backlog invalid", backlog.ErrInvalid, backlogOpts, 2, ""},
-		{"backlog not ported", backlog.ErrNotPorted, backlogOpts, 71, ""},
 		{"backlog tracker rate limited", trk(tracker.KindRateLimited), backlogOpts, 6, ""},
 		{"backlog tracker unavailable", trk(tracker.KindUnavailable), backlogOpts, 5, ""},
 		{"backlog exiter", exiter{9}, backlogOpts, 9, ""},

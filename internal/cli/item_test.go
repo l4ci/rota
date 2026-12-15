@@ -153,7 +153,6 @@ func TestItemFailMapping(t *testing.T) {
 		{"refused", &backlog.RefusedError{BlockedBy: "proof missing", Msg: "m", Err: backlog.ErrProofMissing}, ExitRefused, "proof missing"},
 		{"active", &backlog.ActiveError{ID: "B01", Branch: "feat/x"}, ExitRefused, "active"},
 		{"wrong backend", backlog.ErrWrongBackend, ExitRefused, "backend"},
-		{"not ported", fmt.Errorf("x: %w", backlog.ErrNotPorted), ExitNotImplemented, ""},
 		{"exit interface", exitErr{6}, ExitRetry, ""},
 		{"wrapped exit interface", fmt.Errorf("w: %w", exitErr{5}), ExitUnavailable, ""},
 		{"cli error passes through", Unavailable("x"), ExitUnavailable, ""},
