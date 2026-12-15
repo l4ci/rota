@@ -10,6 +10,7 @@ import (
 
 	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/bulletfmt"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/topicmatch"
 )
@@ -446,9 +447,8 @@ func (c Clone) startBranch(ctx context.Context, cur string) string {
 	return cur
 }
 
-// writable refuses a destination a write would follow out of the clone or
-// clobber: anything that exists and is not a regular file, or a regular file
-// git does not track.
+// writable refuses to clobber anything that exists and is not a regular file,
+// or a regular file git does not track.
 func (c Clone) writable(ctx context.Context, rel, dst string) error {
 	fi, err := os.Lstat(dst)
 	if errors.Is(err, os.ErrNotExist) {
@@ -560,16 +560,16 @@ func (c Clone) land(ctx context.Context, pol Policy, p *plan) (res WriteResult, 
 func (c Clone) writeAndCommit(ctx context.Context, p *plan) error {
 	for _, rel := range p.order {
 		dst := filepath.Join(c.Dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		if _, err := fsio.CheckProjectFile(c.Dir, dst); err != nil {
 			return err
 		}
-		if err := c.insideClone(filepath.Dir(dst)); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
 		if err := c.writable(ctx, rel, dst); err != nil {
 			return err
 		}
-		if err := os.WriteFile(dst, []byte(p.files[rel]), 0o644); err != nil {
+		if err := fsio.WriteProjectFileMode(c.Dir, dst, []byte(p.files[rel]), 0o644); err != nil {
 			return err
 		}
 	}

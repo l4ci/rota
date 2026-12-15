@@ -330,22 +330,6 @@ func (c Clone) readInside(p string) ([]byte, error) {
 	return os.ReadFile(p)
 }
 
-// insideClone refuses a directory whose symlinks resolve outside the clone.
-func (c Clone) insideClone(dir string) error {
-	root, err := filepath.EvalSymlinks(c.Dir)
-	if err != nil {
-		return err
-	}
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return err
-	}
-	if _, ok := fsio.RelUnderRoot(root, real); !ok {
-		return fmt.Errorf("%s resolves outside the knowledge clone", dir)
-	}
-	return nil
-}
-
 // QueryOpts tunes QueryWith.
 type QueryOpts struct {
 	All     bool              // a split topic also prints every subtopic
