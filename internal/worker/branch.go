@@ -7,8 +7,8 @@ import (
 	"github.com/l4ci/rota/internal/tracker"
 )
 
-// The one owner of the `<agent>/<issue>[-<slug>]` branch grammar a round cuts
-// for an issue: BranchName writes it, branchIssue (and so BranchIssue,
+// The one owner of the `<agent>/<issue>[-<slug>]` branch grammar a round (and
+// `rota work start`, as agent `rota`) cuts for an issue: BranchName writes it, branchIssue (and so BranchIssue,
 // RoundBranch, HeldID, IssueFromBranch) parse it. Nothing else reads a branch's
 // leading issue. Change one half and branch_test.go's
 // round-trip fails.
