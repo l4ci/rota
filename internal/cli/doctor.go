@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"github.com/l4ci/rota/internal/prompts"
 	"io"
 	"os"
 	"path/filepath"
@@ -24,6 +23,7 @@ import (
 	"github.com/l4ci/rota/internal/legacystate"
 	"github.com/l4ci/rota/internal/migrate"
 	"github.com/l4ci/rota/internal/pidlive"
+	"github.com/l4ci/rota/internal/prompts"
 	"github.com/l4ci/rota/internal/repoconfig"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
@@ -107,7 +107,11 @@ func doctorInput(ctx context.Context, d *Deps) doctor.Input {
 	// Outside a git repository there is no repo config to check: stay silent.
 	top := d.Toplevel(ctx)
 	if top != "" {
-		in.RepoConfig, in.RepoConfigErr = doctorRepoConfig(ctx, d.Git, in.Dir)
+		if dr, err := repoconfig.Check(ctx, d.Git, in.Dir); err != nil {
+			in.RepoConfigErr = err
+		} else {
+			in.RepoConfig = &dr
+		}
 	}
 	root, _ := findRoot(in.Dir, false)
 	in.Skills, in.SkillsErr = doctorSkills(d, d.Getenv, in.Home, root, top)
@@ -208,20 +212,6 @@ func doctorInput(ctx context.Context, d *Deps) doctor.Input {
 	}
 	in.DefaultConfigDir = skills.ClaudeDir(d.Getenv, in.Home)
 	return in
-}
-
-// doctorRepoConfig reports drift from the baseline round start recorded, or
-// the risky keys present when there is none, and the error when the check
-// fails. It never writes. Both are nil when nothing is to report.
-func doctorRepoConfig(ctx context.Context, run git.Runner, dir string) (*repoconfig.Drift, error) {
-	dr, err := repoconfig.Check(ctx, run, dir)
-	if err != nil {
-		return nil, err
-	}
-	if dr.Clean() {
-		return nil, nil
-	}
-	return &dr, nil
 }
 
 // staleBinary asks whether the running rota is behind the rota source checkout

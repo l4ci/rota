@@ -30,7 +30,7 @@ var linkEscaper = strings.NewReplacer(`[`, `\[`, `]`, `\]`)
 // one bullet per item, linked to its detail file when it has one.
 func itemsBody(items []ItemRef) string {
 	var b strings.Builder
-	b.WriteString("\n\n" + itemsNote + "\n\n")
+	b.WriteString(itemsNote + "\n\n")
 	if len(items) == 0 {
 		b.WriteString("_(no items)_\n")
 	}
@@ -70,20 +70,11 @@ func SyncItemsWith(root, id string, items func() ([]ItemRef, error)) (changed bo
 		if ierr != nil {
 			return ierr
 		}
-		start, end, has := section.Find(old, ItemsHeading)
+		_, _, has := section.Find(old, ItemsHeading)
 		if !has && len(list) == 0 {
 			return nil
 		}
-		body := itemsBody(list)
-		var next string
-		if has {
-			if end < len(old) {
-				body += "\n"
-			}
-			next = strings.TrimRight(old[:start], " \t\r\n") + body + old[end:]
-		} else {
-			next = section.Replace(old, ItemsHeading, body[1:]) // Replace already ends a new heading with a newline
-		}
+		next := section.ReplaceBody(old, ItemsHeading, itemsBody(list))
 		if next == old {
 			return nil
 		}

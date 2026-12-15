@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/l4ci/rota/internal/change"
 	"github.com/l4ci/rota/internal/pathglob"
@@ -66,6 +67,7 @@ func parseChangeGlobs(key string, v any) ([]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s entries must be glob strings (got %v)", key, e)
 		}
+		g = strings.TrimSpace(g)
 		if err := pathglob.Valid(g); err != nil {
 			return nil, fmt.Errorf("%s: %v", key, err)
 		}

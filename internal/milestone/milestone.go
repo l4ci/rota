@@ -459,7 +459,7 @@ func IndexFrom(root string, items []Entry, issue bool) (changed bool, err error)
 				body = strings.Join(lines, "\n")
 			}
 			if _, _, ok := section.Find(text, "Active milestones"); ok {
-				text = section.Replace(text, "Active milestones", "\n"+body+"\n\n")
+				text = section.ReplaceBody(text, "Active milestones", body)
 			} else {
 				block := "## Active milestones\n\n" + body + "\n"
 				if m := activeHeadRe.FindStringIndex(text); m != nil {

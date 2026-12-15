@@ -280,3 +280,21 @@ func upsertBlock(path, key, block string) (string, error) {
 func UpsertManaged(root, key, body string) (string, error) {
 	return UpsertBlock(root, InstructionsFile(root), key, Wrap(key, body))
 }
+
+// ReplaceBody swaps the body of "## <name>" for lines and owns the blank-line
+// layout: one blank line after the heading, lines, then a newline, and a
+// further blank line only when more text follows. lines is trimmed of
+// surrounding newlines first. A missing section is appended.
+func ReplaceBody(content, name, lines string) string {
+	body := "\n" + strings.Trim(lines, "\n") + "\n"
+	s, e, ok := Find(content, name)
+	if !ok {
+		return Replace(content, name, body)
+	}
+	if e < len(content) {
+		body += "\n"
+	}
+	// s can sit before the heading's own newline, so cut the heading's
+	// trailing whitespace and restore exactly one blank line.
+	return strings.TrimRight(content[:s], " \t\r\n") + "\n" + body + content[e:]
+}
