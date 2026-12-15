@@ -14,6 +14,8 @@ It is read-only. It never writes, never calls a usage endpoint (so it spends no 
 without `.rota/`, falling back to default config. Each line is `pass`, `fail`, `skip` or `warn`. Every `fail`
 carries a hint: the one command or edit that fixes it.
 
+**One status rule.** A check that could not observe its subject (tracker unreachable, no process table, host down) reports `warn` with a hint to retry. `skip` is only for a subject out of scope. A state that was read and found corrupt, such as the registry, may `fail`.
+
 **Exit codes.** `0` when every check passes, skips or warns. `1` when any check fails; `--json` still prints
 the full result, so a caller reads `data.ok`. A missing tool is a failed check, not an error, so doctor
 never exits 5. These also fail the run: a config value that does not parse (`config`) and a `.rota/workers.json` that exists but
@@ -35,7 +37,7 @@ cannot be read or parsed (`registry`): both fail the run instead of passing on s
 | `config dir` | the global config dir in use and where it came from (`ROTA_CONFIG_DIR` override, `XDG_CONFIG_HOME` or the default). Warns when a relative `ROTA_CONFIG_DIR` was ignored | never |
 | `state dir` | the state dir that holds the project registry (`projects.json`) | never |
 | `external knowledge` | the path in `knowledge.external` is a git clone with a remote and a `rota-knowledge.json`. Fails when the path is missing, not a git repository or has no remote; warns when the policy file is missing (writes then default to push). See [External knowledge](external-knowledge.md) | nothing to report: the line appears only when `knowledge.external` is set |
-| `labels` | tracker label definitions against the [label registry](../reference/labels.md), including configured names and project extras. Warns about missing or undescribed labels; hint `rota labels sync` previews changes | no issue backend; an unavailable or name-only tracker (Jira, It's a Plan) reports `skip` with its reason. Shares a five-second limit with the stale-claim scan |
+| `labels` | tracker label definitions against the [label registry](../reference/labels.md), including configured names and project extras. Warns about missing or undescribed labels; hint `rota labels sync` previews changes | no issue backend; a name-only tracker (Jira, It's a Plan) or one that cannot list labels reports `skip` with its reason. An unreachable tracker reports `warn` with a retry hint. Shares a five-second limit with the stale-claim scan |
 | `config` | every config value read while gathering doctor's input parses; the line names each key that did not. Fails with the hint `run: rota config show`, then `rota config set <key> <value>` with a valid value | nothing to report: the line appears only on failure, like `ports` and `disk` |
 | `registry` | `.rota/workers.json`, when it exists, reads and parses. An unreadable registry reads as an empty pool, so `rota reap` refuses it; the hint says to repair or remove the file | nothing to report: the line appears only on failure, like `ports` and `disk` |
 | `codex` | `codex` runs, the default Codex home (or each `codex` account in `round.accounts`) logged in, herdr integration per home when the resolved round host is herdr. Also fails when herdr is not on `PATH` on a herdr host and a `codex` account is configured: the integration cannot be checked, so the line says so and hints to install herdr. The default home only gets a note | `codex` is not on `PATH` and no `codex` account is in `round.accounts` |
@@ -54,7 +56,7 @@ The `codex` integration check uses the same resolved host as worker preflight: a
 
 `binary` also appears only when something is wrong. Run from a checkout of rota's own source (go.mod module `github.com/l4ci/rota`), doctor warns when the installed binary's commit is not the checkout's HEAD and HEAD changed non-test Go files under `cmd/` or `internal/` since it. The hint prints a rebuild command that keeps `Version` equal to `VERSION`, so the `skills` check still passes. `rota round start` prints the same warning, and `rota round watch` repeats it once per round. Elsewhere the check does not appear.
 
-`ports` also appears only when something is wrong. For each live slot that holds a port block (see [`round.portBase`](configuration.md#roundportbase-and-roundportblock-a-port-range-per-worker-slot)), doctor lists the machine's TCP listeners with `ss -ltnp`, else `lsof`, and prints `warn ports` when one inside the block belongs to a process whose working directory is outside that slot's worktree, or whose owner cannot be read. It never fails the run; the hint names the config key that moves the range. Where `/proc` is absent (macOS) the process directory comes from `lsof`. When neither tool is installed or both fail, doctor prints `skip ports` saying the blocks were not checked.
+`ports` also appears only when something is wrong. For each live slot that holds a port block (see [`round.portBase`](configuration.md#roundportbase-and-roundportblock-a-port-range-per-worker-slot)), doctor lists the machine's TCP listeners with `ss -ltnp`, else `lsof`, and prints `warn ports` when one inside the block belongs to a process whose working directory is outside that slot's worktree, or whose owner cannot be read. It never fails the run; the hint names the config key that moves the range. Where `/proc` is absent (macOS) the process directory comes from `lsof`. When neither tool is installed or both fail, doctor prints `warn ports` saying the blocks were not checked.
 
 `agent sessions` warns about a live agent left in a slot worktree after its round ended,
 outside the current roster, or under a different session handle than the registry records.
@@ -67,14 +69,14 @@ recognize sessions by the command basename or an element of the executable or la
 path, so native Claude sessions named after their version are recognized too. Ordinary
 open-file paths do not identify a session. Related session processes in the same
 worktree count as one session: a wrapper and its native child use the topmost
-session ancestor's age. Unrelated sessions remain ambiguous and report `skip`.
+session ancestor's age. Unrelated sessions remain ambiguous and report `warn`.
 An unnamed process in a slot worktree makes
-the check report `skip`, even if the host lists no agent there.
+the check report `warn`, even if the host lists no agent there.
 
 Ages come from the start times in the shared process table used by reap. Linux converts
 clock ticks since boot using uptime and `getconf CLK_TCK`; macOS uses the table's `ps`
 start timestamps. If the host, process table or age time base is unavailable, or a session's process and age
-cannot be associated unambiguously, it reports `skip`. It adds no line for healthy sessions.
+cannot be associated unambiguously, it reports `warn` with a retry hint. A bad `round.*` value does not hide this scan: without settings every registered slot counts as part of the round. It adds no line for healthy sessions.
 On macOS this uses reap's full `lsof` scan, so checking sessions may take longer than `ps` alone.
 
 `disk` also appears only when something is wrong. When the free share of the volume holding the project (else the working directory) is under `doctor.minFreeDiskPercent` (default 10; `0` turns it off), doctor prints `warn disk`, which never fails the run, and its hint names what rota left behind that would give space back: temp dirs a smoke, gate or review run leaked (`rota-smoke.*`, `rota-gate-tmp.*`, `rota-review-<digits>` in the system temp dir, named only when that dir is on the same volume as the low one; preview with `rota reap --kind systmp`, `--apply` to remove), entries older than 1h under the project temp root (`.rota/tmp/`; preview with `rota reap --kind tmp`, `--apply` to remove) and scratch worktrees whose directory is gone (preview with `rota reap --kind worktree --prunable`, `--apply` to remove only those checkouts). It also counts processes left running in rota-owned paths after their parent died, by the `process` kind's rule (preview with `rota reap --kind process`, end them with `rota reap --apply --kind process`). Outside a rota project or Git repository, doctor still counts leaked system temp dirs on that volume but asks you to inspect them manually; it gives no reap command that would refuse there. An invalid registry or round config also suppresses cleanup commands until repaired. `rota reap` lists the rest of the stale scratch worktrees. `go-cache-disk` is the same warning for the volume holding the Go build cache (`go env GOCACHE`), under the same threshold; a full cache volume fails a gate with `no space left on device`. Its hint is `go clean -cache`. See [`doctor.minFreeDiskPercent`](configuration.md#doctorminfreediskpercent).
