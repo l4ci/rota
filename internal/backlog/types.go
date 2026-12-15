@@ -10,9 +10,8 @@
 //
 // To enumerate a backlog, call Backend.List: it returns Items with canonical
 // IDs ("B07" in file mode, "12" in issue mode) whichever backend is open.
-// Backend.Markdown renders BACKLOG.md-shaped text for renderers only; its
-// bullets spell issue IDs differently from Item.ID, so do not parse them to
-// find items.
+// Only File renders BACKLOG.md text (File.Markdown); issue backends have no
+// such document, so never parse one to find items.
 package backlog
 
 // Type is one row of the item-type registry (ported from the retired ROTA_TYPE_REGISTRY).

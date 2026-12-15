@@ -157,7 +157,6 @@ type closedEntry struct {
 	closedAt string
 	key      tracker.IssueKey
 	item     Item
-	line     string
 }
 
 // closed is the closed items of the scoped sub-repos, newest first: sorted on
@@ -171,7 +170,7 @@ func (u *Umbrella) closed() ([]closedEntry, error) {
 		}
 		for _, is := range closed {
 			it := s.item(is)
-			out = append(out, closedEntry{is.ClosedAt, is.Key, u.qualify(name, *it), it.Line})
+			out = append(out, closedEntry{is.ClosedAt, is.Key, u.qualify(name, *it)})
 		}
 		return nil
 	})
@@ -187,40 +186,6 @@ func (u *Umbrella) closed() ([]closedEntry, error) {
 func (u *Umbrella) qualify(name string, it Item) Item {
 	it.ID = qualifyID(name, it.ID)
 	return it
-}
-
-// Markdown renders the merged backlog: the open bullets of every sub-repo by
-// type (registry order, then number), then the newest closedLimit Done lines
-// across all of them (all when negative, none when 0).
-func (u *Umbrella) Markdown(closedLimit int) (string, error) {
-	sections := map[string][]string{}
-	err := u.eachScoped(func(_ string, s *Issues) error {
-		open, err := s.openByLetter()
-		if err != nil {
-			return err
-		}
-		for _, l := range itemid.ItemLetters {
-			sections[string(l)] = append(sections[string(l)], open[string(l)]...)
-		}
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	var done []string
-	if closedLimit != 0 {
-		entries, err := u.closed()
-		if err != nil {
-			return "", err
-		}
-		for _, e := range entries {
-			done = append(done, e.line)
-		}
-		if closedLimit > 0 && len(done) > closedLimit {
-			done = done[:closedLimit]
-		}
-	}
-	return renderBacklog(sections, done), nil
 }
 
 // List returns the open items by type (each type: sub-repo in registry order,

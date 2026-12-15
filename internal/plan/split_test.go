@@ -45,3 +45,24 @@ func TestSplitTaskRetainsCriterionDetails(t *testing.T) {
 		t.Fatalf("delegation lost surrounding bytes or decision coverage: %q", delegated)
 	}
 }
+
+func TestSplitTaskIgnoresPlaceholderServesAndHonors(t *testing.T) {
+	stub := "_(AC-n of the item's acceptance criteria; several allowed: AC-1, AC-2)_"
+	body := "## Tasks\n\n- **T1** — Parse export records\n  - Serves: " + stub + "\n  - Honors: _(D-n, e.g. D1)_\n  - Verify: true\n"
+	criteria := "## Acceptance\n\n- [ ] AC-1: records parse\n- [ ] AC-2: malformed records fail\n"
+	_, err := TaskForSplit(body, criteria, "T1")
+	if err == nil || !strings.Contains(err.Error(), "needs Serves") {
+		t.Fatalf("stub Serves must refuse like plan check's orphan, got %v", err)
+	}
+	if r := Check(body, []string{"AC-1", "AC-2"}, nil); len(r.Orphans) != 1 {
+		t.Fatalf("plan check orphan expected: %+v", r)
+	}
+	real := strings.Replace(body, stub, "AC-2", 1)
+	task, err := TaskForSplit(real, criteria, "T1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := task.Delegate(real, "42", "#42"); strings.Contains(got, "Honors") {
+		t.Fatalf("placeholder Honors copied into delegation: %s", got)
+	}
+}

@@ -106,7 +106,7 @@ func TestDoctorSessionProcessTrees(t *testing.T) {
 		cwds            map[int]string
 		noHostAgent     bool
 	}{
-		{name: "unrelated sessions remain ambiguous", want: Skip, rows: []pidlive.ProcUse{
+		{name: "unrelated sessions remain ambiguous", want: Warn, rows: []pidlive.ProcUse{
 			{PID: 42, PPID: 1, Start: 2800, Comm: "claude", Exe: exe},
 			{PID: 43, PPID: 1, Start: 96400, Comm: "2.1.346", Exe: exe},
 		}},
@@ -119,11 +119,11 @@ func TestDoctorSessionProcessTrees(t *testing.T) {
 			{PID: 42, PPID: 1, Start: 2800, Comm: "claude", Exe: exe},
 			{PID: 43, PPID: 42, Start: 96400, Comm: "2.1.346", Exe: exe},
 		}, cwds: map[int]string{42: "/p/.worktrees/dana", 43: "/p/.worktrees/ben"}},
-		{name: "cycle remains unknown without a host agent", want: Skip, noHostAgent: true, rows: []pidlive.ProcUse{
+		{name: "cycle remains unknown without a host agent", want: Warn, noHostAgent: true, rows: []pidlive.ProcUse{
 			{PID: 42, PPID: 43, Start: 2800, Comm: "claude", Exe: exe},
 			{PID: 43, PPID: 42, Start: 96400, Comm: "2.1.346", Exe: exe},
 		}},
-		{name: "unnamed child remains unknown", want: Skip, rows: []pidlive.ProcUse{
+		{name: "unnamed child remains unknown", want: Warn, rows: []pidlive.ProcUse{
 			{PID: 42, PPID: 1, Start: 2800, Comm: "claude", Exe: exe},
 			{PID: 43, PPID: 42},
 		}},
@@ -154,14 +154,17 @@ func TestDoctorSessionExecutableIdentity(t *testing.T) {
 	}{
 		{name: "native argv0", row: pidlive.ProcUse{Comm: "2.1.346", Argv0: "/home/u/.local/share/claude/versions/2.1.346"}, want: Warn},
 		{name: "native codex", row: pidlive.ProcUse{Comm: "MainThread", Exe: "/home/u/.npm/lib/node_modules/@openai/codex/vendor/x86_64/codex/codex"}, want: Warn},
-		{name: "comm basename only", row: pidlive.ProcUse{Comm: "/home/u/claude/editor"}, want: Skip},
-		{name: "whole path elements only", row: pidlive.ProcUse{Comm: "editor", Exe: "/home/u/not-claude/editor"}, want: Skip},
-		{name: "open file is not identity", row: pidlive.ProcUse{Comm: "editor", Paths: []string{"/home/u/claude/notes.md"}}, want: Skip},
+		{name: "comm basename only", row: pidlive.ProcUse{Comm: "/home/u/claude/editor"}, want: "unknown"},
+		{name: "whole path elements only", row: pidlive.ProcUse{Comm: "editor", Exe: "/home/u/not-claude/editor"}, want: "unknown"},
+		{name: "open file is not identity", row: pidlive.ProcUse{Comm: "editor", Paths: []string{"/home/u/claude/notes.md"}}, want: "unknown"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.row.PID, tc.row.Start = 42, 2800
 			c := statusOf(Run(context.Background(), sessionInput([]pidlive.ProcUse{tc.row})), "agent sessions")
-			if c.Status != tc.want || tc.want == Warn && !strings.Contains(c.Detail, "27h0m0s") {
+			// A recognized session warns with its age; anything else stays
+			// unobserved: still a warn, but "cannot associate", never an age.
+			recognized := strings.Contains(c.Detail, "27h0m0s")
+			if c.Status != Warn || recognized != (tc.want == Warn) {
 				t.Fatalf("session identity = %+v; want %s (with age for a session)", c, tc.want)
 			}
 		})
@@ -176,8 +179,8 @@ func TestDoctorSessionWithoutCommIsUnknown(t *testing.T) {
 		return SessionState{Slots: []SessionSlot{{Name: "ben", Worktree: "/p/.worktrees/ben"}}}, nil
 	}
 	c := statusOf(Run(context.Background(), in), "agent sessions")
-	if c.Status != Skip || !strings.Contains(c.Detail, "ben") {
-		t.Fatalf("unnamed process in slot = %+v; want skip naming the uncertain slot", c)
+	if c.Status != Warn || !strings.Contains(c.Detail, "ben") {
+		t.Fatalf("unnamed process in slot = %+v; want warn naming the uncertain slot", c)
 	}
 }
 
@@ -186,7 +189,7 @@ func TestDoctorSessionUnknownCommScoping(t *testing.T) {
 		name, slot, want string
 		knownSession     bool
 	}{
-		{name: "unknown beside a known session", slot: "ben", knownSession: true, want: Skip},
+		{name: "unknown beside a known session", slot: "ben", knownSession: true, want: Warn},
 		{name: "unknown outside the slot", slot: "be"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -267,8 +270,8 @@ func TestDoctorSessionUnknownEvidence(t *testing.T) {
 				return SessionState{Slots: []SessionSlot{{Name: "ben", Worktree: "/p/.worktrees/ben"}}, Agents: tc.agents}, tc.hostErr
 			}
 			c := statusOf(Run(context.Background(), in), "agent sessions")
-			if c.Status != Skip {
-				t.Fatalf("got %+v, want skip", c)
+			if c.Status != Warn || c.Hint == "" {
+				t.Fatalf("got %+v, want warn with a hint", c)
 			}
 		})
 	}

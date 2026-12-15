@@ -42,17 +42,44 @@ var (
 	bulletRe   = regexp.MustCompile(`^(\s*)[-*]\s+(.+)$`)
 )
 
+// taskLine is one raw line of the Tasks section: its CR-stripped text, its byte
+// offset in the document and whether it sits inside a fenced example.
+type taskLine struct {
+	text   string
+	off    int
+	fenced bool
+}
+
+// scanTaskLines is the one reader of the Tasks section's line structure: it
+// splits the section keeping byte offsets and marks fenced examples (they may
+// nest inside a task or one of its sub-bullets). It returns the section's end
+// offset too.
+func scanTaskLines(body string) ([]taskLine, int) {
+	s, e, _ := section.Find(body, "Tasks")
+	var fence mdfence.Scanner
+	var out []taskLine
+	for pos := s; pos < e; {
+		raw := body[pos:e]
+		n := len(raw)
+		if i := strings.IndexByte(raw, '\n'); i >= 0 {
+			n = i + 1
+		}
+		text := strings.ReplaceAll(strings.TrimRight(raw[:n], "\n"), "\r", "")
+		out = append(out, taskLine{text, pos, fence.Literal(strings.TrimLeft(text, " \t"))})
+		pos += n
+	}
+	return out, e
+}
+
 // tasksLines is the structural view shared by all plan readers: CRs and fenced
 // examples removed, with indentation and unfenced text otherwise untouched.
 // Section extraction and the stored document retain their raw Markdown.
 func tasksLines(body string) []string {
-	lines := strings.Split(strings.ReplaceAll(section.Body(body, "Tasks"), "\r", ""), "\n")
-	var fence mdfence.Scanner
-	out := lines[:0]
-	for _, line := range lines {
-		// Fences may be nested inside a task or one of its sub-bullets.
-		if !fence.Literal(strings.TrimLeft(line, " \t")) {
-			out = append(out, line)
+	lines, _ := scanTaskLines(body)
+	var out []string
+	for _, l := range lines {
+		if !l.fenced {
+			out = append(out, l.text)
 		}
 	}
 	return out
@@ -79,31 +106,40 @@ func subBullets(lines []string, i, base int) (texts []string, end int) {
 	return texts, end
 }
 
-// taskBlock is one top-level task bullet of the Tasks section: its id and the
-// lines under it, up to the next task at the same or a shallower indent.
+// taskBlock is one top-level task bullet of the Tasks section: its id, its
+// head line, the unfenced lines under it up to the next task at the same or a
+// shallower indent, and the raw byte span [start, end) of the whole block,
+// fenced examples included.
 type taskBlock struct {
-	name  string
-	lines []string
+	name       string
+	head       string
+	lines      []string
+	start, end int
 }
 
 func taskBlocks(body string) []taskBlock {
 	var out []taskBlock
-	lines := tasksLines(body)
-	for i := 0; i < len(lines); {
-		m := taskBullet.FindStringSubmatch(lines[i])
-		if m == nil {
+	all, secEnd := scanTaskLines(body)
+	for i := 0; i < len(all); {
+		m := taskBullet.FindStringSubmatch(all[i].text)
+		if all[i].fenced || m == nil {
 			i++
 			continue
 		}
 		base := len(m[1])
+		tb := taskBlock{name: m[2], head: all[i].text, start: all[i].off, end: secEnd}
 		j := i + 1
-		for j < len(lines) {
-			if tm := taskBullet.FindStringSubmatch(lines[j]); tm != nil && len(tm[1]) <= base {
+		for ; j < len(all); j++ {
+			if all[j].fenced {
+				continue
+			}
+			if tm := taskBullet.FindStringSubmatch(all[j].text); tm != nil && len(tm[1]) <= base {
+				tb.end = all[j].off
 				break
 			}
-			j++
+			tb.lines = append(tb.lines, all[j].text)
 		}
-		out = append(out, taskBlock{m[2], lines[i+1 : j]})
+		out = append(out, tb)
 		i = j
 	}
 	return out

@@ -1039,8 +1039,8 @@ func TestPortsReportsWhenNoScannerWorks(t *testing.T) {
 	in2.Procs = nil
 	for name, in := range map[string]Input{"scan fails": in, "no process source": in2} {
 		c := statusOf(Run(context.Background(), in), "ports")
-		if c.Status != Skip || !strings.Contains(c.Detail, "not checked") {
-			t.Errorf("%s: ports = %+v, want a skip saying blocks were not checked", name, c)
+		if c.Status != Warn || !strings.Contains(c.Detail, "not checked") || !strings.Contains(c.Hint, "retry rota doctor") {
+			t.Errorf("%s: ports = %+v, want a warn with a retry hint saying blocks were not checked", name, c)
 		}
 	}
 }

@@ -135,17 +135,7 @@ func TestIssuesMatchPython(t *testing.T) {
 			tr.Issues = append(tr.Issues, is.issue())
 		}
 		b := &Issues{Cfg: cfg, Tracker: tr, Repo: s.Repo}
-		r := map[string]any{"markdown": map[string]any{}, "items": []any{}, "detail": []any{}}
-		for _, lim := range []struct {
-			key string
-			n   int
-		}{{"None", -1}, {"0", 0}, {"1", 1}, {"3", 3}, {"20", 20}} {
-			md, err := b.Markdown(lim.n)
-			if err != nil {
-				t.Fatal(err)
-			}
-			r["markdown"].(map[string]any)[lim.key] = md
-		}
+		r := map[string]any{"items": []any{}, "detail": []any{}}
 		for _, ref := range s.Refs {
 			it, err := b.Get(ref)
 			if err != nil {
@@ -184,7 +174,7 @@ func TestIssuesMatchPython(t *testing.T) {
 		t.Fatalf("only %d items resolved; test too weak", items)
 	}
 	golden.Check(t, map[string]any{"input": scen}, got)
-	t.Logf("compared %d scenarios (%d items) against IssueBackend.backlog_markdown/fields/_bullet_inner/_done_line/detail_text", len(scen), items)
+	t.Logf("compared %d scenarios (%d items) against IssueBackend.fields/_bullet_inner/_done_line/detail_text", len(scen), items)
 }
 
 func TestFieldsBlockMatchesPython(t *testing.T) {
