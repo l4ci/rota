@@ -74,7 +74,8 @@ func RecoveryGit(ctx context.Context, run git.Runner, dir string) Git {
 // The commit is the pin: it is what the caller verified, not a branch name
 // that can move. A failed or interrupted merge gets one abort attempt through
 // recover, which must remain usable after run is cancelled (see RecoveryGit).
-// A failed abort is a *CleanupError wrapping both failures.
+// A failed abort is a *CleanupError wrapping both failures, unless a
+// non-conflict failure is confirmed to have left no merge state.
 func MergeLocal(run Git, commit, msg string, recover Git) error {
 	if commit == "" {
 		return ErrUnpinned
@@ -100,6 +101,14 @@ func MergeLocal(run Git, commit, msg string, recover Git) error {
 	}
 	abort, abortErr := recover("merge", "--abort")
 	if abortErr != nil || abort.ExitCode != 0 {
+		if conflict == nil {
+			// Git can refuse before starting a merge, leaving nothing to abort.
+			// Only exit 1 confirms absence; probe errors leave recovery unconfirmed.
+			state, stateErr := recover("rev-parse", "-q", "--verify", "MERGE_HEAD")
+			if stateErr == nil && state.ExitCode == 1 {
+				return err
+			}
+		}
 		detail := fmt.Sprintf("git merge --abort failed (exit %d): %s", abort.ExitCode, strings.TrimSpace(abort.Stdout+abort.Stderr))
 		if abortErr != nil {
 			abortErr = fmt.Errorf("%s: %w", detail, abortErr)

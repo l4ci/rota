@@ -118,6 +118,40 @@ func TestLocalAndForgeAgree(t *testing.T) {
 	})
 }
 
+func TestMergeLocalRefusalWithoutMergeState(t *testing.T) {
+	const refusal = "error: Your local changes to the following files would be overwritten by merge: work.txt"
+	run := func(args ...string) (git.Result, error) {
+		return git.Result{ExitCode: 2, Stderr: refusal}, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	recovery := RecoveryGit(ctx, func(ctx context.Context, _ string, args ...string) (git.Result, error) {
+		if ctx.Err() != nil {
+			t.Fatalf("recovery inherited cancellation: %v", ctx.Err())
+		}
+		switch strings.Join(args, " ") {
+		case "merge --abort":
+			return git.Result{ExitCode: 128, Stderr: "fatal: There is no merge to abort (MERGE_HEAD missing)."}, nil
+		case "rev-parse -q --verify MERGE_HEAD":
+			return git.Result{ExitCode: 1}, nil
+		default:
+			t.Fatalf("unexpected recovery command: %v", args)
+			return git.Result{}, nil
+		}
+	}, "unused")
+	err := MergeLocal(run, "pin", "message", recovery)
+	var me *MergeError
+	if !errors.As(err, &me) || me.Code != 2 || me.Out != refusal {
+		t.Fatalf("err = %v, want original *MergeError with exit 2 and git's refusal", err)
+	}
+	if errors.As(err, new(*CleanupError)) {
+		t.Fatalf("refusal without merge state became cleanup failure: %v", err)
+	}
+	if f := Classify(err); f.Kind != FailMerge {
+		t.Fatalf("classification = %v, want FailMerge", f.Kind)
+	}
+}
+
 func TestMergeLocalRecovery(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -125,9 +159,13 @@ func TestMergeLocalRecovery(t *testing.T) {
 		mergeErr error
 		abort    git.Result
 		abortErr error
+		state    git.Result
+		stateErr error
 	}{
 		{name: "conflict abort fails", merge: git.Result{ExitCode: 1, Stdout: "CONFLICT in work.txt"}, abort: git.Result{ExitCode: 128, Stderr: "index.lock exists"}},
 		{name: "non-conflict abort fails", merge: git.Result{ExitCode: 128, Stderr: "hook failed"}, abort: git.Result{ExitCode: 128, Stderr: "index.lock exists"}},
+		{name: "state probe fails", merge: git.Result{ExitCode: 2, Stderr: "dirty file"}, abort: git.Result{ExitCode: 128}, state: git.Result{ExitCode: 128}},
+		{name: "state probe runner fails", merge: git.Result{ExitCode: 2, Stderr: "dirty file"}, abort: git.Result{ExitCode: 128}, state: git.Result{ExitCode: 1}, stateErr: context.DeadlineExceeded},
 		{name: "cancelled merge abort fails", mergeErr: context.Canceled, abortErr: context.DeadlineExceeded},
 		{name: "timed out merge abort succeeds", mergeErr: context.DeadlineExceeded},
 		{name: "runner error abort succeeds", mergeErr: errors.New("runner failed")},
@@ -136,6 +174,9 @@ func TestMergeLocalRecovery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			aborts := 0
 			run := func(args ...string) (git.Result, error) {
+				if strings.Join(args, " ") == "rev-parse -q --verify MERGE_HEAD" {
+					return tc.state, tc.stateErr
+				}
 				if strings.Join(args, " ") == "merge --abort" {
 					aborts++
 					return tc.abort, tc.abortErr
@@ -156,6 +197,9 @@ func TestMergeLocalRecovery(t *testing.T) {
 				t.Errorf("abort error lost: %v", err)
 			}
 			if tc.abort.ExitCode != 0 || tc.abortErr != nil {
+				if f := Classify(err); f.Kind != FailCleanup {
+					t.Errorf("classification = %v, want FailCleanup", f.Kind)
+				}
 				for _, want := range []string{"git merge --abort", "git status", tc.merge.Stdout, tc.merge.Stderr, tc.abort.Stderr} {
 					if !strings.Contains(err.Error(), want) {
 						t.Errorf("error %q missing %q", err, want)
@@ -168,6 +212,29 @@ func TestMergeLocalRecovery(t *testing.T) {
 				t.Errorf("successful abort not reported: %v", err)
 			}
 		})
+	}
+}
+
+func TestMergeLocalDirtyTrackedFile(t *testing.T) {
+	r := newRepo(t)
+	gittest.Run(t, r.dir, "checkout", "-q", "-b", "feat")
+	r.commit("work.txt", "feature\n")
+	pin := gittest.Run(t, r.dir, "rev-parse", "HEAD")
+	gittest.Run(t, r.dir, "checkout", "-q", "main")
+	before := gittest.Run(t, r.dir, "rev-parse", "HEAD")
+	const dirty = "uncommitted work\n"
+	gittest.Write(t, r.dir, "work.txt", dirty)
+
+	err := MergeLocal(r.run, pin, "merge feat", r.run)
+	if f := Classify(err); f.Kind != FailMerge || !strings.Contains(f.Out, "would be overwritten by merge") {
+		t.Fatalf("err = %v, want dirty-file merge refusal", err)
+	}
+	if after := gittest.Run(t, r.dir, "rev-parse", "HEAD"); after != before {
+		t.Errorf("HEAD moved: %s -> %s", before, after)
+	}
+	body, readErr := os.ReadFile(r.dir + "/work.txt")
+	if readErr != nil || string(body) != dirty {
+		t.Errorf("dirty file changed: %q, %v", body, readErr)
 	}
 }
 
