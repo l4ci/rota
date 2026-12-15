@@ -14,7 +14,10 @@ const extMilestone = "## Capabilities\n\n- `Rota Round Assign` (modified)\n- rou
 // the milestone's capability names as scopes, so siblings clash with no extra
 // declaration.
 func TestCapabilitiesMatchScopes(t *testing.T) {
-	caps := milestone.CapabilityNames(milestone.Capabilities(extMilestone))
+	var caps []string
+	for _, c := range milestone.Capabilities(extMilestone) {
+		caps = append(caps, c.Name)
+	}
 
 	child := "## Touches\n\n- rota round assign\n- `ROUND.MAXBOUNCES`\n"
 	if got := round.Scopes(child); !reflect.DeepEqual(caps, got) {

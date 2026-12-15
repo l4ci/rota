@@ -54,7 +54,7 @@ func openDesign(c *Ctx, id string) (design.Store, *who, error) {
 		return design.NewNotes(itemNoteLockDir(c, root), func() (artifact.Notes, error) {
 			c.deps().freshReads()
 			return open()
-		}, func(msg string) { c.Warn("%s", msg) }), w, nil
+		}), w, nil
 	}
 	return design.Files(root), w, nil
 }
@@ -121,18 +121,16 @@ func openPlans(c *Ctx) (root string, st plan.Store, err error) {
 }
 
 // openItems is where plan uncertain looks for open item id.
-func openItems(c *Ctx, id string) (plan.Items, error) {
+func openItems(c *Ctx, id string) (backlog.Backend, error) {
 	root, issue, err := modeRoot(c)
 	if err != nil {
 		return nil, err
 	}
-	return plan.NewItems(func() (backlog.Backend, error) {
-		if !issue {
-			return fileBackend(root), nil
-		}
-		be, _, _, err := itemOpen(c, id)
-		return be, err
-	}), nil
+	if !issue {
+		return fileBackend(root), nil
+	}
+	be, _, _, err := itemOpen(c, id)
+	return be, err
 }
 
 // fileProof is the file-mode proof store: the proof package keeps the rows,

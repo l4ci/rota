@@ -52,7 +52,7 @@ func (notes) CheckNew(Ref) error { return nil }
 
 // DesignRef checks that the named item's design exists and retains that item
 // in the pointer, for both item and slice plans.
-func (s notes) DesignRef(_ bool, design string) (string, error) {
+func (s notes) DesignRef(design string) (string, error) {
 	ref, err := itemid.ParseIssueRef(design)
 	if err != nil {
 		return "", exitcode.Errf(exitcode.ExitUsage, "--design must be an item ID like 3, F3 or PROJ-123, got %q", design)
@@ -73,9 +73,9 @@ func (s notes) DesignRef(_ bool, design string) (string, error) {
 // tracking issue, an item plan the `plan` note of the item's issue.
 func (s notes) docs() artifact.NoteDocs {
 	return artifact.NoteDocs{Kind: "plan", Open: func(key string) (artifact.NoteSlot, string, error) {
-		r, ok := Resolve(key)
-		if !ok {
-			return nil, "", exitcode.Errf(exitcode.ExitUsage, "key must look like #7, B7, PROJ-123, M01-B07 or M01-S02, got %q", key)
+		r, err := s.Resolve(key)
+		if err != nil {
+			return nil, "", err
 		}
 		if r.Slice {
 			sl, err := s.slices()

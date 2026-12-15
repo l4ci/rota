@@ -12,7 +12,7 @@ import (
 type files struct{ root string }
 
 // Files is the file-mode store.
-func Files(root string) Store { return files{root} }
+func Files(root string) files { return files{root} }
 
 // CheckID: a file design is [BFT] and at least two digits, never per-slice or
 // per-milestone.

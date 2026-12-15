@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
 )
@@ -62,10 +63,11 @@ func SyncItemsWith(root, id string, items func() ([]ItemRef, error)) (changed bo
 	}
 	p := detailPath(root, id)
 	err = fsio.Locked(p, fsio.LockTimeout, func() error {
-		old, rerr := fsio.ReadText(p)
+		old, rerr := milestoneDocs(root).Read(id)
 		if rerr != nil {
-			return notFound(id)
+			return rerr
 		}
+		old = pystr.UniversalNewlines(old)
 		list, ierr := items()
 		if ierr != nil {
 			return ierr

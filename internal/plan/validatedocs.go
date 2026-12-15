@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/pystr"
@@ -13,8 +14,6 @@ import (
 
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/frontmatter"
-	"github.com/l4ci/rota/internal/fsio"
-	"github.com/l4ci/rota/internal/jsonx"
 )
 
 // Mismatch is a doc-by-path deliverable whose doc home is missing.
@@ -37,11 +36,15 @@ func ValidateDocs(root, key string) (mismatches []Mismatch, text string, err err
 		return
 	}
 	planPath := filepath.Join(rotatree.DirName, rotatree.PlansDir, key+".md")
-	content, rerr := fsio.ReadText(filepath.Join(root, planPath))
+	content, rerr := docs(root).Read(key)
 	if rerr != nil {
-		return nil, "", exitcode.Errf(exitcode.ExitResolution, "plan not found: %s", planPath)
+		var missing *exitcode.Error
+		if errors.As(rerr, &missing) && missing.Exit == exitcode.ExitResolution {
+			return nil, "", exitcode.Errf(exitcode.ExitResolution, "plan not found: %s", planPath)
+		}
+		return nil, "", rerr
 	}
-	fm, body := frontmatter.Parse(content)
+	fm, body := frontmatter.Parse(pystr.UniversalNewlines(content))
 	if fm == nil {
 		return nil, "", exitcode.Errf(exitcode.ExitInternal, "plan %s has no parseable frontmatter", planPath)
 	}
@@ -49,15 +52,9 @@ func ValidateDocs(root, key string) (mismatches []Mismatch, text string, err err
 	docsSegment := "docs"
 	// The tracked layer alone, on purpose: the docs home is what the project
 	// commits, not a per-machine or global override.
-	if cfg, ok := config.Project(root).(*jsonx.Object); ok {
-		if dv, ok := cfg.Get("docs"); ok {
-			if d, ok := dv.(*jsonx.Object); ok {
-				if pv, ok := d.Get("path"); ok {
-					if p, _ := pv.(string); strings.Trim(p, "/") != "" {
-						docsSegment = strings.Trim(p, "/")
-					}
-				}
-			}
+	if v, ok := config.Lookup(config.Project(root), "docs.path"); ok {
+		if p, _ := v.(string); strings.Trim(p, "/") != "" {
+			docsSegment = strings.Trim(p, "/")
 		}
 	}
 
