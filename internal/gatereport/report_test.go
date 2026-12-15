@@ -44,6 +44,35 @@ func TestRenderReportProtectsFileSections(t *testing.T) {
 	}
 }
 
+func TestPublicGateTextPreservesURL(t *testing.T) {
+	const text = "PR https://github.com/l4ci/rota/pull/5 is stale"
+	if got := publicGateText(text); got != text {
+		t.Fatalf("publicGateText(%q) = %q, want %q", text, got, text)
+	}
+}
+
+func TestPublicGateTextRedactsLocalPaths(t *testing.T) {
+	for _, tt := range []struct {
+		name, text, want string
+	}{
+		{"absolute", "/var/private/result", "[local path]"},
+		{"home", "retry ~/private/result", "retry [local path]"},
+		{"drive backslash", `retry C:\Users\alice\repo`, "retry [local path]"},
+		{"drive slash", "retry C:/Users/alice/repo", "retry [local path]"},
+		{"quoted", `"C:\Users\alice\repo"`, `"[local path]"`},
+		{"assignment", "log=/var/private/result", "log=[local path]"},
+		{"parenthesis", "log (/var/private/result)", "log ([local path])"},
+		{"colon", "log:/var/private/result", "log:[local path]"},
+		{"URL beside path", "PR https://github.com/l4ci/rota/pull/5 log:/var/private/result", "PR https://github.com/l4ci/rota/pull/5 log:[local path]"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := publicGateText(tt.text); got != tt.want {
+				t.Fatalf("publicGateText(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRenderReportRedactsGateOutput(t *testing.T) {
 	const token = "ghp_1234567890abcdefghijklmnopqrstuv"
 	got := RenderReport(landing.GateResult{

@@ -50,7 +50,13 @@ var localPathRE = regexp.MustCompile("(^|[\\s\"'`=(:])(?:[A-Za-z]:[\\\\/]|~?/)[^
 
 func publicGateText(text string) string {
 	text, _, _ = strings.Cut(text, "\n")
-	text = localPathRE.ReplaceAllString(text, "${1}[local path]")
+	text = localPathRE.ReplaceAllStringFunc(text, func(match string) string {
+		// A colon followed by // belongs to a URL scheme.
+		if strings.HasPrefix(match, "://") {
+			return match
+		}
+		return localPathRE.ReplaceAllString(match, "${1}[local path]")
+	})
 	text = bugreport.Redact(text, bugreport.Env{})
 	const suffix = "… (truncated; see local gate output)"
 	text = strutil.Cut(text, 512, 512-utf8.RuneCountInString(suffix), suffix)
