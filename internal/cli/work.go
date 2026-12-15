@@ -17,6 +17,7 @@ import (
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/status"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // workCommands is the `rota work` group: the bookkeeping around /rota-work.
@@ -108,7 +109,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 
 		branch := *branchFlag
 		if branch == "" {
-			branch = cycle.BranchName(items[0].id, items[0].title)
+			branch = worker.BranchName("rota", items[0].id, items[0].title)
 		}
 		if res, err := r.Run(ctx, "check-ref-format", "--branch", branch); err != nil {
 			return Result{}, gitErr(err)
