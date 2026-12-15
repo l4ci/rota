@@ -24,7 +24,7 @@ func TestDesignRefByStore(t *testing.T) {
 		if c.issue {
 			st = notes
 		}
-		_, err := st.DesignRef(false, c.design)
+		_, err := st.DesignRef(c.design)
 		// File mode with a valid ID fails later on the missing file; only the
 		// ID check (usage, exit 2) is under test here.
 		var ae *exitcode.Error

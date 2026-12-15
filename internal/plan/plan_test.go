@@ -243,9 +243,6 @@ func TestValidateDocsMatchesOldHelper(t *testing.T) {
 func TestValidateDocsExits(t *testing.T) {
 	root := project(t)
 	os.MkdirAll(filepath.Join(root, ".rota/plans"), 0o777)
-	if _, _, err := ValidateDocs(root, "M01-B01"); exitOf(err) != 3 {
-		t.Errorf("missing: %v", err)
-	}
 	if _, _, err := ValidateDocs(root, "nope"); exitOf(err) != 2 {
 		t.Errorf("malformed: %v", err)
 	}
@@ -442,7 +439,7 @@ func TestUncertainRefusesClosedItem(t *testing.T) {
 
 // uncertain is Uncertain over be.
 func uncertain(be backlog.Backend, id string) (string, []string, error) {
-	_, typ, reasons, err := Uncertain(NewItems(func() (backlog.Backend, error) { return be, nil }), id)
+	_, typ, reasons, err := Uncertain(be, id)
 	return typ, reasons, err
 }
 

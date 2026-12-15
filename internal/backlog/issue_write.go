@@ -157,7 +157,7 @@ func (b *Issues) milestoneTitle(value string) (string, error) {
 // is the issue number; the "{ID}" placeholder in the body becomes "F42" (the
 // type letter and the number), the spelling commits and PR bodies carry.
 func (b *Issues) Create(in CreateInput) (CreateResult, error) {
-	title, fields, err := checkCreate(in)
+	title, desc, fields, err := checkCreate(in, false)
 	if err != nil {
 		return CreateResult{}, err
 	}
@@ -193,8 +193,8 @@ func (b *Issues) Create(in CreateInput) (CreateResult, error) {
 		values["Since"] = oneLine(in.Since)
 	}
 	var parts []string
-	if d := pystr.Strip(in.Desc); d != "" {
-		parts = append(parts, d)
+	if desc != "" {
+		parts = append(parts, desc)
 	}
 	if in.hasBody() {
 		body, _ := acceptance.Number(strings.Trim(string(in.Body), "\n"))

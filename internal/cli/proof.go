@@ -210,7 +210,7 @@ func runPlanUncertain(c *Ctx, args []string) (Result, error) {
 	}
 	src, err := openItems(c, id)
 	if err != nil {
-		return Result{}, err
+		return failAny(err)
 	}
 	itemID, typ, reasons, err := plan.Uncertain(src, id)
 	if err != nil {

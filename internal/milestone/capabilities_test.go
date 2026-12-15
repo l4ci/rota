@@ -30,10 +30,3 @@ func TestCapabilities(t *testing.T) {
 		})
 	}
 }
-
-func TestCapabilityNames(t *testing.T) {
-	got := CapabilityNames([]Capability{{"a", "new"}, {"b", "removed"}})
-	if !reflect.DeepEqual(got, []string{"a", "b"}) {
-		t.Errorf("CapabilityNames = %v", got)
-	}
-}

@@ -154,7 +154,7 @@ func documentStores(t *testing.T, kind string) (documentStore, documentStore, st
 	lockDir := t.TempDir() // the git-common state dir shared by both stores
 	open := func() (artifact.Notes, error) { return &backlog.Issues{Tracker: f, NoteLimit: "80"}, nil }
 	if kind == "design" {
-		return design.NewNotes(lockDir, open, nil), design.NewNotes(lockDir, open, nil), "42", "#42", f
+		return design.NewNotes(lockDir, open), design.NewNotes(lockDir, open), "42", "#42", f
 	}
 	makePlan := func() plan.Store {
 		return plan.NewNotes(lockDir, func(string) (artifact.Notes, error) { return open() },

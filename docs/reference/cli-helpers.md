@@ -294,7 +294,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 | `rota plan show <key>` | print a plan |
 | `rota plan put <key> --body-file <path\|->` | replace a plan's text; refuses (exit 2, nothing written) a blank body |
 | `rota plan rm <key>` | delete a plan |
-| `rota plan validate-docs <key>` | check doc-by-path deliverables |
+| `rota plan validate-docs <key>` | check doc-by-path deliverables; a missing plan exits 3, while a read failure exits 5 with its OS cause |
 | `rota plan rename-check <old> [-- <pathspec>…]` | files that mention a name |
 | `rota plan uncertain <ID>` | uncertainty pre-flight for an item |
 | `rota plan check <key>` | issue mode: every acceptance criterion of the item has a task, every task serves a criterion and has a Verify step; exit 1 lists the gaps |
