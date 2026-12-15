@@ -32,7 +32,7 @@ pass "a PASS row at an older sha does not count"
 wdrun proof record B07 -- "echo fast" > /dev/null || fail "proof record at HEAD failed"
 RC=0; OUT=$(wdrun worker done ben) || RC=$?
 [ "$RC" = "0" ] && [ "$(echo "$OUT" | jget data.changed)" = "true" ] || fail "a PASS row at HEAD should exit 0: rc=$RC $OUT"
-grep -q '"state": *"done"' "$WDP/.rota/workers.json" || fail "the slot should be recorded done"
+[ "$(slot_field "$WDP/.rota/workers.json" ben state)" = "done" ] || fail "slot ben should be recorded done"
 pass "a PASS row at HEAD marks the slot done"
 
 echo '{"forge":{"provider":"local"}}' > "$WDP/.rota/config.json"
@@ -58,7 +58,7 @@ PYEOF
 RC=0; OUT=$(wdrun worker done ben) || RC=$?
 [ "$RC" = "4" ] && [ "$(echo "$OUT" | jget data.unread)" = "1" ] && [ "$(echo "$OUT" | jget data.changed)" = "false" ] \
   || fail "done with unread mail should exit 4 with data.unread 1: rc=$RC $OUT"
-grep -q '"state": *"done"' "$WDP/.rota/workers.json" && fail "a refused done must leave the slot busy"
+[ "$(slot_field "$WDP/.rota/workers.json" ben state)" = "busy" ] || fail "a refused done must leave slot ben busy"
 pass "worker done refuses while the inbox holds unread mail"
 
 RC=0; OUT=$(wdrun worker inbox ben) || RC=$?

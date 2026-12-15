@@ -70,3 +70,20 @@ func TestBranchIssue(t *testing.T) {
 		}
 	}
 }
+
+// `rota work start` cuts its default branch with the `rota` agent prefix; the
+// round readers must get the issue back from it for numbers and tracker keys.
+// File-mode ids (B07, M01-B07) are not issues to BranchIssue, whose grammar is
+// numbers and upper-case keys, so they read back as no issue.
+func TestBranchNameWorkStartRoundTrips(t *testing.T) {
+	for _, c := range []struct{ id, want string }{
+		{"12", "12"}, {"2349", "2349"}, {"PROJ-123", "PROJ-123"}, {"ABC_D-7", "ABC_D-7"},
+		{"B07", ""}, {"M01-B07", ""},
+	} {
+		br := BranchName("rota", c.id, "Fix: the (weird) title!!")
+		got, ok := BranchIssue(br)
+		if string(got) != c.want || ok != (c.want != "") {
+			t.Errorf("BranchIssue(%q) = %q, %v, want %q", br, got, ok, c.want)
+		}
+	}
+}

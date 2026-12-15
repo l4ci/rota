@@ -30,7 +30,7 @@ func (d *runner) agentSessions() []Check {
 	}
 	state, err := d.in.AgentSessions(d.ctx)
 	unknown := func(why string) []Check {
-		return []Check{skip("agent sessions", "cannot prove live slot sessions: "+why)}
+		return []Check{unobserved("agent sessions", "cannot prove live slot sessions: "+why)}
 	}
 	if err != nil {
 		return unknown(err.Error())
@@ -124,7 +124,7 @@ func (d *runner) agentSessions() []Check {
 		// Cwd proves ownership, not which of several co-located sessions owns
 		// a process. Do not invent an age or bless ambiguous live handles.
 		if unknownEvidence || len(agents) != 1 || len(ages) != 1 || agents[0].Handle() == "" || agents[0].Status.State == host.StatusUnverifiable {
-			checks = append(checks, skip("agent sessions", "slot "+slot.Name+": cannot associate a live agent process and age with a unique host session"))
+			checks = append(checks, unobserved("agent sessions", "slot "+slot.Name+": cannot associate a live agent process and age with a unique host session"))
 			continue
 		}
 		a := agents[0]

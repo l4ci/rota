@@ -267,7 +267,7 @@ func TestRemoteScanLabelCapabilities(t *testing.T) {
 			got := s.Scan(context.Background(), t.TempDir(), cfg)
 			check := labelCheck(*got.Labels)
 			want := Warn
-			if mode != "missing" {
+			if mode != "missing" && mode != "offline" {
 				want = Skip
 			}
 			if check.Status != want {

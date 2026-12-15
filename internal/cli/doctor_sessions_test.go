@@ -215,3 +215,35 @@ func TestDoctorSessionsInRoundUsesRoundMembers(t *testing.T) {
 		t.Fatalf("InRound = %v, want ben+nia only", got)
 	}
 }
+
+// A bad round.* value only costs the round-membership exemption: the scan
+// still runs, and a registered slot whose handle matches stays exempt.
+func TestDoctorSessionsBadRoundSettingStillScans(t *testing.T) {
+	root := workerProject(t, `{"round":{"dispatch":"tmux","roster":42}}`)
+	ctx := context.Background()
+	if err := worker.Update(root, func(d *worker.Doc) {
+		d.SetRound(88)
+		d.AppendSlot(worker.NewSlot("ben", "park/ben", filepath.Join(root, worker.WorktreeRoot, "ben"), "main", "rota:ben"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := doctorDeps(t, nil)
+	lease := roundlease.Env{Host: "fixture", Alive: func(int) bool { return true }, StartTime: func(int) (uint64, bool) { return 1, true }, Now: func() time.Time { return time.Unix(1, 0) }}
+	cd, err := worker.CommonDir(ctx, d.Git, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := lease.Acquire(cd, root, roundlease.Holder{PID: 123, Start: 1}, 88); err != nil {
+		t.Fatal(err)
+	}
+	d.ReapEnv = func(context.Context, string) (round.Env, reap.HostOps) {
+		return round.Env{Git: d.Git, HostName: host.Tmux, Lease: lease, Snapshot: func(context.Context) ([]host.Agent, error) { return nil, nil }}, nil
+	}
+	st, err := d.doctorSessions(ctx, root)
+	if err != nil {
+		t.Fatalf("bad round setting must not skip the scan: %v", err)
+	}
+	if len(st.Slots) != 1 || !st.Slots[0].InRound || !st.Running {
+		t.Fatalf("state = %+v, want ben kept in the round while settings are unreadable", st)
+	}
+}
