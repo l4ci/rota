@@ -175,7 +175,7 @@
 {"name":"stale/todo-no-backlog","steps":[{"exit":0,"env":{"data":{"days":90,"entries":[],"kind":"todo","skippedUndated":0},"ok":true}}]}
 {"name":"stale/todo-std-fixture","steps":[{"exit":0,"env":{"data":{"days":90,"entries":[],"kind":"todo","skippedUndated":8},"ok":true}}]}
 {"name":"status-add/branch-with-dots-and-slashes","steps":[{"exit":0,"env":{"data":{"branch":"release/1.2.x","changed":true,"entries":[{"items":["B01"],"repo":null,"startedAt":"<TS>","worktree":null}]},"ok":true},"tree":{".rota/status.json":"8b9855464377fb95"}}]}
-{"name":"status-add/corrupt-status-file","steps":[{"exit":0,"env":{"data":{"branch":"feat/new","changed":true,"entries":[{"items":["B01"],"repo":null,"startedAt":"<TS>","worktree":null}]},"ok":true},"tree":{".rota/status.json":"9646bf506035cde4"}}]}
+{"name":"status-add/corrupt-status-file","steps":[{"exit":5,"env":{"error":{"code":"unavailable","exit":5,"message":"state file unreadable: <T>/.rota/status.json does not parse (invalid character 'b'); fix or remove it, rota will not overwrite it"},"ok":false}}]}
 {"name":"status-add/empty-items","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"--items is required"},"ok":false}}]}
 {"name":"status-add/existing-csv-items-entry-if-absent","steps":[{"exit":0,"env":{"data":{"branch":"feat/x","changed":false,"entries":[{"items":["B01","T01"],"repo":null,"startedAt":"2026-09-01T10:00:00Z","worktree":null}]},"ok":true}}]}
 {"name":"status-add/existing-extra-keys-entry-kept","steps":[{"exit":0,"env":{"data":{"branch":"feat/new","changed":true,"entries":[{"items":["B02"],"repo":null,"startedAt":"<TS>","worktree":null}]},"ok":true},"tree":{".rota/status.json":"be218a4a85b2a1c7"}}]}
@@ -232,7 +232,7 @@
 {"name":"status-handoff/read-repo-keyed","steps":[{"exit":0,"env":{"data":{"branch":"feat/x","exists":true,"path":".rota/handoff/feat/x@web.md"},"ok":true}}]}
 {"name":"status-handoff/read-repo-keyed-only","steps":[{"exit":0,"env":{"data":{"branch":"only-flat","exists":true,"path":".rota/handoff/only-flat@web.md"},"ok":true}}]}
 {"name":"status-handoff/read-repo-missing-both","steps":[{"exit":0,"env":{"data":{"branch":"nothing","exists":false,"path":null},"ok":true}}]}
-{"name":"status-rm/corrupt-status-file","steps":[{"exit":0,"env":{"data":{"branch":"feat/x","changed":false,"handoffRemoved":false,"removed":0},"ok":true}}]}
+{"name":"status-rm/corrupt-status-file","steps":[{"exit":5,"env":{"error":{"code":"unavailable","exit":5,"message":"state file unreadable: <T>/.rota/status.json does not parse (invalid character 'n'); fix or remove it, rota will not overwrite it"},"ok":false}}]}
 {"name":"status-rm/existing","steps":[{"exit":0,"env":{"data":{"branch":"feat/x","changed":true,"handoffRemoved":false,"removed":1},"ok":true},"tree":{".rota/status.json":"407e41546a62992c"}}]}
 {"name":"status-rm/handoff-flat-branch","steps":[{"exit":0,"env":{"data":{"branch":"solo","changed":true,"handoffRemoved":true,"removed":0},"ok":true},"tree":{".rota/handoff/solo.md":"deleted"}}]}
 {"name":"status-rm/handoff-only","steps":[{"exit":0,"env":{"data":{"branch":"feat/x","changed":true,"handoffRemoved":true,"removed":0},"ok":true},"tree":{".rota/handoff/feat/x.md":"deleted"}}]}
