@@ -122,6 +122,20 @@ func TestOpenOutsideGitIsExit5(t *testing.T) {
 	}
 }
 
+// A detached HEAD has no branch to key a session by: refuse (exit 4) and write
+// no shared HEAD.json.
+func TestOpenDetachedHeadIsRefused(t *testing.T) {
+	dir := repo(t)
+	gittest.Run(t, dir, "checkout", "-q", "--detach")
+	c, err := Open(dir, nil)
+	if exitOf(err) != 4 {
+		t.Fatalf("got exit %d (%v), counter %v", exitOf(err), err, c)
+	}
+	if _, serr := os.Stat(filepath.Join(dir, ".rota", "debug", "HEAD.json")); serr == nil {
+		t.Error("HEAD.json was created")
+	}
+}
+
 // Two concurrent inits: exactly one may report created.
 func TestInitConcurrent(t *testing.T) {
 	c, _ := Open(repo(t), nil)

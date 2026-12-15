@@ -30,15 +30,21 @@ type Counter struct {
 }
 
 // Open derives the session from the current branch of the git repository
-// at root and returns its Counter. Not being in a git repository is exit 5.
+// at root and returns its Counter. Not being in a git repository is exit 5;
+// a detached HEAD has no branch to key by and is refused (exit 4).
 func Open(root string, now func() time.Time) (*Counter, error) {
-	res, err := git.Repo{Dir: root}.Run(context.Background(), "rev-parse", "--abbrev-ref", "HEAD")
-	if err != nil || res.ExitCode != 0 {
+	repo := git.Repo{Dir: root}
+	ctx := context.Background()
+	if ok, err := repo.IsRepo(ctx); err != nil || !ok {
 		return nil, exitcode.Errf(exitcode.ExitUnavailable, "not in a git repository (a debug session is keyed by the current branch)")
 	}
-	branch := strings.TrimSpace(res.Stdout)
+	branch, err := repo.CurrentBranch(ctx)
+	if err != nil {
+		return nil, exitcode.Errf(exitcode.ExitUnavailable, "not in a git repository (a debug session is keyed by the current branch)")
+	}
 	if branch == "" {
-		return nil, exitcode.Errf(exitcode.ExitUnavailable, "could not determine current git branch")
+		return nil, exitcode.Errf(exitcode.ExitRefused, "HEAD is detached: a debug session is keyed by the current branch").
+			WithHint("check out a branch first")
 	}
 	session := strings.ReplaceAll(branch, "/", "-")
 	return &Counter{Session: session, Path: rotatree.File(root, rotatree.DebugDir, session+".json"), Now: now}, nil
