@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/change"
 )
 
 // defaultDocsPaths pins the change.docsPaths default in keys.go.
@@ -70,5 +72,34 @@ func TestValidateRefusesBadGlobsInApprovalAndSharedPaths(t *testing.T) {
 		if err := Validate(key, `["internal/gate/*.go","docs/"]`); err != nil {
 			t.Errorf("%s valid: %v", key, err)
 		}
+	}
+}
+
+// A padded glob entry is stored trimmed, so it matches the path its unpadded
+// form matches (#5548).
+func TestPaddedGlobsStoredTrimmed(t *testing.T) {
+	p, err := ChangePolicyOf(decode(t, `{"change":{"riskyPaths":[" internal/gate/** "],"docsPaths":["\tdocs/**"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.RiskyPaths, []string{"internal/gate/**"}) || !slices.Equal(p.DocsPaths, []string{"docs/**"}) {
+		t.Fatalf("change globs = %q / %q, want trimmed", p.RiskyPaths, p.DocsPaths)
+	}
+	cp, err := ChangePolicyOf(decode(t, `{"change":{"riskyPaths":[" internal/gate/**"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := change.Classify(change.Input{Files: []string{"internal/gate/x.go"}, Lines: 1}, cp); r.Tier != change.TierFull || !r.Risky {
+		t.Fatalf("padded risky glob: tier = %v risky = %v, want full", r.Tier, r.Risky)
+	}
+	rp, err := ParseReviewPolicy(decode(t, `{"paths":{" a/** ":"none"},"supportPaths":[" docs/** "]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rp.Paths["a/**"]; !ok || len(rp.Paths) != 1 {
+		t.Fatalf("review paths = %v, want key a/**", rp.Paths)
+	}
+	if !slices.Equal(rp.SupportPaths, []string{"docs/**"}) {
+		t.Fatalf("supportPaths = %q, want trimmed", rp.SupportPaths)
 	}
 }

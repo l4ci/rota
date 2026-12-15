@@ -128,7 +128,8 @@ func ParseReviewPolicy(v any) (ReviewPolicy, error) {
 				for _, glob := range po.Keys() {
 					dv, _ := po.Get(glob)
 					s, _ := dv.(string)
-					if strings.TrimSpace(glob) == "" || !ReviewDepth(s).valid() {
+					glob = strings.TrimSpace(glob)
+					if glob == "" || !ReviewDepth(s).valid() {
 						return bad(`"paths" entry %q must map a glob to full, light or none`, glob)
 					}
 					if err := pathglob.Valid(glob); err != nil {
@@ -150,7 +151,8 @@ func ParseReviewPolicy(v any) (ReviewPolicy, error) {
 				p.SupportPaths = []string{}
 				for _, e := range arr {
 					glob, _ := e.(string)
-					if strings.TrimSpace(glob) == "" {
+					glob = strings.TrimSpace(glob)
+					if glob == "" {
 						return bad(`"supportPaths" entries must be non-empty glob strings`)
 					}
 					if err := pathglob.Valid(glob); err != nil {
