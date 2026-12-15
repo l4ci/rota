@@ -98,7 +98,9 @@ func TestConfigCheckRemovedSupportHint(t *testing.T) {
 func TestConfigCheckReservedSupportName(t *testing.T) {
 	root := trackerProject(t, `{"issues":{"source":"github"},"round":{"support":"main"}}`)
 	code, env, stderr := rotaRun(t, "--json", "-C", root, "config", "check")
-	if code != ExitFailed || envObj(env, "data")["blockedBy"] != "config" || !strings.Contains(fmt.Sprint(env)+stderr, "reserved") {
+	// The stored value is invalid by the rule config set applies, so check
+	// reports it as INVALID before the machine-name refusal is reached.
+	if code != ExitFailed || envObj(env, "data")["invalid"] == nil || !strings.Contains(fmt.Sprint(env)+stderr, "reserved") {
 		t.Fatalf("exit %d: env=%v stderr=%s", code, env, stderr)
 	}
 }
