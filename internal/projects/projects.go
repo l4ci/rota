@@ -108,10 +108,21 @@ func migrate(old, path string) error {
 	})
 }
 
+// registryObject returns the registry document v read from path. A registry
+// that parses but is not a JSON object still holds registrations, so it is
+// refused (fsio.ErrUnreadable) rather than replaced.
+func registryObject(path string, v any) (*jsonx.Object, error) {
+	doc, ok := v.(*jsonx.Object)
+	if !ok {
+		return nil, fsio.Unreadable(fmt.Errorf("%s is not a valid JSON object", path))
+	}
+	return doc, nil
+}
+
 // Register adds root to the registry, or refreshes its lastSeen when it is
 // already there. It is keyed by realpath, so a symlinked checkout does not
 // register twice. added says whether the entry is new. A registry that does not
-// parse is refused (fsio.ErrUnreadable) and left as it is.
+// parse or is not a JSON object is refused (fsio.ErrUnreadable) and left as it is.
 func Register(env cfgdir.Env, root string, now time.Time) (added bool, err error) {
 	path, err := openRegistry(env)
 	if err != nil {
@@ -120,9 +131,9 @@ func Register(env cfgdir.Env, root string, now time.Time) (added bool, err error
 	abs := repos.Realpath(root)
 	at := stamp.Format(now)
 	err = fsio.UpdateJSONStrictBlank(path, jsonx.NewObject(), func(v any) (any, error) {
-		doc, ok := v.(*jsonx.Object)
-		if !ok {
-			doc = jsonx.NewObject()
+		doc, err := registryObject(path, v)
+		if err != nil {
+			return nil, err
 		}
 		raw, _ := doc.Get("projects")
 		items, _ := raw.([]any)
@@ -197,7 +208,8 @@ func List(env cfgdir.Env) ([]Project, error) {
 // prune drops every entry drop selects, under the registry lock, and returns
 // what it removed in registry order. An absent registry removes nothing and is
 // not created; entries that are not records are kept untouched. A registry that
-// does not parse is refused (fsio.ErrUnreadable) and left as it is.
+// does not parse or is not a JSON object is refused (fsio.ErrUnreadable) and
+// left as it is.
 func prune(env cfgdir.Env, drop func(Project) bool) ([]Project, error) {
 	path, err := openRegistry(env)
 	if err != nil {
@@ -208,9 +220,9 @@ func prune(env cfgdir.Env, drop func(Project) bool) ([]Project, error) {
 	}
 	var removed []Project
 	err = fsio.UpdateJSONStrictBlank(path, jsonx.NewObject(), func(v any) (any, error) {
-		doc, ok := v.(*jsonx.Object)
-		if !ok {
-			return v, nil
+		doc, err := registryObject(path, v)
+		if err != nil {
+			return nil, err
 		}
 		raw, _ := doc.Get("projects")
 		items, _ := raw.([]any)

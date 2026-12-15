@@ -230,3 +230,12 @@ func TestOtherBranchKeysStillDrift(t *testing.T) {
 		t.Fatalf("summary = %q, want %q", got, want)
 	}
 }
+
+// Record writes the current repo-scope config as the baseline.
+func Record(ctx context.Context, run Runner, dir string) error {
+	save, err := Snapshot(ctx, run, dir)
+	if err != nil {
+		return err
+	}
+	return save()
+}
