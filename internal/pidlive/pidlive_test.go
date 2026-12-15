@@ -186,3 +186,17 @@ func TestCommCurrentPid(t *testing.T) {
 }
 
 func (fixedState) Listeners(context.Context) ([]Listener, bool) { return nil, false }
+
+func TestParseCgroupUnit(t *testing.T) {
+	for in, want := range map[string]string{
+		"0::/user.slice/user-1000.slice/user@1000.service/app.slice/npm.service\n": "npm.service",
+		"0::/user.slice/user@1000.service/app.slice/vte-spawn-1.scope/sub\n":       "vte-spawn-1.scope",
+		"1:cpu:/x\n1:name=systemd:/user.slice/app.slice/a.service\n":               "a.service",
+		"0::/\n": "",
+	} {
+		got, ok := ParseCgroupUnit(in)
+		if got != want || ok != (want != "") {
+			t.Errorf("%q = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+}

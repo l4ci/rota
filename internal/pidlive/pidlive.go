@@ -237,6 +237,35 @@ func (r Real) Comm(pid int) string {
 	return filepath.Base(out)
 }
 
+// Cgroup is the systemd unit pid runs in, read from /proc/<pid>/cgroup: the
+// innermost path component ending in ".service" or ".scope". ok is false where
+// /proc is absent, the file is unreadable or the path names no unit.
+func (r Real) Cgroup(pid int) (unit string, ok bool) {
+	b, err := os.ReadFile(filepath.Join(r.procRoot(), strconv.Itoa(pid), "cgroup"))
+	if err != nil {
+		return "", false
+	}
+	return ParseCgroupUnit(string(b))
+}
+
+// ParseCgroupUnit finds the unit in the text of a /proc/<pid>/cgroup file: the
+// unified ("0::") line, or the name=systemd line of a v1 host.
+func ParseCgroupUnit(text string) (string, bool) {
+	for _, line := range strings.Split(text, "\n") {
+		f := strings.SplitN(line, ":", 3)
+		if len(f) != 3 || (f[0] != "0" && f[1] != "name=systemd") {
+			continue
+		}
+		parts := strings.Split(f[2], "/")
+		for i := len(parts) - 1; i >= 0; i-- {
+			if strings.HasSuffix(parts[i], ".service") || strings.HasSuffix(parts[i], ".scope") {
+				return parts[i], true
+			}
+		}
+	}
+	return "", false
+}
+
 // Cwd reads the working directory: /proc on Linux, lsof where /proc is absent.
 func (r Real) Cwd(pid int) string {
 	if p, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid)); err == nil {
