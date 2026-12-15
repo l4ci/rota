@@ -636,7 +636,10 @@ clock keeps the poll time in that case.
 - **herdr**: pinned to **0.9.x** (built against 0.9.3, socket protocol 22); another minor
   exits 5. One `events.subscribe` over `HERDR_SOCKET_PATH` carries a
   `pane.agent_status_changed` subscription per watched pane, so N slots cost one
-  connection.
+  connection. A failed agent lookup or an unreadable pane ID refuses the watch
+  with an error naming the target. Only `agent_not_found` skips a target's
+  subscription; when all agents are absent, the watch needs no socket connection
+  and remains cancellable.
 - **tmux**: no event stream and no agent status, so the verb re-captures the panes every
   `--settle` seconds (default 5) inside its own process.
 - **Timeout** exits 1 with `data.timedOut: true` and every slot's state; it is an answer,
