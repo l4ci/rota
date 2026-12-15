@@ -3,6 +3,7 @@ package roundtick
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,6 +80,34 @@ func TestRunPassHandsTheWorldItsStateAndMode(t *testing.T) {
 	}
 	if got.Held["ben"] != "12" || !mode {
 		t.Fatalf("world got state %+v observe %v", got, mode)
+	}
+}
+
+func TestRunPassRefusesUnreadableState(t *testing.T) {
+	for _, observe := range []bool{false, true} {
+		t.Run(fmt.Sprint(observe), func(t *testing.T) {
+			p, _, cd := passFixture(t, observe)
+			if err := os.MkdirAll(filepath.Dir(statePath(cd)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			const truncated = `{"round":7,"stopped":true,`
+			if err := os.WriteFile(statePath(cd), []byte(truncated), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			built := false
+			world := p.World
+			p.World = func(st State, observe bool) World { built = true; return world(st, observe) }
+			if _, err := RunPass(context.Background(), p); err == nil {
+				t.Fatal("unreadable state must fail the pass")
+			}
+			if built {
+				t.Fatal("unreadable state reached the world")
+			}
+			got, err := os.ReadFile(statePath(cd))
+			if err != nil || string(got) != truncated {
+				t.Fatalf("state overwritten: %q, %v", got, err)
+			}
+		})
 	}
 }
 

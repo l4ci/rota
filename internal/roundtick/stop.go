@@ -47,9 +47,9 @@ func StopError(stopped bool, reason string) error {
 type StopPort struct{}
 
 // Load returns the round's stored stop state.
-func (StopPort) Load(commonDir string, round int) (bool, string) {
-	s := LoadState(commonDir, round)
-	return s.Stopped, s.StoppedReason
+func (StopPort) Load(commonDir string, round int) (bool, string, error) {
+	s, err := LoadState(commonDir, round)
+	return s.Stopped, s.StoppedReason, err
 }
 
 // Set stops or resumes the round's autopilot.

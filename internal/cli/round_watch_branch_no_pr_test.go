@@ -39,7 +39,11 @@ func TestWatchBranchNoPRReportsStateChanges(t *testing.T) {
 				return roundtick.Inspection{Drift: []roundtick.Finding{{Kind: round.BranchNoPR, Key: "kit"}, {Kind: round.LabelMissing, Key: "kit"}}}, nil
 			},
 		}
-		roundtick.LoadState(cd, 40).Apply(&e)
+		state, err := roundtick.LoadState(cd, 40)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.Apply(&e)
 		tick, err := roundtick.Run(context.Background(), e)
 		if err != nil {
 			t.Fatal(err)
