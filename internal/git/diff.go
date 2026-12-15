@@ -120,17 +120,11 @@ func listPaths(run Bound, opts ...string) ([]string, error) {
 	return paths, nil
 }
 
-// ChangedLines counts the added and deleted lines `git diff --numstat <span>`
-// reports, with renames counted as deletions and additions and paths counted
-// across the whole repository. A non-zero exit is an error.
-func ChangedLines(ctx context.Context, run Runner, dir, span string) (int, error) {
-	lines, _, err := ChangedLinesCounted(ctx, run, dir, span)
-	return lines, err
-}
-
-// ChangedLinesCounted is ChangedLines that says when the count is not the whole
-// change: counted is false when numstat marks an entry binary (dashes), which
-// a binary file or a -diff .gitattributes entry does and which counts for 0.
+// ChangedLinesCounted counts the added and deleted lines reported by
+// `git diff --numstat <span>`, with renames counted as deletions and additions
+// across the whole repository. A non-zero exit is an error. counted is false
+// when numstat marks an entry binary (dashes), including -diff attributes;
+// those entries contribute zero to lines, leaving a partial total.
 func ChangedLinesCounted(ctx context.Context, run Runner, dir, span string) (lines int, counted bool, err error) {
 	res, err := run(ctx, dir, "diff", "--numstat", "--no-renames", "--no-relative", "--end-of-options", span)
 	if err != nil {
@@ -164,9 +158,4 @@ func countLines(numstat string) int {
 		}
 	}
 	return total
-}
-
-// ChangedLines is the package function on r's runner in r.Dir.
-func (r Repo) ChangedLines(ctx context.Context, span string) (int, error) {
-	return ChangedLines(ctx, r.runner(), r.Dir, span)
 }

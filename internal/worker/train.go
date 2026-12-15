@@ -1515,7 +1515,9 @@ func (t *trainRun) trainFootprints(root, baseRef string, ms []landing.TrainMembe
 		if err != nil {
 			return nil, err
 		}
-		lines, err := git.ChangedLines(t.ctx, t.e.Git, root, span)
+		// Footprints rank by the countable total: binary entries contribute zero,
+		// unlike tier sizing, where an uncounted diff must never be small.
+		lines, _, err := git.ChangedLinesCounted(t.ctx, t.e.Git, root, span)
 		if err != nil {
 			return nil, err
 		}

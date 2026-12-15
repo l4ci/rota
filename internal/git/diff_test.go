@@ -31,19 +31,18 @@ func writeFile(t *testing.T, dir, name, content string) {
 func TestChangedPathsAndLines(t *testing.T) {
 	dir := branchWithChanges(t)
 	ctx := context.Background()
-	repo := Repo{Dir: dir}
 	paths, err := ChangedPaths(ctx, Exec, dir, "main...feat")
 	if err != nil || !reflect.DeepEqual(paths, []string{"b.txt"}) {
 		t.Fatalf("paths = %v, %v", paths, err)
 	}
-	n, err := repo.ChangedLines(ctx, "main...feat")
-	if err != nil || n != 3 {
+	n, counted, err := ChangedLinesCounted(ctx, Exec, dir, "main...feat")
+	if err != nil || n != 3 || !counted {
 		t.Fatalf("lines = %d, %v; want 3", n, err)
 	}
 	if _, err := ChangedPaths(ctx, Exec, dir, "nope...feat"); err == nil {
 		t.Fatal("bad span: want error")
 	}
-	if _, err := repo.ChangedLines(ctx, "nope...feat"); err == nil {
+	if _, _, err := ChangedLinesCounted(ctx, Exec, dir, "nope...feat"); err == nil {
 		t.Fatal("bad span: want error")
 	}
 }
@@ -65,9 +64,6 @@ func TestChangedLinesIgnoresDiffConfig(t *testing.T) {
 			got, counted, err := ChangedLinesCounted(context.Background(), Exec, cwd, "main...feat")
 			if err != nil || got != 7 || !counted {
 				t.Errorf("cwd=%s: lines=%d, counted=%v, err=%v; want 7, true, nil", cwd, got, counted, err)
-			}
-			if got, err := (Repo{Dir: cwd}).ChangedLines(context.Background(), "main...feat"); err != nil || got != 7 {
-				t.Errorf("cwd=%s: ChangedLines=%d, err=%v; want 7, nil", cwd, got, err)
 			}
 		}
 	}
@@ -151,12 +147,6 @@ func TestDisplayPath(t *testing.T) {
 	}
 }
 
-func TestCountLinesSkipsBinary(t *testing.T) {
-	if got := countLines("3\t1\ta.go\n-\t-\timg.png\n\n"); got != 4 {
-		t.Fatalf("got %d, want 4", got)
-	}
-}
-
 func TestChangedLinesCountedBinary(t *testing.T) {
 	dir := gittest.NewRepo(t, "main")
 	gittest.Run(t, dir, "checkout", "-q", "-b", "feat")
@@ -202,7 +192,7 @@ func TestExitErrorCarriesStderr(t *testing.T) {
 			t.Fatalf("err = %#v, want ExitError with git's stderr", err)
 		}
 	}
-	_, err := Repo{Dir: dir}.ChangedLines(context.Background(), "nope...main")
+	_, _, err := ChangedLinesCounted(context.Background(), Exec, dir, "nope...main")
 	if !errors.As(err, &ee) || ee.Stderr == "" {
 		t.Fatalf("lines err = %#v", err)
 	}
@@ -247,13 +237,12 @@ func TestPathListingErrorNamesOptions(t *testing.T) {
 func TestPathListsRenameBinaryEmpty(t *testing.T) {
 	dir := gittest.NewRepo(t, "main")
 	ctx := context.Background()
-	repo := Repo{Dir: dir}
 	for _, list := range []func(context.Context, Runner, string, string) ([]string, error){ChangedPaths, DiffFiles} {
 		if p, err := list(ctx, Exec, dir, "main...main"); err != nil || p != nil {
 			t.Fatalf("empty diff: %v, %v", p, err)
 		}
 	}
-	if n, err := repo.ChangedLines(ctx, "main...main"); err != nil || n != 0 {
+	if n, counted, err := ChangedLinesCounted(ctx, Exec, dir, "main...main"); err != nil || n != 0 || !counted {
 		t.Fatalf("empty lines: %d, %v", n, err)
 	}
 	gittest.Run(t, dir, "checkout", "-q", "-b", "feat")
@@ -274,7 +263,7 @@ func TestPathListsRenameBinaryEmpty(t *testing.T) {
 		t.Fatalf("files = %v, %v; want %v", files, err, want)
 	}
 	// The one-line rename is a deletion plus an addition; the binary adds nothing.
-	if n, err := repo.ChangedLines(ctx, "main...feat"); err != nil || n != 2 {
+	if n, counted, err := ChangedLinesCounted(ctx, Exec, dir, "main...feat"); err != nil || n != 2 || counted {
 		t.Fatalf("lines = %d, %v; want 2", n, err)
 	}
 }
@@ -305,9 +294,8 @@ func TestDiffSpanIsNeverAnOption(t *testing.T) {
 	span := "--output=/tmp/pwned"
 	ChangedPaths(context.Background(), run, ".", span)
 	DiffFiles(context.Background(), run, ".", span)
-	ChangedLines(context.Background(), run, ".", span)
 	ChangedLinesCounted(context.Background(), run, ".", span)
-	if len(seen) != 4 {
+	if len(seen) != 3 {
 		t.Fatalf("ran %d git calls", len(seen))
 	}
 	for _, args := range seen {

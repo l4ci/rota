@@ -104,9 +104,12 @@ func (e *ReviewDepthError) Unwrap() error { return e.Err }
 // policy. The issue is read only when the policy can use it: for a label to
 // match or for a declared file set to drift from.
 func ResolveReviewDepth(ctx context.Context, s ReviewSources) (ReviewDepth, error) {
-	changed, err := git.ChangedLines(ctx, s.Git, s.Dir, s.Span)
+	changed, counted, err := git.ChangedLinesCounted(ctx, s.Git, s.Dir, s.Span)
 	if err != nil {
 		return ReviewDepth{}, &ReviewDepthError{"diff", fmt.Sprintf("could not diff %s to pick the review depth", s.Span), err}
+	}
+	if !counted {
+		changed = -1 // an uncounted diff is never small
 	}
 	files, err := git.DiffFiles(ctx, s.Git, s.Dir, s.Span)
 	if err != nil {
