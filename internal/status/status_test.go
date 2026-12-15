@@ -1,12 +1,15 @@
 package status
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/l4ci/rota/internal/fsio"
 )
 
 func project(t *testing.T, statusJSON string) string {
@@ -114,10 +117,21 @@ func TestAddRejectsMalformedDocument(t *testing.T) {
 	if _, err := Add(root, testNow, "b", "", nil, "", false); err == nil {
 		t.Error(`"active": null was accepted`)
 	}
-	// A corrupt file is replaced, as the helpers do.
-	root = project(t, `{oops`)
-	if _, err := Add(root, testNow, "b", "", []string{"B01"}, "", false); err != nil {
-		t.Errorf("corrupt file: %v", err)
+}
+
+// A corrupt file is refused and left untouched, not replaced (#5542); the
+// retired Python helper's replace-on-corrupt parity is gone on purpose.
+func TestCorruptDocumentIsRefused(t *testing.T) {
+	const corrupt = `{"active":[ {"branch":"keep","items":["B01"]} ,`
+	root := project(t, corrupt)
+	if _, err := Add(root, testNow, "b", "", []string{"B02"}, "", false); !errors.Is(err, fsio.ErrUnreadable) {
+		t.Errorf("Add on corrupt file = %v, want ErrUnreadable", err)
+	}
+	if _, err := Remove(root, "keep", ""); !errors.Is(err, fsio.ErrUnreadable) {
+		t.Errorf("Remove on corrupt file = %v, want ErrUnreadable", err)
+	}
+	if got := read(t, root); got != corrupt {
+		t.Errorf("corrupt file was modified:\n%s", got)
 	}
 }
 
