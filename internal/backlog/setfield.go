@@ -32,8 +32,7 @@ func normalizeSetField(field, value string, fileMode bool) (string, string, erro
 // whitespace, strip control and format runes, fold again, then hold a milestone
 // to the ID grammar (one ID in issue mode, a comma list joined ", " in file mode).
 func normalizeFieldValue(field, value string, fileMode bool) (string, error) {
-	// Fold whitespace first so control whitespace still separates words.
-	value = oneLine(strutil.Sanitize(oneLine(value), false))
+	value = cleanFieldValue(value)
 	if strings.ToLower(field) == "milestone" && value != "" {
 		ids := strings.Split(value, ",")
 		if !fileMode && len(ids) != 1 {
@@ -49,4 +48,10 @@ func normalizeFieldValue(field, value string, fileMode bool) (string, error) {
 		value = strings.Join(ids, ", ")
 	}
 	return value, nil
+}
+
+// cleanFieldValue folds whitespace first so control whitespace still separates
+// words, strips control and format runes, then folds again.
+func cleanFieldValue(value string) string {
+	return oneLine(strutil.Sanitize(oneLine(value), false))
 }

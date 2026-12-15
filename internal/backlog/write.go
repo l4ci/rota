@@ -236,10 +236,13 @@ func checkCreate(in CreateInput, fileMode bool) (title, desc string, fields []Fi
 		if pystr.Strip(fv.Value) == "" {
 			return "", "", nil, errf(ErrInvalid, "field %s needs a non-empty value", fv.Name)
 		}
-		v, err := normalizeFieldValue(fv.Name, fv.Value, fileMode)
-		if err != nil {
-			return "", "", nil, err
-		}
+		v := cleanFieldValue(fv.Value)
+		if fileMode || fv.Name != "Milestone" {
+			var err error
+			if v, err = normalizeFieldValue(fv.Name, v, fileMode); err != nil {
+				return "", "", nil, err
+			}
+		} // issue mode: milestoneTitle holds the grammar, with its own message
 		if v == "" {
 			return "", "", nil, errf(ErrInvalid, "field %s needs a non-empty value", fv.Name)
 		}
