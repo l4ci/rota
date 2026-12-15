@@ -601,3 +601,34 @@ func TestTakeCensusCountsOrphans(t *testing.T) {
 		t.Errorf("orphans = %+v, want 1 (601 is held by a live shell); warnings %v", c.Orphans, c.Warnings)
 	}
 }
+
+// A process in a checkout the worktree kind would keep (locked, parked, on the
+// base branch, or held by a registered slot) is held, listed and never ended.
+func TestProcessInKeptCheckoutIsHeld(t *testing.T) {
+	cases := map[string]wt{
+		"locked":      {name: "kit", branch: "kit/5-a", extra: "locked"},
+		"parked":      {name: "kit", branch: "park/kit"},
+		"base branch": {name: "kit", branch: "main"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := world()
+			in := procInput(t, w)
+			in.Git = repo([]wt{c}, nil).run
+			res := findProcs(t, in)
+			if len(res.Candidates) != 1 || res.Candidates[0].Held == "" {
+				t.Fatalf("candidates = %v", ids(res.Candidates))
+			}
+			if !strings.Contains(res.Candidates[0].Held, "checkout") {
+				t.Errorf("held = %q", res.Candidates[0].Held)
+			}
+		})
+	}
+	// An ordinary checkout holds nothing.
+	w := world()
+	in := procInput(t, w)
+	in.Git = repo([]wt{{name: "kit", branch: "kit/5-a"}}, nil).run
+	if res := findProcs(t, in); len(res.Candidates) != 1 || res.Candidates[0].Held != "" {
+		t.Errorf("plain checkout: candidates = %v", ids(res.Candidates))
+	}
+}

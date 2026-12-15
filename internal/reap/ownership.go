@@ -102,6 +102,31 @@ func (o *ownership) Worktree(c *checkout) bool {
 	return o.slotHolds(c.path) || c.isLocked || protectedBranch(c.branch, o.base) || o.agentIn(c.path) || o.rowAgent[name]
 }
 
+// checkoutHold says why the worktree kind would keep the checkout at root,
+// "" when root is no listed direct child of .worktrees/ or nothing holds it.
+// The process kind follows these holds so one checkout is kept or ended by one
+// rule. A registered slot or a matched agent row holds it as well.
+func (o *ownership) checkoutHold(root string) string {
+	if filepath.Dir(root) != o.wtDir {
+		return ""
+	}
+	for i := range o.checkouts {
+		c := &o.checkouts[i]
+		if c.path != root {
+			continue
+		}
+		switch {
+		case c.isLocked:
+			return "checkout is locked"
+		case protectedBranch(c.branch, o.base):
+			return "checkout is on parked or base branch " + c.branch
+		case o.slotHolds(c.path), o.rowAgent[filepath.Base(c.path)]:
+			return "checkout is held by a registered slot"
+		}
+	}
+	return ""
+}
+
 // Branch: a branch reap must never delete for liveness reasons.
 func (o *ownership) Branch(b string) bool {
 	return protectedBranch(b, o.base) || o.slotBranch[b]

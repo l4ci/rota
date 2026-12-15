@@ -33,7 +33,8 @@ import (
 //  4. It is not the running rota, an ancestor of it, or above it.
 //
 // It is held, listed and never signalled, while a host agent works in its
-// root, another live process outside the orphan trees of that root uses the
+// root, its root is a checkout the worktree kind keeps (locked, parked, on the
+// base branch or held by a registered slot), another live process outside the orphan trees of that root uses the
 // root, or the root is a temp entry younger than LeftoverAge.
 
 // processTermGrace is how long ending processes waits after SIGTERM before it
@@ -324,6 +325,10 @@ func (s *state) heldProcess(o orphan, found []orphan, uses []ProcUse, ages map[s
 	// (a) a host agent works in its root.
 	if s.live.agentIn(o.root) {
 		return "a host agent works in " + s.display(o.root)
+	}
+	// (a2) the worktree kind would keep this checkout (AC-3 of #5531).
+	if h := s.live.checkoutHold(o.root); h != "" {
+		return h + " " + s.display(o.root)
 	}
 	// (b) another live process uses its root: the run is still going. Every
 	// orphan tree in the same root is what is to be ended, so it does not count.
