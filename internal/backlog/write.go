@@ -21,6 +21,7 @@ import (
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // The write side of the file backend: FileBackend.append, create,
@@ -208,17 +209,20 @@ func CheckTag(kind, tag string) error {
 	return errf(ErrInvalid, "invalid tag '%s' for %s (expected %s)", tag, kind, strings.ReplaceAll(typ.Tags, " ", "/"))
 }
 
-func checkCreate(in CreateInput) (title string, fields []Field, err error) {
+func checkCreate(in CreateInput, fileMode bool) (title, desc string, fields []Field, err error) {
 	_, ok := TypeByKind(in.Kind)
 	if !ok {
-		return "", nil, errf(ErrInvalid, "unknown kind '%s' (expected bugs|features|tasks)", in.Kind)
+		return "", "", nil, errf(ErrInvalid, "unknown kind '%s' (expected bugs|features|tasks)", in.Kind)
 	}
 	if err := CheckTitle(in.Title); err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
-	title = oneLine(in.Title)
+	if title = oneLine(strutil.Sanitize(oneLine(in.Title), false)); title == "" {
+		return "", "", nil, errf(ErrInvalid, "--title is required")
+	}
+	desc = pystr.Strip(strutil.Sanitize(in.Desc, true))
 	if err := CheckTag(in.Kind, in.Tag); err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
 	idx := map[string]int{}
 	for _, fv := range in.Fields {
@@ -227,12 +231,18 @@ func checkCreate(in CreateInput) (title string, fields []Field, err error) {
 			known = known || n == fv.Name
 		}
 		if !known {
-			return "", nil, errf(ErrInvalid, "'%s' is not a settable field (expected %s)", fv.Name, strings.Join(CreateFields, "|"))
+			return "", "", nil, errf(ErrInvalid, "'%s' is not a settable field (expected %s)", fv.Name, strings.Join(CreateFields, "|"))
 		}
 		if pystr.Strip(fv.Value) == "" {
-			return "", nil, errf(ErrInvalid, "field %s needs a non-empty value", fv.Name)
+			return "", "", nil, errf(ErrInvalid, "field %s needs a non-empty value", fv.Name)
 		}
-		v := oneLine(fv.Value)
+		v, err := normalizeFieldValue(fv.Name, fv.Value, fileMode)
+		if err != nil {
+			return "", "", nil, err
+		}
+		if v == "" {
+			return "", "", nil, errf(ErrInvalid, "field %s needs a non-empty value", fv.Name)
+		}
 		if i, seen := idx[fv.Name]; seen {
 			fields[i].Value = v
 			continue
@@ -240,7 +250,7 @@ func checkCreate(in CreateInput) (title string, fields []Field, err error) {
 		idx[fv.Name] = len(fields)
 		fields = append(fields, Field{fv.Name, v})
 	}
-	return title, fields, nil
+	return title, desc, fields, nil
 }
 
 // hasBody reports whether in carries a body worth writing: a blank body (only
@@ -254,7 +264,7 @@ func (in CreateInput) hasBody() bool {
 // "{ID}" replaced. As in the old helper the counter is bumped before the
 // bullet is appended, so a missing section still burns an ID.
 func (f *File) Create(in CreateInput) (CreateResult, error) {
-	title, fields, err := checkCreate(in)
+	title, desc, fields, err := checkCreate(in, true)
 	if err != nil {
 		return CreateResult{}, err
 	}
@@ -281,8 +291,8 @@ func (f *File) Create(in CreateInput) (CreateResult, error) {
 		head += "."
 	}
 	parts := []string{head + "**"}
-	if d := pystr.Strip(in.Desc); d != "" {
-		parts = append(parts, d)
+	if desc != "" {
+		parts = append(parts, desc)
 	}
 	res := CreateResult{ID: id, Type: typeLetter(in.Kind)}
 	path := DetailPath(f.Root, id)

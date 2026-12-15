@@ -405,7 +405,7 @@ func (u *Umbrella) CreateTarget(in CreateInput) string {
 // the sub-repo the caller works in. The ID is "<repo>:<number>".
 func (u *Umbrella) Create(in CreateInput) (CreateResult, error) {
 	// Input rules first: bad input is ErrInvalid whatever the target.
-	if _, _, err := checkCreate(in); err != nil {
+	if _, _, _, err := checkCreate(in, true); err != nil {
 		return CreateResult{}, err
 	}
 	name, rest, err := u.createTarget(in)
