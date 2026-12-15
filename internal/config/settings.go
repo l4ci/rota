@@ -9,7 +9,12 @@ import (
 	"unicode"
 )
 
-// MaxInt is the upper bound of every unbounded integer setting.
+// MaxInt is the traditional upper bound for unbounded settings read through Int.
+// Seven schema rows retain the native-int ceiling used by their readers instead:
+// test.audit.maxFullGateSeconds, test.audit.prsBetweenAudits, change.smallBelow,
+// knowledge.externalTTL, knowledge.externalMaxBullets, knowledge.externalMaxBytes
+// and knowledge.externalMaxTopics. Their explicit math.MaxInt bounds preserve
+// accepted values and use the inclusive range wording in config set errors.
 const MaxInt = 1 << 30
 
 // Int reads an integer key and checks it is within min..max. A missing key
