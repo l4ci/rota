@@ -70,19 +70,30 @@ func validateType(key string, value any) error {
 	return fmt.Errorf("%w for %s: expected %s%s", ErrBadValue, key, k.Type, hint)
 }
 
-// validateStored holds a stored value to what `config set` would accept: the
-// JSON shape for every key, plus the value rules of orchestrator.escalateIssue
-// and of enums whose reader is strict (autonomy.level has its own Retired
-// message), so check and set agree both ways.
-func validateStored(k Key, value any) error {
-	if k.Name == EscalateIssueKey || (k.Type == TypeEnum && k.Name != ReviewKey && k.Name != AutonomyLevelKey && !openEnumKeys[k.Name]) {
-		return validateValue(k.Name, value)
+// retiredOwned are the keys whose stored value Retired reports with its own
+// message (autonomy.level and its loop note, the ship.review policy, lenses and
+// the change.* tier keys), so TypeProblems leaves them to it rather than say
+// the same thing twice.
+func retiredOwned(key string) bool {
+	switch key {
+	case AutonomyLevelKey, ReviewKey, LensesKey, ChangeDocsPathsKey, ChangeRiskyPathsKey, ChangeSmallPathsKey, ChangeSmallBelowKey:
+		return true
 	}
-	return validateType(k.Name, value)
+	return false
+}
+
+// validateStored holds a stored value to exactly what `config set` accepts:
+// the same validateValue, so check and set cannot drift. Keys Retired reports
+// with their own message keep only the JSON shape check here.
+func validateStored(k Key, value any) error {
+	if retiredOwned(k.Name) {
+		return validateType(k.Name, value)
+	}
+	return validateValue(k.Name, value)
 }
 
 // TypeProblems reports non-null values with a different JSON shape from their
-// schema key, or that set would refuse for the keys validateStored names, including values hidden by a higher layer. Null means unset.
+// schema key, or that set would refuse (validateStored), including values hidden by a higher layer. Null means unset.
 // It only diagnoses stored values; it never rewrites them.
 func TypeProblems(env cfgdir.Env, root string) []string {
 	out := []string{}
@@ -90,6 +101,16 @@ func TypeProblems(env cfgdir.Env, root string) []string {
 		for _, k := range Keys {
 			if value, present := walk(layer.doc, k.Name); present {
 				if err := validateStored(k, value); err != nil {
+					out = append(out, fmt.Sprintf("%s: %v", layer.name, err))
+				}
+			}
+		}
+		// round.commands.<kind> children are not rows of Keys, but set holds
+		// them to a command string.
+		for _, kind := range AccountKinds {
+			name := CommandsKey + "." + kind
+			if value, present := walk(layer.doc, name); present {
+				if err := validateValue(name, value); err != nil {
 					out = append(out, fmt.Sprintf("%s: %v", layer.name, err))
 				}
 			}

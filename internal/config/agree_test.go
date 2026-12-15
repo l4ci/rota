@@ -93,16 +93,29 @@ func TestSetGlobalRefusesIneligibleKeys(t *testing.T) {
 	}
 }
 
-func TestCheckReportsValuesSetRefuses(t *testing.T) {
-	root, env := layerRig(t, `{}`,
-		`{"orchestrator":{"escalateIssue":"not a key"},"issues":{"source":"githb"}}`, `{}`)
-	problems := strings.Join(TypeProblems(env, root), "\n")
-	for _, want := range []string{
-		".rota/config.json: invalid value for orchestrator.escalateIssue",
-		".rota/config.json: invalid value for issues.source",
+// TestCheckAgreesWithSetPerKey drives one value per key through both seams:
+// config set refuses it, so config check must report it too.
+func TestCheckAgreesWithSetPerKey(t *testing.T) {
+	for _, tc := range []struct{ key, json, doc string }{
+		{"orchestrator.escalateIssue", `"not a key"`, `{"orchestrator":{"escalateIssue":"not a key"}}`},
+		{"issues.source", `"githb"`, `{"issues":{"source":"githb"}}`},
+		{"round.slots", "0", `{"round":{"slots":0}}`},
+		{"round.roster", `"nope"`, `{"round":{"roster":"nope"}}`},
+		{"round.support", `"main"`, `{"round":{"support":"main"}}`},
+		{"git.remote", `"bad remote"`, `{"git":{"remote":"bad remote"}}`},
+		{"ship.mergeApprovalPaths", `[""]`, `{"ship":{"mergeApprovalPaths":[""]}}`},
+		{"round.sharedPaths", `[""]`, `{"round":{"sharedPaths":[""]}}`},
+		{"round.commands.claude", `7`, `{"round":{"commands":{"claude":7}}}`},
 	} {
-		if !strings.Contains(problems, want) {
-			t.Errorf("config check problems %q lack %q", problems, want)
-		}
+		t.Run(tc.key, func(t *testing.T) {
+			if err := Validate(tc.key, tc.json); !errors.Is(err, ErrBadValue) {
+				t.Fatalf("set precondition: Validate err = %v, want ErrBadValue", err)
+			}
+			root, env := layerRig(t, `{}`, tc.doc, `{}`)
+			problems := strings.Join(TypeProblems(env, root), "\n")
+			if !strings.Contains(problems, tc.key) {
+				t.Errorf("config check problems %q do not name %s", problems, tc.key)
+			}
+		})
 	}
 }

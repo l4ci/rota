@@ -10,7 +10,7 @@ import (
 )
 
 // run runs a looked-up tool; ok is false when it could not run at all.
-func (d *runner) run(bin string, args []string, env []string) (Result, bool) {
+func (d *runner) run(bin string, args []string, env []string) (proc.Result, bool) {
 	r, err := d.exec(d.ctx, bin, args, env)
 	return r, err == nil
 }
@@ -18,17 +18,17 @@ func (d *runner) run(bin string, args []string, env []string) (Result, bool) {
 // exec runs bin (a path Look returned) in the input's dir through the injected
 // runner, with env added to the process environment and the call bounded by
 // CallTimeout.
-func (d *runner) exec(ctx context.Context, bin string, args, env []string) (Result, error) {
+func (d *runner) exec(ctx context.Context, bin string, args, env []string) (proc.Result, error) {
 	return d.in.Exec(ctx, proc.Cmd{Name: bin, Args: args, Env: env, Dir: d.in.Dir, Timeout: CallTimeout})
 }
 
 // lookedUp runs c.Name, resolved with Look, through the injected runner under
 // CallTimeout: the runner of the tracker and git owners doctor drives. A name
 // Look misses is exec.ErrNotFound, as for the real runner.
-func (d *runner) lookedUp(ctx context.Context, c proc.Cmd) (Result, error) {
+func (d *runner) lookedUp(ctx context.Context, c proc.Cmd) (proc.Result, error) {
 	bin, ok := d.in.Look(c.Name)
 	if !ok {
-		return Result{}, exec.ErrNotFound
+		return proc.Result{}, exec.ErrNotFound
 	}
 	c.Name, c.Timeout = bin, CallTimeout
 	return d.in.Exec(ctx, c)

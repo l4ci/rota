@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,14 +97,7 @@ func (s RemoteScanner) staleClaims(ctx context.Context, root string, get func(co
 	claims, warnings := env.StaleClaims(ctx, root, board, nil)
 	if err := ctx.Err(); err != nil {
 		reason := err.Error()
-		found := false
-		for _, warning := range warnings {
-			if strings.Contains(warning, reason) {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !slices.ContainsFunc(warnings, func(w string) bool { return strings.Contains(w, reason) }) {
 			warnings = append(warnings, reason)
 		}
 	}

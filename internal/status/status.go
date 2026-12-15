@@ -120,12 +120,18 @@ func fresh() any {
 }
 
 // update is a locked read-modify-write of status.json. fn edits the document
-// and says whether to write it back; a missing or corrupt file starts as
-// {"active": []}, as in the helpers.
+// and says whether to write it back; a missing or blank file starts as
+// {"active": []}. A file that exists but does not parse is refused with
+// fsio.ErrUnreadable and left untouched, since replacing it would lose every
+// active entry.
 func update(root string, fn func(doc *jsonx.Object) (write bool, err error)) error {
 	path := Path(root)
 	return fsio.Locked(path, fsio.LockTimeout, func() error {
-		doc, ok := fsio.LoadJSON(path, fresh()).(*jsonx.Object)
+		cur, err := fsio.ReadJSONStrictBlank(path, fresh())
+		if err != nil {
+			return err
+		}
+		doc, ok := cur.(*jsonx.Object)
 		if !ok {
 			return ErrShape
 		}
