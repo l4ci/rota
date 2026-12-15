@@ -36,8 +36,7 @@ type Store interface {
 	// as B07 and S02, so a shorter unit is a typo there.
 	CheckNew(r Ref) error
 	// DesignRef checks --design and returns the pointer the stub carries.
-	// slice tells a slice plan from an item plan.
-	DesignRef(slice bool, design string) (string, error)
+	DesignRef(design string) (string, error)
 	// Create stores the plan r names; a slice with no unit mints the next
 	// S<NN>. render builds the text once the unit is settled. It returns the key.
 	Create(r Ref, render func(unit string) string) (key string, err error)
@@ -134,12 +133,12 @@ func parseAdd(o AddOpts, s Store) (Ref, error) {
 
 // extras validates --title, --design and --repos and returns the stub's
 // design pointer and repo list.
-func extras(root string, s Store, o AddOpts, r Ref) (design, repo string, err error) {
+func extras(root string, s Store, o AddOpts) (design, repo string, err error) {
 	if o.Title == "" {
 		return "", "", exitcode.Errf(exitcode.ExitUsage, "--title is required")
 	}
 	if o.Design != "" {
-		if design, err = s.DesignRef(r.Slice, o.Design); err != nil {
+		if design, err = s.DesignRef(o.Design); err != nil {
 			return "", "", err
 		}
 	}
@@ -212,7 +211,7 @@ func Add(root string, s Store, o AddOpts, today func() time.Time) (key, unitKind
 	if err != nil {
 		return "", "", err
 	}
-	design, repo, err := extras(root, s, o, r)
+	design, repo, err := extras(root, s, o)
 	if err != nil {
 		return "", "", err
 	}

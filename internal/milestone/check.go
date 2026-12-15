@@ -93,8 +93,8 @@ func Check(body string, children []Child, strict bool) Report {
 		known[id] = true
 	}
 	caps := map[string]bool{}
-	for _, n := range CapabilityNames(Capabilities(body)) {
-		caps[n] = true
+	for _, c := range Capabilities(body) {
+		caps[c.Name] = true
 	}
 	for _, f := range feats {
 		c := itembody.ParseChange(f.Body)

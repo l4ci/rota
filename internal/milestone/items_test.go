@@ -111,3 +111,22 @@ func mustStub(t *testing.T, id, title, summary string, depends []string, today s
 	}
 	return s
 }
+
+func TestSyncItemsReadFailure(t *testing.T) {
+	root := itemsProject(t)
+	p := detailPath(root, "M01")
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := SyncItemsWith(root, "M01", func() ([]ItemRef, error) {
+		t.Fatal("items read despite unreadable milestone")
+		return nil, nil
+	})
+	var cause *os.PathError
+	if changed || exitOf(err) != 5 || !errors.As(err, &cause) || cause.Path != p {
+		t.Fatalf("changed=%v error=%v; want exit 5 with path cause", changed, err)
+	}
+}

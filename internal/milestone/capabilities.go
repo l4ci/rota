@@ -49,12 +49,3 @@ func Capabilities(body string) []Capability {
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
-
-// CapabilityNames lists the names of caps in order.
-func CapabilityNames(caps []Capability) []string {
-	names := make([]string, 0, len(caps))
-	for _, c := range caps {
-		names = append(names, c.Name)
-	}
-	return names
-}

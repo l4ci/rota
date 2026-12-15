@@ -48,7 +48,7 @@ func docs(root string) artifact.FileDocs {
 }
 
 // DesignRef is the path of the design file, which must exist.
-func (s files) DesignRef(_ bool, design string) (string, error) {
+func (s files) DesignRef(design string) (string, error) {
 	if !itemid.ValidID(design, itemid.FileIDDigits) {
 		return "", exitcode.Errf(exitcode.ExitUsage, "--design must be an item ID like B07, got %q", design)
 	}
