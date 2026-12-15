@@ -55,9 +55,9 @@ type PSFunc func(args ...string) (string, error)
 // test of the ps parsing sets it, and points Proc at a missing directory.
 type Real struct {
 	PS   PSFunc
-	Scan ScanFunc                         // replaces the ss and lsof runner of Listeners
+	Scan ScanFunc                         // replaces the ss and lsof runner of Listeners and Cwd
 	Look func(name string) (string, bool) // resolves ss and lsof; nil is exec.LookPath
-	Proc string                           // replaces the /proc that State, Stat, Comm and Parents read
+	Proc string                           // replaces the /proc that State, Stat, Comm, Cwd and Parents read
 }
 
 func (r Real) ps(args ...string) (string, error) {
@@ -276,14 +276,14 @@ func ParseCgroupUnit(text string) (string, bool) {
 
 // Cwd reads the working directory: /proc on Linux, lsof where /proc is absent.
 func (r Real) Cwd(pid int) string {
-	if p, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid)); err == nil {
+	if p, err := os.Readlink(filepath.Join(r.procRoot(), strconv.Itoa(pid), "cwd")); err == nil {
 		return p
 	}
-	res, err := proc.Run(context.Background(), proc.Cmd{Name: "lsof", Args: []string{"-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn"}})
-	if err != nil {
+	out, ok := r.scan(context.Background(), "lsof", "-a", "-p", strconv.Itoa(pid), "-d", "cwd", "-Fn")
+	if !ok {
 		return ""
 	}
-	return parseLsofCwd(res.Stdout)
+	return parseLsofCwd(out)
 }
 
 // Parents lists every pid with its parent: from /proc, or through ps where
@@ -346,11 +346,20 @@ func (r Real) psStat(pid int) (ppid int, start uint64, ok bool) {
 	if err != nil {
 		return 0, 0, false
 	}
-	t, err := time.ParseInLocation("Mon Jan _2 15:04:05 2006", strings.Join(f[1:], " "), time.Local)
-	if err != nil || t.Unix() <= 0 {
+	start, ok = parseLstart(strings.Join(f[1:], " "))
+	if !ok {
 		return 0, 0, false
 	}
-	return pp, uint64(t.Unix()), true
+	return pp, start, true
+}
+
+// parseLstart reads ps's local start time as positive unix seconds.
+func parseLstart(s string) (uint64, bool) {
+	t, err := time.ParseInLocation("Mon Jan _2 15:04:05 2006", s, time.Local)
+	if err != nil || t.Unix() <= 0 {
+		return 0, false
+	}
+	return uint64(t.Unix()), true
 }
 
 // parseLsofCwd reads `lsof -a -p PID -d cwd -Fn` output: the directory, or "".

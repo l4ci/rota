@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/l4ci/rota/internal/proc"
 )
@@ -58,8 +57,8 @@ func parsePSTable(out string) map[int]ProcUse {
 		}
 		pid, e1 := strconv.Atoi(f[0])
 		pp, e2 := strconv.Atoi(f[1])
-		t, e3 := time.ParseInLocation("Mon Jan _2 15:04:05 2006", strings.Join(f[2:7], " "), time.Local)
-		if e1 != nil || e2 != nil || e3 != nil || t.Unix() <= 0 {
+		start, ok := parseLstart(strings.Join(f[2:7], " "))
+		if e1 != nil || e2 != nil || !ok {
 			continue
 		}
 		// The command is the rest of the line after lstart, spaces kept.
@@ -69,7 +68,7 @@ func parsePSTable(out string) map[int]ProcUse {
 			rest = rest[len(field):]
 		}
 		cmd := strings.TrimSpace(rest)
-		r := ProcUse{PID: pid, PPID: pp, Start: uint64(t.Unix()), Comm: filepath.Base(cmd)}
+		r := ProcUse{PID: pid, PPID: pp, Start: start, Comm: filepath.Base(cmd)}
 		if strings.HasPrefix(cmd, "/") {
 			r.Exe = cmd // macOS ps names the executable's path
 		}
