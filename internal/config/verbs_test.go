@@ -577,3 +577,25 @@ func TestResetKeyAbsentRequiredKeyLeavesFilesUntouched(t *testing.T) {
 		t.Errorf("config.json rewritten for a no-op:\n%s", got)
 	}
 }
+
+// Unbounded settings use the same public write contract as round.slots.
+func TestSetUnboundedIntsShareCeilingAndWording(t *testing.T) {
+	for _, key := range []string{
+		"test.audit.maxFullGateSeconds", "test.audit.prsBetweenAudits", "change.smallBelow",
+		"knowledge.externalTTL", "knowledge.externalMaxBullets", "knowledge.externalMaxBytes", "knowledge.externalMaxTopics",
+	} {
+		t.Run(key, func(t *testing.T) {
+			root := project(t, "{}", "")
+			if _, err := Set(root, key, "1073741824"); err != nil {
+				t.Fatalf("ceiling rejected: %v", err)
+			}
+			for _, raw := range []string{"1073741825", "2000000000", "-1"} {
+				_, err := Set(root, key, raw)
+				want := "invalid value for " + key + ": want an integer of 0 or more"
+				if err == nil || err.Error() != want {
+					t.Errorf("Set(%s) error = %v, want %q", raw, err, want)
+				}
+			}
+		})
+	}
+}

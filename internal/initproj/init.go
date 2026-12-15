@@ -45,7 +45,7 @@ func (r Result) Changed() bool {
 	return len(r.Created) > 0 || r.Migrated
 }
 
-var seedDirs = []string{"bugs", "features", "tasks", rotatree.MilestonesDir, rotatree.PlansDir, "spikes", "map"}
+var seedDirs = []string{"bugs", "features", "tasks", rotatree.MilestonesDir, rotatree.PlansDir, rotatree.SpikesDir, rotatree.MapDir}
 
 // seedFiles is the one declaration of what Init seeds under .rota/. Required
 // files are the ones `rota init check` demands (CoreFiles); the rest are
@@ -61,7 +61,7 @@ var seedFiles = []struct {
 	{rotatree.CountersFile, countersSeed, true},
 	{rotatree.ConfigFile, "", true}, // text is drawn per project: see configSeed
 	{rotatree.StatusFile, statusSeed, true},
-	{"MAP.md", mapSeed, false},
+	{rotatree.MapFile, mapSeed, false},
 	{rotatree.ReposFile, reposSeed, false},
 }
 

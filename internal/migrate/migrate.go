@@ -151,11 +151,12 @@ func Run(o Options) (*Result, error) {
 	}
 	m := &migrator{o: o, ctx: migrateCtx(o.Ctx), apply: o.Apply, msCache: map[string]bool{}, noMS: map[string]bool{},
 		mapRel: rotatree.IssueMap(o.Root), res: &Result{}}
-	m.items, err = planItems(o.Root, text, o.Warn)
+	plans := planCatalog(o.Root)
+	m.items, err = planItems(o.Root, text, o.Warn, plans)
 	if err != nil {
 		return m.res, fmt.Errorf("%w: %w", ErrSourceUnreadable, err)
 	}
-	m.ms, err = planMilestones(o.Root)
+	m.ms, err = planMilestones(o.Root, plans)
 	if err != nil {
 		return m.res, fmt.Errorf("%w: %w", ErrSourceUnreadable, err)
 	}

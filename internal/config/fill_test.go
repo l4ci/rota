@@ -463,3 +463,14 @@ func TestFillStripsCompetingHypotheses(t *testing.T) {
 		t.Errorf("fill left debug behind:\n%s", raw)
 	}
 }
+
+func TestLegacyEmptySourcesReturnNonNilList(t *testing.T) {
+	for _, source := range []string{"", " \n\t", "{broken", "[]", "{}"} {
+		t.Run(source, func(t *testing.T) {
+			root := project(t, source, "")
+			if got := Legacy(root); got == nil || len(got) != 0 {
+				t.Fatalf("Legacy = %#v, want non-nil empty list", got)
+			}
+		})
+	}
+}
