@@ -575,7 +575,7 @@ func TestVerdictAddReasksMalformedBlockOnce(t *testing.T) {
 		return code, se
 	}
 	code, se := add(bad)
-	if code != 2 || !strings.Contains(se, "same reviewer session") {
+	if code != 2 || !strings.Contains(se, "same session") {
 		t.Fatalf("first malformed block: exit %d, want 2 with a same-session re-ask hint\n%s", code, se)
 	}
 	code, se = add(bad)
@@ -593,6 +593,28 @@ func TestVerdictAddReasksMalformedBlockOnce(t *testing.T) {
 	}
 	if code, se := add(bad); code != 2 {
 		t.Errorf("malformed after a valid record: exit %d, want a fresh re-ask (2)\n%s", code, se)
+	}
+}
+
+// An orchestrator fixing its own body file moves from one error to the next:
+// that is progress, not a repeated re-ask, so the second error is not refused
+// and the fixed body records at the same head.
+func TestVerdictAddSelfFixAcrossDifferentErrors(t *testing.T) {
+	dir := verdictRepo(t)
+	add := func(body string) (int, string) {
+		code, _, se := rotaIn(t, dir, "verdict", "add", "--kind", "review-spec", "--verdict", "FAIL", "--body-file", writeBody(t, t.TempDir(), body))
+		return code, se
+	}
+	code, se := add(`{"findings": [{"severity": "major", "title": "t", "line": 0}]}`)
+	if code != 2 || !strings.Contains(se, "line must be 1 or more") || !strings.Contains(se, "fix the field named above") {
+		t.Fatalf("first error: exit %d, want 2 naming the field and the self-fix path\n%s", code, se)
+	}
+	code, se = add(`{"findings": [{"severity": "huge", "title": "t"}]}`)
+	if code != 2 || strings.Contains(se, "stop re-asking") {
+		t.Fatalf("different second error: exit %d, want 2 without a stop hint\n%s", code, se)
+	}
+	if code, se := add(`{"findings": [{"severity": "major", "title": "t", "line": 3}]}`); code != 0 {
+		t.Fatalf("fixed body: exit %d, want 0\n%s", code, se)
 	}
 }
 
