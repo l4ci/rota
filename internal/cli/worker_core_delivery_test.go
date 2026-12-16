@@ -268,17 +268,17 @@ func TestWorkerDispatchUnknownCodexDelivery(t *testing.T) {
 			if code != ExitUnavailable {
 				t.Errorf("unknown delivery exit = %d, want unavailable: %s %s", code, out, stderr)
 			}
-			if d := data(t, out); d["delivery"] != "unknown" || d["slot"] != "w1" || d["handle"] != "rota:w1" {
+			if d := data(t, out); d["delivery"] != "unknown" || d["slot"] != "w1" || d["handle"] != "rota:w1" || d["address"] != "rota:w1" {
 				t.Errorf("unknown delivery data lost: %v", d)
 			}
 			errData, _ := envelope(t, out)["error"].(map[string]any)
 			hint, _ := errData["hint"].(string)
-			if !strings.Contains(hint, "herdr-core read rota:w1") || !strings.Contains(hint, "Retrying the identical dispatch is safe") || strings.Contains(out, "never picked up") {
+			if !strings.Contains(hint, "herdr-core read rota:w1") || !strings.Contains(hint, "Retrying the identical dispatch is safe") || !strings.Contains(hint, "Do not paste the brief by hand.") || strings.Contains(out, "never picked up") {
 				t.Errorf("missing uncertainty/recovery hint: %s", out)
 			}
 			// Human output on an identical retry must keep the same guidance.
 			code, out, stderr = rotaInWith(t, deps, dir, args...)
-			if code != ExitUnavailable || !strings.Contains(stderr, "herdr-core read rota:w1") || !strings.Contains(stderr, "cannot confirm whether the worker received") || strings.Contains(stderr, "never picked up") {
+			if code != ExitUnavailable || !strings.Contains(stderr, "herdr-core read rota:w1") || !strings.Contains(stderr, "cannot confirm whether the worker received") || !strings.Contains(stderr, "Do not paste the brief by hand.") || strings.Contains(stderr, "never picked up") {
 				t.Errorf("human retry: exit %d, stdout %s, stderr %s", code, out, stderr)
 			}
 		})

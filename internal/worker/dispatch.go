@@ -331,7 +331,7 @@ func sendFailure(h host.Host, slot string, res DispatchResult, changed bool, sen
 			return res, &exitcode.Error{
 				Exit:     exitcode.ExitUnavailable,
 				Message:  fmt.Sprintf("slot '%s': Core cannot confirm whether the worker received the message (%v)", slot, sendErr),
-				Hint:     "Inspect the original terminal with: herdr-core read " + host.HandleAddress(res.Handle) + ". Retrying the identical dispatch is safe: it reconciles the saved receipt without pasting another copy. Do not send a new copy.",
+				Hint:     "Inspect the original terminal with: herdr-core read " + host.HandleAddress(res.Handle) + ". Retrying the identical dispatch is safe: it reconciles the saved receipt without pasting another copy. Do not paste the brief by hand.",
 				Cause:    sendErr,
 				KeepData: true,
 			}
