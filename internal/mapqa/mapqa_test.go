@@ -4,8 +4,6 @@ import (
 	"context"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/stamp"
-	"os"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"

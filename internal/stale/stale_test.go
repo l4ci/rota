@@ -51,6 +51,24 @@ func TestFindReportTodoAgeBoundary(t *testing.T) {
 	}
 }
 
+func TestFindReportTodoSaturatedFutureAge(t *testing.T) {
+	src := fakeSource{items: []backlog.Item{
+		{ID: "future", Fields: backlog.Fields{Captured: "2999-01-01"}},
+	}}
+	for _, tc := range []struct {
+		days int
+		want []string
+	}{
+		{-106752, []string{"future 2999-01-01"}},
+		{-106751, []string{}},
+	} {
+		got, err := FindReport(git.Repo{}, t.TempDir(), "todo", tc.days, date(t, "2026-10-02"), "", src)
+		if err != nil || !reflect.DeepEqual(names(got.Entries), tc.want) {
+			t.Errorf("days %d: report = %+v, err = %v, want %v", tc.days, got, err, tc.want)
+		}
+	}
+}
+
 func TestFindReportAcceptsRepo(t *testing.T) {
 	root := project(t, map[string]string{
 		".rota/map/example.md": "---\nsubsystem: example\n---\nbody\n",
