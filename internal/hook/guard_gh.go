@@ -20,9 +20,6 @@ var (
 
 // forge denies a merge through gh or glab, by subcommand or by API write.
 func (g *guard) forge(cli forgeCLI, c guardCall) error {
-	if err := g.preservePreviewRefusal(c, func() error { return g.forge(cli, c) }); err != nil || g.reason != "" {
-		return err
-	}
 	unreadable, err := g.forgeChecks(cli, c)
 	if err == nil && g.reason == "" && unreadable {
 		g.unreadableCall(c)
@@ -53,11 +50,11 @@ func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 	// Literal refusals above retain their reason. Only positions which can
 	// select the group or operation need a literal; a view's data arguments
 	// do not become merge commands merely because they are hidden.
-	unreadable := !g.legacy && (uncertain || (c.scope.supplier != "" && (len(pos) == 0 ||
+	unreadable := (uncertain || (c.scope.supplier != "" && (len(pos) == 0 ||
 		(pos[0] == cli.group && len(pos) < 2) || pos[0] == "api")))
 	// A brace group or glob is refused last (#5351): the specific refusals and
 	// the unreadable catch-all keep the reasons they give on main.
-	if !unreadable && !g.legacy && !c.scope.probe {
+	if !unreadable && !c.scope.probe {
 		g.patternPositions(cli, pos, idx, c.args)
 	}
 	return unreadable, nil
@@ -117,7 +114,7 @@ func (g *guard) patternPositions(cli forgeCLI, pos []string, idx []int, args []s
 // also denies one in the first words of `rota tracker call`, which name the
 // verb. It runs after the other rules, so their reasons win.
 func (g *guard) patternCommand(words []string, sc scope) {
-	if g.legacy || g.reason != "" {
+	if g.reason != "" {
 		return
 	}
 	i := 0
@@ -171,7 +168,7 @@ var rotaValueFlags = map[string]bool{"C": true, "cwd": true, "repo": true, "prov
 // trackerCallArgs reads the arguments of a rota call. For `tracker call` it
 // returns the arguments rota hands to the forge CLI: everything after `--`, or
 // else the first positional after the verb and every word that follows it.
-func trackerCallArgs(c guardCall, legacy bool) (guardCall, bool) {
+func trackerCallArgs(c guardCall) (guardCall, bool) {
 	verb := []string{"tracker", "call"}
 	n := 0
 	uncertain := false
@@ -185,7 +182,7 @@ func trackerCallArgs(c guardCall, legacy bool) (guardCall, bool) {
 				return out, true
 			}
 			return guardCall{}, false
-		case len(a) > 1 && a[0] == '-' && (legacy || !c.hidden(i)):
+		case len(a) > 1 && a[0] == '-' && !c.hidden(i):
 			if name, _, joined := strings.Cut(strings.TrimLeft(a, "-"), "="); !joined && rotaValueFlags[name] {
 				i++
 			}
@@ -193,14 +190,14 @@ func trackerCallArgs(c guardCall, legacy bool) (guardCall, bool) {
 			out := c.after(i)
 			out.prefixHidden = uncertain
 			return out, true
-		case a == verb[n] || (!legacy && c.hidden(i)):
+		case a == verb[n] || c.hidden(i):
 			uncertain = uncertain || c.hidden(i)
 			n++
 		default:
 			return guardCall{}, false
 		}
 	}
-	if n == len(verb) || (!legacy && (c.scope.supplier != "" || uncertain)) {
+	if n == len(verb) || c.scope.supplier != "" || uncertain {
 		out := c.after(len(c.args))
 		out.prefixHidden = uncertain
 		return out, true
@@ -211,14 +208,11 @@ func trackerCallArgs(c guardCall, legacy bool) (guardCall, bool) {
 // trackerCall judges the arguments of `rota tracker call`. The provider can
 // come from config, so both CLIs' rules apply.
 func (g *guard) trackerCall(c guardCall) error {
-	if c.prefixHidden && !g.legacy {
+	if c.prefixHidden {
 		if !c.scope.probe {
 			g.deny("guard cannot read the rota tracker call verb built by expansions; run the command plainly")
 		}
 		return nil
-	}
-	if err := g.preservePreviewRefusal(c, func() error { return g.trackerCall(c) }); err != nil || g.reason != "" {
-		return err
 	}
 	unreadable := false
 	for _, cli := range []forgeCLI{ghCLI, glabCLI} {
@@ -232,16 +226,6 @@ func (g *guard) trackerCall(c guardCall) error {
 		g.unreadableCall(c)
 	}
 	return nil
-}
-
-// Correcting preview's operand boundary must not remove an old refusal or
-// replace its reason. Both interpretations use forgeChecks; probes only use
-// the corrected interpretation because they do not name a known forge CLI.
-func (g *guard) preservePreviewRefusal(c guardCall, check func() error) error {
-	if g.legacy || c.scope.probe || (!slices.Contains(c.args, "-p") && !slices.Contains(c.args, "--preview")) {
-		return nil
-	}
-	return g.preserveLegacyRefusal(check)
 }
 
 // forgeAPI denies a write-method api call whose endpoint ends in /merge (the
@@ -279,9 +263,6 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 		case ghJoinedField(a) != "" || strings.HasPrefix(a, "--input=") || strings.HasPrefix(a, "--form="):
 			fields = true
 		case a == "-R" || a == "--repo" || a == "--hostname" || a == "-H" || a == "--header" || a == "-q" || a == "--jq" || a == "-t" || a == "--template" || a == "--cache" || a == "--output" || a == "--placeholder" || a == "-p" || a == "--preview":
-			if g.legacy && (a == "-p" || a == "--preview") {
-				break
-			}
 			if i+1 < len(args) {
 				optionValueHidden = optionValueHidden || c.hidden(i+1)
 			}
@@ -319,7 +300,7 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	// Any hidden word can carry the method or a body (--input, -f after -X
 	// GET), so a call that can reach a merge path is refused for every one.
 	// Do not list the options (#5322). Refusals above keep their reasons.
-	if !uncertain && !g.legacy && (mergeEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")) {
+	if !uncertain && (mergeEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")) {
 		for i, a := range args {
 			if c.hidden(i) {
 				g.deny("guard cannot read %q in a %s api call that can reach a merge path; run the command plainly", a, cli.name)
@@ -328,7 +309,7 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 		}
 	}
 	// An unquoted expansion is word-split: $N may become `12/merge -XPUT`.
-	if !uncertain && !g.legacy {
+	if !uncertain {
 		for _, a := range args {
 			if g.split[a] {
 				g.deny("guard cannot read unquoted %q in a %s api call: word splitting or brace expansion can add a merge path or option; quote it", a, cli.name)
@@ -383,7 +364,7 @@ func (g *guard) graphQL(cli forgeCLI, c guardCall) (bool, error) {
 		}
 		unreadable = unreadable || c.loss(i)
 	}
-	return !g.legacy && unreadable, nil
+	return unreadable, nil
 }
 
 // A hidden field name can select query and supply a merge mutation. Values

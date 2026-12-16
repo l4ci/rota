@@ -3,7 +3,6 @@ package hook
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -80,7 +79,6 @@ type guard struct {
 	wrap    scope    // the scope every command of the script being read starts in (parallel)
 	exp     exported // git variables an earlier export on the line set
 	reason  string
-	legacy  bool            // evaluate the old wrapper reading to preserve a refusal
 	split   map[string]bool // words of the command being read that held an unquoted expansion
 	pattern map[string]bool // words of the command being read that held an unquoted brace group or glob
 	quoted  map[string]bool // words whose brace group holds a quoted or escaped brace or comma
@@ -376,11 +374,6 @@ func (g *guard) commandWords(words []string, lost []bool, depth int, sc scope) e
 	case prog == "glab":
 		return g.forge(glabCLI, guardCall{program: prog, args: rest, lost: restLost, scope: sc})
 	}
-	if _, ok := wrapperGrammars[prog]; ok {
-		if err := g.preserveWrapperRefusal(prog, words, lost, depth, sc); err != nil || g.reason != "" {
-			return err
-		}
-	}
 	if prog == "env" {
 		if o, i, v, ok := envSplit(rest); ok {
 			// env -S splits one string into the command. A value with quotes,
@@ -389,7 +382,7 @@ func (g *guard) commandWords(words []string, lost []bool, depth int, sc scope) e
 				return guardErr("an env -S script with quoting or expansion")
 			}
 			// The options before -S (-C, assignments) set the scope it runs in.
-			g.skipWrapped("env", rest[:o], restLost[:o], &sc, g.legacy)
+			g.skipWrapped("env", rest[:o], restLost[:o], &sc)
 			fields := strings.Fields(v)
 			fieldsLost := make([]bool, len(fields))
 			for j := range fieldsLost {
@@ -401,7 +394,7 @@ func (g *guard) commandWords(words []string, lost []bool, depth int, sc scope) e
 		}
 	}
 	if _, ok := wrapperGrammars[prog]; ok {
-		wrapped := g.skipWrapped(prog, rest, restLost, &sc, g.legacy) // a suffix of rest
+		wrapped := g.skipWrapped(prog, rest, restLost, &sc) // a suffix of rest
 		return g.command(wrapped, restLost[len(restLost)-len(wrapped):], depth+1, sc)
 	}
 	return g.opaque(words, lost, depth, sc)
@@ -436,9 +429,6 @@ func (g *guard) expandedProgram(args []string, sc scope) error {
 		g.deny("guard cannot read the program name, built by an expansion, and the arguments would be a guarded git call if it were git; run the command plainly")
 		return nil
 	}
-	if g.legacy {
-		return nil
-	}
 	// The same unknown program can be a forge CLI. Probe only literal
 	// operations; hidden arguments of an ordinary editor remain data.
 	for _, cli := range []forgeCLI{ghCLI, glabCLI} {
@@ -451,7 +441,7 @@ func (g *guard) expandedProgram(args []string, sc scope) error {
 			return nil
 		}
 	}
-	if c, ok := trackerCallArgs(guardCall{program: "rota tracker call", args: args, scope: sc}, g.legacy); ok {
+	if c, ok := trackerCallArgs(guardCall{program: "rota tracker call", args: args, scope: sc}); ok {
 		g.reason = ""
 		err = g.trackerCall(c)
 		denied = g.reason != "" || err != nil
@@ -547,7 +537,7 @@ func (g *guard) opaque(words []string, lost []bool, depth int, sc scope) error {
 		return nil
 	}
 	if prog == "rota" {
-		if args, ok := trackerCallArgs(guardCall{program: "rota tracker call", args: words[1:], lost: lost[1:], scope: sc}, g.legacy); ok {
+		if args, ok := trackerCallArgs(guardCall{program: "rota tracker call", args: words[1:], lost: lost[1:], scope: sc}); ok {
 			// Only the bare `rota` is known to hand its arguments to the forge
 			// and run nothing else; `./rota` may be any binary, so scan on.
 			if err := g.trackerCall(args); err != nil || g.reason != "" || words[0] == "rota" {
@@ -582,7 +572,7 @@ func (g *guard) opaque(words []string, lost []bool, depth int, sc scope) error {
 				}
 			case "rota":
 				// Not g.command: opaque would scan the rest once per rota word.
-				if args, ok := trackerCallArgs(guardCall{program: "rota tracker call", args: words[i+1:], lost: lost[i+1:], scope: sc}, g.legacy); ok {
+				if args, ok := trackerCallArgs(guardCall{program: "rota tracker call", args: words[i+1:], lost: lost[i+1:], scope: sc}); ok {
 					if err := g.trackerCall(args); err != nil {
 						return err
 					}
@@ -682,41 +672,10 @@ func (g *guard) nestedScript(s string, lost bool, depth int) error {
 	return g.script(s, depth+1)
 }
 
-// preserveWrapperRefusal keeps the old interpretation's refusal when a
-// corrected operand boundary or joined directory would otherwise remove it.
-// Both readings use the same grammar. The compatibility reading recurses with
-// legacy set, then restores walk state before the corrected reading runs.
-func (g *guard) preserveWrapperRefusal(prog string, words []string, lost []bool, depth int, sc scope) error {
-	if g.legacy {
-		return nil
-	}
-	before, after := sc, sc
-	oldWords := g.skipWrapped(prog, words[1:], lost[1:], &before, true)
-	newWords := g.skipWrapped(prog, words[1:], lost[1:], &after, false)
-	if len(oldWords) == len(newWords) && before.chdir == after.chdir && before.dir == after.dir {
-		return nil
-	}
-	return g.preserveLegacyRefusal(func() error { return g.command(words, lost, depth, sc) })
-}
-
-// preserveLegacyRefusal isolates the legacy reading's walk state and retains
-// its reason before a corrected reading may introduce a new refusal.
-func (g *guard) preserveLegacyRefusal(check func() error) error {
-	saved := *g
-	g.legacy, g.exp = true, maps.Clone(g.exp)
-	err := check()
-	reason := g.reason
-	*g = saved
-	if reason != "" {
-		g.reason = reason
-	}
-	return err
-}
-
 // skipWrapped drops a wrapper's own options (and assignments, for env) so the
 // wrapped command is left.
 // A chdir option and NAME=value assignments are recorded in sc.
-func (g *guard) skipWrapped(prog string, args []string, lost []bool, sc *scope, legacy bool) []string {
+func (g *guard) skipWrapped(prog string, args []string, lost []bool, sc *scope) []string {
 	i, pos := 0, wrapperGrammars[prog].pos
 	for i < len(args) {
 		a := args[i]
@@ -724,7 +683,7 @@ func (g *guard) skipWrapped(prog string, args []string, lost []bool, sc *scope, 
 			// A replaced option or assignment may actually be the program.
 			return args[i:]
 		}
-		r := readWrapperOptionMode(prog, args[i:], lost[i:], legacy)
+		r := readWrapperOption(prog, args[i:], lost[i:])
 		if r.consumed > 0 {
 			for _, v := range r.values {
 				if v.name == "chdir" {

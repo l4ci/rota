@@ -49,15 +49,28 @@ func TestGuardWrapperOptionBoundaries(t *testing.T) {
 	}
 }
 
-func TestGuardWrapperKeepsLegacyRefusals(t *testing.T) {
-	for _, tc := range []struct{ line, reason string }{
-		{`env --unset git clean -f`, "git clean -f deletes untracked files: not for workers"},
-		{`cd /elsewhere; env -C` + gWork + ` git reset --hard`, "git reset --hard outside this worktree (" + gWork + "): it would discard work elsewhere"},
-		{`cd /elsewhere; sudo -D` + gWork + ` git reset --hard`, "git reset --hard outside this worktree (" + gWork + "): it would discard work elsewhere"},
+// The corrected wrapper reading is the only one: a joined directory option
+// moves the scope, and env consumes the value of --unset. The removed
+// second reading denied each of these lines; they are allowed, and the same words with a real
+// target outside the worktree still deny.
+func TestGuardWrapperReadsOptionsOnce(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		deny bool
+	}{
+		{`env --unset git clean -f`, false},
+		{`env --unset=git clean -f`, false},
+		{`cd /elsewhere; env -C` + gWork + ` git reset --hard`, false},
+		{`cd /elsewhere; env -C ` + gWork + ` git reset --hard`, false},
+		{`cd /elsewhere; sudo -D` + gWork + ` git reset --hard`, false},
+		{`env -u X git clean -f`, true},
+		{`env --unset X git clean -f`, true},
+		{`cd /elsewhere; env -C/elsewhere git reset --hard`, true},
+		{`cd /elsewhere; sudo -D/elsewhere git reset --hard`, true},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
-			if got := Guard(tc.line, guardEnv()); got != tc.reason {
-				t.Fatalf("Guard(%q) = %q, want legacy refusal naming %q", tc.line, got, tc.reason)
+			if got := Guard(tc.line, guardEnv()); (got != "") != tc.deny {
+				t.Fatalf("Guard(%q) = %q, want deny=%v", tc.line, got, tc.deny)
 			}
 		})
 	}
