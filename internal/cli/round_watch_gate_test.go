@@ -1,14 +1,89 @@
 package cli
 
 import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/ledger"
+	"github.com/l4ci/rota/internal/rotastatetest"
 	"github.com/l4ci/rota/internal/round"
+	"github.com/l4ci/rota/internal/roundwatch"
 )
+
+func TestWatchResultUnreadableLedger(t *testing.T) {
+	root := gitRepo(t)
+	write(t, filepath.Join(root, ".rota", "workers.json"), `{"slots":[{"name":"w3","state":"done","branch":"main","pr":"#2369"}]}`)
+	// A directory at the ledger path forces a read error even under root.
+	if err := os.MkdirAll(ledger.Path(root), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ledger.Load(root); err == nil {
+		t.Fatal("fixture must make the ledger unreadable")
+	}
+	cd, err := rotastatetest.CommonDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var warnings bytes.Buffer
+	c := &Ctx{Deps: testDeps(), Stderr: &warnings, ctx: context.Background()}
+	res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{
+		Reason:  roundwatch.ReasonChange,
+		Slot:    &roundwatch.SlotNews{Slot: "w3", State: "done"},
+		Changes: []roundwatch.Change{{Key: roundwatch.GateKey, From: "2369"}},
+	}, nil, "")
+	if strings.Contains(res.Text, "gate cleared") || strings.Contains(res.Text, "assign now") {
+		t.Errorf("unreadable ledger must not clear the gate: %s", res.Text)
+	}
+	if !strings.Contains(res.Text, "gate/land") {
+		t.Errorf("lock change must still be reported: %s", res.Text)
+	}
+	if !strings.Contains(warnings.String(), "ledger") || len(c.warnings) != 1 {
+		t.Errorf("want one ledger warning, got %v (%s)", c.warnings, &warnings)
+	}
+	if _, has := res.Data.(*jsonx.Object).Get("gateNote"); has {
+		t.Errorf("unreadable ledger must not produce a gate standing: %v", res.Data)
+	}
+}
+
+func TestWatchResultToleratesMissingAndDamagedLedger(t *testing.T) {
+	for _, tc := range []struct {
+		name, ledger, want string
+	}{
+		{"missing", "", "gate cleared (was 2369): assign now"},
+		{"pass", `{"kind":"gate","detail":{"verdict":"pass"}}`, "gate cleared (was 2369): assign now"},
+		{"damaged line before bounce", "broken\n" + `{"kind":"gate","slot":"w3","pr":"#2369","detail":{"verdict":"verify-failed"}}`, "gate failed (was 2369): w3 #2369 verify-failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := gitRepo(t)
+			if tc.ledger != "" {
+				write(t, ledger.Path(root), tc.ledger+"\n")
+			}
+			cd, err := rotastatetest.CommonDir(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var warnings bytes.Buffer
+			c := &Ctx{Deps: testDeps(), Stderr: &warnings, ctx: context.Background()}
+			res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{
+				Reason:  roundwatch.ReasonChange,
+				Changes: []roundwatch.Change{{Key: roundwatch.GateKey, From: "2369"}},
+			}, nil, "")
+			if !strings.Contains(res.Text, tc.want) {
+				t.Errorf("want %q in watch output: %s", tc.want, res.Text)
+			}
+			if len(c.warnings) != 0 {
+				t.Errorf("unexpected warning: %s", &warnings)
+			}
+		})
+	}
+}
 
 func gateEntry(verdict, sha string) ledger.Entry {
 	return ledger.Entry{TS: time.Now(), Kind: ledger.KindGate, Slot: "w3", PR: "#2369", Detail: ledger.GateDetailAt(verdict, "", nil, sha)}

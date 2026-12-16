@@ -218,6 +218,11 @@ func watchForge(ctx context.Context, c *Ctx, root string, w *watchWarned) roundw
 }
 
 func watchResult(c *Ctx, root, cd string, lenv roundlease.Env, res roundwatch.Result, tick *roundtick.Result, stopped string) Result {
+	// Both gate cues share one snapshot; a read failure is not an empty ledger.
+	entries, ledgerErr := ledger.Load(root)
+	if ledgerErr != nil {
+		c.Warn("gate cues skipped: ledger could not be read: %v", ledgerErr)
+	}
 	roundNumber := 0
 	if l, _, err := lenv.Read(cd); err == nil {
 		roundNumber = l.Round
@@ -233,9 +238,11 @@ func watchResult(c *Ctx, root, cd string, lenv roundlease.Env, res roundwatch.Re
 		d.Set("evidence", n.Evidence)
 		d.Set("source", n.Source)
 		text = append(text, fmt.Sprintf("slot\t%s\t%s\t%s", n.Slot, n.State, n.Evidence))
-		if note := slotGateNote(c, root, n); note != "" {
-			d.Set("gateNote", note)
-			text = append(text, "gate\t"+note)
+		if ledgerErr == nil {
+			if note := slotGateNote(c, root, n, entries); note != "" {
+				d.Set("gateNote", note)
+				text = append(text, "gate\t"+note)
+			}
 		}
 	}
 	changes := make([]any, 0, len(res.Changes))
@@ -252,8 +259,7 @@ func watchResult(c *Ctx, root, cd string, lenv roundlease.Env, res roundwatch.Re
 			continue
 		}
 		changes = append(changes, o)
-		if ch.Key == roundwatch.GateKey && ch.To == "" {
-			entries, _ := ledger.Load(root)
+		if ch.Key == roundwatch.GateKey && ch.To == "" && ledgerErr == nil {
 			text = append(text, gateReleasedText(entries, ch.From))
 			continue
 		}
@@ -379,7 +385,7 @@ func gateReleasedText(entries []ledger.Entry, from string) string {
 // last gate verdict on record: newer than it (a re-report after a bounce or a
 // failed gate: review the delta), or still the failed head. "" when the slot has
 // no PR, no verdict, or its verdict is not a failure.
-func slotGateNote(c *Ctx, root string, n *roundwatch.SlotNews) string {
+func slotGateNote(c *Ctx, root string, n *roundwatch.SlotNews, entries []ledger.Entry) string {
 	if !worker.IsDone(n.State) {
 		return ""
 	}
@@ -387,7 +393,6 @@ func slotGateNote(c *Ctx, root string, n *roundwatch.SlotNews) string {
 	if s == nil || s.PR() == "" || s.Branch() == "" {
 		return ""
 	}
-	entries, _ := ledger.Load(root)
 	return slotGateText(n.Slot, s.PR(), roundEnv(c, c.Context(), root).Standing(c.Context(), root, entries, n.Slot, s.PR(), s.Branch()))
 }
 
