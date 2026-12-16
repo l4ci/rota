@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/rotatree"
@@ -71,17 +72,32 @@ func updateReasks(root string, mutate func(map[string]int)) error {
 }
 
 // NoteMalformed counts one more rejected block for the branch and kind and
-// returns the count including it.
-func NoteMalformed(root, key, kind string) (int, error) {
+// returns the count including it. The count is per error message: a block that
+// fails on a different field than the last one was fixed in between (by the
+// reviewer or by the orchestrator's own file), so it starts a fresh count. Only
+// the same rejection repeated is a loop that a further re-ask cannot end.
+func NoteMalformed(root, key, kind, msg string) (int, error) {
 	var n int
 	err := updateReasks(root, func(m map[string]int) {
-		m[reaskKey(key, kind)]++
-		n = m[reaskKey(key, kind)]
+		cur := reaskKey(key, kind) + "|" + msg
+		for k := range m {
+			if k != cur && strings.HasPrefix(k, reaskKey(key, kind)+"|") {
+				delete(m, k)
+			}
+		}
+		m[cur]++
+		n = m[cur]
 	})
 	return n, err
 }
 
 // ClearMalformed drops the count once a block for the branch and kind records.
 func ClearMalformed(root, key, kind string) error {
-	return updateReasks(root, func(m map[string]int) { delete(m, reaskKey(key, kind)) })
+	return updateReasks(root, func(m map[string]int) {
+		for k := range m {
+			if strings.HasPrefix(k, reaskKey(key, kind)+"|") {
+				delete(m, k)
+			}
+		}
+	})
 }
