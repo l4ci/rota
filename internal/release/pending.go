@@ -58,11 +58,11 @@ func (p PendingState) JSON() *jsonx.Object {
 // commits since it, tagTS the tag's commit time and now the clock (Unix
 // seconds). An empty lastTag means the repo has no tag yet.
 func Pending(cfg any, lastTag string, commits int, tagTS, now int64) PendingState {
-	if lastTag == "" {
-		return PendingState{ThresholdCommits: int64(10), ThresholdDays: int64(14), Reason: "no-tag"}
-	}
 	outC, thrC := threshold(cfg, "nudgeAfterCommits", 10)
 	outD, thrD := threshold(cfg, "nudgeAfterDays", 14)
+	if lastTag == "" {
+		return PendingState{ThresholdCommits: outC, ThresholdDays: outD, Reason: "no-tag"}
+	}
 	var days int64
 	if now > tagTS {
 		days = (now - tagTS) / 86400

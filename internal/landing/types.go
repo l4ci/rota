@@ -182,9 +182,12 @@ type TrainResult struct {
 type TrainFailure struct {
 	Tier    string
 	Command string
-	Tests   []string
-	Members int    // members merged on the base for this run
-	Tip     string // tip SHA of the tree under test
+	// Commands are the failed commands, kept apart because one command may
+	// itself contain "; " (Command is the display join).
+	Commands []string
+	Tests    []string
+	Members  int    // members merged on the base for this run
+	Tip      string // tip SHA of the tree under test
 	// OnlyInDiagnostic names the tests (or, when none are named, the commands)
 	// that failed here but not in the original run. Such a failure is not
 	// confirmed as a cause: it needs a passing-alone check.
@@ -318,16 +321,6 @@ func (it Integration) TrainFlags() string {
 	return fmt.Sprintf("--integration %s%s --base %s", it.Name, onto, it.LandBase())
 }
 
-// Member is the member recorded for target, false when there is none.
-func (it Integration) Member(target string) (IntegrationMember, bool) {
-	for _, m := range it.Members {
-		if m.Target == target {
-			return m, true
-		}
-	}
-	return IntegrationMember{}, false
-}
-
 // IsRotaMerge reports whether sha is a merge rota made on the branch.
 func (it Integration) IsRotaMerge(sha string) bool { return slices.Contains(it.RotaMerges, sha) }
 
@@ -349,12 +342,15 @@ func (f TrainFailure) OnlyIn(orig TrainFailure) []string {
 	return out
 }
 
-// commands splits the joined failed commands back into a list.
+// commands lists the failed commands, never splitting a joined Command.
 func (f TrainFailure) commands() []string {
+	if len(f.Commands) > 0 {
+		return f.Commands
+	}
 	if f.Command == "" {
 		return nil
 	}
-	return strings.Split(f.Command, "; ")
+	return []string{f.Command}
 }
 
 // reproduces reports whether f shows any failure of orig: a run whose every

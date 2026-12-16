@@ -194,6 +194,7 @@ func freezeRunner(t *testing.T, body string) git.Runner {
 func TestDecide(t *testing.T) {
 	const sha = `"sha":"0123456789012345678901234567890123456789"`
 	active := `{"active":true,"base":"main",` + sha + `,"repairIssue":"13","repairPR":"https://github.com/o/r/pull/7"}`
+	zeroPadded := `{"active":true,"base":"main",` + sha + `,"repairIssue":"007"}`
 	active2 := func(repairPR string) string {
 		return `{"active":true,"base":"main",` + sha + `,"repairPR":"` + repairPR + `"}`
 	}
@@ -215,6 +216,8 @@ func TestDecide(t *testing.T) {
 		{"assign ignores base", active, Subject{AnyBase: true, Issue: "13"}, true, false, ""},
 		{"empty base refuses repair", active, Subject{Issue: "13"}, false, false, baseHint},
 		{"empty base on no freeze admits", "", Subject{Issue: "13"}, true, false, ""},
+		{"repair issue zero-padded", zeroPadded, Subject{Base: "main", Issue: "7"}, true, false, ""},
+		{"repair issue zero-padded subject", `{"active":true,"base":"main",` + sha + `,"repairIssue":"7"}`, Subject{Base: "main", Issue: "#007"}, true, false, ""},
 		{"repair PR zero-padded", active2("007"), Subject{Base: "main", PR: "https://github.com/o/r/pull/7"}, true, false, ""},
 		{"repair PR with hash", active2("#7"), Subject{Base: "main", PR: "https://github.com/o/r/pull/7"}, true, false, ""},
 		{"repair PR URL with query", active2("https://github.com/o/r/pull/7?diff=split"), Subject{Base: "main", PR: "https://github.com/o/r/pull/7"}, true, false, ""},

@@ -237,3 +237,32 @@ func TestGlossaryWriteKeepsUnparsedLinesVerbatim(t *testing.T) {
 		t.Fatalf("second write changed=%v err=%v", changed, err)
 	}
 }
+
+// A write that provides --not replaces the Not list; an empty value clears it
+// and an omitted flag leaves it alone.
+func TestGlossaryWriteNotsReplaceOrClear(t *testing.T) {
+	s := lockedStore(t)
+	km, _ := s.KnowledgePath(Umbrella)
+	if err := os.WriteFile(km, []byte("# K\n\n## Glossary\n\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write := func(nots []string, provided bool) string {
+		t.Helper()
+		if _, _, err := s.GlossaryWrite(Umbrella, Term{Name: "zterm", Definition: "d", Nots: nots}, false, provided); err != nil {
+			t.Fatal(err)
+		}
+		return mustRead(t, km)
+	}
+	if got := write([]string{"X", "Y"}, true); !strings.Contains(got, "**Not:** X, Y") {
+		t.Fatalf("initial Not missing:\n%s", got)
+	}
+	if got := write(nil, false); !strings.Contains(got, "**Not:** X, Y") {
+		t.Fatalf("omitted --not must keep the list:\n%s", got)
+	}
+	if got := write([]string{"Z"}, true); !strings.Contains(got, "**Not:** Z") || strings.Contains(got, "X, Y") {
+		t.Fatalf("--not Z must replace the list:\n%s", got)
+	}
+	if got := write(nil, true); strings.Contains(got, "**Not:**") {
+		t.Fatalf("empty --not must clear the list:\n%s", got)
+	}
+}

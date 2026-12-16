@@ -320,7 +320,7 @@ data: {"term": string, "changed": bool}
 exit: 2 when `--def` is missing; 3 when S's KNOWLEDGE.md or its `## Glossary` heading is missing; 4 when a term name is invalid or an alias already belongs to another term (`blockedBy: "alias-collision"` for the alias conflict)
 old: hv-glossary-write <term> --def <text> [--alias <a,b>] [--not <n,m>] [--touch] [--repo <name>]    (same flags; `--not ""` clears the Not list)
 shim: stderr `wrote: Glossary/<term>` is the success signal; `changed` is computed by comparing KNOWLEDGE.md before and after; the old `--batch` rejection is dropped.
-note: `--alias` and `--not` take comma-separated lists (rule 2). Passing `--not` with an empty value clears the list, and omitting it leaves the list alone. As a side effect the verb rewrites the `knowledge` managed block in S's instructions file. The old exit 3 for alias collision is now 4; missing `--def` and parse errors stay 2; a missing target file is now 3 (was 2).
+note: `--alias` and `--not` take comma-separated lists (rule 2). Passing `--not` replaces the list with the given values (an empty value clears it), and omitting it leaves the list alone. As a side effect the verb rewrites the `knowledge` managed block in S's instructions file. The old exit 3 for alias collision is now 4; missing `--def` and parse errors stay 2; a missing target file is now 3 (was 2).
 note: term names follow the `knowledge add` title rule: no blank names, CR/LF, `*` or `-->`. Validation precedes trimming surrounding whitespace. A refused name changes neither KNOWLEDGE.md nor the instructions block.
 
 ### rota glossary import

@@ -19,6 +19,16 @@ import (
 
 // Regression tests for the review findings of round 55 on #3096.
 
+// memberOf is the member recorded for target, false when there is none.
+func memberOf(it landing.Integration, target string) (landing.IntegrationMember, bool) {
+	for _, m := range it.Members {
+		if m.Target == target {
+			return m, true
+		}
+	}
+	return landing.IntegrationMember{}, false
+}
+
 func intRecord(t *testing.T, w *world) landing.Integration {
 	t.Helper()
 	reg, err := LoadRegistry(w.dir)
@@ -116,7 +126,7 @@ func TestTrainIntegrationPinsCheckedHead(t *testing.T) {
 	if err != nil || res.Verdict != landing.GatePass || !pushed {
 		t.Fatalf("train: %+v %v (pushed %v)", res, err, pushed)
 	}
-	if m, _ := intRecord(t, w).Member("8"); m.Head != checked {
+	if m, _ := memberOf(intRecord(t, w), "8"); m.Head != checked {
 		t.Fatalf("merged %s, not the checked head %s", m.Head, checked)
 	}
 	if err := exec.Command("git", "-C", w.origin, "cat-file", "-e", intBranch+":late.txt").Run(); err == nil {
@@ -303,7 +313,7 @@ func TestTrainIntegrationMergesReviewedHeadWhenRefMoves(t *testing.T) {
 		t.Fatalf("the unreviewed commit was merged: %+v", res)
 	}
 	if err == nil && res.Verdict == landing.GatePass {
-		if m, _ := intRecord(t, w).Member("8"); m.Head != reviewed {
+		if m, _ := memberOf(intRecord(t, w), "8"); m.Head != reviewed {
 			t.Fatalf("merged %s, not the reviewed %s", m.Head, reviewed)
 		}
 	}

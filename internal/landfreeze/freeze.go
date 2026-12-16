@@ -116,7 +116,7 @@ func (r *Record) frozen() bool { return r != nil && r.Active }
 
 // allows grants an exception only to the explicitly designated repair.
 func (r *Record) allows(issue, pr string) bool {
-	return !r.frozen() || (r.RepairIssue != "" && tracker.NormRef(issue) == tracker.NormRef(r.RepairIssue)) || (r.RepairPR != "" && samePR(pr, r.RepairPR))
+	return !r.frozen() || (r.RepairIssue != "" && NormIssue(issue) == NormIssue(r.RepairIssue)) || (r.RepairPR != "" && samePR(pr, r.RepairPR))
 }
 
 // Subject is what a landing or assignment asks to do while a freeze may hold.
@@ -204,16 +204,18 @@ func validSHA(s string) bool {
 }
 
 func positiveID(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	n, err := strconv.Atoi(s)
+	n, err := strconv.ParseUint(s, 10, 64)
 	return err == nil && n > 0
+}
+
+// NormIssue is the one spelling a repair issue is stored and compared by:
+// tracker.ParseKey's (no `#`, no zero padding, upper-case keys), or NormRef
+// for a file-backend item ID.
+func NormIssue(issue string) string {
+	if k, ok := tracker.ParseKey(issue); ok {
+		return string(k)
+	}
+	return tracker.NormRef(issue)
 }
 
 // ValidateRepair accepts tracker numbers, keys or file-backend item IDs for issues,
@@ -225,13 +227,8 @@ func ValidateRepair(issue, pr string) error {
 	if issue != "" && (strutil.HasControl(issue) || id != strings.TrimSpace(id) || (!positiveID(id) && !itemid.ValidID(id, itemid.FileIDDigits) && key.Project() == "")) {
 		return fmt.Errorf("--repair-issue requires a positive issue number, tracker key or backlog item ID")
 	}
-	if pr != "" {
-		if strutil.HasControl(pr) {
-			return fmt.Errorf("--repair-pr requires a positive PR number or PR URL")
-		}
-		if prID(pr) == "" {
-			return fmt.Errorf("--repair-pr requires a positive PR number or PR URL")
-		}
+	if pr != "" && (strutil.HasControl(pr) || prID(pr) == "") {
+		return fmt.Errorf("--repair-pr requires a positive PR number or PR URL")
 	}
 	return nil
 }
