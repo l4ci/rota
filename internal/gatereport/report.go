@@ -46,16 +46,17 @@ func RenderReport(r landing.GateResult) string {
 
 // Keep the reason and next action, never the machine-captured output tail.
 // Redact before clipping so a token straddling the limit cannot leak a prefix.
-var localPathRE = regexp.MustCompile("(^|[\\s\"'`=(:])(?:[A-Za-z]:[\\\\/]|~?/)[^\\s\"'`<>),;]*")
+var localPathRE = regexp.MustCompile("(^|[\\s\"'`=(:])(?:(?i:(https?://))|[A-Za-z]:[\\\\/]|~?/)[^\\s\"'`<>),;]*")
 
 func publicGateText(text string) string {
 	text, _, _ = strings.Cut(text, "\n")
 	text = localPathRE.ReplaceAllStringFunc(text, func(match string) string {
-		// A colon followed by // belongs to a URL scheme.
-		if strings.HasPrefix(match, "://") {
+		// Keep HTTP(S) URLs; private hosts and secrets are redacted below.
+		parts := localPathRE.FindStringSubmatch(match)
+		if parts[2] != "" {
 			return match
 		}
-		return localPathRE.ReplaceAllString(match, "${1}[local path]")
+		return parts[1] + "[local path]"
 	})
 	text = bugreport.Redact(text, bugreport.Env{})
 	const suffix = "… (truncated; see local gate output)"

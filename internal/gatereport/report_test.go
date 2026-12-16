@@ -45,9 +45,21 @@ func TestRenderReportProtectsFileSections(t *testing.T) {
 }
 
 func TestPublicGateTextPreservesURL(t *testing.T) {
-	const text = "PR https://github.com/l4ci/rota/pull/5 is stale"
-	if got := publicGateText(text); got != text {
-		t.Fatalf("publicGateText(%q) = %q, want %q", text, got, text)
+	for _, tt := range []struct {
+		text, want string
+	}{
+		{"PR https://github.com/l4ci/rota/pull/5 is stale", "PR https://github.com/l4ci/rota/pull/5 is stale"},
+		{"PR http://github.com/l4ci/rota/pull/5 is stale", "PR http://github.com/l4ci/rota/pull/5 is stale"},
+		{"PR HTTPS://github.com/l4ci/rota/pull/5 is stale", "PR HTTPS://github.com/l4ci/rota/pull/5 is stale"},
+		{"file:///var/private/x", "file:[local path]"},
+		{"ssh://host/var/x", "ssh:[local path]"},
+		{"otherhttps://host/var/x", "otherhttps:[local path]"},
+	} {
+		t.Run(tt.text, func(t *testing.T) {
+			if got := publicGateText(tt.text); got != tt.want {
+				t.Fatalf("publicGateText(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+		})
 	}
 }
 
