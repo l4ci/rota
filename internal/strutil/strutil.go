@@ -1,7 +1,7 @@
 // Package strutil holds the small text helpers several packages used to carry
 // their own copies of: the first meaningful line of command output, a
 // rune-safe clip, the last lines of a text, a short commit SHA, the first
-// non-empty string and a default for an empty one.
+// non-empty string.
 package strutil
 
 import (
@@ -81,14 +81,6 @@ func FirstNonEmpty(vs ...string) string {
 		}
 	}
 	return ""
-}
-
-// OrDefault returns v, or d when v is "".
-func OrDefault(v, d string) string {
-	if v == "" {
-		return d
-	}
-	return v
 }
 
 // TailLines returns the last n lines of s, ignoring trailing newlines.

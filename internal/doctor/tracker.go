@@ -129,7 +129,7 @@ func (d *runner) tracker() Check {
 	f, line := r.Provider, d.forgeLine(r)
 	if src := d.in.Tracker.Source; (src == config.SourceGitHub || src == config.SourceGitLab) && f != src {
 		return fail("tracker", "issues.source is "+src+" but the forge is "+f+": "+line,
-			"set issues.source "+strutil.OrDefault(f, "file")+", or forge.provider "+src+" if detection is wrong")
+			"set issues.source "+strutil.FirstNonEmpty(f, "file")+", or forge.provider "+src+" if detection is wrong")
 	}
 	if f == tracker.ProviderLocal {
 		return skip("tracker", "no pull requests: "+line)
