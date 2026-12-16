@@ -39,6 +39,35 @@ func TestTrainNudgeNamesConflictAndLandableSet(t *testing.T) {
 	}
 }
 
+// A nudge with no conflicts still carries both arrays, as `worker train --plan`
+// does (#5567): one shape for the same facts.
+func TestTrainNudgeJSONAlwaysCarriesConflictArrays(t *testing.T) {
+	ns := trainNudges([]waitingPR{{PR: "#9", Base: "main", Reviewed: true}, {PR: "#10", Base: "main", Reviewed: true}})
+	o, _ := jsonx.MarshalCompact(trainNudgeData(ns))
+	for _, want := range []string{`"conflicts": []`, `"orderBlocked": []`} {
+		if !strings.Contains(string(o), want) {
+			t.Errorf("json missing %s: %s", want, o)
+		}
+	}
+}
+
+// Both verbs serialise the same plan facts through one helper (#5567).
+func TestPlanAndNudgeShareOrderBlockedShape(t *testing.T) {
+	p := &landing.TrainPlan{
+		Conflicts: []landing.TrainConflict{{A: "9", B: "10", Paths: []string{"a.go"}}},
+		Landable:  []string{"9"},
+		Blocked:   []landing.TrainBlocked{{Target: "10", By: []string{"9"}}},
+	}
+	plan, _ := jsonx.MarshalCompact(planData(p))
+	n := trainNudges([]waitingPR{{PR: "#9", Base: "main", Reviewed: true}, {PR: "#10", Base: "main", Reviewed: true}})[0].withPlan(p)
+	nudge, _ := jsonx.MarshalCompact(trainNudgeData([]trainNudge{n}))
+	for _, want := range []string{`"conflicts": [{"a": "9", "b": "10", "paths": ["a.go"]}]`, `"orderBlocked": [{"pr": "10", "conflictsWith": ["9"]}]`} {
+		if !strings.Contains(string(plan), want) || !strings.Contains(string(nudge), want) {
+			t.Errorf("want %s in both:\nplan  %s\nnudge %s", want, plan, nudge)
+		}
+	}
+}
+
 func TestTrainNudgeWithoutConflictsIsUnchanged(t *testing.T) {
 	ns := trainNudges([]waitingPR{{PR: "#9", Base: "main", Reviewed: true}, {PR: "#10", Base: "main", Reviewed: true}})
 	before := ns[0].Text()

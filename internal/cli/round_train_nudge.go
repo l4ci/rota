@@ -543,25 +543,8 @@ func trainNudgeData(ns []trainNudge) []any {
 		o.Set("prs", jsonx.Strings(n.PRs))
 		o.Set("command", n.Command())
 		setIf(o, "reason", n.Reason)
-		if len(n.Conflicts) > 0 {
-			cs := make([]any, 0, len(n.Conflicts))
-			for _, c := range n.Conflicts {
-				co := jsonx.NewObject()
-				co.Set("a", c.A)
-				co.Set("b", c.B)
-				co.Set("paths", jsonx.Strings(c.Paths))
-				cs = append(cs, co)
-			}
-			o.Set("conflicts", cs)
-			bs := make([]any, 0, len(n.Blocked))
-			for _, b := range n.Blocked {
-				bo := jsonx.NewObject()
-				bo.Set("pr", b.Target)
-				bo.Set("conflictsWith", jsonx.Strings(b.By))
-				bs = append(bs, bo)
-			}
-			o.Set("orderBlocked", bs)
-		}
+		o.Set("conflicts", trainConflictsData(n.Conflicts))
+		o.Set("orderBlocked", trainBlockedData(n.Blocked))
 		if n.Assign != nil {
 			a := n.Assign.data()
 			a.Set("command", n.Assign.Command()+" --agent "+n.Assign.Slot)
