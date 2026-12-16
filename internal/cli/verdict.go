@@ -375,9 +375,10 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 }
 
 // reaskMalformed turns a rejected block into the bounded re-ask: the first
-// rejection tells the caller to resend to the same reviewer session (it still
-// holds the review, so the fix costs a few tokens, not a re-run); the next one
-// for the same branch and kind is refused, so the loop ends. Only a body that
+// rejection tells the caller to fix the named field and rerun, or to resend to
+// the same reviewer session (it still holds the review, so the fix costs a few
+// tokens, not a re-run); the same rejection again for the branch and kind is
+// refused, so the loop ends. A different rejection is a new count. Only a body that
 // is malformed counts; any other error passes through. A count that cannot be
 // kept leaves the plain rejection.
 func reaskMalformed(t verdictBranch, kind string, cause error) error {
@@ -385,7 +386,7 @@ func reaskMalformed(t verdictBranch, kind string, cause error) error {
 	if !verdict.Reasked(kind) || !errors.As(cause, &e) || e.Exit != ExitUsage {
 		return cause
 	}
-	n, err := verdict.NoteMalformed(t.root, t.key, kind)
+	n, err := verdict.NoteMalformed(t.root, t.key, kind, e.Message)
 	if err != nil {
 		return cause
 	}
@@ -394,10 +395,10 @@ func reaskMalformed(t verdictBranch, kind string, cause error) error {
 		// orchestrator dispatches next starts with its own re-ask.
 		_ = verdict.ClearMalformed(t.root, t.key, kind)
 		return Refused("%s; this %s block was already re-asked %d time(s) and is still malformed", e.Message, kind, verdict.MaxReasks).
-			WithHint("stop re-asking and record nothing: tell the orchestrator, who may re-dispatch the reviewer; never guess a verdict")
+			WithHint("the same field failed twice: fix it in the body file and rerun, or record nothing and tell the orchestrator, who may re-dispatch the reviewer; never guess a verdict")
 	}
 	return Usage("%s", e.Message).
-		WithHint("resend to the same reviewer session (SendMessage to its agent) with this error, not a fresh reviewer: it re-emits the block without redoing the review; one re-ask allowed")
+		WithHint("fix the field named above in the body file and rerun `rota verdict add`; if a reviewer session wrote the body, resend this error to that same session (SendMessage to its agent), not a fresh reviewer: it re-emits the block without redoing the review; one re-ask per error")
 }
 
 // branchIsFollowUp is whether the issue leading the branch is a deferred-findings

@@ -229,7 +229,7 @@ func (s Store) amendLocked(candidates []string, explicit bool, topic, fragment, 
 	h := hits[0]
 	st, en, _ := section.Find(h.content, topic)
 	lines := strings.Split(h.content[st:en], "\n")
-	lines[h.line] = appendToBullet(lines[h.line], text)
+	appendToBullet(lines[h.line:bulletfmt.End(lines, h.line)], text)
 	body := strings.Join(lines, "\n")
 	next := h.content[:st] + body + h.content[en:]
 	if next == h.content {

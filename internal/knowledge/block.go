@@ -54,7 +54,7 @@ func (s Store) BlockInputs(key, scope string) (topics []string, target string, e
 		text := raw
 		topics := section.Topics(text)
 		if key == "decisions" {
-			topics = decisionSections(ActiveDecisions(text))
+			topics = section.Topics(ActiveDecisions(text))
 		}
 		var out []string
 		for _, t := range topics {

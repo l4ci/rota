@@ -207,7 +207,7 @@ func TestRoundFreezeKeyRepairAssignment(t *testing.T) {
 		t.Fatalf("designate key repair: %d %s %s", code, out, stderr)
 	}
 	code, out, stderr = rotaInWith(t, f.deps, f.root, "--json", "round", "freeze")
-	if code != 0 || data(t, out)["freeze"].(map[string]any)["repairIssue"] != "proj-123" {
+	if code != 0 || data(t, out)["freeze"].(map[string]any)["repairIssue"] != "PROJ-123" {
 		t.Fatalf("read key repair: %d %s %s", code, out, stderr)
 	}
 	code, out, stderr = rotaInWith(t, f.deps, f.root, "--json", "round", "assign", "PROJ-124", "--agent", "dana", "--holder-pid", "4242")
@@ -219,7 +219,7 @@ func TestRoundFreezeKeyRepairAssignment(t *testing.T) {
 		t.Fatalf("designated key repair must be assigned: %d %s %s", code, out, stderr)
 	}
 	stored, err := landfreeze.Read(p)
-	if err != nil || stored == nil || !stored.Active || stored.RepairIssue != "proj-123" {
+	if err != nil || stored == nil || !stored.Active || stored.RepairIssue != "PROJ-123" {
 		t.Fatalf("assignment must keep the active freeze and its repair: %+v %v", stored, err)
 	}
 }

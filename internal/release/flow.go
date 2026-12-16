@@ -141,8 +141,13 @@ func CheckPushMode(dir string, mode PushMode) error {
 	if cfg == "" || mode != PushBoth {
 		return nil
 	}
-	e := exitcode.Errf(exitcode.ExitRefused, "%s builds releases here, so the branch must not be pushed with the tag", cfg).
-		WithHint("push the tag with --tag-only, wait for the release workflow and publish, then push with --branch-only")
+	return releaseOrderRefusal(
+		exitcode.Errf(exitcode.ExitRefused, "%s builds releases here, so the branch must not be pushed with the tag", cfg).
+			WithHint("push the tag with --tag-only, wait for the release workflow and publish, then push with --branch-only"))
+}
+
+// releaseOrderRefusal marks e as a ReleaseOrder refusal that changed nothing.
+func releaseOrderRefusal(e *exitcode.Error) error {
 	o := jsonx.NewObject()
 	o.Set("blockedBy", blockedby.ReleaseOrder)
 	o.Set("changed", false)
@@ -247,13 +252,9 @@ func PlanPublish(ctx context.Context, g Git, cl Forge, r PublishRequest) (existi
 	}
 	if r.Draft && rel.Found && !rel.IsDraft {
 		// Editing with --draft would withdraw the live release and its asset links.
-		e := exitcode.Errf(exitcode.ExitRefused, "the release for %s is already published; --draft would unpublish it", r.Tag).
-			WithHint("rerun without --draft to update its title and notes")
-		o := jsonx.NewObject()
-		o.Set("blockedBy", blockedby.ReleaseOrder)
-		o.Set("changed", false)
-		e.Data = o
-		return false, e
+		return false, releaseOrderRefusal(
+			exitcode.Errf(exitcode.ExitRefused, "the release for %s is already published; --draft would unpublish it", r.Tag).
+				WithHint("rerun without --draft to update its title and notes"))
 	}
 	return Usable(rel, r.Dir, r.Tag)
 }

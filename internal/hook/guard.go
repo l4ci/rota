@@ -174,10 +174,7 @@ type scope struct {
 	dir              string // meaningful when chdir is set; "" then means unknown
 	chdir            bool
 	gitDir, workTree string
-	configEnv        string // first GIT_CONFIG* variable set, "" for none
-	configMap        string // first GIT_CONFIG* variable that may map a push source, "" for none
-	configAlias      string // first GIT_CONFIG* variable that defines an alias, "" for none
-	configOpaque     string // first GIT_CONFIG* variable whose key the guard cannot read, "" for none
+	config           configFacts // what the GIT_CONFIG* variables set
 	// supplier names the wrapper (xargs, parallel, find -exec) that adds
 	// arguments the guard cannot read; "" for none.
 	supplier string
@@ -199,51 +196,9 @@ func (s *scope) assign(a string) {
 		s.workTree = v
 	default:
 		if strings.HasPrefix(k, "GIT_CONFIG") {
-			if s.configEnv == "" {
-				s.configEnv = k
-			}
-			if s.configMap == "" && mapsPushVar(k, v) {
-				s.configMap = k
-			}
-			switch alias, opaque := aliasVar(k, v); {
-			case alias && s.configAlias == "":
-				s.configAlias = a
-			case opaque && s.configOpaque == "":
-				s.configOpaque = k
-			}
+			s.config.addEnv(a, k, v)
 		}
 	}
-}
-
-// mapsPushVar reports a GIT_CONFIG* variable that can map a push source to
-// another destination: a GIT_CONFIG_KEY_n naming a mapping key, or
-// GIT_CONFIG_PARAMETERS, whose content the guard does not read. The other
-// names (COUNT, VALUE_n, GLOBAL, SYSTEM) set nothing on their own.
-func mapsPushVar(k, v string) bool {
-	switch {
-	case k == "GIT_CONFIG_PARAMETERS":
-		return true
-	case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
-		return mapsPush(v)
-	}
-	return false
-}
-
-// aliasVar reports a GIT_CONFIG* variable that defines an alias: a
-// GIT_CONFIG_KEY_n naming alias.*, or one that sets keys the guard cannot
-// read (a GIT_CONFIG_KEY_n built by an expansion or naming include.*,
-// GIT_CONFIG_PARAMETERS, or a config file: GIT_CONFIG, _GLOBAL, _SYSTEM).
-func aliasVar(k, v string) (alias, opaque bool) {
-	switch {
-	case k == "GIT_CONFIG_PARAMETERS" || k == "GIT_CONFIG" || k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_SYSTEM":
-		return false, true
-	case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
-		if v == "" || strings.ContainsAny(v, "$`") || includesConfig(v) {
-			return false, true
-		}
-		return isAliasKey(v), false
-	}
-	return false, false
 }
 
 // exported holds the GIT_DIR, GIT_WORK_TREE and GIT_CONFIG* variables an

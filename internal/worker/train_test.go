@@ -1563,6 +1563,15 @@ func TestTrainFailureOnlyInCommand(t *testing.T) {
 	}
 }
 
+// A failed command that itself contains "; " stays one command (#5584).
+func TestTrainFailureOnlyInKeepsCompoundCommand(t *testing.T) {
+	orig := failureOf("test.full", VerifyResult{Failed: []string{"go test ./..."}}, 1, "abc")
+	f := failureOf("test.full", VerifyResult{Failed: []string{"cd web; go test ./..."}}, 2, "def")
+	if got := f.OnlyIn(orig); strings.Join(got, "|") != "cd web; go test ./..." {
+		t.Errorf("compound command split into fragments: %q", got)
+	}
+}
+
 // Under --land-green only a prefix that ran green lands: one that failed only
 // on a diagnostic-only test was red, so it never lands (#2753).
 func TestTrainLandGreenSkipsDiagnosticOnlyRedPrefix(t *testing.T) {

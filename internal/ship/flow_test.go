@@ -424,7 +424,7 @@ func (f *fakeReopener) Reopen(id string) (bool, error) {
 func TestRestore(t *testing.T) {
 	var warn strings.Builder
 	r := &fakeReopener{state: "open on the tracker", changed: map[string]bool{"B02": true}}
-	if err := Restore(r, t.TempDir(), []string{"B01", "B02"}, &warn); err != nil {
+	if err := Restore(r, []string{"B01", "B02"}, &warn); err != nil {
 		t.Fatal(err)
 	}
 	if len(r.opened) != 2 {
