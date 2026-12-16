@@ -311,13 +311,13 @@ data: text-read
 exit: 2 when no term is given
 old: hv-glossary-read [--repo <name>] <term>…    (`--repo` placed first)
 shim: stdout is `text`, including the `> from: <path> (## Glossary)` lines that callers parse; `missing` is omitted.
-note: matching is case-insensitive on the term name, and a term with no match is silent, exit 0. Exit codes changed: no terms or a bad flag was 1 and is now 2; a scope error was 2 and is now 3.
+note: matching is case-insensitive on the term name or any of its aliases, and a term with no match is silent, exit 0. Exit codes changed: no terms or a bad flag was 1 and is now 2; a scope error was 2 and is now 3.
 
 ### rota glossary write
 rota glossary write <term> --def <text> [--alias <a,b>] [--not <n,m>] [--touch]
 repo: scoped (scope S)
 data: {"term": string, "changed": bool}
-exit: 2 when `--def` is missing; 3 when S's KNOWLEDGE.md or its `## Glossary` heading is missing; 4 when a term name is invalid or an alias already belongs to another term (`blockedBy: "alias-collision"` for the alias conflict)
+exit: 2 when `--def` is missing; 3 when S's KNOWLEDGE.md or its `## Glossary` heading is missing; 4 when a term name is invalid or an alias already belongs to another term or equals another term's name (`blockedBy: "alias-collision"` for the alias conflict)
 old: hv-glossary-write <term> --def <text> [--alias <a,b>] [--not <n,m>] [--touch] [--repo <name>]    (same flags; `--not ""` clears the Not list)
 shim: stderr `wrote: Glossary/<term>` is the success signal; `changed` is computed by comparing KNOWLEDGE.md before and after; the old `--batch` rejection is dropped.
 note: `--alias` and `--not` take comma-separated lists (rule 2). Passing `--not` replaces the list with the given values (an empty value clears it), and omitting it leaves the list alone. As a side effect the verb rewrites the `knowledge` managed block in S's instructions file. The old exit 3 for alias collision is now 4; missing `--def` and parse errors stay 2; a missing target file is now 3 (was 2).
