@@ -2,6 +2,7 @@ package round
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -89,5 +90,27 @@ func TestNeedsYouSkipsHeldNeedsHumanIssues(t *testing.T) {
 	want := []MaintainerWait{{"needs-human", "#101", "Resolve the parked item and clear needs-human", "", "hold"}}
 	if !reflect.DeepEqual(rows, want) {
 		t.Fatalf("only the unheld issue waits on the human:\n got %#v\nwant %#v", rows, want)
+	}
+}
+
+// #5709: assign refuses a closed issue and an unaccepted needs-human issue as
+// blocked refusals, so the autopilot tick skips them and names the reason.
+func TestAssignRefusesClosedAndNeedsHumanIssues(t *testing.T) {
+	f := newMoveFx(t)
+	f.be.add("15", "Ready lead", "M01", false, "## Acceptance\n- [ ] works\n\n## Touches\n- internal/other.go\n")
+	f.be.items["15"].Number = 15
+	f.be.add("16", "Held lead", "M01", false, "## Acceptance\n- [ ] works\n\n## Touches\n- internal/another.go\n")
+	f.be.items["16"].Number = 16
+	f.needsHuman("16", 16)
+	f.be.items["15"].Closed = true
+	for id, by := range map[string]string{"15": "closed item", "16": "not ready"} {
+		_, err := f.env.Assign(bg, f.root, f.be, AssignOpts{ID: id, Agent: "dana", AcceptOverlap: true, SettledAnswers: "approved"})
+		var blk *BlockedError
+		if !errors.As(err, &blk) || blk.By != by {
+			t.Errorf("assign %s: err %v, want a refusal blockedBy %q", id, err, by)
+		}
+	}
+	if s := worker.LoadRegistryTolerant(f.root).Slot("dana"); s != nil && s.HeldID() != "" {
+		t.Errorf("dana holds %s after the refusals", s.HeldID())
 	}
 }

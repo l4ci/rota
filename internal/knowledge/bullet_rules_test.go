@@ -52,6 +52,33 @@ func TestAmendTreatsAnIndentedDashLineAsContinuation(t *testing.T) {
 	}
 }
 
+func TestAmendAppendsOnWrappedBulletsStampLine(t *testing.T) {
+	for _, tc := range []struct{ name, bullet, want string }{
+		{
+			"stamp after body",
+			"- **One** — first\n  second <!-- 2026-01-01 sha:abc1234 -->\n",
+			"- **One** — first\n  second more <!-- 2026-01-01 sha:abc1234 -->\n",
+		},
+		{
+			"stamp alone",
+			"- **One** — first\n  second\n\t<!-- 2026-01-01 -->\n",
+			"- **One** — first\n  second\n\tmore <!-- 2026-01-01 -->\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const head = "## A\n\n"
+			const tail = "\nprose\n- **Two** — kept <!-- 2026-01-02 -->\n"
+			s, km := rulesStore(t, head+tc.bullet+tail)
+			if _, changed, err := s.Amend("", false, "A", "second", "more"); err != nil || !changed {
+				t.Fatalf("changed=%v err=%v", changed, err)
+			}
+			if got, want := readKM(t, km), head+tc.want+tail; got != want {
+				t.Errorf("got %q want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestAmendRefusesTwoBulletsInOneFile(t *testing.T) {
 	const in = "## A\n\n- **One** has X <!-- 2026-01-01 -->\n- **Two** has X <!-- 2026-01-01 -->\n"
 	s, km := rulesStore(t, in)
