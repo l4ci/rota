@@ -64,6 +64,14 @@ definition is unused when no open issue carries it. Sync never deletes or rename
 `rota doctor` warns about missing or undescribed registry labels and points to this preview.
 An unreachable or name-only tracker (Jira, It's a Plan) skips the definition check with a reason; missing names on these report-only trackers do not warn. The file backend has no label check.
 
+### Issue and comment scope
+
+Jira, Linear and It's a Plan accept issue keys only from the configured project or
+team. Reading an issue or its comments, editing or closing it, and writing comments
+with another project's key return a not-found error. Editing or deleting a comment
+also requires that the comment belongs to the given issue; a comment id from another
+issue is refused before the write.
+
 ## Jira
 
 `issues.source: jira` keeps the issues in one Jira project and the code on your forge (GitHub or GitLab). rota talks to the Jira REST API directly, so it needs no CLI: Cloud through REST v3, Data Center through REST v2.

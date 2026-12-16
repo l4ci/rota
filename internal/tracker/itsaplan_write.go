@@ -345,6 +345,9 @@ func (t *Itsaplan) firstColumn(m *itsaplanMeta, want ...string) *itsaplanColumn 
 // issue already in a column of any of them is left alone. Columns are told
 // apart by stateType, never by name.
 func (t *Itsaplan) moveTo(ctx context.Context, key IssueKey, want ...string) error {
+	if _, err := t.seq(key); err != nil {
+		return err
+	}
 	m, err := t.projectMeta(ctx)
 	if err != nil {
 		return err
@@ -433,12 +436,26 @@ func (t *Itsaplan) EditComment(ctx context.Context, key IssueKey, commentID, bod
 	if err != nil {
 		return err
 	}
+	comments, err := t.Comments(ctx, key)
+	if err != nil {
+		return err
+	}
+	if _, err := issueComment(comments, commentID, "It's a Plan"); err != nil {
+		return err
+	}
 	return t.rest.Do(ctx, http.MethodPatch, path, map[string]any{"body": body}, nil)
 }
 
 func (t *Itsaplan) DeleteComment(ctx context.Context, key IssueKey, commentID string) error {
 	path, err := t.commentPath(key, commentID)
 	if err != nil {
+		return err
+	}
+	comments, err := t.Comments(ctx, key)
+	if err != nil {
+		return err
+	}
+	if _, err := issueComment(comments, commentID, "It's a Plan"); err != nil {
 		return err
 	}
 	return t.rest.Do(ctx, http.MethodDelete, path, nil, nil)
