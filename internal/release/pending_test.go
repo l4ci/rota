@@ -1,6 +1,11 @@
 package release
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/l4ci/rota/internal/jsonx"
+)
 
 func TestPendingState(t *testing.T) {
 	const day = 86400
@@ -22,5 +27,13 @@ func TestPendingState(t *testing.T) {
 		if got := Pending(nil, tc.tag, tc.commits, tc.tagTS, 20*day); got != tc.want {
 			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestPendingNoTagReadsConfiguredThresholds(t *testing.T) {
+	cfg := jsonx.Obj("release", jsonx.Obj("nudgeAfterCommits", json.Number("3")))
+	got := Pending(cfg, "", 0, 0, 0)
+	if got.Reason != "no-tag" || got.ThresholdCommits != json.Number("3") || got.ThresholdDays != int64(14) {
+		t.Errorf("got %+v", got)
 	}
 }

@@ -75,7 +75,7 @@ func shipErr(err error) (Result, error) {
 	var nc *ship.NoCommitsError
 	var ui *ship.UnknownItemError
 	switch {
-	case errors.As(err, new(*ship.PostMergeError)):
+	case errors.As(err, new(*land.PostMergeError)):
 		return Result{}, Unavailable("%s", err.Error())
 	case errors.As(err, new(*land.CleanupError)):
 		return Result{}, Unavailable("%s", err.Error())
@@ -623,7 +623,7 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 			if err != nil {
 				return err
 			}
-			return ship.Restore(restoreBackend{b, root}, root, ids, c.Stderr)
+			return ship.Restore(restoreBackend{b, root}, ids, c.Stderr)
 		}); err != nil {
 			return shipErr(err)
 		}

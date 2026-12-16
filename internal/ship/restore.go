@@ -17,7 +17,7 @@ type Reopener interface {
 // Restore reopens each item through the backlog, as hv-uncomplete did; an item
 // already open is reported on warn and left alone. The backend must be
 // opened after the reset, so it reads the restored config.
-func Restore(b Reopener, root string, ids []string, warn io.Writer) error {
+func Restore(b Reopener, ids []string, warn io.Writer) error {
 	for _, id := range ids {
 		changed, err := b.Reopen(id)
 		if err != nil {

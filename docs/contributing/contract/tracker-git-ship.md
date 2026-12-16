@@ -272,7 +272,7 @@ data: {"file": string, "version": string, "kind": string, "next"?: string}
 exit: 3 when no version file is found or it cannot be parsed; 1 when --to is not greater than the current version
 old: hv-release-detect-version  |  hv-release-bump-version --dry-run <file> <kind> <level|X.Y.Z>
 shim: `file`, `version` and `kind` come from the old JSON. With --level or --to, the shim calls `hv-release-bump-version --dry-run <file> <kind> <bump>` and sets `next` to its stdout. Old exit 1 is split by message (`not found`, `parse` become 3; `must be greater` becomes 1; bad level becomes 2).
-note: `kind` is one of `plugin-json`, `package-json`, `pyproject`, `cargo`, `plain`. `release.versionFile` overrides auto-detection.
+note: `kind` is one of `plugin-json`, `package-json`, `pyproject`, `cargo`, `plain`. `release.versionFile` overrides auto-detection; its file name must be a known manifest name (a bare `VERSION` is plain), else detect exits 3.
 note: `--level` and `--to` compute `next` read-only, because the release skill needs the new version before it writes anything.
 
 ### rota release bump

@@ -39,7 +39,7 @@ func TestRegistryKindsRoundTrip(t *testing.T) {
 			if v, err := ReadVersion(dir, s.rel, k.Name); err != nil || v != "1.2.3" {
 				t.Fatalf("read = %q, %v", v, err)
 			}
-			if err := WriteVersion(dir, s.rel, k.Name, "2.0.0"); err != nil {
+			if err := writeVersion(dir, s.rel, k.Name, "2.0.0"); err != nil {
 				t.Fatal(err)
 			}
 			if v, err := ReadVersion(dir, s.rel, k.Name); err != nil || v != "2.0.0" {
@@ -63,5 +63,16 @@ func TestBumpGrammarChecked(t *testing.T) {
 	}
 	if v, err := Bump(dir, s.rel, "plain", "patch", true); err != nil || v != "1.2.4" {
 		t.Errorf("patch = %q, %v", v, err)
+	}
+}
+
+func TestUnknownKindRefused(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "version.txt"), []byte("1.0.0\n"), 0o644)
+	if err := writeVersion(dir, "version.txt", "nope", "2.0.0"); err == nil {
+		t.Error("writeVersion accepted an unknown kind")
+	}
+	if _, _, _, err := Detect(dir, "version.txt"); err == nil {
+		t.Error("Detect accepted an unknown version file name")
 	}
 }
