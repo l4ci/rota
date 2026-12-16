@@ -170,3 +170,16 @@ func TestNoHandoffBaseMsgNamesConfiguredKey(t *testing.T) {
 		t.Errorf("unset: noHandoffBaseMsg = %q; want the shared candidate list", got)
 	}
 }
+
+// ship undo resolves its base like ship merge and pr: nothing resolving is
+// exit 3 with the shared message, not a bare exit 4 "refused".
+func TestShipUndoNoBaseIsResolutionExit(t *testing.T) {
+	d := t.TempDir()
+	repo := filepath.Join(d, "r")
+	gittest.Init(t, repo, "work")
+	gittest.Run(t, repo, "commit", "-q", "--allow-empty", "-m", "init")
+	o := trRun(t, repo, "", "ship", "undo")
+	if o.code != 3 || !strings.Contains(o.stderr+o.stdout, noBaseMsg) {
+		t.Fatalf("code=%d out=%q err=%q; want exit 3 naming the unresolved base", o.code, o.stdout, o.stderr)
+	}
+}
