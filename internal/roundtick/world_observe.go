@@ -60,7 +60,7 @@ func (o readOnlyWorld) Review() Reviewer {
 	return readOnlyReviewer{r}
 }
 func (o readOnlyWorld) TestAudit(ctx context.Context) ([]string, error) { return o.w.TestAudit(ctx) }
-func (o readOnlyWorld) Stop() (bool, string)                            { return o.w.Stop() }
+func (o readOnlyWorld) Stop() (bool, string, error)                     { return o.w.Stop() }
 func (o readOnlyWorld) FollowUp() FollowUpSources {
 	f := o.w.FollowUp()
 	if f.Start != nil {

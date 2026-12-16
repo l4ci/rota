@@ -565,7 +565,7 @@ type memStop struct {
 	failSet          error
 }
 
-func (m *memStop) Load(string, int) (bool, string) { return m.stopped, m.reason }
+func (m *memStop) Load(string, int) (bool, string, error) { return m.stopped, m.reason, nil }
 func (m *memStop) Set(_ string, _ int, stopped bool, reason string) error {
 	if m.failSet != nil {
 		return m.failSet

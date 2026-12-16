@@ -31,15 +31,18 @@ type State struct {
 
 func statePath(commonDir string) string { return rotastate.File(commonDir, StateFile) }
 
-// LoadState reads the state; a missing, unreadable or foreign-round file is the
-// empty state.
-func LoadState(commonDir string, round int) State {
+// LoadState reads the state; a missing or foreign-round file is the empty
+// state. An unreadable file is an error, so a stored stop cannot fail open.
+func LoadState(commonDir string, round int) (State, error) {
 	s := State{Round: round}
 	cur, found, err := fsio.ReadJSON[State](statePath(commonDir))
-	if err != nil || !found || cur.Round != round {
-		return s
+	if err != nil {
+		return State{}, err
 	}
-	return cur
+	if !found || cur.Round != round {
+		return s, nil
+	}
+	return cur, nil
 }
 
 // Apply loads the state into an env.
@@ -61,7 +64,10 @@ func update(commonDir string, round int, fn func(*State)) error {
 		return err
 	}
 	return fsio.Locked(p, fsio.LockTimeout, func() error {
-		s := LoadState(commonDir, round)
+		s, err := LoadState(commonDir, round)
+		if err != nil {
+			return err
+		}
 		fn(&s)
 		return fsio.WriteJSONAtomic(p, s)
 	})

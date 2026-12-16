@@ -29,7 +29,10 @@ type Pass struct {
 // and saves what it left behind, unless it only observes. A failed save is
 // warned about, not returned: the tick's work is already done.
 func RunPass(ctx context.Context, p Pass) (Result, error) {
-	state := LoadState(p.CommonDir, p.Round)
+	state, err := LoadState(p.CommonDir, p.Round)
+	if err != nil {
+		return Result{}, err
+	}
 	w := p.World(state, p.Observe)
 	if w.Observing() != p.Observe {
 		return Result{}, ErrObserveMismatch

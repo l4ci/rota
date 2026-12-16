@@ -1828,6 +1828,11 @@ It requires the selected base checked out clean of tracked changes in the projec
 root; `--base` overrides `git.baseBranch`. It works on support machines and reads
 no live forge state.
 
+The autopilot refuses to tick when `round-autopilot.json` cannot be read or parsed.
+Wind-down also refuses before verifying or parking slots if it cannot read that stop
+state. Repair the file before retrying; a missing file or one from another round
+starts with empty state.
+
 After the slot outcomes, wind-down prints the same table as `rota round summary` for the round it
 closed (and `--json` adds it as `summary`). With no ledger it prints nothing extra.
 
