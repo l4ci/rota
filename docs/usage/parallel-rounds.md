@@ -728,6 +728,11 @@ seen working (you answered it) or a heartbeat exit passes, so a worker stuck on 
 The exit digest says the watch is exiting and must be re-armed; the prompt hook reports
 whether a watch is currently armed.
 
+If the ledger cannot be read, the watch warns and reports a released land lock as a plain
+`gate/land` change. It omits gate verdict notes and the `gate cleared` assignment cue until
+the ledger can be read again. A missing ledger still counts as empty, and damaged lines
+are skipped silently.
+
 With `rota hook install` the orchestrator is held to this. The Stop hook refuses to let a lease-holding
 orchestrator go idle while workers are active and no watch is running, and the prompt hook adds a
 one-line digest of the round to every message you send. It adds a reminder when no watch is armed
