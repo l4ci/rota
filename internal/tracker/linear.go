@@ -454,7 +454,7 @@ func (l *Linear) labelIDs(ctx context.Context, names []string, create bool) ([]s
 // linearIssueFields is the selection every issue read asks for; the first
 // page of attachments usually holds the fields block.
 const linearIssueFields = `id identifier title description url completedAt canceledAt state { type } ` +
-	`labels(first: 50) { nodes { name } } assignee { id name displayName } ` +
+	`labels(first: 50) { nodes { name } pageInfo { hasNextPage endCursor } } assignee { id name displayName } ` +
 	`attachments(first: 50) { nodes { id url metadata } pageInfo { hasNextPage endCursor } }`
 
 type linearAttachment struct {
@@ -484,6 +484,13 @@ type linearAttachments struct {
 	PageInfo pageInfo           `json:"pageInfo"`
 }
 
+type linearIssueLabels struct {
+	Nodes []struct {
+		Name string `json:"name"`
+	} `json:"nodes"`
+	PageInfo pageInfo `json:"pageInfo"`
+}
+
 type linearIssue struct {
 	ID          string `json:"id"`
 	Identifier  string `json:"identifier"`
@@ -495,11 +502,7 @@ type linearIssue struct {
 	State       struct {
 		Type string `json:"type"`
 	} `json:"state"`
-	Labels struct {
-		Nodes []struct {
-			Name string `json:"name"`
-		} `json:"nodes"`
-	} `json:"labels"`
+	Labels      linearIssueLabels `json:"labels"`
 	Assignee    *linearUser       `json:"assignee"`
 	Attachments linearAttachments `json:"attachments"`
 }
@@ -552,7 +555,7 @@ func (l *Linear) ident(key IssueKey) (string, error) {
 	return string(k), err
 }
 
-// issue reads key with every attachment of rota's state.
+// issue reads key with every label and attachment of rota's state.
 func (l *Linear) issue(ctx context.Context, key IssueKey) (linearIssue, error) {
 	var d struct {
 		Issue *linearIssue `json:"issue"`
@@ -567,6 +570,9 @@ func (l *Linear) issue(ctx context.Context, key IssueKey) (linearIssue, error) {
 	if d.Issue == nil {
 		return linearIssue{}, &Error{Kind: KindNotFound, Code: 1, Message: "Linear issue " + id + " not found"}
 	}
+	if err := l.moreLabels(ctx, d.Issue); err != nil {
+		return linearIssue{}, err
+	}
 	if err := l.moreAttachments(ctx, d.Issue); err != nil {
 		return linearIssue{}, err
 	}
@@ -574,6 +580,28 @@ func (l *Linear) issue(ctx context.Context, key IssueKey) (linearIssue, error) {
 	l.ids[IssueKey(d.Issue.Identifier)] = d.Issue.ID
 	l.mu.Unlock()
 	return *d.Issue, nil
+}
+
+// moreLabels reads the issue label pages after the first one.
+func (l *Linear) moreLabels(ctx context.Context, d *linearIssue) error {
+	cursor := d.Labels.PageInfo.next()
+	if cursor == "" {
+		return nil
+	}
+	return Pages(ctx, func(string) (string, error) {
+		var p struct {
+			Issue struct {
+				Labels linearIssueLabels `json:"labels"`
+			} `json:"issue"`
+		}
+		if err := l.query(ctx, "IssueLabels", `($id: String!, $after: String) { issue(id: $id) { labels(first: 50, after: $after) { nodes { name } pageInfo { hasNextPage endCursor } } } }`,
+			map[string]any{"id": d.ID, "after": cursor}, &p); err != nil {
+			return "", err
+		}
+		d.Labels.Nodes = append(d.Labels.Nodes, p.Issue.Labels.Nodes...)
+		cursor = p.Issue.Labels.PageInfo.next()
+		return cursor, nil
+	})
 }
 
 // moreAttachments reads the attachment pages after the first one.
@@ -824,6 +852,9 @@ func (l *Linear) List(ctx context.Context, f ListFilter) ([]Issue, error) {
 	}
 	out := make([]Issue, 0, len(got))
 	for i := range got {
+		if err := l.moreLabels(ctx, &got[i]); err != nil {
+			return nil, err
+		}
 		if err := l.moreAttachments(ctx, &got[i]); err != nil {
 			return nil, err
 		}
