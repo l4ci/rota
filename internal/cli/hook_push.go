@@ -48,7 +48,7 @@ func hookPrePush(c *Ctx, args []string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if err := pushhook.Check(c.Context(), c.deps().Git, top, slot.Branch(), []string{slot.Base(), slot.HomeBase()}, bytes.NewReader(input)); err != nil {
+	if err := pushhook.Check(c.Context(), c.deps().Git, top, slot.Branch(), slot.ProtectedBases(), bytes.NewReader(input)); err != nil {
 		return Result{}, Refused("rota pre-push: %v", err)
 	}
 	path, err := pushhook.ProjectHook(c.Context(), c.deps().Git, top)

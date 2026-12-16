@@ -158,30 +158,38 @@ func slotMilestoneBase(c *Ctx) (string, error) {
 // other callers can leave commonDir empty. Registry errors remain strict here:
 // probes may ignore them, while return and registry commands propagate them.
 func resolveSlotBase(c *Ctx, root, commonDir, slot string) (string, string, error) {
+	poolRoot, s, err := findSlot(c, root, commonDir, slot)
+	if s != nil && s.HomeBase() != "" {
+		return poolRoot, s.Base(), err
+	}
+	return poolRoot, "", err
+}
+
+// findSlot loads the registry holding slot, looking in the project root and
+// then in the main checkout when root is a worker worktree. It returns the
+// registry's root and the slot, nil when none holds it.
+func findSlot(c *Ctx, root, commonDir, slot string) (string, *worker.Slot, error) {
 	if root == "" {
-		return root, "", nil
+		return root, nil, nil
 	}
 	poolRoot := root
 	for {
 		reg, err := worker.LoadRegistry(poolRoot)
 		if err != nil {
-			return root, "", err
+			return root, nil, err
 		}
 		if s := reg.Slot(slot); s != nil {
-			if s.HomeBase() != "" {
-				return poolRoot, s.Base(), nil
-			}
-			return poolRoot, "", nil
+			return poolRoot, s, nil
 		}
 		if poolRoot != root {
-			return root, "", nil
+			return root, nil, nil
 		}
 		if commonDir == "" {
 			commonDir, _ = c.CommonDir(root)
 		}
 		main, ok := rotastate.MainCheckout(commonDir)
 		if !ok || main == root {
-			return root, "", nil
+			return root, nil, nil
 		}
 		poolRoot = main
 	}

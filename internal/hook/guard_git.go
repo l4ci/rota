@@ -655,10 +655,10 @@ func pushesHead(spec string) bool {
 	return dst == "HEAD" || dst == "@" || ((src == "HEAD" || src == "@") && !hasDst)
 }
 
-// isBase reports a branch workers must never push to: main, master, or the
-// project base the caller passed in GuardEnv.Base.
+// isBase reports a branch workers must never push to: main, master, or one of
+// the bases the caller passed in GuardEnv.Bases.
 func (g *guard) isBase(name string) bool {
-	return name == "main" || name == "master" || (name != "" && g.base() == name)
+	return name == "main" || name == "master" || (name != "" && slices.Contains(g.bases(), name))
 }
 
 // worktree and base read the lazy GuardEnv getters; nil reads as unknown.
@@ -669,11 +669,11 @@ func (g *guard) worktree() string {
 	return g.env.Worktree()
 }
 
-func (g *guard) base() string {
-	if g.env.Base == nil {
-		return ""
+func (g *guard) bases() []string {
+	if g.env.Bases == nil {
+		return nil
 	}
-	return g.env.Base()
+	return g.env.Bases()
 }
 
 // branches returns the branch checked out where c runs and the worker's own branch,

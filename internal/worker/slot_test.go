@@ -3,6 +3,7 @@ package worker
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -200,5 +201,20 @@ func TestSlotParkAndReleaseStampActiveAt(t *testing.T) {
 				t.Errorf("state %q activeAt %q reason %q, want idle t9 empty", s.State(), s.ActiveAt(), s.Reason())
 			}
 		})
+	}
+}
+
+func TestSlotProtectedBases(t *testing.T) {
+	s := NewSlot("ben", "ben/7-x", "/wt/ben", "develop", "")
+	if got := s.ProtectedBases(); !slices.Equal(got, []string{"develop"}) {
+		t.Fatalf("unrouted: %v", got)
+	}
+	s.RouteBase("milestone/M01")
+	if got := s.ProtectedBases(); !slices.Equal(got, []string{"milestone/M01", "develop"}) {
+		t.Fatalf("routed: %v", got)
+	}
+	s.RouteBase("")
+	if got := s.ProtectedBases(); !slices.Equal(got, []string{"develop"}) {
+		t.Fatalf("routed back: %v", got)
 	}
 }

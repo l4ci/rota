@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"github.com/l4ci/rota/internal/stamp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +56,19 @@ func (s *Slot) SetRoutedTag(tag string) { s.o.Set("routedTag", tag) }
 
 // HomeBase is the base RouteBase remembered, "" when the slot is not routed.
 func (s *Slot) HomeBase() string { return jsonx.Str(s.o, "homeBase") }
+
+// ProtectedBases lists the branches the slot's worker must never push to
+// besides main and master: its current base and, when routed, the base it was
+// registered with. The push guard and the pre-push hook both read this list.
+func (s *Slot) ProtectedBases() []string {
+	var out []string
+	for _, b := range []string{s.Base(), s.HomeBase()} {
+		if b != "" && !slices.Contains(out, b) {
+			out = append(out, b)
+		}
+	}
+	return out
+}
 
 // RouteBase points the slot at target, the milestone branch of the issue it is
 // given, remembering the base it was registered with; "" routes it back to

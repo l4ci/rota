@@ -78,11 +78,11 @@ func TestSlotWorktree(t *testing.T) {
 
 func TestDecideGuardProtectsConfiguredBase(t *testing.T) {
 	p := mustPayload(t, []byte(`{"tool_name":"Bash","tool_input":{"command":"git push origin HEAD:develop"},"cwd":"`+gWork+`"}`))
-	req := GuardRequest{Payload: p, Slot: "dana", DefaultCwd: gWork, Git: fakeGit, Base: func() string { return "develop" }}
+	req := GuardRequest{Payload: p, Slot: "dana", DefaultCwd: gWork, Git: fakeGit, Bases: func() []string { return []string{"develop"} }}
 	if got := DecideGuard(req); got == "" {
 		t.Fatal("push to the configured base passed through DecideGuard")
 	}
-	req.Base = nil
+	req.Bases = nil
 	if got := DecideGuard(req); got != "" {
 		t.Fatalf("without Base, develop is an ordinary branch: %q", got)
 	}
@@ -169,8 +169,8 @@ func TestDecidePreToolResolvesLazily(t *testing.T) {
 				Recall:      RecallRequest{Payload: tc.p, Entries: func(string, string) ([]knowledge.PathEntry, error) { return nil, nil }},
 				GuardWorker: tc.worker,
 				Guard: GuardRequest{Payload: tc.p, Slot: "dana", DefaultCwd: "/elsewhere",
-					Git:  func(string, ...string) (string, error) { gitRuns++; return "", errors.New("git ran") },
-					Base: func() string { baseRuns++; return "develop" }},
+					Git:   func(string, ...string) (string, error) { gitRuns++; return "", errors.New("git ran") },
+					Bases: func() []string { baseRuns++; return []string{"develop"} }},
 			})
 			if d != (PreToolDecision{}) || gitRuns != 0 || baseRuns != 0 {
 				t.Fatalf("decision %+v, git runs %d, base runs %d; want none", d, gitRuns, baseRuns)

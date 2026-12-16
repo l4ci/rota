@@ -22,10 +22,10 @@ type GuardRequest struct {
 	Slot string
 	// DefaultCwd is used when the payload carries no cwd.
 	DefaultCwd string
-	// Base returns the project base branch the guard protects besides main and
-	// master ("" when unresolved). Called at most once, and only when a line
-	// reaches a check that needs it. Nil means unresolved.
-	Base func() string
+	// Bases returns the branches the guard protects besides main and master
+	// (nil when unresolved). Called at most once, and only when a line reaches
+	// a check that needs it. Nil means unresolved.
+	Bases func() []string
 	// Git runs git for the guard. Required whenever a Bash line reaches a git
 	// check; DecideGuard panics on nil there.
 	Git GitFunc
@@ -42,7 +42,7 @@ func DecideGuard(r GuardRequest) string {
 	cwd := r.Payload.CwdOr(r.DefaultCwd)
 	return Guard(command, GuardEnv{
 		Cwd:      cwd,
-		Base:     once(r.Base),
+		Bases:    once(r.Bases),
 		Worktree: once(func() string { return slotWorktree(cwd, r.Slot, r.Git) }),
 		Branch: func(dir string) (string, error) {
 			return r.Git(dir, "branch", "--show-current")
@@ -85,13 +85,13 @@ func DecideGuard(r GuardRequest) string {
 }
 
 // once memoises a getter; nil stays nil so "no getter" reads as unknown.
-func once(f func() string) func() string {
+func once[T any](f func() T) func() T {
 	if f == nil {
 		return nil
 	}
-	var v string
+	var v T
 	var done bool
-	return func() string {
+	return func() T {
 		if !done {
 			v, done = f(), true
 		}
