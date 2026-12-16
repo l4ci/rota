@@ -31,9 +31,10 @@ type reviewForge struct {
 	// failReads makes the thread read fail.
 	failReads bool
 	// undated serves the comments without a created_at.
-	undated bool
-	prState string // the PR's state; "" is OPEN
-	head    string // "" keeps the default head used by older fixtures
+	undated     bool
+	prState     string // the PR's state; "" is OPEN
+	head        string // "" keeps the default head used by older fixtures
+	prViewError string // forge CLI stderr when reading the PR fails
 	// failPosts makes posting a comment fail.
 	failPosts bool
 	// openPRs is the JSON `gh pr list --state open` serves; "" means no open PR.
@@ -45,6 +46,9 @@ func (f *reviewForge) exec(_ context.Context, cmd proc.Cmd) (proc.Result, error)
 	f.calls = append(f.calls, line)
 	switch {
 	case strings.HasPrefix(line, "gh pr view 9"):
+		if f.prViewError != "" {
+			return proc.Result{Stderr: f.prViewError, ExitCode: 1}, nil
+		}
 		state := f.prState
 		if state == "" {
 			state = "OPEN"
@@ -143,6 +147,28 @@ func TestRoundReviewRelayIgnoresSuppressedReports(t *testing.T) {
 	reg := worker.LoadRegistryTolerant(dir)
 	if reg.Bounces("577") != 0 || reg.Slot("nia").ReviewSeen() != "" {
 		t.Fatal("suppressed report changed bounce count or review cursor")
+	}
+}
+
+func TestRoundReviewRelayPRViewTrackerError(t *testing.T) {
+	dir := workerProject(t, ghCfg)
+	doneSlot(t, dir)
+	report := verdict.NewRecord(verdict.ReviewQuality, verdict.Fail, "abcdef1234", verdict.Body{Summary: "recovered failure"}, testNow)
+	report.FromReport = true
+	if _, err := verdict.AddBranch(dir, "nia/577-x", report); err != nil {
+		t.Fatal(err)
+	}
+	f := &reviewForge{prViewError: "To get started, please run: gh auth login"}
+	code, out, errs := rotaInWith(t, useReviewForge(f), dir, "round", "review-relay", "nia", "--json")
+	if code != 5 {
+		t.Fatalf("PRView authentication error: exit=%d, want 5; stdout=%s stderr=%s", code, out, errs)
+	}
+	if strings.Contains(out+errs, "this is a bug in rota") {
+		t.Fatalf("tracker error received an internal-error hint: %s %s", out, errs)
+	}
+	reg := worker.LoadRegistryTolerant(dir)
+	if reg.Bounces("577") != 0 || reg.Slot("nia").ReviewSeen() != "" || len(f.posted) != 0 {
+		t.Fatal("PRView error must stop the relay without consuming or posting review input")
 	}
 }
 
