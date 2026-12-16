@@ -17,12 +17,13 @@ type Count struct {
 
 // Census is the read-only tally doctor reports of what a run left behind.
 type Census struct {
-	LeakedTemp    Count    // systmp candidates reap lists and does not hold
-	StaleTmp      Count    // project temp root entries reap lists and does not hold
-	Prunable      Count    // .worktrees/ checkouts git marks prunable
-	Orphans       Count    // process candidates reap lists and does not hold
-	Warnings      []string // what reap warns while listing, so doctor can show it
-	CanReapSysTmp bool     // the systmp count came from a runnable project reap input
+	LeakedTemp      Count    // systmp candidates reap lists and does not hold
+	StaleTmp        Count    // project temp root entries reap lists and does not hold
+	Prunable        Count    // .worktrees/ checkouts git marks prunable
+	Orphans         Count    // process candidates reap lists and does not hold
+	Warnings        []string // what reap warns while listing, so doctor can show it
+	CanReapSysTmp   bool     // the systmp count came from a runnable project reap input
+	CanEndProcesses bool     // apply can end the listed unheld orphans after re-proving them
 }
 
 // CensusInput names where to count. Root "" skips the worktree class and an
@@ -99,6 +100,7 @@ func TakeCensus(ctx context.Context, in CensusInput) Census {
 			}
 		} else {
 			c.CanReapSysTmp = in.Reap != nil && slices.Contains(kinds, KindSysTmp)
+			c.CanEndProcesses = slices.Contains(kinds, KindProcess) && ri.processEndError() == nil
 		}
 	}
 	if bare {
@@ -109,8 +111,8 @@ func TakeCensus(ctx context.Context, in CensusInput) Census {
 	}
 	c.Warnings = append(c.Warnings, res.Warnings...)
 
-	// Count what reap's held rules leave free: what `rota reap --apply` would
-	// remove of each kind.
+	// Count what reap's held rules leave free. Capability flags distinguish
+	// cleanup commands that can run from candidates available only for listing.
 	for _, cd := range res.Candidates {
 		if cd.Held != "" {
 			continue

@@ -410,15 +410,7 @@ func newState(ctx context.Context, in Input) (*state, error) {
 	if real, err := filepath.EvalSymlinks(in.Root); err == nil {
 		s.root = real
 	}
-	// A nil report proves no live set, so it counts as an unreadable host.
-	s.hostOK = in.Report != nil
-	if in.Report != nil {
-		for _, u := range in.Report.Unavailable {
-			if u == round.SourceHost {
-				s.hostOK = false
-			}
-		}
-	}
+	s.hostOK = in.hostAvailable()
 	res, err := in.Git(ctx, s.root, "worktree", "list", "--porcelain")
 	out, errOut, code := res.Stdout, res.Stderr, res.ExitCode
 	if err != nil || code != 0 {
@@ -434,6 +426,19 @@ func newState(ctx context.Context, in Input) (*state, error) {
 	}
 	s.live = newOwnership(in.Report, in.Base, s.wtDir(), s.checkouts)
 	return s, nil
+}
+
+func (in Input) hostAvailable() bool {
+	// A nil report proves no live set, so it counts as an unreadable host.
+	if in.Report == nil {
+		return false
+	}
+	for _, u := range in.Report.Unavailable {
+		if u == round.SourceHost {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *state) warn(format string, a ...any) {

@@ -48,7 +48,13 @@ func doctorLeftovers(ctx context.Context, run git.Runner, root, temp string, tmp
 		out = append(out, fmt.Sprintf("%d stale scratch worktrees that `rota reap --kind worktree --prunable --apply` would remove; preview with `rota reap --kind worktree --prunable`", c.Prunable.N))
 	}
 	if c.Orphans.N > 0 {
-		out = append(out, fmt.Sprintf("%d orphaned processes left in rota-owned paths that `rota reap --kind process --apply` would end; preview with `rota reap --kind process`", c.Orphans.N))
+		hint := fmt.Sprintf("%d orphaned processes left in rota-owned paths", c.Orphans.N)
+		if c.CanEndProcesses {
+			hint += " that `rota reap --kind process --apply` would end; preview with `rota reap --kind process`"
+		} else {
+			hint += "; listed only (ending processes is unavailable here); inspect with `rota reap --kind process`"
+		}
+		out = append(out, hint)
 	}
 	return out, c.Warnings
 }

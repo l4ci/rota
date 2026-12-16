@@ -456,6 +456,20 @@ func (s *state) alive(k procKey) bool {
 	return err == nil || !errors.Is(err, syscall.ESRCH)
 }
 
+// processEndError is the capability check shared by the census and apply.
+// Candidate identity and holds still need proving again before any signal.
+func (in Input) processEndError() error {
+	switch {
+	case !in.CheapProcessUses:
+		return errors.New("ending processes needs /proc (a start time read elsewhere cannot tell a reused pid); listed only")
+	case in.Signal == nil || in.Procs == nil:
+		return errors.New("no signal sender; left running")
+	case !in.hostAvailable():
+		return errors.New("host unavailable; left running")
+	}
+	return nil
+}
+
 // endProcesses ends the process candidates in one pass (AC-5): it proves each
 // again on a fresh read, sends SIGTERM to it and each descendant by explicit
 // pid (never a process group), waits up to processTermGrace for all of them
@@ -470,13 +484,8 @@ func (s *state) endProcesses(cands []Candidate) map[string]error {
 		}
 		return out
 	}
-	switch {
-	case !s.in.CheapProcessUses:
-		return failAll(errors.New("ending processes needs /proc (a start time read elsewhere cannot tell a reused pid); listed only"))
-	case s.in.Signal == nil || s.in.Procs == nil:
-		return failAll(errors.New("no signal sender; left running"))
-	case !s.hostOK:
-		return failAll(errors.New("host unavailable; left running"))
+	if err := s.in.processEndError(); err != nil {
+		return failAll(err)
 	}
 	sc, why := s.freshScan()
 	if why != "" {
