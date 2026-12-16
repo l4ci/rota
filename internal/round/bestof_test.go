@@ -461,3 +461,24 @@ func TestTransferToHumanReleasesEveryOpenClaimOfTheSender(t *testing.T) {
 		t.Errorf("every open claim of the sender is released: %v", got)
 	}
 }
+
+// A named slot is judged by the rule single assign uses: each attempt runs
+// through assignOne, so a login-less account refuses the best-of pair (#5601).
+func TestAssignBestOfAgentWithoutLoginRefuses(t *testing.T) {
+	f := bestOfFixture(t)
+	o := startOpts(roundcfg.ScopeMilestone)
+	o.Slots = 3
+	if _, err := f.env.Start(bg, f.root, o); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worker.UpdateSlot(f.root, "dana", func(s *worker.Slot) { s.SetAccountFor("", "work", t.TempDir()) }); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.assign("12", "dana", nil)
+	if blockedBy(t, err) != blockedby.NoLogin {
+		t.Fatalf("err = %v, want %s", err, blockedby.NoLogin)
+	}
+	if worker.LoadRegistryTolerant(f.root).BestOf("12") != nil || f.be.claims["12"] != "" {
+		t.Errorf("a refusal changes nothing: %v", f.be.claims)
+	}
+}
