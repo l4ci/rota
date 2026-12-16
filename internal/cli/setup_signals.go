@@ -12,6 +12,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/remoteurl"
+	"github.com/l4ci/rota/internal/tracker"
 )
 
 // setupSignal is a value `rota setup` read from the project for one question,
@@ -104,15 +105,11 @@ func issuesSourceSignal(c *Ctx, dir string, run func(...string) (string, bool), 
 		return setupSignal{}, false
 	}
 	host := remoteurl.Parse(raw).Host
-	forge, cli := "", ""
-	switch {
-	case host == "github.com":
-		forge, cli = "github", "gh"
-	case host == "gitlab.com" || strings.HasPrefix(host, "gitlab."):
-		forge, cli = "gitlab", "glab"
-	default:
+	forge := tracker.ProviderFromURL(raw)
+	if forge == tracker.ProviderUnknown {
 		return setupSignal{}, false
 	}
+	cli := tracker.CLIName(forge)
 	if !onPath(cli) {
 		return setupSignal{"file", "origin is " + host + " but " + cli + " is not installed"}, true
 	}

@@ -234,18 +234,26 @@ func TestSetupIssuesSourceSignal(t *testing.T) {
 		want   string // "" is no signal
 		ev     string
 	}{
-		"scp form":           {"git@github.com:acme/x.git", signalOpts{onPath: []string{"gh"}}, "github", "github.com"},
-		"ssh form":           {"ssh://git@gitlab.example.com/acme/x.git", signalOpts{onPath: []string{"glab"}}, "gitlab", "gitlab.example.com"},
-		"https form":         {"https://github.com/acme/x", signalOpts{onPath: []string{"gh"}}, "github", "github.com"},
-		"gh missing":         {"git@github.com:acme/x.git", signalOpts{}, "file", "gh is not installed"},
-		"gh unauthenticated": {"git@github.com:acme/x.git", signalOpts{onPath: []string{"gh"}, authRC: 1}, "file", "not authenticated"},
-		"probe fails":        {"git@github.com:acme/x.git", signalOpts{onPath: []string{"gh"}, authErr: context.DeadlineExceeded}, "", ""},
-		"lookalike host":     {"git@notgitlab.evil.example:acme/x.git", signalOpts{onPath: []string{"glab"}}, "", ""},
-		"other host":         {"git@git.example.com:acme/x.git", signalOpts{onPath: []string{"gh"}}, "", ""},
+		"scp form":              {"git@github.com:acme/x.git", signalOpts{onPath: []string{"gh"}}, "github", "github.com"},
+		"enterprise github":     {"git@github.mycorp.com:team/rota.git", signalOpts{onPath: []string{"gh"}}, "github", "github.mycorp.com"},
+		"enterprise gh missing": {"git@github.mycorp.com:team/rota.git", signalOpts{}, "file", "origin is github.mycorp.com but gh is not installed"},
+		"enterprise gitlab":     {"git@code.gitlab.mycorp.com:team/rota.git", signalOpts{onPath: []string{"glab"}}, "gitlab", "code.gitlab.mycorp.com"},
+		"ssh form":              {"ssh://git@gitlab.example.com/acme/x.git", signalOpts{onPath: []string{"glab"}}, "gitlab", "gitlab.example.com"},
+		"https form":            {"https://github.com/acme/x", signalOpts{onPath: []string{"gh"}}, "github", "github.com"},
+		"gh missing":            {"git@github.com:acme/x.git", signalOpts{}, "file", "gh is not installed"},
+		"glab missing":          {"git@gitlab.com:acme/x.git", signalOpts{}, "file", "origin is gitlab.com but glab is not installed"},
+		"gh unauthenticated":    {"git@github.com:acme/x.git", signalOpts{onPath: []string{"gh"}, authRC: 1}, "file", "not authenticated"},
+		"glab unauthenticated":  {"git@gitlab.com:acme/x.git", signalOpts{onPath: []string{"glab"}, authRC: 1}, "file", "not authenticated"},
+		"probe fails":           {"git@github.com:acme/x.git", signalOpts{onPath: []string{"gh"}, authErr: context.DeadlineExceeded}, "", ""},
+		"lookalike host":        {"git@notgitlab.evil.example:acme/x.git", signalOpts{onPath: []string{"glab"}}, "gitlab", "notgitlab.evil.example"},
+		"other host":            {"git@git.example.com:acme/x.git", signalOpts{onPath: []string{"gh"}}, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := signalRepo(t, tc.remote)
-			_, out, ran := signalRunWith(t, dir, tc.opts, "--list", "--json")
+			code, out, ran := signalRunWith(t, dir, tc.opts, "--list", "--json")
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, out)
+			}
 			got, ev, has := sugg(t, out, "issues.source")
 			if got != tc.want || has != (tc.want != "") {
 				t.Errorf("issues.source = %q (has %v), want %q", got, has, tc.want)
@@ -254,9 +262,14 @@ func TestSetupIssuesSourceSignal(t *testing.T) {
 				t.Errorf("evidence %q lacks %q", ev, tc.ev)
 			}
 			if tc.want == "github" || tc.want == "gitlab" {
+				if detected := originDeps(tc.remote).originProvider(context.Background(), dir)(); detected != tc.want {
+					t.Errorf("config detection = %q, want %q", detected, tc.want)
+				}
 				host := remoteurl.Parse(tc.remote).Host
-				if len(ran) != 1 || !strings.HasSuffix(ran[0], "auth status --hostname "+host) {
-					t.Errorf("probe = %v, want auth status --hostname %s", ran, host)
+				cli := map[string]string{"github": "gh", "gitlab": "glab"}[tc.want]
+				wantProbe := cli + " auth status --hostname " + host
+				if len(ran) != 1 || ran[0] != wantProbe {
+					t.Errorf("probe = %v, want %s", ran, wantProbe)
 				}
 			}
 		})
