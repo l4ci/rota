@@ -718,10 +718,10 @@ func Latest(list []Record, kind string) (Record, bool) {
 	return Record{}, false
 }
 
-// AtHead reports whether rec was recorded at head. A record with no sha, or an
-// unknown head, is never at head.
+// AtHead reports whether rec was recorded at head, trimming surrounding head
+// whitespace. A record with no sha, or an unknown head, is never at head.
 func AtHead(rec Record, head string) bool {
-	return strutil.SameSHA(rec.Sha, head)
+	return strutil.SameSHA(rec.Sha, strings.TrimSpace(head))
 }
 
 // Recorded lists the review kinds (ReviewSpec, ReviewQuality) with a verdict

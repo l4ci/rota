@@ -115,3 +115,34 @@ func TestReviewSetSelection(t *testing.T) {
 		})
 	}
 }
+
+func TestCrossSelectionKeepsNewestPerHarness(t *testing.T) {
+	aOld := Record{Kind: ReviewCross, Verdict: Fail, Sha: "bbbbbbb", Harness: "a"}
+	a := Record{Kind: ReviewCross, Verdict: Pass, Sha: "bbbbbbb", Harness: "a"}
+	b := Record{Kind: ReviewCross, Verdict: Fail, Sha: "bbbbbbb", Harness: "b"}
+	legacyOld := Record{Kind: ReviewCross, Verdict: Fail, Sha: "bbbbbbb"}
+	legacy := Record{Kind: ReviewCross, Verdict: Pass, Sha: "bbbbbbb"}
+	aOther := Record{Kind: ReviewCross, Verdict: Fail, Sha: "ccccccc", Harness: "a"}
+	qa := Record{Kind: QA, Verdict: Pass, Sha: "bbbbbbb"}
+	list := []Record{aOld, a, b, legacyOld, legacy, aOther, qa}
+	before := slices.Clone(list)
+	for _, tc := range []struct {
+		name      string
+		got, want []Record
+	}{
+		{"bounce newest first at head", BounceReviewsAtHead(list, "bbbbbbb"), []Record{legacy, b, a}},
+		{"readiness newest first at head", ReadinessReviewsAtHead(list, "bbbbbbb"), []Record{legacy, b, a}},
+		{"unknown head covers nothing", BounceReviewsAtHead(list, ""), nil},
+		{"delivery oldest first across heads", DeliveryBranchRecords(list), []Record{b, legacy, aOther, qa}},
+		{"show keeps one cross record", LatestBranchRecords(list), []Record{aOther, qa}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !reflect.DeepEqual(tc.got, tc.want) {
+				t.Fatalf("got %+v, want %+v", tc.got, tc.want)
+			}
+		})
+	}
+	if !reflect.DeepEqual(list, before) {
+		t.Fatal("query mutated the stored history")
+	}
+}

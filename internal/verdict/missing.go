@@ -2,7 +2,6 @@ package verdict
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/tracker"
@@ -94,7 +93,6 @@ func (c Coverage) Covered() bool { return len(c.Core) == 0 && !c.Cross && len(c.
 // of the covered/missing rule the gate, the cli and the integration check share.
 // With a nil list it names everything n asks for.
 func CoverageAt(list []Record, head string, n Need) Coverage {
-	head = strings.TrimSpace(head)
 	cov := Coverage{Core: missingReviews(n.Depth, n.HasSpec, Recorded(list, head))}
 	if n.Depth == config.DepthNone {
 		return cov

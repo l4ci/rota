@@ -194,3 +194,27 @@ func TestResolveHead(t *testing.T) {
 		t.Fatalf("want git exit error, got %v", err)
 	}
 }
+
+func TestCheckHeadLookup(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  Runner
+		want string
+	}{
+		{name: "no runner"},
+		{name: "readable branch", run: headRunner(t, map[string]string{"feat/x": remoteHead}, false, ""), want: "bbbbbbb"},
+		{name: "git failure", run: headGit(func(...string) (git.Result, error) {
+			return git.Result{ExitCode: 128, Stdout: "partial output"}, nil
+		})},
+		{name: "runner error", run: headGit(func(...string) (git.Result, error) {
+			return git.Result{Stdout: "partial output"}, errors.New("cannot start git")
+		})},
+		{name: "trim output", run: fixedHeadRunner{" \tabc1234\n"}, want: "abc1234"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (Check{Git: tc.run}).Head("feat/x"); got != tc.want {
+				t.Fatalf("Head = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
