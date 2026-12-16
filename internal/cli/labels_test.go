@@ -188,13 +188,29 @@ func TestLabelsSyncNameOnlyAndReadFailures(t *testing.T) {
 	}
 }
 
+// One condition, one answer: labels sync and migrate labels refuse a file
+// backend with the same exit code and blockedBy.
+func TestLabelsVerbsRefuseFileModeAlike(t *testing.T) {
+	root := trackerProject(t, fileConfig)
+	for _, verb := range []string{"sync", "migrate"} {
+		args := []string{"--json", "-C", root, "labels", "sync"}
+		if verb == "migrate" {
+			args = []string{"--json", "-C", root, "migrate", "labels"}
+		}
+		code, env, stderr := rotaRunWith(t, withTracker(t, issueFixture()), args...)
+		if code != ExitRefused || envObj(env, "data")["blockedBy"] != "backend" {
+			t.Errorf("%s: exit %d data %v: %s", verb, code, envObj(env, "data"), stderr)
+		}
+	}
+}
+
 func TestLabelsSyncScopeAndErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name, cfg string
 		args      []string
 		want      int
 	}{
-		{"file backend", fileConfig, nil, ExitResolution},
+		{"file backend", fileConfig, nil, ExitRefused},
 		{"argument", issuesConfig, []string{"extra"}, ExitUsage},
 		{"unsupported", issuesConfig, nil, ExitUnavailable},
 	} {
