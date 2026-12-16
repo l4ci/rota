@@ -45,7 +45,7 @@ func (c Clone) out(ctx context.Context, args ...string) (string, error) {
 		return "", err
 	}
 	if res.ExitCode != 0 {
-		return "", fmt.Errorf("git %s: %s", args[0], strutil.OrDefault(strutil.FirstNonEmpty(strutil.FirstLine(res.Stderr), strutil.FirstLine(res.Stdout)), "no output"))
+		return "", fmt.Errorf("git %s: %s", args[0], strutil.FirstNonEmpty(strutil.FirstLine(res.Stderr), strutil.FirstLine(res.Stdout), "no output"))
 	}
 	return strings.TrimSpace(res.Stdout), nil
 }

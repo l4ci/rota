@@ -112,9 +112,9 @@ func (s files) List(milestone string) ([]Entry, error) {
 // entryOf reads a plan's frontmatter into a List row; stem, milestone, unit
 // and kind are the defaults for the fields it lacks.
 func entryOf(fm map[string]any, stem, milestone, unit, kind string) Entry {
-	e := Entry{Key: strutil.OrDefault(frontmatter.Str(fm, "key"), stem), Milestone: milestone, Unit: unit,
-		UnitKind: strutil.OrDefault(frontmatter.Str(fm, "unitKind"), kind),
-		Title:    frontmatter.Str(fm, "title"), Status: strutil.OrDefault(frontmatter.Str(fm, "status"), "planned"),
+	e := Entry{Key: strutil.FirstNonEmpty(frontmatter.Str(fm, "key"), stem), Milestone: milestone, Unit: unit,
+		UnitKind: strutil.FirstNonEmpty(frontmatter.Str(fm, "unitKind"), kind),
+		Title:    frontmatter.Str(fm, "title"), Status: strutil.FirstNonEmpty(frontmatter.Str(fm, "status"), "planned"),
 		Created: frontmatter.Str(fm, "created"), Repos: []string{}}
 	switch r := fm["repo"].(type) {
 	case string:

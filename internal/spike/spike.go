@@ -200,10 +200,10 @@ func List(run gitx.Runner, root, dir string) ([]Entry, error) {
 	for _, d := range docs {
 		fm, stem := d.FM, d.Stem
 		e := Entry{
-			Name:    strutil.OrDefault(frontmatter.Str(fm, "name"), stem),
-			Branch:  strutil.OrDefault(frontmatter.Str(fm, "branch"), "spike/"+stem),
+			Name:    strutil.FirstNonEmpty(frontmatter.Str(fm, "name"), stem),
+			Branch:  strutil.FirstNonEmpty(frontmatter.Str(fm, "branch"), "spike/"+stem),
 			Repo:    frontmatter.Str(fm, "repo"),
-			Status:  strutil.OrDefault(frontmatter.Str(fm, "status"), "open"),
+			Status:  strutil.FirstNonEmpty(frontmatter.Str(fm, "status"), "open"),
 			Created: frontmatter.Str(fm, "created"),
 		}
 		e.BranchExists = existing(e.Repo)[e.Branch]
