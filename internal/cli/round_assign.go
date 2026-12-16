@@ -102,13 +102,14 @@ func roundAssign(fs *flag.FlagSet) RunFunc {
 		var blk *round.BlockedError
 		switch {
 		case errors.As(err, &blk):
-			f := blockedReadiness(blk)
+			r, ferr := roundBlocked(blk)
 			if blk.By == blockedby.Batch {
+				f := r.Data.(*jsonx.Object)
 				f.Set("batch", blk.Batch)
 				f.Set("open", blk.Open)
-				return Result{Data: f}, Refused("%s", blk.Msg).WithHint("land or park an item first, or pass --accept-batch for this one")
+				ferr.(*Error).WithHint("land or park an item first, or pass --accept-batch for this one")
 			}
-			return Result{Data: f}, &Error{Exit: ExitRefused, Message: blk.Msg}
+			return r, ferr
 		case err != nil:
 			_, ferr := backlogFail(err)
 			f := jsonx.NewObject()

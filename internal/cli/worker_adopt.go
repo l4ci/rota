@@ -53,8 +53,7 @@ func workerAdopt(fs *flag.FlagSet) RunFunc {
 		var xe *Error
 		switch {
 		case errors.As(err, &blk):
-			f := blockedReadiness(blk)
-			return Result{Data: f}, &Error{Exit: ExitRefused, Message: blk.Msg}
+			return roundBlocked(blk)
 		case errors.As(err, &xe):
 			return Result{}, err
 		case err != nil:

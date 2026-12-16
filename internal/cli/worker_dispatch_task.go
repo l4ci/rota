@@ -28,12 +28,8 @@ func assignedTaskDispatch(c *Ctx, ctx context.Context, root string, o worker.Dis
 	}
 	text, rebuilt, err := roundEnv(c, ctx, root).RecoveryBrief(ctx, root, board, c.projectConfig(root), o, notes)
 	if err != nil {
-		var b *round.BlockedError
 		var ce *round.ConfigError
-		switch {
-		case errors.As(err, &b):
-			return o, cleanup, Refused("%s", b.Msg)
-		case errors.As(err, &ce):
+		if errors.As(err, &ce) {
 			return o, cleanup, Usage("%s", ce)
 		}
 		return o, cleanup, err

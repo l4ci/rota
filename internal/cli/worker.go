@@ -29,6 +29,7 @@ import (
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/postgate"
+	roundpkg "github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/usagelimit"
@@ -583,6 +584,10 @@ func workerDispatch(fs *flag.FlagSet) RunFunc {
 		defer stop()
 		opts, cleanTask, err := assignedTaskDispatch(c, ctx, root, opts)
 		if err != nil {
+			var blk *roundpkg.BlockedError
+			if errors.As(err, &blk) {
+				return roundBlocked(blk)
+			}
 			return Result{}, err
 		}
 		defer cleanTask()
