@@ -610,7 +610,7 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 		}
 		if r.PR != "" && r.Branch != "" && len(ledgerRows) > 0 {
 			if st := e.Standing(ctx, root, ledgerRows, r.Name, r.PR, r.Branch); st.Stale() {
-				r.GateFailed = Short(st.SHA)
+				r.GateFailed = strutil.ShortSHA(st.SHA)
 			}
 		}
 		rep.Rows = append(rep.Rows, *r)

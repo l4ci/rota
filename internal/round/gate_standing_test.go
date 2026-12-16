@@ -9,6 +9,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/ledger"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 func gateRow(slot, pr, verdict, sha string) ledger.Entry {
@@ -81,8 +82,8 @@ func TestStatusMarksAFailedGateAtTheSameHead(t *testing.T) {
 		t.Fatal("no w3 row")
 		return Row{}
 	}
-	if got := row().GateFailed; got != Short(head) {
-		t.Fatalf("GateFailed = %q, want %q", got, Short(head))
+	if got := row().GateFailed; got != strutil.ShortSHA(head) {
+		t.Fatalf("GateFailed = %q, want %q", got, strutil.ShortSHA(head))
 	}
 	// A new push moves the head past the verdict: the mark goes.
 	wt := root + "/.worktrees/w3"

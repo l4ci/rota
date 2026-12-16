@@ -376,7 +376,7 @@ func gateReleasedText(entries []ledger.Entry, from string) string {
 	}
 	at := ""
 	if sha := en.GateSHA(); sha != "" {
-		at = " at " + round.Short(sha)
+		at = " at " + strutil.ShortSHA(sha)
 	}
 	return fmt.Sprintf("gate failed (was %s): %s %s%s; the PR is bounced and nothing landed, do not assign yet", from, what, en.Verdict(), at)
 }
@@ -399,9 +399,9 @@ func slotGateNote(c *Ctx, root string, n *roundwatch.SlotNews, entries []ledger.
 func slotGateText(slot, pr string, st round.GateStanding) string {
 	switch {
 	case st.Newer():
-		return fmt.Sprintf("%s done %s @%s: head is newer than the last gate verdict on record (%s at %s): review the delta", slot, pr, round.Short(st.Head), st.Verdict, round.Short(st.SHA))
+		return fmt.Sprintf("%s done %s @%s: head is newer than the last gate verdict on record (%s at %s): review the delta", slot, pr, strutil.ShortSHA(st.Head), st.Verdict, strutil.ShortSHA(st.SHA))
 	case st.Stale():
-		return fmt.Sprintf("%s done %s @%s: the last gate failed (%s) at this head and nothing was pushed since: no new work to review", slot, pr, round.Short(st.Head), st.Verdict)
+		return fmt.Sprintf("%s done %s @%s: the last gate failed (%s) at this head and nothing was pushed since: no new work to review", slot, pr, strutil.ShortSHA(st.Head), st.Verdict)
 	}
 	return ""
 }
