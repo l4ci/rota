@@ -146,25 +146,33 @@ func WaitingForReview(gateErr, branch string) string {
 	return fmt.Sprintf("waiting for review verdicts at head (%s); run /rota-review on %s", line, branch)
 }
 
+// KindReviewUnconfirmed is the needs-you kind of a done slot or queued PR whose
+// review readiness could not be read. Unlike awaiting-review it claims nothing
+// about missing verdicts.
+const KindReviewUnconfirmed = "review-unconfirmed"
+
 // ReviewReadinessOf classifies the review-only gate probe of a done slot: why it
 // still waits for required reviews, and whether its state must go straight to
 // the real gate. The caller passes the gate's raw answer. An incomplete probe
-// or a read error cannot confirm readiness.
-func ReviewReadinessOf(r landing.GateResult, err error, slot string) (why string, gateNow bool) {
+// or a read error cannot confirm readiness: unconfirmed is then true and the
+// tick reports review-unconfirmed, not awaiting-review. The check-only probe
+// never returns gate-running; the causes are a fetch or git failure, a forge
+// read or missing forge config, a landing freeze and unreadable records.
+func ReviewReadinessOf(r landing.GateResult, err error, slot string) (why string, gateNow, unconfirmed bool) {
 	if err != nil {
-		return "cannot confirm review verdicts at head: " + strutil.FirstLine(err.Error()), false
+		return "cannot confirm review verdicts at head: " + strutil.FirstLine(err.Error()), false, true
 	}
 	switch r.Verdict {
 	case landing.GateStale, landing.GatePRMismatch, landing.GateAlreadyMerged, landing.GateMergedRemotely:
 		// These describe the branch or PR, not missing review verdicts. The
 		// real gate sends stale work back or handles the PR's current state.
-		return "", true
+		return "", true, false
 	case landing.GateReviewMissing:
-		return WaitingForReview(r.Err, strutil.FirstNonEmpty(r.Branch, slot)), false
+		return WaitingForReview(r.Err, strutil.FirstNonEmpty(r.Branch, slot)), false, false
 	case landing.GateFresh:
-		return "", false
+		return "", false, false
 	}
-	return "cannot confirm review verdicts at head: " + strutil.FirstNonEmpty(strutil.FirstLine(r.Err), r.Verdict), false
+	return "cannot confirm review verdicts at head: " + strutil.FirstNonEmpty(strutil.FirstLine(r.Err), r.Verdict), false, true
 }
 
 // RelayResultOf maps a review relay's raw answer to the tick's: a refusal for

@@ -111,7 +111,7 @@ func TestTickHeldReviewKeepsTheReportedItemQuiet(t *testing.T) {
 	failRead := false
 	e := f.env()
 	e.ReviewLoop = func(context.Context, Slot) ReviewOutcome { return ReviewOutcome{Hold: failRead} }
-	e.AwaitingReview = func(context.Context, Slot, string) string { return "waiting for a verdict" }
+	e.AwaitingReview = func(context.Context, Slot, string) (string, bool) { return "waiting for a verdict", false }
 	r1, err := Run(context.Background(), e)
 	if err != nil || len(r1.New) != 1 {
 		t.Fatalf("first tick: %v %+v", err, r1.New)
@@ -252,11 +252,11 @@ func TestReviewStepAuto(t *testing.T) {
 func TestTickDoneSlotWithoutReviewVerdictsIsNotGated(t *testing.T) {
 	f := &fake{slots: []Slot{{Name: "ben", State: "done", Issue: "#7", PR: "#70"}, {Name: "dana", State: "done", Issue: "#8", PR: "#80"}}}
 	e := f.env()
-	e.AwaitingReview = func(_ context.Context, s Slot, _ string) string {
+	e.AwaitingReview = func(_ context.Context, s Slot, _ string) (string, bool) {
 		if s.Name == "ben" {
-			return "waiting for review verdicts at head"
+			return "waiting for review verdicts at head", false
 		}
-		return ""
+		return "", false
 	}
 	r, err := Run(context.Background(), e)
 	if err != nil {
@@ -288,21 +288,22 @@ func TestReviewReadinessOfMapsEveryVerdict(t *testing.T) {
 		err      error
 		wantWhy  string // substring; "" means exactly empty
 		wantGate bool
+		wantUnc  bool
 	}{
-		{"stale", landing.GateResult{Verdict: landing.GateStale}, nil, "", true},
-		{"pr mismatch", landing.GateResult{Verdict: landing.GatePRMismatch}, nil, "", true},
-		{"already merged", landing.GateResult{Verdict: landing.GateAlreadyMerged}, nil, "", true},
-		{"merged remotely", landing.GateResult{Verdict: landing.GateMergedRemotely}, nil, "", true},
-		{"review missing", landing.GateResult{Verdict: landing.GateReviewMissing, Err: "x — no review at head; nothing landed", Branch: "ben/1-x"}, nil, "waiting for review verdicts at head (no review at head); run /rota-review on ben/1-x", false},
-		{"review missing falls back to the slot", landing.GateResult{Verdict: landing.GateReviewMissing, Err: "gone"}, nil, "run /rota-review on ben", false},
-		{"fresh", landing.GateResult{Verdict: landing.GateFresh}, nil, "", false},
-		{"other verdict", landing.GateResult{Verdict: landing.GateRunning, Err: "busy\nmore"}, nil, "cannot confirm review verdicts at head: busy", false},
-		{"other verdict without a message", landing.GateResult{Verdict: landing.GateRunning}, nil, "cannot confirm review verdicts at head: " + landing.GateRunning, false},
-		{"read error", landing.GateResult{Verdict: landing.GateFresh}, errors.New("boom\nx"), "cannot confirm review verdicts at head: boom", false},
+		{"stale", landing.GateResult{Verdict: landing.GateStale}, nil, "", true, false},
+		{"pr mismatch", landing.GateResult{Verdict: landing.GatePRMismatch}, nil, "", true, false},
+		{"already merged", landing.GateResult{Verdict: landing.GateAlreadyMerged}, nil, "", true, false},
+		{"merged remotely", landing.GateResult{Verdict: landing.GateMergedRemotely}, nil, "", true, false},
+		{"review missing", landing.GateResult{Verdict: landing.GateReviewMissing, Err: "x — no review at head; nothing landed", Branch: "ben/1-x"}, nil, "waiting for review verdicts at head (no review at head); run /rota-review on ben/1-x", false, false},
+		{"review missing falls back to the slot", landing.GateResult{Verdict: landing.GateReviewMissing, Err: "gone"}, nil, "run /rota-review on ben", false, false},
+		{"fresh", landing.GateResult{Verdict: landing.GateFresh}, nil, "", false, false},
+		{"other verdict", landing.GateResult{Verdict: landing.GateRunning, Err: "busy\nmore"}, nil, "cannot confirm review verdicts at head: busy", false, true},
+		{"other verdict without a message", landing.GateResult{Verdict: landing.GateRunning}, nil, "cannot confirm review verdicts at head: " + landing.GateRunning, false, true},
+		{"read error", landing.GateResult{Verdict: landing.GateFresh}, errors.New("boom\nx"), "cannot confirm review verdicts at head: boom", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			why, now := ReviewReadinessOf(tc.r, tc.err, "ben")
-			if now != tc.wantGate || (tc.wantWhy == "" && why != "") || !strings.Contains(why, tc.wantWhy) {
+			why, now, unc := ReviewReadinessOf(tc.r, tc.err, "ben")
+			if unc != tc.wantUnc || now != tc.wantGate || (tc.wantWhy == "" && why != "") || !strings.Contains(why, tc.wantWhy) {
 				t.Fatalf("ReviewReadinessOf = %q, %v; want %q, %v", why, now, tc.wantWhy, tc.wantGate)
 			}
 		})

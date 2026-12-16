@@ -319,7 +319,7 @@ func (w *tickWorld) Waiting() []roundtick.ReadyPR {
 		w.c.Warn("%v", err)
 	}
 	for _, p := range waiting {
-		out = append(out, roundtick.ReadyPR{PR: p.PR, Reviewed: p.Reviewed, ReadySince: p.ReadySince, Immediate: p.Immediate})
+		out = append(out, roundtick.ReadyPR{PR: p.PR, Reviewed: p.Reviewed, ReadySince: p.ReadySince, Immediate: p.Immediate, ReadErr: p.ReadErr})
 	}
 	return out
 }
@@ -353,7 +353,7 @@ func (w *tickWorld) Landing(ctx context.Context, req postgate.Request) (postgate
 // incomplete probe or a read error cannot confirm readiness. An observing
 // world asks the gate for its no-write variant (no fetch, no verdict-report
 // recovery).
-func (w *tickWorld) ReviewReadiness(slot, base string) (string, bool) {
+func (w *tickWorld) ReviewReadiness(slot, base string) (string, bool, bool) {
 	observe := w.observe
 	ctx, stop := w.c.workerContext()
 	defer stop()

@@ -12,6 +12,7 @@ import (
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // #4247 AC-1, AC-2: a done slot whose PR is a merge target takes the next
@@ -467,5 +468,85 @@ func TestAssignAheadRefusalAfterQueueSwapsTarget(t *testing.T) {
 	}
 	if got := needs(r, "assign-ahead"); len(got) != 0 {
 		t.Fatalf("needs you %v: a queued PR is not missing", got)
+	}
+}
+
+// #5710: a failed review probe is its own needs-you kind and never claims
+// verdicts are missing; a real review-missing keeps awaiting-review.
+func TestReviewProbeFailureIsNotAwaitingReview(t *testing.T) {
+	for why, kind := range map[string]string{
+		"cannot confirm review verdicts at head: git fetch origin failed": KindReviewUnconfirmed,
+		"waiting for review verdicts at head (x)":                         "awaiting-review",
+	} {
+		f := &fake{
+			slots:    []Slot{{Name: "ben", State: "done", Issue: "#1", PR: "#10"}},
+			cands:    []round.Candidate{cand("#2", true)},
+			awaiting: func(Slot) string { return why },
+		}
+		e := f.env()
+		f.withAhead(&e)
+		r, err := Run(context.Background(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !hasItem(r.NeedsYou, kind, "ben") || len(f.ahead) != 0 {
+			t.Fatalf("%q: want %s item and no assign-ahead, got %+v ahead %v", why, kind, r.NeedsYou, f.ahead)
+		}
+	}
+}
+
+// #5710 AC-4: the tick a watch pass runs first, over a done slot whose PR has its verdicts and a
+// ready candidate assigns the candidate and raises no awaiting-review line.
+func TestTickPassAssignsDoneSlotWithVerdicts(t *testing.T) {
+	f := &fake{
+		slots: []Slot{{Name: "wolf", State: "done", Issue: "#1", PR: "#11"}},
+		cands: []round.Candidate{cand("#5", true)},
+	}
+	e := f.env()
+	f.withAhead(&e)
+	res, err := Run(context.Background(), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"#5->wolf"}; !reflect.DeepEqual(f.ahead, want) {
+		t.Fatalf("ahead %v, want %v", f.ahead, want)
+	}
+	for _, it := range res.NeedsYou {
+		if strings.HasPrefix(it.Kind, "awaiting-review") || it.Kind == "review-unconfirmed" {
+			t.Fatalf("stale review line: %+v", it)
+		}
+	}
+}
+
+// #5710 bounce: with train fill on, a PR whose readiness inputs failed to read
+// is review-unconfirmed with the cause; a PR that is read and not reviewed
+// stays awaiting-review.
+func TestTrainFillReadErrorIsReviewUnconfirmed(t *testing.T) {
+	for _, tc := range []struct{ readErr, kind string }{
+		{"PR body: forge unavailable", KindReviewUnconfirmed},
+		{"", "awaiting-review"},
+	} {
+		f := &fake{slots: []Slot{{Name: "wolf", State: "done", Issue: "#1", PR: "#11"}}}
+		e := f.env()
+		e.TrainFill = roundcfg.TrainFill{Minutes: 15}
+		e.TrainReady = func(string) bool { return false }
+		e.TrainUnconfirmed = func(string) string { return tc.readErr }
+		r, err := Run(context.Background(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !hasItem(r.NeedsYou, tc.kind, "wolf") {
+			t.Fatalf("readErr %q: want %s item, got %+v", tc.readErr, tc.kind, r.NeedsYou)
+		}
+	}
+}
+
+// A failed review-depth read with no verdict at head is a readiness error, so
+// the PR reads as unconfirmed rather than silently "not reviewed".
+func TestReadinessDepthErrorIsReported(t *testing.T) {
+	r := ReadinessReads{Fill: roundcfg.TrainFill{Minutes: 15}}
+	_, err := r.Of(ReadinessPR{Head: "abc", PR: "#1", Depth: func() (worker.ReviewDepth, error) { return worker.ReviewDepth{}, errors.New("issue read failed") }})
+	if err == nil || !strings.Contains(err.Error(), "review depth") {
+		t.Fatalf("err = %v, want a review depth error", err)
 	}
 }

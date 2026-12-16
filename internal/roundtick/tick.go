@@ -120,7 +120,11 @@ type Env struct {
 	// TrainReady excludes PRs that are no longer reviewed and ready from
 	// configured fill decisions. Nil accepts the already selected targets.
 	TrainReady func(string) bool
-	ReadySince func(string) time.Time
+	// TrainUnconfirmed is why a target's readiness could not be read ("" when it
+	// could). A target that is not TrainReady for that reason is reported as
+	// review-unconfirmed, not awaiting-review.
+	TrainUnconfirmed func(string) string
+	ReadySince       func(string) time.Time
 	// FillBypass sends known PR-state refusals and ready PRs without a usable
 	// review-disabled clock to an individual gate instead of waiting for fill.
 	FillBypass func(string) bool
@@ -178,7 +182,9 @@ type Env struct {
 	// verdicts ship.review needs, "" when it has them (or needs none). Such a
 	// slot is not gated: the gate checks freshness first, so a fresh done with
 	// no verdicts would read as stale. nil means no such check.
-	AwaitingReview func(ctx context.Context, s Slot, base string) string
+	// unconfirmed is true when the probe could not tell (it failed): the slot is
+	// held as review-unconfirmed, with no claim that verdicts are missing.
+	AwaitingReview func(ctx context.Context, s Slot, base string) (why string, unconfirmed bool)
 	// Capped returns why the round may not fill slots now (every account is
 	// cooling down), "" when it may. nil means no quota cap. A capped tick
 	// mints and assigns nothing and says why in Result.Capped; it merges and
@@ -399,10 +405,14 @@ func Run(ctx context.Context, e Env) (Result, error) {
 			}
 			if e.AwaitingReview != nil {
 				if e.Observe {
-					r.Unknown = append(r.Unknown, Item{Kind: "awaiting-review", Target: s.Name, Why: "review verdicts read from local records and last-fetched refs; execution fetches and recovers PR verdict reports"})
+					r.Unknown = append(r.Unknown, Item{Kind: "awaiting-review", Target: s.Name, Why: "review verdicts read from local records and last-fetched refs; execution fetches and recovers PR verdict reports, so an assign proposed for this slot is held (awaiting-review, or review-unconfirmed when the probe fails) if the fetched head lacks verdicts"})
 				}
-				if why := e.AwaitingReview(ctx, s, e.targetBase(s.Name)); why != "" {
-					r.NeedsYou = append(r.NeedsYou, Item{Kind: "awaiting-review", Target: s.Name, Why: why})
+				if why, unconfirmed := e.AwaitingReview(ctx, s, e.targetBase(s.Name)); why != "" {
+					kind := "awaiting-review"
+					if unconfirmed {
+						kind = KindReviewUnconfirmed
+					}
+					r.NeedsYou = append(r.NeedsYou, Item{Kind: kind, Target: s.Name, Why: why})
 					continue
 				}
 			}

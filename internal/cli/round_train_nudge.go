@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/strutil"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,6 +35,7 @@ type waitingPR struct {
 	Reviewed   bool
 	ReadySince time.Time
 	Immediate  bool
+	ReadErr    string // why the readiness inputs failed to read; Reviewed is false then
 	// BaseMoved is set when the forge shows the PR on another base than the one
 	// recorded: the tick sends it to its own gate, so the nudge does too.
 	BaseMoved bool
@@ -438,13 +440,13 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) ([]waitingP
 			return inputs.Resolve(c.Context())
 		})
 	}
-	reviewed := func(branch, issue, target, pr, base string, doneAt time.Time) roundtick.Readiness {
+	reviewed := func(branch, issue, target, pr, base string, doneAt time.Time) (roundtick.Readiness, string) {
 		if branch == "" {
-			return roundtick.Readiness{}
+			return roundtick.Readiness{}, ""
 		}
 		r, err := c.deps().Git(c.Context(), root, "rev-parse", "--verify", "-q", branch)
 		if err != nil || r.ExitCode != 0 {
-			return roundtick.Readiness{}
+			return roundtick.Readiness{}, ""
 		}
 		head := strings.TrimSpace(r.Stdout)
 		rd, err := reads.Of(roundtick.ReadinessPR{
@@ -453,8 +455,9 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) ([]waitingP
 		})
 		if err != nil {
 			readErrs = append(readErrs, fmt.Errorf("PR %s held: %w", pr, err))
+			return rd, strutil.FirstLine(err.Error())
 		}
-		return rd
+		return rd, ""
 	}
 	var out []waitingPR
 	for _, s := range reg.Slots() {
@@ -465,14 +468,14 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) ([]waitingP
 					at = doneAt
 				}
 			}
-			rd := reviewed(s.Branch(), s.HeldID(), s.Name(), s.PR(), s.Base(), at)
-			out = append(out, waitingPR{PR: s.PR(), Slot: s.Name(), Branch: s.Branch(), Base: s.Base(), Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate})
+			rd, readErr := reviewed(s.Branch(), s.HeldID(), s.Name(), s.PR(), s.Base(), at)
+			out = append(out, waitingPR{PR: s.PR(), Slot: s.Name(), Branch: s.Branch(), Base: s.Base(), Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate, ReadErr: readErr})
 		}
 	}
 	for _, q := range reg.PRs() {
 		if q.PR != "" {
-			rd := reviewed(q.Branch, q.Issue, q.From, q.PR, q.Base, time.Time{})
-			out = append(out, waitingPR{PR: q.PR, Slot: q.From, Branch: q.Branch, Base: q.Base, Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate})
+			rd, readErr := reviewed(q.Branch, q.Issue, q.From, q.PR, q.Base, time.Time{})
+			out = append(out, waitingPR{PR: q.PR, Slot: q.From, Branch: q.Branch, Base: q.Base, Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate, ReadErr: readErr})
 		}
 	}
 	return openOnly(c, root, fillDefaultBase(out, defaultBase(c, root))), errors.Join(readErrs...)

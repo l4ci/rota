@@ -26,6 +26,9 @@ type ReadyPR struct {
 	Reviewed   bool
 	ReadySince time.Time
 	Immediate  bool
+	// ReadErr is why the readiness inputs could not be read; such a PR is not
+	// Reviewed, but nothing says it lacks verdicts.
+	ReadErr string
 }
 
 // World is every outside seam a tick reads or acts through. The CLI
@@ -51,7 +54,7 @@ type World interface {
 	Root() string
 	// ReviewReadiness says why a done slot still waits for required reviews,
 	// and whether its state must go straight to the real gate.
-	ReviewReadiness(slot, base string) (why string, gateNow bool)
+	ReviewReadiness(slot, base string) (why string, gateNow, unconfirmed bool)
 	ReviewLoop(slot string) ReviewOutcome
 	Capped(ctx context.Context) string
 	OpenItems() int
@@ -141,6 +144,10 @@ func NewEnv(w World, cfg Config) Env {
 		_, ok := k.lookup(target)
 		return ok
 	}
+	e.TrainUnconfirmed = func(target string) string {
+		p, _ := k.lookupAny(target)
+		return p.ReadErr
+	}
 	e.ReadySince = func(target string) time.Time {
 		p, _ := k.lookup(target)
 		return p.ReadySince
@@ -165,10 +172,10 @@ func NewEnv(w World, cfg Config) Env {
 		}
 		return run
 	}
-	e.AwaitingReview = func(_ context.Context, sl Slot, base string) string {
-		why, now := w.ReviewReadiness(sl.Name, base)
+	e.AwaitingReview = func(_ context.Context, sl Slot, base string) (string, bool) {
+		why, now, unconfirmed := w.ReviewReadiness(sl.Name, base)
 		k.bypass[sl.Name] = now
-		return why
+		return why, unconfirmed
 	}
 	e.RunTrain = func(ctx context.Context, targets []string, base string) TrainRun {
 		env, req, err := w.Landing(ctx, postgate.Request{Train: &postgate.TrainOpts{Targets: targets, Base: base, NoWait: true}})
@@ -223,11 +230,17 @@ func (k *wiring) assigned(id string) func(round.Assigned, error) ([]string, erro
 
 // lookup finds a target's reviewed PR. The waiting list is read once.
 func (k *wiring) lookup(target string) (ReadyPR, bool) {
+	p, ok := k.lookupAny(target)
+	return p, ok && p.Reviewed
+}
+
+// lookupAny finds a target's waiting PR, reviewed or not.
+func (k *wiring) lookupAny(target string) (ReadyPR, bool) {
 	if !k.readied {
 		k.readied = true
 		k.ready = map[int]ReadyPR{}
 		for _, p := range k.w.Waiting() {
-			if n, ok := worker.PRRefNumber(p.PR); ok && p.Reviewed {
+			if n, ok := worker.PRRefNumber(p.PR); ok {
 				k.ready[n] = p
 			}
 		}
