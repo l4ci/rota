@@ -33,17 +33,8 @@ type Entry struct {
 var ErrKind = errors.New("unknown kind")
 
 func isStale(d, today time.Time, days int) bool {
-	return daysBetween(today, d) >= days
-}
-
-// daysBetween is (a - b).days for two dates: floor division, as timedelta.
-func daysBetween(a, b time.Time) int {
-	h := a.Sub(b).Hours() / 24
-	n := int(h)
-	if float64(n) > h {
-		n--
-	}
-	return n
+	// Dates are UTC midnight, so the duration is a whole number of days.
+	return int(today.Sub(d)/(24*time.Hour)) >= days
 }
 
 // TodoSource lists the open backlog items of whichever backend the project

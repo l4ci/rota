@@ -111,7 +111,7 @@ func Replace(t Target, old, new string, message func(title string) string) (chan
 		return false, nil
 	}
 	lines := t.Lines()
-	h, err := selectFragment(t, lines, old)
+	h, err := SelectFragment(t, old)
 	if err != nil {
 		return false, err
 	}
@@ -185,9 +185,11 @@ func Resolve(t Target, title string) (line int, stored string, err error) {
 	return lines[i], titles[i], nil
 }
 
-func selectFragment(t Target, lines []string, fragment string) (int, error) {
+// SelectFragment picks the one bullet containing fragment, excluding skipped
+// lines, or returns the target's no-match or many-match refusal.
+func SelectFragment(t Target, fragment string) (int, error) {
 	var hits []int
-	for _, i := range bulletfmt.SelectFragment(lines, fragment) {
+	for _, i := range bulletfmt.SelectFragment(t.Lines(), fragment) {
 		if !t.Skip(i) {
 			hits = append(hits, i)
 		}

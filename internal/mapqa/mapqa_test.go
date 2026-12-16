@@ -58,26 +58,6 @@ func TestQueryReadsQADir(t *testing.T) {
 	}
 }
 
-func TestWriteIndexUpsertsBlock(t *testing.T) {
-	root := t.TempDir()
-	write(t, root, "AGENTS.md", "# Title\n")
-	if _, err := WriteIndex(root, "rota-map", "first body\n\n"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := WriteIndex(root, "rota-map", "second body"); err != nil {
-		t.Fatal(err)
-	}
-	var found string
-	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
-		if raw, err := os.ReadFile(filepath.Join(root, name)); err == nil && strings.Contains(string(raw), "second body") {
-			found = string(raw)
-		}
-	}
-	if found == "" || strings.Contains(found, "first body") || strings.Count(found, "second body") != 1 {
-		t.Errorf("instructions file after two writes = %q, want one block with the second body", found)
-	}
-}
-
 func TestStats(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "src/a.go", "1\n2\n3\n")

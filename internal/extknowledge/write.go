@@ -418,13 +418,11 @@ func (c Clone) Amend(ctx context.Context, in AmendIn) (res WriteResult, err erro
 }
 
 func (c Clone) amend(ctx context.Context, in AmendIn) (WriteResult, error) {
-	e, err := c.beginEdit(ctx, in.Topic)
+	e, err := c.beginEdit(in.Topic)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	hit, err := e.selectFragment(in.Fragment,
-		fmt.Errorf("%w: fragment %q under %q", ErrMultiMatch, in.Fragment, in.Topic),
-		fmt.Errorf("%w: no bullet in %q contains %q", ErrNotFound, in.Topic, in.Fragment))
+	hit, err := bulletedit.SelectFragment(amendTarget{editTarget{e, ctx}}, in.Fragment)
 	if err != nil {
 		return WriteResult{}, err
 	}
