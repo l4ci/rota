@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -80,9 +81,26 @@ func (h *herdr) Watch(ctx context.Context, targets []WatchTarget) (Watch, error)
 	panes := map[string]string{}
 	var subs []map[string]string
 	for _, t := range targets {
-		pane := jget(h.herdr(ctx, "agent", "get", AgentName(t.Slot, t.Handle)).Stdout, "result.agent.pane_id")
+		r := h.herdr(ctx, "agent", "get", AgentName(t.Slot, t.Handle))
+		if r.ExitCode != 0 {
+			if failedStatus(r).State == StatusGone {
+				continue
+			}
+			return nil, fmt.Errorf("herdr watch target %s lookup failed (exit %d): %s", t.Slot, r.ExitCode, strings.TrimSpace(r.Stderr))
+		}
+		var reply struct {
+			Result struct {
+				Agent struct {
+					PaneID string `json:"pane_id"`
+				}
+			}
+		}
+		if err := json.Unmarshal([]byte(r.Stdout), &reply); err != nil {
+			return nil, fmt.Errorf("herdr watch target %s lookup invalid reply: %w", t.Slot, err)
+		}
+		pane := reply.Result.Agent.PaneID
 		if pane == "" {
-			continue
+			return nil, fmt.Errorf("herdr watch target %s lookup omitted pane_id", t.Slot)
 		}
 		panes[pane] = t.Slot
 		subs = append(subs, map[string]string{"type": "pane.agent_status_changed", "pane_id": pane})
