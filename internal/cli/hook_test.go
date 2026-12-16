@@ -836,6 +836,34 @@ func TestHookGuardKeepsMilestoneBaseInWorktree(t *testing.T) {
 	}
 }
 
+// A routed slot's home base is protected by the pre-push hook, so the guard
+// refuses the same push up front instead of leaving a late hook failure.
+func TestHookGuardProtectsHomeBaseOfRoutedSlot(t *testing.T) {
+	dir := orchProject(t, false)
+	worktree := filepath.Join(dir, ".worktrees", "dana")
+	gittest.Run(t, dir, "worktree", "add", "-q", "-b", "dana/5587-home", worktree)
+	slot := worker.NewSlot("dana", "dana/5587-home", worktree, "develop", "")
+	slot.RouteBase("milestone/M01")
+	if err := worker.Update(dir, func(doc *worker.Doc) { doc.SetSlots([]*worker.Slot{slot}) }); err != nil {
+		t.Fatal(err)
+	}
+	d := testDeps()
+	d.Getwd = func() (string, error) { return worktree, nil }
+	d.Getenv = func(key string) string {
+		if key == "ROTA_SLOT" {
+			return "dana"
+		}
+		return ""
+	}
+	for _, base := range slot.ProtectedBases() {
+		var out, errOut bytes.Buffer
+		code := mainWith(d, []string{"hook", "guard"}, strings.NewReader(guardPayload(worktree, "Bash", "git push origin HEAD:"+base)), &out, &errOut)
+		if code != 2 || !strings.Contains(errOut.String(), base) {
+			t.Fatalf("push to %s: exit %d %q %q", base, code, out.String(), errOut.String())
+		}
+	}
+}
+
 func TestHookGuardWithoutProject(t *testing.T) {
 	for _, withGit := range []bool{false, true} {
 		t.Run(strconv.FormatBool(withGit), func(t *testing.T) {

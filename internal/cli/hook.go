@@ -227,16 +227,22 @@ func hookReadContext(c *Ctx) (hc hookContext, ok bool) {
 	return hc, true
 }
 
-// hookGuardBase resolves the guard's base branch from this payload's snapshot,
-// including a registry in the main checkout when the session runs in a worker
-// worktree. It costs git runs, so the guard calls it only when a line needs it.
-func hookGuardBase(c *Ctx, hc hookContext) string {
+// hookGuardBases resolves the branches the guard protects besides main and
+// master from this payload's snapshot: the slot's protected bases (the list the
+// pre-push hook reads) and the project base. The registry may sit in the main
+// checkout when the session runs in a worker worktree. It costs git runs, so
+// the guard calls it only when a line needs it.
+func hookGuardBases(c *Ctx, hc hookContext) []string {
+	var bases []string
 	if hc.slot != "" {
-		if _, base, _ := resolveSlotBase(c, hc.root, hc.commonDir, hc.slot); base != "" {
-			return base
+		if _, s, _ := findSlot(c, hc.root, hc.commonDir, hc.slot); s != nil {
+			bases = s.ProtectedBases()
 		}
 	}
-	return hookBase(c.deps(), hc.cwd, hc.cfg)
+	if b := hookBase(c.deps(), hc.cwd, hc.cfg); b != "" {
+		bases = append(bases, b)
+	}
+	return bases
 }
 
 // workSessionFacts reads the branch checked out in cwd; "" on a detached HEAD.
@@ -435,7 +441,7 @@ func hookGuardFor(c *Ctx, hc hookContext) (Result, error) {
 		// never blocks on its own malfunction.
 		Guard: hook.GuardRequest{
 			Payload: hc.payload, Slot: hc.slot, DefaultCwd: hc.cwd, Git: gitOut,
-			Base: func() string { return hookGuardBase(c, hc) },
+			Bases: func() []string { return hookGuardBases(c, hc) },
 		},
 	})
 	if d.Deny != "" {
