@@ -103,6 +103,15 @@ ENTRY_ZTERM=$(grep -A3 "^- \*\*zterm\*\*" "$TMP_ADD/.rota/KNOWLEDGE.md")
 grep -q "^  - \*\*Not:\*\* X, Y$" <<<"$ENTRY_ZTERM" || fail "Not line missing"
 pass "glossary write --not"
 
+echo "glossary write — --not replaces, empty --not clears"
+"$ROTA_BIN" -C "$TMP_ADD" glossary write zterm --def "Z thing." --not "W" >/dev/null
+ENTRY_ZTERM=$(grep -A3 "^- \*\*zterm\*\*" "$TMP_ADD/.rota/KNOWLEDGE.md")
+grep -q "^  - \*\*Not:\*\* W$" <<<"$ENTRY_ZTERM" || fail "--not did not replace the list: $ENTRY_ZTERM"
+"$ROTA_BIN" -C "$TMP_ADD" glossary write zterm --def "Z thing." --not "" >/dev/null
+ENTRY_ZTERM=$(grep -A3 "^- \*\*zterm\*\*" "$TMP_ADD/.rota/KNOWLEDGE.md")
+grep -q "Not:" <<<"$ENTRY_ZTERM" && fail "empty --not did not clear the list: $ENTRY_ZTERM"
+pass "glossary write --not replaces and clears"
+
 echo "glossary write — alias collision refused"
 TMP_CC="$(mktemp -d)"
 "$ROTA_BIN" -C "$TMP_CC" init >/dev/null
