@@ -155,6 +155,96 @@ func TestReplaceRetitleKeepsHits(t *testing.T) {
 	}
 }
 
+func TestRemoveDropsHitsBeforeReAdd(t *testing.T) {
+	f := newFixture(t, "")
+	c := f.clone()
+	ctx := context.Background()
+	for _, in := range []AddIn{
+		{Topic: "Go", Title: "Second", Body: "Keep these hits."},
+		{Topic: "Rust", Title: "Table tests", Body: "Another family.", Hook: "testing"},
+	} {
+		if _, err := c.Add(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, topic := range []string{"Go", "Go", "Rust"} {
+		if _, _, err := c.Hit(topic, "Table tests", "game"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := c.Hit("Go", "Second", "app"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := c.Remove(ctx, RmIn{Topic: "Go", Title: "tABLE TESTS"}); err != nil || !res.Changed || res.Branch != "" {
+		t.Fatalf("Remove = %+v, %v", res, err)
+	}
+	rows, torn, err := c.readHits()
+	if err != nil || torn != 0 || len(rows) != 2 {
+		t.Fatalf("log after remove = %+v, torn %d, err %v; want two unrelated rows", rows, torn, err)
+	}
+	if rows[0].Topic != "Rust" || rows[0].Title != "Table tests" || rows[1].Title != "Second" || rows[1].Project != "app" {
+		t.Fatalf("unrelated rows changed: %+v", rows)
+	}
+	if _, err := c.Add(ctx, AddIn{Topic: "Go", Title: "Table tests", Body: "A different bullet."}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := statHits(t, c)
+	var found bool
+	for _, b := range got["Go"].Items {
+		if b.Title == "Table tests" {
+			found = true
+			if b.Hits != 0 || b.LastHit != "" {
+				t.Fatalf("re-added bullet inherited hits: %+v", b)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("re-added bullet missing from stats")
+	}
+}
+
+func TestRemoveDropsHitsRecordedBeforeSplit(t *testing.T) {
+	f := flatGodotFixture(t, "")
+	c := f.clone()
+	ctx := context.Background()
+	if _, _, err := c.Hit("Godot", "RPC authority", "game"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.Split(ctx, SplitIn{Topic: "Godot", Plan: netCorePlan()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Remove(ctx, RmIn{Topic: "Godot: Networking", Title: "RPC authority"}); err != nil {
+		t.Fatal(err)
+	}
+	rows, torn, err := c.readHits()
+	if err != nil || torn != 0 || len(rows) != 0 {
+		t.Fatalf("log after removing a moved bullet = %+v, torn %d, err %v", rows, torn, err)
+	}
+}
+
+func TestPRModeRemoveLeavesHitsUntouched(t *testing.T) {
+	f := newFixture(t, `{"write":"pr","branch":"main"}`)
+	c := f.clone()
+	if _, _, err := c.Hit("Go", "Table tests", "game"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(c.hitsPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := c.Remove(context.Background(), RmIn{Topic: "Go", Title: "Table tests"}); err != nil || !res.Changed || res.Branch == "" {
+		t.Fatalf("Remove = %+v, %v", res, err)
+	}
+	after, err := os.ReadFile(c.hitsPath())
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("pr removal changed hits: before %q, after %q, err %v", before, after, err)
+	}
+	got, _ := statHits(t, c)
+	if b := got["Go"].Items[0]; b.Title != "Table tests" || b.Hits != 1 {
+		t.Fatalf("base bullet after pr removal = %+v", b)
+	}
+}
+
 // Replace with Old equal to New is a no-op in both stores: it selects nothing,
 // so a fragment no bullet holds is no error.
 func TestReplaceOldEqualsNewIsNoOp(t *testing.T) {

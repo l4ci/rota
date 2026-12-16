@@ -46,7 +46,7 @@ func (e *edit) land(ctx context.Context, message string) (WriteResult, error) {
 
 // editTarget is an open edit seen as a bulletedit.Target: the one title
 // namespace is the split topic's family, and Commit lands the file, then moves
-// the hits a retitle left under the old title.
+// or drops the hits a retitle or removal left under the old title.
 type editTarget struct {
 	*edit
 	ctx context.Context
@@ -81,9 +81,15 @@ func (t editTarget) Commit(ch bulletedit.Change) error {
 	if err != nil {
 		return err
 	}
-	// In pr mode the retitle sits on a branch, not on the base the stats read:
-	// the hits stay under the title the base still holds.
-	if t.edit.res.Branch == "" && ch.Kind == bulletedit.KindReplace && ch.OldTitle != "" && ch.NewTitle != "" && !strings.EqualFold(ch.OldTitle, ch.NewTitle) {
+	// In pr mode the edit sits on a branch, not on the base the stats read:
+	// the hits stay with the bullet the base still holds.
+	if t.edit.res.Branch != "" {
+		return nil
+	}
+	if ch.Kind == bulletedit.KindRemove {
+		return t.c.rekeyHits(t.topic, ch.OldTitle, "")
+	}
+	if ch.Kind == bulletedit.KindReplace && ch.OldTitle != "" && ch.NewTitle != "" && !strings.EqualFold(ch.OldTitle, ch.NewTitle) {
 		return t.c.rekeyHits(t.topic, ch.OldTitle, ch.NewTitle)
 	}
 	return nil

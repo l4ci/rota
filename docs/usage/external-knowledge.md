@@ -138,6 +138,8 @@ The stray bullets join the README (or the subtopics of a `--plan` that lists the
 
 An agent that carries an external bullet into its work registers it: `rota knowledge hit --external --topic "Godot: Networking" --title "RPC authority"`. The hit goes to a log in the rota state dir (`external-knowledge/<clone-hash>.hits.jsonl`), not into the clone: it never fetches, never dirties the repo and is never pushed. **Hits are per machine and never synced**, so a bullet with no hits here may be in daily use on another machine. `rota knowledge stats --external` shows hits per topic and, in `--json`, per bullet with the date of the last one. A bullet that `split` moved keeps its hits; the hit is not found (exit 3) when the bullet is not in the base.
 
+When `rota knowledge rm --external` lands a removal under a `push` policy, it also deletes that bullet's hits on this machine. A later bullet with the same title starts with no hits. Under a `pr` policy, hits stay untouched because the bullet still exists on the base.
+
 `/rota-learn --external-review` lists the bullets with no hits on this machine that are more than 30 days old, by their stamp date, plus near-duplicates, as prune candidates. It removes none without your yes for each one.
 
 ## Tool versions
