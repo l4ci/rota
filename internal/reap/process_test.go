@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -484,6 +485,63 @@ func TestProcessApplyTermsTheTreeByPid(t *testing.T) {
 	}
 	if want := []string{"TERM 501", "TERM 502", "TERM 503"}; !reflect.DeepEqual(w.sent, want) {
 		t.Errorf("sent %v, want %v", w.sent, want)
+	}
+}
+
+func TestApplyClearsOrphanHeldTempDir(t *testing.T) {
+	w := world()
+	in := procInput(t, w)
+	in.SystemTemp = sysTemp(t, map[string]time.Duration{"rota-smoke.old": 3 * time.Hour})
+	path := filepath.Join(in.SystemTemp, "rota-smoke.old")
+	w.p[501].paths = []string{path}
+	in.ApplyProcesses = true
+	found := find(t, in, KindProcess, KindSysTmp, KindWorktree, KindBranch)
+	if got := ids(found.Candidates); len(got) != 2 || !strings.Contains(got[1], "live process 501") {
+		t.Fatalf("candidates = %v", got)
+	}
+	applied := Apply(bg, in, found.Candidates)
+	t.Logf("apply runs=1; reaped=%v", applied.Reaped)
+	if !reflect.DeepEqual(applied.Reaped, []string{"process:501", "systmp:rota-smoke.old"}) || len(applied.Failed) != 0 {
+		t.Fatalf("apply = %+v", applied)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("orphan's temp dir remains: %v", err)
+	}
+}
+
+func TestApplyRediscoveryKeepsLiveProcessDirsHeld(t *testing.T) {
+	for _, kind := range []string{KindTmp, KindSysTmp} {
+		t.Run(kind, func(t *testing.T) {
+			w := world()
+			in := procInput(t, w)
+			var path, busy string
+			if kind == KindTmp {
+				in.TempRoot = tmpRoot(t, map[string]time.Duration{"old": 3 * time.Hour, "busy": 3 * time.Hour})
+				path, busy = filepath.Join(in.TempRoot, "old"), filepath.Join(in.TempRoot, "busy")
+			} else {
+				in.SystemTemp = sysTemp(t, map[string]time.Duration{"rota-smoke.old": 3 * time.Hour, "rota-smoke.busy": 3 * time.Hour})
+				path, busy = filepath.Join(in.SystemTemp, "rota-smoke.old"), filepath.Join(in.SystemTemp, "rota-smoke.busy")
+			}
+			w.p[501].paths = []string{path}
+			// A pane's child is live, outside the orphan set.
+			w.p[601] = &fp{ppid: 2148, start: 6010, comm: "cat", paths: []string{busy}}
+			in.ApplyProcesses = true
+			found := find(t, in, KindProcess, kind)
+			// Another live reader opens the orphan's dir after it exits. Its
+			// unchanged mtime must not let rediscovery reuse the old table.
+			w.onSignal = func(w *procWorld, _ int, _ syscall.Signal) {
+				w.p[602] = &fp{ppid: 2148, start: 6020, comm: "cat", paths: []string{path}}
+			}
+			applied := Apply(bg, in, found.Candidates)
+			if !reflect.DeepEqual(applied.Reaped, []string{"process:501"}) || len(applied.Failed) != 0 {
+				t.Fatalf("apply = %+v", applied)
+			}
+			for _, dir := range []string{path, busy} {
+				if _, err := os.Stat(dir); err != nil {
+					t.Fatalf("live reader's dir was removed: %v", err)
+				}
+			}
+		})
 	}
 }
 

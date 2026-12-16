@@ -77,23 +77,24 @@ func parseChangeGlobs(key string, v any) ([]string, error) {
 }
 
 func smallBelow(v any) (int, error) {
+	min, max := Bounds(ChangeSmallBelowKey)
 	bad := fmt.Errorf("%s must be a whole number of changed lines, 0 (off) or more", ChangeSmallBelowKey)
 	switch n := v.(type) {
 	case nil:
 		return 0, nil
 	case json.Number:
 		i, err := strconv.Atoi(string(n))
-		if err != nil || i < 0 {
+		if err != nil || i < min || i > max {
 			return 0, bad
 		}
 		return i, nil
 	case float64:
-		if n < 0 || n != float64(int(n)) {
+		if n < float64(min) || n > float64(max) || n != float64(int(n)) {
 			return 0, bad
 		}
 		return int(n), nil
 	case int:
-		if n < 0 {
+		if n < min || n > max {
 			return 0, bad
 		}
 		return n, nil

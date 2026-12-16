@@ -51,7 +51,8 @@ func externalSettings(d *Deps, cwd string) (path string, ttlMin int) {
 		path, _ = v.(string)
 	}
 	if v, ok := get(externalTTLKey); ok {
-		if n, ok := intOf(v); ok && n >= 0 {
+		min, max := config.Bounds(externalTTLKey)
+		if n, ok := intOf(v); ok && n >= min && n <= max {
 			ttlMin = n
 		}
 	}
@@ -59,7 +60,7 @@ func externalSettings(d *Deps, cwd string) (path string, ttlMin int) {
 }
 
 // externalLimits reads the three size thresholds of the external base; a
-// missing or negative value takes its default.
+// missing, invalid or out-of-range value takes its default.
 func externalLimits(d *Deps, cwd string) extknowledge.Limits {
 	l := extknowledge.Limits{Bullets: 25, Bytes: 8192, Topics: 60}
 	get, ok := externalGetter(d, cwd)
@@ -68,7 +69,8 @@ func externalLimits(d *Deps, cwd string) extknowledge.Limits {
 	}
 	for key, dst := range map[string]*int{"knowledge.externalMaxBullets": &l.Bullets, "knowledge.externalMaxBytes": &l.Bytes, "knowledge.externalMaxTopics": &l.Topics} {
 		if v, ok := get(key); ok {
-			if n, ok := intOf(v); ok && n >= 0 {
+			min, max := config.Bounds(key)
+			if n, ok := intOf(v); ok && n >= min && n <= max {
 				*dst = n
 			}
 		}

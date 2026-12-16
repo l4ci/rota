@@ -36,6 +36,7 @@ const (
 	TestLedgerFile  = "test-ledger.json"
 	BacklogFile     = "BACKLOG.md"
 	ArchiveFile     = "ARCHIVE.md"
+	MapFile         = "MAP.md"
 	KnowledgeFile   = "KNOWLEDGE.md"
 	DecisionsFile   = "DECISIONS.md"
 	MilestonesFile  = "MILESTONES.md"
@@ -49,6 +50,7 @@ const (
 	// writes to the project instructions files. Only its lock sidecar exists.
 	InstructionsLock = "instructions"
 
+	ArchiveDir    = "archive"
 	DesignsDir    = "designs"
 	PlansDir      = "plans"
 	SpikesDir     = "spikes"

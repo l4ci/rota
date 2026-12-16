@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	_ "github.com/l4ci/rota/internal/testiso"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -616,7 +615,7 @@ func TestConfigUnreadableLayerIs5(t *testing.T) {
 	}
 }
 
-// These readers use the native int range, not config.MaxInt (1<<30).
+// Unbounded integer setters share the config.MaxInt ceiling and error wording.
 func TestConfigSetNonNegativeReadSiteInts(t *testing.T) {
 	for _, key := range []string{
 		"test.audit.maxFullGateSeconds", "test.audit.prsBetweenAudits", "change.smallBelow",
@@ -625,13 +624,19 @@ func TestConfigSetNonNegativeReadSiteInts(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			root := trackerProject(t, "{}\n")
 			code, _, stderr := rotaRun(t, "--json", "-C", root, "config", "set", "--", key, "-1")
-			if code != ExitUsage || !strings.Contains(stderr, key) {
+			if code != ExitUsage || !strings.Contains(stderr, key) || !strings.Contains(stderr, "an integer of 0 or more") {
 				t.Errorf("negative value: exit %d, want usage error naming %s: %s", code, key, stderr)
 			}
-			for _, raw := range []string{"0", "1073741825", fmt.Sprint(math.MaxInt)} {
+			for _, raw := range []string{"0", "1073741824"} {
 				code, _, stderr := rotaRun(t, "--json", "-C", root, "config", "set", key, raw)
 				if code != ExitOK {
 					t.Errorf("%s=%s: exit %d, want success: %s", key, raw, code, stderr)
+				}
+			}
+			for _, raw := range []string{"1073741825", "2000000000"} {
+				code, _, stderr := rotaRun(t, "--json", "-C", root, "config", "set", key, raw)
+				if code != ExitUsage || !strings.Contains(stderr, key) || !strings.Contains(stderr, "an integer of 0 or more") {
+					t.Errorf("%s=%s: exit %d, want usage error with common ceiling wording: %s", key, raw, code, stderr)
 				}
 			}
 		})

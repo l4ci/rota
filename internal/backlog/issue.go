@@ -168,6 +168,20 @@ func oneLine(s string) string {
 	return pystr.Strip(spaceRun.ReplaceAllString(s, " "))
 }
 
+// issueTitle cleans the tracker title while preserving its punctuation for bullets.
+func issueTitle(title string) string {
+	title = oneLine(strings.ReplaceAll(title, "*", ""))
+	if title == "" {
+		return "(untitled)"
+	}
+	return title
+}
+
+// displayTitle is the plain item title used by item, status and review reads.
+func displayTitle(title string) string {
+	return issueTitle(strings.TrimRight(issueTitle(title), "."))
+}
+
 var spaceRun = regexp.MustCompile(`[` + pystr.SpaceClass + `]+`)
 
 // kv is one rendered field, in render order.
@@ -252,10 +266,7 @@ func bracketIDs(v string) string {
 func (b *Issues) bulletInner(is Issue) string {
 	letter := b.Letter(is)
 	text, block, _ := ParseFieldsBlock(is.Body)
-	title := oneLine(strings.ReplaceAll(is.Title, "*", ""))
-	if title == "" {
-		title = "(untitled)"
-	}
+	title := issueTitle(is.Title)
 	if last, _ := utf8.DecodeLastRuneInString(title); !strings.ContainsRune(".!?", last) {
 		title += "."
 	}
@@ -476,7 +487,7 @@ func (b *Issues) item(is Issue) *Item {
 		ID:           is.Key.String(),
 		Type:         letter,
 		Tag:          b.tag(is, letter),
-		Title:        pystr.Strip(strings.TrimRight(oneLine(strings.ReplaceAll(is.Title, "*", "")), ".")),
+		Title:        displayTitle(is.Title),
 		Closed:       is.State == "closed",
 		Number:       is.Num(),
 		URL:          is.URL,
@@ -485,9 +496,6 @@ func (b *Issues) item(is Issue) *Item {
 		key:          is.Key,
 	}
 	it.closing, _ = b.Tracker.(closingConvention)
-	if it.Title == "" {
-		it.Title = "(untitled)"
-	}
 	for _, f := range b.fields(is, block) {
 		it.Fields.set(strings.ToLower(f.name), f.value)
 	}

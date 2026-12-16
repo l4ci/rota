@@ -228,7 +228,7 @@ func TestReapPreviewThenApply(t *testing.T) {
 
 	code, out, _ = rotaInWith(t, deps, root, "--json", "reap", "--apply")
 	d = data(t, out)
-	if code != 0 || d["changed"] != true || !reflect.DeepEqual(d["reaped"], []any{"worktree:old", "branch:kit/9-gone"}) {
+	if code != 0 || d["changed"] != true || !reflect.DeepEqual(d["reaped"], []any{"worktree:old", "branch:kit/9-gone", "branch:kit/1-old"}) {
 		t.Fatalf("apply = %d %v", code, d)
 	}
 	for name, gone := range map[string]bool{"old": true, "dirty": false, "live": false} {
@@ -237,7 +237,7 @@ func TestReapPreviewThenApply(t *testing.T) {
 			t.Errorf("worktree %s: gone=%v", name, err != nil)
 		}
 	}
-	if _, out, _ = rotaInWith(t, deps, root, "--json", "reap"); !reflect.DeepEqual(candIDs(data(t, out)), []string{"worktree:dirty held", "branch:kit/1-old"}) { // old's branch is unowned only now
+	if _, out, _ = rotaInWith(t, deps, root, "--json", "reap"); !reflect.DeepEqual(candIDs(data(t, out)), []string{"worktree:dirty held"}) {
 		t.Errorf("after apply: %s", out)
 	}
 }
@@ -257,6 +257,72 @@ func TestReapKindFilterAndUnknownKind(t *testing.T) {
 	if code, _, _ := rotaInWith(t, deps, root, "--json", "reap", "--repo", "x"); code != 2 {
 		t.Errorf("--repo exit %d, want 2", code)
 	}
+}
+
+func TestReapApplyClearsWorktreeAndItsBranch(t *testing.T) {
+	for _, kinds := range []string{"", "process,systmp,worktree,branch", "worktree", "branch"} {
+		t.Run(kinds, func(t *testing.T) {
+			root, deps := reapProject(t, nil, true)
+			gittest.Run(t, root, "branch", "-D", "kit/9-gone")
+			args := []string{"--json", "reap", "--apply"}
+			if kinds != "" {
+				args = append(args, "--kind", kinds)
+			}
+			code, out, errOut := rotaInWith(t, deps, root, args...)
+			if code != 0 {
+				t.Fatalf("apply = %d %s %s", code, out, errOut)
+			}
+			got := data(t, out)["reaped"]
+			want := []any{"worktree:old", "branch:kit/1-old"}
+			if kinds == "worktree" {
+				want = []any{"worktree:old"}
+			} else if kinds == "branch" {
+				want = []any{}
+			}
+			t.Logf("apply runs=1; reaped=%v", got)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("reaped = %v, want %v", got, want)
+			}
+			res, err := git.Exec(context.Background(), root, "branch", "--list", "kit/1-old")
+			if err != nil || res.ExitCode != 0 {
+				t.Fatalf("read branches: %+v %v", res, err)
+			}
+			wantBranch := kinds == "worktree" || kinds == "branch"
+			if (strings.TrimSpace(res.Stdout) != "") != wantBranch {
+				t.Fatalf("branch exists = %v, want %v", res.Stdout, wantBranch)
+			}
+		})
+	}
+}
+
+func TestReapRediscoveryFailureKeepsTheFreedBranch(t *testing.T) {
+	root, deps := reapProject(t, nil, true)
+	before := deps.ReapEnv
+	removed := false
+	deps.ReapEnv = func(ctx context.Context, root string) (round.Env, reap.HostOps) {
+		e, ops := before(ctx, root)
+		e.Git = func(ctx context.Context, dir string, args ...string) (git.Result, error) {
+			if removed && strings.Join(args, " ") == "worktree list --porcelain" {
+				return git.Result{ExitCode: 128, Stderr: "cannot read worktrees"}, nil
+			}
+			res, err := git.Exec(ctx, dir, args...)
+			if len(args) > 1 && args[0] == "worktree" && args[1] == "remove" && err == nil && res.ExitCode == 0 {
+				removed = true
+			}
+			return res, err
+		}
+		return e, ops
+	}
+	code, out, _ := rotaInWith(t, deps, root, "--json", "reap", "--apply", "--kind", "worktree,branch")
+	d := data(t, out)
+	failed := d["failed"].([]any)
+	if code != 1 || len(failed) != 1 || failed[0].(map[string]any)["id"] != "rediscovery" {
+		t.Fatalf("apply = %d %v", code, d)
+	}
+	if !reflect.DeepEqual(d["reaped"], []any{"worktree:old", "branch:kit/9-gone"}) || d["changed"] != true {
+		t.Fatalf("completed removals lost: %v", d)
+	}
+	gittest.Run(t, root, "show-ref", "--verify", "refs/heads/kit/1-old")
 }
 
 func TestReapHostDownListsNoWorktrees(t *testing.T) {
@@ -284,7 +350,7 @@ func TestReapFailureExitsOneWithData(t *testing.T) {
 	if code != 1 || len(failed) != 1 || failed[0].(map[string]any)["id"] != "tab:w9:t1" {
 		t.Fatalf("apply = %d %v", code, d)
 	}
-	if !reflect.DeepEqual(d["reaped"], []any{"worktree:old", "branch:kit/9-gone"}) || d["changed"] != true {
+	if !reflect.DeepEqual(d["reaped"], []any{"worktree:old", "branch:kit/9-gone", "branch:kit/1-old"}) || d["changed"] != true {
 		t.Errorf("the rest must still be removed: %v", d)
 	}
 }
@@ -300,7 +366,7 @@ func TestReapApplyClosesDeadTab(t *testing.T) {
 	ops.tabs[1].Cwds = []string{filepath.Join(root, ".worktrees", "live")}
 	_, out, _ := rotaInWith(t, deps, root, "--json", "reap", "--apply")
 	d := data(t, out)
-	if !reflect.DeepEqual(d["reaped"], []any{"worktree:old", "branch:kit/9-gone", "tab:w5:t1"}) {
+	if !reflect.DeepEqual(d["reaped"], []any{"worktree:old", "branch:kit/9-gone", "tab:w5:t1", "branch:kit/1-old"}) {
 		t.Fatalf("reaped = %v", d["reaped"])
 	}
 	if !reflect.DeepEqual(ops.removed, []string{"tab w5:t1"}) {

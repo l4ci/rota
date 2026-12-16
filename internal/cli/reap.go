@@ -92,7 +92,11 @@ func reapVerb(fs *flag.FlagSet) RunFunc {
 		}
 		var applied reap.Result
 		if *apply {
-			applied = reap.Apply(ctx, in, found.Candidates)
+			selected := kinds
+			if len(selected) == 0 {
+				selected = reap.Kinds
+			}
+			applied = reap.Apply(ctx, in, found.Candidates, selected...)
 			for _, w := range applied.Warnings {
 				c.Warn("%s", w)
 			}

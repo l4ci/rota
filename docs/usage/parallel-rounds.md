@@ -636,7 +636,10 @@ clock keeps the poll time in that case.
 - **herdr**: pinned to **0.9.x** (built against 0.9.3, socket protocol 22); another minor
   exits 5. One `events.subscribe` over `HERDR_SOCKET_PATH` carries a
   `pane.agent_status_changed` subscription per watched pane, so N slots cost one
-  connection.
+  connection. A failed agent lookup or an unreadable pane ID refuses the watch
+  with an error naming the target. Only `agent_not_found` skips a target's
+  subscription; when all agents are absent, the watch needs no socket connection
+  and remains cancellable.
 - **tmux**: no event stream and no agent status, so the verb re-captures the panes every
   `--settle` seconds (default 5) inside its own process.
 - **Timeout** exits 1 with `data.timedOut: true` and every slot's state; it is an answer,
@@ -1824,6 +1827,11 @@ checks the same evidence before a release (exit 0 with the record, 3 with `reaso
 It requires the selected base checked out clean of tracked changes in the project
 root; `--base` overrides `git.baseBranch`. It works on support machines and reads
 no live forge state.
+
+The autopilot refuses to tick when `round-autopilot.json` cannot be read or parsed.
+Wind-down also refuses before verifying or parking slots if it cannot read that stop
+state. Repair the file before retrying; a missing file or one from another round
+starts with empty state.
 
 After the slot outcomes, wind-down prints the same table as `rota round summary` for the round it
 closed (and `--json` adds it as `summary`). With no ledger it prints nothing extra.

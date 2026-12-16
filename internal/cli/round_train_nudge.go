@@ -357,7 +357,12 @@ func waitingPRs(c *Ctx, root string) []waitingPR {
 	state := roundtick.State{}
 	if round, ok := reg.Round(); ok {
 		if cd, ok := c.CommonDirOK(root); ok {
-			state = roundtick.LoadState(cd, round)
+			var err error
+			state, err = roundtick.LoadState(cd, round)
+			if err != nil {
+				c.Warn("%v", err)
+				return nil
+			}
 		}
 	}
 	out, err := waitingPRsWithState(c, root, state)

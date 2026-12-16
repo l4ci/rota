@@ -331,7 +331,7 @@ func (w *tickWorld) Root() string { return w.root }
 
 // Stop re-reads the stored stop value: state is the snapshot taken at tick
 // entry, and a wind-down can set the flag after it.
-func (w *tickWorld) Stop() (bool, string) {
+func (w *tickWorld) Stop() (bool, string, error) {
 	return w.renv.Stop.Load(w.commonDir, w.round)
 }
 

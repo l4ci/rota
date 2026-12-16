@@ -96,7 +96,7 @@ func ArchiveMilestoneFiles(root string, apply bool) ([]string, error) {
 	if err != nil || len(names) == 0 {
 		return names, err
 	}
-	dest := rotatree.File(root, "archive", rotatree.MilestonesDir)
+	dest := rotatree.File(root, rotatree.ArchiveDir, rotatree.MilestonesDir)
 	for _, n := range names {
 		if _, err := os.Lstat(filepath.Join(dest, n)); err == nil {
 			return nil, fmt.Errorf("archive already holds %s: move or remove one of the two copies, then rerun", filepath.Join(dest, n))

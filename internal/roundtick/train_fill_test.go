@@ -122,7 +122,7 @@ func TestTickTrainFillReportsChangesAcrossRestart(t *testing.T) {
 	cd := t.TempDir()
 	tick := func(want string) {
 		t.Helper()
-		LoadState(cd, 40).Apply(&e)
+		loadState(t, cd, 40).Apply(&e)
 		r, err := Run(context.Background(), e)
 		if err != nil {
 			t.Fatal(err)
@@ -143,7 +143,7 @@ func TestTickTrainFillReportsChangesAcrossRestart(t *testing.T) {
 	tick("")
 	f.queued = []string{"#1"}
 	tick("holding train for main: 1/4 ready, oldest waited 7m of 20m")
-	if key := LoadState(cd, 40).Filling["main"]; key != "main:1/4" {
+	if key := loadState(t, cd, 40).Filling["main"]; key != "main:1/4" {
 		t.Fatalf("persisted fill key=%q, want base/count/max without elapsed time", key)
 	}
 }

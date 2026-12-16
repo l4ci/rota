@@ -41,8 +41,6 @@ const (
 	Refusal
 	// Invalid: backlog.ErrInvalid (exit 2).
 	Invalid
-	// NotPorted: backlog.ErrNotPorted (exit 71).
-	NotPorted
 	// ConfigUsage: a malformed or unknown key, a bad value or a project-owned
 	// key (exit 2).
 	ConfigUsage
@@ -62,7 +60,7 @@ const (
 	// NotFound is both not-found kinds.
 	NotFound = BacklogNotFound | TrackerNotFound
 	// Backlog is every class a backlog verb sees.
-	Backlog = NotFound | Tracker | Exiter | Refusal | Invalid | NotPorted
+	Backlog = NotFound | Tracker | Exiter | Refusal | Invalid
 )
 
 // Options is what differs between verb families.
@@ -169,8 +167,6 @@ func translate(err error, o Options) (any, error) {
 		return nil, &exitcode.Error{Exit: exitcode.ExitResolution, Message: err.Error()}
 	case has(Invalid) && errors.Is(err, backlog.ErrInvalid):
 		return nil, &exitcode.Error{Exit: exitcode.ExitUsage, Message: err.Error()}
-	case has(NotPorted) && errors.Is(err, backlog.ErrNotPorted):
-		return nil, &exitcode.Error{Exit: exitcode.ExitNotImplemented, Message: err.Error()}
 	case has(Lock) && errors.Is(err, fsio.ErrLockTimeout):
 		return nil, &exitcode.Error{Exit: exitcode.ExitRetry, Message: err.Error()}
 	case has(Unreadable) && (errors.Is(err, fsio.ErrUnreadable) || errors.Is(err, fsio.ErrLinkRefused)):

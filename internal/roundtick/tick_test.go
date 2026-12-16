@@ -1193,7 +1193,7 @@ func TestStopSeenMidTickStillSavesState(t *testing.T) {
 	if err := SaveState(cd, 3, r); err != nil {
 		t.Fatal(err)
 	}
-	s := LoadState(cd, 3)
+	s := loadState(t, cd, 3)
 	if len(s.Reported) == 0 || !s.Stopped {
 		t.Fatalf("saved state %+v: want the reported items kept and the stop intact", s)
 	}

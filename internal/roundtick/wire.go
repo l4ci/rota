@@ -68,7 +68,7 @@ type World interface {
 	// Stop reads the round's stored stop value afresh, never a copy taken at
 	// tick entry: stopped is true while the round winds down, reason says why
 	// (StopVerifyFailed, or empty).
-	Stop() (stopped bool, reason string)
+	Stop() (stopped bool, reason string, err error)
 	// FollowUp supplies the follow-up step (#2580); the zero value has none.
 	FollowUp() FollowUpSources
 	Audit(Action)
@@ -110,7 +110,13 @@ func NewEnv(w World, cfg Config) Env {
 	}
 	k := &wiring{w: w, e: &e, bypass: map[string]bool{}}
 	e.Capped = w.Capped
-	e.Stop = func() error { return StopError(w.Stop()) }
+	e.Stop = func() error {
+		stopped, reason, err := w.Stop()
+		if err != nil {
+			return err
+		}
+		return StopError(stopped, reason)
+	}
 	e.Slots = func() []Slot { return SlotsOf(w.TolerantRegistry().Slots()) }
 	e.Active = func() []string {
 		active, _ := round.Members(w.TolerantRegistry(), set)

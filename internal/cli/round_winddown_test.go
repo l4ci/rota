@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/worker"
 	"os"
 	"path/filepath"
@@ -75,7 +76,11 @@ func TestWindDownPrintsWarningsOnError(t *testing.T) {
 		t.Errorf("buffered-hits warning dropped on error (exit %d):\n%s", code, se.String())
 	}
 	// An error outcome resumes the autopilot (only a failed verify keeps it stopped).
-	if roundtick.LoadState(cd, 1).Stopped {
+	st, err := roundtick.LoadState(cd, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Stopped {
 		t.Error("an errored wind-down left the autopilot stopped")
 	}
 }
@@ -148,7 +153,10 @@ func TestWindDownVerifyFailureKeepsTickStateAndReceipts(t *testing.T) {
 	if _, status, err := le.Read(cd); err != nil || status != roundlease.Live {
 		t.Errorf("a failed verify keeps the lease: status %v, err %v", status, err)
 	}
-	st := roundtick.LoadState(cd, 1)
+	st, err := roundtick.LoadState(cd, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if st.Held["ben"] != "12" || !st.Stopped {
 		t.Errorf("tick state lost or not stopped after a failed verify: %+v", st)
 	}
@@ -199,7 +207,11 @@ func TestWindDownVerifyFailedThenErrorStaysStopped(t *testing.T) {
 	if code == 0 || strings.Contains(out, "verdict") {
 		t.Fatalf("want an error exit before any result (exit %d)\n%s%s", code, out, errOut)
 	}
-	if st := roundtick.LoadState(cd, rnd); !st.Stopped || st.StoppedReason != roundtick.StopVerifyFailed {
+	st, err := roundtick.LoadState(cd, rnd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Stopped || st.StoppedReason != roundtick.StopVerifyFailed {
 		t.Errorf("a red verify then an error must stay stopped with its reason: %+v\n%s%s", st, out, errOut)
 	}
 	if !strings.Contains(errOut, "autopilot stays stopped") {
@@ -220,7 +232,11 @@ func TestWindDownPreVerifyErrorRestoresStopped(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("want a refusal, got 0\n%s%s", out, errOut)
 	}
-	if st := roundtick.LoadState(cd, rnd); !st.Stopped || st.StoppedReason != roundtick.StopVerifyFailed {
+	st, err := roundtick.LoadState(cd, rnd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Stopped || st.StoppedReason != roundtick.StopVerifyFailed {
 		t.Errorf("a pre-verify error must restore the prior stop and its reason: %+v\n%s%s", st, out, errOut)
 	}
 }
@@ -411,5 +427,25 @@ func TestWindDownWithBrokenTrackerKeepsClaims(t *testing.T) {
 				t.Errorf("exit %d, want %d\n%s%s", code, want, so.String(), se.String())
 			}
 		})
+	}
+}
+
+func TestWindDownUnreadableStateRefusesBeforeVerify(t *testing.T) {
+	dir, cd, _ := startedRound(t, `"touch verified"`)
+	path := rotastate.File(cd, roundtick.StateFile)
+	const truncated = `{"round":1,"stopped":true,`
+	if err := os.WriteFile(path, []byte(truncated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := windDown(t, dir)
+	if code == 0 || !strings.Contains(errOut, "state file unreadable") {
+		t.Fatalf("want unreadable state refusal, exit %d: %s%s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "verified")); !os.IsNotExist(err) {
+		t.Fatalf("verify ran despite unreadable stop: %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != truncated {
+		t.Fatalf("state overwritten: %q, %v", got, err)
 	}
 }

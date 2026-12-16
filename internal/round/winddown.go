@@ -47,7 +47,7 @@ const StopVerifyFailed = "verify-failed"
 // round lease. WindDown owns the protocol; the implementation only stores it.
 type AutopilotStop interface {
 	// Load returns the stop state stored for the round (zero when none).
-	Load(commonDir string, round int) (stopped bool, reason string)
+	Load(commonDir string, round int) (stopped bool, reason string, err error)
 	// Set stops or resumes the round's autopilot, recording the reason.
 	Set(commonDir string, round int, stopped bool, reason string) error
 	// Clear removes the state of a finished round.
@@ -121,7 +121,11 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 	res.Round = lease.Round
 	// An autopilot watch must not assign or merge while the base is being
 	// re-verified: stop it first, and settle its state once the outcome is known.
-	defer e.stopAutopilot(cd, &res, &err)()
+	settle, err := e.stopAutopilot(cd, &res, &err)
+	if err != nil {
+		return res, err
+	}
+	defer settle()
 
 	// What each slot held, before parking clears it.
 	before := map[string]SlotOutcome{}
@@ -365,12 +369,15 @@ func refuseHeldClaims(root string, roster []string, cause error) error {
 // error, or --no-verify with work held) restores what it found; a green verify
 // with work still held resumes it; a finished round clears the state. Write
 // failures land in res.StopErr and Warnings, never silently.
-func (e Env) stopAutopilot(cd string, res *WoundDown, errp *error) (settle func()) {
+func (e Env) stopAutopilot(cd string, res *WoundDown, errp *error) (settle func(), err error) {
 	if e.Stop == nil {
-		return func() {}
+		return func() {}, nil
 	}
 	rnd := res.Round
-	priorStopped, priorReason := e.Stop.Load(cd, rnd)
+	priorStopped, priorReason, err := e.Stop.Load(cd, rnd)
+	if err != nil {
+		return nil, err
+	}
 	fail := func(err error) {
 		if err != nil {
 			res.StopErr = errors.Join(res.StopErr, err)
@@ -389,7 +396,7 @@ func (e Env) stopAutopilot(cd string, res *WoundDown, errp *error) (settle func(
 		default:
 			fail(e.Stop.Clear(cd))
 		}
-	}
+	}, nil
 }
 
 // requireBase refuses unless the project root is on the base with no tracked

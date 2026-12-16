@@ -29,7 +29,7 @@ func WriteUserFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	return writeTarget(path, target, via, data)
+	return writeTarget(path, target, via, data, 0o666)
 }
 
 // WriteProjectFile is WriteUserFile for a file inside the project at root (an
@@ -38,11 +38,17 @@ func WriteUserFile(path string, data []byte) error {
 // the way, under root and outside root's .git (CheckProjectFile). root must be
 // set: there is no unbounded project write.
 func WriteProjectFile(root, path string, data []byte) error {
+	return WriteProjectFileMode(root, path, data, 0o666)
+}
+
+// WriteProjectFileMode is WriteProjectFile with perm for a new file, subject
+// to the process umask. An existing file keeps its permission bits.
+func WriteProjectFileMode(root, path string, data []byte, perm os.FileMode) error {
 	target, via, err := checkProjectFile(root, path)
 	if err != nil {
 		return err
 	}
-	return writeTarget(path, target, via, data)
+	return writeTarget(path, target, via, data, perm)
 }
 
 // CheckProjectFile resolves path, through linked parent directories and a
@@ -83,10 +89,10 @@ func resolveOrRefuse(path string) (target, via string, err error) {
 	return target, via, nil
 }
 
-// writeTarget writes target, which path resolves to, keeping its mode. When
-// path went through a link (via), a failure is the user's layout and is
-// refused naming path, the link and the target.
-func writeTarget(path, target, via string, data []byte) error {
+// writeTarget writes target, which path resolves to, keeping its mode or
+// using perm for a new file. When path went through a link (via), a failure
+// is the user's layout and is refused naming path, the link and the target.
+func writeTarget(path, target, via string, data []byte, perm os.FileMode) error {
 	if via != "" {
 		if _, err := os.Stat(filepath.Dir(target)); errors.Is(err, os.ErrNotExist) {
 			return refuseLink(path, target, via, "whose directory does not exist; create it or remove the link")
@@ -94,7 +100,7 @@ func writeTarget(path, target, via string, data []byte) error {
 	}
 	fi, err := os.Stat(target)
 	if errors.Is(err, os.ErrNotExist) {
-		err = WriteFileAtomic(target, data)
+		err = writeFileAtomic(target, data, perm, false)
 	} else if err == nil {
 		err = WriteFileAtomicMode(target, data, fi.Mode().Perm())
 	}

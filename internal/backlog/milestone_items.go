@@ -8,9 +8,9 @@ import (
 	"github.com/l4ci/rota/internal/section"
 )
 
-// milestoneItems is the open items tagged with mid, in backlog order, as the
+// openMilestoneItems is the open items tagged with mid, in backlog order, as the
 // milestone's generated Items section lists them.
-func milestoneItems(rows []Row, mid string) []ms.ItemRef {
+func openMilestoneItems(rows []Row, mid string) []ms.ItemRef {
 	byID := map[string]Row{}
 	for _, r := range rows {
 		byID[r.ID] = r
@@ -98,7 +98,7 @@ func (f *File) milestoneItems(mid string) ([]ms.ItemRef, error) {
 		if err != nil {
 			return err
 		}
-		items = milestoneItems(rows, mid)
+		items = openMilestoneItems(rows, mid)
 		seen := map[string]bool{}
 		items = append(items, closedMilestoneItems(section.Body(d.backlog, "Completed"), mid, seen)...)
 		items = append(items, closedMilestoneItems(d.archive, mid, seen)...)

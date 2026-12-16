@@ -38,7 +38,7 @@ func TestTickFirstFailedHeadReportExplainsRetry(t *testing.T) {
 				if err := SaveState(cd, 40, first); err != nil {
 					t.Fatal(err)
 				}
-				LoadState(cd, 40).Apply(&e)
+				loadState(t, cd, 40).Apply(&e)
 				f.queued = nil
 				second, err := Run(context.Background(), e)
 				if err != nil || len(second.New) != 0 || len(second.NeedsYou) != 1 || second.NeedsYou[0].Why != want {
@@ -73,7 +73,7 @@ func TestTickFailedHeadWaitsForPushAcrossRestart(t *testing.T) {
 				cd := t.TempDir()
 				tick := func() {
 					t.Helper()
-					LoadState(cd, 40).Apply(&e)
+					loadState(t, cd, 40).Apply(&e)
 					r, err := Run(context.Background(), e)
 					if err != nil {
 						t.Fatal(err)
@@ -142,7 +142,7 @@ func TestTickTransientRefusalRetriesSameHead(t *testing.T) {
 				if err := SaveState(cd, 40, first); err != nil {
 					t.Fatal(err)
 				}
-				LoadState(cd, 40).Apply(&e)
+				loadState(t, cd, 40).Apply(&e)
 				// The external condition clears, with the slot still done at X.
 				f.gateOut, f.trainOut = nil, nil
 				second, err := Run(context.Background(), e)
