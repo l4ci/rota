@@ -8,6 +8,7 @@ import (
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -481,11 +482,14 @@ func TestNudgeAndTickAgreeOnReadiness(t *testing.T) {
 			} else if code == 0 {
 				t.Fatal("missing base must fail depth resolution")
 			}
-			c := &Ctx{Deps: deps, ctx: context.Background()}
+			c := &Ctx{Deps: deps, ctx: context.Background(), Stderr: io.Discard}
 			nudge := waitingPRs(c, dir)
 			tick := (&tickWorld{c: c, root: dir}).Waiting()
 			if len(nudge) != 1 || len(tick) != 1 {
 				t.Fatalf("nudge %+v tick %+v", nudge, tick)
+			}
+			if tc.depth == "" && !strings.Contains(tick[0].ReadErr, "review depth") {
+				t.Fatalf("unresolved depth must be reported as a read error, got %q", tick[0].ReadErr)
 			}
 			var since time.Time
 			if tc.reviewed && tc.depth != "none" {
@@ -493,7 +497,7 @@ func TestNudgeAndTickAgreeOnReadiness(t *testing.T) {
 			} else if tc.ready && !tc.immediate {
 				since = done
 			}
-			want := roundtick.ReadyPR{PR: "#11", Reviewed: tc.ready, ReadySince: since, Immediate: tc.immediate}
+			want := roundtick.ReadyPR{PR: "#11", Reviewed: tc.ready, ReadySince: since, Immediate: tc.immediate, ReadErr: tick[0].ReadErr}
 			if tick[0] != want || nudge[0].Reviewed != want.Reviewed || nudge[0].ReadySince != want.ReadySince || nudge[0].Immediate != want.Immediate {
 				t.Errorf("nudge %+v tick %+v; want %+v", nudge[0], tick[0], want)
 			}
