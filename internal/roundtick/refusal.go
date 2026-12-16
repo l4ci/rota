@@ -33,6 +33,7 @@ const (
 // TestRefusalKindsAreClassified fails on one that is missing.
 var refusalScopes = map[string]refusalScope{
 	blockedby.NotReady:       scopeItem,
+	blockedby.ClosedItem:     scopeItem,
 	blockedby.Overlap:        scopeItem,
 	blockedby.Claimed:        scopeItem,
 	blockedby.ClaimLost:      scopeItem,
