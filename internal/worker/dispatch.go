@@ -327,6 +327,15 @@ func (e Env) sendSigned(ctx context.Context, t *dispatchTarget, slot, payload st
 func sendFailure(h host.Host, slot string, res DispatchResult, changed bool, sendErr error) (DispatchResult, error) {
 	if receipts(h) {
 		res.Delivery = coreOutcome(sendErr)
+		if errors.Is(sendErr, host.ErrDeliveryUnknown) {
+			return res, &exitcode.Error{
+				Exit:     exitcode.ExitUnavailable,
+				Message:  fmt.Sprintf("slot '%s': Core cannot confirm whether the worker received the message (%v)", slot, sendErr),
+				Hint:     "Inspect the original terminal with: herdr-core read " + host.HandleAddress(res.Handle) + ". Retrying the identical dispatch is safe: it reconciles the saved receipt without pasting another copy. Do not paste the brief by hand.",
+				Cause:    sendErr,
+				KeepData: true,
+			}
+		}
 		if errors.Is(sendErr, host.ErrSubmitted) {
 			res.Warnings = append(res.Warnings, "Core submitted the message; pickup remains unconfirmed. Monitor or retry the same message to reconcile; do not paste another copy.")
 			return res, nil

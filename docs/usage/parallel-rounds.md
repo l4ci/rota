@@ -230,9 +230,11 @@ composer marker; a placeholder belonging to another harness remains draft
 text. Unknown layouts refuse dispatch; clear the draft or resolve the
 unsupported rendering before retrying. Retry the same message to reconcile its
 saved signed payload. An uncertain send is retained as unknown and never
-pasted again automatically. Inspect the original worker's screen first. If the
-maintainer confirms that nothing was typed, clear that unknown delivery
-without sending input:
+pasted again automatically. Dispatch reports `delivery: unknown` with exit 5
+and a `herdr-core read <address>` command to inspect the original worker's
+screen. Retrying the identical dispatch safely checks the saved receipt without
+pasting another copy. If the maintainer confirms that nothing was typed, clear
+that unknown delivery without sending input:
 
 ```bash
 rota worker dispatch ben --confirm-not-submitted
