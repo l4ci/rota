@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,4 +124,14 @@ func (k IssueKey) Seq() (int, bool) {
 	_, n, _ := strings.Cut(string(k), "-")
 	v, err := strconv.Atoi(n)
 	return v, err == nil
+}
+
+// projectKey refuses keys outside the configured project before reads or writes,
+// including paths that can resolve an issue from a cached id.
+func projectKey(key IssueKey, project, tracker string) (IssueKey, error) {
+	k, ok := ParseKey(string(key))
+	if _, numbered := k.Seq(); !ok || !numbered || !strings.EqualFold(k.Project(), project) {
+		return "", &Error{Kind: KindNotFound, Code: 1, Message: fmt.Sprintf("not an issue of %s project %s: %q", tracker, project, string(key))}
+	}
+	return k, nil
 }

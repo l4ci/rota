@@ -295,6 +295,10 @@ func (j *Jira) path(key IssueKey, rest string) (string, error) {
 	if _, numbered := k.Number(); !ok || numbered {
 		return "", &Error{Kind: KindNotFound, Code: 1, Message: "not a Jira issue key: " + strconv.Quote(string(key))}
 	}
+	k, err := projectKey(k, j.project, "Jira")
+	if err != nil {
+		return "", err
+	}
 	return "/issue/" + url.PathEscape(string(k)) + rest, nil
 }
 
@@ -700,19 +704,15 @@ func (j *Jira) marked(key IssueKey, props map[string]json.RawMessage) markedComm
 			if err != nil {
 				return "", err
 			}
-			for _, c := range comments {
-				if c.ID != id {
-					continue
-				}
-				// A rota comment's shown text is the visible part of the body kept
-				// in its properties: restoring that source avoids the lossy
-				// ADF-to-markdown round trip the listing went through.
-				if full, ok, err := j.loadState(ctx, key, id); err == nil && ok {
-					return shownText(full), nil
-				}
-				return c.Body, nil
+			c, err := issueComment(comments, id, "Jira")
+			if err != nil {
+				return "", err
 			}
-			return "", &Error{Kind: KindNotFound, Code: 1, Message: "Jira comment " + id + " not found"}
+			// Prefer the stored source over the lossy ADF-to-markdown listing.
+			if full, ok, err := j.loadState(ctx, key, id); err == nil && ok {
+				return shownText(full), nil
+			}
+			return c.Body, nil
 		},
 		post: func(ctx context.Context, shown string) (string, error) {
 			p, err := j.path(key, "/comment")
@@ -790,6 +790,13 @@ func (j *Jira) EditComment(ctx context.Context, key IssueKey, commentID, body st
 func (j *Jira) DeleteComment(ctx context.Context, key IssueKey, commentID string) error {
 	p, err := j.path(key, "/comment/"+url.PathEscape(commentID))
 	if err != nil {
+		return err
+	}
+	comments, err := j.comments(ctx, key, nil)
+	if err != nil {
+		return err
+	}
+	if _, err := issueComment(comments, commentID, "Jira"); err != nil {
 		return err
 	}
 	old, err := j.stateParts(ctx, key, commentID)
