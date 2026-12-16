@@ -93,7 +93,7 @@ func newFollowUp(f verdict.Finding, pr, kind, v string) followUp {
 		fmt.Fprintf(&b, "\nPatch:\n\n%sdiff\n%s\n%s\n", fence, patch, fence)
 	}
 	ac := neutralAC
-	if fix := strings.TrimSpace(f.Fix); fix != "" {
+	if fix := strings.Join(strings.Fields(f.Fix), " "); fix != "" {
 		ac = fix
 	}
 	key := findingKey(title, f.File)

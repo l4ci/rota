@@ -51,6 +51,43 @@ func TestFileFollowUpsOnIssueBackend(t *testing.T) {
 	}
 }
 
+// A finding's free-text fix stays one criterion on both create and append.
+func TestFileFollowUpsMultilineFix(t *testing.T) {
+	for _, tc := range []struct{ name, fix, want string }{
+		{"checkbox", "rename it\n- [ ] also check x", "rename it - [ ] also check x"},
+		{"CRLF checkbox", " rename it\r\n\t- [ ] also check x\r\n", "rename it - [ ] also check x"},
+		{"prose", "rename it\n\nthen check x", "rename it then check x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			be, tr := followUpIssues()
+			root := t.TempDir()
+			fs := []verdict.Finding{{Severity: "minor", Title: "one", Fix: tc.fix}}
+			id, added, err := FileFollowUps(be, root, fs, "#77", "review-quality", "FAIL")
+			if err != nil || added != 1 {
+				t.Fatalf("create: id=%q added=%d err=%v", id, added, err)
+			}
+			criteria, duplicates := acceptance.Parse(tr.Issues[0].Body)
+			t.Logf("criteria per multiline Fix: %d", len(criteria))
+			if len(criteria) != 1 || len(duplicates) != 0 || !strings.Contains(tr.Issues[0].Body, "- [ ] AC-1: "+tc.want+"\n") {
+				t.Fatalf("want exactly one criterion line with the full fix:\n%s", tr.Issues[0].Body)
+			}
+			fs = append(fs, verdict.Finding{Severity: "minor", Title: "two", Fix: tc.fix})
+			next, added, err := FileFollowUps(be, root, fs, "#77", "review-quality", "FAIL")
+			if err != nil || next != id || added != 1 {
+				t.Fatalf("append: id=%q added=%d err=%v", next, added, err)
+			}
+			body := tr.Issues[0].Body
+			criteria, duplicates = acceptance.Parse(body)
+			if len(criteria) != 2 || len(duplicates) != 0 || criteria[0].ID != "AC-1" || criteria[1].ID != "AC-2" || !strings.Contains(body, "- [ ] AC-2: "+tc.want+"\n") {
+				t.Fatalf("append changed criterion numbering or split the fix:\n%s", body)
+			}
+			if numbered, changed := acceptance.Number(body); changed || numbered != body {
+				t.Fatal("filed criteria still need numbering")
+			}
+		})
+	}
+}
+
 // The item body is the shape round's deferredDependency (via verdict.IsDeferredFinding) and the gate read:
 // a Problem block per finding, the finding's fix (else the neutral line) as its criterion.
 func TestFollowUpBodyShape(t *testing.T) {
