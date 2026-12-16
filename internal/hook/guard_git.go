@@ -16,25 +16,14 @@ type gitCall struct {
 	sub        string
 	args       []string
 	dirUnknown bool
-	// pushConfig is the first per-call config pair or GIT_CONFIG* variable
-	// that may redirect a bare push ("" when there is none).
-	pushConfig string
-	// mapConfig is the first per-call config pair that may map a push source
-	// to another destination ("" when there is none).
-	mapConfig string
-	// alias is the first per-call config pair or GIT_CONFIG* variable that
-	// defines an alias; opaqueConfig the first whose key the guard cannot
-	// read. An alias renames the subcommand (#5133).
-	alias, opaqueConfig string
-	hooksConfig         string
+	config     configFacts
 }
 
 var guardedGitSubcommands = []string{"push", "reset", "branch", "clean", "add"}
 
 func (g *guard) git(call guardCall) error {
 	args, lost, sc := call.args, call.lost, call.scope
-	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree, pushConfig: sc.configEnv, mapConfig: sc.configMap,
-		alias: sc.configAlias, opaqueConfig: sc.configOpaque}
+	c := gitCall{dir: g.cwd, gitDir: sc.gitDir, workTree: sc.workTree, config: sc.config}
 	if sc.chdir {
 		c.dir = sc.dir
 	}
@@ -59,14 +48,14 @@ loop:
 			i += 2
 		case a == "-c" || a == "--config-env":
 			if i+1 < len(args) {
-				c.configPair(a+" ", args[i+1], call.hidden(i+1))
+				c.config.addFlag(a+" ", args[i+1], call.hidden(i+1))
 			}
 			i += 2
 		case strings.HasPrefix(a, "--config-env="):
-			c.configPair("--config-env=", strings.TrimPrefix(a, "--config-env="), call.hidden(i))
+			c.config.addFlag("--config-env=", strings.TrimPrefix(a, "--config-env="), call.hidden(i))
 			i++
 		case strings.HasPrefix(a, "-c"):
-			c.configPair("-c", a[2:], call.hidden(i))
+			c.config.addFlag("-c", a[2:], call.hidden(i))
 			i++
 		case a == "--super-prefix" || a == "--namespace":
 			i += 2
@@ -129,10 +118,10 @@ loop:
 // unknown sub ("") is not a builtin.
 func (g *guard) aliased(c gitCall, sub string) bool {
 	switch {
-	case c.alias != "":
-		g.deny("git %s defines an alias, which can rename the subcommand; run the command plainly", c.alias)
-	case c.opaqueConfig != "" && !gitBuiltins[sub]:
-		g.deny("guard cannot read the config key in %s, which could define an alias; run the command plainly", c.opaqueConfig)
+	case c.config.alias != "":
+		g.deny("git %s defines an alias, which can rename the subcommand; run the command plainly", c.config.alias)
+	case c.config.opaque != "" && !gitBuiltins[sub]:
+		g.deny("guard cannot read the config key in %s, which could define an alias; run the command plainly", c.config.opaque)
 	default:
 		return false
 	}
@@ -195,9 +184,9 @@ func (g *guard) expandedGitSubcommand(c gitCall, args []string, lost []bool, sc 
 		o := sc
 		o.chdir, o.dir = true, ""
 		o.gitDir, o.workTree = c.gitDir, c.workTree
-		o.configEnv, o.configMap = c.pushConfig, c.mapConfig
-		if o.configOpaque == "" {
-			o.configOpaque = "an expanded word"
+		o.config = c.config
+		if o.config.opaque == "" {
+			o.config.opaque = "an expanded word"
 		}
 		err := g.git(guardCall{program: "git", args: args, lost: lost, scope: o})
 		denied = g.reason != "" || err != nil
@@ -210,8 +199,8 @@ func (g *guard) expandedGitSubcommand(c gitCall, args []string, lost []bool, sc 
 }
 
 func (g *guard) gitCall(c gitCall) error {
-	if c.hooksConfig != "" {
-		g.deny("git %s overrides core.hooksPath and disables worker hooks", c.hooksConfig)
+	if c.config.hooks != "" {
+		g.deny("git %s overrides core.hooksPath and disables worker hooks", c.config.hooks)
 		return nil
 	}
 	switch c.sub {
@@ -250,29 +239,6 @@ func (c *gitCall) chdir(d string) {
 	}
 	c.dir = joinDir(c.dir, d)
 	c.dirUnknown = c.dir == ""
-}
-
-// configPair records a `-c key=val` or `--config-env key=VAR` pair that may
-// redirect a bare push, or whose key the guard cannot read (#4826), and one
-// that defines an alias (#5133). opt is how the option was spelled, for the
-// refusal; a hidden pair may hold its substitution in the key.
-func (c *gitCall) configPair(opt, pair string, unreadable bool) {
-	key, _, _ := strings.Cut(pair, "=")
-	if strings.EqualFold(key, "core.hooksPath") {
-		c.hooksConfig = opt + pair
-	}
-	switch {
-	case isAliasKey(key) && c.alias == "":
-		c.alias = opt + key
-	case (unreadable || key == "" || includesConfig(key)) && c.opaqueConfig == "":
-		c.opaqueConfig = opt + pair
-	}
-	if c.pushConfig == "" && redirectsPush(key) {
-		c.pushConfig = pair
-	}
-	if c.mapConfig == "" && mapsPush(key) {
-		c.mapConfig = pair
-	}
 }
 
 // redirectsPush reports a config key that can move the target of a push with no
@@ -761,8 +727,8 @@ func (g *guard) upstream(c gitCall, what string) (up, name string, err error) {
 // upstream and the configured target are judged (#4826). named says the line
 // spells out the remote.
 func (g *guard) refspecless(c gitCall, remote string, named, force bool) error {
-	if c.pushConfig != "" {
-		g.deny("git push with no refspec under per-call config %s: it can redirect the push; name your own branch", c.pushConfig)
+	if c.config.push != "" {
+		g.deny("git push with no refspec under per-call config %s: it can redirect the push; name your own branch", c.config.push)
 		return nil
 	}
 	check := g.barePush
@@ -917,8 +883,8 @@ func pushRemotes(cfg map[string][]string, cur, remote string, named bool) []stri
 // source up in remote.<name>.push and pushes to the destination found there.
 // A per-call config pair may add such a mapping the guard cannot read.
 func (g *guard) mappedPush(c gitCall, remote string, named bool, spec string, force bool) ([]pushDest, error) {
-	if c.mapConfig != "" {
-		g.deny("git push %s under per-call config %s: it can redirect the push; name the destination", spec, c.mapConfig)
+	if c.config.maps != "" {
+		g.deny("git push %s under per-call config %s: it can redirect the push; name the destination", spec, c.config.maps)
 		return nil, nil
 	}
 	if c.dir == "" {
