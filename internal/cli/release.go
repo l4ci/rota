@@ -255,27 +255,37 @@ func releaseNotes(fs *flag.FlagSet) RunFunc {
 		if *since != "" {
 			rng = *since + "..HEAD"
 		}
-		res, err := c.deps().Repo(dir).Run(c.Context(), "log", rng, "--pretty="+release.LogFormat, "--no-merges")
+		out, err := releaseGitLog(c, dir, rng, "--pretty="+release.LogFormat)
 		if err != nil {
-			return Result{}, gitErr(err)
+			return Result{}, err
 		}
-		if res.ExitCode != 0 {
-			msg := strutil.FirstLine(res.Stderr)
-			if msg == "" {
-				msg = "git log failed"
-			}
-			if releaseRevErr.MatchString(res.Stderr) {
-				return Result{}, Resolution("%s", msg)
-			}
-			return Result{}, Unavailable("%s", msg)
-		}
-		notes := release.CommitNotes(res.Stdout)
+		notes := release.CommitNotes(out)
 		md := release.ToH3(notes.Markdown)
 		if notes.Unbucketed {
 			c.Warn("%d of %d commits are in Other: bucketing needs conventional-commit prefixes; use --from issues <MNN> as an alternative", notes.Other, notes.Total)
 		}
 		return Result{Data: jsonx.Obj("from", "commits", "markdown", md, "empty", pystr.Strip(md) == "", "unbucketed", notes.Unbucketed, "other", notes.Other, "total", notes.Total), Text: md}, nil
 	}
+}
+
+// releaseGitLog is the one `git log` both notes modes run over a range: merge
+// commits excluded, a bad revision exit 3, any other git failure exit 5.
+func releaseGitLog(c *Ctx, dir, rng, format string) (string, error) {
+	res, err := c.deps().Repo(dir).Run(c.Context(), "log", rng, format, "--no-merges")
+	if err != nil {
+		return "", gitErr(err)
+	}
+	if res.ExitCode != 0 {
+		msg := strutil.FirstLine(res.Stderr)
+		if msg == "" {
+			msg = "git log failed"
+		}
+		if releaseRevErr.MatchString(res.Stderr) {
+			return "", Resolution("%s", msg)
+		}
+		return "", Unavailable("%s", msg)
+	}
+	return res.Stdout, nil
 }
 
 // releaseNotAtUmbrella rejects an issue-only verb at an umbrella root
@@ -531,14 +541,11 @@ func releaseNotesIssues(c *Ctx, mid, since string) (Result, error) {
 		if err != nil {
 			return Result{}, err
 		}
-		res, err := c.deps().Repo(dir).Run(c.Context(), "log", "--format=%s", since+"..HEAD")
+		out, err := releaseGitLog(c, dir, since+"..HEAD", "--format=%s")
 		if err != nil {
-			return Result{}, gitErr(err)
+			return Result{}, err
 		}
-		if res.ExitCode != 0 {
-			return Result{}, Resolution("git log %s..HEAD failed: %s", since, pystr.Strip(res.Stderr))
-		}
-		for _, s := range pystr.Splitlines(res.Stdout) {
+		for _, s := range pystr.Splitlines(out) {
 			if pystr.Strip(s) != "" && !releaseTagged.MatchString(s) {
 				other = append(other, "- "+s)
 			}
