@@ -246,9 +246,6 @@ func (s Store) AmendDecision(topic, title, part, body string) (bool, error) {
 			leading := old[:lead]
 			if part != "rule" && decisionBlockStart(strings.TrimSpace(body)) {
 				leading = "\n"
-				if strings.Contains(raw, "\r\n") {
-					leading = "\r\n"
-				}
 			}
 			next = raw[:span.start] + leading + strings.TrimSpace(body) + old[tail:] + raw[span.end:]
 		} else {
@@ -289,15 +286,11 @@ func decisionSetStatus(raw, status string) (string, error) {
 			pos = span.start
 		}
 	}
-	nl := "\n"
-	if strings.Contains(raw, "\r\n") {
-		nl = "\r\n"
-	}
 	before := raw[:pos]
-	if !strings.HasSuffix(before, nl+nl) {
-		before = strings.TrimRight(before, "\r\n") + nl + nl
+	if !strings.HasSuffix(before, "\n\n") {
+		before = strings.TrimRight(before, "\r\n") + "\n\n"
 	}
-	next := before + "*Status.* " + status + nl + nl + raw[pos:]
+	next := before + "*Status.* " + status + "\n\n" + raw[pos:]
 	if problems := ParseDecision(next).errors; len(problems) > 0 {
 		return "", decisionInvalid("%s", strings.Join(problems, "; "))
 	}
