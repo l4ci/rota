@@ -26,10 +26,8 @@ type MergePorts struct {
 	Checkout Checkout // where the merge runs; scopes worktree cleanup
 }
 
-// BranchMovedError and PostMergeError preserve the ship API while local
-// landing owns the pin and its post-merge read-back.
+// BranchMovedError preserves the ship API while local landing owns the pin.
 type BranchMovedError = land.BranchMovedError
-type PostMergeError = land.PostMergeError
 
 // MergeBranch merges branch into base with --no-ff and deletes it if its tip
 // still matches the pin, returning the merge commit's short hash. A moved tip
@@ -123,7 +121,7 @@ func MergePR(be PRMerger, pr int, items []string, approve backlog.MergeApprover)
 		}
 		return MergedPR{}, &UnprovenError{IDs: ids}
 	}
-	return MergedPR{SHA: res.SHA[:min(7, len(res.SHA))], Closed: res.Closed, Failed: res.Failed}, nil
+	return MergedPR{SHA: strutil.ShortSHA(res.SHA), Closed: res.Closed, Failed: res.Failed}, nil
 }
 
 // landForge lands the PR pinned to its verified head and deletes the branch.
