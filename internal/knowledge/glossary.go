@@ -185,7 +185,8 @@ func buildEntry(t Term, today string) string {
 }
 
 // CheckAliasCollisions returns one message per conflict: an alias owned by
-// another existing term, or claimed by two terms of the batch.
+// another existing term, claimed by two terms of the batch, or equal to the
+// name of another term (existing or in the batch).
 func CheckAliasCollisions(existing, candidates []Term) []string {
 	var out []string
 	owner := map[string]string{}
@@ -199,6 +200,13 @@ func CheckAliasCollisions(existing, candidates []Term) []string {
 		line int
 	}
 	batch := map[string]claim{}
+	names := map[string]string{}
+	for _, e := range existing {
+		names[strings.ToLower(e.Name)] = e.Name
+	}
+	for _, c := range candidates {
+		names[strings.ToLower(c.Name)] = c.Name
+	}
 	for _, c := range candidates {
 		ck := strings.ToLower(c.Name)
 		prefix := ""
@@ -207,6 +215,10 @@ func CheckAliasCollisions(existing, candidates []Term) []string {
 		}
 		for _, a := range c.Aliases {
 			al := strings.ToLower(a)
+			if n, ok := names[al]; ok && al != ck {
+				out = append(out, fmt.Sprintf("%salias '%s' on '%s' collides with the term named '%s'", prefix, a, c.Name, n))
+				continue
+			}
 			if o, ok := owner[al]; ok && o != ck {
 				ownerName := o
 				for _, e := range existing {
@@ -471,7 +483,7 @@ func (s Store) glossaryImportLocked(scope, manifest string, touch bool) (terms [
 
 // GlossaryRead prints the entries named by terms from the Glossary of the
 // umbrella and, for a sub-repo scope, of the sub-repo, each under a
-// "> from:" line. A term with no match prints nothing.
+// "> from:" line. A term matches by name or alias; no match prints nothing.
 func (s Store) GlossaryRead(scope string, terms []string) (string, []string, error) {
 	wanted := map[string]bool{}
 	for _, t := range terms {
@@ -502,10 +514,18 @@ func (s Store) GlossaryRead(scope string, terms []string) (string, []string, err
 			return "", nil, err
 		}
 		for _, e := range glossaryBlocks(raw) {
-			if !wanted[strings.ToLower(e.name)] {
+			hit := []string{}
+			for _, k := range append([]string{e.name}, e.aliases...) {
+				if k = strings.ToLower(k); wanted[k] {
+					hit = append(hit, k)
+				}
+			}
+			if len(hit) == 0 {
 				continue
 			}
-			matched[strings.ToLower(e.name)] = true
+			for _, k := range hit {
+				matched[k] = true
+			}
 			if printed {
 				b.WriteString("\n")
 			}
@@ -525,7 +545,11 @@ func (s Store) GlossaryRead(scope string, terms []string) (string, []string, err
 	return b.String(), missing, nil
 }
 
-type glossaryBlock struct{ name, block string }
+type glossaryBlock struct {
+	name    string
+	aliases []string
+	block   string
+}
 
 // glossaryBlocks splits the Glossary body into (name, raw block) pairs.
 func glossaryBlocks(text string) []glossaryBlock {
@@ -533,7 +557,7 @@ func glossaryBlocks(text string) []glossaryBlock {
 	var out []glossaryBlock
 	for _, sp := range spans {
 		if sp.term != nil {
-			out = append(out, glossaryBlock{sp.term.Name, strings.TrimRight(sp.raw, "\n")})
+			out = append(out, glossaryBlock{sp.term.Name, sp.term.Aliases, strings.TrimRight(sp.raw, "\n")})
 		}
 	}
 	return out

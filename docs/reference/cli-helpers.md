@@ -234,7 +234,7 @@ All writes target the umbrella `.rota/DECISIONS.md`, reject `--repo`, and refres
 
 | Usage | What it does |
 |---|---|
-| `rota glossary read <term>…` | print term entries |
+| `rota glossary read <term>…` | print term entries; a term matches by name or alias |
 | `rota glossary write <term> --def <text> [--alias <a,b>] [--not <n,m>] [--touch]` | add or update one term |
 | `rota glossary import --body-file <path\|-> [--touch]` | add many terms atomically |
 
