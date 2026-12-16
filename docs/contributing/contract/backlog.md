@@ -297,7 +297,7 @@ shim: parse the labelled lines (`Backlog:`, `Active:` one per entry, `Recent:` t
 rota labels sync [--apply]
 repo: scoped
 data: {"apply": bool, "writable": bool, "changed": bool, "changes": [{"kind": "missing"|"metadata"|"default-overlap"|"unused-claim"|"unknown", "name": string, "description": string, "color": string, "current"?: {"name": string, "description": string, "color": string}}]}
-exit: 3 with the file backend (there are no tracker labels); 5 when the tracker cannot list label definitions; tracker
+exit: 4 `blockedBy: backend` with the file backend (there are no tracker labels); 5 when the tracker cannot list label definitions; tracker
 old: none (#2136)
 note: dry run by default: no tracker writes, including when labels are missing. The registry resolves configured names, project extras and review labels. All open issues are read without backlog filters to identify claim labels still in use; a closed issue does not keep a claim definition active. A read failure stops before any writes.
 note: registry definitions and open prefixes use the issue tracker's label-name rule, as the doctor labels check does. A case variant on GitHub, Linear or It's a Plan is recognized and can report metadata drift; GitLab and Jira match exactly. Existing spelling is preserved.
