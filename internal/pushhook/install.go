@@ -10,6 +10,7 @@ import (
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/repos"
+	"github.com/l4ci/rota/internal/shlex"
 )
 
 // Executable names the installing binary; test fixtures point it at a built rota.
@@ -20,7 +21,7 @@ var Executable = os.Executable
 // cannot answer. PATH is only the fallback when the installer has moved, and
 // a fallback that predates pre-push fails with the fix, not "unknown command".
 func hookScript(exe string) string {
-	q := "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
+	q := shlex.QuoteAlways(exe)
 	return `#!/bin/sh
 rota_bin=` + q + `
 installed=$rota_bin
