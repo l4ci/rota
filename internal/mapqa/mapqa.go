@@ -150,41 +150,37 @@ func (e Entry) TouchedIn(repo git.Repo, root string) (time.Time, bool) {
 
 // MapIndexBlock is the body of the rota-map managed block.
 func MapIndexBlock(root string) (string, error) {
-	entries, err := Entries(root)
-	if err != nil {
-		return "", err
-	}
-	bullets := "- _(no subsystems yet — write `.rota/map/<name>.md` as you discover subsystems)_"
-	if len(entries) > 0 {
-		lines := make([]string, len(entries))
-		for i, e := range entries {
-			lines[i] = fmt.Sprintf("- **%s** — %s", e.Name, strutil.FirstNonEmpty(frontmatter.Str(e.FM, "summary"), "(no summary)"))
-		}
-		bullets = strings.Join(lines, "\n")
-	}
-	return "## Project Map\n\nSubsystems live in `.rota/MAP.md` (detail in `.rota/map/<name>.md`). Pull with `rota map query <name>`.\n\n" + bullets, nil
+	return indexBlock(root, rotatree.MapDir,
+		"## Project Map\n\nSubsystems live in `.rota/MAP.md` (detail in `.rota/map/<name>.md`). Pull with `rota map query <name>`.",
+		"- _(no subsystems yet — write `.rota/map/<name>.md` as you discover subsystems)_")
 }
 
 // QAIndexBlock is the body of the rota-qa managed block.
 func QAIndexBlock(root string) (string, error) {
-	entries, err := entriesIn(rotatree.File(root, rotatree.QADir))
+	return indexBlock(root, rotatree.QADir,
+		"## Project QA\n\nQA strategies live in `.rota/QA.md` (detail in `.rota/qa/<target>.md`). Pull with `rota qa query <target>`. `/rota-qa run` consumes these; the skill never hardcodes runners.",
+		"- _(no QA strategy yet — run `/rota-qa first-run` to scaffold)_")
+}
+
+// indexBlock renders either directory's entries with its intro and empty state.
+func indexBlock(root, dir, intro, empty string) (string, error) {
+	entries, err := entriesIn(rotatree.File(root, dir))
 	if err != nil {
 		return "", err
 	}
-	bullets := "- _(no QA strategy yet — run `/rota-qa first-run` to scaffold)_"
+	bullets := empty
 	if len(entries) > 0 {
 		lines := make([]string, len(entries))
 		for i, e := range entries {
-			lines[i] = fmt.Sprintf("- **%s** (%s) — %s", e.Name, strutil.FirstNonEmpty(frontmatter.Str(e.FM, "surface"), "?"), strutil.FirstNonEmpty(frontmatter.Str(e.FM, "summary"), "(no summary)"))
+			label := fmt.Sprintf("**%s**", e.Name)
+			if dir == rotatree.QADir {
+				label += " (" + strutil.FirstNonEmpty(frontmatter.Str(e.FM, "surface"), "?") + ")"
+			}
+			lines[i] = "- " + label + " — " + strutil.FirstNonEmpty(frontmatter.Str(e.FM, "summary"), "(no summary)")
 		}
 		bullets = strings.Join(lines, "\n")
 	}
-	return "## Project QA\n\nQA strategies live in `.rota/QA.md` (detail in `.rota/qa/<target>.md`). Pull with `rota qa query <target>`. `/rota-qa run` consumes these; the skill never hardcodes runners.\n\n" + bullets, nil
-}
-
-// WriteIndex upserts body as the key block of the project's instructions file.
-func WriteIndex(root, key, body string) (string, error) {
-	return section.UpsertManaged(root, key, strings.TrimRight(body, "\n"))
+	return intro + "\n\n" + bullets, nil
 }
 
 // Subsystem is one row of Stats.

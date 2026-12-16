@@ -4,8 +4,6 @@ import (
 	"context"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/stamp"
-	"os"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -55,26 +53,6 @@ func TestQueryReadsQADir(t *testing.T) {
 	got, missing, err := Query(root, "qa", []string{"cli"})
 	if err != nil || got != "Run it\n" || len(missing) != 0 {
 		t.Errorf("Query = (%q, %v, %v)", got, missing, err)
-	}
-}
-
-func TestWriteIndexUpsertsBlock(t *testing.T) {
-	root := t.TempDir()
-	write(t, root, "AGENTS.md", "# Title\n")
-	if _, err := WriteIndex(root, "rota-map", "first body\n\n"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := WriteIndex(root, "rota-map", "second body"); err != nil {
-		t.Fatal(err)
-	}
-	var found string
-	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
-		if raw, err := os.ReadFile(filepath.Join(root, name)); err == nil && strings.Contains(string(raw), "second body") {
-			found = string(raw)
-		}
-	}
-	if found == "" || strings.Contains(found, "first body") || strings.Count(found, "second body") != 1 {
-		t.Errorf("instructions file after two writes = %q, want one block with the second body", found)
 	}
 }
 

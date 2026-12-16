@@ -127,19 +127,20 @@ func TestMigrateSeenRoundTripsStamp(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 0
-	for _, b := range parseBullets(goFile(t, f)) {
+	file := goFile(t, f)
+	for _, b := range parseBullets(file) {
 		if strings.Contains(b.Stamp, "seen:") {
 			n++
 			if _, err := ParseSeen(b.Seen.String()); err != nil || len(b.Seen) == 0 {
 				t.Errorf("%s: seen %v does not re-parse: %v", b.Title, b.Seen, err)
 			}
 		}
-		if b.Title == "Plus" && b.Source != "kluft+Upracked" {
-			t.Errorf("source = %q", b.Source)
+		if b.Title == "Plus" && !strings.Contains(b.Stamp, " source:kluft+Upracked ") {
+			t.Errorf("stamp = %q", b.Stamp)
 		}
-		if strings.Contains(b.Body, "(seen on") {
-			t.Errorf("%s: suffix left in %q", b.Title, b.Body)
-		}
+	}
+	if strings.Contains(file, "(seen on") {
+		t.Errorf("suffix left in %q", file)
 	}
 	if n != 6 {
 		t.Fatalf("stamps with seen: = %d", n)

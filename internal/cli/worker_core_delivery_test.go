@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -246,4 +247,49 @@ func TestWorkerDispatchConfirmDeliveredBusyRelay(t *testing.T) {
 	if code, _, _ := rotaInWith(t, deps, dir, "worker", "dispatch", "absent", "--confirm-delivered"); code != 3 {
 		t.Fatalf("missing slot confirmation exit=%d, want 3", code)
 	}
+}
+
+// Unknown delivery must stay distinguishable from a definite send failure in
+// both the JSON envelope and the operator's recovery instructions.
+func TestWorkerDispatchUnknownCodexDelivery(t *testing.T) {
+	for name, sendErr := range map[string]error{
+		"unknown":            host.ErrDeliveryUnknown,
+		"possibly submitted": errors.Join(host.ErrDeliveryUnknown, host.ErrMaybeSubmitted),
+	} {
+		t.Run(name, func(t *testing.T) {
+			deps := testDeps()
+			dir := workerProject(t, `{"round":{"dispatch":"herdr-core"}}`)
+			rotaInWith(t, deps, dir, "worker", "pool", "init", "--slots", "1", "--base", "main")
+			h := &unknownDeliveryCoreHost{cliHost: &cliHost{inSession: true, core: true, sendErr: sendErr}}
+			useCodex(deps, h, "codex-cli 0.200.0", true)
+			brief := bodyFile(t, "work once")
+			args := []string{"worker", "dispatch", "w1", "--body-file", brief, "--task", "T1", "--kind", "codex"}
+			code, out, stderr := rotaInWith(t, deps, dir, append(args, "--json")...)
+			if code != ExitUnavailable {
+				t.Errorf("unknown delivery exit = %d, want unavailable: %s %s", code, out, stderr)
+			}
+			if d := data(t, out); d["delivery"] != "unknown" || d["slot"] != "w1" || d["handle"] != "rota:w1" || d["address"] != "rota:w1" {
+				t.Errorf("unknown delivery data lost: %v", d)
+			}
+			errData, _ := envelope(t, out)["error"].(map[string]any)
+			hint, _ := errData["hint"].(string)
+			if !strings.Contains(hint, "herdr-core read rota:w1") || !strings.Contains(hint, "Retrying the identical dispatch is safe") || !strings.Contains(hint, "Do not paste the brief by hand.") || strings.Contains(out, "never picked up") {
+				t.Errorf("missing uncertainty/recovery hint: %s", out)
+			}
+			// Human output on an identical retry must keep the same guidance.
+			code, out, stderr = rotaInWith(t, deps, dir, args...)
+			if code != ExitUnavailable || !strings.Contains(stderr, "herdr-core read rota:w1") || !strings.Contains(stderr, "cannot confirm whether the worker received") || !strings.Contains(stderr, "Do not paste the brief by hand.") || strings.Contains(stderr, "never picked up") {
+				t.Errorf("human retry: exit %d, stdout %s, stderr %s", code, out, stderr)
+			}
+		})
+	}
+}
+
+type unknownDeliveryCoreHost struct{ *cliHost }
+
+func (*unknownDeliveryCoreHost) Kind() host.Kind { return host.HerdrCore }
+func (h *unknownDeliveryCoreHost) Capabilities() host.Capabilities {
+	c := host.CapabilitiesOf(h)
+	c.DeliveryReconciler = cliReceipts{}
+	return c
 }

@@ -101,10 +101,12 @@ func memberTargets(it landing.Integration) []string {
 // since, and writing the older list would drop their Closes lines. Callers hold
 // the integration lock (openIntegrationPRVia), so no train changes it meanwhile.
 func openIntegrationPR(ctx context.Context, f tracker.Forge, root string, it landing.Integration) (string, error) {
-	if reg, err := worker.LoadRegistry(root); err == nil {
-		if fresh, ok := reg.IntegrationByBranch(it.Branch); ok {
-			it = fresh
-		}
+	reg, err := worker.LoadRegistry(root)
+	if err != nil {
+		return it.PR, fmt.Errorf("reading the integration record before writing the PR body: %w", err)
+	}
+	if fresh, ok := reg.IntegrationByBranch(it.Branch); ok {
+		it = fresh
 	}
 	body := worker.IntegrationPRBody(it)
 	if it.PR != "" {

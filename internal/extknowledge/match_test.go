@@ -118,3 +118,12 @@ func TestMatchShowsRecheckMarker(t *testing.T) {
 		t.Errorf("no marker: %q", res.Text)
 	}
 }
+
+// --match searches the title without its ** even when the title is padded.
+func TestBulletTextStripsPaddedTitleMarkers(t *testing.T) {
+	l := "- ** Foo ** — Body <!-- 2026-01-02 -->"
+	b := parseBullets(l)[0]
+	if got := bulletText(b, []string{l}); got != "foo — body" {
+		t.Fatalf("bulletText = %q", got)
+	}
+}

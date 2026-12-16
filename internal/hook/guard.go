@@ -30,10 +30,10 @@ type GuardEnv struct {
 	Toplevel func(dir string) (string, error)
 	Upstream func(dir string) (up, branch string, err error)
 	Config   func(dir string) (map[string][]string, error)
-	// Base returns the project base branch ("" when unknown); main and master
-	// are always treated as base branches. A getter for the same reason as
-	// Worktree. Nil means unknown.
-	Base func() string
+	// Bases returns the extra branches workers must never push to besides main
+	// and master (nil when unknown): the slot's protected bases and the project
+	// base. A getter for the same reason as Worktree. Nil means unknown.
+	Bases func() []string
 }
 
 const maxGuardDepth = 8

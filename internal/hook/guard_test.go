@@ -658,7 +658,7 @@ func TestGuardForceWithLeaseUpstreamElsewhere(t *testing.T) {
 
 func TestGuardForceUpstreamIsConfiguredBase(t *testing.T) {
 	env := guardEnv()
-	env.Base = func() string { return gBranch } // the checked-out branch is the configured base
+	env.Bases = func() []string { return []string{gBranch} } // the checked-out branch is the configured base
 	if got := Guard("git push --force-with-lease", env); got == "" {
 		t.Error("allowed a refspec-less force push whose upstream is the configured base")
 	}
@@ -745,7 +745,7 @@ func TestGuardBarePushUpstream(t *testing.T) {
 				_, branch, _ := strings.Cut(tc.upstream, "/")
 				return tc.upstream, branch, nil
 			}
-			env.Base = func() string { return tc.base }
+			env.Bases = func() []string { return []string{tc.base} }
 			got := Guard("git push", env)
 			if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
 				t.Errorf("upstream %q base %q: %q, want %q", tc.upstream, tc.base, got, tc.want)

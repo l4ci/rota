@@ -3,6 +3,7 @@ package hook
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/shlex"
@@ -241,7 +242,7 @@ func ensureHook(hooks *jsonx.Object, event, matcher, command string) (bool, erro
 	found, changed := false, false
 	walkMarked(arr, func(gobj, h *jsonx.Object, c string) walkVerdict {
 		found = true
-		if c != command {
+		if !sameHookCommand(c, command) {
 			h.Set("command", command)
 			changed = true
 		}
@@ -274,6 +275,20 @@ func ensureHook(hooks *jsonx.Object, event, matcher, command string) (bool, erro
 	group.Set("hooks", []any{entry})
 	hooks.Set(event, append(arr, group))
 	return true, nil
+}
+
+// sameHookCommand reports whether the stored hook command is current: equal to
+// the canonical one, or the same command with a path-qualified rota word (a
+// GUI-launched Claude has no rota on PATH). Rewriting that to the bare form
+// would leave a hook that no longer resolves.
+func sameHookCommand(stored, canonical string) bool {
+	stored = strings.TrimSpace(stored)
+	if stored == canonical {
+		return true
+	}
+	_, sTail, _ := strings.Cut(stored, " ")
+	_, cTail, _ := strings.Cut(canonical, " ")
+	return HasMarker(stored) && sTail == cTail
 }
 
 // hasUnmarked reports whether the group holds a command rota did not write.
