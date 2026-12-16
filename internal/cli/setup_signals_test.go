@@ -276,6 +276,32 @@ func TestSetupIssuesSourceSignal(t *testing.T) {
 	}
 }
 
+func TestSetupHostlessOriginNoForgeSignal(t *testing.T) {
+	for _, remote := range []string{"/srv/github-mirror.git", "file:///srv/gitlab/x.git", "../github/x"} {
+		for _, installed := range []bool{false, true} {
+			name := remote + "/missing CLI"
+			var onPath []string
+			if installed {
+				name = remote + "/installed CLI"
+				onPath = []string{"gh", "glab"}
+			}
+			t.Run(name, func(t *testing.T) {
+				code, out, ran := signalRun(t, signalRepo(t, remote), onPath, "--list", "--json")
+				if code != 0 {
+					t.Fatalf("exit %d: %s", code, out)
+				}
+				got, evidence, has := sugg(t, out, "issues.source")
+				if has || got != "" || evidence != "" {
+					t.Errorf("hostless origin suggests %q (%q, present %v), want no signal", got, evidence, has)
+				}
+				if len(ran) != 0 {
+					t.Errorf("hostless origin probed %v, want no processes", ran)
+				}
+			})
+		}
+	}
+}
+
 func TestSetupGlobalBeatsSignalAndSkipsProbe(t *testing.T) {
 	dir := signalRepo(t, "git@github.com:acme/x.git")
 	gdir := isolateGlobal(t)

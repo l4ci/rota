@@ -95,7 +95,7 @@ func readSetupSignals(c *Ctx, dir string, answered map[string]bool) map[string]s
 
 // issuesSourceSignal is the forge named by origin's host, when its CLI is
 // installed and signed in; file when origin names a forge whose CLI is not
-// ready. No origin, or a host that is neither, is no signal.
+// ready. No origin, a hostless origin, or a host that is neither, is no signal.
 func issuesSourceSignal(c *Ctx, dir string, run func(...string) (string, bool), onPath func(string) bool, skip bool) (setupSignal, bool) {
 	if skip {
 		return setupSignal{}, false
@@ -105,6 +105,9 @@ func issuesSourceSignal(c *Ctx, dir string, run func(...string) (string, bool), 
 		return setupSignal{}, false
 	}
 	host := remoteurl.Parse(raw).Host
+	if host == "" {
+		return setupSignal{}, false
+	}
 	forge := tracker.ProviderFromURL(raw)
 	if forge == tracker.ProviderUnknown {
 		return setupSignal{}, false
