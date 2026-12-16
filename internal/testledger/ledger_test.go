@@ -140,6 +140,7 @@ func TestExcusesRejectsUnnamedFailures(t *testing.T) {
 		{"go build", goFailure + "FAIL\tpkg [build failed]\nFAIL\n"},
 		{"go panic", goFailure + "panic: boom\nFAIL\n"},
 		{"go timeout", goFailure + "panic: test timed out after 1m\nFAIL\n"},
+		{"go permission denied", goFailure + "open fixture: permission denied\nFAIL\n"},
 		{"go later command", goFailure + "FAIL\nvet: unused variable\n"},
 		{"js build", jsFailure + "error during build:\n Tests  1 failed (1)\n"},
 		{"js with panic", jsFailure + "panic: boom\n Tests  1 failed (1)\n"},
