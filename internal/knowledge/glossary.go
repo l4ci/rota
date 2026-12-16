@@ -33,7 +33,7 @@ type Term struct {
 
 var (
 	// termHead is the one rule for a term line, shared by the reader
-	// (glossaryBlocks) and the writer (ParseGlossary): a bold name, then an
+	// (glossaryBlocks) and the writer (parseGlossaryKeep): a bold name, then an
 	// optional "—", ":" or "-" separator and the definition. Rendering writes
 	// the canonical "— def" form; every other shape keeps its text.
 	termHead  = regexp.MustCompile(`^- \*\*([^*]+)\*\*\s*(?:[—:-]\s*)?(.*?)\s*$`)
@@ -78,7 +78,7 @@ func blockEnd(lines []string, from int) int {
 }
 
 // scanGlossary is the one scanner of a "## Glossary" body, used by the writer
-// (ParseGlossary) and the reader (glossaryBlocks). lead is the prose before the
+// (parseGlossaryKeep) and the reader (glossaryBlocks). lead is the prose before the
 // first bullet; spans follow in document order.
 func scanGlossary(body string) (lead string, spans []glossSpan) {
 	lines := splitKeep(body)
@@ -136,14 +136,9 @@ func parseTermBlock(m []string, subs []string) Term {
 	return t
 }
 
-// ParseGlossary reads the entries of a "## Glossary" body in document order.
-// leading is the prose before the first entry (or the "(no terms yet)" note).
-func ParseGlossary(body string) (entries []Term, leading string) {
-	entries, leading, _ = parseGlossaryKeep(body)
-	return entries, leading
-}
-
-// parseGlossaryKeep is ParseGlossary plus the unparsed text. Text after a term
+// parseGlossaryKeep reads the entries of a "## Glossary" body in document order,
+// with leading (the prose before the first entry, or the "(no terms yet)"
+// note) and the unparsed text. Text after a term
 // travels with it (keyed by lowercased name) when the entries are re-sorted;
 // two terms with the same lowercased name share one key, so their kept text
 // merges under the last of them. Spans keep their inner newlines; only the

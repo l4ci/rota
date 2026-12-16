@@ -23,7 +23,7 @@ func (s Store) DecisionsQuery(topics []string) (text string, missing []string, e
 
 func queryTopics(content string, topics []string) (string, []string, error) {
 	var names []string
-	for _, t := range decisionSections(content) {
+	for _, t := range section.Topics(content) {
 		names = append(names, t.Name)
 	}
 	wanted := map[string]bool{}
@@ -41,7 +41,7 @@ func queryTopics(content string, topics []string) (string, []string, error) {
 		}
 	}
 	var matched []string
-	for _, t := range decisionSections(content) {
+	for _, t := range section.Topics(content) {
 		if wanted[strings.ToLower(t.Name)] {
 			matched = append(matched, "## "+t.Name+"\n"+strings.TrimRight(t.Body, " \t\n\r\f\v")+"\n")
 		}
@@ -60,7 +60,7 @@ func (s Store) DecisionsStats() ([]Stat, error) {
 	var stats = []Stat{}
 	content = ActiveDecisions(content)
 	// Keep each count attached to the body selected by the topic reader.
-	for _, t := range decisionSections(content) {
+	for _, t := range section.Topics(content) {
 		count := 0
 		for _, line := range decisionLines(t.Body) {
 			if line.structural && strings.HasPrefix(line.text, "### ") {
@@ -80,7 +80,7 @@ func (s Store) DecisionTopicNames() ([]string, error) {
 		return nil, err
 	}
 	var names []string
-	for _, t := range decisionSections(ActiveDecisions(content)) {
+	for _, t := range section.Topics(ActiveDecisions(content)) {
 		if t.Name != "" && strings.TrimSpace(t.Body) != "" {
 			names = append(names, t.Name)
 		}
@@ -135,6 +135,3 @@ func (s Store) CheckDecisions() (DecisionCheck, error) {
 	}
 	return CheckDecisions(content), nil
 }
-
-// decisionSections uses the shared fence-aware topic boundaries for readers.
-func decisionSections(content string) []section.Topic { return section.Topics(content) }
