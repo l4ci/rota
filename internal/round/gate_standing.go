@@ -27,14 +27,6 @@ func (g GateStanding) Stale() bool {
 	return g.Failed && g.SHA != "" && g.Head != "" && strutil.SameSHA(g.SHA, g.Head)
 }
 
-// Short is a sha cut to seven characters.
-func Short(sha string) string {
-	if len(sha) > 7 {
-		return sha[:7]
-	}
-	return sha
-}
-
 // StandingOf reads the newest gate row of slot's PR that recorded a head.
 // A train member row has no head and is skipped.
 func StandingOf(entries []ledger.Entry, slot, pr, head string) GateStanding {

@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/postgate"
+	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
 	"math/bits"
 	"os"
@@ -1189,7 +1190,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 		want, _ := t.git(root, "rev-parse", tips[passing]+"^{tree}")
 		commit, _ := t.git(root, "rev-parse", "HEAD")
 		if tree != "" && tree == want && commit != "" {
-			rec := VerifiedBase{Base: o.Base, Commit: commit, Tree: tree, By: VerifiedByTrain, Target: strings.Join(res.Landed, ","), At: e.Now().UTC().Format(time.RFC3339), Commands: p.in.cfg.Full}
+			rec := VerifiedBase{Base: o.Base, Commit: commit, Tree: tree, By: VerifiedByTrain, Target: strings.Join(res.Landed, ","), At: stamp.Format(e.Now()), Commands: p.in.cfg.Full}
 			if err := RecordVerifiedBase(ctx, e.Git, root, rec); err != nil {
 				res.Notes = append(res.Notes, verifiedBaseNotSaved(err))
 			}

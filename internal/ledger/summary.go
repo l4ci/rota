@@ -405,8 +405,8 @@ func (s Summary) Text() string {
 	tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "ISSUE\tSLOT\tHARNESS\tACCOUNT\tPR\tASSIGNED\tDONE\tWALL\tBOUNCES\tGATE\tMERGED\tQUOTA SHARE")
 	for _, r := range s.Issues {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", strutil.OrDefault(r.Issue, "-"), strutil.OrDefault(r.Slot, "-"), strutil.OrDefault(r.Harness, "-"), strutil.OrDefault(r.Account, "-"),
-			strutil.OrDefault(r.PR, "-"), clock(r.AssignedAt), clock(r.DoneAt), wall(r.WallSeconds), r.Bounces, strutil.OrDefault(r.Gate, "-"), gateOutcome(r), share(r.QuotaShare))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", strutil.FirstNonEmpty(r.Issue, "-"), strutil.FirstNonEmpty(r.Slot, "-"), strutil.FirstNonEmpty(r.Harness, "-"), strutil.FirstNonEmpty(r.Account, "-"),
+			strutil.FirstNonEmpty(r.PR, "-"), clock(r.AssignedAt), clock(r.DoneAt), wall(r.WallSeconds), r.Bounces, strutil.FirstNonEmpty(r.Gate, "-"), gateOutcome(r), share(r.QuotaShare))
 	}
 	tw.Flush()
 	fmt.Fprintln(&b, "\nquota share is the account headroom points spent between assign and done; n/a when no meter reads it (codex, unknown).")
@@ -441,7 +441,7 @@ func (s Summary) Text() string {
 	}
 	tw = tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 	for _, a := range s.Audit {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", strutil.OrDefault(a.Target, "-"), a.TS.UTC().Format("01-02 15:04"), a.Gate, a.Verb, a.Note)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", strutil.FirstNonEmpty(a.Target, "-"), a.TS.UTC().Format("01-02 15:04"), a.Gate, a.Verb, a.Note)
 	}
 	tw.Flush()
 	return b.String()

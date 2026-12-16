@@ -173,8 +173,8 @@ func (s notes) List(milestone string) ([]Entry, error) {
 	out := []Entry{}
 	for _, p := range plans {
 		fm, _ := frontmatter.Parse(p.Text)
-		e := entryOf(fm, p.Milestone+"-"+p.Unit, strutil.OrDefault(frontmatter.Str(fm, "milestone"), p.Milestone), "", "slice")
-		e.Unit = strutil.OrDefault(frontmatter.Str(fm, "unit"), p.Unit)
+		e := entryOf(fm, p.Milestone+"-"+p.Unit, strutil.FirstNonEmpty(frontmatter.Str(fm, "milestone"), p.Milestone), "", "slice")
+		e.Unit = strutil.FirstNonEmpty(frontmatter.Str(fm, "unit"), p.Unit)
 		out = append(out, e)
 	}
 	return out, nil

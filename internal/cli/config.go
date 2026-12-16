@@ -62,7 +62,7 @@ func updateVerb(fs *flag.FlagSet) RunFunc {
 		data := jsonx.Obj("installType", r.InstallType, "installRoot", r.InstallRoot,
 			"currentVersion", r.CurrentVersion, "latestVersion", r.LatestVersion,
 			"status", r.Status, "updateCommand", r.UpdateCommand)
-		text := fmt.Sprintf("rota %s (%s), latest %s: %s", strutil.OrDefault(r.CurrentVersion, "-"), r.InstallType, strutil.OrDefault(r.LatestVersion, "-"), r.Status)
+		text := fmt.Sprintf("rota %s (%s), latest %s: %s", strutil.FirstNonEmpty(r.CurrentVersion, "-"), r.InstallType, strutil.FirstNonEmpty(r.LatestVersion, "-"), r.Status)
 		if r.Status == "behind" {
 			text += "\nupdate with: " + r.UpdateCommand
 		}

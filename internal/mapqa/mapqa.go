@@ -158,7 +158,7 @@ func MapIndexBlock(root string) (string, error) {
 	if len(entries) > 0 {
 		lines := make([]string, len(entries))
 		for i, e := range entries {
-			lines[i] = fmt.Sprintf("- **%s** — %s", e.Name, strutil.OrDefault(frontmatter.Str(e.FM, "summary"), "(no summary)"))
+			lines[i] = fmt.Sprintf("- **%s** — %s", e.Name, strutil.FirstNonEmpty(frontmatter.Str(e.FM, "summary"), "(no summary)"))
 		}
 		bullets = strings.Join(lines, "\n")
 	}
@@ -175,7 +175,7 @@ func QAIndexBlock(root string) (string, error) {
 	if len(entries) > 0 {
 		lines := make([]string, len(entries))
 		for i, e := range entries {
-			lines[i] = fmt.Sprintf("- **%s** (%s) — %s", e.Name, strutil.OrDefault(frontmatter.Str(e.FM, "surface"), "?"), strutil.OrDefault(frontmatter.Str(e.FM, "summary"), "(no summary)"))
+			lines[i] = fmt.Sprintf("- **%s** (%s) — %s", e.Name, strutil.FirstNonEmpty(frontmatter.Str(e.FM, "surface"), "?"), strutil.FirstNonEmpty(frontmatter.Str(e.FM, "summary"), "(no summary)"))
 		}
 		bullets = strings.Join(lines, "\n")
 	}
