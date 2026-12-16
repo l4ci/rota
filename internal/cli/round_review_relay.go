@@ -79,7 +79,7 @@ func reviewOpts(c *Ctx, root string, set roundcfg.Settings, slot string) (round.
 			if n, ok := worker.PRRefNumber(s.PR()); ok {
 				pr, err := fg.PRView(ctx, n)
 				if err != nil {
-					return round.ReviewOpts{}, err
+					return round.ReviewOpts{}, trackerErr(err)
 				}
 				head = pr.HeadSHA
 			}
