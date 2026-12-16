@@ -170,7 +170,10 @@ func (r ReadinessReads) Of(p ReadinessPR) (Readiness, error) {
 	reviewOff := r.Fill.Enabled() && r.Policy.Default == config.DepthNone
 	if r.Fill.Enabled() && len(verdict.Recorded(p.Records, p.Head)) == 0 {
 		res, err := p.Depth()
-		reviewOff = err == nil && res.Depth == config.DepthNone
+		if err != nil {
+			return Readiness{}, fmt.Errorf("review depth: %w", err)
+		}
+		reviewOff = res.Depth == config.DepthNone
 	}
 	return ReadinessOf(ReadinessInput{
 		Head: p.Head, PR: p.PR, Names: []string{p.Target}, State: p.State,

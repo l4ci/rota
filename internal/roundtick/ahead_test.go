@@ -12,6 +12,7 @@ import (
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // #4247 AC-1, AC-2: a done slot whose PR is a merge target takes the next
@@ -474,8 +475,8 @@ func TestAssignAheadRefusalAfterQueueSwapsTarget(t *testing.T) {
 // verdicts are missing; a real review-missing keeps awaiting-review.
 func TestReviewProbeFailureIsNotAwaitingReview(t *testing.T) {
 	for why, kind := range map[string]string{
-		UnconfirmedPrefix + ": git fetch origin failed": "review-unconfirmed",
-		"waiting for review verdicts at head (x)":       "awaiting-review",
+		"cannot confirm review verdicts at head: git fetch origin failed": KindReviewUnconfirmed,
+		"waiting for review verdicts at head (x)":                         "awaiting-review",
 	} {
 		f := &fake{
 			slots:    []Slot{{Name: "ben", State: "done", Issue: "#1", PR: "#10"}},
@@ -514,5 +515,38 @@ func TestTickPassAssignsDoneSlotWithVerdicts(t *testing.T) {
 		if strings.HasPrefix(it.Kind, "awaiting-review") || it.Kind == "review-unconfirmed" {
 			t.Fatalf("stale review line: %+v", it)
 		}
+	}
+}
+
+// #5710 bounce: with train fill on, a PR whose readiness inputs failed to read
+// is review-unconfirmed with the cause; a PR that is read and not reviewed
+// stays awaiting-review.
+func TestTrainFillReadErrorIsReviewUnconfirmed(t *testing.T) {
+	for _, tc := range []struct{ readErr, kind string }{
+		{"PR body: forge unavailable", KindReviewUnconfirmed},
+		{"", "awaiting-review"},
+	} {
+		f := &fake{slots: []Slot{{Name: "wolf", State: "done", Issue: "#1", PR: "#11"}}}
+		e := f.env()
+		e.TrainFill = roundcfg.TrainFill{Minutes: 15}
+		e.TrainReady = func(string) bool { return false }
+		e.TrainUnconfirmed = func(string) string { return tc.readErr }
+		r, err := Run(context.Background(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !hasItem(r.NeedsYou, tc.kind, "wolf") {
+			t.Fatalf("readErr %q: want %s item, got %+v", tc.readErr, tc.kind, r.NeedsYou)
+		}
+	}
+}
+
+// A failed review-depth read with no verdict at head is a readiness error, so
+// the PR reads as unconfirmed rather than silently "not reviewed".
+func TestReadinessDepthErrorIsReported(t *testing.T) {
+	r := ReadinessReads{Fill: roundcfg.TrainFill{Minutes: 15}}
+	_, err := r.Of(ReadinessPR{Head: "abc", PR: "#1", Depth: func() (worker.ReviewDepth, error) { return worker.ReviewDepth{}, errors.New("issue read failed") }})
+	if err == nil || !strings.Contains(err.Error(), "review depth") {
+		t.Fatalf("err = %v, want a review depth error", err)
 	}
 }

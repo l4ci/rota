@@ -34,7 +34,7 @@ func (o readOnlyWorld) Landing(context.Context, postgate.Request) (postgate.Env,
 	return postgate.Env{}, postgate.Request{}, errReadOnlyWorld
 }
 func (o readOnlyWorld) Root() string { return o.w.Root() }
-func (o readOnlyWorld) ReviewReadiness(slot, base string) (string, bool) {
+func (o readOnlyWorld) ReviewReadiness(slot, base string) (string, bool, bool) {
 	return o.w.ReviewReadiness(slot, base)
 }
 func (o readOnlyWorld) ReviewLoop(slot string) ReviewOutcome { return o.w.ReviewLoop(slot) }

@@ -19,7 +19,7 @@ import (
 )
 
 func reviewVerdictsMissing(c *Ctx, root, slot, base string) string {
-	why, _ := (&tickWorld{c: c, root: root}).ReviewReadiness(slot, base)
+	why, _, _ := (&tickWorld{c: c, root: root}).ReviewReadiness(slot, base)
 	return why
 }
 
