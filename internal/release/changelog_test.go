@@ -6,7 +6,11 @@ import (
 )
 
 func TestUpdateChangelogRefusesUnreleased(t *testing.T) {
-	for _, heading := range []string{"## Unreleased", "## unreleased", "## UNRELEASED — soon", "## Unreleased\n"} {
+	for _, heading := range []string{
+		"## Unreleased", "## unreleased", "## UNRELEASED — soon", "## Unreleased\n",
+		"## [Unreleased]", "## [unreleased]", "## [UNRELEASED] — soon",
+		"## [Unreleased](https://example.com/compare/v1.0.0...HEAD)",
+	} {
 		content := "# Changelog\n\n" + heading + "\n\n- stale\n\n## v1.0.0 — 2020-01-01\n\nold\n"
 		out, err := UpdateChangelog(content, true, "1.1.0", "2026-01-01", "- new")
 		if !errors.Is(err, ErrUnreleased) || out != "" {
@@ -21,6 +25,11 @@ func TestUpdateChangelogIgnoresUnreleasedMentions(t *testing.T) {
 		"# Changelog\n\n### Unreleased\n",
 		"# Changelog\n\n## Unreleasedish notes\n\n",
 		"# Changelog\n\n    ## Unreleased\n",
+		"# Changelog\n\n- fold the ## [Unreleased] block\n",
+		"# Changelog\n\n### [Unreleased]\n",
+		"# Changelog\n\n## [Unreleasedish] notes\n\n",
+		"# Changelog\n\n    ## [Unreleased]\n",
+		"# Changelog\n\n## [Released]\n",
 	} {
 		if _, err := UpdateChangelog(content, true, "1.1.0", "2026-01-01", "- new"); err != nil {
 			t.Errorf("%q: %v", content, err)
