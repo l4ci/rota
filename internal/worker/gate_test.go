@@ -645,7 +645,7 @@ func TestGateLocalMergeNonConflictFailureShowsGitsWords(t *testing.T) {
 	res, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"})
 	if err != nil || res.Verdict != landing.GateMergeFailed || strings.Contains(res.Err, "conflicted") ||
 		!strings.Contains(res.Err, "fatal: unable to auto-detect email address") ||
-		!strings.Contains(res.Err, "git merge --abort failed") {
+		!strings.Contains(res.Err, "(exit 128)") || strings.Contains(res.Err, "git merge --abort failed") {
 		t.Errorf("%+v %v", res, err)
 	}
 }
