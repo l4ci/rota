@@ -154,8 +154,9 @@ func (c Clone) Hit(topic, title, project string) (string, int, error) {
 }
 
 // rekeyHits moves the hits logged on the bullet titled oldTitle in t's family
-// to newTitle, so a retitle keeps its count. The log is local to this machine
-// and keyed by family and title; other rows stay as they are.
+// to newTitle, so a retitle keeps its count; an empty newTitle drops the rows
+// after a removal. The log is local to this machine and keyed by family and
+// title; other rows stay as they are.
 func (c Clone) rekeyHits(t Topic, oldTitle, newTitle string) error {
 	p := c.hitsPath()
 	if p == "" {
@@ -175,8 +176,11 @@ func (c Clone) rekeyHits(t Topic, oldTitle, newTitle string) error {
 		moved := false
 		for _, r := range rows {
 			if hitKey(familyOf(r.Topic, topics), r.Title) == from {
-				r.Title = newTitle
 				moved = true
+				if newTitle == "" {
+					continue
+				}
+				r.Title = newTitle
 			}
 			line, err := json.Marshal(r)
 			if err != nil {
