@@ -39,6 +39,11 @@ func (e Env) targetDue(ctx context.Context, failed map[string]FailedHead, target
 		a.blocked = heldItem(target, a.why, e.Head != nil)
 	} else if e.TrainFill.Enabled() && e.TrainReady != nil && !e.TrainReady(target) && (e.FillBypass == nil || !e.FillBypass(target)) {
 		a.blocked = Item{Kind: "awaiting-review", Target: target, Why: "PR is not ready for train fill; waiting for current-head review readiness"}
+		if e.TrainUnconfirmed != nil {
+			if why := e.TrainUnconfirmed(target); why != "" {
+				a.blocked = Item{Kind: KindReviewUnconfirmed, Target: target, Why: "cannot confirm review readiness for train fill: " + why}
+			}
+		}
 	}
 	return a
 }
