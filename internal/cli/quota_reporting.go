@@ -36,9 +36,9 @@ func quotaWindowText(w *jsonx.Object) string {
 		return "unavailable"
 	}
 	value := "unavailable"
-	if remaining, ok := quotaFloat(w, "remainingPercent"); ok {
+	if remaining, ok := dataFloat(w, "remainingPercent"); ok {
 		value = fmt.Sprintf("%g%% remaining", remaining)
-		if used, ok := quotaFloat(w, "usedPercent"); ok {
+		if used, ok := dataFloat(w, "usedPercent"); ok {
 			value += fmt.Sprintf(" (%g%% used)", used)
 		}
 	}
@@ -87,15 +87,6 @@ func accountQuotaText(q *jsonx.Object) string {
 	return line
 }
 
-func quotaFloat(o *jsonx.Object, key string) (float64, bool) {
-	v, _ := o.Get(key)
-	if n, ok := v.(json.Number); ok {
-		f, err := n.Float64()
-		return f, err == nil
-	}
-	return dataFloat(o, key)
-}
-
 // dataObjs reads o[key] as a list of objects; anything else is skipped.
 func dataObjs(data any, key string) []*jsonx.Object {
 	o, _ := data.(*jsonx.Object)
@@ -123,6 +114,9 @@ func dataFloat(o *jsonx.Object, key string) (float64, bool) {
 		return n, true
 	case int:
 		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
 	}
 	if i, ok := jsonx.Int(v); ok {
 		return float64(i), true

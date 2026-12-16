@@ -591,13 +591,9 @@ func itemSectionSet(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		raw, err := readBodyInput(c, "body-file", *bodyFile, ExitResolution)
+		text, err := readNonEmptyBody(c, *bodyFile, "empty section body")
 		if err != nil {
 			return Result{}, err
-		}
-		text := decodeText(raw)
-		if pystr.Strip(text) == "" {
-			return Result{}, Usage("empty section body")
 		}
 		return withBackend(c, root, false, "", func(be backlog.Backend) (Result, error) {
 			ed, ok := be.(backlog.SectionEditor)
@@ -980,13 +976,9 @@ func itemCommentAdd(fs *flag.FlagSet) RunFunc {
 		if *bodyFile == "" {
 			return Result{}, Usage("--body-file is required")
 		}
-		raw, err := readBodyInput(c, "body-file", *bodyFile, ExitResolution)
+		text, err := readNonEmptyBody(c, *bodyFile, "empty comment body")
 		if err != nil {
 			return Result{}, err
-		}
-		text := decodeText(raw)
-		if pystr.Strip(text) == "" {
-			return Result{}, Usage("empty comment body")
 		}
 		if *relayRound >= 0 && *kind != "relay" {
 			return Result{}, Usage("--round only goes with --kind relay")
@@ -1028,6 +1020,20 @@ func itemCommentAdd(fs *flag.FlagSet) RunFunc {
 			})
 		})
 	}
+}
+
+// readNonEmptyBody reads an item verb's --body-file as text (invalid bytes
+// become U+FFFD) and refuses a blank one with the verb's own message.
+func readNonEmptyBody(c *Ctx, path, emptyMsg string) (string, error) {
+	raw, err := readBodyInput(c, "body-file", path, ExitResolution)
+	if err != nil {
+		return "", err
+	}
+	text := decodeText(raw)
+	if pystr.Strip(text) == "" {
+		return "", Usage("%s", emptyMsg)
+	}
+	return text, nil
 }
 
 // decodeText is bytes.decode(errors="replace"): every invalid byte becomes U+FFFD.

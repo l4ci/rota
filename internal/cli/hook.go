@@ -146,6 +146,14 @@ func hookPrint(v any) Result {
 	return Result{Text: strings.TrimSuffix(b.String(), "\n")}
 }
 
+// hookSpecificOutput is a hook's additionalContext reply for one hook event.
+func hookSpecificOutput(event, context string) Result {
+	return hookPrint(map[string]any{"hookSpecificOutput": map[string]any{
+		"hookEventName":     event,
+		"additionalContext": context,
+	}})
+}
+
 // hookContext is one hook call's resolved session project and identity.
 type hookContext struct {
 	payload   hook.Payload
@@ -347,10 +355,7 @@ func hookPrompt(c *Ctx, args []string) (Result, error) {
 		if line == "" {
 			return Result{}, nil
 		}
-		return hookPrint(map[string]any{"hookSpecificOutput": map[string]any{
-			"hookEventName":     "UserPromptSubmit",
-			"additionalContext": line,
-		}}), nil
+		return hookSpecificOutput("UserPromptSubmit", line), nil
 	}
 	digest, speak := roundhook.Prompt(workerEnvCtx(c, c.Context()), hc.lease, roundhook.PromptIn{
 		Root: hc.root, CommonDir: hc.commonDir, Round: hc.who.Lease.Round,
@@ -362,11 +367,7 @@ func hookPrompt(c *Ctx, args []string) (Result, error) {
 	if !speak {
 		return Result{}, nil
 	}
-	out := map[string]any{"hookSpecificOutput": map[string]any{
-		"hookEventName":     "UserPromptSubmit",
-		"additionalContext": digest,
-	}}
-	return hookPrint(out), nil
+	return hookSpecificOutput("UserPromptSubmit", digest), nil
 }
 
 func hookSessionStart(c *Ctx, args []string) (Result, error) {
@@ -387,11 +388,7 @@ func hookSessionStart(c *Ctx, args []string) (Result, error) {
 	if err != nil {
 		return Result{}, nil
 	}
-	out := map[string]any{"hookSpecificOutput": map[string]any{
-		"hookEventName":     "SessionStart",
-		"additionalContext": hook.InjectPrefix + "\n\n" + body,
-	}}
-	return hookPrint(out), nil
+	return hookSpecificOutput("SessionStart", hook.InjectPrefix+"\n\n"+body), nil
 }
 
 // hookGuard recalls path-scoped context before Edit/Write for any session.
@@ -447,9 +444,7 @@ func hookGuardFor(c *Ctx, hc hookContext) (Result, error) {
 	if d.Context == "" {
 		return Result{}, nil
 	}
-	return hookPrint(map[string]any{"hookSpecificOutput": map[string]any{
-		"hookEventName": "PreToolUse", "additionalContext": d.Context,
-	}}), nil
+	return hookSpecificOutput("PreToolUse", d.Context), nil
 }
 
 // bugreportStopOffer is the solo session's end-of-turn offer (#1175): one

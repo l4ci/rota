@@ -72,6 +72,16 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 		}
 		return nil
 	}
+	remoteBase := func() (string, error) {
+		base, ok, err := resolveBase(ctx, c.deps(), dir)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return "", Resolution(noBaseMsg)
+		}
+		return git.RemoteBase(ctx, c.deps().Git, dir, remote, base), nil
+	}
 	remove := func() error {
 		if has, err := exists(); err != nil || !has {
 			return err
@@ -98,14 +108,10 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 
 	switch to {
 	case "active":
-		base, ok, err := resolveBase(ctx, c.deps(), dir)
+		base, err := remoteBase()
 		if err != nil {
 			return milestoneBranchSteps{}, err
 		}
-		if !ok {
-			return milestoneBranchSteps{}, Resolution(noBaseMsg)
-		}
-		base = git.RemoteBase(ctx, c.deps().Git, dir, remote, base)
 		return milestoneBranchSteps{before: func() error {
 			if has, err := exists(); err != nil || has {
 				return err
@@ -146,14 +152,10 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 		if err != nil || !has {
 			return milestoneBranchSteps{}, err
 		}
-		base, ok, err := resolveBase(ctx, c.deps(), dir)
+		base, err := remoteBase()
 		if err != nil {
 			return milestoneBranchSteps{}, err
 		}
-		if !ok {
-			return milestoneBranchSteps{}, Resolution(noBaseMsg)
-		}
-		base = git.RemoteBase(ctx, c.deps().Git, dir, remote, base)
 		return milestoneBranchSteps{before: func() error {
 			if err := fetch(); err != nil {
 				return err
