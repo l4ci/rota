@@ -360,7 +360,9 @@ func (e Env) Assign(ctx context.Context, root string, be Board, o AssignOpts) (r
 		return res, readStage("read-issue", err)
 	}
 	if it.Closed {
-		return res, fmt.Errorf("%w: %s is closed", backlog.ErrNotFound, o.ID)
+		// A refusal, not a missing item: the tick skips a refused item and
+		// goes on, where a plain error ends its assign step (#5709).
+		return res, blocked(blockedby.ClosedItem, "%s is closed", o.ID)
 	}
 	if res, done, err := e.assignOrphan(ctx, root, be, o, it); done || err != nil {
 		return res, err
