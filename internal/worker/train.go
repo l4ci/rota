@@ -224,7 +224,7 @@ func tipAt(tips []string, k int) string {
 
 // failureOf describes one failed verify run of the tree with members merged.
 func failureOf(tier string, vr VerifyResult, members int, tip string) landing.TrainFailure {
-	f := landing.TrainFailure{Tier: tier, Command: strings.Join(vr.Failed, "; "), Members: members, Tip: tip}
+	f := landing.TrainFailure{Tier: tier, Command: strings.Join(vr.Failed, "; "), Commands: vr.Failed, Members: members, Tip: tip}
 	f.Tests = vr.FailingTests()
 	return f
 }
