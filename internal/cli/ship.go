@@ -577,12 +577,9 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		ctx := c.Context()
-		base, ok, err := resolveBase(ctx, c.deps(), dir)
+		base, err := shipBase(c, dir)
 		if err != nil {
 			return Result{}, err
-		}
-		if !ok {
-			return shipBlocked("refused", noBaseMsg)
 		}
 		cur := ""
 		if res, err := shipGit(c, dir, "symbolic-ref", "--short", "HEAD"); err != nil {

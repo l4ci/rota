@@ -8,6 +8,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/tracker"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 func roundAccept(fs *flag.FlagSet) RunFunc {
@@ -16,6 +17,17 @@ func roundAccept(fs *flag.FlagSet) RunFunc {
 	return func(c *Ctx, args []string) (Result, error) {
 		if len(args) != 1 {
 			return Result{}, Usage("round accept takes one item ID")
+		}
+		// Same rule as round report: a blank value is absent, an empty or
+		// malformed item is a usage error.
+		var refs []string
+		if raw := strings.TrimSpace(*issues); raw != "" {
+			if !worker.ParseReviewResult("issues:" + raw).Complete() {
+				return Result{}, Usage(fmt.Sprintf("--issues must be issue numbers or keys like #139,PROJ-140, or none for no findings, got %q", *issues))
+			}
+			for _, ref := range strings.Split(raw, ",") {
+				refs = append(refs, strings.TrimSpace(ref))
+			}
 		}
 		root, err := c.Root()
 		if err != nil {
@@ -29,12 +41,7 @@ func roundAccept(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return backlogFail(err)
 		}
-		in := round.AcceptInput{ID: id, Gist: *gist}
-		for _, ref := range strings.Split(*issues, ",") {
-			if ref = strings.TrimSpace(ref); ref != "" {
-				in.Issues = append(in.Issues, ref)
-			}
-		}
+		in := round.AcceptInput{ID: id, Gist: *gist, Issues: refs}
 		res, err := env.Accept(c.Context(), root, be, in)
 		if err != nil {
 			return moveFailure(err, res.Changed)
