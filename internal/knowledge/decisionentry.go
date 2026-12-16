@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/l4ci/rota/internal/mdfence"
 	"github.com/l4ci/rota/internal/stamp"
 )
 
@@ -33,33 +34,17 @@ func decisionLines(text string) []decisionLine {
 
 func scanDecisionLines(text string) ([]decisionLine, bool) {
 	var out []decisionLine
-	var fence byte
-	width := 0
+	var fence mdfence.Scanner
 	for pos := 0; pos < len(text); {
 		end := len(text)
 		if n := strings.IndexByte(text[pos:], '\n'); n >= 0 {
 			end = pos + n + 1
 		}
 		line := strings.TrimRight(text[pos:end], "\r\n")
-		t := strings.TrimLeft(line, " ")
-		structural := fence == 0
-		if len(line)-len(t) <= 3 && len(t) >= 3 && (t[0] == '`' || t[0] == '~') {
-			n := 0
-			for n < len(t) && t[n] == t[0] {
-				n++
-			}
-			if n >= 3 {
-				if fence == 0 {
-					fence, width, structural = t[0], n, false
-				} else if t[0] == fence && n >= width && strings.TrimSpace(t[n:]) == "" {
-					fence, width = 0, 0
-				}
-			}
-		}
-		out = append(out, decisionLine{pos, end, line, structural})
+		out = append(out, decisionLine{pos, end, line, !fence.Literal(line)})
 		pos = end
 	}
-	return out, fence != 0
+	return out, fence.Inside()
 }
 
 var decisionMarkers = []struct{ name, prefix string }{
