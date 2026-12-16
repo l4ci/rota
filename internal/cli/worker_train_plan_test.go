@@ -39,7 +39,7 @@ type planJSON struct {
 			} `json:"conflicts"`
 			Landable     []string `json:"landable"`
 			OrderBlocked []struct {
-				Target        string   `json:"target"`
+				PR            string   `json:"pr"`
 				ConflictsWith []string `json:"conflictsWith"`
 			} `json:"orderBlocked"`
 			Command  string `json:"command"`
@@ -69,7 +69,7 @@ func TestWorkerTrainPlanWithConflictExitsZero(t *testing.T) {
 	}
 	p := j.Data.Plan
 	if j.Data.Verdict != "plan" || j.Data.Changed || len(p.Conflicts) != 1 || p.Conflicts[0].A != "w1" || p.Conflicts[0].B != "w2" ||
-		strings.Join(p.Landable, ",") != "w1,w3" || len(p.OrderBlocked) != 1 || p.OrderBlocked[0].Target != "w2" ||
+		strings.Join(p.Landable, ",") != "w1,w3" || len(p.OrderBlocked) != 1 || p.OrderBlocked[0].PR != "w2" ||
 		strings.Join(p.OrderBlocked[0].ConflictsWith, ",") != "w1" || p.NoVerify {
 		t.Errorf("plan data: %s", out)
 	}

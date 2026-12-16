@@ -342,15 +342,20 @@ func userJSON(u user) any {
 }
 
 func (s *Server) issueJSON(i *issue) obj {
-	lbs := []obj{}
-	for _, id := range i.labels {
-		lbs = append(lbs, obj{"name": s.label(id).name})
-	}
 	lo, hi, info := s.page(len(i.atts), nil)
 	return obj{"id": i.id, "identifier": i.ident, "title": i.title, "description": i.desc,
 		"url": "https://linear.app/acme/issue/" + i.ident, "completedAt": orNil(i.completed), "canceledAt": orNil(i.canceled),
-		"state": obj{"type": i.state.typ}, "labels": obj{"nodes": lbs}, "assignee": userJSON(s.users[i.assignee]),
+		"state": obj{"type": i.state.typ}, "labels": s.issueLabelsJSON(i, nil), "assignee": userJSON(s.users[i.assignee]),
 		"attachments": obj{"nodes": attJSON(i.atts[lo:hi]), "pageInfo": info}}
+}
+
+func (s *Server) issueLabelsJSON(i *issue, cursor any) obj {
+	lo, hi, info := s.page(len(i.labels), cursor)
+	nodes := []obj{}
+	for _, id := range i.labels[lo:hi] {
+		nodes = append(nodes, obj{"name": s.label(id).name})
+	}
+	return obj{"nodes": nodes, "pageInfo": info}
 }
 
 func attJSON(as []*attachment) []obj {
@@ -405,7 +410,7 @@ func reply(w http.ResponseWriter, status int, v any) {
 
 // kinds says whether each operation is a query or a mutation.
 var kinds = map[string]string{"Viewer": "query", "Team": "query", "Labels": "query", "LabelCreate": "mutation", "LabelUpdate": "mutation", "Issue": "query",
-	"Attachments": "query", "Comments": "query", "Issues": "query", "IssueCreate": "mutation", "IssueUpdate": "mutation",
+	"IssueLabels": "query", "Attachments": "query", "Comments": "query", "Issues": "query", "IssueCreate": "mutation", "IssueUpdate": "mutation",
 	"IssueDelete": "mutation", "CommentCreate": "mutation", "CommentUpdate": "mutation", "CommentDelete": "mutation",
 	"CommentURL": "query", "AttachmentCreate": "mutation", "AttachmentDelete": "mutation"}
 
@@ -561,6 +566,12 @@ func (s *Server) dispatch(op string, v obj) (any, *fault) {
 			return nil, missing("Issue", obj{"issue": nil})
 		}
 		return obj{"issue": s.issueJSON(i)}, nil
+	case "IssueLabels":
+		i := s.find(str(v["id"]))
+		if i == nil {
+			return nil, missing("Issue", obj{"issue": nil})
+		}
+		return obj{"issue": obj{"labels": s.issueLabelsJSON(i, v["after"])}}, nil
 	case "Attachments":
 		i := s.find(str(v["id"]))
 		if i == nil {

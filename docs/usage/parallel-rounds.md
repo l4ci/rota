@@ -662,8 +662,8 @@ When the preview finds two of the waiting PRs conflicting, the nudge says so bef
 one `nudge train-conflict` line per pair names the PRs and paths and suggests landing the first, then
 merging the base into the other's branch or routing the conflict to its worker. The `train` line then
 names the largest conflict-free set (the `worker train --plan` landable set) as its command and lists
-the order-blocked PRs with what they conflict with; `trainNudge` in JSON gains `conflicts` and
-`orderBlocked` rows. The preview needs the base checked out in the orchestrator's repo; without it the
+the order-blocked PRs with what they conflict with; `trainNudge` in JSON carries `conflicts` and
+`orderBlocked` rows, always present (`[]` when empty), keyed `pr` like `worker train --plan`. The preview needs the base checked out in the orchestrator's repo; without it the
 nudge reads as before.
 
 Set `round.trainMax` and `round.trainFillMinutes` to wait for a fuller train or an age deadline.

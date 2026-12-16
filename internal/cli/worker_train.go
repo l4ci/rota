@@ -182,26 +182,38 @@ func trainFailText(r landing.TrainResult) string {
 	return r.Err + "\n" + trainSummary(r)
 }
 
-func planData(p *landing.TrainPlan) *jsonx.Object {
-	o := jsonx.NewObject()
+// trainConflictsData and trainBlockedData are the one serialiser for the
+// conflict and order-blocked facts, shared by `worker train --plan` and the
+// `trainNudge` rows (#5567). Both are always arrays, `[]` when empty, and the
+// blocked target is keyed `pr`.
+func trainConflictsData(conflicts []landing.TrainConflict) []any {
 	cs := []any{}
-	for _, c := range p.Conflicts {
+	for _, c := range conflicts {
 		co := jsonx.NewObject()
 		co.Set("a", c.A)
 		co.Set("b", c.B)
 		co.Set("paths", jsonx.Strings(c.Paths))
 		cs = append(cs, co)
 	}
-	o.Set("conflicts", cs)
-	o.Set("landable", jsonx.Strings(p.Landable))
+	return cs
+}
+
+func trainBlockedData(blocked []landing.TrainBlocked) []any {
 	bs := []any{}
-	for _, b := range p.Blocked {
+	for _, b := range blocked {
 		bo := jsonx.NewObject()
-		bo.Set("target", b.Target)
+		bo.Set("pr", b.Target)
 		bo.Set("conflictsWith", jsonx.Strings(b.By))
 		bs = append(bs, bo)
 	}
-	o.Set("orderBlocked", bs)
+	return bs
+}
+
+func planData(p *landing.TrainPlan) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("conflicts", trainConflictsData(p.Conflicts))
+	o.Set("landable", jsonx.Strings(p.Landable))
+	o.Set("orderBlocked", trainBlockedData(p.Blocked))
 	o.Set("command", p.Command)
 	o.Set("noVerify", p.NoVerify)
 	return o
