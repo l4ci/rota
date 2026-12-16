@@ -475,11 +475,7 @@ func summaryVerb(fs *flag.FlagSet) RunFunc {
 			data.Set(t.Key, jsonx.Obj("count", t.Count, "topics", t.Shown))
 		}
 		if sm.Archive > 0 {
-			s := "s"
-			if sm.Archive == 1 {
-				s = ""
-			}
-			lines = append(lines, fmt.Sprintf("Archive: %d older item%s", sm.Archive, s))
+			lines = append(lines, "Archive: "+plural(sm.Archive, "older item"))
 			data.Set("archive", sm.Archive)
 		}
 		return Result{Data: data, Text: strings.Join(lines, "\n")}, nil

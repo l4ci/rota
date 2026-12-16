@@ -7,7 +7,6 @@ import (
 // hookWho says how a hook process relates to the round lease.
 type hookWho struct {
 	Lease        roundlease.Lease
-	State        roundlease.State
 	Orchestrator bool // holds a live lease
 	LeaseFree    bool // no lease, or a stale one (its holder is gone)
 }
@@ -18,7 +17,7 @@ type hookWho struct {
 // is "not the orchestrator".
 func hookIdentify(env roundlease.Env, holderPID int, getenv func(string) string, commonDir string) hookWho {
 	l, st, held, err := env.Holds(commonDir, holderPID, getenv)
-	w := hookWho{Lease: l, State: st}
+	w := hookWho{Lease: l}
 	if err != nil {
 		return w
 	}
