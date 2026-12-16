@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -143,6 +144,72 @@ func TestLinearLabels(t *testing.T) {
 	}
 }
 
+func TestLinearGetPagedLabels(t *testing.T) {
+	l, s := fakeLinear(t, lineartest.Options{})
+	want := make([]string, 101)
+	for i := range want {
+		want[i] = fmt.Sprintf("label-%03d", i)
+	}
+	k := linearCreate(t, l, "many labels", "", want...)
+	got, err := l.Get(context.Background(), k, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Get returned %d of %d labels", len(got.Labels), len(want))
+	if !slices.Equal(got.Labels, want) {
+		t.Fatalf("Get labels = %v, want %v", got.Labels, want)
+	}
+	shape(t, s, "Issue", "labels(first: 50) { nodes { name } pageInfo { hasNextPage endCursor } }")
+	vars := shape(t, s, "IssueLabels", "query IssueLabels($id: String!, $after: String)",
+		"issue(id: $id) { labels(first: 50, after: $after) { nodes { name } pageInfo { hasNextPage endCursor } }")
+	if vars["after"] != "100" || vars["id"] == "" {
+		t.Fatalf("label page variables = %v, want issue id and cursor 100", vars)
+	}
+}
+
+func TestLinearListPagedLabels(t *testing.T) {
+	l, s := fakeLinear(t, lineartest.Options{PageSize: 2})
+	want := [][]string{{"a", "b", "c", "d", "e"}, {"x", "y", "z"}, {}}
+	for _, labels := range want {
+		linearCreate(t, l, "paged labels", "", labels...)
+	}
+	got, err := l.List(context.Background(), ListFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("List returned %d issues, want 3", len(got))
+	}
+	for i, key := range []IssueKey{"ENG-1", "ENG-2", "ENG-3"} {
+		if got[i].Key != key || !slices.Equal(got[i].Labels, want[i]) {
+			t.Errorf("List issue %s: key %s, labels %v; want %v", key, got[i].Key, got[i].Labels, want[i])
+		}
+	}
+	shape(t, s, "Issues", "labels(first: 50) { nodes { name } pageInfo { hasNextPage endCursor } }")
+	shape(t, s, "IssueLabels", "labels(first: 50, after: $after)")
+}
+
+func TestLinearLabelPageFailure(t *testing.T) {
+	for _, read := range []string{"Get", "List"} {
+		t.Run(read, func(t *testing.T) {
+			l, s := fakeLinear(t, lineartest.Options{PageSize: 2})
+			k := linearCreate(t, l, "paged labels", "", "a", "b", "c")
+			s.ErrorOn("IssueLabels", "RATELIMITED", "label page unavailable")
+			if read == "Get" {
+				got, err := l.Get(context.Background(), k, false)
+				if !IsKind(err, KindRateLimited) || got.Key != "" || len(got.Labels) != 0 {
+					t.Fatalf("Get = %+v, %v; want rate limit error without a partial issue", got, err)
+				}
+			} else {
+				got, err := l.List(context.Background(), ListFilter{})
+				if !IsKind(err, KindRateLimited) || len(got) != 0 {
+					t.Fatalf("List = %+v, %v; want rate limit error without partial results", got, err)
+				}
+			}
+		})
+	}
+}
+
 func TestLinearMarkerComments(t *testing.T) {
 	ctx := context.Background()
 	// a page of two forces the state attachments onto a second page
@@ -262,7 +329,7 @@ func TestLinearList(t *testing.T) {
 		t.Fatal(err)
 	}
 	vars := shape(t, s, "Issues", "query Issues($filter: IssueFilter, $after: String)", "issues(filter: $filter, first: 50, after: $after) {",
-		"identifier", "state { type }", "labels(first: 50) { nodes { name } }", "attachments(first: 50)", "pageInfo { hasNextPage endCursor } } }")
+		"identifier", "state { type }", "labels(first: 50) { nodes { name } pageInfo { hasNextPage endCursor } }", "attachments(first: 50)", "pageInfo { hasNextPage endCursor } } }")
 	want := `{"and":[{"labels":{"some":{"name":{"eqIgnoreCase":"a"}}}}],"state":{"type":{"nin":["completed","canceled"]}},"team":{"key":{"eq":"ENG"}}}`
 	if got, _ := json.Marshal(vars["filter"]); string(got) != want {
 		t.Errorf("filter = %s\nwant     %s", got, want)
