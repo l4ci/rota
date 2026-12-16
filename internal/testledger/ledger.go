@@ -138,16 +138,16 @@ func (l Ledger) Active(now time.Time) []Entry {
 // (`Parent/case`) is covered by the entry for its top-level test. The excused list
 // is empty (and covered false) when any failing test has no entry.
 func (l Ledger) Excuses(output string, now time.Time) (excused []Entry, covered bool) {
-	names, ok := flakeledger.AssertionFailures(output)
+	failures, ok := flakeledger.AssertionFailures(output)
 	if !ok {
 		return nil, false
 	}
 	active := l.Active(now)
 	used := map[int]bool{}
-	for _, n := range names {
+	for _, n := range failures.Tests {
 		hit := -1
 		for i, e := range active {
-			if n == e.Test || strings.HasPrefix(n, e.Test+"/") {
+			if n == e.Test || (failures.Go && strings.HasPrefix(n, e.Test+"/")) {
 				hit = i
 				break
 			}

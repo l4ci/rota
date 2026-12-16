@@ -115,6 +115,17 @@ func TestExcusesOtherJSReporters(t *testing.T) {
 	}
 }
 
+func TestExcusesJSRequiresExactName(t *testing.T) {
+	l, err := Parse([]byte(`[{"test":"tests","owner":"dana","receipt":"#5596","expires":"2026-10-07"}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := " FAIL  tests/checkout.test.ts > pays\nAssertionError: expected 1 to be 2\n Tests  1 failed (1)\n"
+	if ex, ok := l.Excuses(output, now); ok || len(ex) != 0 {
+		t.Fatalf("a JS directory prefix must not excuse a different failure name: %v %v", ex, ok)
+	}
+}
+
 func TestExcusesRejectsUnnamedFailures(t *testing.T) {
 	l, err := Parse([]byte(`[
  {"test":"TestFlaky","owner":"dana","receipt":"#5596","expires":"2026-10-07"},
