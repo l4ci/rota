@@ -1022,6 +1022,21 @@ func TestReleaseNotesIssuesSince(t *testing.T) {
 	}
 }
 
+func TestReleaseNotesIssuesSinceSkipsMerges(t *testing.T) {
+	root, deps := a8Project(t, a8Fixture())
+	gittest.Run(t, root, "tag", "base")
+	gittest.Run(t, root, "checkout", "-q", "-b", "feat")
+	gittest.Run(t, root, "commit", "-q", "--allow-empty", "-m", "feat work")
+	gittest.Run(t, root, "checkout", "-q", "-")
+	gittest.Run(t, root, "commit", "-q", "--allow-empty", "-m", "main work")
+	gittest.Run(t, root, "merge", "-q", "--no-ff", "-m", "Merge branch 'feat' into main", "feat")
+	code, data, msg := a8RunWith(t, deps, root, "release", "notes", "--from", "issues", "M01", "--since", "base")
+	md, _ := data["markdown"].(string)
+	if code != 0 || strings.Contains(md, "Merge branch") || !strings.Contains(md, "- feat work") || !strings.Contains(md, "- main work") {
+		t.Fatalf("exit %d markdown %q (%s)", code, md, msg)
+	}
+}
+
 func TestReleaseNotesIssuesEmpty(t *testing.T) {
 	f := a8Fixture()
 	f.Fake.Issues = f.Fake.Issues[:3]

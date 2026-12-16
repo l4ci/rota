@@ -63,13 +63,8 @@ func (t editTarget) Refuse(r bulletedit.Refusal, fragment string) error {
 	return fmt.Errorf("%w: no bullet in %q has %q in its title or body", ErrNotFound, t.name, fragment)
 }
 
-func (t editTarget) Find(title string) (string, bool, error) {
-	taken, err := t.c.familyHasTitle(family(t.topic), title)
-	return title, taken, err
-}
-
 func (t editTarget) CheckFree(title string, _ int) error {
-	taken, err := t.c.familyHasTitle(family(t.topic), title)
+	_, taken, err := t.c.familyFindTitle(family(t.topic), title)
 	if err != nil {
 		return err
 	}
@@ -168,14 +163,6 @@ func (e *edit) selectFragment(fragment string, several, none error) (int, error)
 		return hits[0], nil
 	}
 	return -1, several
-}
-
-// titleOrLine is the bold title of a bullet line, else the line itself.
-func titleOrLine(line string) string {
-	if title, ok := bulletfmt.Title(line); ok {
-		return title
-	}
-	return strings.TrimPrefix(line, "- ")
 }
 
 // editStamp rewrites a bullet stamp ("<!-- … -->", or empty) token by token:
