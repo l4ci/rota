@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -116,5 +117,24 @@ func TestInventoryStoredReferenceDrift(t *testing.T) {
 	})
 	if len(r.DocCounts) != 1 || r.DocCounts[0].Status != "drift" || r.DocCounts[0].Actual == nil || *r.DocCounts[0].Actual != 1 {
 		t.Fatalf("tracked references differ from both claimed refs and expanded runs: %+v", r.DocCounts)
+	}
+}
+
+func TestInventoryMalformedPackageJSON(t *testing.T) {
+	root, files := fixture(t, map[string]string{
+		"packages/api/package.json": `{"scripts":{"test:e2e":"playwright test",},}`,
+	})
+	r := Inventory(root, files, nil, nil)
+	if r.Complete {
+		t.Fatalf("a malformed package.json must make the inventory incomplete: %+v", r)
+	}
+	found := false
+	for _, d := range r.Diagnostics {
+		if strings.HasPrefix(d, "packages/api/package.json: ") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("want a diagnostic naming packages/api/package.json, got %q", r.Diagnostics)
 	}
 }
