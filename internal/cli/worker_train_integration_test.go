@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"github.com/l4ci/rota/internal/landing"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -218,5 +220,39 @@ func TestOpenIntegrationPRPublishesFreshRecord(t *testing.T) {
 	}
 	if !strings.Contains(spy.bodies[9], "Closes #12\n") {
 		t.Fatalf("the late member's Closes line was overwritten: %q", spy.bodies[9])
+	}
+}
+
+// An unreadable registry must stop the PR body write: the body is built from
+// the stored record, so writing the caller's older copy could drop a member's
+// Closes line. A missing registry stays a non-error.
+func TestOpenIntegrationPRRefusesAnUnreadableRegistry(t *testing.T) {
+	dir := workerProject(t, `{"test":{"full":["true"]}}`)
+	it := landing.Integration{Name: "a", Branch: "integration/r55-a", Round: 55, Base: "main",
+		PR: "https://github.com/o/r/pull/9", Members: []landing.IntegrationMember{{Target: "7", PR: "https://github.com/o/r/pull/7", Issue: "5"}}}
+	write(t, worker.RegistryPath(dir), "{not json")
+	spy := &prSpy{}
+	_, err := openIntegrationPR(context.Background(), spy, dir, it)
+	if !errors.Is(err, fsio.ErrUnreadable) {
+		t.Fatalf("err = %v, want an unreadable-registry error", err)
+	}
+	if len(spy.bodies) != 0 || len(spy.specs) != 0 {
+		t.Errorf("the forge was written to despite the unreadable registry: bodies %v specs %v", spy.bodies, spy.specs)
+	}
+}
+
+func TestOpenIntegrationPRWorksWithAMissingRegistry(t *testing.T) {
+	dir := workerProject(t, `{"test":{"full":["true"]}}`)
+	if err := os.Remove(worker.RegistryPath(dir)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	it := landing.Integration{Name: "a", Branch: "integration/r55-a", Round: 55, Base: "main",
+		PR: "https://github.com/o/r/pull/9", Members: []landing.IntegrationMember{{Target: "7", PR: "https://github.com/o/r/pull/7", Issue: "5"}}}
+	spy := &prSpy{}
+	if _, err := openIntegrationPR(context.Background(), spy, dir, it); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(spy.bodies[9], "Closes #5") {
+		t.Errorf("body = %q", spy.bodies[9])
 	}
 }

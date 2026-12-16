@@ -2,13 +2,17 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/tracker"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // spanForgeDeps answers `gh pr list` with prs, or fails it with exit 1 when
@@ -75,5 +79,23 @@ func TestReviewPackageFilesMatchTheDiffAfterABaseMerge(t *testing.T) {
 	d, _ := envelope(t, o.stdout)["data"].(map[string]any)
 	if d["files"] != float64(1) {
 		t.Errorf("files = %v, want 1 (keep.txt; tmp.txt nets out)", d["files"])
+	}
+}
+
+// An unreadable registry hides whether the branch is an open integration
+// branch, so the span cannot cut at its fix boundary: fail like the sibling
+// reads of the registry instead of reviewing the wider range. A missing
+// registry stays a non-error with no boundary.
+func TestIntegrationSinceRefusesAnUnreadableRegistry(t *testing.T) {
+	plain, _ := reviewProject(t)
+	d := testDeps()
+	d.Getwd = func() (string, error) { return plain, nil }
+	c := &Ctx{Deps: d, Stderr: io.Discard}
+	if since, err := integrationSince(c, plain, "feat/x", "HEAD"); err != nil || since != "" {
+		t.Fatalf("missing registry: since %q, err %v; want no boundary and no error", since, err)
+	}
+	write(t, worker.RegistryPath(plain), "{not json")
+	if _, err := integrationSince(c, plain, "feat/x", "HEAD"); !errors.Is(err, fsio.ErrUnreadable) {
+		t.Fatalf("err = %v, want an unreadable-registry error", err)
 	}
 }
