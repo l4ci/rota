@@ -52,8 +52,7 @@ func moveEnv(c *Ctx, root string) (round.Env, round.Board, error) {
 func moveFailure(err error, changed bool) (Result, error) {
 	var blk *round.BlockedError
 	if errors.As(err, &blk) {
-		f := blockedReadiness(blk)
-		return Result{Data: f}, &Error{Exit: ExitRefused, Message: blk.Msg}
+		return roundBlocked(blk)
 	}
 	_, ferr := backlogFail(err)
 	f := jsonx.NewObject()

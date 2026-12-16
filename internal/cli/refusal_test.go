@@ -2,12 +2,16 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/verdict"
 )
 
@@ -155,5 +159,45 @@ func TestBlockedDataKeepsMilestoneKeyOrder(t *testing.T) {
 	want := `{"blockedBy": "unfinished-milestone", "changed": false, "open": ["#1"], "unticked": ["AC-1"]}`
 	if string(got) != want {
 		t.Fatalf("got %s want %s", got, want)
+	}
+}
+
+func TestMoveFailureKeepsReadinessAndChanges(t *testing.T) {
+	blk := &round.BlockedError{By: "overlap", Msg: "shared path", Readiness: &round.Readiness{
+		Checks:   []round.Check{{Name: "overlap", OK: false, Detail: []string{"a.go"}}},
+		Overlaps: []round.Overlap{{With: "12", Slot: "ben", Paths: []string{"a.go"}}},
+	}}
+	res, err := moveFailure(fmt.Errorf("move: %w", blk), true)
+	var xe *Error
+	if !errors.As(err, &xe) || xe.Exit != ExitRefused {
+		t.Fatalf("want readiness refusal, got %v", err)
+	}
+	want := `{"blockedBy": "overlap", "checks": [{"name": "overlap", "ok": false, "detail": ["a.go"]}], "overlaps": [{"with": "12", "slot": "ben", "paths": ["a.go"], "scopes": []}], "changed": false}|shared path|`
+	if got := wire(t, res, err); got != want {
+		t.Fatalf("readiness envelope = %s, want %s", got, want)
+	}
+	for _, changed := range []bool{false, true} {
+		res, err := moveFailure(backlog.ErrNotFound, changed)
+		if !errors.As(err, &xe) || xe.Exit != ExitResolution {
+			t.Fatalf("want backlog resolution error, got %v", err)
+		}
+		if got, _ := res.Data.(*jsonx.Object).Get("changed"); got != changed {
+			t.Fatalf("changed = %v, want %v", got, changed)
+		}
+	}
+}
+
+func TestRoundAssignBatchRefusalKeepsExtension(t *testing.T) {
+	f := newScopeFx(t, "warn", `,"batch":1`)
+	code, out, errOut := rotaInWith(t, f.deps, f.root, "--json", "round", "assign", "2", "--agent", "dana", "--holder-pid", "4242", "--accept-overlap")
+	if code != ExitRefused {
+		t.Fatalf("want batch refusal: %d %s %s", code, out, errOut)
+	}
+	d := data(t, out)
+	if d["blockedBy"] != "batch" || d["batch"] != float64(1) || d["open"] != float64(1) || d["changed"] != false {
+		t.Fatalf("batch extension lost: %s", out)
+	}
+	if !strings.Contains(out, "land or park an item first, or pass --accept-batch for this one") {
+		t.Fatalf("batch hint lost: %s", out)
 	}
 }

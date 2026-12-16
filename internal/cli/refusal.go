@@ -55,9 +55,9 @@ func verdictBlocked(vb *verdict.BlockedError, d *jsonx.Object, withVerdict bool)
 	return blockedRefusal(d, landing.BlockedByVerdict, vb.Error(), "see: rota verdict show "+vb.Branch, extra...)
 }
 
-// blockedReadiness is the envelope for a round.BlockedError: blockedBy, then
-// the readiness checks and any overlaps, then changed false.
-func blockedReadiness(blk *round.BlockedError) *jsonx.Object {
+// roundBlocked translates a round.BlockedError to an exit-4 refusal with
+// blockedBy, the readiness checks and any overlaps, then changed false.
+func roundBlocked(blk *round.BlockedError) (Result, error) {
 	var extra []any
 	if blk.Readiness != nil {
 		extra = append(extra, "checks", checkList(blk.Readiness.Checks))
@@ -65,5 +65,5 @@ func blockedReadiness(blk *round.BlockedError) *jsonx.Object {
 			extra = append(extra, "overlaps", overlapList(blk.Readiness.Overlaps))
 		}
 	}
-	return blockedData(nil, blk.By, extra...)
+	return blockedRefusal(nil, blk.By, blk.Msg, "", extra...)
 }
