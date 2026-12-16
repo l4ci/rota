@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/l4ci/rota/internal/gotestout"
+	"github.com/l4ci/rota/internal/flakeledger"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/stamp"
 )
@@ -134,20 +134,20 @@ func (l Ledger) Active(now time.Time) []Entry {
 }
 
 // Excuses reports whether the active entries cover every failing test in a
-// failed command's output, and which entries did. A subtest (`Parent/case`) is
-// covered by the entry for its top-level test. The excused list
+// failed Go or JS command's output, and which entries did. A Go subtest
+// (`Parent/case`) is covered by the entry for its top-level test. The excused list
 // is empty (and covered false) when any failing test has no entry.
 func (l Ledger) Excuses(output string, now time.Time) (excused []Entry, covered bool) {
-	names, ok := gotestout.FailingTests(output)
+	failures, ok := flakeledger.AssertionFailures(output)
 	if !ok {
 		return nil, false
 	}
 	active := l.Active(now)
 	used := map[int]bool{}
-	for _, n := range names {
+	for _, n := range failures.Tests {
 		hit := -1
 		for i, e := range active {
-			if n == e.Test || strings.HasPrefix(n, e.Test+"/") {
+			if n == e.Test || (failures.Go && strings.HasPrefix(n, e.Test+"/")) {
 				hit = i
 				break
 			}
