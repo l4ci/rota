@@ -146,13 +146,19 @@ func WaitingForReview(gateErr, branch string) string {
 	return fmt.Sprintf("waiting for review verdicts at head (%s); run /rota-review on %s", line, branch)
 }
 
+// UnconfirmedPrefix opens the why of a review probe that could not say whether
+// the head has its verdicts (failed fetch, forge read error, gate running).
+// The tick reports such a slot under its own needs-you kind: it must not claim
+// verdicts are missing.
+const UnconfirmedPrefix = "cannot confirm review verdicts at head"
+
 // ReviewReadinessOf classifies the review-only gate probe of a done slot: why it
 // still waits for required reviews, and whether its state must go straight to
 // the real gate. The caller passes the gate's raw answer. An incomplete probe
 // or a read error cannot confirm readiness.
 func ReviewReadinessOf(r landing.GateResult, err error, slot string) (why string, gateNow bool) {
 	if err != nil {
-		return "cannot confirm review verdicts at head: " + strutil.FirstLine(err.Error()), false
+		return UnconfirmedPrefix + ": " + strutil.FirstLine(err.Error()), false
 	}
 	switch r.Verdict {
 	case landing.GateStale, landing.GatePRMismatch, landing.GateAlreadyMerged, landing.GateMergedRemotely:
@@ -164,7 +170,7 @@ func ReviewReadinessOf(r landing.GateResult, err error, slot string) (why string
 	case landing.GateFresh:
 		return "", false
 	}
-	return "cannot confirm review verdicts at head: " + strutil.FirstNonEmpty(strutil.FirstLine(r.Err), r.Verdict), false
+	return UnconfirmedPrefix + ": " + strutil.FirstNonEmpty(strutil.FirstLine(r.Err), r.Verdict), false
 }
 
 // RelayResultOf maps a review relay's raw answer to the tick's: a refusal for

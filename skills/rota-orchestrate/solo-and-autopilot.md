@@ -17,7 +17,7 @@ Under `autonomy.level` set to `auto` ([`../references/autonomy.md`](../reference
 - under `round.reviewLoop` `auto`, hands a queued PR whose head failed the gate (`stale`, `provenance-fail`, `verify-failed`, `vacuous-tests`) to a free or reserve slot with the verdict as its brief; an `interaction`, or a `manual` loop, stays yours;
 - assigns ready candidates to idle slots at the default tier. With `round.autoBundle` on (unset: on under `auto`), strictly related small items go to one slot as a bundle: declared `## Touches` overlap, all Minor or Cosmetic, no dependency among them, no `decision:*` or `needs-human` label, at most `round.bundleMax` items, lowest issue number as lead. The tick output names the bundle and the shared paths. Anything looser stays your call.
 
-It returns only for unseen `autopilot.needsYou` items: a blocked, limited or dead slot, a failed gate, a done slot waiting for review verdicts (`awaiting-review`: run `/rota-review` on it), drift it won't repair, a merge a policy leaves to you. Those stay yours: answer, escalate, bounce or fix as usual.
+It returns only for unseen `autopilot.needsYou` items: a blocked, limited or dead slot, a failed gate, a done slot waiting for review verdicts (`awaiting-review`: run `/rota-review` on it), a done slot whose review probe failed (`review-unconfirmed`: fetch, forge read or a running gate; verdicts may be fine, so retry the tick), drift it won't repair, a merge a policy leaves to you. Those stay yours: answer, escalate, bounce or fix as usual.
 
 - It never answers a `ROTA-BLOCKED`; a quiet watch is not "no questions".
 - It is still the one watch the Stop hook wants, and a wind-down stops it.

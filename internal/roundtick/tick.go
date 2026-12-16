@@ -399,10 +399,14 @@ func Run(ctx context.Context, e Env) (Result, error) {
 			}
 			if e.AwaitingReview != nil {
 				if e.Observe {
-					r.Unknown = append(r.Unknown, Item{Kind: "awaiting-review", Target: s.Name, Why: "review verdicts read from local records and last-fetched refs; execution fetches and recovers PR verdict reports"})
+					r.Unknown = append(r.Unknown, Item{Kind: "awaiting-review", Target: s.Name, Why: "review verdicts read from local records and last-fetched refs; execution fetches and recovers PR verdict reports, so an assign proposed for this slot is held (awaiting-review, or review-unconfirmed when the probe fails) if the fetched head lacks verdicts"})
 				}
 				if why := e.AwaitingReview(ctx, s, e.targetBase(s.Name)); why != "" {
-					r.NeedsYou = append(r.NeedsYou, Item{Kind: "awaiting-review", Target: s.Name, Why: why})
+					kind := "awaiting-review"
+					if strings.HasPrefix(why, UnconfirmedPrefix) {
+						kind = "review-unconfirmed" // the probe failed: no claim that verdicts are missing
+					}
+					r.NeedsYou = append(r.NeedsYou, Item{Kind: kind, Target: s.Name, Why: why})
 					continue
 				}
 			}

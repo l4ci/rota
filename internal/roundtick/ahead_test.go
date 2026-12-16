@@ -469,3 +469,50 @@ func TestAssignAheadRefusalAfterQueueSwapsTarget(t *testing.T) {
 		t.Fatalf("needs you %v: a queued PR is not missing", got)
 	}
 }
+
+// #5710: a failed review probe is its own needs-you kind and never claims
+// verdicts are missing; a real review-missing keeps awaiting-review.
+func TestReviewProbeFailureIsNotAwaitingReview(t *testing.T) {
+	for why, kind := range map[string]string{
+		UnconfirmedPrefix + ": git fetch origin failed": "review-unconfirmed",
+		"waiting for review verdicts at head (x)":       "awaiting-review",
+	} {
+		f := &fake{
+			slots:    []Slot{{Name: "ben", State: "done", Issue: "#1", PR: "#10"}},
+			cands:    []round.Candidate{cand("#2", true)},
+			awaiting: func(Slot) string { return why },
+		}
+		e := f.env()
+		f.withAhead(&e)
+		r, err := Run(context.Background(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !hasItem(r.NeedsYou, kind, "ben") || len(f.ahead) != 0 {
+			t.Fatalf("%q: want %s item and no assign-ahead, got %+v ahead %v", why, kind, r.NeedsYou, f.ahead)
+		}
+	}
+}
+
+// #5710 AC-4: the tick a watch pass runs first, over a done slot whose PR has its verdicts and a
+// ready candidate assigns the candidate and raises no awaiting-review line.
+func TestTickPassAssignsDoneSlotWithVerdicts(t *testing.T) {
+	f := &fake{
+		slots: []Slot{{Name: "wolf", State: "done", Issue: "#1", PR: "#11"}},
+		cands: []round.Candidate{cand("#5", true)},
+	}
+	e := f.env()
+	f.withAhead(&e)
+	res, err := Run(context.Background(), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"#5->wolf"}; !reflect.DeepEqual(f.ahead, want) {
+		t.Fatalf("ahead %v, want %v", f.ahead, want)
+	}
+	for _, it := range res.NeedsYou {
+		if strings.HasPrefix(it.Kind, "awaiting-review") || it.Kind == "review-unconfirmed" {
+			t.Fatalf("stale review line: %+v", it)
+		}
+	}
+}
