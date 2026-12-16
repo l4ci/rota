@@ -374,6 +374,7 @@ func (w *tickWorld) Capped(ctx context.Context) string {
 func (w *tickWorld) OpenItems() int { return round.OpenItems(w.root, w.board) }
 
 func (w *tickWorld) Candidates(ctx context.Context) ([]round.Candidate, error) {
+	w.c.deps().freshReads() // a gate or review earlier in the tick can take minutes; see assign
 	candidates, err := w.renv.RoundCandidates(ctx, w.root, w.board, w.set, "")
 	warnCandidateMigrations(w.c, candidates)
 	return candidates, err
@@ -396,7 +397,11 @@ func (w *tickWorld) AssignTo(ctx context.Context, slot, lead string, members []s
 	return w.assign(ctx, round.AssignOpts{ID: lead, Bundle: members, Agent: slot})
 }
 
+// assign drops the cached reads first: another process (a worker handing the
+// issue to the human, or closing it) can change it while the tick runs a gate,
+// and a cached read would then pass a closed or needs-human issue (#5709).
 func (w *tickWorld) assign(ctx context.Context, o round.AssignOpts) (round.Assigned, error) {
+	w.c.deps().freshReads()
 	return w.renv.Assign(ctx, w.root, w.board, o)
 }
 
