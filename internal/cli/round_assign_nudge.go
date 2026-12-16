@@ -5,6 +5,7 @@ import (
 
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/round"
+	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -60,19 +61,7 @@ func assignNudgeFor(c *Ctx, root, slot string) *assignNudge {
 	if !ok {
 		return nil
 	}
-	be, err := openBacklog(c, root, false, "")
-	if err != nil {
-		return nil
-	}
-	cands, err := roundEnv(c, c.Context(), root).RoundCandidates(c.Context(), root, be, set, "")
-	if err != nil {
-		return nil
-	}
-	cd, ok := nextReady(cands)
-	if !ok {
-		return nil
-	}
-	return &assignNudge{Slot: slot, ID: cd.ID, Title: cd.Title}
+	return readyNudge(c, root, roundEnv(c, c.Context(), root), set, slot)
 }
 
 // freeSlotAssignment is advisory: unreadable settings, candidates or registry
@@ -95,15 +84,22 @@ func freeSlotAssignment(c *Ctx, root string) *assignNudge {
 	if !ok {
 		return nil
 	}
+	return readyNudge(c, root, env, set, slot)
+}
+
+// readyNudge is the shared tail of both nudge builders: it opens the backlog,
+// lists the round candidates and names the first ready one for slot. Silent
+// (nil) on any error or when no candidate is ready.
+func readyNudge(c *Ctx, root string, env round.Env, set roundcfg.Settings, slot string) *assignNudge {
 	be, err := openBacklog(c, root, false, "")
 	if err != nil {
 		return nil
 	}
-	cs, err := env.RoundCandidates(c.Context(), root, be, set, "")
+	cands, err := env.RoundCandidates(c.Context(), root, be, set, "")
 	if err != nil {
 		return nil
 	}
-	cd, ok := nextReady(cs)
+	cd, ok := nextReady(cands)
 	if !ok {
 		return nil
 	}
