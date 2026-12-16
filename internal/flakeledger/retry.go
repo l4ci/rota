@@ -25,7 +25,17 @@ var retryInfrastructure = regexp.MustCompile(`(?im)` + strings.ReplaceAll(string
 // infrastructure signature. It returns the failing tests the entry names. The
 // clean-tree and cancellation checks need the environment and stay with the caller.
 func RetryEligible(exitCode int, output string, excused bool) (tests []string, ok bool) {
-	if exitCode != 1 || excused || retryInfrastructure.MatchString(output) {
+	if exitCode != 1 || excused {
+		return nil, false
+	}
+	return AssertionFailures(output)
+}
+
+// AssertionFailures names failures from recognised Go and JS runners. Unknown
+// output and known infrastructure failures cannot be covered by test names,
+// whether the caller is considering a retry or a ledger exclusion.
+func AssertionFailures(output string) (tests []string, ok bool) {
+	if retryInfrastructure.MatchString(output) {
 		return nil, false
 	}
 	if tests, assertion := gotestout.FailingTests(output); assertion {
