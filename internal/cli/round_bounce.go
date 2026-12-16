@@ -52,8 +52,14 @@ func roundBounce(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		target := resolveBounced(reg, issue, *slot)
+		resolvedHead := *head
+		if resolvedHead == "" && target.Branch != "" {
+			if out, err := reviewGit(c.Context(), c.deps(), root, "rev-parse", "--short", target.Branch); err == nil {
+				resolvedHead = strings.TrimSpace(out)
+			}
+		}
 		if !*force {
-			if refused := noBlockingFindings(c, root, issue, target, *head); refused != nil {
+			if refused := noBlockingFindings(c, root, issue, target, resolvedHead); refused != nil {
 				d := jsonx.NewObject()
 				d.Set("issue", issue)
 				return blockedRefusalErr(d, blockedby.NoBlockingFinds, refused)
@@ -69,8 +75,8 @@ func roundBounce(fs *flag.FlagSet) RunFunc {
 		// still reach the support worker.
 		var posted bool
 		var pr string
-		res, err := worker.Bounce(store, nil, issue, *slot, *head, set.MaxBounces, func(worker.BounceRecord) (err error) {
-			posted, pr, err = postSupportBounce(c, env, root, target, *head)
+		res, err := worker.Bounce(store, nil, issue, *slot, resolvedHead, set.MaxBounces, func(worker.BounceRecord) (err error) {
+			posted, pr, err = postSupportBounce(c, env, root, target, resolvedHead)
 			return err
 		})
 		if err != nil {
@@ -88,7 +94,7 @@ func roundBounce(fs *flag.FlagSet) RunFunc {
 			d.Set("branch", noPR.Branch)
 			d.Set("slot", slotName)
 			return blockedRefusal(d, blockedby.NoPRRecorded, fmt.Sprintf("%s is the support machine's PR but the slot records none, so the bounce has no PR to land on (nothing counted)", noPR.Branch),
-				noPRHint(issue, slotName, *head, *force))
+				noPRHint(issue, slotName, resolvedHead, *force))
 		}
 		if res.NotifyErr != nil {
 			return Result{}, res.Err()
@@ -130,15 +136,8 @@ func bundleHolder(root, issue string) (slot, lead string) {
 // store is read under the sub-repo key, as the gate reads it.
 func noBlockingFindings(c *Ctx, root, issue string, target bouncedPR, head string) error {
 	branch := target.Branch
-	if branch == "" {
+	if branch == "" || head == "" {
 		return nil
-	}
-	if head == "" {
-		out, err := reviewGit(c.Context(), c.deps(), root, "rev-parse", "--short", branch)
-		if err != nil {
-			return nil
-		}
-		head = strings.TrimSpace(out)
 	}
 	list := branchVerdicts(c, root, branch)
 	if len(verdict.BounceFailing(list, head)) > 0 {
