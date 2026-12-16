@@ -83,7 +83,7 @@ func receipted(verb string, inner func(*flag.FlagSet) RunFunc, inputs ...inputsF
 				e := receipt.Entry{Status: receipt.Done}
 				if runErr != nil {
 					ae = asError(runErr)
-					if ae.Exit != ExitFailed && ae.Exit < ExitUnavailable {
+					if wroteNothing(ae) {
 						return e, false // wrote nothing: no receipt
 					}
 					e.Status, e.Exit, e.Message = receipt.Failed, ae.Exit, ae.Message
@@ -115,7 +115,7 @@ func receipted(verb string, inner func(*flag.FlagSet) RunFunc, inputs ...inputsF
 				return Result{}, err
 			case out.Replayed:
 				return replay(c, out.Entry)
-			case runErr != nil && ae.Exit != ExitFailed && ae.Exit < ExitUnavailable:
+			case runErr != nil && wroteNothing(ae):
 				return res, runErr
 			}
 			if out.RecordErr != nil {
@@ -396,4 +396,10 @@ func targetHead(c *Ctx, root string, t worker.GateTarget) string {
 		return ""
 	}
 	return info.HeadSHA
+}
+
+// wroteNothing is a failure that left no state to receipt: an exit that is
+// not ExitFailed and sits below ExitUnavailable.
+func wroteNothing(ae *Error) bool {
+	return ae.Exit != ExitFailed && ae.Exit < ExitUnavailable
 }

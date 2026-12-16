@@ -295,8 +295,12 @@ func (w *tickWorld) Observing() bool { return w.observe }
 
 func (w *tickWorld) TolerantRegistry() worker.Registry  { return worker.LoadRegistryTolerant(w.root) }
 func (w *tickWorld) Registry() (worker.Registry, error) { return worker.LoadRegistry(w.root) }
-func (w *tickWorld) Forge(ctx context.Context) (roundtick.PRViewer, error) {
+func (w *tickWorld) forge(ctx context.Context) (tracker.Forge, error) {
 	return w.c.deps().forge(ctx, w.c.deps().Config(w.root), "", w.root)
+}
+
+func (w *tickWorld) Forge(ctx context.Context) (roundtick.PRViewer, error) {
+	return w.forge(ctx)
 }
 
 // FreshForge skips the read cache: the tick reads a queued PR's head after the
@@ -421,7 +425,7 @@ func (w *tickWorld) FollowUp() roundtick.FollowUpSources {
 		Settings: w.set,
 		Registry: w.TolerantRegistry,
 		Forge: func(ctx context.Context) (round.ReviewForge, error) {
-			fg, err := w.c.deps().forge(ctx, w.c.deps().Config(w.root), "", w.root)
+			fg, err := w.forge(ctx)
 			if err != nil {
 				return nil, trackerErr(err)
 			}

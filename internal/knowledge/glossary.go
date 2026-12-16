@@ -321,7 +321,8 @@ func (s Store) glossaryTarget(scope string) (path, text string, start, end int, 
 
 // GlossaryWrite adds or updates one term. An existing term (matched
 // case-insensitively) keeps its name and date unless touch, replaces its
-// definition, and unions aliases and, when notsProvided, the Not list.
+// definition, unions aliases and, when notsProvided, replaces the Not list
+// (an empty list clears it).
 // Entries are rewritten sorted by name. It regenerates the scope's knowledge
 // block afterwards.
 func (s Store) GlossaryWrite(scope string, t Term, touch, notsProvided bool) (name string, changed bool, err error) {
@@ -360,7 +361,14 @@ func (s Store) glossaryWriteLocked(scope string, t Term, touch, notsProvided boo
 	for _, e := range entries {
 		byKey[strings.ToLower(e.Name)] = e
 	}
-	mergeTerms(byKey, []Term{t}, today, touch, notsProvided)
+	mergeTerms(byKey, []Term{t}, today, touch, false)
+	if notsProvided {
+		// A provided --not replaces the list; an empty value clears it.
+		k := strings.ToLower(t.Name)
+		e := byKey[k]
+		e.Nots = append([]string{}, t.Nots...)
+		byKey[k] = e
+	}
 	next := section.Replace(text, GlossaryTopic, renderGlossaryBody(byKey, leading, today, trailing))
 	if next != text {
 		if err := fsio.WriteFileAtomic(path, []byte(next)); err != nil {

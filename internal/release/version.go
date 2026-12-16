@@ -78,15 +78,6 @@ func KnownKinds() []string {
 	return out
 }
 
-// InferKind is hvlib.infer_version_kind: the kind by file name, "plain" for
-// any name it does not know.
-func InferKind(path string) string {
-	if k := KindFromName(path); k != "" {
-		return k
-	}
-	return "plain"
-}
-
 // KindFromName is the kind by file name, "" when the name is not a known
 // manifest (a bare VERSION is plain; version.txt needs an explicit kind).
 func KindFromName(path string) string {
@@ -241,7 +232,10 @@ func Detect(dir, override string) (file, version, kind string, err error) {
 		if _, err := os.Stat(filepath.Join(dir, override)); err != nil {
 			return "", "", "", fmt.Errorf("release.versionFile = '%s' does not exist", override)
 		}
-		kind = InferKind(override)
+		kind = KindFromName(override)
+		if kind == "" {
+			return "", "", "", fmt.Errorf("release.versionFile = '%s' is not a known version file name", override)
+		}
 		v, err := ReadVersion(dir, override, kind)
 		return override, v, kind, err
 	}
@@ -257,14 +251,14 @@ func Detect(dir, override string) (file, version, kind string, err error) {
 	return "", "", "", errors.New("no version file detected (run `rota config set release.versionFile <path>`)")
 }
 
-// WriteVersion writes version into the file rel under dir the way the old
+// writeVersion writes version into the file rel under dir the way the old
 // writers did: JSON through the ordered encoder, TOML by substituting the
 // first version line of the section, plain as "<version>\n". An unknown kind
-// is written as plain.
-func WriteVersion(dir, rel, kind, version string) error {
+// is refused rather than written as plain.
+func writeVersion(dir, rel, kind, version string) error {
 	k, ok := lookup(kind)
 	if !ok {
-		k, _ = lookup("plain")
+		return fmt.Errorf("%w: unknown kind '%s'", ErrBadArg, kind)
 	}
 	return k.Write(filepath.Join(dir, rel), rel, version)
 }
@@ -329,7 +323,7 @@ func Bump(dir, rel, kind, bump string, dryRun bool) (string, error) {
 	if err != nil || dryRun {
 		return next, err
 	}
-	return next, WriteVersion(dir, rel, kind, next)
+	return next, writeVersion(dir, rel, kind, next)
 }
 
 func sortedKinds() []string {

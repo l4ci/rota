@@ -349,13 +349,9 @@ func itemNoteAdd(fs *flag.FlagSet) RunFunc {
 		if *bodyFile == "" {
 			return Result{}, Usage("--body-file is required")
 		}
-		raw, err := readBodyInput(c, "body-file", *bodyFile, ExitResolution)
+		text, err := readNonEmptyBody(c, *bodyFile, "empty note body")
 		if err != nil {
 			return Result{}, err
-		}
-		text := decodeText(raw)
-		if pystr.Strip(text) == "" {
-			return Result{}, Usage("empty note body")
 		}
 		_, wf, id, typ, err := itemTrack(c, args[0], "item note add", backlog.FileNoteHint)
 		if err != nil {

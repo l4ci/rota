@@ -214,7 +214,7 @@ func TestTrainIntegrationRemergesMovedMember(t *testing.T) {
 	}
 	reg, _ := LoadRegistry(w.dir)
 	rec, _ := reg.IntegrationByBranch(intBranch)
-	if m, _ := rec.Member("8"); m.Head != head || len(rec.RotaMerges) != 3 {
+	if m, _ := memberOf(rec, "8"); m.Head != head || len(rec.RotaMerges) != 3 {
 		t.Fatalf("record after the re-merge: %+v", rec)
 	}
 	w.pointPR9()

@@ -134,7 +134,9 @@ func TestParseBulletEmptyBody(t *testing.T) {
 		if !ok || title != "T" || body != "" {
 			t.Errorf("%q: got %q %q ok=%v", l, title, body, ok)
 		}
-		if got := appendToBullet(l, "more"); got != "- **T** — more <!-- 2026-01-02 -->" && got != "- **T** — more  <!-- 2026-01-02 -->" {
+		lines := []string{l}
+		appendToBullet(lines, "more")
+		if got := lines[0]; got != "- **T** — more <!-- 2026-01-02 -->" && got != "- **T** — more  <!-- 2026-01-02 -->" {
 			t.Errorf("appendToBullet(%q) = %q", l, got)
 		}
 	}

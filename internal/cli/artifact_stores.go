@@ -144,8 +144,7 @@ func fileProof(root string) proof.Store {
 			return backlog.ProofPath(root, id), nil
 		},
 		Title: func(id string) (string, error) {
-			f := &backlog.File{Root: root}
-			_, title, found := backlog.FindOrigin(f.Corpus(), id)
+			_, title, found := backlog.FindOrigin(fileBackend(root).Corpus(), id)
 			if !found {
 				return "", exitcode.Errf(exitcode.ExitResolution, "[%s] not found in BACKLOG.md or ARCHIVE.md", id)
 			}

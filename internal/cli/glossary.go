@@ -40,7 +40,7 @@ func glRead(fs *flag.FlagSet) RunFunc {
 func glWrite(fs *flag.FlagSet) RunFunc {
 	def := fs.String("def", "", "the definition `text`")
 	alias := fs.String("alias", "", "comma-separated aliases to add")
-	not := fs.String("not", "", "comma-separated terms this one is not; empty clears the list")
+	not := fs.String("not", "", "comma-separated terms this one is not; replaces the list, empty clears it")
 	touch := fs.Bool("touch", false, "stamp today's date even when the term exists")
 	return func(c *Ctx, args []string) (Result, error) {
 		if len(args) != 1 {

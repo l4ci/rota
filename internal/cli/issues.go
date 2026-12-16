@@ -40,6 +40,11 @@ func issuesCommands() []*Command {
 // would hand back the state from before their own write.
 var issuesVerbReads = uncachedReads("an issues verb reads an upstream issue, writes to it and may read it again")
 
+// issuesEnv is the issues environment for cfg, reading uncached.
+func issuesEnv(c *Ctx, cfg any) issues.Env {
+	return issues.NewEnv(cfg, c.deps().trackerOptions(issuesVerbReads), c.deps().IssuesForge)
+}
+
 // issuesScope is the project root, the issues config and the directory the
 // forge CLI runs in (scope S): --repo's sub-repo, else the registered
 // sub-repo whose checkout the working directory belongs to (repos.Lookup),
@@ -59,7 +64,7 @@ func issuesScope(c *Ctx) (root, dir string, env issues.Env, err error) {
 			dir = r.Path
 		}
 	}
-	env = issues.NewEnv(c.projectConfig(root), c.deps().trackerOptions(issuesVerbReads), c.deps().IssuesForge)
+	env = issuesEnv(c, c.projectConfig(root))
 	return
 }
 
@@ -219,7 +224,7 @@ func issuesImported(fs *flag.FlagSet) RunFunc {
 		entries := backlog.ScanImported(root, *forRepo)
 		if *openOnly {
 			ctx := c.Context()
-			env := issues.NewEnv(cfg, c.deps().trackerOptions(issuesVerbReads), c.deps().IssuesForge)
+			env := issuesEnv(c, cfg)
 			paths := repos.Paths(root)
 			var kept []backlog.Imported
 			for _, e := range entries {
@@ -238,11 +243,7 @@ func issuesImported(fs *flag.FlagSet) RunFunc {
 		for _, e := range entries {
 			rows = append(rows, jsonx.Obj("provider", e.Provider, "repo", nullStr(e.Repo), "issue", e.Issue,
 				"itemId", e.ItemID, "status", e.Status))
-			repo := ""
-			if e.Repo != "" {
-				repo = e.Repo
-			}
-			lines = append(lines, fmt.Sprintf("%s %s#%d %s %s", e.Provider, repo, e.Issue, e.ItemID, e.Status))
+			lines = append(lines, fmt.Sprintf("%s %s#%d %s %s", e.Provider, e.Repo, e.Issue, e.ItemID, e.Status))
 		}
 		return Result{Data: jsonx.Obj("entries", rows), Text: strings.Join(lines, "\n")}, nil
 	}

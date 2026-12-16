@@ -10,7 +10,7 @@ import (
 // The local dated bullet is "- **Title** — body <!-- YYYY-MM-DD -->", with an
 // optional commit sha beside the date ("<!-- YYYY-MM-DD sha:abc1234 -->").
 // The stamp is always the last thing on the line: Add renders it, Amend keeps
-// it final, and Query recognizes a line only by it. The title and line
+// it final, and Query recognizes a dated span by it. The title and line
 // render are shared with the external format (internal/bulletfmt); this file owns
 // the stamp, which extknowledge writes with its own fields.
 
@@ -72,14 +72,19 @@ func markProvisional(line string) string {
 	return head + "(provisional) " + line[i:]
 }
 
-// appendToBullet adds text to the end of a bullet's body, ahead of its stamp.
-// A line without a final stamp (undated, or a stamp followed by stray text)
-// gets the text at the end, as before.
-func appendToBullet(line, text string) string {
-	trimmed := strings.TrimRight(line, " \t\r\f\v")
-	if _, _, _, ok := parseBullet(trimmed); !ok {
-		return line + " " + text
+// appendToBullet adds text on a dated span's stamp line, ahead of its stamp.
+// An undated span gets the text at the end of its first line, as before.
+func appendToBullet(lines []string, text string) {
+	_, at, ok := datedSpan(lines)
+	if !ok {
+		lines[0] += " " + text
+		return
 	}
-	body, stamp := bulletfmt.SplitStamp(trimmed)
-	return strings.TrimRight(body, " \t") + " " + text + stamp
+	line := strings.TrimRight(lines[at], " \t\r\f\v")
+	i := strings.LastIndex(line, "<!--")
+	head := line[:i]
+	if strings.TrimSpace(head) != "" {
+		head = strings.TrimRight(head, " \t") + " "
+	}
+	lines[at] = head + text + " " + line[i:]
 }

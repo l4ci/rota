@@ -47,12 +47,13 @@ func brAdd(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		rec, err := bugreport.Add(c.Context(), c.deps().Git, root, brRedactEnv(c, root), bugreport.Record{Source: bugreport.SourceAgent, Verb: *verb,
+		red := brRedactEnv(c, root)
+		rec, err := bugreport.Add(c.Context(), c.deps().Git, root, red, bugreport.Record{Source: bugreport.SourceAgent, Verb: *verb,
 			Summary: *summary, Expected: *expected, Harness: *harness, Model: *model}, c.deps().Now())
 		if err != nil {
 			return Result{}, err
 		}
-		return Result{Data: brData(rec, brRedactEnv(c, root)), Text: rec.ID}, nil
+		return Result{Data: brData(rec, red), Text: rec.ID}, nil
 	}
 }
 

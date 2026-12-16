@@ -16,7 +16,7 @@
 // directories; Paths on diffs would treat a changed file named `a[1].go` or
 // `*.md` as a pattern.
 //
-// Every entry goes through Clean first: leading `./` (repeated) is dropped,
+// Every entry goes through pathglob.Clean first: leading `./` (repeated) is dropped,
 // in Shared, Paths, Dirs and round's footprint alike. One rule differs on
 // purpose. Shared takes a configured entry (round.sharedPaths), where a
 // slashless entry is also a directory, so a trailing `/` is optional. Paths
@@ -30,10 +30,6 @@ import (
 
 	"github.com/l4ci/rota/internal/pathglob"
 )
-
-// Clean drops any leading `./` from a footprint or configured entry. A
-// trailing `/` is kept: Paths and Dirs read it as the directory marker.
-func Clean(entry string) string { return pathglob.Clean(entry) }
 
 // Shared reports whether file matches any of the shared entries, by the
 // pathglob entry rules with the SingleLevel flavour: ** is one level, because
@@ -91,36 +87,40 @@ func dirCover(x, y string) (dir, covered string, ok bool) {
 	return "", "", false
 }
 
-// Paths lists the paths two declared footprints share: equal paths, a path
-// matching the other's glob (pathglob.MatchLiteral: `**` as a whole segment spans
-// any number of directories, unlike Shared's single-level flavour), or a file under the other's directory. For
-// changed-file lists use Both.
-func Paths(a, b []string) []string { return paths(a, b, true) }
+// clash classifies one pair of cleaned footprint entries: path is the entry
+// to report and dir the directory entry behind the clash ("" when a file or
+// glob caused it). It is the one place the equal-entry rule lives: equal
+// entries clash, and an identical directory counts as a directory clash.
+func clash(x, y string) (path, dir string, ok bool) {
+	if x == y {
+		if strings.HasSuffix(x, "/") {
+			return x, x, true
+		}
+		return x, "", true
+	}
+	if d, covered, ok := dirCover(x, y); ok {
+		return covered, d, true
+	}
+	if pathglob.MatchLiteral(x, y) {
+		return y, "", true
+	}
+	if pathglob.MatchLiteral(y, x) {
+		return x, "", true
+	}
+	return "", "", false
+}
 
-// Exact is Paths minus the clashes that come only from a directory entry:
-// one covering a file, or an identical directory. Equal files and glob matches stay. The readiness check refuses
-// on these; a directory-only clash is a vague pointer and only warns.
-func Exact(a, b []string) []string { return paths(a, b, false) }
-
-func paths(a, b []string, withDirs bool) []string {
+// collect gathers what pick reports for every clashing pair of a and b,
+// sorted and de-duplicated; pick returns "" to skip a clash.
+func collect(a, b []string, pick func(path, dir string) string) []string {
 	hit := map[string]bool{}
 	for _, x := range a {
-		x = Clean(x)
+		x = pathglob.Clean(x)
 		for _, y := range b {
-			y = Clean(y)
-			if x == y {
-				// An identical directory is a directory overlap: Dirs reports it.
-				if withDirs || !strings.HasSuffix(x, "/") {
-					hit[x] = true
+			if path, dir, ok := clash(x, pathglob.Clean(y)); ok {
+				if r := pick(path, dir); r != "" {
+					hit[r] = true
 				}
-			} else if _, covered, ok := dirCover(x, y); ok {
-				if withDirs {
-					hit[covered] = true
-				}
-			} else if pathglob.MatchLiteral(x, y) {
-				hit[y] = true
-			} else if pathglob.MatchLiteral(y, x) {
-				hit[x] = true
 			}
 		}
 	}
@@ -132,28 +132,29 @@ func paths(a, b []string, withDirs bool) []string {
 	return out
 }
 
+// Paths lists the paths two declared footprints share: equal paths, a path
+// matching the other's glob (pathglob.MatchLiteral: `**` as a whole segment spans
+// any number of directories, unlike Shared's single-level flavour), or a file under the other's directory. For
+// changed-file lists use Both.
+func Paths(a, b []string) []string {
+	return collect(a, b, func(path, _ string) string { return path })
+}
+
+// Exact is Paths minus the clashes that come only from a directory entry:
+// one covering a file, or an identical directory. Equal files and glob matches stay. The readiness check refuses
+// on these; a directory-only clash is a vague pointer and only warns.
+func Exact(a, b []string) []string {
+	return collect(a, b, func(path, dir string) string {
+		if dir != "" {
+			return ""
+		}
+		return path
+	})
+}
+
 // Dirs lists the directory entries (trailing slash) that made a and b
 // overlap, including an identical directory entry. A clash that comes from
 // one of these is a vague pointer, not two issues editing the same file.
 func Dirs(a, b []string) []string {
-	hit := map[string]bool{}
-	for _, x := range a {
-		x = Clean(x)
-		for _, y := range b {
-			y = Clean(y)
-			if x == y {
-				if strings.HasSuffix(x, "/") {
-					hit[x] = true
-				}
-			} else if dir, _, ok := dirCover(x, y); ok {
-				hit[dir] = true
-			}
-		}
-	}
-	var out []string
-	for d := range hit {
-		out = append(out, d)
-	}
-	sort.Strings(out)
-	return out
+	return collect(a, b, func(_, dir string) string { return dir })
 }

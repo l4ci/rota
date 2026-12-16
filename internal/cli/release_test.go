@@ -275,7 +275,7 @@ func TestReleaseVersionPriorityAndOverride(t *testing.T) {
 			got = append(got, releaseRunWant{Out: releaseDetectJSON(t, releaseData(t, o))})
 			continue
 		}
-		if o.code != 3 || !strings.Contains(releaseMsg(t, o), "does not exist") {
+		if o.code != 3 || (!strings.Contains(releaseMsg(t, o), "does not exist") && !strings.Contains(releaseMsg(t, o), "not a known version file name")) {
 			t.Errorf("override %s: exit %d %s", over, o.code, o.stdout)
 		}
 		got = append(got, releaseRunWant{RC: 1}) // the helper exited 1 where rota exits 3
@@ -292,11 +292,11 @@ func TestReleaseVersionPriorityAndOverride(t *testing.T) {
 // (not a hand-written config.json) and sees `release version` read that file.
 func TestReleaseVersionFileViaConfigSet(t *testing.T) {
 	dir := releaseProject(t, releaseVersionPriorityFiles)
-	if o := trRun(t, dir, "", "config", "set", "release.versionFile", "other/version.txt"); o.code != 0 {
+	if o := trRun(t, dir, "", "config", "set", "release.versionFile", "VERSION"); o.code != 0 {
 		t.Fatalf("config set: %d %s", o.code, o.stdout)
 	}
 	o := trRun(t, dir, "", "release", "version", "--json")
-	if d := releaseData(t, o); o.code != 0 || d["file"] != "other/version.txt" || d["version"] != "8.0.0" {
+	if d := releaseData(t, o); o.code != 0 || d["file"] != "VERSION" || d["version"] != "9.9.9" {
 		t.Fatalf("version: %d %v", o.code, d)
 	}
 	if o := trRun(t, dir, "", "config", "set", "release.versionFile", "../x"); o.code != 2 {
@@ -805,7 +805,7 @@ func TestReleasePendingNoTagAndConfigLocal(t *testing.T) {
 	dir := newRepo(t, t.TempDir(), "r", "main")
 	write(t, filepath.Join(dir, ".rota", "config.json"), `{"release":{"nudgeAfterCommits":3}}`)
 	o := trRun(t, dir, "", "release", "pending")
-	if d := releaseData(t, trRun(t, dir, "", "release", "pending", "--json")); o.code != 0 || d["reason"] != "no-tag" || d["thresholdCommits"] != 10.0 {
+	if d := releaseData(t, trRun(t, dir, "", "release", "pending", "--json")); o.code != 0 || d["reason"] != "no-tag" || d["thresholdCommits"] != 3.0 {
 		t.Errorf("no tag: %d %v", o.code, d)
 	}
 	// config.local.json overrides, as load_config merges it
