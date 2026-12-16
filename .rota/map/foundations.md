@@ -1,8 +1,8 @@
 ---
 subsystem: foundations
 summary: leaf primitives every other package builds on: atomic files, locks and line stores, git and process execution, JSON, timestamps, path globs, bullet lines, liveness and small string helpers
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -13,14 +13,14 @@ Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fs
 
 ## Entry points
 - internal/fsio/atomic.go:19 — `WriteFileAtomic`; `WriteJSONAtomic` at writejson.go:15, `UpdateJSON` at writejson.go:50, `Locked` (sidecar advisory lock) at lock.go:40
-- internal/fsio/userfile.go:27 — `WriteUserFile` (rewrites a per-user file; a symlink stays and its target is written, mode kept); `WriteProjectFile` at :40 and `CheckProjectFile` at :52 write a project file only when it resolves under the project root and outside its `.git`; every refusal wraps `ErrLinkRefused` (:19)
+- internal/fsio/userfile.go:27 — `WriteUserFile` (rewrites a per-user file; a symlink stays and its target is written, mode kept); `WriteProjectFile` at :40 and `CheckProjectFile` at :58 write a project file only when it resolves under the project root and outside its `.git`; every refusal wraps `ErrLinkRefused` (:19)
 - internal/fsio/lines.go:15 — `AppendLine` (frames the record with `frameLine`, so a torn last line is not fused to the new one); `ReadLines` at :124 (`Lenient`/`Strict` policy) and `RewriteLines` at :147; `ReadJSON[T]` in readjson.go:53
 - internal/git/git.go:51 — `Runner` (`In` at :59 binds ctx and dir into a `Bound`); `Exec` at :64 runs git, `Via` at :70 adapts a `proc.Runner`, `Repo` (git.go:38) wraps a directory
 - internal/proc/proc.go:101 — `Run`: the one external-binary runner (`Cmd` at :51, `Runner` at :98); a completed command keeps its exit code and output when descendants hold its pipes past `WaitDelay`
 - internal/jsonx/jsonx.go:66 — `Decode` (key order preserved); `Marshal` at :132 matches Python `json.dumps(indent=2)`; `Obj` at :426 and `Strings` at :436 build objects
 - internal/stamp/stamp.go:18 — `Format`: UTC, second precision, trailing `Z`; `Parse` at :21; `Date` at :34 and `ParseDate` at :39 for `DateLayout` dates
 - internal/pathglob/pathglob.go:56 — `MatchEntry(Flavour, entry, file)`: entry equal to, a directory above, or a glob of the file, read `Recursive` (as `Match`) or `SingleLevel`; `MatchUnder` at :73, `Match` at :88 (`**` as a segment; a trailing `/` reads as `/**`), `MatchLiteral` at :99 (no directory marker; footprint overlap)
-- internal/bulletfmt/bulletfmt.go:83 — `Title`: bold title of a `- **Title** — body` bullet; `Render` at :120; `ResolveTitle` at :166 (the one title-lookup rule: index, or `ErrNotFound`/`ErrMultiMatch`)
+- internal/bulletfmt/bulletfmt.go:84 — `Title`: bold title of a `- **Title** — body` bullet; `Render` at :121; `ResolveTitle` at :165 (the one title-lookup rule: index, or `ErrNotFound`/`ErrMultiMatch`)
 - internal/bulletfmt/marker.go:16 — `CutMarker(line, markers)` with the marker sets `DashOnly`, `DashStar`, `AnyMarker`; `Count` at :26
 - internal/bulletedit/bulletedit.go:85 — `Add`; `Replace` at :102, `Remove` at :138, `Hit` at :153, `Resolve` at :164: the one bullet-edit sequence (select, edit, check the title is free) over a store-supplied `Target`, handing back a `Change`
 - internal/fsio/containment.go:13 — `RelUnderRoot`: lexical containment of a path under a root (no symlink resolution)
@@ -35,7 +35,8 @@ Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fs
 - `internal/bulletedit/` — `bulletedit.go` (`Kind`, `Refusal`, `Change`, `Target`, `Add`, `Replace`, `Remove`, `Hit`, `Resolve`), `cases.go` (`HitBullets`, `HitCase`: shared cases both stores run); built on `bulletfmt`; callers: internal/knowledge, internal/extknowledge
 - `internal/pathglob/` — `pathglob.go` only (`Clean`, `Match`, `MatchLiteral`, `MatchEntry` with its `Flavour`, `MatchUnder`, `Valid`); callers: knowledge, change, config, overlap, gate, reviewpolicy, roundcfg
 - `internal/bulletfmt/` — `bulletfmt.go` (`Title`, `Render`, `Parse`, `Spans`, `HasTitle`, `End`, `SplitStamp`, `ResolveTitle`), `marker.go` (`CutMarker`, `Count`); callers: knowledge, extknowledge, itembody, milestone, round, cli (belongs with knowledge-and-map by use)
-- `internal/pidlive/` — `pidlive.go` (`Source`, `Real` (reads `/proc` before `ps` for state, command, parents and start ticks), `Alive`, `Running`, `StartTicks`, `Tree`, `KillTree`), `marker.go` (pid-stamped marker `Codec` via `JSON`/`Text`, `Stamp`, `Marker`), `listeners.go` (`Listener`, `Real.Listeners`), `pathuse.go`/`procuse.go`/`lsofuse.go` (`ReadPathUses`: the paths live processes of a uid hold, from /proc or `lsof`, fail closed; `reap` consumes `ProcUse`)
+- `internal/mdfence/` — `fence.go` (`Scanner`, `LineStarts`: which Markdown lines sit inside backtick or tilde fences; used by section, itembody, plan, bulletfmt, acceptance)
+- `internal/pidlive/` — `pidlive.go` (`Source`, `Real` (reads `/proc` before `ps` for state, command, parents and start ticks), `Alive`, `Running`, `StartTicks`, `Tree`, `KillTree`), `marker.go` (pid-stamped marker `Codec` via `JSON`/`Text`, `Stamp`, `Marker`), `listeners.go` (`Listener`, `Real.Listeners`), `ages.go` (`ReadStartClock`, `StartClock.Age`: start ticks to elapsed age without `ps etime`), `pathuse.go`/`procuse.go`/`lsofuse.go` (`ReadPathUses`: the paths live processes of a uid hold, from /proc or `lsof`, fail closed; `reap` consumes `ProcUse`)
 - `internal/semver/` — `semver.go` only: the lenient rule never rejects (`CompareLenient`), `Strict` accepts only a three-part core; `Compare`, `Before`; callers: update, release, config
 - `internal/hostenv/` — `hostenv.go` (`Prefixes`, `ConfigVars` and `IsolationVars`, `Drop`, `Scrub`: which env vars name a host session or point at the real harness config; `gen/` prints the prefix list to `test/lib/host-env-prefixes`); callers: worker, testiso
 - `internal/remoteurl/` — `remoteurl.go` (`Parse`: host, owner, name of a git remote URL); callers: tracker, cli, bugreport

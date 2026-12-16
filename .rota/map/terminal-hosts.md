@@ -1,8 +1,8 @@
 ---
 subsystem: terminal-hosts
 summary: terminal host abstraction (herdr, herdr-core, tmux, Orca) that runs worker sessions, and the herdr pane layout (split/tabs)
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -10,13 +10,13 @@ Drives the terminal host that runs worker sessions (tmux windows, herdr tabs, he
 Depends on: cfgdir, fsio, git, harness, pidlive, proc, shlex, strutil (host); repos (layout). Used by workers and round-orchestration.
 
 ## Entry points
-- internal/host/host.go:398 — Host interface; :443 New(kind, Deps) builds the backend
-- internal/host/host.go:298 — Capabilities (what a backend can do); `CapabilitiesForKind` :355
-- internal/host/policy.go:249 — `kindPolicy`: per-kind overlay of Capabilities fields (InSessionRule, LaunchKindBound, Harness, Server, Attach, Diagnose, ...) from the `kindSpecs` table (:70, built in `init` :75); `PaneKinds` at :73 lists the pane kinds in resolution order
+- internal/host/host.go:408 — Host interface; :454 New(kind, Deps) builds the backend
+- internal/host/host.go:308 — Capabilities (what a backend can do); `CapabilitiesForKind` :365
+- internal/host/policy.go:262 — `kindPolicy`: per-kind overlay of Capabilities fields (InSessionRule, LaunchKindBound, Harness, Server, Attach, Diagnose, ...) from the `kindSpecs` table (:70, built in `init` :75); `PaneKinds` at :73 lists the pane kinds in resolution order
 - internal/host/resolve.go:30 — Resolve: pick the host kind; :79 ResolveLaunch
 - internal/host/herdr.go:31 — herdr backend; tmux.go:29 `tmux`; orca.go:19 `orca`; core.go:24 herdr-core (`coreHost`)
 - internal/host/layout.go:26 — Layouter interface (pane moves)
-- internal/host/events.go:30 — Watcher interface (output events)
+- internal/host/events.go:31 — Watcher interface (output events)
 - internal/layout/layout.go:459 — Arrange; :225 ToSplit and :344 ToTabs
 - internal/cli/layout.go:25 — `rota layout [split|tabs]` (bare `rota layout` reads the registry tolerantly via `LoadRegistryTolerant`; a mode loads it strictly)
 
@@ -44,5 +44,5 @@ Go 1.22; shells out to herdr, tmux, Orca binaries only through Deps.Run (`Deps.R
 - bash test/sections/51_herdr_dispatch.sh, 113_tmux_boot_detect.sh, 93_codex_workers.sh, 100_continuous_round.sh touch hosts (smoke only at integration boundaries)
 
 ## Concerns
-- host is about 8100 non-test lines (tmux.go 456); core.go (1073) is the biggest backend, herdr.go (376, plus herdr_kill/send/status.go) and orca.go (417, plus orca_*.go) are split by concern; hand-parsed dialog keys (`DialogKeys`, dialog.go:96, `DialogError` :242) depend on harness prompt text.
+- host is about 8200 non-test lines (tmux.go 460); core.go (1083) is the biggest backend, herdr.go (376, plus herdr_kill/send/status.go) and orca.go (417, plus orca_*.go) are split by concern; hand-parsed dialog keys (`DialogKeys`, dialog.go:96, `DialogError` :242) depend on harness prompt text.
 - host imports harness, and harness reads host facts through HostTraits: the seam is a copy of facts, not a shared type.

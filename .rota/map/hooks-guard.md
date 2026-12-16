@@ -1,8 +1,8 @@
 ---
 subsystem: hooks-guard
 summary: Claude Code hooks: statusline state dump, Stop/prompt context guard, SessionStart handoff, PreToolUse worker guard, git pre-push guard, settings merge, plugin hooks/ dir
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -16,7 +16,7 @@ Depends on: config, git, repos, fsio, jsonx, keepstate, knowledge, rotastate, ro
 - internal/hook/guard_decide.go:37 — DecideGuard: one PreToolUse payload (base branch and slot worktree are memoised getters, called only when a line needs them); `DecidePreTool` :123 is the one tool_name split (Edit/Write recall, else worker guard)
 - internal/hook/stop.go:34 — DecideStop; internal/hook/contextguard.go:43 DecideGuardPrompt (`DecideGuardStop` :77); internal/roundhook/roundhook.go `Prompt` :36 (the prompt hook's line or silence) and `StopBlock` :183, sharing one watch rule (`roundView.watchWanted` :122)
 - internal/hook/handoff.go:116 — ShouldInject: SessionStart handoff injection
-- internal/hook/settings.go:34 — LoadSettings (context-guard settings); internal/hook/scope.go:62 SettingsPath (user/project scopes), :120 ReadSettings; internal/hook/install.go:122 `Install`, :305 `Uninstall` (the settings merge and its removal)
+- internal/hook/settings.go:35 — LoadSettings (context-guard settings); internal/hook/scope.go:62 SettingsPath (user/project scopes), :120 ReadSettings; internal/hook/install.go:122 `Install`, :305 `Uninstall` (the settings merge and its removal)
 - internal/hook/state.go:30 — State: per-session statusline record
 - internal/cli/hook_push.go:16 — `hookPrePush`: `rota hook pre-push`, run by git; judges the ref updates via pushhook.Check, then runs the project's own pre-push hook
 - internal/pushhook/check.go:14 — Check: judge the ref updates git supplies on stdin (independent of shell and harness)

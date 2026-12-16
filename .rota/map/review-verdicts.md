@@ -1,8 +1,8 @@
 ---
 subsystem: review-verdicts
 summary: typed verdict store and routing, review-depth and change-tier policy, proof rows, acceptance-criteria grammar, test and flake ledgers, the test-audit report, failing-test-name parsing, golden records, Go test-path rules
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -15,9 +15,9 @@ Depends on: backlog-items (`followup` imports backlog; `proof` imports artifact 
 - internal/verdict/route.go:77 — `Route`, verdict to next step; `ProducerNext` :39, `DebugNext` :50
 - internal/verdict/missing.go:96 — `CoverageAt`: what a head's recorded reviews leave missing for a `Need`; `missingReviews` :30 is the one owner of the missing-review-verdicts rule by review depth, `CoveredDepth` :42
 - internal/change/classify.go:88 — `Classify`, a diff to a `Tier`; `Policy` at :51
-- internal/reviewpolicy/reviewpolicy.go:73 — `Decide`, review depth; `MatchLenses` at :219
-- internal/proof/proof.go:64 — `Add`; `Proves` at :190, `Mark` at :198
-- internal/acceptance/acceptance.go:88 — `Parse`; `Coverage` at :203
+- internal/reviewpolicy/reviewpolicy.go:74 — `Decide`, review depth; `MatchLenses` at :216
+- internal/proof/proof.go:64 — `Add`; `Proves` at :198, `Mark` at :206
+- internal/acceptance/acceptance.go:97 — `Parse`; `Coverage` at :212
 - internal/suiteaudit/inventory.go:67 — `Inventory`: test placement report; `ReadTelemetry` report.go:82 (recorded test costs); CLI internal/cli/testaudit.go:20 `rota test-audit`
 - internal/testledger/ledger.go:140 — `Ledger.Excuses` (:140); `Load` at :63 (an entry that names a subtest is refused as malformed); it reads failing test names through `gotestout.FailingTests` (internal/gotestout/gotestout.go:38)
 
@@ -28,7 +28,7 @@ Depends on: backlog-items (`followup` imports backlog; `proof` imports artifact 
 - internal/proof/ — proof.go (Row, Store), files.go (sidecar), notes.go (issue-mode `proof` note; locked update and trusted read go through `artifact.UpdateNote` and `artifact.TrustedText`), command.go (`{files}` command expansion), testdata/
 - internal/acceptance/ — acceptance.go (pure grammar, no I/O)
 - internal/testledger/ — ledger.go (`.rota/test-ledger.json`)
-- internal/gotestout/ — gotestout.go (`FailingTests`: failing test names out of `go test` output; imported by testledger)
+- internal/gotestout/ — gotestout.go (`FailingTests`: failing test names out of `go test` output; imported by testledger), timeout.go (`TimeoutOnly`: true only for explicit runner timeouts, never a bare timeout word)
 - internal/suiteaudit/ — report.go (checkpoint, telemetry; reads verification rows through the `ledger` package), inventory.go (test placement, Playwright parsing; sorted keys through `strutil.SortedKeys`)
 - internal/flakeledger/ — ledger.go (`.rota/flakes.jsonl`, `Rank`; writes via `fsio.AppendLine`, reads via `fsio.ReadLines`), retry.go, infrastructure-markers.txt
 - internal/followup/ — followup.go (`FileFollowUps`: files deferred review findings as one backlog item (a failed detail read of an open follow-up fails the filing; an append goes through `UpdateDetail`; each finding block is framed `<!-- rota:followup <key> <len> -->` by byte length so a block keeps one identity, with a legacy fallback for unframed bodies); imports acceptance, backlog, verdict, tracker; called by `rota verdict add --file-deferred` in internal/cli/verdict.go)

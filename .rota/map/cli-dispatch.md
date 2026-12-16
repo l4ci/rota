@@ -1,8 +1,8 @@
 ---
 subsystem: cli-dispatch
 summary: the rota command dispatcher, exit-code contract, error translation, per-verb gates and support fence
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -12,14 +12,14 @@ Depends on (by map file): knowledge-and-map, config-and-setup (config, initproj,
 
 ## Entry points
 - cmd/rota/main.go:11 — `main`: `os.Exit(cli.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))`
-- internal/cli/cli.go:293 — `Main`: builds the tree and default deps, calls `run` (cli.go:304, then `runWithContext` at :312); a verb panic becomes an error (cli.go:321)
-- internal/cli/cli.go:27 — `Command`: tree node (groups are `Subs`, verbs `Verb`); `RunFunc` at :64, `Result` at :69, `Ctx` at :75
+- internal/cli/cli.go:289 — `Main`: builds the tree and default deps, calls `run` (cli.go:304, then `runWithContext` at :308); a verb panic becomes an error (cli.go:321)
+- internal/cli/cli.go:28 — `Command`: tree node (groups are `Subs`, verbs `Verb`); `RunFunc` at :64, `Result` at :69, `Ctx` at :75
 - internal/cli/tree.go:14 — `Tree`: the whole command tree
 - internal/cli/tree_gates.go:12 — `applyGates`: applies `gateDecls` (:30, the per-verb pre-verb gate policies) to the tree; the support-fence class is not here but `Command.Fence` (cli.go:42, a `roundcfg.FenceClass`) declared where each verb is registered
 - internal/cli/root.go:17 — `findRoot`: the one project-root lookup in cli (masking on or off)
-- internal/cli/deps.go:43 — `Deps`: the injectable seams (clock, env, git, host, forge) verbs reach through `Ctx`
+- internal/cli/deps.go:44 — `Deps`: the injectable seams (clock, env, git, host, forge) verbs reach through `Ctx`
 - internal/exitcode/exitcode.go:12 — exit-code constants (0, 1, 2, 3, 4, 5, 6, 70, 71, 130); `Error` at :42
-- internal/exitmap/exitmap.go:98 — `Translate`: domain error to exit-coded error, per `Options` (`Class` bit flags at :21, config classes in `exitmap/config.go`)
+- internal/exitmap/exitmap.go:96 — `Translate`: domain error to exit-coded error, per `Options` (`Class` bit flags at :21, config classes in `exitmap/config.go`)
 
 ## Key files / dirs
 - `cmd/rota/` — binary entry; otherwise tests (`frozen_test.go`, `scenarios_*_test.go`, `testdata/frozen`)

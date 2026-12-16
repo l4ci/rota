@@ -1,8 +1,8 @@
 ---
 subsystem: config-and-setup
 summary: layered config, project seeding and registry, on-disk layout paths, version and update checks, and the one-shot migrations
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -13,16 +13,16 @@ Depends on (by map file): foundations (fsio, git, jsonx, proc, pystr, strutil, s
 
 ## Entry points
 - internal/config/config.go:24 — `Load`: schema default < global < project `config.json` < `config.local.json`
-- internal/config/keys.go:128 — `Key`: schema row (type, scope, default); `ScopeOf` at :366
+- internal/config/keys.go:127 — `Key`: schema row (type, scope, default); `ScopeOf` at :366
 - internal/config/orchestrate.go:30 — `Migrate`: round-key, accounts, merges and scope steps (preview or apply); `Reconcile` at :81, `Diagnose` at :119
 - internal/initproj/init.go:70 — `Init`: seed `.rota/` in a directory
-- internal/projects/projects.go:115 — `Register`: add a project to the machine-wide registry (`List` :171, `Cleanup` :240, `Remove` :254; each opens the registry through `openRegistry`)
-- internal/rotatree/rotatree.go:73 — `Dir`, `File` at :76: the in-tree `.rota/` layout; `FindRoot` in root.go:56
+- internal/projects/projects.go:126 — `Register`: add a project to the machine-wide registry (`List` :182, `Cleanup` :252, `Remove` :266; each opens the registry through `openRegistry`)
+- internal/rotatree/rotatree.go:75 — `Dir`, `File` at :78: the in-tree `.rota/` layout; `FindRoot` in root.go:56
 - internal/rotastate/rotastate.go:26 — `CommonDirVia`: git common dir; owns `<git-common-dir>/rota/`
 - internal/rotatree/temproot.go:77 — `FindTempRoot`: the project temp root `<main checkout>/.rota/tmp` (`TempRoot` at :33, `EnclosingTempRoot` :50, `Owned` :144); creates nothing
 - internal/cfgdir/cfgdir.go:43 — `Resolve`: global config dir from an injected `Env` (`Dir` at :78, `DataDir` :89, `StateDir` :100; all three share `xdgDir`)
-- internal/migrate/migrate.go:128 — `Run`: backlog-file to tracker issues migration
-- internal/hvmigrate/hv.go:684 — `RunHv`: the hv-era to rota project migration
+- internal/migrate/migrate.go:131 — `Run`: backlog-file to tracker issues migration
+- internal/hvmigrate/hv.go:696 — `RunHv`: the hv-era to rota project migration
 
 ## Key files / dirs
 - `internal/config/` — `config.go` (layering), `global.go` (machine-wide layer), `local.go`, `keys.go`, `schema.go`, `types.go`, `typed.go` (typed schema), `scope.go`, `settings.go`, `autonomy.go`, `change.go`, `labels.go`, `lenses.go`, `reviewdepth.go`, `verbs.go`, `fill.go`, `orchestrate.go` (Migrate, Reconcile, Diagnose), `migrate_{round,accounts,merges,scope,source,files}.go` (config key migrations), `refpage.go` + `reference.tmpl.md`, `genref/main.go` (writes the generated config reference), `testdata/`, `divergent/`

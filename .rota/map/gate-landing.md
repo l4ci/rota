@@ -1,8 +1,8 @@
 ---
 subsystem: gate-landing
 summary: manual-gate registry, landing adapters and freeze, post-gate bookkeeping, footprint overlap, ship and release domain logic
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -13,13 +13,13 @@ Depends on: review-verdicts (proof, flakeledger, testledger via landing), tracke
 - internal/gate/gate.go:46 — `Registry`, every manual gate (tag-push, release-publish, merge-approval, ...)
 - internal/gate/gate.go:104 — `Clear`, checks `--confirm`/`--confirm-note` and writes the audit line
 - internal/gate/gate.go:226 — `NewMergePolicy` (`ship.mergeApproval` none/all/paths)
-- internal/land/land.go:78 — `MergeLocal`, local merge with one abort attempt on failure
-- internal/land/land.go:152 — `MergeForge`, forge merge pinned to the verified head
-- internal/landfreeze/freeze.go:24 — freeze `Record`; `Decide` at :162 (the one admission rule)
+- internal/land/land.go:79 — `MergeLocal`, local merge with one abort attempt on failure
+- internal/land/land.go:161 — `MergeForge`, forge merge pinned to the verified head
+- internal/landfreeze/freeze.go:24 — freeze `Record`; `Decide` at :160 (the one admission rule)
 - internal/postgate/postgate.go:55 — `Gate` (per-item bounce accounting); `Train` at :84; `Book` port at :17
 - internal/landing/verdict.go:85 — `ClassifyVerdict`, the single verdict-to-meaning table
 - internal/landing/evidence.go:9 — `Evidence` (what a verify proved); `ClearsFreeze` :26, `Records` :30
-- internal/ship/merge.go:39 — `MergeBranch`; `MergePR` at :110; undo: `PlanUndo` internal/ship/undo.go:52, `ApplyUndo` :200
+- internal/ship/merge.go:39 — `MergeBranch`; `MergePR` at :112; undo: `PlanUndo` internal/ship/undo.go:52, `ApplyUndo` :200
 - internal/release/flow.go:157 — `PlanPush`; `Detect` internal/release/version.go:239, `Bump` :314
 
 ## Key files / dirs

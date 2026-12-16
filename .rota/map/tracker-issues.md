@@ -1,8 +1,8 @@
 ---
 subsystem: tracker-issues
 summary: forge and issue-tracker adapters (gh, glab, Jira, Linear, Itsaplan), upstream-issue verbs, label registry, comment markers and note chunking, item-body grammar, tracker connections, bug-report log
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -20,7 +20,7 @@ Depends on: tracker -> cfgdir, config, connections, git, labels, marker, proc, p
 - internal/bugreport/bugreport.go:78 — `Add`; `Draft` at :452
 
 ## Key files / dirs
-- internal/tracker/ — tracker.go (types, interfaces, factory), cli.go, cli_base.go (the `base` both gh/glab adapters embed), github.go, gitlab.go, jira.go, linear.go, itsaplan*.go (itsaplan.go, itsaplan_round.go, itsaplan_write.go), rest.go, adf.go (Jira ADF), claims.go, claim_markers.go (`ClaimReader`), closing.go, comment_state.go, connect.go, merge_close.go, key.go, labels.go, issuesource.go (`issueUse`: how an `issues.source` is resolved per caller), shared.go (`uniq`), readcache.go, release.go, report.go, prurl.go, noissues.go, no_milestones.go, assumed.go, classify.go (failure cause and `Kind` rules table), kinds.go (own-tracker kinds and `connect add` flags), fieldsblock.go, trust.go (optional trust capabilities: authorship, push rights, current user), testseam_rotatest.go; test fakes in itsaplantest/, jiratest/, lineartest/; fixtures in testdata/
+- internal/tracker/ — tracker.go (types, interfaces, factory), scope.go (`issueComment`: pick one comment by issue and tracker), cli.go, cli_base.go (the `base` both gh/glab adapters embed), github.go, gitlab.go, jira.go, linear.go, itsaplan*.go (itsaplan.go, itsaplan_round.go, itsaplan_write.go), rest.go, adf.go (Jira ADF), claims.go, claim_markers.go (`ClaimReader`), closing.go, comment_state.go, connect.go, merge_close.go, key.go, labels.go, issuesource.go (`issueUse`: how an `issues.source` is resolved per caller), shared.go (`uniq`), readcache.go, release.go, report.go, prurl.go, noissues.go, no_milestones.go, assumed.go, classify.go (failure cause and `Kind` rules table), kinds.go (own-tracker kinds and `connect add` flags), fieldsblock.go, trust.go (optional trust capabilities: authorship, push rights, current user), testseam_rotatest.go; test fakes in itsaplantest/, jiratest/, lineartest/; fixtures in testdata/
 - internal/issues/ — issues.go (provider detection, label, close, open-only filter; `Env.tracker` returns the `tracker.IssueActor` beside the forge)
 - internal/labels/ — registry.go, diff.go, refpage.go; genref/ is a command rendering the label reference
 - internal/marker/ — marker.go (all marker kinds, writers and parsers), claims.go (`FoldClaims`: claim comments to a `ClaimState`), note.go (note splitting), visible.go
@@ -50,7 +50,7 @@ Go 1.22, stdlib only. gh/glab through `tracker.CLI`; Jira, Linear and Itsaplan t
 
 ## Concerns
 - GitHub issue and PR edits go through REST via `gh api` (github.go:437, :480).
-- tracker is ~9.6k non-test lines in 34 files (58 test files); github.go, jira.go and linear.go each run about 1000 to 1160 lines (gitlab.go 706).
+- tracker is ~9.7k non-test lines in 35 files (58 test files); github.go, jira.go and linear.go each run about 1000 to 1160 lines (gitlab.go 706).
 - Itsaplan (itsaplan*.go) are adapter variants beyond the gh/glab layer the package comment describes.
 - `assumedForge` (assumed.go:13, built by `NewIssueTracker` for a forge source whose origin names no forge, `AssumedNote` :31): reads pass through, every write refuses with `UnknownForgeError` (#3972).
 - Label-name matching has one owner: `labelRule` in labels.go (case-folding for GitHub, Linear, Itsaplan; exact for GitLab, Jira) read through `sameLabelName` (:71), `labelKey` (:63) and `hasLabel` (:79), and outside the package through `LabelSource`/`LabelMatcher` (`LabelsFor`, `HasLabel`, `CutPrefix`; every adapter and `IssueActor` return their own, `NoIssues` and unknown sources match exactly; `sourceLabelRule` maps an `issues.source` to its rule; `issues.Label` and backlog items match through it); adapters never compare names themselves (#3971). Changing a forge's rule needs a recorded decision. `IssueEdit.NoCreateLabels` (tracker.go:325) is the inverse of `issues.autoCreateLabel`, so the zero value creates (#3973).

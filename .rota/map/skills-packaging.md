@@ -1,8 +1,8 @@
 ---
 subsystem: skills-packaging
 summary: the rota-* skill sources, their embedding in the binary, install into Claude Code and Codex, the plugin manifests, install.sh, the docs generators and the agent prompt-override store
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -17,7 +17,7 @@ Depends on (by map file): foundations (fsio), cli-dispatch (verbs in `internal/c
 - internal/skills/install.go:299 — `Set.Install`; `Update` at :319, package func `Uninstall` at :588, `Set.Status(roots, unavailable, version)` at :694
 - internal/skills/get.go:116 — `Set.Serve`: one skill or reference by name (read side)
 - internal/cli/skills.go:21 — `skillsCommands`: the `rota skills` verbs
-- internal/prompts/store.go:85 — `Open`; `Save` :252, `Adopt` :263, `Restore` :271; `Catalog` at internal/prompts/catalog.go:8
+- internal/prompts/store.go:85 — `Open`; `Save` :248, `Adopt` :259, `Restore` :267; `Catalog` at internal/prompts/catalog.go:8
 - scripts/skills-docs.py:107 — `main`: regenerate the marked blocks from `docs/skills/*.md` (`--check` writes nothing)
 - scripts/site-sync.py:336 — `main`: generate the site's docs pages, nav and skill data
 - scripts/codex-plugin.sh:1 — builds `<out>/plugins/rota` with references copied as real files

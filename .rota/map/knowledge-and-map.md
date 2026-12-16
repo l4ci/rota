@@ -1,8 +1,8 @@
 ---
 subsystem: knowledge-and-map
 summary: project knowledge, decisions and glossary files, the external knowledge repo, topic-name matching, the subsystem map and QA indexes, staleness listing and the shared frontmatter parser
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -14,13 +14,13 @@ Depends on (by map file): foundations (fsio, git, jsonx, pystr, stamp, strutil, 
 ## Entry points
 - internal/knowledge/scope.go:30 — `Store`: locates the knowledge files of one project (root plus sub-repo map)
 - internal/knowledge/query.go:25 — `Store.Query`: topic read by scope with tier filtering
-- internal/knowledge/ops.go:73 — `Store.Add`: write a bullet (title, body, date, sha, paths); sibling verbs `Amend` :161, `RenameTopic` :287, `Replace` :427, `Remove` :461
+- internal/knowledge/ops.go:73 — `Store.Add`: write a bullet (title, body, date, sha, paths); sibling verbs `Amend` :161, `RenameTopic` :287, `Replace` :422, `Remove` :456
 - internal/extknowledge/fresh.go:129 — `Clone.Freshen`: bounded fetch and fast-forward before a read
 - internal/extknowledge/read.go:197 — `Clone.QueryWith`: read external topics; write side is `Clone.Add` at write.go:73
 - internal/topicmatch/topicmatch.go:29 — `Headings`; `ReadIndex` :72, `WriteIndex` :94, `Slugify` :14
-- internal/mapqa/mapqa.go:39 — `Query`: bodies of named `.rota/map` or `.rota/qa` files; `Stats` at :211
+- internal/mapqa/mapqa.go:39 — `Query`: bodies of named `.rota/map` or `.rota/qa` files; `Stats` at :209
 - internal/stale/stale.go:73 — `FindReport`: stale entries (the knowledge kind reads the `knowledgeFile` the caller passes, so a sub-repo scope is reported) by kind (`Kinds` at :24: `map`, `knowledge`, `todo`) and the count of skipped undated todo items
-- internal/frontmatter/frontmatter.go:53 — `Parse`: frontmatter map, list keys and body; `Fence` at :28, `SetField` at :126
+- internal/frontmatter/frontmatter.go:53 — `Parse`: frontmatter map, list keys and body; `Fence` at :28, `SetField` at :122
 
 ## Key files / dirs
 - `internal/knowledge/` — `scope.go` (Store, `Umbrella`, `ErrScope`), `query.go`, `ops.go` (Add, Amend, RenameTopic, Replace, Remove, run through `bulletedit`; a rename target is checked by `checkMoveTarget`, and Replace drops the tier record of a removed title), `localtopic.go` (`localTopic`: one `## topic` section open under the markdown lock as a `bulletedit.Target`; its `Commit` writes the file and re-keys the tier sidecar, buffered hits and contradiction queue), `paths.go` (path-scoped bullets, matched with `pathglob.Match`), `tier.go` (sidecar, tiers provisional/confirmed/deprecated), `bullet.go` (on `bulletfmt`; a wrapped bullet needs its whole stamp on one line, and queried bullets are filtered by their whole span; title lookups go through `bulletfmt.ResolveTitle`, and `Stats` counts bullets with `bulletfmt.Count`), `hit.go` (`rekeyContradictions` keeps pending contradiction-queue entries through an identity edit) and `hitbuffer.go` (gitignored `knowledge-hits.jsonl`), `decisions.go`/`decisionwrite.go`/`decisionentry.go`, `glossary.go` (term names validated before write), `block.go`, `instructions.go` with `skills_block.md` (written through `fsio.WriteProjectFile`, so a project link that leaves the project is refused), `which.go`

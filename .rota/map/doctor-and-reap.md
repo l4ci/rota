@@ -1,8 +1,8 @@
 ---
 subsystem: doctor-and-reap
 summary: read-only preflight checks (rota doctor) and fail-closed cleanup of what a round left behind (rota reap)
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -12,20 +12,20 @@ last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
 Depends on (by map file): config-and-setup (config, rotatree, rotastate, initproj, stalebin), foundations (fsio, git, jsonx, pidlive, proc, strutil, stamp), knowledge-and-map (knowledge), skills-packaging (skills), cli-dispatch (exitcode, reap only). Also imports workers (`harness`, `worker`, `usagelimit`), hooks-guard (`hook`), terminal-hosts (`host`), tracker-issues (`labels`, `tracker`), backlog-items (`backlog`), round-orchestration (`round`, `roundlease`, `roundcfg`) and `repoconfig` (below). The verbs live in cli-dispatch (`internal/cli/doctor*.go`, `reap.go`).
 
 ## Entry points
-- internal/doctor/doctor.go:289 — `Run`: all checks, returns a `Report`
-- internal/doctor/doctor.go:73 — `Input`: working dir, config-derived settings (incl. `RoundRosterSize`) and remote scan data the checks read (`Exec` and `Look` are injected by the caller)
-- internal/doctor/doctor.go:40 — `Check`: one report line (Name, Status, Detail, Hint)
-- internal/reap/reap.go:63 — `Kinds`: worktree, branch, tab, lease, skill cache, tmp, systmp
-- internal/reap/reap.go:350 — `Find`: list candidates for the given kinds
-- internal/reap/reap.go:624 — `Apply`: remove the provably safe candidates
-- internal/reap/census.go:50 — `TakeCensus`: read-only tally of leftovers per class, which `doctor` reports (`Census` at :19; `CensusInput.Reap` is the one `reap.Input`, and the prunable-worktree class counts through `Find`)
-- internal/repoconfig/repoconfig.go:113 — `Record`: baseline of per-key digests of repo-scope git config; `Check` at :151 returns the `Drift` naming the keys that moved; `Snapshot` (:124) reads the config and returns a `save` func, so `round start` keeps the baseline only when it succeeds
-- internal/cli/doctor.go:36 — `doctorCommand`: the `rota doctor` verb (`runDoctor` at :40)
+- internal/doctor/doctor.go:300 — `Run`: all checks, returns a `Report`
+- internal/doctor/doctor.go:68 — `Input`: working dir, config-derived settings (incl. `RoundRosterSize`) and remote scan data the checks read (`Exec` and `Look` are injected by the caller)
+- internal/doctor/doctor.go:38 — `Check`: one report line (Name, Status, Detail, Hint)
+- internal/reap/reap.go:73 — `Kinds`: worktree, branch, tab, lease, skill cache, tmp, systmp
+- internal/reap/reap.go:384 — `Find`: list candidates for the given kinds
+- internal/reap/reap.go:666 — `Apply`: remove the provably safe candidates
+- internal/reap/census.go:53 — `TakeCensus`: read-only tally of leftovers per class, which `doctor` reports (`Census` at :19; `CensusInput.Reap` is the one `reap.Input`, and the prunable-worktree class counts through `Find`)
+- internal/repoconfig/repoconfig.go:113 — `Record`: baseline of per-key digests of repo-scope git config; `Check` at :142 returns the `Drift` naming the keys that moved; `Snapshot` (:124) reads the config and returns a `save` func, so `round start` keeps the baseline only when it succeeds
+- internal/cli/doctor.go:39 — `doctorCommand`: the `rota doctor` verb (`runDoctor` at :43)
 - internal/cli/reap.go:42 — `reapCommand`: the `rota reap` verb
 
 ## Key files / dirs
-- `internal/doctor/` — `doctor.go` (`Input`, `Report`, `Run`, `checkTable`), `runner` and the checks split by theme: `toolchain.go` (git, jq, host), `project.go` (config dir, gitignore, stale claims, state dir), `tracker.go` (connection, forge, accounts), `hooks.go` (hook, statusline, stop hook, guard hook; `rotaHooks` is the shared skeleton, `kindInUse` decides the unguarded-harness warning), `skills.go`, `codex.go` (Codex homes and kinds), `disk.go` (`Disk`, `lowDisk`, repo-config drift; `Input.ScanLeftovers` returns leftovers and warnings), `decisions.go`, `labels.go`, `external_knowledge.go`, `ports.go` (`SlotBlock`), `remote.go` (`RemoteScanner`)
-- `internal/reap/` — `reap.go` (Candidate (incl. `Prunable`, `Size`), HostOps, LeaseOps, Input (incl. `InstalledVersions`, `ProcessUses`, `Progress`), Result, `Find`, `Apply`), `ownership.go`, `tmp.go` (`ListTmp`, `StaleTmp`, `findTmp`, `removeTmp`; `sharedUses`/`removeUses`, the shared process-table read), `systmp.go` (`findSysTmp`, `removeSysTmp`: smoke, gate and review dirs leaked in the system temp dir), `procuse.go` (`ProcUse`, the path-use data reap consumes; the readers live in `pidlive`: `ReadPathUses` picks `ReadProcUses` from /proc, else `ReadLsofUses` through `lsof -Fpn` on macOS; both fail closed), `census.go`
+- `internal/doctor/` — `doctor.go` (`Input`, `Report`, `Run`, `checkTable`), `runner` and the checks split by theme: `toolchain.go` (git, jq, host), `project.go` (config dir, gitignore, stale claims, state dir), `tracker.go` (connection, forge, accounts), `hooks.go` (hook, statusline, stop hook, guard hook; `rotaHooks` is the shared skeleton, `kindInUse` decides the unguarded-harness warning), `skills.go`, `codex.go` (Codex homes and kinds), `disk.go` (`Disk`, `lowDisk`, repo-config drift; `Input.ScanLeftovers` returns leftovers and warnings), `decisions.go`, `labels.go`, `external_knowledge.go`, `ports.go` (`SlotBlock`), `sessions.go` (`agentSessions`: read-only check of each slot's recorded session against the host agents; `SessionState` is fed by cli/doctor_sessions.go), `remote.go` (`RemoteScanner`)
+- `internal/reap/` — `reap.go` (Candidate (incl. `Prunable`, `Size`), HostOps, LeaseOps, Input (incl. `InstalledVersions`, `ProcessUses`, `Progress`), Result, `Find`, `Apply`), `ownership.go`, `tmp.go` (`ListTmp`, `StaleTmp`, `findTmp`, `removeTmp`; `sharedUses`/`removeUses`, the shared process-table read), `process.go` (the process kind, #5462: lists a process a dead worker or gate run left; held while a host agent works in its tree, listed and never signalled unless provably orphaned), `systmp.go` (`findSysTmp`, `removeSysTmp`: smoke, gate and review dirs leaked in the system temp dir), `procuse.go` (`ProcUse`, the path-use data reap consumes; the readers live in `pidlive`: `ReadPathUses` picks `ReadProcUses` from /proc, else `ReadLsofUses` through `lsof -Fpn` on macOS; both fail closed), `census.go`
 - `internal/repoconfig/` — `repoconfig.go` only (`Record`, `Check`, `Drift`); also called by `rota round start`
 - `internal/cli/doctor.go`, `doctor_disk.go`, `reap.go` — verb side; `Deps.reapInput` (reap.go:161) builds the one `reap.Input` for both verbs and `Deps.doctorReapInput` (doctor_disk.go:87) reuses it; `Deps.ProcessUses` (deps.go:206) is `pidlive.ReadPathUses`
 

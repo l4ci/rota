@@ -1,8 +1,8 @@
 ---
 subsystem: test-infra
 summary: the merge gate, sharded smoke suite, doc lints, fakes, e2e scenarios, evals, test-cost audit and the shared Go test helpers
-touched: 2026-12-11
-last_mapped_commit: 9b27c435049fc360bfe9b2a11764a9c22d0c0d61
+touched: 2026-12-16
+last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
 ---
 
 ## Purpose
@@ -17,7 +17,7 @@ Depends on (by map file): foundations (`hostenv`, read by `testiso`), cli-dispat
 - test/runner.sh:1 — smoke runner: builds a throwaway `.rota/` and sources `test/sections/*.sh` in order (`test/smoke.sh` is a wrapper)
 - test/py-tests.sh:1 — runs the Python harness tests listed in `test/py-tests.txt` (`--check` fails on an unlisted `test/*_test.py`; shared by gate, fast tier and CI; #3420)
 - test/doclint.sh:1 — repository doc lints, no smoke state
-- internal/testiso/testiso.go:33 — `init`: drops `ROTA_CONFIG_DIR`, points `XDG_CONFIG_HOME` at a missing path, scrubs host-session env by `hostenv.Prefixes` (HERDR_*, HC_*, ORCA_*, TMUX*), points `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` at /dev/null
+- internal/testiso/testiso.go:35 — `init`: drops `ROTA_CONFIG_DIR`, points `XDG_CONFIG_HOME` at a missing path, scrubs host-session env by `hostenv.Prefixes` (HERDR_*, HC_*, ORCA_*, TMUX*), points `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` at /dev/null
 - internal/testiso/tripwire.go:22 — `NewTripwire`: fake host binaries first on PATH for TestMains; `Check` :58; the TestMains of cli, host, issues, round, tracker and worker call it instead of carrying their own copy (#3955)
 - internal/sourceguard/walk.go:18 — `Walk`: shared repo traversal for source-guard tests (lexical order; skips .git, .worktrees, vendor, node_modules, testdata, dist, project temp, nested checkouts and symlinks)
 - internal/gittest/gittest.go:151 — `NewRepo`; `Run` at :61, `Init` at :79, `Runner.Commit` at :136
@@ -35,7 +35,7 @@ Depends on (by map file): foundations (`hostenv`, read by `testiso`), cli-dispat
 - `test/evals/` — behavioural skill evals (`run.py`, `test_run.py`, `scenarios/`, `triggers.json`, `baseline/`); `test/fixtures/` — shared fixtures (frontmatter, videos, `rota-flaky.golden`)
 - `test/validate-skills.py` (run only through doclint), `lint-sections.py`, `lint-verbs.py` (covers every skill and doc page), `check-doc-stamps.py`, `gofmt.sh`, `grep-gate.sh`, `videos-drift.sh`
 - Root `*_test.go`: `plugin_test.go`, `plugin_hook_test.go`, `codex_plugin_test.go`, `site_sync_test.go`, `skill_alignment_test.go`, `skill_autonomy_test.go`, `skillfm_test.go`, `layout_test.go`
-- `internal/testiso/` — blank-import package isolating global config and host env (+ `NestedCheckout`); `internal/sourceguard/` — `Walk` for source-scan tests (imports `testiso`); `internal/gittest/` — shared git fixtures; `internal/rotastatetest/` — real-git `CommonDir` lookup for tests; `internal/testutil/coretest/` — isolated JSON-RPC Core peer (`coretest.New`)
+- `internal/gitiso/` (`Env`, `Scrub`: strips inherited command-scope git config from test children); `internal/testiso/` — blank-import package isolating global config and host env (+ `NestedCheckout`); `internal/sourceguard/` — `Walk` for source-scan tests (imports `testiso`); `internal/gittest/` — shared git fixtures; `internal/rotastatetest/` — real-git `CommonDir` lookup for tests; `internal/testutil/coretest/` — isolated JSON-RPC Core peer (`coretest.New`)
 
 ## Stack
 Bash and Python 3 standard library for the suite; Go 1.22 `testing`. Fakes stand in for `gh`, `glab`, `tmux`, `herdr`, codex and opencode.
