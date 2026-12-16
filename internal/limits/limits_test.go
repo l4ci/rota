@@ -583,14 +583,22 @@ func TestDataFromRateLimits(t *testing.T) {
 		window         string
 		reset          time.Duration
 	}{
-		"empty":      {``, false, false, "", 0},
-		"free":       {`{"five_hour":{"used_percentage":40,"resets_at":` + at(time.Hour) + `}}`, true, false, "", 0},
-		"five hour":  {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `}}`, true, true, WindowFiveHour, time.Hour},
-		"over":       {`{"five_hour":{"used_percentage":104.5,"resets_at":` + at(time.Hour) + `}}`, true, true, WindowFiveHour, time.Hour},
-		"later wins": {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `},"seven_day":{"used_percentage":100,"resets_at":` + at(48*time.Hour) + `}}`, true, true, WindowSevenDay, 48 * time.Hour},
-		"past reset": {`{"five_hour":{"used_percentage":100,"resets_at":` + at(-time.Hour) + `}}`, true, false, "", 0},
-		"no reset":   {`{"five_hour":{"used_percentage":100}}`, true, false, "", 0},
-		"junk":       {`[1,2]`, false, false, "", 0},
+		"empty":                    {``, false, false, "", 0},
+		"free":                     {`{"five_hour":{"used_percentage":40,"resets_at":` + at(time.Hour) + `}}`, true, false, "", 0},
+		"five hour":                {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `}}`, true, true, WindowFiveHour, time.Hour},
+		"over":                     {`{"five_hour":{"used_percentage":104.5,"resets_at":` + at(time.Hour) + `}}`, true, true, WindowFiveHour, time.Hour},
+		"later wins":               {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `},"seven_day":{"used_percentage":100,"resets_at":` + at(48*time.Hour) + `}}`, true, true, WindowSevenDay, 48 * time.Hour},
+		"past reset":               {`{"five_hour":{"used_percentage":100,"resets_at":` + at(-time.Hour) + `}}`, true, false, "", 0},
+		"no reset":                 {`{"five_hour":{"used_percentage":100}}`, true, false, "", 0},
+		"junk":                     {`[1,2]`, false, false, "", 0},
+		"zero counts":              {`{"five_hour":{"used_percentage":0}}`, true, false, "", 0},
+		"missing usage":            {`{"five_hour":{"resets_at":` + at(time.Hour) + `}}`, false, false, "", 0},
+		"null windows":             {`{"five_hour":null,"seven_day":null}`, false, false, "", 0},
+		"unknown ignored":          {`{"new_window":{"used_percentage":100}}`, false, false, "", 0},
+		"bad sibling rejects blob": {`{"five_hour":{"used_percentage":100},"seven_day":{"resets_at":"bad"}}`, false, false, "", 0},
+		"fractional seconds":       {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `.9}}`, true, true, WindowFiveHour, time.Hour},
+		"reset at now":             {`{"five_hour":{"used_percentage":100,"resets_at":` + at(0) + `}}`, true, false, "", 0},
+		"reset tie":                {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `},"seven_day":{"used_percentage":110,"resets_at":` + at(time.Hour) + `}}`, true, true, WindowFiveHour, time.Hour},
 	} {
 		d := DataFromRateLimits(raw(tc.in), now)
 		if d.Known != tc.known || d.Limited != tc.limited || d.Window != tc.window ||

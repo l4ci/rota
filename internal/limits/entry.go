@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/usagelimit"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -44,8 +45,8 @@ const (
 
 // Windows.
 const (
-	WindowFiveHour = "five_hour"
-	WindowSevenDay = "seven_day"
+	WindowFiveHour = usagelimit.WindowFiveHour
+	WindowSevenDay = usagelimit.WindowSevenDay
 	WindowUnknown  = "unknown"
 )
 
