@@ -94,7 +94,7 @@ func TestStopDecidersHandoffBlock(t *testing.T) {
 		{"re-entered stop counts in both", true, st(nil), keepstate.Handoff{},
 			set, want{true, true, false, 1}, want{true, true, false, 1}},
 		{"fresh existing handoff still needs a context request", false, st(nil), fresh,
-			set, want{true, true, false, 1}, want{false, true, false, 0}},
+			set, want{true, true, false, 1}, want{}},
 		{"stale handoff does not pass", false, st(nil), old,
 			set, want{true, true, false, 1}, want{true, true, false, 1}},
 		{"handoff older than last block does not pass", false,
@@ -181,6 +181,25 @@ func TestGuardStopCrossing(t *testing.T) {
 	st.UpdatedAt = t0.Add(-3 * time.Minute).Format(time.RFC3339)
 	if d := DecideGuardStop(st, set, keepstate.Handoff{}, t0); d.Block || d.Persist {
 		t.Fatalf("guard acted on stale reading: %+v", d)
+	}
+}
+
+func TestGuardStopUnrequestedHandoffDoesNotLatch(t *testing.T) {
+	set := Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxAge: 900, HandoffMaxBlks: 2}
+	ho := keepstate.Handoff{Exists: true, ModTime: t0.Add(-time.Minute)}
+	st := guardState(70, stamp.Format(ho.ModTime))
+	st = DecideGuardStop(st, set, ho, ho.ModTime).State
+	st.ContextPct, st.UpdatedAt = pf(80), stamp.Format(t0)
+	first := DecideGuardStop(st, set, ho, t0)
+	if first.Block || first.Persist || first.State.GuardHandoff != (HandoffState{}) {
+		t.Fatalf("unrequested fresh note changed the crossing: %+v", first)
+	}
+	now := t0.Add(time.Hour)
+	st = first.State
+	st.UpdatedAt = stamp.Format(now)
+	aged := DecideGuardStop(st, set, ho, now)
+	if !aged.Block || !aged.Persist || aged.State.GuardHandoff.HandoffWritten || aged.State.GuardHandoff.HandoffBlocks != 1 {
+		t.Fatalf("unrequested note suppressed the block after aging: %+v", aged)
 	}
 }
 

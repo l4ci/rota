@@ -91,7 +91,10 @@ func DecideGuardStop(st State, set Settings, ho keepstate.Handoff, now time.Time
 		return d
 	}
 	if !holdForHandoff(&d, &d.State.GuardHandoff, set, ho, now, handoffRule{countAll: true}) {
-		if !d.State.GuardHandoff.HandoffFailed {
+		// A fresh note can pass without a request, but only a requested
+		// handoff earns the latch for the rest of the crossing.
+		blockedAt, _ := stamp.Parse(st.GuardHandoff.BlockedAt)
+		if !blockedAt.IsZero() && !d.State.GuardHandoff.HandoffFailed {
 			d.State.GuardHandoff.HandoffWritten = true
 			d.Persist = true
 		}
