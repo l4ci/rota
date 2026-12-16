@@ -117,7 +117,7 @@ func indexVerb(c *Ctx, args []string, key string, body func(root string) (string
 	if err != nil {
 		return Result{}, err
 	}
-	status, err := mapqa.WriteIndex(st.Root, key, text)
+	status, err := st.WriteCustomBlock(key, text)
 	if err != nil {
 		return Result{}, err
 	}

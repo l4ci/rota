@@ -98,14 +98,14 @@ func Blocks(root string, milestone func() (changed bool, err error)) BlocksResul
 			if err != nil {
 				return "", err
 			}
-			return mapqa.WriteIndex(root, "map", body)
+			return st.WriteCustomBlock("map", body)
 		}},
 		{"qa", func() (string, error) {
 			body, err := mapqa.QAIndexBlock(root)
 			if err != nil {
 				return "", err
 			}
-			return mapqa.WriteIndex(root, "qa", body)
+			return st.WriteCustomBlock("qa", body)
 		}},
 	}
 	for _, s := range steps {

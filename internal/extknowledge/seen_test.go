@@ -62,11 +62,11 @@ func TestParseBulletsFinalCommentIsStamp(t *testing.T) {
 		t.Fatalf("bullets = %+v", bs)
 	}
 	a := bs[0]
-	if a.Title != "A" || a.Date != "2026-01-02" || a.Source != "p+q" || len(a.Seen) != 1 || a.Seen[0].Version != "4.6" || a.Line != 2 {
+	if a.Title != "A" || a.Date != "2026-01-02" || len(a.Seen) != 1 || a.Seen[0].Version != "4.6" || a.Line != 2 {
 		t.Errorf("A = %+v", a)
 	}
-	if !strings.HasSuffix(a.Body, "inside") {
-		t.Errorf("body = %q", a.Body)
+	if a.Stamp != " <!-- 2026-01-02 source:p+q seen:godot@4.6 -->" {
+		t.Errorf("stamp = %q", a.Stamp)
 	}
 	if bs[1].Stamp != "" || bs[1].Seen != nil {
 		t.Errorf("B = %+v", bs[1])

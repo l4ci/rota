@@ -22,7 +22,7 @@ type edit struct {
 
 // beginEdit reads the policy and topic file while mutate owns a clean,
 // current checkout.
-func (c Clone) beginEdit(ctx context.Context, name string) (*edit, error) {
+func (c Clone) beginEdit(name string) (*edit, error) {
 	pol, err := c.Policy()
 	if err != nil {
 		return nil, err
@@ -110,7 +110,7 @@ func (c Clone) Remove(ctx context.Context, in RmIn) (res WriteResult, err error)
 }
 
 func (c Clone) remove(ctx context.Context, in RmIn) (WriteResult, error) {
-	e, err := c.beginEdit(ctx, in.Topic)
+	e, err := c.beginEdit(in.Topic)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -134,7 +134,7 @@ func (c Clone) Replace(ctx context.Context, in ReplaceIn) (res WriteResult, err 
 }
 
 func (c Clone) replace(ctx context.Context, in ReplaceIn) (WriteResult, error) {
-	e, err := c.beginEdit(ctx, in.Topic)
+	e, err := c.beginEdit(in.Topic)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -150,25 +150,15 @@ func (c Clone) replace(ctx context.Context, in ReplaceIn) (WriteResult, error) {
 	return e.res, nil
 }
 
-// selectFragment is the one bullet the shared fragment rule
-// (bulletfmt.SelectFragment) picks in the open file, or the refusal: several
-// when more than one matches, none when nothing does. A split topic's
-// sub-index lines are not bullets. amend uses it; replace goes through
-// bulletedit.
-func (e *edit) selectFragment(fragment string, several, none error) (int, error) {
-	var hits []int
-	for _, h := range bulletfmt.SelectFragment(e.lines, fragment) {
-		if !(e.topic.Split && isSubIndexLine(e.lines[h])) {
-			hits = append(hits, h)
-		}
+// amendTarget keeps amend's refusal wording while sharing fragment selection
+// with replace.
+type amendTarget struct{ editTarget }
+
+func (t amendTarget) Refuse(r bulletedit.Refusal, fragment string) error {
+	if r == bulletedit.ManyMatch {
+		return fmt.Errorf("%w: fragment %q under %q", ErrMultiMatch, fragment, t.name)
 	}
-	switch len(hits) {
-	case 0:
-		return -1, none
-	case 1:
-		return hits[0], nil
-	}
-	return -1, several
+	return fmt.Errorf("%w: no bullet in %q contains %q", ErrNotFound, t.name, fragment)
 }
 
 // editStamp rewrites a bullet stamp ("<!-- … -->", or empty) token by token:

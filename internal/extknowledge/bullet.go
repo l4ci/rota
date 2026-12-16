@@ -59,13 +59,11 @@ func (s Seen) String() string {
 
 // bullet is one "- " line of a topic file, split into its parts.
 type bullet struct {
-	Line   int    // zero-based line index in the file
-	Title  string // text of the leading **title**, empty when the line has none
-	Body   string // text between the title and the stamp
-	Stamp  string // the final <!-- … --> comment, with its leading space; empty when none
-	Date   string
-	Source string
-	Seen   Seen
+	Line  int    // zero-based line index in the file
+	Title string // text of the leading **title**, empty when the line has none
+	Stamp string // the final <!-- … --> comment, with its leading space; empty when none
+	Date  string
+	Seen  Seen
 	// SeenErr is the ParseSeen error of a malformed seen: token, so a reader
 	// that needs the versions can fail instead of reading the bullet as unseen.
 	SeenErr error
@@ -78,21 +76,19 @@ func parseBullets(file string) []bullet {
 	lines := strings.Split(file, "\n")
 	for _, sp := range bulletfmt.Spans(lines) {
 		p := bulletfmt.Parse(lines[sp.Start])
-		b := bullet{Line: sp.Start, Title: p.Title, Body: p.Body, Stamp: p.Stamp}
+		b := bullet{Line: sp.Start, Title: p.Title, Stamp: p.Stamp}
 		parseStamp(&b, p.Stamp)
 		out = append(out, b)
 	}
 	return out
 }
 
-// parseStamp fills date, source and seen from "<!-- date key:value … -->".
+// parseStamp fills date and seen from "<!-- date key:value … -->".
 func parseStamp(b *bullet, comment string) {
 	for _, tok := range bulletfmt.StampFields(comment) {
 		switch {
 		case bulletfmt.IsDate(tok):
 			b.Date = tok
-		case strings.HasPrefix(tok, "source:"):
-			b.Source = strings.TrimPrefix(tok, "source:")
 		case strings.HasPrefix(tok, "seen:"):
 			b.Seen, b.SeenErr = ParseSeen(strings.TrimPrefix(tok, "seen:"))
 		}
