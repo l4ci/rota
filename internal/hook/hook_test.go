@@ -320,6 +320,37 @@ func TestInstallGuardEntry(t *testing.T) {
 	}
 }
 
+func TestInstallKeepsPathQualifiedHookCommand(t *testing.T) {
+	in := `{"hooks":{` +
+		`"Stop":[{"hooks":[{"type":"command","command":"/home/u/bin/rota hook stop # rota-hook"}]}],` +
+		`"PreToolUse":[{"matcher":"Bash|Edit|Write","hooks":[{"type":"command","command":"/home/u/bin/rota hook guard # rota-hook"}]}],` +
+		`"UserPromptSubmit":[{"hooks":[{"type":"command","command":"rota hook old # rota-hook"}]}]}}`
+	o := parse(t, in)
+	if _, err := Install(InstallIn{Scope: ScopeProject, Files: map[Scope]*jsonx.Object{ScopeProject: o}}); err != nil {
+		t.Fatal(err)
+	}
+	got := dump(t, o)
+	for _, want := range []string{"/home/u/bin/rota hook stop # rota-hook", "/home/u/bin/rota hook guard # rota-hook"} {
+		if strings.Count(got, want) != 1 {
+			t.Errorf("path-qualified command %q not kept once in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, `"rota hook stop`) || strings.Contains(got, `"rota hook guard`) {
+		t.Errorf("bare form replaced the path form:\n%s", got)
+	}
+	// A stale entry with another subcommand is still fixed to the canonical form.
+	if !strings.Contains(got, `"`+PromptCommand+`"`) || strings.Contains(got, "hook old") {
+		t.Errorf("stale entry not fixed:\n%s", got)
+	}
+	if out, _ := Install(InstallIn{Scope: ScopeProject, Files: map[Scope]*jsonx.Object{ScopeProject: o}}); out.Changed {
+		t.Error("second install changed the file")
+	}
+	Uninstall(o)
+	if strings.Contains(dump(t, o), Marker) {
+		t.Errorf("uninstall left owned entries:\n%s", dump(t, o))
+	}
+}
+
 func TestInstallSharedGroupKeepsForeignMatcher(t *testing.T) {
 	in := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"rota hook guard # rota-hook"},{"type":"command","command":"mine.sh","timeout":7}]}]}}`
 	o := parse(t, in)
