@@ -63,14 +63,21 @@ type Target interface {
 	Where() string
 	// Refuse words a selection failure.
 	Refuse(r Refusal, fragment string) error
-	// Find returns the stored title of the bullet titled title anywhere in the
-	// title namespace (one topic locally, the split family externally).
-	Find(title string) (stored string, ok bool, err error)
 	// CheckFree refuses title when a bullet other than lines[self] holds it in
 	// the title namespace. self is -1 for none.
 	CheckFree(title string, self int) error
 	// Commit writes the change and re-keys the records the store keeps by title.
 	Commit(c Change) error
+}
+
+// AddTarget is a Target an add can run on: only Add looks a title up, so
+// the targets of Remove, Replace and Hit carry no Find.
+type AddTarget interface {
+	Target
+	// Find returns the stored title of the bullet titled title anywhere in the
+	// title namespace (one topic locally, the split family externally),
+	// ignoring case. Both stores answer the stored case, never the typed one.
+	Find(title string) (stored string, ok bool, err error)
 }
 
 // AddResult reports Add.
@@ -82,7 +89,7 @@ type AddResult struct {
 
 // Add writes bullet (already rendered, titled title) unless the namespace holds
 // the title, ignoring case.
-func Add(t Target, title, bullet, message string) (AddResult, error) {
+func Add(t AddTarget, title, bullet, message string) (AddResult, error) {
 	stored, ok, err := t.Find(title)
 	if err != nil {
 		return AddResult{}, err
@@ -126,7 +133,7 @@ func Replace(t Target, old, new string, message func(title string) string) (chan
 	}
 	next := append(append(lines[:h:h], edited...), lines[end:]...)
 	text, _ := bulletfmt.SplitStamp(edited[0])
-	c := Change{Kind: KindReplace, Lines: next, OldTitle: oldTitle, NewTitle: newTitle, Message: message(titleOrLine(text))}
+	c := Change{Kind: KindReplace, Lines: next, OldTitle: oldTitle, NewTitle: newTitle, Message: message(TitleOrLine(text))}
 	if err := t.Commit(c); err != nil {
 		return false, err
 	}
@@ -194,8 +201,8 @@ func selectFragment(t Target, lines []string, fragment string) (int, error) {
 	return -1, t.Refuse(ManyMatch, fragment)
 }
 
-// titleOrLine is the bold title of a bullet line, else the line itself.
-func titleOrLine(line string) string {
+// TitleOrLine is the bold title of a bullet line, else the line itself.
+func TitleOrLine(line string) string {
 	if title, ok := bulletfmt.Title(line); ok {
 		return title
 	}

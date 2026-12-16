@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"time"
 
 	"github.com/l4ci/rota/internal/rotatree"
@@ -55,9 +54,9 @@ func entryStat(path string) (size int64, newest time.Time, walkErr error, ok boo
 	return size, newest, walkErr, true
 }
 
-// HumanAge renders d coarsely: minutes under an hour, hours under two days,
+// humanAge renders d coarsely: minutes under an hour, hours under two days,
 // else days.
-func HumanAge(d time.Duration) string {
+func humanAge(d time.Duration) string {
 	switch {
 	case d < time.Hour:
 		return fmt.Sprintf("%dm", int(d/time.Minute))
@@ -82,18 +81,19 @@ func (s *state) heldTmp(path string, newest time.Time, walkErr error, uses []Pro
 		return "cannot prove its age, a subtree is unreadable: " + walkErr.Error()
 	}
 	if age := time.Since(newest); age < tmpMinAge {
-		return fmt.Sprintf("younger than %s (a run may still own it)", HumanAge(tmpMinAge))
+		return fmt.Sprintf("younger than %s (a run may still own it)", humanAge(tmpMinAge))
 	}
 	// A registered slot's session runs with TMPDIR under <root>/slots/<slot>
 	// (#3164), nothing a process table or cwd scan would show.
 	if filepath.Base(path) == worker.SlotsTmpDir && s.live != nil {
-		var names []string
-		for name := range s.live.registered {
-			names = append(names, name)
+		name := ""
+		for n := range s.live.registered {
+			if name == "" || n < name {
+				name = n
+			}
 		}
-		if len(names) > 0 {
-			sort.Strings(names)
-			return "slot " + names[0] + " is registered; its TMPDIR lives under it"
+		if name != "" {
+			return "slot " + name + " is registered; its TMPDIR lives under it"
 		}
 	}
 	for i := range s.checkouts {
@@ -179,18 +179,18 @@ func (s *state) progress(step string) {
 	}
 }
 
-// TmpEntry is one direct child of the project temp root that reap may list.
-type TmpEntry struct {
+// tmpEntry is one direct child of the project temp root that reap may list.
+type tmpEntry struct {
 	Name, Path string
 	Size       int64
 	Newest     time.Time
 	WalkErr    error // first unreadable part of the tree; Newest is then a lower bound
 }
 
-// ListTmp is reap's one rule for which entries of the project temp root are
+// listTmp is reap's one rule for which entries of the project temp root are
 // candidates: an owned root (a real directory with rota's .gitignore) and a
 // name tmpName accepts. warning says why a present root was skipped.
-func ListTmp(root string) (ents []TmpEntry, warning string) {
+func listTmp(root string) (ents []tmpEntry, warning string) {
 	if root == "" {
 		return nil, ""
 	}
@@ -216,9 +216,8 @@ func ListTmp(root string) (ents []TmpEntry, warning string) {
 		if !ok {
 			continue
 		}
-		ents = append(ents, TmpEntry{Name: e.Name(), Path: path, Size: size, Newest: newest, WalkErr: walkErr})
+		ents = append(ents, tmpEntry{Name: e.Name(), Path: path, Size: size, Newest: newest, WalkErr: walkErr})
 	}
-	sort.Slice(ents, func(i, j int) bool { return ents[i].Name < ents[j].Name })
 	return ents, ""
 }
 
@@ -226,7 +225,7 @@ func findTmp(_ context.Context, s *state) ([]Candidate, error) {
 	if s.in.TempRoot != "" {
 		s.progress("walking the project temp root")
 	}
-	ents, warning := ListTmp(s.in.TempRoot)
+	ents, warning := listTmp(s.in.TempRoot)
 	if warning != "" {
 		s.warn("%s", warning)
 	}
@@ -238,7 +237,7 @@ func findTmp(_ context.Context, s *state) ([]Candidate, error) {
 	var out []Candidate
 	for _, e := range ents {
 		out = append(out, Candidate{ID: KindTmp + ":" + e.Name, Kind: KindTmp, Name: e.Name, Path: e.Path, Size: e.Size,
-			Reason: fmt.Sprintf("%s, last touched %s ago", strutil.HumanBytes(uint64(e.Size)), HumanAge(time.Since(e.Newest))),
+			Reason: fmt.Sprintf("%s, last touched %s ago", strutil.HumanBytes(uint64(e.Size)), humanAge(time.Since(e.Newest))),
 			Held:   s.heldTmp(e.Path, e.Newest, e.WalkErr, uses, usesErr)})
 	}
 	return out, nil
