@@ -124,7 +124,7 @@ func integrationSince(c *Ctx, dir, branch, head string) (string, error) {
 	}
 	reg, err := worker.LoadRegistry(root)
 	if err != nil {
-		return "", nil
+		return "", err
 	}
 	rec, ok := reg.IntegrationByBranch(branch)
 	if !ok || rec.Landed {
