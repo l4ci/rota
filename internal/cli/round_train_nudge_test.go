@@ -576,7 +576,7 @@ func TestWaitingPRsBodyReadOnceAndFailsClosed(t *testing.T) {
 				}
 				return proc.Result{Stdout: "[]"}, nil
 			}, func(n string) (string, error) { return "/fake/" + n, nil })}
-			got := waitingPRs(&Ctx{Deps: deps, ctx: context.Background()}, dir)
+			got := waitingPRs(&Ctx{Deps: deps, ctx: context.Background(), Stderr: io.Discard}, dir)
 			if views > 1 {
 				t.Errorf("PR body read %d times, want at most 1", views)
 			}
