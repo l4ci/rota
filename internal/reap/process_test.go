@@ -669,6 +669,52 @@ func TestTakeCensusCountsOrphans(t *testing.T) {
 	}
 }
 
+func TestTakeCensusProcessCapabilityMatchesApply(t *testing.T) {
+	cases := []struct {
+		name  string
+		edit  func(*Input)
+		count int
+		can   bool
+		err   string
+	}{
+		{"ready", func(*Input) {}, 1, true, ""},
+		{"no proc", func(in *Input) { in.CheapProcessUses = false }, 1, false, "/proc"},
+		{"no sender", func(in *Input) { in.Signal = nil }, 1, false, "no signal sender"},
+		{"no source", func(in *Input) { in.Procs = nil }, 0, false, "no signal sender"},
+		{"no report", func(in *Input) { in.Report = nil }, 0, false, "host unavailable"},
+		{"host unavailable", func(in *Input) {
+			in.Report = &round.Report{Unavailable: []string{round.SourceHost}}
+		}, 0, false, "host unavailable"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := world()
+			in := procInput(t, w)
+			in.ApplyProcesses = true
+			// Apply must refuse even candidates listed before a capability was lost.
+			cands := findProcs(t, in).Candidates
+			tc.edit(&in)
+			c := TakeCensus(bg, CensusInput{Root: root, Reap: &in, Git: in.Git})
+			if c.Orphans.N != tc.count || c.CanEndProcesses != tc.can {
+				t.Fatalf("census = %+v, want %d orphans, can end %v", c, tc.count, tc.can)
+			}
+			applied := Apply(bg, in, cands)
+			if tc.can {
+				if !reflect.DeepEqual(applied.Reaped, []string{"process:501"}) || len(applied.Failed) != 0 {
+					t.Fatalf("apply = %+v", applied)
+				}
+			} else {
+				if len(applied.Failed) != 1 || !strings.Contains(applied.Failed[0].Error, tc.err) || len(applied.Reaped) != 0 {
+					t.Fatalf("apply = %+v, want refusal containing %q", applied, tc.err)
+				}
+				if len(w.sent) != 0 {
+					t.Fatalf("refused apply sent %v", w.sent)
+				}
+			}
+		})
+	}
+}
+
 // A process in a checkout the worktree kind would keep (locked, parked, on the
 // base branch, or held by a registered slot) is held, listed and never ended.
 func TestProcessInKeptCheckoutIsHeld(t *testing.T) {

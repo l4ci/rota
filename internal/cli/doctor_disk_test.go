@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -24,6 +25,45 @@ import (
 func fixedDisk(free, total uint64) func(string) *doctor.Disk {
 	return func(dir string) *doctor.Disk {
 		return &doctor.Disk{Path: dir, Free: free, Total: total}
+	}
+}
+
+func TestDoctorOrphanHintWhenEndingUnavailable(t *testing.T) {
+	root := t.TempDir()
+	run := func(context.Context, string, ...string) (git.Result, error) {
+		return git.Result{Stdout: "worktree " + root + "\n"}, nil
+	}
+	in := reap.Input{
+		Root: root, Git: run, Report: &round.Report{}, Self: 1,
+		Procs: reapProcs{1: {0, 1, "init"}, 501: {1, 5010, "node"}},
+		ProcessUses: func() ([]reap.ProcUse, error) {
+			return []reap.ProcUse{{PID: 501, PPID: 1, Start: 5010, Comm: "node", Paths: []string{filepath.Join(root, ".worktrees", "gone")}}}, nil
+		},
+		Signal: func(int, uint64, syscall.Signal) error {
+			t.Fatal("doctor sent a signal")
+			return nil
+		},
+	}
+	for _, state := range []string{"no proc", "no sender", "ready"} {
+		t.Run(state, func(t *testing.T) {
+			in := in
+			in.CheapProcessUses = state != "no proc"
+			if state == "no sender" {
+				in.Signal = nil
+			}
+			left, _ := doctorLeftovers(context.Background(), run, root, "", &in, nil)
+			got := strings.Join(left, "\n")
+			if !strings.Contains(got, "1 orphaned processes") || !strings.Contains(got, "`rota reap --kind process`") {
+				t.Fatalf("missing orphan count or preview: %s", got)
+			}
+			if state == "ready" {
+				if !strings.Contains(got, "would end") || !strings.Contains(got, "--apply") || strings.Contains(got, "listed only") {
+					t.Fatalf("runnable cleanup hint: %s", got)
+				}
+			} else if !strings.Contains(got, "listed only") || strings.Contains(got, "would end") || strings.Contains(got, "--apply") {
+				t.Fatalf("unavailable cleanup hint: %s", got)
+			}
+		})
 	}
 }
 
