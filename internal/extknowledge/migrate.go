@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/l4ci/rota/internal/bulletedit"
 	"github.com/l4ci/rota/internal/bulletfmt"
 )
 
@@ -105,7 +106,7 @@ func (c Clone) migrateSeen(ctx context.Context, apply bool) (MigrateReport, erro
 			}
 			for _, continuation := range lines[i+1 : bulletfmt.End(lines, i)] {
 				if m := anySeenRe.FindString(continuation); m != "" {
-					rep.ManualReview = append(rep.ManualReview, MigrateReview{f.Topic.Name, titleOrLine(l), m + " on a continuation line"})
+					rep.ManualReview = append(rep.ManualReview, MigrateReview{f.Topic.Name, bulletedit.TitleOrLine(l), m + " on a continuation line"})
 				}
 			}
 		}
@@ -132,7 +133,7 @@ func (c Clone) migrateSeen(ctx context.Context, apply bool) (MigrateReport, erro
 // A malformed seen: token already in the stamp is an error: merging over it
 // would read it as "no prior versions" and drop it.
 func migrateLine(t Topic, line string) (out string, ch *MigrateChange, reviews []MigrateReview, err error) {
-	title := titleOrLine(line)
+	title := bulletedit.TitleOrLine(line)
 	body, stamp := bulletfmt.SplitStamp(line)
 	text := strings.TrimRight(body, " ")
 	m := trailingSeenRe.FindStringSubmatchIndex(text)

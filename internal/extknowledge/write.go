@@ -158,20 +158,19 @@ func (a *addTarget) Where() string                           { return fmt.Sprint
 func (a *addTarget) Refuse(bulletedit.Refusal, string) error { return nil }
 func (a *addTarget) CheckFree(string, int) error             { return nil }
 
-// Find is the title namespace an add checks: the split family, the one file of
+// Find is the title namespace an add checks, answering the stored title: the split family, the one file of
 // a flat topic, and nothing for a new topic.
 func (a *addTarget) Find(title string) (string, bool, error) {
-	var taken bool
-	var err error
 	switch {
 	case a.known && a.fam != "":
-		taken, err = a.c.familyHasTitle(a.fam, title)
+		return a.c.familyFindTitle(a.fam, title)
 	case a.known:
-		taken = hasTitle(string(a.raw), title)
+		stored, ok := findTitle(string(a.raw), title)
+		return stored, ok, nil
 	case a.isSub:
-		taken, err = a.c.familyHasTitle(a.parent.Name, title)
+		return a.c.familyFindTitle(a.parent.Name, title)
 	}
-	return title, taken, err
+	return "", false, nil
 }
 
 func (a *addTarget) Commit(ch bulletedit.Change) (err error) {
@@ -243,25 +242,38 @@ func (a *addTarget) Commit(ch bulletedit.Change) (err error) {
 	return err
 }
 
-// hasTitle reports whether a topic file's content holds a bullet titled title.
-func hasTitle(body, title string) bool {
-	return bulletfmt.HasSpanTitle(bulletfmt.Spans(strings.Split(body, "\n")), title)
-}
-
-// familyHasTitle reports whether any file of the split topic fam (README,
-// subtopics, stray flat file) holds a bullet titled title: split treats them
-// as one namespace, so add does too.
-func (c Clone) familyHasTitle(fam, title string) (bool, error) {
-	w, err := c.walk([]string{fam}, true)
-	if err != nil {
-		return false, err
-	}
-	for _, f := range w.Files {
-		if hasTitle(f.Content, title) {
-			return true, nil
+// findTitle returns the stored title of the bullet of a topic file's content
+// titled title, ignoring case; an exact match wins over a case variant.
+func findTitle(body, title string) (stored string, ok bool) {
+	for _, sp := range bulletfmt.Spans(strings.Split(body, "\n")) {
+		if sp.Title == "" {
+			continue
+		}
+		if sp.Title == title {
+			return sp.Title, true
+		}
+		if !ok && strings.EqualFold(sp.Title, title) {
+			stored, ok = sp.Title, true
 		}
 	}
-	return false, nil
+	return stored, ok
+}
+
+// familyFindTitle returns the stored title of the bullet titled title in any
+// file of the split topic fam (README, subtopics, stray flat file): split
+// treats them as one namespace, so add does too.
+func (c Clone) familyFindTitle(fam, title string) (stored string, ok bool, err error) {
+	w, err := c.walk([]string{fam}, true)
+	if err != nil {
+		return "", false, err
+	}
+	for _, f := range w.Files {
+		s, found := findTitle(f.Content, title)
+		if found && (!ok || s == title) {
+			stored, ok = s, true
+		}
+	}
+	return stored, ok, nil
 }
 
 // newSubtopic reads a topic name of the form "Topic: Subtopic" that names no
