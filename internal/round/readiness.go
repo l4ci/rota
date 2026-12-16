@@ -17,6 +17,7 @@ import (
 	"github.com/l4ci/rota/internal/exitmap"
 	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/overlap"
+	"github.com/l4ci/rota/internal/pathglob"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -195,7 +196,7 @@ func footprint(body, extra string, tracked, shared []string) []string {
 				continue
 			}
 			tok := strings.Fields(line)[0]
-			if tok = overlap.Clean(strings.Trim(tok, "`,;")); tok != "" {
+			if tok = pathglob.Clean(strings.Trim(tok, "`,;")); tok != "" {
 				out = append(out, tok)
 			}
 		}
@@ -214,7 +215,7 @@ func footprint(body, extra string, tracked, shared []string) []string {
 		for _, tok := range pathTokenRe.FindAllString(body+"\n"+extra, -1) {
 			// Trim punctuation by suffix only: a leading dot belongs to
 			// dot-paths (.github/...). Clean drops leading "./" runs.
-			tok = strings.TrimLeft(overlap.Clean(strings.TrimRight(tok, ".,:;")), "/")
+			tok = strings.TrimLeft(pathglob.Clean(strings.TrimRight(tok, ".,:;")), "/")
 			if tok == "" || seen[tok] {
 				continue
 			}

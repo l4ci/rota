@@ -129,7 +129,7 @@ func TestTrainIntegrationConflictPushesPrefix(t *testing.T) {
 	}
 	reg, _ := LoadRegistry(w.dir)
 	rec, _ := reg.IntegrationByBranch(branch)
-	m, ok := rec.Member("8")
+	m, ok := memberOf(rec, "8")
 	if !ok || !m.Pending || strings.Join(m.Conflicts, ",") != "work.txt" || rec.VerifiedTip != "" {
 		t.Fatalf("pending member not recorded: %+v", rec)
 	}
@@ -152,7 +152,7 @@ func TestTrainIntegrationConflictPushesPrefix(t *testing.T) {
 	}
 	reg, _ = LoadRegistry(w.dir)
 	rec, _ = reg.IntegrationByBranch(branch)
-	if m, _ := rec.Member("8"); m.Pending || rec.VerifiedTip == "" {
+	if m, _ := memberOf(rec, "8"); m.Pending || rec.VerifiedTip == "" {
 		t.Fatalf("the resolved member is still pending: %+v", rec)
 	}
 }
@@ -307,7 +307,7 @@ func TestTrainIntegrationModifyDeleteNamesTheCollidingMember(t *testing.T) {
 			}
 			reg, _ := LoadRegistry(w.dir)
 			rec, _ := reg.IntegrationByBranch("integration/r55-a")
-			if m, ok := rec.Member("8"); !ok || len(m.Conflicts) != 1 || m.Conflicts[0] != name {
+			if m, ok := memberOf(rec, "8"); !ok || len(m.Conflicts) != 1 || m.Conflicts[0] != name {
 				t.Fatalf("conflicts = %q, want %q", m.Conflicts, name)
 			}
 		})

@@ -65,7 +65,7 @@ func (e Env) freezeRecovery(ctx context.Context, root string, o FreezeOpts, r *l
 		return nil, fail(exitcode.ExitResolution, "no active landing freeze")
 	}
 	if o.RepairIssue != "" || o.RepairPR != "" {
-		r.RepairIssue, r.RepairPR = o.RepairIssue, o.RepairPR
+		r.RepairIssue, r.RepairPR = landfreeze.NormIssue(o.RepairIssue), o.RepairPR
 		return r, nil
 	}
 	if o.Clear {
