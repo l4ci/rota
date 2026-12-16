@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/labels"
@@ -32,7 +33,7 @@ func labelsSync(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		if !issue {
-			return Result{}, Resolution("labels sync requires an issue tracker; issues.source is file")
+			return blockedRefusal(nil, blockedby.Backend, "labels sync requires an issue tracker; issues.source is file", "")
 		}
 		cfg := c.projectConfig(root)
 		entries, err := config.ResolvedLabels(cfg)
