@@ -33,10 +33,8 @@ func (f *fake) Refuse(r Refusal, frag string) error {
 	return errNone
 }
 func (f *fake) Find(title string) (string, bool, error) {
-	for _, sp := range bulletfmt.Spans(f.lines) {
-		if strings.EqualFold(sp.Title, title) {
-			return sp.Title, true, nil
-		}
+	if stored, ok := bulletfmt.FindTitle(strings.Join(f.lines, "\n"), title); ok {
+		return stored, true, nil
 	}
 	for _, o := range f.other {
 		if strings.EqualFold(o, title) {
@@ -171,6 +169,22 @@ func TestHitCasesOnFake(t *testing.T) {
 			got, err := Hit(&fake{lines: lines}, tc.Typed, func(s string) error { recorded = s; return nil })
 			if !errors.Is(err, tc.Err) || got != tc.Stored || recorded != tc.Stored {
 				t.Fatalf("Hit = %q (%q), %v; want %q, %v", got, recorded, err, tc.Stored, tc.Err)
+			}
+		})
+	}
+}
+
+func TestAddCasesOnFake(t *testing.T) {
+	var lines []string
+	for _, title := range HitBullets {
+		lines = append(lines, "- **"+title+"** — body")
+	}
+	for _, tc := range AddCases {
+		t.Run(tc.Name, func(t *testing.T) {
+			f := &fake{lines: lines}
+			res, err := Add(f, tc.Typed, "- **"+tc.Typed+"** — x", "add")
+			if err != nil || res.Changed || res.Stored != tc.Stored || len(f.changes) != 0 {
+				t.Fatalf("Add = %+v, %v; want stored %q, no change", res, err, tc.Stored)
 			}
 		})
 	}

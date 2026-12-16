@@ -99,3 +99,30 @@ func TestHitSharedCases(t *testing.T) {
 		})
 	}
 }
+
+// The shared add table (bulletedit.AddCases) gives the local store the same
+// Stored answers as the fake adapter and the external store.
+func TestAddSharedCases(t *testing.T) {
+	md := "## Arch\n\n"
+	for _, title := range bulletedit.HitBullets {
+		md += "- **" + title + "** — body <!-- 2026-01-01 -->\n"
+	}
+	for _, tc := range bulletedit.AddCases {
+		t.Run(tc.Name, func(t *testing.T) {
+			s := lockedStore(t)
+			writeBullets(t, s, md)
+			km, err := s.KnowledgePath(Umbrella)
+			if err != nil {
+				t.Fatal(err)
+			}
+			top, err := s.openTopic("", km, "Arch", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := bulletedit.Add(top, tc.Typed, "- **"+tc.Typed+"** — x", "")
+			if err != nil || res.Changed || res.Stored != tc.Stored {
+				t.Fatalf("Add = %+v, %v; want stored %q", res, err, tc.Stored)
+			}
+		})
+	}
+}

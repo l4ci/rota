@@ -240,3 +240,36 @@ func TestHitWaitsForHitsLock(t *testing.T) {
 		t.Fatalf("hits after the lock released = %d, want 1", n)
 	}
 }
+
+// The shared add table (bulletedit.AddCases) gives the external store the same
+// Stored answers as the fake adapter and the local store.
+func TestAddSharedCases(t *testing.T) {
+	file := "# Go\n\n"
+	for _, title := range bulletedit.HitBullets {
+		file += "- **" + title + "** — body <!-- 2026-10-01 -->\n"
+	}
+	for _, tc := range bulletedit.AddCases {
+		t.Run(tc.Name, func(t *testing.T) {
+			f := newFixture(t, "")
+			gittest.Commit(t, f.a, "seed add cases", "topics/go.md", file)
+			c := f.clone()
+			if err := c.mutate(context.Background(), func() error {
+				top, raw, err := c.topicFile("Go")
+				if err != nil {
+					return err
+				}
+				a := &addTarget{c: c, t: top, raw: raw, known: true}
+				if top.Split || top.Parent != "" {
+					a.fam = family(top)
+				}
+				res, err := bulletedit.Add(a, tc.Typed, "- **"+tc.Typed+"** — x", "")
+				if err != nil || res.Changed || res.Stored != tc.Stored {
+					t.Fatalf("Add = %+v, %v; want stored %q", res, err, tc.Stored)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

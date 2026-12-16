@@ -21,3 +21,18 @@ var HitCases = []HitCase{
 	{Name: "no such bullet", Typed: "Omega", Err: bulletfmt.ErrNotFound},
 	{Name: "two bullets share the title", Typed: "DELTA", Err: bulletfmt.ErrMultiMatch},
 }
+
+// AddCase is one add that finds its title already stored: the typed title and
+// the title the namespace holds, which Add reports as Stored.
+type AddCase struct {
+	Name, Typed, Stored string
+}
+
+// AddCases is the shared table of add cases, run over HitBullets by the fake
+// adapter, the local store and the external store. A store keys its records by
+// the stored title, so every one reports the stored case, never the typed one.
+var AddCases = []AddCase{
+	{Name: "exact", Typed: "Alpha", Stored: "Alpha"},
+	{Name: "case ignored", Typed: "gamma", Stored: "Gamma"},
+	{Name: "exact case variant wins", Typed: "delta", Stored: "delta"},
+}
