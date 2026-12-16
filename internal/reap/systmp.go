@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -84,13 +83,12 @@ func findSysTmp(_ context.Context, s *state) ([]Candidate, error) {
 	if len(ents) == 0 {
 		return nil, nil
 	}
-	sort.Slice(ents, func(i, j int) bool { return ents[i].name < ents[j].name })
 	r := s.sharedUses() // one read shared by every finder of a Find: without /proc it is a whole lsof run
 	uses, usesErr := r.uses, r.err
 	var out []Candidate
 	for _, e := range ents {
 		out = append(out, Candidate{ID: KindSysTmp + ":" + e.name, Kind: KindSysTmp, Name: e.name, Path: e.path, Size: e.size,
-			Reason: fmt.Sprintf("%s, last touched %s ago", strutil.HumanBytes(uint64(e.size)), HumanAge(time.Since(e.newest))),
+			Reason: fmt.Sprintf("%s, last touched %s ago", strutil.HumanBytes(uint64(e.size)), humanAge(time.Since(e.newest))),
 			Held:   s.heldTmp(e.path, e.newest, e.walkErr, uses, usesErr)})
 	}
 	return out, nil

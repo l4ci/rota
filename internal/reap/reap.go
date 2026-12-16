@@ -67,10 +67,15 @@ const (
 	KindProcess = "process"
 )
 
-// Kinds lists every kind, in the order candidates are found and removed.
-// Processes come first, so an orphan is ended before the worktree, tmp and
-// systmp removals run in the directories it uses.
-var Kinds = []string{KindProcess, KindWorktree, KindBranch, KindTab, KindLease, KindSkillCache, KindTmp, KindSysTmp}
+// Kinds lists every kind, in the order of finders: the order candidates are
+// found and removed.
+var Kinds = func() []string {
+	kinds := make([]string, len(finders))
+	for i, f := range finders {
+		kinds[i] = f.kind
+	}
+	return kinds
+}()
 
 // Candidate is something to reap. Held, when set, says why it must not be.
 type Candidate struct {
@@ -201,10 +206,6 @@ const (
 	GatePrefix  = "rota-gate-tmp."
 )
 
-// extractMaxAge is how long a skills.ExtractPrefix temp dir may sit untouched
-// before its `rota skills get` extraction counts as killed.
-const extractMaxAge = LeftoverAge
-
 // Result is what Find and Apply report. Warnings are for the caller to print.
 type Result struct {
 	Candidates []Candidate
@@ -251,6 +252,8 @@ type finder struct {
 	remove func(ctx context.Context, s *state, c Candidate) error
 }
 
+// finders is in removal order. Processes come first, so an orphan is ended
+// before the worktree, tmp and systmp removals run in the directories it uses.
 var finders = []finder{
 	{KindProcess, findProcesses, removeProcess},
 	{KindWorktree, findWorktrees, removeWorktree},
@@ -291,7 +294,7 @@ func (s *state) skillTree(name string) bool {
 }
 
 // orphanExtract reports whether name is a `.extract-*` temp dir directly under
-// the cache that nothing has touched for extractMaxAge, so its extraction died.
+// the cache that nothing has touched for LeftoverAge, so its extraction died.
 // A younger one may still be running and is left alone.
 func (s *state) orphanExtract(name string) bool {
 	if !strings.HasPrefix(name, skills.ExtractPrefix) || filepath.Base(name) != name {
@@ -301,7 +304,7 @@ func (s *state) orphanExtract(name string) bool {
 	if err != nil || !fi.IsDir() {
 		return false
 	}
-	return time.Since(fi.ModTime()) > extractMaxAge
+	return time.Since(fi.ModTime()) > LeftoverAge
 }
 
 // installedSkillCache says whether an installed binary uses the tree called
@@ -343,6 +346,8 @@ func findSkillCache(ctx context.Context, s *state) ([]Candidate, error) {
 		return nil, nil
 	}
 	var out []Candidate
+	var lease string // heldSkillCache, read once for the whole tree
+	leaseRead := false
 	for _, e := range ents {
 		switch {
 		case e.IsDir() && s.skillTree(e.Name()):
@@ -351,7 +356,10 @@ func findSkillCache(ctx context.Context, s *state) ([]Candidate, error) {
 			if used {
 				continue
 			}
-			if lease := s.heldSkillCache(ctx); lease != "" {
+			if !leaseRead {
+				lease, leaseRead = s.heldSkillCache(ctx), true
+			}
+			if lease != "" {
 				held = strings.Join(slices.DeleteFunc([]string{held, lease}, func(h string) bool { return h == "" }), "; ")
 			}
 			out = append(out, Candidate{ID: KindSkillCache + ":" + e.Name(), Kind: KindSkillCache, Name: e.Name(), Path: filepath.Join(s.in.SkillCache, e.Name()), Reason: "extracted skills of another rota version", Held: held})
