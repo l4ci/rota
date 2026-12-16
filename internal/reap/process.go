@@ -416,7 +416,7 @@ func (s *state) heldProcess(o orphan, found []orphan, uses []ProcUse, ages map[s
 			case walkErr != nil:
 				h = "cannot prove its age, a subtree is unreadable: " + walkErr.Error()
 			case time.Since(newest) < tmpMinAge:
-				h = fmt.Sprintf("%s is younger than %s (a run may still own it)", s.display(o.root), HumanAge(tmpMinAge))
+				h = fmt.Sprintf("%s is younger than %s (a run may still own it)", s.display(o.root), humanAge(tmpMinAge))
 			}
 			ages[o.root] = h
 		}
