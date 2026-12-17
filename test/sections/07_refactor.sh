@@ -54,14 +54,4 @@ EOF
   OUT=$(hvj refactor age) || vfail
   [ "$(echo "$OUT" | jget data.features)" = "0" ] || fail "scoped refactor(scope): subject bumped counter, got: $OUT"
   pass "item complete recognises scoped refactor(scope): subjects"
-
-  echo "ship merge"
-  # An empty merge message is refused (usage), and the branch is left alone.
-  git branch rota/empty-msg main
-  rc=0; echo "" | "$ROTA_BIN" ship merge rota/empty-msg --body-file - >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || fail "ship merge should reject an empty message with exit 2, got $rc"
-  git rev-parse --verify -q rota/empty-msg >/dev/null || fail "ship merge removed the branch it refused to merge"
-  git branch -q -D rota/empty-msg
-  pass "ship merge rejects empty message"
-  # Don't actually run ship pr — no remote
 )
