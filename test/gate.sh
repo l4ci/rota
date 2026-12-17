@@ -80,7 +80,7 @@ case "$SHARDS" in ''|*[!0-9]*|0) echo "gate: shard count must be an integer >= 1
 # Machine-wide lock (test/lib/gate-lock.sh): a stale lock from a killed gate is taken over.
 . "$REPO/test/lib/gate-lock.sh"
 LOCK="${ROTA_GATE_LOCK:-/tmp/rota-gate.lock}"
-gate_lock_acquire "$LOCK"
+gate_lock_acquire "$LOCK" || exit 1
 
 LOGS="${ROTA_GATE_LOGS:-$(mktemp -d "$PROJECT_TMP/rota-gate-logs-XXXXXX")}"
 mkdir -p "$LOGS"

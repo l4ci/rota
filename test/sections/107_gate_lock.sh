@@ -36,6 +36,36 @@ bash -c '. "$1"; gate_lock_acquire "$2" 0.1; gate_lock_release "$2"' _ "$LIB" "$
 if [ -e "$GL/own.lock" ] || [ -L "$GL/own.lock" ]; then fail "gate lock: release left the caller's own lock behind"; fi
 pass "release removes the caller's lock and never another gate's"
 
+# A dead owner's lock that cannot be unlinked (read-only dir; a sticky /tmp
+# owned by another user behaves the same) ends the wait with a named error
+# instead of polling forever (#5623). Root ignores directory modes: skip then.
+if [ "$(id -u)" -ne 0 ]; then
+  mkdir "$GL/ro"
+  ln -s "$DEAD" "$GL/ro/stuck.lock"
+  : > "$GL/ro/stuck.lock.guard"
+  chmod 555 "$GL/ro"
+  rc=0; OUT=$(timeout 10 bash -c '. "$1"; gate_lock_acquire "$2" 0.1' _ "$LIB" "$GL/ro/stuck.lock" 2>&1) || rc=$?
+  chmod 755 "$GL/ro"
+  [ "$rc" -ne 124 ] || fail "gate lock: an unremovable stale lock made acquire wait forever"
+  [ "$rc" -ne 0 ] || fail "gate lock: acquire succeeded on an unremovable stale lock"
+  grep -q "$GL/ro/stuck.lock" <<<"$OUT" || fail "gate lock: error does not name the lock: $OUT"
+  grep -q "$DEAD" <<<"$OUT" || fail "gate lock: error does not name the owner pid: $OUT"
+  grep -q 'cannot be removed' <<<"$OUT" || fail "gate lock: error does not say the lock is unremovable: $OUT"
+  pass "a stale lock that cannot be unlinked fails fast naming the lock and owner"
+
+  # The other user's guard file exists and is not writable by us: the guard open
+  # itself fails before any unlink. It must end the wait the same way.
+  : > "$GL/guarded.lock.guard"
+  chmod 0444 "$GL/guarded.lock.guard"
+  ln -s "$DEAD" "$GL/guarded.lock"
+  rc=0; OUT=$(timeout 10 bash -c '. "$1"; gate_lock_acquire "$2" 0.1' _ "$LIB" "$GL/guarded.lock" 2>&1) || rc=$?
+  [ "$rc" -ne 124 ] || fail "gate lock: an unwritable guard made acquire wait forever"
+  [ "$rc" -ne 0 ] || fail "gate lock: acquire succeeded with an unwritable guard on a stale lock"
+  grep -q 'cannot be removed' <<<"$OUT" || fail "gate lock: unwritable guard gave no named error: $OUT"
+  grep -q "Traceback" <<<"$OUT" && fail "gate lock: unwritable guard leaked a traceback: $OUT"
+  pass "a stale lock with an unwritable guard fails fast with the named error"
+fi
+
 # Force B's stale observation to outlive A's acquisition, then introduce C at
 # B's removal/wait boundary. Check the critical sections, not only completion.
 python3 "$TESTDIR/lib/gate-lock-race.py" "$LIB" "$GL/controlled" "$DEAD" \
