@@ -175,7 +175,12 @@ func Inventory(root string, files []string, commands []string, list func(string)
 			r.Helpers = append(r.Helpers, HelperInventory{Name: name, Paths: strutil.SortedKeys(helpers[name])})
 		}
 	}
-	r.UnwiredScripts = unwiredScripts(bodies, commands)
+	var scriptDiagnostics []string
+	r.UnwiredScripts, scriptDiagnostics = unwiredScripts(bodies, commands)
+	if len(scriptDiagnostics) > 0 {
+		r.Complete = false
+		r.Diagnostics = append(r.Diagnostics, scriptDiagnostics...)
+	}
 	r.DocCounts = docCounts(files, bodies, r.Playwright)
 	r.Diagnostics = append(r.Diagnostics, "Static module, helper and script findings are advisory; dynamic imports, custom aliases and opaque shell wrappers may be unresolved.")
 	return r
@@ -306,10 +311,12 @@ func parseListing(root, config string, b []byte) PlaywrightInventory {
 
 // Script reachability follows explicit npm/pnpm/yarn/bun calls, including
 // package-local script chains. Wildcard workspace selection stays advisory.
-func unwiredScripts(bodies map[string]string, commands []string) []ScriptInventory {
+func unwiredScripts(bodies map[string]string, commands []string) ([]ScriptInventory, []string) {
+	var diagnostics []string
 	packages := map[string]map[string]string{}
 	names := map[string]string{}
-	for f, b := range bodies {
+	for _, f := range strutil.SortedKeys(bodies) {
+		b := bodies[f]
 		if path.Base(f) != "package.json" {
 			continue
 		}
@@ -317,12 +324,14 @@ func unwiredScripts(bodies map[string]string, commands []string) []ScriptInvento
 			Name    string            `json:"name"`
 			Scripts map[string]string `json:"scripts"`
 		}
-		if json.Unmarshal([]byte(b), &pkg) == nil {
-			dir := path.Dir(f)
-			packages[dir] = pkg.Scripts
-			if pkg.Name != "" {
-				names[pkg.Name] = dir
-			}
+		if err := json.Unmarshal([]byte(b), &pkg); err != nil {
+			diagnostics = append(diagnostics, f+": "+err.Error())
+			continue
+		}
+		dir := path.Dir(f)
+		packages[dir] = pkg.Scripts
+		if pkg.Name != "" {
+			names[pkg.Name] = dir
 		}
 	}
 	reached := map[string]bool{}
@@ -391,7 +400,7 @@ func unwiredScripts(bodies map[string]string, commands []string) []ScriptInvento
 			}
 		}
 	}
-	return result
+	return result, diagnostics
 }
 
 var shellToken = regexp.MustCompile(`"[^"]*"|'[^']*'|[^\s]+`)
