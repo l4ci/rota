@@ -12,28 +12,31 @@ import (
 // requiredPRSection checks headings only. Empty sections and None both pass;
 // the reviewer, rather than this mechanical check, judges their content.
 func requiredPRSection(body string) (verdict, headings string) {
-	found := prSectionHeadings(body)
 	var missing []string
 	for _, section := range []struct{ verdict, heading string }{
-		{landing.GateAssumptionsMissing, "## Assumptions"},
-		{landing.GateRulingsMissing, "## Rulings"},
+		{landing.GateAssumptionsMissing, "Assumptions"},
+		{landing.GateRulingsMissing, "Rulings"},
 	} {
-		if !found[strings.ToLower(section.heading)] {
+		if !hasH2(body, section.heading) {
 			if verdict == "" {
 				verdict = section.verdict
 			}
-			missing = append(missing, section.heading)
+			missing = append(missing, "## "+section.heading)
 		}
 	}
 	return verdict, strings.Join(missing, " and ")
 }
 
-func prSectionHeadings(body string) map[string]bool {
-	found := map[string]bool{}
+// hasH2 matches a named PR heading, ignoring case, indentation and whitespace
+// between its words. PR section names are single words.
+func hasH2(body, name string) bool {
 	for _, line := range pystr.Splitlines(body) {
-		found[strings.ToLower(strings.TrimSpace(line))] = true
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "##" && strings.EqualFold(fields[1], name) {
+			return true
+		}
 	}
-	return found
+	return false
 }
 
 // checkRequiredPRSections uses the same successful PR read as provenance.

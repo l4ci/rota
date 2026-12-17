@@ -614,6 +614,7 @@ func TestDonePRSectionWarnings(t *testing.T) {
 		{name: "complete", body: complete},
 		{name: "empty sections", body: "## Approvals\n## Rulings\n## Assumptions\n"},
 		{name: "case and whitespace", body: "##\tapprovals \r\n  ## RULINGS  \r\n## assumptions\r\n"},
+		{name: "double space and indentation", body: "  ##  APPROVALS\nNone\n\t##  rulings\nNone\n  ##  Assumptions\nNone\n"},
 		{name: "no PR yet", noPR: true},
 		{name: "merged PR", state: "MERGED"},
 		{name: "closed PR", state: "CLOSED"},

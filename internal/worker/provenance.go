@@ -52,12 +52,11 @@ func relaySummary(text string) string {
 }
 
 var (
-	reApprovalsHead = regexp.MustCompile(`(?i)^##\s+Approvals\s*$`)
-	reH2            = regexp.MustCompile(`^##(\s|$)`)
-	reSpaces        = regexp.MustCompile(`\s+`)
-	reOfferCite     = regexp.MustCompile(`support offer`)
-	reSettledCite   = regexp.MustCompile(`^\W*settled in brief\b`)
-	reRelayCite     = regexp.MustCompile(`orchestrator relay(?:\s+round\s+(\d+))?`)
+	reH2          = regexp.MustCompile(`^##(\s|$)`)
+	reSpaces      = regexp.MustCompile(`\s+`)
+	reOfferCite   = regexp.MustCompile(`support offer`)
+	reSettledCite = regexp.MustCompile(`^\W*settled in brief\b`)
+	reRelayCite   = regexp.MustCompile(`orchestrator relay(?:\s+round\s+(\d+))?`)
 )
 
 func norm(s string) string {
@@ -185,7 +184,7 @@ func checkApprovals(body string, relayLog []any, offerRequired, offered bool) st
 func approvalsSection(body string) (string, bool) {
 	lines := strings.Split(body, "\n")
 	for i, l := range lines {
-		if !reApprovalsHead.MatchString(l) {
+		if !hasH2(l, "Approvals") {
 			continue
 		}
 		end := len(lines)
