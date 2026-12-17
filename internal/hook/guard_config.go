@@ -1,6 +1,9 @@
 package hook
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // configFacts is what the config pairs of one git call may do, from both
 // routes that set them: GIT_CONFIG* variables (scope.assign) and
@@ -12,7 +15,13 @@ type configFacts struct {
 	alias  string // defines an alias, which can rename the subcommand (#5133)
 	opaque string // its key cannot be read, so it could define an alias (#4826)
 	hooks  string // sets core.hooksPath, or has a pair the guard cannot read
+	loads  string // names a config file the guard cannot read, which can set core.hooksPath or remap a push (#5729)
 }
+
+// paramsLoad matches a GIT_CONFIG_PARAMETERS entry whose key is core.hooksPath
+// or in the include or includeIf section: `'key'='value'`, or the older bare
+// `key=value`.
+var paramsLoad = regexp.MustCompile(`(?i)(^|['\s])(core\.hookspath|include\.|includeif\.)`)
 
 // add classifies one config pair. text is how the pair was spelled, for the
 // refusal; key is its config key; unreadable marks a key built by an
@@ -26,6 +35,9 @@ func (f *configFacts) add(text, key string, unreadable bool) {
 		first(&f.alias, text)
 	case unreadable || key == "" || includesConfig(key):
 		first(&f.opaque, text)
+	}
+	if includesConfig(key) {
+		first(&f.loads, text)
 	}
 	if redirectsPush(key) {
 		first(&f.push, text)
@@ -52,8 +64,12 @@ func (f *configFacts) addEnv(a, k, v string, lost bool) {
 	case k == "GIT_CONFIG_PARAMETERS":
 		first(&f.maps, a)
 		first(&f.opaque, a)
+		if paramsLoad.MatchString(v) {
+			first(&f.loads, a)
+		}
 	case k == "GIT_CONFIG" || k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_SYSTEM":
 		first(&f.opaque, a)
+		first(&f.loads, a)
 	case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
 		f.add(a, v, lost || strings.ContainsAny(v, "$`"))
 	}
