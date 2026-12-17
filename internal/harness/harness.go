@@ -259,6 +259,12 @@ type AgentRole struct {
 	Name, Description, Instructions, Effort string
 }
 
+// agentHeaderText is the generated-file notice every adapter writes into its
+// role file, in the comment syntax of its own format.
+func agentHeaderText(role string) string {
+	return AgentMarker + " (rota agents write) from roles." + role + " in .rota/config.json; do not edit"
+}
+
 // AgentFile is one file `rota agents write` emits, relative to the project
 // root.
 type AgentFile struct{ Path, Content string }

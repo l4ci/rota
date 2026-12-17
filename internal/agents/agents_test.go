@@ -208,3 +208,19 @@ func TestProblemsOnlyListsKeptPaths(t *testing.T) {
 		}
 	}
 }
+
+// A path component that cannot be inspected is reported, not treated as clean.
+func TestSymlinkInReportsUninspectablePath(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, ".claude")
+	if err := os.Mkdir(dir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	if _, err := symlinkIn(root, ".claude/agents/rota-explorer.md"); err == nil {
+		t.Fatal("symlinkIn hid an unreadable path component")
+	}
+}

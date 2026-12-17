@@ -283,10 +283,7 @@ func codexWindow(raw *codexQuotaWindow, now time.Time) QuotaWindow {
 	} else {
 		ts := time.Unix(*raw.Reset, 0).UTC()
 		w.ResetsAt = &ts
-		if !ts.After(now) && w.Status == "available" {
-			w.Status = "stale"
-			w.Reason = "reset elapsed; a new source reading is required"
-		}
+		w.expireIfElapsed(now)
 	}
 	return w
 }
