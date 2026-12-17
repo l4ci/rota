@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -295,7 +296,11 @@ func (e Env) ConfirmCoreNotSubmitted(ctx context.Context, root, slot string) err
 		return fail(exitcode.ExitUnavailable, err.Error())
 	}
 	var reconcileErr error
-	err := Update(root, func(d *Doc) {
+	var saved *Slot
+	var savedLog *jsonx.Object
+	var savedRelays []any
+	confirmed := false
+	reconcile := func(d *Doc) {
 		s := d.Slot(slot)
 		if s == nil {
 			reconcileErr = fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' is not in the pool", slot))
@@ -348,8 +353,13 @@ func (e Env) ConfirmCoreNotSubmitted(ctx context.Context, root, slot string) err
 				return
 			}
 		}
-		if err := r.ConfirmNotSubmitted(ctx, s.PaneHandle(), payload); err != nil {
-			reconcileErr = fail(exitcode.ExitRefused, err.Error())
+		if !confirmed {
+			saved, savedLog, savedRelays = s, relayLog, relays
+			return
+		}
+		logChanged := savedLog != nil && (relayLog == nil || jsonx.Str(savedLog, "pr") != jsonx.Str(relayLog, "pr"))
+		if !sameCoreConfirmation(saved, s) || saved.RelaySeq() != s.RelaySeq() || !reflect.DeepEqual(savedRelays, relays) || logChanged {
+			reconcileErr = coreConfirmationChanged()
 			return
 		}
 		if relayLog != nil {
@@ -361,8 +371,18 @@ func (e Env) ConfirmCoreNotSubmitted(ctx context.Context, root, slot string) err
 		p.Set("confirmedAt", stamp.Format(e.Now()))
 		s.SetUnsent(true)
 		s.ClearRelayPending()
-	})
-	if err != nil {
+	}
+	if err := Update(root, reconcile); err != nil {
+		return err
+	}
+	if reconcileErr != nil {
+		return reconcileErr
+	}
+	if err := r.ConfirmNotSubmitted(ctx, saved.PaneHandle(), jsonx.Str(corePending(saved), "payload")); err != nil {
+		return fail(exitcode.ExitRefused, err.Error())
+	}
+	confirmed = true
+	if err := Update(root, reconcile); err != nil {
 		return err
 	}
 	return reconcileErr
@@ -390,7 +410,9 @@ func (e Env) ConfirmCoreDelivered(ctx context.Context, root, slot string) error 
 		return fail(exitcode.ExitUnavailable, err.Error())
 	}
 	var confirmErr error
-	err := Update(root, func(d *Doc) {
+	var saved *Slot
+	confirmed := false
+	confirm := func(d *Doc) {
 		s := d.Slot(slot)
 		if s == nil {
 			confirmErr = fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' is not in the pool", slot))
@@ -401,19 +423,45 @@ func (e Env) ConfirmCoreDelivered(ctx context.Context, root, slot string) error 
 			confirmErr = fail(exitcode.ExitRefused, "slot has no submitted Core delivery to confirm")
 			return
 		}
-		if _, err := h.ReadPane(ctx, slot, s.PaneHandle(), 200); err != nil {
-			confirmErr = fail(exitcode.ExitRefused, err.Error())
+		if !confirmed {
+			saved = s
+			return
+		}
+		if !sameCoreConfirmation(saved, s) {
+			confirmErr = coreConfirmationChanged()
 			return
 		}
 		p.Set("confirmedDeliveredByHand", true)
 		p.Set("confirmedAt", stamp.Format(e.Now()))
 		s.o.Set("coreDeliveryConfirmed", p)
 		s.ClearCoreDelivery()
-	})
-	if err != nil {
+	}
+	if err := Update(root, confirm); err != nil {
+		return err
+	}
+	if confirmErr != nil {
+		return confirmErr
+	}
+	if _, err := h.ReadPane(ctx, slot, saved.PaneHandle(), 200); err != nil {
+		return fail(exitcode.ExitRefused, err.Error())
+	}
+	confirmed = true
+	if err := Update(root, confirm); err != nil {
 		return err
 	}
 	return confirmErr
+}
+
+// The first locked read owns its detached document. Compare only confirmation
+// evidence, allowing unrelated poll and registry updates while the host waits.
+func sameCoreConfirmation(saved, current *Slot) bool {
+	return saved.PaneHandle() == current.PaneHandle() && saved.Attempt() == current.Attempt() &&
+		saved.HeldID() == current.HeldID() && saved.PR() == current.PR() && saved.Branch() == current.Branch() &&
+		reflect.DeepEqual(corePending(saved), corePending(current))
+}
+
+func coreConfirmationChanged() error {
+	return fail(exitcode.ExitRefused, "Core delivery changed during confirmation; inspect the original terminal again before retrying")
 }
 
 // transferID is the issue the hint tells the orchestrator to move; the brief's

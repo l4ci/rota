@@ -113,12 +113,7 @@ func (g *GitLab) RemoveLabels(ctx context.Context, key IssueKey, labels []string
 }
 
 func (g *GitLab) FindMilestone(ctx context.Context, rotaID string) (string, bool, error) {
-	ms, err := g.milestones(ctx, "projects/:id/milestones?per_page=100")
-	if err != nil {
-		return "", false, err
-	}
-	t, ok := matchMilestone(ms, rotaID)
-	return t, ok, nil
+	return g.findMilestone(ctx, g, rotaID)
 }
 
 // Milestones numbers each milestone by its API id (what PUT
@@ -173,10 +168,7 @@ func (g *GitLab) EditMilestone(ctx context.Context, number int, e MilestoneEdit)
 }
 
 func (g *GitLab) IssuesInMilestone(ctx context.Context, title, state string) ([]Issue, error) {
-	if state == "" {
-		state = "all"
-	}
-	return g.List(ctx, ListFilter{State: state, Milestone: title})
+	return g.issuesInMilestone(ctx, g, title, state)
 }
 
 func (g *GitLab) Get(ctx context.Context, key IssueKey, withComments bool) (Issue, error) {
@@ -258,8 +250,13 @@ func (g *GitLab) Comments(ctx context.Context, key IssueKey) ([]Comment, error) 
 	if err != nil {
 		return nil, err
 	}
+	return g.notes(ctx, fmt.Sprintf("projects/:id/issues/%d/notes?sort=asc&order_by=created_at", number))
+}
+
+// notes reads a notes endpoint oldest first, system notes excluded.
+func (g *GitLab) notes(ctx context.Context, path string) ([]Comment, error) {
 	var raw []glNote
-	if err := g.pages(ctx, fmt.Sprintf("projects/:id/issues/%d/notes?sort=asc&order_by=created_at", number), &raw); err != nil {
+	if err := g.pages(ctx, path, &raw); err != nil {
 		return nil, err
 	}
 	out := []Comment{}
@@ -281,17 +278,7 @@ func (g *GitLab) AddComment(ctx context.Context, key IssueKey, body string) (str
 
 // MRNotes returns the merge request's notes oldest first, system notes excluded.
 func (g *GitLab) MRNotes(ctx context.Context, number int) ([]Comment, error) {
-	var raw []glNote
-	if err := g.pages(ctx, fmt.Sprintf("projects/:id/merge_requests/%d/notes?sort=asc&order_by=created_at", number), &raw); err != nil {
-		return nil, err
-	}
-	out := []Comment{}
-	for _, n := range raw {
-		if !n.System {
-			out = append(out, n.comment())
-		}
-	}
-	return out, nil
+	return g.notes(ctx, fmt.Sprintf("projects/:id/merge_requests/%d/notes?sort=asc&order_by=created_at", number))
 }
 
 // Reviews is empty by design, not an unsupported capability: a merge
@@ -610,19 +597,12 @@ func (g *GitLab) onBase(ctx context.Context, pr int, sha, target string) error {
 // PRFiles lets the CLI paginate the MR diffs API. A renamed file counts
 // under both its paths; each path is returned once, in first-seen order.
 func (g *GitLab) PRFiles(ctx context.Context, pr int) ([]string, error) {
-	var d []struct {
+	type row struct {
 		Old string `json:"old_path"`
 		New string `json:"new_path"`
 	}
 	path := fmt.Sprintf("projects/:id/merge_requests/%d/diffs?per_page=100", pr)
-	if err := g.pages(ctx, path, &d); err != nil {
-		return nil, err
-	}
-	var files []string
-	for _, f := range d {
-		files = append(files, f.New, f.Old)
-	}
-	return uniq(files), nil
+	return prFiles(ctx, &g.base, path, 0, nil, func(r row) (string, string) { return r.New, r.Old })
 }
 
 func (g *GitLab) PRComment(ctx context.Context, pr int, body string) error {

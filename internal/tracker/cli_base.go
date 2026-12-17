@@ -237,3 +237,42 @@ func (b *base) addLabels(ctx context.Context, a Adapter, key IssueKey, labels []
 func (b *base) removeLabels(ctx context.Context, a Adapter, key IssueKey, labels []string) error {
 	return editLabels(ctx, a.Edit, key, IssueEdit{RemoveLabels: labels})
 }
+
+// findMilestone resolves a rota ID against every milestone the adapter lists.
+func (b *base) findMilestone(ctx context.Context, a Adapter, rotaID string) (string, bool, error) {
+	ms, err := a.Milestones(ctx, "")
+	if err != nil {
+		return "", false, err
+	}
+	t, ok := matchMilestone(ms, rotaID)
+	return t, ok, nil
+}
+
+// issuesInMilestone lists a milestone's issues; an empty state means all.
+func (b *base) issuesInMilestone(ctx context.Context, a Adapter, title, state string) ([]Issue, error) {
+	if state == "" {
+		state = "all"
+	}
+	return a.List(ctx, ListFilter{State: state, Milestone: title})
+}
+
+// prFiles pages a PR's changed-files API. pair names each row's new and old
+// path (old is empty unless renamed); a renamed file counts under both, and
+// each path is returned once, in first-seen order. A list of limit rows or
+// more (limit > 0) is the error tooMany builds: the API stops listing there
+// without saying so, and the merge-approval gate must not judge part of a PR.
+func prFiles[T any](ctx context.Context, b *base, path string, limit int, tooMany func(n int) error, pair func(T) (string, string)) ([]string, error) {
+	var rows []T
+	if err := b.pages(ctx, path, &rows); err != nil {
+		return nil, err
+	}
+	if limit > 0 && len(rows) >= limit {
+		return nil, tooMany(len(rows))
+	}
+	var files []string
+	for _, r := range rows {
+		n, o := pair(r)
+		files = append(files, n, o)
+	}
+	return uniq(files), nil
+}
