@@ -4,7 +4,7 @@ TMP_RQ="$(mktemp -d)"
 
 for prov in github gitlab; do
   P="$TMP_RQ/$prov"; mkdir -p "$P"
-  git init -q --bare "$P/origin.git"
+  fixture_bare "$P/origin.git" || fail "fixture_bare"
   git clone -q "$P/origin.git" "$P/work" 2>/dev/null; mkdir -p "$P/work/.rota"
   forge_fixture "$P/work" --source "$prov"
   (
@@ -112,7 +112,7 @@ done
 F="$TMP_RQ/file"; mkdir -p "$F/.rota"
 echo '{"issues":{"source":"file"}}' > "$F/.rota/config.json"
 (
-  cd "$F"; git init -q
+  cd "$F"; fixture_repo "$PWD" --seed none || fail "fixture_repo"
   rc=0; out="$(hvj review queue 2>/dev/null)" || rc=$?
   [ "$rc" = 1 ] && [ "$(jget data.blockedBy <<<"$out")" = backend ] || fail "file-mode queue: rc=$rc out=[$out]"
   rc=0; out="$(hvj ship pr-merge 1 2>/dev/null)" || rc=$?

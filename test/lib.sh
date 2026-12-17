@@ -143,6 +143,10 @@ fixture_repo() {
   )
 }
 
+# fixture_bare <dir> makes <dir> a bare repo with the git default branch, the
+# origin a section clones from. Callers check the exit code.
+fixture_bare() { git init -q --bare "$1"; }
+
 # forge_fixture <project> --source <provider> [--forge <provider>]
 #   [--issues-extra <json members>] [--top-extra <json members>]
 # writes <project>/.rota/config.json: issues.source always, the forge block only

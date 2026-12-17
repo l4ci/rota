@@ -7,7 +7,7 @@ for prov in github gitlab; do
   forge_fixture "$P" --source "$prov"
   (
     cd "$P"
-    git init -q && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m seed
+    fixture_repo "$PWD" --seed empty || fail "fixture_repo"
     export PATH="$TESTDIR/fakes:$PATH" FAKE_TRACKER_DB="$P/db.json" FAKE_TRACKER_LOG="$P/log"
     eq() { [ "$2" = "$3" ] || fail "$prov claim $1: expected [$2] got [$3]"; }
     J() { hvj "$@" 2>/dev/null; }
@@ -145,7 +145,7 @@ TMP_CLF="$(mktemp -d)"
 mkdir -p "$TMP_CLF/.rota/tasks" "$TMP_CLF/.rota/designs" "$TMP_CLF/.rota/plans"
 (
   cd "$TMP_CLF"
-  git init -q && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m seed
+  fixture_repo "$PWD" --seed empty || fail "fixture_repo"
   printf '# Backlog\n\n## Bugs\n\n## Features\n\n## Tasks\n\n- **[T01] Bare.** x.\n- **[T02] Accept.** x.\n- **[T03] Boxes.** x.\n- **[T04] Designed.** x.\n- **[T05] Planned.** x.\n\n## Completed\n' > .rota/BACKLOG.md
   printf '## Acceptance\n\n- works\n' > .rota/tasks/T02.md
   printf -- '- [ ] one\n' > .rota/tasks/T03.md

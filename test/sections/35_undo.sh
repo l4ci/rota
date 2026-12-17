@@ -40,7 +40,7 @@ FIXEOF
 FIXEOF
   echo '{"active":[]}' > "$root/.rota/status.json"
 
-  fixture_repo "$root" --seed none
+  fixture_repo "$root" --seed none || fail "fixture_repo"
   (
     cd "$root"
     echo seed > seed.txt

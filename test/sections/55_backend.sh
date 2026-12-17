@@ -19,7 +19,7 @@ TMP_GB="$(mktemp -d)"
 mkdir -p "$TMP_GB/.rota"
 (
   cd "$TMP_GB"
-  git init -q && git config user.email t@t && git config user.name t
+  fixture_repo "$PWD" --seed none || fail "fixture_repo"
   cat > .rota/BACKLOG.md <<'MD'
 # Backlog
 
@@ -124,7 +124,7 @@ echo "FileBackend complete/reopen and file-only verbs"
 TMP_CU="$(mktemp -d)"
 (
   cd "$TMP_CU"
-  git init -q && git config user.email t@t && git config user.name t
+  fixture_repo "$PWD" --seed none || fail "fixture_repo"
   echo a > a && git add a && git commit -qm "feat: work"
   C1="$(git log -1 --format=%h)"
   echo b >> a && git commit -qam "refactor(core): tidy"
@@ -253,7 +253,7 @@ for prov in github gitlab; do
   forge_fixture "$P" --source "$prov" --forge "$prov"
   (
     cd "$P"
-    git init -q && git config user.email t@t && git config user.name t
+    fixture_repo "$PWD" --seed none || fail "fixture_repo"
     export PATH="$TESTDIR/fakes:$PATH" FAKE_TRACKER_DB="$P/db.json" FAKE_TRACKER_LOG="$P/log"
     eq() { [ "$2" = "$3" ] || fail "$prov issue mode $1: expected [$2] got [$3]"; }
     rcof() { local rc=0; "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
@@ -366,7 +366,7 @@ TMP_IC="$(mktemp -d)"
 mkdir -p "$TMP_IC/new/.rota"
 (
   cd "$TMP_IC/new"
-  git init -q && git config user.email t@t && git config user.name t
+  fixture_repo "$PWD" --seed none || fail "fixture_repo"
   printf '# Backlog\n\n## Bugs\n\n- **[B01] [P1] Old bug.** d. Since: abc1234\n\n## Features\n\n## Tasks\n\n## Completed\n' > .rota/BACKLOG.md
   echo '{"bugs": 1}' > .rota/counters.json
   mkdir -p .rota/milestones
@@ -443,7 +443,7 @@ for prov in github gitlab; do
   CFG ""
   (
     cd "$P"
-    git init -q && git config user.email t@t && git config user.name t
+    fixture_repo "$PWD" --seed none || fail "fixture_repo"
     export PATH="$TESTDIR/fakes:$PATH" FAKE_TRACKER_DB="$P/db.json" FAKE_TRACKER_LOG="$P/log"
     eq() { [ "$2" = "$3" ] || fail "$prov item create $1: expected [$2] got [$3]"; }
     rcof() { local rc=0; "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
@@ -535,7 +535,7 @@ for prov in github gitlab; do
   forge_fixture "$P" --source "$prov" --forge "$prov"
   (
     cd "$P"
-    git init -q && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m seed
+    fixture_repo "$PWD" --seed empty || fail "fixture_repo"
     export PATH="$TESTDIR/fakes:$PATH" FAKE_TRACKER_DB="$P/db.json" FAKE_TRACKER_LOG="$P/log"
     eq() { [ "$2" = "$3" ] || fail "$prov lifecycle $1: expected [$2] got [$3]"; }
     rcof() { local rc=0; "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
