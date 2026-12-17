@@ -75,6 +75,17 @@ func (c *trainCache) get(key string) (trainCacheVerdict, bool) {
 	return v, ok
 }
 
+// hasClean reports whether a clean passing verdict is cached for the verified
+// tree named by suffix (see verifiedSuffix), whatever its tier.
+func (c *trainCache) hasClean(suffix string) bool {
+	for k := range c.f.Verdicts {
+		if strings.HasSuffix(k, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 // put records a passing verify. A run with nothing to run proves nothing.
 func (c *trainCache) put(key string, r VerifyResult) {
 	if r.NoCommands || !r.OK() || len(r.Excluded) > 0 || len(r.Flaky) > 0 { // excuses and recoveries are not clean passes
