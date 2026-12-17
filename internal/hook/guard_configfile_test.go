@@ -96,6 +96,9 @@ func TestGuardPersistentConfigIncludes(t *testing.T) {
 		"git config -f /config include.path /f",
 		"git config include.path /f; git commit -m x",
 		"echo /f | xargs git config include.path",
+		"git config --unset include.path",
+		"git config unset --value /f includeIf.gitdir:/x/.path",
+		"git config --unset-all include.path /f",
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := decideQuoted(t, line, repoGit("origin", gBranch)); !strings.Contains(got, "git config") || !strings.Contains(got, "include") {
@@ -129,9 +132,6 @@ func TestGuardHomeAndIncludePlainCommandsAllowed(t *testing.T) {
 		"git config --get include.path",
 		"git config get includeIf.gitdir:/x/.path",
 		"git config include.path",
-		"git config --unset include.path",
-		"git config unset --value /f include.path",
-		"git config --unset-all include.path /f",
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := decideQuoted(t, line, repoGit("origin", gBranch)); got != "" {

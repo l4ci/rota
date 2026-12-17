@@ -866,8 +866,8 @@ plain command:
   The guard does not read the file.
 - Persistent `git config include.*` and `includeIf.*` writes are refused: the included
   file could disable worker hooks or redirect a later push. This includes global and local
-  writes and `git config set`. Reads and removals pass, as do ordinary config writes such
-  as `git config user.name x`.
+  writes, `git config set` and removals, matching the `core.hooksPath` protection. Reads
+  pass, as do ordinary config writes such as `git config user.name x`.
 - Persistent alias writes (`git config alias.*` and `gh alias set`) are refused when
   the target is one the guard would refuse as a plain command (a `push`, `pr merge`,
   `add -A`, `clean -fd`, `branch -D`; read through the same walk, so leading options,

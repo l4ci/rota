@@ -1135,10 +1135,10 @@ func (g *guard) config(c gitCall) {
 		return
 	}
 	keys := words
-	if action == "set" {
+	if action == "set" || action == "unset" {
 		keys = keys[1:]
 	}
-	if !remove && len(keys) > 0 && includesConfig(c.args[keys[0]]) && (len(keys) > 1 || c.supplier != "") {
+	if len(keys) > 0 && includesConfig(c.args[keys[0]]) && (remove || len(keys) > 1 || c.supplier != "") {
 		g.deny("git config %s includes a file that can disable worker hooks or redirect a push", c.args[keys[0]])
 		return
 	}
