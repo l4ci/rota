@@ -1233,6 +1233,13 @@ stale remote branch ref after confirming that state with the forge. It warns tha
 the push check was skipped; the worktree must still be clean and the other checks
 still apply. Open PRs and unavailable forge reads keep the push requirement.
 
+For a split issue, the worker can finish its next slice on another
+`<agent>/<issue>-<slug>` branch after the recorded PR has merged. If that branch
+has an open PR in the same repository, `worker done` checks its pushed HEAD,
+proof and acceptance marks, then records the new branch and PR on the slot.
+`round status` shows that binding. A different agent or issue, or a branch
+without an open PR, is refused with both branch names in the message.
+
 Before recording done, the verb also warns for each missing `## Approvals`,
 `## Rulings` or `## Assumptions` heading in the slot branch's open PR. If the slot
 has no PR URL recorded yet, done looks up the open PR by branch. Add the missing
