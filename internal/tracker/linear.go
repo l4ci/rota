@@ -32,6 +32,7 @@ import (
 type Linear struct {
 	noMilestones
 	keyClosing
+	claimComments
 
 	rest         *REST
 	team         string
@@ -92,6 +93,7 @@ func NewLinear(c connections.Connection, apiKey, team string) *Linear {
 		site = LinearAPI
 	}
 	l := &Linear{noMilestones: noMilestones{"linear", ": Linear projects and cycles are not rota milestones"}, team: strings.ToUpper(strings.TrimSpace(team)), ids: map[IssueKey]string{}}
+	l.claimComments = newClaimComments(l, func(ctx context.Context, _ IssueKey, commentID string) error { return l.deleteComment(ctx, commentID) })
 	l.rest = &REST{Base: site + "/graphql", Auth: func(r *http.Request) { r.Header.Set("Authorization", apiKey) },
 		Classify: func(_, _ string, status int, raw []byte) *Error {
 			var out struct {
@@ -325,16 +327,8 @@ func (l *Linear) stateOf(ctx context.Context, want ...string) (string, error) {
 	l.mu.Lock()
 	states := l.states
 	l.mu.Unlock()
-	for _, typ := range want {
-		var best *linearState
-		for i, s := range states {
-			if s.Type == typ && (best == nil || s.Position < best.Position) {
-				best = &states[i]
-			}
-		}
-		if best != nil {
-			return best.ID, nil
-		}
+	if best := firstWorkflowState(states, func(s linearState) (string, float64) { return s.Type, s.Position }, want...); best != nil {
+		return best.ID, nil
 	}
 	return "", failed("Linear team %s has no workflow state of type %s", l.team, strings.Join(want, " or "))
 }
@@ -886,16 +880,9 @@ func (l *Linear) Close(ctx context.Context, key IssueKey, reason, comment string
 	if err != nil {
 		return err
 	}
-	want := CloseCompleted
-	if reason == CloseNotPlanned {
-		want = "canceled"
-	}
-	if comment != "" {
-		if _, err := l.AddComment(ctx, key, comment); err != nil {
-			return err
-		}
-	}
-	return l.moveTo(ctx, d, want)
+	return closeInOrder(ctx, l, key, comment, nil, func() error {
+		return l.moveTo(ctx, d, closedStateType(reason))
+	})
 }
 
 // CloseAfterMerge closes the issue a merged PR names: rota relies on no
@@ -1154,39 +1141,4 @@ func (l *Linear) dropState(ctx context.Context, key IssueKey, name string) error
 		return err
 	}
 	return succeeded("AttachmentDelete", out.AttachmentDelete.Success)
-}
-
-// ---- claims (plain comments) ------------------------------------------------------
-
-// claimStore is the shared claim-comment rule over Linear's comments.
-func (l *Linear) claimStore() claimComments {
-	return claimComments{
-		list: l.Comments,
-		add: func(ctx context.Context, key IssueKey, body string) error {
-			_, err := l.AddComment(ctx, key, body)
-			return err
-		},
-		delete: func(ctx context.Context, _ IssueKey, commentID string) error { return l.deleteComment(ctx, commentID) },
-	}
-}
-
-// Claims lists the claim ids on key, earliest first, each once.
-func (l *Linear) Claims(ctx context.Context, key IssueKey) ([]string, error) {
-	return l.claimStore().Claims(ctx, key)
-}
-
-// PutClaim posts id's plain claim comment; the earliest one of an id holds
-// its place.
-func (l *Linear) PutClaim(ctx context.Context, key IssueKey, id string) error {
-	return l.claimStore().PutClaim(ctx, key, id)
-}
-
-// DropClaim records the release and deletes every claim comment of id; none is a no-op.
-func (l *Linear) DropClaim(ctx context.Context, key IssueKey, id string, byHand bool) error {
-	return l.claimStore().DropClaim(ctx, key, id, byHand)
-}
-
-// ClaimState returns claim times and history from the shared comment store.
-func (l *Linear) ClaimState(ctx context.Context, key IssueKey) (ClaimState, error) {
-	return l.claimStore().ClaimState(ctx, key)
 }

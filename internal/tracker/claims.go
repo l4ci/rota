@@ -34,6 +34,23 @@ type claimComments struct {
 	delete func(ctx context.Context, key IssueKey, commentID string) error
 }
 
+// newClaimComments binds the shared claim methods to hydrated comment reads.
+// Deletion stays adapter-specific: Linear deletes plain claims directly,
+// while normal comment deletion also checks its attachment state.
+func newClaimComments(tr interface {
+	commentAdder
+	Comments(context.Context, IssueKey) ([]Comment, error)
+}, delete func(context.Context, IssueKey, string) error) claimComments {
+	return claimComments{
+		list: tr.Comments,
+		add: func(ctx context.Context, key IssueKey, body string) error {
+			_, err := tr.AddComment(ctx, key, body)
+			return err
+		},
+		delete: delete,
+	}
+}
+
 // claims is the issue's claim comments, earliest first.
 func (c claimComments) claims(ctx context.Context, key IssueKey) ([]Comment, error) {
 	cs, err := c.list(ctx, key)

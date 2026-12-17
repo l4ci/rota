@@ -35,6 +35,7 @@ import (
 // whose target has the wanted status category, never a status name.
 type Jira struct {
 	keyClosing
+	claimComments
 
 	rest       *REST
 	site       string
@@ -76,6 +77,7 @@ func NewJira(c connections.Connection, secret, project, notPlannedLabel string) 
 	site := strings.TrimRight(c.Site, "/")
 	cloud := c.WithDefaults().Deployment != connections.DeploymentDataCenter
 	j := &Jira{site: site, project: strings.ToUpper(project), cloud: cloud, notPlanned: notPlannedLabel}
+	j.claimComments = newClaimComments(j, j.DeleteComment)
 	version, auth := "2", "Bearer "+secret
 	if j.cloud {
 		version = "3"
@@ -588,17 +590,12 @@ func (j *Jira) transition(ctx context.Context, key IssueKey, want ...string) err
 // leaves the issue open and comment unposted or posted, never closed without
 // it).
 func (j *Jira) Close(ctx context.Context, key IssueKey, reason, comment string) error {
-	if comment != "" {
-		if _, err := j.AddComment(ctx, key, comment); err != nil {
-			return err
+	return closeInOrder(ctx, j, key, comment, func() error {
+		if reason == CloseNotPlanned {
+			return j.AddLabels(ctx, key, []string{j.notPlanned}, true)
 		}
-	}
-	if reason == CloseNotPlanned {
-		if err := j.AddLabels(ctx, key, []string{j.notPlanned}, true); err != nil {
-			return err
-		}
-	}
-	return j.transition(ctx, key, "done")
+		return nil
+	}, func() error { return j.transition(ctx, key, "done") })
 }
 
 var _ MergeCloser = (*Jira)(nil)
@@ -997,35 +994,3 @@ func (j *Jira) IssuesInMilestone(ctx context.Context, title, state string) ([]Is
 // ---- claims (plain comments) -----------------------------------------------
 
 var _ ClaimStore = (*Jira)(nil)
-
-// claimStore is the shared claim-comment rule over Jira's comments.
-func (j *Jira) claimStore() claimComments {
-	return claimComments{
-		list: j.Comments,
-		add: func(ctx context.Context, key IssueKey, body string) error {
-			_, err := j.AddComment(ctx, key, body)
-			return err
-		},
-		delete: j.DeleteComment,
-	}
-}
-
-// Claims lists the claim ids on key, earliest first, each once.
-func (j *Jira) Claims(ctx context.Context, key IssueKey) ([]string, error) {
-	return j.claimStore().Claims(ctx, key)
-}
-
-// PutClaim posts id's claim comment; the earliest one of an id holds its place.
-func (j *Jira) PutClaim(ctx context.Context, key IssueKey, id string) error {
-	return j.claimStore().PutClaim(ctx, key, id)
-}
-
-// DropClaim records the release and deletes every claim comment of id; none is a no-op.
-func (j *Jira) DropClaim(ctx context.Context, key IssueKey, id string, byHand bool) error {
-	return j.claimStore().DropClaim(ctx, key, id, byHand)
-}
-
-// ClaimState returns claim times and history from the shared comment store.
-func (j *Jira) ClaimState(ctx context.Context, key IssueKey) (ClaimState, error) {
-	return j.claimStore().ClaimState(ctx, key)
-}

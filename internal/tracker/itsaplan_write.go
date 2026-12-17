@@ -327,18 +327,7 @@ func sameLabels(a, b []int) bool {
 func (t *Itsaplan) firstColumn(m *itsaplanMeta, want ...string) *itsaplanColumn {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, typ := range want {
-		var best *itsaplanColumn
-		for i := range m.Columns {
-			if c := &m.Columns[i]; c.StateType == typ && (best == nil || c.Position < best.Position) {
-				best = c
-			}
-		}
-		if best != nil {
-			return best
-		}
-	}
-	return nil
+	return firstWorkflowState(m.Columns, func(c itsaplanColumn) (string, float64) { return c.StateType, c.Position }, want...)
 }
 
 // moveTo puts the issue in the first column of the first type in want; an
@@ -369,16 +358,9 @@ func (t *Itsaplan) moveTo(ctx context.Context, key IssueKey, want ...string) err
 // Close posts comment, then moves the issue to a completed column, or a
 // canceled one for not_planned (the Adapter.Close order: state last).
 func (t *Itsaplan) Close(ctx context.Context, key IssueKey, reason, comment string) error {
-	want := "completed"
-	if reason == CloseNotPlanned {
-		want = "canceled"
-	}
-	if comment != "" {
-		if _, err := t.AddComment(ctx, key, comment); err != nil {
-			return err
-		}
-	}
-	return t.moveTo(ctx, key, want)
+	return closeInOrder(ctx, t, key, comment, nil, func() error {
+		return t.moveTo(ctx, key, closedStateType(reason))
+	})
 }
 
 // Reopen moves a closed issue to an unstarted column, else a started one.
