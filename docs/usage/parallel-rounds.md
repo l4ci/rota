@@ -1956,11 +1956,18 @@ without that evidence do not prevent adoption; unreadable history is warned and 
 ## Recover a frozen base
 
 A failed verification after a landing freezes the landing queue. `rota round status`
-and the prompt digest show the frozen base, SHA and failed checks. Gate, train and
-assign refuse unrelated work until recovery. Name the repair with
+and the prompt digest show the frozen base, SHA and failed checks. Gate, train,
+assign and transfers to workers refuse unrelated work until recovery. This
+includes continuing queued PRs after review or a failed gate, and retrying an
+unfinished transfer. Transfers to the human remain available. Adopting existing
+external work remains available too: adoption registers it without launching a
+worker, and its landing still goes through the freeze check. Name the repair with
 `rota round freeze --repair-issue 123` (or `--repair-issue PROJ-123` for Jira/Linear,
 `--repair-issue B07` on the file backend, or `--repair-pr 456` for an existing PR),
 then assign and gate it normally. Tracker keys match regardless of letter case.
+A transfer admits the designated issue or its recorded repair PR; every bundle
+member must qualify. Assign and transfer judge the repair designation before
+resolving the work's base; the landing check also requires the frozen base.
 A verified repair landing clears the freeze. The
 repair runs `test.full` and `test.e2e` even when its change tier would pick
 `test.docs` or `test.small`.
