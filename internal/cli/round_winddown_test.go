@@ -40,6 +40,84 @@ func TestWindDownPrintsSummary(t *testing.T) {
 	}
 }
 
+// Exercise the real status reads through wind-down, failing only the git
+// boundary. A failed final read cannot establish a clean drift count.
+func TestWindDownReportsStatusReadFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		failBefore, failAfter bool
+	}{
+		{"before parking", true, false},
+		{"after parking", false, true},
+		{"both reads", true, true},
+		{"both succeed", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, _, _ := startedRound(t, `"true"`)
+			chdirForTest(t, dir)
+			d := testDeps()
+			orig := d.RoundEnv
+			d.RoundEnv = func(ctx context.Context, root string, o RoundOpts) round.Env {
+				e := orig(ctx, root, o)
+				gitRun := e.Git
+				reads := 0
+				e.Git = func(ctx context.Context, dir string, args ...string) (git.Result, error) {
+					if strings.Join(args, " ") == "worktree list --porcelain" {
+						reads++
+						if reads == 1 && tc.failBefore || reads == 2 && tc.failAfter {
+							return git.Result{ExitCode: 1, Stderr: "status probe unavailable"}, nil
+						}
+					}
+					return gitRun(ctx, dir, args...)
+				}
+				return e
+			}
+			var so, se strings.Builder
+			code := mainWith(d, []string{"round", "wind-down", "--json", "--no-verify", "--holder-pid", strconv.Itoa(os.Getpid())}, strings.NewReader(""), &so, &se)
+			if code != 0 {
+				t.Fatalf("exit %d: %s%s", code, so.String(), se.String())
+			}
+			var out struct {
+				Data struct {
+					Drift json.RawMessage `json:"drift"`
+				} `json:"data"`
+				Warnings []string `json:"warnings"`
+			}
+			if err := json.Unmarshal([]byte(so.String()), &out); err != nil {
+				t.Fatal(err)
+			}
+			wantDrift := "0"
+			if tc.failAfter {
+				wantDrift = "null"
+			}
+			if string(out.Data.Drift) != wantDrift {
+				t.Errorf("drift = %s, want %s", out.Data.Drift, wantDrift)
+			}
+			var statusWarnings []string
+			for _, w := range out.Warnings {
+				if strings.Contains(w, "status probe unavailable") {
+					statusWarnings = append(statusWarnings, w)
+				}
+			}
+			var wantWarnings []string
+			if tc.failBefore {
+				wantWarnings = append(wantWarnings, "status before parking: git worktree list failed: status probe unavailable")
+			}
+			if tc.failAfter {
+				wantWarnings = append(wantWarnings, "status after parking: git worktree list failed: status probe unavailable; drift is unknown")
+			}
+			if strings.Join(statusWarnings, "\n") != strings.Join(wantWarnings, "\n") {
+				t.Errorf("status warnings = %q, want %q", statusWarnings, wantWarnings)
+			}
+			for _, w := range wantWarnings {
+				if !strings.Contains(se.String(), w) {
+					t.Errorf("stderr lacks warning %q: %s", w, se.String())
+				}
+			}
+		})
+	}
+}
+
 // A wind-down that errors after collecting warnings must still print them:
 // the buffered-hits warning names the fold command the maintainer needs.
 func TestWindDownPrintsWarningsOnError(t *testing.T) {
