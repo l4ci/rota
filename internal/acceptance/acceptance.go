@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/mdfence"
+	"github.com/l4ci/rota/internal/rowcodec"
 	"github.com/l4ci/rota/internal/section"
 )
 
@@ -36,7 +37,6 @@ type Status struct {
 var (
 	checkboxRe = regexp.MustCompile(`^(\s*[-*]\s+\[[ xX]\]\s+)(.*)$`)
 	idRe       = regexp.MustCompile(`^AC-(\d+):\s*`)
-	markSep    = " · "
 )
 
 func one(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -147,8 +147,8 @@ func ParseMarks(note string) []Mark {
 		if !strings.HasPrefix(l, "- AC-") {
 			continue
 		}
-		f := strings.SplitN(l[2:], markSep, 5)
-		if len(f) != 5 {
+		f := rowcodec.Split(l)
+		if len(f) != rowcodec.Fields {
 			continue
 		}
 		out = append(out, Mark{f[0], f[1], f[2], f[3], f[4]})
@@ -167,7 +167,7 @@ func RenderMarks(marks []Mark) string {
 	sort.SliceStable(sorted, func(i, j int) bool { return idNum(sorted[i].ID) < idNum(sorted[j].ID) })
 	var b strings.Builder
 	for _, m := range sorted {
-		b.WriteString("- " + strings.Join([]string{m.ID, m.Date, m.Sha, m.Check, m.Text}, markSep) + "\n")
+		b.WriteString(rowcodec.Format([rowcodec.Fields]string{m.ID, m.Date, m.Sha, m.Check, m.Text}) + "\n")
 	}
 	return b.String()
 }

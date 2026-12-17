@@ -8,7 +8,6 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
-	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/worker"
@@ -92,9 +91,9 @@ func (e Env) assignBestOf(ctx context.Context, root string, be Board, o AssignOp
 	want := worker.NormID(id)
 	var pre []*worker.Slot
 	if o.Agent != "" {
-		s := reg.Slot(o.Agent)
-		if s == nil {
-			return res, &exitcode.Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("slot %s is not provisioned: run rota round start", o.Agent)}
+		s, err := provisionedSlot(reg, o.Agent)
+		if err != nil {
+			return res, err
 		}
 		pre = append(pre, s)
 	}

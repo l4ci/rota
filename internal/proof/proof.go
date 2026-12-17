@@ -10,12 +10,13 @@ import (
 
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/pystr"
+	"github.com/l4ci/rota/internal/rowcodec"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
 )
 
-const sep = " · "
+const sep = rowcodec.Sep
 
 // Row is one proof row.
 type Row struct{ Date, Check, Result, Sha, Evidence string }
@@ -35,15 +36,15 @@ type Store interface {
 
 // formatRow is the one writer of the row grammar: the "- " line for r.
 func formatRow(r Row) string {
-	return "- " + strings.Join([]string{r.Date, r.Check, r.Result, r.Sha, r.Evidence}, sep)
+	return rowcodec.Format([rowcodec.Fields]string{r.Date, r.Check, r.Result, r.Sha, r.Evidence})
 }
 
 // parseRow is the one reader of the row grammar: the Row on a "- " line. A short
 // row is padded with empty fields; fields is how many the line really had.
 func parseRow(line string) (r Row, fields int) {
-	p := strings.SplitN(strings.TrimPrefix(line, "- "), sep, 5)
+	p := rowcodec.Split(line)
 	fields = len(p)
-	for len(p) < 5 {
+	for len(p) < rowcodec.Fields {
 		p = append(p, "")
 	}
 	return Row{p[0], p[1], p[2], p[3], p[4]}, fields
