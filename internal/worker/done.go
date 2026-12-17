@@ -205,11 +205,15 @@ type doneBinding struct{ branch, pr string }
 // doneCurrentBranch resolves a split issue's next PR before any branch checks.
 // Only the snapshot changes here; markDone publishes it with the done event.
 func doneCurrentBranch(env Env, root, dir string, sl *Slot) error {
+	if wt := sl.Worktree(); wt != "" && dir != wt {
+		// doneDir fell back to the caller's checkout; it is not the worker's branch.
+		return nil
+	}
 	current, err := (git.Repo{Dir: dir, Runner: env.Git}).CurrentBranch(env.Ctx)
 	if err != nil {
 		return doneGitErr(err)
 	}
-	if current == sl.Branch() {
+	if current == "" || current == sl.Branch() {
 		return nil
 	}
 	recordedAgent, _, _ := strings.Cut(sl.Branch(), "/")
@@ -415,6 +419,7 @@ func doneRed(env Env, req DoneRequest, dp DoneDeps, id, dir string, bundle func(
 // reclaim and reassign, or mail, since the snapshot must not be marked done over.
 func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, recorded doneBinding, id string, res *DoneResult) error {
 	changed := false
+	donePR := snap.PR()
 	var fenced, mailErr error
 	lateUnread, latePending := 0, 0
 	if err := Update(req.PoolRoot, func(doc *Doc) {
@@ -425,7 +430,7 @@ func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, recorded doneBi
 		if fenced = FenceAttempt(s, req.Attempt); fenced != nil {
 			return
 		}
-		if s.Branch() != recorded.branch || s.PR() != recorded.pr || s.HeldID() != id {
+		if s.Branch() != recorded.branch || s.HeldID() != id || (recorded.pr != "" && s.PR() != recorded.pr) {
 			fenced = fail(exitcode.ExitRefused, fmt.Sprintf("slot %s changed assignment while done checked branch %q; run done again for the current assignment", req.Slot, recorded.branch))
 			return
 		}
@@ -434,12 +439,15 @@ func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, recorded doneBi
 			return
 		}
 		now := stamp.Format(env.Now())
-		rebound := s.Branch() != snap.Branch() || s.PR() != snap.PR()
+		// The poll may have discovered a PR since the snapshot. Only an intentional
+		// rebind replaces it with the snapshot's target.
+		rebound := snap.Branch() != recorded.branch || snap.PR() != recorded.pr
 		if rebound {
 			s.SetBranch(snap.Branch())
 			s.SetPR(snap.PR())
 			s.SetPRMerged(false)
 		}
+		donePR = s.PR()
 		// The worker's own word, read ahead of the pane: a static pane with
 		// no sentinel must not turn this slot back into idle.
 		// A plain done reports no outcome and so answers none: only a relay,
@@ -474,7 +482,7 @@ func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, recorded doneBi
 		return mailErr
 	}
 	if changed {
-		LedgerDone(env, env.Ctx, dp.Accounts, req.PoolRoot, ledger.Entry{Issue: id, Slot: req.Slot, Account: snap.MeteredAccount(), Harness: snap.Kind(), PR: snap.PR()})
+		LedgerDone(env, env.Ctx, dp.Accounts, req.PoolRoot, ledger.Entry{Issue: id, Slot: req.Slot, Account: snap.MeteredAccount(), Harness: snap.Kind(), PR: donePR})
 	}
 	res.Changed = changed
 	return nil

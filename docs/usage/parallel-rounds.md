@@ -1239,6 +1239,8 @@ has an open PR in the same repository, `worker done` checks its pushed HEAD,
 proof and acceptance marks, then records the new branch and PR on the slot.
 `round status` shows that binding. A different agent or issue, or a branch
 without an open PR, is refused with both branch names in the message.
+Rebinding also refuses when the recorded PR closed without merging or the forge
+cannot confirm the required PR states.
 
 Before recording done, the verb also warns for each missing `## Approvals`,
 `## Rulings` or `## Assumptions` heading in the slot branch's open PR. If the slot

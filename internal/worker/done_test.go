@@ -551,6 +551,61 @@ func TestDoneTerminalPR(t *testing.T) {
 	})
 }
 
+func TestDoneTerminalPRWithoutCurrentBranch(t *testing.T) {
+	for _, state := range []string{"MERGED", "CLOSED"} {
+		for _, current := range []string{"HEAD", "main"} {
+			t.Run(state+"/"+current, func(t *testing.T) {
+				r := newDoneRig(t, oneSlot, fastCfg)
+				r.remote = ""
+				r.pass("7", proof.FastTierCheck)
+				r.forge(donePRForge{info: tracker.PRInfo{State: state}})
+				if current == "main" {
+					if _, err := UpdateSlot(r.root, "ben", func(s *Slot) {
+						s.o.Set("worktree", filepath.Join(r.root, "removed-worktree"))
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				run := r.deps.Env.Git
+				r.deps.Env.Git = func(ctx context.Context, dir string, args ...string) (git.Result, error) {
+					if strings.Join(args, " ") == "rev-parse --abbrev-ref HEAD" {
+						return git.Result{Stdout: current + "\n"}, nil
+					}
+					return run(ctx, dir, args...)
+				}
+				res, err := r.done(DoneRequest{})
+				if err != nil || !res.Changed || res.Unpushed {
+					t.Fatalf("terminal PR must keep its push waiver without a worktree branch: %+v %v", res, err)
+				}
+				s := LoadRegistryTolerant(r.root).Slot("ben")
+				if s.Branch() != "ben/7-x" || s.PR() != ghURL || s.State() != "done" {
+					t.Fatalf("completion must keep the recorded branch and PR: %q %q %q", s.Branch(), s.PR(), s.State())
+				}
+			})
+		}
+	}
+}
+
+func TestDoneAllowsConcurrentPRAdoption(t *testing.T) {
+	r := newDoneRig(t, oneSlot, fastCfg)
+	r.pass("7", proof.FastTierCheck)
+	r.deps.Acceptance = func(_, _ string, _ []string) error {
+		_, err := UpdateSlot(r.root, "ben", func(s *Slot) { s.SetPR(ghURL) })
+		return err
+	}
+	res, err := r.done(DoneRequest{})
+	if err != nil || !res.Changed {
+		t.Fatalf("recording the branch's PR during done must succeed: %+v %v", res, err)
+	}
+	s := LoadRegistryTolerant(r.root).Slot("ben")
+	if s.PR() != ghURL || s.State() != "done" {
+		t.Fatalf("done must preserve the discovered PR: PR %q state %q", s.PR(), s.State())
+	}
+	if ev := s.Event(); ev == nil || ev.Body != ghURL {
+		t.Fatalf("done event must carry the discovered PR: %+v", ev)
+	}
+}
+
 func TestDoneSecondSlice(t *testing.T) {
 	r, head := secondSliceDoneRig(t, "dana/7-second")
 	r.rows["7"] = []proof.Row{{Check: proof.FastTierCheck, Result: "PASS", Sha: head}}
