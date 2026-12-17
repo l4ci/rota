@@ -206,7 +206,7 @@ func TestWorkerDoneClearsCoreDelivery(t *testing.T) {
 	req := DoneRequest{Root: dir, PoolRoot: dir, Slot: "w1"}
 	sl := LoadRegistryTolerant(dir).Slot("w1")
 	res := &DoneResult{}
-	if err := markDone(e, req, DoneDeps{Env: e}, sl, "T1", res); err != nil {
+	if err := markDone(e, req, DoneDeps{Env: e}, sl, doneBinding{sl.Branch(), sl.PR()}, "T1", res); err != nil {
 		t.Fatalf("markDone: %v", err)
 	}
 	if hasCoreDelivery(dir) {

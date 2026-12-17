@@ -161,7 +161,11 @@ func (e Env) recoveryHead(ctx context.Context, root, base string) (string, error
 	if err != nil {
 		return "", fail(exitcode.ExitRefused, err.Error())
 	}
-	if _, code := e.runGit(ctx, root, "remote", "get-url", name); code == 0 {
+	exists, err := e.remoteExists(ctx, root, name)
+	if err != nil {
+		return "", fail(exitcode.ExitRefused, err.Error())
+	}
+	if exists {
 		if _, code := e.runGit(ctx, root, "fetch", name, base); code != 0 {
 			return "", fail(exitcode.ExitRefused, "cannot fetch frozen base; freeze kept")
 		}

@@ -105,7 +105,11 @@ func (e Env) newCIVerifier(ctx context.Context, root string, forge Forge, cfg Ga
 	if forge == nil {
 		return nil, "test.fullWhere is ci, but the forge is local (forge.provider is local, or auto with no origin remote): there are no CI checks to read"
 	}
-	if _, code := e.runGit(ctx, root, "remote", "get-url", cfg.RemoteName()); code != 0 {
+	exists, err := e.remoteExists(ctx, root, cfg.RemoteName())
+	if err != nil {
+		return nil, fmt.Sprintf("test.fullWhere is ci, but the '%s' remote could not be read: %v", cfg.RemoteName(), err)
+	}
+	if !exists {
 		return nil, fmt.Sprintf("test.fullWhere is ci, but this repo has no '%s' remote to push the merge result to", cfg.RemoteName())
 	}
 	set, err := cfg.CISettings(e.Getenv)

@@ -855,6 +855,12 @@ plain command:
   config key the guard cannot read (`-c "$PAIR"`, `GIT_CONFIG_PARAMETERS`) or a config file
   it does not read (`-c include.path=…`, `GIT_CONFIG_GLOBAL=…`) is refused unless the
   subcommand is a git builtin, which no alias can replace.
+- A config file the guard does not read (`-c include.path=…`, `-c includeIf.…`,
+  `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, or such a key in
+  `GIT_CONFIG_PARAMETERS`) can set `core.hooksPath` or remap a push. It is refused under
+  `git push`, whatever its refspec, and under every other subcommand that runs hooks
+  (`commit`, `merge`, `rebase`, …, or a non-builtin). Subcommands that run no hook, such
+  as `git status`, stay allowed. The guard does not read the file.
 - Persistent alias writes (`git config alias.*` and `gh alias set`) are refused when
   the target is one the guard would refuse as a plain command (a `push`, `pr merge`,
   `add -A`, `clean -fd`, `branch -D`; read through the same walk, so leading options,
@@ -1244,6 +1250,15 @@ If a recorded PR has already merged or closed, `worker done` accepts a missing o
 stale remote branch ref after confirming that state with the forge. It warns that
 the push check was skipped; the worktree must still be clean and the other checks
 still apply. Open PRs and unavailable forge reads keep the push requirement.
+
+For a split issue, the worker can finish its next slice on another
+`<agent>/<issue>-<slug>` branch after the recorded PR has merged. If that branch
+has an open PR in the same repository, `worker done` checks its pushed HEAD,
+proof and acceptance marks, then records the new branch and PR on the slot.
+`round status` shows that binding. A different agent or issue, or a branch
+without an open PR, is refused with both branch names in the message.
+Rebinding also refuses when the recorded PR closed without merging or the forge
+cannot confirm the required PR states.
 
 Before recording done, the verb also warns for each missing `## Approvals`,
 `## Rulings` or `## Assumptions` heading in the slot branch's open PR. If the slot
