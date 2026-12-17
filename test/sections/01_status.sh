@@ -180,9 +180,9 @@ GF_TMP=$(mktemp -d)
   mkdir .rota
   echo "spec" > briefing.md
   rc=0; out=$(hvj git guard clean --context test 2>/dev/null) || rc=$?
-  [ "$rc" = "1" ] || { echo "[FAIL] greenfield guard should exit 1, got $rc"; exit 1; }
+  [ "$rc" = "1" ] || { fail "greenfield guard should exit 1, got $rc"; }
   [ "$(echo "$out" | jget data.greenfield)" = "true" ] \
-    || { echo "[FAIL] greenfield data.greenfield should be true: $out"; exit 1; }
+    || { fail "greenfield data.greenfield should be true: $out"; }
 ) || fail "greenfield guard did not report greenfield"
 rm -rf "$GF_TMP"
 pass "greenfield tree is reported as greenfield"
