@@ -9,7 +9,6 @@ import (
 	"github.com/l4ci/rota/internal/tracker"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // stepForge picks the provider and opens its forge.
@@ -212,17 +211,12 @@ func (runner gateRun) stepRemote(result landing.GateResult, pr string) (bool, la
 		return finish(false, nil)
 	}
 	g.prNum = prNumText(g.pr)
-	// Only exit 2 ("No such remote") means origin is absent. A git that cannot
-	// run (its directory gone, a signal, a timeout) or fails otherwise says
-	// nothing about the remote, so it is reported as what it is.
-	res, err := g.e.Git(g.ctx, g.root, "remote", "get-url", g.rem())
+	exists, err := g.e.remoteExists(g.ctx, g.root, g.rem())
 	switch {
 	case err != nil:
-		return finish(g.broke(fmt.Sprintf("could not run git in %s to read the %s remote: %v", g.root, g.rem(), err)))
-	case res.ExitCode == 2:
+		return finish(g.broke(err.Error()))
+	case !exists:
 		return finish(g.broke(fmt.Sprintf("slot %s has PR %s but this repo has no '%s' remote; refusing a local merge that would bypass the PR", g.o.Slot, g.pr, g.rem())))
-	case res.ExitCode != 0:
-		return finish(g.broke(fmt.Sprintf("git remote get-url %s failed in %s (exit %d): %s", g.rem(), g.root, res.ExitCode, strings.TrimSpace(res.Stderr))))
 	}
 	if g.prNum == "" {
 		return finish(g.broke(fmt.Sprintf("cannot read a PR number from '%s'", g.pr)))
@@ -341,7 +335,11 @@ func (g *gateRun) prInfo() (tracker.PRInfo, bool) {
 // message: guessing "none" would fail open into a local merge of a branch whose
 // PR may be open.
 func (g *gateRun) openPRForBranch() (url, brokeMsg string) {
-	if _, code := g.git(g.root, "remote", "get-url", g.rem()); code != 0 {
+	exists, err := g.e.remoteExists(g.ctx, g.root, g.rem())
+	if err != nil {
+		return "", fmt.Sprintf("slot %s records no PR and the %s remote could not be read to look for one headed by %s: %v", g.o.Slot, g.rem(), g.branch, err)
+	}
+	if !exists {
 		return "", ""
 	}
 	prs, err := g.forge.OpenPRs(g.ctx)

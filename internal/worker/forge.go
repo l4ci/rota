@@ -28,7 +28,11 @@ func (e Env) openForge(ctx context.Context, root, pr string, cfg GateConfig, kin
 		if cfg.RemoteErr != nil {
 			return nil, "", &forgeOpenRefusal{forgeOpenRemote, cfg.RemoteErr}
 		}
-		if _, code := e.runGit(ctx, root, "remote", "get-url", cfg.RemoteName()); code != 0 {
+		exists, err := e.remoteExists(ctx, root, cfg.RemoteName())
+		if err != nil {
+			return nil, "", &forgeOpenRefusal{forgeOpenRemote, err}
+		}
+		if !exists {
 			return nil, "", &forgeOpenRefusal{forgeOpenRemote, fmt.Errorf("no %q remote", cfg.RemoteName())}
 		}
 	}
