@@ -28,7 +28,7 @@ func hookPrePush(c *Ctx, args []string) (Result, error) {
 	}
 	poolRoot, err := pushhook.PoolRoot(c.Context(), c.deps().Git, top)
 	if err != nil {
-		return Result{}, err
+		return Result{}, Refused("rota pre-push: %v; ask the orchestrator to reinstall worker hooks from the pool checkout with 'rota round start' (round slots) or 'rota worker pool init --slots <n> --base <branch>' (numbered slots)", err)
 	}
 	reg, err := worker.LoadRegistry(poolRoot)
 	if err != nil {

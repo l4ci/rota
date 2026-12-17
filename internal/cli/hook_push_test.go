@@ -9,8 +9,72 @@ import (
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/pushhook"
 	"github.com/l4ci/rota/internal/worker"
 )
+
+func TestWorkerPrePushMissingPoolRoot(t *testing.T) {
+	root := gittest.Project(t, `{}`)
+	wt := filepath.Join(t.TempDir(), "worker")
+	gittest.Run(t, root, "worktree", "add", "-b", "worker", wt)
+	dir, err := pushhook.Directory(context.Background(), git.Exec, wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "pool-root")
+	code, _, stderr := rotaInWith(t, testDeps(), wt, "hook", "pre-push", "origin", "unused")
+	t.Logf("missing pool-root: exit %d", code)
+	if code != 4 {
+		t.Fatalf("exit = %d, want refusal (4): %s", code, stderr)
+	}
+	for _, want := range []string{path, "no such file", "rota round start", "rota worker pool init"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr = %q, want %q", stderr, want)
+		}
+	}
+}
+
+func TestWorkerPrePushInvalidPoolRoot(t *testing.T) {
+	for _, state := range []string{"relative", "empty", "unreadable"} {
+		t.Run(state, func(t *testing.T) {
+			root := gittest.Project(t, `{}`)
+			wt := filepath.Join(t.TempDir(), "worker")
+			gittest.Run(t, root, "worktree", "add", "-b", "worker", wt)
+			dir, err := pushhook.Directory(context.Background(), git.Exec, wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "pool-root")
+			if state == "unreadable" {
+				// A directory fails ReadFile even when the tests run as root.
+				if err := os.Mkdir(path, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				value := ""
+				if state == "relative" {
+					value = "../pool"
+				}
+				if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, _, stderr := rotaInWith(t, testDeps(), wt, "hook", "pre-push", "origin", "unused")
+			t.Logf("%s pool-root: exit %d", state, code)
+			if code != 4 {
+				t.Fatalf("exit = %d, want refusal (4): %s", code, stderr)
+			}
+			for _, want := range []string{path, "rota round start", "rota worker pool init"} {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr = %q, want %q", stderr, want)
+				}
+			}
+		})
+	}
+}
 
 func TestWorkerPrePushRealGit(t *testing.T) {
 	for _, project := range []bool{false, true} {
