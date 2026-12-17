@@ -13,13 +13,15 @@ import (
 var bundleSizes = []string{"Minor", "Cosmetic"}
 
 // bundleHintable is true for a candidate the bundleWith hint may name: ready,
-// not held back, not Major, with some scope to compare.
+// not held back, not best-of, carrying no decision:* label (assign refuses a
+// decision member), not Major, with some scope to compare.
 func bundleHintable(c Candidate) bool {
-	return c.Ready() && c.AutoHold == "" && !c.BestOf && c.Tag != "Major" && len(c.Scopes) > 0
+	return c.Ready() && c.AutoHold == "" && !c.BestOf && c.Decision == "" && c.Tag != "Major" && len(c.Scopes) > 0
 }
 
 // markBundleHints sets BundleWith on each hintable candidate that shares a
-// scope entry (declared, subsystem or inferred) with another one. The hint is
+// scope entry (declared, subsystem or inferred) with another one, unless one
+// names the other in its `## Depends on` (the planner's rule too). The hint is
 // for the orchestrator, who decides; the autopilot reads PlanBundles instead.
 func markBundleHints(cs []Candidate) {
 	for i := range cs {
@@ -27,7 +29,8 @@ func markBundleHints(cs []Candidate) {
 			continue
 		}
 		for j := range cs {
-			if i != j && bundleHintable(cs[j]) && len(ScopeOverlaps(cs[i].Scopes, cs[j].Scopes)) > 0 {
+			if i != j && bundleHintable(cs[j]) && len(ScopeOverlaps(cs[i].Scopes, cs[j].Scopes)) > 0 &&
+				!dependsOn(cs[i], cs[j]) && !dependsOn(cs[j], cs[i]) {
 				cs[i].BundleWith = append(cs[i].BundleWith, cs[j].ID)
 			}
 		}
