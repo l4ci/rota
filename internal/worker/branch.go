@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/l4ci/rota/internal/itemid"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -15,9 +16,9 @@ import (
 
 var (
 	slugNonWord = regexp.MustCompile(`[^a-z0-9]+`)
-	// reIssueBranch: the issue is a number or a tracker key (PROJ-123, upper
-	// case, as BranchName spells it); the slug is optional.
-	reIssueBranch = regexp.MustCompile(`^[^/]+/(\d+|[A-Z][A-Z0-9_]*-\d+)(?:-|$)`)
+	// reIssueBranch: a number, upper-case tracker key or file-mode ID;
+	// the slug is optional. Only file IDs are case-insensitive.
+	reIssueBranch = regexp.MustCompile(`^[^/]+/(\d+|[A-Z][A-Z0-9_]*-\d+|(?i:` + itemid.IDPattern(itemid.FileIDDigits) + `))(?:-|$)`)
 )
 
 // BranchName is `<agent>/<issue>-<slug>`: the issue number or tracker key
@@ -41,14 +42,14 @@ func BranchName(agent, id, title string) string {
 
 // branchID is the issue part of a branch name: a tracker key keeps its case so
 // the key reads in the branch as the tracker spells it, anything else is
-// lowercased.
+// lowercased, with a leading # removed.
 func branchID(id string) string {
 	if k, ok := tracker.ParseKey(id); ok {
 		if _, numbered := k.Number(); !numbered {
 			return string(k)
 		}
 	}
-	return strings.ToLower(id)
+	return strings.ToLower(strings.TrimPrefix(id, "#"))
 }
 
 // branchIssue is the issue text leading a `<agent>/<issue>[-<slug>]` branch.
@@ -57,7 +58,7 @@ func branchIssue(branch string) (string, bool) {
 	if m == nil {
 		return "", false
 	}
-	return m[1], true
+	return NormID(m[1]), true
 }
 
 // BranchIssue is the issue key leading a `<agent>/<issue>[-<slug>]` branch.
