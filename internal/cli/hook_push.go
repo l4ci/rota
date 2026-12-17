@@ -2,9 +2,13 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/pushhook"
 	"github.com/l4ci/rota/internal/repos"
@@ -26,12 +30,25 @@ func hookPrePush(c *Ctx, args []string) (Result, error) {
 	if err != nil || !ok {
 		return Result{}, Refused("cannot resolve push worktree")
 	}
-	poolRoot, err := pushhook.PoolRoot(c.Context(), c.deps().Git, top)
-	if err != nil {
-		return Result{}, Refused("rota pre-push: %v; ask the orchestrator to reinstall worker hooks from the pool checkout with 'rota round start' (round slots) or 'rota worker pool init --slots <n> --base <branch>' (numbered slots)", err)
+	poolRoot, poolErr := pushhook.PoolRoot(c.Context(), c.deps().Git, top)
+	if poolErr != nil {
+		if !errors.Is(poolErr, os.ErrNotExist) {
+			return Result{}, prePushPoolRootRefusal(poolErr)
+		}
+		common, ok, err := git.CommonDirVia(c.Context(), c.deps().Git, top)
+		if err != nil {
+			return Result{}, prePushPoolRootRefusal(fmt.Errorf("%v; resolve fallback registry: %w", poolErr, err))
+		}
+		if !ok {
+			return Result{}, prePushPoolRootRefusal(poolErr)
+		}
+		poolRoot = filepath.Dir(common)
 	}
 	reg, err := worker.LoadRegistry(poolRoot)
 	if err != nil {
+		if poolErr != nil {
+			return Result{}, prePushPoolRootRefusal(fmt.Errorf("%v; fallback registry: %w", poolErr, err))
+		}
 		return Result{}, err
 	}
 	var slot *worker.Slot
@@ -40,6 +57,12 @@ func hookPrePush(c *Ctx, args []string) (Result, error) {
 			slot = s
 			break
 		}
+	}
+	if poolErr != nil {
+		if slot == nil {
+			return Result{}, nil
+		}
+		return Result{}, prePushPoolRootRefusal(poolErr)
 	}
 	if slot == nil || slot.Branch() == "" || slot.Base() == "" {
 		return Result{}, Refused("push worktree has no registered worker branch and base")
@@ -74,4 +97,8 @@ func hookPrePush(c *Ctx, args []string) (Result, error) {
 		return Result{}, Failed("project pre-push hook: exit %d", r.ExitCode)
 	}
 	return Result{}, nil
+}
+
+func prePushPoolRootRefusal(err error) error {
+	return Refused("rota pre-push: %v; ask the orchestrator to reinstall worker hooks from the pool checkout with 'rota round start' (round slots) or 'rota worker pool init --slots <n> --base <branch>' (numbered slots)", err)
 }

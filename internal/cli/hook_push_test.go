@@ -17,6 +17,11 @@ func TestWorkerPrePushMissingPoolRoot(t *testing.T) {
 	root := gittest.Project(t, `{}`)
 	wt := filepath.Join(t.TempDir(), "worker")
 	gittest.Run(t, root, "worktree", "add", "-b", "worker", wt)
+	if err := worker.Update(root, func(d *worker.Doc) {
+		d.AppendSlot(worker.NewSlot("worker", "worker", wt, "main", ""))
+	}); err != nil {
+		t.Fatal(err)
+	}
 	dir, err := pushhook.Directory(context.Background(), git.Exec, wt)
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +36,72 @@ func TestWorkerPrePushMissingPoolRoot(t *testing.T) {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr = %q, want %q", stderr, want)
 		}
+	}
+}
+
+func TestWorkerPrePushMissingPoolRootNonWorker(t *testing.T) {
+	for _, registry := range []string{"missing", "empty", "other-slot"} {
+		t.Run(registry, func(t *testing.T) {
+			root := gittest.Project(t, `{}`)
+			wt := filepath.Join(t.TempDir(), "ordinary")
+			gittest.Run(t, root, "worktree", "add", "-b", "ordinary", wt)
+			if registry == "empty" {
+				if err := os.WriteFile(worker.RegistryPath(root), []byte(`{"slots":[]}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			} else if registry == "other-slot" {
+				if err := worker.Update(root, func(d *worker.Doc) {
+					d.AppendSlot(worker.NewSlot("ben", "ben/task", root, "main", ""))
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Only the main checkout's registry decides ownership on fallback.
+			if err := worker.Update(wt, func(d *worker.Doc) {
+				d.AppendSlot(worker.NewSlot("ben", "ordinary", wt, "main", ""))
+			}); err != nil {
+				t.Fatal(err)
+			}
+			// Environment identity cannot make this checkout a worker slot.
+			t.Setenv("ROTA_SLOT", "ben")
+			code, stdout, stderr := rotaInWith(t, testDeps(), wt, "hook", "pre-push", "origin", "unused")
+			t.Logf("non-worker, %s registry: exit %d", registry, code)
+			if code != 0 || stdout != "" || stderr != "" {
+				t.Fatalf("exit = %d, want silent pass (0): stdout=%q stderr=%q", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestWorkerPrePushMissingPoolRootUnreadableRegistry(t *testing.T) {
+	for _, state := range []string{"malformed", "unreadable"} {
+		t.Run(state, func(t *testing.T) {
+			root := gittest.Project(t, `{}`)
+			wt := filepath.Join(t.TempDir(), "ordinary")
+			gittest.Run(t, root, "worktree", "add", "-b", "ordinary", wt)
+			registry := worker.RegistryPath(root)
+			if state == "unreadable" {
+				if err := os.Mkdir(registry, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(registry, []byte(`[]`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := pushhook.Directory(context.Background(), git.Exec, wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, _, stderr := rotaInWith(t, testDeps(), wt, "hook", "pre-push", "origin", "unused")
+			t.Logf("missing pool-root, %s registry: exit %d", state, code)
+			if code != 4 {
+				t.Fatalf("exit = %d, want refusal (4): %s", code, stderr)
+			}
+			for _, want := range []string{filepath.Join(dir, "pool-root"), registry, "fallback registry", "rota round start", "rota worker pool init"} {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr = %q, want %q", stderr, want)
+				}
+			}
+		})
 	}
 }
 
