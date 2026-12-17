@@ -40,11 +40,14 @@ func TestWorkerPrePushMissingPoolRoot(t *testing.T) {
 }
 
 func TestWorkerPrePushMissingPoolRootNonWorker(t *testing.T) {
-	for _, registry := range []string{"missing", "empty", "other-slot"} {
+	for _, registry := range []string{"missing", "empty", "other-slot", "other-hooks"} {
 		t.Run(registry, func(t *testing.T) {
 			root := gittest.Project(t, `{}`)
 			wt := filepath.Join(t.TempDir(), "ordinary")
 			gittest.Run(t, root, "worktree", "add", "-b", "ordinary", wt)
+			if registry == "other-hooks" {
+				gittest.Run(t, wt, "config", "core.hooksPath", ".project-hooks")
+			}
 			if registry == "empty" {
 				if err := os.WriteFile(worker.RegistryPath(root), []byte(`{"slots":[]}`), 0o600); err != nil {
 					t.Fatal(err)
@@ -68,6 +71,45 @@ func TestWorkerPrePushMissingPoolRootNonWorker(t *testing.T) {
 			t.Logf("non-worker, %s registry: exit %d", registry, code)
 			if code != 0 || stdout != "" || stderr != "" {
 				t.Fatalf("exit = %d, want silent pass (0): stdout=%q stderr=%q", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+func TestWorkerPrePushMissingPoolRootHookEvidence(t *testing.T) {
+	for _, evidence := range []string{"directory", "hooks-path", "relative-hooks-path"} {
+		t.Run(evidence, func(t *testing.T) {
+			root := gittest.Project(t, `{}`)
+			wt := filepath.Join(t.TempDir(), "worker")
+			gittest.Run(t, root, "worktree", "add", "-b", "worker", wt)
+			dir, err := pushhook.Directory(context.Background(), git.Exec, wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if evidence == "directory" {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				path := dir
+				if evidence == "relative-hooks-path" {
+					path, err = filepath.Rel(wt, dir)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				gittest.Run(t, root, "config", "extensions.worktreeConfig", "true")
+				gittest.Run(t, wt, "config", "--worktree", "core.hooksPath", path)
+			}
+			code, _, stderr := rotaInWith(t, testDeps(), wt, "hook", "pre-push", "origin", "unused")
+			t.Logf("missing pool-root with %s and no registry match: exit %d", evidence, code)
+			if code != 4 {
+				t.Fatalf("exit = %d, want refusal (4): %s", code, stderr)
+			}
+			for _, want := range []string{filepath.Join(dir, "pool-root"), "rota round start", "rota worker pool init"} {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr = %q, want %q", stderr, want)
+				}
 			}
 		})
 	}
