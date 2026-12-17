@@ -24,7 +24,7 @@ func SupervisedHold(le roundlease.Env, commonDir string, now time.Time) (supervi
 		return false, time.Time{}, nil
 	}
 	if ks.SwitchHold != nil {
-		if t, err := stamp.Parse(ks.SwitchHold.Until); err == nil && t.After(now) {
+		if t, perr := stamp.Parse(ks.SwitchHold.Until); perr == nil && t.After(now) {
 			until = t
 		}
 	}
