@@ -31,7 +31,6 @@ rrin() { local d="$1"; shift; ( cd "$d" && PATH="$FAKES" FAKE_TMUX="$FK/tmux" FA
 rr() { rrin "$PROJ" "$@"; }
 # rrsnap: the same with the host snapshot on, so liveness and stalls are known.
 rrsnap() { ( cd "$PROJ" && PATH="$FAKES" FAKE_TMUX_SNAPSHOT="$FK/snapshot" FAKE_TMUX="$FK/tmux" FAKE_TRACKER_DB="$TMP_RR/db.json" ROTA_HOST_KILL_WAIT=1 "$ROTA_BIN" --json "$@" 2>/dev/null ); }
-rc_of() { local rc=0; "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
 gh_() { ( cd "$PROJ" && PATH="$FAKES" FAKE_TRACKER_DB="$TMP_RR/db.json" gh "$@" ); }
 # The tracker's own state: labels and comment bodies of one issue.
 dbq() { python3 -c '

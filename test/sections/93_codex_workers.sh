@@ -27,7 +27,6 @@ CXENV="env FAKE_HERDR=$FH FAKE_DEFAULT_CODEX_HOME=$DEFH HERDR_ENV=1 HERDR_WORKSP
 # Slot provisioning asks the host about drift: not herdr, and a tmux that is down.
 CXSTART="env -u HERDR_PANE_ID -u TMUX_PANE -u HERDR_ENV PATH=$TMP_CX/down:$FKB:$PATH"
 mkdir -p "$TMP_CX/down" && cp "$TMP_CX/tmux-down" "$TMP_CX/down/tmux" && chmod +x "$TMP_CX/down/tmux"
-cx() { ( cd "$CX" && $CXENV "$@" ); }
 # cxrc <rota args>: stdout in $OUT, stderr in $ERR, exit code in $RC
 cxrc() { RC=0; OUT=$( cd "$CX" && $CXENV "$ROTA_BIN" --json "$@" 2>"$TMP_CX/err" ) || RC=$?; ERR=$(cat "$TMP_CX/err"); }
 cxc() { ( cd "$CX" && "$ROTA_BIN" --json "$@" 2>/dev/null ); }

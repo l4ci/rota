@@ -457,6 +457,20 @@ func (g *GitLab) MergedPRs(ctx context.Context, branch string) ([]PR, error) {
 	return out, nil
 }
 
+// gitlabPRState maps MR states to PRInfo states. Locked MRs are still merging.
+func gitlabPRState(state string) string {
+	switch strings.ToLower(state) {
+	case "opened", "locked":
+		return "OPEN"
+	case "merged":
+		return "MERGED"
+	case "closed":
+		return "CLOSED"
+	default:
+		return ""
+	}
+}
+
 func (g *GitLab) PRView(ctx context.Context, pr int) (PRInfo, error) {
 	var d struct {
 		Source      string `json:"source_branch"`
@@ -474,12 +488,9 @@ func (g *GitLab) PRView(ctx context.Context, pr int) (PRInfo, error) {
 	if d.Source == "" && d.SHA == "" {
 		return PRInfo{}, failed("cannot read MR %d", pr)
 	}
-	info := PRInfo{Head: d.Source, HeadSHA: d.SHA, Base: d.Target, State: "CLOSED", Title: d.Title, Body: d.Description, MergeSHA: d.Merge}
-	switch d.State {
-	case "opened":
-		info.State = "OPEN"
-	case "merged":
-		info.State = "MERGED"
+	info := PRInfo{Head: d.Source, HeadSHA: d.SHA, Base: d.Target, State: gitlabPRState(d.State), Title: d.Title, Body: d.Description, MergeSHA: d.Merge}
+	if info.State == "" {
+		info.State = "CLOSED"
 	}
 	if info.MergeSHA == "" {
 		info.MergeSHA = d.Squash
@@ -542,7 +553,7 @@ func (g *GitLab) PRRequestMerge(ctx context.Context, pr int, o MergeOpts) error 
 // pipeline runs, reports success and merges nothing). A squash merge returns
 // the squash commit. A fast-forward or rebase merge has no merge commit: the
 // MR must then be merged and its head an ancestor of origin/<target>, and the
-// head sha is returned. Once the MR reads as merged, or cannot be read, a
+// head sha is returned. Once the MR reads as locked or merged, or cannot be read, a
 // failure is an *UnconfirmedError.
 func (g *GitLab) PRMerge(ctx context.Context, pr int, o MergeOpts) (string, error) {
 	n := strconv.Itoa(pr)
@@ -564,7 +575,9 @@ func (g *GitLab) PRMerge(ctx context.Context, pr int, o MergeOpts) (string, erro
 		return d.MergeCommitSHA, nil
 	case d.SquashSHA != "":
 		return d.SquashSHA, nil
-	case d.State != "merged":
+	case strings.EqualFold(d.State, "locked"):
+		return "", &UnconfirmedError{PR: pr, Err: failed("MR %d is locked after the merge call; merge still pending", pr)}
+	case gitlabPRState(d.State) != "MERGED":
 		return "", failed("MR %d is %s after the merge call (a scheduled auto-merge?); nothing was merged", pr, d.State)
 	case d.SHA == "" || d.TargetBranch == "":
 		return "", &UnconfirmedError{PR: pr, SHA: d.SHA, Err: failed("cannot read the merge commit of MR %d", pr)}
@@ -630,17 +643,10 @@ func (g *GitLab) PRState(ctx context.Context, pr int) (string, error) {
 	if err := g.json(ctx, []string{"mr", "view", strconv.Itoa(pr), "--output", "json"}, &d); err != nil {
 		return "", err
 	}
-	switch strings.ToLower(d.State) {
-	case "opened", "locked":
-		// Locked is transitional: the MR has not finished merging yet.
-		return "open", nil
-	case "merged":
-		return "merged", nil
-	case "closed":
-		return "closed", nil
-	default:
-		return "", failed("MR %d has unknown state %q", pr, d.State)
+	if state := gitlabPRState(d.State); state != "" {
+		return strings.ToLower(state), nil
 	}
+	return "", failed("MR %d has unknown state %q", pr, d.State)
 }
 
 // CommitChecks reports the newest pipeline per ref on sha, ordered by ref,

@@ -23,7 +23,7 @@ with open(os.environ["FORGE_LOG"], "a") as f:
 def save(): json.dump(db, open(dbp, "w"))
 
 def merge():
-    # A real forge refuses a merge whose pin is missing or is not the PR's head.
+    # A real forge refuses a merge whose pin is missing or is not the PR's head, or of a PR that is not open.
     flag = "--match-head-commit" if tool == "gh" else "--sha"
     pin = args[args.index(flag) + 1] if flag in args else None
     if mode == "race":
@@ -31,6 +31,8 @@ def merge():
         save()  # the push outlives this call, as it does on a real forge
     if pin != db["sha"]:
         print("simulated: head commit %s does not match the pin %s" % (db["sha"], pin), file=sys.stderr); sys.exit(1)
+    if db["state"] != "OPEN":  # same words as fake_tracker.py's merge_pr
+        print("pull request is not open", file=sys.stderr); sys.exit(1)
     if mode == "fail":
         print("simulated: merge blocked by branch protection", file=sys.stderr); sys.exit(1)
     if mode == "noop":

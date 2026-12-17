@@ -2,9 +2,34 @@ package tracker
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
+
+func TestGitLabLockedMRIsUnconfirmedThroughForge(t *testing.T) {
+	s := &scripted{answer: func(string, []string) (string, string, int) {
+		return `{"source_branch":"w1","sha":"aaaa","target_branch":"main","state":"locked"}`, "", 0
+	}}
+	var forge Forge = newAdapter(t, "gitlab", s)
+	ctx := context.Background()
+	info, err := forge.PRView(ctx, 7)
+	if err != nil || info.State != "OPEN" {
+		t.Errorf("PRView = %+v, %v; want OPEN", info, err)
+	}
+	state, err := forge.PRState(ctx, 7)
+	if err != nil || state != "open" {
+		t.Errorf("PRState = %q, %v; want open", state, err)
+	}
+	sha, err := forge.PRMerge(ctx, 7, MergeOpts{})
+	var unconfirmed *UnconfirmedError
+	if sha != "" || !errors.As(err, &unconfirmed) {
+		t.Fatalf("PRMerge = %q, %v; want no commit and UnconfirmedError", sha, err)
+	}
+	if unconfirmed.PR != 7 || unconfirmed.SHA != "" || !strings.Contains(err.Error(), "locked") {
+		t.Errorf("unconfirmed merge = %+v; want MR 7, no commit and locked state", unconfirmed)
+	}
+}
 
 // The gate's merge safety rule lives here, once for both forges: a merge
 // pinned to the verified head carries that sha in the forge's own flag, an

@@ -70,7 +70,6 @@ mkdir -p "$IS/nomini"
 for t in sh awk cut mkdir mktemp rm mv chmod cat uname curl sha256sum shasum dirname printf; do
   tp=$(command -v "$t" 2>/dev/null || true); [ -z "$tp" ] || [ "${tp#/}" = "$tp" ] || ln -sf "$tp" "$IS/nomini/$t"
 done
-sigfail sigtool "need minisign" PATH="$IS/nomini" ROTA_STRICT=1
 # --strict flag behaves the same as ROTA_STRICT=1.
 mkdir -p "$IS/q-flag/bin"
 RC=0; OUT=$(PATH="$IS/nomini" ROTA_RELEASE_BASE_URL="file://$IS/sigtool" sh "$INSTALL" --strict --prefix "$IS/q-flag" --version 7.7.7 2>&1) || RC=$?
@@ -84,9 +83,6 @@ RC=0; OUT=$(PATH="$IS/nomini" ROTA_RELEASE_BASE_URL="file://$IS/sigtool" sh "$IN
 case $OUT in *"signature was NOT checked"*) ;; *) fail "should warn the signature was not checked: $OUT" ;; esac
 case $OUT in *"install minisign"*) ;; *) fail "should say how to install minisign: $OUT" ;; esac
 [ "$("$IS/pnm/bin/rota")" = "rota fake 7.7.7" ] || fail "install without minisign did not install the asset"
-# ROTA_STRICT=0 is not strict.
-RC=0; OUT=$(PATH="$IS/nomini" ROTA_STRICT=0 ROTA_RELEASE_BASE_URL="file://$IS/sigtool" sh "$INSTALL" --prefix "$IS/pnm0" --version 7.7.7 2>&1) || RC=$?
-[ "$RC" = 0 ] || fail "ROTA_STRICT=0 without minisign should complete: $OUT"
 # ROTA_STRICT is parsed, not compared to "1": the truthy spellings turn it on, the falsy ones
 # (and empty) leave it off, and an unknown value is an error. Without minisign a read variable
 # changes the outcome, so each spelling proves the parse ran.
