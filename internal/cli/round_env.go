@@ -58,8 +58,6 @@ func buildRoundEnv(ctx context.Context, root string, d *Deps, withForge bool, w 
 		e.BaseErr = err.Error()
 	} else if ok {
 		e.Base = b
-	} else {
-		e.BaseErr = noBaseMsg
 	}
 	// A round started by hand (`herdr worktree create`) has no recorded host and
 	// resolves from the environment like every other verb.
