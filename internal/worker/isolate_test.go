@@ -14,6 +14,123 @@ import (
 	_ "github.com/l4ci/rota/internal/testiso" // tests never read the real global config
 )
 
+func TestGoCaches(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		environ []string
+		args    []string
+		result  proc.Result
+		err     error
+		want    []string
+	}{
+		{
+			name:    "explicit values need no go binary",
+			environ: []string{"GOCACHE=/caller/cache", "GOMODCACHE=/caller/mod", "GOPATH=/caller/path", "GOENV=off"},
+			want:    []string{"GOCACHE=/caller/cache", "GOMODCACHE=/caller/mod", "GOPATH=/caller/path", "GOENV=off"},
+		},
+		{
+			name:    "only missing and empty values are queried",
+			environ: []string{"GOCACHE=/caller/cache with spaces", "GOMODCACHE=", "GOPATH=/caller/path", "GOENV=off"},
+			args:    []string{"env", "GOMODCACHE"},
+			result:  proc.Result{Stdout: "/discovered/mod\n"},
+			want:    []string{"GOCACHE=/caller/cache with spaces", "GOMODCACHE=/discovered/mod", "GOPATH=/caller/path", "GOENV=off"},
+		},
+		{
+			name:   "all paths discovered together",
+			args:   []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV"},
+			result: proc.Result{Stdout: "/cache\n/mod\n/path\n/config/go/env\n"},
+			want:   []string{"GOCACHE=/cache", "GOMODCACHE=/mod", "GOPATH=/path", "GOENV=/config/go/env"},
+		},
+		{
+			name:   "empty reported value is omitted",
+			args:   []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV"},
+			result: proc.Result{Stdout: "/cache\n\n/path\n/config/go/env\n"},
+			want:   []string{"GOCACHE=/cache", "GOPATH=/path", "GOENV=/config/go/env"},
+		},
+		{
+			name:    "short response keeps only explicit values",
+			environ: []string{"GOENV=off"},
+			args:    []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH"},
+			result:  proc.Result{Stdout: "/cache\n/mod\n"},
+			want:    []string{"GOENV=off"},
+		},
+		{
+			name:    "long response keeps only explicit values",
+			environ: []string{"GOENV=off"},
+			args:    []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH"},
+			result:  proc.Result{Stdout: "/cache\n/mod\n/path\n/extra\n"},
+			want:    []string{"GOENV=off"},
+		},
+		{
+			name: "go missing yields no discovered variables",
+			args: []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV"},
+			err:  exec.ErrNotFound,
+		},
+		{
+			name:    "go missing preserves explicit values",
+			environ: []string{"GOENV=off"},
+			args:    []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH"},
+			err:     exec.ErrNotFound,
+			want:    []string{"GOENV=off"},
+		},
+		{
+			name:   "failed go ignores stdout",
+			args:   []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV"},
+			result: proc.Result{Stdout: "/cache\n/mod\n/path\n/config/go/env\n", ExitCode: 1},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			got := goCaches(tc.environ, func(args []string) (proc.Result, error) {
+				calls++
+				if !slices.Equal(args, tc.args) {
+					t.Errorf("go args = %q, want %q", args, tc.args)
+				}
+				return tc.result, tc.err
+			})
+			wantCalls := 1
+			if tc.args == nil {
+				wantCalls = 0
+			}
+			if calls != wantCalls {
+				t.Errorf("go env calls = %d, want %d", calls, wantCalls)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("Go pins = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsolatedEnvironKeepsGoPaths(t *testing.T) {
+	bin := t.TempDir()
+	stub := `#!/bin/sh
+shift
+for name in "$@"; do
+  case "$name" in
+    GOCACHE) printf '%s/cache\n' "$HOME" ;;
+    GOMODCACHE) printf '%s/mod\n' "$HOME" ;;
+    GOPATH) printf '%s/path\n' "$HOME" ;;
+    GOENV) printf '%s/.config/go/env\n' "$HOME" ;;
+    *) exit 1 ;;
+  esac
+done
+`
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	got, err := IsolatedEnviron([]string{"HOME=/caller/home", "GOCACHE=/caller/cache"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"GOCACHE=/caller/cache", "GOMODCACHE=/caller/home/mod", "GOPATH=/caller/home/path", "GOENV=/caller/home/.config/go/env"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("isolated environment %q is missing %q", got, want)
+		}
+	}
+}
+
 func TestIsolatedEnvironKeepsPnpmStore(t *testing.T) {
 	bin := t.TempDir()
 	stub := `#!/bin/sh
