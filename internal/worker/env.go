@@ -99,7 +99,7 @@ func (e Env) runGitErr(ctx context.Context, dir string, args ...string) (string,
 // broken check rather than treat it as no remote, which fails open into a
 // local merge of a branch whose PR may be open.
 func (e Env) remoteExists(ctx context.Context, dir, name string) (bool, error) {
-	res, err := e.Git(ctx, dir, "remote", "get-url", name)
+	res, err := (git.Repo{Dir: dir, Runner: e.Git}).Run(ctx, "remote", "get-url", name)
 	switch {
 	case err != nil:
 		return false, fmt.Errorf("could not run git in %s to read the %s remote: %v", dir, name, err)
