@@ -55,5 +55,5 @@ func AssertionFailures(output string) (failures FailureNames, ok bool) {
 // NewEntry builds the recovery record shared by the wrapper retry and the
 // gate sub-check path.
 func NewEntry(check string, tests []string, tree string, ts time.Time, first, retry Run) Entry {
-	return Entry{Check: check, Tests: tests, Tree: tree, TS: ts.UTC(), First: first, Retry: retry}
+	return Entry{RetryScope: "full", Check: check, Tests: tests, Tree: tree, TS: ts.UTC(), First: first, Retry: retry}
 }

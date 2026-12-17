@@ -126,7 +126,7 @@ func (e Env) freezeRecovery(ctx context.Context, root string, o FreezeOpts, r *l
 	if !vr.OK() {
 		return nil, fail(exitcode.ExitFailed, "base verification failed; freeze kept\n"+vr.detail())
 	}
-	vr, err = e.runGateVerify(ctx, in.cfg.E2E, root, in.ledger)
+	vr, err = e.runGateVerify(ctx, in.cfg.E2E, root, in.ledger, in.cfg.rerunTests)
 	if err == nil {
 		e.recordVerifyResult(root, nil, "", GateTarget{}, nil, vr, nil)
 	}

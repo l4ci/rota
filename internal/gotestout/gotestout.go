@@ -39,6 +39,14 @@ func FailingTests(output string) (names []string, ok bool) {
 	if unnamed.MatchString(output) || !endsInFail(output) {
 		return nil, false
 	}
+	names = GoFailureNames(output)
+	return names, len(names) > 0
+}
+
+// GoFailureNames extracts named Go failures even when another runner follows
+// their summary. It does not establish retry eligibility: callers must check
+// the command's exit status and infrastructure failures separately.
+func GoFailureNames(output string) (names []string) {
 	seen := map[string]bool{}
 	for _, m := range failLine.FindAllStringSubmatch(output, -1) {
 		if !seen[m[1]] {
@@ -46,7 +54,7 @@ func FailingTests(output string) (names []string, ok bool) {
 			names = append(names, m[1])
 		}
 	}
-	return names, len(names) > 0
+	return names
 }
 
 var (
@@ -70,21 +78,41 @@ var (
 // else, go test output included.
 func JSFailures(output string) (names []string, ok bool) {
 	seen := map[string]bool{}
-	add := func(re *regexp.Regexp, summary *regexp.Regexp) {
+	for _, f := range JSFailureDetails(output) {
+		if !seen[f.Name] {
+			seen[f.Name] = true
+			names = append(names, f.Name)
+		}
+	}
+	return names, len(names) > 0
+}
+
+// JSFailure keeps the runner with a name so callers can select tests using
+// that runner's syntax. It uses exactly the same recognition as JSFailures.
+type JSFailure struct {
+	Runner, Name string
+}
+
+// JSFailureDetails returns named failures with their runner (playwright,
+// vitest or node), deduplicated within each runner.
+func JSFailureDetails(output string) (failures []JSFailure) {
+	seen := map[JSFailure]bool{}
+	add := func(runner string, re, summary *regexp.Regexp) {
 		if !summary.MatchString(output) {
 			return
 		}
 		for _, m := range re.FindAllStringSubmatch(output, -1) {
 			for _, n := range m[1:] {
-				if n != "" && n != "failing tests:" && !seen[n] {
-					seen[n] = true
-					names = append(names, n)
+				f := JSFailure{Runner: runner, Name: n}
+				if n != "" && n != "failing tests:" && !seen[f] {
+					seen[f] = true
+					failures = append(failures, f)
 				}
 			}
 		}
 	}
-	add(playwrightFail, playwrightSummary)
-	add(vitestFail, vitestSummary)
-	add(nodeFail, nodeSummary)
-	return names, len(names) > 0
+	add("playwright", playwrightFail, playwrightSummary)
+	add("vitest", vitestFail, vitestSummary)
+	add("node", nodeFail, nodeSummary)
+	return failures
 }

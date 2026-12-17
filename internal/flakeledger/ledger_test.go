@@ -106,3 +106,18 @@ func TestEnsureCreatesEmptyLedgerAndKeepsRows(t *testing.T) {
 		t.Fatalf("rows=%v err=%v", rows, err)
 	}
 }
+
+func TestFlakeEntryRetryScope(t *testing.T) {
+	root := t.TempDir()
+	if err := Ensure(root); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"check":"check","tests":["TestA"],"tree":"tree","prs":[],"round":1,"ts":"2026-10-27T12:00:00Z","first":{"output":"failed","exitCode":1},"retry":{"output":"pass","exitCode":0}}` + "\n"
+	if err := os.WriteFile(Path(root), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := Load(root)
+	if err != nil || len(rows) != 1 || rows[0].RetryScope != "full" {
+		t.Fatalf("old records must read as full retries: %+v %v", rows, err)
+	}
+}
