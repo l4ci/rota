@@ -360,8 +360,13 @@ func (m Manifest) EffectiveMode() string {
 // requireInstalled skips missing roots before locking, and again if an
 // Uninstall removed the manifest while this call waited for the lock.
 func withLockedManifest(root string, repair, requireInstalled bool, apply func(Manifest, bool) error) error {
-	if requireInstalled && !HasManifest(root) {
-		return nil
+	if requireInstalled {
+		// Only a truly absent manifest is skipped; an unavailable one is a failure.
+		if _, err := os.Stat(manifestPath(root)); errors.Is(err, fs.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
 	}
 	return fsio.Locked(manifestPath(root), fsio.LockTimeout, func() error {
 		m, found, err := ReadManifest(root)
