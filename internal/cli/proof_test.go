@@ -2,9 +2,12 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/jsonx"
 	"os"
 	"path/filepath"
@@ -143,31 +146,36 @@ func (failingProofStore) Update(string, func(string) (string, bool, error)) erro
 }
 func (failingProofStore) Read(string) (string, bool, error) { return "", false, nil }
 
-func proofLogs(t *testing.T, dir string) []string {
-	t.Helper()
-	m, _ := filepath.Glob(filepath.Join(dir, ".rota", "tmp", "*.log"))
-	return m
-}
-
 func TestProofRecordFailWritesLog(t *testing.T) {
 	dir := backlogProject(t)
-	script := "i=1; while [ $i -le 30 ]; do echo line$i; i=$((i+1)); done; exit 3"
-	code, out, _ := rotaIn(t, dir, "proof", "record", "B07", "--json", "--", script)
+	script := "i=1; while [ $i -le 30 ]; do echo line$i; i=$((i+1)); done; echo diagnostic >&2; exit 3"
+	code, out, errOut := rotaIn(t, dir, "proof", "record", "B07", "--json", "--", script)
 	d := data(t, out)
 	if code != 1 || d["result"] != "FAIL" {
 		t.Fatalf("failing: %d %s", code, out)
 	}
-	lp, _ := d["logPath"].(string)
-	if lp == "" {
-		t.Fatalf("no logPath: %s", out)
+	lp, _ := d["log"].(string)
+	if lp == "" || d["logPath"] != lp {
+		t.Fatalf("no log or mismatched legacy logPath: %s", out)
 	}
 	if !strings.HasPrefix(lp, filepath.Join(dir, ".rota", "tmp")) {
 		t.Errorf("log outside the project temp root: %s", lp)
 	}
 	b, err := os.ReadFile(lp)
-	if err != nil || !strings.Contains(string(b), "line1\n") || !strings.Contains(string(b), "line30") {
+	if err != nil || !strings.HasPrefix(string(b), "line1\n") || !strings.HasSuffix(string(b), "line30\ndiagnostic\n") {
 		t.Errorf("log lacks the full output: %v %q", err, b)
 	}
+	info, err := os.Stat(lp)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("log mode: %v, %v", info, err)
+	}
+	if !strings.Contains(d["evidence"].(string), fmt.Sprintf("output-sha256=%x", sha256.Sum256(b))) {
+		t.Errorf("log hash differs from row: %s", out)
+	}
+	if !strings.Contains(errOut, "log: "+lp) {
+		t.Errorf("stderr lacks log path: %q", errOut)
+	}
+	gittest.Run(t, dir, "check-ignore", lp)
 	if ev, _ := d["evidence"].(string); strings.Contains(ev, lp) {
 		t.Errorf("log path stored in the row evidence: %q", ev)
 	}
@@ -177,30 +185,84 @@ func TestProofRecordFailWritesLog(t *testing.T) {
 	}
 }
 
-// rota:tree-scan
-func TestProofRecordPassWritesNoLog(t *testing.T) {
+func TestProofRecordLogWriteFailureKeepsRow(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fail=%t", fail), func(t *testing.T) {
+			dir := backlogProject(t)
+			command, wantCode, wantResult := "echo measured", 0, "PASS"
+			if fail {
+				command, wantCode, wantResult = "echo measured; exit 3", 1, "FAIL"
+			}
+			code, before, _ := rotaIn(t, dir, "proof", "record", "B07", "--json", "--", command)
+			if code != wantCode {
+				t.Fatalf("initial record: %d %s", code, before)
+			}
+			// A file at the temp root makes log creation fail even as root.
+			tmp := filepath.Join(dir, ".rota", "tmp")
+			if err := os.RemoveAll(tmp); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(tmp, []byte("blocked"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			code, out, errOut := rotaIn(t, dir, "proof", "record", "B07", "--json", "--", command)
+			d := data(t, out)
+			if code != wantCode || d["result"] != wantResult || d["evidence"] != data(t, before)["evidence"] || d["changed"] != false {
+				t.Fatalf("log failure changed verdict or row: %d %s", code, out)
+			}
+			if _, present := d["log"]; present {
+				t.Errorf("unwritten log returned: %s", out)
+			}
+			if !strings.Contains(out, `"warnings":`) || !strings.Contains(errOut, "warning: no log written:") {
+				t.Errorf("missing warning: stdout=%s stderr=%s", out, errOut)
+			}
+			_, rows, _ := rotaIn(t, dir, "proof", "show", "B07", "--json")
+			if data(t, rows)["count"] != float64(1) {
+				t.Errorf("log failure changed proof rows: %s", rows)
+			}
+		})
+	}
+}
+
+func TestProofRecordPassWritesLog(t *testing.T) {
 	dir := backlogProject(t)
-	code, out, _ := rotaIn(t, dir, "proof", "record", "B07", "--json", "--", "echo hi")
+	code, out, errOut := rotaIn(t, dir, "proof", "record", "B07", "--json", "--", "printf 'hello\\n'; printf 'diagnostic\\n' >&2")
 	d := data(t, out)
 	if code != 0 {
 		t.Fatalf("passing: %d %s", code, out)
 	}
-	if _, has := d["logPath"]; has {
-		t.Errorf("PASS carries logPath: %s", out)
+	lp, _ := d["log"].(string)
+	if lp == "" {
+		t.Fatalf("PASS lacks data.log: %s", out)
 	}
-	if logs := proofLogs(t, dir); len(logs) != 0 {
-		t.Errorf("PASS wrote a log: %v", logs)
+	b, err := os.ReadFile(lp)
+	if err != nil || string(b) != "hello\ndiagnostic\n" {
+		t.Fatalf("combined log: %q, %v", b, err)
+	}
+	info, err := os.Stat(lp)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("log mode: %v, %v", info, err)
+	}
+	if !strings.Contains(d["evidence"].(string), fmt.Sprintf("output-sha256=%x", sha256.Sum256(b))) {
+		t.Errorf("log hash differs from row: %s", out)
+	}
+	if !strings.Contains(errOut, "log: "+lp) || strings.Contains(out+errOut, "hello\ndiagnostic") {
+		t.Errorf("log must be announced on stderr without output: stdout=%s stderr=%s", out, errOut)
+	}
+	ignored := gittest.Run(t, dir, "check-ignore", lp)
+	if !strings.Contains(ignored, filepath.Base(lp)) {
+		t.Errorf("log is not gitignored: %q", ignored)
 	}
 }
 
 func TestProofRecordSaveFailureKeepsOutcome(t *testing.T) {
 	dir := backlogProject(t)
-	c := &Ctx{Deps: depsIn(dir)}
+	c := &Ctx{Deps: depsIn(dir), Stderr: io.Discard}
 	w := &who{ID: "B07", Type: "bug"}
 	for _, tc := range []struct {
 		code    int
 		wantLog bool
-	}{{3, true}, {0, false}} {
+	}{{3, true}, {0, true}} {
 		run := proofRun{out: "boom\n", cwd: dir, code: tc.code}
 		res, err := finishProofRecord(c, context.Background(), dir, failingProofStore{}, w, "make test", run)
 		if err == nil {

@@ -325,7 +325,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 | Usage | What it does |
 |---|---|
 | `rota proof add <ID> --check <text> --result <PASS\|FAIL> --evidence <text> [--sha <commit>]` | append a proof row; a `--check` or `--sha` that contains ` · ` (the row's field separator) exits 2 |
-| `rota proof record <ID> [--base <ref>] -- <cmd>...` | run the command and append a proof row measured, not typed: PASS for exit 0, FAIL otherwise; exits 0 or 1 to match; a command text (the row's check) that contains ` · ` exits 2, as for `proof add`; prints a `cwd:` line (`data.cwd`) and, on FAIL, the last 20 lines of the command's output (`data.outputTail`) and `log: <path>` (`data.logPath`), the full output under the project temp root; a PASS writes no log; when the row cannot be saved it exits 5 and the message still names the command's exit code (and the log path on FAIL) |
+| `rota proof record <ID> [--base <ref>] -- <cmd>...` | run the command and append a proof row measured, not typed: PASS for exit 0, FAIL otherwise; exits 0 or 1 to match; a command text (the row's check) that contains ` · ` exits 2, as for `proof add`; prints a `cwd:` line (`data.cwd`); PASS and FAIL both save combined stdout and stderr in a mode-0600 log under the gitignored project temp root, print its path on stderr and return `data.log`; FAIL also keeps the `data.logPath` alias and prints the last 20 lines of output (`data.outputTail`) and `log: <path>`; a log-write failure warns without changing the verdict or row and omits `data.log`; when the row cannot be saved it exits 5 and the message still names the command's exit code (and the log path when available) |
 | `rota proof show <ID> [--count]` | list an item's proof rows |
 
 ## `rota debug`
