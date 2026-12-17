@@ -859,11 +859,12 @@ plain command:
   the target is one the guard would refuse as a plain command (a `push`, `pr merge`,
   `add -A`, `clean -fd`, `branch -D`; read through the same walk, so leading options,
   `sh -c` and function bodies count), or the target is hidden (`"$X"`), `-` or missing.
-  `gh alias set` reads `-s`, `--shell` and `--shell=VALUE` anywhere on the line, so
+  `gh alias set` reads `-s` (also in a cluster such as `-ss`), `--shell` and `--shell=VALUE` anywhere on the line, so
   `gh alias set land 'git push origin HEAD:main' --shell` is judged as a shell script.
   A `git config` write whose key is hidden (`git config "$K" push`, `xargs git config`,
   `find -exec git config {} push \;`) is refused; a lone hidden key is a read and
   passes. `gh alias import` is refused. Harmless aliases, reads and removals pass.
+
 ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
 not decoded: the guard refuses the line even without a literal program name, because the escapes
 could hide one. This also applies when another parse error occurs before the escaped word;

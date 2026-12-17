@@ -1068,7 +1068,7 @@ func (g *guard) configKeyHidden(c gitCall, words []int) bool {
 
 // configValueFlags are the git config options whose next word is their value,
 // so that word is never the action.
-var configValueFlags = map[string]bool{"-f": true, "--file": true, "--blob": true, "--type": true, "-t": true, "--default": true, "--comment": true}
+var configValueFlags = map[string]bool{"-f": true, "--file": true, "--blob": true, "--type": true, "-t": true, "--default": true, "--comment": true, "--value": true}
 
 // config judges `git config`: the core.hooksPath key and the alias writes. The
 // get, list and unset words are the action only in the first word position, so

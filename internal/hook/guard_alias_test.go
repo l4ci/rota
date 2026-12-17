@@ -78,6 +78,10 @@ func TestGuardHiddenAliasTargets(t *testing.T) {
 		`echo alias.p | xargs -I{} git config {} push`,
 		`find . -exec git config {} push \;`,
 		`git config set "$K" push`,
+		`git config set --value x "$K" push`,
+		`gh alias set -ss land 'git push origin HEAD:main'`,
+		`gh alias set -sc land 'git push origin HEAD:main'`,
+		`gh alias set -ss land 'sh -c "git push origin HEAD:main"'`,
 	}
 	for _, line := range denied {
 		t.Run("deny "+line, func(t *testing.T) {

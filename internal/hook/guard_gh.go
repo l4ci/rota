@@ -478,10 +478,14 @@ func (g *guard) ghAlias(c guardCall, sub string, from int) {
 			break
 		}
 		switch {
-		case a == "-s" || a == "--shell":
+		case a == "--shell":
 			shell = true
-		case strings.HasPrefix(a, "-s=") || strings.HasPrefix(a, "--shell="):
+		case strings.HasPrefix(a, "--shell="):
 			maybeShell = true
+		case len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.Contains(a, "s"):
+			// pflag reads a shorthand cluster (-ss) as flags; -s is the only
+			// shorthand gh alias set defines.
+			shell = true
 		}
 	}
 	options, words := true, 0
