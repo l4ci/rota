@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"context"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
@@ -195,6 +196,44 @@ func TestPoolReapWithoutRegistryIsANoop(t *testing.T) {
 	}
 	if _, err := os.Stat(RegistryPath(dir)); err == nil {
 		t.Error("a registry was created")
+	}
+}
+
+func TestPoolReapDropsRemovedSlotsWhenPruneFails(t *testing.T) {
+	b := gittest.Project(t, `{}`)
+	if _, err := goInit(t, b, InitOpts{Slots: 3, Base: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	e := Env{Config: diskConfig, Git: func(ctx context.Context, dir string, args ...string) (git.Result, error) {
+		if strings.Join(args, " ") == "worktree prune" {
+			return git.Result{ExitCode: 1}, nil
+		}
+		return git.Exec(ctx, dir, args...)
+	}}
+	reaped, err := e.Reap(b, []string{"w1", "w2"}, false)
+	if err == nil || !strings.Contains(err.Error(), "git worktree prune failed") {
+		t.Fatalf("want prune error, got %v", err)
+	}
+	if strings.Join(reaped, ",") != "w1,w2" {
+		t.Fatalf("reaped = %v, want [w1 w2]", reaped)
+	}
+	reg, err := LoadRegistry(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"w1", "w2"} {
+		if _, err := os.Stat(filepath.Join(b, ".worktrees", name)); !os.IsNotExist(err) {
+			t.Errorf("%s worktree survived: %v", name, err)
+		}
+		if out := gittest.Run(t, b, "branch", "--list", "rota-worker/"+name); out != "" {
+			t.Errorf("%s branch survived: %s", name, out)
+		}
+		if reg.Slot(name) != nil {
+			t.Errorf("%s still registered after its worktree and branch were removed", name)
+		}
+	}
+	if len(reg.Slots()) != 1 || reg.Slot("w3") == nil {
+		t.Error("unselected w3 should be the only remaining slot")
 	}
 }
 

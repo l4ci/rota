@@ -329,11 +329,6 @@ func (e Env) Reap(root string, names []string, all bool) (reaped []string, err e
 			e.git(root, "branch", "-D", br)
 		}
 	}
-	if len(reaped) > 0 {
-		if _, code := e.git(root, "worktree", "prune"); code != 0 {
-			return reaped, fail(exitcode.ExitUnavailable, "git worktree prune failed")
-		}
-	}
 	gone := map[string]bool{}
 	for _, n := range reaped {
 		gone[n] = true
@@ -347,6 +342,11 @@ func (e Env) Reap(root string, names []string, all bool) (reaped []string, err e
 		}
 		d.SetSlots(keep)
 	})
+	if err == nil && len(reaped) > 0 {
+		if _, code := e.git(root, "worktree", "prune"); code != 0 {
+			return reaped, fail(exitcode.ExitUnavailable, "git worktree prune failed")
+		}
+	}
 	if err == nil && len(failed) > 0 {
 		err = fail(exitcode.ExitUnavailable, "could not remove: "+strings.Join(failed, "; ")+" (slot kept in the registry)")
 	}
