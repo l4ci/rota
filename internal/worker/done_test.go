@@ -553,12 +553,19 @@ func TestDoneTerminalPR(t *testing.T) {
 
 func TestDoneTerminalPRWithoutCurrentBranch(t *testing.T) {
 	for _, state := range []string{"MERGED", "CLOSED"} {
-		for _, current := range []string{"HEAD", "main"} {
+		for _, current := range []string{"HEAD", "main", "unregistered"} {
 			t.Run(state+"/"+current, func(t *testing.T) {
 				r := newDoneRig(t, oneSlot, fastCfg)
 				r.remote = ""
 				r.pass("7", proof.FastTierCheck)
 				r.forge(donePRForge{info: tracker.PRInfo{State: state}})
+				if current == "HEAD" {
+					if _, err := UpdateSlot(r.root, "ben", func(s *Slot) {
+						s.o.Set("worktree", r.root)
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if current == "main" {
 					if _, err := UpdateSlot(r.root, "ben", func(s *Slot) {
 						s.o.Set("worktree", filepath.Join(r.root, "removed-worktree"))
@@ -569,6 +576,9 @@ func TestDoneTerminalPRWithoutCurrentBranch(t *testing.T) {
 				run := r.deps.Env.Git
 				r.deps.Env.Git = func(ctx context.Context, dir string, args ...string) (git.Result, error) {
 					if strings.Join(args, " ") == "rev-parse --abbrev-ref HEAD" {
+						if current == "unregistered" {
+							return git.Result{Stdout: "main\n"}, nil
+						}
 						return git.Result{Stdout: current + "\n"}, nil
 					}
 					return run(ctx, dir, args...)
@@ -641,7 +651,10 @@ func secondSliceDoneRig(t *testing.T, branch string) (*doneRig, string) {
 		Number: 8, URL: "https://github.com/o/r/pull/8", Branch: branch, SameRepository: true,
 	}}})
 	r.deps.Env.Git = git.Exec
-	if _, err := UpdateSlot(r.root, "ben", func(s *Slot) { s.SetPRMerged(true) }); err != nil {
+	if _, err := UpdateSlot(r.root, "ben", func(s *Slot) {
+		s.SetPRMerged(true)
+		s.o.Set("worktree", r.root)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return r, head

@@ -205,7 +205,7 @@ type doneBinding struct{ branch, pr string }
 // doneCurrentBranch resolves a split issue's next PR before any branch checks.
 // Only the snapshot changes here; markDone publishes it with the done event.
 func doneCurrentBranch(env Env, root, dir string, sl *Slot) error {
-	if wt := sl.Worktree(); wt != "" && dir != wt {
+	if wt := sl.Worktree(); wt == "" || dir != wt {
 		// doneDir fell back to the caller's checkout; it is not the worker's branch.
 		return nil
 	}
