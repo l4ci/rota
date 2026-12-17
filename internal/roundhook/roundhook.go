@@ -46,7 +46,7 @@ func Prompt(we worker.Env, env roundlease.Env, in PromptIn) (string, bool) {
 	}
 	reg := we.Registry(in.Root)
 	v := viewOf(reg)
-	ask, _ := v.watchWanted(reg)
+	ask := v.watchWanted(reg)
 	freeze := freezeLine(we, in.Root)
 	if freeze == "" && wait == "" && !ask {
 		return "", false
@@ -117,25 +117,21 @@ func viewOf(reg worker.Registry) roundView {
 }
 
 // watchWanted is the one watch rule of the Stop and prompt hooks: a round with
-// something to wait on, and not on the solo host, which has no panes to watch
-// (`rota round watch` refuses it). attn names the slots already waiting.
-func (v roundView) watchWanted(reg worker.Registry) (bool, []string) {
-	if worker.IsSoloHost(reg.Host()) {
-		return false, nil
-	}
-	return v.needsWatch()
+// something to wait on (an active slot or an open escalation), and not on the
+// solo host, which has no panes to watch (`rota round watch` refuses it).
+func (v roundView) watchWanted(reg worker.Registry) bool {
+	return !worker.IsSoloHost(reg.Host()) && (len(v.active) > 0 || v.open > 0)
 }
 
-// needsWatch: anything a watch would wake the orchestrator for, and the slots
-// already waiting on it.
-func (v roundView) needsWatch() (bool, []string) {
+// waiting names the slots already waiting on the orchestrator.
+func (v roundView) waiting() []string {
 	var attn []string
 	for _, a := range v.active {
 		if a.wake {
 			attn = append(attn, a.slot.Name()+" "+a.state)
 		}
 	}
-	return len(v.active) > 0 || v.open > 0, attn
+	return attn
 }
 
 func roundState(freeze string, v roundView, round int) string {
@@ -182,8 +178,8 @@ func roundState(freeze string, v roundView, round int) string {
 // the turn, so a refused watch cannot loop.
 func StopBlock(we worker.Env, env roundlease.Env, root, commonDir string) (reason string, block bool) {
 	reg := we.WithDefaults().Registry(root)
-	need, attn := viewOf(reg).watchWanted(reg)
-	if !need {
+	v := viewOf(reg)
+	if !v.watchWanted(reg) {
 		return "", false
 	}
 	if _, armed := roundlease.Armed(env, commonDir); armed {
@@ -191,7 +187,7 @@ func StopBlock(we worker.Env, env roundlease.Env, root, commonDir string) (reaso
 	}
 	reason = "No `rota round watch` is running, and workers are active: nothing would wake you when one finishes. " +
 		"Start `rota round watch` as a background command now (one at a time; it exits with JSON when a slot, PR or escalation changes, or at its heartbeat), then stop."
-	if len(attn) > 0 {
+	if attn := v.waiting(); len(attn) > 0 {
 		reason += " Waiting on you already: " + strings.Join(attn, ", ") + "."
 	}
 	return reason, true

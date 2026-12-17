@@ -37,27 +37,17 @@ var parallelSeps = map[string]bool{":::": true, "::::": true, ":::+": true, ":::
 
 // parallelOptions reads options until a command or input separator is reached.
 func parallelOptions(args []string, lost []bool) (int, []string, bool) {
+	n, values, _, ok := readWrapperOptions("parallel", args, lost)
+	if !ok {
+		return n, nil, false
+	}
 	var replace []string
-	i := 0
-	for i < len(args) {
-		o := readWrapperOption("parallel", args[i:], lost[i:])
-		if !o.ok {
-			return i, nil, false
-		}
-		if o.consumed == 0 {
-			break
-		}
-		i += o.consumed
-		for _, v := range o.values {
-			if v.name == "replace" {
-				replace = append(replace, v.value)
-			}
-		}
-		if o.end {
-			break
+	for _, v := range values {
+		if v.name == "replace" {
+			replace = append(replace, v.value)
 		}
 	}
-	return i, replace, true
+	return n, replace, true
 }
 
 // parallel judges GNU parallel. It joins its command words with spaces and

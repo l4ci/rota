@@ -37,9 +37,9 @@ func TestDecideRecall(t *testing.T) {
 					"tool_name": tc.tool, "tool_input": map[string]any{"file_path": tc.file},
 				}},
 				DefaultCwd: root,
-				Entries: func(cwd, file string) ([]knowledge.PathEntry, error) {
-					if cwd != root || file != filepath.Join(root, "internal/x.go") {
-						t.Fatalf("query cwd=%q file=%q", cwd, file)
+				Entries: func(file string) ([]knowledge.PathEntry, error) {
+					if file != filepath.Join(root, "internal/x.go") {
+						t.Fatalf("query file=%q", file)
 					}
 					var err error
 					if tc.entriesErr {
@@ -50,10 +50,7 @@ func TestDecideRecall(t *testing.T) {
 					}
 					return []knowledge.PathEntry{{ID: "one", Text: "Keep the seam."}}, err
 				},
-				CommonDir: func(cwd string) (string, error) {
-					if cwd != root {
-						t.Fatalf("common dir cwd=%q", cwd)
-					}
+				CommonDir: func() (string, error) {
 					if tc.commonErr {
 						return "", errors.New("git unavailable")
 					}

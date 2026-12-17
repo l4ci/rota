@@ -165,10 +165,11 @@ func TestDecidePreToolResolvesLazily(t *testing.T) {
 			gitRuns, baseRuns := 0, 0
 			d := DecidePreTool(PreToolRequest{
 				Payload:     tc.p,
+				DefaultCwd:  "/elsewhere",
 				CanRecall:   true,
-				Recall:      RecallRequest{Payload: tc.p, Entries: func(string, string) ([]knowledge.PathEntry, error) { return nil, nil }},
+				Recall:      RecallRequest{Entries: func(string) ([]knowledge.PathEntry, error) { return nil, nil }},
 				GuardWorker: tc.worker,
-				Guard: GuardRequest{Payload: tc.p, Slot: "dana", DefaultCwd: "/elsewhere",
+				Guard: GuardRequest{Slot: "dana",
 					Git:   func(string, ...string) (string, error) { gitRuns++; return "", errors.New("git ran") },
 					Bases: func() []string { baseRuns++; return []string{"develop"} }},
 			})
@@ -181,12 +182,12 @@ func TestDecidePreToolResolvesLazily(t *testing.T) {
 
 func TestDecidePreToolSplitsByTool(t *testing.T) {
 	p := mustPayload(t, []byte(`{"tool_name":"Bash","tool_input":{"command":"gh pr merge 1"},"cwd":"`+gWork+`"}`))
-	d := DecidePreTool(PreToolRequest{Payload: p, GuardWorker: true,
-		Guard: GuardRequest{Payload: p, Slot: "dana", DefaultCwd: gWork, Git: fakeGit}})
+	d := DecidePreTool(PreToolRequest{Payload: p, DefaultCwd: gWork, GuardWorker: true,
+		Guard: GuardRequest{Slot: "dana", Git: fakeGit}})
 	if !strings.Contains(d.Deny, "merge") || d.Context != "" {
 		t.Fatalf("worker Bash: %+v", d)
 	}
-	d = DecidePreTool(PreToolRequest{Payload: p, Guard: GuardRequest{Payload: p, Slot: "dana", Git: fakeGit}})
+	d = DecidePreTool(PreToolRequest{Payload: p, Guard: GuardRequest{Slot: "dana", Git: fakeGit}})
 	if d != (PreToolDecision{}) {
 		t.Fatalf("no worker must pass: %+v", d)
 	}

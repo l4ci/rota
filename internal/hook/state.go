@@ -77,10 +77,10 @@ func ReadState(path string) (State, bool, error) {
 	return fsio.ReadJSON[State](path)
 }
 
-// Sessions is every readable session state file under a git common dir.
+// sessions is every readable session state file under a git common dir.
 // Unreadable or malformed files are skipped: callers look for the newest
 // evidence and a damaged file is none.
-func Sessions(commonDir string) []State {
+func sessions(commonDir string) []State {
 	dir := rotastate.SessionDir(commonDir)
 	ents, _ := os.ReadDir(dir)
 	var out []State
@@ -102,7 +102,7 @@ func Sessions(commonDir string) []State {
 // that has it. A session whose cwd is another directory, or whose time does
 // not parse, is skipped; a tie keeps the first one read.
 func NewestAtRoot(commonDir, root string, at func(State) (string, bool)) (best State, bestAt time.Time, ok bool) {
-	for _, st := range Sessions(commonDir) {
+	for _, st := range sessions(commonDir) {
 		if !fsio.SameDir(st.Cwd, root) {
 			continue
 		}
@@ -119,10 +119,6 @@ func NewestAtRoot(commonDir, root string, at func(State) (string, bool)) (best S
 		}
 	}
 	return best, bestAt, ok
-}
-
-func writeState(path string, st State) error {
-	return fsio.WriteJSONAtomic(path, st)
 }
 
 // UpdateState is a locked read-modify-write of one state file. mutate sees
@@ -142,7 +138,7 @@ func updateState(path string, mutate func(st State, found bool) (State, bool)) e
 		if !persist {
 			return nil
 		}
-		return writeState(path, st)
+		return fsio.WriteJSONAtomic(path, st)
 	})
 }
 

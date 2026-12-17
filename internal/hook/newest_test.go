@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/rotastate"
 )
 
@@ -26,7 +27,7 @@ func TestNewestAtRoot(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := writeState(path, State{SessionID: id, Cwd: cwd, UpdatedAt: updated}); err != nil {
+		if err := fsio.WriteJSONAtomic(path, State{SessionID: id, Cwd: cwd, UpdatedAt: updated}); err != nil {
 			t.Fatal(err)
 		}
 	}

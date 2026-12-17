@@ -77,22 +77,25 @@ func SettingsPath(scope Scope, base string) string {
 // Entries the installer writes. The marker in a hook command is how a re-run
 // and uninstall find what rota wrote.
 const (
-	Marker           = "# rota-hook"
-	StopCommand      = "rota hook stop " + Marker
-	StartCommand     = "rota hook session-start " + Marker
-	StartMatcher     = "^(startup|clear)$"
-	PromptCommand    = "rota hook prompt " + Marker
-	GuardCommand     = "rota hook guard " + Marker
-	GuardMatcher     = "Bash|Edit|Write"
-	StatuslineCmd    = "rota statusline dump"
-	keyWrapped       = "rotaWrapped"
-	keyWrappedScope  = "rotaWrappedFrom"
-	statusLineKey    = "statusLine"
-	hooksKey         = "hooks"
-	eventStop        = "Stop"
-	eventSessionBeg  = "SessionStart"
-	eventPrompt      = "UserPromptSubmit"
-	eventPreTool     = "PreToolUse"
+	Marker        = "# rota-hook"
+	StopCommand   = "rota hook stop " + Marker
+	StartCommand  = "rota hook session-start " + Marker
+	StartMatcher  = "^(startup|clear)$"
+	PromptCommand = "rota hook prompt " + Marker
+	GuardCommand  = "rota hook guard " + Marker
+	GuardMatcher  = "Bash|Edit|Write"
+	StatuslineCmd = "rota statusline dump"
+	// WrappedKey and WrappedFromKey are the statusline wrap keys; `rota migrate hv`
+	// renames the hv-era keys to these.
+	WrappedKey      = "rotaWrapped"
+	WrappedFromKey  = "rotaWrappedFrom"
+	statusLineKey   = "statusLine"
+	hooksKey        = "hooks"
+	eventStop       = "Stop"
+	eventSessionBeg = "SessionStart"
+	eventPrompt     = "UserPromptSubmit"
+	// EventGuard is the event the worker guard (`rota hook guard`) runs on.
+	EventGuard       = "PreToolUse"
 	hookEntryType    = "command"
 	statusLineType   = "command"
 	statusLinePadKey = "padding"
@@ -105,15 +108,8 @@ var managedHooks = []struct {
 	{eventStop, "", StopCommand},
 	{eventSessionBeg, StartMatcher, StartCommand},
 	{eventPrompt, "", PromptCommand},
-	{eventPreTool, GuardMatcher, GuardCommand},
+	{EventGuard, GuardMatcher, GuardCommand},
 }
-
-// Exported spellings of the statusline wrap keys, for `rota migrate hv`, which
-// renames the hv-era keys to these.
-const (
-	WrappedKey     = keyWrapped
-	WrappedFromKey = keyWrappedScope
-)
 
 // ReadSettings parses a settings file. A missing file is (nil, nil). A file
 // that does not parse as a JSON object is an error.
@@ -190,12 +186,3 @@ func IsOurs(kind EntryKind, command string) bool {
 	}
 	return false
 }
-
-// IsOurStatusLine reports whether a statusLine command is rota's dump.
-func IsOurStatusLine(command string) bool { return IsOurs(StatusLineEntry, command) }
-
-// HasMarker reports whether a hook command is one rota wrote.
-func HasMarker(command string) bool { return IsOurs(HookEntry, command) }
-
-// EventGuard is the event the worker guard (`rota hook guard`) runs on.
-const EventGuard = eventPreTool

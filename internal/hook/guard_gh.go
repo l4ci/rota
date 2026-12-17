@@ -102,7 +102,7 @@ func (g *guard) patternPositions(cli forgeCLI, pos []string, idx []int, args []s
 		end = idx[0] + 1
 	}
 	for _, a := range args[:end] {
-		if g.pattern[a] {
+		if g.flags[a].pattern {
 			g.deny(patternRefusal, a, cli.name)
 			return
 		}
@@ -124,7 +124,7 @@ func (g *guard) patternCommand(words []string, sc scope) {
 	if i == len(words) {
 		return
 	}
-	if g.pattern[words[i]] {
+	if g.flags[words[i]].pattern {
 		g.deny("guard cannot read unquoted command word %q: a brace group or glob can name a forge CLI; write the program name plainly", words[i])
 		return
 	}
@@ -136,11 +136,11 @@ func (g *guard) patternCommand(words []string, sc scope) {
 	_, wrapper := wrapperGrammars[prog]
 	skipWild := readProgs[prog] || wrapper || shells[prog]
 	for _, w := range words {
-		if g.quoted[w] {
+		if g.flags[w].opaque {
 			g.deny("guard cannot read unquoted %q: its brace group holds a quoted or escaped brace or comma; quote the whole word or write it plainly", w)
 			return
 		}
-		if g.pattern[w] && patternNames(w, forgeNames, skipWild) {
+		if g.flags[w].pattern && patternNames(w, forgeNames, skipWild) {
 			g.deny("guard cannot read unquoted %q: a brace group, letter sequence or glob can name gh, glab or rota; quote it (a bare wildcard is allowed only after a program the guard reads, such as ls, rm, cp, mkdir, go or git)", w)
 			return
 		}
@@ -154,7 +154,7 @@ func (g *guard) patternCommand(words []string, sc scope) {
 		if w == "--" {
 			break
 		}
-		if g.pattern[w] && patternNames(w, trackerNames, false) {
+		if g.flags[w].pattern && patternNames(w, trackerNames, false) {
 			g.deny("guard cannot read unquoted rota word %q: a brace group or glob can build a tracker call; write the verb plainly", w)
 			return
 		}
@@ -309,7 +309,7 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	// An unquoted expansion is word-split: $N may become `12/merge -XPUT`.
 	if !uncertain {
 		for _, a := range args {
-			if g.split[a] {
+			if g.flags[a].split {
 				g.deny("guard cannot read unquoted %q in a %s api call: word splitting or brace expansion can add a merge path or option; quote it", a, cli.name)
 				return true
 			}

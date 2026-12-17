@@ -151,3 +151,28 @@ func readWrapperOption(prog string, args []string, lost []bool) wrapperOptionRea
 	}
 	return r
 }
+
+// readWrapperOptions reads a wrapper's leading options, up to the first
+// non-option word, `--` or a terminal option (--help, --version). It returns the
+// words consumed, the option values read and whether the grammar could read
+// them all. The caller owns what follows.
+func readWrapperOptions(prog string, args []string, lost []bool) (n int, values []wrapperOptionValue, terminal, ok bool) {
+	for n < len(args) {
+		o := readWrapperOption(prog, args[n:], lost[n:])
+		if !o.ok {
+			return n, nil, false, false
+		}
+		if o.consumed == 0 {
+			break
+		}
+		n += o.consumed
+		if o.terminal {
+			return n, nil, true, true
+		}
+		values = append(values, o.values...)
+		if o.end {
+			break
+		}
+	}
+	return n, values, false, true
+}

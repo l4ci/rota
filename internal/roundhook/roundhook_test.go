@@ -276,7 +276,7 @@ func TestMergedDoneSlotNeedsNoWake(t *testing.T) {
 	if d, _ := prompt(t, we, 1, true); strings.Contains(d, "needs you") {
 		t.Fatalf("digest %q", d)
 	}
-	if _, attn := viewOf(we.Registry(noRoot)).needsWatch(); len(attn) != 0 {
+	if attn := viewOf(we.Registry(noRoot)).waiting(); len(attn) != 0 {
 		t.Fatalf("attn %v", attn)
 	}
 }

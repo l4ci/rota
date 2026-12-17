@@ -168,19 +168,16 @@ var gitBuiltins = func() map[string]bool {
 // so the remaining words are also read as a git call of their own, in a
 // directory and with a config key the guard cannot read (#5133).
 func (g *guard) expandedGitSubcommand(c gitCall, args []string, lost []bool, sc scope) error {
-	saved := g.reason
-	denied := false
 	c.args = args
+	denied := false
 	for _, sub := range guardedGitSubcommands {
-		g.reason, c.sub = "", sub
-		err := g.gitCall(c)
-		if g.reason != "" || err != nil {
+		c.sub = sub
+		if g.probe(func() error { return g.gitCall(c) }) {
 			denied = true
 			break
 		}
 	}
 	if !denied && !sc.probe {
-		g.reason = ""
 		o := sc
 		o.chdir, o.dir = true, ""
 		o.gitDir, o.workTree = c.gitDir, c.workTree
@@ -188,10 +185,8 @@ func (g *guard) expandedGitSubcommand(c gitCall, args []string, lost []bool, sc 
 		if o.config.opaque == "" {
 			o.config.opaque = "an expanded word"
 		}
-		err := g.git(guardCall{program: "git", args: args, lost: lost, scope: o})
-		denied = g.reason != "" || err != nil
+		denied = g.probe(func() error { return g.git(guardCall{program: "git", args: args, lost: lost, scope: o}) })
 	}
-	g.reason = saved
 	if denied {
 		g.deny("guard cannot read the git subcommand, built by an expansion, and the remaining arguments would be a guarded git call; run the command plainly")
 	}

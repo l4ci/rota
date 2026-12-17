@@ -100,9 +100,11 @@ func once[T any](f func() T) func() T {
 }
 
 // PreToolRequest is one PreToolUse call. The caller supplies both decisions'
-// inputs; DecidePreTool picks by tool_name and touches only that side.
+// inputs; DecidePreTool picks by tool_name and touches only that side. Payload
+// and DefaultCwd are shared: DecidePreTool copies them into Recall and Guard.
 type PreToolRequest struct {
-	Payload Payload
+	Payload    Payload
+	DefaultCwd string
 	// Recall serves Edit and Write; CanRecall is false when the session has no
 	// project root or common dir, which passes those calls silently.
 	Recall    RecallRequest
@@ -121,6 +123,8 @@ type PreToolDecision struct {
 
 // DecidePreTool is the single tool_name split of the PreToolUse hook.
 func DecidePreTool(r PreToolRequest) PreToolDecision {
+	r.Recall.Payload, r.Recall.DefaultCwd = r.Payload, r.DefaultCwd
+	r.Guard.Payload, r.Guard.DefaultCwd = r.Payload, r.DefaultCwd
 	switch r.Payload.String("tool_name") {
 	case "Edit", "Write":
 		if r.CanRecall {
