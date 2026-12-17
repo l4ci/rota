@@ -44,6 +44,8 @@ func KeepLines(s string) []string {
 // Parts is the comment bodies for text: one `<!-- rota:kind -->` comment, or
 // numbered `<!-- rota:kind i/n -->` parts of at most limit runes each, split on
 // line boundaries (a line longer than a part is cut).
+// If the limit cannot fit the header and one rune, a part exceeds it just
+// enough to include one rune, so even a non-positive limit makes progress.
 func Parts(kind, text string, limit int) []string {
 	text = Norm(text)
 	single := NoteHeader(kind, 1, 1)
@@ -56,7 +58,7 @@ func Parts(kind, text string, limit int) []string {
 	var chunks []string
 	for {
 		headerSize := runes(NoteHeader(kind, total, total))
-		chunks = split(text, limit-headerSize)
+		chunks = split(text, max(1, limit-headerSize))
 		if runes(NoteHeader(kind, len(chunks), len(chunks))) <= headerSize {
 			break
 		}

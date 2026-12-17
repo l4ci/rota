@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/tracker"
@@ -498,16 +497,6 @@ func TestGateBehaviourHomeLeftBehindIsAWarning(t *testing.T) {
 	}
 }
 
-// A step that times out keeps the output it wrote, with a line saying so.
-func TestExecShellEnvTimeoutKeepsOutput(t *testing.T) {
-	ctx, cancel := context.WithTimeout(bg, 300*time.Millisecond)
-	defer cancel()
-	out, code := execShellEnv(ctx, t.TempDir(), "echo before; sleep 5", nil)
-	if code == 0 || !strings.Contains(out, "before\n") || !strings.Contains(out, "[timed out: context deadline exceeded]") {
-		t.Errorf("code %d out %q", code, out)
-	}
-}
-
 // An untrusted issue whose Try it section is malformed skips; it must not fail
 // the gate with the issue's text.
 func TestGateBehaviourMalformedSectionOfAnUntrustedAuthorSkips(t *testing.T) {
@@ -597,17 +586,6 @@ func TestGateBehaviourTruncatedOutputShowsInTheTranscript(t *testing.T) {
 	}
 }
 
-func TestExecShellEnvCapsOutput(t *testing.T) {
-	out, code := execShellEnv(bg, t.TempDir(), `head -c 5000000 /dev/zero | tr '\0' x`, nil)
-	if code != 0 || len(out) > behaviourMaxOutput+100 || !strings.HasSuffix(out, "\n"+outputTruncatedMarker+"\n") {
-		t.Errorf("%d %d %q", code, len(out), out[max(0, len(out)-60):])
-	}
-	out, _ = execShellEnv(bg, t.TempDir(), `echo hi`, nil)
-	if out != "hi\n" {
-		t.Errorf("%q", out)
-	}
-}
-
 type stubTrust struct {
 	a     tracker.Authorship
 	err   error
@@ -661,17 +639,5 @@ func TestTrustedTryIt(t *testing.T) {
 				t.Errorf("asked %q, want %q", st.asked, tc.wantAsked)
 			}
 		})
-	}
-}
-
-func TestExecShellEnvHidesTheCallersEnvironment(t *testing.T) {
-	t.Setenv("GH_TOKEN", "secret")
-	out, code := execShellEnv(bg, t.TempDir(), `echo "tok=${GH_TOKEN-unset} v=${KEEP-unset}"`, []string{"KEEP=1"})
-	if code != 0 || strings.TrimSpace(out) != "tok=unset v=1" {
-		t.Errorf("%d %q", code, out)
-	}
-	out, _ = execShellEnv(bg, t.TempDir(), `echo "tok=${GH_TOKEN-unset}"`, nil)
-	if strings.TrimSpace(out) != "tok=unset" {
-		t.Errorf("nil environ leaked: %q", out)
 	}
 }

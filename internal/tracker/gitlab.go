@@ -364,6 +364,8 @@ func (g *GitLab) Close(ctx context.Context, key IssueKey, reason, comment string
 		if err := g.AddLabels(ctx, key, []string{g.NotPlannedLabel}, true); err != nil {
 			return err
 		}
+	} else if err := g.RemoveLabels(ctx, key, []string{g.NotPlannedLabel}); err != nil {
+		return err
 	}
 	_, err = g.run(ctx, []string{"issue", "close", n}, "")
 	return err
