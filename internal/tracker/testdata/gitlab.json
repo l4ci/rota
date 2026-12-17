@@ -1358,6 +1358,20 @@
      "name": "glab",
      "argv": [
       "issue",
+      "update",
+      "2",
+      "--unlabel",
+      "not-planned"
+     ],
+     "stdin": "",
+     "stdout": "https://gitlab.com/fake/repo/-/issues/2\n",
+     "stderr": "",
+     "code": 0
+    },
+    {
+     "name": "glab",
+     "argv": [
+      "issue",
       "close",
       "2"
      ],
@@ -2006,6 +2020,20 @@
      ],
      "stdin": "",
      "stdout": "",
+     "stderr": "",
+     "code": 0
+    },
+    {
+     "name": "glab",
+     "argv": [
+      "issue",
+      "update",
+      "1",
+      "--unlabel",
+      "not-planned"
+     ],
+     "stdin": "",
+     "stdout": "https://gitlab.com/fake/repo/-/issues/1\n",
      "stderr": "",
      "code": 0
     },
