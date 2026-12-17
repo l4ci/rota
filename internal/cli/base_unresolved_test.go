@@ -59,6 +59,21 @@ func TestDefaultRoundEnvConfiguredBaseMissing(t *testing.T) {
 	}
 }
 
+// With no git.baseBranch and no main/master/trunk/origin/HEAD, the round env
+// leaves Base empty, as resolveBase does, not a literal "main". BaseErr stays
+// soft (set only for a configured base): refusing here would refuse every round
+// verb in a baseless repo.
+func TestDefaultRoundEnvNoBaseResolves(t *testing.T) {
+	dir := noBaseRepo(t)
+	e := buildRoundEnv(context.Background(), dir, defaultDeps(), false, defaultDeps().workerEnv(), nil)
+	if e.Base != "" {
+		t.Errorf("Base = %q; want empty, not a main fallback", e.Base)
+	}
+	if e.BaseErr != "" {
+		t.Errorf("BaseErr = %q; want it soft when nothing is configured", e.BaseErr)
+	}
+}
+
 func noBaseRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

@@ -21,6 +21,7 @@ import (
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/labels"
+	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/pushhook"
@@ -838,6 +839,24 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 		res.From = o.To
 	}
 	run.from = res.From
+	// Like assign, admit a worker by repair designation before resolving its
+	// base. Human handoffs launch no worker and remain available during recovery.
+	if !toHuman {
+		var pr string
+		switch {
+		case sender != nil:
+			pr = sender.PR()
+		case run.rec != nil:
+			pr = run.rec.PR
+		case receiver != nil:
+			pr = receiver.PR()
+		}
+		for _, issue := range append([]string{id}, run.bundle...) {
+			if d := landfreeze.Decide(ctx, e.Git, root, landfreeze.Subject{AnyBase: true, Issue: issue, PR: pr}); !d.Admit {
+				return nil, blocked(blockedby.Freeze, "%s; transfer issue %s", d.Line, issue)
+			}
+		}
+	}
 	// The settled answers and decision topics of the original assign carry
 	// forward; answers passed to this transfer are added after the recorded ones.
 	var recorded string
