@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,17 +17,36 @@ import (
 	"github.com/l4ci/rota/internal/tracker"
 )
 
-// fakeForgeModes lists the world.mode values this fake understands. It is the
-// in-process twin of test/fakes/fake_forge.py, which smoke sections 68 and 89
-// drive as a gh/glab CLI; TestForgeFakesAgree runs every mode through both and
-// compares what a caller can observe.
-var fakeForgeModes = []string{"ok", "race", "fail", "noop", "elsewhere", "ff", "squash"}
+// pyForgeModes reads the MODES tuple of test/fakes/fake_forge.py, the in-process
+// twin of this fake (smoke sections 68 and 89 drive it as a gh/glab CLI).
+// TestForgeFakesAgree runs every mode through both and compares what a caller
+// can observe, so a mode added to the script is run here without a second list.
+func pyForgeModes(t *testing.T, script string) []string {
+	t.Helper()
+	src, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^MODES = \(([^)]*)\)`).FindSubmatch(src)
+	if m == nil {
+		t.Fatalf("no MODES tuple in %s", script)
+	}
+	modes := regexp.MustCompile(`"([^"]+)"`).FindAllSubmatch(m[1], -1)
+	if len(modes) == 0 {
+		t.Fatalf("empty MODES tuple in %s", script)
+	}
+	var out []string
+	for _, q := range modes {
+		out = append(out, string(q[1]))
+	}
+	return out
+}
 
 // mergeOutcome is what a caller can observe of one merge request: the error's
 // kind (not its text), the PR state and head the forge ends on, whether it
 // reports a merge commit, and where the work landed on the origin.
 type mergeOutcome struct {
-	Err          string // "", "pin" or "protected"
+	Err          string // "", "pin", "protected" or "closed"
 	State        string
 	HeadSHA      string // "" when unchanged from the pinned one
 	MergeSet     bool
@@ -43,6 +63,8 @@ func errKind(msg string) string {
 		return "pin"
 	case strings.Contains(msg, "branch protection"):
 		return "protected"
+	case strings.Contains(msg, "not open"):
+		return "closed"
 	}
 	return "other: " + msg
 }
@@ -78,15 +100,25 @@ func TestForgeFakesAgree(t *testing.T) {
 	type call struct {
 		name, mode string
 		pin        func(sha string) string // "" omits the pin
+		state      string                  // the PR's starting state; "" keeps OPEN
+		wantErr    string                  // the error kind both fakes must report
 	}
 	right := func(sha string) string { return sha }
 	var cases []call
-	for _, m := range fakeForgeModes {
-		cases = append(cases, call{"pinned " + m, m, right})
+	for _, m := range pyForgeModes(t, py) {
+		wantErr := ""
+		switch m {
+		case "race":
+			wantErr = "pin"
+		case "fail":
+			wantErr = "protected"
+		}
+		cases = append(cases, call{name: "pinned " + m, mode: m, pin: right, wantErr: wantErr})
 	}
 	cases = append(cases,
-		call{"missing pin", "ok", func(string) string { return "" }},
-		call{"stale pin", "ok", func(string) string { return strings.Repeat("a", 40) }})
+		call{name: "missing pin", mode: "ok", pin: func(string) string { return "" }, wantErr: "pin"},
+		call{name: "stale pin", mode: "ok", pin: func(string) string { return strings.Repeat("a", 40) }, wantErr: "pin"},
+		call{name: "already merged", mode: "ok", pin: right, state: "MERGED", wantErr: "closed"})
 
 	for _, c := range cases {
 		for _, tool := range []string{"gh", "glab"} {
@@ -94,6 +126,9 @@ func TestForgeFakesAgree(t *testing.T) {
 				// Go side.
 				gw := newWorld(t, ghURL)
 				gw.mode = c.mode
+				if c.state != "" {
+					gw.forge("state", c.state)
+				}
 				gsha := gw.forgeWord("sha")
 				f := &fakeForge{w: gw, provider: tool}
 				var gmsg string
@@ -105,6 +140,9 @@ func TestForgeFakesAgree(t *testing.T) {
 				// Python side: a fresh, identical world.
 				pw := newWorld(t, ghURL)
 				pw.mode = c.mode
+				if c.state != "" {
+					pw.forge("state", c.state)
+				}
 				psha := pw.forgeWord("sha")
 				args := []string{py, "pr", "merge", "7"}
 				flag := "--match-head-commit"
@@ -125,6 +163,12 @@ func TestForgeFakesAgree(t *testing.T) {
 
 				// The pinned sha is the same text on both sides only by construction;
 				// compare shapes, not the random shas.
+				if want.Err != c.wantErr {
+					t.Errorf("go fake: error kind %q, want %q", want.Err, c.wantErr)
+				}
+				if got.Err != c.wantErr {
+					t.Errorf("python fake: error kind %q, want %q\n%s", got.Err, c.wantErr, out)
+				}
 				if got != want {
 					t.Errorf("fakes disagree on mode %q, %s\ngo:     %+v\npython: %+v\npython out: %s", c.mode, tool, want, got, out)
 				}
@@ -150,7 +194,8 @@ func TestPythonForgeFakeRefusesAnUnknownMode(t *testing.T) {
 // check), fail (branch protection), noop (merge reports success and merges
 // nothing), elsewhere (merged into another branch), ff and squash (no merge
 // commit, a squash commit). Like a real forge it refuses a merge whose pin is
-// missing or is not the PR's head. Every call is appended to the world's log.
+// missing or is not the PR's head, and a merge of a PR that is not open.
+// Every call is appended to the world's log.
 type fakeForge struct {
 	w        *world
 	provider string
@@ -347,6 +392,9 @@ func (f *fakeForge) PRRequestMerge(_ context.Context, pr int, o tracker.MergeOpt
 	}
 	if sha := w.forgeWord("sha"); o.HeadSHA != sha {
 		return fmt.Errorf("simulated: head commit %s does not match the pin %q", sha, o.HeadSHA)
+	}
+	if w.forgeWord("state") != "OPEN" { // same words as fake_forge.py and fake_tracker.py
+		return errors.New("pull request is not open")
 	}
 	switch w.mode {
 	case "fail":
