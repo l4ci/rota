@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"fmt"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/exitcode"
@@ -249,13 +250,19 @@ func (runner gateRun) stepAlreadyMerged(result landing.GateResult, target GateTa
 		return finish(false, nil)
 	}
 	viewed = &info
-	if info.State == "MERGED" && info.Base == g.o.Base {
+	if g.prAlreadyMerged(info) {
 		g.res.Branch = info.Head
 		g.res.AlreadyMerged = true
 		g.verdict(landing.GateAlreadyMerged, fmt.Sprintf("ALREADY-MERGED %s — PR %s already merged into %s; nothing to merge", g.o.Slot, g.pr, g.o.Base), "")
 		return finish(true, nil)
 	}
 	return finish(false, nil)
+}
+
+// prAlreadyMerged judges the PR's destination, which can differ from a
+// stacked train's integration base.
+func (g *gateRun) prAlreadyMerged(info tracker.PRInfo) bool {
+	return info.State == "MERGED" && info.Base == cmp.Or(g.o.PRBase, g.o.Base)
 }
 
 // stepRefs resolves the refs the later steps judge: fetched origin refs for a

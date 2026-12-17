@@ -377,10 +377,10 @@ func TestGateBehaviourStepEnvironIsScrubbed(t *testing.T) {
 		return map[string]string{"ROTA_GATE_SHA_WAIT": "0", "PATH": "/p", "HOME": "/h-real", "GH_TOKEN": "secret", "XDG_CONFIG_HOME": "/x", "SSH_AUTH_SOCK": "/agent.sock"}[k]
 	}
 	e.Run = func(_ context.Context, name string, args, _ []string) (host.Result, error) {
-		if name != "go" || !slices.Equal(args, []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH"}) {
+		if name != "go" || !slices.Equal(args, []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV"}) {
 			return host.Result{ExitCode: 1}, nil
 		}
-		return host.Result{Stdout: "/gc\n\n/gp\n"}, nil // GOMODCACHE is empty: left out
+		return host.Result{Stdout: "/gc\n\n/gp\n/host/config/go/env\n"}, nil // GOMODCACHE is empty: left out
 	}
 	e.ShellEnv = func(_ context.Context, _, _ string, environ []string) (string, int) {
 		got = append([]string(nil), environ...)
@@ -436,8 +436,8 @@ func TestGateBehaviourStepEnvironIsScrubbed(t *testing.T) {
 	if v, ok := env["SSH_AUTH_SOCK"]; ok {
 		t.Errorf("SSH_AUTH_SOCK=%q reached the step", v)
 	}
-	want := []string{"GH_CONFIG_DIR", "GIT_CONFIG_NOSYSTEM", "GIT_SSH_COMMAND", "GIT_TERMINAL_PROMPT", "GOCACHE", "GOPATH", "HOME", "PATH", "ROTA_DB_SUFFIX", "ROTA_PORT_BASE", "ROTA_PORT_BLOCK", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"}
-	if !slices.Equal(names, want) || env["PATH"] != "/p" || env["GOCACHE"] != "/gc" || env["GOPATH"] != "/gp" || env["ROTA_PORT_BASE"] != "20100" {
+	want := []string{"GH_CONFIG_DIR", "GIT_CONFIG_NOSYSTEM", "GIT_SSH_COMMAND", "GIT_TERMINAL_PROMPT", "GOCACHE", "GOENV", "GOPATH", "HOME", "PATH", "ROTA_DB_SUFFIX", "ROTA_PORT_BASE", "ROTA_PORT_BLOCK", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"}
+	if !slices.Equal(names, want) || env["PATH"] != "/p" || env["GOCACHE"] != "/gc" || env["GOPATH"] != "/gp" || env["GOENV"] != "/host/config/go/env" || env["ROTA_PORT_BASE"] != "20100" {
 		t.Errorf("environ %q, want names %q", got, want)
 	}
 }
@@ -456,6 +456,26 @@ func TestBehaviourEnvironReportsUnreadableRegistry(t *testing.T) {
 	environ := g.behaviourEnviron("/empty-home")
 	if len(g.res.Warnings) != 1 || !strings.Contains(g.res.Warnings[0], RegistryPath(root)) {
 		t.Fatalf("missing slot environment must warn: warnings=%q environ=%q", g.res.Warnings, environ)
+	}
+}
+
+func TestBehaviourEnvironKeepsGoOverrides(t *testing.T) {
+	values := map[string]string{
+		"GOCACHE": "/caller/cache", "GOMODCACHE": "/caller/mod",
+		"GOPATH": "/caller/path", "GOENV": "off",
+	}
+	g := gateRun{e: Env{
+		Getenv: func(name string) string { return values[name] },
+		Run: func(context.Context, string, []string, []string) (host.Result, error) {
+			t.Fatal("explicit Go paths must not need a go binary")
+			return host.Result{}, nil
+		},
+	}}
+	got := g.behaviourEnviron(t.TempDir())
+	for _, want := range []string{"GOCACHE=/caller/cache", "GOMODCACHE=/caller/mod", "GOPATH=/caller/path", "GOENV=off"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("behaviour environment %q is missing %q", got, want)
+		}
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/itembody"
+	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
@@ -237,8 +238,9 @@ func (g *gateRun) behaviourHome() (string, error) {
 // behaviourEnviron is the whole environment of a step: PATH; HOME and the XDG
 // and gh config dirs inside home, an empty temp dir, so no credential file of
 // the gate's user is found by its usual name; the Go cache and module paths of
-// the gate host, so a go step does not rebuild the world; and the slot's port
-// block and database suffix, so a step started in the scratch tree does not
+// the gate host, including GOENV, so a go step keeps its settings and does
+// not rebuild the world; and the slot's port block and database suffix, so a
+// step started in the scratch tree does not
 // collide with another slot's; and git hardened against ssh identities, system
 // config and prompts. No variable of the gate's own environment is passed on.
 // This is no sandbox; the collaborator trust check is the boundary. ssh finds
@@ -285,20 +287,17 @@ func (g *gateRun) behaviourEnviron(home string) []string {
 	return environ
 }
 
-// goEnv is GOCACHE, GOMODCACHE and GOPATH as the gate host's go reports them;
-// a variable it cannot report is left out.
+// goEnv pins the same Go paths as test.isolate before HOME moves.
 func (g *gateRun) goEnv() []string {
-	res, err := g.e.Run(g.ctx, "go", []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH"}, nil)
-	if err != nil || res.ExitCode != 0 {
-		return nil
-	}
-	var out []string
-	for i, line := range strings.Split(res.Stdout, "\n") {
-		if names := [...]string{"GOCACHE", "GOMODCACHE", "GOPATH"}; i < len(names) && strings.TrimSpace(line) != "" {
-			out = append(out, names[i]+"="+strings.TrimSpace(line))
+	var environ []string
+	for _, name := range goCacheVars {
+		if value := g.e.Getenv(name); value != "" {
+			environ = append(environ, name+"="+value)
 		}
 	}
-	return out
+	return goCaches(environ, func(args []string) (proc.Result, error) {
+		return g.e.Run(g.ctx, "go", args, nil)
+	})
 }
 
 func (g *gateRun) runBehaviourStep(dir string, environ []string, st itembody.TryStep) behaviourStep {

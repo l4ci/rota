@@ -103,6 +103,32 @@ func TestGateLedgerSkipsCheckOnly(t *testing.T) {
 	}
 }
 
+func TestGateLedgerExcludesPRMergedIntoOtherBase(t *testing.T) {
+	for _, stale := range []bool{false, true} {
+		name, verdict := "matching refs", landing.GatePRMismatch
+		if stale {
+			name, verdict = "conflicting refs", landing.GateStale
+		}
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, ghURL)
+			w.forge("state", "MERGED")
+			w.forge("base", "kit/5-first")
+			if stale {
+				trainWrite(t, w, "work.txt", "conflict on main")
+				gittest.Run(t, w.dir, "push", "-q", "origin", "main")
+			}
+			res, err := w.gate(false, GateOpts{})
+			if err != nil || res.Verdict != verdict || res.AlreadyMerged {
+				t.Fatalf("gate=%+v err=%v, want %s without remote merge", res, err, verdict)
+			}
+			verdicts, merges := gateKinds(t, w)
+			if len(verdicts) != 1 || verdicts[0] != verdict || merges != 0 {
+				t.Fatalf("verdicts=%v merges=%d, want %s and no merge", verdicts, merges, verdict)
+			}
+		})
+	}
+}
+
 // A train that fails records an entry for every member it gated, not only for
 // the ones that landed: here none did. Only the culprit carries the verdict;
 // the others name it.

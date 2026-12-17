@@ -382,7 +382,13 @@ func limitWatchGuard(c *Ctx, root, cd string) (Result, error) {
 	refuse := func(by, msg, hint string) (Result, error) {
 		return blockedRefusal(nil, by, msg, hint)
 	}
-	if ks, found, _ := keepstate.ReadState(keepstate.StatePath(cd)); st == roundlease.Live && found && ks.Running(le) && lease.PID == ks.PID {
+	// Policy: an unreadable keepalive.json refuses, like `keepalive status`: a
+	// watcher started beside a live supervisor's embedded loop would act twice.
+	ks, found, err := keepstate.ReadState(keepstate.StatePath(cd))
+	if err != nil {
+		return Result{}, &Error{Exit: ExitUnavailable, Message: err.Error()}
+	}
+	if st == roundlease.Live && found && ks.Running(le) && lease.PID == ks.PID {
 		return refuse(blockedby.Supervised, fmt.Sprintf("rota keepalive run (pid %d) holds the lease and already watches for usage limits", ks.PID),
 			"run rota limit status, or start the supervisor with --no-limits to watch by hand")
 	}

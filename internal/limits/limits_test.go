@@ -19,6 +19,7 @@ import (
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 var t0 = time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
@@ -801,5 +802,28 @@ func TestRecordUsageMapsActionToStatus(t *testing.T) {
 			e.Source != SourceData || e.ResolvedAt != "2026-10-20T12:00:00Z" || e.Note != "n" {
 			t.Errorf("%s: entry = %+v", tc.action, e)
 		}
+	}
+}
+
+// A corrupt registry is not an empty list: the watcher acts on nothing and says
+// so once, instead of reading "no waiting entry" and leaving the orchestrator
+// stuck past its reset in silence.
+func TestWatcherDoesNotActOnCorruptRegistry(t *testing.T) {
+	r := newRig(t)
+	if _, err := Append(r.root, Entry{Session: Orchestrator, Window: WindowFiveHour, Source: SourceData,
+		DetectedAt: Time(t0.Add(-time.Hour)), ResetsAt: Time(t0.Add(-10 * time.Minute)), Action: ActionSleep, Status: StatusWaiting}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(worker.RegistryPath(r.root), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.build()
+	r.step(true)
+	r.step(true)
+	if len(r.sent) != 0 {
+		t.Fatalf("acted on an unreadable registry: %v", r.sent)
+	}
+	if got := r.w.Warnings(); len(got) != 1 || !strings.Contains(got[0], "registry") {
+		t.Fatalf("want one registry warning, got %v", got)
 	}
 }

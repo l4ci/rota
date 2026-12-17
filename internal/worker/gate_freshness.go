@@ -101,7 +101,7 @@ func (runner gateRun) stepPRMatches(result landing.GateResult, target GateTarget
 	check := func(info *tracker.PRInfo) string {
 		switch {
 		case info.State != "OPEN":
-			g.res.AlreadyMerged = info.State == "MERGED"
+			g.res.AlreadyMerged = g.prAlreadyMerged(*info)
 			return fmt.Sprintf("PR %s is %s, not open", g.prNum, info.State)
 		case info.Base != cmp.Or(g.o.PRBase, g.o.Base):
 			return fmt.Sprintf("PR %s targets '%s', the gate's base is '%s' — stacked PR?", g.prNum, info.Base, cmp.Or(g.o.PRBase, g.o.Base))

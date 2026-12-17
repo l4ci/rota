@@ -2,7 +2,6 @@
 package followup
 
 import (
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"regexp"
@@ -14,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/tracker"
@@ -99,34 +99,31 @@ func newFollowUp(f verdict.Finding, pr, kind, v string) followUp {
 	key := findingKey(title, f.File)
 	// Frame the raw Markdown by byte length: headings, Where lines and even
 	// marker-looking prose inside it cannot become independent identities.
-	block := fmt.Sprintf("<!-- rota:followup %s %d -->\n%s", base64.RawURLEncoding.EncodeToString([]byte(key)), b.Len(), b.String())
+	block := marker.FollowupHeader(key, b.Len()) + b.String()
 	return followUp{key: key, block: block, ac: ac}
 }
 
 var (
-	findingFrameRe = regexp.MustCompile(`(?m)^<!-- rota:followup ([A-Za-z0-9_-]+) ([0-9]+) -->\n`)
-	whereRe        = regexp.MustCompile("(?m)^Where: `([^`]+)`$")
+	whereRe = regexp.MustCompile("(?m)^Where: `([^`]+)`$")
 )
 
 // presentFindings is the findings (title and file) an item body already holds.
 func presentFindings(body string) map[string]bool {
 	have := map[string]bool{}
 	for {
-		m := findingFrameRe.FindStringSubmatchIndex(body)
-		if m == nil {
+		f, ok := marker.FindFollowupFrame(body)
+		if !ok {
 			break
 		}
-		key, err := base64.RawURLEncoding.DecodeString(body[m[2]:m[3]])
-		n, sizeErr := strconv.Atoi(body[m[4]:m[5]])
-		if err != nil || sizeErr != nil || n > len(body)-m[1] || !strings.ContainsRune(string(key), '\x00') {
+		if !f.Valid {
 			// An edited or malformed frame still gets the legacy best effort.
-			legacyFindings(body[:m[1]], have)
-			body = body[m[1]:]
+			legacyFindings(body[:f.End], have)
+			body = body[f.End:]
 			continue
 		}
-		legacyFindings(body[:m[0]], have)
-		have[string(key)] = true
-		body = body[m[1]+n:]
+		legacyFindings(body[:f.Start], have)
+		have[f.Key] = true
+		body = body[f.End+f.Size:]
 	}
 	legacyFindings(body, have)
 	return have

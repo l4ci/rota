@@ -14,7 +14,6 @@ import (
 	"sync"
 
 	"github.com/l4ci/rota/internal/git"
-	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -152,7 +151,6 @@ func Close(ctx context.Context, env Env, dir string, key tracker.IssueKey, commi
 	if item != "" {
 		body += " ([" + item + "])"
 	}
-	body += "\n\n" + marker.Line("shipped")
 	a, _, err := env.tracker(ctx, "close upstream issue", dir)
 	if err != nil {
 		return false, err

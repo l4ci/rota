@@ -93,7 +93,7 @@ func (g *gateRun) noteMergedRemotely() {
 	if !g.remote || g.o.CheckOnly { // a check-only gate writes no ledger entry
 		return
 	}
-	if info, ok := g.prInfo(); ok && info.State == "MERGED" {
+	if info, ok := g.prInfo(); ok && g.prAlreadyMerged(info) {
 		g.res.AlreadyMerged = true
 	}
 }
