@@ -42,7 +42,7 @@ func (c claude) Launch(cfg Config, chosen string) (string, error) {
 			// Stripping the flag leaves a gap; collapse it on this path only.
 			s = strings.Join(strings.Fields(modelFlag.ReplaceAllString(s, "")), " ")
 			if strings.Contains(s, ModelPlaceholder) {
-				return "", refuse(Usage, "%s holds {model} but no model was chosen: pass a tier model (round assign) or drop the placeholder", c.CommandKey())
+				return "", errUnsetModel(c.CommandKey())
 			}
 		}
 		return strings.ReplaceAll(s, ModelPlaceholder, model), nil
