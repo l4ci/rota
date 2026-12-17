@@ -425,7 +425,50 @@ either command before merging with `<key> must be a list of strings`, even
 when that tier would not run. Missing or null values keep their defaults;
 blank entries are ignored.
 
+### Failed-test retries
+
+`test.rerunTests.go`, `test.rerunTests.playwright` and
+`test.rerunTests.vitest` are command templates, each empty by default. Set the
+ones your project can run independently, including any required setup:
+
+```sh
+rota config set test.rerunTests.go 'go test -count=1 {packages} -run {tests}'
+rota config set test.rerunTests.playwright 'pnpm exec playwright test {tests}'
+rota config set test.rerunTests.vitest 'pnpm exec vitest run {tests}'
+```
+
+The local gate and train use these templates for their retry after a command
+fails with named assertion failures. The selector expands:
+
+- Go: `{tests}` to one shell-quoted `-run` regex of deduplicated top-level test
+  names (`TestParent/subtest` selects `TestParent`); `{packages}` to the failed
+  packages from Go's `FAIL` package lines.
+- Playwright list reporter: `{tests}` to single-quoted `file:line` selectors,
+  dropping the project prefix and column. For example,
+  `[chromium] › tests/a.spec.ts:12:3 › title` selects `'tests/a.spec.ts:12'`.
+- Vitest: `{tests}` to deduplicated, single-quoted test file paths. Selection
+  runs each whole file, including its other tests.
+
+Every failed runner in a command's output must have a usable template and
+selectors; otherwise rota retries the original full command. `node --test`
+keeps the full retry. These keys do not change retry eligibility: output with
+no named failures, or initial build, setup, timeout or other infrastructure
+failures, does not become eligible for a retry.
+
+All narrow commands passing makes the verdict green with a `FLAKY` note ending
+`(narrow retry)`. A narrow retry with another named assertion failure stays red
+without a full rerun. If it instead fails with infrastructure output or no named
+assertion failure, rota falls back to the full command. Full recoveries end the
+note with `(full retry)`. The flake ledger records `retryScope` as `narrow` or
+`full`; older entries without it read as `full`. A test that fails only beside
+other tests may pass a narrow retry, so the scope records how it recovered.
+
 ### Train rerun selection
+
+The train shares the failed-test selector with gate retries for its alone-runs
+and bisect. Narrowed passes retain the train's full-run confirmation before a
+flake verdict or landing.
+`test.vacuousCommand` narrows train re-runs only, as the Go fallback when `test.rerunTests.go` is empty.
 
 `test.rerunCheck` holds a command that runs one failed check alone, using
 `{check}` for the id reported by the gate. `test.goCheck` names the Go check in
@@ -436,8 +479,8 @@ calls its Go check `unit`, set:
 rota config set test.goCheck unit
 ```
 
-With `test.rerunCheck` set, that check can use `test.vacuousCommand` to select
-the failing Go tests when no other failed check is left unselected. An unknown
+With `test.rerunCheck` set, that check can use `test.rerunTests.go` (or its
+`test.vacuousCommand` fallback) to select the failing Go tests when no other failed check is left unselected. An unknown
 check name or missing Go test names keeps the full command. See
 [train diagnosis](parallel-rounds.md) for the log markers and full-run confirmation.
 
