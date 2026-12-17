@@ -60,7 +60,7 @@ func TestNewEntryFillsBothRuns(t *testing.T) {
 	ts := time.Date(2026, 10, 30, 12, 0, 0, 0, time.FixedZone("x", 3600))
 	first, retry := Run{Output: "red", ExitCode: 1}, Run{Output: "green", WallSeconds: 1.5}
 	got := NewEntry("chk", []string{"TestA"}, "tree", ts, first, retry)
-	want := Entry{Check: "chk", Tests: []string{"TestA"}, Tree: "tree", TS: ts.UTC(), First: first, Retry: retry}
+	want := Entry{RetryScope: "full", Check: "chk", Tests: []string{"TestA"}, Tree: "tree", TS: ts.UTC(), First: first, Retry: retry}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v want %+v", got, want)
 	}
