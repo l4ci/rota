@@ -1102,7 +1102,11 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 	n := len(res.Members)
 	if p.remote {
 		if !t.fetchRetried(p.rem()) {
-			return e.trainBrokeFetch(res, "git fetch "+p.rem()+" failed before landing")
+			msg := "git fetch " + p.rem() + " failed before landing"
+			if t.cache.hasClean(p.verifiedSuffix(passing)) {
+				return e.trainBrokeFetch(res, msg)
+			}
+			return e.trainBroke(res, msg)
 		}
 	}
 	verdict, culprit := res.Verdict, res.Culprit
@@ -1128,7 +1132,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 		if i > 0 { // each landing must start from exactly the tree the scratch merge had at that point
 			if p.remote {
 				if !t.fetchRetried(p.rem()) {
-					return e.trainBrokeFetch(res, "git fetch "+p.rem()+" failed between landings")
+					return e.trainBroke(res, "git fetch "+p.rem()+" failed between landings")
 				}
 			}
 			got, _ := t.git(root, "rev-parse", baseRef+"^{tree}")
@@ -1260,11 +1264,12 @@ func (t *trainRun) fetchRetried(rem string) bool {
 	}
 }
 
-// trainBrokeFetch is trainBroke for a fetch that failed after the verify: the
-// verify result is cached, so a rerun with the same heads does not repeat it.
+// trainBrokeFetch is trainBroke for a fetch that failed before anything landed
+// and whose passing verify is cached: a rerun with the same base and heads
+// reuses it. The caller checks both conditions.
 func (e Env) trainBrokeFetch(res landing.TrainResult, msg string) (landing.TrainResult, error) {
 	res, err := e.trainBroke(res, msg)
-	res.Hint = "the verify was green and is cached: once the remote answers, rerun `rota worker train` with the same heads and it reuses the green verify instead of running it again"
+	res.Hint = "the verify was green and is cached: once the remote answers, rerun `rota worker train` with the same base and heads and it reuses the green verify instead of running it again"
 	return res, err
 }
 

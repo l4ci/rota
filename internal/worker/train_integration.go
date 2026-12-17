@@ -317,6 +317,15 @@ func (t *trainRun) integrationLand(p trainPlan, result landing.TrainResult, pref
 	return res, nil
 }
 
+// verifiedSuffix is the tail of every verdict key for the first k members, in
+// the shape trainKey builds it (see verifyRun.key).
+func (p trainPlan) verifiedSuffix(k int) string {
+	if p.integration != nil {
+		return "|" + p.tipOf(k) + "|"
+	}
+	return "|" + p.baseSHA + "|" + strings.Join(p.heads[:k], ",")
+}
+
 // tipOf is the commit verified for the first k members; for every member of
 // an integration train it is the pushed tip, which carries the base merge.
 func (p trainPlan) tipOf(k int) string {
