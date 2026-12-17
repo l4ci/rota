@@ -80,7 +80,15 @@ func (c Credentials) read(dir string, now time.Time) (*jsonx.Object, string, str
 	if c.GOOS == "darwin" && c.Run != nil {
 		home := ""
 		if c.Home != nil {
-			home, _ = c.Home()
+			var herr error
+			if home, herr = c.Home(); herr != nil {
+				// An empty home would hash ~/.claude as a custom config dir and
+				// report a missing entry: the file's result stands, with the cause.
+				if why != "" {
+					why = "home directory unavailable: " + herr.Error()
+				}
+				return oauth, tok, why
+			}
 		}
 		b, ok, err := connections.SecurityRead(context.Background(), c.Run, keychainService(dir, home), "")
 		if err == nil && ok {

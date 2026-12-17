@@ -827,3 +827,31 @@ func TestWatcherDoesNotActOnCorruptRegistry(t *testing.T) {
 		t.Fatalf("want one registry warning, got %v", got)
 	}
 }
+
+// When the registry cannot be written after the prompt was typed, the entry
+// stays waiting on disk; the watcher must not type the prompt again every pass.
+func TestResumePromptIsNotRetypedWhenSaveFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	r := newRig(t)
+	if _, err := Append(r.root, Entry{Session: Orchestrator, Window: WindowFiveHour, Source: SourceData,
+		DetectedAt: Time(t0.Add(-time.Hour)), ResetsAt: Time(t0.Add(-10 * time.Minute)), Action: ActionSleep, Status: StatusWaiting}); err != nil {
+		t.Fatal(err)
+	}
+	r.build()
+	dir := filepath.Join(r.root, ".rota")
+	send := r.w.Send
+	r.w.Send = func(ctx context.Context, tg Target, p string) error {
+		err := send(ctx, tg, p)
+		os.Chmod(dir, 0o500) // the Save that follows fails
+		return err
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	r.step(true)
+	r.step(true)
+	r.step(true)
+	if len(r.sent) != 1 {
+		t.Fatalf("resume prompt typed %d times, want once: %v", len(r.sent), r.sent)
+	}
+}

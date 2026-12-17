@@ -153,7 +153,7 @@ func (opencode) AgentFiles(r AgentRole, model string) ([]AgentFile, error) {
 		b.WriteString("permission:\n  edit: deny\n  bash: deny\n")
 	}
 	b.WriteString("---\n")
-	b.WriteString("<!-- " + AgentMarker + " (rota agents write) from roles." + r.Name + " in .rota/config.json; do not edit -->\n\n")
+	b.WriteString("<!-- " + agentHeaderText(r.Name) + " -->\n\n")
 	b.WriteString(r.Instructions + "\n")
 	return []AgentFile{{".opencode/agents/rota-" + r.Name + ".md", b.String()}}, nil
 }

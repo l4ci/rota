@@ -2,7 +2,6 @@ package keepalive
 
 import (
 	"github.com/l4ci/rota/internal/tracker"
-	"strings"
 	"time"
 
 	"github.com/l4ci/rota/internal/config"
@@ -56,13 +55,9 @@ func LoadSettings(cfg any) (Settings, error) {
 		}
 		s.HoldFallback = config.FallbackSleepSeconds * time.Second
 	}
-	v, err := config.Value(cfg, "orchestrator.restartPrompt")
+	p, err := limits.PromptSetting(cfg, "orchestrator.restartPrompt")
 	if err != nil {
 		return s, err
-	}
-	p, ok := v.(string)
-	if !ok || strings.TrimSpace(p) == "" {
-		return s, limits.BadPrompt("orchestrator.restartPrompt", v)
 	}
 	s.Prompt = p
 	return s, nil

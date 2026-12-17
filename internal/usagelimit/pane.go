@@ -57,13 +57,19 @@ func CompileAll(prefix string, pats []string) []*regexp.Regexp {
 	return out
 }
 
-// reRelayHead opens an orchestrator relay or brief echoed into the pane in the
-// format that preceded the rota-relay element, bare or after Claude Code's "❯"
-// prompt glyph. IsRelayHead reads both formats.
-var reRelayHead = regexp.MustCompile(`^\s*(?:❯\s*)?--- ORCHESTRATOR \(round \d+\) ---\s*$`)
+// relayHeadRE matches a line that opens an orchestrator relay or brief echoed
+// into the pane in the format that preceded the rota-relay element, bare or
+// after one of the prompt glyphs in glyphs.
+func relayHeadRE(glyphs string) *regexp.Regexp {
+	return regexp.MustCompile(`^\s*(?:[` + glyphs + `]\s*)?--- ORCHESTRATOR \(round \d+\) ---\s*$`)
+}
 
-// reRelayHeadG is reRelayHead under the gutter.
-var reRelayHeadG = regexp.MustCompile(`^\s*(?:[┃❯]\s*)?--- ORCHESTRATOR \(round \d+\) ---\s*$`)
+// reRelayHead is the head after Claude Code's "❯" prompt glyph, reRelayHeadG
+// the same under the gutter. IsRelayHead reads both formats.
+var (
+	reRelayHead  = relayHeadRE("❯")
+	reRelayHeadG = relayHeadRE("┃❯")
+)
 
 // IsRelayHead reports the line that opens echoed orchestrator text: a
 // `<rota-relay …>` opening line, or the legacy `--- ORCHESTRATOR (round N) ---`
@@ -278,12 +284,7 @@ func RulesFor(kind string) *Rules { return harness.RulesOf(paneOf(kind)) }
 
 // AnyMatch reports whether any pattern matches s.
 func AnyMatch(res []*regexp.Regexp, s string) bool {
-	for _, re := range res {
-		if re.MatchString(s) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(res, func(re *regexp.Regexp) bool { return re.MatchString(s) })
 }
 
 // reGutter starts a line of OpenCode's user-message gutter.

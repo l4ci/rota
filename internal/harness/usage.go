@@ -28,9 +28,9 @@ func (t *Tokens) add(o Tokens) {
 // never zero.
 func TranscriptUsage(kind, path string) (Tokens, []string, error) {
 	switch kind {
-	case "claude":
+	case Claude:
 		return ClaudeUsage(path)
-	case "codex":
+	case Codex:
 		t, err := CodexUsage(path)
 		return t, nil, err
 	}

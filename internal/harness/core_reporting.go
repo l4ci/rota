@@ -15,20 +15,31 @@ type coreComposerOptOut interface {
 	CoreSkipsComposerCheck() bool
 }
 
+// coreHarnessByApp finds the registered worker whose verified Core reporting
+// identity is app.
+func coreHarnessByApp(app string) (kind string, h any, ok bool) {
+	if app == "" {
+		return "", nil, false
+	}
+	for _, kind := range CoreWorkerKinds() {
+		h, _ := lookup(kind)
+		if h.(coreReporter).CoreStatusApp() == app {
+			return kind, h, true
+		}
+	}
+	return "", nil, false
+}
+
 // CoreComposerChecked reports whether the Core host must verify an empty
 // composer before sending to the worker identified by its OSC 7501 app. An
 // unknown app is checked.
 func CoreComposerChecked(app string) bool {
-	for _, kind := range CoreWorkerKinds() {
-		h, _ := lookup(kind)
-		if h.(coreReporter).CoreStatusApp() != app {
-			continue
-		}
-		if o, ok := h.(coreComposerOptOut); ok && o.CoreSkipsComposerCheck() {
-			return false
-		}
+	_, h, ok := coreHarnessByApp(app)
+	if !ok {
+		return true
 	}
-	return true
+	o, opt := h.(coreComposerOptOut)
+	return !opt || !o.CoreSkipsComposerCheck()
 }
 
 // CoreWorkerKinds lists registered workers with verified Core reporting.
@@ -47,25 +58,12 @@ func CoreWorkerKinds() []string {
 // CoreStatusSupported reports whether an OSC 7501 app identifies a supported
 // worker. Native state still needs the host's readiness and delivery checks.
 func CoreStatusSupported(app string) bool {
-	if app == "" {
-		return false
-	}
-	for _, kind := range CoreWorkerKinds() {
-		h, _ := lookup(kind)
-		if h.(coreReporter).CoreStatusApp() == app {
-			return true
-		}
-	}
-	return false
+	_, _, ok := coreHarnessByApp(app)
+	return ok
 }
 
 // CoreWorkerKind resolves a native reporting identity to its registered kind.
 func CoreWorkerKind(app string) (string, bool) {
-	for _, kind := range CoreWorkerKinds() {
-		h, _ := lookup(kind)
-		if h.(coreReporter).CoreStatusApp() == app {
-			return kind, true
-		}
-	}
-	return "", false
+	kind, _, ok := coreHarnessByApp(app)
+	return kind, ok
 }

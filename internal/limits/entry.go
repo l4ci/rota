@@ -54,7 +54,7 @@ const (
 // session is its slot name.
 const Orchestrator = "orchestrator"
 
-// Time renders t as RFC 3339 UTC.
+// Time renders t as a registry stamp (stamp.Format).
 func Time(t time.Time) string { return stamp.Format(t) }
 
 // Load reads the limits list; a missing or malformed list reads as empty. It

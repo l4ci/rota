@@ -130,6 +130,10 @@ type Watcher struct {
 	failed   int
 
 	loadFailed bool // the last registry read failed, already warned
+
+	// typed holds the entries whose resume prompt was typed but whose resolved
+	// status could not be saved, so the prompt is not typed again every pass.
+	typed map[string]bool
 }
 
 // New builds a watcher.
@@ -529,11 +533,10 @@ func (w *Watcher) resumeDue(ctx context.Context, now time.Time, targets []Target
 		if !ok || now.Before(at.Add(w.Settings.Margin)) {
 			continue
 		}
-		t, found := findTarget(targets, e.Session)
-		if e.Session == Orchestrator && !found {
-			t, found = orchestratorTarget(targets), false
-			found = t.Pane != ""
+		if w.typed[e.ID] {
+			continue
 		}
+		t, found := findTarget(targets, e.Session)
 		if !found {
 			w.fail(&e, now, "the session's pane is gone, so the resume prompt could not be typed")
 			continue
@@ -553,6 +556,10 @@ func (w *Watcher) resumeDue(ctx context.Context, now time.Time, targets []Target
 		e.Status, e.ResolvedAt = StatusResumed, Time(now)
 		if err := Save(w.Root, e); err != nil {
 			w.warn("limits not recorded: %v", err)
+			if w.typed == nil {
+				w.typed = map[string]bool{}
+			}
+			w.typed[e.ID] = true
 		}
 	}
 }

@@ -50,16 +50,21 @@ func (f *Feed) Stop() {
 	<-f.done
 }
 
-// subscribe opens a subscription for the current panes, replacing the old one.
-func (f *Feed) subscribe() error {
+// panes is the current pane list, its key and the pane -> session map.
+func (f *Feed) panes() (panes []string, key string, sessions map[string]string) {
 	ts := f.targets(f.ctx)
-	panes := make([]string, 0, len(ts))
-	sessions := map[string]string{}
+	panes = make([]string, 0, len(ts))
+	sessions = map[string]string{}
 	for _, t := range ts {
 		panes = append(panes, t.Pane)
 		sessions[t.Pane] = t.Session
 	}
-	key := strings.Join(panes, ",")
+	return panes, strings.Join(panes, ","), sessions
+}
+
+// subscribe opens a subscription for the current panes, replacing the old one.
+func (f *Feed) subscribe() error {
+	panes, key, sessions := f.panes()
 	w, err := f.ow.WatchOutput(f.ctx, panes, f.regex)
 	if err != nil {
 		return err
@@ -135,12 +140,9 @@ func (f *Feed) Start() {
 				}
 			case <-tick.C:
 				// a slot dispatched since the subscription has no events yet
-				ts := f.targets(f.ctx)
-				panes := make([]string, 0, len(ts))
-				for _, t := range ts {
-					panes = append(panes, t.Pane)
-				}
-				if strings.Join(panes, ",") != f.key {
+				// A failed resubscribe leaves the old stream live and is retried
+				// on the next tick, so it is not a degrade.
+				if _, key, _ := f.panes(); key != f.key {
 					if err := f.subscribe(); err == nil {
 						msgs = read(f.cur)
 					}
