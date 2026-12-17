@@ -66,6 +66,18 @@ func TestGuardHiddenAliasTargets(t *testing.T) {
 		`git config alias.p push unset`,
 		`git config alias.p push get`,
 		`git config -f unset alias.p push`,
+		`gh alias set land 'git push origin HEAD:main' --shell`,
+		`gh alias set land 'gh pr merge 1' -s`,
+		`gh alias set land --clobber 'git push origin HEAD:main' -s`,
+		`gh alias set --shell=true land 'git push origin HEAD:main'`,
+		`gh alias set -s=true land 'git push origin HEAD:main'`,
+		`gh alias set --shell=false land 'pr merge 1'`,
+		`gh alias set land 'git clean -fd' --shell`,
+		`git config "$K" push`,
+		`echo alias.p push | xargs git config`,
+		`echo alias.p | xargs -I{} git config {} push`,
+		`find . -exec git config {} push \;`,
+		`git config set "$K" push`,
 	}
 	for _, line := range denied {
 		t.Run("deny "+line, func(t *testing.T) {
@@ -87,6 +99,11 @@ func TestGuardHiddenAliasTargets(t *testing.T) {
 		`git config alias.co '!git checkout $1'`,
 		`git config unset alias.p`,
 		`git config --unset alias.p`,
+		`git config "$K"`,
+		`git config --get "$K"`,
+		`git config --file "$F" user.name x`,
+		`gh alias set say 'echo push' --shell`,
+		`gh alias set say 'echo push' -s`,
 	}
 	for _, line := range allowed {
 		t.Run("allow "+line, func(t *testing.T) {

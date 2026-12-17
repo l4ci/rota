@@ -470,7 +470,21 @@ func (g *guard) ghAlias(c guardCall, sub string, from int) {
 	if sub != "set" {
 		return
 	}
-	shell, options, words := false, true, 0
+	// cobra reads flags anywhere, so a shell flag after the target counts too.
+	// A =VALUE form may be false: judge the target both ways.
+	shell, maybeShell := false, false
+	for _, a := range c.args[from:] {
+		if a == "--" {
+			break
+		}
+		switch {
+		case a == "-s" || a == "--shell":
+			shell = true
+		case strings.HasPrefix(a, "-s=") || strings.HasPrefix(a, "--shell="):
+			maybeShell = true
+		}
+	}
+	options, words := true, 0
 	for i := from; i < len(c.args); i++ {
 		a := c.args[i]
 		if options && a == "--" {
@@ -478,7 +492,6 @@ func (g *guard) ghAlias(c guardCall, sub string, from int) {
 			continue
 		}
 		if options && strings.HasPrefix(a, "-") && a != "-" {
-			shell = shell || a == "-s" || a == "--shell"
 			continue
 		}
 		if words++; words == 1 {
@@ -489,8 +502,15 @@ func (g *guard) ghAlias(c guardCall, sub string, from int) {
 			g.deny("gh alias set has a target the guard cannot read; write it out")
 		case a == "-":
 			g.deny("gh alias set reads its target from stdin, which the guard cannot read; write it out")
-		case g.aliasLands("gh "+a, shell || strings.HasPrefix(a, "!"), a):
-			g.deny("gh alias set defines a landing alias; run the push or merge plainly")
+		default:
+			bang := strings.HasPrefix(a, "!")
+			if why := g.aliasLands("gh "+a, shell || bang, a); why != "" {
+				g.deny("gh alias set target is refused: %s", why)
+			} else if maybeShell && !shell && !bang {
+				if why := g.aliasLands("gh "+a, true, a); why != "" {
+					g.deny("gh alias set target is refused: %s", why)
+				}
+			}
 		}
 		return
 	}

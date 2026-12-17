@@ -139,12 +139,12 @@ func isAliasKey(key string) bool {
 	return strings.HasPrefix(strings.ToLower(key), "alias.")
 }
 
-// aliasLands reports whether the target of a persistent alias would push or
-// merge: the target runs through the main walk, as `prog target` or, for a
-// shell alias (`!cmd`, gh alias set --shell), as a script, with every git push
-// refused. An unparsable target counts as landing. It does not resolve other
-// aliases or load config files.
-func (g *guard) aliasLands(plain string, shell bool, target string) bool {
+// aliasLands returns why the target of a persistent alias is refused, or "":
+// the target runs through the main walk, as `prog target` or, for a shell alias
+// (`!cmd`, gh alias set --shell), as a script, with every git push refused. An
+// unparsable target is refused. It does not resolve other aliases or load
+// config files.
+func (g *guard) aliasLands(plain string, shell bool, target string) string {
 	script := plain
 	if shell {
 		script = strings.TrimPrefix(target, "!")
@@ -158,7 +158,13 @@ func (g *guard) aliasLands(plain string, shell bool, target string) bool {
 	}()
 	g.reason = ""
 	err := g.script(script, 1)
-	return err != nil || g.reason != ""
+	switch {
+	case g.reason != "":
+		return g.reason
+	case err != nil:
+		return err.Error()
+	}
+	return ""
 }
 
 // includesConfig reports an include.* or includeIf.* key: the file it names
@@ -1034,6 +1040,32 @@ func pushArgs(args []string) (out []string, repo string, hasRepo bool) {
 	return out, repo, hasRepo
 }
 
+// configKeyHidden refuses a git config write whose key the guard cannot read: a
+// hidden or `{}` key word followed by a value, or a supplier (xargs, find -exec)
+// with no literal key, could name alias.* or core.hooksPath. A lone hidden key
+// reads its value and stays allowed (#5749).
+func (g *guard) configKeyHidden(c gitCall, words []int) bool {
+	if len(words) > 0 && c.args[words[0]] == "set" {
+		words = words[1:]
+	}
+	if len(words) == 0 {
+		if c.supplier != "" {
+			g.deny("git config takes its key from %s, which the guard cannot read; write it out", c.supplier)
+			return true
+		}
+		return false
+	}
+	k := words[0]
+	key := c.args[k]
+	unread := key == "" || (k < len(c.hid) && c.hid[k]) || hidden(key, false) ||
+		(c.supplier != "" && strings.Contains(key, "{}"))
+	if unread && len(words) > 1 {
+		g.deny("git config has a key the guard cannot read, which could name an alias; write it out")
+		return true
+	}
+	return false
+}
+
 // configValueFlags are the git config options whose next word is their value,
 // so that word is never the action.
 var configValueFlags = map[string]bool{"-f": true, "--file": true, "--blob": true, "--type": true, "-t": true, "--default": true, "--comment": true}
@@ -1043,6 +1075,7 @@ var configValueFlags = map[string]bool{"-f": true, "--file": true, "--blob": tru
 // `git config alias.p push unset` is a write of the alias (#5749).
 func (g *guard) config(c gitCall) {
 	read, remove, action := false, false, ""
+	var words []int // indexes of the positional words
 	for i := 0; i < len(c.args); i++ {
 		a := c.args[i]
 		switch {
@@ -1052,8 +1085,11 @@ func (g *guard) config(c gitCall) {
 			remove = true
 		case configValueFlags[a]:
 			i++
-		case !strings.HasPrefix(a, "-") && action == "":
-			action = a
+		case !strings.HasPrefix(a, "-"):
+			words = append(words, i)
+			if action == "" {
+				action = a
+			}
 		}
 	}
 	switch action {
@@ -1063,6 +1099,9 @@ func (g *guard) config(c gitCall) {
 		remove = true
 	}
 	if read {
+		return
+	}
+	if !remove && g.configKeyHidden(c, words) {
 		return
 	}
 	for i, a := range c.args {
@@ -1083,9 +1122,14 @@ func (g *guard) config(c gitCall) {
 		case c.args[i+1] == "" || (i+1 < len(c.hid) && c.hid[i+1]):
 			g.deny("git config %s has a value the guard cannot read; write it out", a)
 			return
-		case c.args[i+1] == "-" || g.aliasLands("git "+c.args[i+1], strings.HasPrefix(c.args[i+1], "!"), c.args[i+1]):
-			g.deny("git config %s defines a landing alias; run the push or merge plainly", a)
+		case c.args[i+1] == "-":
+			g.deny("git config %s reads its value from stdin, which the guard cannot read; write it out", a)
 			return
+		default:
+			if why := g.aliasLands("git "+c.args[i+1], strings.HasPrefix(c.args[i+1], "!"), c.args[i+1]); why != "" {
+				g.deny("git config %s target is refused: %s", a, why)
+				return
+			}
 		}
 	}
 }
