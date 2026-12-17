@@ -533,6 +533,20 @@ func TestJiraCloseClosedIsNoop(t *testing.T) {
 	})
 }
 
+func TestJiraReopenOpenIssueRemovesNotPlanned(t *testing.T) {
+	ctx := context.Background()
+	eachJira(t, jiratest.Options{}, func(t *testing.T, j *Jira, _ *jiratest.Server) {
+		k := mustCreate(t, j, "open but labelled", "", []string{"not-planned"}, "")
+		if err := j.Reopen(ctx, k); err != nil {
+			t.Fatal(err)
+		}
+		is, err := j.Get(ctx, k, false)
+		if err != nil || is.State != "open" || slices.Contains(is.Labels, "not-planned") {
+			t.Fatalf("Reopen of an open issue: %+v, %v", is, err)
+		}
+	})
+}
+
 func TestJiraMilestones(t *testing.T) {
 	ctx := context.Background()
 	eachJira(t, jiratest.Options{}, func(t *testing.T, j *Jira, s *jiratest.Server) {

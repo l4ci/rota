@@ -207,3 +207,25 @@ func TestCloseContractNotPlannedRoundTrips(t *testing.T) {
 		}
 	}
 }
+
+// Jira represents not-planned with a label that a completed close keeps;
+// Linear and Itsaplan represent it with a state that a completed close replaces.
+func TestKeyTrackerCompletedCloseAfterNotPlanned(t *testing.T) {
+	for name, mk := range closeFixtures(t) {
+		if name == "GitHub" || name == "GitLab" {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			f := mk(t)
+			ctx := context.Background()
+			for _, reason := range []string{CloseNotPlanned, CloseCompleted} {
+				if err := f.tracker.Close(ctx, f.key, reason, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := f.outcome(t); !got.closed || got.notPlanned != strings.HasPrefix(name, "Jira/") || len(got.comments) != 0 {
+				t.Fatalf("completed close after not-planned: %+v", got)
+			}
+		})
+	}
+}

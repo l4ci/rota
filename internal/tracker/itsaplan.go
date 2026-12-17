@@ -36,6 +36,7 @@ import (
 type Itsaplan struct {
 	noMilestones
 	keyClosing
+	claimComments
 
 	rest    *REST
 	site    string
@@ -75,7 +76,7 @@ func newItsaplanTracker(ctx context.Context, d restDeps, s Settings) (*Itsaplan,
 // c, authenticated by a personal API key.
 func NewItsaplan(c connections.Connection, apiKey, project string) *Itsaplan {
 	site := strings.TrimRight(c.Site, "/")
-	return &Itsaplan{
+	t := &Itsaplan{
 		noMilestones: noMilestones{provider: "itsaplan"},
 		site:         site,
 		project:      strings.ToUpper(strings.TrimSpace(project)),
@@ -83,6 +84,8 @@ func NewItsaplan(c connections.Connection, apiKey, project string) *Itsaplan {
 			Client: &http.Client{Timeout: RESTTimeout, CheckRedirect: sameHostRedirect}},
 		ids: map[IssueKey]int{},
 	}
+	t.claimComments = newClaimComments(t, t.DeleteComment)
+	return t
 }
 
 // sameHostRedirect refuses a redirect to another host. Go forwards a custom

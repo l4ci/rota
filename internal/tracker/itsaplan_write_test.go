@@ -109,6 +109,15 @@ func TestItsaplanCloseByStateType(t *testing.T) {
 	if err := it.Reopen(ctx, key); err != nil || s.Column("MKT-1") != 10 {
 		t.Errorf("reopen canceled: %v column %d", err, s.Column("MKT-1"))
 	}
+	before := len(s.Requests())
+	if err := it.Reopen(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range s.Requests()[before:] {
+		if strings.HasPrefix(r, "PATCH ") {
+			t.Fatalf("Reopen of an open issue wrote: %s", r)
+		}
+	}
 	bare, _ := fakeItsaplan(t, itsaplantest.Options{Columns: []itsaplantest.Column{{ID: 1, Name: "Todo", StateType: "unstarted"}}})
 	k, _ := bare.Create(ctx, "a", "", nil, "")
 	if err := bare.Close(ctx, k, CloseCompleted, ""); err == nil || !strings.Contains(err.Error(), "no completed column") {
