@@ -8,7 +8,6 @@ TMP_PT="$(mktemp -d "$TMP/projects-temp.XXXXXX")"
   mkdir -p "$TMPDIR/repo"
   OUT=$(cd "$TMPDIR/repo" && "$ROTA_BIN" init --no-blocks) || vfail
   NOTICE_LINES=$(printf '%s\n' "$OUT" | awk '$0 == "project not registered: temporary directory" { n++ } END { print n+0 }')
-  echo "temp init notice lines: $NOTICE_LINES"
   [ "$NOTICE_LINES" = 1 ] || fail "temporary init must explain its skip on exactly one line: $OUT"
   [ -f "$TMPDIR/repo/.rota/config.json" ] || fail "temporary init must still seed .rota/"
   [ ! -e "$XDG_STATE_HOME/rota/projects.json" ] || fail "temporary init wrote a registry"

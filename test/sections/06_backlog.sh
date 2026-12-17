@@ -1,3 +1,10 @@
+TMP_BACKLOG="$(mktemp -d)"
+(
+  cd "$TMP_BACKLOG"
+  git init -q
+  mkdir -p .rota
+  printf '{"active":[]}\n' > .rota/status.json
+
 echo "backlog list"
 # Seed a mix of items in BACKLOG.md
 cat > .rota/BACKLOG.md <<'EOF'
@@ -164,3 +171,5 @@ OUT_PLAIN=$(hvj backlog list) || vfail
 [ "$OUT_FILTERED" = "$OUT_PLAIN" ] || fail "empty --grep should equal no-flag output"
 pass "backlog list --grep '' equals unfiltered output"
 
+)
+rm -rf "$TMP_BACKLOG"

@@ -250,6 +250,16 @@ check_section_conventions() {
   # #3133 — an identity write aimed at the cwd under another name.
   identity_config_scan "$sections_dir"/*.sh || violations=$((violations + 1))
 
+  # #1242 — head may close the pipe before printf finishes, causing SIGPIPE
+  # under pipefail. Take the first line with ${X%%$'\n'*} instead. Check here
+  # so every subset is protected, even when section 164 is not selected.
+  matches=$(grep -nHE 'printf [^|]*\| *head -n? ?-?1\b' "$sections_dir"/*.sh | grep -v '^[^:]*:[0-9]*:[[:space:]]*#' || true)
+  if [ -n "$matches" ]; then
+    printf '\033[31merror: printf piped into head -1 in a section (SIGPIPE under pipefail):\033[0m\n' >&2
+    echo "$matches" >&2
+    violations=$((violations + 1))
+  fi
+
   # #579 — a bare `VAR=$(rota ...)` aborts the section silently under set -e
   # when the verb fails (#461 hid a failure this way). Capture the exit code
   # explicitly: `|| vfail`, `|| fail "..."` or `|| rc=$?`. The linter handles
