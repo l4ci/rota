@@ -86,6 +86,11 @@ class WrapperCapturesTest(unittest.TestCase):
                               'OUT=$(ap round tick)\n')
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
+    def test_logging_before_the_verb_does_not_consume_its_status(self):
+        result, _ = self.lint('ap() { echo "running"; "$ROTA_BIN" "$@"; }\n'
+                              'OUT=$(ap round tick)\n')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,7 +19,7 @@ FUNCTION = re.compile(
     r'(.*?)(?:;[ \t]*}|\n[ \t]*})', re.M | re.S)
 STATUS_HANDLER = re.compile(
     r'\|\|\s*(?:[A-Za-z_]\w*=\$\?|(?:true|fail|vfail)\b|:(?=[;\s)]))'
-    r'|\b(?:echo|printf)\b')
+    r'|(?:^|[;\n])\s*(?:echo|printf)\b[^;\n]*\s*$')
 
 
 def wrapper_calls(wrappers):
@@ -35,7 +35,8 @@ def local_verbs(src):
 
     Section functions close with `; }` inline or a `}` on its own line.
     This follows that convention, as the capture scan does, rather than parsing
-    arbitrary shell. Helpers with a handler or status output own their exit code.
+    arbitrary shell. Explicit handlers and final status output own the exit code;
+    logging before the verb still passes the verb's status to the caller.
     """
     funcs = dict(FUNCTION.findall(src))
     wrappers = set()
