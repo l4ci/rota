@@ -106,7 +106,7 @@ func (s *Server) serve(c net.Conn) {
 		var rpcErr any
 		switch q.Method {
 		case "hello":
-			v = map[string]any{"generation": 1, "framed": q.Params["framed"], "version": "test-core", "core": map[string]string{"id": "test-core-id"}, "methods": []string{"terminal.run", "terminal.get", "terminal.read", "terminal.attach", "terminal.send", "terminal.kill", "terminal.list", "events.subscribe"}}
+			v = map[string]any{"generation": 1, "framed": q.Params["framed"], "version": "test-core", "core": map[string]string{"id": "test-core-id"}, "methods": []string{"terminal.run", "terminal.get", "terminal.read", "terminal.attach", "terminal.send", "terminal.kill", "terminal.list", "terminal.label", "events.subscribe"}}
 		case "terminal.get":
 			v = s.terminal(q.Params["terminal"].(string))
 		case "terminal.run":
