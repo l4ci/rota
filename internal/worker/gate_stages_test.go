@@ -78,6 +78,51 @@ func (f stagePRForge) PRView(context.Context, int) (tracker.PRInfo, error) {
 	return f.info, nil
 }
 
+func TestGateAlreadyMergedKeepsBranchAndMessage(t *testing.T) {
+	run := gateRun{ctx: bg, o: GateOpts{Slot: "kit", Base: "integration/r55-a", PRBase: "main", CheckOnly: true}}
+	target := GateTarget{Branch: "old-branch", PR: ghURL}
+	forged := gateForgeResult{forge: stagePRForge{info: tracker.PRInfo{State: "MERGED", Base: "main", Head: "kit/5-second"}}}
+	_, result, done, err := run.stepAlreadyMerged(landing.GateResult{}, target, forged, true)
+	if err != nil || !done || result.Verdict != landing.GateAlreadyMerged || !result.AlreadyMerged || result.Changed ||
+		result.Branch != "kit/5-second" || result.Hint != "" ||
+		result.Err != "ALREADY-MERGED kit — PR "+ghURL+" already merged into integration/r55-a; nothing to merge" {
+		t.Fatalf("already-merged result=%+v done=%v err=%v", result, done, err)
+	}
+}
+
+func TestGateNoteMergedRemotelyUsesPRBase(t *testing.T) {
+	for _, c := range []struct {
+		name, base, prBase, state string
+		remote, checkOnly, merged bool
+	}{
+		{"gate base", "main", "", "MERGED", true, false, true},
+		{"other base", "kit/5-first", "", "MERGED", true, false, false},
+		{"PR base override", "main", "main", "MERGED", true, false, true},
+		{"override excludes gate base", "integration/r55-a", "main", "MERGED", true, false, false},
+		{"open", "main", "", "OPEN", true, false, false},
+		{"check only", "main", "", "MERGED", true, true, false},
+		{"local", "main", "", "MERGED", false, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			base := "main"
+			if c.prBase != "" {
+				base = "integration/r55-a"
+			}
+			result := landing.GateResult{}
+			var forge Forge // any read in a skipped case panics
+			if c.remote && !c.checkOnly {
+				forge = stagePRForge{info: tracker.PRInfo{State: c.state, Base: c.base}}
+			}
+			run := gateRun{ctx: bg, o: GateOpts{Base: base, PRBase: c.prBase, CheckOnly: c.checkOnly},
+				remote: c.remote, forge: forge, prNum: "7", res: &result}
+			run.noteMergedRemotely()
+			if result.AlreadyMerged != c.merged {
+				t.Fatalf("AlreadyMerged=%v, want %v", result.AlreadyMerged, c.merged)
+			}
+		})
+	}
+}
+
 // The PR identity check consumes a supplied PR read and refs. It needs neither
 // forge setup nor a preceding slot-head check, and does not re-read that PR.
 func TestGatePRMatchesSuppliedHead(t *testing.T) {
@@ -137,6 +182,7 @@ func TestGatePRMatchesRetryRechecksIdentity(t *testing.T) {
 	}{
 		{"base changed", tracker.PRInfo{State: "OPEN", Head: "kit/5-second", Base: "kit/5-first", HeadSHA: head}, "targets 'kit/5-first'", false},
 		{"merged", tracker.PRInfo{State: "MERGED", Head: "kit/5-second", Base: "main", HeadSHA: head}, "is MERGED, not open", true},
+		{"merged into stacked parent", tracker.PRInfo{State: "MERGED", Head: "kit/5-second", Base: "kit/5-first", HeadSHA: head}, "is MERGED, not open", false},
 		{"closed", tracker.PRInfo{State: "CLOSED", Head: "kit/5-second", Base: "main", HeadSHA: head}, "is CLOSED, not open", false},
 		{"branch changed", tracker.PRInfo{State: "OPEN", Head: "kit/6-other", Base: "main", HeadSHA: head}, "is headed by 'kit/6-other'", false},
 		{"unchanged catches up", tracker.PRInfo{State: "OPEN", Head: "kit/5-second", Base: "main", HeadSHA: head}, "", false},

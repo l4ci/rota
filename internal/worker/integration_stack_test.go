@@ -79,6 +79,22 @@ func TestTrainOntoStacksOnOpenIntegration(t *testing.T) {
 	}
 }
 
+func TestTrainOntoSkipsPRMergedIntoPRBase(t *testing.T) {
+	w := integrationWorld(t)
+	integrationPRFor(t, w, []string{"7"})
+	w.forge("state#8", "MERGED")
+	w.forge("base#8", "main")
+	gittest.Run(t, w.dir, "push", "-q", "origin", ":w2")
+	res, err := w.train(TrainOpts{Targets: []string{"8"}, Integration: "b", Onto: "a"})
+	if err != nil || res.Verdict != landing.GatePass || res.Changed || len(res.Landed) != 0 ||
+		len(res.AlreadyMerged) != 1 || res.AlreadyMerged[0] != "8" {
+		t.Fatalf("already-merged stacked member: %+v %v", res, err)
+	}
+	if !strings.Contains(strings.Join(res.Notes, "\n"), "ALREADY-MERGED 8") {
+		t.Fatalf("missing already-merged report: %v", res.Notes)
+	}
+}
+
 func TestTrainOntoRefusals(t *testing.T) {
 	w := integrationWorld(t)
 	for name, c := range map[string]struct {
