@@ -5,9 +5,9 @@ echo "round tiers: worker model per tier, above-default reason, codex map (C9, #
 # host, which no section may reach. A fake tmux that is "not running" stands in
 # for the host that round start and status ask about.
 RT="$(mktemp -d "$TMP/round-tier.XXXXXX")"
+fixture_repo "$RT" --seed empty || fail "round tier fixture setup failed"
 (
-  cd "$RT" && git init -q -b main . && git -c user.email=a@b -c user.name=n commit -q --allow-empty -m init \
-    && mkdir -p .rota/milestones \
+  cd "$RT" && mkdir -p .rota/milestones \
     && printf '# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n' > .rota/BACKLOG.md \
     && printf -- '---\nid: M01\ntitle: "m"\nstatus: active\ndepends: []\n---\n' > .rota/milestones/M01.md
 ) || fail "round tier fixture setup failed"

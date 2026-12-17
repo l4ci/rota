@@ -11,15 +11,7 @@ BF="$TMP_BD/fake"
 mkdir -p "$BF/state" "$BF/bin" "$TMP_BD/repo/.rota"
 cp "$TESTDIR/fakes/tmux" "$BF/bin/tmux"
 chmod +x "$BF/bin/tmux"
-(
-  cd "$TMP_BD/repo"
-  git init -q -b main .
-  git config user.email t@t
-  git config user.name t
-  echo seed > seed.txt
-  git add seed.txt
-  git commit -q -m seed
-) || fail "boot-detect fixture repo setup failed"
+fixture_repo "$TMP_BD/repo" || fail "boot-detect fixture repo setup failed"
 printf '{"round":{"dispatch":"tmux"}}\n' > "$TMP_BD/repo/.rota/config.json"
 echo brief > "$TMP_BD/brief.md"
 

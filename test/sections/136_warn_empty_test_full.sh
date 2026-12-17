@@ -1,11 +1,7 @@
 echo "an empty test.full is warned about by init and round start before the gate refuses (#493)"
 
 WV="$(mktemp -d "$TMP/warnverify.XXXXXX")"
-git init -q --bare "$WV/origin.git"
-(
-  cd "$WV" && mkdir proj && cd proj && git init -q -b main . && git config user.email a@b && git config user.name n \
-    && git commit -q --allow-empty -m init && git remote add origin "$WV/origin.git" && git push -q origin main
-) || fail "warn-verify fixture setup failed"
+fixture_repo "$WV/proj" --origin "$WV/origin.git" --seed empty || fail "warn-verify fixture setup failed"
 WP="$WV/proj"
 WVENV="env -u HERDR_ENV -u HERDR_PANE_ID -u TMUX -u TMUX_PANE"
 wv() { ( cd "$WP" && $WVENV "$ROTA_BIN" "$@" 2>&1 ); }

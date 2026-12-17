@@ -5,15 +5,10 @@ TMP_RB="$(mktemp -d)"
 FKB="$TMP_RB/fake"
 mkdir -p "$FKB/tmux"
 RBPROJ="$TMP_RB/proj"
-git init -q --bare "$TMP_RB/origin.git"
+fixture_repo "$RBPROJ" --origin "$TMP_RB/origin.git" || fail "batch fixture repo setup failed"
 mkdir -p "$RBPROJ/.rota"
-(
-  cd "$RBPROJ" && git init -q -b main . && git config user.email t@t && git config user.name t \
-    && echo seed > seed.txt && git add seed.txt && git commit -q -m seed \
-    && git remote add origin "$TMP_RB/origin.git" && git push -q origin main
-) || fail "batch fixture repo setup failed"
 printf 'stub worker contract\n' > "$TMP_RB/contract.md"
-printf '{"issues":{"source":"github"},"round":{"dispatch":"tmux","brief":"%s"}}\n' "$TMP_RB/contract.md" > "$RBPROJ/.rota/config.json"
+forge_fixture "$RBPROJ" --source github --top-extra ",\"round\":{\"dispatch\":\"tmux\",\"brief\":\"$TMP_RB/contract.md\"}"
 printf 'Welcome to Claude Code\n' > "$FKB/tmux/pane"
 : > "$FKB/tmux/log"
 

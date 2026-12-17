@@ -11,15 +11,7 @@ SF="$TMP_SU/fake"
 mkdir -p "$SF/bin" "$TMP_SU/repo/.rota"
 cp "$TESTDIR/fakes/herdr" "$SF/bin/herdr"
 chmod +x "$SF/bin/herdr"
-(
-  cd "$TMP_SU/repo"
-  git init -q -b main .
-  git config user.email t@t
-  git config user.name t
-  echo seed > seed.txt
-  git add seed.txt
-  git commit -q -m seed
-) || fail "submit fixture repo setup failed"
+fixture_repo "$TMP_SU/repo" || fail "submit fixture repo setup failed"
 printf '{"round":{"dispatch":"herdr"}}\n' > "$TMP_SU/repo/.rota/config.json"
 
 su()  { ( cd "$TMP_SU/repo" && PATH="$SF/bin:$PATH" FAKE_HERDR="$SF" HERDR_ENV=1 HERDR_WORKSPACE_ID=w9 "$@" ); }

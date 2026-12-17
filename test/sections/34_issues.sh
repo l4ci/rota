@@ -14,33 +14,18 @@ TMP_PROV="$(mktemp -d)"
   git config user.email t@t
   git config user.name t
 
-  # Test 1: github.com SSH
-  git remote add origin "git@github.com:foo/bar.git"
-  out=$("$ROTA_BIN" --json issues provider | jget data.provider) || vfail
-  [ "$out" = "github" ] || { echo "github.com SSH → $out, expected github"; exit 1; }
-
-  # Test 2: gitlab.com HTTPS
-  git remote set-url origin "https://gitlab.com/foo/bar.git"
-  out=$("$ROTA_BIN" --json issues provider | jget data.provider) || vfail
-  [ "$out" = "gitlab" ] || { echo "gitlab.com HTTPS → $out, expected gitlab"; exit 1; }
-
-  # Test 3: self-hosted GitLab SSH
-  git remote set-url origin "git@gitlab.example.com:foo/bar.git"
+  # Self-hosted GitLab SSH (host table: internal/tracker TestProviderFromURL; verb: TestIssuesProvider)
+  git remote add origin "git@gitlab.example.com:foo/bar.git"
   out=$("$ROTA_BIN" --json issues provider | jget data.provider) || vfail
   [ "$out" = "gitlab" ] || { echo "self-hosted gitlab SSH → $out, expected gitlab"; exit 1; }
 
-  # Test 4: GitHub Enterprise HTTPS
-  git remote set-url origin "https://github.company.com/foo/bar.git"
-  out=$("$ROTA_BIN" --json issues provider | jget data.provider) || vfail
-  [ "$out" = "github" ] || { echo "GH Enterprise HTTPS → $out, expected github"; exit 1; }
-
-  # Test 5: no origin at all is the local forge (#889)
+  # No origin at all is the local forge (#889)
   git remote remove origin
   out=$("$ROTA_BIN" --json issues provider | jget data.provider) || vfail
   [ "$out" = "local" ] || { echo "no origin → $out, expected local"; exit 1; }
 ) || fail "issues provider classification failed (see subshell output above)"
 
-pass "issues provider classifies github/gitlab/local across 5 fixtures"
+pass "issues provider classifies github/gitlab/local across 2 fixtures"
 
 # === issues imported smoke ===
 echo "Section 32: issues imported smoke"

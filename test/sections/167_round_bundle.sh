@@ -5,15 +5,10 @@ TMP_BN="$(mktemp -d)"
 FKN="$TMP_BN/fake"
 mkdir -p "$FKN/tmux"
 BNPROJ="$TMP_BN/proj"
-git init -q --bare "$TMP_BN/origin.git"
+fixture_repo "$BNPROJ" --origin "$TMP_BN/origin.git" || fail "bundle fixture repo setup failed"
 mkdir -p "$BNPROJ/.rota"
-(
-  cd "$BNPROJ" && git init -q -b main . && git config user.email t@t && git config user.name t \
-    && echo seed > seed.txt && git add seed.txt && git commit -q -m seed \
-    && git remote add origin "$TMP_BN/origin.git" && git push -q origin main
-) || fail "bundle fixture repo setup failed"
 printf 'stub worker contract\n' > "$TMP_BN/contract.md"
-printf '{"issues":{"source":"github"},"round":{"dispatch":"tmux","brief":"%s","bundleMax":2},"test":{"fast":["echo fast"]}}\n' "$TMP_BN/contract.md" > "$BNPROJ/.rota/config.json"
+forge_fixture "$BNPROJ" --source github --top-extra ",\"round\":{\"dispatch\":\"tmux\",\"brief\":\"$TMP_BN/contract.md\",\"bundleMax\":2},\"test\":{\"fast\":[\"echo fast\"]}"
 printf 'Welcome to Claude Code\n' > "$FKN/tmux/pane"
 : > "$FKN/tmux/log"
 
@@ -96,16 +91,9 @@ rm -rf "$TMP_BN"
 TMP_BG="$(mktemp -d)"
 BGPROJ="$TMP_BG/proj"; mkdir -p "$BGPROJ/.rota"
 . "$TESTDIR/lib/forge_state.sh"
-git init -q --bare -b main "$TMP_BG/origin.git"
-(
-  cd "$BGPROJ" && git init -q -b main . && git config user.email t@t && git config user.name t \
-    && echo seed > seed.txt && git add seed.txt && git commit -q -m seed \
-    && git remote add origin "$TMP_BG/origin.git" && git push -q origin main \
-    && git checkout -q -b ben/5-thing && echo w > w.txt && git add w.txt && git commit -q -m work \
-    && git push -q origin ben/5-thing && git checkout -q main
-) || fail "bundle gate fixture repo setup failed"
+fixture_repo "$BGPROJ" --origin "$TMP_BG/origin.git" --work ben/5-thing || fail "bundle gate fixture repo setup failed"
 BGSHA="$(git -C "$BGPROJ" rev-parse ben/5-thing)"
-printf '{"issues":{"source":"github"},"ship":{"review":"none"},"test":{"full":["true"]}}\n' > "$BGPROJ/.rota/config.json"
+forge_fixture "$BGPROJ" --source github --top-extra ',"ship":{"review":"none"},"test":{"full":["true"]}'
 printf '{"slots":[{"name":"ben","branch":"ben/5-thing","task":"#5","bundle":["6","7"],"pr":"https://github.com/o/r/pull/7"}]}\n' > "$BGPROJ/.rota/workers.json"
 bg_state() { forge_state "$TMP_BG/db.json" "$BGSHA" "$1" "" "" 5 6 7; }
 bg() { ( cd "$BGPROJ" && FAKE_TRACKER_DB="$TMP_BG/db.json" ROTA_GATE_SHA_WAIT=0 PATH="$TESTDIR/fakes:$ROTA_POISON_BIN:$PATH" "$ROTA_BIN" --json "$@" 2>/dev/null ); }

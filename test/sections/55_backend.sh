@@ -19,7 +19,7 @@ TMP_GB="$(mktemp -d)"
 mkdir -p "$TMP_GB/.rota"
 (
   cd "$TMP_GB"
-  git init -q && git config user.email t@t && git config user.name t
+  fixture_repo "$PWD" --seed none || fail "fixture_repo"
   cat > .rota/BACKLOG.md <<'MD'
 # Backlog
 
@@ -124,7 +124,7 @@ echo "FileBackend complete/reopen and file-only verbs"
 TMP_CU="$(mktemp -d)"
 (
   cd "$TMP_CU"
-  git init -q && git config user.email t@t && git config user.name t
+  fixture_repo "$PWD" --seed none || fail "fixture_repo"
   echo a > a && git add a && git commit -qm "feat: work"
   C1="$(git log -1 --format=%h)"
   echo b >> a && git commit -qam "refactor(core): tidy"
@@ -250,10 +250,10 @@ TMP_IB="$(mktemp -d)"
 
 for prov in github gitlab; do
   P="$TMP_IB/$prov"; mkdir -p "$P/.rota"
-  echo "{\"forge\":{\"provider\":\"$prov\"},\"issues\":{\"source\":\"$prov\"}}" > "$P/.rota/config.json"
+  forge_fixture "$P" --source "$prov" --forge "$prov"
   (
     cd "$P"
-    git init -q && git config user.email t@t && git config user.name t
+    fixture_repo "$PWD" --seed none || fail "fixture_repo"
     export PATH="$TESTDIR/fakes:$PATH" FAKE_TRACKER_DB="$P/db.json" FAKE_TRACKER_LOG="$P/log"
     eq() { [ "$2" = "$3" ] || fail "$prov issue mode $1: expected [$2] got [$3]"; }
     rcof() { local rc=0; "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
@@ -366,7 +366,7 @@ TMP_IC="$(mktemp -d)"
 mkdir -p "$TMP_IC/new/.rota"
 (
   cd "$TMP_IC/new"
-  git init -q && git config user.email t@t && git config user.name t
+  fixture_repo "$PWD" --seed none || fail "fixture_repo"
   printf '# Backlog\n\n## Bugs\n\n- **[B01] [P1] Old bug.** d. Since: abc1234\n\n## Features\n\n## Tasks\n\n## Completed\n' > .rota/BACKLOG.md
   echo '{"bugs": 1}' > .rota/counters.json
   mkdir -p .rota/milestones
@@ -439,11 +439,11 @@ pass "item create validates tag/fields/title/body-file without writing"
 # --- issue mode -------------------------------------------------------------
 for prov in github gitlab; do
   P="$TMP_IC/$prov"; mkdir -p "$P/.rota"
-  CFG() { echo "{\"forge\":{\"provider\":\"$prov\"},\"issues\":{\"source\":\"$prov\"$1}}" > "$P/.rota/config.json"; }
+  CFG() { forge_fixture "$P" --source "$prov" --forge "$prov" --issues-extra "$1"; }
   CFG ""
   (
     cd "$P"
-    git init -q && git config user.email t@t && git config user.name t
+    fixture_repo "$PWD" --seed none || fail "fixture_repo"
     export PATH="$TESTDIR/fakes:$PATH" FAKE_TRACKER_DB="$P/db.json" FAKE_TRACKER_LOG="$P/log"
     eq() { [ "$2" = "$3" ] || fail "$prov item create $1: expected [$2] got [$3]"; }
     rcof() { local rc=0; "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
@@ -532,10 +532,10 @@ echo "Issue mode: item complete / reopen close reasons, labels, proof gate"
 TMP_IL="$(mktemp -d)"
 for prov in github gitlab; do
   P="$TMP_IL/$prov"; mkdir -p "$P/.rota"
-  echo "{\"forge\":{\"provider\":\"$prov\"},\"issues\":{\"source\":\"$prov\"}}" > "$P/.rota/config.json"
+  forge_fixture "$P" --source "$prov" --forge "$prov"
   (
     cd "$P"
-    git init -q && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m seed
+    fixture_repo "$PWD" --seed empty || fail "fixture_repo"
     export PATH="$TESTDIR/fakes:$PATH" FAKE_TRACKER_DB="$P/db.json" FAKE_TRACKER_LOG="$P/log"
     eq() { [ "$2" = "$3" ] || fail "$prov lifecycle $1: expected [$2] got [$3]"; }
     rcof() { local rc=0; "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
@@ -621,7 +621,7 @@ print(",".join(c["body"].rsplit("\n", 1)[-1] for c in i["comments"] if not c["bo
     eq "recomplete" "closed|completed|type:task|Done in \`abc1234\` // Done in \`def5678\`" "$(IV 1)"
 
     # custom blocked label name
-    echo "{\"forge\":{\"provider\":\"$prov\"},\"issues\":{\"source\":\"$prov\",\"labels\":{\"blocked\":\"stuck\"}}}" > "$P/.rota/config.json"
+    forge_fixture "$P" --source "$prov" --forge "$prov" --issues-extra ',"labels":{"blocked":"stuck"}'
     DONE T6 --commit abc1234 --reason blocked >/dev/null
     eq "custom blocked label" "open||in-progress,stuck,type:task|Blocked // Blocked" "$(IV 6)"
     pass "$prov: item complete / reopen close reasons, labels, gate, idempotency"
