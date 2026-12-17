@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	_ "github.com/l4ci/rota/internal/testiso"
 )
 
 // decideQuoted is decide for a line that holds double quotes.
@@ -65,5 +67,90 @@ func TestGuardHookRunningCommandPlainConfigAllowed(t *testing.T) {
 				t.Errorf("denied %q: %s", line, got)
 			}
 		})
+	}
+}
+
+func TestGuardHomeConfigRoutes(t *testing.T) {
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME"} {
+		for _, prefix := range []string{name + "=/x ", "env " + name + "=/x ", "export " + name + "=/x; ", "declare -x " + name + "=/x; "} {
+			for _, command := range []string{"git commit -m x", "git merge topic", "git push origin " + gBranch} {
+				line := prefix + command
+				t.Run(line, func(t *testing.T) {
+					if got := decideQuoted(t, line, repoGit("origin", gBranch)); !strings.Contains(got, "per-call config") {
+						t.Fatalf("reason = %q, want per-call config refusal", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestGuardPersistentConfigIncludes(t *testing.T) {
+	for _, line := range []string{
+		"git config include.path /f",
+		"git config --global include.path /f",
+		"git config includeIf.gitdir:/x/.path /f",
+		"git config --add INCLUDE.path /f",
+		"git config set --local includeIf.onbranch:topic.path /f",
+		"git config --replace-all include.path /f old",
+		"git config -f /config include.path /f",
+		"git config include.path /f; git commit -m x",
+		"echo /f | xargs git config include.path",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := decideQuoted(t, line, repoGit("origin", gBranch)); !strings.Contains(got, "git config") || !strings.Contains(got, "include") {
+				t.Fatalf("reason = %q, want config include refusal", got)
+			}
+		})
+	}
+}
+
+func TestGuardHomeAndIncludePlainCommandsAllowed(t *testing.T) {
+	for _, line := range []string{
+		"HOME=/x go test ./...",
+		"HOME=/x bash test/example.sh",
+		"XDG_CONFIG_HOME=/x go test ./...",
+		"env HOME=/x go test ./...",
+		"export HOME=/x; go test ./...",
+		"HOME=/x git status",
+		"env XDG_CONFIG_HOME=/x git diff",
+		"export HOME=/x; git log -1",
+		"export XDG_CONFIG_HOME=/x; git status",
+		"export HOME=/x; unset HOME; git commit -m x",
+		"export XDG_CONFIG_HOME=/x; unset XDG_CONFIG_HOME; git push origin " + gBranch,
+		"HOME=/x go test ./...; git commit -m x",
+		"env XDG_CONFIG_HOME=/x git status; git commit -m x",
+		"git commit -m x",
+		"git -c user.name=x commit -m x",
+		"git config user.name x",
+		"git config --global color.ui auto",
+		"git config user.name include.path",
+		"git config set user.name includeIf.example.path",
+		"git config --get include.path",
+		"git config get includeIf.gitdir:/x/.path",
+		"git config include.path",
+		"git config --unset include.path",
+		"git config unset --value /f include.path",
+		"git config --unset-all include.path /f",
+	} {
+		t.Run(line, func(t *testing.T) {
+			if got := decideQuoted(t, line, repoGit("origin", gBranch)); got != "" {
+				t.Fatalf("denied %q: %s", line, got)
+			}
+		})
+	}
+}
+
+func TestGuardHomeExportExpansion(t *testing.T) {
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME"} {
+		prefix := "export " + name + `="$CONFIG_HOME"; `
+		for _, command := range []string{"git status", "go test ./internal/git"} {
+			if got := decideQuoted(t, prefix+command, repoGit("origin", gBranch)); got != "" {
+				t.Errorf("denied %q: %s", prefix+command, got)
+			}
+		}
+		if got := decideQuoted(t, prefix+"git commit -m x", repoGit("origin", gBranch)); !strings.Contains(got, "per-call config") {
+			t.Errorf("reason = %q, want per-call config refusal", got)
+		}
 	}
 }

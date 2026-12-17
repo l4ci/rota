@@ -52,7 +52,8 @@ var ansiEscape = regexp.MustCompile(`\$'[^']*\\`)
 // The effective directory follows cd, pushd/popd, `git -C`, and the chdir
 // options of env (-C) and sudo (-D); GIT_DIR and GIT_WORK_TREE (inline or via
 // env) redirect the git call they prefix, and an `export` (or `declare -x`)
-// of them or of GIT_CONFIG* redirects every later call on the line until `unset`. A cd inside ( ... ) is not scoped:
+// of them, GIT_CONFIG*, HOME or XDG_CONFIG_HOME redirects every later call on
+// the line until `unset`. A cd inside ( ... ) is not scoped:
 // `(cd /repo); git reset --hard` stays denied, though the second command runs
 // in the slot's worktree. That false deny is the safe direction, and the parser
 // flattens groups, so scoping them is not worth a second parser.
@@ -167,13 +168,12 @@ var shellKeywords = map[string]bool{
 }
 
 // scope is what a prefix of one command changes for the command it wraps:
-// a directory (env -C, sudo -D) and the GIT_DIR, GIT_WORK_TREE and GIT_CONFIG*
-// variables.
+// a directory (env -C, sudo -D) and git's repository and config variables.
 type scope struct {
 	dir              string // meaningful when chdir is set; "" then means unknown
 	chdir            bool
 	gitDir, workTree string
-	config           configFacts // what the GIT_CONFIG* variables set
+	config           configFacts // what git's config variables set
 	// supplier names the wrapper (xargs, parallel, find -exec) that adds
 	// arguments the guard cannot read; "" for none.
 	supplier string
@@ -195,20 +195,20 @@ func (s *scope) assign(a string, lost bool) {
 	case "GIT_WORK_TREE":
 		s.workTree = v
 	default:
-		if strings.HasPrefix(k, "GIT_CONFIG") {
+		if strings.HasPrefix(k, "GIT_CONFIG") || k == "HOME" || k == "XDG_CONFIG_HOME" {
 			s.config.addEnv(a, k, v, lost)
 		}
 	}
 }
 
-// exported holds the GIT_DIR, GIT_WORK_TREE and GIT_CONFIG* variables an
+// exported holds git's repository and config variables an
 // earlier `export` on the line left set, by name. They apply to every later
 // command, as an inline prefix does to its own.
 type exported map[string]string
 
 // gitVar reports a name that redirects git.
 func gitVar(k string) bool {
-	return k == "GIT_DIR" || k == "GIT_WORK_TREE" || strings.HasPrefix(k, "GIT_CONFIG")
+	return k == "GIT_DIR" || k == "GIT_WORK_TREE" || strings.HasPrefix(k, "GIT_CONFIG") || k == "HOME" || k == "XDG_CONFIG_HOME"
 }
 
 // seed adds the exported variables to sc, under the ones the command set
@@ -236,6 +236,8 @@ func (e exported) seed(sc scope) scope {
 // NAME=value that names a git variable) and `unset` (clears the names). A
 // value the guard cannot read, a substitution or an expansion, is a guard error
 // (Guard denies it on a line that names git): the variable could point anywhere.
+// HOME and XDG_CONFIG_HOME only mark opaque config; their values need not be
+// resolved, so hook-free git and non-git commands can still pass.
 func (g *guard) declare(prog string, args []string, lost []bool) error {
 	switch prog {
 	case "unset":
@@ -257,7 +259,7 @@ func (g *guard) declare(prog string, args []string, lost []bool) error {
 		if strings.HasPrefix(a, "-") || !gitVar(k) || !hasValue {
 			continue
 		}
-		if hidden(v, lost[i]) {
+		if hidden(v, lost[i]) && k != "HOME" && k != "XDG_CONFIG_HOME" {
 			return guardErr("export of " + k + " with a value the guard cannot read")
 		}
 		if g.exp == nil {
