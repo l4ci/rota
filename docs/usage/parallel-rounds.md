@@ -856,11 +856,18 @@ plain command:
   it does not read (`-c include.path=…`, `GIT_CONFIG_GLOBAL=…`) is refused unless the
   subcommand is a git builtin, which no alias can replace.
 - A config file the guard does not read (`-c include.path=…`, `-c includeIf.…`,
-  `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, or such a key in
+  `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `HOME`, `XDG_CONFIG_HOME`, or such a key in
   `GIT_CONFIG_PARAMETERS`) can set `core.hooksPath` or remap a push. It is refused under
   `git push`, whatever its refspec, and under every other subcommand that runs hooks
   (`commit`, `merge`, `rebase`, …, or a non-builtin). Subcommands that run no hook, such
-  as `git status`, stay allowed. The guard does not read the file.
+  as `git status`, stay allowed. `HOME` and `XDG_CONFIG_HOME` assignments count inline,
+  through `env`, or exported earlier on the command line; they select Git's global config
+  directories. They remain allowed for non-git commands such as `HOME=/x go test ./...`.
+  The guard does not read the file.
+- Persistent `git config include.*` and `includeIf.*` writes are refused: the included
+  file could disable worker hooks or redirect a later push. This includes global and local
+  writes and `git config set`. Reads and removals pass, as do ordinary config writes such
+  as `git config user.name x`.
 - Persistent alias writes (`git config alias.*` and `gh alias set`) are refused when
   the target is one the guard would refuse as a plain command (a `push`, `pr merge`,
   `add -A`, `clean -fd`, `branch -D`; read through the same walk, so leading options,
