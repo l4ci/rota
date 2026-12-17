@@ -3,11 +3,13 @@ package round
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -96,5 +98,27 @@ func TestAssessRefusesUnreadableBody(t *testing.T) {
 	be.add("3", "T", "M01", false, "## Acceptance\n- [ ] ok\n")
 	if _, err := AssessScoped(be, "3", nil, nil, nil, false, "", false); err == nil || !strings.Contains(err.Error(), "forge offline") {
 		t.Fatalf("err = %v, want the read error", err)
+	}
+}
+
+// One item whose comments cannot be read is not ready, names the error, and
+// leaves the rest of the slate intact; assign still refuses it outright.
+func TestCandidatesKeepTheSlateWhenOneItemIsUnreadable(t *testing.T) {
+	f := openPRFixture(t)
+	f.be.commentsErrFor = map[string]error{"13": errors.New("forge offline")}
+	cands, err := f.env.Candidates(bg, f.root, f.be, CandidateOpts{Scope: roundcfg.ScopeMilestone})
+	if err != nil {
+		t.Fatalf("one unreadable item must not blank the slate: %v", err)
+	}
+	seen := map[string]Candidate{}
+	for _, c := range cands {
+		seen[c.ID] = c
+	}
+	if len(seen) < 2 || seen["12"].ID == "" || !seen["12"].Ready() {
+		t.Fatalf("other candidates must stay: %+v", seen)
+	}
+	bad := seen["13"]
+	if bad.Ready() || !strings.Contains(fmt.Sprint(bad.Checks), "forge offline") {
+		t.Fatalf("13 = %+v, want not ready naming the read error", bad.Checks)
 	}
 }

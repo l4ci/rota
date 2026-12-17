@@ -38,10 +38,11 @@ type fakeRemote struct {
 	closedLabelled []int        // closed issues still carrying the label
 	closedIssues   []tracker.Issue
 	prsErr         error
-	detailErr      error         // Detail fails with it
-	commentsErr    error         // Comments fails with it
-	commentsCalls  int           // Comments calls, counted before the failure
-	stateErrs      map[int]error // PR number -> PRState failure
+	detailErr      error            // Detail fails with it
+	commentsErr    error            // Comments fails with it
+	commentsErrFor map[string]error // Comments fails for these refs only
+	commentsCalls  int              // Comments calls, counted before the failure
+	stateErrs      map[int]error    // PR number -> PRState failure
 	addErr         error
 	commentErr     error // AddComment fails with it
 	removeErr      error
@@ -401,6 +402,9 @@ func (f *fakeRemote) AddComment(ref, kind, text string) (string, error) {
 
 func (f *fakeRemote) Comments(ref, kind string) ([]backlog.Comment, error) {
 	f.commentsCalls++
+	if err := f.commentsErrFor[ref]; err != nil {
+		return nil, err
+	}
 	if f.commentsErr != nil {
 		return nil, f.commentsErr
 	}

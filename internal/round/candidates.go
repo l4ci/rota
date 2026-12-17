@@ -187,7 +187,9 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 		}
 		r, err := AssessScoped(be, it.ID, tracked, o.Shared, inFlight, false, "", o.BlockScopeOverlap)
 		if err != nil {
-			return nil, err
+			// One unreadable item must not blank the slate: it reads not ready,
+			// naming the error. Assign and adopt still refuse on the error.
+			r.Checks = append(r.Checks, Check{Name: CheckRead, OK: false, Detail: []string{err.Error()}})
 		}
 		ms := milestone.IDs(it.Fields.Get("milestone"))
 		scopes, src := ItemScopeSource(be, it.ID)

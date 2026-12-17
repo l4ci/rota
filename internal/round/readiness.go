@@ -29,6 +29,7 @@ const (
 	CheckDependencies = "dependencies"
 	CheckOverlap      = "overlap"
 	CheckTemplate     = "template"
+	CheckRead         = "read"
 )
 
 // Check is one readiness check of one item.
@@ -254,6 +255,9 @@ func readItem(be backlog.Backend, id string) (itemRead, error) {
 		derr = nil // an item that is gone fails the checks below by itself
 	}
 	cs, cerr := be.Comments(id, "")
+	if exitmap.IsNotFound(cerr) {
+		cerr = nil
+	}
 	return itemRead{body: body, comments: cs}, errors.Join(derr, cerr)
 }
 
