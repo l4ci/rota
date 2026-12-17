@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/l4ci/rota/internal/usagelimit"
 )
 
 // maxResetAhead bounds a reset time read from text: a longer wait is more
@@ -86,44 +88,19 @@ type Data struct {
 	Known    bool
 }
 
-type rateWindow struct {
-	Used   *float64 `json:"used_percentage"`
-	Resets *float64 `json:"resets_at"`
-}
-
 // DataFromRateLimits reads the `rateLimits` the statusline dump stored (D1):
 // `five_hour` and `seven_day`, each with `used_percentage` and `resets_at` in
 // epoch seconds. A window at 100 or more with a reset still ahead is a limit;
 // with both, the later reset is the one.
 func DataFromRateLimits(raw json.RawMessage, now time.Time) Data {
 	var d Data
-	if len(raw) == 0 {
-		return d
-	}
-	var rl struct {
-		Five  *rateWindow `json:"five_hour"`
-		Seven *rateWindow `json:"seven_day"`
-	}
-	if json.Unmarshal(raw, &rl) != nil {
-		return d
-	}
-	for _, w := range []struct {
-		name string
-		win  *rateWindow
-	}{{WindowFiveHour, rl.Five}, {WindowSevenDay, rl.Seven}} {
-		if w.win == nil || w.win.Used == nil {
-			continue
-		}
+	for _, w := range usagelimit.DecodeWindows(raw) {
 		d.Known = true
-		if *w.win.Used < 100 || w.win.Resets == nil {
+		if w.Used < 100 || w.ResetsAt == nil || !w.ResetsAt.After(now) {
 			continue
 		}
-		at := time.Unix(int64(*w.win.Resets), 0).UTC()
-		if !at.After(now) {
-			continue
-		}
-		if !d.Limited || at.After(d.ResetsAt) {
-			d.Window, d.ResetsAt, d.Limited = w.name, at, true
+		if !d.Limited || w.ResetsAt.After(d.ResetsAt) {
+			d.Window, d.ResetsAt, d.Limited = w.Name, *w.ResetsAt, true
 		}
 	}
 	return d

@@ -70,60 +70,78 @@ func Install(ctx context.Context, run git.Runner, poolRoot, wt string) error {
 		return err
 	}
 	r := git.Repo{Dir: wt, Runner: run}
-	current, ok, err := r.Output(ctx, "config", "--get", "core.hooksPath")
+	project, err := captureProjectHooks(ctx, r, dir)
 	if err != nil {
 		return err
-	}
-	if current != dir {
-		if !ok {
-			cd, _, err := git.CommonDirVia(ctx, run, wt)
-			if err != nil {
-				return err
-			}
-			current = filepath.Join(cd, "hooks")
-		} else if !filepath.IsAbs(current) {
-			current = filepath.Join(wt, current)
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(dir, "project-path"), []byte(current), 0o600); err != nil {
-			return err
-		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "pool-root"), []byte(repos.Realpath(poolRoot)), 0o600); err != nil {
 		return err
 	}
-	original, err := os.ReadFile(filepath.Join(dir, "project-path"))
-	if err != nil {
+	if err := linkProjectHooks(dir, project); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(string(original))
+	if err := writePushGuard(dir); err != nil {
+		return err
+	}
+	if err := enableWorktreeConfig(ctx, r); err != nil {
+		return err
+	}
+	return r.Check(ctx, "config", "--worktree", "core.hooksPath", dir)
+}
+
+// captureProjectHooks saves the effective project path before hooksPath is
+// replaced; on reinstall, the saved path remains the source of project hooks.
+func captureProjectHooks(ctx context.Context, r git.Repo, dir string) (string, error) {
+	current, ok, err := r.Output(ctx, "config", "--get", "core.hooksPath")
+	if err != nil {
+		return "", err
+	}
+	if current == dir {
+		original, err := os.ReadFile(filepath.Join(dir, "project-path"))
+		return string(original), err
+	}
+	if !ok {
+		cd, _, err := git.CommonDirVia(ctx, r.Runner, r.Dir)
+		if err != nil {
+			return "", err
+		}
+		current = filepath.Join(cd, "hooks")
+	} else if !filepath.IsAbs(current) {
+		current = filepath.Join(r.Dir, current)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	return current, os.WriteFile(filepath.Join(dir, "project-path"), []byte(current), 0o600)
+}
+
+func linkProjectHooks(dir, project string) error {
+	entries, err := os.ReadDir(project)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	var names []string
 	for _, ent := range entries {
-		if ent.Name() == "pre-push" {
-			continue
-		}
-		target := filepath.Join(dir, ent.Name())
-		if _, err := os.Lstat(target); os.IsNotExist(err) {
-			if err := os.Symlink(filepath.Join(string(original), ent.Name()), target); err != nil {
-				return err
-			}
+		if ent.Name() != "pre-push" {
+			names = append(names, ent.Name())
 		}
 	}
 	// Link standard hook names even when the project has not installed them
 	// yet. Git ignores dangling links; they become active as soon as the
 	// project creates their targets.
-	for _, name := range strings.Fields(`applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-receive update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change`) {
+	names = append(names, strings.Fields(`applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-receive update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change`)...)
+	for _, name := range names {
 		target := filepath.Join(dir, name)
 		if _, err := os.Lstat(target); os.IsNotExist(err) {
-			if err := os.Symlink(filepath.Join(string(original), name), target); err != nil {
+			if err := os.Symlink(filepath.Join(project, name), target); err != nil {
 				return err
 			}
 		}
 	}
+	return nil
+}
+
+func writePushGuard(dir string) error {
 	exe, err := Executable()
 	if err != nil {
 		return fmt.Errorf("resolve installing rota binary: %w", err)
@@ -131,31 +149,27 @@ func Install(ctx context.Context, run git.Runner, poolRoot, wt string) error {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	if err := os.WriteFile(filepath.Join(dir, "pre-push"), []byte(hookScript(exe)), 0o755); err != nil {
-		return err
-	}
+	return os.WriteFile(filepath.Join(dir, "pre-push"), []byte(hookScript(exe)), 0o755)
+}
+
+func enableWorktreeConfig(ctx context.Context, r git.Repo) error {
 	// Enabling worktree config must not make shared core.worktree/core.bare
 	// settings apply to linked worktrees. Refuse that unusual layout rather
 	// than silently change how the main checkout is interpreted.
 	enabled, _, err := r.Output(ctx, "config", "--bool", "extensions.worktreeConfig")
-	if err != nil {
+	if err != nil || enabled == "true" {
 		return err
 	}
-	if enabled != "true" {
-		for _, key := range []string{"core.worktree", "core.bare"} {
-			value, present, err := r.Output(ctx, "config", "--local", "--get", key)
-			if err != nil {
-				return err
-			}
-			if present && (key == "core.worktree" || strings.EqualFold(value, "true")) {
-				return fmt.Errorf("move shared %s to main worktree config before installing worker hooks", key)
-			}
-		}
-		if err := r.Check(ctx, "config", "--local", "extensions.worktreeConfig", "true"); err != nil {
+	for _, key := range []string{"core.worktree", "core.bare"} {
+		value, present, err := r.Output(ctx, "config", "--local", "--get", key)
+		if err != nil {
 			return err
 		}
+		if present && (key == "core.worktree" || strings.EqualFold(value, "true")) {
+			return fmt.Errorf("move shared %s to main worktree config before installing worker hooks", key)
+		}
 	}
-	return r.Check(ctx, "config", "--worktree", "core.hooksPath", dir)
+	return r.Check(ctx, "config", "--local", "extensions.worktreeConfig", "true")
 }
 
 // ProjectHook returns the saved hook path, interpreted from the worker root.

@@ -7,42 +7,26 @@ import (
 
 	"github.com/l4ci/rota/internal/keepstate"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/usagelimit"
 )
 
 // Window names of rateLimits.
 const (
-	WindowFiveHour = "five_hour"
-	WindowSevenDay = "seven_day"
+	WindowFiveHour = usagelimit.WindowFiveHour
+	WindowSevenDay = usagelimit.WindowSevenDay
 )
 
 // UsageOf reads the fuller of the two rate-limit windows of a session file's
 // `rateLimits` (`used_percentage`, `resets_at` in epoch seconds). ok is false
 // when there is no reading, as with API billing. Ties go to the 5-hour window.
 func UsageOf(raw json.RawMessage) (window string, pct float64, resetsAt string, ok bool) {
-	if len(raw) == 0 {
-		return
-	}
-	type win struct {
-		Used   *float64 `json:"used_percentage"`
-		Resets *float64 `json:"resets_at"`
-	}
-	var rl struct {
-		Five  *win `json:"five_hour"`
-		Seven *win `json:"seven_day"`
-	}
-	if json.Unmarshal(raw, &rl) != nil {
-		return
-	}
-	for _, c := range []struct {
-		name string
-		w    *win
-	}{{WindowFiveHour, rl.Five}, {WindowSevenDay, rl.Seven}} {
-		if c.w == nil || c.w.Used == nil || (ok && *c.w.Used <= pct) {
+	for _, w := range usagelimit.DecodeWindows(raw) {
+		if ok && w.Used <= pct {
 			continue
 		}
-		window, pct, ok, resetsAt = c.name, *c.w.Used, true, ""
-		if c.w.Resets != nil {
-			resetsAt = stamp.Format(time.Unix(int64(*c.w.Resets), 0))
+		window, pct, ok, resetsAt = w.Name, w.Used, true, ""
+		if w.ResetsAt != nil {
+			resetsAt = stamp.Format(*w.ResetsAt)
 		}
 	}
 	return
