@@ -192,12 +192,13 @@ func PoolRoot(ctx context.Context, run git.Runner, wt string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "pool-root"))
+	path := filepath.Join(dir, "pool-root")
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
 	if !filepath.IsAbs(string(b)) {
-		return "", fmt.Errorf("worker hook has no absolute pool root")
+		return "", fmt.Errorf("worker hook file %s has no absolute pool root", path)
 	}
 	return string(b), nil
 }

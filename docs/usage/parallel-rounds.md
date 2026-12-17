@@ -916,6 +916,18 @@ hook through a worktree-local `core.hooksPath` and `extensions.worktreeConfig`; 
 worktrees keep their own hooks. The project's existing pre-push hook runs afterward with the
 same arguments and input, including hooks managed through a project `core.hooksPath`. Other
 project hooks remain linked through, including standard hooks added after slot creation.
+If the hook's saved `pool-root` file is missing, rota checks the worker registry in the main
+checkout (the parent of the git common dir). A worktree not registered there, such as one
+created with plain `git worktree add`, passes without rota checks if its private `rota-hooks`
+directory is absent and `core.hooksPath` does not point there. Either sign of an installed
+worker hook keeps the push refused, even when the pool registry lives elsewhere.
+A registered slot or an
+unreadable fallback registry stops the push with exit 4. Unreadable `pool-root` files and
+files that contain a relative path also stop the push with exit 4.
+The refusal names the metadata file and the reinstall commands.
+From the pool checkout, the orchestrator can rerun `rota round start` for round slots,
+or `rota worker pool init --slots <n> --base <branch>` with the existing settings for
+numbered slots, to reinstall the worker hook.
 Existing standalone worker clones also keep their own hook configuration; a plain
 subdirectory inside another checkout is refused. The text guard stays as an early refusal and rejects
 `git push --no-verify` and changes to `core.hooksPath` without adding new shell parsing rules.
