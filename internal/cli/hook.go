@@ -427,20 +427,19 @@ func hookGuardFor(c *Ctx, hc hookContext) (Result, error) {
 		return strings.TrimSpace(r.Stdout), nil
 	}
 	d := hook.DecidePreTool(hook.PreToolRequest{
-		Payload:   hc.payload,
-		CanRecall: hc.root != "" && hc.commonDir != "",
+		Payload:    hc.payload,
+		DefaultCwd: hc.cwd,
+		CanRecall:  hc.root != "" && hc.commonDir != "",
 		Recall: hook.RecallRequest{
-			Payload: hc.payload, DefaultCwd: hc.cwd,
-			Entries: func(_, file string) ([]knowledge.PathEntry, error) {
-				return st.PathEntries(file)
-			},
-			CommonDir: func(string) (string, error) { return hc.commonDir, nil }, Now: hc.now,
+			Entries:   st.PathEntries,
+			CommonDir: func() (string, error) { return hc.commonDir, nil },
+			Now:       hc.now,
 		},
 		GuardWorker: hc.slot != "",
 		// An unresolved base ("") leaves only main/master guarded: the guard
 		// never blocks on its own malfunction.
 		Guard: hook.GuardRequest{
-			Payload: hc.payload, Slot: hc.slot, DefaultCwd: hc.cwd, Git: gitOut,
+			Slot: hc.slot, Git: gitOut,
 			Bases: func() []string { return hookGuardBases(c, hc) },
 		},
 	})

@@ -19,13 +19,35 @@ import (
 // the commands before it left. lost[i][j] says word cmds[i][j] held a
 // substitution, whose text the word no longer has.
 type parsed struct {
-	cmds     [][]string
-	lost     [][]bool
-	split    [][]bool // word held an unquoted expansion
-	pattern  [][]bool // word held an unquoted brace group or glob
-	opaque   [][]bool // word held a brace group with a quoted or escaped brace or comma
+	cmds     [][]word
 	nested   []string
 	nestedBy []int
+}
+
+// word is one argv word with what the scanner saw in it.
+type word struct {
+	text    string
+	lost    bool // held a substitution, whose text the word no longer has
+	split   bool // held an unquoted expansion
+	pattern bool // held an unquoted brace group or glob
+	opaque  bool // held a brace group with a quoted or escaped brace or comma
+}
+
+// texts and losses split a command into the parallel views the guard walks.
+func texts(ws []word) []string {
+	out := make([]string, len(ws))
+	for i, w := range ws {
+		out[i] = w.text
+	}
+	return out
+}
+
+func losses(ws []word) []bool {
+	out := make([]bool, len(ws))
+	for i, w := range ws {
+		out[i] = w.lost
+	}
+	return out
 }
 
 type scanner struct {
@@ -37,19 +59,14 @@ type scanner struct {
 func parseScript(s string) (parsed, error) {
 	sc := &scanner{Scanner: shlex.Scanner{S: s}}
 	var p parsed
-	var cur []string
-	var curLost, curSplit, curPattern, curOpaque []bool
+	var cur []word
 	lastEnd := -1 // index just past the last word, for `2>file` fd prefixes
 	flush := func() {
 		if len(cur) > 0 {
 			p.cmds = append(p.cmds, cur)
-			p.lost = append(p.lost, curLost)
-			p.split = append(p.split, curSplit)
-			p.pattern = append(p.pattern, curPattern)
-			p.opaque = append(p.opaque, curOpaque)
 			p.nestedBy = append(p.nestedBy, len(sc.Nested))
 		}
-		cur, curLost, curSplit, curPattern, curOpaque = nil, nil, nil, nil, nil
+		cur = nil
 	}
 	for sc.I < len(sc.S) {
 		c := sc.S[sc.I]
@@ -90,10 +107,6 @@ func parseScript(s string) (parsed, error) {
 				continue
 			}
 			cur = dropFdPrefix(cur, lastEnd, sc.I)
-			curLost = curLost[:len(cur)]
-			curSplit = curSplit[:len(cur)]
-			curPattern = curPattern[:len(cur)]
-			curOpaque = curOpaque[:len(cur)]
 			if err := sc.redirect(); err != nil {
 				return p, err
 			}
@@ -109,11 +122,13 @@ func parseScript(s string) (parsed, error) {
 			if err != nil {
 				return p, err
 			}
-			cur = append(cur, w)
-			curLost = append(curLost, sc.Dropped > dropped)
-			curSplit = append(curSplit, sc.Split > split)
-			curOpaque = append(curOpaque, sc.Opaque > opaque)
-			curPattern = append(curPattern, patternWord(w, sc.Pattern-pattern, sc.Query-query))
+			cur = append(cur, word{
+				text:    w,
+				lost:    sc.Dropped > dropped,
+				split:   sc.Split > split,
+				opaque:  sc.Opaque > opaque,
+				pattern: patternWord(w, sc.Pattern-pattern, sc.Query-query),
+			})
 			lastEnd = sc.I
 		}
 	}
@@ -135,8 +150,8 @@ func patternWord(w string, n, q int) bool {
 }
 
 // dropFdPrefix removes a bare-digit word glued to a redirection (`2>x`).
-func dropFdPrefix(cur []string, lastEnd, at int) []string {
-	if n := len(cur); n > 0 && lastEnd == at && isDigits(cur[n-1]) {
+func dropFdPrefix(cur []word, lastEnd, at int) []word {
+	if n := len(cur); n > 0 && lastEnd == at && isDigits(cur[n-1].text) {
 		return cur[:n-1]
 	}
 	return cur

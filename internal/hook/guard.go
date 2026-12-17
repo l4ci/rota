@@ -72,16 +72,14 @@ func Guard(command string, env GuardEnv) string {
 }
 
 type guard struct {
-	env     GuardEnv
-	cwd     string   // "" once a cd made it unknowable
-	line    string   // the whole command line, for the mentions-git check
-	lossy   bool     // the script being read came from a word that lost a substitution
-	wrap    scope    // the scope every command of the script being read starts in (parallel)
-	exp     exported // git variables an earlier export on the line set
-	reason  string
-	split   map[string]bool // words of the command being read that held an unquoted expansion
-	pattern map[string]bool // words of the command being read that held an unquoted brace group or glob
-	quoted  map[string]bool // words whose brace group holds a quoted or escaped brace or comma
+	env    GuardEnv
+	cwd    string   // "" once a cd made it unknowable
+	line   string   // the whole command line, for the mentions-git check
+	lossy  bool     // the script being read came from a word that lost a substitution
+	wrap   scope    // the scope every command of the script being read starts in (parallel)
+	exp    exported // git variables an earlier export on the line set
+	reason string
+	flags  map[string]word // what the scanner saw in the words of the command being read, by text
 }
 
 type guardErr string
@@ -92,6 +90,18 @@ func (g *guard) deny(format string, a ...any) {
 	if g.reason == "" {
 		g.reason = fmt.Sprintf(format, a...)
 	}
+}
+
+// probe runs a guard check on the side and reports whether it would deny or
+// fail. The reason it set is dropped and the one held before is restored, so a
+// probe never leaks or swallows a reason.
+func (g *guard) probe(run func() error) bool {
+	saved := g.reason
+	g.reason = ""
+	err := run()
+	denied := g.reason != "" || err != nil
+	g.reason = saved
+	return denied
 }
 
 func (g *guard) script(s string, depth int) error {
@@ -127,25 +137,15 @@ func (g *guard) script(s string, depth int) error {
 		if g.reason != "" {
 			return nil
 		}
-		saved, savedPattern, savedQuoted := g.split, g.pattern, g.quoted
-		g.split, g.pattern, g.quoted = map[string]bool{}, map[string]bool{}, map[string]bool{}
-		for j, sp := range p.split[i] {
-			if sp {
-				g.split[w[j]] = true
-			}
+		saved := g.flags
+		g.flags = make(map[string]word, len(w))
+		for _, x := range w {
+			f := g.flags[x.text]
+			f.split, f.pattern, f.opaque = f.split || x.split, f.pattern || x.pattern, f.opaque || x.opaque
+			g.flags[x.text] = f
 		}
-		for j, pt := range p.pattern[i] {
-			if pt {
-				g.pattern[w[j]] = true
-			}
-		}
-		for j, op := range p.opaque[i] {
-			if op {
-				g.quoted[w[j]] = true
-			}
-		}
-		err := g.command(w, p.lost[i], depth, g.wrap)
-		g.split, g.pattern, g.quoted = saved, savedPattern, savedQuoted
+		err := g.command(texts(w), losses(w), depth, g.wrap)
+		g.flags = saved
 		if err != nil {
 			return err
 		}
@@ -413,41 +413,26 @@ func (g *guard) expandedProgram(args []string, sc scope) error {
 		return nil
 	}
 	sc.probe = true
-	saved := g.reason
-	g.reason = ""
-	err := g.git(guardCall{program: "git", args: args, scope: sc})
-	denied := g.reason != "" || err != nil
-	if !denied {
-		// The expansion may also yield the subcommand (`$(echo git push) -f`).
-		// Only push is assumed: it reaches shared branches, and assuming branch
-		// or clean would deny `$X -d foo` and `$X -f bar`.
-		g.reason = ""
-		err = g.git(guardCall{program: "git", args: append([]string{"push"}, pushProbeArgs(args)...), scope: sc})
-		denied = g.reason != "" || err != nil
-	}
-	g.reason = saved
-	if denied {
+	// The expansion may also yield the subcommand (`$(echo git push) -f`).
+	// Only push is assumed: it reaches shared branches, and assuming branch
+	// or clean would deny `$X -d foo` and `$X -f bar`.
+	if g.probe(func() error { return g.git(guardCall{program: "git", args: args, scope: sc}) }) ||
+		g.probe(func() error {
+			return g.git(guardCall{program: "git", args: append([]string{"push"}, pushProbeArgs(args)...), scope: sc})
+		}) {
 		g.deny("guard cannot read the program name, built by an expansion, and the arguments would be a guarded git call if it were git; run the command plainly")
 		return nil
 	}
 	// The same unknown program can be a forge CLI. Probe only literal
 	// operations; hidden arguments of an ordinary editor remain data.
 	for _, cli := range []forgeCLI{ghCLI, glabCLI} {
-		g.reason = ""
-		err = g.forge(cli, guardCall{program: cli.name, args: args, scope: sc})
-		denied = g.reason != "" || err != nil
-		g.reason = saved
-		if denied {
+		if g.probe(func() error { return g.forge(cli, guardCall{program: cli.name, args: args, scope: sc}) }) {
 			g.deny("guard cannot read the program name, built by an expansion, and the arguments would be a guarded merge call; run the command plainly")
 			return nil
 		}
 	}
 	if c, ok := trackerCallArgs(guardCall{program: "rota tracker call", args: args, scope: sc}); ok {
-		g.reason = ""
-		err = g.trackerCall(c)
-		denied = g.reason != "" || err != nil
-		g.reason = saved
-		if denied {
+		if g.probe(func() error { return g.trackerCall(c) }) {
 			g.deny("guard cannot read the program name, built by an expansion, and the arguments would be a guarded merge call; run the command plainly")
 		}
 	}

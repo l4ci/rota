@@ -68,7 +68,7 @@ func walkMarked(arr []any, visit func(g, h *jsonx.Object, cmd string) walkVerdic
 		keepInner := make([]any, 0, len(inner))
 		for _, x := range inner {
 			if ho, _ := x.(*jsonx.Object); ho != nil && !stopped {
-				if cmd, _ := getAny(ho, "command").(string); HasMarker(cmd) {
+				if cmd, _ := getAny(ho, "command").(string); IsOurs(HookEntry, cmd) {
 					switch visit(gobj, ho, cmd) {
 					case walkDrop:
 						continue
@@ -141,9 +141,9 @@ func Install(in InstallIn) (InstallOut, error) {
 	}
 	var apply func()
 	switch {
-	case hasOwn && IsOurStatusLine(ownCmd):
+	case hasOwn && IsOurs(StatusLineEntry, ownCmd):
 		out.Statusline = SLKept
-	case !hasOwn && hasEff && IsOurStatusLine(effCmd):
+	case !hasOwn && hasEff && IsOurs(StatusLineEntry, effCmd):
 		out.Statusline = SLPresent
 	case !hasOwn && !hasEff:
 		out.Statusline = SLInstalled
@@ -178,7 +178,7 @@ func Install(in InstallIn) (InstallOut, error) {
 		apply = func() {
 			if from == in.Scope {
 				oo.Set("command", wrapper)
-				oo.Set(keyWrapped, origCmd)
+				oo.Set(WrappedKey, origCmd)
 				return
 			}
 			n := jsonx.NewObject()
@@ -187,8 +187,8 @@ func Install(in InstallIn) (InstallOut, error) {
 			if p, ok := oo.Get(statusLinePadKey); ok {
 				n.Set(statusLinePadKey, p)
 			}
-			n.Set(keyWrapped, origCmd)
-			n.Set(keyWrappedScope, string(from))
+			n.Set(WrappedKey, origCmd)
+			n.Set(WrappedFromKey, string(from))
 			target.Set(statusLineKey, n)
 		}
 	}
@@ -288,7 +288,7 @@ func sameHookCommand(stored, canonical string) bool {
 	}
 	_, sTail, _ := strings.Cut(stored, " ")
 	_, cTail, _ := strings.Cut(canonical, " ")
-	return HasMarker(stored) && sTail == cTail
+	return IsOurs(HookEntry, stored) && sTail == cTail
 }
 
 // hasUnmarked reports whether the group holds a command rota did not write.
@@ -296,7 +296,7 @@ func hasUnmarked(g *jsonx.Object) bool {
 	arr, _ := getAny(g, "hooks").([]any)
 	for _, h := range arr {
 		ho, _ := h.(*jsonx.Object)
-		if c, _ := getAny(ho, "command").(string); ho == nil || !HasMarker(c) {
+		if c, _ := getAny(ho, "command").(string); ho == nil || !IsOurs(HookEntry, c) {
 			return true
 		}
 	}
@@ -351,15 +351,15 @@ func Uninstall(o *jsonx.Object) []string {
 	}
 	if entry, cmd, ok := StatusLine(o); ok {
 		so, _ := entry.(*jsonx.Object)
-		if orig, has := getAny(so, keyWrapped).(string); has && so != nil {
-			if _, shadow := so.Get(keyWrappedScope); shadow {
+		if orig, has := getAny(so, WrappedKey).(string); has && so != nil {
+			if _, shadow := so.Get(WrappedFromKey); shadow {
 				o.Delete(statusLineKey)
 			} else {
 				so.Set("command", orig)
-				so.Delete(keyWrapped)
+				so.Delete(WrappedKey)
 			}
 			removed = append(removed, statusLineKey)
-		} else if IsOurStatusLine(cmd) {
+		} else if IsOurs(StatusLineEntry, cmd) {
 			o.Delete(statusLineKey)
 			removed = append(removed, statusLineKey)
 		}

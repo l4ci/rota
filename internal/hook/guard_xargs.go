@@ -13,30 +13,18 @@ func (g *guard) suppliedGitDeny(supplier string) {
 // Unlike the other wrappers it also replaces text in command words with -I.
 // Read its options before handing the visible command back to the normal path.
 func (g *guard) xargs(args []string, lost []bool, depth int, sc scope) error {
-	i, replace := 0, ""
-	unreadable := func() error {
+	i, values, terminal, ok := readWrapperOptions("xargs", args, lost)
+	if !ok {
 		g.deny("guard cannot read the xargs options; run the command plainly")
 		return nil
 	}
-	for i < len(args) {
-		o := readWrapperOption("xargs", args[i:], lost[i:])
-		if !o.ok {
-			return unreadable()
-		}
-		if o.consumed == 0 {
-			break
-		}
-		i += o.consumed
-		if o.terminal {
-			return nil
-		}
-		for _, v := range o.values {
-			if v.name == "replace" {
-				replace = v.value
-			}
-		}
-		if o.end {
-			break
+	if terminal {
+		return nil
+	}
+	replace := ""
+	for _, v := range values {
+		if v.name == "replace" {
+			replace = v.value
 		}
 	}
 	words, wordLost := args[i:], slices.Clone(lost[i:])

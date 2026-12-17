@@ -129,7 +129,7 @@ func (d *runner) configDirs() []string {
 func (d *runner) optIn() (in bool, bad []string) {
 	files := d.hooks().InScope()
 	for _, f := range files {
-		if len(f.Events) > 0 || (f.HasStatusLine && hook.IsOurStatusLine(f.StatusLineCmd)) {
+		if len(f.Events) > 0 || (f.HasStatusLine && hook.IsOurs(hook.StatusLineEntry, f.StatusLineCmd)) {
 			in = true
 		}
 	}
@@ -185,7 +185,7 @@ func (d *runner) statusline() Check {
 			bad = append(bad, label+": cannot read "+broken)
 		case eff == nil:
 			bad = append(bad, label+": no statusLine")
-		case !hook.IsOurStatusLine(eff.StatusLineCmd):
+		case !hook.IsOurs(hook.StatusLineEntry, eff.StatusLineCmd):
 			bad = append(bad, label+": statusLine does not run rota statusline dump ("+eff.Path+")")
 		default:
 			parts = append(parts, label+": "+eff.Path)

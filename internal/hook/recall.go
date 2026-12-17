@@ -29,12 +29,13 @@ type recallReceipt struct {
 }
 
 // RecallRequest supplies the process reads needed for Edit/Write recall.
-// Entries queries the project at cwd for an absolute file path.
+// Entries queries the project for an absolute file path; CommonDir reads the
+// session's git common dir.
 type RecallRequest struct {
 	Payload    Payload
 	DefaultCwd string
-	Entries    func(cwd, file string) ([]knowledge.PathEntry, error)
-	CommonDir  func(cwd string) (string, error)
+	Entries    func(file string) ([]knowledge.PathEntry, error)
+	CommonDir  func() (string, error)
 	Now        func() time.Time
 }
 
@@ -51,11 +52,11 @@ func DecideRecall(in RecallRequest) string {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(cwd, file)
 	}
-	entries, _ := in.Entries(cwd, file)
+	entries, _ := in.Entries(file)
 	if len(entries) == 0 {
 		return ""
 	}
-	cd, err := in.CommonDir(cwd)
+	cd, err := in.CommonDir()
 	if err != nil {
 		return ""
 	}
