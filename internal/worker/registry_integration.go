@@ -113,9 +113,9 @@ func (r Registry) IntegrationByPR(pr string) (landing.Integration, bool) {
 
 // IntegrationForItem is the open integration an interaction item was filed for.
 func (r Registry) IntegrationForItem(id string) (landing.Integration, bool) {
-	id = strings.TrimPrefix(id, "#")
+	id = NormID(id)
 	return r.findIntegration(func(it landing.Integration) bool {
-		return !it.Landed && slices.ContainsFunc(it.Items, func(x string) bool { return strings.TrimPrefix(x, "#") == id })
+		return !it.Landed && slices.ContainsFunc(it.Items, func(x string) bool { return NormID(x) == id })
 	})
 }
 
@@ -141,14 +141,7 @@ func (r Registry) integrationDecodeError() error {
 	return nil
 }
 
-func integrationsOf(doc *jsonx.Object) *jsonx.Object {
-	if v, _ := doc.Get("integrations"); v != nil {
-		if m, ok := v.(*jsonx.Object); ok {
-			return m
-		}
-	}
-	return jsonx.NewObject()
-}
+func integrationsOf(doc *jsonx.Object) *jsonx.Object { return objectMapOf(doc, "integrations") }
 
 func integrationValue(it landing.Integration) (any, error) {
 	b, err := json.Marshal(it)

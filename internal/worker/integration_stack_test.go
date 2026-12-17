@@ -1,7 +1,10 @@
 package worker
 
 import (
+	"context"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/landing"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -10,6 +13,46 @@ import (
 )
 
 const intBranchB = "integration/r55-b"
+
+func TestIntegrationForItemNormalizesIDs(t *testing.T) {
+	root := ledgerProject(t, "")
+	if err := RecordIntegration(root, landing.Integration{Branch: intBranch, Items: []string{"b07"}}); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := LoadRegistry(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"b07", "B07", "#B07", " B07 "} {
+		if got, ok := reg.IntegrationForItem(id); !ok || got.Branch != intBranch {
+			t.Errorf("integration for %q = %+v, %v; want %s", id, got, ok, intBranch)
+		}
+	}
+}
+
+func TestRestackReportsRegistryFailureInsideLock(t *testing.T) {
+	defer func() {
+		if p := recover(); p != nil {
+			t.Fatalf("unreadable registry must report a pending retarget instead of panicking: %v", p)
+		}
+	}()
+	root := ledgerProject(t, "")
+	dep := landing.Integration{Name: "b", Branch: intBranchB, Onto: intBranch}
+	if err := RecordIntegration(root, dep); err != nil {
+		t.Fatal(err)
+	}
+	e := Env{Git: func(ctx context.Context, dir string, args ...string) (git.Result, error) {
+		// The process boundary acquiring the integration lock races with a damaged registry.
+		if err := os.WriteFile(RegistryPath(root), []byte(`{"integrations":`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return git.Exec(ctx, dir, args...)
+	}}
+	notes := e.restackDependents(bg, root, landing.Integration{Branch: intBranch})
+	if len(notes) != 1 || !strings.Contains(notes[0], "STACK-RETARGET "+intBranchB+" pending") || !strings.Contains(notes[0], RegistryPath(root)) {
+		t.Fatalf("failed registry reload must leave a pending retarget note: %q", notes)
+	}
+}
 
 // stackedWorld is integration a (member #7, PR #9 to main) and integration b
 // (member #8) stacked on it with `--onto a`, its PR #10 recorded.

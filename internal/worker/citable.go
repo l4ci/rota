@@ -42,7 +42,7 @@ func citableRelays(ctx context.Context, reg Registry, cfg GateConfig, issues Iss
 		return c
 	}
 	trust := NewMarkerTrust(ctx, issues)
-	c.relays = slices.Concat(relays, RelaysFromComments(ctx, trust, is.Comments))
+	c.relays = slices.Concat(relays, RelaysFromComments(trust, is.Comments))
 	c.offered, c.support = HasSupportOffer(trust, is.Comments), true
 	return c
 }

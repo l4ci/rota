@@ -268,6 +268,7 @@ func (g *gateRun) behaviourEnviron(home string) []string {
 	}
 	reg, err := LoadRegistry(g.root)
 	if err != nil {
+		g.res.Warnings = append(g.res.Warnings, fmt.Sprintf("BEHAVIOUR-ENV %s — cannot read slot environment: %v", name, err))
 		return environ
 	}
 	s := reg.Slot(name)

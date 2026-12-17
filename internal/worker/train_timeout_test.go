@@ -2,6 +2,7 @@ package worker
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,21 @@ import (
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/ledger"
 )
+
+func TestTrainUnreadableTimingHistoryStopsBeforeVerification(t *testing.T) {
+	w := newWorld(t, "")
+	if err := os.Mkdir(ledger.Path(w.dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tr := &trainRun{e: w.env(false), ctx: bg, root: w.dir, cache: loadTrainCache(w.dir)}
+	ran := false
+	p := trainPlan{heads: []string{"head"}, tips: []string{"base", "tip"}, in: gateInput{cfg: GateConfig{Full: []string{"unit"}}},
+		verify: func(string) (VerifyResult, error) { ran = true; return VerifyResult{}, nil }}
+	_, res, stopped, err := tr.verifyStage(p, landing.TrainResult{Members: []landing.TrainMember{{Target: "a"}}})
+	if err != nil || !stopped || ran || res.Verdict != landing.GateCheckBroke || !strings.Contains(res.Err, ledger.Path(w.dir)) || res.Culprit != "" {
+		t.Fatalf("unreadable history must stop without verification or blame: ran=%v stopped=%v err=%v result=%+v", ran, stopped, err, res)
+	}
+}
 
 func TestTrainSlowTimeoutUnattributed(t *testing.T) {
 	w := newWorld(t, "")
@@ -97,9 +113,9 @@ func TestTrainTierMediansMatchSuccessfulTierCommands(t *testing.T) {
 	appendRow("test.full", "unit", 900, 0)
 	appendRow("test.small", "old command", 900, 0)
 	appendRow("test.small", "unit", 0, 0)
-	got := trainTierMedians(w.dir, map[string][]string{"test.small": {"unit"}, "test.e2e": {"browser"}})
-	if got["test.small"] != 90 || len(got) != 1 {
-		t.Fatalf("medians = %v, want only test.small:90", got)
+	got, err := trainTierMedians(w.dir, map[string][]string{"test.small": {"unit"}, "test.e2e": {"browser"}})
+	if err != nil || got["test.small"] != 90 || len(got) != 1 {
+		t.Fatalf("medians = %v, err=%v, want only test.small:90", got, err)
 	}
 }
 

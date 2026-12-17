@@ -234,7 +234,10 @@ func (e Env) restackDependents(ctx context.Context, root string, landed landing.
 			continue
 		}
 		err := e.WithIntegrationLock(ctx, root, dep.Name, func() error {
-			cur, _ := LoadRegistry(root)
+			cur, err := LoadRegistry(root)
+			if err != nil {
+				return err
+			}
 			rec, ok := cur.IntegrationByBranch(dep.Branch)
 			if !ok || rec.Onto != landed.Branch {
 				return nil

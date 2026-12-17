@@ -215,10 +215,7 @@ func (g *gateRun) vacuousRun(before, after string) (bool, error) {
 	if r.verdict == "" {
 		return false, nil
 	}
-	hint := "fix the selected tests, then re-gate"
-	if r.verdict == landing.GateVacuousTests {
-		hint = "add an assertion that fails with non-test changes reverted, then re-gate; for refactors or tests-only work, disable test.vacuousCheck in the base configuration or use --no-verify"
-	}
+	hint := vacuousHint(gateSubject(g.o.Slot), r.verdict)
 	g.verdict(r.verdict, r.detail+"; nothing landed", hint)
 	return true, nil
 }
@@ -249,13 +246,17 @@ func (t *trainRun) vacuousStage(p trainPlan, result landing.TrainResult, prefix 
 		result.Members[i].Culprit = true
 		result.Culprit = result.Members[i].Target
 		result.Verdict, result.Err = r.verdict, r.detail+"; nothing landed"
-		result.Hint = "fix the selected tests, then re-run the train"
-		if r.verdict == landing.GateVacuousTests {
-			result.Hint = "add an assertion that fails with non-test changes reverted, then re-run the train; for refactors or tests-only work, disable test.vacuousCheck in the base configuration or use --no-verify"
-		}
+		result.Hint = vacuousHint(trainSubject, r.verdict)
 		// Unlike tier bisection this check has not verified the earlier prefix on
 		// its own. Refuse the whole train, including under --land-green.
 		return struct{}{}, result, true, nil
 	}
 	return struct{}{}, result, false, nil
+}
+
+func vacuousHint(s premergeSubject, verdict string) string {
+	if verdict == landing.GateVacuousTests {
+		return "add an assertion that fails with non-test changes reverted, then " + s.Retry + "; for refactors or tests-only work, disable test.vacuousCheck in the base configuration or use --no-verify"
+	}
+	return "fix the selected tests, then " + s.Retry
 }
