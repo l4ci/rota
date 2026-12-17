@@ -42,7 +42,7 @@ func (e Env) findBaseDrift(ctx context.Context, root string, rep *Report, reg wo
 			continue
 		}
 		// Local comparison first; origin is asked only when it differs.
-		id, err := e.milestoneTarget(root, e.Board, it)
+		id, err := milestoneTarget(e.Board, it)
 		if err != nil {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("base of %s not read: %v", s.Task(), err))
 			continue

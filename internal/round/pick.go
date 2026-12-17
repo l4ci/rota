@@ -62,12 +62,8 @@ func (e Env) Pick(ctx context.Context, root string, be Board, o PickOpts) (res P
 	if reason == "" {
 		return res, usage("--reason-file is empty: say why")
 	}
-	ok, err := e.holdsLease(ctx, root)
-	if err != nil {
+	if err := e.requireLease(ctx, root); err != nil {
 		return res, wrap(err)
-	}
-	if !ok {
-		return res, blocked(blockedby.NoRound, "this process holds no round lease: run rota round start first")
 	}
 	reg, err := worker.LoadRegistry(root)
 	if err != nil {

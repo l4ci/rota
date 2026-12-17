@@ -380,7 +380,7 @@ func (e Env) placeSlot(ctx context.Context, root string, be Board, o AssignOpts,
 	set := e.Round
 	id := it.ID
 	// 1. This process holds the round's lease.
-	if err := e.requireLease(ctx, root, o); err != nil {
+	if err := e.requireLease(ctx, root); err != nil {
 		return placement{}, err
 	}
 	if why := e.offSite(set.Support, set.Role, set.LegacySupportLabel, *it); why != "" && !(o.TakeOver && e.supportPinnedOnly(*it)) {
@@ -485,7 +485,7 @@ func claimsRefusal(in claimIn) (open tracker.PR, err error) {
 
 // checkClaims gathers the claim inputs from the board and runs claimsRefusal.
 func (e Env) checkClaims(ctx context.Context, root string, be Board, o AssignOpts, agent string, it *backlog.Item, members []*backlog.Item, reg worker.Registry, bo *bestOfRun, resuming bool) (open tracker.PR, err error) {
-	cross := &crossMilestones{root: root, be: be}
+	cross := &crossMilestones{be: be}
 	return claimsRefusal(claimIn{
 		agent: agent, lead: it, members: members, resuming: resuming,
 		queued:        inReview(reg, it.ID, bo),

@@ -103,10 +103,8 @@ func (e Env) planSwitch(ctx context.Context, root string, be Board, o SwitchOpts
 	if err != nil {
 		return nil, blocked(blockedby.Fetch, "%v", err)
 	}
-	if ok, err := e.holdsLease(ctx, root); err != nil {
+	if err := e.requireLease(ctx, root); err != nil {
 		return nil, err
-	} else if !ok {
-		return nil, blocked(blockedby.NoRound, "this process holds no round lease: run rota round start first")
 	}
 	reg, err := worker.LoadRegistry(root)
 	if err != nil {

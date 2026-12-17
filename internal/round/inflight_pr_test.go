@@ -55,7 +55,7 @@ func (f *moveFx) overlapWith(t *testing.T) Readiness {
 	t.Helper()
 	tracked := f.env.trackedFiles(bg, f.root)
 	inFlight := f.env.InFlightItems(bg, f.root, f.be, tracked, nil)
-	r, err := Assess(f.be, "14", tracked, nil, inFlight, false)
+	r, err := AssessScoped(f.be, "14", tracked, nil, inFlight, false, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

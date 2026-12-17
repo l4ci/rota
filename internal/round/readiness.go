@@ -259,24 +259,14 @@ func itemFootprint(be backlog.Backend, id string, tracked, shared []string) []st
 	return footprint(body, comments, tracked, shared)
 }
 
-// Assess runs the readiness checks on one item. inFlight is what other
+// AssessScoped runs the readiness checks on one item. inFlight is what other
 // slots hold; shared and tracked feed the footprint. acceptOverlap records the
-// overlap but does not fail the check.
-func Assess(be backlog.Backend, id string, tracked, shared []string, inFlight []InFlight, acceptOverlap bool) (Readiness, error) {
-	return AssessBrief(be, id, tracked, shared, inFlight, acceptOverlap, "")
-}
-
-// AssessBrief is Assess where the acceptance criteria may come from brief, the
-// text an orchestrator passes to assign (--settled-file): a brief that states
-// criteria makes the item startable without a design or plan note, so a round
-// needs no bookkeeping PR before its first assign.
-func AssessBrief(be backlog.Backend, id string, tracked, shared []string, inFlight []InFlight, acceptOverlap bool, brief string) (Readiness, error) {
-	return AssessScoped(be, id, tracked, shared, inFlight, acceptOverlap, brief, false)
-}
-
-// AssessScoped is AssessBrief where a clash on declared scopes (`## Touches`,
-// else the Subsystem field) fails the overlap check when scopeBlock, as a
-// shared path does, and only warns otherwise.
+// overlap but does not fail the check. The acceptance criteria may come from
+// brief, the text an orchestrator passes to assign (--settled-file): a brief
+// that states criteria makes the item startable without a design or plan note,
+// so a round needs no bookkeeping PR before its first assign. A clash on
+// declared scopes (`## Touches`, else the Subsystem field) fails the overlap
+// check when scopeBlock, as a shared path does, and only warns otherwise.
 func AssessScoped(be backlog.Backend, id string, tracked, shared []string, inFlight []InFlight, acceptOverlap bool, brief string, scopeBlock bool) (Readiness, error) {
 	r := Readiness{ID: id}
 	self, err := be.Get(id)

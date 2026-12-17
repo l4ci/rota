@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/l4ci/rota/internal/blockedby"
-	"slices"
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/milestone"
@@ -13,20 +12,16 @@ import (
 // milestoneTarget is the first active milestone the issue is tagged to, "" for
 // none. It reads the tags and the milestone store only: no git, so a caller
 // that polls (the reconcile pass) can compare before it asks origin anything.
-func (e Env) milestoneTarget(root string, be Board, it *backlog.Item) (string, error) {
-	tagged := milestone.IDs(it.Fields.Get("milestone"))
-	if len(tagged) == 0 {
+func milestoneTarget(be backlog.Backend, it *backlog.Item) (string, error) {
+	if len(milestone.IDs(it.Fields.Get("milestone"))) == 0 {
 		return "", nil
 	}
-	list, err := milestoneList(be)
+	active, err := activeMilestoneIDs(be)
 	if err != nil {
 		return "", err
 	}
-	active := milestone.ActiveIDs(list)
-	for _, id := range tagged {
-		if slices.Contains(active, id) {
-			return id, nil
-		}
+	if tags := activeTags(*it, active); len(tags) > 0 {
+		return tags[0], nil
 	}
 	return "", nil
 }
@@ -38,7 +33,7 @@ func (e Env) milestoneTarget(root string, be Board, it *backlog.Item) (string, e
 // active milestone whose branch origin lacks keeps the round base, with a
 // warning.
 func (e Env) milestoneBase(ctx context.Context, root string, be Board, it *backlog.Item) (base, warning string, err error) {
-	id, err := e.milestoneTarget(root, be, it)
+	id, err := milestoneTarget(be, it)
 	if err != nil || id == "" {
 		return "", "", err
 	}

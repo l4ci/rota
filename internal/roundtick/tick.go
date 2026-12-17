@@ -503,10 +503,7 @@ func (e Env) laterPhases(ctx context.Context, r *Result, ahead aheadOutcome) err
 	if r.Stopped = e.stopped(); r.Stopped != nil {
 		return nil
 	}
-	minted, err := e.review(ctx, r)
-	if err != nil {
-		return err
-	}
+	minted := e.review(ctx, r)
 	return e.assign(ctx, r, minted, started, taken, ahead.given)
 }
 
@@ -785,34 +782,37 @@ func (e Env) train(ctx context.Context, targets []string, base string) []Merged 
 	return out
 }
 
-// review mints the due architecture reviews. A failed mint is the
-// orchestrator's to look at, not a reason to stop the tick's other steps.
-func (e Env) review(ctx context.Context, r *Result) ([]string, error) {
+// review mints the due architecture reviews. A failed facts read or mint is
+// the orchestrator's to look at, not a reason to stop the tick's other steps.
+func (e Env) review(ctx context.Context, r *Result) []string {
 	if e.Review == nil {
-		return nil, nil
+		return nil
 	}
 	a, ready, err := e.Review.Facts(ctx)
-	var ids []string
-	if err == nil {
-		if a.Count < 0 && e.Observe {
-			r.Unknown = append(r.Unknown, Item{Kind: "architecture-review", Target: "round", Why: a.Unavailable})
-		}
-		if a = round.DecideReview(a, ready); a.Due {
-			r.propose(Action{Action: "mint", Target: strings.Join(a.Areas, ","), Detail: "architecture review: " + a.Trigger}, "item creation and minted IDs")
-			if e.Observe {
-				r.Unknown = append(r.Unknown, Item{Kind: "assign", Target: "minted reviews", Why: "new review IDs and priority assignments depend on successful minting"})
-			} else {
-				ids, err = e.Review.Mint(ctx, a)
-			}
-		}
+	if err != nil {
+		r.NeedsYou = append(r.NeedsYou, Item{Kind: "architecture-review", Target: "facts", Why: strutil.FirstNonEmpty(strutil.FirstLine(err.Error()), "the review facts could not be read")})
+		return nil
 	}
+	if a.Count < 0 && e.Observe {
+		r.Unknown = append(r.Unknown, Item{Kind: "architecture-review", Target: "round", Why: a.Unavailable})
+	}
+	a = round.DecideReview(a, ready)
+	if !a.Due {
+		return nil
+	}
+	r.propose(Action{Action: "mint", Target: strings.Join(a.Areas, ","), Detail: "architecture review: " + a.Trigger}, "item creation and minted IDs")
+	if e.Observe {
+		r.Unknown = append(r.Unknown, Item{Kind: "assign", Target: "minted reviews", Why: "new review IDs and priority assignments depend on successful minting"})
+		return nil
+	}
+	ids, err := e.Review.Mint(ctx, a)
 	if err != nil {
 		r.NeedsYou = append(r.NeedsYou, Item{Kind: "architecture-review", Target: "mint", Why: strutil.FirstNonEmpty(strutil.FirstLine(err.Error()), "the review could not be minted")})
 	}
 	for _, id := range ids {
 		e.audit(r, Action{Action: "mint", Target: id, Detail: "architecture review"})
 	}
-	return ids, nil
+	return ids
 }
 
 // assign hands ready candidates to idle active slots, within the cap less

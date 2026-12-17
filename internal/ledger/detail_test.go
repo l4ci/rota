@@ -24,7 +24,7 @@ func TestDetailRoundTripKeepsTheOnDiskKeys(t *testing.T) {
 	}{
 		{Entry{Kind: KindAssign, Detail: AssignDetail(&hr, "7,8", "same-account")}, `"headroom": 62.5, "bundle": "7,8", "placement": "same-account"`},
 		{Entry{Kind: KindDone, Detail: HeadroomDetail(&hr)}, `"detail": {"headroom": 62.5}`},
-		{Entry{Kind: KindGate, Detail: GateDetail("pass", "fast", []any{"e2e"})}, `"verdict": "pass", "tier": "fast", "skipped": ["e2e"]`},
+		{Entry{Kind: KindGate, Detail: GateDetailAt("pass", "fast", []any{"e2e"}, "")}, `"verdict": "pass", "tier": "fast", "skipped": ["e2e"]`},
 		{Entry{Kind: KindTrain, Detail: TrainDetail("pass", "full", nil, "r1")}, `"verdict": "pass", "tier": "full", "requestId": "r1"`},
 		{Entry{Kind: KindGate, Detail: TrainMemberDetail("", "b3")}, `"train": true, "culprit": "b3"`},
 		{Entry{Kind: KindMerge, Detail: MergeRemoteDetail()}, `"by": "remote"`},
@@ -68,13 +68,13 @@ func TestDetailRoundTripKeepsTheOnDiskKeys(t *testing.T) {
 	if es[3].RequestID() != "r1" {
 		t.Errorf("train row %v", es[3].Detail)
 	}
-	if !es[4].IsTrainMember() || es[4].culprit() != "b3" || es[4].Verdict() != "" {
+	if !es[4].IsTrainMember() || es[4].detailStr("culprit") != "b3" || es[4].Verdict() != "" {
 		t.Errorf("member row %v", es[4].Detail)
 	}
 	if es[8].TransferFrom() != "ben" || es[8].CapReason() != CapTier {
 		t.Errorf("transfer row %v", es[8].Detail)
 	}
-	if es[13].resetsAt() != "2026-10-03T12:00:00Z" {
+	if es[13].detailStr("resetsAt") != "2026-10-03T12:00:00Z" {
 		t.Errorf("limited row %v", es[13].Detail)
 	}
 }

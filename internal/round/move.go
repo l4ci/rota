@@ -358,12 +358,8 @@ func (e Env) Reclaim(ctx context.Context, root string, be Board, o ReclaimOpts) 
 	if err := fenceExternal(s, "reclaim", "move a worktree"); err != nil {
 		return res, err
 	}
-	ok, err := e.holdsLease(ctx, root)
-	if err != nil {
+	if err := e.requireLease(ctx, root); err != nil {
 		return res, wrap(err)
-	}
-	if !ok {
-		return res, blocked(blockedby.NoRound, "this process holds no round lease: run rota round start first")
 	}
 	now := e.Now
 	h := e.Health(ctx, root, s, now())
@@ -684,12 +680,8 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 	}
 	id := it.ID
 	res.Issue, res.To = id, o.To
-	ok, err := e.holdsLease(ctx, root)
-	if err != nil {
+	if err := e.requireLease(ctx, root); err != nil {
 		return nil, wrap(err)
-	}
-	if !ok {
-		return nil, blocked(blockedby.NoRound, "this process holds no round lease: run rota round start first")
 	}
 	run := &transferRun{it: it, id: id, toHuman: toHuman, reason: reason, decisions: decisions, rnd: e.currentRound(ctx, root)}
 	rnd := run.rnd

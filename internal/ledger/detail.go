@@ -85,13 +85,9 @@ func AssignDetail(headroom *float64, bundle, placement string) *jsonx.Object {
 	return detail(keyHeadroom, headroom, keyBundle, bundle, keyPlacement, placement)
 }
 
-// GateDetail is the detail of a gate row. skipped is a []any of tier names or nil.
-func GateDetail(verdict, tier string, skipped any) *jsonx.Object {
-	return GateDetailAt(verdict, tier, skipped, "")
-}
-
-// GateDetailAt is GateDetail plus the head the gate judged ("" when unknown): it
-// lets a later reader tell a verdict on an older head from one on the current head.
+// GateDetailAt is the detail of a gate row. skipped is a []any of tier names or
+// nil; sha is the head the gate judged ("" when unknown): it lets a later
+// reader tell a verdict on an older head from one on the current head.
 func GateDetailAt(verdict, tier string, skipped any, sha string) *jsonx.Object {
 	return detail(keyVerdict, verdict, keyTier, tier, keySkipped, skipped, keySHA, sha)
 }
@@ -109,9 +105,6 @@ func TrainMemberDetail(verdict, culprit string) *jsonx.Object {
 
 // MergeRemoteDetail is the detail of a merge row for a PR merged outside rota.
 func MergeRemoteDetail() *jsonx.Object { return detail(keyBy, "remote") }
-
-// mergedBy reads who merged: "remote" for a PR merged outside rota, "" otherwise.
-func (e Entry) mergedBy() string { return e.detailStr(keyBy) }
 
 // VerificationDetail is the detail of a verification row; prs may be empty.
 func VerificationDetail(tier string, wallSeconds float64, suites []VerificationSuite, prs []string) *jsonx.Object {
@@ -170,9 +163,6 @@ func (e Entry) GateSHA() string { return e.detailStr(keySHA) }
 // Tier reads a gate, train or verification row's tier, "" when absent.
 func (e Entry) Tier() string { return e.detailStr(keyTier) }
 
-// culprit reads the train member a gate row names as the breaker.
-func (e Entry) culprit() string { return e.detailStr(keyCulprit) }
-
 // IsTrainMember reports whether a gate row was written for a train member.
 func (e Entry) IsTrainMember() bool { return e.Detail != nil && jsonx.Bool(e.Detail, keyTrain) }
 
@@ -188,9 +178,6 @@ func (e Entry) CapReason() string { return e.detailStr(keyCapReason) }
 // TransferFrom reads the slot a transfer row's issue left.
 func (e Entry) TransferFrom() string { return e.detailStr(keyFrom) }
 
-// loser reads the slot a pick row closed.
-func (e Entry) loser() string { return e.detailStr(keyLoser) }
-
 // CreateTitle reads a create row's normalized title.
 func (e Entry) CreateTitle() string { return e.detailStr(keyTitle) }
 
@@ -199,19 +186,6 @@ func (e Entry) CreateTarget() string { return e.detailStr(keyTarget) }
 
 // AdoptedBranch reads an adopt row's branch.
 func (e Entry) AdoptedBranch() string { return e.detailStr(keyBranch) }
-
-// resetsAt reads a limited row's reset time.
-func (e Entry) resetsAt() string { return e.detailStr(keyResetsAt) }
-
-// sessionID reads the session a done or park row recorded, "unavailable" when
-// it could not be read.
-func (e Entry) sessionID() string { return e.detailStr(keySession) }
-
-// transcriptPath reads the transcript path of a done or park row.
-func (e Entry) transcriptPath() string { return e.detailStr(keyTranscript) }
-
-// tokensUnavailable reports whether the row's token totals say unavailable.
-func (e Entry) tokensUnavailable() bool { return e.detailStr(keyTokens) == Unavailable }
 
 // detailStr reads a string field of the entry's detail, "" when absent.
 func (e Entry) detailStr(key string) string {

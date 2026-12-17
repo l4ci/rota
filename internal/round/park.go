@@ -132,15 +132,8 @@ func (e Env) Park(ctx context.Context, root, name, verb string) (Parked, error) 
 	}
 	branch := strutil.FirstNonEmpty(s.Branch(), cur)
 	p.Branch = branch
-	headOf := func(ref string) string {
-		out, _, code := e.gitOut(ctx, wt, "log", "-1", "--abbrev=7", "--format=%h %s", ref, "--")
-		if code != 0 {
-			return ""
-		}
-		return out
-	}
 	if branch == "" || branch == parkBr || branch == base {
-		p.Head = headOf("HEAD")
+		p.Head = e.headLine(ctx, wt, "HEAD")
 		return p, nil
 	}
 	remote, err := e.remote(root)
@@ -177,7 +170,7 @@ func (e Env) Park(ctx context.Context, root, name, verb string) (Parked, error) 
 		}
 		return p, unavailable("git push %s %s failed, slot %s left as found: %s", remote, branch, name, errOut)
 	}
-	p.Head = headOf(branch)
+	p.Head = e.headLine(ctx, wt, branch)
 	if cur == branch {
 		// The push above ran over the network. A caller that took the worktree
 		// meanwhile owns it: switching now would park its work (#5447).
