@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os/exec"
 	"strings"
 	"testing"
@@ -161,5 +162,28 @@ func TestCodexPreflightRefusesATrustSettingCodexCannotParse(t *testing.T) {
 	}
 	if !strings.Contains(trustProbe, `projects={"/repo/.worktrees/ben"={trust_level="trusted"}}`) {
 		t.Errorf("probe must use the launch line's trust setting, got %q", trustProbe)
+	}
+}
+
+// An unrunnable herdr is one policy for both adapters: codex refuses (see
+// TestOpenCodePreflightWarnsWhenHerdrCannotRun for the opencode warning).
+func TestCodexPreflightRefusesWhenHerdrCannotRun(t *testing.T) {
+	o := coreOpts(t)
+	o.Host = HostTraits{CodexHost: true, HerdrIntegration: true}
+	p := Probe{Look: func(n string) (string, bool) { return n, true }, Run: func(_ context.Context, bin string, args, _ []string) (Result, error) {
+		switch bin + " " + strings.Join(args, " ") {
+		case "codex --version":
+			return Result{Stdout: "codex-cli 0.150.0"}, nil
+		case "codex --help":
+			return Result{Stdout: "--no-alt-screen --no-daemon"}, nil
+		case "herdr integration status":
+			return Result{}, errors.New("permission denied")
+		}
+		return Result{}, nil
+	}}
+	_, err := (codex{}).Preflight(context.Background(), p, o)
+	r, ok := err.(*Refusal)
+	if !ok || r.Class != Unavailable || !strings.Contains(r.Msg, "herdr integration status could not run") {
+		t.Fatalf("want an Unavailable refusal for an unrunnable herdr, got %#v", err)
 	}
 }
