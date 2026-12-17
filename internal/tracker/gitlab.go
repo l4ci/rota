@@ -605,13 +605,8 @@ func (g *GitLab) PRFiles(ctx context.Context, pr int) ([]string, error) {
 	return prFiles(ctx, &g.base, path, 0, nil, func(r row) (string, string) { return r.New, r.Old })
 }
 
-func (g *GitLab) PRComment(ctx context.Context, pr int, body string) error {
-	_, err := g.run(ctx, []string{"mr", "note", strconv.Itoa(pr), "--message", body}, "")
-	return err
-}
-
 func (g *GitLab) PRClose(ctx context.Context, pr int, comment string) error {
-	if err := g.PRComment(ctx, pr, comment); err != nil {
+	if _, err := g.run(ctx, []string{"mr", "note", strconv.Itoa(pr), "--message", comment}, ""); err != nil {
 		return err
 	}
 	_, err := g.run(ctx, []string{"mr", "close", strconv.Itoa(pr)}, "")

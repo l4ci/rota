@@ -1692,30 +1692,6 @@
    ]
   },
   {
-   "op": "pr_comment",
-   "args": {
-    "pr": 1,
-    "body": "lgtm\nmulti-line"
-   },
-   "result": null,
-   "calls": [
-    {
-     "name": "glab",
-     "argv": [
-      "mr",
-      "note",
-      "1",
-      "--message",
-      "lgtm\nmulti-line"
-     ],
-     "stdin": "",
-     "stdout": "",
-     "stderr": "",
-     "code": 0
-    }
-   ]
-  },
-  {
    "op": "pr_state",
    "args": {
     "pr": 1

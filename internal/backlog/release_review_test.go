@@ -46,7 +46,7 @@ func (f *rrFake) ClosesIssue(key tracker.IssueKey, c tracker.ClosingSource) bool
 }
 
 func (f *rrFake) ClosedNumbers(body string) []int {
-	return tracker.GitHubClosedNumbers(body)
+	return trackertest.GitHubClosedNumbers(body)
 }
 
 // PRFiles is the merge-approval gate's file list; the parity scenarios never

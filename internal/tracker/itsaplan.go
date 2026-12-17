@@ -526,12 +526,3 @@ func hasAllLabels(have, want []string) bool {
 	}
 	return true
 }
-
-// ---- not built yet --------------------------------------------------------------
-
-// errItsaplanSlice refuses a call whose slice of the It's a Plan source has not
-// landed; the plan on #1100 builds migrate (T4) after the connection, read,
-// write and round slices.
-func errItsaplanSlice(what string) error {
-	return failed("issues.source itsaplan does not support %s yet (not implemented)", what)
-}

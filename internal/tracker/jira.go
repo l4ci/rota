@@ -164,11 +164,6 @@ func (j *Jira) wire(md string) any {
 	return md
 }
 
-// text reads a body back as Markdown.
-func (j *Jira) text(raw json.RawMessage) string {
-	return adfToMarkdown(raw)
-}
-
 // The issue properties rota keeps its state in.
 const (
 	propFields  = "rota.fields"
@@ -272,7 +267,7 @@ type jiraIssue struct {
 
 func (j *Jira) norm(d jiraIssue) Issue {
 	f := d.Fields
-	is := Issue{Key: IssueKey(d.Key), Title: f.Summary, Body: joinProps(j.text(f.Description), d.Properties),
+	is := Issue{Key: IssueKey(d.Key), Title: f.Summary, Body: joinProps(adfToMarkdown(f.Description), d.Properties),
 		Labels: append([]string{}, f.Labels...), State: "open", URL: j.site + "/browse/" + d.Key,
 		Assignees: []string{}}
 	if len(f.FixVersions) > 0 {
@@ -465,7 +460,7 @@ func (j *Jira) keepsDescription(ctx context.Context, key IssueKey, text string) 
 		return false, err
 	}
 	// the reader trims trailing space, so a trailing newline is no change
-	return strings.TrimRight(text, " \t\r\n") == j.text(d.Fields.Description), nil
+	return strings.TrimRight(text, " \t\r\n") == adfToMarkdown(d.Fields.Description), nil
 }
 
 // EnsureLabels only checks the names: Jira creates a label on first use.
@@ -681,7 +676,7 @@ func (j *Jira) comments(ctx context.Context, key IssueKey, props map[string]json
 			return "", err
 		}
 		for _, c := range page.Comments {
-			out = append(out, Comment{ID: c.ID, Body: store.Body(c.ID, j.text(c.Body)), Author: c.Author.label(), AuthorID: c.Author.id(), CreatedAt: jiraTime(c.Created)})
+			out = append(out, Comment{ID: c.ID, Body: store.Body(c.ID, adfToMarkdown(c.Body)), Author: c.Author.label(), AuthorID: c.Author.id(), CreatedAt: jiraTime(c.Created)})
 		}
 		if next := page.StartAt + len(page.Comments); len(page.Comments) > 0 && next < page.Total {
 			return strconv.Itoa(next), nil

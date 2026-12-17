@@ -114,7 +114,7 @@ func TestJiraEditRestoresStoredSource(t *testing.T) {
 		}
 		before := s.CommentBodies(string(k))
 		if j.cloud {
-			listed := j.text(json.RawMessage(before[0]))
+			listed := adfToMarkdown(json.RawMessage(before[0]))
 			if listed == shownText(old) {
 				t.Fatal("sample survives the markdown round trip: the test cannot tell the stored source from the listed text")
 			}

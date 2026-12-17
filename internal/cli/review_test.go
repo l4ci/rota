@@ -337,7 +337,7 @@ func (f *a8Forge) ClosesIssue(key tracker.IssueKey, c tracker.ClosingSource) boo
 }
 
 func (f *a8Forge) ClosedNumbers(body string) []int {
-	return tracker.GitHubClosedNumbers(body)
+	return trackertest.GitHubClosedNumbers(body)
 }
 
 func (f *a8Forge) PRView(_ context.Context, number int) (tracker.PRInfo, error) {
