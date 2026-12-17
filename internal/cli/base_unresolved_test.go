@@ -59,6 +59,19 @@ func TestDefaultRoundEnvConfiguredBaseMissing(t *testing.T) {
 	}
 }
 
+// With no git.baseBranch and no main/master/trunk/origin/HEAD, the round env
+// carries the same refusal text as the other verbs, not a literal "main".
+func TestDefaultRoundEnvNoBaseResolves(t *testing.T) {
+	dir := noBaseRepo(t)
+	e := buildRoundEnv(context.Background(), dir, defaultDeps(), false, defaultDeps().workerEnv(), nil)
+	if e.Base != "" {
+		t.Errorf("Base = %q; want empty, not a main fallback", e.Base)
+	}
+	if e.BaseErr != noBaseMsg {
+		t.Errorf("BaseErr = %q; want %q", e.BaseErr, noBaseMsg)
+	}
+}
+
 func noBaseRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
