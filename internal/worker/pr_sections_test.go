@@ -43,6 +43,23 @@ func TestGateReportsAllMissingPRSections(t *testing.T) {
 	}
 }
 
+func TestRequiredPRSectionDetails(t *testing.T) {
+	for _, tc := range []struct{ name, body, verdict, headings string }{
+		{"both missing", "", landing.GateAssumptionsMissing, "## Assumptions and ## Rulings"},
+		{"assumptions missing", "## Rulings", landing.GateAssumptionsMissing, "## Assumptions"},
+		{"rulings missing", "## Assumptions", landing.GateRulingsMissing, "## Rulings"},
+		{"empty sections", "## Assumptions\n## Rulings", "", ""},
+		{"heading suffix rejected", "## Assumptions extra\n## Rulings", landing.GateAssumptionsMissing, "## Assumptions"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			verdict, headings := requiredPRSection(tc.body)
+			if verdict != tc.verdict || headings != tc.headings {
+				t.Fatalf("requiredPRSection = (%q, %q), want (%q, %q)", verdict, headings, tc.verdict, tc.headings)
+			}
+		})
+	}
+}
+
 const completePRSections = "\n## Assumptions\nNone\n\n## Rulings\nNone\n"
 
 func TestGatePRSectionPresence(t *testing.T) {
@@ -54,6 +71,7 @@ func TestGatePRSectionPresence(t *testing.T) {
 		{"wrong heading depth", "### Assumptions\n### Rulings\n", "assumptions-missing"},
 		{"mentions only", "We discussed ## Assumptions and ## Rulings.", "assumptions-missing"},
 		{"case and whitespace", "  ## assumptions  \r\n## RULINGS\r\n", landing.GateFresh},
+		{"double space and indentation", "  ##  Assumptions\n\t##  Rulings\n", landing.GateFresh},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t, ghURL)

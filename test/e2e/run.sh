@@ -7,8 +7,8 @@
 #
 # Each test/e2e/scenarios/*.sh runs in its own bash with a fresh sandbox
 # (E2E_TMP) and the test/e2e/lib.sh helpers. rota is built once from this
-# checkout unless ROTA_BIN names a binary (absolute path). Real tmux, herdr, gh
-# and glab are replaced by poison stand-ins that fail loudly, so a scenario can
+# checkout unless ROTA_BIN names a binary (absolute path). Real tmux, herdr, gh,
+# glab and codex (test/lib/poison.sh, the list smoke uses too) are replaced by poison stand-ins that fail loudly, so a scenario can
 # never reach a live host or forge. Each scenario runs under isolate_env
 # (test/lib/isolate.sh), so no parent config, HOME, XDG root or ssh agent reaches it.
 set -uo pipefail
@@ -18,13 +18,12 @@ RUN_TMP="$(mktemp -d)" || exit 2
 trap 'rm -rf "${RUN_TMP:?}"' EXIT
 
 if [ -z "${ROTA_BIN:-}" ]; then
-  ROTA_BIN="$RUN_TMP/rota"
-  (cd "$REPO" && go build -ldflags "-X github.com/l4ci/rota/internal/version.Version=$(tr -d '[:space:]' <VERSION)" \
-    -o "$ROTA_BIN" ./cmd/rota) || { echo "e2e: go build ./cmd/rota failed" >&2; exit 2; }
+  ROTA_BIN="$(bash "$REPO/scripts/rota-bin.sh" "$RUN_TMP")" || { echo "e2e: go build ./cmd/rota failed" >&2; exit 2; }
 fi
 export ROTA_BIN
 E2E_POISON="$RUN_TMP/poison"; mkdir -p "$E2E_POISON"
-for cli in tmux herdr gh glab; do
+. "$REPO/test/lib/poison.sh"
+for cli in $POISON_CLIS; do
   printf '#!/bin/sh\necho "e2e: unexpected real %s call: $*" >&2\nexit 99\n' "$cli" >"$E2E_POISON/$cli"
   chmod +x "$E2E_POISON/$cli"
 done

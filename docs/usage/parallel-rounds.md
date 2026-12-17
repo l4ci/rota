@@ -1238,6 +1238,8 @@ Before recording done, the verb also warns for each missing `## Approvals`,
 has no PR URL recorded yet, done looks up the open PR by branch. Add the missing
 sections before review; `None` or empty content is allowed. These warnings do not
 block done. With no open PR or an unavailable forge, this check is skipped.
+Done warns about missing Approvals even when no relay is logged; the gate permits
+that omission when there are no relays.
 
 On the issue backend, before reporting done, workers mark each verified `AC-n` on the lead and every open
 bundle member with `rota plan pass <ID> AC-n --proof '<sha>:<check>'` (use an issue key
@@ -1306,6 +1308,11 @@ question the issue left open that it answered from the code, `None` if there wer
 headings. It names every missing heading in one refusal and remedy. It checks their presence
 only: `None` and empty sections pass. The orchestrator reads
 the content before review.
+
+Done and the gate match these headings without regard to case, indentation,
+trailing whitespace or extra whitespace after `##`. For example,
+`  ##  Assumptions` is accepted. The Approvals section still ends at the next
+unindented `##` followed by whitespace or the end of the line.
 
 The gate refuses before it merges anything (exit 4, nothing lands) in these cases:
 

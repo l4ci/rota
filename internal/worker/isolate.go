@@ -40,7 +40,10 @@ func IsolatedEnviron(environ []string, root string) ([]string, error) {
 		k, _, _ := strings.Cut(p, "=")
 		drop[k] = true
 	}
-	caches := goCaches(environ)
+	caches := goCaches(environ, func(args []string) (proc.Result, error) {
+		// IsolatedEnviron has no context to pass.
+		return proc.Run(context.Background(), proc.Cmd{Name: "go", Args: args, Environ: environ})
+	})
 	caches = append(caches, pnpmStore(environ)...)
 	for _, v := range goCacheVars {
 		drop[v] = true
@@ -80,8 +83,9 @@ func pnpmStore(environ []string) []string {
 
 // goCaches is KEY=value for each Go cache variable: environ's own value when
 // set, else what `go env` reports under environ. Empty when go is not
-// installed, in which case there is nothing to keep.
-func goCaches(environ []string) []string {
+// installed, apart from any explicit values. run resolves the missing names
+// under the caller's original environment, before HOME moves.
+func goCaches(environ []string, run func(args []string) (proc.Result, error)) []string {
 	have := map[string]string{}
 	for _, kv := range environ {
 		if k, v, ok := strings.Cut(kv, "="); ok && v != "" {
@@ -95,8 +99,7 @@ func goCaches(environ []string) []string {
 		}
 	}
 	if len(missing) > 0 {
-		// context.Background: IsolatedEnviron has no ctx to pass.
-		if res, err := proc.Run(context.Background(), proc.Cmd{Name: "go", Args: append([]string{"env"}, missing...), Environ: environ}); err == nil && res.ExitCode == 0 {
+		if res, err := run(append([]string{"env"}, missing...)); err == nil && res.ExitCode == 0 {
 			lines := strings.Split(strings.TrimRight(res.Stdout, "\n"), "\n")
 			if len(lines) == len(missing) {
 				for i, v := range missing {

@@ -103,9 +103,7 @@ BIN_TMP="$SCRATCH"
 [ -z "${ROTA_GATE_BIN:-}" ] || BIN_TMP="$(mktemp -d "$ROTA_GATE_BIN/grep-gate.XXXXXX")" || exit 1
 trap 'rm -rf "${SCRATCH:?}" "${BIN_TMP:?}"' EXIT
 if [ -z "${ROTA_BIN:-}" ]; then
-  VERSION="$(tr -d '[:space:]' < VERSION)"
-  go build -ldflags "-X github.com/l4ci/rota/internal/version.Version=$VERSION" -o "$BIN_TMP/rota" ./cmd/rota
-  ROTA_BIN="$BIN_TMP/rota"
+  ROTA_BIN="$(bash "$REPO/scripts/rota-bin.sh" "$BIN_TMP")" || exit 1
 fi
 mkdir "$SCRATCH/proj"
 git -C "$SCRATCH/proj" init -q
