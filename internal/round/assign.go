@@ -320,7 +320,7 @@ func (o AssignOpts) checkAgent(roster []string) error {
 }
 
 // requireLease refuses unless this process holds the round's lease.
-func (e Env) requireLease(ctx context.Context, root string, o AssignOpts) error {
+func (e Env) requireLease(ctx context.Context, root string) error {
 	_, held, err := e.HeldLease(ctx, root)
 	if err != nil {
 		return err
@@ -1035,7 +1035,7 @@ func clearState(root string, be Board, id, slot string) (bool, error) {
 	if b := reg.BestOf(id); b != nil {
 		if sib := b.Sibling(slot); sib != nil {
 			if st, err := statusOf(be, id); err == nil && st != nil {
-				for _, c := range append([]string{st.Claim}, st.Claims...) {
+				for _, c := range openClaimsOf(st) {
 					if strings.HasPrefix(c, sib.Slot+"@") {
 						return false, nil
 					}

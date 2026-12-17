@@ -22,7 +22,7 @@ rn item create --kind features --title Second --milestone M01 --body-file - <<<$
 rn item create --kind tasks --title Third --milestone M01 >/dev/null
 
 # candidates: the milestone's items with their readiness checks.
-OUT=$(rn round candidates)
+OUT=$(rn round candidates) || vfail
 [ "$(echo "$OUT" | jget data.scope)" = "milestone" ] || fail "default scope should be milestone: $OUT"
 [ "$(echo "$OUT" | jget data.candidates[0].ready)" = "true" ] || fail "F01 should be ready: $OUT"
 [ "$(echo "$OUT" | jget data.candidates[1].checks[1].detail[0])" = "F01 is not done" ] || fail "F02 should wait on F01: $OUT"
@@ -33,7 +33,7 @@ pass "candidates reports criteria and dependency checks per item"
 # with no round.dispatch a round with no host would be solo (C8).
 rn config set round.dispatch tmux >/dev/null
 HOLDER=$$
-OUT=$(rn round start --holder-pid "$HOLDER" --slots 2)
+OUT=$(rn round start --holder-pid "$HOLDER" --slots 2) || vfail
 [ "$(echo "$OUT" | jget data.round)" = "1" ] || fail "first start should be round 1: $OUT"
 [ "$(echo "$OUT" | jget data.slots[0].name)" = "ben" ] || fail "roster starts with ben: $OUT"
 [ "$(echo "$OUT" | jget data.slots[1].branch)" = "park/dana" ] || fail "slots park on park/<agent>: $OUT"
@@ -45,7 +45,7 @@ LEASE="$(git -C "$RN" rev-parse --path-format=absolute --git-common-dir)/rota/ro
 pass "start takes the lease and provisions roster slots on park/<agent>"
 
 # The same holder renews; a second worktree's orchestrator is refused.
-OUT=$(rn round start --holder-pid "$HOLDER" --slots 2)
+OUT=$(rn round start --holder-pid "$HOLDER" --slots 2) || vfail
 [ "$(echo "$OUT" | jget data.round)" = "1" ] || fail "a restart by the holder keeps the round: $OUT"
 [ "$(echo "$OUT" | jget data.changed)" = "false" ] || fail "a restart must change nothing: $OUT"
 sleep 30 & OTHER=$!
@@ -65,9 +65,9 @@ d = json.load(open(p))
 d["pid"], d["start"] = pid, 1
 json.dump(d, open(p, "w"))
 PY
-OUT=$(rn round reconcile)
+OUT=$(rn round reconcile) || vfail
 grep -q 'lease-stale' <<<"$OUT" || fail "reconcile should report the stale lease: $OUT"
-OUT=$(rn round start --holder-pid "$HOLDER")
+OUT=$(rn round start --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.reclaimed)" = "true" ] || fail "start should reclaim a stale lease: $OUT"
 [ "$(echo "$OUT" | jget data.round)" = "2" ] || fail "a reclaimed lease is a new round: $OUT"
 pass "a stale lease is reported by reconcile and reclaimed by start"
@@ -75,12 +75,12 @@ pass "a stale lease is reported by reconcile and reclaimed by start"
 # Scope: slate needs --items and limits candidates to them.
 RC=0; OUT=$( cd "$RN" && $RNENV "$ROTA_BIN" --json round start --holder-pid "$HOLDER" --scope slate 2>/dev/null ) || RC=$?
 [ "$RC" = "2" ] || fail "scope slate without --items should be a usage error, got $RC: $OUT"
-OUT=$(rn round start --holder-pid "$HOLDER" --scope slate --items F02,T01)
+OUT=$(rn round start --holder-pid "$HOLDER" --scope slate --items F02,T01) || vfail
 [ "$(echo "$OUT" | jget data.candidates[0].id)" = "F02" ] || fail "slate candidates are the slate: $OUT"
 [ "$(echo "$OUT" | jget data.candidates[2].id)" = "" ] || fail "only the slate should be listed: $OUT"
-OUT=$(rn round candidates)
+OUT=$(rn round candidates) || vfail
 [ "$(echo "$OUT" | jget data.scope)" = "slate" ] || fail "candidates should follow the round's scope: $OUT"
-OUT=$(rn round candidates --scope milestone)
+OUT=$(rn round candidates --scope milestone) || vfail
 [ "$(echo "$OUT" | jget data.candidates[2].id)" = "T01" ] || fail "--scope should override for one call: $OUT"
 pass "scope slate limits candidates to the approved slate"
 
@@ -88,7 +88,7 @@ pass "scope slate limits candidates to the approved slate"
 # The fixture's round.brief names a missing file (an unset one falls back to the
 # skills cache copy, #1778), so a ready item stops at the brief; a not-ready one and an out-of-scope one stop earlier. No host is used.
 rn round start --holder-pid "$HOLDER" --scope milestone >/dev/null
-OUT=$(rn round assign F01 --check-only --holder-pid "$HOLDER")
+OUT=$(rn round assign F01 --check-only --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.ready)" = "true" ] || fail "F01 should be ready: $OUT"
 [ "$(echo "$OUT" | jget data.agent)" = "ben" ] || fail "check-only should name the first idle slot: $OUT"
 [ "$(echo "$OUT" | jget data.branch)" = "ben/f01-first" ] || fail "branch is <agent>/<issue>-<slug>: $OUT"
@@ -119,7 +119,7 @@ RC=0; OUT=$( cd "$RN" && $RNENV "$ROTA_BIN" --json round wind-down --holder-pid 
 [ -f "$LEASE" ] || fail "a refused wind-down must keep the lease"
 [ -f "$RN/.rota/receipts.json" ] || fail "a retained round keeps its receipts"
 rm "$RN/.worktrees/ben/wip.txt"
-OUT=$(rn round wind-down --holder-pid "$HOLDER")
+OUT=$(rn round wind-down --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.verdict)" = "clean" ] || fail "wind-down should be clean: $OUT"
 [ "$(echo "$OUT" | jget data.verifySkipped)" = "true" ] || fail "no verify commands means skipped: $OUT"
 [ "$(echo "$OUT" | jget data.slots[0].outcome)" = "unchanged" ] || fail "both slots end parked: $OUT"
@@ -128,6 +128,6 @@ OUT=$(rn round wind-down --holder-pid "$HOLDER")
 [ "$(git -C "$RN/.worktrees/ben" symbolic-ref --short HEAD)" = "park/ben" ] || fail "ben should be on park/ben"
 RC=0; OUT=$( cd "$RN" && $RNENV "$ROTA_BIN" --json round wind-down --holder-pid "$HOLDER" 2>/dev/null ) || RC=$?
 [ "$RC" = "3" ] || fail "wind-down without a lease should exit 3, got $RC: $OUT"
-OUT=$(rn round start --holder-pid "$HOLDER")
+OUT=$(rn round start --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.round)" -ge 3 ] || fail "a new start after wind-down is a later round: $OUT"
 pass "wind-down parks every slot, keeps the lease while one holds work, then releases it"

@@ -58,7 +58,7 @@ pass "round assign resumes a held item at the cap"
 
 # ── the tick skips assigning and says batch-full ────────────────────────────
 rb config set autonomy.level auto >/dev/null
-OUT=$(rb round tick)
+OUT=$(rb round tick) || vfail
 [ "$(echo "$OUT" | jget data.batchFull)" = "true" ] || fail "a tick at the cap reports batchFull: $OUT"
 if grep -q '"action": "assign"' <<<"$OUT"; then fail "a tick at the cap must assign nothing: $OUT"; fi
 pass "round tick assigns nothing at the cap and reports batchFull"

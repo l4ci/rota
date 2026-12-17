@@ -46,10 +46,10 @@ assert d['attempts'] == [], f\"attempts={d['attempts']}\"
   [ "$(sget attempts)" = "[]" ] || { echo "FAIL: show attempts wrong"; exit 1; }
 
   # ── (b) init is idempotent ────────────────────────────────────────────────
-  started_before="$(sget startedAt)"
+  started_before="$(sget startedAt)" || vfail
   OUT=$(hvj debug counter init F02) || { echo "FAIL: repeat init exited non-zero"; exit 1; }
   [ "$(jget data.changed <<<"$OUT")" = "false" ] || { echo "FAIL: repeat init should report changed=false: $OUT"; exit 1; }
-  started_after="$(sget startedAt)"
+  started_after="$(sget startedAt)" || vfail
   [ "$started_before" = "$started_after" ] || { echo "FAIL: init not idempotent (timestamp changed)"; exit 1; }
 
   # ── (c) record-attempt reports the attempt number and (d) fail marks outcome ───

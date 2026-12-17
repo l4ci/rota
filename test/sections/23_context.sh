@@ -26,17 +26,17 @@ cat > "$TMP/.rota/KNOWLEDGE.md" <<'EOF'
   <!-- 2026-05-10 -->
 EOF
 gread() { hvj glossary read "$@" | jget data.text; }
-OUT=$(gread backlog)
+OUT=$(gread backlog) || vfail
 grep -q "^- \*\*backlog\*\*" <<<"$OUT" || fail "glossary read missing entry header"
 grep -q "canonical project queue" <<<"$OUT" || fail "glossary read missing body"
 # Case-insensitive
-OUT2=$(gread Backlog)
+OUT2=$(gread Backlog) || vfail
 grep -q "canonical project queue" <<<"$OUT2" || fail "glossary read case-insensitive"
 # Unknown term returns empty + exit 0
-OUT3=$(gread nonexistent)
+OUT3=$(gread nonexistent) || vfail
 [ -z "$OUT3" ] || fail "glossary read unknown term should be empty"
 # `> from:` prefix is always present and names KNOWLEDGE.md + ## Glossary
-OUT4=$(gread backlog)
+OUT4=$(gread backlog) || vfail
 grep -q "^> from: " <<<"$OUT4" || fail "glossary read missing > from: prefix"
 grep -q "^> from: .rota/KNOWLEDGE.md (## Glossary)$" <<<"$OUT4" || fail "glossary read prefix should name KNOWLEDGE.md (## Glossary)"
 # No terms is a usage error
@@ -44,7 +44,7 @@ rc=0; hvj glossary read >/dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "glossary read with no term should exit 2, got $rc"
 
 # Document order preserved when querying multiple terms (decision is later in the file than backlog)
-OUT5=$(gread decision backlog)
+OUT5=$(gread decision backlog) || vfail
 B_LINE=$(grep -n "^- \*\*backlog\*\*" <<<"$OUT5" | head -1 | cut -d: -f1)
 D_LINE=$(grep -n "^- \*\*decision\*\*" <<<"$OUT5" | head -1 | cut -d: -f1)
 [ -n "$B_LINE" ] && [ -n "$D_LINE" ] && [ "$B_LINE" -lt "$D_LINE" ] || fail "glossary read document order not preserved"

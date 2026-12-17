@@ -87,7 +87,7 @@ RC=0; (cd "$TMP_LM" && "$ROTA_BIN" limit status >/dev/null 2>&1) || RC=$?
 [ "$RC" = "3" ] || fail "D3: status outside a project must exit 3, got $RC"
 RC=0; OUT="$(hvlm limit watch)" || RC=$?
 [ "$RC" = "4" ] && [ "$(jget data.blockedBy <<<"$OUT")" = "no round" ] && [ "$(jget data.changed <<<"$OUT")" = "false" ] || fail "D3: watch without the lease must exit 4 'no round', rc=$RC: $OUT"
-OUT="$(hvlm limit status)"
+OUT="$(hvlm limit status)" || vfail
 [ "$(jget data.watching <<<"$OUT")" = "false" ] && [ "$(jget data.limits <<<"$OUT")" = "[]" ] || fail "D3: status before any limit: $OUT"
 pass "D3: usage errors exit 2 or 3, watch without the lease exits 4 'no round' before any wait, status starts empty"
 
@@ -113,11 +113,11 @@ RC=0; OUT="$(watch_)" || RC=$?
 [ "$(lim l1 status)" = "waiting" ] && [ "$(lim l1 action)" = "sleep" ] && [ "$(lim l1 account)" = "a" ] || fail "D3: sleep entry: $(cat "$REG")"
 case "$(lim l1 note)" in *"limits.mode is sleep"*) ;; *) fail "D3: the entry must say why it sleeps: $(lim l1 note)" ;; esac
 [ "$(sent)" = "0" ] && [ "$(slot_field "$REG" ben task)" = "1" ] || fail "D3: nothing must be typed or moved before the reset"
-OUT="$(hvlm round status)"
+OUT="$(hvlm round status)" || vfail
 [ "$(jget 'data.limits[0].id' <<<"$OUT")" = "l1" ] && [ "$(jget 'data.limits[0].status' <<<"$OUT")" = "waiting" ] || fail "D3: round status must list the waiting limit: $OUT"
-OUT="$(hvlm round reconcile)"
+OUT="$(hvlm round reconcile)" || vfail
 [ "$(jget 'data.limits[0].id' <<<"$OUT")" = "l1" ] || fail "D3: round reconcile must list the waiting limit: $OUT"
-OUT="$(hvlm limit status)"
+OUT="$(hvlm limit status)" || vfail
 [ "$(jget 'data.limits[0].id' <<<"$OUT")" = "l1" ] && [ "$(jget data.watching <<<"$OUT")" = "false" ] || fail "D3: status reads the log back: $OUT"
 LMNOW="2026-10-03T14:00:30Z" watch_ >/dev/null || true # past the reset, inside the margin
 [ "$(sent)" = "0" ] && [ "$(lim l1 status)" = "waiting" ] || fail "D3: no prompt before the reset plus the margin"
@@ -234,51 +234,10 @@ pass "D3: the orchestrator sleeps on its session file's rate limits, never switc
 # --- herdr: pane.output_matched over the socket, the poll fallback, the version pin -----
 cp "$TESTDIR/fakes/herdr" "$FK/bin/herdr"
 chmod +x "$FK/bin/herdr"
-cat > "$FK/server.py" <<'PY'
-import json, os, socket, sys, threading, time
-sock, fk = sys.argv[1], sys.argv[2]
-srv = socket.socket(socket.AF_UNIX); srv.bind(sock); srv.listen(8)
-MSG = "work\nClaude usage limit reached. Your limit will reset at 5pm.\n"
-def flag(n): return os.path.exists(os.path.join(fk, n))
-def read(pane, text):
-    return {"pane_id": pane, "workspace_id": "w9", "tab_id": "w9:t1", "source": "recent", "format": "text",
-            "text": text, "revision": 3, "truncated": False}
-def serve(c):
-    f = c.makefile()
-    while True:
-        line = f.readline()
-        if not line: return
-        req = json.loads(line)
-        m = req["method"]
-        open(os.path.join(fk, m.replace(".", "_") + ".json"), "a").write(json.dumps(req) + "\n")
-        out = lambda o: c.sendall((json.dumps(o) + "\n").encode())
-        if m == "events.subscribe":
-            if flag("reject"):
-                out({"id": req["id"], "error": {"code": "invalid_request", "message": "unsupported regex"}}); return
-            pane = req["params"]["subscriptions"][0]["pane_id"]
-            if flag("already"):
-                out({"id": req["id"], "result": {"type": "output_matched", "pane_id": pane, "revision": 3,
-                     "matched_line": "Claude usage limit reached.", "read": read(pane, MSG)}})
-            else:
-                out({"id": req["id"], "result": {"type": "subscription_started"}})
-            if flag("emit"):
-                time.sleep(0.2)
-                out({"event": "pane.output_matched", "data": {"pane_id": pane, "matched_line": "Claude usage limit reached.", "read": read(pane, MSG)}})
-        elif m == "pane.send_input":
-            out({"id": req["id"], "result": {"type": "ok"}})
-        elif m == "pane.read":
-            txt = open(os.path.join(fk, "pane.txt")).read() if flag("pane.txt") else ""
-            out({"id": req["id"], "result": {"type": "pane_read", "read": read(req["params"]["pane_id"], txt)}})
-        else:
-            out({"id": req["id"], "error": {"code": "unknown_method", "message": m}}); return
-while True:
-    c, _ = srv.accept()
-    threading.Thread(target=serve, args=(c,), daemon=True).start()
-PY
-python3 "$FK/server.py" "$FK/herdr.sock" "$FK/herdr" >/dev/null 2>&1 &
+source "$TESTDIR/lib/herdr-events.sh"
+python3 "$TESTDIR/fakes/herdr_events_server.py" "$FK/herdr.sock" "$FK/herdr" output >/dev/null 2>&1 &
 LMSRV=$!
-for _ in $(seq 50); do [ -S "$FK/herdr.sock" ] && break; sleep 0.1; done
-[ -S "$FK/herdr.sock" ] || fail "D3: fake herdr socket never came up"
+wait_herdr_socket "$FK/herdr.sock" "$LMSRV" || fail "D3: fake herdr socket never came up"
 
 HP="$TMP_LM/hproj"; HREG="$HP/.rota/workers.json"
 mkdir -p "$HP/.rota"

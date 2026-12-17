@@ -90,17 +90,11 @@ const ScopeKind = "scope"
 // MaxInferred is the most entries a recorded inferred scope keeps.
 const MaxInferred = 10
 
-// itemScopes is what an item declares it touches: its `## Touches` entries,
-// else, when it carries a Subsystem field, the coarse scope subsystem:<name>,
-// else the inferred scope an explorer recorded. MAP.md is not read.
-func itemScopes(be backlog.Backend, id string) []string {
-	s, _ := ItemScopeSource(be, id)
-	return s
-}
-
-// ItemScopeSource is itemScopes with where the entries came from: touches,
-// subsystem, inferred, or none. A declared source always wins over an
-// inferred one.
+// ItemScopeSource is what an item declares it touches, with where the entries
+// came from: its `## Touches` entries, else, when it carries a Subsystem field,
+// the coarse scope subsystem:<name>, else the inferred scope an explorer
+// recorded, else none. A declared source always wins over an inferred one.
+// MAP.md is not read.
 func ItemScopeSource(be backlog.Backend, id string) ([]string, string) {
 	body, _, _ := be.Detail(id)
 	if s := Scopes(body); len(s) > 0 {

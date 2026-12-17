@@ -26,43 +26,7 @@ chmod +x "$FK/bin/herdr"
 echo working >"$FK/status"; echo working >"$FK/pane.txt"
 echo done >"$FK/fired_status"; echo "ROTA-DONE w1 https://github.com/o/r/pull/7" >"$FK/fired_pane.txt"
 
-cat > "$FK/server.py" <<'PY'
-import json, os, socket, sys, time
-sock, fk = sys.argv[1], sys.argv[2]
-srv = socket.socket(socket.AF_UNIX); srv.bind(sock); srv.listen(4)
-held = []  # a quiet subscription stays open, as herdr's does
-accepted = handled = 0
-def mark(name, n):
-    open(os.path.join(fk, name), "w").write(str(n))
-def have(name):
-    return os.path.exists(os.path.join(fk, name))
-def serve(c, req):
-    c.sendall(b'{"id":"%s","result":{"type":"subscription_started"}}\n' % req["id"].encode())
-    if have("quiet"):
-        return
-    for _ in range(300):  # a client that never takes a snapshot still gets its event after 30s
-        if have("snapshot") or have("quiet"):
-            break
-        time.sleep(0.1)
-    if not have("quiet"):
-        open(os.path.join(fk, "fired"), "w").close()
-    pane = req["params"]["subscriptions"][0]["pane_id"]
-    try:  # the client may have returned from its snapshot and hung up
-        c.sendall((json.dumps({"event": "pane.agent_status_changed", "data": {
-            "pane_id": pane, "workspace_id": "w9", "agent_status": "done"}}) + "\n").encode())
-    except OSError:
-        pass
-while True:
-    c, _ = srv.accept()
-    held.append(c)
-    req = json.loads(c.makefile().readline())
-    open(os.path.join(fk, "request.json"), "w").write(json.dumps(req))
-    if have("snapshot"):
-        os.remove(os.path.join(fk, "snapshot"))
-    accepted += 1; mark("accepted", accepted)
-    serve(c, req)
-    handled += 1; mark("handled", handled)
-PY
+source "$TESTDIR/lib/herdr-events.sh"
 
 mkdir -p "$TMP_RW/repo/.rota"
 (
@@ -84,10 +48,9 @@ rw() { ( cd "$TMP_RW/repo" && PATH="$FK/bin:$PATH" FAKE_HERDR="$FK" FAKE_TMUX="$
 # ── herdr: wait for the socket event ────────────────────────────────────────
 cfg "$TMP_RW/repo/.rota/config.json" herdr
 slots w9:t7 busy
-python3 "$FK/server.py" "$FK/herdr.sock" "$FK" >/dev/null 2>&1 &
+python3 "$TESTDIR/fakes/herdr_events_server.py" "$FK/herdr.sock" "$FK" status >/dev/null 2>&1 &
 SRV=$!
-for _ in $(seq 50); do [ -S "$FK/herdr.sock" ] && break; sleep 0.1; done
-[ -S "$FK/herdr.sock" ] || fail "fake herdr socket never came up"
+wait_herdr_socket "$FK/herdr.sock" "$SRV" || fail "fake herdr socket never came up"
 
 echo 2 > "$FK/lag"  # the snapshot read outlasts any fixed delay the server could use before its event
 RC=0; OUT="$(rw hvj round wait --settle 0 --timeout 30 2>/dev/null)" || RC=$?

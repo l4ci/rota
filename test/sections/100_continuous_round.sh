@@ -53,7 +53,7 @@ OUT=$(cr round assign F02 --holder-pid "$HOLD") || fail "assign F02 onto the don
 git --git-dir="$CR/origin.git" rev-parse -q --verify "refs/heads/$(creg 'd["prs"][0]["branch"]')" >/dev/null \
   || fail "the reviewed branch should be pushed to origin"
 [ "$(creg '[s for s in d["slots"] if s["name"]=="ben"][0]["task"]')" = "F02" ] || fail "ben should hold F02"
-OUT=$(cr round status)
+OUT=$(cr round status) || vfail
 [ "$(echo "$OUT" | python3 -c 'import json,sys; print([r["issue"] for r in json.load(sys.stdin)["data"]["review"]])')" = "['F01']" ] || fail "round status should list F01 in review: $OUT"
 case "$(cr round candidates)" in *'"F01"'*) fail "an issue in review is not a candidate" ;; esac
 RC=0; cr worker gate ben --base main >/dev/null || RC=$?

@@ -12,7 +12,8 @@
 #                       [ "$rc" -eq 3 ] || fail "want exit 3, got $rc"
 #
 # test/lib.sh check_section_conventions runs test/lint-sections.py, which rejects
-# a bare capture of $ROTA_BIN, hvj or rota, quoted or not, on one line or several. For a state-writing verb also assert the write
+# a bare capture of $ROTA_BIN, hvj, rota or a local wrapper around them, quoted
+# or not, on one line or several. For a state-writing verb also assert the write
 # landed: re-read what it wrote (a `show`/`status`) rather than trusting exit 0.
 echo "Section N: <what this section proves>"
 TMP_EXAMPLE="$(mktemp -d)" # under the run's temp root; the runner removes it on any exit

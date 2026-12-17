@@ -101,7 +101,7 @@ for CASE in "dead_overload:dead" "alive_retry:busy" "dead_resume:dead" \
             "done:done" "blocked:blocked" "idle:idle" "blocked_over_dead:blocked"; do
   NAME="${CASE%%:*}"
   WANT="${CASE#*:}"
-  GOT=$( classify_fixture "$FX/$NAME.txt" )
+  GOT=$( classify_fixture "$FX/$NAME.txt" ) || vfail
   [ "$GOT" = "$WANT" ] || fail "worker poll classified $NAME as $GOT, expected $WANT"
 done
 pass "worker poll classifies all 7 pane states (bare Overloaded=DEAD, Retrying in=BUSY)"
@@ -213,7 +213,7 @@ acct() { ( cd "$TMP_WD" && PATH="$AFX/bin:$PATH" CODEX_HOME="$AFX/codex-current"
 
 VERDICTS=$( acct list | python3 -c '
 import json, sys
-print(",".join(r["name"] + "=" + r["verdict"] for r in json.load(sys.stdin)["data"]["accounts"] if r["kind"] == "claude"))' )
+print(",".join(r["name"] + "=" + r["verdict"] for r in json.load(sys.stdin)["data"]["accounts"] if r["kind"] == "claude"))' ) || vfail
 [ "$VERDICTS" = "alpha=free,beta=cooling,gamma=free,delta=free" ] \
   || fail "worker account verdicts wrong: $VERDICTS"
 pass "worker account list: extra_usage rescues a spent weekly; a past reset does not park an account"
@@ -234,18 +234,18 @@ pass "account reporting includes explicit ambient Codex quota without changing C
 # ranks last among free ones forever.
 GH=$( acct list | python3 -c '
 import json, sys
-print(next(r["headroom"] for r in json.load(sys.stdin)["data"]["accounts"] if r["name"] == "gamma"))' )
+print(next(r["headroom"] for r in json.load(sys.stdin)["data"]["accounts"] if r["name"] == "gamma"))' ) || vfail
 [ "$GH" = "95.0" ] || fail "gamma headroom should be 95.0 (5h window), got $GH"
 pass "worker account list discounts an extra-usage-covered window from headroom"
 
-PICKED=$( acct pick | jget data.account )
+PICKED=$( acct pick | jget data.account ) || vfail
 [ "$PICKED" = "gamma" ] || fail "pick should choose gamma (95 headroom), got $PICKED"
 # An account with no readable meter is 'unknown': eligible for rotation, but
 # never preferred over one with real headroom, and never treated as cooling.
 rm -f "$AFX/alpha.json" "$AFX/gamma.json" "$AFX/delta.json"
 UNK=$( acct list | python3 -c '
 import json, sys
-print(next(r["verdict"] for r in json.load(sys.stdin)["data"]["accounts"] if r["name"] == "alpha"))' )
+print(next(r["verdict"] for r in json.load(sys.stdin)["data"]["accounts"] if r["name"] == "alpha"))' ) || vfail
 [ "$UNK" = "unknown" ] || fail "missing meter should be unknown, got $UNK"
 RC=0
 acct pick >/dev/null 2>&1 || RC=$?

@@ -45,7 +45,6 @@ func activeTags(it backlog.Item, active []string) []string {
 // crossMilestones shares lazy milestone and open-item reads across a candidates
 // pass or an assignment (including bundle members).
 type crossMilestones struct {
-	root       string
 	be         backlog.Backend
 	active     []string
 	activeRead bool

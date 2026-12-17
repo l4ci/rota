@@ -44,7 +44,7 @@ init_ii() { hvj -C "$1" instructions init | actions_of; }
 # (d) fresh dir: both files created, blocks then land in AGENTS.md
 mkdir -p "$TMP_II/fresh/.rota"
 printf '# Knowledge\n\n## Architecture\n- x\n' > "$TMP_II/fresh/.rota/KNOWLEDGE.md"
-OUT="$(init_ii "$TMP_II/fresh")"
+OUT="$(init_ii "$TMP_II/fresh")" || vfail
 [ "$OUT" = "$(printf 'created:AGENTS.md\ncreated:CLAUDE.md')" ] || fail "F84[d]: unexpected output: $OUT"
 grep -qx '@AGENTS.md' "$TMP_II/fresh/CLAUDE.md" || fail "F84[d]: CLAUDE.md missing @AGENTS.md"
 "$ROTA_BIN" -C "$TMP_II/fresh" block knowledge >/dev/null
@@ -70,7 +70,7 @@ More user text.
 legacy skills block
 <!-- hv-skills-end -->
 MD
-OUT="$(init_ii "$TMP_II/mig")"
+OUT="$(init_ii "$TMP_II/mig")" || vfail
 grep -q '^created:AGENTS.md$' <<<"$OUT" || fail "F84[e]: AGENTS.md not reported created"
 grep -q '^moved:AGENTS.md:knowledge,skills$' <<<"$OUT" || fail "F84[e]: moved line wrong: $OUT"
 grep -q '^linked:CLAUDE.md$' <<<"$OUT" || fail "F84[e]: linked line missing: $OUT"
@@ -85,7 +85,7 @@ pass "F84[e]: managed blocks moved, user text kept, @AGENTS.md added once"
 
 # (f) second run: no output, files byte-identical
 cp "$TMP_II/mig/CLAUDE.md" "$TMP_II/mig.claude"; cp "$TMP_II/mig/AGENTS.md" "$TMP_II/mig.agents"
-OUT="$(init_ii "$TMP_II/mig")"
+OUT="$(init_ii "$TMP_II/mig")" || vfail
 [ -z "$OUT" ] || fail "F84[f]: second run printed: $OUT"
 cmp -s "$TMP_II/mig/CLAUDE.md" "$TMP_II/mig.claude" || fail "F84[f]: CLAUDE.md changed"
 cmp -s "$TMP_II/mig/AGENTS.md" "$TMP_II/mig.agents" || fail "F84[f]: AGENTS.md changed"
@@ -96,7 +96,7 @@ mkdir -p "$TMP_II/ex/.rota"
 printf '# Agents\n\n<!-- rota-skills-start -->\nkeep\n<!-- rota-skills-end -->\n' > "$TMP_II/ex/AGENTS.md"
 printf '# Notes\n\n<!-- rota-qa-start -->\nstay\n<!-- rota-qa-end -->\n' > "$TMP_II/ex/CLAUDE.md"
 cp "$TMP_II/ex/AGENTS.md" "$TMP_II/ex.agents"
-OUT="$(init_ii "$TMP_II/ex")"
+OUT="$(init_ii "$TMP_II/ex")" || vfail
 [ "$OUT" = "linked:CLAUDE.md" ] || fail "F84[g]: unexpected output: $OUT"
 cmp -s "$TMP_II/ex/AGENTS.md" "$TMP_II/ex.agents" || fail "F84[g]: AGENTS.md must be untouched"
 grep -q "stay" "$TMP_II/ex/CLAUDE.md" || fail "F84[g]: CLAUDE.md content must be kept (no block move)"
@@ -107,7 +107,7 @@ pass "F84[g]: existing AGENTS.md -> only the CLAUDE.md reference is added"
 mkdir -p "$TMP_II/sym/.rota"
 printf '# Agents\n' > "$TMP_II/sym/AGENTS.md"
 ln -s AGENTS.md "$TMP_II/sym/CLAUDE.md"
-OUT="$(init_ii "$TMP_II/sym")"
+OUT="$(init_ii "$TMP_II/sym")" || vfail
 grep -q '^skippedSymlink:' <<<"$OUT" || fail "F84[h]: expected skippedSymlink, got: $OUT"
 [ "$(cat "$TMP_II/sym/AGENTS.md")" = "# Agents" ] || fail "F84[h]: AGENTS.md modified through symlink"
 [ -L "$TMP_II/sym/CLAUDE.md" ] || fail "F84[h]: CLAUDE.md symlink replaced"

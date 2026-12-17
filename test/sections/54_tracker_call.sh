@@ -33,12 +33,12 @@ done
   calls() { wc -l < "$FAKE_LOG" | tr -d ' '; }
 
   # provider resolution
-  out=$(TC -- issue list)
+  out=$(TC -- issue list) || vfail
   [ "$(cat "$FAKE_LOG")" = "issue list --limit 1000" ] || fail "config provider github should run gh with --limit 1000 (got: $(cat "$FAKE_LOG"))"
   [ "$(echo "$out" | jget data.provider)" = "github" ] || fail "data.provider should be the config provider: $out"
   [ "$(echo "$out" | jget data.exitCode)" = "0" ] || fail "successful call should report exitCode 0: $out"
   [ "$(echo "$out" | jget data.stdout)" = '[{"n": 0}, {"n": 1}]' ] || fail "data.stdout should carry the CLI's stdout: $out"
-  out=$(TC --provider gitlab -- issue list)
+  out=$(TC --provider gitlab -- issue list) || vfail
   [ "$(cat "$FAKE_LOG")" = "issue list --per-page 100" ] || fail "--provider gitlab should add --per-page 100"
   [ "$(echo "$out" | jget data.provider)" = "gitlab" ] || fail "data.provider should be the --provider flag: $out"
   # Text mode prints the CLI's stdout unchanged.
@@ -81,9 +81,9 @@ done
   pass "stdin only read when an argument takes it"
 
   # truncation warning
-  out=$(FAKE_N=1000 TC -- issue list 2>/dev/null)
+  out=$(FAKE_N=1000 TC -- issue list 2>/dev/null) || vfail
   echo "$out" | jget data.stderr | grep "hit the list limit (1000)" >/dev/null || fail "expected truncation warning in data.stderr: $out"
-  out=$(FAKE_N=3 TC -- issue list 2>/dev/null)
+  out=$(FAKE_N=3 TC -- issue list 2>/dev/null) || vfail
   if echo "$out" | jget data.stderr | grep "list limit" >/dev/null; then fail "no warning below the limit"; fi
   pass "truncation warning at the limit only"
 

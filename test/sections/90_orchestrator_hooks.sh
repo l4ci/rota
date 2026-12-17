@@ -170,16 +170,16 @@ RC=0; OUT="$(oh 0 --json -C "$P" hook install)" || RC=$?
 [ "$RC" -eq 4 ] && [ "$(echo "$OUT" | jget data.blockedBy)" = "statusline exists" ] && [ "$(echo "$OUT" | jget data.changed)" = "false" ] \
   || fail "D1: install over a statusline must be refused with exit 4: rc=$RC $OUT"
 cmp -s "$SP" "$OH/settings.orig" || fail "D1: a refused install wrote"
-OUT="$(oh 0 --json -C "$P" hook install --wrap-statusline)"
+OUT="$(oh 0 --json -C "$P" hook install --wrap-statusline)" || vfail
 [ "$(echo "$OUT" | jget data.statusline)" = "wrapped" ] && [ "$(echo "$OUT" | jget data.changed)" = "true" ] || fail "D1: wrap failed: $OUT"
 grep -q 'rota statusline dump --then' "$SP" && grep -q '"rotaWrapped": "~/line.sh"' "$SP" && grep -q '# rota-hook' "$SP" || fail "D1: wrapped settings missing entries"
 cp "$SP" "$OH/settings.wrapped"
-OUT="$(oh 0 --json -C "$P" hook install --wrap-statusline)"
+OUT="$(oh 0 --json -C "$P" hook install --wrap-statusline)" || vfail
 [ "$(echo "$OUT" | jget data.changed)" = "false" ] && cmp -s "$SP" "$OH/settings.wrapped" || fail "D1: a re-run must change nothing: $OUT"
-OUT="$(oh 0 --json -C "$P" hook uninstall)"
+OUT="$(oh 0 --json -C "$P" hook uninstall)" || vfail
 [ "$(echo "$OUT" | jget data.changed)" = "true" ] || fail "D1: uninstall changed nothing: $OUT"
 cmp -s "$SP" "$OH/settings.orig" || fail "D1: uninstall did not restore the file byte for byte"
-OUT="$(oh 0 --json -C "$P" hook uninstall)"
+OUT="$(oh 0 --json -C "$P" hook uninstall)" || vfail
 [ "$(echo "$OUT" | jget data.changed)" = "false" ] || fail "D1: a second uninstall must be a no-op: $OUT"
 NOHV="$(mktemp -d)" # $TMP itself holds a .rota/, so a dir outside it
 RC=0; oh 0 --json -C "$NOHV" hook install --scope project >/dev/null 2>&1 || RC=$?
@@ -230,7 +230,7 @@ guard_cfg ""
 dump_pct 74
 [ -z "$(guard_prompt)" ] || fail "guard: warn printed below the threshold"
 dump_pct 80
-OUT="$(guard_prompt)"
+OUT="$(guard_prompt)" || vfail
 grep -q '/rota-pause' <<<"$OUT" || fail "guard: warn did not recommend /rota-pause at 80: $OUT"
 [ -z "$(guard_prompt)" ] || fail "guard: warn repeated within one crossing"
 [ -z "$(guard_stop false)" ] || fail "guard: warn blocked the Stop hook"

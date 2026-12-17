@@ -404,6 +404,21 @@ func TestReviewFailureIsEscalatedAndTickGoesOn(t *testing.T) {
 	}
 }
 
+// A failed facts read is not a failed mint: it escalates under its own target
+// and says what could not be read.
+func TestReviewFactsFailureIsNotReportedAsMintFailure(t *testing.T) {
+	f := &fake{slots: []Slot{{Name: "ben", State: "idle"}}, cands: []round.Candidate{cand("#1", true)}}
+	e := f.env()
+	e.Review = fakeReview{due: true, factsErr: errors.New(""), mint: func() ([]string, error) { t.Fatal("minted after a facts failure"); return nil, nil }}
+	r, err := Run(context.Background(), e)
+	if err != nil || !reflect.DeepEqual(f.assigned, []string{"#1"}) {
+		t.Fatalf("tick should go on: %v %v", f.assigned, err)
+	}
+	if len(r.NeedsYou) != 1 || r.NeedsYou[0].Target != "facts" || r.NeedsYou[0].Why != "the review facts could not be read" {
+		t.Fatalf("needsYou %+v", r.NeedsYou)
+	}
+}
+
 func TestReviewMintRefusedStaysForLaterTick(t *testing.T) {
 	f := &fake{slots: []Slot{{Name: "ben", State: "idle"}}}
 	f.assignFn = func(id string) ([]string, error) { return nil, &round.BlockedError{By: blockedby.NotReady, Msg: "no"} }

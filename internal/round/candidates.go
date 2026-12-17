@@ -175,7 +175,7 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 	tracked := e.trackedFiles(ctx, root)
 	inFlight := e.InFlightItems(ctx, root, be, tracked, o.Shared)
 	// Reuse the board snapshot and read milestones only for relevant tags or labels.
-	cross := crossMilestones{root: root, be: be, open: items, openRead: true}
+	cross := crossMilestones{be: be, open: items, openRead: true}
 	var out []Candidate
 	for _, it := range chosen {
 		kept := held.of(be, it, openNums)
