@@ -375,10 +375,10 @@ mkdir -p "$TMP_IC/new/.rota"
   git add -A && git commit -q -m seed
   head="$(git rev-parse --short HEAD)"
   IC() { hvj item create "$@"; }
-  OUT="$(IC --kind bugs --title "Crash on start" --tag P1 --desc "It crashes." --related '[F01]' --milestone M01 --repos web)"
+  OUT="$(IC --kind bugs --title "Crash on start" --tag P1 --desc "It crashes." --related '[F01]' --milestone M01 --repos web)" || vfail
   eq() { [ "$2" = "$3" ] || fail "item create $1: expected [$2] got [$3]"; }
   eq "bug data" "B02|B|bugs|true" "$(echo "$OUT" | jget data.id)|$(echo "$OUT" | jget data.type)|$(echo "$OUT" | jget data.kind)|$(echo "$OUT" | jget data.changed)"
-  OUT="$(IC --kind features --title "Big thing" --tag Major --desc "Does stuff." --body-file "$TMP_IC/body.md" --subsystem core)"
+  OUT="$(IC --kind features --title "Big thing" --tag Major --desc "Does stuff." --body-file "$TMP_IC/body.md" --subsystem core)" || vfail
   eq "feature data" "F02|F|.rota/features/F02.md" "$(echo "$OUT" | jget data.id)|$(echo "$OUT" | jget data.type)|$(echo "$OUT" | jget data.detail)"
   eq "task id" "T01" "$(IC --kind tasks --title "Is it done?" | jget data.id)"
   eq "bug 2 id" "B03" "$(IC --kind bugs --title "Cosmetic glitch." --tag P3 --desc "Minor." --captured 2026-10-01 | jget data.id)"
@@ -571,7 +571,7 @@ print(",".join(c["body"].rsplit("\n", 1)[-1] for c in i["comments"] if not c["bo
 
     # done: proven, closed completed, state labels cleared, comment
     PROOF T1
-    OUT="$(DONE T1 --commit abc1234)"
+    OUT="$(DONE T1 --commit abc1234)" || vfail
     eq "done data" "1|T|done|abc1234|true" "$(echo "$OUT" | jget data.id)|$(echo "$OUT" | jget data.type)|$(echo "$OUT" | jget data.reason)|$(echo "$OUT" | jget data.commit)|$(echo "$OUT" | jget data.changed)"
     eq "done" "closed|completed|type:task|Done in \`abc1234\`" "$(IV 1)"
     eq "done marker" "<!-- rota:done -->" "$(MARKERS 1)"

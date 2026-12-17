@@ -14,6 +14,40 @@ import re, sys, glob, os
 
 START = re.compile(r'^(\s*)([A-Za-z_][A-Za-z0-9_]*)=("?)\$\(')
 VERB = re.compile(r'ROTA_BIN|\bhvj\b|\brota\s')
+FUNCTION = re.compile(
+    r'^[ \t]*(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{'
+    r'(.*?)(?:;[ \t]*}|\n[ \t]*})', re.M | re.S)
+STATUS_HANDLER = re.compile(
+    r'\|\|\s*(?:[A-Za-z_]\w*=\$\?|(?:true|fail|vfail)\b|:(?=[;\s)]))'
+    r'|\b(?:echo|printf)\b')
+
+
+def wrapper_calls(wrappers):
+    # Match commands, not short wrapper names inside arguments or temp paths.
+    names = '|'.join(re.escape(f) for f in wrappers) or r'(?!)'
+    return re.compile(r'(?:^|[;&|(\n])\s*'
+                      r'''(?:[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s]+)\s+)*'''
+                      r'"?(?:' + names + r')(?=["\s;)])')
+
+
+def local_verbs(src):
+    """Follow section-local wrappers, keeping status-reporting helpers exempt.
+
+    Section functions close with `; }` inline or a `}` on its own line.
+    This follows that convention, as the capture scan does, rather than parsing
+    arbitrary shell. Helpers with a handler or status output own their exit code.
+    """
+    funcs = dict(FUNCTION.findall(src))
+    wrappers = set()
+    direct = wrapper_calls({'rota', 'hvj'})
+    while True:
+        calls = wrapper_calls(wrappers)
+        added = {name for name, body in funcs.items()
+                 if ('ROTA_BIN' in body or direct.search(body) or calls.search(body))
+                 and not STATUS_HANDLER.search(body)} - wrappers
+        if not added:
+            return funcs.keys(), wrappers
+        wrappers.update(added)
 
 
 def close_of(text, i):
@@ -48,7 +82,8 @@ def scan(path):
     found = []
     # A section-local helper (`gt_gate() { ... || rc=$?; echo "$rc"; }`) owns its
     # exit code: capturing its output is not a bare verb call.
-    funcs = set(re.findall(r"^(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(\)", src, re.M))
+    funcs, wrappers = local_verbs(src)
+    calls = wrapper_calls(wrappers)
     for ln, l in enumerate(lines):
         m = START.match(l)
         if not m or l.lstrip().startswith("#"):
@@ -58,10 +93,10 @@ def scan(path):
             continue
         paren = offs[ln] + m.end() - 1
         end = close_of(src, paren)
-        if end < 0 or not VERB.search(src[paren:end]):
+        if end < 0 or not (VERB.search(src[paren:end]) or calls.search(src[paren:end])):
             continue
         first = re.match(r"\(\s*\"?([A-Za-z_][A-Za-z0-9_]*)", src[paren:end])
-        if first and first.group(1) in funcs:
+        if first and first.group(1) in funcs and first.group(1) not in wrappers:
             continue
         eol = src.find("\n", end)
         eol = len(src) if eol < 0 else eol

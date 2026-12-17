@@ -203,7 +203,7 @@ pass "reclaim of a dead slot parks it, posts the handoff, releases the claim and
 OUT=$(rr round assign 3 --agent ben --holder-pid "$HOLDER") || fail "assign 3 to ben failed: $OUT"
 BWT="$PROJ/.worktrees/ben"
 printf 'hvfake:ben\t%s\n' "$BWT" > "$FK/snapshot"
-OUT=$(rrsnap round reconcile --apply)
+OUT=$(rrsnap round reconcile --apply) || vfail
 case "$(echo "$OUT" | drifts)" in *stalled*) fail "a worker that just started is not stalled: $OUT" ;; esac
 RC=0; OUT=$(rrsnap round reclaim ben --holder-pid "$HOLDER") || RC=$?
 [ "$RC" = "4" ] && [ "$(echo "$OUT" | jget data.blockedBy)" = "healthy" ] || fail "a live, recently active slot is healthy: $RC $OUT"
@@ -217,16 +217,16 @@ for s in d["slots"]:
 json.dump(d, open(p, "w"), indent=2)
 PY
 BEFORE=$(cat "$PROJ/.rota/workers.json")
-OUT=$(rrsnap round reconcile --apply)
+OUT=$(rrsnap round reconcile --apply) || vfail
 case "$(echo "$OUT" | drifts)" in *stalled:ben*) ;; *) fail "reconcile should report ben as stalled: $OUT" ;; esac
 [ "$(cat "$PROJ/.rota/workers.json")" = "$BEFORE" ] || fail "stalled is never repaired: --apply changed the registry"
 
 # claim-mismatch: a human released the claim on the tracker. The slot still
 # holds the issue, so apply posts its claim again and keeps claimId and attempt.
 gh_ api -X POST repos/o/r/issues/3/comments -f body='<!-- rota:release ben@1 -->' >/dev/null || fail "could not release the claim by hand"
-OUT=$(rrsnap round reconcile)
+OUT=$(rrsnap round reconcile) || vfail
 case "$(echo "$OUT" | drifts)" in *claim-mismatch:ben*) ;; *) fail "reconcile should report the claim mismatch: $OUT" ;; esac
-OUT=$(rrsnap round reconcile --apply)
+OUT=$(rrsnap round reconcile --apply) || vfail
 case "$(echo "$OUT" | drifts)" in *"|claim-mismatch"*) ;; *) fail "apply should repair the claim: $OUT" ;; esac
 [ "$(slot_field "$PROJ/.rota/workers.json" ben claimId)" = "ben@1" ] && [ "$(slot_field "$PROJ/.rota/workers.json" ben task)" = "3" ] || fail "claimId and task kept: $(cat "$PROJ/.rota/workers.json")"
 case "$(dbq comments 3)" in *"rota:claim ben@1"*"rota:release ben@1"*"rota:claim ben@1"*) ;; *) fail "the slot's claim is posted again: $(dbq comments 3)" ;; esac

@@ -39,7 +39,7 @@ pass "release version previews a pyproject.toml chosen by release.versionFile, l
 cd ..
 
 # --level patch
-OUT=$(bump --level patch)
+OUT=$(bump --level patch) || vfail
 [ "$(echo "$OUT" | jget data.from)" = "1.2.3" ] && [ "$(echo "$OUT" | jget data.to)" = "1.2.4" ] || fail "--level patch: expected 1.2.3 -> 1.2.4: $OUT"
 [ "$(echo "$OUT" | jget data.kind)" = "plugin-json" ] && [ "$(echo "$OUT" | jget data.changed)" = "true" ] || fail "--level patch: expected kind plugin-json, changed true: $OUT"
 [ "$(file_version plugin.json)" = "1.2.4" ] || fail "--level patch should write 1.2.4 to the file, got '$(file_version plugin.json)'"

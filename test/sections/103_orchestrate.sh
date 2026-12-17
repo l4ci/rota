@@ -39,7 +39,7 @@ for h in codex hermes opencode; do
   case $OUT in *"$want"*) ;; *) fail "$h plan should mention $want: $OUT" ;; esac
 done
 
-OUT="$(or_dry)"
+OUT="$(or_dry)" || vfail
 case $OUT in *'"opencode", "--prompt"]'*) ;; *) fail "opencode command should end in --prompt: $OUT" ;; esac
 
 # An unknown harness is a config error that names the choices, before anything starts.

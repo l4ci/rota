@@ -50,23 +50,23 @@ p, pid = sys.argv[1], int(sys.argv[2])
 start = int(open("/proc/%d/stat" % pid).read().rsplit(")", 1)[1].split()[19])
 json.dump({"pid": pid, "start": start, "host": socket.gethostname(), "root": "x", "round": 4, "startedAt": "2026-01-02T03:04:05Z"}, open(p, "w"))
 PY
-OUT="$(rp_run --kind lease --apply)"
+OUT="$(rp_run --kind lease --apply)" || vfail
 kill "$LIVE_RP" 2>/dev/null || true
 [ "$(printf '%s' "$OUT" | rp_ids)" = "" ] || fail "C6[reap lease]: a live lease was listed: $OUT"
 [ -f "$LEASE_RP" ] || fail "C6[reap lease]: a live lease was deleted"
 rp_lease "$DEAD_RP" "elsewhere"
-OUT="$(rp_run --kind lease --apply)"
+OUT="$(rp_run --kind lease --apply)" || vfail
 [ "$(printf '%s' "$OUT" | rp_ids)" = "" ] || fail "C6[reap lease]: a foreign lease was listed: $OUT"
 [ -f "$LEASE_RP" ] || fail "C6[reap lease]: a foreign lease was deleted"
 rp_lease "$DEAD_RP" ""
-OUT="$(rp_run --kind lease)"
+OUT="$(rp_run --kind lease)" || vfail
 [ "$(printf '%s' "$OUT" | rp_ids)" = "lease:round" ] || fail "C6[reap lease]: stale lease candidates were $(printf '%s' "$OUT" | rp_ids)"
 case "$OUT" in *"pid $DEAD_RP"*) ;; *) fail "C6[reap lease]: the reason does not name the holder: $OUT" ;; esac
 [ -f "$LEASE_RP" ] || fail "C6[reap lease]: preview deleted the lease"
-OUT="$(rp_run --kind lease --apply)"
+OUT="$(rp_run --kind lease --apply)" || vfail
 [ "$(printf '%s' "$OUT" | rp_field reaped)" = '["lease:round"]' ] || fail "C6[reap lease]: reaped was $(printf '%s' "$OUT" | rp_field reaped)"
 [ ! -e "$LEASE_RP" ] || fail "C6[reap lease]: the stale lease is still there"
-OUT="$(rp_run --kind lease)"
+OUT="$(rp_run --kind lease)" || vfail
 [ "$(printf '%s' "$OUT" | rp_ids)" = "" ] || fail "C6[reap lease]: no lease should remain: $OUT"
 pass "C6[reap lease]: a stale lease is listed and cleared; live, foreign and absent ones are left alone"
 
@@ -75,9 +75,9 @@ pass "C6[reap lease]: a stale lease is listed and cleared; live, foreign and abs
 rp_git worktree add -q -b codex/7-ext "$TMP_RP/outside" HEAD
 # the adopt record is what makes a branch outside the roster's shape reap's to list
 printf '%s\n' '{"ts":"2026-01-01T00:00:00Z","kind":"adopt","round":1,"issue":"7","slot":"ext-1","detail":{"branch":"codex/7-ext"}}' >"$RP/.rota/ledger.jsonl"
-OUT="$(rp_run --kind branch)"
+OUT="$(rp_run --kind branch)" || vfail
 [ "$(printf '%s' "$OUT" | rp_ids)" = "branch:codex/7-ext!,branch:kit/9-gone" ] || fail "reap[external]: branch candidates were $(printf '%s' "$OUT" | rp_ids)"
-OUT="$(rp_run --kind branch --apply)"
+OUT="$(rp_run --kind branch --apply)" || vfail
 [ "$(printf '%s' "$OUT" | rp_field reaped)" = '["branch:kit/9-gone"]' ] || fail "reap[external]: reaped was $(printf '%s' "$OUT" | rp_field reaped)"
 rp_git rev-parse -q --verify refs/heads/codex/7-ext >/dev/null || fail "reap[external]: the held external branch was deleted"
 [ -d "$TMP_RP/outside" ] || fail "reap[external]: the external worktree was deleted"

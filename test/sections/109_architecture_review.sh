@@ -42,7 +42,7 @@ pass "the queue-empty trigger fires with an idle slot and nothing to assign"
 
 # A ready open item keeps the queue non-empty, so only the threshold can fire now.
 ar item create --kind features --title "Standing item" --body-file - <<<$'## Out of scope\nnothing noted\n\n## Acceptance\n- [ ] works' >/dev/null
-OUT=$(ar round architecture --check)
+OUT=$(ar round architecture --check) || vfail
 [ "$(echo "$OUT" | jget data.count)" = "1" ] && [ "$(echo "$OUT" | jget data.until)" = "1" ] \
   && [ "$(echo "$OUT" | jget data.due)" = "false" ] \
   || fail "one closed feature of two, with work queued, should not be due: $OUT"
@@ -57,7 +57,7 @@ ar item create --kind features --title "Refactor-driven" --body-file - <<<$'## O
 ar item complete F03 --no-proof >/dev/null
 [ "$(ar round architecture --check | jget data.count)" = "1" ] || fail "a refactor-form completion must not count"
 done_feature three F04
-OUT=$(ar round architecture --check)
+OUT=$(ar round architecture --check) || vfail
 [ "$(echo "$OUT" | jget data.due)" = "true" ] && [ "$(echo "$OUT" | jget data.trigger)" = "threshold" ] \
   || fail "two counted features should make a threshold review due: $OUT"
 pass "the threshold trigger fires; refactor-form completions are excluded"
@@ -70,7 +70,7 @@ MINTED_OUT=$OUT
 [ "$(echo "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]["unassigned"]))')" = "1" ] || fail "the second item stays a candidate: $OUT"
 case "$(cat "$AP/.rota/BACKLOG.md")" in *"arch(cli): architecture review"*"arch(worker): architecture review"*) ;; *) fail "review items should be in the backlog" ;; esac
 [ "$(ar refactor age | jget data.features)" = "0" ] || fail "the review should restart the counter"
-OUT=$(ar round architecture --check)
+OUT=$(ar round architecture --check) || vfail
 [ "$(echo "$OUT" | jget data.due)" = "false" ] || fail "a review in flight should not retrigger: $OUT"
 case "$(ar round candidates)" in *"arch(worker)"*) ;; *) fail "the unassigned review item should be a candidate" ;; esac
 pass "a due review mints one item per area, assigns idle slots and restarts the count"

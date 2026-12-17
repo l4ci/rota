@@ -42,7 +42,7 @@ DID="$(apa_did <<<"$OUT")"
 case "$DID" in mint:*,assign:*) ;; *) fail "a tick over the threshold should mint then assign the review: $DID ($OUT)" ;; esac
 [ "$(apa_audit mint)" = "1" ] && [ "$(apa_audit assign)" = "1" ] || fail "one audit line per mint and per assign: $(cat "$APA1/.rota/gate-audit.jsonl")"
 case "$(cat "$APA1/.rota/BACKLOG.md")" in *"arch(cli): architecture review"*) ;; *) fail "the review item should be in the backlog" ;; esac
-OUT=$(apa round tick)
+OUT=$(apa round tick) || vfail
 case "$(apa_did <<<"$OUT")" in *mint:*) fail "a review in flight must not mint again: $OUT" ;; esac
 pass "a tick at the threshold mints the review, assigns it ahead of the backlog and audits both"
 
