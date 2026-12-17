@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
@@ -256,19 +255,9 @@ func checkedCommandList(cfg any, key string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, ok := v.([]any)
-	if !ok {
-		return nil, fmt.Errorf("%s must be a list of strings", key)
-	}
-	var cmds []string
-	for _, entry := range list {
-		cmd, ok := entry.(string)
-		if !ok {
-			return nil, fmt.Errorf("%s must be a list of strings", key)
-		}
-		if cmd = strings.TrimSpace(cmd); cmd != "" {
-			cmds = append(cmds, cmd)
-		}
+	cmds, err := config.StringList(key, v)
+	if err != nil {
+		return nil, err
 	}
 	return cmds, nil
 }
