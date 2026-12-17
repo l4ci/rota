@@ -206,12 +206,10 @@ func donePRSections(env Env, req DoneRequest, dp DoneDeps, reg Registry, sl *Slo
 		return
 	}
 	body := pr.Body
-	found := prSectionHeadings(body)
-	_, approvals := approvalsSection(body)
-	found["## approvals"] = approvals
-	for _, heading := range []string{"## Approvals", "## Rulings", "## Assumptions"} {
-		if !found[strings.ToLower(heading)] {
-			doneWarning(dp, res, fmt.Sprintf("PR %s is missing %s; add the section (None is allowed) before review", pr.URL, heading))
+	approvals := hasH2(body, "Approvals")
+	for _, heading := range []string{"Approvals", "Rulings", "Assumptions"} {
+		if !hasH2(body, heading) {
+			doneWarning(dp, res, fmt.Sprintf("PR %s is missing ## %s; add the section (None is allowed) before review", pr.URL, heading))
 		}
 	}
 	cfg := env.GateConfig(req.Root)

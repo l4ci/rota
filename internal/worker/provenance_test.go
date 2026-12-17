@@ -9,18 +9,31 @@ import (
 )
 
 func TestApprovalsSection(t *testing.T) {
-	for in, want := range map[string]string{
-		"## Approvals\na\nb\n## X\nc": "a\nb",
-		"intro\n##  Approvals  \na":   "a",
-		"## Approvalsx\na":            "",
-		"## Approvals\n##\nc":         "",
-		"## Approvals\n### Sub\nc":    "### Sub\nc",
-		"no heading":                  "",
+	for _, tc := range []struct {
+		name, body, want string
+		found            bool
+	}{
+		{"next H2", "## Approvals\na\nb\n## X\nc", "a\nb", true},
+		{"double space", "intro\n##  Approvals  \na", "a", true},
+		{"indented and case insensitive", "  ##\tAPPROVALS  \na", "a", true},
+		{"empty section", "## Approvals", "", true},
+		{"heading suffix", "## Approvalsx\na", "", false},
+		{"heading extra words", "## Approvals extra\na", "", false},
+		{"no heading space", "##Approvals\na", "", false},
+		{"wrong heading depth", "### Approvals\na", "", false},
+		{"bare H2 ends section", "## Approvals\n##\nc", "", true},
+		{"tab H2 ends section", "## Approvals\na\n##\tNotes\nc", "a", true},
+		{"H3 stays in section", "## Approvals\n### Sub\nc", "### Sub\nc", true},
+		{"indented H2 stays in section", "## Approvals\na\n  ## Notes\nc", "a\n  ## Notes\nc", true},
+		{"hash prefix stays in section", "## Approvals\na\n##Notes\nc", "a\n##Notes\nc", true},
+		{"no heading", "no heading", "", false},
 	} {
-		got, found := approvalsSection(in)
-		if strings.TrimRight(got, "\n") != want || (want != "" && !found) {
-			t.Errorf("approvalsSection(%q) = %q, %v; want %q", in, got, found, want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			got, found := approvalsSection(tc.body)
+			if got != tc.want || found != tc.found {
+				t.Errorf("approvalsSection(%q) = %q, %v; want %q, %v", tc.body, got, found, tc.want, tc.found)
+			}
+		})
 	}
 }
 
@@ -48,6 +61,8 @@ func TestCheckApprovals(t *testing.T) {
 		{"maintainer line unrelated to any relay", "## Approvals\n- maintainer in pane: rename the flag\n", relayed, ""},
 		{"short summary is too weak to match", "## Approvals\n- the maintainer said ok\n", relayLog(1, "ok"), ""},
 		{"heading is case-insensitive", "## approvals\n- x: orchestrator relay round 9\n", relayed, "round 9"},
+		{"indented double space heading", "  ##  APPROVALS\n- x: orchestrator relay round 3\n", relayed, ""},
+		{"indented heading still checks provenance", "  ## Approvals\n- x: orchestrator relay round 9\n", relayed, "round 9"},
 		{"### does not end the section", "## Approvals\n### detail\n- orchestrator relay round 9\n", relayed, "round 9"},
 		{"cite after the next ## is ignored", "## Approvals\n- ok\n## Notes\n- orchestrator relay round 9\n", relayed, ""},
 		{"settled-in-brief cite passes with no relays", "## Approvals\n- settled in brief: keep the callback signature\n", nil, ""},
