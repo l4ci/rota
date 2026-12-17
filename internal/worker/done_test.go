@@ -53,6 +53,8 @@ func newDoneRig(t *testing.T, slotJSON, cfg string) *doneRig {
 			name = "origin"
 		}
 		switch strings.Join(args, " ") {
+		case "rev-parse --abbrev-ref HEAD":
+			return git.Result{Stdout: "ben/7-x\n"}, nil
 		case "status --porcelain":
 			return git.Result{Stdout: r.status}, nil
 		case "remote get-url " + name:
@@ -467,12 +469,16 @@ func TestDoneArchitectureReviewNeedsNoPR(t *testing.T) {
 
 type donePRForge struct {
 	Forge
-	info tracker.PRInfo
-	prs  []tracker.PR
-	err  error
+	info     tracker.PRInfo
+	byNumber map[int]tracker.PRInfo
+	prs      []tracker.PR
+	err      error
 }
 
-func (f donePRForge) PRView(context.Context, int) (tracker.PRInfo, error) {
+func (f donePRForge) PRView(_ context.Context, n int) (tracker.PRInfo, error) {
+	if info, ok := f.byNumber[n]; ok {
+		return info, f.err
+	}
 	return f.info, f.err
 }
 
@@ -543,6 +549,154 @@ func TestDoneTerminalPR(t *testing.T) {
 			t.Fatalf("res %+v state %s", res, r.state())
 		}
 	})
+}
+
+func TestDoneSecondSlice(t *testing.T) {
+	r, head := secondSliceDoneRig(t, "dana/7-second")
+	r.rows["7"] = []proof.Row{{Check: proof.FastTierCheck, Result: "PASS", Sha: head}}
+	checked := ""
+	r.deps.Acceptance = func(dir, branch string, ids []string) error {
+		checked = branch
+		return nil
+	}
+	res, err := r.done(DoneRequest{})
+	if err != nil || res.Head != head || checked != "dana/7-second" {
+		t.Fatalf("second slice must use its pushed head, proof and acceptance: result %+v, acceptance %q, err %v", res, checked, err)
+	}
+	s := LoadRegistryTolerant(r.root).Slot("ben")
+	if s.Branch() != "dana/7-second" || s.PR() != "https://github.com/o/r/pull/8" || s.PRMerged() || s.State() != "done" {
+		t.Fatalf("second slice binding was not recorded: branch %q PR %q merged %v state %q", s.Branch(), s.PR(), s.PRMerged(), s.State())
+	}
+}
+
+func secondSliceDoneRig(t *testing.T, branch string) (*doneRig, string) {
+	t.Helper()
+	// The slot name need not be the agent prefix (for example, w2/dana).
+	r := newDoneRig(t, `{"name":"ben","branch":"dana/7-first","task":"#7","state":"busy"}`, fastCfg)
+	gittest.Init(t, r.root, "dana/7-first")
+	gittest.Commit(t, r.root, "first slice", ".gitignore", ".rota/\n")
+	gittest.Run(t, r.root, "remote", "add", "origin", "https://github.com/o/r.git")
+	gittest.Run(t, r.root, "checkout", "-q", "-b", branch)
+	gittest.Commit(t, r.root, "second slice", "second.txt", "second\n")
+	head := gittest.Run(t, r.root, "rev-parse", "HEAD")
+	gittest.Run(t, r.root, "update-ref", "refs/remotes/origin/"+branch, head)
+	r.forge(donePRForge{info: tracker.PRInfo{State: "MERGED"}, byNumber: map[int]tracker.PRInfo{
+		8: {State: "OPEN", Head: branch, Body: "## Approvals\nNone\n## Rulings\nNone\n## Assumptions\nNone\n"},
+	}, prs: []tracker.PR{{
+		Number: 8, URL: "https://github.com/o/r/pull/8", Branch: branch, SameRepository: true,
+	}}})
+	r.deps.Env.Git = git.Exec
+	if _, err := UpdateSlot(r.root, "ben", func(s *Slot) { s.SetPRMerged(true) }); err != nil {
+		t.Fatal(err)
+	}
+	return r, head
+}
+
+func TestDoneSecondSliceRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		name, branch string
+		forge        func(*donePRForge)
+	}{
+		{name: "another agent", branch: "ben/7-second"},
+		{name: "another issue", branch: "dana/8-second"},
+		{name: "issue prefix collision", branch: "dana/70-second"},
+		{name: "no open PR", forge: func(f *donePRForge) { f.prs = nil }},
+		{name: "fork PR", forge: func(f *donePRForge) { f.prs[0].SameRepository = false }},
+		{name: "recorded PR open", forge: func(f *donePRForge) { f.info.State = "OPEN" }},
+		{name: "recorded PR closed unmerged", forge: func(f *donePRForge) { f.info.State = "CLOSED" }},
+		{name: "forge unavailable", forge: func(f *donePRForge) { f.err = errors.New("offline") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			branch := tc.branch
+			if branch == "" {
+				branch = "dana/7-second"
+			}
+			r, head := secondSliceDoneRig(t, branch)
+			r.rows["7"] = []proof.Row{{Check: proof.FastTierCheck, Result: "PASS", Sha: head}}
+			if tc.forge != nil {
+				f, err := r.deps.Env.Forge("", "", tracker.Settings{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ff := f.(donePRForge)
+				tc.forge(&ff)
+				r.deps.Env.Forge = func(string, string, tracker.Settings) (Forge, error) { return ff, nil }
+			}
+			_, err := r.done(DoneRequest{})
+			wantExit(t, err, exitcode.ExitRefused)
+			if !strings.Contains(err.Error(), "dana/7-first") || !strings.Contains(err.Error(), branch) {
+				t.Fatalf("refusal must name recorded and current branches: %v", err)
+			}
+			s := LoadRegistryTolerant(r.root).Slot("ben")
+			if s.Branch() != "dana/7-first" || s.PR() != ghURL || s.State() != "busy" {
+				t.Fatalf("refused branch was adopted: %q %q %q", s.Branch(), s.PR(), s.State())
+			}
+		})
+	}
+}
+
+func TestDoneSecondSliceChecksCurrentBranch(t *testing.T) {
+	for _, name := range []string{"dirty", "never pushed", "unpushed commit", "first slice proof", "unmet acceptance"} {
+		t.Run(name, func(t *testing.T) {
+			r, head := secondSliceDoneRig(t, "dana/7-second")
+			r.rows["7"] = []proof.Row{{Check: proof.FastTierCheck, Result: "PASS", Sha: head}}
+			switch name {
+			case "dirty":
+				if err := os.WriteFile(filepath.Join(r.root, "second.txt"), []byte("edited\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			case "never pushed":
+				gittest.Run(t, r.root, "update-ref", "-d", "refs/remotes/origin/dana/7-second")
+			case "unpushed commit":
+				gittest.Commit(t, r.root, "late change", "second.txt", "late\n")
+			case "first slice proof":
+				r.rows["7"][0].Sha = gittest.Run(t, r.root, "rev-parse", "dana/7-first")
+			case "unmet acceptance":
+				r.deps.Acceptance = func(_, branch string, _ []string) error {
+					if branch != "dana/7-second" {
+						t.Fatalf("acceptance checked %q", branch)
+					}
+					return fail(exitcode.ExitRefused, "AC remains unmet")
+				}
+			}
+			res, err := r.done(DoneRequest{})
+			wantExit(t, err, exitcode.ExitRefused)
+			if (name == "dirty" && !res.Dirty) || ((name == "never pushed" || name == "unpushed commit") && !res.Unpushed) ||
+				(name == "first slice proof" && len(res.Missing) == 0) || (name == "unmet acceptance" && !strings.Contains(err.Error(), "AC remains unmet")) {
+				t.Fatalf("wrong refusal: %+v %v", res, err)
+			}
+			s := LoadRegistryTolerant(r.root).Slot("ben")
+			if s.Branch() != "dana/7-first" || s.PR() != ghURL || s.State() != "busy" {
+				t.Fatalf("failed checks changed the binding: %q %q %q", s.Branch(), s.PR(), s.State())
+			}
+		})
+	}
+}
+
+func TestDoneSecondSliceKeepsConcurrentAssignment(t *testing.T) {
+	for _, attempt := range []string{"", "aaaa1111"} {
+		t.Run("attempt="+attempt, func(t *testing.T) {
+			r, head := secondSliceDoneRig(t, "dana/7-second")
+			r.rows["7"] = []proof.Row{{Check: proof.FastTierCheck, Result: "PASS", Sha: head}}
+			if _, err := UpdateSlot(r.root, "ben", func(s *Slot) { s.o.Set("attempt", attempt) }); err != nil {
+				t.Fatal(err)
+			}
+			r.deps.Acceptance = func(_, _ string, _ []string) error {
+				_, err := UpdateSlot(r.root, "ben", func(s *Slot) {
+					s.o.Set("attempt", "bbbb2222")
+					s.SetBranch("dana/9-new-assignment")
+					s.SetPR("")
+				})
+				return err
+			}
+			_, err := r.done(DoneRequest{Attempt: attempt})
+			wantExit(t, err, exitcode.ExitRefused)
+			s := LoadRegistryTolerant(r.root).Slot("ben")
+			if s.Branch() != "dana/9-new-assignment" || s.PR() != "" || s.State() != "busy" {
+				t.Fatalf("overwrote the concurrent assignment: %q %q %q", s.Branch(), s.PR(), s.State())
+			}
+		})
+	}
 }
 
 func TestDoneUnsettledPR(t *testing.T) {

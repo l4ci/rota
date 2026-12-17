@@ -140,6 +140,7 @@ func done(req DoneRequest, dp DoneDeps, res *DoneResult) error {
 		return err
 	}
 	dir := doneDir(sl, req.Root)
+	recorded := doneBinding{sl.Branch(), sl.PR()}
 	// A review ends with the issues it filed, not a PR: no pushed branch, proof
 	// or acceptance marks to check. `round accept` closes the item.
 	if dp.IsReview != nil {
@@ -148,12 +149,15 @@ func done(req DoneRequest, dp DoneDeps, res *DoneResult) error {
 			return fail(exitcode.ExitUnavailable, "could not tell whether "+id+" is a minted review: "+err.Error())
 		}
 		if review {
-			return markDone(env, req, dp, sl, id, res)
+			return markDone(env, req, dp, sl, recorded, id, res)
 		}
 	}
 	// Done is the worker's last action: a late edit or commit after it moves
 	// the head a review or the gate has already bound to.
 	if req.Kind != OutcomeFailed {
+		if err := doneCurrentBranch(env, req.Root, dir, sl); err != nil {
+			return err
+		}
 		remote, err := env.Remote(req.Root)
 		if err != nil {
 			return fail(exitcode.ExitRefused, err.Error())
@@ -193,7 +197,39 @@ func done(req DoneRequest, dp DoneDeps, res *DoneResult) error {
 		}
 	}
 	donePRSections(env, req, dp, reg, sl, res)
-	return markDone(env, req, dp, sl, id, res)
+	return markDone(env, req, dp, sl, recorded, id, res)
+}
+
+type doneBinding struct{ branch, pr string }
+
+// doneCurrentBranch resolves a split issue's next PR before any branch checks.
+// Only the snapshot changes here; markDone publishes it with the done event.
+func doneCurrentBranch(env Env, root, dir string, sl *Slot) error {
+	current, err := (git.Repo{Dir: dir, Runner: env.Git}).CurrentBranch(env.Ctx)
+	if err != nil {
+		return doneGitErr(err)
+	}
+	if current == sl.Branch() {
+		return nil
+	}
+	recordedAgent, _, _ := strings.Cut(sl.Branch(), "/")
+	currentAgent, _, _ := strings.Cut(current, "/")
+	recordedIssue, recordedOK := branchIssue(sl.Branch())
+	currentIssue, currentOK := branchIssue(current)
+	if recordedOK && currentOK && recordedAgent == currentAgent && recordedIssue == currentIssue && currentIssue == sl.HeldID() {
+		info, known := env.prInfoKnown(env.Ctx, root, sl)
+		if known && strings.EqualFold(info.State, "MERGED") {
+			prs, known := env.openPRs(env.Ctx, root)
+			if pr, ok := tracker.BranchPR(prs, current); known && ok && pr.URL != "" {
+				sl.SetBranch(current)
+				sl.SetPR(pr.URL)
+				return nil
+			}
+		}
+	}
+	e := fail(exitcode.ExitRefused, fmt.Sprintf("slot %s records branch %q but its worktree is on %q: done cannot bind this branch", sl.Name(), sl.Branch(), current))
+	e.Hint = "use the recorded branch, or a same-agent, same-issue branch with an open PR after the recorded PR has merged"
+	return e
 }
 
 // donePRSections is advisory: no open PR or an unreadable forge leaves the
@@ -377,7 +413,7 @@ func doneRed(env Env, req DoneRequest, dp DoneDeps, id, dir string, bundle func(
 // markDone records the done event and moves the slot to done under the registry
 // lock, re-checking the fence and the inbox against the fresh document: a
 // reclaim and reassign, or mail, since the snapshot must not be marked done over.
-func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, id string, res *DoneResult) error {
+func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, recorded doneBinding, id string, res *DoneResult) error {
 	changed := false
 	var fenced, mailErr error
 	lateUnread, latePending := 0, 0
@@ -389,11 +425,21 @@ func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, id string, res 
 		if fenced = FenceAttempt(s, req.Attempt); fenced != nil {
 			return
 		}
+		if s.Branch() != recorded.branch || s.PR() != recorded.pr || s.HeldID() != id {
+			fenced = fail(exitcode.ExitRefused, fmt.Sprintf("slot %s changed assignment while done checked branch %q; run done again for the current assignment", req.Slot, recorded.branch))
+			return
+		}
 		if mailErr = unreadMailRefusal(s); mailErr != nil {
 			lateUnread, latePending = len(s.Unread()), len(s.Pending())
 			return
 		}
 		now := stamp.Format(env.Now())
+		rebound := s.Branch() != snap.Branch() || s.PR() != snap.PR()
+		if rebound {
+			s.SetBranch(snap.Branch())
+			s.SetPR(snap.PR())
+			s.SetPRMerged(false)
+		}
 		// The worker's own word, read ahead of the pane: a static pane with
 		// no sentinel must not turn this slot back into idle.
 		// A plain done reports no outcome and so answers none: only a relay,
@@ -408,7 +454,7 @@ func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, id string, res 
 		s.SetEvent(EventDone, evidence, now)
 		// The worker acted on what it was sent: its Core delivery is spent (#3320).
 		s.ClearCoreDelivery()
-		if IsDone(s.State()) {
+		if IsDone(s.State()) && !rebound {
 			return
 		}
 		// The poll never sees the busy-to-done edge that baselines the
