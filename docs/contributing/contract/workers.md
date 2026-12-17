@@ -70,6 +70,7 @@ exit: 2 when neither a slot nor --all is given, or both; 5 when git fails, when 
 old: hv-worker-pool reap --slot <slot>  (once per slot)  |  hv-worker-pool reap --all
 shim: loops over the slots, one old call each; `reaped` lists the slots that were in the registry before the call, `changed` is true when it is non-empty. An unknown slot is a no-op, as before.
 note: slots are variadic positionals instead of the old `--slot <name>`.
+note: slots whose worktrees were removed are dropped from the registry before `git worktree prune` runs. A prune failure still returns exit 5, but does not restore those slots.
 
 ### rota worker reset
 rota worker reset <slot> [--task <id>] [--check-only]
