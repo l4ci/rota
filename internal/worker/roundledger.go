@@ -24,7 +24,7 @@ import (
 // its own worktree included. A stale lease is nobody's round. A lease that
 // cannot be read is no round either, and says so on env's stderr: the entries
 // would land under round 0. A verb that writes several entries reads it once.
-func LedgerRound(env Env, root string) int {
+func (env Env) LedgerRound(root string) int {
 	env = env.WithDefaults()
 	cd, err := rotastate.CommonDirVia(env.Ctx, env.Git, root)
 	if errors.Is(err, rotastate.ErrNotRepo) {
@@ -41,8 +41,6 @@ func LedgerRound(env Env, root string) int {
 	}
 	return CurrentRound(RoundSources{Lease: l, LeaseState: st}) // lease alone: see CurrentRound
 }
-
-func (env Env) LedgerRound(root string) int { return LedgerRound(env, root) }
 
 // Ledger is the recorder of the round ledger: entries are stamped with the
 // lease's round unless they name one, and with env's clock unless they carry a
@@ -121,7 +119,7 @@ func gateLedger(env Env, m *landing.RoundMemo, root string, t GateTarget, res la
 	case res.Landed():
 		e.Kind, e.Detail = ledger.KindMerge, nil
 		rec.Note(root, e)
-	case res.AlreadyMerged && !mergeRecorded(root, e):
+	case res.AlreadyMerged && !env.mergeRecorded(root, e):
 		e.Kind, e.Detail = ledger.KindMerge, ledger.MergeRemoteDetail()
 		rec.Note(root, e)
 	}
@@ -141,9 +139,14 @@ func tierSkipped(skipped []string) any {
 }
 
 // mergeRecorded reports a merge entry already on file for e's PR, so a PR
-// merged remotely is noted once however often it is gated again.
-func mergeRecorded(root string, e ledger.Entry) bool {
-	es, _ := ledger.Load(root)
+// merged remotely is noted once however often it is gated again. An unreadable
+// history warns and counts as recorded to avoid appending a duplicate.
+func (env Env) mergeRecorded(root string, e ledger.Entry) bool {
+	es, err := ledger.Load(root)
+	if err != nil {
+		fmt.Fprintf(env.WithDefaults().Stderr, "rota: merge history not read; skipping duplicate merge note: %v\n", err)
+		return true
+	}
 	return slices.ContainsFunc(es, func(o ledger.Entry) bool {
 		return o.Kind == ledger.KindMerge && NormID(o.Issue) == NormID(e.Issue) && o.PR == e.PR
 	})
@@ -247,7 +250,14 @@ func LedgerSession(env Env, root string, e ledger.Entry, detail *jsonx.Object) {
 // LedgerSessionAt is LedgerSession with the git common dir and project config already read.
 func LedgerSessionAt(cd string, cfg any, root string, e ledger.Entry, detail *jsonx.Object, warn func(string)) {
 	var since time.Time
-	es, _ := ledger.Load(root)
+	es, err := ledger.Load(root)
+	if err != nil {
+		ledger.SetUnavailable(detail)
+		if warn != nil {
+			warn(fmt.Sprintf("rota: session assignment history not read: %v", err))
+		}
+		return
+	}
 	if a := ledger.LatestAssign(es, ledger.AssignQuery{Issue: e.Issue, Slot: e.Slot}); a != nil {
 		since = a.TS
 	}

@@ -35,7 +35,7 @@ func TestZeroEnvVerbEntriesDoNotPanic(t *testing.T) {
 		"Verify":          func() { e.Verify(ctx, GateConfig{}, dir, dir) },
 		"RunVerify":       func() { e.RunVerify(ctx, []string{"true"}, dir) },
 		"RunShell":        func() { e.RunShell(ctx, dir, "true") },
-		"LedgerRound":     func() { LedgerRound(e, dir) },
+		"LedgerRound":     func() { e.LedgerRound(dir) },
 		"Accounts":        func() { (&Accounts{Env: Env{Config: NoConfig}}).Meters(ctx, dir) },
 		"BounceRecord":    func() { recordBounceVia(e, dir, "1", "w1", "head") },
 	} {

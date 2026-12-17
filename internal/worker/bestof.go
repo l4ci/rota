@@ -23,14 +23,7 @@ func bestOfKey(issue string) string {
 	return NormID(issue)
 }
 
-func bestOfsOf(doc *jsonx.Object) *jsonx.Object {
-	if v, _ := doc.Get("bestOf"); v != nil {
-		if m, ok := v.(*jsonx.Object); ok {
-			return m
-		}
-	}
-	return jsonx.NewObject()
-}
+func bestOfsOf(doc *jsonx.Object) *jsonx.Object { return objectMapOf(doc, "bestOf") }
 
 // BestOf is the best-of:2 record of an issue, nil when it has none.
 func (r Registry) BestOf(issue string) *BestOf {

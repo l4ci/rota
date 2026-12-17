@@ -16,11 +16,12 @@ const trainTimeoutSlowdown = 3.0
 
 // trainTierMedians uses successful local verification rows for the exact tier
 // and ordered command list. Failed/unknown measurements never set the baseline.
-func trainTierMedians(root string, commands map[string][]string) map[string]float64 {
+// A read error must not turn unavailable history into an absent baseline.
+func trainTierMedians(root string, commands map[string][]string) (map[string]float64, error) {
 	medians := map[string]float64{}
 	entries, err := ledger.Load(root)
 	if err != nil {
-		return medians
+		return nil, fmt.Errorf("cannot read train timing history: %w", err)
 	}
 	for tier, cmds := range commands {
 		var samples []float64
@@ -51,7 +52,7 @@ func trainTierMedians(root string, commands map[string][]string) map[string]floa
 			medians[tier] = m
 		}
 	}
-	return medians
+	return medians, nil
 }
 
 func positiveSeconds(s float64) bool { return s > 0 && !math.IsNaN(s) && !math.IsInf(s, 0) }

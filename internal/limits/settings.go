@@ -36,6 +36,20 @@ func BadPrompt(key string, got any) error {
 		Err: fmt.Errorf("%s must be a non-empty string (got %v)", key, got)}
 }
 
+// PromptSetting reads a prompt key and refuses one that is not a non-empty
+// string.
+func PromptSetting(cfg any, key string) (string, error) {
+	v, err := config.Value(cfg, key)
+	if err != nil {
+		return "", err
+	}
+	p, ok := v.(string)
+	if !ok || strings.TrimSpace(p) == "" {
+		return "", BadPrompt(key, v)
+	}
+	return p, nil
+}
+
 // DefaultMargin is how long past a reset time a resume waits, and
 // DefaultMaxResumes how many resumes one session gets before the failure
 // escalates.
@@ -72,14 +86,8 @@ func LoadSettings(cfg any) (Settings, error) {
 	if s.EscalateIssue, err = EscalateIssue(cfg); err != nil {
 		return s, err
 	}
-	p, err := config.Value(cfg, "limits.resumePrompt")
-	if err != nil {
+	if s.Prompt, err = PromptSetting(cfg, "limits.resumePrompt"); err != nil {
 		return s, err
 	}
-	ps, ok := p.(string)
-	if !ok || strings.TrimSpace(ps) == "" {
-		return s, BadPrompt("limits.resumePrompt", p)
-	}
-	s.Prompt = ps
 	return s, nil
 }

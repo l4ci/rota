@@ -195,8 +195,12 @@ func writeEntries(root string, es []Entry, keep func(path string) bool) ([]Entry
 		if e.Status == StatusCurrent || e.Status == StatusSkipped {
 			continue
 		}
-		if l := symlinkIn(root, e.Path); l != "" {
+		l, err := symlinkIn(root, e.Path)
+		if l != "" {
 			return es, fmt.Errorf("%w: %s is a symlink; refusing to write through it", ErrForeign, l)
+		}
+		if err != nil {
+			return es, fmt.Errorf("checking %s for symlinks: %w", e.Path, err)
 		}
 		p := filepath.Join(root, filepath.FromSlash(e.Path))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -212,9 +216,10 @@ func writeEntries(root string, es []Entry, keep func(path string) bool) ([]Entry
 // symlinkIn returns the first path component of rel under root that is a
 // symlink, "" when none is, so a checked-in link cannot send a write outside
 // the project.
-func symlinkIn(root, rel string) string {
-	link, _ := fsio.SymlinkIn(root, rel)
-	return filepath.ToSlash(strings.TrimPrefix(link, root+string(filepath.Separator)))
+// A component that cannot be inspected is an error, not a clean path.
+func symlinkIn(root, rel string) (string, error) {
+	link, err := fsio.SymlinkIn(root, rel)
+	return filepath.ToSlash(strings.TrimPrefix(link, root+string(filepath.Separator))), err
 }
 
 // ProblemsOnly lists the files that are missing or have drifted, as one line

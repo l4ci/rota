@@ -43,7 +43,7 @@ func (o InitOpts) slotNames() (names []string, branchOf func(string) string) {
 	for i := 1; i <= o.Slots; i++ {
 		names = append(names, fmt.Sprintf("w%d", i))
 	}
-	return names, func(n string) string { return "rota-worker/" + n }
+	return names, func(n string) string { return workerBranchPrefix + n }
 }
 
 // InitResult is what `pool init` did.

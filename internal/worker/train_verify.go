@@ -96,10 +96,7 @@ func (v *verifyRun) cached(tier string, run func() (VerifyResult, error)) func(i
 			err = v.record(tier, prs, r)
 			// Prefix verifies run inside bisect, outside the tier walk.
 			if diagnosing {
-				for _, f := range r.Flaky {
-					v.res.Flaky = append(v.res.Flaky, f)
-					v.res.Notes = append(v.res.Notes, flakeNote(f))
-				}
+				appendFlakes(v.res, r.Flaky)
 			}
 		}
 		if err == nil {

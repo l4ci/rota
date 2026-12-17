@@ -57,18 +57,18 @@ func TestLedgerRoundIsTheHeldLease(t *testing.T) {
 	le := Env{Config: diskConfig, Lease: func() roundlease.Env { return env }, Git: func(context.Context, string, ...string) (git.Result, error) {
 		return git.Result{Stdout: cd}, nil
 	}}
-	if n := LedgerRound(le, dir); n != 0 {
+	if n := le.LedgerRound(dir); n != 0 {
 		t.Errorf("no lease: round %d, want 0", n)
 	}
 	if _, _, _, err := env.Acquire(cd, dir, roundlease.Holder{PID: 100}, 7); err != nil {
 		t.Fatal(err)
 	}
-	if n := LedgerRound(le, dir); n != 7 {
+	if n := le.LedgerRound(dir); n != 7 {
 		t.Errorf("held lease: round %d, want 7", n)
 	}
 	// The holder is gone: a stale lease is nobody's round.
 	env = fakeLeaseEnv()
-	if n := LedgerRound(le, dir); n != 0 {
+	if n := le.LedgerRound(dir); n != 0 {
 		t.Errorf("stale lease: round %d, want 0", n)
 	}
 	// A registry round without a lease no longer counts.
@@ -76,7 +76,7 @@ func TestLedgerRoundIsTheHeldLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(dir, ".rota", "workers.json"), []byte(`{"round":4,"slots":[]}`), 0o644)
-	if n := LedgerRound(le, dir); n != 0 {
+	if n := le.LedgerRound(dir); n != 0 {
 		t.Errorf("registry round leaked into the ledger: %d", n)
 	}
 }
@@ -111,6 +111,36 @@ func TestLedgerNoteReportsAWriteFailure(t *testing.T) {
 	(Env{Config: diskConfig, Stderr: &out, Now: func() time.Time { return ledgerNow }}).Ledger().Note(dir, ledger.Entry{Kind: ledger.KindBounce, Issue: "12"}) // must not panic or fail the verb
 	if !strings.Contains(out.String(), ledger.Path(dir)) || strings.Count(out.String(), "\n") != 1 {
 		t.Errorf("stderr = %q, want one line naming %s", out, ledger.Path(dir))
+	}
+}
+
+func TestGateLedgerReportsUnreadableMergeHistory(t *testing.T) {
+	root := ledgerProject(t, "")
+	if err := os.Mkdir(ledger.Path(root), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	gateLedger(Env{Config: diskConfig, Stderr: &out}, nil, root,
+		GateTarget{Issue: "12", PR: "https://github.com/o/r/pull/9"}, landing.GateResult{AlreadyMerged: true})
+	if !strings.Contains(out.String(), "merge history") || !strings.Contains(out.String(), ledger.Path(root)) || strings.Count(out.String(), "round ledger not written") != 1 {
+		t.Fatalf("unreadable merge history was not reported: %s", &out)
+	}
+}
+
+func TestLedgerSessionUnreadableHistoryDoesNotAttachOldSession(t *testing.T) {
+	root, cd := ledgerProject(t, ""), t.TempDir()
+	if err := os.Mkdir(ledger.Path(root), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ledger.RecordSession(cd, ledger.Session{Slot: "ben", ID: "old-session", UpdatedAt: ledgerNow}); err != nil {
+		t.Fatal(err)
+	}
+	detail := jsonx.NewObject()
+	var warnings []string
+	LedgerSessionAt(cd, nil, root, ledger.Entry{Issue: "12", Slot: "ben", Harness: "claude"}, detail,
+		func(s string) { warnings = append(warnings, s) })
+	if jsonx.Str(detail, "session") != ledger.Unavailable || len(warnings) != 1 || !strings.Contains(warnings[0], ledger.Path(root)) {
+		t.Fatalf("unreadable assignment history must leave session unavailable and warn: detail=%s warnings=%q", detailJSON(t, detail), warnings)
 	}
 }
 
@@ -254,9 +284,9 @@ func TestLedgerRoundSaysWhenTheLeaseCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	n := LedgerRound(Env{Config: diskConfig, Stderr: &out, Git: func(context.Context, string, ...string) (git.Result, error) {
+	n := (Env{Config: diskConfig, Stderr: &out, Git: func(context.Context, string, ...string) (git.Result, error) {
 		return git.Result{Stdout: cd}, nil
-	}}, dir)
+	}}).LedgerRound(dir)
 	if n != 0 || !strings.Contains(out.String(), "round lease") || strings.Count(out.String(), "\n") != 1 {
 		t.Errorf("round %d, stderr %q, want 0 and one line naming the round lease", n, out.String())
 	}
@@ -275,7 +305,7 @@ func TestLedgerRoundHonorsCancellation(t *testing.T) {
 		Git: func(ctx context.Context, _ string, _ ...string) (git.Result, error) {
 			return git.Result{Stdout: common}, ctx.Err()
 		}}
-	if n := LedgerRound(env, root); n != 0 || !strings.Contains(out.String(), "context canceled") {
+	if n := env.LedgerRound(root); n != 0 || !strings.Contains(out.String(), "context canceled") {
 		t.Fatalf("round %d, stderr %q; want round 0 with cancellation warning", n, out.String())
 	}
 }

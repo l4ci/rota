@@ -77,6 +77,8 @@ func RoundBranch(name string) bool {
 	return ok
 }
 
+const workerBranchPrefix = "rota-worker/"
+
 // BranchFor is a separate concept from BranchName: the branch `worker reset`
 // and task dispatch cut for a slot's task, not the `<agent>/<issue>-<slug>`
 // branch a round cuts for an issue's PR. Nothing parses it back, so it shares no
@@ -86,7 +88,7 @@ func RoundBranch(name string) bool {
 // (Not rota-worker/<slot>/<task>: git cannot hold both refs.)
 func BranchFor(slot, task string) string {
 	if task == "" {
-		return "rota-worker/" + slot
+		return workerBranchPrefix + slot
 	}
 	b := []byte(task)
 	for i, c := range b {
@@ -98,5 +100,5 @@ func BranchFor(slot, task string) string {
 			b[i] = '-'
 		}
 	}
-	return "rota-worker/" + slot + "-" + string(b)
+	return workerBranchPrefix + slot + "-" + string(b)
 }

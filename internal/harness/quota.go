@@ -67,6 +67,14 @@ type QuotaWindow struct {
 	Reason           string     `json:"reason"`
 }
 
+// expireIfElapsed marks an otherwise available window stale once its reset
+// time has passed: it says nothing about current use.
+func (w *QuotaWindow) expireIfElapsed(now time.Time) {
+	if w.ResetsAt != nil && !w.ResetsAt.After(now) && w.Status == "available" {
+		w.Status, w.Reason = "stale", "reset elapsed; a new source reading is required"
+	}
+}
+
 type QuotaSnapshot struct {
 	Kind           string        `json:"kind"`
 	Name           string        `json:"name"`

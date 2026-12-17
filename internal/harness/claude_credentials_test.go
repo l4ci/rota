@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -176,5 +177,19 @@ func TestCredentialsHomeSeamPicksDefaultKeychainService(t *testing.T) {
 	kc.Home = func() (string, error) { return "/fake/home", nil }
 	if got := kc.Problem("/fake/home/.claude"); got != "" {
 		t.Errorf("Problem = %q, want usable through the default service", got)
+	}
+}
+
+// A home that cannot be resolved would hash ~/.claude as a custom config dir
+// and report a missing entry; the user must see the real error instead.
+func TestCredentialsHomeErrorIsNamedNotMissing(t *testing.T) {
+	kc, _ := fakeKeychain("darwin", map[string]string{})
+	kc.Home = func() (string, error) { return "", errors.New("$HOME is not defined") }
+	got := kc.Problem(t.TempDir())
+	if !strings.Contains(got, "$HOME is not defined") {
+		t.Errorf("Problem = %q, want the home error named", got)
+	}
+	if strings.Contains(got, "Keychain entry") {
+		t.Errorf("Problem = %q, must not claim a missing Keychain entry", got)
 	}
 }

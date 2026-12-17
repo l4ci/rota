@@ -12,6 +12,7 @@ import (
 	"github.com/l4ci/rota/internal/land"
 	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/overlap"
 	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
@@ -727,7 +728,7 @@ func (t *trainRun) preview(p *trainPlanning) (bool, error) {
 	plan := &landing.TrainPlan{}
 	for i := 0; i < n; i++ {
 		for j := i + 1; j < n; j++ {
-			both := pairwisePaths(foots[i].paths, foots[j].paths, nil)
+			both := overlap.Both(foots[i].paths, foots[j].paths, nil)
 			conflict, _, code := pairwiseMergeConflict(t.git, root, p.headRef(res.Members[i]), p.headRef(res.Members[j]))
 			if code != 0 {
 				return trainBrokeResult(res, fmt.Sprintf("git merge-tree of %s and %s exited %d", memberLabel(res.Members[i]), memberLabel(res.Members[j]), code))
@@ -945,7 +946,6 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		fullTierName = tierFull + "@ci"
 	}
 	vr.cmds = map[string][]string{fullTierName: p.verifyCfg().Full, tierE2E: p.verifyCfg().E2E}
-	vr.medians = trainTierMedians(t.root, vr.cmds)
 	cachedFull := vr.cached(fullTierName, func() (VerifyResult, error) { return p.verify(scratch) })
 	// seed is the evidence's tier and where it ran; the walk and each prefix's
 	// test.full run fold their results into it through foldEvidence.
@@ -961,7 +961,7 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		}
 		return r, err
 	}
-	e2e := vr.cached(tierE2E, func() (VerifyResult, error) { return e.runE2E(ctx, p.in.cfg.E2E, scratch, p.in.ledger) })
+	e2e := vr.cached(tierE2E, func() (VerifyResult, error) { return e.runGateVerify(ctx, p.in.cfg.E2E, scratch, p.in.ledger) })
 	// 4b. E2E: the most expensive tier runs once, on the train result, after
 	// test.full passed. A red e2e bisects the same way a red full does.
 	w := &tierWalk{
@@ -999,6 +999,12 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		res.Notes = append(res.Notes, fmt.Sprintf("NO-VERIFY %s — verify skipped (--no-verify); the gate verifies the final tip before it lands", p.integration.Branch))
 		return v, result, false, nil
 	}
+	medians, err := trainTierMedians(t.root, vr.cmds)
+	if err != nil {
+		done, err := trainBrokeResult(res, err.Error())
+		return v, result, done, err
+	}
+	vr.medians = medians
 	ended, err := w.walk(p.verifyCfg(), tierFull)
 	if err != nil {
 		if w.at == tierFull {
@@ -1231,8 +1237,8 @@ func (t *trainRun) mergeTrain(scratch, base string, ms []landing.TrainMember, he
 }
 
 func (e Env) trainBroke(res landing.TrainResult, msg string) (landing.TrainResult, error) {
-	res.Verdict, res.Err = landing.GateCheckBroke, checkBrokeMessage("train", msg)
-	return res, nil
+	_, err := trainBrokeResult(&res, msg)
+	return res, err
 }
 
 // trainStopped ends the train when a CI run gave no answer (ci-not-run,
@@ -1560,7 +1566,7 @@ func orderTrain(ms []landing.TrainMember, foots []trainFoot, override []string) 
 			if j == i {
 				continue
 			}
-			both := pairwisePaths(foots[i].paths, foots[j].paths, nil)
+			both := overlap.Both(foots[i].paths, foots[j].paths, nil)
 			if len(both) > 0 {
 				peers = append(peers, memberLabel(ms[j]))
 				for _, p := range both {
@@ -1624,7 +1630,7 @@ func orderTrain(ms []landing.TrainMember, foots []trainFoot, override []string) 
 // path with, the likeliest cause of its conflict.
 func conflictPair(ms []landing.TrainMember, foots []trainFoot, failed int) string {
 	for k := 0; k < failed; k++ {
-		if len(pairwisePaths(foots[failed].paths, foots[k].paths, nil)) > 0 {
+		if len(overlap.Both(foots[failed].paths, foots[k].paths, nil)) > 0 {
 			return fmt.Sprintf("%s conflicts with %s", memberLabel(ms[failed]), memberLabel(ms[k]))
 		}
 	}
@@ -1684,7 +1690,7 @@ func (t *trainRun) verifyLanded(p trainPlan, res *landing.TrainResult) (bool, er
 	}
 	checks := full.Failed
 	if full.OK() {
-		e2e, err := t.e.runE2E(t.ctx, p.in.cfg.E2E, t.root, p.in.ledger)
+		e2e, err := t.e.runGateVerify(t.ctx, p.in.cfg.E2E, t.root, p.in.ledger)
 		if err == nil {
 			t.verificationEnv().recordVerifyResult(t.root, t.o.Round, tierE2E, GateTarget{}, landedPRs(res), e2e, &res.Notes)
 		}

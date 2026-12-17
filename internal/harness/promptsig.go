@@ -67,7 +67,7 @@ func relayPromptKey(commonDir func() (string, error), slotDir func(commonDir, sl
 		return nil, err
 	}
 	keyFile := filepath.Join(slotDir(cd, slot), PromptKeyFile)
-	key, err := loadPromptKey(keyFile)
+	key, err := LoadPromptKey(keyFile)
 	if err != nil {
 		r := refuse(Unavailable, "slot '%s' is %s worker but its prompt key is unreadable (%s): %v", slot, who, keyFile, err)
 		r.Hint = hint
@@ -83,8 +83,8 @@ type promptSigner struct{}
 // Sign ends payload with its ROTA-SIG trailer.
 func (promptSigner) Sign(key []byte, payload string) string { return signPrompt(key, payload) }
 
-// loadPromptKey reads a key newPromptKey wrote.
-func loadPromptKey(path string) ([]byte, error) {
+// LoadPromptKey reads a key newPromptKey wrote; the CLI's prompt-check verb uses it too.
+func LoadPromptKey(path string) ([]byte, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -95,9 +95,6 @@ func loadPromptKey(path string) ([]byte, error) {
 	}
 	return key, nil
 }
-
-// LoadPromptKey is loadPromptKey for the CLI's prompt-check verb.
-func LoadPromptKey(path string) ([]byte, error) { return loadPromptKey(path) }
 
 // promptCanon drops every white-space rune: the MAC covers this form, so a
 // pane that rewraps lines or converts CRLF still verifies, while any change to

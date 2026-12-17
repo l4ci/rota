@@ -147,7 +147,7 @@ func (codex) AgentFiles(r AgentRole, model string) ([]AgentFile, error) {
 		return nil, fmt.Errorf("%w: roles.%s.effort %q is not a Codex model_reasoning_effort (%s)", ErrEffort, r.Name, r.Effort, strings.Join(CodexEfforts, ", "))
 	}
 	var b strings.Builder
-	b.WriteString("# " + AgentMarker + " (rota agents write) from roles." + r.Name + " in .rota/config.json; do not edit\n")
+	b.WriteString("# " + agentHeaderText(r.Name) + "\n")
 	b.WriteString("name = " + strconv.Quote("rota-"+r.Name) + "\n")
 	b.WriteString("description = " + strconv.Quote(r.Description) + "\n")
 	if model != "" {

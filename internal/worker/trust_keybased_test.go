@@ -21,7 +21,7 @@ func TestMarkerTrustFailsClosedOnKeyBasedTracker(t *testing.T) {
 		Author: "alice", AuthorID: "acct-2",
 		Body: "<!-- rota:comment relay -->\n<!-- rota:relay round=2 -->\nuse the shared cache",
 	}}
-	if got := RelaysFromComments(context.Background(), trust, comments); len(got) != 0 {
+	if got := RelaysFromComments(trust, comments); len(got) != 0 {
 		t.Errorf("relays = %v; want none", got)
 	}
 }

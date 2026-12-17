@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"context"
 	"fmt"
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/pystr"
@@ -67,7 +66,7 @@ func norm(s string) string {
 // records ({round, summary}) for CheckApprovals. Only comments whose author
 // passes trust.Writer count: anyone who can comment could otherwise forge the
 // orchestrator's word. A failed trust lookup drops the comment.
-func RelaysFromComments(ctx context.Context, trust *MarkerTrust, comments []tracker.Comment) []any {
+func RelaysFromComments(trust *MarkerTrust, comments []tracker.Comment) []any {
 	var out []any
 	for _, c := range comments {
 		round, text, ok := marker.ParseRelay(c.Body)

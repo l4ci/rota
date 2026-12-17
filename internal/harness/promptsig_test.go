@@ -99,7 +99,7 @@ func TestNewPromptKey(t *testing.T) {
 	if fi, err := os.Stat(p1); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode: %v %v", fi, err)
 	}
-	if got, err := loadPromptKey(p1); err != nil || string(got) != string(k1) || len(k1) != 32 {
+	if got, err := LoadPromptKey(p1); err != nil || string(got) != string(k1) || len(k1) != 32 {
 		t.Errorf("load: %v", err)
 	}
 	_, k2, err := newPromptKey(home)
@@ -109,11 +109,11 @@ func TestNewPromptKey(t *testing.T) {
 	if es, _ := os.ReadDir(home); len(es) != 1 {
 		t.Errorf("temp file left behind: %v", es)
 	}
-	if _, err := loadPromptKey(filepath.Join(home, "nope")); err == nil {
+	if _, err := LoadPromptKey(filepath.Join(home, "nope")); err == nil {
 		t.Error("missing key must error")
 	}
 	os.WriteFile(p1, []byte("zz"), 0o600)
-	if _, err := loadPromptKey(p1); err == nil {
+	if _, err := LoadPromptKey(p1); err == nil {
 		t.Error("garbage key must error")
 	}
 }
