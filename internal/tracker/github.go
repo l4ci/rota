@@ -249,12 +249,7 @@ func (g *GitHub) RemoveLabels(ctx context.Context, key IssueKey, labels []string
 }
 
 func (g *GitHub) FindMilestone(ctx context.Context, rotaID string) (string, bool, error) {
-	ms, err := g.milestones(ctx, "all")
-	if err != nil {
-		return "", false, err
-	}
-	t, ok := matchMilestone(ms, rotaID)
-	return t, ok, nil
+	return g.findMilestone(ctx, g, rotaID)
 }
 
 func (g *GitHub) Milestones(ctx context.Context, state string) ([]Milestone, error) {
@@ -304,10 +299,7 @@ func (g *GitHub) EditMilestone(ctx context.Context, number int, e MilestoneEdit)
 }
 
 func (g *GitHub) IssuesInMilestone(ctx context.Context, title, state string) ([]Issue, error) {
-	if state == "" {
-		state = "all"
-	}
-	return g.List(ctx, ListFilter{State: state, Milestone: title})
+	return g.issuesInMilestone(ctx, g, title, state)
 }
 
 func (g *GitHub) Get(ctx context.Context, key IssueKey, withComments bool) (Issue, error) {
@@ -940,22 +932,14 @@ const prFilesCap = 3000
 // returned once, in first-seen order. A list at the API's cap is an error,
 // since the merge-approval gate must not judge part of a PR.
 func (g *GitHub) PRFiles(ctx context.Context, pr int) ([]string, error) {
-	var d []struct {
+	type row struct {
 		New string `json:"filename"`
 		Old string `json:"previous_filename"`
 	}
 	path := fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/files?per_page=100", pr)
-	if err := g.pages(ctx, path, &d); err != nil {
-		return nil, err
-	}
-	if len(d) >= prFilesCap {
-		return nil, failed("PR %d lists %d files, the most GitHub's API returns: the list may be incomplete", pr, len(d))
-	}
-	var files []string
-	for _, f := range d {
-		files = append(files, f.New, f.Old)
-	}
-	return uniq(files), nil
+	return prFiles(ctx, &g.base, path, prFilesCap, func(n int) error {
+		return failed("PR %d lists %d files, the most GitHub's API returns: the list may be incomplete", pr, n)
+	}, func(r row) (string, string) { return r.New, r.Old })
 }
 
 func (g *GitHub) PRComment(ctx context.Context, pr int, body string) error {

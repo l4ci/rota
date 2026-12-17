@@ -12,8 +12,11 @@ SOURCE = Path(__file__).resolve().parent.parent
 # Repo-relative paths or globs. SHARED is what both scripts need.
 SHARED = ("test/lib",)
 GATE = ("test/gate.sh", "test/gate-*.py", "test/gate-smoke-markers.txt",
-        "internal/flakeledger/infrastructure-markers.txt")
-RUNNER = ("test/runner.sh", "test/lib.sh", "test/lint-sections.py")
+        "internal/flakeledger/infrastructure-markers.txt",
+        # the checks gate.sh launches beside the Go tests
+        "test/doclint.sh", "test/py-tests.sh", "test/py-tests.txt",
+        "test/grep-gate.sh", "test/gofmt.sh")
+RUNNER = ("test/runner.sh", "test/lib.sh", "test/lint-sections.py", "scripts/rota-bin.sh")
 
 
 def _install(repo, patterns):

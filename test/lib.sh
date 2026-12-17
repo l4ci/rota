@@ -78,14 +78,12 @@ vfail() {
 }
 
 # build_rota <out> builds the rota binary the shell suites share (runner.sh and
-# doclint.sh), stamped with the VERSION file so version-drift checks see a
-# matching install, and with -tags rotatest so the tracker retry pauses and
-# bulk-migrate pacing read their zeroing env. One definition keeps doclint and
-# smoke on the same binary. Needs $REPO.
+# doclint.sh) through scripts/rota-bin.sh, the one build recipe (VERSION stamp,
+# -tags rotatest). It always builds: ROTA_BIN is ignored here. Needs $REPO.
 build_rota() {
-  local v
-  v="$(tr -d '[:space:]' < "$REPO/VERSION")"
-  (cd "$REPO" && go build -tags rotatest -ldflags "-X github.com/l4ci/rota/internal/version.Version=$v" -o "$1" ./cmd/rota)
+  local dir; dir="$(dirname "$1")"
+  [ "$(env -u ROTA_BIN bash "$REPO/scripts/rota-bin.sh" "$dir")" = "$dir/rota" ] || return 1
+  [ "$dir/rota" = "$1" ] || mv "$dir/rota" "$1"
 }
 
 # fixture_copy <dest> <path>... makes <dest> and copies each repo-relative
