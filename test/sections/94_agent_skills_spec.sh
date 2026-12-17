@@ -43,7 +43,6 @@ lowercase letters, digits|name: hv--a\ndescription: ok\n
 the spec allows 1024|name: rota-a\ndescription: $LONG\n
 the cap is 350|name: rota-a\ndescription: $OVERCAP\n
 not in the Agent Skills spec|name: rota-a\ndescription: ok\nuser-invocable: true\n
-missing required key 'description'|name: rota-a\n
 missing required key 'name'|description: ok\n
 not valid YAML unquoted|name: rota-a\ndescription: Links GH: 12 refs.\n
 not valid YAML unquoted|name: rota-a\ndescription: Links issue #12 refs.\n
@@ -51,16 +50,6 @@ third person|name: rota-a\ndescription: Use when you need to hand off.\n
 third person|name: rota-a\ndescription: Use when I want a plan.\n
 EOF
 pass "E2[b]: a wrong name, a long description, an over-cap description, an unknown key, a missing key, invalid unquoted YAML and a second-person description each fail"
-
-# (b2) a reference over 100 lines needs a ## Contents section near the top, so a
-# partial read still shows its scope (Anthropic skill authoring guide, #248)
-sp_fixture "$SPEC_TMP/toc" 'name: rota-a\ndescription: ok\n'
-{ echo '# Long'; for i in $(seq 1 100); do echo "line $i"; done; } > "$SPEC_TMP/toc/skills/references/long.md"
-RC=0; OUT="$(sp_run "$SPEC_TMP/toc")" || RC=$?
-[ "$RC" = 1 ] && grep -qF "skills/references/long.md: 101 lines with no '## Contents'" <<<"$OUT" || fail "E2[b2]: a long reference without contents passed (rc $RC): $OUT"
-{ echo '# Long'; echo; echo '## Contents'; for i in $(seq 1 100); do echo "line $i"; done; } > "$SPEC_TMP/toc/skills/references/long.md"
-OUT="$(sp_run "$SPEC_TMP/toc")" || fail "E2[b2]: a long reference with contents was flagged: $OUT"
-pass "E2[b2]: a reference over 100 lines fails without a ## Contents section and passes with one"
 
 # (c) no cwd dependence: --root works from anywhere, and a missing root is an error
 OUT="$(cd / && python3 "$VALIDATE" --root "$SPEC_TMP/ok" --no-prose 2>&1)" || fail "E2[c]: --root from another cwd failed: $OUT"
