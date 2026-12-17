@@ -52,6 +52,18 @@ if [ "$(id -u)" -ne 0 ]; then
   grep -q "$DEAD" <<<"$OUT" || fail "gate lock: error does not name the owner pid: $OUT"
   grep -q 'cannot be removed' <<<"$OUT" || fail "gate lock: error does not say the lock is unremovable: $OUT"
   pass "a stale lock that cannot be unlinked fails fast naming the lock and owner"
+
+  # The other user's guard file exists and is not writable by us: the guard open
+  # itself fails before any unlink. It must end the wait the same way.
+  : > "$GL/guarded.lock.guard"
+  chmod 0444 "$GL/guarded.lock.guard"
+  ln -s "$DEAD" "$GL/guarded.lock"
+  rc=0; OUT=$(timeout 10 bash -c '. "$1"; gate_lock_acquire "$2" 0.1' _ "$LIB" "$GL/guarded.lock" 2>&1) || rc=$?
+  [ "$rc" -ne 124 ] || fail "gate lock: an unwritable guard made acquire wait forever"
+  [ "$rc" -ne 0 ] || fail "gate lock: acquire succeeded with an unwritable guard on a stale lock"
+  grep -q 'cannot be removed' <<<"$OUT" || fail "gate lock: unwritable guard gave no named error: $OUT"
+  grep -q "Traceback" <<<"$OUT" && fail "gate lock: unwritable guard leaked a traceback: $OUT"
+  pass "a stale lock with an unwritable guard fails fast with the named error"
 fi
 
 # Force B's stale observation to outlive A's acquisition, then introduce C at

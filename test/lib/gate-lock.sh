@@ -16,7 +16,23 @@ import os
 import sys
 
 lock = sys.argv[1]
-with open(lock + ".guard", "a") as guard:
+try:
+    guard = open(lock + ".guard", "a")
+except OSError:
+    # Guard not ours to open (another user's file in a shared sticky /tmp).
+    # We cannot serialize, and a lock whose guard we cannot touch is not ours to
+    # remove: report a dead owner as unremovable (2), anything else as 1.
+    try:
+        owner = int(os.readlink(lock))
+        os.kill(owner, 0)
+    except FileNotFoundError:
+        sys.exit(0)
+    except ProcessLookupError:
+        sys.exit(2)
+    except (OSError, ValueError):
+        sys.exit(1)
+    sys.exit(1)
+with guard:
     fcntl.flock(guard, fcntl.LOCK_EX)
     try:
         owner = int(os.readlink(lock))
