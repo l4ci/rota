@@ -1,4 +1,5 @@
 echo "round return/transfer/reclaim: park, handoff comment, claim moves (C10, #76)"
+. "$TESTDIR/lib/fake_store.sh"
 # A started round in an issue-mode project, driven end to end by FAKES only:
 # gh is test/fakes/gh (state in a JSON store), tmux is test/fakes/tmux (logs its
 # argv; rrsnap feeds its host snapshot), origin is a local bare repo. Nothing
@@ -33,14 +34,7 @@ rr() { rrin "$PROJ" "$@"; }
 rrsnap() { ( cd "$PROJ" && PATH="$FAKES" FAKE_TMUX_SNAPSHOT="$FK/snapshot" FAKE_TMUX="$FK/tmux" FAKE_TRACKER_DB="$TMP_RR/db.json" ROTA_HOST_KILL_WAIT=1 "$ROTA_BIN" --json "$@" 2>/dev/null ); }
 gh_() { ( cd "$PROJ" && PATH="$FAKES" FAKE_TRACKER_DB="$TMP_RR/db.json" gh "$@" ); }
 # The tracker's own state: labels and comment bodies of one issue.
-dbq() { python3 -c '
-import json, sys
-mode, n = sys.argv[1], int(sys.argv[2])
-issue = next(i for i in json.load(open(sys.argv[3]))["issues"] if i["number"] == n)
-if mode == "labels":
-    print(",".join(sorted(issue["labels"])))
-else:
-    print("\n=====\n".join(c["body"] for c in issue["comments"]))' "$1" "$2" "$TMP_RR/db.json"; }
+dbq() { fake_issue "$TMP_RR/db.json" "$2" "$1"; }
 branch_of() { git -C "$PROJ/.worktrees/$1" symbolic-ref --short HEAD; }
 # drifts: "<kind>:<slot>,..|<repaired kind>,.." of a reconcile envelope on stdin.
 drifts() { python3 -c 'import json,sys; d=json.load(sys.stdin)["data"]; print(",".join(x["kind"]+":"+x.get("slot","") for x in d["drift"]) + "|" + ",".join(x["kind"] for x in d["repaired"]))'; }

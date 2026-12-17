@@ -83,6 +83,7 @@ for row in \
   'test/lib/gate-lock.sh|107_gate_lock.sh' \
   'test/lib/gate-lock-race.py|107_gate_lock.sh' \
   'test/lib/forge_state.sh|176_shared_forge_fakes.sh' \
+  'test/lib/fake_store.sh|190_fake_store_reader.sh' \
   'test/lib/common.sh|178_json_helpers.sh'; do
   p="${row%|*}" want="${row#*|}"
   OUT=$(fast_plan "$p")

@@ -1,4 +1,5 @@
 echo "Issue mode: marker notes, item comments, proof, tracker lifecycle calls"
+. "$TESTDIR/lib/fake_store.sh"
 
 TMP_IN="$(mktemp -d)"
 
@@ -13,10 +14,7 @@ for prov in github gitlab; do
     WRITES() { grep -c 'api -X \(POST\|PATCH\|PUT\|DELETE\)' "$P/log" || true; }
     # The fake tracker's store is the tracker's own state: no verb exposes raw comment markers.
     # MARKERS <n>: first line of every comment of issue <n>, joined by |
-    MARKERS() { python3 -c '
-import json, sys
-issue = next(i for i in json.load(open(sys.argv[2]))["issues"] if i["number"] == int(sys.argv[1]))
-print("|".join(c["body"].split("\n")[0] for c in issue["comments"]))' "$1" "$P/db.json"; }
+    MARKERS() { fake_issue "$P/db.json" "$1" markers; }
     # TRACKER_OF <id>: number of the tracking issue titled "<id> — …"
     TRACKER_OF() { python3 -c '
 import json, sys

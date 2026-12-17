@@ -1,4 +1,5 @@
 echo "migrate issues: file backlog onto the tracker (github, gitlab)"
+. "$TESTDIR/lib/fake_store.sh"
 
 TMP_MI="$(mktemp -d)"
 
@@ -56,15 +57,9 @@ for i in sorted(json.load(open(os.environ["FAKE_TRACKER_DB"]))["issues"], key=la
     ms = i["milestone"]
     ms = ms[0] if isinstance(ms, list) else ms
     print("|".join([str(i["number"]), i["title"], ",".join(sorted(i["labels"])), str(ms or ""), i["state"]]))'; }
-    # NOTES n -> comments of issue n joined by ~~
-    NOTES() { python3 -c '
-import json, os, sys
-db = json.load(open(os.environ["FAKE_TRACKER_DB"]))
-print("~~".join(c["body"] for i in db["issues"] if i["number"] == int(sys.argv[1]) for c in i["comments"]))' "$1"; }
-    BODY() { python3 -c '
-import json, os, sys
-db = json.load(open(os.environ["FAKE_TRACKER_DB"]))
-print(next(i["body"] for i in db["issues"] if i["number"] == int(sys.argv[1])))' "$1"; }
+    # NOTES n -> every comment body of issue n
+    NOTES() { fake_issue "$FAKE_TRACKER_DB" "$1" comments; }
+    BODY() { fake_issue "$FAKE_TRACKER_DB" "$1" body; }
     # OPS: the preview/apply operations of the envelope in $OUT, one "action text" line each
     OPS() { echo "$OUT" | python3 -c '
 import json, sys
@@ -188,10 +183,7 @@ print(json.load(sys.stdin)["data"]["map"] == json.load(open(".rota/issue-map.jso
     COUNT() { python3 -c '
 import json, os
 print(len(json.load(open(os.environ["FAKE_TRACKER_DB"]))["issues"]))'; }
-    BODY() { python3 -c '
-import json, os, sys
-db = json.load(open(os.environ["FAKE_TRACKER_DB"]))
-print(next(i["body"] for i in db["issues"] if i["number"] == int(sys.argv[1])))' "$1"; }
+    BODY() { fake_issue "$FAKE_TRACKER_DB" "$1" body; }
 
     FAKE_TRACKER_FAIL="Load files" FAKE_TRACKER_FAIL_MSG="secondary rate limit" RC hvj migrate issues --apply
     eq "stop exit" "6" "$RCV"

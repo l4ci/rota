@@ -1,4 +1,5 @@
 echo "Issue mode: release gate, notes from issues, milestone close-out"
+. "$TESTDIR/lib/fake_store.sh"
 
 TMP_RL="$(mktemp -d)"
 
@@ -13,14 +14,9 @@ for prov in github gitlab; do
     eq() { [ "$2" = "$3" ] || fail "$prov $1: expected [$2] got [$3]"; }
     RC() { local rc=0; OUT="$("$@" 2>"$P/err")" || rc=$?; RCV=$rc; }
     # The fake tracker's own store: provider-neutral, no helper involved.
-    ISSUE() { python3 -c '
-import json, sys
-db = json.load(open(sys.argv[1]))
-i = next(i for i in db["issues"] if i["number"] == int(sys.argv[2]))
-# comment bodies are folded to one line (the rota marker line sits under the text)
-# glab has no close reason: a closed issue is completed unless it carries the not-planned label
-reason = i["state_reason"] or (("not_planned" if "not-planned" in i["labels"] else "completed") if i["state"] == "closed" else None)
-print("|".join([i["state"], str(reason), ",".join(sorted(i["labels"])), ";".join(" ".join(c["body"].split()) for c in i["comments"])]))' "$P/db.json" "$1"; }
+    # ISSUE n -> state|reason|sorted labels|comments folded to one line (the rota marker line sits under the text)
+    ISSUE() { local f out=""; for f in state reason labels; do out="$out$(fake_issue "$P/db.json" "$1" "$f")|"; done
+      echo "$out$(fake_issue "$P/db.json" "$1" comments | tr -s '[:space:]' ' ')"; }
     NATIVE() { python3 -c '
 import json, sys
 db = json.load(open(sys.argv[1]))

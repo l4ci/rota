@@ -1,4 +1,5 @@
 echo "D3: rota limit watch|status, usage limits: sleep until the reset or switch accounts (#67)"
+. "$TESTDIR/lib/fake_store.sh"
 
 # Everything lives under $TMP_LM (a fresh mktemp -d), driven by FAKES only: gh is
 # test/fakes/gh (state in a JSON store), tmux is test/fakes/tmux (logs its argv,
@@ -65,11 +66,7 @@ print((l[0].get(sys.argv[3], "") if l else "NOENTRY"))' "${LMREG:-$REG}" "$1" "$
 nlim() { python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("limits", [])))' "${LMREG:-$REG}"; }
 reset_log() { python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.pop("limits",None); json.dump(d,open(p,"w"),indent=2)' "${LMREG:-$REG}"; }
 set_slot() { python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); [s.__setitem__(sys.argv[3], json.loads(sys.argv[4])) for s in d["slots"] if s["name"]==sys.argv[2]]; json.dump(d,open(p,"w"),indent=2)' "$REG" "$1" "$2" "$3"; }
-dbq() { python3 -c '
-import json, sys
-n = int(sys.argv[1])
-issue = next(i for i in json.load(open(sys.argv[2]))["issues"] if i["number"] == n)
-print("\n=====\n".join(c["body"] for c in issue["comments"]))' "$1" "$TMP_LM/db.json"; }
+dbq() { fake_issue "$TMP_LM/db.json" "$1" comments; }
 sent() { grep -c -F -- "-l -- $PROMPT" "$FK/tmux/log" || true; } # resume prompts typed into any pane
 
 # Safety: gh and tmux must be the fakes, claude is never named.
