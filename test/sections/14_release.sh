@@ -1,7 +1,6 @@
 echo "release version"
 # Case 1: .claude-plugin/plugin.json (priority candidate)
 DV1="$(mktemp -d)"
-TMP_DV="$DV1"
 (
   cd "$DV1"
   mkdir -p .rota .claude-plugin
@@ -37,7 +36,6 @@ rm -rf "$DV1"
 
 # Case 3: pyproject.toml
 DV2="$(mktemp -d)"
-TMP_DV="$DV2"
 (
   cd "$DV2"
   mkdir -p .rota
@@ -51,7 +49,6 @@ pass "release version detects pyproject.toml"
 
 # Case 4: Cargo.toml
 DV3="$(mktemp -d)"
-TMP_DV="$DV3"
 (
   cd "$DV3"
   mkdir -p .rota
@@ -65,7 +62,6 @@ pass "release version detects Cargo.toml"
 
 # Case 5: plain VERSION file
 DV4="$(mktemp -d)"
-TMP_DV="$DV4"
 (
   cd "$DV4"
   mkdir -p .rota
@@ -79,7 +75,6 @@ pass "release version detects plain VERSION file"
 
 # Case 6: no version files -> resolution failure (exit 3)
 DV5="$(mktemp -d)"
-TMP_DV="$DV5"
 (
   cd "$DV5"
   mkdir -p .rota
@@ -95,7 +90,6 @@ pass "release version exits 3 with no version files"
 echo "release bump"
 # Case 1: package.json patch bump
 BV1="$(mktemp -d)"
-TMP_DV="$BV1"
 (
   cd "$BV1"
   mkdir -p .rota
@@ -139,7 +133,6 @@ pass "release bump explicit version: allows higher, refuses lower"
 
 # Case 4: pyproject.toml, only bumps [project] version, not [tool.foo]
 BV2="$(mktemp -d)"
-TMP_DV="$BV2"
 (
   cd "$BV2"
   mkdir -p .rota
@@ -154,7 +147,6 @@ pass "release bump bumps only [project] in pyproject.toml"
 
 # Case 5: Cargo.toml major bump
 BV3="$(mktemp -d)"
-TMP_DV="$BV3"
 (
   cd "$BV3"
   mkdir -p .rota
@@ -168,7 +160,6 @@ pass "release bump bumps Cargo.toml major"
 
 # Case 6: plain VERSION file minor bump
 BV4="$(mktemp -d)"
-TMP_DV="$BV4"
 (
   cd "$BV4"
   mkdir -p .rota
@@ -183,7 +174,6 @@ pass "release bump bumps plain VERSION file"
 
 echo "release notes --from commits"
 CL1="$(mktemp -d)"
-TMP_DV="$CL1"
 (
   cd "$CL1"
   mkdir -p .rota
@@ -241,7 +231,6 @@ pass "release notes --from commits exits 0 with empty markdown on empty range"
 
 echo "release changelog"
 UC1="$(mktemp -d)"
-TMP_DV="$UC1"
 TODAY=$(date +%Y-%m-%d)
 (
   cd "$UC1"
@@ -303,7 +292,6 @@ pass "release changelog rejects invalid version format and missing notes"
 
 echo "release host"
 DH1="$(mktemp -d)"
-TMP_DV="$DH1"
 (
   cd "$DH1"
   mkdir -p .rota

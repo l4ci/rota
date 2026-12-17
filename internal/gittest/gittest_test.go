@@ -55,9 +55,8 @@ func TestInitQuietsRepo(t *testing.T) {
 	if got := Run(t, dir, "symbolic-ref", "--short", "HEAD"); got != "trunk" {
 		t.Errorf("branch = %q, want trunk", got)
 	}
-	for key, want := range map[string]string{
-		"gc.auto": "0", "gc.autoDetach": "false", "maintenance.auto": "false", "receive.autogc": "false",
-	} {
+	for _, kv := range quietKeys {
+		key, want := kv[0], kv[1]
 		if got := Run(t, dir, "config", "--get", key); got != want {
 			t.Errorf("config %s = %q, want %q", key, got, want)
 		}
@@ -135,9 +134,8 @@ func TestQuietEnvMatchesQuiet(t *testing.T) {
 	}
 	r := Runner{Env: append(os.Environ(), QuietEnv()...)}
 	r.Run(t, dir, "init", "-q")
-	for key, want := range map[string]string{
-		"gc.auto": "0", "gc.autoDetach": "false", "maintenance.auto": "false", "receive.autogc": "false",
-	} {
+	for _, kv := range quietKeys {
+		key, want := kv[0], kv[1]
 		if got := r.Run(t, dir, "config", "--get", key); got != want {
 			t.Errorf("env config %s = %q, want %q", key, got, want)
 		}

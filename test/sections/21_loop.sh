@@ -1,3 +1,10 @@
+TMP_LOOP="$(mktemp -d)"
+(
+  cd "$TMP_LOOP"
+  git init -q
+  mkdir -p .rota
+  printf '# Knowledge\n' > .rota/KNOWLEDGE.md
+
 # --- map frontmatter & map entries -------------------
 mkdir -p .rota/map
 cat > .rota/map/capture.md <<'EOF'
@@ -106,7 +113,7 @@ ROTA_TEST_TODAY=2026-05-09 hvj backlog stale --kind map --days 0 | jget 'data.en
 # Nothing is stale when the window is huge (silence, not an empty report)
 out="$(ROTA_TEST_TODAY=2026-05-09 hvj backlog stale --kind map --days 999999 | jget data.entries)" || vfail
 [ "$out" = "[]" ] || { echo "FAIL: backlog stale should be empty when nothing is stale (got: $out)"; exit 1; }
-# Knowledge: KNOWLEDGE.md exists from bootstrap-style fixture; should not error
+# Knowledge: the local KNOWLEDGE.md fixture should not error
 hvj backlog stale --kind knowledge --days 0 >/dev/null
 echo "ok backlog stale"
 
@@ -178,3 +185,6 @@ PY
 )
 rm -rf "$TMP2" "$TMP3"
 echo "ok end-to-end map flow"
+
+)
+rm -rf "$TMP_LOOP"

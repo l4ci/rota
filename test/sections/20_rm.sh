@@ -222,5 +222,3 @@ FIXEOF
 
 rm -rf "$RM_TMP"
 pass "F36 item rm smoke"
-
-# ── F32: loop-mode auto-planning helpers + wiring ────────────────────────────
