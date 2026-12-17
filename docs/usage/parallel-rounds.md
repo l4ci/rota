@@ -804,6 +804,8 @@ A program name built from hidden input or an expansion under `xargs` is
 refused, as are xargs options the guard cannot read. Literal read-only calls such as
 `xargs git status --short` and `xargs -I{} git diff -- {}` pass.
 The same walk carries hidden words into `gh`, `glab` and `rota tracker call`.
+An expanded word in a `tracker call` verb position, including an option with an
+attached expanded value (`rota --repo="$R" tracker call …`), is refused.
 A group or operation it cannot read (`gh pr "$ACT" 12`, `glab "$GROUP" merge`)
 is refused, as is a missing operation supplied by a wrapper (`echo merge | xargs gh pr`).
 API methods, write endpoints and query fields must be readable too. A REST read with

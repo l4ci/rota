@@ -171,15 +171,18 @@ var rotaValueFlags = map[string]bool{"C": true, "cwd": true, "repo": true, "prov
 func trackerCallArgs(c guardCall) (guardCall, bool) {
 	verb := []string{"tracker", "call"}
 	n := 0
-	uncertain := false
 	for i := 0; i < len(c.args); i++ {
 		a := c.args[i]
 		switch {
+		case n < len(verb) && c.hidden(i):
+			// An expansion may be an option rather than the next verb
+			// word. Stop matching: its effect on the verb is unreadable.
+			out := c.after(i)
+			out.prefixHidden = true
+			return out, true
 		case a == "--":
 			if n == len(verb) {
-				out := c.after(i + 1)
-				out.prefixHidden = uncertain
-				return out, true
+				return c.after(i + 1), true
 			}
 			return guardCall{}, false
 		case len(a) > 1 && a[0] == '-' && !c.hidden(i):
@@ -187,20 +190,15 @@ func trackerCallArgs(c guardCall) (guardCall, bool) {
 				i++
 			}
 		case n == len(verb):
-			out := c.after(i)
-			out.prefixHidden = uncertain
-			return out, true
-		case a == verb[n] || c.hidden(i):
-			uncertain = uncertain || c.hidden(i)
+			return c.after(i), true
+		case a == verb[n]:
 			n++
 		default:
 			return guardCall{}, false
 		}
 	}
-	if n == len(verb) || c.scope.supplier != "" || uncertain {
-		out := c.after(len(c.args))
-		out.prefixHidden = uncertain
-		return out, true
+	if n == len(verb) || c.scope.supplier != "" {
+		return c.after(len(c.args)), true
 	}
 	return guardCall{}, false
 }

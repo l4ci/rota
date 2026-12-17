@@ -238,6 +238,31 @@ func TestGuardHiddenForgeAPI(t *testing.T) {
 	}
 }
 
+func TestGuardTrackerCallHiddenPrefix(t *testing.T) {
+	const uncertain = "guard cannot read the rota tracker call verb built by expansions; run the command plainly"
+	const merge = "workers never merge: gh pr merge is the orchestrator's seat"
+	for _, tc := range []struct{ line, reason string }{
+		{`rota tracker call -- pr merge 1`, merge},
+		{`rota -"$F" tracker call -- pr merge 1`, uncertain},
+		{`rota --repo="$R" tracker call -- pr merge 1`, uncertain},
+		{`env --unset X rota tracker call -- pr merge 1`, merge},
+		{`env --unset X rota -"$F" tracker call -- pr merge 1`, uncertain},
+		{`env --unset X rota --repo="$R" tracker call -- pr merge 1`, uncertain},
+		{`find . -exec rota tracker call -- pr merge 1 \;`, merge},
+		{`find . -exec rota -"$F" tracker call -- pr merge 1 \;`, uncertain},
+		{`find . -exec rota --repo="$R" tracker call -- pr merge 1 \;`, uncertain},
+		{`rota tracker call -- pr view 1`, ""},
+		{`env --unset X rota tracker call -- pr view 1`, ""},
+		{`find . -exec rota tracker call -- pr view 1 \;`, ""},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			if got := Guard(tc.line, guardEnv()); got != tc.reason {
+				t.Fatalf("Guard(%q) = %q, want %q", tc.line, got, tc.reason)
+			}
+		})
+	}
+}
+
 func TestGuardForgeSpecificReasonsWin(t *testing.T) {
 	for _, tc := range []struct{ line, reason string }{
 		{`rota tracker call -- api -H "$H" graphql -f query='mutation{mergeRequestAccept(...)}'`, "workers never merge: glab api graphql mergeRequestAccept is the orchestrator's seat"},
