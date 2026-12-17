@@ -72,7 +72,7 @@ func TestGuardHookRunningCommandPlainConfigAllowed(t *testing.T) {
 
 func TestGuardHomeConfigRoutes(t *testing.T) {
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME"} {
-		for _, prefix := range []string{name + "=/x ", "env " + name + "=/x ", "export " + name + "=/x; ", "declare -x " + name + "=/x; "} {
+		for _, prefix := range []string{name + "=/x ", "env " + name + "=/x ", "export " + name + "=/x; ", "declare -x " + name + "=/x; ", name + "=/x; ", name + "=/x && ", "cd /x; " + name + "=$PWD; "} {
 			for _, command := range []string{"git commit -m x", "git merge topic", "git push origin " + gBranch} {
 				line := prefix + command
 				t.Run(line, func(t *testing.T) {
@@ -81,6 +81,16 @@ func TestGuardHomeConfigRoutes(t *testing.T) {
 					}
 				})
 			}
+		}
+		for _, line := range []string{
+			"( " + name + "=/x; git commit -m x )",
+			"{ " + name + "=/x; git commit -m x; }",
+		} {
+			t.Run(line, func(t *testing.T) {
+				if got := decideQuoted(t, line, repoGit("origin", gBranch)); !strings.Contains(got, "per-call config") {
+					t.Fatalf("reason = %q, want per-call config refusal", got)
+				}
+			})
 		}
 	}
 }
@@ -99,6 +109,9 @@ func TestGuardPersistentConfigIncludes(t *testing.T) {
 		"git config --unset include.path",
 		"git config unset --value /f includeIf.gitdir:/x/.path",
 		"git config --unset-all include.path /f",
+		"git config --rename-section old include",
+		"git config --global --rename-section old includeIf.gitdir:/x/",
+		"git config --rename-section old INCLUDE",
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := decideQuoted(t, line, repoGit("origin", gBranch)); !strings.Contains(got, "git config") || !strings.Contains(got, "include") {
@@ -115,6 +128,9 @@ func TestGuardHomeAndIncludePlainCommandsAllowed(t *testing.T) {
 		"XDG_CONFIG_HOME=/x go test ./...",
 		"env HOME=/x go test ./...",
 		"export HOME=/x; go test ./...",
+		"HOME=/x; go test ./...",
+		"XDG_CONFIG_HOME=/x; go test ./...",
+		"HOME=$CONFIG_HOME; git status",
 		"HOME=/x git status",
 		"env XDG_CONFIG_HOME=/x git diff",
 		"export HOME=/x; git log -1",
@@ -132,12 +148,32 @@ func TestGuardHomeAndIncludePlainCommandsAllowed(t *testing.T) {
 		"git config --get include.path",
 		"git config get includeIf.gitdir:/x/.path",
 		"git config include.path",
+		"git config --rename-section old new",
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := decideQuoted(t, line, repoGit("origin", gBranch)); got != "" {
 				t.Fatalf("denied %q: %s", line, got)
 			}
 		})
+	}
+}
+
+func TestGuardExportedConfigAssignment(t *testing.T) {
+	for _, tc := range []struct {
+		first, next string
+		denied      bool
+	}{
+		{first: "user.name", next: "core.hooksPath", denied: true},
+		{first: "core.hooksPath", next: "user.name"},
+	} {
+		line := "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=" + tc.first + " GIT_CONFIG_VALUE_0=x; GIT_CONFIG_KEY_0=" + tc.next + "; git commit -m x"
+		got := decideQuoted(t, line, repoGit("origin", gBranch))
+		if tc.denied && !strings.Contains(got, "core.hooksPath") {
+			t.Errorf("reason = %q, want core.hooksPath refusal", got)
+		}
+		if !tc.denied && got != "" {
+			t.Errorf("denied %q: %s", line, got)
+		}
 	}
 }
 

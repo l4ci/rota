@@ -304,6 +304,7 @@ func (g *guard) commandWords(words []string, lost []bool, depth int, sc scope) e
 	}
 	// xargs executes argv directly: even a keyword or assignment-shaped
 	// replacement can become the program name, so it must reach the loss check.
+	prefixWords, prefixLost := words, lost
 	for len(words) > 0 && sc.supplier == "" && (envAssign.MatchString(words[0]) || shellKeywords[words[0]]) {
 		if envAssign.MatchString(words[0]) {
 			sc.assign(words[0], lost[0])
@@ -313,6 +314,17 @@ func (g *guard) commandWords(words []string, lost []bool, depth int, sc scope) e
 	if len(words) == 0 {
 		if sc.supplier != "" {
 			return g.expandedProgram(nil, sc)
+		}
+		// Assignment-only commands change the shell's exported environment.
+		// HOME is normally exported; conservatively track XDG_CONFIG_HOME too.
+		for i, a := range prefixWords {
+			k, _, assigned := strings.Cut(a, "=")
+			_, exported := g.exp[k]
+			if assigned && (k == "HOME" || k == "XDG_CONFIG_HOME" || exported) {
+				if err := g.declare("export", []string{a}, prefixLost[i:i+1]); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	}
