@@ -1,5 +1,6 @@
 """The shared sandbox policy feeds both real script entry points."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -52,6 +53,16 @@ class GateSandboxTest(unittest.TestCase):
         (repo / "test/sections/01_probe.sh").write_text(
             '[ -f "$REPO/VERSION" ] || fail "shared dependency missing"\n')
         self.run_entry(repo, "test/runner.sh")
+
+    def test_gate_declares_every_script_it_launches(self):
+        # gate.sh `launch <name> bash test/<script>` lines: each script must be installed.
+        gate = (gate_sandbox.SOURCE / "test/gate.sh").read_text()
+        launched = set(re.findall(r"^\s*launch \w+ bash (test/[\w.-]+)", gate, re.M))
+        self.assertTrue(launched)
+        repo = self.sandbox("declared")
+        gate_sandbox.install_gate(repo)
+        missing = sorted(p for p in launched if not (repo / p).exists())
+        self.assertEqual(missing, [], "gate.sh launches scripts the sandbox does not install")
 
 
 if __name__ == "__main__":

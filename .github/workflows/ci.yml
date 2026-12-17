@@ -37,7 +37,8 @@ jobs:
           cache-dependency-path: go.mod
       - run: bash test/doclint.sh
       - run: bash test/py-tests.sh
-      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: bash test/grep-gate.sh
+      - run: bash test/gofmt.sh
       - run: go vet ./...
       # python3 is on the runner: the fake gh/glab in test/fakes are Python, and internal/worker still runs the legacy bin/ helpers.
       - run: go test ./...
