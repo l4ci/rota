@@ -45,6 +45,11 @@ func decide(t *testing.T, line string, git GitFunc) string {
 
 // A bare push may not take its target from a per-call config pair (#4826).
 func TestGuardBarePushPerCallConfigDenies(t *testing.T) {
+	// A pair whose key is a substitution may be core.hooksPath: it is refused
+	// on every subcommand with the hooks reason (#5586).
+	if got := decide(t, "git -c $KV push", repoGit("origin", gBranch)); !strings.Contains(got, "core.hooksPath") {
+		t.Errorf("git -c $KV push: %q", got)
+	}
 	for _, line := range []string{
 		"git -c remote.origin.push=HEAD:main push",
 		"git -c push.default=upstream push",
@@ -54,7 +59,6 @@ func TestGuardBarePushPerCallConfigDenies(t *testing.T) {
 		"git --config-env push.default=V push",
 		"git --config-env=remote.team/origin.push=V push",
 		"git -c remote.origin.push=HEAD:main push --force-with-lease",
-		"git -c $KV push",
 	} {
 		t.Run(line, func(t *testing.T) {
 			if got := decide(t, line, repoGit("origin", gBranch)); !strings.Contains(got, "per-call config") {
