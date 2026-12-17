@@ -343,3 +343,48 @@ func TestAssignTakeOverCoversBundleMembers(t *testing.T) {
 		}
 	}
 }
+
+// TestBundleHintMatchesAssignRefusal crosses the hint and the assign refusal:
+// whatever BundleWith names, `assign --bundle` must accept.
+func TestBundleHintMatchesAssignRefusal(t *testing.T) {
+	f := bundleFixture(t)
+	body := func(n string) string {
+		return "## Acceptance\n- [ ] AC-of-" + n + " holds\n\n## Touches\n- shared.go\n"
+	}
+	for _, n := range []string{"15", "16", "17", "18"} {
+		f.be.details[n] = body(n)
+		f.be.items[n].Tag = "Minor"
+	}
+	f.labelled("16", "decision:research")
+	f.be.details["18"] += "\n## Depends on\n- #15\n" // not ready while 15 is open: never hinted
+	cs, err := f.env.Candidates(bg, f.root, f.be, CandidateOpts{Scope: "milestone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hinted := map[string][]string{}
+	for _, c := range cs {
+		hinted[c.ID] = c.BundleWith
+	}
+	if len(hinted["15"]) == 0 {
+		t.Fatalf("15 and 17 share Touches, want a hint: %v", hinted)
+	}
+	for lead, members := range hinted {
+		for _, m := range members {
+			if m == "16" || lead == "16" {
+				t.Errorf("decision:research item 16 is hinted (%s -> %v)", lead, members)
+			}
+			if (lead == "15" && m == "18") || (lead == "18" && m == "15") {
+				t.Errorf("15 and 18 depend on each other, hinted %s -> %v", lead, members)
+			}
+			g := bundleFixture(t)
+			g.be.details[lead], g.be.details[m] = body(lead), body(m)
+			if _, err := g.assign(lead, "ben", bundleOf(m)); err != nil {
+				t.Errorf("hint %s -> %s refused by assign: %v", lead, m, err)
+			}
+		}
+	}
+	// The refusal the hint now agrees with.
+	if _, err := f.assign("15", "ben", bundleOf("16")); err == nil || blockedBy(t, err) != blockedby.HumanDecision {
+		t.Errorf("assign must refuse the decision member: %v", err)
+	}
+}

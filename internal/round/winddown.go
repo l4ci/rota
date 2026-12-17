@@ -81,7 +81,7 @@ type WoundDown struct {
 	Verified      []string
 	VerifySkipped bool
 	VerifyReused  *worker.VerifiedBase
-	Drift         int
+	Drift         *int              // nil when the final status read failed
 	Lease         *roundlease.Lease // present unless the lease was released
 	Retained      bool              // some slot still holds work
 	Changed       bool
@@ -145,6 +145,8 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 		}
 		res.Warnings = append(res.Warnings, rep.Warnings...)
 		seen = true
+	} else {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("status before parking: %v", err))
 	}
 
 	// Buffered knowledge hits are gitignored, so the tree check cannot see
@@ -317,7 +319,10 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 	}
 
 	if rep, err := e.Status(ctx, root); err == nil {
-		res.Drift = len(rep.Findings)
+		drift := len(rep.Findings)
+		res.Drift = &drift
+	} else {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("status after parking: %v; drift is unknown", err))
 	}
 
 	// 3. Release the lease only when the base is green and every slot is parked.

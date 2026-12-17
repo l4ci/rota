@@ -47,6 +47,21 @@ func TestMarkBundleHintsSkipsMajorNotReadyAndInferred(t *testing.T) {
 	}
 }
 
+func TestMarkBundleHintsSkipsDecisionAndDependentPairs(t *testing.T) {
+	a := bc("30", "Minor", "a.go")
+	dec := bc("31", "Minor", "a.go")
+	dec.Decision = DecisionResearch
+	dep := bc("32", "Minor", "a.go")
+	dep.DependsOn = []string{"30"}
+	cs := []Candidate{a, dec, dep}
+	markBundleHints(cs)
+	for _, c := range cs {
+		if c.BundleWith != nil {
+			t.Errorf("%s must carry no hint, got %v", c.ID, c.BundleWith)
+		}
+	}
+}
+
 func TestPlanBundlesStrictSignals(t *testing.T) {
 	a := bc("20", "Minor", "x.go", "y.go")
 	b := bc("21", "Cosmetic", "y.go")
