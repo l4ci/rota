@@ -141,7 +141,7 @@ func (g *gateRun) awaitMerged() (sha string, done bool) {
 		if state == "MERGED" && sha != "" {
 			break
 		}
-		if state != "MERGED" {
+		if state != "MERGED" || i < 4 {
 			g.e.Sleep(wait)
 		}
 	}
