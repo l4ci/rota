@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -307,7 +308,7 @@ func TestFakeForgeClosingKeywords(t *testing.T) {
 // whose state ("issueState", default open) and labels ("issueLabels", comma
 // separated) live in the forge DB; "issueErr" makes both fail.
 func (f *fakeForge) ClosedNumbers(body string) []int {
-	return tracker.GitHubClosedNumbers(body)
+	return trackertest.GitHubClosedNumbers(body)
 }
 
 // ClosingRefs answers from the forge DB word "closingRefs": unset the forge

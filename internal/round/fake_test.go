@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -147,7 +148,7 @@ func (f remoteForge) PRView(_ context.Context, n int) (tracker.PRInfo, error) {
 }
 
 func (f remoteForge) ClosedNumbers(body string) []int {
-	return tracker.GitHubClosedNumbers(body)
+	return trackertest.GitHubClosedNumbers(body)
 }
 
 func (f remoteForge) PRState(_ context.Context, n int) (string, error) {

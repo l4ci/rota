@@ -1869,30 +1869,6 @@
    ]
   },
   {
-   "op": "pr_comment",
-   "args": {
-    "pr": 3,
-    "body": "lgtm\nmulti-line"
-   },
-   "result": null,
-   "calls": [
-    {
-     "name": "gh",
-     "argv": [
-      "pr",
-      "comment",
-      "3",
-      "--body-file",
-      "-"
-     ],
-     "stdin": "lgtm\nmulti-line",
-     "stdout": "",
-     "stderr": "",
-     "code": 0
-    }
-   ]
-  },
-  {
    "op": "pr_state",
    "args": {
     "pr": 3

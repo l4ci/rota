@@ -1,9 +1,6 @@
-// Package issues is the upstream-issue side of rota: provider detection, list,
-// label, close and the open-only filter of the cross-reference index. It
-// ports bin/hv-issues-{provider,list,label,close,imported}; every forge call
-// here goes through tracker.Adapter, so what differs between gh and glab
-// lives in one place. With issues.source jira or linear, label and close go
-// through that tracker instead.
+// Package issues labels and closes upstream issues and filters the
+// cross-reference index to issues that are still open. Calls go through
+// tracker interfaces, which own provider-specific behavior.
 package issues
 
 import (

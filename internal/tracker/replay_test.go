@@ -229,8 +229,6 @@ func dispatch(ctx context.Context, a Adapter, op string, args map[string]json.Ra
 		return pyPRs(a.OpenPRs(ctx))
 	case "pr_merge":
 		return a.PRMerge(ctx, in("pr"), MergeOpts{DeleteBranch: true})
-	case "pr_comment":
-		return nil, a.PRComment(ctx, in("pr"), s("body"))
 	case "pr_state":
 		return a.PRState(ctx, in("pr"))
 	}

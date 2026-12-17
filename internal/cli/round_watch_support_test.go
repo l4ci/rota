@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/round"
@@ -71,7 +72,7 @@ func (f *swForge) PRView(_ context.Context, n int) (tracker.PRInfo, error) {
 }
 
 func (f *swForge) ClosedNumbers(body string) []int {
-	return tracker.GitHubClosedNumbers(body)
+	return trackertest.GitHubClosedNumbers(body)
 }
 func (f *swForge) AddLabels(context.Context, tracker.IssueKey, []string, bool) error { return nil }
 func (f *swForge) RemoveLabels(context.Context, tracker.IssueKey, []string) error    { return nil }

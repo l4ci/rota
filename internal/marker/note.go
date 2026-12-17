@@ -16,8 +16,8 @@ func Norm(text string) string {
 
 func runes(s string) int { return utf8.RuneCountInString(s) }
 
-// KeepLines is str.splitlines(keepends=True).
-func KeepLines(s string) []string {
+// keepLines is str.splitlines(keepends=True).
+func keepLines(s string) []string {
 	var out []string
 	start, i := 0, 0
 	for i < len(s) {
@@ -74,7 +74,7 @@ func Parts(kind, text string, limit int) []string {
 func split(text string, budget int) []string {
 	var chunks []string
 	cur := ""
-	for _, line := range KeepLines(text) {
+	for _, line := range keepLines(text) {
 		for runes(line) > budget {
 			if cur != "" {
 				chunks = append(chunks, cur)
