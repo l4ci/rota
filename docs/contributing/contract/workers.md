@@ -319,6 +319,8 @@ note: a gate (not `--check-only`) and a train on one repository serialize on `<g
 note: one approval covers the train: `ship.mergeApproval` is judged over the union of the files the members change, before the scratch merge. `--approval` and `--escalate` use the first target's thread, resolved as the gate resolves it: a PR its member check adopted by head counts, though a check-only gate never records it; `--order` does not change it. A culprit whose verdict is `stale` or `provenance-fail` counts no bounce and is never parked, as the gate treats them (#2072); a landed member forgets its count.
 note: (#387) the train reads the exclusion ledger exactly as `rota worker gate` does (see there): once from the base before the scratch merge, excusing a failing `test.full` or `test.e2e` command whose failing tests all have an unexpired entry (`data.excluded`), and failing as `verify-failed` with nothing landed, naming test, owner and receipt in the message and `data.expired`, when any entry has expired. A malformed ledger is exit 2.
 
+note: (#5650) An I/O error reading train timing history is `check-broke`, before verification or attribution; a missing ledger remains empty history. An unreadable merge history warns and skips the merge note for an already-merged PR. An unreadable session assignment history warns and leaves session facts unavailable. A registry read error while building a Try it environment emits `BEHAVIOUR-ENV` in `Warnings`; steps continue without slot port/database variables. A registry reload failure inside a dependent's integration lock leaves a `STACK-RETARGET ... pending` note instead of losing the retarget.
+
 
 ### rota worker train cancel
 rota worker train cancel --request-id <id> [--wait <duration>]
