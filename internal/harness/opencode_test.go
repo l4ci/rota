@@ -98,7 +98,8 @@ type opencodeProbe struct {
 	models   string
 	modelsRC int
 	modelsEr error
-	stale    bool // herdr reports the opencode integration not current
+	stale    bool  // herdr reports the opencode integration not current
+	herdrErr error // `herdr integration status` cannot run
 	calls    []string
 }
 
@@ -116,6 +117,9 @@ func (o *opencodeProbe) probe() Probe {
 			case "opencode models":
 				return Result{Stdout: o.models, ExitCode: o.modelsRC}, o.modelsEr
 			case "herdr integration status":
+				if o.herdrErr != nil {
+					return Result{}, o.herdrErr
+				}
 				if o.stale {
 					return Result{Stdout: "opencode: not installed (/x)\n"}, nil
 				}
@@ -238,5 +242,18 @@ func TestOpencodeVersionFirstLine(t *testing.T) {
 		if v, ok := opencodeVersion(context.Background(), p, "opencode", t.TempDir()); !ok || v != "1.17.9" {
 			t.Errorf("%s: version = %q, %v; want 1.17.9", name, v, ok)
 		}
+	}
+}
+
+// An unrunnable herdr is one policy for both adapters: codex refuses, opencode
+// warns because its integration only sharpens state. Neither passes silently.
+func TestOpenCodePreflightWarnsWhenHerdrCannotRun(t *testing.T) {
+	o := &opencodeProbe{help: opencodeHelp, herdrErr: errors.New("permission denied")}
+	set, err := opencodePreflight(t, o, PreflightOpts{Launch: "opencode", Host: HostTraits{HerdrIntegration: true}})
+	if err != nil {
+		t.Fatalf("an unrunnable herdr warns, never refuses: %v", err)
+	}
+	if len(set.Warnings) != 1 || !strings.Contains(set.Warnings[0], "herdr integration status could not run") || !strings.Contains(set.Warnings[0], "permission denied") {
+		t.Errorf("an unrunnable herdr must surface as a warning: %v", set.Warnings)
 	}
 }

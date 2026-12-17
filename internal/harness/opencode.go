@@ -135,16 +135,7 @@ func (opencode) Tiers() TierRule { return TierRule{} }
 // Configured is whether the project uses OpenCode as a worker: an opencode
 // tier map, a named account, a custom command or it as the default kind.
 func (o opencode) Configured(cfg Config) bool {
-	if cfg.ProjectKind == OpenCode {
-		return true
-	}
-	if cfg.TierMap {
-		return true
-	}
-	if len(o.Accounts(cfg).Entries) > 0 {
-		return true
-	}
-	return strings.TrimSpace(cfg.Command) != ""
+	return homeKindConfigured(cfg, OpenCode, o.Accounts(cfg))
 }
 
 // AgentFiles is .opencode/agents/rota-<role>.md. OpenCode agents have no
@@ -198,14 +189,7 @@ func (opencode) Doctor() Doctor {
 			if herdr == "" {
 				return nil
 			}
-			st, err := p.Run(ctx, herdr, []string{"integration", "status"}, accountEnv("OPENCODE_CONFIG_DIR", h.Dir))
-			switch {
-			case err != nil:
-				return []Finding{{Code: IntegrationUnrunnable, Slot: h.Slot, Dir: h.Dir, Err: err}}
-			case st.ExitCode != 0 || ParseIntegration(st.Stdout, OpenCode) != "current":
-				return []Finding{{Code: IntegrationStale, Slot: h.Slot, Dir: h.Dir}}
-			}
-			return nil
+			return herdrIntegration(ctx, p, herdr, OpenCode, "OPENCODE_CONFIG_DIR", h)
 		},
 		Unguarded: true, IntegrationFix: "herdr integration install opencode", HomeEnv: "OPENCODE_CONFIG_DIR=",
 	}
@@ -277,13 +261,13 @@ func (o opencode) Preflight(ctx context.Context, p Probe, po PreflightOpts) (Set
 	}
 	set.StateDir = OpencodeSlotDir(cd, po.Slot)
 	set.Worktree = po.Worktree
-	acct, _ := PickHomeAccount(po.Accounts, po.Account, po.Load)
-	if acct.Name != "" && acct.Home == "" {
-		return set, refuse(Usage, "round.accounts opencode account '%s' has no dir", acct.Name)
+	acct, err := pickPreflightAccount(po, OpenCode)
+	if err != nil {
+		return set, err
 	}
 	set.Home, set.Account = acct.Home, acct.Name
-	if err := os.MkdirAll(set.StateDir, 0o700); err != nil {
-		return set, refuse(Unavailable, "cannot create the slot state directory %s: %v", set.StateDir, err)
+	if err := makeSlotStateDir(set.StateDir); err != nil {
+		return set, err
 	}
 	env := accountEnv("OPENCODE_CONFIG_DIR", acct.Home)
 	v, ran := opencodeVersion(ctx, p, bin, acct.Home)
@@ -301,8 +285,11 @@ func (o opencode) Preflight(ctx context.Context, p Probe, po PreflightOpts) (Set
 	if po.Host.HerdrIntegration {
 		if herdr, ok := p.Look("herdr"); ok {
 			for _, f := range o.Doctor().Home(ctx, p, bin, herdr, Home{Slot: acct.Name, Dir: acct.Home}) {
-				if f.Code == IntegrationStale {
+				switch f.Code {
+				case IntegrationStale:
 					set.Warnings = append(set.Warnings, "herdr's opencode integration is not current: run `herdr integration install opencode`")
+				case IntegrationUnrunnable:
+					set.Warnings = append(set.Warnings, fmt.Sprintf("herdr integration status could not run: %v", f.Err))
 				}
 			}
 		}

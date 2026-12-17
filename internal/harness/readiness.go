@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -198,16 +199,50 @@ func CheckCodexHome(ctx context.Context, p Probe, bin, herdr string, h Home) []F
 	henv := accountEnv("CODEX_HOME", h.Dir)
 	var out []Finding
 	if herdr != "" {
-		st, err := p.Run(ctx, herdr, []string{"integration", "status"}, henv)
-		switch {
-		case err != nil:
-			out = append(out, Finding{Code: IntegrationUnrunnable, Slot: h.Slot, Dir: h.Dir, Err: err})
-		case st.ExitCode != 0 || ParseIntegration(st.Stdout, "codex") != "current":
-			out = append(out, Finding{Code: IntegrationStale, Slot: h.Slot, Dir: h.Dir})
-		}
+		out = append(out, herdrIntegration(ctx, p, herdr, Codex, "CODEX_HOME", h)...)
 	}
 	if lg, err := p.Run(ctx, bin, []string{"login", "status"}, henv); err != nil || lg.ExitCode != 0 {
 		out = append(out, Finding{Code: NotLoggedIn, Slot: h.Slot, Dir: h.Dir})
 	}
 	return out
+}
+
+// herdrIntegration probes whether herdr's integration for agent is current in
+// one home (homeVar names the env var that selects it). It is the one probe
+// both the codex and opencode adapters run; each decides what a finding means.
+func herdrIntegration(ctx context.Context, p Probe, herdr, agent, homeVar string, h Home) []Finding {
+	st, err := p.Run(ctx, herdr, []string{"integration", "status"}, accountEnv(homeVar, h.Dir))
+	switch {
+	case err != nil:
+		return []Finding{{Code: IntegrationUnrunnable, Slot: h.Slot, Dir: h.Dir, Err: err}}
+	case st.ExitCode != 0 || ParseIntegration(st.Stdout, agent) != "current":
+		return []Finding{{Code: IntegrationStale, Slot: h.Slot, Dir: h.Dir}}
+	}
+	return nil
+}
+
+// pickPreflightAccount is the account a slot runs under: the one it ran under
+// last while configured, else the least loaded. A named account without a home
+// dir is a usage error.
+func pickPreflightAccount(o PreflightOpts, kind string) (HomeAccount, error) {
+	acct, _ := PickHomeAccount(o.Accounts, o.Account, o.Load)
+	if acct.Name != "" && acct.Home == "" {
+		return acct, refuse(Usage, "round.accounts %s account '%s' has no dir", kind, acct.Name)
+	}
+	return acct, nil
+}
+
+// makeSlotStateDir creates the slot's private state directory.
+func makeSlotStateDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return refuse(Unavailable, "cannot create the slot state directory %s: %v", dir, err)
+	}
+	return nil
+}
+
+// homeKindConfigured is whether the project uses a home-based worker kind at
+// all: it is the project kind, has a tier map, names an account or sets a
+// custom command.
+func homeKindConfigured(cfg Config, kind string, accounts AccountList) bool {
+	return cfg.ProjectKind == kind || cfg.TierMap || len(accounts.Entries) > 0 || strings.TrimSpace(cfg.Command) != ""
 }
