@@ -483,24 +483,9 @@ func list(cfg any, key string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return listValue(key, v)
-}
-
-// listValue is list on a value already read.
-func listValue(key string, v any) ([]string, error) {
-	raw, ok := v.([]any)
-	if !ok {
-		return nil, fmt.Errorf("%s must be a list of strings", key)
-	}
-	var out []string
-	for _, e := range raw {
-		str, ok := e.(string)
-		if !ok {
-			return nil, fmt.Errorf("%s must be a list of strings", key)
-		}
-		if str = strings.TrimSpace(str); str != "" {
-			out = append(out, str)
-		}
+	out, err := config.StringList(key, v)
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -530,7 +515,7 @@ func parseTests(cfg any) Tests {
 	if len(t.Full) == 0 && errFull == nil {
 		// The legacy key is not in the schema, so it is looked up, not defaulted.
 		if v, ok := config.Lookup(cfg, config.LegacyVerifyKey); ok {
-			if old, err := listValue(config.LegacyVerifyKey, v); err == nil && len(old) > 0 {
+			if old, err := config.StringList(config.LegacyVerifyKey, v); err == nil && len(old) > 0 {
 				t.Full, t.Legacy = old, true
 			}
 		}

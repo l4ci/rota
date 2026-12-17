@@ -3,7 +3,6 @@ package config
 import (
 	"fmt"
 	"regexp"
-	"strings"
 )
 
 // agentRe is a name usable in a branch and a worktree directory.
@@ -23,19 +22,9 @@ func CheckName(field, n string) error {
 // ParseRoundRoster trims names and drops blanks before checking names,
 // duplicates and an empty roster. Entry types are checked before name rules.
 func ParseRoundRoster(value any) ([]string, error) {
-	raw, ok := value.([]any)
-	if !ok {
-		return nil, fmt.Errorf("round.roster must be a list of strings")
-	}
-	var names []string
-	for _, entry := range raw {
-		n, ok := entry.(string)
-		if !ok {
-			return nil, fmt.Errorf("round.roster must be a list of strings")
-		}
-		if n = strings.TrimSpace(n); n != "" {
-			names = append(names, n)
-		}
+	names, err := StringList("round.roster", value)
+	if err != nil {
+		return nil, err
 	}
 	seen := map[string]bool{}
 	for _, n := range names {
