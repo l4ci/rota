@@ -134,6 +134,25 @@ func isAliasKey(key string) bool {
 	return strings.HasPrefix(strings.ToLower(key), "alias.")
 }
 
+// landingAlias recognizes the cheap, literal push and PR-merge targets of
+// persistent aliases. It does not resolve other aliases or load config files.
+func landingAlias(target string) bool {
+	p, err := parseScript(strings.TrimPrefix(target, "!"))
+	if err != nil {
+		return false
+	}
+	for _, words := range p.cmds {
+		if len(words) > 0 && (words[0] == "git" || words[0] == "gh") {
+			words = words[1:]
+		}
+		if len(words) > 0 && (words[0] == "push" ||
+			(len(words) > 1 && words[0] == "pr" && words[1] == "merge")) {
+			return true
+		}
+	}
+	return false
+}
+
 // includesConfig reports an include.* or includeIf.* key: the file it names
 // can set any key, an alias among them.
 func includesConfig(key string) bool {
@@ -208,15 +227,23 @@ func (g *guard) gitCall(c gitCall) error {
 		return g.push(c)
 	case "config":
 		read := false
+		remove := false
 		for _, a := range c.args {
 			if a == "--get" || a == "--get-all" || a == "--get-regexp" || a == "--get-urlmatch" || a == "--list" || a == "-l" || a == "get" || a == "list" {
 				read = true
 			}
+			if a == "--unset" || a == "--unset-all" || a == "unset" {
+				remove = true
+			}
 		}
 		if !read {
-			for _, a := range c.args {
+			for i, a := range c.args {
 				if strings.EqualFold(a, "core.hooksPath") || strings.HasPrefix(strings.ToLower(a), "core.hookspath=") {
 					g.deny("git config core.hooksPath disables worker hooks")
+					break
+				}
+				if !remove && isAliasKey(a) && i+1 < len(c.args) && landingAlias(c.args[i+1]) {
+					g.deny("git config %s defines a landing alias; run the push or merge plainly", a)
 					break
 				}
 			}
