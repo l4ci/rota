@@ -272,7 +272,8 @@ func (e Env) readinessFor(ctx context.Context, root string, be Board, o AssignOp
 	deferred := false
 	for _, item := range append([]*backlog.Item{it}, members...) {
 		items[item.ID] = *item
-		deferred = deferred || len(deferredSources(be, *item)) > 0
+		sources, err := deferredSources(be, *item)
+		deferred = deferred || len(sources) > 0 || err != nil
 	}
 	// The PRs are listed only when a deferred finding needs them.
 	var prs []tracker.PR

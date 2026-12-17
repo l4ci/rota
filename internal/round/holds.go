@@ -54,7 +54,10 @@ func (h holds) of(be backlog.Backend, it backlog.Item, open map[int]bool) []hold
 	if h.needsInfo[key] {
 		out = append(out, hold{Check: Check{Name: NeedsInfoLabel, Detail: []string{"labelled " + NeedsInfoLabel + ": triage found it unclear, so it waits for the reporter"}}})
 	}
-	if n := deferredDependency(be, it, open); n != 0 {
+	switch n, err := deferredDependency(be, it, open); {
+	case err != nil:
+		out = append(out, hold{Check: Check{Name: deferredCheck, Detail: []string{fmt.Sprintf("cannot read the issue to tell whether it waits on an open PR: %v", err)}}})
+	case n != 0:
 		out = append(out, hold{pr: n, Check: Check{Name: deferredCheck, Detail: []string{dependsOnPRText(n)}}})
 	}
 	return out

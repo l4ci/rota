@@ -35,6 +35,12 @@ func (e Env) findUnregisteredBranches(ctx context.Context, root string, rep *Rep
 	}
 	res, err := e.Git(ctx, root, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/"+remote)
 	if err != nil || res.ExitCode != 0 {
+		// Branches that could not be listed are not branches that are not there.
+		cause := strings.TrimSpace(res.Stderr)
+		if err != nil {
+			cause = err.Error()
+		}
+		rep.Warnings = append(rep.Warnings, "unregistered branch check skipped: cannot list refs: "+cause)
 		return
 	}
 	seen := map[string]bool{}

@@ -159,3 +159,24 @@ func TestTallyCountsReportStatuses(t *testing.T) {
 		t.Fatalf("Tally = %d,%d,%d", p, a, to)
 	}
 }
+
+// A forge that cannot be built is a warning and the entry keeps its stored
+// status, as a failed comment read is (#5612).
+func TestCheckForgeConstructionFailureWarns(t *testing.T) {
+	root := t.TempDir()
+	if err := Section.Update(root, func([]Entry) []Entry {
+		return []Entry{{ID: "e1", Kind: "issue", Number: 3, Status: StatusPending, CommentID: "9"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	env := Env{Config: func(string) any { return nil }, Forge: func(context.Context, string) (Forge, error) {
+		return nil, errors.New("token expired")
+	}}
+	res, err := Check(context.Background(), env, root, nil)
+	if err != nil {
+		t.Fatalf("err = %v, want a warning and no abort", err)
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "token expired") || !strings.Contains(res.Warnings[0], "e1") {
+		t.Fatalf("warnings = %v", res.Warnings)
+	}
+}

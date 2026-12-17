@@ -216,7 +216,10 @@ func queuedFindings(ctx context.Context, forge Forge, forgeOK bool, queued []wor
 				findings = append(findings, Finding{Kind: PRStale, Issue: q.Issue, Detail: fmt.Sprintf("PR #%d in review is %s", n, st), Repair: "drop it from review", pr: q.PR})
 			case q.Branch != "":
 				// A record can pair a PR with another issue's branch (#648); the gate would read the wrong head.
-				if info, err := forge.PRView(ctx, n); err == nil && info.Head != "" && info.Head != q.Branch {
+				switch info, err := forge.PRView(ctx, n); {
+				case err != nil:
+					notes.warn(fmt.Sprintf("PR #%d view: %v", n, err))
+				case info.Head != "" && info.Head != q.Branch:
 					findings = append(findings, Finding{Kind: QueuedBranchMismatch, Issue: q.Issue, Detail: fmt.Sprintf("queued record names branch %s but PR #%d is headed by %s; drop the record and re-queue it with the right branch", q.Branch, n, info.Head)})
 				}
 			}

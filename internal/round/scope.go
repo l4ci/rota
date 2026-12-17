@@ -97,6 +97,12 @@ const MaxInferred = 10
 // MAP.md is not read.
 func ItemScopeSource(be backlog.Backend, id string) ([]string, string) {
 	body, _, _ := be.Detail(id)
+	return scopeSource(be, id, body, func() []string { return InferredScopes(be, id) })
+}
+
+// scopeSource is ItemScopeSource over a body the caller has read; inferred is
+// asked for the scope comment's entries only when nothing else declares scopes.
+func scopeSource(be backlog.Backend, id, body string, inferred func() []string) ([]string, string) {
 	if s := Scopes(body); len(s) > 0 {
 		return s, SourceTouches
 	}
@@ -105,7 +111,7 @@ func ItemScopeSource(be backlog.Backend, id string) ([]string, string) {
 			return []string{"subsystem:" + sub}, SourceSubsystem
 		}
 	}
-	if s := InferredScopes(be, id); len(s) > 0 {
+	if s := inferred(); len(s) > 0 {
 		return s, SourceInferred
 	}
 	return nil, SourceNone
@@ -115,10 +121,21 @@ func ItemScopeSource(be backlog.Backend, id string) ([]string, string) {
 // `## Touches` section; nil when none was recorded.
 func InferredScopes(be backlog.Backend, id string) []string {
 	cs, err := be.Comments(id, ScopeKind)
-	if err != nil || len(cs) == 0 {
+	if err != nil {
 		return nil
 	}
-	return itembody.Entries(cs[len(cs)-1].Text)
+	return inferredFrom(cs)
+}
+
+// inferredFrom is InferredScopes over comments already read; those of other
+// kinds are skipped.
+func inferredFrom(cs []backlog.Comment) []string {
+	for i := len(cs) - 1; i >= 0; i-- {
+		if cs[i].Kind == ScopeKind {
+			return itembody.Entries(cs[i].Text)
+		}
+	}
+	return nil
 }
 
 // RecordInferred writes entries as the item's inferred scope, a comment of

@@ -32,13 +32,13 @@ func roundSummaryVerb(fs *flag.FlagSet) RunFunc {
 		if source.Loaded() && !source.HasRound(n) && *want >= 0 {
 			return Result{}, Resolution("round %d has no ledger entries", n)
 		}
-		audit, err := gate.ReadAudit(root)
-		if err != nil {
-			return Result{}, err
+		audit, auditErr := gate.ReadAudit(root)
+		if auditErr != nil {
+			c.Warn("%s", strings.TrimSuffix(auditNote(auditErr), "\n"))
 		}
 		s := source.Fold(audit, n)
 		s.ReadFlakes(root)
-		text := s.Text()
+		text := auditNote(auditErr) + s.Text()
 		if !ledger.Exists(root) {
 			text = "no ledger yet: it fills as rounds assign, report and gate\n" + text
 		}
