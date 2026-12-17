@@ -8,6 +8,7 @@ package skills
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -110,17 +111,21 @@ func Load(fsys fs.FS) (*Set, error) {
 			continue
 		}
 		// agents/*.yaml is Codex's per-skill policy (allow_implicit_invocation).
-		if ay, err := fs.ReadDir(fsys, path.Join(d.Name(), "agents")); err == nil {
-			for _, f := range ay {
-				if f.IsDir() || !SupportedFile("agents/"+f.Name()) {
-					continue
-				}
-				b, err := fs.ReadFile(fsys, path.Join(d.Name(), "agents", f.Name()))
-				if err != nil {
-					return nil, fmt.Errorf("skills: %w", err)
-				}
-				files["agents/"+f.Name()] = b
+		// Only a missing directory means "no policy"; any other failure would
+		// yield an incomplete inventory.
+		ay, err := fs.ReadDir(fsys, path.Join(d.Name(), "agents"))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("skills: %w", err)
+		}
+		for _, f := range ay {
+			if f.IsDir() || !SupportedFile("agents/"+f.Name()) {
+				continue
 			}
+			b, err := fs.ReadFile(fsys, path.Join(d.Name(), "agents", f.Name()))
+			if err != nil {
+				return nil, fmt.Errorf("skills: %w", err)
+			}
+			files["agents/"+f.Name()] = b
 		}
 		src := map[string]string{}
 		for p := range files {
