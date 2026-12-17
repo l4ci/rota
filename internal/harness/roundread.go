@@ -1,7 +1,6 @@
 package harness
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/l4ci/rota/internal/config"
@@ -18,21 +17,7 @@ func RoundHarnesses(cfg any) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, ok := v.([]any)
-	if !ok {
-		return nil, fmt.Errorf("%s must be a list of strings", key)
-	}
-	var out []string
-	for _, e := range raw {
-		s, ok := e.(string)
-		if !ok {
-			return out, fmt.Errorf("%s must be a list of strings", key)
-		}
-		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
-		}
-	}
-	return out, nil
+	return config.StringList(key, v)
 }
 
 // RoundProfile is the one reader of round.profile: trimmed, "" when unset or

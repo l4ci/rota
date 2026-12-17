@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,6 +36,26 @@ func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 	pos, idx := forgePositionals(args, func(i int) { uncertain = uncertain || c.hidden(i) })
 	if len(pos) == 2 && pos[0] == cli.group && slices.Contains(cli.merge, pos[1]) {
 		g.deny("workers never merge: %s %s %s is the orchestrator's seat", cli.name, pos[0], pos[1])
+	}
+	if cli.name == "gh" && len(pos) == 2 && pos[0] == "alias" && pos[1] == "set" {
+		nameSeen, options := false, true
+		for _, target := range args[idx[1]+1:] {
+			if options && target == "--" {
+				options = false
+				continue
+			}
+			if options && strings.HasPrefix(target, "-") {
+				continue
+			}
+			if !nameSeen {
+				nameSeen = true
+				continue
+			}
+			if landingAlias(target) {
+				g.deny("gh alias set defines a landing alias; run the push or merge plainly")
+			}
+			break
+		}
 	}
 	if len(pos) >= 1 && pos[0] == "api" {
 		apiHidden := g.forgeAPI(cli, c)
@@ -226,9 +247,8 @@ func (g *guard) trackerCall(c guardCall) error {
 	return nil
 }
 
-// forgeAPI denies a write-method api call whose endpoint ends in /merge (the
-// REST route behind the merge subcommand) or adds to a GitLab merge train. Both CLIs default to GET, or POST
-// once a body field is given.
+// forgeAPI denies API writes that merge or update a protected base ref. Both
+// CLIs default to GET, or POST once a body field is given.
 func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	args := c.args
 	method, endpoint, fields := "", "", false
@@ -282,26 +302,37 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 	}
 	path, _, _ := strings.Cut(endpoint, "?")
 	trimmedPath := strings.TrimRight(path, "/")
-	mergeEndpoint := strings.HasSuffix(trimmedPath, "/merge") || strings.Contains(path, "/merge_trains/")
+	mergeEndpoint := strings.HasSuffix(trimmedPath, "/merge") || strings.Contains(path, "/merge_trains/") ||
+		(cli.name == "gh" && strings.HasSuffix(trimmedPath, "/merges"))
+	baseRefEndpoint := cli.name == "gh" && g.baseRefEndpoint(trimmedPath, args)
+	protectedEndpoint := mergeEndpoint || baseRefEndpoint
 	// An option's expansion may supply further options, including the method.
 	// Preserve literal non-merge reads; an unknown or merge endpoint is unsafe.
 	uncertain = uncertain || (optionValueHidden &&
-		(endpointHidden || mergeEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")))
+		(endpointHidden || protectedEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")))
 	readOnly := !fields && (method == "" || method == "GET" || method == "HEAD") &&
 		!strings.HasSuffix(strings.TrimRight(path, "/"), "graphql")
 	uncertain = uncertain || (endpointHidden && !readOnly)
 	write := method != "" && method != "GET" && method != "HEAD"
-	if write && mergeEndpoint {
-		g.deny("workers never merge: %s api %s %s is the orchestrator's seat", cli.name, method, path)
+	if write && protectedEndpoint {
+		if baseRefEndpoint {
+			g.deny("workers never update base refs: %s api %s %s is the orchestrator's seat", cli.name, method, path)
+		} else {
+			g.deny("workers never merge: %s api %s %s is the orchestrator's seat", cli.name, method, path)
+		}
 		return uncertain
 	}
 	// Any hidden word can carry the method or a body (--input, -f after -X
 	// GET), so a call that can reach a merge path is refused for every one.
 	// Do not list the options (#5322). Refusals above keep their reasons.
-	if !uncertain && (mergeEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")) {
+	if !uncertain && (protectedEndpoint || strings.HasSuffix(trimmedPath, "/merge_trains")) {
 		for i, a := range args {
 			if c.hidden(i) {
-				g.deny("guard cannot read %q in a %s api call that can reach a merge path; run the command plainly", a, cli.name)
+				kind := "merge"
+				if baseRefEndpoint {
+					kind = "base-ref"
+				}
+				g.deny("guard cannot read %q in a %s api call that can reach a %s path; run the command plainly", a, cli.name, kind)
 				return true
 			}
 		}
@@ -316,6 +347,30 @@ func (g *guard) forgeAPI(cli forgeCLI, c guardCall) bool {
 		}
 	}
 	return uncertain
+}
+
+// baseRefEndpoint recognizes ref updates/deletes and literal ref creations.
+// Body files are not inspected by this command-line guardrail.
+func (g *guard) baseRefEndpoint(path string, args []string) bool {
+	if decoded, err := url.PathUnescape(path); err == nil {
+		path = decoded
+	}
+	if _, branch, ok := strings.Cut(path, "/git/refs/heads/"); ok {
+		return g.isBase(branch)
+	}
+	if !strings.HasSuffix(path, "/git/refs") {
+		return false
+	}
+	for i, a := range args {
+		field := ghJoinedField(a)
+		if field == "" && i > 0 && ghSplitField(args[i-1]) {
+			field = a
+		}
+		if branch, ok := strings.CutPrefix(field, "ref=refs/heads/"); ok && g.isBase(branch) {
+			return true
+		}
+	}
+	return false
 }
 
 // graphQL denies an api graphql call that carries a merge mutation: the

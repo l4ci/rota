@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"flag"
-	"fmt"
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/config"
@@ -53,15 +52,12 @@ func newRoundEnv(d *Deps, w worker.Env, accounts *worker.Accounts) round.Env {
 func buildRoundEnv(ctx context.Context, root string, d *Deps, withForge bool, w worker.Env, accounts *worker.Accounts) round.Env {
 	cfg := d.Config(root)
 	e := newRoundEnv(d, w, accounts)
-	e.Base = "main"
-	configured, _ := config.Lookup(cfg, "git.baseBranch")
-	baseCfg, _ := configured.(string)
-	if b, ok, err := d.Repo(root).Base(ctx, baseCfg); err == nil && ok {
+	// The one base resolution every verb shares: a set but missing base, or
+	// none at all, leaves Base empty and BaseErr to refuse, never a literal main.
+	if b, ok, err := resolveBase(ctx, d, root); err != nil {
+		e.BaseErr = err.Error()
+	} else if ok {
 		e.Base = b
-	} else if err == nil && baseCfg != "" {
-		// A set but missing base is not replaced by main: the verbs refuse.
-		e.Base = ""
-		e.BaseErr = fmt.Sprintf("git.baseBranch %q does not resolve to a branch (fix or unset it in .rota/config.json)", baseCfg)
 	}
 	// A round started by hand (`herdr worktree create`) has no recorded host and
 	// resolves from the environment like every other verb.
