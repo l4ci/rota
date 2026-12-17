@@ -104,7 +104,7 @@ func TestReadPaneWindowOnEveryBackend(t *testing.T) {
 			f := newOrcaFake(t)
 			f.readReply = `{"screen":"old\nROTA-DONE ben https://github.com/o/r/pull/5\n153\n› \n"}`
 			return New(Orca, f.deps()), f.handle(t)
-		}, PaneRead{Text: "153\n› ", Rows: 2}},
+		}, PaneRead{Text: "153\n› \n", Rows: 2}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -112,6 +112,44 @@ func TestReadPaneWindowOnEveryBackend(t *testing.T) {
 			got, err := h.ReadPane(context.Background(), "ben", handle, 2)
 			if err != nil || got != tc.want {
 				t.Fatalf("ReadPane(2)=%+v, %v; want %+v", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestReadPaneOrcaLogicalWindow(t *testing.T) {
+	const screen = "old\nROTA-DONE ben issues:none\n› \n\n"
+	for _, tc := range []struct {
+		name   string
+		screen string
+		lines  int
+		text   string
+		rows   int
+	}{
+		{"final blank row", screen, 2, "› \n\n", 2},
+		{"blank padding", "old\nROTA-DONE ben issues:none\n› \n\n\n", 2, "\n\n", 2},
+		{"only blank rows", "\n\n\n", 2, "\n\n", 2},
+		{"short capture", "prompt\n\n", 5, "prompt\n\n", 2},
+		{"empty capture", "", 2, "", 0},
+		{"zero limit", screen, 0, screen, 4},
+		{"negative limit", screen, -2, screen, 4},
+		{"unterminated tail", "old\nsecond\nlast", 2, "second\nlast", 2},
+		{"terminated tail", "old\nsecond\nlast\n", 2, "second\nlast\n", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newOrcaFake(t)
+			f.screens = []string{tc.screen}
+			h := New(Orca, f.deps())
+			got, err := h.ReadPane(context.Background(), "ben", f.handle(t), tc.lines)
+			want := PaneRead{Text: tc.text, Rows: tc.rows}
+			t.Logf("ReadPane(%d) = %q, Rows=%d, History=%t, Unwrapped=%t", tc.lines, got.Text, got.Rows, got.History, got.Unwrapped)
+			if err != nil || got != want {
+				t.Fatalf("ReadPane(%d)=%+v, %v; want %+v", tc.lines, got, err, want)
+			}
+			// Native-pane captures bypass ReadPane's metadata wrapper, so they
+			// must apply the same window rule in the private read path.
+			if text := h.Capabilities().PaneHost.CapturePane(context.Background(), "t1", tc.lines); text != tc.text {
+				t.Fatalf("CapturePane(%d)=%q; want %q", tc.lines, text, tc.text)
 			}
 		})
 	}
