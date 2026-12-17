@@ -158,7 +158,11 @@ func releasePublish(fs *flag.FlagSet) RunFunc {
 		if res, err := clearGate(c, gate.ReleasePublish, tag, conf, nil, nil); err != nil {
 			return res, err
 		}
-		path, cleanup, err := fsio.WriteTemp(c.deps().Getenv("TMPDIR"), "rota-release-notes-*.md", []byte(body+"\n"))
+		temp, _, err := c.tempRootFor(dir)
+		if err != nil {
+			return Result{}, err
+		}
+		path, cleanup, err := fsio.WriteTemp(temp, "rota-release-notes-*.md", []byte(body+"\n"))
 		if err != nil {
 			return Result{}, err
 		}
