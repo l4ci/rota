@@ -408,3 +408,59 @@ func TestSummaryTransferThenMergeSupersedesTheFirstRow(t *testing.T) {
 		})
 	}
 }
+
+// #5605: the idle median averages the middle pair of an even count, as the
+// lead-time median does.
+func TestSummaryIdleMedianAveragesEvenCount(t *testing.T) {
+	sec := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
+	es := []Entry{
+		{TS: sec(0), Kind: KindAssign, Round: 2, Issue: "1", Slot: "ben"},
+		{TS: sec(10), Kind: KindDone, Round: 2, Issue: "1", Slot: "ben"},
+		{TS: sec(70), Kind: KindAssign, Round: 2, Issue: "2", Slot: "ben"}, // idle 60 s
+		{TS: sec(80), Kind: KindDone, Round: 2, Issue: "2", Slot: "ben"},
+		{TS: sec(680), Kind: KindAssign, Round: 2, Issue: "3", Slot: "ben"}, // idle 600 s
+	}
+	if txt := Fold(es, nil, 2).Text(); !strings.Contains(txt, "(median 6 min)") {
+		t.Errorf("idle 60 s and 600 s want median 330 s = 6 min:\n%s", txt)
+	}
+}
+
+// #5605: a PR merged on the forge and freed by noteMergedPark has a merged park
+// row and no merge row; the park row's time is its merge time.
+func TestSummaryParkMergedRowGivesLeadTime(t *testing.T) {
+	merged := true
+	es := []Entry{
+		{TS: at(0), Kind: KindAssign, Round: 2, Issue: "1", Slot: "ben", PR: "https://h/o/r/pull/7"},
+		{TS: at(10), Kind: KindDone, Round: 2, Issue: "1", Slot: "ben", PR: "https://h/o/r/pull/7"},
+		{TS: at(30), Kind: KindPark, Round: 2, Issue: "1", Slot: "ben", PR: "https://h/o/r/pull/7", Detail: ParkDetail(&merged)},
+	}
+	m := Fold(es, nil, 2).Metrics
+	if m.AssignToMerged.Unavailable != "" || m.AssignToMerged.MedianSeconds == nil || *m.AssignToMerged.MedianSeconds != 30*60 {
+		t.Errorf("assign-to-merged = %+v, want median 1800 s", m.AssignToMerged)
+	}
+	if m.DoneToMerged.Unavailable != "" || m.DoneToMerged.MedianSeconds == nil || *m.DoneToMerged.MedianSeconds != 20*60 {
+		t.Errorf("done-to-merged = %+v, want median 1200 s", m.DoneToMerged)
+	}
+}
+
+// #5605: a done stamped before its assign (clock skew) has no wall time: it is
+// neither in the totals nor printed as a negative duration.
+func TestSummaryNegativeWallTimeIsDropped(t *testing.T) {
+	sec := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
+	es := []Entry{
+		{TS: sec(5), Kind: KindAssign, Round: 2, Issue: "1", Slot: "ben"},
+		{TS: sec(0), Kind: KindDone, Round: 2, Issue: "1", Slot: "ben"},
+	}
+	s := Fold(es, nil, 2)
+	if s.Issues[0].WallSeconds != nil {
+		t.Errorf("WallSeconds = %d, want nil", *s.Issues[0].WallSeconds)
+	}
+	for _, sl := range s.Slots {
+		if sl.WallSeconds != 0 {
+			t.Errorf("slot %s wall = %d, want 0", sl.Name, sl.WallSeconds)
+		}
+	}
+	if txt := s.Text(); strings.Contains(txt, "-5s") {
+		t.Errorf("text prints a negative duration:\n%s", txt)
+	}
+}
