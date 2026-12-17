@@ -750,6 +750,9 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
 - `gh pr merge` and `glab mr merge` (or `accept`), and `gh api` or `glab api` with a write method
   (`-X PUT`, `--method`, or a `-f`/`-F`/`--form`/`--input` body) on a path ending in `/merge` or under `merge_trains/`. The same
   holds for `rota tracker call`, whose arguments are read as `gh` and `glab` arguments
+- `gh api` writes to the repository `/merges` route or to a protected base under
+  `/git/refs/heads/`, including a literal `ref=refs/heads/<base>` when creating a ref
+  through `/git/refs`. GET and HEAD requests remain allowed
 - a push to the base branch (`main`, `master`, or the project's configured base, which the hook
   resolves for the calling directory), plain or forced, including `HEAD:main` and
   `git push origin main`. A push with no refspec (`git push`, `git push origin`) is refused when the
@@ -852,6 +855,9 @@ plain command:
   config key the guard cannot read (`-c "$PAIR"`, `GIT_CONFIG_PARAMETERS`) or a config file
   it does not read (`-c include.path=…`, `GIT_CONFIG_GLOBAL=…`) is refused unless the
   subcommand is a git builtin, which no alias can replace.
+- Persistent alias writes (`git config alias.*` and `gh alias set`) are refused when
+  the target is a literal `push` or `pr merge` command, including shell aliases that
+  call `git push` or `gh pr merge`. Harmless aliases, reads and removals pass.
 
 ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
 not decoded: the guard refuses the line even without a literal program name, because the escapes
@@ -885,8 +891,8 @@ ordinary `bash -c "$cmd"` use. Only a command substitution in the script word is
 An expansion that holds the program or the subcommand together with its first arguments
 passes when the visible words after it look like an ordinary line: `$(echo git push origin) --force topic`
 reads like `$X -f bar`, and `git $(echo push --force origin topic) --short` like
-`git $(echo status) --short`. Aliases already in the repo or user config (from an earlier
-`git config alias.p push`) are not read. It reads command lines, not
+`git $(echo status) --short`. Aliases already in the repo or user config are not read;
+the persistent-alias rule checks writes visible on the command line. It reads command lines, not
 programs: a script file that calls git, a program that builds the command from pieces
 (`python -c 'os.system("g"+"it push origin main")'`), or a binary that shells out is not seen.
 
