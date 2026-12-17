@@ -1,4 +1,4 @@
-{"utc":"2026-12-17","local":"2026-12-17"}
+{"utc":"2026-12-13","local":"2026-12-13"}
 {"name":"config-check/blank-file","steps":[{"exit":1,"env":{"data":{"missing":["learn.promoteThreshold","docs.path","git.baseBranch","umbrella.enabled","rota.version","test.fast","test.full","test.e2e"],"removed":[],"status":"stale","upToDate":false,"warnings":[]},"error":{"code":"failed","exit":1,"message":"config is stale: 8 required keys missing"},"ok":false},"text":"STALE:learn.promoteThreshold,docs.path,git.baseBranch,umbrella.enabled,rota.version,test.fast,test.full,test.e2e\n"}]}
 {"name":"config-check/corrupt-invalid-json","steps":[{"exit":1,"env":{"data":{"missing":[],"removed":[],"status":"corrupt","upToDate":false,"warnings":[]},"error":{"code":"failed","exit":1,"message":".rota/config.json is not a valid JSON object"},"ok":false},"text":"CORRUPT\n"}]}
 {"name":"config-check/corrupt-list","steps":[{"exit":1,"env":{"data":{"missing":[],"removed":[],"status":"corrupt","upToDate":false,"warnings":[]},"error":{"code":"failed","exit":1,"message":".rota/config.json is not a valid JSON object"},"ok":false},"text":"CORRUPT\n"}]}
