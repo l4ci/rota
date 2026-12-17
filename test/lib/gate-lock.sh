@@ -33,13 +33,21 @@ with open(lock + ".guard", "a") as guard:
     except ProcessLookupError:
         # No other reaper can remove this dead owner's symlink while we hold
         # the guard. A new owner cannot acquire until this unlink completes.
-        os.unlink(lock)
+        try:
+            os.unlink(lock)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            sys.exit(2)  # Stale but not ours to remove (e.g. another user's, in sticky /tmp).
     else:
         sys.exit(1)
 PY
 }
 
+# gate_lock_reap exits 0 when the lock is gone, 1 when the owner may be alive or
+# the record is unreadable, 2 when the owner is dead but the lock cannot be unlinked.
 # gate_lock_acquire <lock> [poll-seconds]: block until this shell ($$) owns it.
+# Returns 1 at once (no wait) when a dead owner's lock cannot be removed.
 gate_lock_acquire() {
   local lock="$1" poll="${2:-2}" waited=0 owner
   until ln -s "$$" "$lock" 2>/dev/null; do
@@ -47,7 +55,12 @@ gate_lock_acquire() {
     if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
       # The observation above may be stale itself. Re-read and check the
       # current owner under the recovery guard; never move a live lock aside.
-      if gate_lock_reap "$lock"; then continue; fi
+      reap=0; gate_lock_reap "$lock" || reap=$?
+      [ "$reap" -ne 0 ] || continue
+      if [ "$reap" -eq 2 ]; then
+        echo "gate: $lock is stale (owner pid $owner is dead) but cannot be removed; remove it as its owner or an admin" >&2
+        return 1
+      fi
     fi
     [ "$waited" -gt 0 ] || echo "gate: another gate holds $lock (pid ${owner:-?}); waiting" >&2
     waited=1; sleep "$poll"
