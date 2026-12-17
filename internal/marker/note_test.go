@@ -108,7 +108,7 @@ func TestPartsEmpty(t *testing.T) {
 }
 
 func TestPartsTinyLimit(t *testing.T) {
-	for _, kind := range []string{"plan", "plan:" + strings.Repeat("S", 100)} {
+	for _, kind := range []string{"plan", "plan:S" + strings.Repeat("1", 100)} {
 		for _, limit := range []int{-10, 0, 10, utf8.RuneCountInString(NoteHeader(kind, 2, 2))} {
 			t.Run(kind+"/"+strconv.Itoa(limit), func(t *testing.T) {
 				defer func() {
