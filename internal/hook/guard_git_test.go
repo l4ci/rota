@@ -143,7 +143,7 @@ func TestGuardPushSourceOnlyRefspec(t *testing.T) {
 		{name: "forced flag, mapped to own branch", line: "git push -f origin " + src, cfg: []string{"remote.origin.push=" + src + ":" + src}},
 		{name: "heads/ source, no base mapping", line: "git push origin heads/" + src, cfg: []string{"remote.origin.push=" + src + ":other"}},
 		{name: "heads/ source, no mapping", line: "git push origin heads/" + src},
-		{name: "env config", line: "GIT_CONFIG_GLOBAL=/dev/null git push origin " + src},
+		{name: "env config", line: "GIT_CONFIG_GLOBAL=/dev/null git push origin " + src, want: "per-call config"},
 		{name: "no mapping", line: "git push origin " + src},
 		{name: "mapping elsewhere", line: "git push origin " + src, cfg: []string{"remote.origin.push=" + src + ":other"}},
 		{name: "other source", line: "git push origin " + src, cfg: []string{"remote.origin.push=zzz:main"}},
@@ -323,8 +323,10 @@ func TestGuardBarePushIndirectPerCallConfigDenies(t *testing.T) {
 			}
 		})
 	}
-	if got := decide(t, "GIT_CONFIG_GLOBAL=/dev/null git push origin "+gBranch, repoGit("origin", gBranch)); got != "" {
-		t.Errorf("a named refspec is judged by its destination: %s", got)
+	// The file can set core.hooksPath or a pushurl, so a named refspec is
+	// denied too (#5729).
+	if got := decide(t, "GIT_CONFIG_GLOBAL=/dev/null git push origin "+gBranch, repoGit("origin", gBranch)); !strings.Contains(got, "per-call config") {
+		t.Errorf("a push under a config file is denied: %q", got)
 	}
 }
 
@@ -460,7 +462,6 @@ func TestGuardUnsetClearsExportedGitVariables(t *testing.T) {
 		"export GIT_DIR=/repo/.git; unset GIT_DIR; git push origin " + gBranch,
 		"export GIT_DIR=/repo/.git GIT_WORK_TREE=/repo; unset GIT_DIR GIT_WORK_TREE; git reset --hard",
 		"export GIT_CONFIG_COUNT=1; unset GIT_CONFIG_COUNT; git push",
-		"export GIT_CONFIG_GLOBAL=/dev/null; git push origin " + gBranch,
 		"export FOO=/repo/.git; git push",
 		"export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x; git push origin " + gBranch,
 	} {

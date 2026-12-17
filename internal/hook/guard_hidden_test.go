@@ -98,7 +98,7 @@ func TestGuardHiddenGitArguments(t *testing.T) {
 		`bash -c 'for f in "$@"; do gofmt -l "$f"; done' _ a.go`,
 		`git -c user.name=x commit -m m`,
 		`git -c include.path=/tmp/extra status`,
-		`GIT_CONFIG_GLOBAL=/dev/null git commit -m m`,
+		`GIT_CONFIG_GLOBAL=/dev/null git status`,
 		`$EDITOR -f "$FILE"`,
 		`git $(echo status) --short`,
 		`git $SUBCOMMAND --help`,

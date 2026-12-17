@@ -231,9 +231,22 @@ func (g *guard) gitCall(c gitCall) error {
 		g.deny("git %s overrides core.hooksPath and disables worker hooks", c.config.hooks)
 		return nil
 	}
+	if c.config.loads != "" && runsHooks(c.sub) && c.sub != "push" {
+		g.denyLoads(c)
+		return nil
+	}
 	switch c.sub {
 	case "push":
-		return g.push(c)
+		if err := g.push(c); err != nil || g.reason != "" {
+			return err
+		}
+		// After push, so its specific reasons win; a named refspec is judged
+		// by its destination only, and the file can still set core.hooksPath
+		// or a pushurl (#5729).
+		if c.config.loads != "" {
+			g.denyLoads(c)
+		}
+		return nil
 	case "config":
 		g.config(c)
 	case "reset":
@@ -246,6 +259,23 @@ func (g *guard) gitCall(c gitCall) error {
 		g.add(c)
 	}
 	return nil
+}
+
+// hookRunners are the builtin subcommands that run a client-side hook. A
+// subcommand outside gitBuiltins is an external git-<name>, which may run one.
+var hookRunners = map[string]bool{
+	"commit": true, "merge": true, "rebase": true, "am": true, "checkout": true,
+	"switch": true, "push": true, "pull": true, "cherry-pick": true, "revert": true,
+	"clone": true, "worktree": true, "gc": true, "maintenance": true, "hook": true,
+}
+
+func runsHooks(sub string) bool { return hookRunners[sub] || !gitBuiltins[sub] }
+
+// denyLoads refuses a call whose per-call config names a file or an include
+// the guard cannot read. Reading it is out of scope: it can change between the
+// guard and the call.
+func (g *guard) denyLoads(c gitCall) {
+	g.deny("git %s under per-call config %s: the file it names can set core.hooksPath or redirect the push; run the command plainly", c.sub, c.config.loads)
 }
 
 func (c *gitCall) chdir(d string) {
