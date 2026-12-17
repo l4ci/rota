@@ -105,11 +105,5 @@ func (m markerClaims) DropClaim(ctx context.Context, key IssueKey, id string, by
 }
 
 func markerClaimState(comments []Comment) ClaimState {
-	st := marker.FoldClaims(claimCommentsForFold(comments))
-	for id, at := range st.ClaimedAt {
-		if at.IsZero() {
-			delete(st.ClaimedAt, id)
-		}
-	}
-	return st
+	return marker.FoldClaims(claimCommentsForFold(comments), marker.ClaimFoldOptions{OmitZeroTimes: true})
 }

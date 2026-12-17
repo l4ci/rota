@@ -10,8 +10,17 @@ import (
 
 // ClaimComment is one comment as the claim fold reads it.
 type ClaimComment struct {
-	Body string
-	At   time.Time // zero when the forge did not say
+	Body        string
+	At          time.Time // zero when the forge did not say
+	HistoryOnly bool      // archived claim, rather than a comment still present
+}
+
+// ClaimFoldOptions names the storage differences without changing the markers.
+type ClaimFoldOptions struct {
+	// PresenceHolds keeps present claim comments authoritative even after a
+	// release whose deletion failed. Archived claims contribute only history.
+	PresenceHolds bool
+	OmitZeroTimes bool // tracker reads omit unknown server times
 }
 
 // ClaimEvent is a claim or release marker found in a comment.
@@ -30,11 +39,13 @@ type ClaimState struct {
 	HandReleased []string             // ids whose last marker is a hand release
 }
 
-// FoldClaims is the one reading of claim markers: held claims, when each was
-// taken and which were handed back by a person. The tracker claim surface
-// adapts its storage form and filters the result against authoritative records.
-func FoldClaims(comments []ClaimComment) ClaimState {
+// FoldClaims owns claim state for marker and plain-comment storage. The default
+// policy follows the latest marker; options preserve storage-specific authority.
+func FoldClaims(comments []ClaimComment, options ClaimFoldOptions) ClaimState {
 	var st ClaimState
+	if options.PresenceHolds {
+		st.ClaimedAt = map[string]time.Time{}
+	}
 	for _, c := range comments {
 		verb, id, ok := ParseClaim(c.Body)
 		if !ok {
@@ -48,17 +59,25 @@ func FoldClaims(comments []ClaimComment) ClaimState {
 			st.HandReleased = append(st.HandReleased, id)
 		}
 		if verb == KindClaim {
+			if options.PresenceHolds && c.HistoryOnly {
+				continue
+			}
 			if !slices.Contains(st.Held, id) {
 				st.Held = append(st.Held, id)
 				if st.ClaimedAt == nil {
 					st.ClaimedAt = map[string]time.Time{}
 				}
-				st.ClaimedAt[id] = c.At
+				if !options.OmitZeroTimes || !c.At.IsZero() {
+					st.ClaimedAt[id] = c.At
+				}
 			}
-		} else if i := slices.Index(st.Held, id); i >= 0 {
+		} else if i := slices.Index(st.Held, id); !options.PresenceHolds && i >= 0 {
 			st.Held = slices.Delete(st.Held, i, i+1)
 			delete(st.ClaimedAt, id)
 		}
+	}
+	if options.PresenceHolds {
+		st.HandReleased = slices.DeleteFunc(st.HandReleased, func(id string) bool { return slices.Contains(st.Held, id) })
 	}
 	return st
 }

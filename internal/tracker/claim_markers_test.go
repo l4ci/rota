@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"testing"
@@ -15,6 +16,93 @@ import (
 
 // commentTracker is a tracker with no claim store: comments only.
 type commentTracker struct{ comments []Comment }
+
+type plainClaimTracker struct{ claimComments }
+
+func (plainClaimTracker) Get(context.Context, IssueKey, bool) (Issue, error) {
+	return Issue{}, nil
+}
+
+// A release written before a failed delete is history, while the surviving
+// plain comment still holds the claim. Marker-only storage releases it instead.
+func TestReadClaimsReleaseAfterFailedDelete(t *testing.T) {
+	ctx := context.Background()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.FixedZone("offset", 2*60*60))
+	for _, hand := range []bool{false, true} {
+		release := marker.Release("abc")
+		if hand {
+			release = marker.HandRelease("abc")
+		}
+		for _, scenario := range []struct{ present, archived bool }{{true, false}, {true, true}, {false, true}, {false, false}} {
+			present := scenario.present
+			body := release
+			if scenario.archived {
+				body += "\n" + marker.ClaimHistory("abc", at, "1")
+			}
+			f := &fakeClaimComments{comments: []Comment{
+				{ID: "2", Body: body, CreatedAt: at.Add(time.Second)},
+			}}
+			if present {
+				f.comments = append(f.comments, Comment{ID: "1", Body: "Claimed by abc", CreatedAt: at})
+			}
+			plain := plainClaimTracker{f.store()}
+			got, err := ReadClaims(ctx, plain, "7")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var held, released []string
+			times := map[string]time.Time{}
+			if present {
+				held, times["abc"] = []string{"abc"}, at
+			} else if hand {
+				released = []string{"abc"}
+			}
+			if !slices.Equal(got.Held, held) || !maps.Equal(got.ClaimedAt, times) || !slices.Equal(got.HandReleased, released) {
+				t.Fatalf("hand=%v present=%v: state %+v", hand, present, got)
+			}
+			heldRead, err := HeldClaims(ctx, plain, "7")
+			if err != nil || !slices.Equal(heldRead, held) {
+				t.Fatalf("HeldClaims = %v, %v; want %v", heldRead, err, held)
+			}
+			markers := &commentTracker{[]Comment{
+				{Body: release, CreatedAt: at.Add(time.Second)},
+			}}
+			for _, claimExists := range []bool{present, scenario.archived} {
+				if claimExists {
+					markers.comments = slices.Insert(markers.comments, 0, Comment{Body: marker.Claim("abc"), CreatedAt: at})
+				}
+			}
+			markerState, err := ReadClaims(ctx, markers, "7")
+			if err != nil || len(markerState.Held) != 0 || len(got.Events) != len(markerState.Events) {
+				t.Fatalf("marker state %+v (%v), plain events %+v", markerState, err, got.Events)
+			}
+			for i, event := range got.Events {
+				want := markerState.Events[i]
+				if event.Verb != want.Verb || event.ID != want.ID || event.Hand != want.Hand || !event.At.Equal(want.At) {
+					t.Fatalf("event %d = %+v, want %+v", i, event, want)
+				}
+			}
+		}
+	}
+}
+
+func TestReadClaimsOmitUnknownTimes(t *testing.T) {
+	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	f := &fakeClaimComments{comments: []Comment{
+		{ID: "1", Body: "Claimed by abc"},
+		{ID: "2", Body: "Claimed by abc", CreatedAt: at},
+	}}
+	markers := &commentTracker{[]Comment{
+		{Body: marker.Claim("abc")},
+		{Body: marker.Claim("abc"), CreatedAt: at},
+	}}
+	for _, reader := range []ClaimReader{plainClaimTracker{f.store()}, markers} {
+		got, err := ReadClaims(context.Background(), reader, "7")
+		if err != nil || !slices.Equal(got.Held, []string{"abc"}) || len(got.ClaimedAt) != 0 {
+			t.Fatalf("%T: state %+v, %v; want held abc with unknown time omitted", reader, got, err)
+		}
+	}
+}
 
 func (c *commentTracker) Get(_ context.Context, _ IssueKey, _ bool) (Issue, error) {
 	return Issue{Comments: c.comments}, nil
