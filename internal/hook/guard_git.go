@@ -141,7 +141,8 @@ func landingAlias(target string) bool {
 	if err != nil {
 		return false
 	}
-	for _, words := range p.cmds {
+	for _, ws := range p.cmds {
+		words := texts(ws)
 		if len(words) > 0 && (words[0] == "git" || words[0] == "gh") {
 			words = words[1:]
 		}
