@@ -18,6 +18,7 @@ func TestCheckTemplate(t *testing.T) {
 		{"untagged feature", "features", "", "", []string{"required:Acceptance", "required:Out of scope"}},
 		{"headings only", "features", "Major", "# ACCEPTANCE\n### out OF scope\n###### TOUCHES\n", nil},
 		{"criteria grammar", "features", "Minor", "### User acceptance criteria\n## Out of scope\n", nil},
+		{"acceptance inside another heading", "features", "Minor", "## Out of acceptance scope\n- none\n## Out of scope\n", []string{"required:Acceptance"}},
 		{"fenced required headings", "features", "Minor", "```markdown\n## Acceptance\n## Out of scope\n```\n", []string{"required:Acceptance", "required:Out of scope"}},
 		{"checkbox is no heading", "features", "Minor", "- [ ] works\n## Out of scope\n", []string{"required:Acceptance"}},
 		{"bug", "bugs", "P1", "", []string{"recommended:Repro", "recommended:Expected", "recommended:Actual"}},
