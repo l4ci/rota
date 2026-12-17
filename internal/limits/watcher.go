@@ -128,6 +128,8 @@ type Watcher struct {
 	poll     atomic.Bool
 	warnings []string
 	failed   int
+
+	loadFailed bool // the last registry read failed, already warned
 }
 
 // New builds a watcher.
@@ -161,6 +163,21 @@ func (w *Watcher) Warnings() []string { return w.warnings }
 
 // Failed is how many entries this watcher marked failed.
 func (w *Watcher) Failed() int { return w.failed }
+
+// load reads the list the watcher acts on, strictly. An unreadable registry
+// reads as empty for this pass, so nothing is resumed, detected or recorded off
+// it, and warns once until it reads again.
+func (w *Watcher) load() []Entry {
+	list, err := LoadStrict(w.Root)
+	switch {
+	case err == nil:
+		w.loadFailed = false
+	case !w.loadFailed:
+		w.loadFailed = true
+		w.warn("limits registry unreadable, not acting on it: %v", err)
+	}
+	return list
+}
 
 func (w *Watcher) warn(format string, a ...any) {
 	w.warnings = append(w.warnings, fmt.Sprintf(format, a...))
@@ -211,7 +228,7 @@ func (w *Watcher) wait(ctx context.Context) time.Duration {
 	d := w.Tick
 	now := w.Now()
 	targets := w.Targets(ctx)
-	for _, e := range Waiting(Load(w.Root)) {
+	for _, e := range Waiting(w.load()) {
 		if t, found := findTarget(targets, e.Session); found && !sameRecipient(e, t) {
 			continue
 		}
@@ -316,7 +333,7 @@ func (w *Watcher) text(ctx context.Context, now time.Time, targets []Target, m M
 	if !ok {
 		return
 	}
-	if latest, has := latestFor(Load(w.Root), t); has && latest.Status == StatusWaiting {
+	if latest, has := latestFor(w.load(), t); has && latest.Status == StatusWaiting {
 		return
 	}
 	o := obs{source: SourceText, window: WindowUnknown, text: line}
@@ -379,7 +396,7 @@ func latestFor(list []Entry, t Target) (Entry, bool) {
 
 // detect records a limit seen on a session, or advances the one it continues.
 func (w *Watcher) detect(ctx context.Context, now time.Time, t Target, o obs) {
-	latest, has := latestFor(Load(w.Root), t)
+	latest, has := latestFor(w.load(), t)
 	if has && latest.Status == StatusWaiting {
 		return
 	}
@@ -507,7 +524,7 @@ func (w *Watcher) decide(ctx context.Context, t Target, e *Entry) (slot, acct st
 // margin have passed. Entries from an earlier watcher are covered too, which is
 // the start-up pass.
 func (w *Watcher) resumeDue(ctx context.Context, now time.Time, targets []Target) {
-	for _, e := range Waiting(Load(w.Root)) {
+	for _, e := range Waiting(w.load()) {
 		at, ok := e.Resets()
 		if !ok || now.Before(at.Add(w.Settings.Margin)) {
 			continue

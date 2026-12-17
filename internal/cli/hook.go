@@ -312,7 +312,9 @@ func stopHandoff(hc hookContext, sid string, active bool) (hook.SessionDecision,
 	}
 	in := hook.StopIn{StopHookActive: active}
 	if set.SwitchOnUsage {
-		in.Supervised, in.HoldUntil = keepstate.SupervisedHold(hc.lease, hc.commonDir, hc.now())
+		// Policy: an unreadable keepalive.json leaves Supervised false, so the
+		// hook skips the usage handoff only (fail open, as for settings above).
+		in.Supervised, in.HoldUntil, _ = keepstate.SupervisedHold(hc.lease, hc.commonDir, hc.now())
 	}
 	return hook.ApplySession(hook.SessionIn{Action: hook.StopHandoff, CommonDir: hc.commonDir, SessionID: sid,
 		Settings: set, HandoffPath: hc.handoff, Stop: in, Now: hc.now})
