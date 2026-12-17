@@ -7,7 +7,7 @@ import (
 
 func depCheck(t *testing.T, be *fakeRemote, id string) Check {
 	t.Helper()
-	r, err := Assess(be, id, nil, nil, nil, false)
+	r, err := AssessScoped(be, id, nil, nil, nil, false, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

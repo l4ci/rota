@@ -3,6 +3,8 @@ package round
 import (
 	"reflect"
 	"testing"
+
+	"github.com/l4ci/rota/internal/backlog"
 )
 
 func TestScopes(t *testing.T) {
@@ -41,7 +43,7 @@ func scopeFixture() *fakeRemote {
 func TestAssessScopeClash(t *testing.T) {
 	be := scopeFixture()
 	flight := []InFlight{{Slot: "ben", Issue: "1", Scopes: Scopes("## Touches\n- POST /items\n- worker.Slot\n")}}
-	r, err := Assess(be, "2", tracked, nil, flight, false)
+	r, err := AssessScoped(be, "2", tracked, nil, flight, false, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +56,7 @@ func TestAssessScopeClash(t *testing.T) {
 	if d := r.Checks[2].Detail; len(d) != 1 || d[0] != "1 (held by ben): scopes post /items" {
 		t.Errorf("detail: %v", d)
 	}
-	r, _ = Assess(be, "3", tracked, nil, flight, false)
+	r, _ = AssessScoped(be, "3", tracked, nil, flight, false, "", false)
 	if len(r.Overlaps) != 0 {
 		t.Errorf("different endpoint: %+v", r.Overlaps)
 	}
@@ -78,7 +80,7 @@ func TestOverlapPathsAndScopesOneEntry(t *testing.T) {
 	be.add("7", "a", "", false, "changes internal/worker/pool.go")
 	be.add("8", "b", "", false, "changes internal/worker/pool.go\n\n## Touches\n- x\n")
 	flight := []InFlight{{Slot: "ben", Issue: "7", Paths: []string{"internal/worker/pool.go"}, Scopes: []string{"x"}}}
-	r, _ := Assess(be, "8", tracked, nil, flight, false)
+	r, _ := AssessScoped(be, "8", tracked, nil, flight, false, "", false)
 	if len(r.Overlaps) != 1 || len(r.Overlaps[0].Paths) != 1 || len(r.Overlaps[0].Scopes) != 1 {
 		t.Fatalf("one entry with both lists: %+v", r.Overlaps)
 	}
@@ -96,8 +98,8 @@ func TestAssessSubsystemFallback(t *testing.T) {
 	be.add("2", "b", "", false, "prose")
 	be.items["1"].Fields.Subsystem = "CLI"
 	be.items["2"].Fields.Subsystem = "cli"
-	flight := []InFlight{{Slot: "ben", Issue: "1", Scopes: itemScopes(be, "1")}}
-	r, _ := Assess(be, "2", tracked, nil, flight, false)
+	flight := []InFlight{{Slot: "ben", Issue: "1", Scopes: scopesOf(be, "1")}}
+	r, _ := AssessScoped(be, "2", tracked, nil, flight, false, "", false)
 	if len(r.Overlaps) != 1 || !reflect.DeepEqual(r.Overlaps[0].Scopes, []string{"subsystem:cli"}) {
 		t.Errorf("overlaps: %+v", r.Overlaps)
 	}
@@ -109,22 +111,22 @@ func TestAssessSubsystemIgnoredWhenTouches(t *testing.T) {
 	be.add("2", "b", "", false, "prose")
 	be.items["1"].Fields.Subsystem = "cli"
 	be.items["2"].Fields.Subsystem = "cli"
-	flight := []InFlight{{Slot: "ben", Issue: "1", Scopes: itemScopes(be, "1")}}
-	if r, _ := Assess(be, "2", tracked, nil, flight, false); len(r.Overlaps) != 0 {
+	flight := []InFlight{{Slot: "ben", Issue: "1", Scopes: scopesOf(be, "1")}}
+	if r, _ := AssessScoped(be, "2", tracked, nil, flight, false, "", false); len(r.Overlaps) != 0 {
 		t.Errorf("a declared Touches side drops the subsystem fallback: %+v", r.Overlaps)
 	}
 	// An empty section counts as none.
 	be.add("3", "c", "", false, "## Touches\n\n")
 	be.items["3"].Fields.Subsystem = "cli"
-	flight = []InFlight{{Slot: "ben", Issue: "3", Scopes: itemScopes(be, "3")}}
-	if r, _ := Assess(be, "2", tracked, nil, flight, false); len(r.Overlaps) != 1 {
+	flight = []InFlight{{Slot: "ben", Issue: "3", Scopes: scopesOf(be, "3")}}
+	if r, _ := AssessScoped(be, "2", tracked, nil, flight, false, "", false); len(r.Overlaps) != 1 {
 		t.Errorf("empty Touches keeps the fallback: %+v", r.Overlaps)
 	}
 }
 
 func TestItemScopesUnknownItem(t *testing.T) {
 	be := &fakeRemote{}
-	if got := itemScopes(be, "404"); len(got) != 0 {
+	if got := scopesOf(be, "404"); len(got) != 0 {
 		t.Errorf("unknown item has no scopes: %v", got)
 	}
 }
@@ -213,4 +215,10 @@ func TestTouchEntriesHideSentinelsFromBriefOnly(t *testing.T) {
 	if got := touches(be, "#9"); got != "- POST /items\n- `Worker.Slot`\n[1 entry(s) withheld: read the issue]" {
 		t.Errorf("brief = %q", got)
 	}
+}
+
+// scopesOf is the entries ItemScopeSource reports, without their source.
+func scopesOf(be backlog.Backend, id string) []string {
+	s, _ := ItemScopeSource(be, id)
+	return s
 }

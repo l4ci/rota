@@ -128,7 +128,7 @@ func TestAssessOldFileFeatureTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := Assess(be, "F01", nil, nil, nil, false)
+	r, err := AssessScoped(be, "F01", nil, nil, nil, false, "", false)
 	if err != nil || r.Ready() {
 		t.Fatalf("old feature needs Out of scope: %+v %v", r, err)
 	}
@@ -139,7 +139,7 @@ func TestAssessOldFileFeatureTemplate(t *testing.T) {
 	if err := os.WriteFile(detail, []byte(body+"\n## Out of scope\nnothing noted\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r, err = Assess(be, "F01", nil, nil, nil, false)
+	r, err = AssessScoped(be, "F01", nil, nil, nil, false, "", false)
 	if err != nil || !r.Ready() {
 		t.Fatalf("old feature should be ready after headings added: %+v %v", r, err)
 	}

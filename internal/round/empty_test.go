@@ -149,13 +149,13 @@ func TestWhyEmptyNamesReasonAndNextCommand(t *testing.T) {
 func TestAssessBriefTakesCriteriaFromTheBrief(t *testing.T) {
 	be := &fakeRemote{ready: map[string][]string{"3": {"no acceptance criteria in the issue body", "no design or plan note"}}}
 	be.add("3", "bare", "", false, "")
-	if r, err := Assess(be, "3", nil, nil, nil, false); err != nil || r.Ready() {
+	if r, err := AssessScoped(be, "3", nil, nil, nil, false, "", false); err != nil || r.Ready() {
 		t.Fatalf("a bare item is not ready: %v %v", r, err)
 	}
-	if r, _ := AssessBrief(be, "3", nil, nil, nil, false, "settled: use the cache"); r.Ready() {
+	if r, _ := AssessScoped(be, "3", nil, nil, nil, false, "settled: use the cache", false); r.Ready() {
 		t.Error("a brief without criteria changes nothing")
 	}
-	r, err := AssessBrief(be, "3", nil, nil, nil, false, "## Acceptance\n- [ ] start offers open items\n")
+	r, err := AssessScoped(be, "3", nil, nil, nil, false, "## Acceptance\n- [ ] start offers open items\n", false)
 	if err != nil || !r.Ready() {
 		t.Errorf("a brief with criteria makes the item ready: %v %v", r, err)
 	}

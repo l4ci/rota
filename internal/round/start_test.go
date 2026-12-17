@@ -105,42 +105,42 @@ func TestAssessChecks(t *testing.T) {
 	be.add("7", "edits the pool", "", false, "changes internal/worker/pool.go")
 	be.add("8", "also edits the pool", "", false, "changes internal/worker/pool.go")
 
-	if r, err := Assess(be, "4", tracked, nil, nil, false); err != nil || !r.Ready() {
+	if r, err := AssessScoped(be, "4", tracked, nil, nil, false, "", false); err != nil || !r.Ready() {
 		t.Fatalf("4 must be ready: %v %+v", err, r)
 	}
-	r, _ := Assess(be, "3", tracked, nil, nil, false)
+	r, _ := AssessScoped(be, "3", tracked, nil, nil, false, "", false)
 	if r.Ready() || r.Checks[0].Name != CheckCriteria || r.Checks[0].OK || len(r.Checks[0].Detail) != 2 {
 		t.Errorf("3 lacks criteria: %+v", r)
 	}
-	r, _ = Assess(be, "5", tracked, nil, nil, false)
+	r, _ = AssessScoped(be, "5", tracked, nil, nil, false, "", false)
 	if r.Ready() || !strings.Contains(strings.Join(r.Checks[1].Detail, ";"), "2 is not done") {
 		t.Errorf("5 has an open dependency: %+v", r)
 	}
-	r, _ = Assess(be, "6", tracked, nil, nil, false)
+	r, _ = AssessScoped(be, "6", tracked, nil, nil, false, "", false)
 	d := strings.Join(r.Checks[1].Detail, ";")
 	if r.Ready() || !strings.Contains(d, "cannot verify o/r#3") || !strings.Contains(d, "cannot verify 404") || !strings.Contains(d, "edit the issue") {
 		t.Errorf("6 must fail closed and say how to fix it: %q", d)
 	}
 
 	flight := []InFlight{{Slot: "ben", Issue: "7", Paths: []string{"internal/worker/pool.go"}}}
-	r, _ = Assess(be, "8", tracked, nil, flight, false)
+	r, _ = AssessScoped(be, "8", tracked, nil, flight, false, "", false)
 	if r.Ready() || len(r.Overlaps) != 1 || r.Overlaps[0].With != "7" || r.Overlaps[0].Slot != "ben" {
 		t.Errorf("8 overlaps 7: %+v", r)
 	}
 	dirFlight := []InFlight{{Slot: "dana", Issue: "9", Paths: []string{"internal/worker/"}}}
-	r, _ = Assess(be, "8", tracked, nil, dirFlight, false)
+	r, _ = AssessScoped(be, "8", tracked, nil, dirFlight, false, "", false)
 	if !r.Ready() || len(r.Overlaps) != 1 || !reflect.DeepEqual(r.Overlaps[0].Dirs, []string{"internal/worker/"}) ||
 		!strings.Contains(strings.Join(r.Checks[2].Detail, ";"), "from directory internal/worker/") {
 		t.Errorf("directory-only clash must warn, naming the directory, not refuse: %+v", r)
 	}
 	dirFlight2 := []InFlight{{Slot: "dana", Issue: "9", Paths: []string{"internal/worker/", "internal/worker/pool.go"}}}
-	if r, _ = Assess(be, "8", tracked, nil, dirFlight2, false); r.Ready() {
+	if r, _ = AssessScoped(be, "8", tracked, nil, dirFlight2, false, "", false); r.Ready() {
 		t.Errorf("an exact file clash still refuses beside a directory pointer: %+v", r)
 	}
 	// A refusal names only the exact files and carries no directory hint.
 	be.add("10", "dir and file", "", false, "## Files\n- internal/worker/\n- internal/worker/pool.go\n- internal/worker/other.go\n")
 	dirFlight3 := []InFlight{{Slot: "dana", Issue: "9", Paths: []string{"internal/worker/", "internal/worker/pool.go", "internal/worker/x.go"}}}
-	r, _ = Assess(be, "10", tracked, nil, dirFlight3, false)
+	r, _ = AssessScoped(be, "10", tracked, nil, dirFlight3, false, "", false)
 	d2 := strings.Join(r.Checks[2].Detail, ";")
 	if r.Ready() || !strings.Contains(d2, "internal/worker/pool.go") || strings.Contains(d2, "x.go") || strings.Contains(d2, "other.go") || strings.Contains(d2, "from directory") {
 		t.Errorf("refusal must name only exact files, no directory hint: %q", d2)
@@ -148,22 +148,22 @@ func TestAssessChecks(t *testing.T) {
 	// Identical directories warn, naming the directory.
 	be.add("11", "same dir", "", false, "## Files\n- internal/worker/\n")
 	dirFlight4 := []InFlight{{Slot: "dana", Issue: "9", Paths: []string{"internal/worker/"}}}
-	r, _ = Assess(be, "11", tracked, nil, dirFlight4, false)
+	r, _ = AssessScoped(be, "11", tracked, nil, dirFlight4, false, "", false)
 	if !r.Ready() || !strings.Contains(strings.Join(r.Checks[2].Detail, ";"), "from directory internal/worker/") {
 		t.Errorf("identical directories must warn naming the directory: %+v", r)
 	}
-	if r, _ = Assess(be, "8", tracked, nil, flight, false); len(r.Overlaps[0].Dirs) != 0 {
+	if r, _ = AssessScoped(be, "8", tracked, nil, flight, false, "", false); len(r.Overlaps[0].Dirs) != 0 {
 		t.Errorf("a file clash is not a directory clash: %+v", r.Overlaps)
 	}
-	r, _ = Assess(be, "8", tracked, nil, flight, true)
+	r, _ = AssessScoped(be, "8", tracked, nil, flight, true, "", false)
 	if !r.Ready() || len(r.Overlaps) != 1 {
 		t.Errorf("accepted overlap stays listed but does not fail: %+v", r)
 	}
-	r, _ = Assess(be, "8", tracked, []string{"internal/worker/*.go"}, flight, false)
+	r, _ = AssessScoped(be, "8", tracked, []string{"internal/worker/*.go"}, flight, false, "", false)
 	if !r.Ready() {
 		t.Errorf("shared paths are ignored: %+v", r)
 	}
-	if _, err := Assess(be, "99", tracked, nil, nil, false); !errors.Is(err, backlog.ErrNotFound) {
+	if _, err := AssessScoped(be, "99", tracked, nil, nil, false, "", false); !errors.Is(err, backlog.ErrNotFound) {
 		t.Errorf("unknown item: %v", err)
 	}
 }
@@ -610,12 +610,12 @@ func TestFootprintIgnoresComments(t *testing.T) {
 	}
 
 	flight := []InFlight{{Slot: "ben", Issue: "22", Paths: itemFootprint(be, "22", tracked, nil)}}
-	r, _ := Assess(be, "20", tracked, nil, flight, false)
+	r, _ := AssessScoped(be, "20", tracked, nil, flight, false, "", false)
 	if len(r.Overlaps) != 0 {
 		t.Errorf("false overlap from claim comments: %+v", r.Overlaps)
 	}
 	flight = []InFlight{{Slot: "ben", Issue: "21", Paths: itemFootprint(be, "21", tracked, nil)}}
-	r, _ = Assess(be, "20", tracked, nil, flight, false)
+	r, _ = AssessScoped(be, "20", tracked, nil, flight, false, "", false)
 	if len(r.Overlaps) != 1 || r.Overlaps[0].Paths[0] != "internal/worker/pool.go" {
 		t.Errorf("real shared file must overlap: %+v", r.Overlaps)
 	}

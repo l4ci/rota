@@ -79,7 +79,7 @@ func (e Env) assignBestOf(ctx context.Context, root string, be Board, o AssignOp
 	if err := o.checkAgent(e.Round.Roster); err != nil {
 		return res, err
 	}
-	if err := e.requireLease(ctx, root, o); err != nil {
+	if err := e.requireLease(ctx, root); err != nil {
 		return res, err
 	}
 
