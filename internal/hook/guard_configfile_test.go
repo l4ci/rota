@@ -34,6 +34,8 @@ func TestGuardHookRunningCommandConfigRoutes(t *testing.T) {
 		{"GIT_CONFIG_PARAMETERS core.hooksPath", `GIT_CONFIG_PARAMETERS="'core.hooksPath'='x'" git commit -m x`},
 		{"GIT_CONFIG_PARAMETERS include.path", `GIT_CONFIG_PARAMETERS="'include.path'='/f'" git commit -m x`},
 		{"GIT_CONFIG_PARAMETERS includeIf", `GIT_CONFIG_PARAMETERS="'includeIf.onbranch:x.path'='/f'" git commit -m x`},
+		{"GIT_CONFIG_PARAMETERS hidden value", `GIT_CONFIG_PARAMETERS="$X" git commit -m x`},
+		{"GIT_CONFIG_PARAMETERS substituted value", `GIT_CONFIG_PARAMETERS="$(echo x)" git commit -m x`},
 		{"-c include.path", "git -c include.path=/f commit -m x"},
 		{"-c includeIf", "git -c includeIf.onbranch:x.path=/f commit -m x"},
 		{"GIT_CONFIG_GLOBAL file", "GIT_CONFIG_GLOBAL=/f git commit -m x"},

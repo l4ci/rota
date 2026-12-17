@@ -64,7 +64,8 @@ func (f *configFacts) addEnv(a, k, v string, lost bool) {
 	case k == "GIT_CONFIG_PARAMETERS":
 		first(&f.maps, a)
 		first(&f.opaque, a)
-		if paramsLoad.MatchString(v) {
+		// A value built by an expansion may hide any key from the match.
+		if lost || strings.ContainsAny(v, "$`") || paramsLoad.MatchString(v) {
 			first(&f.loads, a)
 		}
 	case k == "GIT_CONFIG" || k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_SYSTEM":
