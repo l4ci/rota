@@ -25,10 +25,6 @@ var (
 func closingGH(body string) []int { return closedNumbers(reClosingGH, body) }
 func closingGL(body string) []int { return closedNumbers(reClosingGL, body) }
 
-// GitHubClosedNumbers returns the distinct issue numbers closed by GitHub-style
-// keywords in body, in encounter order. It shares the GitHub adapter's parser.
-func GitHubClosedNumbers(body string) []int { return closingGH(body) }
-
 func closedNumbers(re *regexp.Regexp, body string) []int {
 	var out []int
 	seen := map[int]bool{}
@@ -51,6 +47,13 @@ func startsWithWord(s string) bool {
 	r, n := utf8.DecodeRuneInString(s)
 	return n > 0 && pystr.IsWord(r)
 }
+
+// keyClosing is ClosesIssue for a key-based tracker: a PR closes an issue by
+// naming its key in the head branch or the title, as the tracker's own
+// development panel links them.
+type keyClosing struct{}
+
+func (keyClosing) ClosesIssue(key IssueKey, c ClosingSource) bool { return ClosesByKey(key, c) }
 
 // ClosesByKey is the closing convention of a key-based tracker (Jira, Linear):
 // a PR closes the issue its key names in the head branch or the title,

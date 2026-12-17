@@ -439,7 +439,8 @@ type ClosingSource struct {
 // Forge is the code side of the seam: where code lands (forge.provider), with
 // its pull requests, checks and releases. GitHub and GitLab implement it. The
 // local forge has no implementation: NewForge answers ErrLocalForge, and the
-// gate merges directly.
+// gate merges directly. Provider and CheckAuth belong to both interfaces so
+// callers can use either side independently.
 type Forge interface {
 	Provider() string
 	// CheckAuth fails with KindUnavailable unless the forge CLI is installed
@@ -494,7 +495,6 @@ type Forge interface {
 	// PRFiles lists the repo-relative paths a PR changes, for the
 	// merge-approval gate (B1).
 	PRFiles(ctx context.Context, pr int) ([]string, error)
-	PRComment(ctx context.Context, pr int, body string) error
 	// PRClose closes PR pr unmerged, leaving comment on it first.
 	PRClose(ctx context.Context, pr int, comment string) error
 	// CommitChecks lists the CI checks reported on sha, latest run per check.

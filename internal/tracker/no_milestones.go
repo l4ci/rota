@@ -55,10 +55,3 @@ func (n noMilestones) EditMilestone(context.Context, int, MilestoneEdit) error {
 func (n noMilestones) IssuesInMilestone(context.Context, string, string) ([]Issue, error) {
 	return nil, n.noMilestonesErr()
 }
-
-// keyClosing is ClosesIssue for a key-based tracker: a PR closes an issue by
-// naming its key in the head branch or the title, as the tracker's own
-// development panel links them.
-type keyClosing struct{}
-
-func (keyClosing) ClosesIssue(key IssueKey, c ClosingSource) bool { return ClosesByKey(key, c) }

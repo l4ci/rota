@@ -64,10 +64,6 @@ const linearStateURL = "https://rota.invalid/state/"
 // above it rather than split a body across attachments.
 const linearStateMax = 64 << 10
 
-// linearPage is the page size of every list read; with nested lists of the
-// same size a page stays far under Linear's query complexity limit.
-const linearPage = 50
-
 // newLinearTracker is NewIssueTracker for issues.source linear.
 func newLinearTracker(ctx context.Context, d restDeps, s Settings) (*Linear, error) {
 	missing := ""

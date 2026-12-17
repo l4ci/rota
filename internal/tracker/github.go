@@ -942,11 +942,6 @@ func (g *GitHub) PRFiles(ctx context.Context, pr int) ([]string, error) {
 	}, func(r row) (string, string) { return r.New, r.Old })
 }
 
-func (g *GitHub) PRComment(ctx context.Context, pr int, body string) error {
-	_, err := g.run(ctx, []string{"pr", "comment", strconv.Itoa(pr), "--body-file", "-"}, body)
-	return err
-}
-
 func (g *GitHub) PRClose(ctx context.Context, pr int, comment string) error {
 	_, err := g.run(ctx, []string{"pr", "close", strconv.Itoa(pr), "--comment", comment}, "")
 	return err
