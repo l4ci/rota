@@ -3,6 +3,8 @@ package milestone
 import (
 	"regexp"
 	"strings"
+
+	"github.com/l4ci/rota/internal/marker"
 )
 
 // titleSafe keeps a title from carrying an HTML comment delimiter, which could
@@ -13,9 +15,9 @@ var titleSafe = strings.NewReplacer("<!--", "&lt;!--", "-->", "--&gt;")
 // issues in its native milestone, as links. It sits between these markers in
 // the body text, after the plan, so the plan and the list can each be rewritten
 // without touching the other.
-const (
-	ChildrenOpen  = "<!-- rota:children -->"
-	ChildrenClose = "<!-- rota:/children -->"
+var (
+	ChildrenOpen  = marker.Line("children")
+	ChildrenClose = marker.Line("/children")
 )
 
 var (

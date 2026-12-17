@@ -334,3 +334,38 @@ func TestReportHarnessRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowupHeaderRoundTrip(t *testing.T) {
+	key := "title\x00file.go"
+	h := FollowupHeader(key, 12)
+	if !strings.HasPrefix(h, "<!-- rota:followup ") || !strings.HasSuffix(h, " 12 -->\n") {
+		t.Fatalf("header %q", h)
+	}
+	body := "intro\n" + h + "123456789012tail"
+	f, ok := FindFollowupFrame(body)
+	if !ok || !f.Valid || f.Key != key || f.Size != 12 || f.Start != len("intro\n") || body[f.End:] != "123456789012tail" {
+		t.Fatalf("frame %+v ok=%v", f, ok)
+	}
+}
+
+func TestFindFollowupFrameInvalid(t *testing.T) {
+	for name, body := range map[string]string{
+		"size past end":   "<!-- rota:followup c3Bvb2YAYi5nbw 99 -->\nx",
+		"key without nul": "<!-- rota:followup YWJj 1 -->\nx",
+		"bad base64":      "<!-- rota:followup a 1 -->\nx",
+	} {
+		f, ok := FindFollowupFrame(body)
+		if !ok || f.Valid {
+			t.Errorf("%s: %+v ok=%v", name, f, ok)
+		}
+	}
+	if _, ok := FindFollowupFrame("no frame <!-- rota:followup -->"); ok {
+		t.Error("frame found in plain text")
+	}
+}
+
+func TestSupportReturnLine(t *testing.T) {
+	if got := SupportReturn(); got != "<!-- rota:support-return -->" {
+		t.Fatalf("got %q", got)
+	}
+}

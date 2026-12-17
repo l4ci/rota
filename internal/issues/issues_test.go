@@ -208,7 +208,7 @@ func TestCloseGitHub(t *testing.T) {
 	if err != nil || !changed {
 		t.Fatalf("%v %v", changed, err)
 	}
-	if want := "gh issue close 12 --reason completed --comment Closed by rota: shipped in " + sha + " ([B07])\n\n<!-- rota:shipped -->"; !f.did(want) {
+	if want := "gh issue close 12 --reason completed --comment Closed by rota: shipped in " + sha + " ([B07])"; !f.did(want) {
 		t.Errorf("calls %q, want %q", f.calls, want)
 	}
 	// already closed: no write
@@ -238,7 +238,7 @@ func TestCloseGitLab(t *testing.T) {
 	}
 	note, closeCall := -1, -1
 	for i, c := range f.calls {
-		if c == "glab issue note 3 -m Closed by rota: shipped in "+sha+" ([F2])\n\n<!-- rota:shipped -->" {
+		if c == "glab issue note 3 -m Closed by rota: shipped in "+sha+" ([F2])" {
 			note = i
 		}
 		if c == "glab issue close 3" {
