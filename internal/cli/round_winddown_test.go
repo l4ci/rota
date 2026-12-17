@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/bugreport"
+	"github.com/l4ci/rota/internal/gate"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/receipt"
@@ -525,5 +526,23 @@ func TestWindDownUnreadableStateRefusesBeforeVerify(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || string(got) != truncated {
 		t.Fatalf("state overwritten: %q, %v", got, err)
+	}
+}
+
+// An unreadable gate audit shows in the summary table instead of passing as a
+// round with no gate data: `round summary` and wind-down tell the same story (#5612).
+func TestSummaryNamesAnUnreadableAudit(t *testing.T) {
+	dir := workerProject(t, `{}`)
+	seedLedger(t, dir)
+	if err := os.MkdirAll(filepath.Join(dir, gate.AuditFile), 0o755); err != nil { // a directory cannot be read as the log
+		t.Fatal(err)
+	}
+	_, text, ok := windDownSummary(dir, 2)
+	if !ok || !strings.Contains(text, "gate audit unreadable") {
+		t.Errorf("wind-down summary lacks the audit warning:\n%s", text)
+	}
+	code, out, _ := rotaInWith(t, testDeps(), dir, "round", "summary")
+	if code != 0 || !strings.Contains(out, "gate audit unreadable") {
+		t.Errorf("round summary: exit %d, lacks the audit warning:\n%s", code, out)
 	}
 }

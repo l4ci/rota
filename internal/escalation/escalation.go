@@ -6,6 +6,7 @@ package escalation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/exitmap"
@@ -316,7 +317,15 @@ func Check(ctx context.Context, env Env, root string, ids []string) (CheckResult
 			}
 			f, err := env.Forge(ctx, root)
 			if err != nil {
-				return res, fromTracker(err)
+				// A classified failure (a busy lock, an unavailable tracker) keeps its exit, as in
+				// delivery. A plain one is like a failed comment read: a warning, and the entry
+				// keeps its stored status.
+				var ee *exitcode.Error
+				if out := fromTracker(err); errors.As(out, &ee) && ee.Exit != exitcode.ExitInternal {
+					return res, out
+				}
+				res.Warnings = append(res.Warnings, fmt.Sprintf("%s: cannot reach the forge: %v", e.ID, err))
+				continue
 			}
 			forge = f
 		}

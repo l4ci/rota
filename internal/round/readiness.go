@@ -2,6 +2,7 @@ package round
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/itemid"
@@ -240,23 +241,39 @@ func footprint(body, extra string, tracked, shared []string) []string {
 	return kept
 }
 
-// itemParts is an item's body and, separately, the text of its comments, each
-// comment on its own line.
-func itemParts(be backlog.Backend, id string) (body, comments string) {
-	body, _, _ = be.Detail(id)
-	if cs, err := be.Comments(id, ""); err == nil {
-		for _, c := range cs {
-			comments += "\n" + c.Text
-		}
-	}
-	return body, comments
+// itemRead is an item as readiness sees it: its body and comments, each read
+// once. A read that fails leaves its half empty and comes back as the error.
+type itemRead struct {
+	body     string
+	comments []backlog.Comment
 }
 
-// itemFootprint is the footprint of an item: `## Files` from its body, else
-// path tokens from body and comments.
-func itemFootprint(be backlog.Backend, id string, tracked, shared []string) []string {
-	body, comments := itemParts(be, id)
-	return footprint(body, comments, tracked, shared)
+func readItem(be backlog.Backend, id string) (itemRead, error) {
+	body, _, derr := be.Detail(id)
+	if exitmap.IsNotFound(derr) {
+		derr = nil // an item that is gone fails the checks below by itself
+	}
+	cs, cerr := be.Comments(id, "")
+	return itemRead{body: body, comments: cs}, errors.Join(derr, cerr)
+}
+
+// facts is the footprint of an item, `## Files` from its body else path tokens
+// from body and comments, and what it declares it touches.
+func (r itemRead) facts(be backlog.Backend, id string, tracked, shared []string) (paths, scopes []string, src string) {
+	var comments string
+	for _, c := range r.comments {
+		comments += "\n" + c.Text
+	}
+	scopes, src = scopeSource(be, id, r.body, func() []string { return inferredFrom(r.comments) })
+	return footprint(r.body, comments, tracked, shared), scopes, src
+}
+
+// itemFacts reads an item once for its footprint and scopes. The in-flight
+// readers use what was read and go on: an unreadable item there is compared
+// by less, where an item being assessed fails (AssessScoped).
+func itemFacts(be backlog.Backend, id string, tracked, shared []string) (paths, scopes []string, src string) {
+	r, _ := readItem(be, id)
+	return r.facts(be, id, tracked, shared)
 }
 
 // AssessScoped runs the readiness checks on one item. inFlight is what other
@@ -284,8 +301,13 @@ func AssessScoped(be backlog.Backend, id string, tracked, shared []string, inFli
 	r.Checks = append(r.Checks, Check{CheckCriteria, len(reasons) == 0, nonNil(reasons)})
 
 	// Dependencies come from the body alone: a comment cannot extend the last
-	// section, and an item is never its own dependency.
-	body, _ := itemParts(be, id)
+	// section, and an item is never its own dependency. An item that cannot be
+	// read is not assessed from empty text.
+	read, err := readItem(be, id)
+	if err != nil {
+		return r, fmt.Errorf("read %s: %w", id, err)
+	}
+	body := read.body
 	project := self.IssueKey().Project()
 	refs, unverifiable := dependencies(body, project)
 	refs = slices.DeleteFunc(refs, func(ref string) bool { return worker.NormID(ref) == worker.NormID(id) })
@@ -313,8 +335,7 @@ func AssessScoped(be backlog.Backend, id string, tracked, shared []string, inFli
 	}
 	r.Checks = append(r.Checks, dep)
 
-	mine := itemFootprint(be, id, tracked, shared)
-	myScopes, myScopeSrc := ItemScopeSource(be, id)
+	mine, myScopes, myScopeSrc := read.facts(be, id, tracked, shared)
 	ov := Check{Name: CheckOverlap, OK: true, Detail: []string{}}
 	for _, f := range inFlight {
 		if worker.NormID(f.Issue) == worker.NormID(id) {
@@ -386,8 +407,7 @@ func (e Env) InFlightItems(ctx context.Context, root string, be backlog.Backend,
 		if id == "" {
 			continue
 		}
-		paths := itemFootprint(be, id, tracked, shared)
-		sc, src := ItemScopeSource(be, id)
+		paths, sc, src := itemFacts(be, id, tracked, shared)
 		if wt := s.Worktree(); wt != "" {
 			base := s.Base()
 			if base == "" {
@@ -405,8 +425,7 @@ func (e Env) InFlightItems(ctx context.Context, root string, be backlog.Backend,
 		if id == "" {
 			continue
 		}
-		paths := itemFootprint(be, id, tracked, shared)
-		sc, src := ItemScopeSource(be, id)
+		paths, sc, src := itemFacts(be, id, tracked, shared)
 		paths = append(paths, e.queuedChanged(ctx, root, q, shared)...)
 		sort.Strings(paths)
 		x := InFlight{Slot: "queue:" + q.From, Issue: id, Paths: paths, Scopes: sc, ScopeSource: src}
@@ -422,8 +441,7 @@ func (e Env) InFlightItems(ctx context.Context, root string, be backlog.Backend,
 func memberInFlight(be backlog.Backend, slot string, members, tracked, shared []string) []InFlight {
 	var out []InFlight
 	for _, id := range members {
-		paths := itemFootprint(be, id, tracked, shared)
-		sc, src := ItemScopeSource(be, id)
+		paths, sc, src := itemFacts(be, id, tracked, shared)
 		out = append(out, InFlight{Slot: slot, Issue: id, Paths: paths, Scopes: sc, ScopeSource: src})
 	}
 	return out

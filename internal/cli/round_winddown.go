@@ -47,10 +47,20 @@ func windDownSummary(root string, rnd int) (obj *jsonx.Object, text string, ok b
 	if !source.HasRound(rnd) {
 		return nil, "", false
 	}
-	audit, _ := gate.ReadAudit(root)
+	audit, err := gate.ReadAudit(root)
 	s := source.Fold(audit, rnd)
 	s.ReadFlakes(root)
-	return s.Object(), s.Text(), true
+	return s.Object(), auditNote(err) + s.Text(), true
+}
+
+// auditNote is the line a summary opens with when the gate audit could not be
+// read: its gate rows are then missing, which the table would not say itself.
+// `round summary` and wind-down share it, and both go on with the ledger alone.
+func auditNote(err error) string {
+	if err == nil {
+		return ""
+	}
+	return fmt.Sprintf("gate audit unreadable (%v): gate rows are missing from this summary\n", err)
 }
 
 func roundWindDown(fs *flag.FlagSet) RunFunc {

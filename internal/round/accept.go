@@ -2,6 +2,7 @@ package round
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
@@ -120,7 +121,11 @@ func (e Env) acceptResearch(ctx context.Context, root string, be Board, s *worke
 	if ok, why := e.settled(ctx, s, worker.Settled, false); !ok {
 		return res, blocked(blockedby.SlotBusy, "%s", busyMsg(s.Name(), it.ID, why))
 	}
-	if !findingSinceAssign(be, it.ID) {
+	found, err := findingSinceAssign(be, it.ID)
+	if err != nil {
+		return res, fmt.Errorf("read the comments of %s: %w", tracker.RefOf(it.ID), err)
+	}
+	if !found {
 		return res, blocked(blockedby.FindingMissing, "%s has no finding comment since it was assigned to %s: the worker posts one with `rota item comment add --kind finding`", tracker.RefOf(it.ID), s.Name())
 	}
 	gist := strings.TrimSpace(in.Gist)
@@ -143,10 +148,10 @@ func (e Env) acceptResearch(ctx context.Context, root string, be Board, s *worke
 // findingSinceAssign reports whether the item carries a finding comment after
 // the assignment's "In progress" comment, so a finding an earlier slot left
 // does not count. An item with no such marker has no assignment to measure from.
-func findingSinceAssign(be Board, id string) bool {
+func findingSinceAssign(be Board, id string) (bool, error) {
 	cs, err := be.Comments(id, "")
 	if err != nil {
-		return false
+		return false, err
 	}
 	start := 0
 	for i, c := range cs {
@@ -156,8 +161,8 @@ func findingSinceAssign(be Board, id string) bool {
 	}
 	for _, c := range cs[start:] {
 		if c.Kind == "finding" {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
