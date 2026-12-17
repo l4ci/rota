@@ -1854,7 +1854,9 @@ tracker config and run it again. Each parked slot gives back its lead and bundle
 claims are released, workflow state labels are cleared and item clocks stop. A best-of sibling
 that still holds a claim keeps the shared issue's state. A tracker write failure keeps the lease
 and restores recorded claims and in-progress state for a retry. Branches stay; the `drift` count says
-what `rota round reconcile` and `rota reap` still have to do. After a round, run
+what `rota round reconcile` and `rota reap` still have to do. A failed status read
+before or after parking produces a warning. If the final read fails, drift is
+unknown (`null` in JSON), and the warning says so. After a round, run
 `rota reap` ([doctor and reap](doctor-and-reap.md)).
 
 The orchestrator then runs `/rota-pause` to record the next slate, open maintainer questions and anything not merged, and the maintainer continues in a fresh session, which reads the note through `rota round start --consume-handoff`.
