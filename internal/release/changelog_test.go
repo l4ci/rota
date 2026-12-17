@@ -57,6 +57,12 @@ func TestUpdateChangelogCopiesNewestHeading(t *testing.T) {
 func TestUpdateChangelogHeadingShapes(t *testing.T) {
 	for _, c := range []struct{ name, content, heading string }{
 		{"comma", "## v1.0.0, 2025-01-01\n\nold\n", "## v1.1.0, 2026-01-01"},
+		{"prerelease", "## v1.0.0-rc1, 2025-01-01\n\nold\n", "## v1.1.0, 2026-01-01"},
+		{"build metadata", "## v1.0.0+build.2, 2025-01-01\n\nold\n", "## v1.1.0, 2026-01-01"},
+		{"prerelease and build", "## v1.0.0-rc.1+build.2, 2025-01-01\n\nold\n", "## v1.1.0, 2026-01-01"},
+		{"date annotation", "## v1.0.0, 2025-01-01 (yanked)\n\nold\n", "## v1.1.0, 2026-01-01"},
+		{"trailing whitespace", "## v1.0.0, 2025-01-01 \t\n\nold\n", "## v1.1.0, 2026-01-01"},
+		{"qualified annotated version", "## v1.0.0-rc.1+build.2, 2025-01-01 (yanked)\n\nold\n", "## v1.1.0, 2026-01-01"},
 		{"em dash", "## v1.0.0 — 2025-01-01\n\nold\n", "## v1.1.0 — 2026-01-01"},
 		{"empty", "", "## v1.1.0 — 2026-01-01"},
 		{"custom separator", "## v1.0.0\t|\t2025-01-01\n\nold\n", "## v1.1.0\t|\t2026-01-01"},

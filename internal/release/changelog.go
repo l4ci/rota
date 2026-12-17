@@ -18,9 +18,12 @@ var ErrUnreleased = errors.New("changelog has an Unreleased section")
 var (
 	h1Re = regexp.MustCompile(`^#\s+\S`)
 	// unreleasedRe: a plain or bracketed Unreleased heading, any case, at the line start.
-	unreleasedRe       = regexp.MustCompile(`(?mi)^## \[?unreleased\b`)
-	releaseHeadingRe   = regexp.MustCompile(`(?m)^## v[^\r\n]*`)
-	headingSeparatorRe = regexp.MustCompile(`^## v[0-9]+\.[0-9]+\.[0-9]+\b(.*?)[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+	unreleasedRe     = regexp.MustCompile(`(?mi)^## \[?unreleased\b`)
+	releaseHeadingRe = regexp.MustCompile(`(?m)^## v[^\r\n]*`)
+	// Version qualifiers and date annotations stay outside the separator capture.
+	headingSeparatorRe = regexp.MustCompile(`^## v[0-9]+\.[0-9]+\.[0-9]+\b` +
+		`(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?` +
+		`(.*?)[0-9]{4}-[0-9]{2}-[0-9]{2}\b.*$`)
 )
 
 // UpdateChangelog is the body of hv-release-update-changelog: it returns the
