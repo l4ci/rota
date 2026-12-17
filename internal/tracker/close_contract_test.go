@@ -145,7 +145,7 @@ func closeFixtures(t *testing.T) map[string]func(*testing.T) closeFixture {
 				case provider == "gitlab" && strings.HasPrefix(joined, "issue close"):
 					out.closed = true
 				case provider == "gitlab" && strings.Contains(joined, "not-planned"):
-					out.notPlanned = true
+					out.notPlanned = !slices.Contains(args, "--unlabel")
 				}
 				return "{}", "", 0
 			}

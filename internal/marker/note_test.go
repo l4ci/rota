@@ -107,6 +107,38 @@ func TestPartsEmpty(t *testing.T) {
 	}
 }
 
+func TestPartsTinyLimit(t *testing.T) {
+	for _, kind := range []string{"plan", "plan:" + strings.Repeat("S", 100)} {
+		for _, limit := range []int{-10, 0, 10, utf8.RuneCountInString(NoteHeader(kind, 2, 2))} {
+			t.Run(kind+"/"+strconv.Itoa(limit), func(t *testing.T) {
+				defer func() {
+					if p := recover(); p != nil {
+						t.Fatalf("Parts panicked for limit %d: %v", limit, p)
+					}
+				}()
+				text := strings.Repeat("界é", 120) + "\nend"
+				parts := Parts(kind, text+"\n\n", limit)
+				var joined strings.Builder
+				for _, part := range parts {
+					n, ok := ParseNote(part)
+					if !ok || n.Kind != kind {
+						t.Fatalf("invalid note part %q", part)
+					}
+					joined.WriteString(n.Rest)
+					// An impossible limit must still fit a header and one rune.
+					bound := max(limit, utf8.RuneCountInString(NoteHeader(kind, len(parts), len(parts)))+1)
+					if size := utf8.RuneCountInString(part); size > bound {
+						t.Fatalf("part has %d runes, maximum %d", size, bound)
+					}
+				}
+				if joined.String() != text {
+					t.Fatal("reassembled note differs from normalized input")
+				}
+			})
+		}
+	}
+}
+
 func TestPartsSingleAtLimit(t *testing.T) {
 	hdr := NoteHeader("plan", 1, 1)
 	text := strings.Repeat("x", 20)
