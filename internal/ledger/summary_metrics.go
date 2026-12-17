@@ -168,14 +168,24 @@ func leadTimes(m LeadTimeMetric, secs []int) LeadTimeMetric {
 	if m.Unavailable != "" {
 		return m
 	}
-	sort.Ints(secs)
 	n := len(secs)
-	median, p90 := secs[n/2], secs[(9*n+9)/10-1]
-	if n%2 == 0 {
-		median = secs[n/2-1] + (median-secs[n/2-1])/2
-	}
-	m.MedianSeconds, m.P90Seconds = &median, &p90
+	med, p90 := median(secs), secs[(9*n+9)/10-1] // median sorted secs in place
+	m.MedianSeconds, m.P90Seconds = &med, &p90
 	return m
+}
+
+// median sorts secs in place and returns the middle value, the average of the
+// middle pair for an even count; empty gives 0.
+func median(secs []int) int {
+	n := len(secs)
+	if n == 0 {
+		return 0
+	}
+	sort.Ints(secs)
+	if n%2 == 0 {
+		return secs[n/2-1] + (secs[n/2]-secs[n/2-1])/2
+	}
+	return secs[n/2]
 }
 
 func intVal(p *int) any {

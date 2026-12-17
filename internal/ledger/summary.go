@@ -188,7 +188,9 @@ func Fold(entries []Entry, audit []gate.Record, round int) Summary {
 			}
 		case e.Kind == KindAssign && e.Slot != "":
 			if d, open := doneAt[e.Slot]; open && !e.TS.IsZero() {
-				s.Idle = append(s.Idle, IdleRow{Slot: e.Slot, DoneAt: d, NextAt: e.TS, IdleSeconds: max(0, int(e.TS.Sub(d).Seconds()))})
+				if sec, ok := elapsed(&d, &e.TS); ok { // clock skew leaves no row
+					s.Idle = append(s.Idle, IdleRow{Slot: e.Slot, DoneAt: d, NextAt: e.TS, IdleSeconds: sec})
+				}
 			}
 			delete(doneAt, e.Slot)
 		}
@@ -261,6 +263,9 @@ func Fold(entries []Entry, audit []gate.Record, round int) Summary {
 		case KindPark:
 			if e.Detail != nil && jsonx.Bool(e.Detail, keyMerged) {
 				r.Merged, r.Outcome = true, OutcomeMerged
+				if r.MergedAt == nil { // a park freed by a forge merge has no merge row
+					r.MergedAt = &ts
+				}
 			}
 		case KindGate:
 			v := e.Verdict()
@@ -277,8 +282,7 @@ func Fold(entries []Entry, audit []gate.Record, round int) Summary {
 		if end == nil {
 			end = r.MergedAt
 		}
-		if r.AssignedAt != nil && end != nil {
-			w := int(end.Sub(*r.AssignedAt).Seconds())
+		if w, ok := elapsed(r.AssignedAt, end); ok {
 			r.WallSeconds = &w
 		}
 		r.QuotaShare = QuotaBurn(r.HeadroomStart, r.HeadroomEnd)
@@ -454,8 +458,7 @@ func (s Summary) medianIdle() int {
 	for i, r := range s.Idle {
 		secs[i] = r.IdleSeconds
 	}
-	sort.Ints(secs)
-	return secs[len(secs)/2]
+	return median(secs)
 }
 
 // ---- JSON -------------------------------------------------------------------
