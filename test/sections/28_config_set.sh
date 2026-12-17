@@ -7,93 +7,93 @@ CFG_TMP=$(mktemp -d)
 
   # --- Fresh config: nested key, boolean JSON value ---
   echo '{}' > .rota/config.json
-  OUT=$(hvj config set ship.review true) || { echo "FAIL: simple set"; exit 1; }
-  [ "$(echo "$OUT" | jget data.changed)" = "true" ] || { echo "FAIL: first set should report changed: $OUT"; exit 1; }
-  [ "$(echo "$OUT" | jget data.value)" = "true" ] || { echo "FAIL: set should echo the stored value: $OUT"; exit 1; }
-  echo "$OUT" | jget data.previous >/dev/null && { echo "FAIL: previous must be absent for an unset key: $OUT"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d == {'ship':{'review':True}}, d" || { echo "FAIL: ship.review true"; exit 1; }
+  OUT=$(hvj config set ship.review true) || { fail "simple set"; }
+  [ "$(echo "$OUT" | jget data.changed)" = "true" ] || { fail "first set should report changed: $OUT"; }
+  [ "$(echo "$OUT" | jget data.value)" = "true" ] || { fail "set should echo the stored value: $OUT"; }
+  echo "$OUT" | jget data.previous >/dev/null && { fail "previous must be absent for an unset key: $OUT"; }
+  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d == {'ship':{'review':True}}, d" || { fail "ship.review true"; }
 
   # --- A machine key goes to config.local.json unless --project (#1786) ---
-  OUT=$(hvj config set round.slots 2) || { echo "FAIL: machine key set"; exit 1; }
-  [ "$(echo "$OUT" | jget data.scope)" = "local" ] || { echo "FAIL: a machine key should write the local layer: $OUT"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.local.json')); assert d == {'round':{'slots':2}}, d" || { echo "FAIL: round.slots in config.local.json"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.json')); assert 'round' not in d, d" || { echo "FAIL: a machine key reached config.json"; exit 1; }
+  OUT=$(hvj config set round.slots 2) || { fail "machine key set"; }
+  [ "$(echo "$OUT" | jget data.scope)" = "local" ] || { fail "a machine key should write the local layer: $OUT"; }
+  python3 -c "import json; d=json.load(open('.rota/config.local.json')); assert d == {'round':{'slots':2}}, d" || { fail "round.slots in config.local.json"; }
+  python3 -c "import json; d=json.load(open('.rota/config.json')); assert 'round' not in d, d" || { fail "a machine key reached config.json"; }
   rm .rota/config.local.json
 
   # --- Nested dotted path (creates intermediate dicts) ---
-  hvj config set --project orchestrator.model opus >/dev/null 2>&1 || { echo "FAIL: nested set"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['orchestrator']['model']=='opus', d" || { echo "FAIL: nested orchestrator.model"; exit 1; }
+  hvj config set --project orchestrator.model opus >/dev/null 2>&1 || { fail "nested set"; }
+  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['orchestrator']['model']=='opus', d" || { fail "nested orchestrator.model"; }
 
   # --- Idempotency: set same value twice, file unchanged, changed false ---
   before=$(cat .rota/config.json)
-  OUT=$(hvj config set --project orchestrator.model opus 2>/dev/null) || { echo "FAIL: re-set"; exit 1; }
+  OUT=$(hvj config set --project orchestrator.model opus 2>/dev/null) || { fail "re-set"; }
   after=$(cat .rota/config.json)
-  [ "$before" = "$after" ] || { echo "FAIL: idempotent re-set changed file"; exit 1; }
-  [ "$(echo "$OUT" | jget data.changed)" = "false" ] || { echo "FAIL: idempotent re-set should report changed false: $OUT"; exit 1; }
-  [ "$(echo "$OUT" | jget data.previous)" = "opus" ] || { echo "FAIL: re-set should report previous: $OUT"; exit 1; }
+  [ "$before" = "$after" ] || { fail "idempotent re-set changed file"; }
+  [ "$(echo "$OUT" | jget data.changed)" = "false" ] || { fail "idempotent re-set should report changed false: $OUT"; }
+  [ "$(echo "$OUT" | jget data.previous)" = "opus" ] || { fail "re-set should report previous: $OUT"; }
 
   # --- Preserves other keys ---
-  hvj config set learn.verify true >/dev/null || { echo "FAIL: add new section"; exit 1; }
+  hvj config set learn.verify true >/dev/null || { fail "add new section"; }
   python3 -c "
 import json
 d = json.load(open('.rota/config.json'))
 assert d['ship']['review'] is True, d
 assert d['orchestrator']['model'] == 'opus', d
 assert d['learn']['verify'] is True, d
-" || { echo "FAIL: preservation"; exit 1; }
+" || { fail "preservation"; }
 
   # --- JSON value types: number, false, array, string ---
-  hvj config set --project round.slots 42 >/dev/null 2>&1 || { echo "FAIL: number"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['round']['slots'] == 42 and isinstance(d['round']['slots'], int)" || { echo "FAIL: int parsing"; exit 1; }
+  hvj config set --project round.slots 42 >/dev/null 2>&1 || { fail "number"; }
+  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['round']['slots'] == 42 and isinstance(d['round']['slots'], int)" || { fail "int parsing"; }
 
-  OUT=$(hvj config set ship.review false) || { echo "FAIL: false"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['ship']['review'] is False" || { echo "FAIL: false parsing"; exit 1; }
-  [ "$(echo "$OUT" | jget data.previous)" = "true" ] || { echo "FAIL: false should report previous true: $OUT"; exit 1; }
+  OUT=$(hvj config set ship.review false) || { fail "false"; }
+  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['ship']['review'] is False" || { fail "false parsing"; }
+  [ "$(echo "$OUT" | jget data.previous)" = "true" ] || { fail "false should report previous true: $OUT"; }
 
-  hvj config set --project round.accounts '["a","b"]' >/dev/null 2>&1 || { echo "FAIL: array"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['round']['accounts'] == ['a','b'], d" || { echo "FAIL: array parsing"; exit 1; }
+  hvj config set --project round.accounts '["a","b"]' >/dev/null 2>&1 || { fail "array"; }
+  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['round']['accounts'] == ['a','b'], d" || { fail "array parsing"; }
 
   # --- Bare identifier falls back to string ---
-  hvj config set autonomy.level auto >/dev/null || { echo "FAIL: string fallback"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['autonomy']['level'] == 'auto'" || { echo "FAIL: string-auto"; exit 1; }
+  hvj config set autonomy.level auto >/dev/null || { fail "string fallback"; }
+  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['autonomy']['level'] == 'auto'" || { fail "string-auto"; }
 
   # --- A string that looks like JSON needs shell quoting to stay a string ---
-  hvj config set --project round.commands.claude '"true"' >/dev/null 2>&1 || { echo "FAIL: quoted string"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['round']['commands']['claude'] == 'true', d" || { echo "FAIL: quoted string value"; exit 1; }
+  hvj config set --project round.commands.claude '"true"' >/dev/null 2>&1 || { fail "quoted string"; }
+  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['round']['commands']['claude'] == 'true', d" || { fail "quoted string value"; }
 
   # --- Empty string is a valid value ---
-  hvj config set --project round.commands.claude '' >/dev/null 2>&1 || { echo "FAIL: empty value"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['round']['commands']['claude'] == '', d" || { echo "FAIL: empty value stored"; exit 1; }
+  hvj config set --project round.commands.claude '' >/dev/null 2>&1 || { fail "empty value"; }
+  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d['round']['commands']['claude'] == '', d" || { fail "empty value stored"; }
 
   # --- Bad inputs exit 2 and leave the file alone ---
   before=$(cat .rota/config.json)
   rc=0; "$ROTA_BIN" config set >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: missing args should exit 2, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "missing args should exit 2, got $rc"; }
   rc=0; "$ROTA_BIN" config set ship.review >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: missing value should exit 2, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "missing value should exit 2, got $rc"; }
   rc=0; "$ROTA_BIN" config set "" "x" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: empty key should exit 2, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "empty key should exit 2, got $rc"; }
   rc=0; "$ROTA_BIN" config set ".foo" "x" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: leading dot should exit 2, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "leading dot should exit 2, got $rc"; }
   rc=0; "$ROTA_BIN" config set "foo." "x" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: trailing dot should exit 2, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "trailing dot should exit 2, got $rc"; }
   # A key outside the schema is rejected (maintainer decision; old accepted any key).
   rc=0; "$ROTA_BIN" config set version 17 >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: key outside the schema should exit 2, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "key outside the schema should exit 2, got $rc"; }
   rc=0; "$ROTA_BIN" config set no.such.key 1 >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: unknown dotted key should exit 2, got $rc"; exit 1; }
-  [ "$before" = "$(cat .rota/config.json)" ] || { echo "FAIL: rejected sets changed the file"; exit 1; }
+  [ "$rc" = 2 ] || { fail "unknown dotted key should exit 2, got $rc"; }
+  [ "$before" = "$(cat .rota/config.json)" ] || { fail "rejected sets changed the file"; }
 
   # --- Missing config.json: verb creates it ---
   rm -f .rota/config.json
-  hvj config set autonomy.level auto >/dev/null || { echo "FAIL: missing file"; exit 1; }
-  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d == {'autonomy':{'level':'auto'},'rota':{'version':'0.21.0'}}" || { echo "FAIL: missing file content (an autonomy.level set also stamps rota.version, #1488)"; exit 1; }
+  hvj config set autonomy.level auto >/dev/null || { fail "missing file"; }
+  python3 -c "import json; d=json.load(open('.rota/config.json')); assert d == {'autonomy':{'level':'auto'},'rota':{'version':'0.21.0'}}" || { fail "missing file content (an autonomy.level set also stamps rota.version, #1488)"; }
 
   # --- A config that is not a JSON object is refused (5), file untouched ---
   echo '[1]' > .rota/config.json
   rc=0; "$ROTA_BIN" config set autonomy.level auto >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 5 ] || { echo "FAIL: non-object config should exit 5, got $rc"; exit 1; }
-  [ "$(cat .rota/config.json)" = "[1]" ] || { echo "FAIL: non-object config was rewritten"; exit 1; }
+  [ "$rc" = 5 ] || { fail "non-object config should exit 5, got $rc"; }
+  [ "$(cat .rota/config.json)" = "[1]" ] || { fail "non-object config was rewritten"; }
 ) || fail "config set assertions"
 rm -rf "$CFG_TMP"
 pass "config set nested / idempotent / typed values / preservation / errors / autocreate"

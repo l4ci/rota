@@ -61,9 +61,9 @@ echo '{"issues":{"source":"github"}}' > "$TMP_SDI/.rota/config.json"
   git init -q && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m seed
   export PATH="$TESTDIR/fakes:$PATH" FAKE_TRACKER_DB="$TMP_SDI/db.json" FAKE_TRACKER_LOG="$TMP_SDI/log"
   rc=0; OUT=$(hvj item field set 1 --name detail --value x 2>/dev/null) || rc=$?
-  [ "$rc" = 4 ] || { echo "FAIL detail[issues]: issues backend must refuse detail with exit 4, got $rc"; exit 1; }
-  [ "$(echo "$OUT" | jget data.changed)" = "false" ] || { echo "FAIL detail[issues]: refusal must report changed=false: $OUT"; exit 1; }
-  [ ! -s "$TMP_SDI/log" ] || { echo "FAIL detail[issues]: refusal must not call the tracker: $(cat "$TMP_SDI/log")"; exit 1; }
+  [ "$rc" = 4 ] || { fail "detail[issues]: issues backend must refuse detail with exit 4, got $rc"; }
+  [ "$(echo "$OUT" | jget data.changed)" = "false" ] || { fail "detail[issues]: refusal must report changed=false: $OUT"; }
+  [ ! -s "$TMP_SDI/log" ] || { fail "detail[issues]: refusal must not call the tracker: $(cat "$TMP_SDI/log")"; }
 ) || fail "detail[issues]: issues backend must refuse detail"
 pass "detail[issues]: issues backend still refuses detail, with no tracker call"
 

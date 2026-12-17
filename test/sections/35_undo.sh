@@ -119,19 +119,19 @@ p.write_text(json.dumps(d, indent=2) + "\n")
 PYEOF
 
   RC=0; OUT=$(hvj item reopen B01 2>/dev/null) || RC=$?
-  [ "$RC" = "0" ] || { echo "FAIL F24(a): expected exit 0, got $RC"; exit 1; }
-  [ "$(echo "$OUT" | jget data.changed)" = "true" ] || { echo "FAIL F24(a): changed should be true: $OUT"; exit 1; }
+  [ "$RC" = "0" ] || { fail "F24(a): expected exit 0, got $RC"; }
+  [ "$(echo "$OUT" | jget data.changed)" = "true" ] || { fail "F24(a): changed should be true: $OUT"; }
 
   # Active line restored under ## Bugs.
   grep -qE '^- \*\*\[B01\] \[P1\] Sample bug\.\*\* Body\.$' .rota/BACKLOG.md \
-    || { echo "FAIL F24(a): [B01] active line not restored"; exit 1; }
+    || { fail "F24(a): [B01] active line not restored"; }
   # ## Completed no longer references B01.
   if awk '/^## Completed/{f=1;next} /^## /{f=0} f' .rota/BACKLOG.md | grep '\[B01\]' >/dev/null; then
-    echo "FAIL F24(a): [B01] still present under ## Completed"; exit 1
+    fail "F24(a): [B01] still present under ## Completed"
   fi
   # since_refactor.bugs decremented 1 -> 0.
   NEW=$(python3 -c "import json; print(json.load(open('.rota/counters.json'))['since_refactor']['bugs'])")
-  [ "$NEW" = "0" ] || { echo "FAIL F24(a): since_refactor.bugs expected 0, got $NEW"; exit 1; }
+  [ "$NEW" = "0" ] || { fail "F24(a): since_refactor.bugs expected 0, got $NEW"; }
 ) || exit 1
 
 # ── (b) item reopen: restore from .rota/ARCHIVE.md ───────────────────────────
@@ -154,12 +154,12 @@ PYEOF
 ARCHEOF
 
   RC=0; hvj item reopen F02 >/dev/null 2>&1 || RC=$?
-  [ "$RC" = "0" ] || { echo "FAIL F24(b): expected exit 0, got $RC"; exit 1; }
+  [ "$RC" = "0" ] || { fail "F24(b): expected exit 0, got $RC"; }
 
   grep -qE '^- \*\*\[F02\] \[Minor\] Feature title\.\*\* Detail\.$' .rota/BACKLOG.md \
-    || { echo "FAIL F24(b): [F02] active line not restored under ## Features"; exit 1; }
+    || { fail "F24(b): [F02] active line not restored under ## Features"; }
   grep -q '\[F02\]' .rota/ARCHIVE.md \
-    && { echo "FAIL F24(b): [F02] still present in ARCHIVE.md"; exit 1; } \
+    && { fail "F24(b): [F02] still present in ARCHIVE.md"; } \
     || true
 ) || exit 1
 
@@ -179,14 +179,14 @@ PYEOF
   CT_BEFORE=$(cat .rota/counters.json)
 
   RC=0; OUT=$(hvj item reopen B07 2>/dev/null) || RC=$?
-  [ "$RC" = "0" ] || { echo "FAIL F24(c): expected exit 0, got $RC"; exit 1; }
+  [ "$RC" = "0" ] || { fail "F24(c): expected exit 0, got $RC"; }
 
   [ "$BL_BEFORE" = "$(cat .rota/BACKLOG.md)" ] \
-    || { echo "FAIL F24(c): BACKLOG.md changed on no-op restore"; exit 1; }
+    || { fail "F24(c): BACKLOG.md changed on no-op restore"; }
   [ "$CT_BEFORE" = "$(cat .rota/counters.json)" ] \
-    || { echo "FAIL F24(c): counters.json changed on no-op restore"; exit 1; }
+    || { fail "F24(c): counters.json changed on no-op restore"; }
   [ "$(echo "$OUT" | jget data.changed)" = "false" ] \
-    || { echo "FAIL F24(c): no-op restore should report changed=false: $OUT"; exit 1; }
+    || { fail "F24(c): no-op restore should report changed=false: $OUT"; }
 ) || exit 1
 
 # ── (d) item reopen: ID not found anywhere → exit 3 ──────────────────────────
@@ -194,7 +194,7 @@ PYEOF
   cd "$UNDO_TMP"
   build_undo_fixture "$UNDO_TMP"
   RC=0; hvj item reopen B99 >/dev/null 2>&1 || RC=$?
-  [ "$RC" = "3" ] || { echo "FAIL F24(d): expected exit 3, got $RC"; exit 1; }
+  [ "$RC" = "3" ] || { fail "F24(d): expected exit 3, got $RC"; }
 ) || exit 1
 
 # ── (e) item reopen: refactor commit subject → counter NOT decremented ────
@@ -228,10 +228,10 @@ p.write_text(json.dumps(d, indent=2) + "\n")
 PYEOF
 
   RC=0; hvj item reopen F08 >/dev/null 2>&1 || RC=$?
-  [ "$RC" = "0" ] || { echo "FAIL F24(e): expected exit 0, got $RC"; exit 1; }
+  [ "$RC" = "0" ] || { fail "F24(e): expected exit 0, got $RC"; }
   NEW=$(python3 -c "import json; print(json.load(open('.rota/counters.json'))['since_refactor']['features'])")
   [ "$NEW" = "0" ] \
-    || { echo "FAIL F24(e): since_refactor.features expected 0 (decrement skipped on refactor:), got $NEW"; exit 1; }
+    || { fail "F24(e): since_refactor.features expected 0 (decrement skipped on refactor:), got $NEW"; }
 ) || exit 1
 
 # ── (f) ship undo preview: plan printed, BACKLOG + HEAD untouched ──────────────
@@ -243,27 +243,27 @@ PYEOF
   HEAD_BEFORE=$(git rev-parse HEAD)
 
   RC=0; OUT=$(hvj ship undo 2>/dev/null) || RC=$?
-  [ "$RC" = "0" ] || { echo "FAIL F24(f): preview expected exit 0, got $RC"; exit 1; }
+  [ "$RC" = "0" ] || { fail "F24(f): preview expected exit 0, got $RC"; }
 
   [ "$(echo "$OUT" | jget data.applied)" = "false" ] \
-    || { echo "FAIL F24(f): preview should report applied=false: $OUT"; exit 1; }
+    || { fail "F24(f): preview should report applied=false: $OUT"; }
   [ "$(echo "$OUT" | jget data.changed)" = "false" ] \
-    || { echo "FAIL F24(f): preview should report changed=false: $OUT"; exit 1; }
+    || { fail "F24(f): preview should report changed=false: $OUT"; }
   [ "$(echo "$OUT" | jget data.cycle)" = "$MERGE_SHORT" ] \
-    || { echo "FAIL F24(f): cycle should be merge short hash $MERGE_SHORT: $OUT"; exit 1; }
+    || { fail "F24(f): cycle should be merge short hash $MERGE_SHORT: $OUT"; }
   [ "$(echo "$OUT" | jget data.items)" = '["F03"]' ] \
-    || { echo "FAIL F24(f): items should be [F03]: $OUT"; exit 1; }
+    || { fail "F24(f): items should be [F03]: $OUT"; }
   [ "$(echo "$OUT" | jget data.base)" = "main" ] \
-    || { echo "FAIL F24(f): base should be main: $OUT"; exit 1; }
+    || { fail "F24(f): base should be main: $OUT"; }
   echo "$OUT" | jget data.subject | grep '^merge: F03' >/dev/null \
-    || { echo "FAIL F24(f): subject should start 'merge: F03': $OUT"; exit 1; }
+    || { fail "F24(f): subject should start 'merge: F03': $OUT"; }
   echo "$OUT" | jget warnings | grep 'pass --apply' >/dev/null \
-    || { echo "FAIL F24(f): preview should warn 'pass --apply': $OUT"; exit 1; }
+    || { fail "F24(f): preview should warn 'pass --apply': $OUT"; }
 
   [ "$BL_BEFORE" = "$(cat .rota/BACKLOG.md)" ] \
-    || { echo "FAIL F24(f): dry-run modified BACKLOG.md"; exit 1; }
+    || { fail "F24(f): dry-run modified BACKLOG.md"; }
   [ "$(git rev-parse HEAD)" = "$HEAD_BEFORE" ] \
-    || { echo "FAIL F24(f): dry-run moved HEAD"; exit 1; }
+    || { fail "F24(f): dry-run moved HEAD"; }
 ) || exit 1
 
 # ── (f2) ship undo --cycle: unknown hash → exit 3, non-merge commit → exit 4 ──
@@ -271,12 +271,12 @@ PYEOF
   cd "$UNDO_TMP"
   build_undo_cycle "$UNDO_TMP"
   RC=0; hvj ship undo --cycle deadbeef >/dev/null 2>&1 || RC=$?
-  [ "$RC" = "3" ] || { echo "FAIL F24(f2): unknown --cycle expected exit 3, got $RC"; exit 1; }
+  [ "$RC" = "3" ] || { fail "F24(f2): unknown --cycle expected exit 3, got $RC"; }
   RC=0; hvj ship undo --cycle "$(git rev-list --max-parents=0 HEAD)" >/dev/null 2>&1 || RC=$?
-  [ "$RC" = "4" ] || { echo "FAIL F24(f2): non-merge --cycle expected exit 4, got $RC"; exit 1; }
-  OUT=$(hvj ship undo --cycle "$(git rev-parse HEAD)" 2>/dev/null) || { echo "FAIL F24(f2): --cycle HEAD preview failed"; exit 1; }
+  [ "$RC" = "4" ] || { fail "F24(f2): non-merge --cycle expected exit 4, got $RC"; }
+  OUT=$(hvj ship undo --cycle "$(git rev-parse HEAD)" 2>/dev/null) || { fail "F24(f2): --cycle HEAD preview failed"; }
   [ "$(echo "$OUT" | jget data.cycle)" = "$(git rev-parse --short HEAD)" ] \
-    || { echo "FAIL F24(f2): --cycle preview should name the merge: $OUT"; exit 1; }
+    || { fail "F24(f2): --cycle preview should name the merge: $OUT"; }
 ) || exit 1
 
 # ── (g) ship undo: orphan HEAD (no parents) → exit 4 ─────────────────────────
@@ -287,9 +287,9 @@ PYEOF
   cd "$UNDO_TMP"
   build_undo_fixture "$UNDO_TMP"
   RC=0; OUT=$(hvj ship undo 2>/dev/null) || RC=$?
-  [ "$RC" = "4" ] || { echo "FAIL F24(g): expected exit 4, got $RC"; exit 1; }
+  [ "$RC" = "4" ] || { fail "F24(g): expected exit 4, got $RC"; }
   [ "$(echo "$OUT" | jget data.blockedBy)" = "not a merge" ] \
-    || { echo "FAIL F24(g): blockedBy should be 'not a merge': $OUT"; exit 1; }
+    || { fail "F24(g): blockedBy should be 'not a merge': $OUT"; }
 ) || exit 1
 
 # ── (h) ship undo: dirty tree → exit 4 ───────────────────────────────────────
@@ -298,9 +298,9 @@ PYEOF
   build_undo_cycle "$UNDO_TMP"
   echo dirty >> seed.txt
   RC=0; OUT=$(hvj ship undo 2>/dev/null) || RC=$?
-  [ "$RC" = "4" ] || { echo "FAIL F24(h): dirty tree expected exit 4, got $RC"; exit 1; }
+  [ "$RC" = "4" ] || { fail "F24(h): dirty tree expected exit 4, got $RC"; }
   [ "$(echo "$OUT" | jget data.blockedBy)" = "dirty tree" ] \
-    || { echo "FAIL F24(h): blockedBy should be 'dirty tree': $OUT"; exit 1; }
+    || { fail "F24(h): blockedBy should be 'dirty tree': $OUT"; }
 ) || exit 1
 
 # ── (i) ship undo --apply round-trip: HEAD rolled back, BACKLOG restored ──────
@@ -312,30 +312,30 @@ PYEOF
   EXPECTED_HEAD=$(git rev-parse HEAD^1)
 
   RC=0; OUT=$(hvj ship undo --apply 2>/dev/null) || RC=$?
-  [ "$RC" = "0" ] || { echo "FAIL F24(i): --apply expected exit 0, got $RC"; exit 1; }
+  [ "$RC" = "0" ] || { fail "F24(i): --apply expected exit 0, got $RC"; }
   [ "$(echo "$OUT" | jget data.applied)" = "true" ] && [ "$(echo "$OUT" | jget data.changed)" = "true" ] \
-    || { echo "FAIL F24(i): --apply should report applied and changed: $OUT"; exit 1; }
+    || { fail "F24(i): --apply should report applied and changed: $OUT"; }
   [ "$(echo "$OUT" | jget data.restored)" = '["F03"]' ] \
-    || { echo "FAIL F24(i): restored should be [F03]: $OUT"; exit 1; }
+    || { fail "F24(i): restored should be [F03]: $OUT"; }
   [ "$(git rev-parse --short "$EXPECTED_HEAD")" = "$(echo "$OUT" | jget data.restoredTo)" ] \
-    || { echo "FAIL F24(i): restoredTo should be the pre-merge short hash: $OUT"; exit 1; }
+    || { fail "F24(i): restoredTo should be the pre-merge short hash: $OUT"; }
 
   AFTER=$(git rev-parse HEAD)
   [ "$AFTER" = "$EXPECTED_HEAD" ] \
-    || { echo "FAIL F24(i): HEAD expected $EXPECTED_HEAD (pre-merge), got $AFTER (was $BEFORE_HEAD)"; exit 1; }
+    || { fail "F24(i): HEAD expected $EXPECTED_HEAD (pre-merge), got $AFTER (was $BEFORE_HEAD)"; }
 
   grep -qE '^- \*\*\[F03\]' .rota/BACKLOG.md \
-    || { echo "FAIL F24(i): [F03] active line not restored under ## Features"; exit 1; }
+    || { fail "F24(i): [F03] active line not restored under ## Features"; }
   if awk '/^## Completed/{f=1;next} /^## /{f=0} f' .rota/BACKLOG.md | grep '\[F03\]' >/dev/null; then
-    echo "FAIL F24(i): [F03] still present under ## Completed after rollback"; exit 1
+    fail "F24(i): [F03] still present under ## Completed after rollback"
   fi
 
   # (j) Re-run on the now-rolled-back tree: no cycle merge is left and HEAD is
   # not a merge, so the refusal is "not a merge".
   RC=0; OUT=$(hvj ship undo 2>/dev/null) || RC=$?
-  [ "$RC" = "4" ] || { echo "FAIL F24(j): post-apply expected exit 4, got $RC"; exit 1; }
+  [ "$RC" = "4" ] || { fail "F24(j): post-apply expected exit 4, got $RC"; }
   [ "$(echo "$OUT" | jget data.blockedBy)" = "not a merge" ] \
-    || { echo "FAIL F24(j): blockedBy should be 'not a merge': $OUT"; exit 1; }
+    || { fail "F24(j): blockedBy should be 'not a merge': $OUT"; }
 ) || exit 1
 
 # ── (k) ship undo: non-`merge:` subject refused → exit 4 ─────────────────────
@@ -352,9 +352,9 @@ PYEOF
   git branch -q -d rota/F99-other
 
   RC=0; OUT=$(hvj ship undo 2>/dev/null) || RC=$?
-  [ "$RC" = "4" ] || { echo "FAIL F24(k): non-hv merge expected exit 4, got $RC"; exit 1; }
+  [ "$RC" = "4" ] || { fail "F24(k): non-hv merge expected exit 4, got $RC"; }
   [ "$(echo "$OUT" | jget data.blockedBy)" = "merge subject" ] \
-    || { echo "FAIL F24(k): blockedBy should be 'merge subject': $OUT"; exit 1; }
+    || { fail "F24(k): blockedBy should be 'merge subject': $OUT"; }
 ) || exit 1
 
 # ── (l) ship undo --apply: restore fails after the reset → exit 5 saying so ──
@@ -381,11 +381,11 @@ PYEOF
   EXPECTED_HEAD=$(git rev-parse HEAD^1)
 
   RC=0; OUT=$(hvj ship undo --apply 2>/dev/null) || RC=$?
-  [ "$RC" = "5" ] || { echo "FAIL F24(l): failed restore expected exit 5, got $RC: $OUT"; exit 1; }
+  [ "$RC" = "5" ] || { fail "F24(l): failed restore expected exit 5, got $RC: $OUT"; }
   echo "$OUT" | jget error.message | grep "reset already happened" >/dev/null \
-    || { echo "FAIL F24(l): exit 5 message must say the reset already happened: $OUT"; exit 1; }
+    || { fail "F24(l): exit 5 message must say the reset already happened: $OUT"; }
   [ "$(git rev-parse HEAD)" = "$EXPECTED_HEAD" ] \
-    || { echo "FAIL F24(l): the reset should have happened before the restore failed"; exit 1; }
+    || { fail "F24(l): the reset should have happened before the restore failed"; }
 ) || exit 1
 
 rm -rf "$UNDO_TMP"

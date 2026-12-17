@@ -260,6 +260,15 @@ check_section_conventions() {
     violations=$((violations + 1))
   fi
 
+  # #5621 — `{ echo "FAIL ..."; exit 1; }` bypasses fail(), so the runner reports
+  # a harness error instead of "Smoke assertions failed.". Use `fail "..."`.
+  matches=$(grep -nHE 'echo[[:space:]]+["'\'']\[?FAIL' "$sections_dir"/*.sh | grep -vE '^[^:]*:[0-9]*:[[:space:]]*#' || true)
+  if [ -n "$matches" ]; then
+    printf '\033[31merror: inline echo "FAIL..." in a section (use fail "..."):\033[0m\n' >&2
+    echo "$matches" >&2
+    violations=$((violations + 1))
+  fi
+
   # #579 — a bare `VAR=$(rota ...)` aborts the section silently under set -e
   # when the verb fails (#461 hid a failure this way). Capture the exit code
   # explicitly: `|| vfail`, `|| fail "..."` or `|| rc=$?`. The linter handles

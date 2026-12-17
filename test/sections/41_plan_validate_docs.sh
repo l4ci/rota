@@ -15,20 +15,20 @@ PVD_TMP="$(mktemp -d)"
   - Files: src/x.ts, docs/api/auth.md
   - Verify: build
 PLAN
-  OUT=$(hvj plan validate-docs M01-B07) || { echo "FAIL: exit non-zero"; exit 1; }
-  [ "$(jget data.valid <<<"$OUT")" = "false" ] || { echo "FAIL: expected valid false: $OUT"; exit 1; }
-  [ "$(jget 'data.mismatches[0].path' <<<"$OUT")" = "docs/api/auth.md" ] || { echo "FAIL: missing doc path in mismatches: $OUT"; exit 1; }
+  OUT=$(hvj plan validate-docs M01-B07) || { fail "exit non-zero"; }
+  [ "$(jget data.valid <<<"$OUT")" = "false" ] || { fail "expected valid false: $OUT"; }
+  [ "$(jget 'data.mismatches[0].path' <<<"$OUT")" = "docs/api/auth.md" ] || { fail "missing doc path in mismatches: $OUT"; }
   FIELD=$(jget 'data.mismatches[0].issue' <<<"$OUT")
-  grep -q "expected doc home" <<<"$FIELD" || { echo "FAIL: missing 'expected doc home' phrase: $OUT"; exit 1; }
+  grep -q "expected doc home" <<<"$FIELD" || { fail "missing 'expected doc home' phrase: $OUT"; }
   # Non-doc paths are silent.
-  [ "$(jget data.mismatches <<<"$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" = "1" ] || { echo "FAIL: non-doc path leaked into mismatches: $OUT"; exit 1; }
+  [ "$(jget data.mismatches <<<"$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" = "1" ] || { fail "non-doc path leaked into mismatches: $OUT"; }
   pass "T1: single-repo plan with missing doc home → warning"
 
   # 2. Single-repo: doc home exists → silent exit 0
   mkdir -p docs/api
-  OUT=$(hvj plan validate-docs M01-B07) || { echo "FAIL: exit non-zero with docs/ present"; exit 1; }
-  [ "$(jget data.valid <<<"$OUT")" = "true" ] || { echo "FAIL: expected valid true, got: $OUT"; exit 1; }
-  [ "$(jget data.mismatches <<<"$OUT")" = "[]" ] || { echo "FAIL: expected no mismatches, got: $OUT"; exit 1; }
+  OUT=$(hvj plan validate-docs M01-B07) || { fail "exit non-zero with docs/ present"; }
+  [ "$(jget data.valid <<<"$OUT")" = "true" ] || { fail "expected valid true, got: $OUT"; }
+  [ "$(jget data.mismatches <<<"$OUT")" = "[]" ] || { fail "expected no mismatches, got: $OUT"; }
   pass "T2: single-repo plan with existing doc home → silent"
 
   # 3. Indented Files: bullet form is parsed
@@ -42,8 +42,8 @@ PLAN
     - docs/howto/run.md
   - Verify: open
 PLAN
-  OUT=$(hvj plan validate-docs M01-B08) || { echo "FAIL: exit non-zero on indented form"; exit 1; }
-  [ "$(jget 'data.mismatches[0].path' <<<"$OUT")" = "docs/howto/run.md" ] || { echo "FAIL: indented Files: bullet not parsed: $OUT"; exit 1; }
+  OUT=$(hvj plan validate-docs M01-B08) || { fail "exit non-zero on indented form"; }
+  [ "$(jget 'data.mismatches[0].path' <<<"$OUT")" = "docs/howto/run.md" ] || { fail "indented Files: bullet not parsed: $OUT"; }
   pass "T3: indented 'Files:' bullet form is parsed"
 
   # 4. Stub placeholder is ignored (no false positive)
@@ -54,15 +54,15 @@ PLAN
   - Files: _(paths the orchestrator will touch or create)_
   - Verify: _(command or manual check that proves T1 done)_
 PLAN
-  OUT=$(hvj plan validate-docs M01-B09) || { echo "FAIL: exit non-zero on stub plan"; exit 1; }
-  [ "$(jget data.valid <<<"$OUT")" = "true" ] || { echo "FAIL: stub placeholder triggered a false positive: $OUT"; exit 1; }
+  OUT=$(hvj plan validate-docs M01-B09) || { fail "exit non-zero on stub plan"; }
+  [ "$(jget data.valid <<<"$OUT")" = "true" ] || { fail "stub placeholder triggered a false positive: $OUT"; }
   pass "T4: stub '_(...)_' Files: placeholder ignored"
 
   # 5. Missing plan → exit 3 (resolution); a malformed key → exit 2
   rc=0; hvj plan validate-docs M09-B99 >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "3" ] || { echo "FAIL: missing plan should exit 3, got $rc"; exit 1; }
+  [ "$rc" = "3" ] || { fail "missing plan should exit 3, got $rc"; }
   rc=0; hvj plan validate-docs NOPE-X >/dev/null 2>&1 || rc=$?
-  [ "$rc" = "2" ] || { echo "FAIL: malformed key should exit 2, got $rc"; exit 1; }
+  [ "$rc" = "2" ] || { fail "malformed key should exit 2, got $rc"; }
   pass "T5: missing plan exits 3, malformed key exits 2"
 )
 rm -rf "$PVD_TMP"
@@ -88,11 +88,11 @@ EOF
   - Files: docs/NN-architecture.md, src/api.ts
   - Verify: tests
 PLAN
-  OUT=$(hvj plan validate-docs M01-B07) || { echo "FAIL: exit non-zero"; exit 1; }
-  [ "$(jget 'data.mismatches[0].targetRepo' <<<"$OUT")" = "runlog" ] || { echo "FAIL: missing targetRepo runlog: $OUT"; exit 1; }
+  OUT=$(hvj plan validate-docs M01-B07) || { fail "exit non-zero"; }
+  [ "$(jget 'data.mismatches[0].targetRepo' <<<"$OUT")" = "runlog" ] || { fail "missing targetRepo runlog: $OUT"; }
   FIELD=$(jget 'data.mismatches[0].suggestion' <<<"$OUT")
   grep -q "sibling sub-repo 'runlog-docs'" <<<"$FIELD" || {
-    echo "FAIL: missing sibling -docs suggestion: $OUT"; exit 1;
+    fail "missing sibling -docs suggestion: $OUT"
   }
   pass "U1: umbrella sub-repo missing docs/ → suggests sibling <repo>-docs"
 
@@ -106,11 +106,11 @@ PLAN
 PLAN
   OUT=$(hvj plan validate-docs M01-B08) || vfail
   [ "$(jget 'data.mismatches[0].path' <<<"$OUT")" = "runlog/docs/NN-compliance.md" ] || {
-    echo "FAIL: umbrella-relative path not recognized: $OUT"; exit 1;
+    fail "umbrella-relative path not recognized: $OUT"
   }
   FIELD=$(jget 'data.mismatches[0].suggestion' <<<"$OUT")
   grep -q "sibling sub-repo 'runlog-docs'" <<<"$FIELD" || {
-    echo "FAIL: sibling suggestion missing on umbrella-relative form"; exit 1;
+    fail "sibling suggestion missing on umbrella-relative form"
   }
   pass "U2: umbrella-relative path '<repo>/docs/x.md' is normalized and flagged"
 
@@ -125,10 +125,10 @@ PLAN
 PLAN
   OUT=$(hvj plan validate-docs M01-F09) || vfail
   [ "$(jget 'data.mismatches[0].targetRepo' <<<"$OUT")" = "runlog" ] || {
-    echo "FAIL: should warn runlog (no docs/): $OUT"; exit 1;
+    fail "should warn runlog (no docs/): $OUT"
   }
   if [ -n "$(jget 'data.mismatches[1]' <<<"$OUT" 2>/dev/null)" ]; then
-    echo "FAIL: should NOT warn runlog-docs (has docs/): $OUT"; exit 1;
+    fail "should NOT warn runlog-docs (has docs/): $OUT"
   fi
   pass "U3: multi-repo plan validates each repo independently"
 
@@ -143,7 +143,7 @@ PLAN
   OUT=$(hvj plan validate-docs M01-T01) || vfail
   FIELD=$(jget 'data.mismatches[0].issue' <<<"$OUT")
   grep -q "sub-repo 'ghost' is not registered" <<<"$FIELD" || {
-    echo "FAIL: unregistered repo should be flagged: $OUT"; exit 1;
+    fail "unregistered repo should be flagged: $OUT"
   }
   pass "U4: plan tagged with unregistered sub-repo is flagged"
 )
