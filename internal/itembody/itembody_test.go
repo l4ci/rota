@@ -275,6 +275,16 @@ func TestSetSectionAcceptanceRoundTrip(t *testing.T) {
 	}
 }
 
+// A heading that only mentions acceptance is not the Acceptance section:
+// SetSection appends one and leaves that heading and its body alone.
+func TestSetSectionAcceptanceIgnoresOtherHeadings(t *testing.T) {
+	text := "## Out of acceptance scope\n- none\n"
+	want := "## Out of acceptance scope\n- none\n\n## Acceptance\n\n- [ ] new\n"
+	if got := SetSection(text, "acceptance", "- [ ] new"); got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
 // Canonicalizing a deeper Acceptance heading keeps its former siblings
 // siblings: repeated writes keep Pointers and Try it, Section reads only the
 // criteria, and nested subsections of a sibling keep their relative depth.
