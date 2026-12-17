@@ -145,12 +145,12 @@ func TestFindingSinceAssignMatchesAssignNote(t *testing.T) {
 	f := newMoveFx(t)
 	f.be.comments["12"] = []string{"early finding", note}
 	f.be.kinds["12"] = []string{"finding", "feedback"}
-	if findingSinceAssign(f.be, "12") {
+	if got, err := findingSinceAssign(f.be, "12"); err != nil || got {
 		t.Error("a finding before the assign note counted")
 	}
 	f.be.comments["12"] = append(f.be.comments["12"], "late finding")
 	f.be.kinds["12"] = append(f.be.kinds["12"], "finding")
-	if !findingSinceAssign(f.be, "12") {
+	if got, err := findingSinceAssign(f.be, "12"); err != nil || !got {
 		t.Error("a finding after the assign note did not count")
 	}
 }

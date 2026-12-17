@@ -74,27 +74,34 @@ func (e Env) issuesOfPRs(prs []tracker.PR, skip string) map[tracker.IssueKey]tra
 // releases the item like a merged one (#1545). That is deliberate: no code will
 // arrive for it, and holding forever would strand the item with no signal. It
 // turns ready for a worker, who can dispute it if the finding is moot.
-func deferredDependency(be backlog.Backend, it backlog.Item, open map[int]bool) int {
+//
+// An item whose body cannot be read is not known to be free of the hold, so the
+// error comes back for the caller to hold it on.
+func deferredDependency(be backlog.Backend, it backlog.Item, open map[int]bool) (int, error) {
 	if len(open) == 0 {
-		return 0
+		return 0, nil
 	}
-	for _, n := range deferredSources(be, it) {
+	sources, err := deferredSources(be, it)
+	for _, n := range sources {
 		if open[n] {
-			return n
+			return n, nil
 		}
 	}
-	return 0
+	return 0, err
 }
 
 // deferredSources is the PRs a deferred finding's Related names, none for any
 // other item.
-func deferredSources(be backlog.Backend, it backlog.Item) []int {
+func deferredSources(be backlog.Backend, it backlog.Item) ([]int, error) {
 	if it.Fields.Related == "" {
-		return nil
+		return nil, nil
 	}
-	body, _, _ := be.Detail(it.ID)
+	body, _, err := be.Detail(it.ID)
+	if err != nil {
+		return nil, err
+	}
 	if !verdict.IsDeferredFinding(body) {
-		return nil
+		return nil, nil
 	}
 	var out []int
 	for _, ref := range strings.FieldsFunc(it.Fields.Related, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
@@ -102,5 +109,5 @@ func deferredSources(be backlog.Backend, it backlog.Item) []int {
 			out = append(out, n)
 		}
 	}
-	return out
+	return out, nil
 }

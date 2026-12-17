@@ -9,8 +9,8 @@ BB_TMP="$(mktemp -d)"
   git config user.email t@t && git config user.name t
   git checkout -q -b main 2>/dev/null || git branch -m main
   echo seed > seed.txt && git add seed.txt && git commit -q -m "seed"
-  OUT=$(hvj git base) || { echo "FAIL git base: exit non-zero: $OUT"; exit 1; }
-  [ "$(jget data.base <<<"$OUT")" = "main" ] || { echo "FAIL git base: expected 'main', got '$OUT'"; exit 1; }
+  OUT=$(hvj git base) || { fail "git base: exit non-zero: $OUT"; }
+  [ "$(jget data.base <<<"$OUT")" = "main" ] || { fail "git base: expected 'main', got '$OUT'"; }
 )
 rm -rf "$BB_TMP"
 pass "git base resolves 'main' in a fresh git repo"
@@ -28,8 +28,8 @@ BB2_TMP="$(mktemp -d)"
   git checkout -q main
   mkdir -p .rota
   printf '{"git":{"baseBranch":"develop"}}\n' > .rota/config.json
-  OUT=$(hvj git base) || { echo "FAIL git base config override: exit non-zero: $OUT"; exit 1; }
-  [ "$(jget data.base <<<"$OUT")" = "develop" ] || { echo "FAIL git base config override: expected 'develop', got '$OUT'"; exit 1; }
+  OUT=$(hvj git base) || { fail "git base config override: exit non-zero: $OUT"; }
+  [ "$(jget data.base <<<"$OUT")" = "develop" ] || { fail "git base config override: expected 'develop', got '$OUT'"; }
 )
 rm -rf "$BB2_TMP"
 pass "git base respects git.baseBranch config override"
@@ -40,18 +40,18 @@ MB_TMP="$(mktemp -d)"
   cd "$MB_TMP"
   mkdir -p .rota
   git init -q && git config user.email t@t && git config user.name t
-  OUT=$(hvj block knowledge) || { echo "FAIL: block knowledge exit non-zero: $OUT"; exit 1; }
-  [ "$(jget data.status <<<"$OUT")" = "created" ] || { echo "FAIL: expected 'created', got '$OUT'"; exit 1; }
-  [ "$(jget data.changed <<<"$OUT")" = "true" ] || { echo "FAIL: expected changed true: $OUT"; exit 1; }
-  grep -q "<!-- rota-knowledge-start -->" CLAUDE.md || { echo "FAIL: marker missing"; exit 1; }
-  grep -q "no topics yet" CLAUDE.md || { echo "FAIL: empty msg missing"; exit 1; }
+  OUT=$(hvj block knowledge) || { fail "block knowledge exit non-zero: $OUT"; }
+  [ "$(jget data.status <<<"$OUT")" = "created" ] || { fail "expected 'created', got '$OUT'"; }
+  [ "$(jget data.changed <<<"$OUT")" = "true" ] || { fail "expected changed true: $OUT"; }
+  grep -q "<!-- rota-knowledge-start -->" CLAUDE.md || { fail "marker missing"; }
+  grep -q "no topics yet" CLAUDE.md || { fail "empty msg missing"; }
 
   mkdir -p .rota
   printf '# Knowledge\n\n## Build\n- details\n\n## Testing\n- more\n' > .rota/KNOWLEDGE.md
-  OUT=$(hvj block knowledge) || { echo "FAIL: block knowledge exit non-zero: $OUT"; exit 1; }
-  [ "$(jget data.status <<<"$OUT")" = "updated" ] || { echo "FAIL: expected 'updated', got '$OUT'"; exit 1; }
-  grep -q "^- Build" CLAUDE.md || { echo "FAIL: Build topic missing"; exit 1; }
-  grep -q "^- Testing" CLAUDE.md || { echo "FAIL: Testing topic missing"; exit 1; }
+  OUT=$(hvj block knowledge) || { fail "block knowledge exit non-zero: $OUT"; }
+  [ "$(jget data.status <<<"$OUT")" = "updated" ] || { fail "expected 'updated', got '$OUT'"; }
+  grep -q "^- Build" CLAUDE.md || { fail "Build topic missing"; }
+  grep -q "^- Testing" CLAUDE.md || { fail "Testing topic missing"; }
 
 )
 rm -rf "$MB_TMP"
@@ -67,11 +67,11 @@ BS_TMP="$(mktemp -d)"
 Custom intro.
 
 - Topic A"
-  OUT=$(printf '%s' "$CUSTOM_BODY" | hvj block decisions --body-file -) || { echo "FAIL: block decisions exit non-zero: $OUT"; exit 1; }
-  [ "$(jget data.status <<<"$OUT")" = "created" ] || { echo "FAIL: expected 'created', got '$OUT'"; exit 1; }
-  grep -q "<!-- rota-decisions-start -->" CLAUDE.md || { echo "FAIL: start marker missing"; exit 1; }
-  grep -q "<!-- rota-decisions-end -->" CLAUDE.md || { echo "FAIL: end marker missing"; exit 1; }
-  grep -q "Topic A" CLAUDE.md || { echo "FAIL: body content missing"; exit 1; }
+  OUT=$(printf '%s' "$CUSTOM_BODY" | hvj block decisions --body-file -) || { fail "block decisions exit non-zero: $OUT"; }
+  [ "$(jget data.status <<<"$OUT")" = "created" ] || { fail "expected 'created', got '$OUT'"; }
+  grep -q "<!-- rota-decisions-start -->" CLAUDE.md || { fail "start marker missing"; }
+  grep -q "<!-- rota-decisions-end -->" CLAUDE.md || { fail "end marker missing"; }
+  grep -q "Topic A" CLAUDE.md || { fail "body content missing"; }
 )
 rm -rf "$BS_TMP"
 pass "block decisions --body-file - writes stdin body wrapped in markers"
@@ -90,7 +90,7 @@ HEAL_TMP="$(mktemp -d)"
   printf '# MILESTONES\n\n## Active milestones\n\n_(none)_\n\n## Milestones\n\n### M99 — Foo\n\n**Status:** archived\n' > .rota/MILESTONES.md
   touch CLAUDE.md
   git add . && git commit -q -m "seed"
-  hvj milestone index >/dev/null || { echo "FAIL: milestone index exit non-zero"; exit 1; }
+  hvj milestone index >/dev/null || { fail "milestone index exit non-zero"; }
   python3 -c "
 import re, sys
 ms = open('.rota/MILESTONES.md').read()
@@ -98,7 +98,7 @@ m = re.search(r'### M99 — Foo\n\n\*\*Status:\*\* (\w+)', ms)
 if not (m and m.group(1) == 'planned'):
     print('heal failed; Status line:', m.group(0) if m else 'not found', file=sys.stderr)
     sys.exit(1)
-" || { echo "FAIL: milestone index did not heal archived -> planned"; exit 1; }
+" || { fail "milestone index did not heal archived -> planned"; }
 )
 rm -rf "$HEAL_TMP"
 pass "milestone index heals stale 'archived' Status line to match frontmatter"

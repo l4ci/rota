@@ -55,6 +55,20 @@ func TestInheritProfileLaunchesWithoutModel(t *testing.T) {
 	}
 }
 
+func TestInheritRefusesLeftoverModelPlaceholder(t *testing.T) {
+	cfg := ConfigFor(cfgOf(t, `{"round":{"profile":"inherit","commands":{"claude":"claude -m {model} --dangerously-skip-permissions"}}}`), Claude)
+	got, err := (claude{}).Launch(cfg, "")
+	if err == nil || !strings.Contains(err.Error(), "holds {model} but no model was chosen") {
+		t.Fatalf("want the codex/opencode refusal, got %q, %v", got, err)
+	}
+	if want := (claude{}).CommandKey(); !strings.Contains(err.Error(), want) {
+		t.Errorf("refusal must name %s: %v", want, err)
+	}
+	if got, err := (claude{}).Launch(cfg, "haiku"); err != nil || got != "claude -m haiku --dangerously-skip-permissions" {
+		t.Errorf("a chosen model fills it: %q, %v", got, err)
+	}
+}
+
 func TestResumeFlag(t *testing.T) {
 	for cmd, want := range map[string]string{
 		"claude --model sonnet":                 "",

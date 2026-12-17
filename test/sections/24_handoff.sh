@@ -12,11 +12,11 @@ HANDOFF_TMP="$(mktemp -d)"
   handoff() {
     local want_path="$1" want_exists="$2" label="$3"; shift 3
     local out
-    out="$(hvj status handoff "$@")" || { echo "FAIL: $label: exit $?"; exit 1; }
+    out="$(hvj status handoff "$@")" || { fail "$label: exit $?"; }
     [ "$(echo "$out" | jget data.path)" = "$want_path" ] \
-      || { echo "FAIL: $label path (want $want_path, got: $out)"; exit 1; }
+      || { fail "$label path (want $want_path, got: $out)"; }
     [ "$(echo "$out" | jget data.exists)" = "$want_exists" ] \
-      || { echo "FAIL: $label exists (want $want_exists, got: $out)"; exit 1; }
+      || { fail "$label exists (want $want_exists, got: $out)"; }
   }
 
   # --- Read mode: no handoff present → path null, exists false ---
@@ -49,15 +49,15 @@ HANDOFF_TMP="$(mktemp -d)"
 
   # --- Missing branch arg → exit 2 (usage) ---
   rc=0; "$ROTA_BIN" status handoff >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: missing branch should exit 2, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "missing branch should exit 2, got $rc"; }
 
   # --- Unknown flag → exit 2 ---
   rc=0; "$ROTA_BIN" status handoff --bogus "rota/x" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: unknown flag should exit 2, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "unknown flag should exit 2, got $rc"; }
 
   # --- Unregistered --repo → exit 3 (resolution) ---
   rc=0; "$ROTA_BIN" status handoff --repo nonexistent "rota/x" >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 3 ] || { echo "FAIL: unregistered --repo should exit 3, got $rc"; exit 1; }
+  [ "$rc" = 3 ] || { fail "unregistered --repo should exit 3, got $rc"; }
 )
 rm -rf "$HANDOFF_TMP"
 pass "status handoff lookup + canonical modes, umbrella fallback, error cases"

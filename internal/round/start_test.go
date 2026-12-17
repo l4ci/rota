@@ -599,22 +599,22 @@ func TestFootprintIgnoresComments(t *testing.T) {
 	}
 	be.comments["23"] = []string{"touches internal/cli/tree.go"}
 
-	if got := itemFootprint(be, "20", tracked, nil); !reflect.DeepEqual(got, []string{"internal/worker/pool.go"}) {
+	if got := footprintOf(be, "20", tracked, nil); !reflect.DeepEqual(got, []string{"internal/worker/pool.go"}) {
 		t.Errorf("comment leaked into ## Files: %v", got)
 	}
-	if got := itemFootprint(be, "21", tracked, nil); !reflect.DeepEqual(got, []string{"internal/worker/pool.go"}) {
+	if got := footprintOf(be, "21", tracked, nil); !reflect.DeepEqual(got, []string{"internal/worker/pool.go"}) {
 		t.Errorf("non-bullet line counted: %v", got)
 	}
-	if got := itemFootprint(be, "23", tracked, nil); !reflect.DeepEqual(got, []string{"internal/cli/tree.go"}) {
+	if got := footprintOf(be, "23", tracked, nil); !reflect.DeepEqual(got, []string{"internal/cli/tree.go"}) {
 		t.Errorf("comments must feed the fallback: %v", got)
 	}
 
-	flight := []InFlight{{Slot: "ben", Issue: "22", Paths: itemFootprint(be, "22", tracked, nil)}}
+	flight := []InFlight{{Slot: "ben", Issue: "22", Paths: footprintOf(be, "22", tracked, nil)}}
 	r, _ := AssessScoped(be, "20", tracked, nil, flight, false, "", false)
 	if len(r.Overlaps) != 0 {
 		t.Errorf("false overlap from claim comments: %+v", r.Overlaps)
 	}
-	flight = []InFlight{{Slot: "ben", Issue: "21", Paths: itemFootprint(be, "21", tracked, nil)}}
+	flight = []InFlight{{Slot: "ben", Issue: "21", Paths: footprintOf(be, "21", tracked, nil)}}
 	r, _ = AssessScoped(be, "20", tracked, nil, flight, false, "", false)
 	if len(r.Overlaps) != 1 || r.Overlaps[0].Paths[0] != "internal/worker/pool.go" {
 		t.Errorf("real shared file must overlap: %+v", r.Overlaps)
@@ -715,4 +715,10 @@ func TestFootprintKeepsDotPaths(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v want %v", got, want)
 	}
+}
+
+// footprintOf is an item's footprint as readiness computes it.
+func footprintOf(be backlog.Backend, id string, tracked, shared []string) []string {
+	paths, _, _ := itemFacts(be, id, tracked, shared)
+	return paths
 }

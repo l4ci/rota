@@ -52,9 +52,9 @@ BEFORE_BUGS=$(python3 -c 'import json; print(json.load(open(".rota/counters.json
 (
   cd subdir
   ID=$(hvj id next --kind bugs | jget data.id) || vfail
-  [ -n "$ID" ] || { echo "FAIL: id next from subdir produced empty"; exit 1; }
+  [ -n "$ID" ] || { fail "id next from subdir produced empty"; }
   # The new ID lands in the umbrella's counters.json, not the subdir's.
-  [ ! -f .rota/counters.json ] || { echo "FAIL: id next created subdir/.rota/"; exit 1; }
+  [ ! -f .rota/counters.json ] || { fail "id next created subdir/.rota/"; }
 )
 [ -f .rota/counters.json ] || fail "self-locate: umbrella counters.json missing"
 AFTER_BUGS=$(python3 -c 'import json; print(json.load(open(".rota/counters.json"))["bugs"])')
@@ -90,23 +90,23 @@ UMB_TMP="$(mktemp -d)"
 
   # git base: usage error at an umbrella root without --repo (exit 2)
   rc=0; "$ROTA_BIN" git base >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: git base should exit 2 on umbrella, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "git base should exit 2 on umbrella, got $rc"; }
 
   # ship merge: refuses without --repo
   rc=0; echo "msg" | "$ROTA_BIN" ship merge feat-x --body-file - >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: ship merge should exit 2 on umbrella without --repo, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "ship merge should exit 2 on umbrella without --repo, got $rc"; }
 
   # ship pr: refuses without --repo
   rc=0; echo "body" | "$ROTA_BIN" ship pr feat-x --title "title" --body-file - >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: ship pr should exit 2 on umbrella without --repo, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "ship pr should exit 2 on umbrella without --repo, got $rc"; }
 
   # ship body: usage error at an umbrella root
   rc=0; "$ROTA_BIN" ship body feat-x >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: ship body should exit 2 on umbrella, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "ship body should exit 2 on umbrella, got $rc"; }
 
   # review scope: usage error at an umbrella root
   rc=0; "$ROTA_BIN" review scope feat-x >/dev/null 2>&1 || rc=$?
-  [ "$rc" = 2 ] || { echo "FAIL: review scope should exit 2 on umbrella, got $rc"; exit 1; }
+  [ "$rc" = 2 ] || { fail "review scope should exit 2 on umbrella, got $rc"; }
 )
 rm -rf "$UMB_TMP"
 pass "B02 umbrella-cwd guards: 5 verbs refuse cleanly at an umbrella root"
@@ -118,7 +118,7 @@ echo '{"bugs":7,"features":0,"tasks":0,"milestones":0}' > "$F42_TMP/.rota/counte
 (
   cd "$F42_TMP/repo-a"
   ID=$(hvj id next --kind bugs | jget data.id) || vfail
-  [ "$ID" = "B08" ] || { echo "FAIL: F42: id next from sub-cwd: expected B08 (test umbrella), got '$ID'"; exit 1; }
+  [ "$ID" = "B08" ] || { fail "F42: id next from sub-cwd: expected B08 (test umbrella), got '$ID'"; }
 )
 AFTER_BUGS=$(python3 -c 'import json; print(json.load(open("'"$F42_TMP/.rota/counters.json"'"))["bugs"])')
 [ "$AFTER_BUGS" = "8" ] || fail "F42: test umbrella counters.json not incremented (expected 8, got $AFTER_BUGS)"

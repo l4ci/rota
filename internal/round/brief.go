@@ -136,7 +136,10 @@ func outOfScope(be backlog.Backend, id string) string { return sectionText(be, i
 // sectionText is the item's "## <name>" section as a brief quotes it, "" when
 // it has none.
 func sectionText(be backlog.Backend, id, name string) string {
-	text, _, _ := be.Detail(id)
+	text, _, err := be.Detail(id)
+	if err != nil {
+		return unreadableIssue(err)
+	}
 	var keep []string
 	for _, l := range strings.Split(secpkg.Body(text, name), "\n") {
 		// Lines that mimic the signature or a sentinel never ride in a signed brief.
@@ -148,10 +151,26 @@ func sectionText(be backlog.Backend, id, name string) string {
 	return clipIssueText(strings.TrimSpace(strings.Join(keep, "\n")))
 }
 
+// unreadableIssue stands in for a quoted section when the issue text could not
+// be read, so the brief says so rather than reading as an issue with no section.
+func unreadableIssue(err error) string {
+	why := strings.Join(strings.Fields(err.Error()), " ")
+	if mimicsSentinel(why) {
+		why = "see the orchestrator"
+	}
+	if len(why) > 200 {
+		why = strings.TrimSpace(strings.ToValidUTF8(why[:200], "")) + "..."
+	}
+	return "[issue text unreadable when this brief was built (" + why + "): read the issue yourself]"
+}
+
 // touches is the item's "## Touches" entries as a brief quotes them, one "- "
 // bullet each in the issue's own spelling, "" when it declares none.
 func touches(be backlog.Backend, id string) string {
-	text, _, _ := be.Detail(id)
+	text, _, err := be.Detail(id)
+	if err != nil {
+		return unreadableIssue(err)
+	}
 	var keep []string
 	withheld := 0
 	for _, e := range touchEntries(text) {

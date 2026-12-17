@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -131,16 +130,7 @@ func (codex) Tiers() TierRule { return TierRule{} }
 // Configured is whether the project uses Codex at all: a Codex tier map, a
 // named Codex home, a custom Codex command or Codex as the first round.harnesses entry.
 func (c codex) Configured(cfg Config) bool {
-	if cfg.ProjectKind == Codex {
-		return true
-	}
-	if cfg.TierMap {
-		return true
-	}
-	if len(c.Accounts(cfg).Entries) > 0 {
-		return true
-	}
-	return strings.TrimSpace(cfg.Command) != ""
+	return homeKindConfigured(cfg, Codex, c.Accounts(cfg))
 }
 
 // CodexEfforts are the model_reasoning_effort values every Codex model lists as
@@ -347,19 +337,19 @@ func (c codex) Preflight(ctx context.Context, p Probe, o PreflightOpts) (Setup, 
 	if o.Worktree == "" {
 		return set, refuse(Resolution, "slot '%s' has no worktree to trust", o.Slot)
 	}
-	acct, _ := PickHomeAccount(o.Accounts, o.Account, o.Load)
-	home := acct.Home
-	if acct.Name != "" && home == "" {
-		return set, refuse(Usage, "round.accounts codex account '%s' has no dir", acct.Name)
+	acct, err := pickPreflightAccount(o, Codex)
+	if err != nil {
+		return set, err
 	}
+	home := acct.Home
 	set.Home, set.Account = home, acct.Name
 	who := "Codex"
 	if acct.Name != "" {
 		who = fmt.Sprintf("Codex account '%s' (CODEX_HOME=%s)", acct.Name, home)
 	}
 
-	if err := os.MkdirAll(set.StateDir, 0o700); err != nil {
-		return set, refuse(Unavailable, "cannot create the slot state directory %s: %v", set.StateDir, err)
+	if err := makeSlotStateDir(set.StateDir); err != nil {
+		return set, err
 	}
 	v, f := CheckCodexVersion(ctx, p, bin, home)
 	if f != nil {

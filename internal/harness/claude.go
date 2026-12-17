@@ -30,7 +30,7 @@ func (claude) CommandKey() string { return config.RoundCommandsClaudeKey }
 // A model chosen for the dispatch (a round's tier, C9) replaces round.tiers.claude.standard
 // in the default command and fills the {model} placeholder of a custom one; a
 // custom command without the placeholder runs as written (ModelApplies).
-func (claude) Launch(cfg Config, chosen string) (string, error) {
+func (c claude) Launch(cfg Config, chosen string) (string, error) {
 	model := cfg.StandardModel
 	if chosen != "" {
 		model = chosen
@@ -41,6 +41,9 @@ func (claude) Launch(cfg Config, chosen string) (string, error) {
 		if model == "" {
 			// Stripping the flag leaves a gap; collapse it on this path only.
 			s = strings.Join(strings.Fields(modelFlag.ReplaceAllString(s, "")), " ")
+			if strings.Contains(s, ModelPlaceholder) {
+				return "", errUnsetModel(c.CommandKey())
+			}
 		}
 		return strings.ReplaceAll(s, ModelPlaceholder, model), nil
 	}

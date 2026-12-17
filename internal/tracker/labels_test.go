@@ -343,7 +343,7 @@ func TestLabelMetadataLeavesReviewValidationAtConsumer(t *testing.T) {
 		t.Fatalf("tracker validated an unrelated review policy: %v", err)
 	}
 	s := SettingsFromConfig(cfg)
-	label, ok := labelMetadata("ready-custom", s.Labels)
+	label, ok := labelMetadata("ready-custom", s.Labels, LabelMatcher{})
 	if !ok || label.Description != "Work is ready for review." {
 		t.Fatalf("review policy error lost configured label metadata: %+v, %v", label, ok)
 	}

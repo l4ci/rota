@@ -17,9 +17,14 @@ func launchDefaultModel(cfg Config, model, defaultCommand, strip, commandKey str
 			cmd = strings.Replace(cmd, strip, "", 1)
 		}
 	} else if model == "" && strings.Contains(cmd, ModelPlaceholder) {
-		return "", refuse(Usage, "%s holds {model} but no model was chosen: pass a tier model (round assign) or drop the placeholder", commandKey)
+		return "", errUnsetModel(commandKey)
 	}
 	return strings.ReplaceAll(cmd, ModelPlaceholder, model), nil
+}
+
+// errUnsetModel is the refusal for a custom command that holds {model} when no model was chosen.
+func errUnsetModel(commandKey string) error {
+	return refuse(Usage, "%s holds {model} but no model was chosen: pass a tier model (round assign) or drop the placeholder", commandKey)
 }
 
 // scanLaunch finds the first matching token after binary. A wrapper's tokens
