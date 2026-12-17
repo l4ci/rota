@@ -1,8 +1,11 @@
+TMP_LIFECYCLE="$(mktemp -d)"
+(
+  cd "$TMP_LIFECYCLE"
+  git init -q
+  mkdir -p .rota
+
 # F03 — Knowledge promotion lifecycle (tier sidecar + auto-promotion + contradictions)
 echo "F03: knowledge-tier sidecar"
-
-# Clean any stale state from prior sections
-rm -f .rota/knowledge-tier.json .rota/knowledge-contradictions.json
 
 # Seed KNOWLEDGE.md with three titled bullets and verify migration stamps them
 cat > .rota/KNOWLEDGE.md <<'EOF'
@@ -144,5 +147,5 @@ TIER=$(hvj knowledge tier get --topic "Architecture" --title "Qux rule" | jget d
 [ "$TIER" = "provisional" ] || fail "new bullet from add should be provisional in sidecar; got $TIER"
 pass "knowledge add initializes new bullet as provisional"
 
-# Cleanup
-rm -f .rota/knowledge-tier.json .rota/knowledge-contradictions.json
+)
+rm -rf "$TMP_LIFECYCLE"

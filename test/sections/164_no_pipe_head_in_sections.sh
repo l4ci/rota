@@ -1,9 +1,20 @@
 echo "no section reads a first line through a pipe into head under pipefail (#1242)"
 # lint-trigger: test/sections/*
-# `printf '%s\n' "$X" | head -1` exits 141 when head closes the pipe before printf has written
-# everything (output over one stdio buffer); the runner's set -eo pipefail then kills the shard
-# with no FAIL line. About 1 run in 1500 on an 8 KB payload, so a section that passes alone dies
-# in the sharded gate. Take the first line by expansion: ${X%%$'\n'*}.
-HITS=$(grep -nE "printf [^|]*\| *head -n? ?-?1\b" "$REPO"/test/sections/*.sh | grep -v "/164_" | grep -v '^[^:]*:[0-9]*:[[:space:]]*#' || true)
-[ -z "$HITS" ] || fail "printf piped into head -1 in a section (SIGPIPE under pipefail): $HITS"
-pass "no printf | head -1 pipeline in test/sections"
+# The runner enforces this rule before every subset; exercise the shared check
+# against fixtures so its rejection does not depend on selecting this section.
+TMP_HEAD="$(mktemp -d)"
+mkdir -p "$TMP_HEAD/bad" "$TMP_HEAD/good"
+for head_cmd in 'head -1' 'head -n1' 'head -n 1'; do
+  printf '%s\n' 'printf "%s\n" "$X" | '"$head_cmd" > "$TMP_HEAD/bad/x.sh"
+  rc=0
+  OUT=$(check_section_conventions "$TMP_HEAD/bad" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "section conventions accepted printf piped into $head_cmd"
+  case "$OUT" in *"x.sh:1:"*) ;; *) fail "pipeline diagnostic must name the source line: $OUT" ;; esac
+done
+printf '# %s\n' 'printf "%s\n" "$X" | '"$head_cmd" > "$TMP_HEAD/good/x.sh"
+cat >> "$TMP_HEAD/good/x.sh" <<'GOOD'
+FIRST=${X%%$'\n'*}
+GOOD
+check_section_conventions "$TMP_HEAD/good" || fail "section conventions rejected comments or first-line expansion"
+rm -rf "$TMP_HEAD"
+pass "section conventions reject printf piped into head -1 and accept first-line expansion"

@@ -102,12 +102,6 @@ printf '{"git":{"baseBranch":"main"}}\n' > "$P/.rota/config.json"
 pass "D1: Stop blocks at 75 and 99, passes at 74, for workers, without a lease, on stale state and on bad config"
 
 # --- loop prevention ----------------------------------------------------------
-python3 - "$SESS" <<'PY'
-import json, sys
-p = sys.argv[1]; s = json.load(open(p))
-s.pop("orchestratorHandoff", None)
-json.dump(s, open(p, "w"))
-PY
 dump_pct 90
 [ "$(stop_in false | oh "$ORCH" hook stop | jget decision)" = "block" ] || fail "D1: first stop should block"
 mkdir -p "$P/.rota/handoff"

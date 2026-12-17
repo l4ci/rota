@@ -1,15 +1,5 @@
 echo "F02: debug counter Iron Law gate"
 
-# ── standalone fallbacks (runner.sh sets these; define here for direct bash invocation) ──
-_SECTION_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-_REPO_ROOT="$(cd "$_SECTION_DIR/../.." && pwd)"
-: "${TMP:=$(mktemp -d)}"
-# Define pass/fail if not sourced from lib.sh
-if ! declare -f pass >/dev/null 2>&1; then
-  pass() { printf '  \033[32mOK\033[0m  %s\n' "$1"; }
-  fail() { printf '  \033[31mFAIL\033[0m %s\n' "$1"; exit 1; }
-fi
-
 # ── fixture ─────────────────────────────────────────────────────────────────
 TMP_DEBUG="$(mktemp -d)"
 
