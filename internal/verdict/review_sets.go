@@ -81,13 +81,7 @@ func latestPerHarness(records []Record, kinds []string, head string) []Record {
 			}
 			continue
 		}
-		seen := map[string]bool{}
-		for i := len(records) - 1; i >= 0; i-- {
-			if r := records[i]; r.Kind == kind && AtHead(r, head) && !seen[r.Harness] {
-				seen[r.Harness] = true
-				out = append(out, r)
-			}
-		}
+		out = append(out, latestCross(records, func(r Record) bool { return AtHead(r, head) })...)
 	}
 	return out
 }
@@ -104,18 +98,25 @@ func DeliveryBranchRecords(records []Record) []Record {
 			}
 			continue
 		}
-		seen := map[string]bool{}
-		var cross []Record
-		for i := len(records) - 1; i >= 0; i-- {
-			if r := records[i]; r.Kind == kind && !seen[r.Harness] {
-				seen[r.Harness] = true
-				cross = append(cross, r)
-			}
-		}
+		cross := latestCross(records, nil)
 		// Oldest first: a first post creates comments in this order, and
 		// recovery reads comment order as recency (CrossAtBy takes the newest).
 		slices.Reverse(cross)
 		out = append(out, cross...)
+	}
+	return out
+}
+
+// latestCross keeps each harness's newest accepted cross record, newest first.
+// A nil accept includes every head; rejected records do not supersede matches.
+func latestCross(records []Record, accept func(Record) bool) []Record {
+	var out []Record
+	seen := map[string]bool{}
+	for i := len(records) - 1; i >= 0; i-- {
+		if r := records[i]; r.Kind == ReviewCross && !seen[r.Harness] && (accept == nil || accept(r)) {
+			seen[r.Harness] = true
+			out = append(out, r)
+		}
 	}
 	return out
 }

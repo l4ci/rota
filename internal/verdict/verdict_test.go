@@ -445,6 +445,8 @@ func TestAtHead(t *testing.T) {
 		{"other commit", "aaaaaaa", full, false},
 		{"empty record sha", "", full, false},
 		{"empty head", "bbbbbbb", "", false},
+		{"whitespace head", "bbbbbbb", " \t\n", false},
+		{"trimmed head below minimum", "bbbbbbb", " bbb ", false},
 		{"both empty", "", "", false},
 	} {
 		if got := AtHead(Record{Sha: c.rec}, c.head); got != c.want {

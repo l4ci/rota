@@ -1,10 +1,6 @@
 package verdict
 
-import (
-	"strings"
-
-	"github.com/l4ci/rota/internal/git"
-)
+import "github.com/l4ci/rota/internal/git"
 
 // BlockedError is a recorded FAIL, or a review at the gate's head with a
 // blocking finding, that stops branch from shipping (B3). Stale is set when the
@@ -51,10 +47,8 @@ func (v Check) Head(branch string) string {
 	if v.Git == nil {
 		return ""
 	}
-	if res, err := v.Git.Run("rev-parse", "--short", branch); err == nil && res.ExitCode == 0 {
-		return strings.TrimSpace(res.Stdout)
-	}
-	return ""
+	head, _ := ResolveHead(v.Git, branch)
+	return head
 }
 
 // BlockAt uses the known PR head when the branch is absent or stale locally.
