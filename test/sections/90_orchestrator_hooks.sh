@@ -269,9 +269,25 @@ kill "$ORCH" "$WORKER" 2>/dev/null || true
 wait "$ORCH" "$WORKER" 2>/dev/null || true
 trap - EXIT
 
-# Git's hook protocol is fail-closed and independent of a harness session.
+# A shared hook must allow the unregistered main checkout (#5687/#5783),
+# even with malformed refs: this checkout has no rota worker checks to run.
 RC=0
 OUT="$(cd "$P" && printf 'bad ref row\n' | "$ROTA_BIN" hook pre-push origin unused 2>&1)" || RC=$?
-[ "$RC" -ne 0 ] || fail "pre-push accepted an unregistered main checkout"
-case "$OUT" in *"no registered worker"*|*"pool-root"*) ;; *) fail "pre-push did not resolve worker identity: $OUT" ;; esac
-pass "pre-push refuses without a registered worker, with no harness"
+[ "$RC" -eq 0 ] || fail "pre-push refused an unregistered main checkout: rc=$RC $OUT"
+pass "pre-push allows an unregistered main checkout, with no harness"
+
+# Worker-hook evidence must keep a missing pool-root fail-closed even when
+# the fallback registry has no matching slot (#5687).
+PUSH_WT="$OH/push-wt"
+git -C "$P" worktree add -q -b feat/pre-push "$PUSH_WT" >/dev/null 2>&1 || fail "pre-push: worktree setup failed"
+PUSH_GIT_DIR="$(git -C "$PUSH_WT" rev-parse --absolute-git-dir)" || fail "pre-push: worktree git directory lookup failed"
+mkdir -p "$PUSH_GIT_DIR/rota-hooks" || fail "pre-push: worker hook directory setup failed"
+RC=0
+OUT="$(cd "$PUSH_WT" && printf 'bad ref row\n' | "$ROTA_BIN" hook pre-push origin unused 2>&1)" || RC=$?
+[ "$RC" -eq 4 ] || fail "pre-push did not refuse missing worker hook metadata: rc=$RC $OUT"
+case "$OUT" in
+  *"rota pre-push"*"$PUSH_GIT_DIR/rota-hooks/pool-root"*"rota round start"*) ;;
+  *) fail "pre-push refusal did not name the missing metadata and reinstall verb: $OUT" ;;
+esac
+git -C "$P" worktree remove "$PUSH_WT" || fail "pre-push: worktree cleanup failed"
+pass "pre-push refuses missing worker hook metadata, with no harness"
