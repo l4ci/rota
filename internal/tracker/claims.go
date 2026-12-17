@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/l4ci/rota/internal/marker"
@@ -68,17 +67,9 @@ func (c claimComments) ClaimState(ctx context.Context, key IssueKey) (ClaimState
 	sortClaimComments(cs)
 	var history []Comment
 	var folded []marker.ClaimComment
-	var held []string
-	times := map[string]time.Time{}
 	for _, cm := range cs {
-		if id, ok := claimOf(cm.Body); ok {
-			history = append(history, Comment{ID: cm.ID, Body: marker.Claim(id), CreatedAt: cm.CreatedAt})
-			if !slices.Contains(held, id) {
-				held = append(held, id)
-				if !cm.CreatedAt.IsZero() {
-					times[id] = cm.CreatedAt
-				}
-			}
+		if _, ok := claimOf(cm.Body); ok {
+			history = append(history, cm)
 		} else if verb, _, ok := marker.ParseClaim(cm.Body); ok && verb == marker.KindRelease {
 			history = append(history, cm)
 			if id, at, commentID, ok := marker.ParseClaimHistory(cm.Body); ok {
@@ -88,14 +79,13 @@ func (c claimComments) ClaimState(ctx context.Context, key IssueKey) (ClaimState
 	}
 	sortClaimComments(history)
 	for _, cm := range history {
-		folded = append(folded, marker.ClaimComment{Body: cm.Body, At: cm.CreatedAt})
+		id, present := claimOf(cm.Body)
+		if present {
+			cm.Body = marker.Claim(id)
+		}
+		folded = append(folded, marker.ClaimComment{Body: cm.Body, At: cm.CreatedAt, HistoryOnly: !present})
 	}
-	st := marker.FoldClaims(folded)
-	// Failed deletion can leave a released comment present. Presence remains
-	// authoritative until deletion completes, as it is for the id-only read.
-	st.Held, st.ClaimedAt = held, times
-	st.HandReleased = slices.DeleteFunc(st.HandReleased, func(id string) bool { return slices.Contains(held, id) })
-	return st, nil
+	return marker.FoldClaims(folded, marker.ClaimFoldOptions{PresenceHolds: true, OmitZeroTimes: true}), nil
 }
 
 // Claims lists the claim ids on key, earliest first, each once.

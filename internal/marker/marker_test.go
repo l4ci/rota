@@ -225,22 +225,22 @@ func TestFoldClaims(t *testing.T) {
 		hand     []string
 	}{
 		{name: "none", comments: []cm{{Body: "plain comment"}, {Body: "<!-- rota:release absent@1 -->"}}},
-		{name: "ordered unique", comments: []cm{{"<!-- rota:claim ben@3 -->", at(1)}, {"<!-- rota:claim dana@5 -->", at(2)}, {"<!-- rota:claim ben@3 -->", at(3)}},
+		{name: "ordered unique", comments: []cm{{Body: "<!-- rota:claim ben@3 -->", At: at(1)}, {Body: "<!-- rota:claim dana@5 -->", At: at(2)}, {Body: "<!-- rota:claim ben@3 -->", At: at(3)}},
 			held: []string{"ben@3", "dana@5"}, claimed: map[string]time.Time{"ben@3": at(1), "dana@5": at(2)}},
-		{name: "release and reclaim", comments: []cm{{"<!-- hv:claim ben@3 -->", at(1)}, {"<!-- rota:claim dana@5 -->", at(2)}, {"<!-- hv:release ben@3 -->", at(3)}, {"<!-- rota:claim ben@3 -->", at(4)}},
+		{name: "release and reclaim", comments: []cm{{Body: "<!-- hv:claim ben@3 -->", At: at(1)}, {Body: "<!-- rota:claim dana@5 -->", At: at(2)}, {Body: "<!-- hv:release ben@3 -->", At: at(3)}, {Body: "<!-- rota:claim ben@3 -->", At: at(4)}},
 			held: []string{"dana@5", "ben@3"}, claimed: map[string]time.Time{"dana@5": at(2), "ben@3": at(4)}},
-		{name: "released", comments: []cm{{"<!-- rota:claim ben@3 -->", at(1)}, {"<!-- rota:release ben@3 -->", at(2)}}},
-		{name: "hand release", comments: []cm{{"<!-- rota:claim ben@3 -->", at(1)}, {HandRelease("ben@3"), at(2)}}, hand: []string{"ben@3"}},
-		{name: "hand release then reclaim", comments: []cm{{"<!-- rota:claim ben@3 -->", at(1)}, {HandRelease("ben@3"), at(2)}, {"<!-- rota:claim ben@3 -->", at(3)}},
+		{name: "released", comments: []cm{{Body: "<!-- rota:claim ben@3 -->", At: at(1)}, {Body: "<!-- rota:release ben@3 -->", At: at(2)}}},
+		{name: "hand release", comments: []cm{{Body: "<!-- rota:claim ben@3 -->", At: at(1)}, {Body: HandRelease("ben@3"), At: at(2)}}, hand: []string{"ben@3"}},
+		{name: "hand release then reclaim", comments: []cm{{Body: "<!-- rota:claim ben@3 -->", At: at(1)}, {Body: HandRelease("ben@3"), At: at(2)}, {Body: "<!-- rota:claim ben@3 -->", At: at(3)}},
 			held: []string{"ben@3"}, claimed: map[string]time.Time{"ben@3": at(3)}},
-		{name: "hand release then plain release", comments: []cm{{HandRelease("ben@3"), at(1)}, {"<!-- rota:release ben@3 -->", at(2)}}},
-		{name: "hand release of another id kept", comments: []cm{{HandRelease("ben@3"), at(1)}, {"<!-- rota:claim dana@5 -->", at(2)}},
+		{name: "hand release then plain release", comments: []cm{{Body: HandRelease("ben@3"), At: at(1)}, {Body: "<!-- rota:release ben@3 -->", At: at(2)}}},
+		{name: "hand release of another id kept", comments: []cm{{Body: HandRelease("ben@3"), At: at(1)}, {Body: "<!-- rota:claim dana@5 -->", At: at(2)}},
 			held: []string{"dana@5"}, claimed: map[string]time.Time{"dana@5": at(2)}, hand: []string{"ben@3"}},
 		{name: "zero time kept", comments: []cm{{Body: "<!-- rota:claim ben@3 -->"}},
 			held: []string{"ben@3"}, claimed: map[string]time.Time{"ben@3": {}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := FoldClaims(c.comments)
+			got := FoldClaims(c.comments, ClaimFoldOptions{})
 			if !slices.Equal(got.Held, c.held) {
 				t.Errorf("held %v, want %v", got.Held, c.held)
 			}
