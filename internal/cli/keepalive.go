@@ -341,6 +341,7 @@ func keepaliveStatus(c *Ctx, args []string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	// Policy: an unreadable keepalive.json refuses; it never reads as not running.
 	ks, found, err := keepstate.ReadState(keepstate.StatePath(cd))
 	if err != nil {
 		return Result{}, &Error{Exit: ExitUnavailable, Message: err.Error()}

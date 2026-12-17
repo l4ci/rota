@@ -62,6 +62,16 @@ func Time(t time.Time) string { return stamp.Format(t) }
 // and the verbs that write the list refuse a corrupt registry themselves.
 func Load(root string) []Entry { return FromRegistry(worker.LoadRegistryTolerant(root)) }
 
+// LoadStrict reads the limits list for a caller that acts on it: a missing
+// registry is an empty list, an unreadable one an error.
+func LoadStrict(root string) ([]Entry, error) {
+	reg, err := worker.LoadRegistry(root)
+	if err != nil {
+		return nil, err
+	}
+	return FromRegistry(reg), nil
+}
+
 // Waiting are the entries still waiting, in list order.
 func Waiting(list []Entry) []Entry {
 	var out []Entry

@@ -1,6 +1,8 @@
 package keepstate
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -41,7 +43,10 @@ func TestSupervisedHold(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			sup, until := SupervisedHold(le, dir, now)
+			sup, until, err := SupervisedHold(le, dir, now)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if sup != c.supervise || !until.Equal(c.until) {
 				t.Fatalf("got (%v, %v), want (%v, %v)", sup, until, c.supervise, c.until)
 			}
@@ -50,3 +55,19 @@ func TestSupervisedHold(t *testing.T) {
 }
 
 func ptr(s State) *State { return &s }
+
+// An unreadable keepalive.json is an error, never "no supervisor": the caller
+// names what it does about it.
+func TestSupervisedHoldCorruptFileIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(StatePath(dir)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(StatePath(dir), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	le := roundlease.Env{Host: "h", Now: time.Now}
+	if _, _, err := SupervisedHold(le, dir, time.Now()); err == nil {
+		t.Fatal("a corrupt keepalive.json read as no supervisor, no error")
+	}
+}

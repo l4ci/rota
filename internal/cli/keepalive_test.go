@@ -251,3 +251,23 @@ func TestBadHandEditedKeysExit5(t *testing.T) {
 		}
 	}
 }
+
+// Policy of `keepalive status`: a keepalive.json that does not parse refuses
+// with the file named; it never reads as "not running".
+func TestKeepaliveStatusRefusesCorruptState(t *testing.T) {
+	dir := kaProject(t, "")
+	cd, err := rotastatetest.CommonDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(keepstate.StatePath(cd)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keepstate.StatePath(cd), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := rotaIn(t, dir, "keepalive", "status")
+	if code != ExitUnavailable || !strings.Contains(out+errOut, keepstate.FileName) {
+		t.Fatalf("exit %d, want %d naming %s: %q %q", code, ExitUnavailable, keepstate.FileName, out, errOut)
+	}
+}

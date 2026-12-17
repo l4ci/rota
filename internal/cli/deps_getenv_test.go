@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/keepstate"
 	"github.com/l4ci/rota/internal/limits"
 	"github.com/l4ci/rota/internal/rotastatetest"
 	"github.com/l4ci/rota/internal/roundcfg"
@@ -143,5 +144,22 @@ func TestLimitWatchGuardUsesInjectedPID(t *testing.T) {
 	c.deps().PID = func() int { return 8888 }
 	if _, err := limitWatchGuard(c, root, cd); err == nil {
 		t.Fatal("another process's watcher allowed")
+	}
+}
+
+// A keepalive.json that does not parse says nothing about a supervisor, so the
+// guard refuses instead of starting a second watcher beside the embedded loop.
+func TestLimitWatchGuardRefusesCorruptKeepaliveState(t *testing.T) {
+	c, root, cd, _ := heldLeaseDeps(t)
+	if err := os.MkdirAll(filepath.Dir(keepstate.StatePath(cd)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keepstate.StatePath(cd), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := limitWatchGuard(c, root, cd)
+	var ce *Error
+	if !errors.As(err, &ce) || ce.Exit != ExitUnavailable {
+		t.Fatalf("corrupt keepalive.json: want ExitUnavailable, got %v", err)
 	}
 }

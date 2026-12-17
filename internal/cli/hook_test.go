@@ -19,6 +19,7 @@ import (
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/hook"
+	"github.com/l4ci/rota/internal/keepstate"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/rotastatetest"
 	"github.com/l4ci/rota/internal/roundlease"
@@ -962,6 +963,45 @@ func TestHookGuardSkipsBaseAndWorktreeLookups(t *testing.T) {
 			}
 			if len(lookups) != 0 {
 				t.Fatalf("base or worktree lookups ran: %q", lookups)
+			}
+		})
+	}
+}
+
+// Policy of the Stop hook's keepalive.json read: a supervisor makes the usage
+// handoff block, an unreadable file leaves it unsupervised and the hook fails
+// open (no block, no handoff).
+func TestHookStopUsageHandoffFailsOpenOnCorruptKeepaliveState(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		corrupt bool
+		block   bool
+	}{{"supervisor running", false, true}, {"corrupt keepalive.json", true, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := orchProject(t, true)
+			os.WriteFile(filepath.Join(dir, ".rota", "config.json"),
+				[]byte(`{"git":{"baseBranch":"feat/x"},"orchestrator":{"switchOnUsage":true,"usageThreshold":90}}`), 0o644)
+			cd, err := rotastatetest.CommonDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.corrupt {
+				if err := os.MkdirAll(filepath.Dir(keepstate.StatePath(cd)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(keepstate.StatePath(cd), []byte("{not json"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := keepstate.WriteState(keepstate.StatePath(cd), keepstate.State{PID: os.Getpid(), Status: keepstate.StatusRunning, StartedAt: "x", RunStartedAt: "x"}); err != nil {
+				t.Fatal(err)
+			}
+			in := `{"session_id":"s1","cwd":"` + dir + `","context_window":{"used_percentage":10},"rate_limits":{"five_hour":{"used_percentage":95}}}`
+			if code, _, errOut := rotaStdin(t, dir, in, "statusline", "dump"); code != 0 {
+				t.Fatalf("dump: %d %s", code, errOut)
+			}
+			code, out, _ := rotaStdin(t, dir, stopPayload(dir, false), "hook", "stop")
+			if code != 0 || strings.Contains(out, `"decision":"block"`) != c.block {
+				t.Fatalf("exit %d, out %q, want block=%v", code, out, c.block)
 			}
 		})
 	}
