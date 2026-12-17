@@ -420,7 +420,7 @@ func (l *Linear) labelIDs(ctx context.Context, names []string, create bool) ([]s
 			} `json:"issueLabelCreate"`
 		}
 		in := map[string]any{"name": n, "teamId": l.teamID}
-		if lb, ok := labelMetadata(n, l.labelEntries); ok {
+		if lb, ok := labelMetadata(n, l.labelEntries, l.LabelMatcher()); ok {
 			in["description"], in["color"] = lb.Description, "#"+labels.NormalizeColor(lb.Color)
 		}
 		if err := l.mutate(ctx, "LabelCreate", `($input: IssueLabelCreateInput!) { issueLabelCreate(input: $input) { success issueLabel { id name } } }`,

@@ -230,7 +230,7 @@ func (g *GitHub) EnsureLabels(ctx context.Context, names []string, autoCreate bo
 			return &Error{Kind: KindNotFound, Code: 1, Message: fmt.Sprintf("label '%s' does not exist (issues.autoCreateLabel is off)", n)}
 		}
 		args := []string{"label", "create", n, "--force"}
-		if lb, ok := labelMetadata(n, g.labelEntries); ok {
+		if lb, ok := labelMetadata(n, g.labelEntries, g.LabelMatcher()); ok {
 			args = append(args, "--description", lb.Description, "--color", labels.NormalizeColor(lb.Color))
 		}
 		if _, err := g.run(ctx, args, ""); err != nil {
@@ -803,30 +803,44 @@ func (g *GitHub) PRView(ctx context.Context, pr int) (PRInfo, error) {
 // body counts. `gh pr view --json` has no such field in older gh releases, so it
 // goes through GraphQL.
 func (g *GitHub) ClosingRefs(ctx context.Context, pr int) ([]int, bool, error) {
-	const q = `query($owner:String!,$repo:String!,$n:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$n){closingIssuesReferences(first:50){nodes{number}}}}}`
-	var d struct {
-		Data struct {
-			Repository struct {
-				PullRequest *struct {
-					Closing struct {
-						Nodes []struct {
-							Number int `json:"number"`
-						} `json:"nodes"`
-					} `json:"closingIssuesReferences"`
-				} `json:"pullRequest"`
-			} `json:"repository"`
-		} `json:"data"`
-	}
-	args := []string{"api", "graphql", "-f", "query=" + q, "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n=" + strconv.Itoa(pr)}
-	if err := g.readJSON(ctx, args, &d); err != nil {
-		return nil, false, err
-	}
-	if d.Data.Repository.PullRequest == nil {
-		return nil, false, failed("cannot read PR %d", pr)
-	}
+	const q = `query($owner:String!,$repo:String!,$n:Int!,$after:String){repository(owner:$owner,name:$repo){pullRequest(number:$n){closingIssuesReferences(first:50,after:$after){nodes{number} pageInfo{hasNextPage endCursor}}}}}`
 	var out []int
-	for _, n := range d.Data.Repository.PullRequest.Closing.Nodes {
-		out = append(out, n.Number)
+	err := Pages(ctx, func(cursor string) (string, error) {
+		var d struct {
+			Data struct {
+				Repository struct {
+					PullRequest *struct {
+						Closing struct {
+							Nodes []struct {
+								Number int `json:"number"`
+							} `json:"nodes"`
+							PageInfo pageInfo `json:"pageInfo"`
+						} `json:"closingIssuesReferences"`
+					} `json:"pullRequest"`
+				} `json:"repository"`
+			} `json:"data"`
+		}
+		args := []string{"api", "graphql", "-f", "query=" + q, "-F", "owner={owner}", "-F", "repo={repo}", "-F", "n=" + strconv.Itoa(pr)}
+		if cursor != "" {
+			args = append(args, "-f", "after="+cursor)
+		}
+		if err := g.readJSON(ctx, args, &d); err != nil {
+			return "", err
+		}
+		if d.Data.Repository.PullRequest == nil {
+			return "", failed("cannot read PR %d", pr)
+		}
+		closing := d.Data.Repository.PullRequest.Closing
+		for _, n := range closing.Nodes {
+			out = append(out, n.Number)
+		}
+		if closing.PageInfo.HasNextPage && closing.PageInfo.EndCursor == "" {
+			return "", failed("cannot read all closing references for PR %d: missing page cursor", pr)
+		}
+		return closing.PageInfo.next(), nil
+	})
+	if err != nil {
+		return nil, false, err
 	}
 	return out, true, nil
 }

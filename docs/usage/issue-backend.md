@@ -47,6 +47,8 @@ Labels keep their original spelling.
 
 On GitHub, adding `ready` reuses an existing `Ready` label even when
 `issues.autoCreateLabel` is off. Adding it leaves its description and color unchanged.
+When GitHub or Linear creates a missing label, registry metadata follows the same
+case-insensitive rule: `Type:Bug` gets the description and color of `type:bug`.
 
 Declare project labels with descriptions in `issues.labels.extra`:
 
@@ -250,6 +252,11 @@ Checkbox examples inside backtick or tilde code fences in `## Acceptance` stay l
 `rota item complete` and `rota ship pr-merge` read proof and acceptance from one trusted-note snapshot per item. Once `ship pr-merge` lands the PR, it closes items using the checks that passed before the merge; a later note edit does not make that close fail. It still refreshes issue state and labels. An item that was already closed before the checks and reopened during landing must pass its first completion check before rota closes it again.
 
 `rota item complete <ID> --reason handed-off|blocked|dropped` closes without a merge: `dropped` and `handed-off` close as not planned; `blocked` keeps the issue open with the `blocked` label. The file backend refuses `blocked`: it never closes an item as blocked.
+
+GitLab records a not-planned close with the configured `not-planned` label.
+A completed close removes that label before closing, including when someone
+reopened the issue in GitLab and left the old label attached. If label removal
+fails, the issue stays open.
 
 ## Milestones and release
 

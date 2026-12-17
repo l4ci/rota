@@ -331,9 +331,9 @@ func (t *Itsaplan) ListLabels(ctx context.Context) ([]Label, error) {
 	return orderedLabels(out), nil
 }
 
-func labelMetadata(name string, entries []labels.Entry) (Label, bool) {
+func labelMetadata(name string, entries []labels.Entry, matcher LabelMatcher) (Label, bool) {
 	if entries == nil {
-		return labels.Lookup(name, nil)
+		entries = labels.Resolve(nil)
 	}
-	return labels.Find(entries, name, nil)
+	return labels.Find(entries, name, matcher)
 }
