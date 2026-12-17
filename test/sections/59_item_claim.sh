@@ -1,4 +1,5 @@
 echo "Issue mode: claim lock, readiness check, state labels"
+. "$TESTDIR/lib/fake_store.sh"
 
 TMP_CL="$(mktemp -d)"
 
@@ -14,16 +15,7 @@ for prov in github gitlab; do
     rcof() { local rc=0; "$@" >/dev/null 2>&1 || rc=$?; echo "$rc"; }
     WRITES() { grep -c 'issue \(edit\|update\)\|api -X' "$P/log" || true; }
     # The fake tracker's store is the tracker's own state: no verb exposes raw labels or comment markers.
-    DBQ() { python3 -c '
-import json, sys
-mode, n = sys.argv[1], int(sys.argv[2])
-issue = next(i for i in json.load(open(sys.argv[3]))["issues"] if i["number"] == n)
-if mode == "labels":
-    print(",".join(sorted(issue["labels"])))
-elif mode == "markers":
-    print("|".join(c["body"].split("\n")[0] for c in issue["comments"]))
-else:
-    print(len(issue["assignees"]))' "$1" "$2" "$P/db.json"; }
+    DBQ() { fake_issue "$P/db.json" "$2" "$1"; }
     LABELS() { DBQ labels "$1"; }
     # MARKERS <n>: first line of every comment, joined by |
     MARKERS() { DBQ markers "$1"; }

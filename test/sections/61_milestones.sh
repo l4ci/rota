@@ -1,4 +1,5 @@
 echo "Issue mode: native milestones, tracking issues, milestone verbs, slice plan notes"
+. "$TESTDIR/lib/fake_store.sh"
 
 TMP_MS="$(mktemp -d)"
 
@@ -15,15 +16,7 @@ for prov in github gitlab; do
     RC() { local rc=0; OUT="$("$@" 2>/dev/null)" || rc=$?; RCV=$rc; }
     # The fake tracker's own store stands in for reading the forge.
     # ISSUE n -> state|reason|sorted labels|native milestone
-    ISSUE() { PROV="$prov" DBF="$P/db.json" python3 -c '
-import json, os, sys
-d = json.load(open(os.environ["DBF"]))
-i = next(x for x in d["issues"] if x["number"] == int(sys.argv[1]))
-r = (i["state_reason"] or "").lower().replace(" ", "_") or None
-if i["state"] == "closed" and os.environ["PROV"] == "gitlab":
-    r = "not_planned" if "not-planned" in i["labels"] else "completed"
-ms = i["milestone"]
-print("|".join([i["state"], str(r), ",".join(sorted(i["labels"])), str(ms[0] if isinstance(ms, list) else ms)]))' "$1"; }
+    ISSUE() { local f v out=""; for f in state reason labels milestone; do v="$(fake_issue "$P/db.json" "$1" "$f")"; out="${out:+$out|}$v"; done; echo "$out"; }
     # NATIVE MNN -> state of the native milestone whose title starts with MNN
     NATIVE() { DBF="$P/db.json" python3 -c '
 import json, os, sys
@@ -49,8 +42,8 @@ print(" ".join("%s:%s:%s:%s" % (m["id"], m["status"], str(m["ready"]).lower(), "
     eq "list shape" "M01:planned:true: M02:planned:false:M01" "$(SUMMARY)"
     eq "list keys" "id,title,status,depends,ready" "$(hvj milestone list | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin)["data"]["milestones"][0]))')"
     eq "list titles" "Alpha|Beta" "$(hvj milestone list | python3 -c 'import json,sys; print("|".join(m["title"] for m in json.load(sys.stdin)["data"]["milestones"]))')"
-    eq "tracking issue" "open|None|milestone-tracker,status:planned|M01 — Alpha" "$(ISSUE 1)"
-    eq "tracking issue with deps" "open|None|milestone-tracker,status:planned|M02 — Beta" "$(ISSUE 2)"
+    eq "tracking issue" "open||milestone-tracker,status:planned|M01 — Alpha" "$(ISSUE 1)"
+    eq "tracking issue with deps" "open||milestone-tracker,status:planned|M02 — Beta" "$(ISSUE 2)"
     eq "native open" "open" "$(NATIVE M01)"
     python3 - "$P/db.json" <<'PY' || fail "$prov native milestone fields"
 import json, sys
@@ -68,7 +61,7 @@ PY
 
     # --- status transitions
     eq "status changed" "true" "$(hvj milestone status M01 --to active | jget data.changed)"
-    eq "active labels" "open|None|milestone-tracker,status:active|M01 — Alpha" "$(ISSUE 1)"
+    eq "active labels" "open||milestone-tracker,status:active|M01 — Alpha" "$(ISSUE 1)"
     eq "active listed" '["M01"]' "$(hvj milestone active | jget data.ids)"
     OUT="$(hvj milestone show M01)" || fail "$prov milestone show M01 failed"
     OUT="$(jget data.body <<<"$OUT")"
@@ -84,13 +77,13 @@ PY
     eq "archived closes not planned" "closed|not_planned" "$(ISSUE 2 | cut -d'|' -f1,2)"
     eq "archived closes native milestone" "closed" "$(NATIVE M02)"
     hvj milestone status M02 --to planned >/dev/null || fail "$prov status planned failed"
-    eq "planned reopens" "open|None|milestone-tracker,status:planned|M02 — Beta" "$(ISSUE 2)"
+    eq "planned reopens" "open||milestone-tracker,status:planned|M02 — Beta" "$(ISSUE 2)"
     eq "planned reopens native milestone" "open" "$(NATIVE M02)"
     hvj milestone status M02 --to shipped --force >/dev/null || fail "$prov status shipped (M02) failed"
     eq "archived -> planned -> shipped reads completed" "closed|completed|milestone-tracker,status:shipped|M02 — Beta" "$(ISSUE 2)"
     hvj milestone status M02 --to active >/dev/null || fail "$prov status active (M02) failed"
     hvj milestone status M01 --to active >/dev/null || fail "$prov status active (M01) failed"
-    eq "shipped -> active reopens issue" "open|None|milestone-tracker,status:active|M01 — Alpha" "$(ISSUE 1)"
+    eq "shipped -> active reopens issue" "open||milestone-tracker,status:active|M01 — Alpha" "$(ISSUE 1)"
     eq "shipped -> active reopens milestone" "open" "$(NATIVE M01)"
     hvj milestone status M01 --to shipped --force >/dev/null || fail "$prov status shipped (M01) failed"
     STATE_CALLS() { grep -cE 'issue (close|reopen)' "$P/log" || true; }

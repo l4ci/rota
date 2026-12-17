@@ -51,6 +51,7 @@ FAST_PATH_MAP=(
   'test/lib/isolate.sh|section:181_git_environment_isolation.sh'
   'test/lib/gate-lock*|section:107_gate_lock.sh'
   'test/lib/forge_state.sh|section:176_shared_forge_fakes.sh'
+  'test/lib/fake_store.sh|section:190_fake_store_reader.sh'
   'test/lib/common.sh|section:178_json_helpers.sh'
   'test/lib/herdr-events.sh|section:81_round_wait.sh'
   'test/lib/herdr-events.sh|section:89_dry_round.sh'
