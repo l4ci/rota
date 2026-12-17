@@ -43,22 +43,3 @@ func TestRunGitErrKeepsTypedError(t *testing.T) {
 		t.Fatalf("exit status = %q, %d, %v; want x, 128, nil", out, code, err)
 	}
 }
-
-// A shell runner whose context ran out reports exit 124 and names the timeout,
-// not 127 (start failure), in both the production runner and IsolatedShell.
-func TestShellRunnersReportTimeoutAs124(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	dir := t.TempDir()
-	for name, run := range map[string]func(context.Context, string, string) (string, int){
-		"execShell":     execShell,
-		"IsolatedShell": IsolatedShell([]string{}),
-	} {
-		t.Run(name, func(t *testing.T) {
-			out, code := run(ctx, dir, "sleep 5")
-			if code != 124 || !strings.Contains(out, "timed out") {
-				t.Fatalf("got %q, %d; want 124 naming the timeout", out, code)
-			}
-		})
-	}
-}

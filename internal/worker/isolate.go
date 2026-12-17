@@ -116,14 +116,5 @@ func goCaches(environ []string) []string {
 
 // IsolatedShell is Env.Shell running each command under environ.
 func IsolatedShell(environ []string) func(ctx context.Context, dir, command string) (string, int) {
-	return func(ctx context.Context, dir, command string) (string, int) {
-		res, err := proc.Run(ctx, proc.Cmd{
-			Name: "sh", Args: []string{"-c", command}, Dir: dir, Environ: environ,
-			Timeout: proc.NoTimeout, Combined: true, Group: true, Kill: killTree,
-		})
-		if err != nil {
-			return StartFailure(err)
-		}
-		return res.Stdout, res.ExitCode
-	}
+	return shellRunner(proc.Run, environ, shellMaxOutput)
 }
