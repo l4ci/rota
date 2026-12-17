@@ -12,8 +12,8 @@ echo "dry round: rota-orchestrate's verbs in the skill's order on a fixture repo
 #
 # No ROTA_TEST_ROUND_EVENTS replay hook exists in this tree, and `round wait` on
 # herdr always subscribes on HERDR_SOCKET_PATH, so step 5 needs a socket: a
-# minimal fake server (same protocol as section 81's, which keeps its own inline)
-# flips the slot to done and sends the one status event.
+# shared fake server waits for the initial snapshot, then flips the slot to
+# done and sends the one status event.
 
 TMP_DY="$(mktemp -d)"
 SRV=""
@@ -157,35 +157,19 @@ json.dump({"origin": sys.argv[2], "head": "ben/f01-first", "sha": sys.argv[3], "
            "state": "OPEN", "merge": "", "body": "## Approvals\nnone\n## Assumptions\nNone\n\n## Rulings\nNone\n"}, open(sys.argv[1], "w"))
 PY
 : > "$TMP_DY/forge.log"
-# The host still reports ben working; the socket server flips it to done one
-# second after the subscription and sends the event.
+# The host stays working until the snapshot finishes; then the shared server
+# flips fired so the CLI fake reports done, and sends the status event.
 printf '{"id":"cli","result":{"snapshot":{"agents":[{"agent":"claude","agent_status":"done","cwd":"%s/.worktrees/ben","name":"ben","tab_id":"w9:t7"}]}}}\n' "$DY" > "$FK/herdr/snapshot.json"
-cat > "$FK/server.py" <<'PY'
-import json, os, socket, sys, time
-sock, herdr, pr = sys.argv[1], sys.argv[2], sys.argv[3]
-srv = socket.socket(socket.AF_UNIX); srv.bind(sock); srv.listen(4)
-held = []
-while True:
-    c, _ = srv.accept()
-    held.append(c)
-    req = json.loads(c.makefile().readline())
-    c.sendall(b'{"id":"%s","result":{"type":"subscription_started"}}\n' % req["id"].encode())
-    time.sleep(1)
-    open(os.path.join(herdr, "pane.txt"), "w").write("ROTA-DONE ben %s\n" % pr)
-    open(os.path.join(herdr, "status"), "w").write("done\n")
-    pane = req["params"]["subscriptions"][0]["pane_id"]
-    try:
-        c.sendall((json.dumps({"event": "pane.agent_status_changed", "data": {
-            "pane_id": pane, "workspace_id": "w9", "agent_status": "done"}}) + "\n").encode())
-    except OSError:
-        pass
-PY
-python3 "$FK/server.py" "$FK/herdr.sock" "$FK/herdr" "$PRURL" >/dev/null 2>&1 &
+echo done > "$FK/herdr/fired_status"
+printf 'ROTA-DONE ben %s\n' "$PRURL" > "$FK/herdr/fired_pane.txt"
+source "$TESTDIR/lib/herdr-events.sh"
+python3 "$TESTDIR/fakes/herdr_events_server.py" "$FK/herdr.sock" "$FK/herdr" status >/dev/null 2>&1 &
 SRV=$!
-for _ in $(seq 50); do [ -S "$FK/herdr.sock" ] && break; sleep 0.1; done
-[ -S "$FK/herdr.sock" ] || fail "dry round: fake herdr socket never came up"
+wait_herdr_socket "$FK/herdr.sock" "$SRV" || fail "dry round: fake herdr socket never came up"
 
 # ── 5. wait ─────────────────────────────────────────────────────────────────
+# A slow snapshot must still finish before the server publishes the event.
+echo 2 > "$FK/herdr/lag"
 rc=0; OUT="$(dyj round wait --settle 0 --timeout 20)" || rc=$?
 [ "$rc" = "0" ] || fail "dry round: wait exit $rc: $OUT"
 [ "$(jget data.slot <<<"$OUT")" = "ben" ] && [ "$(jget data.state <<<"$OUT")" = "done" ] || fail "dry round: wait should return ben done: $OUT"

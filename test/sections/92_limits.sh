@@ -234,51 +234,10 @@ pass "D3: the orchestrator sleeps on its session file's rate limits, never switc
 # --- herdr: pane.output_matched over the socket, the poll fallback, the version pin -----
 cp "$TESTDIR/fakes/herdr" "$FK/bin/herdr"
 chmod +x "$FK/bin/herdr"
-cat > "$FK/server.py" <<'PY'
-import json, os, socket, sys, threading, time
-sock, fk = sys.argv[1], sys.argv[2]
-srv = socket.socket(socket.AF_UNIX); srv.bind(sock); srv.listen(8)
-MSG = "work\nClaude usage limit reached. Your limit will reset at 5pm.\n"
-def flag(n): return os.path.exists(os.path.join(fk, n))
-def read(pane, text):
-    return {"pane_id": pane, "workspace_id": "w9", "tab_id": "w9:t1", "source": "recent", "format": "text",
-            "text": text, "revision": 3, "truncated": False}
-def serve(c):
-    f = c.makefile()
-    while True:
-        line = f.readline()
-        if not line: return
-        req = json.loads(line)
-        m = req["method"]
-        open(os.path.join(fk, m.replace(".", "_") + ".json"), "a").write(json.dumps(req) + "\n")
-        out = lambda o: c.sendall((json.dumps(o) + "\n").encode())
-        if m == "events.subscribe":
-            if flag("reject"):
-                out({"id": req["id"], "error": {"code": "invalid_request", "message": "unsupported regex"}}); return
-            pane = req["params"]["subscriptions"][0]["pane_id"]
-            if flag("already"):
-                out({"id": req["id"], "result": {"type": "output_matched", "pane_id": pane, "revision": 3,
-                     "matched_line": "Claude usage limit reached.", "read": read(pane, MSG)}})
-            else:
-                out({"id": req["id"], "result": {"type": "subscription_started"}})
-            if flag("emit"):
-                time.sleep(0.2)
-                out({"event": "pane.output_matched", "data": {"pane_id": pane, "matched_line": "Claude usage limit reached.", "read": read(pane, MSG)}})
-        elif m == "pane.send_input":
-            out({"id": req["id"], "result": {"type": "ok"}})
-        elif m == "pane.read":
-            txt = open(os.path.join(fk, "pane.txt")).read() if flag("pane.txt") else ""
-            out({"id": req["id"], "result": {"type": "pane_read", "read": read(req["params"]["pane_id"], txt)}})
-        else:
-            out({"id": req["id"], "error": {"code": "unknown_method", "message": m}}); return
-while True:
-    c, _ = srv.accept()
-    threading.Thread(target=serve, args=(c,), daemon=True).start()
-PY
-python3 "$FK/server.py" "$FK/herdr.sock" "$FK/herdr" >/dev/null 2>&1 &
+source "$TESTDIR/lib/herdr-events.sh"
+python3 "$TESTDIR/fakes/herdr_events_server.py" "$FK/herdr.sock" "$FK/herdr" output >/dev/null 2>&1 &
 LMSRV=$!
-for _ in $(seq 50); do [ -S "$FK/herdr.sock" ] && break; sleep 0.1; done
-[ -S "$FK/herdr.sock" ] || fail "D3: fake herdr socket never came up"
+wait_herdr_socket "$FK/herdr.sock" "$LMSRV" || fail "D3: fake herdr socket never came up"
 
 HP="$TMP_LM/hproj"; HREG="$HP/.rota/workers.json"
 mkdir -p "$HP/.rota"
