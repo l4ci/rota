@@ -8,22 +8,22 @@ printf '{"autonomy":{"level":"off"}}\n' > "$CS/.rota/config.local.json"
 # show [<key>…]: run in the fixture project and print the envelope.
 show() { ( cd "$CS" && hvj config show "$@" ); }
 
-OUT=$(show round.dispatch)
+OUT=$(show round.dispatch) || vfail
 [ "$(echo "$OUT" | jget 'data.entries[0].value')" = "tmux" ] \
   || fail "T118: project value not reported: $OUT"
 [ "$(echo "$OUT" | jget 'data.entries[0].source')" = "project" ] \
   || fail "T118: project value not reported as source project: $OUT"
-OUT=$(show autonomy.level)
+OUT=$(show autonomy.level) || vfail
 [ "$(echo "$OUT" | jget 'data.entries[0].value')" = "off" ] \
   || fail "T118: config.local.json should win: $OUT"
 [ "$(echo "$OUT" | jget 'data.entries[0].source')" = "local" ] \
   || fail "T118: config.local.json should report source local: $OUT"
-OUT=$(show qa.gate)
+OUT=$(show qa.gate) || vfail
 [ "$(echo "$OUT" | jget 'data.entries[0].value')" = "advisory" ] \
   || fail "T118: unset key should report the default: $OUT"
 [ "$(echo "$OUT" | jget 'data.entries[0].source')" = "default" ] \
   || fail "T118: unset key should report source default: $OUT"
-OUT=$(show round.accounts)
+OUT=$(show round.accounts) || vfail
 [ "$(echo "$OUT" | jget 'data.entries[0].value')" = "[]" ] \
   || fail "T118: array default not returned as a JSON array: $OUT"
 [ "$(echo "$OUT" | jget 'data.entries[0].source')" = "default" ] \
@@ -64,13 +64,13 @@ pass "config edit is an unknown command (exit 2) and writes nothing; plain show 
 # Tier rows carry the effective model and its source (profile, explicit, default, harness default).
 printf '{"round":{"profile":"budget","tiers":{"claude":{"heavy":"fable"}}}}\n' > "$CS/.rota/config.json"
 rm -f "$CS/.rota/config.local.json"
-OUT=$(show round.tiers.claude.light)
+OUT=$(show round.tiers.claude.light) || vfail
 [ "$(echo "$OUT" | jget 'data.entries[0].effective')" = "haiku" ] && [ "$(echo "$OUT" | jget 'data.entries[0].effectiveSource')" = "profile" ] \
   || fail "T118: budget light should be haiku from the profile: $OUT"
-OUT=$(show round.tiers.claude.heavy)
+OUT=$(show round.tiers.claude.heavy) || vfail
 [ "$(echo "$OUT" | jget 'data.entries[0].effective')" = "fable" ] && [ "$(echo "$OUT" | jget 'data.entries[0].effectiveSource')" = "explicit" ] \
   || fail "T118: an explicit heavy should beat the profile: $OUT"
-OUT=$(show round.tiers.opencode.light)
+OUT=$(show round.tiers.opencode.light) || vfail
 [ "$(echo "$OUT" | jget 'data.entries[0].effective')" = "opencode/claude-haiku-5-5" ] && [ "$(echo "$OUT" | jget 'data.entries[0].effectiveSource')" = "default" ] \
   || fail "T118: an unset opencode tier should report its shipped default: $OUT"
 case "$( cd "$CS" && "$ROTA_BIN" config show round.tiers.claude.standard )" in *"effective haiku (profile)"*) ;; *) fail "T118: text line lacks the effective model" ;; esac

@@ -33,7 +33,7 @@ else:
     "$ROTA_BIN" item create --kind tasks --title "Other" >/dev/null  # T2
 
     # --- two claims race: A wins, B loses and releases
-    OUT="$(J item claim T1 --as ann/t1)"
+    OUT="$(J item claim T1 --as ann/t1)" || vfail
     eq "claim A" "1|T|ann/t1" "$(echo "$OUT" | jget data.id)|$(echo "$OUT" | jget data.type)|$(echo "$OUT" | jget data.claimId)"
     eq "A labels" "in-progress,type:task" "$(LABELS 1)"
     eq "A assigned" 1 "$(ASSIGNEES 1)"
@@ -44,7 +44,7 @@ else:
     eq "B posted claim then release" "<!-- rota:claim ann/t1 -->|<!-- rota:claim bob -->|<!-- rota:release bob -->" "$(MARKERS 1)"
     eq "loser leaves labels" "in-progress,type:task" "$(LABELS 1)"
     : > "$P/log"
-    OUT="$(J item claim T1 --as ann/t1)"
+    OUT="$(J item claim T1 --as ann/t1)" || vfail
     eq "A re-claim" "1|ann/t1" "$(echo "$OUT" | jget data.id)|$(echo "$OUT" | jget data.claimId)"
     eq "A re-claim posts nothing" "<!-- rota:claim ann/t1 -->|<!-- rota:claim bob -->|<!-- rota:release bob -->" "$(MARKERS 1)"
     eq "A re-claim writes nothing" 0 "$(WRITES)"
@@ -52,11 +52,11 @@ else:
     # --- release then B claims
     "$ROTA_BIN" item release T1 --as bob >/dev/null   # no open claim by bob: no-op
     eq "release no-op" "<!-- rota:claim ann/t1 -->|<!-- rota:claim bob -->|<!-- rota:release bob -->" "$(MARKERS 1)"
-    OUT="$(J item release T1 --as ann/t1)"
+    OUT="$(J item release T1 --as ann/t1)" || vfail
     eq "release data" "1|ann/t1" "$(echo "$OUT" | jget data.id)|$(echo "$OUT" | jget data.claimId)"
     eq "A released" "type:task" "$(LABELS 1)"
     eq "release marker" "<!-- rota:claim ann/t1 -->|<!-- rota:claim bob -->|<!-- rota:release bob -->|<!-- rota:release ann/t1 -->" "$(MARKERS 1)"
-    OUT="$(J item claim T1 --as bob)"
+    OUT="$(J item claim T1 --as bob)" || vfail
     eq "B claims after release" "1|bob" "$(echo "$OUT" | jget data.id)|$(echo "$OUT" | jget data.claimId)"
     eq "B labels" "in-progress,type:task" "$(LABELS 1)"
     eq "A now loses" "4" "$(rcof "$ROTA_BIN" item claim T1 --as ann/t1)"
@@ -71,7 +71,7 @@ else:
     # --- item show reads state, claim, assignee and comments back, writing nothing
     printf 'Which db?\nsecond line\n' | "$ROTA_BIN" item comment add T1 --kind question --body-file - >/dev/null
     : > "$P/log"
-    SHOW="$(J item show T1)"
+    SHOW="$(J item show T1)" || vfail
     eq "show writes nothing" 0 "$(WRITES)"
     eq "show head" "1|T|Race|open|in-progress|ann/t1" "$(for k in id type title status state claimedBy; do echo "$SHOW" | jget "data.$k"; done | paste -sd'|')"
     eq "show assignee" '["fake-user"]' "$(echo "$SHOW" | jget data.assignees)"
@@ -96,7 +96,7 @@ else:
     pass "$prov: claim race, re-claim, release, re-claim by the other, error paths"
 
     # --- state machine keeps one state label
-    OUT="$(J item state T1 --to needs-review)"
+    OUT="$(J item state T1 --to needs-review)" || vfail
     eq "state to needs-review" "1|needs-review" "$(echo "$OUT" | jget data.id)|$(echo "$OUT" | jget data.state)"
     eq "nr" "needs-review,type:task" "$(LABELS 1)"
     : > "$P/log"
@@ -154,9 +154,9 @@ mkdir -p "$TMP_CLF/.rota/tasks" "$TMP_CLF/.rota/designs" "$TMP_CLF/.rota/plans"
   cp .rota/BACKLOG.md before.md
   fe() { [ "$2" = "$3" ] || fail "file-mode claim $1: expected [$2] got [$3]"; }
   J() { hvj "$@" 2>/dev/null; }
-  OUT="$(J item claim T01 --as ann)"; fe "claim silent" "T01|false" "$(echo "$OUT" | jget data.id)|$(echo "$OUT" | jget data.changed)"
-  OUT="$(J item release T01 --as ann)"; fe "release silent" "false" "$(echo "$OUT" | jget data.changed)"
-  OUT="$(J item state T01 --to needs-review)"; fe "state silent" "false" "$(echo "$OUT" | jget data.changed)"
+  OUT="$(J item claim T01 --as ann)" || vfail; fe "claim silent" "T01|false" "$(echo "$OUT" | jget data.id)|$(echo "$OUT" | jget data.changed)"
+  OUT="$(J item release T01 --as ann)" || vfail; fe "release silent" "false" "$(echo "$OUT" | jget data.changed)"
+  OUT="$(J item state T01 --to needs-review)" || vfail; fe "state silent" "false" "$(echo "$OUT" | jget data.changed)"
   "$ROTA_BIN" item claim T01 --as bob >/dev/null
   cmp -s before.md .rota/BACKLOG.md || fail "file-mode claim/release/state wrote BACKLOG.md"
   both='["no acceptance criteria in the issue body","no design or plan note"]'

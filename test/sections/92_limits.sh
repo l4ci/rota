@@ -87,7 +87,7 @@ RC=0; (cd "$TMP_LM" && "$ROTA_BIN" limit status >/dev/null 2>&1) || RC=$?
 [ "$RC" = "3" ] || fail "D3: status outside a project must exit 3, got $RC"
 RC=0; OUT="$(hvlm limit watch)" || RC=$?
 [ "$RC" = "4" ] && [ "$(jget data.blockedBy <<<"$OUT")" = "no round" ] && [ "$(jget data.changed <<<"$OUT")" = "false" ] || fail "D3: watch without the lease must exit 4 'no round', rc=$RC: $OUT"
-OUT="$(hvlm limit status)"
+OUT="$(hvlm limit status)" || vfail
 [ "$(jget data.watching <<<"$OUT")" = "false" ] && [ "$(jget data.limits <<<"$OUT")" = "[]" ] || fail "D3: status before any limit: $OUT"
 pass "D3: usage errors exit 2 or 3, watch without the lease exits 4 'no round' before any wait, status starts empty"
 
@@ -113,11 +113,11 @@ RC=0; OUT="$(watch_)" || RC=$?
 [ "$(lim l1 status)" = "waiting" ] && [ "$(lim l1 action)" = "sleep" ] && [ "$(lim l1 account)" = "a" ] || fail "D3: sleep entry: $(cat "$REG")"
 case "$(lim l1 note)" in *"limits.mode is sleep"*) ;; *) fail "D3: the entry must say why it sleeps: $(lim l1 note)" ;; esac
 [ "$(sent)" = "0" ] && [ "$(slot_field "$REG" ben task)" = "1" ] || fail "D3: nothing must be typed or moved before the reset"
-OUT="$(hvlm round status)"
+OUT="$(hvlm round status)" || vfail
 [ "$(jget 'data.limits[0].id' <<<"$OUT")" = "l1" ] && [ "$(jget 'data.limits[0].status' <<<"$OUT")" = "waiting" ] || fail "D3: round status must list the waiting limit: $OUT"
-OUT="$(hvlm round reconcile)"
+OUT="$(hvlm round reconcile)" || vfail
 [ "$(jget 'data.limits[0].id' <<<"$OUT")" = "l1" ] || fail "D3: round reconcile must list the waiting limit: $OUT"
-OUT="$(hvlm limit status)"
+OUT="$(hvlm limit status)" || vfail
 [ "$(jget 'data.limits[0].id' <<<"$OUT")" = "l1" ] && [ "$(jget data.watching <<<"$OUT")" = "false" ] || fail "D3: status reads the log back: $OUT"
 LMNOW="2026-10-03T14:00:30Z" watch_ >/dev/null || true # past the reset, inside the margin
 [ "$(sent)" = "0" ] && [ "$(lim l1 status)" = "waiting" ] || fail "D3: no prompt before the reset plus the margin"

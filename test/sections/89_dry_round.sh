@@ -110,7 +110,7 @@ rc=0; OUT="$(dyj round start --holder-pid "$DYHOLD" --slots 1)" || rc=$?
 pass "start: lease held, slot ben parked, drift 0, F01 listed"
 
 # ── 3. candidates ───────────────────────────────────────────────────────────
-OUT="$(dyj round candidates)"
+OUT="$(dyj round candidates)" || vfail
 [ "$(jget data.candidates[0].id <<<"$OUT")" = "F01" ] && [ "$(jget data.candidates[0].ready <<<"$OUT")" = "true" ] || fail "dry round: F01 should be ready: $OUT"
 pass "candidates: F01 ready (criteria, dependencies, overlap)"
 
@@ -126,7 +126,7 @@ echo working > "$FK/herdr/status"
 [ "$(jget data.tier <<<"$OUT")" = "heavy" ] && [ "$(jget data.tierReason <<<"$OUT")" = "dry round exercises the heavy path" ] || fail "dry round: assign reports tier and reason: $OUT"
 [ "$(git -C "$DY/.worktrees/ben" symbolic-ref --short HEAD)" = "ben/f01-first" ] || fail "dry round: assign should cut the slot's branch"
 grep -q '^agent start' "$FK/herdr/log" || fail "dry round: assign should have started the worker through herdr: $(cat "$FK/herdr/log")"
-OUT="$(dyj round status)"
+OUT="$(dyj round status)" || vfail
 [ "$(jget data.slots[0].tier <<<"$OUT")" = "heavy" ] || fail "dry round: status shows the slot tier: $OUT"
 pass "assign: tier heavy needs a reason, claims F01, cuts ben/f01-first, dispatches through fake herdr"
 
@@ -284,7 +284,7 @@ pass "wind-down: clean, ben parked on park/ben, lease released"
 
 # What is left (the skill: reconcile, then reap): wind-down clears the slot's handle,
 # so nothing is left for reconcile to report.
-OUT="$(dyj round reconcile)"
+OUT="$(dyj round reconcile)" || vfail
 [ "$(jget data.clean <<<"$OUT")" = "true" ] && [ "$(jget data.drift <<<"$OUT")" = "[]" ] && [ "$(jget data.changed <<<"$OUT")" = "false" ] \
   || fail "dry round: reconcile after wind-down should be clean and write nothing: $OUT"
 pass "reconcile: clean after wind-down, no dead tab left behind"

@@ -59,7 +59,7 @@ pass "wait reads the registry and report records state and PR"
 RC=0; so worker poll ben >/dev/null || RC=$?
 [ "$RC" = "2" ] || fail "worker poll under a solo round should exit 2, got $RC"
 [ "$(echo "$(so round status)" | jget data.host)" = "solo" ] || fail "round status should report host solo: $(so round status)"
-OUT=$(so round reconcile)
+OUT=$(so round reconcile) || vfail
 case "$OUT" in *'"host"'*unavailable*|*'unavailable": ['*'"host"'*) fail "solo is not an unavailable host: $OUT" ;; esac
 case "$OUT" in *dead-tab*|*unclaimed-tab*) fail "reconcile should find no tab drift under solo: $OUT" ;; esac
 pass "pane verbs refuse under solo and reconcile accepts the solo state"

@@ -64,9 +64,9 @@ RC=0; OUT=$(ROTA_TEST_NOW=2026-10-03T12:00:00Z ap round tick) || RC=$?
 FIRST_ASSIGN=$(grep -m1 '"verb": "round tick assign"' "$APROJ/.rota/gate-audit.jsonl")
 grep -q '"ts": "2026-10-03T12:00:00Z"' <<<"$FIRST_ASSIGN" \
   || fail "ROTA_TEST_NOW should pin the autopilot audit line: $(cat "$APROJ/.rota/gate-audit.jsonl")"
-OUT=$(ap round tick)
+OUT=$(ap round tick) || vfail
 [ "$(apdid <<<"$OUT")" = "assign:2" ] || fail "second tick should assign the next item: $OUT"
-OUT=$(ap round tick)
+OUT=$(ap round tick) || vfail
 [ -z "$(apdid <<<"$OUT")" ] || fail "with no idle slot a tick assigns nothing: $OUT"
 [ "$(grep -c '"verb": "round tick assign"' "$APROJ/.rota/gate-audit.jsonl")" = "2" ] || fail "one audit line per assign: $(cat "$APROJ/.rota/gate-audit.jsonl")"
 grep -q '"gate": "autopilot"' "$APROJ/.rota/gate-audit.jsonl" && grep -q '"verb": "round tick reconcile"' "$APROJ/.rota/gate-audit.jsonl" || fail "autopilot lines should carry the gate and cover the repairs too"
@@ -75,10 +75,10 @@ pass "tick assigns one ready item per tick up to the cap, audits each, and idles
 # ── attention states are escalated, never answered ─────────────────────────
 apslot dana working
 apslot ben blocked
-OUT=$(ap round tick)
+OUT=$(ap round tick) || vfail
 [ "$(apneeds <<<"$OUT")" = "blocked:ben" ] && [ -z "$(apdid <<<"$OUT")" ] || fail "a blocked slot is escalated and nothing is done: $OUT"
 [ "$(echo "$OUT" | jget 'data.new[0].target')" = "ben" ] || fail "the first tick reports it as new: $OUT"
-OUT=$(ap round tick)
+OUT=$(ap round tick) || vfail
 [ "$(apneeds <<<"$OUT")" = "blocked:ben" ] && [ "$(echo "$OUT" | jget 'data.new')" = "[]" ] || fail "the same blocked slot is listed but not new on the next tick: $OUT"
 pass "a blocked slot lands in needsYou once as new, and the autopilot does nothing about it"
 
@@ -108,7 +108,7 @@ AP_PROOF_CHECK=$(echo "$AP_PROOF" | jget data.check)
 AP_PASS=$(ap plan pass '#1' AC-1 --proof "$AP_PROOF_SHA:$AP_PROOF_CHECK") \
   || fail "could not mark the fixture's acceptance criterion: $AP_PASS"
 apslot ben done https://github.com/o/r/pull/7
-OUT=$(ap round tick)
+OUT=$(ap round tick) || vfail
 [ "$(apneeds <<<"$OUT")" = "gate-failed:ben" ] || fail "a gate that cannot pass must be escalated: $OUT"
 [[ "$(echo "$OUT" | jget 'data.needsYou[0].why')" == verify-failed:* ]] || fail "the reviewed PR must reach the deliberately failing verifier: $OUT"
 python3 - "$CDA/rota/round-autopilot.json" "$AP_HEAD" <<'PY'
@@ -118,10 +118,10 @@ held = d.get("failedHeads", {}).get("ben", {})
 assert held.get("head") == "7:" + sys.argv[2], d
 assert held.get("why", "").startswith("verify-failed:"), d
 PY
-OUT=$(ap round tick)
+OUT=$(ap round tick) || vfail
 [ "$(apneeds <<<"$OUT")" = "gate-failed:ben" ] && [ "$(echo "$OUT" | jget 'data.new')" = "[]" ] || fail "a held failure is listed again but not re-run or re-reported: $OUT"
 ap config set ship.mergeApproval all >/dev/null
-OUT=$(ap round tick)
+OUT=$(ap round tick) || vfail
 [ "$(apneeds <<<"$OUT")" = "merge:ben" ] || fail "ship.mergeApproval all must leave the merge to a person: $OUT"
 ap config set ship.mergeApproval none >/dev/null
 pass "a failed gate is escalated and held; ship.mergeApproval other than none stops the autopilot merging"
@@ -136,7 +136,7 @@ d["prs"] = [pr for pr in d["prs"] if pr["number"] != 7]
 json.dump(d, open(p, "w"))
 PY
 apslot ben done
-OUT=$(ap round tick)
+OUT=$(ap round tick) || vfail
 [ -z "$(apneeds <<<"$OUT")" ] && [ -z "$(apdid <<<"$OUT")" ] || fail "a done slot with no PR is not the autopilot's to merge: $OUT"
 pass "a done slot without a recorded PR is left alone"
 

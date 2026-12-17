@@ -26,24 +26,24 @@ rt config set round.dispatch tmux >/dev/null
 rt round start --holder-pid "$HOLDER" --slots 1 >/dev/null
 
 # Default tier: standard, on the claude map; the explicit standard key sets its model.
-OUT=$(rt round assign F01 --check-only --holder-pid "$HOLDER")
+OUT=$(rt round assign F01 --check-only --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.tier)" = "standard" ] || fail "default tier should be standard: $OUT"
 [ "$(echo "$OUT" | jget data.kind)" = "claude" ] || fail "default kind should be claude: $OUT"
 [ "$(echo "$OUT" | jget data.model)" = "sonnet" ] || fail "standard should be sonnet by default: $OUT"
 rt config set round.tiers.claude.standard opus >/dev/null
-OUT=$(rt round assign F01 --check-only --holder-pid "$HOLDER")
+OUT=$(rt round assign F01 --check-only --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.model)" = "opus" ] || fail "standard should follow round.tiers.claude.standard: $OUT"
 rt config set round.tiers.claude.standard sonnet >/dev/null
-OUT=$(rt round assign F01 --check-only --holder-pid "$HOLDER")
+OUT=$(rt round assign F01 --check-only --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.model)" = "sonnet" ] || fail "an explicit tiers value should win: $OUT"
 pass "the default tier resolves on the claude map and standard follows round.tiers.claude.standard"
 
 # round.profile fills the claude tiers; an explicit tier (standard, set above) wins;
 # inherit names no model, so the claude launch carries no --model.
 rt config set round.profile quality >/dev/null
-OUT=$(rt round assign F01 --check-only --tier light --holder-pid "$HOLDER")
+OUT=$(rt round assign F01 --check-only --tier light --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.model)" = "sonnet" ] || fail "quality should make light sonnet: $OUT"
-OUT=$(rt round assign F01 --check-only --holder-pid "$HOLDER")
+OUT=$(rt round assign F01 --check-only --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.model)" = "sonnet" ] || fail "an explicit standard should beat the profile (opus): $OUT"
 rt config set round.profile inherit >/dev/null
 rtrc round assign F01 --check-only --tier light --holder-pid "$HOLDER"
@@ -54,10 +54,10 @@ pass "round.profile fills the claude tiers, explicit tiers win, inherit launches
 # Above the default: a reason is required, and it is reported back.
 rtrc round assign F01 --check-only --tier heavy --holder-pid "$HOLDER"
 [ "$RC" = "2" ] || fail "heavy above standard without a reason should exit 2, got $RC: $OUT"
-OUT=$(rt round assign F01 --check-only --tier heavy --tier-reason "touches the lease" --holder-pid "$HOLDER")
+OUT=$(rt round assign F01 --check-only --tier heavy --tier-reason "touches the lease" --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.model)" = "opus" ] || fail "heavy should be opus: $OUT"
 [ "$(echo "$OUT" | jget data.tierReason)" = "touches the lease" ] || fail "the reason should be reported: $OUT"
-OUT=$(rt round assign F01 --check-only --tier light --holder-pid "$HOLDER")
+OUT=$(rt round assign F01 --check-only --tier light --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.model)" = "haiku" ] || fail "light needs no reason: $OUT"
 rtrc round assign F01 --check-only --tier ultra --holder-pid "$HOLDER"
 [ "$RC" = "2" ] || fail "an unknown tier should exit 2, got $RC"
@@ -66,7 +66,7 @@ pass "a tier above the default needs --tier-reason; below it does not"
 # Codex ships a default map (#953); all three tiers set empty is no model (Codex
 # picks its own, #68), unless a custom command holds {model}; a full map
 # resolves, a partial map is a config error.
-OUT=$(rt round assign F01 --check-only --kind codex --holder-pid "$HOLDER")
+OUT=$(rt round assign F01 --check-only --kind codex --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.model)" = "gpt-6.1-sol" ] || fail "unset codex should resolve to the shipped standard default: $OUT"
 for t in light standard heavy; do rt config set "round.tiers.codex.$t" '' >/dev/null; done
 rtrc round assign F01 --check-only --kind codex --holder-pid "$HOLDER"
@@ -80,7 +80,7 @@ rtrc round assign F01 --check-only --kind codex --holder-pid "$HOLDER"
 [ "$RC" = "2" ] || fail "a partial codex map is a config error (2), got $RC: $OUT"
 rt config set round.tiers.codex.standard c-std >/dev/null
 rt config set round.tiers.codex.heavy c-heavy >/dev/null
-OUT=$(rt round assign F01 --check-only --kind codex --holder-pid "$HOLDER")
+OUT=$(rt round assign F01 --check-only --kind codex --holder-pid "$HOLDER") || vfail
 [ "$(echo "$OUT" | jget data.model)" = "c-std" ] || fail "codex standard should resolve: $OUT"
 rtrc round assign F01 --kind codex --holder-pid "$HOLDER"
 [ "$RC" = "5" ] || fail "a codex worker under tmux should exit 5 (herdr only), got $RC: $OUT"
@@ -96,7 +96,7 @@ s = d["slots"][0]
 s.update({"kind": "claude", "tier": "heavy", "model": "opus", "tierReason": "touches the lease"})
 json.dump(d, open(p, "w"))
 PY
-OUT=$(rt round status)
+OUT=$(rt round status) || vfail
 [ "$(echo "$OUT" | jget data.slots[0].tier)" = "heavy" ] || fail "status should show the tier: $OUT"
 [ "$(echo "$OUT" | jget data.slots[0].model)" = "opus" ] || fail "status should show the model: $OUT"
 [ "$(echo "$OUT" | jget data.slots[0].tierReason)" = "touches the lease" ] || fail "status should show the reason: $OUT"
