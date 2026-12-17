@@ -301,7 +301,9 @@ func TestGuardForgeHiddenWordBeforeEndpoint(t *testing.T) {
 		{`find . -exec gh api "repos/o/r/issues/$N/comments" \;`, ""},
 		{`find . -exec gh api "repos/o/r/issues/$N/comments" \; -name '*.go'`, ""},
 		{`gh api '' repos/o/r/pulls/12/merge -XPUT`, "workers never merge: gh api PUT repos/o/r/pulls/12/merge is the orchestrator's seat"},
-		{`find . -exec gh api user \; -name mergePullRequest`, "workers never merge: gh api graphql mergePullRequest is the orchestrator's seat"},
+		// `-name mergePullRequest` belongs to find, not to the exec'd gh call, which ends at `\;`.
+		{`find . -exec gh api user \; -name mergePullRequest`, ""},
+		{`find . -exec gh api graphql -f query=mergePullRequest \;`, "workers never merge: gh api graphql mergePullRequest is the orchestrator's seat"},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			if got := Guard(tc.line, guardEnv()); got != tc.reason {
@@ -363,8 +365,11 @@ func TestGuardForgePreviewOptionValue(t *testing.T) {
 			{`gh api repos/o/r/pulls ` + option + ` "$PREVIEW"`, ""},
 			{"gh api " + option + ` "$PREVIEW" repos/o/r/pulls/12/merge`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
 			{`gh api "$E" ` + option + ` "$PREVIEW"`, "guard cannot read the gh command positions built by expansions; run the command plainly"},
-			{"gh api " + option + ` repos/o/r/pulls/12/merge -XPUT`, "workers never merge: gh api PUT repos/o/r/pulls/12/merge is the orchestrator's seat"},
-			{"gh api " + option + ` corsair repos/o/r/pulls/12/merge -XPUT graphql -f query=@q.graphql`, "guard could not parse: gh api graphql query query=@q.graphql is not a literal; run the command plainly"},
+			// The option takes the next word as its value, so here it swallows the
+			// only endpoint and gh runs no merge call: the removed second reading denied it.
+			{"gh api " + option + ` repos/o/r/pulls/12/merge -XPUT`, ""},
+			// With a value taken, the merge PUT is the real call and is the first refusal.
+			{"gh api " + option + ` corsair repos/o/r/pulls/12/merge -XPUT graphql -f query=@q.graphql`, "workers never merge: gh api PUT repos/o/r/pulls/12/merge is the orchestrator's seat"},
 		} {
 			t.Run(tc.line, func(t *testing.T) {
 				if got := Guard(tc.line, guardEnv()); got != tc.reason {

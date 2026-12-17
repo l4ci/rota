@@ -141,18 +141,9 @@ var findExec = map[string]bool{"-exec": true, "-execdir": true, "-ok": true, "-o
 // -okdir run it in the found file's directory, which the guard does not know.
 // The old opaque scan still runs after it.
 func (g *guard) find(words []string, lost []bool, depth int, sc scope) error {
-	if !g.legacy {
-		if err := g.preserveLegacyRefusal(func() error { return g.find(words, lost, depth, sc) }); err != nil || g.reason != "" {
-			return err
-		}
-	}
-	// Known exec commands are judged with their bounded argv below. Keep
-	// the raw opaque scan only in the legacy reading, where it may supply
-	// an existing refusal. New opaque checks see only the remaining words.
-	opaqueWords := words
-	if !g.legacy {
-		opaqueWords = slices.Clone(words)
-	}
+	// Known exec commands are judged with their bounded argv below; the
+	// opaque scan sees only the remaining words.
+	opaqueWords := slices.Clone(words)
 	args, argsLost := words[1:], lost[1:]
 	for i := 0; i < len(args); i++ {
 		if !findExec[args[i]] {
@@ -173,9 +164,7 @@ func (g *guard) find(words []string, lost []bool, depth int, sc scope) error {
 		if err := g.command(cmd, argsLost[start:end], depth+1, inner); err != nil || g.reason != "" {
 			return err
 		}
-		if !g.legacy {
-			clear(opaqueWords[start+1 : end+1])
-		}
+		clear(opaqueWords[start+1 : end+1])
 		i = end
 	}
 	return g.opaque(opaqueWords, lost, depth, sc)
