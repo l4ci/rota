@@ -4,7 +4,7 @@ TMP_CL="$(mktemp -d)"
 
 for prov in github gitlab; do
   P="$TMP_CL/$prov"; mkdir -p "$P/.rota"
-  echo "{\"issues\":{\"source\":\"$prov\"}}" > "$P/.rota/config.json"
+  forge_fixture "$P" --source "$prov"
   (
     cd "$P"
     git init -q && git config user.email t@t && git config user.name t && git commit -q --allow-empty -m seed

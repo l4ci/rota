@@ -8,17 +8,7 @@ PVD_TMP="$(mktemp -d)"
   echo '{"docs":{"path":"docs"}}' > .rota/config.json
 
   # 1. Single-repo: doc home missing → warns, exit 0
-  cat > .rota/plans/M01-B07.md <<'PLAN'
----
-key: M01-B07
-milestone: M01
-unit: B07
-unitKind: item
-title: t
-status: planned
-created: 2026-05-20
----
-
+  write_plan . M01-B07 <<'PLAN'
 ## Tasks
 
 - **T1** — drop doc
@@ -43,17 +33,7 @@ PLAN
 
   # 3. Indented Files: bullet form is parsed
   rm -rf "$PVD_TMP/docs"
-  cat > .rota/plans/M01-B08.md <<'PLAN'
----
-key: M01-B08
-milestone: M01
-unit: B08
-unitKind: item
-title: t
-status: planned
-created: 2026-05-20
----
-
+  write_plan . M01-B08 <<'PLAN'
 ## Tasks
 
 - **T1** — indented form
@@ -67,17 +47,7 @@ PLAN
   pass "T3: indented 'Files:' bullet form is parsed"
 
   # 4. Stub placeholder is ignored (no false positive)
-  cat > .rota/plans/M01-B09.md <<'PLAN'
----
-key: M01-B09
-milestone: M01
-unit: B09
-unitKind: item
-title: t
-status: planned
-created: 2026-05-20
----
-
+  write_plan . M01-B09 <<'PLAN'
 ## Tasks
 
 - **T1** — unfilled stub
@@ -102,28 +72,16 @@ pass "## plan validate-docs single-repo cases"
 PVDU_TMP="$(mktemp -d)"
 (
   cd "$PVDU_TMP"
-  mkdir -p .rota/plans runlog runlog-docs
+  mkdir -p .rota/plans
   echo '{"active":[]}' > .rota/status.json
   echo '{"docs":{"path":"docs"}}' > .rota/config.json
   cat > .rota/repos.json <<EOF
 {"repos":[{"name":"runlog","path":"runlog"},{"name":"runlog-docs","path":"runlog-docs"}]}
 EOF
-  (cd runlog && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init)
-  (cd runlog-docs && git init -q && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init)
+  umbrella_fixture . runlog runlog-docs
 
   # Plan tagged with sub-repo that has no docs/, sibling -docs is registered
-  cat > .rota/plans/M01-B07.md <<'PLAN'
----
-key: M01-B07
-milestone: M01
-unit: B07
-unitKind: item
-repo: runlog
-title: t
-status: planned
-created: 2026-05-20
----
-
+  write_plan . M01-B07 'runlog' <<'PLAN'
 ## Tasks
 
 - **T1** — cross-repo doc
@@ -139,18 +97,7 @@ PLAN
   pass "U1: umbrella sub-repo missing docs/ → suggests sibling <repo>-docs"
 
   # Umbrella-relative form (path begins with sub-repo name) is normalized.
-  cat > .rota/plans/M01-B08.md <<'PLAN'
----
-key: M01-B08
-milestone: M01
-unit: B08
-unitKind: item
-repo: runlog
-title: t
-status: planned
-created: 2026-05-20
----
-
+  write_plan . M01-B08 'runlog' <<'PLAN'
 ## Tasks
 
 - **T1** — umbrella-relative path form
@@ -169,18 +116,7 @@ PLAN
 
   # Multi-repo plan: validates against each named repo
   mkdir -p runlog-docs/docs
-  cat > .rota/plans/M01-F09.md <<'PLAN'
----
-key: M01-F09
-milestone: M01
-unit: F09
-unitKind: item
-repo: runlog, runlog-docs
-title: t
-status: planned
-created: 2026-05-20
----
-
+  write_plan . M01-F09 'runlog, runlog-docs' <<'PLAN'
 ## Tasks
 
 - **T1** — multi-repo touch
@@ -197,18 +133,7 @@ PLAN
   pass "U3: multi-repo plan validates each repo independently"
 
   # Unregistered repo tag → issue-level warning
-  cat > .rota/plans/M01-T01.md <<'PLAN'
----
-key: M01-T01
-milestone: M01
-unit: T01
-unitKind: item
-repo: ghost
-title: t
-status: planned
-created: 2026-05-20
----
-
+  write_plan . M01-T01 'ghost' <<'PLAN'
 ## Tasks
 
 - **T1** — unregistered

@@ -103,6 +103,95 @@ fixture_copy() {
 # own exit code (stderr is left alone; redirect it where a failure is expected).
 hvj() { "$ROTA_BIN" --json "$@"; }
 
+# Fixture builders. Identity, seed text, forge config and plan frontmatter live
+# here, so a change to one is one edit, not twenty sections.
+#
+# fixture_repo <dir> [--origin <bare>] [--seed file|empty|none] [--work <branch>]
+# makes <dir> a git repo on main with identity t@t/t. --seed file (default)
+# commits seed.txt, empty commits nothing but "init", none makes no commit (the
+# caller seeds its own files). --origin <bare> first creates that bare repo, adds
+# it as `origin` and pushes main. --work <branch> (needs a seed commit) adds
+# w.txt on <branch>, pushes it to origin when there is one, and returns to main.
+# Callers check the exit code: fixture_repo ... || fail "...".
+fixture_repo() {
+  local dir="$1" origin="" seed=file work=""; shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --origin) origin="$2" ;;
+      --seed) seed="$2" ;;
+      --work) work="$2" ;;
+      *) echo "fixture_repo: unknown option $1" >&2; return 2 ;;
+    esac
+    shift 2 || { echo "fixture_repo: $1 needs a value" >&2; return 2; }
+  done
+  mkdir -p "$dir" || return 1
+  if [ -n "$origin" ]; then git init -q --bare -b main "$origin" || return 1; fi
+  (
+    cd "$dir" && git init -q -b main . && git config user.email t@t && git config user.name t || exit 1
+    case "$seed" in
+      file) echo seed > seed.txt && git add seed.txt && git commit -q -m seed || exit 1 ;;
+      empty) git commit -q --allow-empty -m init || exit 1 ;;
+      none) ;;
+      *) echo "fixture_repo: unknown seed $seed" >&2; exit 2 ;;
+    esac
+    if [ -n "$origin" ]; then git remote add origin "$origin" && git push -q origin main || exit 1; fi
+    if [ -n "$work" ]; then
+      git checkout -q -b "$work" && echo w > w.txt && git add w.txt && git commit -q -m work || exit 1
+      if [ -n "$origin" ]; then git push -q origin "$work" || exit 1; fi
+      git checkout -q main || exit 1
+    fi
+  )
+}
+
+# forge_fixture <project> --source <provider> [--forge <provider>]
+#   [--issues-extra <json members>] [--top-extra <json members>]
+# writes <project>/.rota/config.json: issues.source always, the forge block only
+# with --forge. Extras are JSON members with a leading comma, spliced into the
+# issues object or the top level, e.g. --top-extra ',"ship":{"review":"none"}'.
+forge_fixture() {
+  local proj="$1" source="" forge="" iex="" tex=""; shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --source) source="$2" ;;
+      --forge) forge="$2" ;;
+      --issues-extra) iex="$2" ;;
+      --top-extra) tex="$2" ;;
+      *) echo "forge_fixture: unknown option $1" >&2; return 2 ;;
+    esac
+    shift 2 || { echo "forge_fixture: $1 needs a value" >&2; return 2; }
+  done
+  mkdir -p "$proj/.rota" || return 1
+  local fb=""
+  [ -z "$forge" ] || fb="\"forge\":{\"provider\":\"$forge\"},"
+  printf '{%s"issues":{"source":"%s"%s}%s}\n' "$fb" "$source" "$iex" "$tex" > "$proj/.rota/config.json"
+}
+
+# write_plan <project> <key> [<repo>] writes <project>/.rota/plans/<key>.md. The
+# frontmatter comes from the key (M01-B07: milestone M01, unit B07); the plan
+# body is read from stdin. <repo> adds the `repo:` line.
+write_plan() {
+  local proj="$1" key="$2" repo="${3:-}"
+  mkdir -p "$proj/.rota/plans" || return 1
+  {
+    printf -- '---\nkey: %s\nmilestone: %s\nunit: %s\nunitKind: item\n' "$key" "${key%%-*}" "${key#*-}"
+    [ -z "$repo" ] || printf 'repo: %s\n' "$repo"
+    printf 'title: t\nstatus: planned\ncreated: 2026-05-20\n---\n\n'
+    cat
+  } > "$proj/.rota/plans/$key.md"
+}
+
+# umbrella_fixture <dir> [<repo>...] builds an umbrella of independent git repos
+# (no submodules) with an empty .rota/. Repos default to web api shared.
+# It always builds fresh, so a section never depends on another's umbrella.
+umbrella_fixture() {
+  local dir="$1" r; shift
+  [ $# -gt 0 ] || set -- web api shared
+  mkdir -p "$dir/.rota" || return 1
+  for r in "$@"; do
+    mkdir -p "$dir/$r" && (cd "$dir/$r" && git init -q -b main && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init) || return 1
+  done
+}
+
 # Registry and doctor helpers shared by the dispatch, worker and doctor sections.
 #
 # doctor_run <dir> [VAR=value ...] runs `rota --json doctor` in <dir> with the

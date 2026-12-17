@@ -40,11 +40,9 @@ FIXEOF
 FIXEOF
   echo '{"active":[]}' > "$root/.rota/status.json"
 
+  fixture_repo "$root" --seed none
   (
     cd "$root"
-    git init -q
-    git config user.email t@t && git config user.name t
-    git checkout -q -b main 2>/dev/null || git branch -m main
     echo seed > seed.txt
     git add -A
     git commit -q -m "seed"

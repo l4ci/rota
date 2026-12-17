@@ -4,9 +4,9 @@ echo "round start/candidates: lease, roster slots, scope and readiness (C3, #59)
 # F02 waits on F01, T01 has no acceptance criteria. No host or forge is
 # touched: start provisions worktrees and a lease only.
 RN="$(mktemp -d "$TMP/round-start.XXXXXX")"
+fixture_repo "$RN" --seed empty || fail "round fixture setup failed"
 (
-  cd "$RN" && git init -q -b main . && git -c user.email=a@b -c user.name=n commit -q --allow-empty -m init \
-    && mkdir -p .rota/milestones \
+  cd "$RN" && mkdir -p .rota/milestones \
     && printf '# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n' > .rota/BACKLOG.md \
     && printf -- '---\nid: M01\ntitle: "m"\nstatus: active\ndepends: []\n---\n' > .rota/milestones/M01.md
 ) || fail "round fixture setup failed"

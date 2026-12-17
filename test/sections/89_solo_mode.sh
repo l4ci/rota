@@ -4,9 +4,9 @@ echo "solo mode: a round with no host runs subagent workers on the same state (C
 # (no HERDR_ENV, no TMUX), so round start resolves the host to solo. Nothing
 # here spawns a pane or reaches a forge.
 SO="$(mktemp -d "$TMP/solo.XXXXXX")"
+fixture_repo "$SO" --seed empty || fail "solo fixture setup failed"
 (
-  cd "$SO" && git init -q -b main . && git -c user.email=a@b -c user.name=n commit -q --allow-empty -m init \
-    && mkdir -p .rota/milestones \
+  cd "$SO" && mkdir -p .rota/milestones \
     && printf '# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n' > .rota/BACKLOG.md \
     && printf -- '---\nid: M01\ntitle: "m"\nstatus: active\ndepends: []\n---\n' > .rota/milestones/M01.md
 ) || fail "solo fixture setup failed"

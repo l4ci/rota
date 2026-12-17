@@ -2,10 +2,7 @@ echo "umbrella mode (T1-T4)"
 
 # Build a synthetic umbrella with 3 independent git repos (NO submodules)
 UMB="$TMP/umbrella"
-mkdir -p "$UMB"/{web,api,shared} "$UMB/.rota"
-for r in web api shared; do
-  (cd "$UMB/$r" && git init -q -b main && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init)
-done
+umbrella_fixture "$UMB" || fail "umbrella fixture setup failed"
 
 # T4: init seeds repos.json
 SEEDED=$(mktemp -d)
