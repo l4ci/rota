@@ -129,7 +129,8 @@ export ROTA_ISSUES_BULK_PACE_MS=0
 export ROTA_POISON_BIN="$ROTA_STAGE/poison"  # sections that reset PATH keep this first
 ROTA_POISON_LOG="$ROTA_STAGE/poison.log"
 mkdir -p "$ROTA_POISON_BIN" && : > "$ROTA_POISON_LOG"
-for cli in gh glab herdr tmux codex; do
+. "$TESTDIR/lib/poison.sh"
+for cli in $POISON_CLIS; do
   printf '#!/bin/sh\necho "%s $*" >> "%s"\nexit 99\n' "$cli" "$ROTA_POISON_LOG" > "$ROTA_POISON_BIN/$cli"
   chmod +x "$ROTA_POISON_BIN/$cli"
 done
