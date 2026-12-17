@@ -3,7 +3,6 @@ package worker
 import (
 	"context"
 
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/postgate"
 )
 
@@ -52,6 +51,8 @@ func (b landingBook) Remote(ctx context.Context, root string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	res, err := (git.Repo{Dir: root, Runner: b.env.Git}).Run(ctx, "remote", "get-url", name)
-	return name, err == nil && res.ExitCode == 0
+	// A failed probe reads as not found: the caller refuses a recorded PR
+	// without the remote, so it never falls through to forge traffic.
+	exists, err := b.env.remoteExists(ctx, root, name)
+	return name, err == nil && exists
 }

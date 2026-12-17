@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/l4ci/rota/internal/pidlive"
 	"github.com/l4ci/rota/internal/roundlease"
 	"io"
@@ -89,6 +90,25 @@ func (e Env) runGitErr(ctx context.Context, dir string, args ...string) (string,
 		return "", code, err
 	}
 	return strings.TrimRight(res.Stdout, "\n"), res.ExitCode, nil
+}
+
+// remoteExists is the one probe for "does this repo have remote name". Only
+// exit 2 ("No such remote") means absent, with a nil error. A git that cannot
+// run (its directory gone, a signal, a timeout) or fails any other way says
+// nothing about the remote, so it is an error: callers refuse or report a
+// broken check rather than treat it as no remote, which fails open into a
+// local merge of a branch whose PR may be open.
+func (e Env) remoteExists(ctx context.Context, dir, name string) (bool, error) {
+	res, err := e.Git(ctx, dir, "remote", "get-url", name)
+	switch {
+	case err != nil:
+		return false, fmt.Errorf("could not run git in %s to read the %s remote: %v", dir, name, err)
+	case res.ExitCode == 2:
+		return false, nil
+	case res.ExitCode != 0:
+		return false, fmt.Errorf("git remote get-url %s failed in %s (exit %d): %s", name, dir, res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	return true, nil
 }
 
 // Env is what the worker operations touch outside their own memory. Every
