@@ -226,7 +226,7 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 		}
 	}
 	// The old per-task branch was proved merged above; drop it so they don't pile up.
-	if strings.HasPrefix(oldBranch, "rota-worker/") && oldBranch != newBranch {
+	if strings.HasPrefix(oldBranch, workerBranchPrefix) && oldBranch != newBranch {
 		e.git(root, "branch", "-D", oldBranch)
 	}
 	// A done slot whose PR merged waits on nothing: ending it here keeps it

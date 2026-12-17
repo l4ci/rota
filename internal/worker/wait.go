@@ -56,7 +56,7 @@ type WaitResult struct {
 // Wait blocks until a watched slot needs attention. The host only wakes it:
 // every wake re-classifies through the same code as `rota worker poll`, so
 // sentinels, LIMITED and DEAD outrank the host's native status. It reads the
-// registry and writes nothing.
+// registry and persists observed slot state, events and notification bookkeeping.
 //
 // herdr (Watcher): subscribe, classify, then block on events. Subscribing
 // FIRST means a change during the classification is already queued, so no

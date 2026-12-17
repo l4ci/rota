@@ -11,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/roundcfg"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -154,10 +155,7 @@ func (m *MarkerTrust) Writer(login string) (bool, error) {
 // head, the relay a full one).
 func sameHead(a, b string) bool {
 	a, b = strings.ToLower(a), strings.ToLower(b)
-	if len(a) > len(b) {
-		a, b = b, a
-	}
-	return a != "" && (a == b || (len(a) >= 7 && strings.HasPrefix(b, a)))
+	return a != "" && (a == b || strutil.SameSHA(a, b))
 }
 
 // newIssueComments resolves the optional factory only when a consumer needs

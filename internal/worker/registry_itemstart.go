@@ -45,11 +45,4 @@ func ClearItemStart(root, issue string) error {
 	})
 }
 
-func itemStartsOf(doc *jsonx.Object) *jsonx.Object {
-	if v, _ := doc.Get("itemStarts"); v != nil {
-		if m, ok := v.(*jsonx.Object); ok {
-			return m
-		}
-	}
-	return jsonx.NewObject()
-}
+func itemStartsOf(doc *jsonx.Object) *jsonx.Object { return objectMapOf(doc, "itemStarts") }

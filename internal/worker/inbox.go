@@ -54,8 +54,6 @@ func (m Mail) Object() *jsonx.Object {
 	return o
 }
 
-func (m Mail) raw() *jsonx.Object { return m.Object() }
-
 func mailFrom(o *jsonx.Object) Mail {
 	seq, _ := o.Get("seq")
 	round, _ := o.Get("round")
@@ -74,8 +72,7 @@ func (m Mail) pendingFor(s *Slot) bool {
 
 // Inbox is every mail the slot holds, oldest first.
 func (s *Slot) Inbox() []Mail {
-	v, _ := s.o.Get("inbox")
-	l, _ := v.([]any)
+	l := listOf(s.o, "inbox")
 	var out []Mail
 	for _, e := range l {
 		if o, ok := e.(*jsonx.Object); ok {
@@ -142,8 +139,7 @@ func (s *Slot) ResolveMail(seq int, disposition, reason string) (Mail, error) {
 	if seq <= 0 || (disposition != "handled" && disposition != "returned") || strings.TrimSpace(reason) == "" {
 		return Mail{}, fail(exitcode.ExitUsage, "a positive mail sequence, handled/returned disposition and nonblank reason are required")
 	}
-	v, _ := s.o.Get("inbox")
-	l, _ := v.([]any)
+	l := listOf(s.o, "inbox")
 	for _, e := range l {
 		o, ok := e.(*jsonx.Object)
 		if !ok || mailFrom(o).Seq != seq {
@@ -164,8 +160,7 @@ func (s *Slot) ResolveMail(seq int, disposition, reason string) (Mail, error) {
 // endInboxAssignment hands unfinished requests back to the orchestrator. History
 // keeps its original ownership; old informational mail cannot follow the new task.
 func (s *Slot) endInboxAssignment() {
-	v, _ := s.o.Get("inbox")
-	l, _ := v.([]any)
+	l := listOf(s.o, "inbox")
 	for _, e := range l {
 		if o, ok := e.(*jsonx.Object); ok {
 			m := mailFrom(o)
@@ -181,8 +176,7 @@ func (s *Slot) endInboxAssignment() {
 // renameInboxTask moves the current assignment's pending requests to task, the
 // new name of the same work. Mail of earlier assignments keeps its owner.
 func (s *Slot) renameInboxTask(task string) {
-	v, _ := s.o.Get("inbox")
-	l, _ := v.([]any)
+	l := listOf(s.o, "inbox")
 	for _, e := range l {
 		if o, ok := e.(*jsonx.Object); ok && mailFrom(o).pendingFor(s) {
 			o.Set("task", task)
@@ -195,8 +189,7 @@ func (s *Slot) renameInboxTask(task string) {
 // posted after the worker's listing is not acknowledged unseen. Called inside
 // one registry update with the read.
 func (s *Slot) AckUnread(upto int) []Mail {
-	v, _ := s.o.Get("inbox")
-	l, _ := v.([]any)
+	l := listOf(s.o, "inbox")
 	var acked []Mail
 	for _, e := range l {
 		if o, ok := e.(*jsonx.Object); ok {
@@ -226,9 +219,8 @@ func (s *Slot) postMail(m Mail) Mail {
 	if m.Kind == MailReview || m.Kind == MailBase {
 		m.Actionable, m.Task, m.Attempt, m.Disposition = true, s.Task(), s.Attempt(), "pending"
 	}
-	v, _ := s.o.Get("inbox")
-	l, _ := v.([]any)
-	s.o.Set("inbox", append(l, m.raw()))
+	l := listOf(s.o, "inbox")
+	s.o.Set("inbox", append(l, m.Object()))
 	return m
 }
 
@@ -241,8 +233,7 @@ func (s *Slot) retractMail(seq int) {
 	if high > 0 {
 		s.o.Set("inboxSeq", high)
 	}
-	v, _ := s.o.Get("inbox")
-	l, _ := v.([]any)
+	l := listOf(s.o, "inbox")
 	keep := make([]any, 0, len(l))
 	for _, e := range l {
 		if o, ok := e.(*jsonx.Object); ok && mailFrom(o).Seq == seq {

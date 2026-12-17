@@ -41,7 +41,7 @@ func recordBounce(env Env, m *landing.RoundMemo, root, issue, slot, head string,
 			heads.Set(issue, head)
 			doc.Set("bounceHeads", heads)
 			history.heads = append(history.heads, head)
-			histories := bounceObjectOf(doc, "bounceHistory")
+			histories := objectMapOf(doc, "bounceHistory")
 			histories.Set(issue, jsonx.Strings(history.heads))
 			doc.Set("bounceHistory", histories)
 		}
@@ -68,7 +68,7 @@ func UnrecordBounce(root, issue, head string, prev Registry) error {
 		if head != "" {
 			history := registryBounceHistory(doc, issue)
 			history.heads = slices.DeleteFunc(history.heads, func(h string) bool { return sameHead(h, head) })
-			histories := bounceObjectOf(doc, "bounceHistory")
+			histories := objectMapOf(doc, "bounceHistory")
 			histories.Set(issue, jsonx.Strings(history.heads))
 			doc.Set("bounceHistory", histories)
 		}
@@ -109,7 +109,7 @@ func ClearBounces(root, issue string) error {
 			heads := bounceHeadsOf(doc)
 			heads.Delete(issue)
 			doc.Set("bounceHeads", heads)
-			histories := bounceObjectOf(doc, "bounceHistory")
+			histories := objectMapOf(doc, "bounceHistory")
 			histories.Delete(issue)
 			doc.Set("bounceHistory", histories)
 		}
@@ -117,24 +117,15 @@ func ClearBounces(root, issue string) error {
 }
 
 // bounceHeadsOf is the issue -> PR head SHA of the last counted bounce.
-func bounceHeadsOf(doc *jsonx.Object) *jsonx.Object { return bounceObjectOf(doc, "bounceHeads") }
+func bounceHeadsOf(doc *jsonx.Object) *jsonx.Object { return objectMapOf(doc, "bounceHeads") }
 
-func bouncesOf(doc *jsonx.Object) *jsonx.Object { return bounceObjectOf(doc, "bounces") }
-
-func bounceObjectOf(doc *jsonx.Object, key string) *jsonx.Object {
-	if v, _ := doc.Get(key); v != nil {
-		if b, ok := v.(*jsonx.Object); ok {
-			return b
-		}
-	}
-	return jsonx.NewObject()
-}
+func bouncesOf(doc *jsonx.Object) *jsonx.Object { return objectMapOf(doc, "bounces") }
 
 // Older registries kept only the last head. Seed their history from that head;
 // the unchanged bounceHeads field remains readable by older binaries.
 func registryBounceHistory(doc *jsonx.Object, issue string) bounceTally {
 	var t bounceTally
-	histories := bounceObjectOf(doc, "bounceHistory")
+	histories := objectMapOf(doc, "bounceHistory")
 	if _, ok := histories.Get(issue); ok {
 		for _, h := range listOf(histories, issue) {
 			if s, ok := h.(string); ok {

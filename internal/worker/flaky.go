@@ -81,13 +81,6 @@ func (e Env) runGateVerify(ctx context.Context, cmds []string, dir string, led t
 	return r, err
 }
 
-// runE2E is the one entry point for the test.e2e tier: gate, train, the
-// post-landing check and freeze recovery all verify e2e through it, so the
-// retry policy has a single owner. Callers record the result separately.
-func (e Env) runE2E(ctx context.Context, cmds []string, dir string, led testledger.Ledger) (VerifyResult, error) {
-	return e.runGateVerify(ctx, cmds, dir, led)
-}
-
 // recordVerifyResult owns verification bookkeeping and the warning-only policy
 // for flake ledger failures. An empty tier records flakes only. A nil notes
 // sink reports on stderr, for operations such as freeze recovery with no notes.
@@ -121,4 +114,12 @@ func (e Env) recordFlakes(root string, round *landing.RoundMemo, prs []string, v
 
 func flakeNote(f flakeledger.Entry) string {
 	return fmt.Sprintf("FLAKY %s — tests: %s; rerun: %.3fs", f.Check, strings.Join(f.Tests, ", "), f.Retry.WallSeconds)
+}
+
+// appendFlakes keeps diagnostic flakes and their notes together outside the tier walk.
+func appendFlakes(res *landing.TrainResult, flakes []flakeledger.Entry) {
+	res.Flaky = append(res.Flaky, flakes...)
+	for _, f := range flakes {
+		res.Notes = append(res.Notes, flakeNote(f))
+	}
 }

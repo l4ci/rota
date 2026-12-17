@@ -358,10 +358,7 @@ func (t *trainRun) bisectNarrowed(p trainPlan, res *landing.TrainResult, tier st
 			r.Failed = failedAs
 		}
 		if err == nil {
-			for _, f := range r.Flaky {
-				res.Flaky = append(res.Flaky, f)
-				res.Notes = append(res.Notes, flakeNote(f))
-			}
+			appendFlakes(res, r.Flaky)
 		}
 		return r, err
 	}

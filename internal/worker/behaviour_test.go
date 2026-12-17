@@ -442,6 +442,23 @@ func TestGateBehaviourStepEnvironIsScrubbed(t *testing.T) {
 	}
 }
 
+func TestBehaviourEnvironReportsUnreadableRegistry(t *testing.T) {
+	root := ledgerProject(t, "")
+	if err := os.WriteFile(RegistryPath(root), []byte(`{"slots":`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g := &gateRun{ctx: bg, root: root, target: GateTarget{Name: "ben"}, res: &landing.GateResult{}, e: Env{
+		Getenv: func(string) string { return "" },
+		Run: func(context.Context, string, []string, []string) (host.Result, error) {
+			return host.Result{}, nil
+		},
+	}}
+	environ := g.behaviourEnviron("/empty-home")
+	if len(g.res.Warnings) != 1 || !strings.Contains(g.res.Warnings[0], RegistryPath(root)) {
+		t.Fatalf("missing slot environment must warn: warnings=%q environ=%q", g.res.Warnings, environ)
+	}
+}
+
 func TestBehaviourEnvironKeepsGoOverrides(t *testing.T) {
 	values := map[string]string{
 		"GOCACHE": "/caller/cache", "GOMODCACHE": "/caller/mod",

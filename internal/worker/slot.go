@@ -269,9 +269,7 @@ func (s *Slot) Unsent() bool     { return jsonx.Bool(s.o, "unsent") }
 
 // Relays is the relay log the gate reads for approval provenance.
 func (s *Slot) Relays() []any {
-	v, _ := s.o.Get("relays")
-	l, _ := v.([]any)
-	return l
+	return listOf(s.o, "relays")
 }
 
 // AppendRelays adds entries to the relay log (a transferred PR's history).
@@ -292,10 +290,8 @@ func (s *Slot) AppendRelays(entries []any) {
 // relayTarget survives Unbind and Bind until dispatch archives the old relays.
 // Old registries have no snapshot; their recorded PR remains the fallback.
 func (s *Slot) relayTarget() (pr, issue, branch string) {
-	if v, ok := s.o.Get("relayTarget"); ok {
-		if target, ok := v.(*jsonx.Object); ok {
-			return jsonx.Str(target, "pr"), jsonx.Str(target, "issue"), jsonx.Str(target, "branch")
-		}
+	if target := objectOf(s.o, "relayTarget"); target != nil {
+		return jsonx.Str(target, "pr"), jsonx.Str(target, "issue"), jsonx.Str(target, "branch")
 	}
 	return s.PR(), "", ""
 }
@@ -668,10 +664,8 @@ func (s *Slot) Issues() []string { return strList(s.o, "issues") }
 
 // strList is the string entries of the list under key, skipping any other.
 func strList(o *jsonx.Object, key string) []string {
-	l, _ := o.Get(key)
-	list, _ := l.([]any)
 	var out []string
-	for _, e := range list {
+	for _, e := range listOf(o, key) {
 		if v, ok := e.(string); ok {
 			out = append(out, v)
 		}
@@ -814,9 +808,8 @@ type Event struct {
 
 // Event is the slot's latest worker-sent event, nil when none stands.
 func (s *Slot) Event() *Event {
-	v, _ := s.o.Get("event")
-	o, ok := v.(*jsonx.Object)
-	if !ok {
+	o := objectOf(s.o, "event")
+	if o == nil {
 		return nil
 	}
 	n, _ := jsonx.Int(mustGet(o, "seq"))
@@ -862,10 +855,8 @@ func (s *Slot) LastAlive() string {
 // MarkEventNotified records that the host notification for the standing event
 // went out.
 func (s *Slot) MarkEventNotified() {
-	if v, ok := s.o.Get("event"); ok {
-		if o, ok := v.(*jsonx.Object); ok {
-			o.Set("notified", true)
-		}
+	if o := objectOf(s.o, "event"); o != nil {
+		o.Set("notified", true)
 	}
 }
 
@@ -883,19 +874,11 @@ var Outcomes = []string{OutcomeDone, OutcomePartial, OutcomeFailed}
 // lines; "" for none. Unlike the event it survives a pane going busy: only a
 // new brief (Dispatch) or the worker's next report replaces it.
 func (s *Slot) Outcome() (kind string, summary []string) {
-	v, _ := s.o.Get("outcome")
-	o, ok := v.(*jsonx.Object)
-	if !ok {
+	o := objectOf(s.o, "outcome")
+	if o == nil {
 		return "", nil
 	}
-	l, _ := o.Get("summary")
-	list, _ := l.([]any)
-	for _, e := range list {
-		if line, ok := e.(string); ok {
-			summary = append(summary, line)
-		}
-	}
-	return jsonx.Str(o, "kind"), summary
+	return jsonx.Str(o, "kind"), strList(o, "summary")
 }
 
 // SetOutcome records the worker's reported outcome with its summary lines.

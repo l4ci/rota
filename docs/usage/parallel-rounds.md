@@ -1401,6 +1401,9 @@ in the PR body, and stored refs and the pixel tolerance stay untouched.
 
 After `test.full` and `test.e2e` pass, the gate runs the `## Try it` steps of the slot's issue on the merged tree, in order, stopping at the first failure. A step fails on a non-zero exit or a missing `expect:` substring (`verify-failed`, nothing lands). The steps run only when the issue's author and last editor have write access on the forge (a file issue source runs unchecked); otherwise the gate notes `BEHAVIOUR-SKIP` and continues. The transcript goes to `.rota/qa-runs/behaviour/` and a `behaviour` verdict is recorded. `--check-only` and `--no-verify` skip the run.
 
+If the registry cannot be read while building a step's environment, a `BEHAVIOUR-ENV`
+warning names the error. Steps continue without the slot's port and database variables.
+
 Headings inside backtick or tilde code fences are literal examples: they do not select or end item
 sections, satisfy template headings, or direct section updates. Within an actual `## Try it`
 section, fenced commands and `expect:` lines are examples too and do not run. The parser keeps
@@ -1461,6 +1464,9 @@ With `test.fullWhere` set to `ci` the train pushes its merged tree as `rota/ci/t
 Before retrying or bisecting a red tier, the train checks for a slow run whose failures are all explicit test timeouts. If its measured duration is **more than three times** the median of prior successful local verification runs for the same tier and ordered command list, it stops with `TRAIN-FAIL transient`. Nothing lands, no member is blamed, and the autopilot retries every member on its next tick. The message names the tier that ran (such as `test.small`), the duration and the median. This is an unattributed failure: machine contention is possible, but a timeout regression is still possible too. Retry when the machine settles.
 
 The timeout check recognises Vitest and Playwright failure details with matching failure counts (adjacent Vitest headings may share one timeout detail), and Go package timeout panics when every failed package timed out and no assertion failure is reported. Missing history, missing measurements, CI runs, unknown output and mixed timeout/assertion failures keep the usual diagnosis. The baseline comes from the verification rows in the local `.rota/ledger.jsonl`; failed runs do not enter the median, and this train's run cannot set its own baseline. A transient failure never becomes a cached pass. This check also applies with `--on-fail stop`.
+
+A missing ledger remains empty history. A ledger I/O error stops the train with
+`check-broke` before verification or attribution; fix the read error and retry.
 
 Other red trains, from either tier, bisect (up to ceil(log2 n) extra verifies, on the assumption that the base is green; a red base is reported as such): the train verifies growing prefixes of the order and names the first member whose merge
 breaks the tree. Before it blames that member, the train reruns only the failing tests on the base plus that member alone, so a red ends in one of three classes:

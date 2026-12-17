@@ -9,7 +9,6 @@ import (
 	"os"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/l4ci/rota/internal/fsio"
@@ -155,6 +154,21 @@ func listOf(o *jsonx.Object, key string) []any {
 	raw, _ := o.Get(key)
 	l, _ := raw.([]any)
 	return l
+}
+
+// objectOf is the object under key, nil when it is missing or not an object.
+func objectOf(o *jsonx.Object, key string) *jsonx.Object {
+	v, _ := o.Get(key)
+	obj, _ := v.(*jsonx.Object)
+	return obj
+}
+
+// objectMapOf reads an object map without inserting an absent section.
+func objectMapOf(o *jsonx.Object, key string) *jsonx.Object {
+	if obj := objectOf(o, key); obj != nil {
+		return obj
+	}
+	return jsonx.NewObject()
 }
 
 // Section is the raw value under key, the read half of the shared document
@@ -525,7 +539,7 @@ func (d *Doc) KeepSlotRelays(s *Slot) {
 // Exact branch and issue matching keeps best-of siblings and new tasks apart.
 func (d *Doc) keepTaskRelays(issue, branch string, relays []any) {
 	issue = NormID(issue)
-	if issue == "" || branch == "" || strings.HasPrefix(branch, "park/") || len(relays) == 0 {
+	if issue == "" || branch == "" || IsPark(branch) || len(relays) == 0 {
 		return
 	}
 	relayLogSection.Edit(d, func(list []*jsonx.Object) []*jsonx.Object {

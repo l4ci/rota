@@ -54,7 +54,7 @@ func TestSignedRoundFollowsLeaseOverRegistry(t *testing.T) {
 	if err != nil || m.Round != 8 {
 		t.Errorf("mail = %+v (%v), want round 8", m, err)
 	}
-	if n := LedgerRound(e, dir); n != m.Round {
+	if n := e.LedgerRound(dir); n != m.Round {
 		t.Errorf("ledger round %d, signed round %d", n, m.Round)
 	}
 }
