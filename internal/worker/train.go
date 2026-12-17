@@ -564,7 +564,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 
 	// 3. Merge in order in a scratch worktree.
 	if (o.SyncBase != "" || p.integration != nil) && p.remote {
-		if _, code := t.git(root, "fetch", p.rem(), "-q"); code != 0 {
+		if !t.fetchRetried(p.rem()) {
 			done, err := trainBrokeResult(res, "git fetch "+p.rem()+" failed before merging the members")
 			return p.trainPlan, p.res, done, err
 		}
@@ -699,7 +699,7 @@ func (t *trainRun) pushSync(p trainPlan) error {
 		if out, code := t.git(root, "push", "-q", p.rem(), p.syncSHA+":refs/heads/"+o.Base); code != 0 {
 			return fmt.Errorf("git push of the sync merge to %s/%s failed: %s", p.rem(), o.Base, strings.TrimSpace(out))
 		}
-		if _, code := t.git(root, "fetch", p.rem(), "-q"); code != 0 {
+		if !t.fetchRetried(p.rem()) {
 			return errors.New("git fetch " + p.rem() + " failed after pushing the sync merge")
 		}
 		return nil
@@ -1101,8 +1101,8 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 	res, baseRef, baseSHA, headRef, passing := cloneTrainResult(result), p.baseRef, p.baseSHA, p.headRef, prefix.passing
 	n := len(res.Members)
 	if p.remote {
-		if _, code := t.git(root, "fetch", p.rem(), "-q"); code != 0 {
-			return e.trainBroke(res, "git fetch "+p.rem()+" failed before landing")
+		if !t.fetchRetried(p.rem()) {
+			return e.trainBrokeFetch(res, "git fetch "+p.rem()+" failed before landing")
 		}
 	}
 	verdict, culprit := res.Verdict, res.Culprit
@@ -1127,8 +1127,8 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 		m := res.Members[i]
 		if i > 0 { // each landing must start from exactly the tree the scratch merge had at that point
 			if p.remote {
-				if _, code := t.git(root, "fetch", p.rem(), "-q"); code != 0 {
-					return e.trainBroke(res, "git fetch "+p.rem()+" failed between landings")
+				if !t.fetchRetried(p.rem()) {
+					return e.trainBrokeFetch(res, "git fetch "+p.rem()+" failed between landings")
 				}
 			}
 			got, _ := t.git(root, "rev-parse", baseRef+"^{tree}")
@@ -1234,6 +1234,38 @@ func (t *trainRun) mergeTrain(scratch, base string, ms []landing.TrainMember, he
 		tips[i+1] = tip
 	}
 	return tips, 0, nil, ""
+}
+
+// trainFetchTries bounds the attempts of each git fetch in a train; the wait
+// between attempts doubles from trainFetchWait.
+const (
+	trainFetchTries = 3
+	trainFetchWait  = time.Second
+)
+
+// fetchRetried runs `git fetch <rem>` up to trainFetchTries times with a
+// doubling backoff and reports whether one attempt succeeded. A network blip
+// must not end a train that already paid for its verify (#5728).
+func (t *trainRun) fetchRetried(rem string) bool {
+	wait := trainFetchWait
+	for i := 1; ; i++ {
+		if _, code := t.git(t.root, "fetch", rem, "-q"); code == 0 {
+			return true
+		}
+		if i == trainFetchTries || t.ctx.Err() != nil {
+			return false
+		}
+		t.e.Sleep(wait)
+		wait *= 2
+	}
+}
+
+// trainBrokeFetch is trainBroke for a fetch that failed after the verify: the
+// verify result is cached, so a rerun with the same heads does not repeat it.
+func (e Env) trainBrokeFetch(res landing.TrainResult, msg string) (landing.TrainResult, error) {
+	res, err := e.trainBroke(res, msg)
+	res.Hint = "the verify was green and is cached: once the remote answers, rerun `rota worker train` with the same heads and it reuses the green verify instead of running it again"
+	return res, err
 }
 
 func (e Env) trainBroke(res landing.TrainResult, msg string) (landing.TrainResult, error) {
