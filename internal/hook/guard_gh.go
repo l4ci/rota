@@ -15,7 +15,7 @@ type forgeCLI struct {
 }
 
 var (
-	ghCLI   = forgeCLI{"gh", "pr", []string{"merge"}, []string{"mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest"}}
+	ghCLI   = forgeCLI{"gh", "pr", []string{"merge"}, []string{"mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest", "mergeBranch", "updateRef"}}
 	glabCLI = forgeCLI{"glab", "mr", []string{"merge", "accept"}, []string{"mergeRequestAccept"}}
 )
 
@@ -37,25 +37,8 @@ func (g *guard) forgeChecks(cli forgeCLI, c guardCall) (bool, error) {
 	if len(pos) == 2 && pos[0] == cli.group && slices.Contains(cli.merge, pos[1]) {
 		g.deny("workers never merge: %s %s %s is the orchestrator's seat", cli.name, pos[0], pos[1])
 	}
-	if cli.name == "gh" && len(pos) == 2 && pos[0] == "alias" && pos[1] == "set" {
-		nameSeen, options := false, true
-		for _, target := range args[idx[1]+1:] {
-			if options && target == "--" {
-				options = false
-				continue
-			}
-			if options && strings.HasPrefix(target, "-") {
-				continue
-			}
-			if !nameSeen {
-				nameSeen = true
-				continue
-			}
-			if landingAlias(target) {
-				g.deny("gh alias set defines a landing alias; run the push or merge plainly")
-			}
-			break
-		}
+	if cli.name == "gh" && len(pos) == 2 && pos[0] == "alias" {
+		g.ghAlias(c, pos[1], idx[1]+1)
 	}
 	if len(pos) >= 1 && pos[0] == "api" {
 		apiHidden := g.forgeAPI(cli, c)
@@ -473,4 +456,67 @@ func ghFieldWord(a string) (joined string, split bool) {
 func ghSplitField(a string) bool {
 	_, split := ghFieldWord(a)
 	return split
+}
+
+// ghAlias judges `gh alias set` and `gh alias import`. An import reads its
+// aliases from a file or stdin, so it is refused. A set is refused when its
+// target is missing, `-` (stdin) or hidden; any other target is run through the
+// main walk like a git alias (#5749).
+func (g *guard) ghAlias(c guardCall, sub string, from int) {
+	if sub == "import" {
+		g.deny("gh alias import reads aliases the guard cannot see; define them with gh alias set")
+		return
+	}
+	if sub != "set" {
+		return
+	}
+	// cobra reads flags anywhere, so a shell flag after the target counts too.
+	// A =VALUE form may be false: judge the target both ways.
+	shell, maybeShell := false, false
+	for _, a := range c.args[from:] {
+		if a == "--" {
+			break
+		}
+		switch {
+		case a == "--shell":
+			shell = true
+		case strings.HasPrefix(a, "--shell="):
+			maybeShell = true
+		case len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.Contains(a, "s"):
+			// pflag reads a shorthand cluster (-ss) as flags; -s is the only
+			// shorthand gh alias set defines.
+			shell = true
+		}
+	}
+	options, words := true, 0
+	for i := from; i < len(c.args); i++ {
+		a := c.args[i]
+		if options && a == "--" {
+			options = false
+			continue
+		}
+		if options && strings.HasPrefix(a, "-") && a != "-" {
+			continue
+		}
+		if words++; words == 1 {
+			continue // the alias name
+		}
+		switch {
+		case a == "" || c.loss(i): // an expansion in the text is judged by the walk below
+			g.deny("gh alias set has a target the guard cannot read; write it out")
+		case a == "-":
+			g.deny("gh alias set reads its target from stdin, which the guard cannot read; write it out")
+		default:
+			bang := strings.HasPrefix(a, "!")
+			if why := g.aliasLands("gh "+a, shell || bang, a); why != "" {
+				g.deny("gh alias set target is refused: %s", why)
+			} else if maybeShell && !shell && !bang {
+				if why := g.aliasLands("gh "+a, true, a); why != "" {
+					g.deny("gh alias set target is refused: %s", why)
+				}
+			}
+		}
+		return
+	}
+	g.deny("gh alias set has no target the guard can read; write it out")
 }

@@ -72,14 +72,15 @@ func Guard(command string, env GuardEnv) string {
 }
 
 type guard struct {
-	env    GuardEnv
-	cwd    string   // "" once a cd made it unknowable
-	line   string   // the whole command line, for the mentions-git check
-	lossy  bool     // the script being read came from a word that lost a substitution
-	wrap   scope    // the scope every command of the script being read starts in (parallel)
-	exp    exported // git variables an earlier export on the line set
-	reason string
-	flags  map[string]word // what the scanner saw in the words of the command being read, by text
+	env         GuardEnv
+	cwd         string   // "" once a cd made it unknowable
+	line        string   // the whole command line, for the mentions-git check
+	lossy       bool     // the script being read came from a word that lost a substitution
+	wrap        scope    // the scope every command of the script being read starts in (parallel)
+	exp         exported // git variables an earlier export on the line set
+	reason      string
+	aliasTarget bool            // an alias target is being judged: any git push in it lands
+	flags       map[string]word // what the scanner saw in the words of the command being read, by text
 }
 
 type guardErr string
