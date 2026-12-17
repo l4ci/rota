@@ -2,10 +2,8 @@ package round
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/l4ci/rota/internal/blockedby"
-	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -15,9 +13,9 @@ import (
 // when reserve is set) and, if it holds work, parkable. queue says that held
 // work must be queued first. resuming is a slot taking back what it holds.
 func (e Env) receiverCheck(ctx context.Context, root string, be Board, reg worker.Registry, set roundcfg.Settings, name string, resuming, reserve bool) (queue bool, err error) {
-	s := reg.Slot(name)
-	if s == nil {
-		return false, &exitcode.Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("slot %s is not provisioned: run rota round start", name)}
+	s, err := provisionedSlot(reg, name)
+	if err != nil {
+		return false, err
 	}
 	if err := fenceExternal(s, "transfer", "check a branch out in a worktree"); err != nil {
 		return false, err

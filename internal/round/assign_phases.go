@@ -44,15 +44,24 @@ func noFreeSlotRefusal(reg worker.Registry, set roundcfg.Settings, id string, sk
 	return blocked(blockedby.NoFreeSlot, "every roster slot is busy")
 }
 
+// provisionedSlot is the named slot, or the resolution refusal when it is not
+// provisioned: the one place that message is written.
+func provisionedSlot(reg worker.Registry, name string) (*worker.Slot, error) {
+	s := reg.Slot(name)
+	if s == nil {
+		return nil, &exitcode.Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("slot %s is not provisioned: run rota round start", name)}
+	}
+	return s, nil
+}
+
 // selectSlot is the slot for id: the named one, else the first idle roster
 // slot, else the first whose PR can be queued; a slot a running gate holds
 // comes last. warns are the slots it skipped.
 func (e Env) selectSlot(ctx context.Context, root string, reg worker.Registry, forge bool, o AssignOpts, id string) (slot *worker.Slot, warns []string, err error) {
 	set := e.Round
 	if o.Agent != "" {
-		slot = reg.Slot(o.Agent)
-		if slot == nil {
-			return nil, nil, &exitcode.Error{Exit: exitcode.ExitResolution, Message: fmt.Sprintf("slot %s is not provisioned: run rota round start", o.Agent)}
+		if slot, err = provisionedSlot(reg, o.Agent); err != nil {
+			return nil, nil, err
 		}
 		if err := checkActive(reg, set, o.Agent, slot.Holds(id), false); err != nil {
 			return nil, nil, err
