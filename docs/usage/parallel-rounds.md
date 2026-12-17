@@ -776,7 +776,7 @@ it. For a worker it refuses (exit 2, one-line reason) the commands the worker co
 - `git reset --hard` outside the slot's own worktree
 - `git branch -D` and `-d -f`, and `git branch -f`, `--force`, `-m`, `-M`, `-C` or `-c -f` on a base branch or any
   branch but the worker's own (`git branch -f <own-branch> <sha>` is fine)
-- `gh api graphql` (also `/graphql` or `https://api.github.com/graphql`) with a `mergePullRequest`, `enablePullRequestAutoMerge` or `enqueuePullRequest` mutation, and `glab api graphql` with `mergeRequestAccept`; other queries pass. A query the guard cannot read (`-f query=@file`, `--input`, or a value from a variable or substitution) is refused
+- `gh api graphql` (also `/graphql` or `https://api.github.com/graphql`) with a `mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch` or `updateRef` mutation, and `glab api graphql` with `mergeRequestAccept`; other queries pass. A query the guard cannot read (`-f query=@file`, `--input`, or a value from a variable or substitution) is refused
 - `git clean -f`
 - `git add -A`, `--all` and `.`
 
@@ -856,8 +856,10 @@ plain command:
   it does not read (`-c include.path=…`, `GIT_CONFIG_GLOBAL=…`) is refused unless the
   subcommand is a git builtin, which no alias can replace.
 - Persistent alias writes (`git config alias.*` and `gh alias set`) are refused when
-  the target is a literal `push` or `pr merge` command, including shell aliases that
-  call `git push` or `gh pr merge`. Harmless aliases, reads and removals pass.
+  the target runs a `push` or `pr merge` (read through the same walk as a plain command,
+  so leading options, `sh -c` and function bodies count), or the target is hidden
+  (`"$X"`), `-` or missing. `gh alias import` is refused. Harmless aliases, reads and
+  removals pass. The contents API route stays a known limit.
 
 ANSI-C words (`$'...'`) without backslashes are read literally. Backslashes in these words are
 not decoded: the guard refuses the line even without a literal program name, because the escapes
