@@ -456,6 +456,15 @@ A known-red or flaky test may be passed over by the merge gate and the merge tra
 
 The infrastructure check also applies to Go exclusions: even a known-red Go test is not excused when its output contains `permission denied`, `killed`, `i/o timeout` or `context deadline exceeded`.
 
+### Command output
+
+Local gate, train and `rota test run` commands keep up to 4 MiB of combined
+stdout and stderr per command. Extra output is discarded and the captured output
+ends with `[output truncated at 4 MiB]`. If a command times out or is cancelled,
+its log keeps the output captured so far, followed by `[timed out: ...]`; the
+shell runner reports exit 124. A command that also hit the cap shows the
+truncation marker before the timeout line.
+
 ### test.isolate
 
 `rota test run <tier>` isolates the environment of every command by default (`test.isolate`, bool, default `true`): `HERDR_*`, `TMUX*`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID`, `ROTA_CONFIG_DIR`, `ROTA_CORE_STATE_DIR`, `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are removed, and `HOME` and the `XDG_*` dirs point into a temp root that is deleted when the run ends. The Go caches (`GOCACHE`, `GOMODCACHE`, `GOPATH`, `GOENV`) and pnpm store keep their real locations, so an isolated run can reuse installed dependencies. Automatic store pinning uses `pnpm_config_store_dir`, documented by pnpm 11 and newer; no `npm_config_store_dir` is added. The store is resolved in the caller's environment before isolation. Older pnpm versions can keep their store by setting a legacy override explicitly. Explicit `pnpm_config_store_dir` or `PNPM_CONFIG_STORE_DIR` overrides, and legacy `npm_config_store_dir` or `NPM_CONFIG_STORE_DIR` overrides, pass through unchanged and skip store discovery, including when empty. If pnpm is absent or discovery fails, no store override is added. A project whose tests need the real home or an ssh-agent opts out with `rota config set test.isolate false`. It applies to `rota test run` only, not to the merge gate or train.
