@@ -11,14 +11,14 @@ type configFacts struct {
 	maps   string // may map a push source to another destination
 	alias  string // defines an alias, which can rename the subcommand (#5133)
 	opaque string // its key cannot be read, so it could define an alias (#4826)
-	hooks  string // sets core.hooksPath, or has a key built by a substitution
+	hooks  string // sets core.hooksPath, or has a key that may be built by an expansion
 }
 
 // add classifies one config pair. text is how the pair was spelled, for the
 // refusal; key is its config key; unreadable marks a key built by an
 // expansion, which the guard cannot read.
 func (f *configFacts) add(text, key string, unreadable bool) {
-	if (unreadable && strings.ContainsAny(key, "$`")) || strings.EqualFold(key, "core.hooksPath") {
+	if strings.EqualFold(key, "core.hooksPath") || (unreadable && mayBeHooksPath(key)) {
 		first(&f.hooks, text)
 	}
 	switch {
@@ -46,7 +46,7 @@ func (f *configFacts) addFlag(opt, pair string, hidden bool) {
 // redirect a bare push. GIT_CONFIG_KEY_n names a key; the others set keys the
 // guard cannot read (GIT_CONFIG_PARAMETERS, or a config file: GIT_CONFIG,
 // _GLOBAL, _SYSTEM), and COUNT and VALUE_n set nothing on their own.
-func (f *configFacts) addEnv(a, k, v string) {
+func (f *configFacts) addEnv(a, k, v string, lost bool) {
 	first(&f.push, a)
 	switch {
 	case k == "GIT_CONFIG_PARAMETERS":
@@ -55,8 +55,27 @@ func (f *configFacts) addEnv(a, k, v string) {
 	case k == "GIT_CONFIG" || k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_SYSTEM":
 		first(&f.opaque, a)
 	case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
-		f.add(a, v, strings.ContainsAny(v, "$`"))
+		f.add(a, v, lost || strings.ContainsAny(v, "$`"))
 	}
+}
+
+// mayBeHooksPath reports whether an unreadable pair's key could be
+// core.hooksPath once the shell runs. A command substitution is dropped from
+// the key's text, so what is left is core.hooksPath with spans deleted: a
+// subsequence of it. A variable stays in the text as `$`.
+func mayBeHooksPath(key string) bool {
+	if strings.ContainsAny(key, "$`") {
+		return true
+	}
+	rest := "core.hookspath"
+	for _, r := range strings.ToLower(key) {
+		i := strings.IndexRune(rest, r)
+		if i < 0 {
+			return false
+		}
+		rest = rest[i+1:]
+	}
+	return true
 }
 
 func first(dst *string, text string) {

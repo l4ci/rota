@@ -37,7 +37,7 @@ func TestConfigFactsRoutes(t *testing.T) {
 					if hidden {
 						v += "$x"
 					}
-					f.addEnv("GIT_CONFIG_KEY_0="+v, "GIT_CONFIG_KEY_0", v)
+					f.addEnv("GIT_CONFIG_KEY_0="+v, "GIT_CONFIG_KEY_0", v, false)
 				}
 				got := [5]bool{f.push != "", f.maps != "", f.alias != "", f.opaque != "", f.hooks != ""}
 				want := [5]bool{tc.push, tc.maps, tc.alias, tc.opaque, tc.hooks}

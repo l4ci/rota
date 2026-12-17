@@ -184,8 +184,9 @@ type scope struct {
 	probe bool
 }
 
-// assign records an inline NAME=value that redirects git.
-func (s *scope) assign(a string) {
+// assign records an inline NAME=value that redirects git. lost says the word
+// held a substitution the scanner dropped from its text.
+func (s *scope) assign(a string, lost bool) {
 	k, v, _ := strings.Cut(a, "=")
 	switch k {
 	case "GIT_DIR":
@@ -194,7 +195,7 @@ func (s *scope) assign(a string) {
 		s.workTree = v
 	default:
 		if strings.HasPrefix(k, "GIT_CONFIG") {
-			s.config.addEnv(a, k, v)
+			s.config.addEnv(a, k, v, lost)
 		}
 	}
 }
@@ -224,7 +225,7 @@ func (e exported) seed(sc scope) scope {
 				sc.workTree = e[k]
 			}
 		default:
-			sc.assign(k + "=" + e[k])
+			sc.assign(k+"="+e[k], false)
 		}
 	}
 	return sc
@@ -302,7 +303,7 @@ func (g *guard) commandWords(words []string, lost []bool, depth int, sc scope) e
 	// replacement can become the program name, so it must reach the loss check.
 	for len(words) > 0 && sc.supplier == "" && (envAssign.MatchString(words[0]) || shellKeywords[words[0]]) {
 		if envAssign.MatchString(words[0]) {
-			sc.assign(words[0])
+			sc.assign(words[0], lost[0])
 		}
 		words, lost = words[1:], lost[1:]
 	}
@@ -704,7 +705,7 @@ func (g *guard) skipWrapped(prog string, args []string, lost []bool, sc *scope) 
 			pos--
 			i++
 		} else if envAssign.MatchString(a) {
-			sc.assign(a)
+			sc.assign(a, lost[i])
 			i++
 		} else {
 			return args[i:]
