@@ -11,14 +11,14 @@ type configFacts struct {
 	maps   string // may map a push source to another destination
 	alias  string // defines an alias, which can rename the subcommand (#5133)
 	opaque string // its key cannot be read, so it could define an alias (#4826)
-	hooks  string // sets core.hooksPath, or has a key that may be built by an expansion
+	hooks  string // sets core.hooksPath, or has a pair the guard cannot read
 }
 
 // add classifies one config pair. text is how the pair was spelled, for the
 // refusal; key is its config key; unreadable marks a key built by an
 // expansion, which the guard cannot read.
 func (f *configFacts) add(text, key string, unreadable bool) {
-	if strings.EqualFold(key, "core.hooksPath") || (unreadable && mayBeHooksPath(key)) {
+	if strings.EqualFold(key, "core.hooksPath") || unreadable {
 		first(&f.hooks, text)
 	}
 	switch {
@@ -57,25 +57,6 @@ func (f *configFacts) addEnv(a, k, v string, lost bool) {
 	case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
 		f.add(a, v, lost || strings.ContainsAny(v, "$`"))
 	}
-}
-
-// mayBeHooksPath reports whether an unreadable pair's key could be
-// core.hooksPath once the shell runs. A command substitution is dropped from
-// the key's text, so what is left is core.hooksPath with spans deleted: a
-// subsequence of it. A variable stays in the text as `$`.
-func mayBeHooksPath(key string) bool {
-	if strings.ContainsAny(key, "$`") {
-		return true
-	}
-	rest := "core.hookspath"
-	for _, r := range strings.ToLower(key) {
-		i := strings.IndexRune(rest, r)
-		if i < 0 {
-			return false
-		}
-		rest = rest[i+1:]
-	}
-	return true
 }
 
 func first(dst *string, text string) {

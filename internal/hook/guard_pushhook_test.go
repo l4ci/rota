@@ -40,6 +40,10 @@ func TestGuardHooksPathRoutes(t *testing.T) {
 		"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=CORE.HOOKSPATH GIT_CONFIG_VALUE_0=/dev/null git commit -m x",
 		`git -c "$K"=x push origin HEAD:topic`,
 		`git -c "$K"=x commit -m x`,
+		// Loss markers carry no position, so a substitution anywhere in the
+		// pair (even the value) is read as possibly the key.
+		`git -c color.ui=$(echo never) status`,
+		`git -c core.hooksPath$(echo =)y=z commit -m x`,
 		`git -c $(echo core.hooksPath)=x commit -m x`,
 		`git -c core.$(echo hooksPath)=x commit -m x`,
 		"git -c `echo core.hooksPath`=x commit -m x",

@@ -1071,7 +1071,6 @@ func TestGuardExpandedGitSubcommand(t *testing.T) {
 		`git $(echo status) --short`,
 		`git $SUBCOMMAND --help`,
 		`git $(echo reset) --hard`, // an own-worktree hard reset is permitted
-		`git -c color.ui=$(echo never) status`,
 		`git status $(echo --short)`,
 	} {
 		t.Run("keep "+line, func(t *testing.T) {
