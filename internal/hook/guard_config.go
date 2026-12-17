@@ -11,15 +11,15 @@ type configFacts struct {
 	maps   string // may map a push source to another destination
 	alias  string // defines an alias, which can rename the subcommand (#5133)
 	opaque string // its key cannot be read, so it could define an alias (#4826)
-	hooks  string // sets core.hooksPath
+	hooks  string // sets core.hooksPath, or has a pair the guard cannot read
 }
 
 // add classifies one config pair. text is how the pair was spelled, for the
 // refusal; key is its config key; unreadable marks a key built by an
 // expansion, which the guard cannot read.
 func (f *configFacts) add(text, key string, unreadable bool) {
-	if f.hooks == "" && strings.EqualFold(key, "core.hooksPath") {
-		f.hooks = text
+	if strings.EqualFold(key, "core.hooksPath") || unreadable {
+		first(&f.hooks, text)
 	}
 	switch {
 	case isAliasKey(key):
@@ -46,7 +46,7 @@ func (f *configFacts) addFlag(opt, pair string, hidden bool) {
 // redirect a bare push. GIT_CONFIG_KEY_n names a key; the others set keys the
 // guard cannot read (GIT_CONFIG_PARAMETERS, or a config file: GIT_CONFIG,
 // _GLOBAL, _SYSTEM), and COUNT and VALUE_n set nothing on their own.
-func (f *configFacts) addEnv(a, k, v string) {
+func (f *configFacts) addEnv(a, k, v string, lost bool) {
 	first(&f.push, a)
 	switch {
 	case k == "GIT_CONFIG_PARAMETERS":
@@ -55,11 +55,7 @@ func (f *configFacts) addEnv(a, k, v string) {
 	case k == "GIT_CONFIG" || k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_SYSTEM":
 		first(&f.opaque, a)
 	case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
-		hooks := f.hooks
-		f.add(a, v, strings.ContainsAny(v, "$`"))
-		// core.hooksPath through the environment is not refused today; which
-		// keys are dangerous is not this type's call.
-		f.hooks = hooks
+		f.add(a, v, lost || strings.ContainsAny(v, "$`"))
 	}
 }
 
