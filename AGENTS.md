@@ -18,14 +18,20 @@ before running or joining a round. A worker reads `skills/references/worker-cont
 
 Durable learnings live in `.rota/KNOWLEDGE.md`. Consult it when work touches these topics:
 
-- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Round & forge fixtures
-- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Hosts & isolation
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Round & forge fixtures: Forge fakes
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Round & forge fixtures: Round env
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Round & forge fixtures: Gate & assign
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Hosts & isolation: Host adapters
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Hosts & isolation: Reap & doctor
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Hosts & isolation: Test isolation
 - Architecture: Helper conventions & invariants: Go verbs & fakes: Test fakes & isolation: Assertions & timing
 - Architecture: Helper conventions & invariants: Go verbs & fakes: Gate & tracker plumbing: Tracker & backlog
 - Architecture: Helper conventions & invariants: Go verbs & fakes: Gate & tracker plumbing: Gate & landing
 - Architecture: Helper conventions & invariants: Go verbs & fakes: Gate & tracker plumbing: Round & worker state
 - Architecture: Helper conventions & invariants: Go verbs & fakes: Verb registration & guards: Verbs & errors
-- Architecture: Helper conventions & invariants: Go verbs & fakes: Verb registration & guards: Guards & tripwires
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Verb registration & guards: Guards & tripwires: Push guard
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Verb registration & guards: Guards & tripwires: Shell parsing
+- Architecture: Helper conventions & invariants: Go verbs & fakes: Verb registration & guards: Guards & tripwires: Source tripwires
 - Architecture: Skill authoring
 - Build & Tooling: Helpers & migrations
 - Build & Tooling: Smoke testing: Sections & fixtures
