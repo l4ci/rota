@@ -153,7 +153,11 @@ func roundArchitecture(fs *flag.FlagSet) RunFunc {
 				continue
 			}
 			if err != nil {
-				return backlogFail(err)
+				_, ferr := backlogFail(err)
+				e := *asError(ferr)
+				e.KeepData = true
+				d.Set("assigned", assigned)
+				return Result{Data: d, Text: strings.Join(lines, "\n")}, &e
 			}
 			o := jsonx.NewObject()
 			o.Set("id", id)
