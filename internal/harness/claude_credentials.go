@@ -79,16 +79,9 @@ func (c Credentials) read(dir string, now time.Time) (*jsonx.Object, string, str
 	}
 	if c.GOOS == "darwin" && c.Run != nil {
 		home := ""
+		var herr error
 		if c.Home != nil {
-			var herr error
-			if home, herr = c.Home(); herr != nil {
-				// An empty home would hash ~/.claude as a custom config dir and
-				// report a missing entry: the file's result stands, with the cause.
-				if why != "" {
-					why = "home directory unavailable: " + herr.Error()
-				}
-				return oauth, tok, why
-			}
+			home, herr = c.Home()
 		}
 		b, ok, err := connections.SecurityRead(context.Background(), c.Run, keychainService(dir, home), "")
 		if err == nil && ok {
@@ -100,6 +93,11 @@ func (c Credentials) read(dir string, now time.Time) (*jsonx.Object, string, str
 			why = "no credentials file or Keychain entry"
 			if err != nil {
 				why = "no credentials file, Keychain unavailable: " + err.Error()
+			}
+			if herr != nil {
+				// Without a home the default ~/.claude is hashed as a custom
+				// dir, so a miss may be a wrong service name: say why.
+				why = "no credentials file, home directory unavailable: " + herr.Error()
 			}
 		}
 	}

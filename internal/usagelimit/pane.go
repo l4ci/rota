@@ -59,7 +59,8 @@ func CompileAll(prefix string, pats []string) []*regexp.Regexp {
 
 // relayHeadRE matches a line that opens an orchestrator relay or brief echoed
 // into the pane in the format that preceded the rota-relay element, bare or
-// after one of the prompt glyphs in glyphs.
+// after one of the prompt glyphs in glyphs. glyphs sits inside a character
+// class, so it must not contain `]`, `^`, `-` or `\`.
 func relayHeadRE(glyphs string) *regexp.Regexp {
 	return regexp.MustCompile(`^\s*(?:[` + glyphs + `]\s*)?--- ORCHESTRATOR \(round \d+\) ---\s*$`)
 }

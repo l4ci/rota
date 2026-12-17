@@ -854,4 +854,10 @@ func TestResumePromptIsNotRetypedWhenSaveFails(t *testing.T) {
 	if len(r.sent) != 1 {
 		t.Fatalf("resume prompt typed %d times, want once: %v", len(r.sent), r.sent)
 	}
+	// The parked entry is past due but never acted on: wait must not spin on
+	// the 10 ms floor for it.
+	r.w.Tick = 5 * time.Second
+	if got := r.w.wait(context.Background()); got != 5*time.Second {
+		t.Fatalf("wait = %v for a parked entry, want the tick", got)
+	}
 }

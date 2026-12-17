@@ -21,10 +21,10 @@ func coreHarnessByApp(app string) (kind string, h any, ok bool) {
 	if app == "" {
 		return "", nil, false
 	}
-	for _, kind := range CoreWorkerKinds() {
-		h, _ := lookup(kind)
-		if h.(coreReporter).CoreStatusApp() == app {
-			return kind, h, true
+	for _, k := range CoreWorkerKinds() {
+		a, _ := lookup(k)
+		if a.(coreReporter).CoreStatusApp() == app {
+			return k, a, true
 		}
 	}
 	return "", nil, false

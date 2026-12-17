@@ -233,6 +233,9 @@ func (w *Watcher) wait(ctx context.Context) time.Duration {
 	now := w.Now()
 	targets := w.Targets(ctx)
 	for _, e := range Waiting(w.load()) {
+		if w.typed[e.ID] {
+			continue // parked: resumeDue skips it, so it is never due
+		}
 		if t, found := findTarget(targets, e.Session); found && !sameRecipient(e, t) {
 			continue
 		}
