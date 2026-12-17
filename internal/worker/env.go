@@ -131,8 +131,10 @@ type Env struct {
 	// issue bounce store (round.support set) and writer trust. Nil builds it
 	// with tracker.NewIssueTracker when needed; tests inject a fake.
 	IssueComments func(dir string, s tracker.Settings) (IssueComments, error)
+	// Proc runs the processes behind the default Shell and ShellEnv.
+	Proc proc.Runner
 	// Shell runs one verification command through `sh -c` in dir and returns
-	// its combined output and exit code.
+	// its combined output (capped at 4 MiB) and exit code.
 	Shell func(ctx context.Context, dir, command string) (output string, code int)
 	// ShellEnv is Shell with the whole environment replaced by environ: the
 	// behaviour run's steps see nothing of the gate's own environment.
@@ -237,11 +239,19 @@ func (e Env) WithDefaults() Env {
 			return it, nil
 		}
 	}
+	if e.Proc == nil {
+		e.Proc = proc.Run
+	}
 	if e.Shell == nil {
-		e.Shell = execShell
+		e.Shell = shellRunner(e.Proc, nil, shellMaxOutput)
 	}
 	if e.ShellEnv == nil {
-		e.ShellEnv = execShellEnv
+		e.ShellEnv = func(ctx context.Context, dir, command string, environ []string) (string, int) {
+			if environ == nil {
+				environ = []string{}
+			}
+			return shellRunner(e.Proc, environ, shellMaxOutput)(ctx, dir, command)
+		}
 	}
 	if e.Run == nil {
 		e.Run = execRun
@@ -279,50 +289,34 @@ func execRun(ctx context.Context, name string, args, env []string) (host.Result,
 // cancelled or timed-out gate or train (#2751).
 func killTree(pid int) error { return pidlive.KillTree(pidlive.Real{}, pid) }
 
-// execShell is the production Env.Shell. A verification command may run as
-// long as the caller's context allows, so it sets no timeout of its own.
-func execShell(ctx context.Context, dir, command string) (string, int) {
-	res, err := proc.Run(ctx, proc.Cmd{
-		Name: "sh", Args: []string{"-c", command}, Dir: dir,
-		Timeout: proc.NoTimeout, Combined: true, Group: true, Kill: killTree,
-	})
-	if err != nil {
-		return StartFailure(err)
-	}
-	return res.Stdout, res.ExitCode
-}
-
-// execShellEnv is the production Env.ShellEnv: execShell under exactly
-// environ. An empty environ means an empty environment, not the caller's. The
-// output is capped at behaviourMaxOutput bytes; a capped run ends in
-// outputTruncatedMarker.
-func execShellEnv(ctx context.Context, dir, command string, environ []string) (string, int) {
-	if environ == nil {
-		environ = []string{}
-	}
-	res, err := proc.Run(ctx, proc.Cmd{
-		Name: "sh", Args: []string{"-c", command}, Dir: dir, Environ: environ,
-		Timeout: proc.NoTimeout, Combined: true, Group: true, Kill: killTree, MaxOutput: behaviourMaxOutput,
-	})
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		// keep what the step wrote before it was stopped: it shows where it hung
+// shellRunner runs verification commands under environ (nil inherits). Only the
+// caller's context bounds the run; cancelled commands keep their partial output.
+func shellRunner(run proc.Runner, environ []string, maxOutput int) func(context.Context, string, string) (string, int) {
+	return func(ctx context.Context, dir, command string) (string, int) {
+		res, err := run(ctx, proc.Cmd{
+			Name: "sh", Args: []string{"-c", command}, Dir: dir, Environ: environ,
+			Timeout: proc.NoTimeout, Combined: true, Group: true, Kill: killTree, MaxOutput: maxOutput,
+		})
 		out := res.Stdout
-		if out != "" && !strings.HasSuffix(out, "\n") {
-			out += "\n"
+		if res.Truncated {
+			out = strings.TrimSuffix(out, "\n") + "\n" + outputTruncatedMarker + "\n"
 		}
-		return out + "[timed out: " + err.Error() + "]\n", 124
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			if out != "" && !strings.HasSuffix(out, "\n") {
+				out += "\n"
+			}
+			return out + "[timed out: " + err.Error() + "]\n", ExitTimedOut
+		}
+		if err != nil {
+			return StartFailure(err)
+		}
+		return out, res.ExitCode
 	}
-	if err != nil {
-		return err.Error(), 127
-	}
-	if res.Truncated {
-		return strings.TrimSuffix(res.Stdout, "\n") + "\n" + outputTruncatedMarker + "\n", res.ExitCode
-	}
-	return res.Stdout, res.ExitCode
 }
 
-// behaviourMaxOutput caps the output a Try it step keeps.
-const behaviourMaxOutput = 4 << 20
+// shellMaxOutput caps the combined output every verification command keeps.
+const shellMaxOutput = 4 << 20
 
-// outputTruncatedMarker is the last line of a step's output that hit the cap.
+// outputTruncatedMarker is the last line of output that hit the cap, followed
+// by the timeout diagnostic if the command also ran out of context.
 const outputTruncatedMarker = "[output truncated at 4 MiB]"
