@@ -305,10 +305,6 @@ func gitWhy(out string, err error) string {
 	return "git failed"
 }
 
-// SupportReturnMarker is the first line of the comment `round support return`
-// posts on an issue it hands back to main.
-const SupportReturnMarker = "<!-- rota:support-return -->"
-
 // SupportReturned is what ReturnSupport did.
 type SupportReturned struct {
 	ID      string
@@ -317,7 +313,7 @@ type SupportReturned struct {
 }
 
 // ReturnSupport is the support machine's hand-back: it posts reason on the
-// issue under SupportReturnMarker, releases support's claims and removes the
+// issue under marker.SupportReturn, releases support's claims and removes the
 // support pin, so main's candidates can list the issue again. It refuses on main (blockedby.Role), with
 // round.support empty or no tracker (blockedby.Config) and while a slot still holds
 // the issue (blockedby.Claimed). An issue that no longer carries the label is
@@ -349,7 +345,7 @@ func (e Env) ReturnSupport(ctx context.Context, root string, be Board, id, reaso
 	if err != nil {
 		return out, err
 	}
-	if out.Comment, err = be.AddComment(it.ID, "feedback", SupportReturnMarker+"\n"+strings.TrimSpace(reason)); err != nil {
+	if out.Comment, err = be.AddComment(it.ID, "feedback", marker.SupportReturn()+"\n"+strings.TrimSpace(reason)); err != nil {
 		return out, err
 	}
 	if st != nil {

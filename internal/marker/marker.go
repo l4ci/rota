@@ -4,6 +4,7 @@
 package marker
 
 import (
+	"encoding/base64"
 	"regexp"
 	"strconv"
 	"strings"
@@ -345,3 +346,47 @@ func ReportProse(text string) string {
 	}
 	return strings.Join(lines, "\n")
 }
+
+// KindFollowup frames one deferred review finding inside a follow-up item body.
+const KindFollowup = "followup"
+
+// FollowupHeader opens a finding block: `<!-- rota:followup <key> <size> -->`
+// and a newline. key is the finding's identity, size the byte length of the
+// block that follows, so marker-looking prose inside it cannot start a second
+// block.
+func FollowupHeader(key string, size int) string {
+	return Line(KindFollowup, base64.RawURLEncoding.EncodeToString([]byte(key)), strconv.Itoa(size)) + "\n"
+}
+
+var followupRe = regexp.MustCompile(`(?m)^<!-- rota:followup ([A-Za-z0-9_-]+) ([0-9]+) -->\n`)
+
+// FollowupFrame is one parsed finding header. Start and End bound the header
+// line, newline included. Valid is false for an edited or malformed header
+// (undecodable key, key without the NUL that joins title and file, unreadable
+// size or a size past the end of the body).
+type FollowupFrame struct {
+	Start, End int
+	Key        string
+	Size       int
+	Valid      bool
+}
+
+// FindFollowupFrame returns the first finding header in body.
+func FindFollowupFrame(body string) (FollowupFrame, bool) {
+	m := followupRe.FindStringSubmatchIndex(body)
+	if m == nil {
+		return FollowupFrame{}, false
+	}
+	f := FollowupFrame{Start: m[0], End: m[1]}
+	key, err := base64.RawURLEncoding.DecodeString(body[m[2]:m[3]])
+	n, sizeErr := strconv.Atoi(body[m[4]:m[5]])
+	f.Valid = err == nil && sizeErr == nil && n <= len(body)-m[1] && strings.ContainsRune(string(key), '\x00')
+	if f.Valid {
+		f.Key, f.Size = string(key), n
+	}
+	return f, true
+}
+
+// SupportReturn is the first line of the comment `round support return` posts
+// on an issue it hands back to main.
+func SupportReturn() string { return Line(KindSupportReturn) }

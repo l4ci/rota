@@ -17,6 +17,7 @@ import (
 
 	"github.com/l4ci/rota/internal/cfgdir"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -581,7 +582,7 @@ func TestReturnSupport(t *testing.T) {
 		t.Fatalf("return: %+v %v", got, err)
 	}
 	cs := f.be.comments["12"]
-	if len(cs) != 1 || !strings.HasPrefix(cs[0], SupportReturnMarker+"\n") || !strings.Contains(cs[0], "premise is wrong") || f.be.kinds["12"][0] != "feedback" {
+	if len(cs) != 1 || !strings.HasPrefix(cs[0], marker.SupportReturn()+"\n") || !strings.Contains(cs[0], "premise is wrong") || f.be.kinds["12"][0] != "feedback" {
 		t.Errorf("comment %q kinds %v", cs, f.be.kinds["12"])
 	}
 	if slices.Contains(f.be.items["12"].Labels, label) || !reflect.DeepEqual(f.be.removed, []int{12}) {
