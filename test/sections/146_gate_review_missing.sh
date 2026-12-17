@@ -7,16 +7,9 @@ TMP_RM="$(mktemp -d)"
 RMPROJ="$TMP_RM/proj"; mkdir -p "$RMPROJ/.rota"
 . "$TESTDIR/lib/forge_state.sh"
 RMORIGIN="$TMP_RM/origin.git"
-git init -q --bare -b main "$RMORIGIN"
-(
-  cd "$RMPROJ" && git init -q -b main . && git config user.email t@t && git config user.name t \
-    && echo seed > seed.txt && git add seed.txt && git commit -q -m seed \
-    && git remote add origin "$RMORIGIN" && git push -q origin main \
-    && git checkout -q -b ben/5-thing && echo w > w.txt && git add w.txt && git commit -q -m work \
-    && git push -q origin ben/5-thing && git checkout -q main
-) || fail "review-missing fixture repo setup failed"
+fixture_repo "$RMPROJ" --origin "$RMORIGIN" --work ben/5-thing || fail "review-missing fixture repo setup failed"
 RMSHA="$(git -C "$RMPROJ" rev-parse ben/5-thing)"
-printf '{"issues":{"source":"github"},"forge":{"provider":"github"},"ship":{"review":{"default":"light","labels":{"risk:high":"full"}}},"test":{"full":["true"]}}\n' > "$RMPROJ/.rota/config.json"
+forge_fixture "$RMPROJ" --source github --forge github --top-extra ',"ship":{"review":{"default":"light","labels":{"risk:high":"full"}}},"test":{"full":["true"]}'
 printf '{"slots":[{"name":"ben","branch":"ben/5-thing","task":"#5","pr":"https://github.com/o/r/pull/7"}]}\n' > "$RMPROJ/.rota/workers.json"
 rm_state() { forge_state "$TMP_RM/db.json" "$RMSHA" "Closes #5" "$1" "" 5; }
 rm_gate() { ( cd "$RMPROJ" && FAKE_TRACKER_DB="$TMP_RM/db.json" FAKE_TRACKER_LOG="$TMP_RM/log" ROTA_GATE_SHA_WAIT=0 PATH="$TESTDIR/fakes:$ROTA_POISON_BIN:$PATH" "$ROTA_BIN" --json worker gate ben --base main --check-only 2>/dev/null ); }

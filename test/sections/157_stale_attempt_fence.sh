@@ -4,11 +4,9 @@ echo "attempt fence: a late done or report from a reclaimed attempt is refused (
 # (attempt A), is reclaimed, and F01 is assigned to ben again (attempt B): the
 # old worker, still alive, reports with A. Nothing reaches a host or a forge.
 SA="$(mktemp -d "$TMP/attempt.XXXXXX")"
-git init -q --bare "$SA/origin.git"
+fixture_repo "$SA/proj" --origin "$SA/origin.git" --seed empty || fail "attempt fence fixture setup failed"
 (
-  cd "$SA" && mkdir proj && cd proj && git init -q -b main . && git config user.email a@b && git config user.name n \
-    && git commit -q --allow-empty -m init && git remote add origin "$SA/origin.git" && git push -q origin main \
-    && mkdir -p .rota && printf '# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n' > .rota/BACKLOG.md
+  cd "$SA/proj" && mkdir -p .rota && printf '# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n' > .rota/BACKLOG.md
 ) || fail "attempt fence fixture setup failed"
 SP="$SA/proj"
 SAENV="env -u HERDR_ENV -u HERDR_PANE_ID -u TMUX -u TMUX_PANE"

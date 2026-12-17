@@ -16,11 +16,9 @@ echo "worker verbs — tmux dispatch pool, pane classifier, and merge gate"
 TMP_WD="$(mktemp -d)"
 
 mkdir -p "$TMP_WD/.rota"
+fixture_repo "$TMP_WD" --seed none || fail "worker verbs fixture repo setup failed"
 (
   cd "$TMP_WD"
-  git init -q -b main .
-  git config user.email t@t
-  git config user.name t
   printf '__pycache__/\n' > .gitignore
   cat > lib.py <<'PYEOF'
 def greet(name):
@@ -472,8 +470,7 @@ pass "worker gate --check-only exits 1 with verdict provenance-fail on inflation
 # front of the poison tmux, which fails the run if anything reaches it.
 TX="$(mktemp -d)" || fail "mktemp failed"
 mkdir -p "$TX/repo/.rota" "$TX/state"
-( cd "$TX/repo" && git init -q -b main . && git config user.email t@t && git config user.name t \
-  && echo seed > seed.txt && git add seed.txt && git commit -q -m seed ) || fail "tmux fixture repo setup failed"
+fixture_repo "$TX/repo" || fail "tmux fixture repo setup failed"
 printf '{"round":{"dispatch":"tmux"}}\n' > "$TX/repo/.rota/config.json"
 echo brief > "$TX/brief.md"
 # TXTMUX=<value> puts the caller inside tmux; by default it is outside.
@@ -547,8 +544,8 @@ pass "worker verbs helpers exit 2 on usage errors"
 # the verbs' refusals and the forge round-trip, through the real binary.
 TMP_RV="$(mktemp -d)"
 mkdir -p "$TMP_RV/.rota"
-( cd "$TMP_RV" && git init -q -b main . && git -c user.email=a@b -c user.name=n commit -q --allow-empty -m init \
-  && printf '{"forge":{"provider":"github"}}\n' > .rota/config.json ) || fail "review-loop fixture setup failed"
+fixture_repo "$TMP_RV" --seed empty || fail "review-loop fixture setup failed"
+( cd "$TMP_RV" && printf '{"forge":{"provider":"github"}}\n' > .rota/config.json ) || fail "review-loop fixture setup failed"
 python3 - "$TMP_RV/forge.json" <<'PYEOF' || fail "review-loop forge store setup failed"
 import json, sys
 json.dump({"next_issue": 100, "next_milestone": 1, "next_comment": 77, "next_mr": 1, "labels": [], "milestones": [], "issues": [],
