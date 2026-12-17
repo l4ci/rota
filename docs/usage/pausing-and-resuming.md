@@ -80,6 +80,8 @@ Where `rota hook install` has run, a session that is not an orchestrator gets a 
 - `auto`: the Stop hook also blocks, at most 2 times, asking the session to run `/rota-pause` at the next task boundary.
 - `off`: nothing.
 
+After the Stop hook accepts a handoff note written after the Stop hook asked for one, later stops in the same crossing pass even if the note ages or is consumed. A fresh context reading below the threshold resets the crossing.
+
 Overlapping hooks for one session share the warning claim and block budget when session state can be saved. If saving fails, the hook still returns its available warning or stop decision.
 
 A session on a detached HEAD gets neither: `/rota-pause` files its note by branch, so there is nowhere to write it. Check out a branch and the guard applies again.

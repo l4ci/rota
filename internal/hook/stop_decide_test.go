@@ -184,6 +184,69 @@ func TestGuardStopCrossing(t *testing.T) {
 	}
 }
 
+func TestGuardStopUnrequestedHandoffDoesNotLatch(t *testing.T) {
+	set := Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxAge: 900, HandoffMaxBlks: 2}
+	ho := keepstate.Handoff{Exists: true, ModTime: t0.Add(-time.Minute)}
+	st := guardState(70, stamp.Format(ho.ModTime))
+	st = DecideGuardStop(st, set, ho, ho.ModTime).State
+	st.ContextPct, st.UpdatedAt = pf(80), stamp.Format(t0)
+	first := DecideGuardStop(st, set, ho, t0)
+	if first.Block || first.Persist || first.State.GuardHandoff != (HandoffState{}) {
+		t.Fatalf("unrequested fresh note changed the crossing: %+v", first)
+	}
+	now := t0.Add(time.Hour)
+	st = first.State
+	st.UpdatedAt = stamp.Format(now)
+	aged := DecideGuardStop(st, set, ho, now)
+	if !aged.Block || !aged.Persist || aged.State.GuardHandoff.HandoffWritten || aged.State.GuardHandoff.HandoffBlocks != 1 {
+		t.Fatalf("unrequested note suppressed the block after aging: %+v", aged)
+	}
+}
+
+func TestGuardStopAcceptedHandoffStaysAccepted(t *testing.T) {
+	set := Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxAge: 900, HandoffMaxBlks: 2}
+	st := guardState(80, stamp.Format(t0))
+	first := DecideGuardStop(st, set, keepstate.Handoff{}, t0)
+	if !first.Block || first.State.GuardHandoff.HandoffBlocks != 1 {
+		t.Fatalf("first stop did not request a handoff: %+v", first)
+	}
+	ho := keepstate.Handoff{Exists: true, ModTime: t0.Add(time.Second)}
+	accepted := DecideGuardStop(first.State, set, ho, t0.Add(time.Second))
+	if accepted.Block {
+		t.Fatal("stop rejected the handoff written since its request")
+	}
+	st = accepted.State
+	now := t0.Add(time.Hour)
+	st.UpdatedAt = stamp.Format(now)
+	aged := DecideGuardStop(st, set, ho, now)
+	if aged.Block || aged.Persist || aged.State.GuardHandoff != st.GuardHandoff {
+		t.Fatalf("accepted handoff re-armed after aging: %+v", aged)
+	}
+	if d := DecideGuardStop(aged.State, set, keepstate.Handoff{}, now); d.Block || d.Persist {
+		t.Fatalf("accepted handoff re-armed after the note disappeared: %+v", d)
+	}
+	if !accepted.Persist {
+		t.Fatal("accepted handoff was not persisted")
+	}
+	// Only a fresh low reading may re-arm the crossing.
+	st.ContextPct, st.UpdatedAt = pf(10), stamp.Format(t0)
+	st = DecideGuardStop(st, set, ho, now).State
+	st.ContextPct, st.UpdatedAt = pf(80), stamp.Format(now)
+	if d := DecideGuardStop(st, set, ho, now); d.Block || d.Persist {
+		t.Fatalf("stale low reading reset the accepted handoff: %+v", d)
+	}
+	st.ContextPct = pf(10)
+	reset := DecideGuardStop(st, set, ho, now)
+	if reset.Block || !reset.Persist || reset.State.GuardHandoff != (HandoffState{}) {
+		t.Fatalf("fresh low reading did not reset the crossing: %+v", reset)
+	}
+	st = reset.State
+	st.ContextPct = pf(80)
+	if d := DecideGuardStop(st, set, ho, now); !d.Block || d.State.GuardHandoff.HandoffBlocks != 1 {
+		t.Fatalf("new crossing did not request a handoff: %+v", d)
+	}
+}
+
 func TestStopDecidersOwnBlockTimes(t *testing.T) {
 	set := Settings{Threshold: 75, StateMaxAge: 120, HandoffMaxAge: 900, HandoffMaxBlks: 2}
 	st := guardState(80, t0.Format(time.RFC3339))

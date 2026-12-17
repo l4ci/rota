@@ -55,7 +55,7 @@ type HandoffState struct {
 	HandoffBlocks int    `json:"handoffBlocks,omitempty"`
 	BlockedAt     string `json:"blockedAt,omitempty"`
 	HandoffFailed bool   `json:"handoffFailed,omitempty"`
-	// HandoffWritten latches an accepted orchestrator context handoff until
+	// HandoffWritten latches an accepted context handoff until
 	// a fresh reading falls below the threshold.
 	HandoffWritten bool `json:"handoffWritten,omitempty"`
 }

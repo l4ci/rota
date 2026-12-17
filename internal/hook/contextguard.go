@@ -72,8 +72,8 @@ func mergeGuardWarned(cur, decided State) State {
 // per crossing, counting every block so a re-entered stop (stop_hook_active)
 // is held no more than a first one. A reading below the threshold starts a new
 // crossing. A fresh handoff note written since the last block means the session
-// obeyed, so the stop passes. Past the cap the stop passes, so a session that
-// cannot pause is never held.
+// obeyed, so stops pass for the rest of the crossing even after the note ages.
+// Past the cap the stop passes, so a session that cannot pause is never held.
 func DecideGuardStop(st State, set Settings, ho keepstate.Handoff, now time.Time) StopDecision {
 	d := StopDecision{State: st}
 	pct, ok := guardReading(st, set, now)
@@ -87,10 +87,17 @@ func DecideGuardStop(st State, set Settings, ho keepstate.Handoff, now time.Time
 		}
 		return d
 	}
-	if st.GuardHandoff.HandoffFailed {
+	if st.GuardHandoff.HandoffFailed || st.GuardHandoff.HandoffWritten {
 		return d
 	}
 	if !holdForHandoff(&d, &d.State.GuardHandoff, set, ho, now, handoffRule{countAll: true}) {
+		// A fresh note can pass without a request, but only a requested
+		// handoff earns the latch for the rest of the crossing.
+		blockedAt, _ := stamp.Parse(st.GuardHandoff.BlockedAt)
+		if !blockedAt.IsZero() && !d.State.GuardHandoff.HandoffFailed {
+			d.State.GuardHandoff.HandoffWritten = true
+			d.Persist = true
+		}
 		return d
 	}
 	d.Reason = contextThresholdReason(pct, set.Threshold) +
