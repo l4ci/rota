@@ -67,12 +67,14 @@ func (w *fakeWorld) Landing(_ context.Context, req postgate.Request) (postgate.E
 	}
 	return worker.Env{Config: worker.NoConfig}.Landing(nil), req, nil
 }
-func (w *fakeWorld) ReviewReadiness(string, string) (string, bool) { return "", false }
-func (w *fakeWorld) ReviewLoop(string) ReviewOutcome               { return ReviewOutcome{} }
-func (w *fakeWorld) Stop() (bool, string, error)                   { return false, "", nil }
-func (w *fakeWorld) Capped(context.Context) string                 { return "" }
-func (w *fakeWorld) FollowUp() FollowUpSources                     { return w.followUp }
-func (w *fakeWorld) OpenItems() int                                { return 0 }
+func (w *fakeWorld) ReviewReadiness(string, string) (string, bool, bool) {
+	return "", false, false
+}
+func (w *fakeWorld) ReviewLoop(string) ReviewOutcome { return ReviewOutcome{} }
+func (w *fakeWorld) Stop() (bool, string, error)     { return false, "", nil }
+func (w *fakeWorld) Capped(context.Context) string   { return "" }
+func (w *fakeWorld) FollowUp() FollowUpSources       { return w.followUp }
+func (w *fakeWorld) OpenItems() int                  { return 0 }
 func (w *fakeWorld) Candidates(context.Context) ([]round.Candidate, error) {
 	return w.cands, nil
 }

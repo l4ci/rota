@@ -109,3 +109,36 @@ func TestBlockingGateResolving(t *testing.T) {
 		})
 	}
 }
+
+// A stale review-cross FAIL is the one record the two block rules answer
+// differently, on purpose: the gate relaxes it under review:none, ship (Check)
+// never reads the label and keeps the FAIL-only rule (#5595). One table pins
+// both callers on the same records, with and without review:none.
+func TestStaleCrossFailGateVersusShip(t *testing.T) {
+	const head = "bbbbbbb"
+	stale := Record{Kind: ReviewCross, Verdict: Fail, Sha: "aaaaaaa", Harness: "hx", Model: "m"}
+	for name, tc := range map[string]struct {
+		crossOff         bool
+		gateBlocks, ship bool
+	}{
+		"review:none absent":  {crossOff: false, gateBlocks: true, ship: true},
+		"review:none present": {crossOff: true, gateBlocks: false, ship: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			list := []Record{stale}
+			if got := BlockingGate(list, head, tc.crossOff).Blocked; got != tc.gateBlocks {
+				t.Fatalf("gate blocked = %v, want %v", got, tc.gateBlocks)
+			}
+			store := emptyStore()
+			store.Branches["b"] = list
+			err := Check{Git: fixedHeadRunner{head}, Store: store}.BlockAt("b", head)
+			blocked, ok := err.(*BlockedError)
+			if ok != tc.ship {
+				t.Fatalf("ship blocked = %v, want %v (%v)", ok, tc.ship, err)
+			}
+			if ok && !blocked.Stale {
+				t.Fatal("ship refusal must report the FAIL as stale")
+			}
+		})
+	}
+}
