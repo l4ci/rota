@@ -229,14 +229,7 @@ func (o *orca) readPane(ctx context.Context, v *orcaHandle, lines int) (string, 
 	if r.Screen == nil {
 		return "", fmt.Errorf("orca read returned unsupported screen JSON")
 	}
-	p := *r.Screen
-	if lines > 0 {
-		l := strings.Split(strings.TrimRight(p, "\n"), "\n")
-		if len(l) > lines {
-			p = strings.Join(l[len(l)-lines:], "\n")
-		}
-	}
-	return p, nil
+	return paneTail(*r.Screen, lines), nil
 }
 
 func (o *orca) Status(context.Context, string, string) AgentStatus { return AgentStatus{} }
