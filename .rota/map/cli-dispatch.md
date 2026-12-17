@@ -1,8 +1,8 @@
 ---
 subsystem: cli-dispatch
 summary: the rota command dispatcher, exit-code contract, error translation, per-verb gates and support fence
-touched: 2026-12-16
-last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
+touched: 2026-12-17
+last_mapped_commit: 1e3bc22b3f2b51a41bedb1adcfe8327a90fae106
 ---
 
 ## Purpose
@@ -12,10 +12,10 @@ Depends on (by map file): knowledge-and-map, config-and-setup (config, initproj,
 
 ## Entry points
 - cmd/rota/main.go:11 — `main`: `os.Exit(cli.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))`
-- internal/cli/cli.go:289 — `Main`: builds the tree and default deps, calls `run` (cli.go:304, then `runWithContext` at :308); a verb panic becomes an error (cli.go:321)
+- internal/cli/cli.go:289 — `Main`: builds the tree and default deps, calls `run` (cli.go:300, then `runWithContext` at :308); a verb panic becomes an error (cli.go:317)
 - internal/cli/cli.go:28 — `Command`: tree node (groups are `Subs`, verbs `Verb`); `RunFunc` at :64, `Result` at :69, `Ctx` at :75
 - internal/cli/tree.go:14 — `Tree`: the whole command tree
-- internal/cli/tree_gates.go:12 — `applyGates`: applies `gateDecls` (:30, the per-verb pre-verb gate policies) to the tree; the support-fence class is not here but `Command.Fence` (cli.go:42, a `roundcfg.FenceClass`) declared where each verb is registered
+- internal/cli/tree_gates.go:12 — `applyGates`: applies `gateDecls` (:30, the per-verb pre-verb gate policies) to the tree; the support-fence class is not here but `Command.Fence` (cli.go:43, a `roundcfg.FenceClass`) declared where each verb is registered
 - internal/cli/root.go:17 — `findRoot`: the one project-root lookup in cli (masking on or off)
 - internal/cli/deps.go:44 — `Deps`: the injectable seams (clock, env, git, host, forge) verbs reach through `Ctx`
 - internal/exitcode/exitcode.go:12 — exit-code constants (0, 1, 2, 3, 4, 5, 6, 70, 71, 130); `Error` at :42
@@ -23,7 +23,7 @@ Depends on (by map file): knowledge-and-map, config-and-setup (config, initproj,
 
 ## Key files / dirs
 - `cmd/rota/` — binary entry; otherwise tests (`frozen_test.go`, `scenarios_*_test.go`, `testdata/frozen`)
-- `internal/cli/` — one file group per verb family (`round_*.go`, `worker_*.go`, `knowledge*.go`, `item*.go`, `doctor*.go`, `migrate*.go`, ...); `cli.go` (dispatch), `root.go`, `tree.go`, `tree_gates.go` (`gateDecls`), `gates.go` (`Gates`, `runGates(c, g, fence)`, `checkProjectLayers`: refuses a project or local config that `config.CheckLayer` refuses; also called by `config.go`), `deps*.go` (seams, incl. `Deps.SameVolume`, which a test swaps), `hook_identity.go`, `refusal.go`, `testdata/`
+- `internal/cli/` — one file group per verb family (`round_*.go`, `worker_*.go`, `knowledge*.go`, `item*.go`, `doctor*.go`, `migrate*.go`, ...); `cli.go` (dispatch), `root.go`, `tree.go`, `tree_gates.go` (`gateDecls`), `gates.go` (`Gates`, `runGates(c, g, fence)` at :127, `checkProjectLayers`: refuses a project or local config that `config.CheckLayer` refuses; also called by `config.go`), `deps*.go` (seams, incl. `Deps.SameVolume`, which a test swaps), `hook_identity.go`, `refusal.go`, `testdata/`
 - `internal/exitcode/` — exit-code table and the one exit-coded `Error`/`Refusal`; imports nothing from rota
 - `internal/exitmap/` — `exitmap.go` (`Translate`: backlog sentinels, `tracker.Error`, busy lock), `config.go` (config usage and internal classes)
 
@@ -33,13 +33,13 @@ Go 1.22, standard library only (`flag`, no cobra).
 ## Conventions specific here
 - Verb shape: `RunFunc func(c *Ctx, args []string) (Result, error)`; `Result.Data` fills the `--json` envelope, `Result.Text` is the plain output.
 - Invariants: verbs never print the envelope, stderr line or exit code themselves; `exitcode` imports nothing from rota (so cli, artifact and worker share it).
-- Every verb sets its own `Command.Fence` (never inherited; `Gates` has no Fence field, cli.go:425 passes the verb's own `Fence` to `runGates`); a verb with none is `FenceUnclassified` (internal/roundcfg/support_fence.go:25) and refused on a support machine, so a new verb fails safe. `gateDecls` names verb paths in the tree and `applyGates` panics on a path that is not there.
+- Every verb sets its own `Command.Fence` (never inherited; `Gates` has no Fence field, cli.go:419 passes the verb's own `Fence` to `runGates`); a verb with none is `FenceUnclassified` (internal/roundcfg/support_fence.go:25) and refused on a support machine, so a new verb fails safe. `gateDecls` names verb paths in the tree and `applyGates` panics on a path that is not there.
 - Branch review verbs share one span: `resolveReviewSpan` (internal/cli/review_span.go:46) returns a `reviewSpan` (branch target, `DefaultBase`, name, head, PR number, since); `review_package.go`, `review.go`, `change.go` and `ship_finish.go` read it. `worker.BranchIssue` and `tracker.BranchPR` are the branch-to-issue and branch-to-PR readers used in verdict and watch glue.
 - A state file that is unreadable (`fsio.ErrUnreadable`) or a symlink rota refuses to write through (`fsio.ErrLinkRefused`) is translated to exit 5 by `exitmap` (the `Unreadable` class), not 70. `hook install`/`uninstall` map `ErrLinkRefused` themselves (`settingsWriteError`).
-- Global flags: `globalFlags` / `isGlobalFlag` (cli.go:230, :237) name the flags `register` adds; `c.verbArgs` keeps everything else as typed and drops only a global and its value.
-- `hook pre-push` (`hookPrePush`, hook_push.go:16) is fail-closed: it resolves the push worktree and its slot from the worker registry (`pushhook`, `worker.LoadRegistry`), never from `ROTA_SLOT`.
-- A refusal that carries a `worker.BlockData` in `Error.Data` gets its `blockedBy` and `changed` folded into the verb's failure data by `foldBlockData` (cli.go:556, called from `failWith`). Help leaves out a verb flag that `globalFlags` also names.
-- `hook guard` hands one `hook.DecidePreTool` call both the knowledge-recall and worker-guard decisions; the guard base branch resolves lazily (`hookGuardBase`, hook.go:225). `writeSettings` (hook_install.go:58) writes user-scope settings with `fsio.WriteUserFile` and project-scope with `fsio.WriteProjectFile`, checked before `.claude` is created.
+- Global flags: `globalFlags` / `isGlobalFlag` (cli.go:238, :245) name the flags `register` adds; `c.verbArgs` keeps everything else as typed and drops only a global and its value.
+- `hook pre-push` (`hookPrePush`, hook_push.go:21) is fail-closed: it resolves the push worktree and its slot from the worker registry (`pushhook`, `worker.LoadRegistry`), never from `ROTA_SLOT`, and checks the push against `slot.ProtectedBases()`. When `pushhook.PoolRoot` fails with a missing path it falls back to the registry beside the git common dir and refuses through `prePushPoolRootRefusal` unless that slot-less checkout has no worker hook installed (`prePushWorkerHookPresent`).
+- A refusal that carries a `worker.BlockData` in `Error.Data` gets its `blockedBy` and `changed` folded into the verb's failure data by `foldBlockData` (cli.go:550, called from `failWith` at :513). Help leaves out a verb flag that `globalFlags` also names.
+- `hook guard` hands one `hook.DecidePreTool` call both the knowledge-recall and worker-guard decisions; the protected branches beyond main/master resolve lazily (`hookGuardBases`, hook.go:235: the slot's `ProtectedBases()` plus the project base; `findSlot`, git.go:171, finds the slot registry); every hook reply with `additionalContext` goes through `hookSpecificOutput` (hook.go:150). `writeSettings` (hook_install.go:58) writes user-scope settings with `fsio.WriteUserFile` and project-scope with `fsio.WriteProjectFile`, checked before `.claude` is created.
 - Project root comes from `findRoot`; masked (a stray `.rota/` in a registered sub-repo) and missing roots are different errors (`rotatree.ErrMasked`, `ErrNoRoot`).
 - Verb families differ in which domain errors `exitmap.Translate` recognises (`Class` bit flags in `Options`).
 - Tests isolate from the real machine with `isolate_test.go` / `testiso` (blank import) so global config loads as absent.
@@ -48,5 +48,5 @@ Go 1.22, standard library only (`flag`, no cobra).
 - `go vet ./...`
 
 ## Concerns
-- `internal/cli` is the largest package (430 files, 143 without tests); adding a verb touches `tree.go`, its `Fence` on registration, plus its own file group.
+- `internal/cli` is the largest package (443 files, 145 without tests); adding a verb touches `tree.go`, its `Fence` on registration, plus its own file group.
 - `internal/cli/doctor.go`, `reap.go`, `migrate*.go` are thin verbs over packages mapped in other files; the logic is not here.

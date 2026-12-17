@@ -1,8 +1,8 @@
 ---
 subsystem: skills-packaging
 summary: the rota-* skill sources, their embedding in the binary, install into Claude Code and Codex, the plugin manifests, install.sh, the docs generators and the agent prompt-override store
-touched: 2026-12-16
-last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
+touched: 2026-12-17
+last_mapped_commit: 1e3bc22b3f2b51a41bedb1adcfe8327a90fae106
 ---
 
 ## Purpose
@@ -13,8 +13,8 @@ Depends on (by map file): foundations (fsio), cli-dispatch (verbs in `internal/c
 
 ## Entry points
 - embed.go:14 — `FS`: the embedded skills, Codex `agents/*.yaml` and shared references
-- internal/skills/set.go:38 — `Embedded`: the embedded set; `Load` at :69
-- internal/skills/install.go:299 — `Set.Install`; `Update` at :319, package func `Uninstall` at :588, `Set.Status(roots, unavailable, version)` at :694
+- internal/skills/set.go:39 — `Embedded`: the embedded set; `Load` at :70 (only a missing `agents/` dir means no Codex policy; other read errors fail the load)
+- internal/skills/install.go:299 — `Set.Install`; `Update` at :319, package func `Uninstall` at :593, `Set.Status(roots, unavailable, version)` at :699
 - internal/skills/get.go:116 — `Set.Serve`: one skill or reference by name (read side)
 - internal/cli/skills.go:21 — `skillsCommands`: the `rota skills` verbs
 - internal/prompts/store.go:85 — `Open`; `Save` :248, `Adopt` :259, `Restore` :267; `Catalog` at internal/prompts/catalog.go:8
@@ -25,13 +25,13 @@ Depends on (by map file): foundations (fsio), cli-dispatch (verbs in `internal/c
 ## Key files / dirs
 - `skills/rota-*/` — 21 skill folders, each `SKILL.md` plus detail files, an optional `agents/*.yaml` (Codex invocation policy) and a `references` symlink to `../references`
 - `skills/references/` — 39 shared reference files (including `README.md`, the index); authoring rules in `authoring-conventions.md`, worker rules in `worker-contract.md`
-- `internal/skills/` — `set.go` (Set, digest), `get.go` (Serve, stubs), `install.go` (roots, manifest, install/update/uninstall/status; `codexSkipped`/`UnavailableAgents` name an agent whose user root was left out, `Status` reports them in `Report.Unavailable` and each root's digest it was judged against in `Want`; manifest reads and changes go through `withLockedManifest` under the root lock (Install repairs a corrupt manifest; Update, Uninstall and Status refuse it with `ErrCorruptManifest`; Update skips corrupt roots, updates the rest and returns the joined errors); unmanaged skill paths are reported), `extract.go` (cache dir; each extracted tree keyed by its digest via `CacheName`), `retry.go` (`OverwriteCommand`: overwrite hint that keeps selections), `links.go` (skips markdown by opening fence length), `layout.go` (`LayoutViolations`), `plugin.go` (Claude Code plugin roots), `brief.go`, `classify.go`, tests
+- `internal/skills/` — `set.go` (Set, digest), `get.go` (Serve, stubs), `install.go` (roots, manifest, install/update/uninstall/status; `codexSkipped`/`UnavailableAgents` name an agent whose user root was left out, `Status` reports them in `Report.Unavailable` and each root's digest it was judged against in `Want`; manifest reads and changes go through `withLockedManifest` under the root lock (a root with no manifest is skipped, any other stat failure is returned; Install repairs a corrupt manifest; Update, Uninstall and Status refuse it with `ErrCorruptManifest`; Update skips corrupt roots, updates the rest and returns the joined errors); unmanaged skill paths are reported), `extract.go` (cache dir; each extracted tree keyed by its digest via `CacheName`), `retry.go` (`OverwriteCommand`: overwrite hint that keeps selections), `links.go` (skips markdown by opening fence length), `layout.go` (`LayoutViolations`), `plugin.go` (Claude Code plugin roots), `brief.go`, `classify.go`, tests
 - `internal/prompts/` — store.go (revisioned `Store`: List, Show, Save, Adopt, Restore; errors `ErrConflict`, `ErrCorrupt`, `ErrNewer`), catalog.go (builtin `Section` templates)
 - `embed.go` — the only Go package at the module root (package `rota`), because `go:embed` cannot reach a parent directory
 - `plugin/skills/rota-install/SKILL.md` — the Claude Code plugin's own skill; `.claude-plugin/{plugin,marketplace}.json`
 - `plugins/rota/.codex-plugin/plugin.json` and `.agents/plugins/marketplace.json` — Codex plugin manifest and marketplace
 - `install.sh` — verifies minisign signature and sha256, installs the release binary
-- `scripts/` — `skills-docs.py`, `site-sync.py`, `skilldocs.py` (validated loader for docs/skills front matter and chains; owns the skill lanes), `fmlite.py` (YAML-subset front matter reader), `codex-plugin.sh`, `rota-bin.sh` (prints a rota binary for skill checks: `ROTA_BIN` or a build of this checkout; used by `validate-skills.py` and `codex-plugin.sh`); `videos.py` and `video_catalog.py` belong to the video pipeline
+- `scripts/` — `skills-docs.py`, `site-sync.py`, `skilldocs.py` (validated loader for docs/skills front matter and chains; owns the skill lanes), `fmlite.py` (YAML-subset front matter reader), `codex-plugin.sh`, `rota-bin.sh` (prints a rota binary: `ROTA_BIN` or a `-tags rotatest` build of this checkout with the `VERSION` file stamped in; used by `validate-skills.py`, `codex-plugin.sh`, the Go tests and the shell suites `test/lib.sh`, `test/e2e/run.sh`, `test/grep-gate.sh`); `videos.py` and `video_catalog.py` belong to the video pipeline
 - `docs/skills/*.md` — front matter is the single source for skill lanes, summaries and chains; `docs/skills/README.md` holds chains
 
 ## Stack

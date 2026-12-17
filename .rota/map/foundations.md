@@ -1,8 +1,8 @@
 ---
 subsystem: foundations
 summary: leaf primitives every other package builds on: atomic files, locks and line stores, git and process execution, JSON, timestamps, path globs, bullet lines, liveness and small string helpers
-touched: 2026-12-16
-last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
+touched: 2026-12-17
+last_mapped_commit: 1e3bc22b3f2b51a41bedb1adcfe8327a90fae106
 ---
 
 ## Purpose
@@ -22,17 +22,17 @@ Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fs
 - internal/pathglob/pathglob.go:56 — `MatchEntry(Flavour, entry, file)`: entry equal to, a directory above, or a glob of the file, read `Recursive` (as `Match`) or `SingleLevel`; `MatchUnder` at :73, `Match` at :88 (`**` as a segment; a trailing `/` reads as `/**`), `MatchLiteral` at :99 (no directory marker; footprint overlap)
 - internal/bulletfmt/bulletfmt.go:84 — `Title`: bold title of a `- **Title** — body` bullet; `Render` at :121; `ResolveTitle` at :165 (the one title-lookup rule: index, or `ErrNotFound`/`ErrMultiMatch`)
 - internal/bulletfmt/marker.go:16 — `CutMarker(line, markers)` with the marker sets `DashOnly`, `DashStar`, `AnyMarker`; `Count` at :26
-- internal/bulletedit/bulletedit.go:85 — `Add`; `Replace` at :102, `Remove` at :138, `Hit` at :153, `Resolve` at :164: the one bullet-edit sequence (select, edit, check the title is free) over a store-supplied `Target`, handing back a `Change`
+- internal/bulletedit/bulletedit.go:92 — `Add` (over an `AddTarget`, :75: a `Target` that also has `Find`); `Replace` at :109, `Remove` at :145, `Hit` at :160, `Resolve` at :171: the one bullet-edit sequence (select, edit, check the title is free) over a store-supplied `Target`, handing back a `Change`; `SelectFragment` and `TitleOrLine` are exported for the stores
 - internal/fsio/containment.go:13 — `RelUnderRoot`: lexical containment of a path under a root (no symlink resolution)
 - internal/pidlive/pidlive.go:75 — `Alive`: signal 0 succeeds and the process is not a zombie (state read from `/proc/<pid>/stat` first, `ps` as fallback; `Real.Proc` redirects the /proc root for tests)
 - internal/shlex/shlex.go:24 — `Split`: Python `shlex.split` POSIX mode; `scanner.go` (`Scanner`: `Word`, `Substitution`, `Backtick`) and `heredoc.go` (`HeredocHeader`, `HeredocBody`) read shell words, `$(...)` and here-documents like bash, used by `internal/hook/guard_parse.go`
 
 ## Key files / dirs
 - `internal/fsio/` — `atomic.go` (`WriteFileAtomic`), `writejson.go` (`WriteJSONAtomic`, `UpdateJSON`, `ReadJSONStrictBlank`), `lock.go` (`Locked`, sidecar lock), `containment.go` (`RelUnderRoot`), `lines.go`, `jsonl.go` (`AppendJSONL`, `ReadJSONL`, now read through `ReadLines` with `Lenient`; both frame a torn last line), `readjson.go` (`Unreadable`, `UnreadableOwn`), `readtext.go` (`ReadText`, `ReadUserText`: failures but a missing file marked `Unreadable`), `userfile.go` (`WriteUserFile`, `WriteProjectFile`, `CheckProjectFile`, `ErrLinkRefused`; `resolvePath` walks one component at a time, never cleaning `..` first), `temp.go`, `directory.go` (incl. `GlobDir`: literal dir, base-name pattern), `symlink.go`, `home.go` (`ExpandHome`), `doc.go`, `fsiotest/`, `testdata/`
-- `internal/git/` — `git.go` (`Repo`, `Runner`/`Bound`, `Via`, `Base`, `CurrentBranch`, `Dirty`, `DirtyPaths`, `StatusPaths`, `CommonDirVia`, `CommitsSince`, `WorktreePath`), `blame.go` (`BlameLineDates`, `ParseBlameDates`), `diff.go` (`listPaths` is the one `git diff --name-only -z` reader behind `ChangedPaths`, `DiffFiles` and the conflicted-files list; `ChangedPaths`, `ChangedLines`, `RemoteBase`; `DiffFiles` at :88 lists every path a span touches with `--no-renames`, so both names of a rename, the one path list for approval, freshness and footprints), `worktree.go` (`ParseWorktrees`), `ancestry.go` (`IsAncestorWith`, `AncestryError`)
+- `internal/git/` — `git.go` (`Repo`, `Runner`/`Bound`, `Via`, `Base`, `CurrentBranch`, `Dirty`, `DirtyPaths`, `StatusPaths`, `CommonDirVia`, `CommitsSince`, `WorktreePath`), `blame.go` (`BlameLineDates`, `ParseBlameDates`), `diff.go` (`listPaths` is the one `git diff --name-only -z` reader behind `ChangedPaths`, `DiffFiles` and the conflicted-files list; `ChangedPaths`, `ChangedLines`, `RemoteBase`; `DiffFiles` at :87 lists every path a span touches with `--no-renames`, so both names of a rename, the one path list for approval, freshness and footprints), `worktree.go` (`ParseWorktrees`), `ancestry.go` (`IsAncestorWith`, `AncestryError`)
 - `internal/proc/` — `proc.go` (`Cmd`, `Result`, `Run`, `DefaultTimeout`, `NoTimeout`, `WaitDelay`), `duplex.go` (`Duplex`)
 - `internal/jsonx/` — `jsonx.go` ordered `Object`, `Decode`, `Marshal`, `MarshalCompact`, `PyFloat`; `testdata/`
-- `internal/bulletedit/` — `bulletedit.go` (`Kind`, `Refusal`, `Change`, `Target`, `Add`, `Replace`, `Remove`, `Hit`, `Resolve`), `cases.go` (`HitBullets`, `HitCase`: shared cases both stores run); built on `bulletfmt`; callers: internal/knowledge, internal/extknowledge
+- `internal/bulletedit/` — `bulletedit.go` (`Kind`, `Refusal`, `Change`, `Target`, `AddTarget`, `Add`, `Replace`, `Remove`, `Hit`, `Resolve`, `SelectFragment`, `TitleOrLine`), `cases.go` (`HitBullets`, `HitCase`, `AddCases`, `AddCase`: shared cases both stores run; an add reports the stored title case); built on `bulletfmt`; callers: internal/knowledge, internal/extknowledge
 - `internal/pathglob/` — `pathglob.go` only (`Clean`, `Match`, `MatchLiteral`, `MatchEntry` with its `Flavour`, `MatchUnder`, `Valid`); callers: knowledge, change, config, overlap, gate, reviewpolicy, roundcfg
 - `internal/bulletfmt/` — `bulletfmt.go` (`Title`, `Render`, `Parse`, `Spans`, `HasTitle`, `End`, `SplitStamp`, `ResolveTitle`), `marker.go` (`CutMarker`, `Count`); callers: knowledge, extknowledge, itembody, milestone, round, cli (belongs with knowledge-and-map by use)
 - `internal/mdfence/` — `fence.go` (`Scanner`, `LineStarts`: which Markdown lines sit inside backtick or tilde fences; used by section, itembody, plan, bulletfmt, acceptance)
@@ -40,7 +40,7 @@ Depends on: each other only. `git` imports `proc`; `pidlive` imports `proc`, `fs
 - `internal/semver/` — `semver.go` only: the lenient rule never rejects (`CompareLenient`), `Strict` accepts only a three-part core; `Compare`, `Before`; callers: update, release, config
 - `internal/hostenv/` — `hostenv.go` (`Prefixes`, `ConfigVars` and `IsolationVars`, `Drop`, `Scrub`: which env vars name a host session or point at the real harness config; `gen/` prints the prefix list to `test/lib/host-env-prefixes`); callers: worker, testiso
 - `internal/remoteurl/` — `remoteurl.go` (`Parse`: host, owner, name of a git remote URL); callers: tracker, cli, bugreport
-- `internal/stamp/`, `internal/shlex/` (`shlex.go`, `scanner.go`, `heredoc.go`), `internal/pystr/` (with `testdata/`), `internal/strutil/` (`SortedKeys`, `FirstLine`, `Clip`, `Cut`, `TailLines`, `ShortSHA`, `StripControls`, `Display`, `HumanBytes`, `SameSHA`, `FirstNonEmpty`, `OrDefault`, `HasControl`; `escapes.go`: terminal escape helpers `LinkEnd`, `CSIEnd`, `Strip`, `Sanitize`)
+- `internal/stamp/`, `internal/shlex/` (`shlex.go`, `scanner.go`, `heredoc.go`), `internal/pystr/` (with `testdata/`), `internal/strutil/` (`SortedKeys`, `FirstLine`, `Clip`, `Cut`, `TailLines`, `ShortSHA`, `StripControls`, `Display`, `HumanBytes`, `SameSHA`, `FirstNonEmpty`, `HasControl`; `escapes.go`: terminal escape helpers `LinkEnd`, `CSIEnd`, `Strip`, `Sanitize`)
 
 ## Stack
 Go 1.22, standard library only (`os/exec`, `syscall`, `encoding/json`).

@@ -1,15 +1,15 @@
 ---
 subsystem: config-and-setup
 summary: layered config, project seeding and registry, on-disk layout paths, version and update checks, and the one-shot migrations
-touched: 2026-12-16
-last_mapped_commit: b12ffe8613a992299dd6c8a8425394833bb873ec
+touched: 2026-12-17
+last_mapped_commit: 1e3bc22b3f2b51a41bedb1adcfe8327a90fae106
 ---
 
 ## Purpose
 
 Everything a project needs to exist and be configured: the config schema and its layered load, the config migrate/reconcile/diagnose steps, `rota init` seeding of `.rota/`, the machine-wide project registry, the umbrella sub-repo registry, the single source of truth for in-tree and per-checkout paths, build and update reporting, and the migrations that move older layouts forward.
 
-Depends on (by map file): foundations (fsio, git, jsonx, proc, pystr, strutil, stamp, pathglob, semver), knowledge-and-map (knowledge, mapqa, frontmatter), skills-packaging (skills, used by hvmigrate). Also imports tracker-issues (`labels`, `tracker`), backlog-items (`milestone`, `section`, `blockedby`, `backlog`), review-verdicts (`change`, via config), hooks-guard (`hook`, used by hvmigrate), workers (`worker`, used by migrate) and round-orchestration (`roundcfg`, used by migrate). Used by every other subsystem.
+Depends on (by map file): foundations (fsio, git, jsonx, proc, pystr, strutil, stamp, pathglob, semver), knowledge-and-map (knowledge, mapqa, frontmatter), skills-packaging (skills, used by hvmigrate). Also imports tracker-issues (`labels`, `tracker`, `marker`, the last for hvmigrate), backlog-items (`milestone`, `section`, `blockedby`, `backlog`), review-verdicts (`change`, via config), hooks-guard (`hook`, used by hvmigrate), workers (`worker`, used by migrate) and round-orchestration (`roundcfg`, used by migrate). Used by every other subsystem.
 
 ## Entry points
 - internal/config/config.go:24 — `Load`: schema default < global < project `config.json` < `config.local.json`
@@ -22,11 +22,11 @@ Depends on (by map file): foundations (fsio, git, jsonx, proc, pystr, strutil, s
 - internal/rotatree/temproot.go:77 — `FindTempRoot`: the project temp root `<main checkout>/.rota/tmp` (`TempRoot` at :33, `EnclosingTempRoot` :50, `Owned` :144); creates nothing
 - internal/cfgdir/cfgdir.go:43 — `Resolve`: global config dir from an injected `Env` (`Dir` at :78, `DataDir` :89, `StateDir` :100; all three share `xdgDir`)
 - internal/migrate/migrate.go:131 — `Run`: backlog-file to tracker issues migration
-- internal/hvmigrate/hv.go:696 — `RunHv`: the hv-era to rota project migration
+- internal/hvmigrate/hv.go:697 — `RunHv`: the hv-era to rota project migration
 
 ## Key files / dirs
-- `internal/config/` — `config.go` (layering), `global.go` (machine-wide layer), `local.go`, `keys.go`, `schema.go`, `types.go`, `typed.go` (typed schema), `scope.go`, `settings.go`, `autonomy.go`, `change.go`, `labels.go`, `lenses.go`, `reviewdepth.go`, `verbs.go`, `fill.go`, `orchestrate.go` (Migrate, Reconcile, Diagnose), `migrate_{round,accounts,merges,scope,source,files}.go` (config key migrations), `refpage.go` + `reference.tmpl.md`, `genref/main.go` (writes the generated config reference), `testdata/`, `divergent/`
-- `internal/initproj/` — `init.go` (Init, `ErrSeed`), `seed.go`, `blocks.go`, `gitignore.go`, `signals.go`, `umbrella.go`, `check.go` (`Check`, preflight), `testdata/golden`
+- `internal/config/` — `config.go` (layering), `global.go` (machine-wide layer), `local.go`, `keys.go`, `schema.go`, `types.go`, `typed.go` (typed schema), `scope.go`, `settings.go`, `autonomy.go`, `change.go`, `labels.go`, `lenses.go`, `reviewdepth.go`, `verbs.go`, `fill.go`, `names.go` (`ValidName`, `CheckName`, `ParseRoundRoster`), `stringlist.go` (`StringList`: the one list-of-strings parse, trimmed and blanks dropped; used by `ParseRoundRoster` and by worker, roundcfg and harness config reads), `orchestrate.go` (Migrate, Reconcile, Diagnose), `migrate_{round,accounts,merges,scope,source,files}.go` (config key migrations), `refpage.go` + `reference.tmpl.md`, `genref/main.go` (writes the generated config reference), `testdata/`, `divergent/`
+- `internal/initproj/` — `init.go` (Init, `ErrSeed`), `seed.go`, `blocks.go` (managed blocks, including the map and qa blocks through `knowledge.Store.WriteCustomBlock`), `gitignore.go`, `signals.go`, `umbrella.go`, `check.go` (`Check`, preflight), `testdata/golden`
 - `internal/projects/` — `projects.go` (`Temporary` tests a root against the temp dirs through `fsio.RelUnderRoot`; registry in `$XDG_STATE_HOME/rota`, `Register`, `List`, `Cleanup`, `Remove`; `registryPath` has no side effect, `openRegistry` first moves a registry left in the config dir, under the registry lock)
 - `internal/repos/` — `repos.go` (`Load`, `LoadFile` for a legacy registry file outside root, `Rels`, `Paths`, `Realpath` for `.rota/repos.json`), `edit.go` (locked read-modify-write), `umbrella.go` (`Umbrella`, `VerdictRepo`: the repo name keying a branch's verdicts)
 - `internal/rotatree/` — `rotatree.go` in-tree path helpers (`Config`, `Workers`, `Status`, ...), `root.go` (`FindRoot`, `AtUmbrellaRoot`, `ErrNoRoot`, `ErrMasked`), `temproot.go` the project temp root (`FindTempRoot`, `TempRoot`, `EnclosingTempRoot`, `Owned`), `walk.go`
@@ -37,7 +37,7 @@ Depends on (by map file): foundations (fsio, git, jsonx, proc, pystr, strutil, s
 - `internal/stalebin/` — `Check`: installed binary behind the source checkout
 - `internal/version/` — `Get`: ldflags `Version`/`Commit`/`Date`, else build info
 - `internal/migrate/` — `migrate.go`, `labels.go`, `milestones.go`, `plan.go`, `testseam_rotatest.go`: file backlog to issues, relabel, milestone bodies
-- `internal/hvmigrate/` — `hv.go`, `common.go`: one-shot hv-to-rota project migration
+- `internal/hvmigrate/` — `hv.go`, `common.go`: one-shot hv-to-rota project migration (rewrites `hv:` item markers to `rota:` through `marker.LegacyPrefix`/`marker.Prefix`)
 - `internal/legacystate/` — `LegacyState`, `FindState`: probe for the hv-era state folder
 - CLI verbs for this subsystem live in `internal/cli/{config,init,init_umbrella,projects,migrate*,setup*}.go`
 
