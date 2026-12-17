@@ -45,6 +45,38 @@ func TestUpdateChangelogNoUnreleasedUnchanged(t *testing.T) {
 	}
 }
 
+func TestUpdateChangelogCopiesNewestHeading(t *testing.T) {
+	content := "# Changelog\n\n## v1.0.0, 2025-01-01\n\nold\n\n## v0.9.0 — 2024-01-01\n\nolder\n"
+	want := "# Changelog\n\n## v1.1.0, 2026-01-01\n\n- new\n\n## v1.0.0, 2025-01-01\n\nold\n\n## v0.9.0 — 2024-01-01\n\nolder\n"
+	out, err := UpdateChangelog(content, true, "1.1.0", "2026-01-01", "- new")
+	if err != nil || out != want {
+		t.Fatalf("out %q err %v, want %q", out, err, want)
+	}
+}
+
+func TestUpdateChangelogHeadingShapes(t *testing.T) {
+	for _, c := range []struct{ name, content, heading string }{
+		{"comma", "## v1.0.0, 2025-01-01\n\nold\n", "## v1.1.0, 2026-01-01"},
+		{"em dash", "## v1.0.0 — 2025-01-01\n\nold\n", "## v1.1.0 — 2026-01-01"},
+		{"empty", "", "## v1.1.0 — 2026-01-01"},
+		{"custom separator", "## v1.0.0\t|\t2025-01-01\n\nold\n", "## v1.1.0\t|\t2026-01-01"},
+		{"comma CRLF", "## v1.0.0, 2025-01-01\r\n\r\nold\r\n", "## v1.1.0, 2026-01-01"},
+		{"newest em dash wins", "## v1.0.0 — 2025-01-01\n\n## v0.9.0, 2024-01-01\n", "## v1.1.0 — 2026-01-01"},
+		{"unrecognisable version", "## vNext, 2025-01-01\n\n## v0.9.0, 2024-01-01\n", "## v1.1.0 — 2026-01-01"},
+		{"unrecognisable date", "## v1.0.0, yesterday\n\n## v0.9.0, 2024-01-01\n", "## v1.1.0 — 2026-01-01"},
+		{"missing date", "## v1.0.0\n\nReleased 2025-01-01\n\n## v0.9.0, 2024-01-01\n", "## v1.1.0 — 2026-01-01"},
+		{"no version heading", "## Release, 2025-01-01\n\nold\n", "## v1.1.0 — 2026-01-01"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := UpdateChangelog(c.content, true, "1.1.0", "2026-01-01", "- new")
+			want := c.heading + "\n\n- new\n\n" + c.content
+			if err != nil || out != want {
+				t.Fatalf("out %q err %v, want %q", out, err, want)
+			}
+		})
+	}
+}
+
 func TestUpdateChangelogPlacement(t *testing.T) {
 	const section = "## v1.1.0 — 2026-01-01\n\n- new\n\n"
 	const old = "## v1.0.0 — 2020-01-01\n\nold\n"
