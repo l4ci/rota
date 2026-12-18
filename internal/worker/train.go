@@ -590,6 +590,23 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 	}
 	p = t.pickTier(p)
 	res = &p.res
+	if !o.NoVerify && !e.repairNeedsFullTiers(ctx, root, o.Base) {
+		adding := 0
+		for _, m := range res.Members {
+			if m.Tier == string(change.TierSmall) {
+				adding++
+			}
+		}
+		checked, notes, err := e.checkDueBase(ctx, root, o.Base, baseSHA, adding)
+		res.Notes = append(res.Notes, notes...)
+		if err != nil {
+			return p.trainPlan, p.res, true, err
+		}
+		if checked.Verdict == "red" {
+			res.Verdict, res.Err = landing.GateBaseDue, "BASE-CHECK red — "+strings.Join(checked.Failed, ", ")
+			return p.trainPlan, p.res, true, nil
+		}
+	}
 	t.cache.retainBase(baseSHA)
 	start := baseSHA
 	if p.integration != nil {

@@ -147,3 +147,29 @@ func TestBaseAnchorUnloggedVerifiedCommit(t *testing.T) {
 		t.Fatalf("unlogged anchor=%+v count=%d err=%v; want later landing and conservative legacy row", a, smallSince(rows, a), err)
 	}
 }
+
+func TestBaseAnchorShortMergeCommitAliases(t *testing.T) {
+	root := gittest.NewRepo(t, "main")
+	first := gittest.Run(t, root, "rev-parse", "HEAD")
+	gittest.Run(t, root, "commit", "--allow-empty", "-qm", "full verified train tip")
+	tip := gittest.Run(t, root, "rev-parse", "HEAD")
+	rec := VerifiedBase{Base: "main", Commit: tip, Tree: gittest.Run(t, root, "rev-parse", "HEAD^{tree}"), By: VerifiedByTrain, At: "2026-01-01T00:00:00Z", Commands: []string{"true"}}
+	if err := RecordVerifiedBase(bg, git.Exec, root, rec); err != nil {
+		t.Fatal(err)
+	}
+	rows := []ledger.Entry{{Kind: ledger.KindGate, Detail: ledger.GateDetailAt("pass", "small", nil, "", first[:7])}, {Kind: ledger.KindGate, Detail: ledger.GateDetailAt("pass", "small", nil, "", tip[:7])}}
+	e := Env{Config: NoConfig, Git: git.Exec}.WithDefaults()
+	a, err := e.baseAnchor(bg, root, "main", rows)
+	if err != nil || smallSince(rows, a) != 0 {
+		t.Fatalf("short merge aliases count=%d, want 0; anchor=%+v err=%v", smallSince(rows, a), a, err)
+	}
+	gittest.Run(t, root, "commit", "--allow-empty", "-qm", "unlogged verified commit")
+	rec.Commit = gittest.Run(t, root, "rev-parse", "--short", "HEAD")
+	if err := RecordVerifiedBase(bg, git.Exec, root, rec); err != nil {
+		t.Fatal(err)
+	}
+	a, err = e.baseAnchor(bg, root, "main", rows)
+	if err != nil || smallSince(rows, a) != 0 {
+		t.Fatalf("unlogged short anchor count=%d, want 0; anchor=%+v err=%v", smallSince(rows, a), a, err)
+	}
+}

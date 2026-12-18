@@ -81,6 +81,7 @@ const (
 
 // Gate and train refusals; each equals the verdict that raises it.
 const (
+	BaseDue            = "base-due"
 	Verdict            = "verdict"
 	NoVerify           = "no-verify"
 	VacuousTests       = "vacuous-tests"
@@ -166,7 +167,7 @@ func All() []string {
 		ModelLabel, DecisionLabel, NoBlockingFinds,
 		CodexFlags, OpencodeFlags, OpencodeBinary, OutsideHerdr, Host, ResumeFlag, Limited, Dialog, ResetGuard,
 		Dispatch, MaxBounces, State, Handle,
-		Verdict, NoVerify, VacuousTests, Closes, AssumptionsMissing, RulingsMissing, BestOfUnpicked, ReviewMissing, StaleAttempt, AutopilotArmed, OutcomeOpen, GateRunning, Forge, Order,
+		BaseDue, Verdict, NoVerify, VacuousTests, Closes, AssumptionsMissing, RulingsMissing, BestOfUnpicked, ReviewMissing, StaleAttempt, AutopilotArmed, OutcomeOpen, GateRunning, Forge, Order,
 		Backend, Config, Active, Umbrella, Proof, ProofMissing, UnmetAcceptance, ClosedItem, Exists, Ambiguous, AliasCollision, Invalid, Busy, Diverged, Identity, Edited, Unmanaged, IDMismatch, RequestID, LeaseHeld,
 		Supervised, Watching, SlotHoldsWork, ManualGate, ApprovalPending, ApprovalDeclined, IronLaw,
 		StatuslineExists, ReleaseOrder, NotGreater, UnfinishedMilestone, HeadingInBody, MergeConflict,

@@ -118,7 +118,10 @@ func (g gateRun) runGate(target GateTarget, result landing.GateResult) (landing.
 	mergeable := runGateStage(premerge, func(result landing.GateResult) (struct{}, landing.GateResult, bool, error) {
 		return g.stepForgeMergeable(result, followed.Value.target, forged.Value, remote.Value)
 	})
-	tier := runGateStage(mergeable, func(result landing.GateResult) (*GateConfig, landing.GateResult, bool, error) {
+	baseChecked := runGateStage(mergeable, func(result landing.GateResult) (struct{}, landing.GateResult, bool, error) {
+		return g.stepBaseDue(result, followed.Value.target, forged.Value, refs.Value, matched.Value)
+	})
+	tier := runGateStage(baseChecked, func(result landing.GateResult) (*GateConfig, landing.GateResult, bool, error) {
 		return g.stepTier(result, followed.Value.target, forged.Value, refs.Value, matched.Value, ci.Value)
 	})
 	verified := runGateStage(tier, func(result landing.GateResult) (gateVerification, landing.GateResult, bool, error) {

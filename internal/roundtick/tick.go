@@ -718,6 +718,9 @@ func (e Env) gate(ctx context.Context, target, base string) Merged {
 		return Merged{Target: target, AlreadyMerged: true} // silent, as in a train
 	}
 	v := gateVerdict(g.Verdict)
+	if v == landing.GateBaseDue {
+		return Merged{Target: target, Skip: true, Detail: g.Detail}
+	}
 	return Merged{Target: target, Verdict: v, Hold: landing.ClassifyVerdict(v).Hold, Detail: g.Detail}
 }
 
@@ -765,6 +768,8 @@ func (e Env) train(ctx context.Context, targets []string, base string) []Merged 
 			m.Landed, m.Detail = true, "train into "+base
 		case v == "base-moved":
 			m.Skip, m.Detail = true, "base moved under the train, nothing landed"
+		case tr.BaseDue:
+			m.Skip, m.Detail = true, tr.Detail
 		case tr.Unreproduced:
 			m.Skip, m.Detail = true, "train red did not reproduce (flake); will retrain"
 		case tr.Culprit != "" && t != tr.Culprit:

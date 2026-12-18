@@ -43,6 +43,8 @@ type trainOutcome struct {
 	Interaction []string
 	// Unreproduced is a red that reproduced nowhere: a flake (#3113).
 	Unreproduced bool
+	// BaseDue waits for a base repair, without blaming a train member.
+	BaseDue bool
 }
 
 func (e Env) targetBase(target string) string {
@@ -99,6 +101,7 @@ func (e Env) trainTargets(ctx context.Context, targets []string, base string) tr
 	if run.Err != nil && !run.Refused {
 		return out // died on an error: nothing of the result is reported
 	}
+	out.BaseDue = r.Verdict == landing.GateBaseDue
 	out.AlreadyMerged = r.AlreadyMerged
 	out.Culprit, out.Interaction, out.Unreproduced = r.Culprit, r.Interaction, r.Unreproduced
 	for _, m := range r.Members {

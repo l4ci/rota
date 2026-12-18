@@ -12,6 +12,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/landfreeze"
+	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/stamp"
 )
@@ -66,11 +67,32 @@ func (e Env) baseAnchor(ctx context.Context, root, base string, entries []ledger
 	recorded := rec.Base == base && rec.Commit != "" && rec.Tree != "" && rec.By != "" && len(rec.Commands) > 0 && rec.CommandsHash == commandsHash(rec.Commands)
 	recAt, atErr := stamp.Parse(rec.At)
 	recorded = recorded && atErr == nil
+	// Git owns abbreviation resolution; string prefixes cannot distinguish
+	// a unique short SHA from an ambiguous one.
+	canonical := func(sha string) (string, error) {
+		commit, code := e.runGit(ctx, root, "rev-parse", "--verify", "--end-of-options", sha+"^{commit}")
+		if code != 0 {
+			return "", fmt.Errorf("cannot resolve landing anchor commit %s", sha)
+		}
+		return commit, nil
+	}
+	if recorded {
+		rec.Commit, err = canonical(rec.Commit)
+		if err != nil {
+			return a, err
+		}
+	}
 	// Base-check rows share the project's one-count convention. Their append
 	// order, rather than their wall-clock stamps, determines the latest check.
 	for i, row := range entries {
 		if row.Kind == ledger.KindBaseCheck && (row.Verdict() == "green" || row.Verdict() == "flake") && row.GateSHA() != "" {
 			a = baseAnchor{At: row.TS, SHA: row.GateSHA(), start: i + 1}
+		}
+	}
+	if a.SHA != "" {
+		a.SHA, err = canonical(a.SHA)
+		if err != nil {
+			return a, err
 		}
 	}
 	if recorded {
@@ -94,9 +116,22 @@ func (e Env) baseAnchor(ctx context.Context, root, base string, entries []ledger
 		if useRecord {
 			a = baseAnchor{At: recAt, SHA: rec.Commit}
 			located := false
-			for i, row := range entries {
-				if row.Kind == ledger.KindGate && row.Verdict() == "pass" && row.MergeCommit() == rec.Commit {
+			aliases := map[string]string{}
+			for i := len(entries) - 1; i >= 0; i-- {
+				row := entries[i]
+				if row.Kind != ledger.KindGate || row.Verdict() != "pass" || row.MergeCommit() == "" {
+					continue
+				}
+				resolved, resolveErr := canonical(row.MergeCommit())
+				// An unavailable historical merge remains conservative evidence
+				// for a due check; it must not prevent current recovery.
+				if resolveErr != nil {
+					continue
+				}
+				aliases[row.MergeCommit()] = resolved
+				if resolved == rec.Commit {
 					a.start, located = i+1, true
+					break
 				}
 			}
 			if !located {
@@ -106,6 +141,11 @@ func (e Env) baseAnchor(ctx context.Context, root, base string, entries []ledger
 				a.covered, err = e.firstParentHistory(ctx, root, rec.Commit)
 				if err != nil {
 					return a, err
+				}
+				for alias, commit := range aliases {
+					if a.covered[commit] {
+						a.covered[alias] = true
+					}
 				}
 			}
 		}
@@ -257,4 +297,100 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 	e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("green", o.BaseSHA, cfg.Full)})
 	res.Verdict = "green"
 	return res, nil
+}
+
+// baseDue derives a threshold decision without maintaining a separate counter.
+func (e Env) baseDue(ctx context.Context, root, base string, adding int) (count int, due bool, err error) {
+	e = e.WithDefaults()
+	every, err := config.Int(e.Config(root), "test.baseEvery", 0, config.MaxInt)
+	if err != nil || every == 0 {
+		return 0, false, err
+	}
+	entries, err := ledger.Load(root)
+	if err != nil {
+		return 0, false, err
+	}
+	anchor, err := e.baseAnchor(ctx, root, base, entries)
+	if err != nil {
+		return 0, false, err
+	}
+	count = smallSince(entries, anchor)
+	return count, count+adding > every, nil
+}
+
+// checkDueBase is shared by the gate and train, both under the landing lock.
+func (e Env) checkDueBase(ctx context.Context, root, base, sha string, adding int) (BaseCheck, []string, error) {
+	count, due, err := e.baseDue(ctx, root, base, adding)
+	if err != nil || !due {
+		return BaseCheck{}, nil, err
+	}
+	if config.String(e.Config(root), "test.fullWhere") == WhereCI {
+		return BaseCheck{}, []string{"BASE-DUE skipped — test.fullWhere ci"}, nil
+	}
+	entries, err := ledger.Load(root)
+	if err != nil {
+		return BaseCheck{}, nil, err
+	}
+	anchor, err := e.baseAnchor(ctx, root, base, entries)
+	if err != nil {
+		return BaseCheck{}, nil, err
+	}
+	since := anchor.SHA
+	if len(since) > 7 {
+		since = since[:7]
+	}
+	if since == "" {
+		since = "no anchor"
+	}
+	notes := []string{fmt.Sprintf("BASE-DUE %s — %d small-tier landings since %s; running test.full on the base first", base, count, since)}
+	checked, err := e.BaseCheck(ctx, root, BaseCheckOpts{Base: base, BaseSHA: sha})
+	if err != nil {
+		return checked, notes, err
+	}
+	note := "BASE-CHECK " + checked.Verdict
+	if len(checked.Failed) > 0 {
+		note += " — " + strings.Join(checked.Failed, ", ")
+	}
+	return checked, append(notes, note), nil
+}
+
+func (runner gateRun) stepBaseDue(result landing.GateResult, target GateTarget, forged gateForgeResult, refs gateRefsResult, verified string) (struct{}, landing.GateResult, bool, error) {
+	g := runner.operation(result, target, forged)
+	finish := func(done bool, err error) (struct{}, landing.GateResult, bool, error) {
+		return struct{}{}, *g.res, done, err
+	}
+	if g.o.CheckOnly || skipsGateVerify(g.o) || g.o.HoldsLandLock {
+		return finish(false, nil)
+	}
+	every, err := config.Int(g.e.Config(g.root), "test.baseEvery", 0, config.MaxInt)
+	if err != nil {
+		return finish(true, err)
+	}
+	if every == 0 {
+		return finish(false, nil)
+	}
+	// The freeze gate already admitted this target as a designated repair.
+	// Its merged tree must run the full tiers; checking the still-broken base
+	// first would prevent that repair from ever reaching verification.
+	if g.e.repairNeedsFullTiers(g.ctx, g.root, g.o.Base) {
+		return finish(false, nil)
+	}
+	adding := 0
+	if tier := g.classify(refs.base + "..." + verified); tier.Tier == change.TierSmall {
+		adding = 1
+	}
+	sha, code := g.git(g.root, "rev-parse", refs.base)
+	if code != 0 {
+		return finish(g.broke("cannot resolve base for periodic verification"))
+	}
+	checked, notes, err := g.e.checkDueBase(g.ctx, g.root, g.o.Base, sha, adding)
+	g.res.Notes = append(g.res.Notes, notes...)
+	if err != nil {
+		return finish(true, err)
+	}
+	if checked.Verdict == "red" {
+		g.verdict(landing.GateBaseDue, "BASE-CHECK red — "+strings.Join(checked.Failed, ", "), "repair the base or run rota round verify-base after recovery")
+		return finish(true, nil)
+	}
+	return finish(false, nil)
 }

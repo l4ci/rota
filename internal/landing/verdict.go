@@ -42,6 +42,7 @@ const BlockedByVerdict = blockedby.Verdict
 // verdictMeanings classifies every gate and train verdict. A verdict missing
 // here fails TestVerdictsAreClassified.
 var verdictMeanings = map[string]VerdictMeaning{
+	GateBaseDue:            {Refusal: true, BlockedBy: blockedby.BaseDue, Hold: true},
 	GateFreeze:             {Refusal: true, BlockedBy: blockedby.Freeze, Hold: true},
 	GateFresh:              {Success: true, Hold: true},
 	GatePass:               {Success: true, Hold: true},
@@ -103,6 +104,8 @@ func (r GateResult) Refused(err error) bool { return ClassifyVerdict(r.Verdict).
 func (r TrainResult) Refused(err error) bool { return ClassifyVerdict(r.Verdict).refused(err) }
 
 const (
+	// GateBaseDue holds a landing while the periodic base check is red.
+	GateBaseDue         = blockedby.BaseDue
 	GateFreeze          = blockedby.Freeze
 	GateUnmetAcceptance = blockedby.UnmetAcceptance
 	// GateBaseMoved: the base or a member's head moved while the train verified, so
