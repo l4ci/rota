@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -739,4 +740,32 @@ func migratedStore(t *testing.T, dir, legacy string) Store {
 		t.Fatal(err)
 	}
 	return FileStore(dir)
+}
+
+// A keychain that refuses the delete but still holds the secret must fail
+// Secrets.Delete; one with no tool at all must not.
+func TestSecretsDeleteReportsRefusedKeychainDelete(t *testing.T) {
+	ctx := context.Background()
+	kc, file := newMem("keychain"), newMem("file")
+	kc.vals["work"] = "tok"
+	kc.failDel = fmt.Errorf("%w: security exit 1: locked", ErrUnavailable)
+	s := &Secrets{Keychain: kc, File: file}
+	if err := s.Delete(ctx, "work"); err == nil {
+		t.Fatal("refused keychain delete with the secret still present returned nil")
+	}
+	if v, store, _ := s.Resolve(ctx, "work"); v != "tok" || store != StoreKeychain {
+		t.Fatalf("setup: secret should remain: %q %q", v, store)
+	}
+
+	// no keychain tool: Delete and Get both report unavailable, nothing to remove
+	gone := newMem("keychain")
+	gone.failDel = fmt.Errorf("%w: secret-tool not found", ErrUnavailable)
+	gone.failGet = gone.failDel
+	file.vals["work"] = "filetok"
+	if err := (&Secrets{Keychain: gone, File: file}).Delete(ctx, "work"); err != nil {
+		t.Fatalf("no keychain tool: %v", err)
+	}
+	if _, ok, _ := file.Get(ctx, "work"); ok {
+		t.Error("file secret not cleared")
+	}
 }
