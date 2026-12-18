@@ -8,7 +8,6 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/flakeledger"
 	"github.com/l4ci/rota/internal/git"
-	"github.com/l4ci/rota/internal/gotestout"
 	"github.com/l4ci/rota/internal/land"
 	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/landing"
@@ -891,7 +890,9 @@ func (t *trainRun) pickTier(p trainPlanning) trainPlanning {
 	cfg := *plan.Cfg
 	p.tierCfg, p.tierRan, res.Skipped = plan.Cfg, plan.Ran, plan.Skipped
 	ctx, e, ledger := t.ctx, t.e, p.in.ledger
-	p.verify = func(dir string) (VerifyResult, error) { return e.runGateVerify(ctx, cfg.Full, dir, ledger) }
+	p.verify = func(dir string) (VerifyResult, error) {
+		return e.runGateVerify(ctx, cfg.Full, dir, ledger, cfg.rerunTests)
+	}
 	return p
 }
 
@@ -961,7 +962,9 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		}
 		return r, err
 	}
-	e2e := vr.cached(tierE2E, func() (VerifyResult, error) { return e.runGateVerify(ctx, p.in.cfg.E2E, scratch, p.in.ledger) })
+	e2e := vr.cached(tierE2E, func() (VerifyResult, error) {
+		return e.runGateVerify(ctx, p.in.cfg.E2E, scratch, p.in.ledger, p.in.cfg.rerunTests)
+	})
 	// 4b. E2E: the most expensive tier runs once, on the train result, after
 	// test.full passed. A red e2e bisects the same way a red full does.
 	w := &tierWalk{
@@ -1339,7 +1342,7 @@ func (t *trainRun) rerunRed(p trainPlan, res *landing.TrainResult, tier string, 
 	}
 	tree := e.cleanVerifyTree(ctx, scratch)
 	cfg := p.verifyCfg()
-	plan := rerunSet(failed, cfg.rerunTemplate, cfg.rerunCheck, cfg.goCheck, true)
+	plan := rerunSet(failed, cfg.trainRerunTemplates(), cfg.rerunCheck, cfg.goCheck, true)
 	cmds := plan.cmds
 	if len(cmds) == 0 || plan.skipped {
 		res.Notes = append(res.Notes, "RERUN-SKIPPED — a failed check was already re-run in isolation and stayed red; no third run, and no flake verdict for this train")
@@ -1366,7 +1369,8 @@ func (t *trainRun) rerunRed(p trainPlan, res *landing.TrainResult, tier string, 
 	var entries []flakeledger.Entry
 	for _, c := range failed.Failed {
 		out := failed.FailedOutput(c)
-		tests, _ := gotestout.FailingTests(out)
+		failures, _ := flakeledger.AssertionFailures(out)
+		tests := failures.Tests
 		if len(tests) == 0 { // a smoke section is no Go test: the ledger still needs a name
 			for _, ck := range gateChecks(out) {
 				tests = append(tests, ck.ids...)
@@ -1727,7 +1731,7 @@ func (t *trainRun) verifyLanded(p trainPlan, res *landing.TrainResult) (bool, er
 	}
 	checks := full.Failed
 	if full.OK() {
-		e2e, err := t.e.runGateVerify(t.ctx, p.in.cfg.E2E, t.root, p.in.ledger)
+		e2e, err := t.e.runGateVerify(t.ctx, p.in.cfg.E2E, t.root, p.in.ledger, p.in.cfg.rerunTests)
 		if err == nil {
 			t.verificationEnv().recordVerifyResult(t.root, t.o.Round, tierE2E, GateTarget{}, landedPRs(res), e2e, &res.Notes)
 		}

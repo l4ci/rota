@@ -31,7 +31,7 @@ func TestGateVerificationMeasuresRetryAndFailure(t *testing.T) {
 		}
 		return "unknown failure\n", 9
 	}
-	r, err := e.runGateVerify(bg, []string{"check", "broken"}, w.dir, testledger.Ledger{})
+	r, err := e.runGateVerify(bg, []string{"check", "broken"}, w.dir, testledger.Ledger{}, e.GateConfig(w.dir).rerunTests)
 	if r.LogPath != "" {
 		defer os.Remove(r.LogPath)
 	}
@@ -202,7 +202,7 @@ func TestVerificationUnavailableForCIAndEmptyTiers(t *testing.T) {
 		t.Fatalf("CI invented measurements: %+v", events)
 	}
 	e := w.env(false)
-	empty, err := e.runGateVerify(bg, nil, w.dir, testledger.Ledger{})
+	empty, err := e.runGateVerify(bg, nil, w.dir, testledger.Ledger{}, e.GateConfig(w.dir).rerunTests)
 	if err != nil || empty.WallSeconds != nil || len(empty.Suites) != 0 {
 		t.Fatalf("empty tier must remain unmeasured: %+v %v", empty, err)
 	}

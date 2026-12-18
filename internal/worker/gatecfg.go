@@ -35,6 +35,8 @@ type GateConfig struct {
 	// rerunTemplate is test.vacuousCommand: how a train's alone-runs select
 	// only the failing tests (#3095).
 	rerunTemplate string
+	// rerunTests opts gate retries and train diagnosis into per-runner selection.
+	rerunTests rerunTemplates
 	// rerunCheck is test.rerunCheck: the command that runs one failing
 	// check ({check}) alone, so a train re-runs and bisects it narrowed (#3992).
 	rerunCheck string
@@ -94,6 +96,16 @@ type GateConfig struct {
 	slotsErr   error
 }
 
+// trainRerunTemplates keeps the legacy Go selector used by train diagnosis.
+// Explicit per-runner templates take precedence over test.vacuousCommand.
+func (c GateConfig) trainRerunTemplates() rerunTemplates {
+	t := c.rerunTests
+	if t.Go == "" {
+		t.Go = c.rerunTemplate
+	}
+	return t
+}
+
 // RemoteName is the configured git remote, origin for a config that sets none.
 func (c GateConfig) RemoteName() string {
 	if c.Remote == "" {
@@ -134,6 +146,11 @@ func ParseGateConfig(cfg any) GateConfig {
 	c.Refs, c.refsListErr = checkedCommandList(cfg, "test.refs")
 	c.RefsPattern, c.refsErr = parseRefsPattern(cfg)
 	c.rerunTemplate = config.String(cfg, "test.vacuousCommand")
+	c.rerunTests = rerunTemplates{
+		Go:         config.String(cfg, "test.rerunTests.go"),
+		Playwright: config.String(cfg, "test.rerunTests.playwright"),
+		Vitest:     config.String(cfg, "test.rerunTests.vitest"),
+	}
 	c.rerunCheck = config.String(cfg, "test.rerunCheck")
 	c.goCheck = config.String(cfg, "test.goCheck")
 	c.TDD, c.tddErr = t.TDD, t.TDDErr

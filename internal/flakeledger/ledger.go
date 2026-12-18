@@ -33,6 +33,8 @@ type Entry struct {
 	TS    time.Time `json:"ts"`
 	First Run       `json:"first"`
 	Retry Run       `json:"retry"`
+	// RetryScope is narrow or full; legacy rows without it load as full.
+	RetryScope string `json:"retryScope"`
 }
 
 func Path(root string) string { return rotatree.File(root, File) }
@@ -46,6 +48,9 @@ func (e Entry) complete() bool {
 // Append serializes writers and syncs the complete JSON line before returning.
 // An incomplete entry is refused without touching the file.
 func Append(root string, e Entry) error {
+	if e.RetryScope == "" {
+		e.RetryScope = "full"
+	}
 	if !e.complete() {
 		return errors.New("flake ledger: refusing incomplete recovery record")
 	}
@@ -71,6 +76,9 @@ func Load(root string) ([]Entry, error) {
 		var e Entry
 		if err := json.Unmarshal(line, &e); err != nil {
 			return err
+		}
+		if e.RetryScope == "" {
+			e.RetryScope = "full"
 		}
 		if !e.complete() {
 			return errors.New("incomplete recovery record")
