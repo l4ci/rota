@@ -127,11 +127,18 @@ func (s *Secrets) Resolve(ctx context.Context, name string) (secret, store strin
 	return s.Stored(ctx, name)
 }
 
-// Delete clears the secret from every store.
+// Delete clears the secret from every store. ErrUnavailable from the keychain
+// means both "no tool here" and "the tool refused", so it is ignored only when
+// a read-back finds no secret left: a refused delete must not report success.
 func (s *Secrets) Delete(ctx context.Context, name string) error {
 	if s.Keychain != nil {
-		if err := s.Keychain.Delete(ctx, name); err != nil && !errors.Is(err, ErrUnavailable) {
-			return err
+		if err := s.Keychain.Delete(ctx, name); err != nil {
+			if !errors.Is(err, ErrUnavailable) {
+				return err
+			}
+			if _, stale, _ := s.Keychain.Get(ctx, name); stale {
+				return fmt.Errorf("keychain refused the delete and still holds a secret for %q: %w", name, err)
+			}
 		}
 	}
 	return s.File.Delete(ctx, name)
