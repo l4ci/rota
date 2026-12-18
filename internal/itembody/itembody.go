@@ -139,17 +139,49 @@ func Entry(line string) string {
 	return strings.ToLower(strings.TrimSpace(strings.Trim(strings.TrimSpace(line), "`")))
 }
 
+// bulletLines iterates unfenced section lines, trimming whitespace and an
+// optional dash/star marker. Bare lines remain available to Change and Try it;
+// line is the original zero-based line index, including skipped literal lines.
+type bulletLines struct {
+	lines     []string
+	fenced    map[int]bool
+	pos, line int
+	text      string
+	bullet    bool
+}
+
+func readBulletLines(section string) *bulletLines {
+	return &bulletLines{lines: strings.SplitAfter(section, "\n"), fenced: viewBody(section).fenced, line: -1}
+}
+
+func (r *bulletLines) next() bool {
+	for r.line++; r.line < len(r.lines); r.line++ {
+		raw := r.lines[r.line]
+		literal := r.fenced[r.pos]
+		r.pos += len(raw)
+		if literal {
+			continue
+		}
+		r.text = strings.TrimSpace(raw)
+		item, bullet := bulletfmt.CutMarker(r.text, bulletfmt.DashStar)
+		r.bullet = bullet
+		if bullet {
+			r.text = strings.TrimSpace(item)
+		}
+		return true
+	}
+	return false
+}
+
 // Entries lists the bullet entries of a section, normalised by Entry,
 // deduplicated and sorted. It returns nil when there are none.
 func Entries(section string) []string {
 	var entries []string
-	for _, line := range strings.Split(section, "\n") {
-		line = strings.TrimSpace(line)
-		item, ok := bulletfmt.CutMarker(line, bulletfmt.DashStar)
-		if !ok {
+	for r := readBulletLines(section); r.next(); {
+		if !r.bullet {
 			continue
 		}
-		e := Entry(item)
+		e := Entry(r.text)
 		if e == "" {
 			continue
 		}
@@ -281,13 +313,11 @@ var lineSuffixRe = regexp.MustCompile(`(?::\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)+$`)
 // otherwise (a Files section) a bullet with no backticks gives its first word.
 func BulletPaths(section string, pathLike bool) []string {
 	var out []string
-	for _, line := range strings.Split(section, "\n") {
-		line = strings.TrimSpace(line)
-		item, ok := bulletfmt.CutMarker(line, bulletfmt.DashStar)
-		if !ok {
+	for r := readBulletLines(section); r.next(); {
+		if !r.bullet {
 			continue
 		}
-		line = strings.TrimSpace(item)
+		line := r.text
 		line = strings.TrimPrefix(strings.TrimPrefix(line, "[ ] "), "[x] ")
 		// backticked tokens, plus the bare words outside the backticks
 		var toks []string
