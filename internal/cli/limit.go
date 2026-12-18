@@ -423,13 +423,12 @@ func limitLine(e limits.Entry) string {
 // limitsData is watch's data without changed, and its text.
 func limitsData(list []limits.Entry) (*jsonx.Object, string) {
 	counts := map[string]int{}
-	var lines []string
 	for _, e := range list {
 		counts[e.Status]++
-		lines = append(lines, limitLine(e))
 	}
+	rows, lines := limitStatusRows(list)
 	d := jsonx.NewObject()
-	d.Set("limits", limitRows(list))
+	d.Set("limits", rows)
 	d.Set("waiting", counts[limits.StatusWaiting])
 	d.Set("resumed", counts[limits.StatusResumed])
 	d.Set("switched", counts[limits.StatusSwitched])
@@ -473,8 +472,8 @@ func limitStatus(c *Ctx, args []string) (Result, error) {
 	return Result{Data: d, Text: text}, nil
 }
 
-// limitStatusRows is the waiting limits as data rows and text lines, for
-// round status and reconcile.
+// limitStatusRows is every recorded limit as data rows and text lines, for
+// limit status, watch, round status and reconcile.
 func limitStatusRows(list []limits.Entry) ([]any, []string) {
 	var lines []string
 	for _, e := range list {

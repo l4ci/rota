@@ -2,6 +2,7 @@ package hook
 
 import (
 	"encoding/json"
+	"github.com/l4ci/rota/internal/usagelimit"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,10 +22,10 @@ func rl(five, seven float64, resets int64) json.RawMessage {
 
 func TestUsageOf(t *testing.T) {
 	w, p, r, ok := UsageOf(rl(40, 91, 1790000000))
-	if !ok || w != WindowSevenDay || p != 91 || r != time.Unix(1790000000+86400, 0).UTC().Format(time.RFC3339) {
+	if !ok || w != usagelimit.WindowSevenDay || p != 91 || r != time.Unix(1790000000+86400, 0).UTC().Format(time.RFC3339) {
 		t.Errorf("%s %v %s %v", w, p, r, ok)
 	}
-	if w, _, _, _ := UsageOf(rl(50, 50, 1)); w != WindowFiveHour {
+	if w, _, _, _ := UsageOf(rl(50, 50, 1)); w != usagelimit.WindowFiveHour {
 		t.Errorf("tie went to %s", w)
 	}
 	for _, raw := range []json.RawMessage{nil, json.RawMessage(`{}`), json.RawMessage(`nope`)} {

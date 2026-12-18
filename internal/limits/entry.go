@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/stamp"
-	"github.com/l4ci/rota/internal/usagelimit"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -43,12 +42,8 @@ const (
 	SourceText = "text"
 )
 
-// Windows.
-const (
-	WindowFiveHour = usagelimit.WindowFiveHour
-	WindowSevenDay = usagelimit.WindowSevenDay
-	WindowUnknown  = "unknown"
-)
+// WindowUnknown is the window of a limit read from pane text, which names none.
+const WindowUnknown = "unknown"
 
 // Orchestrator is the session name of the orchestrator's own pane; a worker's
 // session is its slot name.

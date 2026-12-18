@@ -128,6 +128,15 @@ func ExpandDir(dir, home string) string {
 	return filepath.Clean(fsio.ExpandHome(dir, home))
 }
 
+// ExpandClaudeDir is ExpandDir for a Claude CLAUDE_CONFIG_DIR: empty means
+// ~/.claude, what Claude Code uses when the variable is unset.
+func ExpandClaudeDir(dir, home string) string {
+	if dir == "" {
+		dir = "~/.claude"
+	}
+	return ExpandDir(dir, home)
+}
+
 // DirProblem is why a configured account dir cannot name one directory:
 // "" for an empty dir (the kind's default), an absolute path, "~" or a "~/"
 // path; otherwise the rule it breaks. Anything else would resolve against

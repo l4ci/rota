@@ -36,6 +36,8 @@ func TestInheritProfileLaunchesWithoutModel(t *testing.T) {
 		{`{"round":{"profile":"inherit"}}`, "", "claude --dangerously-skip-permissions"},
 		{`{"round":{"profile":"inherit"}}`, "haiku", "claude --model haiku --dangerously-skip-permissions"},
 		{`{"round":{"profile":"inherit","commands":{"claude":"wrap --model {model} -x"}}}`, "", "wrap -x"},
+		{`{"round":{"profile":"inherit","commands":{"claude":"wrap --append-system-prompt \"a  b\" --model {model} -x"}}}`, "", `wrap --append-system-prompt "a  b" -x`},
+		{`{"round":{"profile":"inherit","commands":{"claude":"--model {model} wrap"}}}`, "", "wrap"},
 		{`{"round":{"profile":"budget"}}`, "", "claude --model sonnet --dangerously-skip-permissions"},
 	}
 	for _, c := range cases {

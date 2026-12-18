@@ -13,13 +13,16 @@ func TestLimitRegexIsTheAlternationOfTheClassifierPhrases(t *testing.T) {
 	if len(limitPatterns) != len(limitPhrases) {
 		t.Fatalf("%d patterns for %d phrases", len(limitPatterns), len(limitPhrases))
 	}
-	for _, msg := range []string{"You've reached your usage limit", "Claude USAGE LIMIT REACHED", "Youve hit your usage limit", "Your limit will reset at 3pm", "Approaching your usage limit"} {
+	for _, msg := range []string{"You've reached your usage limit", "Claude USAGE LIMIT REACHED", "Youve hit your usage limit", "Your limit will reset at 3pm"} {
 		if !re.MatchString(msg) {
 			t.Errorf("%q not matched", msg)
 		}
-		if _, ok := Detect("", msg, Scope{}); ok == strings.HasPrefix(msg, "Approaching") {
+		if _, ok := Detect("", msg, Scope{}); !ok {
 			t.Errorf("%q: Detect ok=%v", msg, ok)
 		}
+	}
+	if re.MatchString("Approaching your usage limit") {
+		t.Error("an approaching warning is not a limit")
 	}
 	if re.MatchString("the limit of the buffer") {
 		t.Error("matched a bare limit")
