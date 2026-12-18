@@ -217,30 +217,59 @@ func (s Store) ClearContradictions() (int, error) {
 // order and returns how many it dropped.
 func (s Store) ClearContradiction(topic, title string) (int, error) {
 	n := 0
-	err := fsio.Locked(s.queuePath(), fsio.LockTimeout, func() error {
-		doc, pending, err := s.loadQueue()
-		if err != nil {
-			return err
-		}
-		kept := []any{}
-		for _, p := range pending {
-			if o, ok := p.(*jsonx.Object); ok && contraKey(entryString(o, "topic"), entryString(o, "title")) == contraKey(topic, title) {
-				n++
-				continue
-			}
-			kept = append(kept, p)
-		}
-		if n == 0 {
-			return nil
-		}
-		doc.Set("pending", kept)
-		return s.saveQueue(doc)
+	err := fsio.Locked(s.queuePath(), fsio.LockTimeout, func() (err error) {
+		n, err = s.clearContradiction(topic, title)
+		return err
 	})
 	return n, err
 }
 
+// clearContradiction is ClearContradiction for a caller holding the queue lock.
+func (s Store) clearContradiction(topic, title string) (int, error) {
+	doc, pending, err := s.loadQueue()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	kept := []any{}
+	for _, p := range pending {
+		if o, ok := p.(*jsonx.Object); ok && contraKey(entryString(o, "topic"), entryString(o, "title")) == contraKey(topic, title) {
+			n++
+			continue
+		}
+		kept = append(kept, p)
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	doc.Set("pending", kept)
+	return n, s.saveQueue(doc)
+}
+
 func (s Store) saveQueue(doc *jsonx.Object) error {
 	return writeJSON(s.queuePath(), doc)
+}
+
+// dropContradictions drops the pending concerns of a bullet the edit deletes.
+// The queue is one file for every scope and matches by topic and title alone,
+// so the entries stay while any bullet, here or in another scope, still holds
+// that pair. The caller holds the markdown lock; the queue lock covers the
+// edit and the rewrite, as in rekeyContradictions.
+func (s Store) dropContradictions(scope, topic, title string, edit func() error) error {
+	return fsio.Locked(s.queuePath(), fsio.LockTimeout, func() error {
+		if err := edit(); err != nil {
+			return err
+		}
+		own, others, err := s.topicTitles(scope, topic)
+		if err != nil {
+			return err
+		}
+		if key := contraKey(topic, title); own[key] || others[key] {
+			return nil
+		}
+		_, err = s.clearContradiction(topic, title)
+		return err
+	})
 }
 
 // rekeyContradictions keeps pending concerns with an identity edit in scope.

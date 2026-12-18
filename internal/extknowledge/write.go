@@ -426,6 +426,7 @@ func (c Clone) amend(ctx context.Context, in AmendIn) (WriteResult, error) {
 	if err != nil {
 		return WriteResult{}, err
 	}
+	hit += stampLine(e.lines[hit:bulletfmt.End(e.lines, hit)])
 	l := e.lines[hit]
 	body, tail := bulletfmt.SplitStamp(l)
 	text := strings.TrimRight(body, " ")
@@ -441,6 +442,10 @@ func (c Clone) amend(ctx context.Context, in AmendIn) (WriteResult, error) {
 	}
 	if st != "" {
 		text += " " + st
+	}
+	if tail != "" && strings.TrimSpace(body) == "" {
+		// SplitStamp includes the indentation when the stamp stands alone.
+		text = l[:strings.Index(l, "<!--")] + strings.TrimLeft(text, " ")
 	}
 	e.lines[hit] = text
 	return e.land(ctx, fmt.Sprintf("knowledge: amend %q in %s", strings.TrimSpace(in.Fragment), in.Topic))
