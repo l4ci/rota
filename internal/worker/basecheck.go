@@ -1,0 +1,260 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/l4ci/rota/internal/change"
+	"github.com/l4ci/rota/internal/config"
+	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/landfreeze"
+	"github.com/l4ci/rota/internal/ledger"
+	"github.com/l4ci/rota/internal/stamp"
+)
+
+// smallSince derives the count from ledger order or the verified commit's
+// first-parent history. Registry timestamps have only second precision.
+func smallSince(entries []ledger.Entry, anchor baseAnchor) int {
+	n := 0
+	for i, row := range entries {
+		if i < anchor.start || row.Kind != ledger.KindGate || row.Verdict() != "pass" || row.Tier() != string(change.TierSmall) {
+			continue
+		}
+		if anchor.covered[row.MergeCommit()] {
+			continue
+		}
+		n++
+	}
+	return n
+}
+
+type baseAnchor struct {
+	At      time.Time // display metadata only; never orders landings
+	SHA     string
+	start   int             // first ledger row after an anchor found in the log
+	covered map[string]bool // known landed commits already covered by an unlogged anchor
+}
+
+// firstParentHistory identifies commits on sha's first-parent line, including sha.
+func (e Env) firstParentHistory(ctx context.Context, root, sha string) (map[string]bool, error) {
+	out, code := e.runGit(ctx, root, "rev-list", "--first-parent", "--end-of-options", sha)
+	if code != 0 {
+		return nil, fmt.Errorf("cannot read first-parent history of %s", sha)
+	}
+	history := map[string]bool{}
+	for _, commit := range strings.Fields(out) {
+		history[commit] = true
+	}
+	return history, nil
+}
+
+func (e Env) baseAnchor(ctx context.Context, root, base string, entries []ledger.Entry) (baseAnchor, error) {
+	a := baseAnchor{}
+	p, err := verifiedBasePath(ctx, e.Git, root)
+	if err != nil {
+		return a, err
+	}
+	records, _, err := fsio.ReadJSON[map[string]VerifiedBase](p)
+	if err != nil && !errors.Is(err, fsio.ErrUnreadable) {
+		return a, err
+	}
+	rec := records[base]
+	recorded := rec.Base == base && rec.Commit != "" && rec.Tree != "" && rec.By != "" && len(rec.Commands) > 0 && rec.CommandsHash == commandsHash(rec.Commands)
+	recAt, atErr := stamp.Parse(rec.At)
+	recorded = recorded && atErr == nil
+	// Base-check rows share the project's one-count convention. Their append
+	// order, rather than their wall-clock stamps, determines the latest check.
+	for i, row := range entries {
+		if row.Kind == ledger.KindBaseCheck && (row.Verdict() == "green" || row.Verdict() == "flake") && row.GateSHA() != "" {
+			a = baseAnchor{At: row.TS, SHA: row.GateSHA(), start: i + 1}
+		}
+	}
+	if recorded {
+		useRecord := a.SHA == ""
+		if a.SHA != "" && a.SHA != rec.Commit {
+			history, err := e.firstParentHistory(ctx, root, rec.Commit)
+			if err != nil {
+				return a, err
+			}
+			useRecord = history[a.SHA]
+			if !useRecord {
+				checked, err := e.firstParentHistory(ctx, root, a.SHA)
+				if err != nil {
+					return a, err
+				}
+				if !checked[rec.Commit] {
+					return a, fmt.Errorf("verified base and base-check anchors have divergent first-parent histories")
+				}
+			}
+		}
+		if useRecord {
+			a = baseAnchor{At: recAt, SHA: rec.Commit}
+			located := false
+			for i, row := range entries {
+				if row.Kind == ledger.KindGate && row.Verdict() == "pass" && row.MergeCommit() == rec.Commit {
+					a.start, located = i+1, true
+				}
+			}
+			if !located {
+				// Without an exact ledger position, known ancestor merges are covered.
+				// Legacy rows without mergeCommit count conservatively: one redundant
+				// check is preferable to silently skipping a required check.
+				a.covered, err = e.firstParentHistory(ctx, root, rec.Commit)
+				if err != nil {
+					return a, err
+				}
+			}
+		}
+	}
+	if a.SHA != "" {
+		return a, nil
+	}
+	// No evidence exists: count every small landing and retain the oldest
+	// known merge's first parent as the future bisect lower bound.
+	for _, row := range entries {
+		if row.Kind == ledger.KindGate && row.Verdict() == "pass" && row.Tier() == string(change.TierSmall) && row.MergeCommit() != "" {
+			sha, code := e.runGit(ctx, root, "rev-parse", "--verify", "--end-of-options", row.MergeCommit()+"^1")
+			if code != 0 {
+				return a, fmt.Errorf("cannot resolve oldest small landing's first parent")
+			}
+			a.SHA = sha
+			break
+		}
+	}
+	return a, nil
+}
+
+// BaseCheckOpts pins the base branch and exact commit to verify.
+type BaseCheckOpts struct{ Base, BaseSHA string }
+
+// BaseCheck reports the base verification, and the count before this check.
+type BaseCheck struct {
+	Verdict, Commit, Culprit, By string
+	Failed                       []string
+	Count                        int
+	Changed                      bool
+}
+
+// VerifyBase resolves the remote base when present and holds the landing lock
+// while checking it. BaseCheck itself is shared with callers already holding it.
+func (e Env) VerifyBase(ctx context.Context, root string, o BaseCheckOpts) (res BaseCheck, err error) {
+	e = e.WithDefaults().withContext(ctx)
+	err = e.withLandLock(ctx, root, unscopedLandHolder("verify-base"), func(bool) error {
+		ref := o.Base
+		remote, err := e.Remote(root)
+		if err != nil {
+			return err
+		}
+		exists, err := e.remoteExists(ctx, root, remote)
+		if err != nil {
+			return err
+		}
+		if exists {
+			if _, code := e.runGit(ctx, root, "fetch", remote, o.Base); code != 0 {
+				return fmt.Errorf("cannot fetch base %s", o.Base)
+			}
+			ref = remote + "/" + o.Base
+		}
+		sha, code := e.runGit(ctx, root, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
+		if code != 0 {
+			return fail(exitcode.ExitResolution, "cannot resolve base "+o.Base)
+		}
+		o.BaseSHA = sha
+		res, err = e.BaseCheck(ctx, root, o)
+		return err
+	})
+	return res, err
+}
+
+// BaseCheck runs test.full on the pinned base in one scratch worktree. The
+// caller holds the land lock. Cancellation never writes verification evidence.
+func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseCheck, error) {
+	e = e.WithDefaults().withContext(ctx)
+	res := BaseCheck{Commit: o.BaseSHA}
+	entries, err := ledger.Load(root)
+	if err != nil {
+		return res, err
+	}
+	anchor, err := e.baseAnchor(ctx, root, o.Base, entries)
+	if err != nil {
+		return res, err
+	}
+	res.Count = smallSince(entries, anchor)
+	cfg := e.GateConfig(root)
+	// The on-demand local check does not need CI check names when it skips.
+	if config.String(e.Config(root), "test.fullWhere") == WhereCI {
+		res.Verdict = "skipped"
+		return res, nil
+	}
+	if err := cfg.TestsErr(); err != nil {
+		return res, err
+	}
+	if _, err := cfg.Where(); err != nil {
+		return res, err
+	}
+	if len(cfg.Full) == 0 {
+		return res, fail(exitcode.ExitRefused, "base verification requires test.full")
+	}
+	dir, cleanup, err := e.scratchTree(ctx, root, o.BaseSHA, "rota-train-")
+	if err != nil {
+		return res, err
+	}
+	defer cleanup()
+	rec, match, _, err := MatchVerifiedBase(ctx, e.Git, dir, o.Base, cfg.Full)
+	if err != nil {
+		return res, err
+	}
+	if match {
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		frozen, err := landfreeze.Load(ctx, e.Git, dir)
+		if err != nil {
+			return res, err
+		}
+		if err := e.clearVerifiedFreeze(ctx, dir, o.Base); err != nil {
+			return res, err
+		}
+		res.Changed = frozen.Binds(o.Base)
+		res.Verdict, res.By = "reused", rec.By
+		return res, nil
+	}
+	vr, err := e.Verify(ctx, cfg, root, dir)
+	if err != nil {
+		return res, err
+	}
+	if err := ctx.Err(); err != nil {
+		return res, err
+	}
+	res.Failed = vr.Failed
+	if !vr.OK() {
+		res.Verdict = "red"
+		return res, nil
+	}
+	// Excluded failures are useful evidence, but not a clean full verification.
+	if len(vr.Excluded) != 0 {
+		res.Verdict = "red"
+		return res, nil
+	}
+	tree, code := e.runGit(ctx, dir, "rev-parse", "HEAD^{tree}")
+	if code != 0 {
+		return res, fmt.Errorf("cannot resolve verified base tree")
+	}
+	if err := ctx.Err(); err != nil {
+		return res, err
+	}
+	if err := RecordVerifiedBase(ctx, e.Git, root, VerifiedBase{Base: o.Base, Commit: o.BaseSHA, Tree: tree, By: VerifiedByBase, At: stamp.Format(e.Now()), Commands: cfg.Full}); err != nil {
+		return res, err
+	}
+	res.Changed = true
+	if err := e.clearVerifiedFreeze(ctx, dir, o.Base); err != nil {
+		return res, err
+	}
+	e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("green", o.BaseSHA, cfg.Full)})
+	res.Verdict = "green"
+	return res, nil
+}

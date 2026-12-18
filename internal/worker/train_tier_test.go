@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/ledger"
 )
 
 // tierTrainWorld is trainWorld with each branch adding the file its map value
@@ -121,5 +122,43 @@ func TestTrainTierSumsMemberLines(t *testing.T) {
 	}
 	if tr := pick(3); tr.res.Tier != "full" || tr.tierCfg != nil {
 		t.Fatalf("three 90-line members: tier %q, want full", tr.res.Tier)
+	}
+}
+
+func baseCheckTrain(t *testing.T) (*world, landing.TrainResult) {
+	t.Helper()
+	w := tierTrainWorld(t, `{"test":{"full":["true"],"small":["printf small"],"docs":["printf docs"]},"change":{"smallBelow":100,"smallPaths":["*.go"]}}`, map[string]string{"b1": "b1.go", "b2": "b2.md"})
+	res, err := w.train(TrainOpts{Targets: []string{"b1", "b2"}})
+	if err != nil || res.Verdict != landing.GatePass {
+		t.Fatalf("train: %+v %v", res, err)
+	}
+	return w, res
+}
+
+func TestTrainTierSelectionUnchanged(t *testing.T) {
+	_, res := baseCheckTrain(t)
+	t.Logf("baseline train tier=%q verified=%q member tiers=%q,%q", res.Tier, res.Verified, res.Members[0].Tier, res.Members[1].Tier)
+	if res.Tier != "small" || !slices.Equal(res.Verified, []string{"printf small"}) {
+		t.Fatalf("train selection changed: tier=%q commands=%q", res.Tier, res.Verified)
+	}
+}
+
+func TestTrainLandedMemberRowCarriesTier(t *testing.T) {
+	w, _ := baseCheckTrain(t)
+	entries, err := ledger.Load(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, e := range entries {
+		if e.Kind == ledger.KindGate && e.Verdict() == "pass" {
+			got[e.Slot] = e.Tier()
+			if e.MergeCommit() == "" {
+				t.Fatalf("landed row missing merge commit: %+v", e)
+			}
+		}
+	}
+	if got["b1"] != "small" || got["b2"] != "docs" {
+		t.Fatalf("landed member tiers: %v, want b1:small b2:docs", got)
 	}
 }

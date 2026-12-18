@@ -5,6 +5,7 @@ package cli
 // append without touching each other's lines.
 func roundCommands() *Command {
 	return &Command{Name: "round", Summary: "orchestrator view of a round's workers", Subs: []*Command{
+		{Name: "verify-base", Fence: fenceRefused, Summary: "run the full tier on the base and record a clean tree", Verb: roundVerifyBase},
 		{Name: "freeze", Fence: fenceAllowed, Summary: "show the landing freeze, designate its repair or clear it", Verb: roundFreeze},
 		{Name: "wait", Fence: fenceAllowed, Summary: "block until a worker needs attention", Verb: roundWait},
 		{Name: "watch", Fence: fenceAllowed, Summary: "background watch: exit on a slot, PR or escalation change, or a heartbeat", Verb: roundWatch},

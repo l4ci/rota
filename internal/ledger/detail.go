@@ -8,36 +8,38 @@ import "github.com/l4ci/rota/internal/jsonx"
 // rename is a compile error and a typo cannot read as absent. The jsonl spelling
 // is the on-disk format and does not change.
 const (
-	keyHeadroom   = "headroom"  // assign, done, park, held rows: quota left on the account
-	keyBundle     = "bundle"    // assign: the bundled issue ids, comma-joined
-	keyPlacement  = "placement" // assign: where the slot was placed and why
-	keyVerdict    = "verdict"   // gate, train
-	keySHA        = "sha"       // gate: the head the gate judged
-	keyTier       = "tier"      // gate, train, verification
-	keySkipped    = "skipped"   // gate, train
-	keyRequestID  = "requestId" // train
-	keyTrain      = "train"     // gate: the row is a train member
-	keyCulprit    = "culprit"   // gate: the train member that broke it
-	keyBy         = "by"        // merge: who merged
-	keyWall       = "wallSeconds"
-	keySuites     = "suites"
-	keyPRs        = "prs"
-	keyCount      = "count"     // bounce
-	keyFrom       = "from"      // transfer: the slot the issue left
-	keyCapReason  = "capReason" // transfer
-	keyLoser      = "loser"     // pick
-	keyTitle      = "title"     // create
-	keyTarget     = "target"    // create
-	keyBranch     = "branch"    // adopt
-	keyMerged     = "merged"    // park
-	keyResetsAt   = "resetsAt"  // limited
-	keyWindow     = "window"    // limited
-	keySeq        = "seq"       // review-reply and every-row worker events
-	keyEvent      = "event"
-	keyBody       = "body"
-	keyFromAcct   = "fromAccount" // switch
-	keyFromKind   = "fromHarness"
-	keyCheckpoint = "checkpoint"
+	keyHeadroom    = "headroom"  // assign, done, park, held rows: quota left on the account
+	keyBundle      = "bundle"    // assign: the bundled issue ids, comma-joined
+	keyPlacement   = "placement" // assign: where the slot was placed and why
+	keyVerdict     = "verdict"   // gate, train
+	keyMergeCommit = "mergeCommit"
+	keyChecks      = "checks"
+	keySHA         = "sha"       // gate: the head the gate judged
+	keyTier        = "tier"      // gate, train, verification
+	keySkipped     = "skipped"   // gate, train
+	keyRequestID   = "requestId" // train
+	keyTrain       = "train"     // gate: the row is a train member
+	keyCulprit     = "culprit"   // gate: the train member that broke it
+	keyBy          = "by"        // merge: who merged
+	keyWall        = "wallSeconds"
+	keySuites      = "suites"
+	keyPRs         = "prs"
+	keyCount       = "count"     // bounce
+	keyFrom        = "from"      // transfer: the slot the issue left
+	keyCapReason   = "capReason" // transfer
+	keyLoser       = "loser"     // pick
+	keyTitle       = "title"     // create
+	keyTarget      = "target"    // create
+	keyBranch      = "branch"    // adopt
+	keyMerged      = "merged"    // park
+	keyResetsAt    = "resetsAt"  // limited
+	keyWindow      = "window"    // limited
+	keySeq         = "seq"       // review-reply and every-row worker events
+	keyEvent       = "event"
+	keyBody        = "body"
+	keyFromAcct    = "fromAccount" // switch
+	keyFromKind    = "fromHarness"
+	keyCheckpoint  = "checkpoint"
 
 	// Session keys (SessionDetail, SetUnavailable).
 	keySession        = "session"
@@ -88,8 +90,12 @@ func AssignDetail(headroom *float64, bundle, placement string) *jsonx.Object {
 // GateDetailAt is the detail of a gate row. skipped is a []any of tier names or
 // nil; sha is the head the gate judged ("" when unknown): it lets a later
 // reader tell a verdict on an older head from one on the current head.
-func GateDetailAt(verdict, tier string, skipped any, sha string) *jsonx.Object {
-	return detail(keyVerdict, verdict, keyTier, tier, keySkipped, skipped, keySHA, sha)
+func GateDetailAt(verdict, tier string, skipped any, sha string, mergeCommit ...string) *jsonx.Object {
+	d := detail(keyVerdict, verdict, keyTier, tier, keySkipped, skipped, keySHA, sha)
+	if len(mergeCommit) > 0 && mergeCommit[0] != "" {
+		d.Set(keyMergeCommit, mergeCommit[0])
+	}
+	return d
 }
 
 // TrainDetail is the detail of a train row.
@@ -211,4 +217,17 @@ func (e Entry) detailFloat(key string) (float64, bool) {
 		return f, err == nil
 	}
 	return 0, false
+}
+
+// MergeCommit is the commit that actually landed, distinct from the checked head.
+func (e Entry) MergeCommit() string { return e.detailStr(keyMergeCommit) }
+
+// BaseCheckDetail records a full check of the base tree.
+func BaseCheckDetail(verdict, sha string, checks []string) *jsonx.Object {
+	return detail(keyVerdict, verdict, keySHA, sha, keyChecks, checks)
+}
+
+// EscapeDetail records the landed commit and failed checks of an escape.
+func EscapeDetail(sha string, checks []string) *jsonx.Object {
+	return detail(keySHA, sha, keyChecks, checks)
 }

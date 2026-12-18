@@ -124,6 +124,9 @@ func (runner gateRun) stepTier(result landing.GateResult, target GateTarget, for
 	}
 
 	if skipsGateVerify(g.o) {
+		if g.o.LandVerified {
+			g.res.Tier = g.o.LandTier
+		}
 		return finish(false, nil)
 	}
 	span := g.baseRef + "..." + g.verified
