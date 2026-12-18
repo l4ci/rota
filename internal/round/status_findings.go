@@ -262,17 +262,8 @@ func (e Env) stalledFindings(ctx context.Context, root string, rows []*Row, view
 			if s == nil || r.Issue == "" || !alive[r.Name] {
 				continue
 			}
-			// A done report that is not older than the last state change is the
-			// worker waiting on the orchestrator, not a worker that stopped.
-			if ev := s.Event(); ev != nil && ev.Kind == worker.EventDone && !evBefore(ev.TS, s.ActiveAt()) {
-				continue
-			}
-			// A finished slot (done or idle) has handed its PR over and waits on review.
-			if slotFinished(r, s) {
-				continue
-			}
 			v := views[r.Name]
-			st := e.Stalled(ctx, StallInput{
+			st := e.slotStall(ctx, s, r.HostState, StallInput{
 				Worktree: v.worktree, Base: v.base, Remote: e.remoteName(root), Holds: true, Alive: true,
 				Escalated: waiting[r.Name], ActiveAt: s.LastAlive(), Minutes: e.Round.StallMinutes,
 			}, now())

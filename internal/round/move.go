@@ -243,7 +243,7 @@ type SlotHealth struct {
 // agents, the slot's activity and its escalations. idle: the slot holds no
 // issue. dead: the host agent is gone (a recorded handle with no agent, or
 // state dead). stalled: alive and nothing moved for StallMinutes. healthy: the
-// rest, including a slot waiting on an escalation.
+// rest, including a slot waiting on review or an escalation.
 func (e Env) Health(ctx context.Context, root string, s *worker.Slot, now time.Time) SlotHealth {
 	h := SlotHealth{Issue: s.HeldID(), Health: HealthIdle}
 	if h.Issue == "" {
@@ -268,21 +268,37 @@ func (e Env) Health(ctx context.Context, root string, s *worker.Slot, now time.T
 		h.Health = HealthDead
 		return h
 	}
-	waiting := false
-	for _, x := range escalation.Load(root) {
-		if escalation.IsOpen(x) && x.Slot == name {
-			waiting = true
-		}
-	}
-	h.Stall = e.Stalled(ctx, StallInput{
+	h.Stall = e.slotStall(ctx, s, native.State, StallInput{
 		Worktree: wt, Base: strutil.FirstNonEmpty(s.Base(), e.Base), Remote: e.remoteName(root), Holds: true,
-		Alive: h.Alive || !h.Known, Escalated: waiting, ActiveAt: s.LastAlive(), Minutes: e.Round.StallMinutes,
+		Alive: h.Alive || !h.Known, Escalated: waitingEscalations(root)[name], ActiveAt: s.LastAlive(), Minutes: e.Round.StallMinutes,
 	}, now)
 	h.Health = HealthHealthy
 	if h.Stall.Stalled {
 		h.Health = HealthStalled
 	}
 	return h
+}
+
+// slotStall is the stall verdict shared by status and reclaim. A current done
+// report waits on the orchestrator; a finished slot waits on review.
+func (e Env) slotStall(ctx context.Context, s *worker.Slot, hostState string, in StallInput, now time.Time) Stall {
+	if ev := s.Event(); ev != nil && ev.Kind == worker.EventDone && !evBefore(ev.TS, s.ActiveAt()) {
+		return Stall{}
+	}
+	if slotFinished(&Row{HostState: hostState}, s) {
+		return Stall{}
+	}
+	return e.Stalled(ctx, in, now)
+}
+
+func waitingEscalations(root string) map[string]bool {
+	waiting := map[string]bool{}
+	for _, x := range escalation.Load(root) {
+		if escalation.IsOpen(x) && x.Slot != "" {
+			waiting[x.Slot] = true
+		}
+	}
+	return waiting
 }
 
 // caps is the capabilities of the round's host.
