@@ -53,9 +53,10 @@ func ActiveWatching(env roundlease.Env, commonDir string) (Watching, bool) {
 	return watchMarker(commonDir).ReadLive(func(w Watching) bool { return env.Running(w.Host, w.PID, w.Start) })
 }
 
-// WriteWatching records the running watcher.
-func WriteWatching(commonDir string, w Watching) error {
-	return watchMarker(commonDir).Write(w, nil)
+// WriteWatching claims the running watcher record. If another live process
+// holds it, its record is returned with held true and nothing is written.
+func WriteWatching(env roundlease.Env, commonDir string, w Watching) (other Watching, held bool, err error) {
+	return watchMarker(commonDir).Claim(w, func(cur Watching) bool { return env.Running(cur.Host, cur.PID, cur.Start) })
 }
 
 // RemoveWatching deletes the record when it is still this process's.
