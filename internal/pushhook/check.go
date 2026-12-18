@@ -19,7 +19,7 @@ func Check(ctx context.Context, run git.Runner, wt, own string, bases []string, 
 			return fmt.Errorf("malformed pre-push ref update")
 		}
 		local, remote, old := row[1], row[2], row[3]
-		if !objectID(local) || !objectID(old) || !strings.HasPrefix(remote, "refs/") {
+		if !git.IsObjectID(local) || !git.IsObjectID(old) || !strings.HasPrefix(remote, "refs/") {
 			return fmt.Errorf("malformed pre-push ref update")
 		}
 		for _, base := range append([]string{"main", "master"}, bases...) {
@@ -48,14 +48,3 @@ func Check(ctx context.Context, run git.Runner, wt, own string, bases []string, 
 }
 
 func zeroID(s string) bool { return strings.Trim(s, "0") == "" }
-func objectID(s string) bool {
-	if len(s) != 40 && len(s) != 64 {
-		return false
-	}
-	for _, c := range s {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-	}
-	return true
-}

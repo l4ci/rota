@@ -35,7 +35,7 @@ func parseBlameDates(porcelain string) []time.Time {
 			epoch[cur], _ = strconv.ParseInt(strings.TrimPrefix(l, "committer-time "), 10, 64)
 		case strings.HasPrefix(l, "committer-tz "):
 			zone[cur] = strings.TrimPrefix(l, "committer-tz ")
-		case len(f) >= 3 && len(f[0]) == 40:
+		case len(f) >= 3 && IsObjectID(f[0]):
 			n, err := strconv.Atoi(f[2])
 			if err != nil || n < 1 {
 				continue

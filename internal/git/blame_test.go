@@ -40,6 +40,22 @@ func TestParseBlameDatesZoneShiftsTheDay(t *testing.T) {
 	}
 }
 
+func TestBlameLineDatesSHA256(t *testing.T) {
+	const a = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	const b = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+	repo := Repo{Runner: func(context.Context, string, ...string) (Result, error) {
+		return Result{Stdout: a + " 1 1 2\ncommitter-time 1577923200\ncommitter-tz +0000\nfilename f\n\tone\n" +
+			a + " 2 2\n\ttwo\n" +
+			b + " 1 3 1\ncommitter-time 1578009600\ncommitter-tz +0000\nfilename f\n\tthree\n"}, nil
+	}}
+	got, ok, err := repo.BlameLineDates(context.Background(), "f.md")
+	t.Logf("64-character IDs: parsed dates=%d", len(got))
+	want := []time.Time{day(2020, 1, 2), day(2020, 1, 2), day(2020, 1, 3)}
+	if err != nil || !ok || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v ok=%v err=%v, want %v", got, ok, err, want)
+	}
+}
+
 func TestBlameLineDatesAsksGitAndParses(t *testing.T) {
 	a := strings.Repeat("a", 40)
 	var args string
