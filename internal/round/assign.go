@@ -403,6 +403,16 @@ type assignRun struct {
 	placement         *Placement      // where the worker goes; nil with no pool
 }
 
+// researchTier is the tier a slot starts on: a research item is reading and
+// writing one comment, so it starts on the light tier unless --tier (flagTier)
+// says otherwise. Assign and Transfer share it.
+func researchTier(be Board, it *backlog.Item, flagTier, tier string) string {
+	if dec, _ := DecisionOf(be.Capabilities(), *it); dec == DecisionResearch && flagTier == "" {
+		return "light"
+	}
+	return tier
+}
+
 // assignOne is one slot's assignment of it; bo is set for an attempt of a
 // best-of:2 issue, and a preflight bo stops it once nothing would refuse. It
 // checks the flags, plans the assignment (every refusal comes before a mark)
@@ -413,11 +423,7 @@ func (e Env) assignOne(ctx context.Context, root string, be Board, o AssignOpts,
 	if err != nil {
 		return res, err
 	}
-	// A research item is reading and writing one comment: it starts on the
-	// light tier unless --tier says otherwise.
-	if dec, _ := DecisionOf(be.Capabilities(), *it); dec == DecisionResearch && o.Tier == "" {
-		tier = "light"
-	}
+	tier = researchTier(be, it, o.Tier, tier)
 	run, stop, err := e.planAssign(ctx, root, be, o, it, bo, tier, reason, &res)
 	if err != nil || stop {
 		return res, readStage("plan", err)
