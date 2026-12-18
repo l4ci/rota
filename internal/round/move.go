@@ -700,6 +700,10 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 	if err := e.requireLease(ctx, root); err != nil {
 		return nil, wrap(err)
 	}
+	// A site pin refuses the claim as assign refuses it. The human takes any item.
+	if why := e.offSite(set.Support, set.Role, set.LegacySupportLabel, *it); why != "" && !toHuman {
+		return nil, blocked(blockedby.Site, "%s", why)
+	}
 	run := &transferRun{it: it, id: id, toHuman: toHuman, reason: reason, decisions: decisions, rnd: e.currentRound(ctx, root)}
 	rnd := run.rnd
 
@@ -904,10 +908,10 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 		}
 	}
 
-	// A transferred worker starts on the default tier unless --tier says higher.
+	// A transferred worker starts on the default tier (light for research) unless --tier says higher.
 	// The shared preflight resolves kind and model as assign does, including
 	// flag overrides. Headroom and scope are not asked of a receiver that resumes.
-	run.kind, run.tier = harness.Default, strutil.FirstNonEmpty(o.Tier, e.Round.Tier)
+	run.kind, run.tier = harness.Default, researchTier(be, it, o.Tier, strutil.FirstNonEmpty(o.Tier, e.Round.Tier))
 	var model string
 	if !toHuman {
 		pf, err := e.preflight(ctx, root, be, preflightIn{Item: it, Settings: set, Tier: run.tier,
