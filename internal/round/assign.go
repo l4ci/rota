@@ -592,7 +592,10 @@ func (e Env) planAssign(ctx context.Context, root string, be Board, o AssignOpts
 		return run, false, err
 	}
 
-	res.SmokeSection = e.reserveSmokeSection(ctx, root, be, reg, set.SmokeDir, set.Roster, id, agent)
+	res.SmokeSection, err = e.reserveSmokeSection(ctx, root, be, reg, set.SmokeDir, set.Roster, id, agent)
+	if err != nil {
+		return run, false, err
+	}
 	return assignRun{id: id, agent: agent, branch: res.Branch, resuming: resuming, queue: queue,
 		kind: pf.Kind, kindSource: pf.KindSource, model: pf.Model, tier: tier, reason: reason,
 		pick: pf.Pick, decision: pf.Decision, decisions: o.SettledAnswers, brief: brief, decisionContext: decisionContext, bo: bo, slot: slot, members: members, from: from, base: msBase, tag: it.Fields.Get("milestone"), placement: pf.Placement, openPR: hasOpenPR, openPRBranch: open.Branch}, false, nil

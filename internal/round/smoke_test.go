@@ -1,6 +1,7 @@
 package round
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,6 +111,32 @@ func TestAssignCountsOpenPRBranches(t *testing.T) {
 	res, err := f.assign("15", "ben", nil)
 	if err != nil || res.SmokeSection != 132 {
 		t.Fatalf("want 132 above the PR branch's 131: %v %+v", err, res)
+	}
+}
+
+func TestAssignSmokeSectionOpenPRReadErrorRefuses(t *testing.T) {
+	f := smokeFixture(t)
+	commitSections(t, f.root, "125")
+	readErr := errors.New("forge timeout")
+	f.env.Forge = (&fakeRemote{prsErr: readErr}).asForge()
+	// This override tolerates the earlier claim/adoption listing failure, but
+	// cannot establish which smoke section numbers other open PRs already use.
+	res, err := f.assign("15", "ben", func(o *AssignOpts) { o.AcceptOpenPR = true })
+	if !errors.Is(err, readErr) {
+		t.Fatalf("want forge read error before reservation, got %v; section %d, dispatched %t", err, res.SmokeSection, res.Dispatched)
+	}
+	slot := worker.LoadRegistryTolerant(f.root).Slot("ben")
+	if res.SmokeSection != 0 || slot.SmokeSection() != 0 || slot.Task() != "" || f.be.claims["15"] != "" || f.host.sent != "" {
+		t.Fatalf("failed reservation changed assignment: %+v, slot %+v, claims %v, brief %q", res, slot, f.be.claims, f.host.sent)
+	}
+}
+
+func TestReserveSmokeSectionDetailReadError(t *testing.T) {
+	readErr := errors.New("issue read timeout")
+	be := &fakeRemote{detailErr: readErr}
+	section, err := (Env{}).reserveSmokeSection(bg, "", be, worker.Registry{}, "test/sections", nil, "15", "ben")
+	if !errors.Is(err, readErr) || section != 0 {
+		t.Fatalf("want issue read error and no reservation, got section %d, error %v", section, err)
 	}
 }
 
