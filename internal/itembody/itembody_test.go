@@ -7,6 +7,37 @@ import (
 	"testing"
 )
 
+func TestBulletReadersSkipFences(t *testing.T) {
+	for _, tc := range []struct{ name, section string }{
+		{"backticks", "- a\n```markdown\n- b\n```\n* c"},
+		{"tildes and indentation", "  - a\n   ~~~markdown\n  * b\n   ~~~\n\t* c\n"},
+		{"long fence", "- a\n````markdown\n```\n~~~\n- b\n```` trailing text\n* b\n`````\n* c\n"},
+		{"unclosed", "- a\n* c\n~~~markdown\n- b\n"},
+		{"only fenced", "```\n- b\n```"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var want []string
+			if tc.name != "only fenced" {
+				want = []string{"a", "c"}
+			}
+			if got := Entries(tc.section); !reflect.DeepEqual(got, want) {
+				t.Errorf("Entries = %q, want %q", got, want)
+			}
+			if got := BulletPaths(tc.section, false); !reflect.DeepEqual(got, want) {
+				t.Errorf("BulletPaths = %q, want %q", got, want)
+			}
+			paths := strings.NewReplacer("- a", "- src/a", "- b", "- src/b", "* b", "* src/b", "* c", "* src/c").Replace(tc.section)
+			var wantPaths []string
+			if tc.name != "only fenced" {
+				wantPaths = []string{"src/a", "src/c"}
+			}
+			if got := BulletPaths(paths, true); !reflect.DeepEqual(got, wantPaths) {
+				t.Errorf("BulletPaths(pathLike) = %q, want %q", got, wantPaths)
+			}
+		})
+	}
+}
+
 func TestSetSectionFilesAlias(t *testing.T) {
 	text := "Intro\n\n## Files touched\n\n- old/path.go\n\n## Next\n\nkeep\n"
 	got := SetSection(text, "files", "- new/path.go")

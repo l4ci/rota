@@ -3,8 +3,6 @@ package itembody
 import (
 	"regexp"
 	"strings"
-
-	"github.com/l4ci/rota/internal/bulletfmt"
 )
 
 var (
@@ -50,13 +48,10 @@ func ParseChange(body string) Change {
 	}
 	var c Change
 	first := true
-	for _, line := range strings.Split(sec, "\n") {
-		line = strings.TrimSpace(line)
+	for r := readBulletLines(sec); r.next(); {
+		line := r.text
 		if line == "" {
 			continue
-		}
-		if item, ok := bulletfmt.CutMarker(line, bulletfmt.DashStar); ok {
-			line = strings.TrimSpace(item)
 		}
 		if first {
 			first = false

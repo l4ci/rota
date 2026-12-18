@@ -3,8 +3,6 @@ package itembody
 import (
 	"fmt"
 	"strings"
-
-	"github.com/l4ci/rota/internal/bulletfmt"
 )
 
 // TryItHeadRe matches a "Try it" heading: the commands a user would run to
@@ -34,35 +32,24 @@ func ParseTryIt(body string) (steps []TryStep, ok bool, err error) {
 	}
 	sec := body[loc[1]:v.sectionEnd(loc[0], loc[1])]
 	first := strings.Count(body[:loc[1]], "\n") + 1 // the line the section text starts on
-	pos := loc[1]
-	for i, raw := range strings.SplitAfter(sec, "\n") {
-		literal := v.fenced[pos]
-		pos += len(raw)
-		if literal {
-			continue
-		}
-		line := strings.TrimSpace(raw)
-		text := line
-		item, bullet := bulletfmt.CutMarker(line, bulletfmt.DashStar)
-		if bullet {
-			text = strings.TrimSpace(item)
-		}
+	for r := readBulletLines(sec); r.next(); {
+		text := r.text
 		if rest, isExpect := strings.CutPrefix(text, "expect:"); isExpect {
 			sub := unquote(rest)
 			switch {
 			case len(steps) == 0:
-				return nil, true, fmt.Errorf("Try it line %d: expect: comes before any step", first+i)
+				return nil, true, fmt.Errorf("Try it line %d: expect: comes before any step", first+r.line)
 			case sub == "":
-				return nil, true, fmt.Errorf("Try it line %d: expect: has no text", first+i)
+				return nil, true, fmt.Errorf("Try it line %d: expect: has no text", first+r.line)
 			}
 			steps[len(steps)-1].Expect = append(steps[len(steps)-1].Expect, sub)
 			continue
 		}
-		if !bullet {
+		if !r.bullet {
 			continue
 		}
 		if run := unquote(text); run != "" {
-			steps = append(steps, TryStep{Run: run, Line: first + i})
+			steps = append(steps, TryStep{Run: run, Line: first + r.line})
 		}
 	}
 	return steps, true, nil

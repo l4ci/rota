@@ -5,6 +5,17 @@ import (
 	"testing"
 )
 
+func TestParseChangeSkipsFences(t *testing.T) {
+	body := "## Change\n```markdown\n- REMOVED example\n```\n" +
+		"- MODIFIED `Real capability`\nServes: AC-1\nReason: retained\nMigration: unchanged\n" +
+		"~~~markdown\n* Serves: AC-9\nReason: example\nMigration: example\n~~~\n"
+	want := Change{Kind: "MODIFIED", Capability: "real capability", Serves: []string{"AC-1"},
+		Reason: "retained", Migration: "unchanged", OK: true}
+	if got := ParseChange(body); !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseChange = %+v, want %+v", got, want)
+	}
+}
+
 func TestParseChange(t *testing.T) {
 	tests := []struct {
 		name string
