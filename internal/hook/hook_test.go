@@ -351,24 +351,87 @@ func TestInstallKeepsPathQualifiedHookCommand(t *testing.T) {
 	}
 }
 
+func TestInstallNormalizesOwnedHooks(t *testing.T) {
+	for _, tc := range []struct {
+		name, groups, want string
+	}{
+		{
+			name:   "same group keeps current path",
+			groups: `[{"hooks":[{"type":"command","command":"/home/u/bin/rota hook stop # rota-hook","timeout":9},{"type":"command","command":"/retired/bin/rota hook stop # rota-hook"}]}]`,
+			want:   `[{"hooks":[{"type":"command","command":"/home/u/bin/rota hook stop # rota-hook","timeout":9}]}]`,
+		},
+		{
+			name:   "separate groups repairs stale first",
+			groups: `[{"hooks":[{"type":"command","command":"/retired/bin/rota hook old # rota-hook"}]},{"hooks":[{"type":"command","command":"/home/u/bin/rota hook stop # rota-hook"}]}]`,
+			want:   `[{"hooks":[{"type":"command","command":"rota hook stop # rota-hook"}]}]`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := jsonx.NewObject()
+			in := InstallIn{Scope: ScopeProject, Files: map[Scope]*jsonx.Object{ScopeProject: o}}
+			if _, err := Install(in); err != nil {
+				t.Fatal(err)
+			}
+			// Seed the other managed settings so Changed measures this repair alone.
+			hooks := getAny(o, "hooks").(*jsonx.Object)
+			fixture := parse(t, `{"Stop":`+tc.groups+`}`)
+			hooks.Set("Stop", getAny(fixture, "Stop"))
+			out, err := Install(in)
+			if err != nil || !out.Changed {
+				t.Errorf("repair: %+v %v", out, err)
+			}
+			stop := jsonx.NewObject()
+			stop.Set("Stop", getAny(hooks, "Stop"))
+			got := dump(t, stop)
+			t.Logf("owned Stop entries after repair: %d", strings.Count(got, Marker))
+			if want := dump(t, parse(t, `{"Stop":`+tc.want+`}`)); got != want {
+				t.Errorf("configured hooks after repair:\n%s\nwant:\n%s", got, want)
+			}
+			installed := dump(t, o)
+			if out, err := Install(in); err != nil || out.Changed || dump(t, o) != installed {
+				t.Errorf("reinstall: %+v %v\n%s", out, err, dump(t, o))
+			}
+			Uninstall(o)
+			if got := dump(t, o); got != "{}\n" {
+				t.Errorf("uninstall left settings:\n%s", got)
+			}
+		})
+	}
+}
+
 func TestInstallSharedGroupKeepsForeignMatcher(t *testing.T) {
-	in := `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"rota hook guard # rota-hook"},{"type":"command","command":"mine.sh","timeout":7}]}]}}`
-	o := parse(t, in)
-	files := map[Scope]*jsonx.Object{ScopeProject: o}
-	if out, err := Install(InstallIn{Scope: ScopeProject, Files: files}); err != nil || !out.Changed {
-		t.Fatalf("%+v %v", out, err)
-	}
-	got := dump(t, o)
-	if strings.Count(got, GuardCommand) != 1 || !strings.Contains(got, `"matcher": "Bash|Edit|Write"`) || !strings.Contains(got, `"matcher": "Bash"`) {
-		t.Fatalf("install:\n%s", got)
-	}
-	if out, _ := Install(InstallIn{Scope: ScopeProject, Files: files}); out.Changed || dump(t, o) != got {
-		t.Errorf("second install not idempotent:\n%s", dump(t, o))
-	}
-	Uninstall(o)
-	left := dump(t, o)
-	if strings.Contains(left, Marker) || strings.Contains(left, "Edit|Write") || !strings.Contains(left, `"matcher": "Bash"`) || !strings.Contains(left, `"timeout": 7`) || !strings.Contains(left, "mine.sh") {
-		t.Errorf("uninstall:\n%s", left)
+	for _, tc := range []struct{ name, sibling, group string }{
+		{name: "single owned entry"},
+		{name: "same group duplicate", sibling: `,{"type":"command","command":"/retired/bin/rota hook guard # rota-hook"}`},
+		{name: "separate group duplicate", group: `,{"matcher":"Other","hooks":[{"type":"command","command":"rota hook old # rota-hook"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			foreign := `{"type":"command","command":"mine.sh","timeout":7}`
+			owned := `{"type":"command","command":"/home/u/bin/rota hook guard # rota-hook","timeout":9}`
+			in := `{"env":{"KEEP":"yes"},"hooks":{"Other":["untouched"],"PreToolUse":["junk",{"hooks":null},{"matcher":"Bash","note":"keep","hooks":[` + owned + tc.sibling + `,` + foreign + `,null]}` + tc.group + `]}}`
+			o := parse(t, in)
+			files := map[Scope]*jsonx.Object{ScopeProject: o}
+			if out, err := Install(InstallIn{Scope: ScopeProject, Files: files}); err != nil || !out.Changed {
+				t.Fatalf("%+v %v", out, err)
+			}
+			guard := jsonx.NewObject()
+			guard.Set("PreToolUse", getAny(getAny(o, "hooks").(*jsonx.Object), "PreToolUse"))
+			want := parse(t, `{"PreToolUse":["junk",{"hooks":null},{"matcher":"Bash","note":"keep","hooks":[`+foreign+`,null]},{"matcher":"Bash|Edit|Write","hooks":[`+owned+`]}]}`)
+			got := dump(t, guard)
+			t.Logf("owned PreToolUse entries after repair: %d", strings.Count(got, Marker))
+			if got != dump(t, want) {
+				t.Errorf("configured hooks after repair:\n%s\nwant:\n%s", got, dump(t, want))
+			}
+			installed := dump(t, o)
+			if out, err := Install(InstallIn{Scope: ScopeProject, Files: files}); err != nil || out.Changed || dump(t, o) != installed {
+				t.Errorf("reinstall: %+v %v\n%s", out, err, dump(t, o))
+			}
+			Uninstall(o)
+			want = parse(t, `{"env":{"KEEP":"yes"},"hooks":{"Other":["untouched"],"PreToolUse":["junk",{"hooks":null},{"matcher":"Bash","note":"keep","hooks":[`+foreign+`,null]}]}}`)
+			if got := dump(t, o); got != dump(t, want) {
+				t.Errorf("uninstall:\n%s\nwant:\n%s", got, dump(t, want))
+			}
+		})
 	}
 }
 
