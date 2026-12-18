@@ -32,23 +32,11 @@ var promptMarkers = harness.ComposerMarkers()
 // end of that line, "" when the pane has no marker or the line is empty or a
 // placeholder.
 func promptLine(pane string) string {
-	i := strings.LastIndexAny(pane, promptMarkers)
-	if i < 0 {
-		return ""
+	p, ok := parsePromptRegion(pane)
+	if !ok || isDialog(p.line, p.rest) || p.isPlaceholder(p.line) {
+		return "" // a dialog's selected option or a placeholder, not a prompt
 	}
-	marker, size := utf8.DecodeRuneInString(pane[i:])
-	rest := pane[i+size:]
-	line, _, _ := strings.Cut(rest, "\n")
-	line = strings.TrimFunc(line, func(r rune) bool { return unicode.IsSpace(r) || r == '│' })
-	if isDialog(line, rest) {
-		return "" // a dialog's selected option, not a prompt
-	}
-	for _, syntax := range harness.InputSyntaxes() {
-		if strings.ContainsRune(syntax.Composer, marker) && syntax.IsPlaceholder(line) {
-			return ""
-		}
-	}
-	return line
+	return p.line
 }
 
 // clearDialog dismisses a dialog on the prompt line once when its dismissal is
@@ -219,9 +207,8 @@ func humanDraft(pane, brief string) string {
 	}
 	// A multi-line brief runs past the first prompt line, so look for its tail
 	// in everything after the marker.
-	i := strings.LastIndexAny(pane, promptMarkers)
-	_, size := utf8.DecodeRuneInString(pane[i:])
-	if briefInPrompt(line, brief) || briefInPrompt(pane[i+size:], brief) {
+	p, _ := parsePromptRegion(pane)
+	if briefInPrompt(line, brief) || briefInPrompt(p.rest, brief) {
 		return ""
 	}
 	return line
@@ -233,12 +220,8 @@ var pastePlaceholder = regexp.MustCompile(`\[Pasted text #\d+( \+\d+ lines)?\]`)
 // briefOnPrompt reports whether the pane's last prompt holds the brief's tail
 // or a paste placeholder. A brief already sent in scrollback never counts.
 func briefOnPrompt(pane, brief string) bool {
-	i := strings.LastIndexAny(pane, promptMarkers)
-	if i < 0 {
-		return false
-	}
-	_, size := utf8.DecodeRuneInString(pane[i:])
-	return briefInPrompt(pane[i+size:], brief)
+	p, ok := parsePromptRegion(pane)
+	return ok && briefInPrompt(p.rest, brief)
 }
 
 func squeeze(s string) string {
@@ -326,7 +309,7 @@ func composerRowDraft(pane string, bg []bool, brief string) string {
 	}
 	first := strings.TrimLeft(rows[start], " \t\r")
 	_, size := utf8.DecodeRuneInString(first)
-	draft := strings.TrimFunc(first[size:], func(r rune) bool { return unicode.IsSpace(r) || r == '│' })
+	draft := trimRow(first[size:])
 	if draft == "" {
 		var below []string
 		for i := start + 1; i < len(rows) && i < len(bg) && bg[i]; i++ {
@@ -336,16 +319,13 @@ func composerRowDraft(pane string, bg []bool, brief string) string {
 		}
 		draft = strings.Join(below, "\n")
 	}
-	region := strings.Join(rows[start:], "\n")
-	if draft == "" || isDialog(draft, region) {
+	// rest is everything after the marker, as parsePromptRegion reads it.
+	rest := strings.Join(append([]string{first[size:]}, rows[start+1:]...), "\n")
+	region := promptRegion{marker: marker, rest: rest, line: draft}
+	if draft == "" || isDialog(draft, rest) || region.isPlaceholder(draft) {
 		return ""
 	}
-	for _, syntax := range harness.InputSyntaxes() {
-		if strings.ContainsRune(syntax.Composer, marker) && syntax.IsPlaceholder(draft) {
-			return ""
-		}
-	}
-	if briefInPrompt(draft, brief) || briefInPrompt(region, brief) {
+	if briefInPrompt(draft, brief) || briefInPrompt(rest, brief) {
 		return ""
 	}
 	return draft

@@ -450,7 +450,7 @@ func TestOrcaRejectsUnapprovedEnvWithoutLeakingValue(t *testing.T) {
 }
 func TestOrcaDialogAppearingDuringGuardRefusesSend(t *testing.T) {
 	f := newOrcaFake(t)
-	f.screens = []string{orcaEmptyReady, "Do you trust the contents of this directory?\n› 1. Yes, continue"}
+	f.screens = []string{orcaEmptyReady, "Do you trust the contents of this directory?\n› 1. Yes, continue\n  2. No, quit"}
 	e := New(Orca, f.deps()).Send(context.Background(), "ben", f.handle(t), orcaBrief(t, "do work"))
 	if !errors.Is(e, ErrDialogOpen) || f.sends != 0 {
 		t.Fatalf("late dialog: %v sends=%d", e, f.sends)

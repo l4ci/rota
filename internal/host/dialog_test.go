@@ -150,3 +150,18 @@ func TestReadDialogNumberedRows(t *testing.T) {
 		t.Error("> 1. row read as a dialog")
 	}
 }
+
+// A human typing "1. fix the flaky test" on the prompt line is a draft, not a
+// dialog: no footer and no second option row stand under it.
+func TestNumberedDraftIsNotADialog(t *testing.T) {
+	pane := "⏺ done\n\n❯ 1. fix the flaky test\n"
+	if d, ok := ReadDialog(pane); ok {
+		t.Errorf("ReadDialog = %+v, want no dialog", d)
+	}
+	if class, text := composerClass(pane, ""); class != ComposerHumanDraft || text != "1. fix the flaky test" {
+		t.Errorf("composerClass = %v %q, want ComposerHumanDraft", class, text)
+	}
+	if got := promptLine(pane); got != "1. fix the flaky test" {
+		t.Errorf("promptLine = %q", got)
+	}
+}

@@ -62,8 +62,8 @@ func (h *herdr) send(ctx context.Context, slot, handle, file string) error {
 		// prompt RPC reports success (including a transient working status).
 		// Only an echo above the input line acknowledges a finished turn.
 		output := pane
-		if i := strings.LastIndexAny(pane, promptMarkers); i >= 0 {
-			output = pane[:i]
+		if region, ok := parsePromptRegion(pane); ok {
+			output = region.above
 		}
 		ack := briefTail(text) != "" && strings.Contains(squeeze(output), briefTail(text))
 		if (status == "working" || status == "blocked") && harness.RequiresPromptEcho(kind, pane) && hasRelayMarker(text) && relayQueued(output, text) {
