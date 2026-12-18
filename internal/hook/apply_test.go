@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/l4ci/rota/internal/usagelimit"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -72,7 +73,7 @@ func TestApplySessionConcurrentDecisions(t *testing.T) {
 			path, _ := StatePath(cd, "session")
 			initial := guardState(95, t0.Format(time.RFC3339))
 			initial.OrchestratorUsageHandoff = HandoffState{HandoffBlocks: 7}
-			initial.UsageHandoff = &keepstate.UsageHandoff{Window: WindowFiveHour, UsedPct: 99}
+			initial.UsageHandoff = &keepstate.UsageHandoff{Window: usagelimit.WindowFiveHour, UsedPct: 99}
 			if action != GuardStop {
 				initial.GuardHandoff = HandoffState{HandoffBlocks: 8}
 			}
@@ -315,7 +316,7 @@ func TestApplySessionKeepsConcurrentRefresh(t *testing.T) {
 							}
 						}
 						if action != StopHandoff {
-							cur.UsageHandoff = &keepstate.UsageHandoff{Window: WindowFiveHour, UsedPct: 99}
+							cur.UsageHandoff = &keepstate.UsageHandoff{Window: usagelimit.WindowFiveHour, UsedPct: 99}
 						}
 						return cur
 					}); err != nil {
@@ -417,7 +418,7 @@ func TestApplySessionStopUsage(t *testing.T) {
 		t.Errorf("reason: %s", d.Reason)
 	}
 	m := d.State.UsageHandoff
-	if m == nil || m.Window != WindowFiveHour || m.UsedPct != 91 || m.At != t0.UTC().Format(time.RFC3339) || m.ResetsAt == "" {
+	if m == nil || m.Window != usagelimit.WindowFiveHour || m.UsedPct != 91 || m.At != t0.UTC().Format(time.RFC3339) || m.ResetsAt == "" {
 		t.Errorf("marker: %+v", m)
 	}
 

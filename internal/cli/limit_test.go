@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/l4ci/rota/internal/bugreport"
 	"github.com/l4ci/rota/internal/keepstate"
+	"github.com/l4ci/rota/internal/usagelimit"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -106,7 +107,7 @@ func addLimit(t *testing.T, root string, e limits.Entry) limits.Entry {
 }
 
 func waitingEntry(resets time.Time) limits.Entry {
-	return limits.Entry{Session: limits.Orchestrator, Window: limits.WindowFiveHour, Source: limits.SourceData,
+	return limits.Entry{Session: limits.Orchestrator, Window: usagelimit.WindowFiveHour, Source: limits.SourceData,
 		DetectedAt: limits.Time(resets.Add(-time.Hour)), ResetsAt: limits.Time(resets), Action: limits.ActionSleep, Status: limits.StatusWaiting}
 }
 

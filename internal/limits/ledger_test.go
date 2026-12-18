@@ -1,6 +1,7 @@
 package limits
 
 import (
+	"github.com/l4ci/rota/internal/usagelimit"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ func TestLimitLedgerLimited(t *testing.T) {
 		t.Fatalf("entries %+v", es)
 	}
 	l := es[0]
-	if l.Slot != "ben" || l.Issue != "67" || l.Account != "a" || jsonOf(l.Detail) != jsonOf(ledger.LimitedDetail(Time(t0.Add(2*time.Hour)), WindowFiveHour)) {
+	if l.Slot != "ben" || l.Issue != "67" || l.Account != "a" || jsonOf(l.Detail) != jsonOf(ledger.LimitedDetail(Time(t0.Add(2*time.Hour)), usagelimit.WindowFiveHour)) {
 		t.Errorf("limited = %+v", l)
 	}
 }

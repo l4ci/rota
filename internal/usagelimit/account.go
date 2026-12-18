@@ -32,10 +32,7 @@ func SameConfigDirIn(a, b, home string) bool {
 // ExpandConfigDirIn is the cleaned absolute form of a configDir against home.
 // An empty home leaves a leading ~/ unexpanded.
 func ExpandConfigDirIn(d, home string) string {
-	if d == "" {
-		d = "~/.claude"
-	}
-	return config.ExpandDir(d, home)
+	return config.ExpandClaudeDir(d, home)
 }
 
 // AccountSelection supplies the caller's policy to SelectAccount. Meter and

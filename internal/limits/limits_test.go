@@ -140,10 +140,10 @@ func TestOrchestratorDataSleepsThenResumes(t *testing.T) {
 	r := newRig(t)
 	r.build()
 	reset := t0.Add(90 * time.Second)
-	r.data = Data{Window: WindowFiveHour, ResetsAt: reset, Limited: true, Known: true}
+	r.data = Data{Window: usagelimit.WindowFiveHour, ResetsAt: reset, Limited: true, Known: true}
 	r.step(false)
 	e := r.only()
-	if e.ID != "l1" || e.Status != StatusWaiting || e.Source != SourceData || e.Window != WindowFiveHour ||
+	if e.ID != "l1" || e.Status != StatusWaiting || e.Source != SourceData || e.Window != usagelimit.WindowFiveHour ||
 		e.ResetsAt != Time(reset) || e.Action != ActionSleep || e.Session != Orchestrator {
 		t.Fatalf("entry %+v", e)
 	}
@@ -175,7 +175,7 @@ func slotRig(t *testing.T) *rig {
 		Target{Session: "ben", Pane: "pb", Handle: "hb", Attempt: "attempt-1", Account: "a", Issue: "67"},
 		Target{Session: "dana", Pane: "pd", Account: "b"})
 	r.panes["ben"] = "working...\n" + limitMsg
-	r.meters["a"] = Reading{Known: true, Cooling: true, ResetsAt: t0.Add(2 * time.Hour), Window: WindowFiveHour}
+	r.meters["a"] = Reading{Known: true, Cooling: true, ResetsAt: t0.Add(2 * time.Hour), Window: usagelimit.WindowFiveHour}
 	r.pick = "b"
 	r.idle["b"] = "dana"
 	return r
@@ -272,9 +272,9 @@ func TestDismissedLimitLineIsJudgedAgainOnNewReading(t *testing.T) {
 	if len(r.entries()) != 0 {
 		t.Fatalf("entries %v", r.entries())
 	}
-	r.meters["a"] = Reading{Known: true, Cooling: true, ResetsAt: t0.Add(2 * time.Hour), Window: WindowFiveHour}
+	r.meters["a"] = Reading{Known: true, Cooling: true, ResetsAt: t0.Add(2 * time.Hour), Window: usagelimit.WindowFiveHour}
 	r.step(true)
-	if e := r.only(); e.Source != SourceData || e.Window != WindowFiveHour {
+	if e := r.only(); e.Source != SourceData || e.Window != usagelimit.WindowFiveHour {
 		t.Fatalf("entry %+v", e)
 	}
 }
@@ -321,7 +321,7 @@ func TestTextOnTmuxIsFoundByCapture(t *testing.T) {
 
 func TestOrchestratorNeverSwitches(t *testing.T) {
 	r := slotRig(t)
-	r.data = Data{Window: WindowSevenDay, ResetsAt: t0.Add(time.Hour), Limited: true, Known: true}
+	r.data = Data{Window: usagelimit.WindowSevenDay, ResetsAt: t0.Add(time.Hour), Limited: true, Known: true}
 	r.panes["ben"] = ""
 	r.build()
 	r.step(true)
@@ -425,7 +425,7 @@ func TestAnsweredMessageDoesNotStartAnotherCycle(t *testing.T) {
 
 func TestStartUpPassResumesEntryWhoseResetPassed(t *testing.T) {
 	r := newRig(t)
-	if _, err := Append(r.root, Entry{Session: Orchestrator, Window: WindowFiveHour, Source: SourceData,
+	if _, err := Append(r.root, Entry{Session: Orchestrator, Window: usagelimit.WindowFiveHour, Source: SourceData,
 		DetectedAt: Time(t0.Add(-time.Hour)), ResetsAt: Time(t0.Add(-10 * time.Minute)), Action: ActionSleep, Status: StatusWaiting}); err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +481,7 @@ func TestWaitCannotResumeReplacementRecipient(t *testing.T) {
 func TestIDsCountUp(t *testing.T) {
 	r := slotRig(t)
 	r.set.Mode = ModeSleep
-	r.data = Data{Window: WindowFiveHour, ResetsAt: t0.Add(time.Hour), Limited: true, Known: true}
+	r.data = Data{Window: usagelimit.WindowFiveHour, ResetsAt: t0.Add(time.Hour), Limited: true, Known: true}
 	r.build()
 	r.step(true)
 	es := r.entries()
@@ -492,7 +492,7 @@ func TestIDsCountUp(t *testing.T) {
 
 func TestRunLeavesWaitingEntriesOnCancel(t *testing.T) {
 	r := newRig(t)
-	r.data = Data{Window: WindowFiveHour, ResetsAt: t0.Add(time.Hour), Limited: true, Known: true}
+	r.data = Data{Window: usagelimit.WindowFiveHour, ResetsAt: t0.Add(time.Hour), Limited: true, Known: true}
 	r.build()
 	ctx, cancel := context.WithCancel(context.Background())
 	feed := make(chan Match)
@@ -586,9 +586,9 @@ func TestDataFromRateLimits(t *testing.T) {
 	}{
 		"empty":                    {``, false, false, "", 0},
 		"free":                     {`{"five_hour":{"used_percentage":40,"resets_at":` + at(time.Hour) + `}}`, true, false, "", 0},
-		"five hour":                {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `}}`, true, true, WindowFiveHour, time.Hour},
-		"over":                     {`{"five_hour":{"used_percentage":104.5,"resets_at":` + at(time.Hour) + `}}`, true, true, WindowFiveHour, time.Hour},
-		"later wins":               {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `},"seven_day":{"used_percentage":100,"resets_at":` + at(48*time.Hour) + `}}`, true, true, WindowSevenDay, 48 * time.Hour},
+		"five hour":                {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `}}`, true, true, usagelimit.WindowFiveHour, time.Hour},
+		"over":                     {`{"five_hour":{"used_percentage":104.5,"resets_at":` + at(time.Hour) + `}}`, true, true, usagelimit.WindowFiveHour, time.Hour},
+		"later wins":               {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `},"seven_day":{"used_percentage":100,"resets_at":` + at(48*time.Hour) + `}}`, true, true, usagelimit.WindowSevenDay, 48 * time.Hour},
 		"past reset":               {`{"five_hour":{"used_percentage":100,"resets_at":` + at(-time.Hour) + `}}`, true, false, "", 0},
 		"no reset":                 {`{"five_hour":{"used_percentage":100}}`, true, false, "", 0},
 		"junk":                     {`[1,2]`, false, false, "", 0},
@@ -597,9 +597,9 @@ func TestDataFromRateLimits(t *testing.T) {
 		"null windows":             {`{"five_hour":null,"seven_day":null}`, false, false, "", 0},
 		"unknown ignored":          {`{"new_window":{"used_percentage":100}}`, false, false, "", 0},
 		"bad sibling rejects blob": {`{"five_hour":{"used_percentage":100},"seven_day":{"resets_at":"bad"}}`, false, false, "", 0},
-		"fractional seconds":       {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `.9}}`, true, true, WindowFiveHour, time.Hour},
+		"fractional seconds":       {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `.9}}`, true, true, usagelimit.WindowFiveHour, time.Hour},
 		"reset at now":             {`{"five_hour":{"used_percentage":100,"resets_at":` + at(0) + `}}`, true, false, "", 0},
-		"reset tie":                {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `},"seven_day":{"used_percentage":110,"resets_at":` + at(time.Hour) + `}}`, true, true, WindowFiveHour, time.Hour},
+		"reset tie":                {`{"five_hour":{"used_percentage":100,"resets_at":` + at(time.Hour) + `},"seven_day":{"used_percentage":110,"resets_at":` + at(time.Hour) + `}}`, true, true, usagelimit.WindowFiveHour, time.Hour},
 	} {
 		d := DataFromRateLimits(raw(tc.in), now)
 		if d.Known != tc.known || d.Limited != tc.limited || d.Window != tc.window ||
@@ -731,8 +731,8 @@ func TestReadingOfMapsAMeter(t *testing.T) {
 	}{
 		{"unknown", usagelimit.Meter{Verdict: usagelimit.VerdictUnknown}, Reading{Window: WindowUnknown}},
 		{"under", usagelimit.Meter{FiveHour: f(99), SevenDay: f(50)}, Reading{Known: true, Window: WindowUnknown}},
-		{"five hour spent", usagelimit.Meter{Verdict: usagelimit.VerdictCooling, FiveHour: f(100), ResetsAt: &reset}, Reading{Known: true, Cooling: true, ResetsAt: reset, Window: WindowFiveHour}},
-		{"seven day wins", usagelimit.Meter{FiveHour: f(100), SevenDay: f(100)}, Reading{Known: true, Window: WindowSevenDay}},
+		{"five hour spent", usagelimit.Meter{Verdict: usagelimit.VerdictCooling, FiveHour: f(100), ResetsAt: &reset}, Reading{Known: true, Cooling: true, ResetsAt: reset, Window: usagelimit.WindowFiveHour}},
+		{"seven day wins", usagelimit.Meter{FiveHour: f(100), SevenDay: f(100)}, Reading{Known: true, Window: usagelimit.WindowSevenDay}},
 	} {
 		if got := ReadingOf(tc.m); got != tc.want {
 			t.Errorf("%s: got %+v want %+v", tc.name, got, tc.want)
@@ -752,7 +752,7 @@ func TestSlotLimitIsReadPerSlotKind(t *testing.T) {
 		r := newRig(t)
 		r.targets = append(r.targets, Target{Session: "ben", Pane: "pb", Account: "a", Kind: tc.kind, Issue: "67"})
 		r.panes["ben"] = "working...\n" + opencodeQuotaMsg
-		r.meters["a"] = Reading{Known: true, Cooling: true, ResetsAt: t0.Add(2 * time.Hour), Window: WindowFiveHour}
+		r.meters["a"] = Reading{Known: true, Cooling: true, ResetsAt: t0.Add(2 * time.Hour), Window: usagelimit.WindowFiveHour}
 		r.build()
 		r.step(true)
 		if got := len(r.entries()) == 1; got != tc.limit {
@@ -767,7 +767,7 @@ func TestGapHidesOrchestratorDataAndPane(t *testing.T) {
 	r.set.Mode = ModeSleep
 	r.build()
 	r.w.InGap = func() bool { return gap }
-	r.data = Data{Window: WindowFiveHour, ResetsAt: t0.Add(time.Hour), Limited: true, Known: true}
+	r.data = Data{Window: usagelimit.WindowFiveHour, ResetsAt: t0.Add(time.Hour), Limited: true, Known: true}
 	r.panes[Orchestrator] = limitMsg
 	r.step(true)
 	if es := r.entries(); len(es) != 0 {
@@ -787,7 +787,7 @@ func TestRecordUsageMapsActionToStatus(t *testing.T) {
 	} {
 		root := t.TempDir()
 		now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-		d := UsageDecision{Action: tc.action, From: "a", Note: "n", Window: WindowFiveHour,
+		d := UsageDecision{Action: tc.action, From: "a", Note: "n", Window: usagelimit.WindowFiveHour,
 			DetectedAt: "2026-10-20T11:00:00Z", ResetsAt: "2026-10-20T13:00:00Z"}
 		if _, err := RecordUsage(root, now, d); err != nil {
 			t.Fatal(err)
@@ -797,7 +797,7 @@ func TestRecordUsageMapsActionToStatus(t *testing.T) {
 			t.Fatalf("%s: %d entries", tc.action, len(got))
 		}
 		e := got[0]
-		if e.Status != tc.status || e.Action != tc.action || e.Account != "a" || e.Window != WindowFiveHour ||
+		if e.Status != tc.status || e.Action != tc.action || e.Account != "a" || e.Window != usagelimit.WindowFiveHour ||
 			e.DetectedAt != d.DetectedAt || e.ResetsAt != d.ResetsAt || e.Session != Orchestrator ||
 			e.Source != SourceData || e.ResolvedAt != "2026-10-20T12:00:00Z" || e.Note != "n" {
 			t.Errorf("%s: entry = %+v", tc.action, e)
@@ -810,7 +810,7 @@ func TestRecordUsageMapsActionToStatus(t *testing.T) {
 // stuck past its reset in silence.
 func TestWatcherDoesNotActOnCorruptRegistry(t *testing.T) {
 	r := newRig(t)
-	if _, err := Append(r.root, Entry{Session: Orchestrator, Window: WindowFiveHour, Source: SourceData,
+	if _, err := Append(r.root, Entry{Session: Orchestrator, Window: usagelimit.WindowFiveHour, Source: SourceData,
 		DetectedAt: Time(t0.Add(-time.Hour)), ResetsAt: Time(t0.Add(-10 * time.Minute)), Action: ActionSleep, Status: StatusWaiting}); err != nil {
 		t.Fatal(err)
 	}
@@ -835,7 +835,7 @@ func TestResumePromptIsNotRetypedWhenSaveFails(t *testing.T) {
 		t.Skip("root ignores directory permissions")
 	}
 	r := newRig(t)
-	if _, err := Append(r.root, Entry{Session: Orchestrator, Window: WindowFiveHour, Source: SourceData,
+	if _, err := Append(r.root, Entry{Session: Orchestrator, Window: usagelimit.WindowFiveHour, Source: SourceData,
 		DetectedAt: Time(t0.Add(-time.Hour)), ResetsAt: Time(t0.Add(-10 * time.Minute)), Action: ActionSleep, Status: StatusWaiting}); err != nil {
 		t.Fatal(err)
 	}

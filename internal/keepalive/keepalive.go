@@ -389,7 +389,7 @@ func (r *run) decideRestart(runStarted time.Time) (reason string, stop bool) {
 	if !ho.Fresh(o.HandoffMaxAge, env.Now()) {
 		return StopNoHandoff, true
 	}
-	if !ho.ModTime.Before(runStarted) && ho.SHA != st.LastHandoffSha {
+	if !ho.ModTime.Before(runStarted) && ho.SHA != "" && ho.SHA != st.LastHandoffSha {
 		st.NoProgress, st.LastHandoffSha = 0, ho.SHA
 	} else {
 		st.NoProgress++

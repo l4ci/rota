@@ -600,9 +600,9 @@ func ReadingOf(m usagelimit.Meter) Reading {
 	}
 	switch {
 	case m.SevenDay != nil && *m.SevenDay >= 100:
-		r.Window = WindowSevenDay
+		r.Window = usagelimit.WindowSevenDay
 	case m.FiveHour != nil && *m.FiveHour >= 100:
-		r.Window = WindowFiveHour
+		r.Window = usagelimit.WindowFiveHour
 	}
 	return r
 }

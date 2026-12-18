@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -361,7 +362,11 @@ func keepaliveStatus(c *Ctx, args []string) (Result, error) {
 	if running {
 		text = fmt.Sprintf("keepalive: running, pid %d, restarts %d, no progress %d", ks.PID, ks.Restarts, ks.NoProgress)
 	} else if found {
-		text = fmt.Sprintf("keepalive: %s", ks.Status)
+		status := ks.Status
+		if status == keepstate.StatusRunning {
+			status = "stale (pid not alive)"
+		}
+		text = "keepalive: " + status
 		if ks.StopReason != "" {
 			text += " (" + ks.StopReason + ")"
 		}
@@ -371,9 +376,10 @@ func keepaliveStatus(c *Ctx, args []string) (Result, error) {
 		text += fmt.Sprintf(", holder pid %d, round %d", l.PID, l.Round)
 	}
 	if found {
-		raw, _ := os.ReadFile(keepstate.StatePath(cd))
-		if v, derr := jsonx.Decode(raw); derr == nil {
-			d.Set("keepalive", v)
+		if raw, merr := json.Marshal(ks); merr == nil {
+			if v, derr := jsonx.Decode(raw); derr == nil {
+				d.Set("keepalive", v)
+			}
 		}
 	}
 	return Result{Data: d, Text: text}, nil

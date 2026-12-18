@@ -293,9 +293,9 @@ wait:
 			// or needs-permission (#3835): the round digest reads the registry,
 			// and would call a working slot blocked until the next `worker poll`.
 			if t := targetOf(targets, r.Name); r.State == StateUnverifiable || (r.State == StateBusy && (strings.EqualFold(t.prev, StateUnverifiable) || IsBlocked(t.prev) || strings.EqualFold(t.prev, StateNeedsPermission))) {
-				if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
+				if _, err := UpdateSlotDoc(root, r.Name, func(d *Doc, s *Slot) {
 					if s.PaneHandle() == t.handle {
-						recordRow(s, r, t, e.Now(), LoadRegistryTolerant(root))
+						recordRow(s, r, t, e.Now(), d.Registry)
 					}
 				}); err != nil {
 					return WaitResult{}, err
@@ -308,9 +308,9 @@ wait:
 			// Core delivery the promotion kept (#3320).
 			if t := targetOf(targets, r.Name); r.State == StateDone && r.Evidence != relayEchoEvidence && seen[r.Name] == key && (IsBusy(t.prev) || t.donePromoted && !t.promoted) {
 				var rowErr error
-				if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
+				if _, err := UpdateSlotDoc(root, r.Name, func(d *Doc, s *Slot) {
 					if s.PaneHandle() == t.handle && (IsBusy(s.State()) || s.DonePromoted()) {
-						_, rowErr = recordRow(s, r, t, e.Now(), LoadRegistryTolerant(root))
+						_, rowErr = recordRow(s, r, t, e.Now(), d.Registry)
 					}
 				}); err != nil {
 					return WaitResult{}, err
@@ -325,7 +325,7 @@ wait:
 				var rowErr error
 				var done *ledger.Entry
 				stale := false
-				if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
+				if _, err := UpdateSlotDoc(root, r.Name, func(d *Doc, s *Slot) {
 					// The row was read from the handle this wait started with.
 					// A dispatch since then moved the slot to a new session,
 					// and the old pane's death says nothing about it (#707).
@@ -334,9 +334,8 @@ wait:
 						return
 					}
 					prev := s.State()
-					// UpdateSlot reads the registry strictly; this is a read inside its closure.
 					var skipped bool
-					if skipped, rowErr = recordRow(s, r, targetOf(targets, r.Name), e.Now(), LoadRegistryTolerant(root)); skipped {
+					if skipped, rowErr = recordRow(s, r, targetOf(targets, r.Name), e.Now(), d.Registry); skipped {
 						stale = true
 						return
 					}

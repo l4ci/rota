@@ -924,9 +924,16 @@ func (s *Slot) Touch(now string) { s.o.Set("activeAt", now) }
 // UpdateSlot edits one slot under the registry lock, reporting whether it was
 // found. It is the one locked per-slot write.
 func UpdateSlot(root, name string, mutate func(s *Slot)) (found bool, err error) {
+	return UpdateSlotDoc(root, name, func(_ *Doc, s *Slot) { mutate(s) })
+}
+
+// UpdateSlotDoc is UpdateSlot that also hands mutate the registry document as
+// the lock holds it, so a decision that reads another section (the PR queue)
+// sees the same snapshot the write lands on.
+func UpdateSlotDoc(root, name string, mutate func(d *Doc, s *Slot)) (found bool, err error) {
 	err = Update(root, func(d *Doc) {
 		if s := d.Slot(name); s != nil {
-			mutate(s)
+			mutate(d, s)
 			found = true
 		}
 	})
@@ -935,9 +942,14 @@ func UpdateSlot(root, name string, mutate func(s *Slot)) (found bool, err error)
 
 // UpdateSlots edits every slot under the registry lock.
 func UpdateSlots(root string, mutate func(s *Slot)) error {
+	return UpdateSlotsDoc(root, func(_ *Doc, s *Slot) { mutate(s) })
+}
+
+// UpdateSlotsDoc is UpdateSlots that also hands mutate the locked document.
+func UpdateSlotsDoc(root string, mutate func(d *Doc, s *Slot)) error {
 	return Update(root, func(d *Doc) {
 		for _, s := range d.Slots() {
-			mutate(s)
+			mutate(d, s)
 		}
 	})
 }

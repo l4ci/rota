@@ -20,22 +20,17 @@ var limitPhrases = harness.SharedLimitPhrases()
 
 // LimitRegex is the alternation of the limit phrases with the case-insensitive
 // flag written in the regex itself, for engines that take one pattern string
-// (herdr's pane.output_matched). It is a prefilter: it also matches an
-// "Approaching" warning, which Detect then rejects, and every kind's own
-// phrases, which Detect reads only for a slot of that kind.
+// (herdr's pane.output_matched). It is a prefilter: it also matches every
+// kind's own phrases, which Detect reads only for a slot of that kind.
 func LimitRegex() string {
 	return "(?i)(?:" + strings.Join(append(append([]string(nil), limitPhrases...), harness.AllPaneLimits()...), "|") + ")"
 }
 
 // findLimit is the byte span of the first match of the shared phrases and the
-// kind's own (PaneVocab.Limits). An "Approaching" warning matches the phrases
-// but is not a limit, so it is skipped here and nowhere else.
+// kind's own (PaneVocab.Limits).
 func findLimit(rules *Rules, text string) (start, end int, ok bool) {
 	for _, re := range append(append([]*regexp.Regexp(nil), limitPatterns...), rules.Limits...) {
-		for _, loc := range re.FindAllStringIndex(text, -1) {
-			if strings.Contains(strings.ToLower(text[loc[0]:loc[1]]), "approaching") {
-				continue
-			}
+		if loc := re.FindStringIndex(text); loc != nil {
 			return loc[0], loc[1], true
 		}
 	}
