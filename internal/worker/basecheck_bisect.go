@@ -8,8 +8,10 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/flakeledger"
+	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/strutil"
+	"github.com/l4ci/rota/internal/tracker"
 )
 
 var mergePRSubject = regexp.MustCompile(`^Merge pull request #([1-9][0-9]*)\b|\(#([1-9][0-9]*)\)$`)
@@ -129,7 +131,6 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 			return res, err
 		}
 		round := e.LedgerRound(root)
-		recorded := false
 		for _, command := range first.Failed {
 			failures, ok := flakeledger.AssertionFailures(first.FailedOutput(command))
 			if !ok || len(failures.Tests) == 0 {
@@ -140,13 +141,17 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 			if err := flakeledger.Append(root, row); err != nil {
 				return res, err
 			}
-			recorded = true
 		}
-		if !res.Excluded {
-			e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("flake", o.BaseSHA, first.Failed)})
-			recorded = true
+		if err := e.endBaseOverride(ctx, dir, o.Base); err != nil {
+			return res, err
 		}
-		res.Verdict, res.Changed = "flake", recorded
+		verdict := "flake"
+		if res.Excluded {
+			verdict = "flake-excluded"
+		}
+		e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail(o.Base, verdict, o.BaseSHA, first.Failed)})
+
+		res.Verdict, res.Changed = "flake", true
 		return res, nil
 	}
 	subject, code := e.runGit(ctx, dir, "show", "-s", "--format=%s", culprit)
@@ -160,11 +165,39 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 	if err := ctx.Err(); err != nil {
 		return res, err
 	}
-	if err := e.freezeLandedFailure(ctx, dir, o.Base, []string{pr}, first.Failed); err != nil {
+	previous, err := landfreeze.Load(ctx, e.Git, dir)
+	if err != nil {
 		return res, err
 	}
-	e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindEscape, PR: pr, Detail: ledger.EscapeDetail(culprit, first.Failed)})
-	e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("red", o.BaseSHA, first.Failed)})
+	duplicate := false
+	if previous != nil && previous.Base == o.Base {
+		for _, old := range previous.PRs {
+			a, aok := tracker.PRNumber(old)
+			b, bok := tracker.PRNumber(pr)
+			if strings.EqualFold(old, pr) || aok && bok && a == b {
+				duplicate = true
+				break
+			}
+		}
+	}
+	if previous != nil && previous.Base == o.Base && !previous.Active && previous.BaseCheckOverride {
+		if err := e.updateFreeze(ctx, dir, func(r *landfreeze.Record, readErr error) (*landfreeze.Record, error) {
+			if readErr != nil {
+				return nil, readErr
+			}
+			r.PRs = appendNew(r.PRs, pr)
+			r.Checks = appendNew(r.Checks, first.Failed...)
+			return r, nil
+		}); err != nil {
+			return res, err
+		}
+	} else if err := e.freezeLandedFailure(ctx, dir, o.Base, []string{pr}, first.Failed); err != nil {
+		return res, err
+	}
+	if !duplicate {
+		e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindEscape, PR: pr, Detail: ledger.EscapeDetail(culprit, first.Failed)})
+	}
+	e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail(o.Base, "red", o.BaseSHA, first.Failed)})
 	res.Verdict, res.Culprit, res.CulpritCommit, res.Changed = "red", pr, culprit, true
 	return res, nil
 }
@@ -172,12 +205,14 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 // Line is the shared diagnosis note emitted by the CLI, gate and train.
 func (r BaseCheck) Line() string {
 	switch {
+	case r.Verdict == "skipped":
+		return "BASE-CHECK skipped — " + r.SkipReason
 	case r.Excluded && r.Verdict == "green":
-		return "BASE-CHECK green — known-red exclusions; anchor unchanged"
+		return "BASE-CHECK green — known-red exclusions; cadence anchored"
 	case r.Verdict == "flake":
 		note := fmt.Sprintf("BASE-CHECK flake — %s passed on rerun at %s", strings.Join(r.Failed, ", "), strutil.ShortSHA(r.Commit))
 		if r.Excluded {
-			note += "; known-red exclusions; anchor unchanged"
+			note += "; known-red exclusions; cadence anchored"
 		}
 		return note
 	case r.Culprit != "":

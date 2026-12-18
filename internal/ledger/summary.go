@@ -175,6 +175,7 @@ func (f *folder) row(e Entry) *IssueRow {
 // the time span its entries cover.
 func Fold(entries []Entry, audit []gate.Record, round int) Summary {
 	s := Summary{Round: round}
+	escaped := map[string]bool{}
 	f := &folder{}
 	var first, last time.Time
 	doneAt := map[string]time.Time{} // slot -> its first done since the last assign
@@ -183,7 +184,11 @@ func Fold(entries []Entry, audit []gate.Record, round int) Summary {
 			continue
 		}
 		if e.Kind == KindEscape {
-			s.Escapes++
+			key := CulpritKey(e.PR, e.GateSHA())
+			if key != "" && !escaped[key] {
+				s.Escapes++
+				escaped[key] = true
+			}
 			continue
 		}
 		if e.Kind == KindBaseCheck || e.Kind == KindVerification {

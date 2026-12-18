@@ -54,15 +54,28 @@ TMP_FREEZE="$(mktemp -d "$TMP/freeze.XXXXXX")"
   [ "$(jget data.freeze.active <<<"$OUT")" = true ] || fail "persistent red did not freeze landings: $OUT"
   OUT=$("$ROTA_BIN" --json round summary --round 0) || vfail
   [ "$(jget data.escapes <<<"$OUT")" = 1 ] || fail "escape missing from round summary: $OUT"
+  OUT=$("$ROTA_BIN" --json round freeze --clear --reason 'accept known base failure') || vfail
+  [ "$(jget data.freeze.baseCheckOverride <<<"$OUT")" = true ] || fail "manual clear did not persist the periodic override: $OUT"
+  rc=0; OUT=$("$ROTA_BIN" --json round verify-base --base main) || rc=$?
+  [ "$rc" -eq 1 ] || fail "explicit red recheck should still report red: $OUT"
+  OUT=$("$ROTA_BIN" --json round freeze) || vfail
+  [ "$(jget data.freeze.active <<<"$OUT")" = false ] && [ "$(jget data.freeze.baseCheckOverride <<<"$OUT")" = true ] || fail "red recheck revoked manual clear: $OUT"
+  OUT=$("$ROTA_BIN" --json round summary --round 0) || vfail
+  [ "$(jget data.escapes <<<"$OUT")" = 1 ] || fail "repeat culprit inflated escape count: $OUT"
   "$ROTA_BIN" config set test.full '["true"]' >/dev/null
   git add -f .rota/config.json
   git commit -q -m 'repair verification configuration'
   OUT=$("$ROTA_BIN" --json round verify-base --base main) || vfail
   OUT=$("$ROTA_BIN" --json round freeze) || vfail
   [ "$(jget data.freeze.active <<<"$OUT")" = false ] || fail "verified recovery left the base frozen: $OUT"
+  [ "$(jget data.freeze.baseCheckOverride <<<"$OUT")" != true ] || fail "verified recovery kept manual override: $OUT"
   "$ROTA_BIN" config set test.fullWhere ci >/dev/null
   OUT=$("$ROTA_BIN" --json round verify-base --base main) || vfail
   [ "$(jget data.verdict <<<"$OUT")" = skipped ] || fail "CI base check should skip: $OUT"
+  "$ROTA_BIN" config set test.fullWhere local >/dev/null
+  "$ROTA_BIN" config set test.full '[]' >/dev/null
+  OUT=$("$ROTA_BIN" round verify-base --base main) || vfail
+  [[ "$OUT" == *'BASE-CHECK skipped — test.full empty'* ]] || fail "empty test.full skip reason was not truthful: $OUT"
 )
 rm -rf "$TMP_FREEZE"
 pass "freeze repair designation, audited recovery and green/reused/red/CI base checks"

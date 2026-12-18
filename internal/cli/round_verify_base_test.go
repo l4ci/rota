@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/landfreeze"
@@ -73,6 +74,17 @@ func TestRoundVerifyBaseOutcomes(t *testing.T) {
 				}
 			} else if calls != wantCalls {
 				t.Fatalf("shell calls=%d want=%d", calls, wantCalls)
+			}
+			if verdict == "red" {
+				var envelope struct{ Error struct{ Hint string } }
+				if err := json.Unmarshal([]byte(out), &envelope); err != nil {
+					t.Fatal(err)
+				}
+				for _, hint := range []string{"repair", "rota round verify-base", "rota round freeze --clear --reason <text>"} {
+					if !strings.Contains(envelope.Error.Hint, hint) || !strings.Contains(stderr, hint) {
+						t.Fatalf("red recovery hint missing %q in JSON/text: %s %s", hint, out, stderr)
+					}
+				}
 			}
 			t.Logf("%s command count=%d", verdict, calls)
 			rows, err := ledger.Load(root)
@@ -228,6 +240,24 @@ func TestRoundVerifyBaseDueCLI(t *testing.T) {
 			if code != 4 || data(t, out)["blockedBy"] != "base-due" || data(t, out)["changed"] != false || gittest.Run(t, root, "rev-parse", "main") != before {
 				t.Fatalf("red due CLI %s: %d %s %s", verb, code, out, stderr)
 			}
+			var envelope struct{ Error struct{ Hint string } }
+			if err := json.Unmarshal([]byte(out), &envelope); err != nil {
+				t.Fatal(err)
+			}
+			for _, hint := range []string{"repair", "rota round verify-base", "rota round freeze --clear --reason <text>"} {
+				if !strings.Contains(envelope.Error.Hint, hint) || !strings.Contains(stderr, hint) {
+					t.Fatalf("due recovery hint missing %q in JSON/text: %s %s", hint, out, stderr)
+				}
+			}
+
 		})
+	}
+}
+
+func TestRoundVerifyBaseEmptySkips(t *testing.T) {
+	root := workerProject(t, `{"test":{"baseEvery":5}}`)
+	code, out, stderr := rotaIn(t, root, "round", "verify-base", "--base", "main")
+	if code != 0 || !strings.Contains(out, "BASE-CHECK skipped — test.full empty") {
+		t.Fatalf("empty full should skip truthfully: %d %s %s", code, out, stderr)
 	}
 }

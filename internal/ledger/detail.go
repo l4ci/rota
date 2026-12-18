@@ -1,6 +1,12 @@
 package ledger
 
-import "github.com/l4ci/rota/internal/jsonx"
+import (
+	"strconv"
+	"strings"
+
+	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/tracker"
+)
 
 // Detail keys. Each entry kind's keys are listed here and nowhere else (the
 // fields of one verification suite are VerificationSuite's tags): the
@@ -12,6 +18,7 @@ const (
 	keyBundle      = "bundle"    // assign: the bundled issue ids, comma-joined
 	keyPlacement   = "placement" // assign: where the slot was placed and why
 	keyVerdict     = "verdict"   // gate, train
+	keyBase        = "base"
 	keyMergeCommit = "mergeCommit"
 	keyChecks      = "checks"
 	keySHA         = "sha"       // gate: the head the gate judged
@@ -223,11 +230,32 @@ func (e Entry) detailFloat(key string) (float64, bool) {
 func (e Entry) MergeCommit() string { return e.detailStr(keyMergeCommit) }
 
 // BaseCheckDetail records a full check of the base tree.
-func BaseCheckDetail(verdict, sha string, checks []string) *jsonx.Object {
-	return detail(keyVerdict, verdict, keySHA, sha, keyChecks, checks)
+func BaseCheckDetail(base, verdict, sha string, checks []string) *jsonx.Object {
+	return detail(keyBase, base, keyVerdict, verdict, keySHA, sha, keyChecks, checks)
 }
 
 // EscapeDetail records the landed commit and failed checks of an escape.
 func EscapeDetail(sha string, checks []string) *jsonx.Object {
 	return detail(keySHA, sha, keyChecks, checks)
+}
+
+// Base is the branch a base-check row verified; old baseless rows are unproven.
+func (e Entry) Base() string { return e.detailStr(keyBase) }
+
+// CulpritKey identifies one escaped PR or hand-pushed commit across ref spellings.
+func CulpritKey(pr, sha string) string {
+	pr = strings.TrimSpace(pr)
+	sha = strings.ToLower(strings.TrimSpace(sha))
+	if !(len(pr) >= 7 && strings.HasPrefix(sha, strings.ToLower(pr))) {
+		if n, ok := tracker.PRNumber(pr); ok {
+			return "pr:" + strconv.Itoa(n)
+		}
+	}
+	if sha != "" {
+		return "sha:" + sha
+	}
+	if pr != "" {
+		return "sha:" + strings.ToLower(pr)
+	}
+	return ""
 }

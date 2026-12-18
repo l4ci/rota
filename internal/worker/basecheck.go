@@ -12,11 +12,19 @@ import (
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/stamp"
 )
+
+// BaseRecoveryHint names the supported recovery paths for a held base.
+const BaseRecoveryHint = "land a verified repair, rerun rota round verify-base, or clear the freeze with rota round freeze --clear --reason <text>"
+
+func acceptedBaseCheck(verdict string) bool {
+	return verdict == "green" || verdict == "flake" || verdict == "green-excluded" || verdict == "flake-excluded"
+}
 
 // smallSince derives the count from ledger order or the verified commit's
 // first-parent history. Registry timestamps have only second precision.
@@ -55,6 +63,20 @@ func (e Env) firstParentHistory(ctx context.Context, root, sha string) (map[stri
 }
 
 func (e Env) baseAnchor(ctx context.Context, root, base string, entries []ledger.Entry) (baseAnchor, error) {
+	a, err := e.readBaseAnchor(ctx, root, base, entries)
+	if ctx.Err() != nil {
+		return baseAnchor{}, ctx.Err()
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return baseAnchor{}, err
+	}
+	if err != nil {
+		return e.unanchoredBase(ctx, root, base, entries)
+	}
+	return a, nil
+}
+
+func (e Env) readBaseAnchor(ctx context.Context, root, base string, entries []ledger.Entry) (baseAnchor, error) {
 	a := baseAnchor{}
 	p, err := verifiedBasePath(ctx, e.Git, root)
 	if err != nil {
@@ -86,7 +108,7 @@ func (e Env) baseAnchor(ctx context.Context, root, base string, entries []ledger
 	// Base-check rows share the project's one-count convention. Their append
 	// order, rather than their wall-clock stamps, determines the latest check.
 	for i, row := range entries {
-		if row.Kind == ledger.KindBaseCheck && (row.Verdict() == "green" || row.Verdict() == "flake") && row.GateSHA() != "" {
+		if row.Kind == ledger.KindBaseCheck && row.Base() == base && acceptedBaseCheck(row.Verdict()) && row.GateSHA() != "" {
 			a = baseAnchor{At: row.TS, SHA: row.GateSHA(), start: i + 1}
 		}
 	}
@@ -152,21 +174,52 @@ func (e Env) baseAnchor(ctx context.Context, root, base string, entries []ledger
 		}
 	}
 	if a.SHA != "" {
+		current, err := e.baseFirstParentHistory(ctx, root, base)
+		if err != nil {
+			return a, err
+		}
+		if !current[a.SHA] {
+			return a, fmt.Errorf("anchor is outside the base first-parent history")
+		}
 		return a, nil
 	}
-	// No evidence exists: count every small landing and retain the oldest
-	// known merge's first parent as the future bisect lower bound.
-	for _, row := range entries {
-		if row.Kind == ledger.KindGate && row.Verdict() == "pass" && row.Tier() == string(change.TierSmall) && row.MergeCommit() != "" {
-			sha, code := e.runGit(ctx, root, "rev-parse", "--verify", "--end-of-options", row.MergeCommit()+"^1")
-			if code != 0 {
-				return a, fmt.Errorf("cannot resolve oldest small landing's first parent")
-			}
-			a.SHA = sha
-			break
+	return e.unanchoredBase(ctx, root, base, entries)
+}
+
+func (e Env) baseFirstParentHistory(ctx context.Context, root, base string) (map[string]bool, error) {
+	ref := base
+	if remote, err := e.Remote(root); err == nil {
+		if _, code := e.runGit(ctx, root, "rev-parse", "--verify", "--end-of-options", remote+"/"+base+"^{commit}"); code == 0 {
+			ref = remote + "/" + base
 		}
 	}
-	return a, nil
+	return e.firstParentHistory(ctx, root, ref)
+}
+
+// Invalid optional evidence loses its optimization, never the recovery path.
+func (e Env) unanchoredBase(ctx context.Context, root, base string, entries []ledger.Entry) (baseAnchor, error) {
+	history, err := e.baseFirstParentHistory(ctx, root, base)
+	if ctx.Err() != nil {
+		return baseAnchor{}, ctx.Err()
+	}
+	if err != nil {
+		return baseAnchor{}, nil
+	}
+	for _, row := range entries {
+		if ctx.Err() != nil {
+			return baseAnchor{}, ctx.Err()
+		}
+		if row.Kind == ledger.KindGate && row.Verdict() == "pass" && row.Tier() == string(change.TierSmall) && row.MergeCommit() != "" {
+			sha, code := e.runGit(ctx, root, "rev-parse", "--verify", "--end-of-options", row.MergeCommit()+"^1")
+			if code == 0 && history[sha] {
+				return baseAnchor{SHA: sha}, nil
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		return baseAnchor{}, ctx.Err()
+	}
+	return baseAnchor{}, nil
 }
 
 // BaseCheckOpts pins the base branch and exact commit to verify.
@@ -176,6 +229,7 @@ type BaseCheckOpts struct{ Base, BaseSHA string }
 type BaseCheck struct {
 	Verdict, Commit, Culprit, By string
 	CulpritCommit                string
+	SkipReason                   string
 	Excluded                     bool
 	Failed                       []string
 	Count                        int
@@ -218,19 +272,9 @@ func (e Env) VerifyBase(ctx context.Context, root string, o BaseCheckOpts) (res 
 func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseCheck, error) {
 	e = e.WithDefaults().withContext(ctx)
 	res := BaseCheck{Commit: o.BaseSHA}
-	entries, err := ledger.Load(root)
-	if err != nil {
-		return res, err
-	}
-	anchor, err := e.baseAnchor(ctx, root, o.Base, entries)
-	if err != nil {
-		return res, err
-	}
-	res.Count = smallSince(entries, anchor)
 	cfg := e.GateConfig(root)
-	// The on-demand local check does not need CI check names when it skips.
 	if config.String(e.Config(root), "test.fullWhere") == WhereCI {
-		res.Verdict = "skipped"
+		res.Verdict, res.SkipReason = "skipped", "test.fullWhere ci"
 		return res, nil
 	}
 	if err := cfg.TestsErr(); err != nil {
@@ -240,8 +284,18 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 		return res, err
 	}
 	if len(cfg.Full) == 0 {
-		return res, fail(exitcode.ExitRefused, "base verification requires test.full")
+		res.Verdict, res.SkipReason = "skipped", "test.full empty"
+		return res, nil
 	}
+	entries, err := ledger.Load(root)
+	if err != nil {
+		return res, err
+	}
+	anchor, err := e.baseAnchor(ctx, root, o.Base, entries)
+	if err != nil {
+		return res, err
+	}
+	res.Count = smallSince(entries, anchor)
 	dir, cleanup, err := e.scratchTree(ctx, root, o.BaseSHA, "rota-train-")
 	if err != nil {
 		return res, err
@@ -262,7 +316,7 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 		if err := e.clearVerifiedFreeze(ctx, dir, o.Base); err != nil {
 			return res, err
 		}
-		res.Changed = frozen.Binds(o.Base)
+		res.Changed = frozen.Binds(o.Base) || frozen != nil && frozen.Base == o.Base && frozen.BaseCheckOverride
 		res.Verdict, res.By = "reused", rec.By
 		return res, nil
 	}
@@ -283,7 +337,11 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 	}
 	// Excluded failures are useful evidence, but not a clean full verification.
 	if len(vr.Excluded) != 0 {
-		res.Verdict, res.Excluded = "green", true
+		if err := e.endBaseOverride(ctx, dir, o.Base); err != nil {
+			return res, err
+		}
+		e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail(o.Base, "green-excluded", o.BaseSHA, cfg.Full)})
+		res.Verdict, res.Excluded, res.Changed = "green", true, true
 		return res, nil
 	}
 	tree, code := e.runGit(ctx, dir, "rev-parse", "HEAD^{tree}")
@@ -294,13 +352,16 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 		return res, err
 	}
 	if err := RecordVerifiedBase(ctx, e.Git, root, VerifiedBase{Base: o.Base, Commit: o.BaseSHA, Tree: tree, By: VerifiedByBase, At: stamp.Format(e.Now()), Commands: cfg.Full}); err != nil {
-		return res, err
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		fmt.Fprintln(e.Stderr, verifiedBaseNotSaved(err))
 	}
 	res.Changed = true
 	if err := e.clearVerifiedFreeze(ctx, dir, o.Base); err != nil {
 		return res, err
 	}
-	e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("green", o.BaseSHA, cfg.Full)})
+	e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail(o.Base, "green", o.BaseSHA, cfg.Full)})
 	res.Verdict = "green"
 	return res, nil
 }
@@ -327,19 +388,43 @@ func (e Env) baseDue(ctx context.Context, root, base string, adding int) (count 
 // checkDueBase is shared by the gate and train, both under the landing lock.
 func (e Env) checkDueBase(ctx context.Context, root, base, sha string, adding int) (BaseCheck, []string, error) {
 	e = e.WithDefaults().withContext(ctx)
-	count, due, err := e.baseDue(ctx, root, base, adding)
-	if err != nil || !due {
+	cfg := e.GateConfig(root)
+	every, err := cfg.BaseEvery()
+	if err != nil || every == 0 {
 		return BaseCheck{}, nil, err
 	}
+	skip := ""
 	if config.String(e.Config(root), "test.fullWhere") == WhereCI {
-		return BaseCheck{}, []string{"BASE-DUE skipped — test.fullWhere ci"}, nil
+		skip = "test.fullWhere ci"
+	} else {
+		if err := cfg.TestsErr(); err != nil {
+			return BaseCheck{}, nil, err
+		}
+		if len(cfg.Full) == 0 {
+			skip = "test.full empty"
+		}
+	}
+	if skip != "" {
+		return BaseCheck{Verdict: "skipped", SkipReason: skip}, []string{"BASE-DUE skipped — " + skip}, nil
+	}
+
+	project, found, err := (git.Repo{Dir: root, Runner: e.Git}).Base(ctx, e.GateConfig(root).BaseBranch)
+	if err != nil {
+		return BaseCheck{}, nil, err
+	}
+	if !found || base != project {
+		return BaseCheck{}, nil, nil
 	}
 	frozen, err := landfreeze.Load(ctx, e.Git, root)
 	if err != nil {
 		return BaseCheck{}, nil, err
 	}
-	if frozen != nil && !frozen.Active && frozen.Base == base && frozen.ClearedSHA == sha {
-		return BaseCheck{}, []string{"BASE-DUE skipped — landing freeze cleared at " + sha[:min(7, len(sha))]}, nil
+	if frozen != nil && !frozen.Active && frozen.Base == base && frozen.BaseCheckOverride {
+		return BaseCheck{}, []string{"BASE-DUE skipped — manual landing override"}, nil
+	}
+	count, due, err := e.baseDue(ctx, root, base, adding)
+	if err != nil || !due {
+		return BaseCheck{}, nil, err
 	}
 
 	entries, err := ledger.Load(root)
@@ -403,11 +488,11 @@ func (runner gateRun) stepBaseDue(result landing.GateResult, target GateTarget, 
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return finish(true, err)
 		}
-		g.verdict(landing.GateBaseDue, "BASE-CHECK unavailable — "+err.Error(), "repair the base or run rota round verify-base after recovery")
+		g.verdict(landing.GateBaseDue, "BASE-CHECK unavailable — "+err.Error(), BaseRecoveryHint)
 		return finish(true, nil)
 	}
 	if checked.Verdict == "red" {
-		g.verdict(landing.GateBaseDue, checked.Line(), "repair the base or run rota round verify-base after recovery")
+		g.verdict(landing.GateBaseDue, checked.Line(), BaseRecoveryHint)
 		return finish(true, nil)
 	}
 	return finish(false, nil)

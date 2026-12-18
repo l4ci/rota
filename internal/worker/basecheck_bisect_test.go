@@ -265,7 +265,7 @@ func TestBisectBaseSubjectAndRecovery(t *testing.T) {
 	}
 }
 
-func TestBaseCheckExcludedSuccessKeepsAnchorAndFreeze(t *testing.T) {
+func TestBaseCheckExcludedSuccessKeepsCleanRecordAndFreeze(t *testing.T) {
 	w := gateLedgerWorld(t, "full-check")
 	w.setLedger(ledgerEntry("TestFlaky", futureDay))
 	seedSmallLandings(t, w.dir, 5)
@@ -284,12 +284,12 @@ func TestBaseCheckExcludedSuccessKeepsAnchorAndFreeze(t *testing.T) {
 		return "--- FAIL: TestFlaky (0.00s)\nFAIL\n", 1
 	}
 	r, err := e.BaseCheck(bg, w.dir, BaseCheckOpts{Base: "main", BaseSHA: sha})
-	if err != nil || r.Verdict != "green" || !r.Excluded || r.Changed || r.Culprit != "" || calls != 1 || !strings.Contains(r.Line(), "anchor unchanged") {
+	if err != nil || r.Verdict != "green" || !r.Excluded || !r.Changed || r.Culprit != "" || calls != 1 || !strings.Contains(r.Line(), "cadence anchored") {
 		t.Fatalf("excluded result invented failure/evidence: %+v calls=%d %v", r, calls, err)
 	}
 	rows, err := ledger.Load(w.dir)
-	if err != nil || len(rows) != 5 {
-		t.Fatalf("excluded wrote rows: %+v %v", rows, err)
+	if err != nil || len(rows) != 6 {
+		t.Fatalf("excluded cadence row missing: %+v %v", rows, err)
 	}
 	frozen, err := landfreeze.Load(bg, git.Exec, w.dir)
 	if err != nil || !frozen.Active {
@@ -357,7 +357,7 @@ func TestPRFromSubject(t *testing.T) {
 	}
 }
 
-func TestBisectBaseMixedExclusionsKeepAnchor(t *testing.T) {
+func TestBisectBaseMixedExclusionsAnchorCadence(t *testing.T) {
 	w := gateLedgerWorld(t, "unused")
 	w.setConfig(`{"test":{"full":["known","new"]}}`)
 	w.setLedger(ledgerEntry("TestKnown", futureDay))
@@ -376,12 +376,12 @@ func TestBisectBaseMixedExclusionsKeepAnchor(t *testing.T) {
 	}
 	sha := gittest.Run(t, w.dir, "rev-parse", "main")
 	r, err := e.BaseCheck(bg, w.dir, BaseCheckOpts{Base: "main", BaseSHA: sha})
-	if err != nil || r.Verdict != "flake" || !r.Excluded || r.Culprit != "" || !strings.Contains(r.Line(), "BASE-CHECK flake") || !strings.Contains(r.Line(), "anchor unchanged") {
+	if err != nil || r.Verdict != "flake" || !r.Excluded || r.Culprit != "" || !strings.Contains(r.Line(), "BASE-CHECK flake") || !strings.Contains(r.Line(), "cadence anchored") {
 		t.Fatalf("mixed result=%+v %v", r, err)
 	}
 	rows, err := ledger.Load(w.dir)
-	if err != nil || len(rows) != 5 {
-		t.Fatalf("mixed exclusions moved anchor: %+v %v", rows, err)
+	if err != nil || len(rows) != 6 {
+		t.Fatalf("mixed exclusions cadence row missing: %+v %v", rows, err)
 	}
 	flakes, err := flakeledger.Load(w.dir)
 	if err != nil || len(flakes) != 1 || !slices.Equal(flakes[0].Tests, []string{"TestNew"}) {

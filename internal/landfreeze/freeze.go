@@ -22,18 +22,19 @@ import (
 
 // Record retains the cause and the latest clearance even when inactive.
 type Record struct {
-	Active      bool     `json:"active"`
-	Base        string   `json:"base"`
-	SHA         string   `json:"sha"`
-	PRs         []string `json:"prs"`
-	Checks      []string `json:"checks"`
-	CreatedAt   string   `json:"createdAt"`
-	RepairIssue string   `json:"repairIssue,omitempty"`
-	RepairPR    string   `json:"repairPR,omitempty"`
-	ClearedBy   string   `json:"clearedBy,omitempty"`
-	ClearedSHA  string   `json:"clearedSHA,omitempty"`
-	ClearedAt   string   `json:"clearedAt,omitempty"`
-	Reason      string   `json:"reason,omitempty"`
+	BaseCheckOverride bool     `json:"baseCheckOverride,omitempty"`
+	Active            bool     `json:"active"`
+	Base              string   `json:"base"`
+	SHA               string   `json:"sha"`
+	PRs               []string `json:"prs"`
+	Checks            []string `json:"checks"`
+	CreatedAt         string   `json:"createdAt"`
+	RepairIssue       string   `json:"repairIssue,omitempty"`
+	RepairPR          string   `json:"repairPR,omitempty"`
+	ClearedBy         string   `json:"clearedBy,omitempty"`
+	ClearedSHA        string   `json:"clearedSHA,omitempty"`
+	ClearedAt         string   `json:"clearedAt,omitempty"`
+	Reason            string   `json:"reason,omitempty"`
 }
 
 // Path resolves through the caller's git runner, including linked worktrees.

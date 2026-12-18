@@ -49,7 +49,7 @@ func TestBaseAnchor(t *testing.T) {
 	if err != nil || !a.At.Equal(at) || a.SHA != first {
 		t.Fatalf("record anchor=%+v err=%v", a, err)
 	}
-	rows = append(rows, ledger.Entry{TS: at.Add(3 * time.Minute), Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("flake", next, nil)}, ledger.Entry{TS: at.Add(4 * time.Minute), Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("red", "red", nil)})
+	rows = append(rows, ledger.Entry{TS: at.Add(3 * time.Minute), Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("main", "flake", next, nil)}, ledger.Entry{TS: at.Add(4 * time.Minute), Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("main", "red", "red", nil)})
 	a, err = e.baseAnchor(bg, root, "main", rows)
 	if err != nil || !a.At.Equal(at.Add(3*time.Minute)) || a.SHA != next || smallSince(rows, a) != 0 {
 		t.Fatalf("flake anchor=%+v err=%v", a, err)
@@ -103,7 +103,7 @@ func TestBaseCheckSameSecondAnchorEvidence(t *testing.T) {
 	landed := gittest.Run(t, root, "rev-parse", "HEAD")
 	at := time.Date(2026, 1, 1, 0, 0, 0, 100000000, time.UTC)
 	for _, row := range []ledger.Entry{
-		{TS: at, Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("green", sha, nil)},
+		{TS: at, Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail("main", "green", sha, nil)},
 		{TS: at.Add(100 * time.Millisecond), Kind: ledger.KindGate, Detail: ledger.GateDetailAt("pass", "small", nil, "head", landed)},
 	} {
 		if err := ledger.Append(root, row); err != nil {

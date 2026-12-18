@@ -57,13 +57,10 @@ func roundVerifyBase(fs *flag.FlagSet) RunFunc {
 		switch r.Verdict {
 		case "reused":
 			text = fmt.Sprintf("BASE-VERIFIED %s — already verified at %s by %s", base, strutil.ShortSHA(r.Commit), r.By)
-		case "skipped":
-			text = "BASE-CHECK skipped — test.fullWhere ci"
-
 		}
 		res := Result{Data: d, Text: text}
 		if r.Verdict == "red" {
-			return res, &Error{Exit: ExitFailed, Message: "base verification failed"}
+			return res, &Error{Exit: ExitFailed, Message: "base verification failed", Hint: worker.BaseRecoveryHint}
 		}
 		return res, nil
 	}

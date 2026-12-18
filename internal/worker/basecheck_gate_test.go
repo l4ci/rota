@@ -286,7 +286,7 @@ func TestIntegrationBuildSkipsDueBaseCheck(t *testing.T) {
 	}
 }
 
-func TestManualFreezeClearAllowsDueLandingAtExactTree(t *testing.T) {
+func TestManualFreezeClearAllowsDueLandingUntilVerification(t *testing.T) {
 	w := tierWorld(t, map[string]string{"x.go": "repair bypass"})
 	w.setConfig(`{"test":{"full":["base-full"],"small":["member-small"],"baseEvery":5},"change":{"smallBelow":100,"smallPaths":["*.go"]}}`)
 	seedSmallLandings(t, w.dir, 5)
@@ -319,8 +319,8 @@ func TestManualFreezeClearAllowsDueLandingAtExactTree(t *testing.T) {
 		t.Fatal("fixture did not land")
 	}
 	checked, _, err := e.checkDueBase(bg, w.dir, "main", next, 1)
-	if err != nil || checked.Verdict != "red" {
-		t.Fatalf("clear override leaked to a changed base: %+v %v", checked, err)
+	if err != nil || checked.Verdict != "" {
+		t.Fatalf("clear override expired on changed base: %+v %v", checked, err)
 	}
 }
 

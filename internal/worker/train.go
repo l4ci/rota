@@ -606,11 +606,11 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return p.trainPlan, p.res, true, err
 			}
-			res.Verdict, res.Err = landing.GateBaseDue, "BASE-CHECK unavailable — "+err.Error()
+			res.Verdict, res.Err, res.Hint = landing.GateBaseDue, "BASE-CHECK unavailable — "+err.Error(), BaseRecoveryHint
 			return p.trainPlan, p.res, true, nil
 		}
 		if checked.Verdict == "red" {
-			res.Verdict, res.Err = landing.GateBaseDue, checked.Line()
+			res.Verdict, res.Err, res.Hint = landing.GateBaseDue, checked.Line(), BaseRecoveryHint
 			return p.trainPlan, p.res, true, nil
 		}
 	}
@@ -1239,7 +1239,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 		res.Verdict = landing.GatePass
 	}
 	if res.Verdict == landing.GatePass && passing == len(res.Members) && passing > 0 && prefix.walked.ClearsFreeze() {
-		if err := e.clearVerifiedFreeze(ctx, root, o.Base); err != nil {
+		if err := e.clearLandedFreeze(ctx, root, o.Base, prefix.walked); err != nil {
 			return res, err
 		}
 	}

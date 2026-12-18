@@ -471,12 +471,24 @@ func TestFoldCountsEscapes(t *testing.T) {
 		{TS: at(10), Round: 7, Kind: KindDone, Issue: "1", Slot: "nia", PR: "#7"},
 		{TS: at(-10), Round: 7, Kind: KindEscape, PR: "#7", Detail: EscapeDetail("bad-a", []string{"full"})},
 		{TS: at(40), Round: 7, Kind: KindEscape, PR: "#8", Detail: EscapeDetail("bad-b", []string{"full"})},
-		{TS: at(50), Round: 7, Kind: KindBaseCheck, Detail: BaseCheckDetail("flake", "tip", nil)},
+		{TS: at(50), Round: 7, Kind: KindBaseCheck, Detail: BaseCheckDetail("main", "flake", "tip", nil)},
 		{TS: at(60), Round: 8, Kind: KindEscape, PR: "#9", Detail: EscapeDetail("other", nil)},
 	}
 	s := Fold(entries, []gate.Record{{TS: at(-1)}, {TS: at(11)}}, 7)
 	got, _ := s.Object().Get("escapes")
 	if got != 2 || !strings.Contains(s.Text(), "Escapes: 2") || len(s.Issues) != 1 || len(s.Slots) != 1 || len(s.Audit) != 0 {
 		t.Fatalf("escapes=%v issues=%+v slots=%+v audit=%+v text=%s", got, s.Issues, s.Slots, s.Audit, s.Text())
+	}
+}
+
+func TestFoldCountsDistinctEscapeCulprits(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	entries := []Entry{{TS: at(0), Round: 7, Kind: KindAssign, Issue: "1", Slot: "nia"}, {TS: at(10), Round: 7, Kind: KindDone, Issue: "1", Slot: "nia"}}
+	for i, pr := range []string{"#7", "7", "https://github.com/o/r/pull/7", "#8", "aaaaaaa", sha, ""} {
+		entries = append(entries, Entry{TS: at(20 + i), Round: 7, Kind: KindEscape, PR: pr, Detail: EscapeDetail(sha, nil)})
+	}
+	s := Fold(entries, []gate.Record{{TS: at(11)}}, 7)
+	if s.Escapes != 3 || len(s.Issues) != 1 || len(s.Slots) != 1 || len(s.Audit) != 0 {
+		t.Fatalf("duplicate culprit rows inflated summary: %+v", s)
 	}
 }
