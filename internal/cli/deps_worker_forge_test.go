@@ -4,7 +4,9 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/l4ci/rota/internal/land/forgeconfirm"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -79,5 +81,41 @@ func TestWorkerEnvForgeSkipsReadCache(t *testing.T) {
 		if second := len(calls) - first; second != first {
 			t.Errorf("%s: the repeat made %d forge calls, the first %d: it was served from the read cache", name, second, first)
 		}
+	}
+}
+
+// A real CLI worker forge must observe a merge SHA that appears after its
+// first read even though Deps has the invocation's shared ReadCache.
+func TestWorkerEnvForgeWaitsForLaggingMergeSHA(t *testing.T) {
+	d := testDeps()
+	if d.ReadCache == nil {
+		t.Fatal("fixture must carry the production read cache")
+	}
+	reads := 0
+	d.TrackerOptions = []tracker.Option{tracker.WithExec(func(_ context.Context, cmd proc.Cmd) (proc.Result, error) {
+		if !strings.HasPrefix(strings.Join(cmd.Args, " "), "pr view 7 ") {
+			t.Fatalf("unexpected forge call: %v", cmd.Args)
+		}
+		reads++
+		out := `{"headRefName":"dana/7-x","state":"MERGED","mergeCommit":null}`
+		if reads >= 2 {
+			out = `{"headRefName":"dana/7-x","state":"MERGED","mergeCommit":{"oid":"bbbb2222"}}`
+		}
+		return proc.Result{Stdout: out}, nil
+	}, func(string) (string, error) { return "/fake/gh", nil })}
+	f, err := d.workerEnv().Forge("github", t.TempDir(), tracker.Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var elapsed time.Duration
+	sha, err := forgeconfirm.Await(func() (string, string, error) {
+		info, err := f.PRView(context.Background(), 7)
+		return info.State, info.MergeSHA, err
+	}, func() error { elapsed += 2 * time.Second; return nil })
+	if err != nil || sha != "bbbb2222" {
+		t.Fatalf("sha=%q err=%v reads=%d; want the merge commit visible on the second read", sha, err, reads)
+	}
+	if reads != 2 || elapsed != 2*time.Second {
+		t.Errorf("reads=%d elapsed=%v, want 2/2s", reads, elapsed)
 	}
 }

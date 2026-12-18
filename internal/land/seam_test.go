@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/proc"
@@ -41,10 +42,13 @@ func TestMergeForgeThroughTheAdapters(t *testing.T) {
 		sha             string
 		errHas          string
 	}{
-		{name: "github merged", provider: "github", merge: ok, read: view(`{"mergeCommit":{"oid":"mmmm"}}`), want: landed, sha: "mmmm"},
+		{name: "github merged", provider: "github", merge: ok, read: view(`{"state":"MERGED","mergeCommit":{"oid":"mmmm"}}`), want: landed, sha: "mmmm"},
 		{name: "github rejected", provider: "github", merge: broke, want: refused, errHas: "boom"},
 		{name: "github read fails", provider: "github", merge: ok, read: broke, want: unconfirmed, errHas: "boom"},
-		{name: "github no merge commit", provider: "github", merge: ok, read: view(`{"mergeCommit":null}`), want: unconfirmed, errHas: "cannot read the merge commit"},
+		{name: "github no merge commit", provider: "github", merge: ok, read: view(`{"state":"MERGED","mergeCommit":null}`), want: unconfirmed, errHas: "cannot read the merge commit"},
+		{name: "github unmerged with stale commit", provider: "github", merge: ok, read: view(`{"state":"OPEN","mergeCommit":{"oid":"mmmm"}}`), want: refused, errHas: "nothing was merged"},
+		{name: "gitlab unmerged with stale commit", provider: "gitlab", merge: ok, read: view(`{"state":"opened","merge_commit_sha":"mmmm"}`), want: refused, errHas: "nothing was merged"},
+		{name: "gitlab locked", provider: "gitlab", merge: ok, read: view(`{"state":"locked"}`), want: unconfirmed, errHas: "locked"},
 		{name: "gitlab merge commit", provider: "gitlab", merge: ok, read: view(`{"state":"merged","merge_commit_sha":"mmmm"}`), want: landed, sha: "mmmm"},
 		{name: "gitlab squash", provider: "gitlab", merge: ok, read: view(`{"state":"merged","merge_commit_sha":null,"squash_commit_sha":"ssss"}`), want: landed, sha: "ssss"},
 		{name: "gitlab fast-forward on base", provider: "gitlab", merge: ok, read: ff, fetch: ok, ancestor: ok, want: landed, sha: head},
@@ -87,7 +91,7 @@ func TestMergeForgeThroughTheAdapters(t *testing.T) {
 				return git.Result{Stderr: r.out, ExitCode: r.code}, nil
 			}
 			a, err := tracker.New(context.Background(), tracker.Settings{Provider: c.provider}, "", "/repo",
-				tracker.WithExec(exec, func(string) (string, error) { return "/fake", nil }), tracker.WithGit(run))
+				tracker.WithExec(exec, func(string) (string, error) { return "/fake", nil }), tracker.WithGit(run), func(c *tracker.CLI) { c.Sleep = func(time.Duration) {} })
 			if err != nil {
 				t.Fatal(err)
 			}

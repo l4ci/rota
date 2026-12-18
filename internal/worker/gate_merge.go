@@ -7,6 +7,7 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/land"
+	"github.com/l4ci/rota/internal/land/forgeconfirm"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
@@ -130,26 +131,23 @@ func (g *gateRun) awaitMerged() (sha string, done bool) {
 			wait = time.Duration(f * float64(time.Second))
 		}
 	}
-	var state, body, title, head string
-	for i := 0; i < 5; i++ {
-		info, ok := g.prInfo()
-		if !ok {
+	var info tracker.PRInfo
+	sha, err := forgeconfirm.Await(func() (string, string, error) {
+		var err error
+		n, _ := strconv.Atoi(g.prNum)
+		info, err = g.forge.PRView(g.ctx, n)
+		return info.State, info.MergeSHA, err
+	}, func() error { g.e.Sleep(wait); return nil })
+	if err != nil {
+		var notMerged *forgeconfirm.NotMergedError
+		if errors.As(err, &notMerged) {
+			g.verdict(landing.GateNotMerged, fmt.Sprintf("NOT-MERGED %s — PR %s is %s after the merge call; nothing is on %s", g.o.Slot, g.prNum, notMerged.State, g.o.Base), "")
+		} else {
 			g.broke(fmt.Sprintf("could not re-read PR %s after merging", g.prNum))
-			return "", true
 		}
-		state, sha, body, title, head = info.State, info.MergeSHA, info.Body, info.Title, info.Head
-		if state == "MERGED" && sha != "" {
-			break
-		}
-		if state != "MERGED" || i < 4 {
-			g.e.Sleep(wait)
-		}
-	}
-	if state != "MERGED" {
-		g.verdict(landing.GateNotMerged, fmt.Sprintf("NOT-MERGED %s — PR %s is %s after the merge call; nothing is on %s", g.o.Slot, g.prNum, state, g.o.Base), "")
 		return "", true
 	}
-	src := tracker.ClosingSource{Body: body, Title: title, Branch: head}
+	src := tracker.ClosingSource{Body: info.Body, Title: info.Title, Branch: info.Head}
 	if g.closeMerged(src) {
 		g.releaseClaimLabels(src)
 	}

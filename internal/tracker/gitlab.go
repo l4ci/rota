@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/land/forgeconfirm"
 	"github.com/l4ci/rota/internal/strutil"
 )
 
@@ -556,19 +558,30 @@ func (g *GitLab) PRMerge(ctx context.Context, pr int, o MergeOpts) (string, erro
 		MergeCommitSHA string `json:"merge_commit_sha"`
 		SquashSHA      string `json:"squash_commit_sha"`
 	}
-	if err := g.json(ctx, []string{"mr", "view", n, "--output", "json"}, &d); err != nil {
+	sha, err := forgeconfirm.Await(func() (string, string, error) {
+		// Reset fields absent from a later response instead of retaining old data.
+		d.State, d.SHA, d.TargetBranch, d.MergeCommitSHA, d.SquashSHA = "", "", "", "", ""
+		err := g.freshJSON(ctx, []string{"mr", "view", n, "--output", "json"}, &d)
+		sha := d.MergeCommitSHA
+		if sha == "" {
+			sha = d.SquashSHA
+		}
+		return gitlabPRState(d.State), sha, err
+	}, func() error { return g.cli.sleep(ctx, 2*time.Second) })
+	var notMerged *forgeconfirm.NotMergedError
+	if errors.As(err, &notMerged) && !strings.EqualFold(d.State, "locked") {
+		return "", failed("MR %d is %s after the merge call (a scheduled auto-merge?); nothing was merged", pr, d.State)
+	}
+	if err != nil {
+		if strings.EqualFold(d.State, "locked") && errors.As(err, &notMerged) {
+			err = failed("MR %d is locked after the merge call; merge still pending", pr)
+		}
 		return "", &UnconfirmedError{PR: pr, Err: err}
 	}
-	switch {
-	case d.MergeCommitSHA != "":
-		return d.MergeCommitSHA, nil
-	case d.SquashSHA != "":
-		return d.SquashSHA, nil
-	case strings.EqualFold(d.State, "locked"):
-		return "", &UnconfirmedError{PR: pr, Err: failed("MR %d is locked after the merge call; merge still pending", pr)}
-	case gitlabPRState(d.State) != "MERGED":
-		return "", failed("MR %d is %s after the merge call (a scheduled auto-merge?); nothing was merged", pr, d.State)
-	case d.SHA == "" || d.TargetBranch == "":
+	if sha != "" {
+		return sha, nil
+	}
+	if d.SHA == "" || d.TargetBranch == "" {
 		return "", &UnconfirmedError{PR: pr, SHA: d.SHA, Err: failed("cannot read the merge commit of MR %d", pr)}
 	}
 	if err := g.onBase(ctx, pr, d.SHA, d.TargetBranch); err != nil {
