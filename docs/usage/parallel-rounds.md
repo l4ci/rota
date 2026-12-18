@@ -2025,9 +2025,51 @@ Adopt refuses `claimed` only if the current holder is stale or authoritative cla
 shows that the branch's former claim was released and replaced. Fresh different holders
 without that evidence do not prevent adoption; unreadable history is warned and skipped.
 
+## Periodic checks after small landings
+
+Set `test.baseEvery` to check the base after a batch of small-tier landings:
+
+```bash
+rota config set test.baseEvery 5
+rota round verify-base
+```
+
+With `5`, five small-tier PRs may land before the next small landing checks
+`test.full` on the base. A train checks first when its small members would take
+the count past five. Docs-tier landings do not count. The default, `0`, disables
+automatic checks; `rota round verify-base` remains available on demand.
+
+The check runs on the resolved base tip in a scratch worktree under the landing
+lock. Automatic checks apply only to the project base. A green check moves its
+anchor; the count comes from the project ledger, without a stored counter. An
+explicit check on another base cannot change the project base’s anchor. Missing
+or unusable anchor evidence makes the count conservative and does not prevent a
+fresh check. An on-demand check runs no test commands when the tree
+and full command list already match a clean verification record. Projects using
+`test.fullWhere ci`, or without `test.full`, skip this local check with a note.
+
+A red check reruns the failed tests at the tip. If they pass, rota records a flake
+and allows the landing. Otherwise it bisects first-parent commits since the last
+anchor, names the culprit PR (or the commit when its subject names no PR), and
+freezes further landings. The waiting gate or train reports `base-due`; it does
+not blame the waiting worker. `rota round summary` counts these findings as
+`Escapes`, counting each culprit once per round. Cancellation records no culprit or new anchor. If a red rerun has
+no commits after the verified anchor, diagnosis stops with a “culprit
+undetermined” error and records no escape.
+
+Use a designated repair, a clean green `rota round verify-base`, or the explicit
+freeze-clear override to recover; see [Recover a frozen base](#recover-a-frozen-base).
+A manual clear remains effective across subsequent landings, even when the local
+base checkout lags the remote. A successful base check or a full verified repair
+ends the override; an on-demand red check does not revoke it. A fresh failure
+after a landing can still freeze the queue. Runs accepted through known
+test-ledger exclusions move the cadence anchor without creating clean verification
+evidence or clearing an active freeze.
+
 ## Recover a frozen base
 
-A failed verification after a landing freezes the landing queue. `rota round status`
+A failed verification after a landing, or a reproduced red periodic base check,
+freezes the landing queue. `rota round status`
 and the prompt digest show the frozen base, SHA and failed checks. Gate, train,
 assign and transfers to workers refuse unrelated work until recovery. This
 includes continuing queued PRs after review or a failed gate, and retrying an

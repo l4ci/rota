@@ -26,14 +26,16 @@ const File = "ledger.jsonl"
 
 // Entry kinds.
 const (
-	KindAssign   = "assign"
-	KindDone     = "done"
-	KindBlocked  = "blocked"
-	KindBounce   = "bounce"
-	KindTransfer = "transfer"
-	KindPick     = "pick"
-	KindPark     = "park"
-	KindGate     = "gate"
+	KindAssign    = "assign"
+	KindDone      = "done"
+	KindBlocked   = "blocked"
+	KindBounce    = "bounce"
+	KindTransfer  = "transfer"
+	KindPick      = "pick"
+	KindPark      = "park"
+	KindGate      = "gate"
+	KindBaseCheck = "base-check"
+	KindEscape    = "escape"
 	// KindVerification records one measured local verification tier, including failed runs.
 	KindVerification = "verification"
 	// KindTrain records one completed train invocation, rather than a member.

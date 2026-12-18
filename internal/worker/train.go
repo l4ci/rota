@@ -590,6 +590,30 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 	}
 	p = t.pickTier(p)
 	res = &p.res
+	if o.Integration == "" && !o.NoVerify && !e.repairNeedsFullTiers(ctx, root, o.Base) {
+		adding := 0
+		for _, m := range res.Members {
+			if m.Tier == string(change.TierSmall) {
+				adding++
+			}
+		}
+		checked, notes, err := e.checkDueBase(ctx, root, o.Base, baseSHA, adding)
+		res.Notes = append(res.Notes, notes...)
+		if err != nil {
+			if ctx.Err() != nil {
+				return p.trainPlan, p.res, true, ctx.Err()
+			}
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return p.trainPlan, p.res, true, err
+			}
+			res.Verdict, res.Err, res.Hint = landing.GateBaseDue, "BASE-CHECK unavailable — "+err.Error(), BaseRecoveryHint
+			return p.trainPlan, p.res, true, nil
+		}
+		if checked.Verdict == "red" {
+			res.Verdict, res.Err, res.Hint = landing.GateBaseDue, checked.Line(), BaseRecoveryHint
+			return p.trainPlan, p.res, true, nil
+		}
+	}
 	t.cache.retainBase(baseSHA)
 	start := baseSHA
 	if p.integration != nil {
@@ -1160,7 +1184,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 				landSlot = m.PR
 			}
 		}
-		gr, err := shielded.gateWithInput(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round}, &p.in)
+		gr, err := shielded.gateWithInput(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandTier: m.Tier, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round}, &p.in)
 		res.Members[i].MergeCommit = gr.MergeCommit
 		res.Notes = appendNew(res.Notes, gr.Notes...)
 		res.Notes = appendNew(res.Notes, gr.Warnings...)
@@ -1215,7 +1239,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 		res.Verdict = landing.GatePass
 	}
 	if res.Verdict == landing.GatePass && passing == len(res.Members) && passing > 0 && prefix.walked.ClearsFreeze() {
-		if err := e.clearVerifiedFreeze(ctx, root, o.Base); err != nil {
+		if err := e.clearLandedFreeze(ctx, root, o.Base, prefix.walked); err != nil {
 			return res, err
 		}
 	}

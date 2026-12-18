@@ -1249,3 +1249,40 @@ func TestLaterPhaseFailureKeepsTheMergeState(t *testing.T) {
 		t.Fatalf("second tick gated %v and woke %v", f.gated, r2.New)
 	}
 }
+
+func TestTrainBaseDueIsHold(t *testing.T) {
+	f := twoDone()
+	f.trainOut = func([]string) TrainRun {
+		return TrainRun{Refused: true, Result: landing.TrainResult{Verdict: "base-due", Err: "BASE-CHECK red", Members: []landing.TrainMember{{Target: "a"}, {Target: "b"}}}}
+	}
+	e := f.env()
+	e.Head = func(_ context.Context, target string) (string, error) { return target + ":head", nil }
+	r, err := Run(context.Background(), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.FailedHeads) != 0 || len(r.NeedsYou) != 0 || holdOf(r, "a") == "" || holdOf(r, "b") == "" {
+		t.Fatalf("base-due must hold without bouncing: failedHeads=%v needs=%+v holds=%+v", r.FailedHeads, r.NeedsYou, r.Holds)
+	}
+	e.Held, e.FailedHeads = r.Held, r.FailedHeads
+	f.trained = nil
+	if _, err := Run(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.trained) != 1 {
+		t.Fatalf("base-due must retry without a new head: %v", f.trained)
+	}
+}
+
+func TestGateBaseDueIsHold(t *testing.T) {
+	f := &fake{slots: []Slot{{Name: "a", State: "done", PR: "#1"}}}
+	f.gateOut = func(string) GateRun {
+		return GateRun{Refused: true, Result: landing.GateResult{Verdict: "base-due", Err: "BASE-CHECK red"}}
+	}
+	e := f.env()
+	e.Head = func(_ context.Context, target string) (string, error) { return target + ":head", nil }
+	r, err := Run(context.Background(), e)
+	if err != nil || len(r.NeedsYou) != 0 || len(r.FailedHeads) != 0 || holdOf(r, "a") == "" {
+		t.Fatalf("base-due gate must hold without bounce: %+v err=%v", r, err)
+	}
+}

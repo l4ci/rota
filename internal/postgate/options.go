@@ -44,6 +44,8 @@ type GateOpts struct {
 	// only lands. It does not verify (no NO-VERIFY note either: the train
 	// reports its own) and does not refuse a branch behind the base only
 	// because an earlier train member landed.
+	// LandTier records the member tier already selected by the train.
+	LandTier     string
 	LandVerified bool
 	// LandVerifiedTip binds an integration PR's LandVerified to the tip its
 	// train verified (#3096): a head pinned anywhere else refuses the merge,

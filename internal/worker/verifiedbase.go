@@ -17,6 +17,7 @@ import (
 
 // Verifiers identify the landing operation that ran the full commands locally.
 const (
+	VerifiedByBase  = "verify-base"
 	VerifiedByGate  = "gate"
 	VerifiedByTrain = "train"
 )

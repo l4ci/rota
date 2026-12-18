@@ -112,7 +112,7 @@ func paneDone(prev string, s *Slot, r PollRow) (e ledger.Entry, ok bool) {
 // entry when the PR landed. A target no slot owns (queued record, external PR)
 // has no slot name.
 func gateLedger(env Env, m *landing.RoundMemo, root string, t GateTarget, res landing.GateResult) {
-	e := ledger.Entry{Kind: ledger.KindGate, Issue: t.Issue, Slot: t.Name, PR: cmp.Or(res.PR, t.PR), Detail: ledger.GateDetailAt(res.Verdict, res.Tier, tierSkipped(res.Skipped), cmp.Or(res.CheckedHead, res.SHA))}
+	e := ledger.Entry{Kind: ledger.KindGate, Issue: t.Issue, Slot: t.Name, PR: cmp.Or(res.PR, t.PR), Detail: ledger.GateDetailAt(res.Verdict, res.Tier, tierSkipped(res.Skipped), cmp.Or(res.CheckedHead, res.SHA), res.MergeCommit)}
 	rec := env.ledgerIn(m)
 	rec.Note(root, e)
 	switch {

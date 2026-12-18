@@ -92,7 +92,9 @@ func (e Env) freezeRecovery(ctx context.Context, root string, o FreezeOpts, r *l
 		if err := gatepolicy.Clear(root, config.AutonomyLevel(e.Config(root)), e.Now(), gatepolicy.FreezeClear, "rota round freeze", r.Base, gatepolicy.Confirm{Given: true, Note: note}, nil); err != nil {
 			return nil, err
 		}
-		return e.markCleared(ctx, root, r, sha, o.Reason), nil
+		out := e.markCleared(ctx, root, r, sha, o.Reason)
+		out.BaseCheckOverride = true
+		return out, nil
 	}
 	sha, err := e.recoveryHead(ctx, root, r.Base)
 	if err != nil {
@@ -187,6 +189,7 @@ func (e Env) markCleared(ctx context.Context, root string, r *landfreeze.Record,
 		who = "unknown"
 	}
 	r.Active = false
+	r.BaseCheckOverride = false
 	r.ClearedBy, r.ClearedSHA, r.ClearedAt, r.Reason = who, sha, stamp.Format(e.Now()), reason
 	return r
 }
@@ -255,13 +258,25 @@ func (runner gateRun) stepClearFreeze(result landing.GateResult) (struct{}, land
 	if g.o.CheckOnly || skipsGateVerify(g.o) || g.res.Verdict != landing.GatePass || !g.res.Evidence.ClearsFreeze() {
 		return finish(false, nil)
 	}
-	return finish(false, g.e.clearVerifiedFreeze(g.ctx, g.root, g.o.Base))
+	return finish(false, g.e.clearLandedFreeze(g.ctx, g.root, g.o.Base, g.res.Evidence))
 }
 
 func (e Env) clearVerifiedFreeze(ctx context.Context, root, base string) error {
+	return e.clearFreeze(ctx, root, base, true)
+}
+
+// Cheap tiers may clear no active freeze and must not end a manual override.
+func (e Env) clearLandedFreeze(ctx context.Context, root, base string, ev landing.Evidence) error {
+	return e.clearFreeze(ctx, root, base, ev.Tier == landing.FullTier && ev.FullPassed)
+}
+
+func (e Env) clearFreeze(ctx context.Context, root, base string, endOverride bool) error {
 	return e.updateFreeze(ctx, root, func(r *landfreeze.Record, readErr error) (*landfreeze.Record, error) {
-		if readErr != nil || !r.Binds(base) {
+		if readErr != nil || r == nil || r.Base != base || (!r.Active && !r.BaseCheckOverride) {
 			return nil, readErr
+		}
+		if !r.Active && r.BaseCheckOverride && !endOverride {
+			return nil, nil
 		}
 		sha, code := e.runGit(ctx, root, "rev-parse", "HEAD")
 		if code != 0 {
@@ -287,4 +302,16 @@ func (e Env) updateFreeze(ctx context.Context, root string, fn func(r *landfreez
 		return err
 	}
 	return landfreeze.Save(p, out)
+}
+
+// Accepted cadence checks can end an inactive override without claiming the
+// clean evidence required to lift an active freeze.
+func (e Env) endBaseOverride(ctx context.Context, root, base string) error {
+	return e.updateFreeze(ctx, root, func(r *landfreeze.Record, err error) (*landfreeze.Record, error) {
+		if err != nil || r == nil || r.Base != base || r.Active || !r.BaseCheckOverride {
+			return nil, err
+		}
+		r.BaseCheckOverride = false
+		return r, nil
+	})
 }
