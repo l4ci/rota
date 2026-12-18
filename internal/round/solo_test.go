@@ -224,6 +224,7 @@ func TestReportRefusals(t *testing.T) {
 		{"unknown state", ReportOpts{Slot: "ben", State: "finished"}, exitcode.ExitUsage},
 		{"no state", ReportOpts{Slot: "ben"}, exitcode.ExitUsage},
 		{"bad pr", ReportOpts{Slot: "ben", State: "done", PR: "soon"}, exitcode.ExitUsage},
+		{"zero pr", ReportOpts{Slot: "ben", State: "done", PR: "0"}, exitcode.ExitUsage},
 		{"unknown slot", ReportOpts{Slot: "zed", State: "done"}, exitcode.ExitResolution},
 	}
 	for _, c := range cases {
@@ -240,6 +241,13 @@ func TestReportRefusals(t *testing.T) {
 		if exitOf(err) != exitcode.ExitUsage {
 			t.Errorf("host %q: %v, want exit 2", h, err)
 		}
+	}
+}
+
+func TestReportAcceptsAGitLabMergeRequestRef(t *testing.T) {
+	f := soloAssign(t)
+	if _, err := f.env.ReportSlot(bg, f.root, ReportOpts{Slot: "ben", State: "done", PR: "!12"}); err != nil {
+		t.Fatalf("--pr !12: %v", err)
 	}
 }
 

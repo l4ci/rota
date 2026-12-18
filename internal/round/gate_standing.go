@@ -7,6 +7,7 @@ import (
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/strutil"
+	"github.com/l4ci/rota/internal/tracker"
 )
 
 // GateStanding is a slot's last gate verdict on record against its PR's head.
@@ -66,12 +67,14 @@ func (e Env) Standing(ctx context.Context, root string, entries []ledger.Entry, 
 	return StandingOf(entries, slot, pr, head)
 }
 
-// samePR compares two PR references (`#9` or a pull URL) by number; a missing
-// side matches.
+// samePR compares two PR references by number through tracker.PRNumber, the one
+// PR-ref grammar. A missing side matches anything; a ref with no number (or 0)
+// matches nothing.
 func samePR(a, b string) bool {
 	if a == "" || b == "" {
 		return true
 	}
-	num := func(s string) string { return s[strings.LastIndexAny(s, "#/")+1:] }
-	return num(a) == num(b)
+	m, okA := tracker.PRNumber(a)
+	n, okB := tracker.PRNumber(b)
+	return okA && okB && m == n
 }
