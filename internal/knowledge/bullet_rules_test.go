@@ -20,6 +20,32 @@ func rulesStore(t *testing.T, content string) (Store, string) {
 	return s, km
 }
 
+func TestReplaceWrappedFragment(t *testing.T) {
+	const in = "## A\n\n- **One** — first <!-- 2026-01-01 sha:abc1234 -->\n  second\n\nprose\n- **Two** — kept\n"
+	s, km := rulesStore(t, in)
+	res, err := s.Replace("", "A", "first\n  second", "x")
+	if err != nil || !res.Changed {
+		t.Fatalf("Replace = %+v, %v; want changed", res, err)
+	}
+	const want = "## A\n\n- **One** — x <!-- 2026-01-01 sha:abc1234 -->\n\nprose\n- **Two** — kept\n"
+	if got := readKM(t, km); got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
+func TestReplaceEveryOccurrenceKeepsStamp(t *testing.T) {
+	const in = "## A\n\n- **One** — 2026 2026 <!-- 2026-01-01 sha:abc1234 -->\n  2026\n"
+	s, km := rulesStore(t, in)
+	res, err := s.Replace("", "A", "2026", "Y")
+	if err != nil || !res.Changed {
+		t.Fatalf("Replace = %+v, %v; want changed", res, err)
+	}
+	const want = "## A\n\n- **One** — Y Y <!-- 2026-01-01 sha:abc1234 -->\n  Y\n"
+	if got := readKM(t, km); got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
 func TestReplaceNeverSearchesTheStamp(t *testing.T) {
 	const in = "## A\n\n- **One** body <!-- 2026-01-01 sha:abc1234 -->\n"
 	for _, old := range []string{"2026-01-01", "sha:abc1234", "body <!--"} {
