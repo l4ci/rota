@@ -172,6 +172,8 @@ Once you've accumulated commits since the last release tag, [`/rota-work` (no ar
 
 The nudge fires when EITHER `release.nudgeAfterCommits` (default 10) OR `release.nudgeAfterDays` (default 14) is reached; see [configuration](configuration.md#releasenudgeaftercommits). It's informational; no skill is auto-invoked. The first release is always your call (no nudge fires while no tag exists).
 
+The commit threshold counts landed non-merge commits since the last release tag, matching `release notes --from commits --since <tag>`. Merge commits do not add to the count.
+
 ## Release checklist
 
 `/rota-release` walks a per-project checklist (`.rota/RELEASE.md` by default) as a preflight gate before the version bump and before any writes. Each `- [ ]` line is one gate. Drift that gets forgotten after a release, such as a sibling version file going stale, a missing CHANGELOG humanization pass or an infra rollout step nobody owns, ends up here. The skill itself stays generic.

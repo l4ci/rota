@@ -801,6 +801,52 @@ func TestReleasePendingParity(t *testing.T) {
 	golden.Check(t, releasePendingCases, got)
 }
 
+func TestReleasePendingExcludesMergeCommits(t *testing.T) {
+	for _, n := range []int{5, 10} {
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			dir := releaseTagRepo(t, 1, 0)
+			for i := 0; i < n; i++ {
+				branch := "cycle-" + strconv.Itoa(i)
+				gittest.Run(t, dir, "checkout", "-qb", branch)
+				releaseCommit(t, dir, "feat: landed change", "")
+				gittest.Run(t, dir, "checkout", "-q", "main")
+				gittest.Run(t, dir, "merge", "--no-ff", "-m", "merge cycle", branch)
+			}
+			pendingOut := trRun(t, dir, "", "release", "pending", "--json")
+			notesOut := trRun(t, dir, "", "release", "notes", "--from", "commits", "--since", "v1.0.0", "--json")
+			if pendingOut.code != 0 || notesOut.code != 0 {
+				t.Fatalf("pending: %+v; notes: %+v", pendingOut, notesOut)
+			}
+			pending, notes := releaseData(t, pendingOut), releaseData(t, notesOut)
+			t.Logf("%d cycles: pending=%v notes=%v", n, pending["commits"], notes["total"])
+			if pending["commits"] != float64(n) || notes["total"] != float64(n) {
+				t.Errorf("want %d non-merge commits in both counts: pending=%v notes=%v", n, pending["commits"], notes["total"])
+			}
+			if !strings.Contains(notes["markdown"].(string), strconv.Itoa(n)+" commits.") {
+				t.Errorf("notes stats: %v", notes["markdown"])
+			}
+			wantNudge := n == 10
+			if pending["shouldNudge"] != wantNudge {
+				t.Errorf("pending shouldNudge=%v, want %v", pending["shouldNudge"], wantNudge)
+			}
+			finish, err := finishRelease(&Ctx{Deps: testDeps()}, dir, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantAction, wantMessage := "skip", ""
+			if wantNudge {
+				wantAction, wantMessage = "fire", "10 commits since v1.0.0; consider /rota-release."
+			}
+			if action, _ := finish.Get("action"); action != wantAction {
+				t.Errorf("post-ship action=%v, want %s", action, wantAction)
+			}
+			if message, _ := finish.Get("message"); message != wantMessage {
+				t.Errorf("post-ship message=%v, want %q", message, wantMessage)
+			}
+		})
+	}
+}
+
 func TestReleasePendingNoTagAndConfigLocal(t *testing.T) {
 	dir := newRepo(t, t.TempDir(), "r", "main")
 	write(t, filepath.Join(dir, ".rota", "config.json"), `{"release":{"nudgeAfterCommits":3}}`)
