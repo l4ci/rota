@@ -6,7 +6,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
-	"regexp"
+	"github.com/l4ci/rota/internal/tracker"
 	"slices"
 	"strings"
 
@@ -18,7 +18,12 @@ import (
 // only assign sets it, when it hands the slot a brief.
 var ReportStates = []string{"done", "blocked", "idle", "dead", "limited"}
 
-var rePRNumberArg = regexp.MustCompile(`^#?\d+$`)
+// validPRArg says --pr names a PR: tracker.PRNumber's grammar (a URL, #N, !N or
+// N), with a positive number.
+func validPRArg(pr string) bool {
+	_, ok := tracker.PRNumber(pr)
+	return ok
+}
 
 // ReportOpts are the flags of `rota round report`.
 type ReportOpts struct {
@@ -65,7 +70,7 @@ func (e Env) ReportSlot(ctx context.Context, root string, o ReportOpts) (Reporte
 	}
 	res.State = state
 	pr := strings.TrimSpace(o.PR)
-	if pr != "" && !worker.IsPRURL(pr) && !rePRNumberArg.MatchString(pr) {
+	if pr != "" && !validPRArg(pr) {
 		return res, usage("--pr must be a PR or MR URL or a number, got %q", o.PR)
 	}
 	res.PR = pr

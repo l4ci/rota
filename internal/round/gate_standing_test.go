@@ -92,3 +92,30 @@ func TestStatusMarksAFailedGateAtTheSameHead(t *testing.T) {
 		t.Fatalf("GateFailed after a new head = %q, want none", got)
 	}
 }
+
+// TestSamePRReadsEveryFormPRRefNumberReads pins round's match to the one PR-ref
+// grammar: the same table decides URLs (with /diffs or a trailing /), !N, #N,
+// leading zeros and 0. An empty side matches anything.
+func TestSamePRReadsEveryFormPRRefNumberReads(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"https://gitlab.com/g/p/-/merge_requests/9/diffs", "#9", true},
+		{"https://github.com/o/r/pull/9/", "#9", true},
+		{"!9", "#9", true},
+		{"#09", "#9", true},
+		{"#9", "#10", false},
+		{"https://gitlab.com/g/p/-/merge_requests/9/diffs", "#10", false},
+		{"0", "0", false},
+		{"diffs", "diffs", false},
+		{"", "#9", true},
+		{"#9", "", true},
+		{"", "", true},
+	}
+	for _, c := range cases {
+		if got := samePR(c.a, c.b); got != c.want {
+			t.Errorf("samePR(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
