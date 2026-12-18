@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/land"
@@ -93,7 +94,7 @@ func shipErr(err error) (Result, error) {
 		return Result{}, Resolution("%s", err.Error())
 	case errors.As(err, &nc):
 		return Result{}, Failed("%s", nc.Error())
-	case errors.As(err, &ge), errors.As(err, &pe):
+	case errors.As(err, &ge), errors.As(err, &pe), errors.Is(err, fsio.ErrUnreadable):
 		return Result{}, Unavailable("%s", err.Error())
 	}
 	return Result{}, err
@@ -601,7 +602,7 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		issueIDs := caps.IssueIDs
 		plan, err := ship.PlanUndo(g, base, cur, dirty, ship.UndoOpts{
 			Cycle: *cycle, AllowPost: *allowPost,
-			IDs: func(hashes map[string]bool) []string { return backlog.CycleIDs(root, hashes) },
+			IDs: func(hashes map[string]bool) ([]string, error) { return backlog.CycleIDs(root, hashes) },
 		})
 		if err != nil {
 			return shipErr(err)

@@ -832,6 +832,28 @@ func TestShipUndoNoItems(t *testing.T) {
 	}
 }
 
+// An unreadable done source must stop the undo before any reset: reading it
+// as empty would restore no items while reset --hard drops the cycle. Only
+// ARCHIVE.md can be broken here without dirtying the tree; the BACKLOG.md
+// side is covered in the backlog package.
+func TestShipUndoUnreadableArchive(t *testing.T) {
+	work := shipCopy(t, shipCycle(t))
+	// a directory fails the read with EISDIR, root or not
+	if err := os.Mkdir(filepath.Join(work, ".rota", "ARCHIVE.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	head := gittest.Run(t, work, "rev-parse", "HEAD")
+	for _, args := range [][]string{{"ship", "undo"}, {"ship", "undo", "--apply"}} {
+		o := trRun(t, work, "", args...)
+		if o.code != ExitUnavailable || !strings.Contains(o.stderr, "ARCHIVE.md") {
+			t.Errorf("%v: exit %d (want %d), stderr %q", args, o.code, ExitUnavailable, o.stderr)
+		}
+	}
+	if got := gittest.Run(t, work, "rev-parse", "HEAD"); got != head {
+		t.Errorf("HEAD moved %s -> %s", head, got)
+	}
+}
+
 func TestShipUndoRefusals(t *testing.T) {
 	src := shipCycle(t)
 	blocked := func(by string) map[string]any { return map[string]any{"blockedBy": by, "changed": false} }

@@ -34,7 +34,7 @@ func TestDoneLineReadersAgreeOnFraming(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(root, ".rota", "BACKLOG.md"), []byte(text), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if got := CycleIDs(root, map[string]bool{"abc1234": true}); !slices.Equal(got, []string{"B07"}) {
+			if got, err := CycleIDs(root, map[string]bool{"abc1234": true}); err != nil || !slices.Equal(got, []string{"B07"}) {
 				t.Errorf("CycleIDs = %v", got)
 			}
 			f := fileBackend(t, "## Completed\n"+framed)
