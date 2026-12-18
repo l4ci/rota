@@ -515,3 +515,46 @@ func TestGateNarrowMixedRunners(t *testing.T) {
 		})
 	}
 }
+
+func TestGateNarrowRejectsNonTestFailures(t *testing.T) {
+	const vitest = " FAIL  a.test.ts > fails\n Tests  1 failed | 1 passed\n"
+	const playwright = "  1) a.ts:12:3 › fails\n  1 failed\n"
+	const goFailure = "--- FAIL: TestA (0s)\nFAIL\texample/pkg\t0.1s\nFAIL\n"
+	for _, tc := range []struct {
+		name, output string
+		wantCalls    int
+	}{
+		{"vitest_errors", " FAIL  a.test.ts > fails\n Errors  1 error\n Tests  1 failed | 1 passed\n", 2},
+		{"vitest_unhandled", " FAIL  a.test.ts > fails\n Unhandled Rejection\nError: from passing.test.ts\n Tests  1 failed | 1 passed\n", 2},
+		{"playwright_global", "  1) a.ts:12:3 › fails\n  1 error was not a part of any test, see above for details\n  1 failed\n", 2},
+		{"later_lint", vitest + "src/a.ts: unexpected any (lint)\n", 2},
+		{"go_vet_mixed", playwright + goFailure + "a.go: fmt.Printf format mismatch\n", 2},
+		{"go_vet_before_js_summary", goFailure + "a.go: fmt.Printf format mismatch\n" + playwright, 2},
+		{"go_vet_only", goFailure + "a.go: fmt.Printf format mismatch\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := gateLedgerWorld(t, "check")
+			e := w.env(false)
+			var cmds []string
+			e.Shell = func(_ context.Context, _, cmd string) (string, int) {
+				cmds = append(cmds, cmd)
+				if cmd == "check" {
+					return tc.output, 1
+				}
+				return "passed\n", 0 // Named tests recover, but the other failure remains.
+			}
+			vr, err := e.runGateVerify(bg, []string{"check"}, w.dir, testledger.Ledger{}, rerunTemplates{Go: "go-test {tests}", Playwright: "pw {tests}", Vitest: "vt {tests}"})
+			if vr.LogPath != "" {
+				defer os.Remove(vr.LogPath)
+			}
+			if err != nil || vr.OK() || len(vr.Flaky) != 0 || len(cmds) != tc.wantCalls {
+				t.Fatalf("non-test failure must stay red: commands=%q result=%+v err=%v", cmds, vr, err)
+			}
+			for _, cmd := range cmds {
+				if cmd != "check" {
+					t.Fatalf("non-test failure must use the original command, got %q", cmds)
+				}
+			}
+		})
+	}
+}

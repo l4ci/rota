@@ -451,7 +451,10 @@ fails with named assertion failures. The selector expands:
 
 Every failed runner in a command's output must have a usable template and
 selectors; otherwise rota retries the original full command. `node --test`
-keeps the full retry. These keys do not change retry eligibility: output with
+keeps the full retry. Narrowing also requires a final recognised runner summary;
+Vitest unhandled errors, Playwright errors outside tests, and output from a later
+non-test step keep the full retry. Go output must end in its own `FAIL` summary.
+These keys do not change retry eligibility: output with
 no named failures, or initial build, setup, timeout or other infrastructure
 failures, does not become eligible for a retry.
 

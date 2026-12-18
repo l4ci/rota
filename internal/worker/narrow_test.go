@@ -12,11 +12,14 @@ func TestNarrowCommands(t *testing.T) {
 		want         []string
 	}{
 		{"vitest", " FAIL  tests/unit file.test.ts > adds\n FAIL  tests/unit file.test.ts > removes\n      Tests  2 failed | 3 passed\n", rerunTemplates{Vitest: "vitest run {tests}"}, []string{"vitest run 'tests/unit file.test.ts'"}},
+		{"vitest_footer", " FAIL  a.test.ts > fails\n Tests  1 failed | 2 passed (3)\n Start at  12:34:56\n Duration  1.23s (transform 50ms, setup 0ms)\n", rerunTemplates{Vitest: "vt {tests}"}, []string{"vt 'a.test.ts'"}},
+		{"playwright_footer", "  1) [chromium] › a.ts:2:1 › fails\n  1 failed\n    [chromium] › a.ts:2:1 › fails ───\n  7 skipped\n  15 passed (15.1m)\n", rerunTemplates{Playwright: "pw {tests}"}, []string{"pw 'a.ts:2'"}},
+		{"lock_footer", "  1) a.ts:2:1 › fails\n  1 failed\nrota test lock: check exited 1\n", rerunTemplates{Playwright: "pw {tests}"}, []string{"pw 'a.ts:2'"}},
 		{"mixed", "  1) a.ts:2:1 › fails\n  1 failed\n FAIL  b.test.ts > fails\n Tests  1 failed\n", rerunTemplates{Playwright: "pw {tests}", Vitest: "vt {tests}"}, []string{"pw 'a.ts:2'", "vt 'b.test.ts'"}},
 		{"mixed_missing_template", "  1) a.ts:2:1 › fails\n  1 failed\n FAIL  b.test.ts > fails\n Tests  1 failed\n", rerunTemplates{Playwright: "pw {tests}"}, nil},
 		{"go_rerunTests", "--- FAIL: TestA/sub (0s)\n--- FAIL: TestA (0s)\n--- FAIL: TestB (0s)\nFAIL\texample/pkg\t0.1s\nFAIL\n", rerunTemplates{Go: "gotest {packages} -run {tests}"}, []string{"gotest 'example/pkg' -run '^(TestA|TestB)$'"}},
 		{"mixed_go_without_template", "--- FAIL: TestA (0s)\nFAIL\texample/pkg\t0.1s\nFAIL\n  1) a.ts:2:1 › fails\n  1 failed\n", rerunTemplates{Playwright: "pw {tests}"}, nil},
-		{"mixed_go_first", "--- FAIL: TestA (0s)\nFAIL\texample/pkg\t0.1s\nFAIL\n  1) a.ts:2:1 › fails\n  1 failed\n", rerunTemplates{Go: "gotest {packages} -run {tests}", Playwright: "pw {tests}"}, []string{"gotest 'example/pkg' -run '^(TestA)$'", "pw 'a.ts:2'"}},
+		{"mixed_go_first_no_final_go_summary", "--- FAIL: TestA (0s)\nFAIL\texample/pkg\t0.1s\nFAIL\n  1) a.ts:2:1 › fails\n  1 failed\n", rerunTemplates{Go: "gotest {packages} -run {tests}", Playwright: "pw {tests}"}, nil},
 		{"go_files_template", "--- FAIL: TestA (0s)\nFAIL\n", rerunTemplates{Go: "gotest {files} {tests}"}, nil},
 		{"go_missing_package", "--- FAIL: TestA (0s)\nFAIL\n", rerunTemplates{Go: "gotest {packages} {tests}"}, nil},
 		{"go_missing_tests_placeholder", "--- FAIL: TestA (0s)\nFAIL\n", rerunTemplates{Go: "gotest"}, nil},

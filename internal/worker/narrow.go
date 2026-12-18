@@ -14,19 +14,46 @@ type rerunTemplates struct{ Go, Playwright, Vitest string }
 
 var playwrightLocation = regexp.MustCompile(`^(?:\[[^\]]+\] › )?(.+?):([1-9]\d*):[1-9]\d* › `)
 
+var (
+	// These failures are outside the named tests. Keep them on the full retry
+	// path without changing which failures are eligible for a retry at all.
+	nonTestFailure = regexp.MustCompile(`(?im)^[ \t]*Errors[ \t]+[1-9]\d* errors?\b|\bunhandled\b|\bnot a part of any test\b`)
+	// Anchor the entire reporter footer to the end of the command output.
+	vitestEnd        = regexp.MustCompile(`(?m)^[ \t]*Tests[ \t]+[1-9]\d* failed(?:[ \t]*\|[ \t]*\d+ (?:passed|skipped|todo))*(?:[ \t]+\(\d+\))?[ \t]*(?:\n[ \t]*Start at[ \t]+\d{2}:\d{2}:\d{2})?(?:\n[ \t]*Duration[ \t]+[\d.]+(?:ms|s)(?:[ \t]+\([^\n]*\))?)?\z`)
+	playwrightEnd    = regexp.MustCompile(`(?m)^[ \t]*[1-9]\d* failed[ \t]*(?:\n[ \t]*(?:\d+ (?:passed|skipped|did not run|flaky)(?: \([\d.]+(?:ms|s|m|h)\))?|(?:\[[^\]\n]+\] › )?[^\n]+:[1-9]\d*:[1-9]\d* › [^\n]+))*\z`)
+	retryLockTrailer = regexp.MustCompile(`\nrota test lock: [^\n]+ exited \d+$`)
+)
+
 // narrowCommands selects every failed runner or none: a partial selection
 // cannot answer whether the original command's failures recovered.
 func narrowCommands(output string, t rerunTemplates) ([]string, bool) {
 	if _, ok := flakeledger.AssertionFailures(output); !ok {
 		return nil, false
 	}
+	if nonTestFailure.MatchString(output) {
+		return nil, false
+	}
 	var commands []string
-	if failing := gotestout.GoFailureNames(output); len(failing) > 0 {
+	if len(gotestout.GoFailureNames(output)) > 0 {
+		// Raw names also detect Go failures before another runner's summary;
+		// they must never bypass the guard against a later non-test failure.
+		failing, ok := gotestout.FailingTests(output)
+		if !ok {
+			return nil, false
+		}
 		command, ok := goTestsCommand(output, t.Go, failing)
 		if !ok {
 			return nil, false
 		}
 		commands = append(commands, command)
+	} else {
+		// Permit only known reporter footers after the failure summary. An
+		// arbitrary later step's output means named tests cannot explain red.
+		end := strings.TrimSpace(strings.ReplaceAll(output, "\r\n", "\n"))
+		end = strings.TrimSpace(retryLockTrailer.ReplaceAllString(end, ""))
+		if !vitestEnd.MatchString(end) && !playwrightEnd.MatchString(end) {
+			return nil, false
+		}
 	}
 	selectors := map[string][]string{}
 	for _, f := range gotestout.JSFailureDetails(output) {
