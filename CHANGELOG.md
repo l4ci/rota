@@ -1,5 +1,86 @@
 # Changelog
 
+## v0.41.0 — 2026-12-18
+
+Failed-test retries can be narrowed to the named tests per runner, `rota reap` can end orphaned test processes, `rota doctor` checks for leaked agent sessions, and the worker guard and state readers refuse more cases they used to let through.
+
+### New
+
+- Three project keys, `test.rerunTests.go`, `test.rerunTests.playwright` and `test.rerunTests.vitest`, set the command the gate and train run to retry only the named failures. `{tests}` and `{packages}` expand from the failing output. A green narrow retry gives a `FLAKY ... (narrow retry)` verdict. Empty (the default) keeps the full retry.
+- `rota worker dispatch <slot> --confirm-delivered` clears a Core delivery that is stuck at `submitted`. Use it after you read the worker's screen and see it acted on the message. It sends no input and writes an audit record.
+- `rota reap` finds orphaned processes in rota-owned paths (test runners, headless browsers, dev servers) under the new `process` kind. A bare `rota reap --apply` only lists them. Run `rota reap --apply --kind process` to end them. Ending needs `/proc`, so on macOS the processes are only listed. After a process or worktree removal, `--apply` looks again for the temp dirs and branches that removal freed.
+- `rota doctor` has an `agent sessions` check. It warns about a live agent left in a slot worktree after its round ended, outside the roster, or under a different session handle than the registry records. It never ends a session.
+- `rota proof record` keeps the command output for passing runs as well as failing ones. The path is on stderr and in `data.log`.
+
+### Gate and landing
+
+- Integration trains always run the full test tier, even when every member is docs-only.
+- When a train's only failure is a timeout on a run that took more than three times the median of earlier green runs, it gets no blame and no bisect. A ledger read error stops the train with `check-broke` before verification.
+- Train git fetches are retried, and a missing forge merge SHA is re-read after a short wait. `CHECK-BROKE` now hints at the cached verify.
+- Merge confirmation is shared between `ship` and the worker gate. Locked GitLab merge requests count as pending, not failed.
+- The remote probe fails closed and runs once across the gate, CI and freeze.
+- Landing freezes are also checked before a transfer to a worker. Transfers and queued PRs continue only for the repair issue or PR, and adopting existing external work still works.
+- Test-name parsing for gate exclusions and flakes now reads Playwright, Vitest and `node --test` failure names, and the flake ledger records `retryScope` (`narrow` or `full`).
+- `lightBelow` review depth no longer applies to a diff with an unknown line count (binary or `-diff` paths).
+- Release commit thresholds count non-merge commits only. Release notes are written under the project temp root so a snap-confined `glab` can read them.
+
+### Rounds and workers
+
+- A worker can finish the next slice of a split issue on a new `<agent>/<issue>-<slug>` branch. `worker done` records the new branch and PR on the slot, and `round status` shows it.
+- `round bounce` without `--head` uses the tip of the branch held by the slot or queued PR. The same head counts once.
+- `round assign` checks `--kind` and `--model` before it looks up the issue, so a bad flag fails with exit 2 even offline and leaves no receipt.
+- The autopilot tick holds a PR and warns when it cannot read the review policy, train fill settings or bounce count, instead of guessing. A tick that fails after doing work still returns its partial report. The tick refuses to run when `round-autopilot.json` is unreadable, and so does wind-down.
+- Assignment re-reads the tracker before it assigns and refuses closed issues. One unreadable issue no longer drops the whole candidate slate.
+- A slot waiting on review no longer counts as stalled. Reclaiming it needs `--force`. Usage-limit waits are bound to the worker, account and assignment that created them, so a reused slot does not inherit an old wait or resume.
+- Worker cleanup finds descendants of retained live processes before it closes a terminal, and refuses while any survive or cannot be read. Core and Orca reject an empty bare process array as evidence.
+- `round watch` fails with a named target when an agent lookup fails, and when it cannot read the ledger it warns and leaves out its gate cues. `round wind-down` warns when it cannot read status.
+- The review relay, train nudge and `worker train --plan` JSON always carry `conflicts` and `orderBlocked` (as `[]` when empty), keyed `pr`.
+
+### Worker guard
+
+- Persistent `git config include.*` and `includeIf.*` writes are refused. So are config files the guard cannot read (`-c include.path=`, `GIT_CONFIG*`, `HOME`, `XDG_CONFIG_HOME`, hidden `GIT_CONFIG_PARAMETERS`) under `git push` and every other subcommand that runs hooks.
+- Writes of an alias that would run a refused command (`git config alias.*`, `gh alias set`, with `--shell`) are refused, with `gh alias import`. `gh api` writes to `/merges` or to a protected base ref, and the GraphQL `mergeBranch` and `updateRef` mutations, are refused too.
+- Pushes from a worktree with broken or unreadable hook metadata (`pool-root`) stop with exit 4 and name the reinstall commands. A worktree not in the registry passes if it has no worker hook installed.
+- Hook installs collapse duplicate rota entries and keep the one that already runs the current command, with its path. Your own hooks are untouched.
+
+### Backlog and tracker
+
+- A corrupt `status.json` is refused (and kept) instead of being replaced by an empty document, which used to erase every other active entry on `work start`.
+- Fenced examples are literal in `## Touches`, `## Capabilities`, `## Files`, `## Pointers`, `## Change` and Try it. Finding appends keep fenced `## Acceptance` examples and insert before the real section.
+- Jira, Linear and It's a Plan refuse issue keys from another project or team, and comment edits require the comment to belong to the given issue. Linear reads and lists include more than 50 labels.
+- A GitLab not-planned close sets the `not-planned` label, and a completed close removes it. If label removal fails, the issue stays open.
+- Issue titles read the same in item reads and the review queue: `*` and trailing periods removed, blank shown as `(untitled)`.
+- `rota glossary read` matches aliases, and `rota glossary write --not` replaces the Not list. `rota knowledge rename-topic` ignores headings in code fences. External knowledge handles wrapped stamps. `knowledge rm --external` drops the removed bullet's hits.
+- `rota migrate` refuses to run (exit 5, with the path) when a source detail, proof, design, plan, milestone or slice file cannot be read.
+- `rota migrate labels` reports `planned` in its JSON. It no longer reports `changed` for a preview.
+
+### CLI and doctor
+
+- `rota doctor` reports an unobservable subject (tracker down, no process table, host down) as `warn` with a retry hint, not `skip`. In a linked worktree it reads the shared registry from the main checkout, and it checks Stop and guard hooks per account.
+- `release.versionFile` must name a known manifest file name, or detection exits 3. A bare `VERSION` is plain.
+- `rota release changelog` also refuses a leftover `## [Unreleased]` heading.
+- `rota skills install` keeps a root's recorded stub or full mode, as `update` does. `--stub` is the default only for fresh roots.
+- `rota work start` stops on edits to `*.xcodeproj/project.pbxproj` and leaves the dirty tree untouched.
+- Typed JSON state reads reject invalid UTF-8. A blank global config reads as an empty object. `rota config check` and `rota doctor` check stored values with the rules `config set` uses. Count thresholds cap at 2^30.
+- `rota plan validate-docs` exits 5 with the OS cause on a read failure. A missing plan still exits 3.
+- `rota labels sync` and `rota migrate labels` exit 4 with `blockedBy: backend` on the file backend, where they exited 3.
+
+### Exit codes
+
+- `round assign` of a closed issue exits 4 (was 3). An unknown Core delivery exits 5 (was 6) and keeps its result data.
+- Debug-counter verbs refuse a detached HEAD with exit 4. `limit watch` stops with exit 5 on an unreadable `keepalive.json`. `round accept --issues` with a bad list exits 2 before any lookup.
+- `round summary` warns and exits 0 on an unreadable gate audit, where it exited 70.
+
+### Tests and tooling
+
+- Many internal refactors: shared helpers for Markdown fences, bullet edits and list parsing, and fixture builders for the smoke suite. Smoke and Go test isolation keep Go paths, and cleanup after a gate is stricter.
+
+### Stats
+
+327 commits, 825 files changed, +22810 −6992 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.40.0...v0.41.0
+
 ## v0.40.0 — 2026-12-13
 
 `rota plan split` turns a plan task into a child issue, merges hold when their readiness inputs cannot be read, and worker cleanup refuses to kill what it cannot see.
