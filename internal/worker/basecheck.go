@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -174,6 +175,8 @@ type BaseCheckOpts struct{ Base, BaseSHA string }
 // BaseCheck reports the base verification, and the count before this check.
 type BaseCheck struct {
 	Verdict, Commit, Culprit, By string
+	CulpritCommit                string
+	Excluded                     bool
 	Failed                       []string
 	Count                        int
 	Changed                      bool
@@ -264,6 +267,9 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 		return res, nil
 	}
 	vr, err := e.Verify(ctx, cfg, root, dir)
+	if vr.LogPath != "" {
+		defer os.Remove(vr.LogPath)
+	}
 	if err != nil {
 		return res, err
 	}
@@ -271,13 +277,13 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 		return res, err
 	}
 	res.Failed = vr.Failed
+	res.Excluded = len(vr.Excluded) > 0
 	if !vr.OK() {
-		res.Verdict = "red"
-		return res, nil
+		return e.diagnoseBase(ctx, root, dir, o, res, anchor, cfg, vr)
 	}
 	// Excluded failures are useful evidence, but not a clean full verification.
 	if len(vr.Excluded) != 0 {
-		res.Verdict = "red"
+		res.Verdict, res.Excluded = "green", true
 		return res, nil
 	}
 	tree, code := e.runGit(ctx, dir, "rev-parse", "HEAD^{tree}")
@@ -320,6 +326,7 @@ func (e Env) baseDue(ctx context.Context, root, base string, adding int) (count 
 
 // checkDueBase is shared by the gate and train, both under the landing lock.
 func (e Env) checkDueBase(ctx context.Context, root, base, sha string, adding int) (BaseCheck, []string, error) {
+	e = e.WithDefaults().withContext(ctx)
 	count, due, err := e.baseDue(ctx, root, base, adding)
 	if err != nil || !due {
 		return BaseCheck{}, nil, err
@@ -327,6 +334,14 @@ func (e Env) checkDueBase(ctx context.Context, root, base, sha string, adding in
 	if config.String(e.Config(root), "test.fullWhere") == WhereCI {
 		return BaseCheck{}, []string{"BASE-DUE skipped — test.fullWhere ci"}, nil
 	}
+	frozen, err := landfreeze.Load(ctx, e.Git, root)
+	if err != nil {
+		return BaseCheck{}, nil, err
+	}
+	if frozen != nil && !frozen.Active && frozen.Base == base && frozen.ClearedSHA == sha {
+		return BaseCheck{}, []string{"BASE-DUE skipped — landing freeze cleared at " + sha[:min(7, len(sha))]}, nil
+	}
+
 	entries, err := ledger.Load(root)
 	if err != nil {
 		return BaseCheck{}, nil, err
@@ -347,11 +362,7 @@ func (e Env) checkDueBase(ctx context.Context, root, base, sha string, adding in
 	if err != nil {
 		return checked, notes, err
 	}
-	note := "BASE-CHECK " + checked.Verdict
-	if len(checked.Failed) > 0 {
-		note += " — " + strings.Join(checked.Failed, ", ")
-	}
-	return checked, append(notes, note), nil
+	return checked, append(notes, checked.Line()), nil
 }
 
 func (runner gateRun) stepBaseDue(result landing.GateResult, target GateTarget, forged gateForgeResult, refs gateRefsResult, verified string) (struct{}, landing.GateResult, bool, error) {
@@ -389,7 +400,7 @@ func (runner gateRun) stepBaseDue(result landing.GateResult, target GateTarget, 
 		return finish(true, err)
 	}
 	if checked.Verdict == "red" {
-		g.verdict(landing.GateBaseDue, "BASE-CHECK red — "+strings.Join(checked.Failed, ", "), "repair the base or run rota round verify-base after recovery")
+		g.verdict(landing.GateBaseDue, checked.Line(), "repair the base or run rota round verify-base after recovery")
 		return finish(true, nil)
 	}
 	return finish(false, nil)

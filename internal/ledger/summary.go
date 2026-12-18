@@ -77,6 +77,7 @@ type AuditRow struct {
 
 // Summary is one round folded from the ledger and the gate audit log.
 type Summary struct {
+	Escapes  int
 	Round    int
 	Issues   []IssueRow
 	Slots    []Total
@@ -178,7 +179,14 @@ func Fold(entries []Entry, audit []gate.Record, round int) Summary {
 	var first, last time.Time
 	doneAt := map[string]time.Time{} // slot -> its first done since the last assign
 	for _, e := range entries {
-		if e.Round != round || e.Kind == KindVerification {
+		if e.Round != round {
+			continue
+		}
+		if e.Kind == KindEscape {
+			s.Escapes++
+			continue
+		}
+		if e.Kind == KindBaseCheck || e.Kind == KindVerification {
 			continue
 		}
 		switch {
@@ -398,6 +406,7 @@ func (s Summary) Text() string {
 		title += " (no round lease)"
 	}
 	fmt.Fprintln(&b, title)
+	fmt.Fprintf(&b, "Escapes: %d\n", s.Escapes)
 	if s.SkippedLedgerLines > 0 {
 		fmt.Fprintf(&b, "Ledger: skipped %d unreadable line(s)\n", s.SkippedLedgerLines)
 	}
@@ -531,6 +540,7 @@ func (s Summary) Object() *jsonx.Object {
 	}
 	d := jsonx.NewObject()
 	d.Set("round", s.Round)
+	d.Set("escapes", s.Escapes)
 	d.Set("issues", issues)
 	d.Set("slots", tot(s.Slots))
 	d.Set("accounts", tot(s.Accounts))

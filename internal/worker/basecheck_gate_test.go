@@ -99,8 +99,12 @@ func TestGateBaseCheckRedRefuses(t *testing.T) {
 		return "ok", 0
 	}
 	res, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"})
-	if err != nil || res.Verdict != "base-due" || res.Changed || gittest.Run(t, w.dir, "rev-parse", "main") != before || !slices.Equal(commands, []string{"base-full"}) {
+	if err != nil || res.Verdict != "base-due" || res.Changed || gittest.Run(t, w.dir, "rev-parse", "main") != before || !slices.Equal(commands, []string{"base-full", "base-full"}) {
 		t.Fatalf("red due gate=%+v commands=%q err=%v", res, commands, err)
+	}
+	again, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"})
+	if err != nil || again.Verdict != landing.GateFreeze || again.Changed || len(commands) != 2 {
+		t.Fatalf("frozen gate should refuse without commands: %+v %q %v", again, commands, err)
 	}
 }
 
@@ -235,8 +239,12 @@ func TestTrainBaseCheckRedRefuses(t *testing.T) {
 		return "red", 1
 	}
 	r, err := e.Train(bg, w.dir, TrainOpts{Base: "main", Targets: []string{"b1", "b2", "b3"}})
-	if err != nil || r.Verdict != "base-due" || !r.Refused(err) || r.Changed || len(r.Culprits) != 0 || r.Culprit != "" || len(r.Landed) != 0 || !slices.Equal(commands, []string{"base-full"}) || gittest.Run(t, w.dir, "rev-parse", "main") != before {
+	if err != nil || r.Verdict != "base-due" || !r.Refused(err) || r.Changed || len(r.Culprits) != 0 || r.Culprit != "" || len(r.Landed) != 0 || !slices.Equal(commands, []string{"base-full", "base-full"}) || gittest.Run(t, w.dir, "rev-parse", "main") != before {
 		t.Fatalf("red base blamed/landed train: %+v commands=%q err=%v", r, commands, err)
+	}
+	again, err := e.Train(bg, w.dir, TrainOpts{Base: "main", Targets: []string{"b1", "b2", "b3"}})
+	if err != nil || again.Verdict != landing.GateFreeze || again.Changed || len(commands) != 2 {
+		t.Fatalf("frozen train should refuse without commands: %+v %q %v", again, commands, err)
 	}
 }
 
@@ -254,5 +262,82 @@ func TestBaseDueThreshold(t *testing.T) {
 				t.Fatalf("count=%d due=%v err=%v", count, due, err)
 			}
 		})
+	}
+}
+
+func TestIntegrationBuildSkipsDueBaseCheck(t *testing.T) {
+	w := integrationWorld(t)
+	w.setConfig(`{"test":{"full":["integration-full"],"baseEvery":1}}`)
+	seedSmallLandings(t, w.dir, 5)
+	base := gittest.Run(t, w.dir, "rev-parse", "main")
+	e := w.env(false)
+	baseRuns, total := 0, 0
+	e.Shell = func(_ context.Context, dir, cmd string) (string, int) {
+		total++
+		if gittest.Run(t, dir, "rev-parse", "HEAD") == base {
+			baseRuns++
+		}
+		return "ok", 0
+	}
+	r, err := e.Train(bg, w.dir, TrainOpts{Base: "main", Targets: []string{"7", "8"}, Integration: "a"})
+	if err != nil || r.Verdict != landing.GatePass || baseRuns != 0 || total != 1 || strings.Contains(strings.Join(r.Notes, "\n"), "BASE-DUE") {
+		t.Fatalf("integration build must leave base checks to landing: result=%+v baseRuns=%d total=%d err=%v", r, baseRuns, total, err)
+	}
+}
+
+func TestManualFreezeClearAllowsDueLandingAtExactTree(t *testing.T) {
+	w := tierWorld(t, map[string]string{"x.go": "repair bypass"})
+	w.setConfig(`{"test":{"full":["base-full"],"small":["member-small"],"baseEvery":5},"change":{"smallBelow":100,"smallPaths":["*.go"]}}`)
+	seedSmallLandings(t, w.dir, 5)
+	before := gittest.Run(t, w.dir, "rev-parse", "main")
+	p := filepath.Join(w.dir, ".git", "rota", "freeze.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"active":true,"base":"main","sha":"`+before+`","prs":["#99"],"checks":["base-full"]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	e := w.env(false)
+	var commands []string
+	e.Shell = func(_ context.Context, _, command string) (string, int) {
+		commands = append(commands, command)
+		if command == "base-full" {
+			return "persistent red", 1
+		}
+		return "ok", 0
+	}
+	if _, err := e.Freeze(bg, w.dir, FreezeOpts{Clear: true, Reason: "known failure accepted"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"})
+	if err != nil || r.Verdict != landing.GatePass || !slices.Equal(commands, []string{"member-small"}) {
+		t.Fatalf("manual clear must allow the next due landing: result=%+v commands=%q err=%v", r, commands, err)
+	}
+	next := gittest.Run(t, w.dir, "rev-parse", "main")
+	if next == before {
+		t.Fatal("fixture did not land")
+	}
+	checked, _, err := e.checkDueBase(bg, w.dir, "main", next, 1)
+	if err != nil || checked.Verdict != "red" {
+		t.Fatalf("clear override leaked to a changed base: %+v %v", checked, err)
+	}
+}
+
+func TestGateBaseCheckFlakeContinues(t *testing.T) {
+	w := tierWorld(t, map[string]string{"x.go": "changed"})
+	w.setConfig(`{"test":{"full":["base-full"],"small":["member-small"],"baseEvery":5},"change":{"smallBelow":100,"smallPaths":["*.go"]}}`)
+	seedSmallLandings(t, w.dir, 5)
+	e := w.env(false)
+	var commands []string
+	e.Shell = func(_ context.Context, _, command string) (string, int) {
+		commands = append(commands, command)
+		if len(commands) == 1 {
+			return baseBrokenOutput, 1
+		}
+		return "recovered", 0
+	}
+	r, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"})
+	if err != nil || r.Verdict != landing.GatePass || !slices.Equal(commands, []string{"base-full", "base-full", "member-small"}) || !strings.Contains(strings.Join(r.Notes, "\n"), "BASE-CHECK flake") {
+		t.Fatalf("flake blocked landing: %+v commands=%q err=%v", r, commands, err)
 	}
 }

@@ -590,7 +590,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 	}
 	p = t.pickTier(p)
 	res = &p.res
-	if !o.NoVerify && !e.repairNeedsFullTiers(ctx, root, o.Base) {
+	if o.Integration == "" && !o.NoVerify && !e.repairNeedsFullTiers(ctx, root, o.Base) {
 		adding := 0
 		for _, m := range res.Members {
 			if m.Tier == string(change.TierSmall) {
@@ -603,7 +603,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 			return p.trainPlan, p.res, true, err
 		}
 		if checked.Verdict == "red" {
-			res.Verdict, res.Err = landing.GateBaseDue, "BASE-CHECK red — "+strings.Join(checked.Failed, ", ")
+			res.Verdict, res.Err = landing.GateBaseDue, checked.Line()
 			return p.trainPlan, p.res, true, nil
 		}
 	}

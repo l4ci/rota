@@ -3,7 +3,6 @@ package cli
 import (
 	"flag"
 	"fmt"
-	"strings"
 
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -44,17 +43,23 @@ func roundVerifyBase(fs *flag.FlagSet) RunFunc {
 		}
 		r, err := workerEnvCtx(c, ctx).VerifyBase(ctx, root, worker.BaseCheckOpts{Base: base})
 		d := jsonx.Obj("verdict", r.Verdict, "base", base, "commit", r.Commit, "count", r.Count, "due", every > 0 && r.Count >= every, "changed", r.Changed)
+		if r.Culprit != "" {
+			d.Set("culprit", r.Culprit)
+			d.Set("culpritCommit", r.CulpritCommit)
+		}
+		if r.Excluded {
+			d.Set("excluded", true)
+		}
 		if err != nil {
 			return Result{Data: d}, err
 		}
-		text := "BASE-CHECK " + r.Verdict
+		text := r.Line()
 		switch r.Verdict {
 		case "reused":
 			text = fmt.Sprintf("BASE-VERIFIED %s — already verified at %s by %s", base, strutil.ShortSHA(r.Commit), r.By)
 		case "skipped":
 			text = "BASE-CHECK skipped — test.fullWhere ci"
-		case "red":
-			text += " — " + strings.Join(r.Failed, ", ")
+
 		}
 		res := Result{Data: d, Text: text}
 		if r.Verdict == "red" {

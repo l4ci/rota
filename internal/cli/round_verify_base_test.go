@@ -42,7 +42,7 @@ func TestRoundVerifyBaseOutcomes(t *testing.T) {
 			deps.WorkerEnv = func() worker.Env {
 				return worker.Env{Shell: func(ctx context.Context, dir, cmd string) (string, int) {
 					calls++
-					if dir == root || gittest.Run(t, dir, "rev-parse", "HEAD") != sha || cmd != "base-command" {
+					if dir == root || (calls <= 2 && gittest.Run(t, dir, "rev-parse", "HEAD") != sha) || cmd != "base-command" {
 						t.Fatalf("check must run configured full on base scratch tree: dir=%s cmd=%s", dir, cmd)
 					}
 					if verdict == "red" {
@@ -67,7 +67,11 @@ func TestRoundVerifyBaseOutcomes(t *testing.T) {
 			if verdict == "reused" || verdict == "skipped" {
 				wantCalls = 0
 			}
-			if calls != wantCalls {
+			if verdict == "red" {
+				if calls < 2 {
+					t.Fatalf("red needs full and diagnostic reruns: %d", calls)
+				}
+			} else if calls != wantCalls {
 				t.Fatalf("shell calls=%d want=%d", calls, wantCalls)
 			}
 			t.Logf("%s command count=%d", verdict, calls)
@@ -97,7 +101,11 @@ func TestRoundVerifyBaseOutcomes(t *testing.T) {
 						t.Fatalf("reused check left freeze: %+v %v", f, err)
 					}
 				}
-				if len(rows) != 0 {
+				wantRows := 0
+				if verdict == "red" {
+					wantRows = 2
+				}
+				if len(rows) != wantRows {
 					t.Fatalf("unexpected rows=%+v", rows)
 				}
 				if verdict == "red" {
@@ -169,5 +177,57 @@ func TestRoundVerifyBaseSetting(t *testing.T) {
 		if code, out, stderr := rotaIn(t, root, "config", "set", "test.baseEvery", v); code != 2 {
 			t.Fatalf("invalid %s: %d %s %s", v, code, out, stderr)
 		}
+	}
+}
+
+func TestRoundVerifyBaseFlakeText(t *testing.T) {
+	root := workerProject(t, `{"test":{"full":["base-command"]}}`)
+	sha := gittest.Run(t, root, "rev-parse", "main")
+	deps := testDeps()
+	calls := 0
+	deps.WorkerEnv = func() worker.Env {
+		return worker.Env{Shell: func(context.Context, string, string) (string, int) {
+			calls++
+			if calls == 1 {
+				return "--- FAIL: TestFlaky (0.00s)\nFAIL\n", 1
+			}
+			return "recovered", 0
+		}}
+	}
+	code, out, stderr := rotaInWith(t, deps, root, "round", "verify-base", "--base", "main")
+	if code != 0 || !strings.Contains(out, "BASE-CHECK flake — base-command passed on rerun at "+sha[:7]) || calls != 2 {
+		t.Fatalf("flake output: exit=%d calls=%d stdout=%s stderr=%s", code, calls, out, stderr)
+	}
+}
+
+func TestRoundVerifyBaseDueCLI(t *testing.T) {
+	for _, verb := range []string{"gate", "train"} {
+		t.Run(verb, func(t *testing.T) {
+			root := workerProject(t, `{"forge":{"provider":"local"},"ship":{"review":"none"},"test":{"full":["base-full"],"small":["member-small"],"baseEvery":1},"change":{"smallBelow":100,"smallPaths":["*.go"]}}`)
+			if code, out, stderr := rotaIn(t, root, "worker", "pool", "init", "--slots", "1", "--base", "main"); code != 0 {
+				t.Fatalf("pool %d %s %s", code, out, stderr)
+			}
+			wt := filepath.Join(root, ".worktrees", "w1")
+			write(t, filepath.Join(wt, "x.go"), "package x")
+			gittest.Run(t, wt, "add", "x.go")
+			gittest.Run(t, wt, "commit", "-qm", "small")
+			if err := ledger.Append(root, ledger.Entry{TS: time.Now(), Kind: ledger.KindGate, Detail: ledger.GateDetailAt("pass", "small", nil, "")}); err != nil {
+				t.Fatal(err)
+			}
+			before := gittest.Run(t, root, "rev-parse", "main")
+			deps := testDeps()
+			deps.WorkerEnv = func() worker.Env {
+				return worker.Env{Shell: func(_ context.Context, _, cmd string) (string, int) {
+					if cmd == "base-full" {
+						return "persistent red", 1
+					}
+					return "ok", 0
+				}}
+			}
+			code, out, stderr := rotaInWith(t, deps, root, "--json", "worker", verb, "w1", "--base", "main", "--no-assign-check")
+			if code != 4 || data(t, out)["blockedBy"] != "base-due" || data(t, out)["changed"] != false || gittest.Run(t, root, "rev-parse", "main") != before {
+				t.Fatalf("red due CLI %s: %d %s %s", verb, code, out, stderr)
+			}
+		})
 	}
 }

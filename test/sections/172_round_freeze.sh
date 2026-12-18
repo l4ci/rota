@@ -44,9 +44,22 @@ TMP_FREEZE="$(mktemp -d "$TMP/freeze.XXXXXX")"
   [ "$(jget data.freeze.active <<<"$OUT")" = false ] || fail "reused verification left freeze active: $OUT"
   cp .git/rota/verified-base.json "$TMP_FREEZE/verified-before.json"
   "$ROTA_BIN" config set test.full '["false"]' >/dev/null
+  git add -f .rota/config.json
+  git commit -q -m 'introduce failing verification configuration'
   rc=0; OUT=$("$ROTA_BIN" --json round verify-base --base main) || rc=$?
   [ "$rc" -eq 1 ] && [ "$(jget data.verdict <<<"$OUT")" = red ] || fail "red base check needs exit 1 and verdict: rc=$rc $OUT"
   cmp .git/rota/verified-base.json "$TMP_FREEZE/verified-before.json" || fail "red base check changed verification evidence"
+  [ -n "$(jget data.culprit <<<"$OUT")" ] && [ "$(jget data.culprit <<<"$OUT")" != null ] || fail "persistent red did not identify a culprit: $OUT"
+  OUT=$("$ROTA_BIN" --json round freeze) || vfail
+  [ "$(jget data.freeze.active <<<"$OUT")" = true ] || fail "persistent red did not freeze landings: $OUT"
+  OUT=$("$ROTA_BIN" --json round summary --round 0) || vfail
+  [ "$(jget data.escapes <<<"$OUT")" = 1 ] || fail "escape missing from round summary: $OUT"
+  "$ROTA_BIN" config set test.full '["true"]' >/dev/null
+  git add -f .rota/config.json
+  git commit -q -m 'repair verification configuration'
+  OUT=$("$ROTA_BIN" --json round verify-base --base main) || vfail
+  OUT=$("$ROTA_BIN" --json round freeze) || vfail
+  [ "$(jget data.freeze.active <<<"$OUT")" = false ] || fail "verified recovery left the base frozen: $OUT"
   "$ROTA_BIN" config set test.fullWhere ci >/dev/null
   OUT=$("$ROTA_BIN" --json round verify-base --base main) || vfail
   [ "$(jget data.verdict <<<"$OUT")" = skipped ] || fail "CI base check should skip: $OUT"
