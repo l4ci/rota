@@ -246,8 +246,15 @@ func markRecheck(topic, file string, project map[string]string) (string, []lineR
 		if len(notes) == 0 {
 			continue
 		}
-		l := lines[b.Line]
-		lines[b.Line] = strings.TrimSuffix(l, b.Stamp) + " (" + strings.Join(notes, "; ") + ": recheck)" + strings.TrimRight(b.Stamp, " \t\r")
+		l := lines[b.StampLine]
+		head, tail := strings.TrimSuffix(l, b.Stamp), strings.TrimRight(b.Stamp, " \t\r")
+		if strings.TrimSpace(head) == "" {
+			head = l[:strings.Index(l, "<!--")]
+			tail = " " + strings.TrimSpace(b.Stamp)
+		} else {
+			head += " "
+		}
+		lines[b.StampLine] = head + "(" + strings.Join(notes, "; ") + ": recheck)" + tail
 	}
 	return strings.Join(lines, "\n"), rows, nil
 }
