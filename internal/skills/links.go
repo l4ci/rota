@@ -4,6 +4,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/l4ci/rota/internal/mdfence"
 )
 
 var (
@@ -19,21 +21,10 @@ var (
 func Links(body []byte) []string {
 	var out []string
 	seen := map[string]bool{}
-	fence := ""
+	var fence mdfence.Scanner
 	for _, line := range strings.Split(string(body), "\n") {
-		t := strings.TrimSpace(line)
-		if fence != "" {
-			if strings.HasPrefix(t, fence) {
-				fence = ""
-			}
-			continue
-		}
-		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
-			n := 3
-			for n < len(t) && t[n] == t[0] {
-				n++
-			}
-			fence = t[:n]
+		// Trim container indent (list items) before the fence decision.
+		if fence.Literal(strings.TrimSpace(line)) {
 			continue
 		}
 		line = codeSpan.ReplaceAllString(line, "")
