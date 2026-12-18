@@ -120,9 +120,6 @@ func (o *orca) processesLocked(h orcaHandle, mode orcaEvidenceMode) (processEvid
 		return nil, e
 	}
 	if f.Found {
-		if f.Bare && len(f.Procs)+len(f.Legacy) == 0 {
-			return nil, fmt.Errorf("unreadable Orca tree proof")
-		}
 		// Old Orca numbers remain unknown, conservative blockers. Never
 		// upgrade them from, or expand the tree of, today's process table.
 		evidence = append(f.Procs, unknownProcesses(f.Legacy)...)

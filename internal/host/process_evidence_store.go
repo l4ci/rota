@@ -47,7 +47,7 @@ func (s evidenceStore) Locked(fn func() error) error {
 }
 
 // Load reads the file. A missing file is Found=false with no error. Both the
-// envelope and the older bare arrays (Core's and Orca's) are accepted.
+// envelope and non-empty older bare arrays (Core's and Orca's) are accepted.
 func (s evidenceStore) Load() (evidenceFile, error) {
 	b, err := s.fs.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -57,7 +57,7 @@ func (s evidenceStore) Load() (evidenceFile, error) {
 		return evidenceFile{}, err
 	}
 	f, err := decodeEvidence(b)
-	if err != nil {
+	if err != nil || f.Bare && len(f.Procs)+len(f.Legacy) == 0 {
 		return evidenceFile{}, errEvidenceCorrupt
 	}
 	f.Found = true

@@ -124,6 +124,39 @@ func TestCoreLegacyBarePidRecordedWhenSeenInLiveTree(t *testing.T) {
 	}
 }
 
+func TestCoreKillRefusesEmptyBarePids(t *testing.T) {
+	for _, state := range []string{"live", "finished", "not_found"} {
+		t.Run(state, func(t *testing.T) {
+			h, f, c, _ := corePidFixture(t)
+			s := coreSpawn(t, h)
+			writePIDs(t, c, s, "[]")
+			if state == "not_found" {
+				f.missing = true
+			} else {
+				f.state = state
+			}
+			if err := h.Kill(context.Background(), "dana", s); err == nil || !strings.Contains(err.Error(), "process evidence corrupt") {
+				t.Fatalf("empty bare evidence must refuse cleanup: %v", err)
+			}
+			if f.kills != 0 {
+				t.Fatalf("unproved cleanup closed a terminal: %d", f.kills)
+			}
+			v, err := c.owned(s)
+			if err != nil {
+				t.Fatalf("refusal lost ownership: %v", err)
+			}
+			store, err := c.pidStore(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := c.d.FS.ReadFile(store.path)
+			if err != nil || string(raw) != "[]" {
+				t.Fatalf("refusal rewrote invalid evidence: %q, %v", raw, err)
+			}
+		})
+	}
+}
+
 // The spawn-time .pids write can fail after the handle is saved. A later Kill
 // of a finished terminal then has nothing it can prove gone, so it must refuse
 // instead of proving only that the terminal is closed.
