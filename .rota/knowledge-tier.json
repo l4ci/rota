@@ -2005,6 +2005,26 @@
       "tier": "confirmed",
       "hits": 3,
       "lastSeen": "2026-11-13"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBWZXJiIHJlZ2lzdHJhdGlvbiAmIGd1YXJkczogR3VhcmRzICYgdHJpcHdpcmVzOiBTaGVsbCBwYXJzaW5n.RGVmZXIgSE9NRS9YREcgZXhwb3J0IGRlY2lzaW9ucyB0byB0aGUgZ2l0IGNhbGw": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-18"
+    },
+    "QnVpbGQgJiBUb29saW5nOiBIZWxwZXJzICYgbWlncmF0aW9ucw.SG9vayB3YWxrZXIgdmlzaXRvcnMgbXVzdCBub3QgZWRpdCB0aGUgaW5uZXIgYXJyYXk": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-18"
+    },
+    "QXJjaGl0ZWN0dXJlOiBIZWxwZXIgY29udmVudGlvbnMgJiBpbnZhcmlhbnRzOiBHbyB2ZXJicyAmIGZha2VzOiBHYXRlICYgdHJhY2tlciBwbHVtYmluZzogVHJhY2tlciAmIGJhY2tsb2c.S2V5Y2hhaW4gRXJyVW5hdmFpbGFibGUgbWVhbnMgbm8gdG9vbCBvciByZWZ1c2Vk": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-18"
+    },
+    "QnVpbGQgJiBUb29saW5nOiBHaXQgJiBpc29sYXRpb24.Z28gZW52IHByaW50cyBHT0VOVj1vZmYgYXMgYW4gZW1wdHkgbGluZQ": {
+      "tier": "provisional",
+      "hits": 0,
+      "lastSeen": "2026-12-18"
     }
   }
 }
