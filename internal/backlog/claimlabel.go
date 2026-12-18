@@ -2,12 +2,12 @@ package backlog
 
 import (
 	"context"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/labels"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -26,20 +26,18 @@ func HasClaimLabel(labels []string, matcher tracker.LabelMatcher) bool {
 	return slices.ContainsFunc(labels, func(label string) bool { return IsClaimLabel(label, matcher) })
 }
 
-var claimLabelID = regexp.MustCompile(`^([a-z][a-z0-9-]*)@[0-9]+$`)
-
 // ClaimLabel maps a round claim to its agent and machine. Support slots carry
 // the committed round.support prefix; all other slots belong to main. Legacy
 // claim ids and labels exceeding the tracker's 50-character limit are skipped.
 func ClaimLabel(cfg any, claimID string) (string, bool) {
-	m := claimLabelID.FindStringSubmatch(claimID)
-	if m == nil {
+	agentID, rest, ok := marker.ParseClaimID(claimID)
+	if !ok || strings.Trim(rest, "0123456789") != "" {
 		return "", false
 	}
-	agent, machine := m[1], "main"
+	agent, machine := agentID, "main"
 	if support := roundcfg.SupportName(cfg); support != "" && strings.HasPrefix(agent, support+"-") {
 		agent, machine = strings.TrimPrefix(agent, support+"-"), support
-		if !claimLabelID.MatchString(agent + "@0") {
+		if _, _, ok := marker.ParseClaimID(marker.ClaimID(agent, 0)); !ok {
 			return "", false
 		}
 	}

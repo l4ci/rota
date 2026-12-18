@@ -3,13 +3,13 @@ package round
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/labels"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -171,7 +171,7 @@ func (e Env) assignBestOf(ctx context.Context, root string, be Board, o AssignOp
 	rnd := e.currentRound(ctx, root)
 	var attempts []worker.BestOfAttempt
 	for i, s := range slots {
-		attempts = append(attempts, worker.BestOfAttempt{Slot: s.Name(), Branch: branches[i], ClaimID: s.Name() + "@" + strconv.Itoa(rnd)})
+		attempts = append(attempts, worker.BestOfAttempt{Slot: s.Name(), Branch: branches[i], ClaimID: marker.ClaimID(s.Name(), rnd)})
 	}
 	if err := worker.Update(root, func(d *worker.Doc) {
 		b := worker.BestOf{Issue: id, Attempts: attempts, Round: rnd}

@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/marker"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
@@ -718,7 +718,7 @@ func sameSet(a, b []string) bool {
 func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpts, it *backlog.Item, run assignRun, rnd int, res *Assigned) ([]step, *delivery, error) {
 	id, agent, slot, bo := run.id, run.agent, run.slot, run.bo
 	resuming := run.resuming
-	claimID := agent + "@" + strconv.Itoa(rnd)
+	claimID := marker.ClaimID(agent, rnd)
 	if c := slot.ClaimID(); resuming && c != "" {
 		// The claim the earlier attempt wrote, whatever round it was in.
 		claimID = c
@@ -1045,7 +1045,7 @@ func clearState(root string, be Board, id, slot string) (bool, error) {
 		if sib := b.Sibling(slot); sib != nil {
 			if st, err := statusOf(be, id); err == nil && st != nil {
 				for _, c := range openClaimsOf(st) {
-					if strings.HasPrefix(c, sib.Slot+"@") {
+					if marker.ClaimHeldBy(c, sib.Slot) {
 						return false, nil
 					}
 				}
