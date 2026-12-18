@@ -173,7 +173,8 @@ with process incarnations, including an explicit empty list after all observed
 processes are gone. Only launch can establish the initial observation; cleanup
 and polling refuse to reconstruct missing history from a PID file. Core keeps
 its existing compatibility rule: legacy bare PIDs count only when independently
-observed in the live terminal's tree.
+observed in the live terminal's tree. Core and Orca reject an empty bare array
+(`[]`) as unreadable evidence; only the versioned record can prove an empty tree.
 
 **`process table unreadable …; descendants unknown`:** rota cannot capture a
 complete process tree. Cleanup refuses before closing the session, so its
