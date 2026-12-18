@@ -53,7 +53,7 @@ func skillsVerb(run func(*Ctx, skillsArgs) (Result, error), defScope string, ove
 			fs.BoolVar(&a.overwrite, "overwrite", false, "replace edited and unmanaged files")
 		}
 		if stub {
-			fs.BoolVar(&a.stub, "stub", false, "write a SKILL.md that runs `rota skills get <name>` instead of the full text (the install default; update keeps each root's recorded mode unless a flag is given)")
+			fs.BoolVar(&a.stub, "stub", false, "write a SKILL.md that runs `rota skills get <name>` instead of the full text (the default for fresh roots; install and update keep each root's recorded mode unless a flag is given)")
 			fs.BoolVar(&a.full, "full", false, "write the full skill text, for harnesses that cannot run a command when a skill loads")
 		}
 		fs.BoolVar(&a.currentAccount, "current-account", false, "user scope: only the current Claude config dir, not every round.accounts dir")

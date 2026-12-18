@@ -682,6 +682,51 @@ func TestInstallDefaultsToStub(t *testing.T) {
 	}
 }
 
+func TestInstallKeepsRecordedMode(t *testing.T) {
+	s := stubSet(t, "# a\n", "# b\n", nil)
+	full, stub, legacy, fresh := modeRoot(t)[0], modeRoot(t)[0], modeRoot(t)[0], modeRoot(t)[0]
+	for _, r := range []Root{full, legacy} {
+		if _, err := s.Install([]Root{r}, Options{Mode: ModeFull}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Install([]Root{stub}, Options{Mode: ModeStub}); err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := ReadManifest(legacy.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Mode = ""
+	if err := writeManifest(legacy.Path, m); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := s.Install([]Root{full, stub, legacy, fresh}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 4 {
+		t.Fatalf("got %d roots, want 4", len(res))
+	}
+	for i, want := range []string{ModeFull, ModeStub, ModeFull, ModeStub} {
+		r := res[i]
+		m, found, err := ReadManifest(r.Root.Path)
+		wantManifest := []string{ModeFull, ModeStub, "", ModeStub}[i]
+		if err != nil || !found || m.Mode != wantManifest || r.Mode != want {
+			t.Errorf("root %d: result mode %q, manifest %+v, found %v, error %v; want mode %q, manifest mode %q", i, r.Mode, m, found, err, want, wantManifest)
+		}
+		if got := isStub(skillText(t, r.Root, "rota-a/SKILL.md")); got != (want == ModeStub) {
+			t.Errorf("root %d: stub text %v, want mode %q", i, got, want)
+		}
+		if want == ModeFull {
+			if got := skillText(t, r.Root, "rota-a/extra.md"); got != "also references/z.md\n" {
+				t.Errorf("root %d: full sibling %q", i, got)
+			}
+		}
+	}
+}
+
 func TestUpdateKeepsRecordedMode(t *testing.T) {
 	s := loadFake(t, map[string]string{"rota-a/SKILL.md": "---\nname: rota-a\n---\n# a\n", "rota-b/SKILL.md": "---\nname: rota-b\n---\n# b\n"})
 	stub, full := modeRoot(t)[0], modeRoot(t)[0]
