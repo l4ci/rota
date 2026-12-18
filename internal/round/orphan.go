@@ -8,6 +8,7 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
@@ -88,8 +89,7 @@ func (e Env) leftoverClaims(be Board, reg worker.Registry, id, agent, receiver s
 	claims := openClaimsOf(st)
 	for _, c := range claims {
 		gone := false
-		if m := reClaimID.FindStringSubmatch(c); m != nil && !slices.Contains(support, c) {
-			name := m[1]
+		if name, _, ok := marker.ParseClaimID(c); ok && !slices.Contains(support, c) {
 			gone = name == receiver || reg.Slot(name) == nil && (name == agent || slices.Contains(set.Roster, name))
 			if set.Role == roundcfg.RoleSupport && set.Support != "" && !strings.HasPrefix(name, set.Support+"-") {
 				gone = false
@@ -114,7 +114,7 @@ func (e Env) orphanRecord(be Board, reg worker.Registry, id, receiver string, pr
 		ReviewSeen: worker.ReviewBaseline(e.Now()), Adopted: true}
 	if len(claims) > 0 {
 		rec.ClaimID = claims[0]
-		rec.From, _, _ = strings.Cut(claims[0], "@")
+		rec.From, _, _ = marker.ParseClaimID(claims[0])
 	}
 	return rec, claims, nil
 }

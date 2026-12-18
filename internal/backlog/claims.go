@@ -2,7 +2,6 @@ package backlog
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/tracker"
@@ -15,8 +14,7 @@ func ReclaimedBranchClaim(events []tracker.ClaimEvent, agent string, held []stri
 	claimed := map[string]bool{}
 	released := false
 	for _, ev := range events {
-		holder, _, _ := strings.Cut(ev.ID, "@")
-		if holder == agent && agent != "" {
+		if agent != "" && marker.ClaimHeldBy(ev.ID, agent) {
 			if ev.Verb == marker.KindClaim {
 				claimed[ev.ID] = true
 			}

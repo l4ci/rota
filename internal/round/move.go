@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -211,7 +210,7 @@ func (e Env) Return(ctx context.Context, root string, be Board, o ReturnOpts) (r
 	err = runSteps(e.giveBackSteps(ctx, slotRelease{
 		cause: releaseReturn, root: root, be: be, slot: o.Slot, id: id, verb: "return", round: rnd,
 		reason: o.Reason, note: o.Note,
-		claimID:  strutil.FirstNonEmpty(s.ClaimID(), o.Slot+"@"+strconv.Itoa(rnd)),
+		claimID:  strutil.FirstNonEmpty(s.ClaimID(), marker.ClaimID(o.Slot, rnd)),
 		tolerate: tolerate, members: s.Bundle(),
 		tolerateOf: func(id string) func(string, error) error { return tolerateMissing(&res.Warnings, id) },
 	}, &out))
@@ -763,7 +762,7 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 	}
 	sender, receiver := run.sender, run.receiver
 	run.resuming = receiver != nil && sender == nil && (worker.IsIdle(receiver.State()) || o.ResumeDispatch) &&
-		receiver.ClaimID() == o.To+"@"+strconv.Itoa(rnd)
+		receiver.ClaimID() == marker.ClaimID(o.To, rnd)
 	resuming := run.resuming
 	// rec: no slot holds the issue but a queued PR does (its slot moved on, or
 	// a transfer from it was left half done).
@@ -1013,7 +1012,7 @@ func (e Env) transferHeadSteps(ctx context.Context, root string, be Board, o Tra
 	moved := func() bool { return run.resuming || run.fromHuman }
 	steps := []step{
 		{name: "park the sender", skip: moved, do: func() (err error) {
-			run.oldClaim = from + "@" + strconv.Itoa(rnd)
+			run.oldClaim = marker.ClaimID(from, rnd)
 			if run.sender != nil {
 				if run.parked, err = e.Park(ctx, root, from, "transfer"); err != nil {
 					return wrap(err)
@@ -1072,7 +1071,7 @@ func (e Env) transferToHumanSteps(ctx context.Context, root string, be Board, o 
 func (e Env) transferBundleIssueSteps(ctx context.Context, root string, be Board, run *transferRun, res *Transferred) []step {
 	id, from := run.id, run.from
 	tolerate := tolerateMissing(&res.Warnings, id)
-	claim := from + "@" + strconv.Itoa(run.rnd)
+	claim := marker.ClaimID(from, run.rnd)
 	branch, head := "", ""
 	if s := run.holder; s != nil {
 		claim = strutil.FirstNonEmpty(s.ClaimID(), claim)
@@ -1201,7 +1200,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 		afterClaim: func(member string) []step {
 			if member == id {
 				return []step{{name: "claim", skip: moved, do: func() error {
-					claimID := o.To + "@" + strconv.Itoa(rnd)
+					claimID := marker.ClaimID(o.To, rnd)
 					won, holder, err := be.Claim(id, claimID)
 					if err != nil {
 						return wrap(err)

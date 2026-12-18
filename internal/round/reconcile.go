@@ -348,7 +348,7 @@ func (e Env) releaseLeftoverClaim(f Finding) error {
 	if e.Board == nil {
 		return fmt.Errorf("no backlog to release %s on", f.Issue)
 	}
-	claim := openClaimWith(e.Board, f.Issue, f.Slot+"@")
+	claim := openClaimBy(e.Board, f.Issue, f.Slot)
 	if claim == "" {
 		return nil
 	}

@@ -21,7 +21,7 @@ func releaseClaims(be Board, id, slot, claimID string, sweep bool) (bool, error)
 		released = ok
 	}
 	for i := 0; sweep && i < 20; i++ {
-		c := openClaimWith(be, id, slot+"@")
+		c := openClaimBy(be, id, slot)
 		if c == "" {
 			break
 		}

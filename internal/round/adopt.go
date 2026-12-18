@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/repos"
 	"os"
 	"slices"
@@ -255,8 +256,7 @@ func (e Env) checkAdoptClaim(ctx context.Context, root string, be Board, branch,
 	}
 	agent, _, _ := strings.Cut(branch, "/")
 	for _, id := range held {
-		holder, _, _ := strings.Cut(id, "@")
-		if agent != "" && holder == agent {
+		if agent != "" && marker.ClaimHeldBy(id, agent) {
 			return nil, nil
 		}
 	}

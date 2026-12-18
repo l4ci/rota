@@ -298,7 +298,7 @@ func TestOpenClaimWithFindsTheSecondClaim(t *testing.T) {
 	be := &fakeRemote{}
 	be.ClaimShared("12", "ben@1", 2)
 	be.ClaimShared("12", "dana@1", 2)
-	if got := openClaimWith(be, "12", "dana@"); got != "dana@1" {
+	if got := openClaimBy(be, "12", "dana"); got != "dana@1" {
 		t.Errorf("a sweep must find the later claim: %q", got)
 	}
 }

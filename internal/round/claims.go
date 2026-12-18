@@ -4,18 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
-
-// reClaimID is a claim `assign` takes: `<agent>@<round>`.
-var reClaimID = regexp.MustCompile(`^([a-z][a-z0-9-]*)@\d+$`)
 
 // claimFindings returns claim-label-drift from the authoritative claims for held
 // issues and open issues carrying in-progress or claimed labels. It also adds
@@ -149,15 +145,15 @@ func claimFindings(ctx context.Context, board Board, reg worker.Registry, rows [
 		if !ok {
 			continue
 		}
-		m := reClaimID.FindStringSubmatch(st.Claim)
-		if m == nil || slotObj[m[1]] == nil {
+		name, _, ok := marker.ParseClaimID(st.Claim)
+		if !ok || slotObj[name] == nil {
 			continue
 		}
-		f := Finding{Kind: ClaimMismatch, Slot: m[1], Issue: n.String(),
-			Detail: fmt.Sprintf("open claim %s on %s names slot %s, which does not hold it", st.Claim, n.Ref(), m[1])}
+		f := Finding{Kind: ClaimMismatch, Slot: name, Issue: n.String(),
+			Detail: fmt.Sprintf("open claim %s on %s names slot %s, which does not hold it", st.Claim, n.Ref(), name)}
 		// A slot that holds nothing is parked: its claim is what a landed slice
 		// left behind (#3629). A slot busy on another issue is a person's call.
-		if slotObj[m[1]].HeldID() == "" {
+		if slotObj[name].HeldID() == "" {
 			f.Repair = repairReleaseClaim
 		}
 		findings = append(findings, f)
@@ -184,16 +180,16 @@ func openClaimsOf(st *backlog.Status) []string {
 	return st.Claims
 }
 
-// openClaimWith returns the earliest open claim on id whose id starts with
-// prefix, else "". Every open claim counts, not just the earliest: the second
+// openClaimBy returns the earliest open claim on id held by
+// agent, else "". Every open claim counts, not just the earliest: the second
 // attempt of a best-of:2 issue holds the later one.
-func openClaimWith(be Board, id, prefix string) string {
+func openClaimBy(be Board, id, agent string) string {
 	st, err := statusOf(be, id)
 	if err != nil || st == nil {
 		return ""
 	}
 	for _, c := range openClaimsOf(st) {
-		if strings.HasPrefix(c, prefix) {
+		if marker.ClaimHeldBy(c, agent) {
 			return c
 		}
 	}
