@@ -169,7 +169,7 @@ func TestRetryFailureKeepsBothRunLogs(t *testing.T) {
 		calls++
 		return "--- FAIL: TestUnderLoad (0s)\nFAIL\n", 1
 	}
-	vr, err := e.runGateVerify(bg, []string{"check"}, w.dir, testledger.Ledger{})
+	vr, err := e.runGateVerify(bg, []string{"check"}, w.dir, testledger.Ledger{}, e.GateConfig(w.dir).rerunTests)
 	if vr.LogPath != "" {
 		defer os.Remove(vr.LogPath)
 	}
@@ -276,7 +276,7 @@ func TestCancelledAssertionDoesNotRetry(t *testing.T) {
 		cancel()
 		return "--- FAIL: TestLoad (0s)\nFAIL\n", 1
 	}
-	r, err := e.runGateVerify(ctx, []string{"check"}, w.dir, testledger.Ledger{})
+	r, err := e.runGateVerify(ctx, []string{"check"}, w.dir, testledger.Ledger{}, e.GateConfig(w.dir).rerunTests)
 	if r.LogPath != "" {
 		defer os.Remove(r.LogPath)
 	}
@@ -374,5 +374,187 @@ func TestCleanGateLeavesEmptyFlakeLedger(t *testing.T) {
 	rows, err := flakeledger.Load(w.dir)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("want an existing empty ledger, rows=%+v err=%v", rows, err)
+	}
+}
+
+func TestGateVerifyNarrowRetry(t *testing.T) {
+	w := gateLedgerWorld(t, "check")
+	e := w.env(false)
+	e.Config = memConfig(t, `{"test":{"rerunTests":{"playwright":"pnpm exec playwright test {tests}"}}}`)
+	var cmds []string
+	e.Shell = func(_ context.Context, _, cmd string) (string, int) {
+		cmds = append(cmds, cmd)
+		if len(cmds) == 1 {
+			return "  1) [chromium] › tests/a.spec.ts:12:3 › pays ───\n  1 failed\n", 1
+		}
+		return "1 passed\n", 0
+	}
+	vr, err := e.runGateVerify(bg, []string{"check"}, w.dir, testledger.Ledger{}, e.GateConfig(w.dir).rerunTests)
+	if vr.LogPath != "" {
+		defer os.Remove(vr.LogPath)
+	}
+	if err != nil || !vr.OK() || strings.Join(cmds, "\n") != "check\npnpm exec playwright test 'tests/a.spec.ts:12'" {
+		t.Fatalf("expected only the named Playwright test to retry: commands=%q result=%+v err=%v", cmds, vr, err)
+	}
+	if len(vr.Flaky) != 1 || vr.Flaky[0].RetryScope != "narrow" || !strings.Contains(flakeNote(vr.Flaky[0]), "(narrow retry)") {
+		t.Fatalf("missing narrow recovery note: %+v", vr.Flaky)
+	}
+	if err := flakeledger.Append(w.dir, vr.Flaky[0]); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := flakeledger.Load(w.dir)
+	if err != nil || len(rows) != 1 || rows[0].RetryScope != "narrow" {
+		t.Fatalf("narrow scope lost on disk: %+v %v", rows, err)
+	}
+}
+
+func TestGateVerifyNarrowRetryInfraFallsBack(t *testing.T) {
+	for _, output := range []string{"Error: server not ready\n", "panic: test timed out after 1m\n"} {
+		t.Run(strings.TrimSpace(output), func(t *testing.T) {
+			w := gateLedgerWorld(t, "check")
+			e := w.env(false)
+			var cmds []string
+			e.Shell = func(_ context.Context, _, cmd string) (string, int) {
+				cmds = append(cmds, cmd)
+				switch len(cmds) {
+				case 1:
+					return "  1) [chromium] › tests/a.spec.ts:12:3 › pays\n  1 failed\n", 1
+				case 2:
+					return output, 1
+				default:
+					return "passed\n", 0
+				}
+			}
+			vr, err := e.runGateVerify(bg, []string{"check"}, w.dir, testledger.Ledger{}, rerunTemplates{Playwright: "pw {tests}"})
+			if vr.LogPath != "" {
+				defer os.Remove(vr.LogPath)
+			}
+			if err != nil || !vr.OK() || strings.Join(cmds, "\n") != "check\npw 'tests/a.spec.ts:12'\ncheck" || len(vr.Flaky) != 1 || vr.Flaky[0].RetryScope != "full" {
+				t.Fatalf("unusable narrow run must fall back to full: cmds=%q vr=%+v err=%v", cmds, vr, err)
+			}
+		})
+	}
+}
+
+func TestGateVerifyNarrowRetryStaysRed(t *testing.T) {
+	for _, state := range []string{"assertion", "changed", "cancelled"} {
+		t.Run(state, func(t *testing.T) {
+			w := gateLedgerWorld(t, "check")
+			if err := os.WriteFile(filepath.Join(w.dir, "tracked.txt"), []byte("original"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			gittest.Run(t, w.dir, "add", "tracked.txt")
+			gittest.Run(t, w.dir, "commit", "-qm", "Add tracked mutation fixture")
+			e := w.env(false)
+			ctx, cancel := context.WithCancel(bg)
+			defer cancel()
+			var cmds []string
+			failure := "  1) a.ts:12:3 › pays\n  1 failed\n"
+			e.Shell = func(_ context.Context, dir, cmd string) (string, int) {
+				cmds = append(cmds, cmd)
+				if len(cmds) == 1 || state == "assertion" {
+					return failure, 1
+				}
+				if state == "cancelled" {
+					cancel()
+				}
+				if state == "changed" {
+					if err := os.WriteFile(filepath.Join(dir, "tracked.txt"), []byte("changed"), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return "passed", 0
+			}
+			vr, err := e.runGateVerify(ctx, []string{"check"}, w.dir, testledger.Ledger{}, rerunTemplates{Playwright: "pw {tests}"})
+			if vr.LogPath != "" {
+				defer os.Remove(vr.LogPath)
+			}
+			if err != nil || vr.OK() || len(vr.Flaky) != 0 || strings.Join(cmds, "\n") != "check\npw 'a.ts:12'" {
+				t.Fatalf("a narrow failure, mutation or cancellation must stay red without a full run: cmds=%q vr=%+v err=%v", cmds, vr, err)
+			}
+		})
+	}
+}
+
+func TestGateNarrowMixedRunners(t *testing.T) {
+	for _, retryFails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("retryFails=%v", retryFails), func(t *testing.T) {
+			w := gateLedgerWorld(t, "check")
+			w.setConfig(`{"test":{"full":["check"],"rerunTests":{"playwright":"pw {tests}","vitest":"vt {tests}"}}}`)
+			e := w.env(false)
+			var cmds []string
+			vitest := " FAIL  b.test.ts > adds\n Tests  1 failed\n"
+			e.Shell = func(_ context.Context, _, cmd string) (string, int) {
+				cmds = append(cmds, cmd)
+				if len(cmds) == 1 {
+					return "  1) a.ts:12:3 › pays\n  1 failed\n" + vitest, 1
+				}
+				if cmd == "vt 'b.test.ts'" && retryFails {
+					return vitest, 1
+				}
+				return "passed", 0
+			}
+			res, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"})
+			wantVerdict := landing.GatePass
+			if retryFails {
+				wantVerdict = landing.GateVerifyFailed
+			}
+			if err != nil || res.Verdict != wantVerdict || strings.Join(cmds, "\n") != "check\npw 'a.ts:12'\nvt 'b.test.ts'" {
+				t.Fatalf("every runner must pass its own narrow command, without a full rerun: cmds=%q res=%+v err=%v", cmds, res, err)
+			}
+			rows, err := flakeledger.Load(w.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if retryFails && len(rows) != 0 {
+				t.Fatalf("failed retry recorded a flake: %+v", rows)
+			}
+			if !retryFails && (len(rows) != 1 || rows[0].RetryScope != "narrow" || len(rows[0].Tests) != 2) {
+				t.Fatalf("mixed recovery lost names or scope: %+v", rows)
+			}
+		})
+	}
+}
+
+func TestGateNarrowRejectsNonTestFailures(t *testing.T) {
+	const vitest = " FAIL  a.test.ts > fails\n Tests  1 failed | 1 passed\n"
+	const playwright = "  1) a.ts:12:3 › fails\n  1 failed\n"
+	const goFailure = "--- FAIL: TestA (0s)\nFAIL\texample/pkg\t0.1s\nFAIL\n"
+	for _, tc := range []struct {
+		name, output string
+		wantCalls    int
+	}{
+		{"vitest_errors", " FAIL  a.test.ts > fails\n Errors  1 error\n Tests  1 failed | 1 passed\n", 2},
+		{"vitest_unhandled", " FAIL  a.test.ts > fails\n Unhandled Rejection\nError: from passing.test.ts\n Tests  1 failed | 1 passed\n", 2},
+		{"playwright_global", "  1) a.ts:12:3 › fails\n  1 error was not a part of any test, see above for details\n  1 failed\n", 2},
+		{"later_lint", vitest + "src/a.ts: unexpected any (lint)\n", 2},
+		{"go_vet_mixed", playwright + goFailure + "a.go: fmt.Printf format mismatch\n", 2},
+		{"go_vet_before_js_summary", goFailure + "a.go: fmt.Printf format mismatch\n" + playwright, 2},
+		{"go_vet_only", goFailure + "a.go: fmt.Printf format mismatch\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := gateLedgerWorld(t, "check")
+			e := w.env(false)
+			var cmds []string
+			e.Shell = func(_ context.Context, _, cmd string) (string, int) {
+				cmds = append(cmds, cmd)
+				if cmd == "check" {
+					return tc.output, 1
+				}
+				return "passed\n", 0 // Named tests recover, but the other failure remains.
+			}
+			vr, err := e.runGateVerify(bg, []string{"check"}, w.dir, testledger.Ledger{}, rerunTemplates{Go: "go-test {tests}", Playwright: "pw {tests}", Vitest: "vt {tests}"})
+			if vr.LogPath != "" {
+				defer os.Remove(vr.LogPath)
+			}
+			if err != nil || vr.OK() || len(vr.Flaky) != 0 || len(cmds) != tc.wantCalls {
+				t.Fatalf("non-test failure must stay red: commands=%q result=%+v err=%v", cmds, vr, err)
+			}
+			for _, cmd := range cmds {
+				if cmd != "check" {
+					t.Fatalf("non-test failure must use the original command, got %q", cmds)
+				}
+			}
+		})
 	}
 }

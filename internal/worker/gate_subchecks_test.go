@@ -130,7 +130,7 @@ func TestSubcheckMalformedAndEmbeddedRecords(t *testing.T) {
 			e := w.env(false)
 			calls := 0
 			e.Shell = func(context.Context, string, string) (string, int) { calls++; return tc.output, 0 }
-			vr, err := e.runGateVerify(bg, []string{"wrapper"}, w.dir, testledger.Ledger{})
+			vr, err := e.runGateVerify(bg, []string{"wrapper"}, w.dir, testledger.Ledger{}, e.GateConfig(w.dir).rerunTests)
 			if vr.LogPath != "" {
 				defer os.Remove(vr.LogPath)
 			}

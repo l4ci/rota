@@ -218,8 +218,12 @@ func TestLandedTrainVerifiesInFullWhenTierWasReduced(t *testing.T) {
 	docsCfg := in.cfg
 	docsCfg.Full = []string{"docs"}
 	p := trainPlan{in: in, tierCfg: &docsCfg, tierRan: "test.docs",
-		verify:     func(dir string) (VerifyResult, error) { return e.runGateVerify(bg, docsCfg.Full, dir, in.ledger) },
-		fullVerify: func(dir string) (VerifyResult, error) { return e.runGateVerify(bg, in.cfg.Full, dir, in.ledger) },
+		verify: func(dir string) (VerifyResult, error) {
+			return e.runGateVerify(bg, docsCfg.Full, dir, in.ledger, in.cfg.rerunTests)
+		},
+		fullVerify: func(dir string) (VerifyResult, error) {
+			return e.runGateVerify(bg, in.cfg.Full, dir, in.ledger, in.cfg.rerunTests)
+		},
 	}
 	res := landing.TrainResult{}
 	stop, err := tr.verifyLanded(p, &res)

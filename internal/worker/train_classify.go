@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/l4ci/rota/internal/gotestout"
+	"github.com/l4ci/rota/internal/flakeledger"
 	"github.com/l4ci/rota/internal/land"
 	"github.com/l4ci/rota/internal/shlex"
 )
@@ -44,7 +44,7 @@ func (t *trainRun) classifyRed(p trainPlan, res *landing.TrainResult, k int, fai
 	}
 	e, ctx, scratch := t.e, t.ctx, p.scratch
 	cfg := p.verifyCfg()
-	cmds, swapped := rerunCommands(failed, cfg.rerunTemplate, "", cfg.goCheck, false)
+	cmds, swapped := rerunCommands(failed, cfg.trainRerunTemplates(), "", cfg.goCheck, false)
 	var confirm []string
 	if swapped { // a -run selection passing alone is no flake until the full command does
 		confirm = failed.Failed
@@ -137,12 +137,12 @@ func (t *trainRun) classifyRed(p trainPlan, res *landing.TrainResult, k int, fai
 // unreproducedNote names a failed command's tests the way a FLAKY note does,
 // for a red that passed on every rerun.
 func unreproducedNote(cmd, out string) string {
-	tests, _ := gotestout.FailingTests(out)
-	named := strings.Join(tests, ", ")
+	failures, _ := flakeledger.AssertionFailures(out)
+	named := strings.Join(failures.Tests, ", ")
 	if named == "" {
 		named = "(none named)"
 	}
-	return fmt.Sprintf("FLAKY %s — tests: %s; red on the train and its in-tree retry, green on every rerun (alone and the red prefix); no member blamed", cmd, named)
+	return fmt.Sprintf("FLAKY %s — tests: %s; red on the train and its in-tree retry, green on every rerun (alone and the red prefix); no member blamed (full retry)", cmd, named)
 }
 
 // rerunIn runs cmds in dir and reports whether any failed. A cancel is an
@@ -162,9 +162,6 @@ func (t *trainRun) rerunIn(dir string, cmds []string) (bool, error) {
 	}
 	return false, nil
 }
-
-// failPackage matches go test's per-package FAIL line: "FAIL\t<pkg>\t0.01s".
-var failPackage = regexp.MustCompile(`(?m)^FAIL\t(\S+)\t`)
 
 // gateCheck is one red check in a gate log. The log contract a project's gate
 // keeps (test/gate.sh does): "FAIL <check> (exit N)" per red check, and right
@@ -219,20 +216,20 @@ type rerunPlan struct {
 }
 
 // rerunCommands is the commands of rerunSet.
-func rerunCommands(failed VerifyResult, template, check, goCheck string, skipRetried bool) (cmds []string, narrowed bool) {
-	r := rerunSet(failed, template, check, goCheck, skipRetried)
+func rerunCommands(failed VerifyResult, templates rerunTemplates, check, goCheck string, skipRetried bool) (cmds []string, narrowed bool) {
+	r := rerunSet(failed, templates, check, goCheck, skipRetried)
 	return r.cmds, r.narrowed
 }
 
 // rerunSet is what an alone-run executes for the failed run: per failed
-// command, the test.vacuousCommand template with only its failing tests when
+// command, the per-runner templates with only its failing tests when
 // its output names them, else the command itself. With check (test.rerunCheck)
 // set it narrows further (#3992): each id the gate log reported runs alone
 // through check, every swap counts as narrowing, and skipRetried drops checks
 // the gate already re-ran in isolation. Without check the gate log is not
 // read and nothing is skipped, but a -run swap still happens and still counts
 // as narrowing, so its pass is confirmed by a full re-run.
-func rerunSet(failed VerifyResult, template, check, goCheck string, skipRetried bool) rerunPlan {
+func rerunSet(failed VerifyResult, templates rerunTemplates, check, goCheck string, skipRetried bool) rerunPlan {
 	r := rerunPlan{origin: map[string]string{}}
 	narrowing := check != ""
 	skipRetried = skipRetried && narrowing
@@ -244,8 +241,10 @@ func rerunSet(failed VerifyResult, template, check, goCheck string, skipRetried 
 		}
 	}
 	tests := func(out, c string) {
-		if t, ok := testsCommand(out, template); ok {
-			add(t)
+		if commands, ok := narrowCommands(out, templates); ok {
+			for _, command := range commands {
+				add(command)
+			}
 			r.narrowed = true // a swapped command proves less, key or no key
 		} else {
 			add(c)
@@ -279,7 +278,7 @@ func rerunSet(failed VerifyResult, template, check, goCheck string, skipRetried 
 					alone = append(alone, strings.ReplaceAll(check, "{check}", shlex.QuoteAlways(id)))
 				}
 			default:
-				if t, ok := testsCommand(out, template); ok && open == 1 && ck.name == goCheck {
+				if t, ok := testsCommand(out, templates.Go); ok && open == 1 && ck.name == goCheck {
 					add(t)
 					r.narrowed = true
 				} else {
@@ -308,13 +307,13 @@ type narrowPlan struct {
 }
 
 // narrowing reports how a red tier narrows to its failing checks, ok false
-// when test.rerunCheck is unset, the tier runs on CI or nothing narrows.
+// when neither retry key selects tests, the tier runs on CI or nothing narrows.
 func (t *trainRun) narrowing(p trainPlan, failed VerifyResult) (narrowPlan, bool) {
 	cfg := p.verifyCfg()
-	if p.onCI || cfg.rerunCheck == "" {
+	if p.onCI || (cfg.rerunCheck == "" && cfg.rerunTests == (rerunTemplates{})) {
 		return narrowPlan{}, false
 	}
-	r := rerunSet(failed, cfg.rerunTemplate, cfg.rerunCheck, cfg.goCheck, false)
+	r := rerunSet(failed, cfg.trainRerunTemplates(), cfg.rerunCheck, cfg.goCheck, false)
 	return narrowPlan{cmds: r.cmds, full: failed.Failed, origin: r.origin}, r.narrowed && len(r.cmds) > 0
 }
 
@@ -340,7 +339,7 @@ func (t *trainRun) bisectNarrowed(p trainPlan, res *landing.TrainResult, tier st
 	narrow := func(k int) (VerifyResult, error) {
 		t.phase("diagnose %s: base + %d member(s), %d failing command(s) only", tier, k, len(np.cmds))
 		began := time.Now()
-		r, err := e.runGateVerify(ctx, np.cmds, scratch, p.in.ledger)
+		r, err := e.runGateVerify(ctx, np.cmds, scratch, p.in.ledger, p.verifyCfg().rerunTests)
 		res.DiagnoseTime += time.Since(began)
 		if err == nil && ctx.Err() != nil && !r.OK() {
 			res.Log = r.LogPath
@@ -391,31 +390,4 @@ func (t *trainRun) bisectNarrowed(p trainPlan, res *landing.TrainResult, tier st
 		res.Original = orig
 	}
 	return passing, stop, err
-}
-
-// testsCommand expands template for the tests a command's output names.
-func testsCommand(out, template string) (string, bool) {
-	if !strings.Contains(template, "{tests}") || strings.Contains(template, "{files}") {
-		return "", false
-	}
-	failing, ok := gotestout.FailingTests(out)
-	if !ok {
-		return "", false
-	}
-	var names, packages []string
-	for _, n := range failing {
-		top, _, _ := strings.Cut(n, "/") // -run splits on '/': select the top-level test
-		if !slices.Contains(names, top) {
-			names = append(names, top)
-		}
-	}
-	for _, m := range failPackage.FindAllStringSubmatch(out, -1) {
-		if !slices.Contains(packages, m[1]) {
-			packages = append(packages, m[1])
-		}
-	}
-	if strings.Contains(template, "{packages}") && len(packages) == 0 {
-		return "", false
-	}
-	return expandTestTemplate(template, nil, packages, names), true
 }

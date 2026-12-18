@@ -307,7 +307,7 @@ func TestRerunCommandsReadsTheGateLog(t *testing.T) {
 		{"output that is no gate log keeps the old rule", "boom\n", check, true, []string{"bash test/gate.sh"}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, narrowed := rerunCommands(log(c.log), template, c.check, ParseGateConfig(nil).goCheck, c.skipRetried)
+			got, narrowed := rerunCommands(log(c.log), rerunTemplates{Go: template}, c.check, ParseGateConfig(nil).goCheck, c.skipRetried)
 			if strings.Join(got, "|") != strings.Join(c.want, "|") || narrowed != c.narrowed {
 				t.Errorf("rerunCommands = %q narrowed=%v, want %q narrowed=%v", got, narrowed, c.want, c.narrowed)
 			}
@@ -333,7 +333,7 @@ func TestRerunCommandsConfiguredGoCheck(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			failed := VerifyResult{Failed: []string{full}, Log: "== " + full + "\n" + tc.log, FailedRuns: []VerifyRun{{Command: full, Output: tc.log}}}
 			cfg := ParseGateConfig(parseCfg(fmt.Sprintf(`{"test":{"goCheck":%q}}`, tc.goCheck)))
-			got, _ := rerunCommands(failed, "go test -count=1 {packages} -run {tests}", "check-one {check}", cfg.goCheck, false)
+			got, _ := rerunCommands(failed, rerunTemplates{Go: "go test -count=1 {packages} -run {tests}"}, "check-one {check}", cfg.goCheck, false)
 			if strings.Join(got, "|") != strings.Join(tc.want, "|") {
 				t.Errorf("rerunCommands = %q, want %q", got, tc.want)
 			}
