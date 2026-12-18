@@ -188,7 +188,7 @@ func filterSectionOrder(res landing.TrainResult, o *TrainOpts, merged []landing.
 		all = append(all, landing.TrainMember{Target: c.Target, Branch: c.Gate.Branch, PR: c.PR})
 	}
 	all = append(all, merged...)
-	perm, _, _, err := orderTrain(all, make([]trainFoot, len(all)), o.Order)
+	perm, _, _, err := orderTrain(all, make([]trainFoot, len(all)), nil, o.Order)
 	if err != nil {
 		return err
 	}

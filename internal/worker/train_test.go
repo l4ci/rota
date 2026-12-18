@@ -903,7 +903,7 @@ func orderedLabels(ms []landing.TrainMember, perm []int) string {
 
 func TestOrderTrainSortsByPRNumberThenDiffSize(t *testing.T) {
 	ms, foots := prMembers()
-	perm, lines, nIso, err := orderTrain(ms, foots, nil)
+	perm, lines, nIso, err := orderTrain(ms, foots, nil, nil)
 	if err != nil || nIso != 2 {
 		t.Fatalf("nIso=%d err=%v", nIso, err)
 	}
@@ -927,7 +927,7 @@ func TestOrderTrainOverrideAcceptsPRTokens(t *testing.T) {
 		{"s7", "s3", "s15", "s12", "s9"},
 		{"x/7", "https://github.com/o/r/pull/3", "15", "#12", "s9"},
 	} {
-		perm, lines, nIso, err := orderTrain(ms, foots, tok)
+		perm, lines, nIso, err := orderTrain(ms, foots, nil, tok)
 		if err != nil || nIso != 0 {
 			t.Fatalf("%v: nIso=%d err=%v", tok, nIso, err)
 		}
@@ -948,7 +948,7 @@ func TestOrderTrainOverrideRejectsBadTokens(t *testing.T) {
 		{"#7", "7", "#15", "#12", "#9"},
 		{"#7", "#3"},
 	} {
-		if _, _, _, err := orderTrain(ms, foots, tok); err == nil {
+		if _, _, _, err := orderTrain(ms, foots, nil, tok); err == nil {
 			t.Errorf("--order %v should be rejected", tok)
 		}
 	}
@@ -1858,5 +1858,52 @@ func TestTrainApprovalThreadIsTheFirstArgumentsWhateverTheOrder(t *testing.T) {
 	}})
 	if err != stop || th.Kind != "issue" || th.Number != 12 || th.Slot != "b2" {
 		t.Fatalf("err %v thread %+v, want issue 12 of b2", err, th)
+	}
+}
+
+// round.sharedPaths is exempt at the gate; the train must apply the same rule.
+func sharedPathMembers() ([]landing.TrainMember, []trainFoot) {
+	ms := []landing.TrainMember{
+		{Target: "a", Branch: "x/1", PR: "https://github.com/o/r/pull/1"},
+		{Target: "b", Branch: "x/2", PR: "https://github.com/o/r/pull/2"},
+		{Target: "c", Branch: "x/3", PR: "https://github.com/o/r/pull/3"},
+	}
+	foots := []trainFoot{
+		{paths: []string{"CHANGELOG.md"}, lines: 1},
+		{paths: []string{"CHANGELOG.md", "x.go"}, lines: 5},
+		{paths: []string{"x.go"}, lines: 5},
+	}
+	return ms, foots
+}
+
+func TestConflictPairSkipsSharedPaths(t *testing.T) {
+	ms, foots := sharedPathMembers()
+	if got := conflictPair(ms, foots, nil, 1); got != "#2 conflicts with #1" {
+		t.Fatalf("unshared baseline: %q", got)
+	}
+	if got := conflictPair(ms, foots, []string{"CHANGELOG.md"}, 2); got != "#3 conflicts with #2" {
+		t.Errorf("blame = %q", got)
+	}
+	ms, foots = ms[:2], foots[:2]
+	foots[1] = trainFoot{paths: []string{"CHANGELOG.md", "x.go"}, lines: 5}
+	foots = append(foots, trainFoot{paths: []string{"x.go"}, lines: 5})
+	ms = append(ms, landing.TrainMember{Target: "c", Branch: "x/3", PR: "https://github.com/o/r/pull/3"})
+	if got := conflictPair(ms, foots, []string{"CHANGELOG.md"}, 1); got != "#2 conflicts with the members before it" {
+		t.Errorf("exempt-only overlap blamed: %q", got)
+	}
+}
+
+func TestOrderTrainTreatsSharedPathOnlyMemberAsIsolated(t *testing.T) {
+	ms, foots := sharedPathMembers()
+	_, _, nIso, err := orderTrain(ms, foots, nil, nil)
+	if err != nil || nIso != 0 {
+		t.Fatalf("baseline nIso=%d err=%v", nIso, err)
+	}
+	perm, lines, nIso, err := orderTrain(ms, foots, []string{"CHANGELOG.md"}, nil)
+	if err != nil || nIso != 1 {
+		t.Fatalf("nIso=%d err=%v", nIso, err)
+	}
+	if lines[0] != "#1: no shared paths" || orderedLabels(ms, perm) != "#1,#2,#3" {
+		t.Errorf("lines=%q order=%s", lines, orderedLabels(ms, perm))
 	}
 }
