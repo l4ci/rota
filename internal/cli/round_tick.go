@@ -55,14 +55,20 @@ func roundTick(fs *flag.FlagSet) RunFunc {
 				return Result{Data: d}, Refused("%v", err)
 			}
 			return Result{Data: d}, Refused("%v", err).WithHint("rota round start takes the lease again")
-		case err != nil:
-			return Result{}, err
 		}
 		d := tickData(r)
 		d.Set("changed", len(r.Did) > 0)
 		visible := r
 		visible.Holding = r.FillStatus
 		text := tickLines(visible)
+		if err != nil {
+			// The tick may already have merged and saved its reported items.
+			// Keep that report even on exits whose data is normally discarded.
+			e := *asError(err)
+			e.KeepData = true
+			e.Cause = err
+			return Result{Data: d, Text: text}, &e
+		}
 		if lines := tickNudge(c, root, d, r.Observed); len(lines) > 0 {
 			if text == "nothing to do" {
 				text = ""
