@@ -97,15 +97,15 @@ func (o *orca) send(ctx context.Context, handle, text string) error {
 			return false, nil
 		}
 		above := after
-		if n := strings.LastIndexAny(after, promptMarkers); n >= 0 {
-			above = after[:n]
+		if region, ok := parsePromptRegion(after); ok {
+			above = region.above
 		}
 		// Draft-only changes are not submission. Require new output above the
 		// composer containing explicit turn/busy evidence. An echo alone
 		// proves input acceptance, not the turn-start required by dispatch.
 		oldAbove := before
-		if n := strings.LastIndexAny(before, promptMarkers); n >= 0 {
-			oldAbove = before[:n]
+		if region, ok := parsePromptRegion(before); ok {
+			oldAbove = region.above
 		}
 		if above == oldAbove {
 			return false, nil

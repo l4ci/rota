@@ -80,8 +80,60 @@ func isOnboardingTheme(pane string) bool {
 	return false
 }
 
+// optionBelow is a numbered option row, with or without a cursor, on a row
+// below the prompt line.
+var optionBelow = regexp.MustCompile(`(?m)^\s*(?:❯|>)?\s*\d+[.)]\s`)
+
+// isDialog reports whether the prompt line (line) with the text after the
+// marker (rest, which starts with line) is a dialog's option row. A numbered
+// line alone is not: a human can type "1. fix the test". It counts with a key
+// hint or a second option row on screen.
 func isDialog(line, rest string) bool {
-	return themeOption.MatchString(line) || readNumbered.MatchString(line) || dialogFooter.MatchString(rest)
+	if themeOption.MatchString(line) || dialogFooter.MatchString(rest) {
+		return true
+	}
+	if !readNumbered.MatchString(line) {
+		return false
+	}
+	_, below, _ := strings.Cut(rest, "\n")
+	return optionBelow.MatchString(below)
+}
+
+// trimRow drops the space and box-border glyphs around a screen row. It is the
+// one trim every reader of a pane row uses.
+func trimRow(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == '│' })
+}
+
+// promptRegion is the pane from its last prompt marker on, parsed once.
+type promptRegion struct {
+	marker rune
+	above  string // the pane before the marker
+	rest   string // everything after the marker, including the lines below
+	line   string // the marker's own line, trimmed; placeholders are not dropped
+}
+
+// parsePromptRegion finds the pane's last prompt marker. ok is false when the
+// pane has none. Callers choose whether to drop placeholders (see promptLine).
+func parsePromptRegion(pane string) (promptRegion, bool) {
+	i := strings.LastIndexAny(pane, promptMarkers)
+	if i < 0 {
+		return promptRegion{}, false
+	}
+	marker, size := utf8.DecodeRuneInString(pane[i:])
+	rest := pane[i+size:]
+	line, _, _ := strings.Cut(rest, "\n")
+	return promptRegion{marker: marker, above: pane[:i], rest: rest, line: trimRow(line)}, true
+}
+
+// isPlaceholder reports whether text is a harness placeholder for this marker.
+func (p promptRegion) isPlaceholder(text string) bool {
+	for _, syntax := range harness.InputSyntaxes() {
+		if strings.ContainsRune(syntax.Composer, p.marker) && syntax.IsPlaceholder(text) {
+			return true
+		}
+	}
+	return false
 }
 
 // DialogKeys reads a startup dialog off the pane text. Claude Code can open
@@ -208,7 +260,7 @@ var startupNotices = []string{"Auto now compacts near"}
 func isStartupNotice(pane string) bool {
 	known := false
 	for _, line := range strings.Split(pane, "\n") {
-		line = strings.TrimFunc(line, func(r rune) bool { return unicode.IsSpace(r) || r == '│' })
+		line = trimRow(line)
 		for _, n := range startupNotices {
 			known = known || strings.HasPrefix(line, n)
 		}
@@ -219,15 +271,15 @@ func isStartupNotice(pane string) bool {
 	if _, dialog := ReadDialog(pane); dialog || dialogFooter.MatchString(pane) {
 		return false
 	}
-	i := strings.LastIndexAny(pane, promptMarkers)
-	if i < 0 || promptLine(pane) != "" {
+	region, ok := parsePromptRegion(pane)
+	if !ok || promptLine(pane) != "" {
 		return false
 	}
 	// The prompt line looks like a cursor row when it holds a placeholder, so
 	// the scan for option rows leaves it out.
-	prompt := strings.Count(pane[:i], "\n")
+	prompt := strings.Count(region.above, "\n")
 	for n, line := range strings.Split(pane, "\n") {
-		line = strings.TrimFunc(line, func(r rune) bool { return unicode.IsSpace(r) || r == '│' })
+		line = trimRow(line)
 		if n == prompt && strings.LastIndexAny(line, promptMarkers) == 0 {
 			continue
 		}
@@ -258,21 +310,15 @@ var paneRule = regexp.MustCompile(`^[─━]{10,}$`)
 // dismissal is known to be safe, the keys. Claude Code's autocompact picker
 // says "esc not now", so Escape declines it; any other dialog stays unknown.
 func ReadDialog(pane string) (Dialog, bool) {
-	i := strings.LastIndexAny(pane, promptMarkers)
-	if i < 0 {
+	p, ok := parsePromptRegion(pane)
+	if !ok || !isDialog(p.line, p.rest) {
 		return Dialog{}, false
 	}
-	_, size := utf8.DecodeRuneInString(pane[i:])
-	rest := pane[i+size:]
-	line, _, _ := strings.Cut(rest, "\n")
-	line = strings.TrimFunc(line, func(r rune) bool { return unicode.IsSpace(r) || r == '│' })
-	if !isDialog(line, rest) {
-		return Dialog{}, false
-	}
+	line, rest := p.line, p.rest
 	// The title is the first text line below the last rule above the marker.
 	var first string
-	for _, l := range strings.Split(pane[:i], "\n") {
-		t := strings.TrimFunc(l, func(r rune) bool { return unicode.IsSpace(r) || r == '│' })
+	for _, l := range strings.Split(p.above, "\n") {
+		t := trimRow(l)
 		switch {
 		case paneRule.MatchString(t):
 			first = ""
@@ -284,7 +330,7 @@ func ReadDialog(pane string) (Dialog, bool) {
 		first = line
 	}
 	d := Dialog{First: first}
-	if strings.Contains(pane[:i], "Want to autocompact at") && strings.Contains(strings.ToLower(rest), "esc not now") {
+	if strings.Contains(p.above, "Want to autocompact at") && strings.Contains(strings.ToLower(rest), "esc not now") {
 		d.Dismiss = []string{"esc"}
 	}
 	return d, true
