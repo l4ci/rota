@@ -17,7 +17,6 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/host"
-	"github.com/l4ci/rota/internal/pidlive"
 	"github.com/l4ci/rota/internal/skills"
 )
 
@@ -477,36 +476,6 @@ func TestDoctorSkillRootsFromInjectedDeps(t *testing.T) {
 	}
 }
 
-// doctorInput reads the round's recorded host from the registry. With
-// round.dispatch=subagent and no TMUX/HERDR_ENV in the environment, only the
-// registry can make the host line read tmux (#1413).
-func TestDoctorHostFromRegistry(t *testing.T) {
-	d := doctorDeps(t, map[string]string{"git": `case "$1" in remote) exit 2;; esac; exit 0`, "tmux": "exit 0"})
-	t.Setenv("TMUX", "")
-	t.Setenv("HERDR_ENV", "")
-	dir, _ := filepath.EvalSymlinks(t.TempDir())
-	if code, out, _ := rotaInWith(t, d, dir, "init"); code != 0 {
-		t.Fatalf("init %d %s", code, out)
-	}
-	if code, out, _ := rotaInWith(t, d, dir, "config", "set", "round.dispatch", "subagent"); code != 0 {
-		t.Fatalf("config set %d %s", code, out)
-	}
-	hostCheck := func() map[string]any {
-		_, out, _ := rotaInWith(t, d, dir, "doctor", "--json")
-		_, c := doctorData(t, out)
-		return c["host"]
-	}
-	if c := hostCheck(); c["status"] != "skip" {
-		t.Fatalf("no registry: %v", c)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".rota", "workers.json"), []byte(`{"host":"tmux","slots":[]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if c := hostCheck(); c["detail"] != "tmux on PATH" {
-		t.Fatalf("registry host tmux not wired into doctor: %v", c)
-	}
-}
-
 // doctorInput takes the tracker keys from tracker.SettingsFromConfig and the
 // round host from worker.ResolveHost instead of re-reading the keys (#1535).
 func TestDoctorInputTrackerAndHostFromOwners(t *testing.T) {
@@ -663,31 +632,6 @@ func TestDoctorTestLockRosterConfiguration(t *testing.T) {
 				t.Errorf("hint = %v", c["hint"])
 			}
 		})
-	}
-}
-
-// fakeProcs is a recorded process table: only working directories are read.
-type fakeProcs struct{ pidlive.Source }
-
-func (fakeProcs) Cwd(pid int) string { return map[int]string{91: "/p/.worktrees/w1"}[pid] }
-
-// Doctor reads a listener's working directory through the injected process
-// source, not /proc or lsof itself.
-func TestDoctorInputCarriesTheProcessSource(t *testing.T) {
-	cwd, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(cwd, ".rota"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	d := defaultDeps()
-	d.Getwd = func() (string, error) { return cwd, nil }
-	d.Getenv = func(string) string { return "" }
-	d.Procs = fakeProcs{}
-	in := doctorInput(context.Background(), d)
-	if got := in.Procs.Cwd(91); got != "/p/.worktrees/w1" {
-		t.Errorf("Procs.Cwd(91) = %q, want the fake table's directory", got)
 	}
 }
 

@@ -121,9 +121,12 @@ func doctorInput(ctx context.Context, d *Deps) doctor.Input {
 		return in
 	}
 	cfg := d.Config(root)
+	// Runtime state is shared with sessions and cleanup; project scope stays
+	// at the caller's root even when the linked checkout has its own .rota/.
+	sharedRoot := d.reapRoot(ctx, root)
 	in.Dispatch = config.Dispatch(cfg)
-	in.RegistrySolo = worker.IsSolo(root)
-	in.RoundHost = worker.ResolveHost(root, worker.ParseHostConfig(cfg), d.Getenv, d.LookPath)
+	in.RegistrySolo = worker.IsSolo(sharedRoot)
+	in.RoundHost = worker.ResolveHost(sharedRoot, worker.ParseHostConfig(cfg), d.Getenv, d.LookPath)
 	if err := tracker.ValidateConfig(cfg); err != nil {
 		in.SourceProblem = err.Error()
 	}
@@ -142,8 +145,8 @@ func doctorInput(ctx context.Context, d *Deps) doctor.Input {
 			in.TeamProblem = linearTeamProblem(ctx, d, cfg, root)
 		}
 	}
-	in.RegistryErr = worker.CheckRegistry(root)
-	in.Slots, in.Procs = doctorSlotBlocks(root), d.procs()
+	in.RegistryErr = worker.CheckRegistry(sharedRoot)
+	in.Slots, in.Procs = doctorSlotBlocks(sharedRoot), d.procs()
 	in.AgentSessions = func(ctx context.Context) (doctor.SessionState, error) {
 		return d.doctorSessions(ctx, root)
 	}
