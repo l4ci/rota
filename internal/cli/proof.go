@@ -111,14 +111,13 @@ func finishProofRecord(c *Ctx, ctx context.Context, root string, st proof.Store,
 	if code != 0 {
 		result = "FAIL"
 	}
-	// A FAIL keeps its full output: the row holds only a hash, and the tail
-	// printed below is 20 lines.
-	logPath := ""
-	if code != 0 {
-		var logErr error
-		if logPath, logErr = writeProofLog(c, ctx, root, run.out); logErr != nil {
-			fmt.Fprintf(c.Stderr, "proof record: no log written: %v\n", logErr)
-		}
+	// Keep the bytes hashed in the row for either outcome. Logging is best
+	// effort: losing a log must not lose or change the measured proof.
+	logPath, logErr := writeProofLog(c, ctx, root, run.out)
+	if logErr != nil {
+		c.Warn("no log written: %v", logErr)
+	} else {
+		fmt.Fprintf(c.Stderr, "proof record: log: %s\n", logPath)
 	}
 	row, changed, err := proof.Add(st, w.ID, c.deps().Today(), proof.AddOpts{Check: command, Result: result, Evidence: run.evidence(), Sha: proofSha(c, root, "")})
 	if err != nil {
@@ -131,6 +130,7 @@ func finishProofRecord(c *Ctx, ctx context.Context, root string, st proof.Store,
 		d.Set("saved", false)
 		text := ""
 		if logPath != "" {
+			d.Set("log", logPath)
 			d.Set("logPath", logPath)
 			msg += "; log: " + logPath
 			text = "log: " + logPath
@@ -146,6 +146,9 @@ func finishProofRecord(c *Ctx, ctx context.Context, root string, st proof.Store,
 	d.Set("niced", run.niced)
 	d.Set("changed", changed)
 	d.Set("cwd", run.cwd)
+	if logPath != "" {
+		d.Set("log", logPath)
+	}
 	text := row.Result + ": " + row.Check + "\ncwd: " + run.cwd
 	if code != 0 {
 		if logPath != "" {
@@ -245,7 +248,7 @@ type proofRun struct {
 	targeted bool
 }
 
-// writeProofLog saves a failing command's full output under the project temp
+// writeProofLog saves a command's full output under the project temp
 // root and returns the path.
 func writeProofLog(c *Ctx, ctx context.Context, root, out string) (string, error) {
 	dir, ok, err := rotatree.TempRootVia(ctx, c.deps().workerEnvFor(ctx).Git, root)
@@ -261,6 +264,11 @@ func writeProofLog(c *Ctx, ctx context.Context, root, out string) (string, error
 	}
 	defer f.Close()
 	if _, err := f.WriteString(out); err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(f.Name())
 		return "", err
 	}
 	return f.Name(), nil

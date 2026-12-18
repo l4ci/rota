@@ -6,7 +6,7 @@ import (
 )
 
 // configFacts is what the config pairs of one git call may do, from both
-// routes that set them: GIT_CONFIG* variables (scope.assign) and
+// routes that set them: config environment variables (scope.assign) and
 // -c / --config-env options (git). Each field holds the first pair that
 // matched, spelled for the refusal, "" for none.
 type configFacts struct {
@@ -54,10 +54,11 @@ func (f *configFacts) addFlag(opt, pair string, hidden bool) {
 	f.add(opt+pair, key, hidden)
 }
 
-// addEnv records the GIT_CONFIG* variable k=v, spelled a. Any of them may
+// addEnv records a config variable k=v, spelled a. Any of them may
 // redirect a bare push. GIT_CONFIG_KEY_n names a key; the others set keys the
 // guard cannot read (GIT_CONFIG_PARAMETERS, or a config file: GIT_CONFIG,
-// _GLOBAL, _SYSTEM), and COUNT and VALUE_n set nothing on their own.
+// _GLOBAL, _SYSTEM, HOME, XDG_CONFIG_HOME), and COUNT and VALUE_n set nothing
+// on their own.
 func (f *configFacts) addEnv(a, k, v string, lost bool) {
 	first(&f.push, a)
 	switch {
@@ -68,7 +69,7 @@ func (f *configFacts) addEnv(a, k, v string, lost bool) {
 		if lost || strings.ContainsAny(v, "$`") || paramsLoad.MatchString(v) {
 			first(&f.loads, a)
 		}
-	case k == "GIT_CONFIG" || k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_SYSTEM":
+	case k == "GIT_CONFIG" || k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_SYSTEM" || k == "HOME" || k == "XDG_CONFIG_HOME":
 		first(&f.opaque, a)
 		first(&f.loads, a)
 	case strings.HasPrefix(k, "GIT_CONFIG_KEY_"):
