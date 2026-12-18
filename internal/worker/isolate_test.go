@@ -122,6 +122,7 @@ func TestIsolationKeepsGoPaths(t *testing.T) {
 			environ := append([]string{
 				"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + config,
 				"XDG_CACHE_HOME=" + filepath.Join(root, "original cache"), "GOTOOLCHAIN=local",
+				"pnpm_config_store_dir=" + filepath.Join(root, "unused pnpm store"), // skip unrelated discovery
 			}, tc.pins...)
 			args := []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV", "GOFLAGS"}
 			want := strings.Join(tc.want, "\n") + "\n"
