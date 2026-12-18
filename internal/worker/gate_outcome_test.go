@@ -200,7 +200,7 @@ func TestGateLiftsAFullyMetPartial(t *testing.T) {
 			recs, _ := gateaudit.ReadAudit(w.dir)
 			var lifted []gateaudit.Record
 			for _, r := range recs {
-				if r.Gate == "outcome" && r.Verb == "lift-partial" && r.Target == "w1" {
+				if r.Gate == gateaudit.AuditOutcome && r.Verb == "lift-partial" && r.Target == "w1" {
 					lifted = append(lifted, r)
 				}
 			}

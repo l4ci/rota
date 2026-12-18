@@ -55,5 +55,5 @@ func (runner gateRun) stepReleaseExternal(result landing.GateResult, target Gate
 // appendGateAudit writes one line of .rota/gate-audit.jsonl for a gate step
 // that changed what the gate would otherwise have refused.
 func appendGateAudit(root string, now time.Time, verb, target, note string) error {
-	return gateaudit.AppendAudit(root, gateaudit.Record{TS: now, Gate: "outcome", Verb: verb, Target: target, Note: note})
+	return gateaudit.AppendAudit(root, gateaudit.Record{TS: now, Gate: gateaudit.AuditOutcome, Verb: verb, Target: target, Note: note})
 }

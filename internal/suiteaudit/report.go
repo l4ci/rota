@@ -190,8 +190,7 @@ func ReadTelemetry(root string, checkpoint Checkpoint, maxSeconds, prs int) Tele
 			}
 		}
 	}
-	approvals, err := gate.ReadAuditStrict(root)
-	count := len(approvals)
+	records, err := gate.ReadAuditStrict(root)
 	if missing = errors.Is(err, os.ErrNotExist); missing {
 		err = nil
 	}
@@ -201,6 +200,12 @@ func ReadTelemetry(root string, checkpoint Checkpoint, maxSeconds, prs int) Tele
 			r.Complete = false
 		}
 	} else {
+		count := 0
+		for _, record := range records {
+			if record.IsApproval() {
+				count++
+			}
+		}
 		r.ApprovalRecords = &count
 	}
 	for _, s := range by {

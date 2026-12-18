@@ -59,6 +59,12 @@ var Registry = []Gate{
 // AuditFile is the audit log, relative to the project root.
 const AuditFile = rotatree.RelPrefix + rotatree.GateAuditFile
 
+// Non-approval audit row kinds, stored in the existing gate field.
+const (
+	AuditAutopilot = "autopilot"
+	AuditOutcome   = "outcome"
+)
+
 // Confirm is the human approval a gated verb was given: --confirm and the
 // quoted answer from --confirm-note. Escalation is the id of the C5 escalation
 // whose answer approved the step (--approval), recorded in the audit line.
@@ -119,7 +125,7 @@ func Clear(root, autonomy string, now time.Time, name, verb, target string, c Co
 // merge or repair. These are not human approvals: gate is "autopilot" and the
 // note says what was done.
 func Autopilot(root string, now time.Time, verb, target, note string) error {
-	return AppendAudit(root, Record{TS: now, Gate: "autopilot", Verb: verb, Target: target, Note: note})
+	return AppendAudit(root, Record{TS: now, Gate: AuditAutopilot, Verb: verb, Target: target, Note: note})
 }
 
 // Record is one line of the audit log. Autonomy and Escalation are omitted
@@ -128,6 +134,12 @@ type Record struct {
 	TS                       time.Time
 	Gate, Verb, Target, Note string
 	Autonomy, Escalation     string
+}
+
+// IsApproval reports whether the row records a human approval rather than an
+// autopilot action or gate outcome. Approval rows store the manual gate's name.
+func (r Record) IsApproval() bool {
+	return r.Gate != AuditAutopilot && r.Gate != AuditOutcome
 }
 
 func (r Record) object() *jsonx.Object {

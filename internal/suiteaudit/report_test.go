@@ -6,7 +6,49 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/l4ci/rota/internal/gate"
 )
+
+func TestTelemetryCountsOnlyApprovals(t *testing.T) {
+	root := t.TempDir()
+	at := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+	for _, name := range []string{gate.MergeApproval, gate.TagPush} {
+		if err := gate.Clear(root, "off", at, name, "test", "target", gate.Confirm{Given: true, Note: "ok"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 40 {
+		if err := gate.Autopilot(root, at, "round tick assign", "kit", "assigned"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := ReadTelemetry(root, Checkpoint{}, 0, 0)
+	if r.ApprovalRecords == nil {
+		t.Fatal("approval count unavailable for valid audit log")
+	}
+	if got := *r.ApprovalRecords; got != 2 {
+		t.Fatalf("approval records = %d, want 2", got)
+	}
+	if err := gate.AppendAudit(root, gate.Record{TS: at, Gate: gate.AuditOutcome, Verb: "lift-partial"}); err != nil {
+		t.Fatal(err)
+	}
+	r = ReadTelemetry(root, Checkpoint{}, 0, 0)
+	if r.ApprovalRecords == nil || *r.ApprovalRecords != 2 {
+		t.Fatalf("outcome changed approval count: %v", r.ApprovalRecords)
+	}
+
+	root = t.TempDir()
+	for _, kind := range []string{gate.AuditAutopilot, gate.AuditOutcome} {
+		if err := gate.AppendAudit(root, gate.Record{TS: at, Gate: kind}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r = ReadTelemetry(root, Checkpoint{}, 0, 0)
+	if r.ApprovalRecords == nil || *r.ApprovalRecords != 0 {
+		t.Fatalf("log without approvals should report zero: %v", r.ApprovalRecords)
+	}
+}
 
 func TestTelemetryThresholdsAndUnknownEvidence(t *testing.T) {
 	root := t.TempDir()
