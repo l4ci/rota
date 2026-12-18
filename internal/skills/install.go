@@ -250,7 +250,7 @@ func writeManifest(root string, m Manifest) error {
 type Options struct {
 	Version   string // the binary's version, recorded in the manifest
 	Overwrite bool   // replace edited and unmanaged paths
-	Mode      string // ModeStub or ModeFull; "" is stub for Install, each root's recorded mode for Update
+	Mode      string // ModeStub or ModeFull; "" keeps the recorded mode, or defaults to stub for a fresh root
 }
 
 // FileResult is one path and what happened to it.
@@ -293,17 +293,13 @@ func diskHash(p string) (string, error) {
 	return hashBytes(b), nil
 }
 
-// Install writes the set into every root, creating them, as stubs unless
-// o.Mode is ModeFull. On a root that already has a manifest it rewrites that
-// root in the requested mode.
+// Install writes the set into every root, creating them. With no o.Mode each root
+// keeps its manifest's mode (full when it records none); a fresh root defaults to
+// stub. An explicit o.Mode switches the root to the requested mode.
 func (s *Set) Install(roots []Root, o Options) ([]RootResult, error) {
 	out := make([]RootResult, 0, len(roots))
 	for _, r := range roots {
-		mode := o.Mode
-		if mode == "" {
-			mode = ModeStub
-		}
-		res, err := s.installRoot(r, o, mode)
+		res, err := s.installRoot(r, o, o.Mode)
 		if err != nil {
 			return out, fmt.Errorf("%s: %w", r.Path, err)
 		}
@@ -386,6 +382,12 @@ func withLockedManifest(root string, repair, requireInstalled bool, apply func(M
 func (full *Set) installRoot(r Root, o Options, mode string) (RootResult, error) {
 	var res RootResult
 	err := withLockedManifest(r.Path, true, false, func(old Manifest, hadManifest bool) error {
+		if mode == "" {
+			mode = ModeStub
+			if hadManifest {
+				mode = old.EffectiveMode()
+			}
+		}
 		var err error
 		res, err = full.installRootLocked(r, o, mode, old, hadManifest)
 		return err

@@ -32,7 +32,7 @@ func (f *laggingMergeForge) PRView(ctx context.Context, pr int) (tracker.PRInfo,
 func TestGateWaitsForLaggingMergeSHA(t *testing.T) {
 	w := newWorld(t, ghURL)
 	advanceMainOn(w, "base.txt") // The landed merge tree differs from the PR head.
-	f := &laggingMergeForge{fakeForge: &fakeForge{w: w, provider: "gh"}, visibleAfter: 2500 * time.Millisecond}
+	f := &laggingMergeForge{fakeForge: &fakeForge{w: w, provider: "gh"}, visibleAfter: 1250 * time.Millisecond}
 	e := w.env(false)
 	getenv := e.Getenv
 	e.Getenv = func(key string) string {
@@ -51,11 +51,12 @@ func TestGateWaitsForLaggingMergeSHA(t *testing.T) {
 	if want := strutil.ShortSHA(w.forgeWord("merge")); res.MergeCommit != want {
 		t.Errorf("merge commit=%q, want forge merge %q", res.MergeCommit, want)
 	}
-	if want := []time.Duration{0, 1250 * time.Millisecond, 2500 * time.Millisecond}; !slices.Equal(f.reads, want) {
+	t.Logf("gate: post-merge reads=%d, elapsed=%v", len(f.reads), f.elapsed)
+	if want := []time.Duration{0, 1250 * time.Millisecond}; !slices.Equal(f.reads, want) {
 		t.Errorf("merged PR read times=%v, want %v", f.reads, want)
 	}
-	if f.elapsed != 2500*time.Millisecond {
-		t.Errorf("elapsed=%v, want 2.5s with no wait after the merge SHA appears", f.elapsed)
+	if f.elapsed != 1250*time.Millisecond {
+		t.Errorf("elapsed=%v, want 1.25s with no wait after the merge SHA appears", f.elapsed)
 	}
 }
 

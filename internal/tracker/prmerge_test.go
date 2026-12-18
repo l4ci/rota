@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGitLabLockedMRIsUnconfirmedThroughForge(t *testing.T) {
@@ -162,5 +163,43 @@ func TestForgeDeclaresClosingRefsAndPRSetBody(t *testing.T) {
 		if err != nil || known || len(nums) != 0 {
 			t.Errorf("gitlab ClosingRefs = %v %v %v, want none, unknown, no error", nums, known, err)
 		}
+	}
+}
+
+// Exercise both forge wire formats with caching enabled: a read made before
+// the merge is fully visible must not be reused by its confirmation poll.
+func TestPRMergeWaitsForStateAndSHA(t *testing.T) {
+	for _, tc := range []struct{ name, provider, first, second string }{
+		{"github state lags its commit", "github", `{"state":"OPEN","mergeCommit":{"oid":"merged-sha"}}`, `{"state":"MERGED","mergeCommit":{"oid":"merged-sha"}}`},
+		{"gitlab locked with commit", "gitlab", `{"state":"locked","merge_commit_sha":"merged-sha"}`, `{"state":"merged","merge_commit_sha":"merged-sha"}`},
+		{"gitlab commit lags state", "gitlab", `{"state":"merged","merge_commit_sha":null}`, `{"state":"merged","merge_commit_sha":"merged-sha"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := 0
+			var elapsed time.Duration
+			s := &scripted{answer: func(_ string, args []string) (string, string, int) {
+				if args[1] == "merge" {
+					return "", "", 0
+				}
+				reads++
+				if reads == 1 {
+					return tc.first, "", 0
+				}
+				return tc.second, "", 0
+			}}
+			a, err := New(context.Background(), Settings{Provider: tc.provider}, "", t.TempDir(),
+				WithExec(s.exec, func(string) (string, error) { return "/fake", nil }), WithReadCache(NewReadCache()),
+				func(c *CLI) { c.Sleep = func(d time.Duration) { elapsed += d } })
+			if err != nil {
+				t.Fatal(err)
+			}
+			sha, err := a.PRMerge(context.Background(), 7, MergeOpts{HeadSHA: "verified-head"})
+			if err != nil || sha != "merged-sha" {
+				t.Fatalf("sha=%q err=%v", sha, err)
+			}
+			if reads != 2 || elapsed != 2*time.Second {
+				t.Errorf("reads=%d elapsed=%v, want 2/2s", reads, elapsed)
+			}
+		})
 	}
 }
