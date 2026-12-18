@@ -402,6 +402,19 @@ func (s *Slot) Reregister(branch, worktree, base, handle string) {
 	s.SetHandle(handle)
 }
 
+// assignmentSessionKeys are the per-assignment session fields a task dispatch
+// and an unbind both reset: the unsent mark, relay numbering and pending relay,
+// the review cursor, and the worker's last event and outcome. One list, so a
+// field added here cannot be reset on one path and forgotten on the other.
+var assignmentSessionKeys = []string{"unsent", "relaySeq", "reviewSeen", "event", "outcome"}
+
+func (s *Slot) resetAssignmentSession() {
+	s.ClearRelayPending()
+	for _, k := range assignmentSessionKeys {
+		s.o.Delete(k)
+	}
+}
+
 // Dispatch records a brief sent to the slot: the handle, busy, activeAt (the
 // stall signal of `round reconcile`) and, for a task, the task id, clearing
 // the previous task's PR, relay log and unsent mark. A dispatch re-arms
@@ -424,10 +437,8 @@ func (s *Slot) Dispatch(handle, task, kind, now string) {
 	}
 	s.o.Set("task", task)
 	s.o.Set("pr", nil)
-	s.o.Delete("reviewSeen")
 	s.ResetRelays()
-	s.o.Delete("relaySeq") // a task brief starts a new session's numbering
-	s.o.Delete("unsent")
+	s.resetAssignmentSession()
 	if kind != "" && (!harness.IsDefault(kind) || s.Kind() != "") {
 		s.o.Set("kind", kind)
 	}
@@ -540,7 +551,8 @@ func (s *Slot) Unbind() {
 	s.SetBriefDecisionContext("")
 	s.o.Set("task", nil)
 	s.o.Set("pr", nil)
-	for _, k := range []string{"prMerged", "claimId", "kind", "kindSource", "tier", "model", "tierReason", "smokeSection", "attempt", "attemptBase", "bundle", "issues", "reviewNoFindings", "reviewSeen", "event", "heartbeatAt", "outcome", "finding", "awaitingDone"} {
+	s.resetAssignmentSession()
+	for _, k := range []string{"prMerged", "claimId", "kind", "kindSource", "tier", "model", "tierReason", "smokeSection", "attempt", "attemptBase", "bundle", "issues", "reviewNoFindings", "heartbeatAt", "finding", "awaitingDone"} {
 		s.o.Delete(k)
 	}
 }
