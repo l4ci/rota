@@ -72,15 +72,10 @@ func TestEvidenceStoreLoadsBareArrays(t *testing.T) {
 		!reflect.DeepEqual(got.Procs, processEvidence{{4, 9}, {PID: 5}}) || !reflect.DeepEqual(got.Legacy, []int{3}) {
 		t.Fatalf("%+v, %v", got, err)
 	}
-	// An empty bare list loads, and says it is bare: it proves nothing.
-	os.WriteFile(s.path, []byte(`[]`), 0600)
-	if got, err = s.Load(); err != nil || !got.Bare || len(got.Procs)+len(got.Legacy) != 0 {
-		t.Fatalf("%+v, %v", got, err)
-	}
 }
 
 func TestEvidenceStoreRejectsInvalid(t *testing.T) {
-	for _, raw := range []string{"", "null", "[0]", "[-1]", "[{}]", `["x"]`, `{"pid":1}`, `{"version":1}`,
+	for _, raw := range []string{"", "null", "[]", " [ ]\n", "[0]", "[-1]", "[{}]", `["x"]`, `{"pid":1}`, `{"version":1}`,
 		`{"version":1,"processes":null}`, `{"version":2,"processes":[]}`, `{"version":1,"processes":[{"pid":0}]}`} {
 		s, _ := newEvidenceStore(t)
 		os.WriteFile(s.path, []byte(raw), 0600)
