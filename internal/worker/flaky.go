@@ -29,7 +29,7 @@ func (e Env) cleanVerifyTree(ctx context.Context, dir string) string {
 // proof recording, CI and behaviour checks retain their existing semantics.
 // Gate wrappers report their own isolated sub-check recoveries as markers;
 // those use the same ledger entries and never trigger a second wrapper retry.
-func (e Env) runGateVerify(ctx context.Context, cmds []string, dir string, led testledger.Ledger) (VerifyResult, error) {
+func (e Env) runGateVerify(ctx context.Context, cmds []string, dir string, led testledger.Ledger, templates rerunTemplates) (VerifyResult, error) {
 	e = e.WithDefaults()
 	now := e.Now()
 	var flakes []flakeledger.Entry
@@ -59,11 +59,44 @@ func (e Env) runGateVerify(ctx context.Context, cmds []string, dir string, led t
 			return out, code
 		}
 		retryStarted := e.Now()
-		again, retryCode := e.Shell(ctx, dir, cmd)
+		retryCmds, narrow := narrowCommands(out, templates)
+		if !narrow {
+			retryCmds = []string{cmd}
+		}
+		combined := out
+		runRetry := func(command string) (string, int) {
+			part, exit := e.Shell(ctx, dir, command)
+			combined += "\n== RETRY " + command + "\n" + part
+			return part, exit
+		}
+		var again string
+		retryCode := 0
+		for _, retryCmd := range retryCmds {
+			if ctx.Err() != nil || e.cleanVerifyTree(ctx, dir) != tree {
+				retryCode = 1
+				break
+			}
+			part, exit := runRetry(retryCmd)
+			again += part
+			if exit != 0 {
+				retryCode = exit
+				_, assertion := flakeledger.RetryEligible(exit, part, false)
+				if narrow && !assertion && ctx.Err() == nil && e.cleanVerifyTree(ctx, dir) == tree {
+					// The selector could not reproduce a runnable assertion test.
+					// Let the project's full command supply its normal setup.
+					narrow = false
+					again, retryCode = runRetry(cmd)
+				}
+				break
+			}
+		}
 		elapsed := max(0, e.Now().Sub(retryStarted).Seconds())
-		combined := out + "\n== RETRY " + cmd + "\n" + again
 		if retryCode == 0 && ctx.Err() == nil && e.cleanVerifyTree(ctx, dir) == tree {
-			flakes = append(flakes, flakeledger.NewEntry(cmd, tests, tree, e.Now(), flakeledger.Run{Output: out, ExitCode: code}, flakeledger.Run{Output: again, ExitCode: retryCode, WallSeconds: elapsed}))
+			entry := flakeledger.NewEntry(cmd, tests, tree, e.Now(), flakeledger.Run{Output: out, ExitCode: code}, flakeledger.Run{Output: again, ExitCode: retryCode, WallSeconds: elapsed})
+			if narrow {
+				entry.RetryScope = "narrow"
+			}
+			flakes = append(flakes, entry)
 			return combined, 0
 		}
 		// A changed tree or cancellation cannot turn the original red green.
@@ -113,7 +146,10 @@ func (e Env) recordFlakes(root string, round *landing.RoundMemo, prs []string, v
 }
 
 func flakeNote(f flakeledger.Entry) string {
-	return fmt.Sprintf("FLAKY %s — tests: %s; rerun: %.3fs", f.Check, strings.Join(f.Tests, ", "), f.Retry.WallSeconds)
+	if f.RetryScope == "" {
+		f.RetryScope = "full"
+	}
+	return fmt.Sprintf("FLAKY %s — tests: %s; rerun: %.3fs (%s retry)", f.Check, strings.Join(f.Tests, ", "), f.Retry.WallSeconds, f.RetryScope)
 }
 
 // appendFlakes keeps diagnostic flakes and their notes together outside the tier walk.

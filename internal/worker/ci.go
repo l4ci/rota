@@ -300,7 +300,7 @@ func (e Env) fullTier(ctx context.Context, root, name string, in gateInput) (ver
 	cfg := in.cfg
 	if cfg.where == WhereLocal {
 		return func(dir string) (VerifyResult, error) {
-			return e.runGateVerify(ctx, cfg.Full, dir, in.ledger)
+			return e.runGateVerify(ctx, cfg.Full, dir, in.ledger, cfg.rerunTests)
 		}, false, "", nil
 	}
 	forge, provider, refusal := e.openForge(ctx, root, "", cfg, tracker.ForgeActor)
