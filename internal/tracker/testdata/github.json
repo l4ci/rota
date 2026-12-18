@@ -1919,10 +1919,10 @@
       "view",
       "3",
       "--json",
-      "mergeCommit"
+      "state,mergeCommit"
      ],
      "stdin": "",
-     "stdout": "{\"mergeCommit\": {\"oid\": \"7284bae46d6f7b49eafb8d9ca02d411ea3623742\"}}\n",
+     "stdout": "{\"state\": \"MERGED\", \"mergeCommit\": {\"oid\": \"7284bae46d6f7b49eafb8d9ca02d411ea3623742\"}}\n",
      "stderr": "",
      "code": 0
     }

@@ -276,3 +276,13 @@ func prFiles[T any](ctx context.Context, b *base, path string, limit int, tooMan
 	}
 	return uniq(files), nil
 }
+
+// freshJSON bypasses the invocation cache for a merge confirmation poll. A
+// cached empty merge SHA cannot observe an accepted merge completing later.
+func (b *base) freshJSON(ctx context.Context, args []string, v any) error {
+	cli := *b.cli
+	cli.Cache = nil
+	fresh := *b
+	fresh.cli = &cli
+	return fresh.json(ctx, args, v)
+}

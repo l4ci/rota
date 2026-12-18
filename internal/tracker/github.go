@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/labels"
+	"github.com/l4ci/rota/internal/land/forgeconfirm"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
 )
@@ -911,16 +912,29 @@ func (g *GitHub) PRMerge(ctx context.Context, pr int, o MergeOpts) (string, erro
 	if err := g.PRRequestMerge(ctx, pr, o); err != nil {
 		return "", err
 	}
-	var d struct {
-		MergeCommit *struct{ Oid string } `json:"mergeCommit"`
+	sha, err := forgeconfirm.Await(func() (string, string, error) {
+		var d struct {
+			State       string                `json:"state"`
+			MergeCommit *struct{ Oid string } `json:"mergeCommit"`
+		}
+		err := g.freshJSON(ctx, []string{"pr", "view", strconv.Itoa(pr), "--json", "state,mergeCommit"}, &d)
+		sha := ""
+		if d.MergeCommit != nil {
+			sha = d.MergeCommit.Oid
+		}
+		return d.State, sha, err
+	}, func() error { return g.cli.sleep(ctx, 2*time.Second) })
+	var notMerged *forgeconfirm.NotMergedError
+	if errors.As(err, &notMerged) {
+		return "", failed("PR %d is %s after the merge call; nothing was merged", pr, notMerged.State)
 	}
-	if err := g.json(ctx, []string{"pr", "view", strconv.Itoa(pr), "--json", "mergeCommit"}, &d); err != nil {
+	if err != nil {
 		return "", &UnconfirmedError{PR: pr, Err: err}
 	}
-	if d.MergeCommit == nil || d.MergeCommit.Oid == "" {
+	if sha == "" {
 		return "", &UnconfirmedError{PR: pr, Err: failed("cannot read the merge commit of PR %d", pr)}
 	}
-	return d.MergeCommit.Oid, nil
+	return sha, nil
 }
 
 // prFilesCap is where GitHub's PR files API stops listing, without an error.
