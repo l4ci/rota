@@ -8,9 +8,21 @@
 # build still finds its module cache once HOME points at an empty dir.
 isolate_env() {
   local dir="$1" v
-  if [ -z "${GOCACHE:-}" ] && command -v go >/dev/null 2>&1; then
-    export GOCACHE GOMODCACHE GOPATH GOENV
-    GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" GOPATH="$(go env GOPATH)" GOENV="$(go env GOENV)"
+  # Match internal/worker/isolate.go: explicit non-empty values win, and
+  # missing paths are resolved together before HOME/XDG change.
+  local missing=() values=() discovered value i
+  for v in GOCACHE GOMODCACHE GOPATH GOENV; do
+    if [ -z "${!v:-}" ]; then missing+=("$v"); fi
+  done
+  if [ "${#missing[@]}" -gt 0 ] && command -v go >/dev/null 2>&1 &&
+      discovered="$(go env "${missing[@]}" 2>/dev/null)"; then
+    while IFS= read -r value; do values+=("$value"); done <<< "$discovered"
+    # A failed or malformed response contributes no discovered paths.
+    if [ "${#values[@]}" -eq "${#missing[@]}" ]; then
+      for ((i=0; i<${#missing[@]}; i++)); do
+        if [ -n "${values[$i]}" ]; then export "${missing[$i]}=${values[$i]}"; fi
+      done
+    fi
   fi
   # Prefixes come from internal/hostenv (generated file), not restated here.
   local prefixes

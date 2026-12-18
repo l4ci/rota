@@ -48,30 +48,9 @@ func TestGoCaches(t *testing.T) {
 			want:   []string{"GOCACHE=/cache", "GOPATH=/path", "GOENV=/config/go/env"},
 		},
 		{
-			name:    "short response keeps only explicit values",
-			environ: []string{"GOENV=off"},
-			args:    []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH"},
-			result:  proc.Result{Stdout: "/cache\n/mod\n"},
-			want:    []string{"GOENV=off"},
-		},
-		{
-			name:    "long response keeps only explicit values",
-			environ: []string{"GOENV=off"},
-			args:    []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH"},
-			result:  proc.Result{Stdout: "/cache\n/mod\n/path\n/extra\n"},
-			want:    []string{"GOENV=off"},
-		},
-		{
 			name: "go missing yields no discovered variables",
 			args: []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV"},
 			err:  exec.ErrNotFound,
-		},
-		{
-			name:    "go missing preserves explicit values",
-			environ: []string{"GOENV=off"},
-			args:    []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH"},
-			err:     exec.ErrNotFound,
-			want:    []string{"GOENV=off"},
 		},
 		{
 			name:   "failed go ignores stdout",
@@ -102,32 +81,141 @@ func TestGoCaches(t *testing.T) {
 	}
 }
 
-func TestIsolatedEnvironKeepsGoPaths(t *testing.T) {
-	bin := t.TempDir()
-	stub := `#!/bin/sh
-shift
-for name in "$@"; do
-  case "$name" in
-    GOCACHE) printf '%s/cache\n' "$HOME" ;;
-    GOMODCACHE) printf '%s/mod\n' "$HOME" ;;
-    GOPATH) printf '%s/path\n' "$HOME" ;;
-    GOENV) printf '%s/.config/go/env\n' "$HOME" ;;
-    *) exit 1 ;;
-  esac
-done
-`
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
-	got, err := IsolatedEnviron([]string{"HOME=/caller/home", "GOCACHE=/caller/cache"}, t.TempDir())
+// The same caller environment must keep its Go paths and env-file settings
+// through both isolation adapters, including a real Go child after HOME moves.
+func TestIsolationKeepsGoPaths(t *testing.T) {
+	goBin, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"GOCACHE=/caller/cache", "GOMODCACHE=/caller/home/mod", "GOPATH=/caller/home/path", "GOENV=/caller/home/.config/go/env"} {
-		if !slices.Contains(got, want) {
-			t.Errorf("isolated environment %q is missing %q", got, want)
-		}
+	root := t.TempDir()
+	home, config := filepath.Join(root, "original home"), filepath.Join(root, "original config")
+	goEnv := filepath.Join(config, "go", "env")
+	if err := os.MkdirAll(filepath.Dir(goEnv), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(goEnv, []byte("GOFLAGS=-mod=readonly\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		pins []string
+		want []string
+	}{
+		{
+			name: "only build cache supplied",
+			pins: []string{"GOCACHE=" + filepath.Join(root, "explicit cache")},
+			want: []string{filepath.Join(root, "explicit cache"), filepath.Join(home, "go", "pkg", "mod"), filepath.Join(home, "go"), goEnv, "-mod=readonly"},
+		},
+		{
+			name: "explicit paths and disabled Go env",
+			pins: []string{"GOCACHE=" + filepath.Join(root, "explicit cache"), "GOMODCACHE=" + filepath.Join(root, "explicit mod"), "GOPATH=" + filepath.Join(root, "explicit path"), "GOENV=off"},
+			want: []string{filepath.Join(root, "explicit cache"), filepath.Join(root, "explicit mod"), filepath.Join(root, "explicit path"), "", ""},
+		},
+		{
+			name: "empty build cache with other paths supplied",
+			pins: []string{"GOCACHE=", "GOMODCACHE=" + filepath.Join(root, "explicit mod"), "GOPATH=" + filepath.Join(root, "explicit path"), "GOENV=off"},
+			want: []string{filepath.Join(root, "original cache", "go-build"), filepath.Join(root, "explicit mod"), filepath.Join(root, "explicit path"), "", ""},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			environ := append([]string{
+				"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + config,
+				"XDG_CACHE_HOME=" + filepath.Join(root, "original cache"), "GOTOOLCHAIN=local",
+			}, tc.pins...)
+			args := []string{"env", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV", "GOFLAGS"}
+			want := strings.Join(tc.want, "\n") + "\n"
+			probe := func(t *testing.T, cmd *exec.Cmd) {
+				t.Helper()
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("Go child: %v\n%s", err, out)
+				}
+				if string(out) != want {
+					t.Errorf("Go paths and flags = %q, want %q", out, want)
+				}
+			}
+			before := exec.Command(goBin, args...)
+			before.Env = environ
+			probe(t, before)
+			t.Run("Go", func(t *testing.T) {
+				isolated, err := IsolatedEnviron(environ, t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, pin := range tc.pins {
+					if _, value, _ := strings.Cut(pin, "="); value != "" && !slices.Contains(isolated, pin) {
+						t.Errorf("explicit pin %q missing from isolated environment", pin)
+					}
+				}
+				cmd := exec.Command(goBin, args...)
+				cmd.Env = isolated
+				probe(t, cmd)
+			})
+			t.Run("shell", func(t *testing.T) {
+				cmd := exec.Command("bash", "-c", `set -euo pipefail
+source "$1"
+original_goenv=${GOENV:-}
+isolate_env "$2"
+if [ -n "$original_goenv" ]; then [ "${GOENV:-}" = "$original_goenv" ]; fi
+shift 2
+exec "$@"`, "parity", "../../test/lib/isolate.sh", t.TempDir(), goBin)
+				cmd.Args = append(cmd.Args, args...)
+				cmd.Env = environ
+				probe(t, cmd)
+			})
+		})
+	}
+}
+
+// Failed discovery must never replace explicit pins or invent missing paths.
+func TestIsolationWithoutGoDiscovery(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, stub string }{
+		{name: "absent"},
+		{name: "failed", stub: "printf '/unusable/mod\\n/unusable/path\\n'; exit 1"},
+		{name: "short", stub: "printf '/unusable/mod\\n'"},
+		{name: "long", stub: "printf '/unusable/mod\\n/unusable/path\\n/extra\\n'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := t.TempDir()
+			// These are isolate_env's shell utilities; no Go binary is inherited.
+			for _, name := range []string{"dirname", "paste", "grep", "mkdir"} {
+				path, err := exec.LookPath(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(path, filepath.Join(bin, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.stub != "" {
+				if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\n"+tc.stub+"\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", bin) // proc.Run resolves Go in the test process PATH.
+			environ := []string{"PATH=" + bin, "GOCACHE=/explicit cache", "GOPATH=", "GOENV=off"}
+			isolated, err := IsolatedEnviron(environ, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			const probe = `printf '%s\n' "${GOCACHE:-}" "${GOMODCACHE:-}" "${GOPATH:-}" "${GOENV:-}"`
+			goCmd := exec.Command(bash, "-c", probe)
+			goCmd.Env = isolated
+			shellCmd := exec.Command(bash, "-c", `set -euo pipefail; source "$1"; isolate_env "$2"; `+probe,
+				"parity", "../../test/lib/isolate.sh", t.TempDir())
+			shellCmd.Env = environ
+			for _, cmd := range []*exec.Cmd{goCmd, shellCmd} {
+				out, err := cmd.CombinedOutput()
+				if err != nil || string(out) != "/explicit cache\n\n\noff\n" {
+					t.Errorf("isolated Go pins = %q, %v; want explicit cache and GOENV only", out, err)
+				}
+			}
+		})
 	}
 }
 

@@ -116,6 +116,10 @@ shell. The exact names both sides drop are `hostenv.IsolationVars`, generated in
 `test/runner.sh` pins its own config dir. After changing either list, regenerate its file
 from the repo root with `go run ./internal/hostenv/gen > test/lib/host-env-prefixes` or
 `go run ./internal/hostenv/gen names > test/lib/isolation-env-names`.
+The shell harness resolves each missing `GOCACHE`, `GOMODCACHE`, `GOPATH` and
+`GOENV` value before moving HOME/XDG, matching `rota test run` isolation. Supplied
+non-empty values, including `GOENV=off`, take precedence; missing or unsuccessful
+Go discovery adds no paths.
 Git configuration isolation shares `internal/gitiso` between Go process setup and
 fixture Git. It disables inherited global/system files and drops `GIT_CONFIG_COUNT`,
 `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` and `GIT_CONFIG_PARAMETERS`; shell
