@@ -111,21 +111,23 @@ func (t *localTopic) commitRemove(c bulletedit.Change) error {
 	if _, err := s.FoldHits(scope); err != nil {
 		return err
 	}
-	// Delete from the whole file, so blank lines collapse against the heading
-	// and the next section as they always did.
-	file := strings.Split(t.content, "\n")
-	file = bulletfmt.DeleteBullet(file, strings.Count(t.content[:t.st], "\n")+c.Line)
-	if err := writeText(t.km, strings.Join(file, "\n")); err != nil {
-		return err
-	}
-	sidecar, err := s.TierPath(scope)
-	if err != nil {
-		return err
-	}
-	if !fileExists(sidecar) {
-		return nil
-	}
-	return Update(sidecar, func(sc *Sidecar) (bool, error) { return sc.Delete(topic, title) })
+	return s.dropContradictions(scope, topic, title, func() error {
+		// Delete from the whole file, so blank lines collapse against the heading
+		// and the next section as they always did.
+		file := strings.Split(t.content, "\n")
+		file = bulletfmt.DeleteBullet(file, strings.Count(t.content[:t.st], "\n")+c.Line)
+		if err := writeText(t.km, strings.Join(file, "\n")); err != nil {
+			return err
+		}
+		sidecar, err := s.TierPath(scope)
+		if err != nil {
+			return err
+		}
+		if !fileExists(sidecar) {
+			return nil
+		}
+		return Update(sidecar, func(sc *Sidecar) (bool, error) { return sc.Delete(topic, title) })
+	})
 }
 
 func (t *localTopic) commitReplace(c bulletedit.Change) error {
@@ -171,6 +173,9 @@ func (t *localTopic) commitReplace(c bulletedit.Change) error {
 	}
 	if oldTitle != "" && newTitle != "" && oldTitle != newTitle {
 		return s.rekeyContradictions(scope, topic, oldTitle, topic, newTitle, edit)
+	}
+	if oldTitle != "" && newTitle == "" && oldTitle != newTitle {
+		return s.dropContradictions(scope, topic, oldTitle, edit)
 	}
 	return edit()
 }
