@@ -485,7 +485,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 		done, err := trainBrokeResult(res, err.Error())
 		return p.trainPlan, p.res, done, err
 	}
-	perm, lines, nIso, err := orderTrain(res.Members, foots, o.Order)
+	perm, lines, nIso, err := orderTrain(res.Members, foots, p.in.cfg.SharedPaths, o.Order)
 	if err != nil {
 		return p.trainPlan, p.res, true, err
 	}
@@ -626,7 +626,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 		// conflicts do not depend on merge order, so no other order is tried.
 		res.Verdict, res.Culprit = landing.GateOrder, res.Members[failed].Target
 		res.Members[failed].Culprit = true
-		res.Err = fmt.Sprintf("TRAIN-BLOCKED order — %s; the shared-path members conflict in the order tried (%s); nothing pushed", conflictPair(res.Members, foots, failed), orderText(res.Members))
+		res.Err = fmt.Sprintf("TRAIN-BLOCKED order — %s; the shared-path members conflict in the order tried (%s); nothing pushed", conflictPair(res.Members, foots, p.in.cfg.SharedPaths, failed), orderText(res.Members))
 		res.Hint = "rebase one of the pair on the other's merge, or land them in separate trains, or pass --order to try another"
 		return p.trainPlan, p.res, true, nil
 	}
@@ -727,7 +727,7 @@ func (t *trainRun) preview(p *trainPlanning) (bool, error) {
 	plan := &landing.TrainPlan{}
 	for i := 0; i < n; i++ {
 		for j := i + 1; j < n; j++ {
-			both := overlap.Both(foots[i].paths, foots[j].paths, nil)
+			both := overlap.Both(foots[i].paths, foots[j].paths, p.in.cfg.SharedPaths)
 			conflict, _, code := pairwiseMergeConflict(t.git, root, p.headRef(res.Members[i]), p.headRef(res.Members[j]))
 			if code != 0 {
 				return trainBrokeResult(res, fmt.Sprintf("git merge-tree of %s and %s exited %d", memberLabel(res.Members[i]), memberLabel(res.Members[j]), code))
@@ -744,7 +744,7 @@ func (t *trainRun) preview(p *trainPlanning) (bool, error) {
 	for _, i := range keep {
 		sub, subFoots = append(sub, res.Members[i]), append(subFoots, foots[i])
 	}
-	perm, _, _, err := orderTrain(sub, subFoots, nil)
+	perm, _, _, err := orderTrain(sub, subFoots, p.in.cfg.SharedPaths, nil)
 	if err != nil {
 		return true, err
 	}
@@ -1597,7 +1597,7 @@ func orderText(ms []landing.TrainMember) string {
 // Without an override, members sharing no path with any other go first in PR
 // number order, then the rest by ascending changed lines. With one, order names
 // every member exactly once, by target, branch or PR (`12`, `#12`, URL).
-func orderTrain(ms []landing.TrainMember, foots []trainFoot, override []string) (perm []int, lines []string, nIso int, err error) {
+func orderTrain(ms []landing.TrainMember, foots []trainFoot, sharedPaths, override []string) (perm []int, lines []string, nIso int, err error) {
 	lines = make([]string, len(ms))
 	var iso, shared []int
 	for i := range ms {
@@ -1607,7 +1607,7 @@ func orderTrain(ms []landing.TrainMember, foots []trainFoot, override []string) 
 			if j == i {
 				continue
 			}
-			both := overlap.Both(foots[i].paths, foots[j].paths, nil)
+			both := overlap.Both(foots[i].paths, foots[j].paths, sharedPaths)
 			if len(both) > 0 {
 				peers = append(peers, memberLabel(ms[j]))
 				for _, p := range both {
@@ -1669,9 +1669,9 @@ func orderTrain(ms []landing.TrainMember, foots []trainFoot, override []string) 
 
 // conflictPair names the member at failed and the earlier member it shares a
 // path with, the likeliest cause of its conflict.
-func conflictPair(ms []landing.TrainMember, foots []trainFoot, failed int) string {
+func conflictPair(ms []landing.TrainMember, foots []trainFoot, sharedPaths []string, failed int) string {
 	for k := 0; k < failed; k++ {
-		if len(overlap.Both(foots[failed].paths, foots[k].paths, nil)) > 0 {
+		if len(overlap.Both(foots[failed].paths, foots[k].paths, sharedPaths)) > 0 {
 			return fmt.Sprintf("%s conflicts with %s", memberLabel(ms[failed]), memberLabel(ms[k]))
 		}
 	}
