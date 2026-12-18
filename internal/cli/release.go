@@ -382,7 +382,7 @@ func releasePending(c *Ctx, args []string) (Result, error) {
 }
 
 // releasePendingState is the nudge state of the checkout in dir: the tag, the
-// commits and days since it, and whether a release is due.
+// non-merge commits and days since it, and whether a release is due.
 func releasePendingState(c *Ctx, dir string) (release.PendingState, error) {
 	ctx, r := c.Context(), c.deps().Repo(dir)
 	tag, commits, tagTS := "", 0, int64(0)
@@ -391,7 +391,7 @@ func releasePendingState(c *Ctx, dir string) (release.PendingState, error) {
 		tag = strings.TrimRight(res.Stdout, "\n")
 	}
 	if tag != "" {
-		n, err := releaseGitCount(ctx, r, "rev-list", tag+"..HEAD", "--count")
+		n, err := releaseGitCount(ctx, r, "rev-list", tag+"..HEAD", "--count", "--no-merges")
 		if err != nil {
 			return release.PendingState{}, err
 		}

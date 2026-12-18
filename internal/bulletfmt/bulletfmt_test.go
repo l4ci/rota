@@ -112,13 +112,6 @@ func TestSelectFragment(t *testing.T) {
 	}
 }
 
-func TestReplaceInKeepsTheStamp(t *testing.T) {
-	got := ReplaceIn([]string{"- **A** one 2026 <!-- 2026-01-01 -->", "  one 2026"}, "2026", "Y")
-	if got[0] != "- **A** one Y <!-- 2026-01-01 -->" || got[1] != "  one Y" {
-		t.Errorf("got %q", got)
-	}
-}
-
 func TestDeleteBullet(t *testing.T) {
 	cases := []struct {
 		name  string

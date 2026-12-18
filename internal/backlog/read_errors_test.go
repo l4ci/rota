@@ -95,3 +95,29 @@ func TestLoadSummaryInputsReadFailure(t *testing.T) {
 		t.Errorf("missing files must stay tolerated: %v", err)
 	}
 }
+
+// A proof sidecar that cannot be read is a read failure, not a missing proof:
+// completion reports the path and cause and changes nothing.
+func TestFileCompleteSurfacesProofReadFailure(t *testing.T) {
+	const md = "## Bugs\n- **[B01] [P1] a.** x\n"
+	f := fileBackend(t, md)
+	f.CountProof = stubCountProof
+	sidecar := ProofPath(f.Root, "B01")
+	if err := os.MkdirAll(sidecar, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.Complete("B01", CompleteInput{Reason: "done", Commit: "abcdef1"})
+	if err == nil {
+		t.Fatal("Complete = nil, want the proof read error")
+	}
+	if errors.Is(err, ErrProofMissing) || strings.Contains(err.Error(), "no proof recorded") {
+		t.Errorf("Complete = %v, reported a read failure as missing proof", err)
+	}
+	if !strings.Contains(err.Error(), sidecar) {
+		t.Errorf("Complete = %v, want the offending path %s", err, sidecar)
+	}
+	got, rerr := os.ReadFile(filepath.Join(f.Root, ".rota", "BACKLOG.md"))
+	if rerr != nil || string(got) != md {
+		t.Errorf("BACKLOG.md = %q (%v), want it unchanged", got, rerr)
+	}
+}

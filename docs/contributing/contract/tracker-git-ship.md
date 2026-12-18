@@ -323,7 +323,7 @@ data: {"lastTag": string, "commits": number, "days": number, "thresholdCommits":
 exit: 5 when git fails
 old: hv-release-pending
 shim: the old single-line JSON is passed through as `data`. `lastTag` is `""` and `reason` is `no-tag` when the repo has no tag. Old exit 1 becomes 5.
-note: thresholds come from `release.nudgeAfterCommits` (10) and `release.nudgeAfterDays` (14).
+note: thresholds come from `release.nudgeAfterCommits` (10) and `release.nudgeAfterDays` (14). `commits` counts non-merge commits since `lastTag`, matching `release notes --from commits --since <lastTag>`. The post-ship release nudge uses the same count.
 
 ### rota release milestone-check
 rota release milestone-check <MNN>

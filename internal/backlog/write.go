@@ -118,7 +118,10 @@ func (f *File) proofRows(id string) (int, error) {
 		return 0, errors.New("backlog: no proof counter injected")
 	}
 	content, _, err := ProofText(f.Root, id)
-	if err != nil || content == "" {
+	if err != nil {
+		return 0, err
+	}
+	if content == "" {
 		return 0, nil
 	}
 	return f.CountProof(content), nil

@@ -19,6 +19,32 @@ func rulesFixture(t *testing.T, content string) *fixture {
 	return f
 }
 
+func TestReplaceWrappedFragment(t *testing.T) {
+	const in = "# Go\n\n- **One** — first <!-- 2026-01-01 source:rota -->\n  second\n\nprose\n- **Two** — kept\n"
+	f := rulesFixture(t, in)
+	res, err := f.clone().Replace(context.Background(), ReplaceIn{Topic: "Go", Old: "first\n  second", New: "x"})
+	if err != nil || !res.Changed {
+		t.Fatalf("Replace = %+v, %v; want changed", res, err)
+	}
+	const want = "# Go\n\n- **One** — x <!-- 2026-01-01 source:rota -->\n\nprose\n- **Two** — kept\n"
+	if got := goFile(t, f); got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
+func TestReplaceEveryOccurrenceKeepsStamp(t *testing.T) {
+	const in = "# Go\n\n- **One** — 2026 2026 <!-- 2026-01-01 source:rota -->\n  2026\n"
+	f := rulesFixture(t, in)
+	res, err := f.clone().Replace(context.Background(), ReplaceIn{Topic: "Go", Old: "2026", New: "Y"})
+	if err != nil || !res.Changed {
+		t.Fatalf("Replace = %+v, %v; want changed", res, err)
+	}
+	const want = "# Go\n\n- **One** — Y Y <!-- 2026-01-01 source:rota -->\n  Y\n"
+	if got := goFile(t, f); got != want {
+		t.Errorf("got %q want %q", got, want)
+	}
+}
+
 // rota:tree-scan
 func TestReplaceNeverSearchesTheStamp(t *testing.T) {
 	const in = "# Go\n\n- **One** — body <!-- 2026-01-01 source:rota -->\n"
