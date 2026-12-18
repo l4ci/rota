@@ -37,7 +37,7 @@ func roundVerifyBase(fs *flag.FlagSet) RunFunc {
 				base = "main"
 			}
 		}
-		every, err := config.Int(cfg, "test.baseEvery", 0, config.MaxInt)
+		every, err := worker.ParseGateConfig(cfg).BaseEvery()
 		if err != nil {
 			return Result{}, err
 		}

@@ -153,6 +153,7 @@ func TestSchemaRangesMatchReadSites(t *testing.T) {
 			d.doctorDiskInput(context.Background(), &in, cfg, root)
 			return in.MinFreeDiskPercent == intAt(cfg, "doctor.minFreeDiskPercent")
 		},
+		"test.baseEvery": func(cfg any) bool { _, err := worker.ParseGateConfig(cfg).BaseEvery(); return err == nil },
 		"test.slots": func(cfg any) bool {
 			_, err := worker.ParseGateConfig(cfg).TestSlots()
 			return err == nil

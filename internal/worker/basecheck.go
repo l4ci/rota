@@ -308,7 +308,7 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 // baseDue derives a threshold decision without maintaining a separate counter.
 func (e Env) baseDue(ctx context.Context, root, base string, adding int) (count int, due bool, err error) {
 	e = e.WithDefaults()
-	every, err := config.Int(e.Config(root), "test.baseEvery", 0, config.MaxInt)
+	every, err := e.GateConfig(root).BaseEvery()
 	if err != nil || every == 0 {
 		return 0, false, err
 	}
@@ -373,7 +373,7 @@ func (runner gateRun) stepBaseDue(result landing.GateResult, target GateTarget, 
 	if g.o.CheckOnly || skipsGateVerify(g.o) || g.o.HoldsLandLock {
 		return finish(false, nil)
 	}
-	every, err := config.Int(g.e.Config(g.root), "test.baseEvery", 0, config.MaxInt)
+	every, err := g.in.cfg.BaseEvery()
 	if err != nil {
 		return finish(true, err)
 	}
@@ -397,7 +397,14 @@ func (runner gateRun) stepBaseDue(result landing.GateResult, target GateTarget, 
 	checked, notes, err := g.e.checkDueBase(g.ctx, g.root, g.o.Base, sha, adding)
 	g.res.Notes = append(g.res.Notes, notes...)
 	if err != nil {
-		return finish(true, err)
+		if g.ctx.Err() != nil {
+			return finish(true, g.ctx.Err())
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return finish(true, err)
+		}
+		g.verdict(landing.GateBaseDue, "BASE-CHECK unavailable — "+err.Error(), "repair the base or run rota round verify-base after recovery")
+		return finish(true, nil)
 	}
 	if checked.Verdict == "red" {
 		g.verdict(landing.GateBaseDue, checked.Line(), "repair the base or run rota round verify-base after recovery")

@@ -600,7 +600,14 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 		checked, notes, err := e.checkDueBase(ctx, root, o.Base, baseSHA, adding)
 		res.Notes = append(res.Notes, notes...)
 		if err != nil {
-			return p.trainPlan, p.res, true, err
+			if ctx.Err() != nil {
+				return p.trainPlan, p.res, true, ctx.Err()
+			}
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return p.trainPlan, p.res, true, err
+			}
+			res.Verdict, res.Err = landing.GateBaseDue, "BASE-CHECK unavailable — "+err.Error()
+			return p.trainPlan, p.res, true, nil
 		}
 		if checked.Verdict == "red" {
 			res.Verdict, res.Err = landing.GateBaseDue, checked.Line()

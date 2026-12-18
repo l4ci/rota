@@ -73,27 +73,29 @@ type GateConfig struct {
 	// RemoteErr is an invalid git.remote: nothing runs git on it.
 	RemoteErr error
 
-	legacy     bool       // Full came from refactor.verifyCommands
-	legacyOnce *sync.Once // shared by copies, so the warning prints once per read
-	where      string
-	whereErr   error
-	ciMinutes  int
-	ciErr      error
-	sourceErr  error // an invalid forge.provider or issues.source: a corrupt config
-	review     config.ReviewPolicy
-	reviewErr  error
-	cross      roundcfg.CrossReview
-	crossErr   error
-	lenses     config.Lenses
-	lensesErr  error
-	change     change.Policy
-	changeErr  error
-	tddErr     error
-	testsErr   error // a malformed test command list or test.ciChecks
-	isolate    bool
-	isolateErr error
-	slots      int
-	slotsErr   error
+	legacy       bool       // Full came from refactor.verifyCommands
+	legacyOnce   *sync.Once // shared by copies, so the warning prints once per read
+	where        string
+	whereErr     error
+	ciMinutes    int
+	ciErr        error
+	sourceErr    error // an invalid forge.provider or issues.source: a corrupt config
+	review       config.ReviewPolicy
+	reviewErr    error
+	cross        roundcfg.CrossReview
+	crossErr     error
+	lenses       config.Lenses
+	lensesErr    error
+	change       change.Policy
+	changeErr    error
+	tddErr       error
+	testsErr     error // a malformed test command list or test.ciChecks
+	isolate      bool
+	isolateErr   error
+	slots        int
+	slotsErr     error
+	baseEvery    int
+	baseEveryErr error
 }
 
 // trainRerunTemplates keeps the legacy Go selector used by train diagnosis.
@@ -166,6 +168,7 @@ func ParseGateConfig(cfg any) GateConfig {
 	c.isolate, c.isolateErr = config.Bool(cfg, "test.isolate")
 	minSlots, maxSlots := config.Bounds("test.slots")
 	c.slots, c.slotsErr = config.Int(cfg, "test.slots", minSlots, maxSlots)
+	c.baseEvery, c.baseEveryErr = config.Int(cfg, "test.baseEvery", 0, config.MaxInt)
 	return c
 }
 
@@ -249,6 +252,9 @@ func (c GateConfig) TestsErr() error { return c.testsErr }
 // TestSlots is test.slots: how many heavy test runs may hold the test lock at
 // once. A bad value is the error, so a typo never widens the lock silently.
 func (c GateConfig) TestSlots() (int, error) { return c.slots, c.slotsErr }
+
+// BaseEvery is the number of small landings between full base checks, zero when disabled.
+func (c GateConfig) BaseEvery() (int, error) { return c.baseEvery, c.baseEveryErr }
 
 // IsolateEnabled is test.isolate, or the error of a non-boolean value.
 func (c GateConfig) IsolateEnabled() (bool, error) { return c.isolate, c.isolateErr }

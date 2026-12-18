@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/landfreeze"
 	"os"
@@ -339,5 +340,114 @@ func TestGateBaseCheckFlakeContinues(t *testing.T) {
 	r, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"})
 	if err != nil || r.Verdict != landing.GatePass || !slices.Equal(commands, []string{"base-full", "base-full", "member-small"}) || !strings.Contains(strings.Join(r.Notes, "\n"), "BASE-CHECK flake") {
 		t.Fatalf("flake blocked landing: %+v commands=%q err=%v", r, commands, err)
+	}
+}
+
+func TestDueBaseDiagnosisUndeterminedHoldsTarget(t *testing.T) {
+	const cfg = `{"test":{"full":["base-full"],"small":["member-small"],"baseEvery":5},"change":{"smallBelow":100,"smallPaths":["*.go"]}}`
+	for _, verb := range []string{"gate", "train"} {
+		t.Run(verb, func(t *testing.T) {
+			var w *world
+			target := "w1"
+			if verb == "gate" {
+				w = tierWorld(t, map[string]string{"x.go": "changed"})
+				w.setConfig(cfg)
+			} else {
+				w = tierTrainWorld(t, cfg, map[string]string{"b1": "b1.go"})
+				target = "b1"
+			}
+			e := w.env(false).WithDefaults()
+			base := gittest.Run(t, w.dir, "rev-parse", "main")
+			// Legacy rows lack mergeCommit and therefore count conservatively even
+			// when the verified commit has no corresponding gate row in the ledger.
+			seedSmallLandings(t, w.dir, 5)
+			rec := VerifiedBase{Base: "main", Commit: base, Tree: gittest.Run(t, w.dir, "rev-parse", "main^{tree}"), By: VerifiedByGate, At: "2026-01-01T00:00:00Z", Commands: []string{"older-command"}}
+			if err := RecordVerifiedBase(bg, e.Git, w.dir, rec); err != nil {
+				t.Fatal(err)
+			}
+			var commands []string
+			e.Shell = func(_ context.Context, _, command string) (string, int) {
+				commands = append(commands, command)
+				if command == "base-full" {
+					return "persistent red", 1
+				}
+				return "ok", 0
+			}
+			var verdict, detail, culprit string
+			var changed bool
+			var culpritMembers int
+			var runErr error
+			if verb == "gate" {
+				r, err := e.Gate(bg, w.dir, GateOpts{Slot: target, Base: "main"})
+				verdict, detail, changed, runErr = r.Verdict, r.Err, r.Changed, err
+			} else {
+				r, err := e.Train(bg, w.dir, TrainOpts{Base: "main", Targets: []string{target}})
+				verdict, detail, changed, runErr = r.Verdict, r.Err, r.Changed, err
+				culprit, culpritMembers = r.Culprit, len(r.Culprits)
+			}
+			if runErr != nil || verdict != landing.GateBaseDue || changed || culprit != "" || culpritMembers != 0 || !strings.Contains(detail, "culprit undetermined") {
+				t.Fatalf("undetermined base diagnosis must hold the waiting target without blame: verdict=%s changed=%v culprit=%q culpritMembers=%d detail=%q err=%v", verdict, changed, culprit, culpritMembers, detail, runErr)
+			}
+			if !slices.Equal(commands, []string{"base-full", "base-full"}) || gittest.Run(t, w.dir, "rev-parse", "main") != base {
+				t.Fatalf("undetermined base diagnosis must not verify or land the target: commands=%q", commands)
+			}
+			rows, err := ledger.Load(w.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range rows {
+				if row.Kind == ledger.KindEscape || row.Kind == ledger.KindBaseCheck {
+					t.Fatalf("undetermined diagnosis wrote evidence: %+v", row)
+				}
+			}
+			frozen, err := landfreeze.Load(bg, e.Git, w.dir)
+			if err != nil || frozen != nil {
+				t.Fatalf("undetermined diagnosis wrote a freeze: %+v err=%v", frozen, err)
+			}
+			got, match, _, err := MatchVerifiedBase(bg, e.Git, w.dir, "main", []string{"older-command"})
+			if err != nil || !match || got.Commit != rec.Commit || got.At != rec.At {
+				t.Fatalf("undetermined diagnosis moved the verified anchor: %+v match=%v err=%v", got, match, err)
+			}
+		})
+	}
+}
+
+func TestDueBaseDiagnosisCancellationPropagates(t *testing.T) {
+	const cfg = `{"test":{"full":["base-full"],"small":["member-small"],"baseEvery":5},"change":{"smallBelow":100,"smallPaths":["*.go"]}}`
+	for _, verb := range []string{"gate", "train"} {
+		t.Run(verb, func(t *testing.T) {
+			var w *world
+			target := "w1"
+			if verb == "gate" {
+				w = tierWorld(t, map[string]string{"x.go": "changed"})
+				w.setConfig(cfg)
+			} else {
+				w = tierTrainWorld(t, cfg, map[string]string{"b1": "b1.go"})
+				target = "b1"
+			}
+			seedSmallLandings(t, w.dir, 5)
+			e := w.env(false)
+			ctx, cancel := context.WithCancel(bg)
+			defer cancel()
+			e.Shell = func(context.Context, string, string) (string, int) { cancel(); return "cancelled", 127 }
+			var runErr error
+			var verdict string
+			if verb == "gate" {
+				r, err := e.Gate(ctx, w.dir, GateOpts{Slot: target, Base: "main"})
+				runErr, verdict = err, r.Verdict
+			} else {
+				r, err := e.Train(ctx, w.dir, TrainOpts{Base: "main", Targets: []string{target}})
+				runErr, verdict = err, r.Verdict
+			}
+			// Train's public boundary translates cancellation into its existing
+			// cancelled result; Gate propagates the context error directly.
+			if verb == "train" {
+				if runErr != nil || verdict != landing.GateCancelled {
+					t.Fatalf("train cancellation changed: verdict=%s err=%v", verdict, runErr)
+				}
+			} else if !errors.Is(runErr, context.Canceled) || verdict == landing.GateBaseDue {
+				t.Fatalf("gate cancellation became an expected refusal: verdict=%s err=%v", verdict, runErr)
+			}
+		})
 	}
 }
