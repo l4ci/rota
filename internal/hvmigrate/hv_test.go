@@ -134,6 +134,56 @@ func TestRewriteSettingsDropsHvHookNextToRotaOne(t *testing.T) {
 	}
 }
 
+func TestRewriteSettingsOwnership(t *testing.T) {
+	cases := []struct {
+		name, in, want string // want "" means unchanged
+	}{
+		{"quoted rota marker does not hide a legacy hook",
+			`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo '# rota-hook'"},{"type":"command","command":"hv hook stop # hv-hook"}]}]}}`,
+			`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo '# rota-hook'"},{"type":"command","command":"rota hook stop # rota-hook"}]}]}}`},
+		{"quoted legacy marker is a foreign command",
+			`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo '# hv-hook'"}]}]}}`, ""},
+		{"marker as argument data is foreign",
+			`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"other --note '# hv-hook'"}]}]}}`, ""},
+		{"pathed legacy hook still migrates",
+			`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/usr/bin/hv hook stop # hv-hook"}]}]}}`,
+			`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"rota hook stop # rota-hook"}]}]}}`},
+		{"pathed rota hook blocks a duplicate",
+			`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/opt/rota hook stop # rota-hook"}]},{"hooks":[{"type":"command","command":"hv hook stop # hv-hook"}]}]}}`,
+			`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/opt/rota hook stop # rota-hook"}]}]}}`},
+		{"lookalike statusline subcommand is foreign",
+			`{"statusLine":{"type":"command","command":"hv statusline dumpling"}}`, ""},
+		{"plain statusline dump migrates",
+			`{"statusLine":{"type":"command","command":"hv statusline dump"}}`,
+			`{"statusLine":{"type":"command","command":"rota statusline dump"}}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			v, _ := jsonx.Decode([]byte(c.in))
+			o := v.(*jsonx.Object)
+			changed := rewriteSettings(o)
+			b, _ := jsonx.Marshal(o)
+			norm := func(s string) string {
+				v, _ := jsonx.Decode([]byte(s))
+				n, _ := jsonx.Marshal(v)
+				return string(n)
+			}
+			if c.want == "" {
+				if changed || string(b) != norm(c.in) {
+					t.Errorf("foreign settings touched (changed=%v): %s", changed, b)
+				}
+				return
+			}
+			if !changed || string(b) != norm(c.want) {
+				t.Errorf("changed=%v\n got %s\nwant %s", changed, b, c.want)
+			}
+			if rewriteSettings(o) {
+				t.Error("second rewrite changed the settings")
+			}
+		})
+	}
+}
+
 // ---- end to end ------------------------------------------------------------
 
 func write(t *testing.T, path, text string) {

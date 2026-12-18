@@ -318,7 +318,7 @@ func rewriteSettings(o *jsonx.Object) bool {
 			haveRota := false
 			for _, g := range arr {
 				for _, h := range hooksOf(g) {
-					if c, _ := getAnyVal(h, "command").(string); strings.Contains(c, rotaHookMarker) {
+					if c, _ := getAnyVal(h, "command").(string); hook.IsOurs(hook.HookEntry, c) {
 						haveRota = true
 					}
 				}
@@ -337,7 +337,7 @@ func rewriteSettings(o *jsonx.Object) bool {
 				for _, h := range inner {
 					ho, _ := h.(*jsonx.Object)
 					c, _ := getAnyVal(ho, "command").(string)
-					if ho == nil || !strings.Contains(c, legacyMarker) {
+					if ho == nil || !isLegacyHook(c) {
 						keep = append(keep, h)
 						continue
 					}
@@ -372,7 +372,7 @@ func rewriteSettings(o *jsonx.Object) bool {
 	}
 	if sl, ok := getObj(o, "statusLine"); ok {
 		cmd, _ := getAnyVal(sl, "command").(string)
-		isHv := strings.HasPrefix(strings.TrimSpace(cmd), legacyStatusline)
+		legacyRest, isHv := isLegacyStatusline(cmd)
 		hasKeys := hasKey(sl, "hvWrapped") || hasKey(sl, "hvWrappedFrom")
 		if isHv || hasKeys {
 			n := jsonx.NewObject()
@@ -381,7 +381,7 @@ func rewriteSettings(o *jsonx.Object) bool {
 				switch k {
 				case "command":
 					if isHv {
-						val = hookStatusline + strings.TrimPrefix(strings.TrimSpace(cmd), legacyStatusline)
+						val = hookStatusline + legacyRest
 					}
 				case "hvWrapped":
 					k = hookWrappedKey
@@ -395,6 +395,26 @@ func rewriteSettings(o *jsonx.Object) bool {
 		}
 	}
 	return changed
+}
+
+// isLegacyHook is hook.IsOurs for the hv generation: `[path/]hv hook <event>
+// # hv-hook`, the marker the trailing comment and hv the command word, so
+// marker text inside another command's argument is never ours.
+func isLegacyHook(command string) bool {
+	head, ok := strings.CutSuffix(strings.TrimSpace(command), legacyMarker)
+	if !ok || head == "" || (head[len(head)-1] != ' ' && head[len(head)-1] != '\t') {
+		return false
+	}
+	word, _, _ := strings.Cut(strings.TrimSpace(head), " ")
+	return word == "hv" || strings.HasSuffix(word, "/hv")
+}
+
+// isLegacyStatusline is hook.IsOurs for an hv statusLine: `hv statusline dump`,
+// plain or with arguments, never a longer subcommand. It returns what follows
+// the dump words, for the rota command to carry over.
+func isLegacyStatusline(command string) (rest string, ok bool) {
+	rest, ok = strings.CutPrefix(strings.TrimSpace(command), legacyStatusline)
+	return rest, ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t')
 }
 
 func getAnyVal(o *jsonx.Object, k string) any {
@@ -424,7 +444,6 @@ const (
 	hookStop           = hook.StopCommand
 	hookStart          = hook.StartCommand
 	hookMatcher        = hook.StartMatcher
-	rotaHookMarker     = hook.Marker
 	hookStatusline     = hook.StatuslineCmd
 	hookWrappedKey     = hook.WrappedKey
 	hookWrappedFromKey = hook.WrappedFromKey
