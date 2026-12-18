@@ -249,6 +249,8 @@ A `done` close refuses while any explicit `AC-n` criterion lacks a current `plan
 
 Checkbox examples inside backtick or tilde code fences in `## Acceptance` stay literal. They receive no criterion numbers, their IDs do not affect numbering or coverage, and they cannot block completion. Numbering preserves the example text, including any explicit IDs.
 
+Fenced examples in `## Touches`, `## Capabilities`, `## Files` and `## Pointers` also stay literal: their bullets do not declare contracts or file paths. `## Change` ignores fenced examples when reading its delta and fields.
+
 `rota item complete` and `rota ship pr-merge` read proof and acceptance from one trusted-note snapshot per item. Once `ship pr-merge` lands the PR, it closes items using the checks that passed before the merge; a later note edit does not make that close fail. It still refreshes issue state and labels. An item that was already closed before the checks and reopened during landing must pass its first completion check before rota closes it again.
 
 `rota item complete <ID> --reason handed-off|blocked|dropped` closes without a merge: `dropped` and `handed-off` close as not planned; `blocked` keeps the issue open with the `blocked` label. The file backend refuses `blocked`: it never closes an item as blocked.
