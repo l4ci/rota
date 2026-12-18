@@ -21,6 +21,10 @@ the full result, so a caller reads `data.ok`. A missing tool is a failed check, 
 never exits 5. These also fail the run: a config value that does not parse (`config`) and a `.rota/workers.json` that exists but
 cannot be read or parsed (`registry`): both fail the run instead of passing on state other verbs refuse.
 
+In a linked worktree, doctor reads the shared registry from the main checkout when that checkout
+has `.rota/`. Recorded host and solo state, reserved port blocks, session checks and cleanup use
+that shared state. Project config, hook settings and installed project skills use the caller's checkout.
+
 | Check | Looks at | Skips when |
 |---|---|---|
 | `git` | git on `PATH`, and `.worktrees/` gitignored | never |
