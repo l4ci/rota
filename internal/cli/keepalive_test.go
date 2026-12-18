@@ -271,3 +271,19 @@ func TestKeepaliveStatusRefusesCorruptState(t *testing.T) {
 		t.Fatalf("exit %d, want %d naming %s: %q %q", code, ExitUnavailable, keepstate.FileName, out, errOut)
 	}
 }
+
+// A running state whose pid is dead reads "stopped" in the text as in the JSON.
+func TestKeepaliveStatusTextForDeadPid(t *testing.T) {
+	dir := kaProject(t, "")
+	cd, err := rotastatetest.CommonDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keepstate.WriteState(keepstate.StatePath(cd), keepstate.State{PID: 999999999, Status: keepstate.StatusRunning}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := rotaIn(t, dir, "keepalive", "status")
+	if code != 0 || strings.Contains(out, "keepalive: running") || !strings.Contains(out, "keepalive: stale") {
+		t.Errorf("exit %d text %q", code, out)
+	}
+}

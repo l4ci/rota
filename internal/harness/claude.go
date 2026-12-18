@@ -39,8 +39,7 @@ func (c claude) Launch(cfg Config, chosen string) (string, error) {
 	}
 	if s := cfg.Command; s != "" {
 		if model == "" {
-			// Stripping the flag leaves a gap; collapse it on this path only.
-			s = strings.Join(strings.Fields(modelFlag.ReplaceAllString(s, "")), " ")
+			s = strings.TrimSpace(modelFlag.ReplaceAllString(s, ""))
 			if strings.Contains(s, ModelPlaceholder) {
 				return "", errUnsetModel(c.CommandKey())
 			}
@@ -54,8 +53,9 @@ func (c claude) Launch(cfg Config, chosen string) (string, error) {
 }
 
 // modelFlag is `--model {model}` (or `--model={model}`) in a custom command,
-// dropped when round.profile is inherit so the launch carries no model.
-var modelFlag = regexp.MustCompile(`--model[ =]` + regexp.QuoteMeta(ModelPlaceholder))
+// dropped with its leading space when round.profile is inherit so the launch
+// carries no model and any quoted argument keeps its spacing.
+var modelFlag = regexp.MustCompile(`(?:\s+|^)--model[ =]` + regexp.QuoteMeta(ModelPlaceholder))
 
 // inheritsModel is whether round.profile is inherit: no tier names a model.
 func inheritsModel(cfg Config) bool {

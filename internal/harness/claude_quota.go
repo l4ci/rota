@@ -153,10 +153,7 @@ func (f *claudeFetch) getenv(k string) string {
 // expand is the cleaned absolute form of a config dir against the user home;
 // empty means ~/.claude, what Claude Code uses when CLAUDE_CONFIG_DIR is unset.
 func (f *claudeFetch) expand(d string) string {
-	if d == "" {
-		d = "~/.claude"
-	}
-	return config.ExpandDir(d, f.opts.UserHome)
+	return config.ExpandClaudeDir(d, f.opts.UserHome)
 }
 
 // mine reports whether a file belongs to the current user. /tmp/claude is

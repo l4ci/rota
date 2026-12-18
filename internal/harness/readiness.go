@@ -69,8 +69,9 @@ func ParseIntegration(out, agent string) string {
 	return "no status"
 }
 
-// Home is one CODEX_HOME to probe: Slot labels it (the account name) and an
-// empty Dir is the default Codex home.
+// Home is one account home to probe (a CODEX_HOME, or an OPENCODE_CONFIG_DIR
+// for opencode): Slot labels it (the account name) and an empty Dir is the
+// kind's default home.
 type Home struct{ Slot, Dir string }
 
 // Code names what a readiness check found wrong. Doctor renders the findings
@@ -96,7 +97,7 @@ const (
 type Finding struct {
 	Code Code
 	Slot string
-	Dir  string // the CODEX_HOME probed
+	Dir  string // the account home probed
 	Flag string // FlagMissing: the launch flag codex does not list
 	Err  error  // IntegrationUnrunnable
 }

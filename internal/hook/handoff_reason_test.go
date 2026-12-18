@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"github.com/l4ci/rota/internal/usagelimit"
 	"testing"
 
 	"github.com/l4ci/rota/internal/keepstate"
@@ -21,7 +22,7 @@ func TestHookHandoffReasonsByteExact(t *testing.T) {
 		},
 		{
 			name: "usage without reset",
-			got:  usageReason(keepstate.UsageHandoff{UsedPct: 91.5, Window: WindowFiveHour}, 90, "/handoff.md"),
+			got:  usageReason(keepstate.UsageHandoff{UsedPct: 91.5, Window: usagelimit.WindowFiveHour}, 90, "/handoff.md"),
 			want: "Usage is at 91.5% of the five_hour window, at or above the switch threshold of 90%. " +
 				"The next orchestrator session may run under another account. " +
 				"Write the handoff for it to /handoff.md now: first line \"<!-- rota-handoff: orchestrator -->\", " +
@@ -32,7 +33,7 @@ func TestHookHandoffReasonsByteExact(t *testing.T) {
 		{
 			name: "usage with reset",
 			got: usageReason(keepstate.UsageHandoff{
-				UsedPct: 92, Window: WindowSevenDay, ResetsAt: "2026-11-13T12:00:00Z",
+				UsedPct: 92, Window: usagelimit.WindowSevenDay, ResetsAt: "2026-11-13T12:00:00Z",
 			}, 90, "/handoff.md"),
 			want: "Usage is at 92% of the seven_day window, resets 2026-11-13T12:00:00Z, at or above the switch threshold of 90%. " +
 				"The next orchestrator session may run under another account. " +

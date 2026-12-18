@@ -10,12 +10,6 @@ import (
 	"github.com/l4ci/rota/internal/usagelimit"
 )
 
-// Window names of rateLimits.
-const (
-	WindowFiveHour = usagelimit.WindowFiveHour
-	WindowSevenDay = usagelimit.WindowSevenDay
-)
-
 // UsageOf reads the fuller of the two rate-limit windows of a session file's
 // `rateLimits` (`used_percentage`, `resets_at` in epoch seconds). ok is false
 // when there is no reading, as with API billing. Ties go to the 5-hour window.

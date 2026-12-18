@@ -2,6 +2,7 @@ package keepalive
 
 import (
 	"github.com/l4ci/rota/internal/keepstate"
+	"github.com/l4ci/rota/internal/usagelimit"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func usageRig(t *testing.T, choice Choice, resets string) (*rig, Env, Options, *
 	gap := new(atomic.Bool)
 	sw := &Switch{Threshold: 90, HoldFallback: 30 * time.Minute, ConfigDir: "/cfg/a", Account: "a", Gap: gap}
 	sw.Marker = func(since time.Time) (keepstate.UsageHandoff, bool) {
-		return keepstate.UsageHandoff{Window: limits.WindowFiveHour, UsedPct: 93, ResetsAt: resets, At: since.Format(time.RFC3339)}, true
+		return keepstate.UsageHandoff{Window: usagelimit.WindowFiveHour, UsedPct: 93, ResetsAt: resets, At: since.Format(time.RFC3339)}, true
 	}
 	sw.Choose = func(dir string, thr int) Choice { return choice }
 	sw.Record = func(d Decision) error { recs = append(recs, d); return nil }
@@ -91,7 +92,7 @@ func TestUsageHandoffWithNoAccountRestartsAndHolds(t *testing.T) {
 		}
 	}
 	st := r.state()
-	if st.Account != "a" || st.SwitchHold == nil || st.SwitchHold.Until != resets || st.SwitchHold.Window != limits.WindowFiveHour {
+	if st.Account != "a" || st.SwitchHold == nil || st.SwitchHold.Until != resets || st.SwitchHold.Window != usagelimit.WindowFiveHour {
 		t.Errorf("state: %+v", st)
 	}
 	d := (*recs)[0]

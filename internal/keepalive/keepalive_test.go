@@ -361,6 +361,18 @@ func TestProgressResetsTheBreaker(t *testing.T) {
 	}
 }
 
+// A handoff that exists but cannot be read has no sha: it is no progress, not
+// a change, or the breaker never trips.
+func TestUnreadableHandoffCountsAsNoProgress(t *testing.T) {
+	r := newRig(t)
+	r.write("same")
+	r.script = func(n int, r *rig) Exit { r.write(""); return Exit{} } // newer mtime, ReadFile failed
+	res, _ := Run(r.env(nil), r.opts())
+	if res.StopReason != StopBreaker || len(r.starts) != 3 {
+		t.Fatalf("%+v starts=%d", res, len(r.starts))
+	}
+}
+
 func TestSameContentRewrittenCountsAsNoProgress(t *testing.T) {
 	r := newRig(t)
 	r.write("same")

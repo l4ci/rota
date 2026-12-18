@@ -1,7 +1,7 @@
 // Package harness is the seam between rota and the coding agents it starts. A
 // harness is one agent CLI: it owns its launch line and model placeholder, the
 // flag that would resume an old session, how a payload sent into its pane is
-// signed, its account model (CLAUDE_CONFIG_DIR versus CODEX_HOME) and its
+// signed, its account model (CLAUDE_CONFIG_DIR, CODEX_HOME or OPENCODE_CONFIG_DIR) and its
 // readiness check. Callers (worker dispatch, round assign, the herdr host,
 // doctor, the orchestrator launcher) pick an adapter once and call it; none of
 // them branches on a kind string.
@@ -10,8 +10,9 @@
 // can also run in Hermes, which only has the orchestrator facet: the worker
 // and orchestrator sets differ (#33), and both are views over this package.
 //
-// The package imports no other rota package but config, fsio and shlex, so doctor,
-// host, worker and orchestrate can all depend on it.
+// It imports only leaf rota packages (config, fsio, jsonx, labels, proc,
+// shlex and the like, never worker, host or doctor), so those can all depend
+// on it.
 package harness
 
 import (
@@ -565,7 +566,6 @@ var sharedLimitPhrases = []string{
 	`usage limit reached`,
 	`You'?ve hit your (?:usage )?limit`,
 	`limit (?:will )?reset[s]? at`,
-	`Approaching (?:your )?usage limit`,
 }
 
 // SharedLimitPhrases returns the common usage-limit messages. Kind-specific
