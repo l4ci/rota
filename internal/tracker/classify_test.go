@@ -2,6 +2,30 @@ package tracker
 
 import "testing"
 
+func TestCLINotFoundStatus(t *testing.T) {
+	cases := []struct {
+		name, stderr string
+		kind         Kind
+	}{
+		{"bad gateway with comment id", "HTTP 502: Bad Gateway (https://api.github.com/repos/o/r/issues/comments/1234045678)", KindFailed},
+		{"bad gateway with issue id", "HTTP 502: Bad Gateway (https://api.github.com/repos/o/r/issues/1404)", KindFailed},
+		{"gitlab server error with note id", "ERROR: HTTP 500: Internal Server Error (https://gitlab.example/api/v4/projects/1/issues/2/notes/1234045678)", KindFailed},
+		{"longer status number", "HTTP 4040: unexpected response", KindFailed},
+		{"status without leading boundary", "notHTTP 404: unexpected response", KindFailed},
+		{"bare number", "404", KindFailed},
+		{"http status", "HTTP 404", KindNotFound},
+		{"status and phrase", "404 Not Found", KindNotFound},
+		{"phrase", "Not Found", KindNotFound},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := FailedCall(c.stderr, 1); got.Kind != c.kind {
+				t.Errorf("FailedCall(%q).Kind = %v, want %v", c.stderr, got.Kind, c.kind)
+			}
+		})
+	}
+}
+
 // TestClassifyParity pins that an HTTP status, a GraphQL error and a forge
 // CLI's stderr agree on the Kind (and Code) of each cause.
 func TestClassifyParity(t *testing.T) {

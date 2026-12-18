@@ -48,7 +48,7 @@ var rules = []rule{
 		status: http.StatusNotFound,
 		gql:    []string{"not_found", "not found", "entity not found"},
 		gqlMsg: regexp.MustCompile(`(?i)^entity not found`),
-		stderr: regexp.MustCompile(`(?i)not found|could not resolve|404|no pull requests found`)},
+		stderr: regexp.MustCompile(`(?i)not found|could not resolve|\bHTTP 404\b|no pull requests found`)},
 }
 
 // secondaryLimit is gh's abuse limit: a rate limit that is not retried.
