@@ -19,9 +19,10 @@ type AutopilotOpts struct {
 }
 
 // AutopilotResult is a watch result plus the last tick. TickErr is set when
-// the tick failed; Tick is nil then and after a stop at tick entry. StopErr is
-// the classified stop (roundtick.ErrStopped, ErrBaseRed or ErrNoLease). A stop
-// seen mid-tick keeps the tick (Tick.Stopped is set), so its merges are reported.
+// the tick failed; Tick keeps its partial report. Tick is nil after a stop
+// at tick entry. StopErr is the classified stop (roundtick.ErrStopped, ErrBaseRed
+// or ErrNoLease). A stop seen mid-tick keeps the tick (Tick.Stopped is set),
+// so its merges are reported.
 type AutopilotResult struct {
 	Result
 	Tick    *roundtick.Result
@@ -46,7 +47,7 @@ func RunAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts) (Autopi
 		case err != nil && roundtick.IsStopped(err):
 			return AutopilotResult{Result: Result{Reason: ReasonStopped, Waited: waited}, StopErr: err}, nil
 		case err != nil:
-			return AutopilotResult{Result: Result{Reason: ReasonChange, Waited: waited}, TickErr: err}, nil
+			return AutopilotResult{Result: Result{Reason: ReasonChange, Waited: waited}, Tick: &tr, TickErr: err}, nil
 		case tr.Stopped != nil:
 			return AutopilotResult{Result: Result{Reason: ReasonStopped, Waited: waited}, Tick: &tr, StopErr: tr.Stopped}, nil
 		case ctx.Err() != nil:

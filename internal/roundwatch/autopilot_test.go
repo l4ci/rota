@@ -3,6 +3,7 @@ package roundwatch
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -65,7 +66,7 @@ func TestAutopilotStopsAndFailsAsTypedResults(t *testing.T) {
 		t.Fatalf("stop: %+v", res)
 	}
 	boom := errors.New("boom")
-	if res := run(boom); res.Reason != ReasonChange || res.TickErr != boom || res.Tick != nil {
+	if res := run(boom); res.Reason != ReasonChange || res.TickErr != boom || res.Tick == nil {
 		t.Fatalf("tick failure: %+v", res)
 	}
 }
@@ -128,16 +129,17 @@ func TestAutopilotClassifiesTheClosingTick(t *testing.T) {
 		reason  string
 		stopErr error
 		tickErr error
+		noTick  bool
 	}{
 		{name: "quiet", reason: ReasonHeartbeat},
 		{name: "mid-tick stop", tick: roundtick.Result{Stopped: roundtick.ErrStopped}, reason: ReasonStopped, stopErr: roundtick.ErrStopped},
-		{name: "stop error", err: roundtick.ErrNoLease, reason: ReasonStopped, stopErr: roundtick.ErrNoLease},
-		{name: "failed", err: boom, reason: ReasonChange, tickErr: boom},
+		{name: "stop error", err: roundtick.ErrNoLease, reason: ReasonStopped, stopErr: roundtick.ErrNoLease, noTick: true},
+		{name: "failed", tick: item, err: boom, reason: ReasonChange, tickErr: boom},
 		{name: "new item", tick: item, reason: ReasonChange},
 	} {
 		res, calls := closingRun(t, tc.tick, tc.err)
 		if res.Reason != tc.reason || !errors.Is(res.StopErr, tc.stopErr) || !errors.Is(res.TickErr, tc.tickErr) ||
-			(res.Tick == nil) != (tc.err != nil) || res.Waited != time.Minute || calls != 2 {
+			(res.Tick == nil) != tc.noTick || res.Tick != nil && !reflect.DeepEqual(*res.Tick, tc.tick) || res.Waited != time.Minute || calls != 2 {
 			t.Errorf("%s: res=%+v calls=%d", tc.name, res, calls)
 		}
 	}
