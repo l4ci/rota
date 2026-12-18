@@ -123,6 +123,22 @@ func TestLimitWatchGuardLookupErrorIsUnavailable(t *testing.T) {
 	}
 }
 
+func TestLimitWatchGuardMarkerWriteFailureHasHint(t *testing.T) {
+	c, root, cd, _ := heldLeaseDeps(t)
+	if err := os.MkdirAll(limits.WatchPath(cd), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := limitWatchGuard(c, root, cd)
+	var ce *Error
+	if !errors.As(err, &ce) || ce.Exit != ExitUnavailable {
+		t.Fatalf("marker write failure: want ExitUnavailable, got %v", err)
+	}
+	if !strings.Contains(ce.Hint, filepath.Dir(limits.WatchPath(cd))) ||
+		!strings.Contains(ce.Hint, "writable") || !strings.Contains(ce.Hint, "rota limit watch") {
+		t.Fatalf("marker write failure must explain recovery, got hint %q", ce.Hint)
+	}
+}
+
 // A watcher owns its current process marker even when the lease holder is an ancestor.
 func TestLimitWatchGuardUsesInjectedPID(t *testing.T) {
 	c, root, cd, _ := heldLeaseDeps(t)
@@ -135,8 +151,8 @@ func TestLimitWatchGuardUsesInjectedPID(t *testing.T) {
 	if rec.PID != 7777 || rec.Start != 99 || rec.Host != le.Host {
 		t.Fatalf("watcher identity = %+v, want current pid 7777, start 99 on %s", rec, le.Host)
 	}
-	if err := limits.WriteWatching(cd, rec); err != nil {
-		t.Fatal(err)
+	if _, held, err := limits.WriteWatching(le, cd, rec); err != nil || held {
+		t.Fatalf("WriteWatching held=%v err=%v", held, err)
 	}
 	if _, err := limitWatchGuard(c, root, cd); err != nil {
 		t.Fatalf("own watcher refused: %v", err)
