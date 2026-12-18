@@ -343,7 +343,7 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 	var rowErr error
 	var dones []ledger.Entry
 	accepted := map[string]bool{}
-	if err := UpdateSlots(root, func(s *Slot) {
+	if err := UpdateSlotsDoc(root, func(d *Doc, s *Slot) {
 		r, ok := byName[s.Name()]
 		if !ok {
 			return
@@ -354,7 +354,7 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 			return
 		}
 		prev := s.State()
-		skipped, err := recordRow(s, r, targetOf(targets, r.Name), e.Now(), reg)
+		skipped, err := recordRow(s, r, targetOf(targets, r.Name), e.Now(), d.Registry)
 		if err != nil && rowErr == nil {
 			rowErr = err
 		}
