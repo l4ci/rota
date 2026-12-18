@@ -1100,11 +1100,11 @@ func (g *guard) configKeyHidden(c gitCall, words []int) bool {
 // so that word is never the action.
 var configValueFlags = map[string]bool{"-f": true, "--file": true, "--blob": true, "--type": true, "-t": true, "--default": true, "--comment": true, "--value": true}
 
-// config judges `git config`: the core.hooksPath key and the alias writes. The
+// config judges `git config`: core.hooksPath, include and alias writes. The
 // get, list and unset words are the action only in the first word position, so
 // `git config alias.p push unset` is a write of the alias (#5749).
 func (g *guard) config(c gitCall) {
-	read, remove, action := false, false, ""
+	read, remove, rename, action := false, false, false, ""
 	var words []int // indexes of the positional words
 	for i := 0; i < len(c.args); i++ {
 		a := c.args[i]
@@ -1113,6 +1113,8 @@ func (g *guard) config(c gitCall) {
 			read = true
 		case a == "--unset" || a == "--unset-all":
 			remove = true
+		case a == "--rename-section":
+			rename = true
 		case configValueFlags[a]:
 			i++
 		case !strings.HasPrefix(a, "-"):
@@ -1131,7 +1133,19 @@ func (g *guard) config(c gitCall) {
 	if read {
 		return
 	}
+	if rename && len(words) > 1 && includesConfig(c.args[words[1]]) {
+		g.deny("git config --rename-section %s %s creates an include that can disable worker hooks or redirect a push", c.args[words[0]], c.args[words[1]])
+		return
+	}
 	if !remove && g.configKeyHidden(c, words) {
+		return
+	}
+	keys := words
+	if action == "set" || action == "unset" {
+		keys = keys[1:]
+	}
+	if len(keys) > 0 && includesConfig(c.args[keys[0]]) && (remove || len(keys) > 1 || c.supplier != "") {
+		g.deny("git config %s includes a file that can disable worker hooks or redirect a push", c.args[keys[0]])
 		return
 	}
 	for i, a := range c.args {
