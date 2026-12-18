@@ -2,6 +2,7 @@ package round
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -54,10 +55,14 @@ func (e Env) sectionsOn(ctx context.Context, root, dir, ref string) (max int, fo
 // above every number another slot has reserved but not yet pushed. The slot being
 // assigned (agent) keeps its number when it already holds id, so a resumed
 // assign is stable; the other attempt of a best-of:2 issue takes a new one.
-func (e Env) reserveSmokeSection(ctx context.Context, root string, be Board, reg worker.Registry, dir string, roster []string, id, agent string) int {
-	text, _, _ := be.Detail(id)
+// An issue-detail or open-PR read error prevents a reservation.
+func (e Env) reserveSmokeSection(ctx context.Context, root string, be Board, reg worker.Registry, dir string, roster []string, id, agent string) (int, error) {
+	text, _, err := be.Detail(id)
+	if err != nil {
+		return 0, fmt.Errorf("read issue %s for smoke reservation: %w", id, err)
+	}
 	if !MentionsSmokeSection(text, dir) {
-		return 0
+		return 0, nil
 	}
 	remote := e.remoteName(root)
 	refs := []string{e.Base, remote + "/" + e.Base}
@@ -67,17 +72,19 @@ func (e Env) reserveSmokeSection(ctx context.Context, root string, be Board, reg
 			continue
 		}
 		if s.Name() == agent && s.Holds(id) && s.SmokeSection() != 0 {
-			return s.SmokeSection()
+			return s.SmokeSection(), nil
 		}
 		if b := s.Branch(); b != "" && !worker.IsPark(b) {
 			refs = append(refs, b, remote+"/"+b)
 		}
 	}
 	if e.Forge != nil {
-		if prs, err := e.Forge.OpenPRs(ctx); err == nil {
-			for _, pr := range prs {
-				refs = append(refs, pr.Branch, remote+"/"+pr.Branch)
-			}
+		prs, err := e.Forge.OpenPRs(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("list open PRs for smoke reservation: %w", err)
+		}
+		for _, pr := range prs {
+			refs = append(refs, pr.Branch, remote+"/"+pr.Branch)
 		}
 	}
 	top, any := 0, false
@@ -86,12 +93,12 @@ func (e Env) reserveSmokeSection(ctx context.Context, root string, be Board, reg
 		top, any = max(top, n), any || ok
 	}
 	if !any {
-		return 0
+		return 0, nil
 	}
 	for _, name := range roster {
 		if s := reg.Slot(name); s != nil {
 			top = max(top, s.SmokeSection())
 		}
 	}
-	return top + 1
+	return top + 1, nil
 }
