@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.41.1 — 2026-12-18
+
+The base can now get a full-tier check after every N small-tier landings, with a bisect that names the culprit of a red base, and the usage-limit watcher claims its marker atomically.
+
+### New
+
+- New project key `test.baseEvery` (default `0`, off). When it is above 0, a gate or train whose small-tier landings would take the count past N since the last green base check first runs `test.full` on the base. A green base lets the landing go on. A red base, or a check that cannot run, refuses the landing with exit 4, verdict and `blockedBy` `base-due`, and a hint that names the recovery paths. Docs-tier landings do not count, and a train counts all of its small members.
+- `rota round verify-base [--base <branch>]` runs the same base check on demand. It runs nothing (`reused`) when the base tree and the `test.full` command both match the last green full-tier record. Exit 1 on a red base, 3 when the base cannot be resolved; under `test.fullWhere ci` or with an empty `test.full` it skips with a note and exits 0. JSON: `verdict`, `base`, `commit`, `count`, `due`, `changed`, and `culprit`, `culpritCommit`, `excluded` when set.
+- A red base check retries the failed tests and then bisects the first-parent landings since the last green check. It names one landed PR as culprit, or reports a flake when the retry passes. A reproduced red freezes landings and records an `escape` against the culprit. `rota round summary` reports `Escapes:` (JSON `escapes`), counting distinct culprits.
+- The freeze lifts when a designated repair lands, when a later clean base check passes (a green run with known-red exclusions keeps the freeze), or when the maintainer runs `rota round freeze --clear --reason <text>`. A clear is stored as `baseCheckOverride` on the freeze record and holds for every later landing until a base check or a full-tier landing verifies the base.
+- Automatic base checks run only for the project base; `verify-base --base <branch>` can check another branch, and each base keeps its own anchor. Gate ledger rows gain `mergeCommit`, and new `base-check` and `escape` rows record the checks.
+
+### Rounds and workers
+
+- `rota limit watch` claims its marker under one lock, so two watchers started together cannot both act on the limits list. A failed marker write exits 5 with a hint, and the supervisor's embedded watcher stops with a warning instead of running unguarded.
+- Poll and wait read the slot registry under its lock before they attach a PR, so a PR queued during a slow forge call no longer lands on a parked slot.
+- An unreadable keepalive handoff file counts as no progress, so the restart breaker trips. `rota keepalive status` text shows `stale (pid not alive)` for a dead pid, matching its JSON; the JSON is now built from the parsed state, so unknown fields in the state file are dropped.
+- A quoted `--append-system-prompt "a  b"` in a custom Claude command keeps its inner spaces.
+
+### Stats
+
+14 commits, 75 files changed, +3445 −235 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.41.0...v0.41.1
+
 ## v0.41.0 — 2026-12-18
 
 Failed-test retries can be narrowed to the named tests per runner, `rota reap` can end orphaned test processes, `rota doctor` checks for leaked agent sessions, and the worker guard and state readers refuse more cases they used to let through.
