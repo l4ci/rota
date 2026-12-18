@@ -703,6 +703,8 @@ In `change.*`, a trailing `/` marks a directory and acts like `/**`: `internal/g
 
 `rota worker gate` and `rota worker train` apply the tier. With `test.docs` set, a docs change runs it in place of `test.full` and `test.e2e`; with `test.small` set, a small change runs that instead. An empty list for the tier runs `test.full` and `test.e2e` as before. The note `GATE-TIER <slot|train> — <tier> (<reason>); ran test.docs; skipped test.full, test.e2e` says what happened, and `--json` adds `tier`, `tierReason` (gate only) and `skipped`. A train classifies the union of its members' files with their changed lines summed, and never goes below a member's own tier, so one `full` member makes the whole train `full` and three 90-line members under `smallBelow: 100` are `full` together.
 
+Integration trains always select `full`, even when every member is docs-only: the integration branch can hold fix commits and base changes outside the members' diffs.
+
 The gate saves nothing until `test.docs` or `test.small` is set: a tier with an empty list runs `test.full`. The docs tier sets review depth `none` by default, even under `ship.review: "full"`. `skills/**` is deliberately `full` in this repo: skills are embedded in the binary and read by tests, so a skill edit is code.
 
 Four things keep the full run:

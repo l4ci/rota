@@ -63,7 +63,8 @@ func TestTrainTier(t *testing.T) {
 
 // The train classifies the heads it merges, not only what each member's
 // check saw: a member re-pushed with code after a docs-only check verifies
-// full, and so does a train that syncs another base in.
+// full, and so does a train that syncs another base in or integrates members
+// into a branch that can hold code outside their diffs.
 func TestTrainTierPinsTheMergedHeads(t *testing.T) {
 	dir := tierRepo(t, "x.go") // feat changes code
 	rev := func(ref string) string { return gittest.Run(t, dir, "rev-parse", ref) }
@@ -83,6 +84,9 @@ func TestTrainTierPinsTheMergedHeads(t *testing.T) {
 	}
 	if tr := run(TrainOpts{SyncBase: "release"}); tr.res.Tier != "full" || tr.tierCfg != nil {
 		t.Fatalf("a synced train verified as %q", tr.res.Tier)
+	}
+	if tr := run(TrainOpts{Integration: "integration/docs"}); tr.res.Tier != "full" || tr.tierCfg != nil {
+		t.Fatalf("an integration train with a docs-only head verified as %q", tr.res.Tier)
 	}
 }
 

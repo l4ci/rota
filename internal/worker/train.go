@@ -826,14 +826,15 @@ func free(clash [][]bool, mask uint32) bool {
 // and classifies the union of the files each member's base...head changes, with
 // their changed lines summed, once; it takes the higher of that and the tier
 // each member's check-only gate saw (which read the PR's Door line): a member
-// pushed again since its check is never verified by a stale tier. A member with no tier counts as full, and so does a train that
-// syncs another base in, whose code no member's diff shows. Under
-// test.fullWhere ci the tier is recorded, not applied. For test.small, {files}
-// is the union of the members' changed files, deleted ones included.
+// pushed again since its check is never verified by a stale tier. A member
+// with no tier counts as full. So does a train that syncs another base in or
+// integrates members into a branch: their code can fall outside member diffs.
+// Under test.fullWhere ci the tier is recorded, not applied. For test.small,
+// {files} is the union of the members' changed files, deleted ones included.
 func (t *trainRun) pickTier(p trainPlanning) trainPlanning {
 	res := &p.res
 	tier := change.TierDocs
-	if len(res.Members) == 0 || t.o.SyncBase != "" {
+	if len(res.Members) == 0 || t.o.SyncBase != "" || t.o.Integration != "" {
 		tier = change.TierFull
 	}
 	policy, perr := p.in.cfg.ChangePolicy()
