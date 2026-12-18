@@ -192,7 +192,9 @@ rota limit status           # the log, and whether anything is watching
 
 `watch` needs the round lease, because moving work between accounts is the orchestrator's act. It
 refuses to start (exit 4) without it, under a live `rota keepalive run` (which already watches), or beside
-another watcher.
+another watcher. Simultaneous starts claim the watcher record under one lock, so only one process
+starts watching. If the record cannot be written, `watch` exits 5. The supervisor reports a warning
+and leaves its embedded watcher stopped; its supervised command keeps running.
 
 ### How it notices
 
