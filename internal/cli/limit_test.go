@@ -314,6 +314,46 @@ func TestLimitWatchTimeoutNeverCutsTheFirstPass(t *testing.T) {
 	}
 }
 
+func TestBuildLimitsExpiresOrchestratorDataWithInvalidHookSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  string
+	}{
+		{"valid", `{}`},
+		{"invalid threshold", `{"orchestrator":{"handoffThreshold":"invalid"}}`},
+		{"invalid context guard", `{"orchestrator":{"contextGuard":"invalid"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := limProject(t)
+			if err := os.WriteFile(filepath.Join(dir, ".rota", "config.json"), []byte(tc.cfg), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cd, err := rotastatetest.CommonDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+			at := now.Add(-time.Hour)
+			payload := `{"session_id":"orchestrator","cwd":"` + dir + `","rate_limits":{"five_hour":{"used_percentage":40,"resets_at":` + strconv.FormatInt(now.Add(time.Hour).Unix(), 10) + `}}}`
+			if err := hook.Dump(cd, mustPayload(t, payload), at); err != nil {
+				t.Fatal(err)
+			}
+			deps, _ := limDeps()
+			rig, err := buildLimits(context.Background(), &Ctx{Deps: deps}, dir, config.Load(cfgdir.OSEnv(), dir), limits.Settings{}, os.Getpid(), time.Second, nil, func(string, ...any) {})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rig.Cancel()
+			if got := rig.W.OrchestratorData(at.Add(time.Second)); !got.Known || got.Limited {
+				t.Fatalf("fresh session must report available headroom: %+v", got)
+			}
+			if got := rig.W.OrchestratorData(now); got.Known {
+				t.Fatalf("stale session must be unknown even with invalid hook settings: %+v", got)
+			}
+		})
+	}
+}
+
 func TestOrchestratorDataIsTheNewestSessionFileOfTheRoot(t *testing.T) {
 	dir := limProject(t)
 	cd, _ := rotastatetest.CommonDir(dir)
