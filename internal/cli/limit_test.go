@@ -96,6 +96,31 @@ func TestLimitsLoopCommonDirUsesWatcherContext(t *testing.T) {
 	}
 }
 
+func TestLimitsLoopReportsMarkerWriteFailure(t *testing.T) {
+	dir := limProject(t)
+	cd, err := rotastatetest.CommonDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A directory at the marker path makes the atomic write fail on every OS.
+	if err := os.MkdirAll(limits.WatchPath(cd), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := limDeps()
+	// Let the canceled loop reach the write, without asking git to run under
+	// a canceled context first.
+	d.Git = func(context.Context, string, ...string) (git.Result, error) {
+		return git.Result{Stdout: cd}, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	loop := limitsLoop(&Ctx{Deps: d}, dir, config.Load(cfgdir.OSEnv(), dir), limits.Settings{}, os.Getpid(), nil)
+	warnings := strings.Join(loop(ctx), "\n")
+	if !strings.Contains(warnings, "usage-limit watcher not started") || !strings.Contains(warnings, limits.WatchPath(cd)) {
+		t.Fatalf("marker write failure must be reported, got warnings %q", warnings)
+	}
+}
+
 func addLimit(t *testing.T, root string, e limits.Entry) limits.Entry {
 	t.Helper()
 	got, err := limits.Append(root, e)
@@ -110,6 +135,56 @@ func waitingEntry(resets time.Time) limits.Entry {
 		DetectedAt: limits.Time(resets.Add(-time.Hour)), ResetsAt: limits.Time(resets), Action: limits.ActionSleep, Status: limits.StatusWaiting}
 }
 
+func TestLimitWatchGuardConcurrentClaims(t *testing.T) {
+	dir := limProject(t)
+	cd, err := rotastatetest.CommonDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	le := roundlease.DefaultEnv()
+	le.Alive = func(pid int) bool { return pid >= 4241 && pid <= 4243 }
+	le.StartTime = func(int) (uint64, bool) { return 99, true }
+	if _, _, _, err := le.Acquire(cd, dir, roundlease.Holder{PID: 4241, Start: 99}, 1); err != nil {
+		t.Fatal(err)
+	}
+	type claim struct {
+		pid int
+		err error
+	}
+	start := make(chan struct{})
+	results := make(chan claim, 2)
+	for _, pid := range []int{4242, 4243} {
+		d, _ := limDeps()
+		d.PID = func() int { return pid }
+		d.HolderPID = func() int { return 4241 }
+		d.Getenv = func(string) string { return "" }
+		d.LeaseEnv = func() roundlease.Env { return le }
+		go func() {
+			<-start
+			_, err := limitWatchGuard(&Ctx{Deps: d}, dir, cd)
+			results <- claim{pid: pid, err: err}
+		}()
+	}
+	close(start)
+	wins, winner := 0, 0
+	for range 2 {
+		r := <-results
+		if r.err == nil {
+			wins++
+			winner = r.pid
+		} else if e, ok := r.err.(*Error); !ok || e.Exit != ExitRefused || !strings.Contains(e.Message, "already running") {
+			t.Errorf("unexpected claim error: %v", r.err)
+		}
+	}
+	t.Logf("successful marker claims = %d", wins)
+	if wins != 1 {
+		t.Fatalf("successful marker claims = %d, want 1", wins)
+	}
+	if w, found := limits.ReadWatching(cd); !found || w.PID != winner {
+		t.Fatalf("marker = %+v, found %v; want winner pid %d", w, found, winner)
+	}
+}
+
 func TestLimitStatusReadsTheLogBack(t *testing.T) {
 	dir := limProject(t)
 	code, out, _ := rotaIn(t, dir, "limit", "status", "--json")
@@ -121,7 +196,7 @@ func TestLimitStatusReadsTheLogBack(t *testing.T) {
 		t.Fatalf("empty text: %d %q %s", code, text, errOut)
 	}
 	cd, _ := rotastatetest.CommonDir(dir)
-	limits.WriteWatching(cd, limits.Watching{PID: os.Getpid(), StartedAt: "x", Mode: limits.ModeWatch})
+	limits.WriteWatching(roundlease.DefaultEnv(), cd, limits.Watching{PID: os.Getpid(), StartedAt: "x", Mode: limits.ModeWatch})
 	if code, text, errOut := rotaIn(t, dir, "limit", "status"); code != 0 || text != "watching\n" {
 		t.Fatalf("watching without limits: %d %q %s", code, text, errOut)
 	}
@@ -139,14 +214,15 @@ func TestLimitStatusReadsTheLogBack(t *testing.T) {
 	if _, text, _ := rotaIn(t, dir, "limit", "status"); !strings.Contains(text, "l1\twaiting\torchestrator\tfive_hour") {
 		t.Errorf("text %q", text)
 	}
-	limits.WriteWatching(cd, limits.Watching{PID: os.Getpid(), StartedAt: "x", Mode: limits.ModeWatch})
+	limits.WriteWatching(roundlease.DefaultEnv(), cd, limits.Watching{PID: os.Getpid(), StartedAt: "x", Mode: limits.ModeWatch})
 	if _, out, _ = rotaIn(t, dir, "limit", "status", "--json"); data(t, out)["watching"] != true {
 		t.Errorf("a live watcher record must read as watching: %s", out)
 	}
 	if code, text, errOut := rotaIn(t, dir, "limit", "status"); code != 0 || !strings.HasSuffix(text, "\nwatching\n") {
 		t.Fatalf("watching after limits: %d %q %s", code, text, errOut)
 	}
-	limits.WriteWatching(cd, limits.Watching{PID: 1 << 30, StartedAt: "x", Mode: limits.ModeWatch})
+	limits.RemoveWatching(cd, os.Getpid())
+	limits.WriteWatching(roundlease.DefaultEnv(), cd, limits.Watching{PID: 1 << 30, StartedAt: "x", Mode: limits.ModeWatch})
 	if _, out, _ = rotaIn(t, dir, "limit", "status", "--json"); data(t, out)["watching"] != false {
 		t.Errorf("a dead watcher record must not: %s", out)
 	}
@@ -192,13 +268,14 @@ func TestLimitWatchRefusals(t *testing.T) {
 	}
 	// the supervisor is gone: the holder may watch, once
 	keepstate.WriteState(keepstate.StatePath(cd), keepstate.State{PID: 1 << 30, Status: keepstate.StatusRunning, StartedAt: "x", RunStartedAt: "x"})
-	limits.WriteWatching(cd, limits.Watching{PID: 1, StartedAt: "x", Mode: limits.ModeWatch})
+	limits.WriteWatching(roundlease.DefaultEnv(), cd, limits.Watching{PID: 1, StartedAt: "x", Mode: limits.ModeWatch})
 	deps.HolderPID = func() int { return os.Getpid() }
 	if code, out, _ = rotaInWith(t, deps, dir, "limit", "watch", "--json"); code != 4 || data(t, out)["blockedBy"] != "watching" {
 		t.Fatalf("watching: %d %s", code, out)
 	}
 	// a record whose pid was reused by another process does not count
-	limits.WriteWatching(cd, limits.Watching{PID: 1, Host: env.Host, Start: mustStart(env, 1) + 1, StartedAt: "x", Mode: limits.ModeWatch})
+	limits.RemoveWatching(cd, 1)
+	limits.WriteWatching(roundlease.DefaultEnv(), cd, limits.Watching{PID: 1, Host: env.Host, Start: mustStart(env, 1) + 1, StartedAt: "x", Mode: limits.ModeWatch})
 	if code, out, _ = rotaInWith(t, deps, dir, "limit", "watch", "--timeout", "1", "--settle", "0.05", "--json"); code == 4 && data(t, out)["blockedBy"] == "watching" {
 		t.Fatalf("a reused pid must not block the watcher: %s", out)
 	}

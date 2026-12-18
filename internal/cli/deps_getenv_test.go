@@ -135,7 +135,7 @@ func TestLimitWatchGuardUsesInjectedPID(t *testing.T) {
 	if rec.PID != 7777 || rec.Start != 99 || rec.Host != le.Host {
 		t.Fatalf("watcher identity = %+v, want current pid 7777, start 99 on %s", rec, le.Host)
 	}
-	if err := limits.WriteWatching(cd, rec); err != nil {
+	if _, held, err := limits.WriteWatching(le, cd, rec); err != nil || held {
 		t.Fatal(err)
 	}
 	if _, err := limitWatchGuard(c, root, cd); err != nil {

@@ -268,12 +268,22 @@ func limitsLoop(c *Ctx, root string, cfg any, set limits.Settings, holderPID int
 			return warns
 		}
 		defer rig.Cancel()
-		if cd, err := c.CommonDirCtx(ctx, root); err == nil {
-			rec := ownWatching(c, limits.ModeSupervisor)
-			if err := limits.WriteWatching(cd, rec); err == nil {
-				defer limits.RemoveWatching(cd, rec.PID)
-			}
+		cd, err := c.CommonDirCtx(ctx, root)
+		if err != nil {
+			warn("usage-limit watcher not started: %v", err)
+			return warns
 		}
+		rec := ownWatching(c, limits.ModeSupervisor)
+		w, held, err := limits.WriteWatching(c.deps().LeaseEnv(), cd, rec)
+		if err != nil {
+			warn("usage-limit watcher not started: watcher record not written: %v", err)
+			return warns
+		}
+		if held {
+			warn("usage-limit watcher not started: a usage-limit watcher (%s, pid %d) is already running", w.Mode, w.PID)
+			return warns
+		}
+		defer limits.RemoveWatching(cd, rec.PID)
 		rig.W.Run(ctx, rig.Feed)
 		return append(warns, rig.W.Warnings()...)
 	}
@@ -327,6 +337,7 @@ func limitWatch(fs *flag.FlagSet) RunFunc {
 		if r, err := limitWatchGuard(c, root, cd); err != nil {
 			return r, err
 		}
+		defer limits.RemoveWatching(cd, c.deps().PID())
 
 		ctx := c.Context()
 		tick := secs(*settle)
@@ -335,13 +346,6 @@ func limitWatch(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		defer rig.Cancel()
-		rec := ownWatching(c, limits.ModeWatch)
-		if err := limits.WriteWatching(cd, rec); err != nil {
-			c.Warn("watcher record not written: %v", err)
-		} else {
-			defer limits.RemoveWatching(cd, rec.PID)
-		}
-
 		before := limitsJSON(root)
 		rig.W.RunFor(ctx, rig.Feed, secs(*timeout))
 		for _, w := range rig.W.Warnings() {
@@ -369,6 +373,7 @@ func ownWatching(c *Ctx, mode string) limits.Watching {
 
 // limitWatchGuard refuses a watcher that would act twice or without
 // standing: a live supervisor, another watcher, or a caller without the lease.
+// On success it owns the marker; the caller must remove it on every exit.
 func limitWatchGuard(c *Ctx, root, cd string) (Result, error) {
 	le := c.deps().LeaseEnv()
 	lease, st, held, err := le.Holds(cd, c.deps().HolderPID(), c.deps().Getenv)
@@ -391,7 +396,11 @@ func limitWatchGuard(c *Ctx, root, cd string) (Result, error) {
 	if !held {
 		return refuse(blockedby.NoRound, "this process holds no round lease: run rota round start first", "a switch moves work, which is the orchestrator's act")
 	}
-	if w, ok := limits.ActiveWatching(le, cd); ok && w.PID != c.deps().PID() {
+	w, held, err := limits.WriteWatching(le, cd, ownWatching(c, limits.ModeWatch))
+	if err != nil {
+		return Result{}, &Error{Exit: ExitUnavailable, Message: fmt.Sprintf("watcher record not written: %v", err)}
+	}
+	if held {
 		return refuse(blockedby.Watching, fmt.Sprintf("a usage-limit watcher (%s, pid %d) is already running", w.Mode, w.PID), "one watcher acts on the limits list")
 	}
 	return Result{}, nil
