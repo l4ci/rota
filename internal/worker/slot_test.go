@@ -218,3 +218,19 @@ func TestSlotProtectedBases(t *testing.T) {
 		t.Fatalf("routed back: %v", got)
 	}
 }
+
+// A brief the host never submitted marks the slot unsent. Giving the issue
+// back must clear the mark, or a parked slot polls BLOCKED for work it no
+// longer holds (#5875).
+func TestParkClearsPerAssignmentSessionState(t *testing.T) {
+	s := NewSlot("ben", "ben/5-x", "/wt/ben", "main", "tab1")
+	s.Bind(Binding{Task: "#5"})
+	s.SetUnsent(true)
+	s.Park(false, "")
+	if s.Unsent() {
+		t.Error("parked slot still carries unsent")
+	}
+	if slotTarget(s).unsent {
+		t.Error("poll target of a parked slot is unsent, so classify returns BLOCKED")
+	}
+}
