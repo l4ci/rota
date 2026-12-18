@@ -531,3 +531,38 @@ func TestPollListsOpenPRsOnce(t *testing.T) {
 		t.Errorf("open PRs listed %d times in one poll, want 1", calls)
 	}
 }
+
+// A PR queued after the caller loaded its registry must still guard recordRow:
+// the locked variants hand it the document the write lands on, not the stale
+// snapshot (#5879).
+func TestUpdateSlotDocSeesQueuedPRWrittenAfterLoad(t *testing.T) {
+	root := t.TempDir()
+	const pr = "https://github.com/o/r/pull/5"
+	if err := Update(root, func(d *Doc) { d.AppendSlot(NewSlot("w1", "b", "", "main", "h")) }); err != nil {
+		t.Fatal(err)
+	}
+	stale := LoadRegistryTolerant(root)
+	if err := Update(root, func(d *Doc) { d.QueuePR(QueuedPR{Issue: "5", PR: pr, From: "w1"}) }); err != nil {
+		t.Fatal(err)
+	}
+	if stale.QueuedPR(pr) != nil {
+		t.Fatal("the snapshot taken before the queue write must not see it")
+	}
+	if _, err := UpdateSlotDoc(root, "w1", func(d *Doc, s *Slot) {
+		if _, err := recordRow(s, PollRow{"w1", StateDone, pr}, slotTarget(s), time.Now(), d.Registry); err != nil {
+			t.Error(err)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadRegistryTolerant(root).Slot("w1").PR(); got != "" {
+		t.Errorf("slot inherited the queued PR %q", got)
+	}
+	if err := UpdateSlotsDoc(root, func(d *Doc, s *Slot) {
+		if d.QueuedPR(pr) == nil {
+			t.Error("UpdateSlotsDoc must hand the locked document")
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
