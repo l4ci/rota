@@ -1069,6 +1069,10 @@ have not seen, at the heartbeat, or when the autopilot stops (a wind-down or a l
 failed for a reason a person must clear is held, not re-run on every tick. Every action is one line in
 `.rota/gate-audit.jsonl` with `"gate": "autopilot"`.
 
+If a tick fails after doing work, `round tick` returns its partial report alongside the error,
+in text and JSON. `round watch --autopilot` includes that report alongside `tick failed: <error>`,
+so completed merges and new attention items remain visible even if a later tracker read fails.
+
 While an autopilot watch is armed, a hand-started `rota worker gate` or `rota worker train` exits 4
 (`blockedBy: autopilot-armed`), because the tick trains reviewed PRs itself. Pass `--ignore-autopilot`
 to override. The watch exits when `round.roster` changes, so a new roster takes effect on the next arm.
