@@ -330,11 +330,7 @@ func Parse(line string) Parts {
 func SelectFragment(lines []string, fragment string) []int {
 	var hits []int
 	for _, sp := range Spans(lines) {
-		first, _ := SplitStamp(lines[sp.Start])
-		text := first
-		for _, c := range lines[sp.Start+1 : sp.End] {
-			text += "\n" + c
-		}
+		text, _ := fragmentText(lines[sp.Start:sp.End])
 		if strings.Contains(text, fragment) {
 			hits = append(hits, sp.Start)
 		}
@@ -342,19 +338,25 @@ func SelectFragment(lines []string, fragment string) []int {
 	return hits
 }
 
-// ReplaceIn swaps every old for new in a bullet's lines (the span SelectFragment
-// matched), leaving the first line's stamp untouched. It returns a new slice.
+// ReplaceIn swaps every old for new in the newline-joined text SelectFragment
+// matched, leaving the first line's stamp untouched. It returns a new slice.
 func ReplaceIn(block []string, old, new string) []string {
-	out := make([]string, len(block))
-	for i, l := range block {
-		if i == 0 {
-			text, stamp := SplitStamp(l)
-			out[i] = strings.ReplaceAll(text, old, new) + stamp
-			continue
-		}
-		out[i] = strings.ReplaceAll(l, old, new)
+	if len(block) == 0 {
+		return []string{}
 	}
+	text, stamp := fragmentText(block)
+	out := strings.Split(strings.ReplaceAll(text, old, new), "\n")
+	out[0] += stamp
 	return out
+}
+
+// fragmentText is the searchable and editable text of a nonempty bullet span.
+func fragmentText(block []string) (text, stamp string) {
+	text, stamp = SplitStamp(block[0])
+	if len(block) > 1 {
+		text += "\n" + strings.Join(block[1:], "\n")
+	}
+	return text, stamp
 }
 
 // lineStart is the offset of lines[i] in strings.Join(lines, "\n"); an i past
