@@ -132,9 +132,9 @@ func TestPlanUndoGuards(t *testing.T) {
 func TestPlanUndoResolves(t *testing.T) {
 	f := cycleRepo()
 	var got map[string]bool
-	p, err := PlanUndo(f, "main", "main", false, UndoOpts{IDs: func(h map[string]bool) []string {
+	p, err := PlanUndo(f, "main", "main", false, UndoOpts{IDs: func(h map[string]bool) ([]string, error) {
 		got = h
-		return []string{"T01"}
+		return []string{"T01"}, nil
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -393,9 +393,9 @@ func TestPlanUndoCollectsMergeHash(t *testing.T) {
 	g := newUndoRepo(t)
 	m := g.merge("work", "merge: cycle")
 	var got map[string]bool
-	if _, err := PlanUndo(g, "main", "main", false, UndoOpts{IDs: func(h map[string]bool) []string {
+	if _, err := PlanUndo(g, "main", "main", false, UndoOpts{IDs: func(h map[string]bool) ([]string, error) {
 		got = h
-		return nil
+		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -403,5 +403,13 @@ func TestPlanUndoCollectsMergeHash(t *testing.T) {
 		if h := g.sh("rev-parse", "--short", rev); !got[h] {
 			t.Errorf("hashes %v lack %s (%s)", got, h, rev)
 		}
+	}
+}
+
+func TestPlanUndoIDsErrorRefuses(t *testing.T) {
+	boom := errors.New("read failed")
+	_, err := PlanUndo(cycleRepo(), "main", "main", false, UndoOpts{IDs: func(map[string]bool) ([]string, error) { return nil, boom }})
+	if !errors.Is(err, boom) {
+		t.Errorf("err = %v, want the IDs error", err)
 	}
 }

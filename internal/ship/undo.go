@@ -30,8 +30,9 @@ type UndoOpts struct {
 	Cycle     string // merge commit to undo; "" means the newest cycle merge on base
 	AllowPost bool   // permit commits made after the merge
 	// IDs lists the item IDs whose done lines carry one of the cycle's short
-	// hashes. Nil means none; the backlog stays with the caller.
-	IDs func(hashes map[string]bool) []string
+	// hashes. Nil means none; the backlog stays with the caller. An error
+	// (an unreadable source) refuses the plan: no ids is not the same as unknown ids.
+	IDs func(hashes map[string]bool) ([]string, error)
 }
 
 // UndoPlan is what an undo would do, resolved and checked.
@@ -149,7 +150,9 @@ func PlanUndo(g Git, base, cur string, dirty bool, o UndoOpts) (UndoPlan, error)
 		}
 	}
 	if o.IDs != nil {
-		p.IDs = o.IDs(hashes)
+		if p.IDs, err = o.IDs(hashes); err != nil {
+			return UndoPlan{}, err
+		}
 	}
 	return p, nil
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/gittest"
 )
 
@@ -526,8 +527,26 @@ func TestIsActiveAndCycleIDs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ARCHIVE.md"), []byte("- ~~**[B03]** old~~ Done 2026-01-01 [`abc1234`]\n- ~~**[B04]** other~~ Done 2026-01-01 [`ffff000`]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := CycleIDs(root, map[string]bool{"abc1234": true}); len(got) != 2 || got[0] != "B02" || got[1] != "B03" {
+	if got, err := CycleIDs(root, map[string]bool{"abc1234": true}); err != nil || len(got) != 2 || got[0] != "B02" || got[1] != "B03" {
 		t.Errorf("CycleIDs %v", got)
+	}
+}
+
+// A done source that exists but cannot be read is an error, never "no ids":
+// ship undo acts on the answer. A missing one still holds none.
+func TestCycleIDsUnreadableSource(t *testing.T) {
+	for _, name := range []string{"BACKLOG.md", "ARCHIVE.md"} {
+		root := t.TempDir()
+		dir := filepath.Join(root, ".rota")
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil { // a directory fails the read with EISDIR
+			t.Fatal(err)
+		}
+		if _, err := CycleIDs(root, map[string]bool{"abc1234": true}); !errors.Is(err, fsio.ErrUnreadable) {
+			t.Errorf("%s: err = %v, want a read error", name, err)
+		}
+	}
+	if got, err := CycleIDs(t.TempDir(), map[string]bool{"abc1234": true}); err != nil || len(got) != 0 {
+		t.Errorf("missing files: %v, %v", got, err)
 	}
 }
 
