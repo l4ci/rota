@@ -1427,6 +1427,7 @@ then adds what the repo shows: runs per Playwright project and spec from `playwr
 module, helpers declared in more than one test file, `package.json` test scripts that no `test.fast`,
 `test.full` or `test.e2e` command references, and README counts that disagree with `--list`. It runs
 no suite and changes no test. A report with no missing evidence records an audit checkpoint.
+Its approval count includes only human approvals; autopilot actions and gate outcome rows are excluded.
 
 A ledger line whose `detail` is present but is not a JSON object makes the ledger evidence
 unavailable, including when `detail` is `null`. A missing `detail` is allowed; a verification
