@@ -172,6 +172,8 @@ rota knowledge rm --external --topic Godot --title "Tween leak"
 
 For both local and external knowledge, `replace --old` can cross continuation lines when it includes their exact newlines and indentation. The replacement can collapse the wrap; the first line's stamp stays as written. `--new` must still be a single line.
 
+On a wrapped bullet, the whole stamp can end the first line or the last non-blank continuation line. External `amend` appends text before that stamp and updates its date or `seen:` list there. Queries use the same stamp for recheck markers, and stats read its date. An unstamped bullet still gets appended text on its first line.
+
 All three exit 4 on a dirty or diverged clone and write nothing. `rename-topic` has no `--external` form. Git history keeps what an edit or removal replaced.
 
 ## Move old `(seen on …)` suffixes

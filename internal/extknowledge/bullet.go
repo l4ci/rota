@@ -57,27 +57,45 @@ func (s Seen) String() string {
 	return strings.Join(parts, ",")
 }
 
-// bullet is one "- " line of a topic file, split into its parts.
+// bullet is one bullet span of a topic file, split into its parts.
 type bullet struct {
-	Line  int    // zero-based line index in the file
-	Title string // text of the leading **title**, empty when the line has none
-	Stamp string // the final <!-- … --> comment, with its leading space; empty when none
-	Date  string
-	Seen  Seen
+	Line      int    // zero-based line index in the file
+	StampLine int    // zero-based line index of the stamp (Line when unstamped)
+	Title     string // text of the leading **title**, empty when the line has none
+	Stamp     string // the final <!-- … --> comment, with its leading space; empty when none
+	Date      string
+	Seen      Seen
 	// SeenErr is the ParseSeen error of a malformed seen: token, so a reader
 	// that needs the versions can fail instead of reading the bullet as unseen.
 	SeenErr error
 }
 
+// stampLine finds the whole stamp on the first or last non-blank line of a
+// bullet span. An unstamped span keeps edits on its first line.
+func stampLine(lines []string) int {
+	last := len(lines) - 1
+	for last > 0 && strings.TrimSpace(lines[last]) == "" {
+		last--
+	}
+	for _, at := range []int{0, last} {
+		if bulletfmt.Parse(lines[at]).Stamp != "" {
+			return at
+		}
+	}
+	return 0
+}
+
 // parseBullets lists the bullets of a topic file. Only the final <!-- … --> on
-// a line is its stamp; earlier comment text belongs to the body.
+// its stamp line is its stamp; earlier comment text belongs to the body.
 func parseBullets(file string) []bullet {
 	var out []bullet
 	lines := strings.Split(file, "\n")
 	for _, sp := range bulletfmt.Spans(lines) {
 		p := bulletfmt.Parse(lines[sp.Start])
-		b := bullet{Line: sp.Start, Title: p.Title, Stamp: p.Stamp}
-		parseStamp(&b, p.Stamp)
+		at := sp.Start + stampLine(lines[sp.Start:sp.End])
+		st := bulletfmt.Parse(lines[at]).Stamp
+		b := bullet{Line: sp.Start, StampLine: at, Title: p.Title, Stamp: st}
+		parseStamp(&b, st)
 		out = append(out, b)
 	}
 	return out
