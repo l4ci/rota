@@ -546,12 +546,7 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 	rep.Findings = append(rep.Findings, workflowLabelFindings(e.Label, stale, labelled, labelsOK, held)...)
 
 	now := e.Now
-	waiting := map[string]bool{}
-	for _, x := range escalation.Load(root) {
-		if escalation.IsOpen(x) && x.Slot != "" {
-			waiting[x.Slot] = true
-		}
-	}
+	waiting := waitingEscalations(root)
 	rep.Findings = append(rep.Findings, e.stalledFindings(ctx, root, rows, rep.views, slotObj, hostOK, alive, waiting)...)
 
 	rep.Findings = append(rep.Findings, itemTimeoutFindings(rows, e.Round.ItemTimeoutMinutes, reg.ItemStart, e.Now)...)
