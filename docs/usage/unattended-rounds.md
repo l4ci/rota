@@ -43,9 +43,10 @@ rota hook install --wrap-statusline    # when you already have a statusLine
 - a statusline (`rota statusline dump`).
 
 Hook entries end in `# rota-hook`, so a second run updates them instead of stacking copies.
-If an event already has several owned entries in the selected settings file, reinstall keeps
-the first, repairs it if needed and removes later copies. A current path-qualified command
-keeps its executable path.
+If an event already has several rota hook entries (ending in `# rota-hook`) in the selected
+settings file, reinstall keeps the first entry that already runs the current command,
+preserving its executable path. If none is current, it repairs the first entry.
+Other rota copies are removed. Your own hooks are not touched.
 `--scope project` writes `.claude/settings.json` (committed); `--scope user` writes your Claude config dir.
 
 ### Your own statusline keeps working

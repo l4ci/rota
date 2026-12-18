@@ -361,9 +361,19 @@ func TestInstallNormalizesOwnedHooks(t *testing.T) {
 			want:   `[{"hooks":[{"type":"command","command":"/home/u/bin/rota hook stop # rota-hook","timeout":9}]}]`,
 		},
 		{
-			name:   "separate groups repairs stale first",
-			groups: `[{"hooks":[{"type":"command","command":"/retired/bin/rota hook old # rota-hook"}]},{"hooks":[{"type":"command","command":"/home/u/bin/rota hook stop # rota-hook"}]}]`,
-			want:   `[{"hooks":[{"type":"command","command":"rota hook stop # rota-hook"}]}]`,
+			name:   "separate groups prefers later current path",
+			groups: `[{"hooks":[{"type":"command","command":"/retired/bin/rota hook old # rota-hook"}]},{"hooks":[{"type":"command","command":"/home/u/bin/rota hook stop # rota-hook","timeout":9}]}]`,
+			want:   `[{"hooks":[{"type":"command","command":"/home/u/bin/rota hook stop # rota-hook","timeout":9}]}]`,
+		},
+		{
+			name:   "same group prefers later current path",
+			groups: `[{"hooks":[{"type":"command","command":"rota hook old # rota-hook"},{"type":"command","command":"/home/u/bin/rota hook stop # rota-hook","timeout":9}]}]`,
+			want:   `[{"hooks":[{"type":"command","command":"/home/u/bin/rota hook stop # rota-hook","timeout":9}]}]`,
+		},
+		{
+			name:   "repairs first when all entries are stale",
+			groups: `[{"hooks":[{"type":"command","command":"/retired/bin/rota hook old # rota-hook","timeout":9},{"type":"command","command":"rota hook old # rota-hook"}]}]`,
+			want:   `[{"hooks":[{"type":"command","command":"rota hook stop # rota-hook","timeout":9}]}]`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

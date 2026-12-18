@@ -224,8 +224,9 @@ func childObject(o *jsonx.Object, key string) (*jsonx.Object, error) {
 }
 
 // ensureHook makes the event hold exactly one marked entry with command (and
-// matcher, when set): it retains the first marked entry, drops later copies,
-// and appends a group when absent or detached from a foreign matcher.
+// matcher, when set): it prefers the first current entry, falling back to the
+// first marked entry, and drops other copies. It appends a group when absent
+// or detached from a foreign matcher.
 func ensureHook(hooks *jsonx.Object, event, matcher, command string) (bool, error) {
 	v, ok := hooks.Get(event)
 	var arr []any
@@ -235,10 +236,25 @@ func ensureHook(hooks *jsonx.Object, event, matcher, command string) (bool, erro
 			return false, fmt.Errorf("settings hooks.%s is not an array; not touching it", event)
 		}
 	}
+	// Select before mutating: repairing a stale first entry to the bare
+	// command must not discard a later current path-qualified executable.
+	var first, retained *jsonx.Object
+	walkMarked(arr, func(_ *jsonx.Object, h *jsonx.Object, c string) walkVerdict {
+		if first == nil {
+			first = h
+		}
+		if retained == nil && sameHookCommand(c, command) {
+			retained = h
+		}
+		return walkKeep
+	})
+	if retained == nil {
+		retained = first
+	}
 	found, changed := false, false
 	var detached *jsonx.Object
 	arr = walkMarked(arr, func(gobj, h *jsonx.Object, c string) walkVerdict {
-		if found {
+		if found || h != retained {
 			changed = true
 			return walkDrop
 		}
