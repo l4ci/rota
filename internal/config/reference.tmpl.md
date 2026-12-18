@@ -1,6 +1,6 @@
 # Configuration options
 
-This page lists every config key with its type, default, allowed values and description, grouped by section, plus the five core settings (Q1-Q5) `rota setup` asks. For a concept-first walk through each key, see [`usage/configuration.md`](../usage/configuration.md).
+This page lists every config key with its type, default, allowed values and description, grouped by section. For a concept-first walk through each key, see [`usage/configuration.md`](../usage/configuration.md).
 
 The key tables are generated from the schema in `internal/config/keys.go` (`go generate ./internal/config`); do not edit them here. Four verbs cover configuration:
 
@@ -8,7 +8,7 @@ The key tables are generated from the schema in `internal/config/keys.go` (`go g
 - **`rota init`** writes `.rota/config.json` on first setup, fills any missing required project keys with their defaults on later runs, and stamps `rota.version`. It writes no machine or taste key, so those come from the global config or the defaults. It never overwrites a value you set.
 - **`rota config show`** and **`rota config set`** read and change keys later. `rota config show --json` adds each key's `type`, `group`, `desc` and `choices`.
 
-The "(Recommended)" tag on each option marks the default `rota init` writes.
+`rota setup --list` (or `rota --json setup --list`) prints the questions setup asks now, with their choices, defaults and suggestions. It is the one maintained list; this page does not copy it. The key tables below carry each key's default.
 
 ## rota config invocation shapes
 
@@ -22,87 +22,9 @@ The "(Recommended)" tag on each option marks the default `rota init` writes.
 
 Values for list and object keys are JSON (`rota config set test.full '["go test ./..."]'`). A bare command for a list key is refused with a JSON-list example. A key outside the schema or a value of the wrong type exits 2 and nothing is written. An enum value outside its choices is refused on write (exit 2, nothing written), except for the four enums whose readers accept more (`work.isolation`, `work.mergeStrategy`, `round.dispatch`, `qa.gate`); an empty string clears an enum whose default is empty. `rota config set --global round.role` is refused: the role belongs in `.rota/config.local.json`, since the global layer merges into every project; `rota config check` flags a missing required key, a key the schema does not know, a stored value of the wrong type (naming its key, expected type and layer), an `autonomy.level` outside `off`, `roundtrip` and `auto`, and a legacy `refactor.verifyCommands` that still holds commands while `test.full` is empty.
 
-## Q1: Models
-
-`header: "Models"`, single-select.
-
-> *"Which model profile should rota use for orchestration and implementation?"*
-
-| Label | Description |
-|-------|-------------|
-| Balanced: Opus + Sonnet (Recommended) | Opus plans and verifies, Sonnet executes. Strong reasoning where it matters; fast execution elsewhere. |
-| Premium: Opus only | Opus for everything. Highest quality, highest cost. |
-| Fast: Sonnet only | Sonnet for both roles. Faster and cheaper; fine for well-specified tasks. |
-| Minimal: Sonnet + Haiku | Sonnet plans, Haiku executes. Cheapest. Best for mechanical, low-risk work. |
-
-## Q2: Isolation
-
-`header: "Isolation"`, single-select.
-
-> *"How should `/rota-work` isolate changes from main?"*
-
-| Label | Description |
-|-------|-------------|
-| Branch (Recommended) | Feature branch in the current worktree. Simple, works everywhere. |
-| Worktree | Isolated directory under `.claude/worktrees/`. Lets you keep using main while agents work; supports parallel sessions. |
-
-## Q3: Integration
-
-`header: "Integration"`, single-select.
-
-> *"How should `/rota-work` and `/rota-ship` integrate finished work?"*
-
-| Label | Description |
-|-------|-------------|
-| Direct merge (Recommended) | Merge into main with `--no-ff` and delete the branch. Fast solo iteration. |
-| Pull request | Push the branch and open a PR (GitHub) or MR (GitLab). Required for team review. |
-
-## Q4: Quality gates
-
-`header: "Gates"`, `multiSelect: true`. A checklist where users can pick any subset (or none).
-
-> *"Which quality gates should run by default? (Uncheck anything you want off.)"*
-
-| Label | Description |
-|-------|-------------|
-| Review before ship (Recommended) | `/rota-ship` runs `/rota-review` first. FAIL blocks, CONCERNS ask, PASS flows through. |
-| Verify learnings | `/rota-learn` dispatches an Opus verifier for a cold pass on new entries. Off by default; `--strict` runs it once. |
-| Confirm before refactor (Recommended) | `/rota-refactor --fix` confirms the candidate list before implementing. Off = no pause. The default findings run never edits code. |
-
-## Q5: Autonomy
-
-`header: "Autonomy"`, single-select.
-
-> *"How autonomously should rota chain to the next logical step?"*
-
-| Label | Description |
-|-------|-------------|
-| Off (Recommended) | Skills nudge with a one-line suggestion at decision points. You stay in the driver's seat. |
-| Roundtrip | One item start to finish: brainstorm (when the planning dial calls for it), plan, work, review and ship chain with no process questions, then stop. |
-| Auto | Keeps taking the next ready item after each ship, and a round runs the autopilot tick. Stops only for a human-reserved decision, no recommendation, no ready item or a session limit. |
+## Autonomy
 
 Manual gates and `ship.mergeApproval` hold at every level. `autonomy.level: "loop"` was removed; `rota config check` fails on it and on any value other than `off`, `roundtrip` and `auto`. Before 0.21.0, `auto` meant one-hop chaining: `rota config fill` rewrites an `auto` in a config stamped older than 0.21.0 (and in a global config whose `config.version` stamp file is missing or older) to `roundtrip` once (see [Removed keys](#removed-keys) for `round.autopilot`). See [Autonomy](../usage/autonomy.md).
-
-## Mapping table: options to config values
-
-Each Q1–Q5 option maps to a single `key.path: value` in `.rota/config.json`:
-
-| Answer | Config |
-|--------|--------|
-| Q1 Balanced | `models: {orchestrator: "opus", worker: "sonnet"}` |
-| Q1 Premium | `models: {orchestrator: "opus", worker: "opus"}` |
-| Q1 Fast | `models: {orchestrator: "sonnet", worker: "sonnet"}` |
-| Q1 Minimal | `models: {orchestrator: "sonnet", worker: "haiku"}` |
-| Q2 Branch | `work.isolation: "branch"` |
-| Q2 Worktree | `work.isolation: "worktree"` |
-| Q3 Direct merge | `work.mergeStrategy: "direct"` |
-| Q3 Pull request | `work.mergeStrategy: "pr"` |
-| Q4 includes "Review before ship" | `ship.review: "full"` (else `"none"`) |
-| Q4 includes "Verify learnings" | `learn.verify: true` (else `false`) |
-| Q4 includes "Confirm before refactor" | `refactor.confirmBeforeExecute: true` (else `false`) |
-| Q5 Off | `autonomy.level: "off"` |
-| Q5 Roundtrip | `autonomy.level: "roundtrip"` |
-| Q5 Auto | `autonomy.level: "auto"` |
 
 {{KEYS}}
 ## Removed keys
