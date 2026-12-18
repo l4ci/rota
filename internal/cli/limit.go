@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/keepstate"
 	"github.com/l4ci/rota/internal/usagelimit"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -398,7 +399,8 @@ func limitWatchGuard(c *Ctx, root, cd string) (Result, error) {
 	}
 	w, held, err := limits.WriteWatching(le, cd, ownWatching(c, limits.ModeWatch))
 	if err != nil {
-		return Result{}, &Error{Exit: ExitUnavailable, Message: fmt.Sprintf("watcher record not written: %v", err)}
+		return Result{}, &Error{Exit: ExitUnavailable, Message: fmt.Sprintf("watcher record not written: %v", err),
+			Hint: fmt.Sprintf("check that %s is writable, then run rota limit watch again", filepath.Dir(limits.WatchPath(cd)))}
 	}
 	if held {
 		return refuse(blockedby.Watching, fmt.Sprintf("a usage-limit watcher (%s, pid %d) is already running", w.Mode, w.PID), "one watcher acts on the limits list")

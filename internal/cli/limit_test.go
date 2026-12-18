@@ -9,11 +9,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/l4ci/rota/internal/cfgdir"
 	"github.com/l4ci/rota/internal/config"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/hook"
 	"github.com/l4ci/rota/internal/host"
@@ -142,10 +144,30 @@ func TestLimitWatchGuardConcurrentClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	le := roundlease.DefaultEnv()
-	le.Alive = func(pid int) bool { return pid >= 4241 && pid <= 4243 }
+	var ownerChecks atomic.Int32
+	le.Alive = func(pid int) bool {
+		if pid == 4240 || pid == 4242 || pid == 4243 {
+			ownerChecks.Add(1)
+			// Check the real lock from inside the claim's liveness callback.
+			// This fails even if an unlocked check-then-write happens to
+			// produce one winner in this particular goroutine schedule.
+			release, acquired, err := fsio.TryLock(fsio.LockPath(limits.WatchPath(cd)))
+			if release != nil {
+				release()
+			}
+			if err != nil || acquired {
+				t.Errorf("watcher ownership check must hold the marker lock: acquired=%v err=%v", acquired, err)
+			}
+		}
+		return pid >= 4241 && pid <= 4243
+	}
 	le.StartTime = func(int) (uint64, bool) { return 99, true }
 	if _, _, _, err := le.Acquire(cd, dir, roundlease.Holder{PID: 4241, Start: 99}, 1); err != nil {
 		t.Fatal(err)
+	}
+	// A stale owner ensures even the first claimant checks liveness.
+	if _, held, err := limits.WriteWatching(le, cd, limits.Watching{PID: 4240, Mode: limits.ModeWatch}); held || err != nil {
+		t.Fatalf("seed stale watcher: held=%v err=%v", held, err)
 	}
 	type claim struct {
 		pid int
@@ -179,6 +201,9 @@ func TestLimitWatchGuardConcurrentClaims(t *testing.T) {
 	t.Logf("successful marker claims = %d", wins)
 	if wins != 1 {
 		t.Fatalf("successful marker claims = %d, want 1", wins)
+	}
+	if ownerChecks.Load() == 0 {
+		t.Fatal("no watcher ownership check exercised the marker lock")
 	}
 	if w, found := limits.ReadWatching(cd); !found || w.PID != winner {
 		t.Fatalf("marker = %+v, found %v; want winner pid %d", w, found, winner)
