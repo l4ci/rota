@@ -96,10 +96,6 @@ func buildLimits(ctx context.Context, c *Ctx, root string, cfg any, set limits.S
 	if err != nil {
 		return nil, &Error{Exit: ExitUnavailable, Message: err.Error()}
 	}
-	maxAge := time.Duration(0)
-	if hs, err := hook.LoadSettings(cfg); err == nil {
-		maxAge = time.Duration(hs.StateMaxAge) * time.Second
-	}
 	src := accountSource{c: c, root: root}
 	orchPane := host.CurrentPane(kind, c.deps().Getenv)
 
@@ -145,7 +141,7 @@ func buildLimits(ctx context.Context, c *Ctx, root string, cfg any, set limits.S
 		Capture: func(ctx context.Context, t limits.Target) string {
 			return ph.CapturePane(ctx, t.Pane, 60)
 		},
-		OrchestratorData: orchestratorData(cd, root, maxAge),
+		OrchestratorData: orchestratorData(cd, root, time.Duration(hook.StateMaxAgeSeconds)*time.Second),
 		Meter: func(ctx context.Context, account string) limits.Reading {
 			return limits.MeterReading(ctx, src, account)
 		},
