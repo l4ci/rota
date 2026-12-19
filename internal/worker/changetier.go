@@ -11,7 +11,7 @@ import (
 )
 
 // ChangeSources is where a diff's change tier is read from (#2348). The verb,
-// the review depth, the gate and the train all classify through ClassifyChange,
+// review depth, gate and train share the classification policy and Door handling,
 // so they agree on the tier and its reason.
 type ChangeSources struct {
 	// Policy is change.*; PolicyErr is the error of a malformed one.
@@ -55,7 +55,7 @@ func ClassifyChange(ctx context.Context, s ChangeSources) change.Result {
 		return change.Result{Tier: change.TierFull, Reason: why, Lines: lines}
 	}
 	if s.PolicyErr != nil {
-		return full(-1, fmt.Sprintf("%v; run rota config check", s.PolicyErr))
+		return s.classify(change.Input{Lines: -1})
 	}
 	files, err := git.DiffFiles(ctx, s.Git, s.Dir, s.Span)
 	if err != nil {
@@ -68,7 +68,15 @@ func ClassifyChange(ctx context.Context, s ChangeSources) change.Result {
 	if !counted {
 		lines = -1 // a binary entry has no line count, so the diff is never small
 	}
-	in := change.Input{Files: files, Lines: lines}
+	return s.classify(change.Input{Files: files, Lines: lines})
+}
+
+// classify applies the policy and lazy Door read to one measured diff. The
+// review depth supplies its own measurement so both decisions share the facts.
+func (s ChangeSources) classify(in change.Input) change.Result {
+	if s.PolicyErr != nil {
+		return change.Result{Tier: change.TierFull, Lines: -1, Reason: fmt.Sprintf("%v; run rota config check", s.PolicyErr)}
+	}
 	res := change.Classify(in, s.Policy)
 	// Only a Door line can lift a cheaper tier, so a full one skips the read.
 	readDoor := s.Door
@@ -80,7 +88,7 @@ func ClassifyChange(ctx context.Context, s ChangeSources) change.Result {
 	}
 	door, err := readDoor()
 	if err != nil && !tracker.IsCLIMissing(err) {
-		return full(lines, fmt.Sprintf("could not read the PR body for its Door line: %v", err))
+		return change.Result{Tier: change.TierFull, Lines: in.Lines, Reason: fmt.Sprintf("could not read the PR body for its Door line: %v", err)}
 	}
 	in.Door = door
 	return change.Classify(in, s.Policy)

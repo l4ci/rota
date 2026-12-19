@@ -2,15 +2,17 @@ package worker
 
 import (
 	"context"
-	"github.com/l4ci/rota/internal/gittest"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/change"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/reviewpolicy"
 	"github.com/l4ci/rota/internal/tracker"
@@ -112,6 +114,147 @@ func TestResolveReviewDepthTier(t *testing.T) {
 
 // testDocsPaths mirrors the change.docsPaths default in internal/config/keys.go.
 var testDocsPaths = []string{"*.md", "docs/**", "**/*.png", "**/*.jpg", "**/*.jpeg", "**/*.gif", "**/*.svg", "**/*.webp"}
+
+func TestReviewDiffReadOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, numstat, files string
+		lines                int
+		tier                 change.Tier
+		depth                config.ReviewDepth
+	}{
+		{"small", "2\t1\tx.go\n", "x.go\x00", 3, change.TierSmall, config.DepthLight},
+		{"docs", "2\t1\tREADME.md\n", "README.md\x00", 3, change.TierDocs, config.DepthNone},
+		{"binary", "-\t-\tlib.bin\n2\t1\tx.go\n", "lib.bin\x00x.go\x00", -1, change.TierFull, config.DepthFull},
+		{"rename from risky path", "0\t1\tprotected/x.go\n1\t0\tx.go\n", "protected/x.go\x00x.go\x00", 2, change.TierFull, config.DepthFull},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			counts, files := 0, 0
+			run := func(_ context.Context, _ string, args ...string) (git.Result, error) {
+				if len(args) < 2 || args[0] != "diff" || !slices.Contains(args, "--no-renames") {
+					t.Fatalf("unexpected git args: %v", args)
+				}
+				switch args[1] {
+				case "--numstat":
+					counts++
+					if counts == 1 {
+						return git.Result{Stdout: tc.numstat}, nil
+					}
+					return git.Result{Stdout: "500\t500\tother.go\n"}, nil
+				case "--name-only":
+					files++
+					if files == 1 {
+						return git.Result{Stdout: tc.files}, nil
+					}
+					return git.Result{Stdout: "other.go\x00"}, nil
+				default:
+					t.Fatalf("unexpected git args: %v", args)
+					return git.Result{}, nil
+				}
+			}
+			src := ReviewSources{
+				Policy: config.ReviewPolicy{Default: config.DepthFull}, Git: run, Span: "base...head",
+				Change: change.Policy{DocsPaths: testDocsPaths, SmallBelow: 50, SmallPaths: []string{"**"}, RiskyPaths: []string{"protected/**"}},
+			}
+			got, err := ResolveReviewDepth(context.Background(), src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Changed != tc.lines || got.Tier.Lines != tc.lines || got.Tier.Tier != tc.tier || got.Depth != tc.depth {
+				t.Errorf("depth=%s changed=%d tier=%+v; want depth=%s, lines=%d, tier=%s", got.Depth, got.Changed, got.Tier, tc.depth, tc.lines, tc.tier)
+			}
+			if counts != 1 || files != 1 {
+				t.Errorf("diff reads: counts=%d files=%d, want 1 each", counts, files)
+			}
+			if strings.HasPrefix(tc.name, "rename") && !got.Tier.Risky {
+				t.Errorf("rename tier = %+v; want old protected path to decide the tier", got.Tier)
+			}
+			// A later decision measures again rather than caching the first diff.
+			got, err = ResolveReviewDepth(context.Background(), src)
+			if err != nil || got.Changed != 1000 || got.Tier.Lines != 1000 || got.Tier.Tier != change.TierFull || counts != 2 || files != 2 {
+				t.Errorf("next decision = %+v, %v; reads counts=%d files=%d; want fresh full diff with 1000 lines and 2 reads each", got, err, counts, files)
+			}
+		})
+	}
+	for _, fact := range []string{"--numstat", "--name-only"} {
+		t.Run("failed "+fact, func(t *testing.T) {
+			readErr := errors.New("diff unavailable")
+			run := func(_ context.Context, _ string, args ...string) (git.Result, error) {
+				if args[1] == fact {
+					return git.Result{}, readErr
+				}
+				if args[1] == "--numstat" {
+					return git.Result{Stdout: "1\t0\tx.go\n"}, nil
+				}
+				return git.Result{Stdout: "x.go\x00"}, nil
+			}
+			policy := change.Policy{SmallBelow: 50, SmallPaths: []string{"**"}}
+			_, err := ResolveReviewDepth(context.Background(), ReviewSources{Git: run, Span: "base...head", Change: policy})
+			var de *ReviewDepthError
+			wantMsg := "could not diff base...head to pick the review depth"
+			if fact == "--name-only" {
+				wantMsg = "could not list the files of base...head to pick the review depth"
+			}
+			if !errors.As(err, &de) || de.Stage != "diff" || !errors.Is(err, readErr) || err.Error() != wantMsg {
+				t.Errorf("review diff failure = %v; want diff error %q", err, wantMsg)
+			}
+			got := ClassifyChange(context.Background(), ChangeSources{Git: run, Span: "base...head", Policy: policy})
+			if got.Tier != change.TierFull || got.Lines != -1 || !strings.Contains(got.Reason, readErr.Error()) {
+				t.Errorf("standalone diff failure = %+v; want full with unknown lines and read failure", got)
+			}
+		})
+	}
+}
+
+func TestReviewDiffDoorFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		lines     string
+		policy    config.ReviewPolicy
+		reads     int
+		wantError bool
+	}{
+		{"full tier skips Door", "100", config.ReviewPolicy{Default: config.DepthFull}, 0, false},
+		{"small tier fails closed", "1", config.ReviewPolicy{Default: config.DepthFull}, 1, false},
+		{"light policy needs Door", "1", config.ReviewPolicy{Default: config.DepthLight}, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := 0
+			bodyErr := errors.New("body unavailable")
+			src := ReviewSources{
+				Policy: tc.policy, Change: change.Policy{SmallBelow: 50, SmallPaths: []string{"**"}}, Span: "base...head",
+				Git: func(_ context.Context, _ string, args ...string) (git.Result, error) {
+					if args[1] == "--numstat" {
+						return git.Result{Stdout: tc.lines + "\t0\tx.go\n"}, nil
+					}
+					return git.Result{Stdout: "x.go\x00"}, nil
+				},
+				PRBody: func() (string, error) { reads++; return "", bodyErr },
+			}
+			got, err := ResolveReviewDepth(context.Background(), src)
+			if tc.wantError {
+				var de *ReviewDepthError
+				if !errors.As(err, &de) || de.Stage != "pr" || !errors.Is(err, bodyErr) || err.Error() != "could not read the PR body for its Door line to pick the review depth: body unavailable" {
+					t.Errorf("Door failure = %v; want PR read error", err)
+				}
+			} else if err != nil || got.Depth != config.DepthFull || got.Tier.Tier != change.TierFull {
+				t.Errorf("Door failure = %+v, %v; want full", got, err)
+			}
+			if reads != tc.reads {
+				t.Errorf("PR body reads = %d, want %d", reads, tc.reads)
+			}
+		})
+	}
+	got := ClassifyChange(context.Background(), ChangeSources{PolicyErr: os.ErrInvalid,
+		Git: func(context.Context, string, ...string) (git.Result, error) {
+			t.Fatal("malformed policy must skip diff reads")
+			return git.Result{}, nil
+		},
+		PRBody: func() (string, error) { t.Fatal("malformed policy must skip Door read"); return "", nil },
+	})
+	if got.Tier != change.TierFull || got.Lines != -1 || got.Reason != "invalid argument; run rota config check" {
+		t.Errorf("malformed policy = %+v; want full with config check reason", got)
+	}
+}
 
 func TestBinaryDiffSizeConsumers(t *testing.T) {
 	for _, tc := range []struct {
