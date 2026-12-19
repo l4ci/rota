@@ -25,15 +25,25 @@ func NoteTrustOf(ctx context.Context, src any) NoteTrust {
 }
 
 func noteTrustWithPush(ctx context.Context, src any, push DecisionTrust) NoteTrust {
+	trust, _ := noteTrustAndOwner(ctx, src, push)
+	return trust
+}
+
+// noteTrustAndOwner shares the lazy owner lookup between trust selection and
+// choosing the comments a rewrite can reuse without mixing authors.
+func noteTrustAndOwner(ctx context.Context, src any, push DecisionTrust) (NoteTrust, func() (func(tracker.Comment) bool, error)) {
 	var owner func(tracker.Comment) bool
 	var ownerErr error
 	resolved := false
-	return func(c tracker.Comment) (bool, error) {
+	resolveOwner := func() (func(tracker.Comment) bool, error) {
 		if !resolved {
 			owner, ownerErr = tracker.ReportOwner(ctx, src)
 			resolved = ctx.Err() == nil
 		}
-		if ownerErr == nil && owner != nil && owner(c) {
+		return owner, ownerErr
+	}
+	return func(c tracker.Comment) (bool, error) {
+		if owns, err := resolveOwner(); err == nil && owns != nil && owns(c) {
 			return true, nil
 		}
 		if push == nil || c.Author == "" {
@@ -44,7 +54,7 @@ func noteTrustWithPush(ctx context.Context, src any, push DecisionTrust) NoteTru
 			return false, err
 		}
 		return ok, nil
-	}
+	}, resolveOwner
 }
 
 // countedNoteKind is a note kind whose rows gate completion: proof and acceptance.
@@ -86,4 +96,21 @@ func ignoredNoteSuffix(ignored []string) string {
 		return ""
 	}
 	return " (ignored proof or acceptance notes from authors without push access: " + strings.Join(ignored, ", ") + ")"
+}
+
+// noteAuthorGroups preserves the first author's position and each author's
+// part order. Parts within one author's sequence must remain byte-adjacent.
+func noteAuthorGroups(parts []notePart) [][]notePart {
+	var groups [][]notePart
+	indexes := map[string]int{}
+	for _, p := range parts {
+		i, ok := indexes[p.c.Author]
+		if !ok {
+			i = len(groups)
+			indexes[p.c.Author] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], p)
+	}
+	return groups
 }

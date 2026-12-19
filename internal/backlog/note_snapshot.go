@@ -8,6 +8,7 @@ import (
 
 	"github.com/l4ci/rota/internal/acceptance"
 	"github.com/l4ci/rota/internal/marker"
+	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -24,6 +25,7 @@ type noteSnapshot struct {
 }
 
 type snapshotNote struct {
+	text    string
 	parts   []notePart
 	ignored []string
 	err     error
@@ -53,12 +55,7 @@ func (s *noteSnapshot) read(kind string) snapshotNote {
 	n := snapshotNote{}
 	n.parts, n.err = noteParts(s.comments, kind)
 	if n.err == nil {
-		n.parts, n.ignored, n.err = trustedNoteParts(n.parts, s.noteTrust)
-	}
-	// The same completeness rule as noteGet's trusted read: a torn note is an
-	// error here, so no caller counts marks or proof rows from a partial note.
-	if n.err == nil && len(n.parts) > 0 {
-		n.err = checkNoteComplete(s.ref, kind, n.parts)
+		n = selectNote(s.ref, kind, n.parts, s.noteTrust)
 	}
 	if s.notes == nil {
 		s.notes = map[string]snapshotNote{}
@@ -67,13 +64,55 @@ func (s *noteSnapshot) read(kind string) snapshotNote {
 	return n
 }
 
-// joinedNoteText is the normalization rule for both standalone and gate reads.
+// selectNote gives standalone reads, rewrites and the completion gate the
+// same view of the trusted comments. Numbering restarts for each author of
+// a counted note. Other notes form one sequence across all authors.
+func selectNote(ref, kind string, parts []notePart, trust NoteTrust) snapshotNote {
+	var n snapshotNote
+	n.parts, n.ignored, n.err = trustedNoteParts(parts, trust)
+	if n.err != nil || len(n.parts) == 0 {
+		return n
+	}
+	groups := [][]notePart{n.parts}
+	if countedNoteKind(kind) {
+		groups = noteAuthorGroups(n.parts)
+	}
+	for _, group := range groups {
+		if err := checkPartsComplete(ref, kind, group); err != nil {
+			return snapshotNote{ignored: n.ignored, err: err}
+		}
+		n.text = joinAuthorText(kind, n.text, joinedNoteText(group))
+	}
+	return n
+}
+
 func joinedNoteText(parts []notePart) string {
 	var text strings.Builder
-	for _, p := range parts {
-		text.WriteString(p.rest)
+	for _, part := range parts {
+		text.WriteString(part.rest)
 	}
 	return marker.Norm(text.String())
+}
+
+// Proof readers select the first Proof section. Place each subsequent
+// author's rows in that section without joining two rows on the same line.
+func joinAuthorText(kind, joined, next string) string {
+	if joined == "" || next == "" {
+		return joined + next
+	}
+	if kind == "proof" {
+		_, _, haveProof := section.Find(joined, "Proof")
+		heading, start, end, hasProof := section.Locate(next, "Proof")
+		if haveProof && hasProof {
+			body := strings.TrimLeft(next[start:end], "\n")
+			joined = marker.Norm(section.Append(joined, "Proof", body+"\n"))
+			next = marker.Norm(next[:heading] + next[end:])
+		}
+	}
+	if next == "" {
+		return joined
+	}
+	return joined + "\n" + next
 }
 
 func (s *noteSnapshot) unmetAcceptance(body string, lookup func(text, sha, check string) (string, bool)) ([]acceptance.Status, []string, error) {
@@ -91,7 +130,7 @@ func (s *noteSnapshot) unmetAcceptance(body string, lookup func(text, sha, check
 	}
 	ignored := append(slices.Clone(acc.ignored), proof.ignored...)
 	sort.Strings(ignored)
-	return unmetAcceptance(body, joinedNoteText(acc.parts), joinedNoteText(proof.parts), decisions, lookup), slices.Compact(ignored), nil
+	return unmetAcceptance(body, acc.text, proof.text, decisions, lookup), slices.Compact(ignored), nil
 }
 
 func (s *noteSnapshot) proofCount(count func(string) int) (int, []string, error) {
@@ -102,5 +141,5 @@ func (s *noteSnapshot) proofCount(count func(string) int) (int, []string, error)
 	if n.err != nil || len(n.parts) == 0 {
 		return 0, n.ignored, n.err
 	}
-	return count(joinedNoteText(n.parts)), n.ignored, nil
+	return count(n.text), n.ignored, nil
 }

@@ -3,11 +3,13 @@ package backlog
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/acceptance"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/proof"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -169,5 +171,128 @@ func TestNoteGetTrustedRefusesTornAcceptance(t *testing.T) {
 	b := trustIssues(t, tornAcceptance("maintainer")...)
 	if _, _, _, err := b.NoteGetTrusted("1", "acceptance"); err == nil || !strings.Contains(err.Error(), "incomplete") {
 		t.Fatalf("want incomplete refusal, got %v", err)
+	}
+}
+
+// Trusted rewrites must keep author-local sequences whole, even when the new
+// chunk count differs and one sequence belongs entirely to another author.
+func TestTrustedNoteRewrite(t *testing.T) {
+	for _, kind := range []string{"proof", "acceptance"} {
+		for _, mixed := range []bool{false, true} {
+			t.Run(kind+"/mixed="+strconv.FormatBool(mixed), func(t *testing.T) {
+				textFor := func(author string) string {
+					if kind == "proof" {
+						return "## Proof\n- 2026-12-11 · " + author + " · PASS · abc1234 · first\n- 2026-12-11 · " + author + "-second · PASS · abc1234 · second"
+					}
+					return acceptance.RenderMarks([]acceptance.Mark{{ID: "AC-1", Date: "2026-12-11", Sha: "abc1234", Check: author, Text: "works"}})
+				}
+				var comments []tracker.Comment
+				add := func(author string, base int) {
+					text := textFor(author)
+					// Split inside a row: no whitespace may be inserted between parts.
+					cut := len(text) / 2
+					for i, chunk := range []string{text[:cut], text[cut:]} {
+						comments = append(comments, tracker.Comment{ID: strconv.Itoa(base + i), Author: author, Body: marker.NoteHeader(kind, i+1, 2) + chunk})
+					}
+				}
+				add("maintainer", 20)
+				if mixed {
+					add("fake-user", 10)
+				}
+				outsider := tracker.Comment{ID: "99", Author: "mallory", Body: marker.NoteHeader(kind, 1, 1) + "untrusted content"}
+				comments = append(comments, outsider)
+				b := trustIssues(t, comments...)
+				b.NoteLimit = "80"
+				tr := b.Tracker.(*pushFake)
+				check := func(want string) {
+					t.Helper()
+					got, ok, ignored, err := b.NoteGetTrusted("1", kind)
+					if err != nil || !ok || got != want || !slices.Equal(ignored, []string{"mallory"}) {
+						t.Fatalf("trusted read: got %q want %q ok %v ignored %v error %v", got, want, ok, ignored, err)
+					}
+					snap := b.noteSnapshot(tr.Issues[0])
+					n := snap.read(kind)
+					if n.err != nil || n.text != want {
+						t.Fatalf("snapshot: text %q error %v", n.text, n.err)
+					}
+					if kind == "proof" {
+						wantRows := 2
+						if mixed {
+							wantRows = 4
+						}
+						if strings.Contains(want, "additional") {
+							wantRows++
+						}
+						if count := proof.CountRows(got); count != wantRows {
+							t.Fatalf("proof.CountRows = %d, want %d: %q", count, wantRows, got)
+						}
+						if count, _, err := snap.proofCount(proof.CountRows); err != nil || count != wantRows {
+							t.Fatalf("snapshot count %d want %d error %v", count, wantRows, err)
+						}
+					}
+					found := false
+					for _, c := range tr.Issues[0].Comments {
+						if c.ID == outsider.ID {
+							found = true
+							if c != outsider {
+								t.Fatalf("untrusted comment changed: %+v", c)
+							}
+						}
+					}
+					if !found {
+						t.Fatal("untrusted comment deleted")
+					}
+				}
+				text := "- AC-1 · 2026-12-11 · abc1234 · maintainer · works"
+				if mixed {
+					text = "- AC-1 · 2026-12-11 · abc1234 · fake-user · works\n" + text
+				}
+				if kind == "proof" {
+					text = "- 2026-12-11 · maintainer · PASS · abc1234 · first\n- 2026-12-11 · maintainer-second · PASS · abc1234 · second"
+					if mixed {
+						text = "- 2026-12-11 · fake-user · PASS · abc1234 · first\n- 2026-12-11 · fake-user-second · PASS · abc1234 · second\n" + text
+					}
+					text = "## Proof\n" + text
+				}
+				check(text)
+				before := slices.Clone(tr.Issues[0].Comments)
+				if changed, err := b.NotePut("1", kind, text); changed || err != nil {
+					t.Fatalf("unchanged save: changed %v error %v", changed, err)
+				}
+				if !slices.Equal(before, tr.Issues[0].Comments) {
+					t.Fatal("unchanged save mutated comments")
+				}
+				check(text)
+				addition := "\n- AC-2 · 2026-12-11 · abc1234 · tests · additional"
+				if kind == "proof" {
+					addition = "\n- 2026-12-11 · additional · PASS · abc1234 · new row"
+				}
+				want := text + addition
+				if changed, err := b.NotePut("1", kind, want); !changed || err != nil {
+					t.Fatalf("changed save: changed %v error %v", changed, err)
+				}
+				check(want)
+				if changed, err := b.NotePut("1", kind, want); changed || err != nil {
+					t.Fatalf("second unchanged save: changed %v error %v", changed, err)
+				}
+			})
+		}
+	}
+}
+
+type unknownNoteOwner struct{ *pushFake }
+
+func (*unknownNoteOwner) AuthenticatedUser(context.Context) (string, error) {
+	return "", errors.New("owner unavailable")
+}
+
+func TestTrustedNoteRewriteNeedsOwner(t *testing.T) {
+	b := trustIssues(t, twoPartNote("fake-user", "10")...)
+	tr := &unknownNoteOwner{b.Tracker.(*pushFake)}
+	b.Tracker = tr
+	before := slices.Clone(tr.Issues[0].Comments)
+	changed, err := b.NotePut("1", "proof", "## Proof\n- more")
+	if err == nil || changed || !slices.Equal(before, tr.Issues[0].Comments) {
+		t.Fatalf("unknown author could split an existing sequence: changed=%v err=%v", changed, err)
 	}
 }
