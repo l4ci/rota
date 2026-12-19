@@ -288,6 +288,60 @@ func TestManualBaseOverrideEndsOnVerification(t *testing.T) {
 	}
 }
 
+func TestManualBaseOverrideLandingParity(t *testing.T) {
+	for _, c := range []struct {
+		name, cfg, file, command string
+		endsOverride             bool
+	}{
+		{"docs", `{"test":{"full":["full"],"docs":["docs"]}}`, "README.md", "docs", false},
+		{"small", `{"test":{"full":["full"],"small":["small"]},"change":{"smallBelow":100,"smallPaths":["*.go"]}}`, "x.go", "small", false},
+		{"e2e only", `{"test":{"full":[],"e2e":["e2e"]}}`, "x.go", "e2e", false},
+		{"clean local full", `{"test":{"full":["full"]}}`, "x.go", "full", true},
+	} {
+		for _, entry := range []string{"gate", "train"} {
+			t.Run(c.name+"/"+entry, func(t *testing.T) {
+				w := tierWorld(t, map[string]string{c.file: "changed"})
+				w.setConfig(c.cfg)
+				e := w.env(false).WithDefaults()
+				reviewClear(t, e, w.dir)
+				if !reviewOverride(t, w.dir) {
+					t.Fatal("fixture did not establish a manual override")
+				}
+				var calls []string
+				e.Shell = func(_ context.Context, _, command string) (string, int) {
+					calls = append(calls, command)
+					return "ok", 0
+				}
+				if entry == "gate" {
+					r, err := e.Gate(bg, w.dir, GateOpts{Slot: "w1", Base: "main"})
+					if err != nil || r.Verdict != landing.GatePass || !r.Changed {
+						t.Fatalf("gate: %+v %v", r, err)
+					}
+				} else {
+					r, err := e.Train(bg, w.dir, TrainOpts{Targets: []string{"w1"}, Base: "main"})
+					if err != nil || r.Verdict != landing.GatePass || !slices.Equal(r.Landed, []string{"w1"}) {
+						t.Fatalf("train: %+v %v", r, err)
+					}
+				}
+				if !slices.Equal(calls, []string{c.command}) {
+					t.Fatalf("verification calls=%q, want %q", calls, []string{c.command})
+				}
+				frozen, err := e.Freeze(bg, w.dir, FreezeOpts{})
+				if err != nil || frozen.Active || reviewOverride(t, w.dir) != !c.endsOverride {
+					t.Fatalf("freeze=%+v err=%v, want inactive with override=%v", frozen, err, !c.endsOverride)
+				}
+				rec, match, reason, err := MatchVerifiedBase(bg, e.Git, w.dir, "main", e.GateConfig(w.dir).Full)
+				if err != nil || match != c.endsOverride {
+					t.Fatalf("verified base=%+v match=%v reason=%s err=%v, want match=%v", rec, match, reason, err, c.endsOverride)
+				}
+				if match && (rec.By != entry || rec.Commit != gittest.Run(t, w.dir, "rev-parse", "HEAD")) {
+					t.Fatalf("verified base does not identify this %s landing: %+v", entry, rec)
+				}
+			})
+		}
+	}
+}
+
 func TestExplicitRedPreservesClearAndDoesNotDuplicateEscape(t *testing.T) {
 	root, e, commits := bisectBaseFixture(t, true)
 	first, err := e.BaseCheck(bg, root, BaseCheckOpts{Base: "main", BaseSHA: commits[4]})
