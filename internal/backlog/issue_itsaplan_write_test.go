@@ -38,3 +38,26 @@ func TestItsaplanCreateCompleteRoundTrip(t *testing.T) {
 		t.Errorf("reopen: %v %v column %d", changed, err, s.Column("MKT-1"))
 	}
 }
+
+// An edited part keeps its old display name. New parts carry the same
+// account ID but the current display name, which another account can share.
+func TestTrustedNoteRewriteAfterDisplayNameChange(t *testing.T) {
+	s := itsaplantest.New(t, itsaplantest.Options{})
+	it := tracker.NewItsaplan(connections.Connection{Name: "plan", Kind: connections.KindItsaplan, Site: s.URL}, s.Key(), "MKT")
+	b := &Issues{Cfg: mustDecode(t, `{}`), Tracker: it, NoteLimit: "80"}
+	key := s.Add(itsaplantest.Issue{Title: "Proof"})
+	s.AddHumanComment(key, "<!-- rota:proof -->\n## Proof\nold", "user-1", "Old Name")
+	s.AddHumanComment(key, "<!-- rota:proof -->\n## Proof\nother", "user-2", "Rota")
+	want := "## Proof\n- 2026-12-19 · tests · PASS · abc1234 · " + strings.Repeat("extra detail ", 10) + "done"
+	if changed, err := b.NotePut(key, "proof", want); err != nil || !changed {
+		t.Fatalf("changed %v error %v", changed, err)
+	}
+	got, ok, ignored, err := b.NoteGetTrusted(key, "proof")
+	if err != nil || !ok || got != want || len(ignored) != 1 || ignored[0] != "Rota" {
+		t.Fatalf("got %q ok %v ignored %v error %v", got, ok, ignored, err)
+	}
+	note := b.noteSnapshot(Issue{Key: tracker.IssueKey(key)}).read("proof")
+	if note.err != nil || note.text != want {
+		t.Fatalf("completion snapshot got %q error %v", note.text, note.err)
+	}
+}

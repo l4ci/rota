@@ -130,7 +130,7 @@ func ResolveReviewDepth(ctx context.Context, s ReviewSources) (ReviewDepth, erro
 	}
 	var tier change.Result
 	if s.ChangeErr != nil || len(s.Change.DocsPaths) > 0 || len(s.Change.RiskyPaths) > 0 || s.Change.SmallBelow > 0 {
-		tier = ClassifyChange(ctx, ChangeSources{Policy: s.Change, PolicyErr: s.ChangeErr, Git: s.Git, Dir: s.Dir, Span: s.Span, Door: readDoor})
+		tier = (ChangeSources{Policy: s.Change, PolicyErr: s.ChangeErr, Door: readDoor}).classify(change.Input{Files: files, Lines: changed})
 		in.Tier, in.Risky = tier.Tier, tier.Risky
 	}
 	needsIssue := reviewpolicy.NeedsIssue(s.Policy, in.Tier)

@@ -267,7 +267,7 @@ func (e Env) clearVerifiedFreeze(ctx context.Context, root, base string) error {
 
 // Cheap tiers may clear no active freeze and must not end a manual override.
 func (e Env) clearLandedFreeze(ctx context.Context, root, base string, ev landing.Evidence) error {
-	return e.clearFreeze(ctx, root, base, ev.Tier == landing.FullTier && ev.FullPassed)
+	return e.clearFreeze(ctx, root, base, ev.EndsManualOverride())
 }
 
 func (e Env) clearFreeze(ctx context.Context, root, base string, endOverride bool) error {
