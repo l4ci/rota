@@ -101,13 +101,20 @@ func ignoredNoteSuffix(ignored []string) string {
 // noteAuthorGroups preserves the first author's position and each author's
 // part order. Parts within one author's sequence must remain byte-adjacent.
 func noteAuthorGroups(parts []notePart) [][]notePart {
+	// Match ReportOwner: display names can change or be shared on trackers
+	// that supply an account ID. Other trackers identify authors by login.
+	type author struct{ accountID, login string }
 	var groups [][]notePart
-	indexes := map[string]int{}
+	indexes := map[author]int{}
 	for _, p := range parts {
-		i, ok := indexes[p.c.Author]
+		key := author{accountID: p.c.AuthorID}
+		if key.accountID == "" {
+			key.login = p.c.Author
+		}
+		i, ok := indexes[key]
 		if !ok {
 			i = len(groups)
-			indexes[p.c.Author] = i
+			indexes[key] = i
 			groups = append(groups, nil)
 		}
 		groups[i] = append(groups[i], p)
