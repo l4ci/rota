@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.41.2 — 2026-12-20
+
+Fixes Codex worker dispatch and keeps multi-author notes readable.
+
+### Fixed
+
+- `rota round assign` can start Codex 0.179.0 workers in Herdr Core again. Rota recognizes the faint “Ask Codex to do anything” suggestion even when Codex sets the text color afterward. Typing the same words as a draft still blocks dispatch. The same color handling applies to styled prompts in tmux, herdr and Orca. (#5924)
+- Proof and acceptance notes stay readable when several trusted authors contribute or an account changes its display name. Trusted reads combine authors’ proof rows under one `## Proof` heading. Unfiltered reads still return the original parts joined together.
+- Unchanged saves leave comments intact. Edits consolidate trusted parts under the current writer and leave untrusted comments untouched. If Rota cannot identify the writer, it refuses the rewrite. Previously incomplete notes still need manual repair. (#5920)
+
+### Review and landing
+
+- Review depth and change tier now use the same file list and line count, cutting Git diff calls from four to two per decision. (#5921)
+- Gate and train share the rule for ending a manual base-check override. As before, a full-tier pass ends it. Reduced and end-to-end-only runs leave it in place. (#5922)
+
+### Stats
+
+7 commits, 16 files changed, +579 −108 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.41.1...v0.41.2
+
 ## v0.41.1 — 2026-12-18
 
 The base can now get a full-tier check after every N small-tier landings, with a bisect that names the culprit of a red base, and the usage-limit watcher claims its marker atomically.
