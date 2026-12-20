@@ -39,7 +39,7 @@ func (f *moveFx) assignPlan(t *testing.T, id, agent string) []step {
 	return steps
 }
 
-var assignMarkSteps = []string{"queue the slot's PR", "claim", "reserve the slot", "in-progress", "comment",
+var assignMarkSteps = []string{"queue the slot's PR", "claim", "reserve the slot", "in-progress",
 	"reset the slot onto its branch", "bind the slot", "start the item clock"}
 
 func TestAssignStepsOrder(t *testing.T) {
@@ -51,8 +51,8 @@ func TestAssignStepsOrder(t *testing.T) {
 }
 
 // A failure after each assign step takes the claim and the state back and
-// leaves the slot unbound. The comment, the reset and the item clock have no
-// undo: the comment is deduplicated and the rest are overwritten by a retry.
+// leaves the slot unbound. The reset and item clock have no undo and are
+// overwritten by a retry.
 func TestAssignStepFailureCompensates(t *testing.T) {
 	boom := errors.New("boom")
 	for k := 1; k <= len(assignMarkSteps); k++ {
@@ -85,8 +85,8 @@ func TestAssignStepsSkipWhatAResumeAlreadyDid(t *testing.T) {
 	for _, s := range f.assignPlan(t, "12", "ben") { // ben already holds 12
 		byName[s.name] = s
 	}
-	if !byName["comment"].skip() {
-		t.Error("a resume posts no second comment")
+	if _, ok := byName["comment"]; ok {
+		t.Error("assignment must not post redundant feedback")
 	}
 	if !byName["queue the slot's PR"].skip() {
 		t.Error("a slot that holds only this issue queues no PR")

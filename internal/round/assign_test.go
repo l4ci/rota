@@ -162,7 +162,7 @@ func TestAssignMarksResetsAndDispatches(t *testing.T) {
 	if res.Agent != "ben" || res.Branch != "ben/12-add-the-round-assign-verb" || !res.Dispatched || !res.Ready() {
 		t.Fatalf("%+v", res)
 	}
-	if f.be.claims["12"] != "ben@1" || f.be.bstates["12"] != "in-progress" || len(f.be.notes) != 1 || !strings.Contains(f.be.notes[0], "ben") {
+	if f.be.claims["12"] != "ben@1" || f.be.bstates["12"] != "in-progress" || len(f.be.notes) != 0 {
 		t.Errorf("claim, state and comment: %+v %+v %v", f.be.claims, f.be.bstates, f.be.notes)
 	}
 	hooks := gitIn(t, wt, "config", "--worktree", "--get", "core.hooksPath")
@@ -571,12 +571,22 @@ func TestAssignResumesWithoutDuplicatingTheComment(t *testing.T) {
 	if _, err := f.assign("12", "ben", nil); err != nil {
 		t.Fatal(err)
 	}
+	claim := f.be.claims["12"]
+	if _, err := f.be.AddComment("12", "finding", "answer"); err != nil {
+		t.Fatal(err)
+	}
 	res, err := f.assign("12", "", nil) // no --agent: finds the slot already holding it
 	if err != nil || res.Agent != "ben" || !res.Dispatched {
 		t.Fatalf("resume: %v %+v", err, res)
 	}
-	if len(f.be.notes) != 1 {
+	if len(f.be.notes) != 1 || f.be.notes[0] != "12: answer" {
 		t.Errorf("a resumed assign must not comment twice: %v", f.be.notes)
+	}
+	if f.be.claims["12"] != claim {
+		t.Fatal("resume replaced the original claim")
+	}
+	if fresh, err := findingForSlot(f.be, "12", worker.LoadRegistryTolerant(f.root).Slot("ben")); err != nil || !fresh {
+		t.Fatalf("resume lost finding freshness: %v %v", fresh, err)
 	}
 }
 
@@ -1563,7 +1573,7 @@ func TestAssignCodexUnsentDispatchIsBlocked(t *testing.T) {
 		t.Fatalf("unsent assignment must exit 5 blockedBy dispatch naming ben: %v (%+v)", err, bd)
 	}
 	se := stageOf(t, err)
-	if se.Stage != "dispatch" || !slices.Contains(se.Residual, "claim") || !slices.Contains(se.Residual, "comment") || !slices.Contains(se.Residual, "in-progress") {
+	if se.Stage != "dispatch" || !slices.Contains(se.Residual, "claim") || slices.Contains(se.Residual, "comment") || !slices.Contains(se.Residual, "in-progress") {
 		t.Fatalf("retained marks must be reported: %+v", se)
 	}
 	s := worker.LoadRegistryTolerant(f.root).Slot("ben")

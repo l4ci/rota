@@ -121,7 +121,7 @@ func (e Env) acceptResearch(ctx context.Context, root string, be Board, s *worke
 	if ok, why := e.settled(ctx, s, worker.Settled, false); !ok {
 		return res, blocked(blockedby.SlotBusy, "%s", busyMsg(s.Name(), it.ID, why))
 	}
-	found, err := findingSinceAssign(be, it.ID)
+	found, err := findingForSlot(be, it.ID, s)
 	if err != nil {
 		return res, fmt.Errorf("read the comments of %s: %w", tracker.RefOf(it.ID), err)
 	}
@@ -145,19 +145,20 @@ func (e Env) acceptResearch(ctx context.Context, root string, be Board, s *worke
 	return res, nil
 }
 
-// findingSinceAssign reports whether the item carries a finding comment after
-// the assignment's "In progress" comment, so a finding an earlier slot left
-// does not count. An item with no such marker has no assignment to measure from.
+// findingSinceAssign reads the legacy assignment-feedback boundary.
 func findingSinceAssign(be Board, id string) (bool, error) {
 	cs, err := be.Comments(id, "")
 	if err != nil {
 		return false, err
 	}
-	start := 0
+	start := -1
 	for i, c := range cs {
 		if c.Kind == "feedback" && strings.HasPrefix(c.Text, assignMarker) {
 			start = i + 1
 		}
+	}
+	if start < 0 {
+		return false, nil
 	}
 	for _, c := range cs[start:] {
 		if c.Kind == "finding" {
@@ -165,4 +166,26 @@ func findingSinceAssign(be Board, id string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+func findingForSlot(be Board, id string, s *worker.Slot) (bool, error) {
+	if reader, ok := be.(backlog.ClaimFindingReader); ok {
+		return reader.FindingSinceClaim(id, s.ClaimID())
+	}
+	if start, ok := s.FindingStart(); ok {
+		cs, err := be.Comments(id, "")
+		if err != nil {
+			return false, err
+		}
+		if start > len(cs) {
+			return false, nil
+		}
+		for _, c := range cs[start:] {
+			if c.Kind == "finding" {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	return findingSinceAssign(be, id)
 }

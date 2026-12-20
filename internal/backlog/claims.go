@@ -28,3 +28,23 @@ func ReclaimedBranchClaim(events []tracker.ClaimEvent, agent string, held []stri
 	}
 	return false
 }
+
+// ClaimFindingReader checks findings against the current assignment claim.
+// Trackers hydrate hidden claim and release records before checking freshness.
+type ClaimFindingReader interface {
+	FindingSinceClaim(ref, claimID string) (bool, error)
+}
+
+func (b *Issues) FindingSinceClaim(ref, claimID string) (bool, error) {
+	is, _, err := b.require(ref)
+	if err != nil {
+		return false, err
+	}
+	return tracker.FindingSinceClaim(b.ctx(), b.Tracker, is.Key, claimID)
+}
+
+func (u *Umbrella) FindingSinceClaim(ref, claimID string) (bool, error) {
+	return viaOwner(u, ref, func(b *Issues, plain string) (bool, error) {
+		return b.FindingSinceClaim(plain, claimID)
+	})
+}

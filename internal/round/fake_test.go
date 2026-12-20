@@ -20,6 +20,8 @@ import (
 // wires Env.Forge = r.asForge() and Env.Board = r, so both sides agree on what
 // exists; a file-mode case wires only the Forge.
 type fakeRemote struct {
+	claimStarts map[string]int // comment offset of each uninterrupted claim
+
 	// msRoot is the project root whose milestone files the fake's store reads.
 	msRoot string
 
@@ -330,6 +332,16 @@ func (f *fakeRemote) ClaimShared(ref, claimID string, holders int) (bool, string
 		}
 		f.more[ref] = append(f.more[ref], claimID)
 	}
+	if f.claimStarts == nil {
+		f.claimStarts = map[string]int{}
+	}
+	f.claimStarts[ref] = len(f.comments[ref])
+	if f.comments == nil {
+		f.comments = map[string][]string{}
+	}
+	if f.kinds == nil {
+		f.kinds = map[string][]string{}
+	}
 	return true, claimID, nil
 }
 
@@ -432,3 +444,20 @@ func (f *fakeRemote) NoteRm(string, string) (bool, error)          { return fals
 
 // MilestoneStore is the fake's milestone store: the project files under msRoot.
 func (f *fakeRemote) MilestoneStore() milestone.Store { return milestone.FileStore{Root: f.msRoot} }
+
+// FindingSinceClaim models the comment boundary without adding visible feedback.
+func (f *fakeRemote) FindingSinceClaim(ref, claimID string) (bool, error) {
+	cs, err := f.Comments(ref, "")
+	if err != nil {
+		return false, err
+	}
+	if claimID == "" || f.claims[ref] != claimID {
+		return false, nil
+	}
+	for i, c := range cs {
+		if i >= f.claimStarts[ref] && c.Kind == "finding" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
