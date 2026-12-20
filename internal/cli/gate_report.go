@@ -2,6 +2,11 @@ package cli
 
 import (
 	"context"
+	"fmt"
+
+	gateaudit "github.com/l4ci/rota/internal/gate"
+	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/reap"
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
@@ -29,6 +34,8 @@ func gateReportTransport(c *Ctx) func(context.Context, string, postgate.Report) 
 func landingEnv(c *Ctx, ctx context.Context, root string) postgate.Env {
 	env := workerEnvCtx(c, ctx).Landing(releaseLandedSlice(c))
 	env.Report = gateReportTransport(c)
+	env.CaptureCleanup = captureLandedCleanup(c)
+	env.CleanupLanded = applyLandedCleanup(c)
 	return env
 }
 
@@ -76,5 +83,63 @@ func releaseLandedSlice(c *Ctx) func(root, issue, slot string) error {
 func reportWarnings(c *Ctx, warnings []string) {
 	for _, w := range warnings {
 		c.Warn("%s", w)
+	}
+}
+
+// Capture only registry-backed round targets, including queued PRs whose slot
+// has moved on. A branch spelling alone never proves ownership.
+func captureLandedCleanup(c *Ctx) func(context.Context, string, []string) ([]postgate.CleanupRequest, error) {
+	return func(ctx context.Context, root string, args []string) ([]postgate.CleanupRequest, error) {
+		root = c.deps().reapRoot(ctx, root)
+		n := workerEnvCtx(c, ctx).LedgerRound(root)
+		if n <= 0 {
+			return nil, nil
+		}
+		targets, err := worker.ResolveGateTargets(root, args)
+		if err != nil {
+			return nil, err
+		}
+		var requests []postgate.CleanupRequest
+		seen := map[string]bool{}
+		for _, arg := range args {
+			t, ok := targets[arg]
+			if !ok || t.External || t.Issue == "" || t.PR == "" || t.Branch == "" || seen[t.PR] {
+				continue
+			}
+			seen[t.PR] = true
+			repo := git.Repo{Dir: root, Runner: c.deps().Git}
+			r, err := repo.Run(ctx, "rev-parse", "--verify", "refs/heads/"+t.Branch)
+			if err != nil || r.ExitCode != 0 {
+				continue
+			}
+			requests = append(requests, postgate.CleanupRequest{Round: n, Slot: t.Name, Attempt: t.Attempt, Issue: t.Issue, PR: t.PR, Branch: t.Branch, Head: strings.TrimSpace(r.Stdout)})
+		}
+		return requests, nil
+	}
+}
+
+func applyLandedCleanup(c *Ctx) func(context.Context, string, postgate.CleanupRequest) postgate.CleanupResult {
+	return func(ctx context.Context, root string, req postgate.CleanupRequest) postgate.CleanupResult {
+		root = c.deps().reapRoot(ctx, root)
+		result := postgate.CleanupResult{Request: req}
+		if err := worker.CheckRegistry(root); err != nil {
+			result.Warnings = append(result.Warnings, err.Error())
+		} else {
+			in, warns, err := c.deps().reapInput(ctx, root, nil)
+			if err != nil {
+				result.Warnings = append(result.Warnings, err.Error())
+			} else {
+				result = reap.CleanupLanded(ctx, in, req)
+				result.Warnings = append(result.Warnings, warns...)
+			}
+		}
+		note := fmt.Sprintf("round=%d issue=%s pr=%s removed=%d bytes=%d", req.Round, req.Issue, req.PR, len(result.Removed), result.Bytes())
+		for _, line := range result.Lines() {
+			note += "\n" + line
+		}
+		if err := gateaudit.AppendAudit(root, gateaudit.Record{TS: c.deps().Now(), Gate: gateaudit.AuditOutcome, Verb: "landed-cleanup", Target: req.Branch, Note: note}); err != nil {
+			result.Warnings = append(result.Warnings, "audit: "+err.Error())
+		}
+		return result
 	}
 }

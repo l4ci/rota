@@ -24,10 +24,12 @@ type Runner interface {
 
 // Env supplies landing execution, bookkeeping and remote reporting.
 type Env struct {
-	Runner Runner
-	Git    git.Runner
-	Book   Book
-	Report func(context.Context, string, Report) error
+	Runner         Runner
+	Git            git.Runner
+	Book           Book
+	Report         func(context.Context, string, Report) error
+	CaptureCleanup func(context.Context, string, []string) ([]CleanupRequest, error)
+	CleanupLanded  func(context.Context, string, CleanupRequest) CleanupResult
 }
 
 // Request selects exactly one landing operation and its input adapters.
@@ -45,6 +47,7 @@ type GateRun struct {
 	Refused  bool
 	BookErr  error
 	Warnings []string
+	Cleanup  []CleanupResult
 }
 
 // TrainRun retains the train result and any failed bookkeeping or report steps.
@@ -54,6 +57,7 @@ type TrainRun struct {
 	Refused  bool
 	Book     []Failure
 	Warnings []string
+	Cleanup  []CleanupResult
 }
 
 // Result contains the run selected by Request.
@@ -71,14 +75,22 @@ func (e Env) Run(ctx context.Context, root string, req Request) Result {
 	}
 	book := e.Book
 	if req.Gate != nil {
+		var captured []CleanupRequest
+		var captureErr error
+		if !req.Gate.CheckOnly && !req.Gate.Observe {
+			captured, captureErr = e.captureCleanup(ctx, root, []string{req.Gate.Slot})
+		}
 		r, err := e.Runner.Gate(ctx, root, *req.Gate)
 		run := GateRun{Result: r, Err: err, Issue: r.Issue, Refused: r.Refused(err)}
-		if req.Gate.CheckOnly {
+		if req.Gate.CheckOnly || req.Gate.Observe {
 			return Result{Gate: run}
 		}
 		run.Warnings = e.report(ctx, root, r)
 		if !run.Refused && err == nil {
 			run.BookErr = Gate(book, root, r.Issue, r)
+		}
+		if r.Landed() {
+			run.Cleanup, run.Warnings = e.cleanup(ctx, root, captured, captureErr, []landing.GateResult{r}, run.Warnings)
 		}
 		return Result{Gate: run}
 	}
@@ -90,6 +102,11 @@ func (e Env) Run(ctx context.Context, root string, req Request) Result {
 	targets, err := book.Targets(root, o.Targets)
 	if err != nil {
 		return Result{Train: TrainRun{Err: fmt.Errorf("postgate: load train targets: %w", err)}}
+	}
+	var captured []CleanupRequest
+	var captureErr error
+	if !o.Plan {
+		captured, captureErr = e.captureCleanup(ctx, root, o.Targets)
 	}
 	r, err := e.Runner.Train(ctx, root, o)
 	if r.Verdict == landing.GateCancelled {
@@ -118,6 +135,13 @@ func (e Env) Run(ctx context.Context, root string, req Request) Result {
 	if !run.Refused && err == nil {
 		run.Book = Train(book, root, issues, targets, r)
 	}
+	var landed []landing.GateResult
+	for _, m := range r.Members {
+		if m.Landed {
+			landed = append(landed, landing.GateResult{Issue: issues[m.Target], Branch: m.Branch, PR: m.PR, Base: r.Base, MergeCommit: m.MergeCommit, CheckedHead: m.CheckedHead})
+		}
+	}
+	run.Cleanup, run.Warnings = e.cleanup(ctx, root, captured, captureErr, landed, run.Warnings)
 	return Result{Train: run}
 }
 
