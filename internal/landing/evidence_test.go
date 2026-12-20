@@ -1,6 +1,53 @@
 package landing
 
-import "testing"
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+type evidenceCase struct {
+	ID       string   `json:"id"`
+	Input    Evidence `json:"input"`
+	Expected struct {
+		ClearsFreeze       bool `json:"clearsFreeze"`
+		EndsManualOverride bool `json:"endsManualOverride"`
+		Records            bool `json:"records"`
+	} `json:"expected"`
+}
+
+func readEvidenceCases(t *testing.T) []evidenceCase {
+	t.Helper()
+	data, err := os.ReadFile("testdata/evidence.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []evidenceCase
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatalf("testdata/evidence.json: %v", err)
+	}
+	return cases
+}
+
+// Literal decisions keep this corpus independent of the predicates it checks.
+func TestEvidenceFixture(t *testing.T) {
+	for _, c := range readEvidenceCases(t) {
+		t.Run(c.ID, func(t *testing.T) {
+			for _, decision := range []struct {
+				name      string
+				got, want bool
+			}{
+				{"ClearsFreeze", c.Input.ClearsFreeze(), c.Expected.ClearsFreeze},
+				{"EndsManualOverride", c.Input.EndsManualOverride(), c.Expected.EndsManualOverride},
+				{"Records", c.Input.Records(), c.Expected.Records},
+			} {
+				if decision.got != decision.want {
+					t.Errorf("%s() = %v, want %v", decision.name, decision.got, decision.want)
+				}
+			}
+		})
+	}
+}
 
 // One table distinguishes freeze clearance, manual override expiry and
 // verified-base recording for both the gate and the train.

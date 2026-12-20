@@ -1,0 +1,32 @@
+[
+  {
+    "id": "reduced-pass",
+    "input": {
+      "Tier": "test.docs",
+      "CI": false,
+      "Clean": true,
+      "FullPassed": true,
+      "E2EPassed": false
+    },
+    "expected": {
+      "clearsFreeze": true,
+      "endsManualOverride": false,
+      "records": false
+    }
+  },
+  {
+    "id": "clean-local-full-pass",
+    "input": {
+      "Tier": "test.full",
+      "CI": false,
+      "Clean": true,
+      "FullPassed": true,
+      "E2EPassed": false
+    },
+    "expected": {
+      "clearsFreeze": true,
+      "endsManualOverride": true,
+      "records": true
+    }
+  }
+]
