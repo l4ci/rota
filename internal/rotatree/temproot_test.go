@@ -216,7 +216,9 @@ func TestInspectTempRoot(t *testing.T) {
 			case "missing marker":
 				os.Remove(marker)
 			case "unexpected":
-				os.WriteFile(marker, []byte("other\n"), 0o600)
+				if err := os.WriteFile(marker, []byte("x\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			case "oversized marker":
 				if err := os.Truncate(marker, 1<<30); err != nil {
 					t.Fatal(err)

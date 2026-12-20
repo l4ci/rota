@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 func TestTempRootWarningIndependentOfDisk(t *testing.T) {
@@ -18,7 +20,16 @@ func TestTempRootWarningIndependentOfDisk(t *testing.T) {
 				t.Fatal(err)
 			}
 			f := &fake{}
-			r := Run(context.Background(), Input{TempRoot: root, Disk: disk, MinFreeDiskPercent: min, Exec: f.exec, Look: f.look})
+			scan := func() ([]string, []string) {
+				return nil, []string{rotatree.InspectTempRoot(root).SkipWarning(), "unrelated warning"}
+			}
+			r := Run(context.Background(), Input{TempRoot: root, ScanLeftovers: scan, Disk: disk, MinFreeDiskPercent: min, Exec: f.exec, Look: f.look})
+			if disk.Low(min) {
+				hint := statusOf(r, "disk").Hint
+				if strings.Contains(hint, "rota git tmp-dir") || !strings.Contains(hint, "unrelated warning") {
+					t.Fatalf("duplicate or lost warning: %s", hint)
+				}
+			}
 			c := statusOf(r, "temp-root")
 			if c.Status != Warn || !strings.Contains(c.Detail, marker) || !strings.Contains(c.Detail, "unexpected content") || !strings.Contains(c.Hint, "rota git tmp-dir") {
 				t.Fatalf("warning missing: %+v", c)

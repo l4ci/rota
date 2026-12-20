@@ -42,8 +42,10 @@ func (d *runner) disk() (Check, bool) {
 		if len(left) > 0 {
 			hint = "reclaimable rota leftovers: " + strings.Join(left, "; ")
 		}
-		if len(warn) > 0 {
-			hint += "; " + strings.Join(warn, "; ")
+		for _, w := range warn {
+			if w != d.tempRootWarning {
+				hint += "; " + w
+			}
 		}
 	}
 	return Check{Name: "disk", Status: Warn, Detail: detail, Hint: hint}, true
@@ -92,6 +94,7 @@ func (d *runner) repoConfig() (Check, bool) {
 // It never creates or repairs the root and never scans its entries.
 func (d *runner) tempRoot() (Check, bool) {
 	check := rotatree.InspectTempRoot(d.in.TempRoot)
+	d.tempRootWarning = check.SkipWarning()
 	if check.Detail == "" {
 		return Check{}, false
 	}

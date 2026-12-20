@@ -239,10 +239,15 @@ From the main checkout, move the named regular `.gitignore` into a new backup
 directory outside the repository, then recreate the marker
 
 ```sh
-backup=$(mktemp -d "$HOME/rota-ignore-backup.XXXXXXXX") &&
+test "$(rota git tmp-dir)" = "$(cd .rota/tmp && pwd -P)" &&
+  backup=$(mktemp -d "$HOME/rota-ignore-backup.XXXXXXXX") &&
   mv -n .rota/tmp/.gitignore "$backup/gitignore" &&
   rota git tmp-dir
 ```
+
+If the paths differ, stop before moving anything. A checkout inside another
+project’s temp root uses that enclosing root for scratch. Move the checkout
+outside the enclosing temp root before using this procedure.
 
 The unique backup directory and `mv -n` preserve existing files. This recreates only the missing
 self-ignore marker. Keep the backup until you have inspected its contents.

@@ -154,6 +154,15 @@ type TempRootCheck struct {
 	Detail, Hint string
 }
 
+// SkipWarning includes the repair in standalone reap output. Doctor reports
+// it separately, even when it also runs the disk census.
+func (c TempRootCheck) SkipWarning() string {
+	if c.Detail == "" {
+		return ""
+	}
+	return c.Detail + "; tmp candidates skipped; " + c.Hint
+}
+
 // InspectTempRoot is the shared fail-closed classification for doctor and reap.
 // In particular, a marker symlink is never read as ownership proof.
 func InspectTempRoot(root string) TempRootCheck {
@@ -189,16 +198,20 @@ func InspectTempRoot(root string) TempRootCheck {
 	}
 	unexpected := func() TempRootCheck {
 		return TempRootCheck{Detail: marker + " has unexpected content; tmp reaping disabled",
-			Hint: "move this regular .gitignore to a unique backup outside the repository without overwriting anything, then run `rota git tmp-dir` from the main checkout (see docs/usage/doctor-and-reap.md#repairing-the-temp-root-marker)"}
+			Hint: "from the main checkout, confirm `rota git tmp-dir` names this directory, move the marker to a unique backup outside the repository, then rerun `rota git tmp-dir` (see docs/usage/doctor-and-reap.md#repairing-the-temp-root-marker)"}
 	}
 	if fi.Size() != int64(len(selfIgnore)) {
 		return unexpected()
 	}
-	f, err := os.Open(marker)
+	f, err := os.OpenFile(marker, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return unsafe(fmt.Sprintf("cannot read temp-root marker %s: %v", marker, err))
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !mine(opened) || !os.SameFile(fi, opened) {
+		return unsafe("cannot verify opened temp-root marker " + marker)
+	}
 	// Bound the read even if the file grows after Lstat.
 	b, err := io.ReadAll(io.LimitReader(f, int64(len(selfIgnore)+1)))
 	if err != nil {

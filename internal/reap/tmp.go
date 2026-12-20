@@ -196,10 +196,7 @@ func listTmp(root string) (ents []tmpEntry, warning string) {
 	}
 	check := rotatree.InspectTempRoot(root)
 	if !check.Owned {
-		if check.Detail != "" {
-			warning = check.Detail + "; tmp candidates skipped; " + check.Hint
-		}
-		return nil, warning
+		return nil, check.SkipWarning()
 	}
 	dirents, err := os.ReadDir(root)
 	if err != nil {

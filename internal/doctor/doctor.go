@@ -315,9 +315,10 @@ func Run(ctx context.Context, in Input) Report {
 }
 
 type runner struct {
-	in       Input
-	ctx      context.Context
-	settings *hook.View // read once per run
+	tempRootWarning string // already reported by the dedicated check
+	in              Input
+	ctx             context.Context
+	settings        *hook.View // read once per run
 }
 
 func pass(name, detail string) Check { return Check{Name: name, Status: Pass, Detail: detail} }

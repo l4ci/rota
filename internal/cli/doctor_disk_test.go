@@ -449,7 +449,7 @@ func TestDoctorDiskCensusWarnings(t *testing.T) {
 			}
 			ageTree(t, old, time.Now().Add(-3*time.Hour))
 			check := rotatree.InspectTempRoot(tempRoot)
-			warning := check.Detail + "; tmp candidates skipped; " + check.Hint
+			warning := check.SkipWarning()
 			var wantLeft, wantWarn []string
 			if tc.leaked {
 				leaked := filepath.Join(sys, "rota-smoke.old")
@@ -516,7 +516,17 @@ func TestDoctorDiskCensusWarnings(t *testing.T) {
 					t.Errorf("census warnings = %q, want %q", warn, wantWarn)
 				}
 			}
-			for _, check := range doctor.Run(context.Background(), in).Checks {
+			report := doctor.Run(context.Background(), in)
+			seen := false
+			for _, c := range report.Checks {
+				if c.Name == "temp-root" && c.Detail == check.Detail && c.Hint == check.Hint {
+					seen = true
+				}
+			}
+			if !seen {
+				t.Fatal("temp-root diagnostic lost")
+			}
+			for _, check := range report.Checks {
 				if check.Name != "disk" {
 					continue
 				}
@@ -524,7 +534,9 @@ func TestDoctorDiskCensusWarnings(t *testing.T) {
 				if tc.leaked {
 					want = "reclaimable rota leftovers: " + wantLeft[0]
 				}
-				want += "; " + strings.Join(wantWarn, "; ")
+				if tc.preflight != "" {
+					want += "; " + strings.Join(wantWarn, "; ")
+				}
 				if check.Status != doctor.Warn || check.Hint != want {
 					t.Fatalf("census diagnostic lost or labeled reclaimable: %+v", check)
 				}
@@ -617,14 +629,23 @@ func TestDoctorTempRootWarningFromLinkedWorktree(t *testing.T) {
 	}
 	wt := filepath.Join(t.TempDir(), "wt")
 	gittest.Run(t, repo, "worktree", "add", "-q", wt, "-b", "other")
+	if err := os.Mkdir(filepath.Join(wt, ".rota"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	d := doctorDeps(t, nil)
+	d.Getwd = func() (string, error) { return wt, nil }
 	d.Git = git.Exec
 	d.DiskUsage = fixedDisk(90, 100)
 	d.SameVolume = func(string, string) bool { return true }
-	in := doctor.Input{Dir: wt, Exec: d.Proc, Look: func(string) (string, bool) { return "", false }}
-	d.doctorDiskInput(context.Background(), &in, nil, wt)
+	run := func() doctor.Report {
+		in := doctorInput(context.Background(), d)
+		if in.ProjectRoot != wt || in.TempRoot != root {
+			t.Fatalf("project %q, temp root %q", in.ProjectRoot, in.TempRoot)
+		}
+		return doctor.Run(context.Background(), in)
+	}
 	var found bool
-	for _, c := range doctor.Run(context.Background(), in).Checks {
+	for _, c := range run().Checks {
 		if c.Name == "temp-root" {
 			found = true
 			if c.Status != doctor.Warn || !strings.Contains(c.Detail, marker) || !strings.Contains(c.Hint, "rota git tmp-dir") {
@@ -645,7 +666,7 @@ func TestDoctorTempRootWarningFromLinkedWorktree(t *testing.T) {
 	if b, err := os.ReadFile(marker); err != nil || string(b) != "*\n" {
 		t.Fatalf("repair did not restore the main checkout marker: %q, %v", b, err)
 	}
-	for _, c := range doctor.Run(context.Background(), in).Checks {
+	for _, c := range run().Checks {
 		if c.Name == "temp-root" {
 			t.Fatalf("doctor still warns after repair: %+v", c)
 		}
