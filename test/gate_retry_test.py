@@ -28,6 +28,11 @@ class GateRetryTest(unittest.TestCase):
 import json, os, pathlib, sys, time
 root = pathlib.Path(os.environ["CONTROL"])
 name = sys.argv[1]
+if name == "go" and sys.argv[2] == "env":
+    # isolate_env discovers missing paths before the gate starts any checks.
+    for key in sys.argv[3:]:
+        print(root / key)
+    raise SystemExit(0)
 if name == "go" and sys.argv[2] == "vet":
     name = "vet"
 elif name == "go" and sys.argv[2] == "list":
@@ -305,9 +310,12 @@ raise SystemExit(int(os.environ.get("FAIL_EXIT", "1")) if failed else 0)
         self.assertNotIn("ROTA-FLAKY ", result.stdout)
 
     def test_smoke_only_ci_failures_are_not_retried(self):
+        # Exercise path discovery even when the parent gate exported its paths.
+        for key in ("GOMODCACHE", "GOPATH", "GOENV"):
+            self.env.pop(key, None)
         result, calls = self.run_gate("smoke-shard1", smoke_only=True)
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertEqual(len(calls), 1, calls)
+        self.assertEqual([c["name"] for c in calls], ["smoke-shard1"], calls)
         self.assertNotIn("ROTA-FLAKY ", result.stdout)
 
     def test_broad_go_failure_is_not_retried(self):

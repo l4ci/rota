@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/l4ci/rota/internal/landing"
 	"strings"
 
 	"github.com/l4ci/rota/internal/change"
@@ -12,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	gatepolicy "github.com/l4ci/rota/internal/gate"
 	"github.com/l4ci/rota/internal/landfreeze"
+	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/stamp"
 )
@@ -261,28 +261,74 @@ func (runner gateRun) stepClearFreeze(result landing.GateResult) (struct{}, land
 	return finish(false, g.e.clearLandedFreeze(g.ctx, g.root, g.o.Base, g.res.Evidence))
 }
 
+// freezeVerification distinguishes trusted base verification from landing
+// evidence and cadence checks that may only end an inactive override.
+type freezeVerification uint8
+
+const (
+	freezeVerified freezeVerification = iota + 1
+	freezeLanding
+	freezeOverrideOnly
+)
+
+type freezeTransitionAction uint8
+
+const (
+	freezeKeep        freezeTransitionAction = iota
+	freezeEndOverride                        // Preserve the existing clearance audit.
+	freezeMarkCleared                        // Stamp a new verified clearance audit.
+)
+
+// automaticFreezeTransition only decides the allowed automatic mutation.
+// Callers retain repair, skipped-check and partial-train eligibility checks.
+func automaticFreezeTransition(r *landfreeze.Record, base string, verification freezeVerification, evidence landing.Evidence) freezeTransitionAction {
+	if r == nil || r.Base != base || (!r.Active && !r.BaseCheckOverride) {
+		return freezeKeep
+	}
+	switch verification {
+	case freezeOverrideOnly:
+		if !r.Active {
+			return freezeEndOverride
+		}
+	case freezeVerified:
+		return freezeMarkCleared
+	case freezeLanding:
+		if evidence.ClearsFreeze() && (r.Active || evidence.EndsManualOverride()) {
+			return freezeMarkCleared
+		}
+	}
+	return freezeKeep
+}
+
 func (e Env) clearVerifiedFreeze(ctx context.Context, root, base string) error {
-	return e.clearFreeze(ctx, root, base, true)
+	return e.applyAutomaticFreeze(ctx, root, base, freezeVerified, landing.Evidence{})
 }
 
-// Cheap tiers may clear no active freeze and must not end a manual override.
+// Callers force full tiers on an active repair before passing landing evidence.
+// Reduced passes and e2e alone cannot end an inactive manual override.
 func (e Env) clearLandedFreeze(ctx context.Context, root, base string, ev landing.Evidence) error {
-	return e.clearFreeze(ctx, root, base, ev.EndsManualOverride())
+	return e.applyAutomaticFreeze(ctx, root, base, freezeLanding, ev)
 }
 
-func (e Env) clearFreeze(ctx context.Context, root, base string, endOverride bool) error {
+func (e Env) applyAutomaticFreeze(ctx context.Context, root, base string, verification freezeVerification, evidence landing.Evidence) error {
 	return e.updateFreeze(ctx, root, func(r *landfreeze.Record, readErr error) (*landfreeze.Record, error) {
-		if readErr != nil || r == nil || r.Base != base || (!r.Active && !r.BaseCheckOverride) {
+		if readErr != nil {
 			return nil, readErr
 		}
-		if !r.Active && r.BaseCheckOverride && !endOverride {
+		action := automaticFreezeTransition(r, base, verification, evidence)
+		switch action {
+		case freezeEndOverride:
+			r.BaseCheckOverride = false
+			return r, nil
+		case freezeMarkCleared:
+			sha, code := e.runGit(ctx, root, "rev-parse", "HEAD")
+			if code != 0 {
+				return nil, fmt.Errorf("cannot resolve verified base SHA")
+			}
+			return e.markCleared(ctx, root, r, sha, "verified repair landing"), nil
+		default:
 			return nil, nil
 		}
-		sha, code := e.runGit(ctx, root, "rev-parse", "HEAD")
-		if code != 0 {
-			return nil, fmt.Errorf("cannot resolve verified base SHA")
-		}
-		return e.markCleared(ctx, root, r, sha, "verified repair landing"), nil
 	})
 }
 
@@ -307,11 +353,5 @@ func (e Env) updateFreeze(ctx context.Context, root string, fn func(r *landfreez
 // Accepted cadence checks can end an inactive override without claiming the
 // clean evidence required to lift an active freeze.
 func (e Env) endBaseOverride(ctx context.Context, root, base string) error {
-	return e.updateFreeze(ctx, root, func(r *landfreeze.Record, err error) (*landfreeze.Record, error) {
-		if err != nil || r == nil || r.Base != base || r.Active || !r.BaseCheckOverride {
-			return nil, err
-		}
-		r.BaseCheckOverride = false
-		return r, nil
-	})
+	return e.applyAutomaticFreeze(ctx, root, base, freezeOverrideOnly, landing.Evidence{})
 }
