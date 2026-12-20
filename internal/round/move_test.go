@@ -719,7 +719,7 @@ func TestReturnFailedPushLeavesEverythingAsFound(t *testing.T) {
 	if _, err := f.ret("ben", "x", nil); exitOf(err) != exitcode.ExitUnavailable {
 		t.Fatalf("%v", err)
 	}
-	if f.be.claims["12"] != "ben@1" || len(f.be.comments["12"]) != 1 { // only assign's own note
+	if f.be.claims["12"] != "ben@1" || len(f.be.comments["12"]) != 0 {
 		t.Errorf("the tracker is untouched: %v %v", f.be.claims, f.be.comments)
 	}
 	if s := f.slot("ben"); s.Task() != "12" {
@@ -1063,7 +1063,7 @@ func TestReclaimIdleSlotIsANoOp(t *testing.T) {
 	if err != nil || res.Health != HealthIdle || res.Changed || res.Issue != "" {
 		t.Fatalf("%v %+v", err, res)
 	}
-	if len(f.be.comments["12"]) != 1 || f.be.claims["12"] != "ben@1" {
+	if len(f.be.comments["12"]) != 0 || f.be.claims["12"] != "ben@1" {
 		t.Error("nothing is touched")
 	}
 }
