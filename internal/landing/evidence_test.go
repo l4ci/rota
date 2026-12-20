@@ -7,12 +7,17 @@ import (
 )
 
 type evidenceCase struct {
-	ID       string   `json:"id"`
-	Input    Evidence `json:"input"`
-	Expected struct {
-		ClearsFreeze       bool `json:"clearsFreeze"`
-		EndsManualOverride bool `json:"endsManualOverride"`
-		Records            bool `json:"records"`
+	ID string `json:"id"`
+	// Synthetic rows supply predicate inputs, not claims about worker reachability.
+	// Conventional examples are non-synthetic. Other rows include
+	// empty tiers with pass flags and Clean without FullPassed; CI also has its
+	// own evidence path (worker/verifytier.go and worker/gate_verify.go).
+	Synthetic bool     `json:"synthetic"`
+	Input     Evidence `json:"input"`
+	Expected  struct {
+		ClearsFreeze       *bool `json:"clearsFreeze"`
+		EndsManualOverride *bool `json:"endsManualOverride"`
+		Records            *bool `json:"records"`
 	} `json:"expected"`
 }
 
@@ -26,24 +31,76 @@ func readEvidenceCases(t *testing.T) []evidenceCase {
 	if err := json.Unmarshal(data, &cases); err != nil {
 		t.Fatalf("testdata/evidence.json: %v", err)
 	}
+	for _, c := range cases {
+		if c.Expected.ClearsFreeze == nil || c.Expected.EndsManualOverride == nil || c.Expected.Records == nil {
+			t.Fatalf("%s: expected must explicitly contain clearsFreeze, endsManualOverride and records", c.ID)
+		}
+	}
 	return cases
+}
+
+// The predicates distinguish tiers only by equality with "test.full".
+// "test.docs" represents reduced tiers; empty stays explicit for no-run inputs.
+// Revisit these partitions if another tier gains distinct predicate behavior.
+func TestEvidenceFixtureCoverage(t *testing.T) {
+	cases := readEvidenceCases(t)
+	ids := make(map[string]bool)
+	inputs := make(map[Evidence]string)
+	for _, c := range cases {
+		if c.ID == "" {
+			t.Error("empty case ID")
+		}
+		if ids[c.ID] {
+			t.Errorf("duplicate case ID %q", c.ID)
+		}
+		ids[c.ID] = true
+		if previous, exists := inputs[c.Input]; exists {
+			t.Errorf("duplicate input in %q and %q: %+v", previous, c.ID, c.Input)
+		}
+		inputs[c.Input] = c.ID
+		if c.Input.Tier != "" && c.Input.Tier != "test.full" && c.Input.Tier != "test.docs" {
+			t.Errorf("%s: tier %q is outside the fixture domain", c.ID, c.Input.Tier)
+		}
+	}
+	if len(cases) != 48 {
+		t.Errorf("fixture has %d cases, want 48", len(cases))
+	}
+	for _, tier := range []string{"", "test.full", "test.docs"} {
+		// Bit order matches the IDs: CI, Clean, FullPassed, E2EPassed.
+		for flags := 0; flags < 16; flags++ {
+			input := Evidence{
+				Tier: tier, CI: flags&8 != 0, Clean: flags&4 != 0,
+				FullPassed: flags&2 != 0, E2EPassed: flags&1 != 0,
+			}
+			if _, exists := inputs[input]; !exists {
+				t.Errorf("missing input: %+v", input)
+			}
+		}
+	}
 }
 
 // Literal decisions keep this corpus independent of the predicates it checks.
 func TestEvidenceFixture(t *testing.T) {
 	for _, c := range readEvidenceCases(t) {
 		t.Run(c.ID, func(t *testing.T) {
+			clears, endsOverride, records := c.Input.ClearsFreeze(), c.Input.EndsManualOverride(), c.Input.Records()
 			for _, decision := range []struct {
 				name      string
 				got, want bool
 			}{
-				{"ClearsFreeze", c.Input.ClearsFreeze(), c.Expected.ClearsFreeze},
-				{"EndsManualOverride", c.Input.EndsManualOverride(), c.Expected.EndsManualOverride},
-				{"Records", c.Input.Records(), c.Expected.Records},
+				{"ClearsFreeze", clears, *c.Expected.ClearsFreeze},
+				{"EndsManualOverride", endsOverride, *c.Expected.EndsManualOverride},
+				{"Records", records, *c.Expected.Records},
 			} {
 				if decision.got != decision.want {
 					t.Errorf("%s() = %v, want %v", decision.name, decision.got, decision.want)
 				}
+			}
+			if records && !endsOverride {
+				t.Error("Records() requires EndsManualOverride()")
+			}
+			if endsOverride && !clears {
+				t.Error("EndsManualOverride() requires ClearsFreeze()")
 			}
 		})
 	}
