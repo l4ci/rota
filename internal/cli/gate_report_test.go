@@ -115,10 +115,13 @@ func TestCancelledTrainDeliversProductionReports(t *testing.T) {
 	if run.Err != nil || len(run.Warnings) != 0 || run.Result.Verdict != landing.GateCancelled {
 		t.Fatalf("cancelled train: %+v", run)
 	}
-	for _, target := range []string{"20", "7", "8"} {
+	for _, target := range []string{"20"} {
 		if body := posts["repos/{owner}/{repo}/issues/"+target+"/comments"]; !strings.Contains(body, "Outcome: **pass**") || !strings.Contains(body, "sha=abcdef0") {
 			t.Errorf("target %s missing landed-member report: %q", target, body)
 		}
+	}
+	if len(posts) != 1 {
+		t.Fatalf("PR report leaked to items: %v", posts)
 	}
 	if got := strings.Join(book.cleared, ","); got != "start:7,bestof:7,bounces:7,release:7@kit" {
 		t.Errorf("bookkeeping = %s", got)
@@ -159,7 +162,7 @@ func TestGateReportTransportPreservesSuppliedContext(t *testing.T) {
 				t.Fatal("no external adapter exercised")
 			}
 			if state == "live" {
-				if err != nil || len(posts) != 3 {
+				if err != nil || len(posts) != 1 {
 					t.Fatalf("live report: err=%v posts=%v", err, posts)
 				}
 			} else if err == nil || !strings.Contains(err.Error(), ctx.Err().Error()) || len(posts) != 0 {
