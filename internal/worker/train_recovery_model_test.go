@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/landfreeze"
@@ -162,7 +163,12 @@ func recoveryModelInvariant(before, after recoveryModel, action string) error {
 		return fmt.Errorf("verified base lacks exact full-prefix evidence")
 	case strings.HasPrefix(action, "land.") && before.lock != "train":
 		return fmt.Errorf("landing without shared lock")
-	case action == "recovery.publish" && (before.lock != "recovery" || before.snapshotBase != before.base || before.snapshotPrefix != before.landed || before.snapshotFailure != before.failure):
+	case action == "train.fail" && (!after.freeze || after.failure <= before.failure):
+		return fmt.Errorf("new failure did not install a fresh freeze")
+	case action == "recovery.publish" && before.lock != "recovery":
+		return fmt.Errorf("recovery publication without shared lock")
+	case action == "recovery.publish" && before.freeze && !after.freeze &&
+		(before.snapshotBase != before.base || before.snapshotPrefix != before.landed || before.snapshotFailure != before.failure):
 		return fmt.Errorf("stale recovery erased newer freeze")
 	case after.lock == "recovery" && after.train != "queued" && after.train != "done" && !(after.cancelled && after.train == "settled"):
 		return fmt.Errorf("train and recovery overlapped shared lock")
@@ -249,6 +255,12 @@ func TestRecoveryModelRejectsWrongTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 	before.lock = "recovery"
+	if !before.freeze || before.failure <= before.snapshotFailure {
+		t.Fatalf("expected a newer freeze: replay=%q observed=%+v", trace, before)
+	}
+	if err := recoveryModelInvariant(before, before, "recovery.publish"); err != nil {
+		t.Fatalf("preserving the newer freeze must be safe: %v", err)
+	}
 	after := before
 	after.freeze = false
 	err = recoveryModelInvariant(before, after, "recovery.publish")
@@ -292,6 +304,18 @@ func assertRecoveryModelTrain(t *testing.T, trace string, res landing.TrainResul
 	}
 }
 
+// Cancel when the contended lock starts to wait on Done. Git discovery uses
+// the underlying context so its subprocess cannot trigger this hook early.
+type cancelOnLandWait struct {
+	context.Context
+	cancel context.CancelFunc
+}
+
+func (c cancelOnLandWait) Done() <-chan struct{} {
+	c.cancel()
+	return c.Context.Done()
+}
+
 func TestRecoveryModelWorkerCancellation(t *testing.T) {
 	for _, point := range []string{"queued", "verifying", "landed-prefix"} {
 		t.Run(point, func(t *testing.T) {
@@ -299,12 +323,17 @@ func TestRecoveryModelWorkerCancellation(t *testing.T) {
 			e := w.env(false).WithDefaults()
 			ctx, cancel := context.WithCancel(bg)
 			defer cancel()
+			runCtx := ctx
 			trace := "cancel train.release"
 			fired := false
 			switch point {
 			case "queued":
-				cancel()
-				fired = true
+				trace = "recovery.acquire cancel train.release"
+				real := e.Git
+				e.Git = func(_ context.Context, d string, args ...string) (git.Result, error) {
+					return real(ctx, d, args...)
+				}
+				runCtx = cancelOnLandWait{ctx, cancel}
 			case "verifying":
 				trace = "train.acquire cancel train.release"
 				shell := func(context.Context, string, string) (string, int) { fired = true; cancel(); return "cancelled", 127 }
@@ -323,9 +352,23 @@ func TestRecoveryModelWorkerCancellation(t *testing.T) {
 			}
 			var res landing.TrainResult
 			var err error
-			run := func() { res, err = e.Train(ctx, w.dir, TrainOpts{Base: "main", Targets: []string{"b1", "b2"}}) }
+			run := func() { res, err = e.Train(runCtx, w.dir, TrainOpts{Base: "main", Targets: []string{"b1", "b2"}}) }
 			if point == "queued" {
-				err = e.withLandLock(bg, w.dir, unscopedLandHolder("recovery model"), func(bool) error { run(); return err })
+				done := make(chan struct{})
+				lockErr := e.withLandLock(bg, w.dir, unscopedLandHolder("recovery model"), func(bool) error {
+					go func() { defer close(done); run() }()
+					select {
+					case <-done:
+						fired = ctx.Err() == context.Canceled
+					case <-time.After(10 * time.Second):
+						t.Error("train did not return while recovery held the lock")
+					}
+					return nil
+				})
+				if lockErr != nil {
+					t.Fatal(lockErr)
+				}
+				<-done
 			} else {
 				run()
 			}
