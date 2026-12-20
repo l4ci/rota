@@ -4,9 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/landfreeze"
+	"github.com/l4ci/rota/internal/landing"
 )
 
 func TestUpdateFreeze(t *testing.T) {
@@ -49,6 +52,12 @@ func TestUpdateFreeze(t *testing.T) {
 		if err := e.clearVerifiedFreeze(bg, w.dir, "main"); err == nil {
 			t.Fatal("unreadable record must fail the clear")
 		}
+		if err := e.clearLandedFreeze(bg, w.dir, "main", landing.Evidence{Tier: landing.FullTier, FullPassed: true}); err == nil {
+			t.Fatal("unreadable record must fail the landing clear")
+		}
+		if err := e.endBaseOverride(bg, w.dir, "main"); err == nil {
+			t.Fatal("unreadable record must fail override expiry")
+		}
 		var seen error
 		stop := errors.New("stop")
 		err := e.updateFreeze(bg, w.dir, func(r *landfreeze.Record, readErr error) (*landfreeze.Record, error) {
@@ -62,4 +71,83 @@ func TestUpdateFreeze(t *testing.T) {
 			t.Fatalf("record rewritten: %s", b)
 		}
 	})
+}
+
+type freezeExample struct {
+	name         string
+	record       *landfreeze.Record
+	base         string
+	verification freezeVerification
+	evidence     landing.Evidence
+	want         freezeTransitionAction
+}
+
+// Named examples can be reused by a comparison harness without a repository.
+func automaticFreezeExamples() []freezeExample {
+	active := &landfreeze.Record{Base: "main", Active: true}
+	override := &landfreeze.Record{Base: "main", BaseCheckOverride: true}
+	both := &landfreeze.Record{Base: "main", Active: true, BaseCheckOverride: true}
+	full := landing.Evidence{Tier: landing.FullTier, FullPassed: true}
+	reduced := landing.Evidence{Tier: "test.small", FullPassed: true}
+	e2e := landing.Evidence{Tier: landing.FullTier, E2EPassed: true}
+	return []freezeExample{
+		{"absent", nil, "main", freezeVerified, full, freezeKeep},
+		{"unrelated", both, "other", freezeVerified, full, freezeKeep},
+		{"inactive", &landfreeze.Record{Base: "main"}, "main", freezeVerified, full, freezeKeep},
+		{"verified active", active, "main", freezeVerified, landing.Evidence{}, freezeMarkCleared},
+		{"reused override", override, "main", freezeVerified, landing.Evidence{}, freezeMarkCleared},
+		{"exclusions active", active, "main", freezeOverrideOnly, landing.Evidence{}, freezeKeep},
+		{"exclusions override", override, "main", freezeOverrideOnly, landing.Evidence{}, freezeEndOverride},
+		{"exclusions active override", both, "main", freezeOverrideOnly, full, freezeKeep},
+		{"no evidence", active, "main", freezeLanding, landing.Evidence{}, freezeKeep},
+		{"reduced active", active, "main", freezeLanding, reduced, freezeMarkCleared},
+		{"reduced override", override, "main", freezeLanding, reduced, freezeKeep},
+		{"e2e active", active, "main", freezeLanding, e2e, freezeMarkCleared},
+		{"e2e override", override, "main", freezeLanding, e2e, freezeKeep},
+		{"full override", override, "main", freezeLanding, full, freezeMarkCleared},
+		{"full active override", both, "main", freezeLanding, full, freezeMarkCleared},
+		{"CI full override", override, "main", freezeLanding, landing.Evidence{Tier: landing.FullTier, FullPassed: true, CI: true}, freezeMarkCleared},
+		{"unknown source", both, "main", 0, full, freezeKeep},
+	}
+}
+
+func TestAutomaticFreezeTransition(t *testing.T) {
+	for _, c := range automaticFreezeExamples() {
+		t.Run(c.name, func(t *testing.T) {
+			var before *landfreeze.Record
+			if c.record != nil {
+				snapshot := *c.record
+				before = &snapshot
+			}
+			if got := automaticFreezeTransition(c.record, c.base, c.verification, c.evidence); got != c.want {
+				t.Fatalf("automaticFreezeTransition(%+v, %q, %v, %+v) = %v, want %v", c.record, c.base, c.verification, c.evidence, got, c.want)
+			}
+			if !reflect.DeepEqual(before, c.record) {
+				t.Fatalf("policy mutated input: before=%+v after=%+v", before, c.record)
+			}
+		})
+	}
+}
+
+func TestAutomaticFreezeOverridePreservesAudit(t *testing.T) {
+	w, p := frozenWorld(t)
+	e := w.env(false).WithDefaults()
+	before := &landfreeze.Record{
+		Base: "main", SHA: strings.Repeat("a", 40), BaseCheckOverride: true,
+		PRs: []string{"#7"}, Checks: []string{"full"}, RepairIssue: "7", RepairPR: "8",
+		CreatedAt: "2026-01-01T00:00:00Z", ClearedBy: "previous@example.com",
+		ClearedSHA: strings.Repeat("b", 40), ClearedAt: "2026-01-02T00:00:00Z", Reason: "accepted failure",
+	}
+	if err := landfreeze.Save(p, before); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.endBaseOverride(bg, w.dir, "main"); err != nil {
+		t.Fatal(err)
+	}
+	want := *before
+	want.BaseCheckOverride = false
+	got, err := landfreeze.Read(p)
+	if err != nil || !reflect.DeepEqual(got, &want) {
+		t.Fatalf("saved freeze=%+v err=%v, want %+v", got, err, want)
+	}
 }
