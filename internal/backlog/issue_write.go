@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/acceptance"
-	"github.com/l4ci/rota/internal/artifact"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/itembody"
@@ -487,32 +486,10 @@ func idLess(a, b string) bool {
 	return a < b
 }
 
-// checkNoteComplete refuses a note whose header total does not match its
+// checkPartsComplete refuses a note whose header total does not match its
 // parts: a part is missing, repeated or counts a different total. Such a note
 // would read as a shorter one, and a write would then delete the rest. parts
 // are in part order. A note in one comment has no total and always passes.
-func checkNoteComplete(ref, kind string, parts []notePart) error {
-	if countedNoteKind(kind) {
-		// Each author numbers their own parts from 1, so completeness is
-		// per author: two complete notes are not one note with four parts.
-		var authors []string
-		byAuthor := map[string][]notePart{}
-		for _, p := range parts {
-			if _, seen := byAuthor[p.c.Author]; !seen {
-				authors = append(authors, p.c.Author)
-			}
-			byAuthor[p.c.Author] = append(byAuthor[p.c.Author], p)
-		}
-		for _, a := range authors {
-			if err := checkPartsComplete(ref, kind, byAuthor[a]); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	return checkPartsComplete(ref, kind, parts)
-}
-
 func checkPartsComplete(ref, kind string, parts []notePart) error {
 	total := 0
 	for _, p := range parts {
@@ -580,18 +557,12 @@ func (b *Issues) noteGet(ref, kind string, trust NoteTrust) (string, bool, []str
 	if err != nil {
 		return "", false, nil, err
 	}
-	parts, ignored, err := trustedNoteParts(parts, trust)
-	if err != nil || len(parts) == 0 {
-		return "", false, ignored, err
+	// Only a whole, unfiltered read of a counted note may include torn parts.
+	if trust == nil && countedNoteKind(kind) {
+		return joinedNoteText(parts), len(parts) != 0, nil, nil
 	}
-	// A whole read of a counted note spans authors, whose parts number from 1
-	// each; only the parts one author's write would rewrite are checked.
-	if trust != nil || !artifact.CountedNoteKind(kind) {
-		if err := checkNoteComplete(ref, kind, parts); err != nil {
-			return "", false, ignored, err
-		}
-	}
-	return joinedNoteText(parts), true, ignored, nil
+	note := selectNote(ref, kind, parts, trust)
+	return note.text, len(note.parts) > 0 && note.err == nil, note.ignored, note.err
 }
 
 // NotePut upserts the note: edits existing parts in place, adds missing ones,
@@ -613,15 +584,33 @@ func (b *Issues) NotePut(ref, kind, text string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if countedNoteKind(kind) {
-		// Rewrite only the parts that count: an untrusted part is neither read
-		// into the text nor edited, moved or deleted, so its rows cannot be
-		// laundered into a part the current user wrote.
-		if existing, _, err = trustedNoteParts(existing, NoteTrustOf(b.ctx(), tr)); err != nil {
+	var superseded []notePart
+	if countedNoteKind(kind) && len(existing) > 0 {
+		trust, resolveOwner := noteTrustAndOwner(b.ctx(), tr, TrustOf(b.ctx(), tr))
+		note := selectNote(ref, kind, existing, trust)
+		if note.err != nil {
+			return false, note.err
+		}
+		// Semantic equality comes before re-chunking: a smaller limit must not
+		// mutate complete notes that already read exactly as requested.
+		if len(note.parts) > 0 && note.text == marker.Norm(text) {
+			return false, nil
+		}
+		// Every newly added comment belongs to the current user. Reuse
+		// only their comments so a numbered sequence never spans writers.
+		owns, err := resolveOwner()
+		if err != nil {
 			return false, err
 		}
-	}
-	if err := checkNoteComplete(ref, kind, existing); err != nil {
+		existing = nil
+		for _, p := range note.parts {
+			if owns(p.c) {
+				existing = append(existing, p)
+			} else {
+				superseded = append(superseded, p)
+			}
+		}
+	} else if err := checkPartsComplete(ref, kind, existing); err != nil {
 		return false, err
 	}
 	want := marker.Parts(kind, text, noteLimit(b.NoteLimit))
@@ -645,8 +634,11 @@ func (b *Issues) NotePut(ref, kind, text string) (bool, error) {
 			changed = true
 		}
 	}
-	for i := len(want); i < len(existing); i++ {
-		if err := tr.DeleteComment(b.ctx(), n, existing[i].c.ID); err != nil {
+	if len(existing) > len(want) {
+		superseded = append(superseded, existing[len(want):]...)
+	}
+	for _, p := range superseded {
+		if err := tr.DeleteComment(b.ctx(), n, p.c.ID); err != nil {
 			return changed, err
 		}
 		changed = true
