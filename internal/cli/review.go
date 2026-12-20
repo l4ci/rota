@@ -29,7 +29,7 @@ func reviewCommands() *Command {
 		{Name: "scope", Fence: fenceAllowed, Summary: "commits, files, item IDs and origin entries of a branch", Repo: true, Verb: noFlags(reviewScope)},
 		{Name: "brief", Fence: fenceAllowed, Summary: "fresh-eyes second-opinion brief for a branch", Repo: true, Verb: noFlags(reviewBrief)},
 		{Name: "scaffolding", Fence: fenceAllowed, Summary: "added diff lines that look like leftover task scaffolding", Repo: true, Verb: reviewScaffolding},
-		{Name: "prepare", Fence: fenceAllowed, Summary: "prepare a disposable reviewer workspace at a pinned commit", Repo: true, Verb: noFlags(reviewPrepare)},
+		{Name: "prepare", Fence: fenceAllowed, Summary: "prepare a disposable reviewer workspace at a pinned commit", Repo: true, Verb: reviewPrepare},
 		{Name: "cleanup", Fence: fenceAllowed, Summary: "remove only a prepared reviewer workspace", Verb: noFlags(reviewCleanup)},
 		{Name: "probe", Fence: fenceRefused, Summary: "run a reviewer probe with disposable HOME and config roots", Verb: noFlags(reviewProbe)},
 		{Name: "package", Fence: fenceAllowed, Summary: "write a branch's commits, stat and diff to a file for the reviewer", Repo: true, Verb: reviewPackage},

@@ -84,6 +84,8 @@ func cloneTrainResult(r landing.TrainResult) landing.TrainResult {
 // Train runs a merge train (see above). The base must be checked out in root.
 func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.TrainResult, error) {
 	e = e.WithDefaults()
+	e.scratchRoot = root
+	e.scratchOwners = e.captureScratchOwners(ctx, root, o.Targets)
 	if o.OnFail != "" && o.OnFail != OnFailBisect && o.OnFail != OnFailStop {
 		return landing.TrainResult{}, fmt.Errorf("unknown on-fail policy %q: want %s or %s", o.OnFail, OnFailStop, OnFailBisect)
 	}

@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/rotatree"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -272,4 +274,54 @@ func TestReviewWorkspaceCleanupSymlinkedTree(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(repo, "keep")); err != nil || string(got) != "live" {
 		t.Fatalf("live target changed: %q %v", got, err)
 	}
+}
+
+func TestReviewWorkspaceRoundScratchExactBranch(t *testing.T) {
+	repo := newRepo(t, t.TempDir(), "repo", "main")
+	sha := gittest.Run(t, repo, "rev-parse", "HEAD")
+	gittest.Run(t, repo, "branch", "ben/12")
+	gittest.Run(t, repo, "branch", "dana/13")
+	write(t, filepath.Join(repo, ".rota", "workers.json"), `{"prs":[{"issue":"12","branch":"ben/12","pr":"https://github.com/o/r/pull/12","from":"ben","attempt":"a","round":1},{"issue":"13","branch":"dana/13","pr":"https://github.com/o/r/pull/13","from":"dana","attempt":"b","round":1}]}`)
+	d := testDeps()
+	temp := t.TempDir()
+	d.TempDir = func() string { return temp }
+	for _, branch := range []string{"", "ben/12", "dana/13"} {
+		args := []string{"review", "prepare", sha, "--json"}
+		if branch != "" {
+			args = append(args, "--branch", branch)
+		}
+		out := trRunWith(t, d, repo, "", args...)
+		if out.code != 0 {
+			t.Fatalf("prepare: %s %s", out.stdout, out.stderr)
+		}
+		data := envelope(t, out.stdout)["data"].(map[string]any)
+		dir := filepath.Dir(data["path"].(string))
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		b, err := os.ReadFile(filepath.Join(dir, rotatree.ScratchMarker))
+		if branch == "" {
+			if !os.IsNotExist(err) {
+				t.Fatalf("SHA-only attribution: %s %v", b, err)
+			}
+			continue
+		}
+		var record rotatree.ScratchRecord
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = json.Unmarshal(b, &record); err != nil {
+			t.Fatal(err)
+		}
+		if len(record.Owners) != 1 || record.Owners[0].Branch != branch || record.Owners[0].Head != sha {
+			t.Fatalf("wrong owner: %+v", record)
+		}
+	}
+	write(t, filepath.Join(repo, "advance"), "advance")
+	gittest.Run(t, repo, "add", "advance")
+	gittest.Run(t, repo, "commit", "-qm", "advance")
+	gittest.Run(t, repo, "branch", "-f", "ben/12", "HEAD")
+	out := trRunWith(t, d, repo, "", "review", "prepare", sha, "--branch", "ben/12", "--json")
+	if out.code == 0 || !strings.Contains(out.stderr+out.stdout, "does not match prepared head") {
+		t.Fatalf("accepted changed branch head: %s %s", out.stdout, out.stderr)
+	}
+
 }

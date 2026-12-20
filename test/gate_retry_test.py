@@ -334,6 +334,35 @@ raise SystemExit(int(os.environ.get("FAIL_EXIT", "1")) if failed else 0)
         self.assertEqual(len(go_calls), 4, calls)
         self.assertEqual(len({c["args"][-1] for c in go_calls[1:]}), 3, calls)
 
+    def test_round_scratch_attribution_and_user_logs(self):
+        owner = dict(round=1, slot="ben", attempt="a", issue="12",
+                     branch="ben/12", pr="https://github.com/o/r/pull/12", head="a" * 40)
+        self.env["ROTA_SCRATCH_OWNERS"] = json.dumps([owner])
+        self.env["TMPDIR"] = str(self.root)
+        result, calls = self.run_gate("go:internal/example", twice=True)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertFalse((self.root / "logs/.rota-scratch.json").exists())
+        self.env.pop("ROTA_GATE_LOGS")
+        result, calls = self.run_gate("go:internal/example", twice=True)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        logs = list(self.root.glob("rota-gate-logs-*"))
+        self.assertEqual(len(logs), 1)
+        record = json.loads((logs[0] / ".rota-scratch.json").read_text())
+        self.assertEqual(record["owners"], [owner])
+        self.assertEqual(record["path"], str(logs[0]))
+
+    def test_round_scratch_warns_on_missing_identity(self):
+        self.env.pop("ROTA_GATE_LOGS")
+        self.env["TMPDIR"] = str(self.root)
+        self.env["ROTA_SCRATCH_OWNERS"] = "[]"
+        result = subprocess.run(["bash", "test/gate.sh", "--shards", "1"],
+                                cwd=self.repo, env=self.env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("scratch attribution", result.stdout)
+        self.assertIn("warning: scratch ownership unavailable", result.stdout)
+        self.assertTrue((self.control / "calls").exists())
+
     def test_green_recovery_removes_automatic_log_directory(self):
         self.env.pop("ROTA_GATE_LOGS")
         self.env["TMPDIR"] = str(self.root)

@@ -78,7 +78,7 @@ Work only this task, then stop.
   During a round, read base files with `git show` or `git archive`, never
   `git worktree add`: linked worktrees share the round's Git metadata.
 - Scratch. Your session runs with `TMPDIR` set to your slot's own dir under the project temp
-  root (`.rota/tmp/slots/<slot>`): write every temp file (PR bodies, briefs, extracts, scratch
+  root (`.rota/tmp/slots/<slot>/rota-item-<random>` for an attributed round attempt): write every temp file (PR bodies, briefs, extracts, scratch
   HOMEs) under `$TMPDIR`, never `/tmp` or the shared harness temp dir, and never a fixed file
   name outside it. Another slot on this machine writes the same names, and a shared one let a
   worker PATCH another's PR body onto its own PR. Without `TMPDIR` (a solo session), use

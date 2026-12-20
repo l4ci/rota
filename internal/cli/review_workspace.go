@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/reap"
 	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 const reviewWorkspacePrefix = reap.ReviewWorkspacePrefix
@@ -23,10 +25,16 @@ type reviewWorkspace struct {
 	Head string `json:"head"`
 }
 
-func reviewPrepare(c *Ctx, args []string) (Result, error) {
+func reviewPrepare(fs *flag.FlagSet) RunFunc {
+	branch := fs.String("branch", "", "exact owning PR branch for round scratch attribution")
+	return func(c *Ctx, args []string) (Result, error) { return runReviewPrepare(c, args, *branch) }
+}
+
+func runReviewPrepare(c *Ctx, args []string, branch string) (Result, error) {
 	if len(args) != 1 || args[0] == "" {
-		return Result{}, Usage("usage: rota review prepare <commit>")
+		return Result{}, Usage("usage: rota review prepare <commit> [--branch <branch>]")
 	}
+
 	args, err := remoteOnlyArg(c, args)
 	if err != nil {
 		return Result{}, err
@@ -47,20 +55,27 @@ func reviewPrepare(c *Ctx, args []string) (Result, error) {
 			return Result{}, err
 		}
 	}
-	path, head, err := reviewPrepareWorkspace(c, dir, args[0])
+	path, head, err := reviewPrepareWorkspace(c, dir, args[0], branch)
 	if err != nil {
 		return Result{}, err
 	}
 	return Result{Data: jsonx.Obj("changed", true, "path", path, "head", head), Text: path}, nil
 }
 
-func reviewPrepareWorkspace(c *Ctx, dir, ref string) (path, head string, err error) {
+func reviewPrepareWorkspace(c *Ctx, dir, ref, branch string) (path, head string, err error) {
 	// Resolve once, then archive only that object even if the requested ref moves.
 	out, err := reviewGit(c.Context(), c.deps(), dir, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil {
 		return "", "", Resolution("%s: cannot resolve commit: %v", ref, err)
 	}
 	head = strings.TrimSpace(out)
+	if branch == "" {
+		branch = ref
+	}
+	owners, ownerErr := reviewScratchOwners(c, dir, branch, head)
+	if ownerErr != nil {
+		return "", "", ownerErr
+	}
 	// Canonical paths let cleanup reject symlinked parents rather than following them.
 	temp, _, err := c.tempRootFor(dir)
 	if err != nil {
@@ -69,6 +84,12 @@ func reviewPrepareWorkspace(c *Ctx, dir, ref string) (path, head string, err err
 	root, err := os.MkdirTemp(temp, reviewWorkspacePrefix)
 	if err != nil {
 		return "", "", Unavailable("create review workspace: %v", err)
+	}
+	if len(owners) > 0 {
+		if err = rotatree.MarkScratch(root, "review", owners); err != nil {
+			_ = os.RemoveAll(root)
+			return "", "", err
+		}
 	}
 	defer func() {
 		if err != nil {
@@ -179,4 +200,44 @@ func reviewCleanupRoots(c *Ctx) ([]string, error) {
 		}
 	}
 	return roots, nil
+}
+
+// An explicit branch plus its exact tip fences two unrelated PRs at the same SHA.
+func reviewScratchOwners(c *Ctx, dir, branch, head string) ([]rotatree.ScratchOwner, error) {
+	root := c.deps().reapRoot(c.Context(), dir)
+	reg, err := worker.LoadRegistry(root)
+	if err != nil {
+		return nil, nil
+	}
+	var targets []worker.GateTarget
+	for _, s := range reg.Slots() {
+		if s.Branch() == branch {
+			t, err := reg.GateTarget(s.Name())
+			if err == nil {
+				targets = append(targets, t)
+			}
+		}
+	}
+	for _, q := range reg.PRs() {
+		if q.Branch == branch {
+			t, err := reg.GateTarget(q.PR)
+			if err == nil {
+				targets = append(targets, t)
+			}
+		}
+	}
+	if len(targets) != 1 {
+		return nil, nil
+	}
+	t := targets[0]
+	o := workerEnvCtx(c, c.Context()).ScratchOwner(root, t)
+	if !o.Valid() || o.PR == "" {
+		return nil, nil
+	}
+	tip, err := reviewGit(c.Context(), c.deps(), dir, "rev-parse", "--verify", "refs/heads/"+branch+"^{commit}")
+	if err != nil || strings.TrimSpace(tip) != head {
+		return nil, Refused("review branch %s does not match prepared head %s", branch, head)
+	}
+	o.Head = head
+	return []rotatree.ScratchOwner{o}, nil
 }
