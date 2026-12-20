@@ -2,6 +2,6 @@
 
 ## Active milestones
 
-_(none active — set with `/rota-vision`)_
+- M02 — Verify landing evidence and freeze recovery
 
 ## Milestones

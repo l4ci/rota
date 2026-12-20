@@ -57,9 +57,9 @@ Durable learnings live in `.rota/KNOWLEDGE.md`. Consult it when work touches the
 <!-- rota-vision-start -->
 ## Project Vision
 
-Project milestones are tracker milestones, each with a tracking issue (`rota milestone show MNN`). `.rota/MILESTONES.md` is the index.
+Active milestones live in `.rota/MILESTONES.md` (detail in the tracking issues (`rota milestone show MNN`)). Tag captured items with their milestone via the `Milestone:` field where applicable.
 
-_(no active milestones — all shipped or archived; run `/rota-vision` to plan more)_
+- **M02** — Verify landing evidence and freeze recovery (depends: —)
 <!-- rota-vision-end -->
 
 ## Working in this repo
