@@ -75,7 +75,8 @@ func stripDim(s string) string {
 // footer rows on none, which plain text cannot show.
 func readScreen(s string) (string, []bool) {
 	var b strings.Builder
-	dim, bg := false, false
+	var dim sgrDimState
+	bg := false
 	rows := []bool{false}
 	for i := 0; i < len(s); {
 		if end := strutil.CSIEnd(s, i); end >= 0 {
@@ -87,7 +88,7 @@ func readScreen(s string) (string, []bool) {
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
-		if !dim || r == '\n' || strings.ContainsRune(promptMarkers, r) {
+		if !dim.active() || r == '\n' || strings.ContainsRune(promptMarkers, r) {
 			b.WriteString(s[i : i+size])
 			if r == '\n' {
 				rows = append(rows, false)
@@ -144,18 +145,26 @@ func midGray(r, g, b int) bool {
 	return hi-lo <= 8 && lo >= 90 && hi <= 200
 }
 
-// sgrDim applies one SGR parameter list to the dim state: faint (2) and a gray
-// foreground (90, 256-colour 241-250, or a mid-range equal-channel truecolour) start it;
-// reset (0, empty), normal intensity (22) and any other foreground end it.
-// Background (48) and underline (58) colour groups are skipped.
-func sgrDim(params string, dim bool) bool {
-	p := strings.Split(params, ";")
+// Codex can set the foreground after SGR 2. A colour change affects only
+// the gray heuristic, leaving explicit faint intensity in effect.
+type sgrDimState struct {
+	faint bool
+	gray  bool
+}
+
+func (s sgrDimState) active() bool { return s.faint || s.gray }
+
+// sgrDim applies one SGR parameter list. Reset (0, empty) and normal
+// intensity (22) clear both signals. Background and underline colours
+// never contribute to either signal.
+func sgrDim(params string, dim sgrDimState) sgrDimState {
 	if params == "" {
-		return false
+		return sgrDimState{}
 	}
+	p := strings.Split(params, ";")
 	for i := 0; i < len(p); i++ {
 		if p[i] == "" {
-			dim = false // an empty parameter is a reset
+			dim = sgrDimState{} // an empty parameter is a reset
 			continue
 		}
 		n, err := strconv.Atoi(p[i])
@@ -163,12 +172,14 @@ func sgrDim(params string, dim bool) bool {
 			continue
 		}
 		switch {
-		case n == 0, n == 22, n == 39:
-			dim = false
-		case n == 2, n == 90:
-			dim = true
-		case (n >= 30 && n <= 37) || (n >= 91 && n <= 97):
-			dim = false
+		case n == 0, n == 22:
+			dim = sgrDimState{}
+		case n == 2:
+			dim.faint = true
+		case n == 90:
+			dim.gray = true
+		case n == 39, n >= 30 && n <= 37, n >= 91 && n <= 97:
+			dim.gray = false
 		case (n == 48 || n == 58) && i+1 < len(p):
 			// Background and underline colours never change faintness, and
 			// their parameters can be 2 or 22: skip the whole group.
@@ -184,13 +195,13 @@ func sgrDim(params string, dim bool) bool {
 				c, _ := strconv.Atoi(p[i+2])
 				// The gray ramp 232-255 runs 8..238 in steps of 10; only its
 				// middle (about 90-200) reads as a suggestion.
-				dim = c >= 241 && c <= 250
+				dim.gray = c >= 241 && c <= 250
 				i += 2
 			} else if mode == "2" && i+4 < len(p) {
 				r, _ := strconv.Atoi(p[i+2])
 				g, _ := strconv.Atoi(p[i+3])
 				bl, _ := strconv.Atoi(p[i+4])
-				dim = midGray(r, g, bl)
+				dim.gray = midGray(r, g, bl)
 				i += 4
 			}
 		}
