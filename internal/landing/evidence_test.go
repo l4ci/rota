@@ -7,14 +7,14 @@ import (
 )
 
 type evidenceCase struct {
-	ID string `json:"id"`
-	// Synthetic rows supply predicate inputs, not claims about worker reachability.
-	// Conventional examples are non-synthetic. Other rows include
-	// empty tiers with pass flags and Clean without FullPassed; CI also has its
-	// own evidence path (worker/verifytier.go and worker/gate_verify.go).
-	Synthetic bool     `json:"synthetic"`
-	Input     Evidence `json:"input"`
-	Expected  struct {
+	ID        string   `json:"id"`
+	Synthetic *bool    `json:"synthetic"`
+	Input     Evidence `json:"-"`
+	Fields    struct {
+		Tier                             *string
+		CI, Clean, FullPassed, E2EPassed *bool
+	} `json:"input"`
+	Expected struct {
 		ClearsFreeze       *bool `json:"clearsFreeze"`
 		EndsManualOverride *bool `json:"endsManualOverride"`
 		Records            *bool `json:"records"`
@@ -31,12 +31,39 @@ func readEvidenceCases(t *testing.T) []evidenceCase {
 	if err := json.Unmarshal(data, &cases); err != nil {
 		t.Fatalf("testdata/evidence.json: %v", err)
 	}
-	for _, c := range cases {
+	for i := range cases {
+		c := &cases[i]
+		f := c.Fields
+		if f.Tier == nil || f.CI == nil || f.Clean == nil || f.FullPassed == nil || f.E2EPassed == nil {
+			t.Fatalf("%s: input must explicitly contain Tier, CI, Clean, FullPassed and E2EPassed", c.ID)
+		}
+		c.Input = Evidence{Tier: *f.Tier, CI: *f.CI, Clean: *f.Clean, FullPassed: *f.FullPassed, E2EPassed: *f.E2EPassed}
+		if c.Synthetic == nil || *c.Synthetic != syntheticEvidence(c.Input) {
+			t.Errorf("%s: synthetic must be %t for %+v", c.ID, syntheticEvidence(c.Input), c.Input)
+		}
 		if c.Expected.ClearsFreeze == nil || c.Expected.EndsManualOverride == nil || c.Expected.Records == nil {
 			t.Fatalf("%s: expected must explicitly contain clearsFreeze, endsManualOverride and records", c.ID)
 		}
 	}
 	return cases
+}
+
+// Synthetic means incompatible with the worker tier walk, including failed
+// attempts. A skipped walk has zero evidence. A failed selection can have a
+// tier but no pass. With an empty local full tier, e2e can still run alone.
+// CI always selects full and must pass before e2e. Reduced tiers skip e2e.
+// See worker/{verifytier,verifyplan,gatecfg}.go.
+func syntheticEvidence(e Evidence) bool {
+	if e.Tier == "" {
+		return e != (Evidence{})
+	}
+	if e.Clean && !e.FullPassed {
+		return true
+	}
+	if e.Tier == "test.docs" {
+		return e.CI || e.E2EPassed
+	}
+	return e.CI && !e.FullPassed && e.E2EPassed
 }
 
 // The predicates distinguish tiers only by equality with "test.full".
