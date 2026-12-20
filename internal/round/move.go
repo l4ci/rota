@@ -1120,6 +1120,15 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 	if err != nil {
 		return nil, nil, err
 	}
+	var findingStart *int
+	if _, ok := be.(backlog.ClaimFindingReader); !ok && !resuming && deliver == DeliverFinding {
+		cs, err := be.Comments(id, "")
+		if err != nil {
+			return nil, nil, fmt.Errorf("read transfer boundary of %s: %w", id, err)
+		}
+		n := len(cs)
+		findingStart = &n
+	}
 	// Queue eligible completed work first, then acquire the same reservation
 	// as Assign before parking the sender or changing the receiver's checkout.
 	// A failed move releases only an unbound reservation; a failed dispatch
@@ -1238,6 +1247,9 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 			}
 			err := editSlot(root, o.To, func(s *worker.Slot) error {
 				s.Bind(worker.Binding{Task: id, ClaimID: res.ClaimID, Kind: run.kind, KindSource: run.kindSource, Tier: run.tier, Model: run.model, TierReason: run.reason, SmokeSection: run.smoke, Attempt: attempt, AttemptBase: attemptBase, Bundle: run.bundle})
+				if findingStart != nil {
+					s.SetFindingStart(*findingStart)
+				}
 				s.RouteBase(run.base)
 				s.SetRoutedTag(run.tag)
 				s.SetBranch(run.branch)

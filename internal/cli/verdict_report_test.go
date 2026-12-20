@@ -409,10 +409,10 @@ func TestVerdictReportCombined(t *testing.T) {
 	gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", "Implement [T01]")
 	for i := 0; i < 2; i++ {
 		code, out, errs := rotaIn(t, dir, "verdict", "add", "--kind", "review-combined", "--verdict", "PASS", "--json")
-		if code != 0 || data(t, out)["report"] != "posted" {
+		if code != 0 || data(t, out)["kind"] != "review-combined" || data(t, out)["report"] != "posted" {
 			t.Fatalf("combined: %d %s %s", code, out, errs)
 		}
-		if code, out, errs := rotaIn(t, dir, "verdict", "post", "--json"); code != 0 || data(t, out)["report"] != "posted" {
+		if code, out, errs := rotaIn(t, dir, "verdict", "post", "--json"); code != 0 || !strings.Contains(out, "review-combined") || data(t, out)["report"] != "posted" {
 			t.Fatalf("retry: %d %s %s", code, out, errs)
 		}
 	}

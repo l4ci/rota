@@ -251,7 +251,11 @@ func acceptanceLines(cover []acceptance.Status) []string {
 	lines := []string{fmt.Sprintf("acceptance: %d/%d met", met, len(cover))}
 	for _, s := range cover {
 		if s.Flag != "" {
-			lines = append(lines, fmt.Sprintf("  %s %s: %s", s.ID, s.Flag, s.Text))
+			detail := s.Text
+			if s.Flag == "missing" && detail == "" {
+				detail = "criterion removed, previous proof " + s.Proof
+			}
+			lines = append(lines, fmt.Sprintf("  %s %s: %s", s.ID, s.Flag, detail))
 		}
 	}
 	return lines

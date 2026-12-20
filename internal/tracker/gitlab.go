@@ -55,10 +55,11 @@ type glNote struct {
 	Author *struct{ Username string } `json:"author"`
 	// CreatedAt is the note's RFC 3339 creation time.
 	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 func (n glNote) comment() Comment {
-	c := Comment{ID: idText(n.ID), Body: n.Body, CreatedAt: parseTime(n.CreatedAt)}
+	c := Comment{ID: idText(n.ID), Body: n.Body, CreatedAt: parseTime(n.CreatedAt), UpdatedAt: parseTime(n.UpdatedAt)}
 	if n.Author != nil {
 		c.Author = n.Author.Username
 	}

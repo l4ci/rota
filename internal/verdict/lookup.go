@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/stamp"
@@ -90,6 +91,23 @@ func RecoverPR(ctx context.Context, root, key, head string, pr int, source Repor
 		}
 		return r.Kind
 	}
+	// In-place edits keep a note in its original thread position. Compare
+	// the forge timestamps per axis before expanding a combined verdict.
+	latest := map[string]time.Time{}
+	consider := func(r Record, at time.Time) {
+		key := candidateKey(r)
+		if prior, ok := candidates[key]; ok {
+			if at.Before(latest[key]) {
+				return
+			}
+			// A forge with second resolution can tie an edit and a new note.
+			// Never drop a blocking result on an ambiguous mixed-axis tie.
+			if at.Equal(latest[key]) && (prior.Joint != "") != (r.Joint != "") && Worst(prior.Verdict, r.Verdict) != r.Verdict {
+				return
+			}
+		}
+		candidates[key], latest[key] = r, at
+	}
 	trusted := map[string]bool{}
 	var self string
 	// Notes come from a PR forge (GitHub, GitLab), where Author is the login.
@@ -127,11 +145,15 @@ func RecoverPR(ctx context.Context, root, key, head string, pr int, source Repor
 			continue
 		}
 		r.FromReport = true
-		r.RecordedAt = stamp.Format(note.CreatedAt)
-		candidates[candidateKey(r)] = r // notes are oldest first; the newest valid report wins
+		at := note.CreatedAt
+		if note.UpdatedAt.After(at) {
+			at = note.UpdatedAt
+		}
+		r.RecordedAt = stamp.Format(at)
+		consider(r, at)
 		if r.Joint != "" {
 			r.Kind = ReviewQuality
-			candidates[candidateKey(r)] = r
+			consider(r, at)
 		}
 	}
 	if len(candidates) == 0 {

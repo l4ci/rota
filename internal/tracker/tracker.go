@@ -180,6 +180,9 @@ type Comment struct {
 	// CreatedAt is when the forge recorded the comment; zero when the forge
 	// did not say (the issue-view path of Get).
 	CreatedAt time.Time
+	// UpdatedAt is the last edit reported by a PR forge. Assignment and
+	// claim history always use creation time.
+	UpdatedAt time.Time
 }
 
 // Close reasons: the values of Issue.StateReason and the reason argument of

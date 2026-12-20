@@ -32,6 +32,7 @@ func (f *roundTripForge) EditMRNote(_ context.Context, _ int, id, body string) e
 	for i := range f.notes {
 		if f.notes[i].ID == id {
 			f.notes[i].Body = body
+			f.notes[i].UpdatedAt = recAt.Add(time.Duration(len(f.notes)+f.edits) * time.Second)
 		}
 	}
 	return nil
@@ -175,5 +176,57 @@ func TestCombinedReportRoundTrip(t *testing.T) {
 	delivery := DeliveryBranchRecords(Load(local).Branches["b"])
 	if len(delivery) != 2 || delivery[0].Joint != "" || delivery[1].Joint != "" {
 		t.Fatalf("broken pair: %+v", delivery)
+	}
+}
+
+func TestRecoverMixedReviewAfterEdit(t *testing.T) {
+	const head = "abcdef1234567890123456789012345678901234"
+	for _, axis := range []string{ReviewSpec, ReviewQuality} {
+		t.Run(axis, func(t *testing.T) {
+			ctx := context.Background()
+			f := &roundTripForge{}
+			root := t.TempDir()
+			at := recAt
+			post := func(kind, value string, joint bool) {
+				t.Helper()
+				at = at.Add(time.Second)
+				r := NewRecord(kind, value, head, Body{}, at)
+				if joint {
+					r.Joint = jointIdentity(r)
+				}
+				if err := tracker.PostReport(ctx, f, 9, RenderReport(r, nil)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			post(axis, Pass, false)
+			post(ReviewSpec, Pass, true)
+			if err := RecoverPR(ctx, root, "b", head, 9, f); err != nil {
+				t.Fatal(err)
+			}
+			post(axis, Fail, false)
+			if len(f.notes) != 2 || f.edits != 1 {
+				t.Fatalf("notes %d edits %d", len(f.notes), f.edits)
+			}
+			for _, clone := range []string{root, t.TempDir()} {
+				if err := RecoverPR(ctx, clone, "b", head, 9, f); err != nil {
+					t.Fatal(err)
+				}
+				if d := BlockingGate(Load(clone).Branches["b"], head, false); !d.Blocked {
+					t.Fatalf("new independent %s FAIL lost to older combined PASS", axis)
+				}
+			}
+			// A combined review with unchanged prose still supersedes the
+			// intervening independent failure. The original thread does not grow.
+			post(ReviewSpec, Pass, true)
+			if len(f.notes) != 2 || f.edits != 2 {
+				t.Fatalf("repeat: notes %d edits %d", len(f.notes), f.edits)
+			}
+			if err := RecoverPR(ctx, root, "b", head, 9, f); err != nil {
+				t.Fatal(err)
+			}
+			if d := BlockingGate(Load(root).Branches["b"], head, false); d.Blocked {
+				t.Fatal("new combined PASS did not supersede independent FAIL")
+			}
+		})
 	}
 }

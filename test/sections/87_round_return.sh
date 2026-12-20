@@ -232,12 +232,21 @@ grep -q 'kill-window' "$FK/tmux/log" || fail "a live pane must be killed before 
 [ "$(branch_of ben)" = "park/ben" ] && [ -z "$(slot_field "$PROJ/.rota/workers.json" ben task)" ] || fail "ben must be parked and free"
 case "$(dbq comments 3)" in *"Reason: reclaimed, stalled"*) ;; *) fail "reclaim reason: $(dbq comments 3)" ;; esac
 # ── request ids: assign retried after a simulated gh failure (#822) ─────────
-# 3 is free again (ben was just reclaimed). A flaky gh lets the claim land, then
-# fails the next write and the rollback's release too: the claim is left behind,
-# so the receipt must name the failed stage and a non-empty residual.
+# 3 is free again. Let the claim land, fail the branch switch, then
+# refuse the rollback release so the failed receipt must name the residual.
 mkdir -p "$FK/flaky"
-printf '#!/bin/sh\ncase "$*" in *"rota:comment feedback"*|*"rota:release"*) echo "HTTP 502" >&2; exit 1;; esac\nexec "%s/fakes/gh" "$@"\n' "$TESTDIR" > "$FK/flaky/gh"; chmod +x "$FK/flaky/gh"
-OUT=$( cd "$PROJ" && PATH="$FK/flaky:$FAKES" FAKE_TMUX="$FK/tmux" FAKE_TRACKER_DB="$TMP_RR/db.json" ROTA_HOST_KILL_WAIT=1 "$ROTA_BIN" --json round assign 3 --agent ben --holder-pid "$HOLDER" --request-id req-smoke-1 2>/dev/null ) && fail "assign with a failing gh should fail: $OUT"
+cat > "$FK/flaky/gh" <<'SH'
+#!/bin/sh
+case "$*" in *"rota:release"*) echo "HTTP 502" >&2; exit 1 ;; esac
+exec "$REAL_FAKE_GH" "$@"
+SH
+cat > "$FK/flaky/git" <<'SH'
+#!/bin/sh
+case " $* " in *" switch "*"ben/3-third-thing"*) echo "switch failed" >&2; exit 1 ;; esac
+exec "$REAL_GIT_BIN" "$@"
+SH
+chmod +x "$FK/flaky/gh" "$FK/flaky/git"
+OUT=$( cd "$PROJ" && REAL_GIT_BIN="$(type -P git)" REAL_FAKE_GH="$TESTDIR/fakes/gh" PATH="$FK/flaky:$FAKES" FAKE_TMUX="$FK/tmux" FAKE_TRACKER_DB="$TMP_RR/db.json" ROTA_HOST_KILL_WAIT=1 "$ROTA_BIN" --json round assign 3 --agent ben --holder-pid "$HOLDER" --request-id req-smoke-1 2>/dev/null ) && fail "assign with a failing gh should fail: $OUT"
 HINT=$(echo "$OUT" | jget error.hint)
 case "$HINT" in *"failed at stage"*"--request-id req-smoke-1"*) ;; *) fail "a failed assign names its stage and request id: $OUT" ;; esac
 python3 -c 'import json,sys; r=[x for x in json.load(open(sys.argv[1]))["receipts"] if x["id"]=="req-smoke-1"]; assert len(r)==1 and r[0]["status"]=="failed" and r[0]["failedStage"] and r[0]["residualResources"], r' "$PROJ/.rota/receipts.json" || fail "the failure must leave a failed receipt with a stage and residual: $(cat "$PROJ/.rota/receipts.json")"

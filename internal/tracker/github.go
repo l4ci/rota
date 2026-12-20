@@ -530,13 +530,14 @@ func (g *GitHub) comments(ctx context.Context, number int) ([]Comment, error) {
 		Body      string                  `json:"body"`
 		User      *struct{ Login string } `json:"user"`
 		CreatedAt string                  `json:"created_at"`
+		UpdatedAt string                  `json:"updated_at"`
 	}
 	if err := g.pages(ctx, fmt.Sprintf("repos/{owner}/{repo}/issues/%d/comments", number), &raw); err != nil {
 		return nil, err
 	}
 	out := []Comment{}
 	for _, c := range raw {
-		cm := Comment{ID: idText(c.ID), Body: c.Body, CreatedAt: parseTime(c.CreatedAt)}
+		cm := Comment{ID: idText(c.ID), Body: c.Body, CreatedAt: parseTime(c.CreatedAt), UpdatedAt: parseTime(c.UpdatedAt)}
 		if c.User != nil {
 			cm.Author = c.User.Login
 		}

@@ -310,12 +310,12 @@ func (e Env) closeReview(ctx context.Context, root string, be Board, s *worker.S
 // a research decision only after that check succeeds.
 func (e Env) closeNoPR(ctx context.Context, root string, be Board, s *worker.Slot, it *backlog.Item, did, note string, before func() error) error {
 	in := backlog.CompleteInput{Date: stamp.Date(e.Now()), Reason: "done", Note: note, NoProof: true, UnmetReason: did + note}
-	if checker, ok := be.(backlog.AcceptanceChecker); ok {
+	if checker, ok := be.(backlog.AcceptanceChecker); ok && !it.Closed {
 		if err := checker.CheckAcceptance(it.ID, in); err != nil {
 			return wrap(err)
 		}
 	}
-	if before != nil {
+	if before != nil && !it.Closed {
 		if err := before(); err != nil {
 			return wrap(err)
 		}
@@ -326,8 +326,8 @@ func (e Env) closeNoPR(ctx context.Context, root string, be Board, s *worker.Slo
 		prepare: []step{
 			{name: "park", do: func() error { _, err := e.Park(ctx, root, name, "assign"); return err }},
 			// File completion drops the close note, so also post it as a comment.
-			{name: "close note", do: func() error { _, err := be.AddComment(it.ID, "feedback", did+note+"."); return wrap(err) }},
-			{name: "complete", do: func() error { _, err := be.Complete(it.ID, in); return wrap(err) }},
+			{name: "close note", skip: func() bool { return it.Closed }, do: func() error { _, err := be.AddComment(it.ID, "feedback", did+note+"."); return wrap(err) }},
+			{name: "complete", skip: func() bool { return it.Closed }, do: func() error { _, err := be.Complete(it.ID, in); return wrap(err) }},
 		},
 		finish: &step{name: "free the slot", do: func() error { return freeSlot(root, name, freeSlotOpts{}, stamp.Format(e.Now())) }},
 	}, &released{}))

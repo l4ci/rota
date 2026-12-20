@@ -13,11 +13,13 @@ import (
 type findingTracker struct {
 	claimComments
 	rows    []Comment
+	reads   int
 	readErr error
 }
 
 func (f *findingTracker) Get(context.Context, IssueKey, bool) (Issue, error) { return Issue{}, nil }
 func (f *findingTracker) Comments(context.Context, IssueKey) ([]Comment, error) {
+	f.reads++
 	return f.rows, f.readErr
 }
 
@@ -49,6 +51,9 @@ func TestFindingSinceClaimPlainHistory(t *testing.T) {
 			}
 			f.claimComments = claimComments{list: f.Comments}
 			got, err := FindingSinceClaim(context.Background(), f, "K-12", "ben@1")
+			if f.reads != 1 {
+				t.Fatalf("claim and finding must use one snapshot, got %d reads", f.reads)
+			}
 			if err != nil || got != tc.want {
 				t.Fatalf("finding=%v err=%v want %v", got, err, tc.want)
 			}

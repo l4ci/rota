@@ -61,6 +61,12 @@ func RenderReport(r Record, artifacts []string) string {
 	if r.Harness != "" {
 		out.WriteString(reportHarnessLine(r.Harness))
 	}
+	// A repeated verdict can supersede an intervening combined or independent
+	// review even when the prose is identical. A retry of the same stored
+	// verdict keeps the same stamp, so it remains an idempotent post.
+	if (IsCoreReview(r.Kind) || r.Kind == ReviewCombined) && r.RecordedAt != "" {
+		fmt.Fprintf(&out, "\nRecorded at: %s\n", r.RecordedAt)
+	}
 	section := "Summary"
 	if r.Kind == QA {
 		section = "Checks run"

@@ -298,6 +298,7 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 			clearErr = errors.Join(clearErr, verdict.ClearMalformed(t.root, t.key, verdict.ReviewSpec), verdict.ClearMalformed(t.root, t.key, verdict.ReviewQuality))
 		}
 		d := r.Object()
+		d.Set("kind", *kind)
 		setReportStatus(d, postVerdictReport(c, t, r))
 		next := verdict.ProducerNext(r, verdict.Load(t.root).Branches[t.key])
 		d.Set("next", next)

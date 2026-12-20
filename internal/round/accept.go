@@ -121,12 +121,39 @@ func (e Env) acceptResearch(ctx context.Context, root string, be Board, s *worke
 	if ok, why := e.settled(ctx, s, worker.Settled, false); !ok {
 		return res, blocked(blockedby.SlotBusy, "%s", busyMsg(s.Name(), it.ID, why))
 	}
+	// Completion precedes claim release. A closed item with no remaining
+	// holder can therefore finish an interrupted close without reviving its
+	// claim. Any live claim still requires its own current finding.
+	if it.Closed {
+		if reader, ok := backlog.ItemTrackerFor(be); ok {
+			status, err := reader.Status(it.ID)
+			if err != nil {
+				return res, wrap(err)
+			}
+			if status == nil {
+				return res, fmt.Errorf("read claims of %s: missing status", tracker.RefOf(it.ID))
+			}
+			claims := openClaimsOf(status)
+			for _, claim := range claims {
+				if claim != s.ClaimID() {
+					return res, blocked(blockedby.Claimed, "%s is claimed by %s", tracker.RefOf(it.ID), claim)
+				}
+			}
+			if len(claims) == 0 {
+				if err := e.closeNoPR(ctx, root, be, s, it, "Finding accepted: ", "", nil); err != nil {
+					return res, err
+				}
+				res.Changed = true
+				return res, nil
+			}
+		}
+	}
 	found, err := findingForSlot(be, it.ID, s)
 	if err != nil {
 		return res, fmt.Errorf("read the comments of %s: %w", tracker.RefOf(it.ID), err)
 	}
 	if !found {
-		return res, blocked(blockedby.FindingMissing, "%s has no finding comment since it was assigned to %s: the worker posts one with `rota item comment add --kind finding`", tracker.RefOf(it.ID), s.Name())
+		return res, blocked(blockedby.FindingMissing, "%s has no finding comment since it was assigned to %s: the worker posts one with `rota item comment add --kind finding`; if a finding already exists, verify and reconcile the current assignment claim before retrying", tracker.RefOf(it.ID), s.Name())
 	}
 	gist := strings.TrimSpace(in.Gist)
 	if gist == "" {

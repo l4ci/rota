@@ -20,14 +20,18 @@ func FindingSinceClaim(ctx context.Context, tr interface {
 	}
 	cs = slices.Clone(cs)
 	sortClaimComments(cs)
-	st, err := ReadClaimsIn(ctx, tr, key, cs)
-	if err != nil {
-		return false, err
+	// Fold ownership and findings from exactly the same history. A second
+	// read could cross a release and reassignment with the same claim ID.
+	_, plain := tr.(ClaimStore)
+	var st ClaimState
+	if plain {
+		st = plainClaimState(cs)
+	} else {
+		st = markerClaimState(cs)
 	}
 	if claimID == "" || len(st.Held) != 1 || st.Held[0] != claimID {
 		return false, nil
 	}
-	_, plain := tr.(ClaimStore)
 	active, found := false, false
 	for _, c := range cs {
 		verb, id, ok := marker.ParseClaim(c.Body)

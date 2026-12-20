@@ -194,7 +194,11 @@ func postLatestVerdictReports(c *Ctx, t verdictBranch, prRef string) ([]any, err
 	for _, r := range verdict.DeliveryBranchRecords(list) {
 		err := postVerdictReportTo(c, t, r, prRef)
 		row := jsonx.NewObject()
-		row.Set("kind", r.Kind)
+		if r.Joint != "" {
+			row.Set("kind", verdict.ReviewCombined)
+		} else {
+			row.Set("kind", r.Kind)
+		}
 		row.Set("sha", r.Sha)
 		setReportStatus(row, err)
 		reports = append(reports, row)

@@ -8,7 +8,7 @@ import (
 
 func TestGitLabMRNotes(t *testing.T) {
 	s := &scripted{answer: func(_ string, args []string) (string, string, int) {
-		return `[{"id":7,"body":"first","author":{"username":"ann"},"system":false},` +
+		return `[{"id":7,"updated_at":"2026-10-08T10:00:02Z","body":"first","author":{"username":"ann"},"system":false},` +
 			`{"id":8,"body":"added 1 commit","system":true},` +
 			`{"id":9,"body":"m: go","author":{"username":"bob"},"system":false}]`, "", 0
 	}}
@@ -17,7 +17,7 @@ func TestGitLabMRNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].ID != "7" || got[1].ID != "9" || got[1].Author != "bob" || got[1].Body != "m: go" {
+	if len(got) != 2 || got[0].UpdatedAt.Second() != 2 || got[0].ID != "7" || got[1].ID != "9" || got[1].Author != "bob" || got[1].Body != "m: go" {
 		t.Fatalf("notes %+v", got)
 	}
 	if !strings.Contains(s.calls[0], "projects/:id/merge_requests/12/notes?sort=asc&order_by=created_at") {
@@ -41,11 +41,11 @@ func TestGitHubPRThreadIsIssueComments(t *testing.T) {
 		if strings.Contains(strings.Join(args, " "), "-X POST") {
 			return `{"id":5}`, "", 0
 		}
-		return `[{"id":5,"body":"b","user":{"login":"u"}}]`, "", 0
+		return `[{"id":5,"updated_at":"2026-10-08T10:00:02Z","body":"b","user":{"login":"u"}}]`, "", 0
 	}}
 	a := newAdapter(t, "github", s)
 	got, err := a.MRNotes(context.Background(), 3)
-	if err != nil || len(got) != 1 || got[0].ID != "5" {
+	if err != nil || len(got) != 1 || got[0].UpdatedAt.Second() != 2 || got[0].ID != "5" {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if id, err := a.AddMRNote(context.Background(), 3, "x"); err != nil || id != "5" {
