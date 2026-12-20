@@ -95,3 +95,40 @@ func TestLandedCleanupTrainPlanDoesNotCapture(t *testing.T) {
 	}}
 	e.Run(context.Background(), "root", Request{Train: &TrainOpts{Plan: true}})
 }
+
+func TestLandedCleanupScratchConfirmedOwners(t *testing.T) {
+	for _, partial := range []bool{false, true} {
+		t.Run(map[bool]string{false: "whole train", true: "confirmed prefix"}[partial], func(t *testing.T) {
+			captured := []CleanupRequest{
+				{Round: 1, Slot: "ben", Attempt: "a", Issue: "12", PR: "20", Branch: "topic", Head: "head"},
+				{Round: 1, Slot: "dana", Attempt: "b", Issue: "13", PR: "21", Branch: "other", Head: "other-head"},
+			}
+			landed := []landing.GateResult{
+				{Issue: "12", PR: "20", Branch: "topic", CheckedHead: "head", Base: "main", MergeCommit: "merge"},
+				{Issue: "13", PR: "21", Branch: "other", CheckedHead: "other-head", Base: "main", MergeCommit: "other-merge"},
+			}
+			if partial {
+				landed = landed[:1]
+			}
+			calls := 0
+			e := Env{CleanupLanded: func(_ context.Context, _ string, req CleanupRequest) CleanupResult {
+				calls++
+				if len(req.LandedOwners) != len(landed) {
+					t.Fatalf("owners %+v landed %+v", req.LandedOwners, landed)
+				}
+				for i, o := range req.LandedOwners {
+					if o.Round != captured[i].Round || o.Slot != captured[i].Slot || o.Attempt != captured[i].Attempt || o.PR != captured[i].PR || o.Head != captured[i].Head {
+						t.Fatalf("owner %+v capture %+v", o, captured[i])
+					}
+				}
+				// Each callback owns its slice; it cannot change the next request.
+				req.LandedOwners[0].Head = "mutated"
+				return CleanupResult{Request: req}
+			}}
+			e.cleanup(context.Background(), "fixture", captured, nil, landed, nil)
+			if calls != len(landed) {
+				t.Fatalf("calls %d", calls)
+			}
+		})
+	}
+}

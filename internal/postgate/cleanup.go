@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 // CleanupRequest retains ownership before landing drops the registry record.
@@ -13,6 +14,8 @@ import (
 type CleanupRequest struct {
 	Round                                                     int
 	Slot, Attempt, Issue, PR, Branch, Head, Base, MergeCommit string
+	// LandedOwners contains only the matching confirmed members of this invocation.
+	LandedOwners []rotatree.ScratchOwner
 }
 
 // CleanupEntry names an actual removal, with measured bytes (zero for refs).
@@ -66,6 +69,7 @@ func (e Env) cleanup(ctx context.Context, root string, captured []CleanupRequest
 		return nil, append(warnings, "landed cleanup warning: "+captureErr.Error())
 	}
 	var results []CleanupResult
+	var confirmed []CleanupRequest
 	for _, g := range landed {
 		for _, req := range captured {
 			if req.Round <= 0 || req.Issue == "" || req.PR == "" || req.Head == "" || req.Branch == "" || req.Branch != g.Branch || req.PR != g.PR || req.Issue != g.Issue {
@@ -75,10 +79,18 @@ func (e Env) cleanup(ctx context.Context, root string, captured []CleanupRequest
 				continue
 			}
 			req.Base, req.MergeCommit = g.Base, g.MergeCommit
-			r := e.CleanupLanded(context.WithoutCancel(ctx), root, req)
-			results = append(results, r)
-			warnings = append(warnings, r.Lines()...)
+			confirmed = append(confirmed, req)
 		}
+	}
+	var owners []rotatree.ScratchOwner
+	for _, req := range confirmed {
+		owners = append(owners, rotatree.ScratchOwner{Round: req.Round, Slot: req.Slot, Attempt: req.Attempt, Issue: req.Issue, Branch: req.Branch, PR: req.PR, Head: req.Head})
+	}
+	for _, req := range confirmed {
+		req.LandedOwners = append([]rotatree.ScratchOwner(nil), owners...)
+		r := e.CleanupLanded(context.WithoutCancel(ctx), root, req)
+		results = append(results, r)
+		warnings = append(warnings, r.Lines()...)
 	}
 	return results, warnings
 }

@@ -112,7 +112,22 @@ func captureLandedCleanup(c *Ctx) func(context.Context, string, []string) ([]pos
 			if err != nil || r.ExitCode != 0 {
 				continue
 			}
-			requests = append(requests, postgate.CleanupRequest{Round: n, Slot: t.Name, Attempt: t.Attempt, Issue: t.Issue, PR: t.PR, Branch: t.Branch, Head: strings.TrimSpace(r.Stdout)})
+			req := postgate.CleanupRequest{Round: n, Slot: t.Name, Attempt: t.Attempt,
+				Issue: t.Issue, PR: t.PR, Branch: t.Branch, Head: strings.TrimSpace(r.Stdout)}
+			// A queued PR can outlive its worker's assignment. Only its original
+			// slot and attempt can identify the scratch it left behind.
+			if t.Queued {
+				if t.Round != n {
+					continue
+				}
+				req.Slot, req.Attempt = t.OwnerSlot, t.OwnerAttempt
+			}
+			if req.Slot == "" || req.Attempt == "" {
+				// Reconstructed and legacy PR entries need not have an
+				// originating attempt. Leave those to an explicit reap.
+				continue
+			}
+			requests = append(requests, req)
 		}
 		return requests, nil
 	}
@@ -130,6 +145,10 @@ func applyLandedCleanup(c *Ctx) func(context.Context, string, postgate.CleanupRe
 				result.Warnings = append(result.Warnings, err.Error())
 			} else {
 				result = reap.CleanupLanded(ctx, in, req)
+				scratch := reap.CleanupLandedScratch(ctx, in, req)
+				result.Removed = append(result.Removed, scratch.Removed...)
+				result.Holds = append(result.Holds, scratch.Holds...)
+				result.Warnings = append(result.Warnings, scratch.Warnings...)
 				result.Warnings = append(result.Warnings, warns...)
 			}
 		}

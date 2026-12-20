@@ -83,6 +83,11 @@ func (s *state) heldTmp(path string, newest time.Time, walkErr error, uses []Pro
 	if age := time.Since(newest); age < tmpMinAge {
 		return fmt.Sprintf("younger than %s (a run may still own it)", humanAge(tmpMinAge))
 	}
+	return s.heldTmpOwners(path, uses, usesErr)
+}
+
+// heldTmpOwners checks use protections independently of retention age.
+func (s *state) heldTmpOwners(path string, uses []ProcUse, usesErr error) string {
 	// A registered slot's session runs with TMPDIR under <root>/slots/<slot>
 	// (#3164), nothing a process table or cwd scan would show.
 	if filepath.Base(path) == worker.SlotsTmpDir && s.live != nil {
