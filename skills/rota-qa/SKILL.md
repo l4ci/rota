@@ -120,7 +120,7 @@ Exit 2 names the failing field: fix the body, re-run `rota verdict add`. Exit 4 
 
 #### Step 7 — Report
 
-`rota verdict add` renders and posts the report on the PR and linked items, or under `## Reports` in file-mode item details. It includes the checks from the body and lists only cited artifact paths that exist. Do not cite a full-report file that was never written. Relay the recorded verdict and any findings needing a decision to the user.
+`rota verdict add` renders and posts the report only on the PR when one exists, otherwise on linked items (under `## Reports` in file-mode item details). It includes the checks from the body and lists only cited artifact paths that exist. Do not cite a full-report file that was never written. Relay the recorded verdict and any findings needing a decision to the user.
 
 When `data.report` is `pending`, the local verdict was saved; surface `data.reportReason`. Once the PR exists or the tracker is available, use `rota verdict post <branch> --json` to retry the latest report of each kind. Posting updates the report for the same kind and sha.
 

@@ -15,6 +15,7 @@ import (
 type roundTripForge struct {
 	tracker.Forge
 	notes []tracker.Comment
+	edits int
 }
 
 func (f *roundTripForge) MRNotes(context.Context, int) ([]tracker.Comment, error) {
@@ -27,6 +28,7 @@ func (f *roundTripForge) AddMRNote(_ context.Context, _ int, body string) (strin
 	return id, nil
 }
 func (f *roundTripForge) EditMRNote(_ context.Context, _ int, id, body string) error {
+	f.edits++
 	for i := range f.notes {
 		if f.notes[i].ID == id {
 			f.notes[i].Body = body
@@ -90,5 +92,88 @@ func TestCrossHarnessReportRoundTrip(t *testing.T) {
 	}
 	if !strings.Contains(forge.notes[2].Body, "Verdict: **PASS**") {
 		t.Fatalf("reviewer-a report not updated:\n%s", forge.notes[2].Body)
+	}
+}
+
+func TestCombinedReportRoundTrip(t *testing.T) {
+	const head = "abcdef1234567890123456789012345678901234"
+	ctx := context.Background()
+	local := t.TempDir()
+	r := NewRecord(ReviewSpec, Pass, head, Body{Summary: "Both axes checked."}, recAt)
+	if _, err := AddBranch(local, "b", NewRecord(ReviewQuality, Fail, head, Body{}, recAt)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddCombinedBranch(local, "b", r); err != nil {
+		t.Fatal(err)
+	}
+	for _, axis := range CoreReviewsAtHead(Load(local).Branches["b"], head) {
+		if axis.Combined != Pass {
+			t.Fatalf("old FAIL tainted joint record: %+v", axis)
+		}
+	}
+	forge := &roundTripForge{}
+	post := func() {
+		t.Helper()
+		delivery := DeliveryBranchRecords(Load(local).Branches["b"])
+		if len(delivery) != 1 {
+			t.Fatalf("delivery: %+v", delivery)
+		}
+		if err := tracker.PostReport(ctx, forge, 9, RenderReport(delivery[0], nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Resume after local persistence, then after remote delivery; neither retry edits.
+	post()
+	post()
+	if _, err := AddCombinedBranch(local, "b", r); err != nil {
+		t.Fatal(err)
+	}
+	post()
+	if len(forge.notes) != 1 || forge.edits != 0 {
+		t.Fatalf("notes=%d edits=%d", len(forge.notes), forge.edits)
+	}
+	for _, tc := range []struct {
+		name, author, sha string
+		want              int
+	}{
+		{"trusted", "me", head, 2}, {"untrusted", "outsider", head, 0}, {"stale", "me", "1111111111111111111111111111111111111111", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fresh := t.TempDir()
+			note := forge.notes[0]
+			note.Author = tc.author
+			source := &lookupSource{self: "me", notes: []tracker.Comment{note}}
+			if err := RecoverPR(ctx, fresh, "b", tc.sha, 9, source); err != nil {
+				t.Fatal(err)
+			}
+			list := Load(fresh).Branches["b"]
+			if len(list) != tc.want {
+				t.Fatalf("records: %+v", list)
+			}
+			if tc.want == 2 && !CoverageAt(list, head, Need{Depth: "full", HasSpec: true}).Covered() {
+				t.Fatalf("missing recovered coverage: %+v", list)
+			}
+		})
+	}
+	// Identical independently recorded bodies still publish as distinct reviews.
+	independent := t.TempDir()
+	for _, kind := range []string{ReviewSpec, ReviewQuality} {
+		r.Kind = kind
+		if _, err := AddBranch(independent, "b", r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := DeliveryBranchRecords(Load(independent).Branches["b"]); len(got) != 2 {
+		t.Fatalf("independent reports: %+v", got)
+	}
+	// A later independent axis breaks the explicit pair.
+	r.Kind = ReviewSpec
+	r.Verdict = Fail
+	if _, err := AddBranch(local, "b", r); err != nil {
+		t.Fatal(err)
+	}
+	delivery := DeliveryBranchRecords(Load(local).Branches["b"])
+	if len(delivery) != 2 || delivery[0].Joint != "" || delivery[1].Joint != "" {
+		t.Fatalf("broken pair: %+v", delivery)
 	}
 }

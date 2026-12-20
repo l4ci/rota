@@ -366,6 +366,8 @@ func jsonType(kind string) string {
 type Record struct {
 	// FromReport distinguishes cache entries from locally recorded verdicts.
 	// A recovered report only applies at its reviewed head.
+	// Joint identifies an explicitly recorded spec+quality pair, never inferred from prose.
+	Joint      string        `json:"joint,omitempty"`
 	FromReport bool          `json:"fromReport,omitempty"`
 	Kind       string        `json:"kind"`
 	Verdict    string        `json:"verdict"`

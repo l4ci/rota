@@ -120,3 +120,15 @@ func TestRenderReportPreservesFileSection(t *testing.T) {
 		t.Fatalf("JSON lost original markdown: %+v (%v)", decoded, err)
 	}
 }
+
+func TestRenderReportEmptyPassCompact(t *testing.T) {
+	report := RenderReport(NewRecord(ReviewSpec, Pass, "abc1234", Body{}, recAt), nil)
+	for _, heading := range []string{"### Findings by severity", "### Blocker", "### Major", "### Minor", "### Info", "### Declined findings", "### Item verdicts"} {
+		if strings.Contains(report, heading) {
+			t.Errorf("empty PASS contains %s", heading)
+		}
+	}
+	if _, ok := ParseReport(report); !ok {
+		t.Fatal("compact PASS does not recover")
+	}
+}

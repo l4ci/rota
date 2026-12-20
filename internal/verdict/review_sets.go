@@ -104,6 +104,25 @@ func DeliveryBranchRecords(records []Record) []Record {
 		slices.Reverse(cross)
 		out = append(out, cross...)
 	}
+	// Only an explicit pair selected for both axes is delivered together.
+	// A later independent review breaks the pair and remains independent.
+	var spec, quality *Record
+	for i := range out {
+		if out[i].Kind == ReviewSpec {
+			spec = &out[i]
+		}
+		if out[i].Kind == ReviewQuality {
+			quality = &out[i]
+		}
+	}
+	paired := spec != nil && quality != nil && spec.Joint != "" && spec.Joint == quality.Joint && spec.Sha == quality.Sha
+	out = slices.DeleteFunc(out, func(r Record) bool { return paired && r.Kind == ReviewQuality })
+	if !paired {
+		for i := range out {
+			out[i].Joint = ""
+		}
+	}
+
 	return out
 }
 

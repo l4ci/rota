@@ -12,11 +12,13 @@ import (
 )
 
 // ParseReport reads the report format emitted by RenderReport. Gate reports,
-// malformed markers and invalid bodies are not verdict records.
+// malformed markers and invalid bodies are not verdict records. A combined
+// report returns its spec record with Joint set; RecoverPR restores its quality
+// partner only after validating the author and reviewed head.
 func ParseReport(text string) (Record, bool) {
 	line, _, _ := strings.Cut(text, "\n")
 	kind, sha, markerHarness, ok := marker.ParseReport(line)
-	if !ok || !slices.Contains(BranchKinds, kind) {
+	if !ok || (!slices.Contains(BranchKinds, kind) && kind != ReviewCombined) {
 		return Record{}, false
 	}
 	at := strings.LastIndex(text, reportBodyHeading)
@@ -34,7 +36,11 @@ func ParseReport(text string) (Record, bool) {
 		return Record{}, false
 	}
 	body, err := ParseBody(raw)
-	accepted, _ := Takes(kind, body.Verdict)
+	checkKind := kind
+	if kind == ReviewCombined {
+		checkKind = ReviewSpec
+	}
+	accepted, _ := Takes(checkKind, body.Verdict)
 	if err != nil || body.Verdict == "" || !accepted {
 		return Record{}, false
 	}
@@ -42,7 +48,12 @@ func ParseReport(text string) (Record, bool) {
 	if !strings.HasPrefix(text, header) {
 		return Record{}, false
 	}
-	return Record{Kind: kind, Verdict: body.Verdict, Sha: sha, Harness: reportHarness(text, header), Summary: body.Summary, Findings: body.Findings, Items: body.Items, Declined: body.Declined}, true
+	r := Record{Kind: kind, Verdict: body.Verdict, Sha: sha, Harness: reportHarness(text, header), Summary: body.Summary, Findings: body.Findings, Items: body.Items, Declined: body.Declined}
+	if kind == ReviewCombined {
+		r.Kind = ReviewSpec
+		r.Joint = jointIdentity(r)
+	}
+	return r, true
 }
 
 // ReportSource is the forge surface RecoverPR needs to recover a verdict: the PR
@@ -118,6 +129,10 @@ func RecoverPR(ctx context.Context, root, key, head string, pr int, source Repor
 		r.FromReport = true
 		r.RecordedAt = stamp.Format(note.CreatedAt)
 		candidates[candidateKey(r)] = r // notes are oldest first; the newest valid report wins
+		if r.Joint != "" {
+			r.Kind = ReviewQuality
+			candidates[candidateKey(r)] = r
+		}
 	}
 	if len(candidates) == 0 {
 		return nil

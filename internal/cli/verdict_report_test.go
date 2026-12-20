@@ -9,12 +9,14 @@ import (
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/postgate"
+	"github.com/l4ci/rota/internal/roundwatch"
 	"github.com/l4ci/rota/internal/tracker"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/l4ci/rota/internal/verdict"
 )
@@ -398,5 +400,36 @@ func TestReportTargetsSingleDestination(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestVerdictReportCombined(t *testing.T) {
+	dir := fileDeferredRepo(t)
+	write(t, filepath.Join(dir, ".rota", "BACKLOG.md"), "# TODO\n\n## Tasks\n\n- **[T01] [Minor] Report target.** Evidence\n\n## Completed\n")
+	gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", "Implement [T01]")
+	for i := 0; i < 2; i++ {
+		code, out, errs := rotaIn(t, dir, "verdict", "add", "--kind", "review-combined", "--verdict", "PASS", "--json")
+		if code != 0 || data(t, out)["report"] != "posted" {
+			t.Fatalf("combined: %d %s %s", code, out, errs)
+		}
+		if code, out, errs := rotaIn(t, dir, "verdict", "post", "--json"); code != 0 || data(t, out)["report"] != "posted" {
+			t.Fatalf("retry: %d %s %s", code, out, errs)
+		}
+	}
+	text := readTask(t, dir, "T01")
+	if strings.Count(text, "<!-- rota:report ") != 1 || !strings.Contains(text, "rota:report review-combined") {
+		t.Fatalf("joint report: %s", text)
+	}
+	list := verdict.Load(dir).Branches["feat/x"]
+	if len(verdict.CoreReviewsAtHead(list, list[len(list)-1].Sha)) != 2 {
+		t.Fatalf("missing local axes: %+v", list)
+	}
+}
+
+func TestWatchForgeIgnoresCombinedVerdictReport(t *testing.T) {
+	r := verdict.NewRecord(verdict.ReviewCombined, verdict.Pass, "abcdef1234567", verdict.Body{Summary: "Joint re-review passed."}, time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC))
+	c, dir, _ := reviewCtx(t, &reviewForge{comments: []string{verdict.RenderReport(r, nil)}})
+	if got, ok := watchForge(context.Background(), c, dir, &watchWarned{})[roundwatch.ReviewKey("nia")]; ok {
+		t.Fatalf("own report treated as review input: %q", got)
 	}
 }

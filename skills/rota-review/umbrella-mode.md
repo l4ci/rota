@@ -4,4 +4,4 @@
 
 **Step 6.** Pass the same flag: `rota review scaffolding --repo <name> --base <base> <branch>`.
 
-**Step 8.** Add `--repo <name>` to both `rota verdict add` calls.
+**Step 8.** Add `--repo <name>` to every `rota verdict add` call, including the single combined re-review call.

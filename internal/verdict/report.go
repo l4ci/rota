@@ -53,6 +53,9 @@ func reportHarness(text, header string) string {
 // artifacts names paths the caller has checked exist.
 // The final JSON block has the existing ParseBody shape, not the store's shape.
 func RenderReport(r Record, artifacts []string) string {
+	if r.Joint != "" && IsCoreReview(r.Kind) {
+		r.Kind = ReviewCombined
+	}
 	var out strings.Builder
 	out.WriteString(reportHeader(r.Kind, r.Verdict, r.Sha, r.Harness))
 	if r.Harness != "" {
@@ -63,54 +66,70 @@ func RenderReport(r Record, artifacts []string) string {
 		section = "Checks run"
 	}
 	fmt.Fprintf(&out, "\n### %s\n\n%s\n", section, marker.ReportProse(reportOrNone(r.Summary)))
-	out.WriteString("\n### Findings by severity\n")
-	for _, severity := range severities {
-		fmt.Fprintf(&out, "\n### %s\n\n", strings.ToUpper(severity[:1])+severity[1:])
-		found := false
-		for _, f := range r.Findings {
-			if f.Severity != severity {
-				continue
+	compact := r.Verdict == Pass
+	if !compact || len(r.Findings) > 0 {
+		out.WriteString("\n### Findings by severity\n")
+		for _, severity := range severities {
+			if compact {
+				has := false
+				for _, f := range r.Findings {
+					has = has || f.Severity == severity
+				}
+				if !has {
+					continue
+				}
 			}
-			found = true
-			disposition := "deferred"
-			if f.IsBlocking() {
-				disposition = "blocking"
-			} else if f.Severity == "info" {
-				disposition = "informational"
+			fmt.Fprintf(&out, "\n### %s\n\n", strings.ToUpper(severity[:1])+severity[1:])
+			found := false
+			for _, f := range r.Findings {
+				if f.Severity != severity {
+					continue
+				}
+				found = true
+				disposition := "deferred"
+				if f.IsBlocking() {
+					disposition = "blocking"
+				} else if f.Severity == "info" {
+					disposition = "informational"
+				}
+				if f.Overrides() {
+					disposition += ", overrides " + f.Severity + " default"
+				}
+				fmt.Fprintf(&out, "- **%s** (%s)%s\n", marker.ReportProse(f.Title), disposition, reportLocation(f.File, f.Line))
+				reportDetail(&out, f.Detail)
+				if f.Fix != "" {
+					reportDetail(&out, "Expected: "+f.Fix)
+				}
+				if f.Patch != "" {
+					// A file detail's section scanner does not parse code fences.
+					// Indent both fence and body so raw patch headings stay inside
+					// Reports, while Markdown still displays the original patch.
+					fmt.Fprintf(&out, "\n  %sdiff\n  %s\n  %s\n", reportFence(f.Patch), strings.ReplaceAll(strings.TrimRight(f.Patch, "\n"), "\n", "\n  "), reportFence(f.Patch))
+				}
 			}
-			if f.Overrides() {
-				disposition += ", overrides " + f.Severity + " default"
-			}
-			fmt.Fprintf(&out, "- **%s** (%s)%s\n", marker.ReportProse(f.Title), disposition, reportLocation(f.File, f.Line))
-			reportDetail(&out, f.Detail)
-			if f.Fix != "" {
-				reportDetail(&out, "Expected: "+f.Fix)
-			}
-			if f.Patch != "" {
-				// A file detail's section scanner does not parse code fences.
-				// Indent both fence and body so raw patch headings stay inside
-				// Reports, while Markdown still displays the original patch.
-				fmt.Fprintf(&out, "\n  %sdiff\n  %s\n  %s\n", reportFence(f.Patch), strings.ReplaceAll(strings.TrimRight(f.Patch, "\n"), "\n", "\n  "), reportFence(f.Patch))
+			if !found {
+				out.WriteString("None.\n")
 			}
 		}
-		if !found {
+	}
+	if !compact || len(r.Declined) > 0 {
+		out.WriteString("\n### Declined findings\n\n")
+		if len(r.Declined) == 0 {
 			out.WriteString("None.\n")
 		}
+		for _, d := range r.Declined {
+			fmt.Fprintf(&out, "- **%s**%s\n", marker.ReportProse(d.Title), reportLocation(d.File, d.Line))
+			reportDetail(&out, d.Detail)
+		}
 	}
-	out.WriteString("\n### Declined findings\n\n")
-	if len(r.Declined) == 0 {
-		out.WriteString("None.\n")
-	}
-	for _, d := range r.Declined {
-		fmt.Fprintf(&out, "- **%s**%s\n", marker.ReportProse(d.Title), reportLocation(d.File, d.Line))
-		reportDetail(&out, d.Detail)
-	}
-	out.WriteString("\n### Item verdicts\n\n")
-	if len(r.Items) == 0 {
-		out.WriteString("None.\n")
-	}
-	for _, it := range r.Items {
-		fmt.Fprintf(&out, "- %s: **%s**\n", marker.ReportProse(it.ID), it.Verdict)
+	if !compact || len(r.Items) > 0 {
+		out.WriteString("\n### Item verdicts\n\n")
+		if len(r.Items) == 0 {
+			out.WriteString("None.\n")
+		}
+		for _, it := range r.Items {
+			fmt.Fprintf(&out, "- %s: **%s**\n", marker.ReportProse(it.ID), it.Verdict)
+		}
 	}
 	if r.Kind == QA || len(artifacts) > 0 {
 		out.WriteString("\n### Artifacts\n\n")
