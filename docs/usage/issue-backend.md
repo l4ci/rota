@@ -239,6 +239,12 @@ formatting.
 
 `/rota-work`, `/rota-debug` and `/rota-ship` always open a PR / MR in issue mode and never merge. `rota ship pr --items <IDs>` adds `Closes #<n>` lines. `/rota-review --queue` lists `needs-review` items with their PRs (`rota review queue`), reviews them and merges with `rota ship pr-merge`. Proof comes first: an open linked item with no proof blocks the merge, becomes `changes-requested` and gets a feedback comment (exit 4). Proof rows are added with `rota proof record` (it runs a command and writes the row) or, for a docs-only change with no command, `rota proof add`, into the item's proof note. Proof and acceptance notes count only when the current user or an author with push access wrote them, the same rule PR verdicts follow. `rota item complete`, `rota ship merge` and `rota worker done` name any other author in the refusal.
 
+New acceptance marks record the criterion ID, date, commit and check. The
+`[v1]` format stores a fingerprint of the criterion text. Rota reads the wording
+from the issue body and flags a changed criterion even if it kept the same ID.
+Earlier marks containing the full text still work. Use `rota item show <ID>`
+to check current coverage.
+
 `rota ship pr-merge` checks verdicts for the selected PR at the head commit pinned for merging. When several PRs share a branch, it reads reports from the selected PR only, and only when that PR belongs to the same repository. A push during approval cannot substitute the newer head's verdict; the forge also refuses to merge a head that has moved past the pinned commit.
 
 Overlapping `rota proof record` runs on the same item preserve both rows. Each append reads the current proof note under its lock, including rows recorded while its command was running. File mode preserves concurrent rows in the item's proof sidecar too.

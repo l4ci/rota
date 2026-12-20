@@ -5,6 +5,8 @@
 package acceptance
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
@@ -23,8 +25,8 @@ type Criterion struct {
 }
 
 // Mark records one criterion as met: the proof row it rests on (sha and
-// check) and the criterion text at the time of marking.
-type Mark struct{ ID, Date, Sha, Check, Text string }
+// check) and either legacy criterion text or its versioned fingerprint.
+type Mark struct{ ID, Date, Sha, Check, Text, Fingerprint string }
 
 // Status is one criterion's coverage. Flag is "", "changed" (text edited
 // since the mark), "unproven" (the proof row is gone or not PASS) or
@@ -138,8 +140,18 @@ func IDs(body string) []Criterion {
 	return crits
 }
 
-// ParseMarks reads the acceptance note: one "- AC-n · date · sha · check ·
-// text" line per mark. Other lines are ignored.
+// TextFingerprint fingerprints the exact parsed criterion text. Callers must
+// use Criterion.Text so the established criterion normalization stays intact.
+func TextFingerprint(text string) string {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(text)))
+}
+
+var markIDRe = regexp.MustCompile(`^AC-\d+$`)
+var fingerprintRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// ParseMarks reads both legacy plaintext rows and compact v1 rows. The schema
+// is in the first field, never inferred from text that might resemble a digest.
+// A malformed row with a recognizable id invalidates any earlier mark for it.
 func ParseMarks(note string) []Mark {
 	var out []Mark
 	for _, l := range strings.Split(note, "\n") {
@@ -148,10 +160,27 @@ func ParseMarks(note string) []Mark {
 			continue
 		}
 		f := rowcodec.Split(l)
-		if len(f) != rowcodec.Fields {
+		id, version, _ := strings.Cut(f[0], " ")
+		if !markIDRe.MatchString(id) {
 			continue
 		}
-		out = append(out, Mark{f[0], f[1], f[2], f[3], f[4]})
+		m := Mark{ID: id, Fingerprint: "invalid"}
+		if len(f) == rowcodec.Fields {
+			m.Date, m.Sha, m.Check = f[1], f[2], f[3]
+			switch version {
+			case "":
+				m.Text, m.Fingerprint = f[4], ""
+			case "[v1]":
+				valid := fingerprintRe.MatchString(f[4])
+				for _, field := range f[1:4] {
+					valid = valid && strings.TrimSpace(field) != ""
+				}
+				if valid {
+					m.Fingerprint = f[4]
+				}
+			}
+		}
+		out = append(out, m)
 	}
 	return out
 }
@@ -167,7 +196,11 @@ func RenderMarks(marks []Mark) string {
 	sort.SliceStable(sorted, func(i, j int) bool { return idNum(sorted[i].ID) < idNum(sorted[j].ID) })
 	var b strings.Builder
 	for _, m := range sorted {
-		b.WriteString(rowcodec.Format([rowcodec.Fields]string{m.ID, m.Date, m.Sha, m.Check, m.Text}) + "\n")
+		id, value := m.ID, m.Text
+		if m.Fingerprint != "" {
+			id, value = id+" [v1]", m.Fingerprint
+		}
+		b.WriteString(rowcodec.Format([rowcodec.Fields]string{id, m.Date, m.Sha, m.Check, value}) + "\n")
 	}
 	return b.String()
 }
@@ -207,6 +240,13 @@ func WithDecisions(proofOf Lookup, decisionIDs []string) Lookup {
 	}
 }
 
+func (m Mark) matchesText(text string) bool {
+	if m.Fingerprint != "" {
+		return m.Fingerprint == TextFingerprint(text)
+	}
+	return m.Text == text
+}
+
 // Coverage reports every criterion of body (unlabeled ones under the id
 // Number would give them), then marks whose criterion is gone.
 func Coverage(body string, marks []Mark, proofOf Lookup) []Status {
@@ -222,7 +262,7 @@ func Coverage(body string, marks []Mark, proofOf Lookup) []Status {
 		if m, ok := byID[c.ID]; ok {
 			st.Proof = m.Sha + ":" + m.Check
 			switch result, found := proofOf(m.Sha, m.Check); {
-			case m.Text != c.Text:
+			case !m.matchesText(c.Text):
 				st.Flag = "changed"
 			case !found || result != "PASS":
 				st.Flag = "unproven"

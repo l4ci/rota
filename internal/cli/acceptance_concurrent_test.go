@@ -121,7 +121,7 @@ func TestPlanPassConcurrentKeepsMarks(t *testing.T) {
 			if firstErr := <-firstResult; firstErr != nil || secondErr != nil {
 				t.Fatalf("marks: first=%v second=%v", firstErr, secondErr)
 			}
-			for _, ac := range []string{"AC-1", "AC-2", "AC-3"} {
+			for _, ac := range []string{"AC-1 [v1]", "AC-2 [v1]", "AC-3"} {
 				if !strings.Contains(note, "- "+ac+" · ") {
 					t.Errorf("successful overlapping marks lost %s:\n%s", ac, note)
 				}
@@ -135,8 +135,8 @@ func TestPlanPassConcurrentKeepsMarks(t *testing.T) {
 			if err := mark(replace, "7", "AC-2"); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(note, "- AC-2 · 2031-04-05 · abc1234 · check · second") ||
-				strings.Count(note, "- AC-2 · ") != 1 || strings.Count(note, " · check · ") != 3 {
+			if !strings.Contains(note, "- AC-2 [v1] · 2031-04-05 · abc1234 · check · sha256:") ||
+				strings.Count(note, "- AC-2 [v1] · ") != 1 || strings.Count(note, " · check · ") != 3 {
 				t.Fatalf("same-criterion replacement changed unrelated marks or date:\n%s", note)
 			}
 		})

@@ -95,7 +95,7 @@ func TestPlanPass(t *testing.T) {
 		t.Error("pass must not tick the body")
 	}
 	_, env, _ = issueRunWith(t, deps, root, "item", "note", "show", "7", "--kind", "acceptance")
-	if body, _ := ddata(t, env)["body"].(string); !strings.Contains(body, "- AC-2 · ") || !strings.Contains(body, " · abc1234 · go test: ./x · second") {
+	if body, _ := ddata(t, env)["body"].(string); !strings.Contains(body, "- AC-2 [v1] · ") || !strings.Contains(body, " · abc1234 · go test: ./x · sha256:") || strings.Contains(body, "second") {
 		t.Errorf("note: %q", body)
 	}
 
@@ -275,7 +275,7 @@ func TestPlanPassDecision(t *testing.T) {
 		t.Fatalf("decision pass: %d %v", code, d)
 	}
 	_, env, _ = issueRunWith(t, deps, root, "item", "note", "show", "7", "--kind", "acceptance")
-	if body, _ := ddata(t, env)["body"].(string); !strings.Contains(body, "- AC-1 · ") || !strings.Contains(body, " · decision · "+decision+" · first") {
+	if body, _ := ddata(t, env)["body"].(string); !strings.Contains(body, "- AC-1 [v1] · ") || !strings.Contains(body, " · decision · "+decision+" · sha256:") || strings.Contains(body, "first") {
 		t.Errorf("note lacks the decision as evidence: %q", body)
 	}
 	// The criterion now reads as met in item show.
@@ -315,5 +315,59 @@ func TestPlanPassDecisionUmbrella(t *testing.T) {
 				t.Fatalf("exit %d, want %d: %s", code, tc.want, stderr)
 			}
 		})
+	}
+}
+
+func TestItemShowAcceptanceMarkFormats(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		root := trackerProject(t, issuesConfig)
+		fake := acceptFixture()
+		fake.Issues[0].Body = "## Acceptance\n- [ ] AC-1: first\n"
+		deps := withTracker(t, fake)
+		addProof(t, deps, root, "PASS", "abc1234", "check")
+		if code, _, stderr := issueRunWith(t, deps, root, "plan", "pass", "#7", "AC-1", "--proof", "abc1234:check"); code != 0 {
+			t.Fatalf("pass: %d %s", code, stderr)
+		}
+		if legacy {
+			for i := range fake.Issues[0].Comments {
+				if strings.HasPrefix(fake.Issues[0].Comments[i].Body, "<!-- rota:acceptance") {
+					fake.Issues[0].Comments[i].Body = "<!-- rota:acceptance -->\n- AC-1 · 2026-12-20 · abc1234 · check · first\n"
+				}
+			}
+		}
+		for _, tc := range []struct {
+			text, flag string
+			met        bool
+		}{
+			{"first", "", true}, {"edited", "changed", false}, {"", "missing", false},
+		} {
+			fake.Issues[0].Body = "## Acceptance\n"
+			if tc.text != "" {
+				fake.Issues[0].Body += "- [ ] AC-1: " + tc.text + "\n"
+			}
+			code, env, stderr := issueRunWith(t, deps, root, "item", "show", "7")
+			if code != 0 {
+				t.Fatalf("show: %d %s", code, stderr)
+			}
+			list, _ := ddata(t, env)["acceptance"].([]any)
+			if len(list) != 1 {
+				t.Fatalf("show: %+v", list)
+			}
+			field := func(k string) any { v, _ := list[0].(*jsonx.Object).Get(k); return v }
+			flag := any(tc.flag)
+			if tc.flag == "" {
+				flag = nil
+			}
+			if field("met") != tc.met || field("flag") != flag {
+				t.Fatalf("legacy=%v text=%q got %+v", legacy, tc.text, list)
+			}
+			wantText := tc.text
+			if legacy && tc.flag == "missing" {
+				wantText = "first"
+			}
+			if field("text") != wantText {
+				t.Fatalf("displayed text: got %q want %q", field("text"), wantText)
+			}
+		}
 	}
 }
