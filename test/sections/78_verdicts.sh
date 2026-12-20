@@ -78,5 +78,5 @@ OUT=$( cd "$VD" && hvj verdict show ) || vfail
 [ "$(echo "$OUT" | jget 'data.records[1].verdict')" = "PASS" ] || fail "joint quality missing: $OUT"
 OUT=$( cd "$VD" && hvj verdict post ) || vfail
 [ "$(echo "$OUT" | jget 'data.reports[0].kind')" = "review-spec" ] || fail "joint report retry missing: $OUT"
-if echo "$OUT" | jget data.reports | grep -q 'review-quality'; then fail "joint retry duplicated quality: $OUT"; fi
+if grep -q 'review-quality' <<<"$(echo "$OUT" | jget data.reports)"; then fail "joint retry duplicated quality: $OUT"; fi
 pass "combined re-review records two axes and retries one report"
