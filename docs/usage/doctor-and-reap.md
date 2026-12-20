@@ -43,6 +43,7 @@ that shared state. Project config, hook settings and installed project skills us
 | `external knowledge` | the path in `knowledge.external` is a git clone with a remote and a `rota-knowledge.json`. Fails when the path is missing, not a git repository or has no remote; warns when the policy file is missing (writes then default to push). See [External knowledge](external-knowledge.md) | nothing to report: the line appears only when `knowledge.external` is set |
 | `labels` | tracker label definitions against the [label registry](../reference/labels.md), including configured names and project extras. Warns about missing or undescribed labels; hint `rota labels sync` previews changes | no issue backend; a name-only tracker (Jira, It's a Plan) or one that cannot list labels reports `skip` with its reason. An unreachable tracker reports `warn` with a retry hint. Shares a five-second limit with the stale-claim scan |
 | `config` | every config value read while gathering doctor's input parses; the line names each key that did not. Fails with the hint `run: rota config show`, then `rota config set <key> <value>` with a valid value | nothing to report: the line appears only on failure, like `ports` and `disk` |
+| `temp-root` | the main checkout temp root and its self-ignore marker, checked without scanning entries or creating anything. Warns when ownership proof is unsafe or the marker has unexpected content. The latter names the repair below. Independent of the disk threshold | no temp root exists, or its ownership proof is healthy |
 | `registry` | `.rota/workers.json`, when it exists, reads and parses. An unreadable registry reads as an empty pool, so `rota reap` refuses it; the hint says to repair or remove the file | nothing to report: the line appears only on failure, like `ports` and `disk` |
 | `codex` | `codex` runs, the default Codex home (or each `codex` account in `round.accounts`) logged in, herdr integration per home when the resolved round host is herdr. Also fails when herdr is not on `PATH` on a herdr host and a `codex` account is configured: the integration cannot be checked, so the line says so and hints to install herdr. The default home only gets a note | `codex` is not on `PATH` and no `codex` account is in `round.accounts` |
 
@@ -224,3 +225,32 @@ reconcile reports drift between the registry, host, git and forge and repairs on
 reap deletes. After [`rota round wind-down`](parallel-rounds.md#winding-down), which deletes no branch,
 run `rota reap`. It is not the verb for a registered slot: `rota worker pool reap` deregisters a named
 slot, and removes its worktree and branch whether or not it holds work.
+
+### Repairing the temp-root marker
+
+A real temp root owned by you must hold a regular `.gitignore` owned by you
+with exactly `*` and a trailing newline. Extracting a repository export directly
+into `.rota/tmp` can replace this marker. Doctor reports `warn temp-root` even
+with ample disk space. Reap says the ignore file has unexpected content and
+skips all tmp candidates. Both checks are read-only, and `rota git tmp-dir`
+leaves an existing marker alone.
+
+From the main checkout, move the named regular `.gitignore` into a new backup
+directory outside the repository, then recreate the marker
+
+```sh
+backup=$(mktemp -d "$HOME/rota-ignore-backup.XXXXXXXX") &&
+  mv -n .rota/tmp/.gitignore "$backup/gitignore" &&
+  rota git tmp-dir
+```
+
+The unique backup directory and `mv -n` preserve existing files. This recreates only the missing
+self-ignore marker. Keep the backup until you have inspected its contents.
+Use this step only for the unexpected-content warning on a real, user-owned
+root and regular, user-owned marker. Do not replace symlinked or foreign-owned
+paths. Inspect those manually.
+
+Preview with `rota reap --kind tmp` afterward. Entries are listed again with
+the usual age, checkout, agent and process holds. The repair removes none of
+the files an export left behind. Extracted source is still temp-root data,
+so inspect the preview before applying cleanup.

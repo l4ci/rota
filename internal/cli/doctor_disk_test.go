@@ -18,6 +18,7 @@ import (
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/reap"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -447,7 +448,8 @@ func TestDoctorDiskCensusWarnings(t *testing.T) {
 				t.Fatal(err)
 			}
 			ageTree(t, old, time.Now().Add(-3*time.Hour))
-			warning := tempRoot + " is not a temp root rota made (a symlink, or no rota .gitignore); tmp candidates skipped"
+			check := rotatree.InspectTempRoot(tempRoot)
+			warning := check.Detail + "; tmp candidates skipped; " + check.Hint
 			var wantLeft, wantWarn []string
 			if tc.leaked {
 				leaked := filepath.Join(sys, "rota-smoke.old")
@@ -600,5 +602,52 @@ func TestDoctorReapInputMatchesReapVerbInput(t *testing.T) {
 	}
 	if !reflect.DeepEqual(has(*got), has(want)) {
 		t.Errorf("wired fields differ: doctor %v, reap %v", has(*got), has(want))
+	}
+}
+
+func TestDoctorTempRootWarningFromLinkedWorktree(t *testing.T) {
+	repo := gittest.NewRepo(t, "main")
+	root := filepath.Join(repo, ".rota", "tmp")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(root, ".gitignore")
+	if err := os.WriteFile(marker, []byte("exported ignore\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(t.TempDir(), "wt")
+	gittest.Run(t, repo, "worktree", "add", "-q", wt, "-b", "other")
+	d := doctorDeps(t, nil)
+	d.Git = git.Exec
+	d.DiskUsage = fixedDisk(90, 100)
+	d.SameVolume = func(string, string) bool { return true }
+	in := doctor.Input{Dir: wt, Exec: d.Proc, Look: func(string) (string, bool) { return "", false }}
+	d.doctorDiskInput(context.Background(), &in, nil, wt)
+	var found bool
+	for _, c := range doctor.Run(context.Background(), in).Checks {
+		if c.Name == "temp-root" {
+			found = true
+			if c.Status != doctor.Warn || !strings.Contains(c.Detail, marker) || !strings.Contains(c.Hint, "rota git tmp-dir") {
+				t.Fatalf("warning: %+v", c)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("normal doctor input did not report main checkout marker")
+	}
+	backup := filepath.Join(t.TempDir(), "gitignore")
+	if err := os.Rename(marker, backup); err != nil {
+		t.Fatal(err)
+	}
+	if out := trRunWith(t, d, repo, "", "git", "tmp-dir"); out.code != 0 {
+		t.Fatalf("repair failed: %s %s", out.stdout, out.stderr)
+	}
+	if b, err := os.ReadFile(marker); err != nil || string(b) != "*\n" {
+		t.Fatalf("repair did not restore the main checkout marker: %q, %v", b, err)
+	}
+	for _, c := range doctor.Run(context.Background(), in).Checks {
+		if c.Name == "temp-root" {
+			t.Fatalf("doctor still warns after repair: %+v", c)
+		}
 	}
 }

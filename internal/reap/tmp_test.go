@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/round"
 )
 
@@ -230,6 +232,10 @@ func TestTmpRootWithoutMarkerListsNothing(t *testing.T) {
 	if len(got.Candidates) != 0 {
 		t.Fatalf("an unowned root listed %v", ids(got.Candidates))
 	}
+	warning := strings.Join(got.Warnings, "\n")
+	if !strings.Contains(warning, "unexpected content") || !strings.Contains(warning, filepath.Join(dir, ".gitignore")) || !strings.Contains(warning, "rota git tmp-dir") {
+		t.Fatalf("missing diagnosis and repair: %s", warning)
+	}
 	res := Apply(context.Background(), in, []Candidate{{ID: "tmp:run-a", Kind: KindTmp, Name: "run-a"}})
 	if len(res.Reaped) != 0 {
 		t.Fatalf("an unowned root reaped %v", res.Reaped)
@@ -297,5 +303,72 @@ func TestTmpUnreadableSubtreeHolds(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "run-a", "data")); err != nil {
 		t.Errorf("readable sibling removed: %v", err)
+	}
+}
+
+// Exercise the documented repair in a disposable project. The backup must
+// survive outside the root, and restoring proof must not bypass age/process holds.
+func TestTmpMarkerRepairRestoresCandidatesAndHolds(t *testing.T) {
+	repo := gittest.NewRepo(t, "main")
+	if err := os.Mkdir(filepath.Join(repo, ".rota"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, ok, err := rotatree.TempRootVia(bg, git.Exec, repo)
+	if err != nil || !ok {
+		t.Fatalf("temp root: %v, %v", ok, err)
+	}
+	for _, name := range []string{"old", "young", "busy"} {
+		p := filepath.Join(root, name)
+		if err := os.WriteFile(p, []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if name != "young" {
+			old := time.Now().Add(-3 * time.Hour)
+			os.Chtimes(p, old, old)
+		}
+	}
+	marker := filepath.Join(root, ".gitignore")
+	const unexpected = "exported ignore file\n"
+	if err := os.WriteFile(marker, []byte(unexpected), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in := tmpInput(t, root, []string{filepath.Join(root, "busy")}, nil)
+	before := find(t, in, KindTmp)
+	if len(before.Candidates) != 0 || !strings.Contains(strings.Join(before.Warnings, " "), "unexpected content") {
+		t.Fatalf("before repair: %+v", before)
+	}
+	// A normal tmp-dir call deliberately leaves an existing marker alone.
+	if _, _, err := rotatree.TempRootVia(bg, git.Exec, repo); err != nil {
+		t.Fatal(err)
+	}
+	if rotatree.Owned(root) {
+		t.Fatal("unexpected marker silently repaired")
+	}
+	backupDir, err := os.MkdirTemp(filepath.Dir(root), "tmp-ignore-backup-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(backupDir, "gitignore")
+	if err := os.Rename(marker, backup); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := rotatree.TempRootVia(bg, git.Exec, repo); err != nil {
+		t.Fatal(err)
+	}
+	after := find(t, in, KindTmp)
+	if len(after.Candidates) != 3 || len(after.Warnings) != 0 {
+		t.Fatalf("after repair: %+v", after)
+	}
+	for _, c := range after.Candidates {
+		if (c.Held == "") != (c.Name == "old") {
+			t.Errorf("hold changed: %+v", c)
+		}
+	}
+	applied := Apply(bg, in, after.Candidates)
+	if len(applied.Reaped) != 1 || applied.Reaped[0] != "tmp:old" {
+		t.Fatalf("apply: %+v", applied)
+	}
+	if b, err := os.ReadFile(backup); err != nil || string(b) != unexpected {
+		t.Fatalf("backup changed: %q, %v", b, err)
 	}
 }

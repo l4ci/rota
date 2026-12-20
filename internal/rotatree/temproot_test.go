@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/l4ci/rota/internal/git"
@@ -172,5 +174,124 @@ func TestFindTempRootNamesTheRootWithoutCreatingIt(t *testing.T) {
 	}
 	if got, ok := FindTempRoot(context.Background(), git.Exec, t.TempDir()); ok {
 		t.Errorf("outside a repo: FindTempRoot = %q, want no root", got)
+	}
+}
+
+func TestOwnedTempRootRefusesMarkerSymlink(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "tmp")
+	if err := ensureTempRoot(root); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "marker")
+	if err := os.WriteFile(target, []byte(selfIgnore), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(root, IgnoreFile)
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, marker); err != nil {
+		t.Fatal(err)
+	}
+	if Owned(root) {
+		t.Fatal("symlink marker accepted as ownership proof")
+	}
+}
+
+func TestInspectTempRoot(t *testing.T) {
+	for _, state := range []string{"missing root", "valid", "missing marker", "unexpected", "symlink root", "symlink marker", "directory marker", "unreadable marker", "oversized marker", "foreign root", "foreign marker"} {
+		t.Run(state, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "tmp")
+			if state == "missing root" {
+				if c := InspectTempRoot(root); c.Owned || c.Detail != "" {
+					t.Fatalf("missing root: %+v", c)
+				}
+				return
+			}
+			if err := ensureTempRoot(root); err != nil {
+				t.Fatal(err)
+			}
+			marker := filepath.Join(root, IgnoreFile)
+			switch state {
+			case "missing marker":
+				os.Remove(marker)
+			case "unexpected":
+				os.WriteFile(marker, []byte("other\n"), 0o600)
+			case "oversized marker":
+				if err := os.Truncate(marker, 1<<30); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink root":
+				target := root + "-target"
+				if err := os.Rename(root, target); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, root); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink marker":
+				target := root + "-marker"
+				if err := os.Rename(marker, target); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, marker); err != nil {
+					t.Fatal(err)
+				}
+			case "directory marker":
+				os.Remove(marker)
+				os.Mkdir(marker, 0o700)
+			case "unreadable marker":
+				if os.Geteuid() == 0 {
+					t.Skip("root reads every file")
+				}
+				os.Chmod(marker, 0)
+			case "foreign root", "foreign marker":
+				path := root
+				if state == "foreign marker" {
+					path = marker
+				}
+				if err := os.Chown(path, os.Getuid()+1, -1); err != nil {
+					t.Skipf("cannot create foreign ownership: %v", err)
+				}
+				t.Cleanup(func() { os.Chown(path, os.Getuid(), -1) })
+			}
+			c := InspectTempRoot(root)
+			if state == "valid" {
+				if !c.Owned || c.Detail != "" {
+					t.Fatalf("valid: %+v", c)
+				}
+				return
+			}
+			if c.Owned || c.Detail == "" {
+				t.Fatalf("unsafe root accepted or silent: %+v", c)
+			}
+			repair := strings.Contains(c.Hint, "rota git tmp-dir")
+			if repair != (state == "unexpected" || state == "oversized marker") {
+				t.Fatalf("repair offered for %s: %+v", state, c)
+			}
+		})
+	}
+}
+
+// Chown fixtures require privilege; this predicate test also runs as a normal
+// user and pins rejection of both foreign and unrecognised ownership metadata.
+type tempRootInfo struct {
+	os.FileInfo
+	stat any
+}
+
+func (f tempRootInfo) Sys() any { return f.stat }
+func TestTempRootOwnershipPredicate(t *testing.T) {
+	for _, tc := range []struct {
+		stat any
+		want bool
+	}{
+		{&syscall.Stat_t{Uid: uint32(os.Getuid())}, true},
+		{&syscall.Stat_t{Uid: uint32(os.Getuid() + 1)}, false},
+		{nil, false},
+	} {
+		if got := mine(tempRootInfo{stat: tc.stat}); got != tc.want {
+			t.Errorf("mine(%+v)=%v, want %v", tc.stat, got, tc.want)
+		}
 	}
 }
