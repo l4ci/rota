@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.42.0 — 2026-12-20
+
+Landing checks now cover freeze recovery and cancelled trains.
+
+### Landing verification
+
+- Gate, train and periodic base checks share one decision function for automatic freeze changes. Existing rules still apply. A reduced or end-to-end-only landing leaves a manual override in place. (#5928)
+- Tests cover 48 combinations of verification evidence and 17 freeze transitions. In two runs, the two-member train model explored the same 41 cancellation and recovery schedules, including cases where the first member had already landed. (#5927, #5929)
+
+### CI
+
+- The gate retry tests no longer count Go environment lookups as test runs when the runner starts without Go paths set. (#5935)
+
+### Stats
+
+13 commits, 8 files changed, +796 −24 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.41.2...v0.42.0
+
 ## v0.41.2 — 2026-12-20
 
 Fixes Codex worker dispatch and keeps multi-author notes readable.
