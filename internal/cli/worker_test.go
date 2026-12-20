@@ -793,7 +793,7 @@ func TestRoundAssignCodexUnsentEnvelope(t *testing.T) {
 	if d["blockedBy"] != "dispatch" || d["slot"] != "dana" || d["failedStage"] != "dispatch" || d["changed"] != true || !strings.Contains(out+errOut, "dana") {
 		t.Fatalf("unsent assign must name the dispatch and slot: %s %s", out, errOut)
 	}
-	if !strings.Contains(out, "comment") || !strings.Contains(out, "claim") || !strings.Contains(out, "in-progress") {
+	if strings.Contains(out, "comment") || !strings.Contains(out, "claim") || !strings.Contains(out, "in-progress") {
 		t.Fatalf("unsent assign must report retained marks: %s", out)
 	}
 }

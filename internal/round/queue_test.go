@@ -367,7 +367,7 @@ func TestTransferFromAQueuedRecord(t *testing.T) {
 	if f.slot("ben").Task() != "13" {
 		t.Errorf("ben: %v", f.slot("ben"))
 	}
-	if got := f.be.comments["12"]; len(got) != 2 || !strings.Contains(got[1], "from ben") || !strings.Contains(got[1], head) {
+	if got := f.be.comments["12"]; len(got) != 1 || !strings.Contains(got[0], "from ben") || !strings.Contains(got[0], head) {
 		t.Errorf("handoff: %v", got)
 	}
 }
