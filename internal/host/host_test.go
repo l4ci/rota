@@ -1716,6 +1716,10 @@ const (
 
 func TestStripDim(t *testing.T) {
 	for in, want := range map[string]string{
+		"\x1b[2m\x1b[38;2;255;255;255mghost\x1b[22mtyped":     "typed",
+		"\x1b[2;38;5;255mghost\x1b[39mstill faint\x1b[mtyped": "typed",
+		"\x1b[90mgray\x1b[37mtyped":                           "typed",
+
 		"❯ " + ghost + "\n":                        "❯ \n",
 		"\x1b[2m❯\x1b[0m \x1b[2mghost\x1b[0m":      "❯ ",
 		"❯ " + grayG:                               "❯ ",

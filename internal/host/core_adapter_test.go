@@ -646,6 +646,36 @@ func TestCoreAdapterStyledObserverAcceptsOnlyDimPlaceholder(t *testing.T) {
 	}
 }
 
+// Codex 0.179.0 on Core 0.1.20 paints the faint attribute before the
+// foreground and background. Only the faint copy is an idle placeholder.
+func TestCoreCodexColoredPlaceholder(t *testing.T) {
+	const prompt = "› Ask Codex to do anything"
+	const white = "\x1b[38;2;255;255;255m"
+	const bg = "\x1b[48;2;65;69;76m"
+	paint := func(intensity string) string {
+		return "\x18\x1b[H\x1b[2J" + bg + "› \x1b[0m" + intensity + white + bg +
+			"Ask Codex to do anything\x1b[0m\x1b[1;3H\x1b[?9001l"
+	}
+	h, f := coreFixture(t)
+	f.cols = len([]rune(prompt))
+	f.screen = prompt + "\n"
+	f.styled = paint("\x1b[2m")
+	handle := coreSpawn(t, h)
+	brief := coreBrief(t, "task")
+	for _, style := range []string{"", "\x1b[2m\x1b[22m", "\x1b[2m\x1b[0m"} {
+		f.styled = paint(style)
+		err := h.Send(context.Background(), "dana", handle, brief)
+		if !errors.Is(err, ErrDraftOnPrompt) || f.sendAttempts != 0 {
+			t.Fatalf("normal text after %q: attempts=%d err=%v", style, f.sendAttempts, err)
+		}
+	}
+	f.styled = paint("\x1b[2m")
+	err := h.Send(context.Background(), "dana", handle, brief)
+	if !errors.Is(err, ErrSubmitted) || f.sends != 1 {
+		t.Fatalf("idle placeholder: sends=%d err=%v", f.sends, err)
+	}
+}
+
 func TestCoreAdapterMissingHandleRequiresProcessProof(t *testing.T) {
 	h, f := coreFixture(t)
 	s := coreSpawn(t, h)

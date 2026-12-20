@@ -140,7 +140,7 @@ func coreStyledComposer(kind string, paint []byte, cols, rows int, plain string)
 		grid[i] = make([]coreCell, cols)
 	}
 	x, y, sx, sy := 0, 0, 0, 0
-	dim := false
+	var dim sgrDimState
 	bg := ""
 	tabs := make([]bool, cols)
 	for column := 8; column < cols; column += 8 {
@@ -246,7 +246,8 @@ func coreStyledComposer(kind string, paint []byte, cols, rows int, plain string)
 				continue
 			}
 			if final == 'p' && arg == "!" {
-				x, y, dim = 0, 0, false
+				x, y = 0, 0
+				dim = sgrDimState{}
 				bg = ""
 				continue
 			}
@@ -405,9 +406,9 @@ func coreStyledComposer(kind string, paint []byte, cols, rows int, plain string)
 				return fail("observer paint wraps outside grid")
 			}
 		}
-		grid[y][x] = coreCell{r: r, dim: dim, bg: bg}
+		grid[y][x] = coreCell{r: r, dim: dim.active(), bg: bg}
 		for n := 1; n < width; n++ {
-			grid[y][x+n] = coreCell{r: ' ', dim: dim, bg: bg}
+			grid[y][x+n] = coreCell{r: ' ', dim: dim.active(), bg: bg}
 		}
 		x += width
 	}
@@ -527,9 +528,9 @@ func coreStyledComposer(kind string, paint []byte, cols, rows int, plain string)
 
 // coreObserverDim validates the SGR groups strictly, then hands them to the
 // shared reader sgrDim, which skips background and underline colour groups.
-func coreObserverDim(params string, dim bool) (bool, error) {
+func coreObserverDim(params string, dim sgrDimState) (sgrDimState, error) {
 	if params == "" {
-		return false, nil
+		return sgrDimState{}, nil
 	}
 	p := strings.Split(params, ";")
 	for i := 0; i < len(p); i++ {
