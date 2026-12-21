@@ -60,10 +60,13 @@ a round is the same idea with the assignment, waiting and merging done by verbs.
 
    Claude usage comes from the OAuth usage endpoint, read through the cache Claude Code's status line writes
    (`/tmp/claude/statusline-usage[-<8 hex of sha256(config dir)>].json`, shared with the herdr `limits` mod).
-   A cache under 5 minutes old is read without a request; files that are symlinks or not yours are ignored.
-   Any failed request (an HTTP error, a transport error, a body that is not usage JSON) writes `<cache>.backoff`
-   holding the `Retry-After` as the server gave it, else 300 seconds. A wait over one hour is capped at
-   one hour when read, never when written. No request goes out for that account until it passes. rota also
+   Rota reuses a valid cache for 5 minutes. It ignores symlinks, files owned by another user and
+   cache files larger than 1 MiB. If the caller cancels a quota check, the next scheduling pass can
+   retry immediately. The cancelled check leaves the shared cache and retry delay unchanged.
+
+   HTTP errors, transport failures and invalid, incomplete or oversized responses trigger a retry delay.
+   Rota stores the server's `Retry-After` value in `<cache>.backoff`, or 300 seconds if none was supplied.
+   It caps the wait at one hour when reading the file. No request goes out for that account until the wait ends. Rota also
    writes `<cache>.reason` (the mod ignores it) so a held backoff keeps saying what went wrong; a backoff
    rota did not write reads `backing off after a failed request (retry in Ns)`. The verdict says why a
    reading is missing: `rate limited (retry in Ns)`, `login expired` (401/403), `usage endpoint returned
