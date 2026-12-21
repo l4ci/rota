@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -467,6 +468,208 @@ func TestUsageCancelledRequestWritesNoBackoff(t *testing.T) {
 	f.defaultFetch(ctx, "a", cfg)
 	if _, err := os.Stat(f.usageCachePath(cfg) + ".backoff"); !os.IsNotExist(err) {
 		t.Errorf("backoff written for a cancelled read: %v", err)
+	}
+}
+
+type usageBody struct {
+	read   func([]byte) (int, error)
+	closed bool
+}
+
+func (b *usageBody) Read(p []byte) (int, error) { return b.read(p) }
+func (b *usageBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func TestUsageBodyCancellationLeavesNextFetchAvailable(t *testing.T) {
+	for _, withPayload := range []bool{false, true} {
+		t.Run(strconv.FormatBool(withPayload), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			read := false
+			body := &usageBody{read: func(p []byte) (int, error) {
+				if read {
+					return 0, io.EOF
+				}
+				read = true
+				cancel()
+				if withPayload {
+					return copy(p, okBody), nil
+				}
+				return 0, ctx.Err()
+			}}
+			first := true
+			f, cfg, calls := usageRig(t, func(*http.Request) (*http.Response, error) {
+				r := resp(200, okBody, nil)
+				if first {
+					first = false
+					r.Body = body
+				}
+				return r, nil
+			})
+			p, why := f.defaultFetch(ctx, "a", cfg)
+			if p != nil || why != "usage read canceled" || !body.closed {
+				t.Fatalf("payload=%v why=%q closed=%v", p, why, body.closed)
+			}
+			for _, suffix := range []string{"", ".backoff", ".reason"} {
+				if _, err := os.Stat(f.usageCachePath(cfg) + suffix); !os.IsNotExist(err) {
+					t.Errorf("canceled read left %q: %v", suffix, err)
+				}
+			}
+			if p, why := f.defaultFetch(context.Background(), "a", cfg); p == nil || why != "" || *calls != 2 {
+				t.Fatalf("next payload=%v why=%q calls=%d", p, why, *calls)
+			}
+		})
+	}
+}
+
+func TestUsageBodyReadErrorRejectsValidPrefixAndRecovers(t *testing.T) {
+	body := &usageBody{read: func(p []byte) (int, error) {
+		return copy(p, okBody), io.ErrUnexpectedEOF
+	}}
+	first := true
+	f, cfg, calls := usageRig(t, func(*http.Request) (*http.Response, error) {
+		r := resp(200, okBody, nil)
+		if first {
+			first = false
+			r.Body = body
+		}
+		return r, nil
+	})
+	now := time.Now()
+	f.opts.Now = func() time.Time { return now }
+	p, why := f.defaultFetch(context.Background(), "a", cfg)
+	if p != nil || why != usageGetFailure || !body.closed {
+		t.Fatalf("payload=%v why=%q closed=%v", p, why, body.closed)
+	}
+	cache := f.usageCachePath(cfg)
+	if _, err := os.Stat(cache); !os.IsNotExist(err) {
+		t.Errorf("partial body cached: %v", err)
+	}
+	if b, err := os.ReadFile(cache + ".backoff"); err != nil || string(b) != "300\n" {
+		t.Fatalf("backoff=%q err=%v", b, err)
+	}
+	if p, why := f.defaultFetch(context.Background(), "a", cfg); p != nil || why != usageGetFailure || *calls != 1 {
+		t.Fatalf("held payload=%v why=%q calls=%d", p, why, *calls)
+	}
+	now = now.Add(10 * time.Minute)
+	if p, why := f.defaultFetch(context.Background(), "a", cfg); p == nil || why != "" || *calls != 2 {
+		t.Fatalf("next payload=%v why=%q calls=%d", p, why, *calls)
+	}
+	for _, suffix := range []string{".backoff", ".reason"} {
+		if _, err := os.Stat(cache + suffix); !os.IsNotExist(err) {
+			t.Errorf("successful fetch left %q: %v", suffix, err)
+		}
+	}
+}
+
+func TestUsageErrorResponseDoesNotReadBody(t *testing.T) {
+	for _, code := range []int{401, 403, 429, 500} {
+		t.Run(strconv.Itoa(code), func(t *testing.T) {
+			reads := 0
+			body := &usageBody{read: func([]byte) (int, error) {
+				reads++
+				return 0, io.ErrUnexpectedEOF
+			}}
+			f, cfg, _ := usageRig(t, func(*http.Request) (*http.Response, error) {
+				r := resp(code, "", map[string]string{"Retry-After": "120"})
+				r.Body = body
+				return r, nil
+			})
+			p, why := f.defaultFetch(context.Background(), "a", cfg)
+			want := "login expired"
+			if code == 429 {
+				want = "rate limited (retry in 120s)"
+			} else if code == 500 {
+				want = "usage endpoint returned 500"
+			}
+			if p != nil || why != want || reads != 0 || !body.closed {
+				t.Errorf("payload=%v why=%q reads=%d closed=%v", p, why, reads, body.closed)
+			}
+			if b, err := os.ReadFile(f.usageCachePath(cfg) + ".backoff"); err != nil || string(b) != "120\n" {
+				t.Errorf("backoff=%q err=%v", b, err)
+			}
+		})
+	}
+}
+
+func TestUsageResponseSizeLimit(t *testing.T) {
+	const limit = 1 << 20
+	for _, size := range []int{limit - 1, limit, limit + 1, 2 * limit} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			prefix, suffix := `{"five_hour":{},"padding":"`, `"}`
+			payload := prefix + strings.Repeat("x", size-len(prefix)-len(suffix)) + suffix
+			read := 0
+			rd := strings.NewReader(payload)
+			body := &usageBody{read: func(p []byte) (int, error) {
+				n, err := rd.Read(p)
+				read += n
+				return n, err
+			}}
+			f, cfg, calls := usageRig(t, func(*http.Request) (*http.Response, error) {
+				r := resp(200, "", nil)
+				r.Body = body
+				return r, nil
+			})
+			p, why := f.defaultFetch(context.Background(), "a", cfg)
+			if !body.closed || read > limit+1 {
+				t.Errorf("closed=%v bytes read=%d", body.closed, read)
+			}
+			if size > limit {
+				if p != nil || why != usageGetFailure {
+					t.Fatalf("oversized payload=%v why=%q", p != nil, why)
+				}
+				if _, err := os.Stat(f.usageCachePath(cfg)); !os.IsNotExist(err) {
+					t.Errorf("oversized body cached: %v", err)
+				}
+				return
+			}
+			if p == nil || why != "" {
+				t.Fatalf("payload=%v why=%q", p != nil, why)
+			}
+			b, err := os.ReadFile(f.usageCachePath(cfg))
+			want := payload
+			if len(want) < limit {
+				want += "\n"
+			}
+			if err != nil || string(b) != want {
+				t.Fatalf("cached bytes=%d want=%d err=%v", len(b), len(want), err)
+			}
+			if p, why := f.defaultFetch(context.Background(), "a", cfg); p == nil || why != "" || *calls != 1 {
+				t.Errorf("cache payload=%v why=%q calls=%d", p != nil, why, *calls)
+			}
+		})
+	}
+}
+
+func TestUsageOversizedValidPrefixesAreRejected(t *testing.T) {
+	const limit = 1 << 20
+	for _, source := range []string{"response", "cache"} {
+		for _, tail := range []string{" ", "x"} {
+			t.Run(source+"/"+tail, func(t *testing.T) {
+				payload := okBody + strings.Repeat(" ", limit-len(okBody)) + tail
+				f, cfg, calls := usageRig(t, func(*http.Request) (*http.Response, error) {
+					if source == "response" {
+						return resp(200, payload, nil), nil
+					}
+					return resp(200, okBody, nil), nil
+				})
+				if source == "cache" {
+					if err := os.WriteFile(f.usageCachePath(cfg), []byte(payload), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				p, why := f.defaultFetch(context.Background(), "a", cfg)
+				if source == "response" {
+					if p != nil || why != usageGetFailure {
+						t.Errorf("oversized prefix accepted: payload=%v why=%q", p != nil, why)
+					}
+				} else if p == nil || why != "" || *calls != 1 {
+					t.Errorf("oversized cache trusted: payload=%v why=%q calls=%d", p != nil, why, *calls)
+				}
+			})
+		}
 	}
 }
 
