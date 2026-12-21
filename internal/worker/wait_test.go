@@ -537,14 +537,14 @@ func TestDispatchAndPollClearSeen(t *testing.T) {
 		UpdateSlot(dir, "w1", func(s *Slot) { s.MarkState("done", ""); s.SetSeen(seenKey(StateDone, "x")) })
 	}
 	set()
-	if err := recordDispatch(dir, "w1", "w9:t1", "", "", nil, 0, "now"); err != nil {
+	if err := recordDispatch(dir, "w1", "w9:t1", "", "", nil, 0, "now", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := seenField(dir, "w1", "seen"); got != "" {
 		t.Errorf("relay kept seen = %q", got)
 	}
 	set()
-	if err := recordDispatch(dir, "w1", "w9:t1", "#5", "", nil, 0, "now"); err != nil {
+	if err := recordDispatch(dir, "w1", "w9:t1", "#5", "", nil, 0, "now", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := seenField(dir, "w1", "seen"); got != "" {
@@ -831,7 +831,7 @@ func TestWaitIgnoresADeathReadFromAReplacedHandle(t *testing.T) {
 		captures++
 		switch captures {
 		case 1: // dispatch lands mid-classification: new handle, same pane read
-			if err := recordDispatch(dir, "w1", "w9:new", "42", "", nil, 0, "2026-10-02T15:04:05Z"); err != nil {
+			if err := recordDispatch(dir, "w1", "w9:new", "42", "", nil, 0, "2026-10-02T15:04:05Z", ""); err != nil {
 				t.Error(err)
 			}
 		case 3: // the next classification reads the new, live session
@@ -873,7 +873,7 @@ func TestWaitStaleHandleRewatchAfterLostStreamsDoesNotPanic(t *testing.T) {
 			// A dispatch moves the slot to a new session while the old
 			// pane's death is being read.
 			dispatched = true
-			if err := recordDispatch(dir, "w1", "w9:new", "42", "", nil, 0, "2026-10-02T15:04:05Z"); err != nil {
+			if err := recordDispatch(dir, "w1", "w9:new", "42", "", nil, 0, "2026-10-02T15:04:05Z", ""); err != nil {
 				t.Error(err)
 			}
 		case dispatched && h.watches > maxResubscribe+1: // after the stale re-watch
@@ -902,7 +902,7 @@ func TestPollIgnoresADeathReadFromAReplacedHandle(t *testing.T) {
 	var once sync.Once
 	h.onCapture = func(string) {
 		once.Do(func() {
-			if err := recordDispatch(dir, "w1", "w9:new", "42", "", nil, 0, "2026-10-02T15:04:05Z"); err != nil {
+			if err := recordDispatch(dir, "w1", "w9:new", "42", "", nil, 0, "2026-10-02T15:04:05Z", ""); err != nil {
 				t.Error(err)
 			}
 		})

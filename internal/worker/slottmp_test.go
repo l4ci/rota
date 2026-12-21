@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/roundlease"
 )
@@ -46,7 +47,7 @@ func TestSlotTmpRoundScratchSeparateAttempts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := e.slotTmpEnv(bg, w.dir, "w1")
+	a, first, err := e.slotTmpEnv(bg, w.dir, "w1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,11 +55,11 @@ func TestSlotTmpRoundScratchSeparateAttempts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := e.slotTmpEnv(bg, w.dir, "w1")
+	b, second, err := e.slotTmpEnv(bg, w.dir, "w1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(a) == 0 || len(b) == 0 || a[0] == b[0] {
+	if first != "first" || second != "second" || len(a) == 0 || len(b) == 0 || a[0] == b[0] {
 		t.Fatalf("attempts share scratch: %v %v", a, b)
 	}
 	buf, err := os.ReadFile(filepath.Join(strings.TrimPrefix(b[0], "TMPDIR="), rotatree.ScratchMarker))
@@ -86,18 +87,46 @@ func TestRoundScratchSessionAttemptRequiresSuccessfulDispatch(t *testing.T) {
 		}
 	}
 	bind("12", "first")
-	if err := recordDispatch(w.dir, "w1", "old", "12", "", nil, 0, ""); err != nil {
+	if err := recordDispatch(w.dir, "w1", "old", "12", "", nil, 0, "", "first"); err != nil {
 		t.Fatal(err)
 	}
 	check("first")
 	bind("13", "second")
 	check("")
-	if err := recordDispatch(w.dir, "w1", "old", "", "", nil, 0, ""); err != nil {
+	if err := recordDispatch(w.dir, "w1", "old", "", "", nil, 0, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	check("")
-	if err := recordDispatch(w.dir, "w1", "new", "13", "", nil, 0, ""); err != nil {
+	// A concurrent rebind after allocation invalidates the spawn evidence.
+	if err := recordDispatch(w.dir, "w1", "new", "13", "", nil, 0, "", "earlier"); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+	if err := recordDispatch(w.dir, "w1", "new", "13", "", nil, 0, "", "second"); err != nil {
 		t.Fatal(err)
 	}
 	check("second")
+}
+
+func TestRoundScratchRelayWithTaskNeverProvesReplacement(t *testing.T) {
+	dir := gittest.Project(t, `{}`)
+	goInit(t, dir, InitOpts{Slots: 1, Base: "main"})
+	f := tmuxFake()
+	e := envWith(f)
+	if _, err := e.Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "task\n"), Task: "12"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpdateSlot(dir, "w1", func(s *Slot) { s.Bind(Binding{Task: "13", Attempt: "second"}) }); err != nil {
+		t.Fatal(err)
+	}
+	f.calls = nil
+	if _, err := e.Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "relay\n"), Task: "13", Relay: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.calls, ","); got != "send w1 w9:t7" {
+		t.Fatalf("expected unchanged session: %s", got)
+	}
+	if got := LoadRegistryTolerant(dir).Slot("w1").SessionAttempt(); got != "" {
+		t.Fatalf("relay credited old handle to new attempt %q", got)
+	}
 }

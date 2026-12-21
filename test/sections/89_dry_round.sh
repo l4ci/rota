@@ -250,9 +250,15 @@ rc=0; OUT="$(dyj worker gate ben --base main --approval e1)" || rc=$?
 [ "$(jget data.verdict <<<"$OUT")" = "pass" ] && [ "$(jget data.changed <<<"$OUT")" = "true" ] || fail "dry round: pass and changed: $OUT"
 python3 -c '
 import json, sys
-line = json.loads(open(sys.argv[1]).read().splitlines()[-1])
-sys.exit(0 if line["gate"] == "merge-approval" and line["note"] == "approve" and line["escalation"] == "e1" else 1)' "$DY/.rota/gate-audit.jsonl" \
-  || fail "dry round: the audit line should quote the answer and name e1: $(cat "$DY/.rota/gate-audit.jsonl")"
+rows = [json.loads(line) for line in open(sys.argv[1])]
+approval = [r for r in rows if r["gate"] == "merge-approval"]
+assert len(approval) == 1 and approval[0]["note"] == "approve" and approval[0]["escalation"] == "e1", approval
+cleanup = [r for r in rows if r["verb"] == "landed-cleanup"]
+assert len(cleanup) == 1 and cleanup[0]["gate"] == "outcome", cleanup
+assert cleanup[0]["target"] == "ben/f01-first" and "round=1 issue=F01 " in cleanup[0]["note"], cleanup
+assert "removed=" in cleanup[0]["note"] and "bytes=" in cleanup[0]["note"], cleanup
+assert rows.index(approval[0]) < rows.index(cleanup[0])' "$DY/.rota/gate-audit.jsonl" \
+  || fail "dry round: missing or incorrect approval and cleanup audit records: $(cat "$DY/.rota/gate-audit.jsonl")"
 [ "$(git -C "$DY" rev-parse HEAD)" = "$(git -C "$ORIGIN" rev-parse main)" ] || fail "dry round: the merged base should match origin/main"
 pass "gate: reuses the approval request, refreshes the report, then merges with the answer in the audit line"
 
