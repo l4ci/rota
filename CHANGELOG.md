@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.43.0 — 2026-12-21
+
+Automatic cleanup after merges and fewer duplicate reports
+
+## Round cleanup
+
+- After a gate or train confirms a merge, rota can immediately remove private scratch tied to that assignment and delete a local branch fully merged into the target base. Live sessions, checked-out branches and worktrees stay protected. Unmarked files stay for ordinary `rota reap`. The tick and the `landed-cleanup` audit entry report removals and bytes freed. (#5934)
+- `rota doctor` adds a `temp-root` check. Both doctor and reap explain how to safely restore an overwritten temp-root `.gitignore`. (#5933)
+
+## Reviews and issue comments
+
+- Gate and review reports go to the PR when one exists. Only when there is no PR do they go to linked items, including file-backed items. Failed lookups stay pending. `rota verdict add --kind review-combined` records spec and quality decisions in one recoverable report. (#5938)
+- The claim replaces the extra assignment comment. Research findings must belong to the current assignment. Compact `[v1]` acceptance marks store a fingerprint of the criterion text to detect edits. (#5938)
+
+## Upgrade notes
+
+- Upgrade all workers together. Rota still reads older marks, but older binaries may miss new marks and combined reports. Finish active research assignments before upgrading if the tracker cannot identify the current claim. No configuration migration is required.
+- `rota review prepare` accepts `--branch` to identify a review export for cleanup. It exits 4 if the owning branch no longer matches the requested commit and 5 if recording ownership fails. Custom gates can use `ROTA_SCRATCH_OWNERS` to write `.rota-scratch.json` for their own private artifacts.
+
+## Stats
+
+22 commits, 111 files changed, +4723 −278 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.42.0...v0.43.0
+
 ## v0.42.0 — 2026-12-20
 
 Landing checks now cover freeze recovery and cancelled trains.
