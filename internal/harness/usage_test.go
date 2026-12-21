@@ -117,7 +117,7 @@ func TestCodexUsageOnlyEmptyEventsIsAnError(t *testing.T) {
 }
 
 func TestEachLinePreservesFragmentsAndUnterminatedEOF(t *testing.T) {
-	for _, size := range []int{0, 1, (32 << 10) - len("tail"), (32 << 10) - 1, 32 << 10, (32 << 10) + 1, (2 << 20) + 113} {
+	for _, size := range []int{0, 1, transcriptBufferSize - len("tail"), transcriptBufferSize - 1, transcriptBufferSize, transcriptBufferSize + 1, (2 << 20) + 113} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			p := filepath.Join(t.TempDir(), "lines.jsonl")
 			want := []string{"\n", strings.Repeat("x", size) + "\n", "\r\n", strings.Repeat("y", size) + "tail"}

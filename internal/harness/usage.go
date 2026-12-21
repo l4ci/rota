@@ -38,6 +38,9 @@ func TranscriptUsage(kind, path string) (Tokens, []string, error) {
 	return Tokens{}, nil, errors.New("no usage reader for harness " + kind)
 }
 
+// Small subagent transcripts are common. Larger rows use the overflow buffer.
+const transcriptBufferSize = 8 << 10
+
 // eachLine calls fn with every line of the file; long lines are fine.
 // The line is valid only until fn returns.
 func eachLine(path string, fn func([]byte)) error {
@@ -46,7 +49,7 @@ func eachLine(path string, fn func([]byte)) error {
 		return err
 	}
 	defer f.Close()
-	r := bufio.NewReaderSize(f, 32<<10)
+	r := bufio.NewReaderSize(f, transcriptBufferSize)
 	var pending bytes.Buffer
 	for {
 		line, err := r.ReadSlice('\n')
