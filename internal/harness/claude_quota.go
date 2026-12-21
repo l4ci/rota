@@ -230,6 +230,8 @@ func (f *claudeFetch) defaultFetch(ctx context.Context, name, configDir string) 
 // usageMaxAge is how long the shared usage cache counts as fresh.
 const usageMaxAge = 5 * time.Minute
 
+const usageMaxBytes = 1 << 20
+
 // defaultBackoff is the wait after a failed request without a Retry-After;
 // maxBackoff caps a wait when it is read, never when it is written, so the
 // file keeps what the server said.
@@ -265,8 +267,8 @@ func (f *claudeFetch) openOwned(path string) ([]byte, time.Time, bool) {
 	if err != nil || !st.Mode().IsRegular() || !f.mine(st) {
 		return nil, time.Time{}, false
 	}
-	b, err := io.ReadAll(io.LimitReader(fh, 1<<20))
-	if err != nil {
+	b, err := io.ReadAll(io.LimitReader(fh, usageMaxBytes+1))
+	if err != nil || len(b) > usageMaxBytes {
 		return nil, time.Time{}, false
 	}
 	return b, st.ModTime(), true
@@ -310,7 +312,9 @@ func (f *claudeFetch) fetchUsage(ctx context.Context, configDir string) (*jsonx.
 		return f.failed(cache, "", reasonUnreachable)
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
+	if ctx.Err() != nil {
+		return nil, "usage read canceled"
+	}
 	if resp.StatusCode != http.StatusOK {
 		retryAfter := resp.Header.Get("Retry-After")
 		switch resp.StatusCode {
@@ -321,6 +325,13 @@ func (f *claudeFetch) fetchUsage(ctx context.Context, configDir string) (*jsonx.
 		}
 		return f.failed(cache, retryAfter, fmt.Sprintf("usage endpoint returned %d", resp.StatusCode))
 	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, usageMaxBytes+1))
+	if ctx.Err() != nil {
+		return nil, "usage read canceled"
+	}
+	if err != nil || len(b) > usageMaxBytes {
+		return f.failed(cache, "", reasonUnreachable)
+	}
 	o := parseUsage(b)
 	if o == nil {
 		v, err := jsonx.Decode(b)
@@ -330,7 +341,12 @@ func (f *claudeFetch) fetchUsage(ctx context.Context, configDir string) (*jsonx.
 		return f.failed(cache, "", "unexpected payload")
 	}
 	_ = os.MkdirAll(filepath.Dir(cache), 0o755)
-	if fsio.WriteFileAtomic(cache, append(bytes.TrimSpace(b), '\n')) == nil {
+	b = bytes.TrimSpace(b)
+	// Keep the cache readable under the same cap, including its usual newline.
+	if len(b) < usageMaxBytes {
+		b = append(b, '\n')
+	}
+	if fsio.WriteFileAtomic(cache, b) == nil {
 		_ = os.Remove(cache + ".backoff")
 		_ = os.Remove(cache + ".reason")
 	}

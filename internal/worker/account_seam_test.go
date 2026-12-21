@@ -108,3 +108,48 @@ func TestConfigDirlessAccountIsMeteredNotUnknown(t *testing.T) {
 		t.Errorf("Pick = %q, true; want no pick while every account is cooling", got)
 	}
 }
+
+func TestAccountMetersRetryAfterCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		interrupt bool
+		want      string
+		reads     int
+	}{
+		{"caller canceled", true, usagelimit.VerdictFree, 2},
+		{"ordinary failure", false, usagelimit.VerdictUnknown, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+			later := now.Add(time.Hour)
+			free := quotaFake(map[string]float64{"one": 20}, &later)
+			reads := 0
+			acc := &Accounts{
+				Env: Env{
+					Config: memConfig(t, `{"round":{"accounts":[{"name":"one","configDir":"/a/one"}]}}`),
+					Now:    func() time.Time { return now },
+					Home:   func() (string, error) { return "/home/u", nil },
+					Getenv: func(string) string { return "" },
+				},
+				Read: func(ctx context.Context, r harness.QuotaReporter, req harness.QuotaRequest, opts harness.QuotaOptions) harness.QuotaSnapshot {
+					reads++
+					if reads == 1 {
+						if tc.interrupt {
+							cancel()
+						}
+						return harness.QuotaSnapshot{Status: "unavailable"}
+					}
+					return free(ctx, r, req, opts)
+				},
+			}
+			if got := acc.Meters(ctx, "unused"); len(got) != 1 || got[0].Verdict != usagelimit.VerdictUnknown {
+				t.Fatalf("first read = %+v, want unknown", got)
+			}
+			if got := acc.Meters(context.Background(), "unused"); len(got) != 1 || got[0].Verdict != tc.want || reads != tc.reads {
+				t.Fatalf("retry = %+v after %d reads, want %s after %d", got, reads, tc.want, tc.reads)
+			}
+		})
+	}
+}

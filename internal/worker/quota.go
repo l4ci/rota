@@ -114,6 +114,12 @@ func (q *Quotas) MetersWith(ctx context.Context, root string, kinds []string, ex
 		m := QuotaMeter(row, now)
 		m.Name = ref.Name
 		out[ref] = m
+		// A caller that stopped waiting learned nothing about account
+		// availability. Allow a fresh call to retry immediately while
+		// keeping completed readings and the usual TTL for real failures.
+		if ctx.Err() != nil && m.Verdict == usagelimit.VerdictUnknown {
+			continue
+		}
 		q.cache[meterKey{ref, homes[ref]}] = cachedMeter{m, now}
 	}
 	return out

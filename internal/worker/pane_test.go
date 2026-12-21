@@ -88,11 +88,13 @@ func TestSentinelScanDoesNotJoinCaptureInsideLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	guards := map[string]bool{"lastSentinel": true, "scanSentinels": true}
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != "lastSentinel" {
+		if !ok || !guards[fn.Name.Name] {
 			continue
 		}
+		delete(guards, fn.Name.Name)
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			switch n.(type) {
 			case *ast.ForStmt, *ast.RangeStmt:
@@ -115,9 +117,10 @@ func TestSentinelScanDoesNotJoinCaptureInsideLoop(t *testing.T) {
 			}
 			return true
 		})
-		return
 	}
-	t.Fatal("lastSentinel declaration not found: source guard checked no scanner")
+	for name := range guards {
+		t.Errorf("%s declaration not found: source guard missed a scanner", name)
+	}
 }
 
 type sentinelReadCounter struct {
