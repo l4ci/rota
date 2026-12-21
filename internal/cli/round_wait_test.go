@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/l4ci/rota/internal/host"
 )
@@ -79,3 +80,12 @@ func (h *movingHost) ReadPane(context.Context, string, string, int) (host.PaneRe
 }
 
 func (h *movingHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(h) }
+
+func TestWaitTimeoutMessage(t *testing.T) {
+	if got := waitTimeoutMessage(101*time.Millisecond, 0); got != "timed out after 101ms before the first poll completed" {
+		t.Errorf("incomplete poll: %s", got)
+	}
+	if got := waitTimeoutMessage(3*time.Second, 1); got != "timed out after 3s, no slot needs attention" {
+		t.Errorf("completed poll: %s", got)
+	}
+}

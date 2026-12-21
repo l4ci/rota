@@ -160,7 +160,10 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 			if ctx.Err() != nil {
 				return
 			}
-			e.Sleep(time.Duration(lost) * time.Second)
+			e.pollPause(ctx, time.Duration(lost)*time.Second)
+			if ctx.Err() != nil {
+				return
+			}
 		}
 		fmt.Fprintf(e.Stderr, "rota: herdr event stream lost (%s); polling instead\n", strings.TrimSpace(cause.Error()))
 	}
@@ -247,6 +250,9 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 	}
 wait:
 	for {
+		if ctx.Err() != nil {
+			return stop()
+		}
 		// The event and the stamps it is weighed against are read again on every
 		// pass: a `worker send` during a long wait must be seen by it.
 		refreshEvents(LoadRegistryTolerant(root), targets)
@@ -265,7 +271,11 @@ wait:
 			// contact is probed once more first, and a live read ends it.
 			if r.State == StateUnverifiable && !reprobed[r.Name] && overdue(r.Name) {
 				reprobed[r.Name] = true
-				if again, _, _ := e.classify(ctx, h, []pollTarget{targetOf(targets, r.Name)}, o.Settle, o.Lines, memo); len(again) == 1 && ctx.Err() == nil {
+				again, _, _ := e.classify(ctx, h, []pollTarget{targetOf(targets, r.Name)}, o.Settle, o.Lines, memo)
+				if ctx.Err() != nil {
+					return stop()
+				}
+				if len(again) == 1 {
 					r = again[0]
 				}
 			}
@@ -378,9 +388,9 @@ wait:
 			// read only finished turns did not settle, so pause here.
 			switch {
 			case o.Settle <= 0:
-				e.Sleep(time.Second)
+				e.pollPause(ctx, time.Second)
 			case !slept:
-				e.Sleep(o.Settle)
+				e.pollPause(ctx, o.Settle)
 			}
 			continue
 		}

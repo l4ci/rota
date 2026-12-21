@@ -312,6 +312,9 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 	before := ChangeCount(root)
 
 	rows, _, _ := e.classify(ctx, h, targets, o.Settle, o.Lines, nil)
+	if ctx.Err() != nil {
+		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
+	}
 	e.noteRelayEcho(root, targets, e.Now())
 	listing := &prListing{}
 	rows, notes := e.promoteIdleWithPR(ctx, root, rows, listing)
@@ -741,6 +744,24 @@ func targetOf(targets []pollTarget, name string) pollTarget {
 	return pollTarget{}
 }
 
+// pollPause lets a timeout or signal interrupt both the settle gap and
+// the pauses between observations. Callers discard a partial observation.
+func (e Env) pollPause(ctx context.Context, d time.Duration) {
+	if !e.defaultSleep {
+		e.Sleep(d)
+		return
+	}
+	if d <= 0 || ctx.Err() != nil {
+		return
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+}
+
 // Keep a single capture per slot. The second pass replaces it after
 // comparing movement, so a large scrollback need not survive both passes.
 type pollSample struct {
@@ -834,7 +855,7 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 		return nil, false, false
 	}
 	if needSettle {
-		e.Sleep(settle)
+		e.pollPause(ctx, settle)
 		slept = true
 	}
 

@@ -1,0 +1,88 @@
+package worker
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/host"
+)
+
+func TestWaitDeadlineInterruptsPollPauses(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		settle    time.Duration
+		wantReads int
+	}{
+		{"between captures", 3 * time.Second, 1},
+		{"between polls", 0, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+			h := newWaitHost("tmux")
+			h.set("w1", "working", host.AgentStatus{State: host.StatusWorking})
+			reads := 0
+			h.onCapture = func(string) { reads++ }
+			e := envWith(h)
+			e.Sleep, e.Now = nil, nil // Exercise the production timer.
+			res, err := e.Wait(bg, dir, WaitOpts{Timeout: 100 * time.Millisecond, Settle: tc.settle})
+			if err != nil || !res.TimedOut || reads != tc.wantReads {
+				t.Fatalf("wait = %+v, %v, captures = %d", res, err, reads)
+			}
+			if res.Waited >= time.Second {
+				t.Errorf("100ms deadline waited through the pause (%v)", res.Waited)
+			}
+			if tc.settle == 0 {
+				if len(res.Slots) != 1 || res.Slots[0].State != StateBusy {
+					t.Fatalf("missing last complete poll: %+v", res.Slots)
+				}
+			} else if len(res.Slots) != 0 {
+				t.Fatalf("reported partial poll: %+v", res.Slots)
+			}
+		})
+	}
+}
+
+func TestPollCancelledDuringSettleLeavesCompletionForRetry(t *testing.T) {
+	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+	h := newWaitHost("tmux")
+	h.set("w1", "ROTA-DONE w1 https://github.com/o/r/pull/42", host.AgentStatus{})
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	e := envWith(h)
+	e.Sleep = func(time.Duration) { cancel() }
+	before := ChangeCount(dir)
+	result, err := e.Poll(ctx, dir, PollOpts{Settle: time.Second})
+	if exitOf(err) != exitcode.ExitFailed || len(result.Slots) != 0 || ChangeCount(dir) != before {
+		t.Fatalf("interrupted poll = %+v, %v, count %d -> %d", result, err, before, ChangeCount(dir))
+	}
+	result, err = envWith(h).Poll(bg, dir, PollOpts{})
+	if err != nil || len(result.Slots) != 1 || result.Slots[0].State != StateDone || !result.Changed {
+		t.Fatalf("retry = %+v, %v", result, err)
+	}
+}
+
+func TestWaitCancelStopsStreamRetries(t *testing.T) {
+	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+	h := newWaitHost("herdr")
+	h.set("w1", "working", host.AgentStatus{State: host.StatusWorking})
+	h.watchFn = func(n int) (host.Watch, error) {
+		if n == 1 {
+			return lostWatch{err: host.ErrStreamLost}, nil
+		}
+		return nil, host.ErrStreamLost
+	}
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	e := envWith(watcherHost{h})
+	e.Sleep = func(d time.Duration) {
+		if d == time.Second {
+			cancel() // First backoff after a failed subscription.
+		}
+	}
+	res, err := e.Wait(ctx, dir, WaitOpts{Timeout: 5 * time.Second})
+	if exitOf(err) != exitcode.ExitFailed || res.TimedOut || h.watches != 2 {
+		t.Fatalf("cancelled retry = %+v, %v, subscriptions = %d", res, err, h.watches)
+	}
+}

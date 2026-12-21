@@ -57,7 +57,7 @@ func roundWait(fs *flag.FlagSet) RunFunc {
 			d.Set("timedOut", true)
 			d.Set("waited", res.Waited.Seconds())
 			d.Set("slots", rows)
-			msg := fmt.Sprintf("timed out after %.0fs, no slot needs attention", res.Waited.Seconds())
+			msg := waitTimeoutMessage(res.Waited, len(rows))
 			text = append(append(text, trainNudgeLines(nudges)...), msg)
 			return Result{Data: d, Text: strings.Join(text, "\n")}, Failed("%s", msg)
 		}
@@ -79,6 +79,17 @@ func roundWait(fs *flag.FlagSet) RunFunc {
 		}
 		return Result{Data: d, Text: strings.Join(append(lines, trainNudgeLines(nudges)...), "\n")}, nil
 	}
+}
+
+func waitTimeoutMessage(waited time.Duration, slots int) string {
+	elapsed := fmt.Sprintf("%.0fs", waited.Seconds())
+	if waited > 0 && waited < time.Second {
+		elapsed = max(time.Millisecond, waited.Round(time.Millisecond)).String()
+	}
+	if slots == 0 {
+		return "timed out after " + elapsed + " before the first poll completed"
+	}
+	return "timed out after " + elapsed + ", no slot needs attention"
 }
 
 // unverifiableAfter is how long a slot may stay unverifiable before a wait
