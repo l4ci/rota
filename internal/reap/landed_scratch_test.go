@@ -108,7 +108,7 @@ func TestRoundScratchCleanupFreshOwned(t *testing.T) {
 }
 
 func TestRoundScratchCleanupSafety(t *testing.T) {
-	for _, mode := range []string{"live process", "unknown processes", "nil processes", "host unknown", "refresh error", "nil refresh", "git error", "new worktree", "host agent", "root symlink", "ancestor symlink", "directory symlink", "marker symlink", "payload symlink", "changed marker", "replaced marker", "replaced directory", "changed files", "different attempt", "different round", "different PR", "different head", "same SHA other PR", "partial owner", "duplicate owner", "unknown kind", "wrong path", "traversal path", "duplicate JSON", "ambiguous casing", "trailing JSON", "unknown JSON field", "incomplete owner", "legacy", "public directory", "public marker", "missing landing", "missing attempt", "missing root marker"} {
+	for _, mode := range []string{"live process", "unknown processes", "nil processes", "host unknown", "refresh error", "nil refresh", "git error", "new worktree", "host agent", "root symlink", "ancestor symlink", "directory symlink", "marker symlink", "changed marker", "replaced marker", "replaced directory", "changed files", "different attempt", "different round", "different PR", "different head", "same SHA other PR", "partial owner", "duplicate owner", "unknown kind", "wrong path", "traversal path", "duplicate JSON", "ambiguous casing", "trailing JSON", "unknown JSON field", "incomplete owner", "legacy", "public directory", "public marker", "missing landing", "missing verified head", "missing attempt", "missing root marker"} {
 		t.Run(mode, func(t *testing.T) {
 			in, req, path := scratchFixture(t, "review")
 			marker := filepath.Join(path, rotatree.ScratchMarker)
@@ -166,10 +166,6 @@ func TestRoundScratchCleanupSafety(t *testing.T) {
 					t.Fatal(err)
 				}
 				if err := os.Symlink(target, marker); err != nil {
-					t.Fatal(err)
-				}
-			case "payload symlink":
-				if err := os.Symlink(t.TempDir(), filepath.Join(path, "link")); err != nil {
 					t.Fatal(err)
 				}
 			case "changed marker":
@@ -258,6 +254,9 @@ func TestRoundScratchCleanupSafety(t *testing.T) {
 				if err := os.Chmod(marker, 0644); err != nil {
 					t.Fatal(err)
 				}
+			case "missing verified head":
+				req.LandedOwners = []rotatree.ScratchOwner{{Round: req.Round, Slot: req.Slot, Attempt: req.Attempt, Issue: req.Issue, Branch: req.Branch, PR: req.PR, Head: req.Head}}
+				req.Head = ""
 			case "missing landing":
 				req.MergeCommit = ""
 			case "missing attempt":
@@ -383,5 +382,77 @@ func TestRoundScratchManagedScopeOnly(t *testing.T) {
 		if _, err := os.Stat(dir); err != nil {
 			t.Fatalf("protected path %s: %v", dir, err)
 		}
+	}
+}
+
+func TestRoundScratchReviewUnlinksPayloadWithoutFollowingIt(t *testing.T) {
+	in, req, path := scratchFixture(t, "review")
+	outside := t.TempDir()
+	keep := filepath.Join(outside, "keep")
+	if err := os.WriteFile(keep, []byte("outside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{"references": "../references", "external": outside, "loop": "."} {
+		if err := os.Symlink(target, filepath.Join(path, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := CleanupLandedScratch(context.Background(), in, req)
+	if len(got.Removed) != 1 {
+		t.Fatalf("review export held: %+v", got)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("review left behind: %v", err)
+	}
+	if data, err := os.ReadFile(keep); err != nil || string(data) != "outside" {
+		t.Fatalf("link target changed: %q, %v", data, err)
+	}
+}
+
+func TestRoundScratchRechecksSessionAndProcesses(t *testing.T) {
+	for _, mode := range []string{"same session", "parked live session", "late process", "late process error", "reassigned"} {
+		t.Run(mode, func(t *testing.T) {
+			in, req, path := scratchFixture(t, "worker")
+			if err := os.Chmod(filepath.Join(in.TempRoot, rotatree.IgnoreFile), 0644); err != nil {
+				t.Fatal(err)
+			}
+			reads := 0
+			in.Refresh = func(context.Context) (*round.Report, error) {
+				row := round.Row{Name: "ben", Registered: true, Branch: "park/ben"}
+				switch mode {
+				case "same session":
+					row.Issue = req.Issue
+					row.Branch = req.Branch
+				case "parked live session":
+					row.Agent = "ben"
+				case "reassigned":
+					row.Agent = "ben"
+					row.Issue = "13"
+					row.Branch = "ben/13"
+				}
+				return &round.Report{Rows: []round.Row{row}}, nil
+			}
+			in.ProcessUses = func() ([]ProcUse, error) {
+				reads++
+				if reads > 1 {
+					if mode == "late process" {
+						return []ProcUse{{PID: 42, Paths: []string{filepath.Join(path, "payload")}}}, nil
+					}
+					if mode == "late process error" {
+						return nil, errors.New("late read failed")
+					}
+				}
+				return nil, nil
+			}
+			got := CleanupLandedScratch(context.Background(), in, req)
+			_, err := os.Lstat(path)
+			if mode == "reassigned" {
+				if !os.IsNotExist(err) || len(got.Removed) != 1 {
+					t.Fatalf("retired attempt retained: %+v", got)
+				}
+			} else if err != nil || len(got.Removed) != 0 || len(got.Holds) == 0 {
+				t.Fatalf("missing live hold: %+v, %v", got, err)
+			}
+		})
 	}
 }

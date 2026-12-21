@@ -12,10 +12,19 @@ import (
 )
 
 func TestCleanupLandedBranch(t *testing.T) {
-	for _, mode := range []string{"merged", "unmerged", "moved", "race", "active", "checked out", "park", "base", "host unavailable", "refresh failed", "missing evidence", "missing merge", "stale local base", "delete fails", "missing branch", "wrong actual base", "new owner", "new checkout", "refresh turns unavailable", "symbolic topic"} {
+	for _, mode := range []string{"merged", "unmerged", "moved", "race", "active", "checked out", "park", "base", "host unavailable", "refresh failed", "missing evidence", "missing merge", "stale local base", "delete fails", "missing branch", "wrong actual base", "new owner", "new checkout", "refresh turns unavailable", "symbolic topic", "local ahead", "missing confirmed head", "missing local head"} {
 		t.Run(mode, func(t *testing.T) {
-			req := postgate.CleanupRequest{Round: 1, Issue: "12", PR: "20", Branch: "topic", Head: "head", Base: "main", MergeCommit: "merge"}
+			req := postgate.CleanupRequest{Round: 1, Issue: "12", PR: "20", Branch: "topic", Head: "head", LocalHead: "head", Base: "main", MergeCommit: "merge"}
 			current := "head"
+			if mode == "local ahead" {
+				req.LocalHead, current = "local-ahead", "local-ahead"
+			}
+			if mode == "missing confirmed head" {
+				req.Head = ""
+			}
+			if mode == "missing local head" {
+				req.LocalHead = ""
+			}
 			if mode == "moved" {
 				current = "newhead"
 			}
@@ -83,6 +92,8 @@ func TestCleanupLandedBranch(t *testing.T) {
 						return git.Result{ExitCode: 1}, nil
 					}
 					return ok("")
+				case "merge-base --is-ancestor local-ahead merge":
+					return git.Result{ExitCode: 1}, nil
 				case "merge-base --is-ancestor head merge":
 					return ok("")
 				case "merge-base --is-ancestor head actual-base":

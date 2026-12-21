@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"strings"
 
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/rotatree"
 )
 
@@ -24,7 +22,7 @@ func (e Env) ScratchOwner(root string, t GateTarget) rotatree.ScratchOwner {
 	return rotatree.ScratchOwner{Round: round, Slot: slot, Attempt: attempt, Issue: t.Issue, Branch: t.Branch, PR: t.PR}
 }
 
-func (e Env) captureScratchOwners(ctx context.Context, root string, args []string) []rotatree.ScratchOwner {
+func (e Env) captureScratchOwners(_ context.Context, root string, args []string) []rotatree.ScratchOwner {
 	targets, err := ResolveGateTargets(root, args)
 	if err != nil {
 		return nil
@@ -39,11 +37,6 @@ func (e Env) captureScratchOwners(ctx context.Context, root string, args []strin
 		if !o.Valid() || o.PR == "" {
 			return nil
 		}
-		r, err := (git.Repo{Dir: root, Runner: e.Git}).Run(ctx, "rev-parse", "--verify", "refs/heads/"+o.Branch)
-		if err != nil || r.ExitCode != 0 || strings.TrimSpace(r.Stdout) == "" {
-			return nil
-		}
-		o.Head = strings.TrimSpace(r.Stdout)
 		owners = append(owners, o)
 	}
 	return owners
@@ -87,4 +80,17 @@ func (e Env) verificationLogDir(ctx context.Context) (string, func(bool)) {
 			_ = os.RemoveAll(dir)
 		}
 	}
+}
+
+// checkedScratchHead attributes gate artifacts only after the PR identity and
+// pushed head match. Copy owners because gate stages share the initial snapshot.
+func (e Env) checkedScratchHead(branch, pr, head string) Env {
+	owners := append([]rotatree.ScratchOwner(nil), e.scratchOwners...)
+	for i := range owners {
+		if owners[i].Branch == branch && owners[i].PR == pr {
+			owners[i].Head = head
+		}
+	}
+	e.scratchOwners = owners
+	return e
 }

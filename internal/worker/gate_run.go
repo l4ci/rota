@@ -261,7 +261,8 @@ func (g gateRun) operation(result landing.GateResult, target GateTarget, forged 
 	result.Warnings = slices.Clone(result.Warnings)
 	result.Excluded = slices.Clone(result.Excluded)
 	result.Expired = slices.Clone(result.Expired)
-	return gateRun{Env: g.Env, e: g.e, ctx: g.ctx, root: g.root, o: g.o, in: g.in, resolved: g.resolved, res: &result, target: target,
+	e := g.e.checkedScratchHead(target.Branch, target.PR, result.CheckedHead)
+	return gateRun{Env: g.Env, e: e, ctx: g.ctx, root: g.root, o: g.o, in: g.in, resolved: g.resolved, res: &result, target: target,
 		branch: target.Branch, pr: target.PR, prNum: prNumText(target.PR),
 		provider: forged.provider, forge: forged.forge, issues: forged.issues,
 		local: forged.local, cliName: forged.cliName, closedLabels: forged.closedLabels}

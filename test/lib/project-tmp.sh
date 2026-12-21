@@ -20,6 +20,6 @@ project_tmp() {
   fi
   # An existing root must be ours and goes back to 0700, as ensureTempRoot does.
   [ -O "$root" ] && chmod 700 "$root" || return 1
-  [ -e "$root/.gitignore" ] || [ -L "$root/.gitignore" ] || printf '*\n' > "$root/.gitignore" || return 1
+  [ -e "$root/.gitignore" ] || [ -L "$root/.gitignore" ] || (umask 077 && set -C && printf '*\n' > "$root/.gitignore") || return 1
   printf '%s\n' "$root"
 }

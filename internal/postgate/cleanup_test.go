@@ -31,10 +31,10 @@ func TestLandedCleanupGate(t *testing.T) {
 				if !tc.check && !tc.observe && captured != 1 {
 					t.Fatal("capture must precede runner")
 				}
-				return GateResult{Verdict: tc.verdict, Issue: tc.issue, PR: "20", Branch: "topic", Base: "main", MergeCommit: tc.merge, Changed: tc.changed}, nil
+				return GateResult{Verdict: tc.verdict, Issue: tc.issue, PR: "20", Branch: "topic", Base: "main", MergeCommit: tc.merge, CheckedHead: "head", Changed: tc.changed}, nil
 			}}, CaptureCleanup: func(context.Context, string, []string) ([]CleanupRequest, error) {
 				captured++
-				return []CleanupRequest{{Round: 1, Issue: "12", PR: "20", Branch: "topic", Head: "head"}}, nil
+				return []CleanupRequest{{Round: 1, Issue: "12", PR: "20", Branch: "topic", LocalHead: "local-head"}}, nil
 			}, CleanupLanded: func(ctx context.Context, _ string, r CleanupRequest) CleanupResult {
 				cleaned++
 				if r.MergeCommit != "merge" || r.Base != "main" {
@@ -67,8 +67,8 @@ func TestLandedCleanupCancelledTrainPrefix(t *testing.T) {
 		}}, errors.New("cancelled")
 	}}, CaptureCleanup: func(context.Context, string, []string) ([]CleanupRequest, error) {
 		return []CleanupRequest{
-			{Round: 1, Issue: "12", PR: "20", Branch: "topic", Head: "head"},
-			{Round: 1, Issue: "13", PR: "21", Branch: "other", Head: "otherhead"},
+			{Round: 1, Issue: "12", PR: "20", Branch: "topic", LocalHead: "local-head"},
+			{Round: 1, Issue: "13", PR: "21", Branch: "other", LocalHead: "other-local-head"},
 		}, nil
 	}, CleanupLanded: func(ctx context.Context, _ string, r CleanupRequest) CleanupResult {
 		if ctx.Err() != nil {
@@ -100,8 +100,8 @@ func TestLandedCleanupScratchConfirmedOwners(t *testing.T) {
 	for _, partial := range []bool{false, true} {
 		t.Run(map[bool]string{false: "whole train", true: "confirmed prefix"}[partial], func(t *testing.T) {
 			captured := []CleanupRequest{
-				{Round: 1, Slot: "ben", Attempt: "a", Issue: "12", PR: "20", Branch: "topic", Head: "head"},
-				{Round: 1, Slot: "dana", Attempt: "b", Issue: "13", PR: "21", Branch: "other", Head: "other-head"},
+				{Round: 1, Slot: "ben", Attempt: "a", Issue: "12", PR: "20", Branch: "topic", LocalHead: "local-head"},
+				{Round: 1, Slot: "dana", Attempt: "b", Issue: "13", PR: "21", Branch: "other", LocalHead: "other-local-head"},
 			}
 			landed := []landing.GateResult{
 				{Issue: "12", PR: "20", Branch: "topic", CheckedHead: "head", Base: "main", MergeCommit: "merge"},
@@ -117,7 +117,7 @@ func TestLandedCleanupScratchConfirmedOwners(t *testing.T) {
 					t.Fatalf("owners %+v landed %+v", req.LandedOwners, landed)
 				}
 				for i, o := range req.LandedOwners {
-					if o.Round != captured[i].Round || o.Slot != captured[i].Slot || o.Attempt != captured[i].Attempt || o.PR != captured[i].PR || o.Head != captured[i].Head {
+					if o.Round != captured[i].Round || o.Slot != captured[i].Slot || o.Attempt != captured[i].Attempt || o.PR != captured[i].PR || o.Head != landed[i].CheckedHead {
 						t.Fatalf("owner %+v capture %+v", o, captured[i])
 					}
 				}
@@ -128,6 +128,29 @@ func TestLandedCleanupScratchConfirmedOwners(t *testing.T) {
 			e.cleanup(context.Background(), "fixture", captured, nil, landed, nil)
 			if calls != len(landed) {
 				t.Fatalf("calls %d", calls)
+			}
+		})
+	}
+}
+
+func TestLandedCleanupSeparatesLocalAndConfirmedHeads(t *testing.T) {
+	for _, head := range []string{"verified-head", ""} {
+		t.Run(head, func(t *testing.T) {
+			calls := 0
+			e := Env{CleanupLanded: func(_ context.Context, _ string, req CleanupRequest) CleanupResult {
+				calls++
+				if req.Head != head || req.LocalHead != "unmerged-local-head" {
+					t.Fatalf("head evidence changed: %+v", req)
+				}
+				if head == "" && len(req.LandedOwners) != 0 {
+					t.Fatalf("unconfirmed scratch owners: %+v", req)
+				}
+				return CleanupResult{Request: req, Holds: []string{"unmerged branch retained"}}
+			}}
+			got, warnings := e.cleanup(context.Background(), "fixture", []CleanupRequest{{Round: 1, Slot: "ben", Attempt: "first", Issue: "12", PR: "20", Branch: "topic", LocalHead: "unmerged-local-head"}}, nil,
+				[]landing.GateResult{{Issue: "12", PR: "20", Branch: "topic", CheckedHead: head, Base: "main", MergeCommit: "merge"}}, nil)
+			if calls != 1 || len(got) != 1 || len(warnings) != 1 {
+				t.Fatalf("silent branch hold: calls=%d results=%+v warnings=%v", calls, got, warnings)
 			}
 		})
 	}

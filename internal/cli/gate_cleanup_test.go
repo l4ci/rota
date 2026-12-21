@@ -32,7 +32,7 @@ func TestLandedCleanupAuditAndManualOutput(t *testing.T) {
 	c := &Ctx{Deps: d, Stderr: io.Discard, ctx: context.Background()}
 	// A missing topic is held rather than removed. The same lines feed manual
 	// warnings and roundtick's warning transport, with a matching audit entry.
-	req := postgate.CleanupRequest{Round: 1, Issue: "12", PR: "20", Branch: "missing-topic", Head: "head", Base: "feat/x", MergeCommit: "merge"}
+	req := postgate.CleanupRequest{Round: 1, Issue: "12", PR: "20", Branch: "missing-topic", Head: "head", LocalHead: "head", Base: "feat/x", MergeCommit: "merge"}
 	out := applyLandedCleanup(c)(context.Background(), root, req)
 	if len(out.Holds) != 1 || len(out.Removed) != 0 {
 		t.Fatalf("result %+v", out)
@@ -94,7 +94,7 @@ func TestLandedCleanupCaptureQueuedOriginalAttempt(t *testing.T) {
 				}
 				return
 			}
-			if len(got) != 1 || got[0].Slot != "ben" || got[0].Attempt != "first" || got[0].Round != 7 || got[0].Issue != "12" || got[0].Head != "head" {
+			if len(got) != 1 || got[0].Slot != "ben" || got[0].Attempt != "first" || got[0].Round != 7 || got[0].Issue != "12" || got[0].LocalHead != "head" || got[0].Head != "" {
 				t.Fatalf("queued identity lost %+v", got)
 			}
 		})
@@ -118,7 +118,7 @@ func TestLandedCleanupScratchIndependentOfBranchAndAudited(t *testing.T) {
 	if err = os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	req := postgate.CleanupRequest{Round: 1, Slot: "ben", Attempt: "first", Issue: "12", PR: "20", Branch: "missing-topic", Head: "head", Base: "main", MergeCommit: "merge"}
+	req := postgate.CleanupRequest{Round: 1, Slot: "ben", Attempt: "first", Issue: "12", PR: "20", Branch: "missing-topic", Head: "head", LocalHead: "head", Base: "main", MergeCommit: "merge"}
 	owner := rotatree.ScratchOwner{Round: 1, Slot: "ben", Attempt: "first", Issue: "12", PR: "20", Branch: "missing-topic", Head: "head"}
 	if err = rotatree.MarkScratch(path, "review", []rotatree.ScratchOwner{owner}); err != nil {
 		t.Fatal(err)

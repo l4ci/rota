@@ -3,15 +3,13 @@ package cli
 import (
 	"context"
 	"fmt"
-
-	gateaudit "github.com/l4ci/rota/internal/gate"
-	"github.com/l4ci/rota/internal/git"
-	"github.com/l4ci/rota/internal/reap"
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
+	gateaudit "github.com/l4ci/rota/internal/gate"
 	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/postgate"
+	"github.com/l4ci/rota/internal/reap"
 	"github.com/l4ci/rota/internal/verdict"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -80,6 +78,14 @@ func releaseLandedSlice(c *Ctx) func(root, issue, slot string) error {
 	}
 }
 
+func reportCleanup(c *Ctx, results []postgate.CleanupResult) {
+	for _, result := range results {
+		for _, line := range result.Removals() {
+			fmt.Fprintln(c.Stderr, line)
+		}
+	}
+}
+
 func reportWarnings(c *Ctx, warnings []string) {
 	for _, w := range warnings {
 		c.Warn("%s", w)
@@ -107,13 +113,14 @@ func captureLandedCleanup(c *Ctx) func(context.Context, string, []string) ([]pos
 				continue
 			}
 			seen[t.PR] = true
-			repo := git.Repo{Dir: root, Runner: c.deps().Git}
+			repo := c.deps().Repo(root)
 			r, err := repo.Run(ctx, "rev-parse", "--verify", "refs/heads/"+t.Branch)
-			if err != nil || r.ExitCode != 0 {
-				continue
+			var localHead string
+			if err == nil && r.ExitCode == 0 {
+				localHead = strings.TrimSpace(r.Stdout)
 			}
 			req := postgate.CleanupRequest{Round: n, Slot: t.Name, Attempt: t.Attempt,
-				Issue: t.Issue, PR: t.PR, Branch: t.Branch, Head: strings.TrimSpace(r.Stdout)}
+				Issue: t.Issue, PR: t.PR, Branch: t.Branch, LocalHead: localHead}
 			// A queued PR can outlive its worker's assignment. Only its original
 			// slot and attempt can identify the scratch it left behind.
 			if t.Queued {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/round"
 )
 
 // CleanupLandedScratch is intentionally separate from branch cleanup: a squash
@@ -82,6 +83,10 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 			hold("live set unreadable: " + err.Error())
 			continue
 		}
+		if rec.Kind == "worker" && slotMayUseScratch(rep, self) {
+			hold("worker session may still use its TMPDIR")
+			continue
+		}
 		fresh := in
 		fresh.Report = rep
 		s, err := newState(ctx, fresh)
@@ -110,6 +115,10 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 			hold("live set unreadable before removal: " + err.Error())
 			continue
 		}
+		if rec.Kind == "worker" && slotMayUseScratch(rep, self) {
+			hold("worker session may still use its TMPDIR")
+			continue
+		}
 		fresh.Report = rep
 		s, err = newState(ctx, fresh)
 		if err != nil {
@@ -135,6 +144,13 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 				size += fi.Size()
 			}
 		}
+		// A reader can open a file without changing its metadata during
+		// the second host refresh or tree walk.
+		uses, usesErr = in.ProcessUses()
+		if why := s.heldTmpOwners(path, uses, usesErr); why != "" {
+			hold(why)
+			continue
+		}
 		if err := os.RemoveAll(path); err != nil {
 			out.Warnings = append(out.Warnings, "could not remove "+path+": "+err.Error())
 			continue
@@ -142,6 +158,27 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 		out.Removed = append(out.Removed, postgate.CleanupEntry{Kind: KindTmp, Name: path, Bytes: size})
 	}
 	return out
+}
+
+// lsof does not report a worker's TMPDIR. Keep its private allocation
+// while that session can still use it, even with no open files. Another
+// assignment in the same slot gets its own fresh allocation.
+func slotMayUseScratch(rep *round.Report, owner rotatree.ScratchOwner) bool {
+	if rep == nil {
+		return true
+	}
+	for _, row := range rep.Rows {
+		if row.Name != owner.Slot || !row.Registered {
+			continue
+		}
+		if row.Branch == owner.Branch || row.Issue == owner.Issue {
+			return true
+		}
+		if row.Issue == "" && (row.Agent != "" || row.Tab != "" || row.Branch == "") {
+			return true
+		}
+	}
+	return false
 }
 
 func scratchPrivate(path string, directory bool) (os.FileInfo, error) {
@@ -164,8 +201,16 @@ func scratchRoot(root string) error {
 	if _, err := scratchPrivate(root, true); err != nil {
 		return err
 	}
-	if _, err := scratchPrivate(filepath.Join(root, rotatree.IgnoreFile), false); err != nil {
+	// Older shell-created ignore files can be 0644 inside a 0700 root.
+	// This public self-ignore line is not the private assignment record.
+	marker := filepath.Join(root, rotatree.IgnoreFile)
+	fi, err := os.Lstat(marker)
+	if err != nil {
 		return err
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || int(st.Uid) != os.Getuid() || !fi.Mode().IsRegular() || fi.Mode().Perm()&0022 != 0 || st.Nlink != 1 {
+		return fmt.Errorf("unsafe temp-root marker: %s", marker)
 	}
 	if !rotatree.Owned(root) {
 		return fmt.Errorf("scratch root ownership unavailable: %s", root)
@@ -328,7 +373,10 @@ func readScratch(root, path string, self rotatree.ScratchOwner, owners []rotatre
 		if e != nil {
 			return e
 		}
-		if fi.Mode()&os.ModeSymlink != 0 || (!fi.IsDir() && !fi.Mode().IsRegular()) {
+		// Review exports contain tracked symlinks. WalkDir, DirEntry.Info
+		// and RemoveAll inspect or unlink the link without traversing it.
+		// Ownership paths and the marker itself still reject all symlinks.
+		if !fi.IsDir() && !fi.Mode().IsRegular() && fi.Mode()&os.ModeSymlink == 0 {
 			return fmt.Errorf("unsupported scratch entry: %s", p)
 		}
 		files[p] = fi

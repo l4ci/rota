@@ -85,12 +85,6 @@ func reviewPrepareWorkspace(c *Ctx, dir, ref, branch string) (path, head string,
 	if err != nil {
 		return "", "", Unavailable("create review workspace: %v", err)
 	}
-	if len(owners) > 0 {
-		if err = rotatree.MarkScratch(root, "review", owners); err != nil {
-			_ = os.RemoveAll(root)
-			return "", "", err
-		}
-	}
 	defer func() {
 		if err != nil {
 			if cleanErr := c.deps().ReviewRemoveAll(root); cleanErr != nil {
@@ -98,6 +92,11 @@ func reviewPrepareWorkspace(c *Ctx, dir, ref, branch string) (path, head string,
 			}
 		}
 	}()
+	if len(owners) > 0 {
+		if err = rotatree.MarkScratch(root, "review", owners); err != nil {
+			return "", "", Unavailable("record review scratch ownership: %v", err)
+		}
+	}
 	// An empty repository at the workspace root fences git discovery: git run
 	// in the tree stops here instead of reaching the checkout that holds the
 	// project temp root, where it would read, or change, the live repo.

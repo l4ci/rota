@@ -471,6 +471,10 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 		done, err := t.preview(&p)
 		return p.trainPlan, p.res, done, err
 	}
+	for _, m := range res.Members {
+		e = e.checkedScratchHead(m.Branch, m.PR, m.CheckedHead)
+	}
+	t.e = e
 	verify, onCI, brokeMsg, err := e.fullTier(ctx, root, "train", in)
 	if err != nil {
 		return p.trainPlan, p.res, true, err
@@ -1188,6 +1192,9 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 		}
 		gr, err := shielded.gateWithInput(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandTier: m.Tier, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round}, &p.in)
 		res.Members[i].MergeCommit = gr.MergeCommit
+		if gr.Changed || gr.CheckedHead != "" {
+			res.Members[i].CheckedHead = gr.CheckedHead
+		}
 		res.Notes = appendNew(res.Notes, gr.Notes...)
 		res.Notes = appendNew(res.Notes, gr.Warnings...)
 		res.Changed = res.Changed || gr.Changed

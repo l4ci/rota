@@ -14,7 +14,7 @@ import (
 func CleanupLanded(ctx context.Context, in Input, req postgate.CleanupRequest) postgate.CleanupResult {
 	out := postgate.CleanupResult{Request: req}
 	hold := func(why string) postgate.CleanupResult { out.Holds = append(out.Holds, why); return out }
-	if req.Round <= 0 || req.Issue == "" || req.PR == "" || req.Branch == "" || req.Head == "" || req.Base == "" || req.MergeCommit == "" {
+	if req.Round <= 0 || req.Issue == "" || req.PR == "" || req.Branch == "" || req.LocalHead == "" || req.Head == "" || req.Base == "" || req.MergeCommit == "" {
 		return hold("missing landing ownership evidence")
 	}
 	if in.Refresh == nil {
@@ -59,7 +59,7 @@ func CleanupLanded(ctx context.Context, in Input, req postgate.CleanupRequest) p
 	if err != nil {
 		return hold("topic missing or unverifiable")
 	}
-	if tip != req.Head {
+	if tip != req.LocalHead {
 		return hold("topic tip moved since ownership capture")
 	}
 	// The remote tracking base is the one the gate updated, whereas the local

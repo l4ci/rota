@@ -9,11 +9,11 @@ import (
 )
 
 // CleanupRequest retains ownership before landing drops the registry record.
-// Head is the full local topic tip observed before execution. Base and
-// MergeCommit are filled only from a matching confirmed landing result.
+// LocalHead is the local topic tip observed before execution. Head, Base and
+// MergeCommit come only from the matching confirmed landing result.
 type CleanupRequest struct {
-	Round                                                     int
-	Slot, Attempt, Issue, PR, Branch, Head, Base, MergeCommit string
+	Round                                                                int
+	Slot, Attempt, Issue, PR, Branch, Head, LocalHead, Base, MergeCommit string
 	// LandedOwners contains only the matching confirmed members of this invocation.
 	LandedOwners []rotatree.ScratchOwner
 }
@@ -40,13 +40,23 @@ func (r CleanupResult) Bytes() int64 {
 	return n
 }
 
+// Lines is the complete audit text. Ordinary progress is separate from warnings.
 func (r CleanupResult) Lines() []string {
+	return append(r.Removals(), r.warningLines()...)
+}
+
+func (r CleanupResult) Removals() []string {
 	var lines []string
 	for _, e := range r.Removed {
 		lines = append(lines, fmt.Sprintf("landed cleanup: removed %s:%s (%d bytes)", e.Kind, e.Name, e.Bytes))
 	}
+	return lines
+}
+
+func (r CleanupResult) warningLines() []string {
+	var lines []string
 	for _, h := range r.Holds {
-		lines = append(lines, "landed cleanup: held "+r.Request.Branch+": "+h)
+		lines = append(lines, "landed cleanup: hold for "+r.Request.Branch+": "+h)
 	}
 	for _, w := range r.Warnings {
 		lines = append(lines, "landed cleanup warning: "+w)
@@ -72,25 +82,28 @@ func (e Env) cleanup(ctx context.Context, root string, captured []CleanupRequest
 	var confirmed []CleanupRequest
 	for _, g := range landed {
 		for _, req := range captured {
-			if req.Round <= 0 || req.Issue == "" || req.PR == "" || req.Head == "" || req.Branch == "" || req.Branch != g.Branch || req.PR != g.PR || req.Issue != g.Issue {
+			if req.Round <= 0 || req.Issue == "" || req.PR == "" || req.Branch == "" || req.Branch != g.Branch || req.PR != g.PR || req.Issue != g.Issue {
 				continue
 			}
-			if g.Base == "" || g.MergeCommit == "" || g.CheckedHead != "" && g.CheckedHead != req.Head {
+			if g.Base == "" || g.MergeCommit == "" {
 				continue
 			}
-			req.Base, req.MergeCommit = g.Base, g.MergeCommit
+			req.Head, req.Base, req.MergeCommit = g.CheckedHead, g.Base, g.MergeCommit
 			confirmed = append(confirmed, req)
 		}
 	}
 	var owners []rotatree.ScratchOwner
 	for _, req := range confirmed {
+		if req.Head == "" {
+			continue
+		}
 		owners = append(owners, rotatree.ScratchOwner{Round: req.Round, Slot: req.Slot, Attempt: req.Attempt, Issue: req.Issue, Branch: req.Branch, PR: req.PR, Head: req.Head})
 	}
 	for _, req := range confirmed {
 		req.LandedOwners = append([]rotatree.ScratchOwner(nil), owners...)
 		r := e.CleanupLanded(context.WithoutCancel(ctx), root, req)
 		results = append(results, r)
-		warnings = append(warnings, r.Lines()...)
+		warnings = append(warnings, r.warningLines()...)
 	}
 	return results, warnings
 }

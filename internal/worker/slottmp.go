@@ -48,6 +48,9 @@ func (e Env) slotTmpEnv(ctx context.Context, root, slot string) ([]string, error
 	s := reg.Slot(slot)
 	if s != nil {
 		owner := e.ScratchOwner(root, gateSlot(s))
+		// Worker scratch belongs to the assignment across pushes, including
+		// a redispatch after the PR was opened. It has no verified PR head.
+		owner.PR, owner.Head = "", ""
 		if owner.Valid() {
 			// Never claim the shared slot root, or reuse an earlier allocation.
 			private, err := os.MkdirTemp(dir, "rota-item-")

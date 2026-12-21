@@ -1,8 +1,14 @@
 package worker
 
 import (
-	"github.com/l4ci/rota/internal/roundlease"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/roundlease"
 )
 
 func TestSystemTmpEnvironDropsOnlySlotTmpdir(t *testing.T) {
@@ -44,7 +50,7 @@ func TestSlotTmpRoundScratchSeparateAttempts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = UpdateSlot(w.dir, "w1", func(s *Slot) { s.o.Set("attempt", "second") })
+	_, err = UpdateSlot(w.dir, "w1", func(s *Slot) { s.o.Set("attempt", "second"); s.o.Set("pr", ghURL) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,5 +60,13 @@ func TestSlotTmpRoundScratchSeparateAttempts(t *testing.T) {
 	}
 	if len(a) == 0 || len(b) == 0 || a[0] == b[0] {
 		t.Fatalf("attempts share scratch: %v %v", a, b)
+	}
+	buf, err := os.ReadFile(filepath.Join(strings.TrimPrefix(b[0], "TMPDIR="), rotatree.ScratchMarker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec rotatree.ScratchRecord
+	if err := json.Unmarshal(buf, &rec); err != nil || len(rec.Owners) != 1 || rec.Owners[0].Attempt != "second" || rec.Owners[0].PR != "" || rec.Owners[0].Head != "" {
+		t.Fatalf("redispatch must use assignment identity: %s (%v)", buf, err)
 	}
 }

@@ -1011,6 +1011,7 @@ func runGate(c *Ctx, root string, o gateRunOpts) gateRun {
 		return gateRun{Err: err}
 	}
 	run := env.Run(ctx, root, req).Gate
+	reportCleanup(c, run.Cleanup)
 	reportWarnings(c, run.Warnings)
 	return run
 }

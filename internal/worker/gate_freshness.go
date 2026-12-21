@@ -74,6 +74,7 @@ func (runner gateRun) stepPRMatches(result landing.GateResult, target GateTarget
 	}
 
 	if !g.remote {
+		g.res.CheckedHead = strings.TrimSpace(g.verified)
 		return finish(false, nil)
 	}
 	var code int
@@ -132,6 +133,7 @@ func (runner gateRun) stepPRMatches(result landing.GateResult, target GateTarget
 			fmt.Sprintf("once the PR shows the pushed head, run `rota worker gate %s` again without --request-id: the same id replays this refusal", g.o.Slot))
 		return finish(true, nil)
 	}
+	g.res.CheckedHead = strings.TrimSpace(g.verified)
 	return finish(false, nil)
 }
 
