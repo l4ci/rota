@@ -114,7 +114,7 @@ func roundStatus(fs *flag.FlagSet) RunFunc {
 				d.Set("cap", co)
 				lines = append(lines, fmt.Sprintf("cap\t%d/%d\t%s", qc.Effective, qc.Roster, qc.Reason))
 			}
-			if a, err := architectureFor(c, root, set); err == nil {
+			if a, err := architectureFor(c, root, set, renv); err == nil {
 				d.Set("architecture", architectureData(a))
 				if l := a.Line(); l != "" {
 					lines = append(lines, "architecture\t"+l)

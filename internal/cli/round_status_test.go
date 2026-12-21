@@ -412,3 +412,18 @@ func withRoundOpts(e round.Env, o RoundOpts) round.Env {
 	e = e.WithWorkerEnv(o.Worker)
 	return e.WithAccounts(o.Accounts)
 }
+
+func TestRoundStatusReusesPlainEnvForArchitecture(t *testing.T) {
+	root, deps := roundFixture(t, []host.Agent{})
+	build := deps.RoundEnv
+	plain := 0
+	deps.RoundEnv = func(ctx context.Context, root string, o RoundOpts) round.Env {
+		if o.Accounts == nil {
+			plain++
+		}
+		return build(ctx, root, o)
+	}
+	if code, out, _ := rotaInWith(t, deps, root, "--json", "round", "status"); code != 0 || plain != 1 {
+		t.Fatalf("status exit %d, built %d plain environments: %s", code, plain, out)
+	}
+}

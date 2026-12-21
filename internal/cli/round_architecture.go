@@ -33,13 +33,12 @@ func architectureData(a round.Architecture) *jsonx.Object {
 }
 
 // architectureFor reads the counter against the round's current candidates.
-func architectureFor(c *Ctx, root string, set roundcfg.Settings) (round.Architecture, error) {
+func architectureFor(c *Ctx, root string, set roundcfg.Settings, env round.Env) (round.Architecture, error) {
 	ctx := c.Context()
 	be, err := openBacklog(c, root, false, "")
 	if err != nil {
 		return round.Architecture{}, err
 	}
-	env := roundEnv(c, ctx, root)
 	cands, err := env.RoundCandidates(ctx, root, be, set, "")
 	if err != nil {
 		return round.Architecture{}, err
@@ -83,7 +82,7 @@ func roundArchitecture(fs *flag.FlagSet) RunFunc {
 				return backlogFail(err)
 			}
 		}
-		a, err := architectureFor(c, root, set)
+		a, err := architectureFor(c, root, set, roundEnv(c, c.Context(), root))
 		if err != nil {
 			return backlogFail(err)
 		}

@@ -234,9 +234,15 @@ func readyTrainNudges(c *Ctx, root string) []trainNudge {
 	if err != nil {
 		return nil
 	}
-	gate, _ := c.deps().workerEnv().LandGate(c.Context(), root)
 	waiting := waitingPRs(c, root)
-	ns := planNudges(c, root, gatedNudgesDropped(trainNudgesWithFill(waiting, fill, c.deps().Now()), waiting, gate))
+	ns := trainNudgesWithFill(waiting, fill, c.deps().Now())
+	if len(ns) == 0 {
+		return nil
+	}
+	// The land lock only filters advice. Check it after computing readiness
+	// so an empty result never contends with an actual gate.
+	gate, _ := c.deps().workerEnv().LandGate(c.Context(), root)
+	ns = planNudges(c, root, gatedNudgesDropped(ns, waiting, gate))
 	if len(ns) > 0 {
 		n := freeSlotAssignment(c, root)
 		for i := range ns {
@@ -478,7 +484,13 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) ([]waitingP
 			out = append(out, waitingPR{PR: q.PR, Slot: q.From, Branch: q.Branch, Base: q.Base, Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate, ReadErr: readErr})
 		}
 	}
-	return openOnly(c, root, fillDefaultBase(out, defaultBase(c, root))), errors.Join(readErrs...)
+	if slices.ContainsFunc(out, func(w waitingPR) bool { return w.Base == "" }) {
+		if defBase == "" {
+			defBase = defaultBase(c, root)
+		}
+		out = fillDefaultBase(out, defBase)
+	}
+	return openOnly(c, root, out), errors.Join(readErrs...)
 }
 
 // openOnly drops the PRs the forge no longer lists as open: gate and train

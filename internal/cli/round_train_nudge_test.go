@@ -663,3 +663,33 @@ func TestWaitingPRsWithStateHoldsOnFailedRead(t *testing.T) {
 		})
 	}
 }
+
+func TestTrainNudgeSkipsUnusedBaseAndLandLock(t *testing.T) {
+	dir := nudgeProject(t, []string{"a/1-x"}, []string{"a/1-x"})
+	addRegistryRows(t, dir, map[string][]map[string]any{
+		"slots": {{"name": "a", "state": "done", "branch": "a/1-x", "base": "cycle", "pr": "#11"}},
+	})
+	d := testDeps()
+	run := d.Git
+	var bases, common int
+	d.Git = func(ctx context.Context, dir string, args ...string) (proc.Result, error) {
+		if slices.Equal(args, []string{"rev-parse", "--git-common-dir"}) {
+			common++
+		}
+		if slices.Equal(args, []string{"rev-parse", "--verify", "-q", "main"}) {
+			bases++
+		}
+		return run(ctx, dir, args...)
+	}
+	c := &Ctx{Deps: d, ctx: context.Background()}
+	waiting := waitingPRs(c, dir)
+	if len(waiting) != 1 || waiting[0].Base != "cycle" || !waiting[0].Reviewed {
+		t.Fatalf("waiting = %+v", waiting)
+	}
+	// A single reviewed PR below the train threshold needs no gate lookup.
+	waitReads := common
+	common = 0
+	if got := readyTrainNudges(c, dir); len(got) != 0 || common != waitReads || bases != 0 {
+		t.Fatalf("nudges = %+v, common dir lookups = %d (waiting alone %d), default base lookups = %d", got, common, waitReads, bases)
+	}
+}
