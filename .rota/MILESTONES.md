@@ -2,6 +2,6 @@
 
 ## Active milestones
 
-_(none active — set with `/rota-vision`)_
+- M03 — Faster, more predictable rounds
 
 ## Milestones
