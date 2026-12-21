@@ -80,10 +80,6 @@ var (
 	reDone     = regexp.MustCompile(`(?m)\A\s*(?:[●⏺•]\s*)?ROTA-DONE\s+(\S+)\s*(.*)$`)
 	reBlockedG = regexp.MustCompile(`(?m)\A\s*(?:[●⏺•┃]\s*)?ROTA-BLOCKED\s+(\S+)\s*:\s*(.+)$`)
 	reDoneG    = regexp.MustCompile(`(?m)\A\s*(?:[●⏺•┃]\s*)?ROTA-DONE\s+(\S+)\s*(.*)$`)
-	reRetry    = regexp.MustCompile(`Retrying in`)
-	reFunds    = regexp.MustCompile(`Add funds`)
-	reAPIErr   = regexp.MustCompile(`(API Error[^\n]*)`)
-	reResume   = regexp.MustCompile(`Resume this session with`)
 	// A worker stopped at a permission prompt is STALLED, but looks exactly
 	// like an idle one. Distinct from BLOCKED: the worker is not asking a
 	// design question, it needs an approval.
@@ -137,14 +133,48 @@ const staleDoneEvidence = "static pane, ROTA-DONE predates the last relay"
 // after it counts, the same question re-asked included (#1096). stale reports that such a line was dropped and no later sentinel
 // replaced it.
 func lastSentinel(lines []string, gutter bool) (state, evidence string, ok, stale bool) {
+	text := strings.Join(lines, "\n")
+	return scanSentinels(text, gutter, usagelimit.MayHaveRelay(text))
+}
+
+func scanSentinels(text string, gutter, relay bool) (state, evidence string, ok, stale bool) {
+	if !strings.Contains(text, "ROTA-") {
+		return
+	}
 	blockedRe, doneRe := reBlocked, reDone
 	if gutter {
 		blockedRe, doneRe = reBlockedG, reDoneG
 	}
-	text := strings.Join(lines, "\n")
-	if !strings.Contains(text, "ROTA-DONE") && !strings.Contains(text, "ROTA-BLOCKED") {
+	match := func(rest string) (string, string) {
+		if m := blockedRe.FindStringSubmatchIndex(rest); m != nil {
+			if ev := strings.TrimSpace(rest[m[4]:m[5]]); !isPlaceholder(ev) {
+				return StateBlocked, ev
+			}
+		} else if m := doneRe.FindStringSubmatchIndex(rest); m != nil {
+			if ev := strings.TrimSpace(rest[m[4]:m[5]]); !isPlaceholder(ev) {
+				return StateDone, ev
+			}
+		}
+		return "", ""
+	}
+	if !relay {
+		// Without masking or supersession, only the last accepted line
+		// matters. A marker on an earlier line is optional, so start at
+		// the keyword's line but keep the entire suffix for evidence.
+		for end := len(text); end > 0; {
+			at := strings.LastIndex(text[:end], "ROTA-")
+			if at < 0 {
+				break
+			}
+			start := strings.LastIndexByte(text[:at], '\n') + 1
+			if st, ev := match(text[start:]); st != "" {
+				return st, ev, true, false
+			}
+			end = start
+		}
 		return
 	}
+	lines := strings.Split(text, "\n")
 	inRelay := usagelimit.RelayMask(lines, gutter, false)
 	// Keep the multiline whitespace/evidence rules, but never search later
 	// lines for a match. Blank prefixes share their first non-whitespace byte
@@ -172,17 +202,8 @@ func lastSentinel(lines []string, gutter bool) (state, evidence string, ok, stal
 			start++
 		}
 		if start != matchedStart {
-			matchedStart, matchedState, matchedEvidence = start, "", ""
-			rest := text[start:]
-			if m := blockedRe.FindStringSubmatchIndex(rest); m != nil {
-				if ev := strings.TrimSpace(rest[m[4]:m[5]]); !isPlaceholder(ev) {
-					matchedState, matchedEvidence = StateBlocked, ev
-				}
-			} else if m := doneRe.FindStringSubmatchIndex(rest); m != nil {
-				if ev := strings.TrimSpace(rest[m[4]:m[5]]); !isPlaceholder(ev) {
-					matchedState, matchedEvidence = StateDone, ev
-				}
-			}
+			matchedStart = start
+			matchedState, matchedEvidence = match(text[start:])
 		}
 		if matchedState != "" {
 			state, evidence, ok, stale = matchedState, matchedEvidence, true, false
@@ -198,21 +219,14 @@ const noSentinelBase = "static pane, no sentinel"
 // the orchestrator is not told "no sentinel" about a pane that shows one
 // (#4093): masked inside a relay echo, outside the read window, or a line the
 // sentinel pattern rejects (an unmatched prefix, or the brief's placeholder).
-func noSentinelEvidence(full, window []string, gutter bool, lines int) string {
-	has := func(ls []string) bool {
-		for _, l := range ls {
-			if strings.Contains(l, "ROTA-DONE") {
-				return true
-			}
-		}
-		return false
-	}
-	if !has(full) {
+func noSentinelEvidence(full, tail string, gutter bool, lines int) string {
+	if !strings.Contains(full, "ROTA-DONE") {
 		return noSentinelBase
 	}
-	if !has(window) {
+	if !strings.Contains(tail, "ROTA-DONE") {
 		return noSentinelBase + ": ROTA-DONE is outside the last " + strconv.Itoa(lines) + " lines read"
 	}
+	window := strings.Split(tail, "\n")
 	inRelay := usagelimit.RelayMask(window, gutter, false)
 	for i, l := range window {
 		if strings.Contains(l, "ROTA-DONE") && !inRelay[i] {
@@ -222,13 +236,17 @@ func noSentinelEvidence(full, window []string, gutter bool, lines int) string {
 	return noSentinelBase + ": ROTA-DONE seen only inside a relay echo (masked)"
 }
 
-func firstMatch(res []*regexp.Regexp, s string) string {
+func firstMatch(res []*regexp.Regexp, s string) (string, bool) {
+	found := false
 	for _, re := range res {
-		if m := re.FindString(s); m != "" {
-			return m
+		if loc := re.FindStringIndex(s); loc != nil {
+			found = true
+			if loc[0] != loc[1] {
+				return s[loc[0]:loc[1]], true
+			}
 		}
 	}
-	return ""
+	return "", found
 }
 
 // ClassifyFor decides one slot's state from its pane text for a slot of the
@@ -245,37 +263,45 @@ func ClassifyFor(kind, text string, moved bool, lines int, native host.AgentStat
 // no harness vocabulary.
 func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native host.AgentStatus) (state, evidence string) {
 	rules := harness.RulesOf(p)
-	all := pystr.Splitlines(text)
-	full := all
-	all = tailLines(all, lines)
-	tail := strings.Join(all, "\n")
-	// What the session says about its own limit is read outside echoed
-	// orchestrator blocks (#883), and only the harness's own dialog counts,
-	// not text the worker quotes (#1212): usagelimit.Detect decides. tail is
-	// already scoped to lines, so no further scope is passed.
-	hit, limited := usagelimit.DetectPane(p, tail, usagelimit.Scope{})
-	own, dialog := hit.Own, hit.Dialog
+	tail := pystr.TailText(text, lines)
+	relay := usagelimit.MayHaveRelay(tail)
 
 	// Sentinels win over everything, including movement: a worker that printed
 	// ROTA-DONE and is still rendering its own output is finished, not busy.
 	// The LAST sentinel decides: a ROTA-DONE printed after an answered
 	// ROTA-BLOCKED means the worker moved on.
-	st, ev, ok, staleDone := lastSentinel(all, rules.Gutter)
+	st, ev, ok, staleDone := scanSentinels(tail, rules.Gutter, relay)
 	if ok {
-		return st, ev
+		return st, strings.Clone(ev) // don't retain the scrollback through a short result
 	}
 	// `Retrying in` is the only positive proof a retry is in flight. Check it
 	// before the DEAD patterns so a live retry is never read as a corpse.
-	if reRetry.MatchString(tail) || usagelimit.AnyMatch(rules.Retry, tail) {
+	if strings.Contains(tail, "Retrying in") || usagelimit.AnyMatch(rules.Retry, tail) {
 		return StateBusy, "retry in flight"
 	}
+	// Unregistered adapters may supply patterns outside the built-in filters.
+	dialogHints, activityHints := pollingHints()
+	registered := p == nil
+	if p != nil {
+		adapter, ok := harness.LookupPane(p.Kind())
+		registered = ok && rules == harness.RulesOf(adapter)
+	}
+	// With no relay and no possible dialog there is nothing to strip.
+	// DetectPane splits and rejoins the tail once more for Own, losing
+	// exactly one final LF when the window ends in an empty line.
+	hit := usagelimit.Hit{Own: strings.TrimSuffix(tail, "\n")}
+	limited := false
+	if relay || !registered || dialogHints.possible(tail) {
+		hit, limited = usagelimit.DetectPane(p, tail, usagelimit.Scope{})
+	}
+	own, dialog := hit.Own, hit.Dialog
 	// LIMITED is checked BEFORE movement: a session that hit its usage limit may
 	// still animate a prompt, and reading that as BUSY strands the orchestrator
 	// waiting for work that cannot resume until the window resets.
 	if limited {
 		// The "Add funds" prompt spends real money and is NEVER the
 		// orchestrator's to answer: flag it so the caller escalates.
-		if reFunds.MatchString(tail) { // fail closed: a real limit plus any "Add funds" escalates
+		if strings.Contains(tail, "Add funds") { // fail closed: a real limit plus any "Add funds" escalates
 			return StateLimited, "usage limit reached; pane offers 'Add funds' — needs a human, do NOT answer"
 		}
 		if rules.AuthDead != nil && rules.AuthDead.MatchString(own) {
@@ -300,8 +326,11 @@ func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native hos
 			return StateBlocked, "model " + m[1] + " was refused — fix round.tiers (provider/model ids)"
 		}
 	}
-	if usagelimit.AnyMatch(rules.Busy, own) {
-		return StateBusy, "pane shows: " + firstMatch(rules.Busy, own)
+	activity := !registered || activityHints.possible(own)
+	if activity {
+		if m, ok := firstMatch(rules.Busy, own); ok {
+			return StateBusy, "pane shows: " + m
+		}
 	}
 	if native.State == host.StatusWorking {
 		return StateBusy, "herdr: agent working"
@@ -309,7 +338,7 @@ func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native hos
 	if moved {
 		return StateBusy, "pane changed between captures"
 	}
-	waiting := usagelimit.AnyMatch(rules.Waiting, own)
+	waiting := activity && usagelimit.AnyMatch(rules.Waiting, own)
 	if native.State == host.StatusBlocked && !waiting {
 		return StateNeedsPermission, "herdr: agent blocked on a dialog — answer it in the slot's tab, or widen round.commands.claude"
 	}
@@ -317,10 +346,11 @@ func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native hos
 		return StateDead, "herdr: no agent in the slot's tab — the session exited"
 	}
 	// Static pane from here down.
-	if m := reAPIErr.FindStringSubmatch(tail); m != nil {
-		return StateDead, strutil.Clip(strings.TrimSpace(m[1]), 120)
+	if i := strings.Index(tail, "API Error"); i >= 0 {
+		line, _, _ := strings.Cut(tail[i:], "\n")
+		return StateDead, strings.Clone(strutil.Clip(strings.TrimSpace(line), 120))
 	}
-	if reResume.MatchString(tail) {
+	if strings.Contains(tail, "Resume this session with") {
 		return StateDead, "crashed session offering resume"
 	}
 	// Only the harness's own dialog counts, not permission wording the worker
@@ -339,13 +369,13 @@ func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native hos
 	// The footer outlives a dialog or a crash, so it only turns the final idle
 	// outcome into busy. The count moves as tasks start and end; a fixed
 	// evidence keeps `round wait` from reporting the slot as changed.
-	if usagelimit.AnyMatch(rules.Background, own) {
+	if activity && usagelimit.AnyMatch(rules.Background, own) {
 		return StateBusy, "pane shows background shells or monitors running"
 	}
 	if staleDone {
 		return StateIdle, staleDoneEvidence
 	}
-	return StateIdle, noSentinelEvidence(full, all, rules.Gutter, lines)
+	return StateIdle, noSentinelEvidence(text, tail, rules.Gutter, lines)
 }
 
 // tailLines is the last n lines; n <= 0 keeps them all ([-0:] is the whole list in Python).

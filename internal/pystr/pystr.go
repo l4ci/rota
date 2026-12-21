@@ -57,10 +57,15 @@ func UniversalNewlines(s string) string {
 // Splitlines is str.splitlines(): it splits at \n, \r, \r\n, \v, \f,
 // U+001C to U+001E, U+0085, U+2028 and U+2029 and drops the terminators.
 func Splitlines(s string) []string {
-	spans := SplitlinesSpans(s)
-	out := make([]string, 0, len(spans))
-	for _, sp := range spans {
-		out = append(out, s[sp[0]:sp[1]])
+	count := strings.Count(s, "\n")
+	if s != "" && s[len(s)-1] != '\n' {
+		count++
+	}
+	out := make([]string, 0, count)
+	for len(s) > 0 {
+		end, next := lineEnd(s)
+		out = append(out, s[:end])
+		s = s[next:]
 	}
 	return out
 }
@@ -69,29 +74,33 @@ func Splitlines(s string) []string {
 // excluding the terminator. A nil result means no lines.
 func SplitlinesSpans(s string) [][2]int {
 	var out [][2]int
-	start, i := 0, 0
-	for i < len(s) {
-		r, n := utf8.DecodeRuneInString(s[i:])
-		switch r {
-		case '\n', '\v', '\f', 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029:
-			out = append(out, [2]int{start, i})
-			i += n
-			start = i
-		case '\r':
-			out = append(out, [2]int{start, i})
-			i++
-			if i < len(s) && s[i] == '\n' {
-				i++
-			}
-			start = i
-		default:
-			i += n
-		}
-	}
-	if start < len(s) {
-		out = append(out, [2]int{start, len(s)})
+	for start := 0; start < len(s); {
+		end, next := lineEnd(s[start:])
+		out = append(out, [2]int{start, start + end})
+		start += next
 	}
 	return out
+}
+
+// lineEnd returns the byte offsets before and after the first terminator.
+func lineEnd(s string) (end, next int) {
+	for i, r := range s {
+		if isLineBreak(r) {
+			if r == '\r' && i+1 < len(s) && s[i+1] == '\n' {
+				return i, i + 2
+			}
+			return i, i + utf8.RuneLen(r)
+		}
+	}
+	return len(s), len(s)
+}
+
+func isLineBreak(r rune) bool {
+	switch r {
+	case '\n', '\r', '\v', '\f', 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029:
+		return true
+	}
+	return false
 }
 
 // SplitCSV splits a comma-separated flag value, strips each part and drops

@@ -29,9 +29,11 @@ func LimitRegex() string {
 // findLimit is the byte span of the first match of the shared phrases and the
 // kind's own (PaneVocab.Limits).
 func findLimit(rules *Rules, text string) (start, end int, ok bool) {
-	for _, re := range append(append([]*regexp.Regexp(nil), limitPatterns...), rules.Limits...) {
-		if loc := re.FindStringIndex(text); loc != nil {
-			return loc[0], loc[1], true
+	for _, patterns := range [][]*regexp.Regexp{limitPatterns, rules.Limits} {
+		for _, re := range patterns {
+			if loc := re.FindStringIndex(text); loc != nil {
+				return loc[0], loc[1], true
+			}
 		}
 	}
 	return 0, 0, false
@@ -66,6 +68,12 @@ var (
 	reRelayHead  = relayHeadRE("❯")
 	reRelayHeadG = relayHeadRE("┃❯")
 )
+
+// MayHaveRelay rules out a relay when neither supported opening header
+// occurs. A positive result still requires IsRelayHead and RelayMask.
+func MayHaveRelay(text string) bool {
+	return strings.Contains(text, "<"+harness.RelayTag) || strings.Contains(text, "--- ORCHESTRATOR (round ")
+}
 
 // IsRelayHead reports the line that opens echoed orchestrator text: a
 // `<rota-relay …>` opening line, or the legacy `--- ORCHESTRATOR (round N) ---`
@@ -253,6 +261,9 @@ var reSpinner = regexp.MustCompile(`^\s*[✻✶✽✢✳·*]\s+\S.*…`)
 // lastSentinel skips them: a limit phrase a brief or relay quotes is the
 // orchestrator's, not the session's. rules picks the gutter reading.
 func stripRelays(rules *Rules, text string) string {
+	if !MayHaveRelay(text) {
+		return pystr.TailText(text, 0)
+	}
 	lines := pystr.Splitlines(text)
 	mask := RelayMask(lines, rules.Gutter, true)
 	kept := lines[:0:0]
