@@ -160,11 +160,17 @@ func TestTranscriptUsageLongRowsWithMalformedNeighbors(t *testing.T) {
 		for _, newline := range []bool{false, true} {
 			t.Run(tc.kind+"/newline="+strconv.FormatBool(newline), func(t *testing.T) {
 				p := filepath.Join(t.TempDir(), "session.jsonl")
-				rows := []string{"", pad(tc.first), "{broken", pad(tc.last) + "trailing garbage", " ", tc.empty}
+				rows := []string{"", pad(tc.first), "{broken", " ", tc.empty}
 				if tc.kind == Claude {
-					rows = append(rows, claudeLine("first", 999, 999, 0, 0))
+					rows = append(rows, claudeLine("first", 999, 999, 0, 0),
+						pad(claudeLine("invalid", 111, 222, 0, 0))+"trailing garbage")
 				}
 				rows = append(rows, pad(tc.last))
+				// A malformed event after the final total must not replace it.
+				// Keep the other case ending on an unterminated valid row.
+				if tc.kind == Codex && newline {
+					rows = append(rows, pad(tc.first)+"trailing garbage")
+				}
 				input := strings.Join(rows, "\n")
 				if newline {
 					input += "\n"
