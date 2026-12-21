@@ -6,8 +6,10 @@ package usagelimit
 
 import (
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/pystr"
@@ -29,11 +31,19 @@ func LimitRegex() string {
 // findLimit is the byte span of the first match of the shared phrases and the
 // kind's own (PaneVocab.Limits).
 func findLimit(rules *Rules, text string) (start, end int, ok bool) {
-	for _, patterns := range [][]*regexp.Regexp{limitPatterns, rules.Limits} {
-		for _, re := range patterns {
-			if loc := re.FindStringIndex(text); loc != nil {
-				return loc[0], loc[1], true
-			}
+	prefixes := limitPrefixes()
+	for i, re := range limitPatterns {
+		offset := prefixStart(text, prefixes[i])
+		if offset < 0 {
+			continue
+		}
+		if loc := re.FindStringIndex(text[offset:]); loc != nil {
+			return offset + loc[0], offset + loc[1], true
+		}
+	}
+	for _, re := range rules.Limits {
+		if loc := re.FindStringIndex(text); loc != nil {
+			return loc[0], loc[1], true
 		}
 	}
 	return 0, 0, false
@@ -44,6 +54,50 @@ func findLimit(rules *Rules, text string) (start, end int, ok bool) {
 // session emits about ITSELF, not bare words like "limit" that a worker
 // reading source code would echo.
 var limitPatterns = CompileAll(`(?i)`, limitPhrases)
+
+// A mandatory leading literal lets the regexp skip unrelated scrollback.
+// An anchor, a boundary assertion or any other leading operation must
+// instead see the original text. Keep pattern order even across lines.
+var limitPrefixes = sync.OnceValue(func() []string {
+	prefixes := make([]string, len(limitPatterns))
+	for i, re := range limitPatterns {
+		prefixes[i] = limitPrefix(re)
+	}
+	return prefixes
+})
+
+func limitPrefix(re *regexp.Regexp) string {
+	r, err := syntax.Parse(re.String(), syntax.Perl)
+	if err != nil {
+		return ""
+	}
+	if r.Op == syntax.OpConcat {
+		r = r.Sub[0]
+	}
+	if r.Op != syntax.OpLiteral {
+		return ""
+	}
+	for _, c := range r.Rune {
+		if c >= 128 {
+			return ""
+		}
+	}
+	return string(r.Rune)
+}
+
+// ASCII has just two non-ASCII simple folds, long s and Kelvin sign.
+// On those inputs let the regexp handle variable-width matches.
+func prefixStart(text, prefix string) int {
+	if prefix == "" || strings.Contains(text, "ſ") || strings.Contains(text, "K") {
+		return 0
+	}
+	for i := 0; i <= len(text)-len(prefix); i++ {
+		if text[i]|0x20 == prefix[0]|0x20 && strings.EqualFold(text[i:i+len(prefix)], prefix) {
+			return i
+		}
+	}
+	return -1
+}
 
 // CompileAll compiles each pattern with prefix prepended.
 func CompileAll(prefix string, pats []string) []*regexp.Regexp {
@@ -234,6 +288,11 @@ walk:
 			break
 		}
 		i = j - 1
+	}
+	// stripRelays already normalized the line endings. If the entire
+	// pane is dialog, joining Splitlines only removes a final newline.
+	if start == 0 && end == len(lines) {
+		return strings.TrimSuffix(text, "\n")
 	}
 	var kept []string
 	if from < start {

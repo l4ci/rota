@@ -66,3 +66,17 @@ func TestSentinelFastPathMatchesMaskedScan(t *testing.T) {
 		}
 	}
 }
+
+func TestActivityHintsDistinguishTerminalGlyphsFromProse(t *testing.T) {
+	h := compileHints(harness.ResolvePane(harness.Claude).PaneVocab().Busy)
+	for _, text := range []string{"", "R", "\xe2\x8e", "Running go test", "Running…"} {
+		if h.possible(text) {
+			t.Errorf("unexpected activity candidate for %q", text)
+		}
+	}
+	for _, text := range []string{"⎿ Running…", "  ⎿ running…", "Working (EsC To InTeRrUpT)"} {
+		if !h.possible(text) {
+			t.Errorf("missed activity candidate for %q", text)
+		}
+	}
+}

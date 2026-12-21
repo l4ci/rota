@@ -35,10 +35,14 @@ var pollingHints = sync.OnceValues(func() (*paneHints, *paneHints) {
 	return compileHints(dialog), compileHints(activity)
 })
 
+// ASCII except K and S (their Unicode simple folds include non-ASCII
+// letters), and fixed terminal symbols. All have stable byte widths.
+var hintWord = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`[A-JL-RT-Za-jl-rt-z ,]{3,}|[⏵⎿•]+`)
+})
+
 func compileHints(patterns []string) *paneHints {
-	// ASCII except K and S (their Unicode simple folds include non-ASCII
-	// letters), and fixed terminal symbols. All have stable byte widths.
-	word := regexp.MustCompile(`[A-JL-RT-Za-jl-rt-z ,]{3,}|[⏵⎿•]+`)
+	word := hintWord()
 	h := new(paneHints)
 	for _, pat := range patterns {
 		re, err := syntax.Parse(pat, syntax.Perl|syntax.FoldCase)
@@ -57,7 +61,14 @@ func compileHints(patterns []string) *paneHints {
 			var best string
 			for _, part := range parts {
 				if part.Op == syntax.OpLiteral {
-					if s := word.FindString(string(part.Rune)); len(s) > len(best) {
+					// Terminal glyphs are more selective than common words
+					// like "Running" in shell output.
+					s := word.FindString(string(part.Rune))
+					if len(s) > 0 && s[0] >= 0x80 {
+						best = s
+						break
+					}
+					if len(s) > len(best) {
 						best = s
 					}
 				}
@@ -65,19 +76,23 @@ func compileHints(patterns []string) *paneHints {
 			if best == "" {
 				return nil
 			}
-			key := best[0] | 0x20 // same bucket for upper and lower case
+			key := hintKey(best[0], best[1])
 			h[key] = append(h[key], best)
 		}
 	}
 	return h
 }
 
+// Bucket by a pair of case-folded bytes. Collisions only cost an extra
+// EqualFold check. Every extracted hint has at least three bytes.
+func hintKey(a, b byte) byte { return (a|0x20)*31 + (b | 0x20) }
+
 func (h *paneHints) possible(text string) bool {
 	if h == nil {
 		return true
 	}
-	for i := 0; i < len(text); i++ {
-		for _, literal := range h[text[i]|0x20] {
+	for i := 0; i+1 < len(text); i++ {
+		for _, literal := range h[hintKey(text[i], text[i+1])] {
 			if len(text)-i >= len(literal) && strings.EqualFold(text[i:i+len(literal)], literal) {
 				return true
 			}

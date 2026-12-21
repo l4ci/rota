@@ -165,3 +165,57 @@ func TestDetectPaneReadsAnUnregisteredAdapter(t *testing.T) {
 		t.Error("nil pane detected another adapter's phrase")
 	}
 }
+
+// Compare both the selected phrase and its byte span with a full regexp
+// search. Pattern priority wins over an earlier match of a later phrase.
+func TestLimitSearchMatchesFullScan(t *testing.T) {
+	rules := RulesFor(harness.OpenCode)
+	patterns := append(append([]*regexp.Regexp{}, limitPatterns...), rules.Limits...)
+	for _, pre := range []string{"", "❯ \xff\n", "you said limit one, then ", "K\t", strings.Repeat("ordinary output\n", 100)} {
+		for _, msg := range []string{
+			"usage limit reached", "uſage limit reached", "USAGE LIMIT REACHED",
+			"quota exceeded\nYou've hit your limit\nreached your usage limit",
+			"Youve hit your usage limit", "YoU'Ve HiT YoUr LiMiT", "limit will reset at 2pm",
+			"limit resets at 4pm", "limit resetting", "insufficient balance", "",
+		} {
+			text := pre + msg
+			var want []int
+			for _, re := range patterns {
+				if want = re.FindStringIndex(text); want != nil {
+					break
+				}
+			}
+			start, end, ok := findLimit(rules, text)
+			if ok != (want != nil) || ok && (start != want[0] || end != want[1]) {
+				t.Errorf("prefix length %d, %q: (%d,%d,%t), want %v", len(pre), msg, start, end, ok, want)
+			}
+		}
+	}
+}
+
+func TestLimitPrefixRequiresUnconditionalStart(t *testing.T) {
+	for _, expr := range []string{`^abc`, `\babc`, `abc|xyz`, `(?:abc)?xyz`, `[a-z]bc`, `éclair`} {
+		if got := limitPrefix(regexp.MustCompile(expr)); got != "" {
+			t.Errorf("%q cannot safely start at %q", expr, got)
+		}
+	}
+	if got := prefixStart("output YOU", limitPrefix(regexp.MustCompile("(?i)you'?ve"))); got != 7 {
+		t.Errorf("did not skip plain output, offset %d", got)
+	}
+}
+
+func TestDialogNormalizesLineBreaksAndKeepsInternalBlanks(t *testing.T) {
+	for text, want := range map[string]string{
+		"hello": "hello", "hello\n": "hello", "hello\n\n": "hello",
+		"hello\n\n\n": "hello", "\nhello\nworld\n": "hello\nworld",
+		"hello\n\nworld\n\n":      "hello\n\nworld",
+		"hello\r\nworld\u2028end": "hello\nworld\nend",
+		"hello\u0085world\n\n":    "hello\nworld",
+		"hello\x85world\n\n":      "hello\x85world", // A lone 0x85 byte is invalid UTF-8.
+	} {
+		hit, _ := Detect(harness.Claude, text, Scope{})
+		if hit.Dialog != want {
+			t.Errorf("dialog for %q is %q, want %q", text, hit.Dialog, want)
+		}
+	}
+}

@@ -307,7 +307,7 @@ func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native hos
 		if rules.AuthDead != nil && rules.AuthDead.MatchString(own) {
 			return StateLimited, "API key expired — needs a human to renew it; no reset clock"
 		}
-		return StateLimited, strutil.Clip(strings.TrimSpace(dialog[hit.Start:hit.End]), 120)
+		return StateLimited, strings.Clone(strutil.Clip(strings.TrimSpace(dialog[hit.Start:hit.End]), 120))
 	}
 	nativeLive := JudgeLiveness(LivenessEvidence{Native: native})
 	if nativeLive.State == LivenessUnverifiable {

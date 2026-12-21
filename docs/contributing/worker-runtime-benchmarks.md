@@ -50,3 +50,19 @@ go test ./internal/harness -run '^$' -bench '^BenchmarkTranscriptUsage$' -cpu 1 
 ```
 
 The benchmark files keep fixture construction and timed loops separate from behavioral tests. The assignment snapshot tests pair an instrumented registry with the assignment loop so changes in read count and eligibility can be checked together. The two-slot fixture dropped from three registry loads to one per capacity check. The next check sees subsequent membership changes.
+
+## Follow-up on idle screens and quota checks
+
+This comparison starts at the integrated version above (`ef2d2f6e0`). The second pass prefers terminal glyphs over common words when filtering activity, skips unrelated text before mandatory quota phrases and avoids copying an unchanged dialog. The original submissions remain frozen.
+
+| Workload | Previous median | New median | Speedup |
+| --- | ---: | ---: | ---: |
+| Short Claude idle | 39.67 µs | 3.36 µs | 11.82× |
+| Claude idle, last 40 lines | 239.35 µs | 35.70 µs | 6.70× |
+| Claude quota prompt | 214.06 µs | 34.57 µs | 6.19× |
+| Eight saved screens, warm | 745.81 µs | 426.88 µs | 1.75× |
+| Eight saved screens, first batch | 952.80 µs | 682.53 µs | 1.40× |
+
+The geometric mean across all eight synthetic workloads was 2.20×. The five busy and done workloads changed little, ranging from 0.99× to 1.06×. The warm batch used 1,120 allocated bytes, down from 3,648. First use made more allocations (1,087 versus 1,044) with slightly fewer total bytes.
+
+Each warm measurement used six 250 ms runs per version on the same logical CPU, reversing the order every pair. The separate first-use batch ran in 20 new processes per version and excluded process startup. Each batch classified all eight text fixtures under `internal/host/testdata` with an 80-line window. The previous and new versions agreed on 32,000 classification cases, 20,000 additional quota detector results and 80 checks against the saved screens.
