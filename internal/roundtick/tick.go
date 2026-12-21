@@ -142,6 +142,9 @@ type Env struct {
 	// Active names the round's active slots (round.Members). Only they count
 	// toward the idle budget; nil counts every registered slot.
 	Active func() []string
+	// assignSnapshot reads slots and active membership together for one assign
+	// budget. Nil uses Slots and Active; other phases keep their fresh reads.
+	assignSnapshot func() ([]Slot, []string)
 	// Reconcile applies the safe repairs and returns what it repaired and the
 	// drift it leaves. Over a read-only world (Observe) it repairs nothing and
 	// returns the repairs it would make as Proposed.
@@ -825,9 +828,24 @@ func (e Env) review(ctx context.Context, r *Result) []string {
 // slot those took or a candidate assign-ahead gave (observation leaves the
 // registry as it was, so Slots still shows them as before).
 func (e Env) assign(ctx context.Context, r *Result, minted []string, used int, taken, given []string) error {
+	var slots []Slot
+	var active []string
+	filterActive := e.Active != nil
+	if e.assignSnapshot != nil {
+		slots, active = e.assignSnapshot()
+	} else {
+		slots = e.Slots()
+		if filterActive {
+			active = e.Active()
+		}
+	}
+	members := make(map[string]bool, len(active))
+	for _, name := range active {
+		members[name] = true
+	}
 	idle := 0
-	for _, s := range e.Slots() {
-		if e.Active != nil && !slices.Contains(e.Active(), s.Name) || slices.Contains(taken, s.Name) {
+	for _, s := range slots {
+		if filterActive && !members[s.Name] || slices.Contains(taken, s.Name) {
 			continue
 		}
 		if worker.IsIdle(s.State) || s.State == "" {

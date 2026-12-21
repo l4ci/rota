@@ -125,6 +125,11 @@ func NewEnv(w World, cfg Config) Env {
 		active, _ := round.Members(w.TolerantRegistry(), set)
 		return active
 	}
+	e.assignSnapshot = func() ([]Slot, []string) {
+		reg := w.TolerantRegistry()
+		active, _ := round.Members(reg, set)
+		return SlotsOf(reg.Slots()), active
+	}
 	e.Queued = func() []string { return QueuedRefs(w.TolerantRegistry().PRs()) }
 	e.Reconcile = func(ctx context.Context) (Inspection, error) {
 		out, err := w.Reconcile(ctx)
