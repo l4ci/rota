@@ -230,3 +230,68 @@ func TestRecoverMixedReviewAfterEdit(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoveredReviewsNeverReposted(t *testing.T) {
+	const head = "abcdef1234567890123456789012345678901234"
+	ctx := context.Background()
+	f := &roundTripForge{}
+	combined := NewRecord(ReviewSpec, Pass, head, Body{}, recAt.Add(-time.Minute))
+	combined.Joint = jointIdentity(combined)
+	if err := tracker.PostReport(ctx, f, 9, RenderReport(combined, nil)); err != nil {
+		t.Fatal(err)
+	}
+	cache := t.TempDir()
+	if err := RecoverPR(ctx, cache, "b", head, 9, f); err != nil {
+		t.Fatal(err)
+	}
+	newer := NewRecord(ReviewSpec, Fail, head, Body{}, recAt.Add(time.Second))
+	if err := tracker.PostReport(ctx, f, 9, RenderReport(newer, nil)); err != nil {
+		t.Fatal(err)
+	}
+	for _, retry := range DeliveryBranchRecords(Load(cache).Branches["b"]) {
+		if err := tracker.PostReport(ctx, f, 9, RenderReport(retry, nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fresh := t.TempDir()
+	if err := RecoverPR(ctx, fresh, "b", head, 9, f); err != nil {
+		t.Fatal(err)
+	}
+	if _, blocked := BlockingAtHead(Load(fresh).Branches["b"], head); !blocked || f.edits != 0 {
+		t.Fatalf("cached PASS overrode FAIL, edits %d", f.edits)
+	}
+}
+
+func TestRecoverMixedReviewTiePreservesBlockingEvidence(t *testing.T) {
+	const head = "abcdef1234567890123456789012345678901234"
+	for _, blocking := range []Body{
+		{Findings: []Finding{{Severity: "major", Title: "must fix"}}},
+		{Items: []ItemVerdict{{ID: "#12", Verdict: Fail}}},
+	} {
+		for _, swap := range []bool{false, true} {
+			for _, jointBlocks := range []bool{false, true} {
+				a := NewRecord(ReviewSpec, Concerns, head, blocking, recAt)
+				b := NewRecord(ReviewSpec, Concerns, head, Body{Findings: []Finding{{Severity: "minor", Title: "advisory"}}}, recAt)
+				if jointBlocks {
+					a.Joint = jointIdentity(a)
+				} else {
+					b.Joint = jointIdentity(b)
+				}
+				if swap {
+					a, b = b, a
+				}
+				f := &roundTripForge{notes: []tracker.Comment{
+					{Author: "me", Body: RenderReport(a, nil), CreatedAt: recAt.Add(-time.Minute), UpdatedAt: recAt},
+					{Author: "me", Body: RenderReport(b, nil), CreatedAt: recAt},
+				}}
+				root := t.TempDir()
+				if err := RecoverPR(context.Background(), root, "b", head, 9, f); err != nil {
+					t.Fatal(err)
+				}
+				if _, blocked := BlockingAtHead(Load(root).Branches["b"], head); !blocked {
+					t.Errorf("lost blocking report with swap=%t jointBlocks=%t", swap, jointBlocks)
+				}
+			}
+		}
+	}
+}

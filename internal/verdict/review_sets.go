@@ -104,6 +104,10 @@ func DeliveryBranchRecords(records []Record) []Record {
 		slices.Reverse(cross)
 		out = append(out, cross...)
 	}
+	// A recovered report is a read-only cache, never a pending local write.
+	// Filter after selecting the latest records so older local versions stay
+	// superseded even when a different machine published the newest verdict.
+	out = slices.DeleteFunc(out, func(r Record) bool { return r.FromReport })
 	// Only an explicit pair selected for both axes is delivered together.
 	// A later independent review breaks the pair and remains independent.
 	var spec, quality *Record

@@ -102,8 +102,15 @@ func RecoverPR(ctx context.Context, root, key, head string, pr int, source Repor
 			}
 			// A forge with second resolution can tie an edit and a new note.
 			// Never drop a blocking result on an ambiguous mixed-axis tie.
-			if at.Equal(latest[key]) && (prior.Joint != "") != (r.Joint != "") && Worst(prior.Verdict, r.Verdict) != r.Verdict {
-				return
+			if at.Equal(latest[key]) && (prior.Joint != "") != (r.Joint != "") {
+				// CONCERNS can also block through a finding or failed item.
+				priorBlocks, incomingBlocks := prior.Failing(), r.Failing()
+				if priorBlocks && !incomingBlocks {
+					return
+				}
+				if priorBlocks == incomingBlocks && Worst(prior.Verdict, r.Verdict) != r.Verdict {
+					return
+				}
 			}
 		}
 		candidates[key], latest[key] = r, at
