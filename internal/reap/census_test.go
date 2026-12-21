@@ -114,7 +114,7 @@ func TestTakeCensusTmpAppliesReapHeldRules(t *testing.T) {
 
 	in.TempRoot = t.TempDir() // no rota .gitignore: reap skips it with a warning
 	got = TakeCensus(context.Background(), CensusInput{Root: root, Reap: &in, Git: run})
-	if got.StaleTmp.N != 0 || len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "not a temp root") {
+	if got.StaleTmp.N != 0 || len(got.Warnings) != 1 || !strings.Contains(got.Warnings[0], "cannot inspect temp-root marker") {
 		t.Errorf("unowned root: StaleTmp=%+v warnings=%q", got.StaleTmp, got.Warnings)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -142,12 +143,84 @@ func ensureTempRoot(root string) error {
 // symlink) of the current user holding the self-ignoring IgnoreFile. Reap
 // removes entries only under an owned root.
 func Owned(root string) bool {
-	fi, err := os.Lstat(root)
-	if err != nil || !fi.IsDir() || !mine(fi) {
-		return false
+	return InspectTempRoot(root).Owned
+}
+
+// TempRootCheck classifies the ownership proof without changing the root.
+// A missing root has no finding. Hint offers marker repair only for a real,
+// current-user root and a regular marker owned by the current user.
+type TempRootCheck struct {
+	Owned        bool
+	Detail, Hint string
+}
+
+// SkipWarning includes the repair in standalone reap output. Doctor reports
+// it separately, even when it also runs the disk census.
+func (c TempRootCheck) SkipWarning() string {
+	if c.Detail == "" {
+		return ""
 	}
-	b, err := os.ReadFile(filepath.Join(root, IgnoreFile))
-	return err == nil && string(b) == selfIgnore
+	return c.Detail + "; tmp candidates skipped; " + c.Hint
+}
+
+// InspectTempRoot is the shared fail-closed classification for doctor and reap.
+// In particular, a marker symlink is never read as ownership proof.
+func InspectTempRoot(root string) TempRootCheck {
+	if root == "" {
+		return TempRootCheck{}
+	}
+	unsafe := func(reason string) TempRootCheck {
+		return TempRootCheck{Detail: reason + "; tmp reaping disabled", Hint: "inspect the temp root manually; do not replace symlinked or foreign-owned paths"}
+	}
+	fi, err := os.Lstat(root)
+	if os.IsNotExist(err) {
+		return TempRootCheck{}
+	}
+	if err != nil {
+		return unsafe(fmt.Sprintf("cannot inspect temp root %s: %v", root, err))
+	}
+	if !fi.IsDir() {
+		return unsafe(root + " is not a real temp directory (possibly a symlink)")
+	}
+	if !mine(fi) {
+		return unsafe(root + " belongs to another user")
+	}
+	marker := filepath.Join(root, IgnoreFile)
+	fi, err = os.Lstat(marker)
+	if err != nil {
+		return unsafe(fmt.Sprintf("cannot inspect temp-root marker %s: %v", marker, err))
+	}
+	if !fi.Mode().IsRegular() {
+		return unsafe(marker + " is not a regular file (possibly a symlink)")
+	}
+	if !mine(fi) {
+		return unsafe(marker + " belongs to another user")
+	}
+	unexpected := func() TempRootCheck {
+		return TempRootCheck{Detail: marker + " has unexpected content; tmp reaping disabled",
+			Hint: "from the main checkout, confirm `rota git tmp-dir` names this directory, move the marker to a unique backup outside the repository, then rerun `rota git tmp-dir` (see docs/usage/doctor-and-reap.md#repairing-the-temp-root-marker)"}
+	}
+	if fi.Size() != int64(len(selfIgnore)) {
+		return unexpected()
+	}
+	f, err := os.OpenFile(marker, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return unsafe(fmt.Sprintf("cannot read temp-root marker %s: %v", marker, err))
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !mine(opened) || !os.SameFile(fi, opened) {
+		return unsafe("cannot verify opened temp-root marker " + marker)
+	}
+	// Bound the read even if the file grows after Lstat.
+	b, err := io.ReadAll(io.LimitReader(f, int64(len(selfIgnore)+1)))
+	if err != nil {
+		return unsafe(fmt.Sprintf("cannot read temp-root marker %s: %v", marker, err))
+	}
+	if string(b) != selfIgnore {
+		return unexpected()
+	}
+	return TempRootCheck{Owned: true}
 }
 
 // realDir reports whether path is a directory reached without following a

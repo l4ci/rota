@@ -156,6 +156,9 @@ type Input struct {
 	// read it when no account names a configDir of its own.
 	DefaultConfigDir string
 
+	// TempRoot is the main checkout temp root, resolved without creating it.
+	TempRoot string
+
 	// Disk is the free space of the volume the round writes to; nil when it
 	// could not be read (no check then). MinFreeDiskPercent is the
 	// doctor.minFreeDiskPercent threshold; 0 turns the check off.
@@ -275,6 +278,7 @@ func (d *runner) checkTable() []checkEntry {
 		// External knowledge unset adds no line: the feature is off, like a
 		// healthy disk.
 		{d.externalKnowledgeChecks, false},
+		{optional(d.tempRoot), false},
 		// Only a volume below the threshold adds a disk line.
 		{optional(d.disk), false},
 		{optional(d.cacheDisk), false},
@@ -311,9 +315,10 @@ func Run(ctx context.Context, in Input) Report {
 }
 
 type runner struct {
-	in       Input
-	ctx      context.Context
-	settings *hook.View // read once per run
+	tempRootWarning string // already reported by the dedicated check
+	in              Input
+	ctx             context.Context
+	settings        *hook.View // read once per run
 }
 
 func pass(name, detail string) Check { return Check{Name: name, Status: Pass, Detail: detail} }

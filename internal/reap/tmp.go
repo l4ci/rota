@@ -194,11 +194,9 @@ func listTmp(root string) (ents []tmpEntry, warning string) {
 	if root == "" {
 		return nil, ""
 	}
-	if !rotatree.Owned(root) {
-		if _, err := os.Lstat(root); err == nil {
-			warning = fmt.Sprintf("%s is not a temp root rota made (a symlink, or no rota .gitignore); tmp candidates skipped", root)
-		}
-		return nil, warning
+	check := rotatree.InspectTempRoot(root)
+	if !check.Owned {
+		return nil, check.SkipWarning()
 	}
 	dirents, err := os.ReadDir(root)
 	if err != nil {

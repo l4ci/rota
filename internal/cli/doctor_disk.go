@@ -64,6 +64,9 @@ func doctorLeftovers(ctx context.Context, run git.Runner, root, temp string, tmp
 // volume is under it. An unreadable threshold is recorded in in.ConfigErrors
 // and the default stands for the disk check.
 func (d *Deps) doctorDiskInput(ctx context.Context, in *doctor.Input, cfg any, root string) {
+	if root != "" {
+		in.TempRoot, _ = rotatree.FindTempRoot(ctx, d.Git, root)
+	}
 	min, err := config.Int(cfg, "doctor.minFreeDiskPercent", 0, 100)
 	if err != nil {
 		in.ConfigErrors = append(in.ConfigErrors, err.Error())
