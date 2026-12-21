@@ -66,3 +66,37 @@ This comparison starts at the integrated version above (`ef2d2f6e0`). The second
 The geometric mean across all eight synthetic workloads was 2.20×. The five busy and done workloads changed little, ranging from 0.99× to 1.06×. The warm batch used 1,120 allocated bytes, down from 3,648. First use made more allocations (1,087 versus 1,044) with slightly fewer total bytes.
 
 Each warm measurement used six 250 ms runs per version on the same logical CPU, reversing the order every pair. The separate first-use batch ran in 20 new processes per version and excluded process startup. Each batch classified all eight text fixtures under `internal/host/testdata` with an 80-line window. The previous and new versions agreed on 32,000 classification cases, 20,000 additional quota detector results and 80 checks against the saved screens.
+
+## Round wait and status
+
+With eight workers, the median time to report and record a completion fell from 131 ms to 58 ms. Status for eight workers with recent heartbeats went from 90 ms to 45 ms. These measurements cover a local CLI process with a simulated terminal host. They exclude model time, network traffic and the configurable pause between pane reads.
+
+The table compares `7d2b870e1` (the commit after v0.44.0) with `c20ebbb61` on Linux amd64, AMD EPYC Rome, Go 1.22.12. Times are milliseconds across 30 runs per binary, alternating which binary runs first after one warm-up pair. The last column counts tmux calls for wait and Git calls for status.
+
+| Command | Workers | Median before | Median after | p95 before | p95 after | Calls before → after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Wait | 1 | 46.65 | 43.56 | 56.10 | 59.01 | 2 → 2 |
+| Wait | 4 | 80.21 | 44.20 | 86.83 | 49.18 | 8 → 8 |
+| Wait | 8 | 130.64 | 57.85 | 143.18 | 65.07 | 16 → 16 |
+| Status | 1 | 53.86 | 43.28 | 59.29 | 48.29 | 17 → 12 |
+| Status | 4 | 72.83 | 46.49 | 81.06 | 53.11 | 26 → 12 |
+| Status | 8 | 90.33 | 44.93 | 105.79 | 54.32 | 38 → 12 |
+
+The fixture creates a Git worktree per worker and runs the fake tmux executable as a subprocess. Wait uses `--settle 0` so the comparison isolates work around the pause. The default pause remains five seconds. The script checks the last worker's completion, PR URL and saved state on every run. Each worker still gets two reads. Independent panes can be read four at a time. A single worker has no opportunity for overlap, and its p95 was slightly higher in this sample.
+
+For status, the script resets the registry with a fresh heartbeat for each worker and compares the entire JSON data object. It counts Git processes separately from timed runs. Older or missing timestamps still require worktree checks. Health and reclaim continue to inspect the worktrees for detailed activity.
+
+To repeat from a checkout containing the benchmark, build the baseline in a disposable directory and compare it with the current tree.
+
+```sh
+(
+  set -eu
+  scratch=$(mktemp -d "$(rota git tmp-dir)/round-bench.XXXXXXXX")
+  trap 'rm -rf "$scratch"' EXIT
+  mkdir "$scratch/base"
+  git archive 7d2b870e1 | tar -x -C "$scratch/base"
+  (cd "$scratch/base" && go build -o "$scratch/before" ./cmd/rota)
+  go build -o "$scratch/after" ./cmd/rota
+  bash test/e2e/bench-round.sh "$scratch/before" "$scratch/after" 30
+)
+```
