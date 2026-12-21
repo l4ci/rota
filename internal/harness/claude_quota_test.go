@@ -717,3 +717,32 @@ func TestClaudeAndCodexAgreeOnAWindowPastItsReset(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestUsageCanceledAtHeadersSkipsRetryAfter(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	body := &usageBody{read: func([]byte) (int, error) {
+		t.Fatal("read canceled error response")
+		return 0, io.EOF
+	}}
+	f, cfg, calls := usageRig(t, func(*http.Request) (*http.Response, error) {
+		if ctx.Err() == nil {
+			cancel()
+			r := resp(http.StatusTooManyRequests, "", map[string]string{"Retry-After": "120"})
+			r.Body = body
+			return r, nil
+		}
+		return resp(http.StatusOK, okBody, nil), nil
+	})
+	if p, why := f.defaultFetch(ctx, "a", cfg); p != nil || why != "usage read canceled" || !body.closed {
+		t.Fatalf("payload=%v why=%q closed=%v", p, why, body.closed)
+	}
+	for _, suffix := range []string{"", ".backoff", ".reason"} {
+		if _, err := os.Stat(f.usageCachePath(cfg) + suffix); !os.IsNotExist(err) {
+			t.Errorf("canceled read left %q: %v", suffix, err)
+		}
+	}
+	if p, why := f.defaultFetch(context.Background(), "a", cfg); p == nil || why != "" || *calls != 2 {
+		t.Fatalf("next payload=%v why=%q calls=%d", p, why, *calls)
+	}
+}

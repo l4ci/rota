@@ -68,7 +68,7 @@ func TestSentinelFastPathMatchesMaskedScan(t *testing.T) {
 }
 
 func TestActivityHintsDistinguishTerminalGlyphsFromProse(t *testing.T) {
-	h := compileHints(harness.ResolvePane(harness.Claude).PaneVocab().Busy)
+	_, h := pollingHints()
 	for _, text := range []string{"", "R", "\xe2\x8e", "Running go test", "Running…"} {
 		if h.possible(text) {
 			t.Errorf("unexpected activity candidate for %q", text)
