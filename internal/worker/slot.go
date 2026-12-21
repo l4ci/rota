@@ -717,11 +717,23 @@ func (s *Slot) SetFinding(id string) {
 
 // SetHandle records the pane handle; "" clears it.
 func (s *Slot) SetHandle(h string) {
+	if h == "" || h != s.Handle() {
+		s.o.Delete("sessionAttempt")
+	}
 	if h == "" {
 		s.o.Set("handle", nil)
 		return
 	}
 	s.o.Set("handle", h)
+}
+
+// SessionAttempt proves which assignment spawned the current handle. Binding
+// a new issue precedes killing the old session, so Attempt alone is insufficient.
+func (s *Slot) SessionAttempt() string {
+	if s.Handle() == "" || jsonx.Str(s.o, "sessionAttempt") != s.Attempt() {
+		return ""
+	}
+	return s.Attempt()
 }
 
 // SetBranch records the checked-out branch.

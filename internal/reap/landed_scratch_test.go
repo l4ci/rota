@@ -415,7 +415,7 @@ func TestRoundScratchReviewUnlinksPayloadWithoutFollowingIt(t *testing.T) {
 }
 
 func TestRoundScratchRechecksSessionAndProcesses(t *testing.T) {
-	for _, mode := range []string{"same session", "parked live session", "unclaimed parked agent", "late process", "late process error", "reassigned", "retired", "replacement during final scan", "checkout during final scan"} {
+	for _, mode := range []string{"same session", "parked live session", "unclaimed parked agent", "late process", "late process error", "reassigned", "retired", "host change during final scan", "host loss during final scan", "replacement during final scan", "checkout during final scan"} {
 		t.Run(mode, func(t *testing.T) {
 			in, req, path := scratchFixture(t, "worker")
 			if err := os.Chmod(filepath.Join(in.TempRoot, rotatree.IgnoreFile), 0644); err != nil {
@@ -424,6 +424,14 @@ func TestRoundScratchRechecksSessionAndProcesses(t *testing.T) {
 			reads := 0
 			in.Refresh = func(context.Context) (*round.Report, error) {
 				row := round.Row{Name: "ben", Registered: true, Branch: "park/ben"}
+				if reads >= 2 {
+					if mode == "host change during final scan" {
+						row.Agent = "unclaimed"
+					}
+					if mode == "host loss during final scan" {
+						return nil, errors.New("host lost")
+					}
+				}
 				switch mode {
 				case "same session":
 					row.Issue = req.Issue
@@ -484,5 +492,37 @@ func TestRoundScratchRechecksSessionAndProcesses(t *testing.T) {
 				t.Fatalf("missing live hold: %+v, %v", got, err)
 			}
 		})
+	}
+}
+
+func TestRoundScratchReusedLiveSlotNeedsConfirmedReplacement(t *testing.T) {
+	in, req, old := scratchFixture(t, "worker")
+	next := filepath.Join(filepath.Dir(old), "rota-item-next")
+	if err := os.Mkdir(next, 0700); err != nil {
+		t.Fatal(err)
+	}
+	o := rotatree.ScratchOwner{Round: req.Round, Slot: req.Slot, Issue: "13", Branch: "ben/13", Attempt: "second"}
+	if err := rotatree.MarkScratch(next, "worker", []rotatree.ScratchOwner{o}); err != nil {
+		t.Fatal(err)
+	}
+	agent := host.Agent{Name: "ben", Tab: "w1:t5", Cwd: filepath.Join(in.Root, "pool", "ben")}
+	row := round.Row{Name: "ben", Registered: true, Issue: o.Issue, Branch: o.Branch, Agent: agent.Name, Tab: agent.Handle(), Worktree: agent.Cwd}
+	in.Refresh = func(context.Context) (*round.Report, error) {
+		return &round.Report{Rows: []round.Row{row}, Agents: []host.Agent{agent}}, nil
+	}
+	for _, attempt := range []string{"", req.Attempt, o.Attempt} {
+		row.SessionAttempt = attempt
+		got := CleanupLandedScratch(context.Background(), in, req)
+		if _, err := os.Stat(next); err != nil {
+			t.Fatal("replacement scratch lost", err)
+		}
+		_, err := os.Stat(old)
+		if attempt == o.Attempt {
+			if len(got.Removed) != 1 || !os.IsNotExist(err) {
+				t.Fatalf("retired TMPDIR retained: %+v", got)
+			}
+		} else if len(got.Removed) != 0 || err != nil {
+			t.Fatalf("unproven replacement lost old TMPDIR: %+v", got)
+		}
 	}
 }

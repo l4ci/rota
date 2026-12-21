@@ -75,75 +75,7 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 			hold("not every scratch owner has a matching confirmed landing")
 			continue
 		}
-		if in.Refresh == nil {
-			hold("fresh live set unavailable")
-			continue
-		}
-		rep, err := in.Refresh(ctx)
-		if err != nil {
-			hold("live set unreadable: " + err.Error())
-			continue
-		}
-		if rec.Kind == "worker" && slotMayUseScratch(in.Root, rep, self) {
-			hold("worker session may still use its TMPDIR")
-			continue
-		}
-		fresh := in
-		fresh.Report = rep
-		s, err := newState(ctx, fresh)
-		if err != nil {
-			hold(err.Error())
-			continue
-		}
-		if !s.hostOK {
-			hold("host unavailable")
-			continue
-		}
-		if in.ProcessUses == nil {
-			hold("process ownership unavailable")
-			continue
-		}
-		// Always read afresh, even on hosts where ordinary reap shares a costly read.
-		uses, usesErr := in.ProcessUses()
-		if why := s.heldTmpOwners(path, uses, usesErr); why != "" {
-			hold(why)
-			continue
-		}
-		// The process read can be slow; re-read host and checkout protections
-		// after it, then verify the exact same filesystem evidence.
-		rep, err = in.Refresh(ctx)
-		if err != nil {
-			hold("live set unreadable before removal: " + err.Error())
-			continue
-		}
-		if rec.Kind == "worker" && slotMayUseScratch(in.Root, rep, self) {
-			hold("worker session may still use its TMPDIR")
-			continue
-		}
-		fresh.Report = rep
-		s, err = newState(ctx, fresh)
-		if err != nil {
-			hold(err.Error())
-			continue
-		}
-		if !s.hostOK {
-			hold("host unavailable before removal")
-			continue
-		}
-		if why := s.heldTmpOwners(path, uses, usesErr); why != "" {
-			hold(why)
-			continue
-		}
-		// A reader can open a file without changing its metadata during the
-		// host refresh. Process inspection itself can be slow, so keep the
-		// checkout and filesystem identity checks after it.
-		uses, usesErr = in.ProcessUses()
-		s, err = newState(ctx, fresh)
-		if err != nil {
-			hold(err.Error())
-			continue
-		}
-		if why := s.heldTmpOwners(path, uses, usesErr); why != "" {
+		if why := scratchUseHold(ctx, in, path, rec.Kind, self); why != "" {
 			hold(why)
 			continue
 		}
@@ -167,6 +99,44 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 	return out
 }
 
+// Read the process table twice to detect late readers. Refresh the host,
+// registry and checkouts around those reads. The caller rechecks the marker
+// and tree identities after the last potentially slow observation.
+func scratchUseHold(ctx context.Context, in Input, path, kind string, owner rotatree.ScratchOwner) string {
+	if in.Refresh == nil || in.ProcessUses == nil {
+		return "live ownership unavailable"
+	}
+	var uses []ProcUse
+	var usesErr error
+	for pass := 0; pass < 3; pass++ {
+		rep, err := in.Refresh(ctx)
+		if err != nil {
+			return "live set unreadable: " + err.Error()
+		}
+		if kind == "worker" && slotMayUseScratch(in.Root, rep, owner) {
+			return "worker session may still use its TMPDIR"
+		}
+		in.Report = rep
+		s, err := newState(ctx, in)
+		if err != nil {
+			return err.Error()
+		}
+		if !s.hostOK {
+			return "host unavailable"
+		}
+		if why := s.heldTmpOwners(path, uses, usesErr); why != "" {
+			return why
+		}
+		if pass < 2 {
+			uses, usesErr = in.ProcessUses()
+			if why := s.heldTmpOwners(path, uses, usesErr); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
+}
+
 // A slot can acquire its next issue before dispatch kills the old session.
 // lsof cannot prove which TMPDIR a surviving worker inherited, even when
 // the host reports it as unclaimed after its slot was parked.
@@ -174,19 +144,29 @@ func slotMayUseScratch(root string, rep *round.Report, owner rotatree.ScratchOwn
 	if rep == nil {
 		return true
 	}
+	var replacement string
 	worktree := filepath.Join(root, worker.WorktreeRoot, owner.Slot)
 	for _, row := range rep.Rows {
 		if row.Name != owner.Slot || !row.Registered {
 			continue
 		}
-		if row.Branch == owner.Branch || row.Issue == owner.Issue || row.Agent != "" || row.Tab != "" || row.Branch == "" {
+		if row.Branch == owner.Branch || row.Issue == owner.Issue || row.Branch == "" {
 			return true
+		}
+		if row.Agent != "" || row.Tab != "" {
+			if row.Tab == "" || row.SessionAttempt == "" || row.SessionAttempt == owner.Attempt || row.Issue == "" {
+				return true
+			}
+			replacement = row.Tab
 		}
 		if row.Worktree != "" {
 			worktree = row.Worktree
 		}
 	}
 	for _, agent := range rep.Agents {
+		if replacement != "" && agent.Handle() == replacement {
+			continue
+		}
 		if agent.Name == owner.Slot || (agent.Cwd != "" && worker.PathContains(physical(worktree), physical(agent.Cwd))) {
 			return true
 		}

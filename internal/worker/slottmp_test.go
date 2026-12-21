@@ -70,3 +70,34 @@ func TestSlotTmpRoundScratchSeparateAttempts(t *testing.T) {
 		t.Fatalf("redispatch must use assignment identity: %s (%v)", buf, err)
 	}
 }
+
+func TestRoundScratchSessionAttemptRequiresSuccessfulDispatch(t *testing.T) {
+	w := newWorld(t, ghURL)
+	bind := func(task, attempt string) {
+		_, err := UpdateSlot(w.dir, "w1", func(s *Slot) { s.Bind(Binding{Task: task, Attempt: attempt}) })
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want string) {
+		t.Helper()
+		if got := LoadRegistryTolerant(w.dir).Slot("w1").SessionAttempt(); got != want {
+			t.Fatalf("session attempt %q, want %q", got, want)
+		}
+	}
+	bind("12", "first")
+	if err := recordDispatch(w.dir, "w1", "old", "12", "", nil, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("first")
+	bind("13", "second")
+	check("")
+	if err := recordDispatch(w.dir, "w1", "old", "", "", nil, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+	if err := recordDispatch(w.dir, "w1", "new", "13", "", nil, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("second")
+}

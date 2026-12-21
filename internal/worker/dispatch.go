@@ -140,7 +140,13 @@ func recordDispatch(root, slot, handle, task, kind string, round *int, turnSeq i
 					// still needs it for its gate (#3266).
 					d.KeepSlotRelays(s)
 				}
+				// Only a successful task spawn proves replacement. A relay or an
+				// assignment reservation must never transfer this evidence.
+				sameTask := task != "" && NormID(task) == NormID(s.Task())
 				s.Dispatch(handle, task, kind, now)
+				if sameTask && handle != "" && s.Attempt() != "" {
+					s.o.Set("sessionAttempt", s.Attempt())
+				}
 				s.SetTurnSeq(turnSeq)
 			}
 		}
