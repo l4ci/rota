@@ -30,6 +30,7 @@ func (e Env) cleanVerifyTree(ctx context.Context, dir string) string {
 // Gate wrappers report their own isolated sub-check recoveries as markers;
 // those use the same ledger entries and never trigger a second wrapper retry.
 func (e Env) runGateVerify(ctx context.Context, cmds []string, dir string, led testledger.Ledger, templates rerunTemplates) (VerifyResult, error) {
+	ctx = e.scratchContext(ctx)
 	e = e.WithDefaults()
 	now := e.Now()
 	var flakes []flakeledger.Entry
@@ -105,7 +106,9 @@ func (e Env) runGateVerify(ctx context.Context, cmds []string, dir string, led t
 		}
 		return combined, retryCode
 	}
-	r, err := runVerifyCmds(ctx, shell, cmds, dir, e.Getenv("TMPDIR"), led, now)
+	tempDir, dispose := e.verificationLogDir(ctx)
+	r, err := runVerifyCmds(ctx, shell, cmds, dir, tempDir, led, now)
+	dispose(r.LogPath != "")
 	r.Flaky = flakes
 	if len(suites) > 0 {
 		elapsed := max(0, e.Now().Sub(now).Seconds())

@@ -75,7 +75,7 @@ func TestDispatchClearsEvent(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordDispatch(dir, "w1", "w9:t1", "42", "", nil, 0, "2026-10-16T12:05:00Z"); err != nil {
+	if err := recordDispatch(dir, "w1", "w9:t1", "42", "", nil, 0, "2026-10-16T12:05:00Z", ""); err != nil {
 		t.Fatal(err)
 	}
 	s := LoadRegistryTolerant(dir).Slot("w1")
@@ -84,7 +84,7 @@ func TestDispatchClearsEvent(t *testing.T) {
 	}
 	// A relay (no task) is an answer too.
 	Update(dir, func(d *Doc) { d.Slot("w1").SetEvent(EventBlocked, "q", "2026-10-16T12:06:00Z") })
-	if err := recordDispatch(dir, "w1", "w9:t1", "", "", nil, 0, "2026-10-16T12:07:00Z"); err != nil {
+	if err := recordDispatch(dir, "w1", "w9:t1", "", "", nil, 0, "2026-10-16T12:07:00Z", ""); err != nil {
 		t.Fatal(err)
 	}
 	if LoadRegistryTolerant(dir).Slot("w1").Event() != nil {

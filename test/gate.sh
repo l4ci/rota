@@ -33,6 +33,11 @@ export PYTHONDONTWRITEBYTECODE=1
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 . "$REPO/test/lib/project-tmp.sh"
 PROJECT_TMP="$(project_tmp "$REPO")" || PROJECT_TMP="${TMPDIR:-/tmp}"
+# Attribution is advisory: verification keeps its own result when tagging fails.
+mark_gate_scratch() {
+  [ -n "${ROTA_SCRATCH_OWNERS:-}" ] || return 0
+  python3 "$REPO/test/lib/scratch-owner.py" "$1" || echo "gate: warning: scratch ownership unavailable for $1" >&2
+}
 # Run under the test lock: re-enter through `rota test lock`, which marks the
 # child (ROTA_TEST_LOCK_HELD) so this branch runs once.
 if [ -z "${ROTA_TEST_LOCK_HELD:-}" ]; then
@@ -40,6 +45,7 @@ if [ -z "${ROTA_TEST_LOCK_HELD:-}" ]; then
   if [ -z "$LOCK_BIN" ]; then
     LOCK_DIR="$(mktemp -d "$PROJECT_TMP/rota-gate-bin-XXXXXX")" || exit 1
     (cd "$REPO" && go build -trimpath -o "$LOCK_DIR/rota" ./cmd/rota) || { rm -rf "$LOCK_DIR"; echo "gate: go build ./cmd/rota failed" >&2; exit 2; }
+    mark_gate_scratch "$LOCK_DIR"
     LOCK_BIN="$LOCK_DIR/rota"
   fi
   rc=0
@@ -84,6 +90,9 @@ gate_lock_acquire "$LOCK" || exit 1
 
 LOGS="${ROTA_GATE_LOGS:-$(mktemp -d "$PROJECT_TMP/rota-gate-logs-XXXXXX")}"
 mkdir -p "$LOGS"
+if [ -z "${ROTA_GATE_LOGS:-}" ]; then
+  mark_gate_scratch "$LOGS"
+fi
 # Smoke differences retain snapshots beside the logs, outside GATE_TMP (which
 # cleanup always removes). Resolve relative log paths before runners change cwd.
 SMOKE_DIAGNOSTICS="$(cd "$LOGS" && pwd -P)"
@@ -100,6 +109,7 @@ export TMPDIR="$GATE_TMP"
 # root (#2499), in a private dir this run removes. GOTMPDIR keeps go test's
 # binaries out of TMPDIR; t.TempDir() fixtures still use TMPDIR above.
 ROTA_GATE_BIN="$(mktemp -d "$PROJECT_TMP/rota-gate-bin-XXXXXX")" || exit 1
+mark_gate_scratch "$ROTA_GATE_BIN"
 mkdir "$ROTA_GATE_BIN/gotmp" || exit 1
 export ROTA_GATE_BIN GOTMPDIR="$ROTA_GATE_BIN/gotmp"
 # The gate runs in a fresh scratch worktree each time. Without -trimpath the Go

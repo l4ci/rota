@@ -216,6 +216,8 @@ type Row struct {
 	State      string
 	Tab        string
 	Registered bool
+	// SessionAttempt ties a successful task spawn to the registered handle.
+	SessionAttempt string `json:"-"`
 	// Worktree is the slot's checkout path as the registry or the checkouts
 	// record it; "" when neither does.
 	Worktree string
@@ -712,6 +714,7 @@ func (e Env) readRows(wts []worktree, reg worker.Registry, rep *Report) ([]*Row,
 			branch, wt = w.branch, w.path
 		}
 		r := &Row{Name: name, Branch: branch, PR: s.PR(), Tab: s.Handle(), Registered: true, Worktree: wt}
+		r.SessionAttempt = s.SessionAttempt()
 		r.Issue = worker.HeldID(s.Task(), branch, name)
 		r.Bundle = s.Bundle()
 		if s.IsExternal() {

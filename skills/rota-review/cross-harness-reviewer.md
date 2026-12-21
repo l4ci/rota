@@ -4,7 +4,7 @@ A `size:Major` or `risk:high` issue's PR gets one more review from a model famil
 
 ## Brief and inputs
 
-1. Run `rota review prepare "$REVIEWED" --json` (Step 5) and require success with `data.head == REVIEWED`. Use its `data.path` as `<scratch>`; `.review` is already created. A preparation failure stops the run as unavailable; never use the live checkout.
+1. Run `rota review prepare "$REVIEWED" --branch "<data.branch from Step 2>" --json` (Step 5) and require success with `data.head == REVIEWED`. Use its `data.path` as `<scratch>`; `.review` is already created. A preparation failure stops the run as unavailable; never use the live checkout.
 2. Copy the Step 5 package to `<scratch>/.review/diff.txt` with the token line first (`cross-harness-run.md`, *Inputs*). Write the items' spec (Step 3) to `<scratch>/.review/items.md`.
 On a re-review (`re-review.md`), `$REVIEWED` is the new head and the extract is of it, while `diff.txt` is the `--since <sha>` package of Step 5, the fix range only. The brief then carries the latest `review-cross` record's blocking findings as `**Earlier findings:**`.
 

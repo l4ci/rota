@@ -19,6 +19,7 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/proc"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -115,6 +116,8 @@ func (e Env) remoteExists(ctx context.Context, dir, name string) (bool, error) {
 // field has a production default; tests replace them, and NewHost above all:
 // this round runs inside herdr and tmux, so no test may reach the real ones.
 type Env struct {
+	scratchOwners []rotatree.ScratchOwner
+	scratchRoot   string
 	// Ctx supplies the implicit helpers and default tracker factories. Gate
 	// and train git work use their invocation context. Nil means Background.
 	Ctx context.Context
@@ -313,7 +316,12 @@ func killTree(pid int) error { return pidlive.KillTree(pidlive.Real{}, pid) }
 // caller's context bounds the run; cancelled commands keep their partial output.
 func shellRunner(run proc.Runner, environ []string, maxOutput int) func(context.Context, string, string) (string, int) {
 	return func(ctx context.Context, dir, command string) (string, int) {
+		var extra []string
+		if owners, ok := ctx.Value(scratchOwnersKey{}).(string); ok {
+			extra = []string{"ROTA_SCRATCH_OWNERS=" + owners}
+		}
 		res, err := run(ctx, proc.Cmd{
+			Env:  extra,
 			Name: "sh", Args: []string{"-c", command}, Dir: dir, Environ: environ,
 			Timeout: proc.NoTimeout, Combined: true, Group: true, Kill: killTree, MaxOutput: maxOutput,
 		})

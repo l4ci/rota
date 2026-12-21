@@ -291,6 +291,7 @@ func runTrain(c *Ctx, root string, o trainRunOpts) trainRun {
 		return trainRun{Err: err}
 	}
 	run := env.Run(ctx, root, req).Train
+	reportCleanup(c, run.Cleanup)
 	reportWarnings(c, run.Warnings)
 	return run
 }

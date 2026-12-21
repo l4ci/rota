@@ -128,7 +128,7 @@ func (r *DispatchResult) warnWrite(slot, what string, err error) {
 // recordDispatch writes the handle, state=busy, activeAt (the stall signal of
 // `round reconcile`), the turn baseline (0 clears it) and, for a task, the
 // task id (clearing the previous task's PR and relay log).
-func recordDispatch(root, slot, handle, task, kind string, round *int, turnSeq int, now string) error {
+func recordDispatch(root, slot, handle, task, kind string, round *int, turnSeq int, now, spawnedAttempt string) error {
 	return Update(root, func(d *Doc) {
 		if round != nil {
 			d.SetRound(*round)
@@ -140,7 +140,13 @@ func recordDispatch(root, slot, handle, task, kind string, round *int, turnSeq i
 					// still needs it for its gate (#3266).
 					d.KeepSlotRelays(s)
 				}
+				// Only a successful task spawn proves replacement. A relay or an
+				// assignment reservation must never transfer this evidence.
+				sameTask := task != "" && NormID(task) == NormID(s.Task())
 				s.Dispatch(handle, task, kind, now)
+				if sameTask && handle != "" && spawnedAttempt != "" && s.Attempt() == spawnedAttempt {
+					s.o.Set("sessionAttempt", spawnedAttempt)
+				}
 				s.SetTurnSeq(turnSeq)
 			}
 		}
@@ -268,14 +274,14 @@ func (t *dispatchTarget) checkWorktree(slot string) error {
 // baseline is read before the brief goes out: a turn finished after it is
 // numbered past it, however fast the worker answers. 0 (no numbered host, a
 // failing read) records none.
-func (e Env) baselineAndRecord(ctx context.Context, root string, o DispatchOpts, t *dispatchTarget, recKind string) error {
+func (e Env) baselineAndRecord(ctx context.Context, root string, o DispatchOpts, t *dispatchTarget, recKind, spawnedAttempt string) error {
 	turnSeq := 0
 	if tr := t.h.Capabilities().TurnReader; tr != nil {
 		if tn, ok := tr.Turn(ctx, o.Slot, t.handle); ok {
 			turnSeq = tn.StateSeq
 		}
 	}
-	return recordDispatch(root, o.Slot, t.handle, o.Task, recKind, o.Round, turnSeq, stamp.Format(e.Now()))
+	return recordDispatch(root, o.Slot, t.handle, o.Task, recKind, o.Round, turnSeq, stamp.Format(e.Now()), spawnedAttempt)
 }
 
 // signBrief is the shared signing step. The payload is one rota-relay element
@@ -503,7 +509,7 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 		clearHandle(root, o.Slot, stamp.Format(e.Now()), &res)
 		return res, err
 	}
-	tmpEnv, err := e.slotTmpEnv(ctx, root, o.Slot)
+	tmpEnv, spawnedAttempt, err := e.slotTmpEnv(ctx, root, o.Slot)
 	if err != nil {
 		clearHandle(root, o.Slot, stamp.Format(e.Now()), &res)
 		return res, fail(exitcode.ExitUnavailable, err.Error())
@@ -531,7 +537,7 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 		res.warnWrite(o.Slot, "recording the workspace id, so the next kill cannot close workspace "+ws, err)
 	}
 	res.Handle = t.handle
-	if err := e.baselineAndRecord(ctx, root, o, t, kind); err != nil {
+	if err := e.baselineAndRecord(ctx, root, o, t, kind, spawnedAttempt); err != nil {
 		return res, err
 	}
 	// The round was folded into the orchestrator's tab: the new worker
@@ -678,7 +684,7 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 			res.Handle = cur
 		}
 	}
-	if err := e.baselineAndRecord(ctx, root, o, t, ""); err != nil {
+	if err := e.baselineAndRecord(ctx, root, o, t, "", ""); err != nil {
 		return res, err
 	}
 	round := e.SigningRound(ctx, root, intOr0(o.Round))

@@ -167,6 +167,11 @@ func NewEnv(w World, cfg Config) Env {
 			return GateRun{Err: err}
 		}
 		run := env.Run(ctx, w.Root(), req).Gate
+		for _, result := range run.Cleanup {
+			for _, line := range result.Removals() {
+				w.Say(line)
+			}
+		}
 		for _, warning := range run.Warnings {
 			w.Warn(warning)
 		}
@@ -183,6 +188,11 @@ func NewEnv(w World, cfg Config) Env {
 			return TrainRun{Err: err}
 		}
 		run := env.Run(ctx, w.Root(), req).Train
+		for _, result := range run.Cleanup {
+			for _, line := range result.Removals() {
+				w.Say(line)
+			}
+		}
 		for _, warning := range run.Warnings {
 			w.Warn(warning)
 		}

@@ -228,7 +228,7 @@ func (e Env) queuePR(ctx context.Context, root string, be Board, name string) er
 	merged := e.prMerged(ctx, pr)
 	rec := worker.QueuedPR{
 		Issue: s.HeldID(), Branch: strutil.FirstNonEmpty(p.Branch, s.Branch()), PR: pr,
-		Base: strutil.FirstNonEmpty(s.Base(), e.Base), From: name, ClaimID: s.ClaimID(),
+		Base: strutil.FirstNonEmpty(s.Base(), e.Base), From: name, ClaimID: s.ClaimID(), Attempt: s.Attempt(),
 		Round: e.currentRound(ctx, root), Relays: s.Relays(), Bundle: s.Bundle(), DecisionContext: s.BriefDecisionContext(), SettledAnswers: s.BriefSettledAnswers(),
 		// Input the worker already had is not a follow-up (#2580).
 		ReviewSeen: strutil.FirstNonEmpty(s.ReviewSeen(), worker.ReviewBaseline(e.Now())),

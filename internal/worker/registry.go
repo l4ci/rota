@@ -200,6 +200,7 @@ func (r Registry) objects(key string) []*jsonx.Object {
 // to another issue. The issue and its claim stay taken while it waits.
 type QueuedPR struct {
 	Issue, Branch, PR, Base, From, ClaimID string
+	Attempt                                string
 	DecisionContext                        string // assignment snapshot retained when its slot is reused
 	SettledAnswers                         string // the assignment's settled answers, retained the same way
 	Round                                  int
@@ -231,7 +232,7 @@ func queuedFrom(o *jsonx.Object) QueuedPR {
 		Issue: jsonx.Str(o, "issue"), Branch: jsonx.Str(o, "branch"), PR: jsonx.Str(o, "pr"),
 		Base: jsonx.Str(o, "base"), From: jsonx.Str(o, "from"), ClaimID: jsonx.Str(o, "claimId"),
 		DecisionContext: jsonx.Str(o, "decisionContext"), SettledAnswers: jsonx.Str(o, "settledAnswers"), ReviewSeen: jsonx.Str(o, "reviewSeen"),
-		Round: round, Relays: listOf(o, "relays"), Bundle: strList(o, "bundle"), Adopted: jsonx.Str(o, "adopted") == "yes",
+		Attempt: jsonx.Str(o, "attempt"), Round: round, Relays: listOf(o, "relays"), Bundle: strList(o, "bundle"), Adopted: jsonx.Str(o, "adopted") == "yes",
 	}
 }
 
@@ -246,6 +247,9 @@ func (q QueuedPR) object() *jsonx.Object {
 	o.Set("pr", q.PR)
 	o.Set("base", q.Base)
 	o.Set("from", q.From)
+	if q.Attempt != "" {
+		o.Set("attempt", q.Attempt)
+	}
 	o.Set("claimId", q.ClaimID)
 	o.Set("round", q.Round)
 	o.Set("relays", relays)

@@ -100,7 +100,10 @@ type GateTarget struct {
 	Queued, External                    bool
 	Name, Branch, PR, Base, Task, Issue string
 	// ClaimID is the claim recorded when the slot or queued PR was assigned.
-	ClaimID string
+	ClaimID      string
+	OwnerSlot    string
+	Round        int
+	OwnerAttempt string
 	// Bundle is the member issues the PR closes beside Issue (the lead), from
 	// the slot or the queued record. An external or adopted PR has none.
 	Bundle []string
@@ -138,7 +141,7 @@ func gateSlot(s *Slot) GateTarget {
 func (t GateTarget) Relays() []any { return t.relays }
 
 func gateQueued(q QueuedPR) GateTarget {
-	return GateTarget{Queued: true, ClaimID: q.ClaimID, Issue: q.Issue, Bundle: q.Bundle, Branch: q.Branch, PR: q.PR, Base: q.Base, relays: q.Relays}
+	return GateTarget{OwnerSlot: q.From, OwnerAttempt: q.Attempt, Round: q.Round, Queued: true, ClaimID: q.ClaimID, Issue: q.Issue, Bundle: q.Bundle, Branch: q.Branch, PR: q.PR, Base: q.Base, relays: q.Relays}
 }
 
 // GateTarget resolves the argument of `rota worker gate`: a slot name, or a PR (`#N`, `N`
@@ -261,6 +264,10 @@ func (e Env) Gate(ctx context.Context, root string, o GateOpts) (landing.GateRes
 // gateWithInput reuses the train's input snapshot after earlier members land.
 func (e Env) gateWithInput(ctx context.Context, root string, o GateOpts, input *gateInput) (landing.GateResult, error) {
 	e = e.WithDefaults()
+	if e.scratchOwners == nil {
+		e.scratchRoot = root
+		e.scratchOwners = e.captureScratchOwners(ctx, root, []string{o.Slot})
+	}
 	if o.Round == nil {
 		o.Round = &landing.RoundMemo{}
 	}

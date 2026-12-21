@@ -97,6 +97,29 @@ runs under `rota keepalive run`. See [unattended rounds](unattended-rounds.md). 
 
 Run it before `rota round start`, and again after changing accounts, hooks or the host.
 
+## Cleanup after a round PR lands
+
+When a gate or train lands a PR during a round, rota checks that item's
+local branch and temporary files. This applies to manual landings and to
+round ticks. A cancelled train can still have a landed prefix. Only members
+that landed qualify for cleanup.
+
+Rota removes the local branch only if its tip has stayed put, the merge
+covers every commit on it, and the merge is on the target base. It leaves
+checked-out and active branches alone. Slot worktrees stay in place.
+
+Each worker assignment gets its own scratch directory under the slot.
+Rota can also identify review exports and private gate logs created for the
+same assignment. These private directories qualify immediately after a
+confirmed merge. The ordinary one-hour hold still applies to general reap.
+Rota keeps older directories without ownership records,
+custom log locations and shared train files still needed by another member.
+Live processes, unreadable process data and nested worktrees prevent cleanup.
+
+The tick output and gate audit list removals and byte counts. Cleanup
+warnings leave the landing result intact. Use `rota reap` to preview
+anything left behind.
+
 ## rota reap
 
 Rounds leave behind merged branches, worktrees no slot owns, tabs with no agent in them, a

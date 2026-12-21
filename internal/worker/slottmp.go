@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,22 +25,54 @@ func SlotTmpDir(tempRoot, slot string) string {
 	return filepath.Join(tempRoot, SlotsTmpDir, slot)
 }
 
-// slotTmpEnv creates the slot's temp dir and returns the TMPDIR entry for its
+// slotTmpEnv creates private attempt scratch when identity is known, otherwise
+// preserves the legacy shared slot path, and returns the TMPDIR entry for its
 // session. It returns nothing outside a rota project (no temp root), where the
 // session keeps the harness's own temp dir.
-func (e Env) slotTmpEnv(ctx context.Context, root, slot string) ([]string, error) {
+// The second result is the attempt bound to the returned private allocation.
+// A shared fallback never proves that an assignment has replaced its session.
+func (e Env) slotTmpEnv(ctx context.Context, root, slot string) ([]string, string, error) {
 	tr, ok, err := rotatree.TempRootVia(ctx, e.Git, root)
 	if err != nil || !ok {
-		return nil, err
+		return nil, "", err
 	}
 	dir := SlotTmpDir(tr, slot)
 	if dir == "" {
-		return nil, nil
+		return nil, "", nil
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return []string{"TMPDIR=" + dir}, nil
+	reg, err := LoadRegistry(root)
+	if err != nil {
+		return []string{"TMPDIR=" + dir}, "", nil
+	}
+	s := reg.Slot(slot)
+	if s != nil {
+		owner := e.ScratchOwner(root, gateSlot(s))
+		// Worker scratch belongs to the assignment across pushes, including
+		// a redispatch after the PR was opened. It has no verified PR head.
+		owner.PR, owner.Head = "", ""
+		if owner.Valid() {
+			// Never claim the shared slot root, or reuse an earlier allocation.
+			private, err := os.MkdirTemp(dir, "rota-item-")
+			if err != nil {
+				if e.Stderr != nil {
+					fmt.Fprintf(e.Stderr, "rota: scratch attribution: %v\n", err)
+				}
+				return []string{"TMPDIR=" + dir}, "", nil
+			}
+			if err := rotatree.MarkScratch(private, "worker", []rotatree.ScratchOwner{owner}); err != nil {
+				_ = os.Remove(private) // attribution is additive; leave legacy scratch alone
+				if e.Stderr != nil {
+					fmt.Fprintf(e.Stderr, "rota: scratch attribution: %v\n", err)
+				}
+			} else {
+				return []string{"TMPDIR=" + private}, owner.Attempt, nil
+			}
+		}
+	}
+	return []string{"TMPDIR=" + dir}, "", nil
 }
 
 // SystemTmpEnviron is environ without a TMPDIR that points into a slot's temp
