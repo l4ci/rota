@@ -2,6 +2,7 @@ package harness
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -38,16 +39,26 @@ func TranscriptUsage(kind, path string) (Tokens, []string, error) {
 }
 
 // eachLine calls fn with every line of the file; long lines are fine.
+// The line is valid only until fn returns.
 func eachLine(path string, fn func([]byte)) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	r := bufio.NewReaderSize(f, 1<<20)
+	r := bufio.NewReaderSize(f, 32<<10)
+	var pending bytes.Buffer
 	for {
-		line, err := r.ReadBytes('\n')
-		if len(line) > 0 {
+		line, err := r.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			pending.Write(line)
+			continue
+		}
+		if pending.Len() > 0 {
+			pending.Write(line)
+			fn(pending.Bytes())
+			pending.Reset()
+		} else if len(line) > 0 {
 			fn(line)
 		}
 		if errors.Is(err, io.EOF) {

@@ -3,6 +3,7 @@ package harness
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -112,5 +113,92 @@ func TestCodexUsageOnlyEmptyEventsIsAnError(t *testing.T) {
 	writeLines(t, p, `{"type":"event_msg","payload":{"type":"token_count","info":{}}}`)
 	if tok, err := CodexUsage(p); err == nil {
 		t.Errorf("got %+v, want an error", tok)
+	}
+}
+
+func TestEachLinePreservesFragmentsAndUnterminatedEOF(t *testing.T) {
+	for _, size := range []int{0, 1, (32 << 10) - len("tail"), (32 << 10) - 1, 32 << 10, (32 << 10) + 1, (2 << 20) + 113} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "lines.jsonl")
+			want := []string{"\n", strings.Repeat("x", size) + "\n", "\r\n", strings.Repeat("y", size) + "tail"}
+			if err := os.WriteFile(p, []byte(strings.Join(want, "")), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			if err := eachLine(p, func(line []byte) { got = append(got, string(line)) }); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatal("line contents or boundaries changed")
+			}
+		})
+	}
+}
+
+func TestTranscriptUsageLongRowsWithMalformedNeighbors(t *testing.T) {
+	pad := func(row string) string {
+		return strings.TrimSuffix(row, "}") + `,"padding":"` + strings.Repeat("x", (2<<20)+113) + `"}`
+	}
+	for _, tc := range []struct {
+		kind, first, last, empty string
+		want                     Tokens
+	}{
+		{
+			kind: Claude, first: claudeLine("first", 3, 1, 0, 0),
+			last:  strings.Replace(claudeLine("last", 7, 2, 0, 0), `"usage"`, `"\u0075sage"`, 1),
+			empty: `{"message":{"id":"last","usage":{}}}`,
+			want:  Tokens{Input: 10, Output: 3},
+		},
+		{
+			kind:  Codex,
+			first: `{"payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":3,"output_tokens":1}}}}`,
+			last:  `{"payload":{"type":"\u0074oken_count","info":{"total_token_usage":{"input_tokens":7,"output_tokens":2}}}}`,
+			empty: `{"payload":{"type":"token_count","info":{"total_token_usage":{}}}}`,
+			want:  Tokens{Input: 7, Output: 2},
+		},
+	} {
+		for _, newline := range []bool{false, true} {
+			t.Run(tc.kind+"/newline="+strconv.FormatBool(newline), func(t *testing.T) {
+				p := filepath.Join(t.TempDir(), "session.jsonl")
+				rows := []string{"", pad(tc.first), "{broken", pad(tc.last) + "trailing garbage", " ", tc.empty}
+				if tc.kind == Claude {
+					rows = append(rows, claudeLine("first", 999, 999, 0, 0))
+				}
+				rows = append(rows, pad(tc.last))
+				input := strings.Join(rows, "\n")
+				if newline {
+					input += "\n"
+				}
+				if err := os.WriteFile(p, []byte(input), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				got, _, err := TranscriptUsage(tc.kind, p)
+				if err != nil || got != tc.want {
+					t.Fatalf("got %+v, %v; want %+v", got, err, tc.want)
+				}
+			})
+		}
+	}
+}
+
+func TestTranscriptUsageMeasuredZero(t *testing.T) {
+	for kind, row := range map[string]string{
+		Claude: `{"message":{"usage":{"input_tokens":0}}}`,
+		Codex:  `{"payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":0}}}}`,
+	} {
+		t.Run(kind, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "zero.jsonl")
+			writeLines(t, p, "", "{broken", row)
+			got, _, err := TranscriptUsage(kind, p)
+			if err != nil || got != (Tokens{}) {
+				t.Fatalf("got %+v, %v; want a measured zero", got, err)
+			}
+		})
+	}
+}
+
+func TestEachLineReadError(t *testing.T) {
+	if err := eachLine(t.TempDir(), func([]byte) { t.Error("unexpected line") }); err == nil {
+		t.Fatal("want an error reading a directory")
 	}
 }
