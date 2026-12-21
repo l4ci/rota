@@ -332,7 +332,7 @@ func (e Env) requireLease(ctx context.Context, root string) error {
 }
 
 // Assign checks an item's readiness and, unless CheckOnly, marks it taken and
-// hands it to a slot: claim, in-progress state and comment, reset onto
+// hands it to a slot: claim, in-progress state, reset onto
 // `<agent>/<issue>-<slug>`, account, dispatch. Each step is skipped when
 // already done, so repeating the call resumes it. A failure before dispatch
 // undoes the claim and state; a failure at or after dispatch keeps them,
@@ -749,6 +749,15 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 	if attempt == "" {
 		attempt = worker.NewAttempt()
 	}
+	var findingStart *int
+	if _, ok := be.(backlog.ClaimFindingReader); !ok && !resuming && run.decision == DecisionResearch {
+		cs, err := be.Comments(id, "")
+		if err != nil {
+			return nil, nil, fmt.Errorf("read assignment boundary of %s: %w", id, err)
+		}
+		n := len(cs)
+		findingStart = &n
+	}
 	holders := 1
 	if bo != nil {
 		holders = 2
@@ -794,10 +803,6 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 		}, reclaim),
 		reserveStep(root, agent, id, resuming, &mine),
 		stateStep(root, be, id, agent, resuming, &res.Changed),
-		{name: "comment", skip: func() bool { return resuming }, do: func() error {
-			_, err := be.AddComment(id, "feedback", assignNote(agent, res.Branch))
-			return err
-		}},
 	}
 	afterClaim := 3
 	supportPull := e.Round.Role == roundcfg.RoleSupport && e.Round.Support != ""
@@ -831,10 +836,7 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 		if supportPull {
 			steps = append(steps, e.supportPinStep(ctx, be, m))
 		}
-		steps = append(steps, state, step{name: "comment " + m.ID, skip: func() bool { return resuming }, do: func() error {
-			_, err := be.AddComment(m.ID, "feedback", bundleNote(agent, res.Branch, id))
-			return err
-		}})
+		steps = append(steps, state)
 	}
 	steps = append(steps, []step{
 		// 7. The slot onto its issue branch.
@@ -855,6 +857,9 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 		{name: "bind the slot", do: func() error {
 			if err := editSlot(root, agent, func(s *worker.Slot) error {
 				s.Bind(worker.Binding{Task: id, ClaimID: claimID, Kind: run.kind, KindSource: run.kindSource, Tier: run.tier, Model: res.Model, TierReason: run.reason, SmokeSection: res.SmokeSection, Attempt: attempt, AttemptBase: attemptBase, Bundle: res.Bundle})
+				if findingStart != nil {
+					s.SetFindingStart(*findingStart)
+				}
 				s.SetBriefContext(run.decisions, o.Siblings)
 				s.SetBriefDecisionContext(run.decisionContext)
 				s.SetAwaitingDone(run.openPR)
@@ -1065,19 +1070,8 @@ func failedChecks(r Readiness) string {
 	return strings.Join(out, ", ")
 }
 
-// assignMarker opens the feedback comment assign posts on an item. accept
-// reads it to find where an assignment starts, so both go through this const.
+// assignMarker identifies legacy assignment feedback for old backends.
 const assignMarker = "In progress: agent"
-
-// bundleNote is the comment on a bundle's member: assignNote plus the lead.
-func bundleNote(agent, branch, lead string) string {
-	return fmt.Sprintf("%s **%s** on branch `%s`, bundled with %s.", assignMarker, agent, branch, tracker.RefOf(lead))
-}
-
-// assignNote is the assignment comment text for agent on branch.
-func assignNote(agent, branch string) string {
-	return fmt.Sprintf("%s **%s** on branch `%s`.", assignMarker, agent, branch)
-}
 
 // verdict says whether the slot kept its account or moved.
 func (p *Placement) verdict() string {

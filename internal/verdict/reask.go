@@ -32,7 +32,7 @@ var reaskedKinds = reaskKinds(LensKinds)
 func reaskKinds(lenses []string) []string {
 	out := slices.Clone(coreReviewKinds)
 	out = append(out, lenses...)
-	return append(out, SecondOpinion)
+	return append(out, SecondOpinion, ReviewCombined)
 }
 
 // ReaskPath is the per-developer count of rejected blocks, keyed by branch and

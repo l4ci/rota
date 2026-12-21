@@ -20,7 +20,8 @@ import (
 )
 
 // reportTargets is resolved at posting time: a verdict may precede its PR.
-// File backends only need the linked items; issue backends also need the PR.
+// A PR is the sole destination. Only confirmed absence or a local forge
+// permits linked-item delivery, independently of the backlog backend.
 type reportTargets struct {
 	be      backlog.Backend
 	forge   tracker.Forge
@@ -32,6 +33,39 @@ type reportTargets struct {
 func resolveReportTargets(c *Ctx, t verdictBranch, prRef string, bodies []verdict.ItemVerdict) reportTargets {
 	var dst reportTargets
 	cfg := c.projectConfig(t.root)
+	f, err := c.deps().forge(c.Context(), cfg, "", t.dir)
+	if err != nil {
+		if !errors.Is(err, tracker.ErrLocalForge) {
+			dst.pending = append(dst.pending, err)
+			return dst
+		}
+	} else {
+		if prRef != "" {
+			var ok bool
+			dst.pr, ok = worker.PRRefNumber(prRef)
+			if !ok {
+				dst.pending = append(dst.pending, fmt.Errorf("invalid PR reference %q", prRef))
+				return dst
+			}
+			if _, err := f.PRView(c.Context(), dst.pr); err != nil {
+				dst.pending = append(dst.pending, err)
+				return dst
+			}
+		} else {
+			prs, err := f.OpenPRs(c.Context())
+			if err != nil {
+				dst.pending = append(dst.pending, err)
+				return dst
+			}
+			if pr, ok := tracker.BranchPR(prs, t.branch); ok {
+				dst.pr = pr.Number
+			}
+		}
+		if dst.pr > 0 {
+			dst.forge = f
+			return dst
+		}
+	}
 	source, _ := config.IssueSource(cfg)
 	keySource := tracker.IsOwnSource(source)
 	add := func(id string) {
@@ -81,53 +115,6 @@ func resolveReportTargets(c *Ctx, t verdictBranch, prRef string, bodies []verdic
 	} else {
 		dst.pending = append(dst.pending, err)
 	}
-	f, err := c.deps().forge(c.Context(), cfg, "", t.dir)
-	if err != nil {
-		// A file-backed project with no forge still has its durable detail reports.
-		if issue || !errors.Is(err, tracker.ErrLocalForge) {
-			dst.pending = append(dst.pending, err)
-		}
-	} else {
-		dst.forge = f
-		if prRef != "" {
-			dst.pr, _ = worker.PRRefNumber(prRef)
-		}
-		var body, title string
-		if dst.pr > 0 {
-			info, err := f.PRView(c.Context(), dst.pr)
-			if err != nil {
-				dst.pending = append(dst.pending, err)
-			} else {
-				body, title = info.Body, info.Title
-			}
-		} else if prs, err := f.OpenPRs(c.Context()); err != nil {
-			dst.pending = append(dst.pending, err)
-		} else {
-			if pr, ok := tracker.BranchPR(prs, t.branch); ok {
-				dst.pr, body, title = pr.Number, pr.Body, pr.Title
-			}
-		}
-		if dst.pr == 0 {
-			dst.pending = append(dst.pending, fmt.Errorf("no PR yet for %s", t.branch))
-		}
-		if issue {
-			if keySource {
-				for _, id := range reportKeyItems(t.branch, title) {
-					add(id)
-				}
-			}
-			for _, n := range f.ClosedNumbers(body) {
-				add(tracker.NumKey(n).String())
-			}
-			for _, id := range backlog.FindIssueRefs(body) {
-				add(id)
-			}
-		} else {
-			for _, id := range backlog.FindItemIDs(body, itemid.ItemLetters) {
-				add(id)
-			}
-		}
-	}
 	if len(dst.ids) == 0 {
 		dst.pending = append(dst.pending, errors.New("no linked item found"))
 	} else {
@@ -140,12 +127,16 @@ func resolveReportTargets(c *Ctx, t verdictBranch, prRef string, bodies []verdic
 }
 
 func (dst reportTargets) post(c *Ctx, markdown string) error {
-	errs := append([]error{}, dst.pending...)
+	if err := errors.Join(dst.pending...); err != nil {
+		return err
+	}
 	if dst.forge != nil && dst.pr > 0 {
 		if err := tracker.PostReport(c.Context(), dst.forge, dst.pr, markdown); err != nil {
-			errs = append(errs, fmt.Errorf("PR %d: %w", dst.pr, err))
+			return fmt.Errorf("PR %d: %w", dst.pr, err)
 		}
+		return nil
 	}
+	var errs []error
 	if dst.be != nil {
 		for _, id := range dst.ids {
 			if err := backlog.PostReport(dst.be, id, markdown); err != nil {
@@ -203,7 +194,11 @@ func postLatestVerdictReports(c *Ctx, t verdictBranch, prRef string) ([]any, err
 	for _, r := range verdict.DeliveryBranchRecords(list) {
 		err := postVerdictReportTo(c, t, r, prRef)
 		row := jsonx.NewObject()
-		row.Set("kind", r.Kind)
+		if r.Joint != "" {
+			row.Set("kind", verdict.ReviewCombined)
+		} else {
+			row.Set("kind", r.Kind)
+		}
 		row.Set("sha", r.Sha)
 		setReportStatus(row, err)
 		reports = append(reports, row)

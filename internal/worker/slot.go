@@ -516,6 +516,7 @@ type Binding struct {
 func (s *Slot) Bind(b Binding) {
 	if NormID(s.Task()) != NormID(b.Task) || s.Attempt() != b.Attempt {
 		s.endInboxAssignment()
+		s.o.Delete("findingStart")
 	}
 	s.SetBriefContext("", nil)
 	s.SetBriefDecisionContext("")
@@ -552,7 +553,7 @@ func (s *Slot) Unbind() {
 	s.o.Set("task", nil)
 	s.o.Set("pr", nil)
 	s.resetAssignmentSession()
-	for _, k := range []string{"prMerged", "claimId", "kind", "kindSource", "tier", "model", "tierReason", "smokeSection", "attempt", "attemptBase", "bundle", "issues", "reviewNoFindings", "heartbeatAt", "finding", "awaitingDone"} {
+	for _, k := range []string{"prMerged", "claimId", "kind", "kindSource", "tier", "model", "tierReason", "smokeSection", "attempt", "attemptBase", "bundle", "issues", "reviewNoFindings", "heartbeatAt", "finding", "findingStart", "awaitingDone"} {
 		s.o.Delete(k)
 	}
 }
@@ -977,3 +978,16 @@ func FenceAttempt(s *Slot, given string) error {
 // OutcomeOpen reports whether kind is an open outcome (partial or failed):
 // the worker delivered less than the ticket asked.
 func OutcomeOpen(kind string) bool { return kind == OutcomePartial || kind == OutcomeFailed }
+
+// FindingStart is the assignment's log boundary on a backend without claims.
+func (s *Slot) FindingStart() (int, bool) {
+	v, ok := s.o.Get("findingStart")
+	if !ok {
+		return 0, false
+	}
+	n, ok := jsonx.Int(v)
+	return n, ok && n >= 0
+}
+
+// SetFindingStart records the number of log comments before this assignment.
+func (s *Slot) SetFindingStart(n int) { s.o.Set("findingStart", n) }

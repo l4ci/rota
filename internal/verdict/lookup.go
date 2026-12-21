@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/stamp"
@@ -12,11 +13,13 @@ import (
 )
 
 // ParseReport reads the report format emitted by RenderReport. Gate reports,
-// malformed markers and invalid bodies are not verdict records.
+// malformed markers and invalid bodies are not verdict records. A combined
+// report returns its spec record with Joint set; RecoverPR restores its quality
+// partner only after validating the author and reviewed head.
 func ParseReport(text string) (Record, bool) {
 	line, _, _ := strings.Cut(text, "\n")
 	kind, sha, markerHarness, ok := marker.ParseReport(line)
-	if !ok || !slices.Contains(BranchKinds, kind) {
+	if !ok || (!slices.Contains(BranchKinds, kind) && kind != ReviewCombined) {
 		return Record{}, false
 	}
 	at := strings.LastIndex(text, reportBodyHeading)
@@ -34,7 +37,11 @@ func ParseReport(text string) (Record, bool) {
 		return Record{}, false
 	}
 	body, err := ParseBody(raw)
-	accepted, _ := Takes(kind, body.Verdict)
+	checkKind := kind
+	if kind == ReviewCombined {
+		checkKind = ReviewSpec
+	}
+	accepted, _ := Takes(checkKind, body.Verdict)
 	if err != nil || body.Verdict == "" || !accepted {
 		return Record{}, false
 	}
@@ -42,7 +49,12 @@ func ParseReport(text string) (Record, bool) {
 	if !strings.HasPrefix(text, header) {
 		return Record{}, false
 	}
-	return Record{Kind: kind, Verdict: body.Verdict, Sha: sha, Harness: reportHarness(text, header), Summary: body.Summary, Findings: body.Findings, Items: body.Items, Declined: body.Declined}, true
+	r := Record{Kind: kind, Verdict: body.Verdict, Sha: sha, Harness: reportHarness(text, header), Summary: body.Summary, Findings: body.Findings, Items: body.Items, Declined: body.Declined}
+	if kind == ReviewCombined {
+		r.Kind = ReviewSpec
+		r.Joint = jointIdentity(r)
+	}
+	return r, true
 }
 
 // ReportSource is the forge surface RecoverPR needs to recover a verdict: the PR
@@ -78,6 +90,30 @@ func RecoverPR(ctx context.Context, root, key, head string, pr int, source Repor
 			return r.Kind + "\x00" + r.Harness
 		}
 		return r.Kind
+	}
+	// In-place edits keep a note in its original thread position. Compare
+	// the forge timestamps per axis before expanding a combined verdict.
+	latest := map[string]time.Time{}
+	consider := func(r Record, at time.Time) {
+		key := candidateKey(r)
+		if prior, ok := candidates[key]; ok {
+			if at.Before(latest[key]) {
+				return
+			}
+			// A forge with second resolution can tie an edit and a new note.
+			// Never drop a blocking result on an ambiguous mixed-axis tie.
+			if at.Equal(latest[key]) && (prior.Joint != "") != (r.Joint != "") {
+				// CONCERNS can also block through a finding or failed item.
+				priorBlocks, incomingBlocks := prior.Failing(), r.Failing()
+				if priorBlocks && !incomingBlocks {
+					return
+				}
+				if priorBlocks == incomingBlocks && Worst(prior.Verdict, r.Verdict) != r.Verdict {
+					return
+				}
+			}
+		}
+		candidates[key], latest[key] = r, at
 	}
 	trusted := map[string]bool{}
 	var self string
@@ -116,8 +152,16 @@ func RecoverPR(ctx context.Context, root, key, head string, pr int, source Repor
 			continue
 		}
 		r.FromReport = true
-		r.RecordedAt = stamp.Format(note.CreatedAt)
-		candidates[candidateKey(r)] = r // notes are oldest first; the newest valid report wins
+		at := note.CreatedAt
+		if note.UpdatedAt.After(at) {
+			at = note.UpdatedAt
+		}
+		r.RecordedAt = stamp.Format(at)
+		consider(r, at)
+		if r.Joint != "" {
+			r.Kind = ReviewQuality
+			consider(r, at)
+		}
 	}
 	if len(candidates) == 0 {
 		return nil

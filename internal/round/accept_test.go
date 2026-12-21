@@ -135,8 +135,7 @@ func TestAcceptTwiceChangesNothing(t *testing.T) {
 	}
 }
 
-// The comment assign posts must open with the marker findingSinceAssign looks
-// for, and a finding left before it must not count.
+// Legacy assignment notes still delimit findings on pre-upgrade items.
 func TestFindingSinceAssignMatchesAssignNote(t *testing.T) {
 	note := assignNote("ben", "ben/12-x")
 	if !strings.HasPrefix(note, assignMarker) {

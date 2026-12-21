@@ -15,7 +15,7 @@ func (f *moveFx) holdMainMinted(t *testing.T, author string) {
 	f.be.items["12"].Title = ReviewTitle("cli")
 	f.reportIssues(t, "ben", "#139")
 	if author != "" {
-		// The assignment already left comments: author them as nobody.
+		// Leave any earlier comments unattributed.
 		pad := make([]string, len(f.be.comments["12"]))
 		f.be.comments["12"] = append(f.be.comments["12"], marker.ReviewMintedLine(37)+"\nMinted by main in round 37.")
 		f.be.authors = map[string][]string{"12": append(pad, author)}

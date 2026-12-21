@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/backlog"
 	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -15,8 +16,18 @@ func (f *moveFx) researchDone(t *testing.T, finding, before bool) {
 	t.Helper()
 	f.be.items["12"].Labels = []string{"decision:research"}
 	if finding && before {
+		if f.be.comments == nil {
+			f.be.comments = map[string][]string{}
+		}
+		if f.be.kinds == nil {
+			f.be.kinds = map[string][]string{}
+		}
 		f.be.comments["12"] = append([]string{"early finding"}, f.be.comments["12"]...)
 		f.be.kinds["12"] = append([]string{"finding"}, f.be.kinds["12"]...)
+		if f.be.claimStarts == nil {
+			f.be.claimStarts = map[string]int{}
+		}
+		f.be.claimStarts["12"]++
 	}
 	if finding && !before {
 		if _, err := f.be.AddComment("12", "finding", "the answer is X"); err != nil {
@@ -107,6 +118,10 @@ func TestAcceptResearchTwiceChangesNothing(t *testing.T) {
 type storeBoard struct {
 	Board
 	st ms.Store
+}
+
+func (b storeBoard) FindingSinceClaim(id, claim string) (bool, error) {
+	return b.Board.(backlog.ClaimFindingReader).FindingSinceClaim(id, claim)
 }
 
 func (b storeBoard) MilestoneStore() ms.Store { return b.st }

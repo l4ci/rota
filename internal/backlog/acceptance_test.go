@@ -68,3 +68,32 @@ func TestTrustedDecisionIDsPropagatesCancellation(t *testing.T) {
 		t.Fatalf("err %v, want context.Canceled", err)
 	}
 }
+
+func TestUnmetAcceptanceCompactAndLegacyMarks(t *testing.T) {
+	for _, compact := range []bool{false, true} {
+		for _, decision := range []bool{false, true} {
+			m := acceptance.Mark{ID: "AC-1", Date: "2026-12-20", Sha: "abc1234", Check: "tests", Text: "first"}
+			if compact {
+				m.Fingerprint, m.Text = acceptance.TextFingerprint(m.Text), ""
+			}
+			if decision {
+				m.Sha, m.Check = acceptance.DecisionSha, "3"
+			}
+			comments := []tracker.Comment{
+				{ID: "1", Body: "<!-- rota:acceptance -->\n" + acceptance.RenderMarks([]acceptance.Mark{m})},
+				{ID: "2", Body: "<!-- rota:proof -->\n## Proof\n- 2026-12-20 · tests · PASS · abc1234 · ok\n"},
+				{ID: "3", Author: "maintainer", Body: "<!-- rota:comment decision -->\nApproved"},
+			}
+			for _, edited := range []bool{false, true} {
+				text := "first"
+				if edited {
+					text = "edited"
+				}
+				unmet, _, err := UnmetAcceptance("1", "## Acceptance\n- [ ] AC-1: "+text+"\n", comments, proof.Lookup, func(string) (bool, error) { return true, nil }, nil)
+				if err != nil || (len(unmet) > 0) != edited {
+					t.Fatalf("compact=%v decision=%v edited=%v unmet=%+v err=%v", compact, decision, edited, unmet, err)
+				}
+			}
+		}
+	}
+}

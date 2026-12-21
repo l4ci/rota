@@ -56,14 +56,16 @@ func TestFileCompleteUnmetAcceptance(t *testing.T) {
 
 func TestItemCompleteAcceptanceCoverage(t *testing.T) {
 	for _, tc := range []struct {
-		name, body, reason, override string
-		mark, withdraw, edit         bool
-		want                         int
+		name, body, reason, override     string
+		mark, withdraw, edit, legacyMark bool
+		want                             int
 	}{
 		{name: "met", mark: true, want: 0},
 		{name: "overridden", override: "ship the tested subset", want: 0},
 		{name: "blank override", override: "  ", want: 4},
 		{name: "changed mark", mark: true, edit: true, want: 4},
+		{name: "legacy met mark", mark: true, legacyMark: true, want: 0},
+		{name: "legacy changed mark", mark: true, legacyMark: true, edit: true, want: 4},
 		{name: "withdrawn proof", mark: true, withdraw: true, want: 4},
 		{name: "legacy", body: "## Acceptance\n- [ ] unnumbered\n", want: 0},
 		{name: "dropped", reason: "dropped", want: 0},
@@ -82,6 +84,13 @@ func TestItemCompleteAcceptanceCoverage(t *testing.T) {
 			if tc.mark {
 				if code, _, stderr := issueRunWith(t, deps, root, "plan", "pass", "#7", "AC-1", "--proof", "abc1234:check"); code != 0 {
 					t.Fatalf("mark: %d %s", code, stderr)
+				}
+			}
+			if tc.legacyMark {
+				for i := range fake.Issues[0].Comments {
+					if strings.HasPrefix(fake.Issues[0].Comments[i].Body, "<!-- rota:acceptance") {
+						fake.Issues[0].Comments[i].Body = "<!-- rota:acceptance -->\n- AC-1 · 2026-12-20 · abc1234 · check · first\n"
+					}
 				}
 			}
 			if tc.edit {

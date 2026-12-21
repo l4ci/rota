@@ -33,7 +33,7 @@ print(next(i for i in json.load(open(sys.argv[2]))["issues"] if i["number"] == i
   eq "pass data" "AC-2 true" "$(jget data.ac <<<"$OUT") $(jget data.changed <<<"$OUT")"
   OUT="$(hvj item show "$ID")" || vfail
   eq "met with proof" "true abc1234:echo ok" "$(jget data.acceptance[1].met <<<"$OUT") $(jget data.acceptance[1].proof <<<"$OUT")"
-  case "$(hvj item note show "$ID" --kind acceptance | jget data.body)" in "- AC-2 · "*" · abc1234 · echo ok · it prints") ;; *) fail "acceptance note should hold the mark" ;; esac
+  case "$(hvj item note show "$ID" --kind acceptance | jget data.body)" in "- AC-2 [v1] · "*" · abc1234 · echo ok · sha256:"*) ;; *) fail "acceptance note should hold the mark" ;; esac
   case "$(BODY_OF "$ID")" in *"[x]"*) fail "pass must not tick the body" ;; esac
   pass "plan pass marks a criterion met in the acceptance note"
 

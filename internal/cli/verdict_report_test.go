@@ -7,12 +7,16 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/postgate"
+	"github.com/l4ci/rota/internal/roundwatch"
 	"github.com/l4ci/rota/internal/tracker"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/l4ci/rota/internal/verdict"
 )
@@ -132,7 +136,7 @@ func TestVerdictReportIssueTargetsAndPendingRetry(t *testing.T) {
 		t.Fatalf("PR notes: %+v", notes)
 	}
 	for _, it := range items.Issues {
-		if len(it.Comments) != 1 || !strings.Contains(it.Comments[0].Body, "**PASS**") {
+		if len(it.Comments) != 0 {
 			t.Fatalf("item %s comments: %+v", it.Key, it.Comments)
 		}
 	}
@@ -142,6 +146,11 @@ func TestVerdictReportIssueTargetsAndPendingRetry(t *testing.T) {
 	o := run("PASS")
 	if o.code != 0 || data(t, o.stdout)["report"] != "pending" {
 		t.Fatalf("offline record: %+v", o)
+	}
+	for _, it := range items.Issues {
+		if len(it.Comments) != 0 {
+			t.Fatalf("failed lookup leaked item report: %+v", it.Comments)
+		}
 	}
 	if len(verdict.Load(dir).Branches["ben/7-report"]) != 3 {
 		t.Fatal("offline record was lost")
@@ -155,9 +164,26 @@ func TestVerdictReportIssueTargetsAndPendingRetry(t *testing.T) {
 		t.Fatalf("new head reports=%d, want 2", len(notes))
 	}
 	for _, it := range items.Issues {
-		if len(it.Comments) != 2 {
-			t.Fatalf("new head item reports=%d, want 2", len(it.Comments))
+		if len(it.Comments) != 0 {
+			t.Fatalf("new head item reports=%d, want 0", len(it.Comments))
 		}
+	}
+	// Another machine has only PR notes; item reports are unnecessary for recovery.
+	fresh := verdictRepo(t)
+	record, ok := verdict.ParseReport(notes[1].Body)
+	if !ok {
+		t.Fatal("posted report cannot be parsed")
+	}
+	f, err := deps.forge(context.Background(), nil, "github", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verdict.RecoverPR(context.Background(), fresh, "ben/7-report", record.Sha, 20, f.(verdict.ReportSource)); err != nil {
+		t.Fatal(err)
+	}
+	got := verdict.Load(fresh).Branches["ben/7-report"]
+	if len(got) != 1 || !got[0].FromReport || got[0].Verdict != verdict.Pass {
+		t.Fatalf("PR-only recovery: %+v", got)
 	}
 }
 
@@ -209,6 +235,20 @@ func TestShipPRPostsPrePRVerdict(t *testing.T) {
 	f := &forge{answer: func(_ string, args []string) (string, string, int) {
 		call := strings.Join(args, " ")
 		switch {
+		case strings.HasPrefix(call, "api user"):
+			return `{"login":"rota-user"}`, "", 0
+		case strings.HasPrefix(call, "pr list "):
+			if opened {
+				return `[{"number":20,"headRefName":"ben/7-report","isCrossRepository":false}]`, "", 0
+			}
+			return "[]", "", 0
+		case strings.Contains(call, "issues/20/comments") && !slices.Contains(args, "POST"):
+			rows := []map[string]any{}
+			for i, body := range notes {
+				rows = append(rows, map[string]any{"id": i + 1, "body": body, "user": map[string]string{"login": "rota-user"}})
+			}
+			raw, _ := json.Marshal(rows)
+			return string(raw), "", 0
 		case strings.HasPrefix(call, "pr create "):
 			opened = true
 			return "https://github.com/fake/repo/pull/20", "", 0
@@ -231,12 +271,24 @@ func TestShipPRPostsPrePRVerdict(t *testing.T) {
 	deps := useForge(t, f)
 	deps.NewTracker = func(context.Context, string, any) (backlog.Tracker, error) { return items, nil }
 	out := trRunWith(t, deps, work, "", "verdict", "add", "--kind", "review-spec", "--verdict", "PASS", "--json")
-	if out.code != 0 || data(t, out.stdout)["report"] != "pending" || len(notes) != 0 {
+	if out.code != 0 || data(t, out.stdout)["report"] != "posted" || len(notes) != 0 || len(items.Issues[0].Comments) != 1 {
 		t.Fatalf("pre-PR review: %+v notes=%v", out, notes)
+	}
+	priorBody := items.Issues[0].Comments[0].Body
+	out = trRunWith(t, deps, work, "", "verdict", "post", "--json")
+	if out.code != 0 || data(t, out.stdout)["report"] != "posted" || len(items.Issues[0].Comments) != 1 || items.Issues[0].Comments[0].Body != priorBody {
+		t.Fatalf("item-only retry must be idempotent: %+v items=%+v", out, items.Issues)
 	}
 	out = trRunWith(t, deps, work, "Closes #7", "ship", "pr", branch, "--title", "Feature", "--body-file", "-", "--json")
 	if out.code != 0 || !opened || len(notes) != 1 || !strings.Contains(notes[0], "<!-- rota:report review-spec sha=") || !strings.Contains(notes[0], "**PASS**") || len(items.Issues[0].Comments) != 1 {
-		t.Fatalf("ship must deliver pre-PR review exactly once on PR and item: %+v notes=%v items=%+v", out, notes, items.Issues)
+		t.Fatalf("ship must deliver pre-PR review to the PR leaving prior item history intact: %+v notes=%v items=%+v", out, notes, items.Issues)
+	}
+	out = trRunWith(t, deps, work, "", "verdict", "post", "--json")
+	if out.code != 0 || data(t, out.stdout)["report"] != "posted" || len(notes) != 1 || len(items.Issues[0].Comments) != 1 {
+		t.Fatalf("explicit retry after PR creation: %+v notes=%v items=%+v", out, notes, items.Issues)
+	}
+	if items.Issues[0].Comments[0].Body != priorBody {
+		t.Fatal("PR delivery changed earlier item history")
 	}
 }
 
@@ -255,10 +307,129 @@ func TestVerdictReportKeyBranchLocalForge(t *testing.T) {
 	gittest.Run(t, dir, "checkout", "-q", "-b", "rota/eng-1-widen-the-seam")
 
 	code, out, errOut := rotaInWith(t, deps, dir, "verdict", "add", "--kind", "qa", "--verdict", "PASS", "--json")
-	if code != 0 {
+	if code != 0 || data(t, out)["report"] != "posted" {
 		t.Fatalf("record: %d %s %s", code, out, errOut)
 	}
 	if got := srv.CommentBodies("ENG-1"); len(got) != 1 || !strings.Contains(got[0], "PASS") {
 		t.Errorf("ENG-1 comments = %v, want the report; output %s", got, out)
+	}
+}
+
+func TestReportTargetsSingleDestination(t *testing.T) {
+	for _, provider := range []string{"github", "gitlab"} {
+		for _, source := range []string{"github", "linear", "file"} {
+			for _, state := range []string{"present", "absent", "local", "lookup failure", "post rejection", "explicit lookup failure"} {
+				for _, kind := range []string{"review-spec", "gate"} {
+					t.Run(provider+"/"+source+"/"+state+"/"+kind, func(t *testing.T) {
+						dir := verdictRepo(t)
+						id, branch := "7", "ben/7-report"
+						key := tracker.NumKey(7)
+						if source == "linear" {
+							id, branch = "ENG-7", "rota/eng-7-report"
+							key, _ = tracker.ParseKey(id)
+						}
+						if source == "file" {
+							id, branch = "T01", "feat/file-report"
+							write(t, filepath.Join(dir, ".rota", "BACKLOG.md"), "# TODO\n\n## Tasks\n\n- **[T01] [Minor] Report target.** Evidence\n\n## Completed\n")
+							write(t, filepath.Join(dir, ".rota", "tasks", "T01.md"), "## Problem\n\nReport target.\n")
+						}
+						gittest.Run(t, dir, "branch", "-m", branch)
+						forgeProvider := provider
+						if state == "local" {
+							forgeProvider = "local"
+						}
+						write(t, filepath.Join(dir, ".rota", "config.json"), fmt.Sprintf(`{"issues":{"source":%q},"forge":{"provider":%q}}`, source, forgeProvider))
+						items := &trackertest.Fake{Issues: []tracker.Issue{{Key: key, Title: "linked", State: "open"}}}
+						writes := 0
+						f := &forge{answer: func(_ string, args []string) (string, string, int) {
+							call := strings.Join(args, " ")
+							switch {
+							case strings.HasPrefix(call, "pr list "), strings.HasPrefix(call, "mr list "):
+								if state == "lookup failure" {
+									return "", "lookup unavailable", 1
+								}
+								if state == "absent" {
+									return "[]", "", 0
+								}
+								if provider == "gitlab" {
+									return fmt.Sprintf(`[{"iid":20,"source_branch":%q,"source_project_id":1,"target_project_id":1}]`, branch), "", 0
+								}
+								return fmt.Sprintf(`[{"number":20,"headRefName":%q,"isCrossRepository":false}]`, branch), "", 0
+							case strings.HasPrefix(call, "pr view "), (call == "api projects/:id/merge_requests/20" || strings.HasPrefix(call, "api projects/:id/merge_requests/20 ")):
+								return "", "lookup unavailable", 1
+							case slices.Contains(args, "POST"):
+								writes++
+								if state == "post rejection" {
+									return "", "write rejected", 1
+								}
+								return `{"id":1}`, "", 0
+							default:
+								return "[]", "", 0
+							}
+						}}
+						deps := useForge(t, f)
+						deps.Getwd = func() (string, error) { return dir, nil }
+						deps.NewTracker = func(context.Context, string, any) (backlog.Tracker, error) { return items, nil }
+						c := &Ctx{Deps: deps}
+						ref := ""
+						if state == "explicit lookup failure" {
+							ref = "20"
+						}
+						var err error
+						if kind == "gate" {
+							err = gateReportTransport(c)(context.Background(), dir, postgate.Report{Gate: landing.GateResult{Branch: branch, PR: ref, Issue: id}, Ref: branch, Body: "<!-- rota:report gate sha=abcdef0 -->\nreport\n"})
+						} else {
+							err = postVerdictReportTo(c, verdictBranch{root: dir, dir: dir, branch: branch, ref: branch}, verdict.Record{Kind: verdict.ReviewSpec, Sha: "abcdef0", Verdict: "PASS", Items: []verdict.ItemVerdict{{ID: id}}}, ref)
+						}
+						wantItems, wantWrites := 0, 0
+						pending := strings.Contains(state, "failure") || state == "post rejection"
+						if state == "absent" || state == "local" {
+							wantItems = 1
+						}
+						if state == "present" || state == "post rejection" {
+							wantWrites = 1
+						}
+						gotItems := len(items.Issues[0].Comments)
+						if source == "file" {
+							gotItems = strings.Count(readTask(t, dir, id), "<!-- rota:report ")
+						}
+						if (err != nil) != pending || gotItems != wantItems || writes != wantWrites {
+							t.Fatalf("err=%v item reports=%d PR writes=%d; want pending=%t items=%d writes=%d", err, gotItems, writes, pending, wantItems, wantWrites)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+func TestVerdictReportCombined(t *testing.T) {
+	dir := fileDeferredRepo(t)
+	write(t, filepath.Join(dir, ".rota", "BACKLOG.md"), "# TODO\n\n## Tasks\n\n- **[T01] [Minor] Report target.** Evidence\n\n## Completed\n")
+	gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", "Implement [T01]")
+	for i := 0; i < 2; i++ {
+		code, out, errs := rotaIn(t, dir, "verdict", "add", "--kind", "review-combined", "--verdict", "PASS", "--json")
+		if code != 0 || data(t, out)["kind"] != "review-combined" || data(t, out)["report"] != "posted" {
+			t.Fatalf("combined: %d %s %s", code, out, errs)
+		}
+		if code, out, errs := rotaIn(t, dir, "verdict", "post", "--json"); code != 0 || !strings.Contains(out, "review-combined") || data(t, out)["report"] != "posted" {
+			t.Fatalf("retry: %d %s %s", code, out, errs)
+		}
+	}
+	text := readTask(t, dir, "T01")
+	if strings.Count(text, "<!-- rota:report ") != 1 || !strings.Contains(text, "rota:report review-combined") {
+		t.Fatalf("joint report: %s", text)
+	}
+	list := verdict.Load(dir).Branches["feat/x"]
+	if len(verdict.CoreReviewsAtHead(list, list[len(list)-1].Sha)) != 2 {
+		t.Fatalf("missing local axes: %+v", list)
+	}
+}
+
+func TestWatchForgeIgnoresCombinedVerdictReport(t *testing.T) {
+	r := verdict.NewRecord(verdict.ReviewCombined, verdict.Pass, "abcdef1234567", verdict.Body{Summary: "Joint re-review passed."}, time.Date(2026, 10, 8, 10, 0, 0, 0, time.UTC))
+	c, dir, _ := reviewCtx(t, &reviewForge{comments: []string{verdict.RenderReport(r, nil)}})
+	if got, ok := watchForge(context.Background(), c, dir, &watchWarned{})[roundwatch.ReviewKey("nia")]; ok {
+		t.Fatalf("own report treated as review input: %q", got)
 	}
 }

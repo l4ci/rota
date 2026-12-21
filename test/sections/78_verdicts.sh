@@ -69,3 +69,15 @@ OUT=$( cd "$VD" && hvj verdict post ) || vfail
 [ "$(echo "$OUT" | jget data.report)" = "pending" ] || fail "unlinked reports should be pending: $OUT"
 [ "$(echo "$OUT" | jget 'data.reports[0].kind')" = "review-spec" ] || fail "post must retry the latest kinds: $OUT"
 pass "verdict post retries local reports without failing the saved verdict"
+
+# A deliberate joint re-review replaces both axes and retries one report.
+( cd "$VD" && hvj verdict add --kind review-quality --verdict FAIL >/dev/null ) || vfail
+OUT=$( cd "$VD" && hvj verdict add --kind review-combined --verdict PASS ) || vfail
+[ "$(echo "$OUT" | jget data.combined)" = "PASS" ] || fail "joint review must clear both axes: $OUT"
+OUT=$( cd "$VD" && hvj verdict show ) || vfail
+[ "$(echo "$OUT" | jget 'data.records[0].verdict')" = "PASS" ] || fail "joint spec missing: $OUT"
+[ "$(echo "$OUT" | jget 'data.records[1].verdict')" = "PASS" ] || fail "joint quality missing: $OUT"
+OUT=$( cd "$VD" && hvj verdict post ) || vfail
+[ "$(echo "$OUT" | jget 'data.reports[0].kind')" = "review-combined" ] || fail "joint report retry missing: $OUT"
+if grep -q 'review-quality' <<<"$(echo "$OUT" | jget data.reports)"; then fail "joint retry duplicated quality: $OUT"; fi
+pass "combined re-review records two axes and retries one report"

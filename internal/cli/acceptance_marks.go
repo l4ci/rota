@@ -10,6 +10,10 @@ import (
 // item, so aliases of an item share one lock, including across linked
 // worktrees. Keep tracker I/O here, outside the pure acceptance grammar.
 func markAcceptance(c *Ctx, root, id string, mark acceptance.Mark) (changed bool, err error) {
+	if mark.Fingerprint == "" {
+		mark.Fingerprint = acceptance.TextFingerprint(mark.Text)
+	}
+	mark.Text = ""
 	return artifact.UpdateNote(itemNoteLockDir(c, root), id, "acceptance", func() (artifact.Notes, error) {
 		// Proof validation may have cached the old notes, and another mark
 		// may have finished while we waited for the lock. Refresh only now.

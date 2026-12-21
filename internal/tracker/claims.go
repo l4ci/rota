@@ -81,7 +81,12 @@ func (c claimComments) ClaimState(ctx context.Context, key IssueKey) (ClaimState
 	if err != nil {
 		return ClaimState{}, err
 	}
-	sortClaimComments(cs)
+	return plainClaimState(cs), nil
+}
+
+// plainClaimState folds a single snapshot, including the claim history carried
+// by release comments on trackers that delete the original plain claim.
+func plainClaimState(cs []Comment) ClaimState {
 	var history []Comment
 	var folded []marker.ClaimComment
 	for _, cm := range cs {
@@ -102,7 +107,7 @@ func (c claimComments) ClaimState(ctx context.Context, key IssueKey) (ClaimState
 		}
 		folded = append(folded, marker.ClaimComment{Body: cm.Body, At: cm.CreatedAt, HistoryOnly: !present})
 	}
-	return marker.FoldClaims(folded, marker.ClaimFoldOptions{PresenceHolds: true, OmitZeroTimes: true}), nil
+	return marker.FoldClaims(folded, marker.ClaimFoldOptions{PresenceHolds: true, OmitZeroTimes: true})
 }
 
 // Claims lists the claim ids on key, earliest first, each once.

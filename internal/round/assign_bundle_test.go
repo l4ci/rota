@@ -50,10 +50,9 @@ func TestAssignBundleBindsLeadAndMembers(t *testing.T) {
 	if len(f.be.claims) != 3 {
 		t.Errorf("only the bundle is claimed: %v", f.be.claims)
 	}
-	for _, id := range []string{"15", "16"} {
-		c := f.be.comments[id]
-		if len(c) != 1 || !strings.HasPrefix(c[0], assignMarker) || !strings.Contains(c[0], "bundled with #12") || !strings.Contains(c[0], res.Branch) {
-			t.Errorf("%s comment: %q", id, c)
+	for _, id := range []string{"12", "15", "16"} {
+		if c := f.be.comments[id]; len(c) != 0 {
+			t.Errorf("%s: redundant assignment feedback %q", id, c)
 		}
 	}
 	for _, want := range []string{"bundle of #12, #15, #16", "ONE PR", "Closes #N", "AC-of-15", "AC-of-16", "nothing-of-15", "GET /thing-16", "rota proof record"} {

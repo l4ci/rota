@@ -58,7 +58,7 @@ func TestAssignTakeOverBestOf(t *testing.T) {
 // the issue is left with neither the support claim nor its pin.
 func TestAssignTakeOverUndoNamesTheLostPin(t *testing.T) {
 	f := takeOverFixture(t)
-	f.be.commentErr = errors.New("comment down")
+	f.be.failState = errors.New("state down")
 	f.be.addErr = errors.New("labels down")
 	_, err := f.assign("12", "dana", func(o *AssignOpts) { o.TakeOver = true })
 	if err == nil || !strings.Contains(err.Error(), "re-add machine:mac") || !strings.Contains(err.Error(), "12") {

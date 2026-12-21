@@ -196,7 +196,7 @@ Example (replace sample values and remove unused entries):
 }`
 
 func verdictAdd(fs *flag.FlagSet) RunFunc {
-	kind := fs.String("kind", "", "review-spec, review-quality, review-cross, review-security, review-perf, review-ux, second-opinion, qa, behaviour or look (the maintainer's approval of an integration branch's looks)")
+	kind := fs.String("kind", "", "review-combined (one spec+quality review), review-spec, review-quality, review-cross, review-security, review-perf, review-ux, second-opinion, qa, behaviour or look (the maintainer's approval of an integration branch's looks)")
 	v := fs.String("verdict", "", "PASS, CONCERNS or FAIL (qa also INFRA-FAIL; behaviour and look take PASS or FAIL)")
 	transcript := fs.String("transcript", "", "path of the run's transcript (behaviour only)")
 	fileDeferred := fs.Bool("file-deferred", false, "add each deferred (non-blocking, non-info) finding at or above review.fileDeferred to the one follow-up item for --pr")
@@ -210,13 +210,17 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 		if *kind == "" {
 			return Result{}, Usage("--kind is required")
 		}
-		if !verdict.KnownKind(*kind) || *kind == verdict.DebugFix {
-			return Result{}, Usage("--kind must be one of %s", strings.Join(verdict.BranchKinds, ", "))
+		if (!verdict.KnownKind(*kind) && *kind != verdict.ReviewCombined) || *kind == verdict.DebugFix {
+			return Result{}, Usage("--kind must be one of %s", strings.Join(verdict.BranchKinds, ", ")+", "+verdict.ReviewCombined)
 		}
 		if *kind == verdict.Look && c.WorkerSlot() != "" {
 			return workerRefusal(fmt.Sprintf("--kind %s is the maintainer's approval: a worker slot (ROTA_SLOT set) cannot record it", verdict.Look), "")
 		}
-		if err := checkVerdict(*kind, *v); err != nil {
+		checkKind := *kind
+		if checkKind == verdict.ReviewCombined {
+			checkKind = verdict.ReviewSpec
+		}
+		if err := checkVerdict(checkKind, *v); err != nil {
 			return Result{}, err
 		}
 		*reviewer, *model = strings.TrimSpace(*reviewer), strings.TrimSpace(*model)
@@ -282,11 +286,19 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 		r.Branch, r.Repo = t.branch, t.repo
 		r.Transcript = *transcript
 		r.Harness, r.Model = *reviewer, *model
-		if r, err = verdict.AddBranch(t.root, t.key, r); err != nil {
+		add := verdict.AddBranch
+		if *kind == verdict.ReviewCombined {
+			add = verdict.AddCombinedBranch
+		}
+		if r, err = add(t.root, t.key, r); err != nil {
 			return Result{}, err
 		}
 		clearErr := verdict.ClearMalformed(t.root, t.key, *kind)
+		if *kind == verdict.ReviewCombined {
+			clearErr = errors.Join(clearErr, verdict.ClearMalformed(t.root, t.key, verdict.ReviewSpec), verdict.ClearMalformed(t.root, t.key, verdict.ReviewQuality))
+		}
 		d := r.Object()
+		d.Set("kind", *kind)
 		setReportStatus(d, postVerdictReport(c, t, r))
 		next := verdict.ProducerNext(r, verdict.Load(t.root).Branches[t.key])
 		d.Set("next", next)
