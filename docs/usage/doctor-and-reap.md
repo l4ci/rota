@@ -109,14 +109,24 @@ covers every commit on it, and the merge is on the target base. It leaves
 checked-out and active branches alone. Slot worktrees stay in place.
 
 Each worker assignment gets its own scratch directory under the slot.
-Rota can also identify review exports and private gate logs created for the
-same assignment. These private directories qualify immediately after a
+Rota also checks review exports and private gate files that carry an ownership
+record for that assignment. These directories qualify immediately after a
 confirmed merge. The ordinary one-hour hold still applies to general reap.
 Rota keeps older directories without ownership records,
 custom log locations and shared train files still needed by another member.
 Live processes, unreadable process data and nested worktrees prevent cleanup.
 
-The tick output and gate audit list removals and byte counts. Cleanup
+If you maintain a custom gate, leave its files unmarked to keep them out of
+automatic cleanup. To opt in, use a fresh, private directory (mode `0700`)
+directly under `rota git tmp-dir` with a `rota-gate-bin-` or `rota-gate-logs-`
+prefix. When rota supplies `ROTA_SCRATCH_OWNERS`, copy that JSON array into
+the `owners` field of a new `.rota-scratch.json` file (mode `0600`). Set
+`version` to `1`, `kind` to `"gate"` and `path` to the directory's absolute,
+resolved path. Never mark an existing directory or a user-supplied path.
+For a train, keep the full array. Every owner must have landed before rota
+can remove the directory.
+
+The tick output and the `landed-cleanup` gate audit entry list removals and byte counts. Cleanup
 warnings leave the landing result intact. Use `rota reap` to preview
 anything left behind.
 

@@ -468,7 +468,7 @@ branch `<agent>/<issue>-<slug>`, picks the account and dispatches a short signed
 pointer to the standing contract (`round.brief`, else `skills/references/worker-contract.md`), the
 issue to read and dispute, the item's `## Out of scope` section when it has one, the siblings and the settled answers from `--settled-file`.
 
-The claim comment identifies the assignee. For a research task, `rota round accept` requires a finding posted after the current assignment. A finding from a previous assignment does not count.
+The claim comment identifies the assignee. For a research task, `rota round accept` requires a finding posted since the current assignment began. A finding from a previous assignment does not count. If the tracker cannot identify claims, finish active research assignments before upgrading to 0.43.0. Without a record of when an assignment began, rota cannot verify the finding.
 
 If a herdr or tmux dispatch reports that the brief was never submitted, retry
 the dispatch. When the brief remains on the prompt, including a collapsed paste

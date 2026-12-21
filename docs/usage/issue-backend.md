@@ -242,8 +242,9 @@ formatting.
 New acceptance marks record the criterion ID, date, commit and check. The
 `[v1]` format stores a fingerprint of the criterion text. Rota reads the wording
 from the issue body and flags a changed criterion even if it kept the same ID.
-Earlier marks containing the full text still work. Use `rota item show <ID>`
-to check current coverage.
+Earlier marks containing the full text still work. Older binaries may treat
+a new mark as missing. Upgrade all workers to 0.43.0 or later before writing
+new marks. Use `rota item show <ID>` to check current coverage.
 
 `rota ship pr-merge` checks verdicts for the selected PR at the head commit pinned for merging. When several PRs share a branch, it reads reports from the selected PR only, and only when that PR belongs to the same repository. A push during approval cannot substitute the newer head's verdict; the forge also refuses to merge a head that has moved past the pinned commit.
 

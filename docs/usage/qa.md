@@ -43,7 +43,7 @@ Audit findings never cause `FAIL`: they raise a run to `CONCERNS` at most.
 
 A fourth shape, `INFRA-FAIL`, surfaces when required infra is missing (dev server down, binary not installed, creds absent). QA can't run; treat it as advisory, not as a quality signal.
 
-The recording verb posts the report on the PR. Without a PR, it posts on the linked items. File-backed items keep it under `## Reports` in their detail files. The report names the checks and existing artifact paths supplied in the verdict body. Recording the same kind and sha updates that report. If the forge lookup fails, the local verdict remains available and posting stays pending. Use `rota verdict post <branch>` once the forge recovers. `rota ship pr` also posts the latest reports when it opens the PR.
+When a PR exists, the recording verb posts the report there once, even with a file-backed backlog. Without a PR, it posts on the linked items. In file mode, that fallback writes to `## Reports` in each item's detail file. The report names the checks and existing artifact paths supplied in the verdict body. Recording the same kind and sha updates that report. If the forge lookup fails, the local verdict remains available and posting stays pending. Use `rota verdict post <branch>` once the forge recovers. `rota ship pr` also posts the latest reports when it opens the PR.
 
 ## Invocation
 
