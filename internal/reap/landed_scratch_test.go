@@ -185,7 +185,12 @@ func TestRoundScratchCleanupSafety(t *testing.T) {
 					return nil, nil
 				}
 			case "replaced directory":
+				moved := false
 				in.ProcessUses = func() ([]ProcUse, error) {
+					if moved {
+						return nil, nil
+					}
+					moved = true
 					if err := os.Rename(path, path+"old"); err != nil {
 						t.Fatal(err)
 					}
@@ -410,7 +415,7 @@ func TestRoundScratchReviewUnlinksPayloadWithoutFollowingIt(t *testing.T) {
 }
 
 func TestRoundScratchRechecksSessionAndProcesses(t *testing.T) {
-	for _, mode := range []string{"same session", "parked live session", "late process", "late process error", "reassigned"} {
+	for _, mode := range []string{"same session", "parked live session", "unclaimed parked agent", "late process", "late process error", "reassigned", "retired", "replacement during final scan", "checkout during final scan"} {
 		t.Run(mode, func(t *testing.T) {
 			in, req, path := scratchFixture(t, "worker")
 			if err := os.Chmod(filepath.Join(in.TempRoot, rotatree.IgnoreFile), 0644); err != nil {
@@ -425,15 +430,40 @@ func TestRoundScratchRechecksSessionAndProcesses(t *testing.T) {
 					row.Branch = req.Branch
 				case "parked live session":
 					row.Agent = "ben"
-				case "reassigned":
-					row.Agent = "ben"
+				case "unclaimed parked agent":
+					row.Worktree = filepath.Join(in.Root, "pool", "ben")
+					agent := host.Agent{Name: "rota-ben-t5", Tab: "w1:t5", Cwd: row.Worktree}
+					return &round.Report{Rows: []round.Row{row, {Name: agent.Name, Agent: agent.Name, Tab: agent.Tab}}, Agents: []host.Agent{agent}}, nil
+				case "reassigned", "retired":
+					if mode == "reassigned" {
+						row.Agent = "ben"
+					}
 					row.Issue = "13"
 					row.Branch = "ben/13"
 				}
 				return &round.Report{Rows: []round.Row{row}}, nil
 			}
+			if mode == "checkout during final scan" {
+				in.Git = func(context.Context, string, ...string) (git.Result, error) {
+					if reads > 1 {
+						return git.Result{Stdout: "worktree " + filepath.Join(path, "nested") + "\nbranch refs/heads/protected\n"}, nil
+					}
+					return git.Result{}, nil
+				}
+			}
 			in.ProcessUses = func() ([]ProcUse, error) {
 				reads++
+				if mode == "replacement during final scan" && reads == 2 {
+					if err := os.Rename(path, path+"-saved"); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Mkdir(path, 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(path, "handmade"), []byte("keep"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if reads > 1 {
 					if mode == "late process" {
 						return []ProcUse{{PID: 42, Paths: []string{filepath.Join(path, "payload")}}}, nil
@@ -446,7 +476,7 @@ func TestRoundScratchRechecksSessionAndProcesses(t *testing.T) {
 			}
 			got := CleanupLandedScratch(context.Background(), in, req)
 			_, err := os.Lstat(path)
-			if mode == "reassigned" {
+			if mode == "retired" {
 				if !os.IsNotExist(err) || len(got.Removed) != 1 {
 					t.Fatalf("retired attempt retained: %+v", got)
 				}

@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/round"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // CleanupLandedScratch is intentionally separate from branch cleanup: a squash
@@ -83,7 +84,7 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 			hold("live set unreadable: " + err.Error())
 			continue
 		}
-		if rec.Kind == "worker" && slotMayUseScratch(rep, self) {
+		if rec.Kind == "worker" && slotMayUseScratch(in.Root, rep, self) {
 			hold("worker session may still use its TMPDIR")
 			continue
 		}
@@ -115,7 +116,7 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 			hold("live set unreadable before removal: " + err.Error())
 			continue
 		}
-		if rec.Kind == "worker" && slotMayUseScratch(rep, self) {
+		if rec.Kind == "worker" && slotMayUseScratch(in.Root, rep, self) {
 			hold("worker session may still use its TMPDIR")
 			continue
 		}
@@ -133,6 +134,19 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 			hold(why)
 			continue
 		}
+		// A reader can open a file without changing its metadata during the
+		// host refresh. Process inspection itself can be slow, so keep the
+		// checkout and filesystem identity checks after it.
+		uses, usesErr = in.ProcessUses()
+		s, err = newState(ctx, fresh)
+		if err != nil {
+			hold(err.Error())
+			continue
+		}
+		if why := s.heldTmpOwners(path, uses, usesErr); why != "" {
+			hold(why)
+			continue
+		}
 		afterRec, after, afterMarker, err := readScratch(in.TempRoot, path, self, owners)
 		if err != nil || !reflect.DeepEqual(rec, afterRec) || !bytes.Equal(marker, afterMarker) || !sameScratch(before, after) {
 			hold("scratch ownership or files changed before removal")
@@ -144,13 +158,6 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 				size += fi.Size()
 			}
 		}
-		// A reader can open a file without changing its metadata during
-		// the second host refresh or tree walk.
-		uses, usesErr = in.ProcessUses()
-		if why := s.heldTmpOwners(path, uses, usesErr); why != "" {
-			hold(why)
-			continue
-		}
 		if err := os.RemoveAll(path); err != nil {
 			out.Warnings = append(out.Warnings, "could not remove "+path+": "+err.Error())
 			continue
@@ -160,21 +167,27 @@ func CleanupLandedScratch(ctx context.Context, in Input, req postgate.CleanupReq
 	return out
 }
 
-// lsof does not report a worker's TMPDIR. Keep its private allocation
-// while that session can still use it, even with no open files. Another
-// assignment in the same slot gets its own fresh allocation.
-func slotMayUseScratch(rep *round.Report, owner rotatree.ScratchOwner) bool {
+// A slot can acquire its next issue before dispatch kills the old session.
+// lsof cannot prove which TMPDIR a surviving worker inherited, even when
+// the host reports it as unclaimed after its slot was parked.
+func slotMayUseScratch(root string, rep *round.Report, owner rotatree.ScratchOwner) bool {
 	if rep == nil {
 		return true
 	}
+	worktree := filepath.Join(root, worker.WorktreeRoot, owner.Slot)
 	for _, row := range rep.Rows {
 		if row.Name != owner.Slot || !row.Registered {
 			continue
 		}
-		if row.Branch == owner.Branch || row.Issue == owner.Issue {
+		if row.Branch == owner.Branch || row.Issue == owner.Issue || row.Agent != "" || row.Tab != "" || row.Branch == "" {
 			return true
 		}
-		if row.Issue == "" && (row.Agent != "" || row.Tab != "" || row.Branch == "") {
+		if row.Worktree != "" {
+			worktree = row.Worktree
+		}
+	}
+	for _, agent := range rep.Agents {
+		if agent.Name == owner.Slot || (agent.Cwd != "" && worker.PathContains(physical(worktree), physical(agent.Cwd))) {
 			return true
 		}
 	}
