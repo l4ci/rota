@@ -1,12 +1,15 @@
 package round
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/roundlease"
@@ -170,6 +173,76 @@ func TestStalledFindingsOwnInputs(t *testing.T) {
 				t.Fatalf("findings = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestStalledFindingsSkipsFreshWorktrees(t *testing.T) {
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	var rows []*Row
+	views := map[string]*view{}
+	slots := map[string]*worker.Slot{}
+	alive := map[string]bool{}
+	for i, tc := range []struct{ name, active, heartbeat string }{
+		{"recent", "2026-11-01T11:30:01Z", ""},
+		{"beating", "2026-11-01T10:00:00Z", "2026-11-01T11:59:00Z"},
+		{"boundary", "2026-11-01T11:30:00Z", ""},
+		{"invalid", "bad", ""},
+		{"missing", "", ""},
+		{"zero", "0001-01-01T00:00:00Z", ""},
+		{"committing", "2026-11-01T10:00:00Z", ""},
+	} {
+		rows = append(rows, &Row{Name: tc.name, Issue: strconv.Itoa(i + 1), HostState: "working"})
+		views[tc.name] = &view{worktree: tc.name, base: "main"}
+		slots[tc.name] = slot("", tc.name, tc.name+"/work", func(o *jsonx.Object) {
+			o.Set("activeAt", tc.active)
+			o.Set("heartbeatAt", tc.heartbeat)
+		})
+		alive[tc.name] = true
+	}
+	var clocks, configs int
+	e := (Env{}).WithWorkerEnv(worker.Env{
+		Now:    func() time.Time { clocks++; return now },
+		Config: func(string) any { configs++; return nil },
+	})
+	e.Round.StallMinutes = 30
+	probes := map[string][]string{}
+	e.Git = func(_ context.Context, dir string, args ...string) (git.Result, error) {
+		probes[dir] = append(probes[dir], args[0])
+		switch args[0] {
+		case "rev-list":
+			return git.Result{Stdout: "1"}, nil
+		case "log":
+			at := now.Add(-time.Hour)
+			if dir == "committing" {
+				at = now.Add(-time.Minute)
+			}
+			return git.Result{Stdout: strconv.FormatInt(at.Unix(), 10)}, nil
+		}
+		return git.Result{}, nil
+	}
+	got := e.stalledFindings(bg, "", rows, views, slots, true, alive, nil)
+	want := []Finding{
+		{Kind: StalledSlot, Slot: "boundary", Issue: "3", Detail: "nothing moved for 30 min (last: state change)"},
+		{Kind: StalledSlot, Slot: "invalid", Issue: "4", Detail: "nothing moved for 60 min (last: commit)"},
+		{Kind: StalledSlot, Slot: "missing", Issue: "5", Detail: "nothing moved for 60 min (last: commit)"},
+		{Kind: StalledSlot, Slot: "zero", Issue: "6", Detail: "nothing moved for 60 min (last: commit)"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("findings = %+v, want %+v", got, want)
+	}
+	full := []string{"rev-parse", "rev-list", "log", "status"}
+	wantProbes := map[string][]string{"boundary": full, "invalid": full, "missing": full, "zero": full, "committing": full}
+	if !reflect.DeepEqual(probes, wantProbes) {
+		t.Errorf("git probes = %v, want %v", probes, wantProbes)
+	}
+	if clocks != len(rows) || configs != 1 {
+		t.Errorf("clock reads = %d, config reads = %d, want %d and 1", clocks, configs, len(rows))
+	}
+
+	configs = 0
+	clear(probes)
+	if got := e.stalledFindings(bg, "", rows[:2], views, slots, true, alive, nil); len(got) != 0 || configs != 0 || len(probes) != 0 {
+		t.Errorf("fresh slots: findings = %+v, config reads = %d, git probes = %v", got, configs, probes)
 	}
 }
 
