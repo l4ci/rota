@@ -86,8 +86,24 @@ func (h *herdr) subscribeAt(ctx context.Context, sock, id string, subs any, buf 
 		"id": id, "method": "events.subscribe",
 		"params": map[string]any{"subscriptions": subs},
 	})
-	if _, err := conn.Write(append(req, '\n')); err != nil {
+	// A peer that stops reading must not hold setup past ctx cancellation.
+	// Stop the callback before handing the connection to the stream: ctx only
+	// governs setup, and must not close a successfully established stream.
+	writeCanceled := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
 		conn.Close()
+		close(writeCanceled)
+	})
+	_, err = conn.Write(append(req, '\n'))
+	if !stop() {
+		<-writeCanceled // Join a callback that may still be closing the socket.
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		conn.Close()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("herdr socket: %w", err)
 	}
 	s := &stream{conn: conn, ch: make(chan streamMsg, buf), done: make(chan struct{})}
