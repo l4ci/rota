@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.44.0 — 2026-12-21
+
+Faster worker polling and reliable retries after cancellation
+
+## Fixed
+
+- When a Claude quota check is cancelled, the next scheduling pass can retry immediately. Interrupted or oversized responses no longer count as valid readings.
+- Cancelling a stalled herdr subscription now stops the connection attempt. Established streams stay open.
+
+## Performance
+
+- Worker polling skips unrelated terminal output. On eight saved terminal screens, the final optimization reduced median classification time from 746 to 427 microseconds per batch.
+- Claude and Codex transcript readers reuse buffers. In a synthetic Claude session with 16 subagent files, usage accounting allocated 99% fewer bytes than in v0.43.0.
+- Each assignment pass reads the worker registry once to count idle slots.
+
+## Documentation
+
+- Clarified when merged work is cleaned up and where review reports appear.
+
+## Stats
+
+10 non-merge commits, 28 files changed, +1,375 −101 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.43.0...v0.44.0
+
 ## v0.43.0 — 2026-12-21
 
 Automatic cleanup after merges and fewer duplicate reports
