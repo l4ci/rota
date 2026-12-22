@@ -36,7 +36,11 @@ type herdr struct {
 
 func (h *herdr) Kind() Kind { return Herdr }
 
-func (h *herdr) Capabilities() Capabilities { return kindPolicy(Herdr, CapabilitiesOf(h)) }
+func (h *herdr) Capabilities() Capabilities {
+	c := kindPolicy(Herdr, CapabilitiesOf(h))
+	c.ParallelPoll = h.d.defaultRunner
+	return c
+}
 
 func (h *herdr) Require() error {
 	if _, err := h.d.LookPath("herdr"); err != nil {

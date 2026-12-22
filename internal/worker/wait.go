@@ -160,7 +160,10 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 			if ctx.Err() != nil {
 				return
 			}
-			e.Sleep(time.Duration(lost) * time.Second)
+			e.pollPause(ctx, time.Duration(lost)*time.Second)
+			if ctx.Err() != nil {
+				return
+			}
 		}
 		fmt.Fprintf(e.Stderr, "rota: herdr event stream lost (%s); polling instead\n", strings.TrimSpace(cause.Error()))
 	}
@@ -232,8 +235,7 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 			var known bool
 			m, known = e.prMergedKnown(ctx, root, s)
 			if ctx.Err() != nil {
-				// The deadline cut the lookup: it says nothing about the PR, and
-				// the wait ends as timed out on the next pass (#1843).
+				// A cancelled lookup says nothing about the PR (#1843).
 				return true
 			}
 			if !known {
@@ -247,6 +249,9 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 	}
 wait:
 	for {
+		if ctx.Err() != nil {
+			return stop()
+		}
 		// The event and the stamps it is weighed against are read again on every
 		// pass: a `worker send` during a long wait must be seen by it.
 		refreshEvents(LoadRegistryTolerant(root), targets)
@@ -254,28 +259,61 @@ wait:
 		if ctx.Err() != nil {
 			return stop()
 		}
-		e.noteRelayEcho(root, targets, e.Now())
 		rows, notes := e.promoteIdleWithPR(ctx, root, rows, nil)
+		if ctx.Err() != nil {
+			return stop()
+		}
 		for i := range targets {
 			_, targets[i].promoted = notes[targets[i].name]
 		}
+		// Finish the interruptible reads before updating any slot. A slow
+		// merge check must not consume a question or clear a previous wake.
 		last = rows
-		for _, r := range rows {
+		wake := -1
+		for i, r := range rows {
 			// One probe is not proof: a slot about to be reported as lost
 			// contact is probed once more first, and a live read ends it.
 			if r.State == StateUnverifiable && !reprobed[r.Name] && overdue(r.Name) {
 				reprobed[r.Name] = true
-				if again, _, _ := e.classify(ctx, h, []pollTarget{targetOf(targets, r.Name)}, o.Settle, o.Lines, memo); len(again) == 1 && ctx.Err() == nil {
+				again, _, _ := e.classify(ctx, h, []pollTarget{targetOf(targets, r.Name)}, o.Settle, o.Lines, memo)
+				if ctx.Err() != nil {
+					return stop()
+				}
+				if len(again) == 1 {
 					r = again[0]
+					rows[i] = r
 				}
 			}
-			t := targetOf(targets, r.Name)
+			// A transition to unverifiable starts a new outage clock when
+			// recorded below. A long-running busy state cannot make it due.
+			if r.State == StateBusy || (r.State == StateUnverifiable && (!IsUnverifiable(targets[i].prev) || !overdue(r.Name))) {
+				continue
+			}
+			if seen[r.Name] == rowKey(targets[i], r) && !o.alwaysNews(r.State) {
+				continue
+			}
+			if !settled(r) {
+				wake = i
+				break
+			}
+			if ctx.Err() != nil {
+				return stop()
+			}
+		}
+		if ctx.Err() != nil {
+			return stop()
+		}
+		e.noteRelayEcho(root, targets, e.Now())
+		for i, r := range rows {
+			t := targets[i]
 			key := rowKey(t, r)
 			answered := paneMoved(r) && t.ev != nil
 			if answered || (seen[r.Name] != "" && seen[r.Name] != key) {
 				if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
-					rearm(s, r, t)
-					seen[r.Name] = s.Seen()
+					if t.sameRelay(s) {
+						rearm(s, r, t)
+						seen[r.Name] = s.Seen()
+					}
 				}); err != nil {
 					return WaitResult{}, err
 				}
@@ -319,9 +357,11 @@ wait:
 					return WaitResult{}, rowErr
 				}
 			}
-			// A row already returned once is treated like busy until the slot
-			// shows a different state or evidence; alwaysNews states never are.
-			if r.State != StateBusy && (r.State != StateUnverifiable || overdue(r.Name)) && (seen[r.Name] != key || o.alwaysNews(r.State)) && !settled(r) {
+			if i == wake {
+				// Rearming may have refreshed seen from a concurrent wait.
+				if seen[r.Name] == key && !o.alwaysNews(r.State) {
+					continue wait
+				}
 				var rowErr error
 				var done *ledger.Entry
 				stale := false
@@ -352,6 +392,13 @@ wait:
 					if targets, err = waitTargets(LoadRegistryTolerant(root), o.Slots); err != nil {
 						return WaitResult{}, err
 					}
+					// The replacement may already have returned a wake of its own.
+					// The old session's deduplication and probe results no longer apply.
+					for _, fresh := range targets {
+						seen[fresh.name] = fresh.seen
+					}
+					clear(merged)
+					clear(reprobed)
 					if w != nil {
 						wt = watchTargets(targets)
 						resubscribe(nil)
@@ -378,9 +425,9 @@ wait:
 			// read only finished turns did not settle, so pause here.
 			switch {
 			case o.Settle <= 0:
-				e.Sleep(time.Second)
+				e.pollPause(ctx, time.Second)
 			case !slept:
-				e.Sleep(o.Settle)
+				e.pollPause(ctx, o.Settle)
 			}
 			continue
 		}

@@ -124,8 +124,10 @@ type Env struct {
 	Git git.Runner
 	// NewHost returns the host for a kind; nil means host.New with the real runners.
 	NewHost func(kind host.Kind) host.Host
-	// Sleep defaults to time.Sleep (poll's settle).
-	Sleep func(time.Duration)
+	// Sleep defaults to time.Sleep. Polls use an interruptible timer for
+	// the default and share any injected clock with other operations.
+	Sleep        func(time.Duration)
+	defaultSleep bool
 	// Stderr defaults to os.Stderr (round wait's one-line fallback notice).
 	Stderr io.Writer
 	// Now defaults to time.Now (relay timestamps, ledger rows).
@@ -222,6 +224,7 @@ func (e Env) WithDefaults() Env {
 	}
 	if e.Sleep == nil {
 		e.Sleep = time.Sleep
+		e.defaultSleep = true
 	}
 	if e.Stderr == nil {
 		e.Stderr = os.Stderr

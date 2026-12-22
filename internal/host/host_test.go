@@ -61,6 +61,17 @@ func TestCapabilities(t *testing.T) {
 	}
 }
 
+func TestParallelPoll(t *testing.T) {
+	for _, k := range PaneKinds {
+		if got, want := New(k, Deps{}).Capabilities().ParallelPoll, k == Tmux || k == Herdr; got != want {
+			t.Errorf("%s ParallelPoll = %v, want %v", k, got, want)
+		}
+		if New(k, deps(&fake{}, nil, &clock{})).Capabilities().ParallelPoll {
+			t.Errorf("%s: injected runner must stay serial", k)
+		}
+	}
+}
+
 func TestTmuxInSession(t *testing.T) {
 	f := &fake{}
 	c := &clock{}

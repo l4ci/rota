@@ -649,9 +649,16 @@ clock keeps the poll time in that case.
   and remains cancellable.
 - **tmux**: no event stream and no agent status, so the verb re-captures the panes every
   `--settle` seconds (default 5) inside its own process.
-- **Timeout** exits 1 with `data.timedOut: true` and every slot's state; it is an answer,
-  not a fault. `--timeout` defaults to 0, which waits indefinitely.
+- **Timeout** interrupts the pause between captures, between polls or before another
+  subscription attempt. The command exits 1 with `data.timedOut` set to `true`.
+  `data.slots` contains the last complete poll. If the first poll was still running,
+  the list is empty. For example, `rota round wait --timeout 1` can expire during
+  the default five-second pause. The default `--timeout 0` waits indefinitely.
 - **Long waits in Claude Code** hit the Bash tool's timeout; see [internals](#internals).
+
+On tmux and classic herdr, `round wait` and `worker poll` can read up to four independent
+panes at once. If several workers need attention, Rota checks them in slot order.
+A faster terminal response gives a worker no priority.
 
 When a returned slot is `done` with a PR and a candidate is ready, `round wait` and `round watch` add an
 `assign before you gate` line with the candidate and its `rota round assign` command (`assignNudge` in
