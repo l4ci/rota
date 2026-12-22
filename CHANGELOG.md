@@ -1,5 +1,51 @@
 # Changelog
 
+## v0.45.0 — 2026-12-22
+
+Faster multi-worker rounds, reliable wait deadlines and searchable docs
+
+## Performance
+
+With eight simulated workers, Rota reported and saved a completion **2.27× faster** with the settling pause disabled. Checking status was **2.03× faster**. With fresh heartbeats from all eight workers, status launched Git **12 times instead of 38**, a 68% reduction.
+
+Rota reads up to four independent tmux or classic herdr panes at once. If several workers finish together, the first eligible slot in the requested order still gets attention first.
+
+| Local CLI median | 1 worker | 4 workers | 8 workers |
+| --- | ---: | ---: | ---: |
+| `round wait --settle 0` | 46.35 → 42.98 ms | 82.35 → 43.41 ms | 135.25 → 59.46 ms |
+| `round status` | 52.69 → 42.92 ms | 72.06 → 45.24 ms | 96.54 → 47.66 ms |
+
+The [repeat run](https://github.com/l4ci/rota/pull/5945) alternated 30 runs per build on Linux with real Git worktrees and simulated terminals, comparing 7d2b870e1 with c43e2b3c0. The [first run](https://github.com/l4ci/rota/blob/c43e2b3c04462b7099061a3b05674d95462f9e51/docs/contributing/worker-runtime-benchmarks.md#round-wait-and-status) measured 2.26× and 2.01× respectively. With the default five-second pause, a separate three-pair check went from **5.14 s to 5.07 s**. These measurements exclude model and network time.
+
+## Fixes
+
+- A 100 ms `round wait` timeout interrupted the default pause after about 101 ms in a local test. Previously Rota waited the full five seconds. The command still exits 1 and reports the last complete poll, or an empty slot list if the first poll never completed.
+- Timeout messages now distinguish an incomplete first poll from a previous complete poll and show subsecond waits in milliseconds. Scripts can use `--json` and check `data.timedOut` and `data.slots`.
+- Interrupting `rota worker poll` with SIGINT or SIGTERM during a read or settling pause now exits 1 with `interrupted` and no partial results. Previously it could report success.
+- Cancelling a pane read, PR lookup or notification preserves pending questions and relay state for retry. A worker reassigned during a PR lookup keeps its own record of previously reported questions.
+- A newly unreachable worker gets the full grace period, even after a long task.
+
+## Earlier gains in v0.44.0
+
+- Across eight synthetic pane workloads, classification improved **13.07×** in the first pass and **2.20×** in the follow-up. Each figure is the geometric mean of the individual speedups.
+- Classifying eight saved terminal screens fell from **746 to 427 microseconds** per warm batch.
+- Reading a synthetic Claude transcript with 16 small subagent files went from **2.23 to 0.39 ms** and allocated **99% fewer bytes**. Large-row throughput was roughly unchanged.
+- Counting idle workers in a two-slot assignment test took **one registry read instead of three**.
+
+[Earlier benchmark details](https://github.com/l4ci/rota/blob/v0.44.0/docs/contributing/worker-runtime-benchmarks.md)
+
+## Website and docs
+
+- The [first-round guide](https://volkerotto.net/rota/docs/getting-started/) covers independent issues, merge approval and deferred tests. Follow three workers through review and merge in the [interactive example](https://volkerotto.net/rota/examples/#round).
+- Press `/`, `Ctrl+K` or `⌘K` to search 91 documentation pages and 686 sections. The index loads when you open search.
+- The [redesigned homepage](https://github.com/l4ci/l4ci.github.io/commit/b2033cf936f9681c145782df5b5a993698199f1d) loads **23% less** compressed HTML, CSS and JavaScript. The first-round guide loads **5% less**. In local production builds, the initial files totaled 35.8 → 27.6 kB and 18.9 → 18.0 kB respectively when gzipped individually. These totals exclude fonts, images and the on-demand search index.
+
+## Stats
+
+16 non-merge commits, 32 files changed, +1,155 −135 lines since v0.44.0 in the Rota repository.
+
+[Full changelog](https://github.com/l4ci/rota/compare/v0.44.0...v0.45.0)
+
 ## v0.44.0 — 2026-12-21
 
 Faster worker polling and reliable retries after cancellation
