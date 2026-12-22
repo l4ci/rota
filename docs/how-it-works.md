@@ -1,6 +1,15 @@
 # Behind the scenes
 
-rota combines an agent session with a Go command-line tool. The agent makes decisions; the binary manages worker sessions, worktrees, state and merge checks.
+Your coding agent coordinates the round. The rota CLI starts workers, reads their progress and runs the checks that decide whether a change can merge.
+
+## Follow one issue
+
+Imagine two workers taking the [first round](getting-started.md) from the setup guide. One fixes a CSV export while the other updates the help screen.
+
+1. **Assign.** Each worker gets its own Git worktree. The export worker can change code and run tests while the help worker edits the documentation.
+2. **Ask.** Should an empty export contain column headings? The worker sends that question to the orchestrator. You can answer in your original session while the other worker continues.
+3. **Review.** The export worker opens a PR with a test for your answer. The orchestrator routes the change for review. A failed review can send the issue back to the same worker.
+4. **Merge.** If the help update landed first, the gate checks the export fix together with that update. It uses the current base branch and checks the configured approval policy.
 
 ## The orchestrator calls the CLI
 
@@ -36,9 +45,17 @@ Without a host, Claude Code can run workers as subagents in separate worktrees. 
 
 Watching sessions, checking git state and running tests happen in ordinary code. A CLI call can perform those steps and return a result, instead of asking the model to work through each operation.
 
-`rota round watch` runs in the background. The process checks workers and the forge while the orchestrator remains available to you. With tmux, polling happens inside the binary; it does not need a new model turn for every check. `rota round wait` is the blocking alternative.
+`rota round watch` runs in the background. The process checks workers and the forge while the orchestrator remains available to you. With tmux, the binary polls without a new model turn for each check.
+
+`rota round wait` is the blocking alternative. On tmux and classic herdr, rota can read four independent panes at once. If several workers finish together, the requested slot order determines which eligible worker you hear about first. A timeout returns the last complete poll, which can be empty on the first attempt. [Wait behavior and timeouts](usage/parallel-rounds.md)
 
 This reduces orchestration chatter and repeated terminal output in context. Coding, reviews and decisions still use your agents' tokens.
+
+### What faster polling changes
+
+In a [local benchmark](contributing/worker-runtime-benchmarks.md#round-wait-and-status) with eight simulated workers, reporting and saving a completion took 58 ms, down from 131 ms. The test disabled the settling pause to measure just the work around it. With recent heartbeats from all eight workers, `rota round status` ran Git 12 times instead of 38 and took 45 ms, down from 90 ms.
+
+These are median times over 30 runs per build. The default five-second pause still applies to tmux, and model and network time depend on your setup.
 
 ## Questions and merges come back through the orchestrator
 

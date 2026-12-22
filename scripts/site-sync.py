@@ -289,7 +289,7 @@ def build_agent_files():
 def parse_nav():
     groups = [("Start", [("Overview", BASE, "")])]
     cur = None
-    item = re.compile(r"^- \[(.+?)\]\(([^)\s]+)\)\s*[:.]\s*(.*)$")
+    item = re.compile(r"^- \[(.+?)\]\(([^)\s]+)\)\s*[:.—]\s*(.*)$")
     with open(os.path.join(DOCS, "README.md"), encoding="utf-8") as f:
         for ln in f.read().split("\n"):
             if ln.startswith("### "):

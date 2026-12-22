@@ -1,29 +1,34 @@
 # rota documentation
 
-Run several coding agents in parallel, across your accounts, with reviews and checks before changes merge.
+Run coding agents in parallel on separate issues. One session coordinates the workers, brings you questions and checks each change against the latest base branch.
 
-To install rota and set up your project, paste this into your coding agent:
-
-```text
-Install rota and set it up in this project. Follow https://raw.githubusercontent.com/l4ci/rota/main/install.md
-```
-
-Alternative: [Homebrew](reference/installation.md#homebrew) · [curl](reference/installation.md#install-script) · [Claude Plugin](reference/installation.md#-plugin-marketplace) · [Codex Plugin](reference/installation.md#codex) · [More](reference/installation.md).
+**New to rota?** Follow [your first parallel round](getting-started.md) from two issues to a checked merge. If you already have a project set up, [run a preflight check](usage/doctor-and-reap.md#rota-doctor) or [troubleshoot a stalled round](troubleshooting.md).
 
 ### Start
 
-- [Get started](getting-started.md): install, set up your project and start a round from your coding agent.
-- [Worker setup](first-round.md): harnesses, accounts and the checks for your first round.
-- [Behind the scenes](how-it-works.md): the orchestrator, CLI commands and worker sessions.
-- [Videos](videos.md): short episodes about why rota exists and how to use it.
+- [Your first round](getting-started.md) — Choose two issues, start the workers and follow their pull requests.
+- [Install rota](install.md) — Install through your agent, Homebrew or the shell.
+- [Worker setup](first-round.md) — Connect a tracker, configure accounts and choose who approves merges.
+- [How it works](how-it-works.md) — Follow one issue through the orchestrator, worker and merge gate.
 
-### Understand the checks
+### Run a project
 
-- [How changes are checked](agent-mistakes.md): safeguards against common agent mistakes and what they cannot guarantee.
+- [Parallel rounds](usage/parallel-rounds.md) — Assign work, answer questions and control merges.
+- [Unattended rounds](usage/unattended-rounds.md) — Handle usage limits and session restarts.
+- [Review and checks](agent-mistakes.md) — See which mistakes the gate catches and where you still need judgment.
+- [Walkthroughs](walkthroughs/README.md) — Follow a new project or bring rota into an existing repository.
+- [Videos](videos.md) — Watch a round and see the decisions behind it.
 
-### Look something up
+### Reference
 
-- [Reference](reference/README.md): accounts, configuration, workflows and every command.
-- [Skills](skills/README.md): a quick reference for every skill.
-- [FAQ](faq.md): common questions about agents, costs and setup.
-- [Troubleshooting](troubleshooting.md): setup failures, missing tests and work that stops moving.
+- [All guides](reference/README.md) — Browse every guide by topic.
+- [Skills](skills/README.md) — Find a skill by the job you want to do.
+- [CLI commands](reference/cli-helpers.md) — Look up commands, flags and exit codes.
+- [Configuration](reference/config-options.md) — Check defaults and choose project or machine settings.
+- [Installation options](reference/installation.md) — Install plugins, verify a release or update rota.
+
+### Get help
+
+- [Troubleshooting](troubleshooting.md) — Recover from missing checks, failed setup or stalled work.
+- [Doctor and cleanup](usage/doctor-and-reap.md) — Inspect your environment and remove leftovers after a round.
+- [FAQ](faq.md) — Check platform support, costs and account requirements.

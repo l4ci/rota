@@ -1,6 +1,14 @@
 # Troubleshooting
 
-Ask the orchestrator about a blocked task in the same conversation. It can inspect the round and explain the next step.
+Ask the orchestrator “What was the last successful step for this issue, and what is it waiting for?” Include the issue or PR number. If you have terminal access, these read-only commands help locate the problem.
+
+| What you see | First step |
+| --- | --- |
+| [Workers never started](#setup-does-not-pass) | Run `rota doctor` in the project and look for a failed check. |
+| [The project has no tests](#no-tests-yet) | Agree on the first check with the orchestrator before merging. |
+| [A PR is waiting](#a-check-fails) | Ask for the failed check or a link to the pending approval. |
+| [A worker ran out of quota](#an-account-reaches-its-limit) | Ask which accounts are available and when usage resets. |
+| [A session stopped responding](#a-session-stops) | Run `rota round status` in the orchestrator checkout and identify the affected worker. |
 
 ## Setup does not pass
 

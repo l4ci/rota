@@ -90,6 +90,17 @@ class SiteSyncTest(unittest.TestCase):
         self.assertIn("git lfs pull", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_navigation_keeps_each_supported_separator(self):
+        nav = self.repo / "docs/README.md"
+        nav.write_text(nav.read_text() + "\n### Guides\n" + "".join(
+            f"- [Guide {i}](install.md) {sep} Details {i}\n"
+            for i, sep in enumerate(("—", ":", "."))))
+        subprocess.run(["python3", str(self.repo / "scripts/site-sync.py"), str(self.site)],
+                       check=True, capture_output=True, text=True)
+        sidebar = (self.site / "_data/rota/nav.yml").read_text()
+        for i in range(3):
+            self.assertIn(f'title: Guide {i}\n      url: /rota/docs/install/\n      desc: "Details {i}"', sidebar)
+
     def test_nested_fences_keep_examples_literal(self):
         docs = self.repo / "docs"
         nav = docs / "README.md"
