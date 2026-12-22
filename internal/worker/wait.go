@@ -310,8 +310,10 @@ wait:
 			answered := paneMoved(r) && t.ev != nil
 			if answered || (seen[r.Name] != "" && seen[r.Name] != key) {
 				if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
-					rearm(s, r, t)
-					seen[r.Name] = s.Seen()
+					if t.sameRelay(s) {
+						rearm(s, r, t)
+						seen[r.Name] = s.Seen()
+					}
 				}); err != nil {
 					return WaitResult{}, err
 				}
@@ -390,6 +392,13 @@ wait:
 					if targets, err = waitTargets(LoadRegistryTolerant(root), o.Slots); err != nil {
 						return WaitResult{}, err
 					}
+					// The replacement may already have returned a wake of its own.
+					// The old session's deduplication and probe results no longer apply.
+					for _, fresh := range targets {
+						seen[fresh.name] = fresh.seen
+					}
+					clear(merged)
+					clear(reprobed)
 					if w != nil {
 						wt = watchTargets(targets)
 						resubscribe(nil)

@@ -1171,3 +1171,44 @@ func TestWaitRecordsABusyReadOverAStaleBlockedState(t *testing.T) {
 		t.Fatalf("stored state = %q, want busy", got)
 	}
 }
+
+type redispatchForge struct {
+	Forge
+	replace func()
+}
+
+func (f redispatchForge) PRView(context.Context, int) (tracker.PRInfo, error) {
+	f.replace()
+	return tracker.PRInfo{State: "OPEN"}, nil
+}
+
+func TestWaitPreservesReplacementWakeDuringMergeLookup(t *testing.T) {
+	dir := waitProject(t, 1, map[string]string{"w1": "w9:old"})
+	gittest.Run(t, dir, "remote", "add", "origin", "https://github.com/o/r.git")
+	if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+		s.SetPR("#225")
+		s.SetSeen(seenKey(StateBlocked, "old question"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := newWaitHost("herdr")
+	h.set("w1", "ROTA-DONE w1 #225", host.AgentStatus{State: host.StatusDone})
+	e := envWith(watcherHost{h})
+	seen := seenKey(StateBlocked, "new question")
+	e.Forge = func(string, string, tracker.Settings) (Forge, error) {
+		return redispatchForge{replace: func() {
+			if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+				s.Dispatch("w9:new", "", "", "2026-10-02T15:04:05Z")
+				s.SetSeen(seen)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			h.set("w1", "ROTA-BLOCKED w1: new question", host.AgentStatus{})
+		}}, nil
+	}
+	res, err := e.Wait(bg, dir, WaitOpts{Timeout: 200 * time.Millisecond})
+	s := LoadRegistryTolerant(dir).Slot("w1")
+	if err != nil || !res.TimedOut || s.Handle() != "w9:new" || s.Seen() != seen {
+		t.Fatalf("replayed replacement wake: %+v, %v, handle %q seen %q", res, err, s.Handle(), s.Seen())
+	}
+}
