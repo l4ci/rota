@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/l4ci/rota/internal/exitcode"
@@ -311,14 +312,31 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 	before := ChangeCount(root)
 
 	rows, _, _ := e.classify(ctx, h, targets, o.Settle, o.Lines, nil)
-	e.noteRelayEcho(root, targets, e.Now())
+	if ctx.Err() != nil {
+		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
+	}
 	listing := &prListing{}
 	rows, notes := e.promoteIdleWithPR(ctx, root, rows, listing)
 	for i := range targets {
 		_, targets[i].promoted = notes[targets[i].name]
 	}
+	if ctx.Err() != nil {
+		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
+	}
+	byName := map[string]PollRow{}
+	for _, r := range rows {
+		byName[r.Name] = r
+	}
+	openPRs := e.openPRsByHead(ctx, root, reg, byName, listing)
+	// Complete the forge reads before publishing any part of the poll.
+	if ctx.Err() != nil {
+		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
+	}
 	notified := map[string]int{} // slot -> seq of the event whose notification went out
 	for i, r := range rows {
+		if ctx.Err() != nil {
+			return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
+		}
 		// Notify on the transition only: a poll loop re-reading a stuck slot
 		// must not ring every few seconds. A blocked event moves the slot to
 		// blocked when it is sent, so its transition is the first poll to read
@@ -335,11 +353,10 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 		}
 	}
 
-	byName := map[string]PollRow{}
-	for _, r := range rows {
-		byName[r.Name] = r
+	if ctx.Err() != nil {
+		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
 	}
-	openPRs := e.openPRsByHead(ctx, root, reg, byName, listing)
+	e.noteRelayEcho(root, targets, e.Now())
 	var rowErr error
 	var dones []ledger.Entry
 	accepted := map[string]bool{}
@@ -740,6 +757,74 @@ func targetOf(targets []pollTarget, name string) pollTarget {
 	return pollTarget{}
 }
 
+// pollPause lets a timeout or signal interrupt both the settle gap and
+// the pauses between observations. Callers discard a partial observation.
+func (e Env) pollPause(ctx context.Context, d time.Duration) {
+	if !e.defaultSleep {
+		e.Sleep(d)
+		return
+	}
+	if d <= 0 || ctx.Err() != nil {
+		return
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+}
+
+// Keep a single capture per slot. The second pass replaces it after
+// comparing movement, so a large scrollback need not survive both passes.
+type pollSample struct {
+	pane                    host.PaneRead
+	err                     error
+	native                  host.AgentStatus
+	finished, unsent, moved bool
+}
+
+func independentPanes(targets []pollTarget) bool {
+	if len(targets) < 2 {
+		return false
+	}
+	seen := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		if seen[t.handle] {
+			return false
+		}
+		seen[t.handle] = true
+	}
+	return true
+}
+
+// readPollPhase joins all reads before settling or processing results.
+// Only the reader assigned index i writes samples[i].
+func readPollPhase(ctx context.Context, n int, parallel bool, read func(int)) {
+	if !parallel {
+		for i := 0; i < n && ctx.Err() == nil; i++ {
+			read(i)
+		}
+		return
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(n, 4) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ctx.Err() == nil {
+				i := int(next.Add(1) - 1)
+				if i >= n {
+					return
+				}
+				read(i)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
 // classify reads each target's pane twice, settle apart, and classifies it.
 // It touches no file: Poll and Wait record the result.
 // First capture for every slot, then settle once, then the second capture, so
@@ -757,27 +842,61 @@ func targetOf(targets []pollTarget, name string) pollTarget {
 // caller woken by events must re-classify it on its own (#211: herdr's
 // scrollback reads differ for a moment after a turn ends).
 func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, settle time.Duration, lines int, memo *widenMemo) (rows []PollRow, settling, slept bool) {
-	tr := h.Capabilities().TurnReader
-	first := map[string]host.PaneRead{}
-	finished := map[string]host.AgentStatus{} // slot -> native status of a finished turn
-	readErr := map[string]error{}             // slot -> why a pane read failed
-	for i, t := range targets {
+	caps := h.Capabilities()
+	parallel := caps.ParallelPoll && independentPanes(targets)
+	samples := make([]pollSample, len(targets))
+	readPollPhase(ctx, len(targets), parallel, func(i int) {
+		t, s := targets[i], &samples[i]
 		// The turn is read before the capture: a capture taken after the
 		// host counted the turn finished holds all of its output.
-		if tr != nil && t.turnSeq > 0 {
+		if tr := caps.TurnReader; tr != nil && t.turnSeq > 0 && ctx.Err() == nil {
 			if tn, ok := tr.Turn(ctx, t.name, t.handle); ok && tn.Finished(t.turnSeq) {
-				finished[t.name] = host.AgentStatus{State: tn.Status}
+				s.finished = true
+				s.native = host.AgentStatus{State: tn.Status}
 			}
 		}
-		first[t.name], readErr[t.name] = readPane(ctx, h, t, lines)
-		targets[i].relayObserved = t.relayPending > 0 && relayMarkerVisible(first[t.name].Text, lines, t.relayPending)
+		s.pane, s.err = readPane(ctx, h, t, lines)
+	})
+	needSettle := false
+	for i, t := range targets {
+		s := &samples[i]
+		targets[i].relayObserved = t.relayPending > 0 && relayMarkerVisible(s.pane.Text, lines, t.relayPending)
+		s.unsent = t.unsent && t.relayPending == 0 && !t.eventAfterDispatch()
+		needSettle = needSettle || !s.finished
 	}
-	if len(finished) < len(targets) {
-		e.Sleep(settle)
+	if ctx.Err() != nil {
+		return nil, false, false
+	}
+	if needSettle {
+		e.pollPause(ctx, settle)
 		slept = true
 	}
+
+	readSecond := func(i int) {
+		t, s := targets[i], &samples[i]
+		if s.finished || s.unsent {
+			return
+		}
+		second, err := readPane(ctx, h, t, lines)
+		if ctx.Err() != nil {
+			return
+		}
+		s.native = h.Status(ctx, t.name, t.handle)
+		if err != nil {
+			s.err = err
+		}
+		s.moved = s.pane.Text != second.Text
+		s.pane = second
+	}
+	if parallel && needSettle {
+		readPollPhase(ctx, len(targets), true, readSecond)
+	}
 	for i, t := range targets {
-		if t.unsent && t.relayPending == 0 && !t.eventAfterDispatch() {
+		if ctx.Err() != nil {
+			return nil, false, slept
+		}
+		s := &samples[i]
+		if s.unsent {
 			rows = append(rows, PollRow{t.name, StateBlocked, "dispatch: brief was not submitted; retry the task dispatch"})
 			continue
 		}
@@ -789,32 +908,20 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 			}
 			rows = append(rows, row)
 		}
-		if native, ok := finished[t.name]; ok {
-			native = withReadFailure(native, readErr[t.name])
-			st, ev := ClassifyFor(t.kind, first[t.name].Text, false, lines, native)
-			st, ev = widenForSentinel(memo, ctx, h, t, st, ev, first[t.name], lines, native)
-			t.relayMarker = t.relayPending > 0 && relayMarkerVisible(first[t.name].Text, lines, t.relayPending)
-			targets[i].relayMarker = t.relayMarker
-			st, ev = e.gateRelayCapture(ctx, h, &t, st, ev, first[t.name].Text, lines)
-			targets[i].relayObserved = t.relayObserved
-			push(PollRow{t.name, st, ev})
-			continue
+		if !parallel {
+			// Stateful adapters finish each slot (including any wider reads)
+			// before starting the next slot's second capture.
+			readSecond(i)
 		}
-		second, err := readPane(ctx, h, t, lines)
-		native := h.Status(ctx, t.name, t.handle)
-		if err == nil {
-			err = readErr[t.name]
-		}
-		native = withReadFailure(native, err)
-		moved := first[t.name].Text != second.Text
-		st, ev := ClassifyFor(t.kind, second.Text, moved, lines, native)
-		st, ev = widenForSentinel(memo, ctx, h, t, st, ev, second, lines, native)
-		t.relayMarker = t.relayPending > 0 && relayMarkerVisible(second.Text, lines, t.relayPending)
+		native := withReadFailure(s.native, s.err)
+		st, ev := ClassifyFor(t.kind, s.pane.Text, s.moved, lines, native)
+		st, ev = widenForSentinel(memo, ctx, h, t, st, ev, s.pane, lines, native)
+		t.relayMarker = t.relayPending > 0 && relayMarkerVisible(s.pane.Text, lines, t.relayPending)
 		targets[i].relayMarker = t.relayMarker
 		t.relayObserved = t.relayObserved || t.relayMarker
-		st, ev = e.gateRelayCapture(ctx, h, &t, st, ev, second.Text, lines)
+		st, ev = e.gateRelayCapture(ctx, h, &t, st, ev, s.pane.Text, lines)
 		targets[i].relayObserved = t.relayObserved
-		if st == StateUnknown {
+		if !s.finished && st == StateUnknown && ctx.Err() == nil {
 			// herdr says why it could not classify the agent; a failing or
 			// absent explain leaves the generic evidence as it was.
 			if x := h.Capabilities().Explainer; x != nil {
@@ -823,10 +930,13 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 				}
 			}
 		}
-		if st == StateBusy && moved && native.State != host.StatusWorking {
+		if st == StateBusy && s.moved && native.State != host.StatusWorking {
 			settling = true
 		}
 		push(PollRow{t.name, st, ev})
+	}
+	if ctx.Err() != nil {
+		return nil, false, slept
 	}
 	return rows, settling, slept
 }
@@ -834,6 +944,9 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 // readPane reads a slot's pane. err says the read failed, which is not the
 // same as a pane with no text.
 func readPane(ctx context.Context, h host.Host, t pollTarget, lines int) (host.PaneRead, error) {
+	if err := ctx.Err(); err != nil {
+		return host.PaneRead{}, err
+	}
 	return h.ReadPane(ctx, t.name, t.handle, lines)
 }
 

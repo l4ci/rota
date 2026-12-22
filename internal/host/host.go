@@ -88,7 +88,8 @@ func (d *Deps) callResult(ctx context.Context, name string, args []string) Resul
 // Deps is everything a host touches outside its own memory. Tests fill every
 // field with fakes; New fills the zero fields with production values.
 type Deps struct {
-	Run proc.Runner
+	Run           proc.Runner
+	defaultRunner bool // only the default runner promises concurrent reads
 	// Git runs the git an adapter reads (Orca's worktree branch); nil is git.Exec.
 	Git    git.Runner
 	Getenv func(string) string
@@ -136,6 +137,7 @@ func (d *Deps) fill() {
 	}
 	if d.Run == nil {
 		d.Run = proc.Run
+		d.defaultRunner = true
 	}
 	if d.Git == nil {
 		d.Git = git.Exec
@@ -327,6 +329,10 @@ type Capabilities struct {
 	Snapshotter        Snapshotter
 	WorkspaceCloser    WorkspaceCloser
 	LinkedLayouter     LinkedLayouter
+
+	// ParallelPoll permits concurrent Turn, ReadPane and Status calls for
+	// distinct handles. It depends on both the adapter and its runner.
+	ParallelPoll bool
 
 	// Policy below is data per Kind (policy.go), not an optional side.
 

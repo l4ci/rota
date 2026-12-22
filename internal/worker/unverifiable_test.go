@@ -121,6 +121,12 @@ func TestWaitReturnsALongUnverifiableSlotOnce(t *testing.T) {
 	h.set("w1", "", host.AgentStatus{State: host.StatusUnverifiable, Reason: "host-unreachable"})
 	e := envWith(watcherHost{h})
 	after := 30 * time.Minute
+	// The slot was busy for a long time. That is not time spent out of contact.
+	if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+		s.Raw().Set("activeAt", stamp.Format(e.Now().Add(-40*time.Minute)))
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if res, err := e.Wait(bg, dir, WaitOpts{Timeout: 60 * time.Millisecond, UnverifiableAfter: after}); err != nil || !res.TimedOut {
 		t.Fatalf("the first minutes are quiet: %+v %v", res, err)
 	}
