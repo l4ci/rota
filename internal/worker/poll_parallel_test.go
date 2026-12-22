@@ -156,31 +156,37 @@ func TestClassifySerialFallback(t *testing.T) {
 // Both workers finish in one poll, but the second slot answers first.
 type outOfOrderHost struct {
 	*waitHost
-	second chan struct{}
+	second  chan struct{}
+	answers []string
 }
 
-func (h outOfOrderHost) Capabilities() host.Capabilities {
+func (h *outOfOrderHost) Capabilities() host.Capabilities {
 	return host.Capabilities{ParallelPoll: true}
 }
 
-func (h outOfOrderHost) Status(ctx context.Context, slot, handle string) host.AgentStatus {
+func (h *outOfOrderHost) Status(ctx context.Context, slot, handle string) host.AgentStatus {
 	if slot == "w1" {
 		select {
 		case <-h.second:
 		case <-ctx.Done():
 		}
-	} else {
+	}
+	status := h.waitHost.Status(ctx, slot, handle)
+	h.mu.Lock()
+	h.answers = append(h.answers, slot)
+	h.mu.Unlock()
+	if slot == "w2" {
 		select {
 		case h.second <- struct{}{}:
 		case <-ctx.Done():
 		}
 	}
-	return h.waitHost.Status(ctx, slot, handle)
+	return status
 }
 
 func TestWaitParallelReadsKeepWakeAndRecordingOrder(t *testing.T) {
 	dir := waitProject(t, 2, map[string]string{"w1": "one", "w2": "two"})
-	h := outOfOrderHost{newWaitHost("tmux"), make(chan struct{})}
+	h := &outOfOrderHost{waitHost: newWaitHost("tmux"), second: make(chan struct{})}
 	for _, name := range []string{"w1", "w2"} {
 		h.set(name, "ROTA-BLOCKED "+name+": question from "+name, host.AgentStatus{})
 	}
@@ -190,6 +196,10 @@ func TestWaitParallelReadsKeepWakeAndRecordingOrder(t *testing.T) {
 		if err != nil || got.Slot != name || got.State != StateBlocked || got.Evidence != "question from "+name {
 			t.Fatalf("want %s next, got %+v, %v", name, got, err)
 		}
+		if strings.Join(h.answers, ",") != "w2,w1" {
+			t.Fatalf("host response order = %v", h.answers)
+		}
+		h.answers = nil
 		reg := LoadRegistryTolerant(dir)
 		if !IsBlocked(reg.Slot(name).State()) || reg.Slot(name).Seen() == "" {
 			t.Fatalf("missing recorded wake for %s", name)

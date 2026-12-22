@@ -414,16 +414,21 @@ func withRoundOpts(e round.Env, o RoundOpts) round.Env {
 }
 
 func TestRoundStatusReusesPlainEnvForArchitecture(t *testing.T) {
-	root, deps := roundFixture(t, []host.Agent{})
-	build := deps.RoundEnv
-	plain := 0
-	deps.RoundEnv = func(ctx context.Context, root string, o RoundOpts) round.Env {
-		if o.Accounts == nil {
-			plain++
-		}
-		return build(ctx, root, o)
+	f := newScopeFx(t, "block", `,"architectureIdleMinItems":0`)
+	code, out, stderr := rotaInWith(t, f.deps, f.root, "--json", "round", "status")
+	architecture, _ := data(t, out)["architecture"].(map[string]any)
+	if code != 0 || architecture["trigger"] != "queue-empty" {
+		t.Fatalf("status exit %d: %s %s", code, out, stderr)
 	}
-	if code, out, _ := rotaInWith(t, deps, root, "--json", "round", "status"); code != 0 || plain != 1 {
-		t.Fatalf("status exit %d, built %d plain environments: %s", code, plain, out)
+	// Status and the quota check each resolve the base. Architecture
+	// should reuse the status result without starting a third search.
+	searches := 0
+	for _, args := range f.git {
+		if args == "rev-parse --verify -q main" {
+			searches++
+		}
+	}
+	if searches > 2 {
+		t.Errorf("status searched for the base %d times: %v", searches, f.git)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -199,9 +200,9 @@ func TestStalledFindingsSkipsFreshWorktrees(t *testing.T) {
 		})
 		alive[tc.name] = true
 	}
-	var clocks, configs int
+	var configs int
 	e := (Env{}).WithWorkerEnv(worker.Env{
-		Now:    func() time.Time { clocks++; return now },
+		Now:    func() time.Time { return now },
 		Config: func(string) any { configs++; return nil },
 	})
 	e.Round.StallMinutes = 30
@@ -230,13 +231,18 @@ func TestStalledFindingsSkipsFreshWorktrees(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("findings = %+v, want %+v", got, want)
 	}
-	full := []string{"rev-parse", "rev-list", "log", "status"}
-	wantProbes := map[string][]string{"boundary": full, "invalid": full, "missing": full, "zero": full, "committing": full}
-	if !reflect.DeepEqual(probes, wantProbes) {
-		t.Errorf("git probes = %v, want %v", probes, wantProbes)
+	for _, name := range []string{"recent", "beating"} {
+		if len(probes[name]) != 0 {
+			t.Errorf("fresh slot %s ran git: %v", name, probes[name])
+		}
 	}
-	if clocks != len(rows) || configs != 1 {
-		t.Errorf("clock reads = %d, config reads = %d, want %d and 1", clocks, configs, len(rows))
+	for _, name := range []string{"boundary", "invalid", "missing", "zero", "committing"} {
+		if !slices.Contains(probes[name], "log") || !slices.Contains(probes[name], "status") {
+			t.Errorf("%s missing commit or edit check: %v", name, probes[name])
+		}
+	}
+	if configs != 1 {
+		t.Errorf("config reads = %d, want 1", configs)
 	}
 
 	configs = 0

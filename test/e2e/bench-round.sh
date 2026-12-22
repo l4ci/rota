@@ -60,6 +60,8 @@ registry = Path(root) / ".rota/workers.json"
 initial = registry.read_bytes()
 log = Path(os.environ["FAKE_TMUX"]) / "log"
 last = "w" + count
+
+
 def measure(label, args, snapshot, verify):
     times, calls = [[], []], [[], []]
     for pair in range(int(samples) + 1):
@@ -130,7 +132,10 @@ for binary in (before, after):
     if expected is None:
         expected = data
     verify_status(data)
-    counts.append(len(git_log.read_text().splitlines()))
+    calls = git_log.read_text().splitlines()
+    if not calls:
+        sys.exit(f"{binary} produced no Git trace during status")
+    counts.append(len(calls))
 
 measure("status", ["status"], snapshot, verify_status)
 print(f"  git calls/run  before {counts[0]}, after {counts[1]}")
