@@ -263,12 +263,14 @@ wait:
 		if ctx.Err() != nil {
 			return stop()
 		}
-		e.noteRelayEcho(root, targets, e.Now())
 		for i := range targets {
 			_, targets[i].promoted = notes[targets[i].name]
 		}
+		// Finish the interruptible reads before updating any slot. A slow
+		// merge check must not consume a question or clear a previous wake.
 		last = rows
-		for _, r := range rows {
+		wake := -1
+		for i, r := range rows {
 			// One probe is not proof: a slot about to be reported as lost
 			// contact is probed once more first, and a live read ends it.
 			if r.State == StateUnverifiable && !reprobed[r.Name] && overdue(r.Name) {
@@ -279,9 +281,31 @@ wait:
 				}
 				if len(again) == 1 {
 					r = again[0]
+					rows[i] = r
 				}
 			}
-			t := targetOf(targets, r.Name)
+			// A transition to unverifiable starts a new outage clock when
+			// recorded below. A long-running busy state cannot make it due.
+			if r.State == StateBusy || (r.State == StateUnverifiable && (!IsUnverifiable(targets[i].prev) || !overdue(r.Name))) {
+				continue
+			}
+			if seen[r.Name] == rowKey(targets[i], r) && !o.alwaysNews(r.State) {
+				continue
+			}
+			if !settled(r) {
+				wake = i
+				break
+			}
+			if ctx.Err() != nil {
+				return stop()
+			}
+		}
+		if ctx.Err() != nil {
+			return stop()
+		}
+		e.noteRelayEcho(root, targets, e.Now())
+		for i, r := range rows {
+			t := targets[i]
 			key := rowKey(t, r)
 			answered := paneMoved(r) && t.ev != nil
 			if answered || (seen[r.Name] != "" && seen[r.Name] != key) {
@@ -331,15 +355,10 @@ wait:
 					return WaitResult{}, rowErr
 				}
 			}
-			// A row already returned once is treated like busy until the slot
-			// shows a different state or evidence; alwaysNews states never are.
-			if r.State != StateBusy && (r.State != StateUnverifiable || overdue(r.Name)) && (seen[r.Name] != key || o.alwaysNews(r.State)) {
-				hold := settled(r)
-				if ctx.Err() != nil {
-					return stop()
-				}
-				if hold {
-					continue
+			if i == wake {
+				// Rearming may have refreshed seen from a concurrent wait.
+				if seen[r.Name] == key && !o.alwaysNews(r.State) {
+					continue wait
 				}
 				var rowErr error
 				var done *ledger.Entry

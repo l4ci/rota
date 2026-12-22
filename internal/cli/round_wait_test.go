@@ -85,7 +85,7 @@ func TestWaitTimeoutMessage(t *testing.T) {
 	if got := waitTimeoutMessage(101*time.Millisecond, 0); got != "timed out after 101ms before the first poll completed" {
 		t.Errorf("incomplete poll: %s", got)
 	}
-	if got := waitTimeoutMessage(3*time.Second, 1); got != "timed out after 3s, no slot needs attention" {
+	if got := waitTimeoutMessage(3*time.Second, 1); got != "timed out after 3s, showing the last complete poll" {
 		t.Errorf("completed poll: %s", got)
 	}
 }

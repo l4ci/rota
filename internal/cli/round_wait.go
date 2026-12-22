@@ -89,7 +89,7 @@ func waitTimeoutMessage(waited time.Duration, slots int) string {
 	if slots == 0 {
 		return "timed out after " + elapsed + " before the first poll completed"
 	}
-	return "timed out after " + elapsed + ", no slot needs attention"
+	return "timed out after " + elapsed + ", showing the last complete poll"
 }
 
 // unverifiableAfter is how long a slot may stay unverifiable before a wait

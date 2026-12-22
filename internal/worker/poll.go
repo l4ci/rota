@@ -332,9 +332,11 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 	if ctx.Err() != nil {
 		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
 	}
-	e.noteRelayEcho(root, targets, e.Now())
 	notified := map[string]int{} // slot -> seq of the event whose notification went out
 	for i, r := range rows {
+		if ctx.Err() != nil {
+			return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
+		}
 		// Notify on the transition only: a poll loop re-reading a stuck slot
 		// must not ring every few seconds. A blocked event moves the slot to
 		// blocked when it is sent, so its transition is the first poll to read
@@ -354,6 +356,7 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 	if ctx.Err() != nil {
 		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
 	}
+	e.noteRelayEcho(root, targets, e.Now())
 	var rowErr error
 	var dones []ledger.Entry
 	accepted := map[string]bool{}

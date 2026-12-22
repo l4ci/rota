@@ -705,7 +705,11 @@ func (slowForge) PRView(ctx context.Context, _ int) (tracker.PRInfo, error) {
 func TestWaitDoesNotReadADeadlineCutLookupAsAnOpenPR(t *testing.T) {
 	dir := waitProject(t, 2, map[string]string{"w1": "w9:t1", "w2": "w9:t2"})
 	gittest.Run(t, dir, "remote", "add", "origin", "https://github.com/o/r.git")
-	if _, err := UpdateSlot(dir, "w1", func(s *Slot) { s.SetPR("#225") }); err != nil {
+	previous := seenKey(StateBlocked, "earlier question")
+	if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+		s.SetPR("#225")
+		s.SetSeen(previous)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	h := newWaitHost("herdr")
@@ -731,6 +735,9 @@ func TestWaitDoesNotReadADeadlineCutLookupAsAnOpenPR(t *testing.T) {
 		t.Errorf("a lookup cut by the deadline returned the slot as news: %+v", res)
 	}
 
+	if got := LoadRegistryTolerant(dir).Slot("w1").Seen(); got != previous {
+		t.Errorf("timeout changed the previous wake from %q to %q", previous, got)
+	}
 	if s := LoadRegistryTolerant(dir).Slot("w2"); !IsBusy(s.State()) || s.Seen() != "" {
 		t.Errorf("timeout consumed w2: state=%q seen=%q", s.State(), s.Seen())
 	}

@@ -123,3 +123,33 @@ func TestPollCancelledDuringPRListing(t *testing.T) {
 		t.Fatalf("retry = %+v, %v", result, err)
 	}
 }
+
+type cancellingNotifier struct {
+	*waitHost
+	cancel context.CancelFunc
+}
+
+func (h cancellingNotifier) Capabilities() host.Capabilities {
+	return host.Capabilities{Notifier: h}
+}
+
+func (h cancellingNotifier) Notify(context.Context, string, string) { h.cancel() }
+
+func TestPollCancelledDuringNotificationLeavesRelayUnchanged(t *testing.T) {
+	dir := waitProject(t, 2, map[string]string{"w1": "w9:t1", "w2": "w9:t2"})
+	relayRaceSlot(t, dir, 1)
+	h := newWaitHost("herdr")
+	h.set("w1", relayEcho(1), host.AgentStatus{State: host.StatusWorking})
+	h.set("w2", "ROTA-BLOCKED w2: which path?", host.AgentStatus{})
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	before := ChangeCount(dir)
+	_, err := envWith(cancellingNotifier{h, cancel}).Poll(ctx, dir, PollOpts{})
+	if exitOf(err) != exitcode.ExitFailed || ChangeCount(dir) != before || LoadRegistryTolerant(dir).Slot("w1").RelayMarkerSeen() {
+		t.Fatalf("interrupted notification: %v, count %d -> %d", err, before, ChangeCount(dir))
+	}
+	res, err := envWith(h).Poll(bg, dir, PollOpts{})
+	if err != nil || len(res.Slots) != 2 || res.Slots[1].State != StateBlocked || !LoadRegistryTolerant(dir).Slot("w1").RelayMarkerSeen() {
+		t.Fatalf("retry = %+v, %v", res, err)
+	}
+}
