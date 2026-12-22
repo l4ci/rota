@@ -315,12 +315,24 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 	if ctx.Err() != nil {
 		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
 	}
-	e.noteRelayEcho(root, targets, e.Now())
 	listing := &prListing{}
 	rows, notes := e.promoteIdleWithPR(ctx, root, rows, listing)
 	for i := range targets {
 		_, targets[i].promoted = notes[targets[i].name]
 	}
+	if ctx.Err() != nil {
+		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
+	}
+	byName := map[string]PollRow{}
+	for _, r := range rows {
+		byName[r.Name] = r
+	}
+	openPRs := e.openPRsByHead(ctx, root, reg, byName, listing)
+	// Complete the forge reads before publishing any part of the poll.
+	if ctx.Err() != nil {
+		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
+	}
+	e.noteRelayEcho(root, targets, e.Now())
 	notified := map[string]int{} // slot -> seq of the event whose notification went out
 	for i, r := range rows {
 		// Notify on the transition only: a poll loop re-reading a stuck slot
@@ -339,11 +351,9 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 		}
 	}
 
-	byName := map[string]PollRow{}
-	for _, r := range rows {
-		byName[r.Name] = r
+	if ctx.Err() != nil {
+		return PollResult{}, fail(exitcode.ExitFailed, "interrupted")
 	}
-	openPRs := e.openPRsByHead(ctx, root, reg, byName, listing)
 	var rowErr error
 	var dones []ledger.Entry
 	accepted := map[string]bool{}

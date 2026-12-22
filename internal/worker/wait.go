@@ -235,8 +235,7 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 			var known bool
 			m, known = e.prMergedKnown(ctx, root, s)
 			if ctx.Err() != nil {
-				// The deadline cut the lookup: it says nothing about the PR, and
-				// the wait ends as timed out on the next pass (#1843).
+				// A cancelled lookup says nothing about the PR (#1843).
 				return true
 			}
 			if !known {
@@ -260,8 +259,11 @@ wait:
 		if ctx.Err() != nil {
 			return stop()
 		}
-		e.noteRelayEcho(root, targets, e.Now())
 		rows, notes := e.promoteIdleWithPR(ctx, root, rows, nil)
+		if ctx.Err() != nil {
+			return stop()
+		}
+		e.noteRelayEcho(root, targets, e.Now())
 		for i := range targets {
 			_, targets[i].promoted = notes[targets[i].name]
 		}
@@ -331,7 +333,14 @@ wait:
 			}
 			// A row already returned once is treated like busy until the slot
 			// shows a different state or evidence; alwaysNews states never are.
-			if r.State != StateBusy && (r.State != StateUnverifiable || overdue(r.Name)) && (seen[r.Name] != key || o.alwaysNews(r.State)) && !settled(r) {
+			if r.State != StateBusy && (r.State != StateUnverifiable || overdue(r.Name)) && (seen[r.Name] != key || o.alwaysNews(r.State)) {
+				hold := settled(r)
+				if ctx.Err() != nil {
+					return stop()
+				}
+				if hold {
+					continue
+				}
 				var rowErr error
 				var done *ledger.Entry
 				stale := false

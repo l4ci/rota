@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/tracker"
 )
 
 func TestWaitDeadlineInterruptsPollPauses(t *testing.T) {
@@ -84,5 +86,40 @@ func TestWaitCancelStopsStreamRetries(t *testing.T) {
 	res, err := e.Wait(ctx, dir, WaitOpts{Timeout: 5 * time.Second})
 	if exitOf(err) != exitcode.ExitFailed || res.TimedOut || h.watches != 2 {
 		t.Fatalf("cancelled retry = %+v, %v, subscriptions = %d", res, err, h.watches)
+	}
+}
+
+type cancelListingForge struct {
+	Forge
+	cancel context.CancelFunc
+}
+
+func (f cancelListingForge) OpenPRs(ctx context.Context) ([]tracker.PR, error) {
+	f.cancel()
+	return nil, ctx.Err()
+}
+
+func TestPollCancelledDuringPRListing(t *testing.T) {
+	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+	gittest.Run(t, dir, "remote", "add", "origin", "https://github.com/o/r.git")
+	if _, err := UpdateSlot(dir, "w1", func(s *Slot) { s.SetBranch("w1") }); err != nil {
+		t.Fatal(err)
+	}
+	h := newWaitHost("tmux")
+	h.set("w1", "ROTA-DONE w1 "+ghURL, host.AgentStatus{})
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	e := envWith(h)
+	e.Forge = func(string, string, tracker.Settings) (Forge, error) { return cancelListingForge{cancel: cancel}, nil }
+	before := ChangeCount(dir)
+	result, err := e.Poll(ctx, dir, PollOpts{})
+	if ctx.Err() == nil || exitOf(err) != exitcode.ExitFailed || len(result.Slots) != 0 || ChangeCount(dir) != before {
+		t.Fatalf("interrupted listing returned %+v, %v, count %d -> %d", result, err, before, ChangeCount(dir))
+	}
+	calls := 0
+	e.Forge = func(string, string, tracker.Settings) (Forge, error) { return listCountForge{n: &calls}, nil }
+	result, err = e.Poll(bg, dir, PollOpts{})
+	if err != nil || !result.Changed || len(result.Slots) != 1 || result.Slots[0].State != StateDone || LoadRegistryTolerant(dir).Slot("w1").PR() != ghURL {
+		t.Fatalf("retry = %+v, %v", result, err)
 	}
 }

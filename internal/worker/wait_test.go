@@ -703,13 +703,14 @@ func (slowForge) PRView(ctx context.Context, _ int) (tracker.PRInfo, error) {
 // slot recorded its PR as "#225"; reading the cut lookup as "not merged" made
 // the done slot news on every watch that happened to have a slow forge.
 func TestWaitDoesNotReadADeadlineCutLookupAsAnOpenPR(t *testing.T) {
-	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+	dir := waitProject(t, 2, map[string]string{"w1": "w9:t1", "w2": "w9:t2"})
 	gittest.Run(t, dir, "remote", "add", "origin", "https://github.com/o/r.git")
 	if _, err := UpdateSlot(dir, "w1", func(s *Slot) { s.SetPR("#225") }); err != nil {
 		t.Fatal(err)
 	}
 	h := newWaitHost("herdr")
 	h.set("w1", "ROTA-DONE w1 #225\n", host.AgentStatus{State: "done"})
+	h.set("w2", "ROTA-BLOCKED w2: which path?", host.AgentStatus{})
 	e := envWith(watcherHost{h})
 	e.Forge = func(string, string, tracker.Settings) (Forge, error) { return slowForge{}, nil }
 	realGit := e.Git
@@ -728,6 +729,14 @@ func TestWaitDoesNotReadADeadlineCutLookupAsAnOpenPR(t *testing.T) {
 	}
 	if !res.TimedOut {
 		t.Errorf("a lookup cut by the deadline returned the slot as news: %+v", res)
+	}
+
+	if s := LoadRegistryTolerant(dir).Slot("w2"); !IsBusy(s.State()) || s.Seen() != "" {
+		t.Errorf("timeout consumed w2: state=%q seen=%q", s.State(), s.Seen())
+	}
+	res, err = e.Wait(bg, dir, WaitOpts{Slots: []string{"w2"}, Timeout: time.Second})
+	if err != nil || res.Slot != "w2" || res.State != StateBlocked {
+		t.Fatalf("retry missed pending question: %+v, %v", res, err)
 	}
 }
 
