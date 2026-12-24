@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -35,6 +36,8 @@ func runReviewPrepare(c *Ctx, args []string, branch string) (Result, error) {
 		return Result{}, Usage("usage: rota review prepare <commit> [--branch <branch>]")
 	}
 
+	// Without --branch the commit argument names the PR branch, if it is one.
+	named := cmp.Or(branch, args[0])
 	args, err := remoteOnlyArg(c, args)
 	if err != nil {
 		return Result{}, err
@@ -58,6 +61,10 @@ func runReviewPrepare(c *Ctx, args []string, branch string) (Result, error) {
 	path, head, err := reviewPrepareWorkspace(c, dir, args[0], branch)
 	if err != nil {
 		return Result{}, err
+	}
+	// A slot's or queued PR's branch is a PR review: the ledger times it from here.
+	if root, err := c.Root(); err == nil {
+		c.deps().workerEnv().NoteReviewStart(root, named, head)
 	}
 	return Result{Data: jsonx.Obj("changed", true, "path", path, "head", head), Text: path}, nil
 }

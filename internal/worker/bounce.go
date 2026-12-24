@@ -36,7 +36,7 @@ type BounceStore interface {
 	// Record counts one bounce at head unless the item already holds limit (0 =
 	// no cap). slot names the slot holding the bounced PR, for the ledger row; ""
 	// falls back to the first slot holding the issue.
-	Record(m *landing.RoundMemo, issue, slot, head string, limit int) (BounceRecord, error)
+	Record(m *landing.RoundMemo, issue, slot string, why ledger.BounceFacts, limit int) (BounceRecord, error)
 	// Clear forgets the item's count: its PR merged, it was picked.
 	Clear(issue string) error
 }
@@ -80,14 +80,14 @@ type BounceResult struct {
 // Err joins the notify failure with the rollback failure; nil when both are.
 func (r BounceResult) Err() error { return errors.Join(r.NotifyErr, r.UndoErr) }
 
-// Bounce is the one record-notify-undo sequence: it records a bounce at head,
+// Bounce is the one record-notify-undo sequence: it records a bounce at why.Head,
 // runs notify unless the cap refused the record, and takes the record back when
 // notify fails. notify runs for a head the store deduped too, so a retry after
 // a failed undo still reaches whoever must learn of the bounce; it must be
 // idempotent per head. The caller keeps its cap policy: a Capped result ran no
 // notify and counted nothing.
-func Bounce(store BounceStore, m *landing.RoundMemo, issue, slot, head string, limit int, notify func(BounceRecord) error) (BounceResult, error) {
-	rec, err := store.Record(m, issue, slot, head, limit)
+func Bounce(store BounceStore, m *landing.RoundMemo, issue, slot string, why ledger.BounceFacts, limit int, notify func(BounceRecord) error) (BounceResult, error) {
+	rec, err := store.Record(m, issue, slot, why, limit)
 	if err != nil {
 		return BounceResult{}, err
 	}
@@ -230,9 +230,10 @@ func (s registryBounces) Count(issue string) (int, string, error) {
 	return reg.Bounces(issue), reg.BounceHead(issue), nil
 }
 
-func (s registryBounces) Record(m *landing.RoundMemo, issue, slot, head string, limit int) (BounceRecord, error) {
+func (s registryBounces) Record(m *landing.RoundMemo, issue, slot string, why ledger.BounceFacts, limit int) (BounceRecord, error) {
+	head := why.Head
 	prev := LoadRegistryTolerant(s.root)
-	n, counted, capped, err := recordBounce(s.e, m, s.root, issue, slot, head, limit)
+	n, counted, capped, err := recordBounce(s.e, m, s.root, issue, slot, why, limit)
 	return BounceRecord{N: n, Counted: counted, Capped: capped, undo: func() error { return UnrecordBounce(s.root, issue, head, prev) }}, err
 }
 
@@ -318,7 +319,8 @@ func (s issueBounces) Count(issue string) (int, string, error) {
 	return len(t.heads), t.last(), err
 }
 
-func (s issueBounces) Record(m *landing.RoundMemo, issue, slot, head string, limit int) (BounceRecord, error) {
+func (s issueBounces) Record(m *landing.RoundMemo, issue, slot string, why ledger.BounceFacts, limit int) (BounceRecord, error) {
+	head := why.Head
 	k, t, err := s.tally(issue)
 	if err != nil {
 		return BounceRecord{}, err
@@ -354,7 +356,7 @@ func (s issueBounces) Record(m *landing.RoundMemo, issue, slot, head string, lim
 		}
 		return BounceRecord{N: kept, Capped: at >= 0}, nil
 	}
-	LedgerNoteIn(s.e, m, s.root, ledger.Entry{Kind: ledger.KindBounce, Issue: issue, Slot: slot, Detail: ledger.BounceDetail(n)})
+	LedgerNoteIn(s.e, m, s.root, ledger.Entry{Kind: ledger.KindBounce, Issue: issue, Slot: slot, Detail: ledger.BounceDetail(n, why)})
 	return BounceRecord{N: n, Counted: true, undo: func() error { return s.it.DeleteComment(s.e.Ctx, k, id) }}, nil
 }
 

@@ -191,7 +191,7 @@ func Fold(entries []Entry, audit []gate.Record, round int) Summary {
 			}
 			continue
 		}
-		if e.Kind == KindBaseCheck || e.Kind == KindVerification {
+		if e.Kind == KindBaseCheck || e.Kind == KindVerification || e.Kind == KindReview || e.Kind == KindHold {
 			continue
 		}
 		switch {

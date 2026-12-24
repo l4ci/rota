@@ -74,6 +74,8 @@ type World interface {
 	Stop() (stopped bool, reason string, err error)
 	// FollowUp supplies the follow-up step (#2580); the zero value has none.
 	FollowUp() FollowUpSources
+	// Held records a declined landing of target (ledger wait reason).
+	Held(target, reason string)
 	Audit(Action)
 	Say(string)
 	Warn(string)
@@ -113,6 +115,7 @@ func NewEnv(w World, cfg Config) Env {
 	}
 	k := &wiring{w: w, e: &e, bypass: map[string]bool{}}
 	e.Capped = w.Capped
+	e.NoteHold = w.Held
 	e.Stop = func() error {
 		stopped, reason, err := w.Stop()
 		if err != nil {

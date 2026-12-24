@@ -14,10 +14,11 @@ import (
 // dedupe across callers (review-relay and bounce both reach it), so it is not a
 // request-id receipt: a retry mints a fresh id, yet must still count once. It
 // stays here, and receiptedVerbs in internal/cli leaves round bounce out.
-func recordBounce(env Env, m *landing.RoundMemo, root, issue, slot, head string, limit int) (n int, counted, capped bool, err error) {
+func recordBounce(env Env, m *landing.RoundMemo, root, issue, slot string, why ledger.BounceFacts, limit int) (n int, counted, capped bool, err error) {
+	head := why.Head
 	defer func() {
 		if err == nil && counted {
-			LedgerNoteIn(env, m, root, ledger.Entry{Kind: ledger.KindBounce, Issue: issue, Slot: slot, Detail: ledger.BounceDetail(n)})
+			LedgerNoteIn(env, m, root, ledger.Entry{Kind: ledger.KindBounce, Issue: issue, Slot: slot, Detail: ledger.BounceDetail(n, why)})
 		}
 	}()
 	err = Update(root, func(d *Doc) {

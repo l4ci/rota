@@ -3,6 +3,7 @@ package postgate
 import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/landing"
+	"time"
 )
 
 type GateResult = landing.GateResult
@@ -58,6 +59,11 @@ type GateOpts struct {
 	// (the train does, through its landing steps), so the gate does not retake
 	// it. Without it a gate takes the lock itself unless it is CheckOnly.
 	HoldsLandLock bool
+	// LandStarted and LandQueued are this landing's ledger facts: when it got
+	// the land lock, and whether it had to queue for it. The gate fills them
+	// when it takes the lock; a train passes its own to its landing steps.
+	LandStarted time.Time
+	LandQueued  bool
 	// The review-verdict gate (B3) runs after provenance, also under CheckOnly.
 	// It reads the verdict store itself (verdict.BlockingGate); a blocking
 	// record stops the gate with verdict verdict-blocked and is returned as is.
@@ -103,8 +109,11 @@ type GateOpts struct {
 // TrainOpts are the flags of `rota worker train`.
 type TrainOpts struct {
 	// NoWait is GateOpts.NoWait for an autopilot train.
-	NoWait  bool
-	Targets []string // slot names or PR refs, in merge order
+	NoWait bool
+	// LandStarted and LandQueued are GateOpts' landing facts for the train.
+	LandStarted time.Time
+	LandQueued  bool
+	Targets     []string // slot names or PR refs, in merge order
 	// Round reads the round lease for the train's ledger entries; Train makes
 	// one when nil, so the whole train reads the lease once.
 	Round *landing.RoundMemo

@@ -29,7 +29,7 @@ func TestDetailRoundTripKeepsTheOnDiskKeys(t *testing.T) {
 		{Entry{Kind: KindGate, Detail: TrainMemberDetail("", "b3")}, `"train": true, "culprit": "b3"`},
 		{Entry{Kind: KindMerge, Detail: MergeRemoteDetail()}, `"by": "remote"`},
 		{Entry{Kind: KindVerification, Detail: VerificationDetail("fast", 1.5, []VerificationSuite{{Command: "go", WallSeconds: new(float64), ExitCode: new(int)}}, []string{"#7"})}, `"tier": "fast", "wallSeconds": 1.5, "suites": [{"command": "go", "wallSeconds": 0, "exitCode": 0}], "prs": ["#7"]`},
-		{Entry{Kind: KindBounce, Detail: BounceDetail(2)}, `"count": 2`},
+		{Entry{Kind: KindBounce, Detail: BounceDetail(2, BounceFacts{Cause: CauseFollowUp, Head: "abc"})}, `"count": 2, "cause": "follow-up", "head": "abc", "forced": false`},
 		{Entry{Kind: KindTransfer, Detail: TransferDetail("ben", CapTier)}, `"from": "ben", "capReason": "tier"`},
 		{Entry{Kind: KindPick, Detail: PickDetail("dana")}, `"loser": "dana"`},
 		{Entry{Kind: KindCreate, Detail: CreateDetail("a title", "gh")}, `"title": "a title", "target": "gh"`},

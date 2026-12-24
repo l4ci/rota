@@ -295,6 +295,8 @@ type tickWorld struct {
 	// observe selects the no-write variants of the reads that otherwise
 	// cache or repair state; roundtick.NewEnv refuses every write.
 	observe bool
+	// noteHold reads the ledger once for all of this tick's holds.
+	noteHold func(target, reason string)
 }
 
 func (w *tickWorld) Observing() bool { return w.observe }
@@ -359,6 +361,13 @@ func (w *tickWorld) Landing(ctx context.Context, req postgate.Request) (postgate
 // incomplete probe or a read error cannot confirm readiness. An observing
 // world asks the gate for its no-write variant (no fetch, no verdict-report
 // recovery).
+func (w *tickWorld) Held(target, reason string) {
+	if w.noteHold == nil {
+		w.noteHold = w.c.deps().workerEnv().HoldNoter(w.root)
+	}
+	w.noteHold(target, reason)
+}
+
 func (w *tickWorld) ReviewReadiness(slot, base string) (string, bool, bool) {
 	observe := w.observe
 	ctx, stop := w.c.workerContext()
@@ -449,7 +458,7 @@ func (w *tickWorld) FollowUp() roundtick.FollowUpSources {
 			return w.renv.Receives(ctx, w.root, w.board, w.TolerantRegistry(), slot, reserve)
 		},
 		Start: func(ctx context.Context, f round.FollowUp, slot string, reserve bool) ([]string, error) {
-			res, err := w.renv.Continue(ctx, w.root, w.board, round.ContinueOpts{FollowUp: f, To: slot, Reserve: reserve, MaxBounces: w.set.MaxBounces})
+			res, err := w.renv.Continue(ctx, w.root, w.board, round.ContinueOpts{FollowUp: f, To: slot, Reserve: reserve, MaxBounces: w.set.MaxBounces, VerdictRepo: repos.VerdictRepo(w.c.deps().Git, w.root, w.root, w.c.Repo)})
 			return res.Warnings, err
 		},
 		StartFailed: func(ctx context.Context, pr, why, slot string, reserve bool) ([]string, error) {

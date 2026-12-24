@@ -11,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/land"
 	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/overlap"
 	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/stamp"
@@ -123,7 +124,9 @@ func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.Train
 			return e.WithIntegrationLock(ctx, root, o.Integration, func() error { return fn(false) })
 		}
 	}
-	err = lock(func(bool) (err error) {
+	err = lock(func(queued bool) (err error) {
+		o := o
+		o.LandStarted, o.LandQueued = e.Now(), queued
 		cache := loadTrainCache(root)
 		gated := map[string]bool{}
 		res, err = e.train(ctx, root, o, ontoBase, cache, gated)
@@ -133,7 +136,7 @@ func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.Train
 			res, err = cancelledTrain(res), nil
 			book.Ctx = context.WithoutCancel(ctx) // the ledger still records the cancel
 		}
-		trainLedger(book, o.Round, root, o.RequestID, res, gated)
+		trainLedger(book, o, root, res, gated)
 		if cache.dirty {
 			if serr := cache.save(); serr != nil {
 				res.Notes = append(res.Notes, "TRAIN-CACHE not saved — "+serr.Error())
@@ -143,6 +146,10 @@ func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.Train
 	})
 	switch {
 	case errors.Is(err, errLandingBusy):
+		note := e.HoldNoter(root)
+		for _, t := range o.Targets {
+			note(t, ledger.WaitLandLock)
+		}
 		res = landing.TrainResult{Base: o.Base, Verdict: landing.GateRunning, Err: err.Error()}
 		err = nil
 	case err != nil && ctx.Err() != nil: // cancelled while queued for the land lock
@@ -1190,7 +1197,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 				landSlot = m.PR
 			}
 		}
-		gr, err := shielded.gateWithInput(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandTier: m.Tier, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round}, &p.in)
+		gr, err := shielded.gateWithInput(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandTier: m.Tier, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round, LandStarted: o.LandStarted, LandQueued: o.LandQueued, VerdictRepo: o.VerdictRepo}, &p.in)
 		res.Members[i].MergeCommit = gr.MergeCommit
 		if gr.Changed || gr.CheckedHead != "" {
 			res.Members[i].CheckedHead = gr.CheckedHead

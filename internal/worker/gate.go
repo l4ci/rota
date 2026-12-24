@@ -9,6 +9,7 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/strutil"
@@ -297,7 +298,9 @@ func (e Env) gateWithInput(ctx context.Context, root string, o GateOpts, input *
 		defer release()
 	}
 	land := func() error {
-		return e.withLandingRun(ctx, root, EncodeLandHolder(root, o.Slot), o.NoWait, func(bool) (err error) {
+		return e.withLandingRun(ctx, root, EncodeLandHolder(root, o.Slot), o.NoWait, func(queued bool) (err error) {
+			o := o
+			o.LandStarted, o.LandQueued = e.Now(), queued
 			res, err = e.gate(ctx, root, o, input)
 			return err
 		})
@@ -314,7 +317,9 @@ func (e Env) gateWithInput(ctx context.Context, root string, o GateOpts, input *
 		// again under both, and the verify skip decided there, so neither a
 		// train nor another landing can move what it was decided on.
 		err = e.WithIntegrationLock(ctx, root, rec.Name, func() error {
-			return e.withLandingRun(ctx, root, EncodeLandHolder(root, o.Slot), o.NoWait, func(bool) error {
+			return e.withLandingRun(ctx, root, EncodeLandHolder(root, o.Slot), o.NoWait, func(queued bool) error {
+				o := o
+				o.LandStarted, o.LandQueued = e.Now(), queued
 				return e.landIntegration(ctx, root, o, rec.Branch, &res)
 			})
 		})
@@ -322,6 +327,7 @@ func (e Env) gateWithInput(ctx context.Context, root string, o GateOpts, input *
 		err = land()
 	}
 	if errors.Is(err, errLandingBusy) {
+		e.HoldNoter(root)(o.Slot, ledger.WaitLandLock)
 		res = landing.GateResult{Slot: o.Slot, Base: o.Base, Verdict: landing.GateRunning, Err: err.Error()}
 		err = nil
 	}

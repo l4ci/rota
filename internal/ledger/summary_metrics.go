@@ -25,6 +25,9 @@ type RoundMetrics struct {
 	Flakes                           CountMetric
 	Verifications                    VerificationMetric
 	GateRefusals                     GateRefusals
+	// The four parts of done to merged, in order.
+	WaitingForReview, Review, WaitingToLand, Verify LeadTimeMetric
+	BouncesByCause                                  CauseMetric
 }
 
 // RatioMetric carries its measured counts as well as the quotient.
@@ -36,7 +39,8 @@ type RatioMetric struct {
 
 // UnavailableMetrics invalidates the metrics that depend on the ledger.
 func (s *Summary) UnavailableMetrics(reason string) {
-	for _, m := range []*LeadTimeMetric{&s.Metrics.AssignToMerged, &s.Metrics.DoneToMerged} {
+	s.Metrics.BouncesByCause.unavailable(reason)
+	for _, m := range []*LeadTimeMetric{&s.Metrics.AssignToMerged, &s.Metrics.DoneToMerged, &s.Metrics.WaitingForReview, &s.Metrics.Review, &s.Metrics.WaitingToLand, &s.Metrics.Verify} {
 		m.Unavailable, m.MedianSeconds, m.P90Seconds = reason, nil, nil
 	}
 	s.Metrics.Verifications.unavailable(reason)
@@ -95,6 +99,8 @@ func roundMetrics(rows []IssueRow, entries []Entry, round int) RoundMetrics {
 	}
 	m.AssignToMerged = leadTimes(m.AssignToMerged, a)
 	m.DoneToMerged = leadTimes(m.DoneToMerged, d)
+	m.splitDoneToMerged(merged, entries, round)
+	m.BouncesByCause = bouncesByCause(entries, round)
 	m.RedTrainRate = trainRate(entries, round)
 	m.Verifications = verificationMetric(entries, round)
 	m.GateRefusals = gateRefusals(entries, round)
@@ -222,6 +228,11 @@ func (m RoundMetrics) object() *jsonx.Object {
 	o := jsonx.NewObject()
 	o.Set("assignToMerged", m.AssignToMerged.object())
 	o.Set("doneToMerged", m.DoneToMerged.object())
+	o.Set("waitingForReview", m.WaitingForReview.object())
+	o.Set("review", m.Review.object())
+	o.Set("waitingToLand", m.WaitingToLand.object())
+	o.Set("verify", m.Verify.object())
+	o.Set("bouncesByCause", m.BouncesByCause.object())
 	o.Set("redTrainRate", m.RedTrainRate.object())
 	o.Set("bouncesPerMergedPR", m.BouncesPerMergedPR.object())
 	o.Set("flakes", m.Flakes.object())
@@ -252,7 +263,8 @@ func (m RoundMetrics) text() string {
 	for _, row := range []struct {
 		name string
 		m    LeadTimeMetric
-	}{{"Lead time assign→merged", m.AssignToMerged}, {"Lead time done→merged", m.DoneToMerged}} {
+	}{{"Lead time assign→merged", m.AssignToMerged}, {"Lead time done→merged", m.DoneToMerged},
+		{"  waiting for review", m.WaitingForReview}, {"  review", m.Review}, {"  waiting to land", m.WaitingToLand}, {"  verify", m.Verify}} {
 		v := fmt.Sprintf("unavailable (%s)", row.m.Unavailable)
 		if row.m.Unavailable == "" {
 			noun := "PRs"
@@ -263,6 +275,7 @@ func (m RoundMetrics) text() string {
 		}
 		fmt.Fprintf(&b, "%s: %s; rule: %s\n", row.name, v, row.m.Rule)
 	}
+	fmt.Fprint(&b, m.BouncesByCause.text())
 	fmt.Fprint(&b, m.RedTrainRate.text("Red-train rate"))
 	fmt.Fprint(&b, m.BouncesPerMergedPR.text("Bounces per merged PR"))
 	fmt.Fprint(&b, m.Flakes.text())

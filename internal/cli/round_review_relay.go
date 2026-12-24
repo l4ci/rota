@@ -85,6 +85,7 @@ func reviewOpts(c *Ctx, root string, set roundcfg.Settings, slot string) (round.
 			}
 			list = verdict.ForHead(list, head)
 		}
+		o.VerdictRepo = repos.VerdictRepo(c.deps().Git, root, root, c.Repo)
 		o.Verdict = failVerdict(list)
 		o.OpenFindings = openFindings(list)
 	}

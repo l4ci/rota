@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/gate"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/strutil"
@@ -113,6 +114,9 @@ type Env struct {
 	Say func(string)
 	// Cap bounds assigns and merges per tick; <= 0 means DefaultCap.
 	Cap int
+	// NoteHold records that a due landing was declined, for the ledger's
+	// landing row; nil records nothing.
+	NoteHold func(target, reason string)
 	// TrainFill holds automatic merges until the count or age rule fires.
 	// ReadySince reads the current-head review time; unknown times cannot
 	// trigger the age rule. Now defaults to time.Now.
@@ -554,7 +558,7 @@ func (e Env) merge(ctx context.Context, r *Result, targets []string) error {
 		if e.TrainFill.Enabled() || len(run) < e.cap() {
 			run = append(run, t)
 		} else {
-			r.hold(t, capHold(e.cap()))
+			e.holdAtCap(r, t)
 		}
 	}
 	if len(run) == 0 {
@@ -672,6 +676,9 @@ func (e Env) mergeAll(ctx context.Context, r *Result, targets []string) []Merged
 			d := e.TrainFill.Decide(b, g.Fill, remaining, now)
 			if len(d.Land) == 0 {
 				key := fmt.Sprintf("%s:%d/%d", b, len(ts), e.TrainFill.Max)
+				for _, t := range ts {
+					e.noteHold(t, ledger.WaitTrainFill)
+				}
 				r.FillStatus = append(r.FillStatus, d.Holding)
 				r.Filling[b] = key
 				if e.Filling[b] != key {
@@ -679,6 +686,7 @@ func (e Env) mergeAll(ctx context.Context, r *Result, targets []string) []Merged
 				}
 				continue
 			}
+			e.noteLeftOut(r, ts, d.Land, remaining)
 			ts = d.Land
 		}
 		out = append(out, land(ts, b)...)
@@ -699,15 +707,42 @@ func fillIDs(cs []roundcfg.FillCandidate) []string {
 	return ids
 }
 
+// noteLeftOut records why a due candidate is not in this landing: the tick cap
+// when it was tighter than round.trainMax, else the train was full.
+func (e Env) noteLeftOut(r *Result, due, landing []string, remaining int) {
+	for _, t := range due {
+		switch {
+		case slices.Contains(landing, t):
+		case e.TrainFill.Max == 0 || remaining < e.TrainFill.Max:
+			e.holdAtCap(r, t)
+		default:
+			e.noteHold(t, ledger.WaitTrainFill)
+		}
+	}
+}
+
+// holdAtCap holds a due target over round.autopilotCap, on the tick result and
+// in the ledger.
+func (e Env) holdAtCap(r *Result, target string) {
+	r.hold(target, capHold(e.cap()))
+	e.noteHold(target, ledger.WaitCap)
+}
+
+func (e Env) noteHold(target, reason string) {
+	if e.NoteHold != nil {
+		e.NoteHold(target, reason)
+	}
+}
+
 // holdUnreached names the cap as the reason for the targets the merge step ran
 // out of room before: the rest of the current group, then every later base.
 func (e Env) holdUnreached(r *Result, later []roundcfg.FillGroup, rest []string) {
 	for _, t := range rest {
-		r.hold(t, capHold(e.cap()))
+		e.holdAtCap(r, t)
 	}
 	for _, g := range later {
 		for _, t := range g.All {
-			r.hold(t, capHold(e.cap()))
+			e.holdAtCap(r, t)
 		}
 	}
 }
