@@ -16,8 +16,8 @@ import (
 	"github.com/l4ci/rota/internal/tracker"
 )
 
-// commentForge is a gh with four open issues. A comment read waits until
-// another one is in flight, so a serial reader never overlaps.
+// commentForge is a gh with four open issues. Each comment read is held
+// briefly for a peer, which only a concurrent reader supplies.
 type commentForge struct {
 	mu          sync.Mutex
 	reads       map[string]int
