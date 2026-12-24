@@ -73,8 +73,14 @@ need a few worker operations can supply `Env.Worker` and the machine functions d
 Before a PR, a worker runs targeted checks only, as the [worker contract](../../skills/references/worker-contract.md)
 says: `rota test run fast`. In this repo that runs `test/fast.sh`, which maps the changed files to
 `bash test/doclint.sh` (validate-skills included; skill, doc or markdown changes), `go vet` and `go test` for the
-packages it touched, and only the smoke sections its change adds or touches, sourced through `test/runner.sh`
-in a sandbox (sections are never executable alone). Several workers running full suites at once
+packages it touched, and the grep gate for Go changes (including tests, deleted files and module files).
+Smoke selection includes added or changed sections and the focused mappings in `FAST_PATH_MAP`:
+shared CLI helpers, plan/artifact stores, label migrations, hooks and knowledge commands. Hook changes
+run the orchestrator-hook section; plan/store changes run the item-note and milestone sections;
+knowledge changes run the knowledge sections, with extra glossary, decisions, managed-block or external
+knowledge checks for those paths. Sections run once per invocation through `test/runner.sh`
+in a sandbox (sections are never executable alone). `FAST_DRY_RUN=1 bash test/fast.sh <files...>`
+prints the selected checks. Several workers running full suites at once
 starve the CPU and turn time-budgeted tests into false reds. A stale branch does not need a re-run
 either: the merge gate verifies the merged tree.
 

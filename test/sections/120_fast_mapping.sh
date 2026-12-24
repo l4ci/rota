@@ -3,6 +3,41 @@ echo "fast.sh: maps changed files to checks (#381)"
 fast_plan() { FAST_DRY_RUN=1 bash "$TESTDIR/fast.sh" "$@"; }
 GOLD="internal/cli/testdata/golden/TestGlossaryWriteMatchGolden__alias_collision_refuses.json"
 
+# #5948: replay complete changed-file lists from the reviewed heads, before
+# bounce fixes changed smoke sections (which would select themselves on the
+# old map). Captured with git diff --name-only <merge>^1...<reviewed-head>.
+# #5207 at baf1f5c94 (merge 9c2c7f369).
+OUT=$(fast_plan docs/contributing/contract/milestones.md docs/usage/issue-backend.md \
+  internal/cli/artifact_issue_test.go internal/cli/artifact_stores.go internal/cli/milestone_issue_test.go \
+  internal/plan/item_ref_test.go internal/plan/notes.go internal/plan/plan_design_test.go internal/plan/stores_test.go)
+for section in 58_item_notes.sh 61_milestones.sh; do
+  grep -qx "plan: section test/sections/$section" <<<"$OUT" || fail "#5207 must select $section: $OUT"
+done
+# #5565 at ce893f0a3 (merge 3cc42620a).
+OUT=$(fast_plan docs/contributing/contract/backlog.md docs/contributing/contract/version-config-repo.md \
+  internal/cli/labels.go internal/cli/labels_test.go internal/cli/migrate_labels.go internal/cli/migrate_labels_test.go)
+grep -qx 'plan: section test/sections/150_migrate_milestones.sh' <<<"$OUT" || fail "#5565 must select the migrate-labels smoke: $OUT"
+# #5687 at f520bae5e (merge b90ba2c81).
+OUT=$(fast_plan docs/contributing/contract/codex-workers.md docs/usage/parallel-rounds.md \
+  internal/cli/hook_push.go internal/cli/hook_push_test.go internal/pushhook/install.go)
+grep -qx 'plan: section test/sections/90_orchestrator_hooks.sh' <<<"$OUT" || fail "#5687 must select the pre-push smoke: $OUT"
+# #5483 at d39748351 (merge 9ef48ee8f).
+OUT=$(fast_plan docs/contributing/contract/backlog.md docs/contributing/contract/knowledge.md docs/usage/issue-backend.md \
+  internal/cli/issues.go internal/cli/migrate_hv.go internal/cli/migrate_refusals_test.go \
+  internal/hvmigrate/hv.go internal/hvmigrate/hv_test.go internal/migrate/migrate.go internal/migrate/migrate_test.go internal/migrate/plan.go)
+grep -qx 'plan: grep-gate' <<<"$OUT" || fail "#5483 must select the grep gate: $OUT"
+
+# Package smoke stays selective and is deduplicated across matching files.
+OUT=$(fast_plan internal/hook/guard.go internal/cli/hook.go internal/cli/hook_push.go)
+[ "$(grep -cx 'plan: section test/sections/90_orchestrator_hooks.sh' <<<"$OUT")" = 1 ] || fail "hook smoke must run once: $OUT"
+if grep -qE '58_item_notes|150_migrate_milestones|02_knowledge' <<<"$OUT"; then fail "hook changes must not select unrelated command smoke: $OUT"; fi
+OUT=$(fast_plan internal/knowledge/query.go)
+for section in 02_knowledge.sh 140_topics_partial_match.sh; do
+  grep -qx "plan: section test/sections/$section" <<<"$OUT" || fail "knowledge code must select $section: $OUT"
+done
+if grep -qE '58_item_notes|150_migrate_milestones|90_orchestrator_hooks' <<<"$OUT"; then fail "knowledge changes must not select unrelated command smoke: $OUT"; fi
+pass "fast tier selects the historical failing checks and focused hook/knowledge smoke"
+
 # A map trigger and its changed section must queue that section only once,
 # regardless of which changed file is processed first (#4844).
 for first in test/gofmt.sh test/sections/120_fast_mapping.sh; do
@@ -34,7 +69,9 @@ OUT=$(fast_plan internal/knowledge/instructions.go)
 [ "$(head -1 <<<"$OUT")" = "plan: go ./internal/knowledge" ] || fail "a .go file should select its package first: $OUT"
 
 OUT=$(fast_plan internal/knowledge/instructions_test.go)
-[ "$OUT" = $'plan: go ./internal/knowledge\nplan: tree-scans' ] || fail "a _test.go file should select its package and tree scans: $OUT"
+grep -qx 'plan: go ./internal/knowledge' <<<"$OUT" || fail "a _test.go file should select its package: $OUT"
+[ "$(grep -c '^plan: go ' <<<"$OUT")" = 1 ] || fail "a _test.go file must not add dependent packages: $OUT"
+grep -qx 'plan: grep-gate' <<<"$OUT" || fail "a _test.go file must select the grep gate: $OUT"
 
 OUT=$(fast_plan "$GOLD")
 [ "$OUT" = $'plan: go ./internal/cli\nplan: tree-scans' ] || fail "testdata should select its owning package and tree scans: $OUT"
@@ -141,13 +178,14 @@ plan: go ./leaf
 plan: go ./production
 plan: go ./transexternal
 plan: go ./transinternal
+plan: grep-gate
 plan: tree-scans
 EOF
 )
 [ "$(sort <<<"$OUT")" = "$EXPECTED" ] || fail "a helper change should select exactly its production and test consumers: $OUT"
 
 OUT=$(GOWORK=off FAST_DRY_RUN=1 bash "$FAST_GRAPH/test/fast.sh" leaf/leaf_test.go)
-[ "$OUT" = $'plan: go ./leaf\nplan: tree-scans' ] || fail "a test-file-only change should select its package and tree scans: $OUT"
+[ "$OUT" = $'plan: go ./leaf\nplan: grep-gate\nplan: tree-scans' ] || fail "a test-file-only change should select its package, grep gate and tree scans: $OUT"
 rm -rf "$FAST_GRAPH"
 pass "fast.sh selects exact runnable owners of direct/transitive test imports without propagating test-only edges"
 
