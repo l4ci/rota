@@ -4,11 +4,45 @@ import (
 	"encoding/json"
 	"github.com/l4ci/rota/internal/gittest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/backlog/trackertest"
+	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
+
+func TestTrackerGateTrainWarnsToAssignWhileLandingRuns(t *testing.T) {
+	for _, verb := range []string{"gate", "train"} {
+		t.Run(verb, func(t *testing.T) {
+			dir := workerProject(t, `{"issues":{"source":"github"},"round":{"roster":["w1","w2"],"slots":2,"scope":"open"},"ship":{"review":"none"},"test":{"full":["true"]}}`)
+			deps := withTracker(t, &trackertest.Fake{Issues: []tracker.Issue{{
+				Key: tracker.NumKey(42), Title: "Next task", State: "open", Labels: []string{"type:task"},
+				Body: "## Acceptance\n- [ ] Finish the task.\n",
+			}}})
+			if code, _, errOut := rotaInWith(t, deps, dir, "worker", "pool", "init", "--slots", "2", "--base", "main"); code != 0 {
+				t.Fatalf("pool: %d %s", code, errOut)
+			}
+			// No diff is needed: the warning must precede even a no-op landing.
+			code, out, stderr := rotaInWith(t, deps, dir, "--json", "worker", verb, "w1", "--base", "main")
+			if code != 0 {
+				t.Fatalf("run: %d %s %s", code, out, stderr)
+			}
+			const hint = "assign while it runs: rota round assign 42 --agent w1"
+			if !strings.Contains(stderr, hint) || strings.Contains(stderr, "start the reviewed landing") {
+				t.Errorf("stderr warning: %s", stderr)
+			}
+			var env struct{ Warnings []string }
+			if err := json.Unmarshal([]byte(out), &env); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(env.Warnings, hint) {
+				t.Errorf("JSON warnings: %v", env.Warnings)
+			}
+		})
+	}
+}
 
 func TestWorkerGateTrainAssignWarning(t *testing.T) {
 	for _, verb := range []string{"gate", "train"} {
