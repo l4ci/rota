@@ -340,10 +340,11 @@ func autopilotWatch(c *Ctx, ctx context.Context, env roundwatch.Env, opts roundw
 			if err := rosterChanged(c, root, set); err != nil {
 				return roundtick.Result{}, err
 			}
-			return runAutopilotTick(c, root, set, base, pid, false)
+			return runTick(c, root, set, base, pid, false, true)
 		},
 		TrainFill: set.TrainFill.Enabled(),
 		Poll:      poll,
+		Landing:   watchedLanding{c: c, root: root, commonDir: cd, base: base, set: set},
 	})
 	if err != nil {
 		return Result{}, err

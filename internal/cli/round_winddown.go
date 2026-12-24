@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"strings"
@@ -86,6 +87,7 @@ func roundWindDown(fs *flag.FlagSet) RunFunc {
 		defer stop()
 		board, boardErr := claimBoard(c, root, nil)
 		env := roundEnv(c, ctx, root)
+		env.AwaitLanding = func(ctx context.Context, cd string) (string, error) { return awaitLanding(ctx, c, root, cd) }
 		res, err := env.WindDown(ctx, root, board, round.WindDownOpts{
 			NoVerify: *noVerify, Reverify: *reverify, Prune: *prune, Settings: set, BoardErr: boardErr,
 		})

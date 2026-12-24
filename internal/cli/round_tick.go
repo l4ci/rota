@@ -84,6 +84,12 @@ func roundTick(fs *flag.FlagSet) RunFunc {
 // runAutopilotTick runs one tick for the lease holder. The lease is checked on
 // every tick: wind-down or a takeover ends the autopilot cleanly.
 func runAutopilotTick(c *Ctx, root string, set roundcfg.Settings, baseOverride string, pid int, observe bool) (roundtick.Result, error) {
+	return runTick(c, root, set, baseOverride, pid, observe, false)
+}
+
+// runTick is runAutopilotTick; background hands its landings to an owner
+// process instead of running them.
+func runTick(c *Ctx, root string, set roundcfg.Settings, baseOverride string, pid int, observe, background bool) (roundtick.Result, error) {
 	c.deps().freshReads()
 	ctx := c.Context()
 	c.holderPID = pid
@@ -107,7 +113,8 @@ func runAutopilotTick(c *Ctx, root string, set roundcfg.Settings, baseOverride s
 	}
 	return roundtick.RunPass(ctx, roundtick.Pass{
 		CommonDir: cd, Round: lease.Round, Observe: observe,
-		Config: roundtick.Config{Settings: set, MergeApproval: policy.Mode, Base: renv.Base, BaseOverride: baseOverride},
+		Landings: landings(c, root, cd, baseOverride, background),
+		Config:   roundtick.Config{Settings: set, MergeApproval: policy.Mode, Base: renv.Base, BaseOverride: baseOverride},
 		World: func(st roundtick.State, observe bool) roundtick.World {
 			return &tickWorld{c: c, root: root, set: set, renv: renv.Inspecting(observe), board: board, state: st, commonDir: cd, round: lease.Round, observe: observe}
 		},
@@ -160,6 +167,9 @@ func tickData(r roundtick.Result) *jsonx.Object {
 		d.Set("batchFull", true)
 	}
 	setIf(d, "deferred", r.Deferred)
+	if l := r.Landing; l != nil {
+		d.Set("landing", landingData(l))
+	}
 	items := func(l []roundtick.Item) []any {
 		out := make([]any, 0, len(l))
 		for _, it := range l {
@@ -209,6 +219,9 @@ func tickLines(r roundtick.Result) string {
 	}
 	for _, it := range r.NeedsYou {
 		lines = append(lines, fmt.Sprintf("needs-you\t%s\t%s\t%s", it.Kind, it.Target, it.Why))
+	}
+	if l := r.Landing; l != nil {
+		lines = append(lines, fmt.Sprintf("landing\trunning\t%s\tsince %s; it goes on without the watch", strings.Join(landingNames(l), " "), l.StartedAt))
 	}
 	if r.Capped != "" {
 		lines = append(lines, "capped\t"+r.Capped)

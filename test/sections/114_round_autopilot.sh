@@ -108,6 +108,99 @@ AP_PROOF_CHECK=$(echo "$AP_PROOF" | jget data.check)
 AP_PASS=$(ap plan pass '#1' AC-1 --proof "$AP_PROOF_SHA:$AP_PROOF_CHECK") \
   || fail "could not mark the fixture's acceptance criterion: $AP_PASS"
 apslot ben done https://github.com/o/r/pull/7
+
+# ── a landing does not hold up the watch's reports (#5946) ─────────────────
+# The gate of ben's PR blocks until $TMP_AP/go exists. dana has an open PR
+# without verdicts, so every report of dana below must arrive while it blocks.
+AP_BRANCH2=dana/2-two
+git -C "$APROJ" push -q origin "$AP_BRANCH2" || fail "could not push the unreviewed fixture head"
+python3 - "$TMP_AP/db.json" "$AP_BRANCH2" "$(git -C "$APROJ" rev-parse "$AP_BRANCH2")" <<'PY'
+import json, sys
+p, branch, head = sys.argv[1:]
+d = json.load(open(p))
+d["prs"].append({"number": 8, "title": "Two", "body": "Closes #2\n", "head": branch, "base": "main", "sha": head, "state": "open"})
+d["next_issue"] = max(d.get("next_issue", 1), 9)
+json.dump(d, open(p, "w"))
+PY
+cat > "$TMP_AP/verify.sh" <<SH
+echo run >> "$TMP_AP/started"
+n=0
+while [ ! -e "$TMP_AP/go" ] && [ \$n -lt 1200 ]; do sleep 0.1; n=\$((n+1)); done
+exit 1
+SH
+ap config set test.full "[\"sh $TMP_AP/verify.sh\"]" >/dev/null || fail "could not set the blocking verification command"
+# apfail releases the blocked gate before it fails the section.
+apfail() { touch "$TMP_AP/go"; fail "$1"; }
+# apuntil <what> <command...>: wait up to 60s for the command to succeed.
+apuntil() {
+  local what=$1 n=0; shift
+  until "$@" >/dev/null 2>&1; do n=$((n+1)); [ "$n" -lt 600 ] || apfail "timed out waiting for $what"; sleep 0.1; done
+}
+# apwatch <heartbeat>: one autopilot watch, killed well after its heartbeat.
+apwatch() { ( cd "$APROJ" && PATH="$AFAKES" ROTA_ROUND_HOLDER_PID="$AHOLD" FAKE_TMUX="$FKA/tmux" FAKE_TRACKER_DB="$TMP_AP/db.json" exec timeout "$(($1 + 30))" "$ROTA_BIN" --json round watch --autopilot --heartbeat "$1" --poll 1 --settle 0 --forge-poll 0 2>/dev/null ); }
+apnew() { python3 -c 'import json,sys; d=json.load(sys.stdin)["data"].get("autopilot",{}); print(",".join(i["kind"]+":"+i["target"] for i in d.get("new",[])))'; }
+apunreported() { ! grep -q 'awaiting-review dana' "$CDA/rota/round-autopilot.json"; }
+aplanded() { grep -q '"done": *true' "$CDA/rota/round-landing.json"; }
+
+apslot dana done https://github.com/o/r/pull/8
+RC=0; OUT=$(apwatch 30) || RC=$?
+[ "$RC" = "0" ] && [ "$(apnew <<<"$OUT")" = "awaiting-review:dana" ] || apfail "an item known when a landing is due must be reported before the landing ends: rc=$RC $OUT"
+[ "$(echo "$OUT" | jget 'data.autopilot.landing.targets[0]')" = "ben" ] || apfail "the watch should name the running landing: $OUT"
+apuntil "the gate to start" test -s "$TMP_AP/started"
+pass "the watch reports a known awaiting-review item while the landing runs"
+
+apslot dana working
+apwatch 90 > "$TMP_AP/watch.out" & APW=$!
+apuntil "the re-armed watch to tick" apunreported
+apslot dana done https://github.com/o/r/pull/8
+wait "$APW" || apfail "the re-armed watch failed: $(cat "$TMP_AP/watch.out")"
+[ "$(apnew < "$TMP_AP/watch.out")" = "awaiting-review:dana" ] || apfail "a done report during the landing must be reported before it ends: $(cat "$TMP_AP/watch.out")"
+[ "$(wc -l < "$TMP_AP/started" | tr -d ' ')" = "1" ] || apfail "re-arming the watch must not start or restart a landing: $(cat "$TMP_AP/started")"
+pass "a worker that reports done during a landing is reported before it ends, and re-arming leaves the landing alone"
+
+touch "$TMP_AP/go"
+apuntil "the landing to finish with no watch armed" aplanded
+OUT=$(apwatch 30) || fail "the watch after the landing failed: $OUT"
+[ "$(apnew <<<"$OUT")" = "gate-failed:ben" ] || fail "the outcome of a landing that ended unwatched must be reported: $OUT"
+if [ -e "$CDA/rota/round-landing.json" ]; then fail "a reported landing should leave no record"; fi
+OUT=$(apwatch 3) || fail "the second watch after the landing failed: $OUT"
+[ -z "$(apnew <<<"$OUT")" ] || fail "the outcome must be reported once: $OUT"
+pass "a landing that ends while no watch is armed is reported once"
+
+# An interrupted watch stops the landing it was watching.
+apforget() { python3 - "$CDA/rota/round-autopilot.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+for k in ("held", "failedHeads", "reported"):
+    d.pop(k, None)
+json.dump(d, open(p, "w"))
+PY
+}
+apslot dana working
+apforget
+rm -f "$TMP_AP/go" "$TMP_AP/started"
+( cd "$APROJ" && PATH="$AFAKES" ROTA_ROUND_HOLDER_PID="$AHOLD" FAKE_TMUX="$FKA/tmux" FAKE_TRACKER_DB="$TMP_AP/db.json" exec "$ROTA_BIN" --json round watch --autopilot --heartbeat 100 --poll 1 --settle 0 --forge-poll 0 > "$TMP_AP/watch.out" 2>/dev/null ) & APW=$!
+apuntil "the second gate to start" test -s "$TMP_AP/started"
+APOWNER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pid"])' "$CDA/rota/round-landing.json") || apfail "the running landing has no record"
+kill -TERM "$APW"
+wait "$APW" || true
+if kill -0 "$APOWNER" 2>/dev/null; then apfail "interrupting the watch must stop the landing"; fi
+if [ -e "$CDA/rota/round-landing.json" ]; then fail "the interrupted watch should report the landing it stopped"; fi
+pass "interrupting the watch stops the running landing"
+
+python3 - "$TMP_AP/db.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+d["prs"] = [pr for pr in d["prs"] if pr["number"] != 8]
+json.dump(d, open(p, "w"))
+PY
+git -C "$APROJ" push -q origin ":$AP_BRANCH2" || fail "could not remove the unreviewed fixture head"
+apslot dana working
+apforget
+ap config set test.full '["false"]' >/dev/null || fail "could not restore the failing verification command"
+
 OUT=$(ap round tick) || vfail
 [ "$(apneeds <<<"$OUT")" = "gate-failed:ben" ] || fail "a gate that cannot pass must be escalated: $OUT"
 [[ "$(echo "$OUT" | jget 'data.needsYou[0].why')" == verify-failed:* ]] || fail "the reviewed PR must reach the deliberately failing verifier: $OUT"
@@ -161,5 +254,47 @@ PY
 RC=0; OUT=$(ap round tick) || RC=$?
 [ "$RC" = "4" ] && [ "$(echo "$OUT" | jget data.stopped)" = "true" ] || fail "a round winding down (stopped marker) must stop the tick: rc=$RC $OUT"
 pass "a lost lease or a wind-down marker stops tick and watch --autopilot without an error"
+
+# ── a wind-down waits for a landing no watch is armed for (#5946) ──────────
+# ben's PR passes its gate this time. The watch is killed while the gate runs,
+# so only the landing process is left when the wind-down starts.
+python3 - "$TMP_AP/db.json" "$AP_BRANCH" "$AP_HEAD" <<'PY'
+import json, sys
+p, branch, head = sys.argv[1:]
+d = json.load(open(p))
+d["prs"].append({"number": 7, "title": "One", "body": "Closes #1\n\n## Approvals\n\nNone\n\n## Rulings\n\nNone\n\n## Assumptions\n\nNone\n",
+                 "head": branch, "base": "main", "sha": head, "state": "open"})
+json.dump(d, open(p, "w"))
+PY
+apautopilot() { python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("stopped", False) == (sys.argv[2] == "stopped") else 1)' "$CDA/rota/round-autopilot.json" "$1"; }
+python3 - "$CDA/rota/round-autopilot.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+for k in ("stopped", "held", "failedHeads", "reported"):
+    d.pop(k, None)
+json.dump(d, open(p, "w"))
+PY
+rm -f "$TMP_AP/go" "$TMP_AP/started"
+sed 's/^exit 1$/exit 0/' "$TMP_AP/verify.sh" > "$TMP_AP/pass.sh"
+ap config set test.full "[\"sh $TMP_AP/pass.sh\"]" >/dev/null || fail "could not set the passing verification command"
+apslot dana working
+apslot ben done https://github.com/o/r/pull/7
+( cd "$APROJ" && PATH="$AFAKES" ROTA_ROUND_HOLDER_PID="$AHOLD" FAKE_TMUX="$FKA/tmux" FAKE_TRACKER_DB="$TMP_AP/db.json" exec "$ROTA_BIN" --json round watch --autopilot --heartbeat 100 --poll 1 --settle 0 --forge-poll 0 > "$TMP_AP/watch.out" 2>/dev/null ) & APW=$!
+apuntil "the passing gate to start" test -s "$TMP_AP/started"
+kill -KILL "$APW"
+wait "$APW" 2>/dev/null || true
+OUT=$(ap round status) || apfail "round status failed: $OUT"
+[ "$(echo "$OUT" | jget data.landing.state)" = "running" ] && [ "$(echo "$OUT" | jget 'data.landing.targets[0]')" = "ben" ] || apfail "round status must name the running landing: $OUT"
+ap round wind-down --no-verify > "$TMP_AP/wind.out" & APD=$!
+apuntil "the wind-down to stop the autopilot" apautopilot stopped
+sleep 1
+kill -0 "$APD" 2>/dev/null || apfail "wind-down must wait for the running landing: $(cat "$TMP_AP/wind.out")"
+touch "$TMP_AP/go"
+RC=0; wait "$APD" || RC=$?
+git -C "$APROJ" fetch -q origin main
+git -C "$APROJ" merge-base --is-ancestor "$AP_HEAD" origin/main || fail "the landing process should have merged the PR: $(cat "$CDA"/rota/round-landing* 2>/dev/null)"
+grep -q 'landing of ben' "$TMP_AP/wind.out" || fail "wind-down must name the landing it waited for: rc=$RC $(cat "$TMP_AP/wind.out")"
+pass "wind-down waits for a landing that outlived its watch, and round status names it"
 
 rm -rf "${TMP_AP:?}"

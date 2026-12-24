@@ -783,3 +783,47 @@ func TestWindDownReverifiesOnMismatch(t *testing.T) {
 		})
 	}
 }
+
+// A landing process outlives its watch: wind-down waits for it with the
+// autopilot stopped, before it verifies or parks anything, and says what it
+// waited for. A wait that fails leaves the round as it was.
+func TestWindDownWaitsForARunningLanding(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		f := newAssignFixture(t)
+		if _, err := f.assign("12", "ben", nil); err != nil {
+			t.Fatal(err)
+		}
+		landed := filepath.Join(t.TempDir(), "landed")
+		f.verifyWith(t, `["test -e `+landed+`"]`)
+		stop := &landingStop{}
+		f.env.Stop = stop
+		f.env.AwaitLanding = func(context.Context, string) (string, error) {
+			if !stop.on {
+				t.Error("the autopilot must be stopped before the wait")
+			}
+			if s := worker.LoadRegistryTolerant(f.root).Slot("ben"); s.Task() == "" {
+				t.Error("ben was parked before the landing ended")
+			}
+			if fail {
+				return "", errors.New("record unreadable")
+			}
+			return "the landing of ben", os.WriteFile(landed, nil, 0o644)
+		}
+		res, err := f.windDown(nil)
+		if fail {
+			if err == nil || stop.on || worker.LoadRegistryTolerant(f.root).Slot("ben").Task() == "" {
+				t.Fatalf("err %v stopped %v: a failed wait must change nothing", err, stop.on)
+			}
+			continue
+		}
+		if err != nil || res.Verdict != VerdictClean || !strings.Contains(strings.Join(res.Warnings, "\n"), "the landing of ben") {
+			t.Fatalf("%+v, %v: the verified base must hold the landing", res, err)
+		}
+	}
+}
+
+type landingStop struct{ on bool }
+
+func (s *landingStop) Load(string, int) (bool, string, error)       { return s.on, "", nil }
+func (s *landingStop) Set(_ string, _ int, on bool, _ string) error { s.on = on; return nil }
+func (s *landingStop) Clear(string) error                           { s.on = false; return nil }
