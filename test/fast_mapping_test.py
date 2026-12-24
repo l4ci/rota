@@ -1,5 +1,7 @@
 """Pin command-family smoke selection without loading the Go dependency graph."""
 import os
+import re
+import shlex
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,20 +21,21 @@ FAMILIES = {
     'change.go': '173_gate_tier.sh',
     'cli.go': '47_repo_flag_guard.sh 79_cutover_followups.sh',
     'config.go': '10_update.sh 15_umbrella.sh 28_config_set.sh 53_config_show.sh 76_config_fill.sh 180_config_unset.sh',
-    'debug.go': '36_debug_iron_law.sh 154_debug_session.sh 17_misc.sh',
+    'debug.go': '36_debug_iron_law.sh 154_debug_session.sh 17_misc.sh 80_iron_law.sh',
     'decisions.go': '03_decisions.sh 38_qa.sh 140_topics_partial_match.sh 162_map_stale.sh',
     'deps.go': '13_helpers.sh',
     'design_plan.go': '31_brainstorm.sh 41_plan_validate_docs.sh 58_item_notes.sh 61_milestones.sh',
     'doctor.go': '83_doctor.sh 112_doctor_disk.sh',
     'filesexpand.go': '117_test_run.sh',
     'flakes.go': '124_test_ledger.sh',
-    'gate.go': '77_manual_gates.sh',
+    'gate.go': '77_manual_gates.sh 86_merge_approval.sh',
     'gate_report.go': '104_gate_stale_merge.sh',
     'git.go': '13_helpers.sh 27_guard_feature_branch.sh 70_worktrees_root.sh',
     'glossary.go': '23_context.sh 26_glossary_batch.sh 66_agents_md.sh',
     'hook.go': '90_orchestrator_hooks.sh',
     'init.go': '74_init.sh 75_init_umbrella.sh',
     'issues.go': '34_issues.sh 65_migrate_issues.sh',
+    'item_template.go': '149_item_create_batch.sh',
     'item.go': '01_status.sh 20_rm.sh 35_undo.sh 43_capture_audit.sh 52_proof.sh 58_item_notes.sh 59_item_claim.sh 69_set_field_detail.sh 149_item_create_batch.sh',
     'keepalive.go': '91_keepalive.sh',
     'knowledge.go': '02_knowledge.sh 25_knowledge_nested.sh 37_knowledge_lifecycle.sh 45_knowledge_rename.sh 46_umbrella_knowledge.sh 99_knowledge_replace.sh 140_topics_partial_match.sh',
@@ -54,8 +57,10 @@ FAMILIES = {
     'receipt_show.go': '158_receipt_show.sh',
     'release.go': '14_release.sh 17_misc.sh 62_release_issues.sh 96_release_order.sh',
     'repo_edit.go': '15_umbrella.sh',
+    'review_probe.go': '09_review.sh',
     'review.go': '09_review.sh 60_review_queue.sh 141_review_depth.sh',
     'root.go': '18_self_locate.sh',
+    'round_bounce.go': '82_round_status.sh',
     'round.go': '81_round_wait.sh 82_round_status.sh 85_round_start.sh',
     'round_architecture.go': '109_architecture_review.sh',
     'round_assign.go': '85_round_start.sh 88_round_tier.sh 163_round_batch.sh 167_round_bundle.sh',
@@ -74,7 +79,7 @@ FAMILIES = {
     'round_watch.go': '108_round_watch.sh',
     'round_winddown.go': '89_dry_round.sh',
     'setup.go': '101_setup.sh',
-    'ship.go': '08_ship.sh 35_undo.sh 60_review_queue.sh 63_pr.sh',
+    'ship.go': '08_ship.sh 35_undo.sh 60_review_queue.sh 63_pr.sh 80_iron_law.sh 86_merge_approval.sh',
     'skills.go': '04_skills.sh 94_agent_skills_spec.sh 148_skills_get.sh',
     'temproot.go': '171_projects_temp_dirs.sh',
     'testledger.go': '124_test_ledger.sh',
@@ -83,7 +88,7 @@ FAMILIES = {
     'tracker.go': '19_issue_release.sh 54_tracker_call.sh 57_tracker_adapters.sh',
     'tree.go': '75_init_umbrella.sh',
     'verdict.go': '78_verdicts.sh',
-    'worker.go': '49_worker_dispatch.sh 67_worker_reset_guard.sh',
+    'worker.go': '49_worker_dispatch.sh 67_worker_reset_guard.sh 131_gate_closes.sh 146_gate_review_missing.sh',
     'worker_adopt.go': '134_gate_external_pr.sh',
     'worker_dispatch_task.go': '49_worker_dispatch.sh 110_dispatch_submit.sh',
     'worker_done.go': '121_worker_done.sh',
@@ -120,6 +125,50 @@ def checks(output):
     return result
 
 
+# These exemptions name helpers rather than a CLI command. Their absence of a
+# dedicated smoke scenario is reviewed explicitly; the literal-call check below
+# applies to every command exemption, without an open-ended prose escape hatch.
+HELPER_EXEMPTIONS = {'harvest_hint.go', 'report_keys.go', 'termstatus.go'}
+
+
+def literal_smoke_references(commands, scripts):
+    """Find literal command arguments through arbitrary wrappers, cheaply.
+
+    This is a conservative reference check, not a shell interpreter: commands
+    assembled from variables and indirect Go helper calls still need review.
+    """
+    words = {command: command.split() for command in commands}
+    found = {command: set() for command in commands}
+    separators = {'(', ')', ';', '&&', '||', '|', '&', '{', '}'}
+    messages = {'echo', 'printf', 'pass', 'fail', 'grep', 'rg', 'sed', 'awk'}
+    keywords = {'if', 'then', 'elif', 'else', 'do', '!'}
+    for script in scripts:
+        text = script.read_text().replace('\\\n', ' ')
+        for line in text.splitlines():
+            if line.lstrip().startswith('#') or not any(w[0] in line for w in words.values()):
+                continue
+            # Quoted command substitutions can be one shlex token; inspect
+            # their contents too. Preserve tokens before an open multi-line quote.
+            fragments = [line] + [line[m.end():] for m in re.finditer(r'\$\(', line)]
+            for fragment in fragments:
+                lexer = shlex.shlex(fragment, posix=True, punctuation_chars=True)
+                lexer.whitespace_split = True
+                tokens = []
+                try:
+                    tokens.extend(lexer)
+                except ValueError:
+                    pass
+                for command, command_words in words.items():
+                    for i in range(1, len(tokens) - len(command_words) + 1):
+                        if tokens[i:i + len(command_words)] != command_words:
+                            continue
+                        start = max((j + 1 for j in range(i) if tokens[j] in separators), default=0)
+                        prefix = [t for t in tokens[start:i] if t not in keywords and not re.match(r'^[A-Za-z_][A-Za-z0-9_]*=', t)]
+                        if prefix and prefix[0] not in messages:
+                            found[command].add(script.name)
+    return found
+
+
 class FastPathMappingTest(unittest.TestCase):
     def test_command_family_sections(self):
         result = probe(ROOT, EXAMPLES)
@@ -145,6 +194,7 @@ class FastPathMappingTest(unittest.TestCase):
 
     def test_cli_inventory_has_sections_or_a_reason(self):
         rows = {}
+        exemptions = {}
         for line in (ROOT / 'test/fast-cli-sections.txt').read_text().splitlines():
             if not line or line.startswith('#'):
                 continue
@@ -153,12 +203,40 @@ class FastPathMappingTest(unittest.TestCase):
             rows[name] = value
             if value.startswith('none:'):
                 self.assertGreater(len(value.removeprefix('none:').strip()), 15, line)
+                command = re.fullmatch(r'none: no smoke section invokes ([\w -]+); .+', value)
+                if command:
+                    exemptions[name] = command[1]
+                else:
+                    self.assertIn(name, HELPER_EXEMPTIONS, 'command exemptions must name the command: ' + line)
             else:
                 self.assertTrue(value.split(), line)
                 for section in value.split():
                     self.assertTrue((ROOT / 'test/sections' / section).is_file(), line)
         files = {p.name for p in (ROOT / 'internal/cli').glob('*.go') if not p.name.endswith('_test.go')}
         self.assertEqual(set(rows), files, 'classify every CLI source file; remove stale rows')
+        references = literal_smoke_references(exemptions.values(), sorted((ROOT / 'test/sections').glob('*.sh')))
+        for name, command in exemptions.items():
+            self.assertFalse(references[command], f'{name}: false none: exemption for {command}: {sorted(references[command])}')
+
+    def test_literal_reference_check_handles_wrappers_and_quoted_substitutions(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            script = Path(scratch) / 'calls.sh'
+            script.write_text('''# helper item template --kind bugs
+pass "item template exists"
+printf '%s' 'item template'
+echo "prompts"
+OUT=$(bc item template --kind bugs)
+OUT="$(helper review probe -- true)"
+"$ROTA_BIN" --json round \\\n  bounce 58
+''')
+            self.assertEqual(literal_smoke_references(['item template', 'review probe', 'round bounce', 'prompts'], [script]), {
+                'item template': {'calls.sh'}, 'review probe': {'calls.sh'},
+                'round bounce': {'calls.sh'}, 'prompts': set(),
+            })
+            script.write_text('# bc item template\necho "item template"\npass "review probe works"\n')
+            self.assertEqual(literal_smoke_references(['item template', 'review probe'], [script]), {
+                'item template': set(), 'review probe': set(),
+            })
 
     def test_all_table_rows_use_the_real_mapper_without_go_discovery(self):
         result = subprocess.run(['bash', 'test/fast.sh'], cwd=ROOT, text=True,
@@ -203,7 +281,7 @@ class FastPathMappingTest(unittest.TestCase):
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertIn('unmapped CLI source: internal/cli/new_command.go', result.stdout)
-            (root / 'test/fast-cli-sections.txt').write_text('new_command.go|none: no dedicated smoke scenario; package tests cover it\n')
+            (root / 'test/fast-cli-sections.txt').write_text('new_command.go|none: no smoke section invokes new command; covered by CLI package tests\n')
             result = probe(root, ['internal/cli/new_command.go'], env)
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertEqual(checks(result.stdout)['internal/cli/new_command.go'], {'grep-gate'})

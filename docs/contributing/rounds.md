@@ -85,6 +85,10 @@ alone). `FAST_DRY_RUN=1 bash test/fast.sh <files...>` prints the complete select
 `FAST_PRINT_PATH_CHECKS=1` is a read-only table probe: it prints path/check pairs for a batch of paths,
 without loading the Go graph or executing checks. Section 120 uses it to check every mapping row and
 independent command-family examples; normal and dry-run dependency discovery still fail closed.
+Command exemptions name their command in the reason. The inventory rejects an exemption when a section
+contains a literal invocation, including calls through wrappers and quoted command substitutions.
+This check is conservative rather than a shell interpreter: commands assembled from variables and
+indirect Go helper calls still need review; helper-only exemptions have an explicit allowlist.
 Several workers running full suites at once
 starve the CPU and turn time-budgeted tests into false reds. A stale branch does not need a re-run
 either: the merge gate verifies the merged tree.

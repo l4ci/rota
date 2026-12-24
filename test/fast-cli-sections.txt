@@ -1,5 +1,7 @@
 # Each non-test internal/cli/*.go file needs sections or `none: <reason>`.
 # Exact filenames make a new command file fail closed until it is classified.
+# Command exemptions name the command: the inventory rejects literal smoke calls.
+# Helper-only exemptions are explicitly allowlisted in fast_mapping_test.py.
 acceptance_marks.go|122_acceptance_ids.sh
 agents.go|152_opencode_workers.sh
 artifact_issue.go|58_item_notes.sh
@@ -12,7 +14,7 @@ change.go|173_gate_tier.sh
 cli.go|47_repo_flag_guard.sh 79_cutover_followups.sh
 config.go|10_update.sh 15_umbrella.sh 28_config_set.sh 53_config_show.sh 76_config_fill.sh 180_config_unset.sh
 connect.go|none: no smoke section invokes connect; covered by CLI package tests
-debug.go|36_debug_iron_law.sh 154_debug_session.sh 17_misc.sh
+debug.go|36_debug_iron_law.sh 154_debug_session.sh 17_misc.sh 80_iron_law.sh
 debug_identity.go|36_debug_iron_law.sh 154_debug_session.sh
 decisions.go|03_decisions.sh 38_qa.sh 140_topics_partial_match.sh 162_map_stale.sh
 deps.go|13_helpers.sh
@@ -25,7 +27,7 @@ doctor_sessions.go|83_doctor.sh
 exit.go|79_cutover_followups.sh
 filesexpand.go|117_test_run.sh
 flakes.go|124_test_ledger.sh
-gate.go|77_manual_gates.sh
+gate.go|77_manual_gates.sh 86_merge_approval.sh
 gate_report.go|104_gate_stale_merge.sh
 gates.go|77_manual_gates.sh
 git.go|13_helpers.sh 27_guard_feature_branch.sh 70_worktrees_root.sh
@@ -41,7 +43,7 @@ input.go|58_item_notes.sh
 issues.go|34_issues.sh 65_migrate_issues.sh
 item.go|01_status.sh 20_rm.sh 35_undo.sh 43_capture_audit.sh 52_proof.sh 58_item_notes.sh 59_item_claim.sh 69_set_field_detail.sh 149_item_create_batch.sh
 item_guard.go|149_item_create_batch.sh
-item_template.go|none: no smoke section invokes item template; covered by CLI package tests
+item_template.go|149_item_create_batch.sh
 item_workflow.go|59_item_claim.sh
 keepalive.go|91_keepalive.sh
 knowledge.go|02_knowledge.sh 25_knowledge_nested.sh 37_knowledge_lifecycle.sh 45_knowledge_rename.sh 46_umbrella_knowledge.sh 99_knowledge_replace.sh 140_topics_partial_match.sh
@@ -77,7 +79,7 @@ repo_edit.go|15_umbrella.sh
 report_keys.go|none: key-tracker closing conventions have CLI package tests but no dedicated smoke scenario
 review.go|09_review.sh 60_review_queue.sh 141_review_depth.sh
 review_package.go|09_review.sh
-review_probe.go|none: no smoke section invokes review probe; covered by CLI package tests
+review_probe.go|09_review.sh
 review_span.go|09_review.sh
 review_workspace.go|09_review.sh
 root.go|18_self_locate.sh
@@ -86,7 +88,7 @@ round_accept.go|none: no smoke section invokes round accept; covered by CLI pack
 round_architecture.go|109_architecture_review.sh
 round_assign.go|85_round_start.sh 88_round_tier.sh 163_round_batch.sh 167_round_bundle.sh
 round_assign_nudge.go|49_worker_dispatch.sh
-round_bounce.go|none: no smoke section invokes round bounce; covered by CLI package tests
+round_bounce.go|82_round_status.sh
 round_config.go|85_round_start.sh
 round_env.go|85_round_start.sh
 round_escalate.go|84_round_escalate.sh
@@ -116,7 +118,7 @@ round_watch_support.go|108_round_watch.sh
 round_winddown.go|89_dry_round.sh
 setup.go|101_setup.sh
 setup_signals.go|101_setup.sh
-ship.go|08_ship.sh 35_undo.sh 60_review_queue.sh 63_pr.sh
+ship.go|08_ship.sh 35_undo.sh 60_review_queue.sh 63_pr.sh 80_iron_law.sh 86_merge_approval.sh
 ship_finish.go|08_ship.sh
 ship_strategy.go|08_ship.sh
 skills.go|04_skills.sh 94_agent_skills_spec.sh 148_skills_get.sh
@@ -134,7 +136,7 @@ verdict.go|78_verdicts.sh
 verdict_lookup.go|78_verdicts.sh
 verdict_report.go|78_verdicts.sh
 work.go|none: no smoke section invokes work start; covered by CLI package tests
-worker.go|49_worker_dispatch.sh 67_worker_reset_guard.sh
+worker.go|49_worker_dispatch.sh 67_worker_reset_guard.sh 131_gate_closes.sh 146_gate_review_missing.sh
 worker_adopt.go|134_gate_external_pr.sh
 worker_dispatch_task.go|49_worker_dispatch.sh 110_dispatch_submit.sh
 worker_done.go|121_worker_done.sh
