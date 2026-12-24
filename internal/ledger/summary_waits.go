@@ -14,54 +14,60 @@ import (
 const splitRule = "distinct merged PRs that record both ends, %s; a PR missing either end is left out"
 
 // splitDoneToMerged measures done → review start → ready → landing start →
-// merged. The landed head picks the review row, and the last done before it
-// starts the wait. Each part counts only the PRs that record both its ends, so
-// one unreviewed PR or one old row does not blank the round.
+// merged. It starts at the same done as doneToMerged (the latest), and reads
+// no anchor before it or out of order, so the four parts never add up to more.
+// A review row must be of the landed head, and a bounce between done and
+// review leaves the first part out (that wait was rework). Each part counts
+// only the PRs that record both its ends, so one unreviewed PR or one old row
+// does not blank the round.
 func (m *RoundMetrics) splitDoneToMerged(merged map[int]IssueRow, entries []Entry, round int) {
 	var toReview, review, toLand, verify []int
 	for n, r := range merged {
 		var land *Entry
-		var reviews, dones []Entry
+		var reviews []Entry
 		for _, e := range entries {
 			if p, ok := tracker.PRNumber(e.PR); e.Round != round || !ok || p != n {
 				continue
 			}
 			switch e.Kind {
 			case KindGate:
-				if _, ok := e.StartedAt(); ok {
-					land = &e // the last landing that records its start is the one that merged
+				// A gate run after the merge landed nothing.
+				if _, ok := e.StartedAt(); ok && r.MergedAt != nil && !e.TS.After(*r.MergedAt) {
+					land = &e
 				}
 			case KindReview:
 				reviews = append(reviews, e)
-			case KindDone:
-				dones = append(dones, e)
 			}
 		}
-		var reviewStart, done, ready, start *time.Time
+		done := r.DoneAt
+		notBefore := func(t, floor *time.Time) bool { return t != nil && floor != nil && !t.Before(*floor) }
+		var reviewStart, ready, start *time.Time
 		for _, e := range reviews {
 			if land != nil && land.GateSHA() != "" && !strutil.SameSHA(e.GateSHA(), land.GateSHA()) {
 				continue
 			}
-			if reviewStart == nil || e.TS.Before(*reviewStart) {
+			if notBefore(&e.TS, done) && (reviewStart == nil || e.TS.Before(*reviewStart)) {
 				reviewStart = &e.TS
 			}
 		}
-		for _, e := range dones {
-			if reviewStart != nil && !e.TS.After(*reviewStart) && (done == nil || e.TS.After(*done)) {
-				done = &e.TS
-			}
-		}
 		if land != nil {
-			if t, ok := land.ReadyAt(); ok {
+			if t, ok := land.ReadyAt(); ok && notBefore(&t, done) && (reviewStart == nil || !t.Before(*reviewStart)) {
 				ready = &t
 			}
-			t, _ := land.StartedAt()
-			start = &t
+			if t, _ := land.StartedAt(); notBefore(&t, done) && (reviewStart == nil || !t.Before(*reviewStart)) {
+				start = &t
+			}
+		}
+		firstDone := done
+		if reviewStart != nil && slices.ContainsFunc(entries, func(e Entry) bool {
+			return e.Round == round && e.Kind == KindBounce && e.Issue == r.Issue && done != nil && e.TS.After(*done) && !e.TS.After(*reviewStart)
+		}) {
+			firstDone = nil
 		}
 		for _, part := range []struct {
 			from, to *time.Time
 			into     *[]int
-		}{{done, reviewStart, &toReview}, {reviewStart, ready, &review}, {ready, start, &toLand}, {start, r.MergedAt, &verify}} {
+		}{{firstDone, reviewStart, &toReview}, {reviewStart, ready, &review}, {ready, start, &toLand}, {start, r.MergedAt, &verify}} {
 			if sec, ok := elapsed(part.from, part.to); ok {
 				*part.into = append(*part.into, sec)
 			}

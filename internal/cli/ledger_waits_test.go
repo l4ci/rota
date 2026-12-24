@@ -96,3 +96,35 @@ type unrecordedPRForge struct {
 func (f unrecordedPRForge) OpenPRs(context.Context) ([]tracker.PR, error) {
 	return []tracker.PR{{SameRepository: true, Branch: "feat/x", URL: f.url}}, nil
 }
+
+// The real tick world writes the hold rows its tick decides on.
+func TestTickWorldHeldRecordsTheHold(t *testing.T) {
+	dir := workerProject(t, `{}`)
+	if err := os.WriteFile(filepath.Join(dir, ".rota", "workers.json"), []byte(`{"slots":[{"name":"ben","branch":"ben/7-x","task":"7","state":"done","pr":"#9"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := &tickWorld{c: &Ctx{Deps: testDeps(), ctx: context.Background()}, root: dir}
+	w.Held("ben", ledger.WaitTrainFill)
+	w.Held("ben", ledger.WaitTrainFill)
+	rows := kindRows(t, dir, ledger.KindHold)
+	if len(rows) != 1 || rows[0].PR != "#9" || rows[0].HoldReason() != ledger.WaitTrainFill {
+		t.Fatalf("hold rows %+v", rows)
+	}
+}
+
+func TestReviewPrepareRecordsAPositionalBranch(t *testing.T) {
+	dir := workerProject(t, `{}`)
+	gittest.Run(t, dir, "branch", "ben/7-x")
+	if err := os.WriteFile(filepath.Join(dir, ".rota", "workers.json"), []byte(`{"slots":[{"name":"ben","branch":"ben/7-x","task":"7","state":"done","pr":"#9"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deps := testDeps()
+	temp := t.TempDir()
+	deps.TempDir = func() string { return temp }
+	if o := trRunWith(t, deps, dir, "", "review", "prepare", "ben/7-x", "--json"); o.code != 0 {
+		t.Fatalf("%d %s %s", o.code, o.stdout, o.stderr)
+	}
+	if rows := kindRows(t, dir, "review"); len(rows) != 1 || rows[0].PR != "#9" {
+		t.Fatalf("review rows %+v", rows)
+	}
+}

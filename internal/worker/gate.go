@@ -327,7 +327,7 @@ func (e Env) gateWithInput(ctx context.Context, root string, o GateOpts, input *
 		err = land()
 	}
 	if errors.Is(err, errLandingBusy) {
-		e.NoteHold(root, o.Slot, ledger.WaitLandLock)
+		e.HoldNoter(root)(o.Slot, ledger.WaitLandLock)
 		res = landing.GateResult{Slot: o.Slot, Base: o.Base, Verdict: landing.GateRunning, Err: err.Error()}
 		err = nil
 	}

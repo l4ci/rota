@@ -1,6 +1,8 @@
 package ledger
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -81,5 +83,52 @@ func TestSummaryReviewAndHoldRowsOpenNoIssueRow(t *testing.T) {
 	}, nil, 2)
 	if len(s.Issues) != 0 {
 		t.Errorf("rows %+v", s.Issues)
+	}
+}
+
+// A gate run on an already merged PR landed nothing.
+func TestSummaryIgnoresALandingAfterTheMerge(t *testing.T) {
+	d := jsonx.Obj("sha", "abcdef0", "startedAt", stamp.Format(at(25)), "readyAt", stamp.Format(at(20)))
+	late := jsonx.Obj("sha", "abcdef0", "startedAt", stamp.Format(at(90)))
+	es := append(landed("12", "#7", d, true), Entry{TS: at(95), Round: 2, Kind: KindGate, Issue: "12", PR: "#7", Detail: late})
+	s := Fold(es, nil, 2)
+	metricValue(t, metricObject(t, s, "waitingToLand"), "medianSeconds", 300)
+	metricValue(t, metricObject(t, s, "verify"), "medianSeconds", 300)
+}
+
+// A bounce between the done and the review makes that wait rework.
+func TestSummaryDoesNotPairADoneFromBeforeABounce(t *testing.T) {
+	es := []Entry{
+		{TS: at(0), Round: 2, Kind: KindAssign, Issue: "12", Slot: "ben"},
+		{TS: at(10), Round: 2, Kind: KindDone, Issue: "12", Slot: "ben", PR: "#7"},
+		{TS: at(20), Round: 2, Kind: KindBounce, Issue: "12"},
+		{TS: at(38), Round: 2, Kind: KindReview, PR: "#7", Detail: jsonx.Obj("sha", "abcdef0")},
+		{TS: at(55), Round: 2, Kind: KindGate, Issue: "12", PR: "#7", Detail: jsonx.Obj("sha", "abcdef0", "startedAt", stamp.Format(at(55)), "readyAt", stamp.Format(at(50)))},
+		{TS: at(60), Round: 2, Kind: KindMerge, Issue: "12", PR: "#7"},
+	}
+	s := Fold(es, nil, 2)
+	total := 0.0
+	for _, name := range []string{"waitingForReview", "review", "waitingToLand", "verify"} {
+		if v, ok := metricObject(t, s, name).Get("medianSeconds"); ok && v != nil {
+			n, _ := strconv.ParseFloat(fmt.Sprint(v), 64)
+			total += n
+		}
+	}
+	whole, _ := metricObject(t, s, "doneToMerged").Get("medianSeconds")
+	if n, _ := strconv.ParseFloat(fmt.Sprint(whole), 64); total > n {
+		t.Errorf("parts add up to %v, done to merged is %v", total, n)
+	}
+}
+
+func TestSummaryLeavesReworkOutOfWaitingForReview(t *testing.T) {
+	es := []Entry{
+		{TS: at(10), Round: 2, Kind: KindDone, Issue: "12", Slot: "ben", PR: "#7"},
+		{TS: at(20), Round: 2, Kind: KindBounce, Issue: "12"},
+		{TS: at(38), Round: 2, Kind: KindReview, PR: "#7", Detail: jsonx.Obj("sha", "abcdef0")},
+		{TS: at(60), Round: 2, Kind: KindMerge, Issue: "12", PR: "#7"},
+	}
+	m := metricObject(t, Fold(es, nil, 2), "waitingForReview")
+	if jsonx.Str(m, "unavailable") == "" {
+		t.Errorf("rework counted as waiting for review: %v", m)
 	}
 }

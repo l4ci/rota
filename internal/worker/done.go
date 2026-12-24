@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -149,7 +150,7 @@ func done(req DoneRequest, dp DoneDeps, res *DoneResult) error {
 			return fail(exitcode.ExitUnavailable, "could not tell whether "+id+" is a minted review: "+err.Error())
 		}
 		if review {
-			return markDone(env, req, dp, sl, recorded, id, res)
+			return markDone(env, req, dp, sl, recorded, id, "", res)
 		}
 	}
 	// Done is the worker's last action: a late edit or commit after it moves
@@ -196,8 +197,8 @@ func done(req DoneRequest, dp DoneDeps, res *DoneResult) error {
 			return err
 		}
 	}
-	donePRSections(env, req, dp, reg, sl, res)
-	return markDone(env, req, dp, sl, recorded, id, res)
+	found := donePRSections(env, req, dp, reg, sl, res)
+	return markDone(env, req, dp, sl, recorded, id, found, res)
 }
 
 type doneBinding struct{ branch, pr string }
@@ -239,11 +240,12 @@ func doneCurrentBranch(env Env, root, dir string, sl *Slot) error {
 // donePRSections is advisory: no open PR or an unreadable forge leaves the
 // gate to check it later. It runs the PR-body refusals the gate would raise
 // (required sections, Approvals against the relay log, closing keyword and
-// partial-slice rules) so a worker fixes them once, before the train.
-func donePRSections(env Env, req DoneRequest, dp DoneDeps, reg Registry, sl *Slot, res *DoneResult) {
+// partial-slice rules) so a worker fixes them once, before the train. It
+// returns the open PR's URL, "" when none was read.
+func donePRSections(env Env, req DoneRequest, dp DoneDeps, reg Registry, sl *Slot, res *DoneResult) string {
 	pr, ok := donePRView(env, req.Root, sl)
 	if !ok {
-		return
+		return ""
 	}
 	body := pr.Body
 	approvals := hasH2(body, "Approvals")
@@ -271,6 +273,7 @@ func donePRSections(env Env, req DoneRequest, dp DoneDeps, reg Registry, sl *Slo
 	if issues != nil {
 		doneClosesWarning(env, dp, sl, pr, req.FinalSlice, res, forge, issues)
 	}
+	return pr.URL
 }
 
 // doneClosesWarning runs the gate's closing check on the PR. The partial-slice
@@ -417,7 +420,7 @@ func doneRed(env Env, req DoneRequest, dp DoneDeps, id, dir string, bundle func(
 // markDone records the done event and moves the slot to done under the registry
 // lock, re-checking the fence and the inbox against the fresh document: a
 // reclaim and reassign, or mail, since the snapshot must not be marked done over.
-func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, recorded doneBinding, id string, res *DoneResult) error {
+func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, recorded doneBinding, id, foundPR string, res *DoneResult) error {
 	changed := false
 	donePR := snap.PR()
 	var fenced, mailErr error
@@ -482,7 +485,7 @@ func markDone(env Env, req DoneRequest, dp DoneDeps, snap *Slot, recorded doneBi
 		return mailErr
 	}
 	if changed {
-		LedgerDone(env, env.Ctx, dp.Accounts, req.PoolRoot, ledger.Entry{Issue: id, Slot: req.Slot, Account: snap.MeteredAccount(), Harness: snap.Kind(), PR: donePR})
+		LedgerDone(env, env.Ctx, dp.Accounts, req.PoolRoot, ledger.Entry{Issue: id, Slot: req.Slot, Account: snap.MeteredAccount(), Harness: snap.Kind(), PR: cmp.Or(donePR, foundPR)})
 	}
 	res.Changed = changed
 	return nil

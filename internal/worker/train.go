@@ -146,8 +146,9 @@ func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.Train
 	})
 	switch {
 	case errors.Is(err, errLandingBusy):
+		note := e.HoldNoter(root)
 		for _, t := range o.Targets {
-			e.NoteHold(root, t, ledger.WaitLandLock)
+			note(t, ledger.WaitLandLock)
 		}
 		res = landing.TrainResult{Base: o.Base, Verdict: landing.GateRunning, Err: err.Error()}
 		err = nil
@@ -1196,7 +1197,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 				landSlot = m.PR
 			}
 		}
-		gr, err := shielded.gateWithInput(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandTier: m.Tier, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round, LandStarted: o.LandStarted, LandQueued: o.LandQueued}, &p.in)
+		gr, err := shielded.gateWithInput(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandTier: m.Tier, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round, LandStarted: o.LandStarted, LandQueued: o.LandQueued, VerdictRepo: o.VerdictRepo}, &p.in)
 		res.Members[i].MergeCommit = gr.MergeCommit
 		if gr.Changed || gr.CheckedHead != "" {
 			res.Members[i].CheckedHead = gr.CheckedHead

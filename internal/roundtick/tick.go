@@ -686,6 +686,7 @@ func (e Env) mergeAll(ctx context.Context, r *Result, targets []string) []Merged
 				}
 				continue
 			}
+			e.noteLeftOut(r, ts, d.Land, remaining)
 			ts = d.Land
 		}
 		out = append(out, land(ts, b)...)
@@ -704,6 +705,20 @@ func fillIDs(cs []roundcfg.FillCandidate) []string {
 		ids[i] = c.ID
 	}
 	return ids
+}
+
+// noteLeftOut records why a due candidate is not in this landing: the tick cap
+// when it was tighter than round.trainMax, else the train was full.
+func (e Env) noteLeftOut(r *Result, due, landing []string, remaining int) {
+	for _, t := range due {
+		switch {
+		case slices.Contains(landing, t):
+		case e.TrainFill.Max == 0 || remaining < e.TrainFill.Max:
+			e.holdAtCap(r, t)
+		default:
+			e.noteHold(t, ledger.WaitTrainFill)
+		}
+	}
 }
 
 // holdAtCap holds a due target over round.autopilotCap, on the tick result and

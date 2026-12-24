@@ -8,7 +8,6 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/ledger"
-	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
@@ -19,25 +18,26 @@ import (
 // of it is best effort: a fact that cannot be read is left out, and no verb
 // fails over it.
 
-// branchRecords are the review verdicts recorded for branch.
-func (e Env) branchRecords(root, branch string) []verdict.Record {
+// branchRecords are the review verdicts recorded for branch, under the key the
+// gate reads: repo is the sub-repo in an umbrella, else "".
+func (e Env) branchRecords(root, repo, branch string) []verdict.Record {
 	if branch == "" {
 		return nil
 	}
-	return verdict.Load(root).Branch(repos.VerdictRepo(e.Git, root, root, ""), branch)
+	return verdict.Load(root).Branch(repo, branch)
 }
 
 // BounceFacts is why branch's PR is sent back at head: cause as given, and the
 // worst finding of the review verdicts at head. An empty cause is derived:
 // a failing verdict at head, else the orchestrator's own call.
-func (e Env) BounceFacts(root, branch, head, cause string) ledger.BounceFacts {
+func (e Env) BounceFacts(root, repo, branch, head, cause string) ledger.BounceFacts {
 	e = e.WithDefaults()
 	f := ledger.BounceFacts{Cause: cause, Head: head}
 	if head == "" {
 		f.Cause = strutil.FirstNonEmpty(cause, ledger.CauseOrchestrator)
 		return f
 	}
-	list := e.branchRecords(root, branch)
+	list := e.branchRecords(root, repo, branch)
 	failing := verdict.BounceFailing(list, head)
 	if f.Cause == "" {
 		f.Cause = ledger.CauseOrchestrator
@@ -93,24 +93,35 @@ func (e Env) NoteReviewStart(root, branch, head string) {
 	e.Ledger().Note(root, entry)
 }
 
-// NoteHold records that a due landing of target (a slot or PR ref) was
-// declined for reason. A declined landing is retried every tick, so one row
-// per PR and reason stands until the PR merges.
-func (e Env) NoteHold(root, target, reason string) {
+// HoldNoter returns the recorder of declined landings: note says that a due
+// landing of target (a slot or PR ref) was declined for reason. A declined
+// landing is retried every tick, so one row per PR and reason stands until the
+// PR merges. The registry and ledger are read once, on the first note, so make
+// one noter per tick or landing attempt.
+func (e Env) HoldNoter(root string) (note func(target, reason string)) {
 	e = e.WithDefaults()
-	t, err := LoadRegistryTolerant(root).GateTarget(target)
-	if err != nil || t.PR == "" {
-		return
+	var reg Registry
+	var es []ledger.Entry
+	var loadErr error
+	loaded := false
+	return func(target, reason string) {
+		if !loaded {
+			loaded, reg = true, LoadRegistryTolerant(root)
+			if es, loadErr = ledger.Load(root); loadErr != nil {
+				fmt.Fprintf(e.Stderr, "rota: landing hold not recorded: %v\n", loadErr)
+			}
+		}
+		if loadErr != nil {
+			return
+		}
+		t, err := reg.GateTarget(target)
+		if err != nil || t.PR == "" || slices.Contains(heldSince(es, t.PR), reason) {
+			return
+		}
+		row := ledger.Entry{Kind: ledger.KindHold, Issue: t.Issue, Slot: t.Name, PR: t.PR, Detail: ledger.HoldDetail(reason)}
+		es = append(es, row)
+		e.Ledger().Note(root, row)
 	}
-	es, err := ledger.Load(root)
-	if err != nil {
-		fmt.Fprintf(e.Stderr, "rota: landing hold not recorded: %v\n", err)
-		return
-	}
-	if slices.Contains(heldSince(es, t.PR), reason) {
-		return
-	}
-	e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindHold, Issue: t.Issue, Slot: t.Name, PR: t.PR, Detail: ledger.HoldDetail(reason)})
 }
 
 // heldSince are the reasons recorded for pr since it last merged. A refused
@@ -136,7 +147,7 @@ func heldSince(es []ledger.Entry, pr string) []string {
 // landingFacts are the facts of a landing of pr that started at started: why
 // it waited, and when it became ready. Ready is the latest review verdict at
 // head, else (no review on record) the worker's latest done.
-func (e Env) landingFacts(root, branch, pr, head string, started time.Time, waitedLock bool) ledger.LandingFacts {
+func (e Env) landingFacts(root, repo, branch, pr, head string, started time.Time, waitedLock bool) ledger.LandingFacts {
 	f := ledger.LandingFacts{StartedAt: started}
 	es, err := ledger.Load(root)
 	if err != nil {
@@ -147,7 +158,7 @@ func (e Env) landingFacts(root, branch, pr, head string, started time.Time, wait
 		f.Waited = append(f.Waited, ledger.WaitLandLock)
 	}
 	if head != "" {
-		for _, r := range verdict.ReadinessReviewsAtHead(e.branchRecords(root, branch), head) {
+		for _, r := range verdict.ReadinessReviewsAtHead(e.branchRecords(root, repo, branch), head) {
 			if at, err := stamp.Parse(r.RecordedAt); err == nil && at.After(f.ReadyAt) {
 				f.ReadyAt = at
 			}
@@ -186,7 +197,7 @@ func (e Env) addTrainLanding(detail *jsonx.Object, root string, o TrainOpts, mem
 			facts.ReadyAt, _ = es[i].ReadyAt()
 			facts.Waited = es[i].Waited()
 		} else {
-			facts = e.landingFacts(root, m.Branch, m.PR, m.CheckedHead, o.LandStarted, o.LandQueued)
+			facts = e.landingFacts(root, o.VerdictRepo, m.Branch, m.PR, m.CheckedHead, o.LandStarted, o.LandQueued)
 		}
 		if !facts.ReadyAt.IsZero() {
 			readyAt[m.PR] = facts.ReadyAt

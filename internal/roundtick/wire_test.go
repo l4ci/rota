@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -304,11 +305,40 @@ func TestTickReportsFillHold(t *testing.T) {
 	}
 }
 
-func TestTargetsOverTheCapAreReportedAsHeld(t *testing.T) {
-	var held []string
-	e := Env{Cap: 1, NoteHold: func(target, reason string) { held = append(held, target+":"+reason) }}
-	e.holdUnreached(&Result{}, []roundcfg.FillGroup{{All: []string{"c"}}}, []string{"b"})
-	if !reflect.DeepEqual(held, []string{"b:cap", "c:cap"}) {
-		t.Errorf("held %v", held)
+// A due candidate the landing leaves out says why: the tick cap when it is the
+// tighter limit, else the full train.
+func TestTickReportsCandidatesLeftOutOfTheTrain(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		cap, max int
+		want     string
+	}{
+		{"tick cap", 1, 4, "dana:cap"},
+		{"train full", 3, 1, "dana:train-fill"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old := time.Date(2026, 10, 30, 7, 0, 0, 0, time.UTC)
+			w := &fakeWorld{info: tracker.PRInfo{State: "OPEN", Base: "main", HeadSHA: "abc1234"}, waiting: []ReadyPR{
+				{PR: "#11", Reviewed: true, ReadySince: old},
+				{PR: "#12", Reviewed: true, ReadySince: old.Add(time.Minute)},
+			}}
+			w.root = gittest.NewRepo(t, "main")
+			path := rotatree.Workers(w.root)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			reg := `{"round":1,"slots":[{"name":"ben","branch":"ben/1-x","base":"main","state":"done","pr":"#11"},{"name":"dana","branch":"dana/2-x","base":"main","state":"done","pr":"#12"}]}`
+			if err := os.WriteFile(path, []byte(reg), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg := Config{Base: "main", MergeApproval: gate.MergeNone}
+			cfg.Settings = roundcfg.Settings{Roster: []string{"ben", "dana"}, TrainFill: roundcfg.TrainFill{Max: tc.max, Minutes: 1}, AutopilotCap: tc.cap}
+			if _, err := Run(context.Background(), NewEnv(w, cfg)); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(w.helds, tc.want) {
+				t.Errorf("holds %v, want %s", w.helds, tc.want)
+			}
+		})
 	}
 }
