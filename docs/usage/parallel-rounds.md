@@ -336,9 +336,11 @@ rota round wind-down                         # re-verify main, park the slots, r
 rota reap --apply                            # delete the merged branches and leftovers
 ```
 
-`rota round wait` returns the slot that needs you, so loop `wait`, `assign` and `gate` until no work is
-left. After every `wait`, give each free slot its next issue before you review: a slot whose worker
-reported done with a PR is free, and `assign` moves its PR to the round's review list. Replace `ben` with the
+`rota round wait` returns the slot that needs you. Repeat the round flow until no work is
+left. After every `wait`, start any due reviewed landing in the background when the land lock is free,
+then give each free slot its next issue before reviewing other PRs. Finish assignments the running
+landing would refuse before starting it (see [Merge train](#merge-train)). A slot whose worker reported
+done with a PR is free, and `assign` moves its PR to the round's review list. Replace `ben` with the
 slot `wait` named, or gate a PR in review by number (`rota worker gate 61 --base main`). Preview `rota reap` without
 `--apply` first.
 

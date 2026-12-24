@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"github.com/l4ci/rota/internal/gittest"
 	"os"
@@ -8,11 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/rotastatetest"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/roundwatch"
+	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -70,6 +73,47 @@ func TestWatchNudgesToAssignBeforeGating(t *testing.T) {
 			}
 			if _, has := res.Data.(*jsonx.Object).Get("assignNudge"); has != tc.want {
 				t.Errorf("assignNudge key present = %v, want %v", has, tc.want)
+			}
+		})
+	}
+}
+
+func TestTrackerWaitWatchAssignmentAdvice(t *testing.T) {
+	dir := workerProject(t, `{"issues":{"source":"github"},"round":{"scope":"open"}}`)
+	deps := withTracker(t, &trackertest.Fake{Issues: []tracker.Issue{{
+		Key: tracker.NumKey(42), Title: "Next task", State: "open", Labels: []string{"type:task"},
+		Body: "## Acceptance\n- [ ] Finish the task.\n",
+	}}})
+	if code, _, errOut := rotaInWith(t, deps, dir, "worker", "pool", "init", "--slots", "1", "--base", "main"); code != 0 {
+		t.Fatalf("pool: %d %s", code, errOut)
+	}
+	useHost(deps, &doneHost{cliHost: cliHost{inSession: true}})
+	brief := filepath.Join(t.TempDir(), "brief.md")
+	write(t, brief, "hello\n")
+	if code, _, errOut := rotaInWith(t, deps, dir, "worker", "dispatch", "w1", "--body-file", brief); code != 0 {
+		t.Fatalf("dispatch: %d %s", code, errOut)
+	}
+	code, waitText, errOut := rotaInWith(t, deps, dir, "round", "wait", "--settle", "0")
+	if code != 0 {
+		t.Fatalf("wait: %d %s %s", code, waitText, errOut)
+	}
+	cd, err := rotastatetest.CommonDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var warnings bytes.Buffer
+	c := &Ctx{Deps: deps, Stderr: &warnings, ctx: context.Background()}
+	watchText := watchResult(c, dir, cd, roundlease.DefaultEnv(), roundwatch.Result{
+		Reason: roundwatch.ReasonChange, Slot: &roundwatch.SlotNews{Slot: "w1", State: "done"},
+	}, nil, "").Text
+	for verb, text := range map[string]string{"wait": waitText, "watch": watchText} {
+		t.Run(verb, func(t *testing.T) {
+			const order = "if a reviewed landing is due and the land lock is free, start it in background first; assign the slot its next issue"
+			if !strings.Contains(text, "rota round assign 42") || !strings.Contains(text, order) {
+				t.Errorf("tracker assignment advice: %s", text)
+			}
+			if strings.Contains(text, "assign before you gate") || strings.Contains(text, "assign while it runs") {
+				t.Errorf("assignment must allow no landing due and defer to a due landing: %s", text)
 			}
 		})
 	}

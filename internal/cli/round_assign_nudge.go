@@ -33,8 +33,8 @@ func (n assignNudge) WhileRunning() string {
 // Text is the nudge line `round wait` and `round watch` print.
 func (n assignNudge) Text() string {
 	if !n.BeforeLanding {
-		return fmt.Sprintf("nudge\tassign\t%s is done, next candidate %s %s; start any due reviewed landing in background first, then %s\t%s",
-			n.Slot, n.ID, n.Title, n.WhileRunning(), n.Command())
+		return fmt.Sprintf("nudge\tassign\t%s is done, next candidate %s %s; if a reviewed landing is due and the land lock is free, start it in background first; assign the slot its next issue\t%s --agent %s",
+			n.Slot, n.ID, n.Title, n.Command(), n.Slot)
 	}
 	return fmt.Sprintf("nudge\tassign\tassign before you gate: %s is done, next candidate %s %s\t%s",
 		n.Slot, n.ID, n.Title, n.Command())
@@ -121,7 +121,7 @@ func warnReadyAssignment(c *Ctx, root string) {
 		if n.BeforeLanding {
 			c.Warn("%s; file-backend assignments must finish before the landing takes the land lock", n.First())
 		} else {
-			c.Warn("start the reviewed landing in background first; %s", n.WhileRunning())
+			c.Warn("%s", n.WhileRunning())
 		}
 	}
 }

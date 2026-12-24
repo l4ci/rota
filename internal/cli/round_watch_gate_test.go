@@ -56,8 +56,8 @@ func TestWatchResultToleratesMissingAndDamagedLedger(t *testing.T) {
 	for _, tc := range []struct {
 		name, ledger, want string
 	}{
-		{"missing", "", "gate cleared (was 2369): assign now"},
-		{"pass", `{"kind":"gate","detail":{"verdict":"pass"}}`, "gate cleared (was 2369): assign now"},
+		{"missing", "", "gate cleared (was 2369): start any due reviewed landing in background first, then assign"},
+		{"pass", `{"kind":"gate","detail":{"verdict":"pass"}}`, "gate cleared (was 2369): start any due reviewed landing in background first, then assign"},
 		{"damaged line before bounce", "broken\n" + `{"kind":"gate","slot":"w3","pr":"#2369","detail":{"verdict":"verify-failed"}}`, "gate failed (was 2369): w3 #2369 verify-failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,10 +107,10 @@ func TestGateReleasedTextAfterAFailedGate(t *testing.T) {
 	if strings.Contains(got, "assign now") || !strings.Contains(got, "gate failed") || !strings.Contains(got, "bounced") {
 		t.Errorf("after a failed gate: %q", got)
 	}
-	if got := gateReleasedText([]ledger.Entry{gateEntry(landing.GatePass, "ac84e06ffff")}, "2369"); got != "gate cleared (was 2369): assign now" {
+	if got := gateReleasedText([]ledger.Entry{gateEntry(landing.GatePass, "ac84e06ffff")}, "2369"); got != "gate cleared (was 2369): start any due reviewed landing in background first, then assign" {
 		t.Errorf("after a pass: %q", got)
 	}
-	if got := gateReleasedText(nil, "2369"); !strings.Contains(got, "assign now") {
+	if got := gateReleasedText(nil, "2369"); got != "gate cleared (was 2369): start any due reviewed landing in background first, then assign" {
 		t.Errorf("no verdict on record: %q", got)
 	}
 }

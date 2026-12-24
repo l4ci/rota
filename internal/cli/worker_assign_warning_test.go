@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"github.com/l4ci/rota/internal/gittest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,15 +29,15 @@ func TestTrackerGateTrainWarnsToAssignWhileLandingRuns(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("run: %d %s %s", code, out, stderr)
 			}
-			const hint = "start the reviewed landing in background first; assign while it runs: rota round assign 42 --agent w1"
-			if !strings.Contains(stderr, hint) {
+			const hint = "assign while it runs: rota round assign 42 --agent w1"
+			if !strings.Contains(stderr, hint) || strings.Contains(stderr, "start the reviewed landing") {
 				t.Errorf("stderr warning: %s", stderr)
 			}
 			var env struct{ Warnings []string }
 			if err := json.Unmarshal([]byte(out), &env); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(strings.Join(env.Warnings, "\n"), hint) {
+			if !slices.Contains(env.Warnings, hint) {
 				t.Errorf("JSON warnings: %v", env.Warnings)
 			}
 		})
