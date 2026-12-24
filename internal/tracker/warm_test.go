@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"sync"
@@ -10,10 +11,11 @@ import (
 )
 
 type warmExec struct {
-	mu    sync.Mutex
-	reads int
-	body  string
-	fail  bool
+	mu     sync.Mutex
+	reads  int
+	body   string
+	fail   bool
+	stderr string
 }
 
 func (w *warmExec) tracker(t *testing.T, opts ...Option) Adapter {
@@ -26,7 +28,7 @@ func (w *warmExec) tracker(t *testing.T, opts ...Option) Adapter {
 		}
 		w.reads++
 		if w.fail {
-			return proc.Result{ExitCode: 1, Stderr: "HTTP 500: flaked"}, nil
+			return proc.Result{ExitCode: 1, Stderr: cmp.Or(w.stderr, "HTTP 500: flaked")}, nil
 		}
 		return proc.Result{Stdout: `[{"id":1,"body":"` + w.body + `"}]`}, nil
 	}
@@ -77,4 +79,42 @@ func TestWarmCommentsSkipsAnUncachedAdapter(t *testing.T) {
 	if w.reads != 0 {
 		t.Errorf("%d reads made for nothing", w.reads)
 	}
+}
+
+// Once the forge says it is rate limited, the read-ahead adds no more calls.
+func TestWarmCommentsStopsWhenRateLimited(t *testing.T) {
+	w := &warmExec{fail: true, stderr: "You have exceeded a secondary rate limit"}
+	tr := w.tracker(t, WithReadCache(NewReadCache()), noSleep)
+	var keys []IssueKey
+	for n := 1; n <= 20; n++ {
+		keys = append(keys, NumKey(n))
+	}
+	WarmComments(context.Background(), tr, keys)
+	if w.reads > readsAtOnce {
+		t.Errorf("%d reads against a rate-limited forge, want at most %d", w.reads, readsAtOnce)
+	}
+}
+
+// Calls made together on a gh without stateReason are each refused once, and
+// each one retries.
+func TestListsMadeTogetherEachRetryWithoutStateReason(t *testing.T) {
+	var refused sync.WaitGroup
+	refused.Add(2)
+	x := func(_ context.Context, cmd proc.Cmd) (proc.Result, error) {
+		if strings.Contains(strings.Join(cmd.Args, " "), "stateReason") {
+			refused.Done()
+			refused.Wait()
+			return proc.Result{ExitCode: 1, Stderr: `Unknown JSON field: "stateReason"`}, nil
+		}
+		return proc.Result{Stdout: "[]"}, nil
+	}
+	tr, err := New(context.Background(), Settings{}, "github", t.TempDir(), WithExec(x, func(string) (string, error) { return "/fake", nil }), noSleep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	Concurrently(2, func(i int) {
+		if _, err := tr.List(context.Background(), ListFilter{State: "closed", Labels: []string{[]string{"a", "b"}[i]}}); err != nil {
+			t.Errorf("list %d: %v", i, err)
+		}
+	})
 }

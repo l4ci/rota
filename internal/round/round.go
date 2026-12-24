@@ -111,9 +111,9 @@ type Env struct {
 	FollowTab func(ctx context.Context, slot, from, to string) error
 	HostName  host.Kind
 	Forge     Forge
-	// SweepClosedClaims lets Reconcile list every closed issue for stray claim
-	// labels. Only `round reconcile` sets it; status, watch and the autopilot
-	// tick stay on label-filtered closed reads.
+	// SweepClosedClaims lets Reconcile sweep closed issues for stray claim and
+	// workflow labels. Only `round reconcile` sets it; status, watch and the
+	// autopilot tick read closed issues by the in-progress label alone.
 	SweepClosedClaims bool
 	// Base is the branch slots are cut from when a slot records none.
 	Base  string

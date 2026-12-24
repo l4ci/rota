@@ -1,12 +1,12 @@
 package round
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/stamp"
 	"slices"
+	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/ledger"
@@ -107,17 +107,21 @@ func (e Env) reconcile(ctx context.Context, root string, apply, propose bool) (O
 	return out, nil
 }
 
-// wholeLister is an issue tracker for which one list per label costs more
-// than one list of every closed issue: Jira reads its labels off its issues,
-// and It's a Plan filters by label after reading them all.
-type wholeLister interface{ PrefersOneClosedList() bool }
+// searchCap is the most rows GitHub search returns. gh filters by label through
+// it, so a filtered list this long may be cut short with nothing to say so.
+const searchCap = 1000
 
 // closedStrays lists the closed issues carrying a claim label or one of
 // ClosedLabels. It asks by label, so its cost follows the labels and their
-// holders, not the number of closed issues.
+// holders, not the number of closed issues. Where a label filter cannot be
+// trusted it reads every closed issue instead, and the caller matches names.
+// An error can come with the issues of the labels that did list.
 func (e Env) closedStrays(ctx context.Context) ([]tracker.Issue, error) {
-	if t, ok := e.Forge.(wholeLister); ok && t.PrefersOneClosedList() {
+	everything := func() ([]tracker.Issue, error) {
 		return e.Forge.List(ctx, tracker.ListFilter{State: "closed"})
+	}
+	if t, ok := e.Forge.(tracker.OneClosedList); ok && t.PrefersOneClosedList() {
+		return everything()
 	}
 	all, err := e.Forge.ListLabels(ctx)
 	if err != nil {
@@ -127,6 +131,11 @@ func (e Env) closedStrays(ctx context.Context) ([]tracker.Issue, error) {
 	var stray []string
 	for _, l := range all {
 		if backlog.IsClaimLabel(l.Name, matcher) || tracker.HasLabel(e.Forge, e.ClosedLabels, l.Name) {
+			// The CLIs read --label as a CSV list and search takes a comma as
+			// "or", so such a name cannot be asked for.
+			if strings.ContainsAny(l.Name, `,"`) {
+				return everything()
+			}
 			stray = append(stray, l.Name)
 		}
 	}
@@ -134,16 +143,15 @@ func (e Env) closedStrays(ctx context.Context) ([]tracker.Issue, error) {
 	errs := make([]error, len(stray))
 	tracker.Concurrently(len(stray), func(i int) {
 		lists[i], errs[i] = e.Forge.List(ctx, tracker.ListFilter{State: "closed", Labels: []string{stray[i]}})
+		if errs[i] != nil {
+			errs[i] = fmt.Errorf("label %q: %w", stray[i], errs[i])
+		}
 	})
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
+	if slices.ContainsFunc(lists, func(l []tracker.Issue) bool { return len(l) >= searchCap }) {
+		return everything()
 	}
-	out := slices.Concat(lists...)
-	// Newest first, as one list would be; an issue with two such labels once.
-	slices.SortStableFunc(out, func(a, b tracker.Issue) int {
-		return cmp.Or(cmp.Compare(b.Num(), a.Num()), cmp.Compare(a.Key, b.Key))
-	})
-	return slices.CompactFunc(out, func(a, b tracker.Issue) bool { return a.Key == b.Key }), nil
+	// An issue with two such labels is here twice; the caller keeps one.
+	return slices.Concat(lists...), errors.Join(errs...)
 }
 
 // findClosedClaimLabels sweeps for closed issues whose only claim marker is a
@@ -156,8 +164,11 @@ func (e Env) findClosedClaimLabels(ctx context.Context, rep *Report) {
 	}
 	closed, err := e.closedStrays(ctx)
 	if err != nil {
-		rep.Warnings = append(rep.Warnings, fmt.Sprintf("closed claim-label sweep skipped: %v", err))
-		return
+		how := "skipped"
+		if len(closed) > 0 {
+			how = "incomplete"
+		}
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("closed claim-label sweep %s: %v", how, err))
 	}
 	seen := map[string]bool{}
 	for _, finding := range rep.Findings {

@@ -514,6 +514,11 @@ func (b bothSides) PrefersOneClosedList() bool {
 	return ok && t.PrefersOneClosedList()
 }
 
+var (
+	_ tracker.OneClosedList = bothSides{}
+	_ tracker.LabelLister   = trustedSides{}
+)
+
 // forgeIssues is what forgeAndIssues hands back: bothSides or trustedSides.
 type forgeIssues interface {
 	tracker.Forge

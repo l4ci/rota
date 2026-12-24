@@ -10,10 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
+	"sync"
 )
 
 // extFixture is one adopted slot on a branch with work on it, plus a
@@ -718,5 +720,203 @@ func TestAgentsSharingATabAreMatchedByNameInEitherOrder(t *testing.T) {
 		if slices.Contains(got["kit"], UnclaimedTab) || slices.Contains(got["w1-p2"], UnclaimedTab) {
 			t.Errorf("reversed=%v: kit's own agent reads unclaimed: %v", reversed, got)
 		}
+	}
+}
+
+type sweepRemote struct {
+	claimLabelRemote
+	mu       *sync.Mutex
+	lists    *[]tracker.ListFilter
+	labelErr error
+}
+
+func (r sweepRemote) List(ctx context.Context, f tracker.ListFilter) ([]tracker.Issue, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	*r.lists = append(*r.lists, f)
+	return r.claimLabelRemote.List(ctx, f)
+}
+
+func (r sweepRemote) ListLabels(ctx context.Context) ([]tracker.Label, error) {
+	if r.labelErr != nil {
+		return nil, r.labelErr
+	}
+	return r.claimLabelRemote.ListLabels(ctx)
+}
+
+func newSweepRemote(issues []tracker.Issue) sweepRemote {
+	return sweepRemote{claimLabelRemote: claimLabelRemote{&trackertest.Fake{Issues: issues}}, mu: &sync.Mutex{}, lists: &[]tracker.ListFilter{}}
+}
+
+// The sweep asks for closed issues by label, so its cost does not grow with
+// the number of closed issues, and still finds claim and workflow labels
+// (#5966 AC-4).
+func TestReconcileSweepNeverListsAllClosedIssues(t *testing.T) {
+	issues := []tracker.Issue{
+		{Key: tracker.NumKey(1), Title: "claim", State: "closed", Labels: []string{"claimed:ben@main"}},
+		{Key: tracker.NumKey(2), Title: "parked", State: "closed", Labels: []string{"needs-human", "claimed:ben@main"}},
+		{Key: tracker.NumKey(3), Title: "plain", State: "closed", Labels: []string{"type:bug"}},
+		{Key: tracker.NumKey(4), Title: "live", State: "open", Labels: []string{"claimed:kit@main"}},
+	}
+	remote := newSweepRemote(issues)
+	e := env([]host.Agent{}, remote)
+	e.Label, e.NeedsHuman, e.SweepClosedClaims = "in-progress", "needs-human", true
+	out, err := e.Reconcile(bg, newRepo(t, nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stale []string
+	for _, f := range out.Drift {
+		if f.Kind == LabelStale {
+			stale = append(stale, f.Issue)
+		}
+	}
+	slices.Sort(stale)
+	if !slices.Equal(stale, []string{"1", "2"}) {
+		t.Errorf("label-stale = %v, want [1 2]", stale)
+	}
+	for _, l := range *remote.lists {
+		if l.State == "closed" && len(l.Labels) == 0 {
+			t.Errorf("listed every closed issue: %+v", l)
+		}
+	}
+}
+
+func TestReconcileSweepWarnsWhenLabelsCannotBeListed(t *testing.T) {
+	remote := newSweepRemote(nil)
+	remote.labelErr = errors.New("labels flaked")
+	e := env([]host.Agent{}, remote)
+	e.Label, e.SweepClosedClaims = "in-progress", true
+	out, err := e.Reconcile(bg, newRepo(t, nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(out.Report.Warnings, func(w string) bool {
+		return strings.Contains(w, "closed claim-label sweep skipped") && strings.Contains(w, "labels flaked")
+	}) {
+		t.Errorf("warnings = %v", out.Report.Warnings)
+	}
+}
+
+type oneListRemote struct{ sweepRemote }
+
+func (oneListRemote) PrefersOneClosedList() bool { return true }
+
+// A tracker that cannot narrow a list cheaply by label is swept with one.
+func TestReconcileSweepUsesOneListWhereLabelsCostMore(t *testing.T) {
+	inner := newSweepRemote([]tracker.Issue{{Key: tracker.NumKey(1), Title: "claim", State: "closed", Labels: []string{"claimed:ben@main"}}})
+	e := env([]host.Agent{}, oneListRemote{inner})
+	e.Label, e.SweepClosedClaims = "in-progress", true
+	out, err := e.Reconcile(bg, newRepo(t, nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unfiltered int
+	for _, l := range *inner.lists {
+		if l.State == "closed" && len(l.Labels) == 0 {
+			unfiltered++
+		}
+	}
+	if unfiltered != 1 || !slices.ContainsFunc(out.Drift, func(f Finding) bool { return f.Kind == LabelStale && f.Issue == "1" }) {
+		t.Errorf("unfiltered closed lists = %d, drift = %+v", unfiltered, out.Drift)
+	}
+}
+
+// cappedRemote cuts a label-filtered closed list at 1000, as GitHub search does.
+type cappedRemote struct{ sweepRemote }
+
+func (r cappedRemote) List(ctx context.Context, f tracker.ListFilter) ([]tracker.Issue, error) {
+	out, err := r.sweepRemote.List(ctx, f)
+	if len(f.Labels) > 0 && len(out) > 1000 {
+		out = out[:1000]
+	}
+	return out, err
+}
+
+func staleIssues(out Outcome) []string {
+	var stale []string
+	for _, f := range out.Drift {
+		if f.Kind == LabelStale {
+			stale = append(stale, f.Issue)
+		}
+	}
+	return stale
+}
+
+// A label list that reaches the search cap is not taken as complete.
+func TestReconcileSweepReadsPastTheSearchCap(t *testing.T) {
+	var issues []tracker.Issue
+	for n := 1; n <= 1001; n++ {
+		issues = append(issues, tracker.Issue{Key: tracker.NumKey(n), Title: "claim", State: "closed", Labels: []string{"claimed:ben@main"}})
+	}
+	e := env([]host.Agent{}, cappedRemote{newSweepRemote(issues)})
+	e.Label, e.SweepClosedClaims = "in-progress", true
+	out, err := e.Reconcile(bg, newRepo(t, nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(staleIssues(out)); got != 1001 {
+		t.Errorf("stale issues found = %d, want 1001", got)
+	}
+}
+
+// splitRemote reads a label filter as gh does: a comma separates names, and a
+// quote is a parse error.
+type splitRemote struct{ sweepRemote }
+
+func (r splitRemote) List(ctx context.Context, f tracker.ListFilter) ([]tracker.Issue, error) {
+	var names []string
+	for _, l := range f.Labels {
+		if strings.Contains(l, `"`) {
+			return nil, errors.New("parse error: bare quote")
+		}
+		names = append(names, strings.Split(l, ",")...)
+	}
+	f.Labels = names
+	return r.sweepRemote.List(ctx, f)
+}
+
+func TestReconcileSweepFindsLabelsTheFilterCannotName(t *testing.T) {
+	e := env([]host.Agent{}, splitRemote{newSweepRemote([]tracker.Issue{
+		{Key: tracker.NumKey(1), Title: "comma", State: "closed", Labels: []string{"claimed:a,b"}},
+		{Key: tracker.NumKey(2), Title: "quote", State: "closed", Labels: []string{`claimed:a"b`}},
+		{Key: tracker.NumKey(3), Title: "plain", State: "closed", Labels: []string{"claimed:ben@main"}},
+	})})
+	e.Label, e.SweepClosedClaims = "in-progress", true
+	out, err := e.Reconcile(bg, newRepo(t, nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := staleIssues(out)
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"1", "2", "3"}) {
+		t.Errorf("stale = %v, warnings = %v", got, out.Report.Warnings)
+	}
+}
+
+type oneLabelFails struct{ sweepRemote }
+
+func (r oneLabelFails) List(ctx context.Context, f tracker.ListFilter) ([]tracker.Issue, error) {
+	if slices.Contains(f.Labels, "claimed:bad@main") {
+		return nil, errors.New("label list flaked")
+	}
+	return r.sweepRemote.List(ctx, f)
+}
+
+func TestReconcileSweepKeepsTheOtherLabelsWhenOneFails(t *testing.T) {
+	e := env([]host.Agent{}, oneLabelFails{newSweepRemote([]tracker.Issue{
+		{Key: tracker.NumKey(1), Title: "bad", State: "closed", Labels: []string{"claimed:bad@main"}},
+		{Key: tracker.NumKey(2), Title: "good", State: "closed", Labels: []string{"claimed:ben@main"}},
+	})})
+	e.Label, e.SweepClosedClaims = "in-progress", true
+	out, err := e.Reconcile(bg, newRepo(t, nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := staleIssues(out); !slices.Equal(got, []string{"2"}) {
+		t.Errorf("stale = %v, want [2]", got)
+	}
+	if !slices.ContainsFunc(out.Report.Warnings, func(w string) bool { return strings.Contains(w, "label list flaked") }) {
+		t.Errorf("warnings = %v", out.Report.Warnings)
 	}
 }

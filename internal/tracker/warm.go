@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 )
 
 // readsAtOnce bounds the forge calls Concurrently runs together: enough to
@@ -38,16 +39,39 @@ type CommentSource interface {
 	Comments(context.Context, IssueKey) ([]Comment, error)
 }
 
+// OneClosedList is an issue tracker for which one list per label costs more
+// than one list of every closed issue: Jira reads its labels off its issues,
+// and It's a Plan filters by label after reading them all.
+type OneClosedList interface{ PrefersOneClosedList() bool }
+
+var (
+	_ OneClosedList = (*Jira)(nil)
+	_ OneClosedList = (*Itsaplan)(nil)
+
+	_ LabelLister = (*GitHub)(nil)
+	_ LabelLister = (*GitLab)(nil)
+	_ LabelLister = (*Jira)(nil)
+	_ LabelLister = (*Linear)(nil)
+	_ LabelLister = (*Itsaplan)(nil)
+)
+
 // WarmComments reads the comments of keys together into the ReadCache, so the
 // checks that then read them one by one do not each wait for the forge. It
 // answers nothing: a failed read is not cached, and the check that needs it
-// reads again and reports the error. An adapter without a cache is left alone,
+// reads again and reports the error. A forge that is rate limiting or cannot be
+// reached gets no further calls from here. An adapter without a cache is left alone,
 // as warming it would only add calls.
 func WarmComments(ctx context.Context, t CommentSource, keys []IssueKey) {
 	if c, ok := t.(commentCacher); !ok || !c.cachesComments() {
 		return
 	}
+	var stop atomic.Bool
 	Concurrently(len(keys), func(i int) {
-		_, _ = t.Comments(ctx, keys[i])
+		if stop.Load() {
+			return
+		}
+		if _, err := t.Comments(ctx, keys[i]); IsKind(err, KindRateLimited) || IsKind(err, KindUnavailable) {
+			stop.Store(true)
+		}
 	})
 }
