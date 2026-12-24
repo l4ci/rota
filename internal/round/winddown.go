@@ -127,6 +127,19 @@ func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts
 	}
 	defer settle()
 
+	// A landing process outlives the watch that started it. The stop keeps it
+	// from starting another merge; the one it runs must land before the base is
+	// verified and the slots are parked.
+	if e.AwaitLanding != nil {
+		note, err := e.AwaitLanding(ctx, cd)
+		if err != nil {
+			return res, err
+		}
+		if note != "" {
+			res.Warnings = append(res.Warnings, note)
+		}
+	}
+
 	// What each slot held, before parking clears it.
 	before := map[string]SlotOutcome{}
 	seen := false // the status read, so an absent external row proves a merge

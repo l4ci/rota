@@ -44,8 +44,8 @@ type Merged struct {
 	// Skip is a member that did not land through no fault of its own (a train
 	// stopped at another member): the next tick tries it again.
 	Skip bool `json:"skip,omitempty"`
-	// Stopped is a target the round's stop kept from starting.
-	Stopped bool `json:"stopped,omitempty"`
+	// Held says why a landing process never started the target.
+	Held string `json:"held,omitempty"`
 	// AlreadyMerged is a target whose PR was on the base before this run: it
 	// landed nothing, so it is neither logged as a merge nor a failure.
 	AlreadyMerged bool   `json:"alreadyMerged,omitempty"`
@@ -462,7 +462,7 @@ func Run(ctx context.Context, e Env) (Result, error) {
 		// The base is as fresh as this landing left it: assign from it before
 		// the next one starts. What did not land waits a tick for its retry.
 		later()
-		targets = e.stillDue(targets, landed)
+		targets = e.stillDue(targets, slots, landed)
 		merge()
 	} else {
 		merge()
@@ -479,16 +479,22 @@ func Run(ctx context.Context, e Env) (Result, error) {
 	return r, phaseErr
 }
 
-// stillDue drops the targets the reported landing already tried and the queued
-// PRs a follow-up has taken since the targets were read.
-func (e Env) stillDue(targets []string, landed *Landing) []string {
+// stillDue drops the targets the reported landing already tried, the queued
+// PRs a follow-up has taken since the targets were read, and the slots of was
+// that hold other work now: a follow-up can take a done reserve slot.
+func (e Env) stillDue(targets []string, was []Slot, landed *Landing) []string {
+	now := e.Slots()
+	moved := func(t string) bool {
+		i := slices.IndexFunc(was, func(s Slot) bool { return s.Name == t })
+		return i >= 0 && !slices.Contains(now, was[i])
+	}
 	var queued []string
 	if e.Queued != nil {
 		queued = e.Queued()
 	}
 	var out []string
 	for _, t := range targets {
-		if _, isPR := worker.PRRefNumber(t); landed.has(t) || isPR && !slices.ContainsFunc(queued, func(q string) bool { return samePR(q, t) }) {
+		if _, isPR := worker.PRRefNumber(t); landed.has(t) || moved(t) || isPR && !slices.ContainsFunc(queued, func(q string) bool { return samePR(q, t) }) {
 			continue
 		}
 		out = append(out, t)
@@ -673,8 +679,8 @@ const stopHold = "round stopped by wind-down; next tick after it resumes"
 func (e Env) settle(r *Result, ms []Merged, heads map[string]string) {
 	for _, m := range ms {
 		switch {
-		case m.Stopped:
-			r.hold(m.Target, stopHold)
+		case m.Held != "":
+			r.hold(m.Target, m.Held)
 		case m.AlreadyMerged:
 		case m.Skip:
 			r.hold(m.Target, strutil.FirstNonEmpty(m.Detail, "did not land through no fault of its own")+"; retried next tick")

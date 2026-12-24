@@ -16,6 +16,9 @@ func TestStartDetachedRunsInItsOwnSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	if fi, err := os.Stat(log); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("log mode %v, %v, want 0600", fi.Mode(), err)
+	}
 	if pgid, err := syscall.Getpgid(pid); err != nil || pgid != pid {
 		t.Fatalf("process group %d (%v), want its own, %d", pgid, err, pid)
 	}

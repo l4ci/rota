@@ -255,4 +255,46 @@ RC=0; OUT=$(ap round tick) || RC=$?
 [ "$RC" = "4" ] && [ "$(echo "$OUT" | jget data.stopped)" = "true" ] || fail "a round winding down (stopped marker) must stop the tick: rc=$RC $OUT"
 pass "a lost lease or a wind-down marker stops tick and watch --autopilot without an error"
 
+# ── a wind-down waits for a landing no watch is armed for (#5946) ──────────
+# ben's PR passes its gate this time. The watch is killed while the gate runs,
+# so only the landing process is left when the wind-down starts.
+python3 - "$TMP_AP/db.json" "$AP_BRANCH" "$AP_HEAD" <<'PY'
+import json, sys
+p, branch, head = sys.argv[1:]
+d = json.load(open(p))
+d["prs"].append({"number": 7, "title": "One", "body": "Closes #1\n\n## Approvals\n\nNone\n\n## Rulings\n\nNone\n\n## Assumptions\n\nNone\n",
+                 "head": branch, "base": "main", "sha": head, "state": "open"})
+json.dump(d, open(p, "w"))
+PY
+apautopilot() { python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("stopped", False) == (sys.argv[2] == "stopped") else 1)' "$CDA/rota/round-autopilot.json" "$1"; }
+python3 - "$CDA/rota/round-autopilot.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+for k in ("stopped", "held", "failedHeads", "reported"):
+    d.pop(k, None)
+json.dump(d, open(p, "w"))
+PY
+rm -f "$TMP_AP/go" "$TMP_AP/started"
+sed 's/^exit 1$/exit 0/' "$TMP_AP/verify.sh" > "$TMP_AP/pass.sh"
+ap config set test.full "[\"sh $TMP_AP/pass.sh\"]" >/dev/null || fail "could not set the passing verification command"
+apslot dana working
+apslot ben done https://github.com/o/r/pull/7
+( cd "$APROJ" && PATH="$AFAKES" ROTA_ROUND_HOLDER_PID="$AHOLD" FAKE_TMUX="$FKA/tmux" FAKE_TRACKER_DB="$TMP_AP/db.json" exec "$ROTA_BIN" --json round watch --autopilot --heartbeat 100 --poll 1 --settle 0 --forge-poll 0 > "$TMP_AP/watch.out" 2>/dev/null ) & APW=$!
+apuntil "the passing gate to start" test -s "$TMP_AP/started"
+kill -KILL "$APW"
+wait "$APW" 2>/dev/null || true
+OUT=$(ap round status) || apfail "round status failed: $OUT"
+[ "$(echo "$OUT" | jget data.landing.state)" = "running" ] && [ "$(echo "$OUT" | jget 'data.landing.targets[0]')" = "ben" ] || apfail "round status must name the running landing: $OUT"
+ap round wind-down --no-verify > "$TMP_AP/wind.out" & APD=$!
+apuntil "the wind-down to stop the autopilot" apautopilot stopped
+sleep 1
+kill -0 "$APD" 2>/dev/null || apfail "wind-down must wait for the running landing: $(cat "$TMP_AP/wind.out")"
+touch "$TMP_AP/go"
+RC=0; wait "$APD" || RC=$?
+git -C "$APROJ" fetch -q origin main
+git -C "$APROJ" merge-base --is-ancestor "$AP_HEAD" origin/main || fail "the landing process should have merged the PR: $(cat "$CDA"/rota/round-landing* 2>/dev/null)"
+grep -q 'landing of ben' "$TMP_AP/wind.out" || fail "wind-down must name the landing it waited for: rc=$RC $(cat "$TMP_AP/wind.out")"
+pass "wind-down waits for a landing that outlived its watch, and round status names it"
+
 rm -rf "${TMP_AP:?}"

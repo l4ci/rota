@@ -168,10 +168,7 @@ func tickData(r roundtick.Result) *jsonx.Object {
 	}
 	setIf(d, "deferred", r.Deferred)
 	if l := r.Landing; l != nil {
-		o := jsonx.NewObject()
-		o.Set("targets", jsonx.Strings(landingNames(l)))
-		o.Set("startedAt", l.StartedAt)
-		d.Set("landing", o)
+		d.Set("landing", landingData(l))
 	}
 	items := func(l []roundtick.Item) []any {
 		out := make([]any, 0, len(l))

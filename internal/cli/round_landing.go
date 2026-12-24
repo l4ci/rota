@@ -3,13 +3,16 @@ package cli
 import (
 	"context"
 	"flag"
+	"fmt"
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
+	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/proc"
-	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/roundtick"
 	"github.com/l4ci/rota/internal/strutil"
@@ -70,7 +73,7 @@ func spawnLanding(root, commonDir, id, base string, holderPID int) (int, error) 
 	if holderPID != 0 {
 		args = append(args, "--holder-pid", strconv.Itoa(holderPID))
 	}
-	return proc.StartDetached(proc.Cmd{Name: self, Args: args, Dir: root}, rotastate.File(commonDir, roundtick.LandingLog))
+	return proc.StartDetached(proc.Cmd{Name: self, Args: args, Dir: root}, roundtick.LandingLog(commonDir, id))
 }
 
 // landings is the store of the round's background landing. background lets a
@@ -81,6 +84,10 @@ func landings(c *Ctx, root, commonDir, base string, background bool) *roundtick.
 	l := &roundtick.Landings{
 		CommonDir: commonDir, Now: d.Now, Identity: lease.Identity, Running: lease.Running,
 		Stop: func(pid int, start uint64) error { return d.EndProcess(pid, start, syscall.SIGTERM) },
+		Round: func() (int, error) {
+			cur, _, err := lease.Read(commonDir)
+			return cur.Round, err
+		},
 		Busy: func(ctx context.Context) string {
 			we := workerEnvCtx(c, ctx)
 			if held, err := we.LandLockHeld(ctx, root); err != nil || !held {
@@ -141,6 +148,85 @@ func (w watchedLanding) Settle() roundtick.Result {
 		w.c.Warn("the landing's outcome was not fully recorded: %v", err)
 	}
 	return r
+}
+
+// awaitLanding waits until no landing process runs, for a wind-down. The note
+// names a landing whose outcome no tick has reported.
+func awaitLanding(ctx context.Context, c *Ctx, root, commonDir string) (string, error) {
+	store := landings(c, root, commonDir, "", false)
+	told := false
+	for {
+		rec, running, err := store.Current()
+		switch {
+		case err != nil:
+			return "", err
+		case rec == nil:
+			return "", nil
+		case !running:
+			return "the landing of " + strings.Join(landingNames(rec), " ") + " is not reported yet (" + landingOutcome(rec) + "); the next autopilot tick reports it", nil
+		}
+		if !told {
+			told = true
+			c.Warn("waiting for the landing of %s, started %s", strings.Join(landingNames(rec), " "), rec.StartedAt)
+		}
+		select {
+		case <-ctx.Done():
+			return "", Unavailable("interrupted while the landing of %s runs; it goes on", strings.Join(landingNames(rec), " "))
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// landingOutcome is one word or reason per target of a landing that ended.
+func landingOutcome(l *roundtick.Landing) string {
+	var out []string
+	for _, m := range l.Results {
+		what := strutil.FirstNonEmpty(m.Held, m.Verdict, m.Detail, "not landed")
+		switch {
+		case m.Landed:
+			what = "merged"
+		case m.AlreadyMerged:
+			what = "already merged"
+		}
+		out = append(out, m.Target+": "+what)
+	}
+	for _, t := range l.Lost() {
+		out = append(out, t.Target+": "+roundtick.LostWhy)
+	}
+	return strings.Join(out, "; ")
+}
+
+// landingStatus adds the background landing to `round status`.
+func landingStatus(c *Ctx, root string, d *jsonx.Object) []string {
+	cd, err := c.CommonDir(root)
+	if err != nil {
+		return nil
+	}
+	rec, running, err := landings(c, root, cd, "", false).Current()
+	if err != nil {
+		c.Warn("%v", err)
+		return nil
+	}
+	if rec == nil {
+		return nil
+	}
+	o := landingData(rec)
+	d.Set("landing", o)
+	names := strings.Join(landingNames(rec), " ")
+	if running {
+		o.Set("state", "running")
+		return []string{fmt.Sprintf("landing\trunning\t%s\tsince %s", names, rec.StartedAt)}
+	}
+	o.Set("state", "unreported")
+	o.Set("outcome", landingOutcome(rec))
+	return []string{fmt.Sprintf("landing\tunreported\t%s\t%s; the next autopilot tick reports it", names, landingOutcome(rec))}
+}
+
+func landingData(l *roundtick.Landing) *jsonx.Object {
+	o := jsonx.NewObject()
+	o.Set("targets", jsonx.Strings(landingNames(l)))
+	o.Set("startedAt", l.StartedAt)
+	return o
 }
 
 func landingNames(l *roundtick.Landing) []string {

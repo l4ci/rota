@@ -8,10 +8,10 @@ import (
 
 // StartDetached starts c in its own session and returns its pid without
 // waiting for it: it survives this process and its terminal. Its output goes
-// to logPath, which is truncated, so nobody waits on an inherited pipe. The
+// to logPath, readable by the user only and truncated, so nobody waits on an inherited pipe. The
 // context, timeout, stdin and output limits of a Cmd do not apply.
 func StartDetached(c Cmd, logPath string) (int, error) {
-	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return 0, err
 	}

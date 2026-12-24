@@ -14,6 +14,7 @@ import (
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -28,11 +29,19 @@ import (
 const (
 	// LandingFile is the record of the background landing, beside StateFile.
 	LandingFile = "round-landing.json"
-	// LandingLog holds the owner's output, for a landing that was lost.
-	LandingLog = "round-landing.log"
 	// KindLandingLost is a target whose landing process ended without a result.
 	KindLandingLost = "landing-lost"
 )
+
+// LandingLog is the output of landing id's owner. Each landing has its own, so
+// the log of a lost one is still there after the next has started; the tick
+// that reports a landing with every result removes it.
+func LandingLog(commonDir, id string) string {
+	return rotastate.File(commonDir, "round-landing-"+id+".log")
+}
+
+// LostWhy says what a target without a result means.
+const LostWhy = "the landing process ended without a result, so the PR may already be merged"
 
 // LandingTarget is one planned merge target and the PR and head it named when
 // the tick planned it.
@@ -89,6 +98,17 @@ func (l *Landing) has(target string) bool {
 	})
 }
 
+// Lost lists the targets without a result, once the owner is gone.
+func (l *Landing) Lost() []LandingTarget {
+	var out []LandingTarget
+	for _, t := range l.Targets() {
+		if !slices.ContainsFunc(l.Results, func(m Merged) bool { return m.Target == t.Target }) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // hasSlot reports whether the plan lands the PR slot s holds now. A slot that
 // took new work since the plan was made is not in it.
 func (l *Landing) hasSlot(s Slot) bool {
@@ -115,6 +135,9 @@ type Landings struct {
 	// Spawn starts the owner of landing id and returns its pid. Nil lands in
 	// the tick itself; a landing another process started is still seen.
 	Spawn func(id string) (int, error)
+	// Round reads the round the lease is for, 0 when there is none. Only the
+	// owner asks.
+	Round func() (int, error)
 	// Busy names what holds the land lock, "" when it is free.
 	Busy func(ctx context.Context) string
 }
@@ -138,16 +161,21 @@ func (l *Landings) Current() (rec *Landing, running bool, err error) {
 	if l == nil {
 		return nil, false, nil
 	}
-	rec, err = l.read()
-	if err != nil || rec == nil || rec.Done {
-		return rec, false, err
+	for {
+		rec, err = l.read()
+		if err != nil || rec == nil || rec.Done {
+			return rec, false, err
+		}
+		if l.Running(rec.Host, rec.PID, rec.Start) {
+			return rec, true, nil
+		}
+		// It may have stored its last result and exited since the read. Another
+		// landing's record says nothing about this owner: look again.
+		again, err := l.read()
+		if err != nil || again == nil || again.ID == rec.ID {
+			return again, false, err
+		}
 	}
-	if l.Running(rec.Host, rec.PID, rec.Start) {
-		return rec, true, nil
-	}
-	// It may have stored its last result and exited since the read.
-	rec, err = l.read()
-	return rec, false, err
 }
 
 func (l *Landings) locked(fn func() error) error {
@@ -238,8 +266,9 @@ func (w *notesWorld) Say(line string)     { w.said = append(w.said, line) }
 func (w *notesWorld) Warn(message string) { w.warned = append(w.warned, message) }
 
 // RunLanding is the owner: it runs the plan of landing id, group by group, and
-// stores each group's results as they come. A stop holds the groups it has not
-// reached.
+// stores each group's results as they come. A stop, or the end of the round,
+// holds the groups it has not reached; so does a slot that has taken other work
+// for that slot's PR.
 func RunLanding(ctx context.Context, p Pass, id string) error {
 	rec, err := p.Landings.update(id, func(*Landing) {})
 	if err != nil {
@@ -252,13 +281,22 @@ func RunLanding(ctx context.Context, p Pass, id string) error {
 	w := &notesWorld{World: p.World(state, false)}
 	e := NewEnv(w, p.Config)
 	for i, g := range rec.Groups {
+		over := p.Landings.over(e, rec.Round)
 		var ms []Merged
-		if e.stopped() != nil {
-			for _, t := range g.names() {
-				ms = append(ms, Merged{Target: t, Stopped: true})
+		var due []string
+		for _, t := range g.Targets {
+			why := over
+			if why == "" {
+				why = e.replaced(t)
 			}
-		} else {
-			ms = e.land(ctx, &Result{}, g.names(), g.Base)
+			if why != "" {
+				ms = append(ms, Merged{Target: t.Target, Held: why})
+			} else {
+				due = append(due, t.Target)
+			}
+		}
+		if len(due) > 0 {
+			ms = append(ms, e.land(ctx, &Result{}, due, g.Base)...)
 		}
 		if _, err := p.Landings.update(id, func(l *Landing) {
 			l.Results = append(l.Results, ms...)
@@ -269,6 +307,40 @@ func RunLanding(ctx context.Context, p Pass, id string) error {
 		}
 	}
 	return nil
+}
+
+// over says why the owner may start nothing more for round, "" while it may.
+// A finished wind-down releases the lease and only then clears the stop, so the
+// stop is read first: one of the two always shows.
+func (l *Landings) over(e Env, round int) string {
+	if e.stopped() != nil {
+		return stopHold
+	}
+	cur, err := l.Round()
+	if err != nil {
+		return "the round lease cannot be read: " + err.Error()
+	}
+	if cur != round {
+		return fmt.Sprintf("round %d has ended", round)
+	}
+	return ""
+}
+
+// replaced says why target t no longer stands for the PR the tick planned, ""
+// while it does. A slot name is resolved when its group starts, which can be
+// long after the plan.
+func (e Env) replaced(t LandingTarget) string {
+	if t.PR == "" {
+		return ""
+	}
+	now, err := e.Target(t.Target)
+	if err != nil {
+		return "cannot confirm that it still stands for " + t.PR + ": " + err.Error()
+	}
+	if !samePR(now.PR, t.PR) {
+		return fmt.Sprintf("planned with %s, holds %s now; not landed", t.PR, strutil.FirstNonEmpty(now.PR, "no PR"))
+	}
+	return ""
 }
 
 // SettleLanding reports a finished landing without a tick: what a watch that
@@ -323,10 +395,15 @@ func (e Env) takeLanding(r *Result, rec *Landing) (*Landing, error) {
 	heads := map[string]string{}
 	for _, t := range rec.Targets() {
 		heads[t.Target] = t.Head
-		if !slices.ContainsFunc(rec.Results, func(m Merged) bool { return m.Target == t.Target }) {
-			r.NeedsYou = append(r.NeedsYou, Item{Kind: KindLandingLost, Target: t.Target,
-				Why: "the landing process ended without a result; the next tick checks the PR again (log: " + rotastate.File(e.landings.CommonDir, LandingLog) + ")"})
-		}
+	}
+	log := LandingLog(e.landings.CommonDir, rec.ID)
+	lost := rec.Lost()
+	for _, t := range lost {
+		r.NeedsYou = append(r.NeedsYou, Item{Kind: KindLandingLost, Target: t.Target,
+			Why: LostWhy + "; the next tick checks it again (log: " + log + ")"})
+	}
+	if len(lost) == 0 {
+		_ = os.Remove(log)
 	}
 	e.settle(r, rec.Results, heads)
 	return rec, nil
