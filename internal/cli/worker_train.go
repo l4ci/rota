@@ -368,7 +368,7 @@ func workerTrain(fs *flag.FlagSet) RunFunc {
 			}
 		}
 		if !*plan && !*noAssignCheck {
-			warnAssignFirst(c, root)
+			warnReadyAssignment(c, root)
 		}
 		run := runTrain(c, root, trainRunOpts{Targets: args, Base: *base, Order: override, Plan: *plan, LandGreen: *landGreen, OnFail: *onFail, NoVerify: *noVerify, FinalSlice: final, Confirm: conf, Approval: req, RequestID: invocationReceipt(c.Context()).ID, Integration: *integration, Onto: *onto})
 		r, err := run.Result, run.Err

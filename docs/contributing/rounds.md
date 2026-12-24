@@ -227,13 +227,19 @@ ref and does not fetch. Add a path to `refs:` when the doc starts describing new
 
 ## Review, merge and completion
 
-Before starting a gate or train, pull main and assign every free slot with a ready
-candidate (`rota round candidates`, then `rota round assign <id> --agent <slot>`).
-Assign first, then land: `round assign` and `round transfer` refuse while the land
-lock is held. The train nudge names an `assign first` step when one is ready;
-`worker gate` and `worker train` also warn on stderr and in JSON `warnings` at
-startup. The warning never changes the verdict. `--no-assign-check` suppresses
-the check for scripted runs; `gate --check-only` and `train --plan` skip it.
+When a reviewed landing is due and the land lock is free, pull main and start its
+gate or train in the background before reconciling, reading status or assigning.
+Fill free slots from `rota round candidates` while it runs. Finish needed
+`round transfer` calls and file-backend assignments before starting: they still
+refuse while any landing holds the lock. An assign to a gated slot that cannot
+move its PR to the review list (such as resuming the same issue) must also happen
+first. A lock with an empty or unreadable holder refuses all assignments.
+
+The train nudge names the landing first and then `assign while it runs`; file
+backends keep an `assign first` step. `worker gate` and `worker train` give the
+same advice on stderr and in JSON `warnings` at startup. The warning never
+changes the verdict. `--no-assign-check` suppresses the check for scripted runs;
+`gate --check-only` and `train --plan` skip it.
 
 - **One merge owner: the orchestrator.** Workers open PRs and stop. The orchestrator merges each
   through `rota worker gate`, which reviews the merged tree. `/rota-ship` never merges in issue mode

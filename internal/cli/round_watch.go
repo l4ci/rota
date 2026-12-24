@@ -368,7 +368,7 @@ func autopilotWatch(c *Ctx, ctx context.Context, env roundwatch.Env, opts roundw
 func gateReleasedText(entries []ledger.Entry, from string) string {
 	en, failed := round.LastGateFailed(entries)
 	if !failed {
-		return fmt.Sprintf("gate cleared (was %s): assign now", from)
+		return fmt.Sprintf("gate cleared (was %s): start any due reviewed landing in background first, then assign", from)
 	}
 	what := strutil.FirstNonEmpty(en.Slot, "a PR")
 	if en.PR != "" {
