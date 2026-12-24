@@ -239,6 +239,10 @@ func readyTrainNudges(c *Ctx, root string) []trainNudge {
 	if len(ns) == 0 {
 		return nil
 	}
+	if left := notLanding(c, root, waiting); len(left) < len(waiting) {
+		waiting = left
+		ns = trainNudgesWithFill(waiting, fill, c.deps().Now())
+	}
 	// The land lock only filters advice. Check it after computing readiness
 	// so an empty result never contends with an actual gate.
 	gate, _ := c.deps().workerEnv().LandGate(c.Context(), root)

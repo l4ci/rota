@@ -125,6 +125,11 @@ type Deps struct {
 	// as it was; an error also leaves the nudge unchanged.
 	TrainPlan func(c *Ctx, root, base string, prs []string) (*landing.TrainPlan, error)
 
+	// SpawnLanding starts the process that owns background landing id for the
+	// autopilot watch and returns its pid (see round_landing.go). Nil lands
+	// inside the watch.
+	SpawnLanding func(root, commonDir, id, base string, holderPID int) (int, error)
+
 	// TrackerOptions apply to every forge CLI the verbs build; a test swaps
 	// in a fake executor here.
 	TrackerOptions []tracker.Option
@@ -208,6 +213,7 @@ func defaultDeps() *Deps {
 		Signals:          newSignals(),
 	}
 	d.TrainPlan = planTrainNudge
+	d.SpawnLanding = spawnLanding
 	d.ProcessUses = func() ([]pidlive.ProcUse, error) {
 		return pidlive.ReadPathUses(context.Background(), d.Proc, os.Getuid())
 	}

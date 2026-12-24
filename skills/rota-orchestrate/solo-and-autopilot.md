@@ -19,6 +19,9 @@ Under `autonomy.level` set to `auto` ([`../references/autonomy.md`](../reference
 
 It returns only for unseen `autopilot.needsYou` items: a blocked, limited or dead slot, a failed gate, a done slot waiting for review verdicts (`awaiting-review`: run `/rota-review` on it), a done slot whose review probe or readiness read failed (`review-unconfirmed`: fetch or git failure, forge read or missing forge config, landing freeze, unreadable records; verdicts may be fine, and a retry helps only the transient causes), drift it won't repair, a merge a policy leaves to you. Those stay yours: answer, escalate, bounce or fix as usual.
 
+- A gate or train it starts runs in its own process, so the watch can return while that landing goes on (`autopilot.landing`, a `landing` line in text). Act on the item and re-arm: the next watch picks the landing up and reports its outcome once. Don't start a gate or train of your own beside it. Until it ends, ticks only report; repairs, assigns and further merges wait.
+- `landing-lost` means the landing process died without a result for that PR. The next tick tries the PR again; if it repeats, read the log it names.
+- Interrupting the watch (SIGINT or SIGTERM) stops the landing too.
 - It never answers a `ROTA-BLOCKED`; a quiet watch is not "no questions".
 - It is still the one watch the Stop hook wants, and a wind-down stops it.
 - `rota round tick` runs one pass by hand.

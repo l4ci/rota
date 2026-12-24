@@ -1059,6 +1059,16 @@ Runs only under `autonomy.level: auto`; under `off` or `roundtrip` both verbs ex
    at `round.batch` open items: the tick assigns nothing and says `batch-full`; gating and merging
    go on, and the next tick assigns once an item has landed.
 
+The watch lands in a separate process, so a landing does not hold up its reports. If a worker
+reports done, blocks or waits for review while a gate or train runs, the watch returns with that
+item and the landing goes on. Re-arm the watch as usual: it picks up the running landing, starts
+no second one, and reports the outcome once, also when the landing ended while no watch was armed.
+Until the landing ends, ticks only report. Repairs, assigns and further merges wait for it, and
+the tick after it does them. A landing process that dies without a result shows up in `needsYou`
+as `landing-lost`, and the next tick tries that PR again. An interrupt (SIGINT or SIGTERM) to the
+watch also stops the landing. A wind-down lets the running gate or train finish and starts nothing
+after it. `rota round tick` by hand still lands in the foreground.
+
 If a manual gate or train is running or waiting for the land lock, the tick
 defers its merges until that work finishes. It reports `deferred`, keeps the
 train nudge visible when reviewed PRs wait, and retries on the next tick.

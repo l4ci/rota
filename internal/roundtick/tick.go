@@ -35,20 +35,22 @@ type Slot struct{ Name, State, Issue, PR string }
 
 // Merged is what the merge step reports for one target.
 type Merged struct {
-	Target string
-	Landed bool
+	Target string `json:"target"`
+	Landed bool   `json:"landed,omitempty"`
 	// Hold is set for a failure only a person can clear, so the next tick does
 	// not re-run the checks on it. A stale or provenance refusal is not held:
 	// the worker fixes it and the PR comes back.
-	Hold bool
+	Hold bool `json:"hold,omitempty"`
 	// Skip is a member that did not land through no fault of its own (a train
 	// stopped at another member): the next tick tries it again.
-	Skip bool
+	Skip bool `json:"skip,omitempty"`
+	// Stopped is a target the round's stop kept from starting.
+	Stopped bool `json:"stopped,omitempty"`
 	// AlreadyMerged is a target whose PR was on the base before this run: it
 	// landed nothing, so it is neither logged as a merge nor a failure.
-	AlreadyMerged bool
-	Verdict       string
-	Detail        string
+	AlreadyMerged bool   `json:"alreadyMerged,omitempty"`
+	Verdict       string `json:"verdict,omitempty"`
+	Detail        string `json:"detail,omitempty"`
 }
 
 // ReviewOutcome is what the review loop did for one done slot. The zero value
@@ -211,6 +213,11 @@ type Env struct {
 	// FailedHeads remembers attempted failures across worker state changes.
 	// Unlike legacy Held entries, these clear only when the PR head changes.
 	FailedHeads map[string]FailedHead
+	// landings is the background landing (see landing.go), nil when the pass
+	// has none; round and warn serve its record.
+	landings *Landings
+	round    int
+	warn     func(string)
 }
 
 // FailedHead binds a failed attempt to the PR identity and head it judged.
@@ -265,6 +272,9 @@ type Result struct {
 	// Deferred says why a merge or assign yielded to running or queued landing
 	// work. The next tick retries; the reason names the holder when known.
 	Deferred string
+	// Landing is the background landing that runs as the tick ends, nil when
+	// none does.
+	Landing *Landing
 	// Holds are due PRs the tick did not start, one line each with the reason:
 	// the autopilot says why it holds instead of leaving the train nudge
 	// unanswered. Not attention items: they never wake the watch.
@@ -316,18 +326,8 @@ func (e Env) audit(r *Result, a Action) {
 	}
 }
 
-// Run does one tick: reconcile, assign-ahead, merge, follow-ups, review,
-// assign.
-//
-// The idle assign comes after the merge so its assignment branches from the
-// gated base (rota-orchestrate, section 6), not from before the merge. Only a
-// done slot whose PR is a merge target is filled before it (assign-ahead): its
-// new branch starts on the base before the train lands, and a later conflict
-// shows as stale at its own gate.
-func Run(ctx context.Context, e Env) (Result, error) {
-	if err := e.stopped(); err != nil {
-		return Result{}, err
-	}
+// newResult is the empty result a tick starts from.
+func (e Env) newResult() Result {
 	r := Result{Observed: e.Observe, Held: map[string]string{}, Reported: map[string]bool{}, FailedHeads: maps.Clone(e.FailedHeads), Filling: map[string]string{}}
 	if r.FailedHeads == nil {
 		r.FailedHeads = map[string]FailedHead{}
@@ -341,6 +341,35 @@ func Run(ctx context.Context, e Env) (Result, error) {
 				delete(r.FailedHeads, target)
 			}
 		}
+	}
+	return r
+}
+
+// Run does one tick: reconcile, assign-ahead, merge, follow-ups, review,
+// assign.
+//
+// With a background landing (landing.go) the same order spreads over ticks:
+// one starts the landing and ends there, the ones beside it only report, and
+// the first after it reports the outcome, runs the steps after the merge and
+// then starts what is due next.
+//
+// The idle assign comes after the merge so its assignment branches from the
+// gated base (rota-orchestrate, section 6), not from before the merge. Only a
+// done slot whose PR is a merge target is filled before it (assign-ahead): its
+// new branch starts on the base before the train lands, and a later conflict
+// shows as stale at its own gate.
+func Run(ctx context.Context, e Env) (Result, error) {
+	if err := e.stopped(); err != nil {
+		return Result{}, err
+	}
+	r := e.newResult()
+	bg, running, err := e.landings.Current()
+	if err != nil {
+		return r, err
+	}
+	if running {
+		e.report(ctx, &r, bg)
+		return r, nil
 	}
 
 	inspection, err := e.Reconcile(ctx)
@@ -366,7 +395,145 @@ func Run(ctx context.Context, e Env) (Result, error) {
 		r.NeedsYou = append(r.NeedsYou, Item{Kind: "drift", Target: f.String(), Why: "drift the autopilot does not repair", Drift: f.Kind})
 	}
 
+	var landed *Landing // the background landing this tick reports
+	if bg != nil {
+		if e.Observe {
+			r.Unknown = append(r.Unknown, Item{Kind: "landing", Target: "round", Why: "a finished landing waits to be reported; execution applies its results first"})
+		} else if landed, err = e.takeLanding(&r, bg); err != nil {
+			return r, err
+		}
+		// The record is gone: whatever fails below, its report is saved.
+		r.merged = landed != nil
+	}
+
 	slots := e.Slots()
+	targets := e.slotItems(ctx, &r, slots, nil)
+	if e.Queued != nil {
+		targets = append(targets, e.Queued()...)
+	}
+
+	// A stop seen after entry halts the phases that act; the tail below still
+	// runs, so the caller saves the state of the work already done. A done
+	// slot whose PR is a merge target takes new work before the merge, so its
+	// worker does not wait for the gate (#4247); what it took stays taken
+	// whatever the merge then does.
+	var ahead aheadOutcome
+	var phaseErr error
+	if r.Stopped = e.stopped(); r.Stopped == nil {
+		if ahead, err = e.assignAhead(ctx, &r, slots, targets); err != nil && !r.merged {
+			return r, err
+		}
+		phaseErr = err
+		targets = ahead.targets
+		if len(ahead.alias) > 0 && e.FillBypass != nil {
+			bypass := e.FillBypass
+			e.FillBypass = func(t string) bool { return bypass(t) || ahead.alias[t] != "" && bypass(ahead.alias[t]) }
+		}
+	}
+	merge := func() {
+		if phaseErr != nil || r.Stopped != nil {
+			return
+		}
+		if r.Stopped = e.stopped(); r.Stopped == nil {
+			phaseErr = e.merge(ctx, &r, targets)
+			r.merged = true
+		}
+	}
+	later := func() {
+		if phaseErr != nil || r.Stopped != nil {
+			return
+		}
+		if r.Stopped = e.stopped(); r.Stopped != nil {
+			return
+		}
+		if e.Capped != nil {
+			r.Capped = e.Capped(ctx)
+		}
+		if e.batchFull(ctx) {
+			r.BatchFull = true
+		}
+		// A follow-up reopens no item, so a full batch does not hold it. A
+		// failure here still runs the tail below: the merge's holds, failed
+		// heads and reported keys are saved, or the next tick would gate the
+		// same red head again (#4988).
+		phaseErr = e.laterPhases(ctx, &r, ahead)
+	}
+	if landed != nil {
+		// The base is as fresh as this landing left it: assign from it before
+		// the next one starts. What did not land waits a tick for its retry.
+		later()
+		targets = e.stillDue(targets, landed)
+		merge()
+	} else {
+		merge()
+		if r.Landing == nil {
+			later()
+		}
+	}
+	if r.Landing != nil {
+		e.keepReported(&r, func(kind, target string) bool {
+			return r.Landing.has(target) || landed == nil && afterLanding(kind)
+		})
+	}
+	e.finish(&r, slots)
+	return r, phaseErr
+}
+
+// stillDue drops the targets the reported landing already tried and the queued
+// PRs a follow-up has taken since the targets were read.
+func (e Env) stillDue(targets []string, landed *Landing) []string {
+	var queued []string
+	if e.Queued != nil {
+		queued = e.Queued()
+	}
+	var out []string
+	for _, t := range targets {
+		if _, isPR := worker.PRRefNumber(t); landed.has(t) || isPR && !slices.ContainsFunc(queued, func(q string) bool { return samePR(q, t) }) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// finish sorts the items and works out which of them no earlier tick reported.
+func (e Env) finish(r *Result, slots []Slot) {
+	sort.SliceStable(r.NeedsYou, func(i, j int) bool { return r.NeedsYou[i].Key() < r.NeedsYou[j].Key() })
+	for _, it := range r.NeedsYou {
+		if it.Kind == KindLandingLost {
+			r.New = append(r.New, it) // each loss is news, a repeated one above all
+			continue
+		}
+		key := it.Key()
+		if it.Drift == round.BranchNoPR {
+			name := strings.TrimPrefix(it.Target, string(it.Drift)+" ")
+			// A missing PR is news again when its slot changes state or
+			// takes another issue, even while the finding stays present.
+			for _, s := range slots {
+				if s.Name == name {
+					key += " " + s.State + " " + s.Issue
+					break
+				}
+			}
+		}
+		r.Reported[key] = true
+		if !e.Reported[key] {
+			r.New = append(r.New, it)
+		}
+	}
+	if e.Observe {
+		r.Held, r.FailedHeads, r.Reported, r.Filling = maps.Clone(e.Held), maps.Clone(e.FailedHeads), maps.Clone(e.Reported), maps.Clone(e.Filling)
+		r.New = nil
+		if len(r.Proposed) > 0 {
+			r.Unknown = append(r.Unknown, Item{Kind: "downstream", Target: "round", Why: "later proposals use the current snapshot; repairs, relays, landings and minted items may change or enable later actions"})
+		}
+	}
+}
+
+// slotItems reports the slots that need attention and the done slots whose PR
+// is not ready, and returns the ones that are: the merge targets. A slot whose
+// PR the running landing holds is left to it.
+func (e Env) slotItems(ctx context.Context, r *Result, slots []Slot, running *Landing) []string {
 	var targets []string
 	for _, s := range slots {
 		switch {
@@ -376,7 +543,7 @@ func Run(ctx context.Context, e Env) (Result, error) {
 				why += " on " + s.Issue
 			}
 			r.NeedsYou = append(r.NeedsYou, Item{Kind: s.State, Target: s.Name, Why: why})
-		case worker.IsDone(s.State) && s.PR != "":
+		case worker.IsDone(s.State) && s.PR != "" && (running == nil || !running.hasSlot(s)):
 			if e.ReviewLoop != nil {
 				out := e.ReviewLoop(ctx, s)
 				if out.Unknown != "" {
@@ -387,7 +554,7 @@ func Run(ctx context.Context, e Env) (Result, error) {
 					r.propose(Action{Action: "review-relay", Target: s.Name, Detail: out.Detail}, "bounce cap, relay authorization and delivery")
 					continue
 				case out.Relayed:
-					e.audit(&r, Action{Action: "review-relay", Target: s.Name, Detail: out.Detail})
+					e.audit(r, Action{Action: "review-relay", Target: s.Name, Detail: out.Detail})
 					continue
 				case out.Pending:
 					r.NeedsYou = append(r.NeedsYou, Item{Kind: "review", Target: s.Name, Why: out.Detail})
@@ -422,76 +589,7 @@ func Run(ctx context.Context, e Env) (Result, error) {
 			targets = append(targets, s.Name)
 		}
 	}
-	if e.Queued != nil {
-		targets = append(targets, e.Queued()...)
-	}
-
-	// A stop seen after entry halts the phases that act; the tail below still
-	// runs, so the caller saves the state of the work already done. A done
-	// slot whose PR is a merge target takes new work before the merge, so its
-	// worker does not wait for the gate (#4247); what it took stays taken
-	// whatever the merge then does.
-	var ahead aheadOutcome
-	var phaseErr error
-	if r.Stopped = e.stopped(); r.Stopped == nil {
-		if ahead, err = e.assignAhead(ctx, &r, slots, targets); err != nil {
-			return r, err
-		}
-		targets = ahead.targets
-		if len(ahead.alias) > 0 && e.FillBypass != nil {
-			bypass := e.FillBypass
-			e.FillBypass = func(t string) bool { return bypass(t) || ahead.alias[t] != "" && bypass(ahead.alias[t]) }
-		}
-		if r.Stopped = e.stopped(); r.Stopped == nil {
-			if err := e.merge(ctx, &r, targets); err != nil {
-				return r, err
-			}
-			r.merged = true
-		}
-	}
-	if r.Stopped == nil {
-		r.Stopped = e.stopped()
-	}
-	if r.Stopped == nil {
-		if e.Capped != nil {
-			r.Capped = e.Capped(ctx)
-		}
-		if e.batchFull(ctx) {
-			r.BatchFull = true
-		}
-		// A follow-up reopens no item, so a full batch does not hold it. A
-		// failure here still runs the tail below: the merge's holds, failed
-		// heads and reported keys are saved, or the next tick would gate the
-		// same red head again (#4988).
-		phaseErr = e.laterPhases(ctx, &r, ahead)
-	}
-	sort.SliceStable(r.NeedsYou, func(i, j int) bool { return r.NeedsYou[i].Key() < r.NeedsYou[j].Key() })
-	for _, it := range r.NeedsYou {
-		key := it.Key()
-		if it.Drift == round.BranchNoPR {
-			name := strings.TrimPrefix(it.Target, string(it.Drift)+" ")
-			// A missing PR is news again when its slot changes state or
-			// takes another issue, even while the finding stays present.
-			for _, s := range slots {
-				if s.Name == name {
-					key += " " + s.State + " " + s.Issue
-					break
-				}
-			}
-		}
-		r.Reported[key] = true
-		if !e.Reported[key] {
-			r.New = append(r.New, it)
-		}
-	}
-	if e.Observe {
-		r.Held, r.FailedHeads, r.Reported, r.Filling = maps.Clone(e.Held), maps.Clone(e.FailedHeads), maps.Clone(e.Reported), maps.Clone(e.Filling)
-		r.New = nil
-		if len(r.Proposed) > 0 {
-			r.Unknown = append(r.Unknown, Item{Kind: "downstream", Target: "round", Why: "later proposals use the current snapshot; repairs, relays, landings and minted items may change or enable later actions"})
-		}
-	}
-	return r, phaseErr
+	return targets
 }
 
 // laterPhases runs the phases after the merge: follow-ups, review and assign.
@@ -560,8 +658,23 @@ func (e Env) merge(ctx context.Context, r *Result, targets []string) error {
 	if len(run) == 0 {
 		return nil
 	}
-	for _, m := range e.mergeAll(ctx, r, run) {
+	if e.background() {
+		return e.startLanding(ctx, r, run, heads)
+	}
+	ms := e.mergeAll(ctx, r, run, func(ts []string, base string) []Merged { return e.land(ctx, r, ts, base) })
+	e.settle(r, ms, heads)
+	return nil
+}
+
+const stopHold = "round stopped by wind-down; next tick after it resumes"
+
+// settle reports what a landing did with each target. heads are the PR heads
+// the targets were judged at.
+func (e Env) settle(r *Result, ms []Merged, heads map[string]string) {
+	for _, m := range ms {
 		switch {
+		case m.Stopped:
+			r.hold(m.Target, stopHold)
 		case m.AlreadyMerged:
 		case m.Skip:
 			r.hold(m.Target, strutil.FirstNonEmpty(m.Detail, "did not land through no fault of its own")+"; retried next tick")
@@ -591,7 +704,6 @@ func (e Env) merge(ctx context.Context, r *Result, targets []string) error {
 			r.NeedsYou = append(r.NeedsYou, heldItem(m.Target, why, e.Head != nil && landing.ClassifyVerdict(m.Verdict).HoldHead))
 		}
 	}
-	return nil
 }
 
 func capHold(n int) string {
@@ -624,7 +736,9 @@ func heldItem(target, why string, atHead bool) Item {
 // vacuous-tests and interaction stay held at that head; provenance failures
 // retry next tick. Under round.reviewLoop auto, routable queued failures go
 // to worker follow-ups; interactions remain the orchestrator's to fix.
-func (e Env) mergeAll(ctx context.Context, r *Result, targets []string) []Merged {
+//
+// do lands one group: at once, or by planning it for an owner process.
+func (e Env) mergeAll(ctx context.Context, r *Result, targets []string, do func(ts []string, base string) []Merged) []Merged {
 	prs := make([]roundcfg.FillPR, len(targets))
 	for i, t := range targets {
 		prs[i] = roundcfg.FillPR{ID: t, Base: e.targetBase(t), Bypass: e.TrainFill.Enabled() && e.FillBypass != nil && e.FillBypass(t)}
@@ -643,11 +757,11 @@ func (e Env) mergeAll(ctx context.Context, r *Result, targets []string) []Merged
 		}
 		if r.Stopped != nil {
 			for _, t := range ts {
-				r.hold(t, "round stopped by wind-down; next tick after it resumes")
+				r.hold(t, stopHold)
 			}
 			return nil
 		}
-		return e.land(ctx, r, ts, base)
+		return do(ts, base)
 	}
 	for i, g := range groups {
 		b := g.Base
