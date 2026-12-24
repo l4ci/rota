@@ -660,9 +660,10 @@ On tmux and classic herdr, `round wait` and `worker poll` can read up to four in
 panes at once. If several workers need attention, Rota checks them in slot order.
 A faster terminal response gives a worker no priority.
 
-When a returned slot is `done` with a PR and a candidate is ready, `round wait` and `round watch` add an
-`assign before you gate` line with the candidate and its `rota round assign` command (`assignNudge` in
-JSON), so the slot works while you review. When two or more reviewed PRs wait on one base they add a
+When a returned slot is `done` with a PR and a candidate is ready, `round wait` and `round watch` add a
+line with the candidate and its `rota round assign` command (`assignNudge` in JSON).
+Start any due reviewed landing first, then assign while it runs; file-backend
+assignments happen before the landing. The slot works while you review. When two or more reviewed PRs wait on one base they add a
 `nudge train` line with the PR numbers and the `rota worker train` command (`trainNudge` in JSON). A PR
 is left out when it has a recorded FAIL review or second-opinion verdict, when a review at its
 current head has a blocking finding or failed item, when the gate sent it back at its current
@@ -1480,13 +1481,19 @@ a GitHub App token instead.
 
 ### Merge train
 
-Before starting a gate or train, pull main and fill every free slot with a ready
-candidate: `rota round candidates`, then `rota round assign <id> --agent <slot>`.
-Train nudges name an `assign first` step when work is ready (JSON
-`trainNudge[].assignFirst`). Both verbs also warn on stderr and in JSON `warnings`
-at startup, naming the slot and assignment command. The warning is advisory;
-`--no-assign-check` skips the lookup for scripted runs. Previews (`gate --check-only`
-and `train --plan`) skip it.
+When reviewed PRs are due and the land lock is free, pull main and start the
+landing in the background before reconciling, reading status or filling free
+slots. Assign ready candidates while it runs. Do needed transfers, file-backend
+assignments and gated-slot resumes that move no PR to the review list before
+starting: the running landing still refuses them. An empty or unreadable lock
+holder also refuses assignments; retry refused operations after the verdict.
+
+Train nudges name the landing first, then `assign while it runs` (JSON
+`trainNudge[].assignWhileRunning`). File backends retain `assign first` and
+`trainNudge[].assignFirst`. Both verbs give the same advice on stderr and in
+JSON `warnings` at startup, naming the slot and assignment command. The warning
+is advisory; `--no-assign-check` skips the lookup for scripted runs. Previews
+(`gate --check-only` and `train --plan`) skip it.
 
 With two or more reviewed PRs waiting on one base, `rota worker train <slot|PR>... --base <branch>` is the
 default way to land them; a single `gate` is for exactly one waiting PR. The train gates them together and
