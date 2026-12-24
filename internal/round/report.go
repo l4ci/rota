@@ -177,6 +177,9 @@ func (e Env) ReportSlot(ctx context.Context, root string, o ReportOpts) (Reporte
 	if kind != "" && moved {
 		held.Kind, held.PR = kind, strutil.FirstNonEmpty(pr, held.PR)
 		if kind == ledger.KindDone {
+			if held.PR == "" {
+				held.PR = e.Worker.OpenPRFor(root, o.Slot)
+			}
 			held.Detail = ledger.HeadroomDetail(worker.LedgerHeadroom(ctx, e.Worker.Accounts(), root, held.Harness, held.Account))
 		}
 		if err := e.Worker.Ledger().AppendErr(root, held); err != nil {

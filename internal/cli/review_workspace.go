@@ -59,6 +59,10 @@ func runReviewPrepare(c *Ctx, args []string, branch string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	// A named branch is a PR review: the ledger times it from here.
+	if root, err := c.Root(); err == nil && branch != "" {
+		c.deps().workerEnv().NoteReviewStart(root, branch, head)
+	}
 	return Result{Data: jsonx.Obj("changed", true, "path", path, "head", head), Text: path}, nil
 }
 

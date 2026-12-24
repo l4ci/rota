@@ -2,6 +2,7 @@ package roundtick
 
 import (
 	"errors"
+	"github.com/l4ci/rota/internal/ledger"
 	"testing"
 	"time"
 
@@ -80,7 +81,7 @@ type fakeBounces struct {
 }
 
 func (f fakeBounces) Count(string) (int, string, error) { return 0, f.head, f.countErr }
-func (fakeBounces) Record(*landing.RoundMemo, string, string, string, int) (worker.BounceRecord, error) {
+func (fakeBounces) Record(*landing.RoundMemo, string, string, ledger.BounceFacts, int) (worker.BounceRecord, error) {
 	return worker.BounceRecord{}, nil
 }
 func (fakeBounces) Clear(string) error { return nil }

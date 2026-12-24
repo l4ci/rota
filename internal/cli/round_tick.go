@@ -359,6 +359,10 @@ func (w *tickWorld) Landing(ctx context.Context, req postgate.Request) (postgate
 // incomplete probe or a read error cannot confirm readiness. An observing
 // world asks the gate for its no-write variant (no fetch, no verdict-report
 // recovery).
+func (w *tickWorld) Held(target, reason string) {
+	w.c.deps().workerEnv().NoteHold(w.root, target, reason)
+}
+
 func (w *tickWorld) ReviewReadiness(slot, base string) (string, bool, bool) {
 	observe := w.observe
 	ctx, stop := w.c.workerContext()

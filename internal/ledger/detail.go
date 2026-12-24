@@ -3,8 +3,10 @@ package ledger
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -47,6 +49,15 @@ const (
 	keyFromAcct    = "fromAccount" // switch
 	keyFromKind    = "fromHarness"
 	keyCheckpoint  = "checkpoint"
+	keyCause       = "cause"     // bounce
+	keySeverity    = "severity"  // bounce
+	keyKind        = "kind"      // bounce: the verdict kind
+	keyHead        = "head"      // bounce
+	keyForced      = "forced"    // bounce
+	keyStartedAt   = "startedAt" // gate, train: when the landing began
+	keyReadyAt     = "readyAt"   // gate: when the PR became ready; train: per PR
+	keyWaited      = "waited"    // gate, train: why the PR waited
+	keyReason      = "reason"    // hold
 
 	// Session keys (SessionDetail, SetUnavailable).
 	keySession        = "session"
@@ -128,8 +139,106 @@ func VerificationDetail(tier string, wallSeconds float64, suites []VerificationS
 	return d
 }
 
-// BounceDetail is the detail of a bounce row: the item's bounce count.
-func BounceDetail(count int) *jsonx.Object { return detail(keyCount, count) }
+// Bounce causes.
+const (
+	CauseReviewVerdict  = "review-verdict"  // a failing review verdict at the head
+	CauseReviewComments = "review-comments" // review input on the PR was relayed
+	CauseFollowUp       = "follow-up"       // a person asked for more on a queued PR
+	CauseOrchestrator   = "orchestrator"    // sent back with no failing verdict at the head
+)
+
+// BounceFacts is why one bounce happened. Severity and Kind come from the
+// review verdicts at Head and stay empty when there are none.
+type BounceFacts struct {
+	Cause, Severity, Kind, Head string
+	Forced                      bool
+}
+
+// BounceDetail is the detail of a bounce row: the item's bounce count and why.
+func BounceDetail(count int, f BounceFacts) *jsonx.Object {
+	return detail(keyCount, count, keyCause, f.Cause, keySeverity, f.Severity, keyKind, f.Kind, keyHead, f.Head, keyForced, f.Forced)
+}
+
+// Reasons a PR waited to land. The set is open: a reader keeps a value it
+// does not know.
+const (
+	WaitTrainFill = "train-fill"
+	WaitLandLock  = "land-lock"
+	WaitCap       = "cap"
+)
+
+// LandingFacts is what a landing row says beyond its verdict. A zero StartedAt
+// or ReadyAt is unknown and left out.
+type LandingFacts struct {
+	StartedAt, ReadyAt time.Time
+	Waited             []string
+}
+
+// AddTo writes the facts on a gate row's detail.
+func (f LandingFacts) AddTo(d *jsonx.Object) {
+	if !f.StartedAt.IsZero() {
+		d.Set(keyStartedAt, stamp.Format(f.StartedAt))
+	}
+	if !f.ReadyAt.IsZero() {
+		d.Set(keyReadyAt, stamp.Format(f.ReadyAt))
+	}
+	if len(f.Waited) > 0 {
+		d.Set(keyWaited, jsonx.Strings(f.Waited))
+	}
+}
+
+// AddTrainLanding writes a train row's facts: one start, the ready time of
+// each PR that has one, and every reason any of them waited.
+func AddTrainLanding(d *jsonx.Object, started time.Time, readyAt map[string]time.Time, waited []string) {
+	LandingFacts{StartedAt: started, Waited: waited}.AddTo(d)
+	if len(readyAt) == 0 {
+		return
+	}
+	o := jsonx.NewObject()
+	for _, pr := range sortedKeys(readyAt) {
+		o.Set(pr, stamp.Format(readyAt[pr]))
+	}
+	d.Set(keyReadyAt, o)
+}
+
+// ReviewDetail is the detail of a review row: the head under review.
+func ReviewDetail(sha string) *jsonx.Object { return detail(keySHA, sha) }
+
+// HoldDetail is the detail of a hold row.
+func HoldDetail(reason string) *jsonx.Object { return detail(keyReason, reason) }
+
+// HoldReason reads a hold row's reason.
+func (e Entry) HoldReason() string { return e.detailStr(keyReason) }
+
+// BounceCause reads a bounce row's cause, "" on rows written before it.
+func (e Entry) BounceCause() string { return e.detailStr(keyCause) }
+
+// Waited reads why a landing row's PR waited.
+func (e Entry) Waited() []string {
+	if e.Detail == nil {
+		return nil
+	}
+	v, _ := e.Detail.Get(keyWaited)
+	list, _ := v.([]any)
+	var out []string
+	for _, x := range list {
+		if s, ok := x.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// StartedAt and ReadyAt read a gate row's times; ok is false when unknown.
+func (e Entry) StartedAt() (time.Time, bool) { return e.detailTime(keyStartedAt) }
+
+// ReadyAt reads when the landed PR became ready.
+func (e Entry) ReadyAt() (time.Time, bool) { return e.detailTime(keyReadyAt) }
+
+func (e Entry) detailTime(key string) (time.Time, bool) {
+	t, err := stamp.Parse(e.detailStr(key))
+	return t, err == nil
+}
 
 // TransferDetail is the detail of a transfer row.
 func TransferDetail(from, capReason string) *jsonx.Object {

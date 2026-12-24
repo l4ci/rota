@@ -1,5 +1,7 @@
 package worker
 
+import "github.com/l4ci/rota/internal/ledger"
+
 import "github.com/l4ci/rota/internal/landing"
 
 // recordBounceVia counts one bounce through the BounceStore production uses and
@@ -15,6 +17,6 @@ func recordBounceCappedVia(e Env, m *landing.RoundMemo, root, issue, slot, head 
 	if err != nil {
 		return 0, false, false, err
 	}
-	r, err := st.Record(m, issue, slot, head, limit)
+	r, err := st.Record(m, issue, slot, ledger.BounceFacts{Head: head}, limit)
 	return r.N, r.Counted, r.Capped, err
 }

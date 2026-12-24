@@ -39,7 +39,11 @@ type fakeWorld struct {
 	// auditReason is the due test-audit suggestion; auditErr fails its read.
 	auditReason []string
 	auditErr    error
+	// helds records the declined landings as "target:reason".
+	helds []string
 }
+
+func (w *fakeWorld) Held(target, reason string) { w.helds = append(w.helds, target+":"+reason) }
 
 func (w *fakeWorld) Observing() bool { return w.observing }
 
@@ -288,5 +292,23 @@ func TestObserveWorldRefusesExecutionAdapters(t *testing.T) {
 	e.Audit(Action{})
 	if got := writes + w.assigns + w.audits + w.landings; got != 0 {
 		t.Fatalf("observation leaked %d writes", got)
+	}
+}
+
+// A tick that declines a due landing says why, at the decision.
+func TestTickReportsFillHold(t *testing.T) {
+	w := &fakeWorld{info: tracker.PRInfo{State: "OPEN", Base: "main", HeadSHA: "abc1234"}, waiting: []ReadyPR{{PR: "#11", Reviewed: true, ReadySince: time.Date(2026, 10, 30, 8, 59, 0, 0, time.UTC)}}}
+	_, gated := tickWorld(t, w)
+	if len(gated) != 0 || !reflect.DeepEqual(w.helds, []string{"ben:train-fill"}) {
+		t.Errorf("gated %v, holds %v, want a train-fill hold on ben", gated, w.helds)
+	}
+}
+
+func TestTargetsOverTheCapAreReportedAsHeld(t *testing.T) {
+	var held []string
+	e := Env{Cap: 1, NoteHold: func(target, reason string) { held = append(held, target+":"+reason) }}
+	e.holdUnreached(&Result{}, []roundcfg.FillGroup{{All: []string{"c"}}}, []string{"b"})
+	if !reflect.DeepEqual(held, []string{"b:cap", "c:cap"}) {
+		t.Errorf("held %v", held)
 	}
 }

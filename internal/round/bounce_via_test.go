@@ -1,5 +1,7 @@
 package round
 
+import "github.com/l4ci/rota/internal/ledger"
+
 import "github.com/l4ci/rota/internal/landing"
 
 import "github.com/l4ci/rota/internal/worker"
@@ -17,6 +19,6 @@ func recordBounceCappedVia(e worker.Env, m *landing.RoundMemo, root, issue, slot
 	if err != nil {
 		return 0, false, false, err
 	}
-	r, err := st.Record(m, issue, slot, head, limit)
+	r, err := st.Record(m, issue, slot, ledger.BounceFacts{Head: head}, limit)
 	return r.N, r.Counted, r.Capped, err
 }

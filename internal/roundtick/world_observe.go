@@ -87,3 +87,6 @@ func (r readOnlyReviewer) Facts(ctx context.Context) (round.Architecture, bool, 
 func (r readOnlyReviewer) Mint(context.Context, round.Architecture) ([]string, error) {
 	return nil, errReadOnlyWorld
 }
+
+// Held records nothing: an observing tick declines no landing.
+func (readOnlyWorld) Held(string, string) {}

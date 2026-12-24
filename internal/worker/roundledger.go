@@ -93,9 +93,30 @@ func LedgerDone(env Env, ctx context.Context, a *Accounts, root string, e ledger
 // LedgerDoneIn is LedgerDone reading the round through m.
 func LedgerDoneIn(env Env, m *landing.RoundMemo, ctx context.Context, a *Accounts, root string, e ledger.Entry) {
 	e.Kind = ledger.KindDone
+	// A worker can be done before any poll recorded its PR on the slot.
+	if e.PR == "" {
+		e.PR = env.OpenPRFor(root, e.Slot)
+	}
 	e.Detail = ledger.HeadroomDetail(LedgerHeadroom(ctx, a, root, e.Harness, e.Account))
 	LedgerSession(env, root, e, e.Detail)
 	LedgerNoteIn(env, m, root, e)
+}
+
+// OpenPRFor is the slot's recorded PR, else the open PR headed by its branch,
+// "" when there is none or the forge cannot say. It adopts nothing.
+func (env Env) OpenPRFor(root, slot string) string {
+	env = env.WithDefaults()
+	s := LoadRegistryTolerant(root).Slot(slot)
+	if s == nil {
+		return ""
+	}
+	if s.PR() != "" {
+		return s.PR()
+	}
+	if pr, ok := donePRView(env, root, s); ok {
+		return pr.URL
+	}
+	return ""
 }
 
 // paneDone is the ledger entry for a slot a pane row just moved to done; ok is
@@ -111,8 +132,12 @@ func paneDone(prev string, s *Slot, r PollRow) (e ledger.Entry, ok bool) {
 // gateLedger records a gate run: one gate entry with the verdict, and a merge
 // entry when the PR landed. A target no slot owns (queued record, external PR)
 // has no slot name.
-func gateLedger(env Env, m *landing.RoundMemo, root string, t GateTarget, res landing.GateResult) {
+func gateLedger(env Env, m *landing.RoundMemo, root string, t GateTarget, res landing.GateResult, run ...GateOpts) {
 	e := ledger.Entry{Kind: ledger.KindGate, Issue: t.Issue, Slot: t.Name, PR: cmp.Or(res.PR, t.PR), Detail: ledger.GateDetailAt(res.Verdict, res.Tier, tierSkipped(res.Skipped), cmp.Or(res.CheckedHead, res.SHA), res.MergeCommit)}
+	if len(run) > 0 && !run[0].LandStarted.IsZero() {
+		env = env.WithDefaults()
+		env.landingFacts(root, cmp.Or(res.Branch, t.Branch), e.PR, cmp.Or(res.CheckedHead, res.SHA), run[0].LandStarted, run[0].LandQueued).AddTo(e.Detail)
+	}
 	rec := env.ledgerIn(m)
 	rec.Note(root, e)
 	switch {
@@ -158,13 +183,18 @@ func (env Env) mergeRecorded(root string, e ledger.Entry) bool {
 // whose landing gate failed, were recorded by that gate. Only the culprit, or
 // the members of an interaction, carry the train's verdict; the others name the
 // culprit.
-func trainLedger(env Env, m *landing.RoundMemo, root, requestID string, res landing.TrainResult, gated map[string]bool) {
+func trainLedger(env Env, o TrainOpts, root string, res landing.TrainResult, gated map[string]bool) {
 	if res.Verdict == "" {
 		return
 	}
+	env = env.WithDefaults()
+	m := o.Round
 	rec := env.ledgerIn(m)
-	rec.Note(root, ledger.Entry{Kind: ledger.KindTrain,
-		Detail: ledger.TrainDetail(res.Verdict, res.Tier, tierSkipped(res.Skipped), requestID)})
+	detail := ledger.TrainDetail(res.Verdict, res.Tier, tierSkipped(res.Skipped), o.RequestID)
+	if !o.LandStarted.IsZero() {
+		env.addTrainLanding(detail, root, o, res.Members)
+	}
+	rec.Note(root, ledger.Entry{Kind: ledger.KindTrain, Detail: detail})
 	for _, culprit := range res.Culprits {
 		gateLedger(env, m, root, GateTarget{Name: culprit.Gate.TargetSlot, Issue: culprit.Gate.Issue, Branch: culprit.Gate.Branch, PR: culprit.PR}, culprit.Gate)
 	}

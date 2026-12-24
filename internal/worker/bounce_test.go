@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"github.com/l4ci/rota/internal/ledger"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -101,23 +102,23 @@ func TestBounceStoreIssue(t *testing.T) {
 	fc := &fakeComments{by: map[tracker.IssueKey][]tracker.Comment{}}
 	main, other := storeOver(t, root, fc), storeOver(t, root, fc)
 
-	if r, err := main.Record(nil, "12", "ben", "aaa", 3); err != nil || r.N != 1 || !r.Counted {
+	if r, err := main.Record(nil, "12", "ben", ledger.BounceFacts{Head: "aaa"}, 3); err != nil || r.N != 1 || !r.Counted {
 		t.Fatalf("first bounce: %+v %v", r, err)
 	}
-	if r, _ := main.Record(nil, "12", "ben", "aaa", 3); r.N != 1 || r.Counted {
+	if r, _ := main.Record(nil, "12", "ben", ledger.BounceFacts{Head: "aaa"}, 3); r.N != 1 || r.Counted {
 		t.Errorf("same head again counts once: %+v", r)
 	}
 	if n, head, _ := other.Count("12"); n != 1 || head != "aaa" {
 		t.Errorf("the other machine reads %d at %q", n, head)
 	}
-	if _, err := main.Record(nil, "12", "ben", "bbb", 3); err != nil {
+	if _, err := main.Record(nil, "12", "ben", ledger.BounceFacts{Head: "bbb"}, 3); err != nil {
 		t.Fatal(err)
 	}
-	r, _ := main.Record(nil, "12", "ben", "ccc", 3)
+	r, _ := main.Record(nil, "12", "ben", ledger.BounceFacts{Head: "ccc"}, 3)
 	if r.N != 3 || !r.Counted {
 		t.Fatalf("third bounce: %+v", r)
 	}
-	if capped, _ := main.Record(nil, "12", "ben", "ddd", 3); !capped.Capped || capped.N != 3 || capped.Counted {
+	if capped, _ := main.Record(nil, "12", "ben", ledger.BounceFacts{Head: "ddd"}, 3); !capped.Capped || capped.N != 3 || capped.Counted {
 		t.Errorf("the cap refuses at 3: %+v", capped)
 	}
 	if err := r.Undo(); err != nil {
@@ -132,7 +133,7 @@ func TestBounceStoreIssue(t *testing.T) {
 	if n, head, _ := other.Count("12"); n != 0 || head != "" {
 		t.Errorf("after clear: %d at %q", n, head)
 	}
-	if r, _ := main.Record(nil, "12", "ben", "aaa", 3); r.N != 1 || !r.Counted {
+	if r, _ := main.Record(nil, "12", "ben", ledger.BounceFacts{Head: "aaa"}, 3); r.N != 1 || !r.Counted {
 		t.Errorf("a head seen before the reset counts again: %+v", r)
 	}
 	if len(fc.by["12"]) == 0 {
@@ -162,7 +163,7 @@ func TestBounceStoreRegistryWithoutSupport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := st.Record(nil, "12", "", "aaa", 2)
+	r, err := st.Record(nil, "12", "", ledger.BounceFacts{Head: "aaa"}, 2)
 	if err != nil || r.N != 1 || !r.Counted {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -267,7 +268,7 @@ func TestBounceStoreHeadSequences(t *testing.T) {
 					for i, head := range tc.heads {
 						// Reopen on every call to check persisted history too.
 						st := storeOver(t, root, fc)
-						r, err := st.Record(nil, "12", "", head, tc.limit)
+						r, err := st.Record(nil, "12", "", ledger.BounceFacts{Head: head}, tc.limit)
 						capped := tc.limit > 0 && previous >= tc.limit
 						if err != nil || r.N != tc.counts[i] || r.Counted != (tc.counts[i] > previous) || r.Capped != capped {
 							t.Errorf("step %d head %q: %+v, %v; want count %d", i, head, r, err, tc.counts[i])
@@ -292,7 +293,7 @@ func TestBounceStoreClearAndUndoHistory(t *testing.T) {
 			st := storeOver(t, root, fc)
 			record := func(head string, want int, counted bool) BounceRecord {
 				t.Helper()
-				r, err := st.Record(nil, "12", "", head, 0)
+				r, err := st.Record(nil, "12", "", ledger.BounceFacts{Head: head}, 0)
 				if err != nil || r.N != want || r.Counted != counted {
 					t.Fatalf("record %q: %+v, %v; want %d counted=%v", head, r, err, want, counted)
 				}
@@ -343,7 +344,7 @@ func TestBounceRegistryLegacyHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, head := range []string{"ABC1234abcdef", "def5678", "abc1234"} {
-		if _, err := st.Record(nil, "12", "", head, 0); err != nil {
+		if _, err := st.Record(nil, "12", "", ledger.BounceFacts{Head: head}, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -351,7 +352,7 @@ func TestBounceRegistryLegacyHistory(t *testing.T) {
 		t.Fatalf("legacy count %d at %q, %v", n, head, err)
 	}
 	prev := LoadRegistryTolerant(root)
-	if _, err := st.Record(nil, "12", "", "fed4321abcdef", 0); err != nil {
+	if _, err := st.Record(nil, "12", "", ledger.BounceFacts{Head: "fed4321abcdef"}, 0); err != nil {
 		t.Fatal(err)
 	}
 	// A caller may have stored the same head in its short spelling.
@@ -372,7 +373,7 @@ func TestBounceStoreIgnoresStrangersMarkers(t *testing.T) {
 	root := bounceRoot(t, `{"issues":{"source":"github"},"round":{"support":"mac"}}`)
 	fc := &fakeComments{by: map[tracker.IssueKey][]tracker.Comment{}}
 	st := storeOver(t, root, fc)
-	if _, err := st.Record(nil, "12", "", "aaa", 3); err != nil {
+	if _, err := st.Record(nil, "12", "", ledger.BounceFacts{Head: "aaa"}, 3); err != nil {
 		t.Fatal(err)
 	}
 	fc.post("12", "mallory", marker.BounceReset())
@@ -393,7 +394,7 @@ func TestBounceStoreCapHoldsAgainstARacingWriter(t *testing.T) {
 	root := bounceRoot(t, `{"issues":{"source":"github"},"round":{"support":"mac"}}`)
 	fc := &fakeComments{by: map[tracker.IssueKey][]tracker.Comment{}}
 	st := storeOver(t, root, fc)
-	if _, err := st.Record(nil, "12", "", "aaa", 2); err != nil {
+	if _, err := st.Record(nil, "12", "", ledger.BounceFacts{Head: "aaa"}, 2); err != nil {
 		t.Fatal(err)
 	}
 	// The other machine counts its bounce between this one's read and write.
@@ -401,7 +402,7 @@ func TestBounceStoreCapHoldsAgainstARacingWriter(t *testing.T) {
 		fc.beforeAdd = nil
 		fc.post("12", "ann", marker.Bounce("bbb"))
 	}
-	r, err := st.Record(nil, "12", "", "ccc", 2)
+	r, err := st.Record(nil, "12", "", ledger.BounceFacts{Head: "ccc"}, 2)
 	if err != nil || !r.Capped || r.Counted || r.N != 2 {
 		t.Fatalf("the late writer was not refused: %+v %v", r, err)
 	}
@@ -446,7 +447,7 @@ func TestBounceStoreFailuresDoNotCount(t *testing.T) {
 	if _, _, err := st.Count("7"); err == nil {
 		t.Error("Count over a failing Comments returned no error")
 	}
-	if rec, err := st.Record(nil, "7", "ben", "abc1234", 3); err == nil || rec.Counted || rec.N != 0 {
+	if rec, err := st.Record(nil, "7", "ben", ledger.BounceFacts{Head: "abc1234"}, 3); err == nil || rec.Counted || rec.N != 0 {
 		t.Errorf("Record over a failing Comments: %+v, %v", rec, err)
 	}
 	if len(fc.by[tracker.NumKey(7)]) != 0 {
@@ -454,7 +455,7 @@ func TestBounceStoreFailuresDoNotCount(t *testing.T) {
 	}
 
 	fc.readErr, fc.addErr = nil, errors.New("forge refused the comment")
-	rec, err := st.Record(nil, "7", "ben", "abc1234", 3)
+	rec, err := st.Record(nil, "7", "ben", ledger.BounceFacts{Head: "abc1234"}, 3)
 	if err == nil || rec.Counted || rec.N != 0 {
 		t.Errorf("Record over a failing AddComment: %+v, %v", rec, err)
 	}
@@ -463,7 +464,7 @@ func TestBounceStoreFailuresDoNotCount(t *testing.T) {
 	}
 
 	fc.addErr = nil
-	if rec, err := st.Record(nil, "7", "ben", "abc1234", 3); err != nil || !rec.Counted || rec.N != 1 {
+	if rec, err := st.Record(nil, "7", "ben", ledger.BounceFacts{Head: "abc1234"}, 3); err != nil || !rec.Counted || rec.N != 1 {
 		t.Errorf("Record after recovery: %+v, %v", rec, err)
 	}
 }

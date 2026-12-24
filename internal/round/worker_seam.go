@@ -22,6 +22,8 @@ type Worker interface {
 	// Ledger is the round ledger's recorder: Note warns when a row is not
 	// written, AppendErr returns the failure for a verb that must exit non-zero.
 	Ledger() *ledger.Recorder
+	OpenPRFor(root, slot string) string
+	BounceFacts(root, branch, head, cause string) ledger.BounceFacts
 
 	GateConfig(root string) worker.GateConfig
 	Verify(ctx context.Context, cfg worker.GateConfig, root, dir string) (worker.VerifyResult, error)
@@ -64,8 +66,12 @@ func (e Env) WithWorkerEnv(w worker.Env) Env {
 	return e
 }
 
-func (w *envWorker) Accounts() *worker.Accounts { return w.Env.Accounts }
-func (w *envWorker) Ledger() *ledger.Recorder   { return w.Env.Ledger() }
+func (w *envWorker) Accounts() *worker.Accounts         { return w.Env.Accounts }
+func (w *envWorker) Ledger() *ledger.Recorder           { return w.Env.Ledger() }
+func (w *envWorker) OpenPRFor(root, slot string) string { return w.Env.OpenPRFor(root, slot) }
+func (w *envWorker) BounceFacts(root, branch, head, cause string) ledger.BounceFacts {
+	return w.Env.BounceFacts(root, branch, head, cause)
+}
 func (w *envWorker) WithAccounts(a *worker.Accounts) Worker {
 	c := *w
 	c.Env.Accounts = a

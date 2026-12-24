@@ -75,7 +75,9 @@ func roundBounce(fs *flag.FlagSet) RunFunc {
 		// still reach the support worker.
 		var posted bool
 		var pr string
-		res, err := worker.Bounce(store, nil, issue, *slot, resolvedHead, set.MaxBounces, func(worker.BounceRecord) (err error) {
+		why := env.BounceFacts(root, target.Branch, resolvedHead, "")
+		why.Forced = *force
+		res, err := worker.Bounce(store, nil, issue, *slot, why, set.MaxBounces, func(worker.BounceRecord) (err error) {
 			posted, pr, err = postSupportBounce(c, env, root, target, resolvedHead)
 			return err
 		})
