@@ -14,7 +14,7 @@ func (runner gateRun) stepRecordLedger(result landing.GateResult) (struct{}, lan
 	}
 
 	if !g.o.CheckOnly {
-		gateLedger(g.e, g.o.Round, g.root, g.resolved, *g.res)
+		gateLedger(g.e, g.o.Round, g.root, g.resolved, *g.res, g.o)
 	}
 	return finish(false, nil)
 }

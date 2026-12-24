@@ -111,8 +111,12 @@ func paneDone(prev string, s *Slot, r PollRow) (e ledger.Entry, ok bool) {
 // gateLedger records a gate run: one gate entry with the verdict, and a merge
 // entry when the PR landed. A target no slot owns (queued record, external PR)
 // has no slot name.
-func gateLedger(env Env, m *landing.RoundMemo, root string, t GateTarget, res landing.GateResult) {
+func gateLedger(env Env, m *landing.RoundMemo, root string, t GateTarget, res landing.GateResult, run ...GateOpts) {
 	e := ledger.Entry{Kind: ledger.KindGate, Issue: t.Issue, Slot: t.Name, PR: cmp.Or(res.PR, t.PR), Detail: ledger.GateDetailAt(res.Verdict, res.Tier, tierSkipped(res.Skipped), cmp.Or(res.CheckedHead, res.SHA), res.MergeCommit)}
+	if len(run) > 0 && !run[0].LandStarted.IsZero() {
+		env = env.WithDefaults()
+		env.landingFacts(root, run[0].VerdictRepo, cmp.Or(res.Branch, t.Branch), e.PR, cmp.Or(res.CheckedHead, res.SHA), run[0].LandStarted, run[0].LandQueued).AddTo(e.Detail)
+	}
 	rec := env.ledgerIn(m)
 	rec.Note(root, e)
 	switch {
@@ -158,13 +162,18 @@ func (env Env) mergeRecorded(root string, e ledger.Entry) bool {
 // whose landing gate failed, were recorded by that gate. Only the culprit, or
 // the members of an interaction, carry the train's verdict; the others name the
 // culprit.
-func trainLedger(env Env, m *landing.RoundMemo, root, requestID string, res landing.TrainResult, gated map[string]bool) {
+func trainLedger(env Env, o TrainOpts, root string, res landing.TrainResult, gated map[string]bool) {
 	if res.Verdict == "" {
 		return
 	}
+	env = env.WithDefaults()
+	m := o.Round
 	rec := env.ledgerIn(m)
-	rec.Note(root, ledger.Entry{Kind: ledger.KindTrain,
-		Detail: ledger.TrainDetail(res.Verdict, res.Tier, tierSkipped(res.Skipped), requestID)})
+	detail := ledger.TrainDetail(res.Verdict, res.Tier, tierSkipped(res.Skipped), o.RequestID)
+	if !o.LandStarted.IsZero() {
+		env.addTrainLanding(detail, root, o, res.Members)
+	}
+	rec.Note(root, ledger.Entry{Kind: ledger.KindTrain, Detail: detail})
 	for _, culprit := range res.Culprits {
 		gateLedger(env, m, root, GateTarget{Name: culprit.Gate.TargetSlot, Issue: culprit.Gate.Issue, Branch: culprit.Gate.Branch, PR: culprit.PR}, culprit.Gate)
 	}

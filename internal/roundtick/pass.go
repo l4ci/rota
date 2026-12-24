@@ -23,6 +23,9 @@ type Pass struct {
 	// World builds the tick's seams from the state loaded for this pass and
 	// the Observe flag.
 	World func(st State, observe bool) World
+	// Landings is the round's background landing; nil means the pass neither
+	// starts nor looks for one.
+	Landings *Landings
 }
 
 // RunPass loads the round's state, applies it to a fresh Env, runs one tick
@@ -39,6 +42,7 @@ func RunPass(ctx context.Context, p Pass) (Result, error) {
 	}
 	e := NewEnv(w, p.Config)
 	state.Apply(&e)
+	e.landings, e.round, e.warn = p.Landings, p.Round, w.Warn
 	r, err := Run(ctx, e)
 	// A failure after the merge still saves what the merge decided (#4988).
 	if err != nil && !r.merged {

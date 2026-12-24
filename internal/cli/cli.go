@@ -294,6 +294,9 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return ExitOK
 	}
+	if len(args) > 0 && args[0] == landingVerb { // internal: see round_landing.go
+		return run(landingTree(), invocationDeps(), args, stdin, stdout, stderr)
+	}
 	return run(Tree(), invocationDeps(), args, stdin, stdout, stderr)
 }
 

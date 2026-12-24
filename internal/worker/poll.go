@@ -382,9 +382,6 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 		if ev := s.Event(); ev != nil && ev.Seq == notified[s.Name()] {
 			s.MarkEventNotified()
 		}
-		if d, ok := paneDone(prev, s, r); ok {
-			dones = append(dones, d)
-		}
 		// A worker can open its PR and never print the sentinel (or print it
 		// without a URL): the slot would stay busy and the gate would not find
 		// the PR. The open PR headed by the slot's own branch is the record.
@@ -392,6 +389,9 @@ func (e Env) Poll(ctx context.Context, root string, o PollOpts) (PollResult, err
 			if url := openPRs[s.Branch()]; url != "" {
 				s.SetPR(url)
 			}
+		}
+		if d, ok := paneDone(prev, s, r); ok {
+			dones = append(dones, d)
 		}
 	}); err != nil {
 		return PollResult{}, err

@@ -75,14 +75,33 @@ func update(commonDir string, round int, fn func(*State)) error {
 
 // SaveState writes what a tick leaves behind.
 func SaveState(commonDir string, round int, r Result) error {
-	return update(commonDir, round, func(s *State) {
-		s.Held, s.Reported = r.Held, nil
-		s.FailedHeads = r.FailedHeads
-		s.Filling = r.Filling
-		for k := range r.Reported {
-			s.Reported = append(s.Reported, k)
+	return update(commonDir, round, func(s *State) { s.remember(r) })
+}
+
+func (s *State) remember(r Result) {
+	s.Held, s.Reported = r.Held, nil
+	s.FailedHeads = r.FailedHeads
+	s.Filling = r.Filling
+	for k := range r.Reported {
+		s.Reported = append(s.Reported, k)
+	}
+	sort.Strings(s.Reported)
+}
+
+// saveIfCurrent is SaveState for a report that may outlive its round: it
+// leaves a cleared state cleared and another round's state alone.
+func saveIfCurrent(commonDir string, round int, r Result) error {
+	p := statePath(commonDir)
+	if _, err := os.Stat(p); os.IsNotExist(err) {
+		return nil
+	}
+	return fsio.Locked(p, fsio.LockTimeout, func() error {
+		cur, found, err := fsio.ReadJSON[State](p)
+		if err != nil || !found || cur.Round != round {
+			return err
 		}
-		sort.Strings(s.Reported)
+		cur.remember(r)
+		return fsio.WriteJSONAtomic(p, cur)
 	})
 }
 

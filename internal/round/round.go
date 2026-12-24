@@ -125,6 +125,10 @@ type Env struct {
 	// Stop is the autopilot's stop state, which WindDown sets, restores or
 	// clears; nil leaves the autopilot alone.
 	Stop AutopilotStop
+	// AwaitLanding waits until no landing process of the autopilot runs and
+	// says what is worth reporting about it, "" for nothing. WindDown calls it
+	// once the autopilot is stopped; nil waits for none.
+	AwaitLanding func(ctx context.Context, commonDir string) (string, error)
 	// Lease reads the orchestrator lease; the zero value is the real process
 	// table and host name.
 	Lease roundlease.Env

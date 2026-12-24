@@ -84,7 +84,7 @@ func TestLedgerRoundIsTheHeldLease(t *testing.T) {
 func TestLedgerNoteFillsSlotFromRegistry(t *testing.T) {
 	dir := ledgerProject(t, `{"name":"ben","task":"12","kind":"claude","account":"work"}`)
 	env := Env{Config: diskConfig, Now: func() time.Time { return ledgerNow }}
-	env.Ledger().Note(dir, ledger.Entry{Kind: ledger.KindBounce, Issue: "12", Detail: ledger.BounceDetail(1)})
+	env.Ledger().Note(dir, ledger.Entry{Kind: ledger.KindBounce, Issue: "12", Detail: ledger.BounceDetail(1, ledger.BounceFacts{})})
 	env.Ledger().Note(dir, ledger.Entry{Kind: ledger.KindGate, Issue: "12", Slot: "ben"})
 	env.Ledger().Note(dir, ledger.Entry{Kind: ledger.KindBounce, Issue: "99"})
 	es, err := ledger.Load(dir)
@@ -265,7 +265,7 @@ func TestTrainLedgerStampsTheVerdictOnTheCulpritOnly(t *testing.T) {
 	dir := ledgerProject(t, `{"name":"b1","branch":"b1","pr":"https://github.com/o/r/pull/1"},{"name":"b2","branch":"b2","pr":"https://github.com/o/r/pull/2"},{"name":"b3","branch":"b3","pr":"https://github.com/o/r/pull/3"}`)
 	res := landing.TrainResult{Verdict: landing.GateVerifyFailed, Culprit: "b2", Landed: []string{"b1"},
 		Members: []landing.TrainMember{{Target: "b1"}, {Target: "b2", Culprit: true}, {Target: "b3"}}}
-	trainLedger(Env{Config: diskConfig, Now: func() time.Time { return ledgerNow }}, nil, dir, "", res, map[string]bool{})
+	trainLedger(Env{Config: diskConfig, Now: func() time.Time { return ledgerNow }}, TrainOpts{}, dir, res, map[string]bool{})
 	verdicts := map[string]string{}
 	es, _ := ledger.Load(dir)
 	for _, e := range es {
@@ -326,7 +326,7 @@ func TestGateAndTrainLedgerRowsTakeTheEnvClock(t *testing.T) {
 	dir := ledgerProject(t, `{"name":"b1","branch":"b1","pr":"https://github.com/o/r/pull/1"},{"name":"b2","branch":"b2","pr":"https://github.com/o/r/pull/2"}`)
 	env := Env{Config: diskConfig, Now: func() time.Time { return ledgerNow }}
 	gateLedger(env, nil, dir, GateTarget{Name: "b1", Branch: "b1"}, landing.GateResult{Verdict: landing.GatePass})
-	trainLedger(env, nil, dir, "", landing.TrainResult{Verdict: landing.GateVerifyFailed, Culprit: "b2", Members: []landing.TrainMember{{Target: "b2", Culprit: true}}}, map[string]bool{})
+	trainLedger(env, TrainOpts{}, dir, landing.TrainResult{Verdict: landing.GateVerifyFailed, Culprit: "b2", Members: []landing.TrainMember{{Target: "b2", Culprit: true}}}, map[string]bool{})
 	es, _ := ledger.Load(dir)
 	if len(es) != 4 { // gate, merge, train outcome, train gate
 		t.Fatalf("entries %+v", es)
@@ -395,7 +395,7 @@ func TestTrainLedgerStampsTheInteractionOnItsMembersOnly(t *testing.T) {
 	dir := ledgerProject(t, `{"name":"b1","branch":"b1","pr":"https://github.com/o/r/pull/1"},{"name":"b2","branch":"b2","pr":"https://github.com/o/r/pull/2"},{"name":"b3","branch":"b3","pr":"https://github.com/o/r/pull/3"}`)
 	res := landing.TrainResult{Verdict: landing.GateInteraction, Interaction: []string{"b1", "b3"},
 		Members: []landing.TrainMember{{Target: "b1"}, {Target: "b2"}, {Target: "b3"}}}
-	trainLedger(Env{Config: diskConfig, Now: func() time.Time { return ledgerNow }}, nil, dir, "", res, map[string]bool{})
+	trainLedger(Env{Config: diskConfig, Now: func() time.Time { return ledgerNow }}, TrainOpts{}, dir, res, map[string]bool{})
 	verdicts := map[string]string{}
 	es, _ := ledger.Load(dir)
 	for _, e := range es {

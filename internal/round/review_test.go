@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -522,5 +523,39 @@ func TestReviewRelayRacingBounceDoesNotPassTheCap(t *testing.T) {
 	}
 	if n := worker.LoadRegistryTolerant(f.root).Bounces("12"); n != o.MaxBounces {
 		t.Fatalf("bounces %d, want the cap %d", n, o.MaxBounces)
+	}
+}
+
+// A batch with a FAIL verdict at the head bounces for the verdict; PR comments
+// alone bounce for the comments.
+func TestReviewRelayRecordsTheBounceCause(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		verdict *worker.ReviewVerdict
+		want    string
+	}{
+		{"comments only", nil, "review-comments"},
+		{"fail verdict", &worker.ReviewVerdict{At: time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC), Text: "review FAIL"}, "review-verdict"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _, o := reviewFx(t)
+			o.Verdict = tc.verdict
+			if _, err := f.env.ReviewRelay(bg, f.root, o); err != nil {
+				t.Fatal(err)
+			}
+			es, err := ledger.Load(f.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, e := range es {
+				if e.Kind == ledger.KindBounce {
+					got = append(got, e.BounceCause())
+				}
+			}
+			if !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("causes %v, want %s", got, tc.want)
+			}
+		})
 	}
 }

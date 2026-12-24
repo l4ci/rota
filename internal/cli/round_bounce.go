@@ -8,6 +8,7 @@ import (
 
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/tracker"
@@ -75,7 +76,9 @@ func roundBounce(fs *flag.FlagSet) RunFunc {
 		// still reach the support worker.
 		var posted bool
 		var pr string
-		res, err := worker.Bounce(store, nil, issue, *slot, resolvedHead, set.MaxBounces, func(worker.BounceRecord) (err error) {
+		why := env.BounceFacts(root, repos.VerdictRepo(c.deps().Git, root, root, c.Repo), target.Branch, resolvedHead, "")
+		why.Forced = *force
+		res, err := worker.Bounce(store, nil, issue, *slot, why, set.MaxBounces, func(worker.BounceRecord) (err error) {
 			posted, pr, err = postSupportBounce(c, env, root, target, resolvedHead)
 			return err
 		})

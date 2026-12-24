@@ -31,6 +31,8 @@ type ReviewOpts struct {
 	Forge ReviewForge
 	// Verdict is a FAIL verdict recorded for the slot's branch, nil for none.
 	Verdict *worker.ReviewVerdict
+	// VerdictRepo keys the verdict store in an umbrella, else "".
+	VerdictRepo string
 	// MaxBounces is round.maxBounces; 0 turns the cap off.
 	MaxBounces int
 	// FreshAt is round.freshAt; 0 turns the fresh transfer off.
@@ -157,7 +159,8 @@ func (e Env) ReviewRelay(ctx context.Context, root string, o ReviewOpts) (Relaye
 		})
 		return err
 	}
-	res, err := worker.Bounce(store, nil, issue, o.Slot, pr.HeadSHA, o.MaxBounces, func(worker.BounceRecord) error {
+	why := e.Worker.BounceFacts(root, o.VerdictRepo, s.Branch(), pr.HeadSHA, relayCause(batch))
+	res, err := worker.Bounce(store, nil, issue, o.Slot, why, o.MaxBounces, func(worker.BounceRecord) error {
 		if _, err := worker.UpdateSlot(root, o.Slot, func(s *worker.Slot) { s.SetReviewSeen(batch.Cursor) }); err != nil {
 			return err
 		}
@@ -190,6 +193,15 @@ func (e Env) ReviewRelay(ctx context.Context, root string, o ReviewOpts) (Relaye
 		}
 	}
 	return out, nil
+}
+
+// relayCause is why a relayed batch bounces the PR: a FAIL verdict in it, else
+// the PR comments alone.
+func relayCause(batch worker.ReviewBatch) string {
+	if batch.Verdict != "" {
+		return ledger.CauseReviewVerdict
+	}
+	return ledger.CauseReviewComments
 }
 
 // freshBrief is the transfer's settled answers file: the last review's findings still
@@ -234,7 +246,8 @@ func (e Env) reviewFresh(ctx context.Context, root string, o ReviewOpts, reg wor
 	prev := out.Bounces
 	var res Transferred
 	var terr error
-	bres, err := worker.Bounce(store, nil, issue, o.Slot, head, o.MaxBounces, func(rec worker.BounceRecord) error {
+	why := e.Worker.BounceFacts(root, o.VerdictRepo, s.Branch(), head, relayCause(batch))
+	bres, err := worker.Bounce(store, nil, issue, o.Slot, why, o.MaxBounces, func(rec worker.BounceRecord) error {
 		res, terr = e.Transfer(ctx, root, o.Board, TransferOpts{
 			Issue: issue, To: to, Decisions: freshBrief(out.PR, o.OpenFindings),
 			Note:       fmt.Sprintf("bounce %d of round.freshAt %d: review input on %s moves to a fresh context", rec.N, o.FreshAt, prLabel(out.PR)),

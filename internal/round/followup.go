@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/worker"
@@ -120,6 +121,8 @@ type ContinueOpts struct {
 	Reserve bool
 	// MaxBounces is round.maxBounces; 0 turns the cap off.
 	MaxBounces int
+	// VerdictRepo keys the verdict store in an umbrella, else "".
+	VerdictRepo string
 }
 
 // Continue starts a follow-up: the queued PR's issue moves to the receiving
@@ -157,7 +160,12 @@ func (e Env) Continue(ctx context.Context, root string, be Board, o ContinueOpts
 	who := strings.Join(u.Humans, ", ")
 	var res Transferred
 	var terr error
-	bres, err := worker.Bounce(store, nil, u.Issue, u.From, u.Head, o.MaxBounces, func(rec worker.BounceRecord) error {
+	branch := ""
+	if q := reg.QueuedIssue(u.Issue); q != nil {
+		branch = q.Branch
+	}
+	why := e.Worker.BounceFacts(root, o.VerdictRepo, branch, u.Head, ledger.CauseFollowUp)
+	bres, err := worker.Bounce(store, nil, u.Issue, u.From, why, o.MaxBounces, func(rec worker.BounceRecord) error {
 		res, terr = e.Transfer(ctx, root, be, TransferOpts{
 			Issue: u.Issue, To: o.To, Reserve: o.Reserve, ReviewSeen: u.Batch.Cursor,
 			Decisions: ReviewRelayText(u.Batch),

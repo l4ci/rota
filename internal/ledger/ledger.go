@@ -52,6 +52,12 @@ const (
 	// under account/harness from now on; detail names the ones it left and the
 	// checkpoint sha7.
 	KindSwitch = "switch"
+	// KindReview records that the review of a PR head started
+	// (`rota review prepare`): detail.sha is the head.
+	KindReview = "review"
+	// KindHold records a landing that was declined: detail.reason says why.
+	// The next landing row of the PR collects the reasons as detail.waited.
+	KindHold = "hold"
 )
 
 // Cap reasons: why an item at round.maxBounces (or round.freshAt) left its slot. They are the
