@@ -404,6 +404,7 @@ func (e Env) InFlightItems(ctx context.Context, root string, be backlog.Backend,
 	var out []InFlight
 	reg := worker.LoadRegistryTolerant(root) // no error return; the verbs that call this read the registry strictly themselves
 	prs := e.openPRFiles(ctx)
+	warmComments(be, inFlightIDs(reg))
 	for _, s := range reg.Slots() {
 		name := s.Name()
 		branch := s.Branch()

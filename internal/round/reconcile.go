@@ -1,7 +1,9 @@
 package round
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/stamp"
 	"slices"
@@ -105,6 +107,45 @@ func (e Env) reconcile(ctx context.Context, root string, apply, propose bool) (O
 	return out, nil
 }
 
+// wholeLister is an issue tracker for which one list per label costs more
+// than one list of every closed issue: Jira reads its labels off its issues,
+// and It's a Plan filters by label after reading them all.
+type wholeLister interface{ PrefersOneClosedList() bool }
+
+// closedStrays lists the closed issues carrying a claim label or one of
+// ClosedLabels. It asks by label, so its cost follows the labels and their
+// holders, not the number of closed issues.
+func (e Env) closedStrays(ctx context.Context) ([]tracker.Issue, error) {
+	if t, ok := e.Forge.(wholeLister); ok && t.PrefersOneClosedList() {
+		return e.Forge.List(ctx, tracker.ListFilter{State: "closed"})
+	}
+	all, err := e.Forge.ListLabels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	matcher := tracker.LabelsFor(e.Forge)
+	var stray []string
+	for _, l := range all {
+		if backlog.IsClaimLabel(l.Name, matcher) || tracker.HasLabel(e.Forge, e.ClosedLabels, l.Name) {
+			stray = append(stray, l.Name)
+		}
+	}
+	lists := make([][]tracker.Issue, len(stray))
+	errs := make([]error, len(stray))
+	tracker.Concurrently(len(stray), func(i int) {
+		lists[i], errs[i] = e.Forge.List(ctx, tracker.ListFilter{State: "closed", Labels: []string{stray[i]}})
+	})
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	out := slices.Concat(lists...)
+	// Newest first, as one list would be; an issue with two such labels once.
+	slices.SortStableFunc(out, func(a, b tracker.Issue) int {
+		return cmp.Or(cmp.Compare(b.Num(), a.Num()), cmp.Compare(a.Key, b.Key))
+	})
+	return slices.CompactFunc(out, func(a, b tracker.Issue) bool { return a.Key == b.Key }), nil
+}
+
 // findClosedClaimLabels sweeps for closed issues whose only claim marker is a
 // claimed: label. Keep this broad read out of Status and its polling callers:
 // only `round reconcile` opts in (SweepClosedClaims). A failed list is a warning,
@@ -113,7 +154,7 @@ func (e Env) findClosedClaimLabels(ctx context.Context, rep *Report) {
 	if e.Forge == nil || slices.Contains(rep.Unavailable, SourceForge) {
 		return
 	}
-	closed, err := e.Forge.List(ctx, tracker.ListFilter{State: "closed"})
+	closed, err := e.closedStrays(ctx)
 	if err != nil {
 		rep.Warnings = append(rep.Warnings, fmt.Sprintf("closed claim-label sweep skipped: %v", err))
 		return

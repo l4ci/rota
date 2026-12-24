@@ -107,6 +107,19 @@ type remoteForge struct{ *fakeRemote }
 // asForge is the Forge side, for Env.Forge.
 func (f *fakeRemote) asForge() Forge { return remoteForge{f} }
 
+// ListLabels reports the labels in use on the fake's items.
+func (f remoteForge) ListLabels(context.Context) ([]tracker.Label, error) {
+	var out []tracker.Label
+	for _, id := range f.order {
+		for _, name := range f.items[id].Labels {
+			if !slices.ContainsFunc(out, func(l tracker.Label) bool { return l.Name == name }) {
+				out = append(out, tracker.Label{Name: name})
+			}
+		}
+	}
+	return out, nil
+}
+
 func (f remoteForge) LabelMatcher() tracker.LabelMatcher {
 	return (tracker.IssueActor{Source: "github"}).LabelMatcher()
 }

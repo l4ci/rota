@@ -73,6 +73,14 @@ type scanForge struct {
 
 func (f scanForge) LabelMatcher() tracker.LabelMatcher { return f.Tracker.LabelMatcher() }
 
+// ListLabels completes round's forge port; the stale-claim read lists none.
+func (f scanForge) ListLabels(ctx context.Context) ([]tracker.Label, error) {
+	if l, ok := f.Tracker.(tracker.LabelLister); ok {
+		return l.ListLabels(ctx)
+	}
+	return nil, nil
+}
+
 func (s RemoteScanner) staleClaims(ctx context.Context, root string, get func(context.Context, string) (Tracker, error)) ([]StaleClaim, []string) {
 	env := s.RoundEnv(ctx)
 	if env.RoundErr != nil {

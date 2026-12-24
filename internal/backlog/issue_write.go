@@ -705,6 +705,22 @@ func (b *Issues) Comments(ref, kind string) ([]Comment, error) {
 	return commentRows(comments, kind), nil
 }
 
+// WarmComments reads the comments of refs together ahead of the checks that
+// read them one by one (tracker.WarmComments). A ref that does not resolve is
+// skipped: its own check reports why.
+func (b *Issues) WarmComments(refs []string) {
+	if _, err := b.tracker(); err != nil {
+		return
+	}
+	var keys []tracker.IssueKey
+	for _, ref := range refs {
+		if is, ok, err := b.lookup(ref); err == nil && ok && !slices.Contains(keys, is.Key) {
+			keys = append(keys, is.Key)
+		}
+	}
+	tracker.WarmComments(b.ctx(), b.Tracker, keys)
+}
+
 // commentRows keeps Comment.Author as a label only; it decides no trust.
 func commentRows(comments []tracker.Comment, kind string) []Comment {
 	rows := []Comment{}

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/l4ci/rota/internal/backlog"
@@ -43,17 +44,22 @@ func (r claimLabelRemote) ClosedNumbers(string) []int { return nil }
 
 type claimLabelListProbe struct {
 	Forge
+	mu    sync.Mutex
 	lists []tracker.ListFilter
 }
 
 func (r *claimLabelListProbe) List(ctx context.Context, filter tracker.ListFilter) ([]tracker.Issue, error) {
+	r.mu.Lock()
 	r.lists = append(r.lists, filter)
+	r.mu.Unlock()
 	return r.Forge.List(ctx, filter)
 }
 
 func TestStatusClosedListsStayFiltered(t *testing.T) {
 	root := newRepo(t, nil)
-	remote := claimLabelRemote{&trackertest.Fake{}}
+	remote := claimLabelRemote{&trackertest.Fake{Issues: []tracker.Issue{
+		{Key: tracker.NumKey(1), Title: "done", State: "closed", Labels: []string{"claimed:ben@main"}},
+	}}}
 	probe := &claimLabelListProbe{Forge: remote}
 	e := env([]host.Agent{}, probe)
 	e.Label = "in-progress"
@@ -87,7 +93,7 @@ func TestStatusClosedListsStayFiltered(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, list := range probe.lists {
-		if list.State == "closed" && len(list.Labels) == 0 {
+		if list.State == "closed" && slices.Equal(list.Labels, []string{"claimed:ben@main"}) {
 			return
 		}
 	}
@@ -221,7 +227,9 @@ func TestReconcileClaimLabelDriftRepairFailure(t *testing.T) {
 // which would skip every other forge repair in the pass.
 func TestClosedClaimSweepFailureKeepsForgeAvailable(t *testing.T) {
 	root := newRepo(t, nil)
-	e := env([]host.Agent{}, closedUnfilteredFails{claimLabelRemote{&trackertest.Fake{}}})
+	e := env([]host.Agent{}, closedSweepFails{claimLabelRemote{&trackertest.Fake{Issues: []tracker.Issue{
+		{Key: tracker.NumKey(1), Title: "done", State: "closed", Labels: []string{"claimed:ben@main"}},
+	}}}})
 	e.Label = "in-progress"
 	e.SweepClosedClaims = true
 	out, err := e.Reconcile(bg, root, true)
@@ -236,11 +244,11 @@ func TestClosedClaimSweepFailureKeepsForgeAvailable(t *testing.T) {
 	}
 }
 
-// closedUnfilteredFails fails only the unfiltered closed list (the sweep).
-type closedUnfilteredFails struct{ Forge }
+// closedSweepFails fails only the closed list of a claim label (the sweep).
+type closedSweepFails struct{ Forge }
 
-func (c closedUnfilteredFails) List(ctx context.Context, f tracker.ListFilter) ([]tracker.Issue, error) {
-	if f.State == "closed" && len(f.Labels) == 0 {
+func (c closedSweepFails) List(ctx context.Context, f tracker.ListFilter) ([]tracker.Issue, error) {
+	if f.State == "closed" && slices.ContainsFunc(f.Labels, func(l string) bool { return strings.HasPrefix(l, "claimed:") }) {
 		return nil, errors.New("closed sweep flaked")
 	}
 	return c.Forge.List(ctx, f)
@@ -285,4 +293,17 @@ func TestReconcileSweepsClosedWorkflowLabels(t *testing.T) {
 	if got := fake.Issues[2].Labels; !slices.Equal(got, []string{"needs-review"}) {
 		t.Errorf("open #3 labels = %v, want unchanged", got)
 	}
+}
+
+// ListLabels reports the labels in use on any issue, as a forge's list does.
+func (r claimLabelRemote) ListLabels(context.Context) ([]tracker.Label, error) {
+	var out []tracker.Label
+	for _, is := range r.Issues {
+		for _, name := range is.Labels {
+			if !slices.ContainsFunc(out, func(l tracker.Label) bool { return l.Name == name }) {
+				out = append(out, tracker.Label{Name: name})
+			}
+		}
+	}
+	return out, nil
 }

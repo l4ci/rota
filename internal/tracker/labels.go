@@ -296,6 +296,9 @@ func (l *Linear) UpsertLabel(ctx context.Context, want Label) error {
 	return nil
 }
 
+// PrefersOneClosedList is set because ListLabels reads every issue.
+func (j *Jira) PrefersOneClosedList() bool { return true }
+
 // ListLabels reports the names used on visible issues in this project. Jira
 // labels have neither independent definitions nor description/color metadata.
 func (j *Jira) ListLabels(ctx context.Context) ([]Label, error) {
@@ -315,6 +318,10 @@ func (j *Jira) ListLabels(ctx context.Context) ([]Label, error) {
 	}
 	return orderedLabels(out), nil
 }
+
+// PrefersOneClosedList is set because List filters labels after reading every
+// issue.
+func (t *Itsaplan) PrefersOneClosedList() bool { return true }
 
 // ListLabels reports the name-only project definitions documented by the API.
 func (t *Itsaplan) ListLabels(ctx context.Context) ([]Label, error) {
