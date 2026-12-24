@@ -1068,7 +1068,7 @@ func workerGate(fs *flag.FlagSet) RunFunc {
 			}
 		}
 		if !*check && !*noAssignCheck {
-			warnAssignFirst(c, root)
+			warnReadyAssignment(c, root)
 		}
 		st := c.trackStatus("gate " + slot)
 		ok := false

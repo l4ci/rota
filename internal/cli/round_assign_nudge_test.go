@@ -127,6 +127,27 @@ func TestTrainNudgeAssignsFreeSlotFirst(t *testing.T) {
 	}
 }
 
+// Tracker-backed assignments can overlap the landing, including a done slot's
+// own PR. The displayed order and JSON must not tell callers to delay it.
+func TestTrainNudgeStartsLandingBeforeAssignment(t *testing.T) {
+	for _, prs := range [][]string{{"11"}, {"11", "12"}} {
+		n := trainNudge{Base: "main", PRs: prs, Assign: &assignNudge{Slot: "w1", ID: "42"}}
+		text := n.Text()
+		landAt := strings.Index(text, n.Command())
+		assignAt := strings.Index(text, "assign while it runs: rota round assign 42 --agent w1")
+		if landAt < 0 || assignAt < landAt || !strings.Contains(text, "in background") {
+			t.Errorf("start landing before assignment: %s", text)
+		}
+		row := trainNudgeData([]trainNudge{n})[0].(*jsonx.Object)
+		if _, ok := row.Get("assignFirst"); ok {
+			t.Error("tracker-backed nudge still says assignFirst")
+		}
+		if _, ok := row.Get("assignWhileRunning"); !ok {
+			t.Error("missing concurrent assignment in JSON")
+		}
+	}
+}
+
 // With account placement on, a free slot whose old account has no login still
 // takes work, so the advice names it as assign would (#4320).
 func TestAssignFirstAdviceFollowsAccountPlacement(t *testing.T) {

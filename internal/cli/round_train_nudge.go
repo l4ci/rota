@@ -99,7 +99,11 @@ func (n trainNudge) conflictLine(c landing.TrainConflict) string {
 func (n trainNudge) trainLine() string {
 	command := n.Command()
 	if n.Assign != nil {
-		command = n.Assign.First() + "; then " + command
+		if n.Assign.BeforeLanding {
+			command = n.Assign.First() + "; then " + command
+		} else {
+			command += " (in background); " + n.Assign.WhileRunning()
+		}
 	}
 	reason := ""
 	if n.Reason != "" {
@@ -563,7 +567,11 @@ func trainNudgeData(ns []trainNudge) []any {
 		if n.Assign != nil {
 			a := n.Assign.data()
 			a.Set("command", n.Assign.Command()+" --agent "+n.Assign.Slot)
-			o.Set("assignFirst", a)
+			key := "assignWhileRunning"
+			if n.Assign.BeforeLanding {
+				key = "assignFirst"
+			}
+			o.Set(key, a)
 		}
 		rows = append(rows, o)
 	}
