@@ -16,7 +16,7 @@ config.go|10_update.sh 15_umbrella.sh 28_config_set.sh 53_config_show.sh 76_conf
 connect.go|none: no smoke section invokes connect; covered by CLI package tests
 debug.go|36_debug_iron_law.sh 154_debug_session.sh 17_misc.sh 80_iron_law.sh
 debug_identity.go|36_debug_iron_law.sh 154_debug_session.sh
-decisions.go|03_decisions.sh 38_qa.sh 140_topics_partial_match.sh 162_map_stale.sh
+decisions.go|03_decisions.sh 38_qa.sh 140_topics_partial_match.sh 162_map_stale.sh 21_loop.sh
 deps.go|13_helpers.sh
 deps_release.go|74_init.sh
 deps_rotatest.go|74_init.sh
@@ -93,6 +93,7 @@ round_config.go|85_round_start.sh
 round_env.go|85_round_start.sh
 round_escalate.go|84_round_escalate.sh
 round_freeze.go|172_round_freeze.sh
+round_landing.go|114_round_autopilot.sh
 round_needs_you.go|82_round_status.sh
 round_pick.go|none: no smoke section invokes round pick; covered by CLI package tests
 round_reclaim.go|87_round_return.sh 157_stale_attempt_fence.sh
@@ -136,7 +137,7 @@ verdict.go|78_verdicts.sh
 verdict_lookup.go|78_verdicts.sh
 verdict_report.go|78_verdicts.sh
 work.go|none: no smoke section invokes work start; covered by CLI package tests
-worker.go|49_worker_dispatch.sh 67_worker_reset_guard.sh 131_gate_closes.sh 146_gate_review_missing.sh
+worker.go|49_worker_dispatch.sh 67_worker_reset_guard.sh 131_gate_closes.sh 146_gate_review_missing.sh 118_worker_ci_gate.sh 123_worker_env_setup.sh 126_worker_no_verify.sh 143_slot_ports.sh
 worker_adopt.go|134_gate_external_pr.sh
 worker_dispatch_task.go|49_worker_dispatch.sh 110_dispatch_submit.sh
 worker_done.go|121_worker_done.sh
@@ -144,7 +145,7 @@ worker_inbox.go|121_worker_done.sh
 worker_refs.go|68_gate_pushed_refs.sh
 worker_reply.go|49_worker_dispatch.sh
 worker_send.go|none: no smoke section invokes worker send; covered by CLI package tests
-worker_train.go|111_worker_train.sh 142_worker_train_order.sh
+worker_train.go|111_worker_train.sh 142_worker_train_order.sh 118_worker_ci_gate.sh 126_worker_no_verify.sh
 worker_train_cancel.go|111_worker_train.sh
 worker_train_integration.go|111_worker_train.sh
 worker_verified.go|89_dry_round.sh
