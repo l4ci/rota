@@ -79,6 +79,7 @@ const NeedsInfoLabel = labels.NeedsInfo
 // label repair, writes. tracker.Adapter satisfies it.
 type Forge interface {
 	tracker.LabelSource
+	tracker.LabelLister
 	OpenPRs(ctx context.Context) ([]tracker.PR, error)
 	MergedPRs(ctx context.Context, branch string) ([]tracker.PR, error)
 	PRState(ctx context.Context, pr int) (string, error)
@@ -110,9 +111,9 @@ type Env struct {
 	FollowTab func(ctx context.Context, slot, from, to string) error
 	HostName  host.Kind
 	Forge     Forge
-	// SweepClosedClaims lets Reconcile list every closed issue for stray claim
-	// labels. Only `round reconcile` sets it; status, watch and the autopilot
-	// tick stay on label-filtered closed reads.
+	// SweepClosedClaims lets Reconcile sweep closed issues for stray claim and
+	// workflow labels. Only `round reconcile` sets it; status, watch and the
+	// autopilot tick read closed issues by the in-progress label alone.
 	SweepClosedClaims bool
 	// Base is the branch slots are cut from when a slot records none.
 	Base  string
@@ -557,6 +558,7 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 
 	rep.Findings = append(rep.Findings, itemTimeoutFindings(rows, e.Round.ItemTimeoutMinutes, reg.ItemStart, e.Now)...)
 
+	warmComments(e.Board, claimIDs(reg, rows, slotObj))
 	findings, warnings := claimFindings(ctx, e.Board, reg, rows, slotObj, reg.PRs(), labelled, fs.claimLabelled, labelsOK)
 	rep.Findings = append(rep.Findings, findings...)
 	rep.Warnings = append(rep.Warnings, warnings...)
@@ -576,6 +578,7 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 				claimedItems = append(claimedItems, it)
 			}
 		}
+		warmComments(e.Board, e.staleClaimIDs(root, e.Board, claimedItems))
 		staleClaims, warnings := e.staleClaims(ctx, root, e.Board, claimedItems, snapshot)
 		rep.Warnings = append(rep.Warnings, warnings...)
 		rep.Findings = append(rep.Findings, staleClaimFindings(staleClaims, e.Now)...)

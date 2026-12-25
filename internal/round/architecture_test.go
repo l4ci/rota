@@ -10,10 +10,13 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/backlog"
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
+	"os/exec"
+	"slices"
 )
 
 func archFixture(t *testing.T, every int, closed []tracker.Issue) (string, Env, *fakeRemote, roundcfg.Settings) {
@@ -494,5 +497,34 @@ func TestSkipReviewResetsCountAndRecordsNote(t *testing.T) {
 func TestSkipLineEmptyWithoutSkip(t *testing.T) {
 	if got := (Architecture{}).SkipLine(); got != "" {
 		t.Fatalf("skip line %q, want empty", got)
+	}
+}
+
+// The area fallback needs subsystem names only, so it must not walk history
+// for each map entry's staleness (#5967).
+func TestReviewAreasReadsMapNamesWithoutGit(t *testing.T) {
+	root := newRepo(t, nil)
+	sha := strings.TrimSpace(gittest.Run(t, root, "rev-parse", "HEAD"))
+	for _, name := range []string{"zeta", "alpha"} {
+		gittest.Write(t, root, ".rota/map/"+name+".md", "---\nlast_mapped_commit: "+sha+"\n---\n# "+name+"\n")
+	}
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls")
+	shim := "#!/bin/sh\necho \"$*\" >> '" + log + "'\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	got, err := reviewAreas(root, roundcfg.Settings{})
+	if err != nil || !slices.Equal(got, []string{"alpha", "zeta"}) {
+		t.Fatalf("areas = %v, %v", got, err)
+	}
+	if calls, _ := os.ReadFile(log); len(calls) > 0 {
+		t.Errorf("reading area names ran git:\n%s", calls)
 	}
 }

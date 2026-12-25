@@ -505,10 +505,31 @@ func (b bothSides) LabelMatcher() tracker.LabelMatcher { return b.IssueTracker.L
 func (b bothSides) Provider() string                    { return b.Forge.Provider() }
 func (b bothSides) CheckAuth(ctx context.Context) error { return b.Forge.CheckAuth(ctx) }
 
+// ListLabels is the issue side's labels. A tracker that lists none, as
+// issues.source file has no tracker, has none.
+func (b bothSides) ListLabels(ctx context.Context) ([]tracker.Label, error) {
+	if l, ok := b.IssueTracker.(tracker.LabelLister); ok {
+		return l.ListLabels(ctx)
+	}
+	return nil, nil
+}
+
+// PrefersOneClosedList passes on how the issue side is cheapest to sweep.
+func (b bothSides) PrefersOneClosedList() bool {
+	t, ok := b.IssueTracker.(interface{ PrefersOneClosedList() bool })
+	return ok && t.PrefersOneClosedList()
+}
+
+var (
+	_ tracker.OneClosedList = bothSides{}
+	_ tracker.LabelLister   = trustedSides{}
+)
+
 // forgeIssues is what forgeAndIssues hands back: bothSides or trustedSides.
 type forgeIssues interface {
 	tracker.Forge
 	tracker.IssueTracker
+	tracker.LabelLister
 }
 
 // trustedSides is bothSides whose issue side says who wrote an issue, so the

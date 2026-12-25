@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"sync"
 
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -36,6 +37,7 @@ type Fake struct {
 	KeyPrefix string
 
 	nextComment int
+	mu          sync.Mutex // guards Calls: reads may be made together
 }
 
 func (f *Fake) LabelMatcher() tracker.LabelMatcher {
@@ -46,6 +48,8 @@ func (f *Fake) rec(method string, args ...any) error {
 	if args == nil {
 		args = []any{}
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.Calls = append(f.Calls, Call{method, args})
 	return f.Fail[method]
 }

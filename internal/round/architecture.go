@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/fsio"
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
@@ -349,7 +348,8 @@ func reviewAreas(root string, set roundcfg.Settings) ([]string, error) {
 	if len(set.ArchitectureAreas) > 0 {
 		return set.ArchitectureAreas, nil
 	}
-	subs, err := mapqa.Stats(git.Repo{Dir: root}, root)
+	// Names only: mapqa.Stats also walks history for each entry's staleness.
+	subs, err := mapqa.Entries(root)
 	if err != nil {
 		return nil, err
 	}

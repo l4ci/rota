@@ -138,8 +138,11 @@ func (g *GitHub) lacksStateReason() bool {
 // withIssueFields runs call with the --json field list, once more without
 // stateReason when gh does not know that field.
 func (g *GitHub) withIssueFields(call func(fields string) error) error {
-	err := call(g.issueFields())
-	if err != nil && !g.lacksStateReason() && reNoStateReason.MatchString(err.Error()) {
+	fields := g.issueFields()
+	err := call(fields)
+	// Judged by what this call asked for: another call made at the same time
+	// may already have learnt that gh lacks the field.
+	if err != nil && fields == ghFields && reNoStateReason.MatchString(err.Error()) {
 		g.noStateReason.Store(true)
 		if gc := g.cache(); gc != nil {
 			gc.noStateReason.Store(true)
