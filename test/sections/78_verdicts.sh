@@ -81,3 +81,17 @@ OUT=$( cd "$VD" && hvj verdict post ) || vfail
 [ "$(echo "$OUT" | jget 'data.reports[0].kind')" = "review-combined" ] || fail "joint report retry missing: $OUT"
 if grep -q 'review-quality' <<<"$(echo "$OUT" | jget data.reports)"; then fail "joint retry duplicated quality: $OUT"; fi
 pass "combined re-review records two axes and retries one report"
+
+# A CONCERNS hold is visible and survives non-review or worker evidence.
+OUT=$( cd "$VD" && ROTA_SLOT= hvj verdict add --kind review-combined --verdict CONCERNS --hold ) || vfail
+[ "$(echo "$OUT" | jget data.hold)" = "true" ] || fail "CONCERNS verdict must save its hold in the same call: $OUT"
+( cd "$VD" && git -c user.email=a@b -c user.name=n commit -q --allow-empty -m fix ) || fail "hold new-head fixture failed"
+( cd "$VD" && ROTA_SLOT= hvj verdict add --kind qa --verdict PASS >/dev/null ) || vfail
+( cd "$VD" && ROTA_SLOT=w1 hvj verdict add --kind review-spec --verdict PASS >/dev/null ) || vfail
+OUT=$( cd "$VD" && hvj verdict show ) || vfail
+[ "$(echo "$OUT" | jget data.hold.hold)" = "true" ] || fail "QA and worker review must leave the hold in place: $OUT"
+OUT=$( cd "$VD" && ROTA_SLOT= "$ROTA_BIN" verdict add feat/v --release-hold --json -C . ) || vfail
+[ "$(echo "$OUT" | jget data.changed)" = "true" ] || fail "release must accept trailing global flags: $OUT"
+OUT=$( cd "$VD" && ROTA_SLOT= "$ROTA_BIN" verdict add feat/v --release-hold ) || vfail
+[ "$OUT" = "no landing hold on feat/v" ] || fail "empty release must not claim success: $OUT"
+pass "CONCERNS hold survives worker evidence and releases with trailing global flags"

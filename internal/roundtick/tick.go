@@ -191,9 +191,9 @@ type Env struct {
 	// verdicts ship.review needs, "" when it has them (or needs none). Such a
 	// slot is not gated: the gate checks freshness first, so a fresh done with
 	// no verdicts would read as stale. nil means no such check.
-	// unconfirmed is true when the probe could not tell (it failed): the slot is
-	// held as review-unconfirmed, with no claim that verdicts are missing.
-	AwaitingReview func(ctx context.Context, s Slot, base string) (why string, unconfirmed bool)
+	// waitKind distinguishes awaiting-review, a known review-held decision and
+	// a review-unconfirmed probe failure.
+	AwaitingReview func(ctx context.Context, s Slot, base string) (why string, waitKind string)
 	// Capped returns why the round may not fill slots now (every account is
 	// cooling down), "" when it may. nil means no quota cap. A capped tick
 	// mints and assigns nothing and says why in Result.Capped; it merges and
@@ -587,10 +587,9 @@ func (e Env) slotItems(ctx context.Context, r *Result, slots []Slot, running *La
 				if e.Observe {
 					r.Unknown = append(r.Unknown, Item{Kind: "awaiting-review", Target: s.Name, Why: "review verdicts read from local records and last-fetched refs; execution fetches and recovers PR verdict reports, so an assign proposed for this slot is held (awaiting-review, or review-unconfirmed when the probe fails) if the fetched head lacks verdicts"})
 				}
-				if why, unconfirmed := e.AwaitingReview(ctx, s, e.targetBase(s.Name)); why != "" {
-					kind := "awaiting-review"
-					if unconfirmed {
-						kind = KindReviewUnconfirmed
+				if why, kind := e.AwaitingReview(ctx, s, e.targetBase(s.Name)); why != "" {
+					if kind == "" {
+						kind = "awaiting-review"
 					}
 					r.NeedsYou = append(r.NeedsYou, Item{Kind: kind, Target: s.Name, Why: why})
 					continue

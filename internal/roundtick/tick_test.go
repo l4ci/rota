@@ -109,12 +109,16 @@ func (f *fake) env() Env {
 			return []string{"ben"}, nil
 		},
 		Audit: func(a Action) { f.audit = append(f.audit, a.Action+" "+a.Target) },
-		AwaitingReview: func(_ context.Context, sl Slot, _ string) (string, bool) {
+		AwaitingReview: func(_ context.Context, sl Slot, _ string) (string, string) {
 			if f.awaiting == nil {
-				return "", false
+				return "", ""
 			}
 			why := f.awaiting(sl)
-			return why, strings.HasPrefix(why, "cannot confirm")
+			kind := "awaiting-review"
+			if strings.HasPrefix(why, "cannot confirm") {
+				kind = KindReviewUnconfirmed
+			}
+			return why, kind
 		},
 	}
 }

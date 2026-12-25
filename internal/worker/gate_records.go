@@ -452,7 +452,7 @@ func (runner gateRun) stepVerdict(result landing.GateResult, target GateTarget, 
 	// hold may have been recorded while verification ran. Always read it here.
 	if r, held := verdict.Held(list); held {
 		g.res.Verdict = landing.GateVerdictBlocked
-		return finish(true, &verdict.BlockedError{Branch: g.branch, Record: r, Hold: true})
+		return finish(true, &verdict.BlockedError{Branch: g.branch, Record: r, Hold: true, Repo: g.o.VerdictRepo, Stale: !verdict.AtHead(r, head)})
 	}
 	if g.o.NoVerdict {
 		return finish(false, nil)
@@ -552,7 +552,7 @@ func (g *gateRun) checkProvenance() (failMsg, brokeMsg string) {
 
 // stepHold protects the review-only autopilot probe too. Unlike the full
 // verdict rule, it never sends ordinary FAIL reviews to this read-only path.
-func (runner gateRun) stepHold(result landing.GateResult, target GateTarget, forged gateForgeResult) (struct{}, landing.GateResult, bool, error) {
+func (runner gateRun) stepHold(result landing.GateResult, target GateTarget, forged gateForgeResult, refs gateRefsResult) (struct{}, landing.GateResult, bool, error) {
 	g := runner.operation(result, target, forged)
 	store, err := verdict.LoadStrict(g.root)
 	if err != nil {
@@ -560,8 +560,14 @@ func (runner gateRun) stepHold(result landing.GateResult, target GateTarget, for
 		return struct{}{}, *g.res, true, err
 	}
 	if r, held := verdict.Held(store.Branch(g.o.VerdictRepo, g.branch)); held {
+		head, code := g.git(g.root, "rev-parse", "--short", refs.head)
+		head = strings.TrimSpace(head)
+		if code != 0 || head == "" {
+			done, err := g.broke("could not resolve held review head")
+			return struct{}{}, *g.res, done, err
+		}
 		g.res.Verdict = landing.GateVerdictBlocked
-		return struct{}{}, *g.res, true, &verdict.BlockedError{Branch: g.branch, Record: r, Hold: true}
+		return struct{}{}, *g.res, true, &verdict.BlockedError{Branch: g.branch, Record: r, Hold: true, Repo: g.o.VerdictRepo, Stale: !verdict.AtHead(r, head)}
 	}
 	return struct{}{}, *g.res, false, nil
 }

@@ -8,6 +8,8 @@ import (
 	"github.com/l4ci/rota/internal/marker"
 )
 
+const workerRecorderLine = "\nRecorded by: worker slot\n"
+
 const reportBodyHeading = "\n### Verdict body\n\n"
 
 // reportHeader opens a report. A review-cross report carries its reviewer
@@ -60,6 +62,9 @@ func RenderReport(r Record, artifacts []string) string {
 	out.WriteString(reportHeader(r.Kind, r.Verdict, r.Sha, r.Harness))
 	if r.Harness != "" {
 		out.WriteString(reportHarnessLine(r.Harness))
+	}
+	if r.FromWorker {
+		out.WriteString(workerRecorderLine)
 	}
 	// A repeated verdict can supersede an intervening combined or independent
 	// review even when the prose is identical. A retry of the same stored

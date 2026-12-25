@@ -366,6 +366,8 @@ func jsonType(kind string) string {
 type Record struct {
 	// Hold is an explicit orchestrator landing hold, independent of finding severity.
 	Hold bool `json:"hold,omitempty"`
+	// FromWorker preserves recorder provenance, including in recovered reports.
+	FromWorker bool `json:"fromWorker,omitempty"`
 	// FromReport distinguishes cache entries from locally recorded verdicts.
 	// A recovered report only applies at its reviewed head.
 	// Joint identifies an explicitly recorded spec+quality pair, never inferred from prose.
@@ -540,7 +542,7 @@ func retainedAs(r Record) retained {
 func appendCapped(list []Record, r Record) []Record {
 	list = slices.Clone(list)
 	for i := range list {
-		if r.Hold || (r.Sha != "" && !AtHead(list[i], r.Sha)) {
+		if r.Hold || endsHold(list[i], r) {
 			list[i].Hold = false
 		}
 	}

@@ -217,19 +217,26 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 		if *releaseHold {
 			var other bool
 			fs.Visit(func(f *flag.Flag) {
-				if f.Name != "release-hold" {
+				if f.Name != "release-hold" && globalFlags.Lookup(f.Name) == nil {
 					other = true
 				}
 			})
 			if other {
 				return Result{}, Usage("--release-hold takes only a branch, with no other verdict flags")
 			}
-			t, err := resolveVerdictBranch(c, args)
+			t, err := resolveStoredVerdictBranch(c, args)
 			if err != nil {
 				return Result{}, err
 			}
 			changed, err := verdict.ReleaseHold(t.root, t.key)
-			return Result{Data: jsonx.Obj("branch", t.branch, "hold", false, "changed", changed), Text: "landing hold released for " + t.branch}, err
+			if err != nil {
+				return Result{}, err
+			}
+			text := "landing hold released for " + t.branch
+			if !changed {
+				text = "no landing hold on " + t.branch
+			}
+			return Result{Data: jsonx.Obj("branch", t.branch, "hold", false, "changed", changed), Text: text}, err
 		}
 		if *hold && *v != verdict.Concerns {
 			return Result{}, Usage("--hold requires --verdict CONCERNS")
@@ -312,6 +319,7 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 		r := verdict.NewRecord(*kind, *v, head, b, c.deps().Now())
 		r.Branch, r.Repo = t.branch, t.repo
 		r.Hold = *hold
+		r.FromWorker = c.WorkerSlot() != ""
 		r.Transcript = *transcript
 		r.Harness, r.Model = *reviewer, *model
 		add := verdict.AddBranch
@@ -520,6 +528,13 @@ func verdictShow(c *Ctx, args []string) (Result, error) {
 	}
 	d.Set("head", t.head)
 	d.Set("records", records)
+	if held, ok := verdict.Held(list); ok {
+		ho := held.Object()
+		command := verdict.ReleaseCommand(t.repo, t.branch)
+		ho.Set("release", command)
+		d.Set("hold", ho)
+		lines = append(lines, "HELD "+held.Kind+" CONCERNS @ "+held.Sha+"; release: "+command)
+	}
 	if len(overrides.data) > 0 {
 		d.Set("overrides", overrides.data)
 	}
@@ -863,4 +878,36 @@ func blockingOverrides(list []verdict.Finding) overrideList {
 		o.names = append(o.names, fmt.Sprintf("%s [%s, blocking=%t]", f.Title, f.Severity, f.IsBlocking()))
 	}
 	return o
+}
+
+func resolveStoredVerdictBranch(c *Ctx, args []string) (verdictBranch, error) {
+	if len(args) > 1 {
+		return verdictBranch{}, Usage("unexpected argument %q", args[1])
+	}
+	root, err := c.Root()
+	if err != nil {
+		return verdictBranch{}, err
+	}
+	dir, err := gitDir(c)
+	if err != nil {
+		return verdictBranch{}, err
+	}
+	branch := ""
+	if len(args) == 1 {
+		branch = args[0]
+	} else {
+		branch, err = c.deps().Repo(dir).CurrentBranch(c.Context())
+		if err != nil {
+			return verdictBranch{}, gitErr(err)
+		}
+	}
+	if branch == "" {
+		return verdictBranch{}, Resolution("no branch given and HEAD is not on a branch")
+	}
+	bare, remote, err := splitRemote(c, dir, branch)
+	if err != nil {
+		return verdictBranch{}, err
+	}
+	repo := repos.VerdictRepo(c.deps().Git, root, dir, c.Repo)
+	return verdictBranch{root: root, dir: dir, repo: repo, branch: bare, key: verdict.BranchKey(repo, bare), ref: branch, remote: remote}, nil
 }

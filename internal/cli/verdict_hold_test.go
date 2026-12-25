@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"github.com/l4ci/rota/internal/jsonx"
 	"io"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/ledger"
+	"github.com/l4ci/rota/internal/roundtick"
 	"github.com/l4ci/rota/internal/verdict"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -90,7 +92,16 @@ func TestHeldConcernsRelayWritesNoBounce(t *testing.T) {
 		t.Fatalf("dispatch: %d %s %s", code, out, errs)
 	}
 	s := worker.LoadRegistryTolerant(dir).Slot("w1")
-	if _, err := verdict.AddBranch(dir, s.Branch(), verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Concerns, Sha: "aaaaaaa", Hold: true}); err != nil {
+	wt := s.Worktree()
+	if !filepath.IsAbs(wt) {
+		wt = filepath.Join(dir, wt)
+	}
+	write(t, filepath.Join(wt, "held.txt"), "held work")
+	gittest.Run(t, wt, "add", "held.txt")
+	gittest.Run(t, wt, "commit", "-m", "add held work")
+	head := gittest.Run(t, wt, "rev-parse", "HEAD")
+	before := gittest.Run(t, dir, "rev-parse", "main")
+	if _, err := verdict.AddBranch(dir, s.Branch(), verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Concerns, Sha: head, Hold: true}); err != nil {
 		t.Fatal(err)
 	}
 	if code, out, errs := rotaInWith(t, deps, dir, "worker", "dispatch", "w1", "--relay", "--body-file", brief); code != 0 {
@@ -98,6 +109,10 @@ func TestHeldConcernsRelayWritesNoBounce(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(h.calls, "\n"), "Fix the minor wording") {
 		t.Fatal("findings not relayed")
+	}
+	got := trRunWith(t, deps, dir, "merge held", "ship", "merge", s.Branch(), "--body-file", "-", "--confirm", "--confirm-note", "approved", "--json")
+	if got.code != 4 || data(t, got.stdout)["blockedBy"] != "verdict" || gittest.Run(t, dir, "rev-parse", "main") != before {
+		t.Fatalf("uncounted relay lost its landing hold: %+v", got)
 	}
 	entries, err := ledger.Load(dir)
 	if err != nil {
@@ -127,8 +142,8 @@ func TestAutopilotNamesConcernsHoldAndRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &Ctx{Deps: testDeps(), ctx: context.Background(), Stderr: io.Discard}
-	why, now, _ := (&tickWorld{c: c, root: dir}).ReviewReadiness("ben", "main")
-	if !strings.Contains(why, "CONCERNS hold") || now {
+	why, now, kind := (&tickWorld{c: c, root: dir}).ReviewReadiness("ben", "main")
+	if !strings.Contains(why, "CONCERNS hold") || now || kind != roundtick.KindReviewHeld {
 		t.Fatalf("autopilot did not wait for hold: %q gateNow=%v", why, now)
 	}
 	if _, err := verdict.ReleaseHold(dir, branch); err != nil {
@@ -136,5 +151,110 @@ func TestAutopilotNamesConcernsHoldAndRelease(t *testing.T) {
 	}
 	if why := reviewVerdictsMissing(c, dir, "ben", "main"); why != "" {
 		t.Fatalf("released CONCERNS must be ready: %s", why)
+	}
+}
+
+func TestReleaseHoldAcceptsGlobals(t *testing.T) {
+	t.Setenv("ROTA_SLOT", "")
+	for _, suffix := range [][]string{{"--json"}, {"-C", "."}, {"--repo", "web", "--json"}} {
+		t.Run(strings.Join(suffix, " "), func(t *testing.T) {
+			root := verdictRepo(t)
+			key := "feat/x"
+			branch := "feat/x"
+			if suffix[0] == "--repo" {
+				root = umbrella(t)
+				branch = "main"
+				key = "web:main"
+			}
+			if _, err := verdict.AddBranch(root, key, verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Concerns, Sha: "aaaaaaa", Hold: true}); err != nil {
+				t.Fatal(err)
+			}
+			code, out, errs := rotaIn(t, root, append([]string{"verdict", "add", branch, "--release-hold"}, suffix...)...)
+			if code != 0 {
+				t.Fatalf("release with globals: %d %s %s", code, out, errs)
+			}
+			if _, held := verdict.Held(verdict.Load(root).Branches[key]); held {
+				t.Fatal("release with globals left hold")
+			}
+		})
+	}
+}
+
+func TestReleaseHoldSaysWhenNothingHeld(t *testing.T) {
+	t.Setenv("ROTA_SLOT", "")
+	code, out, errs := rotaIn(t, verdictRepo(t), "verdict", "add", "--release-hold")
+	if code != 0 || !strings.Contains(out, "no landing hold on feat/x") {
+		t.Fatalf("empty release: %d %s %s", code, out, errs)
+	}
+}
+
+func TestHoldDiagnosticsAndStoredRelease(t *testing.T) {
+	t.Setenv("ROTA_SLOT", "")
+	t.Run("show", func(t *testing.T) {
+		root := verdictRepo(t)
+		code, _, errs := rotaIn(t, root, "verdict", "add", "--kind", "review-spec", "--verdict", "CONCERNS", "--hold")
+		if code != 0 {
+			t.Fatal(errs)
+		}
+		_, out, _ := rotaIn(t, root, "verdict", "show")
+		if !strings.Contains(out, "HELD") || !strings.Contains(out, "rota verdict add feat/x --release-hold") {
+			t.Fatalf("show lacks held record and release: %s", out)
+		}
+	})
+	t.Run("subrepo status", func(t *testing.T) {
+		root := verdictRepo(t)
+		if _, err := verdict.AddBranch(root, "web:feat/x", verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Concerns, Sha: "aaaaaaa", Hold: true}); err != nil {
+			t.Fatal(err)
+		}
+		rows, lines := verdictHoldRows(root, map[string]string{"feat/x": "#10"})
+		raw, _ := jsonx.MarshalCompact(rows)
+		if len(rows) != 1 || jsonx.Str(rows[0].(*jsonx.Object), "pr") != "#10" || !strings.Contains(strings.Join(lines, "\n"), "rota verdict add feat/x --release-hold --repo web") {
+			t.Fatalf("subrepo hold: %s %v", raw, lines)
+		}
+	})
+	t.Run("deleted branch", func(t *testing.T) {
+		root := verdictRepo(t)
+		gittest.Run(t, root, "branch", "feat/gone")
+		code, _, errs := rotaIn(t, root, "verdict", "add", "feat/gone", "--kind", "review-spec", "--verdict", "CONCERNS", "--hold")
+		if code != 0 {
+			t.Fatal(errs)
+		}
+		gittest.Run(t, root, "branch", "-d", "feat/gone")
+		code, out, errs := rotaIn(t, root, "verdict", "add", "feat/gone", "--release-hold", "--json")
+		if code != 0 {
+			t.Fatalf("stored release: %d %s %s", code, out, errs)
+		}
+		if _, held := verdict.Held(verdict.Load(root).Branch("", "feat/gone")); held {
+			t.Fatal("deleted branch still held")
+		}
+	})
+}
+
+func TestWorkerReviewDoesNotReleaseHold(t *testing.T) {
+	t.Setenv("ROTA_SLOT", "")
+	root := verdictRepo(t)
+	if code, _, errs := rotaIn(t, root, "verdict", "add", "--kind", "review-spec", "--verdict", "CONCERNS", "--hold"); code != 0 {
+		t.Fatal(errs)
+	}
+	gittest.Run(t, root, "commit", "--allow-empty", "-m", "new head")
+	t.Setenv("ROTA_SLOT", "nia")
+	if code, _, errs := rotaIn(t, root, "verdict", "add", "--kind", "review-spec", "--verdict", "PASS"); code != 0 {
+		t.Fatal(errs)
+	}
+	if _, held := verdict.Held(verdict.Load(root).Branch("", "feat/x")); !held {
+		t.Fatal("worker's review cleared hold")
+	}
+	t.Setenv("ROTA_SLOT", "")
+	if code, _, errs := rotaIn(t, root, "verdict", "add", "--kind", "qa", "--verdict", "PASS"); code != 0 {
+		t.Fatal(errs)
+	}
+	if _, held := verdict.Held(verdict.Load(root).Branch("", "feat/x")); !held {
+		t.Fatal("QA cleared hold")
+	}
+	if code, _, errs := rotaIn(t, root, "verdict", "add", "--kind", "review-spec", "--verdict", "PASS"); code != 0 {
+		t.Fatal(errs)
+	}
+	if _, held := verdict.Held(verdict.Load(root).Branch("", "feat/x")); held {
+		t.Fatal("independent review did not end hold")
 	}
 }

@@ -21,7 +21,7 @@ func TestGateConcernsHoldSurvivesVerdictOptOut(t *testing.T) {
 	}
 	res, err := w.gate(false, GateOpts{CheckOnly: true, NoVerdict: true})
 	var blocked *verdict.BlockedError
-	if !errors.As(err, &blocked) || !strings.Contains(err.Error(), "hold") || res.Verdict != landing.GateVerdictBlocked || w.onMain("work.txt") {
+	if !errors.As(err, &blocked) || !blocked.Stale || !strings.Contains(err.Error(), "rota verdict add w1 --release-hold") || res.Verdict != landing.GateVerdictBlocked || w.onMain("work.txt") {
 		t.Fatalf("explicit hold must survive a train's verdict opt-out: %+v %v", res, err)
 	}
 }
@@ -77,5 +77,17 @@ func TestTrainConcernsWithoutHoldStillLands(t *testing.T) {
 	r, err := w.train(TrainOpts{Targets: []string{"b1", "b2"}})
 	if err != nil || r.Verdict != landing.GatePass || !w.onMain("b1.txt") || !w.onMain("b2.txt") {
 		t.Fatalf("plain CONCERNS: %+v %v", r, err)
+	}
+}
+
+func TestReviewProbeHeldHeadIsStale(t *testing.T) {
+	w := newWorld(t, ghURL)
+	if _, err := verdict.AddBranch(w.dir, "w1", verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Concerns, Sha: "abc1234", Hold: true}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := w.gate(false, GateOpts{ReviewsOnly: true})
+	var blocked *verdict.BlockedError
+	if !errors.As(err, &blocked) || !blocked.Hold || !blocked.Stale || r.Verdict != landing.GateVerdictBlocked {
+		t.Fatalf("held probe: %+v %v", r, err)
 	}
 }

@@ -411,10 +411,19 @@ func verdictHoldRows(root string, prs map[string]string) ([]any, []string) {
 		if !held {
 			continue
 		}
-		row := jsonx.Obj("branch", key, "sha", r.Sha, "kind", r.Kind, "reason", "CONCERNS hold")
-		setIf(row, "pr", prs[key])
+		repo, branch := "", key
+		if before, after, ok := strings.Cut(key, ":"); ok {
+			repo, branch = before, after
+		}
+		pr := prs[key]
+		if pr == "" {
+			pr = prs[branch]
+		}
+		command := verdict.ReleaseCommand(repo, branch)
+		row := jsonx.Obj("branch", key, "sha", r.Sha, "kind", r.Kind, "reason", "CONCERNS hold", "release", command)
+		setIf(row, "pr", pr)
 		rows = append(rows, row)
-		lines = append(lines, fmt.Sprintf("hold\t%s\t%s\tCONCERNS hold at %s; waiting for a verdict at a new head or explicit release", dash(prs[key]), strutil.Sanitize(key, false), strutil.ShortSHA(r.Sha)))
+		lines = append(lines, fmt.Sprintf("hold\t%s\t%s\tCONCERNS hold at %s; waiting for an independent review at a new head or release: %s", dash(pr), strutil.Sanitize(key, false), strutil.ShortSHA(r.Sha), command))
 	}
 	return rows, lines
 }

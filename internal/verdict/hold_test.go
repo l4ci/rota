@@ -76,3 +76,50 @@ func TestReleaseHoldPreservesBlockingFindings(t *testing.T) {
 		t.Fatalf("release changed findings: %+v", d)
 	}
 }
+
+func TestHoldEndsOnlyForIndependentReview(t *testing.T) {
+	for _, tc := range []struct {
+		kind, worker string
+		clears       bool
+	}{
+		{ReviewSpec, "", true}, {ReviewQuality, "", true}, {ReviewSecurity, "", true}, {SecondOpinion, "", true},
+		{QA, "", false}, {Look, "", false}, {Behaviour, "", false}, {ReviewSpec, "nia", false}, {ReviewQuality, "nia", false},
+	} {
+		t.Run(tc.kind+"/"+tc.worker, func(t *testing.T) {
+			root := t.TempDir()
+			held := Record{Kind: ReviewSpec, Verdict: Concerns, Sha: "aaaaaaa", Hold: true}
+			if _, err := AddBranch(root, "feat", held); err != nil {
+				t.Fatal(err)
+			}
+			raw := `{"kind":"` + tc.kind + `","verdict":"PASS","sha":"bbbbbbb","fromWorker":` + map[bool]string{true: "true", false: "false"}[tc.worker != ""] + `}`
+			var later Record
+			if err := json.Unmarshal([]byte(raw), &later); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := Held([]Record{held, later}); ok == tc.clears {
+				t.Fatalf("in-memory hold: clears=%v held=%v", tc.clears, ok)
+			}
+			if _, err := AddBranch(root, "feat", later); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := Held(Load(root).Branch("", "feat")); ok == tc.clears {
+				t.Fatalf("stored hold: clears=%v held=%v", tc.clears, ok)
+			}
+		})
+	}
+}
+
+func TestWorkerReviewReportKeepsHold(t *testing.T) {
+	held := Record{Kind: ReviewSpec, Verdict: Concerns, Sha: "aaaaaaa", Hold: true}
+	var worker Record
+	if err := json.Unmarshal([]byte(`{"kind":"review-spec","verdict":"PASS","sha":"bbbbbbb","fromWorker":true,"findings":[]}`), &worker); err != nil {
+		t.Fatal(err)
+	}
+	report, ok := ParseReport(RenderReport(worker, nil))
+	if !ok {
+		t.Fatal("worker report did not parse")
+	}
+	if _, held := Held([]Record{held, report}); !held {
+		t.Fatal("recovering a worker review report cleared the orchestrator hold")
+	}
+}
