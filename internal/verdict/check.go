@@ -2,11 +2,12 @@ package verdict
 
 import "github.com/l4ci/rota/internal/git"
 
-// BlockedError is a recorded FAIL, or a review at the gate's head with a
+// BlockedError is an explicit landing hold, a recorded FAIL, or a review at the gate's head with a
 // blocking finding, that stops branch from shipping (B3). Stale is set when the
 // branch has moved past the reviewed commit. Finding is the title of the
 // blocking finding when that is what blocks.
 type BlockedError struct {
+	Hold    bool
 	Branch  string
 	Record  Record
 	Stale   bool
@@ -14,6 +15,9 @@ type BlockedError struct {
 }
 
 func (e *BlockedError) Error() string {
+	if e.Hold {
+		return "CONCERNS hold on " + e.Branch + " at " + e.Record.Sha + "; waiting for a verdict at a new head or explicit release; not shipped"
+	}
 	if e.Finding != "" {
 		return e.Record.Kind + " " + e.Record.Verdict + " recorded for " + e.Branch + " with a blocking finding (" + e.Finding + "); not shipped"
 	}

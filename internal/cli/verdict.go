@@ -196,6 +196,8 @@ Example (replace sample values and remove unused entries):
 }`
 
 func verdictAdd(fs *flag.FlagSet) RunFunc {
+	hold := fs.Bool("hold", false, "hold landing with this CONCERNS verdict until a verdict at a new head or explicit release")
+	releaseHold := fs.Bool("release-hold", false, "release the branch's landing hold without recording a verdict; takes no other flags")
 	kind := fs.String("kind", "", "review-combined (one spec+quality review), review-spec, review-quality, review-cross, review-security, review-perf, review-ux, second-opinion, qa, behaviour or look (the maintainer's approval of an integration branch's looks)")
 	v := fs.String("verdict", "", "PASS, CONCERNS or FAIL (qa also INFRA-FAIL; behaviour and look take PASS or FAIL)")
 	transcript := fs.String("transcript", "", "path of the run's transcript (behaviour only)")
@@ -207,6 +209,31 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 	body := bodyFlag(fs)
 	fs.Lookup("body-file").Usage = "JSON file (`-` for stdin); omit for an empty body\n\n" + verdictBodySchema
 	return func(c *Ctx, args []string) (Result, error) {
+		if *hold || *releaseHold {
+			if c.WorkerSlot() != "" {
+				return workerRefusal("landing holds are the orchestrator's decision: a worker slot cannot set or release one", "")
+			}
+		}
+		if *releaseHold {
+			var other bool
+			fs.Visit(func(f *flag.Flag) {
+				if f.Name != "release-hold" {
+					other = true
+				}
+			})
+			if other {
+				return Result{}, Usage("--release-hold takes only a branch, with no other verdict flags")
+			}
+			t, err := resolveVerdictBranch(c, args)
+			if err != nil {
+				return Result{}, err
+			}
+			changed, err := verdict.ReleaseHold(t.root, t.key)
+			return Result{Data: jsonx.Obj("branch", t.branch, "hold", false, "changed", changed), Text: "landing hold released for " + t.branch}, err
+		}
+		if *hold && *v != verdict.Concerns {
+			return Result{}, Usage("--hold requires --verdict CONCERNS")
+		}
 		if *kind == "" {
 			return Result{}, Usage("--kind is required")
 		}
@@ -284,6 +311,7 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 		}
 		r := verdict.NewRecord(*kind, *v, head, b, c.deps().Now())
 		r.Branch, r.Repo = t.branch, t.repo
+		r.Hold = *hold
 		r.Transcript = *transcript
 		r.Harness, r.Model = *reviewer, *model
 		add := verdict.AddBranch
@@ -381,6 +409,9 @@ func verdictAdd(fs *flag.FlagSet) RunFunc {
 			if added > 0 {
 				text += fmt.Sprintf(" (follow-up %s: %d added)", id, added)
 			}
+		}
+		if r.Hold {
+			text += " (landing hold: relay findings without a bounce; re-review a new head or use --release-hold)"
 		}
 		return Result{Data: d, Text: text + " -> " + next}, nil
 	}

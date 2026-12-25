@@ -182,7 +182,10 @@ func (g gateRun) runReviews(target GateTarget, result landing.GateResult) (landi
 	reports := runGateStage(matched, func(result landing.GateResult) (struct{}, landing.GateResult, bool, error) {
 		return g.stepVerdictReports(result, followed.Value.target, forged.Value, remote.Value, refs.Value, matched.Value)
 	})
-	depth := runGateStage(reports, func(result landing.GateResult) (struct{}, landing.GateResult, bool, error) {
+	held := runGateStage(reports, func(result landing.GateResult) (struct{}, landing.GateResult, bool, error) {
+		return g.stepHold(result, followed.Value.target, forged.Value)
+	})
+	depth := runGateStage(held, func(result landing.GateResult) (struct{}, landing.GateResult, bool, error) {
 		return g.stepReviewDepth(result, followed.Value.target, forged.Value, refs.Value, matched.Value)
 	})
 	listed := runGateStage(depth, func(result landing.GateResult) (struct{}, landing.GateResult, bool, error) {

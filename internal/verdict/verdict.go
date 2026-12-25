@@ -364,6 +364,8 @@ func jsonType(kind string) string {
 
 // Record is one stored verdict.
 type Record struct {
+	// Hold is an explicit orchestrator landing hold, independent of finding severity.
+	Hold bool `json:"hold,omitempty"`
 	// FromReport distinguishes cache entries from locally recorded verdicts.
 	// A recovered report only applies at its reviewed head.
 	// Joint identifies an explicitly recorded spec+quality pair, never inferred from prose.
@@ -533,8 +535,15 @@ func retainedAs(r Record) retained {
 
 // appendCapped appends r to a branch list and cuts it to the latest keep
 // records, plus any older record that is still the newest of its kind, so an
-// unanswered FAIL keeps blocking.
+// unanswered FAIL keeps blocking. An explicit hold is retained until another
+// head receives a verdict or the orchestrator releases it.
 func appendCapped(list []Record, r Record) []Record {
+	list = slices.Clone(list)
+	for i := range list {
+		if r.Hold || (r.Sha != "" && !AtHead(list[i], r.Sha)) {
+			list[i].Hold = false
+		}
+	}
 	list = append(list, r)
 	cut := len(list) - keep
 	if cut <= 0 {
@@ -548,7 +557,7 @@ func appendCapped(list []Record, r Record) []Record {
 	}
 	var out []Record
 	for i, rec := range list {
-		if i >= cut || newest[i] {
+		if i >= cut || newest[i] || rec.Hold {
 			out = append(out, rec)
 		}
 	}
@@ -948,6 +957,7 @@ func dropStaleCross(list []Record, head string) []Record {
 // remain the caller's responsibility. Relaxed is set only when dropping the
 // stale cross records actually clears the block.
 type BlockDecision struct {
+	Hold          bool
 	Record        Record
 	Blocked       bool
 	Stale         bool
@@ -961,16 +971,19 @@ func (d BlockDecision) Err(branch string) error {
 	if !d.Blocked {
 		return nil
 	}
-	return &BlockedError{Branch: branch, Record: d.Record, Stale: d.Stale, Finding: d.Finding}
+	return &BlockedError{Branch: branch, Record: d.Record, Stale: d.Stale, Finding: d.Finding, Hold: d.Hold}
 }
 
 // BlockingGate is the one block rule for the merge gate and train tick:
-// effective FAIL verdicts block across heads, while blocking findings and
+// explicit holds and effective FAIL verdicts block across heads, while blocking findings and
 // failed items block only at the current head. Recovered reports obey ForHead.
 // CrossOff means cross review is disabled by review:none; only a stale cross
 // FAIL can trigger the relaxation (#3458). Unknown heads fail closed.
 func BlockingGate(list []Record, head string, crossOff bool) BlockDecision {
 	head = strings.TrimSpace(head)
+	if r, ok := Held(list); ok {
+		return BlockDecision{Record: r, Blocked: true, Hold: true, Stale: !AtHead(r, head)}
+	}
 	list = ForHead(list, head)
 	d := gateBlock(list, head)
 	if !d.Blocked || !staleCrossFail(d.Record, head) {
