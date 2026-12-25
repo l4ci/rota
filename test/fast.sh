@@ -2,7 +2,7 @@
 # The fast test tier (test.fast): map changed files to the targeted checks a
 # worker runs before a PR. Called as `bash test/fast.sh <files...>` via
 # `rota test run fast` ({files} = files changed against the base branch).
-# Go changes also run test/gofmt.sh on the changed files (the check CI runs).
+# Go changes also run test/gofmt.sh and the grep gate (the merge checks).
 # Repository source scans always run, independently of this mapping. Their
 # registry and registration check live in test/treescan/.
 # Anything else not mapped here is left to the merge gate (test/gate.sh).
@@ -13,7 +13,7 @@
 # the root package (embed.go), so it runs ".". Every other path-to-check rule is a
 # row of FAST_PATH_MAP below, the one glob-to-check table (#3956): `infra` (bash -n
 # on the shell files, a parse of the python ones, the Python harness tests), `docs`
-# (doclint, which runs validate-skills and the doclint-only scripts) or
+# (doclint, which runs validate-skills and the doclint-only scripts), `grep-gate` or
 # `section:<file>` (a smoke section). Each lint section declares its own trigger
 # paths in a `# lint-trigger:` line (#3771); fast.sh reads those tags, not the table.
 # A non-test .go file (or embed asset) in a package also runs every package that
@@ -32,16 +32,45 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 go_all=0
 docs=0
 infra=0
+grep_gate=0
 pkgs=()
 src_pkgs=()
 sections=()
 frozen=0
 
 # The one glob-to-check table: `glob|check`, one glob per row. check is `infra`,
-# `docs` or `section:<file>`. test/sections/179_fast_section_lints.sh asserts that
+# `docs`, `grep-gate` or `section:<file>`. test/sections/179_fast_section_lints.sh asserts that
 # every script test/doclint.sh runs maps to `docs` and every script test/gate.sh
 # runs maps to some check.
 FAST_PATH_MAP=(
+  '*.go|grep-gate'
+  '*/testdata/*|grep-gate'
+  'go.mod|grep-gate'
+  'go.sum|grep-gate'
+  'test/grep-gate.sh|grep-gate'
+  'internal/plan/*|section:58_item_notes.sh'
+  'internal/plan/*|section:61_milestones.sh'
+  'internal/hook/*|section:90_orchestrator_hooks.sh'
+  'internal/pushhook/*|section:90_orchestrator_hooks.sh'
+  'internal/cli/knowledge*.go|section:02_knowledge.sh'
+  'internal/cli/knowledge*.go|section:25_knowledge_nested.sh'
+  'internal/cli/knowledge*.go|section:37_knowledge_lifecycle.sh'
+  'internal/cli/knowledge*.go|section:45_knowledge_rename.sh'
+  'internal/cli/knowledge*.go|section:46_umbrella_knowledge.sh'
+  'internal/cli/knowledge*.go|section:99_knowledge_replace.sh'
+  'internal/cli/knowledge*.go|section:140_topics_partial_match.sh'
+  'internal/extknowledge/*|section:170_external_knowledge.sh'
+  'internal/knowledge/*|section:45_knowledge_rename.sh'
+  'internal/knowledge/*|section:46_umbrella_knowledge.sh'
+  'internal/knowledge/*|section:02_knowledge.sh'
+  'internal/knowledge/*|section:25_knowledge_nested.sh'
+  'internal/knowledge/*|section:37_knowledge_lifecycle.sh'
+  'internal/knowledge/*|section:99_knowledge_replace.sh'
+  'internal/knowledge/*|section:140_topics_partial_match.sh'
+  'internal/knowledge/decision*.go|section:03_decisions.sh'
+  'internal/knowledge/glossary*.go|section:23_context.sh'
+  'internal/knowledge/glossary*.go|section:26_glossary_batch.sh'
+  'internal/knowledge/instructions*.go|section:66_agents_md.sh'
   'internal/doctor/*|section:83_doctor.sh'
   'internal/host/*|section:51_herdr_dispatch.sh'
   'internal/worker/dispatch.go|section:51_herdr_dispatch.sh'
@@ -76,6 +105,8 @@ FAST_PATH_MAP=(
   'test/py-tests.*|infra'
   'test/*_test.py|infra'
   'test/fast.sh|infra'
+  'test/fast-cli-sections.txt|infra'
+  'test/fast-cli-sections.txt|section:120_fast_mapping.sh'
   'test/treescan/*|infra'
   'internal/sourceguard/*|infra'
   'skills/*|docs'
@@ -96,6 +127,60 @@ FAST_PATH_MAP=(
   'test/videos-drift.sh|docs'
   'test/evals/*|docs'
 )
+
+# Compile exact CLI file classifications into the same path-to-check table.
+# Small fixture modules without internal/cli need no CLI catalog.
+CLI_FILES='|'
+if [ -d internal/cli ]; then
+  [ -r test/fast-cli-sections.txt ] || { echo "fast: missing test/fast-cli-sections.txt" >&2; exit 1; }
+  while IFS='|' read -r cli_file cli_sections; do
+    case "$cli_file" in ''|'#'*) continue ;; esac
+    CLI_FILES+="$cli_file|"
+    case "$cli_sections" in
+      'none: '*) ;;
+      '') echo "fast: invalid CLI classification: $cli_file" >&2; exit 1 ;;
+      *) for cli_section in $cli_sections; do FAST_PATH_MAP+=("internal/cli/$cli_file|section:$cli_section"); done ;;
+    esac
+  done < test/fast-cli-sections.txt
+fi
+
+# path_checks <repo-relative path>: the actual mapper, shared by execution and
+# the batched table probe. Smoke exercises the binary, so test-only inputs keep
+# their Go/grep checks but never select mapped smoke sections.
+path_checks() {
+  local f="$1" mapping pattern check
+  case "$f" in
+    *_test.go|*/testdata/*) ;;
+    internal/cli/*.go)
+      if [ -f "$f" ]; then
+        case "$CLI_FILES" in
+          *"|${f#internal/cli/}|"*) ;;
+          *) echo "fast: unmapped CLI source: $f; add sections or a none: reason to test/fast-cli-sections.txt" >&2; return 1 ;;
+        esac
+      fi
+      ;;
+  esac
+  for mapping in "${FAST_PATH_MAP[@]}"; do
+    pattern="${mapping%|*}" check="${mapping##*|}"
+    case "$f" in
+      $pattern)
+        case "$check:$f" in section:*:*_test.go|section:*:*/testdata/*) continue ;; esac
+        printf '%s\n' "$check"
+        ;;
+    esac
+  done
+}
+
+# Read-only table probe: one record per path/check, no Go graph discovery,
+# lint-tag discovery or execution. It deliberately does not print a full plan.
+if [ "${FAST_PRINT_PATH_CHECKS:-}" = 1 ]; then
+  for f in "$@"; do
+    mapped_checks="$(path_checks "$f")" || exit 1
+    [ -n "$mapped_checks" ] || continue
+    while IFS= read -r check; do printf '%s|%s\n' "$f" "$check"; done <<<"$mapped_checks"
+  done
+  exit 0
+fi
 
 # Test seam for section 120: the section rows as `glob|file`.
 if [ "${FAST_PRINT_SECTION_MAP:-}" = 1 ]; then
@@ -128,6 +213,15 @@ add_src_pkg() {
 }
 
 for f in "$@"; do
+  mapped_checks="$(path_checks "$f")" || exit 1
+  while IFS= read -r check; do
+    case "$check" in
+      grep-gate) grep_gate=1 ;;
+      infra) infra=1 ;;
+      docs) docs=1 ;;
+      section:*) add_section "${check#section:}" ;;
+    esac
+  done <<<"$mapped_checks"
   case "$f" in
     go.mod|go.sum) go_all=1 ;;
     *.go)
@@ -159,18 +253,6 @@ for f in "$@"; do
   case "$f" in
     internal/config/*) frozen=1 ;;
   esac
-  for mapping in "${FAST_PATH_MAP[@]}"; do
-    pattern="${mapping%|*}" check="${mapping##*|}"
-    case "$f" in
-      $pattern)
-        case "$check" in
-          infra) infra=1 ;;
-          docs) docs=1 ;;
-          section:*) add_section "${check#section:}" ;;
-        esac
-        ;;
-    esac
-  done
   case "$f" in
     test/treescan/*) add_pkg ./test/treescan ;;
   esac
@@ -234,6 +316,7 @@ done
 if [ "${FAST_DRY_RUN:-}" = 1 ]; then
   [ "$go_all" = 1 ] && echo "plan: go-all"
   for p in ${pkgs[@]+"${pkgs[@]}"}; do echo "plan: go $p"; done
+  [ "$grep_gate" = 1 ] && echo "plan: grep-gate"
   [ "$docs" = 1 ] && echo "plan: docs"
   [ "$infra" = 1 ] && echo "plan: infra"
   [ "$frozen" = 1 ] && echo "plan: frozen-config"
@@ -256,6 +339,11 @@ fi
 if [ "$go_all" = 1 ] || [ "${#pkgs[@]}" -gt 0 ]; then
   echo "fast: gofmt"
   bash test/gofmt.sh "$@"
+fi
+
+if [ "$grep_gate" = 1 ]; then
+  echo "fast: grep-gate"
+  bash test/grep-gate.sh
 fi
 
 if [ "$go_all" = 1 ]; then

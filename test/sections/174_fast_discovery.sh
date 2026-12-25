@@ -58,7 +58,7 @@ pass "fast.sh discards partial graph output in normal and dry-run modes"
 # No dependents is a successful discovery too: do not queue an empty package.
 OUT=$(GOWORK=off GOPROXY=off GOTOOLCHAIN=local FAST_DRY_RUN=1 \
   bash "$TMP_FAST_DISCOVERY/test/fast.sh" leaf/leaf.go) || fail "valid graph must succeed: $OUT"
-[ "$OUT" = $'plan: go ./leaf\nplan: tree-scans' ] || fail "a graph without dependents should select the leaf and tree scans: $OUT"
+[ "$OUT" = $'plan: go ./leaf\nplan: grep-gate\nplan: tree-scans' ] || fail "a graph without dependents should select the leaf, grep gate and tree scans: $OUT"
 
 rm -rf "$TMP_FAST_DISCOVERY"
 pass "fast.sh retains the changed package when discovery finds no dependents"

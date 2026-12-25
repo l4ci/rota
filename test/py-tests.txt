@@ -3,6 +3,7 @@
 # by doclint) fails on a test/*_test.py that is not listed here (#3420).
 check_doc_stamps_test.py
 fast_tree_scans_test.py
+fast_mapping_test.py
 gate_retry_test.py
 gate_sandbox_test.py
 grep_gate_test.py
