@@ -34,6 +34,8 @@ type swForge struct {
 	merges   int
 }
 
+func (*swForge) ListLabels(context.Context) ([]tracker.Label, error) { return nil, nil }
+
 func (f *swForge) PRMergeable(_ context.Context, n int) (tracker.Mergeability, error) {
 	f.merges++
 	if f.mergeErr {

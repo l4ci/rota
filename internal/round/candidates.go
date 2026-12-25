@@ -161,9 +161,23 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 	if err != nil {
 		return nil, err
 	}
+	openNums := openNumbers(prs)
+	// Read ahead what the checks below read one item at a time: the in-flight
+	// items, the claims checked for staleness and each item assessed. A hidden
+	// or visibly taken item is not assessed, so it is not read.
+	claimed := e.claimedItems(chosen)
+	reads := append(inFlightIDs(worker.LoadRegistryTolerant(root)), e.staleClaimIDs(root, be, claimed)...)
+	for _, it := range chosen {
+		if slices.ContainsFunc(held.of(be, it, openNums), func(h hold) bool { return h.hides }) ||
+			taken != nil && (e.hasClaimSignal(it) || it.HasLabel(e.Label)) {
+			continue
+		}
+		reads = append(reads, it.ID)
+	}
+	warmComments(be, reads)
 	stale := map[string]StaleClaim{}
 	var staleWarnings []string
-	claims, warnings := e.staleClaims(ctx, root, be, e.claimedItems(chosen), prs)
+	claims, warnings := e.staleClaims(ctx, root, be, claimed, prs)
 	staleWarnings = warnings
 	for _, c := range claims {
 		if _, exists := stale[c.Issue]; !exists {
@@ -171,7 +185,6 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 		}
 	}
 	openPR := e.issuesOfPRs(prs, "")
-	openNums := openNumbers(prs)
 	tracked := e.trackedFiles(ctx, root)
 	inFlight := e.InFlightItems(ctx, root, be, tracked, o.Shared)
 	// Reuse the board snapshot and read milestones only for relevant tags or labels.

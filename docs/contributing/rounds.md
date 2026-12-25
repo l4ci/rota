@@ -73,8 +73,23 @@ need a few worker operations can supply `Env.Worker` and the machine functions d
 Before a PR, a worker runs targeted checks only, as the [worker contract](../../skills/references/worker-contract.md)
 says: `rota test run fast`. In this repo that runs `test/fast.sh`, which maps the changed files to
 `bash test/doclint.sh` (validate-skills included; skill, doc or markdown changes), `go vet` and `go test` for the
-packages it touched, and only the smoke sections its change adds or touches, sourced through `test/runner.sh`
-in a sandbox (sections are never executable alone). Several workers running full suites at once
+packages it touched, and the grep gate for Go changes (including tests, deleted files and module files).
+Smoke selection includes added or changed sections and the focused mappings in `FAST_PATH_MAP`.
+`test/fast-cli-sections.txt` classifies each CLI source file by the command-family sections that test it,
+or records an explicit reason when no dedicated smoke scenario exists. These rows join `FAST_PATH_MAP`;
+a new CLI source file without a classification stops selection before Go discovery. Package mappings
+also cover plan stores, hooks and knowledge, including external knowledge and umbrella operations.
+Test-only Go files and `testdata` keep their package and grep checks and select no mapped smoke sections.
+Sections run once per invocation through `test/runner.sh` in a sandbox (sections are never executable
+alone). `FAST_DRY_RUN=1 bash test/fast.sh <files...>` prints the complete selected checks.
+`FAST_PRINT_PATH_CHECKS=1` is a read-only table probe: it prints path/check pairs for a batch of paths,
+without loading the Go graph or executing checks. Section 120 uses it to check every mapping row and
+independent command-family examples; normal and dry-run dependency discovery still fail closed.
+Command exemptions name their command in the reason. The inventory rejects an exemption when a section
+contains a literal invocation, including calls through wrappers and quoted command substitutions.
+This check is conservative rather than a shell interpreter: commands assembled from variables and
+indirect Go helper calls still need review; helper-only exemptions have an explicit allowlist.
+Several workers running full suites at once
 starve the CPU and turn time-budgeted tests into false reds. A stale branch does not need a re-run
 either: the merge gate verifies the merged tree.
 
