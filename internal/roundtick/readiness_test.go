@@ -116,3 +116,17 @@ func TestReadinessReadsHoldOnFailedRead(t *testing.T) {
 		})
 	}
 }
+
+func TestReadinessConcernsHold(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		r := verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Concerns, Sha: "aaaaaaa", Hold: true}
+		in := ReadinessInput{Head: "aaaaaaa", PR: "#7", ReviewOff: off, Records: []verdict.Record{r}}
+		if ReadinessOf(in).Ready {
+			t.Fatalf("reviewOff=%v: held PR ready", off)
+		}
+		in.Records[0].Hold = false
+		if !ReadinessOf(in).Ready {
+			t.Fatalf("reviewOff=%v: plain CONCERNS stopped landing", off)
+		}
+	}
+}

@@ -2,8 +2,10 @@ package roundtick
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/verdict"
 	"strings"
 	"time"
 
@@ -151,28 +153,35 @@ func WaitingForReview(gateErr, branch string) string {
 // about missing verdicts.
 const KindReviewUnconfirmed = "review-unconfirmed"
 
+// KindReviewHeld is a known explicit hold, not a failed readiness probe.
+const KindReviewHeld = "review-held"
+
 // ReviewReadinessOf classifies the review-only gate probe of a done slot: why it
 // still waits for required reviews, and whether its state must go straight to
 // the real gate. The caller passes the gate's raw answer. An incomplete probe
-// or a read error cannot confirm readiness: unconfirmed is then true and the
-// tick reports review-unconfirmed, not awaiting-review. The check-only probe
+// or a read error returns review-unconfirmed. A known explicit hold returns
+// review-held; missing reviews return awaiting-review. The check-only probe
 // never returns gate-running; the causes are a fetch or git failure, a forge
 // read or missing forge config, a landing freeze and unreadable records.
-func ReviewReadinessOf(r landing.GateResult, err error, slot string) (why string, gateNow, unconfirmed bool) {
+func ReviewReadinessOf(r landing.GateResult, err error, slot string) (why string, gateNow bool, waitKind string) {
+	var held *verdict.BlockedError
+	if errors.As(err, &held) && held.Hold {
+		return held.Error(), false, KindReviewHeld
+	}
 	if err != nil {
-		return "cannot confirm review verdicts at head: " + strutil.FirstLine(err.Error()), false, true
+		return "cannot confirm review verdicts at head: " + strutil.FirstLine(err.Error()), false, KindReviewUnconfirmed
 	}
 	switch r.Verdict {
 	case landing.GateStale, landing.GatePRMismatch, landing.GateAlreadyMerged, landing.GateMergedRemotely:
 		// These describe the branch or PR, not missing review verdicts. The
 		// real gate sends stale work back or handles the PR's current state.
-		return "", true, false
+		return "", true, ""
 	case landing.GateReviewMissing:
-		return WaitingForReview(r.Err, strutil.FirstNonEmpty(r.Branch, slot)), false, false
+		return WaitingForReview(r.Err, strutil.FirstNonEmpty(r.Branch, slot)), false, "awaiting-review"
 	case landing.GateFresh:
-		return "", false, false
+		return "", false, ""
 	}
-	return "cannot confirm review verdicts at head: " + strutil.FirstNonEmpty(strutil.FirstLine(r.Err), r.Verdict), false, true
+	return "cannot confirm review verdicts at head: " + strutil.FirstNonEmpty(strutil.FirstLine(r.Err), r.Verdict), false, KindReviewUnconfirmed
 }
 
 // RelayResultOf maps a review relay's raw answer to the tick's: a refusal for

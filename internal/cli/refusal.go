@@ -52,7 +52,11 @@ func verdictBlocked(vb *verdict.BlockedError, d *jsonx.Object, withVerdict bool)
 		extra = append(extra, "verdict", vb.Record.Verdict)
 	}
 	extra = append(extra, "sha", vb.Record.Sha, "stale", vb.Stale)
-	return blockedRefusal(d, landing.BlockedByVerdict, vb.Error(), "see: rota verdict show "+vb.Branch, extra...)
+	hint := "see: rota verdict show " + vb.Branch
+	if vb.Hold {
+		hint = vb.ReleaseCommand()
+	}
+	return blockedRefusal(d, landing.BlockedByVerdict, vb.Error(), hint, extra...)
 }
 
 // roundBlocked translates a round.BlockedError to an exit-4 refusal with

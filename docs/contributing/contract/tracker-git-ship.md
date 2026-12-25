@@ -225,6 +225,8 @@ old: hv-merge [--repo <repo>] <branch> < <body-file>
 shim: `--body-file` goes to the old stdin. `sha` is the last stdout line (`git log -1 --format=%h`). `base` is `hv-base-branch`. The shim removes the branch's worktree first (the old `hv-worktree-clear` pre-step, which runs inside the old helper), then merges, deletes the branch. Old exit 1 is split by message. The Go verb keeps the branch when its tip moved after the pin, as described above.
 note: the merge message is the body; its subject must start `merge: ` for `rota ship undo` to recognise the cycle. The old helper did not check it, and the contract does not either. Mutation is `git checkout <base>`, `git merge --no-ff`, `git branch -d`.
 
+note: (#5949) An explicit CONCERNS hold refuses `ship merge` and `ship pr-merge` with exit 4, `blockedBy: "verdict"`, the held SHA, staleness and the scoped release command. Opening the PR with `ship pr` remains allowed.
+
 ### rota ship finish
 rota ship finish [<branch>] [--commit <sha>]
 repo: scoped

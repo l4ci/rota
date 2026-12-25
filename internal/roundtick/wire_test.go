@@ -72,8 +72,8 @@ func (w *fakeWorld) Landing(_ context.Context, req postgate.Request) (postgate.E
 	}
 	return worker.Env{Config: worker.NoConfig}.Landing(nil), req, nil
 }
-func (w *fakeWorld) ReviewReadiness(string, string) (string, bool, bool) {
-	return "", false, false
+func (w *fakeWorld) ReviewReadiness(string, string) (string, bool, string) {
+	return "", false, ""
 }
 func (w *fakeWorld) ReviewLoop(string) ReviewOutcome { return ReviewOutcome{} }
 func (w *fakeWorld) Stop() (bool, string, error)     { return false, "", nil }

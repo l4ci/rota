@@ -670,10 +670,27 @@ assignments happen before the landing. The slot works while you review. When two
 is left out when it has a recorded FAIL review or second-opinion verdict, when a review at its
 current head has a blocking finding or failed item, when the gate sent it back at its current
 head (a push clears that), or when it is already merged or closed. The tick and gate share this
-rule: stale CONCERNS findings alone do not block, while a stale FAIL still does. A stale cross-review
-FAIL is ignored only when the issue's `review:none` label switches cross review off; a cross FAIL
-at the current head still blocks. The autopilot assigns by itself, so
-a watch running with `--autopilot` skips the assign line but still prints the train line.
+rule: stale CONCERNS findings alone do not block, while a stale FAIL still does.
+A stale cross-review FAIL is ignored only when the issue's `review:none` label
+switches cross review off; a cross FAIL at the current head still blocks. The
+autopilot assigns by itself, so a watch running with `--autopilot` skips the
+assign line but still prints the train line.
+
+For a small fix before landing, record the review with
+`rota verdict add <branch> ... --verdict CONCERNS --hold`. This saves the verdict
+and hold together. Send the fix with
+`rota worker dispatch <slot> --relay --body-file <gap>` without a bounce; the
+relay writes no bounce row. `round status` lists the held PR. The autopilot,
+gate and train respect the hold, including a detached landing planned earlier.
+A push alone keeps it; an independent review verdict at the new head ends it.
+QA, look, behaviour and worker-authored verdicts leave it in place. The watch
+reports the known hold as `review-held`. Release it sooner with
+`rota verdict add <branch> --release-hold` (add `--repo <name>` for a sub-repo).
+This also clears stored holds after the branch is deleted; status and
+`verdict show` print the exact command. `ship merge` and `ship pr-merge` respect
+the hold too; `ship pr` can still open the PR. CONCERNS without `--hold` lands
+as before.
+
 
 When the preview finds two of the waiting PRs conflicting, the nudge says so before any train starts:
 one `nudge train-conflict` line per pair names the PRs and paths and suggests landing the first, then

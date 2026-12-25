@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/tracker"
+	"github.com/l4ci/rota/internal/verdict"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -111,7 +112,9 @@ func TestTickHeldReviewKeepsTheReportedItemQuiet(t *testing.T) {
 	failRead := false
 	e := f.env()
 	e.ReviewLoop = func(context.Context, Slot) ReviewOutcome { return ReviewOutcome{Hold: failRead} }
-	e.AwaitingReview = func(context.Context, Slot, string) (string, bool) { return "waiting for a verdict", false }
+	e.AwaitingReview = func(context.Context, Slot, string) (string, string) {
+		return "waiting for a verdict", "awaiting-review"
+	}
 	r1, err := Run(context.Background(), e)
 	if err != nil || len(r1.New) != 1 {
 		t.Fatalf("first tick: %v %+v", err, r1.New)
@@ -252,11 +255,11 @@ func TestReviewStepAuto(t *testing.T) {
 func TestTickDoneSlotWithoutReviewVerdictsIsNotGated(t *testing.T) {
 	f := &fake{slots: []Slot{{Name: "ben", State: "done", Issue: "#7", PR: "#70"}, {Name: "dana", State: "done", Issue: "#8", PR: "#80"}}}
 	e := f.env()
-	e.AwaitingReview = func(_ context.Context, s Slot, _ string) (string, bool) {
+	e.AwaitingReview = func(_ context.Context, s Slot, _ string) (string, string) {
 		if s.Name == "ben" {
-			return "waiting for review verdicts at head", false
+			return "waiting for review verdicts at head", "awaiting-review"
 		}
-		return "", false
+		return "", ""
 	}
 	r, err := Run(context.Background(), e)
 	if err != nil {
@@ -303,7 +306,7 @@ func TestReviewReadinessOfMapsEveryVerdict(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			why, now, unc := ReviewReadinessOf(tc.r, tc.err, "ben")
-			if unc != tc.wantUnc || now != tc.wantGate || (tc.wantWhy == "" && why != "") || !strings.Contains(why, tc.wantWhy) {
+			if (unc == KindReviewUnconfirmed) != tc.wantUnc || now != tc.wantGate || (tc.wantWhy == "" && why != "") || !strings.Contains(why, tc.wantWhy) {
 				t.Fatalf("ReviewReadinessOf = %q, %v; want %q, %v", why, now, tc.wantWhy, tc.wantGate)
 			}
 		})
@@ -336,5 +339,18 @@ func TestPendingSummaryStaleFailVerdict(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("%s: got %q, %v want %q", name, got, err, tc.want)
 		}
+	}
+}
+
+func TestTickKnownHoldIsReportedAsHeld(t *testing.T) {
+	f := &fake{slots: []Slot{{Name: "ben", State: "done", Issue: "#7", PR: "#70"}}}
+	e := f.env()
+	e.AwaitingReview = func(context.Context, Slot, string) (string, string) {
+		why, _, kind := ReviewReadinessOf(landing.GateResult{}, &verdict.BlockedError{Hold: true, Branch: "ben/7-x", Record: verdict.Record{Sha: "aaaaaaa"}}, "ben")
+		return why, kind
+	}
+	r, err := Run(context.Background(), e)
+	if err != nil || len(r.NeedsYou) != 1 || r.NeedsYou[0].Kind != KindReviewHeld || len(f.gated) != 0 {
+		t.Fatalf("known hold: %+v %v gated=%v", r, err, f.gated)
 	}
 }

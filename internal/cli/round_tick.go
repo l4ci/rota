@@ -381,7 +381,7 @@ func (w *tickWorld) Held(target, reason string) {
 	w.noteHold(target, reason)
 }
 
-func (w *tickWorld) ReviewReadiness(slot, base string) (string, bool, bool) {
+func (w *tickWorld) ReviewReadiness(slot, base string) (string, bool, string) {
 	observe := w.observe
 	ctx, stop := w.c.workerContext()
 	defer stop()

@@ -150,7 +150,7 @@ func noBlockingFindings(c *Ctx, root, issue string, target bouncedPR, head strin
 		return nil
 	}
 	return &Error{Exit: ExitRefused, Message: fmt.Sprintf("%s has no blocking finding in its current review verdicts: a bounce would relay only nits", issue),
-		Hint: "file the deferred findings with `rota verdict add --file-deferred`, or pass --force to bounce anyway"}
+		Hint: "record CONCERNS with `rota verdict add --hold` and relay the fix without counting a bounce; file deferred findings with --file-deferred, or pass --force to bounce anyway"}
 }
 
 // bouncedPR is where a bounced item's PR lives: the slot holding it (empty

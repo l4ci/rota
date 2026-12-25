@@ -437,9 +437,6 @@ func (runner gateRun) stepVerdict(result landing.GateResult, target GateTarget, 
 		return struct{}{}, *g.res, done, err
 	}
 
-	if g.o.NoVerdict {
-		return finish(false, nil)
-	}
 	head, code := g.git(g.root, "rev-parse", "--short", g.headRef) // the head the gate merges
 	if head = strings.TrimSpace(head); code != 0 || head == "" {
 		return finish(g.broke(fmt.Sprintf("could not resolve gate head %s for verdict checks (exit %d)", g.headRef, code)))
@@ -451,6 +448,15 @@ func (runner gateRun) stepVerdict(result landing.GateResult, target GateTarget, 
 		return finish(true, err)
 	}
 	list := store.Branch(g.o.VerdictRepo, g.branch)
+	// Train landing skips review checks already made during planning, but a
+	// hold may have been recorded while verification ran. Always read it here.
+	if r, held := verdict.Held(list); held {
+		g.res.Verdict = landing.GateVerdictBlocked
+		return finish(true, &verdict.BlockedError{Branch: g.branch, Record: r, Hold: true, Repo: g.o.VerdictRepo, Stale: !verdict.AtHead(r, head)})
+	}
+	if g.o.NoVerdict {
+		return finish(false, nil)
+	}
 	var crossWhy string
 	d, err := verdict.BlockingGateResolving(list, head, func() (bool, error) {
 		depth, err := g.resolveReview(g.baseRef + "..." + g.headRef)
@@ -542,4 +548,26 @@ func (g *gateRun) checkProvenance() (failMsg, brokeMsg string) {
 		return fmt.Sprintf("PROVENANCE-FAIL %s: %s", g.o.Slot, msg), ""
 	}
 	return "", ""
+}
+
+// stepHold protects the review-only autopilot probe too. Unlike the full
+// verdict rule, it never sends ordinary FAIL reviews to this read-only path.
+func (runner gateRun) stepHold(result landing.GateResult, target GateTarget, forged gateForgeResult, refs gateRefsResult) (struct{}, landing.GateResult, bool, error) {
+	g := runner.operation(result, target, forged)
+	store, err := verdict.LoadStrict(g.root)
+	if err != nil {
+		g.res.Verdict = landing.GateVerdictBlocked
+		return struct{}{}, *g.res, true, err
+	}
+	if r, held := verdict.Held(store.Branch(g.o.VerdictRepo, g.branch)); held {
+		head, code := g.git(g.root, "rev-parse", "--short", refs.head)
+		head = strings.TrimSpace(head)
+		if code != 0 || head == "" {
+			done, err := g.broke("could not resolve held review head")
+			return struct{}{}, *g.res, done, err
+		}
+		g.res.Verdict = landing.GateVerdictBlocked
+		return struct{}{}, *g.res, true, &verdict.BlockedError{Branch: g.branch, Record: r, Hold: true, Repo: g.o.VerdictRepo, Stale: !verdict.AtHead(r, head)}
+	}
+	return struct{}{}, *g.res, false, nil
 }

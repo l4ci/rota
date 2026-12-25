@@ -50,6 +50,11 @@ func ParseReport(text string) (Record, bool) {
 		return Record{}, false
 	}
 	r := Record{Kind: kind, Verdict: body.Verdict, Sha: sha, Harness: reportHarness(text, header), Summary: body.Summary, Findings: body.Findings, Items: body.Items, Declined: body.Declined}
+	rest := strings.TrimPrefix(text, header)
+	if r.Harness != "" {
+		rest = strings.TrimPrefix(rest, reportHarnessLine(r.Harness))
+	}
+	r.FromWorker = strings.HasPrefix(rest, workerRecorderLine)
 	if kind == ReviewCombined {
 		r.Kind = ReviewSpec
 		r.Joint = jointIdentity(r)

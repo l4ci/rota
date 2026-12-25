@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/verdict"
 )
@@ -152,4 +153,32 @@ func TestShipPRMergeRecoversUmbrellaPRVerdict(t *testing.T) {
 	if len(store.Branches["web:feat/ten"]) != 1 || len(store.Branches["feat/ten"]) != 0 {
 		t.Fatalf("recovered into wrong repository key: %+v", store.Branches)
 	}
+}
+
+func TestShipLandingRejectsConcernsHold(t *testing.T) {
+	t.Setenv("ROTA_SLOT", "")
+	t.Run("merge", func(t *testing.T) {
+		root := shipFixture(t, "")
+		shipBranchOf(t, root, "feat/held", [3]string{"held.txt", "add held work", ""})
+		before := gittest.Run(t, root, "rev-parse", "main")
+		head := gittest.Run(t, root, "rev-parse", "feat/held")
+		if _, err := verdict.AddBranch(root, "feat/held", verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Concerns, Sha: head, Hold: true}); err != nil {
+			t.Fatal(err)
+		}
+		got := trRun(t, root, "merge held", "ship", "merge", "feat/held", "--body-file", "-", "--confirm", "--confirm-note", "approved", "--json")
+		if got.code != 4 || data(t, got.stdout)["blockedBy"] != "verdict" || !strings.Contains(got.stderr, "hold") || gittest.Run(t, root, "rev-parse", "main") != before {
+			t.Fatalf("held merge: %+v", got)
+		}
+	})
+	t.Run("pr-merge", func(t *testing.T) {
+		f := a8Fixture()
+		root, deps := a8Project(t, f)
+		if _, err := verdict.AddBranch(root, f.prs[0].Branch, verdict.Record{Kind: verdict.ReviewSpec, Verdict: verdict.Concerns, Sha: "aaaaaaa", Hold: true}); err != nil {
+			t.Fatal(err)
+		}
+		got := trRunWith(t, deps, root, "", "ship", "pr-merge", "10", "--json")
+		if got.code != 4 || data(t, got.stdout)["blockedBy"] != "verdict" || !strings.Contains(got.stderr, "hold") || len(f.merged) != 0 {
+			t.Fatalf("held PR merge: %+v merged=%v", got, f.merged)
+		}
+	})
 }

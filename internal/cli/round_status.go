@@ -7,6 +7,8 @@ import (
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
+	"github.com/l4ci/rota/internal/verdict"
+	"sort"
 	"strings"
 
 	"github.com/l4ci/rota/internal/host"
@@ -72,6 +74,18 @@ func roundStatus(fs *flag.FlagSet) RunFunc {
 		d.Set("limits", lim)
 		d.Set("review", queuedRows(rep.Queued))
 		var lines []string
+		prs := map[string]string{}
+		for _, row := range rep.Rows {
+			prs[row.Branch] = row.PR
+		}
+		for _, q := range rep.Queued {
+			prs[q.Branch] = q.PR
+		}
+		holdRows, holdLines := verdictHoldRows(root, prs)
+		if len(holdRows) > 0 {
+			d.Set("verdictHolds", holdRows)
+			lines = append(lines, holdLines...)
+		}
 		if holding := trainHoldingLines(c, root); len(holding) > 0 {
 			d.Set("holding", jsonx.Strings(holding))
 			lines = append(lines, holding...)
@@ -379,4 +393,37 @@ func hostStateText(r round.Row) string {
 		return strutil.FirstNonEmpty(r.HostState, "done") + "/" + r.Outcome
 	}
 	return r.HostState
+}
+
+// verdictHoldRows includes queued PRs and slots, and keeps holds visible after
+// a push until that head receives its own verdict.
+func verdictHoldRows(root string, prs map[string]string) ([]any, []string) {
+	store := verdict.Load(root)
+	keys := make([]string, 0, len(store.Branches))
+	for key := range store.Branches {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var rows []any
+	var lines []string
+	for _, key := range keys {
+		r, held := verdict.Held(store.Branches[key])
+		if !held {
+			continue
+		}
+		repo, branch := "", key
+		if before, after, ok := strings.Cut(key, ":"); ok {
+			repo, branch = before, after
+		}
+		pr := prs[key]
+		if pr == "" {
+			pr = prs[branch]
+		}
+		command := verdict.ReleaseCommand(repo, branch)
+		row := jsonx.Obj("branch", key, "sha", r.Sha, "kind", r.Kind, "reason", "CONCERNS hold", "release", command)
+		setIf(row, "pr", pr)
+		rows = append(rows, row)
+		lines = append(lines, fmt.Sprintf("hold\t%s\t%s\tCONCERNS hold at %s; waiting for an independent review at a new head or release: %s", dash(pr), strutil.Sanitize(key, false), strutil.ShortSHA(r.Sha), command))
+	}
+	return rows, lines
 }
