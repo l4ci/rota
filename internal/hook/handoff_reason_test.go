@@ -28,7 +28,7 @@ func TestHookHandoffReasonsByteExact(t *testing.T) {
 				"second line \"<!-- written <UTC timestamp, YYYY-MM-DDTHH:MM:SSZ> -->\", then the body from " +
 				"references/handoff-template.md with a \"## Round state\" section (slots, who holds what, merges pending, escalations open). " +
 				"Commit nothing you do not own. Then go on with the round: Claude Code compacts this session by itself, so do not ask the maintainer to clear or compact it. " +
-				"After that compaction, read the handoff again and continue as orchestrator.",
+				"After that compaction, read the handoff again, archive it with `rota round start --consume-handoff` and continue as orchestrator.",
 		},
 		{
 			name: "usage without reset",

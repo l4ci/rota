@@ -66,6 +66,7 @@ RC=0; OUT="$(printf '{}' | "$ROTA_BIN" statusline dump --json 2>/dev/null)" || R
 pass "D1: dump passes input to --then, swallows errors, rejects --json"
 
 # --- Stop hook ----------------------------------------------------------------
+unset DISABLE_AUTO_COMPACT DISABLE_COMPACT # the block reason depends on both
 mklease "$ORCH"
 for pct in 74 75 99; do
   dump_pct "$pct"

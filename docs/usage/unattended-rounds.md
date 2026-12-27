@@ -71,8 +71,8 @@ This path is the orchestrator's. Every other session gets the lighter `work.cont
 2. When the orchestrator tries to stop and the state shows `orchestrator.handoffThreshold` percent
    (default 75) or more, `orchestrator.contextGuard: block` (default) asks for a handoff
    to `.rota/handoff/<base>.md`. With Claude Code's auto-compact on (its default),
-   the agent goes on with the round and reads the handoff again after the automatic
-   compaction. With auto-compact off (`autoCompactEnabled: false`, `DISABLE_AUTO_COMPACT`
+   the agent goes on with the round. After the automatic compaction it reads the handoff
+   again and archives it with `rota round start --consume-handoff`. With auto-compact off (`autoCompactEnabled: false`, `DISABLE_AUTO_COMPACT`
    or `DISABLE_COMPACT`), or when rota cannot read the setting, the agent asks the
    maintainer to `/clear` or `/compact` and run `/rota-orchestrate`. The hook does not
    see managed settings or a `--settings` flag. The round and its workers keep running.
@@ -332,7 +332,7 @@ cannot tell whether the orchestrator runs under `rota keepalive run`.
 When the larger of the 5-hour and weekly `used_percentage` reaches `orchestrator.usageThreshold`, the Stop
 hook asks for a handoff, then asks the session to run `/exit` so the supervisor can restart it under
 another account, and records which window tripped. (A context crossing differs: the process stays up and
-compacts by itself, or the hook has the maintainer asked to `/clear` or `/compact` and run `/rota-orchestrate`.) Its retry budget is separate
+compacts by itself, or the hook tells the agent to ask you to `/clear` or `/compact` and run `/rota-orchestrate`.) Its retry budget is separate
 from context crossings; `orchestrator.contextGuard: off` does not disable this rule. A session with no rate-limit reading (API billing) is never asked.
 
 ### The restart

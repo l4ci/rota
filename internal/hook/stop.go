@@ -151,7 +151,7 @@ func contextThresholdReason(pct float64, threshold int) string {
 // account.
 const (
 	closeContext     = "Ask the maintainer to /clear or /compact and then run /rota-orchestrate."
-	closeAutoCompact = "Then go on with the round: Claude Code compacts this session by itself, so do not ask the maintainer to clear or compact it. After that compaction, read the handoff again and continue as orchestrator."
+	closeAutoCompact = "Then go on with the round: Claude Code compacts this session by itself, so do not ask the maintainer to clear or compact it. After that compaction, read the handoff again, archive it with `rota round start --consume-handoff` and continue as orchestrator."
 	closeUsage       = "Then run /exit."
 )
 
