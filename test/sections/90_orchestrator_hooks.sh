@@ -75,7 +75,7 @@ for pct in 74 75 99; do
     [ -z "$OUT" ] || fail "D1: 74% must pass, got: $OUT"
   else
     [ "$(echo "$OUT" | jget decision)" = "block" ] || fail "D1: $pct% must block: $OUT"
-    case "$(echo "$OUT" | jget reason)" in *"$HANDOFF"*"Ask the maintainer to /clear or /compact and then run /rota-orchestrate."*) ;; *) fail "D1: reason should name the handoff path and maintainer continuation: $OUT" ;; esac
+    case "$(echo "$OUT" | jget reason)" in *"$HANDOFF"*"Then go on with the round: "*) ;; *) fail "D1: reason should name the handoff path and, with auto-compact on, continue the round: $OUT" ;; esac
   fi
   python3 - "$SESS" <<'PY'
 import json, sys
@@ -85,6 +85,8 @@ json.dump(s, open(p, "w"))
 PY
 done
 dump_pct 99
+OUT="$(stop_in false | DISABLE_AUTO_COMPACT=1 oh "$ORCH" hook stop)"
+case "$(echo "$OUT" | jget reason)" in *"$HANDOFF"*"Ask the maintainer to /clear or /compact and then run /rota-orchestrate."*) ;; *) fail "D1: without auto-compact the reason should ask the maintainer to continue: $OUT" ;; esac
 RC=0; OUT="$(stop_in false | oh "$WORKER" hook stop)" || RC=$?
 [ "$RC" -eq 0 ] && [ -z "$OUT" ] || fail "D1: a worker (not the lease holder) must pass: rc=$RC out=$OUT"
 rm -f "$CD/rota/round-lease.json"

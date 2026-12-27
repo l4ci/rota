@@ -140,6 +140,62 @@ func TestHookStopThreshold(t *testing.T) {
 	}
 }
 
+// With Claude Code's auto-compact on, the context block leaves out the request
+// to clear or compact; off or unknown keeps it (#5975).
+func TestHookStopAutoCompact(t *testing.T) {
+	const ask = "Ask the maintainer to /clear or /compact and then run /rota-orchestrate."
+	const goOn = "Then go on with the round"
+	for _, tc := range []struct {
+		name                 string
+		user, project, local string // settings file bodies, "" for no file
+		env                  string // variable set to 1
+		goOn                 bool
+	}{
+		{name: "unset is Claude Code's default, on", goOn: true},
+		{name: "on in user settings", user: `{"autoCompactEnabled":true}`, goOn: true},
+		{name: "off in user settings", user: `{"autoCompactEnabled":false}`},
+		{name: "project overrides user", user: `{"autoCompactEnabled":false}`, project: `{"autoCompactEnabled":true}`, goOn: true},
+		{name: "local overrides project", project: `{"autoCompactEnabled":true}`, local: `{"autoCompactEnabled":false}`},
+		{name: "off by DISABLE_AUTO_COMPACT", user: `{"autoCompactEnabled":true}`, env: "DISABLE_AUTO_COMPACT"},
+		{name: "off by DISABLE_COMPACT", env: "DISABLE_COMPACT"},
+		{name: "unreadable settings", user: `{nope`},
+		{name: "not a boolean", user: `{"autoCompactEnabled":"yes"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, claudeDir := orchProject(t, true), t.TempDir()
+			t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
+			t.Setenv("DISABLE_AUTO_COMPACT", "")
+			t.Setenv("DISABLE_COMPACT", "")
+			if tc.env != "" {
+				t.Setenv(tc.env, "1")
+			}
+			for path, body := range map[string]string{
+				hook.SettingsPath(hook.ScopeUser, claudeDir):   tc.user,
+				hook.SettingsPath(hook.ScopeProject, dir):      tc.project,
+				hook.SettingsPath(hook.ScopeProjectLocal, dir): tc.local,
+			} {
+				if body == "" {
+					continue
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dumpAt(t, dir, 80)
+			code, out, errOut := rotaStdin(t, dir, stopPayload(dir, false), "hook", "stop")
+			if code != 0 || errOut != "" || !strings.Contains(out, "Write the handoff for") {
+				t.Fatalf("no handoff block: %d %q %q", code, out, errOut)
+			}
+			if strings.Contains(out, goOn) != tc.goOn || strings.Contains(out, ask) == tc.goOn {
+				t.Errorf("want go on = %v, got %s", tc.goOn, out)
+			}
+		})
+	}
+}
+
 func TestHookStopNoLeasePasses(t *testing.T) {
 	dir := orchProject(t, false)
 	dumpAt(t, dir, 99)
