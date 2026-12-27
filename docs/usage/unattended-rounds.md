@@ -72,8 +72,8 @@ This path is the orchestrator's. Every other session gets the lighter `work.cont
    (default 75) or more, `orchestrator.contextGuard: block` (default) asks for a handoff
    to `.rota/handoff/<base>.md`. With Claude Code's auto-compact on (its default),
    the agent goes on with the round. After the automatic compaction it reads the handoff
-   again and archives it with `rota round start --consume-handoff`. With auto-compact off (`autoCompactEnabled: false`, `DISABLE_AUTO_COMPACT`
-   or `DISABLE_COMPACT`), or when rota cannot read the setting, the agent asks the
+   again and renames it to `<base>.md.consumed`, so a later session does not get old state. With auto-compact off (`autoCompactEnabled: false`, `DISABLE_AUTO_COMPACT=1`
+   or `DISABLE_COMPACT=1`), or when rota cannot read the setting, the agent asks the
    maintainer to `/clear` or `/compact` and run `/rota-orchestrate`. The hook does not
    see managed settings or a `--settings` flag. The round and its workers keep running.
 3. Once the requested handoff is written, later stops in that crossing pass, even
