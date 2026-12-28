@@ -17,6 +17,9 @@ type StopIn struct {
 	Supervised bool
 	// HoldUntil is the end of the supervisor's switch hold, zero for none.
 	HoldUntil time.Time
+	// AutoCompact is whether the harness compacts the session by itself, so a
+	// context block need not send the maintainer to do it (AutoCompactOn).
+	AutoCompact bool
 }
 
 // StopDecision is what the Stop hook does. Block false means print nothing.
@@ -71,7 +74,7 @@ func DecideStop(in StopIn, st State, set Settings, ho keepstate.Handoff, handoff
 		d.Reason = usageReason(*usage, set.UsageThreshold, handoffPath)
 	} else {
 		d.State.UsageHandoff = nil
-		d.Reason = blockReason(*st.ContextPct, set.Threshold, handoffPath)
+		d.Reason = blockReason(*st.ContextPct, set.Threshold, handoffPath, in.AutoCompact)
 	}
 	return d
 }
@@ -128,8 +131,12 @@ func mergeStop(cur, decided State) State {
 	return cur
 }
 
-func blockReason(pct float64, threshold int, path string) string {
-	return contextThresholdReason(pct, threshold) + handoffInstruction("the next orchestrator session", path, closeContext)
+func blockReason(pct float64, threshold int, path string, autoCompact bool) string {
+	closing := closeContext
+	if autoCompact {
+		closing = closeAutoCompact
+	}
+	return contextThresholdReason(pct, threshold) + handoffInstruction("the next orchestrator session", path, closing)
 }
 
 func contextThresholdReason(pct float64, threshold int) string {
@@ -138,11 +145,14 @@ func contextThresholdReason(pct float64, threshold int) string {
 }
 
 // closeContext ends a context block: the process stays up, so the maintainer
-// clears or compacts. closeUsage ends a usage block: only an exit lets the
-// keepalive supervisor restart under another account.
+// clears or compacts. closeAutoCompact replaces it when the harness compacts by
+// itself, so the round goes on without the maintainer. closeUsage ends a usage
+// block: only an exit lets the keepalive supervisor restart under another
+// account.
 const (
-	closeContext = "Ask the maintainer to /clear or /compact and then run /rota-orchestrate."
-	closeUsage   = "Then run /exit."
+	closeContext     = "Ask the maintainer to /clear or /compact and then run /rota-orchestrate."
+	closeAutoCompact = "Then go on with the round: Claude Code compacts this session by itself, so do not ask the maintainer to clear or compact it. After that compaction, read the handoff again, rename it to the same path with .consumed added, and continue as orchestrator."
+	closeUsage       = "Then run /exit."
 )
 
 func handoffInstruction(recipient, path, closing string) string {

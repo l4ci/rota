@@ -292,7 +292,9 @@ func hookStop(c *Ctx, args []string) (Result, error) {
 		}
 		return Result{}, nil
 	}
-	if d, ok := stopHandoff(hc, sid, active); ok && d.Block {
+	home, _ := c.deps().UserHomeDir()
+	autoCompact := hook.AutoCompactOn(c.deps().Getenv, settingsPaths(hc.root, home, c.deps().Getenv))
+	if d, ok := stopHandoff(hc, sid, active, autoCompact); ok && d.Block {
 		return hookPrint(hook.StopOutput(d.Reason)), nil
 	}
 	// A second stop in the same turn passes, so a refused watch cannot loop.
@@ -305,12 +307,12 @@ func hookStop(c *Ctx, args []string) (Result, error) {
 }
 
 // stopHandoff applies the orchestrator's context/usage handoff rule.
-func stopHandoff(hc hookContext, sid string, active bool) (hook.SessionDecision, bool) {
+func stopHandoff(hc hookContext, sid string, active, autoCompact bool) (hook.SessionDecision, bool) {
 	set, err := hook.LoadSettings(hc.cfg)
 	if err != nil {
 		return hook.SessionDecision{}, false // fail open for handoff only
 	}
-	in := hook.StopIn{StopHookActive: active}
+	in := hook.StopIn{StopHookActive: active, AutoCompact: autoCompact}
 	if set.SwitchOnUsage {
 		// Policy: an unreadable keepalive.json leaves Supervised false, so the
 		// hook skips the usage handoff only (fail open, as for settings above).
