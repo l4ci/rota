@@ -154,7 +154,7 @@ func leaseData(l roundlease.Lease, st roundlease.State) *jsonx.Object {
 func roundStart(fs *flag.FlagSet) RunFunc {
 	scope := fs.String("scope", "", "which issues the round may take: slate, milestone, next or open (default round.scope; a re-run keeps the round's)")
 	items := fs.String("items", "", "the approved slate, for scope slate")
-	slots := fs.Int("slots", 0, "roster slots the round uses, the first N names (default round.slots); slots past N that hold work drain")
+	slots := fs.Int("slots", 0, "roster slots the round uses, the first N names (default round.slots; a re-run keeps the round's); slots past N that hold work drain")
 	base := fs.String("base", "", "base branch (default git.baseBranch, else the current branch)")
 	consume := fs.Bool("consume-handoff", false, "after reporting the orchestrator handoff note, archive it to <note>.consumed")
 	return holderPIDFlag(fs, "orchestrator pid for the lease, when its ancestry cannot be read", func(c *Ctx, args []string) (Result, error) {

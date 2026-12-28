@@ -17,10 +17,10 @@ import (
 type StartOpts struct {
 	Scope      string
 	Items      []string // the slate, for scope slate
-	Slots      int      // 0 means DefaultNum (round.slots)
+	Slots      int      // 0 means the recorded count on a renewed lease, else DefaultNum
 	Base       string
 	Settings   roundcfg.Settings
-	DefaultNum int // slots when Slots is 0
+	DefaultNum int // round.slots: a new round's slots when Slots is 0
 	// Dispatch is round.dispatch and LookPath the PATH probe; together with
 	// the env's Getenv they resolve the round's host (C8). A nil LookPath is exec.LookPath.
 	Dispatch string
@@ -104,6 +104,7 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 		return res, err
 	}
 	prev, _ := reg.Round()
+	recSlots := reg.SlotCount()
 	l, out, stale, err := le.Acquire(cd, root, holder, prev+1)
 	if err != nil {
 		if held, ok := err.(*roundlease.HeldError); ok {
@@ -128,6 +129,15 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 	if out != roundlease.Renewed {
 		if _, err := ledger.Trim(root, l.Round, set.LedgerKeep); err != nil {
 			res.Warnings = append(res.Warnings, "round ledger not trimmed: "+err.Error())
+		}
+	}
+
+	// A renewed start without --slots keeps the recorded count, capped at the
+	// roster as Members caps it, so a resume never resizes a live round (#5977).
+	if o.Slots <= 0 && recSlots > 0 && out == roundlease.Renewed {
+		n = min(recSlots, len(set.Roster))
+		if n < recSlots {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("the round recorded %d slots but round.roster names %d agents: using %d", recSlots, len(set.Roster), n))
 		}
 	}
 

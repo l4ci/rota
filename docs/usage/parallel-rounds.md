@@ -392,7 +392,8 @@ rota round candidates                         # re-read the board with readiness
 - **Slots** are the first `--slots` names of `round.roster` (`rota init` seeds 8 random names
   for a new project; when the key is unset the fallback is `ben`, `dana`, `nia`, `kit`),
   each `.worktrees/<agent>` on `park/<agent>`. Slots are provisioned once and reused; a healthy
-  existing slot is left alone. The worktrees live in the project root under `.worktrees/`, which
+  existing slot is left alone. Running `start` again in the same round keeps its slot count unless
+  you pass `--slots`. The worktrees live in the project root under `.worktrees/`, which
   `rota init` adds to `.gitignore`.
 - **Scope** is which issues the round may take: `slate` (only `--items`), `milestone` (the open
   items of the active milestones), `next` (the same, then the next planned milestone whose
