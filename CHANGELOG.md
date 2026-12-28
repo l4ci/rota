@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.46.0 — 2026-12-28
+
+Landings no longer hold up a round, and small review fixes can wait in line
+
+## New
+
+- **Hold a PR for a small fix.** `rota verdict add <branch> ... --verdict CONCERNS --hold` saves the verdict and stops the PR from landing. The gate, train, autopilot, `ship merge` and `ship pr-merge` all respect the hold. It ends when an independent review records a verdict on a new commit, or when you run `rota verdict add <branch> --release-hold`. A push alone does not end it. Send the fix with `rota worker dispatch <slot> --relay --body-file <file>`, which does not count as a bounce. CONCERNS without `--hold` still lands as before.
+- **See where the time goes.** `rota round summary` splits the time from done to merged into waiting for review, review, waiting to land and verify. It also counts bounces by cause. Rounds recorded before this release lack some of this data.
+
+## Faster rounds
+
+- With `rota round watch --autopilot`, gates and trains now run in a separate process. If a worker finishes or gets stuck during a landing, the watch reports it right away. Before, the report waited until the landing ended. `rota round status` names a landing that is still running.
+- On issue trackers, rota now tells you to start a reviewed landing first and assign new work while it runs. File backlogs still assign first.
+- `rota round reconcile` asks for closed issues by label instead of listing the whole history three times. Jira and It's a Plan keep one full list, which is cheaper there.
+- `rota round status` and `rota round candidates` read issue comments together instead of one at a time.
+
+## Fixes
+
+- With Claude Code's auto-compact on, the Stop hook no longer tells the orchestrator to ask you for `/clear` or `/compact`. It writes the handoff and carries on with the round. With auto-compact off, or when rota cannot read the setting, it still asks. ([#5975](https://github.com/l4ci/rota/issues/5975))
+- Running `rota round start` again in a live round keeps its slot count. Before, it went back to `round.slots` and could add or drop workers. Pass `--slots <n>` to resize a round. ([#5977](https://github.com/l4ci/rota/issues/5977))
+
+## If you script rota
+
+- On tracker backends, `trainNudge[].assignFirst` is now `trainNudge[].assignWhileRunning`, with the same fields. File backends keep `assignFirst`.
+- A held PR makes the gate, train, `ship merge` and `ship pr-merge` exit 4. The gate and train report `blockedBy: "verdict"`.
+- `rota round status --json` has two new fields, `landing` and `verdictHolds`. `rota verdict show --json` has `hold`, and ticks report a running landing as `autopilot.landing`.
+- New `needsYou` kinds are `landing-lost` and `review-held`.
+- `ledger.jsonl` has two new row kinds, `review` and `hold`, and more detail on bounce, gate and train rows.
+
+Config keys and defaults are unchanged, and there is nothing to migrate.
+
+## Stats
+
+30 non-merge commits, 148 files changed, +6,361 −424 lines since v0.45.0.
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.45.0...v0.46.0
+
 ## v0.45.0 — 2026-12-22
 
 Faster multi-worker rounds, reliable wait deadlines and searchable docs
