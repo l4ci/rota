@@ -867,7 +867,7 @@ rota migrate config --apply
 
 ### Slot count and draining
 
-`rota round start` uses exactly the first N names of `round.roster`, where N is `--slots` or `round.slots`. A registered slot beyond N stays registered and parked. If it still holds work (an item, a claim or a queued PR), it stays in the round marked draining. A draining slot gets no new assignment until its work lands or is transferred.
+`rota round start` uses exactly the first N names of `round.roster`, where N is `--slots` or `round.slots`. Running it again in the same round keeps N unless you pass `--slots`. A registered slot beyond N stays registered and parked. If it still holds work (an item, a claim or a queued PR), it stays in the round marked draining. A draining slot gets no new assignment until its work lands or is transferred.
 
 ## roles keys and rota agents write
 

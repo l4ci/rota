@@ -125,7 +125,8 @@ func TestAssignSkipsDrainingSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	holdTask(t, f.root, "nia", "41") // nia drains, kit is parked outside the round
-	if _, err := f.env.Start(bg, f.root, startOpts(roundcfg.ScopeMilestone)); err != nil {
+	o.Slots = 2
+	if _, err := f.env.Start(bg, f.root, o); err != nil {
 		t.Fatal(err)
 	}
 	holdTask(t, f.root, "ben", "51")

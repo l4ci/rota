@@ -17,10 +17,10 @@ import (
 type StartOpts struct {
 	Scope      string
 	Items      []string // the slate, for scope slate
-	Slots      int      // 0 means DefaultNum (round.slots)
+	Slots      int      // 0 means the recorded count on a renewed lease, else DefaultNum
 	Base       string
 	Settings   roundcfg.Settings
-	DefaultNum int // slots when Slots is 0
+	DefaultNum int // round.slots: a new round's slots when Slots is 0
 	// Dispatch is round.dispatch and LookPath the PATH probe; together with
 	// the env's Getenv they resolve the round's host (C8). A nil LookPath is exec.LookPath.
 	Dispatch string
@@ -49,14 +49,6 @@ type Started struct {
 func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, error) {
 	var res Started
 	set := o.Settings
-	n := o.Slots
-	if n <= 0 {
-		n = o.DefaultNum
-	}
-	if n <= 0 || n > len(set.Roster) {
-		return res, &exitcode.Error{Exit: exitcode.ExitUsage,
-			Message: fmt.Sprintf("%d slots asked for but round.roster names %d agents; extend round.roster or lower --slots", n, len(set.Roster))}
-	}
 	// An empty Scope means --scope was not given. Items alone make a slate; a
 	// round that is not yet known to renew is checked before it takes the lease.
 	scope := o.Scope
@@ -104,6 +96,24 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 		return res, err
 	}
 	prev, _ := reg.Round()
+	// A renewed start without --slots keeps the recorded count, capped at the
+	// roster as Members caps it, so a resume never resizes a live round (#5977).
+	// Settled before Acquire: a refused count must leave the lease alone.
+	n := o.Slots
+	if n <= 0 {
+		n = o.DefaultNum
+		cur, _, held, err := le.Holds(cd, e.HolderPID, e.getenv())
+		if rec := reg.SlotCount(); err == nil && held && cur.Round > 0 && rec > 0 {
+			n = min(rec, len(set.Roster))
+			if n < rec {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("the round recorded %d slots but round.roster names %d agents: using %d", rec, len(set.Roster), n))
+			}
+		}
+	}
+	if n <= 0 || n > len(set.Roster) {
+		return res, &exitcode.Error{Exit: exitcode.ExitUsage,
+			Message: fmt.Sprintf("%d slots asked for but round.roster names %d agents; extend round.roster, or lower --slots or round.slots", n, len(set.Roster))}
+	}
 	l, out, stale, err := le.Acquire(cd, root, holder, prev+1)
 	if err != nil {
 		if held, ok := err.(*roundlease.HeldError); ok {

@@ -11,11 +11,12 @@ import (
 	"github.com/l4ci/rota/internal/worker"
 )
 
-// round.slots 3 with five roster slots registered: start reports and uses the
-// first three, plus a fourth that still holds work, marked draining.
+// A round shrunk to three with five roster slots registered: start reports and
+// uses the first three, plus a fourth that still holds work, marked draining.
+// A later start without --slots keeps the three, not round.slots (#5977).
 func TestRoundStartReportsSlotSet(t *testing.T) {
 	dir := orchProject(t, false)
-	os.WriteFile(filepath.Join(dir, ".rota", "config.json"), []byte(`{"git":{"baseBranch":"feat/x"},"round":{"slots":3,"roster":["ben","dana","nia","kit","sam"]}}`), 0o644)
+	os.WriteFile(filepath.Join(dir, ".rota", "config.json"), []byte(`{"git":{"baseBranch":"feat/x"},"round":{"slots":2,"roster":["ben","dana","nia","kit","sam"]}}`), 0o644)
 	os.WriteFile(filepath.Join(dir, ".rota", "BACKLOG.md"), []byte("# TODO\n\n## Bugs\n\n## Features\n\n## Tasks\n\n## Completed\n"), 0o644)
 	start := func(args ...string) string {
 		t.Helper()
@@ -38,7 +39,7 @@ func TestRoundStartReportsSlotSet(t *testing.T) {
 		return
 	}
 	start("--slots", "5")
-	if names, _ := slotLines(start()); strings.Join(names, ",") != "ben,dana,nia" {
+	if names, _ := slotLines(start("--slots", "3")); strings.Join(names, ",") != "ben,dana,nia" {
 		t.Fatalf("idle extras: slots %v, want ben,dana,nia", names)
 	}
 	if _, err := worker.UpdateSlot(dir, "kit", func(s *worker.Slot) { s.SetTask("41") }); err != nil {
