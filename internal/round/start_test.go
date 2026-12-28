@@ -553,6 +553,40 @@ func TestStartRenewKeepsRecordedSlotCount(t *testing.T) {
 	}
 }
 
+// TestStartRenewIgnoresRoundSlotsAboveRoster: round.slots larger than the roster
+// refuses a new round before it takes the lease, never a renewed one (#5977).
+func TestStartRenewIgnoresRoundSlotsAboveRoster(t *testing.T) {
+	root := newRepo(t, nil)
+	env := func(pid int) Env {
+		return (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", pid)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig}).holder(pid)
+	}
+	o := startOpts(roundcfg.ScopeMilestone)
+	o.Settings.Roster, o.DefaultNum = []string{"ben", "dana"}, 3
+	o.Slots = 2
+	if _, err := env(100).Start(bg, root, o); err != nil {
+		t.Fatal(err)
+	}
+	o.Slots = 0
+	st, err := env(100).Start(bg, root, o)
+	if err != nil || st.Outcome != roundlease.Renewed || len(st.Slots) != 2 {
+		t.Fatalf("a bare restart must keep the two recorded slots: %v %+v", err, st)
+	}
+	o.Settings.Roster = []string{"ben"}
+	st, err = env(100).Start(bg, root, o)
+	if err != nil || len(st.Slots) != 1 || !strings.Contains(strings.Join(st.Warnings, "\n"), "round.roster") {
+		t.Fatalf("a shorter roster must cap the count and warn: %v %+v", err, st)
+	}
+	o.Settings.Roster = []string{"ben", "dana"}
+	_, err = env(300).Start(bg, root, o) // pid 100 is gone: a new round
+	var we *exitcode.Error
+	if !errors.As(err, &we) || we.Exit != exitcode.ExitUsage {
+		t.Fatalf("a new round must refuse round.slots above the roster: %v", err)
+	}
+	if l, state, _ := env(300).ReadLease(bg, root); l.PID != 100 || state != roundlease.Stale {
+		t.Errorf("a refused start must not touch the lease: %+v %v", l, state)
+	}
+}
+
 func TestStartFreshWithoutScopeUsesConfig(t *testing.T) {
 	root := newRepo(t, nil)
 	e := (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
