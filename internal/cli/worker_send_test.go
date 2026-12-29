@@ -211,3 +211,11 @@ func TestLedgerRowsCarryTheEventSeq(t *testing.T) {
 		t.Errorf("ledger = %v: rows and slot record must share the event id", rows)
 	}
 }
+
+func TestWorkerSendQuestionExplainsRelayCompletion(t *testing.T) {
+	dir := sendProject(t)
+	code, out, errOut := rotaIn(t, dir, "worker", "send", "ben", "--question", "Which flag?")
+	if code != 0 || !strings.Contains(out, "rota worker done ben") || !strings.Contains(out, "finished relay") {
+		t.Fatalf("send must explain how to finish a relay: code=%d out=%q err=%q", code, out, errOut)
+	}
+}

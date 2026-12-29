@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/roundtick"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // ReasonStopped: the tick found no round to work for.
@@ -148,6 +149,7 @@ func watchLanding(local func() Snapshot, l Landing, running bool) func() Snapsho
 func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *[]roundtick.Action) (AutopilotResult, error) {
 	deadline := env.Now().Add(o.Heartbeat)
 	var waited time.Duration // set when the next tick is the closing one
+	var question *Result     // a new wait arrival, even when the tick knows this state
 	for {
 		tr, err := a.Tick()
 		left := deadline.Sub(env.Now())
@@ -160,6 +162,8 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 			return AutopilotResult{Result: Result{Reason: ReasonStopped, Waited: waited}, Tick: &tr, StopErr: tr.Stopped}, nil
 		case ctx.Err() != nil:
 			return AutopilotResult{Result: Result{Reason: ReasonInterrupt, Waited: waited}, Tick: &tr}, nil
+		case question != nil:
+			return AutopilotResult{Result: *question, Tick: &tr}, nil
 		case wakes(tr, a.TrainFill):
 			return AutopilotResult{Result: Result{Reason: ReasonChange, Waited: waited}, Tick: &tr}, nil
 		case left <= 0:
@@ -184,6 +188,12 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 			waited = res.Waited // the deadline passed: tick once more, no pause
 			continue
 		}
+		if res.Slot != nil && worker.IsBlocked(res.Slot.State) {
+			// Wait deduplicates by event sequence, whereas the tick deduplicates
+			// by state. Keep the question and its text through the closing tick.
+			question = &res
+			continue
+		}
 		// A slot the orchestrator already knows about wakes Run at once: the
 		// pause keeps the loop from spinning on it.
 		env.Sleep(ctx, a.Poll)
@@ -193,5 +203,12 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 // wakes is the autopilot's wake rule: a new attention item, or a completed
 // merge when train fill is on.
 func wakes(tr roundtick.Result, trainFill bool) bool {
-	return len(tr.New) > 0 || trainFill && len(merges(tr)) > 0
+	// Blocked arrivals belong to Wait: it supplies the question text and
+	// shares its event-sequence dedupe with round wait and plain watches.
+	for _, item := range tr.New {
+		if !worker.IsBlocked(item.Kind) {
+			return true
+		}
+	}
+	return trainFill && len(merges(tr)) > 0
 }

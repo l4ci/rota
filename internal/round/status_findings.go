@@ -157,7 +157,7 @@ func (e Env) slotFindings(ctx context.Context, root string, rows []*Row, views m
 					if st == "merged" && r.HostState == ExternalHost { // the gate releases it; so does reconcile --apply
 						findings = append(findings, Finding{Kind: MergedExternal, Slot: r.Name, Issue: r.Issue, Detail: fmt.Sprintf("PR #%d is merged and the adopted slot is still registered", n), Repair: "release the slot"})
 					}
-					if (st == "merged" || st == "closed") && r.HostState != ExternalHost { // release, not park, ends an external slot
+					if (st == "merged" || st == "closed") && r.HostState != ExternalHost && !pendingRelayWork(slotObj[r.Name]) { // release, not park, ends an external slot
 						f := Finding{Kind: PRStale, Slot: r.Name, Issue: r.Issue, Detail: fmt.Sprintf("PR #%d is %s and the slot still holds %s", n, st, r.Branch)}
 						if st == "merged" && r.Registered { // a closed PR may hold unmerged work: report only
 							f.Repair = "park the slot"

@@ -900,14 +900,6 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 			rows = append(rows, PollRow{t.name, StateBlocked, "dispatch: brief was not submitted; retry the task dispatch"})
 			continue
 		}
-		// push appends the row after the slot's own event had its say.
-		push := func(row PollRow) {
-			row, used := decide(t.ev, row, t.lastChange)
-			if used {
-				targets[i].evSeq = t.ev.Seq
-			}
-			rows = append(rows, row)
-		}
 		if !parallel {
 			// Stateful adapters finish each slot (including any wider reads)
 			// before starting the next slot's second capture.
@@ -919,7 +911,14 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 		t.relayMarker = t.relayPending > 0 && relayMarkerVisible(s.pane.Text, lines, t.relayPending)
 		targets[i].relayMarker = t.relayMarker
 		t.relayObserved = t.relayObserved || t.relayMarker
-		st, ev = e.gateRelayCapture(ctx, h, &t, st, ev, s.pane.Text, lines)
+		// Weigh the worker's event against the pane before the relay guard.
+		// The guard's BUSY means only that a DONE predates the relay; it is
+		// not activity that can answer a newer blocked/question event.
+		row, used := decide(t.ev, PollRow{t.name, st, ev}, t.lastChange)
+		if used {
+			targets[i].evSeq = t.ev.Seq
+		}
+		st, ev = e.gateRelayCapture(ctx, h, &t, row.State, row.Evidence, s.pane.Text, lines)
 		targets[i].relayObserved = t.relayObserved
 		if !s.finished && st == StateUnknown && ctx.Err() == nil {
 			// herdr says why it could not classify the agent; a failing or
@@ -933,7 +932,7 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 		if st == StateBusy && s.moved && native.State != host.StatusWorking {
 			settling = true
 		}
-		push(PollRow{t.name, st, ev})
+		rows = append(rows, PollRow{t.name, st, ev})
 	}
 	if ctx.Err() != nil {
 		return nil, false, slept

@@ -15,6 +15,7 @@ import (
 	"github.com/l4ci/rota/internal/rotastatetest"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundwatch"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 func TestWatchResultUnreadableLedger(t *testing.T) {
@@ -122,5 +123,12 @@ func TestHostStateTextShowsAFailedGate(t *testing.T) {
 	}
 	if got := hostStateText(round.Row{HostState: "done"}); got != "done" {
 		t.Errorf("plain done = %q", got)
+	}
+}
+
+func TestHostStateTextShowsWorkerQuestion(t *testing.T) {
+	got := hostStateText(round.Row{HostState: "idle", State: "blocked", Event: &worker.Event{Kind: worker.EventQuestion, Body: "Which next?"}})
+	if got != "blocked: Which next?" {
+		t.Fatalf("question hidden: %q", got)
 	}
 }

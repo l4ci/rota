@@ -285,3 +285,18 @@ func TestQuietMergeIsReportedWhenTheWatchReturns(t *testing.T) {
 		t.Fatalf("interrupted: did %+v", res.Tick.Did)
 	}
 }
+
+// A fresh worker question must be delivered even if the tick already knows
+// the slot is blocked: its state alone cannot identify a second question.
+func TestAutopilotReturnsBlockedSlotEvidence(t *testing.T) {
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	env := fc.env(func(time.Duration) (*SlotNews, error) {
+		return &SlotNews{Slot: "ben", State: "blocked", Evidence: "Which next?", Source: "snapshot"}, nil
+	}, empty, empty)
+	res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: 3 * time.Minute, Poll: time.Minute}, AutopilotOpts{
+		Tick: func() (roundtick.Result, error) { return roundtick.Result{}, nil }, Poll: time.Minute,
+	})
+	if err != nil || res.Reason != ReasonSlot || res.Slot == nil || res.Slot.Slot != "ben" || res.Slot.Evidence != "Which next?" {
+		t.Fatalf("new question was not delivered: %+v, %v", res, err)
+	}
+}

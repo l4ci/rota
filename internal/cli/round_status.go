@@ -381,6 +381,9 @@ func dash(s string) string {
 // hostStateText is the row's host state, with an unverifiable slot's reason
 // beside it.
 func hostStateText(r round.Row) string {
+	if worker.IsBlocked(r.State) && r.Event != nil {
+		return "blocked: " + r.Event.Body
+	}
 	if r.HostState == worker.LivenessUnverifiable && r.Evidence != "" {
 		return r.HostState + ":" + r.Evidence
 	}

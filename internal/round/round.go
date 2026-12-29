@@ -216,7 +216,7 @@ type Row struct {
 	PRState   string
 	HostState string
 	// State is the derived state of an external slot (done, busy, idle,
-	// unknown), or a driven slot's still-current accepted completion (done).
+	// unknown), or a driven slot's still-current completion or worker question.
 	// HostState remains the native host observation.
 	State      string
 	Tab        string
@@ -597,6 +597,9 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 			r.State = e.ExternalState(ctx, root, forgeOK && !rep.views[r.Name].prErr, rep.views[r.Name].base, r)
 		} else if sameSession[r.Name] {
 			r.State = drivenCompletion(r, slotObj[r.Name], current.Slot(r.Name))
+			if drivenQuestion(r, slotObj[r.Name], current.Slot(r.Name)) {
+				r.State = "blocked"
+			}
 		}
 		// The findings above judge the native state; only what is shown follows
 		// worker poll. A done the host still shows for a slot dispatched since
@@ -636,6 +639,43 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 	}
 	rep.Limits = limits.Waiting(limits.Load(root))
 	return rep, nil
+}
+
+// drivenQuestion exposes a standing worker question even while an old PR is
+// still recorded. A host busy/dead/permission state and a changed assignment
+// remain stronger evidence than this snapshot.
+func drivenQuestion(r *Row, before, current *worker.Slot) bool {
+	if before == nil || current == nil || r.Branch != current.Branch() {
+		return false
+	}
+	switch r.HostState {
+	case "", "idle", "done":
+	default:
+		return false
+	}
+	if before.Task() != current.Task() || before.PaneHandle() != current.PaneHandle() ||
+		before.Attempt() != current.Attempt() || before.TurnSeq() != current.TurnSeq() || before.ActiveAt() != current.ActiveAt() {
+		return false
+	}
+	old, ev := before.Event(), current.Event()
+	if old == nil || ev == nil || old.Seq != ev.Seq || !hasWorkerQuestion(before) || !hasWorkerQuestion(current) {
+		return false
+	}
+	return true
+}
+
+// hasWorkerQuestion is independent of the host observation: a stale merged PR
+// is not permission to park a worker who has a live unanswered question.
+func hasWorkerQuestion(s *worker.Slot) bool {
+	if s == nil || !worker.IsBlocked(s.State()) {
+		return false
+	}
+	at, err := stamp.Parse(s.ActiveAt())
+	return err == nil && worker.Decide(s.Event(), worker.PollRow{Name: s.Name(), State: worker.StateIdle}, at).State == worker.StateBlocked
+}
+
+func pendingRelayWork(s *worker.Slot) bool {
+	return s != nil && (s.RelayPending() > 0 || hasWorkerQuestion(s))
 }
 
 // drivenCompletion exposes accepted completion separately from native idle.
