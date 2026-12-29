@@ -626,8 +626,8 @@ evidence. The next poll reads the current session.
 for a driven slot whose accepted completion is still current (text mode appends
 `state done`). A pending relay, replacement session or a host reporting new work keeps
 the earlier completion from appearing. Status reads the recorded result without polling
-or changing worker state; adopted slots keep their existing derived states.
-With no slot named it watches every slot that has a session and whose recorded state is not `idle`;
+or changing worker state; adopted slots keep their existing derived states unless a typed question is waiting.
+With no slot named it watches every slot that has a session and whose recorded state is not `idle`, and returns new typed questions even without a session;
 `rota worker dispatch` arms a slot.
 
 Workers also report through verbs, not only through the pane. `rota worker done` and
@@ -636,10 +636,19 @@ Workers also report through verbs, not only through the pane. `rota worker done`
 shows an old `ROTA-DONE` line. This also applies after a relay while the slot still records a
 merged PR. Plain `round watch` and `round watch --autopilot` return each new question with
 its slot and text on the next poll; a question sent between watches returns when the next
-watch starts. A question already returned by `round wait` or a watch stays quiet until a
-new event arrives, including another event with the same text. Status shows the live
+watch starts. New typed questions use the registry before pane checks, so the turn still
+finishing the send command cannot erase them. They also return for adopted slots without
+a pane and ahead of repeatedly reported dead slots. Autopilot keeps the question in its
+result when the closing tick fails, stops or is interrupted. A question already returned by
+`round wait` or a watch stays quiet until a new event arrives, including another event with the same text. Status shows the live
 question as `state: "blocked"` and prints its text; a pending relay keeps the merged PR
-from being treated as completed work to park.
+from being treated as completed work to park. A relayed worker that rests without reporting
+completion stays visible in status as awaiting a report. A DONE that answers the relay
+returns with the reported PR even when the previous recorded PR has merged. A review
+reply sent after the relay also remains a completion signal.
+Status and watch text keep questions on one line and clip long evidence; JSON keeps the
+full question. A standing question remains visible in status without a host snapshot,
+and a merged recorded PR does not hide it from the prompt digest or Stop hook.
 For a finished relay, run `rota worker done <slot>` (include your assigned `--attempt`
 when present), then print `ROTA-DONE <slot> <pr-url>` last. `--question` and `--blocked`
 mean that you are waiting for an answer. The send output repeats this guidance.
