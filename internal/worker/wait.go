@@ -342,8 +342,8 @@ wait:
 		for i, r := range rows {
 			t := targets[i]
 			key := rowKey(t, r)
-			answered := paneMoved(r) && t.ev != nil
-			if answered || (seen[r.Name] != "" && seen[r.Name] != key) {
+			expired := completionMoved(r, t)
+			if expired || (seen[r.Name] != "" && seen[r.Name] != key) {
 				if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
 					if t.sameRelay(s) {
 						rearm(s, r, t)
@@ -353,7 +353,7 @@ wait:
 					return WaitResult{}, err
 				}
 			}
-			if answered { // an idle pane later must not read the event as news again
+			if expired { // an idle pane later must not read the completion as news again
 				for i := range targets {
 					if targets[i].name == r.Name {
 						targets[i].ev, targets[i].evSeq = nil, 0
@@ -414,7 +414,7 @@ wait:
 						stale = true
 						return
 					}
-					if rowErr == nil && !o.alwaysNews(r.State) {
+					if rowErr == nil && !o.alwaysNews(r.State) && !HasQuestion(s) {
 						s.SetSeen(key)
 					}
 					if d, ok := paneDone(prev, s, r); ok && rowErr == nil {

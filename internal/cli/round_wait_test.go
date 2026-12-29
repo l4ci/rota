@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"github.com/l4ci/rota/internal/worker"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,5 +89,33 @@ func TestWaitTimeoutMessage(t *testing.T) {
 	}
 	if got := waitTimeoutMessage(3*time.Second, 1); got != "timed out after 3s, showing the last complete poll" {
 		t.Errorf("completed poll: %s", got)
+	}
+}
+
+func TestQuestionTextSafeInWaitAndPoll(t *testing.T) {
+	body := "Which\nnext\t\x1b[31mred\x1b[0m?\a"
+	for _, verb := range []string{"wait", "poll"} {
+		t.Run(verb, func(t *testing.T) {
+			dir := sendProject(t)
+			deps := testDeps()
+			useHost(deps, &cliHost{inSession: true})
+			if err := worker.Update(dir, func(d *worker.Doc) {
+				d.SetHost("tmux")
+				s := d.Slot("ben")
+				s.SetHandle("w1:t1")
+				s.SetEvent(worker.EventQuestion, body, time.Now().UTC().Format(time.RFC3339))
+				s.MarkState("blocked", "")
+			}); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"round", "wait", "ben", "--settle", "0", "--timeout", "0.1"}
+			if verb == "poll" {
+				args = []string{"worker", "poll", "ben", "--settle", "0"}
+			}
+			code, out, errOut := rotaInWith(t, deps, dir, args...)
+			if code != 0 || !strings.Contains(out, "ben\tblocked\tWhich next red?") {
+				t.Fatalf("unsafe %s: %d %q %s", verb, code, out, errOut)
+			}
+		})
 	}
 }

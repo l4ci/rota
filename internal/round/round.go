@@ -643,15 +643,10 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 }
 
 // drivenQuestion exposes a standing worker question even while an old PR is
-// still recorded. A host busy/dead/permission state and a changed assignment
-// remain stronger evidence than this snapshot.
+// still recorded. Native host health stays in HostState; only a changed
+// assignment or event invalidates this snapshot.
 func drivenQuestion(r *Row, before, current *worker.Slot) bool {
 	if before == nil || current == nil || r.Branch != current.Branch() {
-		return false
-	}
-	switch r.HostState {
-	case "", "idle", "done", worker.LivenessUnverifiable, ExternalHost:
-	default:
 		return false
 	}
 	if before.Task() != current.Task() || before.PaneHandle() != current.PaneHandle() ||
@@ -667,13 +662,7 @@ func drivenQuestion(r *Row, before, current *worker.Slot) bool {
 
 // hasWorkerQuestion is independent of the host observation: a stale merged PR
 // is not permission to park a worker who has a live unanswered question.
-func hasWorkerQuestion(s *worker.Slot) bool {
-	if s == nil || !worker.IsBlocked(s.State()) {
-		return false
-	}
-	at, err := stamp.Parse(s.ActiveAt())
-	return err == nil && worker.Decide(s.Event(), worker.PollRow{Name: s.Name(), State: worker.StateIdle}, at).State == worker.StateBlocked
-}
+func hasWorkerQuestion(s *worker.Slot) bool { return worker.HasQuestion(s) }
 
 func pendingRelayWork(s *worker.Slot) bool {
 	return s != nil && (s.RelayPending() > 0 || hasWorkerQuestion(s))

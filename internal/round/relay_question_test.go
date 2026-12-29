@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,6 +129,9 @@ func TestStatusKeepsIdleUnreportedRelayVisible(t *testing.T) {
 	}
 	for _, finding := range rep.Findings {
 		if finding.Slot == "ben" && finding.Kind == PRStale && finding.Repair == "" {
+			if !strings.Contains(finding.Detail, "rota worker done ben") {
+				t.Fatalf("missing next step: %s", finding.Detail)
+			}
 			return
 		}
 	}
@@ -195,14 +199,14 @@ func TestParkMergedRechecksQuestionAndPendingRelay(t *testing.T) {
 	}
 }
 
-func TestDrivenQuestionRejectsBusyAndReplacedSession(t *testing.T) {
+func TestDrivenQuestionSurvivesBusyButRejectsReplacedSession(t *testing.T) {
 	now := "2026-12-29T04:00:00Z"
 	before := worker.NewSlot("ben", "ben/12-work", "worktree", "main", "")
 	before.Dispatch("old-session", "12", "", now)
 	before.SetEvent(worker.EventQuestion, "Which next?", now)
 	before.MarkState("blocked", now)
-	if drivenQuestion(&Row{Name: "ben", Branch: before.Branch(), HostState: "working"}, before, before) {
-		t.Fatal("native work must outrank an old question")
+	if !drivenQuestion(&Row{Name: "ben", Branch: before.Branch(), HostState: "working"}, before, before) {
+		t.Fatal("native work erased an unanswered question")
 	}
 	current := worker.NewSlot("ben", before.Branch(), "worktree", "main", "")
 	current.Dispatch("new-session", "12", "", now)
@@ -210,5 +214,59 @@ func TestDrivenQuestionRejectsBusyAndReplacedSession(t *testing.T) {
 	current.MarkState("blocked", now)
 	if drivenQuestion(&Row{Name: "ben", Branch: before.Branch(), HostState: "idle"}, before, current) {
 		t.Fatal("old snapshot classified the replacement session")
+	}
+}
+
+func TestDeliveredQuestionStaysUntilRealAnswer(t *testing.T) {
+	f := newMoveFx(t)
+	f.finish(t, "ben", pr7)
+	f.forge.states = map[int]string{7: "merged"}
+	h := &relayRoundHost{hostFake: f.host}
+	f.ws.NewHost = func(host.Kind) host.Host { return h }
+	f.env = f.env.WithWorkerEnv(f.ws)
+	if _, err := f.env.ReportSlot(bg, f.root, ReportOpts{Slot: "ben", Event: worker.EventQuestion, Body: "Which next?"}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.ws.Wait(bg, f.root, worker.WaitOpts{Slots: []string{"ben"}, Timeout: time.Second}); err != nil || res.Evidence != "Which next?" {
+		t.Fatalf("delivery: %+v %v", res, err)
+	}
+	f.now = f.now.Add(time.Second)
+	f.host.status = "working"
+	if res, err := f.ws.Wait(bg, f.root, worker.WaitOpts{Slots: []string{"ben"}, Timeout: 20 * time.Millisecond}); err != nil || !res.TimedOut {
+		t.Fatalf("repeated sending turn: %+v %v", res, err)
+	}
+	f.now = f.now.Add(time.Second)
+	f.host.status = "idle"
+	f.env.Snapshot = func(context.Context) ([]host.Agent, error) {
+		return []host.Agent{{Name: "ben", Tab: f.slot("ben").PaneHandle(), Cwd: f.wt("ben"), Status: host.AgentStatus{State: "idle"}}}, nil
+	}
+	rep, err := f.env.Status(bg, f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range rep.Rows {
+		if row.Name == "ben" {
+			found = true
+			if row.State != "blocked" || row.Event == nil || row.Event.Body != "Which next?" {
+				t.Fatalf("unanswered question erased: %+v", row)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("status omitted the worker with an unanswered question")
+	}
+	if res, err := f.ws.Wait(bg, f.root, worker.WaitOpts{Slots: []string{"ben"}, Timeout: 20 * time.Millisecond}); err != nil || !res.TimedOut {
+		t.Fatalf("delivered question woke again: %+v %v", res, err)
+	}
+	brief := filepath.Join(t.TempDir(), "answer.md")
+	if err := os.WriteFile(brief, []byte("Use option A."), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ws.DispatchRelay(bg, f.root, worker.DispatchOpts{Slot: "ben", BodyFile: brief}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := f.slot("ben").Event(); ev != nil {
+		t.Fatalf("real relay did not answer question: %+v", ev)
 	}
 }

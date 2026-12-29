@@ -348,3 +348,32 @@ func TestAutopilotKeepsQuestionWhenWaitIsInterrupted(t *testing.T) {
 		t.Fatalf("interrupted delivery lost: %+v %v", res, err)
 	}
 }
+
+func TestTickQuestionReportsElapsedWait(t *testing.T) {
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	env := fc.env(func(time.Duration) (*SlotNews, error) { return nil, nil }, empty, empty)
+	calls := 0
+	env.Questions = func() (*SlotNews, []string, error) {
+		calls++
+		if calls == 1 {
+			return nil, nil, nil
+		}
+		return &SlotNews{Slot: "ben", State: "blocked", Evidence: "Which next?"}, []string{"ben"}, nil
+	}
+	res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: 5 * time.Minute, Poll: time.Minute}, AutopilotOpts{Tick: func() (roundtick.Result, error) { return roundtick.Result{}, nil }})
+	if err != nil || res.Slot == nil || res.Waited != 5*time.Minute {
+		t.Fatalf("elapsed wait lost: %+v %v", res, err)
+	}
+}
+
+func TestQuestionReadErrorKeepsTickReport(t *testing.T) {
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	env := fc.env(func(time.Duration) (*SlotNews, error) { return nil, nil }, empty, empty)
+	env.Questions = func() (*SlotNews, []string, error) { return nil, nil, errors.New("registry unavailable") }
+	res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: time.Minute, Poll: time.Minute}, AutopilotOpts{Tick: func() (roundtick.Result, error) {
+		return roundtick.Result{Did: []roundtick.Action{{Action: roundtick.ActionMerge, Target: "#7"}}}, nil
+	}})
+	if err != nil || res.TickErr == nil || res.Tick == nil || len(res.Tick.Did) != 1 || res.Tick.Did[0].Target != "#7" {
+		t.Fatalf("completed tick discarded: %+v %v", res, err)
+	}
+}

@@ -665,6 +665,10 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 		return res, fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' has no session to relay into — dispatch a task first", o.Slot))
 	}
 	if handled, result, err := e.coreRetry(ctx, root, o, t, res, false); handled {
+		if p := corePending(s); err == nil && p != nil && deliverySeq(p) == s.eventSeq() {
+			// A saved delivery predating this event did not answer it.
+			result.warnWrite(o.Slot, "retiring the answered event", retireRelayEvent(root, o.Slot, s))
+		}
 		return result, err
 	}
 	// A relay is signed by the key of the session it goes into.
@@ -755,7 +759,28 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 			return res, err
 		}
 	}
+	if sendErr == nil || errors.Is(sendErr, host.ErrSubmitted) || errors.Is(sendErr, host.ErrQueued) {
+		res.warnWrite(o.Slot, "retiring the answered event", retireRelayEvent(root, o.Slot, s))
+	}
 	return sendFailure(h, o.Slot, res, true, sendErr)
+}
+
+// retireRelayEvent acknowledges only the event the successful send answered.
+// A worker can report a newer question while the send is in flight.
+func retireRelayEvent(root, slot string, before *Slot) error {
+	_, err := UpdateSlot(root, slot, func(s *Slot) {
+		if s.PaneHandle() != before.PaneHandle() || s.Task() != before.Task() ||
+			s.Attempt() != before.Attempt() || s.Branch() != before.Branch() {
+			return
+		}
+		old, cur := before.Event(), s.Event()
+		if (old == nil) != (cur == nil) || cur != nil && cur.Seq != old.Seq {
+			return
+		}
+		s.ClearEvent()
+		s.ClearSeen()
+	})
+	return err
 }
 
 // intOr0 is *n, 0 when unset.

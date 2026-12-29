@@ -244,7 +244,7 @@ func watchResult(c *Ctx, root, cd string, lenv roundlease.Env, res roundwatch.Re
 		d.Set("state", n.State)
 		d.Set("evidence", n.Evidence)
 		d.Set("source", n.Source)
-		text = append(text, fmt.Sprintf("slot\t%s\t%s\t%s", n.Slot, n.State, strutil.Clip(strutil.Sanitize(n.Evidence, false), 200)))
+		text = append(text, fmt.Sprintf("slot\t%s\t%s\t%s", n.Slot, n.State, slotEvidenceText(n.Evidence)))
 		if ledgerErr == nil {
 			if note := slotGateNote(c, root, n, entries); note != "" {
 				d.Set("gateNote", note)

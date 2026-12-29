@@ -37,13 +37,12 @@ func TestStatusDrivenCompletionRejectsNewerWork(t *testing.T) {
 		}},
 		"transfer awaits done": {native: "idle", before: func(s *worker.Slot) { s.SetAwaitingDone(true) }},
 		"unsent brief":         {native: "idle", before: func(s *worker.Slot) { s.SetUnsent(true) }},
-		"new question": {native: "idle", before: func(s *worker.Slot) {
+		"new question": {native: "idle", want: "blocked", before: func(s *worker.Slot) {
 			s.SetEvent(worker.EventQuestion, "Which next?", s.ActiveAt())
 		}},
 		"answered old question": {native: "idle", want: "done", before: func(s *worker.Slot) {
-			at := s.ActiveAt()
 			s.SetEvent(worker.EventQuestion, "Already answered", "2000-01-01T00:00:00Z")
-			s.Touch(at)
+			s.ClearEvent() // an explicitly sent answer retires the question
 		}},
 		"relay during snapshot": {native: "idle", during: func(s *worker.Slot) {
 			s.Dispatch(s.Handle(), "", "", "2026-11-03T10:00:00Z")

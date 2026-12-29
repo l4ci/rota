@@ -152,3 +152,59 @@ func TestQuestionTextIsSafeButJSONKeepsFullEvidence(t *testing.T) {
 		t.Fatalf("JSON evidence changed: %q", got)
 	}
 }
+
+func TestWatchPrintsFullQuestionAndStatusMarksClip(t *testing.T) {
+	body := strings.Repeat("long option ", 30) + "Choose the final option?"
+	root := gitRepo(t)
+	cd, err := rotastatetest.CommonDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Ctx{Deps: testDeps(), ctx: context.Background()}
+	res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonSlot, Slot: &roundwatch.SlotNews{Slot: "ben", State: "blocked", Evidence: body}}, nil, "")
+	t.Logf("question runes=%d; watch tail runes=%d", len([]rune(body)), len([]rune(strings.SplitN(res.Text, "\t", 4)[3])))
+	if !strings.Contains(res.Text, body) {
+		t.Fatalf("watch silently cut question: %q", res.Text)
+	}
+	status := hostStateText(round.Row{HostState: "idle", State: "blocked", Event: &worker.Event{Kind: worker.EventQuestion, Body: body}})
+	if !strings.Contains(status, "…") || !strings.Contains(status, "--json") {
+		t.Fatalf("status omitted clip marker or full-text route: %q", status)
+	}
+}
+
+func TestAutopilotCLIQuestionWithoutHandle(t *testing.T) {
+	f := newScopeFx(t, "warn", "")
+	autopilotOn(t, f.root)
+	if err := worker.Update(f.root, func(d *worker.Doc) {
+		d.SetHost("tmux")
+		s := d.Slot("ben")
+		s.SetHandle("")
+		s.Raw().Set("provenance", "external")
+		s.SetEvent(worker.EventQuestion, "Which option for the handle-less worker?", f.deps.Now().UTC().Format(time.RFC3339))
+		s.MarkState("blocked", "")
+		d.SetSlots([]*worker.Slot{s})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := rotaInWith(t, f.deps, f.root, "--json", "round", "watch", "--autopilot", "--holder-pid", "4242", "--heartbeat", "0.1", "--poll", "0.01", "--forge-poll", "0", "--settle", "0")
+	if code != 0 {
+		t.Fatalf("watch: %d %s %s", code, out, errOut)
+	}
+	d := data(t, out)
+	if d["slot"] != "ben" || d["evidence"] != "Which option for the handle-less worker?" {
+		t.Fatalf("CLI lost registry question: %s", out)
+	}
+}
+
+func TestStatusClipNamesFullQuestion(t *testing.T) {
+	text := hostStateText(round.Row{HostState: "idle", State: "blocked", Event: &worker.Event{Kind: worker.EventQuestion, Body: strings.Repeat("option ", 50)}})
+	if !strings.Contains(text, "…") || !strings.Contains(text, "--json") {
+		t.Fatalf("silent status clip: %q", text)
+	}
+	for _, native := range []string{worker.LivenessUnverifiable, round.ExternalHost} {
+		text := hostStateText(round.Row{HostState: native, Evidence: "host-unreachable", State: "blocked", Event: &worker.Event{Kind: worker.EventQuestion, Body: "Which next?"}})
+		if !strings.Contains(text, native) {
+			t.Fatalf("question hid host health: %q", text)
+		}
+	}
+}

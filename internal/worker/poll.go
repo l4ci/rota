@@ -549,9 +549,19 @@ func alwaysNews(state string) bool {
 }
 
 // paneMoved: a busy read of the pane itself, not a done held back by the relay
-// echo gate. It answers the event the row was read against.
+// echo gate. It can expire completion evidence, but never answers a question.
 func paneMoved(r PollRow) bool {
 	return r.State == StateBusy && r.Evidence != relayEchoEvidence
+}
+
+// completionMoved identifies pane activity that can expire completion evidence.
+// A question has no equivalent activity shortcut: the sender may still be working.
+func completionMoved(r PollRow, t pollTarget) bool {
+	if !paneMoved(r) || t.ev == nil {
+		return false
+	}
+	spec, _ := EventSpecFor(t.ev.Kind)
+	return spec.Poll == StateDone
 }
 
 // rearm applies one row to what the slot remembers of the arrival `round wait`
@@ -561,14 +571,13 @@ func paneMoved(r PollRow) bool {
 // is still news through its key (a relay, an event, another PR) and through
 // dispatch and `worker done`, which clear seen themselves.
 func rearm(s *Slot, r PollRow, t pollTarget) {
-	if paneMoved(r) && unreadQuestion(s) {
+	if HasQuestion(s) {
 		return
 	}
 	done := seenKey(StateDone, "")
-	// A pane that moved after the worker's event answers it: the question was
-	// relayed or typed to, the work resumed. Only the event this row was read
-	// against goes, under the same session, never a newer one.
-	if cur := s.Event(); paneMoved(r) && t.ev != nil && cur != nil && cur.Seq == t.ev.Seq && s.PaneHandle() == t.handle {
+	// Expire completion evidence only for the event this row was read against,
+	// under the same session. Questions above have an explicit lifetime.
+	if cur := s.Event(); completionMoved(r, t) && cur != nil && cur.Seq == t.ev.Seq && s.PaneHandle() == t.handle {
 		s.ClearEvent()
 		// A returned done keyed by this event is still the same arrival once
 		// the pane reads it without the event.
@@ -597,11 +606,6 @@ func recordRow(s *Slot, r PollRow, t pollTarget, now time.Time, queued Registry)
 	// The caller reads again.
 	if cur := s.Event(); (cur == nil) != (t.ev == nil) || (cur != nil && cur.Seq != t.ev.Seq) {
 		return true, nil
-	}
-	// The worker is still finishing the turn that sent this question.
-	// Do not advance activeAt past it or consume it before a wait returns it.
-	if paneMoved(r) && unreadQuestion(s) {
-		return false, nil
 	}
 	// A state change is the registry's only record of activity that is not a
 	// commit or an edit: `round reconcile` reads it as the stall clock. A row an

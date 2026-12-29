@@ -641,13 +641,16 @@ finishing the send command cannot erase them. They also return for adopted slots
 a pane and ahead of repeatedly reported dead slots. Autopilot keeps the question in its
 result when the closing tick fails, stops or is interrupted. A question already returned by
 `round wait` or a watch stays quiet until a new event arrives, including another event with the same text. Status shows the live
-question as `state: "blocked"` and prints its text; a pending relay keeps the merged PR
+question as `state: "blocked"` and prints its text, alongside native host health.
+Delivery does not answer the question: even after a watch returns it, activity from
+the sending turn cannot erase it. A successfully sent relay, a newer worker event,
+release or reassignment retires it. A refused relay leaves it intact. A pending relay keeps the merged PR
 from being treated as completed work to park. A relayed worker that rests without reporting
 completion stays visible in status as awaiting a report. A DONE that answers the relay
 returns with the reported PR even when the previous recorded PR has merged. A review
 reply sent after the relay also remains a completion signal.
-Status and watch text keep questions on one line and clip long evidence; JSON keeps the
-full question. A standing question remains visible in status without a host snapshot,
+Watch, wait and poll text print the full question on one sanitized line. Status clips
+long questions with `… (full text: --json)`; JSON keeps the original text. A standing question remains visible in status without a host snapshot,
 and a merged recorded PR does not hide it from the prompt digest or Stop hook.
 For a finished relay, run `rota worker done <slot>` (include your assigned `--attempt`
 when present), then print `ROTA-DONE <slot> <pr-url>` last. `--question` and `--blocked`

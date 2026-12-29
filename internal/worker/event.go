@@ -94,9 +94,14 @@ func questionOf(s *Slot) (PollRow, string, bool) {
 	return row, rowKey(t, row), true
 }
 
-func unreadQuestion(s *Slot) bool {
-	_, key, ok := questionOf(s)
-	return ok && s.Seen() != key
+// HasQuestion reports a standing unanswered question, independently of delivery
+// and the most recent pane state. Only an explicit answer retires the event.
+func HasQuestion(s *Slot) bool {
+	if s == nil {
+		return false
+	}
+	_, _, ok := questionOf(s)
+	return ok
 }
 
 // TakeQuestion atomically returns one undelivered typed question, including

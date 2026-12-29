@@ -162,7 +162,7 @@ func (e Env) slotFindings(ctx context.Context, root string, rows []*Row, views m
 						if pendingRelayWork(slotObj[r.Name]) {
 							// Resting without a report needs attention, never automatic parking.
 							if r.HostState == "idle" || r.HostState == "done" {
-								f.Detail += "; pending relay still needs a worker completion report"
+								f.Detail += "; pending relay still needs a worker completion report: read the pane; when finished, run rota worker done " + r.Name + " with the assigned --attempt, then print ROTA-DONE"
 								findings = append(findings, f)
 							}
 						} else {

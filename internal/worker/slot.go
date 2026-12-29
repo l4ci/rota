@@ -415,23 +415,25 @@ func (s *Slot) resetAssignmentSession() {
 	}
 }
 
-// Dispatch records a brief sent to the slot: the handle, busy, activeAt (the
+// Dispatch records brief preparation: the handle, busy, activeAt (the
 // stall signal of `round reconcile`) and, for a task, the task id, clearing
 // the previous task's PR, relay log and unsent mark. A dispatch re-arms
-// `round wait`. The kind is recorded only when it is not the default, or the
+// `round wait` for a new task; relay delivery re-arms only after sending.
+// The kind is recorded only when it is not the default, or the
 // slot already carries one (a relay later reads it to know whether to sign).
 func (s *Slot) Dispatch(handle, task, kind, now string) {
 	s.o.Delete("window")
 	s.SetHandle(handle)
 	s.setState("busy", now)
 	s.o.Set("activeAt", now)
-	s.o.Delete("seen")
 	s.ClearRelayPending()
-	s.ClearEvent() // a new brief answers whatever the worker last sent
 	s.o.Delete("outcome")
 	if task == "" {
+		// Relay preparation is not proof that the answer was sent.
 		return
 	}
+	s.ClearSeen()
+	s.ClearEvent()
 	if NormID(s.Task()) != NormID(task) {
 		s.endInboxAssignment()
 	}
@@ -607,6 +609,8 @@ func (s *Slot) setState(next, now string) {
 
 // Release is the pane going away: no handle, idle. now stamps the stall clock.
 func (s *Slot) Release(now string) {
+	s.ClearEvent()
+	s.ClearSeen()
 	s.o.Set("handle", nil)
 	s.setState("idle", now)
 	s.ClearCoreDelivery()
