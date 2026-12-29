@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/l4ci/rota/internal/git"
@@ -324,4 +325,24 @@ func TestReviewWorkspaceRoundScratchExactBranch(t *testing.T) {
 		t.Fatalf("accepted changed branch head: %s %s", out.stdout, out.stderr)
 	}
 
+}
+
+func TestReviewWorkspaceFailedMarkRemovesWorkspace(t *testing.T) {
+	repo := newRepo(t, t.TempDir(), "repo", "main")
+	sha := gittest.Run(t, repo, "rev-parse", "HEAD")
+	gittest.Run(t, repo, "branch", "ben/12")
+	write(t, filepath.Join(repo, ".rota", "workers.json"), `{"prs":[{"issue":"12","branch":"ben/12","pr":"https://github.com/o/r/pull/12","from":"ben","attempt":"a","round":1}]}`)
+	d := testDeps()
+	temp := t.TempDir()
+	d.TempDir = func() string { return temp }
+	// The new dir comes out 0600, so marking refuses it as not private.
+	old := syscall.Umask(0o100)
+	defer syscall.Umask(old)
+	out := trRunWith(t, d, repo, "", "review", "prepare", sha, "--branch", "ben/12", "--json")
+	if out.code == 0 || !strings.Contains(out.stdout+out.stderr, "record scratch ownership") {
+		t.Fatalf("prepare must fail: %d %s %s", out.code, out.stdout, out.stderr)
+	}
+	if left, err := filepath.Glob(filepath.Join(repo, ".rota", "tmp", "rota-review-*")); err != nil || len(left) != 0 {
+		t.Fatalf("workspace left behind: %v %v", left, err)
+	}
 }

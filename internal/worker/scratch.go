@@ -67,12 +67,8 @@ func (e Env) verificationLogDir(ctx context.Context) (string, func(bool)) {
 	if err != nil || !ok {
 		return fallback, noop
 	}
-	dir, err := os.MkdirTemp(root, "rota-gate-logs-")
+	dir, err := rotatree.NewScratch(root, rotatree.ScratchGate, e.scratchOwners)
 	if err != nil {
-		return fallback, noop
-	}
-	if err := rotatree.MarkScratch(dir, "gate", e.scratchOwners); err != nil {
-		_ = os.Remove(dir)
 		return fallback, noop
 	}
 	return dir, func(keep bool) {

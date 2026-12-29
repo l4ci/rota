@@ -45,6 +45,7 @@ import (
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/initproj"
 	"github.com/l4ci/rota/internal/pidlive"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/skills"
@@ -197,7 +198,7 @@ var applyProgressEvery = 100
 const LeftoverAge = time.Hour
 
 // ReviewWorkspacePrefix names the dirs `rota review prepare` makes in the system temp dir.
-const ReviewWorkspacePrefix = "rota-review-"
+const ReviewWorkspacePrefix = rotatree.ReviewPrefix
 
 // SmokePrefix and GatePrefix are the system temp dir prefixes test/runner.sh
 // and test/gate.sh create; a test pins the scripts to them.

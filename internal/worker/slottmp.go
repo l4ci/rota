@@ -12,7 +12,7 @@ import (
 
 // SlotsTmpDir is the entry of the project temp root that holds every slot's
 // own temp dir.
-const SlotsTmpDir = "slots"
+const SlotsTmpDir = rotatree.SlotsTmpDir
 
 // SlotTmpDir is the slot's own temp dir under the project temp root
 // (<root>/slots/<slot>), the TMPDIR its session runs with so two workers on one
@@ -22,7 +22,7 @@ func SlotTmpDir(tempRoot, slot string) string {
 	if slot == "" || slot == "." || slot == ".." || filepath.Base(slot) != slot {
 		return ""
 	}
-	return filepath.Join(tempRoot, SlotsTmpDir, slot)
+	return rotatree.ScratchParent(tempRoot, rotatree.ScratchWorker, slot)
 }
 
 // slotTmpEnv creates private attempt scratch when identity is known, otherwise
@@ -55,20 +55,13 @@ func (e Env) slotTmpEnv(ctx context.Context, root, slot string) ([]string, strin
 		owner.PR, owner.Head = "", ""
 		if owner.Valid() {
 			// Never claim the shared slot root, or reuse an earlier allocation.
-			private, err := os.MkdirTemp(dir, "rota-item-")
-			if err != nil {
-				if e.Stderr != nil {
-					fmt.Fprintf(e.Stderr, "rota: scratch attribution: %v\n", err)
-				}
-				return []string{"TMPDIR=" + dir}, "", nil
-			}
-			if err := rotatree.MarkScratch(private, "worker", []rotatree.ScratchOwner{owner}); err != nil {
-				_ = os.Remove(private) // attribution is additive; leave legacy scratch alone
-				if e.Stderr != nil {
-					fmt.Fprintf(e.Stderr, "rota: scratch attribution: %v\n", err)
-				}
-			} else {
+			private, err := rotatree.NewScratch(dir, rotatree.ScratchWorker, []rotatree.ScratchOwner{owner})
+			if err == nil {
 				return []string{"TMPDIR=" + private}, owner.Attempt, nil
+			}
+			// Attribution is additive: fall back to the legacy shared dir.
+			if e.Stderr != nil {
+				fmt.Fprintf(e.Stderr, "rota: scratch attribution: %v\n", err)
 			}
 		}
 	}
