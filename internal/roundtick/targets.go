@@ -15,16 +15,6 @@ type GateRun = postgate.GateRun
 // TrainRun is the train result and any failed bookkeeping steps.
 type TrainRun = postgate.TrainRun
 
-// gateOutcome interprets a gate run for one target. An empty Verdict on a
-// failure reads as "gate-error".
-type gateOutcome struct {
-	Landed bool
-	// AlreadyMerged: the PR was on the base before this run.
-	AlreadyMerged bool
-	Verdict       string
-	Detail        string
-}
-
 // trainOutcome interprets a train run. Landed names the members that merged,
 // Culprit the member that broke the train, if the train names one.
 type trainOutcome struct {
@@ -78,21 +68,32 @@ func (e Env) bounceCount(target string, err error) {
 	}
 }
 
-func (e Env) gateTarget(ctx context.Context, target, base string) gateOutcome {
+// gate converts an individual gate run into the complete landing outcome.
+// Keep the checked PR and head together: SHA may name a scratch merge commit.
+func (e Env) gate(ctx context.Context, target, base string) Merged {
 	run := e.RunGate(ctx, target, base)
+	out := Merged{Target: target, PR: run.Result.PR, CheckedHead: run.Result.CheckedHead}
 	if run.Err == nil && !run.Refused {
 		if run.BookErr != nil {
 			e.bounceCount(target, run.BookErr)
 		}
 		if run.Result.OK() {
-			return gateOutcome{Landed: true}
+			out.Landed, out.Detail = true, "into "+base
+			return out
 		}
 		if run.Result.Succeeded() {
-			return gateOutcome{AlreadyMerged: true}
+			out.AlreadyMerged = true // silent, as in a train
+			return out
 		}
-		return gateOutcome{Verdict: run.Result.Verdict, Detail: strutil.FirstLine(run.Result.Err)}
 	}
-	return gateOutcome{Verdict: failedVerdict(run.Result.Verdict, run.Err, run.Refused), Detail: failureDetail(run.Err, run.Result.Err)}
+	out.Detail = failureDetail(run.Err, run.Result.Err)
+	v := gateVerdict(failedVerdict(run.Result.Verdict, run.Err, run.Refused))
+	if v == landing.GateBaseDue {
+		out.Skip = true
+		return out
+	}
+	out.Verdict, out.Hold = v, landing.ClassifyVerdict(v).Hold
+	return out
 }
 
 func (e Env) trainTargets(ctx context.Context, targets []string, base string) trainOutcome {
