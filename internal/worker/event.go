@@ -1,12 +1,6 @@
 package worker
 
-import (
-	"fmt"
-	"slices"
-
-	"github.com/l4ci/rota/internal/exitcode"
-	"github.com/l4ci/rota/internal/ledger"
-)
+import "github.com/l4ci/rota/internal/ledger"
 
 // Worker event kinds: what `rota worker send`, `worker done` and `worker reply`
 // record on the slot.
@@ -71,73 +65,4 @@ func EventSpecFor(kind string) (EventSpec, bool) {
 		}
 	}
 	return EventSpec{}, false
-}
-
-// questionOf returns a live typed question and the shared wait delivery key.
-// Host notifications have their own cursor; only Seen records delivery to a
-// watch or wait. In particular, finishing the send command is not an answer.
-func questionOf(s *Slot) (PollRow, string, bool) {
-	ev := s.Event()
-	if ev == nil {
-		return PollRow{}, "", false
-	}
-	spec, _ := EventSpecFor(ev.Kind)
-	if spec.Poll != StateBlocked {
-		return PollRow{}, "", false
-	}
-	t := slotTarget(s)
-	row, used := decide(ev, PollRow{Name: s.Name(), State: StateIdle}, t.lastChange)
-	if !used {
-		return PollRow{}, "", false
-	}
-	t.evSeq = ev.Seq
-	return row, rowKey(t, row), true
-}
-
-// HasQuestion reports a standing unanswered question, independently of delivery
-// and the most recent pane state. Only an explicit answer retires the event.
-func HasQuestion(s *Slot) bool {
-	if s == nil {
-		return false
-	}
-	_, _, ok := questionOf(s)
-	return ok
-}
-
-// TakeQuestion atomically returns one undelivered typed question, including
-// slots without a host session, and marks the same key Wait uses as seen.
-// Typed lists all live question slots, including already delivered ones, so
-// an autopilot does not report them again through a generic tick state item.
-// An empty selection means every slot. No new question means no write.
-func TakeQuestion(root string, selection []string) (news *WaitResult, typed []string, err error) {
-	var invalid error
-	err = Update(root, func(d *Doc) {
-		for _, name := range selection {
-			if d.Slot(name) == nil {
-				invalid = fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' is not in the pool", name))
-				return
-			}
-		}
-		for _, s := range d.Slots() {
-			if len(selection) > 0 && !slices.Contains(selection, s.Name()) {
-				continue
-			}
-			row, key, ok := questionOf(s)
-			if !ok {
-				continue
-			}
-			typed = append(typed, s.Name())
-			if news == nil && s.Seen() != key {
-				s.SetSeen(key)
-				news = &WaitResult{Slot: row.Name, State: row.State, Evidence: row.Evidence, Source: SourceRegistry}
-			}
-		}
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	if invalid != nil {
-		return nil, nil, invalid
-	}
-	return news, typed, nil
 }

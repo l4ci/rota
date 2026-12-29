@@ -270,3 +270,95 @@ func TestDeliveredQuestionStaysUntilRealAnswer(t *testing.T) {
 		t.Fatalf("real relay did not answer question: %+v", ev)
 	}
 }
+
+// A solo round has no relay: the orchestrator's own state report answers the
+// question. A blocked report only repeats that the slot waits.
+func TestSoloReportRetiresQuestion(t *testing.T) {
+	f := soloAssign(t)
+	if _, err := f.assign("12", "ben", nil); err != nil {
+		t.Fatal(err)
+	}
+	slot := func() *worker.Slot { return worker.LoadRegistryTolerant(f.root).Slot("ben") }
+	report := func(o ReportOpts) {
+		t.Helper()
+		o.Slot = "ben"
+		if _, err := f.env.ReportSlot(bg, f.root, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report(ReportOpts{Event: worker.EventQuestion, Body: "Which next?"})
+	report(ReportOpts{State: "blocked"})
+	if !worker.HasQuestion(slot()) {
+		t.Fatal("a blocked report erased the question it repeats")
+	}
+	report(ReportOpts{State: "done"})
+	if s := slot(); worker.HasQuestion(s) || s.State() != "done" {
+		t.Fatalf("solo done left the question standing: state=%s event=%+v", s.State(), s.Event())
+	}
+	report(ReportOpts{Event: worker.EventQuestion, Body: "And now?"})
+	if _, _, err := f.env.soloHandOff(bg, f.root, "ben", "a new brief", 1); err != nil {
+		t.Fatal(err)
+	}
+	if worker.HasQuestion(slot()) {
+		t.Fatal("a new solo brief left the old question standing")
+	}
+}
+
+// Assign must not free a slot by erasing the question it still holds, by name
+// or by picking.
+func TestAssignRefusesSlotWithQuestion(t *testing.T) {
+	f := newMoveFx(t)
+	f.finish(t, "ben", pr7)
+	f.forge.states = map[int]string{7: "merged"}
+	if _, err := f.env.ReportSlot(bg, f.root, ReportOpts{Slot: "ben", Event: worker.EventQuestion, Body: "Which next?"}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := f.env.parkable(bg, f.root, f.be, f.slot("ben")); ok {
+		t.Error("slot picking would park the question")
+	}
+	if _, err := f.assign("13", "ben"); err == nil || !strings.Contains(err.Error(), "question") {
+		t.Errorf("assign --agent ben: %v, want a refusal that names the question", err)
+	}
+	if s := f.slot("ben"); !worker.HasQuestion(s) || s.HeldID() != "12" {
+		t.Errorf("the question is gone: holds %s, event %+v", s.HeldID(), s.Event())
+	}
+}
+
+// Status can be the only reader between a watch that returned the question and
+// the next one: the rest it sees makes the later work a new turn.
+func TestStatusRestLetsLaterWorkRetireQuestion(t *testing.T) {
+	for native, wantRetired := range map[string]bool{"idle": true, "working": false} {
+		t.Run(native, func(t *testing.T) {
+			f := newMoveFx(t)
+			h := &relayRoundHost{hostFake: f.host}
+			f.ws.NewHost = func(host.Kind) host.Host { return h }
+			f.env = f.env.WithWorkerEnv(f.ws)
+			wait := func() worker.WaitResult {
+				res, err := f.ws.Wait(bg, f.root, worker.WaitOpts{Slots: []string{"ben"}, Timeout: 30 * time.Millisecond})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return res
+			}
+			if _, err := f.env.ReportSlot(bg, f.root, ReportOpts{Slot: "ben", Event: worker.EventQuestion, Body: "Which next?"}); err != nil {
+				t.Fatal(err)
+			}
+			if res := wait(); res.Evidence != "Which next?" {
+				t.Fatalf("delivery: %+v", res)
+			}
+			f.env.Snapshot = func(context.Context) ([]host.Agent, error) {
+				return []host.Agent{{Name: "ben", Tab: f.slot("ben").PaneHandle(), Cwd: f.wt("ben"), Status: host.AgentStatus{State: native}}}, nil
+			}
+			if _, err := f.env.Status(bg, f.root); err != nil {
+				t.Fatal(err)
+			}
+			f.host.status = "working"
+			if res := wait(); !res.TimedOut {
+				t.Fatalf("working slot woke the watch: %+v", res)
+			}
+			if got := !worker.HasQuestion(f.slot("ben")); got != wantRetired {
+				t.Fatalf("retired = %v after a status read of %q, want %v", got, native, wantRetired)
+			}
+		})
+	}
+}

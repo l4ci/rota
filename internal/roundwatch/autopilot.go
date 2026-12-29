@@ -2,6 +2,7 @@ package roundwatch
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -159,13 +160,10 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 	for {
 		tr, err := a.Tick()
 		var typed []string
+		var qerr error
 		if question == nil && env.Questions != nil {
-			news, known, qerr := env.Questions()
-			if qerr != nil {
-				return AutopilotResult{Result: Result{Reason: ReasonChange}, Tick: &tr, TickErr: qerr}, nil
-			}
-			typed = known
-			if news != nil {
+			var news *SlotNews
+			if news, typed, qerr = env.Questions(); news != nil {
 				question = &Result{Reason: ReasonSlot, Slot: news}
 			}
 		}
@@ -176,11 +174,16 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 		left := deadline.Sub(env.Now())
 		switch {
 		case err != nil && roundtick.IsStopped(err):
-			return AutopilotResult{Result: Result{Reason: ReasonStopped}, StopErr: err}, nil
+			return AutopilotResult{Result: Result{Reason: ReasonStopped}, StopErr: err, TickErr: qerr}, nil
 		case err != nil:
+			if qerr != nil {
+				err = errors.Join(err, qerr)
+			}
 			return AutopilotResult{Result: Result{Reason: ReasonChange}, Tick: &tr, TickErr: err}, nil
 		case tr.Stopped != nil:
-			return AutopilotResult{Result: Result{Reason: ReasonStopped}, Tick: &tr, StopErr: tr.Stopped}, nil
+			return AutopilotResult{Result: Result{Reason: ReasonStopped}, Tick: &tr, StopErr: tr.Stopped, TickErr: qerr}, nil
+		case qerr != nil:
+			return AutopilotResult{Result: Result{Reason: ReasonChange}, Tick: &tr, TickErr: qerr}, nil
 		case ctx.Err() != nil:
 			return AutopilotResult{Result: Result{Reason: ReasonInterrupt}, Tick: &tr}, nil
 		case question != nil:

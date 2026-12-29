@@ -367,6 +367,9 @@ func autopilotWatch(c *Ctx, ctx context.Context, env roundwatch.Env, opts roundw
 	case res.TickErr != nil:
 		note = "tick failed: " + res.TickErr.Error()
 	}
+	if res.Reason == roundwatch.ReasonStopped && res.TickErr != nil {
+		note += "; worker questions unread: " + res.TickErr.Error()
+	}
 	return watchResult(c, root, cd, base, lenv, res.Result, res.Tick, note), nil
 }
 

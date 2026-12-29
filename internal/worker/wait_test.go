@@ -574,7 +574,7 @@ func TestDispatchAndPollClearSeen(t *testing.T) {
 func TestRecordRowKeepsTheEventOnARelayEchoRow(t *testing.T) {
 	for evidence, wantKept := range map[string]bool{relayEchoEvidence: true, "pane is moving": false} {
 		s := NewSlot("w1", "b", "", "main", "")
-		s.SetEvent(EventDone, "testing", "2026-10-16T12:00:00Z")
+		s.SetEvent(EventHeartbeat, "testing", "2026-10-16T12:00:00Z")
 		if _, err := recordRow(s, PollRow{"w1", StateBusy, evidence}, slotTarget(s), time.Now(), Registry{}); err != nil {
 			t.Fatal(err)
 		}
@@ -1159,7 +1159,7 @@ func TestWaitRecordsABusyReadOverAStaleBlockedState(t *testing.T) {
 		s := d.Slot("w1")
 		s.SetEvent(EventBlocked, "A or B?", "2026-10-16T12:00:00Z")
 		s.MarkState(StateBlocked, "2026-10-16T12:00:00Z")
-		s.SetSeen("blocked\tA or B?\t#1")
+		s.markEvent("returned", true)
 	}); err != nil {
 		t.Fatal(err)
 	}

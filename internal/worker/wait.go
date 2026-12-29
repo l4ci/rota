@@ -267,12 +267,6 @@ wait:
 		if ctx.Err() != nil {
 			return stop()
 		}
-		if news, _, err := TakeQuestion(root, o.Slots); err != nil {
-			return WaitResult{}, err
-		} else if news != nil {
-			news.Waited = e.Now().Sub(start)
-			return *news, nil
-		}
 		// The event and the stamps it is weighed against are read again on every
 		// pass: a `worker send` during a long wait must be seen by it.
 		refreshEvents(LoadRegistryTolerant(root), targets)
@@ -292,13 +286,9 @@ wait:
 		last = rows
 		wake := -1
 		for i, r := range rows {
-			// Typed questions have one delivery owner, TakeQuestion. A pane row
-			// cannot replay a question another watch took during these captures.
-			if targets[i].evSeq > 0 && targets[i].ev != nil {
-				spec, _ := EventSpecFor(targets[i].ev.Kind)
-				if spec.Poll == StateBlocked {
-					continue
-				}
+			// The question's own row: TakeQuestion returns it, never the pane.
+			if targets[i].evSeq > 0 && targets[i].ev.IsQuestion() {
+				continue
 			}
 			// One probe is not proof: a slot about to be reported as lost
 			// contact is probed once more first, and a live read ends it.
@@ -342,8 +332,8 @@ wait:
 		for i, r := range rows {
 			t := targets[i]
 			key := rowKey(t, r)
-			expired := completionMoved(r, t)
-			if expired || (seen[r.Name] != "" && seen[r.Name] != key) {
+			answered := t.answered(r)
+			if answered || t.rested && t.ev.IsQuestion() && t.ev.Rested == "" || (seen[r.Name] != "" && seen[r.Name] != key) {
 				if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
 					if t.sameRelay(s) {
 						rearm(s, r, t)
@@ -353,7 +343,7 @@ wait:
 					return WaitResult{}, err
 				}
 			}
-			if expired { // an idle pane later must not read the completion as news again
+			if answered { // an idle pane later must not read the event as news again
 				for i := range targets {
 					if targets[i].name == r.Name {
 						targets[i].ev, targets[i].evSeq = nil, 0
@@ -414,7 +404,7 @@ wait:
 						stale = true
 						return
 					}
-					if rowErr == nil && !o.alwaysNews(r.State) && !HasQuestion(s) {
+					if rowErr == nil && !o.alwaysNews(r.State) {
 						s.SetSeen(key)
 					}
 					if d, ok := paneDone(prev, s, r); ok && rowErr == nil {
@@ -499,6 +489,12 @@ wait:
 // are the named ones, or every registered slot that is not idle; a solo slot
 // has no handle to require.
 func soloWait(root string, o WaitOpts) (WaitResult, error) {
+	if news, _, err := TakeQuestion(root, o.Slots); err != nil {
+		return WaitResult{}, err
+	} else if news != nil {
+		news.State = strings.ToLower(news.State)
+		return *news, nil
+	}
 	reg, err := LoadRegistry(root)
 	if err != nil {
 		return WaitResult{}, err
@@ -529,7 +525,7 @@ func soloWait(root string, o WaitOpts) (WaitResult, error) {
 		if ev := s.Event(); ev != nil && ev.Kind != EventHeartbeat {
 			key += "\t#" + strconv.Itoa(ev.Seq) // a second event of the same state is news
 		}
-		if news := o.alwaysNews(strings.ToUpper(st)); st != "busy" && (news || key != s.Seen()) {
+		if news := o.alwaysNews(strings.ToUpper(st)); st != "busy" && !(IsBlocked(st) && HasQuestion(s)) && (news || key != s.Seen()) {
 			name := s.Name()
 			if _, err := UpdateSlot(root, name, func(s *Slot) {
 				if !news {

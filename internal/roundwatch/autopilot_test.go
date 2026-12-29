@@ -377,3 +377,29 @@ func TestQuestionReadErrorKeepsTickReport(t *testing.T) {
 		t.Fatalf("completed tick discarded: %+v %v", res, err)
 	}
 }
+
+// A failed question read must not cover what the tick itself reported.
+func TestQuestionReadErrorKeepsTickOutcome(t *testing.T) {
+	unread, boom := errors.New("registry unavailable"), errors.New("forge: 502")
+	for _, tc := range []struct {
+		name          string
+		tick          roundtick.Result
+		err           error
+		reason        string
+		stop, tickErr error
+	}{
+		{"stop", roundtick.Result{}, roundtick.ErrNoLease, ReasonStopped, roundtick.ErrNoLease, unread},
+		{"mid-tick stop", roundtick.Result{Stopped: roundtick.ErrStopped}, nil, ReasonStopped, roundtick.ErrStopped, unread},
+		{"tick error", roundtick.Result{}, boom, ReasonChange, nil, boom},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fc := &fakeClock{now: time.Unix(0, 0)}
+			env := fc.env(func(time.Duration) (*SlotNews, error) { return nil, nil }, empty, empty)
+			env.Questions = func() (*SlotNews, []string, error) { return nil, nil, unread }
+			res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: time.Minute, Poll: time.Minute}, AutopilotOpts{Tick: func() (roundtick.Result, error) { return tc.tick, tc.err }})
+			if err != nil || res.Reason != tc.reason || !errors.Is(res.StopErr, tc.stop) || !errors.Is(res.TickErr, tc.tickErr) || !errors.Is(res.TickErr, unread) {
+				t.Fatalf("got %+v %v", res, err)
+			}
+		})
+	}
+}

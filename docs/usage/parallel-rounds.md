@@ -626,7 +626,7 @@ evidence. The next poll reads the current session.
 for a driven slot whose accepted completion is still current (text mode appends
 `state done`). A pending relay, replacement session or a host reporting new work keeps
 the earlier completion from appearing. Status reads the recorded result without polling
-or changing worker state; adopted slots keep their existing derived states unless a typed question is waiting.
+or changing worker state (it notes only that a worker came to rest after a question); adopted slots keep their existing derived states unless a typed question is waiting.
 With no slot named it watches every slot that has a session and whose recorded state is not `idle`, and returns new typed questions even without a session;
 `rota worker dispatch` arms a slot.
 
@@ -642,9 +642,14 @@ a pane and ahead of repeatedly reported dead slots. Autopilot keeps the question
 result when the closing tick fails, stops or is interrupted. A question already returned by
 `round wait` or a watch stays quiet until a new event arrives, including another event with the same text. Status shows the live
 question as `state: "blocked"` and prints its text, alongside native host health.
-Delivery does not answer the question: even after a watch returns it, activity from
-the sending turn cannot erase it. A successfully sent relay, a newer worker event,
-release or reassignment retires it. A refused relay leaves it intact. A pending relay keeps the merged PR
+Delivery does not answer the question. A relay that was sent, a newer worker event,
+release or reassignment does, and in a solo round so does `rota round report` with any
+state but `blocked`. A refused relay leaves it intact. An answer typed into the pane counts
+once rota has seen the worker rest and then work again, or print a new sentinel; the turn
+that sent the question never answers it. The question hides no other report from the pane:
+a new `ROTA-DONE`, a usage limit or a permission prompt still wakes the watch, once.
+`rota round assign` and `transfer` give no new work to a slot whose question is unanswered.
+A pending relay keeps the merged PR
 from being treated as completed work to park. A relayed worker that rests without reporting
 completion stays visible in status as awaiting a report. A DONE that answers the relay
 returns with the reported PR even when the previous recorded PR has merged. A review

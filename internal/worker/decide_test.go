@@ -38,13 +38,12 @@ func TestDecide(t *testing.T) {
 			PollRow{"w1", StateBlocked, "A or B?"}},
 		{"a DONE sentinel keeps its PR over a done event", done, PollRow{"w1", StateDone, "https://github.com/o/r/pull/8"}, base,
 			PollRow{"w1", StateDone, "https://github.com/o/r/pull/8"}},
-		{"activity does not answer a question over old scrollback", blocked, PollRow{"w1", StateDone, "x"}, base.Add(time.Second),
-			PollRow{"w1", StateBlocked, "A or B?"}},
+		{"a sentinel older than the last change is not weighed: the event is dead", blocked, PollRow{"w1", StateDone, "x"}, base.Add(time.Second),
+			PollRow{"w1", StateDone, "x"}},
 		{"a dead session wins", done, PollRow{"w1", StateDead, "gone"}, base, PollRow{"w1", StateDead, "gone"}},
 		{"a limit wins", blocked, PollRow{"w1", StateLimited, "l"}, base, PollRow{"w1", StateLimited, "l"}},
 		{"a permission prompt wins", blocked, PollRow{"w1", StateNeedsPermission, "p"}, base, PollRow{"w1", StateNeedsPermission, "p"}},
-		{"activity does not answer a standing question", blocked, idle, base.Add(time.Second), PollRow{"w1", StateBlocked, "A or B?"}},
-		{"a completion older than the last change is ignored", done, idle, base.Add(time.Second), idle},
+		{"an event older than the last change (a dispatch stamps it too) is ignored", blocked, idle, base.Add(time.Second), idle},
 		{"an event with no stamp is ignored", &Event{Seq: 1, Kind: EventBlocked, Body: "x"}, idle, base, idle},
 		{"a heartbeat never decides", &Event{Seq: 4, Kind: EventHeartbeat, TS: at(0)}, idle, base, idle},
 	} {
@@ -123,8 +122,8 @@ func TestWaitReturnsAnEventOnceUntilTheNext(t *testing.T) {
 	if res, err = e.Wait(bg, dir, WaitOpts{}); err != nil || res.State != StateBlocked {
 		t.Fatalf("a new event of the same text: %+v %v", res, err)
 	}
-	if got := seenField(dir, "w1", "seen"); got != seenKey(StateBlocked, "A or B?")+"\t#2" {
-		t.Errorf("seen = %q, want the key to carry the event seq", got)
+	if ev := LoadRegistryTolerant(dir).Slot("w1").Event(); ev == nil || ev.Seq != 2 || !ev.Returned {
+		t.Errorf("event = %+v, want the second one marked returned", ev)
 	}
 }
 
@@ -236,7 +235,7 @@ func TestRecordRowKeepsAnEventNewerThanTheRead(t *testing.T) {
 		t.Errorf("event %+v state %s", s.Event(), s.State())
 	}
 	// Delivery is not an answer; even a delivered question survives this read.
-	s.SetSeen("blocked\tA or B?\t#1")
+	s.markEvent("returned", true)
 	read = slotTarget(s)
 	if skipped, err = recordRow(s, PollRow{"w1", StateBusy, "pane changed between captures"}, read, time.Now(), Registry{}); err != nil || skipped {
 		t.Fatalf("skipped=%v err=%v", skipped, err)

@@ -36,6 +36,7 @@ func (e Env) soloHandOff(ctx context.Context, root, agent, text string, round in
 		}
 		s.Touch(at)
 		s.ClearSeen()
+		s.ClearEvent() // a new brief answers whatever the worker last sent
 		s.SetPR("")
 		s.ResetRelays()
 		return nil
