@@ -352,6 +352,26 @@ raise SystemExit(int(os.environ.get("FAIL_EXIT", "1")) if failed else 0)
         self.assertEqual(record["owners"], [owner])
         self.assertEqual(record["path"], str(logs[0]))
 
+    def test_round_scratch_failed_record_leaves_no_marker(self):
+        owner = dict(round=1, slot="ben", attempt="a", issue="12",
+                     branch="ben/12", pr="https://github.com/o/r/pull/12", head="a" * 40)
+        logs = self.root.resolve() / "rota-gate-logs-full"
+        logs.mkdir(mode=0o700)
+        full_disk = ("import json, runpy, sys\n"
+                     "def fail(value, stream):\n"
+                     "    stream.write('{')\n"
+                     "    raise OSError(28, 'No space left on device')\n"
+                     "json.dump = fail\n"
+                     "sys.argv = sys.argv[1:]\n"
+                     "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+        result = subprocess.run(
+            [sys.executable, "-c", full_disk, str(self.repo / "test/lib/scratch-owner.py"), str(logs)],
+            env=dict(self.env, ROTA_SCRATCH_OWNERS=json.dumps([owner])), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("scratch attribution", result.stdout)
+        self.assertFalse((logs / ".rota-scratch.json").exists())
+
     def test_round_scratch_warns_on_missing_identity(self):
         self.env.pop("ROTA_GATE_LOGS")
         self.env["TMPDIR"] = str(self.root)
