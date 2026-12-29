@@ -51,7 +51,7 @@ func TestWatchBranchNoPRReportsStateChanges(t *testing.T) {
 		if err := roundtick.SaveState(cd, 40, tick); err != nil {
 			t.Fatal(err)
 		}
-		res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonHeartbeat}, &tick, "")
+		res := watchResult(c, root, cd, "", c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonHeartbeat}, &tick, "")
 		b, err := jsonx.Marshal(res.Data)
 		if err != nil {
 			t.Fatal(err)

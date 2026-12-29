@@ -47,17 +47,28 @@ type trainOutcome struct {
 	BaseDue bool
 }
 
+// LandingBase is the base a PR lands on: the --base override, then the base
+// recorded for it, then the project base. The tick and the train nudge both ask
+// here (#5979).
+func LandingBase(override, recorded, project string) string {
+	return strutil.FirstNonEmpty(override, recorded, project)
+}
+
+// BaseMoved reports whether the forge shows a PR on another base than the one
+// it lands on. A forge that names no base moved nothing.
+func BaseMoved(forgeBase, landingBase string) bool {
+	return forgeBase != "" && forgeBase != landingBase
+}
+
 func (e Env) targetBase(target string) string {
-	if e.BaseOverride != "" {
-		return e.BaseOverride
-	}
+	recorded := ""
 	if e.Target != nil {
-		if t, err := e.Target(target); err == nil && t.Base != "" {
-			return t.Base
+		if t, err := e.Target(target); err == nil {
+			recorded = t.Base
 		}
 	}
 	// The gate refuses a corrupt registry itself; this only picks its base.
-	return e.Base
+	return LandingBase(e.BaseOverride, recorded, e.Base)
 }
 
 func (e Env) bounceCount(target string, err error) {

@@ -36,8 +36,8 @@ type waitingPR struct {
 	ReadySince time.Time
 	Immediate  bool
 	ReadErr    string // why the readiness inputs failed to read; Reviewed is false then
-	// BaseMoved is set when the forge shows the PR on another base than the one
-	// recorded: the tick sends it to its own gate, so the nudge does too.
+	// BaseMoved is set when the forge shows the PR on another base than Base:
+	// the tick sends it to its own gate, so the nudge does too.
 	BaseMoved bool
 }
 
@@ -231,14 +231,16 @@ func planNudges(c *Ctx, root string, ns []trainNudge) []trainNudge {
 	return ns
 }
 
-func readyTrainNudges(c *Ctx, root string) []trainNudge {
+// readyTrainNudges is the nudges due now. baseOverride is the caller's --base,
+// "" for a verb that has none.
+func readyTrainNudges(c *Ctx, root, baseOverride string) []trainNudge {
 	// An invalid train key is refused as the tick refuses it; an unrelated
 	// invalid round key must not hide legacy nudges, so read only these keys.
 	fill, err := roundcfg.TrainFillFromConfig(c.projectConfig(root))
 	if err != nil {
 		return nil
 	}
-	waiting := waitingPRs(c, root)
+	waiting := waitingPRs(c, root, baseOverride)
 	ns := trainNudgesWithFill(waiting, fill, c.deps().Now())
 	if len(ns) == 0 {
 		return nil
@@ -298,7 +300,7 @@ func trainHoldingLines(c *Ctx, root string) []string {
 	}
 	now := c.deps().Now()
 	var lines []string
-	for _, g := range fill.Group(fillPRs(waitingPRs(c, root))) {
+	for _, g := range fill.Group(fillPRs(waitingPRs(c, root, ""))) {
 		if d := fill.Decide(g.Base, g.Fill, 0, now); d.Holding != "" {
 			lines = append(lines, d.Holding)
 		}
@@ -368,7 +370,7 @@ func fillPRs(waiting []waitingPR) []roundcfg.FillPR {
 
 // waitingPRs reads the registry for the PRs that wait for a merge. Tolerant: a
 // nudge is advice, so an unreadable registry or branch reads as nothing waiting.
-func waitingPRs(c *Ctx, root string) []waitingPR {
+func waitingPRs(c *Ctx, root, baseOverride string) []waitingPR {
 	reg := worker.LoadRegistryTolerant(root)
 	state := roundtick.State{}
 	if round, ok := reg.Round(); ok {
@@ -381,7 +383,7 @@ func waitingPRs(c *Ctx, root string) []waitingPR {
 			}
 		}
 	}
-	out, err := waitingPRsWithState(c, root, state)
+	out, err := waitingPRsWithState(c, root, state, baseOverride)
 	if err != nil {
 		c.Warn("%v", err)
 	}
@@ -390,8 +392,9 @@ func waitingPRs(c *Ctx, root string) []waitingPR {
 
 // waitingPRsWithState lists the waiting PRs with their readiness. A PR whose
 // readiness inputs failed to read is listed not ready, and the error comes
-// back with it for the caller to report.
-func waitingPRsWithState(c *Ctx, root string, state roundtick.State) ([]waitingPR, error) {
+// back with it for the caller to report. baseOverride replaces each row's Base
+// with the one it lands on; readiness still reads the recorded base.
+func waitingPRsWithState(c *Ctx, root string, state roundtick.State, baseOverride string) ([]waitingPR, error) {
 	reg := worker.LoadRegistryTolerant(root)
 	cfg := c.projectConfig(root)
 	reads := roundtick.ReadReadiness(cfg, func() (worker.BounceStore, error) { return c.deps().workerEnv().BounceStore(root) })
@@ -492,19 +495,17 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State) ([]waitingP
 			out = append(out, waitingPR{PR: q.PR, Slot: q.From, Branch: q.Branch, Base: q.Base, Reviewed: rd.Ready, ReadySince: rd.Since, Immediate: rd.Immediate, ReadErr: readErr})
 		}
 	}
-	if slices.ContainsFunc(out, func(w waitingPR) bool { return w.Base == "" }) {
-		if defBase == "" {
-			defBase = defaultBase(c, root)
-		}
-		out = fillDefaultBase(out, defBase)
+	if defBase == "" && baseOverride == "" && slices.ContainsFunc(out, func(w waitingPR) bool { return w.Base == "" }) {
+		defBase = defaultBase(c, root)
 	}
+	out = landingBases(out, baseOverride, defBase)
 	return openOnly(c, root, out), errors.Join(readErrs...)
 }
 
 // openOnly drops the PRs the forge no longer lists as open: gate and train
 // merge a PR without clearing its registry row at once. It also flags BaseMoved
-// on a PR the forge shows on another base than the one the row names (defaults
-// already filled), the tick's own test. A forge that cannot answer (or a PR
+// on a PR the forge shows on another base than the one it lands on, by the
+// tick's test (roundtick.BaseMoved). With no known base nothing moved. A forge that cannot answer (or a PR
 // number that does not parse) keeps the row, since the nudge is advice and a
 // stale name beats a missing one.
 func openOnly(c *Ctx, root string, waiting []waitingPR) []waitingPR {
@@ -522,7 +523,7 @@ func openOnly(c *Ctx, root string, waiting []waitingPR) []waitingPR {
 			if !listed {
 				continue
 			}
-			w.BaseMoved = forgeBase != "" && w.Base != "" && forgeBase != w.Base
+			w.BaseMoved = w.Base != "" && roundtick.BaseMoved(forgeBase, w.Base)
 		}
 		out = append(out, w)
 	}
@@ -542,14 +543,11 @@ func defaultBase(c *Ctx, root string) string {
 	return base
 }
 
-// fillDefaultBase names the default base on PRs that recorded none, so a done
-// slot (empty base) and a queued PR (explicit base) on the same branch group
-// together.
-func fillDefaultBase(waiting []waitingPR, def string) []waitingPR {
+// landingBases names on each PR the base it lands on, so a done slot (empty
+// base) and a queued PR (explicit base) on the same branch group together.
+func landingBases(waiting []waitingPR, override, def string) []waitingPR {
 	for i := range waiting {
-		if waiting[i].Base == "" {
-			waiting[i].Base = def
-		}
+		waiting[i].Base = roundtick.LandingBase(override, waiting[i].Base, def)
 	}
 	return waiting
 }
@@ -595,8 +593,8 @@ func trainNudgeLines(ns []trainNudge) []string {
 // nudge lines appended, when reviewed PRs on one base are due. Shared
 // by `round watch` and `round tick` (`round wait` builds its own): a tick that merged nothing
 // still leaves the nudge, since PRs the autopilot held or has not reached wait.
-func addTrainNudge(c *Ctx, root string, d *jsonx.Object, text []string) []string {
-	nudges := readyTrainNudges(c, root)
+func addTrainNudge(c *Ctx, root, baseOverride string, d *jsonx.Object, text []string) []string {
+	nudges := readyTrainNudges(c, root, baseOverride)
 	rows := trainNudgeData(nudges)
 	if rows == nil {
 		return text
@@ -627,8 +625,8 @@ func nudgeSignature(ns []trainNudge, gate worker.LandGate) string {
 // reports a nudge once per waiting PR set and gate state, then stays quiet
 // until either moves. An empty set clears the record, so a PR that waits again
 // is news.
-func addWatchTrainNudge(c *Ctx, root, cd string, d *jsonx.Object, text []string) []string {
-	nudges := readyTrainNudges(c, root)
+func addWatchTrainNudge(c *Ctx, root, cd, baseOverride string, d *jsonx.Object, text []string) []string {
+	nudges := readyTrainNudges(c, root, baseOverride)
 	path := rotastate.File(cd, nudgeSeenFile)
 	if len(nudges) == 0 {
 		_ = os.Remove(path)

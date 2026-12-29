@@ -99,7 +99,7 @@ func TestWatchResultNudgesAfterATickWithoutMergeItems(t *testing.T) {
 			t.Fatal(err)
 		}
 		tick := roundtick.Result{}
-		res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonChange}, &tick, "")
+		res := watchResult(c, root, cd, "", c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonChange}, &tick, "")
 		got := strings.Contains(res.Text, "nudge\ttrain\t2 reviewed PRs wait on feat/x (#11 #12)\trota worker train 11 12 --base feat/x")
 		if got != tc.want {
 			t.Errorf("%d waiting: nudge present = %v, want %v\n%s", tc.waiting, got, tc.want, res.Text)
@@ -111,10 +111,10 @@ func TestWatchResultNudgesAfterATickWithoutMergeItems(t *testing.T) {
 }
 
 func TestTrainNudgeGroupsEmptyBaseWithDefault(t *testing.T) {
-	w := fillDefaultBase([]waitingPR{
+	w := landingBases([]waitingPR{
 		{PR: "#9", Base: "", Reviewed: true},
 		{PR: "#10", Base: "main", Reviewed: true},
-	}, "main")
+	}, "", "main")
 	ns := trainNudges(w)
 	if len(ns) != 1 || ns[0].Base != "main" || len(ns[0].PRs) != 2 {
 		t.Fatalf("nudges = %+v, want one train of two on main", ns)
@@ -180,7 +180,7 @@ func TestWaitingPRsReadsDoneSlotsAndQueue(t *testing.T) {
 			{"branch": "x/8-p"},
 		},
 	})
-	got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir)
+	got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir, "")
 	want := []waitingPR{
 		{PR: "https://example.test/o/r/pull/11", Slot: "a", Branch: "a/1-x", Base: "main", Reviewed: true, ReadySince: nudgeReviewedAt},
 		{PR: "#13", Slot: "c", Branch: "c/3-z", Base: "main", Reviewed: false},
@@ -207,7 +207,7 @@ func TestWaitingPRsFillsEmptyBaseFromConfiguredBase(t *testing.T) {
 		"slots": {{"name": "a", "state": "done", "branch": "a/1-x", "pr": "#11"}},
 		"prs":   {{"branch": "b/2-y", "pr": "#12", "base": "feat/x"}},
 	})
-	got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir)
+	got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir, "")
 	want := []waitingPR{
 		{PR: "#11", Slot: "a", Branch: "a/1-x", Base: "feat/x", Reviewed: true, ReadySince: nudgeReviewedAt},
 		{PR: "#12", Branch: "b/2-y", Base: "feat/x", Reviewed: true, ReadySince: nudgeReviewedAt},
@@ -222,7 +222,7 @@ func TestWaitingPRsFillsEmptyBaseFromConfiguredBase(t *testing.T) {
 
 func TestWaitingPRsEmptyWithoutRegistry(t *testing.T) {
 	dir := nudgeProject(t, nil, nil)
-	if got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir); len(got) != 0 {
+	if got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir, ""); len(got) != 0 {
 		t.Fatalf("waiting = %+v, want none", got)
 	}
 }
@@ -309,7 +309,7 @@ func TestWaitingPRsDropsMergedPRs(t *testing.T) {
 			return worker.Env{Forge: func(string, string, tracker.Settings) (worker.Forge, error) { return tc.forge, nil }}
 		}
 		var got []string
-		for _, w := range waitingPRs(&Ctx{Deps: deps, ctx: context.Background()}, dir) {
+		for _, w := range waitingPRs(&Ctx{Deps: deps, ctx: context.Background()}, dir, "") {
 			got = append(got, w.PR)
 		}
 		if !slices.Equal(got, tc.want) {
@@ -334,7 +334,7 @@ func TestWaitingPRsFlagsMovedBase(t *testing.T) {
 		}}
 	}
 	moved := map[string]bool{}
-	for _, w := range waitingPRs(&Ctx{Deps: deps, ctx: context.Background()}, dir) {
+	for _, w := range waitingPRs(&Ctx{Deps: deps, ctx: context.Background()}, dir, "") {
 		moved[w.PR] = w.BaseMoved
 	}
 	if moved["#11"] || !moved["#12"] {
@@ -356,7 +356,7 @@ func TestWaitingPRsLeavesOutABouncedPR(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir)
+	got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir, "")
 	for _, w := range got {
 		if w.Reviewed {
 			t.Errorf("%s reviewed = true, want false (bounced at head)", w.PR)
@@ -402,7 +402,7 @@ func TestWaitingPRsReviewedByHead(t *testing.T) {
 			"slots": {{"name": "a", "state": "done", "task": "1", "branch": "a/1-x", "pr": "#11"}},
 		})
 		tc.setup(t, dir)
-		got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir)
+		got := waitingPRs(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir, "")
 		if len(got) != 1 {
 			t.Fatalf("%s: waiting = %+v, want one PR", name, got)
 		}
@@ -483,7 +483,7 @@ func TestNudgeAndTickAgreeOnReadiness(t *testing.T) {
 				t.Fatal("missing base must fail depth resolution")
 			}
 			c := &Ctx{Deps: deps, ctx: context.Background(), Stderr: io.Discard}
-			nudge := waitingPRs(c, dir)
+			nudge := waitingPRs(c, dir, "")
 			tick := (&tickWorld{c: c, root: dir}).Waiting()
 			if len(nudge) != 1 || len(tick) != 1 {
 				t.Fatalf("nudge %+v tick %+v", nudge, tick)
@@ -531,7 +531,7 @@ func TestWaitingPRsStaleCrossFailFollowsTheGate(t *testing.T) {
 		}
 		return proc.Result{Stdout: "[]"}, nil
 	}, func(n string) (string, error) { return "/fake/" + n, nil })}
-	got := waitingPRs(&Ctx{Deps: deps, ctx: context.Background()}, dir)
+	got := waitingPRs(&Ctx{Deps: deps, ctx: context.Background()}, dir, "")
 	ready := map[string]bool{}
 	for _, w := range got {
 		ready[w.PR] = w.Reviewed
@@ -576,7 +576,7 @@ func TestWaitingPRsBodyReadOnceAndFailsClosed(t *testing.T) {
 				}
 				return proc.Result{Stdout: "[]"}, nil
 			}, func(n string) (string, error) { return "/fake/" + n, nil })}
-			got := waitingPRs(&Ctx{Deps: deps, ctx: context.Background(), Stderr: io.Discard}, dir)
+			got := waitingPRs(&Ctx{Deps: deps, ctx: context.Background(), Stderr: io.Discard}, dir, "")
 			if views > 1 {
 				t.Errorf("PR body read %d times, want at most 1", views)
 			}
@@ -621,7 +621,7 @@ func TestWatchReportsARepeatedTrainNudgeOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	watch := func() Result {
-		return watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonChange}, &roundtick.Result{}, "")
+		return watchResult(c, root, cd, "", c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonChange}, &roundtick.Result{}, "")
 	}
 	const line = "nudge\ttrain\t2 reviewed PRs wait on feat/x (#11 #12)"
 	if res := watch(); !strings.Contains(res.Text, line) {
@@ -653,7 +653,7 @@ func TestWaitingPRsWithStateHoldsOnFailedRead(t *testing.T) {
 			addRegistryRows(t, dir, map[string][]map[string]any{
 				"slots": {{"name": "a", "state": "done", "branch": "a/1-x", "pr": "#11"}},
 			})
-			got, err := waitingPRsWithState(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir, roundtick.State{})
+			got, err := waitingPRsWithState(&Ctx{Deps: testDeps(), ctx: context.Background()}, dir, roundtick.State{}, "")
 			if err == nil {
 				t.Fatalf("no error reported for a failed %s read", name)
 			}
@@ -682,14 +682,14 @@ func TestTrainNudgeSkipsUnusedBaseAndLandLock(t *testing.T) {
 		return run(ctx, dir, args...)
 	}
 	c := &Ctx{Deps: d, ctx: context.Background()}
-	waiting := waitingPRs(c, dir)
+	waiting := waitingPRs(c, dir, "")
 	if len(waiting) != 1 || waiting[0].Base != "cycle" || !waiting[0].Reviewed {
 		t.Fatalf("waiting = %+v", waiting)
 	}
 	// A single reviewed PR below the train threshold needs no gate lookup.
 	waitReads := common
 	common = 0
-	if got := readyTrainNudges(c, dir); len(got) != 0 || common != waitReads || bases != 0 {
+	if got := readyTrainNudges(c, dir, ""); len(got) != 0 || common != waitReads || bases != 0 {
 		t.Fatalf("nudges = %+v, common dir lookups = %d (waiting alone %d), default base lookups = %d", got, common, waitReads, bases)
 	}
 }

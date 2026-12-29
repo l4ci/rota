@@ -52,7 +52,7 @@ func TestTrainNudgeExcludesAutopilotHolds(t *testing.T) {
 				t.Fatal(err)
 			}
 			ready := 0
-			for _, w := range waitingPRs(&Ctx{Deps: d, ctx: context.Background()}, root) {
+			for _, w := range waitingPRs(&Ctx{Deps: d, ctx: context.Background()}, root, "") {
 				if w.Reviewed {
 					ready++
 				}
@@ -68,7 +68,7 @@ func TestConfiguredTrainFillWaits(t *testing.T) {
 	root := nudgeRepo(t, 2)
 	write(t, filepath.Join(root, ".rota", "config.json"), `{"round":{"trainMax":3,"trainFillMinutes":60}}`)
 	c := &Ctx{Deps: testDeps(), ctx: context.Background()}
-	if ns := readyTrainNudges(c, root); len(ns) != 0 {
+	if ns := readyTrainNudges(c, root, ""); len(ns) != 0 {
 		t.Fatalf("nudges = %+v, want none before 3 PRs or 60 minutes", ns)
 	}
 }
@@ -76,7 +76,7 @@ func TestConfiguredTrainFillWaits(t *testing.T) {
 func TestConfiguredTrainFillCount(t *testing.T) {
 	root := nudgeRepo(t, 4)
 	write(t, filepath.Join(root, ".rota", "config.json"), `{"round":{"trainMax":3,"trainFillMinutes":60}}`)
-	ns := readyTrainNudges(&Ctx{Deps: testDeps(), ctx: context.Background()}, root)
+	ns := readyTrainNudges(&Ctx{Deps: testDeps(), ctx: context.Background()}, root, "")
 	if len(ns) != 1 || len(ns[0].PRs) != 3 {
 		t.Fatalf("nudges = %+v, want a train capped at 3 PRs", ns)
 	}
@@ -106,7 +106,7 @@ func TestConfiguredTrainFillDeadline(t *testing.T) {
 	if _, err := verdict.AddBranch(root, verdict.BranchKey("", "w1/1-x"), rec); err != nil {
 		t.Fatal(err)
 	}
-	ns := readyTrainNudges(&Ctx{Deps: d, ctx: context.Background()}, root)
+	ns := readyTrainNudges(&Ctx{Deps: d, ctx: context.Background()}, root, "")
 	if len(ns) != 1 {
 		t.Fatalf("nudges = %+v, want lone PR due at 60 minutes", ns)
 	}
@@ -122,7 +122,7 @@ func TestConfiguredTrainFillDeadline(t *testing.T) {
 	if _, err := verdict.AddBranch(root, verdict.BranchKey("", "w1/1-x"), rec); err != nil {
 		t.Fatal(err)
 	}
-	if ns := readyTrainNudges(&Ctx{Deps: d, ctx: context.Background()}, root); len(ns) != 0 {
+	if ns := readyTrainNudges(&Ctx{Deps: d, ctx: context.Background()}, root, ""); len(ns) != 0 {
 		t.Fatalf("nudges = %+v, want wait for latest current-head review", ns)
 	}
 	pinNow(d, "2026-10-27T09:30:00Z")
@@ -131,7 +131,7 @@ func TestConfiguredTrainFillDeadline(t *testing.T) {
 	if _, err := verdict.AddBranch(root, verdict.BranchKey("", "w1/1-x"), rec); err != nil {
 		t.Fatal(err)
 	}
-	if ns := readyTrainNudges(&Ctx{Deps: d, ctx: context.Background()}, root); len(ns) != 1 {
+	if ns := readyTrainNudges(&Ctx{Deps: d, ctx: context.Background()}, root, ""); len(ns) != 1 {
 		t.Fatalf("nudges = %+v, want deadline independent of another head's review", ns)
 	}
 }
@@ -148,7 +148,7 @@ func TestTrainFillReviewDisabledUsesDoneTime(t *testing.T) {
 			d := testDeps()
 			pinNow(d, "2026-10-27T09:00:00Z")
 			c := &Ctx{Deps: d, ctx: context.Background()}
-			if ns := readyTrainNudges(c, root); len(ns) != 1 || len(ns[0].PRs) != 1 {
+			if ns := readyTrainNudges(c, root, ""); len(ns) != 1 || len(ns[0].PRs) != 1 {
 				t.Fatalf("review disabled: nudges=%+v, want lone PR due from its done time", ns)
 			}
 		})
@@ -159,7 +159,7 @@ func TestTrainFillUnclockedReviewDisabledPR(t *testing.T) {
 	root := nudgeProject(t, []string{"ben/1-x"}, nil)
 	write(t, filepath.Join(root, ".rota", "config.json"), `{"ship":{"review":false},"round":{"trainMax":4,"trainFillMinutes":20}}`)
 	addRegistryRows(t, root, map[string][]map[string]any{"prs": {{"branch": "ben/1-x", "pr": "#11", "base": "main"}}})
-	if ns := readyTrainNudges(&Ctx{Deps: testDeps(), ctx: context.Background()}, root); len(ns) != 1 {
+	if ns := readyTrainNudges(&Ctx{Deps: testDeps(), ctx: context.Background()}, root, ""); len(ns) != 1 {
 		t.Fatalf("unclocked ready PR must land immediately: %+v", ns)
 	}
 }
@@ -184,7 +184,7 @@ func TestTrainNudgeKeepsOldestAndShowsObservedWait(t *testing.T) {
 func TestTrainNudgeInvalidUnrelatedConfigKeepsLegacy(t *testing.T) {
 	root := nudgeRepo(t, 2)
 	write(t, filepath.Join(root, ".rota", "config.json"), `{"round":{"maxBounces":"bad"}}`)
-	if ns := readyTrainNudges(&Ctx{Deps: testDeps(), ctx: context.Background()}, root); len(ns) != 1 {
+	if ns := readyTrainNudges(&Ctx{Deps: testDeps(), ctx: context.Background()}, root, ""); len(ns) != 1 {
 		t.Fatalf("unrelated invalid config hid legacy nudge: %+v", ns)
 	}
 }
@@ -198,7 +198,7 @@ func TestTrainNudgeInvalidTrainKeyRefuses(t *testing.T) {
 	} {
 		root := nudgeRepo(t, 2)
 		write(t, filepath.Join(root, ".rota", "config.json"), cfg)
-		if ns := readyTrainNudges(&Ctx{Deps: testDeps(), ctx: context.Background()}, root); len(ns) != 0 {
+		if ns := readyTrainNudges(&Ctx{Deps: testDeps(), ctx: context.Background()}, root, ""); len(ns) != 0 {
 			t.Errorf("%s: nudge advised despite invalid train key: %+v", cfg, ns)
 		}
 	}

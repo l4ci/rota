@@ -119,7 +119,7 @@ func roundWatch(fs *flag.FlagSet) RunFunc {
 				return Result{}, err
 			}
 			ok = ctx.Err() == nil
-			return watchResult(c, root, cd, lenv, res, nil, ""), nil
+			return watchResult(c, root, cd, "", lenv, res, nil, ""), nil
 		}
 		res, err := autopilotWatch(c, ctx, env, opts, set, root, cd, lenv, *base, c.holderPID, secs(*poll))
 		ok = err == nil && ctx.Err() == nil
@@ -217,7 +217,7 @@ func watchForge(ctx context.Context, c *Ctx, root string, w *watchWarned) roundw
 	return out
 }
 
-func watchResult(c *Ctx, root, cd string, lenv roundlease.Env, res roundwatch.Result, tick *roundtick.Result, stopped string) Result {
+func watchResult(c *Ctx, root, cd, baseOverride string, lenv roundlease.Env, res roundwatch.Result, tick *roundtick.Result, stopped string) Result {
 	// Both gate cues share one snapshot; a read failure is not an empty ledger.
 	entries, ledgerErr := ledger.Load(root)
 	if ledgerErr != nil {
@@ -293,7 +293,7 @@ func watchResult(c *Ctx, root, cd string, lenv roundlease.Env, res roundwatch.Re
 			text = append(text, an.Text())
 		}
 	}
-	text = addWatchTrainNudge(c, root, cd, d, text)
+	text = addWatchTrainNudge(c, root, cd, baseOverride, d, text)
 	if stopped != "" {
 		d.Set("autopilotStopped", stopped)
 		text = append(text, "autopilot\tstopped\t"+stopped)
@@ -360,7 +360,7 @@ func autopilotWatch(c *Ctx, ctx context.Context, env roundwatch.Env, opts roundw
 	case res.TickErr != nil:
 		note = "tick failed: " + res.TickErr.Error()
 	}
-	return watchResult(c, root, cd, lenv, res.Result, res.Tick, note), nil
+	return watchResult(c, root, cd, base, lenv, res.Result, res.Tick, note), nil
 }
 
 // gateReleasedText is the watch line for a released land lock. A lock that a
