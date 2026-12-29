@@ -633,7 +633,17 @@ With no slot named it watches every slot that has a session and whose recorded s
 Workers also report through verbs, not only through the pane. `rota worker done` and
 `rota worker reply` record an event on the slot, and `rota worker send <slot> --blocked <question>`
 (or `--question`) does the same for a question, so `round wait` returns it even when the pane
-shows an old `ROTA-DONE` line. `rota worker send <slot> --heartbeat` refreshes the stall clock
+shows an old `ROTA-DONE` line. This also applies after a relay while the slot still records a
+merged PR. Plain `round watch` and `round watch --autopilot` return each new question with
+its slot and text on the next poll; a question sent between watches returns when the next
+watch starts. A question already returned by `round wait` or a watch stays quiet until a
+new event arrives, including another event with the same text. Status shows the live
+question as `state: "blocked"` and prints its text; a pending relay keeps the merged PR
+from being treated as completed work to park.
+For a finished relay, run `rota worker done <slot>` (include your assigned `--attempt`
+when present), then print `ROTA-DONE <slot> <pr-url>` last. `--question` and `--blocked`
+mean that you are waiting for an answer. The send output repeats this guidance.
+`rota worker send <slot> --heartbeat` refreshes the stall clock
 during a long test run and changes nothing else. A slot whose host cannot be asked (herdr
 unreachable, a stale tab handle after a layout split, a pane that fails to capture) reads
 `unverifiable` with the reason, not `dead`: `wait` keeps waiting through it and returns it once
