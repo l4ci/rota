@@ -749,7 +749,11 @@ gate, which handles mismatches and already-merged PRs; it also checks reviews
 before merging. A merge conflict, failed verification (including CI and
 train checks), vacuous-test result or train interaction holds that head across watch
 restarts, worker busy/done transitions, and moving the PR into the review queue;
-a push with a new head permits another attempt. An interaction holds every member it
+a push with a new head permits another attempt. For an individual gate, the failure
+belongs to the PR head it checked, even if a push arrived after planning or checking.
+Older background records and failures before a checked head is available use the
+planned head; records without a head keep their conservative hold.
+An interaction holds every member it
 names: a new head on one releases only that one (see [Merge train](#merge-train) for releasing the others). A train member skipped because
 another member failed can still run, and so can every member of a train whose red did not reproduce (`TRAIN-FAIL unreproduced`). Temporary refusals such as a busy gate,
 forge trouble, train order, missing CI or a verification timeout retry on the

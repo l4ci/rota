@@ -200,3 +200,71 @@ func TestTickQueuedFailureClearsOnNewHead(t *testing.T) {
 		t.Fatal("tick mutated its input state")
 	}
 }
+
+// The current head is read again for follow-ups, but that later read must never
+// replace the identity of the failure. Provenance failures route this tick even
+// though, unlike verification failures, they do not persist a head hold.
+func TestTickRoutesFailureAtCheckedHead(t *testing.T) {
+	for _, v := range []string{landing.GateVerifyFailed, landing.GateProvenanceFail} {
+		for _, current := range []string{"head-B", "head-C"} {
+			t.Run(v+"/current="+current, func(t *testing.T) {
+				head := "head-A"
+				f := &fake{queued: []string{"#10"}, slots: []Slot{{Name: "ben", State: "working"}, {Name: "dana", State: "idle"}}}
+				f.gateOut = func(string) GateRun {
+					head = current // push before or after the check of B
+					return GateRun{Result: landing.GateResult{PR: "10", CheckedHead: "head-B", SHA: "scratch-merge", Verdict: v, Err: "red"}}
+				}
+				e := f.env()
+				e.Head = func(context.Context, string) (string, error) { return "10:" + head, nil }
+				e.FreshHead = e.Head
+				var started []string
+				e.FollowUp = FollowUpSources{Auto: true, StartFailed: func(_ context.Context, pr, why, slot string, reserve bool) error {
+					started = append(started, pr)
+					if pr != "#10" || why != v+": red" || slot != "dana" || reserve {
+						t.Fatalf("follow-up %s %q to %s reserve=%v", pr, why, slot, reserve)
+					}
+					return nil
+				}}
+				r, err := Run(context.Background(), e)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantStarted := 0
+				if current == "head-B" {
+					wantStarted = 1
+				}
+				if len(started) != wantStarted {
+					t.Fatalf("follow-ups %v, want %d at current %s", started, wantStarted, current)
+				}
+				if v == landing.GateVerifyFailed {
+					if got := r.FailedHeads["#10"]; got.Head != "10:head-B" {
+						t.Fatalf("failed head %+v, want checked B even if C was pushed", got)
+					}
+				} else if len(r.FailedHeads) != 0 || len(r.Held) != 0 {
+					t.Fatalf("transient verdict persisted a hold: %v %v", r.FailedHeads, r.Held)
+				}
+			})
+		}
+	}
+}
+
+func TestTickFallsBackWhenCheckedIdentityIsIncomplete(t *testing.T) {
+	for _, tc := range []struct{ name, pr, checked string }{
+		{"before checking", "10", ""},
+		{"missing PR", "", "head-B"},
+		{"unreadable PR", "unknown", "head-B"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fake{slots: []Slot{{Name: "ben", State: "done", PR: "#10"}}}
+			f.gateOut = func(string) GateRun {
+				return GateRun{Result: landing.GateResult{PR: tc.pr, CheckedHead: tc.checked, SHA: "scratch-merge", Verdict: landing.GateVerifyFailed}}
+			}
+			e := f.env()
+			e.Head = func(context.Context, string) (string, error) { return "10:head-A", nil }
+			r, err := Run(context.Background(), e)
+			if err != nil || r.FailedHeads["ben"].Head != "10:head-A" {
+				t.Fatalf("failed heads %v err %v, want planned head A", r.FailedHeads, err)
+			}
+		})
+	}
+}
