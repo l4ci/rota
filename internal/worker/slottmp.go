@@ -22,7 +22,7 @@ func SlotTmpDir(tempRoot, slot string) string {
 	if slot == "" || slot == "." || slot == ".." || filepath.Base(slot) != slot {
 		return ""
 	}
-	return filepath.Join(tempRoot, SlotsTmpDir, slot)
+	return rotatree.ScratchParent(tempRoot, rotatree.ScratchWorker, slot)
 }
 
 // slotTmpEnv creates private attempt scratch when identity is known, otherwise

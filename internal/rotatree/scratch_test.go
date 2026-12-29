@@ -65,7 +65,7 @@ func TestNewScratchFailedRecordLeavesNothing(t *testing.T) {
 // rota:tree-scan
 func TestGateScriptPrefixesAreGateScratch(t *testing.T) {
 	for file, re := range map[string]*regexp.Regexp{
-		"gate.sh":              regexp.MustCompile(`mktemp -d "\$PROJECT_TMP/([^"/]+?)X{6}"`),
+		"gate.sh":              regexp.MustCompile(`mktemp -d "\$\{?PROJECT_TMP\}?/([^"/]+?)X{6}"`),
 		"lib/scratch-owner.py": regexp.MustCompile(`"(rota-gate-[a-z]+-)"`),
 	} {
 		b, err := os.ReadFile(filepath.Join("..", "..", "test", file))

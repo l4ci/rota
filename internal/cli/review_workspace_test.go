@@ -342,7 +342,7 @@ func TestReviewWorkspaceFailedMarkRemovesWorkspace(t *testing.T) {
 	if out.code == 0 || !strings.Contains(out.stdout+out.stderr, "record scratch ownership") {
 		t.Fatalf("prepare must fail: %d %s %s", out.code, out.stdout, out.stderr)
 	}
-	if left, err := filepath.Glob(filepath.Join(temp, "rota-review-*")); err != nil || len(left) != 0 {
+	if left, err := filepath.Glob(filepath.Join(repo, ".rota", "tmp", "rota-review-*")); err != nil || len(left) != 0 {
 		t.Fatalf("workspace left behind: %v %v", left, err)
 	}
 }
