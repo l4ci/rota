@@ -62,7 +62,8 @@ func BaseMoved(forgeBase, landingBase string) bool {
 
 func (e Env) targetBase(target string) string {
 	recorded := ""
-	if e.Target != nil {
+	// An override decides alone: skip the registry lookup.
+	if e.BaseOverride == "" && e.Target != nil {
 		if t, err := e.Target(target); err == nil {
 			recorded = t.Base
 		}
