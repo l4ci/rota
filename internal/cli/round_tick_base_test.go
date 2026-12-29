@@ -8,11 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/rotastatetest"
 	"github.com/l4ci/rota/internal/roundwatch"
 	"github.com/l4ci/rota/internal/tracker"
+	"github.com/l4ci/rota/internal/verdict"
 )
 
 // With --base, the tick and the train nudge in the same output agree on the
@@ -34,7 +36,7 @@ func TestTickNudgeUsesTheTicksBase(t *testing.T) {
 				c, root, _ := fillTickFixture(t, `"light"`, true, true)
 				gittest.Run(t, root, "branch", "cycle/x", "main")
 				gittest.Run(t, root, "push", "origin", "cycle/x")
-				write(t, filepath.Join(root, ".rota", "workers.json"), `{"round":1,"slots":[{"name":"ben","task":"1","branch":"ben/1-fill","state":"done","pr":"#11","event":{"kind":"done","ts":"2026-10-27T08:54:00Z"}}]}`)
+				write(t, filepath.Join(root, ".rota", "workers.json"), `{"round":1,"slots":[{"name":"ben","task":"1","branch":"ben/1-fill","base":"main","state":"done","pr":"#11","event":{"kind":"done","ts":"2026-10-27T08:54:00Z"}}]}`)
 				previous := trackerExec(c.deps())
 				c.Deps.TrackerOptions = append(c.Deps.TrackerOptions, tracker.WithExec(func(ctx context.Context, cmd proc.Cmd) (proc.Result, error) {
 					res, err := previous(ctx, cmd)
@@ -57,6 +59,41 @@ func TestTickNudgeUsesTheTicksBase(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// With train fill off, the line for two reviewed PRs on the override is one
+// train that names it (#5979).
+func TestTickNudgeTrainsOnTheTicksBase(t *testing.T) {
+	for _, verb := range []struct {
+		name string
+		run  func(*testing.T, *Ctx, string) string
+	}{{"tick", tickOnBase}, {"watch", watchOnBase}} {
+		t.Run(verb.name, func(t *testing.T) {
+			c, root, _ := fillTickFixture(t, `"light"`, true, true)
+			for _, key := range []string{config.RoundTrainMaxKey, "round.trainFillMinutes"} {
+				if _, err := config.Set(root, key, "0"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gittest.Run(t, root, "branch", "cycle/x", "main")
+			gittest.Run(t, root, "push", "origin", "cycle/x")
+			head := queueSecondPR(t, c, root)
+			if _, err := verdict.AddBranch(root, "dana/2-fill", verdict.NewRecord(verdict.ReviewSpec, verdict.Pass, head, verdict.Body{}, nudgeReviewedAt)); err != nil {
+				t.Fatal(err)
+			}
+			previous := trackerExec(c.deps())
+			c.Deps.TrackerOptions = append(c.Deps.TrackerOptions, tracker.WithExec(func(ctx context.Context, cmd proc.Cmd) (proc.Result, error) {
+				res, err := previous(ctx, cmd)
+				res.Stdout = strings.ReplaceAll(res.Stdout, `"baseRefName":"main"`, `"baseRefName":"cycle/x"`)
+				return res, err
+			}, func(name string) (string, error) { return "/fake/" + name, nil }))
+
+			out := verb.run(t, c, root)
+			if !strings.Contains(out, "rota worker train 11 12 --base cycle/x") || strings.Contains(out, "--base main") {
+				t.Errorf("want one train on cycle/x:\n%s", out)
+			}
+		})
 	}
 }
 
