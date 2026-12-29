@@ -40,7 +40,7 @@ const (
 	SourceSnapshot = "snapshot"
 	SourceEvent    = "herdr-event"
 	SourcePoll     = "poll"
-	SourceRegistry = "registry" // solo: the recorded state, no pane to read
+	SourceRegistry = "registry" // a typed question, or solo recorded state
 )
 
 // WaitResult is the first slot that needs attention, or, with TimedOut, the
@@ -53,7 +53,8 @@ type WaitResult struct {
 	Slots                         []PollRow
 }
 
-// Wait blocks until a watched slot needs attention. The host only wakes it:
+// Wait returns undelivered typed questions through the registry cursor first.
+// For other attention, the host only wakes it:
 // every wake re-classifies through the same code as `rota worker poll`, so
 // sentinels, LIMITED and DEAD outrank the host's native status. It reads the
 // registry and persists observed slot state, events and notification bookkeeping.
@@ -79,6 +80,15 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 	start := e.Now()
 	if IsSolo(root) {
 		return soloWait(root, o)
+	}
+	if ctx.Err() != nil {
+		return WaitResult{}, fail(exitcode.ExitFailed, "interrupted")
+	}
+	if news, _, err := TakeQuestion(root, o.Slots); err != nil {
+		return WaitResult{}, err
+	} else if news != nil {
+		news.Waited = e.Now().Sub(start)
+		return *news, nil
 	}
 	h := e.NewHost(e.hostKind(root))
 	if err := h.Require(); err != nil {
@@ -226,6 +236,11 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 		if r.State != StateDone && r.State != StateIdle {
 			return false
 		}
+		// Classification already proved this DONE answers the pending relay.
+		// Its reported PR may differ from the old merged one still on the slot.
+		if t := targetOf(targets, r.Name); r.State == StateDone && t.relayPending > 0 && !t.promoted && r.Evidence != relayEchoEvidence {
+			return false
+		}
 		m, asked := merged[r.Name]
 		if !asked {
 			s := LoadRegistryTolerant(root).Slot(r.Name) // Wait read the registry strictly up front; the closure cannot fail
@@ -252,6 +267,12 @@ wait:
 		if ctx.Err() != nil {
 			return stop()
 		}
+		if news, _, err := TakeQuestion(root, o.Slots); err != nil {
+			return WaitResult{}, err
+		} else if news != nil {
+			news.Waited = e.Now().Sub(start)
+			return *news, nil
+		}
 		// The event and the stamps it is weighed against are read again on every
 		// pass: a `worker send` during a long wait must be seen by it.
 		refreshEvents(LoadRegistryTolerant(root), targets)
@@ -271,6 +292,14 @@ wait:
 		last = rows
 		wake := -1
 		for i, r := range rows {
+			// Typed questions have one delivery owner, TakeQuestion. A pane row
+			// cannot replay a question another watch took during these captures.
+			if targets[i].evSeq > 0 && targets[i].ev != nil {
+				spec, _ := EventSpecFor(targets[i].ev.Kind)
+				if spec.Poll == StateBlocked {
+					continue
+				}
+			}
 			// One probe is not proof: a slot about to be reported as lost
 			// contact is probed once more first, and a live read ends it.
 			if r.State == StateUnverifiable && !reprobed[r.Name] && overdue(r.Name) {
@@ -302,6 +331,12 @@ wait:
 		}
 		if ctx.Err() != nil {
 			return stop()
+		}
+		if news, _, err := TakeQuestion(root, o.Slots); err != nil {
+			return WaitResult{}, err
+		} else if news != nil {
+			news.Waited = e.Now().Sub(start)
+			return *news, nil
 		}
 		e.noteRelayEcho(root, targets, e.Now())
 		for i, r := range rows {

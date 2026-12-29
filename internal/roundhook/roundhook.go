@@ -110,7 +110,7 @@ func viewOf(reg worker.Registry) roundView {
 		if worker.IsIdle(st) {
 			continue
 		}
-		v.active = append(v.active, activeSlot{slot: s, state: st, wake: worker.NeedsWake(st) && !s.PRMerged()})
+		v.active = append(v.active, activeSlot{slot: s, state: st, wake: worker.NeedsWake(st) && (!worker.IsDone(st) || !s.PRMerged())})
 	}
 	v.open = len(escalation.Open(escalation.FromRegistry(reg)))
 	return v

@@ -78,7 +78,11 @@ func workerSend(fs *flag.FlagSet) RunFunc {
 		}
 		text := fmt.Sprintf("%s\t%s", res.Slot, kind)
 		if kind == worker.EventQuestion || kind == worker.EventBlocked {
-			hint := fmt.Sprintf("For a finished relay, run rota worker done %s (include --attempt <id> when assigned), then print ROTA-DONE %s <pr-url>; --question and --blocked wait for an answer.", res.Slot, res.Slot)
+			done := "rota worker done " + res.Slot
+			if attempt := worker.LoadRegistryTolerant(poolRoot).Slot(slot).Attempt(); attempt != "" {
+				done += " --attempt " + attempt
+			}
+			hint := fmt.Sprintf("For a finished relay, run %s, then print ROTA-DONE %s <pr-url>; --question and --blocked wait for an answer.", done, res.Slot)
 			d.Set("hint", hint)
 			text += "\n" + hint
 		}

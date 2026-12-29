@@ -21,6 +21,9 @@ import (
 // cannot classify the new session, #707). A heartbeat proves the
 // worker alive and says nothing of state, so it never decides.
 //
+// A BUSY row does not consume an undelivered question: registry writers keep
+// it until watch or wait returns it.
+//
 // It is pure: the pane row and the registry stamps are passed in.
 func Decide(ev *Event, row PollRow, lastChange time.Time) PollRow {
 	out, _ := decide(ev, row, lastChange)

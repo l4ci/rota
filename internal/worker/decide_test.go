@@ -138,8 +138,12 @@ func TestWaitDropsAnEventAPaneMovedPast(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newWaitHost("herdr")
-	h.set("w1", "working...\n", host.AgentStatus{State: "working"}) // answered in the pane: work resumed
+	h.set("w1", "", host.AgentStatus{State: "idle"})
 	e := envWith(watcherHost{h})
+	if res, err := e.Wait(bg, dir, WaitOpts{Timeout: time.Second}); err != nil || res.Evidence != "A or B?" {
+		t.Fatalf("deliver before resuming: %+v %v", res, err)
+	}
+	h.set("w1", "working...\n", host.AgentStatus{State: "working"}) // delivered and answered: work resumed
 	if res, err := e.Wait(bg, dir, WaitOpts{Timeout: 30 * time.Millisecond}); err != nil || !res.TimedOut {
 		t.Fatalf("busy: %+v %v", res, err)
 	}
@@ -225,7 +229,8 @@ func TestRecordRowKeepsAnEventNewerThanTheRead(t *testing.T) {
 	if s.Event() == nil || s.State() != "busy" {
 		t.Errorf("event %+v state %s", s.Event(), s.State())
 	}
-	// A busy row read against the standing event answers it.
+	// A busy row answers a question only after a watch or wait returned it.
+	s.SetSeen("blocked\tA or B?\t#1")
 	read = slotTarget(s)
 	if skipped, err = recordRow(s, PollRow{"w1", StateBusy, "pane changed between captures"}, read, time.Now(), Registry{}); err != nil || skipped {
 		t.Fatalf("skipped=%v err=%v", skipped, err)
@@ -287,5 +292,39 @@ func TestRecordRowKeepsActiveAtParseableAfterBadEventTS(t *testing.T) {
 	}
 	if _, err := stamp.Parse(s.ActiveAt()); err != nil || s.ActiveAt() != stamp.Format(now) {
 		t.Errorf("activeAt = %q, want %q", s.ActiveAt(), stamp.Format(now))
+	}
+}
+
+func TestPollKeepsUndeliveredQuestionDuringOwnTurn(t *testing.T) {
+	for _, kind := range []string{EventQuestion, EventBlocked} {
+		t.Run(kind, func(t *testing.T) {
+			dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+			now := time.Now().UTC()
+			if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+				s.SetPR("https://github.com/o/r/pull/7")
+				s.SetPRMerged(true)
+				s.SetRelayPending(1, stamp.Format(now.Add(-time.Minute)))
+				s.SetEvent(kind, "Which next?", stamp.Format(now))
+				s.MarkState("blocked", stamp.Format(now))
+			}); err != nil {
+				t.Fatal(err)
+			}
+			h := newWaitHost("tmux")
+			h.set("w1", "still finishing the send command", host.AgentStatus{State: "working"})
+			e := mergedWaitEnv(t, dir, h)
+			e.Now = func() time.Time { return now.Add(time.Second) }
+			if _, err := e.Poll(bg, dir, PollOpts{Slot: "w1"}); err != nil {
+				t.Fatal(err)
+			}
+			s := LoadRegistryTolerant(dir).Slot("w1")
+			if s.Event() == nil || s.Event().Body != "Which next?" {
+				t.Fatalf("own turn erased an undelivered question: state=%s event=%+v", s.State(), s.Event())
+			}
+			h.set("w1", "", host.AgentStatus{State: "idle"})
+			res, err := e.Wait(bg, dir, WaitOpts{Timeout: time.Second})
+			if err != nil || res.TimedOut || res.State != StateBlocked || res.Evidence != "Which next?" {
+				t.Fatalf("resting question: %+v %v", res, err)
+			}
+		})
 	}
 }

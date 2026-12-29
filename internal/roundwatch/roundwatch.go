@@ -164,6 +164,10 @@ type Env struct {
 	// Wait blocks up to d for a slot that needs attention. nil news with a nil
 	// error means d passed quietly.
 	Wait func(ctx context.Context, d time.Duration) (*SlotNews, error)
+	// Questions shares the worker wait delivery cursor. It returns one fresh
+	// question and all typed-question slots, including already delivered ones.
+	// Nil keeps generic tick attention for callers without a worker registry.
+	Questions func() (*SlotNews, []string, error)
 	// Local is the cheap snapshot (the registry), taken every tick.
 	Local func() Snapshot
 	// Forge refreshes what only the forge can say (escalation answers, PR
@@ -191,10 +195,9 @@ type Opts struct {
 }
 
 // Run watches until a slot needs attention, a snapshot entry changes, the
-// heartbeat passes or ctx ends. The baseline is taken before the first wait,
-// so a change that happened while the previous watch was being re-armed
-// shows up as the difference between the registry and what the orchestrator
-// last read, not here: a watch reports what moves while it runs.
+// heartbeat passes or ctx ends. Registry/forge changes compare with the start
+// baseline; typed questions share Wait's delivery cursor, so arrivals between
+// watches remain pending. Support entries use their persisted seen baseline.
 func Run(ctx context.Context, env Env, o Opts) (Result, error) {
 	start := env.Now()
 	base := env.Local()
@@ -220,7 +223,7 @@ func Run(ctx context.Context, env Env, o Opts) (Result, error) {
 		news, err := env.Wait(ctx, d)
 		switch {
 		case ctx.Err() != nil:
-			return Result{Reason: ReasonInterrupt, Waited: env.Now().Sub(start)}, nil
+			return Result{Reason: ReasonInterrupt, Slot: news, Waited: env.Now().Sub(start)}, nil
 		case errors.Is(err, ErrNothingToWatch):
 			env.Sleep(ctx, d)
 		case err != nil:

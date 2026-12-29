@@ -146,12 +146,33 @@ func watchLanding(local func() Snapshot, l Landing, running bool) func() Snapsho
 
 // runAutopilot is the loop. quiet collects the merges of ticks that did not
 // wake the orchestrator, or their report would be dropped with the tick.
-func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *[]roundtick.Action) (AutopilotResult, error) {
+func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *[]roundtick.Action) (answer AutopilotResult, runErr error) {
 	deadline := env.Now().Add(o.Heartbeat)
 	var waited time.Duration // set when the next tick is the closing one
-	var question *Result     // a new wait arrival, even when the tick knows this state
+	var question *Result     // a consumed arrival must survive every return below
+	defer func() {
+		if question != nil {
+			answer.Slot = question.Slot
+			answer.Waited = question.Waited
+		}
+	}()
 	for {
 		tr, err := a.Tick()
+		var typed []string
+		if question == nil && env.Questions != nil {
+			news, known, qerr := env.Questions()
+			if qerr != nil {
+				return AutopilotResult{}, qerr
+			}
+			typed = known
+			if news != nil {
+				question = &Result{Reason: ReasonSlot, Slot: news}
+			}
+		}
+		waking := tr
+		waking.New = slices.DeleteFunc(slices.Clone(tr.New), func(it roundtick.Item) bool {
+			return worker.IsBlocked(it.Kind) && slices.Contains(typed, it.Target)
+		})
 		left := deadline.Sub(env.Now())
 		switch {
 		case err != nil && roundtick.IsStopped(err):
@@ -164,7 +185,7 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 			return AutopilotResult{Result: Result{Reason: ReasonInterrupt, Waited: waited}, Tick: &tr}, nil
 		case question != nil:
 			return AutopilotResult{Result: *question, Tick: &tr}, nil
-		case wakes(tr, a.TrainFill):
+		case wakes(waking, a.TrainFill):
 			return AutopilotResult{Result: Result{Reason: ReasonChange, Waited: waited}, Tick: &tr}, nil
 		case left <= 0:
 			return AutopilotResult{Result: Result{Reason: ReasonHeartbeat, Waited: waited}, Tick: &tr}, nil
@@ -203,12 +224,5 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 // wakes is the autopilot's wake rule: a new attention item, or a completed
 // merge when train fill is on.
 func wakes(tr roundtick.Result, trainFill bool) bool {
-	// Blocked arrivals belong to Wait: it supplies the question text and
-	// shares its event-sequence dedupe with round wait and plain watches.
-	for _, item := range tr.New {
-		if !worker.IsBlocked(item.Kind) {
-			return true
-		}
-	}
-	return trainFill && len(merges(tr)) > 0
+	return len(tr.New) > 0 || trainFill && len(merges(tr)) > 0
 }

@@ -157,12 +157,20 @@ func (e Env) slotFindings(ctx context.Context, root string, rows []*Row, views m
 					if st == "merged" && r.HostState == ExternalHost { // the gate releases it; so does reconcile --apply
 						findings = append(findings, Finding{Kind: MergedExternal, Slot: r.Name, Issue: r.Issue, Detail: fmt.Sprintf("PR #%d is merged and the adopted slot is still registered", n), Repair: "release the slot"})
 					}
-					if (st == "merged" || st == "closed") && r.HostState != ExternalHost && !pendingRelayWork(slotObj[r.Name]) { // release, not park, ends an external slot
+					if (st == "merged" || st == "closed") && r.HostState != ExternalHost && !hasWorkerQuestion(slotObj[r.Name]) {
 						f := Finding{Kind: PRStale, Slot: r.Name, Issue: r.Issue, Detail: fmt.Sprintf("PR #%d is %s and the slot still holds %s", n, st, r.Branch)}
-						if st == "merged" && r.Registered { // a closed PR may hold unmerged work: report only
-							f.Repair = "park the slot"
+						if pendingRelayWork(slotObj[r.Name]) {
+							// Resting without a report needs attention, never automatic parking.
+							if r.HostState == "idle" || r.HostState == "done" {
+								f.Detail += "; pending relay still needs a worker completion report"
+								findings = append(findings, f)
+							}
+						} else {
+							if st == "merged" && r.Registered {
+								f.Repair = "park the slot"
+							}
+							findings = append(findings, f)
 						}
-						findings = append(findings, f)
 					}
 				}
 			} else {

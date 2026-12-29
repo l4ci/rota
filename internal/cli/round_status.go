@@ -382,7 +382,7 @@ func dash(s string) string {
 // beside it.
 func hostStateText(r round.Row) string {
 	if worker.IsBlocked(r.State) && r.Event != nil {
-		return "blocked: " + r.Event.Body
+		return "blocked: " + strutil.Clip(strutil.Sanitize(r.Event.Body, false), 200)
 	}
 	if r.HostState == worker.LivenessUnverifiable && r.Evidence != "" {
 		return r.HostState + ":" + r.Evidence

@@ -2,6 +2,7 @@ package round
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -108,5 +109,106 @@ func TestReconcileKeepsRelayedQuestionWithMergedPR(t *testing.T) {
 		if finding.Slot == "ben" && finding.Kind == PRStale {
 			t.Fatalf("pending relay is not stale completed work: %+v", finding)
 		}
+	}
+}
+
+func TestStatusKeepsIdleUnreportedRelayVisible(t *testing.T) {
+	f := newMoveFx(t)
+	f.finish(t, "ben", pr7)
+	f.forge.states = map[int]string{7: "merged"}
+	if _, err := worker.UpdateSlot(f.root, "ben", func(s *worker.Slot) { s.SetRelayPending(1, stamp.Format(f.now)); s.SetRelayMarkerSeen() }); err != nil {
+		t.Fatal(err)
+	}
+	f.env.Snapshot = func(context.Context) ([]host.Agent, error) {
+		return []host.Agent{{Name: "ben", Tab: f.slot("ben").PaneHandle(), Cwd: f.wt("ben"), Status: host.AgentStatus{State: "idle"}}}, nil
+	}
+	rep, err := f.env.Status(bg, f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, finding := range rep.Findings {
+		if finding.Slot == "ben" && finding.Kind == PRStale && finding.Repair == "" {
+			return
+		}
+	}
+	t.Fatalf("idle relay disappeared instead of requesting a report: %+v", rep.Findings)
+}
+
+func TestStatusQuestionSurvivesUnavailableHost(t *testing.T) {
+	for _, solo := range []bool{false, true} {
+		t.Run(fmt.Sprint(solo), func(t *testing.T) {
+			f := newMoveFx(t)
+			if _, err := f.env.ReportSlot(bg, f.root, ReportOpts{Slot: "ben", Event: worker.EventQuestion, Body: "Which next?"}); err != nil {
+				t.Fatal(err)
+			}
+			f.env.Snapshot = func(context.Context) ([]host.Agent, error) {
+				if solo {
+					return nil, nil
+				}
+				return nil, fmt.Errorf("host unavailable")
+			}
+			if solo {
+				if err := worker.Update(f.root, func(d *worker.Doc) { d.SetHost("solo") }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rep, err := f.env.Status(bg, f.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range rep.Rows {
+				if row.Name == "ben" {
+					if row.State != "blocked" {
+						t.Fatalf("question hidden without host: %+v", row)
+					}
+					return
+				}
+			}
+			t.Fatal("ben missing")
+		})
+	}
+}
+
+func TestParkMergedRechecksQuestionAndPendingRelay(t *testing.T) {
+	for _, question := range []bool{false, true} {
+		t.Run(fmt.Sprint(question), func(t *testing.T) {
+			f := newMoveFx(t)
+			f.finish(t, "ben", pr7)
+			if _, err := worker.UpdateSlot(f.root, "ben", func(s *worker.Slot) {
+				if question {
+					s.SetEvent(worker.EventQuestion, "Which next?", stamp.Format(f.now))
+					s.MarkState("blocked", stamp.Format(f.now))
+				} else {
+					s.SetRelayPending(1, stamp.Format(f.now))
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			branch := f.slot("ben").Branch()
+			if err := f.env.parkMerged(bg, f.root, "ben"); err == nil {
+				t.Fatal("park consumed unfinished relay work")
+			}
+			if f.slot("ben").Branch() != branch {
+				t.Fatal("park changed the held assignment")
+			}
+		})
+	}
+}
+
+func TestDrivenQuestionRejectsBusyAndReplacedSession(t *testing.T) {
+	now := "2026-12-29T04:00:00Z"
+	before := worker.NewSlot("ben", "ben/12-work", "worktree", "main", "")
+	before.Dispatch("old-session", "12", "", now)
+	before.SetEvent(worker.EventQuestion, "Which next?", now)
+	before.MarkState("blocked", now)
+	if drivenQuestion(&Row{Name: "ben", Branch: before.Branch(), HostState: "working"}, before, before) {
+		t.Fatal("native work must outrank an old question")
+	}
+	current := worker.NewSlot("ben", before.Branch(), "worktree", "main", "")
+	current.Dispatch("new-session", "12", "", now)
+	current.SetEvent(worker.EventQuestion, "Which next?", now)
+	current.MarkState("blocked", now)
+	if drivenQuestion(&Row{Name: "ben", Branch: before.Branch(), HostState: "idle"}, before, current) {
+		t.Fatal("old snapshot classified the replacement session")
 	}
 }

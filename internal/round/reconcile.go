@@ -298,8 +298,8 @@ func (e Env) repair(ctx context.Context, root string, rep *Report, f Finding) er
 // `assign` would: the worktree moves to park/<agent> at the base and the
 // registry drops the issue, claim and PR. Nothing is pushed (the work is in the
 // base) and nothing is salvaged: a worker still running, or a dirty worktree,
-// is left alone. A dead or blocked slot is parked too (a relay can leave one blocked after its PR merged), whenever it was marked: its tab is
-// gone and the merged PR means nothing is lost.
+// is left alone. Pending relays and live questions are never parked. A dead
+// or otherwise reclaimable slot can be parked when no relay work remains.
 func (e Env) parkMerged(ctx context.Context, root, name string) error {
 	reg, err := worker.LoadRegistry(root)
 	if err != nil {

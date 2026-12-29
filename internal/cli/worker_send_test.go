@@ -219,3 +219,14 @@ func TestWorkerSendQuestionExplainsRelayCompletion(t *testing.T) {
 		t.Fatalf("send must explain how to finish a relay: code=%d out=%q err=%q", code, out, errOut)
 	}
 }
+
+func TestWorkerSendHintNamesAssignedAttempt(t *testing.T) {
+	dir := sendProject(t)
+	if _, err := worker.UpdateSlot(dir, "ben", func(s *worker.Slot) { s.Raw().Set("attempt", "be165b62") }); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := rotaIn(t, dir, "worker", "send", "ben", "--question", "Which flag?")
+	if code != 0 || !strings.Contains(out, "rota worker done ben --attempt be165b62") {
+		t.Fatalf("hint omitted assigned attempt: %d %q %s", code, out, errOut)
+	}
+}

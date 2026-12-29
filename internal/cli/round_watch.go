@@ -106,6 +106,13 @@ func roundWatch(fs *flag.FlagSet) RunFunc {
 				}
 				return &roundwatch.SlotNews{Slot: res.Slot, State: strings.ToLower(res.State), Evidence: res.Evidence, Source: res.Source}, nil
 			},
+			Questions: func() (*roundwatch.SlotNews, []string, error) {
+				news, typed, err := worker.TakeQuestion(root, nil)
+				if news == nil {
+					return nil, typed, err
+				}
+				return &roundwatch.SlotNews{Slot: news.Slot, State: strings.ToLower(news.State), Evidence: news.Evidence, Source: news.Source}, typed, err
+			},
 			OnHeartbeat: func() { _ = worker.ClearPromptSeen(root) },
 			Local:       func() roundwatch.Snapshot { return roundwatch.LocalSnapshot(wenv, root) },
 			Forge:       func(ctx context.Context) roundwatch.Snapshot { return watchForge(ctx, c, root, warned) },
@@ -237,7 +244,7 @@ func watchResult(c *Ctx, root, cd string, lenv roundlease.Env, res roundwatch.Re
 		d.Set("state", n.State)
 		d.Set("evidence", n.Evidence)
 		d.Set("source", n.Source)
-		text = append(text, fmt.Sprintf("slot\t%s\t%s\t%s", n.Slot, n.State, n.Evidence))
+		text = append(text, fmt.Sprintf("slot\t%s\t%s\t%s", n.Slot, n.State, strutil.Clip(strutil.Sanitize(n.Evidence, false), 200)))
 		if ledgerErr == nil {
 			if note := slotGateNote(c, root, n, entries); note != "" {
 				d.Set("gateNote", note)

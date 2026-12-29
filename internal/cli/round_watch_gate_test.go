@@ -132,3 +132,23 @@ func TestHostStateTextShowsWorkerQuestion(t *testing.T) {
 		t.Fatalf("question hidden: %q", got)
 	}
 }
+
+func TestQuestionTextIsSafeButJSONKeepsFullEvidence(t *testing.T) {
+	body := "Which\nnext\t\x1b[31mred\x1b[0m?\a"
+	if got := hostStateText(round.Row{HostState: "idle", State: "blocked", Event: &worker.Event{Kind: worker.EventQuestion, Body: body}}); got != "blocked: Which next red?" {
+		t.Fatalf("unsafe status: %q", got)
+	}
+	root := gitRepo(t)
+	cd, err := rotastatetest.CommonDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Ctx{Deps: testDeps(), ctx: context.Background()}
+	res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonSlot, Slot: &roundwatch.SlotNews{Slot: "ben", State: "blocked", Evidence: body}}, nil, "")
+	if !strings.Contains(res.Text, "slot\tben\tblocked\tWhich next red?") {
+		t.Fatalf("unsafe watch evidence: %q", res.Text)
+	}
+	if got := jsonx.Str(res.Data.(*jsonx.Object), "evidence"); got != body {
+		t.Fatalf("JSON evidence changed: %q", got)
+	}
+}

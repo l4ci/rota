@@ -137,9 +137,16 @@ func (e Env) gateRelayCapture(ctx context.Context, h host.Host, t *pollTarget, s
 	return st, ev
 }
 
-// doneEventAfterRelay: the slot's standing event is a `worker done` sent after
+// doneEventAfterRelay: the slot's standing event is a done or review reply sent after
 // the pending relay went out (see doneAfter).
 func doneEventAfterRelay(t pollTarget) bool {
+	if t.ev != nil && t.ev.Kind == EventReviewReply {
+		// A review reply proves the worker accepted this relay too. Keep the
+		// stricter doneAfter rule for delivery callers that require worker done.
+		reply := *t.ev
+		reply.Kind = EventDone
+		return doneAfter(&reply, t.relayEvSeq, t.relaySentAt)
+	}
 	return doneAfter(t.ev, t.relayEvSeq, t.relaySentAt)
 }
 
@@ -554,6 +561,9 @@ func paneMoved(r PollRow) bool {
 // is still news through its key (a relay, an event, another PR) and through
 // dispatch and `worker done`, which clear seen themselves.
 func rearm(s *Slot, r PollRow, t pollTarget) {
+	if paneMoved(r) && unreadQuestion(s) {
+		return
+	}
 	done := seenKey(StateDone, "")
 	// A pane that moved after the worker's event answers it: the question was
 	// relayed or typed to, the work resumed. Only the event this row was read
@@ -587,6 +597,11 @@ func recordRow(s *Slot, r PollRow, t pollTarget, now time.Time, queued Registry)
 	// The caller reads again.
 	if cur := s.Event(); (cur == nil) != (t.ev == nil) || (cur != nil && cur.Seq != t.ev.Seq) {
 		return true, nil
+	}
+	// The worker is still finishing the turn that sent this question.
+	// Do not advance activeAt past it or consume it before a wait returns it.
+	if paneMoved(r) && unreadQuestion(s) {
+		return false, nil
 	}
 	// A state change is the registry's only record of activity that is not a
 	// commit or an edit: `round reconcile` reads it as the stall clock. A row an

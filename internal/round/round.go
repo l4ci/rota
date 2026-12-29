@@ -597,9 +597,10 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 			r.State = e.ExternalState(ctx, root, forgeOK && !rep.views[r.Name].prErr, rep.views[r.Name].base, r)
 		} else if sameSession[r.Name] {
 			r.State = drivenCompletion(r, slotObj[r.Name], current.Slot(r.Name))
-			if drivenQuestion(r, slotObj[r.Name], current.Slot(r.Name)) {
-				r.State = "blocked"
-			}
+		}
+		// A typed question is registry evidence even without a host snapshot.
+		if drivenQuestion(r, slotObj[r.Name], current.Slot(r.Name)) {
+			r.State = "blocked"
 		}
 		// The findings above judge the native state; only what is shown follows
 		// worker poll. A done the host still shows for a slot dispatched since
@@ -649,7 +650,7 @@ func drivenQuestion(r *Row, before, current *worker.Slot) bool {
 		return false
 	}
 	switch r.HostState {
-	case "", "idle", "done":
+	case "", "idle", "done", worker.LivenessUnverifiable, ExternalHost:
 	default:
 		return false
 	}

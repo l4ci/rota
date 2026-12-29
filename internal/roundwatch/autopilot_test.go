@@ -300,3 +300,51 @@ func TestAutopilotReturnsBlockedSlotEvidence(t *testing.T) {
 		t.Fatalf("new question was not delivered: %+v, %v", res, err)
 	}
 }
+
+func TestAutopilotKeepsQuestionAcrossClosingTickOutcomes(t *testing.T) {
+	for _, outcome := range []string{"error", "stop", "mid-tick-stop", "interrupt"} {
+		t.Run(outcome, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			fc := &fakeClock{now: time.Unix(0, 0)}
+			env := fc.env(func(time.Duration) (*SlotNews, error) {
+				return &SlotNews{Slot: "ben", State: "blocked", Evidence: "Which next?"}, nil
+			}, empty, empty)
+			calls := 0
+			res, err := RunAutopilot(ctx, env, Opts{Heartbeat: 3 * time.Minute, Poll: time.Minute}, AutopilotOpts{Tick: func() (roundtick.Result, error) {
+				calls++
+				if calls == 1 {
+					return roundtick.Result{}, nil
+				}
+				switch outcome {
+				case "error":
+					return roundtick.Result{}, errors.New("forge: 502")
+				case "stop":
+					return roundtick.Result{}, roundtick.ErrStopped
+				case "mid-tick-stop":
+					return roundtick.Result{Stopped: roundtick.ErrStopped}, nil
+				default:
+					cancel()
+					return roundtick.Result{}, nil
+				}
+			}})
+			if err != nil || res.Slot == nil || res.Slot.Slot != "ben" || res.Slot.Evidence != "Which next?" {
+				t.Fatalf("consumed question lost on %s: %+v %v", outcome, res, err)
+			}
+		})
+	}
+}
+
+func TestAutopilotKeepsQuestionWhenWaitIsInterrupted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	env := fc.env(func(time.Duration) (*SlotNews, error) {
+		cancel()
+		return &SlotNews{Slot: "ben", State: "blocked", Evidence: "Which next?"}, nil
+	}, empty, empty)
+	res, err := RunAutopilot(ctx, env, Opts{Heartbeat: time.Minute, Poll: time.Minute}, AutopilotOpts{Tick: func() (roundtick.Result, error) { return roundtick.Result{}, nil }})
+	if err != nil || res.Reason != ReasonInterrupt || res.Slot == nil || res.Slot.Evidence != "Which next?" {
+		t.Fatalf("interrupted delivery lost: %+v %v", res, err)
+	}
+}
