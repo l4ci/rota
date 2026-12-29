@@ -37,7 +37,12 @@ type Slot struct{ Name, State, Issue, PR string }
 // Merged is what the merge step reports for one target.
 type Merged struct {
 	Target string `json:"target"`
-	Landed bool   `json:"landed,omitempty"`
+	// PR and CheckedHead identify what an individual gate actually checked.
+	// Older records, train outcomes and early refusals may omit them; settlement
+	// then falls back to the planned head, never to a later forge read or SHA.
+	PR          string `json:"pr,omitempty"`
+	CheckedHead string `json:"checkedHead,omitempty"`
+	Landed      bool   `json:"landed,omitempty"`
 	// Hold is set for a failure only a person can clear, so the next tick does
 	// not re-run the checks on it. A stale or provenance refusal is not held:
 	// the worker fixes it and the PR comes back.
@@ -677,8 +682,8 @@ func (e Env) merge(ctx context.Context, r *Result, targets []string) error {
 
 const stopHold = "round stopped by wind-down; next tick after it resumes"
 
-// settle reports what a landing did with each target. heads are the PR heads
-// the targets were judged at.
+// settle reports what a landing did with each target. heads are planning
+// snapshots, used only when the outcome has no complete checked identity.
 func (e Env) settle(r *Result, ms []Merged, heads map[string]string) {
 	for _, m := range ms {
 		switch {
@@ -698,7 +703,11 @@ func (e Env) settle(r *Result, ms []Merged, heads map[string]string) {
 			if m.Detail != "" {
 				why += ": " + m.Detail
 			}
-			if head := heads[m.Target]; head != "" {
+			head := heads[m.Target]
+			if n, ok := worker.PRRefNumber(m.PR); ok && m.CheckedHead != "" {
+				head = fmt.Sprintf("%d:%s", n, m.CheckedHead)
+			}
+			if head != "" {
 				if r.gateFailed == nil {
 					r.gateFailed = map[string]FailedHead{}
 				}
@@ -706,7 +715,7 @@ func (e Env) settle(r *Result, ms []Merged, heads map[string]string) {
 			}
 			if e.Head != nil && landing.ClassifyVerdict(m.Verdict).HoldHead || e.Head == nil && m.Hold {
 				r.Held[m.Target] = why
-				if head := heads[m.Target]; head != "" {
+				if head != "" {
 					r.FailedHeads[m.Target] = FailedHead{Head: head, Why: why}
 				}
 			}
@@ -864,21 +873,6 @@ func (e Env) holdUnreached(r *Result, later []roundcfg.FillGroup, rest []string)
 			e.holdAtCap(r, t)
 		}
 	}
-}
-
-func (e Env) gate(ctx context.Context, target, base string) Merged {
-	g := e.gateTarget(ctx, target, base)
-	if g.Landed {
-		return Merged{Target: target, Landed: true, Detail: "into " + base}
-	}
-	if g.AlreadyMerged {
-		return Merged{Target: target, AlreadyMerged: true} // silent, as in a train
-	}
-	v := gateVerdict(g.Verdict)
-	if v == landing.GateBaseDue {
-		return Merged{Target: target, Skip: true, Detail: g.Detail}
-	}
-	return Merged{Target: target, Verdict: v, Hold: landing.ClassifyVerdict(v).Hold, Detail: g.Detail}
 }
 
 // gateVerdict names an empty gate verdict "gate-error", so merge() holds it
