@@ -285,3 +285,121 @@ func TestQuietMergeIsReportedWhenTheWatchReturns(t *testing.T) {
 		t.Fatalf("interrupted: did %+v", res.Tick.Did)
 	}
 }
+
+// A fresh worker question must be delivered even if the tick already knows
+// the slot is blocked: its state alone cannot identify a second question.
+func TestAutopilotReturnsBlockedSlotEvidence(t *testing.T) {
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	env := fc.env(func(time.Duration) (*SlotNews, error) {
+		return &SlotNews{Slot: "ben", State: "blocked", Evidence: "Which next?", Source: "snapshot"}, nil
+	}, empty, empty)
+	res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: 3 * time.Minute, Poll: time.Minute}, AutopilotOpts{
+		Tick: func() (roundtick.Result, error) { return roundtick.Result{}, nil }, Poll: time.Minute,
+	})
+	if err != nil || res.Reason != ReasonSlot || res.Slot == nil || res.Slot.Slot != "ben" || res.Slot.Evidence != "Which next?" {
+		t.Fatalf("new question was not delivered: %+v, %v", res, err)
+	}
+}
+
+func TestAutopilotKeepsQuestionAcrossClosingTickOutcomes(t *testing.T) {
+	for _, outcome := range []string{"error", "stop", "mid-tick-stop", "interrupt"} {
+		t.Run(outcome, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			fc := &fakeClock{now: time.Unix(0, 0)}
+			env := fc.env(func(time.Duration) (*SlotNews, error) {
+				return &SlotNews{Slot: "ben", State: "blocked", Evidence: "Which next?"}, nil
+			}, empty, empty)
+			calls := 0
+			res, err := RunAutopilot(ctx, env, Opts{Heartbeat: 3 * time.Minute, Poll: time.Minute}, AutopilotOpts{Tick: func() (roundtick.Result, error) {
+				calls++
+				if calls == 1 {
+					return roundtick.Result{}, nil
+				}
+				switch outcome {
+				case "error":
+					return roundtick.Result{}, errors.New("forge: 502")
+				case "stop":
+					return roundtick.Result{}, roundtick.ErrStopped
+				case "mid-tick-stop":
+					return roundtick.Result{Stopped: roundtick.ErrStopped}, nil
+				default:
+					cancel()
+					return roundtick.Result{}, nil
+				}
+			}})
+			if err != nil || res.Slot == nil || res.Slot.Slot != "ben" || res.Slot.Evidence != "Which next?" {
+				t.Fatalf("consumed question lost on %s: %+v %v", outcome, res, err)
+			}
+		})
+	}
+}
+
+func TestAutopilotKeepsQuestionWhenWaitIsInterrupted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	env := fc.env(func(time.Duration) (*SlotNews, error) {
+		cancel()
+		return &SlotNews{Slot: "ben", State: "blocked", Evidence: "Which next?"}, nil
+	}, empty, empty)
+	res, err := RunAutopilot(ctx, env, Opts{Heartbeat: time.Minute, Poll: time.Minute}, AutopilotOpts{Tick: func() (roundtick.Result, error) { return roundtick.Result{}, nil }})
+	if err != nil || res.Reason != ReasonInterrupt || res.Slot == nil || res.Slot.Evidence != "Which next?" {
+		t.Fatalf("interrupted delivery lost: %+v %v", res, err)
+	}
+}
+
+func TestTickQuestionReportsElapsedWait(t *testing.T) {
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	env := fc.env(func(time.Duration) (*SlotNews, error) { return nil, nil }, empty, empty)
+	calls := 0
+	env.Questions = func() (*SlotNews, []string, error) {
+		calls++
+		if calls == 1 {
+			return nil, nil, nil
+		}
+		return &SlotNews{Slot: "ben", State: "blocked", Evidence: "Which next?"}, []string{"ben"}, nil
+	}
+	res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: 5 * time.Minute, Poll: time.Minute}, AutopilotOpts{Tick: func() (roundtick.Result, error) { return roundtick.Result{}, nil }})
+	if err != nil || res.Slot == nil || res.Waited != 5*time.Minute {
+		t.Fatalf("elapsed wait lost: %+v %v", res, err)
+	}
+}
+
+func TestQuestionReadErrorKeepsTickReport(t *testing.T) {
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	env := fc.env(func(time.Duration) (*SlotNews, error) { return nil, nil }, empty, empty)
+	env.Questions = func() (*SlotNews, []string, error) { return nil, nil, errors.New("registry unavailable") }
+	res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: time.Minute, Poll: time.Minute}, AutopilotOpts{Tick: func() (roundtick.Result, error) {
+		return roundtick.Result{Did: []roundtick.Action{{Action: roundtick.ActionMerge, Target: "#7"}}}, nil
+	}})
+	if err != nil || res.TickErr == nil || res.Tick == nil || len(res.Tick.Did) != 1 || res.Tick.Did[0].Target != "#7" {
+		t.Fatalf("completed tick discarded: %+v %v", res, err)
+	}
+}
+
+// A failed question read must not cover what the tick itself reported.
+func TestQuestionReadErrorKeepsTickOutcome(t *testing.T) {
+	unread, boom := errors.New("registry unavailable"), errors.New("forge: 502")
+	for _, tc := range []struct {
+		name          string
+		tick          roundtick.Result
+		err           error
+		reason        string
+		stop, tickErr error
+	}{
+		{"stop", roundtick.Result{}, roundtick.ErrNoLease, ReasonStopped, roundtick.ErrNoLease, unread},
+		{"mid-tick stop", roundtick.Result{Stopped: roundtick.ErrStopped}, nil, ReasonStopped, roundtick.ErrStopped, unread},
+		{"tick error", roundtick.Result{}, boom, ReasonChange, nil, boom},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fc := &fakeClock{now: time.Unix(0, 0)}
+			env := fc.env(func(time.Duration) (*SlotNews, error) { return nil, nil }, empty, empty)
+			env.Questions = func() (*SlotNews, []string, error) { return nil, nil, unread }
+			res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: time.Minute, Poll: time.Minute}, AutopilotOpts{Tick: func() (roundtick.Result, error) { return tc.tick, tc.err }})
+			if err != nil || res.Reason != tc.reason || !errors.Is(res.StopErr, tc.stop) || !errors.Is(res.TickErr, tc.tickErr) || !errors.Is(res.TickErr, unread) {
+				t.Fatalf("got %+v %v", res, err)
+			}
+		})
+	}
+}

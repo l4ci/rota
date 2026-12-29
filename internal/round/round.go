@@ -216,7 +216,7 @@ type Row struct {
 	PRState   string
 	HostState string
 	// State is the derived state of an external slot (done, busy, idle,
-	// unknown), or a driven slot's still-current accepted completion (done).
+	// unknown), or a driven slot's still-current completion or worker question.
 	// HostState remains the native host observation.
 	State      string
 	Tab        string
@@ -598,6 +598,13 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 		} else if sameSession[r.Name] {
 			r.State = drivenCompletion(r, slotObj[r.Name], current.Slot(r.Name))
 		}
+		// A typed question is registry evidence even without a host snapshot.
+		if drivenQuestion(r, slotObj[r.Name], current.Slot(r.Name)) {
+			r.State = "blocked"
+			if err := e.markQuestionRest(ctx, root, r, slotObj[r.Name]); err != nil {
+				rep.Warnings = append(rep.Warnings, fmt.Sprintf("slot %s: recording that its question's turn ended: %v", r.Name, err))
+			}
+		}
 		// The findings above judge the native state; only what is shown follows
 		// worker poll. A done the host still shows for a slot dispatched since
 		// is the last turn's, unless the pane shows this turn finished.
@@ -636,6 +643,44 @@ func (e Env) Status(ctx context.Context, root string) (*Report, error) {
 	}
 	rep.Limits = limits.Waiting(limits.Load(root))
 	return rep, nil
+}
+
+// markQuestionRest records the first rest the host reports after a question, as
+// worker poll does. Status can be the only reader between a watch that returned
+// the question and an answer typed into the pane.
+func (e Env) markQuestionRest(ctx context.Context, root string, r *Row, s *worker.Slot) error {
+	if ev := s.Event(); ev.Rested != "" || r.HostState != "idle" && r.HostState != "done" {
+		return nil
+	}
+	pane := ""
+	if e.ReadPane != nil {
+		pane, _ = e.ReadPane(ctx, r.Name, r.Tab, 60)
+	}
+	return worker.MarkQuestionRest(root, s, pane, r.HostState)
+}
+
+// drivenQuestion exposes a standing worker question even while an old PR is
+// still recorded. Native host health stays in HostState; only a changed
+// assignment or event invalidates this snapshot.
+func drivenQuestion(r *Row, before, current *worker.Slot) bool {
+	if before == nil || current == nil || r.Branch != current.Branch() {
+		return false
+	}
+	if before.Task() != current.Task() || before.PaneHandle() != current.PaneHandle() ||
+		before.Attempt() != current.Attempt() || before.TurnSeq() != current.TurnSeq() || before.ActiveAt() != current.ActiveAt() {
+		return false
+	}
+	old, ev := before.Event(), current.Event()
+	if old == nil || ev == nil || old.Seq != ev.Seq || !worker.HasQuestion(before) || !worker.HasQuestion(current) {
+		return false
+	}
+	return true
+}
+
+// pendingRelayWork: the slot owes a report on a relay or waits for an answer, so
+// a merged recorded PR is no permission to park it.
+func pendingRelayWork(s *worker.Slot) bool {
+	return s != nil && (s.RelayPending() > 0 || worker.HasQuestion(s))
 }
 
 // drivenCompletion exposes accepted completion separately from native idle.

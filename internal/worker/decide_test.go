@@ -82,13 +82,13 @@ func TestDispatchClearsEvent(t *testing.T) {
 	if s.Event() != nil {
 		t.Errorf("a stale event from the previous issue survived the dispatch: %+v", s.Event())
 	}
-	// A relay (no task) is an answer too.
+	// Preparing a relay (no task) is not proof that its answer was sent.
 	Update(dir, func(d *Doc) { d.Slot("w1").SetEvent(EventBlocked, "q", "2026-10-16T12:06:00Z") })
 	if err := recordDispatch(dir, "w1", "w9:t1", "", "", nil, 0, "2026-10-16T12:07:00Z", ""); err != nil {
 		t.Fatal(err)
 	}
-	if LoadRegistryTolerant(dir).Slot("w1").Event() != nil {
-		t.Error("a relay did not clear the event it answers")
+	if LoadRegistryTolerant(dir).Slot("w1").Event() == nil {
+		t.Error("relay preparation erased the question before sending")
 	}
 }
 
@@ -122,12 +122,12 @@ func TestWaitReturnsAnEventOnceUntilTheNext(t *testing.T) {
 	if res, err = e.Wait(bg, dir, WaitOpts{}); err != nil || res.State != StateBlocked {
 		t.Fatalf("a new event of the same text: %+v %v", res, err)
 	}
-	if got := seenField(dir, "w1", "seen"); got != seenKey(StateBlocked, "A or B?")+"\t#2" {
-		t.Errorf("seen = %q, want the key to carry the event seq", got)
+	if ev := LoadRegistryTolerant(dir).Slot("w1").Event(); ev == nil || ev.Seq != 2 || !ev.Returned {
+		t.Errorf("event = %+v, want the second one marked returned", ev)
 	}
 }
 
-func TestWaitDropsAnEventAPaneMovedPast(t *testing.T) {
+func TestWaitKeepsQuestionThroughSendingTurn(t *testing.T) {
 	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
 	if err := Update(dir, func(d *Doc) {
 		s := d.Slot("w1")
@@ -138,19 +138,28 @@ func TestWaitDropsAnEventAPaneMovedPast(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newWaitHost("herdr")
-	h.set("w1", "working...\n", host.AgentStatus{State: "working"}) // answered in the pane: work resumed
+	h.set("w1", "", host.AgentStatus{State: "idle"})
 	e := envWith(watcherHost{h})
+	if res, err := e.Wait(bg, dir, WaitOpts{Timeout: time.Second}); err != nil || res.Evidence != "A or B?" {
+		t.Fatalf("deliver before resuming: %+v %v", res, err)
+	}
+	h.set("w1", "working...\n", host.AgentStatus{State: "working"}) // the sending turn is still running
 	if res, err := e.Wait(bg, dir, WaitOpts{Timeout: 30 * time.Millisecond}); err != nil || !res.TimedOut {
 		t.Fatalf("busy: %+v %v", res, err)
 	}
-	if LoadRegistryTolerant(dir).Slot("w1").Event() != nil {
-		t.Error("the answered event still stands")
+	if !HasQuestion(LoadRegistryTolerant(dir).Slot("w1")) {
+		t.Error("activity erased the unanswered question")
 	}
-	// The pane now rests with no sentinel: it is idle, not blocked again.
+	// Resting does not redeliver the question, but a newer report replaces it.
 	h.set("w1", "", host.AgentStatus{State: "idle"})
-	res, err := e.Wait(bg, dir, WaitOpts{})
-	if err != nil || res.State != StateIdle {
-		t.Errorf("after the answer: %+v %v, want IDLE", res, err)
+	if res, err := e.Wait(bg, dir, WaitOpts{Timeout: 30 * time.Millisecond}); err != nil || !res.TimedOut {
+		t.Fatalf("seen question woke again: %+v %v", res, err)
+	}
+	if _, err := UpdateSlot(dir, "w1", func(s *Slot) { s.SetEvent(EventDone, "new report", stamp.Format(time.Now())) }); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := e.Wait(bg, dir, WaitOpts{Timeout: time.Second}); err != nil || res.State != StateDone || res.Evidence != "new report" {
+		t.Errorf("new report did not replace question: %+v %v", res, err)
 	}
 }
 
@@ -225,13 +234,14 @@ func TestRecordRowKeepsAnEventNewerThanTheRead(t *testing.T) {
 	if s.Event() == nil || s.State() != "busy" {
 		t.Errorf("event %+v state %s", s.Event(), s.State())
 	}
-	// A busy row read against the standing event answers it.
+	// Delivery is not an answer; even a delivered question survives this read.
+	s.markEvent("returned", true)
 	read = slotTarget(s)
 	if skipped, err = recordRow(s, PollRow{"w1", StateBusy, "pane changed between captures"}, read, time.Now(), Registry{}); err != nil || skipped {
 		t.Fatalf("skipped=%v err=%v", skipped, err)
 	}
-	if s.Event() != nil {
-		t.Error("an answered event stands")
+	if !HasQuestion(s) {
+		t.Error("activity erased a delivered question")
 	}
 }
 
@@ -287,5 +297,70 @@ func TestRecordRowKeepsActiveAtParseableAfterBadEventTS(t *testing.T) {
 	}
 	if _, err := stamp.Parse(s.ActiveAt()); err != nil || s.ActiveAt() != stamp.Format(now) {
 		t.Errorf("activeAt = %q, want %q", s.ActiveAt(), stamp.Format(now))
+	}
+}
+
+func TestPollKeepsUndeliveredQuestionDuringOwnTurn(t *testing.T) {
+	for _, kind := range []string{EventQuestion, EventBlocked} {
+		t.Run(kind, func(t *testing.T) {
+			dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+			now := time.Now().UTC()
+			if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+				s.SetPR("https://github.com/o/r/pull/7")
+				s.SetPRMerged(true)
+				s.SetRelayPending(1, stamp.Format(now.Add(-time.Minute)))
+				s.SetEvent(kind, "Which next?", stamp.Format(now))
+				s.MarkState("blocked", stamp.Format(now))
+			}); err != nil {
+				t.Fatal(err)
+			}
+			h := newWaitHost("tmux")
+			h.set("w1", "still finishing the send command", host.AgentStatus{State: "working"})
+			e := mergedWaitEnv(t, dir, h)
+			e.Now = func() time.Time { return now.Add(time.Second) }
+			if _, err := e.Poll(bg, dir, PollOpts{Slot: "w1"}); err != nil {
+				t.Fatal(err)
+			}
+			s := LoadRegistryTolerant(dir).Slot("w1")
+			if s.Event() == nil || s.Event().Body != "Which next?" {
+				t.Fatalf("own turn erased an undelivered question: state=%s event=%+v", s.State(), s.Event())
+			}
+			h.set("w1", "", host.AgentStatus{State: "idle"})
+			res, err := e.Wait(bg, dir, WaitOpts{Timeout: time.Second})
+			if err != nil || res.TimedOut || res.State != StateBlocked || res.Evidence != "Which next?" {
+				t.Fatalf("resting question: %+v %v", res, err)
+			}
+		})
+	}
+}
+
+func TestQuestionSurvivesEveryPollStateUntilAnswered(t *testing.T) {
+	for _, tc := range []struct{ name, pane, native, want string }{
+		{"permission", "Do you want to proceed?", "blocked", StateNeedsPermission},
+		{"limited", "You've hit your limit\nAdd funds to continue\n", "idle", StateLimited},
+		{"dead", "", "gone", StateDead},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+			now := time.Now().UTC()
+			if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+				s.SetEvent(EventQuestion, "Which next?", stamp.Format(now))
+				s.MarkState("blocked", stamp.Format(now))
+			}); err != nil {
+				t.Fatal(err)
+			}
+			h := newWaitHost("tmux")
+			h.set("w1", tc.pane, host.AgentStatus{State: tc.native})
+			e := envWith(h)
+			e.Now = func() time.Time { return now.Add(time.Second) }
+			res, err := e.Poll(bg, dir, PollOpts{Slot: "w1"})
+			if err != nil || res.Slots[0].State != tc.want {
+				t.Fatalf("poll: %+v %v", res, err)
+			}
+			news, _, err := TakeQuestion(dir, nil)
+			if err != nil || news == nil || news.Evidence != "Which next?" {
+				t.Fatalf("%s made question undeliverable: %+v %v", tc.name, news, err)
+			}
+		})
 	}
 }

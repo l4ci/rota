@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -67,10 +68,10 @@ func roundWait(fs *flag.FlagSet) RunFunc {
 		d.Set("evidence", res.Evidence)
 		d.Set("source", res.Source)
 		d.Set("waited", res.Waited.Seconds())
-		text := fmt.Sprintf("%s\t%s\t%s", res.Slot, state, res.Evidence)
+		text := fmt.Sprintf("%s\t%s\t%s", res.Slot, state, slotEvidenceText(res.Evidence))
 		if res.Note != "" {
 			d.Set("note", res.Note)
-			text += "\t(" + res.Note + ")"
+			text += "\t(" + slotEvidenceText(res.Note) + ")"
 		}
 		lines := []string{text}
 		if n := assignNudgeFor(c, root, res.Slot); n != nil {
@@ -102,3 +103,7 @@ func unverifiableAfter(c *Ctx, root string) time.Duration {
 	}
 	return time.Duration(set.StallMinutes) * time.Minute
 }
+
+// slotEvidenceText keeps human output on one safe line without losing text.
+// JSON retains the worker's original evidence.
+func slotEvidenceText(text string) string { return strutil.Sanitize(text, false) }

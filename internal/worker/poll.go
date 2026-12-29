@@ -137,9 +137,16 @@ func (e Env) gateRelayCapture(ctx context.Context, h host.Host, t *pollTarget, s
 	return st, ev
 }
 
-// doneEventAfterRelay: the slot's standing event is a `worker done` sent after
+// doneEventAfterRelay: the slot's standing event is a done or review reply sent after
 // the pending relay went out (see doneAfter).
 func doneEventAfterRelay(t pollTarget) bool {
+	if t.ev != nil && t.ev.Kind == EventReviewReply {
+		// A review reply proves the worker accepted this relay too. Keep the
+		// stricter doneAfter rule for delivery callers that require worker done.
+		reply := *t.ev
+		reply.Kind = EventDone
+		return doneAfter(&reply, t.relayEvSeq, t.relaySentAt)
+	}
 	return doneAfter(t.ev, t.relayEvSeq, t.relaySentAt)
 }
 
@@ -542,9 +549,18 @@ func alwaysNews(state string) bool {
 }
 
 // paneMoved: a busy read of the pane itself, not a done held back by the relay
-// echo gate. It answers the event the row was read against.
+// echo gate.
 func paneMoved(r PollRow) bool {
 	return r.State == StateBusy && r.Evidence != relayEchoEvidence
+}
+
+// answered: the row spends the event it was read against. Movement spends any
+// event but a question, which has its own lifetime (questionSpent).
+func (t pollTarget) answered(r PollRow) bool {
+	if t.ev.IsQuestion() {
+		return t.questionSpent(r)
+	}
+	return t.ev != nil && paneMoved(r)
 }
 
 // rearm applies one row to what the slot remembers of the arrival `round wait`
@@ -555,20 +571,30 @@ func paneMoved(r PollRow) bool {
 // dispatch and `worker done`, which clear seen themselves.
 func rearm(s *Slot, r PollRow, t pollTarget) {
 	done := seenKey(StateDone, "")
-	// A pane that moved after the worker's event answers it: the question was
-	// relayed or typed to, the work resumed. Only the event this row was read
-	// against goes, under the same session, never a newer one.
-	if cur := s.Event(); paneMoved(r) && t.ev != nil && cur != nil && cur.Seq == t.ev.Seq && s.PaneHandle() == t.handle {
-		s.ClearEvent()
-		// A returned done keyed by this event is still the same arrival once
-		// the pane reads it without the event.
-		if k, ok := strings.CutPrefix(s.Seen(), done); ok {
-			if base, _, found := strings.Cut(k, "\t#"); found {
-				s.SetSeen(done + base)
+	// Only the event this row was read against goes, under the same session,
+	// never a newer one.
+	if cur := s.Event(); t.ev != nil && cur != nil && cur.Seq == t.ev.Seq && s.PaneHandle() == t.handle {
+		if t.answered(r) {
+			s.ClearEvent()
+			if t.evSeq > 0 && t.ev.IsQuestion() && strings.HasPrefix(t.reading, seenKey(StateBlocked, "")) {
+				// The asked line outlives its question on screen: not news.
+				s.SetSeen(t.reading)
+				return
 			}
+			// A returned done keyed by this event is still the same arrival once
+			// the pane reads it without the event.
+			if k, ok := strings.CutPrefix(s.Seen(), done); ok {
+				if base, _, found := strings.Cut(k, "\t#"); found {
+					s.SetSeen(done + base)
+				}
+			}
+		} else if t.rested && cur.IsQuestion() {
+			s.MarkQuestionRested(t.reading)
 		}
 	}
-	if s.Seen() != rowKey(t, r) && !(r.State == StateBusy && strings.HasPrefix(s.Seen(), done)) {
+	// Neither a busy read nor a standing question replaces a returned done.
+	passing := r.State == StateBusy || t.evSeq > 0 && t.ev.IsQuestion()
+	if s.Seen() != rowKey(t, r) && !(passing && strings.HasPrefix(s.Seen(), done)) {
 		s.ClearSeen()
 	}
 }
@@ -595,8 +621,9 @@ func recordRow(s *Slot, r PollRow, t pollTarget, now time.Time, queued Registry)
 	at := stamp.Format(now)
 	if t.evSeq > 0 {
 		// An event whose ts does not parse (decide surfaced it) must not
-		// reach activeAt: keep the poll time.
-		if _, err := stamp.Parse(t.ev.TS); err == nil {
+		// reach activeAt, and a question older than the last activity must not
+		// turn it back: keep the poll time.
+		if ts, err := stamp.Parse(t.ev.TS); err == nil && !ts.Before(t.lastChange) {
 			at = t.ev.TS
 		}
 	}
@@ -682,6 +709,11 @@ type pollTarget struct {
 	ev         *Event
 	lastChange time.Time
 	evSeq      int
+	// reading is the `seen` key of the pane text itself, before the event and
+	// the relay gate had their say. rested and working say what it proves about
+	// the turn: at rest, or running. classify sets all three.
+	reading         string
+	rested, working bool
 	// promoted: the row's DONE came from the forge (promoteIdleWithPR), not from
 	// a ROTA-DONE sentinel or a worker event: it proves nothing about a delivery.
 	promoted bool
@@ -736,7 +768,7 @@ func refreshEvents(reg Registry, targets []pollTarget) {
 	for i := range targets {
 		if s := reg.Slot(targets[i].name); s != nil {
 			t, fresh := &targets[i], slotTarget(s)
-			t.ev, t.lastChange, t.prev, t.unsent = fresh.ev, fresh.lastChange, fresh.prev, fresh.unsent
+			t.ev, t.lastChange, t.prev, t.seen, t.unsent = fresh.ev, fresh.lastChange, fresh.prev, fresh.seen, fresh.unsent
 			if t.handle == fresh.handle {
 				t.relayPending, t.relaySeen, t.relaySentAt, t.relayEvSeq = fresh.relayPending, fresh.relaySeen, fresh.relaySentAt, fresh.relayEvSeq
 				t.relays, t.turnSeq, t.donePromoted = fresh.relays, fresh.turnSeq, fresh.donePromoted
@@ -902,7 +934,7 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 		}
 		// push appends the row after the slot's own event had its say.
 		push := func(row PollRow) {
-			row, used := decide(t.ev, row, t.lastChange)
+			row, used := t.weigh(row)
 			if used {
 				targets[i].evSeq = t.ev.Seq
 			}
@@ -919,6 +951,7 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 		t.relayMarker = t.relayPending > 0 && relayMarkerVisible(s.pane.Text, lines, t.relayPending)
 		targets[i].relayMarker = t.relayMarker
 		t.relayObserved = t.relayObserved || t.relayMarker
+		targets[i].observeTurn(st, ev, s.moved, native.State)
 		st, ev = e.gateRelayCapture(ctx, h, &t, st, ev, s.pane.Text, lines)
 		targets[i].relayObserved = t.relayObserved
 		if !s.finished && st == StateUnknown && ctx.Err() == nil {

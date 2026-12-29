@@ -2,10 +2,12 @@ package roundwatch
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/l4ci/rota/internal/roundtick"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // ReasonStopped: the tick found no round to work for.
@@ -145,25 +147,51 @@ func watchLanding(local func() Snapshot, l Landing, running bool) func() Snapsho
 
 // runAutopilot is the loop. quiet collects the merges of ticks that did not
 // wake the orchestrator, or their report would be dropped with the tick.
-func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *[]roundtick.Action) (AutopilotResult, error) {
-	deadline := env.Now().Add(o.Heartbeat)
-	var waited time.Duration // set when the next tick is the closing one
+func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *[]roundtick.Action) (answer AutopilotResult, runErr error) {
+	started := env.Now()
+	deadline := started.Add(o.Heartbeat)
+	var question *Result // a consumed arrival must survive every return below
+	defer func() {
+		answer.Waited = env.Now().Sub(started)
+		if question != nil {
+			answer.Slot = question.Slot
+		}
+	}()
 	for {
 		tr, err := a.Tick()
+		var typed []string
+		var qerr error
+		if question == nil && env.Questions != nil {
+			var news *SlotNews
+			if news, typed, qerr = env.Questions(); news != nil {
+				question = &Result{Reason: ReasonSlot, Slot: news}
+			}
+		}
+		waking := tr
+		waking.New = slices.DeleteFunc(slices.Clone(tr.New), func(it roundtick.Item) bool {
+			return worker.IsBlocked(it.Kind) && slices.Contains(typed, it.Target)
+		})
 		left := deadline.Sub(env.Now())
 		switch {
 		case err != nil && roundtick.IsStopped(err):
-			return AutopilotResult{Result: Result{Reason: ReasonStopped, Waited: waited}, StopErr: err}, nil
+			return AutopilotResult{Result: Result{Reason: ReasonStopped}, StopErr: err, TickErr: qerr}, nil
 		case err != nil:
-			return AutopilotResult{Result: Result{Reason: ReasonChange, Waited: waited}, Tick: &tr, TickErr: err}, nil
+			if qerr != nil {
+				err = errors.Join(err, qerr)
+			}
+			return AutopilotResult{Result: Result{Reason: ReasonChange}, Tick: &tr, TickErr: err}, nil
 		case tr.Stopped != nil:
-			return AutopilotResult{Result: Result{Reason: ReasonStopped, Waited: waited}, Tick: &tr, StopErr: tr.Stopped}, nil
+			return AutopilotResult{Result: Result{Reason: ReasonStopped}, Tick: &tr, StopErr: tr.Stopped, TickErr: qerr}, nil
+		case qerr != nil:
+			return AutopilotResult{Result: Result{Reason: ReasonChange}, Tick: &tr, TickErr: qerr}, nil
 		case ctx.Err() != nil:
-			return AutopilotResult{Result: Result{Reason: ReasonInterrupt, Waited: waited}, Tick: &tr}, nil
-		case wakes(tr, a.TrainFill):
-			return AutopilotResult{Result: Result{Reason: ReasonChange, Waited: waited}, Tick: &tr}, nil
+			return AutopilotResult{Result: Result{Reason: ReasonInterrupt}, Tick: &tr}, nil
+		case question != nil:
+			return AutopilotResult{Result: *question, Tick: &tr}, nil
+		case wakes(waking, a.TrainFill):
+			return AutopilotResult{Result: Result{Reason: ReasonChange}, Tick: &tr}, nil
 		case left <= 0:
-			return AutopilotResult{Result: Result{Reason: ReasonHeartbeat, Waited: waited}, Tick: &tr}, nil
+			return AutopilotResult{Result: Result{Reason: ReasonHeartbeat}, Tick: &tr}, nil
 		}
 		*quiet = append(*quiet, merges(tr)...)
 		wo := o
@@ -181,7 +209,13 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 			*quiet = (*quiet)[:len(*quiet)-len(merges(tr))] // tr itself is returned
 			return AutopilotResult{Result: res, Tick: &tr}, nil
 		case ReasonHeartbeat:
-			waited = res.Waited // the deadline passed: tick once more, no pause
+			// The deadline passed: tick once more, no pause.
+			continue
+		}
+		if res.Slot != nil && worker.IsBlocked(res.Slot.State) {
+			// Wait deduplicates by event sequence, whereas the tick deduplicates
+			// by state. Keep the question and its text through the closing tick.
+			question = &res
 			continue
 		}
 		// A slot the orchestrator already knows about wakes Run at once: the

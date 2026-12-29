@@ -139,7 +139,14 @@ func (e Env) ReportSlot(ctx context.Context, root string, o ReportOpts) (Reporte
 				s.BaselineReview(e.now())
 			}
 		}
-		s.ClearSeen() // a report is news to `round wait`, even of the same state
+		if o.Event == "" && !worker.IsBlocked(state) && worker.HasQuestion(s) {
+			s.ClearEvent() // solo has no relay: a report that the slot moved on is the answer
+		}
+		// A report is news to `round wait`, even of the same state. A question is
+		// returned by its own mark, so the pane rows already returned stay seen.
+		if o.Event == "" || !worker.HasQuestion(s) {
+			s.ClearSeen()
+		}
 		if pr != "" && s.PR() != pr {
 			s.SetPR(pr)
 			res.Changed = true

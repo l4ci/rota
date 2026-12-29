@@ -415,23 +415,25 @@ func (s *Slot) resetAssignmentSession() {
 	}
 }
 
-// Dispatch records a brief sent to the slot: the handle, busy, activeAt (the
+// Dispatch records brief preparation: the handle, busy, activeAt (the
 // stall signal of `round reconcile`) and, for a task, the task id, clearing
 // the previous task's PR, relay log and unsent mark. A dispatch re-arms
-// `round wait`. The kind is recorded only when it is not the default, or the
+// `round wait` for a new task; relay delivery re-arms only after sending.
+// The kind is recorded only when it is not the default, or the
 // slot already carries one (a relay later reads it to know whether to sign).
 func (s *Slot) Dispatch(handle, task, kind, now string) {
 	s.o.Delete("window")
 	s.SetHandle(handle)
 	s.setState("busy", now)
 	s.o.Set("activeAt", now)
-	s.o.Delete("seen")
 	s.ClearRelayPending()
-	s.ClearEvent() // a new brief answers whatever the worker last sent
 	s.o.Delete("outcome")
 	if task == "" {
+		// Relay preparation is not proof that the answer was sent.
 		return
 	}
+	s.ClearSeen()
+	s.ClearEvent()
 	if NormID(s.Task()) != NormID(task) {
 		s.endInboxAssignment()
 	}
@@ -607,6 +609,8 @@ func (s *Slot) setState(next, now string) {
 
 // Release is the pane going away: no handle, idle. now stamps the stall clock.
 func (s *Slot) Release(now string) {
+	s.ClearEvent()
+	s.ClearSeen()
 	s.o.Set("handle", nil)
 	s.setState("idle", now)
 	s.ClearCoreDelivery()
@@ -829,6 +833,11 @@ type Event struct {
 	TS         string
 	// Notified is set once the poll raised the host notification for it.
 	Notified bool
+	// The rest is a question's: Returned once a watch or wait returned it,
+	// Rested the pane reading the asking turn came to rest on, Reported the PR
+	// the slot had already reported done before it asked.
+	Returned         bool
+	Rested, Reported string
 }
 
 // Event is the slot's latest worker-sent event, nil when none stands.
@@ -838,7 +847,8 @@ func (s *Slot) Event() *Event {
 		return nil
 	}
 	n, _ := jsonx.Int(mustGet(o, "seq"))
-	return &Event{Seq: n, Kind: jsonx.Str(o, "kind"), Body: jsonx.Str(o, "body"), TS: jsonx.Str(o, "ts"), Notified: jsonx.Bool(o, "notified")}
+	return &Event{Seq: n, Kind: jsonx.Str(o, "kind"), Body: jsonx.Str(o, "body"), TS: jsonx.Str(o, "ts"), Notified: jsonx.Bool(o, "notified"),
+		Returned: jsonx.Bool(o, "returned"), Rested: jsonx.Str(o, "rested"), Reported: jsonx.Str(o, "reported")}
 }
 
 func mustGet(o *jsonx.Object, k string) any { v, _ := o.Get(k); return v }
@@ -857,6 +867,9 @@ func (s *Slot) SetEvent(kind, body, now string) {
 		e.Set("body", body)
 	}
 	s.o.Set("event", e)
+	if s.Event().IsQuestion() && s.PR() != "" && (IsDone(s.State()) || len(s.Relays()) > 0) {
+		e.Set("reported", s.PR())
+	}
 	s.o.Set("activeAt", now)
 }
 
@@ -879,9 +892,19 @@ func (s *Slot) LastAlive() string {
 
 // MarkEventNotified records that the host notification for the standing event
 // went out.
-func (s *Slot) MarkEventNotified() {
+func (s *Slot) MarkEventNotified() { s.markEvent("notified", true) }
+
+// MarkQuestionRested records the pane reading the asking turn rested on. The
+// first one stands.
+func (s *Slot) MarkQuestionRested(reading string) {
+	if ev := s.Event(); ev.IsQuestion() && ev.Rested == "" {
+		s.markEvent("rested", reading)
+	}
+}
+
+func (s *Slot) markEvent(key string, v any) {
 	if o := objectOf(s.o, "event"); o != nil {
-		o.Set("notified", true)
+		o.Set(key, v)
 	}
 }
 

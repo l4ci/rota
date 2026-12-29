@@ -40,7 +40,7 @@ const (
 	SourceSnapshot = "snapshot"
 	SourceEvent    = "herdr-event"
 	SourcePoll     = "poll"
-	SourceRegistry = "registry" // solo: the recorded state, no pane to read
+	SourceRegistry = "registry" // a typed question, or solo recorded state
 )
 
 // WaitResult is the first slot that needs attention, or, with TimedOut, the
@@ -53,7 +53,8 @@ type WaitResult struct {
 	Slots                         []PollRow
 }
 
-// Wait blocks until a watched slot needs attention. The host only wakes it:
+// Wait returns undelivered typed questions through the registry cursor first.
+// For other attention, the host only wakes it:
 // every wake re-classifies through the same code as `rota worker poll`, so
 // sentinels, LIMITED and DEAD outrank the host's native status. It reads the
 // registry and persists observed slot state, events and notification bookkeeping.
@@ -79,6 +80,15 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 	start := e.Now()
 	if IsSolo(root) {
 		return soloWait(root, o)
+	}
+	if ctx.Err() != nil {
+		return WaitResult{}, fail(exitcode.ExitFailed, "interrupted")
+	}
+	if news, _, err := TakeQuestion(root, o.Slots); err != nil {
+		return WaitResult{}, err
+	} else if news != nil {
+		news.Waited = e.Now().Sub(start)
+		return *news, nil
 	}
 	h := e.NewHost(e.hostKind(root))
 	if err := h.Require(); err != nil {
@@ -226,6 +236,11 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 		if r.State != StateDone && r.State != StateIdle {
 			return false
 		}
+		// Classification already proved this DONE answers the pending relay.
+		// Its reported PR may differ from the old merged one still on the slot.
+		if t := targetOf(targets, r.Name); r.State == StateDone && t.relayPending > 0 && !t.promoted && r.Evidence != relayEchoEvidence {
+			return false
+		}
 		m, asked := merged[r.Name]
 		if !asked {
 			s := LoadRegistryTolerant(root).Slot(r.Name) // Wait read the registry strictly up front; the closure cannot fail
@@ -271,6 +286,10 @@ wait:
 		last = rows
 		wake := -1
 		for i, r := range rows {
+			// The question's own row: TakeQuestion returns it, never the pane.
+			if targets[i].evSeq > 0 && targets[i].ev.IsQuestion() {
+				continue
+			}
 			// One probe is not proof: a slot about to be reported as lost
 			// contact is probed once more first, and a live read ends it.
 			if r.State == StateUnverifiable && !reprobed[r.Name] && overdue(r.Name) {
@@ -303,12 +322,18 @@ wait:
 		if ctx.Err() != nil {
 			return stop()
 		}
+		if news, _, err := TakeQuestion(root, o.Slots); err != nil {
+			return WaitResult{}, err
+		} else if news != nil {
+			news.Waited = e.Now().Sub(start)
+			return *news, nil
+		}
 		e.noteRelayEcho(root, targets, e.Now())
 		for i, r := range rows {
 			t := targets[i]
 			key := rowKey(t, r)
-			answered := paneMoved(r) && t.ev != nil
-			if answered || (seen[r.Name] != "" && seen[r.Name] != key) {
+			answered := t.answered(r)
+			if answered || t.rested && t.ev.IsQuestion() && t.ev.Rested == "" || (seen[r.Name] != "" && seen[r.Name] != key) {
 				if _, err := UpdateSlot(root, r.Name, func(s *Slot) {
 					if t.sameRelay(s) {
 						rearm(s, r, t)
@@ -464,6 +489,12 @@ wait:
 // are the named ones, or every registered slot that is not idle; a solo slot
 // has no handle to require.
 func soloWait(root string, o WaitOpts) (WaitResult, error) {
+	if news, _, err := TakeQuestion(root, o.Slots); err != nil {
+		return WaitResult{}, err
+	} else if news != nil {
+		news.State = strings.ToLower(news.State)
+		return *news, nil
+	}
 	reg, err := LoadRegistry(root)
 	if err != nil {
 		return WaitResult{}, err
@@ -494,7 +525,7 @@ func soloWait(root string, o WaitOpts) (WaitResult, error) {
 		if ev := s.Event(); ev != nil && ev.Kind != EventHeartbeat {
 			key += "\t#" + strconv.Itoa(ev.Seq) // a second event of the same state is news
 		}
-		if news := o.alwaysNews(strings.ToUpper(st)); st != "busy" && (news || key != s.Seen()) {
+		if news := o.alwaysNews(strings.ToUpper(st)); st != "busy" && !(IsBlocked(st) && HasQuestion(s)) && (news || key != s.Seen()) {
 			name := s.Name()
 			if _, err := UpdateSlot(root, name, func(s *Slot) {
 				if !news {

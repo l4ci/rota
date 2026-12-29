@@ -381,6 +381,22 @@ func dash(s string) string {
 // hostStateText is the row's host state, with an unverifiable slot's reason
 // beside it.
 func hostStateText(r round.Row) string {
+	if worker.IsBlocked(r.State) && r.Event != nil {
+		body := slotEvidenceText(r.Event.Body)
+		clipped := strutil.Clip(body, 200)
+		if clipped != body {
+			clipped += "… (full text: --json)"
+		}
+		text := "blocked: " + clipped
+		if r.HostState != "" && r.HostState != "idle" && r.HostState != "done" {
+			text += " [host: " + slotEvidenceText(r.HostState)
+			if r.HostState == worker.LivenessUnverifiable && r.Evidence != "" {
+				text += ":" + slotEvidenceText(r.Evidence)
+			}
+			text += "]"
+		}
+		return text
+	}
 	if r.HostState == worker.LivenessUnverifiable && r.Evidence != "" {
 		return r.HostState + ":" + r.Evidence
 	}

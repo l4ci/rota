@@ -626,14 +626,41 @@ evidence. The next poll reads the current session.
 for a driven slot whose accepted completion is still current (text mode appends
 `state done`). A pending relay, replacement session or a host reporting new work keeps
 the earlier completion from appearing. Status reads the recorded result without polling
-or changing worker state; adopted slots keep their existing derived states.
-With no slot named it watches every slot that has a session and whose recorded state is not `idle`;
+or changing worker state (it notes only that a worker came to rest after a question); adopted slots keep their existing derived states unless a typed question is waiting.
+With no slot named it watches every slot that has a session and whose recorded state is not `idle`, and returns new typed questions even without a session;
 `rota worker dispatch` arms a slot.
 
 Workers also report through verbs, not only through the pane. `rota worker done` and
 `rota worker reply` record an event on the slot, and `rota worker send <slot> --blocked <question>`
 (or `--question`) does the same for a question, so `round wait` returns it even when the pane
-shows an old `ROTA-DONE` line. `rota worker send <slot> --heartbeat` refreshes the stall clock
+shows an old `ROTA-DONE` line. This also applies after a relay while the slot still records a
+merged PR. Plain `round watch` and `round watch --autopilot` return each new question with
+its slot and text on the next poll; a question sent between watches returns when the next
+watch starts. New typed questions use the registry before pane checks, so the turn still
+finishing the send command cannot erase them. They also return for adopted slots without
+a pane and ahead of repeatedly reported dead slots. Autopilot keeps the question in its
+result when the closing tick fails, stops or is interrupted. A question already returned by
+`round wait` or a watch stays quiet until a new event arrives, including another event with the same text. Status shows the live
+question as `state: "blocked"` and prints its text, alongside native host health.
+Delivery does not answer the question. A relay that was sent, a newer worker event,
+release or reassignment does, and in a solo round so does `rota round report` with any
+state but `blocked`. A refused relay leaves it intact. An answer typed into the pane counts
+once rota has seen the worker rest and then work again, or print a new sentinel; the turn
+that sent the question never answers it. The question hides no other report from the pane:
+a new `ROTA-DONE`, a usage limit or a permission prompt still wakes the watch, once.
+`rota round assign` and `transfer` give no new work to a slot whose question is unanswered.
+A pending relay keeps the merged PR
+from being treated as completed work to park. A relayed worker that rests without reporting
+completion stays visible in status as awaiting a report. A DONE that answers the relay
+returns with the reported PR even when the previous recorded PR has merged. A review
+reply sent after the relay also remains a completion signal.
+Watch, wait and poll text print the full question on one sanitized line. Status clips
+long questions with `… (full text: --json)`; JSON keeps the original text. A standing question remains visible in status without a host snapshot,
+and a merged recorded PR does not hide it from the prompt digest or Stop hook.
+For a finished relay, run `rota worker done <slot>` (include your assigned `--attempt`
+when present), then print `ROTA-DONE <slot> <pr-url>` last. `--question` and `--blocked`
+mean that you are waiting for an answer. The send output repeats this guidance.
+`rota worker send <slot> --heartbeat` refreshes the stall clock
 during a long test run and changes nothing else. A slot whose host cannot be asked (herdr
 unreachable, a stale tab handle after a layout split, a pane that fails to capture) reads
 `unverifiable` with the reason, not `dead`: `wait` keeps waiting through it and returns it once

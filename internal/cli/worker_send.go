@@ -76,6 +76,16 @@ func workerSend(fs *flag.FlagSet) RunFunc {
 		if ev := worker.LoadRegistryTolerant(poolRoot).Slot(slot).Event(); ev != nil {
 			d.Set("seq", ev.Seq)
 		}
-		return Result{Data: d, Text: fmt.Sprintf("%s\t%s", res.Slot, kind)}, nil
+		text := fmt.Sprintf("%s\t%s", res.Slot, kind)
+		if kind == worker.EventQuestion || kind == worker.EventBlocked {
+			done := "rota worker done " + res.Slot
+			if attempt := worker.LoadRegistryTolerant(poolRoot).Slot(slot).Attempt(); attempt != "" {
+				done += " --attempt " + attempt
+			}
+			hint := fmt.Sprintf("For a finished relay, run %s, then print ROTA-DONE %s <pr-url>; --question and --blocked wait for an answer.", done, res.Slot)
+			d.Set("hint", hint)
+			text += "\n" + hint
+		}
+		return Result{Data: d, Text: text}, nil
 	}
 }

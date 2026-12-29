@@ -30,6 +30,8 @@ func (e Env) parkable(ctx context.Context, root string, be Board, s *worker.Slot
 	switch {
 	case s.HeldID() == "":
 		return false, "holds nothing"
+	case worker.HasQuestion(s):
+		return false, "its question is unanswered: " + strutil.Clip(strutil.Sanitize(s.Event().Body, false), 200)
 	case s.PR() == "" && !s.ReviewResult().Complete() && s.Finding() != "":
 		if e.acceptable(ctx, root, be, s) {
 			return false, "its finding awaits `rota round accept`"

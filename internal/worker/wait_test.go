@@ -540,8 +540,8 @@ func TestDispatchAndPollClearSeen(t *testing.T) {
 	if err := recordDispatch(dir, "w1", "w9:t1", "", "", nil, 0, "now", ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := seenField(dir, "w1", "seen"); got != "" {
-		t.Errorf("relay kept seen = %q", got)
+	if got := seenField(dir, "w1", "seen"); got != seenKey(StateDone, "x") {
+		t.Errorf("relay preparation changed delivery before sending = %q", got)
 	}
 	set()
 	if err := recordDispatch(dir, "w1", "w9:t1", "#5", "", nil, 0, "now", ""); err != nil {
@@ -1159,6 +1159,7 @@ func TestWaitRecordsABusyReadOverAStaleBlockedState(t *testing.T) {
 		s := d.Slot("w1")
 		s.SetEvent(EventBlocked, "A or B?", "2026-10-16T12:00:00Z")
 		s.MarkState(StateBlocked, "2026-10-16T12:00:00Z")
+		s.markEvent("returned", true)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1210,5 +1211,90 @@ func TestWaitPreservesReplacementWakeDuringMergeLookup(t *testing.T) {
 	s := LoadRegistryTolerant(dir).Slot("w1")
 	if err != nil || !res.TimedOut || s.Handle() != "w9:new" || s.Seen() != seen {
 		t.Fatalf("replayed replacement wake: %+v, %v, handle %q seen %q", res, err, s.Handle(), s.Seen())
+	}
+}
+
+func TestWaitRelayCompletionReplacesMergedPR(t *testing.T) {
+	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+	relayRaceSlot(t, dir, 1)
+	const reported = "https://github.com/o/r/pull/8"
+	if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+		s.SetPR("https://github.com/o/r/pull/7")
+		s.SetPRMerged(true)
+		s.SetEvent(EventDone, reported, time.Now().UTC().Add(time.Minute).Format(time.RFC3339))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := newWaitHost("tmux")
+	h.set("w1", relayEcho(1)+"ROTA-DONE w1 "+reported+"\n", host.AgentStatus{State: "idle"})
+	res, err := mergedWaitEnv(t, dir, h).Wait(bg, dir, WaitOpts{Timeout: 100 * time.Millisecond})
+	if err != nil || res.TimedOut || res.State != StateDone || res.Evidence != reported {
+		t.Fatalf("new relay completion hidden by old merged PR: %+v %v", res, err)
+	}
+	s := LoadRegistryTolerant(dir).Slot("w1")
+	if s.PR() != reported || s.RelayPending() != 0 {
+		t.Fatalf("completion was not recorded: pr=%s pending=%d", s.PR(), s.RelayPending())
+	}
+}
+
+func TestWaitReviewReplyAnswersPendingRelay(t *testing.T) {
+	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+	relayRaceSlot(t, dir, 1)
+	if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+		s.SetEvent(EventReviewReply, "replied", time.Now().UTC().Add(time.Minute).Format(time.RFC3339))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := newWaitHost("tmux")
+	h.set("w1", relayEcho(1), host.AgentStatus{State: "idle"})
+	res, err := envWith(h).Wait(bg, dir, WaitOpts{Timeout: 100 * time.Millisecond})
+	if err != nil || res.TimedOut || res.State != StateDone || res.Evidence != "replied" {
+		t.Fatalf("review reply held behind relay guard: %+v %v", res, err)
+	}
+}
+
+// mergedWaitEnv puts the recorded PR behind a real forge boundary; prMerged
+// alone is only a digest cache, not the proof Wait uses to settle a row.
+func mergedWaitEnv(t *testing.T, dir string, h host.Host) Env {
+	t.Helper()
+	gittest.Run(t, dir, "remote", "add", "origin", "https://github.com/o/r.git")
+	e := envWith(h)
+	e.Forge = func(string, string, tracker.Settings) (Forge, error) { return stateForge{state: "MERGED"}, nil }
+	e.Git = func(ctx context.Context, d string, args ...string) (git.Result, error) {
+		if len(args) >= 2 && args[0] == "remote" && args[1] == "get-url" {
+			return git.Result{Stdout: "https://github.com/o/r.git\n"}, nil
+		}
+		return git.Exec(ctx, d, args...)
+	}
+	return e
+}
+
+func TestWaitDoesNotReplayQuestionTakenDuringCapture(t *testing.T) {
+	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+	if _, err := UpdateSlot(dir, "w1", func(s *Slot) { s.SetPR("https://github.com/o/r/pull/7") }); err != nil {
+		t.Fatal(err)
+	}
+	h := newWaitHost("tmux")
+	h.set("w1", "ROTA-DONE w1 https://github.com/o/r/pull/7\n", host.AgentStatus{State: "idle"})
+	taken := false
+	h.onCapture = func(string) {
+		if taken {
+			return
+		}
+		taken = true
+		if _, err := UpdateSlot(dir, "w1", func(s *Slot) {
+			at := time.Now().UTC().Format(time.RFC3339)
+			s.SetEvent(EventQuestion, "Which next?", at)
+			s.MarkState("blocked", at)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if news, _, err := TakeQuestion(dir, nil); err != nil || news == nil {
+			t.Fatalf("other consumer: %+v %v", news, err)
+		}
+	}
+	res, err := mergedWaitEnv(t, dir, h).Wait(bg, dir, WaitOpts{Timeout: 100 * time.Millisecond})
+	if err != nil || !res.TimedOut {
+		t.Fatalf("replayed question already returned by another consumer: %+v %v", res, err)
 	}
 }

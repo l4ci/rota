@@ -280,3 +280,22 @@ func TestMergedDoneSlotNeedsNoWake(t *testing.T) {
 		t.Fatalf("attn %v", attn)
 	}
 }
+
+func TestMergedPRDoesNotHideBlockedQuestion(t *testing.T) {
+	we := fakeEnv(`{"slots":[{"name":"ben","state":"busy","prMerged":true,"event":{"kind":"question","seq":1,"body":"Which next?","ts":"2026-12-29T04:00:00Z"}}]}`)
+	if d, _ := prompt(t, we, 94, true); !strings.Contains(d, "needs you") {
+		t.Fatalf("digest hid blocked question: %s", d)
+	}
+	if attn := viewOf(we.Registry(noRoot)).waiting(); len(attn) != 1 {
+		t.Fatalf("Stop hook omitted question: %v", attn)
+	}
+}
+
+func TestMergedPRHealthKeepsExistingWakePolicy(t *testing.T) {
+	for _, state := range []string{"dead", "limited", "needs-permission"} {
+		we := fakeEnv(`{"slots":[{"name":"ben","state":"` + state + `","prMerged":true}]}`)
+		if got := viewOf(we.Registry(noRoot)).waiting(); len(got) != 0 {
+			t.Fatalf("merged %s unexpectedly wakes: %v", state, got)
+		}
+	}
+}
