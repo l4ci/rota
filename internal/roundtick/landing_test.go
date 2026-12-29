@@ -2,6 +2,7 @@ package roundtick
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"reflect"
 	"slices"
@@ -163,18 +164,112 @@ func TestBackgroundLandingRetriesNextTick(t *testing.T) {
 	wantKeys(t, "second refusal", newKeys(b.tick()))
 }
 
-// A failure stays held at the head the plan judged.
-func TestBackgroundLandingHoldsTheJudgedHead(t *testing.T) {
-	b := newBG(t, &fake{slots: []Slot{{Name: "ben", State: "done", PR: "#10"}}})
-	b.tick()
-	b.finish(Merged{Target: "ben", Verdict: landing.GateVerifyFailed, Detail: "red"})
-	r := b.tick()
-	if got := r.FailedHeads["ben"]; got.Head != "head-ben" {
-		t.Fatalf("failed head %+v", got)
+// A push between planning and execution belongs to the gate result, including
+// after the owner and the reporting tick have both exited.
+func TestBackgroundLandingHoldsTheCheckedHead(t *testing.T) {
+	for _, tc := range []struct{ name, afterCheck string }{
+		{"unchanged B", "head-B"},
+		{"push after checking", "head-C"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, pw, cd := passFixture(t, false)
+			if err := os.WriteFile(rotatree.Workers(pw.root), []byte(`{"round":7,"slots":[{"name":"ben","state":"done","pr":"#10","branch":"ben/1-x"}]}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			w := &cleanupWorld{fakeWorld: pw.fakeWorld}
+			w.info.State, w.info.Base, w.info.HeadSHA = "OPEN", "main", "head-A"
+			p.World = func(State, bool) World { return w }
+			p.Landings = ownerStore(cd)
+			alive, spawned, verified := false, 0, 0
+			p.Landings.Running = func(string, int, uint64) bool { return alive }
+			p.Landings.Spawn = func(string) (int, error) { alive = true; spawned++; return 42, nil }
+			p.Landings.Busy = func(context.Context) string { return "" }
+			w.env.Runner = checkedHeadRunner{gate: func() landing.GateResult {
+				verified++
+				return landing.GateResult{PR: "https://github.com/o/r/pull/10", CheckedHead: w.info.HeadSHA,
+					SHA: "scratch-merge", Verdict: landing.GateVerifyFailed, Err: "tests red"}
+			}}
+			tick := func() Result {
+				t.Helper()
+				r, err := RunPass(context.Background(), p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return r
+			}
+			r := tick()
+			if r.Landing == nil || r.Landing.Targets()[0].Head != "10:head-A" {
+				t.Fatalf("plan %+v, want head A", r.Landing)
+			}
+			w.info.HeadSHA = "head-B"
+			if err := RunLanding(context.Background(), p, r.Landing.ID); err != nil {
+				t.Fatal(err)
+			}
+			alive = false
+			w.info.HeadSHA = tc.afterCheck // a push after checking must not rename the failure
+			tick()
+			if got := loadState(t, cd, 7).FailedHeads["ben"]; got.Head != "10:head-B" || got.Why != "verify-failed: tests red" {
+				t.Fatalf("persisted failure %+v, want checked head B", got)
+			}
+			if tc.afterCheck == "head-B" {
+				tick() // a fresh pass reloads the held head from disk
+				if spawned != 1 || verified != 1 {
+					t.Fatalf("unchanged B: spawned %d verified %d, want one attempt", spawned, verified)
+				}
+			}
+			w.info.HeadSHA = "head-C"
+			if r = tick(); r.Landing == nil || spawned != 2 {
+				t.Fatalf("pushed C: landing %+v spawned %d, want another attempt", r.Landing, spawned)
+			}
+		})
 	}
-	if r = b.tick(); b.spawned != 1 || len(r.New) != 0 {
-		t.Fatalf("spawned %d new %v, want the head held", b.spawned, r.New)
+}
+
+// Records written before checked identities existed retain their planned head;
+// a record without even that head retains the conservative legacy hold.
+func TestBackgroundLandingLegacyHeadFallback(t *testing.T) {
+	for _, head := range []string{"head-ben", ""} {
+		t.Run("planned-head="+head, func(t *testing.T) {
+			b := newBG(t, &fake{slots: []Slot{{Name: "ben", State: "done", PR: "#10"}}})
+			b.tick()
+			rec, err := b.l.read()
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacy := fmt.Sprintf(`{"id":%q,"round":0,"groups":[{"base":"main","targets":[{"target":"ben","pr":"#10","head":%q}]}],"results":[{"target":"ben","verdict":"verify-failed","detail":"red"}],"said":["owner output"],"warned":["owner warning"],"done":true}`, rec.ID, head)
+			if err := os.WriteFile(b.l.path(), []byte(legacy), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			b.alive = false
+			var said, warned []string
+			var held map[string]string
+			b.edit = func(e *Env) {
+				e.Held = held
+				e.Say = func(s string) { said = append(said, s) }
+				e.warn = func(s string) { warned = append(warned, s) }
+			}
+			r := b.tick()
+			if got := r.FailedHeads["ben"].Head; got != head || r.Held["ben"] != "verify-failed: red" {
+				t.Fatalf("failed heads %v held %v, want legacy head %q", r.FailedHeads, r.Held, head)
+			}
+			held = r.Held
+			if r = b.tick(); b.spawned != 1 || len(r.New) != 0 {
+				t.Fatalf("spawned %d new %v, want legacy hold kept", b.spawned, r.New)
+			}
+			if !slices.Equal(said, []string{"owner output"}) || !slices.Equal(warned, []string{"owner warning"}) {
+				t.Fatalf("said %v warned %v, want diagnostics replayed once", said, warned)
+			}
+		})
 	}
+}
+
+type checkedHeadRunner struct {
+	postgate.Runner
+	gate func() landing.GateResult
+}
+
+func (r checkedHeadRunner) Gate(context.Context, string, postgate.GateOpts) (landing.GateResult, error) {
+	return r.gate(), nil
 }
 
 // An owner that died keeps the results it stored; the rest is reported as
