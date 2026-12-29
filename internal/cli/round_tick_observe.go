@@ -9,11 +9,11 @@ import (
 
 const observationNotice = "Observation only: not approval or landing proof; execution re-reads state and checks every gate."
 
-func tickNudge(c *Ctx, root string, d *jsonx.Object, observed bool) []string {
+func tickNudge(c *Ctx, root, baseOverride string, d *jsonx.Object, observed bool) []string {
 	if observed {
 		return nil
 	}
-	return addTrainNudge(c, root, d, nil)
+	return addTrainNudge(c, root, baseOverride, d, nil)
 }
 
 // inspectingReviewer reads architecture facts without updating review counters.

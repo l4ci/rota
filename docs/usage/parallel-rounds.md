@@ -689,7 +689,9 @@ When a returned slot is `done` with a PR and a candidate is ready, `round wait` 
 line with the candidate and its `rota round assign` command (`assignNudge` in JSON).
 Start any due reviewed landing first, then assign while it runs; file-backend
 assignments happen before the landing. The slot works while you review. When two or more reviewed PRs wait on one base they add a
-`nudge train` line with the PR numbers and the `rota worker train` command (`trainNudge` in JSON). A PR
+`nudge train` line with the PR numbers and the `rota worker train` command (`trainNudge` in JSON). Under
+`--base <branch>`, `round tick` and `round watch --autopilot` name that branch in the line, as their own
+landings do. A PR
 is left out when it has a recorded FAIL review or second-opinion verdict, when a review at its
 current head has a blocking finding or failed item, when the gate sent it back at its current
 head (a push clears that), or when it is already merged or closed. The tick and gate share this

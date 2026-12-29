@@ -69,7 +69,7 @@ func roundTick(fs *flag.FlagSet) RunFunc {
 			e.Cause = err
 			return Result{Data: d, Text: text}, &e
 		}
-		if lines := tickNudge(c, root, d, r.Observed); len(lines) > 0 {
+		if lines := tickNudge(c, root, *base, d, r.Observed); len(lines) > 0 {
 			if text == "nothing to do" {
 				text = ""
 			} else {
@@ -335,7 +335,7 @@ func (w *tickWorld) FreshForge(ctx context.Context) (roundtick.PRViewer, error) 
 // timestamps as the nudge. A missing timestamp leaves the count rule usable.
 func (w *tickWorld) Waiting() []roundtick.ReadyPR {
 	var out []roundtick.ReadyPR
-	waiting, err := waitingPRsWithState(w.c, w.root, w.state)
+	waiting, err := waitingPRsWithState(w.c, w.root, w.state, "") // only readiness is kept
 	if err != nil {
 		w.c.Warn("%v", err)
 	}

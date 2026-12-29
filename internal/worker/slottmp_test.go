@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/l4ci/rota/internal/gittest"
@@ -128,5 +129,60 @@ func TestRoundScratchRelayWithTaskNeverProvesReplacement(t *testing.T) {
 	}
 	if got := LoadRegistryTolerant(dir).Slot("w1").SessionAttempt(); got != "" {
 		t.Fatalf("relay credited old handle to new attempt %q", got)
+	}
+}
+
+// A record that cannot be written leaves no private dir, and each caller keeps
+// its own fallback. The umask makes the new dir fail the privacy check.
+func TestRoundScratchFailedMarkFallsBack(t *testing.T) {
+	w := newWorld(t, ghURL)
+	lease := fakeLeaseEnv(100)
+	cd, err := CommonDir(bg, w.env(false).WithDefaults().Git, w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := lease.Acquire(cd, w.dir, roundlease.Holder{PID: 100}, 1); err != nil {
+		t.Fatal(err)
+	}
+	w.lease = func() roundlease.Env { return lease }
+	var stderr strings.Builder
+	e := w.env(false).WithDefaults()
+	e.Stderr = &stderr
+	e.scratchRoot = w.dir
+	e.scratchOwners = []rotatree.ScratchOwner{{Round: 1, Slot: "ben", Attempt: "a", Issue: "12", Branch: "ben/12", PR: ghURL, Head: "abc"}}
+	Update(w.dir, func(d *Doc) { d.SetRound(1) })
+	if _, err := UpdateSlot(w.dir, "w1", func(s *Slot) { s.o.Set("attempt", "first"); s.o.Set("task", "12") }); err != nil {
+		t.Fatal(err)
+	}
+	tr, ok, err := rotatree.TempRootVia(bg, e.Git, w.dir)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	slotDir := SlotTmpDir(tr, "w1")
+	if err := os.MkdirAll(slotDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadDir(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := syscall.Umask(0o100)
+	defer syscall.Umask(old)
+
+	env, attempt, err := e.slotTmpEnv(bg, w.dir, "w1")
+	if err != nil || attempt != "" || len(env) != 1 || env[0] != "TMPDIR="+slotDir {
+		t.Fatalf("no shared fallback: %v %q %v", env, attempt, err)
+	}
+	if !strings.Contains(stderr.String(), "scratch attribution") {
+		t.Fatalf("silent worker fallback: %q", stderr.String())
+	}
+	if left, err := os.ReadDir(slotDir); err != nil || len(left) != 0 {
+		t.Fatalf("worker scratch left behind: %v %v", left, err)
+	}
+	if dir, _ := e.verificationLogDir(bg); dir != e.Getenv("TMPDIR") {
+		t.Fatalf("no gate fallback: %s", dir)
+	}
+	if after, err := os.ReadDir(tr); err != nil || len(after) != len(before) {
+		t.Fatalf("gate scratch left behind: %v %v", after, err)
 	}
 }

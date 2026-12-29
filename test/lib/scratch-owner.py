@@ -25,7 +25,11 @@ try:
         raise ValueError("not a private gate allocation")
     marker = root / ".rota-scratch.json"
     fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    with os.fdopen(fd, "w") as stream:
-        json.dump(dict(version=1, path=str(root), kind="gate", owners=owners), stream)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            json.dump(dict(version=1, path=str(root), kind="gate", owners=owners), stream)
+    except OSError:
+        marker.unlink()  # a partial record would hold every later cleanup
+        raise
 except (ValueError, OSError, IndexError) as error:
     raise SystemExit("gate: scratch attribution: " + str(error))

@@ -35,7 +35,7 @@ func checkWatchHeartbeatExit(t *testing.T, tick *roundtick.Result) Result {
 		t.Fatal(err)
 	}
 	c := &Ctx{Deps: testDeps(), ctx: context.Background()}
-	res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonHeartbeat}, tick, "")
+	res := watchResult(c, root, cd, "", c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonHeartbeat}, tick, "")
 	b, err := jsonx.Marshal(res.Data)
 	if err != nil {
 		t.Fatal(err)

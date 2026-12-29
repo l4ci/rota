@@ -526,3 +526,59 @@ func TestRoundScratchReusedLiveSlotNeedsConfirmedReplacement(t *testing.T) {
 		}
 	}
 }
+
+// Every kind Go can allocate is cleaned under its own parent and nowhere else.
+func TestRoundScratchEveryKindUnderItsParentOnly(t *testing.T) {
+	for _, kind := range rotatree.ScratchKinds() {
+		t.Run(kind, func(t *testing.T) {
+			in, req, fixture := scratchFixture(t, kind)
+			if err := os.RemoveAll(fixture); err != nil {
+				t.Fatal(err)
+			}
+			o := rotatree.ScratchOwner{Round: req.Round, Slot: req.Slot, Attempt: req.Attempt, Issue: req.Issue, Branch: req.Branch, PR: req.PR, Head: req.Head}
+			if kind == rotatree.ScratchWorker {
+				o.PR, o.Head = "", ""
+			}
+			alloc := func(parent string) string {
+				if err := os.MkdirAll(parent, 0700); err != nil {
+					t.Fatal(err)
+				}
+				dir, err := rotatree.NewScratch(parent, kind, []rotatree.ScratchOwner{o})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return dir
+			}
+			right := rotatree.ScratchParent(in.TempRoot, kind, req.Slot)
+			want := alloc(right)
+			var held []string
+			for _, parent := range []string{in.TempRoot, filepath.Join(in.TempRoot, "slots", "ben"), filepath.Join(in.TempRoot, "slots", "dana")} {
+				if parent != right {
+					held = append(held, alloc(parent))
+				}
+			}
+			out := CleanupLandedScratch(context.Background(), in, req)
+			if len(out.Removed) != 1 || out.Removed[0].Name != want {
+				t.Fatalf("want only %s removed: %+v", want, out)
+			}
+			for _, dir := range held {
+				if _, err := os.Stat(dir); err != nil {
+					t.Errorf("removed outside its parent: %s: %v", dir, err)
+				}
+			}
+		})
+	}
+}
+
+// A literal record, as written before allocation moved into rotatree.
+func TestRoundScratchAcceptsEarlierRecord(t *testing.T) {
+	in, req, path := scratchFixture(t, "gate")
+	record := `{"version":1,"path":"` + path + `","kind":"gate","owners":[{"round":1,"slot":"ben","attempt":"first","issue":"12","branch":"ben/12","pr":"20","head":"head"}]}`
+	if err := os.WriteFile(filepath.Join(path, rotatree.ScratchMarker), []byte(record), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out := CleanupLandedScratch(context.Background(), in, req)
+	if len(out.Removed) != 1 || out.Removed[0].Name != path {
+		t.Fatalf("earlier record not accepted: %+v", out)
+	}
+}

@@ -23,7 +23,7 @@ func TestTrainNudgeSkipsPRsOfARunningLanding(t *testing.T) {
 	}})
 	d := testDeps()
 	c := &Ctx{Deps: d, ctx: context.Background()}
-	if got := readyTrainNudges(c, dir); len(got) != 1 {
+	if got := readyTrainNudges(c, dir, ""); len(got) != 1 {
 		t.Fatalf("nudges = %+v, want one for the two waiting PRs", got)
 	}
 	cd, err := c.CommonDir(dir)
@@ -40,12 +40,12 @@ func TestTrainNudgeSkipsPRsOfARunningLanding(t *testing.T) {
 		}
 	}
 	write()
-	if got := readyTrainNudges(c, dir); len(got) != 0 {
+	if got := readyTrainNudges(c, dir, ""); len(got) != 0 {
 		t.Fatalf("nudges = %+v, want none while the landing holds both PRs", got)
 	}
 	rec.Done = true
 	write()
-	if got := readyTrainNudges(c, dir); len(got) != 1 {
+	if got := readyTrainNudges(c, dir, ""); len(got) != 1 {
 		t.Fatalf("nudges = %+v, want the advice back after the landing", got)
 	}
 }

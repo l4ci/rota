@@ -113,7 +113,7 @@ func scratchUseHold(ctx context.Context, in Input, path, kind string, owner rota
 		if err != nil {
 			return "live set unreadable: " + err.Error()
 		}
-		if kind == "worker" && slotMayUseScratch(in.Root, rep, owner) {
+		if kind == rotatree.ScratchWorker && slotMayUseScratch(in.Root, rep, owner) {
 			return "worker session may still use its TMPDIR"
 		}
 		in.Report = rep
@@ -220,19 +220,21 @@ func scratchPaths(root, slot string) ([]string, error) {
 	}
 	var paths []string
 	for _, e := range entries {
-		n := e.Name()
-		if managedScratchName(n, "review") || managedScratchName(n, "gate") {
-			paths = append(paths, filepath.Join(root, n))
+		for _, kind := range rotatree.ScratchKinds() {
+			if rotatree.ScratchParent(root, kind, slot) == root && rotatree.ScratchName(kind, e.Name()) {
+				paths = append(paths, filepath.Join(root, e.Name()))
+				break
+			}
 		}
 	}
 	if !tmpName(slot) {
 		return paths, nil
 	}
-	parent := filepath.Join(root, "slots", slot)
+	parent := rotatree.ScratchParent(root, rotatree.ScratchWorker, slot)
 	if _, err := os.Lstat(parent); os.IsNotExist(err) {
 		return paths, nil
 	}
-	for _, p := range []string{filepath.Join(root, "slots"), parent} {
+	for _, p := range []string{filepath.Dir(parent), parent} {
 		if _, err := scratchPrivate(p, true); err != nil {
 			return nil, err
 		}
@@ -242,29 +244,11 @@ func scratchPaths(root, slot string) ([]string, error) {
 		return nil, err
 	}
 	for _, e := range entries {
-		if managedScratchName(e.Name(), "worker") {
+		if rotatree.ScratchName(rotatree.ScratchWorker, e.Name()) {
 			paths = append(paths, filepath.Join(parent, e.Name()))
 		}
 	}
 	return paths, nil
-}
-
-func managedScratchName(name, kind string) bool {
-	var prefixes []string
-	switch kind {
-	case "worker":
-		prefixes = []string{"rota-item-"}
-	case "review":
-		prefixes = []string{ReviewWorkspacePrefix}
-	case "gate":
-		prefixes = []string{"rota-gate-bin-", "rota-gate-logs-"}
-	}
-	for _, p := range prefixes {
-		if strings.HasPrefix(name, p) && len(name) > len(p) {
-			return true
-		}
-	}
-	return false
 }
 
 func readScratch(root, path string, self rotatree.ScratchOwner, owners []rotatree.ScratchOwner) (rec rotatree.ScratchRecord, files map[string]os.FileInfo, marker []byte, err error) {
@@ -313,27 +297,27 @@ func readScratch(root, path string, self rotatree.ScratchOwner, owners []rotatre
 		err = fmt.Errorf("trailing scratch evidence")
 		return
 	}
-	if rec.Version != 1 || rec.Path != path || len(rec.Owners) == 0 || !managedScratchName(filepath.Base(path), rec.Kind) {
+	if rec.Version != 1 || rec.Path != path || len(rec.Owners) == 0 || !rotatree.ScratchName(rec.Kind, filepath.Base(path)) {
 		err = fmt.Errorf("invalid scratch ownership record")
 		return
 	}
-	if rec.Kind == "worker" {
-		if len(rec.Owners) != 1 || !tmpName(rec.Owners[0].Slot) || filepath.Dir(path) != filepath.Join(root, "slots", rec.Owners[0].Slot) {
+	if rec.Kind == rotatree.ScratchWorker {
+		if len(rec.Owners) != 1 || !tmpName(rec.Owners[0].Slot) || filepath.Dir(path) != rotatree.ScratchParent(root, rec.Kind, rec.Owners[0].Slot) {
 			err = fmt.Errorf("invalid worker scratch location")
 			return
 		}
-		for _, p := range []string{filepath.Join(root, "slots"), filepath.Dir(path)} {
+		for _, p := range []string{filepath.Dir(filepath.Dir(path)), filepath.Dir(path)} {
 			if _, err = scratchPrivate(p, true); err != nil {
 				return
 			}
 		}
-	} else if filepath.Dir(path) != root {
+	} else if filepath.Dir(path) != rotatree.ScratchParent(root, rec.Kind, "") {
 		err = fmt.Errorf("scratch is not a direct allocation")
 		return
 	}
 	seen := map[rotatree.ScratchOwner]bool{}
 	for _, o := range rec.Owners {
-		if !o.Valid() || !tmpName(o.Slot) || seen[o] || (rec.Kind != "worker" && (o.PR == "" || o.Head == "")) || ((o.PR == "") != (o.Head == "")) {
+		if !o.Valid() || !tmpName(o.Slot) || seen[o] || (rec.Kind != rotatree.ScratchWorker && (o.PR == "" || o.Head == "")) || ((o.PR == "") != (o.Head == "")) {
 			err = fmt.Errorf("incomplete or ambiguous scratch owner")
 			return
 		}
