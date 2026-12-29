@@ -540,8 +540,8 @@ func TestDispatchAndPollClearSeen(t *testing.T) {
 	if err := recordDispatch(dir, "w1", "w9:t1", "", "", nil, 0, "now", ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := seenField(dir, "w1", "seen"); got != "" {
-		t.Errorf("relay kept seen = %q", got)
+	if got := seenField(dir, "w1", "seen"); got != seenKey(StateDone, "x") {
+		t.Errorf("relay preparation changed delivery before sending = %q", got)
 	}
 	set()
 	if err := recordDispatch(dir, "w1", "w9:t1", "#5", "", nil, 0, "now", ""); err != nil {
@@ -574,7 +574,7 @@ func TestDispatchAndPollClearSeen(t *testing.T) {
 func TestRecordRowKeepsTheEventOnARelayEchoRow(t *testing.T) {
 	for evidence, wantKept := range map[string]bool{relayEchoEvidence: true, "pane is moving": false} {
 		s := NewSlot("w1", "b", "", "main", "")
-		s.SetEvent(EventHeartbeat, "testing", "2026-10-16T12:00:00Z")
+		s.SetEvent(EventDone, "testing", "2026-10-16T12:00:00Z")
 		if _, err := recordRow(s, PollRow{"w1", StateBusy, evidence}, slotTarget(s), time.Now(), Registry{}); err != nil {
 			t.Fatal(err)
 		}

@@ -144,7 +144,7 @@ func TestQuestionTextIsSafeButJSONKeepsFullEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &Ctx{Deps: testDeps(), ctx: context.Background()}
-	res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonSlot, Slot: &roundwatch.SlotNews{Slot: "ben", State: "blocked", Evidence: body}}, nil, "")
+	res := watchResult(c, root, cd, "main", c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonSlot, Slot: &roundwatch.SlotNews{Slot: "ben", State: "blocked", Evidence: body}}, nil, "")
 	if !strings.Contains(res.Text, "slot\tben\tblocked\tWhich next red?") {
 		t.Fatalf("unsafe watch evidence: %q", res.Text)
 	}
@@ -161,7 +161,7 @@ func TestWatchPrintsFullQuestionAndStatusMarksClip(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &Ctx{Deps: testDeps(), ctx: context.Background()}
-	res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonSlot, Slot: &roundwatch.SlotNews{Slot: "ben", State: "blocked", Evidence: body}}, nil, "")
+	res := watchResult(c, root, cd, "main", c.deps().LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonSlot, Slot: &roundwatch.SlotNews{Slot: "ben", State: "blocked", Evidence: body}}, nil, "")
 	t.Logf("question runes=%d; watch tail runes=%d", len([]rune(body)), len([]rune(strings.SplitN(res.Text, "\t", 4)[3])))
 	if !strings.Contains(res.Text, body) {
 		t.Fatalf("watch silently cut question: %q", res.Text)

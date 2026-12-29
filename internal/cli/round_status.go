@@ -390,7 +390,7 @@ func hostStateText(r round.Row) string {
 		text := "blocked: " + clipped
 		if r.HostState != "" && r.HostState != "idle" && r.HostState != "done" {
 			text += " [host: " + slotEvidenceText(r.HostState)
-			if r.Evidence != "" {
+			if r.HostState == worker.LivenessUnverifiable && r.Evidence != "" {
 				text += ":" + slotEvidenceText(r.Evidence)
 			}
 			text += "]"

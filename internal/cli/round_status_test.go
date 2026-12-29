@@ -315,8 +315,8 @@ func TestRoundStatusKeepsUnverifiableReasonBesideEvent(t *testing.T) {
 			if tc.wantEvidence != "" {
 				want += ":" + tc.wantEvidence
 			}
-			if code != 0 || !strings.Contains(text, "\t"+want+"\t") {
-				t.Errorf("status text exit %d: %q, want host state %q", code, text, want)
+			if code != 0 || !strings.Contains(text, "blocked: Which flag?") || !strings.Contains(text, "[host: "+want+"]") {
+				t.Errorf("status text exit %d: %q, want question beside host state %q", code, text, want)
 			}
 		})
 	}

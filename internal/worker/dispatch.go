@@ -766,7 +766,7 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 }
 
 // retireRelayEvent acknowledges only the event the successful send answered.
-// A worker can report a newer question while the send is in flight.
+// A concurrent worker event survives the successful send.
 func retireRelayEvent(root, slot string, before *Slot) error {
 	_, err := UpdateSlot(root, slot, func(s *Slot) {
 		if s.PaneHandle() != before.PaneHandle() || s.Task() != before.Task() ||
