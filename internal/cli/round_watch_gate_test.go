@@ -33,7 +33,7 @@ func TestWatchResultUnreadableLedger(t *testing.T) {
 	}
 	var warnings bytes.Buffer
 	c := &Ctx{Deps: testDeps(), Stderr: &warnings, ctx: context.Background()}
-	res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{
+	res := watchResult(c, root, cd, "", c.deps().LeaseEnv(), roundwatch.Result{
 		Reason:  roundwatch.ReasonChange,
 		Slot:    &roundwatch.SlotNews{Slot: "w3", State: "done"},
 		Changes: []roundwatch.Change{{Key: roundwatch.GateKey, From: "2369"}},
@@ -71,7 +71,7 @@ func TestWatchResultToleratesMissingAndDamagedLedger(t *testing.T) {
 			}
 			var warnings bytes.Buffer
 			c := &Ctx{Deps: testDeps(), Stderr: &warnings, ctx: context.Background()}
-			res := watchResult(c, root, cd, c.deps().LeaseEnv(), roundwatch.Result{
+			res := watchResult(c, root, cd, "", c.deps().LeaseEnv(), roundwatch.Result{
 				Reason:  roundwatch.ReasonChange,
 				Changes: []roundwatch.Change{{Key: roundwatch.GateKey, From: "2369"}},
 			}, nil, "")

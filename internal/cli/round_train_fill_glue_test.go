@@ -131,6 +131,31 @@ func TestAutopilotTrainFillRejectsQueuedMissingReview(t *testing.T) {
 	if _, err := config.Set(root, config.RoundTrainMaxKey, "2"); err != nil {
 		t.Fatal(err)
 	}
+	queueSecondPR(t, c, root)
+	set, err := c.deps().roundSettings(root, roundConfigRequired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runAutopilotTick(c, root, set, "", scopePID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Holding) != 1 || result.Holding[0] != "holding train for main: 1/2 ready, oldest waited 6m of 20m" {
+		t.Fatalf("queued missing review contributed to train: holding=%q needs=%+v", result.Holding, result.NeedsYou)
+	}
+	waiting := false
+	for _, it := range result.NeedsYou {
+		waiting = waiting || it.Kind == "awaiting-review" && it.Target == "#12"
+	}
+	if !waiting {
+		t.Fatalf("missing queued review was not reported: %+v", result)
+	}
+}
+
+// queueSecondPR adds dana/2-fill as queued PR #12, unreviewed, to a
+// fillTickFixture and returns its head.
+func queueSecondPR(t *testing.T, c *Ctx, root string) string {
+	t.Helper()
 	gittest.Run(t, root, "branch", "dana/2-fill", "ben/1-fill")
 	gittest.Run(t, root, "push", "origin", "dana/2-fill")
 	r, err := c.deps().Git(context.Background(), root, "rev-parse", "dana/2-fill")
@@ -167,22 +192,5 @@ func TestAutopilotTrainFillRejectsQueuedMissingReview(t *testing.T) {
 		res.Stdout = string(b)
 		return res, err
 	}, func(name string) (string, error) { return "/fake/" + name, nil }))
-	set, err := c.deps().roundSettings(root, roundConfigRequired)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := runAutopilotTick(c, root, set, "", scopePID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.Holding) != 1 || result.Holding[0] != "holding train for main: 1/2 ready, oldest waited 6m of 20m" {
-		t.Fatalf("queued missing review contributed to train: holding=%q needs=%+v", result.Holding, result.NeedsYou)
-	}
-	waiting := false
-	for _, it := range result.NeedsYou {
-		waiting = waiting || it.Kind == "awaiting-review" && it.Target == "#12"
-	}
-	if !waiting {
-		t.Fatalf("missing queued review was not reported: %+v", result)
-	}
+	return head
 }

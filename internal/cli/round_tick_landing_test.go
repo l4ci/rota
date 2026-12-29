@@ -167,7 +167,7 @@ func TestAutopilotTickDefersManualGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := watchResult(c, f.root, cd, f.deps.LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonChange}, &tick, "")
+	res := watchResult(c, f.root, cd, "", f.deps.LeaseEnv(), roundwatch.Result{Reason: roundwatch.ReasonChange}, &tick, "")
 	if !strings.Contains(res.Text, "nudge\ttrain\t2 reviewed PRs wait on main (#11 #12)") {
 		t.Fatalf("missing train nudge while land lock is held: %s", res.Text)
 	}

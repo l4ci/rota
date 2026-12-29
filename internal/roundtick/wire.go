@@ -9,7 +9,6 @@ import (
 	"github.com/l4ci/rota/internal/postgate"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
-	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -295,7 +294,7 @@ func (k *wiring) head(ctx context.Context, target string, forgeOf func(context.C
 	if prState := strings.ToLower(info.State); prState != "" && prState != "open" {
 		k.bypass[target] = true
 	}
-	if info.Base != "" && info.Base != strutil.FirstNonEmpty(k.e.BaseOverride, t.Base, k.e.Base) {
+	if BaseMoved(info.Base, LandingBase(k.e.BaseOverride, t.Base, k.e.Base)) {
 		k.bypass[target] = true
 	}
 	if info.HeadSHA == "" {

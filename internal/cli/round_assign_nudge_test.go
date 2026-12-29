@@ -49,7 +49,7 @@ func watchedSlot(t *testing.T, dir, slot string) Result {
 		t.Fatal(err)
 	}
 	res := roundwatch.Result{Reason: roundwatch.ReasonChange, Slot: &roundwatch.SlotNews{Slot: slot, State: "done"}}
-	return watchResult(c, dir, cd, roundlease.DefaultEnv(), res, nil, "")
+	return watchResult(c, dir, cd, "", roundlease.DefaultEnv(), res, nil, "")
 }
 
 // AC-1/AC-2 (#1060): a done slot with a PR returns while a candidate is ready:
@@ -103,7 +103,7 @@ func TestTrackerWaitWatchAssignmentAdvice(t *testing.T) {
 	}
 	var warnings bytes.Buffer
 	c := &Ctx{Deps: deps, Stderr: &warnings, ctx: context.Background()}
-	watchText := watchResult(c, dir, cd, roundlease.DefaultEnv(), roundwatch.Result{
+	watchText := watchResult(c, dir, cd, "", roundlease.DefaultEnv(), roundwatch.Result{
 		Reason: roundwatch.ReasonChange, Slot: &roundwatch.SlotNews{Slot: "w1", State: "done"},
 	}, nil, "").Text
 	for verb, text := range map[string]string{"wait": waitText, "watch": watchText} {
@@ -141,7 +141,7 @@ func TestTrainNudgeAssignsFreeSlotFirst(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			res := watchResult(c, dir, cd, roundlease.DefaultEnv(), roundwatch.Result{Reason: roundwatch.ReasonChange}, nil, "")
+			res := watchResult(c, dir, cd, "", roundlease.DefaultEnv(), roundwatch.Result{Reason: roundwatch.ReasonChange}, nil, "")
 			trainAt := strings.Index(res.Text, "rota worker train 11 12 --base main")
 			if trainAt < 0 {
 				t.Fatalf("missing train: %s", res.Text)
