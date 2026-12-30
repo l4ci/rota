@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
@@ -65,15 +66,15 @@ func IgnoredRuntimePath(file string) bool {
 	return false
 }
 
-// worktreesLine keeps slot worktrees out of git.
-const worktreesLine = rotatree.WorktreeRoot + "/"
+// worktreeLines keep nested checkouts out of git: slot and cycle worktrees.
+var worktreeLines = []string{rotatree.WorktreeRoot + "/", rotatree.CycleWorktreeRoot + "/"}
 
 // entryKey is the line-matching rule: CR dropped (CRLF files), and every
-// spelling git treats as the root worktrees directory folded into one.
+// spelling git treats as one of the worktree directories folded into one.
 func entryKey(line string) string {
 	line = strings.TrimRight(line, "\r")
-	if strings.Trim(line, "/") == rotatree.WorktreeRoot {
-		return worktreesLine
+	if dir := strings.Trim(line, "/") + "/"; slices.Contains(worktreeLines, dir) {
+		return dir
 	}
 	return line
 }
@@ -128,10 +129,10 @@ func mergeIgnore(text string, exists bool, header string, wanted []string) strin
 }
 
 // MergeGitignore is the project init's .gitignore handling: the managed block,
-// then the worktrees directory under its own header.
+// then the worktree directories under their own header.
 func MergeGitignore(cur string, exists bool) string {
 	out := mergeIgnore(cur, exists, RotaHeader, ignoreLines[1:])
-	return mergeIgnore(out, true, worktreesHeader, []string{worktreesLine})
+	return mergeIgnore(out, true, worktreesHeader, worktreeLines)
 }
 
 // MissingIgnoreLines are the managed ignore lines (the header aside) that the

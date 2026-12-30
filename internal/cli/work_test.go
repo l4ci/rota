@@ -325,6 +325,28 @@ func TestWorkStartWorktreeIsolation(t *testing.T) {
 	}
 }
 
+// The first cycle's worktree sits unignored inside the repository; it is not a
+// user change, so a second item still starts, and a real change still refuses.
+func TestWorkStartSecondWorktree(t *testing.T) {
+	root := workRepo(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
+	write(t, filepath.Join(root, ".rota", "BACKLOG.md"), "# TODO\n\n## Bugs\n- **[B01] [P1] First.** x\n- **[B02] [P1] Second.** x\n- **[B03] [P1] Third.** x\n\n## Completed\n")
+	gittest.Run(t, root, "commit", "-q", "-am", "items")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	d := runOKWith(t, workDeps(""), root, 0, "work", "start", "B02")
+	if get(d, "worktree") != ".claude/worktrees/rota/b02-second" || len(list(d, "swept")) != 0 {
+		t.Fatalf("second item %v", d)
+	}
+
+	// Neither a loose file nor an unregistered repository beside them is ours.
+	write(t, filepath.Join(root, ".claude", "worktrees", "notes.md"), "mine\n")
+	gittest.Init(t, filepath.Join(root, ".claude", "worktrees", "clone"), "main")
+	gittest.Commit(t, filepath.Join(root, ".claude", "worktrees", "clone"), "c", "a.txt", "a\n")
+	d = runOKWith(t, workDeps(""), root, ExitFailed, "work", "start", "B03")
+	if want := []any{".claude/worktrees/clone/", ".claude/worktrees/notes.md"}; !reflect.DeepEqual(list(d, "dirty"), want) {
+		t.Fatalf("dirty = %v, want %v", list(d, "dirty"), want)
+	}
+}
+
 func TestWorkStartBranchWithoutEntry(t *testing.T) {
 	root := workRepo(t, "")
 	gittest.Run(t, root, "branch", "rota/b01-quick-switch-overlay")

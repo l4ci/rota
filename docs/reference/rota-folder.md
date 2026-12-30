@@ -178,7 +178,7 @@ State travels with the repo, so collaborators share the same `BACKLOG.md`, `KNOW
 | `.rota/**/*.proof` | File-mode proof rows of one item (`rota proof record`), beside its detail file. Kept off the tree so recording proof never dirties a worktree, so file-mode proof is not in git history |
 | `.rota/**/*.lock` | Transient advisory lockfiles guarding sidecar read-modify-write |
 
-`rota init` writes these under a `# ── rota ──` header in your project's `.gitignore`. It also adds `.worktrees/` once: worker worktrees (worker-pool slots and parallel rounds) live in `<project>/.worktrees/<name>`, and a nested checkout must stay out of `git status`.
+`rota init` writes these under a `# ── rota ──` header in your project's `.gitignore`. It also adds `.worktrees/` and `.claude/worktrees/` once each: worker worktrees (worker-pool slots and parallel rounds) live in `<project>/.worktrees/<name>`, `/rota-work` puts a cycle's worktree in `<project>/.claude/worktrees/<branch>` when `work.isolation` is `worktree`, and a nested checkout must stay out of `git status`.
 
 ### `config.local.json`: per-developer overrides
 

@@ -17,6 +17,10 @@ import (
 // project and gitignored, so herdr groups the workspaces under the project.
 const WorktreeRoot = ".worktrees"
 
+// CycleWorktreeRoot is where `rota work start` puts a cycle's worktree under
+// work.isolation worktree, one per branch; gitignored like WorktreeRoot.
+const CycleWorktreeRoot = ".claude/worktrees"
+
 // DirName is the state directory at a project root.
 const DirName = ".rota"
 
