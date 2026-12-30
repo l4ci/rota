@@ -3,6 +3,7 @@ package postgate
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/l4ci/rota/internal/landing"
@@ -17,6 +18,8 @@ func TestLandedCleanupGate(t *testing.T) {
 	}{
 		{name: "landed", verdict: landing.GatePass, merge: "merge", issue: "12", want: 1},
 		{name: "remote landed", verdict: landing.GateMergedRemotely, changed: true, merge: "merge", issue: "12", want: 1},
+		{name: "red landed base", verdict: landing.GateVerifyFailed, changed: true, merge: "merge", issue: "12", want: 1},
+		{name: "red scratch merge", verdict: landing.GateVerifyFailed, issue: "12"},
 		{name: "check", verdict: landing.GateFresh, check: true},
 		{name: "observe", verdict: landing.GateFresh, observe: true},
 		{name: "open", verdict: landing.GateStale},
@@ -27,7 +30,8 @@ func TestLandedCleanupGate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			captured, cleaned := 0, 0
-			e := Env{Book: &fakeBook{}, Runner: fakeRunner{gate: func(context.Context, GateOpts) (GateResult, error) {
+			b := &fakeBook{}
+			e := Env{Book: b, Runner: fakeRunner{gate: func(context.Context, GateOpts) (GateResult, error) {
 				if !tc.check && !tc.observe && captured != 1 {
 					t.Fatal("capture must precede runner")
 				}
@@ -48,6 +52,9 @@ func TestLandedCleanupGate(t *testing.T) {
 			}
 			if (tc.check || tc.observe) && captured != 0 {
 				t.Fatal("peek captured ownership")
+			}
+			if tc.want > 0 && !slices.Equal(b.calls, landedCalls(tc.issue)) {
+				t.Fatalf("landed bookkeeping %v", b.calls)
 			}
 			if tc.want > 0 && len(run.Warnings) != 1 {
 				t.Fatalf("warnings %+v", run)

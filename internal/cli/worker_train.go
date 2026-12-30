@@ -376,6 +376,9 @@ func workerTrain(fs *flag.FlagSet) RunFunc {
 		for _, n := range r.Notes {
 			fmt.Fprintln(c.Stderr, n)
 		}
+		for _, f := range run.Book {
+			fmt.Fprintln(c.Stderr, "BOUNCE-COUNT "+f.Target+" — "+f.Err.Error())
+		}
 		if run.Refused {
 			res, rerr := verdictRefusal(r.Verdict, r.Refusal, err, r.Err, r.Hint, trainData(r))
 			return res, rerr
@@ -385,9 +388,6 @@ func workerTrain(fs *flag.FlagSet) RunFunc {
 		}
 		for _, h := range r.CacheHits {
 			fmt.Fprintln(c.Stderr, "CACHE-HIT "+h+" — verdict reused, not re-run")
-		}
-		for _, f := range run.Book {
-			fmt.Fprintln(c.Stderr, "BOUNCE-COUNT "+f.Target+" — "+f.Err.Error())
 		}
 		if r.Verdict == landing.GateInteraction && r.Integration != nil {
 			if _, ferr := withBackend(c, root, false, "", func(be backlog.Backend) (Result, error) {

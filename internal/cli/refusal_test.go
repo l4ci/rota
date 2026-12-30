@@ -11,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/verdict"
 )
@@ -100,6 +101,16 @@ func TestRefusalEnvelopeMatchesLegacyShape(t *testing.T) {
 		if want, got := wire(t, lr, le), wire(t, nr, ne); want != got {
 			t.Errorf("%s:\n legacy %s\n now    %s", c.name, want, got)
 		}
+	}
+}
+
+// A train can refuse at a later member after an earlier one landed.
+func TestVerdictRefusalKeepsChangedOfALandedPrefix(t *testing.T) {
+	r := landing.TrainResult{Verdict: landing.GateClaimLost, Changed: true, Landed: []string{"a"}}
+	res, _ := verdictRefusal(r.Verdict, nil, nil, "m", "h", trainData(r))
+	d := res.Data.(*jsonx.Object)
+	if changed, _ := d.Get("changed"); changed != true || jsonx.Str(d, "blockedBy") != "claim-lost" {
+		t.Fatalf("refusal hides the landed member: changed=%v blockedBy=%q", changed, jsonx.Str(d, "blockedBy"))
 	}
 }
 

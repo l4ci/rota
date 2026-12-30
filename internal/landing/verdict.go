@@ -11,7 +11,8 @@ type VerdictMeaning struct {
 	// Success: nothing is wrong (fresh, pass, already-merged, a train's plan).
 	// Not the same as landed: see GateResult.Landed.
 	Success bool
-	// Refusal: the CLI exits 4 instead of 1 with nothing landed.
+	// Refusal: the CLI exits 4 instead of 1. The refused PR did not land; a
+	// train may have landed the members before it.
 	Refusal bool
 	// BlockedBy is the refusal's blockedBy key. Empty for a refusal whose
 	// envelope comes from the error the gate returned with it (approval-required).
@@ -100,7 +101,8 @@ func (m VerdictMeaning) refused(err error) bool {
 // a refusal: nothing landed and the CLI answers exit 4.
 func (r GateResult) Refused(err error) bool { return ClassifyVerdict(r.Verdict).refused(err) }
 
-// Refused is GateResult.Refused for the train.
+// Refused is GateResult.Refused for the train, except that members before the
+// refused one may have landed: read Members, not this, for what is on the base.
 func (r TrainResult) Refused(err error) bool { return ClassifyVerdict(r.Verdict).refused(err) }
 
 const (

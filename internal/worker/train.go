@@ -1205,11 +1205,15 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 		res.Notes = appendNew(res.Notes, gr.Notes...)
 		res.Notes = appendNew(res.Notes, gr.Warnings...)
 		res.Changed = res.Changed || gr.Changed
-		if gr.Changed && gr.Verdict != landing.GatePass { // the PR is on the base but the gate could not finish (merged-remotely)
+		if gr.Landed() { // also when the gate failed after the merge
 			res.Landed = append(res.Landed, m.Target)
 			res.Members[i].Landed = true
 		}
 		if err != nil {
+			if gr.Verdict == landing.GateVerdictBlocked {
+				res.Verdict, res.Culprit = gr.Verdict, m.Target
+				delete(t.gated, m.Target) // a gate that errors writes no ledger row; the train's own does
+			}
 			return res, err
 		}
 		if !gr.OK() {
@@ -1217,8 +1221,6 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 			res.Hint = strings.TrimSpace(fmt.Sprintf("landed %d of %d member(s) before this; %s", len(res.Landed), n, res.Hint))
 			return res, nil
 		}
-		res.Landed = append(res.Landed, m.Target)
-		res.Members[i].Landed = true
 	}
 	res.SHA, _ = t.git(root, "rev-parse", "--short=7", "HEAD")
 	if tree, _ := t.git(root, "rev-parse", "HEAD^{tree}"); tree != "" {

@@ -92,6 +92,11 @@ func (e Env) gate(ctx context.Context, target, base string) Merged {
 		out.Skip = true
 		return out
 	}
+	if run.Err == nil && run.Result.Landed() {
+		// The PR is merged, so there is no head to hold: the base needs the fix.
+		out.Landed, out.Verdict, out.Detail = true, v, "into "+base+", but "+v+": "+out.Detail
+		return out
+	}
 	out.Verdict, out.Hold = v, landing.ClassifyVerdict(v).Hold
 	return out
 }
@@ -99,10 +104,10 @@ func (e Env) gate(ctx context.Context, target, base string) Merged {
 func (e Env) trainTargets(ctx context.Context, targets []string, base string) trainOutcome {
 	run := e.RunTrain(ctx, targets, base)
 	r := run.Result
+	for _, f := range run.Book {
+		e.bounceCount(f.Target, f.Err)
+	}
 	if run.Err == nil && !run.Refused {
-		for _, f := range run.Book {
-			e.bounceCount(f.Target, f.Err)
-		}
 		if r.OK() {
 			if len(r.Culprits) == 0 {
 				return trainOutcome{Done: true, AlreadyMerged: r.AlreadyMerged}

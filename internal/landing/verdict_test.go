@@ -195,7 +195,8 @@ func TestGateResultOutcome(t *testing.T) {
 		{verdict: GateAlreadyMerged, succeeded: true, onTheBase: true},
 		{verdict: GateMergedRemotely, changed: true, landed: true, onTheBase: true},
 		{verdict: GateMergedRemotely},
-		{verdict: GateVerifyFailed, changed: true},
+		{verdict: GateVerifyFailed, changed: true, landed: true, onTheBase: true},
+		{verdict: GateVerifyFailed},
 		{verdict: "unheard-of"},
 	} {
 		r := GateResult{Verdict: c.verdict, Changed: c.changed}

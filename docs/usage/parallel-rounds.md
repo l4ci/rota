@@ -1468,7 +1468,7 @@ gate again. If the base moved while the scratch tree verified, the verdict is `b
 landed; gate again. After the merge lands, the gate compares the landed tree with the verified one. When
 they match, that is the pass. When the base moved between the last check and the merge, the gate prints
 `VERIFY-AGAIN` and runs the checks once more on the landed base; a red result there is `verify-failed`
-with `data.changed` true, and you fix forward with a new PR. With `test.fullWhere` set to `ci`, CI
+with `data.changed` true, and you fix forward with a new PR. The merged PR's item is booked as landed. With `test.fullWhere` set to `ci`, CI
 checks the merge result first and nothing lands when it fails.
 
 After landing, the gate's pass text, JSON `sha` and posted report identify the PR's
