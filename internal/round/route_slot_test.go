@@ -148,3 +148,26 @@ func TestParkMergedPutsAMilestoneSlotOnItsRegisteredBase(t *testing.T) {
 		t.Errorf("base %q, milestone work in the checkout: %v", s.Base(), milestoneFile(f, "ben"))
 	}
 }
+
+// A milestone that landed and lost its branch cannot judge the slot any more:
+// its registered base does.
+func TestAssignTakesASlotRoutedToADeletedMilestone(t *testing.T) {
+	for _, local := range []string{"local branch kept", "local branch deleted"} {
+		t.Run(local, func(t *testing.T) {
+			f, _ := servedMilestone(t)
+			parkOnRoute(t, f)
+			gittest.Run(t, f.root, "merge", "-q", "--ff-only", "milestone/M01")
+			gittest.Run(t, f.root, "push", "-q", "origin", "main")
+			tracking := gittest.Run(t, f.root, "rev-parse", "origin/milestone/M01")
+			gittest.Run(t, f.root, "push", "-q", "origin", "--delete", "milestone/M01")
+			if local == "local branch kept" { // another clone deleted it: the tracking ref stays
+				gittest.Run(t, f.root, "update-ref", "refs/remotes/origin/milestone/M01", tracking)
+			} else {
+				gittest.Run(t, f.root, "branch", "-q", "-D", "milestone/M01")
+			}
+			if _, err := f.assign("60", "ben", nil); err != nil {
+				t.Fatalf("the slot's commits are on main: %v", err)
+			}
+		})
+	}
+}

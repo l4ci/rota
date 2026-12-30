@@ -1,6 +1,7 @@
 package round
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -133,5 +134,108 @@ func TestTransferFromTheHumanRefusesAHandedOffBranchWithUnpushedCommits(t *testi
 	}
 	if got := gitIn(t, f.root, "rev-parse", branch); got != tip || f.slot("dana").Task() != "" {
 		t.Errorf("something moved: %s at %s (was %s), dana holds %q", branch, got, tip, f.slot("dana").Task())
+	}
+}
+
+// handoffFrom posts a handoff comment that names branch on issue id as author.
+func (f *moveFx) handoffFrom(id, author, branch string) {
+	f.be.comments[id] = append(f.be.comments[id], (handoff{verb: "transfer", from: "ben", round: 1, branch: branch}).body())
+	if f.be.kinds == nil {
+		f.be.kinds = map[string][]string{}
+	}
+	for len(f.be.kinds[id]) < len(f.be.comments[id]) {
+		f.be.kinds[id] = append(f.be.kinds[id], "feedback")
+	}
+	if f.be.authors == nil {
+		f.be.authors = map[string][]string{}
+	}
+	for len(f.be.authors[id]) < len(f.be.comments[id]) {
+		f.be.authors[id] = append(f.be.authors[id], "")
+	}
+	f.be.authors[id][len(f.be.authors[id])-1] = author
+}
+
+// Anyone can comment on a public issue: only a trusted author's handoff names
+// the branch, so a stranger's newer one does not hide it.
+func TestTransferFromTheHumanIgnoresAStrangersHandoff(t *testing.T) {
+	f := newMoveFx(t)
+	branch := f.slot("ben").Branch()
+	if _, err := f.transfer("12", HumanTarget, nil); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, f.root, "push", "-q", "origin", "main:refs/heads/mallory/12-trap")
+	f.handoffFrom("12", "mallory", "mallory/12-trap")
+	res, err := f.transfer("12", "dana", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Branch != branch || !f.has("dana", "ben-work.txt") {
+		t.Errorf("branch = %s, want the trusted handoff's %s", res.Branch, branch)
+	}
+}
+
+// Assign's brief reads the same branch: neither a stranger's name nor one git
+// would refuse reaches the worker.
+func TestAssignBriefNamesOnlyATrustedValidHandoffBranch(t *testing.T) {
+	for _, c := range []struct{ author, branch string }{
+		{"mallory", "mallory/13-trap"}, {"ann", "ben/13-*"}, {"ann", "--upload-pack=x"}, {"ann", "@{-1}"},
+	} {
+		t.Run(c.author+" "+c.branch, func(t *testing.T) {
+			f := newMoveFx(t)
+			f.handoffFrom("13", c.author, c.branch)
+			f.host.sent = ""
+			if _, err := f.assign("13", "dana"); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(f.host.sent, "An earlier worker handed this issue back") {
+				t.Errorf("the brief names %q", c.branch)
+			}
+		})
+	}
+	f := newMoveFx(t)
+	f.handoffFrom("13", "ann", "ben/13-ok")
+	f.host.sent = ""
+	if _, err := f.assign("13", "dana"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.host.sent, "pushed on branch ben/13-ok") {
+		t.Error("a trusted handoff's branch must be named")
+	}
+}
+
+// A handed-off branch name with a glob would match other branches.
+func TestTransferFromTheHumanRefusesAGlobAsTheHandedOffBranch(t *testing.T) {
+	f := newMoveFx(t)
+	if _, err := f.transfer("12", HumanTarget, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.handoffFrom("12", "ann", "ben/12-*")
+	res, err := f.transfer("12", "dana", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(res.Branch, "dana/12-") {
+		t.Errorf("branch = %s, want a fresh one", res.Branch)
+	}
+}
+
+// A transfer from the human that failed after the check-out runs again: the
+// receiver's commits are the handed-off branch's own.
+func TestTransferFromTheHumanReRunsAfterAFailureBeforeTheBind(t *testing.T) {
+	f := newMoveFx(t)
+	branch := f.slot("ben").Branch()
+	if _, err := f.transfer("12", HumanTarget, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.forge.removeErr = errors.New("label service down")
+	if _, err := f.transfer("12", "dana", nil); err == nil {
+		t.Fatal("the label failure must surface")
+	}
+	f.forge.removeErr = nil
+	if _, err := f.transfer("12", "dana", nil); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+	if s := f.slot("dana"); s.Task() != "12" || s.Branch() != branch || !f.has("dana", "ben-work.txt") {
+		t.Errorf("dana holds %q on %s", s.Task(), s.Branch())
 	}
 }

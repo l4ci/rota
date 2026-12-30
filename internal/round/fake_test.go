@@ -451,6 +451,12 @@ func (f *fakeRemote) Comments(ref, kind string) ([]backlog.Comment, error) {
 	return out, nil
 }
 
+// TrustedComments leaves out the stranger CanPush refuses.
+func (f *fakeRemote) TrustedComments(ref, kind string) ([]backlog.Comment, error) {
+	cs, err := f.Comments(ref, kind)
+	return slices.DeleteFunc(cs, func(c backlog.Comment) bool { return c.Who == "mallory" }), err
+}
+
 func (f *fakeRemote) NoteGet(string, string) (string, bool, error) { return "", false, nil }
 func (f *fakeRemote) NotePut(string, string, string) (bool, error) { return false, nil }
 func (f *fakeRemote) NoteRm(string, string) (bool, error)          { return false, nil }

@@ -208,6 +208,9 @@ func (f *File) Comments(ref, kind string) ([]Comment, error) {
 	return out, nil
 }
 
+// TrustedComments is Comments: the log is the project's own file.
+func (f *File) TrustedComments(ref, kind string) ([]Comment, error) { return f.Comments(ref, kind) }
+
 // today is the injected day clock, time.Now when none is set.
 func (f *File) today() time.Time {
 	if f.Today != nil {

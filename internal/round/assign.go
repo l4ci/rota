@@ -740,7 +740,7 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 				attemptBase = tip
 			}
 		}
-		if hb := latestHandoffBranch(be, id); hb != "" {
+		if hb := e.latestHandoffBranch(ctx, root, be, id); hb != "" {
 			// The brief sends the worker to the handed-back branch: its commits
 			// reach the new branch with the earlier attempt's trailers.
 			attemptBase = e.branchTip(ctx, root, hb)
@@ -840,7 +840,7 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 	steps = append(steps, []step{
 		// 7. The slot onto its issue branch.
 		{name: "reset the slot onto its branch", do: func() error {
-			if err := e.cutOnRoute(root, agent, id, res.Branch, run.base, run.tag, run.from); err != nil {
+			if err := e.cutOnRoute(ctx, root, agent, id, res.Branch, run.base, run.tag, run.from); err != nil {
 				var we *exitcode.Error
 				if errors.As(err, &we) && we.Exit == exitcode.ExitRefused {
 					return blocked(blockedby.SlotBusy, "%s", we.Message)

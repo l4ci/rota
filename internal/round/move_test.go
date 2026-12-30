@@ -1166,7 +1166,7 @@ func TestLatestHandoffBranchReadsLegacyMarker(t *testing.T) {
 	b := &fakeRemote{comments: map[string][]string{
 		"#5": {"**hv handoff** (return, from ben)\nBranch: `ben/5-x`\n\n<!-- hv:handoff ben@1 -->"},
 	}}
-	if got := latestHandoffBranch(b, "#5"); got != "ben/5-x" {
+	if got := (Env{Git: git.Exec}).latestHandoffBranch(bg, t.TempDir(), b, "#5"); got != "ben/5-x" {
 		t.Errorf("branch %q", got)
 	}
 }
