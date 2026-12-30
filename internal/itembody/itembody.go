@@ -136,8 +136,32 @@ func Acceptance(text string) (heading, start, end int, ok bool) {
 	return loc[0], loc[1], v.sectionEnd(loc[0], loc[1]), true
 }
 
-// IsAcceptance reports whether a section name means the acceptance section.
-func IsAcceptance(name string) bool { return sectionHeading(name) == AcceptanceHeadRe }
+// IsAcceptance reports whether SetSection(text, name, ...) writes the acceptance
+// section.
+func IsAcceptance(text, name string) bool {
+	_, acceptance := viewBody(text).named(name)
+	return acceptance
+}
+
+// named finds the heading SetSection edits for name, nil when there is none,
+// and whether that is the acceptance section. A variant name that is the text
+// of another heading means that heading, so it cannot overwrite the criteria.
+func (v bodyView) named(name string) (loc []int, acceptance bool) {
+	head := sectionHeading(name)
+	loc = v.heading(head, 0)
+	if head != AcceptanceHeadRe {
+		return loc, false
+	}
+	words := strings.Fields(strings.TrimRight(name, ": \t"))
+	if len(words) == 1 {
+		return loc, true // plain "acceptance" always means the section itself
+	}
+	own := regexp.MustCompile(`(?mi)^#{1,6}[ \t]+` + strings.Join(words, `[ \t]+`) + `[ \t]*:?[ \t]*\r?$`)
+	if o := v.heading(own, 0); o != nil && o[0] != loc[0] {
+		return o, false
+	}
+	return loc, true
+}
 
 // Sections is every section under head, in order. A bundle's issue bodies are
 // joined, so the joined text can hold one Files section per issue.
@@ -245,16 +269,14 @@ func appendBullets(body []byte, heading string, items []string) []byte {
 // SetSection replaces the content of the "## name" section of text, or appends
 // the section when text has none. The heading may be of any level and any
 // case; a replaced heading keeps its spelling, a new one is written as
-// "## Name". The acceptance section is the exception: any name and heading
-// AcceptanceHeadRe accepts means it, and its heading is written as
-// AcceptanceHeading. The section ends where sectionEnd says, the rule Section reads by. Everything
+// "## Name". The acceptance section is the exception: any name
+// AcceptanceHeadRe accepts means it unless another heading has that name, and
+// its heading is written as AcceptanceHeading. The section ends where sectionEnd says, the rule Section reads by. Everything
 // outside it is untouched. content is trimmed of surrounding newlines.
 func SetSection(text, name, content string) string {
 	content = strings.Trim(content, "\n")
-	head := sectionHeading(name)
-	acceptance := head == AcceptanceHeadRe
 	v := viewBody(text)
-	loc := v.heading(head, 0)
+	loc, acceptance := v.named(name)
 	if loc != nil && acceptance {
 		if i := strings.IndexByte(text[loc[1]:], '\n'); i >= 0 {
 			loc[1] += i
