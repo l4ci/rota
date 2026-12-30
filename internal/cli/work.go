@@ -296,8 +296,8 @@ func workClaims(be backlog.Backend, items []*workItem, branch string) (changed b
 }
 
 // workClassify splits the dirty paths into tool siblings, per-item design and
-// plan artifacts, and everything else. The repository's own linked worktrees
-// are left out. r.Dir is the work tree root.
+// plan artifacts, and everything else. The repository's own untracked
+// linked worktrees are left out. r.Dir is the work tree root.
 func workClassify(ctx context.Context, r git.Repo, ids []string) (tool []string, artifacts map[string][]string, user []string, err error) {
 	artifacts = map[string][]string{}
 	res, err := r.Run(ctx, "status", "--porcelain", "-z", "-uall")
@@ -324,7 +324,10 @@ func workClassify(ctx context.Context, r git.Repo, ids []string) (tool []string,
 	for _, w := range git.ParseWorktrees(wts.Stdout) {
 		linked[filepath.Clean(w.Path)] = true
 	}
-	paths = slices.DeleteFunc(paths, func(p string) bool { return linked[filepath.Join(r.Dir, p)] })
+	// Only an untracked directory ends in "/": a worktree in the index is a change.
+	paths = slices.DeleteFunc(paths, func(p string) bool {
+		return strings.HasSuffix(p, "/") && linked[filepath.Join(r.Dir, p)]
+	})
 	lsr, err := r.Run(ctx, "ls-files", "-z")
 	if err != nil {
 		return nil, nil, nil, gitErr(err)

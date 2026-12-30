@@ -337,6 +337,23 @@ func TestWorkStartSecondWorktree(t *testing.T) {
 		t.Fatalf("second item %v", d)
 	}
 
+	// The worktree in the index is a real change: staged as a gitlink, and
+	// staged for removal once a commit recorded it.
+	wt := ".claude/worktrees/rota/b01-first"
+	refuses := func(state string) {
+		t.Helper()
+		d := runOKWith(t, workDeps(""), root, ExitFailed, "work", "start", "B03")
+		if want := []any{wt}; !reflect.DeepEqual(list(d, "dirty"), want) {
+			t.Fatalf("%s: dirty = %v, want %v", state, list(d, "dirty"), want)
+		}
+	}
+	gittest.Run(t, root, "add", wt)
+	refuses("staged gitlink")
+	gittest.Run(t, root, "commit", "-q", "-m", "embedded")
+	gittest.Run(t, root, "rm", "-q", "--cached", wt)
+	refuses("staged removal")
+	gittest.Run(t, root, "reset", "-q", "--hard", "HEAD~1")
+
 	// Neither a loose file nor an unregistered repository beside them is ours.
 	write(t, filepath.Join(root, ".claude", "worktrees", "notes.md"), "mine\n")
 	gittest.Init(t, filepath.Join(root, ".claude", "worktrees", "clone"), "main")
