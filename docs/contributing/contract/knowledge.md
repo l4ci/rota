@@ -19,7 +19,7 @@ Every verb that rewrites S's KNOWLEDGE.md (`knowledge add`, `amend`, `replace`, 
 
 Local `knowledge hit` takes that same markdown lock before the hit-buffer lock and holds both through stored-title validation and append. Identity edits therefore fold every accepted older hit before changing its owner: removal cannot leave a late hit that recreates the deleted tier record, renames and retitles carry hits to the surviving owner, and manual tier overrides follow older hits. A hit that reaches validation after its owner changed refuses the old identity. Standalone `tier fold` keeps its buffer-only locking and takes no lock when nothing is buffered.
 
-One repository has one hit buffer per scope, in the main checkout's `.rota/` (a project below the repository top keeps its place there). A linked worktree checks a hit against its own KNOWLEDGE.md and appends to that shared buffer, so the hit outlives the worktree. Without a git repository, or when the main checkout has no `.rota/` for the project, the buffer stays under the project's own root. KNOWLEDGE.md and the sidecar stay per checkout. In a linked worktree `tier fold` refuses, and `rename-topic`, `replace`, `rm` and `tier set` edit only that worktree's files and do not fold: the ordering above holds between commands in the main checkout only.
+One repository has one hit buffer per scope, in the main checkout's `.rota/` (a project below the repository top keeps its place there). A linked worktree checks a hit against its own KNOWLEDGE.md and appends to that shared buffer, so the hit outlives the worktree. Without a git repository, or when the main checkout has no `.rota/` for the project, the buffer stays under the project's own root. KNOWLEDGE.md and the sidecar stay per checkout. In a linked worktree `tier fold` refuses, and `rename-topic`, `replace`, `rm` and `tier set` edit only that worktree's files and do not fold: the ordering above holds between commands in the main checkout only. `tier set --tier provisional` there refuses while hits for that bullet are buffered, because they would promote it again on the next read.
 
 ### Local tier identity
 
@@ -182,7 +182,7 @@ note: the title is read as `knowledge hit` reads it (#4307): matched case-insens
 rota knowledge tier set --topic <T> --title <S> --tier provisional|confirmed|deprecated
 repo: scoped (scope S)
 data: {"topic": string, "title": string, "tier": string, "previousTier"?: string, "changed": bool}
-exit: 2 when a flag is missing or `--tier` is not one of the three values
+exit: 2 when a flag is missing or `--tier` is not one of the three values; 4 for `--tier provisional` in a linked worktree while the main checkout's buffer holds hits for the bullet (`blockedBy: "worktree"`, nothing is written; the message names the main checkout)
 old: hv-knowledge-tier [--repo <name>] --set --topic <T> --title <S> --tier <t>    (`--tier` is always emitted after `--set`)
 shim: `previousTier` and `changed` come from a `--get` call made before the `--set`.
 note: `--tier` is a plain value here and a filter only in `tier list`. Its meaning no longer depends on flag order, because each sub-verb fixes it. Setting a bullet with no sidecar entry creates it with hits 0, with `previousTier` absent when there was none. Topic `Glossary` is a no-op with `changed: false` and exit 0.

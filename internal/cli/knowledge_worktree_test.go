@@ -63,6 +63,40 @@ func TestKnowledgeWorktreeHitFoldsInMainCheckout(t *testing.T) {
 	}
 }
 
+// The shared hits outlive a demotion made in a worktree and would promote the
+// bullet again at the next read, so it is refused while they are buffered.
+func TestKnowledgeWorktreeDemotionRefusedWhileHitsAreBuffered(t *testing.T) {
+	main, wt := knWorktree(t, "")
+	set := func(title, tier string) knOut {
+		return knNew(t, wt, "", "--json", "knowledge", "tier", "set", "--topic", "Architecture", "--title", title, "--tier", tier)
+	}
+	for range 3 {
+		knOK(t, main, "knowledge", "hit", "--topic", "Architecture", "--title", "Beta rule")
+	}
+	sidecar := filepath.Join(wt, ".rota", "knowledge-tier.json")
+	before, err := os.ReadFile(sidecar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := set("beta rule", "provisional")
+	if got.rc != ExitRefused || !strings.Contains(got.stdout, `"blockedBy": "worktree"`) || !strings.Contains(got.stdout+got.stderr, main) {
+		t.Errorf("demotion = %+v, want a refusal naming %s", got, main)
+	}
+	if after, err := os.ReadFile(sidecar); err != nil || string(after) != string(before) {
+		t.Errorf("refused set wrote the sidecar: %s (%v)", after, err)
+	}
+	// Another bullet has no buffered hits, and no hit undoes the other tiers.
+	if got := set("Alpha rule", "provisional"); got.rc != 0 {
+		t.Errorf("demotion without buffered hits = %+v", got)
+	}
+	if got := set("Beta rule", "deprecated"); got.rc != 0 {
+		t.Errorf("deprecate = %+v", got)
+	}
+	if got := knOK(t, wt, "knowledge", "tier", "get", "--topic", "Architecture", "--title", "Beta rule"); !strings.Contains(got, "deprecated") {
+		t.Errorf("deprecated bullet reads %q", got)
+	}
+}
+
 // A worktree can hit a bullet main does not have yet: main's fold drops it and
 // says so, rather than track a title no bullet holds.
 func TestKnowledgeFoldReportsDroppedHits(t *testing.T) {

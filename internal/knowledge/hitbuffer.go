@@ -365,12 +365,47 @@ func (s Store) foldBeforeEdit(scope string) error {
 	return nil
 }
 
+// refuseSharedHits refuses in a linked worktree while the main checkout's
+// buffer holds hits for the bullet with this stored title.
+func (s Store) refuseSharedHits(scope, topic, title string) error {
+	root := s.hitsRoot()
+	if root == s.Root {
+		return nil
+	}
+	p, err := s.TierPath(scope)
+	if err != nil {
+		return err
+	}
+	sc, err := LoadSidecar(p)
+	if err != nil {
+		return err
+	}
+	hp, err := s.HitsPath(scope)
+	if err != nil {
+		return err
+	}
+	hits, err := unfoldedHits(sc, hp)
+	if err != nil {
+		return err
+	}
+	owners, err := s.hitOwners(scope)
+	if err != nil {
+		return err
+	}
+	for _, h := range hits {
+		if h, owned := owners.resolve(h); owned && h.Topic == topic && h.Title == title {
+			return fmt.Errorf("%w: buffered hits for '%s' would promote it again; set the tier in the main checkout: %s", ErrLinkedWorktree, title, root)
+		}
+	}
+	return nil
+}
+
 // FoldHits applies hits whose owners are unambiguous, drops hits no bullet
 // holds and keeps the ambiguous ones buffered for repair. It reads KNOWLEDGE.md
-// without its lock, which the identity edits that call it already hold. A receipt atomically records applied counts and any
-// remainder before the claimed file is rewritten; recovery never replays the
-// applied hits or loses the remainder. A linked worktree is refused with
-// ErrLinkedWorktree.
+// without its lock, which the identity edits that call it already hold. A
+// receipt atomically records applied counts and any remainder before the claimed
+// file is rewritten; recovery never replays the applied hits or loses the
+// remainder. A linked worktree is refused with ErrLinkedWorktree.
 func (s Store) FoldHits(scope string) (FoldResult, error) {
 	var res FoldResult
 	p, err := s.TierPath(scope)
