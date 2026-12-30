@@ -5,9 +5,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/config"
+	"github.com/l4ci/rota/internal/cycle"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/repos"
@@ -236,16 +238,23 @@ func gitGuardClean(fs *flag.FlagSet) RunFunc {
 			return Result{}, gitErr(err)
 		}
 		if isRepo {
-			dirty, _, err := r.Dirty(ctx)
+			// -uall: a collapsed untracked directory would hide what is in it.
+			st, err := r.Run(ctx, "status", "--porcelain", "-z", "-uall")
 			if err != nil {
 				return Result{}, gitErr(err)
 			}
-			if !dirty {
-				return Result{Data: jsonx.Obj("clean", true, "greenfield", false, "dirtyRepos", []string{}), Text: "clean"}, nil
-			}
+			dirty := git.StatusPaths(st.Stdout)
 			head, err := r.HasHead(ctx)
 			if err != nil {
 				return Result{}, gitErr(err)
+			}
+			// rota's own backlog files may stay uncommitted: a capture just wrote them.
+			if len(dirty) == 0 || head && !slices.ContainsFunc(dirty, func(p string) bool { return cycle.Classify(p, nil, nil) != cycle.Backlog }) {
+				text := "clean"
+				if len(dirty) > 0 {
+					text = "clean except rota's uncommitted backlog files: " + strings.Join(dirty, ", ")
+				}
+				return Result{Data: jsonx.Obj("clean", true, "greenfield", false, "dirtyRepos", []string{}), Text: text}, nil
 			}
 			res := Result{Data: jsonx.Obj("clean", false, "greenfield", !head, "dirtyRepos", []string{})}
 			if !head {

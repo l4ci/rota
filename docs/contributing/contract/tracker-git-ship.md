@@ -44,9 +44,10 @@ note: in a worker slot (`ROTA_SLOT`) the round routed to a milestone branch, `gi
 rota git guard clean [--context <text>]
 repo: scoped
 data: {"clean": bool, "greenfield": bool, "dirtyRepos": []string}
-exit: 1 when the tree is dirty (`clean: false`); 3 when the directory is not a git repo, or an umbrella root has no `repos.json`
+exit: 1 when the tree has a change other than rota's own backlog files (`clean: false`); 3 when the directory is not a git repo, or an umbrella root has no `repos.json`
 old: hv-guard-clean [<context>]  (`--context <text>` is the old free-text positional)
 shim: `clean` is true on old exit 0. `greenfield` is true when stderr carries the `fresh repo (no commits yet)` variant. `dirtyRepos` is the sub-repo list from the umbrella variant, else empty. Old exit 2 becomes 3.
+note: rota's own backlog files (defined under `rota work start`) may be uncommitted: the verb exits 0 with `clean: true` and its text names them. It commits nothing. A tool-generated sibling or a design or plan file still exits 1, and so does any file in a repo with no commit yet. Sub-repos walked from an umbrella root get no exception.
 note: `--context` only changes the stderr message (default `this command`). At an umbrella root the verb walks the registered sub-repos; `--repo` limits it to one.
 
 ### rota git guard feature-branch

@@ -10,6 +10,7 @@ import (
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/initproj"
 )
 
 // newRepo makes a repo in dir/name with one commit on branch.
@@ -108,6 +109,35 @@ func TestGitBase(t *testing.T) {
 		{name: "--repo", dir: u, args: []string{"git", "base", "--repo", "svc"}, data: b("trunk")},
 		{name: "masked", dir: masked, args: []string{"git", "base"}, data: b("main")},
 	})
+}
+
+// /rota-debug and /rota-refactor guard with this verb right after a capture, so
+// rota's own backlog files pass, and only those.
+func TestGitGuardCleanPassesBacklogFiles(t *testing.T) {
+	root := workRepo(t, "")
+	runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+	write(t, filepath.Join(root, ".gitignore"), initproj.MergeGitignore("", false))
+	gittest.Run(t, root, "commit", "-q", "-m", "ignore runtime files", "--", ".gitignore")
+	sub := filepath.Join(root, "src")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{root, sub} {
+		o := trRun(t, dir, "", "git", "guard", "clean")
+		if o.code != 0 || !strings.Contains(o.stdout, ".rota/BACKLOG.md, .rota/counters.json") {
+			t.Fatalf("from %s: %+v; want exit 0 naming the uncommitted files", dir, o)
+		}
+	}
+	// A toolchain sibling and a design still refuse: the skill sweeps those itself.
+	for _, p := range []string{"notes.txt", "Foo.gd.uid", ".rota/designs/B01.md"} {
+		write(t, filepath.Join(root, p), "x\n")
+		if o := trRun(t, root, "", "git", "guard", "clean"); o.code != ExitFailed {
+			t.Fatalf("%s: %+v; want exit 1", p, o)
+		}
+		if err := os.Remove(filepath.Join(root, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestGitGuardClean(t *testing.T) {

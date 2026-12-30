@@ -153,16 +153,16 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			}
 		}
 
-		var tool []string
+		var tool, own []string
 		artifacts := map[string][]string{}
 		if !registered {
 			var user []string
-			if tool, artifacts, user, err = workClassify(ctx, r, workIDs(items)); err != nil {
+			if tool, own, artifacts, user, err = workClassify(ctx, r, workIDs(items)); err != nil {
 				return Result{}, err
 			}
 			if len(user) > 0 {
 				return Result{Data: jsonx.Obj("dirty", user, "changed", false)},
-					Failed("uncommitted changes outside tool-generated siblings (%s); stash or commit before running /rota-work", strings.Join(user, ", "))
+					Failed("uncommitted changes outside tool-generated siblings and rota's backlog files (%s); stash or commit before running /rota-work", strings.Join(user, ", "))
 			}
 		}
 
@@ -205,6 +205,12 @@ func workStart(fs *flag.FlagSet) RunFunc {
 				}
 				swept = append(swept, tool...)
 			}
+			if len(own) > 0 {
+				if err := workCommit(ctx, r, own, "chore: record backlog changes"); err != nil {
+					return Result{}, err
+				}
+				swept = append(swept, own...)
+			}
 			for _, it := range items {
 				if paths := artifacts[it.id]; len(paths) > 0 {
 					if err := workCommit(ctx, r, paths, "chore: capture "+it.id+" "+workArtifactNames(paths)); err != nil {
@@ -239,10 +245,15 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		for _, it := range items {
 			parts = append(parts, it.id+" ("+it.claim+")")
 		}
+		text := "branch " + branch + "\nitems: " + strings.Join(parts, ", ")
+		if len(swept) > 0 {
+			// A swept backlog file may hold text the user typed: name what was committed.
+			text += "\ncommitted: " + strings.Join(swept, ", ")
+		}
 		return Result{
 			Data: jsonx.Obj("branch", branch, "base", base, "isolation", isolation, "worktree", wt,
 				"items", itemsOut(), "swept", swept, "changed", changed || len(swept) > 0),
-			Text: "branch " + branch + "\nitems: " + strings.Join(parts, ", "),
+			Text: text,
 		}, nil
 	}
 }
@@ -295,30 +306,30 @@ func workClaims(be backlog.Backend, items []*workItem, branch string) (changed b
 	return changed, nil
 }
 
-// workClassify splits the dirty paths into tool siblings, per-item design and
-// plan artifacts, and everything else. The repository's own untracked
+// workClassify splits the dirty paths into tool siblings, rota's own backlog
+// files, per-item design and plan artifacts, and everything else. The repository's own untracked
 // linked worktrees are left out. r.Dir is the work tree root.
-func workClassify(ctx context.Context, r git.Repo, ids []string) (tool []string, artifacts map[string][]string, user []string, err error) {
+func workClassify(ctx context.Context, r git.Repo, ids []string) (tool, own []string, artifacts map[string][]string, user []string, err error) {
 	artifacts = map[string][]string{}
 	res, err := r.Run(ctx, "status", "--porcelain", "-z", "-uall")
 	if err != nil {
-		return nil, nil, nil, gitErr(err)
+		return nil, nil, nil, nil, gitErr(err)
 	}
 	if res.ExitCode != 0 {
-		return nil, nil, nil, Unavailable("git status failed: %s", strings.TrimSpace(res.Stderr))
+		return nil, nil, nil, nil, Unavailable("git status failed: %s", strings.TrimSpace(res.Stderr))
 	}
 	paths := git.StatusPaths(res.Stdout)
 	if len(paths) == 0 {
-		return nil, artifacts, nil, nil
+		return nil, nil, artifacts, nil, nil
 	}
 	// A project whose .gitignore predates the worktree line shows each earlier
 	// cycle's worktree as an untracked directory; it is not a user change.
 	wts, err := r.Run(ctx, "worktree", "list", "--porcelain")
 	if err != nil {
-		return nil, nil, nil, gitErr(err)
+		return nil, nil, nil, nil, gitErr(err)
 	}
 	if wts.ExitCode != 0 {
-		return nil, nil, nil, Unavailable("git worktree list failed: %s", strings.TrimSpace(wts.Stderr))
+		return nil, nil, nil, nil, Unavailable("git worktree list failed: %s", strings.TrimSpace(wts.Stderr))
 	}
 	linked := map[string]bool{}
 	for _, w := range git.ParseWorktrees(wts.Stdout) {
@@ -330,7 +341,7 @@ func workClassify(ctx context.Context, r git.Repo, ids []string) (tool []string,
 	})
 	lsr, err := r.Run(ctx, "ls-files", "-z")
 	if err != nil {
-		return nil, nil, nil, gitErr(err)
+		return nil, nil, nil, nil, gitErr(err)
 	}
 	trackedSet := map[string]bool{}
 	for _, p := range strings.Split(lsr.Stdout, "\x00") {
@@ -341,6 +352,8 @@ func workClassify(ctx context.Context, r git.Repo, ids []string) (tool []string,
 		switch cycle.Classify(p, func(q string) bool { return trackedSet[q] }, ids) {
 		case cycle.ToolSibling:
 			tool = append(tool, p)
+		case cycle.Backlog:
+			own = append(own, p)
 		case cycle.Artifact:
 			id := artifact.ItemFileOwner(p, ids)
 			artifacts[id] = append(artifacts[id], p)
@@ -348,7 +361,7 @@ func workClassify(ctx context.Context, r git.Repo, ids []string) (tool []string,
 			user = append(user, p)
 		}
 	}
-	return tool, artifacts, user, nil
+	return tool, own, artifacts, user, nil
 }
 
 // workArtifactNames is "design", "plan" or "design and plan" for paths.
