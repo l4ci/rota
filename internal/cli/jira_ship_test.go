@@ -191,11 +191,22 @@ func TestShipPRMergeOnAKeyBasedTracker(t *testing.T) {
 			if got := mergeCalls(f); len(got) != 1 || !strings.Contains(got[0], "pr merge 2 ") || !strings.Contains(got[0], "--match-head-commit feedface") {
 				t.Errorf("merge calls %v", got)
 			}
-			if !strings.Contains(o.stdout, "rota issues close PROJ-1 --commit 0123456") {
-				t.Errorf("no word on the open issue: %s", o.stdout)
-			}
 			if is, err := j.Get(context.Background(), "PROJ-1", false); err != nil || is.State != "open" {
 				t.Errorf("PROJ-1 %+v, %v; want it open", is, err)
+			}
+
+			// The printed command closes the issue as it stands, although the
+			// merge commit is not in this clone, and clears the state label.
+			_, cmd, _ := strings.Cut(o.stdout, "run `rota ")
+			cmd, _, _ = strings.Cut(cmd, "`")
+			if cmd != "item complete PROJ-1 --commit 0123456" {
+				t.Fatalf("printed command %q in %s", cmd, o.stdout)
+			}
+			if o := trRunWith(t, deps, work, "", strings.Fields(cmd)...); o.code != 0 {
+				t.Fatalf("%s: %+v", cmd, o)
+			}
+			if is, err := j.Get(context.Background(), "PROJ-1", false); err != nil || is.State != "closed" || len(is.Labels) != 0 {
+				t.Errorf("PROJ-1 %+v, %v; want it closed without labels", is, err)
 			}
 		})
 	}
