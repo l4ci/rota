@@ -21,6 +21,7 @@ import (
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -186,7 +187,7 @@ func itemCreate(fs *flag.FlagSet) RunFunc {
 	tag := fs.String("tag", "", "P0..P3 (bugs) or Major|Minor|Cosmetic (features)")
 	desc := fs.String("desc", "", "one-line description")
 	bodyFile := fs.String("body-file", "", "detail file content, path or - for stdin")
-	dependsOn := fs.String("depends-on", "", "items that must close first, comma or space separated (#N, or an ID like B07); written as a ## Depends on section")
+	dependsOn := fs.String("depends-on", "", "items that must close first, comma or space separated (#N, a tracker key like PROJ-123, or an ID like B07); written as a ## Depends on section")
 	rawFile := fs.String("raw-file", "", "a preformatted bullet to append verbatim, path or - for stdin")
 	batchFile := fs.String("batch-file", "", "a JSON array of records (kind, title, tag, desc, body, dependsOn, related, milestone, repos, subsystem, captured), filed in order; path or - for stdin")
 	force := fs.Bool("force", false, "file even when the title was filed in the last 10 minutes, or a batch holds more than 25 records")
@@ -243,7 +244,8 @@ func itemCreate(fs *flag.FlagSet) RunFunc {
 			return Result{Data: data, Text: res.ID}, nil
 		}
 		req := backlog.CaptureRequest{Kind: *kind, Title: *title, Tag: *tag, Desc: *desc,
-			Fields: map[string]string{}, Given: given, DependsOn: *dependsOn, DependsGiven: given["depends-on"]}
+			Fields: map[string]string{}, Given: given, DependsOn: *dependsOn, DependsGiven: given["depends-on"],
+			Project: issueProject(c, root)}
 		for n, v := range named {
 			req.Fields[n] = *v
 		}
@@ -291,6 +293,11 @@ func itemCreate(fs *flag.FlagSet) RunFunc {
 			return Result{Data: data, Text: res.ID}, nil
 		})
 	}
+}
+
+// issueProject is the key prefix of root's key-based tracker, "" elsewhere.
+func issueProject(c *Ctx, root string) string {
+	return tracker.SettingsFromConfig(c.projectConfig(root)).ProjectKey()
 }
 
 func createTemplateWarnings(id string, in backlog.CreateInput) []string {
@@ -348,6 +355,7 @@ func itemCreateBatch(c *Ctx, root, path string, force bool) (Result, error) {
 	if len(recs) == 0 {
 		return Result{}, Usage("--batch-file holds no records")
 	}
+	project := issueProject(c, root)
 	ins := make([]backlog.CreateInput, len(recs))
 	for i, r := range recs {
 		if err := backlog.CheckTitleWords(r.Title); err != nil {
@@ -367,7 +375,7 @@ func itemCreateBatch(c *Ctx, root, path string, force bool) (Result, error) {
 		}
 		in, err := backlog.BuildCreateInput(backlog.CaptureRequest{Kind: r.Kind, Title: r.Title, Tag: r.Tag, Desc: r.Desc,
 			Fields: fields, Given: given, Body: []byte(r.Body), HasBody: r.Body != "",
-			DependsOn: r.DependsOn, DependsGiven: r.DependsOn != ""})
+			DependsOn: r.DependsOn, DependsGiven: r.DependsOn != "", Project: project})
 		if err != nil {
 			return backlogFail(fmt.Errorf("record %d: %w", i+1, err))
 		}
