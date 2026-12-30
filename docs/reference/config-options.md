@@ -164,7 +164,7 @@ Every key, by group. Scope is the layer the key belongs in, with the file `rota 
 
 | Key | Scope | Type | Default | Values | Description |
 |-----|-------|------|---------|--------|-------------|
-| `umbrella.enabled` | project (tracked) | bool | `false` |  | Umbrella mode: .rota/ stays at the umbrella and verbs operate per registered sub-repo. Turning it off keeps .rota/repos.json. |
+| `umbrella.enabled` | project (tracked) | bool | `false` |  | Informational: rota init umbrella sets it. Umbrella mode is on while .rota/repos.json registers a sub-repo, whatever this key says. |
 
 ### rota
 

@@ -203,7 +203,7 @@ var Keys = []Key{
 	k("docs.afterWork", ScopeTaste, false, false, TypeBool, "Whether /rota-ship runs the docs after-work flow and /rota-release nudges or dispatches it when their primary action finishes."),
 	projectOwned(k("git.baseBranch", ScopeProject, "", true, TypeString, "Base branch the skills merge into and diff against. Empty auto-detects it.")),
 	k(GitRemoteKey, ScopeProject, "origin", false, TypeString, "Git remote round workers fetch from and push to: worker done, gate and train compare branches against it, and the worker contract names it. Set it when origin is not the remote that holds the PRs."),
-	projectOwned(k(UmbrellaEnabledKey, ScopeProject, false, true, TypeBool, "Umbrella mode: .rota/ stays at the umbrella and verbs operate per registered sub-repo. Turning it off keeps .rota/repos.json.")),
+	projectOwned(k(UmbrellaEnabledKey, ScopeProject, false, true, TypeBool, "Informational: rota init umbrella sets it. Umbrella mode is on while .rota/repos.json registers a sub-repo, whatever this key says.")),
 	projectOwned(k(VersionKey, ScopeProject, "", true, TypeString, "Release of rota that wrote this config. Managed by rota init and rota update; do not set it by hand.")),
 	k("issues.labels.inProgress", ScopeProject, labels.InProgress, false, TypeString, "Tracker label for an item a worker holds."),
 	k("issues.labels.needsReview", ScopeProject, labels.NeedsReview, false, TypeString, "Tracker label for an item whose work awaits review."),
