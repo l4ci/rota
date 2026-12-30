@@ -410,6 +410,8 @@ type Finding struct {
 	// handle the pane has now (its tab, or the pane when the tab is shared)
 	// and from the one the registry records.
 	to, from string
+	// pane is the pane of a tab-moved finding's agent.
+	pane string
 	// tag is the issue's milestone tag the repair records on the slot.
 	tag string
 }

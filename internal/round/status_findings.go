@@ -79,7 +79,7 @@ func (e Env) hostFindings(ctx context.Context, root string, rows []*Row, views m
 				if agents[i].Tab == r.Tab {
 					detail = fmt.Sprintf("recorded tab %s now holds other panes; pane %s is not alone in it", r.Tab, agents[i].Pane)
 				}
-				findings = append(findings, Finding{Kind: TabMoved, Slot: r.Name, Detail: detail, Repair: "record " + cur, from: r.Tab, to: cur})
+				findings = append(findings, Finding{Kind: TabMoved, Slot: r.Name, Detail: detail, Repair: "record " + cur, from: r.Tab, to: cur, pane: agents[i].Pane})
 			}
 		} else if r.Registered && r.Tab != "" {
 			// A runtime restart can orphan Orca handles while their processes

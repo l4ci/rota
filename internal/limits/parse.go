@@ -15,31 +15,31 @@ import (
 const maxResetAhead = 8 * 24 * time.Hour
 
 var resetRe = regexp.MustCompile(`(?i)\b(?:resets?|try again)\s+(?:at\s+|on\s+)?` +
-	`(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:at\s+)?)?` +
+	`(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(?:(\d{4}),?\s+)?(?:at\s+)?)?` +
 	`(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b(?:\s*\(([A-Za-z_]+(?:/[A-Za-z_+\-0-9]+)*)\))?`)
 
 var months = map[string]time.Month{"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
 	"jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
 
 // ParseReset reads a reset time out of limit text: `resets 3pm`, Codex's
-// `try again at 3:42 PM`, `resets at
+// `try again at 3:42 PM` and `try again at Oct 9th, 2026 9:05 AM`, `resets at
 // 3:30pm (Europe/Berlin)`, `resets at 15:00`, `resets Oct 5, 3pm`. A bare
 // time is the next such time after now in loc (or the zone the text names); a
-// date is the next such date. It is false when the text has no time, or the
-// time lies more than 8 days ahead.
+// date without a year is the next such date. It is false when the text has no
+// time, or the time lies more than 8 days ahead.
 func ParseReset(text string, now time.Time, loc *time.Location) (time.Time, bool) {
 	if loc == nil {
 		loc = time.Local
 	}
 	for _, m := range resetRe.FindAllStringSubmatch(text, -1) {
-		hour, _ := strconv.Atoi(m[3])
+		hour, _ := strconv.Atoi(m[4])
 		min := 0
-		if m[4] != "" {
-			min, _ = strconv.Atoi(m[4])
+		if m[5] != "" {
+			min, _ = strconv.Atoi(m[5])
 		}
-		ampm := strings.ToLower(m[5])
+		ampm := strings.ToLower(m[6])
 		switch {
-		case ampm == "" && m[4] == "":
+		case ampm == "" && m[5] == "":
 			continue // a bare number is not a time
 		case ampm != "" && (hour < 1 || hour > 12):
 			continue
@@ -52,8 +52,8 @@ func ParseReset(text string, now time.Time, loc *time.Location) (time.Time, bool
 			continue
 		}
 		l := loc
-		if m[6] != "" {
-			if zl, err := time.LoadLocation(m[6]); err == nil {
+		if m[7] != "" {
+			if zl, err := time.LoadLocation(m[7]); err == nil {
 				l = zl
 			}
 		}
@@ -61,8 +61,12 @@ func ParseReset(text string, now time.Time, loc *time.Location) (time.Time, bool
 		var t time.Time
 		if m[1] != "" {
 			day, _ := strconv.Atoi(m[2])
-			t = time.Date(n.Year(), months[strings.ToLower(m[1])], day, hour, min, 0, 0, l)
-			if t.Before(n) {
+			year := n.Year()
+			if m[3] != "" {
+				year, _ = strconv.Atoi(m[3])
+			}
+			t = time.Date(year, months[strings.ToLower(m[1])], day, hour, min, 0, 0, l)
+			if m[3] == "" && t.Before(n) {
 				t = t.AddDate(1, 0, 0)
 			}
 		} else {

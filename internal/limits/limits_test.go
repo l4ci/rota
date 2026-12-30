@@ -279,6 +279,49 @@ func TestDismissedLimitLineIsJudgedAgainOnNewReading(t *testing.T) {
 	}
 }
 
+// With an event feed only the first pass sweeps, and a stopped pane sends no
+// second match: the watcher itself reads a dismissed pane again, and no other.
+func TestDismissedMatchIsReadAgainWithoutASweep(t *testing.T) {
+	r := slotRig(t)
+	r.meters["a"] = Reading{Known: true}
+	r.build()
+	var captured []string
+	r.w.Capture = func(_ context.Context, t Target) string {
+		captured = append(captured, t.Session)
+		return r.panes[t.Session]
+	}
+	r.step(false, Match{Session: "ben", Text: r.panes["ben"]})
+	r.meters["a"] = Reading{Known: true, Cooling: true, ResetsAt: t0.Add(2 * time.Hour), Window: usagelimit.WindowFiveHour}
+	r.step(false)
+	if e := r.only(); e.Session != "ben" || e.Source != SourceData {
+		t.Fatalf("entry %+v", e)
+	}
+	captured = nil
+	r.step(false)
+	if len(captured) != 0 {
+		t.Fatalf("captured %v after the limit was recorded", captured)
+	}
+}
+
+func TestDismissedPaneIsLeftAloneOnceTheLineIsGone(t *testing.T) {
+	r := slotRig(t)
+	r.meters["a"] = Reading{Known: true}
+	r.build()
+	var captured []string
+	r.w.Capture = func(_ context.Context, t Target) string {
+		captured = append(captured, t.Session)
+		return r.panes[t.Session]
+	}
+	r.step(false, Match{Session: "ben", Text: r.panes["ben"]})
+	r.panes["ben"] = "working...\n"
+	captured = nil
+	r.step(false)
+	r.step(false)
+	if len(captured) != 1 || captured[0] != "ben" || len(r.entries()) != 0 {
+		t.Fatalf("captured %v, entries %v", captured, r.entries())
+	}
+}
+
 func TestTextWithoutDataParsesResetOrFallsBack(t *testing.T) {
 	// no rateLimits and no meter: a pane match on the orchestrator
 	r := newRig(t)
@@ -559,8 +602,10 @@ func TestParseReset(t *testing.T) {
 		{"resets 3pm (Europe/Berlin)", time.UTC, "2026-10-03T13:00:00Z", true},
 		{"resets 3pm", berlin, "2026-10-03T13:00:00Z", true},
 		{"resets Oct 5, 3pm", time.UTC, "2026-10-05T15:00:00Z", true},
-		{"resets Oct 20, 3pm", time.UTC, "", false}, // more than 8 days ahead
-		{"resets Oct 1, 3pm", time.UTC, "", false},  // next year, far ahead
+		{"try again at Oct 9th, 2026 9:05 AM.", time.UTC, "2026-10-09T09:05:00Z", true}, // Codex, reset not today
+		{"try again at Oct 5th, 2025 9:05 AM.", time.UTC, "", false},                    // the printed year counts
+		{"resets Oct 20, 3pm", time.UTC, "", false},                                     // more than 8 days ahead
+		{"resets Oct 1, 3pm", time.UTC, "", false},                                      // next year, far ahead
 		{"resets in 2 hours", time.UTC, "", false},
 		{"resets at 25:00", time.UTC, "", false},
 		{"resets at 13pm", time.UTC, "", false},

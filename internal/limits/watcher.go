@@ -115,7 +115,8 @@ type Deps struct {
 	// at a supervisor with nothing to receive it.
 	InGap func() bool
 	// Poll: capture every target on every pass. Without it text arrives as
-	// Matches (herdr), and the first pass alone sweeps the panes.
+	// Matches (herdr), the first pass alone sweeps the panes, and later ones
+	// capture only a pane whose limit line was dismissed.
 	Poll bool
 	// Tick is the longest wait between passes.
 	Tick time.Duration
@@ -135,6 +136,11 @@ type Watcher struct {
 	// typed holds the entries whose resume prompt was typed but whose resolved
 	// status could not be saved, so the prompt is not typed again every pass.
 	typed map[string]bool
+
+	// dismissed holds the sessions whose limit line the meter contradicted. The
+	// reading may predate the limit and a stopped pane sends no new match, so
+	// later passes capture these panes until the line is recorded or gone.
+	dismissed map[string]bool
 }
 
 // New builds a watcher.
@@ -154,7 +160,7 @@ func New(d Deps) *Watcher {
 	if d.Tick <= 0 {
 		d.Tick = 5 * time.Second
 	}
-	w := &Watcher{Deps: d}
+	w := &Watcher{Deps: d, dismissed: map[string]bool{}}
 	w.poll.Store(d.Poll)
 	return w
 }
@@ -253,7 +259,8 @@ func (w *Watcher) wait(ctx context.Context) time.Duration {
 }
 
 // Step is one pass: resume what is due, read the orchestrator's data, and
-// handle limit text from matches and, with sweep, from capturing every pane.
+// handle limit text from matches and from capturing panes: every one with
+// sweep, else those with a dismissed line.
 func (w *Watcher) Step(ctx context.Context, matches []Match, sweep bool) {
 	now := w.Now()
 	targets := w.Targets(ctx)
@@ -269,10 +276,13 @@ func (w *Watcher) Step(ctx context.Context, matches []Match, sweep bool) {
 	for _, m := range matches {
 		w.text(ctx, now, targets, m)
 	}
-	if sweep && w.Capture != nil {
+	if w.Capture != nil {
 		for _, t := range targets {
 			if ctx.Err() != nil {
 				return
+			}
+			if !sweep && !w.dismissed[t.Session] {
+				continue
 			}
 			if t.Orchestrator && w.InGap() {
 				continue
@@ -330,6 +340,7 @@ func (w *Watcher) text(ctx context.Context, now time.Time, targets []Target, m M
 	if !ok {
 		return
 	}
+	delete(w.dismissed, t.Session) // this text is judged afresh
 	if !t.Orchestrator && t.Issue == "" {
 		return // an idle slot loses nothing
 	}
@@ -357,7 +368,8 @@ func (w *Watcher) text(ctx context.Context, now time.Time, targets []Target, m M
 		r := w.Meter(ctx, t.Account)
 		switch {
 		case r.Known && !r.Cooling:
-			return // the meter says the account has headroom; the next sweep reads it again (#4987)
+			w.dismissed[t.Session] = true
+			return // the meter says the account has headroom; the next pass reads it again (#4987)
 		case r.Known && r.Cooling:
 			o.cooling, o.source, o.resetsAt, o.hasReset = true, SourceData, r.ResetsAt, !r.ResetsAt.IsZero()
 			if r.Window != "" {

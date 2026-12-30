@@ -11,6 +11,7 @@
 package limits
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -109,6 +110,29 @@ func Save(root string, e Entry) error {
 		}
 		return list
 	})
+}
+
+// FollowSession records that the slot's session now has another handle and
+// pane. Its limit records follow in the same write, so the watcher still knows
+// the recipient; records of an earlier session, or without identity, do not.
+func FollowSession(root, slot, handle, pane string) error {
+	found, err := worker.UpdateSlotDoc(root, slot, func(d *worker.Doc, s *worker.Slot) {
+		from := s.Handle()
+		s.FollowHandle(handle)
+		list, moved := Section.Read(d.Registry), false
+		for i, e := range list {
+			if e.Session == slot && e.Handle != "" && e.Handle == from && e.Pane != "" {
+				list[i].Handle, list[i].Pane, moved = handle, pane, true
+			}
+		}
+		if moved {
+			Section.Write(d, list)
+		}
+	})
+	if err == nil && !found {
+		err = fmt.Errorf("slot %s is not in the registry", slot)
+	}
+	return err
 }
 
 // UsageDecision is the orchestrator's usage handoff outcome as keepalive

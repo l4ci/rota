@@ -10,6 +10,7 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/ledger"
+	"github.com/l4ci/rota/internal/limits"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
@@ -228,7 +229,7 @@ func (e Env) repair(ctx context.Context, root string, rep *Report, f Finding) er
 		if err := e.FollowTab(ctx, f.Slot, f.from, f.to); err != nil {
 			return err
 		}
-		return editSlot(root, f.Slot, func(s *worker.Slot) error { s.SetHandle(f.to); return nil })
+		return limits.FollowSession(root, f.Slot, f.to, f.pane)
 	case PRUnrecorded, PRSuperseded:
 		pr := v.recordablePR()
 		if pr == nil {

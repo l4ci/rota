@@ -212,7 +212,8 @@ and leaves its embedded watcher stopped; its supervised command keeps running.
   phrases `rota worker poll` already uses for LIMITED. On tmux, or if herdr refuses the subscription, it
   captures the panes every `--settle` seconds. A match counts only in the harness's own dialog region of
   the pane, the block above the input box. A limit phrase quoted in a reply, a diff or a tool listing
-  starts nothing.
+  starts nothing. If the account meter still shows headroom, the message starts nothing yet: the loop reads
+  that pane again on each pass, since the meter reading can be older than the limit.
 - **No data behind a message:** the reset time comes from the text (`resets at 3pm` reads as the next 3pm
   in your time zone, within 8 days). Otherwise it sleeps 30 minutes.
 
