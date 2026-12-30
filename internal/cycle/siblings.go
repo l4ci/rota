@@ -26,7 +26,7 @@ const (
 // file: Godot's .uid and .import, Unity's .meta.
 var siblingExts = map[string]bool{".uid": true, ".import": true, ".meta": true}
 
-// Classify says what a dirty path is. tracked reports whether a path is under
+// Classify says what a dirty path, relative to the project root, is. tracked reports whether a path is under
 // version control; itemIDs are the target items, matched exactly against
 // .rota/designs/<ID>.md and .rota/plans/<milestone>-<ID>.md.
 func Classify(p string, tracked func(string) bool, itemIDs []string) Kind {

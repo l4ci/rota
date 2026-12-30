@@ -1209,7 +1209,7 @@ func TestWorkClassifyListsRenameDestinationsOnly(t *testing.T) {
 	// Staged rename ("R ").
 	gittest.Run(t, root, "mv", "old staged é.txt", "new staged é.txt")
 
-	tool, own, artifacts, user, err := workClassify(context.Background(), testDeps().Repo(root), nil)
+	tool, own, artifacts, user, err := workClassify(context.Background(), testDeps().Repo(root), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

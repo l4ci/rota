@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -239,8 +240,13 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		var tool, own []string
 		artifacts := map[string][]string{}
 		if fresh {
+			// Where the project lies below the work tree root, "" at the root.
+			prefix, _, err := c.deps().Repo(root).Output(ctx, "rev-parse", "--show-prefix")
+			if err != nil {
+				return Result{}, gitErr(err)
+			}
 			var user []string
-			if tool, own, artifacts, user, err = workClassify(ctx, r, workIDs(items)); err != nil {
+			if tool, own, artifacts, user, err = workClassify(ctx, r, prefix, workIDs(items)); err != nil {
 				return Result{}, err
 			}
 			if len(user) > 0 {
@@ -271,7 +277,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 						Failed("uncommitted changes that cannot move from the current checkout to %s (%s); %s", base, strings.Join(stuck, ", "), advice)
 				}
 			}
-			absent, err := workAbsent(ctx, c.deps().Repo(root), be, start, own, items)
+			absent, err := workAbsent(ctx, c.deps().Repo(root), be, start, prefix, own, items)
 			if err != nil {
 				return Result{}, err
 			}
@@ -560,8 +566,8 @@ func workClaims(cfg any, be backlog.Backend, items []*workItem, branch string) (
 
 // workClassify splits the dirty paths into tool siblings, rota's own backlog
 // files, per-item design and plan artifacts, and everything else. r.Dir is the
-// work tree root.
-func workClassify(ctx context.Context, r git.Repo, ids []string) (tool, own []string, artifacts map[string][]string, user []string, err error) {
+// work tree root, which the paths are relative to; the project lies at prefix.
+func workClassify(ctx context.Context, r git.Repo, prefix string, ids []string) (tool, own []string, artifacts map[string][]string, user []string, err error) {
 	artifacts = map[string][]string{}
 	_, paths, err := uncommitted(ctx, r)
 	if err != nil {
@@ -580,13 +586,19 @@ func workClassify(ctx context.Context, r git.Repo, ids []string) (tool, own []st
 	}
 	slices.Sort(paths)
 	for _, p := range paths {
-		switch cycle.Classify(p, func(q string) bool { return trackedSet[q] }, ids) {
+		// rota's files are named from the project root, so a path outside it starts with "..".
+		rel, err := filepath.Rel(filepath.FromSlash(prefix), filepath.FromSlash(p))
+		if err != nil {
+			return nil, nil, nil, nil, Unavailable("%v", err)
+		}
+		rel = filepath.ToSlash(rel)
+		switch cycle.Classify(rel, func(q string) bool { return trackedSet[path.Join(prefix, q)] }, ids) {
 		case cycle.ToolSibling:
 			tool = append(tool, p)
 		case cycle.Backlog:
 			own = append(own, p)
 		case cycle.Artifact:
-			id := artifact.ItemFileOwner(p, ids)
+			id := artifact.ItemFileOwner(rel, ids)
 			artifacts[id] = append(artifacts[id], p)
 		default:
 			user = append(user, p)
@@ -678,14 +690,11 @@ func workHere(cur string) string {
 
 // workAbsent is the kept items that a branch cut from start would not hold,
 // counting the swept files own, which are committed there first. Only items in
-// files that git tracks can differ between commits. r.Dir is the project root.
-func workAbsent(ctx context.Context, r git.Repo, be backlog.Backend, start string, own []string, items []*workItem) ([]string, error) {
+// files that git tracks can differ between commits. r.Dir is the project root,
+// at prefix in the work tree.
+func workAbsent(ctx context.Context, r git.Repo, be backlog.Backend, start, prefix string, own []string, items []*workItem) ([]string, error) {
 	if be.Capabilities().IssueIDs {
 		return nil, nil
-	}
-	prefix, _, err := r.Output(ctx, "rev-parse", "--show-prefix")
-	if err != nil {
-		return nil, gitErr(err)
 	}
 	primary := rotatree.Rel(rotatree.BacklogFile)
 	if tracked, _, err := r.Output(ctx, "ls-files", "--", primary); err != nil {
