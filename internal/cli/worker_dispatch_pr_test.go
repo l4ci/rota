@@ -109,6 +109,46 @@ func TestWorkerDispatchRelayInfersQueuedPR(t *testing.T) {
 	_ = h
 }
 
+// On GitLab an MR is !7 and #7 is an issue with a number of its own, so only
+// the first names the queued MR.
+func TestWorkerDispatchRelayReadsGitLabMRReferences(t *testing.T) {
+	for _, c := range []struct {
+		body         string
+		queued, slot int
+	}{
+		{"Approved for !7: drop the old flag", 1, 0},
+		{"Approved for MR 7: drop the old flag", 1, 0},
+		{"Approved for PR 7: drop the old flag", 1, 0},
+		{"Approved for PR #7: drop the old flag", 1, 0},
+		{"REVIEW https://gitlab.com/g/r/-/merge_requests/7 (1 items)", 1, 0},
+		{"On #7: use the cache", 0, 1},
+	} {
+		t.Run(c.body, func(t *testing.T) {
+			dir, deps, _, brief := explicitPRSlot(t)
+			gittest.Run(t, dir, "remote", "set-url", "origin", "https://gitlab.com/g/r.git")
+			deps.TrackerOptions = []tracker.Option{tracker.WithExec(func(context.Context, proc.Cmd) (proc.Result, error) {
+				return proc.Result{Stdout: `{"source_branch":"dana/7-x","sha":"aaaa","state":"opened"}`}, nil
+			}, func(n string) (string, error) { return "/fake/" + n, nil })}
+			if err := worker.Update(dir, func(d *worker.Doc) {
+				d.QueuePR(worker.QueuedPR{From: "w1", Issue: "7", PR: "https://gitlab.com/g/r/-/merge_requests/7", Branch: "dana/7-x", Base: "main"})
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(brief, []byte(c.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			code, out, errs := rotaInWith(t, deps, dir, "worker", "dispatch", "w1", "--relay", "--body-file", brief)
+			if code != 0 {
+				t.Fatalf("dispatch: %d %s %s", code, out, errs)
+			}
+			reg := worker.LoadRegistryTolerant(dir)
+			if q, s := len(reg.QueuedPR("7").Relays), len(reg.Slot("w1").Relays()); q != c.queued || s != c.slot {
+				t.Errorf("relays on MR 7 = %d, on the slot = %d; want %d, %d", q, s, c.queued, c.slot)
+			}
+		})
+	}
+}
+
 func TestWorkerDispatchRelayRefusesAmbiguousQueuedPRs(t *testing.T) {
 	dir, deps, h, brief := explicitPRSlot(t)
 	if err := worker.Update(dir, func(d *worker.Doc) {

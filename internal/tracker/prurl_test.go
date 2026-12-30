@@ -1,6 +1,9 @@
 package tracker
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestParsePRURL(t *testing.T) {
 	for _, c := range []struct {
@@ -77,6 +80,19 @@ func TestPRRefNumber(t *testing.T) {
 		got, ok := PRRefNumber(c.in)
 		if got != c.want || ok != c.ok {
 			t.Errorf("PRRefNumber(%q) = %q, %v; want %q, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestPRNumbersIn(t *testing.T) {
+	const text = "#1 !2 PR 3 MR 4 PR #5 mr !6 https://h/o/r/pull/7 https://h/g/r/-/merge_requests/8#note_9 #0 step 10"
+	for provider, want := range map[string][]int{
+		"github": {1, 3, 4, 5, 6, 7, 8},
+		"gitlab": {2, 3, 4, 5, 6, 7, 8},
+		"":       {1, 2, 3, 4, 5, 6, 7, 8},
+	} {
+		if got := PRNumbersIn(text, provider); !slices.Equal(got, want) {
+			t.Errorf("PRNumbersIn(%q) = %v, want %v", provider, got, want)
 		}
 	}
 }

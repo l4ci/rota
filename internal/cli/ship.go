@@ -490,6 +490,12 @@ func shipPRMerge(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return backlogFail(err)
 		}
+		// The merge is confirmed on git.remote, so a bad value stops it here.
+		if _, cfg, err := c.Project(); err != nil {
+			return Result{}, err
+		} else if _, err := config.GitRemote(cfg); err != nil {
+			return Result{}, Refused("%v", err)
+		}
 		policy, err := mergePolicy(c)
 		if err != nil {
 			return Result{}, err

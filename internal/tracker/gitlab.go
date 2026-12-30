@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -544,7 +545,7 @@ func (g *GitLab) PRRequestMerge(ctx context.Context, pr int, o MergeOpts) error 
 // PRMerge merges with auto-merge off (glab otherwise schedules a merge while a
 // pipeline runs, reports success and merges nothing). A squash merge returns
 // the squash commit. A fast-forward or rebase merge has no merge commit: the
-// MR must then be merged and its head an ancestor of origin/<target>, and the
+// MR must then be merged and its head an ancestor of <remote>/<target>, and the
 // head sha is returned. Once the MR reads as locked or merged, or cannot be read, a
 // failure is an *UnconfirmedError.
 func (g *GitLab) PRMerge(ctx context.Context, pr int, o MergeOpts) (string, error) {
@@ -591,13 +592,14 @@ func (g *GitLab) PRMerge(ctx context.Context, pr int, o MergeOpts) (string, erro
 	return d.SHA, nil
 }
 
-// onBase checks a fast-forwarded MR's head is on origin/<target>.
+// onBase checks a fast-forwarded MR's head is on <git.remote>/<target>.
 func (g *GitLab) onBase(ctx context.Context, pr int, sha, target string) error {
 	repo := git.Repo{Dir: g.cli.Dir, Runner: g.cli.git()}
-	if res, err := repo.Run(ctx, "fetch", "-q", "origin"); err != nil || res.ExitCode != 0 {
-		return failed("MR %d merged without a merge commit, and git fetch origin failed: %s", pr, strings.TrimSpace(res.Stderr))
+	remote := cmp.Or(g.cli.Remote, "origin")
+	if res, err := repo.Run(ctx, "fetch", "-q", remote); err != nil || res.ExitCode != 0 {
+		return failed("MR %d merged without a merge commit, and git fetch %s failed: %s", pr, remote, strings.TrimSpace(res.Stderr))
 	}
-	ref := "origin/" + target
+	ref := remote + "/" + target
 	res, err := repo.Run(ctx, "merge-base", "--is-ancestor", sha, ref)
 	switch {
 	case err == nil && res.ExitCode == 0:

@@ -541,6 +541,9 @@ type Settings struct {
 	Source          string
 	RetryWait       time.Duration
 	NotPlannedLabel string
+	// Remote is git.remote, "" when it is invalid: a verb that merges refuses
+	// that value itself (config.GitRemote) before it asks for anything.
+	Remote string
 	// Connection is issues.connection, the `rota connect` connection an HTTP
 	// tracker (jira, linear) reaches its site through; JiraProject is
 	// issues.jira.project, LinearTeam issues.linear.team.
@@ -552,7 +555,7 @@ type Settings struct {
 	Labels []labels.Entry
 }
 
-// SettingsFromConfig reads forge.provider, issues.source,
+// SettingsFromConfig reads forge.provider, git.remote, issues.source,
 // issues.labels.*, issues.connection and each ownKinds entry's key
 // (issues.jira.project, issues.linear.team, issues.itsaplan.project), with the schema
 // defaults for absent or null keys. An invalid forge.provider or issues.source
@@ -571,6 +574,7 @@ func SettingsFromConfig(cfg any) Settings {
 	if src, err := config.IssueSource(cfg); err == nil {
 		s.Source = src
 	}
+	s.Remote, _ = config.GitRemote(cfg)
 	keys := map[string]*string{"issues.connection": &s.Connection}
 	for _, k := range ownKinds {
 		keys[k.keyName] = k.field(&s)
@@ -733,7 +737,7 @@ func NewCLI(ctx context.Context, s Settings, provider, dir string, opts ...Optio
 }
 
 func newCLI(s Settings, dir string, opts ...Option) *CLI {
-	c := &CLI{Dir: dir, RetryWait: s.RetryWait}
+	c := &CLI{Dir: dir, RetryWait: s.RetryWait, Remote: s.Remote}
 	for _, o := range opts {
 		o(c)
 	}
