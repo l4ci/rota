@@ -486,14 +486,16 @@ func setupSuggestions(c *Ctx, dir, proj string, given map[string]string) (defs m
 	// holds: this machine's config.local.json, then main's tracked config.
 	// Else a default would override main's choice locally.
 	existing := map[string]setupSignal{}
-	for _, file := range []string{rotatree.ConfigLocalFile, rotatree.ConfigFile} {
-		vals := fsio.LoadJSON(rotatree.File(proj, file), jsonx.NewObject())
+	for _, layer := range []struct{ path, name string }{
+		{rotatree.ConfigLocal(proj), rotatree.ConfigLocalFile}, {rotatree.Config(proj), rotatree.ConfigFile},
+	} {
+		vals := fsio.LoadJSON(layer.path, jsonx.NewObject())
 		for _, p := range config.Prompts {
 			if _, seen := existing[p.Key]; seen {
 				continue
 			}
 			if v, ok := config.Lookup(vals, p.Key); ok && p.Valid(answerText(v)) {
-				existing[p.Key] = setupSignal{answerText(v), rotatree.DirName + "/" + file}
+				existing[p.Key] = setupSignal{answerText(v), rotatree.Rel(layer.name)}
 			}
 		}
 	}

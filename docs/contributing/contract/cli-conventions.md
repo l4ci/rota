@@ -115,7 +115,7 @@ Exits 1 and 4 say that the requested outcome did not happen. They do not say tha
 
 ## Config
 
-`.rota/config.json` is read with `.rota/config.local.json` deep-merged on top. Nested objects merge by key. A scalar, an array, or a value whose type differs from the base replaces the base value. A missing or unparseable file counts as absent, and so does a local file holding `null`. A local file that isn't an object replaces the whole config. `rota config set` into the local layer warns (on stderr, exit unchanged) when the key is a list that replaces a non-empty list from the global config; `round.accounts` and `review.accounts`, which merge by harness kind, are exempt (#4017). This matches `hvlib_io.load_config`, and Go tests compare the two byte for byte on shared fixtures in `internal/config/testdata/`.
+`.rota/config.json` is read with `.rota/config.local.json` deep-merged on top. In a linked worktree the local file is the main checkout's, for reads and writes (`rotatree.ConfigLocal`); the tracked file is the worktree's. Nested objects merge by key. A scalar, an array, or a value whose type differs from the base replaces the base value. A missing or unparseable file counts as absent, and so does a local file holding `null`. A local file that isn't an object replaces the whole config. `rota config set` into the local layer warns (on stderr, exit unchanged) when the key is a list that replaces a non-empty list from the global config; `round.accounts` and `review.accounts`, which merge by harness kind, are exempt (#4017). This matches `hvlib_io.load_config`, and Go tests compare the two byte for byte on shared fixtures in `internal/config/testdata/`.
 
 Two inputs behave differently from Python, on purpose:
 

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/l4ci/rota/internal/gittest"
 )
 
 func TestPaths(t *testing.T) {
@@ -102,5 +104,60 @@ func TestDoneSources(t *testing.T) {
 	got := DoneSources()
 	if len(got) != 2 || got[0] != BacklogFile || got[1] != ArchiveFile {
 		t.Fatalf("DoneSources() = %v, want [%s %s]", got, BacklogFile, ArchiveFile)
+	}
+}
+
+func TestConfigLocalOutsideALinkedWorktreeStaysAtRoot(t *testing.T) {
+	mkRota := func(dir string) string {
+		t.Helper()
+		if err := os.MkdirAll(Dir(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	addWorktree := func(repo string) string {
+		t.Helper()
+		wt := filepath.Join(t.TempDir(), "wt")
+		gittest.Run(t, repo, "worktree", "add", "-q", "-b", "w", wt)
+		return mkRota(wt)
+	}
+	normal := mkRota(gittest.NewRepo(t, "main"))
+	bare := filepath.Join(t.TempDir(), "r.git")
+	gittest.Run(t, normal, "clone", "-q", "--bare", normal, bare)
+	super := mkRota(gittest.NewRepo(t, "main"))
+	gittest.Run(t, super, "-c", "protocol.file.allow=always", "submodule", "add", "-q", normal, "sub")
+	broken := mkRota(t.TempDir())
+	if err := os.WriteFile(filepath.Join(broken, ".git"), []byte("gitdir: /nonexistent/x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, root := range map[string]string{
+		"main checkout":                  normal,
+		"no repository":                  mkRota(t.TempDir()),
+		"submodule":                      mkRota(filepath.Join(super, "sub")),
+		"worktree of a bare repository":  addWorktree(bare),
+		"main checkout without a .rota/": addWorktree(gittest.NewRepo(t, "main")),
+		"dangling pointer":               broken,
+	} {
+		if got, want := ConfigLocal(root), File(root, ConfigLocalFile); got != want {
+			t.Errorf("%s: ConfigLocal = %s, want %s", name, got, want)
+		}
+	}
+}
+
+func TestConfigLocalFollowsARelativeWorktreePointer(t *testing.T) {
+	repo := gittest.NewRepo(t, "main")
+	wt := filepath.Join(repo, ".worktrees", "ben")
+	gittest.Run(t, repo, "worktree", "add", "-q", "-b", "w", wt)
+	for _, d := range []string{repo, wt} {
+		if err := os.MkdirAll(Dir(d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// git worktree add --relative-paths writes this form.
+	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: ../../.git/worktrees/ben\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ConfigLocal(wt), File(repo, ConfigLocalFile); got != want {
+		t.Errorf("ConfigLocal = %s, want %s", got, want)
 	}
 }

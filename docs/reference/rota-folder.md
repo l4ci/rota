@@ -182,7 +182,7 @@ State travels with the repo, so collaborators share the same `BACKLOG.md`, `KNOW
 
 ### `config.local.json`: per-developer overrides
 
-Drop a JSON file at `.rota/config.local.json` to override any setting from `.rota/config.json` for your machine only. `rota` deep-merges it on top of the shared config: nested keys merge recursively; scalars and arrays replace. Example:
+Drop a JSON file at `.rota/config.local.json` to override any setting from `.rota/config.json` for your machine only. `rota` deep-merges it on top of the shared config: nested keys merge recursively; scalars and arrays replace. Linked worktrees share the main checkout's file: a verb run in a worktree reads and writes it there, and a copy placed in the worktree is ignored. Example:
 
 ```json
 {
