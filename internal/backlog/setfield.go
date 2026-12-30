@@ -31,6 +31,7 @@ func normalizeSetField(field, value string, fileMode bool) (string, string, erro
 // normalizeFieldValue is the one value rule Create and set-field share: fold
 // whitespace, strip control and format runes, fold again, then hold a milestone
 // to the ID grammar (one ID in issue mode, a comma list joined ", " in file mode).
+// File mode stores Related IDs bracketed; issue mode adds the brackets on read.
 func normalizeFieldValue(field, value string, fileMode bool) (string, error) {
 	value = cleanFieldValue(value)
 	if strings.ToLower(field) == "milestone" && value != "" {
@@ -46,6 +47,9 @@ func normalizeFieldValue(field, value string, fileMode bool) (string, error) {
 			ids[i] = id
 		}
 		value = strings.Join(ids, ", ")
+	}
+	if fileMode && strings.ToLower(field) == "related" {
+		value = bracketIDs(value)
 	}
 	return value, nil
 }

@@ -191,7 +191,6 @@ type Listing struct {
 
 var (
 	progressTitleRe = regexp.MustCompile(`\]` + sp + `+([^.]+?)\.`)
-	idInRelatedRe   = itemid.BracketedIDRe
 )
 
 // titleOf preserves file-mode titles: the text between the ID and the first
@@ -298,8 +297,8 @@ func (l *Listing) cluster(rows []Row, match func(Row) bool) {
 	}
 	for _, r := range rows {
 		self := ident(r.Key, r.Repo)
-		for _, m := range idInRelatedRe.FindAllStringSubmatch(strings.TrimRight(r.Fields.Get("related"), "."), -1) {
-			other := ident(m[1], r.Repo)
+		for _, key := range RelatedIDs(r.Fields.Get("related")) {
+			other := ident(key, r.Repo)
 			if _, ok := title[other]; ok && other != self {
 				link(self, other)
 				link(other, self)

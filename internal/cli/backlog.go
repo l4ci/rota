@@ -5,8 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/l4ci/rota/internal/itemid"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -60,8 +58,6 @@ func nullStr(s string) any {
 
 // ---- backlog list ----------------------------------------------------------------
 
-var relatedIDRe = regexp.MustCompile(itemid.IDPattern(1))
-
 func backlogList(fs *flag.FlagSet) RunFunc {
 	grep := fs.String("grep", "", "keep rows whose bullet contains this, case-insensitively")
 	return func(c *Ctx, args []string) (Result, error) {
@@ -109,14 +105,11 @@ func backlogList(fs *flag.FlagSet) RunFunc {
 				}
 				o.Set("title", r.Title)
 				o.Set("onHold", r.OnHold)
-				rel := relatedIDRe.FindAllString(r.Related, -1)
+				rel := backlog.RelatedIDs(r.Related)
 				if issues {
 					for i := range rel {
 						rel[i] = rel[i][1:]
 					}
-				}
-				if rel == nil {
-					rel = []string{}
 				}
 				o.Set("related", rel)
 				if r.Milestone != "" {

@@ -1,10 +1,10 @@
 package backlog
 
 import (
-	"github.com/l4ci/rota/internal/itemid"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/artifact"
@@ -48,46 +48,23 @@ type RmResult struct {
 	Items   []RmItem
 }
 
-var relatedIDRe = regexp.MustCompile(`\[(` + itemid.IDPattern(1) + `)\]`)
-
-func parseRelatedIDs(v string) []string {
-	var out []string
-	for _, m := range relatedIDRe.FindAllStringSubmatch(v, -1) {
-		out = append(out, m[1])
-	}
-	return out
-}
-
-// removeIDFromRelated is remove_id_from_related_field: strip [id] from the
-// Related field of line, dropping the whole " Related: ..." segment when it
-// ends up empty.
+// removeIDFromRelated strips id from the Related field of line, dropping the
+// whole " Related: ..." segment when it ends up empty. On a done line the field
+// ends with the original bullet: the completion suffix and a closure note that
+// mentions another ID are not part of it.
 func removeIDFromRelated(line, id string) string {
+	if d, ok := ParseDone(line); ok {
+		return "- ~~" + removeIDFromRelated(d.Inner, id) + line[len("- ~~")+len(d.Inner):]
+	}
 	related := ParseFields(line).Related
-	if related == "" {
-		return line
-	}
-	ids := parseRelatedIDs(related)
-	has := false
-	var keep []string
-	for _, x := range ids {
-		if x == id {
-			has = true
-		} else {
-			keep = append(keep, x)
-		}
-	}
-	if !has {
+	if !slices.Contains(RelatedIDs(related), id) {
 		return line
 	}
 	others := othersOf("Related")
-	if len(keep) == 0 {
+	newVal := dropRelated(related, id)
+	if newVal == "" {
 		return pystr.Rstrip(dropFieldMin(line, "Related:", others, 1))
 	}
-	parts := make([]string, len(keep))
-	for i, x := range keep {
-		parts[i] = "[" + x + "]"
-	}
-	newVal := strings.Join(parts, ", ")
 	// `(Related:\s+)(.+?)(?=...)` replaced everywhere, no \b in front.
 	var b strings.Builder
 	copied := 0
@@ -125,11 +102,8 @@ func collectCrossRefs(content, id string, sections []string) []XRef {
 			if !strings.HasPrefix(line, "- ") || origin.MatchString(line) {
 				continue
 			}
-			for _, r := range parseRelatedIDs(ParseFields(line).Related) {
-				if r == id {
-					hits = append(hits, XRef{name, line, removeIDFromRelated(line, id)})
-					break
-				}
+			if stripped := removeIDFromRelated(line, id); stripped != line {
+				hits = append(hits, XRef{name, line, stripped})
 			}
 		}
 	}
@@ -219,15 +193,7 @@ func collectArchiveCrossRefs(content, id string) []XRef {
 		if b.ID == id {
 			continue
 		}
-		line := b.Line
-		if d, ok := ParseDone(line); ok {
-			// Related belongs to the original bullet, not the completion
-			// suffix or a closure note that happens to mention another ID.
-			inner := removeIDFromRelated(d.Inner, id)
-			line = "- ~~" + inner + line[len("- ~~")+len(d.Inner):]
-		} else {
-			line = removeIDFromRelated(line, id)
-		}
+		line := removeIDFromRelated(b.Line, id)
 		if line != b.Line {
 			hits = append(hits, XRef{b.Section, b.Line, line})
 		}
