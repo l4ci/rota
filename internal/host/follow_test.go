@@ -2,6 +2,8 @@ package host
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -173,25 +175,75 @@ func TestHerdrKillWithoutAnAgentPaneLeavesASharedTabAlone(t *testing.T) {
 	}
 }
 
-// A bare shell the agent left alone in its tab does not remain.
-func TestHerdrKillWithoutAnAgentClosesATabOfOnePane(t *testing.T) {
-	closed := false
-	f := &fake{handler: func(_ string, a []string) Result {
-		switch a[0] + " " + a[1] {
-		case "agent get":
-			return Result{ExitCode: 1, Stderr: herdrErr("agent_not_found")}
-		case "tab close":
-			closed = true
-		case "tab get":
-			if closed {
-				return Result{ExitCode: 1, Stderr: herdrErr("tab_not_found")}
+// Dispatch and wind-down sweep before they kill, so a pane someone split into
+// the slot's tab can be the only one left when Kill counts. It closes a lone
+// bare shell or agent, never another program.
+func TestHerdrKillAfterTheSweepClosesOnlyALoneShellOrAgent(t *testing.T) {
+	bare := herdrPane{PaneID: "w1:p7", TabID: "w1:t7", Cwd: "/wt/ben", Status: "unknown"}
+	other := herdrPane{PaneID: "w1:p8", TabID: "w1:t7", Cwd: "/elsewhere", Status: "unknown"}
+	agent := herdrPane{PaneID: "w1:p8", TabID: "w1:t7", Cwd: "/wt/ben", Agent: "claude", Status: "idle"}
+	for name, tc := range map[string]struct {
+		panes    []herdrPane
+		program  string // foreground process of w1:p8
+		listDown bool
+		wantOpen bool
+		wantErr  string
+	}{
+		"vim beside the slot's shell": {panes: []herdrPane{bare, other}, program: "vim", wantOpen: true},
+		"unreadable program":          {panes: []herdrPane{bare, other}, wantOpen: true},
+		"shell in another directory":  {panes: []herdrPane{other}, program: "zsh"},
+		"agent under another name":    {panes: []herdrPane{bare, agent}, program: "claude"},
+		"pane list failed":            {panes: []herdrPane{other}, program: "zsh", listDown: true, wantOpen: true, wantErr: "could not be verified"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			open := tc.panes
+			f := &fake{handler: func(_ string, a []string) Result {
+				switch a[0] + " " + a[1] {
+				case "agent get":
+					return Result{ExitCode: 1, Stderr: herdrErr("agent_not_found")}
+				case "pane list":
+					if tc.listDown {
+						return Result{ExitCode: 1, Stderr: "host transport unreachable"}
+					}
+					doc, _ := json.Marshal(map[string]any{"result": map[string]any{"panes": open}})
+					return Result{Stdout: string(doc)}
+				case "pane process-info":
+					program := "zsh"
+					if a[3] == "w1:p8" {
+						program = tc.program
+					}
+					if program == "" {
+						return Result{ExitCode: 1, Stderr: "host transport unreachable"}
+					}
+					return Result{Stdout: `{"result":{"process_info":{"foreground_processes":[{"name":"` + program + `"}]}}}`}
+				case "pane close":
+					var left []herdrPane
+					for _, p := range open {
+						if p.PaneID != a[2] {
+							left = append(left, p)
+						}
+					}
+					open = left
+				case "tab close":
+					open = nil
+				case "tab get":
+					if len(open) == 0 {
+						return Result{ExitCode: 1, Stderr: herdrErr("tab_not_found")}
+					}
+					return Result{Stdout: fmt.Sprintf(`{"result":{"tab":{"pane_count":%d}}}`, len(open))}
+				}
+				return Result{}
+			}}
+			h := New("herdr", deps(f, nil, &clock{}))
+			h.(PaneSweeper).SweepShells(context.Background(), "/wt/ben")
+			err := h.Kill(context.Background(), "ben", "w1:t7")
+			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Errorf("Kill = %v, want %q", err, tc.wantErr)
 			}
-			return Result{Stdout: `{"result":{"tab":{"pane_count":1}}}`}
-		}
-		return Result{}
-	}}
-	if err := New("herdr", deps(f, nil, &clock{})).Kill(context.Background(), "ben", "w1:t7"); err != nil || !closed {
-		t.Errorf("Kill = %v, closed = %v, want the tab closed", err, closed)
+			if (len(open) == 1) != tc.wantOpen {
+				t.Errorf("open panes = %+v, want one left: %v\n%s", open, tc.wantOpen, f.log())
+			}
+		})
 	}
 }
 
