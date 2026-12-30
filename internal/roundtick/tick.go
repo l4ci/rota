@@ -76,6 +76,10 @@ type ReviewOutcome struct {
 	// caller has already warned.
 	Hold   bool
 	Detail string
+	// Batch names a Pending outcome's input, which Detail only counts.
+	Batch string
+	// Unread is a failed poll: what waits is unknown, not gone.
+	Unread bool
 }
 
 // Reviewer is the adapter behind the architecture review. Facts reads the
@@ -251,6 +255,8 @@ type Item struct {
 	Kind, Target, Why string
 	// Drift is the reconcile finding kind of a drift item, "" for other items.
 	Drift DriftKind
+	// Batch names the input a review item counts, "" for other items.
+	Batch string
 }
 
 // Key identifies an item across ticks.
@@ -533,6 +539,9 @@ func (e Env) finish(r *Result, slots []Slot) {
 				}
 			}
 		}
+		if it.Batch != "" {
+			key += " " + it.Batch // a later batch is news while the first still waits
+		}
 		r.Reported[key] = true
 		if !e.Reported[key] {
 			r.New = append(r.New, it)
@@ -566,6 +575,9 @@ func (e Env) slotItems(ctx context.Context, r *Result, slots []Slot, running *La
 				if out.Unknown != "" {
 					r.Unknown = append(r.Unknown, Item{Kind: "review", Target: s.Name, Why: out.Unknown})
 				}
+				if out.Unread {
+					e.keepReported(r, func(kind, target string) bool { return kind == "review" && target == s.Name })
+				}
 				switch {
 				case out.Proposed:
 					r.propose(Action{Action: "review-relay", Target: s.Name, Detail: out.Detail}, "bounce cap, relay authorization and delivery")
@@ -574,7 +586,7 @@ func (e Env) slotItems(ctx context.Context, r *Result, slots []Slot, running *La
 					e.audit(r, Action{Action: "review-relay", Target: s.Name, Detail: out.Detail})
 					continue
 				case out.Pending:
-					r.NeedsYou = append(r.NeedsYou, Item{Kind: "review", Target: s.Name, Why: out.Detail})
+					r.NeedsYou = append(r.NeedsYou, Item{Kind: "review", Target: s.Name, Why: out.Detail, Batch: out.Batch})
 					if out.Hold {
 						continue
 					}

@@ -43,6 +43,8 @@ type ReviewBatch struct {
 	Slot, PR string
 	Items    []tracker.Review
 	Verdict  string
+	// ID names the batch: the same input has the same ID on every poll.
+	ID string
 	// Cursor is what Slot.SetReviewSeen takes once the batch is consumed.
 	Cursor string
 }
@@ -65,7 +67,8 @@ func (b ReviewBatch) Empty() bool { return len(b.Items) == 0 && b.Verdict == "" 
 //   - approvals, and entries with no text.
 //
 // It reads and never writes: the cursor moves only when the batch is consumed
-// (SetReviewSeen), so a restarted watch reports an unrelayed batch again.
+// (SetReviewSeen), so every poll returns an unrelayed batch again, with the
+// same ID; the watch's seen record keeps it from waking twice.
 // A slot with no PR has nothing to read.
 // head is the PR head the caller read, "" when unknown: a verdict recorded only
 // at heads the PR has moved past is not review input (#3162).
@@ -160,6 +163,7 @@ func PendingReviewBefore(ctx context.Context, f ReviewForge, s *Slot, v *ReviewV
 		take(v.At, "")
 	}
 	if !b.Empty() {
+		b.ID = formatCursor(newest, keys)
 		if newest.IsZero() { // a forge that dates nothing: from now on is new
 			newest = now
 		}

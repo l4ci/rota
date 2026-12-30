@@ -50,6 +50,7 @@ type ReviewOpts struct {
 type Relayed struct {
 	Slot, PR string
 	Items    int
+	Batch    string // worker.ReviewBatch.ID of the waiting input
 	// Bounces is the item's bounce count after the relay (at the cap: the count
 	// that hit it).
 	Bounces int
@@ -110,7 +111,7 @@ func (e Env) ReviewRelay(ctx context.Context, root string, o ReviewOpts) (Relaye
 	if err != nil {
 		return out, err
 	}
-	out.Items = len(batch.Items)
+	out.Items, out.Batch = len(batch.Items), batch.ID
 	if batch.Empty() {
 		out.Nothing = true
 		return out, nil

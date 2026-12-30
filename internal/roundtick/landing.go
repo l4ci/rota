@@ -475,7 +475,11 @@ func slotItemKind(kind string) bool {
 // Dropping one would make the same item new again on a later tick (#3324).
 func (e Env) keepReported(r *Result, keep func(kind, target string) bool) {
 	for k := range e.Reported {
-		if kind, target, _ := strings.Cut(k, " "); keep(kind, target) {
+		kind, target, _ := strings.Cut(k, " ")
+		if kind == "review" {
+			target, _, _ = strings.Cut(target, " ") // the batch follows the slot
+		}
+		if keep(kind, target) {
 			r.Reported[k] = true
 		}
 	}

@@ -101,6 +101,10 @@ func (k Key) forgeOwned() bool {
 	return false
 }
 
+// needsAction is a kind compared with what an earlier watch returned, not with
+// the first poll: input that arrived while no watch ran must still be reported.
+func (k Key) needsAction() bool { return k.Kind == KindSupport || k.Kind == KindReview }
+
 // MarshalText and UnmarshalText keep the seen file readable under its old
 // string keys.
 func (k Key) MarshalText() ([]byte, error) { return []byte(k.String()), nil }
@@ -173,11 +177,12 @@ type Env struct {
 	// Forge refreshes what only the forge can say (escalation answers, PR
 	// states) and returns its snapshot entries. It runs every ForgeEvery.
 	Forge func(ctx context.Context) Snapshot
-	// Seen is what the orchestrator last saw of the support entries, and Mark
-	// records the ones a returned watch just reported. The support entries'
-	// baseline is Seen, not the first poll: a support PR or comment that is
-	// already there when the watch starts and was never reported is news (the
-	// 2026-10 report: a start-time baseline swallowed two open support PRs).
+	// Seen is what the orchestrator last saw of the entries that need action
+	// (needsAction), and Mark records the ones a returned watch just reported.
+	// Their baseline is Seen, not the first poll: a support PR or a review
+	// comment that is already there when the watch starts and was never
+	// reported is news (the 2026-10 report: a start-time baseline swallowed
+	// two open support PRs).
 	// The record also holds the reported escalation timeouts (newlySettled).
 	// Both nil: the first poll is the baseline, as for every other entry.
 	Seen func() Snapshot
@@ -198,28 +203,30 @@ type Opts struct {
 // Run watches until a slot needs attention, a snapshot entry changes, the
 // heartbeat passes or ctx ends. Registry/forge changes compare with the start
 // baseline; typed questions share Wait's delivery cursor, so arrivals between
-// watches remain pending. Support entries use their persisted seen baseline.
-// An answer or an unreported timeout the first forge read finds returns at once.
+// watches remain pending. Support and review entries use their persisted seen
+// baseline. What the first forge read finds of them, an answer or an unreported
+// timeout returns at once.
 func Run(ctx context.Context, env Env, o Opts) (Result, error) {
 	start := env.Now()
 	base := env.Local()
 	if o.ForgeEvery > 0 {
 		forge := env.Forge(ctx)
-		if ch := newlySettled(base, forge, env.Seen); len(ch) > 0 {
+		ch := newlySettled(base, forge, env.Seen)
+		base = merge(base, forge)
+		if env.Seen != nil {
+			seen := actionOnly(env.Seen())
+			ch = append(ch, actionNews(Diff(seen, actionOnly(forge)), true)...)
+			maps.DeleteFunc(base, func(k Key, _ string) bool { return k.needsAction() })
+			maps.Copy(base, seen)
+		}
+		if len(ch) > 0 {
 			if env.Mark != nil {
-				env.Mark(timeoutsOnly(forge))
+				env.Mark(merge(actionOnly(forge), timeoutsOnly(forge)))
 			}
 			return Result{Reason: ReasonChange, Changes: ch, Waited: env.Now().Sub(start)}, nil
 		}
-		base = merge(base, forge)
 	}
 	lastForge := start
-	if env.Seen != nil {
-		for k := range supportOnly(base) {
-			delete(base, k)
-		}
-		base = merge(base, supportOnly(env.Seen()))
-	}
 	for {
 		elapsed := env.Now().Sub(start)
 		if elapsed >= o.Heartbeat {
@@ -252,9 +259,9 @@ func Run(ctx context.Context, env Env, o Opts) (Result, error) {
 		if v, ok := cur[GateKey]; ok {
 			base[GateKey] = v
 		}
-		if ch := supportNews(Diff(base, cur), env.Seen != nil); len(ch) > 0 {
+		if ch := actionNews(Diff(base, cur), env.Seen != nil); len(ch) > 0 {
 			if env.Mark != nil {
-				env.Mark(merge(supportOnly(cur), timeoutsOnly(cur)))
+				env.Mark(merge(actionOnly(cur), timeoutsOnly(cur)))
 			}
 			return Result{Reason: ReasonChange, Changes: ch, Waited: env.Now().Sub(start)}, nil
 		}
@@ -290,16 +297,17 @@ func timeoutsOnly(m Snapshot) Snapshot {
 	return out
 }
 
-// supportNews drops the support entries that vanished: a forge read that
-// failed or an issue handed back is nothing new. It applies only when the
-// baseline is the seen record, whose entries outlive the poll that made them.
-func supportNews(ch []Change, seen bool) []Change {
+// actionNews drops the entries that need action and vanished: a forge read that
+// failed, an issue handed back or a relayed batch is nothing new. It applies
+// only when the baseline is the seen record, whose entries outlive the poll
+// that made them.
+func actionNews(ch []Change, seen bool) []Change {
 	if !seen {
 		return ch
 	}
 	out := ch[:0:0]
 	for _, c := range ch {
-		if c.Key.Kind == KindSupport && c.To == "" {
+		if c.Key.needsAction() && c.To == "" {
 			continue
 		}
 		out = append(out, c)
@@ -372,9 +380,13 @@ func LocalSnapshot(we worker.Env, root string) Snapshot {
 func PRStateKey(slot string) Key { return Key{Kind: KindPRState, ID: slot} }
 
 // ReviewKey is the snapshot key of the review input waiting on a done slot's
-// PR; its value says how much and from whom. It moves when a new batch arrives
-// and when the batch is consumed.
+// PR; its value is ReviewValue.
 func ReviewKey(slot string) Key { return Key{Kind: KindReview, ID: slot} }
+
+// ReviewValue is a review entry's value: the detail (how much, from whom) and
+// the batch it counts. A later batch can repeat the detail, so the batch is what
+// tells it from one an earlier watch returned.
+func ReviewValue(detail, batch string) string { return detail + " (batch " + batch + ")" }
 
 // Support entry kinds (#1827): the PR head of an offered or adopted issue, a
 // PR that exists for a support issue, and the newest comment the other
@@ -417,10 +429,10 @@ func SupportChange(ch Change) (id, kind, to string, ok bool) {
 	return id, kind, to, true
 }
 
-func supportOnly(m Snapshot) Snapshot {
+func actionOnly(m Snapshot) Snapshot {
 	out := Snapshot{}
 	for k, v := range m {
-		if k.Kind == KindSupport {
+		if k.needsAction() {
 			out[k] = v
 		}
 	}

@@ -256,12 +256,12 @@ func reviewSources(c *Ctx, root string, set roundcfg.Settings, slot string) roun
 	if err != nil {
 		return src
 	}
-	src.Poll = func(ctx context.Context) (string, error) {
+	src.Poll = func(ctx context.Context) (string, string, error) {
 		return roundtick.PendingSummary(ctx, o.Forge, s, o.Verdict, c.deps().Now())
 	}
 	src.Relay = func(ctx context.Context) (roundtick.RelayResult, error) {
 		res, err := reviewEnv(c, ctx, root, o).ReviewRelay(ctx, root, o)
-		return roundtick.RelayResultOf(res.Nothing, res.Items, res.Bounces, err), err
+		return roundtick.RelayResultOf(res, err), err
 	}
 	return src
 }

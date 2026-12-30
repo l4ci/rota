@@ -24,6 +24,7 @@ type RelayResult struct {
 	AtCap   bool
 	Items   int
 	Bounces int
+	Batch   string // worker.ReviewBatch.ID of the input
 }
 
 // ReviewSources is where the review loop reads from. The caller wires the
@@ -40,9 +41,9 @@ type ReviewSources struct {
 	SetupErr error
 	// Warn reports a failure that stays out of the tick items.
 	Warn func(format string, args ...any)
-	// Poll is the summary of the review input waiting on the slot's open PR
-	// (manual); "" when there is none, or the PR is not open.
-	Poll func(ctx context.Context) (string, error)
+	// Poll is the summary and the batch id of the review input waiting on the
+	// slot's open PR (manual); "" when there is none, or the PR is not open.
+	Poll func(ctx context.Context) (summary, batch string, err error)
 	// Relay hands the input to the worker (auto). A relay that cannot go out
 	// returns its error; at the cap it sets AtCap.
 	Relay func(ctx context.Context) (RelayResult, error)
@@ -64,13 +65,13 @@ func ReviewStep(ctx context.Context, s ReviewSources) ReviewOutcome {
 		if s.Observe {
 			return ReviewOutcome{Hold: s.Auto, Unknown: "review input could not be read: " + err.Error()}
 		}
-		return ReviewOutcome{Hold: s.Auto}
+		return ReviewOutcome{Hold: s.Auto, Unread: true}
 	}
 	if s.SetupErr != nil {
 		return pollFailed(s.SetupErr)
 	}
 	if !s.Auto || s.Observe {
-		summary, err := s.Poll(ctx)
+		summary, batch, err := s.Poll(ctx)
 		if err != nil {
 			return pollFailed(err)
 		}
@@ -80,7 +81,7 @@ func ReviewStep(ctx context.Context, s ReviewSources) ReviewOutcome {
 		if s.Auto {
 			return ReviewOutcome{Proposed: true, Detail: summary}
 		}
-		return ReviewOutcome{Pending: true, Detail: summary}
+		return ReviewOutcome{Pending: true, Detail: summary, Batch: batch}
 	}
 	res, err := s.Relay(ctx)
 	switch {
@@ -89,37 +90,37 @@ func ReviewStep(ctx context.Context, s ReviewSources) ReviewOutcome {
 	case err == nil:
 		return ReviewOutcome{Relayed: true, Detail: fmt.Sprintf("%d item(s), bounce %d of %s %s", res.Items, res.Bounces, s.MaxBounces, s.PR)}
 	case res.AtCap:
-		return ReviewOutcome{Pending: true, Hold: true, Detail: fmt.Sprintf("%d item(s) waiting on %s; the item is at the bounce cap", res.Items, s.PR)}
+		return ReviewOutcome{Pending: true, Hold: true, Batch: res.Batch, Detail: fmt.Sprintf("%d item(s) waiting on %s; the item is at the bounce cap", res.Items, s.PR)}
 	case res.Items == 0: // the poll itself failed
 		return pollFailed(err)
 	}
 	s.Warn("review poll of %s: %v", s.Slot, err)
 	why := fmt.Sprintf("%d item(s) not relayed", res.Items)
-	return ReviewOutcome{Pending: true, Hold: true, Detail: strings.TrimSpace(fmt.Sprintf("%s %s: run `rota round review-relay %s` for the error", why, s.PR, s.Slot))}
+	return ReviewOutcome{Pending: true, Hold: true, Batch: res.Batch, Detail: strings.TrimSpace(fmt.Sprintf("%s %s: run `rota round review-relay %s` for the error", why, s.PR, s.Slot))}
 }
 
 // PendingSummary resolves, in one call, whether slot s's PR is open on the
 // forge and what review input waits on it: the "<n> from <authors> <pr>"
-// summary, "" when the slot is gone or has no PR, the PR is not open, or
-// nothing waits. v is a FAIL verdict recorded for the slot's branch, nil for
+// summary and the batch id, "" when the slot is gone or has no PR, the PR is not
+// open, or nothing waits. v is a FAIL verdict recorded for the slot's branch, nil for
 // none.
-func PendingSummary(ctx context.Context, f round.ReviewForge, s *worker.Slot, v *worker.ReviewVerdict, now time.Time) (string, error) {
+func PendingSummary(ctx context.Context, f round.ReviewForge, s *worker.Slot, v *worker.ReviewVerdict, now time.Time) (summary, batch string, err error) {
 	if s == nil {
-		return "", nil
+		return "", "", nil
 	}
 	n, _ := worker.PRRefNumber(s.PR())
 	info, err := f.PRView(ctx, n)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if !strings.EqualFold(info.State, "OPEN") {
-		return "", nil
+		return "", "", nil
 	}
 	b, err := worker.PendingReview(ctx, f, s, v, info.HeadSHA, now)
 	if err != nil || b.Empty() {
-		return "", err
+		return "", "", err
 	}
-	return reviewSummary(b), nil
+	return reviewSummary(b), b.ID, nil
 }
 
 // reviewSummary is "<n> from <authors>", the value of a slot's review key.
@@ -186,8 +187,8 @@ func ReviewReadinessOf(r landing.GateResult, err error, slot string) (why string
 
 // RelayResultOf maps a review relay's raw answer to the tick's: a refusal for
 // the bounce cap (blockedby.MaxBounces) marks the item AtCap.
-func RelayResultOf(nothing bool, items, bounces int, err error) RelayResult {
-	out := RelayResult{Nothing: nothing, Items: items, Bounces: bounces}
+func RelayResultOf(r round.Relayed, err error) RelayResult {
+	out := RelayResult{Nothing: r.Nothing, Items: r.Items, Bounces: r.Bounces, Batch: r.Batch}
 	if bd, ok := exitcode.DataOf[worker.BlockData](err); ok && bd.BlockedBy == blockedby.MaxBounces {
 		out.AtCap = true
 	}
