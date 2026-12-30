@@ -95,7 +95,7 @@ an older Bash-only installation; `rota hook uninstall` removes the marked hook.
 
 ### Hit tracking
 
-Every time [`/rota-work`](running-work.md) or `/rota-review` consults a bullet and the consuming step actually uses it (not just reads past it), the bullet's hit counter increments via `rota knowledge hit`. Hits accumulate across sessions; the counter is durable. Hits from a linked worktree go to the main checkout's buffer, so they stay when the worktree is removed; run `rota knowledge tier fold` in the main checkout (a linked worktree refuses it).
+Every time [`/rota-work`](running-work.md) or `/rota-review` consults a bullet and the consuming step actually uses it (not just reads past it), the bullet's hit counter increments via `rota knowledge hit`. Hits accumulate across sessions; the counter is durable. Hits from a linked worktree go to the main checkout's buffer, so they stay when the worktree is removed; run `rota knowledge tier fold` in the main checkout (a linked worktree refuses it). The fold drops a hit whose bullet is not in `KNOWLEDGE.md`, for example after a pull that removed or retitled it, and prints how many it dropped.
 
 At the `learn.promoteThreshold` mark, a `provisional` bullet auto-promotes to `confirmed`. Auto-promotion is skipped only when the bullet has a pending contradiction; it stays blocked until you resolve it. The threshold is 1 or more: `config set` refuses `0`, and a `0` written by hand falls back to the default `3`.
 

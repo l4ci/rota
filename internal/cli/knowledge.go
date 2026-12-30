@@ -642,13 +642,19 @@ func knTierFold(fs *flag.FlagSet) RunFunc {
 			sidecar = filepath.ToSlash(rel)
 		}
 		text := "no buffered hits"
+		if res.Dropped > 0 {
+			text = "folded no hits"
+		}
 		if res.Changed {
 			text = fmt.Sprintf("folded %d hit(s) into the sidecar: commit %s", res.Hits, sidecar)
+		}
+		if res.Dropped > 0 {
+			text += fmt.Sprintf("; dropped %d hit(s) whose bullet no longer exists", res.Dropped)
 		}
 		if res.Skipped > 0 {
 			text += fmt.Sprintf("; skipped %d malformed buffer line(s)", res.Skipped)
 		}
-		return Result{Data: jsonx.Obj("hits", res.Hits, "changed", res.Changed, "skipped", res.Skipped), Text: text}, nil
+		return Result{Data: jsonx.Obj("hits", res.Hits, "changed", res.Changed, "skipped", res.Skipped, "dropped", res.Dropped), Text: text}, nil
 	}
 }
 

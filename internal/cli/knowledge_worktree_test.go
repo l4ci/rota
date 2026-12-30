@@ -63,6 +63,25 @@ func TestKnowledgeWorktreeHitFoldsInMainCheckout(t *testing.T) {
 	}
 }
 
+// A worktree can hit a bullet main does not have yet: main's fold drops it and
+// says so, rather than track a title no bullet holds.
+func TestKnowledgeFoldReportsDroppedHits(t *testing.T) {
+	main, wt := knWorktree(t, "")
+	body := bodyFile(t, "only on the branch")
+	knOK(t, wt, "knowledge", "add", "--topic", "Build", "--title", "Branch tip", "--body-file", body)
+	knOK(t, wt, "knowledge", "hit", "--topic", "Build", "--title", "Branch tip")
+	if got := knOK(t, main, "knowledge", "tier", "fold"); got != "folded no hits; dropped 1 hit(s) whose bullet no longer exists\n" {
+		t.Errorf("fold = %q", got)
+	}
+	knOK(t, wt, "knowledge", "hit", "--topic", "Build", "--title", "Branch tip")
+	if got := knOK(t, main, "--json", "knowledge", "tier", "fold"); !strings.Contains(got, `"hits": 0`) || !strings.Contains(got, `"changed": false`) || !strings.Contains(got, `"dropped": 1`) {
+		t.Errorf("json fold = %q", got)
+	}
+	if got := knOK(t, main, "knowledge", "tier", "list"); strings.Contains(got, "Branch tip") {
+		t.Errorf("tier list tracks a missing bullet: %q", got)
+	}
+}
+
 // A fold in a worktree would move everyone's hits into a branch's sidecar.
 func TestKnowledgeWorktreeLeavesTheSharedBuffer(t *testing.T) {
 	main, wt := knWorktree(t, "")
