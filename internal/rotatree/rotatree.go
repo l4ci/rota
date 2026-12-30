@@ -97,12 +97,14 @@ func Config(root string) string { return File(root, ConfigFile) }
 
 // ConfigLocal is the per-developer config overlay. It is gitignored, so a
 // linked worktree never has its own: every worktree shares the main checkout's.
-func ConfigLocal(root string) string { return File(mainRoot(root), ConfigLocalFile) }
+func ConfigLocal(root string) string { return File(MainRoot(root), ConfigLocalFile) }
 
-// mainRoot is the project at root as the main checkout holds it when root lies
-// in a linked worktree, else root itself: also when the main checkout has no
-// .rota/ there. It reads git's pointer files, since a path lookup runs no git.
-func mainRoot(root string) string {
+// MainRoot is where a gitignored file that every worktree shares lives: the
+// project at root as the main checkout holds it when root lies in a linked
+// worktree, else root itself, also when the main checkout has no .rota/ there
+// or both are one directory. It reads git's pointer files, since a path lookup
+// runs no git.
+func MainRoot(root string) string {
 	found := root
 	Ascend(root, func(dir string) bool {
 		raw, err := os.ReadFile(filepath.Join(dir, ".git"))
@@ -126,12 +128,19 @@ func mainRoot(root string) string {
 		}
 		// A project below the repository top keeps its place in the main checkout.
 		sub, err := filepath.Rel(dir, root)
-		if there := filepath.Join(main, sub); err == nil && Exists(there) {
+		if there := filepath.Join(main, sub); err == nil && Exists(there) && !sameDir(Dir(root), Dir(there)) {
 			found = there
 		}
 		return true
 	})
 	return found
+}
+
+// sameDir reports whether a and b are one directory, as with a symlinked .rota/.
+func sameDir(a, b string) bool {
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ia, ib)
 }
 
 // pointerPath is the path a git pointer file in dir holds, relative or absolute.
@@ -152,8 +161,9 @@ func Repos(root string) string { return File(root, ReposFile) }
 // Status is the status.json runtime file.
 func Status(root string) string { return File(root, StatusFile) }
 
-// Verdicts is the review verdict store.
-func Verdicts(root string) string { return File(root, VerdictsFile) }
+// Verdicts is the review verdict store. Every worktree shares it: a FAIL
+// recorded in one must block a merge run from the main checkout.
+func Verdicts(root string) string { return File(MainRoot(root), VerdictsFile) }
 
 // TrainCache is the merge train verdict cache (gitignored).
 func TrainCache(root string) string { return File(root, TrainCacheFile) }

@@ -417,7 +417,7 @@ func hookGuard(c *Ctx, args []string) (Result, error) {
 
 // hookGuardFor consumes the setup snapshot without re-reading cwd or identity.
 func hookGuardFor(c *Ctx, hc hookContext) (Result, error) {
-	st := knowledge.Store{Root: hc.root, Repos: repos.Paths(hc.root), Git: c.deps().Git, Config: func(root string) any {
+	st := knowledge.Store{Root: hc.root, Repos: repos.Paths(hc.root), Config: func(root string) any {
 		if root == hc.root {
 			return hc.cfg
 		}
@@ -470,7 +470,7 @@ func bugreportStopOffer(c *Ctx, root, sid string) string {
 	if sid == "" {
 		sid = "-"
 	}
-	open, err := bugreport.Open(c.Context(), c.deps().Git, root)
+	open, err := bugreport.Open(root)
 	if err != nil {
 		return ""
 	}
@@ -484,7 +484,7 @@ func bugreportStopOffer(c *Ctx, root, sid string) string {
 		return ""
 	}
 	for _, r := range fresh {
-		_, _ = bugreport.Update(c.Context(), c.deps().Git, root, r.ID, func(r *bugreport.Record) { r.OfferedSession = sid })
+		_, _ = bugreport.Update(root, r.ID, func(r *bugreport.Record) { r.OfferedSession = sid })
 	}
 	return bugreportOffer(fresh)
 }

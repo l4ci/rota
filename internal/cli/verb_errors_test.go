@@ -12,7 +12,6 @@ import (
 	"github.com/l4ci/rota/internal/bugreport"
 	"github.com/l4ci/rota/internal/connections"
 	"github.com/l4ci/rota/internal/fsio"
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/tracker"
@@ -63,7 +62,7 @@ func TestUnparseableUserFileIsNotARotaBug(t *testing.T) {
 			if got, _ := os.ReadFile(path); string(got) != bad {
 				t.Errorf("file changed: %q", got)
 			}
-			if recs, _ := bugreport.Load(context.Background(), git.Exec, dir); len(recs) != 0 {
+			if recs, _ := bugreport.Load(dir); len(recs) != 0 {
 				t.Errorf("recorded a rota mistake: %+v", recs)
 			}
 		})

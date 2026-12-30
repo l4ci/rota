@@ -58,6 +58,9 @@ streams as "In Progress" and skips those items. If it runs while another `/rota-
 mid-update, the last writer wins; the next run reconciles drift by validating status
 against actual git state. See [picking work](picking-work.md).
 
+Review verdicts and file-backend proof rows also live in the main worktree's `.rota/`, whichever
+directory you record them from, so `rota ship merge` and `rota ship finish` see them.
+
 ## Caveats
 
 > [!IMPORTANT]

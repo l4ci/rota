@@ -15,6 +15,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/tracker"
@@ -681,6 +682,28 @@ func TestMigratePreviewAndApplyPlanTheSameOps(t *testing.T) {
 	}
 	if !reflect.DeepEqual(preview, applied) {
 		t.Errorf("preview ops:\n%q\napply ops:\n%q", preview, applied)
+	}
+}
+
+// Every worktree shares the main checkout's proof sidecar, so a migration run
+// in a linked worktree reads it there.
+func TestMigrateReadsSharedProofFromALinkedWorktree(t *testing.T) {
+	root := migProject(t, nil)
+	gittest.Run(t, root, "init", "-q", "-b", "main")
+	gittest.Run(t, root, "add", ".")
+	gittest.Run(t, root, "commit", "-q", "-m", "i")
+	wt := filepath.Join(t.TempDir(), "wt")
+	gittest.Run(t, root, "worktree", "add", "-q", "-b", "w", wt)
+	if err := os.WriteFile(backlog.ProofPath(root, "F01"), []byte("# F01\n\n## Proof\n\n- sidecar row\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := &trackertest.MS{Fake: &trackertest.Fake{}}
+	o, _, _ := newMig(t, wt, true, f)
+	if _, err := Run(o); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.Issues[3].Comments; len(c) != 1 || !strings.Contains(c[0].Body, "sidecar row") {
+		t.Fatalf("proof notes = %+v, want the shared sidecar's row", c)
 	}
 }
 

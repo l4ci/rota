@@ -1,14 +1,12 @@
 package cli
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/bugreport"
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 )
 
@@ -126,7 +124,7 @@ func TestRepoEditsRejectCorruptRegistry(t *testing.T) {
 				}
 				code, env, stderr := rotaRunWith(t, recordingDeps(), "--json", "-C", root, "repo", verb, "web")
 				unchanged := registryOf(t, root) == body
-				records, err := bugreport.Load(context.Background(), git.Exec, root)
+				records, err := bugreport.Load(root)
 				if err != nil {
 					t.Fatal(err)
 				}

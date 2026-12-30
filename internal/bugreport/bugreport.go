@@ -6,7 +6,6 @@ package bugreport
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,9 +17,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/fsio"
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/remoteurl"
-	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
@@ -63,25 +60,19 @@ type Record struct {
 }
 
 // Path is the log's path. A worker's worktree carries its own tracked .rota/,
-// so the log lives in the main checkout's: every worktree of one repo shares it,
-// and the main checkout's wind-down and Stop hook see a worker's records. A
-// project that is not a git repo keeps it under its own root.
-func Path(ctx context.Context, run git.Runner, root string) string {
-	if main, ok, err := rotastate.MainCheckoutVia(ctx, run, root); err == nil && ok && fsio.IsDir(rotatree.Dir(main)) {
-		return rotatree.File(main, File)
-	}
-	return rotatree.File(root, File)
-}
+// so the log lives in the main checkout's: every worktree of a project shares
+// it, and the main checkout's wind-down and Stop hook see a worker's records.
+func Path(root string) string { return rotatree.File(rotatree.MainRoot(root), File) }
 
 // Add appends r (assigning ID, TS, Status open). An open record with the same
 // verb, exit and error is counted instead of added again.
-func Add(ctx context.Context, run git.Runner, root string, env Env, r Record, now time.Time) (Record, error) {
+func Add(root string, env Env, r Record, now time.Time) (Record, error) {
 	// The log is gitignored, but a project whose .gitignore predates it could
 	// commit it: keep secrets out of what is stored, whatever the draft does later.
 	r = redactRecord(r, env)
 	var out Record
-	err := fsio.Locked(Path(ctx, run, root), fsio.LockTimeout, func() error {
-		all, err := Load(ctx, run, root)
+	err := fsio.Locked(Path(root), fsio.LockTimeout, func() error {
+		all, err := Load(root)
 		if err != nil {
 			return err
 		}
@@ -94,7 +85,7 @@ func Add(ctx context.Context, run git.Runner, root string, env Env, r Record, no
 				all[i].Verb == r.Verb && all[i].Exit == r.Exit && all[i].Error == r.Error {
 				all[i].Count++
 				out = all[i]
-				return save(ctx, run, root, all)
+				return save(root, all)
 			}
 		}
 		r.ID = fmt.Sprintf("bug-%d", next+1)
@@ -102,7 +93,7 @@ func Add(ctx context.Context, run git.Runner, root string, env Env, r Record, no
 		r.Status = StatusOpen
 		r.Count = 1
 		out = r
-		return save(ctx, run, root, append(all, r))
+		return save(root, append(all, r))
 	})
 	return out, err
 }
@@ -160,9 +151,9 @@ func idNumber(id string) int {
 
 // Load returns every record in order; a missing log is none. A line that is
 // not a record is skipped.
-func Load(ctx context.Context, run git.Runner, root string) ([]Record, error) {
+func Load(root string) ([]Record, error) {
 	var out []Record
-	_, err := fsio.ReadLines(Path(ctx, run, root), fsio.Lenient, func(line []byte) error {
+	_, err := fsio.ReadLines(Path(root), fsio.Lenient, func(line []byte) error {
 		var r Record
 		if err := json.Unmarshal(line, &r); err != nil {
 			return err
@@ -179,7 +170,7 @@ func Load(ctx context.Context, run git.Runner, root string) ([]Record, error) {
 	return out, err
 }
 
-func save(ctx context.Context, run git.Runner, root string, all []Record) error {
+func save(root string, all []Record) error {
 	var buf bytes.Buffer
 	for _, r := range all {
 		line, err := json.Marshal(r)
@@ -189,18 +180,18 @@ func save(ctx context.Context, run git.Runner, root string, all []Record) error 
 		buf.Write(line)
 		buf.WriteByte('\n')
 	}
-	if err := os.MkdirAll(filepath.Dir(Path(ctx, run, root)), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(Path(root)), 0o755); err != nil {
 		return err
 	}
-	if err := fsio.WriteFileAtomic(Path(ctx, run, root), buf.Bytes()); err != nil {
+	if err := fsio.WriteFileAtomic(Path(root), buf.Bytes()); err != nil {
 		return err
 	}
-	return os.Chmod(Path(ctx, run, root), 0o600)
+	return os.Chmod(Path(root), 0o600)
 }
 
 // Open returns the records still waiting for an offer to be answered.
-func Open(ctx context.Context, run git.Runner, root string) ([]Record, error) {
-	all, err := Load(ctx, run, root)
+func Open(root string) ([]Record, error) {
+	all, err := Load(root)
 	var out []Record
 	for _, r := range all {
 		if r.Status == StatusOpen {
@@ -214,10 +205,10 @@ func Open(ctx context.Context, run git.Runner, root string) ([]Record, error) {
 var ErrUnknown = errors.New("no such bug record")
 
 // Update applies fn to the record with id and saves it.
-func Update(ctx context.Context, run git.Runner, root, id string, fn func(*Record)) (Record, error) {
+func Update(root, id string, fn func(*Record)) (Record, error) {
 	var out Record
-	err := fsio.Locked(Path(ctx, run, root), fsio.LockTimeout, func() error {
-		all, err := Load(ctx, run, root)
+	err := fsio.Locked(Path(root), fsio.LockTimeout, func() error {
+		all, err := Load(root)
 		if err != nil {
 			return err
 		}
@@ -225,7 +216,7 @@ func Update(ctx context.Context, run git.Runner, root, id string, fn func(*Recor
 			if all[i].ID == id {
 				fn(&all[i])
 				out = all[i]
-				return save(ctx, run, root, all)
+				return save(root, all)
 			}
 		}
 		return fmt.Errorf("%w: %s", ErrUnknown, id)

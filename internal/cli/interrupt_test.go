@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/bugreport"
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/worker"
@@ -43,7 +42,7 @@ func TestInterruptedVerbExits130(t *testing.T) {
 	if strings.Contains(se, "bug") || strings.Contains(so, "report") {
 		t.Errorf("an interruption is no bug: %q %q", so, se)
 	}
-	if recs, _ := bugreport.Load(context.Background(), git.Exec, dir); len(recs) != 0 {
+	if recs, _ := bugreport.Load(dir); len(recs) != 0 {
 		t.Errorf("interrupted verb recorded %+v", recs)
 	}
 }
