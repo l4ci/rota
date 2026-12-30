@@ -198,11 +198,16 @@ type Opts struct {
 // heartbeat passes or ctx ends. Registry/forge changes compare with the start
 // baseline; typed questions share Wait's delivery cursor, so arrivals between
 // watches remain pending. Support entries use their persisted seen baseline.
+// An answer the first forge read finds returns at once.
 func Run(ctx context.Context, env Env, o Opts) (Result, error) {
 	start := env.Now()
 	base := env.Local()
 	if o.ForgeEvery > 0 {
-		base = merge(base, env.Forge(ctx))
+		forge := env.Forge(ctx)
+		if ch := foundAnswers(base, forge); len(ch) > 0 {
+			return Result{Reason: ReasonChange, Changes: ch, Waited: env.Now().Sub(start)}, nil
+		}
+		base = merge(base, forge)
 	}
 	lastForge := start
 	if env.Seen != nil {
@@ -250,6 +255,20 @@ func Run(ctx context.Context, env Env, o Opts) (Result, error) {
 			return Result{Reason: ReasonChange, Changes: ch, Waited: env.Now().Sub(start)}, nil
 		}
 	}
+}
+
+// foundAnswers lists the escalations that local still has pending and forge
+// reports answered. The read that finds an answer stores it, so no later read
+// can tell it from one already reported.
+func foundAnswers(local, forge Snapshot) []Change {
+	var out []Change
+	for _, c := range Diff(nil, forge) {
+		stored := local[Key{Kind: KindEscalation, ID: c.Key.ID}]
+		if c.Key.Kind == KindEscalationStatus && c.To == escalation.StatusAnswered && stored == escalation.StatusPending {
+			out = append(out, Change{Key: c.Key, From: stored, To: c.To})
+		}
+	}
+	return out
 }
 
 // supportNews drops the support entries that vanished: a forge read that

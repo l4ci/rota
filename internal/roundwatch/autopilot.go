@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/l4ci/rota/internal/escalation"
 	"github.com/l4ci/rota/internal/roundtick"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -222,7 +223,8 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 			question = &res
 			continue
 		}
-		if news = untickedNews(res.Changes); len(news) > 0 {
+		news = slices.DeleteFunc(res.Changes, func(c Change) bool { return !untickedNews(c) })
+		if len(news) > 0 {
 			continue
 		}
 		// A slot the orchestrator already knows about wakes Run at once: the
@@ -231,17 +233,18 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 	}
 }
 
-// untickedNews keeps the changes no tick reports: support entries, which Run
-// has marked as seen, and escalations, whose next baseline is the new state.
-func untickedNews(ch []Change) []Change {
-	var out []Change
-	for _, c := range ch {
-		switch c.Key.Kind {
-		case KindSupport, KindEscalation, KindEscalationStatus:
-			out = append(out, c)
-		}
+// untickedNews reports a change that no tick reports and the next wait would
+// take as known: a support entry, or an escalation that was answered or timed
+// out. The orchestrator's own send (to pending) and an entry a failed forge
+// read left out (to nothing) are no news.
+func untickedNews(c Change) bool {
+	switch c.Key.Kind {
+	case KindSupport:
+		return true
+	case KindEscalation, KindEscalationStatus:
+		return c.To != "" && c.To != escalation.StatusPending
 	}
-	return out
+	return false
 }
 
 // wakes is the tick's part of the wake rule: a new attention item, or a completed
