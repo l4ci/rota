@@ -5,6 +5,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/strutil"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -132,8 +133,6 @@ func IssueFromBranch(name string) string {
 // IsUnverifiable: the host could not say whether the session lives.
 func IsUnverifiable(state string) bool { return stateIs(state, LivenessUnverifiable) }
 
-var reRelayPRToken = regexp.MustCompile(`(?i)(?:#|/pull/|/merge_requests/|\bPR\s+)(\d+)`)
-
 // InferRelayPR names the queued PR of slot a relay body is about, "" when it
 // names none. A relay without --pr is logged against the slot's current issue,
 // which is where the gate of a different, queued PR never looks (PROVENANCE-FAIL),
@@ -141,15 +140,14 @@ var reRelayPRToken = regexp.MustCompile(`(?i)(?:#|/pull/|/merge_requests/|\bPR\s
 // body naming several is ambiguous: the error asks for --pr.
 func InferRelayPR(reg Registry, slot, body string) (string, error) {
 	named := map[int]string{}
-	for _, m := range reRelayPRToken.FindAllStringSubmatch(body, -1) {
-		n, _ := strconv.Atoi(m[1])
-		for _, o := range reg.queued() {
-			if jsonx.Str(o, "from") != slot {
-				continue
-			}
-			if q, ok := PRRefNumber(jsonx.Str(o, "pr")); ok && q == n {
-				named[n] = jsonx.Str(o, "pr")
-			}
+	for _, o := range reg.queued() {
+		if jsonx.Str(o, "from") != slot {
+			continue
+		}
+		pr := jsonx.Str(o, "pr")
+		ref, _ := tracker.ParsePRURL(pr)
+		if n, ok := PRRefNumber(pr); ok && slices.Contains(tracker.PRNumbersIn(body, ref.Provider), n) {
+			named[n] = pr
 		}
 	}
 	switch len(named) {

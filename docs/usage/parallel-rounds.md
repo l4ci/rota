@@ -1185,8 +1185,10 @@ whose worker is busy, blocked or has uncommitted files is never taken.
   sends into the named slot's running session and logs the relay on PR N's review record.
   Use this when the slot has already taken another issue. The PR must be open and on the
   round's review list, or be the PR the slot itself holds (the relay is then logged on the slot); otherwise dispatch refuses before sending or logging anything.
-  Without `--pr`, the relay belongs to the slot's current issue, or its newest queued PR
-  when the slot is parked.
+  Without `--pr`, a brief that names one queued PR of the slot is logged on that PR, and
+  one that names several is refused. Name it as `#N`, `PR N` or a URL on GitHub, and as
+  `!N`, `MR N`, `PR N` or a URL on GitLab, where `#N` is an issue. Otherwise the relay
+  belongs to the slot's current issue, or its newest queued PR when the slot is parked.
 - **Bounce it**: `rota round transfer <issue> --to <free slot> --settled-file <gap>` checks the
   branch out in that slot, moves the PR back onto it and dispatches the follow-up. Use
   `--kind <harness>` and `--model <id>` to override the receiver's harness and model.

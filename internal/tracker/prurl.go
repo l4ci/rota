@@ -56,6 +56,27 @@ func PRRefNumber(ref string) (string, bool) {
 	return rePRURL.FindStringSubmatch(ref)[3], true
 }
 
+// rePRInText finds the PR refs of running text: the forms of rePRRefDigits that
+// carry a prefix, the same after the word PR or MR, and a PR or MR URL.
+var rePRInText = regexp.MustCompile(`(?i)(\b[PM]R\s+[#!]?|/pull/|/merge_requests/|[#!])(\d+)`)
+
+// PRNumbersIn lists the PR numbers text names on provider ("" when unknown),
+// in text order. A bare `#77` is no PR on GitLab, where it is an issue with a
+// number of its own, and a bare `!77` is none on GitHub.
+func PRNumbersIn(text, provider string) []int {
+	other := map[string]string{"gitlab": "#", "github": "!"}[provider]
+	var nums []int
+	for _, m := range rePRInText.FindAllStringSubmatch(text, -1) {
+		if m[1] == other {
+			continue
+		}
+		if n, ok := PRNumber(m[2]); ok {
+			nums = append(nums, n)
+		}
+	}
+	return nums
+}
+
 // PRNumber is PRRefNumber as a positive int: the one grammar for naming a PR.
 // ok is false for a ref with no number, a zero number or one that overflows.
 func PRNumber(ref string) (int, bool) {
