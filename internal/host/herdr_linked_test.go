@@ -49,6 +49,22 @@ func TestHerdrSpawnLinkedWorkspace(t *testing.T) {
 	}
 }
 
+// The session of a project below the git top starts in its folder; the workspace
+// is the worktree's.
+func TestHerdrSpawnLinkedNestedProject(t *testing.T) {
+	f := linkedFake("false", nil)
+	o := linkedOpts
+	o.Cwd, o.Worktree = "/repo/.worktrees/w1/app", "/repo/.worktrees/w1"
+	if _, err := New("herdr", deps(f, herdrEnv, &clock{})).Spawn(bg, o); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"herdr worktree open --workspace w9 --path /repo/.worktrees/w1 --label", "herdr tab create --workspace w9N --cwd /repo/.worktrees/w1/app --label"} {
+		if f.count(want) != 1 {
+			t.Errorf("no call %q in:\n%s", want, f.log())
+		}
+	}
+}
+
 func TestHerdrSpawnLinkedLeavesAnAlreadyOpenRootTab(t *testing.T) {
 	f := linkedFake("true", nil)
 	if _, err := New("herdr", deps(f, herdrEnv, &clock{})).Spawn(bg, linkedOpts); err != nil {

@@ -69,7 +69,9 @@ func (o *orca) Where() string {
 	return "?"
 }
 
-func (o *orca) create(ctx context.Context, cwd, title, launch string, env []string) (string, error) {
+// create opens a terminal in the worktree at cwd, the only place Orca opens one,
+// and runs launch in dir, a folder of it.
+func (o *orca) create(ctx context.Context, cwd, dir, title, launch string, env []string) (string, error) {
 	var pre []string
 	for _, entry := range env {
 		k, v, ok := strings.Cut(entry, "=")
@@ -83,6 +85,7 @@ func (o *orca) create(ctx context.Context, cwd, title, launch string, env []stri
 		}
 		pre = append(pre, k+"="+shlex.QuoteAlways(v))
 	}
+	inside := dir != cwd
 	cwd, e := filepath.Abs(cwd)
 	if e != nil {
 		return "", e
@@ -105,10 +108,11 @@ func (o *orca) create(ctx context.Context, cwd, title, launch string, env []stri
 	}
 	// WARNING: Orca types --command into the login shell and its history. Only
 	// account paths and slot/port/database values are allowed here; never secrets.
-	script := "printf '%s\\n' \"$$\" > " + shlex.QuoteAlways(pidfile) + "; exec " + launch
-	if len(pre) > 0 {
-		script = "printf '%s\\n' \"$$\" > " + shlex.QuoteAlways(pidfile) + "; " + strings.Join(pre, " ") + " exec " + launch
+	script := "printf '%s\\n' \"$$\" > " + shlex.QuoteAlways(pidfile) + "; "
+	if inside {
+		script += "cd " + shlex.QuoteAlways(dir) + " && "
 	}
+	script += strings.Join(append(pre, "exec "+launch), " ")
 	raw, e := o.call(ctx, "terminal", "create", "--worktree", "path:"+cwd, "--title", title, "--command", "sh -c "+shlex.QuoteAlways(script), "--json")
 	if e != nil {
 		return pending, e
@@ -129,7 +133,7 @@ func (o *orca) create(ctx context.Context, cwd, title, launch string, env []stri
 }
 
 func (o *orca) Spawn(ctx context.Context, s SpawnOpts) (string, error) {
-	h, e := o.create(ctx, s.Cwd, s.Session+":"+s.Slot, s.Launch, s.Env)
+	h, e := o.create(ctx, s.worktree(), s.Cwd, s.Session+":"+s.Slot, s.Launch, s.Env)
 	if e != nil {
 		return h, e
 	}
@@ -342,7 +346,7 @@ func (o *orca) Tabs(ctx context.Context) ([]Tab, error) {
 func (o *orca) CloseTab(ctx context.Context, id string) error { return o.Kill(ctx, "", id) }
 
 func (o *orca) OpenTab(ctx context.Context, t TabOpts) (string, error) {
-	return o.create(ctx, t.Cwd, t.Label, t.Command, nil)
+	return o.create(ctx, t.Cwd, t.Cwd, t.Label, t.Command, nil)
 }
 
 func (o *orca) PaneOf(ctx context.Context, slot, handle string) string {

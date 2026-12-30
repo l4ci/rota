@@ -63,7 +63,8 @@ func safeRel(dir string) (string, bool) {
 	return c, true
 }
 
-// shareDeps links each of dirs from the main checkout into the slot worktree.
+// shareDeps links each of dirs, paths in the project, from the main checkout
+// into wt, the project folder of the slot's worktree.
 // It is all or nothing: when any directory cannot be shared (a lockfile differs
 // from main's or cannot be read, the directory is missing in main, the slot
 // holds a real one), none is, and every link rota made is removed so the slot
@@ -159,8 +160,10 @@ func (e Env) excludeLink(wt, rel string) {
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(wt, p)
 	}
+	// The file's paths start at the git top, which may lie above wt.
+	prefix, _ := e.git(wt, "rev-parse", "--show-prefix")
 	// Advisory: a failed write leaves the link showing in `git status`.
-	_, _ = fsio.AppendLineUnique(p, "/"+filepath.ToSlash(rel), 0o644)
+	_, _ = fsio.AppendLineUnique(p, "/"+prefix+filepath.ToSlash(rel), 0o644)
 }
 
 // slotDeps prepares a slot's dependencies: it shares round.sharedDirs when it

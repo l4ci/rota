@@ -332,7 +332,7 @@ type PreflightOpts struct {
 	Launch string
 	// Host is what the round's terminal host offers a harness.
 	Host HostTraits
-	// Worktree is the slot's worktree, which a seeded home must trust.
+	// Worktree is the folder the session starts in, which a seeded home must trust.
 	Worktree string
 	// CommonDir is the git common dir, asked for only by a harness that keeps
 	// per-slot state beside it.
@@ -361,7 +361,7 @@ type Setup struct {
 	Account string
 	// StateDir is the slot's own state directory (the codex prompt key).
 	StateDir string
-	// Worktree is the slot's worktree, trusted on a codex launch line.
+	// Worktree is the folder the session starts in, trusted on a codex launch line.
 	Worktree string
 	Version  string
 	Warnings []string

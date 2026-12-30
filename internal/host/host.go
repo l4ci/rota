@@ -201,6 +201,9 @@ var (
 // SpawnOpts describes a slot session to create.
 type SpawnOpts struct {
 	Slot, Session, Cwd, Launch string
+	// Worktree is the git top of the worktree that holds Cwd, for a host that
+	// opens worktrees itself. Empty: Cwd is the top.
+	Worktree string
 	// HarnessKind is resolved by dispatch before the harness prepares Launch.
 	// Core uses it for recovery hints; empty retains launch parsing for callers.
 	HarnessKind string
@@ -216,6 +219,13 @@ type SpawnOpts struct {
 	// linked workspace: a herdr that cannot link (ErrUnsupported) falls back
 	// to a tab and leaves it false.
 	Linked *bool
+}
+
+func (o SpawnOpts) worktree() string {
+	if o.Worktree == "" {
+		return o.Cwd
+	}
+	return o.Worktree
 }
 
 // ErrUnsupported marks a herdr that lacks a method or flag rota called, so a

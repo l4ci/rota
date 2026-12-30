@@ -172,7 +172,7 @@ func (e Env) coreRetry(ctx context.Context, root string, o DispatchOpts, t *disp
 		if fresh {
 			return false, res, nil
 		}
-		if e.coreConsumed(ctx, root, t.slot, t.worktree, p) {
+		if e.coreConsumed(ctx, root, t.slot, t.slot.Worktree(), p) {
 			if err := coreFresh(root, o.Slot); err != nil {
 				return true, res, err
 			}
@@ -245,7 +245,7 @@ func (e Env) sendTracked(ctx context.Context, root string, o DispatchOpts, t *di
 			branch = q.Branch
 		}
 	}
-	tip := e.remoteTip(ctx, root, t.worktree, branch)
+	tip := e.remoteTip(ctx, root, t.slot.Worktree(), branch)
 	if _, err := UpdateSlot(root, o.Slot, func(s *Slot) {
 		request := coreRequest(t, o)
 		p := jsonx.NewObject()

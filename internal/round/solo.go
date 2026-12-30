@@ -14,8 +14,8 @@ import (
 // drives a pane. assign and transfer hand the brief back instead of sending it.
 
 // soloHandOff records the task on the slot as a dispatch does, with no handle,
-// session or account, and returns the signed brief and the slot's absolute
-// worktree. The caller launches the subagent with the one as its prompt and the
+// session or account, and returns the signed brief and the absolute
+// project folder of the slot's worktree. The caller launches the subagent with the one as its prompt and the
 // other as its working directory.
 func (e Env) soloHandOff(ctx context.Context, root, agent, task, kind, text string, round int) (brief, worktree string, err error) {
 	reg, err := worker.LoadRegistry(root)
@@ -26,7 +26,7 @@ func (e Env) soloHandOff(ctx context.Context, root, agent, task, kind, text stri
 	if s == nil {
 		return "", "", fmt.Errorf("slot %s is not in the registry", agent)
 	}
-	worktree = s.Worktree()
+	worktree = s.ProjectDir(root)
 	if worktree != "" && !filepath.IsAbs(worktree) {
 		worktree = filepath.Join(root, worktree)
 	}

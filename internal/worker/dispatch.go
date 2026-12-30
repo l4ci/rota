@@ -200,17 +200,17 @@ func (e Env) Dispatch(ctx context.Context, root string, o DispatchOpts) (Dispatc
 // dispatchTarget is what both pipelines resolve before they touch the slot:
 // the brief, the host, the registry and the slot's session coordinates.
 type dispatchTarget struct {
-	brief    []byte
-	cfg      any
-	hostCfg  HostConfig
-	h        host.Host
-	reg      Registry
-	slot     *Slot
-	worktree string
-	handle   string
-	session  string
-	timeout  int
-	relayPR  string // explicit, validated review-list target; empty keeps slot routing
+	brief   []byte
+	cfg     any
+	hostCfg HostConfig
+	h       host.Host
+	reg     Registry
+	slot    *Slot
+	dir     string // Slot.ProjectDir
+	handle  string
+	session string
+	timeout int
+	relayPR string // explicit, validated review-list target; empty keeps slot routing
 }
 
 // prepareDispatch is the shared front of a task dispatch and a relay: refuse
@@ -265,13 +265,13 @@ func (e Env) prepareDispatch(root string, o DispatchOpts) (*dispatchTarget, erro
 		timeout = 60
 	}
 	return &dispatchTarget{brief: brief, cfg: cfg, hostCfg: hostCfg, h: h, reg: reg, slot: s,
-		worktree: s.Worktree(), handle: s.PaneHandle(), session: session, timeout: timeout}, nil
+		dir: s.ProjectDir(root), handle: s.PaneHandle(), session: session, timeout: timeout}, nil
 }
 
-// checkWorktree refuses a slot whose worktree is gone.
+// checkWorktree refuses a slot whose worktree, or the project in it, is gone.
 func (t *dispatchTarget) checkWorktree(slot string) error {
-	if !fsio.IsDir(t.worktree) {
-		return fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' worktree missing: %s", slot, t.worktree))
+	if !fsio.IsDir(t.dir) {
+		return fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' worktree missing: %s", slot, t.dir))
 	}
 	return nil
 }
@@ -449,7 +449,7 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 	if handled, result, err := e.coreRetry(ctx, root, o, t, res, true); handled {
 		return result, err
 	}
-	h, cfg, worktree := t.h, t.cfg, t.worktree
+	h, cfg := t.h, t.cfg
 	configDir := t.slot.ConfigDir()
 	kind := o.Kind
 	if kind == "" {
@@ -531,7 +531,7 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 	}
 	// Fresh session every task dispatch. The kill must be provable: a
 	// window that survives it would run beside the new one.
-	sweepShells(ctx, h, worktree)
+	sweepShells(ctx, h, t.dir)
 	if err := h.Kill(ctx, o.Slot, t.handle); err != nil {
 		return res, fail(exitcode.ExitUnavailable, err.Error())
 	}
@@ -555,7 +555,7 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 	}
 	// A parked slot reused for a task: re-apply round.sharedDirs, the
 	// branch switch may have changed the lockfile or the link may be gone.
-	shared, err := e.slotDeps(ctx, root, o.Slot, worktree, ParseDepsConfig(cfg), portBase, width)
+	shared, err := e.slotDeps(ctx, root, o.Slot, t.dir, ParseDepsConfig(cfg), portBase, width)
 	res.Shared = shared
 	if err != nil {
 		clearHandle(root, o.Slot, stamp.Format(e.Now()), &res)
@@ -567,7 +567,7 @@ func (e Env) DispatchTask(ctx context.Context, root string, o DispatchOpts) (Dis
 		return res, fail(exitcode.ExitUnavailable, err.Error())
 	}
 	var linked bool
-	t.handle, err = h.Spawn(ctx, host.SpawnOpts{Slot: o.Slot, Session: t.session, Cwd: worktree, LinkWorkspace: group, Linked: &linked,
+	t.handle, err = h.Spawn(ctx, host.SpawnOpts{Slot: o.Slot, Session: t.session, Cwd: t.dir, Worktree: t.slot.Worktree(), LinkWorkspace: group, Linked: &linked,
 		Env: append(append(accountEnv, SlotEnv(o.Slot, portBase, width)...), tmpEnv...), Launch: launch, HarnessKind: kind, BootTimeout: t.timeout})
 	if err != nil {
 		clearHandle(root, o.Slot, stamp.Format(e.Now()), &res)
@@ -890,7 +890,7 @@ func (e Env) KillSlot(ctx context.Context, root, slot string) error {
 	if err := h.Require(); err != nil {
 		return fail(exitcode.ExitUnavailable, err.Error())
 	}
-	sweepShells(ctx, h, s.Worktree())
+	sweepShells(ctx, h, s.ProjectDir(root))
 	if err := h.Kill(ctx, slot, handle); err != nil {
 		return fail(exitcode.ExitUnavailable, err.Error())
 	}
@@ -928,15 +928,15 @@ func (e Env) SweepSlot(ctx context.Context, root, slot string) {
 	}
 	h := e.NewHost(e.hostKind(root))
 	if h.Require() == nil {
-		sweepShells(ctx, h, s.Worktree())
+		sweepShells(ctx, h, s.ProjectDir(root))
 	}
 }
 
-// sweepShells closes the bare-shell panes left in the worktree, on a host that
-// can list them. Best effort: Kill still proves the session gone.
-func sweepShells(ctx context.Context, h host.Host, worktree string) {
-	if sw := h.Capabilities().PaneSweeper; sw != nil && worktree != "" {
-		sw.SweepShells(ctx, worktree)
+// sweepShells closes the bare-shell panes left in dir, where the slot's session
+// ran, on a host that can list them. Best effort: Kill still proves the session gone.
+func sweepShells(ctx context.Context, h host.Host, dir string) {
+	if sw := h.Capabilities().PaneSweeper; sw != nil && dir != "" {
+		sw.SweepShells(ctx, dir)
 	}
 }
 

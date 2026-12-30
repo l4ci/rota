@@ -157,3 +157,79 @@ func TestNestedProjectRefsRunInItsFolder(t *testing.T) {
 		t.Fatalf("renew: %+v %v", res, err)
 	}
 }
+
+// nestedPool is a project in the app folder with one slot, set up by command.
+func nestedPool(t *testing.T, round string) (app, wt string) {
+	t.Helper()
+	repo := gittest.NewRepo(t, "main")
+	app = filepath.Join(repo, "app")
+	for f, body := range map[string]string{
+		".rota/config.json":         `{"round":` + round + `}`,
+		".gitignore":                ".worktrees/\n.rota/\nnode_modules/\n",
+		"package-lock.json":         "lock\n",
+		"node_modules/left-pad/pkg": "x",
+	} {
+		p := filepath.Join(app, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gittest.Run(t, repo, "add", "app")
+	gittest.Run(t, repo, "commit", "-q", "-m", "app")
+	if _, err := goInit(t, app, InitOpts{Slots: 1, Base: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	return app, filepath.Join(app, ".worktrees", "w1")
+}
+
+// round.envSetup and round.sharedDirs name files of the project, so they apply
+// in its folder of the slot's worktree. The hash stays in the git dir.
+func TestNestedProjectSetsUpItsFolderOfTheSlot(t *testing.T) {
+	app, wt := nestedPool(t, `{"envSetup":"cat package-lock.json >> .setup-ran"}`)
+	ran := func() string {
+		b, _ := os.ReadFile(filepath.Join(wt, "app", ".setup-ran"))
+		return string(b)
+	}
+	if ran() != "lock\n" {
+		t.Fatalf("setup did not run in the project folder: %q", ran())
+	}
+	if _, err := goInit(t, app, InitOpts{Slots: 1, Base: "main"}); err != nil || ran() != "lock\n" {
+		t.Errorf("setup ran again with nothing changed: %q %v", ran(), err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "app", "package-lock.json"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := goInit(t, app, InitOpts{Slots: 1, Base: "main"}); err != nil || ran() != "lock\nnew\n" {
+		t.Errorf("setup did not run for a changed lockfile: %q %v", ran(), err)
+	}
+
+	app, wt = nestedPool(t, `{"sharedDirs":["node_modules"]}`)
+	if got, _ := os.Readlink(filepath.Join(wt, "app", "node_modules")); got != filepath.Join(app, "node_modules") {
+		t.Errorf("node_modules in the slot links to %q", got)
+	}
+	if out := gittest.Run(t, wt, "status", "--porcelain"); out != "" {
+		t.Errorf("the link shows in git status: %q", out)
+	}
+}
+
+// A worker starts where its project is. The registry and the host's own
+// worktree calls keep the top of the worktree.
+func TestNestedProjectDispatchStartsInItsFolder(t *testing.T) {
+	app, wt := nestedPool(t, `{}`)
+	f := &sweepHost{tmuxFake()}
+	if _, err := envWith(f).Dispatch(bg, app, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "t"), Task: "T1"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(wt, "app"); f.spawnOpts.Cwd != want {
+		t.Errorf("session starts in %q, want %q", f.spawnOpts.Cwd, want)
+	}
+	if got := strings.Join(f.calls, ","); !strings.Contains(got, "sweep app") {
+		t.Errorf("leftover shells swept elsewhere: %s", got)
+	}
+	if got := LoadRegistryTolerant(app).Slot("w1").Worktree(); got != wt {
+		t.Errorf("registry worktree %q, want the git top %q", got, wt)
+	}
+}

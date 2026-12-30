@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"github.com/l4ci/rota/internal/exitcode"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/roundlease"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -419,5 +422,22 @@ func TestReportRefusesAStaleAttempt(t *testing.T) {
 	}
 	if _, err := f.env.ReportSlot(bg, f.root, ReportOpts{Slot: "ben", State: "done", PR: url, Attempt: cur}); err != nil {
 		t.Errorf("the current attempt reports: %v", err)
+	}
+}
+
+// The hand-off names the working directory of the subagent: the project's
+// folder when it lies below the git top.
+func TestSoloHandOffOfANestedProject(t *testing.T) {
+	repo := newRepo(t, nil)
+	app := filepath.Join(repo, "app")
+	if err := os.MkdirAll(filepath.Join(app, ".rota"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(app, ".worktrees", "ben")
+	writeRegistry(t, app, slot(app, "ben", "ben/x", func(o *jsonx.Object) { o.Set("worktree", wt) }))
+	e := (Env{Git: git.Exec}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
+	_, dir, err := e.soloHandOff(bg, app, "ben", "12", "claude", "do it", 1)
+	if want := filepath.Join(wt, "app"); err != nil || dir != want {
+		t.Errorf("working directory %q, %v; want %q", dir, err, want)
 	}
 }
