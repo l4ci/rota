@@ -37,7 +37,7 @@ var fileSliceRe = regexp.MustCompile(fmt.Sprintf(`^S\p{Nd}{%d,}$`, itemid.FileID
 // CheckNew: file units are minted zero-padded, so B7 and S2 are typos.
 func (files) CheckNew(r Ref) error {
 	if (r.Slice && r.Unit != "" && !fileSliceRe.MatchString(r.Unit)) ||
-		(!r.Slice && !itemid.ValidID(r.Item.ID, itemid.FileIDDigits)) {
+		(!r.Slice && !itemid.ValidID(r.Item, itemid.FileIDDigits)) {
 		return exitcode.Errf(exitcode.ExitUsage, "key must look like M01-B07 or M01-S02, got %q", r.Milestone+"-"+r.UnitID())
 	}
 	return nil

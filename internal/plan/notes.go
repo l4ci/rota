@@ -6,7 +6,6 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/frontmatter"
 	"github.com/l4ci/rota/internal/fsio"
-	"github.com/l4ci/rota/internal/itemid"
 	"github.com/l4ci/rota/internal/strutil"
 )
 
@@ -44,7 +43,7 @@ func (notes) Resolve(key string) (Ref, error) {
 	if r, ok := Resolve(key); ok {
 		return r, nil
 	}
-	return Ref{}, exitcode.Errf(exitcode.ExitUsage, "key must look like #7, B7, PROJ-123, M01-B07 or M01-S02, got %q", key)
+	return Ref{}, exitcode.Errf(exitcode.ExitUsage, "key must look like #7, B7, PROJ-123, <repo>:7, M01-B07 or M01-S02, got %q", key)
 }
 
 // CheckNew: issue numbers have any digit count, so there is nothing more.
@@ -53,20 +52,20 @@ func (notes) CheckNew(Ref) error { return nil }
 // DesignRef checks that the named item's design exists and retains that item
 // in the pointer, for both item and slice plans.
 func (s notes) DesignRef(design string) (string, error) {
-	ref, err := itemid.ParseIssueRef(design)
+	ref, err := backlog.CanonicalRef(design)
 	if err != nil {
-		return "", exitcode.Errf(exitcode.ExitUsage, "--design must be an item ID like 3, F3 or PROJ-123, got %q", design)
+		return "", exitcode.Errf(exitcode.ExitUsage, "--design must be an item ID like 3, F3, PROJ-123 or <repo>:3, got %q", design)
 	}
-	n, err := s.item(ref.ID)
+	n, err := s.item(ref)
 	if err != nil {
 		return "", err
 	}
-	if _, ok, err := n.NoteGet(ref.ID, "design"); err != nil {
+	if _, ok, err := n.NoteGet(ref, "design"); err != nil {
 		return "", err
 	} else if !ok {
-		return "", exitcode.Errf(exitcode.ExitResolution, "--design note for %s not found", ref.ID)
+		return "", exitcode.Errf(exitcode.ExitResolution, "--design note for %s not found", ref)
 	}
-	return "note:" + ref.ID + ":design", nil
+	return "note:" + ref + ":design", nil
 }
 
 // docs opens a key's note: a slice plan is a slice of its milestone's
@@ -84,12 +83,11 @@ func (s notes) docs() artifact.NoteDocs {
 			}
 			return sliceNote{sl, r.Milestone, r.Unit}, key, nil
 		}
-		item := r.Item.ID
-		n, err := s.item(item)
+		n, err := s.item(r.Item)
 		if err != nil {
 			return nil, "", err
 		}
-		return artifact.ItemNote{Notes: n, Ref: item, Kind: "plan"}, item, nil
+		return artifact.ItemNote{Notes: n, Ref: r.Item, Kind: "plan"}, r.Item, nil
 	}, LockPath: func(key string) string {
 		r, _ := Resolve(key) // the verb validates before calling the store
 		return s.lockPath(r)
@@ -102,7 +100,7 @@ func (s notes) lockPath(r Ref) string {
 	if r.Slice {
 		return artifact.NoteLockPath(s.lockDir, r.Milestone, "plan-slices")
 	}
-	return artifact.NoteLockPath(s.lockDir, r.Item.ID, "plan")
+	return artifact.NoteLockPath(s.lockDir, r.Item, "plan")
 }
 
 // sliceNote is the NoteSlot of one slice plan.

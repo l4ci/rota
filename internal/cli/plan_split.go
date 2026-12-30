@@ -23,7 +23,7 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		ref, err := planSplitRef(key)
+		ref, err := passItemRef("plan split", key)
 		if err != nil {
 			return Result{}, err
 		}
@@ -32,7 +32,7 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 		}
 		adopt := ""
 		if *child != "" {
-			parsed, err := plan.SplitChildID(*child)
+			parsed, err := backlog.CanonicalRef(*child)
 			if err != nil {
 				return Result{}, Usage("--child must name an issue")
 			}
@@ -203,16 +203,6 @@ func findSplitChild(be backlog.Backend, parent, source string) (string, error) {
 		return matches[0], nil
 	}
 	return "", nil
-}
-
-func planSplitRef(key string) (string, error) {
-	ref, err := passItemRef("plan split", key)
-	if err != nil {
-		if qualified, qerr := plan.SplitChildID(key); qerr == nil && strings.Contains(qualified, ":") {
-			return qualified, nil
-		}
-	}
-	return ref, err
 }
 
 // A child already created is recovery data, even when the tracker exits 5.

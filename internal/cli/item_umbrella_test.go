@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"github.com/l4ci/rota/internal/tracker"
 	"os"
 	"path/filepath"
@@ -268,5 +269,51 @@ func TestUmbrellaArchiveUntagsEverySubRepo(t *testing.T) {
 		if is.Milestone != "" {
 			t.Errorf("api#%s keeps milestone %q", is.Key, is.Milestone)
 		}
+	}
+}
+
+// The ID item create prints names the item in every plan and design verb too,
+// also where the bare number is ambiguous.
+func TestUmbrellaPlanAndDesignTakeQualifiedIDs(t *testing.T) {
+	const acceptance = "## Acceptance\n\n- [ ] AC-1: export records parse\n- [ ] AC-2: export records print\n"
+	for _, ref := range []string{"api:1", "api:F1", "api#1"} {
+		t.Run(ref, func(t *testing.T) {
+			root, deps, fakes, _ := umbrellaProject(t)
+			fakes["api"].Issues[0].Body = acceptance
+			web := fmt.Sprintf("%+v", fakes["web"].Issues)
+			run := func(want int, argv ...string) string {
+				t.Helper()
+				return fmt.Sprint(runOKWith(t, deps, root, want, argv...))
+			}
+			run(0, "design", "add", ref, "--title", "Export design")
+			run(ExitRefused, "design", "add", "api:1", "--title", "Export design")
+			run(0, "design", "put", ref, "--body-file", bodyFile(t, "# Export design text\n"))
+			if d := runOKWith(t, deps, root, 0, "design", "show", ref); get(d, "id") != "api:1" || get(d, "body") != "# Export design text\n" {
+				t.Errorf("design show: %v", d)
+			}
+
+			run(0, "plan", "add", ref, "--title", "Export plan", "--design", ref)
+			run(ExitRefused, "plan", "add", "api:1", "--title", "Export plan")
+			if d := runOKWith(t, deps, root, 0, "plan", "show", ref); !strings.Contains(fmt.Sprint(get(d, "body")), "design: note:api:1:design\n") {
+				t.Errorf("plan show: %v", d)
+			}
+			run(0, "plan", "put", ref, "--body-file", bodyFile(t, splitPlan))
+			run(0, "plan", "check", ref)
+			run(0, "proof", "add", ref, "--check", "go test", "--result", "PASS", "--evidence", "ok", "--sha", "abc1234")
+			if d := runOKWith(t, deps, root, 0, "plan", "pass", ref, "AC-1", "--proof", "abc1234:go test"); get(d, "item") != "api:1" {
+				t.Errorf("plan pass: %v", d)
+			}
+			run(0, "plan", "rm", ref)
+			run(ExitResolution, "plan", "show", ref)
+			run(0, "design", "rm", ref)
+			if got := fmt.Sprintf("%+v", fakes["web"].Issues); got != web {
+				t.Errorf("web's item 1 changed:\n%s\nwas\n%s", got, web)
+			}
+		})
+	}
+	root, deps, _, _ := umbrellaProject(t)
+	for ref, want := range map[string]int{"nope:1": ExitResolution, " api:1": ExitUsage, "api: 1": ExitUsage, "api:x": ExitUsage} {
+		runOKWith(t, deps, root, want, "plan", "show", ref)
+		runOKWith(t, deps, root, want, "design", "show", ref)
 	}
 }

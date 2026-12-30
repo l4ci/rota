@@ -1,10 +1,10 @@
 package design
 
 import (
-	"github.com/l4ci/rota/internal/itemid"
-
 	"github.com/l4ci/rota/internal/artifact"
+	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/itemid"
 )
 
 // notes keeps each design as the `design` note of the item's issue.
@@ -22,10 +22,10 @@ func NewNotes(lockDir string, open func() (artifact.Notes, error)) Store {
 }
 
 // CheckID: the item references the issue backend resolves, a number, a lettered
-// number or a tracker key.
+// number or a tracker key, or an umbrella's <repo>:<number>.
 func (notes) CheckID(id string) error {
-	if _, err := itemid.ParseIssueRef(id); err != nil {
-		return exitcode.Errf(exitcode.ExitUsage, "ID must be an issue number or tracker key: N, #N, [%s]N or PROJ-123 (e.g. 233, #233, B7); designs are per-item, not per-slice or per-milestone, got %q", itemid.ItemLetters, id)
+	if _, err := backlog.CanonicalRef(id); err != nil {
+		return exitcode.Errf(exitcode.ExitUsage, "ID must be an issue number or tracker key: N, #N, [%s]N, PROJ-123 or <repo>:N (e.g. 233, #233, B7, web:7); designs are per-item, not per-slice or per-milestone, got %q", itemid.ItemLetters, id)
 	}
 	return nil
 }
