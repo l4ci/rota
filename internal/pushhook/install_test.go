@@ -289,6 +289,33 @@ func TestHelpersStayReachableThroughGitPath(t *testing.T) {
 	}
 }
 
+// A project entry named like a file rota writes must not be linked: the write
+// would go through the link to wherever the project points it.
+func TestInstallNeverWritesThroughProjectEntries(t *testing.T) {
+	for _, name := range []string{"project-path", "pool-root", "pre-push", "Project-Path"} {
+		t.Run(name, func(t *testing.T) {
+			root, wt := hookRepo(t)
+			outside := filepath.Join(gittest.TempDir(t), "outside")
+			gittest.Write(t, filepath.Dir(outside), "outside", "keep")
+			gittest.Write(t, wt, ".githooks/README", "hooks")
+			if err := os.Symlink(outside, filepath.Join(wt, ".githooks", name)); err != nil {
+				t.Fatal(err)
+			}
+			gittest.Run(t, wt, "add", ".githooks")
+			gittest.Run(t, wt, "commit", "-q", "-m", "hooks")
+			gittest.Run(t, root, "config", "core.hooksPath", ".githooks")
+			install(t, root, wt)
+			dir := install(t, root, wt)
+			if got, err := os.ReadFile(outside); err != nil || string(got) != "keep" {
+				t.Errorf("outside file = %q, %v; want it unchanged", got, err)
+			}
+			if link, err := os.Readlink(filepath.Join(dir, name)); err == nil {
+				t.Errorf("%s is linked to %s", name, link)
+			}
+		})
+	}
+}
+
 func TestLauncherPassesArgsStdinAndStatus(t *testing.T) {
 	root, wt := hookRepo(t)
 	project := filepath.Join(root, ".git", "hooks")

@@ -177,6 +177,10 @@ var linked = strings.Fields(`pre-receive update proc-receive post-receive post-u
 // project has one; until then they are dangling links.
 var frequent = strings.Fields(`reference-transaction post-index-change`)
 
+// Files rota writes itself. A link in their place would send the write to the
+// project's file; case is ignored because some file systems ignore it.
+var owned = []string{"pre-push", "project-path", "pool-root"}
+
 // forwardProjectHooks makes every hook but pre-push reach the project's. It
 // replaces what an install for project path saved wrote, and nothing else.
 func forwardProjectHooks(dir, project, saved string) error {
@@ -194,7 +198,7 @@ func forwardProjectHooks(dir, project, saved string) error {
 	for _, ent := range entries {
 		// Anything else is linked: a hook may reach its helpers through
 		// git rev-parse --git-path hooks, and a launcher would hide them.
-		if name := ent.Name(); name != "pre-push" {
+		if name := ent.Name(); !slices.ContainsFunc(owned, func(o string) bool { return strings.EqualFold(o, name) }) {
 			launch[name] = slices.Contains(launched, name) || slices.Contains(frequent, name)
 		}
 	}
