@@ -587,6 +587,99 @@ func TestStartRenewIgnoresRoundSlotsAboveRoster(t *testing.T) {
 	}
 }
 
+// A new round whose first start fails after it took the lease is still that
+// round on the retry: nothing of the round before it comes back.
+func TestStartRetryDoesNotInheritThePreviousRound(t *testing.T) {
+	for name, tc := range map[string]struct {
+		failScope string // round.scope of the failing start
+		envExit   int    // exit code of round.envSetup in it
+		wantLease roundlease.State
+	}{
+		"red envSetup":  {roundcfg.ScopeMilestone, 1, roundlease.Live},
+		"refused scope": {roundcfg.ScopeSlate, 0, roundlease.None},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newRepo(t, nil)
+			writeFile(t, filepath.Join(root, ".rota", "config.json"), `{"round":{"envSetup":"npm ci"}}`)
+			exit := 0
+			e := (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{
+				Getenv: noEnv,
+				Config: diskConfig,
+				Shell:  func(context.Context, string, string) (string, int) { return "", exit },
+			}).holder(100)
+			first := startOpts(roundcfg.ScopeSlate, "12", "13")
+			first.Slots = 1
+			if _, err := e.Start(bg, root, first); err != nil {
+				t.Fatal(err)
+			}
+			if err := worker.Update(root, func(d *worker.Doc) { d.SetLayout("split") }); err != nil {
+				t.Fatal(err)
+			}
+			cd, err := e.commonDir(bg, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := e.Lease.Release(cd, e.Lease.Discover(100, noEnv)); err != nil || !ok {
+				t.Fatalf("release: %v %v", ok, err)
+			}
+
+			o := startOpts("") // round.slots is 2
+			o.Settings.Scope = tc.failScope
+			exit = tc.envExit
+			if _, err := e.Start(bg, root, o); err == nil {
+				t.Fatal("the second start must fail")
+			}
+			if _, st, _ := e.ReadLease(bg, root); st != tc.wantLease {
+				t.Errorf("lease after the failed start: %v, want %v", st, tc.wantLease)
+			}
+
+			exit = 0
+			o.Settings.Scope = roundcfg.ScopeMilestone
+			st, err := e.Start(bg, root, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reg := worker.LoadRegistryTolerant(root)
+			if st.Scope != roundcfg.ScopeMilestone || st.Slate != nil || reg.Slate() != nil {
+				t.Errorf("the retry took the old scope: %q %v, recorded %v", st.Scope, st.Slate, reg.Slate())
+			}
+			if len(st.Slots) != 2 || reg.SlotCount() != 2 {
+				t.Errorf("the retry took the old slot count: %d slots, recorded %d", len(st.Slots), reg.SlotCount())
+			}
+			if r, _ := reg.Round(); st.Round != 2 || r != 2 {
+				t.Errorf("round %d, registry %v, want 2", st.Round, r)
+			}
+			if l := reg.Layout(); l != "" {
+				t.Errorf("the retry kept the old layout %q", l)
+			}
+		})
+	}
+}
+
+// A live round keeps its slot count when provisioning a larger one fails: work
+// must not reach a slot whose setup is red.
+func TestStartFailedResizeKeepsTheLiveRound(t *testing.T) {
+	root := newRepo(t, nil)
+	writeFile(t, filepath.Join(root, ".rota", "config.json"), `{"round":{"envSetup":"npm ci"}}`)
+	exit := 0
+	e := (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{
+		Getenv: noEnv, Config: diskConfig,
+		Shell: func(context.Context, string, string) (string, int) { return "", exit },
+	}).holder(100)
+	o := startOpts(roundcfg.ScopeMilestone)
+	o.Slots = 1
+	if _, err := e.Start(bg, root, o); err != nil {
+		t.Fatal(err)
+	}
+	exit, o.Slots = 1, 2
+	if _, err := e.Start(bg, root, o); err == nil {
+		t.Fatal("the resize must fail")
+	}
+	if got := worker.LoadRegistryTolerant(root).SlotCount(); got != 1 {
+		t.Errorf("a failed resize recorded %d slots, want 1", got)
+	}
+}
+
 func TestStartFreshWithoutScopeUsesConfig(t *testing.T) {
 	root := newRepo(t, nil)
 	e := (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})

@@ -49,33 +49,6 @@ type Started struct {
 func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, error) {
 	var res Started
 	set := o.Settings
-	// An empty Scope means --scope was not given. Items alone make a slate; a
-	// round that is not yet known to renew is checked before it takes the lease.
-	scope := o.Scope
-	if scope == "" && len(o.Items) > 0 {
-		scope = roundcfg.ScopeSlate
-	}
-	checkScope := func(scope string) error {
-		if scope == roundcfg.ScopeSlate && len(o.Items) == 0 {
-			return &exitcode.Error{Exit: exitcode.ExitUsage, Message: "scope slate needs --items <ID>[,<ID>…]"}
-		}
-		if scope != roundcfg.ScopeSlate && len(o.Items) > 0 {
-			return &exitcode.Error{Exit: exitcode.ExitUsage, Message: "--items only applies to scope slate"}
-		}
-		return nil
-	}
-	recScope, recSlate := SlateOf(root)
-	if scope != "" {
-		if err := checkScope(scope); err != nil {
-			return res, err
-		}
-	} else if recScope == "" {
-		// Nothing recorded and no flags: only the round.scope default can apply, so
-		// it is the one value checked before the lease.
-		if err := checkScope(set.Scope); err != nil {
-			return res, err
-		}
-	}
 	base := o.Base
 	if base == "" {
 		if err := e.baseCfgErr(); err != nil {
@@ -96,14 +69,35 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 		return res, err
 	}
 	prev, _ := reg.Round()
+	// Only a lease this process already holds under a number is a renewal, and
+	// only a renewal reads what the registry recorded: scope, slate and count
+	// belong to one round. All are settled before Acquire, so a refused value
+	// leaves the lease alone.
+	cur, _, held, err := le.Holds(cd, e.HolderPID, e.getenv())
+	renews := err == nil && held && cur.Round > 0
+	// An empty Scope means --scope was not given. Items alone make a slate.
+	scope, slate := o.Scope, normaliseSlate(o.Items)
+	if scope == "" && len(o.Items) > 0 {
+		scope = roundcfg.ScopeSlate
+	}
+	if scope == "" && renews && reg.Scope() != "" {
+		scope, slate = reg.Scope(), reg.Slate()
+	} else {
+		scope = resolveScope(scope, "", set.Scope)
+		if scope == roundcfg.ScopeSlate && len(o.Items) == 0 {
+			return res, &exitcode.Error{Exit: exitcode.ExitUsage, Message: "scope slate needs --items <ID>[,<ID>…]"}
+		}
+		if scope != roundcfg.ScopeSlate && len(o.Items) > 0 {
+			return res, &exitcode.Error{Exit: exitcode.ExitUsage, Message: "--items only applies to scope slate"}
+		}
+	}
+	res.Scope = scope
 	// A renewed start without --slots keeps the recorded count, capped at the
 	// roster as Members caps it, so a resume never resizes a live round (#5977).
-	// Settled before Acquire: a refused count must leave the lease alone.
 	n := o.Slots
 	if n <= 0 {
 		n = o.DefaultNum
-		cur, _, held, err := le.Holds(cd, e.HolderPID, e.getenv())
-		if rec := reg.SlotCount(); err == nil && held && cur.Round > 0 && rec > 0 {
+		if rec := reg.SlotCount(); renews && rec > 0 {
 			n = min(rec, len(set.Roster))
 			if n < rec {
 				res.Warnings = append(res.Warnings, fmt.Sprintf("the round recorded %d slots but round.roster names %d agents: using %d", rec, len(set.Roster), n))
@@ -141,24 +135,39 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 		}
 	}
 
-	// A renewed start without --scope or --items honours the recorded scope; a
-	// new round does not inherit a stale one. resolveScope owns the order.
-	honoured := ""
-	if scope == "" && out == roundlease.Renewed {
-		honoured = recScope
+	// A new round is recorded before provisioning can fail: the lease already
+	// names it, so the retry is a renewal and must find this round's values. A
+	// live round is recorded after it, so a failed resize adds no unready slot.
+	record := func() error {
+		return worker.Update(root, func(doc *worker.Doc) {
+			if out != roundlease.Renewed { // taken, reclaimed or numbered
+				doc.SetRound(l.Round)
+				// The layout belongs to one round. The CLI pane is kept: `rota
+				// orchestrate` records it just before the orchestrator runs this.
+				doc.SetLayout("")
+			}
+			// The host is chosen once per round: a restarted start keeps it, a new
+			// round (a newly taken lease) resolves again.
+			if rec := doc.Host(); rec != "" && out == roundlease.Renewed {
+				res.Host = rec
+			} else {
+				res.Host = host.Resolve("", host.KindOf(o.Dispatch), e.getenv(), o.LookPath)
+				doc.SetHost(res.Host)
+			}
+			doc.SetScope(scope)
+			doc.SetSlotCount(n)
+			if scope == roundcfg.ScopeSlate {
+				doc.SetSlate(slate)
+			} else {
+				doc.ClearSlate()
+			}
+		})
 	}
-	fromRecorded := scope == "" && honoured != ""
-	scope = resolveScope(scope, honoured, set.Scope)
-	var slate []string
-	if fromRecorded {
-		slate = recSlate
-	} else {
-		if err := checkScope(scope); err != nil {
+	if out != roundlease.Renewed {
+		if err := record(); err != nil {
 			return res, err
 		}
-		slate = normaliseSlate(o.Items)
 	}
-	res.Scope = scope
 
 	pool, err := e.Worker.PoolInit(ctx, root, worker.InitOpts{
 		// The follow-up reserve is provisioned with the active slots (#2580).
@@ -170,30 +179,10 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 	res.Changed = pool.Changed || out != roundlease.Renewed
 	res.Warnings = append(res.Warnings, pool.Warnings...)
 
-	if err := worker.Update(root, func(doc *worker.Doc) {
-		if out != roundlease.Renewed { // taken, reclaimed or numbered
-			doc.SetRound(l.Round)
-			// The layout belongs to one round. The CLI pane is kept: `rota
-			// orchestrate` records it just before the orchestrator runs this.
-			doc.SetLayout("")
+	if out == roundlease.Renewed {
+		if err := record(); err != nil {
+			return res, err
 		}
-		// The host is chosen once per round: a restarted start keeps it, a new
-		// round (a newly taken lease) resolves again.
-		if rec := doc.Host(); rec != "" && out == roundlease.Renewed {
-			res.Host = rec
-		} else {
-			res.Host = host.Resolve("", host.KindOf(o.Dispatch), e.getenv(), o.LookPath)
-			doc.SetHost(res.Host)
-		}
-		doc.SetScope(scope)
-		doc.SetSlotCount(n)
-		if scope == roundcfg.ScopeSlate {
-			doc.SetSlate(slate)
-		} else {
-			doc.ClearSlate()
-		}
-	}); err != nil {
-		return res, err
 	}
 	res.Round, res.Slate = l.Round, slate
 	// The round's slots are the first n roster names, then those past n that
