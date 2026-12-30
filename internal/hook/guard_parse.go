@@ -222,34 +222,10 @@ func (sc *scanner) skipHeredocs() error {
 		if h.Raw {
 			continue
 		}
-		if err := sc.expandBody(body); err != nil {
+		if err := sc.CollectSubstitutions(body); err != nil {
 			return err
 		}
 	}
-	return nil
-}
-
-// expandBody collects the command substitutions of an unquoted here-document
-// body, which bash expands like a double-quoted string.
-func (sc *scanner) expandBody(body string) error {
-	sub := &scanner{Scanner: shlex.Scanner{S: body}}
-	for sub.I < len(sub.S) {
-		switch {
-		case sub.S[sub.I] == '\\':
-			sub.I += 2
-		case sub.S[sub.I] == '`':
-			if err := sub.Backtick(); err != nil {
-				return err
-			}
-		case sub.S[sub.I] == '$' && sub.Peek(1) == '(':
-			if err := sub.Substitution(); err != nil {
-				return err
-			}
-		default:
-			sub.I++
-		}
-	}
-	sc.Nested = append(sc.Nested, sub.Nested...)
 	return nil
 }
 
