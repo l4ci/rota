@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/rotastate"
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 // Verifiers identify the landing operation that ran the full commands locally.
@@ -24,7 +25,10 @@ const (
 
 // VerifiedBase records a clean local test.full pass on a landed base tree.
 type VerifiedBase struct {
-	Base         string   `json:"base"`
+	Base string `json:"base"`
+	// Project is the project's place below the repository top (rotatree.Place),
+	// where the commands ran.
+	Project      string   `json:"project,omitempty"`
 	Commit       string   `json:"commit"`
 	Tree         string   `json:"tree"`
 	By           string   `json:"by"`
@@ -53,8 +57,25 @@ func verifiedBasePath(ctx context.Context, run git.Runner, root string) (string,
 	return rotastate.File(cd, "verified-base.json"), nil
 }
 
+// verifiedBaseKey is the store's key: one record per base and project. A ref
+// holds no colon.
+func verifiedBaseKey(base, project string) string {
+	if project == "" {
+		return base
+	}
+	return base + ":" + project
+}
+
+// verifiedBaseOf picks the record of base for the project at root. ok is false
+// for a missing or incomplete one.
+func verifiedBaseOf(records map[string]VerifiedBase, root, base string) (rec VerifiedBase, ok bool) {
+	project := rotatree.Place(root)
+	rec = records[verifiedBaseKey(base, project)]
+	return rec, rec.Base == base && rec.Project == project && rec.Commit != "" && rec.Tree != "" && rec.By != "" && len(rec.Commands) > 0 && rec.CommandsHash == commandsHash(rec.Commands)
+}
+
 // RecordVerifiedBase writes under the caller's land lock. Records for other
-// base branches survive, and every worktree shares the common-dir state. A read
+// base branches and projects survive, and every worktree shares the common-dir state. A read
 // error writes nothing, so valid records are never dropped; a corrupt store
 // holds no readable record and is replaced.
 func RecordVerifiedBase(ctx context.Context, run git.Runner, root string, rec VerifiedBase) error {
@@ -73,11 +94,13 @@ func RecordVerifiedBase(ctx context.Context, run git.Runner, root string, rec Ve
 		return err
 	}
 	rec.CommandsHash = commandsHash(rec.Commands)
-	records[rec.Base] = rec
+	rec.Project = rotatree.Place(root)
+	records[verifiedBaseKey(rec.Base, rec.Project)] = rec
 	return fsio.WriteJSONAtomic(p, records)
 }
 
-// MatchVerifiedBase compares the checked-out tree and current full commands.
+// MatchVerifiedBase compares the checked-out tree and current full commands with
+// the record of the project at root, in any worktree.
 // Missing or corrupt optional state is a miss, never evidence of verification.
 func MatchVerifiedBase(ctx context.Context, run git.Runner, root, base string, full []string) (VerifiedBase, bool, string, error) {
 	p, err := verifiedBasePath(ctx, run, root)
@@ -85,8 +108,8 @@ func MatchVerifiedBase(ctx context.Context, run git.Runner, root, base string, f
 		return VerifiedBase{}, false, "", err
 	}
 	records, found, err := fsio.ReadJSON[map[string]VerifiedBase](p)
-	rec, ok := records[base]
-	if err != nil || !found || !ok || rec.Base != base || rec.Commit == "" || rec.Tree == "" || rec.By == "" || rec.At == "" || len(rec.Commands) == 0 || rec.CommandsHash != commandsHash(rec.Commands) {
+	rec, ok := verifiedBaseOf(records, root, base)
+	if err != nil || !found || !ok || rec.At == "" {
 		return VerifiedBase{}, false, "no-record", nil
 	}
 	if rec.CommandsHash != commandsHash(full) {

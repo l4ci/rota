@@ -233,3 +233,35 @@ func TestNestedProjectDispatchStartsInItsFolder(t *testing.T) {
 		t.Errorf("registry worktree %q, want the git top %q", got, wt)
 	}
 }
+
+// Two projects of one repository can have the same test.full. A green run of
+// one is no evidence for the other, and neither drops the other's record.
+func TestNestedProjectsKeepTheirOwnVerifiedBase(t *testing.T) {
+	const cfg = `{"test":{"full":["test ! -f bad.txt"]}}`
+	w := nestedWorld(t, cfg)
+	top := filepath.Dir(w.dir)
+	lib := *w
+	lib.dir = filepath.Join(top, "lib")
+	for _, dir := range []string{filepath.Join(lib.dir, ".rota"), filepath.Join(top, ".rota"), filepath.Join(top, ".git", "rota")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lib.setConfig(cfg)
+	atTop := lib
+	atTop.dir = top
+	atTop.setConfig(cfg)
+	trainWrite(t, &lib, "bad.txt", "bad")
+	check := func(p *world, want string) {
+		t.Helper()
+		res, err := p.env(false).BaseCheck(bg, p.dir, BaseCheckOpts{Base: "main", BaseSHA: gittest.Run(t, top, "rev-parse", "main")})
+		if err != nil || res.Verdict != want {
+			t.Errorf("base check in %s: %+v %v, want %s", filepath.Base(p.dir), res, err, want)
+		}
+	}
+	check(&atTop, "green")
+	check(w, "green")
+	check(&lib, "red")
+	check(w, "reused")
+	check(&atTop, "reused")
+}

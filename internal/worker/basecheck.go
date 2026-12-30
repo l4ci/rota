@@ -86,8 +86,7 @@ func (e Env) readBaseAnchor(ctx context.Context, root, base string, entries []le
 	if err != nil && !errors.Is(err, fsio.ErrUnreadable) {
 		return a, err
 	}
-	rec := records[base]
-	recorded := rec.Base == base && rec.Commit != "" && rec.Tree != "" && rec.By != "" && len(rec.Commands) > 0 && rec.CommandsHash == commandsHash(rec.Commands)
+	rec, recorded := verifiedBaseOf(records, root, base)
 	recAt, atErr := stamp.Parse(rec.At)
 	recorded = recorded && atErr == nil
 	// Git owns abbreviation resolution; string prefixes cannot distinguish
@@ -301,7 +300,7 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 		return res, err
 	}
 	defer cleanup()
-	rec, match, _, err := MatchVerifiedBase(ctx, e.Git, top, o.Base, cfg.Full)
+	rec, match, _, err := MatchVerifiedBase(ctx, e.Git, dir, o.Base, cfg.Full)
 	if err != nil {
 		return res, err
 	}
