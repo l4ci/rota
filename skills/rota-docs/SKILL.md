@@ -22,7 +22,7 @@ Step labels D1–D6 and D-A1–D-A6 are cited elsewhere: keep them.
 
 Shared three-mode skeleton with `/rota-qa`: `references/three-mode-skill-shape.md`.
 
-> **One `docs/` tree per project**, at the umbrella root or inside one chosen sub-repo (`docs.repo` records the choice). Never several trees, never a per-sub-repo `docs/` beside an umbrella one, never writes to more than one target. `docs/` is consumer-facing: contributor and contract content lives in the owning `rota-*/SKILL.md`; cross-refs from `docs/` and `README.md` point at `docs/` pages or specific SKILL.md files, never a central internals doc.
+> **One `docs/` tree per project**, at the umbrella root or inside one chosen sub-repo (`docs.path` records the choice, e.g. `web/docs`). Never several trees, never a per-sub-repo `docs/` beside an umbrella one, never writes to more than one target. `docs/` is consumer-facing: contributor and contract content lives in the owning `rota-*/SKILL.md`; cross-refs from `docs/` and `README.md` point at `docs/` pages or specific SKILL.md files, never a central internals doc.
 
 ### Step D1 — First-Run Detection
 

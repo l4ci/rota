@@ -27,7 +27,7 @@ example:
         Confirm this plan? (yes / changes)
     - you: "yes"
   changes:
-    - "the plan written to `.rota/plans/B03.md` (issue backend: a note on the issue)"
+    - "the plan written to `.rota/plans/M01-B03.md` (issue backend: a note on the issue)"
 ---
 # /rota-plan
 

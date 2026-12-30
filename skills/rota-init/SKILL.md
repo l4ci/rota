@@ -61,8 +61,8 @@ Silence, an unavailable picker or an unclear reply is never a yes. Ask once more
 
 Only confirmed values, only through rota verbs; never edit `.rota/config.json`.
 
-- **No `.rota/` yet:** one `rota setup --set key=value` per answer to a key `rota setup --list` offers (`issues.source`, `work.isolation`, `round.dispatch`, `round.harnesses`, `git.baseBranch`, ...). If no answer is one of those, `rota init` first.
-- **Everything else, and every key on an initialized project:** `rota config set <key> <value>`. List values are JSON (`rota config set test.fast '["go test ./..."]'`).
+- **No `.rota/` yet:** run `rota init` first. Never `rota setup` here: it also writes its suggestion for every question the maintainer declined or deferred.
+- **Every confirmed key:** `rota config set <key> <value>`. List values are JSON (`rota config set test.fast '["go test ./..."]'`).
 
 Run `rota config check` after the writes. Fix what it flags, re-run, and continue only when it is clean.
 
@@ -78,7 +78,7 @@ When test setup was deferred, repeat the next-round / before-first-merge commitm
 |---|---|
 | "The evidence is obvious, I'll write it without asking" | Step 4 writes confirmed values only. |
 | "I'll batch the questions" | One key per question; each answer is its own decision. |
-| "I'll edit `.rota/config.json`, it's faster" | The write goes through `rota setup --set` or `rota config set`. |
+| "I'll edit `.rota/config.json`, it's faster" | The write goes through `rota config set`. |
 | "No signal, so I'll guess a default" | Say the key keeps the schema default; do not propose. |
 
 ## Key Principles

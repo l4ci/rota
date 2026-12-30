@@ -16,4 +16,4 @@ When the plan splits into separate items (a sliced milestone, or the expand/migr
 
 **Prefactor first.** When a preparatory change makes the main change easy (extract a helper, rename, reshape an interface; behavior unchanged), order it as the first item and make the dependants depend on it. Skip it when the main change is already easy.
 
-Then `rota plan validate-docs <key>` (advisory, exits 0): for each `data.mismatches` entry append an Open question naming the path, target repo and suggestion.
+File backend only: `rota plan validate-docs <key>` (advisory, exits 0): for each `data.mismatches` entry append an Open question naming the path, target repo and suggestion.
