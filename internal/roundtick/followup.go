@@ -133,19 +133,25 @@ func (e *Env) queuedTargets(ctx context.Context, r *Result) []string {
 	}
 	list, unread, err := src.List(ctx)
 	e.FollowUp.List = func(context.Context) ([]FollowUp, []string, error) { return list, unread, err }
-	var out []string
+	var out, held []string
+	hold := func(ref, why string) {
+		r.hold(ref, why)
+		held = append(held, ref)
+	}
 	for _, ref := range queued {
 		switch {
 		case err != nil:
-			r.hold(ref, "the follow-up poll failed, so review input may wait on it")
+			hold(ref, "the follow-up poll failed, so review input may wait on it")
 		case slices.ContainsFunc(list, func(f FollowUp) bool { return samePR(f.PR, ref) }):
-			r.hold(ref, "a person's review input waits on it")
+			hold(ref, "a person's review input waits on it")
 		case slices.ContainsFunc(unread, func(pr string) bool { return samePR(pr, ref) }):
-			r.hold(ref, "could not read its review input")
+			hold(ref, "could not read its review input")
 		default:
 			out = append(out, ref)
 		}
 	}
+	// The merge step does not look at a held PR, so its reported items stay reported.
+	e.keepReported(r, func(_, target string) bool { return slices.Contains(held, target) })
 	return out
 }
 

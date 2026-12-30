@@ -663,3 +663,55 @@ func TestQueuedPRWithWaitingFollowUp(t *testing.T) {
 		})
 	}
 }
+
+// A tick that holds a queued PR for its review input does not look at the PR's
+// other items, so the next tick that does must not report them as new (#3324).
+func TestHeldQueuedPRKeepsItsReportedItems(t *testing.T) {
+	type list = func(context.Context) ([]FollowUp, []string, error)
+	quiet := func(context.Context) ([]FollowUp, []string, error) { return nil, nil, nil }
+	for name, hold := range map[string]list{
+		"unreadable input": func(context.Context) ([]FollowUp, []string, error) { return nil, []string{"#10"}, nil },
+		"failed poll":      func(context.Context) ([]FollowUp, []string, error) { return nil, nil, errors.New("forge: 502") },
+		"waiting follow-up": func(context.Context) ([]FollowUp, []string, error) {
+			return []FollowUp{{Issue: "#3", PR: "#10", Who: "alice"}}, nil, nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var last Result
+			tick := func(queued []string, l list) []string {
+				f := &fake{queued: queued}
+				e := f.env()
+				(&fu{}).wire(f, &e)
+				e.FollowUp.List = l
+				e.Head = func(context.Context, string) (string, error) { return "10:abc", nil }
+				e.FailedHeads = map[string]FailedHead{"#10": {Head: "10:abc", Why: landing.GateInteraction + ": fix on one of: #10, #12"}}
+				e.Reported = last.Reported
+				r, err := Run(context.Background(), e)
+				if err != nil {
+					t.Fatal(err)
+				}
+				last = r
+				var news []string
+				for _, it := range r.New {
+					news = append(news, it.Key())
+				}
+				return news
+			}
+			item := []string{"train-interaction #10"}
+			if got := tick([]string{"#10"}, quiet); !slices.Equal(got, item) {
+				t.Fatalf("first tick new %v, want %v", got, item)
+			}
+			if tick([]string{"#10"}, hold); len(needs(last, "train-interaction")) != 0 {
+				t.Fatalf("needs you %+v, want the PR held for its input", last.NeedsYou)
+			}
+			if got := tick([]string{"#10"}, quiet); len(got) != 0 {
+				t.Errorf("new after the hold %v, want none: it was reported before", got)
+			}
+			// Once the PR left the queue the item is gone, and news if it returns.
+			tick(nil, quiet)
+			if got := tick([]string{"#10"}, quiet); !slices.Equal(got, item) {
+				t.Errorf("new after the PR came back %v, want %v", got, item)
+			}
+		})
+	}
+}
