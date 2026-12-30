@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/land"
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 // PartialError means the reset already happened and the restore failed after.
@@ -56,7 +58,8 @@ type UndoPlan struct {
 	PostCount int // first-parent commits after the merge
 	IDs       []string
 	// Keep lists the backlog files, relative to the work tree root, that
-	// ApplyUndo carries over the reset. Empty unless one of them is dirty.
+	// ApplyUndo carries over the reset. Empty unless one of them is dirty or the
+	// cycle holds an item captured during it.
 	Keep []string
 }
 
@@ -158,12 +161,24 @@ func PlanUndo(g Git, base, cur string, dirty []string, o UndoOpts) (UndoPlan, er
 			strings.Join(strings.Split(refs, "\n"), ", "))}
 	}
 
+	changed, err := out(g, "diff", "--name-only", "--no-renames", "-z", merge+"^1", base)
+	if err != nil {
+		return UndoPlan{}, err
+	}
+	backlogFiles := slices.DeleteFunc(strings.Split(changed, "\x00"), func(f string) bool { return !owns(f) })
+	keep := len(dirty) > 0
+	if !keep {
+		if keep, err = capturedIn(g, merge, backlogFiles); err != nil {
+			return UndoPlan{}, err
+		}
+	}
+
 	// The cycle's own commits and the merge, which `ship finish --commit <merge>`
 	// records. A backlog that survives the reset also holds later cycles' done
 	// lines, whose commits go too; a reset one has lost those lines, so there is
 	// nothing to reopen.
 	last := merge
-	if len(dirty) > 0 || o.BacklogUntouched {
+	if keep || o.BacklogUntouched {
 		last = base
 	}
 	undone, err := undoneLines(g, merge+"^1.."+last)
@@ -175,22 +190,58 @@ func PlanUndo(g Git, base, cur string, dirty []string, o UndoOpts) (UndoPlan, er
 			return UndoPlan{}, err
 		}
 	}
-	if len(dirty) > 0 {
+	if keep {
 		// All of the backlog or none: a done line and its count can sit on both
 		// sides of a commit, and a reopen needs the two together.
-		changed, err := out(g, "diff", "--name-only", "--no-renames", "-z", merge+"^1", base)
-		if err != nil {
-			return UndoPlan{}, err
-		}
-		p.Keep = slices.Clone(dirty)
-		for _, f := range strings.Split(changed, "\x00") {
-			if owns(f) && !slices.Contains(p.Keep, f) {
-				p.Keep = append(p.Keep, f)
-			}
-		}
+		p.Keep = append(slices.Clone(dirty), backlogFiles...)
 		slices.Sort(p.Keep)
+		p.Keep = slices.Compact(p.Keep)
 	}
 	return p, nil
+}
+
+// capturedIn reports whether the cycle that merge landed brought an item the
+// base did not have: a reset would delete it, and no done line brings it back.
+// files are the backlog files to read, relative to the work tree root.
+func capturedIn(g Git, merge string, files []string) (bool, error) {
+	args := []string{"diff", "--no-renames", "--no-ext-diff", "--no-color", "-U0", merge + "^1", merge, "--"}
+	n := len(args)
+	for _, f := range files {
+		if slices.Contains(rotatree.DoneSources(), path.Base(f)) {
+			args = append(args, ":(top,literal)"+f)
+		}
+	}
+	if len(args) == n {
+		return false, nil
+	}
+	diff, err := out(g, args...)
+	if err != nil {
+		return false, err
+	}
+	// An item that is edited, closed or archived has a line on both sides.
+	added, had := map[string]bool{}, map[string]bool{}
+	for _, l := range strings.Split(diff, "\n") {
+		side := had
+		text, ok := strings.CutPrefix(l, "-")
+		if !ok {
+			if text, ok = strings.CutPrefix(l, "+"); !ok {
+				continue
+			}
+			side = added
+		}
+		text = strings.TrimSpace(text)
+		if b, ok := backlog.ParseOpen(text); ok {
+			side[b.ID] = true
+		} else if d, ok := backlog.ParseDone(text); ok && d.ID != "" {
+			side[d.ID] = true
+		}
+	}
+	for id := range added {
+		if !had[id] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // undoneLines returns the rule for a done line whose work goes with the commits

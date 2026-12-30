@@ -50,6 +50,7 @@ func cycleRepo() *fakeGit {
 		"rev-list --parents -n 1 M":                       "M P T",
 		"log --first-parent --oneline M..main":            "",
 		"for-each-ref --format=%(refname:short) --points-at T refs/remotes/": "",
+		"diff --name-only --no-renames -z M^1 main":                          "",
 	}}
 }
 

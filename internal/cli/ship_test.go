@@ -1164,6 +1164,53 @@ func TestShipUndoKeepsUncommittedBacklog(t *testing.T) {
 	}
 }
 
+// A capture that the user commits on the cycle branch, as the refusal of ship
+// merge says, is part of the cycle but not work that the undo rolls back.
+func TestShipUndoKeepsItemsCapturedInCycle(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("closed in the cycle too: %v", closed), func(t *testing.T) {
+			root, _ := closedB01(t)
+			body := filepath.Join(t.TempDir(), "body.md")
+			write(t, body, "# {ID}\n\ntrace\n")
+			runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits", "--body-file", body)
+			restored := []any{"B01"}
+			if closed {
+				shipCommit(t, root, "queue.txt", "fix: queue [B02]", "")
+				finishProve(t, root, "B02")
+				runOKWith(t, workDeps(""), root, 0, "item", "complete", "B02", "--commit", gittest.Run(t, root, "rev-parse", "--short", "HEAD"))
+				restored = append(restored, "B02")
+			}
+			o := trRunWith(t, finishDeps(""), root, "merge: B01\n", "ship", "merge", "rota/b01", "--body-file", "-")
+			shipErrHas(t, "merge with a dirty capture", o, 4, "uncommitted backlog changes")
+			gittest.Run(t, root, "add", "--", ".rota/BACKLOG.md", ".rota/counters.json", ".rota/bugs/B02.md")
+			gittest.Run(t, root, "commit", "-q", "-m", "chore: record backlog changes")
+			mergeB01(t, root)
+			if s := gittest.Run(t, root, "status", "--porcelain"); s != "" {
+				t.Fatalf("the tree is dirty: %s", s)
+			}
+			if o := trRun(t, root, "", "ship", "undo"); !strings.Contains(o.stdout, "\nBacklog:  kept over the reset") || !strings.Contains(o.stdout, ".rota/bugs/B02.md") {
+				t.Errorf("the preview does not name the kept backlog:\n%s", o.stdout)
+			}
+			d := runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--apply")
+			if !sameIDs(list(d, "restored"), restored) {
+				t.Errorf("restored %v, want %v", list(d, "restored"), restored)
+			}
+			tree := shipTree(t, root)
+			for _, id := range []string{"B01", "B02"} {
+				if b := tree[".rota/BACKLOG.md"]; strings.Count(b, "["+id+"]") != 1 || !strings.Contains(b, "\n- **["+id+"]") {
+					t.Errorf("%s is not open once:\n%s", id, b)
+				}
+			}
+			if !strings.Contains(tree[".rota/bugs/B02.md"], "trace") {
+				t.Errorf("the detail file of B02 is lost: %q", tree[".rota/bugs/B02.md"])
+			}
+			if d := runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Another crash", "--tag", "P1", "--desc", "It exits"); get(d, "id") != "B03" {
+				t.Errorf("the next item is %v, want B03", get(d, "id"))
+			}
+		})
+	}
+}
+
 // shipLaterCycle captures B02 after undoCycle's merge and ships it, leaving its
 // done line uncommitted.
 func shipLaterCycle(t *testing.T, root, subject string) {
@@ -1470,7 +1517,8 @@ func TestShipUndoRestoreFails(t *testing.T) {
 	gittest.Run(t, root, "checkout", "-q", "-b", "rota/F03-x")
 	shipCommit(t, root, "impl.txt", "feat: impl", "")
 	short := gittest.Run(t, root, "rev-parse", "--short", "HEAD")
-	// BACKLOG.md exists only on the cycle side, so the reset removes it.
+	// A reopen lowers the count in counters.json, so it refuses a broken one.
+	write(t, filepath.Join(root, ".rota", "counters.json"), "{\n")
 	write(t, filepath.Join(root, ".rota", "BACKLOG.md"), "# TODO\n\n## Features\n\n## Completed\n- ~~**[F03] [Minor] Sample.** Body.~~ Done 2026-01-15 [`"+short+"`]\n")
 	gittest.Run(t, root, "add", "-A")
 	gittest.Run(t, root, "commit", "-q", "-m", "chore: backlog")
