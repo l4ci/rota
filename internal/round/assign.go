@@ -453,13 +453,35 @@ func (e Env) assignOne(ctx context.Context, root string, be Board, o AssignOpts,
 		err = &exitcode.Error{Exit: exitcode.ExitUnavailable, Message: dispatchErr.Message, Hint: dispatchErr.Hint,
 			Data: worker.BlockData{BlockedBy: blockedby.Dispatch, Changed: true}, Cause: err}
 	}
-	if err == nil && !run.resuming {
-		if lerr := e.Worker.Ledger().AppendErr(root, ledger.Entry{Kind: ledger.KindAssign, Issue: run.id, Slot: run.agent, Account: res.Account, Harness: run.kind,
-			Detail: ledger.AssignDetail(run.placement.headroomOr(worker.LedgerHeadroom(ctx, e.Worker.Accounts(), root, run.kind, res.Account)), strings.Join(res.Bundle, ","), run.placement.verdict())}); lerr != nil {
+	if err == nil {
+		if lerr := e.recordAssign(ctx, root, run, res); lerr != nil {
 			return res, fmt.Errorf("%s is assigned to %s, but the round ledger row was not written: %w", run.id, run.agent, lerr)
 		}
 	}
 	return res, err
+}
+
+// recordAssign writes the one ledger row a delivered assignment gets. The slot
+// says whether it is still owed: a resumed call may deliver a brief an earlier
+// call failed to, or repeat one that was delivered and recorded.
+func (e Env) recordAssign(ctx context.Context, root string, run assignRun, res Assigned) error {
+	reg, err := worker.LoadRegistry(root)
+	if err != nil {
+		return err
+	}
+	slot := reg.Slot(run.agent)
+	if slot == nil || !slot.AssignRowOwed() {
+		return nil
+	}
+	account := res.Account
+	if run.resuming { // a resume places nothing: the slot keeps the account of the first call
+		account = slot.AccountFor(run.kind)
+	}
+	if err := e.Worker.Ledger().AppendErr(root, ledger.Entry{Kind: ledger.KindAssign, Issue: run.id, Slot: run.agent, Account: account, Harness: run.kind,
+		Detail: ledger.AssignDetail(run.placement.headroomOr(worker.LedgerHeadroom(ctx, e.Worker.Accounts(), root, run.kind, account)), strings.Join(res.Bundle, ","), run.placement.verdict())}); err != nil {
+		return err
+	}
+	return editSlot(root, run.agent, func(s *worker.Slot) error { s.SetAssignRowOwed(false); return nil })
 }
 
 // checkFlags validates the flags that need no board or registry and returns the
@@ -746,7 +768,8 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 			attemptBase = e.branchTip(ctx, root, hb)
 		}
 	}
-	if attempt == "" {
+	minted := attempt == ""
+	if minted {
 		attempt = worker.NewAttempt()
 	}
 	var findingStart *int
@@ -858,6 +881,9 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 				s.SetBriefContext(run.decisions, o.Siblings)
 				s.SetBriefDecisionContext(run.decisionContext)
 				s.SetAwaitingDone(run.openPR)
+				if minted {
+					s.SetAssignRowOwed(true)
+				}
 				return nil
 			}); err != nil {
 				return err

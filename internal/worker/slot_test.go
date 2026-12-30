@@ -138,6 +138,27 @@ func TestSlotAttemptLifecycle(t *testing.T) {
 	}
 }
 
+// The owed assign row belongs to one attempt: a rebind of it keeps the mark,
+// another attempt (a transfer in) or an unbind drops it.
+func TestSlotAssignRowOwedFollowsTheAttempt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		do   func(*Slot)
+		want bool
+	}{
+		"same attempt":  {func(s *Slot) { s.Bind(Binding{Task: "#5", Attempt: "a"}) }, true},
+		"other attempt": {func(s *Slot) { s.Bind(Binding{Task: "#5", Attempt: "b"}) }, false},
+		"unbind":        {func(s *Slot) { s.Unbind() }, false},
+	} {
+		s := NewSlot("ben", "ben/5-x", "/wt/ben", "main", "tab1")
+		s.Bind(Binding{Task: "#5", Attempt: "a"})
+		s.SetAssignRowOwed(true)
+		tc.do(s)
+		if got := s.AssignRowOwed(); got != tc.want {
+			t.Errorf("%s: owed = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 func TestSlotParkClearsFinding(t *testing.T) {
 	s := boundSlot()
 	s.SetFinding("42")
