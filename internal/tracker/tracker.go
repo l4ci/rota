@@ -161,7 +161,7 @@ type Issue struct {
 	Milestone   string
 	State       string // open | closed
 	StateReason string // CloseCompleted | CloseNotPlanned | ""
-	ClosedAt    string
+	ClosedAt    string // RFC 3339, or ""
 	URL         string
 	Assignees   []string
 	Comments    []Comment

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/marker"
+	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/tracker/jiratest"
 )
 
@@ -461,8 +462,11 @@ func TestJiraCloseReopenByCategory(t *testing.T) {
 					t.Fatalf("status after Close = %q, want %q", got, tc.done)
 				}
 				is, _ := j.Get(ctx, k, true)
-				if is.State != "closed" || is.StateReason != "completed" || is.ClosedAt == "" {
+				if is.State != "closed" || is.StateReason != "completed" {
 					t.Fatalf("closed issue = %+v", is)
+				}
+				if _, err := stamp.ParseRFC3339(is.ClosedAt); err != nil {
+					t.Fatalf("ClosedAt is not RFC 3339: %v", err)
 				}
 				if len(is.Comments) != 1 || is.Comments[0].Body != "all done" {
 					t.Fatalf("close comment = %+v", is.Comments)
@@ -473,7 +477,7 @@ func TestJiraCloseReopenByCategory(t *testing.T) {
 				if got := s.StatusOf(string(k)); got != tc.todo {
 					t.Fatalf("status after Reopen = %q, want %q", got, tc.todo)
 				}
-				if is, _ = j.Get(ctx, k, false); is.State != "open" || is.StateReason != "" {
+				if is, _ = j.Get(ctx, k, false); is.State != "open" || is.StateReason != "" || is.ClosedAt != "" {
 					t.Fatalf("reopened issue = %+v", is)
 				}
 
