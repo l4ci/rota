@@ -526,7 +526,7 @@ func TestIssuesMergePROnMilestoneBase(t *testing.T) {
 		b, f := seed(t, "milestone/M02", false)
 		f.Fake.Issues[0].Labels = append(f.Fake.Issues[0].Labels, "partial-slice")
 		res, err := b.MergePRGated(20, nil, nil, stubLander)
-		if err != nil || res.SHA != rrSHA || len(res.Closed) != 0 || len(res.Failed) != 0 {
+		if err != nil || res.SHA != rrSHA || len(res.Closed) != 0 || len(res.Failed) != 0 || len(res.LeftOpen) != 1 || res.LeftOpen[0].Ref() != "F1" {
 			t.Fatalf("merge: %+v %v", res, err)
 		}
 		if is := rrIssue(f, 1); is.State != "open" || slices.Contains(is.Labels, label) {
@@ -842,6 +842,20 @@ func TestIssuesMergePRReportsMergeWhenAnItemCloseFails(t *testing.T) {
 	}
 	if len(res.Failed) != 1 || res.Failed[0].ID != "1" || res.Failed[0].Err == nil {
 		t.Fatalf("failed %+v", res.Failed)
+	}
+}
+
+// In an umbrella a partial slice left open is qualified like the closed ones.
+func TestUmbrellaMergePRQualifiesLeftOpenItems(t *testing.T) {
+	u, f := rrUmbrella(t)
+	u.Scope = "gl"
+	for i := range f["gl"].PRs {
+		f["gl"].PRs[i].Base = "milestone/M02"
+	}
+	f["gl"].Fake.Issues[0].Labels = append(f["gl"].Fake.Issues[0].Labels, "partial-slice")
+	res, err := u.MergePRGated(25, nil, nil, stubLander)
+	if err != nil || len(res.Closed) != 1 || res.Closed[0].ID != "gl:2" || len(res.LeftOpen) != 1 || res.LeftOpen[0].ID != "gl:1" {
+		t.Fatalf("merge: %+v %v", res, err)
 	}
 }
 

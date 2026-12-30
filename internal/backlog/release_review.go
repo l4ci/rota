@@ -104,6 +104,8 @@ type MergeResult struct {
 	Unproven []ItemRef
 	// Failed lists the linked items whose close failed after the merge landed.
 	Failed []ItemFailure
+	// LeftOpen lists the partial slices a milestone merge did not close.
+	LeftOpen []ItemRef
 	// Refusal is the approver's refusal: nothing merged.
 	Refusal *exitcode.Refusal
 }
@@ -242,7 +244,7 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 	}
 	// The PR is merged: from here an error must not hide the SHA. Try every
 	// item and report which closed and which did not.
-	var closed []string
+	var closed, leftOpen []string
 	var failed []ItemFailure
 	label := ms.LandedLabel(info.Base)
 	for _, ref := range linked {
@@ -253,6 +255,7 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 		}
 		if label != "" {
 			if is.State == "open" && tracker.HasLabel(b.Tracker, is.Labels, labels.PartialSlice) {
+				leftOpen = append(leftOpen, id)
 				continue
 			}
 			// Label first: a closed item without it reads as work on main.
@@ -281,7 +284,7 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 		}
 		closed = append(closed, id)
 	}
-	return MergeResult{SHA: sha, Closed: itemRefs(closed), Failed: failed}, nil
+	return MergeResult{SHA: sha, Closed: itemRefs(closed), Failed: failed, LeftOpen: itemRefs(leftOpen)}, nil
 }
 
 // itemRefs splits "F12" spellings into ID and type.
@@ -535,6 +538,9 @@ func (u *Umbrella) MergePRGated(pr int, items []string, approve MergeApprover, l
 	}
 	for i := range res.Unproven {
 		res.Unproven[i].ID = qualifyID(name, res.Unproven[i].ID)
+	}
+	for i := range res.LeftOpen {
+		res.LeftOpen[i].ID = qualifyID(name, res.LeftOpen[i].ID)
 	}
 	for i := range res.Failed {
 		res.Failed[i].ID = qualifyID(name, res.Failed[i].ID)

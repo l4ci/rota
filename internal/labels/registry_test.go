@@ -137,7 +137,7 @@ func TestMilestoneMergeLabelRegistry(t *testing.T) {
 	found := false
 	for _, e := range entries {
 		if e.Name == "on-milestone/" {
-			found = e.Prefix && strings.Contains(e.Removed, "release")
+			found = e.Prefix && strings.Contains(e.Removed, "release") && strings.Contains(e.Sets, "merge gate") && strings.Contains(e.Sets, "ship pr-merge")
 		}
 	}
 	if !found {

@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/land"
 	"github.com/l4ci/rota/internal/proof"
 	"github.com/l4ci/rota/internal/pystr"
@@ -537,6 +538,9 @@ func shipPRMerge(fs *flag.FlagSet) RunFunc {
 		for _, r := range merged.Closed {
 			closed = append(closed, r.ID)
 			lines = append(lines, "closed "+r.Ref())
+		}
+		for _, r := range merged.LeftOpen {
+			c.Warn("%s stays open: it is labelled %s; remove the label before its final slice merges", r.ID, labels.PartialSlice)
 		}
 		if len(merged.Failed) > 0 {
 			// The PR is merged; only the bookkeeping is unfinished. Say so,

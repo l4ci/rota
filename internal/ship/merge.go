@@ -102,6 +102,8 @@ type MergedPR struct {
 	Closed []backlog.ItemRef
 	// Failed lists linked items whose close failed after the merge landed.
 	Failed []backlog.ItemFailure
+	// LeftOpen lists the partial slices a milestone merge did not close.
+	LeftOpen []backlog.ItemRef
 }
 
 // MergePR merges PR pr through the gated issue backend. A refused merge is a
@@ -121,7 +123,7 @@ func MergePR(be PRMerger, pr int, items []string, approve backlog.MergeApprover)
 		}
 		return MergedPR{}, &UnprovenError{IDs: ids}
 	}
-	return MergedPR{SHA: strutil.ShortSHA(res.SHA), Closed: res.Closed, Failed: res.Failed}, nil
+	return MergedPR{SHA: strutil.ShortSHA(res.SHA), Closed: res.Closed, Failed: res.Failed, LeftOpen: res.LeftOpen}, nil
 }
 
 // landForge lands the PR pinned to its verified head and deletes the branch.
