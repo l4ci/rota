@@ -72,6 +72,18 @@ func (c Candidate) Ready() bool {
 	return c.OpenPR == 0 && c.DependsOnPR == 0 && c.PickErr == "" && c.BlockedBy == "" && c.Readiness.Ready()
 }
 
+// OnlyOffBase is true when nothing but CheckOnBase holds the item: it is ready
+// work that waits for a commit, which only a person makes.
+func (c Candidate) OnlyOffBase() bool {
+	off := false
+	c.Checks = slices.DeleteFunc(slices.Clone(c.Checks), func(k Check) bool {
+		here := k.Name == CheckOnBase && !k.OK
+		off = off || here
+		return here
+	})
+	return off && c.Ready()
+}
+
 // CandidateOpts selects the set.
 type CandidateOpts struct {
 	Scope string   // slate, milestone or next
@@ -189,6 +201,10 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 	inFlight := e.InFlightItems(ctx, root, be, tracked, o.Shared)
 	// Reuse the board snapshot and read milestones only for relevant tags or labels.
 	cross := crossMilestones{be: be, open: items, openRead: true}
+	offBase, err := e.offBase(ctx, root, be, chosen)
+	if err != nil {
+		return nil, err
+	}
 	var out []Candidate
 	for _, it := range chosen {
 		kept := held.of(be, it, openNums)
@@ -203,6 +219,9 @@ func (e Env) Candidates(ctx context.Context, root string, be backlog.Backend, o 
 			// One unreadable item must not blank the slate: it reads not ready,
 			// naming the error. Assign and adopt still refuse on the error.
 			r.Checks = append(r.Checks, Check{Name: CheckRead, OK: false, Detail: []string{err.Error()}})
+		}
+		if off, ok := offBase[it.ID]; ok {
+			r.Checks = append(r.Checks, off)
 		}
 		ms := milestone.IDs(it.Fields.Get("milestone"))
 		scopes, src := ItemScopeSource(be, it.ID)

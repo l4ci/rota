@@ -29,6 +29,9 @@ const (
 	CheckOverlap      = "overlap"
 	CheckTemplate     = "template"
 	CheckRead         = "read"
+	// CheckOnBase is the listing's: the branch a worker would be cut from holds
+	// the item.
+	CheckOnBase = "on-base"
 )
 
 // Check is one readiness check of one item.

@@ -10,6 +10,7 @@ import (
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
@@ -363,35 +364,174 @@ func (e Env) absentRefusal(ctx context.Context, root string, be Board, slot *wor
 	if be.Capabilities().IssueIDs {
 		return nil // nothing to look up, so no fetch either
 	}
-	fix := "commit the .rota/ backlog files on " + slot.ParkBase()
+	home := ""
 	if from == "" {
 		// The slot goes back to the base it was registered with (RouteBase).
 		var err error
-		if from, err = e.Worker.StartBase(root, slot.Name(), slot.ParkBase()); err != nil {
+		home = slot.ParkBase()
+		if from, err = e.Worker.StartBase(root, slot.Name(), home); err != nil {
 			return err
 		}
-	} else {
-		fix = "land the .rota/ backlog files on " + from
 	}
-	absent, err := backlog.Absent(ctx, git.Repo{Dir: root, Runner: e.Git}, be, from, nil, ids)
-	if err != nil {
+	absent, err := e.absentFrom(ctx, root, be, from, ids)
+	if err != nil || len(absent) == 0 {
 		return err
+	}
+	return blocked(blockedby.NotReady, "%s, then assign again", absentWhy(absent, from, home))
+}
+
+// absentFrom is the ids a worker cut from the ref from could not read.
+func (e Env) absentFrom(ctx context.Context, root string, be backlog.Backend, from string, ids []string) ([]string, error) {
+	absent, err := backlog.Absent(ctx, git.Repo{Dir: root, Runner: e.Git}, be, from, nil, ids)
+	if err != nil || len(absent) == 0 {
+		return nil, err
 	}
 	// Rota files a review or an interaction item in the main checkout and assigns
 	// it from there: the branch its slot is cut from cannot hold it yet.
-	reg, err := worker.LoadRegistry(root)
-	if err != nil {
-		return err
-	}
-	minted := MintedReviews(root)
-	absent = slices.DeleteFunc(absent, func(id string) bool {
+	reg, minted := worker.LoadRegistryTolerant(root), MintedReviews(root)
+	return slices.DeleteFunc(absent, func(id string) bool {
 		_, interaction := reg.IntegrationForItem(id)
 		return interaction || minted[worker.NormID(id)]
-	})
-	if len(absent) == 0 {
-		return nil
+	}), nil
+}
+
+// absentWhy says that from lacks the ids and what to do. home is the slot's
+// base when from stands for it, "" when the item has a branch of its own.
+func absentWhy(ids []string, from, home string) string {
+	fix := "commit the .rota/ backlog files on " + home
+	if home == "" {
+		fix = "land the .rota/ backlog files on " + from
 	}
-	return blocked(blockedby.NotReady, "the backlog on %s does not hold %s, so the worker could not read it: %s, then assign again", from, strings.Join(absent, ", "), fix)
+	return fmt.Sprintf("the backlog on %s does not hold %s, so the worker could not read it: %s", from, strings.Join(ids, ", "), fix)
+}
+
+// offBase is absentRefusal for a listing: a failed check for each item that the
+// branch a worker would be cut from now does not hold. Every tick lists, so it
+// reads the refs as last fetched and, under FetchBases, fetches only the
+// branches of the items it would hold.
+func (e Env) offBase(ctx context.Context, root string, be backlog.Backend, items []backlog.Item) (map[string]Check, error) {
+	if be.Capabilities().IssueIDs {
+		return nil, nil
+	}
+	home := e.slotsBase(root)
+	if home == "" {
+		return nil, nil // assign refuses with the reason there is no base
+	}
+	off, err := e.offFetchedBase(ctx, root, be, items, home)
+	if err != nil || len(off) == 0 || !e.FetchBases {
+		return off, err
+	}
+	stale := map[string]bool{home: true}
+	for i := range items {
+		if _, held := off[items[i].ID]; !held {
+			continue
+		}
+		if id, err := milestoneTarget(be, &items[i]); err != nil {
+			return nil, err
+		} else if id != "" {
+			stale[milestone.Branch(id)] = true
+		}
+	}
+	for branch := range stale {
+		// One that fails leaves the hold, whose text names the fetch.
+		_, _ = e.Git(ctx, root, "fetch", "-q", e.remoteName(root), branch)
+	}
+	return e.offFetchedBase(ctx, root, be, items, home)
+}
+
+// offFetchedBase is offBase on the refs as last fetched. It looks up each branch
+// and reads its backlog once.
+func (e Env) offFetchedBase(ctx context.Context, root string, be backlog.Backend, items []backlog.Item, home string) (map[string]Check, error) {
+	refs := map[string]string{}
+	fetched := func(branch string) (string, error) {
+		if ref, ok := refs[branch]; ok {
+			return ref, nil
+		}
+		ref := e.remoteName(root) + "/" + branch
+		res, err := e.Git(ctx, root, "rev-parse", "--verify", "--quiet", "refs/remotes/"+ref)
+		if err != nil {
+			return "", err
+		}
+		if res.ExitCode != 0 {
+			ref = ""
+		}
+		refs[branch] = ref
+		return ref, nil
+	}
+	byFrom := map[string][]string{}
+	for i := range items {
+		from, err := e.fetchedStart(root, be, &items[i], home, fetched)
+		if err != nil {
+			return nil, err
+		}
+		byFrom[from] = append(byFrom[from], items[i].ID)
+	}
+	hint := ""
+	if ref, err := fetched(home); err != nil {
+		return nil, err
+	} else if ref != "" {
+		hint = "; if they landed on " + e.remoteName(root) + " already, run git fetch"
+	}
+	out := map[string]Check{}
+	for from, ids := range byFrom {
+		on := ""
+		if from == "" {
+			var err error
+			on = home
+			if from, err = e.Worker.FetchedBase(root, home); err != nil {
+				// An unreadable base must not blank the board; assign refuses on it.
+				for _, id := range ids {
+					out[id] = Check{Name: CheckOnBase, Detail: []string{err.Error()}}
+				}
+				continue
+			}
+		}
+		absent, err := e.absentFrom(ctx, root, be, from, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range absent {
+			out[id] = Check{Name: CheckOnBase, Detail: []string{absentWhy([]string{id}, from, on) + hint}}
+		}
+	}
+	return out, nil
+}
+
+// slotsBase is the base the round's slots were registered with, which a round
+// started with --base has apart from the project's; e.Base before there is one.
+func (e Env) slotsBase(root string) string {
+	reg := worker.LoadRegistryTolerant(root)
+	active, _ := Members(reg, e.Round)
+	for _, name := range active {
+		if s := reg.Slot(name); s != nil && s.ParkBase() != "" {
+			return s.ParkBase()
+		}
+	}
+	return e.Base
+}
+
+// fetchedStart is startPoint's from without asking the remote: a branch that
+// fetched does not know counts as missing, so its items start at the slot's base.
+func (e Env) fetchedStart(root string, be backlog.Backend, it *backlog.Item, home string, fetched func(branch string) (string, error)) (string, error) {
+	from, _, _, err := startPoint(startIn{
+		support:     e.Round.Role == roundcfg.RoleSupport,
+		integration: integrationBase(root, it),
+		slotBase:    home,
+		milestone: func() (string, string, error) {
+			id, err := milestoneTarget(be, it)
+			if err != nil || id == "" {
+				return "", "", err
+			}
+			branch := milestone.Branch(id)
+			if ref, err := fetched(branch); err != nil || ref == "" {
+				return "", "", err
+			}
+			return branch, "", nil
+		},
+		freshBase: fetched,
+		fetchBase: fetched,
+	})
+	return from, err
 }
 
 // placement is where an issue goes: the registry, the slot that takes it and how.

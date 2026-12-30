@@ -47,6 +47,8 @@ type Worker interface {
 	ResetTo(root, slot, task, newBranch string, checkOnly bool) (worker.ResetResult, error)
 	// StartBase is the ref ResetTo cuts a branch from when the slot's base is base.
 	StartBase(root, slot, base string) (string, error)
+	// FetchedBase is StartBase on the refs as last fetched.
+	FetchedBase(root, base string) (string, error)
 	ResetFrom(root, slot, task, newBranch, from string, checkOnly bool) (worker.ResetResult, error)
 	ReleaseExternal(root, name string, prune bool) error
 	// CoreConsumed says the slot's saved Core delivery was demonstrably acted on.

@@ -1149,7 +1149,7 @@ type pickQueue struct {
 
 // pickQueue reads the candidates once. given are items this tick already
 // handed out, left out. report adds the candidates a person must look at
-// (an autopilot hold; under observation, one not ready) to NeedsYou: the
+// (an autopilot hold; one the base lacks; under observation, any not ready) to NeedsYou: the
 // step that reports them is the idle assign, so assign-ahead passes false.
 func (e Env) pickQueue(ctx context.Context, r *Result, minted, given []string, report bool) (*pickQueue, error) {
 	q := &pickQueue{bundles: map[string]round.Bundle{}, members: map[string]bool{}}
@@ -1172,7 +1172,9 @@ func (e Env) pickQueue(ctx context.Context, r *Result, minted, given []string, r
 			continue
 		}
 		if !c.Ready() || slices.Contains(minted, c.ID) {
-			if report && e.Observe && !c.Ready() {
+			// Observation lists every unready item; a tick only the one that
+			// waits for a commit, which no later tick can make.
+			if report && !c.Ready() && (e.Observe || c.OnlyOffBase()) {
 				r.NeedsYou = append(r.NeedsYou, Item{Kind: "candidate-hold", Target: c.ID, Why: "candidate is not ready: " + candidateHold(c)})
 			}
 			continue
