@@ -1,9 +1,12 @@
 package backlog
 
 import (
+	"path"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/l4ci/rota/internal/itemid"
 	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/rotatree"
 )
@@ -24,6 +27,21 @@ func DetailPath(root, id string) string {
 		return ""
 	}
 	return rotatree.Doc(root, dir, id)
+}
+
+// OwnsPath reports whether p, a slash path relative to the project root, is a
+// tracked file the file backend's own writes leave dirty: the backlog, its
+// archive, the counters, an item's detail file, and a milestone file, whose
+// Items list a tagged item's create or close regenerates.
+func OwnsPath(p string) bool {
+	id := strings.TrimSuffix(path.Base(p), ".md")
+	switch p {
+	case rotatree.Rel(rotatree.BacklogFile), rotatree.Rel(rotatree.ArchiveFile), rotatree.Rel(rotatree.CountersFile):
+		return true
+	case rotatree.Rel(rotatree.MilestonesDir, id+".md"):
+		return ms.ValidID(id)
+	}
+	return itemid.ValidID(id, itemid.FileIDDigits) && p == filepath.ToSlash(DetailPath("", id))
 }
 
 // ProofPath is the file-mode proof sidecar of an item,

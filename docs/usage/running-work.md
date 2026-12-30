@@ -15,7 +15,7 @@ The orchestrator plans tasks, dispatches workers in parallel (one per task), ver
 
 **Precondition:** a clean working tree. Files that tools generate beside your work (a lockfile, a codegen output) are swept into a `chore:` commit and the run continues. Any other uncommitted change of yours stops it: commit or stash first.
 
-On the file backend, the target item's `.rota/designs/<ID>.md` and `.rota/plans/<milestone>-<ID>.md` are swept too: for `B07`, a plan is named `M01-B07.md`. Another item's plan or a slice plan remains a user change. An empty or whitespace-only design or plan file does not satisfy `rota item ready`.
+On the file backend, the target item's `.rota/designs/<ID>.md` and `.rota/plans/<milestone>-<ID>.md` are swept too: for `B07`, a plan is named `M01-B07.md`. Another item's plan or a slice plan remains a user change. The files rota's own verbs leave uncommitted are committed for you in one `chore: record backlog changes` commit: `.rota/BACKLOG.md`, `.rota/ARCHIVE.md`, `.rota/counters.json`, item detail files and milestone files. If you edited one of them by hand, that edit is in the commit too; the output lists every committed file. An empty or whitespace-only design or plan file does not satisfy `rota item ready`.
 
 **Status tracking:** registers in `.rota/status.json` at start so [`/rota-work` (no argument)](picking-work.md) in another session knows those items are in progress.
 

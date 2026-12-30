@@ -6,7 +6,7 @@ Loaded by `SKILL.md` when the repo is an umbrella (`rota repo umbrella` exits 0,
 
 `rota work start` refuses an umbrella project and a round worker (exit 4, `blockedBy: "umbrella"` or `"round worker"`), and needs an item ID. Those runs keep the step-by-step path:
 
-1. **Guard:** `rota git guard clean --context "/rota-work"`. Exit 0: continue. Exit 3: not a repo, surface and stop. Exit 1 (dirty tree): when every dirty path is a tool-generated sibling or the target item's own fresh design/plan file, sweep them per `sibling-sweep.md` and continue; any user change stops with the guard's message.
+1. **Guard:** `rota git guard clean --context "/rota-work"`. Exit 0: continue. Exit 3: not a repo, surface and stop. Exit 1 (dirty tree): when every dirty path is a tool-generated sibling, one of rota's own backlog files or the target item's own fresh design/plan file, sweep them per `sibling-sweep.md` and continue; any user change stops with the guard's message.
 2. **Name:** a descriptive branch name (`rota/quick-switch`); umbrella items also follow *Step 3* below.
 3. **Create and register:** the pattern per `work.isolation` in `references/isolation-patterns.md`, then one `rota status add <branch> --items <ID>[,<ID>...]` (`--worktree <path>` for a worktree; umbrella: *Step 5* below). Idempotent on `(branch, repo)`. On a tracker, claim as *Step 5* describes.
 

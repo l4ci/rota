@@ -110,6 +110,17 @@ func TestGitBase(t *testing.T) {
 	})
 }
 
+// /rota-debug cuts its branch or worktree from HEAD right after this guard, so an
+// uncommitted capture must refuse: the item would be missing from the worktree.
+func TestGitGuardCleanRefusesBacklogFiles(t *testing.T) {
+	root := workRepo(t, "")
+	ignoreRuntime(t, root)
+	runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+	if o := trRun(t, root, "", "git", "guard", "clean"); o.code != ExitFailed {
+		t.Fatalf("%+v; want exit 1", o)
+	}
+}
+
 func TestGitGuardClean(t *testing.T) {
 	d := t.TempDir()
 	clean := newRepo(t, d, "clean", "main")

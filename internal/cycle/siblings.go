@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/artifact"
+	"github.com/l4ci/rota/internal/backlog"
 )
 
 // Kind classifies a dirty path for the clean-tree sweep.
@@ -17,6 +18,8 @@ const (
 	ToolSibling
 	// Artifact is the target item's own design or plan file.
 	Artifact
+	// Backlog is a file rota's own backlog verbs write and never commit.
+	Backlog
 )
 
 // siblingExts are the suffixes a toolchain writes beside a tracked source
@@ -33,6 +36,8 @@ func Classify(p string, tracked func(string) bool, itemIDs []string) Kind {
 		return Artifact
 	}
 	switch {
+	case backlog.OwnsPath(p):
+		return Backlog
 	case base == ".DS_Store", base == "Package.resolved":
 		return ToolSibling
 	case strings.HasSuffix(p, ".gd.uid"):

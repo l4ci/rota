@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/initproj"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/plan"
 	"github.com/l4ci/rota/internal/status"
@@ -211,6 +212,126 @@ func TestWorkStartSweepsSiblings(t *testing.T) {
 	}
 	if got := strings.TrimSpace(gittest.Run(t, root, "rev-parse", "--abbrev-ref", "HEAD")); got != "rota/b01-quick-switch-overlay" {
 		t.Fatalf("current branch %q", got)
+	}
+}
+
+// ignoreRuntime commits the .gitignore rota init writes: item and proof verbs
+// also write runtime files, which must not count as user changes.
+func ignoreRuntime(t *testing.T, root string) {
+	t.Helper()
+	write(t, filepath.Join(root, ".gitignore"), initproj.MergeGitignore("", false))
+	gittest.Run(t, root, "add", ".gitignore")
+	gittest.Run(t, root, "commit", "-q", "-m", "ignore runtime files", "--", ".gitignore")
+}
+
+// The verbs /rota-capture, /rota-ship and /rota-work run before work start leave
+// rota's own backlog files dirty. work start commits those and nothing else.
+func TestWorkStartSweepsBacklogFiles(t *testing.T) {
+	tagged := func(t *testing.T) string {
+		root := workRepo(t, "")
+		runOKWith(t, workDeps(""), root, 0, "milestone", "add", "--title", "First", "--summary", "one")
+		gittest.Run(t, root, "add", "-A")
+		gittest.Run(t, root, "commit", "-q", "-m", "milestone")
+		return root
+	}
+	for _, tc := range []struct {
+		name, item string
+		setup      func(t *testing.T) string
+		want       []any
+	}{
+		{"item create", "B02", func(t *testing.T) string {
+			root := workRepo(t, "")
+			runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+			return root
+		}, []any{".rota/BACKLOG.md", ".rota/counters.json"}},
+		{"item create with a body and a milestone", "B01", func(t *testing.T) string {
+			root := tagged(t)
+			body := filepath.Join(t.TempDir(), "body.md")
+			write(t, body, "# {ID}\n\ntrace\n")
+			runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits", "--milestone", "M01", "--body-file", body)
+			return root
+		}, []any{".rota/BACKLOG.md", ".rota/bugs/B02.md", ".rota/counters.json", ".rota/milestones/M01.md"}},
+		{"ship finish", "F72", func(t *testing.T) string {
+			root := finishFixture(t, 1, false)
+			finishProve(t, root, "F71")
+			finishRun(t, finishDeps(""), root, 0, "rota/fin")
+			return root
+		}, []any{".rota/BACKLOG.md", ".rota/counters.json"}},
+		{"backlog archive", "B01", func(t *testing.T) string {
+			root := workRepo(t, "")
+			write(t, filepath.Join(root, ".rota", "BACKLOG.md"), "# TODO\n\n## Bugs\n- **[B01] [P1] Quick switch overlay.** x\n\n## Completed\n- ~~**[B00] [P1] Old bug.** x~~ Done 2020-01-02 [`abc1234`]\n")
+			gittest.Run(t, root, "commit", "-q", "-am", "old item")
+			runOKWith(t, workDeps(""), root, 0, "backlog", "archive", "--days", "5")
+			return root
+		}, []any{".rota/ARCHIVE.md", ".rota/BACKLOG.md"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := tc.setup(t)
+			ignoreRuntime(t, root)
+			before, err := os.ReadFile(filepath.Join(root, ".rota", "BACKLOG.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(root, "notes.txt"), "mine\n")
+			d := runOKWith(t, workDeps(""), root, ExitFailed, "work", "start", tc.item)
+			if !reflect.DeepEqual(list(d, "dirty"), []any{"notes.txt"}) {
+				t.Fatalf("dirty %v, want only the user's file", get(d, "dirty"))
+			}
+			if err := os.Remove(filepath.Join(root, "notes.txt")); err != nil {
+				t.Fatal(err)
+			}
+			d = runOKWith(t, workDeps(""), root, 0, "work", "start", tc.item)
+			if !reflect.DeepEqual(list(d, "swept"), tc.want) {
+				t.Fatalf("swept %v, want %v", get(d, "swept"), tc.want)
+			}
+			if got := gittest.Run(t, root, "log", "-1", "--format=%s"); got != "chore: record backlog changes" {
+				t.Fatalf("commit subject %q", got)
+			}
+			if out := gittest.Run(t, root, "status", "--porcelain"); out != "" {
+				t.Fatalf("tree still dirty: %q", out)
+			}
+			after, _ := os.ReadFile(filepath.Join(root, ".rota", "BACKLOG.md"))
+			if string(after) != string(before) {
+				t.Fatalf("BACKLOG.md changed:\n%s", after)
+			}
+		})
+	}
+}
+
+// The worktree is cut from HEAD, so the captured item is there only when the
+// sweep committed it first.
+func TestWorkStartWorktreeHoldsCapturedItem(t *testing.T) {
+	root := workRepo(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
+	ignoreRuntime(t, root)
+	runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+	d := runOKWith(t, workDeps(""), root, 0, "work", "start", "B02")
+	wt, _ := get(d, "worktree").(string)
+	finishProve(t, filepath.Join(root, wt), "B02")
+}
+
+// A removed item's detail file may be deleted in the index already, where git
+// add no longer finds it.
+func TestWorkStartSweepsStagedDeletion(t *testing.T) {
+	root := workRepo(t, "")
+	detail := filepath.Join(root, ".rota", "bugs", "B02.md")
+	write(t, detail, "trace\n")
+	gittest.Run(t, root, "add", ".rota/bugs/B02.md")
+	gittest.Run(t, root, "commit", "-q", "-m", "detail")
+	gittest.Run(t, root, "rm", "-q", ".rota/bugs/B02.md")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	if out := gittest.Run(t, root, "status", "--porcelain"); out != "" {
+		t.Fatalf("tree still dirty: %q", out)
+	}
+}
+
+// The sweep may commit text the user typed into BACKLOG.md, so the human output
+// names what was committed.
+func TestWorkStartNamesSweptFiles(t *testing.T) {
+	root := workRepo(t, "")
+	write(t, filepath.Join(root, ".rota", "counters.json"), "{\"bugs\": 1}\n")
+	code, stdout, stderr := rotaInWith(t, workDeps(""), root, "work", "start", "B01")
+	if code != 0 || !strings.Contains(stdout, "committed: .rota/counters.json") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
 
@@ -455,12 +576,12 @@ func TestWorkClassifyListsRenameDestinationsOnly(t *testing.T) {
 	// Staged rename ("R ").
 	gittest.Run(t, root, "mv", "old staged é.txt", "new staged é.txt")
 
-	tool, artifacts, user, err := workClassify(context.Background(), testDeps().Repo(root), nil)
+	tool, own, artifacts, user, err := workClassify(context.Background(), testDeps().Repo(root), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"new staged é.txt", "new unstaged.txt"}
-	if !reflect.DeepEqual(user, want) || len(tool) != 0 || len(artifacts) != 0 {
+	if !reflect.DeepEqual(user, want) || len(tool) != 0 || len(own) != 0 || len(artifacts) != 0 {
 		t.Fatalf("tool %q artifacts %v user %q, want user %q", tool, artifacts, user, want)
 	}
 }
