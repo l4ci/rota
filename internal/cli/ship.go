@@ -604,7 +604,8 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		}
 		root := rootOrDir(dir)
 		g := shipGitRunner{c, dir}
-		top, dirty, err := undoTree(ctx, c.deps().Repo(dir))
+		// Both sides of a rename: the reset touches both.
+		top, dirty, err := uncommitted(ctx, c.deps().Repo(dir), "--no-renames")
 		if err != nil {
 			return Result{}, err
 		}
@@ -613,20 +614,21 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		issueIDs := caps.IssueIDs
+		// git names the top with its links resolved.
+		real, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return Result{}, Unavailable("%v", err)
+		}
+		_, inside := fsio.RelUnderRoot(top, real)
 		var owns func(string) bool
 		if !issueIDs {
-			// git names the top with its links resolved.
-			real, err := filepath.EvalSymlinks(root)
-			if err != nil {
-				return Result{}, Unavailable("%v", err)
-			}
 			owns = func(p string) bool {
 				rel, ok := fsio.RelUnderRoot(real, filepath.Join(top, p))
 				return ok && backlog.OwnsPath(filepath.ToSlash(rel))
 			}
 		}
 		plan, err := ship.PlanUndo(g, base, cur, dirty, ship.UndoOpts{
-			Cycle: *cycle, AllowPost: *allowPost, Owns: owns,
+			Cycle: *cycle, AllowPost: *allowPost, Owns: owns, BacklogOutside: !inside,
 			IDs: func(hashes map[string]bool) ([]string, error) { return backlog.CycleIDs(root, hashes) },
 		})
 		if err != nil {
@@ -663,26 +665,6 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		data.Set("changed", true)
 		return Result{Data: data, Text: text}, nil
 	}
-}
-
-// undoTree reads the root of r's work tree and its uncommitted paths relative to
-// that root: each untracked file by name, and both sides of a rename.
-func undoTree(ctx context.Context, r git.Repo) (top string, dirty []string, err error) {
-	top, ok, err := r.Toplevel(ctx)
-	if err != nil {
-		return "", nil, gitErr(err)
-	}
-	if !ok {
-		return "", nil, Unavailable("git could not name the work tree root of %s", r.Dir)
-	}
-	res, err := r.Run(ctx, "status", "--porcelain", "-z", "-uall", "--no-renames")
-	if err != nil {
-		return "", nil, gitErr(err)
-	}
-	if res.ExitCode != 0 {
-		return "", nil, Unavailable("git status failed: %s", strings.TrimSpace(res.Stderr))
-	}
-	return top, git.StatusPaths(res.Stdout), nil
 }
 
 // shipPlan is the block ship undo prints before it changes anything.
