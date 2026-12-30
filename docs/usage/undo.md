@@ -8,7 +8,7 @@
 /rota-ship --undo
 ```
 
-With no arguments, `/rota-ship --undo` targets the most recent `merge: ...` commit on the first-parent history of the base branch. The skill prints a preview, asks for confirmation, and only writes after you pick *Apply*. To target an older cycle, invoke the engine directly: `rota ship undo --cycle <hash>` (rare; every commit after that merge, later cycles included, then needs `--allow-post-merge`, and the items of those later cycles reopen too).
+With no arguments, `/rota-ship --undo` targets the most recent `merge: ...` commit on the first-parent history of the base branch. The skill prints a preview, asks for confirmation, and only writes after you pick *Apply*. To target an older cycle, invoke the engine directly: `rota ship undo --cycle <hash>` (rare; every commit after that merge, later cycles included, then needs `--allow-post-merge`). If the backlog has uncommitted changes, the items of those later cycles reopen too; otherwise the backlog goes back to its content before the merge.
 
 ## Worked example
 

@@ -36,8 +36,8 @@ type UndoOpts struct {
 	// Owns reports whether a path, relative to the work tree root, is a file the
 	// backlog's own writes leave dirty. Nil means none.
 	Owns func(path string) bool
-	// IDs lists the item IDs whose done lines carry one of the short hashes the
-	// reset discards. Nil means none; the backlog stays with the caller. An error
+	// IDs lists the item IDs whose done lines carry one of the short hashes to
+	// reopen. Nil means none; the backlog stays with the caller. An error
 	// (an unreadable source) refuses the plan: no ids is not the same as unknown ids.
 	IDs func(hashes map[string]bool) ([]string, error)
 }
@@ -155,10 +155,15 @@ func PlanUndo(g Git, base, cur string, dirty []string, o UndoOpts) (UndoPlan, er
 			strings.Join(strings.Split(refs, "\n"), ", "))}
 	}
 
-	// Every commit the reset discards: the cycle's own, the merge itself (`ship
-	// finish --commit <merge>` records it) and any later cycle's.
+	// The cycle's own commits and the merge, which `ship finish --commit <merge>`
+	// records. A kept backlog also holds later cycles' done lines, whose commits
+	// go too; a reset one has lost those lines, so there is nothing to reopen.
+	last := merge
+	if len(dirty) > 0 {
+		last = base
+	}
 	hashes := map[string]bool{}
-	hs, err := out(g, "log", "--pretty=%h", merge+"^1.."+base)
+	hs, err := out(g, "log", "--pretty=%h", merge+"^1.."+last)
 	if err != nil {
 		return UndoPlan{}, err
 	}

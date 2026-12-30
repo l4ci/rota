@@ -1048,11 +1048,10 @@ func TestShipUndoKeepsUncommittedBacklog(t *testing.T) {
 	}
 }
 
-// Undoing an older cycle discards the later ones too, so their items reopen
-// with it: the kept backlog would otherwise list them as done.
-func TestShipUndoOlderCycleReopensLaterItems(t *testing.T) {
-	root := undoCycle(t, "", false)
-	older := gittest.Run(t, root, "rev-parse", "HEAD")
+// shipLaterCycle captures B02 after undoCycle's merge and ships it, leaving its
+// done line uncommitted.
+func shipLaterCycle(t *testing.T, root string) {
+	t.Helper()
 	runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
 	runOKWith(t, workDeps(""), root, 0, "work", "start", "B02", "--branch", "rota/b02")
 	shipCommit(t, root, "queue.txt", "fix: queue [B02]", "")
@@ -1061,6 +1060,14 @@ func TestShipUndoOlderCycleReopensLaterItems(t *testing.T) {
 		t.Fatalf("ship merge: %+v", o)
 	}
 	finishRun(t, finishDeps(""), root, 0, "rota/b02")
+}
+
+// Undoing an older cycle discards the later ones too, so their items reopen
+// with it: the kept backlog would otherwise list them as done.
+func TestShipUndoOlderCycleReopensLaterItems(t *testing.T) {
+	root := undoCycle(t, "", false)
+	older := gittest.Run(t, root, "rev-parse", "HEAD")
+	shipLaterCycle(t, root)
 	runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--cycle", older, "--allow-post-merge", "--apply")
 	tree := shipTree(t, root)
 	for _, id := range []string{"B01", "B02"} {
@@ -1070,6 +1077,25 @@ func TestShipUndoOlderCycleReopensLaterItems(t *testing.T) {
 	}
 	if !strings.Contains(tree[".rota/counters.json"], "\"bugs\": 0") {
 		t.Errorf("since_refactor: %s", tree[".rota/counters.json"])
+	}
+}
+
+// With a clean tree the backlog is reset too, and an item captured after the
+// merge goes with it: there is nothing to reopen it in.
+func TestShipUndoOlderCycleOnCleanTree(t *testing.T) {
+	root := undoCycle(t, "", false)
+	older := gittest.Run(t, root, "rev-parse", "HEAD")
+	shipLaterCycle(t, root)
+	gittest.Run(t, root, "commit", "-q", "-m", "chore: close B02", "--", ".rota")
+	d := runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--cycle", older, "--allow-post-merge", "--apply")
+	if !reflect.DeepEqual(list(d, "restored"), []any{"B01"}) {
+		t.Errorf("restored %v", get(d, "restored"))
+	}
+	if b := shipTree(t, root)[".rota/BACKLOG.md"]; !strings.Contains(b, "\n- **[B01]") || strings.Contains(b, "[B02]") {
+		t.Errorf("backlog is not the one before the merge:\n%s", b)
+	}
+	if s := gittest.Run(t, root, "status", "--porcelain"); s != "" {
+		t.Errorf("the tree is dirty: %s", s)
 	}
 }
 

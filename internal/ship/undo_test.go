@@ -44,7 +44,7 @@ func cycleRepo() *fakeGit {
 		"rev-parse M^1":                                   "P",
 		"rev-parse --short P":                             "ppp",
 		"rev-parse M^2":                                   "T",
-		"log --pretty=%h M^1..main":                       "mmm\naaa\n\nbbb",
+		"log --pretty=%h M^1..M":                          "mmm\naaa\n\nbbb",
 		"rev-parse --verify abc^{commit}":                 "M",
 		"rev-list --parents -n 1 M":                       "M P T",
 		"log --first-parent --oneline M..main":            "",
@@ -84,7 +84,7 @@ func TestPlanUndoGuards(t *testing.T) {
 				f.fail["for-each-ref --format=%(refname:short) --points-at T refs/remotes/"] = true
 			}},
 		{name: "cycle hashes read fails", cur: "main", wantKind: "git",
-			edit: func(f *fakeGit) { f.fail["log --pretty=%h M^1..main"] = true }},
+			edit: func(f *fakeGit) { f.fail["log --pretty=%h M^1..M"] = true }},
 		{name: "rev-parse fails", cur: "main", wantKind: "git",
 			edit: func(f *fakeGit) { f.fail["rev-parse --short M"] = true }},
 		{name: "cycle is not a commit", cur: "main", opts: UndoOpts{Cycle: "zzz"}, wantKind: "notfound", wantMsg: "--cycle hash 'zzz' is not a valid commit"},
