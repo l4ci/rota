@@ -197,7 +197,7 @@ func TestAutopilotGatesTheRestOfARefusedTrain(t *testing.T) {
 				t.Fatalf("ben is not reported as refused: %+v", r.NeedsYou)
 			}
 			// The fixture has no full tier, so the lone gate ends on no-verify.
-			if gated, held := said(r.NeedsYou, "#12", "no-verify: "), said(r.Holds, "#12", "cannot land without the commits of ben"); gated != tc.gated || held == tc.gated {
+			if gated, held := said(r.NeedsYou, "#12", "no-verify: "), said(r.Holds, "#12", "shares unlanded commits with ben"); gated != tc.gated || held == tc.gated {
 				t.Fatalf("gated %t held %t, want gated %t: needsYou %+v holds %+v", gated, held, tc.gated, r.NeedsYou, r.Holds)
 			}
 		})

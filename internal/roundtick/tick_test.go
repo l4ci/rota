@@ -533,7 +533,7 @@ func TestTrainMemberBuiltOnTheRefusedOneStaysOut(t *testing.T) {
 	if err != nil || !slices.Equal(mergedTargets(r), []string{"#3"}) {
 		t.Fatalf("did %+v err %v, want only #3 merged", r.Did, err)
 	}
-	if got := holdOf(r, "#2"); !strings.Contains(got, "#1") {
+	if got := holdOf(r, "#2"); !strings.HasPrefix(got, "shares unlanded commits with #1, which was refused") {
 		t.Fatalf("holds %+v, want #2 held because of #1", r.Holds)
 	}
 }
@@ -543,6 +543,17 @@ func TestTrainMemberBuiltOnTheRefusedOneStaysOut(t *testing.T) {
 func TestTrainRedMemberIsNotRetrainedInTheSamePass(t *testing.T) {
 	f := &fake{queued: []string{"#1", "#2", "#3"}}
 	f.trainOut = refuseMembers(landing.GateVerifyFailed, "#1")
+	r, err := Run(context.Background(), f.env())
+	if err != nil || len(f.trained) != 1 || len(r.Did) != 0 {
+		t.Fatalf("trains %v did %+v err %v, want one train and nothing landed", f.trained, r.Did, err)
+	}
+}
+
+// A check that broke says nothing about its member, and the others would meet
+// the same fault: the next tick tries the whole train again.
+func TestTrainBrokenCheckIsNotRetriedInTheSamePass(t *testing.T) {
+	f := &fake{queued: []string{"#1", "#2", "#3"}}
+	f.trainOut = refuseMembers(landing.GateCheckBroke, "#1")
 	r, err := Run(context.Background(), f.env())
 	if err != nil || len(f.trained) != 1 || len(r.Did) != 0 {
 		t.Fatalf("trains %v did %+v err %v, want one train and nothing landed", f.trained, r.Did, err)

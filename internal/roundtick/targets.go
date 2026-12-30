@@ -135,10 +135,11 @@ func (e Env) trainTargets(ctx context.Context, targets []string, base string) tr
 
 // refusedOne reports whether the train ended on one member's refusal that does
 // not hold its head. That member is due again next tick, so waiting for the next
-// train would wait on it again; a held one leaves the next train by itself.
+// train would wait on it again; a held one leaves the next train by itself. A
+// check that broke judged no member, and the others would meet the same fault.
 func (tr trainOutcome) refusedOne() bool {
 	return tr.Culprit != "" && len(tr.Landed) == 0 && !tr.BaseDue &&
-		tr.Verdict != landing.GateBaseMoved && !landing.ClassifyVerdict(tr.Verdict).HoldHead
+		tr.Verdict != landing.GateBaseMoved && tr.Verdict != landing.GateCheckBroke && !landing.ClassifyVerdict(tr.Verdict).HoldHead
 }
 
 // failedVerdict keeps a refusal's verdict, but drops a result from a run
