@@ -109,7 +109,7 @@ for dep in ./internal/fsio ./internal/section ./internal/cli ./cmd/rota; do
   grep -qx "plan: go $dep" <<<"$OUT" || fail "an internal/fsio change should run $dep: $OUT"
 done
 OUT=$(fast_plan internal/section/section.go)
-grep -qx "plan: go ./internal/acceptance" <<<"$OUT" || fail "an internal/section change should run its dependents: $OUT"
+grep -qx "plan: go ./internal/backlog" <<<"$OUT" || fail "an internal/section change should run its dependents: $OUT"
 
 # Shared test helpers must select the real repository callers from the report.
 OUT=$(fast_plan internal/gittest/gittest.go)
