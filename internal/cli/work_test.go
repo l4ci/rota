@@ -675,6 +675,86 @@ func TestWorkStartRefusesEditsTheBaseCannotTake(t *testing.T) {
 	}
 }
 
+// An item recorded only on an unlanded branch is not on a branch cut from the
+// base: every later verb would miss it, and the next capture would reuse its ID.
+func TestWorkStartRefusesItemTheBaseDoesNotHold(t *testing.T) {
+	const first = "rota/b01-quick-switch-overlay"
+	capture := func(t *testing.T, root string) {
+		t.Helper()
+		runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+	}
+	refused := func(t *testing.T, root string) string {
+		t.Helper()
+		code, env, _ := rotaRunWith(t, workDeps(""), "--json", "-C", root, "work", "start", "B02")
+		if code != ExitFailed {
+			t.Errorf("work start B02: exit %d, want %d: %v", code, ExitFailed, env)
+		}
+		if got := gittest.Run(t, root, "branch", "--list", "--format=%(refname:short)", "rota/*"); got != first {
+			t.Errorf("branches %q, want only %s", got, first)
+		}
+		if got := gittest.Run(t, root, "branch", "--show-current"); got != first {
+			t.Errorf("current branch %q", got)
+		}
+		if es := status.Entries(root); len(es) != 1 {
+			t.Errorf("status entries %v", es)
+		}
+		e, _ := env["error"].(*jsonx.Object)
+		if e == nil {
+			t.FailNow()
+		}
+		msg, _ := get(e, "message").(string)
+		hint, _ := get(e, "hint").(string)
+		return msg + "\n" + hint
+	}
+	land := func(t *testing.T, root string) {
+		t.Helper()
+		gittest.Run(t, root, "checkout", "-q", "main")
+		gittest.Run(t, root, "merge", "-q", "--no-ff", "-m", "land", first)
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "B02")
+		runOKWith(t, workDeps(""), root, 0, "item", "field", "list", "B02")
+	}
+	setup := func(t *testing.T) string {
+		root := workRepoTwo(t, "")
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+		gittest.Commit(t, root, "fix half [B01]", "b01.txt", "x\n")
+		return root
+	}
+	t.Run("committed with the close", func(t *testing.T) {
+		root := setup(t)
+		capture(t, root)
+		finishProve(t, root, "B01")
+		runOKWith(t, workDeps(""), root, 0, "item", "complete", "B01", "--commit", "HEAD")
+		gittest.Run(t, root, "commit", "-q", "-m", "chore: close B01", "--", ".rota/BACKLOG.md", ".rota/counters.json")
+		if text := refused(t, root); !strings.Contains(text, "B02") || !strings.Contains(text, "land "+first) {
+			t.Fatalf("refusal names no way on: %s", text)
+		}
+		land(t, root)
+	})
+	// The refusal of the uncommitted capture must not lead into the same state.
+	t.Run("captured after the close", func(t *testing.T) {
+		root := setup(t)
+		finishProve(t, root, "B01")
+		runOKWith(t, workDeps(""), root, 0, "item", "complete", "B01", "--commit", "HEAD")
+		gittest.Run(t, root, "commit", "-q", "-am", "chore: close B01")
+		capture(t, root)
+		if text := refused(t, root); !strings.Contains(text, "land ") || strings.Contains(text, "stash") {
+			t.Errorf("advice: %s", text)
+		}
+		gittest.Run(t, root, "commit", "-q", "-am", "capture B02")
+		refused(t, root)
+		land(t, root)
+	})
+	t.Run("untracked backlog", func(t *testing.T) {
+		root := workRepoTwo(t, "")
+		gittest.Run(t, root, "rm", "-rq", "--cached", ".rota")
+		write(t, filepath.Join(root, ".gitignore"), ".rota/\n")
+		gittest.Run(t, root, "commit", "-q", "-am", "keep rota private")
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+		capture(t, root)
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "B02")
+	})
+}
+
 // A generated sibling stays with its source: on a base without that file it would be an orphan.
 func TestWorkStartRefusesSiblingWithoutSourceOnBase(t *testing.T) {
 	root := workRepoTwo(t, "")
