@@ -149,6 +149,40 @@ func TestAssignUnderSoloReturnsTheBriefAndDispatchesNothing(t *testing.T) {
 	}
 }
 
+// A resumed assignment keeps what belongs to it (PR, relay log, review cursor)
+// and drops the last session's outcome, or the gate refuses outcome-open.
+func TestAssignUnderSoloResumesTheHeldAssignment(t *testing.T) {
+	f := soloAssign(t)
+	if _, err := f.assign("12", "ben", nil); err != nil {
+		t.Fatal(err)
+	}
+	slot := func() *worker.Slot { return worker.LoadRegistryTolerant(f.root).Slot("ben") }
+	if n := len(slot().Relays()); n != 0 {
+		t.Fatalf("an assignment brief is not a relay: %d logged", n)
+	}
+	if err := worker.LogRelay(f.root, "ben", 1, time.Now(), "use the cache"); err != nil {
+		t.Fatal(err)
+	}
+	const pr, seen = "https://github.com/o/r/pull/9", "2026-10-20T00:00:00Z"
+	if _, err := worker.UpdateSlot(f.root, "ben", func(s *worker.Slot) {
+		s.SetPR(pr)
+		s.SetReviewSeen(seen)
+		s.SetOutcome(worker.OutcomePartial, []string{"a", "b", "c"}, seen)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.assign("12", "ben", nil); err != nil {
+		t.Fatal(err)
+	}
+	s := slot()
+	if s.PR() != pr || s.ReviewSeen() != seen || len(s.Relays()) != 1 {
+		t.Errorf("the held assignment lost its PR, review cursor or relays: %q %q %v", s.PR(), s.ReviewSeen(), s.Relays())
+	}
+	if kind, _ := s.Outcome(); kind != "" {
+		t.Errorf("outcome = %q, want none for the new session", kind)
+	}
+}
+
 func TestAssignUnderSoloRefusesACodexWorker(t *testing.T) {
 	f := soloAssign(t)
 	f.env.Round.Models = map[string]map[string]string{harness.Codex: {"light": "c-l", "standard": "c-s", "heavy": "c-h"}}
@@ -302,6 +336,14 @@ func TestReturnTransferReclaimUnderSoloNeverTouchTheHost(t *testing.T) {
 	}
 	if got := f.slot("dana").State(); got != "busy" {
 		t.Errorf("receiver state = %q", got)
+	}
+	// The brief is a relay the receiver's PR may cite, as on a pane host.
+	relays := f.slot("dana").Relays()
+	if len(relays) != 1 {
+		t.Errorf("receiver relays = %v, want the transfer brief", relays)
+	}
+	if msg := worker.CheckApprovals("## Approvals\n- orchestrator relay round 1\n", relays); msg != "" {
+		t.Errorf("a PR citing the transfer brief: %s", msg)
 	}
 
 	// return from dana: no host call.

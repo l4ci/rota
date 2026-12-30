@@ -296,7 +296,7 @@ func TestSoloReportRetiresQuestion(t *testing.T) {
 		t.Fatalf("solo done left the question standing: state=%s event=%+v", s.State(), s.Event())
 	}
 	report(ReportOpts{Event: worker.EventQuestion, Body: "And now?"})
-	if _, _, err := f.env.soloHandOff(bg, f.root, "ben", "a new brief", 1); err != nil {
+	if _, _, err := f.env.soloHandOff(bg, f.root, "ben", "12", "", "a new brief", 1); err != nil {
 		t.Fatal(err)
 	}
 	if worker.HasQuestion(slot()) {
