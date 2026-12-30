@@ -54,30 +54,20 @@ func ReadClaimsIn(ctx context.Context, tr ClaimReader, key IssueKey, comments []
 	return markerClaimState(comments), nil
 }
 
-// TrustedHolder is the earliest open claim on key, "" when there is none or when
-// the claim comments trust vouches for do not hold it by themselves: anyone may
-// comment on a public issue, so a claim alone does not say who made it.
-func TrustedHolder(ctx context.Context, tr ClaimReader, key IssueKey, comments []Comment, trust func(Comment) (bool, error)) (string, error) {
+// OwnHolder is the earliest open claim on key, "" when there is none or when the
+// comments owns accepts do not hold it by themselves: a claim names a branch, not
+// the account that made it.
+func OwnHolder(ctx context.Context, tr ClaimReader, key IssueKey, comments []Comment, owns func(Comment) bool) (string, error) {
 	st, err := ReadClaimsIn(ctx, tr, key, comments)
 	if err != nil || len(st.Held) == 0 {
 		return "", err
 	}
-	var kept []Comment
-	for _, c := range comments {
-		if _, _, ok := marker.ParseClaim(c.Body); !ok && !IsPlainClaim(c.Body) {
-			continue // no claim record, so no access lookup
-		}
-		if ok, err := trust(c); err != nil {
-			return "", err
-		} else if ok {
-			kept = append(kept, c)
-		}
-	}
-	vouched := markerClaimState(kept)
+	kept := slices.DeleteFunc(slices.Clone(comments), func(c Comment) bool { return !owns(c) })
+	own := markerClaimState(kept)
 	if _, ok := tr.(ClaimStore); ok {
-		vouched = plainClaimState(kept)
+		own = plainClaimState(kept)
 	}
-	if !slices.Contains(vouched.Held, st.Held[0]) {
+	if !slices.Contains(own.Held, st.Held[0]) {
 		return "", nil
 	}
 	return st.Held[0], nil

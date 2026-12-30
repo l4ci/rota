@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -690,15 +691,23 @@ func TestWorkStartRefusesSiblingWithoutSourceOnBase(t *testing.T) {
 	}
 }
 
-// A base that is no local branch cannot keep the sweep, so the new branch does.
-func TestWorkStartKeepsSweepOnRemoteBase(t *testing.T) {
+// A base that is no local branch cannot keep the sweep: the commit would be on a
+// detached HEAD. With nothing to sweep, the cycle starts there.
+func TestWorkStartRefusesSweepOnRemoteBase(t *testing.T) {
 	root := workRepoTwo(t, `{"issues": {"source": "file"}, "git": {"baseBranch": "origin/main"}}`)
 	gittest.Run(t, root, "update-ref", "refs/remotes/origin/main", "main")
 	write(t, filepath.Join(root, "Foo.gd.uid"), "uid://x\n")
-	runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
-	if got := gittest.Run(t, root, "ls-tree", "--name-only", "rota/t01-add-retry", "Foo.gd.uid"); got != "Foo.gd.uid" {
-		t.Fatalf("swept file is not on the new branch: %q", got)
+	d := runOKWith(t, workDeps(""), root, ExitFailed, "work", "start", "T01")
+	if !reflect.DeepEqual(list(d, "dirty"), []any{"Foo.gd.uid"}) {
+		t.Fatalf("data %v", d)
 	}
+	if got := gittest.Run(t, root, "branch", "--show-current"); got != "main" {
+		t.Fatalf("current branch %q", got)
+	}
+	if err := os.Remove(filepath.Join(root, "Foo.gd.uid")); err != nil {
+		t.Fatal(err)
+	}
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
 }
 
 // A user on a milestone branch stacks on it on purpose, and hears that base.
@@ -718,11 +727,20 @@ func TestWorkStartOnMilestoneBranch(t *testing.T) {
 	}
 }
 
-// pushFake is the fake tracker plus the forge's push-access answer.
-type pushFake struct{ *trackertest.Fake }
+// teamFake is the fake tracker of a team: everyone has push access. With nobody
+// set it cannot name the current user.
+type teamFake struct {
+	*trackertest.Fake
+	nobody bool
+}
 
-func (pushFake) CanPush(_ context.Context, login string) (bool, error) {
-	return login == "maintainer", nil
+func (teamFake) CanPush(context.Context, string) (bool, error) { return true, nil }
+
+func (f teamFake) AuthenticatedUser(ctx context.Context) (string, error) {
+	if f.nobody {
+		return "", errors.New("no user")
+	}
+	return f.Fake.AuthenticatedUser(ctx)
 }
 
 // The item's own cycle is found by the item, not by a name derived from its title.
@@ -828,20 +846,34 @@ func TestWorkStartResumesOwnCycle(t *testing.T) {
 	}
 	t.Run("merged branch", func(t *testing.T) { mergedCase(t, false) })
 	t.Run("merged on the remote base only", func(t *testing.T) { mergedCase(t, true) })
-	// Anyone can comment on a public issue, so a claim is no proof of whose branch it names.
-	for author, want := range map[string]int{"mallory": ExitRefused, "maintainer": 0} {
-		t.Run("claim by "+author, func(t *testing.T) {
+	// A branch checked out to review a teammate's work is not this account's cycle.
+	for _, tc := range []struct {
+		name, author string
+		nobody       bool
+		want         int
+	}{
+		{"own claim", "fake-user", false, 0},
+		{"claim by a teammate", "maintainer", false, ExitRefused},
+		{"current user unknown", "fake-user", true, ExitRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			root, fake, deps := tracked(t)
-			deps.NewTracker = withTracker(t, pushFake{fake}).NewTracker
+			deps.NewTracker = withTracker(t, teamFake{fake, tc.nobody}).NewTracker
 			gittest.Run(t, root, "checkout", "-q", "-b", "side")
 			gittest.Commit(t, root, "side work", "side.txt", "x\n")
 			gittest.Run(t, root, "checkout", "-q", "main")
-			fake.Issues[0].Comments = append(fake.Issues[0].Comments, tracker.Comment{ID: "90", Author: author, Body: marker.Claim("side")})
-			d := runOKWith(t, deps, root, want, "work", "start", "7")
-			if want != 0 && get(d, "blockedBy") != "claimed" || want == 0 && get(d, "branch") != "side" {
-				t.Fatalf("data %v", d)
+			fake.Issues[0].Comments = append(fake.Issues[0].Comments, tracker.Comment{ID: "90", Author: tc.author, Body: marker.Claim("side")})
+			code, env, _ := rotaRunWith(t, deps, "--json", "-C", root, "work", "start", "7")
+			d, _ := env["data"].(*jsonx.Object)
+			e, _ := env["error"].(*jsonx.Object)
+			msg := ""
+			if e != nil {
+				msg, _ = get(e, "message").(string)
 			}
-			if got := gittest.Run(t, root, "branch", "--show-current"); (got == "side") != (want == 0) {
+			if code != tc.want || code == 0 && get(d, "branch") != "side" || code != 0 && !strings.Contains(msg, "7 by side") {
+				t.Fatalf("exit %d, data %v, message %q", code, d, msg)
+			}
+			if got := gittest.Run(t, root, "branch", "--show-current"); (got == "side") != (tc.want == 0) {
 				t.Fatalf("current branch %q", got)
 			}
 		})

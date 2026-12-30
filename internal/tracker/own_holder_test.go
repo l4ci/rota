@@ -18,8 +18,8 @@ type holderStore struct {
 	claimComments
 }
 
-func TestTrustedHolder(t *testing.T) {
-	trust := func(c Comment) (bool, error) { return c.Author == "me", nil }
+func TestOwnHolder(t *testing.T) {
+	owns := func(c Comment) bool { return c.Author == "me" }
 	for _, plain := range []bool{false, true} {
 		claim := func(author, id string) Comment {
 			if plain {
@@ -41,7 +41,7 @@ func TestTrustedHolder(t *testing.T) {
 			if plain {
 				tr = holderStore{claimComments: claimComments{list: func(context.Context, IssueKey) ([]Comment, error) { return append([]Comment(nil), tc.comments...), nil }}}
 			}
-			got, err := TrustedHolder(context.Background(), tr, NumKey(7), tc.comments, trust)
+			got, err := OwnHolder(context.Background(), tr, NumKey(7), tc.comments, owns)
 			if err != nil || got != tc.want {
 				t.Errorf("plain %v, %s: %q, %v; want %q", plain, name, got, err, tc.want)
 			}

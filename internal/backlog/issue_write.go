@@ -1089,9 +1089,9 @@ func (b *Issues) Status(ref string) (*Status, error) {
 	return st, nil
 }
 
-// TrustedClaim is the earliest open claim when an author NoteTrustOf vouches for
-// made it, "" otherwise.
-func (b *Issues) TrustedClaim(ref string) (string, error) {
+// OwnClaim is the earliest open claim when the current user made it, "" otherwise,
+// also when the tracker cannot say who the current user is.
+func (b *Issues) OwnClaim(ref string) (string, error) {
 	if _, err := b.tracker(); err != nil {
 		return "", err
 	}
@@ -1103,7 +1103,11 @@ func (b *Issues) TrustedClaim(ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return tracker.TrustedHolder(b.ctx(), b.Tracker, is.Key, comments, NoteTrustOf(b.ctx(), b.Tracker))
+	owns, err := tracker.ReportOwner(b.ctx(), b.Tracker)
+	if err != nil {
+		return "", b.ctx().Err()
+	}
+	return tracker.OwnHolder(b.ctx(), b.Tracker, is.Key, comments, owns)
 }
 
 // UpdateDetail rewrites the body text of an open issue and keeps its fields

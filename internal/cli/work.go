@@ -269,7 +269,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 				if err := workGit(ctx, r, "checkout", "-q", base); err != nil {
 					return Result{}, err
 				}
-				start = "HEAD" // with the sweep, also when the base is no local branch
+				start = base
 			}
 			if len(tool) > 0 {
 				if err := workCommit(ctx, r, tool, "chore: sweep tool-generated siblings"); err != nil {
@@ -362,8 +362,9 @@ func workLists(ids []string, id string) bool {
 }
 
 // workOwnBranch is the local branch of id's open cycle, "" when it has none: a
-// status.json entry that lists it, else its open claim by a trusted author under a
-// branch that is not merged into start. A merged branch is finished work, not one to resume.
+// status.json entry that lists it, else the open claim of the current user under a
+// branch that is not merged into start. A teammate's claim is not ours, also when
+// their branch is checked out here for review. A merged branch is finished work, not one to resume.
 func workOwnBranch(c *Ctx, r git.Repo, root, start string, be backlog.Backend, id string) (string, error) {
 	ctx := c.Context()
 	for _, e := range status.Entries(root) {
@@ -376,11 +377,11 @@ func workOwnBranch(c *Ctx, r git.Repo, root, start string, be backlog.Backend, i
 			return e.Branch, nil
 		}
 	}
-	tr, ok := be.(backlog.TrustedClaimer)
+	tr, ok := be.(backlog.OwnClaimer)
 	if !ok {
 		return "", nil
 	}
-	claim, err := tr.TrustedClaim(id)
+	claim, err := tr.OwnClaim(id)
 	if err != nil {
 		_, err = backlogFail(err)
 		return "", err
@@ -522,7 +523,8 @@ func workClassify(ctx context.Context, r git.Repo, ids []string) (tool, own []st
 
 // workStuck is the swept paths that cannot move from HEAD to start: the two
 // commits hold different versions, start lacks the source a sibling belongs to,
-// or another work tree has base checked out, so none can be committed there.
+// or none can be committed there, because another work tree has base checked out
+// or base is no local branch.
 func workStuck(ctx context.Context, r git.Repo, root, base, start string, tool, own []string, artifacts map[string][]string) ([]string, error) {
 	swept := slices.Concat(tool, own)
 	for _, paths := range artifacts {
@@ -533,6 +535,12 @@ func workStuck(ctx context.Context, r git.Repo, root, base, start string, tool, 
 	}
 	if path, _, err := workCheckout(ctx, r, root, r.Dir, base); err != nil || path != "" {
 		return swept, err
+	}
+	// A start other than base is origin's: checking out base creates the local branch.
+	if start == base {
+		if ok, err := r.BranchExists(ctx, base); err != nil || !ok {
+			return swept, gitErr(err)
+		}
 	}
 	differ, err := git.DiffFiles(ctx, r.Runner, r.Dir, "HEAD.."+start)
 	if err != nil {
