@@ -124,19 +124,19 @@ func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.Train
 			return e.WithIntegrationLock(ctx, root, o.Integration, func() error { return fn(false) })
 		}
 	}
+	ran := false
 	err = lock(func(queued bool) (err error) {
+		ran = true
 		o := o
 		o.LandStarted, o.LandQueued = e.Now(), queued
 		cache := loadTrainCache(root)
 		gated := map[string]bool{}
 		res, err = e.train(ctx, root, o, ontoBase, cache, gated)
-		book := e
-		book.Ctx = ctx
 		if ctx.Err() != nil && res.Verdict != landing.GatePass {
 			res, err = cancelledTrain(res), nil
-			book.Ctx = context.WithoutCancel(ctx) // the ledger still records the cancel
 		}
-		trainLedger(book, o, root, res, gated)
+		// The ledger records the outcome of a cancelled run too.
+		trainLedger(e.withContext(context.WithoutCancel(ctx)), o, root, res, gated)
 		if cache.dirty {
 			if serr := cache.save(); serr != nil {
 				res.Notes = append(res.Notes, "TRAIN-CACHE not saved — "+serr.Error())
@@ -152,7 +152,7 @@ func (e Env) Train(ctx context.Context, root string, o TrainOpts) (landing.Train
 		}
 		res = landing.TrainResult{Base: o.Base, Verdict: landing.GateRunning, Err: err.Error()}
 		err = nil
-	case err != nil && ctx.Err() != nil: // cancelled while queued for the land lock
+	case !ran && err != nil && ctx.Err() != nil: // cancelled while queued for the land lock
 		res, err = cancelledTrain(landing.TrainResult{Base: o.Base, Members: membersOf(o.Targets)}), nil
 	}
 	return res, err
@@ -1165,6 +1165,10 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 			return e.trainMoved(res, "", err.Error())
 		}
 	}
+	// A landing that started runs to its end, its records included: a cancel
+	// mid-push would leave the member's state unknown, so it takes effect
+	// before the next member.
+	shielded := e.withContext(context.WithoutCancel(ctx))
 	for i := 0; i < passing; i++ {
 		if ctx.Err() != nil { // cancelled: land no further member
 			return res, nil
@@ -1182,10 +1186,6 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 			}
 		}
 		t.gated[m.Target] = true
-		// A landing that started runs to its end: a cancel mid-push would leave
-		// the member's state unknown, so it takes effect before the next member.
-		shielded := e
-		shielded.Ctx = context.WithoutCancel(ctx)
 		// Land the PR the train verified, not whatever its slot holds now: a
 		// manual assign may have parked the slot mid-train (#4248). The PR ref
 		// resolves to the slot that still records it, else to its review record. A
@@ -1197,7 +1197,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 				landSlot = m.PR
 			}
 		}
-		gr, err := shielded.gateWithInput(context.WithoutCancel(ctx), root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandTier: m.Tier, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round, LandStarted: o.LandStarted, LandQueued: o.LandQueued, VerdictRepo: o.VerdictRepo}, &p.in)
+		gr, err := shielded.gateWithInput(shielded.Ctx, root, GateOpts{Slot: landSlot, LandVerifiedTip: landTip, Base: o.Base, LandTier: m.Tier, LandVerified: true, NoVerdict: true, FinalSlice: slices.Contains(o.FinalSlice, m.Target), HoldsLandLock: true, Round: o.Round, LandStarted: o.LandStarted, LandQueued: o.LandQueued, VerdictRepo: o.VerdictRepo}, &p.in)
 		res.Members[i].MergeCommit = gr.MergeCommit
 		if gr.Changed || gr.CheckedHead != "" {
 			res.Members[i].CheckedHead = gr.CheckedHead
@@ -1222,9 +1222,9 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 			return res, nil
 		}
 	}
-	res.SHA, _ = t.git(root, "rev-parse", "--short=7", "HEAD")
-	if tree, _ := t.git(root, "rev-parse", "HEAD^{tree}"); tree != "" {
-		if want, _ := t.git(root, "rev-parse", tips[passing]+"^{tree}"); want != tree {
+	res.SHA, _ = shielded.git(root, "rev-parse", "--short=7", "HEAD")
+	if tree, _ := shielded.git(root, "rev-parse", "HEAD^{tree}"); tree != "" {
+		if want, _ := shielded.git(root, "rev-parse", tips[passing]+"^{tree}"); want != tree {
 			// A forge may land a different tree than the scratch merge. Verify that
 			// landed base before reporting the mismatch, freezing it if it is red.
 			if stop, err := t.verifyLanded(p, &res); stop || err != nil {
@@ -1242,12 +1242,12 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 	}
 	ev.Clean = ev.Clean && len(res.Excluded) == 0 && len(res.Flaky) == 0
 	if passing > 0 && ev.Records() {
-		tree, _ := t.git(root, "rev-parse", "HEAD^{tree}")
-		want, _ := t.git(root, "rev-parse", tips[passing]+"^{tree}")
-		commit, _ := t.git(root, "rev-parse", "HEAD")
+		tree, _ := shielded.git(root, "rev-parse", "HEAD^{tree}")
+		want, _ := shielded.git(root, "rev-parse", tips[passing]+"^{tree}")
+		commit, _ := shielded.git(root, "rev-parse", "HEAD")
 		if tree != "" && tree == want && commit != "" {
 			rec := VerifiedBase{Base: o.Base, Commit: commit, Tree: tree, By: VerifiedByTrain, Target: strings.Join(res.Landed, ","), At: stamp.Format(e.Now()), Commands: p.in.cfg.Full}
-			if err := RecordVerifiedBase(ctx, e.Git, root, rec); err != nil {
+			if err := RecordVerifiedBase(shielded.Ctx, e.Git, root, rec); err != nil {
 				res.Notes = append(res.Notes, verifiedBaseNotSaved(err))
 			}
 		}
@@ -1257,7 +1257,7 @@ func (t *trainRun) land(p trainPlan, result landing.TrainResult, prefix trainVer
 		res.Verdict = landing.GatePass
 	}
 	if res.Verdict == landing.GatePass && passing == len(res.Members) && passing > 0 && prefix.walked.ClearsFreeze() {
-		if err := e.clearLandedFreeze(ctx, root, o.Base, prefix.walked); err != nil {
+		if err := e.clearLandedFreeze(shielded.Ctx, root, o.Base, prefix.walked); err != nil {
 			return res, err
 		}
 	}
@@ -1761,7 +1761,19 @@ func (t *trainRun) verifyLanded(p trainPlan, res *landing.TrainResult) (bool, er
 	if p.fullVerify != nil {
 		verify = p.fullVerify
 	}
+	// A cancel still stops this check, and a stopped check is no finding: it
+	// must not freeze the base.
+	stopped := func() bool {
+		if t.ctx.Err() == nil {
+			return false
+		}
+		res.Notes = append(res.Notes, "LANDED-UNVERIFIED "+t.o.Base+" — the forge landed another tree than the train verified, and the cancel stopped its check")
+		return true
+	}
 	full, err := verify(t.root)
+	if stopped() {
+		return true, nil
+	}
 	t.verificationEnv().recordVerification(t.root, t.o.Round, tierFull, GateTarget{}, landedPRs(res), full)
 	if err != nil {
 		return true, err
@@ -1775,6 +1787,9 @@ func (t *trainRun) verifyLanded(p trainPlan, res *landing.TrainResult) (bool, er
 	checks := full.Failed
 	if full.OK() {
 		e2e, err := t.e.runGateVerify(t.ctx, p.in.cfg.E2E, t.root, p.in.ledger, p.in.cfg.rerunTests)
+		if stopped() {
+			return true, nil
+		}
 		if err == nil {
 			t.verificationEnv().recordVerifyResult(t.root, t.o.Round, tierE2E, GateTarget{}, landedPRs(res), e2e, &res.Notes)
 		}

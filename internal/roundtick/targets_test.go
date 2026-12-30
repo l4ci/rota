@@ -166,9 +166,10 @@ func TestTickInterpretsTrainRuns(t *testing.T) {
 			say:  []string{"BOUNCE-COUNT ben — book one\nmore", "BOUNCE-COUNT dana — book two"},
 		},
 		{
-			name: "unexpected error discards members and culprit",
+			name: "unexpected error keeps landed members and blames nobody",
 			run:  TrainRun{Result: landing.TrainResult{Verdict: landing.GatePass, Culprit: "dana", Members: []landing.TrainMember{{Target: "ben", Landed: true}}}, Err: errors.New("git failed\nmore"), Book: book},
-			need: []Item{{Kind: "gate-failed", Target: "ben", Why: "train-error: git failed"}, {Kind: "gate-failed", Target: "dana", Why: "train-error: git failed"}},
+			did:  []Action{{Action: "merge", Target: "ben", Detail: "train into main"}},
+			need: []Item{{Kind: "gate-failed", Target: "dana", Why: "train-error: git failed"}},
 			say:  []string{"BOUNCE-COUNT ben — book one\nmore", "BOUNCE-COUNT dana — book two"},
 		},
 	} {
