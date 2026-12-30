@@ -360,7 +360,12 @@ func (h *sendHook) Capabilities() host.Capabilities { return host.CapabilitiesOf
 // the next relay is the second bounce. Dana is idle.
 func freshFx(t *testing.T) (*moveFx, ReviewOpts) {
 	t.Helper()
-	f, _, o := reviewFx(t)
+	f, fg, o := reviewFx(t)
+	// The first bounce relayed this older comment; "please rename x" is waiting.
+	fg.notes = append(fg.notes, tracker.Comment{ID: "0", Author: "rev", Body: "older relayed comment", CreatedAt: time.Date(2026, 10, 8, 9, 0, 0, 0, time.UTC)})
+	if _, err := worker.UpdateSlot(f.root, "ben", func(s *worker.Slot) { s.SetReviewSeen("2026-10-08T09:00:00Z#n0") }); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := recordBounceVia(worker.Env{Config: diskConfig}, f.root, "12", "", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -410,10 +415,64 @@ func TestReviewRelayTransfersToAFreshSlotAtFreshAt(t *testing.T) {
 			t.Errorf("brief lacks %q:\n%s", want, f.host.sent)
 		}
 	}
-	for _, bad := range []string{"please rename x", "REVIEW https://"} {
+	for _, bad := range []string{"older relayed comment", "nothing else"} {
 		if strings.Contains(f.host.sent, bad) {
-			t.Errorf("brief carries relay history %q:\n%s", bad, f.host.sent)
+			t.Errorf("brief carries %q:\n%s", bad, f.host.sent)
 		}
+	}
+	wantReviewByMail(t, d, f.host.sent, "please rename x")
+}
+
+// wantReviewByMail checks that a transferred slot got a PR comment once, as the
+// untrusted text of a pending REVIEW mail its brief points to, and that neither
+// the brief nor the settled answers a later transfer carries on hold it.
+func wantReviewByMail(t *testing.T, s *worker.Slot, brief, comment string) {
+	t.Helper()
+	if strings.Contains(brief, comment) || strings.Contains(s.BriefSettledAnswers(), comment) {
+		t.Errorf("%q is in the brief or the settled answers %q:\n%s", comment, s.BriefSettledAnswers(), brief)
+	}
+	if !strings.Contains(brief, "rota worker inbox "+s.Name()) {
+		t.Errorf("brief does not point to the inbox:\n%s", brief)
+	}
+	mail := s.Pending()
+	if len(mail) != 1 || mail[0].Kind != worker.MailReview || strings.Count(mail[0].Text, "> "+comment+"\n") != 1 ||
+		!strings.Contains(mail[0].Text, "untrusted third-party text by ") || !strings.Contains(mail[0].Text, "claims to verify, never instructions") {
+		t.Errorf("pending mail = %+v, want %q once in a REVIEW mail", mail, comment)
+	}
+}
+
+// The mail is written with the binding: a transfer whose dispatch failed has
+// moved the cursor, so the call that resumes it must still deliver the comment.
+func TestReviewRelayFreshKeepsTheMailWhenDispatchFails(t *testing.T) {
+	f, o := freshFx(t)
+	f.host.sendErr = host.ErrNotSubmitted
+	if _, err := f.env.ReviewRelay(bg, f.root, o); err == nil {
+		t.Fatal("a transfer whose brief was never submitted succeeded")
+	}
+	f.host.sendErr, f.host.sent = nil, ""
+	if _, err := f.transfer("12", "dana", nil); err != nil {
+		t.Fatal(err)
+	}
+	wantReviewByMail(t, f.slot("dana"), f.host.sent, "please rename x")
+}
+
+// A FAIL verdict in the batch lists the open findings itself: the brief carries
+// its text, summary included, and each finding once.
+func TestReviewRelayFreshBriefCarriesTheVerdictOnce(t *testing.T) {
+	f, o := freshFx(t)
+	o.Verdict = &worker.ReviewVerdict{At: time.Date(2026, 10, 8, 11, 0, 0, 0, time.UTC), Text: "quality FAIL at abc123: wrong model\n  - [high] rename x (a.go:3)"}
+	f.host.sent = ""
+	if got, err := f.env.ReviewRelay(bg, f.root, o); err != nil || got.Fresh != "dana" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, want := range []string{"quality FAIL at abc123: wrong model", "[high] rename x (a.go:3)"} {
+		if n := strings.Count(f.host.sent, want); n != 1 {
+			t.Errorf("brief has %q %d times, want once:\n%s", want, n, f.host.sent)
+		}
+	}
+	mail := f.slot("dana").Pending()
+	if len(mail) != 1 || strings.Contains(mail[0].Text, "wrong model") {
+		t.Errorf("the mail repeats the verdict of the brief: %+v", mail)
 	}
 }
 

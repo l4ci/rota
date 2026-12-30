@@ -50,7 +50,7 @@ func isBotLogin(login string) bool { return botLogin.MatchString(strings.ToLower
 // no bot. Comments carrying a rota marker (main's review-bounce included: rota
 // posts it under the maintainer's login), approvals, verdicts and input from
 // bots or strangers never make a follow-up. Once a person asked, the bot and
-// stranger comments and a review-bounce ride along in the brief; approvals,
+// stranger comments and a review-bounce ride along in the mail; approvals,
 // verdicts and other marked comments are not review input. A record without a cursor (queued before cursors were kept)
 // or whose PR is not open is skipped. A PR the forge cannot read is skipped
 // with a warning, so one bad PR does not hold the others.
@@ -126,7 +126,7 @@ type ContinueOpts struct {
 }
 
 // Continue starts a follow-up: the queued PR's issue moves to the receiving
-// slot (Transfer) with the review input as its brief, counted as a bounce, and
+// slot (Transfer) with the review input in its inbox, counted as a bounce, and
 // the receiver's review cursor starts at the batch so the same input is not
 // relayed again; Transfer sets the cursor in the same registry write that hands
 // the receiver the queued PR. Everything Transfer checks still holds: the claim, overlap,
@@ -168,8 +168,8 @@ func (e Env) Continue(ctx context.Context, root string, be Board, o ContinueOpts
 	bres, err := worker.Bounce(store, nil, u.Issue, u.From, why, o.MaxBounces, func(rec worker.BounceRecord) error {
 		res, terr = e.Transfer(ctx, root, be, TransferOpts{
 			Issue: u.Issue, To: o.To, Reserve: o.Reserve, ReviewSeen: u.Batch.Cursor,
-			Decisions: ReviewRelayText(u.Batch),
-			Note:      fmt.Sprintf("follow-up asked by %s on %s (bounce %d): the PR waited in the review queue, so it moves to %s", strutil.FirstNonEmpty(who, "a person"), prLabel(u.PR), rec.N, o.To),
+			Review: ReviewRelayText(u.Batch),
+			Note:   fmt.Sprintf("follow-up asked by %s on %s (bounce %d): the PR waited in the review queue, so it moves to %s", strutil.FirstNonEmpty(who, "a person"), prLabel(u.PR), rec.N, o.To),
 		})
 		// A transfer that changed something keeps the bounce, whatever it returned.
 		if terr != nil && !res.Changed {

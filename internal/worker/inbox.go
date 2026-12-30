@@ -204,7 +204,9 @@ func (s *Slot) AckUnread(upto int) []Mail {
 	return acked
 }
 
-func (s *Slot) postMail(m Mail) Mail {
+// PostMail appends an unread mail for the slot's current assignment, for a
+// caller that writes it in the same registry update as the binding.
+func (s *Slot) PostMail(m Mail) Mail {
 	next := 1
 	if v, ok := s.o.Get("inboxSeq"); ok {
 		if n, ok := jsonx.Int(v); ok {
@@ -253,7 +255,7 @@ func (s *Slot) retractMail(seq int) {
 func (e Env) PostMail(ctx context.Context, root, slot, kind, text string, now time.Time) (Mail, error) {
 	m := Mail{Round: e.SigningRound(ctx, root, 0), At: stamp.Format(now), Kind: kind, Text: text}
 	var posted Mail
-	found, err := UpdateSlot(root, slot, func(s *Slot) { posted = s.postMail(m) })
+	found, err := UpdateSlot(root, slot, func(s *Slot) { posted = s.PostMail(m) })
 	if err == nil && !found {
 		return Mail{}, fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' is not in the pool", slot))
 	}
