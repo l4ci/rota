@@ -990,7 +990,9 @@ pushes to the worker's branch pass. Assignment, transfer and worktree rebuilding
 hook through a worktree-local `core.hooksPath` and `extensions.worktreeConfig`; main and other
 worktrees keep their own hooks. The project's existing pre-push hook runs afterward with the
 same arguments and input, including hooks managed through a project `core.hooksPath`. Other
-project hooks remain linked through, including standard hooks added after slot creation.
+project hooks run at their original path too, including standard hooks added after slot creation.
+Worktrees made by an older rota get this when the worker hook is installed again (see the
+commands below).
 If the hook's saved `pool-root` file is missing, rota checks the worker registry in the main
 checkout (the parent of the git common dir). A worktree not registered there, such as one
 created with plain `git worktree add`, passes without rota checks if its private `rota-hooks`

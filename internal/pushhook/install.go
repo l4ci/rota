@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/git"
@@ -60,7 +61,7 @@ func Directory(ctx context.Context, run git.Runner, wt string) (string, error) {
 }
 
 // Install sets worktree-local hooksPath, retaining the project's hook directory.
-// Other hooks are linked through; pre-push checks policy before chaining.
+// Other hooks are forwarded there; pre-push checks policy before chaining.
 func Install(ctx context.Context, run git.Runner, poolRoot, wt string) error {
 	if repos.Realpath(poolRoot) == repos.Realpath(wt) {
 		return fmt.Errorf("cannot install a worker hook in the pool main checkout")
@@ -70,14 +71,25 @@ func Install(ctx context.Context, run git.Runner, poolRoot, wt string) error {
 		return err
 	}
 	r := git.Repo{Dir: wt, Runner: run}
-	project, err := captureProjectHooks(ctx, r, dir)
+	saved, err := os.ReadFile(filepath.Join(dir, "project-path"))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	project, err := projectHooks(ctx, r, dir, string(saved))
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "pool-root"), []byte(repos.Realpath(poolRoot)), 0o600); err != nil {
 		return err
 	}
-	if err := linkProjectHooks(dir, project); err != nil {
+	if err := forwardProjectHooks(dir, project, string(saved)); err != nil {
+		return err
+	}
+	// Saved after forwarding, which needs the old path to know its own links.
+	if err := os.WriteFile(filepath.Join(dir, "project-path"), []byte(project), 0o600); err != nil {
 		return err
 	}
 	if err := writePushGuard(dir); err != nil {
@@ -89,53 +101,131 @@ func Install(ctx context.Context, run git.Runner, poolRoot, wt string) error {
 	return r.Check(ctx, "config", "--worktree", "core.hooksPath", dir)
 }
 
-// captureProjectHooks saves the effective project path before hooksPath is
-// replaced; on reinstall, the saved path remains the source of project hooks.
-func captureProjectHooks(ctx context.Context, r git.Repo, dir string) (string, error) {
-	current, ok, err := r.Output(ctx, "config", "--get", "core.hooksPath")
+// HooksPath is the hooks directory git uses in wt when core.hooksPath is set.
+func HooksPath(ctx context.Context, run git.Runner, wt string) (path string, set bool, err error) {
+	paths, err := hooksPaths(ctx, run, wt)
+	if err != nil || len(paths) == 0 {
+		return "", false, err
+	}
+	return paths[len(paths)-1], true, nil
+}
+
+// hooksPaths reads every core.hooksPath value, the effective one last, as git
+// does: ~ expanded and a relative path taken from the worktree root.
+func hooksPaths(ctx context.Context, run git.Runner, wt string) ([]string, error) {
+	r, err := run(ctx, wt, "config", "--path", "-z", "--get-all", "core.hooksPath")
+	if err != nil || r.ExitCode == 1 {
+		return nil, err
+	}
+	if r.ExitCode != 0 {
+		return nil, fmt.Errorf("read core.hooksPath: git exit %d: %s", r.ExitCode, strings.TrimSpace(r.Stderr))
+	}
+	paths := strings.Split(strings.TrimSuffix(r.Stdout, "\x00"), "\x00")
+	for i, p := range paths {
+		if !filepath.IsAbs(p) {
+			paths[i] = filepath.Join(wt, p)
+		}
+	}
+	return paths, nil
+}
+
+// projectHooks is the hooks directory the project would use without rota. Once
+// installed, the saved path answers, except one an older install saved with an
+// unexpanded ~: that is read again from the config below the worktree's own.
+func projectHooks(ctx context.Context, r git.Repo, dir, saved string) (string, error) {
+	paths, err := hooksPaths(ctx, r.Runner, r.Dir)
 	if err != nil {
 		return "", err
 	}
-	if current == dir {
-		original, err := os.ReadFile(filepath.Join(dir, "project-path"))
-		return string(original), err
-	}
-	if !ok {
-		cd, _, err := git.CommonDirVia(ctx, r.Runner, r.Dir)
-		if err != nil {
-			return "", err
+	if slices.Contains(paths, dir) {
+		if saved == "" {
+			return "", fmt.Errorf("worker hook directory %s has no saved project-path", dir)
 		}
-		current = filepath.Join(cd, "hooks")
-	} else if !filepath.IsAbs(current) {
-		current = filepath.Join(r.Dir, current)
+		if !strings.HasPrefix(saved, filepath.Join(r.Dir, "~")) {
+			return saved, nil
+		}
+		paths = slices.DeleteFunc(paths, func(p string) bool { return p == dir })
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+	if len(paths) > 0 {
+		return paths[len(paths)-1], nil
 	}
-	return current, os.WriteFile(filepath.Join(dir, "project-path"), []byte(current), 0o600)
+	cd, _, err := git.CommonDirVia(ctx, r.Runner, r.Dir)
+	return filepath.Join(cd, "hooks"), err
 }
 
-func linkProjectHooks(dir, project string) error {
+// launcherHead marks a launcher as rota's, so a reinstall may replace it.
+const launcherHead = "#!/bin/sh\n# rota: run the project's hook at its own path\n"
+
+// launcher runs hook at its original path, because a hook may find its files
+// through $0 (husky does). Like git, it skips one that is not executable.
+func launcher(hook string) string {
+	return launcherHead + "hook=" + shlex.QuoteAlways(hook) + `
+[ -x "$hook" ] || exit 0
+exec "$hook" "$@"
+`
+}
+
+// Hooks git starts in a worker checkout. They get a launcher even when the
+// project has none yet, so one added later runs without a reinstall.
+var launched = strings.Fields(`applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-auto-gc post-rewrite sendemail-validate p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit`)
+
+// Hooks whose mere presence changes what git does, or for fsmonitor-watchman
+// what an empty answer means. A dangling link counts as absent.
+var linked = strings.Fields(`pre-receive update proc-receive post-receive post-update push-to-checkout fsmonitor-watchman`)
+
+// Hooks git calls so often that a launcher is worth its shell only when the
+// project has one; until then they are dangling links.
+var frequent = strings.Fields(`reference-transaction post-index-change`)
+
+// Files rota writes itself. A link in their place would send the write to the
+// project's file; case is ignored because some file systems ignore it.
+var owned = []string{"pre-push", "project-path", "pool-root"}
+
+// forwardProjectHooks makes every hook but pre-push reach the project's. It
+// replaces what an install for project path saved wrote, and nothing else.
+func forwardProjectHooks(dir, project, saved string) error {
 	entries, err := os.ReadDir(project)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	var names []string
+	launch := map[string]bool{}
+	for _, name := range slices.Concat(linked, frequent) {
+		launch[name] = false
+	}
+	for _, name := range launched {
+		launch[name] = true
+	}
 	for _, ent := range entries {
-		if ent.Name() != "pre-push" {
-			names = append(names, ent.Name())
+		// Anything else is linked: a hook may reach its helpers through
+		// git rev-parse --git-path hooks, and a launcher would hide them.
+		if name := ent.Name(); !slices.ContainsFunc(owned, func(o string) bool { return strings.EqualFold(o, name) }) {
+			launch[name] = slices.Contains(launched, name) || slices.Contains(frequent, name)
 		}
 	}
-	// Link standard hook names even when the project has not installed them
-	// yet. Git ignores dangling links; they become active as soon as the
-	// project creates their targets.
-	names = append(names, strings.Fields(`applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-receive update proc-receive post-receive post-update reference-transaction push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change`)...)
-	for _, name := range names {
-		target := filepath.Join(dir, name)
-		if _, err := os.Lstat(target); os.IsNotExist(err) {
-			if err := os.Symlink(filepath.Join(project, name), target); err != nil {
+	for name, run := range launch {
+		target, hook := filepath.Join(dir, name), filepath.Join(project, name)
+		if _, err := os.Lstat(target); err == nil {
+			link, _ := os.Readlink(target)
+			body, _ := os.ReadFile(target)
+			if link != filepath.Join(saved, name) && !(link == "" && strings.HasPrefix(string(body), launcherHead)) {
+				continue
+			}
+			// Left alone when right: a worker may be committing during a reinstall.
+			if run && link == "" && string(body) == launcher(hook) || !run && link == hook {
+				continue
+			}
+			// Removed first: writing through a link would change the project's hook.
+			if err := os.Remove(target); err != nil {
 				return err
 			}
+		}
+		if run {
+			err = os.WriteFile(target, []byte(launcher(hook)), 0o755)
+		} else {
+			err = os.Symlink(hook, target)
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return nil
