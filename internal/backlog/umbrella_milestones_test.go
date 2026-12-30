@@ -8,6 +8,7 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -238,6 +239,9 @@ func TestUmbrellaShippedSummaryCoversEverySubRepo(t *testing.T) {
 			comments := fakes["web"].Issues[0].Comments
 			if len(comments) != 1 || !strings.Contains(comments[0].Body, "### Closed items\n\n- #7: Web done\n- api:5: Api done\n\n") {
 				t.Fatalf("closing comments: %+v", comments)
+			}
+			if !marker.Has(comments[0].Body) {
+				t.Errorf("closing summary carries no rota marker, so it reads as a human's answer:\n%s", comments[0].Body)
 			}
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/marker"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,7 @@ import (
 type milestoneIssues struct {
 	*fakeForge
 	state              string
+	comment            string // of the last Close
 	labels             []string
 	labelErr, closeErr error
 	others             map[tracker.IssueKey]*milestoneIssues
@@ -41,7 +43,7 @@ func (m *milestoneIssues) Close(ctx context.Context, key tracker.IssueKey, reaso
 	if m.closeErr != nil {
 		return m.closeErr
 	}
-	m.state = "closed"
+	m.state, m.comment = "closed", comment
 	return nil
 }
 
@@ -239,5 +241,8 @@ func TestTrainMilestoneClosesAndLabelsIssue(t *testing.T) {
 	}
 	if m.state != "closed" || !slices.Equal(m.labels, []string{"on-milestone/M01"}) {
 		t.Fatalf("merged issue state=%s labels=%v; want closed and [on-milestone/M01]; warnings %v", m.state, m.labels, res.Notes)
+	}
+	if !strings.HasPrefix(m.comment, "Merged into milestone/M01 via ") || !marker.Has(m.comment) {
+		t.Errorf("close comment %q needs a rota marker, or an escalation reads it as the human's answer", m.comment)
 	}
 }

@@ -330,7 +330,7 @@ func (b *Issues) MilestoneStatus(mid, status string) (bool, error) {
 			}
 			closed = append(closed, more...)
 		}
-		summary = ms.ShippedSummary(is.Body, closed)
+		summary = ms.ShippedSummary(is.Body, closed) + "\n" + marker.Line("shipped")
 	}
 	n := is.Key
 	label := msStatusPrefix + status
