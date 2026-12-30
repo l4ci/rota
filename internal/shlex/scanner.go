@@ -314,9 +314,10 @@ func unescapeBacktick(body string) string {
 	return b.String()
 }
 
-// collectInner records the substitutions inside text that is not itself a
-// script, such as the body of $((...)) arithmetic.
-func (sc *Scanner) collectInner(text string) error {
+// CollectSubstitutions records the substitutions inside text that bash expands
+// but does not run as a script: the body of $((...)) arithmetic, or of an
+// unquoted here-document. It does not move the cursor.
+func (sc *Scanner) CollectSubstitutions(text string) error {
 	sub := &Scanner{S: text}
 	for sub.I < len(sub.S) {
 		switch {
@@ -355,7 +356,7 @@ func (sc *Scanner) Substitution() error {
 		if arithOpenClose != j-2 {
 			sc.Nested = append(sc.Nested, body)
 		} else {
-			if err := sc.collectInner(body); err != nil {
+			if err := sc.CollectSubstitutions(body); err != nil {
 				return err
 			}
 		}
