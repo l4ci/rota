@@ -74,6 +74,6 @@ For a cycle that merged directly into the base branch, yes: `/rota-ship --undo` 
 
 ## How do I update rota when a new release ships?
 
-Run `rota update` (needs `gh`). It detects how you installed rota (Homebrew, the install script, or a dev build) and prints the command, for example `brew update && brew upgrade rota && rota skills update`, or the install script's `curl` line followed by `rota skills update`. It doesn't run the update itself.
+Run `rota update` (needs `gh`). It detects how you installed rota (Homebrew, the install script, or a dev build) and prints the command, for example `brew update && brew upgrade rota && rota skills update`, or the install script's `curl` line (with `--prefix` when rota is not in `~/.local/bin`) followed by `rota skills update`. It doesn't run the update itself.
 
 `rota skills update` refreshes the installed skills to match the new binary. Nothing else in your projects needs refreshing. Run `rota version --drift` in a project to see whether its stamped version trails the installed one. See [install](reference/installation.md#upgrading).

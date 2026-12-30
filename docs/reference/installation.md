@@ -156,7 +156,8 @@ rota update
 `rota update` (needs `gh`) works out how you installed, compares versions and prints the command to run. It does not run it. Typical output:
 
 - Homebrew: `brew update && brew upgrade rota && rota skills update`
-- install script: the `curl` line above, then `rota skills update`
+- install script: the `curl` line above, then `rota skills update`. For a binary outside `~/.local/bin` the line carries the `--prefix` of the directory the running binary is in, so it replaces that binary
+- a release binary in a directory not named `bin`: a note to replace it by hand, because `install.sh` only writes to `<prefix>/bin`
 
 When rota is already on the latest release and every installed skill root is a current stub, the command leaves out `&& rota skills update`. Otherwise it keeps the step, because the running binary cannot know which skills the next release carries.
 

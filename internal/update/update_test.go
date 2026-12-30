@@ -18,7 +18,7 @@ func TestMain(m *testing.M) {
 }
 
 func env(exeDir, current, latest string) Env {
-	return Env{ExeDir: exeDir, Current: current, Latest: func() string { return latest }}
+	return Env{ExeDir: exeDir, Home: "/home/u", Current: current, Latest: func() string { return latest }}
 }
 
 func TestDetect(t *testing.T) {
@@ -44,6 +44,23 @@ func TestDetect(t *testing.T) {
 	for _, dir := range []string{"/home/homebrewer/.local/bin", "/home/linuxbrew-fan/.local/bin", "/home/u/homebrew/bin"} {
 		if r := Check(env(dir, "5.0.0", "")); r.InstallType != Script {
 			t.Errorf("lookalike path %s: %+v", dir, r)
+		}
+	}
+}
+
+// install.sh writes to ~/.local/bin unless it is told a prefix, so an install
+// anywhere else needs one or the update leaves a second binary beside it.
+func TestScriptUpdateTargetsTheRunningInstall(t *testing.T) {
+	const pipe = "curl -fsSL https://raw.githubusercontent.com/l4ci/rota/main/install.sh | sh"
+	for _, c := range []struct{ name, exeDir, cmd string }{
+		{"default prefix", "/home/u/.local/bin", pipe},
+		{"own prefix", "/home/u/tools/bin", pipe + " -s -- --prefix /home/u/tools"},
+		{"another user's default", "/home/v/.local/bin", pipe + " -s -- --prefix /home/v/.local"},
+		{"quoted for the shell", "/home/u/my $tools/bin", pipe + " -s -- --prefix '/home/u/my $tools'"},
+		{"not a bin directory", "/opt/rota", "<replace the rota binary in /opt/rota by hand: https://github.com/l4ci/rota/releases/latest>"},
+	} {
+		if got := Check(env(c.exeDir, "5.0.0", "6.0.0")).UpdateCommand; got != c.cmd+" && rota skills update" {
+			t.Errorf("%s: %q", c.name, got)
 		}
 	}
 }

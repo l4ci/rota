@@ -12,6 +12,7 @@ import (
 
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/semver"
+	"github.com/l4ci/rota/internal/shlex"
 )
 
 // Repo is the GitHub repository whose latest release rota update asks about.
@@ -39,6 +40,7 @@ type Result struct {
 // Env is everything Check reads from the machine, so tests can pin it.
 type Env struct {
 	ExeDir  string // the directory of the running binary, symlinks resolved; "" when unknown
+	Home    string // the user's home directory, symlinks resolved; "" when unknown
 	Current string // the running binary's version
 	Commit  string // the commit stamped at link time, as stamped (not shortened); "" when none
 	// Latest returns the latest release version, or "" when it cannot be found.
@@ -59,7 +61,14 @@ func DefaultEnv(current string, run proc.Runner) Env {
 		}
 		dir = filepath.Dir(exe)
 	}
-	return Env{ExeDir: dir, Current: current, Latest: func() string { return ghLatest(run) }}
+	home, err := os.UserHomeDir()
+	if err == nil {
+		// ExeDir is resolved, so the two only compare when home is too.
+		if real, err := filepath.EvalSymlinks(home); err == nil {
+			home = real
+		}
+	}
+	return Env{ExeDir: dir, Home: home, Current: current, Latest: func() string { return ghLatest(run) }}
 }
 
 // ghLatest asks gh through run. A missing gh, a non-zero exit or a timeout is "".
@@ -95,7 +104,7 @@ func Check(e Env) Result {
 			r.Status = "current"
 		}
 	}
-	r.UpdateCommand = command(kind)
+	r.UpdateCommand = command(kind, e)
 	// Only at "current" does the running binary know the skills the printed
 	// command leaves installed; otherwise the new binary has to check.
 	if r.Status == "current" && e.SkillsNeedUpdate != nil && !e.SkillsNeedUpdate() {
@@ -109,14 +118,23 @@ func Check(e Env) Result {
 // installed root is a current stub.
 const refresh = " && rota skills update"
 
-func command(kind string) string {
+func command(kind string, e Env) string {
 	switch kind {
 	case Brew:
 		return "brew update && brew upgrade rota" + refresh
 	case Dev:
 		return "git pull && go build -o <where rota lives> ./cmd/rota" + refresh
 	}
-	return "curl -fsSL https://raw.githubusercontent.com/" + Repo + "/main/install.sh | sh" + refresh
+	pipe := "curl -fsSL https://raw.githubusercontent.com/" + Repo + "/main/install.sh | sh"
+	if kind == Unknown || e.ExeDir == filepath.Join(e.Home, ".local", "bin") {
+		return pipe + refresh
+	}
+	// install.sh writes <prefix>/bin/rota: without the prefix it would leave a
+	// second binary in ~/.local/bin, and it cannot write to any other directory.
+	if filepath.Base(e.ExeDir) != "bin" {
+		return "<replace the rota binary in " + e.ExeDir + " by hand: https://github.com/" + Repo + "/releases/latest>" + refresh
+	}
+	return pipe + " -s -- --prefix " + shlex.Quote(filepath.Dir(e.ExeDir)) + refresh
 }
 
 // stamped says whether v is a real version. An unstamped build ("", "dev",
