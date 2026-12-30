@@ -16,6 +16,7 @@ import (
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/golden"
+	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/knowledge"
 )
 
@@ -524,4 +525,53 @@ func TestKnowledgeTierFoldNamesSidecar(t *testing.T) {
 	if !strings.Contains(got.stdout, "commit .rota/knowledge-tier.json") {
 		t.Fatalf("fold output = %q, want the sidecar path to commit", got.stdout)
 	}
+}
+
+// --repo umbrella names the shared root file from anywhere in the umbrella; it
+// is the only way to reach it from inside a sub-repo.
+func TestKnowledgeRepoUmbrella(t *testing.T) {
+	for _, cwd := range []string{"", "web"} {
+		t.Run("in "+cwd, func(t *testing.T) {
+			root := knProject(t, true)
+			deps := testDeps()
+			if cwd != "" {
+				deps.Git = func(context.Context, string, ...string) (git.Result, error) {
+					return git.Result{Stdout: filepath.Join(root, cwd, ".git")}, nil
+				}
+			}
+			run := func(want int, argv ...string) *jsonx.Object {
+				t.Helper()
+				return runOKWith(t, deps, filepath.Join(root, cwd), want, argv...)
+			}
+			before := knTree(t, root)
+			run(0, "knowledge", "add", "--topic", "Build", "--title", "Shared tip", "--body-file", bodyFile(t, "Everywhere.\n"), "--repo", "umbrella")
+			run(0, "glossary", "write", "Shared", "--def", "a term", "--repo", "umbrella")
+			if d := run(0, "knowledge", "query", "Architecture", "--repo", "umbrella"); strings.Contains(get(d, "text").(string), "Web rule") {
+				t.Errorf("umbrella query reads web's file: %v", d)
+			}
+			run(0, "block", "knowledge", "--repo", "umbrella")
+			after := knTree(t, root)
+			if s := after["KNOWLEDGE.md"]; !strings.Contains(s, "Shared tip") || !strings.Contains(s, "**Shared**") {
+				t.Errorf("root KNOWLEDGE.md:\n%s", s)
+			}
+			web := filepath.Join("knowledge", "web", "KNOWLEDGE.md")
+			if after[web] != before[web] {
+				t.Errorf("web's file changed:\n%s", after[web])
+			}
+			for f := range after {
+				if strings.HasPrefix(f, filepath.Join("..", "web")) {
+					t.Errorf("block wrote the sub-repo's %s", f)
+				}
+			}
+			// The word is a knowledge scope, not a sub-repo.
+			run(ExitResolution, "knowledge", "query", "Architecture", "--repo", "nope")
+			run(ExitResolution, "backlog", "list", "--repo", "umbrella")
+			run(ExitUsage, "block", "decisions", "--repo", "umbrella")
+			run(ExitUsage, "decisions", "query", "Architecture", "--repo", "umbrella")
+		})
+	}
+	// Outside an umbrella it is exit 3 like any name, ahead of the verb's own checks.
+	single := knProject(t, false)
+	runOKWith(t, testDeps(), single, ExitResolution, "knowledge", "query", "Build", "--repo", "umbrella")
+	runOKWith(t, testDeps(), single, ExitResolution, "knowledge", "add", "--repo", "umbrella")
 }

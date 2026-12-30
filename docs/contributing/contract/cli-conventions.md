@@ -36,7 +36,7 @@ The argument rule, exactly:
 |---|---|
 | `--json` | Machine output: one JSON envelope on stdout (below). |
 | `-C <dir>`, `--cwd <dir>` | Run as if started in `<dir>`, like `git -C`. Lets an orchestrator act on a worker's worktree without `cd`. |
-| `--repo <name>` | Umbrella mode: scope the verb to the named sub-repo registered in `.rota/repos.json`. On a verb without repo scope it is an unknown flag (exit 2). Outside umbrella mode (no registered sub-repos), or with a name that isn't registered, the verb exits 3 (`resolution`). |
+| `--repo <name>` | Umbrella mode: scope the verb to the named sub-repo registered in `.rota/repos.json`. On a verb without repo scope it is an unknown flag (exit 2). Outside umbrella mode (no registered sub-repos), or with a name that isn't registered, the verb exits 3 (`resolution`). In umbrella mode the `knowledge`, `glossary` and `block` verbs also take `umbrella`, the shared files at the root. |
 | `-h`, `--help` | Help for the group or verb, on stdout, exit 0. |
 
 `rota --version` (before any command word) is an alias for `rota version`. There are no colour, verbosity or quiet flags: plain output carries no ANSI codes, and stdout is already the quiet channel.

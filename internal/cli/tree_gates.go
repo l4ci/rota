@@ -64,4 +64,6 @@ var gateDecls = []struct {
 	// Refused for an unnamed support machine before any round verb reads or
 	// claims issues; config verbs stay usable to repair the name.
 	{[]string{"round"}, func(g *Gates) { g.RoundMachine = true }},
+	// Act on a knowledge scope, which is a sub-repo or the umbrella itself.
+	{[]string{"knowledge", "glossary", "block"}, func(g *Gates) { g.UmbrellaScope = true }},
 }
