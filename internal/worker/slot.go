@@ -300,6 +300,7 @@ func (s *Slot) relayTarget() (pr, issue, branch string) {
 func (s *Slot) ResetRelays() {
 	s.o.Set("relays", []any{})
 	s.o.Delete("relayTarget")
+	s.o.Delete("relaysEnded")
 }
 
 // SetClaimID records the claim on the slot's issue; "" removes it.
@@ -404,9 +405,17 @@ func (s *Slot) Reregister(branch, worktree, base, handle string) {
 
 // assignmentSessionKeys are the per-assignment session fields a task dispatch
 // and an unbind both reset: the unsent mark, relay numbering and pending relay,
-// the review cursor, and the worker's last event and outcome. One list, so a
-// field added here cannot be reset on one path and forgotten on the other.
-var assignmentSessionKeys = []string{"unsent", "relaySeq", "reviewSeen", "event", "outcome"}
+// and the worker's last event and outcome. One list, so a field added here
+// cannot be reset on one path and forgotten on the other.
+var assignmentSessionKeys = []string{"unsent", "relaySeq", "event", "outcome"}
+
+// endAssignment drops the PR and the review cursor. They belong to the
+// assignment, not to its session: a new session for the same assignment keeps
+// them, or review input that arrived in between would read as old.
+func (s *Slot) endAssignment() {
+	s.o.Set("pr", nil)
+	s.SetReviewSeen("")
+}
 
 func (s *Slot) resetAssignmentSession() {
 	s.ClearRelayPending()
@@ -417,9 +426,10 @@ func (s *Slot) resetAssignmentSession() {
 
 // Dispatch records brief preparation: the handle, busy, activeAt (the
 // stall signal of `round reconcile`) and, for a task, the task id, clearing
-// the previous task's PR, relay log and unsent mark. A dispatch re-arms
-// `round wait` for a new task; relay delivery re-arms only after sending.
-// The kind is recorded only when it is not the default, or the
+// the last session's fields. Another task also clears the previous one's PR,
+// review cursor and relay log; the assignment the slot holds keeps them.
+// A dispatch re-arms `round wait` for a new task; relay delivery re-arms only
+// after sending. The kind is recorded only when it is not the default, or the
 // slot already carries one (a relay later reads it to know whether to sign).
 func (s *Slot) Dispatch(handle, task, kind, now string) {
 	s.o.Delete("window")
@@ -434,12 +444,15 @@ func (s *Slot) Dispatch(handle, task, kind, now string) {
 	}
 	s.ClearSeen()
 	s.ClearEvent()
-	if NormID(s.Task()) != NormID(task) {
+	other := NormID(s.Task()) != NormID(task)
+	if other {
 		s.endInboxAssignment()
+		s.endAssignment()
+	}
+	if other || jsonx.Bool(s.o, "relaysEnded") {
+		s.ResetRelays()
 	}
 	s.o.Set("task", task)
-	s.o.Set("pr", nil)
-	s.ResetRelays()
 	s.resetAssignmentSession()
 	if kind != "" && (!harness.IsDefault(kind) || s.Kind() != "") {
 		s.o.Set("kind", kind)
@@ -518,7 +531,12 @@ type Binding struct {
 func (s *Slot) Bind(b Binding) {
 	if NormID(s.Task()) != NormID(b.Task) || s.Attempt() != b.Attempt {
 		s.endInboxAssignment()
+		s.endAssignment()
 		s.o.Delete("findingStart")
+		if len(s.Relays()) > 0 {
+			// The last assignment's: the dispatch archives them, then resets the log.
+			s.o.Set("relaysEnded", true)
+		}
 	}
 	s.SetBriefContext("", nil)
 	s.SetBriefDecisionContext("")
@@ -553,7 +571,7 @@ func (s *Slot) Unbind() {
 	s.SetBriefContext("", nil)
 	s.SetBriefDecisionContext("")
 	s.o.Set("task", nil)
-	s.o.Set("pr", nil)
+	s.endAssignment()
 	s.resetAssignmentSession()
 	for _, k := range []string{"prMerged", "claimId", "kind", "kindSource", "tier", "model", "tierReason", "smokeSection", "attempt", "attemptBase", "bundle", "issues", "reviewNoFindings", "heartbeatAt", "finding", "findingStart", "awaitingDone"} {
 		s.o.Delete(k)

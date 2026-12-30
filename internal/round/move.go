@@ -462,8 +462,8 @@ type TransferOpts struct {
 	// Reserve lets a follow-up reserve slot (Reserve) receive the issue: only
 	// Continue sets it, for a follow-up a person asked for.
 	Reserve bool
-	// ReviewSeen is the receiver's review cursor, set with the queued PR it
-	// adopts so the review input it is given is not relayed again; "" leaves none.
+	// ReviewSeen is the receiver's review cursor, so the review input it is
+	// given is not relayed again; "" keeps the sending slot's, if any.
 	ReviewSeen string
 	// Review is waiting review input (ReviewRelayText), posted to the receiver's
 	// inbox as a REVIEW mail. It is third-party text, so it never goes in
@@ -1125,6 +1125,10 @@ func (e Env) transferBundleIssueSteps(ctx context.Context, root string, be Board
 func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o TransferOpts, run *transferRun, res *Transferred) ([]step, *delivery, error) {
 	id, from, rnd := run.id, run.from, run.rnd
 	sender, rec, receiver, resuming := run.sender, run.rec, run.receiver, run.resuming
+	seen := o.ReviewSeen
+	if seen == "" && sender != nil {
+		seen = sender.ReviewSeen()
+	}
 	moved := func() bool { return resuming }
 	deliver, err := e.Deliverable(ctx, root, be, run.it)
 	if err != nil {
@@ -1269,6 +1273,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 				if o.Review != "" { // with the binding, so a resumed transfer still has it
 					s.PostMail(worker.Mail{Round: mailRound, At: stamp.Format(e.Now()), Kind: worker.MailReview, Text: o.Review})
 				}
+				s.SetReviewSeen(seen)
 				s.SetAwaitingDone(true) // the branch's PR is the sender's: only this worker's own done counts
 				return nil
 			})
