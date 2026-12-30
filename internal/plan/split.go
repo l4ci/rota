@@ -10,7 +10,6 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/itemid"
-	"github.com/l4ci/rota/internal/section"
 )
 
 var splitTaskID = regexp.MustCompile(`^T[1-9][0-9]*$`)
@@ -99,7 +98,7 @@ func TaskForSplit(body, criteriaBody, id string) (SplitTask, error) {
 	}
 	known := map[string]string{}
 	criterionLines := strings.Split(numbered, "\n")
-	_, acEnd, _ := section.Find(numbered, "Acceptance")
+	_, _, acEnd, _ := itembody.Acceptance(numbered)
 	for i, cr := range crits {
 		end := len(criterionLines)
 		if acEnd < len(numbered) {

@@ -21,7 +21,7 @@ func TestBriefSectionsSayWhenTheIssueIsUnreadable(t *testing.T) {
 	for name, got := range map[string]string{
 		"out of scope": outOfScope(be, "#9"),
 		"touches":      touches(be, "#9"),
-		"acceptance":   sectionText(be, "#9", "Acceptance"),
+		"acceptance":   acceptanceText(be, "#9"),
 	} {
 		if !strings.Contains(got, "unreadable") || !strings.Contains(got, "forge offline") {
 			t.Errorf("%s = %q, want a note that the issue was unreadable", name, got)

@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/itembody"
 )
 
@@ -28,13 +27,11 @@ func Capabilities(body string) []Capability {
 	}
 	seen := map[string]bool{}
 	var out []Capability
-	for _, line := range strings.Split(sec, "\n") {
-		line = strings.TrimSpace(line)
-		item, ok := bulletfmt.CutMarker(line, bulletfmt.DashStar)
-		if !ok {
+	for _, l := range itembody.Lines(sec) {
+		if !l.Bullet {
 			continue
 		}
-		rest, kind := item, "modified"
+		rest, kind := l.Text, "modified"
 		if m := capTagRe.FindStringSubmatchIndex(rest); m != nil {
 			kind = strings.ToLower(rest[m[2]:m[3]])
 			rest = rest[:m[0]]

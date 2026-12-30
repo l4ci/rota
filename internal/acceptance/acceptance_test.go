@@ -4,8 +4,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/l4ci/rota/internal/itembody"
 )
 
 const legacy = "Intro.\n\n- [ ] outside list\n\n## Acceptance\n\n- [ ] first  thing\n- [x] done thing\n  * [ ] nested\n\n## Notes\n\n- [ ] not a criterion\n"
@@ -142,17 +140,35 @@ func TestAppendMissingSectionOrNothingToAdd(t *testing.T) {
 	}
 }
 
-// SetSection (lenient: any level, any case) and scan (strict: "## Acceptance")
-// take different heading rules from internal/section on purpose. This pins the
-// divergence so changing it is a deliberate act: a "### acceptance" that
-// SetSection can replace is not read as the Acceptance section.
-func TestScanIsStrictWhereSetSectionIsLenient(t *testing.T) {
-	body := "intro\n\n### acceptance\n\n- [ ] AC-1: x\n"
-	if got := itembody.SetSection(body, "acceptance", "- [ ] AC-1: y\n"); !strings.Contains(got, "AC-1: y") {
-		t.Fatalf("SetSection must find the lenient heading, got %q", got)
+// Every heading readiness accepts holds criteria: an item must not be ready
+// under a heading the completion and merge gates cannot see.
+func TestCriteriaUnderEveryAcceptedHeading(t *testing.T) {
+	for _, head := range []string{"## Acceptance", "## Acceptance criteria", "### acceptance", "# ACCEPTANCE:", "## User acceptance"} {
+		body := "- [ ] outside\n\n" + head + "\n\n- [ ] AC-2: a\n- [ ] b\n"
+		tail := "\n# Next\n\n- [ ] outside\n"
+		want := body[:len(body)-len("b\n")] + "AC-3: b\n"
+		got, changed := Number(body + tail)
+		if !changed || got != want+tail {
+			t.Errorf("%s: Number = %q", head, got)
+		}
+		if crits, _ := Parse(body + tail); !reflect.DeepEqual(crits, []Criterion{{"AC-2", "a", 5}, {"", "b", 6}}) {
+			t.Errorf("%s: Parse = %v", head, crits)
+		}
+		if got, ok := Append(want+tail, "c"); !ok || got != want+"- [ ] AC-4: c\n"+tail {
+			t.Errorf("%s: Append = %q, %v", head, got, ok)
+		}
 	}
-	if got := IDs(body); len(got) != 0 {
-		t.Errorf("IDs read a ### acceptance heading as Acceptance: %v", got)
+	if got := IDs("## Out of acceptance scope\n- [ ] x\n"); len(got) != 0 {
+		t.Errorf("a heading that only mentions acceptance holds no criteria: %v", got)
+	}
+}
+
+// A body with the canonical heading keeps its criteria there, whatever other
+// accepted heading comes first.
+func TestCanonicalHeadingWins(t *testing.T) {
+	body := "## User acceptance\n- [ ] AC-9: note\n\n## Acceptance\n- [ ] AC-1: a\n"
+	if got := IDs(body); len(got) != 1 || got[0].ID != "AC-1" {
+		t.Errorf("IDs = %v, want AC-1 only", got)
 	}
 }
 

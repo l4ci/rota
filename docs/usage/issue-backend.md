@@ -252,11 +252,11 @@ Overlapping `rota proof record` runs on the same item preserve both rows. Each a
 
 In a [round](parallel-rounds.md), `rota worker gate` also wants the PR body to carry `Closes #N` (or `Fixes #N`) for the slot's issue. Without it the merge would leave the issue open and claimed, so the gate refuses (exit 4, `blockedBy: closes`). A PR that lands only part of an issue says `Refs #N` and the issue carries the `partial-slice` label, which exempts it.
 
-A `done` close refuses while any explicit `AC-n` criterion lacks a current `plan pass` mark backed by PASS proof. The refusal lists the unmet criteria. To close with known gaps, pass `--unmet-reason "<why>"`; the close comment records both the gaps and your reason. `--no-proof` only bypasses the proof-row requirement. The merge gate checks acceptance before merging a PR that closes an item, including a merge into a milestone branch.
+A `done` close refuses while any explicit `AC-n` criterion lacks a current `plan pass` mark backed by PASS proof. The refusal lists the unmet criteria. The gate reads the same headings as the readiness check, so criteria under `## Acceptance criteria` or `### Acceptance` count too. To close with known gaps, pass `--unmet-reason "<why>"`; the close comment records both the gaps and your reason. `--no-proof` only bypasses the proof-row requirement. The merge gate checks acceptance before merging a PR that closes an item, including a merge into a milestone branch.
 
 Checkbox examples inside backtick or tilde code fences in `## Acceptance` stay literal. They receive no criterion numbers, their IDs do not affect numbering or coverage, and they cannot block completion. Numbering preserves the example text, including any explicit IDs.
 
-Fenced examples in `## Touches`, `## Capabilities`, `## Files` and `## Pointers` also stay literal: their bullets do not declare contracts or file paths. `## Change` ignores fenced examples when reading its delta and fields.
+Fenced examples in `## Touches`, `## Capabilities`, `## Files`, `## Pointers` and `## Depends on` also stay literal: their bullets do not declare contracts, file paths or dependencies. `## Change` ignores fenced examples when reading its delta and fields.
 
 `rota item complete` and `rota ship pr-merge` read proof and acceptance from one trusted-note snapshot per item. Once `ship pr-merge` lands the PR, it closes items using the checks that passed before the merge; a later note edit does not make that close fail. It still refreshes issue state and labels. An item that was already closed before the checks and reopened during landing must pass its first completion check before rota closes it again.
 

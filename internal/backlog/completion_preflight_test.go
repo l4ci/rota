@@ -77,3 +77,63 @@ func TestCompletionPreflightOrderAndGate(t *testing.T) {
 		})
 	}
 }
+
+// An item that is ready under a heading variant is gated under it too.
+func TestCompleteRefusesUnmetUnderAcceptedHeading(t *testing.T) {
+	in := CompleteInput{Commit: "abc", Reason: "done", NoProof: true}
+	for _, head := range []string{"## Acceptance criteria", "### Acceptance"} {
+		body := head + "\n- [ ] AC-1: ready\n"
+		is := typed(1, "task", "Review")
+		is.Body = body
+		tr := &fakeTracker{Issues: []Issue{is}}
+		b := &Issues{Cfg: mustDecode(t, `{}`), Tracker: tr, CountProof: stubCountProof}
+		var refusal *RefusedError
+		if _, err := b.Complete("1", in); !errors.As(err, &refusal) || refusal.BlockedBy != "unmet acceptance" || tr.Issues[0].State != "open" {
+			t.Errorf("%s: issue close: err=%v state=%s", head, err, tr.Issues[0].State)
+		}
+		f, _ := proj(t, map[string]string{".rota/BACKLOG.md": base, ".rota/bugs/B01.md": body})
+		if err := f.CheckAcceptance("B01", in); !errors.As(err, &refusal) {
+			t.Errorf("%s: file close: %v", head, err)
+		}
+	}
+}
+
+// Naming the section by a variant edits the one acceptance section.
+func TestSetSectionAcceptanceVariantName(t *testing.T) {
+	is := typed(1, "task", "Review")
+	is.Body = "## Acceptance\n\n- [ ] AC-1: old\n"
+	tr := &fakeTracker{Issues: []Issue{is}}
+	b := &Issues{Cfg: mustDecode(t, `{}`), Tracker: tr}
+	if _, err := b.SetSection("1", "Acceptance criteria", "- [ ] new"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.Issues[0].Body; strings.TrimSpace(got) != "## Acceptance\n\n- [ ] AC-1: new" {
+		t.Errorf("body = %q", got)
+	}
+}
+
+// A name that is the text of another heading edits that section, never the
+// criteria the gates read.
+func TestSetSectionPrefersTheNamedHeading(t *testing.T) {
+	for _, c := range []struct{ body, name, want string }{
+		{"## Acceptance\n\n- [ ] kept\n\n## User acceptance\n\nold\n", "User acceptance",
+			"## Acceptance\n\n- [ ] kept\n\n## User acceptance\n\n- [ ] new"},
+		{"### user  acceptance:\n\nold\n\n## Acceptance\n\n- [ ] AC-1: kept\n", "User acceptance",
+			"### user  acceptance:\n\n- [ ] new\n\n## Acceptance\n\n- [ ] AC-1: kept"},
+		{"## Acceptance criteria\n\n- [ ] AC-1: kept\n\n## User acceptance\n\nold\n", "User acceptance",
+			"## Acceptance criteria\n\n- [ ] AC-1: kept\n\n## User acceptance\n\n- [ ] new"},
+		{"## User acceptance\n\nkept\n\n## Acceptance\n\n- [ ] AC-1: old\n", "acceptance",
+			"## User acceptance\n\nkept\n\n## Acceptance\n\n- [ ] AC-1: new"},
+	} {
+		is := typed(1, "task", "Review")
+		is.Body = c.body
+		tr := &fakeTracker{Issues: []Issue{is}}
+		b := &Issues{Cfg: mustDecode(t, `{}`), Tracker: tr}
+		if _, err := b.SetSection("1", c.name, "- [ ] new"); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(tr.Issues[0].Body); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+}

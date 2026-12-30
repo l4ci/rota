@@ -1,5 +1,5 @@
 // Package acceptance owns the grammar of an item's acceptance criteria: the
-// checkbox lines under "## Acceptance", their stable AC-n ids, the marks that
+// checkbox lines of its acceptance section (itembody.Acceptance), their stable AC-n ids, the marks that
 // say a criterion is met (the `acceptance` item note) and the coverage a
 // reader computes from body, marks and proof rows. Pure: no I/O.
 package acceptance
@@ -12,12 +12,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/mdfence"
 	"github.com/l4ci/rota/internal/rowcodec"
-	"github.com/l4ci/rota/internal/section"
 )
 
-// Criterion is one checkbox line under "## Acceptance". ID is "" until the
+// Criterion is one checkbox line of the acceptance section. ID is "" until the
 // line is numbered; Text excludes the id prefix; Line is the 1-based line.
 type Criterion struct {
 	ID, Text string
@@ -47,7 +47,7 @@ func one(s string) string { return strings.Join(strings.Fields(s), " ") }
 // checkbox prefix, the text after it and the parsed id number (-1 if none).
 // Fenced examples use the shared literal-line rule without changing raw text.
 func scan(body string, fn func(i int, prefix, rest string, n int)) {
-	s, e, ok := section.Find(body, "Acceptance")
+	_, s, e, ok := itembody.Acceptance(body)
 	if !ok {
 		return
 	}
@@ -94,7 +94,7 @@ func text(rest string) string {
 
 func label(n int) string { return "AC-" + strconv.Itoa(n) }
 
-// Parse lists the criteria under "## Acceptance" in document order, and the
+// Parse lists the criteria of the acceptance section in document order, and the
 // ids that occur more than once.
 func Parse(body string) (crits []Criterion, dups []string) {
 	seen := map[string]int{}
@@ -281,10 +281,10 @@ func Coverage(body string, marks []Mark, proofOf Lookup) []Status {
 }
 
 // Append adds texts as numbered unchecked criteria at the end of the
-// "## Acceptance" section, after the highest id already in the body. ok is
+// acceptance section, after the highest id already in the body. ok is
 // false when the body has no such section; Append never creates one.
 func Append(body string, texts ...string) (out string, ok bool) {
-	s, e, found := section.Find(body, "Acceptance")
+	_, s, e, found := itembody.Acceptance(body)
 	if !found {
 		return body, false
 	}

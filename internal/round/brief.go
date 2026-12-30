@@ -114,7 +114,7 @@ type bundleIssue struct{ ID, Acceptance, OutOfScope, Touches string }
 func bundleBrief(be backlog.Backend, ids []string) []bundleIssue {
 	out := make([]bundleIssue, len(ids))
 	for i, id := range ids {
-		out[i] = bundleIssue{ID: id, Acceptance: sectionText(be, id, "Acceptance"), OutOfScope: outOfScope(be, id), Touches: touches(be, id)}
+		out[i] = bundleIssue{ID: id, Acceptance: acceptanceText(be, id), OutOfScope: outOfScope(be, id), Touches: touches(be, id)}
 	}
 	return out
 }
@@ -131,17 +131,27 @@ func mimicsSentinel(l string) bool {
 }
 
 // outOfScope is the item's "## Out of scope" section, "" when it has none.
-func outOfScope(be backlog.Backend, id string) string { return sectionText(be, id, "Out of scope") }
+func outOfScope(be backlog.Backend, id string) string {
+	return sectionText(be, id, func(body string) string { return secpkg.Body(body, "Out of scope") })
+}
 
-// sectionText is the item's "## <name>" section as a brief quotes it, "" when
-// it has none.
-func sectionText(be backlog.Backend, id, name string) string {
+// acceptanceText is the item's acceptance section, "" when it has none.
+func acceptanceText(be backlog.Backend, id string) string {
+	return sectionText(be, id, func(body string) string {
+		sec, _ := itembody.Section(body, itembody.AcceptanceHeadRe)
+		return sec
+	})
+}
+
+// sectionText is the section read finds in the item's body as a brief quotes
+// it, "" when it has none.
+func sectionText(be backlog.Backend, id string, read func(body string) string) string {
 	text, _, err := be.Detail(id)
 	if err != nil {
 		return unreadableIssue(err)
 	}
 	var keep []string
-	for _, l := range strings.Split(secpkg.Body(text, name), "\n") {
+	for _, l := range strings.Split(read(text), "\n") {
 		// Lines that mimic the signature or a sentinel never ride in a signed brief.
 		if mimicsSentinel(l) {
 			continue

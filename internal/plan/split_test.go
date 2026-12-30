@@ -66,3 +66,13 @@ func TestSplitTaskIgnoresPlaceholderServesAndHonors(t *testing.T) {
 		t.Fatalf("placeholder Honors copied into delegation: %s", got)
 	}
 }
+
+// The last criterion ends where the acceptance section does, also under a
+// heading variant whose level another heading shares.
+func TestSplitTaskReadsAcceptedHeading(t *testing.T) {
+	body := "## Tasks\n\n- **T1** — Parse export records\n  - Serves: AC-1\n  - Verify: true\n"
+	task, err := TaskForSplit(body, "### Acceptance criteria\n\n- [ ] AC-1: records parse\n\n### Notes\n\nProse.\n", "T1")
+	if err != nil || task.Criteria != "- [ ] AC-1: records parse\n" {
+		t.Fatalf("criteria %q, err %v", task.Criteria, err)
+	}
+}

@@ -9,16 +9,18 @@ const (
 	Optional    = "optional"
 )
 
-// AcceptanceHeadRe is the one grammar of the acceptance heading: readiness
-// reads it, SetSection finds the section by it. The heading text is
+// AcceptanceHeadRe is the one grammar of the acceptance heading: readiness,
+// criteria numbering, the gates and SetSection all find the section by it. The
+// canonical heading wins when a body holds several. The heading text is
 // "Acceptance", optionally preceded by one word ("User acceptance") and
 // followed by "criteria" and a colon. A heading that only mentions acceptance
 // ("Out of acceptance scope") is another section.
 var AcceptanceHeadRe = regexp.MustCompile(`(?mi)^#{1,6}[ \t]+(?:[\w-]+[ \t]+)?acceptance(?:[ \t]+criteria)?[ \t]*:?[ \t]*\r?$`)
 
-// AcceptanceHeading is the canonical form SetSection writes; acceptance.Number
-// numbers only a section under this heading.
+// AcceptanceHeading is the canonical form SetSection writes.
 const AcceptanceHeading = "## Acceptance"
+
+var canonicalAcceptanceRe = regexp.MustCompile(`(?m)^` + AcceptanceHeading + `[ \t]*\r?$`)
 
 // TemplateSection is one section in the per-kind item template.
 type TemplateSection struct {

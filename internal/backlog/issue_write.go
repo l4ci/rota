@@ -994,8 +994,9 @@ func (b *Issues) SetSection(ref, name, content string) (bool, error) {
 		return false, err
 	}
 	return b.editBody(is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+		number := itembody.IsAcceptance(d.Text, name)
 		d.Text = itembody.SetSection(d.Text, name, strings.ReplaceAll(content, "\r\n", "\n"))
-		if strings.EqualFold(name, "acceptance") {
+		if number {
 			d.Text, _ = acceptance.Number(d.Text)
 		}
 		return true, nil

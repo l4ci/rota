@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
-	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/itembody"
 )
@@ -32,18 +31,12 @@ func touchEntries(body string) []touchEntry {
 		return nil
 	}
 	var out []touchEntry
-	for _, l := range strings.Split(sec, "\n") {
-		l = strings.TrimSpace(l)
-		item, ok := bulletfmt.CutMarker(l, bulletfmt.DashStar)
-		if !ok {
+	for _, l := range itembody.Lines(sec) {
+		norm := itembody.Entry(l.Text)
+		if !l.Bullet || norm == "" {
 			continue
 		}
-		raw := strings.TrimSpace(item)
-		norm := itembody.Entry(raw)
-		if norm == "" {
-			continue
-		}
-		out = append(out, touchEntry{Raw: raw, Norm: norm, Hidden: mimicsSentinel(raw)})
+		out = append(out, touchEntry{Raw: l.Text, Norm: norm, Hidden: mimicsSentinel(l.Text)})
 	}
 	return out
 }

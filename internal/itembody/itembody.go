@@ -43,7 +43,7 @@ var headingAliases = map[string]string{"files touched": "files"}
 // with spaces or tabs between words and the aliases declared above.
 func sectionHeading(name string) *regexp.Regexp {
 	name = strings.ToLower(strings.Join(strings.Fields(name), " "))
-	if name == "acceptance" {
+	if AcceptanceHeadRe.MatchString("# " + name) {
 		return AcceptanceHeadRe
 	}
 	if canonical, ok := headingAliases[name]; ok {
@@ -78,6 +78,13 @@ func viewBody(text string) bodyView {
 }
 
 func (v bodyView) heading(head *regexp.Regexp, from int) []int {
+	if head == AcceptanceHeadRe {
+		// Another accepted heading above the canonical one must not hide the
+		// criteria the gates enforce.
+		if loc := v.heading(canonicalAcceptanceRe, from); loc != nil {
+			return loc
+		}
+	}
 	for _, loc := range head.FindAllStringIndex(v.text[from:], -1) {
 		loc[0] += from
 		loc[1] += from
@@ -117,6 +124,45 @@ func Section(text string, head *regexp.Regexp) (string, bool) {
 	return text[loc[1]:v.sectionEnd(loc[0], loc[1])], true
 }
 
+// Acceptance locates the acceptance section: heading is the offset of its
+// heading line and text[start:end] is the text under it. Section reads the same
+// range; callers that number, append or cut need the offsets.
+func Acceptance(text string) (heading, start, end int, ok bool) {
+	v := viewBody(text)
+	loc := v.heading(AcceptanceHeadRe, 0)
+	if loc == nil {
+		return 0, 0, 0, false
+	}
+	return loc[0], loc[1], v.sectionEnd(loc[0], loc[1]), true
+}
+
+// IsAcceptance reports whether SetSection(text, name, ...) writes the acceptance
+// section.
+func IsAcceptance(text, name string) bool {
+	_, acceptance := viewBody(text).named(name)
+	return acceptance
+}
+
+// named finds the heading SetSection edits for name, nil when there is none,
+// and whether that is the acceptance section. A variant name that is the text
+// of another heading means that heading, so it cannot overwrite the criteria.
+func (v bodyView) named(name string) (loc []int, acceptance bool) {
+	head := sectionHeading(name)
+	loc = v.heading(head, 0)
+	if head != AcceptanceHeadRe {
+		return loc, false
+	}
+	words := strings.Fields(strings.TrimRight(name, ": \t"))
+	if len(words) == 1 {
+		return loc, true // plain "acceptance" always means the section itself
+	}
+	own := regexp.MustCompile(`(?mi)^#{1,6}[ \t]+` + strings.Join(words, `[ \t]+`) + `[ \t]*:?[ \t]*\r?$`)
+	if o := v.heading(own, 0); o != nil && o[0] != loc[0] {
+		return o, false
+	}
+	return loc, true
+}
+
 // Sections is every section under head, in order. A bundle's issue bodies are
 // joined, so the joined text can hold one Files section per issue.
 func Sections(text string, head *regexp.Regexp) []string {
@@ -139,49 +185,43 @@ func Entry(line string) string {
 	return strings.ToLower(strings.TrimSpace(strings.Trim(strings.TrimSpace(line), "`")))
 }
 
-// bulletLines iterates unfenced section lines, trimming whitespace and an
-// optional dash/star marker. Bare lines remain available to Change and Try it;
-// line is the original zero-based line index, including skipped literal lines.
-type bulletLines struct {
-	lines     []string
-	fenced    map[int]bool
-	pos, line int
-	text      string
-	bullet    bool
+// Line is one section line outside a code fence. Raw is the line as written;
+// Text is trimmed and without its dash/star marker, whose presence Bullet
+// reports. Index is the zero-based line in the section, fenced lines counted.
+type Line struct {
+	Index     int
+	Raw, Text string
+	Bullet    bool
 }
 
-func readBulletLines(section string) *bulletLines {
-	return &bulletLines{lines: strings.SplitAfter(section, "\n"), fenced: viewBody(section).fenced, line: -1}
-}
-
-func (r *bulletLines) next() bool {
-	for r.line++; r.line < len(r.lines); r.line++ {
-		raw := r.lines[r.line]
-		literal := r.fenced[r.pos]
-		r.pos += len(raw)
-		if literal {
-			continue
+// Lines is the one line walk of a section: a fenced line is an example, never a
+// declaration. Bare lines stay, since Change, Try it and Depends on read them.
+func Lines(section string) []Line {
+	fenced := viewBody(section).fenced
+	var out []Line
+	pos := 0
+	for i, raw := range strings.Split(section, "\n") {
+		if !fenced[pos] {
+			l := Line{Index: i, Raw: raw, Text: strings.TrimSpace(raw)}
+			if item, ok := bulletfmt.CutMarker(l.Text, bulletfmt.DashStar); ok {
+				l.Text, l.Bullet = strings.TrimSpace(item), true
+			}
+			out = append(out, l)
 		}
-		r.text = strings.TrimSpace(raw)
-		item, bullet := bulletfmt.CutMarker(r.text, bulletfmt.DashStar)
-		r.bullet = bullet
-		if bullet {
-			r.text = strings.TrimSpace(item)
-		}
-		return true
+		pos += len(raw) + 1
 	}
-	return false
+	return out
 }
 
 // Entries lists the bullet entries of a section, normalised by Entry,
 // deduplicated and sorted. It returns nil when there are none.
 func Entries(section string) []string {
 	var entries []string
-	for r := readBulletLines(section); r.next(); {
-		if !r.bullet {
+	for _, l := range Lines(section) {
+		if !l.Bullet {
 			continue
 		}
-		e := Entry(r.text)
+		e := Entry(l.Text)
 		if e == "" {
 			continue
 		}
@@ -229,16 +269,14 @@ func appendBullets(body []byte, heading string, items []string) []byte {
 // SetSection replaces the content of the "## name" section of text, or appends
 // the section when text has none. The heading may be of any level and any
 // case; a replaced heading keeps its spelling, a new one is written as
-// "## Name". The acceptance section is the exception: it is found by
-// AcceptanceHeadRe, the grammar readiness reads, and its heading is rewritten
-// to AcceptanceHeading so the criteria numbering finds it. The section ends where sectionEnd says, the rule Section reads by. Everything
+// "## Name". The acceptance section is the exception: any name
+// AcceptanceHeadRe accepts means it unless another heading has that name, and
+// its heading is written as AcceptanceHeading. The section ends where sectionEnd says, the rule Section reads by. Everything
 // outside it is untouched. content is trimmed of surrounding newlines.
 func SetSection(text, name, content string) string {
 	content = strings.Trim(content, "\n")
-	acceptance := strings.EqualFold(name, "acceptance")
-	head := sectionHeading(name)
 	v := viewBody(text)
-	loc := v.heading(head, 0)
+	loc, acceptance := v.named(name)
 	if loc != nil && acceptance {
 		if i := strings.IndexByte(text[loc[1]:], '\n'); i >= 0 {
 			loc[1] += i
@@ -249,7 +287,11 @@ func SetSection(text, name, content string) string {
 	if loc == nil {
 		r, n := utf8.DecodeRuneInString(name)
 		title := string(unicode.ToUpper(r)) + name[n:]
-		sec := "## " + title + "\n\n" + content + "\n"
+		heading := "## " + title
+		if acceptance {
+			heading = AcceptanceHeading
+		}
+		sec := heading + "\n\n" + content + "\n"
 		if t := strings.TrimRight(text, "\n"); t != "" {
 			return t + "\n\n" + sec
 		}
@@ -313,11 +355,11 @@ var lineSuffixRe = regexp.MustCompile(`(?::\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)+$`)
 // otherwise (a Files section) a bullet with no backticks gives its first word.
 func BulletPaths(section string, pathLike bool) []string {
 	var out []string
-	for r := readBulletLines(section); r.next(); {
-		if !r.bullet {
+	for _, l := range Lines(section) {
+		if !l.Bullet {
 			continue
 		}
-		line := r.text
+		line := l.Text
 		line = strings.TrimPrefix(strings.TrimPrefix(line, "[ ] "), "[x] ")
 		// backticked tokens, plus the bare words outside the backticks
 		var toks []string

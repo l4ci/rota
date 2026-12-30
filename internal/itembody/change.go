@@ -48,8 +48,8 @@ func ParseChange(body string) Change {
 	}
 	var c Change
 	first := true
-	for r := readBulletLines(sec); r.next(); {
-		line := r.text
+	for _, l := range Lines(sec) {
+		line := l.Text
 		if line == "" {
 			continue
 		}
