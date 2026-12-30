@@ -110,16 +110,11 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 			unmerged = append(unmerged, l[2:])
 		}
 	}
-	// A start point that overrides the base (a milestone branch) lacks commits
-	// that already landed on the project base, e.g. the activation commit; the
-	// slot is provisioned from that base, so they are merged, not unmerged work.
-	if from != "" && len(unmerged) > 0 {
-		// assign routes the slot onto the milestone before it resets, so the
-		// project base is the base it was registered with, not Base().
-		home := s.HomeBase()
-		if home == "" {
-			home = s.Base()
-		}
+	// A milestone branch lacks commits that already landed on the project base,
+	// e.g. the activation commit; the slot is provisioned from that base and
+	// parks on it, so they are merged, not unmerged work.
+	home := s.ParkBase()
+	if home != plainBase && len(unmerged) > 0 {
 		pb, err := e.resetBase(root, slot, home)
 		if err != nil {
 			return res, err
@@ -203,7 +198,16 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 		return res, err
 	}
 
-	sw, diverged, err := e.taskBranchSwitch(root, newBranch, base)
+	// A parked slot sits on its registered base, whatever base its work was
+	// judged against: a milestone's commits would read as its own work later.
+	start := base
+	if from == "" && home != plainBase && newBranch == ParkBranch(slot) {
+		if start, err = e.resetBase(root, slot, home); err != nil {
+			return res, err
+		}
+		res.Base = start
+	}
+	sw, diverged, err := e.taskBranchSwitch(root, newBranch, base, start)
 	if err != nil {
 		return res, err
 	}
@@ -212,12 +216,12 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 	}
 	if _, code := e.git(worktree, sw...); code != 0 {
 		verb := "could not switch to"
-		if sw[len(sw)-1] == base {
+		if sw[len(sw)-1] == start {
 			verb = "could not cut"
 		}
-		return res, fail(exitcode.ExitUnavailable, fmt.Sprintf("%s %s from %s in %s", verb, newBranch, base, worktree))
+		return res, fail(exitcode.ExitUnavailable, fmt.Sprintf("%s %s from %s in %s", verb, newBranch, start, worktree))
 	}
-	if sw[len(sw)-1] != base {
+	if sw[len(sw)-1] != start {
 		// A reused branch keeps its work: pin its upstream when origin has it (best effort).
 		if name, rerr := e.Remote(root); rerr == nil {
 			if _, code := e.git(root, "rev-parse", "--verify", "--quiet", "refs/remotes/"+name+"/"+newBranch+"^{commit}"); code == 0 {
@@ -251,17 +255,18 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 		return res, err
 	}
 	res.Branch, res.Changed = newBranch, true
-	res.SHA, _ = e.git(root, "rev-parse", "--short", base)
+	res.SHA, _ = e.git(root, "rev-parse", "--short", start)
 	return res, nil
 }
 
 // taskBranchSwitch picks the `git switch` that puts the slot on newBranch
 // without losing work (#3797): a branch that already exists (a reclaimed
 // worker pushed it, or a local copy is ahead of the base) is reused at its
-// furthest tip, and only a missing one is cut from base. A local branch and its
+// furthest tip, and only a missing one, or one whose commits base or start
+// already has, is cut from start. A local branch and its
 // origin copy that diverged are refused: diverged carries the message.
-func (e Env) taskBranchSwitch(root, newBranch, base string) (args []string, diverged string, err error) {
-	cut := []string{"switch", "-q", "-C", newBranch, base}
+func (e Env) taskBranchSwitch(root, newBranch, base, start string) (args []string, diverged string, err error) {
+	cut := []string{"switch", "-q", "-C", newBranch, start}
 	name, rerr := e.Remote(root)
 	if rerr != nil {
 		return nil, "", fail(exitcode.ExitRefused, rerr.Error())
@@ -294,11 +299,14 @@ func (e Env) taskBranchSwitch(root, newBranch, base string) (args []string, dive
 		return []string{"switch", "-q", "--no-track", "-c", newBranch, remoteRef}, "", nil
 	case remote == "" || local == remote:
 		merged, aerr := anc(local, base)
+		if aerr == nil && !merged && start != base {
+			merged, aerr = anc(local, start)
+		}
 		if aerr != nil {
 			return nil, "", aerr
 		}
 		if merged && remote == "" {
-			return cut, "", nil // nothing on it the base lacks
+			return cut, "", nil // nothing on it the bases lack
 		}
 		return []string{"switch", "-q", newBranch}, "", nil
 	}

@@ -296,3 +296,26 @@ func TestTrustedNoteRewriteNeedsOwner(t *testing.T) {
 		t.Fatalf("unknown author could split an existing sequence: changed=%v err=%v", changed, err)
 	}
 }
+
+// The current user and authors with push access count; a stranger, and an
+// author whose access cannot be read, do not.
+func TestTrustedCommentsLeavesOutUntrustedAuthors(t *testing.T) {
+	note := func(id, author string) tracker.Comment {
+		return tracker.Comment{ID: id, Author: author, Body: marker.CommentHeader("feedback") + "text"}
+	}
+	b := trustIssues(t, note("1", "fake-user"), note("2", "maintainer"), note("3", "mallory"), note("4", ""))
+	rows, err := b.TrustedComments("1", "feedback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	if !slices.Equal(ids, []string{"1", "2"}) {
+		t.Errorf("trusted comments = %v, want 1 and 2", ids)
+	}
+	if all, _ := b.Comments("1", "feedback"); len(all) != 4 {
+		t.Errorf("Comments must stay whole: %d", len(all))
+	}
+}

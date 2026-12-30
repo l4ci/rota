@@ -65,6 +65,9 @@ type Backend interface {
 	Ready(ref string) (reasons []string, err error)
 	// Comments lists the item's comments, oldest first; kind "" lists all.
 	Comments(ref, kind string) ([]Comment, error)
+	// TrustedComments is Comments by the authors whose word counts (NoteTrust);
+	// file mode's are the project's own files, so all of them.
+	TrustedComments(ref, kind string) ([]Comment, error)
 	// AddComment appends a comment. id is the tracker's comment ID, "" in
 	// file mode.
 	AddComment(ref, kind, text string) (id string, err error)

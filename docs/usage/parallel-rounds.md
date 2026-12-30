@@ -1826,7 +1826,8 @@ All three free the slot the same way: dirty paths are committed by name as
 and only then is the worktree switched to `park/<agent>`. A failed push or a rejected commit
 leaves the slot as found (exit 5), so the branch is never the only copy of the work. Each
 posts a handoff comment on the issue (branch, head, state, reason, your `--note-file`) ending
-in `<!-- rota:handoff <slot>@<round> -->`.
+in `<!-- rota:handoff <slot>@<round> -->`. Rota takes the branch only from handoffs written by its own
+account or by someone with write access.
 
 - **return** releases the claim and the in-progress label, so `candidates` lists the issue
   again; the branch stays and an open PR stays open. Run it inside the slot's worktree, or as

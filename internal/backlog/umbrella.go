@@ -437,6 +437,11 @@ func (u *Umbrella) Comments(ref, kind string) ([]Comment, error) {
 	return viaOwner(u, ref, func(s *Issues, plain string) ([]Comment, error) { return s.Comments(plain, kind) })
 }
 
+// TrustedComments is Comments by the authors the owning sub-repo's tracker trusts.
+func (u *Umbrella) TrustedComments(ref, kind string) ([]Comment, error) {
+	return viaOwner(u, ref, func(s *Issues, plain string) ([]Comment, error) { return s.TrustedComments(plain, kind) })
+}
+
 // DecisionIDs is the item's decision comments by authors with write access,
 // judged by the owning sub-repo's tracker.
 func (u *Umbrella) DecisionIDs(ref string) (ids []string, unchecked error, err error) {

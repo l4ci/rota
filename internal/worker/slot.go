@@ -88,6 +88,15 @@ func (s *Slot) RouteBase(target string) {
 	}
 }
 
+// ParkBase is the base the slot was registered with, wherever its issue routed
+// it: a parked slot sits there.
+func (s *Slot) ParkBase() string {
+	if home := s.HomeBase(); home != "" {
+		return home
+	}
+	return s.Base()
+}
+
 // WorkspaceID is the linked herdr workspace the slot's session was opened in
 // (round.herdrGroupSlots), "" when it runs in the orchestrator's own workspace.
 func (s *Slot) WorkspaceID() string { return jsonx.Str(s.o, "workspaceId") }
@@ -592,13 +601,16 @@ func (s *Slot) SetAwaitingDone(v bool) {
 	s.o.Delete("awaitingDone")
 }
 
-// Park unbinds the slot, marks it idle and puts it back on its park branch.
+// Park unbinds the slot, marks it idle and puts it back on its park branch and
+// its registered base: the route belonged to the issue it held.
 // dropHandle also forgets the pane handle (the session is gone). now stamps
 // the stall clock, as MarkState does.
 func (s *Slot) Park(dropHandle bool, now string) {
 	s.Unbind()
 	s.setState("idle", now)
 	s.o.Set("branch", ParkBranch(s.Name()))
+	s.RouteBase("")
+	s.o.Delete("routedTag")
 	if dropHandle {
 		s.o.Set("handle", nil)
 	}

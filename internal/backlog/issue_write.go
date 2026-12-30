@@ -697,6 +697,37 @@ func (b *Issues) Comments(ref, kind string) ([]Comment, error) {
 	return commentRows(comments, kind), nil
 }
 
+// TrustedComments is Comments without the ones whose author NoteTrustOf does
+// not vouch for, judged on the tracker's own comments: a row carries no account id.
+func (b *Issues) TrustedComments(ref, kind string) ([]Comment, error) {
+	if kind != "" && !validCommentKind(kind) {
+		return nil, commentKindErr()
+	}
+	is, _, err := b.require(ref)
+	if err != nil {
+		return nil, err
+	}
+	comments, err := b.Tracker.Comments(b.ctx(), is.Key)
+	if err != nil {
+		return nil, err
+	}
+	trust, rows := NoteTrustOf(b.ctx(), b.Tracker), []Comment{}
+	for _, c := range comments {
+		row := commentRows([]tracker.Comment{c}, kind)
+		if len(row) == 0 { // nothing to count, so no access lookup
+			continue
+		}
+		ok, err := trust(c)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			rows = append(rows, row...)
+		}
+	}
+	return rows, nil
+}
+
 // WarmComments reads the comments of refs together ahead of the checks that
 // read them one by one (tracker.WarmComments). A ref that does not resolve is
 // skipped: its own check reports why.

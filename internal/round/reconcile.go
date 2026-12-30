@@ -323,7 +323,7 @@ func (e Env) parkMerged(ctx context.Context, root, name string) error {
 	if len(dirty) > 0 {
 		return fmt.Errorf("slot %s has uncommitted changes", name)
 	}
-	base := strutil.FirstNonEmpty(s.Base(), e.Base)
+	base := strutil.FirstNonEmpty(s.ParkBase(), e.Base)
 	issue, pr, kind := s.HeldID(), s.PR(), s.Kind()
 	if err := runSteps(e.giveBackSteps(ctx, slotRelease{
 		cause: releaseMerged, root: root, slot: name, id: s.HeldID(), members: s.Bundle(),
