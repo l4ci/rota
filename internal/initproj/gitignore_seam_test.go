@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,9 +16,9 @@ import (
 
 func TestGitignoreCRLFAgreesAcrossInitPaths(t *testing.T) {
 	// project init: managed header and lines written with CRLF are recognised
-	block := strings.ReplaceAll(strings.Join(ignoreLines, "\n")+"\n", "\n", "\r\n")
-	got := MergeGitignore(block+".worktrees/\r\n", true)
-	if got != block+".worktrees/\r\n" {
+	block := strings.ReplaceAll(strings.Join(append(append([]string{}, ignoreLines...), worktreeLines...), "\n")+"\n", "\n", "\r\n")
+	got := MergeGitignore(block, true)
+	if got != block {
 		t.Errorf("project init rewrote a complete CRLF file:\n got %q", got)
 	}
 
@@ -40,10 +41,13 @@ func TestGitignoreCRLFAgreesAcrossInitPaths(t *testing.T) {
 }
 
 func TestGitignoreWorktreesSpellingsAgree(t *testing.T) {
-	for _, spelling := range []string{".worktrees", ".worktrees/", "/.worktrees", "/.worktrees/"} {
-		in := "x\n" + spelling + "\r\n"
-		if got := mergeIgnore(in, true, "# h", []string{".worktrees/"}); got != in {
-			t.Errorf("%q: spelling not recognised: %q", spelling, got)
+	for _, line := range worktreeLines {
+		dir := strings.TrimSuffix(line, "/")
+		for _, spelling := range []string{dir, dir + "/", "/" + dir, "/" + dir + "/"} {
+			in := "x\n" + spelling + "\r\n"
+			if got := mergeIgnore(in, true, "# h", []string{line}); got != in {
+				t.Errorf("%q: spelling not recognised: %q", spelling, got)
+			}
 		}
 	}
 }
@@ -52,8 +56,8 @@ func TestManagedEntriesComeFromRotatree(t *testing.T) {
 	if got := ignoreLines[1]; got != rotatree.Rel(rotatree.StatusFile) {
 		t.Errorf("first entry = %q", got)
 	}
-	if worktreesLine != rotatree.WorktreeRoot+"/" {
-		t.Errorf("worktrees line = %q", worktreesLine)
+	if want := []string{rotatree.WorktreeRoot + "/", rotatree.CycleWorktreeRoot + "/"}; !slices.Equal(worktreeLines, want) {
+		t.Errorf("worktree lines = %q", worktreeLines)
 	}
 }
 

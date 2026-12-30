@@ -17,6 +17,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/repos"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/status"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -214,7 +215,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			}
 			if isolation == "worktree" {
 				// Recorded relative to the project root, where ship merge resolves it.
-				worktree = ".claude/worktrees/" + branch
+				worktree = rotatree.CycleWorktreeRoot + "/" + branch
 				if err := workGit(ctx, r, "branch", branch); err != nil {
 					return Result{}, err
 				}
@@ -295,7 +296,8 @@ func workClaims(be backlog.Backend, items []*workItem, branch string) (changed b
 }
 
 // workClassify splits the dirty paths into tool siblings, per-item design and
-// plan artifacts, and everything else.
+// plan artifacts, and everything else. The repository's own untracked
+// linked worktrees are left out. r.Dir is the work tree root.
 func workClassify(ctx context.Context, r git.Repo, ids []string) (tool []string, artifacts map[string][]string, user []string, err error) {
 	artifacts = map[string][]string{}
 	res, err := r.Run(ctx, "status", "--porcelain", "-z", "-uall")
@@ -309,6 +311,23 @@ func workClassify(ctx context.Context, r git.Repo, ids []string) (tool []string,
 	if len(paths) == 0 {
 		return nil, artifacts, nil, nil
 	}
+	// A project whose .gitignore predates the worktree line shows each earlier
+	// cycle's worktree as an untracked directory; it is not a user change.
+	wts, err := r.Run(ctx, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, nil, nil, gitErr(err)
+	}
+	if wts.ExitCode != 0 {
+		return nil, nil, nil, Unavailable("git worktree list failed: %s", strings.TrimSpace(wts.Stderr))
+	}
+	linked := map[string]bool{}
+	for _, w := range git.ParseWorktrees(wts.Stdout) {
+		linked[filepath.Clean(w.Path)] = true
+	}
+	// Only an untracked directory ends in "/": a worktree in the index is a change.
+	paths = slices.DeleteFunc(paths, func(p string) bool {
+		return strings.HasSuffix(p, "/") && linked[filepath.Join(r.Dir, p)]
+	})
 	lsr, err := r.Run(ctx, "ls-files", "-z")
 	if err != nil {
 		return nil, nil, nil, gitErr(err)

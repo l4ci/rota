@@ -238,7 +238,8 @@ func TestInitAcceptsABlankCounters(t *testing.T) {
 
 func TestMergeGitignore(t *testing.T) {
 	block := strings.Join(ignoreLines, "\n") + "\n"
-	wt := "\n" + worktreesHeader + "\n.worktrees/\n"
+	const dirs = ".worktrees/\n.claude/worktrees/\n"
+	wt := "\n" + worktreesHeader + "\n" + dirs
 	const hitsLine = ".rota/**/knowledge-hits.jsonl*"
 	withoutHits := strings.Replace(block, hitsLine+"\n", "", 1)
 	cases := []struct {
@@ -248,13 +249,15 @@ func TestMergeGitignore(t *testing.T) {
 	}{
 		{"new", "", false, block + wt},
 		{"empty file", "", true, block + wt},
-		{"complete", block + ".worktrees/\n", true, block + ".worktrees/\n"},
-		{"older block lacks one line", withoutHits + ".worktrees/\n", true,
-			strings.Replace(withoutHits, ignoreLines[0]+"\n", ignoreLines[0]+"\n"+hitsLine+"\n", 1) + ".worktrees/\n"},
-		{"header without managed lines", ignoreLines[0] + "\n.worktrees/\n", true,
-			block + ".worktrees/\n"},
-		{"stray line, no header", ".rota/status.json\n.worktrees/\n", true,
-			".rota/status.json\n.worktrees/\n\n" + strings.Replace(block, ".rota/status.json\n", "", 1)},
+		{"complete", block + dirs, true, block + dirs},
+		{"slot worktrees only", block + "\n" + worktreesHeader + "\n.worktrees/\n", true,
+			block + "\n" + worktreesHeader + "\n.claude/worktrees/\n.worktrees/\n"},
+		{"older block lacks one line", withoutHits + dirs, true,
+			strings.Replace(withoutHits, ignoreLines[0]+"\n", ignoreLines[0]+"\n"+hitsLine+"\n", 1) + dirs},
+		{"header without managed lines", ignoreLines[0] + "\n" + dirs, true,
+			block + dirs},
+		{"stray line, no header", ".rota/status.json\n" + dirs, true,
+			".rota/status.json\n" + dirs + "\n" + strings.Replace(block, ".rota/status.json\n", "", 1)},
 		{"no trailing newline", "a", true, "a\n\n" + block + wt},
 	}
 	for _, c := range cases {
@@ -328,6 +331,24 @@ func TestInitIgnoresClaimedHitBuffer(t *testing.T) {
 	for _, p := range []string{".rota/knowledge-hits.jsonl", ".rota/knowledge-hits.jsonl.abc123.folding", ".rota/map/knowledge-hits.jsonl.abc123.folding"} {
 		if out, err := exec.Command("git", "-C", dir, "check-ignore", "-q", p).CombinedOutput(); err != nil {
 			t.Errorf("%s is not gitignored: %v %s", p, err, out)
+		}
+	}
+}
+
+// Cycle worktrees are ignored; the project's other .claude/ files are not.
+func TestInitIgnoresCycleWorktreesOnly(t *testing.T) {
+	dir := t.TempDir()
+	gittest.Init(t, dir, "main")
+	if _, err := Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]bool{
+		".claude/worktrees/rota/b01-x/": true,
+		".claude/settings.json":         false,
+		".claude/agents/reviewer.md":    false,
+	} {
+		if err := exec.Command("git", "-C", dir, "check-ignore", "-q", p).Run(); (err == nil) != want {
+			t.Errorf("%s ignored = %v, want %v", p, err == nil, want)
 		}
 	}
 }
