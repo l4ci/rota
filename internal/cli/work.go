@@ -144,7 +144,8 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		}
 		start := base
 		// Whoever stands on a milestone branch stacks on it on purpose.
-		if strings.HasPrefix(cur, ms.Branch("")) {
+		stacked := strings.HasPrefix(cur, ms.Branch(""))
+		if stacked {
 			base, start = cur, cur
 		} else if ok, err := r.Verify(ctx, base); err != nil {
 			return Result{}, gitErr(err)
@@ -228,6 +229,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			}
 		}
 
+		behind := false // the local base is behind start, its remote ref
 		var tool, own []string
 		artifacts := map[string][]string{}
 		if fresh {
@@ -239,14 +241,23 @@ func workStart(fs *flag.FlagSet) RunFunc {
 				return Result{Data: jsonx.Obj("dirty", user, "changed", false)},
 					Failed("uncommitted changes outside tool-generated siblings and rota's backlog files (%s); stash or commit before running /rota-work", strings.Join(user, ", "))
 			}
-			if cur != base {
+			if !stacked {
+				from, err := workRemoteStart(c, r, root, base, start)
+				if err != nil {
+					return Result{}, err
+				}
+				start, behind = from, from != start
+			}
+			if cur != start {
 				stuck, err := workStuck(ctx, r, root, base, start, tool, own, artifacts)
 				if err != nil {
 					return Result{}, err
 				}
 				if len(stuck) > 0 {
 					advice := "commit or stash them before running /rota-work"
-					if slices.ContainsFunc(stuck, func(p string) bool { return slices.Contains(own, p) }) {
+					if cur == base {
+						advice = "commit them here, then run: git merge " + start
+					} else if slices.ContainsFunc(stuck, func(p string) bool { return slices.Contains(own, p) }) {
 						// A commit here alone would leave the captured item off the base.
 						advice = "commit them here, then land " + workHere(cur) + " and update " + base + " before running /rota-work"
 					}
@@ -259,9 +270,13 @@ func workStart(fs *flag.FlagSet) RunFunc {
 				return Result{}, err
 			}
 			if len(absent) > 0 {
+				hint := "land " + workHere(cur) + " and update " + base + ", then run work start again"
+				if cur == base {
+					hint = "the item was removed there; to see that backlog here, run: git merge " + start
+				}
 				return Result{Data: jsonx.Obj("absent", absent, "changed", false)},
-					Failed("the backlog on %s does not hold %s, only %s does", base, strings.Join(absent, ", "), workHere(cur)).
-						WithHint("land " + workHere(cur) + " and update " + base + ", then run work start again")
+					Failed("the backlog on %s does not hold %s, only %s does", start, strings.Join(absent, ", "), workHere(cur)).
+						WithHint(hint)
 			}
 		}
 
@@ -290,7 +305,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		}
 		changed := claimed
 
-		swept := []string{}
+		swept, moved := []string{}, ""
 		if addWorktree {
 			// Recorded relative to the project root, where ship merge resolves it.
 			worktree = rotatree.CycleWorktreeRoot + "/" + branch
@@ -298,7 +313,24 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		if fresh {
 			// The sweep belongs on the base: on another cycle's branch it would hide
 			// a captured item, and its ID, from every later cycle.
-			if cur != base && len(tool)+len(own)+len(artifacts) > 0 {
+			sweep := len(tool)+len(own)+len(artifacts) > 0
+			switch {
+			case behind && (sweep || cur == base):
+				// One step, which workStuck checked: a file that differs only on the
+				// old base does not matter.
+				if err := workGit(ctx, r, "checkout", "-q", "--no-track", "-B", base, start); err != nil {
+					return Result{}, err
+				}
+				moved, start = start, base
+			case behind:
+				// The base moves too, or ship would count what landed as this cycle's
+				// work. git refuses while another work tree has it checked out.
+				if ok, err := r.Ok(ctx, "branch", "--no-track", "-f", base, start); err != nil {
+					return Result{}, gitErr(err)
+				} else if ok {
+					moved, start = start, base
+				}
+			case sweep && cur != base:
 				if err := workGit(ctx, r, "checkout", "-q", base); err != nil {
 					return Result{}, err
 				}
@@ -364,6 +396,9 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			parts = append(parts, it.id+" ("+it.claim+")")
 		}
 		text := "branch " + branch + "\nitems: " + strings.Join(parts, ", ")
+		if moved != "" {
+			text += "\n" + base + ": fast-forwarded to " + moved
+		}
 		if len(swept) > 0 {
 			// A swept backlog file may hold text the user typed: name what was committed.
 			text += "\ncommitted: " + strings.Join(swept, ", ")
@@ -554,6 +589,38 @@ func workClassify(ctx context.Context, r git.Repo, ids []string) (tool, own []st
 	return tool, own, artifacts, user, nil
 }
 
+// workRemoteStart fetches base and returns where a new branch starts: the remote
+// base when it is strictly ahead, because nothing moves the local base after a PR
+// lands on the forge, else start. The fetch is best effort, so it works offline.
+func workRemoteStart(c *Ctx, r git.Repo, root, base, start string) (string, error) {
+	ctx := c.Context()
+	remote, err := gitRemote(c, root)
+	if err != nil {
+		return "", err
+	}
+	name := strings.TrimPrefix(base, remote+"/") // git.baseBranch may name the remote ref
+	fetched, _ := r.Ok(ctx, "fetch", "-q", remote, "--", "+refs/heads/"+name+":refs/remotes/"+remote+"/"+name)
+	ref, ok := git.RemoteRef(ctx, r.Runner, r.Dir, remote, name)
+	if !ok {
+		return start, nil
+	}
+	if !fetched {
+		c.Warn("could not fetch %s; the new branch may lack what landed there since the last fetch", ref)
+	}
+	if start != base || base == ref {
+		return start, nil
+	}
+	if ahead := remoteBase(ctx, r, remote, base); ahead != base {
+		return ahead, nil
+	}
+	if held, err := r.IsAncestor(ctx, ref, base); err != nil {
+		return "", gitErr(err)
+	} else if !held {
+		c.Warn("%s and %s have diverged; the new branch starts at %s. To include what landed, run on %s: git merge %s", base, ref, base, base, ref)
+	}
+	return base, nil
+}
+
 // workStuck is the swept paths that cannot move from HEAD to start: the two
 // commits hold different versions, start lacks the source a sibling belongs to,
 // or none can be committed there, because another work tree has base checked out
@@ -569,7 +636,7 @@ func workStuck(ctx context.Context, r git.Repo, root, base, start string, tool, 
 	if path, _, err := workCheckout(ctx, r, root, r.Dir, base); err != nil || path != "" {
 		return swept, err
 	}
-	// A start other than base is origin's: checking out base creates the local branch.
+	// A start other than base is the remote's: base is created or moved there.
 	if start == base {
 		if ok, err := r.BranchExists(ctx, base); err != nil || !ok {
 			return swept, gitErr(err)

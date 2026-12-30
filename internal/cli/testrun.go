@@ -124,7 +124,7 @@ func testRun(fs *flag.FlagSet) RunFunc {
 
 // remoteBase prefers <name>/<base> over a local base it is strictly ahead of,
 // so a lagging local branch does not pull upstream commits into {files} or the
-// review span of a branch with no PR. It returns base when there is no such remote ref or local is not behind it.
+// review span of a branch with no PR, and work start does not cut a branch without them. It returns base when there is no such remote ref or local is not behind it.
 // It stays apart from git.RemoteBase on purpose: that one takes origin/<base>
 // whenever it exists, which suits "how far ahead is this branch" counts but
 // would widen both with commits the local base already holds.
