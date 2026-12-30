@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -263,19 +264,21 @@ func (r VerifyResult) detail() string {
 
 // scratchTree checks out sha detached in a temporary worktree of root, under
 // a <prefix>*/tree path the test harness's worktree guard ignores (rota-ci- or
-// rota-train-, see test/lib/isolate.sh). The caller runs cleanup.
-func (e Env) scratchTree(ctx context.Context, root, sha, prefix string) (dir string, cleanup func(), err error) {
+// rota-train-, see test/lib/isolate.sh). git works at top; the project's
+// commands run in dir, the project folder in it, as they do at root. The caller
+// runs cleanup.
+func (e Env) scratchTree(ctx context.Context, root, sha, prefix string) (top, dir string, cleanup func(), err error) {
 	tmp, err := os.MkdirTemp("", prefix)
 	if err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
-	dir = filepath.Join(tmp, "tree")
-	if out, code := e.runGit(ctx, root, "worktree", "add", "--detach", dir, sha); code != 0 {
+	top = filepath.Join(tmp, "tree")
+	if out, code := e.runGit(ctx, root, "worktree", "add", "--detach", top, sha); code != 0 {
 		os.RemoveAll(tmp)
-		return "", nil, fmt.Errorf("could not create the scratch worktree: %s", out)
+		return "", "", nil, fmt.Errorf("could not create the scratch worktree: %s", out)
 	}
-	return dir, func() {
-		e.cleanupGit(ctx, root, "worktree", "remove", "--force", dir)
+	return top, rotatree.InWorktree(root, top), func() {
+		e.cleanupGit(ctx, root, "worktree", "remove", "--force", top)
 		os.RemoveAll(tmp)
 		e.cleanupGit(ctx, root, "worktree", "prune")
 	}, nil
@@ -292,8 +295,8 @@ func (e Env) cleanupGit(ctx context.Context, dir string, args ...string) {
 	e.runGit(ctx, dir, args...)
 }
 
-// fullTier is the train's seam for the full tier: verify runs it on the tree
-// checked out in dir, with test.full here or on CI under test.fullWhere ci.
+// fullTier is the train's seam for the full tier: verify runs it in dir, the
+// project folder of the checked-out tree, with test.full here or on CI under test.fullWhere ci.
 // brokeMsg refuses the run before anything merges; err is a bad config.
 // onCI says the tier runs on CI.
 func (e Env) fullTier(ctx context.Context, root, name string, in gateInput) (verify func(dir string) (VerifyResult, error), onCI bool, brokeMsg string, err error) {

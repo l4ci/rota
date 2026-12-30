@@ -22,17 +22,17 @@ const IgnoreFile = ".gitignore"
 // still keeps it out of git status, classify and footprint overlap.
 const selfIgnore = "*\n"
 
-// TempRoot is the project temp root of the repository a common dir belongs
-// to: <main checkout>/.rota/tmp, so a worker's runs and the orchestrator's land
-// in one place. ok is false when there is no main checkout (a bare repository)
-// or it holds no .rota/ (not a rota project); callers then use the system temp
-// dir. It creates nothing.
+// TempRoot is the temp root of the project that holds dir: .rota/tmp in the main
+// checkout (MainProject), so a worker's runs and the orchestrator's land in one
+// place. ok is false when there is no main checkout (a bare repository) or it
+// does not hold the project; callers then use the system temp dir. It creates
+// nothing.
 //
 // A .rota or .rota/tmp that is a symlink (a tracked link, say) is no root: it
 // would steer workspaces, and the cleanup and reap anchored on the root, out
 // of the project.
-func TempRoot(commonDir string) (string, bool) {
-	main, ok := rotastate.MainCheckout(commonDir)
+func TempRoot(dir string) (string, bool) {
+	main, ok := MainProject(dir)
 	if !ok || !realDir(Dir(main)) {
 		return "", false
 	}
@@ -71,31 +71,18 @@ func EnclosingTempRoot(dir string) (string, bool) {
 	}
 }
 
-// FindTempRoot is the project temp root of the repository that holds dir, as
-// TempRoot names it: nothing is created, so a read-only caller (doctor, reap)
-// can use it where TempRootVia would make the directory. ok is false outside
-// a repository or rota project.
-func FindTempRoot(ctx context.Context, run git.Runner, dir string) (string, bool) {
-	cd, err := rotastate.CommonDirVia(ctx, run, dir)
-	if err != nil {
-		return "", false
-	}
-	return TempRoot(cd)
-}
-
-// TempRootVia is TempRoot for the repository that holds dir, created on first
+// TempRootVia is TempRoot, created on first
 // use (0700, self-ignoring) and symlink-resolved, so a caller can anchor on it
 // as an exact parent. ok is false with a nil error outside a repository or
 // rota project; err is a failure to create the root.
 func TempRootVia(ctx context.Context, run git.Runner, dir string) (string, bool, error) {
-	cd, err := rotastate.CommonDirVia(ctx, run, dir)
-	if errors.Is(err, rotastate.ErrNotRepo) {
+	// A failing git is an error here, not a reason to use the system temp dir.
+	if _, err := rotastate.CommonDirVia(ctx, run, dir); errors.Is(err, rotastate.ErrNotRepo) {
 		return "", false, nil
-	}
-	if err != nil {
+	} else if err != nil {
 		return "", false, err
 	}
-	root, ok := TempRoot(cd)
+	root, ok := TempRoot(dir)
 	if !ok {
 		return "", false, nil
 	}

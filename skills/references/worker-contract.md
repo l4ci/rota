@@ -96,7 +96,7 @@ Work only this task, then stop.
   commands (a merge through `gh`, `glab` or `rota tracker call`, force-push to another branch, `git reset --hard` outside your worktree,
   `git branch -D`, `git clean -f`) when `ROTA_SLOT` is set. It is a guardrail, not a boundary: do not
   route around a refusal, and Codex workers are not guarded.
-- Commit your own work, open the PR against `<base-branch>` (`/rota-ship` pushes it), then run `rota worker done <slot>` as the last action (add `--outcome`/`--summary-file` as in *Outcome*, and `--attempt <id>` only when your brief names an attempt id; from your worktree or the main checkout; it finds the pool through the git common dir and expands `{files}` in the slot's worktree). Never merge. `worker done` also warns, once, on every PR-body refusal the gate would raise (missing `## Approvals`/`## Rulings`/`## Assumptions`, Approvals against logged relays, `Closes` and partial-slice): fix them before the train.
+- Commit your own work, open the PR against `<base-branch>` (`/rota-ship` pushes it), then run `rota worker done <slot>` as the last action (add `--outcome`/`--summary-file` as in *Outcome*, and `--attempt <id>` only when your brief names an attempt id; from your worktree or the main checkout; it finds the pool in the main checkout and expands `{files}` in the project's folder of the slot's worktree). Never merge. `worker done` also warns, once, on every PR-body refusal the gate would raise (missing `## Approvals`/`## Rulings`/`## Assumptions`, Approvals against logged relays, `Closes` and partial-slice): fix them before the train.
 - Outcome. Say how the work ended: `rota worker done <slot> --outcome done|partial|failed
   --summary-file <f>`. The file is exactly three lines: what changed, what was found, what
   remains. `done`: every acceptance criterion is met and verified. `partial`: you opened a
@@ -159,7 +159,7 @@ Work only this task, then stop.
   production change and see it fail, recording the run itself: `rota proof record <ID> --
   <test command>` (it runs the command and writes the row, FAIL on a non-zero exit, so
   it exits 1 on the RED; that is expected), and the PASS row the same way after the
-  change. It runs from the repo root: name the package path (`go test ./internal/config`, not `./`, which can record a pass that tested nothing) and never pipe the command (the pipe's exit code replaces its own). Record every check through `rota proof record` so a row is measured, not
+  change. It runs from the project root: name the package path (`go test ./internal/config`, not `./`, which can record a pass that tested nothing) and never pipe the command (the pipe's exit code replaces its own). Record every check through `rota proof record` so a row is measured, not
   typed; `rota proof add` is for docs-only rows with no command. A test that passes before the change
   proves nothing: fix the test. So does one that fails on a build, compile or setup
   error (missing import, typo, undefined symbol): the RED must be a failed assertion. Write tests to `references/test-quality.md`. Docs and skill-only changes have no RED: say

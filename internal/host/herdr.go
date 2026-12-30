@@ -178,7 +178,7 @@ func (h *herdr) Spawn(ctx context.Context, o SpawnOpts) (string, error) {
 	ws := h.d.Getenv(envHerdrWorkspace)
 	var opened openedWorkspace
 	if o.LinkWorkspace {
-		switch opened, err = h.openLinked(ctx, h.d.Getenv(envHerdrWorkspace), o.Slot, o.Cwd); {
+		switch opened, err = h.openLinked(ctx, h.d.Getenv(envHerdrWorkspace), o.Slot, o.worktree()); {
 		case errors.Is(err, ErrUnsupported):
 			// A herdr without `worktree open`: the slot is a tab, not a failure.
 			fmt.Fprintf(h.d.Stderr, "rota: herdr cannot link workspaces; slot %s stays a tab\n", o.Slot)

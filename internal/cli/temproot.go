@@ -7,7 +7,7 @@ import (
 )
 
 // tempRootFor is where rota makes its own temp workspaces for work in dir: the
-// project temp root (<main checkout>/.rota/tmp, #2499; project true), else the
+// project temp root (.rota/tmp in the main checkout, #2499; project true), else the
 // system temp dir outside a rota project. Both come back symlink-resolved, so
 // cleanup can anchor on either as an exact parent. A dir inside a project temp
 // root (a prepared review tree, fenced from git) resolves to that root.

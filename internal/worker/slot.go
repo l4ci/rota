@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 // Slot is one entry of the registry's `slots` list. It owns the slot's field
@@ -41,6 +42,16 @@ func (s *Slot) Branch() string   { return jsonx.Str(s.o, "branch") }
 func (s *Slot) Worktree() string { return jsonx.Str(s.o, "worktree") }
 func (s *Slot) Base() string     { return jsonx.Str(s.o, "base") }
 func (s *Slot) Handle() string   { return jsonx.Str(s.o, "handle") }
+
+// ProjectDir is the folder of the project at root in the slot's worktree, where
+// its session and its commands run; Worktree is that worktree's git top. ""
+// without a worktree.
+func (s *Slot) ProjectDir(root string) string {
+	if s.Worktree() == "" {
+		return ""
+	}
+	return rotatree.InWorktree(root, s.Worktree())
+}
 
 // RoutedTag is the issue's milestone tag as assign read it when it routed the
 // slot (possibly ""), and ok false for a slot assigned before the tag was

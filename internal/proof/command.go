@@ -19,17 +19,26 @@ func HasFiles(cmds []string) bool {
 	return false
 }
 
+// QuoteFiles is what {files} expands to: each path single-quoted. A path that
+// starts with "-" gets a leading ./, or the command would read an option.
+func QuoteFiles(files []string) string {
+	quoted := make([]string, len(files))
+	for i, file := range files {
+		if strings.HasPrefix(file, "-") {
+			file = "./" + file
+		}
+		quoted[i] = shlex.QuoteAlways(file)
+	}
+	return strings.Join(quoted, " ")
+}
+
 // Commands spells commands as the shell lines that run and that proof rows
 // store. One argument is already a shell line; several are quoted separately.
 // Every {files} expands to the supplied paths, each single-quoted. A whole
 // {files} argument stays a list (and disappears for an empty file set).
 // Selecting the files belongs to the caller, not to proof.
 func Commands(files []string, cmds ...[]string) []string {
-	quoted := make([]string, len(files))
-	for i, file := range files {
-		quoted[i] = shlex.QuoteAlways(file)
-	}
-	list := strings.Join(quoted, " ")
+	list := QuoteFiles(files)
 	out := make([]string, len(cmds))
 	for i, args := range cmds {
 		out[i] = recordedCommand(args, list)

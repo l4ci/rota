@@ -62,6 +62,23 @@ func TestProjectTmpShellMatchesTempRootVia(t *testing.T) {
 			mkdir(t, filepath.Join(repo, "sub"))
 			return filepath.Join(repo, "sub")
 		},
+		"nested project from a worktree": func(t *testing.T) string {
+			repo := gittest.NewRepo(t, "main")
+			wt := filepath.Join(t.TempDir(), "wt")
+			gittest.Run(t, repo, "worktree", "add", "-q", wt, "-b", "other")
+			mkdir(t, filepath.Join(repo, ".rota"))
+			mkdir(t, filepath.Join(repo, "m", "app", ".rota"))
+			mkdir(t, filepath.Join(wt, "m", "app", ".rota"))
+			return filepath.Join(wt, "m", "app")
+		},
+		"nested project missing in main": func(t *testing.T) string {
+			repo := gittest.NewRepo(t, "main")
+			wt := filepath.Join(t.TempDir(), "wt")
+			gittest.Run(t, repo, "worktree", "add", "-q", wt, "-b", "other")
+			mkdir(t, filepath.Join(repo, ".rota"))
+			mkdir(t, filepath.Join(wt, "app", ".rota"))
+			return filepath.Join(wt, "app")
+		},
 		"no .rota": func(t *testing.T) string { return gittest.NewRepo(t, "main") },
 		"symlinked .rota": func(t *testing.T) string {
 			repo := gittest.NewRepo(t, "main")
@@ -130,6 +147,11 @@ func TestProjectTmpShellMatchesTempRootVia(t *testing.T) {
 				t.Fatalf("shell ok=%v (%q, %v), Go ok=%v (%q)", shOK, shRoot, shErr, ok, root)
 			}
 			shOut := observe(t, filepath.Dir(filepath.Dir(orDot(shRoot))), shRoot, shOK)
+			// The nested fixtures: both must pick the same one of two projects.
+			nested := filepath.Join("app", ".rota", "tmp")
+			if strings.HasSuffix(root, nested) != strings.HasSuffix(shRoot, nested) {
+				t.Errorf("shell root %q, Go root %q", shRoot, root)
+			}
 			if goOut != shOut {
 				t.Errorf("shell %+v, Go %+v", shOut, goOut)
 			}

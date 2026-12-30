@@ -176,7 +176,7 @@ func (e Env) PoolInit(ctx context.Context, root string, o InitOpts, acc *Account
 		if err != nil {
 			return res, fail(exitcode.ExitUnavailable, err.Error())
 		}
-		rows, err := e.slotDeps(ctx, root, name, abs, deps, portBase, width, true)
+		rows, err := e.slotDeps(ctx, root, name, rotatree.InWorktree(root, abs), deps, portBase, width, true)
 		res.Shared = append(res.Shared, rows...)
 		if err != nil {
 			return res, err

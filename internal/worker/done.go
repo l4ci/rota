@@ -4,10 +4,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/proof"
@@ -206,7 +206,7 @@ type doneBinding struct{ branch, pr string }
 // doneCurrentBranch resolves a split issue's next PR before any branch checks.
 // Only the snapshot changes here; markDone publishes it with the done event.
 func doneCurrentBranch(env Env, root, dir string, sl *Slot) error {
-	if wt := sl.Worktree(); wt == "" || dir != wt {
+	if sl.Worktree() == "" || dir != sl.ProjectDir(root) {
 		// doneDir fell back to the caller's checkout; it is not the worker's branch.
 		return nil
 	}
@@ -510,15 +510,14 @@ func unreadMailRefusal(s *Slot) error {
 	return e
 }
 
-// doneDir is the slot's worktree when it exists on disk, else fallback: the
-// tree whose HEAD is the slot branch.
-func doneDir(sl *Slot, fallback string) string {
-	if wt := sl.Worktree(); wt != "" {
-		if fi, err := os.Stat(wt); err == nil && fi.IsDir() {
-			return wt
-		}
+// doneDir is the project folder of the slot's worktree when it exists on disk,
+// else root: the tree whose HEAD is the slot branch, at the place where
+// `proof record` runs a check.
+func doneDir(sl *Slot, root string) string {
+	if dir := sl.ProjectDir(root); fsio.IsDir(dir) {
+		return dir
 	}
-	return fallback
+	return root
 }
 
 func doneGitErr(err error) error {

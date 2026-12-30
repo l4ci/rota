@@ -96,7 +96,7 @@ func reportWarnings(c *Ctx, warnings []string) {
 // has moved on. A branch spelling alone never proves ownership.
 func captureLandedCleanup(c *Ctx) func(context.Context, string, []string) ([]postgate.CleanupRequest, error) {
 	return func(ctx context.Context, root string, args []string) ([]postgate.CleanupRequest, error) {
-		root = c.deps().reapRoot(ctx, root)
+		root = reapRoot(root)
 		n := workerEnvCtx(c, ctx).LedgerRound(root)
 		if n <= 0 {
 			return nil, nil
@@ -142,7 +142,7 @@ func captureLandedCleanup(c *Ctx) func(context.Context, string, []string) ([]pos
 
 func applyLandedCleanup(c *Ctx) func(context.Context, string, postgate.CleanupRequest) postgate.CleanupResult {
 	return func(ctx context.Context, root string, req postgate.CleanupRequest) postgate.CleanupResult {
-		root = c.deps().reapRoot(ctx, root)
+		root = reapRoot(root)
 		result := postgate.CleanupResult{Request: req}
 		if err := worker.CheckRegistry(root); err != nil {
 			result.Warnings = append(result.Warnings, err.Error())

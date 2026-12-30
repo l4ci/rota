@@ -16,7 +16,7 @@ import (
 // doctorSessions reads the main checkout's registry, just as reap does from
 // a linked worker checkout. Snapshot and lease reads never close a session.
 func (d *Deps) doctorSessions(ctx context.Context, root string) (doctor.SessionState, error) {
-	root = d.reapRoot(ctx, root)
+	root = reapRoot(root)
 	reg, err := worker.LoadRegistry(root)
 	if err != nil {
 		return doctor.SessionState{}, err

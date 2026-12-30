@@ -139,13 +139,13 @@ func (e Env) Preflight(ctx context.Context, root, slot string, lp LaunchPlan) (h
 func (e Env) PreflightAs(ctx context.Context, root, slot string, lp LaunchPlan, account *string) (harness.Setup, error) {
 	e = e.WithDefaults()
 	h := lp.H
-	wt, current := "", ""
+	dir, current := "", ""
 	reg, err := LoadRegistry(root)
 	if err != nil {
 		return harness.Setup{}, err
 	}
 	if s := reg.Slot(slot); s != nil {
-		wt = s.Worktree()
+		dir = s.ProjectDir(root)
 	}
 	var accts []harness.HomeAccount
 	load := map[string]int{}
@@ -168,7 +168,7 @@ func (e Env) PreflightAs(ctx context.Context, root, slot string, lp LaunchPlan, 
 		current = *account
 	}
 	set, err := h.Preflight(ctx, e.probe(), harness.PreflightOpts{
-		Slot: slot, Launch: lp.Line, Host: host.CapabilitiesForKind(e.hostKind(root)).Harness, Worktree: wt,
+		Slot: slot, Launch: lp.Line, Host: host.CapabilitiesForKind(e.hostKind(root)).Harness, Worktree: dir,
 		CommonDir: func() (string, error) { return CommonDir(ctx, e.Git, root) },
 		Accounts:  accts, Account: current, Load: load,
 	})

@@ -13,7 +13,6 @@ import (
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/repos"
-	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -181,16 +180,15 @@ func slotMilestoneBase(c *Ctx) (string, error) {
 	if err != nil {
 		return "", nil
 	}
-	_, base, err := resolveSlotBase(c, root, "", slot)
+	_, base, err := resolveSlotBase(root, slot)
 	return base, err
 }
 
-// resolveSlotBase finds the slot's registry and routed milestone base. Hooks
-// supply their resolved project and common dir so payload cwd stays authoritative;
-// other callers can leave commonDir empty. Registry errors remain strict here:
-// probes may ignore them, while return and registry commands propagate them.
-func resolveSlotBase(c *Ctx, root, commonDir, slot string) (string, string, error) {
-	poolRoot, s, err := findSlot(c, root, commonDir, slot)
+// resolveSlotBase finds the slot's registry and routed milestone base. Registry
+// errors remain strict here: probes may ignore them, while return and registry
+// commands propagate them.
+func resolveSlotBase(root, slot string) (string, string, error) {
+	poolRoot, s, err := findSlot(root, slot)
 	if s != nil && s.HomeBase() != "" {
 		return poolRoot, s.Base(), err
 	}
@@ -198,14 +196,15 @@ func resolveSlotBase(c *Ctx, root, commonDir, slot string) (string, string, erro
 }
 
 // findSlot loads the registry holding slot, looking in the project root and
-// then in the main checkout when root is a worker worktree. It returns the
-// registry's root and the slot, nil when none holds it.
-func findSlot(c *Ctx, root, commonDir, slot string) (string, *worker.Slot, error) {
+// then in the main checkout's projects at and above it: a worker can stand in a
+// fixture or a second project that has a .rota/ of its own. Hooks pass the root
+// of their payload cwd, which stays authoritative. It returns the registry's
+// root and the slot, nil when none holds it.
+func findSlot(root, slot string) (string, *worker.Slot, error) {
 	if root == "" {
 		return root, nil, nil
 	}
-	poolRoot := root
-	for {
+	for _, poolRoot := range append([]string{root}, rotatree.MainProjects(root)...) {
 		reg, err := worker.LoadRegistry(poolRoot)
 		if err != nil {
 			return root, nil, err
@@ -213,18 +212,8 @@ func findSlot(c *Ctx, root, commonDir, slot string) (string, *worker.Slot, error
 		if s := reg.Slot(slot); s != nil {
 			return poolRoot, s, nil
 		}
-		if poolRoot != root {
-			return root, nil, nil
-		}
-		if commonDir == "" {
-			commonDir, _ = c.CommonDir(root)
-		}
-		main, ok := rotastate.MainCheckout(commonDir)
-		if !ok || main == root {
-			return root, nil, nil
-		}
-		poolRoot = main
 	}
+	return root, nil, nil
 }
 
 func gitBase(c *Ctx, args []string) (Result, error) {

@@ -191,11 +191,7 @@ func reviewCleanupRoots(c *Ctx) ([]string, error) {
 	if err != nil {
 		return roots, nil
 	}
-	cd, err := c.CommonDirCtx(c.Context(), dir)
-	if err != nil {
-		return roots, nil
-	}
-	if root, ok := rotatree.TempRoot(cd); ok {
+	if root, ok := rotatree.TempRoot(dir); ok {
 		if real, err := filepath.EvalSymlinks(root); err == nil {
 			roots = append(roots, real)
 		}
@@ -205,7 +201,7 @@ func reviewCleanupRoots(c *Ctx) ([]string, error) {
 
 // An explicit branch plus its exact tip fences two unrelated PRs at the same SHA.
 func reviewScratchOwners(c *Ctx, dir, branch, head string) ([]rotatree.ScratchOwner, error) {
-	root := c.deps().reapRoot(c.Context(), dir)
+	root := reapRoot(dir)
 	reg, err := worker.LoadRegistry(root)
 	if err != nil {
 		return nil, nil

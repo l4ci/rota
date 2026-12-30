@@ -11,7 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/reviewpolicy"
-	"github.com/l4ci/rota/internal/rotastate"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/verdict"
 )
@@ -74,10 +74,8 @@ func BuildReviewInputs(ctx context.Context, o ReviewInputOptions) (*ReviewInputs
 	} else {
 		reg := LoadRegistryTolerant(root)
 		if !reg.Exists {
-			if main, ok, err := rotastate.MainCheckoutVia(ctx, o.Git, root); err == nil && ok && main != root {
-				root = main
-				reg = LoadRegistryTolerant(root)
-			}
+			root = rotatree.MainRoot(root)
+			reg = LoadRegistryTolerant(root)
 		}
 		if key, ok := BranchIssue(o.Branch); ok {
 			target.Issue = key.String()

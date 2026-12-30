@@ -129,7 +129,7 @@ func (e Env) Refs(ctx context.Context, root string, o RefsOpts) (RefsResult, err
 		return res, nil
 	}
 
-	dir, cleanup, err := e.scratchTree(ctx, root, tip, "rota-refs-")
+	top, dir, cleanup, err := e.scratchTree(ctx, root, tip, "rota-refs-")
 	if err != nil {
 		return res, err
 	}
@@ -143,12 +143,13 @@ func (e Env) Refs(ctx context.Context, root string, o RefsOpts) (RefsResult, err
 	}
 	// A command that moved HEAD (a commit, a checkout) would put commits the
 	// look never approved under the pushed one: refuse, push nothing.
-	if head, code := e.git(dir, "rev-parse", "HEAD"); code != 0 || head != tip {
+	if head, code := e.git(top, "rev-parse", "HEAD"); code != 0 || head != tip {
 		res.Verdict = RefsOutside
 		res.Message = fmt.Sprintf("test.refs moved HEAD off the approved tip %s; nothing was committed", strutil.ShortSHA(tip))
 		return res, nil
 	}
-	out, code := e.git(dir, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
+	// Paths are from the top, as test.refsPattern reads them.
+	out, code := e.git(top, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
 	if code != 0 {
 		return res, fmt.Errorf("git status failed in the scratch tree: %s", out)
 	}
@@ -175,14 +176,14 @@ func (e Env) Refs(ctx context.Context, root string, o RefsOpts) (RefsResult, err
 		res.Message = "test.refs changed no files; nothing to commit"
 		return res, nil
 	}
-	if out, code := e.git(dir, append([]string{"add", "--"}, files...)...); code != 0 {
+	if out, code := e.git(top, append([]string{"add", "--"}, files...)...); code != 0 {
 		return res, fmt.Errorf("git add failed: %s", out)
 	}
-	if out, code := e.git(dir, "commit", "-q", "-m", fmt.Sprintf("Renew reference files on %s", rec.Branch)); code != 0 {
+	if out, code := e.git(top, "commit", "-q", "-m", fmt.Sprintf("Renew reference files on %s", rec.Branch)); code != 0 {
 		return res, fmt.Errorf("git commit failed: %s", out)
 	}
-	commit, _ := e.git(dir, "rev-parse", "HEAD")
-	if out, code := e.runGit(ctx, dir, "push", "-q", rem, commit+":refs/heads/"+rec.Branch); code != 0 {
+	commit, _ := e.git(top, "rev-parse", "HEAD")
+	if out, code := e.runGit(ctx, top, "push", "-q", rem, commit+":refs/heads/"+rec.Branch); code != 0 {
 		return res, fmt.Errorf("pushing %s to %s/%s failed: %s", strutil.ShortSHA(commit), rem, rec.Branch, strings.TrimSpace(out))
 	}
 	// The renewal is rota's own commit on the branch, not a fix: the look at

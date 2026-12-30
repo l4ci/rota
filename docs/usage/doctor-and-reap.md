@@ -136,8 +136,8 @@ Rounds leave behind merged branches, worktrees no slot owns, tabs with no agent 
 lease whose orchestrator died, and processes (test runners, headless browsers, dev servers) that
 outlived the worker or gate run that started them. `rota reap` finds them.
 
-In a linked worktree, `rota reap` and doctor's leftover hints act on the main checkout when it has
-`.rota/`: its slot registry, round config, worktree list and temp root. The result is the same as from
+In a linked worktree, `rota reap` and doctor's leftover hints act on the same project in the main
+checkout when it is there (its `.rota/` may lie in a subfolder of the repository): its slot registry, round config, worktree list and temp root. The result is the same as from
 the main checkout. So `rota reap --kind worktree --apply`, run from inside a clean worktree that no
 slot owns, removes that worktree, which is your shell's current directory.
 

@@ -43,9 +43,45 @@ func TestTempRootViaResolvesMainCheckoutAndIgnoresItself(t *testing.T) {
 	if out := gittest.Run(t, repo, "status", "--porcelain", "--untracked-files=all"); out != "" {
 		t.Errorf("git status shows the temp root:\n%s", out)
 	}
-	if got, ok := TempRoot(filepath.Join(real, ".git")); !ok || got != want {
+	if got, ok := TempRoot(real); !ok || got != want {
 		t.Errorf("TempRoot = %q, %v; want %q without creating", got, ok, want)
 	}
+}
+
+// A project below the repository top has its temp root in its own folder of the
+// main checkout. The nearest project wins when the top is one too.
+func TestTempRootViaOfANestedProject(t *testing.T) {
+	repo, err := filepath.EvalSymlinks(gittest.NewRepo(t, "main"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(t.TempDir(), "wt")
+	gittest.Run(t, repo, "worktree", "add", "-q", wt, "-b", "other")
+	for _, dir := range []string{"m/app/.rota", "m/app/pkg", "lib"} {
+		for _, top := range []string{repo, wt} {
+			if err := os.MkdirAll(filepath.Join(top, dir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := func(name, dir, want string) {
+		t.Helper()
+		got, ok, err := TempRootVia(context.Background(), git.Exec, dir)
+		if err != nil || ok != (want != "") || got != want {
+			t.Errorf("%s: TempRootVia = %q, %v, %v; want %q", name, got, ok, err, want)
+		}
+	}
+	app := filepath.Join(repo, "m", "app", ".rota", "tmp")
+	for name, top := range map[string]string{"main": repo, "worktree": wt} {
+		check(name+" project", filepath.Join(top, "m", "app"), app)
+		check(name+" folder in it", filepath.Join(top, "m", "app", "pkg"), app)
+		check(name+" folder beside it", filepath.Join(top, "lib"), "")
+	}
+	if err := os.Mkdir(filepath.Join(repo, ".rota"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	check("mixed, nested project", filepath.Join(wt, "m", "app"), app)
+	check("mixed, rest of the repository", filepath.Join(wt, "lib"), filepath.Join(repo, ".rota", "tmp"))
 }
 
 func TestTempRootViaWithoutProjectFallsBack(t *testing.T) {
@@ -153,27 +189,27 @@ func TestEnclosingTempRoot(t *testing.T) {
 	}
 }
 
-func TestFindTempRootNamesTheRootWithoutCreatingIt(t *testing.T) {
+func TestTempRootNamesTheRootWithoutCreatingIt(t *testing.T) {
 	repo := gittest.NewRepo(t, "main")
 	real, err := filepath.EvalSymlinks(repo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := FindTempRoot(context.Background(), git.Exec, repo); ok {
-		t.Errorf("repo without .rota: FindTempRoot = %q, want no root", got)
+	if got, ok := TempRoot(repo); ok {
+		t.Errorf("repo without .rota: TempRoot = %q, want no root", got)
 	}
 	if err := os.Mkdir(filepath.Join(repo, ".rota"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	want := filepath.Join(real, ".rota", "tmp")
-	if got, ok := FindTempRoot(context.Background(), git.Exec, repo); !ok || got != want {
-		t.Errorf("FindTempRoot = %q, %v; want %q", got, ok, want)
+	if got, ok := TempRoot(repo); !ok || got != want {
+		t.Errorf("TempRoot = %q, %v; want %q", got, ok, want)
 	}
 	if _, err := os.Lstat(want); !os.IsNotExist(err) {
-		t.Errorf("FindTempRoot created the root: %v", err)
+		t.Errorf("TempRoot created the root: %v", err)
 	}
-	if got, ok := FindTempRoot(context.Background(), git.Exec, t.TempDir()); ok {
-		t.Errorf("outside a repo: FindTempRoot = %q, want no root", got)
+	if got, ok := TempRoot(t.TempDir()); ok {
+		t.Errorf("outside a repo: TempRoot = %q, want no root", got)
 	}
 }
 

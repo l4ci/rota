@@ -28,9 +28,10 @@ func prFromSubject(subject string) string {
 }
 
 // bisectBase reruns the tip, then finds the first red first-parent commit.
+// It checks out at top and tests in dir, the project folder.
 // Empty culprit with a passing retry means the original failure was a flake.
 // The retry result preserves the actual evidence for flake-ledger recording.
-func (e Env) bisectBase(ctx context.Context, scratch string, commits, cmds []string) (culprit string, retry VerifyResult, err error) {
+func (e Env) bisectBase(ctx context.Context, top, dir string, commits, cmds []string) (culprit string, retry VerifyResult, err error) {
 	if len(commits) == 0 || len(cmds) == 0 {
 		return "", retry, fmt.Errorf("base diagnosis requires commits and failed commands")
 	}
@@ -38,13 +39,13 @@ func (e Env) bisectBase(ctx context.Context, scratch string, commits, cmds []str
 		if err := ctx.Err(); err != nil {
 			return VerifyResult{}, err
 		}
-		if _, code := e.runGit(ctx, scratch, "checkout", "--detach", "--force", sha); code != 0 {
+		if _, code := e.runGit(ctx, top, "checkout", "--detach", "--force", sha); code != 0 {
 			if err := ctx.Err(); err != nil {
 				return VerifyResult{}, err
 			}
 			return VerifyResult{}, fmt.Errorf("cannot check out base diagnosis commit %s", sha)
 		}
-		r, err := e.RunVerify(ctx, cmds, scratch)
+		r, err := e.RunVerify(ctx, cmds, dir)
 		if r.LogPath != "" {
 			os.Remove(r.LogPath)
 		}
@@ -73,7 +74,7 @@ func (e Env) bisectBase(ctx context.Context, scratch string, commits, cmds []str
 	return commits[lo], retry, nil
 }
 
-func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts, res BaseCheck, anchor baseAnchor, cfg GateConfig, first VerifyResult) (BaseCheck, error) {
+func (e Env) diagnoseBase(ctx context.Context, root, top, dir string, o BaseCheckOpts, res BaseCheck, anchor baseAnchor, cfg GateConfig, first VerifyResult) (BaseCheck, error) {
 	var cmds []string
 	scopes := map[string]string{}
 	for _, command := range first.Failed {
@@ -93,7 +94,7 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 	if anchor.SHA != "" {
 		args = append(args, "^"+anchor.SHA)
 	}
-	history, code := e.runGit(ctx, dir, args...)
+	history, code := e.runGit(ctx, top, args...)
 	if code != 0 {
 		return res, fmt.Errorf("cannot resolve base diagnosis range")
 	}
@@ -104,7 +105,7 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 	if emptyRange {
 		commits = []string{o.BaseSHA}
 	}
-	culprit, retry, err := e.bisectBase(ctx, dir, commits, cmds)
+	culprit, retry, err := e.bisectBase(ctx, top, dir, commits, cmds)
 	if err != nil {
 		return res, err
 	}
@@ -116,14 +117,14 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 	}
 	// Freeze and recovery helpers derive their SHA from HEAD, so restore the
 	// pinned tip after bisecting without creating another scratch worktree.
-	if _, code := e.runGit(ctx, dir, "checkout", "--detach", "--force", o.BaseSHA); code != 0 {
+	if _, code := e.runGit(ctx, top, "checkout", "--detach", "--force", o.BaseSHA); code != 0 {
 		return res, fmt.Errorf("cannot restore checked base tip")
 	}
 	if err := ctx.Err(); err != nil {
 		return res, err
 	}
 	if culprit == "" {
-		tree, code := e.runGit(ctx, dir, "rev-parse", "HEAD^{tree}")
+		tree, code := e.runGit(ctx, top, "rev-parse", "HEAD^{tree}")
 		if code != 0 {
 			return res, fmt.Errorf("cannot resolve flaky base tree")
 		}
@@ -142,7 +143,7 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 				return res, err
 			}
 		}
-		if err := e.endBaseOverride(ctx, dir, o.Base); err != nil {
+		if err := e.endBaseOverride(ctx, top, o.Base); err != nil {
 			return res, err
 		}
 		verdict := "flake"
@@ -154,7 +155,7 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 		res.Verdict, res.Changed = "flake", true
 		return res, nil
 	}
-	subject, code := e.runGit(ctx, dir, "show", "-s", "--format=%s", culprit)
+	subject, code := e.runGit(ctx, top, "show", "-s", "--format=%s", culprit)
 	if code != 0 {
 		return res, fmt.Errorf("cannot read culprit commit subject")
 	}
@@ -165,7 +166,7 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 	if err := ctx.Err(); err != nil {
 		return res, err
 	}
-	previous, err := landfreeze.Load(ctx, e.Git, dir)
+	previous, err := landfreeze.Load(ctx, e.Git, top)
 	if err != nil {
 		return res, err
 	}
@@ -181,7 +182,7 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 		}
 	}
 	if previous != nil && previous.Base == o.Base && !previous.Active && previous.BaseCheckOverride {
-		if err := e.updateFreeze(ctx, dir, func(r *landfreeze.Record, readErr error) (*landfreeze.Record, error) {
+		if err := e.updateFreeze(ctx, top, func(r *landfreeze.Record, readErr error) (*landfreeze.Record, error) {
 			if readErr != nil {
 				return nil, readErr
 			}
@@ -191,7 +192,7 @@ func (e Env) diagnoseBase(ctx context.Context, root, dir string, o BaseCheckOpts
 		}); err != nil {
 			return res, err
 		}
-	} else if err := e.freezeLandedFailure(ctx, dir, o.Base, []string{pr}, first.Failed); err != nil {
+	} else if err := e.freezeLandedFailure(ctx, top, o.Base, []string{pr}, first.Failed); err != nil {
 		return res, err
 	}
 	if !duplicate {

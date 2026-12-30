@@ -134,8 +134,14 @@ func (runner gateRun) stepTier(result landing.GateResult, target GateTarget, for
 	plan := planTier(tierPlanInput{
 		Subject: g.o.Slot, Base: g.o.Base, Span: span, Cfg: g.in.cfg, Tier: tier.Tier, Reason: tier.Reason, CI: g.ci != nil,
 		// Deleted files stay in: a removed file's package and its dependents must run.
-		ListFiles: func() ([]string, error) { return git.DiffFiles(g.ctx, g.e.Git, g.root, span) },
-		Frozen:    func() bool { return g.e.repairNeedsFullTiers(g.ctx, g.root, g.o.Base) },
+		ListFiles: func() ([]string, error) {
+			files, err := git.DiffFiles(g.ctx, g.e.Git, g.root, span)
+			if err != nil {
+				return nil, err
+			}
+			return tierFiles(g.root, files)
+		},
+		Frozen: func() bool { return g.e.repairNeedsFullTiers(g.ctx, g.root, g.o.Base) },
 	})
 	g.res.Tier, g.res.TierReason = string(plan.Tier), plan.Reason
 	if plan.Note != "" {
@@ -235,16 +241,16 @@ func (g *gateRun) verifyFirst(what string, check func(dir, sha string) (bool, er
 	if g.in.cfg.where == WhereCI {
 		prefix = "rota-ci-"
 	}
-	dir, cleanup, err := g.e.scratchTree(g.ctx, g.root, baseSHA, prefix)
+	top, dir, cleanup, err := g.e.scratchTree(g.ctx, g.root, baseSHA, prefix)
 	if err != nil {
 		return g.broke(err.Error())
 	}
 	defer cleanup()
-	sha, done := g.mergeLocal(dir)
+	sha, done := g.mergeLocal(top)
 	if done {
 		return true, nil
 	}
-	tree, _ := g.git(dir, "rev-parse", "HEAD^{tree}")
+	tree, _ := g.git(top, "rev-parse", "HEAD^{tree}")
 	g.res.SHA = strutil.ShortSHA(sha)
 	g.res.MergeCommit = g.res.SHA
 	if done, err := check(dir, sha); done || err != nil {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/proc"
+	"github.com/l4ci/rota/internal/shlex"
 )
 
 const orcaEmptyReady = "OpenAI Codex\nmodel: gpt-5.3-codex high\n› "
@@ -572,5 +573,26 @@ func TestOrcaFailedIdentityWriteLeavesNoTornFile(t *testing.T) {
 		if strings.HasSuffix(p, ".json") {
 			t.Fatalf("torn identity file left: %s", p)
 		}
+	}
+}
+
+// Orca opens a terminal only at a worktree's top, so the launch itself moves to
+// a project below it. The handle keeps the top, where its evidence lives.
+func TestOrcaSpawnNestedProject(t *testing.T) {
+	f := newOrcaFake(t)
+	app := filepath.Join(f.cwd, "it's app")
+	handle, err := New(Orca, f.deps()).Spawn(context.Background(), SpawnOpts{Session: "r", Slot: "ben", Cwd: app, Worktree: f.cwd, Launch: "codex", Env: []string{"ROTA_SLOT=ben"}, BootTimeout: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	words, err := shlex.Split(f.command)
+	if err != nil || len(words) != 3 {
+		t.Fatalf("command %q: %v", f.command, err)
+	}
+	if want := "; cd " + shlex.QuoteAlways(app) + " && ROTA_SLOT='ben' exec codex"; !strings.HasSuffix(words[2], want) {
+		t.Errorf("launch %q, want it to end in %q", words[2], want)
+	}
+	if agents, err := New(Orca, f.deps()).Capabilities().Snapshotter.Snapshot(context.Background()); err != nil || len(agents) != 1 || agents[0].Handle() != handle {
+		t.Errorf("the slot's handle is lost from the snapshot: %+v %v", agents, err)
 	}
 }

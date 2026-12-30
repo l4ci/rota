@@ -174,7 +174,7 @@ func (e Env) baseMerges(root string, rec landing.Integration, merged, base strin
 // tree and pushes the result; it answers the new tip (tip itself when the
 // branch already holds base). A plain push: a fix pushed meanwhile is never lost.
 func (e Env) mergeBaseInto(ctx context.Context, root, rem string, rec landing.Integration, tip, base string) (string, error) {
-	scratch, cleanup, err := e.scratchTree(ctx, root, tip, "rota-restack-")
+	scratch, _, cleanup, err := e.scratchTree(ctx, root, tip, "rota-restack-")
 	if err != nil {
 		return "", err
 	}

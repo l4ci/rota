@@ -16,6 +16,8 @@ import (
 
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/proof"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/shlex"
 )
 
@@ -78,7 +80,7 @@ func (e Env) checkVacuous(ctx context.Context, root, before, after string, c vac
 		}
 		if c.pattern.MatchString(file) {
 			// Deleted tests have nothing to run; retain every other changed test file.
-			out, code := e.runGit(ctx, root, "--literal-pathspecs", "ls-tree", "-z", "--name-only", after, "--", file)
+			out, code := e.runGit(ctx, root, "--literal-pathspecs", "ls-tree", "--full-tree", "-z", "--name-only", after, "--", file)
 			if code != 0 {
 				return vacuousResult{}, fmt.Errorf("could not inspect changed test %s: %s", file, out)
 			}
@@ -89,13 +91,16 @@ func (e Env) checkVacuous(ctx context.Context, root, before, after string, c vac
 			production = append(production, file)
 		}
 	}
+	// The commands run in the project folder and select its tests only; the
+	// revert below covers the whole merge.
+	tests = rotatree.ProjectFiles(root, tests)
 	if len(tests) == 0 {
 		return vacuousResult{note: "VACUOUS-SKIP — no added or changed test files (or docs/skills only)"}, nil
 	}
 	if len(production) == 0 {
 		return vacuousResult{note: "VACUOUS-SKIP — no non-test changes to revert: " + strings.Join(tests, ", ")}, nil
 	}
-	dir, cleanup, err := e.scratchTree(ctx, root, after, "rota-train-vacuous-")
+	top, dir, cleanup, err := e.scratchTree(ctx, root, after, "rota-train-vacuous-")
 	if err != nil {
 		return vacuousResult{}, err
 	}
@@ -122,7 +127,7 @@ func (e Env) checkVacuous(ctx context.Context, root, before, after string, c vac
 	// restore handles additions, deletions, modes and renames (diff uses no-renames).
 	args := append([]string{"--literal-pathspecs", "restore", "--source=" + before, "--staged", "--worktree", "--"}, production...)
 	if len(production) > 0 {
-		if out, code := e.runGit(ctx, dir, args...); code != 0 {
+		if out, code := e.runGit(ctx, top, args...); code != 0 {
 			return vacuousResult{}, fmt.Errorf("could not revert non-test changes: %s", out)
 		}
 	}
@@ -201,7 +206,7 @@ func expandTestTemplate(template string, files, packages, names []string) string
 		return strings.Join(out, " ")
 	}
 	re := "^(" + strings.Join(names, "|") + ")$"
-	return strings.NewReplacer("{files}", quote(files), "{packages}", quote(packages), "{tests}", shlex.QuoteAlways(re)).Replace(template)
+	return strings.NewReplacer("{files}", proof.QuoteFiles(files), "{packages}", quote(packages), "{tests}", shlex.QuoteAlways(re)).Replace(template)
 }
 
 func (g *gateRun) vacuousRun(before, after string) (bool, error) {
