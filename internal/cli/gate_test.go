@@ -375,7 +375,8 @@ func TestReleasePublishFinishesTheDraft(t *testing.T) {
 		"no signatures": draft(`[{"name":"rota_linux_amd64"},{"name":"rota_linux_arm64"},{"name":"rota_darwin_amd64"},{"name":"rota_darwin_arm64"},{"name":"checksums.txt"}]`),
 		"no checksums sig": draft(`[{"name":"rota_linux_amd64"},{"name":"rota_linux_arm64"},{"name":"rota_darwin_amd64"},{"name":"rota_darwin_arm64"},{"name":"checksums.txt"},` +
 			`{"name":"rota_linux_amd64.minisig"},{"name":"rota_linux_arm64.minisig"},{"name":"rota_darwin_amd64.minisig"},{"name":"rota_darwin_arm64.minisig"}]`),
-		"tarballs only": draft(`[{"name":"rota_1.0.0_linux_amd64.tar.gz"},{"name":"rota_1.0.0_linux_arm64.tar.gz"},{"name":"rota_1.0.0_darwin_amd64.tar.gz"},{"name":"rota_1.0.0_darwin_arm64.tar.gz"},{"name":"checksums.txt"}]`),
+		"unsigned tarball": draft(strings.TrimSuffix(releaseAllAssets, "]") + `,{"name":"rota_1.0.0_linux_amd64.tar.gz"}]`),
+		"tarballs only":    draft(`[{"name":"rota_1.0.0_linux_amd64.tar.gz"},{"name":"rota_1.0.0_linux_arm64.tar.gz"},{"name":"rota_1.0.0_darwin_amd64.tar.gz"},{"name":"rota_1.0.0_darwin_arm64.tar.gz"},{"name":"checksums.txt"}]`),
 	} {
 		o, f, work := publish(t, true, rotaAssetsConfig, view)
 		if o.code != 3 || len(f.calls) != 1 {

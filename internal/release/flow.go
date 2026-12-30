@@ -41,15 +41,21 @@ func Goreleaser(dir string) string {
 	return ""
 }
 
-// missing lists the required assets a draft does not hold yet.
+// missing lists what a draft still lacks: each required asset and, when the
+// list names a .minisig, the signature of every attached asset. That covers
+// assets an exact name cannot, such as a tarball with the version in its name.
 func missing(required, attached []string) []string {
-	var out []string
-	for _, want := range required {
-		if !slices.Contains(attached, want) {
-			out = append(out, want)
+	const sig = ".minisig"
+	isSig := func(a string) bool { return strings.HasSuffix(a, sig) }
+	want := slices.Clone(required)
+	if slices.ContainsFunc(required, isSig) {
+		for _, a := range attached {
+			if !isSig(a) && !slices.Contains(want, a+sig) {
+				want = append(want, a+sig)
+			}
 		}
 	}
-	return out
+	return slices.DeleteFunc(want, func(a string) bool { return slices.Contains(attached, a) })
 }
 
 // usable reports whether publish should edit an existing release. A draft must
@@ -198,7 +204,8 @@ func PlanPush(ctx context.Context, p PushPorts, r PushRequest) (PushPlan, error)
 }
 
 // PublishRequest is one publish. Draft is whether a draft was asked for. Assets
-// is the project's release.assets: the names a draft must hold, empty for no check.
+// is the project's release.assets: the names a draft must hold (see missing), empty
+// for no check.
 type PublishRequest struct {
 	Dir, Tag string
 	Draft    bool

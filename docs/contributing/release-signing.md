@@ -2,7 +2,7 @@
 
 Release assets are signed with [minisign](https://jedisct1.github.io/minisign/). `install.sh` verifies `rota_<os>_<arch>` against `rota_<os>_<arch>.minisig` using the public key embedded in the script, then checks the sha256 as before. With minisign installed, nothing is installed without a valid signature. Without minisign, `install.sh` verifies the sha256 only and warns that the signature was not checked; `--strict` or `ROTA_STRICT=1` restores the fail-closed behaviour (see [install](../install.md)).
 
-The release workflow (`.github/workflows/release.yml`) signs every uploaded file (binaries, tarballs, `checksums.txt`) through the `signs:` block in `.goreleaser.yaml`. It reads the key from the Actions secret `MINISIGN_SECRET_KEY`. `rota release publish` finishes the draft only when it holds every file in `release.assets` (`.rota/config.json`): the four binaries, `checksums.txt` and their signatures. The tarball names carry the version, so neither the tarballs nor their signatures are in that list.
+The release workflow (`.github/workflows/release.yml`) signs every uploaded file (binaries, tarballs, `checksums.txt`) through the `signs:` block in `.goreleaser.yaml`. It reads the key from the Actions secret `MINISIGN_SECRET_KEY`. `rota release publish` finishes the draft only when it holds every file in `release.assets` (`.rota/config.json`): the four binaries, `checksums.txt` and their signatures. The tarball names carry the version, so they are not in that list, but because it names `.minisig` files every attached asset must be signed, tarballs included.
 
 Current key id: `2153154F7AA18B5D`. The public key is the `ROTA_MINISIGN_PUBKEY` line at the top of `install.sh`.
 

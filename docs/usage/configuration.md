@@ -1064,10 +1064,14 @@ In [umbrella mode](umbrella-mode.md) the one value applies to every sub-repo and
 - **Type:** list of strings
 - **Default:** `[]` (no asset check)
 
-Exact names of the assets a GitHub draft release must hold before `rota release publish` finishes it. While one is missing, the verb exits 3 and names it, so you can wait for the release workflow. List a signature or checksum file like any other asset. Names are literal: there are no globs or version placeholders. In [umbrella mode](umbrella-mode.md) the one list applies to every sub-repo.
+Exact names of the assets a GitHub draft release must hold before `rota release publish` finishes it. While one is missing, the verb exits 3 and names it, so you can wait for the release workflow. Names are literal: there are no globs or version placeholders.
+
+When the list names at least one `.minisig` file, the project signs its assets, so every attached asset needs its `.minisig` too, also one that is not in the list (a tarball with the version in its name). When it names none, no signature is required.
+
+In [umbrella mode](umbrella-mode.md) the one list applies to every sub-repo.
 
 ```json
-{ "release": { "assets": ["myapp_linux_amd64", "myapp_linux_amd64.minisig", "checksums.txt"] } }
+{ "release": { "assets": ["myapp_linux_amd64", "myapp_linux_amd64.minisig", "checksums.txt", "checksums.txt.minisig"] } }
 ```
 
 ## release.confirmLargePushCommits

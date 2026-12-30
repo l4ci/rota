@@ -204,6 +204,20 @@ func TestPlanPublish(t *testing.T) {
 	if _, err := PlanPublish(ctx, onOrigin, partial, req); exitOf(t, err) != exitcode.ExitResolution || !strings.HasSuffix(err.Error(), " lacks app_linux.sig") {
 		t.Errorf("draft without a listed asset: %v", err)
 	}
+	signs := PublishRequest{Dir: req.Dir, Tag: req.Tag, Assets: []string{"app", "app.minisig"}}
+	tarball := func(more ...string) fakeForge {
+		return fakeForge{checked: true, rel: tracker.Release{Found: true, IsDraft: true, Assets: append([]string{"app", "app.minisig", "app_1.2.3.tar.gz"}, more...)}}
+	}
+	if _, err := PlanPublish(ctx, onOrigin, tarball(), signs); exitOf(t, err) != exitcode.ExitResolution || !strings.HasSuffix(err.Error(), " lacks app_1.2.3.tar.gz.minisig") {
+		t.Errorf("unsigned unlisted asset of a project that signs: %v", err)
+	}
+	if ex, err := PlanPublish(ctx, onOrigin, tarball("app_1.2.3.tar.gz.minisig"), signs); err != nil || !ex {
+		t.Errorf("signed unlisted asset: %v %v", ex, err)
+	}
+	unsigned := PublishRequest{Dir: req.Dir, Tag: req.Tag, Assets: []string{"app"}}
+	if ex, err := PlanPublish(ctx, onOrigin, tarball(), unsigned); err != nil || !ex {
+		t.Errorf("a list without .minisig asks for no signature: %v %v", ex, err)
+	}
 	live := fakeForge{checked: true, drafts: true, rel: tracker.Release{Found: true, Assets: all}}
 	draft := PublishRequest{Dir: req.Dir, Tag: req.Tag, Draft: true}
 	if _, err := PlanPublish(ctx, onOrigin, live, draft); exitOf(t, err) != exitcode.ExitRefused || !strings.Contains(err.Error(), "already published") {
