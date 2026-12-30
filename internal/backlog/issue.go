@@ -170,8 +170,7 @@ func oneLine(s string) string {
 
 // issueTitle cleans the tracker title while preserving its punctuation for bullets.
 func issueTitle(title string) string {
-	title = oneLine(strings.ReplaceAll(title, "*", ""))
-	if title == "" {
+	if title = bulletTitle(title); title == "" {
 		return "(untitled)"
 	}
 	return title
@@ -183,9 +182,6 @@ func displayTitle(title string) string {
 }
 
 var spaceRun = regexp.MustCompile(`[` + pystr.SpaceClass + `]+`)
-
-// kv is one rendered field, in render order.
-type kv struct{ name, value string }
 
 // blockFields are the fields that live in the issue body block: everything the
 // tracker does not supply (Milestone, Detail).
@@ -204,27 +200,27 @@ func milestone(is Issue, block map[string]string) string {
 }
 
 // fields renders the field values in canonical order, Milestone first (_fields).
-func (b *Issues) fields(is Issue, block map[string]string) []kv {
-	var out []kv
+func (b *Issues) fields(is Issue, block map[string]string) []Field {
+	var out []Field
 	if ms := milestone(is, block); ms != "" {
-		out = append(out, kv{"Milestone", ms})
+		out = append(out, Field{"Milestone", ms})
 	}
 	for _, name := range blockFields {
 		if v := block[name]; v != "" {
 			if name == "Related" {
 				v = bracketIDs(v)
 			}
-			out = append(out, kv{name, v})
+			out = append(out, Field{name, v})
 		}
 	}
 	if b.Repo != "" {
 		for i := range out {
-			if out[i].name == "Repos" {
-				out[i].value = b.Repo
+			if out[i].Name == "Repos" {
+				out[i].Value = b.Repo
 				return out
 			}
 		}
-		out = append(out, kv{"Repos", b.Repo})
+		out = append(out, Field{"Repos", b.Repo})
 	}
 	return out
 }
@@ -266,16 +262,6 @@ func bracketIDs(v string) string {
 func (b *Issues) bulletInner(is Issue) string {
 	letter := b.Letter(is)
 	text, block, _ := ParseFieldsBlock(is.Body)
-	title := issueTitle(is.Title)
-	if last, _ := utf8.DecodeLastRuneInString(title); !strings.ContainsRune(".!?", last) {
-		title += "."
-	}
-	head := "**[" + refTag(letter, is) + "] "
-	if tag := b.tag(is, letter); tag != "" {
-		head += "[" + tag + "] "
-	}
-	head += title + "**"
-
 	desc := ""
 	for _, p := range paraSplit.Split(text, -1) {
 		if pystr.Strip(p) != "" {
@@ -286,14 +272,7 @@ func (b *Issues) bulletInner(is Issue) string {
 	if utf8.RuneCountInString(desc) > 200 {
 		desc = pystr.Rstrip(strutil.Clip(desc, 199)) + "…"
 	}
-	parts := []string{head}
-	if desc != "" {
-		parts = append(parts, desc)
-	}
-	for _, f := range b.fields(is, block) {
-		parts = append(parts, f.name+": "+f.value)
-	}
-	return strings.Join(parts, " ")
+	return openInner(refTag(letter, is), b.tag(is, letter), issueTitle(is.Title), desc, b.fields(is, block))
 }
 
 var paraSplit = regexp.MustCompile(`\n[` + pystr.SpaceClass + `]*\n`)
@@ -497,7 +476,7 @@ func (b *Issues) item(is Issue) *Item {
 	}
 	it.closing, _ = b.Tracker.(closingConvention)
 	for _, f := range b.fields(is, block) {
-		it.Fields.set(strings.ToLower(f.name), f.value)
+		it.Fields.set(strings.ToLower(f.Name), f.Value)
 	}
 	it.Fields.Detail = is.URL
 	if it.Closed {

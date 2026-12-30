@@ -101,6 +101,16 @@ func OwnKinds() []KindInfo {
 	return out
 }
 
+// ProjectKey is the prefix of the issue keys s.Source mints (PROJ of PROJ-123);
+// "" when the source numbers its issues or keeps them in a file.
+func (s Settings) ProjectKey() string {
+	k, ok := ownKindFor(s.Source)
+	if !ok {
+		return ""
+	}
+	return *k.field(&s)
+}
+
 // IsOwnSource is whether source names a registered own-tracker kind, whose
 // issues are addressed by tracker key rather than by number.
 func IsOwnSource(source string) bool {

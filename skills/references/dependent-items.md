@@ -10,7 +10,7 @@ Point at open items only. A closed dependency is satisfied already: leave it out
 
 ## How
 
-Pass `--depends-on` to `rota item create`; it writes the `## Depends on` section (`#N`, or an ID like `B07` on the file backend) so the skill never hand-writes it:
+Pass `--depends-on` to `rota item create`; it writes the `## Depends on` section (`#N`, a key like `PROJ-123` on Jira, Linear or It's a Plan, or an ID like `B07` on the file backend) so the skill never hand-writes it:
 
 ```bash
 A=$(rota item create --json --kind tasks --title "Add the new helper" | jq -r .data.id)

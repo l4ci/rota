@@ -322,6 +322,34 @@ type Bullet struct {
 	Rest  string // everything after the closing "**": description and fields
 }
 
+// bulletTitle is title as a bullet can carry it: one line, without the '*' the
+// title group of OpenRe stops at.
+func bulletTitle(title string) string {
+	return oneLine(strings.ReplaceAll(title, "*", ""))
+}
+
+// openInner renders an open bullet without its "- ", the shape ParseOpen and
+// ParseFields read back: `**[B07] [P1] Title.** desc Name: value ...`. title is
+// a bulletTitle; desc is folded because a bullet is one line.
+func openInner(id, tag, title, desc string, fields []Field) string {
+	head := "**[" + id + "] "
+	if tag != "" {
+		head += "[" + tag + "] "
+	}
+	head += title
+	if last, _ := utf8.DecodeLastRuneInString(title); !strings.ContainsRune(".!?", last) {
+		head += "."
+	}
+	parts := []string{head + "**"}
+	if desc = oneLine(desc); desc != "" {
+		parts = append(parts, desc)
+	}
+	for _, f := range fields {
+		parts = append(parts, f.Name+": "+f.Value)
+	}
+	return strings.Join(parts, " ")
+}
+
 // ParseOpen parses an open bullet line (`- **[B07] [P1] Title.** ...`). Done
 // lines, which start `- ~~**[`, do not match.
 func ParseOpen(line string) (Bullet, bool) {
