@@ -297,6 +297,64 @@ func TestShipMerge(t *testing.T) {
 	}
 }
 
+// A capture after the item's close commit leaves rota's own backlog files dirty,
+// and git cannot carry them over the checkout of the base: the refusal names them
+// and the command that commits them, and running it lets the branch land.
+func TestShipMergeNamesDirtyBacklogFiles(t *testing.T) {
+	shipDeterministic(t)
+	work := shipFixture(t, "")
+	backlogFile := filepath.Join(work, ".rota", "BACKLOG.md")
+	seed, err := os.ReadFile(backlogFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, work, "checkout", "-q", "-b", "rota/b01-x")
+	merge := func() trOut {
+		return trRunWith(t, testDeps(), work, "merge: x", "ship", "merge", "rota/b01-x", "--body-file", "-", "--json")
+	}
+
+	// Both sides hold the same version, so git carries the change over.
+	shipCommit(t, work, "x.txt", "feat: x", "")
+	write(t, backlogFile, string(seed)+"- captured\n")
+	if o := merge(); o.code != 0 {
+		t.Fatalf("a change git can carry must not block: %+v", o)
+	}
+	if got := gittest.Run(t, work, "status", "--porcelain"); !strings.Contains(got, "BACKLOG.md") {
+		t.Fatalf("the captured item is gone: %q", got)
+	}
+	gittest.Run(t, work, "checkout", "-q", "--", ".rota/BACKLOG.md")
+
+	gittest.Run(t, work, "checkout", "-q", "-b", "rota/b01-x")
+	write(t, backlogFile, string(seed)+"- closed\n")
+	gittest.Run(t, work, "commit", "-q", "-am", "chore: close B01")
+	write(t, backlogFile, string(seed)+"- closed\n- captured\n")
+	write(t, filepath.Join(work, ".rota", "bugs", "B02.md"), "detail\n")
+	head := gittest.Run(t, work, "rev-parse", "HEAD")
+
+	o := merge()
+	env := envelope(t, o.stdout)
+	if d, _ := env["data"].(map[string]any); o.code != ExitRefused || d["blockedBy"] != "dirty tree" || d["changed"] != false {
+		t.Fatalf("%+v", o)
+	}
+	e := env["error"].(map[string]any)
+	if msg := e["message"].(string); !strings.Contains(msg, ".rota/BACKLOG.md") || strings.Contains(msg, "B02.md") {
+		t.Errorf("message %q, want only the file that blocks", msg)
+	}
+	if gittest.Run(t, work, "rev-parse", "HEAD") != head || gittest.Run(t, work, "branch", "--show-current") != "rota/b01-x" {
+		t.Error("the refusal changed the checkout")
+	}
+	_, cmd, _ := strings.Cut(e["hint"].(string), "`")
+	cmd, _, _ = strings.Cut(cmd, "`")
+	sh := exec.Command("sh", "-c", cmd)
+	sh.Dir = t.TempDir() // the command must not depend on the directory it runs in
+	if out, err := sh.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", cmd, err, out)
+	}
+	if o := merge(); o.code != 0 || gittest.Run(t, work, "status", "--porcelain") != "" {
+		t.Fatalf("merge after the hint: %+v", o)
+	}
+}
+
 // ---- ship pr -----------------------------------------------------------------
 
 func shipPRForge(url string) *forge {

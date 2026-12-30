@@ -3,12 +3,16 @@ package ship
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/land"
+	"github.com/l4ci/rota/internal/shlex"
 	"github.com/l4ci/rota/internal/strutil"
 )
 
@@ -24,6 +28,10 @@ type MergePorts struct {
 	Verdict  func(branch, head string) error
 	Approve  func(head string) (*exitcode.Refusal, error)
 	Checkout Checkout // where the merge runs; scopes worktree cleanup
+	// Backlog lists rota's own uncommitted backlog files, relative to Top, the
+	// work tree root.
+	Top     string
+	Backlog []string
 }
 
 // BranchMovedError preserves the ship API while local landing owns the pin.
@@ -37,6 +45,9 @@ type BranchMovedError = land.BranchMovedError
 func MergeBranch(p MergePorts, branch, base, msg string) (string, error) {
 	if base == branch {
 		return "", &Refusal{By: blockedby.BaseBranch, Msg: "'" + branch + "' is the base branch"}
+	}
+	if err := backlogCarries(p, base); err != nil {
+		return "", err
 	}
 	sha, err := land.LandLocal(land.LocalPorts{
 		Git: p.Git.Run, Recover: p.Recover,
@@ -63,6 +74,30 @@ func MergeBranch(p MergePorts, branch, base, msg string) (string, error) {
 		}
 	}
 	return sha, err
+}
+
+// backlogCarries refuses when git cannot carry the uncommitted backlog files over
+// the checkout of base, which is when HEAD and base hold different versions. It
+// commits nothing itself: that would move the head the verdict covers.
+func backlogCarries(p MergePorts, base string) error {
+	if len(p.Backlog) == 0 {
+		return nil
+	}
+	changed, err := out(p.Git, "diff", "--name-only", "--no-renames", "-z", "HEAD", base)
+	if err != nil {
+		return err
+	}
+	differs := strings.Split(changed, "\x00")
+	blocking := slices.DeleteFunc(slices.Clone(p.Backlog), func(f string) bool { return !slices.Contains(differs, f) })
+	if len(blocking) == 0 {
+		return nil
+	}
+	in, paths := "git -C "+shlex.Quote(p.Top), ""
+	for _, f := range p.Backlog {
+		paths += " " + shlex.Quote(f)
+	}
+	return &Refusal{By: blockedby.DirtyTreeShip, Msg: "uncommitted backlog changes in " + listSome(blocking) + " block the checkout of " + base,
+		Hint: fmt.Sprintf("commit them, then merge again: `%s add --%s && %s commit -m 'chore: record backlog changes' --%s`", in, paths, in, paths)}
 }
 
 // mergeWords is how ship words a failed merge of branch: land owns the rule,

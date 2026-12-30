@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -436,6 +437,14 @@ func shipMerge(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		g := shipGitRunner{c, dir}
+		top, dirty, err := uncommitted(c.Context(), c.deps().Repo(dir), "--no-renames")
+		if err != nil {
+			return Result{}, err
+		}
+		_, owns, err := backlogOwner(c, rootOrDir(dir), top)
+		if err != nil {
+			return Result{}, err
+		}
 		sha, err := ship.MergeBranch(ship.MergePorts{
 			Git:     g,
 			Recover: land.RecoveryGit(c.Context(), c.deps().Git, dir),
@@ -451,6 +460,8 @@ func shipMerge(fs *flag.FlagSet) RunFunc {
 				return clearMerge(c, policy, branch, conf, approvalReq{}, files, nil)
 			},
 			Checkout: ship.Checkout{Cwd: cwd, Dir: dir, Repo: c.Repo},
+			Top:      top,
+			Backlog:  slices.DeleteFunc(dirty, func(p string) bool { return !owns(p) }),
 		}, branch, base, msg)
 		var moved *ship.BranchMovedError
 		if errors.As(err, &moved) {
@@ -630,21 +641,13 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		issueIDs := caps.IssueIDs
-		// git names the top with its links resolved.
-		real, err := filepath.EvalSymlinks(root)
+		real, owns, err := backlogOwner(c, root, top)
 		if err != nil {
-			return Result{}, Unavailable("%v", err)
+			return Result{}, err
 		}
 		untouched, err := resetSparesBacklog(c, top, real)
 		if err != nil {
 			return Result{}, err
-		}
-		var owns func(string) bool
-		if !issueIDs {
-			owns = func(p string) bool {
-				rel, ok := fsio.RelUnderRoot(real, filepath.Join(top, p))
-				return ok && backlog.OwnsPath(filepath.ToSlash(rel))
-			}
 		}
 		plan, err := ship.PlanUndo(g, base, cur, dirty, ship.UndoOpts{
 			Cycle: *cycle, AllowPost: *allowPost, Owns: owns, BacklogUntouched: untouched,
@@ -684,6 +687,23 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		data.Set("changed", true)
 		return Result{Data: data, Text: text}, nil
 	}
+}
+
+// backlogOwner returns the project root with its links resolved, as git names
+// the work tree root top, and whether a path relative to top is a file the
+// backlog's own writes leave dirty. A tracker backlog has none.
+func backlogOwner(c *Ctx, root, top string) (real string, owns func(string) bool, err error) {
+	caps, _, err := c.backendMode(root)
+	if err != nil {
+		return "", nil, err
+	}
+	if real, err = filepath.EvalSymlinks(root); err != nil {
+		return "", nil, Unavailable("%v", err)
+	}
+	return real, func(p string) bool {
+		rel, ok := fsio.RelUnderRoot(real, filepath.Join(top, p))
+		return !caps.IssueIDs && ok && backlog.OwnsPath(filepath.ToSlash(rel))
+	}, nil
 }
 
 // resetSparesBacklog reports whether a reset of the work tree at top leaves the
