@@ -46,17 +46,30 @@ func Put(root, slug, body string) error {
 	})
 }
 
+// ignoreAll is the content of the marker selfIgnore writes.
+const ignoreAll = "*\n"
+
+// IsMarker reports whether path is the .gitignore selfIgnore wrote. Rm leaves it
+// behind and it holds no notes; one with other content is the user's.
+func IsMarker(path string) bool {
+	if !strings.HasSuffix(filepath.ToSlash(path), "/"+rotatree.Rel(rotatree.DebugDir, rotatree.IgnoreFile)) {
+		return false
+	}
+	b, err := os.ReadFile(path)
+	return err == nil && string(b) == ignoreAll
+}
+
 // selfIgnore writes dir/.gitignore ("*") when missing, so a session never shows
 // in git status, whether or not the project's root .gitignore has the rota
 // block yet. An existing file is left alone.
 func selfIgnore(dir string) error {
-	gi := filepath.Join(dir, ".gitignore")
+	gi := filepath.Join(dir, rotatree.IgnoreFile)
 	if _, err := os.Stat(gi); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	return fsio.WriteFileAtomic(gi, []byte("*\n"))
+	return fsio.WriteFileAtomic(gi, []byte(ignoreAll))
 }
 
 // docs is the session store; FileDocs owns the not-found wording and locking.
