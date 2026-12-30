@@ -14,7 +14,7 @@ func markAcceptance(c *Ctx, root, id string, mark acceptance.Mark) (changed bool
 		mark.Fingerprint = acceptance.TextFingerprint(mark.Text)
 	}
 	mark.Text = ""
-	return artifact.UpdateNote(itemNoteLockDir(c, root), id, "acceptance", func() (artifact.Notes, error) {
+	return artifact.UpdateNote(artifact.NoteLocks{Dir: itemNoteLockDir(c, root)}, id, "acceptance", func() (artifact.Notes, error) {
 		// Proof validation may have cached the old notes, and another mark
 		// may have finished while we waited for the lock. Refresh only now.
 		c.deps().freshReads()

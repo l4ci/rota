@@ -23,19 +23,19 @@ type SliceStore interface {
 // milestone part of the key is ignored) and slice plans on the milestone's
 // tracking issue.
 type notes struct {
-	lockDir string
-	item    func(item string) (artifact.Notes, error)
-	slices  func() (SliceStore, error)
-	warn    func(string)
+	locks  artifact.NoteLocks
+	item   func(item string) (artifact.Notes, error)
+	slices func() (SliceStore, error)
+	warn   func(string)
 }
 
 // NewNotes is the issue-mode store. item resolves an item's notes (an unknown
 // item is exit 3) and slices opens the slice plans, each on first use; warn
 // receives notices, for example that List covers slice plans only. Creation
-// locks under lockDir, shared by every checkout through the git common dir.
+// locks under locks.Dir, shared by every checkout through the git common dir.
 // Both openers must refresh cached reads when called under that lock.
-func NewNotes(lockDir string, item func(string) (artifact.Notes, error), slices func() (SliceStore, error), warn func(string)) Store {
-	return notes{lockDir, item, slices, warn}
+func NewNotes(locks artifact.NoteLocks, item func(string) (artifact.Notes, error), slices func() (SliceStore, error), warn func(string)) Store {
+	return notes{locks, item, slices, warn}
 }
 
 // Resolve: on the issue backend an item plan goes without its milestone.
@@ -88,7 +88,7 @@ func (s notes) docs() artifact.NoteDocs {
 			return nil, "", err
 		}
 		return artifact.ItemNote{Notes: n, Ref: r.Item, Kind: "plan"}, r.Item, nil
-	}, LockPath: func(key string) string {
+	}, LockPath: func(key string) (string, error) {
 		r, _ := Resolve(key) // the verb validates before calling the store
 		return s.lockPath(r)
 	}}
@@ -96,11 +96,11 @@ func (s notes) docs() artifact.NoteDocs {
 
 // lockPath keeps item aliases together and all slice mutations under the
 // milestone allocation lock. No slice path takes a second per-note lock.
-func (s notes) lockPath(r Ref) string {
+func (s notes) lockPath(r Ref) (string, error) {
 	if r.Slice {
-		return artifact.NoteLockPath(s.lockDir, r.Milestone, "plan-slices")
+		return artifact.NoteLockPath(s.locks.Dir, r.Milestone, "plan-slices"), nil
 	}
-	return artifact.NoteLockPath(s.lockDir, r.Item, "plan")
+	return s.locks.Path(r.Item, "plan")
 }
 
 // sliceNote is the NoteSlot of one slice plan.
@@ -119,9 +119,12 @@ func (s notes) Create(r Ref, render func(unit string) string) (string, error) {
 		key := r.Milestone + "-" + unit
 		return key, s.docs().Create(unit, render(unit))
 	}
-	lock := s.lockPath(r)
+	lock, err := s.lockPath(r)
+	if err != nil {
+		return "", err
+	}
 	var key string
-	err := fsio.Locked(lock, fsio.LockTimeout, func() error {
+	err = fsio.Locked(lock, fsio.LockTimeout, func() error {
 		var err error
 		key, err = s.create(r, render)
 		return err

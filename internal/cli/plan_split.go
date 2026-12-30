@@ -56,7 +56,7 @@ func planSplit(fs *flag.FlagSet) RunFunc {
 		var childID, childLink string
 		childType := parentType
 		created := false
-		changed, err := artifact.UpdateNote(itemNoteLockDir(c, root), id, "plan", func() (artifact.Notes, error) {
+		changed, err := artifact.UpdateNote(artifact.NoteLocks{Dir: itemNoteLockDir(c, root)}, id, "plan", func() (artifact.Notes, error) {
 			c.deps().freshReads()
 			return wf, nil
 		}, func(old string, found bool) (string, bool, error) {

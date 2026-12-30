@@ -27,7 +27,7 @@ func TestStoresExplicitDesignContract(t *testing.T) {
 				n := artifacttest.NewNotes()
 				want := ".rota/designs/B99.md"
 				if backend == "notes" {
-					st = NewNotes(root, func(string) (artifact.Notes, error) { return n, nil }, func() (SliceStore, error) { return &slicesFake{m: map[[2]string]string{}}, nil }, nil)
+					st = NewNotes(artifact.NoteLocks{Dir: root}, func(string) (artifact.Notes, error) { return n, nil }, func() (SliceStore, error) { return &slicesFake{m: map[[2]string]string{}}, nil }, nil)
 					want = "note:B99:design"
 				}
 				o := AddOpts{Key: key, Title: "Plan", Design: "B99"}
@@ -40,7 +40,7 @@ func TestStoresExplicitDesignContract(t *testing.T) {
 				if backend == "notes" {
 					n.NotePut("B99", "design", "# Design")
 					slices := &slicesFake{m: map[[2]string]string{}}
-					st = NewNotes(root, func(string) (artifact.Notes, error) { return n, nil }, func() (SliceStore, error) { return slices, nil }, nil)
+					st = NewNotes(artifact.NoteLocks{Dir: root}, func(string) (artifact.Notes, error) { return n, nil }, func() (SliceStore, error) { return slices, nil }, nil)
 				} else if err := os.WriteFile(filepath.Join(root, want), []byte("# Design"), 0o644); err != nil {
 					t.Fatal(err)
 				}
@@ -144,7 +144,7 @@ func TestStoresShareTheVerbs(t *testing.T) {
 		st   Store
 	}{
 		{"files", Files(root)},
-		{"notes", NewNotes(root,
+		{"notes", NewNotes(artifact.NoteLocks{Dir: root},
 			func(string) (artifact.Notes, error) { return notes, nil },
 			func() (SliceStore, error) { return slices, nil },
 			func(m string) { warned = append(warned, m) })},

@@ -360,3 +360,34 @@ func TestUmbrellaCreateDependsOnPrintedID(t *testing.T) {
 		t.Error("a refused dependency filed an item")
 	}
 }
+
+// Two spellings of one item are one note, so their writers must meet on one
+// lock: the lockfiles left behind name the item once per note kind.
+func TestUmbrellaNoteLocksUseTheResolvedID(t *testing.T) {
+	root, deps, _, _ := umbrellaProject(t)
+	api := filepath.Join(root, "api")
+	write := func(dir, ref string) {
+		t.Helper()
+		runOKWith(t, deps, dir, 0, "design", "put", ref, "--body-file", bodyFile(t, "# Design via "+ref+"\n"))
+		runOKWith(t, deps, dir, 0, "plan", "put", ref, "--body-file", bodyFile(t, "# Plan via "+ref+"\n"))
+		runOKWith(t, deps, dir, 0, "proof", "add", ref, "--check", "via "+ref, "--result", "PASS", "--evidence", "ok", "--sha", "abc1234")
+	}
+	runOKWith(t, deps, root, 0, "design", "add", "api:1", "--title", "Export design")
+	runOKWith(t, deps, root, 0, "plan", "add", "api:1", "--title", "Export plan")
+	write(root, "api:1")
+	write(root, "api:F1")
+	write(api, "1")
+	write(api, "#1")
+
+	locks, err := filepath.Glob(filepath.Join(itemNoteLockDir(&Ctx{Deps: deps}, root), "*.notes*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, l := range locks {
+		names = append(names, strings.TrimSuffix(filepath.Base(l), ".lock"))
+	}
+	if got := strings.Join(names, " "); got != "design-api:1.notes plan-api:1.notes proof-api:1.notes" {
+		t.Errorf("lockfiles %q", got)
+	}
+}

@@ -9,16 +9,16 @@ import (
 
 // notes keeps each design as the `design` note of the item's issue.
 type notes struct {
-	lockDir string
-	open    func() (artifact.Notes, error)
+	locks artifact.NoteLocks
+	open  func() (artifact.Notes, error)
 }
 
 // NewNotes is the issue-mode store. open resolves the item's notes on first
 // use, so an ID the module rejects never reaches the tracker. Every
-// mutation locks the design under lockDir, shared through the git common
+// mutation locks the design under locks, shared through the git common
 // state directory. open must refresh cached reads when called under the lock.
-func NewNotes(lockDir string, open func() (artifact.Notes, error)) Store {
-	return notes{lockDir, open}
+func NewNotes(locks artifact.NoteLocks, open func() (artifact.Notes, error)) Store {
+	return notes{locks, open}
 }
 
 // CheckID: the item references the issue backend resolves, a number, a lettered
@@ -40,7 +40,7 @@ func (s notes) docs() artifact.NoteDocs {
 			return nil, "", err
 		}
 		return artifact.ItemNote{Notes: n, Ref: id, Kind: "design"}, id, nil
-	}, LockPath: func(id string) string { return artifact.NoteLockPath(s.lockDir, normID(id), "design") }}
+	}, LockPath: func(id string) (string, error) { return s.locks.Path(normID(id), "design") }}
 }
 
 func (s notes) Create(id, text string) error { return s.docs().Create(id, text) }

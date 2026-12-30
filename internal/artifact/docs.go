@@ -136,7 +136,7 @@ type NoteSlot interface {
 type NoteDocs struct {
 	Kind     string
 	Open     func(key string) (slot NoteSlot, what string, err error)
-	LockPath func(key string) string
+	LockPath func(key string) (string, error)
 }
 
 // CreateNote stores text in an empty slot, refusing (exit 4) when it holds
@@ -173,7 +173,11 @@ func (d NoteDocs) mutate(key string, fn func(NoteSlot, string) error) error {
 	if d.LockPath == nil {
 		return run()
 	}
-	return fsio.Locked(d.LockPath(key), fsio.LockTimeout, run)
+	path, err := d.LockPath(key)
+	if err != nil {
+		return err
+	}
+	return fsio.Locked(path, fsio.LockTimeout, run)
 }
 
 // Read adds the newline the old helper printed after a note.

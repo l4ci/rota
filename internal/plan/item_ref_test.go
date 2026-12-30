@@ -13,7 +13,7 @@ import (
 func itemStore(t *testing.T) (Store, *artifacttest.Notes, *[]string) {
 	t.Helper()
 	notes, opened, slices := artifacttest.NewNotes(), &[]string{}, &slicesFake{m: map[[2]string]string{}}
-	st := NewNotes(t.TempDir(),
+	st := NewNotes(artifact.NoteLocks{Dir: t.TempDir()},
 		func(item string) (artifact.Notes, error) { *opened = append(*opened, item); return notes, nil },
 		func() (SliceStore, error) { return slices, nil }, nil)
 	return st, notes, opened
@@ -66,7 +66,7 @@ func TestNotesStoreItemRefs(t *testing.T) {
 // item or a slice, so the tracker is never reached.
 func TestNotesStoreRejectsMalformedBeforeTracker(t *testing.T) {
 	root := project(t)
-	st := NewNotes(t.TempDir(),
+	st := NewNotes(artifact.NoteLocks{Dir: t.TempDir()},
 		func(string) (artifact.Notes, error) { t.Fatal("item opened"); return nil, nil },
 		func() (SliceStore, error) { t.Fatal("slices opened"); return nil, nil }, nil)
 	for _, key := range []string{"", "#", "x/y", "233x", "PROJ-", "-123", "PROJ-12-3", " 42", "42 ", "PROJ 123", "#B7", "M01-", "M01-S", "M1-B07"} {

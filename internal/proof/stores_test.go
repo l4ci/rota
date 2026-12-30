@@ -50,5 +50,5 @@ func TestStoresShareTheVerbs(t *testing.T) {
 }
 
 func newTestNotes(root string, n artifact.Notes) Store {
-	return NewNotes(filepath.Join(root, ".rota"), func() (artifact.Notes, error) { return n, nil })
+	return NewNotes(artifact.NoteLocks{Dir: filepath.Join(root, ".rota")}, func() (artifact.Notes, error) { return n, nil })
 }
