@@ -324,7 +324,7 @@ func TestShipPRGitHubConfiguredBase(t *testing.T) {
 	if n.code != 0 {
 		t.Fatalf("exit %d\n%s%s", n.code, n.stdout, n.stderr)
 	}
-	if len(f.calls) != 1 || f.calls[0] != "gh pr create --title My title --body-file - --base develop --head feat/x" {
+	if len(f.calls) != 2 || f.calls[1] != "gh pr create --title My title --body-file - --base develop --head feat/x" {
 		t.Errorf("gh call %q", f.calls)
 	}
 }
@@ -354,10 +354,10 @@ func TestShipPRFileMode(t *testing.T) {
 				t.Errorf("data %v", d)
 			}
 			if tc.prov == "github" {
-				if len(f.calls) != 1 || f.calls[0] != "gh pr create --title My title --body-file - --base main --head feat/x" || f.stdins[0] != "Summary line" {
+				if len(f.calls) != 2 || f.calls[1] != "gh pr create --title My title --body-file - --base main --head feat/x" || f.stdins[1] != "Summary line" {
 					t.Errorf("gh call %q stdin %q", f.calls, f.stdins)
 				}
-			} else if len(f.calls) != 1 || f.calls[0] != "glab mr create --title My title --description Summary line --source-branch feat/x --target-branch main --yes" {
+			} else if len(f.calls) != 2 || f.calls[1] != "glab mr create --title My title --description Summary line --source-branch feat/x --target-branch main --yes" {
 				t.Errorf("glab call %q", f.calls)
 			}
 			if f.dirs[0] != work {
@@ -374,6 +374,53 @@ func TestShipPRFileMode(t *testing.T) {
 			}
 			if n.stdout == "" || trRunWith(t, deps, work, "b", "ship", "pr", "feat/x", "--title", "T", "--body-file", "-").stdout != tc.url+"\n" {
 				t.Errorf("text mode must print the URL")
+			}
+		})
+	}
+}
+
+// A branch sent back for changes ships again: the forge refuses a second PR for
+// the head, so the verb pushes to the open one and leaves its text alone.
+func TestShipPRReusesTheOpenPR(t *testing.T) {
+	shipDeterministic(t)
+	for _, tc := range []struct{ prov, url, list, refusal string }{
+		{"github", "https://github.com/fake/repo/pull/3",
+			`[{"number":3,"title":"Old","body":"Closes #1","headRefName":"feat/x","baseRefName":"main","url":"https://github.com/fake/repo/pull/3","isCrossRepository":false}]`,
+			"a pull request for branch \"feat/x\" into branch \"main\" already exists:\nhttps://github.com/fake/repo/pull/3"},
+		{"gitlab", "https://gitlab.com/fake/repo/-/merge_requests/3",
+			`[{"iid":3,"title":"Old","description":"Closes #1","source_branch":"feat/x","target_branch":"main","web_url":"https://gitlab.com/fake/repo/-/merge_requests/3","source_project_id":1,"target_project_id":1}]`,
+			"Another open merge request already exists for this source branch: !3"},
+	} {
+		t.Run(tc.prov, func(t *testing.T) {
+			work := shipFixture(t, `{"forge":{"provider":"`+tc.prov+`"},"issues":{"source":"file"}}`)
+			shipBranchOf(t, work, "feat/x", [3]string{"x.txt", "rework", ""})
+			f := &forge{answer: func(_ string, args []string) (string, string, int) {
+				switch args[1] {
+				case "list":
+					return tc.list, "", 0
+				case "create":
+					return "", tc.refusal, 1
+				}
+				t.Errorf("unexpected forge call %q", args)
+				return "", "", 1
+			}}
+			deps := useForge(t, f)
+			for _, changed := range []bool{true, false} { // the second run has nothing to push
+				n := trRunWith(t, deps, work, "b", "ship", "pr", "feat/x", "--title", "T", "--body-file", "-", "--json")
+				if n.code != 0 {
+					t.Fatalf("exit %d\n%s%s", n.code, n.stdout, n.stderr)
+				}
+				d := envelope(t, n.stdout)["data"].(map[string]any)
+				if d["url"] != tc.url || d["number"] != 3.0 || d["existing"] != true || d["changed"] != changed {
+					t.Errorf("data %v, want changed %v", d, changed)
+				}
+				if !strings.Contains(n.stderr, "title and body are unchanged") {
+					t.Errorf("no warning that the text was not used: %q", n.stderr)
+				}
+			}
+			origin := filepath.Join(filepath.Dir(work), "origin.git")
+			if gittest.Run(t, work, "--git-dir="+origin, "rev-parse", "feat/x") != gittest.Run(t, work, "rev-parse", "feat/x") {
+				t.Error("branch not pushed")
 			}
 		})
 	}
@@ -412,7 +459,17 @@ func TestShipPRTrackerFailures(t *testing.T) {
 	f := &forge{answer: func(string, []string) (string, string, int) { return "", "boom", 1 }}
 	deps := useForge(t, f)
 	pr := []string{"ship", "pr", "feat/z", "--title", "T", "--body-file", "-"}
-	shipErrHas(t, "cli fails", trRunWith(t, deps, work, "b", pr...), ExitUnavailable, "boom")
+	shipErrHas(t, "lookup fails", trRunWith(t, deps, work, "b", pr...), ExitUnavailable, "boom")
+	if origin := filepath.Join(filepath.Dir(work), "origin.git"); gittest.Run(t, work, "--git-dir="+origin, "branch", "--list", "feat/z") != "" {
+		t.Error("a failed PR lookup must push nothing")
+	}
+	f.answer = func(_ string, args []string) (string, string, int) {
+		if args[1] == "list" {
+			return "[]", "", 0
+		}
+		return "", "boom", 1
+	}
+	shipErrHas(t, "create fails", trRunWith(t, deps, work, "b", pr...), ExitUnavailable, "gh pr create exited 1: boom")
 	f.answer = func(string, []string) (string, string, int) { return "", "secondary rate limit", 1 }
 	if o := trRunWith(t, deps, work, "b", pr...); o.code != ExitRetry {
 		t.Errorf("rate limit: %+v", o)

@@ -124,7 +124,7 @@ Mark the configured strategy `(Recommended)`; unset defaults to Direct merge.
 printf '%s' "$BODY" | rota ship pr <branch> --title "<short title>" --body-file - [--repo <name>]
 ```
 
-Title: strongest commit subject, 70 characters max, no `[ID]` tags. Share the PR URL. Exit 4 with `data.blockedBy: "verdict"` is a recorded FAIL: surface it and stop.
+Title: strongest commit subject, 70 characters max, no `[ID]` tags. Share the PR URL. `data.existing: true` means the branch already had an open PR: the push went there and its title and body are unchanged. Exit 4 with `data.blockedBy: "verdict"` is a recorded FAIL: surface it and stop.
 
 When the backlog backend is issues, read `round-worker-and-issue-mode.md` (`--items`, `needs-review`, skips 6b, 6c and 8).
 

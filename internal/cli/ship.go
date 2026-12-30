@@ -314,7 +314,11 @@ func shipPR(fs *flag.FlagSet) RunFunc {
 			data.Set("number", pr.Number)
 		}
 		data.Set("items", given)
-		data.Set("changed", true)
+		if pr.Existing {
+			data.Set("existing", true)
+			c.Warn("%s already has an open PR; its title and body are unchanged, so add a missing closing line there by hand", branch)
+		}
+		data.Set("changed", pr.Changed)
 		for _, id := range pr.Unlinked {
 			c.Warn("this PR will not close %s: its tracker closes by the key in the branch name or PR title; edit the title, or run `rota item complete %s --commit <sha>` after the merge", id, id)
 		}
@@ -322,12 +326,12 @@ func shipPR(fs *flag.FlagSet) RunFunc {
 		// against the PR just created, without changing a successful ship.
 		if t, err := resolveVerdictBranch(c, []string{branch}); err != nil {
 			setReportStatus(data, err)
-			c.Warn("PR opened; reports pending: %v; retry: rota verdict post %s", err, branch)
+			c.Warn("the PR is open; reports pending: %v; retry: rota verdict post %s", err, branch)
 		} else if reports, err := postLatestVerdictReports(c, t, pr.URL); len(reports) > 0 {
 			data.Set("reports", reports)
 			setReportStatus(data, err)
 			if err != nil {
-				c.Warn("PR opened; reports pending: %v; retry: rota verdict post %s", err, branch)
+				c.Warn("the PR is open; reports pending: %v; retry: rota verdict post %s", err, branch)
 			}
 		}
 		return Result{Data: data, Text: pr.URL}, nil
@@ -336,6 +340,14 @@ func shipPR(fs *flag.FlagSet) RunFunc {
 
 // shipForge maps the forge's failures onto the exit table.
 type shipForge struct{ tracker.Forge }
+
+func (f shipForge) OpenPRs(ctx context.Context) ([]tracker.PR, error) {
+	prs, err := f.Forge.OpenPRs(ctx)
+	if err != nil {
+		return nil, trackerErr(err)
+	}
+	return prs, nil
+}
 
 func (f shipForge) PRCreate(ctx context.Context, s tracker.PRSpec) (string, error) {
 	url, err := f.Forge.PRCreate(ctx, s)

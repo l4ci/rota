@@ -592,7 +592,7 @@ Scope, brief, scaffolding, package, depth and change classification use the open
 | Usage | What it does |
 |---|---|
 | `rota ship body [<branch>]` | build a PR body from a branch's commits: summary, items resolved, and an evidence table from the items' proof rows |
-| `rota ship pr <branch> --title <text> --body-file <path\|-> [--items <ID>[,<ID>…]]` | push a branch and open a PR or MR; never removes a slot, the current directory or a worktree with changes |
+| `rota ship pr <branch> --title <text> --body-file <path\|-> [--items <ID>[,<ID>…]]` | push a branch and open a PR or MR, or reuse the branch's open one; never removes a slot, the current directory or a worktree with changes |
 | `rota ship merge <branch> --body-file <path\|-> [--confirm --confirm-note <answer>]` | merge a branch into the base branch with --no-ff; exit 4 when `ship.mergeApproval` needs a human |
 | `rota ship pr-merge <pr> [--items <ID>[,<ID>…]] [--confirm --confirm-note <answer> \| --approval <escalation> \| --escalate]` | merge a PR in issue mode; exit 4 when `ship.mergeApproval` needs a human; `--escalate` asks on the approval thread, `--approval` cites the answer; give only one of the three |
 | `rota ship finish [<branch>] [--commit <sha>]` | the end of `/rota-ship` in one call: drops the branch's status entry and handoff note, completes still-open items on the file backend, and reports whether the learn, docs and release triggers fired; it decides and never dispatches a skill; exit 4 when a referenced item has no proof row, for a round worker or in an umbrella project; running it again reports `already finished` |

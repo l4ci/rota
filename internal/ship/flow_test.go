@@ -80,12 +80,18 @@ type fakeForge struct {
 	spec      tracker.PRSpec
 	url       string
 	err       error
+	open      []tracker.PR
+	created   int
 }
 
 func (f *fakeForge) Provider() string  { return "github" }
 func (f *fakeForge) PRNeedsBase() bool { return f.needsBase }
+func (f *fakeForge) OpenPRs(context.Context) ([]tracker.PR, error) {
+	return f.open, nil
+}
 func (f *fakeForge) PRCreate(_ context.Context, s tracker.PRSpec) (string, error) {
 	f.spec = s
+	f.created++
 	return f.url, f.err
 }
 
@@ -99,7 +105,7 @@ func prPorts(g Git, f Forge) PRPorts {
 }
 
 func TestOpenPR(t *testing.T) {
-	g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push -u origin feat": ""}}
+	g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push --porcelain -u origin feat": ""}}
 	f := &fakeForge{needsBase: true, url: "https://example.test/pull/12"}
 	pr, err := OpenPR(context.Background(), prPorts(g, f), PRRequest{Branch: "feat", Title: "T", Body: "B", Items: []string{"F01"}})
 	if err != nil {
@@ -113,6 +119,48 @@ func TestOpenPR(t *testing.T) {
 	}
 }
 
+// The branch's open PR is pushed to and returned, and what it closes is read from
+// its own text. A fork's PR from the same branch name is not the branch's PR.
+func TestOpenPRReusesTheOpenPR(t *testing.T) {
+	own := tracker.PR{Number: 3, Title: "PROJ-1 old", Branch: "feat", URL: "https://example.test/pull/3", SameRepository: true}
+	fork := own
+	fork.SameRepository = false
+	for _, tc := range []struct {
+		name, push        string
+		open              tracker.PR
+		existing, changed bool
+	}{
+		{"new commits", "To o\n \tfeat:feat\ta..b\nDone", own, true, true},
+		{"up to date", "To o\n=\tfeat:feat\t[up to date]\nDone", own, true, false},
+		{"fork PR", "To o\n \tfeat:feat\ta..b\nDone", fork, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &fakeGit{out: map[string]string{"push --porcelain -u origin feat": tc.push}}
+			f := &fakeForge{needsBase: true, url: "https://example.test/pull/12", open: []tracker.PR{tc.open}}
+			p := prPorts(g, f)
+			p.Closes = func(ids []string, src tracker.ClosingSource) (string, []string, error) {
+				if strings.Contains(src.Title, "PROJ-1") {
+					return "", nil, nil
+				}
+				return "", ids, nil
+			}
+			pr, err := OpenPR(context.Background(), p, PRRequest{Branch: "feat", Title: "New", Items: []string{"PROJ-1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pr.Existing != tc.existing || pr.Changed != tc.changed || (f.created == 0) != tc.existing || (len(pr.Unlinked) == 0) != tc.existing {
+				t.Errorf("pr = %+v, created %d", pr, f.created)
+			}
+			if tc.existing && (pr.URL != own.URL || pr.Number != 3) {
+				t.Errorf("pr = %+v, want the open one", pr)
+			}
+			if len(g.calls) != 1 {
+				t.Errorf("git calls %q, want one push", g.calls)
+			}
+		})
+	}
+}
+
 // OpenPR reads the number through tracker's one PR-URL grammar: a query
 // string does not change it, and a URL with no PR number leaves 0.
 func TestOpenPRNumberFromURL(t *testing.T) {
@@ -122,7 +170,7 @@ func TestOpenPRNumberFromURL(t *testing.T) {
 		"https://example.test/not-a-pr":      0,
 		"":                                   0,
 	} {
-		g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push -u origin feat": ""}}
+		g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push --porcelain -u origin feat": ""}}
 		pr, err := OpenPR(context.Background(), prPorts(g, &fakeForge{url: url}), PRRequest{Branch: "feat", Title: "T"})
 		if err != nil {
 			t.Fatal(err)
@@ -143,7 +191,7 @@ func TestOpenPRStopsBeforePush(t *testing.T) {
 		"verdict": func(p *PRPorts) { p.Verdict = func(string) error { return boom } },
 		"base":    func(p *PRPorts) { p.Base = func() (string, error) { return "", boom } },
 	} {
-		g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push -u origin feat": ""}}
+		g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push --porcelain -u origin feat": ""}}
 		p := prPorts(g, &fakeForge{needsBase: true})
 		edit(&p)
 		if _, err := OpenPR(context.Background(), p, PRRequest{Branch: "feat"}); !errors.Is(err, boom) {
@@ -156,7 +204,7 @@ func TestOpenPRStopsBeforePush(t *testing.T) {
 }
 
 func TestOpenPRPushFails(t *testing.T) {
-	g := &fakeGit{out: map[string]string{"worktree list --porcelain": ""}, fail: map[string]bool{"push -u origin feat": true}}
+	g := &fakeGit{out: map[string]string{"worktree list --porcelain": ""}, fail: map[string]bool{"push --porcelain -u origin feat": true}}
 	_, err := OpenPR(context.Background(), prPorts(g, &fakeForge{}), PRRequest{Branch: "feat"})
 	var ge *GitError
 	if !errors.As(err, &ge) || !strings.Contains(ge.Msg, "git push -u origin feat failed: fatal: boom") {
@@ -475,7 +523,7 @@ func TestExpiredReportDoesNotMaskLocalFail(t *testing.T) {
 
 // A configured remote is where the branch is pushed; origin is the default.
 func TestOpenPRPushesToTheConfiguredRemote(t *testing.T) {
-	g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push -u mirror feat": ""}}
+	g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push --porcelain -u mirror feat": ""}}
 	f := &fakeForge{needsBase: true, url: "https://example.test/pull/12"}
 	p := prPorts(g, f)
 	p.Remote = "mirror"
@@ -536,7 +584,7 @@ func TestOpenPRRefsLineKeepsIssueOpen(t *testing.T) {
 		{"mid-line mention", "This Refs #4 in passing.", "This Refs #4 in passing.\n\nCloses #4\nCloses #9"},
 		{"no mention", "B", "B\n\nCloses #4\nCloses #9"},
 	} {
-		g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push -u origin feat": ""}}
+		g := &fakeGit{out: map[string]string{"worktree list --porcelain": "", "push --porcelain -u origin feat": ""}}
 		f := &fakeForge{url: "https://example.test/pull/12"}
 		p := prPorts(g, f)
 		p.Closes = func([]string, tracker.ClosingSource) (string, []string, error) {

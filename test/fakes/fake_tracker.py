@@ -200,6 +200,12 @@ def split_labels(vals):
 # ---------------------------------------------------------------- pull / merge requests
 def new_pr(db, tool, title, body, head, base):
     """gh PRs share the issue counter (as on GitHub); glab MRs have their own."""
+    # Both forges refuse a second open PR from one head into the same base.
+    for p in db.get("prs", []):
+        if (p["head"], p["base"], p["state"], bool(p.get("mr"))) == (head, base, "open", tool == "glab"):
+            raise Fail('a pull request for branch "%s" into branch "%s" already exists:\n%s' % (head, base, gh_pr(p)["url"])
+                       if tool == "gh" else
+                       "409 Another open merge request already exists for this source branch: !%d" % p["number"])
     key = "next_issue" if tool == "gh" else "next_mr"
     n = db.get(key, 1)
     db[key] = n + 1
