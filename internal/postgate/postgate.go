@@ -79,9 +79,11 @@ func Gate(book Book, root, issue string, r landing.GateResult) error {
 // names. issues maps a train target to its item; a target with none (a slot
 // without one) is skipped. targets supplies the culprit's branch and PR when
 // the result carries neither (a failure before any member gate ran), so Train
-// notifies the right PR without Run having patched the result first. A landed member ends its item's clocks and count. A
-// culprit whose verdict notifies is told on its PR.
-func Train(book Book, root string, issues map[string]string, targets map[string]GateTarget, r landing.TrainResult) []Failure {
+// notifies the right PR without Run having patched the result first. A landed
+// member ends its item's clocks and count, also when a later member refused or
+// broke the train: it is on the base either way. A culprit whose verdict
+// notifies is told on its PR, unless the train died on runErr.
+func Train(book Book, root string, issues map[string]string, targets map[string]GateTarget, r landing.TrainResult, runErr error) []Failure {
 	var fails []Failure
 	for _, m := range r.Members {
 		if issue := issues[m.Target]; m.Landed && issue != "" {
@@ -90,7 +92,7 @@ func Train(book Book, root string, issues map[string]string, targets map[string]
 			}
 		}
 	}
-	if issue := issues[r.Culprit]; issue != "" && landing.ClassifyVerdict(r.Verdict).Notify {
+	if issue := issues[r.Culprit]; runErr == nil && issue != "" && landing.ClassifyVerdict(r.Verdict).Notify {
 		g := trainCulprit(issues, targets, r)
 		g.Slot = r.Culprit
 		if err := notify(book, root, g); err != nil {

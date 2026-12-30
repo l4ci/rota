@@ -29,8 +29,9 @@ func blockedRefusalErr(d *jsonx.Object, by string, err error, extra ...any) (Res
 }
 
 // blockedData is the refusal envelope alone: d (a fresh object when nil) plus
-// blockedBy, the extra pairs in order and changed false. For a refusal whose
-// error is built elsewhere, or one that exits 1 and carries the same data.
+// blockedBy, the extra pairs in order and changed false, unless d already says
+// what changed (a train that landed members before the refusal). For a refusal
+// whose error is built elsewhere, or one that exits 1 and carries the same data.
 func blockedData(d *jsonx.Object, by string, extra ...any) *jsonx.Object {
 	if d == nil {
 		d = jsonx.NewObject()
@@ -39,7 +40,9 @@ func blockedData(d *jsonx.Object, by string, extra ...any) *jsonx.Object {
 	for i := 0; i+1 < len(extra); i += 2 {
 		d.Set(extra[i].(string), extra[i+1])
 	}
-	d.Set("changed", false)
+	if _, ok := d.Get("changed"); !ok {
+		d.Set("changed", false)
+	}
 	return d
 }
 

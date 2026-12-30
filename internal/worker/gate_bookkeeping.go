@@ -19,17 +19,16 @@ func (runner gateRun) stepRecordLedger(result landing.GateResult) (struct{}, lan
 	return finish(false, nil)
 }
 
-// stepDequeue drops the review record of a PR that merged: a pass, or a verdict
-// (merged-remotely, a red verify of the landed tree) that still left the PR on
-// the base. The target may have resolved to a slot, so the record is matched by
-// PR, not by how the argument resolved.
+// stepDequeue drops the review record of a PR that landed. The target may have
+// resolved to a slot, so the record is matched by PR, not by how the argument
+// resolved.
 func (runner gateRun) stepDequeue(result landing.GateResult, pr string) (struct{}, landing.GateResult, bool, error) {
 	g := runner.operation(result, GateTarget{PR: pr}, gateForgeResult{})
 	finish := func(done bool, err error) (struct{}, landing.GateResult, bool, error) {
 		return struct{}{}, *g.res, done, err
 	}
 
-	if g.o.CheckOnly || !(g.res.Verdict == landing.GatePass || g.res.Changed) {
+	if g.o.CheckOnly || !g.res.Landed() {
 		return finish(false, nil)
 	}
 	return finish(false, RemoveQueuedPR(g.root, g.target.PR))

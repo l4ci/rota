@@ -109,6 +109,35 @@ func TestRunTrainReportsCulpritAndEndsLandedItems(t *testing.T) {
 	}
 }
 
+// A train lands members one by one, so a stop at a later member never undoes
+// the items of the members already on the base.
+func TestRunTrainBooksLandedMembersWhenALaterMemberStopsIt(t *testing.T) {
+	for _, tc := range []struct {
+		name, verdict string
+		err           error
+		refused       bool
+	}{
+		{"refusal at landing", landing.GateClaimLost, nil, true},
+		{"hold recorded during verify", landing.GateVerdictBlocked, errors.New("held"), true},
+		{"unexpected error", "", errors.New("git unavailable"), false},
+		{"unexpected error keeps the culprit unnotified", landing.GateStale, errors.New("git unavailable"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &fakeBook{targets: map[string]GateTarget{"a": {Name: "dana", Issue: "1"}, "b": {Name: "kit", Issue: "2", Branch: "feature"}}}
+			e := Env{Book: b, Git: headGit, Runner: fakeRunner{train: func(context.Context, TrainOpts) (TrainResult, error) {
+				return TrainResult{Verdict: tc.verdict, Culprit: "b", Members: []landing.TrainMember{{Target: "a", Landed: true}, {Target: "b"}}}, tc.err
+			}}}
+			run := e.Run(context.Background(), "root", Request{Train: &TrainOpts{Targets: []string{"a", "b"}}}).Train
+			if !errors.Is(run.Err, tc.err) || run.Refused != tc.refused || len(run.Book) != 0 {
+				t.Fatalf("train: %+v", run)
+			}
+			if want := append([]string{"targets:a,b"}, landedCalls("1")...); !reflect.DeepEqual(b.calls, want) || !reflect.DeepEqual(b.releases, []string{"1@dana"}) || len(b.posts) != 0 {
+				t.Errorf("book: %+v, want calls %v and slice 1@dana", b, want)
+			}
+		})
+	}
+}
+
 func TestRunTrainEndsResolvedExternalItem(t *testing.T) {
 	for _, tc := range []struct {
 		name, snapshot, resolved, slot, want string

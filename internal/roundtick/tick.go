@@ -696,6 +696,9 @@ func (e Env) settle(r *Result, ms []Merged, heads map[string]string) {
 			r.Deferred = "gate running, deferred: " + m.Detail
 		case m.Landed:
 			e.audit(r, Action{Action: ActionMerge, Target: m.Target, Detail: m.Detail})
+			if m.Verdict != "" { // the gate failed after the merge
+				r.NeedsYou = append(r.NeedsYou, Item{Kind: "gate-failed", Target: m.Target, Why: "landed " + m.Detail})
+			}
 		case m.Verdict == "":
 			r.NeedsYou = append(r.NeedsYou, Item{Kind: "gate-failed", Target: m.Target, Why: strutil.FirstNonEmpty(m.Detail, "the gate did not pass")})
 		default:

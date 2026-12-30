@@ -132,9 +132,7 @@ func (e Env) Run(ctx context.Context, root string, req Request) Result {
 	for _, g := range trainReports(issues, r) {
 		run.Warnings = append(run.Warnings, e.report(ctx, root, g)...)
 	}
-	if !run.Refused && err == nil {
-		run.Book = Train(book, root, issues, targets, r)
-	}
+	run.Book = Train(book, root, issues, targets, r, err)
 	var landed []landing.GateResult
 	for _, m := range r.Members {
 		if m.Landed {

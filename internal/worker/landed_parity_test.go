@@ -11,6 +11,7 @@ import (
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/ledger"
 )
 
 // Both entry points must abandon the docs-only premise when the forge lands
@@ -79,6 +80,19 @@ func TestLandedTreeParity(t *testing.T) {
 				if tree != landedTree {
 					t.Errorf("test.full ran on %s, want landed tree %s", tree, landedTree)
 				}
+			}
+			rows, err := ledger.Load(w.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			merges := 0
+			for _, row := range rows {
+				if row.Kind == ledger.KindMerge {
+					merges++
+				}
+			}
+			if merges != 1 {
+				t.Errorf("a landed PR needs one merge row, got %d: %+v", merges, rows)
 			}
 			events := verificationEvents(t, w.dir)
 			foundFullFailure := false

@@ -111,6 +111,31 @@ func TestTickInterpretsGateRuns(t *testing.T) {
 	}
 }
 
+// The old head of a merged PR has nothing left to push or route: the tick
+// reports the merge and the red base it left.
+func TestTickReportsARedLandingWithoutHoldingItsHead(t *testing.T) {
+	f := &fake{queued: []string{"#10"}, slots: []Slot{{Name: "dana", State: "idle"}}}
+	f.gateOut = func(string) GateRun {
+		return GateRun{Result: landing.GateResult{PR: "10", CheckedHead: "head-A", Verdict: landing.GateVerifyFailed, Changed: true, Err: "merged tree is red\nmore"}}
+	}
+	e := f.env()
+	e.Head = func(context.Context, string) (string, error) { return "10:head-A", nil }
+	e.FreshHead = e.Head
+	e.FollowUp = FollowUpSources{Auto: true, StartFailed: func(context.Context, string, string, string, bool) error {
+		t.Error("a landed PR was routed to a worker")
+		return nil
+	}}
+	r, err := Run(context.Background(), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDid := []Action{{Action: "merge", Target: "#10", Detail: "into main, but verify-failed: merged tree is red"}}
+	wantNeeds := []Item{{Kind: "gate-failed", Target: "#10", Why: "landed into main, but verify-failed: merged tree is red"}}
+	if !slices.Equal(r.Did, wantDid) || !slices.Equal(r.NeedsYou, wantNeeds) || len(r.Held) != 0 || len(r.FailedHeads) != 0 {
+		t.Fatalf("did=%+v needsYou=%+v held=%v failedHeads=%v, want %+v %+v and no hold", r.Did, r.NeedsYou, r.Held, r.FailedHeads, wantDid, wantNeeds)
+	}
+}
+
 func TestTickInterpretsTrainRuns(t *testing.T) {
 	book := []postgate.Failure{{Target: "ben", Err: errors.New("book one\nmore")}, {Target: "dana", Err: errors.New("book two")}}
 	for _, tc := range []struct {
@@ -131,6 +156,7 @@ func TestTickInterpretsTrainRuns(t *testing.T) {
 			run:  TrainRun{Result: landing.TrainResult{Verdict: landing.GateBestOfUnpicked, Culprit: "dana", Err: "result detail", Members: []landing.TrainMember{{Target: "ben", Landed: true}}}, Err: errors.New("choose one\nmore"), Refused: true, Book: book},
 			did:  []Action{{Action: "merge", Target: "ben", Detail: "train into main"}},
 			need: []Item{{Kind: "gate-failed", Target: "dana", Why: "best-of-unpicked: choose one"}},
+			say:  []string{"BOUNCE-COUNT ben — book one\nmore", "BOUNCE-COUNT dana — book two"},
 		},
 		{
 			name: "failed check with partial landing",
@@ -143,6 +169,7 @@ func TestTickInterpretsTrainRuns(t *testing.T) {
 			name: "unexpected error discards members and culprit",
 			run:  TrainRun{Result: landing.TrainResult{Verdict: landing.GatePass, Culprit: "dana", Members: []landing.TrainMember{{Target: "ben", Landed: true}}}, Err: errors.New("git failed\nmore"), Book: book},
 			need: []Item{{Kind: "gate-failed", Target: "ben", Why: "train-error: git failed"}, {Kind: "gate-failed", Target: "dana", Why: "train-error: git failed"}},
+			say:  []string{"BOUNCE-COUNT ben — book one\nmore", "BOUNCE-COUNT dana — book two"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

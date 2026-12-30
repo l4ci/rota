@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/verdict"
 )
 
@@ -50,6 +52,23 @@ func TestTrainConcernsHoldRecordedDuringVerify(t *testing.T) {
 		var blocked *verdict.BlockedError
 		if !errors.As(got.err, &blocked) || !strings.Contains(got.err.Error(), "hold") || !w.onMain("b1.txt") || w.onMain("b2.txt") {
 			t.Fatalf("late hold: %+v %v; b1=%v b2=%v", got.result, got.err, w.onMain("b1.txt"), w.onMain("b2.txt"))
+		}
+		if r := got.result; r.Verdict != landing.GateVerdictBlocked || r.Culprit != "b2" || !r.Refused(got.err) || !slices.Equal(r.Landed, []string{"b1"}) {
+			t.Errorf("late hold must refuse with its verdict and culprit: %+v", r)
+		}
+		rows, err := ledger.Load(w.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(rows, func(e ledger.Entry) bool {
+			return e.Kind == ledger.KindTrain && e.Verdict() == landing.GateVerdictBlocked
+		}) {
+			t.Errorf("no train row: %+v", rows)
+		}
+		if !slices.ContainsFunc(rows, func(e ledger.Entry) bool {
+			return e.Kind == ledger.KindGate && e.Slot == "b2" && e.Verdict() == landing.GateVerdictBlocked
+		}) {
+			t.Errorf("no gate row for the held member: %+v", rows)
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("train did not finish after verify was released")

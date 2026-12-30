@@ -82,11 +82,9 @@ func (r GateResult) OK() bool { return r.Verdict == GateFresh || r.Verdict == Ga
 // merged, which changes nothing.
 func (r GateResult) Succeeded() bool { return ClassifyVerdict(r.Verdict).Success }
 
-// Landed reports that this run put the PR on the base: a pass, or
-// merged-remotely with a change, where the gate could not finish afterwards.
-func (r GateResult) Landed() bool {
-	return r.Verdict == GatePass || r.Verdict == GateMergedRemotely && r.Changed
-}
+// Landed reports that this run put the PR on the base: a pass, or any failure
+// after the merge (merged-remotely, a red verify of the landed tree).
+func (r GateResult) Landed() bool { return r.Verdict == GatePass || r.Changed }
 
 // OnBase reports that the PR is on the base: this run landed it, or it was
 // merged before (already-merged, a retry after a later step failed).
