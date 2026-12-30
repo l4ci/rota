@@ -30,7 +30,7 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 	if ag.ExitCode != 0 {
 		evidenceUnknown = failedStatus(ag).Reason == ReasonHostUnreachable
 	}
-	pane := jget(ag.Stdout, "result.agent.pane_id")
+	pane, tab := jget(ag.Stdout, "result.agent.pane_id"), jget(ag.Stdout, "result.agent.tab_id")
 	if pane != "" {
 		pi := h.herdr(ctx, "pane", "process-info", "--pane", pane)
 		if pi.ExitCode != 0 && notFound(pi) == presentUnknown {
@@ -61,6 +61,11 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 			if paneOnly && pane == "" {
 				pane = handle
 			}
+			// The agent moved to another tab: what is left in the recorded one is
+			// not the slot's, whatever its pane count.
+			if tab != "" && tab != handle {
+				paneOnly = true
+			}
 			// A tab handle recorded while the pane was alone goes stale when other
 			// panes join that tab. Ask at kill time, also when the agent is gone:
 			// a count that cannot be read is not proof the tab is the slot's own.
@@ -75,8 +80,8 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 			if !paneOnly {
 				h.herdr(ctx, "tab", "close", handle)
 			}
-			// A `layout split` moves the pane out of its tab, so closing the tab no
-			// longer reaches it: close the pane itself.
+			// Closing the tab does not reach a pane that a `layout split` moved out
+			// of it: close the pane itself.
 			if pane != "" {
 				h.herdr(ctx, "pane", "close", pane)
 			}

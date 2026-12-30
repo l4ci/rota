@@ -31,6 +31,7 @@ func TestTmuxSubmitPending(t *testing.T) {
 				switch a[0] {
 				case "capture-pane":
 					return Result{Stdout: pane}
+				case "show-options": // reads the recorded agent pane; none here
 				case "send-keys":
 					pane = "Working…\n❯ "
 				default:

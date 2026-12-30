@@ -189,8 +189,8 @@ func (w *herdrOutput) Close() {
 
 // ---- tmux ------------------------------------------------------------------
 
-// PaneOf: a tmux slot's handle is its window target, which tmux accepts as a
-// pane target as it is.
+// PaneOf: a tmux slot keeps its handle across dispatches while its pane id
+// changes, and callers cache this answer. ReadPane resolves the agent's pane.
 func (t *tmux) PaneOf(ctx context.Context, slot, handle string) string { return handle }
 
 // CapturePane captures the visible pane with soft wraps joined; lines is
