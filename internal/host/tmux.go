@@ -81,16 +81,20 @@ const agentPaneOption = "@rota_pane"
 // agentPane is the target of the agent's own pane for a slot's handle. A window
 // target means the window's active pane, which is a human's once they split it.
 // A window with no recorded pane (the operator's, or one an older rota opened)
-// and a target that is already an id stay as they are.
-func (t *tmux) agentPane(ctx context.Context, handle string) string {
+// and a target that is already an id stay as they are. With -q an unset option
+// is an empty success, so a failed query is an error and never the active pane.
+func (t *tmux) agentPane(ctx context.Context, handle string) (string, error) {
 	if !strings.Contains(handle, ":") {
-		return handle
+		return handle, nil
 	}
 	r := t.tmux(ctx, "show-options", "-wqv", "-t", tmuxTarget(handle), agentPaneOption)
-	if id := strings.TrimSpace(r.Stdout); strings.HasPrefix(id, "%") {
-		return id
+	if r.ExitCode != 0 {
+		return "", tmuxPaneErr("show-options", r)
 	}
-	return handle
+	if id := strings.TrimSpace(r.Stdout); strings.HasPrefix(id, "%") {
+		return id, nil
+	}
+	return handle, nil
 }
 
 func (t *tmux) pane(ctx context.Context, target string) string {
@@ -203,7 +207,10 @@ func (t *tmux) Spawn(ctx context.Context, o SpawnOpts) (string, error) {
 	if err := slotCmd("set-option", t.tmux(ctx, "set-option", "-wF", "-t", tmuxTarget(handle), agentPaneOption, "#{pane_id}")); err != nil {
 		return handle, err
 	}
-	pane := t.agentPane(ctx, handle)
+	pane, err := t.agentPane(ctx, handle)
+	if err != nil {
+		return handle, err
+	}
 	if err := slotCmd("send-keys", t.tmux(ctx, "send-keys", "-t", tmuxTarget(pane), launch, "C-m")); err != nil {
 		return handle, err
 	}
@@ -231,15 +238,25 @@ func (t *tmux) Send(ctx context.Context, slot, handle, file string) error {
 // pasting it again. tmux has no native status, so pane text decides.
 func (t *tmux) SubmitPending(ctx context.Context, slot, handle, file string) (bool, error) {
 	text, err := t.d.readFile(file)
-	pane := t.agentPane(ctx, handle)
-	if err != nil || !briefOnPrompt(t.pane(ctx, pane), text) {
+	if err != nil {
+		return false, nil
+	}
+	pane, err := t.agentPane(ctx, handle)
+	if err != nil {
+		// Whether the brief is pending is unknown, so the caller must not paste it.
+		return true, fmt.Errorf("%w: %w", ErrNotSubmitted, err)
+	}
+	if !briefOnPrompt(t.pane(ctx, pane), text) {
 		return false, nil
 	}
 	return true, t.submitTyped(ctx, pane)
 }
 
 func (t *tmux) sendFile(ctx context.Context, handle, file, buf string) error {
-	pane := t.agentPane(ctx, handle)
+	pane, err := t.agentPane(ctx, handle)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotSubmitted, err)
+	}
 	read := func() string { return t.draftPane(ctx, pane) }
 	press := func(k string) {
 		t.tmux(ctx, "send-keys", "-t", tmuxTarget(pane), map[string]string{"esc": "Escape"}[k])
@@ -309,19 +326,28 @@ func (t *tmux) ReadPane(ctx context.Context, slot, handle string, lines int) (Pa
 	if handle == "" {
 		return PaneRead{}, nil
 	}
-	args := []string{"capture-pane", "-pJ", "-t", tmuxTarget(t.agentPane(ctx, handle))}
+	pane, err := t.agentPane(ctx, handle)
+	if err != nil {
+		return PaneRead{}, err
+	}
+	args := []string{"capture-pane", "-pJ", "-t", tmuxTarget(pane)}
 	if lines > 0 {
 		args = append(args, "-S", "-")
 	}
 	r := t.tmux(ctx, args...)
 	if r.ExitCode != 0 {
-		msg := strings.TrimSpace(r.Stderr)
-		if tmuxGone(msg) {
-			return PaneRead{}, fmt.Errorf("%w: tmux capture-pane: %s", ErrPaneGone, msg)
-		}
-		return PaneRead{}, fmt.Errorf("tmux capture-pane failed (exit %d): %s", r.ExitCode, msg)
+		return PaneRead{}, tmuxPaneErr("capture-pane", r)
 	}
 	return paneRead(r.Stdout, lines, true, true), nil
+}
+
+// tmuxPaneErr is a failed pane query, ErrPaneGone when tmux says it is gone.
+func tmuxPaneErr(cmd string, r Result) error {
+	msg := strings.TrimSpace(r.Stderr)
+	if tmuxGone(msg) {
+		return fmt.Errorf("%w: tmux %s: %s", ErrPaneGone, cmd, msg)
+	}
+	return fmt.Errorf("tmux %s failed (exit %d): %s", cmd, r.ExitCode, msg)
 }
 
 // tmuxGone reads tmux's stderr for a target or server that no longer exists.
@@ -351,11 +377,12 @@ func (t *tmux) draftPane(ctx context.Context, window string) string {
 func (t *tmux) Status(ctx context.Context, slot, handle string) AgentStatus { return AgentStatus{} }
 
 // agentPIDFormat is the pid of the agent's pane (see agentPane), empty when that
-// pane has closed. pane_pid alone is the active pane's, which can be a human's.
+// pane has closed or was moved to another window, where the agent can still run:
+// the P: loop sees this window's panes only. pane_pid alone is the active pane's, which can be a human's.
 const agentPIDFormat = "#{?" + agentPaneOption + ",#{P:#{?#{==:#{pane_id},#{" + agentPaneOption + "}},#{pane_pid},}},#{pane_pid}}"
 
 // windowPID is the agent's PID in the window with that exact name, 0 when its
-// pane has closed and only others are left. Exact match:
+// pane is no longer there and only others are left. Exact match:
 // a bare -t target would also take a prefix, so `w1` could be answered by
 // `w10`. Only a successful listing without the window, or tmux saying the
 // target or server does not exist, is presentGone; any other failure is

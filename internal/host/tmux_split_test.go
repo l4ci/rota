@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -96,9 +97,51 @@ func TestTmuxSplitWindowStillAddressesTheAgentPane(t *testing.T) {
 	}
 }
 
-// Once the agent's pane has closed, the window lists no pid for it. A window
+// A query that fails does not say the window has no recorded pane. Falling back
+// to the active pane then could type into the human's shell.
+func TestTmuxFailedAgentPaneQuerySendsAndReadsNothing(t *testing.T) {
+	brief := filepath.Join(t.TempDir(), "p.md")
+	if err := os.WriteFile(brief, []byte("unique brief tail"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		stderr string
+		gone   bool
+	}{
+		{"error connecting to /tmp/tmux-1000/default (Permission denied)", false},
+		{"no server running on /tmp/tmux-1000/default", true},
+	} {
+		t.Run(tc.stderr, func(t *testing.T) {
+			f := &fake{handler: func(_ string, a []string) Result {
+				switch a[0] {
+				case "show-options":
+					return Result{ExitCode: 1, Stderr: tc.stderr + "\n"}
+				case "capture-pane":
+					return Result{Stdout: "❯ unique brief tail\n"}
+				}
+				return Result{}
+			}}
+			h := New(Tmux, deps(f, nil, &clock{}))
+			if err := h.Send(bg, "w1", "rota:w1", brief); !errors.Is(err, ErrNotSubmitted) || !strings.Contains(err.Error(), tc.stderr) {
+				t.Errorf("Send = %v, want not submitted, with tmux's own words", err)
+			}
+			// Handled, or dispatch would go on to paste a second copy.
+			if handled, err := h.Capabilities().Resubmitter.SubmitPending(bg, "w1", "rota:w1", brief); !handled || !errors.Is(err, ErrNotSubmitted) {
+				t.Errorf("SubmitPending = %v, %v, want handled and not submitted", handled, err)
+			}
+			if r, err := h.ReadPane(bg, "w1", "rota:w1", 40); err == nil || r.Text != "" || errors.Is(err, ErrPaneGone) != tc.gone {
+				t.Errorf("ReadPane = %q, %v, want an error with gone=%v", r.Text, err, tc.gone)
+			}
+			if n := f.count("tmux paste-buffer") + f.count("tmux send-keys") + f.count("tmux capture-pane"); n != 0 {
+				t.Errorf("the window's active pane was used:\n%s", f.log())
+			}
+		})
+	}
+}
+
+// Once the agent's pane has left the window, the window lists no pid for it. A window
 // that a human's pane keeps open is still there: that is no proof it is gone.
-func TestTmuxKillWithTheAgentPaneClosedStillProvesTheWindowGone(t *testing.T) {
+func TestTmuxKillWithoutTheAgentPaneStillProvesTheWindowGone(t *testing.T) {
 	err := New(Tmux, deps(&fake{handler: windows("w1 \n")}, nil, &clock{})).Kill(bg, "w1", "rota:w1")
 	if err == nil || !strings.Contains(err.Error(), "still running (window rota:w1)") {
 		t.Errorf("Kill = %v, want the surviving window reported", err)
