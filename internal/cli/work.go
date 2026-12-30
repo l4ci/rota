@@ -98,6 +98,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			if holder, err = c.deps().Repo(dir).CurrentBranch(ctx); err != nil {
 				return Result{}, gitErr(err)
 			}
+			holder = workHere(holder)
 			root, dir = main, main
 		}
 		r := c.deps().Repo(dir)
@@ -188,6 +189,9 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		entry, registered := status.Find(root, branch, c.Repo)
 		fresh := !registered && !resumed
 		isolation, worktree := workIsolation(c, root), ""
+		if holder != "" {
+			isolation = "worktree" // the caller is not in the main checkout: do not switch its branch
+		}
 		addWorktree := !registered && isolation == "worktree"
 		if registered {
 			isolation = "branch"
@@ -244,8 +248,11 @@ func workStart(fs *flag.FlagSet) RunFunc {
 						Failed("uncommitted changes that cannot move from the current checkout to %s (%s); %s", base, strings.Join(stuck, ", "), advice)
 				}
 			}
+			hint := "land "
 			if holder == "" {
 				holder = cur
+			} else {
+				hint = "commit it there if it is not committed, land "
 			}
 			absent, err := workAbsent(ctx, c.deps().Repo(root), be, start, own, items)
 			if err != nil {
@@ -254,7 +261,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			if len(absent) > 0 {
 				return Result{Data: jsonx.Obj("absent", absent, "changed", false)},
 					Failed("the backlog on %s does not hold %s, only %s does", base, strings.Join(absent, ", "), workHere(holder)).
-						WithHint("land " + workHere(holder) + " and update " + base + ", then run work start again")
+						WithHint(hint + workHere(holder) + " and update " + base + ", then run work start again")
 			}
 		}
 

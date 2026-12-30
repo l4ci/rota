@@ -101,7 +101,7 @@ If the file does not parse (for example, merge conflict markers), every verb tha
 
 ## status.json: active work streams
 
-`status.json` records which items are being worked on and which git branch or worktree each one lives in. It is written when work starts and cleared when work completes. A cycle's worktree under `.claude/worktrees/` uses the main checkout's file, and `worktree` paths are relative to that checkout; a round slot keeps its own. See [../usage/picking-work.md](../usage/picking-work.md) for how `/rota-work` (no argument) uses it to orient the model after a context clear.
+`status.json` records which items are being worked on and which git branch or worktree each one lives in. It is written when work starts and cleared when work completes. A cycle's worktree `.claude/worktrees/<branch>` uses the main checkout's file, and `worktree` paths are relative to that checkout; any other worktree, a round slot included, keeps its own. See [../usage/picking-work.md](../usage/picking-work.md) for how `/rota-work` (no argument) uses it to orient the model after a context clear.
 
 ## bugs/, features/, tasks/: overflow detail files
 

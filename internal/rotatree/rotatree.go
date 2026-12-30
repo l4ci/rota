@@ -109,7 +109,21 @@ func ConfigLocal(root string) string { return File(MainRoot(root), ConfigLocalFi
 // or both are one directory. It reads git's pointer files, since a path lookup
 // runs no git.
 func MainRoot(root string) string {
-	found := root
+	dir, _, main, ok := linkedWorktree(root)
+	if !ok {
+		return root
+	}
+	// A project below the repository top keeps its place in the main checkout.
+	sub, err := filepath.Rel(dir, root)
+	if there := filepath.Join(main, sub); err == nil && Exists(there) && !sameDir(Dir(root), Dir(there)) {
+		return there
+	}
+	return root
+}
+
+// linkedWorktree is the linked worktree that root lies in: its top directory,
+// its git dir and the main checkout. ok is false when root lies in none.
+func linkedWorktree(root string) (top, gitDir, main string, ok bool) {
 	Ascend(root, func(dir string) bool {
 		raw, err := os.ReadFile(filepath.Join(dir, ".git"))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -117,45 +131,50 @@ func MainRoot(root string) string {
 		}
 		// Only a linked worktree's git dir has a commondir file; a submodule's
 		// has none, and a main checkout's .git is no file.
-		gitDir, ok := strings.CutPrefix(string(raw), "gitdir: ")
-		if err != nil || !ok {
+		pointer, isFile := strings.CutPrefix(string(raw), "gitdir: ")
+		if err != nil || !isFile {
 			return true
 		}
-		gitDir = pointerPath(dir, gitDir)
-		common, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
-		if err != nil {
-			return true
-		}
-		main, ok := rotastate.MainCheckout(pointerPath(gitDir, string(common)))
-		if !ok {
-			return true
-		}
-		// A project below the repository top keeps its place in the main checkout.
-		sub, err := filepath.Rel(dir, root)
-		if there := filepath.Join(main, sub); err == nil && Exists(there) && !sameDir(Dir(root), Dir(there)) {
-			found = there
+		top, gitDir = dir, pointerPath(dir, pointer)
+		if common, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+			main, ok = rotastate.MainCheckout(pointerPath(gitDir, string(common)))
 		}
 		return true
 	})
-	return found
+	return top, gitDir, main, ok
 }
 
 // StateRoot is the project whose work streams root shows and changes: its
 // status.json and its handoff notes. A cycle's worktree is a second view of the
 // main checkout's project. Any other worktree keeps its own state: a round slot
-// must neither show nor change the streams of the orchestrator's checkout.
+// must neither show nor change the streams of the orchestrator's checkout, and
+// Claude Code's own worktrees beside the cycles belong to another session.
 func StateRoot(root string) string {
 	main := MainRoot(root)
 	real, err := filepath.EvalSymlinks(root) // git's pointer files hold resolved paths
-	if err != nil {
+	if main == root || err != nil {
 		return root
 	}
-	rel, err := filepath.Rel(main, real)
-	rel = filepath.ToSlash(rel) + "/"
-	if err != nil || !strings.HasPrefix(rel, CycleWorktreeRoot+"/") || strings.HasPrefix(rel, legacySlotRoot+"/") {
+	top, gitDir, _, _ := linkedWorktree(real)
+	rel, err := filepath.Rel(main, top)
+	branch, below := strings.CutPrefix(filepath.ToSlash(rel), CycleWorktreeRoot+"/")
+	if err != nil || !below || strings.HasPrefix(CycleWorktreeRoot+"/"+branch, legacySlotRoot+"/") || worktreeBranch(gitDir) != branch {
 		return root
 	}
 	return main
+}
+
+// worktreeBranch is the branch checked out in the worktree of gitDir, also while
+// a rebase has detached its HEAD; "" when there is none. A cycle's worktree is
+// the one whose path below CycleWorktreeRoot is its branch.
+func worktreeBranch(gitDir string) string {
+	for _, name := range []string{"HEAD", "rebase-merge/head-name", "rebase-apply/head-name"} {
+		raw, _ := os.ReadFile(filepath.Join(gitDir, name))
+		if b, ok := strings.CutPrefix(strings.TrimPrefix(strings.TrimSpace(string(raw)), "ref: "), "refs/heads/"); ok {
+			return b
+		}
+	}
+	return ""
 }
 
 // sameDir reports whether a and b are one directory, as with a symlinked .rota/.

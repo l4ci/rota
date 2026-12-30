@@ -52,13 +52,13 @@ See [running work](running-work.md) for the full `/rota-work` lifecycle.
 ## How status.json stays consistent
 
 Both sessions write to the same `.rota/status.json` in the main worktree, also when a session
-runs inside a cycle's worktree under `.claude/worktrees/`, but each owns different entries (one per active branch), so they don't
+runs inside a cycle's worktree `.claude/worktrees/<branch-name>`, but each owns different entries (one per active branch), so they don't
 conflict under normal operation. `/rota-work` (no argument) in a third terminal sees both
 streams as "In Progress" and skips those items. If it runs while another `/rota-work` is
 mid-update, the last writer wins; the next run reconciles drift by validating status
 against actual git state. See [picking work](picking-work.md).
 
-A worktree you made elsewhere, and a round worker's slot under `.worktrees/`, keep a `status.json` of their own.
+A worktree you made elsewhere, one that Claude Code made for a session or agent, and a round worker's slot under `.worktrees/`, keep a `status.json` of their own.
 Older rota versions also kept one inside each cycle worktree. If it still lists a stream the main
 worktree does not have, rota names the file and the stream and leaves the file alone.
 

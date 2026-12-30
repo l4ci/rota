@@ -74,6 +74,42 @@ func TestCycleWorktreeSharesStatus(t *testing.T) {
 	}
 }
 
+// Claude Code keeps its own worktrees beside rota's. A cycle started there is
+// that session's: the main checkout must not move under whoever works in it.
+func TestWorkStartInAForeignWorktreeLeavesTheMainCheckout(t *testing.T) {
+	root := workRepoTwo(t, "")
+	foo := filepath.Join(root, ".claude", "worktrees", "foo")
+	gittest.Run(t, root, "worktree", "add", "-q", "-b", "worktree-foo", foo)
+	d := runOKWith(t, workDeps(""), foo, 0, "work", "start", "B01")
+	branch, _ := get(d, "branch").(string)
+	if got := gittest.Run(t, root, "branch", "--show-current"); got != "main" {
+		t.Errorf("main checkout moved to %q", got)
+	}
+	if got := gittest.Run(t, foo, "branch", "--show-current"); got != branch {
+		t.Errorf("the session's worktree is on %q, want %q", got, branch)
+	}
+	if got := statusBranches(t, foo); got != branch {
+		t.Errorf("status show in the session's worktree: %q", got)
+	}
+}
+
+// Also under branch isolation, a cycle started from a cycle's worktree leaves
+// both checkouts where they are.
+func TestCycleWorktreeStartUnderBranchIsolation(t *testing.T) {
+	root, wt := t01Worktree(t)
+	write(t, filepath.Join(root, ".rota", "config.local.json"), `{"work": {"isolation": "branch"}}`+"\n")
+	d := runOKWith(t, workDeps(""), wt, 0, "work", "start", "B01")
+	if get(d, "isolation") != "worktree" || get(d, "worktree") != ".claude/worktrees/rota/b01-quick-switch-overlay" {
+		t.Errorf("data %v", d)
+	}
+	if got := gittest.Run(t, root, "branch", "--show-current"); got != "main" {
+		t.Errorf("main checkout moved to %q", got)
+	}
+	if got := gittest.Run(t, wt, "branch", "--show-current"); got != t01Branch {
+		t.Errorf("T01's worktree moved to %q", got)
+	}
+}
+
 // The item is found in the worktree's backlog, but the cycle starts on the base.
 func TestCycleWorktreeStartRefusesItemOnlyThere(t *testing.T) {
 	root, wt := t01Worktree(t)
@@ -83,7 +119,7 @@ func TestCycleWorktreeStartRefusesItemOnlyThere(t *testing.T) {
 	if code != ExitFailed || e == nil {
 		t.Fatalf("exit %d, %v", code, env)
 	}
-	if hint, _ := get(e, "hint").(string); !strings.Contains(hint, "land "+t01Branch) {
+	if hint, _ := get(e, "hint").(string); !strings.Contains(hint, "commit it there") || !strings.Contains(hint, "land "+t01Branch) {
 		t.Errorf("hint %q", hint)
 	}
 	if got := gittest.Run(t, root, "branch", "--list", "rota/b02*"); got != "" {
