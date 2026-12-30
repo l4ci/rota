@@ -4,6 +4,9 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/l4ci/rota/internal/config"
+	"github.com/l4ci/rota/internal/tracker"
 )
 
 type appendSpy struct {
@@ -14,21 +17,33 @@ type appendSpy struct {
 func (a *appendSpy) Append(sec, line string) error { a.sec, a.line = sec, line; return nil }
 
 func TestParseDependsRefs(t *testing.T) {
-	refs, err := ParseDependsRefs("#12, B07 F03", "")
+	file := tracker.Settings{Source: config.SourceFile}
+	github := tracker.Settings{Source: config.SourceGitHub}
+	jira := tracker.Settings{Source: config.SourceJira, JiraProject: "PROJ"}
+	refs, err := ParseDependsRefs("#12, B07 F03", file)
 	if err != nil || strings.Join(refs, "|") != "#12|B07|F03" {
 		t.Fatalf("refs = %v, %v", refs, err)
 	}
-	for _, bad := range []string{"", " ", "nope", "#x", "PROJ-12"} {
-		if _, err := ParseDependsRefs(bad, ""); !errors.Is(err, ErrInvalid) {
+	for _, bad := range []string{"", " ", "nope", "#x", "PROJ-12", "7"} {
+		if _, err := ParseDependsRefs(bad, file); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%q: err = %v, want ErrInvalid", bad, err)
 		}
 	}
-	refs, err = ParseDependsRefs("PROJ-12, proj-7 #3 B07", "PROJ")
+	refs, err = ParseDependsRefs("42, #12 7", github)
+	if err != nil || strings.Join(refs, "|") != "#42|#12|#7" {
+		t.Fatalf("numbered refs = %v, %v", refs, err)
+	}
+	for _, bad := range []string{"nope", "#x", "42x", "PROJ-12"} {
+		if _, err := ParseDependsRefs(bad, github); !errors.Is(err, ErrInvalid) {
+			t.Errorf("numbered %q: err = %v, want ErrInvalid", bad, err)
+		}
+	}
+	refs, err = ParseDependsRefs("PROJ-12, proj-7 #3 B07", jira)
 	if err != nil || strings.Join(refs, "|") != "PROJ-12|PROJ-7|#3|B07" {
 		t.Fatalf("keyed refs = %v, %v", refs, err)
 	}
-	for _, bad := range []string{"OTHER-3", "UTF-8", "PROJ", "PROJ-x"} {
-		if _, err := ParseDependsRefs(bad, "PROJ"); !errors.Is(err, ErrInvalid) {
+	for _, bad := range []string{"OTHER-3", "UTF-8", "PROJ", "PROJ-x", "7"} {
+		if _, err := ParseDependsRefs(bad, jira); !errors.Is(err, ErrInvalid) {
 			t.Errorf("keyed %q: err = %v, want ErrInvalid", bad, err)
 		}
 	}
