@@ -14,21 +14,21 @@ Used by `/rota-work` Step 5: the isolation patterns plus the umbrella-mode workt
 | Umbrella (sub-repo) | worktree (Layout B) | Umbrella sub-repo, Layout B worktree |
 | Umbrella (multi-repo) | branch | Umbrella multi-repo, branch |
 
-Multi-repo workers are safe under either isolation mode (see *Cross-repo parallelism* below). Umbrella patterns run from the umbrella root (the orchestrator stays there to read and write `.rota/`); workers `cd` into the sub-repo path before any git operation.
+Multi-repo workers are safe under either isolation mode (see *Cross-repo parallelism* below). Every branch starts at the base (`<base>` is `rota git base`, run in the sub-repo for an umbrella), never at the branch that is checked out: that can be an earlier cycle's. Umbrella patterns run from the umbrella root (the orchestrator stays there to read and write `.rota/`); workers `cd` into the sub-repo path before any git operation.
 
 ## Per-pattern code
 
 **Single-repo, branch:**
 
 ```bash
-git checkout -b <branch>
+git checkout --no-track -b <branch> <base>
 rota status add <branch> --items <ID>[,<ID>...]
 ```
 
 **Single-repo, worktree:**
 
 ```bash
-git branch <branch>
+git branch --no-track <branch> <base>
 git worktree add .claude/worktrees/<branch> <branch>
 rota status add <branch> --items <ID>[,<ID>...] --worktree .claude/worktrees/<branch>
 ```
@@ -36,14 +36,14 @@ rota status add <branch> --items <ID>[,<ID>...] --worktree .claude/worktrees/<br
 **Umbrella sub-repo, branch:**
 
 ```bash
-(cd <repo> && git checkout -b <branch>)
+(cd <repo> && git checkout --no-track -b <branch> <base>)
 rota status add <branch> --items <ID>[,<ID>...] --repo <repo>
 ```
 
 **Umbrella sub-repo, Layout B worktree:**
 
 ```bash
-(cd <repo> && git branch <branch>)
+(cd <repo> && git branch --no-track <branch> <base>)
 WT=$(rota git worktree-path <branch> --repo <repo>)
 git -C <repo> worktree add "$WT" <branch>
 rota status add <branch> --items <ID>[,<ID>...] --worktree "$WT" --repo <repo>
@@ -58,7 +58,7 @@ rota git branch <branch> --repos <csv>
 rota status add <branch> --items <ID>[,<ID>...] --repos <csv>
 ```
 
-`rota git branch` is atomic: a precheck refuses (exit 4) for ALL repos if the branch exists in ANY one, before any branch is written. Its `--repos` takes no spaces after commas, so drop them from the `Repos:` value first.
+`rota git branch` cuts from each repo's checked-out commit: check out `<base>` in each repo first. It is atomic: a precheck refuses (exit 4) for ALL repos if the branch exists in ANY one, before any branch is written. Its `--repos` takes no spaces after commas, so drop them from the `Repos:` value first.
 
 ## Cross-repo parallelism is safe by construction
 

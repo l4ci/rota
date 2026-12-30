@@ -49,6 +49,13 @@ type SharedClaimer interface {
 	ClaimShared(ref, claimID string, holders int) (won bool, holder string, err error)
 }
 
+// OwnClaimer is a backend that knows who made a claim: OwnClaim is the earliest
+// open claim, "" when the current user did not make it. The issues backend
+// implements it.
+type OwnClaimer interface {
+	OwnClaim(ref string) (string, error)
+}
+
 // ClaimHistorian reads authoritative claim/release events, for
 // a caller that audits who held an item. ok is false when the backend has no
 // tracker to read. The issues and umbrella backends implement it; the
@@ -84,6 +91,7 @@ var (
 	_ Workflow      = (*Issues)(nil)
 	_ ItemTracker   = (*Issues)(nil)
 	_ SharedClaimer = (*Issues)(nil)
+	_ OwnClaimer    = (*Issues)(nil)
 	_ SharedClaimer = (*Umbrella)(nil)
 )
 

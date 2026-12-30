@@ -167,7 +167,7 @@ exit codes and repo scope: [verb contract](../contributing/contract/README.md).
 
 | Usage | What it does |
 |---|---|
-| `rota work start <ID>[,<ID>…] [--branch <name>]` | the start of `/rota-work` in one call: clean-tree guard, sweep of the `.uid`, `.import` and `.meta` files beside tracked files, rota's own backlog files and the target's design or plan file into commits, branch `rota/<id>-<slug>` (or `--branch`) made per `work.isolation`, `status add`, and on a tracker `item ready` and `item claim`; an item another worker holds is dropped and the rest go on; exit 1 on other uncommitted changes (`data.dirty`), 4 when every item is held, for a round worker (`ROTA_SLOT`) or in an umbrella project; running it again changes nothing |
+| `rota work start <ID>[,<ID>…] [--branch <name>]` | the start of `/rota-work` in one call: clean-tree guard, sweep of the `.uid`, `.import` and `.meta` files beside tracked files, rota's own backlog files and the target's design or plan file into commits, branch `rota/<id>-<slug>` (or `--branch`) cut from the base branch per `work.isolation`, `status add`, and on a tracker `item ready` and `item claim`; an item another worker holds is dropped and the rest go on; exit 1 on other uncommitted changes (`data.dirty`), 4 when every item is held, for a round worker (`ROTA_SLOT`) or in an umbrella project; an item already in work resumes its own branch, and `--branch` with another name is exit 4 (`active`); running it again changes nothing |
 
 ## `rota refactor`
 

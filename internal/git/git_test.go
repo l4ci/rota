@@ -61,6 +61,16 @@ func TestRunForcesCLocale(t *testing.T) {
 	}
 }
 
+func TestIsBranchName(t *testing.T) {
+	r := Repo{Dir: gittest.NewRepo(t, "main")}
+	gittest.Run(t, r.Dir, "checkout", "-q", "-b", "other") // gives @{-1} a branch to expand to
+	for name, want := range map[string]bool{"rota/7-x": true, "": false, "-f": false, "@{-1}": false, "a*": false, "a b": false} {
+		if ok, err := r.IsBranchName(context.Background(), name); err != nil || ok != want {
+			t.Errorf("IsBranchName(%q) = %v, %v; want %v", name, ok, err, want)
+		}
+	}
+}
+
 func TestQueries(t *testing.T) {
 	ctx := context.Background()
 	dir := gittest.NewRepo(t, "main")

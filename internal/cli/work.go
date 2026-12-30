@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/cycle"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
+	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
@@ -124,13 +125,51 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		}
 		r = c.deps().Repo(top)
 
-		branch := *branchFlag
+		cur, err := r.CurrentBranch(ctx)
+		if err != nil {
+			return Result{}, gitErr(err)
+		}
+		start := base
+		// Whoever stands on a milestone branch stacks on it on purpose.
+		if strings.HasPrefix(cur, ms.Branch("")) {
+			base, start = cur, cur
+		} else if ok, err := r.Verify(ctx, base); err != nil {
+			return Result{}, gitErr(err)
+		} else if !ok {
+			start = "origin/" + base // read from origin/HEAD, with no local branch yet
+		}
+
+		// The title only names a new branch: an item that has an open cycle
+		// resumes there, and is dropped when this run is about another branch.
+		branch, resumed := *branchFlag, false
+		for _, it := range items {
+			own, err := workOwnBranch(c, r, root, start, be, it.id)
+			if err != nil {
+				return Result{}, err
+			}
+			if branch == "" {
+				branch = own
+			}
+			if own != "" && own != branch {
+				it.claim, it.holder = "dropped", own
+			}
+			resumed = resumed || (own != "" && own == branch)
+		}
+		if len(workKept(items)) == 0 {
+			it := items[0]
+			hint := "leave out --branch to resume it; if that work is abandoned, run: rota status rm " + shlex.Quote(it.holder)
+			if be.Capabilities().ClaimWrites {
+				hint += "; rota item release " + it.id + " --as " + shlex.Quote(it.holder)
+			}
+			return blockedRefusal(jsonx.Obj("activeBranch", it.holder), blockedby.Active,
+				fmt.Sprintf("%s is already in work on branch %s", it.id, it.holder), hint)
+		}
 		if branch == "" {
 			branch = worker.BranchName("rota", items[0].id, items[0].title)
 		}
-		if res, err := r.Run(ctx, "check-ref-format", "--branch", branch); err != nil {
+		if ok, err := r.IsBranchName(ctx, branch); err != nil {
 			return Result{}, gitErr(err)
-		} else if res.ExitCode != 0 {
+		} else if !ok {
 			return Result{}, Usage("%q is not a valid branch name", branch)
 		}
 		if err := checkClaimID("branch", branch); err != nil {
@@ -138,11 +177,25 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		}
 
 		entry, registered := status.Find(root, branch, c.Repo)
+		fresh := !registered && !resumed
 		isolation, worktree := workIsolation(c, root), ""
+		addWorktree := !registered && isolation == "worktree"
 		if registered {
 			isolation = "branch"
 			if entry.Worktree != "" {
 				isolation, worktree = "worktree", entry.Worktree
+			}
+		} else if resumed {
+			// ship finish dropped the entry when the PR opened; the checkout is still there.
+			path, found, err := workCheckout(ctx, r, root, top, branch)
+			if err != nil {
+				return Result{}, err
+			}
+			if found {
+				isolation, worktree, addWorktree = "branch", path, false
+				if path != "" {
+					isolation = "worktree"
+				}
 			}
 		} else {
 			exists, err := r.BranchExists(ctx, branch)
@@ -158,7 +211,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 
 		var tool, own []string
 		artifacts := map[string][]string{}
-		if !registered {
+		if fresh {
 			var user []string
 			if tool, own, artifacts, user, err = workClassify(ctx, r, workIDs(items)); err != nil {
 				return Result{}, err
@@ -167,9 +220,19 @@ func workStart(fs *flag.FlagSet) RunFunc {
 				return Result{Data: jsonx.Obj("dirty", user, "changed", false)},
 					Failed("uncommitted changes outside tool-generated siblings and rota's backlog files (%s); stash or commit before running /rota-work", strings.Join(user, ", "))
 			}
+			if cur != base {
+				stuck, err := workStuck(ctx, r, root, base, start, tool, own, artifacts)
+				if err != nil {
+					return Result{}, err
+				}
+				if len(stuck) > 0 {
+					return Result{Data: jsonx.Obj("dirty", stuck, "changed", false)},
+						Failed("uncommitted changes that cannot move from the current checkout to %s (%s); commit or stash them before running /rota-work", base, strings.Join(stuck, ", "))
+				}
+			}
 		}
 
-		claimed, err := workClaims(be, items, branch)
+		claimed, err := workClaims(c.projectConfig(root), be, items, branch)
 		if err != nil {
 			return backlogFail(err)
 		}
@@ -180,7 +243,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			}
 			return out
 		}
-		if be.Capabilities().ClaimWrites && !slices.ContainsFunc(items, func(w *workItem) bool { return w.claim != "dropped" }) {
+		if be.Capabilities().ClaimWrites && len(workKept(items)) == 0 {
 			d := jsonx.Obj("branch", branch, "items", itemsOut())
 			held, release := make([]string, len(items)), make([]string, len(items))
 			for i, it := range items {
@@ -195,20 +258,19 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		changed := claimed
 
 		swept := []string{}
-		if registered {
-			if worktree == "" {
-				cur, err := r.CurrentBranch(ctx)
-				if err != nil {
-					return Result{}, gitErr(err)
+		if addWorktree {
+			// Recorded relative to the project root, where ship merge resolves it.
+			worktree = rotatree.CycleWorktreeRoot + "/" + branch
+		}
+		if fresh {
+			// The sweep belongs on the base: on another cycle's branch it would hide
+			// a captured item, and its ID, from every later cycle.
+			if cur != base && len(tool)+len(own)+len(artifacts) > 0 {
+				if err := workGit(ctx, r, "checkout", "-q", base); err != nil {
+					return Result{}, err
 				}
-				if cur != branch {
-					if err := workGit(ctx, r, "checkout", "-q", branch); err != nil {
-						return Result{}, err
-					}
-					changed = true
-				}
+				start = base
 			}
-		} else {
 			if len(tool) > 0 {
 				if err := workCommit(ctx, r, tool, "chore: sweep tool-generated siblings"); err != nil {
 					return Result{}, err
@@ -229,19 +291,32 @@ func workStart(fs *flag.FlagSet) RunFunc {
 					swept = append(swept, paths...)
 				}
 			}
-			if isolation == "worktree" {
-				// Recorded relative to the project root, where ship merge resolves it.
-				worktree = rotatree.CycleWorktreeRoot + "/" + branch
-				if err := workGit(ctx, r, "branch", branch); err != nil {
-					return Result{}, err
-				}
-				if err := workGit(ctx, r, "worktree", "add", filepath.Join(root, worktree), branch); err != nil {
-					return Result{}, err
-				}
-			} else if err := workGit(ctx, r, "checkout", "-q", "-b", branch); err != nil {
-				return Result{}, err
+		}
+		at := []string{branch}
+		if fresh {
+			at = []string{"--no-track", "-b", branch, start}
+		}
+		if addWorktree {
+			// The path goes before the start point and after the options.
+			at = slices.Insert(at, len(at)-1, filepath.Join(root, worktree))
+			err = workGit(ctx, r, append([]string{"worktree", "add"}, at...)...)
+			changed = true
+		} else if worktree == "" && cur != branch {
+			err = workGit(ctx, r, append([]string{"checkout", "-q"}, at...)...)
+			changed = true
+		}
+		if err != nil {
+			return Result{}, err
+		}
+		// Only the items this cycle holds: a dropped one would resume here later.
+		active := slices.Clone(entry.Items)
+		for _, id := range workIDs(workKept(items)) {
+			if !workLists(active, id) {
+				active = append(active, id)
 			}
-			if _, err := status.Add(root, c.deps().Now(), branch, c.Repo, workIDs(items), worktree, false); err != nil {
+		}
+		if len(active) > len(entry.Items) {
+			if _, err := status.Add(root, c.deps().Now(), branch, c.Repo, active, worktree, false); err != nil {
 				return backlogFail(err)
 			}
 			changed = true
@@ -276,6 +351,92 @@ func workIDs(items []*workItem) []string {
 	return ids
 }
 
+// workKept is the items this run works on.
+func workKept(items []*workItem) []*workItem {
+	return slices.DeleteFunc(slices.Clone(items), func(w *workItem) bool { return w.claim == "dropped" })
+}
+
+// workLists reports whether ids holds id, in any spelling.
+func workLists(ids []string, id string) bool {
+	return slices.ContainsFunc(ids, func(s string) bool { return worker.NormID(s) == worker.NormID(id) })
+}
+
+// workOwnBranch is the local branch of id's open cycle, "" when it has none: a
+// status.json entry that lists it, else the open claim of the current user under a
+// branch that is not merged into start. A teammate's claim is not ours, also when
+// their branch is checked out here for review. A merged branch is finished work, not one to resume.
+func workOwnBranch(c *Ctx, r git.Repo, root, start string, be backlog.Backend, id string) (string, error) {
+	ctx := c.Context()
+	for _, e := range status.Entries(root) {
+		if !workLists(e.Items, id) || (c.Repo != "" && e.Repo != c.Repo) {
+			continue
+		}
+		if ok, err := r.BranchExists(ctx, e.Branch); err != nil {
+			return "", gitErr(err)
+		} else if ok {
+			return e.Branch, nil
+		}
+	}
+	tr, ok := be.(backlog.OwnClaimer)
+	if !ok {
+		return "", nil
+	}
+	claim, err := tr.OwnClaim(id)
+	if err != nil {
+		_, err = backlogFail(err)
+		return "", err
+	}
+	if ok, err := r.IsBranchName(ctx, claim); err != nil || !ok {
+		return "", gitErr(err)
+	}
+	if ok, err := r.BranchExists(ctx, claim); err != nil || !ok {
+		return "", gitErr(err)
+	}
+	remote, err := gitRemote(c, root)
+	if err != nil {
+		return "", err
+	}
+	// A PR merged on the forge is on the remote base before the local one.
+	for _, base := range []string{start, git.RemoteBase(ctx, c.deps().Git, r.Dir, remote, start)} {
+		if merged, err := r.IsAncestor(ctx, claim, base); err != nil {
+			return "", gitErr(err)
+		} else if merged {
+			return "", nil
+		}
+	}
+	return claim, nil
+}
+
+// workCheckout finds the work tree that has branch checked out. path is "" for
+// the one at top, else relative to root where it lies below root.
+func workCheckout(ctx context.Context, r git.Repo, root, top, branch string) (path string, found bool, err error) {
+	list, ok, err := r.Output(ctx, "worktree", "list", "--porcelain")
+	if err != nil {
+		return "", false, gitErr(err)
+	}
+	if !ok {
+		return "", false, Unavailable("git worktree list failed in %s", top)
+	}
+	for _, w := range git.ParseWorktrees(list) {
+		if w.Branch != branch || w.Prunable {
+			continue
+		}
+		if filepath.Clean(w.Path) == filepath.Clean(top) {
+			return "", true, nil
+		}
+		// git prints resolved paths, and root may be a symlink.
+		real, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return "", false, Unavailable("%v", err)
+		}
+		if rel, err := filepath.Rel(real, w.Path); err == nil && filepath.IsLocal(rel) {
+			return filepath.ToSlash(rel), true, nil
+		}
+		return w.Path, true, nil
+	}
+	return "", false, nil
+}
+
 // workIsolation is work.isolation: "worktree" or the default "branch".
 func workIsolation(c *Ctx, root string) string {
 	if v, _ := config.Lookup(c.projectConfig(root), "work.isolation"); v == "worktree" {
@@ -285,28 +446,35 @@ func workIsolation(c *Ctx, root string) string {
 }
 
 // workClaims reads each item's readiness and, on a tracker, claims it as
-// branch. A claim already held under branch is "held" (no write); one another
-// worker holds is "dropped", with its holder. changed is true when a claim was written.
-func workClaims(be backlog.Backend, items []*workItem, branch string) (changed bool, err error) {
+// branch. A claim already held under branch is "held", and claimed again so that
+// a reworked item is in progress; one another worker holds is "dropped", with
+// its holder. changed is true when a claim or the state was written.
+func workClaims(cfg any, be backlog.Backend, items []*workItem, branch string) (changed bool, err error) {
 	if !be.Capabilities().ClaimWrites {
 		return false, nil
 	}
 	wf := backlog.Workflow(be)
 	tr, _ := backlog.ItemTrackerFor(be)
+	inProgress := config.Label(cfg, "inProgress")
 	for _, it := range items {
 		if it.missing, err = readyReasons(be, it.id); err != nil {
 			return changed, err
 		}
+		if it.claim == "dropped" {
+			continue
+		}
+		var held, moved bool
 		if tr != nil {
 			if st, err := tr.Status(it.id); err == nil && slices.Contains(st.Claims, branch) {
-				it.claim = "held"
-				continue
+				held, moved = true, !slices.Contains(strings.Split(st.State, ","), inProgress)
 			}
 		}
 		won, holder, err := wf.Claim(it.id, branch)
 		switch {
 		case err != nil:
 			return changed, err
+		case won && held:
+			it.claim, changed = "held", changed || moved
 		case won:
 			it.claim, changed = "claimed", true
 		default:
@@ -351,6 +519,47 @@ func workClassify(ctx context.Context, r git.Repo, ids []string) (tool, own []st
 		}
 	}
 	return tool, own, artifacts, user, nil
+}
+
+// workStuck is the swept paths that cannot move from HEAD to start: the two
+// commits hold different versions, start lacks the source a sibling belongs to,
+// or none can be committed there, because another work tree has base checked out
+// or base is no local branch.
+func workStuck(ctx context.Context, r git.Repo, root, base, start string, tool, own []string, artifacts map[string][]string) ([]string, error) {
+	swept := slices.Concat(tool, own)
+	for _, paths := range artifacts {
+		swept = append(swept, paths...)
+	}
+	if len(swept) == 0 {
+		return nil, nil
+	}
+	if path, _, err := workCheckout(ctx, r, root, r.Dir, base); err != nil || path != "" {
+		return swept, err
+	}
+	// A start other than base is origin's: checking out base creates the local branch.
+	if start == base {
+		if ok, err := r.BranchExists(ctx, base); err != nil || !ok {
+			return swept, gitErr(err)
+		}
+	}
+	differ, err := git.DiffFiles(ctx, r.Runner, r.Dir, "HEAD.."+start)
+	if err != nil {
+		return nil, gitErr(err)
+	}
+	var stuck []string
+	for _, p := range swept {
+		source := strings.TrimSuffix(p, filepath.Ext(p))
+		if slices.Contains(differ, p) {
+			stuck = append(stuck, p)
+		} else if slices.Contains(tool, p) && slices.Contains(differ, source) {
+			if ok, err := r.Verify(ctx, start+":"+source); err != nil {
+				return nil, gitErr(err)
+			} else if !ok {
+				stuck = append(stuck, p)
+			}
+		}
+	}
+	return stuck, nil
 }
 
 // workArtifactNames is "design", "plan" or "design and plan" for paths.

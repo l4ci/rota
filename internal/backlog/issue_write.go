@@ -1098,6 +1098,27 @@ func (b *Issues) Status(ref string) (*Status, error) {
 	return st, nil
 }
 
+// OwnClaim is the earliest open claim when the current user made it, "" otherwise,
+// also when the tracker cannot say who the current user is.
+func (b *Issues) OwnClaim(ref string) (string, error) {
+	if _, err := b.tracker(); err != nil {
+		return "", err
+	}
+	is, _, err := b.require(ref)
+	if err != nil {
+		return "", err
+	}
+	comments, err := b.Tracker.Comments(b.ctx(), is.Key)
+	if err != nil {
+		return "", err
+	}
+	owns, err := tracker.ReportOwner(b.ctx(), b.Tracker)
+	if err != nil {
+		return "", b.ctx().Err()
+	}
+	return tracker.OwnHolder(b.ctx(), b.Tracker, is.Key, comments, owns)
+}
+
 // UpdateDetail rewrites the body text of an open issue and keeps its fields
 // block. fn runs on the body this call read; the tracker has no lock, so an edit
 // landing between that read and the write is still lost.

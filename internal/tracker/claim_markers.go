@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"context"
+	"slices"
 
 	"github.com/l4ci/rota/internal/marker"
 )
@@ -51,6 +52,25 @@ func ReadClaimsIn(ctx context.Context, tr ClaimReader, key IssueKey, comments []
 		return cs.ClaimState(ctx, key)
 	}
 	return markerClaimState(comments), nil
+}
+
+// OwnHolder is the earliest open claim on key, "" when there is none or when the
+// comments owns accepts do not hold it by themselves: a claim names a branch, not
+// the account that made it.
+func OwnHolder(ctx context.Context, tr ClaimReader, key IssueKey, comments []Comment, owns func(Comment) bool) (string, error) {
+	st, err := ReadClaimsIn(ctx, tr, key, comments)
+	if err != nil || len(st.Held) == 0 {
+		return "", err
+	}
+	kept := slices.DeleteFunc(slices.Clone(comments), func(c Comment) bool { return !owns(c) })
+	own := markerClaimState(kept)
+	if _, ok := tr.(ClaimStore); ok {
+		own = plainClaimState(kept)
+	}
+	if !slices.Contains(own.Held, st.Held[0]) {
+		return "", nil
+	}
+	return st.Held[0], nil
 }
 
 // HeldClaims lists held ids in claim order through the same claim surface.

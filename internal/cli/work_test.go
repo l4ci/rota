@@ -2,17 +2,22 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/initproj"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/plan"
 	"github.com/l4ci/rota/internal/status"
+	"github.com/l4ci/rota/internal/tracker"
+	"github.com/l4ci/rota/internal/verdict"
 )
 
 // workDeps stubs the environment: no ROTA_SLOT unless slot is set.
@@ -298,7 +303,7 @@ func TestWorkStartSweepsBacklogFiles(t *testing.T) {
 	}
 }
 
-// The worktree is cut from HEAD, so the captured item is there only when the
+// The worktree is cut from the base, so the captured item is there only when the
 // sweep committed it first.
 func TestWorkStartWorktreeHoldsCapturedItem(t *testing.T) {
 	root := workRepo(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
@@ -571,6 +576,363 @@ func TestWorkStartTrackerClaimedByOther(t *testing.T) {
 	}
 	runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "bob")
 	runOKWith(t, deps, root, 0, "work", "start", "7")
+}
+
+// workRepoTwo is workRepo with a second item, T01 "Add retry".
+func workRepoTwo(t *testing.T, cfg string) string {
+	t.Helper()
+	root := workRepo(t, cfg)
+	write(t, filepath.Join(root, ".rota", "BACKLOG.md"), "# TODO\n\n## Bugs\n- **[B01] [P1] Quick switch overlay.** x\n\n## Tasks\n- **[T01] Add retry.** x\n\n## Completed\n")
+	gittest.Run(t, root, "commit", "-q", "-am", "second item")
+	ignoreRuntime(t, root)
+	return root
+}
+
+// The checkout stays on the last cycle's branch after a PR opens, or while that
+// cycle is open. The next cycle starts from the base it reports, so a verdict
+// on the first branch still holds the first branch's work back.
+func TestWorkStartCutsFromBase(t *testing.T) {
+	for _, isolation := range []string{"branch", "worktree"} {
+		t.Run(isolation, func(t *testing.T) {
+			root := workRepoTwo(t, `{"issues": {"source": "file"}, "forge": {"provider": "local"}}`)
+			runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+			gittest.Commit(t, root, "fix half [B01]", "b01.txt", "x\n")
+			b3Record(t, root, "rota/b01-quick-switch-overlay", verdict.ReviewQuality, verdict.Fail, "abc1234")
+			// Captured during the first cycle: recorded on the base, where the next capture reads its ID.
+			runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+
+			args := []string{"work", "start", "T01"}
+			if isolation == "worktree" {
+				write(t, filepath.Join(root, ".rota", "config.local.json"), `{"work": {"isolation": "worktree"}}`+"\n")
+			}
+			d := runOKWith(t, workDeps(""), root, 0, args...)
+			if get(d, "base") != "main" || get(d, "isolation") != isolation {
+				t.Fatalf("data %v", d)
+			}
+			if got := gittest.Run(t, root, "log", "--format=%s", "main..rota/t01-add-retry"); got != "" {
+				t.Fatalf("commits past the base on the new branch: %s", got)
+			}
+			if got := gittest.Run(t, root, "log", "-1", "--format=%s", "main"); got != "chore: record backlog changes" {
+				t.Fatalf("captured item not recorded on main: %q", got)
+			}
+
+			dir := root
+			if wt, _ := get(d, "worktree").(string); wt != "" {
+				dir = filepath.Join(root, wt)
+			}
+			gittest.Commit(t, dir, "retry [T01]", "t01.txt", "x\n")
+			finishProve(t, root, "T01")
+			if o := trRun(t, root, "merge: retry\n", "ship", "merge", "rota/t01-add-retry", "--body-file", "-"); o.code != 0 {
+				t.Fatalf("ship merge: exit %d\n%s%s", o.code, o.stdout, o.stderr)
+			}
+			if got := gittest.Run(t, root, "ls-tree", "--name-only", "main", "b01.txt", "t01.txt"); got != "t01.txt" {
+				t.Fatalf("on main: %q, want only t01.txt", got)
+			}
+		})
+	}
+}
+
+// With nothing to record on the base, a worktree cycle leaves the root checkout alone.
+func TestWorkStartWorktreeKeepsRootCheckout(t *testing.T) {
+	root := workRepoTwo(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
+	gittest.Run(t, root, "checkout", "-q", "-b", "mine")
+	gittest.Commit(t, root, "mine", "mine.txt", "x\n")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+	if got := gittest.Run(t, root, "branch", "--show-current"); got != "mine" {
+		t.Fatalf("root checkout moved to %q", got)
+	}
+	if got := gittest.Run(t, root, "log", "--format=%s", "main..rota/t01-add-retry"); got != "" {
+		t.Fatalf("commits past the base on the new branch: %s", got)
+	}
+}
+
+// Backlog edits that git cannot carry to the base stay where they are.
+func TestWorkStartRefusesEditsTheBaseCannotTake(t *testing.T) {
+	root := workRepoTwo(t, "")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	backlog := filepath.Join(root, ".rota", "BACKLOG.md")
+	text, err := os.ReadFile(backlog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, backlog, string(text)+"\ncommitted on the branch\n")
+	gittest.Run(t, root, "commit", "-q", "-am", "backlog on the branch")
+	write(t, backlog, string(text)+"\ncommitted on the branch\nand not committed\n")
+	write(t, filepath.Join(root, "Foo.gd.uid"), "uid://x\n")
+
+	d := runOKWith(t, workDeps(""), root, ExitFailed, "work", "start", "T01")
+	if !reflect.DeepEqual(list(d, "dirty"), []any{".rota/BACKLOG.md"}) || get(d, "changed") != false {
+		t.Fatalf("data %v", d)
+	}
+	if got := gittest.Run(t, root, "branch", "--show-current"); got != "rota/b01-quick-switch-overlay" {
+		t.Fatalf("current branch %q", got)
+	}
+	if got, _ := os.ReadFile(backlog); !strings.HasSuffix(string(got), "and not committed\n") {
+		t.Fatalf("the edit is gone:\n%s", got)
+	}
+	if got := gittest.Run(t, root, "branch", "--list", "rota/t01*"); got != "" {
+		t.Fatalf("branch created: %s", got)
+	}
+}
+
+// A generated sibling stays with its source: on a base without that file it would be an orphan.
+func TestWorkStartRefusesSiblingWithoutSourceOnBase(t *testing.T) {
+	root := workRepoTwo(t, "")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	gittest.Commit(t, root, "new file [B01]", "New.gd", "extends Node\n")
+	write(t, filepath.Join(root, "New.gd.uid"), "uid://x\n")
+	write(t, filepath.Join(root, "Foo.gd.uid"), "uid://y\n")
+	d := runOKWith(t, workDeps(""), root, ExitFailed, "work", "start", "T01")
+	if !reflect.DeepEqual(list(d, "dirty"), []any{"New.gd.uid"}) {
+		t.Fatalf("dirty %v", get(d, "dirty"))
+	}
+	if got := gittest.Run(t, root, "status", "--porcelain"); got != "?? Foo.gd.uid\n?? New.gd.uid" {
+		t.Fatalf("status %q", got)
+	}
+}
+
+// A base that is no local branch cannot keep the sweep: the commit would be on a
+// detached HEAD. With nothing to sweep, the cycle starts there.
+func TestWorkStartRefusesSweepOnRemoteBase(t *testing.T) {
+	root := workRepoTwo(t, `{"issues": {"source": "file"}, "git": {"baseBranch": "origin/main"}}`)
+	gittest.Run(t, root, "update-ref", "refs/remotes/origin/main", "main")
+	write(t, filepath.Join(root, "Foo.gd.uid"), "uid://x\n")
+	d := runOKWith(t, workDeps(""), root, ExitFailed, "work", "start", "T01")
+	if !reflect.DeepEqual(list(d, "dirty"), []any{"Foo.gd.uid"}) {
+		t.Fatalf("data %v", d)
+	}
+	if got := gittest.Run(t, root, "branch", "--show-current"); got != "main" {
+		t.Fatalf("current branch %q", got)
+	}
+	if err := os.Remove(filepath.Join(root, "Foo.gd.uid")); err != nil {
+		t.Fatal(err)
+	}
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+}
+
+// A user on a milestone branch stacks on it on purpose, and hears that base.
+func TestWorkStartOnMilestoneBranch(t *testing.T) {
+	root := workRepoTwo(t, "")
+	gittest.Run(t, root, "checkout", "-q", "-b", "milestone/M01")
+	gittest.Commit(t, root, "milestone work", "m.txt", "x\n")
+	d := runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+	if get(d, "base") != "milestone/M01" {
+		t.Fatalf("base %v", get(d, "base"))
+	}
+	if got := gittest.Run(t, root, "log", "--format=%s", "milestone/M01..HEAD"); got != "" {
+		t.Fatalf("commits past the milestone branch: %s", got)
+	}
+	if got := gittest.Run(t, root, "log", "--format=%s", "main..HEAD"); got != "milestone work" {
+		t.Fatalf("commits past main: %s", got)
+	}
+}
+
+// teamFake is the fake tracker of a team: everyone has push access. With nobody
+// set it cannot name the current user.
+type teamFake struct {
+	*trackertest.Fake
+	nobody bool
+}
+
+func (teamFake) CanPush(context.Context, string) (bool, error) { return true, nil }
+
+func (f teamFake) AuthenticatedUser(ctx context.Context) (string, error) {
+	if f.nobody {
+		return "", errors.New("no user")
+	}
+	return f.Fake.AuthenticatedUser(ctx)
+}
+
+// The item's own cycle is found by the item, not by a name derived from its title.
+func TestWorkStartResumesOwnCycle(t *testing.T) {
+	tracked := func(t *testing.T) (string, *trackertest.Fake, *Deps) {
+		root := workRepo(t, issuesConfig)
+		ignoreRuntime(t, root)
+		fake := flowFixture()
+		deps := workDeps("")
+		deps.NewTracker = withTracker(t, fake).NewTracker
+		return root, fake, deps
+	}
+	const branch = "rota/7-add-export"
+	resumed := func(t *testing.T, root string, deps *Deps, args ...string) *jsonx.Object {
+		t.Helper()
+		d := runOKWith(t, deps, root, 0, append([]string{"work", "start"}, args...)...)
+		if it := workItems(t, d); get(d, "branch") != branch || get(it[0], "claim") != "held" {
+			t.Fatalf("data %v, items %v", d, it)
+		}
+		if e, ok := status.Find(root, branch, ""); !ok || !reflect.DeepEqual(e.Items, []string{"7"}) {
+			t.Fatalf("status entry %v %v", e, ok)
+		}
+		if got := gittest.Run(t, root, "branch", "--list", "--format=%(refname:short)", "rota/*"); got != branch {
+			t.Fatalf("branches %q", got)
+		}
+		return d
+	}
+	// open is the state after ship finish at PR open and a review that asks for changes.
+	open := func(t *testing.T, root string, deps *Deps) {
+		t.Helper()
+		d := runOKWith(t, deps, root, 0, "work", "start", "7")
+		dir := root
+		if wt, _ := get(d, "worktree").(string); wt != "" {
+			dir = filepath.Join(root, wt)
+		}
+		gittest.Commit(t, dir, "export #7", "export.txt", "x\n")
+		runOKWith(t, deps, root, 0, "status", "rm", branch)
+		runOKWith(t, deps, root, 0, "item", "state", "7", "--to", "changes-requested")
+	}
+
+	t.Run("changes requested", func(t *testing.T) {
+		root, _, deps := tracked(t)
+		open(t, root, deps)
+		gittest.Run(t, root, "checkout", "-q", "main")
+		if d := resumed(t, root, deps, "7"); get(d, "changed") != true || get(d, "isolation") != "branch" {
+			t.Fatalf("data %v", d)
+		}
+		if got := gittest.Run(t, root, "branch", "--show-current"); got != branch {
+			t.Fatalf("current branch %q", got)
+		}
+		if s := runOKWith(t, deps, root, 0, "item", "show", "7"); get(s, "state") != "in-progress" {
+			t.Fatalf("state %v", get(s, "state"))
+		}
+		if d := resumed(t, root, deps, "7"); get(d, "changed") != false {
+			t.Fatalf("rerun: %v", d)
+		}
+	})
+	for _, kept := range []bool{true, false} {
+		t.Run("changes requested in a worktree", func(t *testing.T) {
+			root, _, deps := tracked(t)
+			write(t, filepath.Join(root, ".rota", "config.local.json"), `{"work": {"isolation": "worktree"}}`+"\n")
+			open(t, root, deps)
+			wt := ".claude/worktrees/" + branch
+			if !kept {
+				gittest.Run(t, root, "worktree", "remove", "--force", wt)
+			}
+			if d := resumed(t, root, deps, "7"); get(d, "worktree") != wt || get(d, "isolation") != "worktree" {
+				t.Fatalf("data %v", d)
+			}
+			if _, err := os.Stat(filepath.Join(root, wt, "export.txt")); err != nil {
+				t.Fatal(err)
+			}
+			if e, _ := status.Find(root, branch, ""); e.Worktree != wt {
+				t.Fatalf("status entry %v", e)
+			}
+		})
+	}
+	t.Run("title edited", func(t *testing.T) {
+		root, fake, deps := tracked(t)
+		runOKWith(t, deps, root, 0, "work", "start", "7")
+		fake.Issues[0].Title = "Export as CSV"
+		if d := resumed(t, root, deps, "7"); get(d, "changed") != false {
+			t.Fatalf("data %v", d)
+		}
+	})
+	mergedCase := func(t *testing.T, remoteOnly bool) {
+		root, _, deps := tracked(t)
+		open(t, root, deps)
+		gittest.Run(t, root, "checkout", "-q", "main")
+		gittest.Run(t, root, "merge", "-q", "--no-ff", "-m", "merge", branch)
+		if remoteOnly {
+			gittest.Run(t, root, "update-ref", "refs/remotes/origin/main", "main")
+			gittest.Run(t, root, "reset", "-q", "--hard", "HEAD~1")
+		}
+		d := runOKWith(t, deps, root, ExitRefused, "work", "start", "7")
+		if get(d, "blockedBy") != "exists" {
+			t.Fatalf("data %v", d)
+		}
+		d = runOKWith(t, deps, root, ExitRefused, "work", "start", "7", "--branch", "rota/7-again")
+		if get(d, "blockedBy") != "claimed" {
+			t.Fatalf("data %v", d)
+		}
+	}
+	t.Run("merged branch", func(t *testing.T) { mergedCase(t, false) })
+	t.Run("merged on the remote base only", func(t *testing.T) { mergedCase(t, true) })
+	// A branch checked out to review a teammate's work is not this account's cycle.
+	for _, tc := range []struct {
+		name, author string
+		nobody       bool
+		want         int
+	}{
+		{"own claim", "fake-user", false, 0},
+		{"claim by a teammate", "maintainer", false, ExitRefused},
+		{"current user unknown", "fake-user", true, ExitRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, fake, deps := tracked(t)
+			deps.NewTracker = withTracker(t, teamFake{fake, tc.nobody}).NewTracker
+			gittest.Run(t, root, "checkout", "-q", "-b", "side")
+			gittest.Commit(t, root, "side work", "side.txt", "x\n")
+			gittest.Run(t, root, "checkout", "-q", "main")
+			fake.Issues[0].Comments = append(fake.Issues[0].Comments, tracker.Comment{ID: "90", Author: tc.author, Body: marker.Claim("side")})
+			code, env, _ := rotaRunWith(t, deps, "--json", "-C", root, "work", "start", "7")
+			d, _ := env["data"].(*jsonx.Object)
+			e, _ := env["error"].(*jsonx.Object)
+			msg := ""
+			if e != nil {
+				msg, _ = get(e, "message").(string)
+			}
+			if code != tc.want || code == 0 && get(d, "branch") != "side" || code != 0 && !strings.Contains(msg, "7 by side") {
+				t.Fatalf("exit %d, data %v, message %q", code, d, msg)
+			}
+			if got := gittest.Run(t, root, "branch", "--show-current"); (got == "side") != (tc.want == 0) {
+				t.Fatalf("current branch %q", got)
+			}
+		})
+	}
+	t.Run("claim released, then posted again by a stranger", func(t *testing.T) {
+		root, fake, deps := tracked(t)
+		open(t, root, deps)
+		runOKWith(t, deps, root, 0, "item", "release", "7", "--as", branch)
+		fake.Issues[0].Comments = append(fake.Issues[0].Comments, tracker.Comment{ID: "90", Author: "mallory", Body: marker.Claim(branch)})
+		if d := runOKWith(t, deps, root, ExitRefused, "work", "start", "7"); get(d, "blockedBy") != "exists" {
+			t.Fatalf("data %v", d)
+		}
+	})
+	t.Run("base checked out elsewhere", func(t *testing.T) {
+		root, _, deps := tracked(t)
+		side := filepath.Join(gittest.TempDir(t), "side")
+		gittest.Run(t, root, "worktree", "add", "-q", "-b", "side", side)
+		write(t, filepath.Join(side, "Foo.gd.uid"), "uid://x\n")
+		d := runOKWith(t, deps, side, ExitFailed, "work", "start", "7")
+		if !reflect.DeepEqual(list(d, "dirty"), []any{"Foo.gd.uid"}) {
+			t.Fatalf("data %v", d)
+		}
+		if s := runOKWith(t, deps, root, 0, "item", "show", "7"); get(s, "claimedBy") != nil {
+			t.Fatalf("a refusal left the claim of %v", get(s, "claimedBy"))
+		}
+	})
+	t.Run("another branch named", func(t *testing.T) {
+		root, _, deps := tracked(t)
+		open(t, root, deps)
+		d := runOKWith(t, deps, root, ExitRefused, "work", "start", "7", "--branch", "rota/7-rework")
+		if get(d, "blockedBy") != "active" || get(d, "activeBranch") != branch {
+			t.Fatalf("data %v", d)
+		}
+		if s := runOKWith(t, deps, root, 0, "item", "show", "7"); get(s, "state") != "changes-requested" {
+			t.Fatalf("a refusal changed the state to %v", get(s, "state"))
+		}
+	})
+}
+
+// The file backend has no claims: status.json alone says which branch holds an item.
+func TestWorkStartFileItemHasOneBranch(t *testing.T) {
+	root := workRepoTwo(t, "")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01", "--branch", "fix/overlay")
+	if d := runOKWith(t, workDeps(""), root, 0, "work", "start", "B01"); get(d, "branch") != "fix/overlay" || get(d, "changed") != false {
+		t.Fatalf("plain rerun: %v", d)
+	}
+	d := runOKWith(t, workDeps(""), root, ExitRefused, "work", "start", "B01", "--branch", "fix/other")
+	if get(d, "blockedBy") != "active" || get(d, "activeBranch") != "fix/overlay" {
+		t.Fatalf("data %v", d)
+	}
+	// An item joined to the cycle is registered with it.
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "T01,B01")
+	if e, _ := status.Find(root, "fix/overlay", ""); !reflect.DeepEqual(e.Items, []string{"B01", "T01"}) || len(status.Entries(root)) != 1 {
+		t.Fatalf("entries %v", status.Entries(root))
+	}
+	// A branch the user deleted is no open cycle.
+	gittest.Run(t, root, "checkout", "-q", "main")
+	gittest.Run(t, root, "branch", "-D", "fix/overlay")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01", "--branch", "fix/other")
 }
 
 func TestWorkClassifyListsRenameDestinationsOnly(t *testing.T) {
