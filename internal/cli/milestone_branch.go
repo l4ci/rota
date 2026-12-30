@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -26,10 +27,11 @@ type milestoneBranchSteps struct {
 
 // planMilestoneBranch plans the branch work of moving id to the status to,
 // refusing what must not start (an unanswered keep/delete, a base that does
-// not resolve) before anything changes. A project with no git.remote remote
+// not resolve) before anything changes. force lets shipped drop commits that
+// the base lacks. A project with no git.remote remote
 // (origin when unset), or
 // no git repository, has no branch to manage: the plan is empty.
-func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneBranchSteps, error) {
+func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string, force bool) (milestoneBranchSteps, error) {
 	dir, err := gitDir(c)
 	if err != nil || dir == "" {
 		return milestoneBranchSteps{}, nil
@@ -96,8 +98,10 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 		}
 		return nil
 	}
-	fetch := func() error {
-		res, err := r.Run(ctx, "fetch", "-q", remote, "refs/heads/"+branch)
+	// fetch updates every remote-tracking ref, and leaves refs, when given, in
+	// FETCH_HEAD.
+	fetch := func(refs ...string) error {
+		res, err := r.Run(ctx, append([]string{"fetch", "-q", remote}, refs...)...)
 		if err != nil {
 			return gitErr(err)
 		}
@@ -105,6 +109,35 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 			return Unavailable("could not fetch %s from %s: %s", branch, remote, strings.TrimSpace(res.Stderr))
 		}
 		return nil
+	}
+	fetchBranch := func() error { return fetch("refs/heads/" + branch) }
+	// unmerged lists the commits, "<sha> <subject>", that deleting the branch
+	// would drop: those the base lacks. The base is fetched first, because the
+	// branch is usually merged on the forge.
+	unmerged := func() (commits []string, base string, err error) {
+		if has, err := exists(); err != nil || !has {
+			return nil, "", err
+		}
+		if err := fetch(); err != nil {
+			return nil, "", err
+		}
+		if base, err = remoteBase(); err != nil {
+			return nil, "", err
+		}
+		if err := fetchBranch(); err != nil {
+			return nil, "", err
+		}
+		res, err := r.Run(ctx, "rev-list", "--oneline", base+"..FETCH_HEAD")
+		if err != nil {
+			return nil, "", gitErr(err)
+		}
+		if res.ExitCode != 0 {
+			return nil, "", Unavailable("could not compare %s with %s: %s", branch, base, strings.TrimSpace(res.Stderr))
+		}
+		if out := strings.TrimSpace(res.Stdout); out != "" {
+			commits = strings.Split(out, "\n")
+		}
+		return commits, base, nil
 	}
 
 	switch to {
@@ -120,7 +153,23 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 			return push(base, branch)
 		}}, nil
 	case "shipped":
-		return milestoneBranchSteps{after: remove}, nil
+		return milestoneBranchSteps{before: func() error {
+			commits, base, err := unmerged()
+			if err != nil && force {
+				c.Warn("cannot tell which commits deleting %s drops: %v", branch, err)
+				return nil
+			}
+			if err != nil || len(commits) == 0 {
+				return err
+			}
+			what := fmt.Sprintf("%d commit(s) that are not on %s: %s", len(commits), base, strings.Join(commits, "; "))
+			if force {
+				c.Warn("deleting %s drops %s", branch, what)
+				return nil
+			}
+			return Refused("%s holds %s", branch, what).
+				WithHint("merge the branch with /rota-release, or pass --force to ship anyway and drop the commits")
+		}, after: remove}, nil
 	case "archived":
 		has, err := exists()
 		if err != nil {
@@ -134,7 +183,7 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 			return milestoneBranchSteps{after: remove}, nil
 		case "keep":
 			return milestoneBranchSteps{after: func() error {
-				if err := fetch(); err != nil {
+				if err := fetchBranch(); err != nil {
 					return err
 				}
 				if err := push("FETCH_HEAD", milestoneArchiveBranch(id)); err != nil {
@@ -149,24 +198,13 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string) (milestoneB
 		if err != nil || cur != "active" {
 			return milestoneBranchSteps{}, err
 		}
-		has, err := exists()
-		if err != nil || !has {
-			return milestoneBranchSteps{}, err
-		}
-		base, err := remoteBase()
-		if err != nil {
-			return milestoneBranchSteps{}, err
-		}
 		return milestoneBranchSteps{before: func() error {
-			if err := fetch(); err != nil {
+			commits, base, err := unmerged()
+			if err != nil {
 				return err
 			}
-			res, err := r.Run(ctx, "rev-list", "--count", base+"..FETCH_HEAD")
-			if err != nil {
-				return gitErr(err)
-			}
-			if n := strings.TrimSpace(res.Stdout); res.ExitCode != 0 || n != "0" {
-				return Refused("%s holds commits that are not on %s (%s); merge or drop them before moving %s back to planned", branch, base, n, id)
+			if n := len(commits); n > 0 {
+				return Refused("%s holds commits that are not on %s (%d); merge or drop them before moving %s back to planned", branch, base, n, id)
 			}
 			return remove()
 		}}, nil

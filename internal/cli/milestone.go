@@ -274,7 +274,7 @@ func milestoneStatus(fs *flag.FlagSet) RunFunc {
 				return res, err
 			}
 		}
-		steps, err := planMilestoneBranch(c, st, id, *to, *branch)
+		steps, err := planMilestoneBranch(c, st, id, *to, *branch, *force)
 		if err != nil {
 			return Result{}, err
 		}
