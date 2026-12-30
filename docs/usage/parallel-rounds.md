@@ -1146,7 +1146,7 @@ every gate.
 It never answers a worker, approves a permission, picks a higher tier, reclaims a slot or merges
 without a passing gate. A blocked, limited or dead slot, a failed gate, drift it will not repair and
 any merge a policy sends to a person come back in `needsYou`. The watch wakes you only for an item you
-have not seen, at the heartbeat, or when the autopilot stops (a wind-down or a lost lease). A gate that
+have not seen, support news, an escalation change such as an answer, at the heartbeat, or when the autopilot stops (a wind-down or a lost lease). A gate that
 failed for a reason a person must clear is held, not re-run on every tick. Every action is one line in
 `.rota/gate-audit.jsonl` with `"gate": "autopilot"`.
 

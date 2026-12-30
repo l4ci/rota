@@ -403,3 +403,69 @@ func TestQuestionReadErrorKeepsTickOutcome(t *testing.T) {
 		})
 	}
 }
+
+// newsRun runs an autopilot watch whose second forge poll moves the entry k to
+// "new" and whose Seen and Mark share one record, as the CLI wires them.
+func newsRun(t *testing.T, k Key, second func() (roundtick.Result, error)) (AutopilotResult, int) {
+	t.Helper()
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	seen, polls := Snapshot{}, 0
+	env := fc.env(quietWait, empty, func() Snapshot {
+		if polls++; polls == 1 {
+			return Snapshot{}
+		}
+		return Snapshot{k: "new"}
+	})
+	env.Seen = func() Snapshot { return merge(seen, nil) }
+	env.Mark = func(s Snapshot) { seen = merge(seen, s) }
+	calls := 0
+	res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: time.Hour, Poll: time.Minute, ForgeEvery: time.Minute}, AutopilotOpts{
+		Tick: func() (roundtick.Result, error) {
+			if calls++; calls == 2 {
+				return second()
+			}
+			return roundtick.Result{}, nil
+		},
+		Poll: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res, calls
+}
+
+// No tick reports support entries or escalation answers, and Run has already
+// taken them as seen: the watch must return them or they are lost.
+func TestAutopilotReturnsNewsNoTickReports(t *testing.T) {
+	quiet := func() (roundtick.Result, error) { return roundtick.Result{}, nil }
+	for _, k := range []Key{SupportKey("7", SupportPROpened), EscalationStatusKey("E1"), {Kind: KindEscalation, ID: "E1"}} {
+		res, calls := newsRun(t, k, quiet)
+		if want := []Change{{Key: k, To: "new"}}; res.Reason != ReasonChange || !reflect.DeepEqual(res.Changes, want) || res.Waited != time.Minute || calls != 2 {
+			t.Errorf("%s: reason %s changes %+v after %s and %d ticks, want %+v after the closing tick", k, res.Reason, res.Changes, res.Waited, calls, want)
+		}
+	}
+	// The tick acts on these itself.
+	for _, k := range []Key{PRStateKey("ben"), {Kind: KindSlotPR, ID: "ben"}, ReviewKey("ben"), GateKey} {
+		if res, _ := newsRun(t, k, quiet); res.Reason != ReasonHeartbeat || len(res.Changes) != 0 {
+			t.Errorf("%s: reason %s changes %+v, want a quiet heartbeat", k, res.Reason, res.Changes)
+		}
+	}
+}
+
+func TestAutopilotKeepsNewsAcrossClosingTickOutcomes(t *testing.T) {
+	k := SupportKey("7", SupportPROpened)
+	for _, tc := range []struct {
+		reason string
+		tick   roundtick.Result
+		err    error
+	}{
+		{reason: ReasonChange, err: errors.New("forge: 502")},
+		{reason: ReasonStopped, err: roundtick.ErrStopped},
+		{reason: ReasonStopped, tick: roundtick.Result{Stopped: roundtick.ErrStopped}},
+	} {
+		res, _ := newsRun(t, k, func() (roundtick.Result, error) { return tc.tick, tc.err })
+		if res.Reason != tc.reason || len(res.Changes) != 1 || res.Changes[0].Key != k {
+			t.Errorf("%s (%v): news lost: %+v", tc.reason, tc.err, res)
+		}
+	}
+}
