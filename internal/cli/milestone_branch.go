@@ -10,6 +10,7 @@ import (
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/git"
 	ms "github.com/l4ci/rota/internal/milestone"
+	"github.com/l4ci/rota/internal/strutil"
 )
 
 // milestoneBranch is the long-lived branch a milestone's work merges into.
@@ -162,7 +163,16 @@ func planMilestoneBranch(c *Ctx, st ms.Store, id, to, choice string, force bool)
 			if err != nil || len(commits) == 0 {
 				return err
 			}
-			what := fmt.Sprintf("%d commit(s) that are not on %s: %s", len(commits), base, strings.Join(commits, "; "))
+			// Newest first, so the tip that recovers a deleted branch is shown.
+			const most = 10
+			var shown []string
+			for _, line := range commits[:min(most, len(commits))] {
+				shown = append(shown, strutil.Sanitize(line, false))
+			}
+			if more := len(commits) - most; more > 0 {
+				shown = append(shown, fmt.Sprintf("and %d more", more))
+			}
+			what := fmt.Sprintf("%d commit(s) that are not on %s: %s", len(commits), base, strings.Join(shown, "; "))
 			if force {
 				c.Warn("deleting %s drops %s", branch, what)
 				return nil

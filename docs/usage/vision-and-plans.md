@@ -40,7 +40,7 @@ Use `archived` for milestones you are intentionally dropping, not for ones that 
 
 ## Milestone branches
 
-On a project with an `origin` remote, each active milestone has its own branch, `milestone/<id>`, where its work collects until the milestone ships. `rota milestone status <MID> --to active` cuts it from the base branch and pushes it, and `--to shipped` deletes it. Shipping is refused (exit 4) while the branch holds commits that are not on the base. `--force` ships anyway and lists the commits that the deletion drops; a squash-merged branch needs it, because its own commits never reach the base. When the branch exists on origin, `--to archived --branch keep|delete` renames it to `archive/milestone/<id>` or removes it, and `--to planned` deletes it unless it holds commits not on the base.
+On a project with an `origin` remote, each active milestone has its own branch, `milestone/<id>`, where its work collects until the milestone ships. `rota milestone status <MID> --to active` cuts it from the base branch and pushes it, and `--to shipped` deletes it. Shipping is refused (exit 4) while the branch holds commits that are not on the base. `--force` ships anyway and lists the commits that the deletion drops (the newest ten, then a count); a squash-merged branch needs it, because its own commits never reach the base. When the branch exists on origin, `--to archived --branch keep|delete` renames it to `archive/milestone/<id>` or removes it, and `--to planned` deletes it unless it holds commits not on the base.
 
 In a [round](parallel-rounds.md), the milestone's issues go to that branch:
 

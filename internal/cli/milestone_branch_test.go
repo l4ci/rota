@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -268,5 +269,25 @@ func TestMilestoneShippedSeesMergeOnTheForge(t *testing.T) {
 	}
 	if remoteHas(t, origin, "milestone/M01") {
 		t.Error("milestone/M01 still on origin")
+	}
+}
+
+// Commit subjects are foreign text, and a milestone can hold hundreds.
+func TestMilestoneUnmergedCommitsAreCappedAndSanitized(t *testing.T) {
+	dir, _ := unmergedMilestone(t)
+	for i := 2; i <= 11; i++ {
+		gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("work %d", i))
+	}
+	gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", "\x1b[31mred\x1b[0m \u202etip")
+	gittest.Run(t, dir, "push", "-q", "origin", "HEAD:refs/heads/milestone/M01")
+	for _, args := range [][]string{nil, {"--force"}} {
+		_, _, errOut := rotaIn(t, dir, append([]string{"milestone", "status", "M01", "--to", "shipped"}, args...)...)
+		if strings.ContainsAny(errOut, "\x1b\u202e") || !strings.Contains(errOut, " red tip; ") {
+			t.Errorf("%v: subject is not sanitized: %q", args, errOut)
+		}
+		// 12 commits, newest first: the tip and work 11 to 3 are shown.
+		if !strings.Contains(errOut, "12 commit(s)") || !strings.Contains(errOut, " work 3; and 2 more") || strings.Contains(errOut, "milestone work") {
+			t.Errorf("%v: want 10 commits and the count of the rest: %q", args, errOut)
+		}
 	}
 }
