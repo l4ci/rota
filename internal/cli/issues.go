@@ -338,7 +338,10 @@ func migrateIssues(fs *flag.FlagSet) RunFunc {
 // map kept.
 func migrateIssuesFail(res *migrate.Result, err error) (Result, error) {
 	var te *tracker.Error
+	var ref *backlog.RefusedError
 	switch {
+	case errors.As(err, &ref):
+		return blockedRefusal(jsonx.Obj("changed", res.Changed), ref.BlockedBy, ref.Msg, ref.Hint)
 	case errors.Is(err, migrate.ErrNothingToMigrate):
 		return Result{}, Resolution("%s", strings.TrimPrefix(err.Error(), migrate.ErrNothingToMigrate.Error()+": ")+" (nothing to migrate)")
 	case errors.Is(err, migrate.ErrUmbrellaMigrate):

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/connections"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
@@ -412,6 +413,19 @@ func TestTrackerVerbCorruptConnectionsExits5(t *testing.T) {
 	code, _, stderr := rotaRun(t, "--json", "-C", root, "labels", "sync")
 	if code != ExitUnavailable || !strings.Contains(stderr, connections.Path(dir)) {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+}
+
+// A milestone ID something else holds on the tracker is a refusal, not an
+// internal error, and says whether the run had already written.
+func TestMigrateIssuesHeldMilestoneIsRefused(t *testing.T) {
+	res, err := migrateIssuesFail(&migrate.Result{Changed: true}, &backlog.RefusedError{BlockedBy: "ambiguous", Msg: "M01 is held", Hint: "rename it"})
+	var e *Error
+	if !errors.As(err, &e) || e.Exit != ExitRefused || e.Hint != "rename it" {
+		t.Fatalf("err = %v, want exit %d with the hint", err, ExitRefused)
+	}
+	if d, _ := res.Data.(*jsonx.Object); d == nil || issueGet(d, "blockedBy") != "ambiguous" || issueGet(d, "changed") != true {
+		t.Errorf("data = %v", res.Data)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/frontmatter"
 	"github.com/l4ci/rota/internal/labels"
@@ -193,8 +194,46 @@ func (b *Issues) NextMilestoneID() (string, error) {
 	return fmt.Sprintf("M%02d", highestMilestoneNumber(found)+1), nil
 }
 
+// milestoneHeld reports which halves of milestone mid the tracker already has,
+// so an add that stopped between its two writes can finish. Only an open native
+// milestone titled native, and one open tracking issue of that title in it,
+// count as that add's work; anything else that carries mid is refused.
+func (b *Issues) milestoneHeld(mt MilestoneTracker, mid, native string) (hasNative, hasIssue bool, err error) {
+	found, err := mt.Milestones(b.ctx(), "all")
+	if err != nil {
+		return false, false, err
+	}
+	issues, err := mt.List(b.ctx(), tracker.ListFilter{State: "all", Labels: []string{config.Label(b.Cfg, "milestoneTracker")}})
+	if err != nil {
+		return false, false, err
+	}
+	var held []string
+	ours := true
+	for _, m := range found {
+		if id, _, ok := ms.ParseTitle(m.Title); ok && id == mid {
+			held = append(held, fmt.Sprintf("%s native milestone %q", m.State, m.Title))
+			ours = ours && !hasNative && m.Title == native && m.State != "closed"
+			hasNative = true
+		}
+	}
+	for _, is := range issues {
+		if id, _, ok := ms.ParseTitle(is.Title); ok && id == mid {
+			held = append(held, fmt.Sprintf("%s tracking issue %s %q in milestone %q", is.State, is.Key.Ref(), is.Title, is.Milestone))
+			ours = ours && !hasIssue && is.Title == native && is.State != "closed" && is.Milestone == native
+			hasIssue = true
+		}
+	}
+	if !ours {
+		return false, false, &RefusedError{BlockedBy: blockedby.Ambiguous,
+			Msg:  fmt.Sprintf("milestone %s is already on the tracker and is not one unfinished %q: %s", mid, native, strings.Join(held, "; ")),
+			Hint: "rename or delete what should not carry " + mid + " on the tracker, then retry"}
+	}
+	return hasNative, hasIssue, nil
+}
+
 // MilestoneAdd creates the native milestone and its tracking issue and
-// returns the ID. An empty mid mints the next one.
+// returns the ID. An empty mid mints the next one; a given mid creates only
+// what an earlier, interrupted add left out.
 func (b *Issues) MilestoneAdd(mid, title, summary string, depends []string, kind, today string) (string, error) {
 	if err := ms.CheckKind(kind); err != nil {
 		return "", err
@@ -203,7 +242,8 @@ func (b *Issues) MilestoneAdd(mid, title, summary string, depends []string, kind
 	if err != nil {
 		return "", err
 	}
-	if mid == "" {
+	minted := mid == ""
+	if minted {
 		if mid, err = b.NextMilestoneID(); err != nil {
 			return "", err
 		}
@@ -215,12 +255,23 @@ func (b *Issues) MilestoneAdd(mid, title, summary string, depends []string, kind
 		return "", err
 	}
 	native := ms.Title(mid, title)
+	var hasNative, hasIssue bool
+	if !minted {
+		if hasNative, hasIssue, err = b.milestoneHeld(mt, mid, native); err != nil {
+			return "", err
+		}
+	}
+	if hasIssue {
+		return mid, nil
+	}
 	labels := []string{config.Label(b.Cfg, "milestoneTracker"), msStatusPrefix + "planned"}
 	if err := mt.EnsureLabels(b.ctx(), labels, b.AutoCreate()); err != nil {
 		return "", err
 	}
-	if _, err := mt.CreateMilestone(b.ctx(), native, oneLine(summary)); err != nil {
-		return "", err
+	if !hasNative {
+		if _, err := mt.CreateMilestone(b.ctx(), native, oneLine(summary)); err != nil {
+			return "", err
+		}
 	}
 	body := RenderFieldsBlock(ms.WithKind(stub, kind),
 		[]string{"Depends"}, map[string]string{"Depends": strings.Join(depends, ", ")})
