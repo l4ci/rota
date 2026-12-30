@@ -304,7 +304,7 @@ func doneData(r *worker.DoneResult) *jsonx.Object {
 // targetedProof stands in for the test.fast proof of a small task whose brief
 // names its own check: for each issue the slot holds, a PASS row for command at
 // head is enough; a missing one is made by running the command here, niced and
-// under the test lock, in the slot's worktree. The row is marked targeted. The
+// under the test lock, in the project folder of the slot's worktree. The row is marked targeted. The
 // gate still runs everything. A failing run refuses the done (exit 4).
 func targetedProof(c *Ctx, open backlogOpener, root, dir, command, base, head string, ids []string) (string, error) {
 	expanded, err := expandFiles(c, dir, base, []string{command})

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/ledger"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // nestedSlot is a project in the app folder of its repository whose slot ben
@@ -85,5 +87,35 @@ func TestNestedProjectReadsTheRoundLedger(t *testing.T) {
 	code, out, errOut = rotaIn(t, wtApp, "test-audit", "--check", "--json")
 	if code != 0 || !strings.Contains(out, `"mergedPRsSinceAudit": 1`) {
 		t.Errorf("test-audit: %d %s %s, want one merged PR", code, out, errOut)
+	}
+}
+
+// {files} names paths from the folder the command runs in, and a done expands it
+// there too: the row `proof record` wrote is the one it looks for.
+func TestNestedProjectExpandsFilesInItsFolder(t *testing.T) {
+	app, wtApp := nestedSlot(t, `"test":{"fast":["ls {files}"]}`)
+	write(t, filepath.Join(wtApp, "new.txt"), "x\n")
+	code, out, errOut := rotaIn(t, wtApp, "test", "run", "fast", "--base", "main", "--json")
+	if want := "ls 'a.go' 'new.txt'"; code != 0 || !strings.Contains(out, want) {
+		t.Errorf("test run: %d %s %s, want %s", code, out, errOut, want)
+	}
+	if err := os.Remove(filepath.Join(wtApp, "new.txt")); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = rotaIn(t, wtApp, "proof", "record", "B07", "--base", "main", "--json", "--", "ls {files}")
+	if code != 0 || data(t, out)["check"] != "ls 'a.go'" {
+		t.Fatalf("proof record: %d %s %s", code, out, errOut)
+	}
+	// The slot's proof is read from the main checkout.
+	if code, out, errOut = rotaIn(t, app, "proof", "add", "B07", "--check", data(t, out)["check"].(string), "--result", "PASS", "--evidence", "x", "--sha", headOf(t, wtApp)); code != 0 {
+		t.Fatalf("proof add: %d %s %s", code, out, errOut)
+	}
+	for _, dir := range []string{app, wtApp} {
+		if err := worker.Update(app, func(d *worker.Doc) { d.Slots()[0].MarkState("busy", "") }); err != nil {
+			t.Fatal(err)
+		}
+		if code, out, errOut = rotaIn(t, dir, "worker", "done", "ben", "--base", "main", "--json"); code != 0 {
+			t.Errorf("done from %s: %d %s %s", dir, code, out, errOut)
+		}
 	}
 }
