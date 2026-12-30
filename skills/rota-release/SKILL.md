@@ -117,7 +117,7 @@ If `data.to` differs from `new_version`, stop and surface it (the file may be pa
 
 ## Step 8 — Commit
 
-`git add <version-file> "$CHANGELOG_PATH"` then `git commit -m "chore: release v<new_version>"`. Skipped in `--dry-run`.
+`git add <version-file> "$CHANGELOG_PATH"` then `git commit -m "chore: release v<new_version>"`. A file set by `release.versionFile` is relative to the project root (in an umbrella, the sub-repo's top), not to the working directory. Skipped in `--dry-run`.
 
 ## Step 9 — Tag
 

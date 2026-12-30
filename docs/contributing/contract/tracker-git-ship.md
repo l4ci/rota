@@ -278,7 +278,7 @@ data: {"file": string, "version": string, "kind": string, "next"?: string}
 exit: 3 when no version file is found or it cannot be parsed; 1 when --to is not greater than the current version
 old: hv-release-detect-version  |  hv-release-bump-version --dry-run <file> <kind> <level|X.Y.Z>
 shim: `file`, `version` and `kind` come from the old JSON. With --level or --to, the shim calls `hv-release-bump-version --dry-run <file> <kind> <bump>` and sets `next` to its stdout. Old exit 1 is split by message (`not found`, `parse` become 3; `must be greater` becomes 1; bad level becomes 2).
-note: `kind` is one of `plugin-json`, `package-json`, `pyproject`, `cargo`, `plain`. `release.versionFile` overrides auto-detection; its file name must be a known manifest name (a bare `VERSION` is plain), else detect exits 3.
+note: `kind` is one of `plugin-json`, `package-json`, `pyproject`, `cargo`, `plain`. `release.versionFile` overrides auto-detection; its file name must be a known manifest name (a bare `VERSION` is plain), else detect exits 3. The key is read from the project's config, in an umbrella the umbrella root's. A configured file is relative to the project root, or to the top of the sub-repo being released, whatever directory the verb runs in, and `file` is that path; a sub-repo without it is exit 3. Without the key, detection looks only in the working directory (or the `--repo` checkout), so a monorepo package is released from its own directory, and `file` is relative to that directory.
 note: `--level` and `--to` compute `next` read-only, because the release skill needs the new version before it writes anything.
 
 ### rota release bump
@@ -287,7 +287,7 @@ repo: scoped
 data: {"file": string, "kind": string, "from": string, "to": string, "changed": bool}
 exit: 2 when neither or both of --level and --to are given, or --to is not bare X.Y.Z; 3 when the version file is missing or cannot be parsed; 4 when --to is not greater than the current version (a mutating verb declines, rule 7)
 old: hv-release-bump-version <file> <kind> <level|X.Y.Z>
-shim: `--file` and `--kind` default to the `hv-release-detect-version` result (`kind` from the basename for an explicit `--file`; unknown basename without --kind exits 2). `from` is read before the call; `to` is the stdout version. `changed` is true on success. Old exit 1 is split by message as in `rota release version`, except that `must be greater` becomes 4 here.
+shim: `--file` and `--kind` default to the `hv-release-detect-version` result (`kind` from the basename for an explicit `--file`, which is relative to the working directory or the `--repo` checkout; unknown basename without --kind exits 2). `from` is read before the call; `to` is the stdout version. `changed` is true on success. Old exit 1 is split by message as in `rota release version`, except that `must be greater` becomes 4 here.
 note: the old third positional (`patch|minor|major|X.Y.Z`) becomes `--level` or `--to`, so a version and a level keyword cannot be confused; the file and kind positionals become optional flags.
 
 ### rota release host
