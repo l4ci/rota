@@ -778,10 +778,16 @@ func (s *Slot) RelaySeq() int {
 	return n
 }
 
+// nextRelaySeq is the session's next number; use it up in the same registry
+// update, or two senders take one number and read each other's echo as their
+// own. logged is the length of the log that records the text: one longer than
+// the last number (a registry from before relaySeq) still counts.
+func (s *Slot) nextRelaySeq(logged int) int { return max(logged, s.RelaySeq()) + 1 }
+
 // takeRelaySeq uses up the session's next number for text that is not a relay
 // to wait for.
 func (s *Slot) takeRelaySeq() int {
-	k := max(len(s.Relays()), s.RelaySeq()) + 1
+	k := s.nextRelaySeq(len(s.Relays()))
 	s.o.Set("relaySeq", k)
 	return k
 }

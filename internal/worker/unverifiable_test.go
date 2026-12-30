@@ -4,7 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/tracker"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -280,6 +285,101 @@ func TestWaitSecondProbeKeepsAReturnedQuestion(t *testing.T) {
 			t.Error("a new done did not retire the question")
 		}
 	})
+}
+
+// The outage a live read ended is over in the registry too, also when that read
+// is no news. Else the next outage inherits the old start and is due at once.
+func TestWaitEndsAnOutageOnAReturnedQuestion(t *testing.T) {
+	dir, h, e := lostSlot(t, askedLine, resting, func(s *Slot) {
+		s.SetEvent(EventQuestion, "Which next?", stamp.Format(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+		s.markEvent("returned", true)
+	})
+	quiet := func(when string) {
+		t.Helper()
+		res, err := e.Wait(bg, dir, WaitOpts{Timeout: 100 * time.Millisecond, UnverifiableAfter: lostAfter})
+		if err != nil || !res.TimedOut {
+			t.Fatalf("%s: %+v %v, want no news", when, res, err)
+		}
+	}
+	quiet("contact back")
+	if s := LoadRegistryTolerant(dir).Slot("w1"); s.State() != "blocked" || !HasQuestion(s) || !s.Event().Returned {
+		t.Errorf("state = %q, event %+v, want blocked by the returned question", s.State(), s.Event())
+	}
+	h.set("w1", "", host.AgentStatus{State: host.StatusUnverifiable, Reason: "host-unreachable"})
+	quiet("a new short outage")
+}
+
+// A done that ends the outage as news still enters the round ledger: the row must
+// not be recorded before the wake compares it with the state it replaces.
+func TestWaitLedgersADoneThatEndsAnOutage(t *testing.T) {
+	dir, _, e := lostSlot(t, "ROTA-DONE w1 "+newPRURL+"\n", resting, nil)
+	res, err := e.Wait(bg, dir, WaitOpts{Timeout: 5 * time.Second, UnverifiableAfter: lostAfter})
+	if err != nil || res.State != StateDone {
+		t.Fatalf("%+v %v, want the done", res, err)
+	}
+	entries, err := ledger.Load(dir)
+	if err != nil || !slices.ContainsFunc(entries, func(x ledger.Entry) bool { return x.Kind == ledger.KindDone && x.Slot == "w1" }) {
+		t.Errorf("no done entry for w1: %+v %v", entries, err)
+	}
+}
+
+// A done or idle slot whose PR is merged is no news, but its outage ends. A
+// failed lookup leaves the row undecided, so the slot must stay watched: a
+// recorded idle would drop it from the next wait.
+func TestWaitEndsAnOutageOnASettledSlot(t *testing.T) {
+	const pr = "https://github.com/o/r/pull/9"
+	for name, tc := range map[string]struct {
+		text  string
+		forge Forge
+		want  string
+	}{
+		"done, merged":        {"ROTA-DONE w1 " + pr + "\n", stateForge{state: "MERGED"}, "done"},
+		"idle, merged":        {"finished\n", stateForge{state: "MERGED"}, "idle"},
+		"done, lookup failed": {"ROTA-DONE w1 " + pr + "\n", errForge{}, "unverifiable"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, _, e := lostSlot(t, tc.text, resting, func(s *Slot) { s.SetPR(pr) })
+			gittest.Run(t, dir, "remote", "add", "origin", "https://github.com/o/r.git")
+			e.Forge = func(string, string, tracker.Settings) (Forge, error) { return tc.forge, nil }
+			e.Git = func(ctx context.Context, d string, args ...string) (git.Result, error) {
+				if len(args) >= 2 && args[0] == "remote" && args[1] == "get-url" {
+					return git.Result{Stdout: "https://github.com/o/r.git\n"}, nil
+				}
+				return git.Exec(ctx, d, args...)
+			}
+			res, err := e.Wait(bg, dir, WaitOpts{Timeout: 200 * time.Millisecond, UnverifiableAfter: lostAfter})
+			if err != nil || !res.TimedOut {
+				t.Fatalf("%+v %v, want no news", res, err)
+			}
+			if got := LoadRegistryTolerant(dir).Slot("w1").State(); got != tc.want {
+				t.Errorf("state = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// A slot that owes a relay report stays watched after an outage, although its
+// recorded PR is merged and its pane rests: a recorded idle would hide the answer.
+func TestWaitKeepsWatchingAPendingRelayAfterAnOutage(t *testing.T) {
+	sent := time.Now()
+	dir, h, _ := lostSlot(t, "finished\n", resting, func(s *Slot) {
+		s.SetPR("https://github.com/o/r/pull/9")
+		s.AppendRelay(newRelayEntry(27, sent, "REVIEW"))
+		s.SetRelayPending(1, stamp.Format(sent))
+	})
+	e := mergedWaitEnv(t, dir, h)
+	o := WaitOpts{Timeout: 200 * time.Millisecond, UnverifiableAfter: lostAfter}
+	if res, err := e.Wait(bg, dir, o); err != nil || !res.TimedOut {
+		t.Fatalf("%+v %v, want no news", res, err)
+	}
+	if s := LoadRegistryTolerant(dir).Slot("w1"); s.State() != "busy" || s.RelayPending() != 1 {
+		t.Errorf("state = %q, pending relay = %d, want busy and 1", s.State(), s.RelayPending())
+	}
+	h.set("w1", relayEcho(1)+"ROTA-DONE w1 "+newPRURL+"\n", resting)
+	o.Timeout = 5 * time.Second
+	if res, err := e.Wait(bg, dir, o); err != nil || res.State != StateDone || res.Evidence != newPRURL {
+		t.Errorf("the answer to the relay is lost: %+v %v", res, err)
+	}
 }
 
 // A pane that moves during the second probe under an idle status sends no event

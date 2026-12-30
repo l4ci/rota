@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/tracker"
 )
 
 // breakRegistry makes every later registry write fail: a write stages a temp
@@ -125,5 +127,59 @@ func TestDispatchReportsWhenTheClosedWorkspaceCannotBeForgotten(t *testing.T) {
 	e.Dispatch(bg, dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "task\n"), Task: "T1"})
 	if !strings.Contains(errs.String(), "forgetting the closed workspace failed") {
 		t.Errorf("stderr = %q, want the failed write named", errs.String())
+	}
+}
+
+// duringPRView runs a hook while a relay waits for the forge.
+type duringPRView struct {
+	Forge
+	hook func()
+}
+
+func (f duringPRView) PRView(ctx context.Context, n int) (tracker.PRInfo, error) {
+	f.hook()
+	return f.Forge.PRView(ctx, n)
+}
+
+// The usage-limit watch sends its resume prompt beside the orchestrator. Its
+// number and a relay's must differ, or the pane reads one's echo as the other's.
+func TestDispatchRelayNumberDiffersFromAConcurrentResume(t *testing.T) {
+	w := newWorld(t, "")
+	h := tmuxFake()
+	e := w.env(false)
+	e.NewHost = envWith(h).NewHost
+	if err := Update(w.dir, func(d *Doc) {
+		s := d.Slot("w1")
+		s.SetTask("6")
+		s.SetBranch("next/6-task")
+		s.SetHandle("rota:w1")
+		s.Raw().Set("worktree", w.worker)
+		d.QueuePR(QueuedPR{Issue: "5", PR: ghURL, From: "w1", Branch: "w1", Base: "main"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	number := func() string {
+		first, _, _ := strings.Cut(h.sent, "\n")
+		return harness.RelaySequence(first)
+	}
+	resume := ""
+	forge := e.Forge
+	e.Forge = func(provider, dir string, set tracker.Settings) (Forge, error) {
+		f, err := forge(provider, dir, set)
+		return duringPRView{f, func() {
+			if err := e.SendResume(bg, w.dir, h, "w1", "rota:w1", "continue"); err != nil {
+				t.Error(err)
+			}
+			resume = number()
+		}}, err
+	}
+	if _, err := e.Dispatch(bg, w.dir, DispatchOpts{Slot: "w1", BodyFile: writeBrief(t, "use the cache\n"), Relay: true, PR: "7"}); err != nil {
+		t.Fatal(err)
+	}
+	if relay := number(); resume != "1" || relay != "2" {
+		t.Errorf("resume number %q, relay number %q, want 1 and 2", resume, relay)
+	}
+	if s := LoadRegistryTolerant(w.dir).Slot("w1"); s.RelayPending() != 2 || s.RelaySeq() != 2 {
+		t.Errorf("pending relay = %d, last number = %d, want 2 and 2", s.RelayPending(), s.RelaySeq())
 	}
 }

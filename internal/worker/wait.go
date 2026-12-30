@@ -190,6 +190,8 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 	// orchestrator but a park (`round reconcile --apply`), so it is not news.
 	// Merged is final, so each slot is asked about once per wait.
 	merged := map[string]bool{}
+	// held: slots whose merge lookup failed in this pass, so their row is undecided.
+	held := map[string]bool{}
 	// reprobed: slots already probed a second time for an overdue unverifiable read.
 	reprobed := map[string]bool{}
 	// overdue: the slot has been unverifiable for o.UnverifiableAfter, read
@@ -256,6 +258,7 @@ func (e Env) Wait(ctx context.Context, root string, o WaitOpts) (WaitResult, err
 			if !known {
 				// A failed lookup (forge error, auth, rate limit) is no news on
 				// a guess: the slot is held back this pass and asked again next.
+				held[r.Name] = true
 				return true
 			}
 			merged[r.Name] = m
@@ -284,6 +287,7 @@ wait:
 		// Finish the interruptible reads before updating any slot. A slow
 		// merge check must not consume a question or clear a previous wake.
 		last = rows
+		clear(held)
 		wake := -1
 		for i, r := range rows {
 			// One probe is not proof: a slot about to be reported as lost
@@ -354,13 +358,21 @@ wait:
 			}
 			// An unverifiable slot is not news, but the state is the registry's
 			// record of it (`round status`, `round reclaim`): write it, and write
-			// the busy row that ends it. A busy read also ends a recorded blocked
-			// or needs-permission (#3835): the round digest reads the registry,
-			// and would call a working slot blocked until the next `worker poll`.
-			if t := targetOf(targets, r.Name); r.State == StateUnverifiable || (r.State == StateBusy && (strings.EqualFold(t.prev, StateUnverifiable) || IsBlocked(t.prev) || strings.EqualFold(t.prev, StateNeedsPermission))) {
+			// any row that ends it, or the next outage inherits this one's start.
+			// The wake row is written below; a held row is asked again first. A
+			// busy read also ends a recorded blocked or needs-permission (#3835):
+			// the round digest reads the registry, and would call a working slot
+			// blocked until the next `worker poll`.
+			if t := targetOf(targets, r.Name); r.State == StateUnverifiable || (IsUnverifiable(t.prev) && i != wake && !held[r.Name]) || (r.State == StateBusy && (IsBlocked(t.prev) || strings.EqualFold(t.prev, StateNeedsPermission))) {
+				row := r
+				if t.relayPending > 0 && (r.State == StateIdle || r.State == StateDone) {
+					// Settled by the merged PR, but it owes a relay report: idle
+					// would drop it from the next wait, done would end the relay.
+					row = PollRow{r.Name, StateBusy, relayEchoEvidence}
+				}
 				if _, err := UpdateSlotDoc(root, r.Name, func(d *Doc, s *Slot) {
 					if s.PaneHandle() == t.handle {
-						recordRow(s, r, t, e.Now(), d.Registry)
+						recordRow(s, row, t, e.Now(), d.Registry)
 					}
 				}); err != nil {
 					return WaitResult{}, err
