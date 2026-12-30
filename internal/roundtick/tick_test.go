@@ -841,6 +841,75 @@ func TestTickSkipsAutopilotHolds(t *testing.T) {
 	}
 }
 
+// A tick that does not reach a step says nothing about that step's items: the
+// next tick that does must not report them as new again.
+func TestReportedItemsOutliveATickThatSkipsTheirStep(t *testing.T) {
+	held := cand("#16", true)
+	held.AutoHold = "an epic"
+	idle, busy := []Slot{{Name: "ben", State: "idle"}}, []Slot{{Name: "ben", State: "working", Issue: "#19"}}
+	noChange := func(*fake, *Env) {}
+	for _, tc := range []struct {
+		name  string
+		skip  func(f *fake, e *Env)
+		again []string // the kinds that are news on the third tick
+	}{
+		{name: "no idle slot", skip: func(f *fake, _ *Env) { f.slots = busy }},
+		{name: "capped", skip: func(_ *fake, e *Env) { e.Capped = func(context.Context) string { return "cooling down" } }},
+		{name: "batch full", skip: func(_ *fake, e *Env) { e.Batch, e.OpenItems = 1, func(context.Context) int { return 1 } }},
+		{name: "queue unreadable", skip: func(_ *fake, e *Env) {
+			e.Candidates = func(context.Context) ([]round.Candidate, error) { return nil, errors.New("forge: 502") }
+		}},
+		{name: "review facts unreadable", skip: func(_ *fake, e *Env) { e.Review = fakeReview{factsErr: errors.New("forge: 502")} }},
+		{name: "follow-up poll fails", skip: func(_ *fake, e *Env) {
+			e.FollowUp.List = func(context.Context) ([]FollowUp, error) { return nil, errors.New("forge: 502") }
+		}},
+		{name: "a gate stops the follow-ups part way", skip: func(_ *fake, e *Env) {
+			e.FollowUp.Auto = true
+			e.FollowUp.List = func(context.Context) ([]FollowUp, error) {
+				return []FollowUp{{Issue: "#29", PR: "#28"}, {Issue: "#30", PR: "#31"}}, nil
+			}
+			e.FollowUp.Start = func(context.Context, FollowUp, string, bool) error {
+				return &round.BlockedError{By: blockedby.GateRunning, Msg: "ben"}
+			}
+		}},
+		// The steps ran and found nothing: the items are gone, and news when they return.
+		{name: "items gone", skip: func(f *fake, e *Env) {
+			f.cands, e.Review = nil, fakeReview{}
+			e.FollowUp.List = func(context.Context) ([]FollowUp, error) { return nil, nil }
+		}, again: []string{"architecture-review", "autopilot-hold", "followup"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reported map[string]bool
+			tick := func(change func(*fake, *Env)) Result {
+				f := &fake{slots: idle, cands: []round.Candidate{held}}
+				e := f.env()
+				e.Review = fakeReview{due: true, mint: func() ([]string, error) { return nil, errors.New("tracker down") }}
+				e.FollowUp = FollowUpSources{
+					List:  func(context.Context) ([]FollowUp, error) { return []FollowUp{{Issue: "#30", PR: "#31"}}, nil },
+					Start: func(context.Context, FollowUp, string, bool) error { return nil },
+				}
+				e.Reported = reported
+				change(f, &e)
+				r, _ := Run(context.Background(), e)
+				reported = r.Reported
+				return r
+			}
+			if r := tick(noChange); len(r.New) != 3 {
+				t.Fatalf("first tick New %+v, want the hold, the failed mint and the follow-up", r.New)
+			}
+			tick(tc.skip)
+			r := tick(noChange)
+			var again []string
+			for _, it := range r.New {
+				again = append(again, it.Kind)
+			}
+			if len(r.NeedsYou) != 3 || !slices.Equal(again, tc.again) {
+				t.Fatalf("third tick needs you %+v, new %v, want all three listed and new %v", r.NeedsYou, again, tc.again)
+			}
+		})
+	}
+}
+
 func TestStoppedRoundAssignsAndMergesNothing(t *testing.T) {
 	f := &fake{
 		slots:  []Slot{{Name: "ben", State: "done", PR: "#7"}, {Name: "dana", State: "idle"}},

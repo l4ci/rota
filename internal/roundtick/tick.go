@@ -301,6 +301,9 @@ type Result struct {
 	// gateFailed is every target this tick's merge refused with a verdict, at
 	// the head it judged: the follow-up step routes a queued PR's (#4247).
 	gateFailed map[string]FailedHead
+	// unread are the item kinds of the steps after the merge that have not
+	// looked this tick. A step takes its kinds out once it has.
+	unread map[string]bool
 }
 
 func (e Env) cap() int {
@@ -337,7 +340,8 @@ func (e Env) audit(r *Result, a Action) {
 
 // newResult is the empty result a tick starts from.
 func (e Env) newResult() Result {
-	r := Result{Observed: e.Observe, Held: map[string]string{}, Reported: map[string]bool{}, FailedHeads: maps.Clone(e.FailedHeads), Filling: map[string]string{}}
+	r := Result{Observed: e.Observe, Held: map[string]string{}, Reported: map[string]bool{}, FailedHeads: maps.Clone(e.FailedHeads), Filling: map[string]string{},
+		unread: map[string]bool{"followup": true, "architecture-review": true, "autopilot-hold": true, "candidate-hold": true}}
 	if r.FailedHeads == nil {
 		r.FailedHeads = map[string]FailedHead{}
 	}
@@ -479,11 +483,9 @@ func Run(ctx context.Context, e Env) (Result, error) {
 			later()
 		}
 	}
-	if r.Landing != nil {
-		e.keepReported(&r, func(kind, target string) bool {
-			return r.Landing.has(target) || landed == nil && afterLanding(kind)
-		})
-	}
+	e.keepReported(&r, func(kind, target string) bool {
+		return r.unread[kind] || r.Landing != nil && r.Landing.has(target)
+	})
 	e.finish(&r, slots)
 	return r, phaseErr
 }
@@ -952,6 +954,7 @@ func (e Env) review(ctx context.Context, r *Result) []string {
 		r.NeedsYou = append(r.NeedsYou, Item{Kind: "architecture-review", Target: "facts", Why: strutil.FirstNonEmpty(strutil.FirstLine(err.Error()), "the review facts could not be read")})
 		return nil
 	}
+	delete(r.unread, "architecture-review")
 	if a.Count < 0 && e.Observe {
 		r.Unknown = append(r.Unknown, Item{Kind: "architecture-review", Target: "round", Why: a.Unavailable})
 	}
@@ -1112,6 +1115,10 @@ func (e Env) pickQueue(ctx context.Context, r *Result, minted, given []string, r
 	cands, err := e.Candidates(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if report {
+		delete(r.unread, "autopilot-hold")
+		delete(r.unread, "candidate-hold")
 	}
 	var eligible []round.Candidate
 	for _, c := range cands {

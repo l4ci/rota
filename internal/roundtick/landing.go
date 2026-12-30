@@ -471,15 +471,6 @@ func slotItemKind(kind string) bool {
 	return worker.NeedsAttention(kind)
 }
 
-// afterLanding is an item kind only the steps after a landing raise.
-func afterLanding(kind string) bool {
-	switch kind {
-	case "followup", "architecture-review", "autopilot-hold", "candidate-hold":
-		return true
-	}
-	return false
-}
-
 // keepReported carries the reported keys of what this tick did not look at.
 // Dropping one would make the same item new again on a later tick (#3324).
 func (e Env) keepReported(r *Result, keep func(kind, target string) bool) {
