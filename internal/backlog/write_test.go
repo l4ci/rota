@@ -511,6 +511,11 @@ func TestPickFieldsDelimitValues(t *testing.T) {
 	}
 }
 
+// byHash accepts the done lines that carry hash.
+func byHash(hash string) func(id, h string) (bool, error) {
+	return func(_, h string) (bool, error) { return h == hash, nil }
+}
+
 func TestIsActiveAndCycleIDs(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, ".rota")
@@ -527,7 +532,7 @@ func TestIsActiveAndCycleIDs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "ARCHIVE.md"), []byte("- ~~**[B03]** old~~ Done 2026-01-01 [`abc1234`]\n- ~~**[B04]** other~~ Done 2026-01-01 [`ffff000`]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := CycleIDs(root, map[string]bool{"abc1234": true}); err != nil || len(got) != 2 || got[0] != "B02" || got[1] != "B03" {
+	if got, err := CycleIDs(root, byHash("abc1234")); err != nil || len(got) != 2 || got[0] != "B02" || got[1] != "B03" {
 		t.Errorf("CycleIDs %v", got)
 	}
 }
@@ -541,11 +546,11 @@ func TestCycleIDsUnreadableSource(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil { // a directory fails the read with EISDIR
 			t.Fatal(err)
 		}
-		if _, err := CycleIDs(root, map[string]bool{"abc1234": true}); !errors.Is(err, fsio.ErrUnreadable) {
+		if _, err := CycleIDs(root, byHash("abc1234")); !errors.Is(err, fsio.ErrUnreadable) {
 			t.Errorf("%s: err = %v, want a read error", name, err)
 		}
 	}
-	if got, err := CycleIDs(t.TempDir(), map[string]bool{"abc1234": true}); err != nil || len(got) != 0 {
+	if got, err := CycleIDs(t.TempDir(), byHash("abc1234")); err != nil || len(got) != 0 {
 		t.Errorf("missing files: %v, %v", got, err)
 	}
 }

@@ -636,7 +636,9 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		}
 		plan, err := ship.PlanUndo(g, base, cur, dirty, ship.UndoOpts{
 			Cycle: *cycle, AllowPost: *allowPost, Owns: owns, BacklogUntouched: untouched,
-			IDs: func(hashes map[string]bool) ([]string, error) { return backlog.CycleIDs(root, hashes) },
+			IDs: func(undone func(id, hash string) (bool, error)) ([]string, error) {
+				return backlog.CycleIDs(root, undone)
+			},
 		})
 		if err != nil {
 			return shipErr(err)

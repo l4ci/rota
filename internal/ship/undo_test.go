@@ -45,6 +45,7 @@ func cycleRepo() *fakeGit {
 		"rev-parse --short P":                             "ppp",
 		"rev-parse M^2":                                   "T",
 		"log --pretty=%h M^1..M":                          "mmm\naaa\n\nbbb",
+		"log --no-merges --format=%B M^1..M":              "work",
 		"rev-parse --verify abc^{commit}":                 "M",
 		"rev-list --parents -n 1 M":                       "M P T",
 		"log --first-parent --oneline M..main":            "",
@@ -135,9 +136,11 @@ func TestPlanUndoGuards(t *testing.T) {
 
 func TestPlanUndoResolves(t *testing.T) {
 	f := cycleRepo()
-	var got map[string]bool
-	p, err := PlanUndo(f, "main", "main", nil, UndoOpts{IDs: func(h map[string]bool) ([]string, error) {
-		got = h
+	got := map[string]bool{}
+	p, err := PlanUndo(f, "main", "main", nil, UndoOpts{IDs: func(undone func(id, hash string) (bool, error)) ([]string, error) {
+		for _, h := range []string{"aaa", "bbb", "mmm", ""} {
+			got[h], _ = undone("T01", h)
+		}
 		return []string{"T01"}, nil
 	}})
 	if err != nil {
@@ -148,8 +151,8 @@ func TestPlanUndoResolves(t *testing.T) {
 		p.PreMerge != want.PreMerge || p.PreShort != want.PreShort || p.PostCount != 0 || len(p.IDs) != 1 {
 		t.Errorf("plan = %+v, want %+v", p, want)
 	}
-	if len(got) != 3 || !got["aaa"] || !got["bbb"] || !got["mmm"] {
-		t.Errorf("hashes = %v, want aaa, bbb and mmm (blank lines skipped)", got)
+	if got[""] || !got["aaa"] || !got["bbb"] || !got["mmm"] {
+		t.Errorf("undone = %v, want aaa, bbb and mmm (blank lines skipped)", got)
 	}
 	for _, c := range f.calls {
 		if strings.HasPrefix(c, "reset") {
@@ -442,23 +445,22 @@ func TestPlanUndoNoCycleMerge(t *testing.T) {
 func TestPlanUndoCollectsMergeHash(t *testing.T) {
 	g := newUndoRepo(t)
 	m := g.merge("work", "merge: cycle")
-	var got map[string]bool
-	if _, err := PlanUndo(g, "main", "main", nil, UndoOpts{IDs: func(h map[string]bool) ([]string, error) {
-		got = h
+	if _, err := PlanUndo(g, "main", "main", nil, UndoOpts{IDs: func(undone func(id, hash string) (bool, error)) ([]string, error) {
+		for _, rev := range []string{m, m + "^2"} {
+			h := g.sh("rev-parse", "--short", rev)
+			if ok, err := undone("T01", h); !ok || err != nil {
+				t.Errorf("undone(%s) = %v, %v (%s)", h, ok, err, rev)
+			}
+		}
 		return nil, nil
 	}}); err != nil {
 		t.Fatal(err)
-	}
-	for _, rev := range []string{m, m + "^2"} {
-		if h := g.sh("rev-parse", "--short", rev); !got[h] {
-			t.Errorf("hashes %v lack %s (%s)", got, h, rev)
-		}
 	}
 }
 
 func TestPlanUndoIDsErrorRefuses(t *testing.T) {
 	boom := errors.New("read failed")
-	_, err := PlanUndo(cycleRepo(), "main", "main", nil, UndoOpts{IDs: func(map[string]bool) ([]string, error) { return nil, boom }})
+	_, err := PlanUndo(cycleRepo(), "main", "main", nil, UndoOpts{IDs: func(func(id, hash string) (bool, error)) ([]string, error) { return nil, boom }})
 	if !errors.Is(err, boom) {
 		t.Errorf("err = %v, want the IDs error", err)
 	}

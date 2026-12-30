@@ -1051,11 +1051,11 @@ func TestShipUndoKeepsUncommittedBacklog(t *testing.T) {
 
 // shipLaterCycle captures B02 after undoCycle's merge and ships it, leaving its
 // done line uncommitted.
-func shipLaterCycle(t *testing.T, root string) {
+func shipLaterCycle(t *testing.T, root, subject string) {
 	t.Helper()
 	runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
 	runOKWith(t, workDeps(""), root, 0, "work", "start", "B02", "--branch", "rota/b02")
-	shipCommit(t, root, "queue.txt", "fix: queue [B02]", "")
+	shipCommit(t, root, "queue.txt", subject, "")
 	finishProve(t, root, "B02")
 	if o := trRunWith(t, finishDeps(""), root, "merge: B02\n", "ship", "merge", "rota/b02", "--body-file", "-"); o.code != 0 {
 		t.Fatalf("ship merge: %+v", o)
@@ -1063,12 +1063,72 @@ func shipLaterCycle(t *testing.T, root string) {
 	finishRun(t, finishDeps(""), root, 0, "rota/b02")
 }
 
+// rebasedCycle ships B01 as undoCycle does with complete, but main moves before
+// the merge, so the branch is rebased and the done line names a replaced commit.
+func rebasedCycle(t *testing.T) (root string) {
+	t.Helper()
+	root = workRepo(t, "")
+	ignoreRuntime(t, root)
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01", "--branch", "rota/b01")
+	shipCommit(t, root, "impl.txt", "fix: overlay [B01]", "")
+	finishProve(t, root, "B01")
+	task := gittest.Run(t, root, "rev-parse", "--short", "HEAD")
+	runOKWith(t, workDeps(""), root, 0, "item", "complete", "B01", "--commit", task)
+	gittest.Run(t, root, "commit", "-q", "-m", "chore: close B01", "--", ".rota/BACKLOG.md")
+	gittest.Run(t, root, "stash", "-q")
+	gittest.Run(t, root, "checkout", "-q", "main")
+	shipCommit(t, root, "hotfix.txt", "fix: hotfix", "")
+	gittest.Run(t, root, "checkout", "-q", "rota/b01")
+	gittest.Run(t, root, "rebase", "-q", "main")
+	gittest.Run(t, root, "stash", "pop", "-q")
+	if now := gittest.Run(t, root, "rev-parse", "--short", "HEAD~1"); now == task {
+		t.Fatalf("the rebase kept %s", task)
+	}
+	if o := trRunWith(t, finishDeps(""), root, "merge: B01\n", "ship", "merge", "rota/b01", "--body-file", "-"); o.code != 0 {
+		t.Fatalf("ship merge: %+v", o)
+	}
+	finishRun(t, finishDeps(""), root, 0, "rota/b01")
+	return root
+}
+
+// A rebase before the merge replaces the commit the done line names. The kept
+// backlog would leave the item completed with its code gone.
+func TestShipUndoRebasedCycle(t *testing.T) {
+	root := rebasedCycle(t)
+	d := runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--apply")
+	if !reflect.DeepEqual(list(d, "restored"), []any{"B01"}) {
+		t.Errorf("restored %v, want B01", list(d, "restored"))
+	}
+	if b := shipTree(t, root)[".rota/BACKLOG.md"]; strings.Count(b, "[B01]") != 1 || !strings.Contains(b, "\n- **[B01]") {
+		t.Errorf("B01 is not open once:\n%s", b)
+	}
+}
+
+// An item an earlier cycle closed stays closed when the undone cycle only names
+// it, also when that earlier cycle was itself rebased.
+func TestShipUndoKeepsMentionedOlderItem(t *testing.T) {
+	for name, older := range map[string]func(*testing.T) string{
+		"merged as committed": func(t *testing.T) string { return undoCycle(t, "", true) },
+		"closed by finish":    func(t *testing.T) string { return undoCycle(t, "", false) },
+		"rebased":             rebasedCycle,
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := older(t)
+			shipLaterCycle(t, root, "fix: queue [B02], after [B01]")
+			d := runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--apply")
+			if !reflect.DeepEqual(list(d, "restored"), []any{"B02"}) {
+				t.Errorf("restored %v, want B02 only", list(d, "restored"))
+			}
+		})
+	}
+}
+
 // Undoing an older cycle discards the later ones too, so their items reopen
 // with it: the kept backlog would otherwise list them as done.
 func TestShipUndoOlderCycleReopensLaterItems(t *testing.T) {
 	root := undoCycle(t, "", false)
 	older := gittest.Run(t, root, "rev-parse", "HEAD")
-	shipLaterCycle(t, root)
+	shipLaterCycle(t, root, "fix: queue [B02]")
 	runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--cycle", older, "--allow-post-merge", "--apply")
 	tree := shipTree(t, root)
 	for _, id := range []string{"B01", "B02"} {
@@ -1097,7 +1157,7 @@ func TestShipUndoOlderCycleWithIgnoredBacklog(t *testing.T) {
 	}
 	finishRun(t, finishDeps(""), root, 0, "rota/b01")
 	older := gittest.Run(t, root, "rev-parse", "HEAD")
-	shipLaterCycle(t, root)
+	shipLaterCycle(t, root, "fix: queue [B02]")
 	if s := gittest.Run(t, root, "status", "--porcelain"); s != "" {
 		t.Fatalf("the tree is dirty: %s", s)
 	}
@@ -1121,7 +1181,7 @@ func TestShipUndoOlderCycleWithIgnoredBacklog(t *testing.T) {
 func TestShipUndoOlderCycleOnCleanTree(t *testing.T) {
 	root := undoCycle(t, "", false)
 	older := gittest.Run(t, root, "rev-parse", "HEAD")
-	shipLaterCycle(t, root)
+	shipLaterCycle(t, root, "fix: queue [B02]")
 	gittest.Run(t, root, "commit", "-q", "-m", "chore: close B02", "--", ".rota")
 	d := runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--cycle", older, "--allow-post-merge", "--apply")
 	if !reflect.DeepEqual(list(d, "restored"), []any{"B01"}) {

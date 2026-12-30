@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/land"
@@ -39,10 +40,10 @@ type UndoOpts struct {
 	// BacklogUntouched means the reset does not touch the backlog: it is outside
 	// the work tree, as in an umbrella, or git does not track it.
 	BacklogUntouched bool
-	// IDs lists the item IDs whose done lines carry one of the short hashes to
-	// reopen. Nil means none; the backlog stays with the caller. An error
+	// IDs lists the item IDs whose done lines undone accepts, given the line's ID
+	// and short hash. Nil means none; the backlog stays with the caller. An error
 	// (an unreadable source) refuses the plan: no ids is not the same as unknown ids.
-	IDs func(hashes map[string]bool) ([]string, error)
+	IDs func(undone func(id, hash string) (bool, error)) ([]string, error)
 }
 
 // UndoPlan is what an undo would do, resolved and checked.
@@ -166,18 +167,12 @@ func PlanUndo(g Git, base, cur string, dirty []string, o UndoOpts) (UndoPlan, er
 	if len(dirty) > 0 || o.BacklogUntouched {
 		last = base
 	}
-	hashes := map[string]bool{}
-	hs, err := out(g, "log", "--pretty=%h", merge+"^1.."+last)
+	undone, err := undoneLines(g, base, merge+"^1.."+last)
 	if err != nil {
 		return UndoPlan{}, err
 	}
-	for _, h := range strings.Split(hs, "\n") {
-		if h = pystr.Strip(h); h != "" {
-			hashes[h] = true
-		}
-	}
 	if o.IDs != nil {
-		if p.IDs, err = o.IDs(hashes); err != nil {
+		if p.IDs, err = o.IDs(undone); err != nil {
 			return UndoPlan{}, err
 		}
 	}
@@ -197,6 +192,53 @@ func PlanUndo(g Git, base, cur string, dirty []string, o UndoOpts) (UndoPlan, er
 		slices.Sort(p.Keep)
 	}
 	return p, nil
+}
+
+// undoneLines returns the rule for a done line whose work goes with the commits
+// in span, a range on base: it carries the hash of one of them, or one of them
+// names its item, as ship finish reads them, and a rebase replaced its commit.
+func undoneLines(g Git, base, span string) (func(id, hash string) (bool, error), error) {
+	hs, err := out(g, "log", "--pretty=%h", span)
+	if err != nil {
+		return nil, err
+	}
+	hashes := map[string]bool{}
+	for _, h := range strings.Split(hs, "\n") {
+		if h = pystr.Strip(h); h != "" {
+			hashes[h] = true
+		}
+	}
+	bodies, err := out(g, "log", "--no-merges", "--format=%B", span)
+	if err != nil {
+		return nil, err
+	}
+	named := backlog.FindItemIDs(bodies, "")
+	// A rebase keeps the author, the author date and the subject. A commit that
+	// matches one on the rest of base landed with another cycle, rebased or not.
+	const identity = "%at %ae %s"
+	landed := map[string]bool{}
+	if len(named) > 0 {
+		log, err := out(g, "log", "--format=%h "+identity, base)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range strings.Split(log, "\n") {
+			if h, who, _ := strings.Cut(l, " "); !hashes[h] {
+				landed[who] = true
+			}
+		}
+	}
+	return func(id, hash string) (bool, error) {
+		if hashes[hash] || !slices.Contains(named, id) {
+			return hashes[hash], nil
+		}
+		res, err := g.Run("log", "-1", "--format="+identity, "--end-of-options", hash+"^{commit}", "--")
+		// A commit this clone does not have proves nothing: its item stays closed.
+		if err != nil || res.ExitCode != 0 {
+			return false, err
+		}
+		return !landed[line(res.Stdout)], nil
+	}, nil
 }
 
 // latestCycleMerge is the newest cycle merge on the first-parent history of
