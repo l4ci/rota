@@ -2,9 +2,11 @@ package round
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -199,5 +201,47 @@ func TestMergedPRIsReportedUntilItsBouncesClear(t *testing.T) {
 				t.Errorf("12 is still held: ben %q, queued %v", got, f.queued())
 			}
 		})
+	}
+}
+
+// rebindStore runs hook in place of the first tracker call of a clear.
+type rebindStore struct {
+	Worker
+	hook func()
+}
+
+func (r *rebindStore) BounceStore(root string) (worker.BounceStore, error) {
+	if h := r.hook; h != nil {
+		r.hook = nil
+		h()
+	}
+	return r.Worker.BounceStore(root)
+}
+
+// A caller that assigns the slot while reconcile clears the count on the
+// tracker owns the slot and its worktree.
+func TestParkMergedLeavesASlotReboundDuringTheClear(t *testing.T) {
+	f := newMoveFx(t)
+	f.finish(t, "ben", pr7)
+	f.forge.states = map[int]string{7: "merged"}
+	var won *worker.Slot
+	f.env.Worker = &rebindStore{Worker: f.env.Worker, hook: func() {
+		if _, err := f.assign("13", "ben"); err != nil {
+			t.Fatal(err)
+		}
+		won = f.slot("ben")
+	}}
+	err := f.env.parkMerged(bg, f.root, "ben")
+	if won == nil {
+		t.Fatal("rebind hook not reached")
+	}
+	if err == nil || blockedBy(t, err) != blockedby.SlotBusy {
+		t.Errorf("a rebound slot must refuse with slot-busy: %v", err)
+	}
+	if got := f.slot("ben"); !reflect.DeepEqual(got.Raw(), won.Raw()) {
+		t.Errorf("binding changed: ben holds %q, want 13", got.HeldID())
+	}
+	if got := gitIn(t, f.wt("ben"), "symbolic-ref", "--short", "HEAD"); got != won.Branch() {
+		t.Errorf("worktree on %q, want %q", got, won.Branch())
 	}
 }

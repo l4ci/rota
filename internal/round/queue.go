@@ -211,18 +211,6 @@ func (e Env) queuePR(ctx context.Context, root string, be Board, name string) er
 	if q := reg.QueuedPR(s.PR()); q != nil && queuedIssue(*q) != s.HeldID() {
 		return blocked(blockedby.SlotBusy, "%s", busyMsg(name, s.HeldID(), fmt.Sprintf("its recorded PR %s is already queued for %s", s.PR(), q.Issue)))
 	}
-	// unchanged refuses a slot a competing caller bound to a new task meanwhile:
-	// that caller owns the binding and the worktree.
-	unchanged := func(now *worker.Slot) error {
-		if now != nil && now.HeldID() == s.HeldID() && now.ClaimID() == s.ClaimID() {
-			return nil
-		}
-		held := ""
-		if now != nil {
-			held = now.HeldID()
-		}
-		return blocked(blockedby.SlotBusy, "slot %s changed while queuing its PR: it holds %s", name, strutil.FirstNonEmpty(held, "nothing"))
-	}
 	pr := s.PR()
 	merged := e.prMerged(ctx, pr)
 	rec := worker.QueuedPR{
@@ -232,30 +220,14 @@ func (e Env) queuePR(ctx context.Context, root string, be Board, name string) er
 		// Input the worker already had is not a follow-up (#2580).
 		ReviewSeen: strutil.FirstNonEmpty(s.ReviewSeen(), worker.ReviewBaseline(e.Now())),
 	}
-	if err := e.endHold(root, heldOf(s.HeldID(), s.Bundle()), merged, func() error {
-		// The tracker calls above can outlast a competing caller, and Park would
-		// switch that caller's worktree.
-		cur, err := worker.LoadRegistry(root)
-		if err != nil {
-			return err
-		}
-		if err := unchanged(cur.Slot(name)); err != nil {
-			return err
-		}
+	if err := e.endSlotHold(root, s, merged, func() error {
 		p, err := e.Park(ctx, root, name, "assign")
 		rec.Branch = strutil.FirstNonEmpty(p.Branch, rec.Branch)
 		return err
-	}, func(doc *worker.Doc) error {
-		// Park ran outside the registry lock.
-		current := doc.Slot(name)
-		if err := unchanged(current); err != nil {
-			return err
-		}
+	}, func(doc *worker.Doc) {
 		if !merged {
 			doc.QueuePR(rec) // still a hold on the item, so its clock runs on
 		}
-		parkFreedSlot(doc, current, freeSlotOpts{}, stamp.Format(e.Now()))
-		return nil
 	}); err != nil {
 		return err
 	}

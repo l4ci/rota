@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/l4ci/rota/internal/stamp"
 	"slices"
 	"strings"
 
@@ -343,19 +342,12 @@ func (e Env) parkMerged(ctx context.Context, root, name string) error {
 	}
 	base := strutil.FirstNonEmpty(s.ParkBase(), e.Base)
 	issue, pr, kind := s.HeldID(), s.PR(), s.Kind()
-	if err := e.endHold(root, heldOf(issue, s.Bundle()), true, func() error {
+	if err := e.endSlotHold(root, s, true, func() error {
 		if _, errOut, code := e.gitOut(ctx, s.Worktree(), "switch", "-q", "-C", worker.ParkBranch(name), base); code != 0 {
 			return fmt.Errorf("could not switch %s to park/%s: %s", name, name, errOut)
 		}
 		return nil
-	}, func(doc *worker.Doc) error {
-		cur := doc.Slot(name)
-		if cur == nil {
-			return fmt.Errorf("slot %s is not in the registry", name)
-		}
-		parkFreedSlot(doc, cur, freeSlotOpts{}, stamp.Format(e.Now()))
-		return nil
-	}); err != nil {
+	}, func(*worker.Doc) {}); err != nil {
 		return err
 	}
 	e.noteMergedPark(ctx, root, name, issue, pr, kind)

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/stamp"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/worker"
 )
 
@@ -290,6 +292,41 @@ func (e Env) endHold(root string, ids []string, merged bool, move func() error, 
 		return err
 	}
 	return gone
+}
+
+// endSlotHold frees slot s, as its caller read it, by endHold: park moves the
+// worktree and record adds what the freed slot leaves behind. A competing caller
+// can bind the slot to a new task during the tracker calls or the park. It then
+// owns the binding and the worktree, so the slot is read again before each write.
+func (e Env) endSlotHold(root string, s *worker.Slot, merged bool, park func() error, record func(*worker.Doc)) error {
+	unchanged := func(now *worker.Slot) error {
+		held := ""
+		if now != nil {
+			held = now.HeldID()
+			if held == s.HeldID() && now.ClaimID() == s.ClaimID() {
+				return nil
+			}
+		}
+		return blocked(blockedby.SlotBusy, "slot %s changed while it was being freed: it holds %s", s.Name(), strutil.FirstNonEmpty(held, "nothing"))
+	}
+	return e.endHold(root, heldOf(s.HeldID(), s.Bundle()), merged, func() error {
+		reg, err := worker.LoadRegistry(root)
+		if err != nil {
+			return err
+		}
+		if err := unchanged(reg.Slot(s.Name())); err != nil {
+			return err
+		}
+		return park()
+	}, func(doc *worker.Doc) error {
+		now := doc.Slot(s.Name())
+		if err := unchanged(now); err != nil {
+			return err
+		}
+		record(doc)
+		parkFreedSlot(doc, now, freeSlotOpts{}, stamp.Format(e.Now()))
+		return nil
+	})
 }
 
 // startClockStep starts the clock of an item that becomes a slot's task, by
