@@ -874,9 +874,7 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 			}
 			return nil
 		}},
-		{name: "start the item clock", do: func() error {
-			return worker.RecordItemStart(root, worker.NormID(id), e.now())
-		}},
+		e.startClockStep(root, id),
 	}...)
 	// What the item delivers decides the brief; a failed mint lookup stops here.
 	deliver, err := e.Deliverable(ctx, root, be, it)
