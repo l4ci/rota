@@ -49,15 +49,6 @@ type Started struct {
 func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, error) {
 	var res Started
 	set := o.Settings
-	base := o.Base
-	if base == "" {
-		if err := e.baseCfgErr(); err != nil {
-			return res, err
-		}
-		base = e.Base
-	}
-	res.Base = base
-
 	cd, err := e.commonDir(ctx, root)
 	if err != nil {
 		return res, err
@@ -70,11 +61,21 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 	}
 	prev, _ := reg.Round()
 	// Only a lease this process already holds under a number is a renewal, and
-	// only a renewal reads what the registry recorded: scope, slate and count
-	// belong to one round. All are settled before Acquire, so a refused value
+	// only a renewal reads what the registry recorded: base, scope, slate and
+	// count belong to one round. All are settled before Acquire, so a refused value
 	// leaves the lease alone.
 	cur, _, held, err := le.Holds(cd, e.HolderPID, e.getenv())
 	renews := err == nil && held && cur.Round > 0
+	// roundBase is the round's own base, "" when it runs on the project's.
+	roundBase := o.Base
+	if roundBase == "" && renews {
+		roundBase = reg.Base()
+	}
+	e = e.onRoundBase(roundBase)
+	if err := e.baseCfgErr(); err != nil {
+		return res, err
+	}
+	res.Base = e.Base
 	// An empty Scope means --scope was not given. Items alone make a slate.
 	scope, slate := o.Scope, normaliseSlate(o.Items)
 	if scope == "" && len(o.Items) > 0 {
@@ -154,6 +155,7 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 				res.Host = host.Resolve("", host.KindOf(o.Dispatch), e.getenv(), o.LookPath)
 				doc.SetHost(res.Host)
 			}
+			doc.SetBase(roundBase)
 			doc.SetScope(scope)
 			doc.SetSlotCount(n)
 			if scope == roundcfg.ScopeSlate {
@@ -171,7 +173,7 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 
 	pool, err := e.Worker.PoolInit(ctx, root, worker.InitOpts{
 		// The follow-up reserve is provisioned with the active slots (#2580).
-		Base: base, Session: "rota", Names: set.Roster[:min(n+max(set.FollowupReserve, 0), len(set.Roster))], BranchPrefix: worker.ParkPrefix,
+		Base: e.Base, Session: "rota", Names: set.Roster[:min(n+max(set.FollowupReserve, 0), len(set.Roster))], BranchPrefix: worker.ParkPrefix,
 	}, nil)
 	if err != nil {
 		return res, err

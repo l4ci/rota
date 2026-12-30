@@ -123,6 +123,10 @@ func (r Registry) CLIPane() string { return jsonx.Str(r.doc, "cliPane") }
 // Session is the pane session the pool registered, "" when none.
 func (r Registry) Session() string { return jsonx.Str(r.doc, "session") }
 
+// Base is the branch `round start --base` put the round on, "" when the round
+// runs on the project base.
+func (r Registry) Base() string { return jsonx.Str(r.doc, "base") }
+
 // Scope is the recorded round scope, "" when none.
 func (r Registry) Scope() string { return jsonx.Str(r.doc, "scope") }
 
@@ -737,6 +741,15 @@ func (d *Doc) SetCLIPane(p string) {
 
 // SetSession records the pane session.
 func (d *Doc) SetSession(s string) { d.doc.Set("session", s) }
+
+// SetBase records the round's --base; "" forgets it.
+func (d *Doc) SetBase(b string) {
+	if b == "" {
+		d.doc.Delete("base")
+		return
+	}
+	d.doc.Set("base", b)
+}
 
 // SetScope records the round scope.
 func (d *Doc) SetScope(scope string) { d.doc.Set("scope", scope) }

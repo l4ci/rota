@@ -707,6 +707,52 @@ func TestStartRenewKeepsASlotsRoute(t *testing.T) {
 	}
 }
 
+// --base belongs to the round: a renewed start keeps it, a new round does not.
+func TestStartRenewKeepsRecordedBase(t *testing.T) {
+	for _, tc := range []struct {
+		name, again, want string
+		pid               int
+		baseErr           string // git.baseBranch does not resolve at the second start
+	}{
+		{name: "renewed", want: "dev", pid: 100},
+		{name: "renewed past a bad git.baseBranch", want: "dev", pid: 100, baseErr: "git.baseBranch gone"},
+		{name: "explicit --base replaces it", again: "main", want: "main", pid: 100},
+		{name: "new round", want: "main", pid: 300},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newRepo(t, nil)
+			gittest.Run(t, root, "branch", "dev")
+			env := func(pid int) Env {
+				return (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", pid)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig}).holder(pid)
+			}
+			o := startOpts(roundcfg.ScopeMilestone)
+			o.Base = "dev"
+			if _, err := env(100).Start(bg, root, o); err != nil {
+				t.Fatal(err)
+			}
+			e := env(tc.pid)
+			e.BaseErr = tc.baseErr
+			o.Base = tc.again
+			// The third start reads what the second one recorded.
+			for range 2 {
+				st, err := e.Start(bg, root, o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if st.Base != tc.want {
+					t.Errorf("round base %q, want %q", st.Base, tc.want)
+				}
+				for _, s := range st.Slots {
+					if got := worker.AsSlot(s).Base(); got != tc.want {
+						t.Errorf("slot %s base %q, want %q", worker.AsSlot(s).Name(), got, tc.want)
+					}
+				}
+				o.Base = ""
+			}
+		})
+	}
+}
+
 func TestStartFreshWithoutScopeUsesConfig(t *testing.T) {
 	root := newRepo(t, nil)
 	e := (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})

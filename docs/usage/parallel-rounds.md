@@ -402,6 +402,9 @@ rota round candidates                         # re-read the board with readiness
   round takes newly ready issues without a restart). With no unfinished milestone, `milestone` and `next` offer every open item too. An empty list says why and which command to run. Assign refuses anything outside it. Running
   `start` again in the same round keeps the recorded scope and slate unless you pass `--scope`;
   `--scope slate --items …` replaces the slate. See [round keys](configuration.md#round-keys).
+- **Base** is `git.baseBranch`, or the branch you pass with `--base`. Running `start` again in the same
+  round keeps that branch, and wind-down verifies it. A slot on a milestone issue stays on its
+  milestone branch.
 
 ### Picking issues
 
@@ -2017,7 +2020,7 @@ After the slot outcomes, wind-down prints the same table as `rota round summary`
 closed (and `--json` adds it as `summary`). With no ledger it prints nothing extra.
 
 Run it from the orchestrator that holds the lease, with the base checked out and clean in
-the project root. It verifies the base (`test.full`) or reuses the matching pass, then parks every
+the project root. For a round started with `--base <branch>` that is the given branch. It verifies the base (`test.full`) or reuses the matching pass, then parks every
 roster slot on `park/<agent>` and releases the claims, then releases the lease. A red base
 (`verify-failed`, exit 1) keeps the lease and leaves the autopilot stopped, so it cannot assign or merge onto a red base: fix the base, then run wind-down again (a green verify ends the round once no slot retains work). A slot with uncommitted changes or commits not on
 the base is reported as `retained` and left alone (`holds-work`, exit 4) and the lease is kept; the other slots are
