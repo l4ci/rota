@@ -196,14 +196,15 @@ func resolveSlotBase(root, slot string) (string, string, error) {
 }
 
 // findSlot loads the registry holding slot, looking in the project root and
-// then in the main checkout when root is a worker worktree. Hooks pass the root
+// then in the main checkout's projects at and above it: a worker can stand in a
+// fixture or a second project that has a .rota/ of its own. Hooks pass the root
 // of their payload cwd, which stays authoritative. It returns the registry's
 // root and the slot, nil when none holds it.
 func findSlot(root, slot string) (string, *worker.Slot, error) {
 	if root == "" {
 		return root, nil, nil
 	}
-	for _, poolRoot := range []string{root, rotatree.MainRoot(root)} {
+	for _, poolRoot := range append([]string{root}, rotatree.MainProjects(root)...) {
 		reg, err := worker.LoadRegistry(poolRoot)
 		if err != nil {
 			return root, nil, err

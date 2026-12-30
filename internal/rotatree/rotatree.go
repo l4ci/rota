@@ -137,16 +137,41 @@ func MainProject(dir string) (root string, ok bool) {
 	return "", false
 }
 
+// MainProjects are the main checkout's projects at and above dir in its work
+// tree, the nearest first.
+func MainProjects(dir string) (roots []string) {
+	_, sub, main := workTree(dir)
+	for main != "" {
+		if there := filepath.Join(main, sub); Exists(there) {
+			roots = append(roots, there)
+		}
+		if sub == "." {
+			break
+		}
+		sub = filepath.Dir(sub)
+	}
+	return roots
+}
+
+// Place is the slash path of the project at root below the top of its work
+// tree, "" at the top. It names one project of a repository in every worktree.
+func Place(root string) string {
+	if _, sub, _ := workTree(root); sub != "." {
+		return filepath.ToSlash(sub)
+	}
+	return ""
+}
+
 // ProjectFiles turns files, paths from the repository top as git names them,
 // into paths from the project at root. A file outside the project is left out.
 func ProjectFiles(root string, files []string) []string {
-	_, sub, _ := workTree(root)
-	if sub == "." {
+	place := Place(root)
+	if place == "" {
 		return files
 	}
 	var out []string
 	for _, f := range files {
-		if in, ok := strings.CutPrefix(f, filepath.ToSlash(sub)+"/"); ok {
+		if in, ok := strings.CutPrefix(f, place+"/"); ok {
 			out = append(out, in)
 		}
 	}

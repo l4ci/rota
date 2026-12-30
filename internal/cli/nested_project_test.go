@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,5 +118,41 @@ func TestNestedProjectExpandsFilesInItsFolder(t *testing.T) {
 		if code, out, errOut = rotaIn(t, dir, "worker", "done", "ben", "--base", "main", "--json"); code != 0 {
 			t.Errorf("done from %s: %d %s %s", dir, code, out, errOut)
 		}
+	}
+}
+
+// A fixture or a second project in the worktree has a .rota/ of its own, which
+// holds no slot. The guard still finds the slot, in the project around it.
+func TestHookGuardFindsTheSlotFromAnInnerProject(t *testing.T) {
+	for name, place := range map[string]string{"project at the top": ".", "nested project": "m/app"} {
+		t.Run(name, func(t *testing.T) {
+			repo := gittest.NewRepo(t, "main")
+			root := filepath.Join(repo, place)
+			wt := filepath.Join(root, ".worktrees", "dana")
+			gittest.Run(t, repo, "worktree", "add", "-q", "-b", "dana/1-x", wt)
+			inner := filepath.Join(place, "testdata", "app")
+			for _, top := range []string{repo, wt} {
+				write(t, filepath.Join(top, inner, ".rota", "config.json"), "{}")
+				write(t, filepath.Join(top, place, ".rota", "config.json"), "{}")
+			}
+			slot := worker.NewSlot("dana", "dana/1-x", wt, "develop", "")
+			if err := worker.Update(root, func(d *worker.Doc) { d.SetSlots([]*worker.Slot{slot}) }); err != nil {
+				t.Fatal(err)
+			}
+			cwd := filepath.Join(wt, inner)
+			d := testDeps()
+			d.Getwd = func() (string, error) { return cwd, nil }
+			d.Getenv = func(key string) string {
+				if key == "ROTA_SLOT" {
+					return "dana"
+				}
+				return ""
+			}
+			var out, errOut bytes.Buffer
+			code := mainWith(d, []string{"hook", "guard"}, strings.NewReader(guardPayload(cwd, "Bash", "git push origin HEAD:develop")), &out, &errOut)
+			if code != 2 || !strings.Contains(errOut.String(), "develop") {
+				t.Errorf("push to the slot's base: exit %d %q, want a refusal", code, errOut.String())
+			}
+		})
 	}
 }
