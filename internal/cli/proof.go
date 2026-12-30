@@ -50,7 +50,13 @@ func proofAdd(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		row, changed, err := proof.Add(st, id, c.deps().Today(), proof.AddOpts{Check: *check, Result: *result, Evidence: *evidence, Sha: proofSha(c, root, *sha)})
+		dir := root
+		if strings.TrimSpace(*sha) == "" { // a given sha needs no checkout
+			if dir, err = proofDir(c, root, w.ID); err != nil {
+				return Result{}, err
+			}
+		}
+		row, changed, err := proof.Add(st, id, c.deps().Today(), proof.AddOpts{Check: *check, Result: *result, Evidence: *evidence, Sha: proofSha(c, dir, *sha)})
 		if err != nil {
 			return failAny(err)
 		}
@@ -87,14 +93,18 @@ func proofRecord(fs *flag.FlagSet) RunFunc {
 		if err := st.Update(id, func(content string) (string, bool, error) { return content, false, nil }); err != nil {
 			return failAny(err)
 		}
-		expanded, err := expandFiles(c, root, *base, cmdArgs)
+		dir, err := proofDir(c, root, w.ID)
+		if err != nil {
+			return Result{}, err
+		}
+		expanded, err := expandFiles(c, dir, *base, cmdArgs)
 		if err != nil {
 			return Result{}, err
 		}
 		command := expanded[0]
 		ctx, stop := c.workerContext()
 		defer stop()
-		run, err := runProofCommand(c, ctx, root, root, command, "proof record")
+		run, err := runProofCommand(c, ctx, root, dir, command, "proof record")
 		if err != nil {
 			return Result{}, err
 		}
@@ -119,7 +129,7 @@ func finishProofRecord(c *Ctx, ctx context.Context, root string, st proof.Store,
 	} else {
 		fmt.Fprintf(c.Stderr, "proof record: log: %s\n", logPath)
 	}
-	row, changed, err := proof.Add(st, w.ID, c.deps().Today(), proof.AddOpts{Check: command, Result: result, Evidence: run.evidence(), Sha: proofSha(c, root, "")})
+	row, changed, err := proof.Add(st, w.ID, c.deps().Today(), proof.AddOpts{Check: command, Result: result, Evidence: run.evidence(), Sha: proofSha(c, run.cwd, "")})
 	if err != nil {
 		// The command already ran: say how it ended so it is not rerun blind.
 		msg := fmt.Sprintf("%s ran (%s, exit %d) but its proof row was not saved: %v", command, result, code, err)
@@ -303,12 +313,13 @@ func (r proofRun) evidence() string {
 // lowered priority (nice -n 10, ionice -c3 when present) so the orchestrator's
 // gate wins the scheduler. The command's descendants inherit the priority, and
 // ROTA_TEST_LOCK_HELD keeps a `rota test run` inside it from queueing behind
-// the slot its parent holds.
+// the slot its parent holds. The slot is dir's repository's: root, an umbrella's,
+// may have none.
 func runProofCommand(c *Ctx, ctx context.Context, root, dir, command, verb string) (proofRun, error) {
 	run := proofRun{cwd: dir}
 	wrapped, niced := worker.NiceCommand(command, c.deps().lookPath())
 	run.niced = niced
-	err := withTestLock(c, ctx, root, c.deps().workerEnv().GateConfig(root), verb, func() error {
+	err := withTestLock(c, ctx, dir, c.deps().workerEnv().GateConfig(root), verb, func() error {
 		env := workerEnvCtx(c, ctx)
 		if env.Shell == nil { // a test's fake shell stays
 			environ, err := systemTmpEnviron(ctx, c, root, os.Environ())

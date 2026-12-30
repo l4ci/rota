@@ -162,7 +162,8 @@ func changedFiles(c *Ctx, root, base string) ([]string, error) {
 		if !ok {
 			return nil, Resolution("could not determine base branch for {files}").WithHint("pass --base <ref>")
 		}
-		name, err := gitRemote(c, root)
+		// root may be an umbrella's sub-repo, which holds no config of its own.
+		name, err := gitRemote(c, rootOrDir(root))
 		if err != nil {
 			return nil, err
 		}

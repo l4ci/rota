@@ -608,7 +608,7 @@ func debugVerdict(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		out, err := verdictHead(c, root, "HEAD")
+		out, err := verdictHead(c, ctr.Dir, "HEAD")
 		if err != nil {
 			return Result{}, err
 		}

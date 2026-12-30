@@ -170,8 +170,11 @@ func openCounter(c *Ctx) (*debugctr.Counter, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctr, err := debugctr.Open(root, c.deps().Now)
-	return ctr, err
+	dir, repo, err := workDir(c, root)
+	if err != nil {
+		return nil, err
+	}
+	return debugctr.Open(root, dir, repo, c.deps().Now)
 }
 
 // itemFailedFixes is the count that halts bug. It decides, so a store it cannot
