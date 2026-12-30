@@ -123,6 +123,16 @@ func TestPlanPass(t *testing.T) {
 	}
 }
 
+// The shell strips the quotes of a check pasted into '<sha>:<check>'.
+func TestPlanPassCheckPastedInQuotes(t *testing.T) {
+	root := trackerProject(t, issuesConfig)
+	deps := withTracker(t, acceptFixture())
+	addProof(t, deps, root, "PASS", "abc1234", "'rota' 'test' 'run' 'fast'")
+	if code, _, stderr := issueRunWith(t, deps, root, "plan", "pass", "#7", "AC-1", "--proof", "abc1234:rota test run fast"); code != 0 {
+		t.Fatalf("pasted check refused: %d %s", code, stderr)
+	}
+}
+
 func TestPlanPassFileBackendRefused(t *testing.T) {
 	root := trackerProject(t, "")
 	code, env, _ := issueRunWith(t, testDeps(), root, "plan", "pass", "M02-B01", "AC-1", "--proof", "abc1234:c")

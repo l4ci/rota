@@ -106,7 +106,7 @@ func withRow(content string, row Row) (updated string, changed bool) {
 			if !strings.HasPrefix(l, "- ") || !strings.Contains(l, sep) {
 				continue
 			}
-			if have, _ := parseRow(l); one(have.Check) == one(row.Check) && (have.Sha == row.Sha || speaksFor(have.Sha, have.Check, row.Sha, row.Check)) {
+			if have, _ := parseRow(l); sameCheck(have.Check, row.Check) && (have.Sha == row.Sha || strutil.SameSHA(row.Sha, have.Sha)) {
 				latest, found = have, true
 			}
 		}
@@ -167,8 +167,8 @@ func parseRows(content string) (rows []Row, lines []string) {
 }
 
 // Latest is the latest row for check at sha: the row's sha and sha agree as
-// prefixes either way, both at least 7 characters, and checks compare with
-// whitespace collapsed. It is the one rule for which row speaks for a commit;
+// prefixes either way, both at least 7 characters, and the checks are the same
+// command (sameCheck). It is the one rule for which row speaks for a commit;
 // the caller reads the row's Result.
 func Latest(rows []Row, sha, check string) (Row, bool) {
 	for i := len(rows) - 1; i >= 0; i-- {
@@ -181,10 +181,9 @@ func Latest(rows []Row, sha, check string) (Row, bool) {
 
 // speaksFor is the match rule behind Latest and Mark: a row's sha and the
 // queried sha agree as prefixes either way, both at least strutil.MinSHA characters,
-// and the checks agree with whitespace collapsed.
+// and the checks are the same command.
 func speaksFor(rowSha, rowCheck, sha, check string) bool {
-	sha = one(sha)
-	return one(rowCheck) == one(check) && strutil.SameSHA(sha, rowSha)
+	return sameCheck(rowCheck, check) && strutil.SameSHA(one(sha), rowSha)
 }
 
 // Lookup reads the latest result for a mark from stored proof text.

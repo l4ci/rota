@@ -86,7 +86,7 @@ func TestExpandFilesBadBaseErrors(t *testing.T) {
 	}
 }
 
-// Several arguments are quoted one by one; a bare {files} argument stays a list.
+// Several arguments are quoted one by one where needed; a bare {files} argument stays a list.
 func TestExpandFilesMultiArgAndNoPlaceholder(t *testing.T) {
 	root := tierProject(t, `{}`)
 	gittest.Run(t, root, "checkout", "-q", "-b", "feat")
@@ -95,7 +95,7 @@ func TestExpandFilesMultiArgAndNoPlaceholder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{`'go' 'vet' '.rota/config.json' 'a.txt'`, "echo hi there"}; !reflect.DeepEqual(got, want) {
+	if want := []string{`go vet '.rota/config.json' 'a.txt'`, "echo hi there"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	// Without {files}, git is never consulted, so a bad base is no error.
