@@ -358,6 +358,30 @@ func TestWaitEndsAnOutageOnASettledSlot(t *testing.T) {
 	}
 }
 
+// A slot that owes a relay report stays watched after an outage, although its
+// recorded PR is merged and its pane rests: a recorded idle would hide the answer.
+func TestWaitKeepsWatchingAPendingRelayAfterAnOutage(t *testing.T) {
+	sent := time.Now()
+	dir, h, _ := lostSlot(t, "finished\n", resting, func(s *Slot) {
+		s.SetPR("https://github.com/o/r/pull/9")
+		s.AppendRelay(newRelayEntry(27, sent, "REVIEW"))
+		s.SetRelayPending(1, stamp.Format(sent))
+	})
+	e := mergedWaitEnv(t, dir, h)
+	o := WaitOpts{Timeout: 200 * time.Millisecond, UnverifiableAfter: lostAfter}
+	if res, err := e.Wait(bg, dir, o); err != nil || !res.TimedOut {
+		t.Fatalf("%+v %v, want no news", res, err)
+	}
+	if s := LoadRegistryTolerant(dir).Slot("w1"); s.State() != "busy" || s.RelayPending() != 1 {
+		t.Errorf("state = %q, pending relay = %d, want busy and 1", s.State(), s.RelayPending())
+	}
+	h.set("w1", relayEcho(1)+"ROTA-DONE w1 "+newPRURL+"\n", resting)
+	o.Timeout = 5 * time.Second
+	if res, err := e.Wait(bg, dir, o); err != nil || res.State != StateDone || res.Evidence != newPRURL {
+		t.Errorf("the answer to the relay is lost: %+v %v", res, err)
+	}
+}
+
 // A pane that moves during the second probe under an idle status sends no event
 // when it rests, so the wait must classify it again by itself (#211).
 func TestWaitRechecksAPaneThatMovedOnTheSecondProbe(t *testing.T) {

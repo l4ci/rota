@@ -364,9 +364,15 @@ wait:
 			// the round digest reads the registry, and would call a working slot
 			// blocked until the next `worker poll`.
 			if t := targetOf(targets, r.Name); r.State == StateUnverifiable || (IsUnverifiable(t.prev) && i != wake && !held[r.Name]) || (r.State == StateBusy && (IsBlocked(t.prev) || strings.EqualFold(t.prev, StateNeedsPermission))) {
+				row := r
+				if t.relayPending > 0 && (r.State == StateIdle || r.State == StateDone) {
+					// Settled by the merged PR, but it owes a relay report: idle
+					// would drop it from the next wait, done would end the relay.
+					row = PollRow{r.Name, StateBusy, relayEchoEvidence}
+				}
 				if _, err := UpdateSlotDoc(root, r.Name, func(d *Doc, s *Slot) {
 					if s.PaneHandle() == t.handle {
-						recordRow(s, r, t, e.Now(), d.Registry)
+						recordRow(s, row, t, e.Now(), d.Registry)
 					}
 				}); err != nil {
 					return WaitResult{}, err
