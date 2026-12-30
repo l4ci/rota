@@ -101,7 +101,7 @@ Skipped: <topic>
 
 Captures a domain term into the pinned `## Glossary` topic of `.rota/KNOWLEDGE.md`. Admit only project-specific terms: no general programming concepts (cache, retry), no implementation detail (a function or file name).
 
-**Required:** `--def "<text>"` — one-paragraph canonical definition (single paragraph, no nested headings).
+**Required:** `--def "<text>"` — one-paragraph canonical definition (a single line without `-->`; the verb refuses a line break with exit 4).
 **Optional:** `--alias "a,b,c"` (comma-separated synonyms), `--not "x,y"` (near-miss disambiguators), `--touch` (force-bump the date stamp on an existing-term update).
 
 Shell command shape:

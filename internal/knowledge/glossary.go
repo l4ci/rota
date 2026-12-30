@@ -326,6 +326,28 @@ func (s Store) glossaryTarget(scope string) (path, text string, start, end int, 
 	return
 }
 
+// checkTerm refuses a term the reader could not parse back: a name it would not
+// match, or a line break or "-->" in the text around the alias and date lines.
+func checkTerm(t Term) error {
+	if err := bulletfmt.CheckTitle(t.Name); err != nil {
+		return err
+	}
+	if err := bulletfmt.CheckLine("definition", t.Definition); err != nil {
+		return err
+	}
+	for _, a := range t.Aliases {
+		if err := bulletfmt.CheckLine("alias", a); err != nil {
+			return err
+		}
+	}
+	for _, n := range t.Nots {
+		if err := bulletfmt.CheckLine("not", n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // GlossaryWrite adds or updates one term. An existing term (matched
 // case-insensitively) keeps its name and date unless touch, replaces its
 // definition, unions aliases and, when notsProvided, replaces the Not list
@@ -333,7 +355,8 @@ func (s Store) glossaryTarget(scope string) (path, text string, start, end int, 
 // Entries are rewritten sorted by name. It regenerates the scope's knowledge
 // block afterwards.
 func (s Store) GlossaryWrite(scope string, t Term, touch, notsProvided bool) (name string, changed bool, err error) {
-	if err := bulletfmt.CheckTitle(t.Name); err != nil {
+	t.Definition = strings.TrimRight(t.Definition, "\r\n")
+	if err := checkTerm(t); err != nil {
 		return "", false, err
 	}
 	t.Name = strings.TrimSpace(t.Name)
@@ -415,15 +438,17 @@ func ParseManifest(text string) ([]Term, error) {
 		if term == "" || def == "" {
 			return nil, fmt.Errorf("%w: manifest line %d: term and def are required (got term='%s', def='%s')", ErrManifest, lineno, term, def)
 		}
-		if err := bulletfmt.CheckTitle(cells[0]); err != nil {
+		t := Term{Name: cells[0], Definition: def, Aliases: pystr.SplitCSV(cells[2]), Nots: pystr.SplitCSV(cells[3]), Line: lineno}
+		if err := checkTerm(t); err != nil {
 			return nil, fmt.Errorf("manifest line %d: %w", lineno, err)
 		}
+		t.Name = term
 		k := strings.ToLower(term)
 		if first, dup := seen[k]; dup {
 			return nil, fmt.Errorf("%w: manifest line %d: term '%s' appears earlier on line %d — refusing batch", ErrAliasCollision, lineno, term, first)
 		}
 		seen[k] = lineno
-		out = append(out, Term{Name: term, Definition: def, Aliases: pystr.SplitCSV(cells[2]), Nots: pystr.SplitCSV(cells[3]), Line: lineno})
+		out = append(out, t)
 	}
 	return out, nil
 }
