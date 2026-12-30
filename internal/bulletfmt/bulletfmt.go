@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/mdfence"
@@ -298,6 +299,9 @@ func StampFields(stamp string) []string {
 	return strings.Fields(inner)
 }
 
+// hasDate reports whether a stamp holds a date token.
+func hasDate(stamp string) bool { return slices.ContainsFunc(StampFields(stamp), IsDate) }
+
 // Parts is a bullet line split into its title, body and stamp.
 type Parts struct {
 	Title  string // the trimmed **title**; "" when the line has none
@@ -334,8 +338,8 @@ func Parse(line string) Parts {
 //   - A bullet starts at a column-0 "- " line. An indented "- " line is a
 //     continuation of the bullet above it (see continues), never a bullet.
 //   - A bullet's text is its line plus its continuation lines, so wrapped
-//     bullets match as a whole. The final comment of either stamp line (see
-//     StampLines) is never searched.
+//     bullets match as a whole. The final comment of the first line and a stamp
+//     that ends the last line are never searched (see fragmentText).
 //
 // More than one index means the fragment is ambiguous, and the caller refuses.
 func SelectFragment(lines []string, fragment string) []int {
@@ -363,12 +367,15 @@ func ReplaceIn(block []string, old, new string) []string {
 
 // fragmentText is the searchable and editable text of a nonempty bullet span.
 // first is the comment cut from the end of its first line; tail is the one cut
-// from its last non-blank line, with the blank lines below it.
+// from its last non-blank line, with the blank lines below it. Below a
+// first-line comment only a dated last one is the stamp, and only when the first
+// has no date: any other is body, so a collapsed wrap keeps the stamp last.
 func fragmentText(block []string) (text, first, tail string) {
 	lines := append([]string(nil), block...)
 	lines[0], first = SplitStamp(lines[0])
 	if last := StampLines(block)[1]; last > 0 {
-		if body, stamp := SplitStamp(lines[last]); stamp != "" {
+		body, stamp := SplitStamp(lines[last])
+		if stamp != "" && (first == "" || hasDate(stamp) && !hasDate(first)) {
 			tail = strings.Join(append([]string{stamp}, lines[last+1:]...), "\n")
 			lines = append(lines[:last], body)
 		}

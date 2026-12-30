@@ -80,6 +80,9 @@ func TestReplaceKeepsAWrappedBulletsLastLineStamp(t *testing.T) {
 		{"comment on the first line too", "- **One** — abc <!-- abc -->\n  abc " + stamp + "\n", "abc", "- **One** — X <!-- abc -->\n  X " + stamp + "\n"},
 		{"blank line after the stamp", "- **One** — abc\n  abc " + stamp + "\n  \n", "abc", "- **One** — X\n  X " + stamp + "\n  \n"},
 		{"collapsed wrap", "- **One** — abc\n  abc " + stamp + "\n", "abc\n  abc", "- **One** — X " + stamp + "\n"},
+		{"first-line stamp stays last after a collapse", "- **One** — abc " + stamp + "\n  abc <!-- note -->\n", "abc\n  abc", "- **One** — X <!-- note --> " + stamp + "\n"},
+		{"comment below a first-line stamp is body", "- **One** — first " + stamp + "\n  see <!-- note abc -->\n", "note abc", "- **One** — first " + stamp + "\n  see <!-- X -->\n"},
+		{"collapse keeps the dated comment last", "- **One** — abc <!-- note -->\n  abc " + stamp + "\n", "abc\n  abc", "- **One** — X <!-- note --> " + stamp + "\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const head = "# Go\n\n"
