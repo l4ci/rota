@@ -210,7 +210,7 @@ type QueuedPR struct {
 	// cursors were kept.
 	ReviewSeen string
 	// Adopted marks a record rebuilt from an open PR whose slot or claim was
-	// gone: its receiver takes ReviewSeen over and the branch is fetched first.
+	// gone: the branch is fetched first.
 	Adopted bool
 	// Bundle is the member issues the PR closes beside Issue (a bundled slot's
 	// PR that was queued), none for one issue.
@@ -430,10 +430,10 @@ func RemoveQueuedPR(root, ref string) error {
 // AdoptQueuedPR moves the queued record for ref onto slot in one registry
 // update: it re-reads the record under the lock (so a relay logged after the
 // caller planned is kept), sets the slot's PR, relays and review cursor, and
-// removes the record. reviewSeen "" falls back to the cursor of a record
-// rebuilt from an open PR. adopted is false when no record is left (a resumed
-// adoption), which changes nothing. A slot that is not in the registry is an
-// error and leaves the record.
+// removes the record. reviewSeen "" keeps the record's cursor: a comment made
+// during the rework must stay new, even if one already handled is relayed again.
+// adopted is false when no record is left (a resumed adoption), which changes
+// nothing. A slot that is not in the registry is an error and leaves the record.
 func AdoptQueuedPR(root, ref, slot, reviewSeen string) (adopted bool, err error) {
 	missing := false
 	err = Update(root, func(d *Doc) {
@@ -449,7 +449,7 @@ func AdoptQueuedPR(root, ref, slot, reviewSeen string) (adopted bool, err error)
 		rec := queuedFrom(o)
 		s.SetPR(rec.PR)
 		s.AppendRelays(slices.Clone(rec.Relays))
-		if reviewSeen == "" && rec.Adopted {
+		if reviewSeen == "" {
 			reviewSeen = rec.ReviewSeen
 		}
 		if reviewSeen != "" {

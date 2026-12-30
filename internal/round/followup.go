@@ -218,7 +218,7 @@ func (e Env) ContinueFailed(ctx context.Context, root string, be Board, o Contin
 		return Transferred{}, blocked(blockedby.SlotBusy, "%s is no longer in the review queue (started, merged or requeued); nothing to start", o.PR)
 	}
 	return e.Transfer(ctx, root, be, TransferOpts{
-		Issue: q.Issue, To: o.To, Reserve: o.Reserve, ReviewSeen: q.ReviewSeen,
+		Issue: q.Issue, To: o.To, Reserve: o.Reserve,
 		Decisions: fmt.Sprintf("The merge gate refused %s at its current head: %s\nFix it on the PR's branch and push; the next tick gates the new head.", prLabel(q.PR), o.Why),
 		Note:      fmt.Sprintf("gate failure on %s: the PR waited in the review queue, so it moves to %s", prLabel(q.PR), o.To),
 	})

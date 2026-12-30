@@ -268,13 +268,14 @@ func startOptsWith(set roundcfg.Settings) StartOpts {
 // the verdict as its brief. A gate verdict is no bounce (#2858).
 func TestContinueFailedTransfersWithVerdict(t *testing.T) {
 	f, _ := followFx(t)
+	seen := f.queued()[0].ReviewSeen
 	f.host.sents = nil
 	res, err := f.env.ContinueFailed(bg, f.root, f.be, ContinueFailedOpts{PR: pr7, Why: "stale: main moved under the PR", To: "dana"})
 	if err != nil || !res.Changed {
 		t.Fatalf("%+v %v", res, err)
 	}
-	if d := f.slot("dana"); d.HeldID() != "12" || d.PR() != pr7 {
-		t.Fatalf("dana: held %q pr %q", d.HeldID(), d.PR())
+	if d := f.slot("dana"); d.HeldID() != "12" || d.PR() != pr7 || d.ReviewSeen() != seen {
+		t.Fatalf("dana: held %q pr %q seen %q, want the record's cursor %q", d.HeldID(), d.PR(), d.ReviewSeen(), seen)
 	}
 	if len(f.queued()) != 0 {
 		t.Fatalf("the queued record moved with the PR: %+v", f.queued())

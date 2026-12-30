@@ -1191,7 +1191,9 @@ whose worker is busy, blocked or has uncommitted files is never taken.
   `!N`, `MR N`, `PR N` or a URL on GitLab, where `#N` is an issue. Otherwise the relay
   belongs to the slot's current issue, or its newest queued PR when the slot is parked.
 - **Bounce it**: `rota round transfer <issue> --to <free slot> --settled-file <gap>` checks the
-  branch out in that slot, moves the PR back onto it and dispatches the follow-up. Use
+  branch out in that slot, moves the PR back onto it and dispatches the follow-up. The review loop
+  still counts PR comments that arrived after the PR went to review as new, so one you put in the file
+  comes back once after the worker's done. Use
   `--kind <harness>` and `--model <id>` to override the receiver's harness and model.
   Transfer uses the same precedence and launch checks as `round assign`: flags override
   issue labels, which otherwise apply to the target slot. These flags require a slot target;

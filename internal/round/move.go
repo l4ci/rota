@@ -465,7 +465,8 @@ type TransferOpts struct {
 	// Continue sets it, for a follow-up a person asked for.
 	Reserve bool
 	// ReviewSeen is the receiver's review cursor, so the review input it is
-	// given is not relayed again; "" keeps the sending slot's, if any.
+	// given is not relayed again; "" keeps the sending slot's or the queued
+	// record's, if any.
 	ReviewSeen string
 	// Review is waiting review input (ReviewRelayText), posted to the receiver's
 	// inbox as a REVIEW mail. It is third-party text, so it never goes in
