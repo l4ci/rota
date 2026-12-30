@@ -5,10 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -170,11 +174,8 @@ func TestPlanPushResolution(t *testing.T) {
 func TestPlanPublish(t *testing.T) {
 	ctx := context.Background()
 	onOrigin := fakeGit{"ls-remote": "abc\trefs/tags/v1.2.3"}
-	all := append([]string{}, Assets...)
-	for _, a := range Assets {
-		all = append(all, a+".minisig")
-	}
-	req := PublishRequest{Dir: t.TempDir(), Tag: "v1.2.3"}
+	all := []string{"app_linux", "checksums.txt", "app_linux.sig"}
+	req := PublishRequest{Dir: t.TempDir(), Tag: "v1.2.3", Assets: all}
 
 	if _, err := PlanPublish(ctx, fakeGit{"ls-remote": ""}, fakeForge{}, req); exitOf(t, err) != exitcode.ExitResolution {
 		t.Errorf("tag not on origin: %v", err)
@@ -195,9 +196,27 @@ func TestPlanPublish(t *testing.T) {
 	if ex, err := PlanPublish(ctx, onOrigin, complete, req); err != nil || !ex {
 		t.Errorf("complete draft is finished, not recreated: %v %v", ex, err)
 	}
-	partial := fakeForge{checked: true, rel: tracker.Release{Found: true, IsDraft: true, Assets: Assets}}
-	if _, err := PlanPublish(ctx, onOrigin, partial, req); exitOf(t, err) != exitcode.ExitResolution || !strings.Contains(err.Error(), ".minisig") {
-		t.Errorf("unsigned draft: %v", err)
+	foreign := fakeForge{checked: true, rel: tracker.Release{Found: true, IsDraft: true, Assets: []string{"myapp_linux_amd64.tar.gz", "checksums.txt"}}}
+	if ex, err := PlanPublish(ctx, onOrigin, foreign, PublishRequest{Dir: goreleaserDir(t), Tag: req.Tag}); err != nil || !ex {
+		t.Errorf("a project that declares no assets finishes its draft: %v %v", ex, err)
+	}
+	partial := fakeForge{checked: true, rel: tracker.Release{Found: true, IsDraft: true, Assets: all[:2]}}
+	if _, err := PlanPublish(ctx, onOrigin, partial, req); exitOf(t, err) != exitcode.ExitResolution || !strings.HasSuffix(err.Error(), " lacks app_linux.sig") {
+		t.Errorf("draft without a listed asset: %v", err)
+	}
+	signs := PublishRequest{Dir: req.Dir, Tag: req.Tag, Assets: []string{"app", "app.minisig"}}
+	tarball := func(more ...string) fakeForge {
+		return fakeForge{checked: true, rel: tracker.Release{Found: true, IsDraft: true, Assets: append([]string{"app", "app.minisig", "app_1.2.3.tar.gz"}, more...)}}
+	}
+	if _, err := PlanPublish(ctx, onOrigin, tarball(), signs); exitOf(t, err) != exitcode.ExitResolution || !strings.HasSuffix(err.Error(), " lacks app_1.2.3.tar.gz.minisig") {
+		t.Errorf("unsigned unlisted asset of a project that signs: %v", err)
+	}
+	if ex, err := PlanPublish(ctx, onOrigin, tarball("app_1.2.3.tar.gz.minisig"), signs); err != nil || !ex {
+		t.Errorf("signed unlisted asset: %v %v", ex, err)
+	}
+	unsigned := PublishRequest{Dir: req.Dir, Tag: req.Tag, Assets: []string{"app"}}
+	if ex, err := PlanPublish(ctx, onOrigin, tarball(), unsigned); err != nil || !ex {
+		t.Errorf("a list without .minisig asks for no signature: %v %v", ex, err)
 	}
 	live := fakeForge{checked: true, drafts: true, rel: tracker.Release{Found: true, Assets: all}}
 	draft := PublishRequest{Dir: req.Dir, Tag: req.Tag, Draft: true}
@@ -214,5 +233,34 @@ func TestPlanPublish(t *testing.T) {
 	gr := PublishRequest{Dir: goreleaserDir(t), Tag: "v1.2.3"}
 	if _, err := PlanPublish(ctx, onOrigin, fakeForge{checked: true}, gr); exitOf(t, err) != exitcode.ExitResolution || !strings.Contains(err.Error(), "builds releases") {
 		t.Errorf("goreleaser without a workflow draft: %v", err)
+	}
+}
+
+// TestRotaReleaseAssets pins this repo's release.assets: install.sh downloads
+// these binaries and checksums.txt and refuses an unsigned one, so a draft
+// finished without any of them breaks every install.
+func TestRotaReleaseAssets(t *testing.T) {
+	b, err := os.ReadFile(rotatree.Config(filepath.Join("..", "..")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := jsonx.Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := config.Value(cfg, config.ReleaseAssetsKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.StringList(config.ReleaseAssetsKey, v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"rota_linux_amd64", "rota_linux_arm64", "rota_darwin_amd64", "rota_darwin_arm64", "checksums.txt",
+		"rota_linux_amd64.minisig", "rota_linux_arm64.minisig", "rota_darwin_amd64.minisig", "rota_darwin_arm64.minisig", "checksums.txt.minisig",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("release.assets = %q, want %q", got, want)
 	}
 }

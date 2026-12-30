@@ -208,6 +208,7 @@ Every key, by group. Scope is the layer the key belongs in, with the file `rota 
 | `release.nudgeAfterCommits` | project (tracked) | int | `10` |  | Commits since the last release tag before rota release pending suggests /rota-release. |
 | `release.nudgeAfterDays` | project (tracked) | int | `14` |  | Days since the last release tag before rota release pending suggests /rota-release. |
 | `release.versionFile` | project (tracked) | path | unset |  | Project-relative file /rota-release and rota release version read and bump. Empty auto-detects; a path outside the project is refused. |
+| `release.assets` | project (tracked) | list | `[]` |  | Exact names of the assets a GitHub draft release must hold before rota release publish finishes it. When the list names a .minisig file, every attached asset needs its .minisig too. Empty: no asset check. |
 
 ### test
 

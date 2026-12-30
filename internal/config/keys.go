@@ -83,6 +83,7 @@ const (
 	RoundPortBlockKey                = "round.portBlock"
 	RoundHerdrGroupSlotsKey          = "round.herdrGroupSlots"
 	RoundItemTimeoutMinutesKey       = "round.itemTimeoutMinutes"
+	ReleaseAssetsKey                 = "release.assets"
 
 	// RoundTiersPrefix builds the per-harness, per-tier leaf keys.
 	RoundTiersPrefix = "round.tiers."
@@ -355,6 +356,7 @@ var Keys = []Key{
 	bounded(k("knowledge.externalMaxTopics", ScopeMachine, num("60"), false, TypeInt, "Topics the external knowledge index may list before rota doctor warns. 0 turns the check off."), 0, MaxInt),
 	// Append new keys so frozen config fixtures keep existing row positions.
 	k(labels.ExtraKey, ScopeProject, jsonx.NewObject(), false, TypeObject, "Project tracker labels as name to description. Label sync treats these as known; registry labels retain their own metadata."),
+	k(ReleaseAssetsKey, ScopeProject, []any{}, false, TypeList, "Exact names of the assets a GitHub draft release must hold before rota release publish finishes it. When the list names a .minisig file, every attached asset needs its .minisig too. Empty: no asset check."),
 }
 
 func init() {

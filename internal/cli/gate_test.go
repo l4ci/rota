@@ -110,6 +110,10 @@ func releaseWrites(f *forge) []string {
 const releaseAllAssets = `[{"name":"rota_linux_amd64"},{"name":"rota_linux_arm64"},{"name":"rota_darwin_amd64"},{"name":"rota_darwin_arm64"},{"name":"checksums.txt"},` +
 	`{"name":"rota_linux_amd64.minisig"},{"name":"rota_linux_arm64.minisig"},{"name":"rota_darwin_amd64.minisig"},{"name":"rota_darwin_arm64.minisig"},{"name":"checksums.txt.minisig"}]`
 
+// rotaAssetsConfig declares the assets of releaseAllAssets.
+const rotaAssetsConfig = `{"release":{"assets":["rota_linux_amd64","rota_linux_arm64","rota_darwin_amd64","rota_darwin_arm64","checksums.txt",` +
+	`"rota_linux_amd64.minisig","rota_linux_arm64.minisig","rota_darwin_amd64.minisig","rota_darwin_arm64.minisig","checksums.txt.minisig"]}}`
+
 var releaseNone = [3]any{"", "release not found", 1}
 
 func gateCases() []gateCase {
@@ -345,9 +349,9 @@ func TestReleasePublishHosts(t *testing.T) {
 // TestReleasePublishFinishesTheDraft: a release the workflow already made is
 // edited, never created a second time, and only once it carries the binaries.
 func TestReleasePublishFinishesTheDraft(t *testing.T) {
-	publish := func(t *testing.T, goreleaser bool, view [3]any) (trOut, *forge, string) {
+	publish := func(t *testing.T, goreleaser bool, cfg string, view [3]any) (trOut, *forge, string) {
 		work := newRepo(t, t.TempDir(), "proj", "main")
-		write(t, filepath.Join(work, ".rota", "config.json"), "{}")
+		write(t, filepath.Join(work, ".rota", "config.json"), cfg)
 		if goreleaser {
 			write(t, filepath.Join(work, ".goreleaser.yaml"), "version: 2\n")
 		}
@@ -359,7 +363,7 @@ func TestReleasePublishFinishesTheDraft(t *testing.T) {
 		return trRunWith(t, deps, work, "notes\n", append([]string{"--json", "release", "publish", "1.0.0", "--title", "T", "--body-file", "-"}, gateYes...)...), f, work
 	}
 	draft := func(assets string) [3]any { return [3]any{`{"isDraft":true,"assets":` + assets + `}`, "", 0} }
-	o, f, _ := publish(t, true, draft(releaseAllAssets))
+	o, f, _ := publish(t, true, rotaAssetsConfig, draft(releaseAllAssets))
 	if o.code != 0 || len(f.calls) != 2 || !strings.HasPrefix(f.calls[1], "gh release edit v1.0.0 --title T --notes-file ") ||
 		!strings.HasSuffix(f.calls[1], " --draft=false") {
 		t.Fatalf("ready draft: %+v %q", o, f.calls)
@@ -371,11 +375,10 @@ func TestReleasePublishFinishesTheDraft(t *testing.T) {
 		"no signatures": draft(`[{"name":"rota_linux_amd64"},{"name":"rota_linux_arm64"},{"name":"rota_darwin_amd64"},{"name":"rota_darwin_arm64"},{"name":"checksums.txt"}]`),
 		"no checksums sig": draft(`[{"name":"rota_linux_amd64"},{"name":"rota_linux_arm64"},{"name":"rota_darwin_amd64"},{"name":"rota_darwin_arm64"},{"name":"checksums.txt"},` +
 			`{"name":"rota_linux_amd64.minisig"},{"name":"rota_linux_arm64.minisig"},{"name":"rota_darwin_amd64.minisig"},{"name":"rota_darwin_arm64.minisig"}]`),
-		"unsigned tarball": draft(`[{"name":"rota_linux_amd64"},{"name":"rota_linux_arm64"},{"name":"rota_darwin_amd64"},{"name":"rota_darwin_arm64"},{"name":"checksums.txt"},` +
-			`{"name":"rota_linux_amd64.minisig"},{"name":"rota_linux_arm64.minisig"},{"name":"rota_darwin_amd64.minisig"},{"name":"rota_darwin_arm64.minisig"},{"name":"checksums.txt.minisig"},{"name":"rota_1.0.0_linux_amd64.tar.gz"}]`),
-		"tarballs only": draft(`[{"name":"rota_1.0.0_linux_amd64.tar.gz"},{"name":"rota_1.0.0_linux_arm64.tar.gz"},{"name":"rota_1.0.0_darwin_amd64.tar.gz"},{"name":"rota_1.0.0_darwin_arm64.tar.gz"},{"name":"checksums.txt"}]`),
+		"unsigned tarball": draft(strings.TrimSuffix(releaseAllAssets, "]") + `,{"name":"rota_1.0.0_linux_amd64.tar.gz"}]`),
+		"tarballs only":    draft(`[{"name":"rota_1.0.0_linux_amd64.tar.gz"},{"name":"rota_1.0.0_linux_arm64.tar.gz"},{"name":"rota_1.0.0_darwin_amd64.tar.gz"},{"name":"rota_1.0.0_darwin_arm64.tar.gz"},{"name":"checksums.txt"}]`),
 	} {
-		o, f, work := publish(t, true, view)
+		o, f, work := publish(t, true, rotaAssetsConfig, view)
 		if o.code != 3 || len(f.calls) != 1 {
 			t.Errorf("%s: %+v %q", name, o, f.calls)
 		}
@@ -384,18 +387,26 @@ func TestReleasePublishFinishesTheDraft(t *testing.T) {
 			t.Errorf("%s: the exit-3 wait wrote an approval", name)
 		}
 	}
+	// a project that declares no release.assets finishes its own draft
+	if o, f, _ := publish(t, true, "{}", draft(`[{"name":"myapp_linux_amd64.tar.gz"},{"name":"checksums.txt"}]`)); o.code != 0 || len(f.calls) != 2 || !strings.HasPrefix(f.calls[1], "gh release edit v1.0.0 ") {
+		t.Errorf("draft with the project's own assets: %+v %q", o, f.calls)
+	}
+	// a list that does not parse is refused, not read as "no check"
+	if o, f, _ := publish(t, true, `{"release":{"assets":"checksums.txt"}}`, draft(`[]`)); o.code != 2 || len(f.calls) != 0 || !strings.Contains(o.stdout, "release.assets must be a list of strings") {
+		t.Errorf("malformed release.assets: %+v %q", o, f.calls)
+	}
 	// goreleaser builds the releases here, so none yet means the workflow has not run
-	if o, f, work := publish(t, true, releaseNone); o.code != 3 || len(f.calls) != 1 {
+	if o, f, work := publish(t, true, "{}", releaseNone); o.code != 3 || len(f.calls) != 1 {
 		t.Errorf("no release, goreleaser: %+v %q", o, f.calls)
 	} else if _, err := os.Stat(filepath.Join(work, ".rota", "gate-audit.jsonl")); err == nil {
 		t.Error("no release: the wait wrote an approval")
 	}
 	// without goreleaser a missing release is created, as before
-	if o, f, _ := publish(t, false, releaseNone); o.code != 0 || len(f.calls) != 2 || !strings.HasPrefix(f.calls[1], "gh release create ") {
+	if o, f, _ := publish(t, false, "{}", releaseNone); o.code != 0 || len(f.calls) != 2 || !strings.HasPrefix(f.calls[1], "gh release create ") {
 		t.Errorf("no release, no goreleaser: %+v %q", o, f.calls)
 	}
 	// a view that fails for another reason is not "no release"
-	if o, _, _ := publish(t, false, [3]any{"", "HTTP 502", 1}); o.code != 5 {
+	if o, _, _ := publish(t, false, "{}", [3]any{"", "HTTP 502", 1}); o.code != 5 {
 		t.Errorf("view failure: %+v", o)
 	}
 }

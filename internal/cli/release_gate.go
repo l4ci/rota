@@ -5,6 +5,7 @@ import (
 	"flag"
 	"strings"
 
+	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/gate"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -152,7 +153,16 @@ func releasePublish(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, trackerErr(err)
 		}
-		existing, err := release.PlanPublish(ctx, releaseGit{c, dir}, releaseForgeAdapter{cl}, release.PublishRequest{Dir: releaseOrderDir(c, dir), Tag: tag, Draft: *draft})
+		v, err := config.Value(cfg, config.ReleaseAssetsKey)
+		if err != nil {
+			return Result{}, err
+		}
+		// A list that does not parse must not read as "no check".
+		assets, err := config.StringList(config.ReleaseAssetsKey, v)
+		if err != nil {
+			return Result{}, Usage("%v", err)
+		}
+		existing, err := release.PlanPublish(ctx, releaseGit{c, dir}, releaseForgeAdapter{cl}, release.PublishRequest{Dir: releaseOrderDir(c, dir), Tag: tag, Draft: *draft, Assets: assets})
 		if err != nil {
 			return Result{}, err
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/blockedby"
@@ -30,15 +31,6 @@ type Forge interface {
 	ReleaseView(ctx context.Context, tag string) (rel tracker.Release, checked bool, err error)
 }
 
-// Assets is what the release workflow must attach before a draft is
-// finished: one bare binary per platform (the names bin/rota downloads) and the
-// checksums. The tarballs are not part of that contract, but every asset that
-// is attached, tarballs included, must carry a minisign signature (see
-// Missing).
-var Assets = []string{
-	"rota_linux_amd64", "rota_linux_arm64", "rota_darwin_amd64", "rota_darwin_arm64", "checksums.txt",
-}
-
 // Goreleaser is the goreleaser config in dir, or "".
 func Goreleaser(dir string) string {
 	for _, f := range []string{".goreleaser.yaml", ".goreleaser.yml"} {
@@ -49,55 +41,39 @@ func Goreleaser(dir string) string {
 	return ""
 }
 
-// Missing lists what a draft still lacks: each required asset, then the
-// <name>.minisig of every required or attached asset. install.sh refuses an
-// unsigned binary, so a release without its signatures breaks every install.
-func Missing(assets []string) []string {
-	have := map[string]bool{}
-	for _, a := range assets {
-		have[a] = true
-	}
+// missing lists what a draft still lacks: each required asset and, when the
+// list names a .minisig, the signature of every attached asset. That covers
+// assets an exact name cannot, such as a tarball with the version in its name.
+func missing(required, attached []string) []string {
 	const sig = ".minisig"
-	var signed []string
-	signed = append(signed, Assets...)
-	for _, a := range assets {
-		if !strings.HasSuffix(a, sig) {
-			signed = append(signed, a)
+	isSig := func(a string) bool { return strings.HasSuffix(a, sig) }
+	want := slices.Clone(required)
+	if slices.ContainsFunc(required, isSig) {
+		for _, a := range attached {
+			if !isSig(a) && !slices.Contains(want, a+sig) {
+				want = append(want, a+sig)
+			}
 		}
 	}
-	var missing []string
-	seen := map[string]bool{}
-	for _, want := range Assets {
-		if !have[want] {
-			missing = append(missing, want)
-		}
-	}
-	for _, a := range signed {
-		if !seen[a] && !have[a+sig] {
-			missing = append(missing, a+sig)
-		}
-		seen[a] = true
-	}
-	return missing
+	return slices.DeleteFunc(want, func(a string) bool { return slices.Contains(attached, a) })
 }
 
-// Usable reports whether publish should edit an existing release. A draft
-// must carry every binary, the checksums and a signature for each asset before
-// it is finished; and where goreleaser builds the repo, no release at all
-// means the workflow has not run, so creating one here would put the plugin
-// version ahead of its binaries.
-func Usable(rel tracker.Release, dir, tag string) (bool, error) {
+// usable reports whether publish should edit an existing release. A draft must
+// hold every asset the project requires before it is finished; and where
+// goreleaser builds the repo, no release at all means the workflow has not run,
+// so creating one here would put the plugin version ahead of its binaries.
+func usable(rel tracker.Release, r PublishRequest) (bool, error) {
 	if !rel.Found {
-		if cfg := Goreleaser(dir); cfg != "" {
-			return false, exitcode.Errf(exitcode.ExitResolution, "no release for %s yet, and %s builds releases", tag, cfg).
+		if cfg := Goreleaser(r.Dir); cfg != "" {
+			return false, exitcode.Errf(exitcode.ExitResolution, "no release for %s yet, and %s builds releases", r.Tag, cfg).
 				WithHint("wait for the release workflow to create the draft with the binaries")
 		}
 		return false, nil
 	}
 	if rel.IsDraft {
-		if missing := Missing(rel.Assets); len(missing) > 0 {
-			return false, exitcode.Errf(exitcode.ExitResolution, "the draft release for %s lacks %s", tag, strings.Join(missing, ", ")).
-				WithHint("wait for the release workflow to attach them")
+		if lacks := missing(r.Assets, rel.Assets); len(lacks) > 0 {
+			return false, exitcode.Errf(exitcode.ExitResolution, "the draft release for %s lacks %s", r.Tag, strings.Join(lacks, ", ")).
+				WithHint("wait for the release workflow to attach them; release.assets lists what a draft must hold")
 		}
 	}
 	return true, nil
@@ -227,10 +203,13 @@ func PlanPush(ctx context.Context, p PushPorts, r PushRequest) (PushPlan, error)
 	return plan, nil
 }
 
-// PublishRequest is one publish. Draft is whether a draft was asked for.
+// PublishRequest is one publish. Draft is whether a draft was asked for. Assets
+// is the project's release.assets: the names a draft must hold (see missing), empty
+// for no check.
 type PublishRequest struct {
 	Dir, Tag string
 	Draft    bool
+	Assets   []string
 }
 
 // PlanPublish checks a publish before its gate, so a wait for the workflow
@@ -256,7 +235,7 @@ func PlanPublish(ctx context.Context, g Git, cl Forge, r PublishRequest) (existi
 			exitcode.Errf(exitcode.ExitRefused, "the release for %s is already published; --draft would unpublish it", r.Tag).
 				WithHint("rerun without --draft to update its title and notes"))
 	}
-	return Usable(rel, r.Dir, r.Tag)
+	return usable(rel, r)
 }
 
 // requireTagOnOrigin fails unless origin has tag; hint says how to put it there.
