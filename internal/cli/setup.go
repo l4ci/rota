@@ -454,9 +454,9 @@ func sameAnswer(v any, answer string) bool {
 // the question's choices (a hand-edited bad value is ignored), then the value
 // read from the project, then the schema default. dir is where the project
 // signals are read; proj is the enclosing project whose config files count. defs is the starting value;
-// sigs is what the prompt and --list show beside it: the project's signal, or
-// the global value with the differing signal noted. A broken global file warns
-// and counts as empty.
+// sigs is what the prompt and --list show beside it: the project's signal,
+// noting a stored value that differs, or the global value noting a signal that
+// differs. A broken global file warns and counts as empty.
 func setupSuggestions(c *Ctx, dir, proj string, given map[string]string) (defs map[string]string, sigs map[string]setupSignal) {
 	defs = map[string]string{}
 	for _, p := range config.Prompts {
@@ -504,19 +504,28 @@ func setupSuggestions(c *Ctx, dir, proj string, given map[string]string) (defs m
 		answered[k] = true
 	}
 	for k := range globals {
-		answered[k] = true
-	}
-	for k := range existing {
-		answered[k] = true
+		// A stored value beats the global one, but it may be the default that
+		// init seeded, so it does not settle what the project suggests.
+		if _, stored := existing[k]; !stored {
+			answered[k] = true
+		}
 	}
 	sigs = readSetupSignals(c, dir, answered)
 	for _, p := range config.Prompts {
 		sig, hasSig := sigs[p.Key]
 		g, hasGlobal := globals[p.Key]
+		cur, stored := existing[p.Key]
 		switch {
-		case existing[p.Key].Value != "":
-			defs[p.Key] = existing[p.Key].Value
-			sigs[p.Key] = existing[p.Key]
+		case stored:
+			defs[p.Key] = cur.Value
+			switch {
+			case !hasSig || sig.Value == cur.Value:
+			case p.Key == "issues.source" && sig.Value == "file":
+				// The forge CLI is not ready: no reason to leave a stored tracker.
+				delete(sigs, p.Key)
+			default:
+				sigs[p.Key] = setupSignal{sig.Value, fmt.Sprintf("%s; current %s in %s", sig.Evidence, cur.Value, cur.Evidence)}
+			}
 		case hasGlobal:
 			defs[p.Key] = g
 			if hasSig && sig.Value != g {
@@ -619,6 +628,9 @@ func setupList(defs map[string]string, sigs map[string]setupSignal) Result {
 		if p.Free {
 			q.Set("free", true)
 			line = fmt.Sprintf("%s  %s  (free text)", p.Key, p.Title)
+			if defs[p.Key] != "" {
+				line += "  default " + defs[p.Key]
+			}
 		}
 		if sig, ok := sigs[p.Key]; ok {
 			q.Set("suggestion", sig.Value)
@@ -639,7 +651,7 @@ func setupList(defs map[string]string, sigs map[string]setupSignal) Result {
 		qs = append(qs, q)
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", "answer with: rota setup --set <key>=<value> (repeatable); rota setup --yes takes the suggestions, else the defaults")
+	lines = append(lines, "", "answer with: rota setup --set <key>=<value> (repeatable); rota setup --yes takes the defaults shown")
 	return Result{Data: jsonx.Obj("questions", qs), Text: strings.Join(lines, "\n")}
 }
 

@@ -156,6 +156,117 @@ func TestSetupNoSignalKeepsSchemaDefault(t *testing.T) {
 	}
 }
 
+// rota init stores the schema defaults. --list still reports what the project
+// says, beside the stored value a rerun keeps.
+func TestSetupListKeepsSuggestionsAfterInit(t *testing.T) {
+	dir := signalRepo(t, "git@github.com:acme/x.git")
+	if code, _, errOut := initRun(t, dir, "init"); code != 0 {
+		t.Fatalf("init: exit %d: %s", code, errOut)
+	}
+	list := func() string {
+		t.Helper()
+		code, out, _ := signalRun(t, dir, []string{"gh"}, "--list", "--json")
+		if code != 0 {
+			t.Fatalf("exit %d: %s", code, out)
+		}
+		return out
+	}
+	check := func(out, key, def, suggestion string, evidence ...string) {
+		t.Helper()
+		got, ev, _ := sugg(t, out, key)
+		if got != suggestion {
+			t.Errorf("%s suggestion = %q (%s), want %q", key, got, ev, suggestion)
+		}
+		for _, want := range evidence {
+			if !strings.Contains(ev, want) {
+				t.Errorf("%s evidence = %q, want it to name %q", key, ev, want)
+			}
+		}
+		if got := str(listQuestion(t, out, key), "default"); got != def {
+			t.Errorf("%s default = %q, want the stored %q", key, got, def)
+		}
+	}
+	out := list()
+	check(out, "issues.source", "file", "github", "origin is github.com", "current file in .rota/config.json")
+	check(out, "test.fast", "[]", `["go test ./..."]`, "go.mod")
+	check(out, "test.full", "[]", `["go test ./..."]`, "go.mod")
+
+	// A value a person set stays the default and is named as current; one equal
+	// to the signal needs no note, and one without a signal has no suggestion.
+	writeFile(t, filepath.Join(dir, ".rota", "config.json"),
+		`{"issues":{"source":"github"},"test":{"full":["make all"]},"ship":{"review":"light"}}`)
+	out = list()
+	check(out, "issues.source", "github", "github")
+	if _, ev, _ := sugg(t, out, "issues.source"); strings.Contains(ev, "current") {
+		t.Errorf("evidence %q notes a stored value equal to the signal", ev)
+	}
+	check(out, "test.full", `["make all"]`, `["go test ./..."]`, "go.mod", `current ["make all"] in .rota/config.json`)
+	check(out, "ship.review", "light", "")
+}
+
+// A forge CLI that is not ready is no reason to leave the tracker a project
+// already uses, so "file" is suggested only while nothing better is stored.
+func TestSetupListKeepsStoredTrackerWithoutForgeCLI(t *testing.T) {
+	for name, opts := range map[string]signalOpts{
+		"missing":    {},
+		"signed out": {onPath: []string{"gh"}, authRC: 1},
+	} {
+		for _, source := range []string{"github", "jira"} {
+			t.Run(name+"/"+source, func(t *testing.T) {
+				dir := signalRepo(t, "git@github.com:acme/x.git")
+				writeFile(t, filepath.Join(dir, ".rota", "config.json"), `{"issues":{"source":"`+source+`"}}`)
+				code, out, _ := signalRunWith(t, dir, opts, "--list", "--json")
+				if code != 0 {
+					t.Fatalf("exit %d: %s", code, out)
+				}
+				if got, ev, has := sugg(t, out, "issues.source"); has {
+					t.Errorf("suggestion = %q (%s), want none", got, ev)
+				}
+				if got := str(listQuestion(t, out, "issues.source"), "default"); got != source {
+					t.Errorf("default = %q, want the stored %q", got, source)
+				}
+			})
+		}
+	}
+}
+
+// --yes keeps a stored value over a differing suggestion, so the footer names
+// the defaults the list shows.
+func TestSetupListFooterNamesDefaults(t *testing.T) {
+	code, out, _ := signalRun(t, t.TempDir(), nil, "--list")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if want := "rota setup --yes takes the defaults shown"; !strings.Contains(out, want) {
+		t.Errorf("footer lacks %q:\n%s", want, out)
+	}
+}
+
+// A stored value beats the global one, so the global neither replaces the
+// project signal nor stops its probe.
+func TestSetupListStoredBeatsGlobal(t *testing.T) {
+	dir := signalRepo(t, "git@github.com:acme/x.git")
+	writeFile(t, filepath.Join(dir, ".rota", "config.json"), `{"issues":{"source":"file"}}`)
+	gdir := isolateGlobal(t)
+	writeFile(t, config.GlobalPath(gdir), `{"issues":{"source":"jira"}}`)
+	d := testDeps()
+	d.LookPath = func(n string) (string, error) { return "/bin/" + n, nil }
+	d.Getenv = signalGetenv(nil)
+	d.Proc = func(context.Context, proc.Cmd) (proc.Result, error) { return proc.Result{}, nil }
+	wd, _ := os.Getwd()
+	t.Cleanup(func() { os.Chdir(wd) })
+	code, out, errOut := runMainWith(d, "-C", dir, "setup", "--list", "--json")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if got, ev, _ := sugg(t, out, "issues.source"); got != "github" {
+		t.Errorf("suggestion = %q (%s), want github", got, ev)
+	}
+	if got := str(listQuestion(t, out, "issues.source"), "default"); got != "file" {
+		t.Errorf("default = %q, want the stored file", got)
+	}
+}
+
 func TestSetupBaseBranchFallback(t *testing.T) {
 	for _, tc := range []struct {
 		name, branch, want string
