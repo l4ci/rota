@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -218,5 +219,75 @@ func TestMilestoneBranchUsesConfiguredRemote(t *testing.T) {
 	}
 	if remoteHas(t, origin, "milestone/M01") {
 		t.Fatal("milestone/M01 still on upstream")
+	}
+}
+
+// unmergedMilestone is an active M01 with nothing left to audit, whose branch
+// holds one commit that origin's base lacks.
+func unmergedMilestone(t *testing.T) (dir, origin string) {
+	t.Helper()
+	dir, origin = branchRepo(t)
+	rotaIn(t, dir, "milestone", "put", "M01", "--body-file", bodyFile(t, "---\nid: M01\ntitle: First\n---\n\n## Acceptance\n\n- [x] AC-1: ready\n"))
+	rotaIn(t, dir, "milestone", "status", "M01", "--to", "active")
+	gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", "milestone work")
+	gittest.Run(t, dir, "push", "-q", "origin", "HEAD:refs/heads/milestone/M01")
+	return dir, origin
+}
+
+// Issues close when their PR lands on the milestone branch, so a clean audit
+// does not say that the base has the work.
+func TestMilestoneShippedRefusesUnmergedBranch(t *testing.T) {
+	dir, origin := unmergedMilestone(t)
+	sha := strings.TrimSpace(gittest.Run(t, dir, "rev-parse", "--short", "HEAD"))
+	code, _, errOut := rotaIn(t, dir, "milestone", "status", "M01", "--to", "shipped")
+	if code != ExitRefused {
+		t.Fatalf("ship with an unmerged branch: exit %d, want %d: %s", code, ExitRefused, errOut)
+	}
+	if s := milestoneStatusOf(t, dir, "M01"); s != "active" || !remoteHas(t, origin, "milestone/M01") {
+		t.Errorf("refusal changed state: status %q", s)
+	}
+	for _, want := range []string{"1 commit(s)", sha + " milestone work", "/rota-release", "--force"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("refusal lacks %q: %s", want, errOut)
+		}
+	}
+	code, _, errOut = rotaIn(t, dir, "milestone", "status", "M01", "--to", "shipped", "--force")
+	if code != 0 || remoteHas(t, origin, "milestone/M01") {
+		t.Fatalf("forced ship: exit %d, branch on origin %v: %s", code, remoteHas(t, origin, "milestone/M01"), errOut)
+	}
+	if !strings.Contains(errOut, sha+" milestone work") {
+		t.Errorf("forced ship does not name the dropped commit: %s", errOut)
+	}
+}
+
+// The branch is usually merged on the forge, so the local origin/main is stale.
+func TestMilestoneShippedSeesMergeOnTheForge(t *testing.T) {
+	dir, origin := unmergedMilestone(t)
+	gittest.Run(t, origin, "update-ref", "refs/heads/main", "refs/heads/milestone/M01")
+	if code, _, errOut := rotaIn(t, dir, "milestone", "status", "M01", "--to", "shipped"); code != 0 {
+		t.Fatalf("ship: exit %d: %s", code, errOut)
+	}
+	if remoteHas(t, origin, "milestone/M01") {
+		t.Error("milestone/M01 still on origin")
+	}
+}
+
+// Commit subjects are foreign text, and a milestone can hold hundreds.
+func TestMilestoneUnmergedCommitsAreCappedAndSanitized(t *testing.T) {
+	dir, _ := unmergedMilestone(t)
+	for i := 2; i <= 11; i++ {
+		gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("work %d", i))
+	}
+	gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", "\x1b[31mred\x1b[0m \u202etip")
+	gittest.Run(t, dir, "push", "-q", "origin", "HEAD:refs/heads/milestone/M01")
+	for _, args := range [][]string{nil, {"--force"}} {
+		_, _, errOut := rotaIn(t, dir, append([]string{"milestone", "status", "M01", "--to", "shipped"}, args...)...)
+		if strings.ContainsAny(errOut, "\x1b\u202e") || !strings.Contains(errOut, " red tip; ") {
+			t.Errorf("%v: subject is not sanitized: %q", args, errOut)
+		}
+		// 12 commits, newest first: the tip and work 11 to 3 are shown.
+		if !strings.Contains(errOut, "12 commit(s)") || !strings.Contains(errOut, " work 3; and 2 more") || strings.Contains(errOut, "milestone work") {
+			t.Errorf("%v: want 10 commits and the count of the rest: %q", args, errOut)
+		}
 	}
 }

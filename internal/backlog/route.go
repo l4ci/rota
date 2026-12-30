@@ -69,11 +69,7 @@ func (u *Umbrella) eachScoped(call func(name string, s *Issues) error) error {
 
 // eachRepo is eachScoped over every registered sub-repo, whatever the scope.
 func (u *Umbrella) eachRepo(call func(name string, s *Issues) error) error {
-	names := make([]string, len(u.Repos))
-	for i, r := range u.Repos {
-		names[i] = r.Name
-	}
-	return u.each(names, call)
+	return u.each(u.repoNames(), call)
 }
 
 func (u *Umbrella) each(names []string, call func(name string, s *Issues) error) error {

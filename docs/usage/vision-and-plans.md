@@ -30,7 +30,7 @@ Each milestone carries one of four statuses:
 
 Multiple milestones can be `active` simultaneously when their dependencies allow. [`/rota-work` (no argument)](picking-work.md) prefers items tagged to active milestones within each priority and size band, so the active set scopes work without being a hard wall. P0 bugs always jump the queue regardless of milestone, and general-backlog items without a tag still surface.
 
-When an active milestone has no open items remaining, `/rota-work` (no argument) surfaces an empty-active notice so you know the milestone is ready to close. Run `rota milestone status <MID> --to shipped` to flip its status, which immediately unblocks any milestone that listed it as a dependency. Shipping is refused (exit 4, nothing changes) while the milestone has open items or unticked `- [ ]` criteria in its body; the failure lists them, `rota milestone check <MID>` shows the breakdown, and `--force` ships anyway.
+When an active milestone has no open items remaining, `/rota-work` (no argument) surfaces an empty-active notice so you know the milestone is ready to close. If it has a [milestone branch](#milestone-branches), merge that into the base first, normally with [`/rota-release`](review-and-ship.md#releasing-a-milestone). Then run `rota milestone status <MID> --to shipped` to flip its status, which immediately unblocks any milestone that listed it as a dependency. Shipping is refused (exit 4, nothing changes) while the milestone has open items or unticked `- [ ]` criteria in its body; the failure lists them, `rota milestone check <MID>` shows the breakdown, and `--force` ships anyway.
 
 `rota milestone put <MID> --body-file <path>` replaces the plan while preserving its current status on both file and tracker backends. Use `rota milestone status` for lifecycle changes; putting `status: shipped` in the body does not ship a milestone. Plan text uses LF line endings and one trailing newline, as returned by `rota milestone show <MID>`.
 
@@ -40,7 +40,7 @@ Use `archived` for milestones you are intentionally dropping, not for ones that 
 
 ## Milestone branches
 
-On a project with an `origin` remote, each active milestone has its own branch, `milestone/<id>`, where its work collects until the milestone ships. `rota milestone status <MID> --to active` cuts it from the base branch and pushes it, and `--to shipped` deletes it. When the branch exists on origin, `--to archived --branch keep|delete` renames it to `archive/milestone/<id>` or removes it, and `--to planned` deletes it unless it holds commits not on the base.
+On a project with an `origin` remote, each active milestone has its own branch, `milestone/<id>`, where its work collects until the milestone ships. `rota milestone status <MID> --to active` cuts it from the base branch and pushes it, and `--to shipped` deletes it. Shipping is refused (exit 4) while the branch holds commits that are not on the base. `--force` ships anyway and lists the commits that the deletion drops (the newest ten, then a count); a squash-merged branch needs it, because its own commits never reach the base. When the branch exists on origin, `--to archived --branch keep|delete` renames it to `archive/milestone/<id>` or removes it, and `--to planned` deletes it unless it holds commits not on the base.
 
 In a [round](parallel-rounds.md), the milestone's issues go to that branch:
 

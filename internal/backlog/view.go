@@ -6,6 +6,7 @@ import (
 	ms "github.com/l4ci/rota/internal/milestone"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,13 +35,9 @@ type Row struct {
 	OnHold  bool // issue mode: carries the configured hold label
 }
 
-// issueRows is Rows for the tracker backends: the open issues of be, each
+// issueRows is Rows for the tracker backends over their open items, each
 // naming its sub-repo when umbrella.
-func issueRows(be Backend, umbrella bool, onHold string) ([]Row, error) {
-	items, err := be.List(false)
-	if err != nil {
-		return nil, err
-	}
+func issueRows(items []Item, umbrella bool, onHold string) []Row {
 	var rows []Row
 	for _, it := range items {
 		r := Row{ID: it.ID, Key: it.Key(), Number: it.Number, Type: it.Type, Tag: it.Tag,
@@ -51,7 +48,7 @@ func issueRows(be Backend, umbrella bool, onHold string) ([]Row, error) {
 		}
 		rows = append(rows, r)
 	}
-	return rows, nil
+	return rows
 }
 
 // OpenRows lists the open items of be in section order. md is the file-mode
@@ -106,14 +103,27 @@ func (r Row) IssueMatches(wanted map[string]bool) bool {
 func IDsByMilestone(rows []Row, mid string) []string {
 	ids := []string{}
 	for _, r := range rows {
-		for _, m := range ms.IDs(r.Fields.Get("milestone")) {
-			if m == mid {
-				ids = append(ids, r.ID)
-				break
-			}
+		if r.inMilestone(mid) {
+			ids = append(ids, r.ID)
 		}
 	}
 	return ids
+}
+
+func (r Row) inMilestone(mid string) bool {
+	return slices.Contains(ms.IDs(r.Fields.Get("milestone")), mid)
+}
+
+// MilestoneRows is the open items of milestone mid, in backlog order. A
+// milestone spans every sub-repo of an umbrella, and so do its status writes:
+// this read covers them all, whatever --repo or the working directory says.
+func MilestoneRows(be Backend, mid string) (rows []Row, err error) {
+	if u, ok := be.(*Umbrella); ok {
+		rows, err = u.rowsOf(u.repoNames())
+	} else {
+		rows, _, _, err = OpenRows(be)
+	}
+	return slices.DeleteFunc(rows, func(r Row) bool { return !r.inMilestone(mid) }), err
 }
 
 // MilestonesFor is the find-milestone-for-items view: the milestones the wanted

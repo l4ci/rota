@@ -8,6 +8,7 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -205,6 +206,42 @@ func TestUmbrellaMilestoneStatusKeepsChangedOnLaterError(t *testing.T) {
 			changed, err := u.MilestoneStatus("M01", "shipped")
 			if err == nil || !changed {
 				t.Errorf("changed = %v, err = %v; want true and an error", changed, err)
+			}
+		})
+	}
+}
+
+// The closing summary lists the closed items of every sub-repo, whichever path
+// ships the milestone; another repo's item carries its qualified ID, since a
+// bare #N on the home tracker names a home issue.
+func TestUmbrellaShippedSummaryCoversEverySubRepo(t *testing.T) {
+	for name, ship := range map[string]func(*Umbrella) error{
+		"status":  func(u *Umbrella) error { _, err := u.MilestoneStatus("M01", "shipped"); return err },
+		"release": func(u *Umbrella) error { _, err := u.milestoneShipped("M01"); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			u, fakes := msUmbrella(t, nil, nil)
+			if _, err := u.MilestoneAdd("", "Alpha", "First", nil, "delivery", "2026-10-02"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := fakes["api"].CreateMilestone(nil, "M01 — Alpha", ""); err != nil {
+				t.Fatal(err)
+			}
+			closed := func(n int, title, milestone string) tracker.Issue {
+				return tracker.Issue{Key: tracker.NumKey(n), Title: title, State: "closed", Milestone: milestone}
+			}
+			fakes["web"].Issues = append(fakes["web"].Issues, closed(7, "Web done", "M01 — Alpha"))
+			fakes["api"].Issues = append(fakes["api"].Issues, closed(5, "Api done", "M01 — Alpha"), closed(6, "Api other", ""))
+			u.CwdRepo = "web"
+			if err := ship(u); err != nil {
+				t.Fatal(err)
+			}
+			comments := fakes["web"].Issues[0].Comments
+			if len(comments) != 1 || !strings.Contains(comments[0].Body, "### Closed items\n\n- #7: Web done\n- api:5: Api done\n\n") {
+				t.Fatalf("closing comments: %+v", comments)
+			}
+			if !marker.Has(comments[0].Body) {
+				t.Errorf("closing summary carries no rota marker, so it reads as a human's answer:\n%s", comments[0].Body)
 			}
 		})
 	}

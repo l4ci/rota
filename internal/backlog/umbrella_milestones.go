@@ -158,3 +158,24 @@ func (u *Umbrella) MilestoneStatus(mid, status string) (bool, error) {
 	}
 	return changed, nil
 }
+
+// closedElsewhere is the bullets of mid's closed items in every sub-repo but
+// home. IDs are qualified: a bare #N on the home tracker names a home issue.
+func (u *Umbrella) closedElsewhere(home, mid string) ([]string, error) {
+	var out []string
+	err := u.eachRepo(func(name string, s *Issues) error {
+		if name == home {
+			return nil
+		}
+		title, ok, err := s.Tracker.FindMilestone(u.ctx(), mid)
+		if err != nil || !ok {
+			return err
+		}
+		closed, err := s.closedIn(title)
+		for _, is := range closed {
+			out = append(out, ms.ClosedItemBullet(qualifyID(name, is.Key.String()), oneLine(is.Title), ""))
+		}
+		return err
+	})
+	return out, err
+}

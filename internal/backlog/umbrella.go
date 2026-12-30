@@ -70,12 +70,15 @@ func (u *Umbrella) ctx() context.Context {
 	return context.Background()
 }
 
-func (u *Umbrella) names() string {
+func (u *Umbrella) names() string { return strings.Join(u.repoNames(), ", ") }
+
+// repoNames is every registered sub-repo, whatever the scope.
+func (u *Umbrella) repoNames() []string {
 	names := make([]string, len(u.Repos))
 	for i, r := range u.Repos {
 		names[i] = r.Name
 	}
-	return strings.Join(names, ", ")
+	return names
 }
 
 func (u *Umbrella) registered(name string) (repos.Repo, bool) {
@@ -110,6 +113,7 @@ func (u *Umbrella) sub(name string) (*Issues, error) {
 		return time.Now()
 	}
 	s.OnMissingMilestone = func(mid string) (string, bool, error) { return u.createSubMilestone(s, mid) }
+	s.ClosedElsewhere = func(mid string) ([]string, error) { return u.closedElsewhere(name, mid) }
 	if u.subs == nil {
 		u.subs = map[string]*Issues{}
 	}
@@ -148,8 +152,13 @@ func (u *Umbrella) Capabilities() Capabilities {
 	return c
 }
 
-// Rows lists the open issues of every sub-repo, each naming its owner.
-func (u *Umbrella) Rows() ([]Row, error) { return issueRows(u, true, config.Label(u.Cfg, "onHold")) }
+// Rows lists the open issues of the scoped sub-repos, each naming its owner.
+func (u *Umbrella) Rows() ([]Row, error) { return u.rowsOf(u.scoped()) }
+
+func (u *Umbrella) rowsOf(names []string) ([]Row, error) {
+	items, err := u.openItems(names)
+	return issueRows(items, true, config.Label(u.Cfg, "onHold")), err
+}
 
 // ---- reads -----------------------------------------------------------------
 
@@ -192,8 +201,26 @@ func (u *Umbrella) qualify(name string, it Item) Item {
 // then issue number), then, with includeClosed, the closed ones newest first.
 // IDs are "<repo>:<number>".
 func (u *Umbrella) List(includeClosed bool) ([]Item, error) {
+	out, err := u.openItems(u.scoped())
+	if err != nil {
+		return nil, err
+	}
+	if includeClosed {
+		entries, err := u.closed()
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			out = append(out, e.item)
+		}
+	}
+	return out, nil
+}
+
+// openItems is the open half of List over the named sub-repos.
+func (u *Umbrella) openItems(names []string) ([]Item, error) {
 	perRepo := map[string][]Item{}
-	err := u.eachScoped(func(name string, s *Issues) error {
+	err := u.each(names, func(name string, s *Issues) error {
 		items, err := s.List(false)
 		perRepo[name] = items
 		return err
@@ -203,21 +230,12 @@ func (u *Umbrella) List(includeClosed bool) ([]Item, error) {
 	}
 	var out []Item
 	for _, l := range itemid.ItemLetters {
-		for _, name := range u.scoped() {
+		for _, name := range names {
 			for _, it := range perRepo[name] {
 				if it.Type == string(l) {
 					out = append(out, u.qualify(name, it))
 				}
 			}
-		}
-	}
-	if includeClosed {
-		entries, err := u.closed()
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range entries {
-			out = append(out, e.item)
 		}
 	}
 	return out, nil

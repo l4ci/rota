@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/shlex"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -45,7 +46,7 @@ func (g *gateRun) closeOnMilestone(src tracker.ClosingSource, label string) bool
 					err = mc.AddLabels(g.ctx, key, []string{label}, true)
 				}
 				if err == nil && is.State != "closed" {
-					err = mc.Close(g.ctx, key, tracker.CloseCompleted, "Merged into "+g.o.Base+" via "+g.pr)
+					err = mc.Close(g.ctx, key, tracker.CloseCompleted, "Merged into "+g.o.Base+" via "+g.pr+"\n\n"+marker.Line("done"))
 				}
 			}
 		}
