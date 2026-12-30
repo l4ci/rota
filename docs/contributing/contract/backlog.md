@@ -329,7 +329,7 @@ repo: scoped
 data: {"issue": number|string, "commit": string, "changed": bool}
 exit: 3 when the commit is not found, the issue does not exist upstream (the forge CLI says not found) or no provider resolves (a local forge); 4 `blockedBy: forge` when the origin names no forge (forge rule, actor); tracker (works under both backends, so there is no `backend` exit)
 old: hv-issues-close --issue <issue> --commit <sha> [--item <ID>] [--repo <name>]
-shim: stdout is empty (gh output passes through), so `changed` is true on rc 0 (old cannot report "already closed"); the Go port reports the real value. Old exits 5 for a missing issue or provider; both are 3 now. The comment posted is `Closed by hv-skills: shipped in <short-sha>[ ([<ITEM>])]`. Global `--repo` maps to old `--repo`.
+shim: stdout is empty (gh output passes through), so `changed` is true on rc 0 (old cannot report "already closed"); the Go port reports the real value. Old exits 5 for a missing issue or provider; both are 3 now. The comment posted is `Closed by rota: shipped in <short-sha>[ ([<ITEM>])]`, then a blank line and the marker `<!-- rota:done -->`. Global `--repo` maps to old `--repo`.
 note: the issue number moves from `--issue` to the positional.
 
 ### rota issues provider

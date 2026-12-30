@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/escalation"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/worker"
@@ -124,6 +125,10 @@ func TestPickClosesTheQueuedLoserAndRecordsThePick(t *testing.T) {
 		if !strings.Contains(f.forge.comment, want) {
 			t.Errorf("close comment lacks %q:\n%s", want, f.forge.comment)
 		}
+	}
+	// Unmarked, it would answer an escalation still open on the losing PR.
+	if escalation.IsAnswer(f.forge.comment) {
+		t.Errorf("the close comment reads as a person's answer:\n%s", f.forge.comment)
 	}
 	if len(f.queued()) != 0 {
 		t.Errorf("the loser's queued record stays: %+v", f.queued())
