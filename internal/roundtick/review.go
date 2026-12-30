@@ -65,7 +65,7 @@ func ReviewStep(ctx context.Context, s ReviewSources) ReviewOutcome {
 		if s.Observe {
 			return ReviewOutcome{Hold: s.Auto, Unknown: "review input could not be read: " + err.Error()}
 		}
-		return ReviewOutcome{Hold: s.Auto}
+		return ReviewOutcome{Hold: s.Auto, Unread: true}
 	}
 	if s.SetupErr != nil {
 		return pollFailed(s.SetupErr)

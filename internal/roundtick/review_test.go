@@ -134,6 +134,44 @@ func TestTickHeldReviewKeepsTheReportedItemQuiet(t *testing.T) {
 	}
 }
 
+// A second batch on a slot whose first is still pending is news once. A tick
+// that repeats a batch, or could not read the input, does not make it new again.
+func TestTickReportsEachReviewBatchOnce(t *testing.T) {
+	first := ReviewOutcome{Pending: true, Detail: "1 from rev", Batch: "b1"}
+	second := ReviewOutcome{Pending: true, Detail: "2 from rev", Batch: "b2"}
+	for _, tc := range []struct {
+		name   string
+		failed ReviewOutcome
+	}{
+		{"manual", ReviewOutcome{Unread: true}},
+		{"auto", ReviewOutcome{Unread: true, Hold: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reported map[string]bool
+			for i, step := range []struct {
+				out  ReviewOutcome
+				news bool
+			}{
+				{first, true}, {first, false}, {tc.failed, false}, {first, false},
+				{second, true}, {second, false}, {tc.failed, false}, {second, false},
+			} {
+				f := &fake{slots: []Slot{{Name: "ben", State: "done", Issue: "#1", PR: "u/1"}}}
+				e := f.env()
+				e.Reported = reported
+				e.ReviewLoop = func(context.Context, Slot) ReviewOutcome { return step.out }
+				r, err := Run(context.Background(), e)
+				if err != nil {
+					t.Fatal(err)
+				}
+				reported = r.Reported
+				if got := len(r.New) == 1 && r.New[0].Kind == "review"; got != step.news || !step.news && len(r.New) != 0 {
+					t.Fatalf("tick %d (%+v): new %+v, want news %v", i+1, step.out, r.New, step.news)
+				}
+			}
+		})
+	}
+}
+
 func reviewSrc(auto bool) (ReviewSources, *[]string) {
 	var warned []string
 	return ReviewSources{
@@ -153,7 +191,7 @@ func TestReviewStepManual(t *testing.T) {
 	}{
 		{name: "nothing waiting", want: ReviewOutcome{}},
 		{name: "reports without holding", summary: "1 from rev u/9", want: ReviewOutcome{Pending: true, Detail: "1 from rev u/9", Batch: "b1"}},
-		{name: "poll failure holds nothing", err: boom, want: ReviewOutcome{}, warned: true},
+		{name: "poll failure holds nothing", err: boom, want: ReviewOutcome{Unread: true}, warned: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, warned := reviewSrc(false)
@@ -231,8 +269,8 @@ func TestReviewStepAuto(t *testing.T) {
 		{name: "nothing", res: RelayResult{Nothing: true}, want: ReviewOutcome{}},
 		{name: "relayed", res: RelayResult{Items: 2, Bounces: 1}, want: ReviewOutcome{Relayed: true, Detail: "2 item(s), bounce 1 of 3 u/9"}},
 		{name: "at the cap", res: RelayResult{Items: 2, AtCap: true, Batch: "b1"}, err: boom, want: ReviewOutcome{Pending: true, Hold: true, Batch: "b1", Detail: "2 item(s) waiting on u/9; the item is at the bounce cap"}},
-		{name: "poll failed", err: boom, want: ReviewOutcome{Hold: true}, warned: true},
-		{name: "setup failed", setup: boom, want: ReviewOutcome{Hold: true}, warned: true},
+		{name: "poll failed", err: boom, want: ReviewOutcome{Hold: true, Unread: true}, warned: true},
+		{name: "setup failed", setup: boom, want: ReviewOutcome{Hold: true, Unread: true}, warned: true},
 		{name: "relay refused", res: RelayResult{Items: 1, Batch: "b1"}, err: boom, want: ReviewOutcome{Pending: true, Hold: true, Batch: "b1", Detail: "1 item(s) not relayed u/9: run `rota round review-relay nia` for the error"}, warned: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
