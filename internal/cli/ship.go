@@ -549,6 +549,9 @@ func shipPRMerge(fs *flag.FlagSet) RunFunc {
 			e := Failed("PR %s merged as %s but %d linked item(s) did not close: %s",
 				args[0], merged.SHA, len(failed), strings.Join(failed, ", "))
 			e.Hint = "the PR is merged; close the listed items with rota item complete"
+			if label := merged.Failed[0].Label; label != "" { // one base, so one label for all
+				e.Hint = "the PR is merged; for each listed item run rota issues label <id> --add " + label + ", then rota item complete"
+			}
 			return Result{Data: jsonx.Obj("pr", pr, "merged", true, "sha", merged.SHA, "closed", closed, "failed", failed, "changed", true),
 				Text: strings.Join(lines, "\n")}, e
 		}

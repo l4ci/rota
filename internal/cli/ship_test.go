@@ -673,6 +673,23 @@ func TestShipPRMergeRefused(t *testing.T) {
 	}
 }
 
+// Closing by hand without the milestone label would hide that the work is not
+// on main, so the hint names the label first.
+func TestShipPRMergeMilestoneLabelFailureHint(t *testing.T) {
+	f := a8Fixture()
+	for i := range f.prs {
+		f.prs[i].Base = "milestone/M01"
+	}
+	f.Fake.Fail = map[string]error{"add_labels": &tracker.Error{Kind: tracker.KindFailed, Code: 1, Message: "no label access"}}
+	o := trRunIn(t, f, "", "--json", "ship", "pr-merge", "10")
+	if o.code != 1 || !strings.Contains(o.stdout+o.stderr, "--add on-milestone/M01, then rota item complete") {
+		t.Fatalf("result %+v", o)
+	}
+	if is := f.Fake.Issues[0]; is.State != "open" {
+		t.Fatalf("issue 1 %+v", is)
+	}
+}
+
 // A request the forge accepted but could not confirm is no refusal: the verb
 // says so and claims nothing about whether the merge landed.
 func TestShipPRMergeUnconfirmed(t *testing.T) {

@@ -1,6 +1,11 @@
 package milestone
 
-import "time"
+import (
+	"strings"
+	"time"
+
+	"github.com/l4ci/rota/internal/labels"
+)
 
 // Store is where milestones live. FileStore keeps them under .rota/milestones;
 // the issue and umbrella adapters live in package backlog, which imports this
@@ -96,4 +101,16 @@ func Reindex(root string, s Store) (changed bool, err error) {
 }
 
 // Branch is the long-lived branch the work of milestone id merges into.
-func Branch(id string) string { return "milestone/" + id }
+func Branch(id string) string { return branchPrefix + id }
+
+const branchPrefix = "milestone/"
+
+// LandedLabel is the label an issue gets when its PR merged into base: on
+// a milestone branch it marks work that is not on the project base yet. It is
+// empty for any other base.
+func LandedLabel(base string) string {
+	if id, ok := strings.CutPrefix(base, branchPrefix); ok && id != "" {
+		return labels.OnMilestonePrefix + id
+	}
+	return ""
+}
