@@ -26,7 +26,7 @@ func TestTrainVerifySuppliedPlan(t *testing.T) {
 	tr := trainRun{Env: e.withContext(bg), e: e, ctx: bg, root: dir, cache: loadTrainCache(dir)}
 	p := trainPlan{
 		in:      gateInput{cfg: ParseGateConfig(decodeCfg(t, `{"test":{"full":["full"],"e2e":["e2e"]}}`))},
-		baseSHA: "base", heads: []string{"head"}, scratch: dir,
+		baseSHA: "base", heads: []string{"head"}, scratch: dir, project: dir,
 		verify: func(where string) (VerifyResult, error) {
 			if where != dir {
 				t.Fatalf("full verify in %q", where)

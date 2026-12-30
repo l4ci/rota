@@ -81,7 +81,7 @@ func (t *trainRun) classifyRed(p trainPlan, res *landing.TrainResult, k int, fai
 			labels = append(labels, m.Target)
 		}
 		t.phase("classify: base + %s, %d command(s)", strings.Join(labels, " + "), len(cmds))
-		red, err = t.rerunIn(scratch, cmds)
+		red, err = t.rerunIn(p.project, cmds)
 		return red, true, err
 	}
 	last := k - 1
@@ -113,9 +113,9 @@ func (t *trainRun) classifyRed(p trainPlan, res *landing.TrainResult, k int, fai
 		var red bool
 		var err error
 		if last > 1 {
-			red, err = t.rerunConfirmed(scratch, cmds, confirm)
+			red, err = t.rerunConfirmed(p.project, cmds, confirm)
 		} else {
-			red, err = t.rerunIn(scratch, confirm)
+			red, err = t.rerunIn(p.project, confirm)
 		}
 		if err != nil {
 			return redClass{}, err
@@ -339,7 +339,7 @@ func (t *trainRun) bisectNarrowed(p trainPlan, res *landing.TrainResult, tier st
 	narrow := func(k int) (VerifyResult, error) {
 		t.phase("diagnose %s: base + %d member(s), %d failing command(s) only", tier, k, len(np.cmds))
 		began := time.Now()
-		r, err := e.runGateVerify(ctx, np.cmds, scratch, p.in.ledger, p.verifyCfg().rerunTests)
+		r, err := e.runGateVerify(ctx, np.cmds, p.project, p.in.ledger, p.verifyCfg().rerunTests)
 		res.DiagnoseTime += time.Since(began)
 		if err == nil && ctx.Err() != nil && !r.OK() {
 			res.Log = r.LogPath

@@ -1,11 +1,13 @@
 package worker
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/l4ci/rota/internal/change"
 	"github.com/l4ci/rota/internal/proof"
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 // tierPlan answers which commands verify one landing. The gate and the train
@@ -39,6 +41,16 @@ type tierPlanInput struct {
 	ListFiles func() ([]string, error)
 	// Frozen says a landing freeze binds Base, so the repair runs full tiers.
 	Frozen func() bool
+}
+
+// tierFiles is what {files} stands for in a reduced list, paths from the
+// project folder. A file outside it is an error: the list could not check it.
+func tierFiles(root string, files []string) ([]string, error) {
+	in := rotatree.ProjectFiles(root, files)
+	if len(in) != len(files) {
+		return nil, errors.New("a changed file lies outside the project folder")
+	}
+	return in, nil
 }
 
 // planTier builds the one plan. It fails closed: a file list it cannot read

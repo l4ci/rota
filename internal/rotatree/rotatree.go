@@ -105,35 +105,70 @@ func ConfigLocal(root string) string { return File(MainRoot(root), ConfigLocalFi
 // or both are one directory. It reads git's pointer files, since a path lookup
 // runs no git.
 func MainRoot(root string) string {
-	found := root
-	Ascend(root, func(dir string) bool {
-		raw, err := os.ReadFile(filepath.Join(dir, ".git"))
+	sub, main := workTree(root)
+	if there := filepath.Join(main, sub); main != "" && Exists(there) && !sameDir(Dir(root), Dir(there)) {
+		return there
+	}
+	return root
+}
+
+// InWorktree is MainRoot's reverse: the directory of the project at root in the
+// worktree of its repository whose top is top. A project below the repository
+// top keeps its place there; one at the top is top itself.
+func InWorktree(root, top string) string {
+	sub, _ := workTree(root)
+	return filepath.Join(top, sub)
+}
+
+// ProjectFiles turns files, paths from the repository top as git names them,
+// into paths from the project at root. A file outside the project is left out.
+func ProjectFiles(root string, files []string) []string {
+	sub, _ := workTree(root)
+	if sub == "." {
+		return files
+	}
+	var out []string
+	for _, f := range files {
+		if in, ok := strings.CutPrefix(f, filepath.ToSlash(sub)+"/"); ok {
+			out = append(out, in)
+		}
+	}
+	return out
+}
+
+// workTree places dir in its git work tree: sub is dir below the top, "." at
+// the top and outside a repository, and main the top of the repository's main
+// checkout, "" when it has none.
+func workTree(dir string) (sub, main string) {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	sub = "."
+	Ascend(dir, func(top string) bool {
+		raw, err := os.ReadFile(filepath.Join(top, ".git"))
 		if errors.Is(err, fs.ErrNotExist) {
 			return false
 		}
+		if rel, err := filepath.Rel(top, dir); err == nil {
+			sub = rel
+		}
+		if fsio.IsDir(filepath.Join(top, ".git")) {
+			main = top
+			return true
+		}
 		// Only a linked worktree's git dir has a commondir file; a submodule's
-		// has none, and a main checkout's .git is no file.
+		// has none.
 		gitDir, ok := strings.CutPrefix(string(raw), "gitdir: ")
 		if err != nil || !ok {
 			return true
 		}
-		gitDir = pointerPath(dir, gitDir)
-		common, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
-		if err != nil {
-			return true
-		}
-		main, ok := rotastate.MainCheckout(pointerPath(gitDir, string(common)))
-		if !ok {
-			return true
-		}
-		// A project below the repository top keeps its place in the main checkout.
-		sub, err := filepath.Rel(dir, root)
-		if there := filepath.Join(main, sub); err == nil && Exists(there) && !sameDir(Dir(root), Dir(there)) {
-			found = there
+		gitDir = pointerPath(top, gitDir)
+		if common, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+			main, _ = rotastate.MainCheckout(pointerPath(gitDir, string(common)))
 		}
 		return true
 	})
-	return found
+	return sub, main
 }
 
 // sameDir reports whether a and b are one directory, as with a symlinked .rota/.

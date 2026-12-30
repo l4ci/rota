@@ -296,12 +296,12 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 		return res, err
 	}
 	res.Count = smallSince(entries, anchor)
-	dir, cleanup, err := e.scratchTree(ctx, root, o.BaseSHA, "rota-train-")
+	top, dir, cleanup, err := e.scratchTree(ctx, root, o.BaseSHA, "rota-train-")
 	if err != nil {
 		return res, err
 	}
 	defer cleanup()
-	rec, match, _, err := MatchVerifiedBase(ctx, e.Git, dir, o.Base, cfg.Full)
+	rec, match, _, err := MatchVerifiedBase(ctx, e.Git, top, o.Base, cfg.Full)
 	if err != nil {
 		return res, err
 	}
@@ -309,11 +309,11 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
-		frozen, err := landfreeze.Load(ctx, e.Git, dir)
+		frozen, err := landfreeze.Load(ctx, e.Git, top)
 		if err != nil {
 			return res, err
 		}
-		if err := e.clearVerifiedFreeze(ctx, dir, o.Base); err != nil {
+		if err := e.clearVerifiedFreeze(ctx, top, o.Base); err != nil {
 			return res, err
 		}
 		res.Changed = frozen.Binds(o.Base) || frozen != nil && frozen.Base == o.Base && frozen.BaseCheckOverride
@@ -333,18 +333,18 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 	res.Failed = vr.Failed
 	res.Excluded = len(vr.Excluded) > 0
 	if !vr.OK() {
-		return e.diagnoseBase(ctx, root, dir, o, res, anchor, cfg, vr)
+		return e.diagnoseBase(ctx, root, top, dir, o, res, anchor, cfg, vr)
 	}
 	// Excluded failures are useful evidence, but not a clean full verification.
 	if len(vr.Excluded) != 0 {
-		if err := e.endBaseOverride(ctx, dir, o.Base); err != nil {
+		if err := e.endBaseOverride(ctx, top, o.Base); err != nil {
 			return res, err
 		}
 		e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail(o.Base, "green-excluded", o.BaseSHA, cfg.Full)})
 		res.Verdict, res.Excluded, res.Changed = "green", true, true
 		return res, nil
 	}
-	tree, code := e.runGit(ctx, dir, "rev-parse", "HEAD^{tree}")
+	tree, code := e.runGit(ctx, top, "rev-parse", "HEAD^{tree}")
 	if code != 0 {
 		return res, fmt.Errorf("cannot resolve verified base tree")
 	}
@@ -358,7 +358,7 @@ func (e Env) BaseCheck(ctx context.Context, root string, o BaseCheckOpts) (BaseC
 		fmt.Fprintln(e.Stderr, verifiedBaseNotSaved(err))
 	}
 	res.Changed = true
-	if err := e.clearVerifiedFreeze(ctx, dir, o.Base); err != nil {
+	if err := e.clearVerifiedFreeze(ctx, top, o.Base); err != nil {
 		return res, err
 	}
 	e.Ledger().Note(root, ledger.Entry{Kind: ledger.KindBaseCheck, Detail: ledger.BaseCheckDetail(o.Base, "green", o.BaseSHA, cfg.Full)})

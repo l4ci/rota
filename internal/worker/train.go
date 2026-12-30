@@ -199,7 +199,8 @@ type trainPlan struct {
 	headRef func(landing.TrainMember) string
 	heads   []string // pinned member heads, in merge order
 	tips    []string // tips[i] has the first i members merged
-	scratch string
+	scratch string   // the top of the scratch tree, where git works
+	project string   // the project folder in it, where commands run
 	cleanup func()
 	// integration is the integration branch's record (nil for a plain train)
 	// and intTip the tip pushed to it: the members plus the base merge.
@@ -636,12 +637,12 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 		}
 		t.skipIntegrated(&p, start)
 	}
-	scratch, cleanup, err := e.scratchTree(ctx, root, start, "rota-train-")
+	scratch, project, cleanup, err := e.scratchTree(ctx, root, start, "rota-train-")
 	if err != nil {
 		done, err := trainBrokeResult(res, err.Error())
 		return p.trainPlan, p.res, done, err
 	}
-	p.scratch, p.cleanup = scratch, cleanup
+	p.scratch, p.project, p.cleanup = scratch, project, cleanup
 	if o.SyncBase != "" {
 		if done, err := t.syncBase(&p); done || err != nil {
 			return p.trainPlan, p.res, done, err
@@ -915,7 +916,7 @@ func (t *trainRun) pickTier(p trainPlanning) trainPlanning {
 	}
 	plan := planTier(tierPlanInput{
 		Subject: "train", Base: t.o.Base, Cfg: p.in.cfg, Tier: tier, Reason: "every member is " + string(tier) + " or less", CI: p.onCI,
-		ListFiles: func() ([]string, error) { return files, nil },
+		ListFiles: func() ([]string, error) { return tierFiles(t.root, files) },
 		Frozen:    func() bool { return t.e.repairNeedsFullTiers(t.ctx, t.root, t.o.Base) },
 	})
 	res.Tier = string(plan.Tier)
@@ -985,7 +986,7 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		fullTierName = tierFull + "@ci"
 	}
 	vr.cmds = map[string][]string{fullTierName: p.verifyCfg().Full, tierE2E: p.verifyCfg().E2E}
-	cachedFull := vr.cached(fullTierName, func() (VerifyResult, error) { return p.verify(scratch) })
+	cachedFull := vr.cached(fullTierName, func() (VerifyResult, error) { return p.verify(p.project) })
 	// seed is the evidence's tier and where it ran; the walk and each prefix's
 	// test.full run fold their results into it through foldEvidence.
 	seed := landing.Evidence{Tier: tierFull, CI: p.onCI}
@@ -1001,7 +1002,7 @@ func (t *trainRun) verifyStage(p trainPlan, result landing.TrainResult) (trainVe
 		return r, err
 	}
 	e2e := vr.cached(tierE2E, func() (VerifyResult, error) {
-		return e.runGateVerify(ctx, p.in.cfg.E2E, scratch, p.in.ledger, p.in.cfg.rerunTests)
+		return e.runGateVerify(ctx, p.in.cfg.E2E, p.project, p.in.ledger, p.in.cfg.rerunTests)
 	})
 	// 4b. E2E: the most expensive tier runs once, on the train result, after
 	// test.full passed. A red e2e bisects the same way a red full does.
@@ -1102,7 +1103,7 @@ func (t *trainRun) behaviourStage(p trainPlan, result landing.TrainResult, v tra
 			return v, result, done, err
 		}
 		check := t.memberCheckOpts(m.Target)
-		check.ItemBody, check.BehaviourDir = o.ItemBody, p.scratch
+		check.ItemBody, check.BehaviourDir = o.ItemBody, p.project
 		gr, err := e.gateWithInput(ctx, root, check, &p.in)
 		if ctx.Err() != nil { // a step the cancel stopped is no finding
 			return v, result, true, nil
@@ -1397,7 +1398,7 @@ func (t *trainRun) rerunRed(p trainPlan, res *landing.TrainResult, tier string, 
 	}
 	t.phase("rerun %s: the red tree once before any bisect, %d command(s)", tier, len(cmds))
 	began := time.Now()
-	red, err := t.rerunConfirmed(scratch, cmds, confirm)
+	red, err := t.rerunConfirmed(p.project, cmds, confirm)
 	elapsed := time.Since(began)
 	res.DiagnoseTime += elapsed
 	if err != nil || red {
