@@ -53,6 +53,7 @@ func releasePush(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
+		checkout := releaseCheckout(c, dir)
 		mode := release.PushBoth
 		switch {
 		case *tagOnly:
@@ -62,7 +63,7 @@ func releasePush(fs *flag.FlagSet) RunFunc {
 		}
 		// PlanPush enforces this too; checking here keeps the refusal ahead of
 		// the confirm-flag validation below.
-		if err := release.CheckPushMode(dir, mode); err != nil {
+		if err := release.CheckPushMode(checkout, mode); err != nil {
 			return Result{Data: err.(*Error).Data}, err
 		}
 		conf, err := confirm()
@@ -72,7 +73,7 @@ func releasePush(fs *flag.FlagSet) RunFunc {
 		plan, err := release.PlanPush(c.Context(), release.PushPorts{
 			Git: releaseGit{c, dir},
 			Forge: func() (release.Forge, error) {
-				cfg := c.projectConfig(dir)
+				cfg := releaseConfig(c, dir)
 				provider, err := actorForge(c, cfg, dir)
 				if err != nil {
 					return nil, err
@@ -86,7 +87,7 @@ func releasePush(fs *flag.FlagSet) RunFunc {
 				}
 				return releaseForgeAdapter{cl}, nil
 			},
-		}, release.PushRequest{Dir: dir, Tag: tag, Branch: *branchFlag, Mode: mode})
+		}, release.PushRequest{Dir: checkout, Tag: tag, Branch: *branchFlag, Mode: mode})
 		if err != nil {
 			return Result{}, err
 		}
@@ -133,7 +134,7 @@ func releasePublish(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		cfg := c.projectConfig(dir)
+		cfg := releaseConfig(c, dir)
 		provider, err := actorForge(c, cfg, dir)
 		if err != nil {
 			return Result{}, err
@@ -151,7 +152,7 @@ func releasePublish(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, trackerErr(err)
 		}
-		existing, err := release.PlanPublish(ctx, releaseGit{c, dir}, releaseForgeAdapter{cl}, release.PublishRequest{Dir: dir, Tag: tag, Draft: *draft})
+		existing, err := release.PlanPublish(ctx, releaseGit{c, dir}, releaseForgeAdapter{cl}, release.PublishRequest{Dir: releaseCheckout(c, dir), Tag: tag, Draft: *draft})
 		if err != nil {
 			return Result{}, err
 		}

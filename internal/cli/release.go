@@ -46,14 +46,37 @@ func releaseCommands() *Command {
 }
 
 // releaseDir is where a release verb runs: the --repo sub-repo's checkout,
-// else the working directory. Config and relative paths resolve there, as
-// the old helpers read them from their cwd.
+// else the working directory. Git runs there and relative path arguments
+// resolve there; config and the checkout's own files do not (releaseConfig,
+// releaseCheckout).
 func releaseDir(c *Ctx) (string, error) {
 	dir, err := c.RepoPath()
 	if err != nil || dir != "" {
 		return dir, err
 	}
 	return c.deps().Getwd()
+}
+
+// releaseConfig is the config of the project that holds dir. In an umbrella it
+// is only at the umbrella root, never in the sub-repo.
+func releaseConfig(c *Ctx, dir string) any { return c.projectConfig(rootOrDir(dir)) }
+
+// releaseCheckout is where the version file and the goreleaser config of the
+// checkout around dir sit: the project root when it is in the same work tree,
+// else (a sub-repo of an umbrella) the top of dir's own.
+func releaseCheckout(c *Ctx, dir string) string {
+	root := rootOrDir(dir)
+	if root == dir {
+		return dir
+	}
+	top, ok, err := c.deps().Repo(dir).Toplevel(c.Context())
+	if err != nil || !ok {
+		return dir
+	}
+	if t, ok, err := c.deps().Repo(root).Toplevel(c.Context()); err == nil && ok && t == top {
+		return root
+	}
+	return top
 }
 
 // releaseFlagGiven reports whether the user passed --name, even with an empty value.
@@ -99,9 +122,11 @@ func releaseBumpErr(err error, refused bool) error {
 	return Resolution("%s", err)
 }
 
-func detectRelease(c *Ctx, dir string) (file, version, kind string, err error) {
-	ov := config.StringIfSet(c.projectConfig(dir), "release.versionFile")
-	file, version, kind, err = release.Detect(dir, ov)
+// detectRelease finds the version file; file is relative to checkout.
+func detectRelease(c *Ctx, dir string) (checkout, file, version, kind string, err error) {
+	checkout = releaseCheckout(c, dir)
+	ov := config.StringIfSet(releaseConfig(c, dir), "release.versionFile")
+	file, version, kind, err = release.Detect(checkout, ov)
 	if err != nil {
 		err = Resolution("%s", err)
 	}
@@ -123,7 +148,7 @@ func releaseVersion(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		file, version, kind, err := detectRelease(c, dir)
+		checkout, file, version, kind, err := detectRelease(c, dir)
 		if err != nil {
 			return Result{}, err
 		}
@@ -131,7 +156,7 @@ func releaseVersion(fs *flag.FlagSet) RunFunc {
 		if bump == "" {
 			return Result{Data: data, Text: version}, nil
 		}
-		next, err := release.Bump(dir, file, kind, bump, true)
+		next, err := release.Bump(checkout, file, kind, bump, true)
 		if err != nil {
 			if errors.Is(err, release.ErrNotGreater) {
 				return Result{Data: data}, releaseBumpErr(err, false)
@@ -171,11 +196,11 @@ func releaseBump(fs *flag.FlagSet) RunFunc {
 				}
 			}
 		} else {
-			f, _, k, err := detectRelease(c, dir)
+			checkout, f, _, k, err := detectRelease(c, dir)
 			if err != nil {
 				return Result{}, err
 			}
-			path = f
+			dir, path = checkout, f
 			if kind == "" {
 				kind = k
 			}
@@ -214,7 +239,7 @@ func releaseHost(c *Ctx, args []string) (Result, error) {
 	if res, err := c.deps().Repo(dir).Run(c.Context(), "remote", "get-url", "origin"); err == nil && res.ExitCode == 0 {
 		url = strings.TrimRight(res.Stdout, "\n")
 	}
-	provider, err := actorForge(c, c.projectConfig(dir), dir)
+	provider, err := actorForge(c, releaseConfig(c, dir), dir)
 	if err != nil {
 		return Result{}, err
 	}
@@ -401,7 +426,7 @@ func releasePendingState(c *Ctx, dir string) (release.PendingState, error) {
 		}
 		commits, tagTS = int(n), ts
 	}
-	return release.Pending(c.projectConfig(dir), tag, commits, tagTS, c.deps().Now().Unix()), nil
+	return release.Pending(releaseConfig(c, dir), tag, commits, tagTS, c.deps().Now().Unix()), nil
 }
 
 // releaseGitCount runs git and parses its stdout as one integer; any failure is exit 5.

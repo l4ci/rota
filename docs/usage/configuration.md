@@ -1053,6 +1053,8 @@ No release step is hardcoded in the skill. Catch drift such as a forgotten sibli
 
 Project-relative path of the version file. Empty means `/rota-release` and `rota release version` search `plugin.json`, `package.json`, `pyproject.toml`, `Cargo.toml` and `VERSION` in that order. Set it when a project has several, or keeps the version somewhere else. `rota config set` refuses absolute paths and paths that leave the project.
 
+In [umbrella mode](umbrella-mode.md) the one value applies to every sub-repo and is looked up inside the sub-repo being released. A sub-repo without that file exits 3; leave the key empty when the sub-repos keep their versions in different files.
+
 ```json
 { "release": { "versionFile": "VERSION" } }
 ```

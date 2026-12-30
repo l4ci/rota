@@ -459,6 +459,52 @@ func TestReleasePushRefusesUnflaggedOnGoreleaser(t *testing.T) {
 	}
 }
 
+// TestReleaseOrderHoldsFromASubdirectory: the goreleaser config sits at the top
+// of the checkout, so both release-order checks look there from any directory.
+func TestReleaseOrderHoldsFromASubdirectory(t *testing.T) {
+	work := newRepo(t, t.TempDir(), "proj", "main")
+	write(t, filepath.Join(work, ".rota", "config.json"), "{}")
+	write(t, filepath.Join(work, ".goreleaser.yaml"), "version: 2\n")
+	write(t, filepath.Join(work, "docs", "a.md"), "a\n")
+	gateRemote(t, work)
+	gittest.Run(t, work, "tag", "v1.2.3")
+	docs := filepath.Join(work, "docs")
+	o := trRun(t, docs, "", append([]string{"--json", "release", "push", "1.2.3"}, gateYes...)...)
+	if o.code != 4 || !strings.Contains(o.stdout, "--tag-only") || gittest.Run(t, work, "ls-remote", "origin") != "" {
+		t.Errorf("unflagged push: %+v", o)
+	}
+	gittest.Run(t, work, "push", "-q", "origin", "v1.2.3")
+	f := releaseForge(releaseNone, nil)
+	o = trRunWith(t, useForge(t, f), docs, "notes", append([]string{"release", "publish", "1.2.3", "--title", "T", "--body-file", "-"}, gateYes...)...)
+	if o.code != 3 || len(releaseWrites(f)) != 0 {
+		t.Errorf("publish before the workflow: %+v, writes %q", o, releaseWrites(f))
+	}
+}
+
+// TestReleaseForgeFromUmbrellaConfig: forge.provider is only at the umbrella
+// root, and the sub-repo's origin names no forge by itself.
+func TestReleaseForgeFromUmbrellaConfig(t *testing.T) {
+	root := umbrella(t)
+	write(t, filepath.Join(root, ".rota", "config.json"), `{"forge":{"provider":"gitlab"}}`)
+	web := filepath.Join(root, "web")
+	gittest.Run(t, web, "init", "-q", "--bare", "git.example.com/x/web.git")
+	gittest.Run(t, web, "remote", "add", "origin", "git.example.com/x/web.git")
+	gittest.Run(t, web, "tag", "v1.0.0")
+	gittest.Run(t, web, "push", "-q", "origin", "v1.0.0")
+	f := releaseForge(releaseNone, nil)
+	deps := useForge(t, f)
+	if o := trRunWith(t, deps, root, "", "--json", "release", "host", "--repo", "web"); o.code != 0 || releaseData(t, o)["host"] != "gitlab-self-hosted" {
+		t.Errorf("host: %+v", o)
+	}
+	o := trRunWith(t, deps, root, "notes", append([]string{"--json", "release", "publish", "1.0.0", "--repo", "web", "--title", "T", "--body-file", "-"}, gateYes...)...)
+	if w := releaseWrites(f); o.code != 0 || len(w) != 1 || !strings.HasPrefix(w[0], "glab release create v1.0.0 ") {
+		t.Errorf("publish: %+v, writes %q", o, w)
+	}
+	if o := trRunWith(t, deps, root, "", append([]string{"--json", "release", "push", "1.0.0", "--branch-only", "--repo", "web"}, gateYes...)...); o.code != 0 {
+		t.Errorf("push --branch-only: %+v", o)
+	}
+}
+
 func TestReleasePushResolution(t *testing.T) {
 	work := newRepo(t, t.TempDir(), "proj", "main")
 	write(t, filepath.Join(work, ".rota", "config.json"), "{}")

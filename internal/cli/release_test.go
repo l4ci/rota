@@ -360,6 +360,59 @@ func TestReleaseRepoScope(t *testing.T) {
 	}
 }
 
+// TestReleaseConfigFromTheProjectRoot: thresholds and release.versionFile come
+// from the project's config wherever the verb runs, and the version file is the
+// one of the checkout being released.
+func TestReleaseConfigFromTheProjectRoot(t *testing.T) {
+	const cfg = `{"release":{"nudgeAfterCommits":3,"versionFile":"VERSION"}}`
+	single := newRepo(t, t.TempDir(), "r", "main")
+	write(t, filepath.Join(single, ".rota", "config.json"), cfg)
+	write(t, filepath.Join(single, "docs", "a.md"), "a\n")
+	u := umbrella(t)
+	write(t, filepath.Join(u, ".rota", "config.json"), cfg)
+	write(t, filepath.Join(u, "VERSION"), "9.0.0\n")
+	write(t, filepath.Join(u, "svc", "docs", "a.md"), "a\n")
+	write(t, filepath.Join(u, "web", "package.json"), `{"version":"5.0.0"}`)
+	nested := newRepo(t, t.TempDir(), "mono", "main")
+	write(t, filepath.Join(nested, "VERSION"), "9.0.0\n")
+	write(t, filepath.Join(nested, "pkg", ".rota", "config.json"), cfg)
+	write(t, filepath.Join(nested, "pkg", "docs", "a.md"), "a\n")
+	for _, c := range []struct {
+		name, dir, checkout string
+		repo                []string
+	}{
+		{"subdirectory", filepath.Join(single, "docs"), single, nil},
+		{"umbrella --repo", u, filepath.Join(u, "svc"), []string{"--repo", "svc"}},
+		{"sub-repo subdirectory", filepath.Join(u, "svc", "docs"), filepath.Join(u, "svc"), nil},
+		{"project below the git root", filepath.Join(nested, "pkg", "docs"), filepath.Join(nested, "pkg"), nil},
+	} {
+		write(t, filepath.Join(c.checkout, "package.json"), `{"version":"5.0.0"}`)
+		write(t, filepath.Join(c.checkout, "VERSION"), "1.4.0\n")
+		run := func(args ...string) trOut {
+			return trRun(t, c.dir, "", append(append([]string{"--json", "release"}, args...), c.repo...)...)
+		}
+		if o := run("pending"); o.code != 0 || releaseData(t, o)["thresholdCommits"] != 3.0 {
+			t.Errorf("%s: pending: %+v", c.name, o)
+		}
+		if o := run("bump", "--level", "minor"); o.code != 0 || releaseTree(t, c.checkout)["VERSION"] != "1.5.0\n" {
+			t.Errorf("%s: bump: %+v", c.name, o)
+		}
+		if o := run("version"); o.code != 0 || releaseData(t, o)["file"] != "VERSION" || releaseData(t, o)["version"] != "1.5.0" {
+			t.Errorf("%s: version: %+v", c.name, o)
+		}
+	}
+	// One umbrella value covers every sub-repo: a sub-repo without that file is
+	// told so, never released from another file than the configured one.
+	if o := trRun(t, u, "", "--json", "release", "version", "--repo", "web"); o.code != 3 || !strings.Contains(releaseMsg(t, o), "release.versionFile") {
+		t.Errorf("sub-repo without the configured file: %+v", o)
+	}
+	// An explicit --file stays relative to the directory the verb runs in.
+	write(t, filepath.Join(single, "docs", "VERSION"), "2.0.0\n")
+	if o := trRun(t, filepath.Join(single, "docs"), "", "release", "bump", "--file", "VERSION", "--level", "patch"); o.code != 0 || releaseTree(t, single)["docs/VERSION"] != "2.0.1\n" {
+		t.Errorf("--file: %+v", o)
+	}
+}
+
 var releaseHostURLs = []string{
 	"", "git@github.com:l4ci/x.git", "https://github.com/l4ci/x", "HTTPS://GitHub.COM/l4ci/x", "ssh://git@github.com/l4ci/x",
 	"git@gitlab.com:a/b.git", "https://gitlab.com/a/b", "https://github.acme.io/a/b", "git@ghe.github.acme.io:a/b", "https://gitlab.acme.io/a/b",
