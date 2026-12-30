@@ -296,6 +296,22 @@ func TestMigrateApplyAndNoop(t *testing.T) {
 	}
 }
 
+// An open bullet beside its own done line is finished work, not an item to move.
+func TestMigrateSkipsClosedItems(t *testing.T) {
+	root := migProject(t, map[string]string{
+		".rota/BACKLOG.md": "# TODO\n\n## Bugs\n- **[B01] [P1] One.** x\n- **[B02] [P1] Two.** x\n- **[B03] [P1] Three.** x\n\n## Completed\n- ~~**[B01] [P1] One.** x~~ Done 2026-01-01 [`abc1234`]\n",
+		".rota/ARCHIVE.md": "# Archive\n- ~~**[B02] [P1] Two.** x~~ Done 2026-01-01 [`abc1234`]\n",
+	})
+	o, _, _ := newMig(t, root, false, nil)
+	res, err := Run(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Total != 1 {
+		t.Errorf("Total = %d, want B03 only", res.Total)
+	}
+}
+
 func TestMigratePace(t *testing.T) {
 	root := migProject(t, nil)
 	f := &trackertest.MS{Fake: &trackertest.Fake{}}

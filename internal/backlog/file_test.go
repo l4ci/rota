@@ -313,17 +313,17 @@ func TestFileListOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(ids(open), ","); got != "B02,B01,F05,T01" {
+	if got := strings.Join(ids(open), ","); got != "B01,F05,T01" {
 		t.Fatalf("open = %s", got)
 	}
 	all, _ := f.List(true)
-	// B02 is open in the backlog and also on a done line: listed once, first.
-	// The closed ones follow newest first.
-	if got := strings.Join(ids(all), ","); got != "B02,B01,F05,T01,B08,B09,F01" {
+	// B02 has an open bullet and a done line: listed once, as closed. The closed
+	// ones follow newest first.
+	if got := strings.Join(ids(all), ","); got != "B01,F05,T01,B08,B02,B09,F01" {
 		t.Fatalf("all = %s", got)
 	}
-	if all[4].Reason != "dropped" || all[4].Note != "no" || !all[4].Closed || all[4].ClosedAt != "2026-01-03" {
-		t.Fatalf("B08 = %+v", all[4])
+	if all[3].Reason != "dropped" || all[3].Note != "no" || !all[3].Closed || all[3].ClosedAt != "2026-01-03" {
+		t.Fatalf("B08 = %+v", all[3])
 	}
 }
 
@@ -343,5 +343,102 @@ func TestFileListClosedNewestFirst(t *testing.T) {
 	}
 	if got := strings.Join(ids(all), ","); got != "B06,B04,B03,B02,B05,B01" {
 		t.Fatalf("all = %s", got)
+	}
+}
+
+// A squash merge lands an item's done line on a base that still holds the open
+// bullet, and git keeps both without a conflict. The done line decides.
+func TestDoneLineClosesAStaleOpenBullet(t *testing.T) {
+	const (
+		stale = "- **[B03] [P2] Crash.** It exits\n"
+		done  = "- ~~**[B03] [P2] Crash.** It exits~~ Done 2026-01-01 [`abc1234`]\n"
+		other = "- **[B04] [P2] Slow.** z\n"
+	)
+	for _, where := range []string{"Completed", "ARCHIVE.md"} {
+		setup := func(t *testing.T) *File {
+			t.Helper()
+			completed, archive := done, "# Archive\n"
+			if where == "ARCHIVE.md" {
+				completed, archive = "", archive+done
+			}
+			f, _ := proj(t, map[string]string{
+				".rota/BACKLOG.md":  "# TODO\n\n## Bugs\n" + stale + other + "\n## Completed\n" + completed,
+				".rota/ARCHIVE.md":  archive,
+				".rota/bugs/B03.md": "## Proof\n- ok\n",
+			})
+			return f
+		}
+		// one checks what the write left of B03: a single line, done or open.
+		one := func(t *testing.T, f *File, want string) {
+			t.Helper()
+			all := read(t, f, ".rota/BACKLOG.md") + read(t, f, ".rota/ARCHIVE.md")
+			if strings.Count(all, "[B03]") != 1 || !strings.Contains(all, want) {
+				t.Errorf("want only %q for B03, got:\n%s", want, all)
+			}
+		}
+		t.Run(where, func(t *testing.T) {
+			t.Run("reads", func(t *testing.T) {
+				f := setup(t)
+				rows, err := f.Rows()
+				if err != nil || len(rows) != 1 || rows[0].ID != "B04" {
+					t.Errorf("Rows = %v, %v, want B04 only", rows, err)
+				}
+				open, err := f.List(false)
+				if err != nil || len(open) != 1 || open[0].ID != "B04" {
+					t.Errorf("List(open) = %v, %v, want B04 only", open, err)
+				}
+				if it, err := f.Get("B03"); err != nil || !it.Closed {
+					t.Errorf("Get = %+v, %v, want closed", it, err)
+				}
+				if IsActive(f.Root, "B03") {
+					t.Error("IsActive says a closed item is active")
+				}
+			})
+			t.Run("complete", func(t *testing.T) {
+				f := setup(t)
+				if changed, err := f.Complete("B03", CompleteInput{Commit: "fff0000", Date: "2026-02-02", Reason: "done"}); err != nil || changed {
+					t.Errorf("Complete = %v, %v, want a no-op", changed, err)
+				}
+				one(t, f, done)
+			})
+			t.Run("set field", func(t *testing.T) {
+				f := setup(t)
+				if _, err := f.SetField("B03", "related", "[B04]"); !errors.Is(err, ErrClosed) {
+					t.Errorf("SetField on the closed item: %v, want ErrClosed", err)
+				}
+				if _, err := f.SetField("B04", "related", "[F01]"); err != nil {
+					t.Fatal(err)
+				}
+				one(t, f, done)
+			})
+			t.Run("reopen", func(t *testing.T) {
+				f := setup(t)
+				if changed, err := f.Reopen("B03"); err != nil || !changed {
+					t.Errorf("Reopen = %v, %v, want a change", changed, err)
+				}
+				one(t, f, stale)
+				if it, err := f.Get("B03"); err != nil || it.Closed {
+					t.Errorf("Get after reopen = %+v, %v, want open", it, err)
+				}
+			})
+		})
+	}
+}
+
+// Two closes of one item left two done lines. Reopen removes both, or the item
+// would still read as closed.
+func TestReopenRemovesEveryDoneLine(t *testing.T) {
+	f, _ := proj(t, map[string]string{
+		".rota/BACKLOG.md": "# TODO\n\n## Bugs\n\n## Completed\n- ~~**[B03] Crash.** x~~ Done 2026-01-02 [`b`]\n- ~~**[B03] Crash.** x~~ Done 2026-01-03 [`c`]\n",
+		".rota/ARCHIVE.md": "# Archive\n- ~~**[B03] Crash.** x~~ Done 2026-01-01 [`a`]\n",
+	})
+	if changed, err := f.Reopen("B03"); err != nil || !changed {
+		t.Fatalf("Reopen = %v, %v", changed, err)
+	}
+	if it, err := f.Get("B03"); err != nil || it.Closed {
+		t.Errorf("Get = %+v, %v, want open", it, err)
+	}
+	if rows, err := f.Rows(); err != nil || len(rows) != 1 {
+		t.Errorf("Rows = %v, %v, want the reopened item", rows, err)
 	}
 }

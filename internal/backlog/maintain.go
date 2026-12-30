@@ -170,7 +170,7 @@ func openBulletSpans(content string) []OpenSpan {
 func (f *File) BackfillSince(head string) (stamped int, err error) {
 	path := f.backlogPath()
 	err = fsio.Locked(path, fsio.LockTimeout, func() error {
-		content, err := fsio.ReadText(path)
+		_, content, err := f.readBacklog()
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
