@@ -1089,6 +1089,23 @@ func (b *Issues) Status(ref string) (*Status, error) {
 	return st, nil
 }
 
+// TrustedClaim is the earliest open claim when an author NoteTrustOf vouches for
+// made it, "" otherwise.
+func (b *Issues) TrustedClaim(ref string) (string, error) {
+	if _, err := b.tracker(); err != nil {
+		return "", err
+	}
+	is, _, err := b.require(ref)
+	if err != nil {
+		return "", err
+	}
+	comments, err := b.Tracker.Comments(b.ctx(), is.Key)
+	if err != nil {
+		return "", err
+	}
+	return tracker.TrustedHolder(b.ctx(), b.Tracker, is.Key, comments, NoteTrustOf(b.ctx(), b.Tracker))
+}
+
 // UpdateDetail rewrites the body text of an open issue and keeps its fields
 // block. fn runs on the body this call read; the tracker has no lock, so an edit
 // landing between that read and the write is still lost.

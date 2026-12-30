@@ -1333,14 +1333,10 @@ func overlapCheck(r Readiness) *Check {
 	return nil
 }
 
-// branchName says whether name is a branch name as written: not an option, a
-// glob or a shorthand such as @{-1}, which git expands to another branch.
+// branchName is git.Repo.IsBranchName; a git that does not run vouches for no name.
 func (e Env) branchName(ctx context.Context, root, name string) bool {
-	if name == "" || strings.HasPrefix(name, "-") {
-		return false
-	}
-	out, _, code := e.gitOut(ctx, root, "check-ref-format", "--branch", name)
-	return code == 0 && out == name
+	ok, err := git.Repo{Dir: root, Runner: e.Git}.IsBranchName(ctx, name)
+	return err == nil && ok
 }
 
 // branchTip is the full sha of a work branch's tip, "" when it exists nowhere.

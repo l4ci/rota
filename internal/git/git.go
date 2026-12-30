@@ -210,6 +210,16 @@ func (r Repo) BranchExists(ctx context.Context, name string) (bool, error) {
 	return r.Ok(ctx, "show-ref", "--verify", "--quiet", "refs/heads/"+name)
 }
 
+// IsBranchName says whether name is a branch name as written: not an option, a
+// glob or a shorthand such as @{-1}, which git expands to another branch.
+func (r Repo) IsBranchName(ctx context.Context, name string) (bool, error) {
+	if name == "" || strings.HasPrefix(name, "-") {
+		return false, nil
+	}
+	out, ok, err := r.Output(ctx, "check-ref-format", "--branch", name)
+	return ok && out == name, err
+}
+
 // CreateBranch creates name at HEAD without switching to it. msg is git's
 // stderr when it refuses.
 func (r Repo) CreateBranch(ctx context.Context, name string) (msg string, ok bool, err error) {
