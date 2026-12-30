@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/plan"
 	"github.com/l4ci/rota/internal/status"
+	"github.com/l4ci/rota/internal/verdict"
 )
 
 // workDeps stubs the environment: no ROTA_SLOT unless slot is set.
@@ -298,7 +299,7 @@ func TestWorkStartSweepsBacklogFiles(t *testing.T) {
 	}
 }
 
-// The worktree is cut from HEAD, so the captured item is there only when the
+// The worktree is cut from the base, so the captured item is there only when the
 // sweep committed it first.
 func TestWorkStartWorktreeHoldsCapturedItem(t *testing.T) {
 	root := workRepo(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
@@ -571,6 +572,147 @@ func TestWorkStartTrackerClaimedByOther(t *testing.T) {
 	}
 	runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "bob")
 	runOKWith(t, deps, root, 0, "work", "start", "7")
+}
+
+// workRepoTwo is workRepo with a second item, T01 "Add retry".
+func workRepoTwo(t *testing.T, cfg string) string {
+	t.Helper()
+	root := workRepo(t, cfg)
+	write(t, filepath.Join(root, ".rota", "BACKLOG.md"), "# TODO\n\n## Bugs\n- **[B01] [P1] Quick switch overlay.** x\n\n## Tasks\n- **[T01] Add retry.** x\n\n## Completed\n")
+	gittest.Run(t, root, "commit", "-q", "-am", "second item")
+	ignoreRuntime(t, root)
+	return root
+}
+
+// The checkout stays on the last cycle's branch after a PR opens, or while that
+// cycle is open. The next cycle starts from the base it reports, so a verdict
+// on the first branch still holds the first branch's work back.
+func TestWorkStartCutsFromBase(t *testing.T) {
+	for _, isolation := range []string{"branch", "worktree"} {
+		t.Run(isolation, func(t *testing.T) {
+			root := workRepoTwo(t, `{"issues": {"source": "file"}, "forge": {"provider": "local"}}`)
+			runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+			gittest.Commit(t, root, "fix half [B01]", "b01.txt", "x\n")
+			b3Record(t, root, "rota/b01-quick-switch-overlay", verdict.ReviewQuality, verdict.Fail, "abc1234")
+			// Captured during the first cycle: recorded on the base, where the next capture reads its ID.
+			runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+
+			args := []string{"work", "start", "T01"}
+			if isolation == "worktree" {
+				write(t, filepath.Join(root, ".rota", "config.local.json"), `{"work": {"isolation": "worktree"}}`+"\n")
+			}
+			d := runOKWith(t, workDeps(""), root, 0, args...)
+			if get(d, "base") != "main" || get(d, "isolation") != isolation {
+				t.Fatalf("data %v", d)
+			}
+			if got := gittest.Run(t, root, "log", "--format=%s", "main..rota/t01-add-retry"); got != "" {
+				t.Fatalf("commits past the base on the new branch: %s", got)
+			}
+			if got := gittest.Run(t, root, "log", "-1", "--format=%s", "main"); got != "chore: record backlog changes" {
+				t.Fatalf("captured item not recorded on main: %q", got)
+			}
+
+			dir := root
+			if wt, _ := get(d, "worktree").(string); wt != "" {
+				dir = filepath.Join(root, wt)
+			}
+			gittest.Commit(t, dir, "retry [T01]", "t01.txt", "x\n")
+			finishProve(t, root, "T01")
+			if o := trRun(t, root, "merge: retry\n", "ship", "merge", "rota/t01-add-retry", "--body-file", "-"); o.code != 0 {
+				t.Fatalf("ship merge: exit %d\n%s%s", o.code, o.stdout, o.stderr)
+			}
+			if got := gittest.Run(t, root, "ls-tree", "--name-only", "main", "b01.txt", "t01.txt"); got != "t01.txt" {
+				t.Fatalf("on main: %q, want only t01.txt", got)
+			}
+		})
+	}
+}
+
+// With nothing to record on the base, a worktree cycle leaves the root checkout alone.
+func TestWorkStartWorktreeKeepsRootCheckout(t *testing.T) {
+	root := workRepoTwo(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
+	gittest.Run(t, root, "checkout", "-q", "-b", "mine")
+	gittest.Commit(t, root, "mine", "mine.txt", "x\n")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+	if got := gittest.Run(t, root, "branch", "--show-current"); got != "mine" {
+		t.Fatalf("root checkout moved to %q", got)
+	}
+	if got := gittest.Run(t, root, "log", "--format=%s", "main..rota/t01-add-retry"); got != "" {
+		t.Fatalf("commits past the base on the new branch: %s", got)
+	}
+}
+
+// Backlog edits that git cannot carry to the base stay where they are.
+func TestWorkStartRefusesEditsTheBaseCannotTake(t *testing.T) {
+	root := workRepoTwo(t, "")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	backlog := filepath.Join(root, ".rota", "BACKLOG.md")
+	text, err := os.ReadFile(backlog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, backlog, string(text)+"\ncommitted on the branch\n")
+	gittest.Run(t, root, "commit", "-q", "-am", "backlog on the branch")
+	write(t, backlog, string(text)+"\ncommitted on the branch\nand not committed\n")
+	write(t, filepath.Join(root, "Foo.gd.uid"), "uid://x\n")
+
+	d := runOKWith(t, workDeps(""), root, ExitFailed, "work", "start", "T01")
+	if !reflect.DeepEqual(list(d, "dirty"), []any{".rota/BACKLOG.md"}) || get(d, "changed") != false {
+		t.Fatalf("data %v", d)
+	}
+	if got := gittest.Run(t, root, "branch", "--show-current"); got != "rota/b01-quick-switch-overlay" {
+		t.Fatalf("current branch %q", got)
+	}
+	if got, _ := os.ReadFile(backlog); !strings.HasSuffix(string(got), "and not committed\n") {
+		t.Fatalf("the edit is gone:\n%s", got)
+	}
+	if got := gittest.Run(t, root, "branch", "--list", "rota/t01*"); got != "" {
+		t.Fatalf("branch created: %s", got)
+	}
+}
+
+// A generated sibling stays with its source: on a base without that file it would be an orphan.
+func TestWorkStartRefusesSiblingWithoutSourceOnBase(t *testing.T) {
+	root := workRepoTwo(t, "")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	gittest.Commit(t, root, "new file [B01]", "New.gd", "extends Node\n")
+	write(t, filepath.Join(root, "New.gd.uid"), "uid://x\n")
+	write(t, filepath.Join(root, "Foo.gd.uid"), "uid://y\n")
+	d := runOKWith(t, workDeps(""), root, ExitFailed, "work", "start", "T01")
+	if !reflect.DeepEqual(list(d, "dirty"), []any{"New.gd.uid"}) {
+		t.Fatalf("dirty %v", get(d, "dirty"))
+	}
+	if got := gittest.Run(t, root, "status", "--porcelain"); got != "?? Foo.gd.uid\n?? New.gd.uid" {
+		t.Fatalf("status %q", got)
+	}
+}
+
+// A base that is no local branch cannot keep the sweep, so the new branch does.
+func TestWorkStartKeepsSweepOnRemoteBase(t *testing.T) {
+	root := workRepoTwo(t, `{"issues": {"source": "file"}, "git": {"baseBranch": "origin/main"}}`)
+	gittest.Run(t, root, "update-ref", "refs/remotes/origin/main", "main")
+	write(t, filepath.Join(root, "Foo.gd.uid"), "uid://x\n")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+	if got := gittest.Run(t, root, "ls-tree", "--name-only", "rota/t01-add-retry", "Foo.gd.uid"); got != "Foo.gd.uid" {
+		t.Fatalf("swept file is not on the new branch: %q", got)
+	}
+}
+
+// A user on a milestone branch stacks on it on purpose, and hears that base.
+func TestWorkStartOnMilestoneBranch(t *testing.T) {
+	root := workRepoTwo(t, "")
+	gittest.Run(t, root, "checkout", "-q", "-b", "milestone/M01")
+	gittest.Commit(t, root, "milestone work", "m.txt", "x\n")
+	d := runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+	if get(d, "base") != "milestone/M01" {
+		t.Fatalf("base %v", get(d, "base"))
+	}
+	if got := gittest.Run(t, root, "log", "--format=%s", "milestone/M01..HEAD"); got != "" {
+		t.Fatalf("commits past the milestone branch: %s", got)
+	}
+	if got := gittest.Run(t, root, "log", "--format=%s", "main..HEAD"); got != "milestone work" {
+		t.Fatalf("commits past main: %s", got)
+	}
 }
 
 func TestWorkClassifyListsRenameDestinationsOnly(t *testing.T) {

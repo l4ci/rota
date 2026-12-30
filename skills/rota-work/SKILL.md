@@ -56,7 +56,7 @@ With no item, ID or brief, read [`no-argument-mode.md`](no-argument-mode.md) and
 rota work start --json <ID>[,<ID>...] [--branch <name>]
 ```
 
-One call guards the tree (sweeping tool siblings, rota's own backlog files and the target's fresh design/plan file into `chore:` commits), names the branch `rota/<id>-<slug>`, creates it or its worktree per `work.isolation`, registers it, and on a tracker claims each item. A rerun changes nothing.
+One call guards the tree (sweeping tool siblings, rota's own backlog files and the target's fresh design/plan file into `chore:` commits), names the branch `rota/<id>-<slug>`, cuts it or its worktree from the base (`data.base`) per `work.isolation`, registers it, and on a tracker claims each item. A rerun changes nothing.
 
 - `items[].claim` `dropped`: another worker holds it; drop it. `ready: false`: warn with `missing`. Tracker: load each item per *Resuming an item* in `references/issue-mode.md`; a `changes-requested` item follows *Handling review feedback* in `references/worker-contract.md`.
 - Exit 1 (`data.dirty`, or no commit yet: [`sibling-sweep.md`](sibling-sweep.md)) or 3: surface and stop. Exit 4 `exists`: rerun with `--branch`; `claimed`: stop; `umbrella`, `round worker`, or a brief with no ID: the step-by-step path in [`umbrella-and-issue-mode.md`](umbrella-and-issue-mode.md).

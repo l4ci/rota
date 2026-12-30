@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/cycle"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
+	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
@@ -158,7 +159,20 @@ func workStart(fs *flag.FlagSet) RunFunc {
 
 		var tool, own []string
 		artifacts := map[string][]string{}
+		cur, err := r.CurrentBranch(ctx)
+		if err != nil {
+			return Result{}, gitErr(err)
+		}
+		start := base
 		if !registered {
+			// Whoever stands on a milestone branch stacks on it on purpose.
+			if strings.HasPrefix(cur, ms.Branch("")) {
+				base, start = cur, cur
+			} else if ok, err := r.Verify(ctx, base); err != nil {
+				return Result{}, gitErr(err)
+			} else if !ok {
+				start = "origin/" + base // read from origin/HEAD, with no local branch yet
+			}
 			var user []string
 			if tool, own, artifacts, user, err = workClassify(ctx, r, workIDs(items)); err != nil {
 				return Result{}, err
@@ -166,6 +180,16 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			if len(user) > 0 {
 				return Result{Data: jsonx.Obj("dirty", user, "changed", false)},
 					Failed("uncommitted changes outside tool-generated siblings and rota's backlog files (%s); stash or commit before running /rota-work", strings.Join(user, ", "))
+			}
+			if cur != base {
+				stuck, err := workStuck(ctx, r, start, tool, own, artifacts)
+				if err != nil {
+					return Result{}, err
+				}
+				if len(stuck) > 0 {
+					return Result{Data: jsonx.Obj("dirty", stuck, "changed", false)},
+						Failed("uncommitted changes that cannot move from the current checkout to %s (%s); commit or stash them before running /rota-work", base, strings.Join(stuck, ", "))
+				}
 			}
 		}
 
@@ -196,19 +220,21 @@ func workStart(fs *flag.FlagSet) RunFunc {
 
 		swept := []string{}
 		if registered {
-			if worktree == "" {
-				cur, err := r.CurrentBranch(ctx)
-				if err != nil {
-					return Result{}, gitErr(err)
+			if worktree == "" && cur != branch {
+				if err := workGit(ctx, r, "checkout", "-q", branch); err != nil {
+					return Result{}, err
 				}
-				if cur != branch {
-					if err := workGit(ctx, r, "checkout", "-q", branch); err != nil {
-						return Result{}, err
-					}
-					changed = true
-				}
+				changed = true
 			}
 		} else {
+			// The sweep belongs on the base: on another cycle's branch it would hide
+			// a captured item, and its ID, from every later cycle.
+			if cur != base && len(tool)+len(own)+len(artifacts) > 0 {
+				if err := workGit(ctx, r, "checkout", "-q", base); err != nil {
+					return Result{}, err
+				}
+				start = "HEAD" // with the sweep, also when the base is no local branch
+			}
 			if len(tool) > 0 {
 				if err := workCommit(ctx, r, tool, "chore: sweep tool-generated siblings"); err != nil {
 					return Result{}, err
@@ -232,13 +258,13 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			if isolation == "worktree" {
 				// Recorded relative to the project root, where ship merge resolves it.
 				worktree = rotatree.CycleWorktreeRoot + "/" + branch
-				if err := workGit(ctx, r, "branch", branch); err != nil {
+				if err := workGit(ctx, r, "branch", "--no-track", branch, start); err != nil {
 					return Result{}, err
 				}
 				if err := workGit(ctx, r, "worktree", "add", filepath.Join(root, worktree), branch); err != nil {
 					return Result{}, err
 				}
-			} else if err := workGit(ctx, r, "checkout", "-q", "-b", branch); err != nil {
+			} else if err := workGit(ctx, r, "checkout", "-q", "--no-track", "-b", branch, start); err != nil {
 				return Result{}, err
 			}
 			if _, err := status.Add(root, c.deps().Now(), branch, c.Repo, workIDs(items), worktree, false); err != nil {
@@ -351,6 +377,36 @@ func workClassify(ctx context.Context, r git.Repo, ids []string) (tool, own []st
 		}
 	}
 	return tool, own, artifacts, user, nil
+}
+
+// workStuck is the swept paths that cannot move from HEAD to start: the two
+// commits hold different versions, or start lacks the source a sibling belongs to.
+func workStuck(ctx context.Context, r git.Repo, start string, tool, own []string, artifacts map[string][]string) ([]string, error) {
+	swept := slices.Concat(tool, own)
+	for _, paths := range artifacts {
+		swept = append(swept, paths...)
+	}
+	if len(swept) == 0 {
+		return nil, nil
+	}
+	differ, err := git.DiffFiles(ctx, r.Runner, r.Dir, "HEAD.."+start)
+	if err != nil {
+		return nil, gitErr(err)
+	}
+	var stuck []string
+	for _, p := range swept {
+		source := strings.TrimSuffix(p, filepath.Ext(p))
+		if slices.Contains(differ, p) {
+			stuck = append(stuck, p)
+		} else if slices.Contains(tool, p) && slices.Contains(differ, source) {
+			if ok, err := r.Verify(ctx, start+":"+source); err != nil {
+				return nil, gitErr(err)
+			} else if !ok {
+				stuck = append(stuck, p)
+			}
+		}
+	}
+	return stuck, nil
 }
 
 // workArtifactNames is "design", "plan" or "design and plan" for paths.
