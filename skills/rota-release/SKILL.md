@@ -14,6 +14,7 @@ From `.rota/config.json` (all keys optional):
 |---|---|---|
 | `release.versionFile` | (auto-detect) | Explicit path override; skips auto-detect search |
 | `release.checklistPath` | `.rota/RELEASE.md` | Per-project release checklist walked in Step 2; absent = offer scaffold |
+| `release.assets` | `[]` | Exact asset names a GitHub draft must hold before Step 11 finishes it; empty = no asset check |
 | `release.confirmLargePushCommits` | `10` | Threshold (commits) above which `roundtrip` and `auto` still confirm before pushing unpushed HEAD |
 
 Copy this checklist and track your progress:

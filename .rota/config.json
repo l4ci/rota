@@ -62,7 +62,19 @@
     "trainFillMinutes": 5
   },
   "release": {
-    "versionFile": "VERSION"
+    "versionFile": "VERSION",
+    "assets": [
+      "rota_linux_amd64",
+      "rota_linux_arm64",
+      "rota_darwin_amd64",
+      "rota_darwin_arm64",
+      "checksums.txt",
+      "rota_linux_amd64.minisig",
+      "rota_linux_arm64.minisig",
+      "rota_darwin_amd64.minisig",
+      "rota_darwin_arm64.minisig",
+      "checksums.txt.minisig"
+    ]
   },
   "review": {
     "lenses": {

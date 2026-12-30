@@ -1059,6 +1059,17 @@ In [umbrella mode](umbrella-mode.md) the one value applies to every sub-repo and
 { "release": { "versionFile": "VERSION" } }
 ```
 
+## release.assets
+
+- **Type:** list of strings
+- **Default:** `[]` (no asset check)
+
+Exact names of the assets a GitHub draft release must hold before `rota release publish` finishes it. While one is missing, the verb exits 3 and names it, so you can wait for the release workflow. List a signature or checksum file like any other asset. Names are literal: there are no globs or version placeholders. In [umbrella mode](umbrella-mode.md) the one list applies to every sub-repo.
+
+```json
+{ "release": { "assets": ["myapp_linux_amd64", "myapp_linux_amd64.minisig", "checksums.txt"] } }
+```
+
 ## release.confirmLargePushCommits
 
 - **Type:** integer
