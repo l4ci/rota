@@ -976,7 +976,7 @@ func (e Env) landWithoutCulprit(ctx context.Context, targets []string, base stri
 		case t == tr.Culprit:
 			out = append(out, Merged{Target: t, Verdict: tr.Verdict, Hold: landing.ClassifyVerdict(tr.Verdict).Hold, Detail: tr.Detail})
 		case slices.Contains(tr.BuiltOnCulprit, t):
-			out = append(out, Merged{Target: t, Skip: true, Detail: "cannot land without the commits of " + tr.Culprit + ", which was refused"})
+			out = append(out, Merged{Target: t, Skip: true, Detail: "shares unlanded commits with " + tr.Culprit + ", which was refused"})
 		case stopped:
 			out = append(out, Merged{Target: t, Held: stopHold})
 		default:
