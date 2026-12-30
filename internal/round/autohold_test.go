@@ -44,6 +44,10 @@ func TestAutoHold(t *testing.T) {
 	fr.add("3", "Fix the label flag", "", false, "## Acceptance\n- [ ] works\n\n## Depends on\n- #12\n- #13\n")
 	fr.add("4", "Big feature", "", false, "## Acceptance\n- [ ] works\n")
 	fr.items["4"].Tag = "Major"
+	fr.add("PROJ-10", "Board rework", "", false, "## Children\n- [ ] PROJ-19 first\n- [x] PROJ-20: second\n")
+	fr.add("PROJ-11", "Encode names", "", false, "## Acceptance\n- [ ] UTF-8 works\n- [ ] OTHER-3 is told\n- [ ] reads as PROJ-19 does\n- [ ] PROJ-20 stays\n\n## Depends on\n- PROJ-12\n- PROJ-13\n")
+	fr.add("B10", "Board rework", "", false, "## Children\n- [ ] B07 first\n- [x] F08 second\n")
+	fr.add("5", "Theme colours", "", false, "## Acceptance\n- [ ] #123abc is the accent\n- [ ] #456def is the text\n- [ ] owner/repo#9 agrees\n- [ ] PROJ-19 is prose here\n- [ ] PROJ-20 too\n")
 	cases := []struct {
 		be   backlog.Backend
 		id   string
@@ -53,6 +57,10 @@ func TestAutoHold(t *testing.T) {
 		{fr, "2", "umbrella"},
 		{fr, "3", ""},
 		{fr, "4", "Major"},
+		{fr, "PROJ-10", "umbrella"},
+		{fr, "PROJ-11", ""},
+		{fr, "B10", "umbrella"},
+		{fr, "5", ""},
 		{notedRemote{fr}, "4", ""},
 		{whitespaceRemote{fr}, "4", "Major"},
 		{brokenRemote{fr}, "4", "tracker down"},

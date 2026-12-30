@@ -120,17 +120,21 @@ var (
 	itemRefRe = regexp.MustCompile(`\b(` + itemid.IDPattern(itemid.FileIDDigits) + `)\b`)
 )
 
-// keyMatches is the PROJ-123 refs of project on line; none when project is "".
-// Another prefix (UTF-8, ISO-8601, another project) is prose, not a ref.
-func keyMatches(line, project string) [][]string {
-	if project == "" {
-		return nil
+// itemRefs is the items line names: #N, the PROJ-123 keys of project (none
+// when it is "") and file IDs (B07). A key with another prefix (UTF-8,
+// ISO-8601, another project) is prose, not a ref.
+func itemRefs(line, project string) []string {
+	var out []string
+	for _, m := range issueRefRe.FindAllStringSubmatch(line, -1) {
+		out = append(out, m[1])
 	}
-	var out [][]string
 	for _, m := range keyRefRe.FindAllStringSubmatch(line, -1) {
-		if tracker.IssueKey(m[1]).Project() == project {
-			out = append(out, m)
+		if project != "" && tracker.IssueKey(m[1]).Project() == project {
+			out = append(out, m[1])
 		}
+	}
+	for _, m := range itemRefRe.FindAllStringSubmatch(line, -1) {
+		out = append(out, m[1])
 	}
 	return out
 }
@@ -156,22 +160,10 @@ func dependencies(text, project string) (refs, unverifiable []string) {
 				unverifiable = append(unverifiable, string(k))
 			}
 		}
-		for _, m := range issueRefRe.FindAllStringSubmatch(line, -1) {
-			if !seen[m[1]] {
-				seen[m[1]] = true
-				refs = append(refs, m[1])
-			}
-		}
-		for _, m := range keyMatches(line, project) {
-			if !seen[m[1]] {
-				seen[m[1]] = true
-				refs = append(refs, m[1])
-			}
-		}
-		for _, m := range itemRefRe.FindAllStringSubmatch(line, -1) {
-			if !seen[m[1]] {
-				seen[m[1]] = true
-				refs = append(refs, m[1])
+		for _, ref := range itemRefs(line, project) {
+			if !seen[ref] {
+				seen[ref] = true
+				refs = append(refs, ref)
 			}
 		}
 	}
