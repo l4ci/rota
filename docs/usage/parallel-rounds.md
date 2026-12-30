@@ -1661,7 +1661,9 @@ When the policy covers a merge and no approval is on record, the gate exits 4 an
   issue when it has no PR) and exits 4 with the escalation id in `data`. Keep working other slots. Run
   `rota round escalate check`; once the reply is in, re-run the gate with `--approval <id>`. A reply
   approves when its first word is `approve`, `approved`, `yes` or `lgtm`, or its first two are `ship it`.
-  Anything else holds the merge (`approval declined`) and the slot waits for you.
+  Anything else holds the merge (`approval declined`) and the slot waits for you. Only the answer to
+  the approval request counts. While another question is pending on the thread, the gate posts no
+  request and warns you: answer that question first, then re-run with `--escalate`.
 - **Answer at the keyboard.** Re-run with `--confirm --confirm-note "<the answer, quoted>"`.
 
 `--approval`, `--escalate` and `--confirm` are mutually exclusive. An approval belongs to the thread,

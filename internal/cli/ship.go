@@ -502,7 +502,7 @@ func shipPRMerge(fs *flag.FlagSet) RunFunc {
 				return refusalOf(res, err)
 			}
 			req.Thread = func() (landing.ApprovalThread, error) {
-				return landing.ApprovalThread{Kind: "pr", Number: pr, Title: fmt.Sprintf("Merge approval: PR #%d", pr)}, nil
+				return landing.ApprovalThread{Kind: "pr", Number: pr, Title: landing.ApprovalTitle(fmt.Sprintf("PR #%d", pr))}, nil
 			}
 			return clearMerge(c, policy, "PR "+args[0], conf, req, files, jsonx.Obj("pr", pr))
 		}

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/tracker"
@@ -25,8 +26,13 @@ func seedEscalations(t *testing.T, root string, list ...map[string]any) {
 	write(t, filepath.Join(root, ".rota", "workers.json"), string(b))
 }
 
+// escEntry is a merge approval request, under the title --escalate gives it.
 func escEntry(id, kind string, n int, status, answer string) map[string]any {
-	e := map[string]any{"id": id, "kind": kind, "number": n, "title": "Merge approval", "commentId": "1",
+	title := fmt.Sprintf("Merge approval: PR #%d", n)
+	if kind == "issue" {
+		title = fmt.Sprintf("Merge approval: w1 (w1/%d-x)", n)
+	}
+	e := map[string]any{"id": id, "kind": kind, "number": n, "title": title, "commentId": "1",
 		"sentAt": "2026-10-03T09:00:00Z", "notified": false, "status": status}
 	if status == "answered" {
 		e["answer"] = map[string]any{"commentId": "2", "author": "maint", "body": answer, "seenAt": "2026-10-03T09:30:00Z"}
@@ -156,6 +162,39 @@ func TestPRMergeEscalate(t *testing.T) {
 	}
 	if gateAudit(t, root) != nil {
 		t.Error("a refusal audited")
+	}
+}
+
+// Another question on the PR is not the approval request: --escalate neither
+// hands it out nor posts beside it, and its "yes" never merges.
+func TestPRMergeOtherQuestionIsNotTheApproval(t *testing.T) {
+	root, deps, f, th := prMergeProject(t, map[string]any{"mergeApproval": "all"})
+	other := func(status string) {
+		e := escEntry("e1", "pr", 10, status, "yes")
+		e["title"] = "Drop the old flag?"
+		seedEscalations(t, root, e)
+	}
+	refuse := func(status string) {
+		t.Helper()
+		code, _, msg := a8RunWith(t, deps, root, "ship", "pr-merge", "10", "--approval", "e1")
+		if code != 2 || !strings.Contains(msg, "Drop the old flag?") || len(f.merged) != 0 || gateAudit(t, root) != nil {
+			t.Errorf("%s question as approval: exit %d %q merged %v audit %v", status, code, msg, f.merged, gateAudit(t, root))
+		}
+	}
+	other("pending")
+	o := trRunWith(t, deps, root, "", "--json", "ship", "pr-merge", "10", "--escalate")
+	d, _ := envelope(t, o.stdout)["data"].(map[string]any)
+	if o.code != 4 || d["blockedBy"] != "manual gate" || d["escalation"] != nil || posts(th) != 0 ||
+		!strings.Contains(o.stderr, "e1") || !strings.Contains(o.stderr, "Drop the old flag?") {
+		t.Errorf("escalate beside another question: exit %d %v posts %d stderr %s", o.code, d, posts(th), o.stderr)
+	}
+	refuse("pending")
+	other("answered")
+	refuse("answered")
+	// once the question is answered, --escalate asks for the merge itself
+	code, d, _ := a8RunWith(t, deps, root, "ship", "pr-merge", "10", "--escalate")
+	if e, _ := d["escalation"].(map[string]any); code != 4 || e["id"] != "e2" || e["title"] != "Merge approval: PR #10" || posts(th) != 1 {
+		t.Errorf("escalate after the answer: %d %v posts %d", code, d, posts(th))
 	}
 }
 
