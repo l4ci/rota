@@ -1073,13 +1073,23 @@ func (e Env) transferBundleIssueSteps(ctx context.Context, root string, be Board
 	tolerate := tolerateMissing(&res.Warnings, id)
 	claim := marker.ClaimID(from, run.rnd)
 	branch, head := "", ""
+	var bundle []string
 	if s := run.holder; s != nil {
+		bundle = s.Bundle()
 		claim = strutil.FirstNonEmpty(s.ClaimID(), claim)
 		branch, head = s.Branch(), e.headLine(ctx, s.Worktree(), "HEAD")
 	} else {
+		bundle = run.holderRec.Bundle
 		claim = strutil.FirstNonEmpty(run.holderRec.ClaimID, claim)
 		branch = run.holderRec.Branch
 		head = e.queuedHead(ctx, root, branch)
+	}
+	afterState := []step{{name: "needs-human label", skip: func() bool { return run.it.Closed }, do: func() error {
+		return wrap(e.Forge.AddLabels(ctx, run.it.IssueKey(), []string{e.NeedsHuman}, true))
+	}}}
+	if run.promote {
+		// Before the promotion: after it, a retry no longer finds the lead here.
+		afterState = append(afterState, e.startClockStep(root, bundle[0]))
 	}
 	return e.giveBackSteps(ctx, slotRelease{
 		cause: releaseBundle, root: root, be: be, slot: from, id: id, claimID: claim,
@@ -1095,11 +1105,7 @@ func (e Env) transferBundleIssueSteps(ctx context.Context, root string, be Board
 				return wrap(tolerate("handoff comment", err))
 			}},
 		},
-		afterState: []step{
-			{name: "needs-human label", skip: func() bool { return run.it.Closed }, do: func() error {
-				return wrap(e.Forge.AddLabels(ctx, run.it.IssueKey(), []string{e.NeedsHuman}, true))
-			}},
-		},
+		afterState: afterState,
 		finish: &step{name: "leave the bundle", do: func() error {
 			if run.promote {
 				return wrap(worker.PromoteBundleLead(root, id))

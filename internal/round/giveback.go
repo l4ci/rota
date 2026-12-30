@@ -236,8 +236,8 @@ func (e Env) giveBackSteps(ctx context.Context, r slotRelease, out *released) []
 	}})
 }
 
-// startClockStep starts the clock of an item a slot was just given, by assign
-// or transfer. An item whose clock still runs keeps it.
+// startClockStep starts the clock of an item that becomes a slot's task, by
+// assign, transfer or bundle promotion. An item whose clock still runs keeps it.
 func (e Env) startClockStep(root, id string) step {
 	return step{name: "start the item clock", do: func() error {
 		return worker.RecordItemStart(root, worker.NormID(id), e.now())

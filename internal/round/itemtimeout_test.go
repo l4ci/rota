@@ -124,6 +124,38 @@ func TestItemClockStartsWhenATransferUnparksTheItem(t *testing.T) {
 	}
 }
 
+// The member promoted when its lead goes to the human is the slot's task from
+// then on, so its clock starts there.
+func TestItemClockStartsForAPromotedBundleMember(t *testing.T) {
+	f := newMoveFx(t)
+	f.bundled(t, "15", "16")
+	f.now = f.now.Add(5 * time.Hour)
+	if _, err := f.transfer("12", HumanTarget, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.slot("ben").Task(); got != "15" {
+		t.Fatalf("ben holds %q, want the promoted 15", got)
+	}
+	reg := worker.LoadRegistryTolerant(f.root)
+	if at, ok := reg.ItemStart("15"); !ok || !at.Equal(f.now.Truncate(time.Second)) {
+		t.Errorf("clock of 15: got %v %v, want the promotion's time %v", at, ok, f.now)
+	}
+	for _, id := range []string{"12", "16"} {
+		if at, ok := reg.ItemStart(id); ok {
+			t.Errorf("%s has a clock: %v", id, at)
+		}
+	}
+	f.env.Round.ItemTimeoutMinutes = 120
+	f.now = f.now.Add(3 * time.Hour)
+	rep, err := f.env.Status(bg, f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasKind(kinds(rep.Findings)["ben"], ItemTimeout) {
+		t.Errorf("ben is past the cap on 15: %+v", rep.Findings)
+	}
+}
+
 // The timeout park resolves the lease holder through Env.Getenv, not the
 // process environment.
 func TestItemTimeoutApplyReadsHolderFromEnvGetenv(t *testing.T) {
