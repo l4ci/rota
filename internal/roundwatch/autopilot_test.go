@@ -403,3 +403,118 @@ func TestQuestionReadErrorKeepsTickOutcome(t *testing.T) {
 		})
 	}
 }
+
+// newsRun runs an autopilot watch whose second forge poll moves the entry k
+// from one value to another (empty is absent) and whose Seen and Mark share one record, as the CLI wires them.
+func newsRun(t *testing.T, k Key, from, to string, second func() (roundtick.Result, error)) (AutopilotResult, int) {
+	t.Helper()
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	seen, polls := Snapshot{}, 0
+	env := fc.env(quietWait, empty, func() Snapshot {
+		v := to
+		if polls++; polls == 1 {
+			v = from
+		}
+		if v == "" {
+			return Snapshot{}
+		}
+		return Snapshot{k: v}
+	})
+	env.Seen = func() Snapshot { return merge(seen, nil) }
+	env.Mark = func(s Snapshot) { seen = merge(seen, s) }
+	calls := 0
+	res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: time.Hour, Poll: time.Minute, ForgeEvery: time.Minute}, AutopilotOpts{
+		Tick: func() (roundtick.Result, error) {
+			if calls++; calls == 2 {
+				return second()
+			}
+			return roundtick.Result{}, nil
+		},
+		Poll: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res, calls
+}
+
+// No tick reports support entries or escalation answers, and Run has already
+// taken them as seen: the watch must return them or they are lost.
+func TestAutopilotReturnsNewsNoTickReports(t *testing.T) {
+	quiet := func() (roundtick.Result, error) { return roundtick.Result{}, nil }
+	stored, checked := Key{Kind: KindEscalation, ID: "e1"}, EscalationStatusKey("e1")
+	for _, c := range []Change{
+		{Key: SupportKey("7", SupportPROpened), To: "aaa111"},
+		{Key: checked, From: "pending", To: "answered"},
+		{Key: checked, From: "pending", To: "timed-out"},
+		{Key: stored, From: "pending", To: "answered"},
+	} {
+		res, calls := newsRun(t, c.Key, c.From, c.To, quiet)
+		if want := []Change{c}; res.Reason != ReasonChange || !reflect.DeepEqual(res.Changes, want) || res.Waited != time.Minute || calls != 2 {
+			t.Errorf("%s: reason %s changes %+v after %s and %d ticks, want %+v after the closing tick", c.Key, res.Reason, res.Changes, res.Waited, calls, want)
+		}
+	}
+	for _, c := range []Change{
+		// The tick acts on these itself.
+		{Key: PRStateKey("ben"), To: "new"},
+		{Key: Key{Kind: KindSlotPR, ID: "ben"}, To: "new"},
+		{Key: ReviewKey("ben"), To: "new"},
+		{Key: GateKey, From: "ben"},
+		// The orchestrator's own send, and a forge read that failed.
+		{Key: stored, To: "pending"},
+		{Key: checked, To: "pending"},
+		{Key: checked, From: "pending"},
+	} {
+		if res, _ := newsRun(t, c.Key, c.From, c.To, quiet); res.Reason != ReasonHeartbeat || len(res.Changes) != 0 {
+			t.Errorf("%+v: reason %s changes %+v, want a quiet heartbeat", c, res.Reason, res.Changes)
+		}
+	}
+}
+
+func TestAutopilotKeepsNewsAcrossClosingTickOutcomes(t *testing.T) {
+	k := SupportKey("7", SupportPROpened)
+	for _, tc := range []struct {
+		reason string
+		tick   roundtick.Result
+		err    error
+	}{
+		{reason: ReasonChange, err: errors.New("forge: 502")},
+		{reason: ReasonStopped, err: roundtick.ErrStopped},
+		{reason: ReasonStopped, tick: roundtick.Result{Stopped: roundtick.ErrStopped}},
+	} {
+		res, _ := newsRun(t, k, "", "aaa111", func() (roundtick.Result, error) { return tc.tick, tc.err })
+		if res.Reason != tc.reason || len(res.Changes) != 1 || res.Changes[0].Key != k {
+			t.Errorf("%s (%v): news lost: %+v", tc.reason, tc.err, res)
+		}
+	}
+}
+
+// The forge read that finds an answer also stores it, so only that read can
+// report it. A slot that wakes the same wait must not hide the answer.
+func TestAnswerFoundAtTheStartOfAWaitOutlivesASlotWake(t *testing.T) {
+	want := []Change{{Key: EscalationStatusKey("e1"), From: "pending", To: "answered"}}
+	setup := func() Env {
+		fc := &fakeClock{now: time.Unix(0, 0)}
+		stored := "pending"
+		return fc.env(func(time.Duration) (*SlotNews, error) { return &SlotNews{Slot: "ben", State: "done"}, nil },
+			func() Snapshot { return Snapshot{{Kind: KindEscalation, ID: "e1"}: stored} },
+			func() Snapshot {
+				if stored != "pending" { // escalation.Check reads open entries only
+					return Snapshot{}
+				}
+				stored = "answered"
+				return Snapshot{EscalationStatusKey("e1"): stored}
+			})
+	}
+	o := Opts{Heartbeat: time.Hour, Poll: time.Minute, ForgeEvery: time.Minute}
+	res, err := Run(context.Background(), setup(), o)
+	if err != nil || res.Reason != ReasonChange || !reflect.DeepEqual(res.Changes, want) {
+		t.Errorf("plain watch: %+v %v, want %+v", res, err, want)
+	}
+	auto, err := RunAutopilot(context.Background(), setup(), o, AutopilotOpts{
+		Tick: func() (roundtick.Result, error) { return roundtick.Result{}, nil }, Poll: time.Minute,
+	})
+	if err != nil || auto.Reason != ReasonChange || !reflect.DeepEqual(auto.Changes, want) {
+		t.Errorf("autopilot: %+v %v, want %+v", auto.Result, err, want)
+	}
+}

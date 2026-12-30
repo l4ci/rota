@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/l4ci/rota/internal/escalation"
 	"github.com/l4ci/rota/internal/roundtick"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -56,8 +57,9 @@ type AutopilotResult struct {
 }
 
 // RunAutopilot is `round watch --autopilot`: tick first, then wait, tick on
-// every wake, and return for new attention, a completed merge (under train
-// fill), a stop, a failed tick or the heartbeat. Fill progress stays quiet.
+// every wake, and return for new attention, support or escalation news, a
+// completed merge (under train fill), a stop, a failed tick or the heartbeat.
+// Fill progress stays quiet.
 //
 // One switch classifies every tick, the closing one after the heartbeat
 // included. An interrupted watch runs no closing tick: a tick can merge and
@@ -150,9 +152,12 @@ func watchLanding(local func() Snapshot, l Landing, running bool) func() Snapsho
 func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *[]roundtick.Action) (answer AutopilotResult, runErr error) {
 	started := env.Now()
 	deadline := started.Add(o.Heartbeat)
-	var question *Result // a consumed arrival must survive every return below
+	// What Run consumed must survive every return below.
+	var question *Result
+	var news []Change
 	defer func() {
 		answer.Waited = env.Now().Sub(started)
+		answer.Changes = news
 		if question != nil {
 			answer.Slot = question.Slot
 		}
@@ -162,9 +167,9 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 		var typed []string
 		var qerr error
 		if question == nil && env.Questions != nil {
-			var news *SlotNews
-			if news, typed, qerr = env.Questions(); news != nil {
-				question = &Result{Reason: ReasonSlot, Slot: news}
+			var asked *SlotNews
+			if asked, typed, qerr = env.Questions(); asked != nil {
+				question = &Result{Reason: ReasonSlot, Slot: asked}
 			}
 		}
 		waking := tr
@@ -188,7 +193,7 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 			return AutopilotResult{Result: Result{Reason: ReasonInterrupt}, Tick: &tr}, nil
 		case question != nil:
 			return AutopilotResult{Result: *question, Tick: &tr}, nil
-		case wakes(waking, a.TrainFill):
+		case wakes(waking, a.TrainFill) || len(news) > 0:
 			return AutopilotResult{Result: Result{Reason: ReasonChange}, Tick: &tr}, nil
 		case left <= 0:
 			return AutopilotResult{Result: Result{Reason: ReasonHeartbeat}, Tick: &tr}, nil
@@ -218,13 +223,31 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 			question = &res
 			continue
 		}
+		news = slices.DeleteFunc(res.Changes, func(c Change) bool { return !untickedNews(c) })
+		if len(news) > 0 {
+			continue
+		}
 		// A slot the orchestrator already knows about wakes Run at once: the
 		// pause keeps the loop from spinning on it.
 		env.Sleep(ctx, a.Poll)
 	}
 }
 
-// wakes is the autopilot's wake rule: a new attention item, or a completed
+// untickedNews reports a change that no tick reports and the next wait would
+// take as known: a support entry, or an escalation that was answered or timed
+// out. The orchestrator's own send (to pending) and an entry a failed forge
+// read left out (to nothing) are no news.
+func untickedNews(c Change) bool {
+	switch c.Key.Kind {
+	case KindSupport:
+		return true
+	case KindEscalation, KindEscalationStatus:
+		return c.To != "" && c.To != escalation.StatusPending
+	}
+	return false
+}
+
+// wakes is the tick's part of the wake rule: a new attention item, or a completed
 // merge when train fill is on.
 func wakes(tr roundtick.Result, trainFill bool) bool {
 	return len(tr.New) > 0 || trainFill && len(merges(tr)) > 0
