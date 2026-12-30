@@ -37,7 +37,7 @@ func usageReason(m keepstate.UsageHandoff, threshold int, path string) string {
 }
 
 // UsageMarker finds the newest usage handoff written at or after since in the
-// session files whose cwd is the project root (D4).
+// session files that belong to the project root (D4).
 func UsageMarker(commonDir, root string) func(since time.Time) (keepstate.UsageHandoff, bool) {
 	return func(since time.Time) (keepstate.UsageHandoff, bool) {
 		// Ranked by the handoff's own time, so a newer session with no handoff
