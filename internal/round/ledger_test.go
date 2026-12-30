@@ -11,6 +11,7 @@ import (
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/harness"
+	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/rotastatetest"
@@ -63,6 +64,58 @@ func TestAssignAppendsLedger(t *testing.T) {
 	if n != 1 {
 		t.Errorf("%d assign entries after a resume, want 1", n)
 	}
+}
+
+// A failed dispatch wrote no row, so the resume that delivers the brief still
+// owes it, with the account and headroom the first call would have recorded.
+func TestAssignResumedAfterDispatchFailureAppendsItsRowOnce(t *testing.T) {
+	f := newAssignFixture(t)
+	fail := true
+	f.wire(func(w *worker.Env) {
+		w.NewHost = func(host.Kind) host.Host {
+			if fail {
+				return &failingHost{hostFake: f.host}
+			}
+			return f.host
+		}
+	})
+	login := t.TempDir() // the resume checks the login of the account the slot is on
+	if err := os.WriteFile(filepath.Join(login, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"t"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.pool(t, strings.Replace(poolCfg, "/nowhere", login, 1), map[string]float64{"a": 10, "c1": 90, "c2": 90})
+	if _, err := f.assign("12", "ben", nil); err == nil {
+		t.Fatal("dispatch failure must surface")
+	}
+	if rows := assignRows(t, f.root); len(rows) != 0 {
+		t.Fatalf("an undelivered assign wrote %+v", rows)
+	}
+	fail = false
+	for range 2 { // the resume, then a repeat of the delivered assignment
+		if _, err := f.assign("12", "ben", nil); err != nil {
+			t.Fatal(err)
+		}
+		rows := assignRows(t, f.root)
+		if len(rows) != 1 {
+			t.Fatalf("%d assign rows after the resume, want 1", len(rows))
+		}
+		if e := rows[0]; e.Issue != "12" || e.Slot != "ben" || e.Account != "a" {
+			t.Errorf("entry = %+v", e)
+		}
+		if h, ok := rows[0].Headroom(); !ok || h != 90 {
+			t.Errorf("headroom = %v %v, want 90", h, ok)
+		}
+	}
+}
+
+func assignRows(t *testing.T, root string) (rows []ledger.Entry) {
+	t.Helper()
+	for _, e := range ledgerKinds(t, root) {
+		if e.Kind == ledger.KindAssign {
+			rows = append(rows, e)
+		}
+	}
+	return rows
 }
 
 func TestAssignRefusedAppendsNothing(t *testing.T) {
@@ -251,6 +304,15 @@ func TestAssignAndTransferFailWhenTheLedgerRowIsNotWritten(t *testing.T) {
 		_, err := f.assign("12", "ben", nil)
 		if err == nil || !strings.Contains(err.Error(), "is assigned to ben, but the round ledger row was not written") {
 			t.Fatalf("want a ledger failure naming the landed half, got %v", err)
+		}
+		if err := os.Remove(ledger.Path(f.root)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.assign("12", "ben", nil); err != nil {
+			t.Fatal(err)
+		}
+		if rows := assignRows(t, f.root); len(rows) != 1 {
+			t.Errorf("%d assign rows after the retry, want the one still owed", len(rows))
 		}
 	})
 	t.Run("transfer", func(t *testing.T) {

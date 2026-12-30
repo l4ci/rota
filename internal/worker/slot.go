@@ -542,6 +542,7 @@ func (s *Slot) Bind(b Binding) {
 		s.endInboxAssignment()
 		s.endAssignment()
 		s.o.Delete("findingStart")
+		s.SetAssignRowOwed(false)
 		if len(s.Relays()) > 0 {
 			// The last assignment's: the dispatch archives them, then resets the log.
 			s.o.Set("relaysEnded", true)
@@ -582,7 +583,7 @@ func (s *Slot) Unbind() {
 	s.o.Set("task", nil)
 	s.endAssignment()
 	s.resetAssignmentSession()
-	for _, k := range []string{"prMerged", "claimId", "kind", "kindSource", "tier", "model", "tierReason", "smokeSection", "attempt", "attemptBase", "bundle", "issues", "reviewNoFindings", "heartbeatAt", "finding", "findingStart", "awaitingDone"} {
+	for _, k := range []string{"prMerged", "claimId", "kind", "kindSource", "tier", "model", "tierReason", "smokeSection", "attempt", "attemptBase", "bundle", "issues", "reviewNoFindings", "heartbeatAt", "finding", "findingStart", "awaitingDone", assignRowOwedKey} {
 		s.o.Delete(k)
 	}
 }
@@ -599,6 +600,21 @@ func (s *Slot) SetAwaitingDone(v bool) {
 		return
 	}
 	s.o.Delete("awaitingDone")
+}
+
+const assignRowOwedKey = "assignRowOwed"
+
+// AssignRowOwed says the slot's binding has no ledger assign row yet: the row
+// is written once the brief is delivered, which a resumed assign may do.
+func (s *Slot) AssignRowOwed() bool { return jsonx.Bool(s.o, assignRowOwedKey) }
+
+// SetAssignRowOwed records or clears the mark.
+func (s *Slot) SetAssignRowOwed(v bool) {
+	if v {
+		s.o.Set(assignRowOwedKey, true)
+		return
+	}
+	s.o.Delete(assignRowOwedKey)
 }
 
 // Park unbinds the slot, marks it idle and puts it back on its park branch and

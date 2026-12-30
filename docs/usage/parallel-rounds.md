@@ -1877,7 +1877,8 @@ tab is gone; a slot whose worktree has uncommitted changes is left alone.
 If `.rota/workers.json` exists but does not parse, every verb that writes it refuses (`fix or remove it,
 rota will not overwrite it`) instead of starting from an empty pool. A verb that records a round event
 (`round assign`, `round transfer`, `round report`) exits non-zero when its `.rota/ledger.jsonl` row cannot
-be written, and the message says the assign, transfer or report itself did happen.
+be written, and the message says the assign, transfer or report itself did happen. Repeating a
+`round assign` that failed this way, or at the dispatch, writes the missing row.
 
 ## Adopting work another tool started
 
