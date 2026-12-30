@@ -21,9 +21,9 @@ Per resolved item (match by keyword overlap between task and item title; leave i
    rota item complete <ID> --commit <commit-hash>
    ```
 
-3. **Commit by name.** No directory-wide `git add .rota/`:
+3. **Commit by name.** The close writes more than the backlog. Stage each path `git status --porcelain -uall` lists that is one of rota's own backlog files (the list in `sibling-sweep.md`) or the removed `.rota/plans/<key>.md`. No directory-wide `git add .rota/`:
 
    ```bash
-   git add .rota/BACKLOG.md [.rota/plans/<key>.md …]
+   git add -- <those paths>
    git commit -m "chore: close <IDs>"
    ```

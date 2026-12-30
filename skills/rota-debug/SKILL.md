@@ -161,7 +161,7 @@ printf '%s' "$BODY" | rota ship pr <branch> --title "<short title>" --body-file 
 rota item state <ID> --to needs-review
 ```
 
-Keep the claim (no `rota item release`). **File backend:** `rota item complete <ID> --commit <hash>` instead; never pass `--no-proof` (exit 4 means Step 6 was skipped). Once a PR is open, `rota status rm <branch>`. Without one, keep the entry: `rota ship merge` clears a worktree only while the entry registers it, and `/rota-ship` removes the entry after the merge. In umbrella mode (`umbrella.enabled` and the entry has a non-null `repo`) pass `--repo <repo>` to `status rm`, or the entry leaks into the next `/rota-work` run.
+Keep the claim (no `rota item release`). **File backend:** `rota item complete <ID> --commit <hash>` instead; never pass `--no-proof` (exit 4 means Step 6 was skipped). Then commit as step 3 of `skills/rota-work/file-backend-close.md` says. Once a PR is open, `rota status rm <branch>`. Without one, keep the entry: `rota ship merge` clears a worktree only while the entry registers it, and `/rota-ship` removes the entry after the merge. In umbrella mode (`umbrella.enabled` and the entry has a non-null `repo`) pass `--repo <repo>` to `status rm`, or the entry leaks into the next `/rota-work` run.
 
 ## Step 8 — Report
 
