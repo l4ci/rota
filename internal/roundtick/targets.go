@@ -22,8 +22,10 @@ type trainOutcome struct {
 	// AlreadyMerged are members whose PR was on the base before this train ran.
 	AlreadyMerged []string
 	Culprit       string
-	Verdict       string
-	Detail        string
+	// BuiltOnCulprit are the members that cannot land without the culprit.
+	BuiltOnCulprit []string
+	Verdict        string
+	Detail         string
 	// Done is true when the whole train landed, with no member excluded.
 	Done bool
 	// Excluded are members the pre-filter dropped (a missing PR section):
@@ -127,7 +129,16 @@ func (e Env) trainTargets(ctx context.Context, targets []string, base string) tr
 	out.BaseDue = r.Verdict == landing.GateBaseDue
 	out.AlreadyMerged = r.AlreadyMerged
 	out.Culprit, out.Interaction, out.Unreproduced = r.Culprit, r.Interaction, r.Unreproduced
+	out.BuiltOnCulprit = run.BuiltOnCulprit
 	return out
+}
+
+// refusedOne reports whether the train ended on one member's refusal that does
+// not hold its head. That member is due again next tick, so waiting for the next
+// train would wait on it again; a held one leaves the next train by itself.
+func (tr trainOutcome) refusedOne() bool {
+	return tr.Culprit != "" && len(tr.Landed) == 0 && !tr.BaseDue &&
+		tr.Verdict != landing.GateBaseMoved && !landing.ClassifyVerdict(tr.Verdict).HoldHead
 }
 
 // failedVerdict keeps a refusal's verdict, but drops a result from a run

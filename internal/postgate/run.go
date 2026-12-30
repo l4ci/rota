@@ -52,12 +52,15 @@ type GateRun struct {
 
 // TrainRun retains the train result and any failed bookkeeping or report steps.
 type TrainRun struct {
-	Result   landing.TrainResult
-	Err      error
-	Refused  bool
-	Book     []Failure
-	Warnings []string
-	Cleanup  []CleanupResult
+	Result  landing.TrainResult
+	Err     error
+	Refused bool
+	// BuiltOnCulprit names the targets that cannot land without the culprit's
+	// commits, when the train named a culprit and landed nothing.
+	BuiltOnCulprit []string
+	Book           []Failure
+	Warnings       []string
+	Cleanup        []CleanupResult
 }
 
 // Result contains the run selected by Request.
@@ -126,6 +129,9 @@ func (e Env) Run(ctx context.Context, root string, req Request) Result {
 		}
 		r.CulpritGate = g
 		run.Result = r
+		if len(r.Landed) == 0 {
+			run.BuiltOnCulprit = e.builtOnCulprit(ctx, root, o, targets, r)
+		}
 	}
 	for _, g := range trainReports(issues, r) {
 		run.Warnings = append(run.Warnings, e.report(ctx, root, g)...)
@@ -239,6 +245,53 @@ func trainCulprit(issues map[string]string, targets map[string]GateTarget, r lan
 		g.Err = fmt.Sprintf("train refused: %s", r.Verdict)
 	}
 	return g
+}
+
+// builtOnCulprit lists the targets whose branch shares commits with the culprit's
+// that the base lacks, unless the culprit is the one built on them. A target git
+// cannot answer for is listed too: landing it might land the refused commits.
+func (e Env) builtOnCulprit(ctx context.Context, root string, o TrainOpts, targets map[string]GateTarget, r landing.TrainResult) []string {
+	repo := git.Repo{Dir: root, Runner: e.Git}
+	remote, _ := e.Book.Remote(ctx, root)
+	ref := func(branch, pr string) string {
+		if pr != "" {
+			return remote + "/" + branch // what the train merges
+		}
+		return branch
+	}
+	culprit, base := r.CulpritGate, ref(o.Base, r.CulpritGate.PR)
+	builtOn := func(t GateTarget) bool {
+		if t.Branch == "" || culprit.Branch == "" {
+			return true
+		}
+		head, refused := ref(t.Branch, t.PR), ref(culprit.Branch, culprit.PR)
+		shared, err := repo.Run(ctx, "merge-base", "--all", head, refused)
+		if err != nil || shared.ExitCode > 1 {
+			return true
+		}
+		if shared.ExitCode == 1 { // no common history
+			return false
+		}
+		args := append([]string{"rev-list", "--max-count=1", "^" + base}, strings.Fields(shared.Stdout)...)
+		if unlanded, ok, err := repo.Output(ctx, args...); err != nil || !ok {
+			return true
+		} else if unlanded == "" {
+			return false
+		}
+		under, err := repo.IsAncestor(ctx, head, refused)
+		if err != nil || !under {
+			return true
+		}
+		same, err := repo.IsAncestor(ctx, refused, head)
+		return err != nil || same
+	}
+	var out []string
+	for _, name := range o.Targets {
+		if name != r.Culprit && builtOn(targets[name]) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // resolveHead preserves the no-remote boundary and resolves the same branch

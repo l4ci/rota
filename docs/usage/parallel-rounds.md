@@ -769,11 +769,15 @@ Older background records and failures before a checked head is available use the
 planned head; records without a head keep their conservative hold.
 An interaction holds every member it
 names: a new head on one releases only that one (see [Merge train](#merge-train) for releasing the others). A train member skipped because
-another member failed can still run, and so can every member of a train whose red did not reproduce (`TRAIN-FAIL unreproduced`). Temporary refusals such as a busy gate,
+another member failed can still run on the next tick, and so can every member of a train whose red did not reproduce (`TRAIN-FAIL unreproduced`). Temporary refusals such as a busy gate,
 forge trouble, train order, missing CI or a verification timeout retry on the
 next tick without a push. Configuration, approval and assignment refusals
 (`ci-config-changed`, `no-verify`, `stale-attempt`) also retry: those conditions
-can change without changing the PR head. The first `gate-failed` report for a
+can change without changing the PR head. When one member's refusal of this kind
+ends a train before anything landed (a recorded FAIL verdict, a partial outcome, an
+order conflict), the autopilot reports that member and lands the others without it
+in the same tick. A member built on the refused branch waits, because landing it
+would land the refused commits. The first `gate-failed` report for a
 held head and later reports all say to push a new head to retry.
 
 `rota worker dispatch` and `--relay` check what is on the prompt line before they type. A typed human

@@ -477,6 +477,120 @@ func TestTrainFailureLandsSkipsAndHolds(t *testing.T) {
 	}
 }
 
+// A member refused for its record or its merge order keeps its head, so it is
+// due again on every tick: the others land without it in the same pass.
+func TestTrainRefusedMemberLeavesTheRestToLand(t *testing.T) {
+	for _, v := range []string{landing.GateVerdictBlocked, landing.GateOutcomeOpen, landing.GateOrder, landing.GateProvenanceFail} {
+		t.Run(v, func(t *testing.T) {
+			// b and d are refused; a and c pass.
+			f := &fake{slots: []Slot{
+				{Name: "a", State: "done", PR: "#1"}, {Name: "b", State: "done", PR: "#2"},
+				{Name: "c", State: "done", PR: "#3"}, {Name: "d", State: "done", PR: "#4"}}}
+			f.trainOut = refuseMembers(v, "b", "d")
+			e := f.env()
+			e.Cap = 4
+			e.Head = func(_ context.Context, target string) (string, error) { return target + ":head", nil }
+			r, err := Run(context.Background(), e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mergedTargets(r); !slices.Equal(got, []string{"a", "c"}) {
+				t.Fatalf("merged %v after trains %v, want a and c", got, f.trained)
+			}
+			if got := needs(r, "gate-failed"); len(got) != 2 || !strings.HasPrefix(got[0], "b:") || !strings.HasPrefix(got[1], "d:") {
+				t.Fatalf("needsYou %+v, want b and d as gate-failed", r.NeedsYou)
+			}
+			if len(r.Held)+len(r.FailedHeads) != 0 {
+				t.Fatalf("held %v failedHeads %v: a corrected record must land without a push", r.Held, r.FailedHeads)
+			}
+			if want := [][]string{{"main", "a", "b", "c", "d"}, {"main", "a", "c", "d"}, {"main", "a", "c"}}; !reflect.DeepEqual(f.trained, want) {
+				t.Fatalf("trains %v, want %v", f.trained, want)
+			}
+		})
+	}
+}
+
+// The last member left is gated alone, as a lone target always is.
+func TestTrainRefusedMemberLeavesOneToTheGate(t *testing.T) {
+	f := &fake{queued: []string{"#1", "#2"}}
+	f.trainOut = refuseMembers(landing.GateOrder, "#1")
+	r, err := Run(context.Background(), f.env())
+	if err != nil || !slices.Equal(f.gated, []string{"main:#2"}) || !slices.Equal(mergedTargets(r), []string{"#2"}) {
+		t.Fatalf("gated %v did %+v err %v, want #2 gated alone and merged", f.gated, r.Did, err)
+	}
+}
+
+// Landing a branch built on the refused one would land the refused commits.
+func TestTrainMemberBuiltOnTheRefusedOneStaysOut(t *testing.T) {
+	f := &fake{queued: []string{"#1", "#2", "#3"}}
+	refuse := refuseMembers(landing.GateVerdictBlocked, "#1")
+	f.trainOut = func(ts []string) TrainRun {
+		run := refuse(ts)
+		run.BuiltOnCulprit = []string{"#2"}
+		return run
+	}
+	r, err := Run(context.Background(), f.env())
+	if err != nil || !slices.Equal(mergedTargets(r), []string{"#3"}) {
+		t.Fatalf("did %+v err %v, want only #3 merged", r.Did, err)
+	}
+	if got := holdOf(r, "#2"); !strings.Contains(got, "#1") {
+		t.Fatalf("holds %+v, want #2 held because of #1", r.Holds)
+	}
+}
+
+// A red verification costs a full verify, and its culprit is held at its head:
+// the next tick trains the rest.
+func TestTrainRedMemberIsNotRetrainedInTheSamePass(t *testing.T) {
+	f := &fake{queued: []string{"#1", "#2", "#3"}}
+	f.trainOut = refuseMembers(landing.GateVerifyFailed, "#1")
+	r, err := Run(context.Background(), f.env())
+	if err != nil || len(f.trained) != 1 || len(r.Did) != 0 {
+		t.Fatalf("trains %v did %+v err %v, want one train and nothing landed", f.trained, r.Did, err)
+	}
+}
+
+// A wind-down during the first attempt stops the second.
+func TestTrainRestIsHeldAfterAStop(t *testing.T) {
+	f := &fake{queued: []string{"#1", "#2", "#3"}}
+	e := f.env()
+	stopped := false
+	e.Stop = func() error {
+		if stopped {
+			return StopError(true, "")
+		}
+		return nil
+	}
+	refuse := refuseMembers(landing.GateOrder, "#1")
+	f.trainOut = func(ts []string) TrainRun { stopped = true; return refuse(ts) }
+	r, err := Run(context.Background(), e)
+	if err != nil || len(f.trained) != 1 || len(r.Did) != 0 || holdOf(r, "#2") != stopHold || holdOf(r, "#3") != stopHold {
+		t.Fatalf("trains %v did %+v holds %+v err %v, want the rest held by the stop", f.trained, r.Did, r.Holds, err)
+	}
+}
+
+// refuseMembers is a train that refuses the first of bad still in it, and
+// passes without them.
+func refuseMembers(verdict string, bad ...string) func([]string) TrainRun {
+	return func(ts []string) TrainRun {
+		for _, b := range bad {
+			if slices.Contains(ts, b) {
+				return TrainRun{Result: landing.TrainResult{Verdict: verdict, Culprit: b, Err: "refused"}}
+			}
+		}
+		return TrainRun{Result: landing.TrainResult{Verdict: landing.GatePass}}
+	}
+}
+
+func mergedTargets(r Result) []string {
+	var out []string
+	for _, a := range r.Did {
+		if a.Action == ActionMerge {
+			out = append(out, a.Target)
+		}
+	}
+	return out
+}
+
 // A culprit whose name contains a bystander's name (w12 vs w1) must not
 // swallow the bystander: w1 is skipped, never held or escalated.
 func TestTrainCulpritMatchesExactTargetNotSubstring(t *testing.T) {

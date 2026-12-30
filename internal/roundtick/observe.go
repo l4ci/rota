@@ -75,6 +75,11 @@ func (e Env) land(ctx context.Context, r *Result, targets []string, base string)
 	if e.Observe {
 		return nil
 	}
+	return e.landMembers(ctx, targets, base)
+}
+
+// landMembers gates a lone target and trains several.
+func (e Env) landMembers(ctx context.Context, targets []string, base string) []Merged {
 	if len(targets) == 1 {
 		return []Merged{e.gate(ctx, targets[0], base)}
 	}
