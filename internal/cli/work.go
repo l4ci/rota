@@ -16,7 +16,6 @@ import (
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/cycle"
-	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
 	ms "github.com/l4ci/rota/internal/milestone"
@@ -277,9 +276,9 @@ func workStart(fs *flag.FlagSet) RunFunc {
 						Failed("uncommitted changes that cannot move from the current checkout to %s (%s); %s", base, strings.Join(stuck, ", "), advice)
 				}
 			}
-			absent, err := workAbsent(ctx, c.deps().Repo(root), be, start, prefix, own, items)
+			absent, err := backlog.Absent(ctx, c.deps().Repo(root), be, start, own, workIDs(workKept(items)))
 			if err != nil {
-				return Result{}, err
+				return Result{}, gitErr(err)
 			}
 			if len(absent) > 0 {
 				hint := "land " + workHere(cur) + " and update " + base + ", then run work start again"
@@ -686,40 +685,6 @@ func workHere(cur string) string {
 		return "the current checkout"
 	}
 	return cur
-}
-
-// workAbsent is the kept items that a branch cut from start would not hold,
-// counting the swept files own, which are committed there first. Only items in
-// files that git tracks can differ between commits. r.Dir is the project root,
-// at prefix in the work tree.
-func workAbsent(ctx context.Context, r git.Repo, be backlog.Backend, start, prefix string, own []string, items []*workItem) ([]string, error) {
-	if be.Capabilities().IssueIDs {
-		return nil, nil
-	}
-	primary := rotatree.Rel(rotatree.BacklogFile)
-	if tracked, _, err := r.Output(ctx, "ls-files", "--", primary); err != nil {
-		return nil, gitErr(err)
-	} else if tracked == "" && !slices.Contains(own, prefix+primary) {
-		return nil, nil
-	}
-	var corpus strings.Builder
-	for _, name := range rotatree.DoneSources() {
-		var text string
-		var err error
-		if rel := prefix + rotatree.Rel(name); slices.Contains(own, rel) {
-			text, _ = fsio.ReadText(rotatree.File(r.Dir, name))
-		} else if text, _, err = r.Output(ctx, "show", start+":"+rel); err != nil {
-			return nil, gitErr(err)
-		}
-		corpus.WriteString(text + "\n")
-	}
-	var absent []string
-	for _, id := range workIDs(workKept(items)) {
-		if _, _, ok := backlog.FindOrigin(corpus.String(), id); !ok {
-			absent = append(absent, id)
-		}
-	}
-	return absent, nil
 }
 
 // workArtifactNames is "design", "plan" or "design and plan" for paths.

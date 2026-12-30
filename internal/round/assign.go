@@ -613,6 +613,11 @@ func (e Env) planAssign(ctx context.Context, root string, be Board, o AssignOpts
 	if err != nil {
 		return run, false, err
 	}
+	if !resuming { // a resumed slot keeps the branch it has
+		if err := e.absentRefusal(ctx, root, be, slot, from, append([]string{id}, res.Bundle...)); err != nil {
+			return run, false, err
+		}
+	}
 
 	res.SmokeSection, err = e.reserveSmokeSection(ctx, root, be, reg, set.SmokeDir, set.Roster, id, agent)
 	if err != nil {

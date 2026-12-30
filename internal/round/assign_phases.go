@@ -9,6 +9,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
@@ -353,6 +354,44 @@ func (e Env) startPointFor(ctx context.Context, root string, be Board, it *backl
 		},
 		fetchBase: func(base string) (string, error) { return e.fetchBase(ctx, root, base) },
 	})
+}
+
+// absentRefusal refuses items that the worker's branch would not hold: the
+// readiness check reads the main checkout, where a capture may be uncommitted.
+// from is startPoint's, "" for the slot's base.
+func (e Env) absentRefusal(ctx context.Context, root string, be Board, slot *worker.Slot, from string, ids []string) error {
+	if be.Capabilities().IssueIDs {
+		return nil // nothing to look up, so no fetch either
+	}
+	fix := "commit the .rota/ backlog files on " + slot.ParkBase()
+	if from == "" {
+		// The slot goes back to the base it was registered with (RouteBase).
+		var err error
+		if from, err = e.Worker.StartBase(root, slot.Name(), slot.ParkBase()); err != nil {
+			return err
+		}
+	} else {
+		fix = "land the .rota/ backlog files on " + from
+	}
+	absent, err := backlog.Absent(ctx, git.Repo{Dir: root, Runner: e.Git}, be, from, nil, ids)
+	if err != nil {
+		return err
+	}
+	// Rota files a review or an interaction item in the main checkout and assigns
+	// it from there: the branch its slot is cut from cannot hold it yet.
+	reg, err := worker.LoadRegistry(root)
+	if err != nil {
+		return err
+	}
+	minted := MintedReviews(root)
+	absent = slices.DeleteFunc(absent, func(id string) bool {
+		_, interaction := reg.IntegrationForItem(id)
+		return interaction || minted[worker.NormID(id)]
+	})
+	if len(absent) == 0 {
+		return nil
+	}
+	return blocked(blockedby.NotReady, "the backlog on %s does not hold %s, so the worker could not read it: %s, then assign again", from, strings.Join(absent, ", "), fix)
 }
 
 // placement is where an issue goes: the registry, the slot that takes it and how.

@@ -81,7 +81,7 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 	}
 	plainBase := base
 	if from == "" {
-		base, err = e.resetBase(root, slot, base)
+		base, err = e.StartBase(root, slot, base)
 		if err != nil {
 			return res, err
 		}
@@ -115,7 +115,7 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 	// parks on it, so they are merged, not unmerged work.
 	home := s.ParkBase()
 	if home != plainBase && len(unmerged) > 0 {
-		pb, err := e.resetBase(root, slot, home)
+		pb, err := e.StartBase(root, slot, home)
 		if err != nil {
 			return res, err
 		}
@@ -202,7 +202,7 @@ func (e Env) ResetFrom(root, slot, task, newBranch, from string, checkOnly bool)
 	// judged against: a milestone's commits would read as its own work later.
 	start := base
 	if from == "" && home != plainBase && newBranch == ParkBranch(slot) {
-		if start, err = e.resetBase(root, slot, home); err != nil {
+		if start, err = e.StartBase(root, slot, home); err != nil {
 			return res, err
 		}
 		res.Base = start
@@ -279,7 +279,7 @@ func (e Env) taskBranchSwitch(root, newBranch, base, start string) (args []strin
 		}
 		return out
 	}
-	// Like resetBase: refresh only a remote-tracking ref that is already known
+	// Like StartBase: refresh only a remote-tracking ref that is already known
 	// (a push, even from this repo, creates it); a failed refresh keeps the old tip.
 	if rev("refs/remotes/"+remoteRef) != "" {
 		e.git(root, "fetch", "-q", name, "--", "refs/heads/"+newBranch+":refs/remotes/"+remoteRef)
@@ -323,10 +323,11 @@ func (e Env) taskBranchSwitch(root, newBranch, base, start string) (args []strin
 	return nil, fmt.Sprintf("REFUSED %s — local %s and %s diverged: merge or reset one onto the other by hand before assigning the issue", newBranch, newBranch, remoteRef), nil
 }
 
-// resetBase refreshes a tracked base before judging the slot's commits. A
+// StartBase is the ref a branch of the slot is cut from when base is its base:
+// it refreshes a tracked base before judging the slot's commits. A
 // support machine's local main can lag landed work. Local cycle branches
 // without an origin counterpart, or ahead of origin, retain their own base.
-func (e Env) resetBase(root, slot, base string) (string, error) {
+func (e Env) StartBase(root, slot, base string) (string, error) {
 	name, err := e.Remote(root)
 	if err != nil {
 		return "", fail(exitcode.ExitRefused, err.Error())

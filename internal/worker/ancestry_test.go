@@ -31,12 +31,12 @@ func TestAncestryErrorOutcomes(t *testing.T) {
 	for _, code := range []int{128, 127} {
 		t.Run(fmt.Sprint(code), func(t *testing.T) {
 			t.Run("reset refuses as unavailable", func(t *testing.T) {
-				_, err := ancestryEnv(code).resetBase(t.TempDir(), "w1", "main")
+				_, err := ancestryEnv(code).StartBase(t.TempDir(), "w1", "main")
 				we, ok := err.(*exitcode.Error)
 				if !ok || we.Exit != exitcode.ExitUnavailable {
 					t.Fatalf("exit %d: %v", code, err)
 				}
-				if base, err := ancestryEnv(1).resetBase(t.TempDir(), "w1", "main"); err != nil || base != "main" {
+				if base, err := ancestryEnv(1).StartBase(t.TempDir(), "w1", "main"); err != nil || base != "main" {
 					t.Fatalf("exit 1 keeps the local base: %q %v", base, err)
 				}
 			})
