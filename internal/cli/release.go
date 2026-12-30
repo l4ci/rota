@@ -61,9 +61,8 @@ func releaseDir(c *Ctx) (string, error) {
 // is only at the umbrella root, never in the sub-repo.
 func releaseConfig(c *Ctx, dir string) any { return c.projectConfig(rootOrDir(dir)) }
 
-// releaseCheckout is where a configured version file and the goreleaser config
-// of the checkout around dir sit: the project root when it is in the same work tree,
-// else (a sub-repo of an umbrella) the top of dir's own.
+// releaseCheckout is where a configured version file sits: the project root when
+// it is in dir's work tree, else (a sub-repo of an umbrella) the top of dir's own.
 func releaseCheckout(c *Ctx, dir string) string {
 	root := rootOrDir(dir)
 	if root == dir {
@@ -77,6 +76,15 @@ func releaseCheckout(c *Ctx, dir string) string {
 		return root
 	}
 	return top
+}
+
+// releaseOrderDir is where the release-order checks look for a goreleaser
+// config: dir when the package there has its own, else the checkout.
+func releaseOrderDir(c *Ctx, dir string) string {
+	if release.Goreleaser(dir) != "" {
+		return dir
+	}
+	return releaseCheckout(c, dir)
 }
 
 // releaseFlagGiven reports whether the user passed --name, even with an empty value.

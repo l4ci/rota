@@ -459,25 +459,33 @@ func TestReleasePushRefusesUnflaggedOnGoreleaser(t *testing.T) {
 	}
 }
 
-// TestReleaseOrderHoldsFromASubdirectory: the goreleaser config sits at the top
-// of the checkout, so both release-order checks look there from any directory.
+// TestReleaseOrderHoldsFromASubdirectory: both release-order checks see the
+// goreleaser config at the top of the checkout and the one of the package the
+// verb runs in.
 func TestReleaseOrderHoldsFromASubdirectory(t *testing.T) {
-	work := newRepo(t, t.TempDir(), "proj", "main")
-	write(t, filepath.Join(work, ".rota", "config.json"), "{}")
-	write(t, filepath.Join(work, ".goreleaser.yaml"), "version: 2\n")
-	write(t, filepath.Join(work, "docs", "a.md"), "a\n")
-	gateRemote(t, work)
-	gittest.Run(t, work, "tag", "v1.2.3")
-	docs := filepath.Join(work, "docs")
-	o := trRun(t, docs, "", append([]string{"--json", "release", "push", "1.2.3"}, gateYes...)...)
-	if o.code != 4 || !strings.Contains(o.stdout, "--tag-only") || gittest.Run(t, work, "ls-remote", "origin") != "" {
-		t.Errorf("unflagged push: %+v", o)
-	}
-	gittest.Run(t, work, "push", "-q", "origin", "v1.2.3")
-	f := releaseForge(releaseNone, nil)
-	o = trRunWith(t, useForge(t, f), docs, "notes", append([]string{"release", "publish", "1.2.3", "--title", "T", "--body-file", "-"}, gateYes...)...)
-	if o.code != 3 || len(releaseWrites(f)) != 0 {
-		t.Errorf("publish before the workflow: %+v, writes %q", o, releaseWrites(f))
+	for _, c := range []struct{ name, dir, cfg string }{
+		{"config at the top", "docs", ".goreleaser.yaml"},
+		{"config in the package", "packages/foo", "packages/foo/.goreleaser.yaml"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			work := newRepo(t, t.TempDir(), "proj", "main")
+			write(t, filepath.Join(work, ".rota", "config.json"), "{}")
+			write(t, filepath.Join(work, c.cfg), "version: 2\n")
+			write(t, filepath.Join(work, c.dir, "a.md"), "a\n")
+			gateRemote(t, work)
+			gittest.Run(t, work, "tag", "v1.2.3")
+			dir := filepath.Join(work, c.dir)
+			o := trRun(t, dir, "", append([]string{"--json", "release", "push", "1.2.3"}, gateYes...)...)
+			if o.code != 4 || !strings.Contains(o.stdout, "--tag-only") || gittest.Run(t, work, "ls-remote", "origin") != "" {
+				t.Errorf("unflagged push: %+v", o)
+			}
+			gittest.Run(t, work, "push", "-q", "origin", "v1.2.3")
+			f := releaseForge(releaseNone, nil)
+			o = trRunWith(t, useForge(t, f), dir, "notes", append([]string{"release", "publish", "1.2.3", "--title", "T", "--body-file", "-"}, gateYes...)...)
+			if o.code != 3 || len(releaseWrites(f)) != 0 {
+				t.Errorf("publish before the workflow: %+v, writes %q", o, releaseWrites(f))
+			}
+		})
 	}
 }
 
