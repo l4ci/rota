@@ -52,7 +52,7 @@ myorg/                 # umbrella root
 └── shared/            # registered sub-repo (independent git)
 ```
 
-To opt back out, run `rota config set umbrella.enabled false` (see [configuration](configuration.md)). The registry file stays intact: entries in `.rota/repos.json` remain on disk, and `rota` stops consulting them until you toggle umbrella mode back on.
+To opt back out, run `rota repo rm <name>` for each registered sub-repo. Umbrella mode ends when the last entry is gone. Each `rm` removes only the registry entry, not the sub-repo or its knowledge, and warns about open items and active streams that still name it. Then run `rota config set umbrella.enabled false`, so that `rota init check` does not warn about an umbrella with no sub-repos. That key alone does not turn umbrella mode off. `rota repo add <path>` turns it back on.
 
 ## The registry: `.rota/repos.json`
 

@@ -1,15 +1,18 @@
 echo "update"
 # The binary under test is stamped with VERSION (see runner.sh), so current is
-# known; ROTA_TEST_LATEST_VERSION skips the network. A binary in $TMP is a
-# script-style install.
+# known; ROTA_TEST_LATEST_VERSION skips the network. A copy in $TMP/tools/bin is
+# what install.sh --prefix $TMP/tools leaves.
+mkdir -p "$TMP/tools/bin"
+cp "$ROTA_BIN" "$TMP/tools/bin/rota"
 CUR="$(tr -d '[:space:]' < "$REPO/VERSION")"
-OUT=$(env ROTA_TEST_LATEST_VERSION=99.0.0 "$ROTA_BIN" --json update) || fail "update exited non-zero"
+OUT=$(env ROTA_TEST_LATEST_VERSION=99.0.0 "$TMP/tools/bin/rota" --json update) || fail "update exited non-zero"
 [ "$(echo "$OUT" | jget data.currentVersion)" = "$CUR" ] || fail "update didn't report the binary's version ($CUR): $OUT"
 [ "$(echo "$OUT" | jget data.latestVersion)" = "99.0.0" ] || fail "update didn't use override latest: $OUT"
 [ "$(echo "$OUT" | jget data.status)" = "behind" ] || fail "update didn't mark behind: $OUT"
 [ "$(echo "$OUT" | jget data.installType)" = "script" ] || fail "update didn't report a script install: $OUT"
-case $(echo "$OUT" | jget data.updateCommand) in *install.sh*"rota skills update") ;; *) fail "update command should rerun install.sh then refresh skills: $OUT" ;; esac
-pass "update reports behind and names the install.sh command"
+case $(echo "$OUT" | jget data.updateCommand) in *install.sh*" --prefix "*"/tools && rota skills update") ;; *) fail "update command should rerun install.sh for the same prefix then refresh skills: $OUT" ;; esac
+rm -rf "$TMP/tools"
+pass "update reports behind and names the install.sh command for its prefix"
 
 OUT=$(env ROTA_TEST_LATEST_VERSION="$CUR" "$ROTA_BIN" --json update) || fail "update exited non-zero"
 [ "$(echo "$OUT" | jget data.status)" = "current" ] || fail "update didn't mark current: $OUT"

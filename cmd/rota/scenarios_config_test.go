@@ -162,7 +162,8 @@ func updFixtures(t *testing.T) {
 			}
 			return d
 		}
-		upd.bin = filepath.Join(harnessTmp, "rota-stamped")
+		// Where install.sh puts it by default, so the plain pipe updates it.
+		upd.bin = filepath.Join(mk("home-none/.local/bin"), "rota-stamped")
 		build := exec.Command("go", "build", "-tags", "rotatest", "-ldflags", "-X "+version.Symbol("Version")+"="+instVersion, "-o", upd.bin, ".")
 		build.Dir = filepath.Join(repoDir, "cmd", "rota")
 		if out, err := build.CombinedOutput(); err != nil {
