@@ -11,6 +11,7 @@ import (
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
+	_ "github.com/l4ci/rota/internal/testiso"
 )
 
 func fakeRota(t *testing.T, dir, name, body string) string {
@@ -125,12 +126,12 @@ func TestInstallPreservesProjectHooksAndWorktreeConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, name := range []string{"custom-hook", "pre-commit"} {
-				got, err := os.Readlink(filepath.Join(dir, name))
-				if err != nil || got != filepath.Join(project, name) {
-					t.Fatalf("%s link = %q, %v", name, got, err)
+				got, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil || string(got) != launcher(filepath.Join(project, name)) {
+					t.Fatalf("%s launcher = %q, %v", name, got, err)
 				}
 			}
-			// A dangling standard hook link becomes runnable without reinstalling.
+			// A standard hook added later runs without reinstalling.
 			fakeRota(t, project, "pre-commit", "echo late-commit")
 			out, err := exec.Command(filepath.Join(dir, "pre-commit")).CombinedOutput()
 			if err != nil || string(out) != "late-commit\n" {
@@ -165,6 +166,157 @@ func TestInstallPreservesProjectHooksAndWorktreeConfig(t *testing.T) {
 				if got := gittest.Run(t, root, "config", "--get", "core.hooksPath"); got != "project-hooks" {
 					t.Fatalf("pool hooksPath = %q", got)
 				}
+			}
+		})
+	}
+}
+
+// hookRepo is a pool checkout and a worker worktree whose paths need shell quoting.
+func hookRepo(t *testing.T) (root, wt string) {
+	t.Helper()
+	base := filepath.Join(gittest.TempDir(t), `it's a "pool"`)
+	root, wt = filepath.Join(base, "main"), filepath.Join(base, "wt")
+	gittest.Init(t, root, "main")
+	gittest.Run(t, root, "commit", "-q", "--allow-empty", "-m", "init")
+	gittest.Run(t, root, "worktree", "add", "-q", "-b", "w", wt)
+	return root, wt
+}
+
+func install(t *testing.T, root, wt string) string {
+	t.Helper()
+	if err := Install(context.Background(), git.Exec, root, wt); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := Directory(context.Background(), git.Exec, wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// oldInstall leaves what installers before the launchers wrote: the saved
+// project path and one symlink per hook.
+func oldInstall(t *testing.T, wt, project string, names ...string) {
+	t.Helper()
+	dir, err := Directory(context.Background(), git.Exec, wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.Write(t, dir, "project-path", project)
+	for _, name := range names {
+		if err := os.Symlink(filepath.Join(project, name), filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gittest.Run(t, wt, "config", "extensions.worktreeConfig", "true")
+	gittest.Run(t, wt, "config", "--worktree", "core.hooksPath", dir)
+}
+
+func commit(t *testing.T, wt string) git.Result {
+	t.Helper()
+	r, err := git.Exec(context.Background(), wt, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "subject")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// husky 9 hooks source a sibling and find the user's hook through $0, so they
+// work only when they start at the project's path.
+func TestForwardedHooksFindTheirFilesThroughArgZero(t *testing.T) {
+	husky := func(t *testing.T, wt string) {
+		for _, name := range []string{"pre-commit", "commit-msg"} {
+			fakeRota(t, filepath.Join(wt, ".husky", "_"), name, `. "$(dirname "$0")/h"`)
+		}
+		gittest.Write(t, wt, ".husky/_/h", `n=$(basename "$0")
+s=$(dirname "$(dirname "$0")")/$n
+[ ! -f "$s" ] && exit 0
+sh -e "$s" "$@"
+`)
+		gittest.Write(t, wt, ".husky/pre-commit", "echo project-pre-commit >&2\n")
+		gittest.Write(t, wt, ".husky/commit-msg", "echo \"project-commit-msg $(cat \"$1\")\" >&2\nexit 1\n")
+	}
+	for name, setup := range map[string]func(t *testing.T, root, wt string){
+		"before install": func(t *testing.T, root, wt string) { husky(t, wt); install(t, root, wt) },
+		"after install":  func(t *testing.T, root, wt string) { install(t, root, wt); husky(t, wt) },
+		"reinstall over links": func(t *testing.T, root, wt string) {
+			husky(t, wt)
+			oldInstall(t, wt, filepath.Join(wt, ".husky", "_"), "h", "pre-commit", "commit-msg")
+			install(t, root, wt)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, wt := hookRepo(t)
+			gittest.Run(t, root, "config", "core.hooksPath", ".husky/_")
+			setup(t, root, wt)
+			r := commit(t, wt)
+			if r.ExitCode == 0 || !strings.Contains(r.Stderr, "project-pre-commit") || !strings.Contains(r.Stderr, "project-commit-msg subject") {
+				t.Fatalf("commit exit %d, stderr %q; want the project's hooks to run and refuse", r.ExitCode, r.Stderr)
+			}
+		})
+	}
+}
+
+func TestLauncherPassesArgsStdinAndStatus(t *testing.T) {
+	root, wt := hookRepo(t)
+	project := filepath.Join(root, ".git", "hooks")
+	dir := install(t, root, wt)
+	fakeRota(t, project, "post-rewrite", `printf '%s|' "$0" "$@"; cat; exit 23`)
+	cmd := exec.Command(filepath.Join(dir, "post-rewrite"), "a b", "c'd")
+	cmd.Stdin = strings.NewReader("old new\n")
+	out, err := cmd.CombinedOutput()
+	want := filepath.Join(project, "post-rewrite") + "|a b|c'd|old new\n"
+	if cmd.ProcessState.ExitCode() != 23 || string(out) != want {
+		t.Fatalf("exit %d (%v), output %q; want 23, %q", cmd.ProcessState.ExitCode(), err, out, want)
+	}
+	// Git ignores a hook that is not executable; so does the launcher.
+	if err := os.Chmod(filepath.Join(project, "post-rewrite"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(filepath.Join(dir, "post-rewrite")).CombinedOutput(); err != nil || len(out) != 0 {
+		t.Fatalf("non-executable project hook: %q, %v", out, err)
+	}
+}
+
+// A launcher counts as a present hook, so names where presence itself has an
+// effect or a cost get one only when that is what the project asked for.
+func TestPresenceSensitiveHooksStayLinks(t *testing.T) {
+	root, wt := hookRepo(t)
+	project := filepath.Join(root, ".git", "hooks")
+	fakeRota(t, project, "push-to-checkout", "exit 0")
+	dir := install(t, root, wt)
+	for _, name := range []string{"push-to-checkout", "proc-receive", "reference-transaction", "post-index-change"} {
+		if got, err := os.Readlink(filepath.Join(dir, name)); err != nil || got != filepath.Join(project, name) {
+			t.Errorf("%s link = %q, %v", name, got, err)
+		}
+	}
+	fakeRota(t, project, "reference-transaction", "exit 0")
+	install(t, root, wt)
+	if info, err := os.Lstat(filepath.Join(dir, "reference-transaction")); err != nil || !info.Mode().IsRegular() {
+		t.Errorf("project reference-transaction has no launcher: %v, %v", info, err)
+	}
+}
+
+// Git expands ~ in core.hooksPath, so the saved project path must too, also
+// when an older install already saved it below the worktree.
+func TestInstallExpandsHomeInHooksPath(t *testing.T) {
+	for _, reinstall := range []bool{false, true} {
+		t.Run(fmt.Sprint("reinstall=", reinstall), func(t *testing.T) {
+			home := gittest.TempDir(t)
+			t.Setenv("HOME", home)
+			root, wt := hookRepo(t)
+			gittest.Run(t, root, "config", "core.hooksPath", "~/hooks")
+			fakeRota(t, filepath.Join(home, "hooks"), "pre-commit", "echo home-pre-commit >&2; exit 1")
+			if reinstall {
+				oldInstall(t, wt, filepath.Join(wt, "~", "hooks"), "pre-commit")
+			}
+			install(t, root, wt)
+			if r := commit(t, wt); r.ExitCode == 0 || !strings.Contains(r.Stderr, "home-pre-commit") {
+				t.Errorf("commit exit %d, stderr %q; want the home hook to refuse", r.ExitCode, r.Stderr)
+			}
+			got, err := ProjectHook(context.Background(), git.Exec, wt)
+			if want := filepath.Join(home, "hooks", "pre-push"); err != nil || got != want {
+				t.Errorf("ProjectHook = %q, %v; want %q", got, err, want)
 			}
 		})
 	}

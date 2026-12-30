@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/proc"
@@ -117,21 +116,8 @@ func prePushWorkerHookPresent(c *Ctx, top string) (bool, error) {
 	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
 		return true, err
 	}
-	r, err := c.deps().Git(c.Context(), top, "config", "--path", "--get", "core.hooksPath")
-	if err != nil {
-		return false, err
-	}
-	if r.ExitCode == 1 {
-		return false, nil
-	}
-	if r.ExitCode != 0 {
-		return false, fmt.Errorf("read core.hooksPath: git exit %d: %s", r.ExitCode, strings.TrimSpace(r.Stderr))
-	}
-	path := strings.TrimSpace(r.Stdout)
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(top, path)
-	}
-	return repos.Realpath(path) == repos.Realpath(dir), nil
+	path, set, err := pushhook.HooksPath(c.Context(), c.deps().Git, top)
+	return set && repos.Realpath(path) == repos.Realpath(dir), err
 }
 
 func prePushPoolRootRefusal(err error) error {
