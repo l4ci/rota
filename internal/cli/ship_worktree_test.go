@@ -171,6 +171,12 @@ func TestShipLandsACycleProvenInItsWorktree(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(wt, sidecar)); !os.IsNotExist(err) {
 		t.Errorf("the worktree has a lock of its own: %v", err)
 	}
+	if o := trRunWith(t, workDeps(""), wt, "", "verdict", "add", branch, "--kind", "review-quality", "--verdict", "PASS"); o.code != 0 {
+		t.Fatalf("verdict add: %+v", o)
+	}
+	// The verdict report is in the item's tracked detail file.
+	gittest.Run(t, wt, "add", ".rota")
+	gittest.Run(t, wt, "commit", "-q", "-m", "chore: report")
 	// A verb that locks a tracked file leaves its lock sidecar in the worktree.
 	write(t, filepath.Join(wt, ".rota", "BACKLOG.md.lock"), "")
 	if o := trRunWith(t, workDeps(""), root, "merge: work", "ship", "merge", branch, "--body-file", "-"); o.code != 0 {
@@ -189,5 +195,24 @@ func TestShipMergeSeesAFailRecordedInTheCycleWorktree(t *testing.T) {
 	o := trRunWith(t, workDeps(""), root, "merge: work", "ship", "merge", branch, "--body-file", "-", "--json")
 	if o.code != ExitRefused || !strings.Contains(o.stdout, `"blockedBy": "verdict"`) {
 		t.Errorf("merge over a FAIL: %+v", o)
+	}
+}
+
+// Rota's gitignored files in the worktree can hold the only copy of someone's
+// notes, or a FAIL an older rota stored there: the merge must not delete them.
+func TestShipMergeKeepsRotaStateLeftInTheCycleWorktree(t *testing.T) {
+	for _, name := range []string{"debug/fix-other.md", "handoff/x.report.md", "qa-runs/a.txt", "tmp/notes.txt", "verdicts.json", "bugs/B01.proof"} {
+		t.Run(name, func(t *testing.T) {
+			root, branch, wt := cycleWorktree(t)
+			left := filepath.Join(wt, ".rota", name)
+			write(t, left, "kept\n")
+			o := trRunWith(t, workDeps(""), root, "merge: work", "ship", "merge", branch, "--body-file", "-", "--json")
+			if o.code != ExitRefused || !strings.Contains(o.stdout, `"blockedBy": "worktree"`) {
+				t.Errorf("merge over %s: %+v", name, o)
+			}
+			if _, err := os.Stat(left); err != nil {
+				t.Errorf("%s is gone: %v", name, err)
+			}
+		})
 	}
 }

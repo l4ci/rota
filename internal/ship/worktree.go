@@ -8,8 +8,8 @@ import (
 
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/git"
-	"github.com/l4ci/rota/internal/initproj"
 	"github.com/l4ci/rota/internal/repos"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/status"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -61,14 +61,15 @@ func ClearWorktree(g Git, branch string, at Checkout) error {
 	}
 	// Include ignored files: git worktree remove otherwise silently deletes
 	// ignored scratch files. Never use --force, including after this check.
-	// Rota's own runtime files, such as lock sidecars, are no user work.
+	// Only rota's lock sidecars are skipped, since they hold no content; its
+	// other ignored files can be the only copy of notes or of a verdict.
 	dirty, err := outAs(g, "status "+wt, "-C", wt, "status", "--porcelain", "--untracked-files=all", "--ignored", "-z")
 	if err != nil {
 		return err
 	}
 	if slices.ContainsFunc(strings.Split(dirty, "\x00"), func(entry string) bool {
 		file, ignored := strings.CutPrefix(entry, "!! ")
-		return strings.TrimSpace(entry) != "" && !(ignored && initproj.IgnoredRuntimePath(file))
+		return strings.TrimSpace(entry) != "" && !(ignored && strings.HasSuffix(file, ".lock") && strings.Contains("/"+file, "/"+rotatree.RelPrefix))
 	}) {
 		return &Refusal{By: blockedby.Worktree, Msg: "worktree has uncommitted or ignored files: " + wt, Hint: "preserve the files before retrying ship merge"}
 	}

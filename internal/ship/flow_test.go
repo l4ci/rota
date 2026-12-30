@@ -334,6 +334,14 @@ func TestClearWorktree(t *testing.T) {
 		t.Errorf("registered worktree: err %v calls %v", err, g.calls)
 	}
 
+	// Lock sidecars hold no content, also in a project below the top.
+	statusCall := "-C /wt/feat status --porcelain --untracked-files=all --ignored -z"
+	_, g = worktreeProject(t)
+	g.out[statusCall] = "!! .rota/BACKLOG.md.lock\x00!! packages/app/.rota/bugs/B01.md.lock\x00"
+	if err := ClearWorktree(g, "feat", at); err != nil || !removed(g) {
+		t.Errorf("lock sidecars: err %v calls %v", err, g.calls)
+	}
+
 	// No worktree for the branch: nothing is removed.
 	_, g = worktreeProject(t)
 	if err := ClearWorktree(g, "nope", at); err != nil || len(g.calls) != 1 {
@@ -347,6 +355,11 @@ func TestClearWorktree(t *testing.T) {
 			t.Errorf("%s: err %v calls %v", name, err, g.calls)
 		}
 	}
+
+	// Any other lock file is the user's.
+	_, g = worktreeProject(t)
+	g.out[statusCall] = "!! yarn.lock\x00"
+	refused("user lock file", g, at, "ignored files")
 
 	// Unregistered worktree, or one registered for another repo, is refused.
 	root, g = worktreeProject(t)

@@ -162,7 +162,7 @@ func planItems(root, backlogText string, warn func(string), plans planFiles) ([]
 		it.since = pystr.Strip(e.Fields.Since)
 		if t, ok := backlog.TypeByLetter(e.ID[:1]); ok {
 			// Proof rows recorded since the sidecar existed are there, not in the detail file.
-			sc, err := readOpt(filepath.Join(rota, t.Kind, e.ID+".proof"))
+			sc, err := readOpt(backlog.ProofPath(root, e.ID))
 			if err != nil {
 				return nil, err
 			}
