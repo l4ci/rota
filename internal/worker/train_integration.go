@@ -234,7 +234,7 @@ func (t *trainRun) assembleIntegration(p *trainPlanning) (bool, error) {
 		return true, err
 	}
 	for i, m := range res.Members {
-		im := landing.IntegrationMember{Target: m.Target, PR: m.PR, Branch: m.Branch, Head: p.heads[i], Issue: memberIssue(reg, m)}
+		im := landing.IntegrationMember{Target: m.Target, PR: m.PR, Branch: m.Branch, Head: p.heads[i], Issue: memberIssue(reg, m), Bundle: m.Bundle}
 		if j := memberIndex(it.Members, m.Target); j >= 0 {
 			it.Members[j] = im
 		} else {
@@ -350,7 +350,7 @@ func (t *trainRun) integrationConflict(p *trainPlanning, failed int, paths []str
 	if done, err := t.assembleIntegration(p); done || err != nil {
 		return done, err
 	}
-	im := landing.IntegrationMember{Target: pending.Target, PR: pending.PR, Branch: pending.Branch, Head: pendingHead, Pending: true, Conflicts: paths}
+	im := landing.IntegrationMember{Target: pending.Target, PR: pending.PR, Branch: pending.Branch, Head: pendingHead, Bundle: pending.Bundle, Pending: true, Conflicts: paths}
 	reg, err := LoadRegistry(t.root)
 	if err != nil {
 		return true, err

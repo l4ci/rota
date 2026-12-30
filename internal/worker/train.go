@@ -445,7 +445,7 @@ func (t *trainRun) plan(_ struct{}) (out trainPlan, result landing.TrainResult, 
 			res.Verdict, res.Culprit, res.CulpritGate, res.Err, res.Hint = gr.Verdict, tg, gr, gr.Err, gr.Hint
 			return p.trainPlan, p.res, true, nil
 		}
-		res.Members = append(res.Members, landing.TrainMember{Target: tg, Branch: gr.Branch, PR: gr.PR, Tier: gr.Tier, CheckedHead: gr.CheckedHead, ResolvedIssue: gr.Issue})
+		res.Members = append(res.Members, landing.TrainMember{Target: tg, Branch: gr.Branch, PR: gr.PR, Tier: gr.Tier, CheckedHead: gr.CheckedHead, ResolvedIssue: gr.Issue, Bundle: gr.Bundle})
 		p.remote = p.remote || gr.PR != ""
 	}
 	if err := filterSectionOrder(*res, &o, merged); err != nil {

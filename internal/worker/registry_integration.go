@@ -176,13 +176,12 @@ func IntegrationPRBody(it landing.Integration) string {
 	b.WriteString("## Assumptions\n\nNone of its own: each member PR and each interaction fix PR into the branch states its own.\n\n")
 	fmt.Fprintf(&b, "## Rulings\n\nNone of its own: rota merged the members `--no-ff` and merged `%s` in; every other first-parent commit on the branch is a fix, reviewed before this PR lands.\n\n", it.Base)
 	for _, m := range it.Members {
-		if m.Issue == "" {
-			continue
-		}
-		if key, ok := tracker.ParseKey(m.Issue); ok && key.Project() != "" {
-			fmt.Fprintf(&b, "%s\n", key)
-		} else {
-			fmt.Fprintf(&b, "Closes #%s\n", strings.TrimPrefix(m.Issue, "#"))
+		for _, id := range m.Issues() {
+			if key, ok := tracker.ParseKey(id); ok && key.Project() != "" {
+				fmt.Fprintf(&b, "%s\n", key)
+			} else {
+				fmt.Fprintf(&b, "Closes #%s\n", strings.TrimPrefix(id, "#"))
+			}
 		}
 	}
 	return b.String()

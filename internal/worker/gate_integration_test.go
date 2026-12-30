@@ -472,6 +472,7 @@ func TestWorkerGateIntegrationClosesKeyMembers(t *testing.T) {
 	for _, c := range []struct {
 		name, base string
 		labels     []string // extra labels of PROJ-2
+		bundle     bool     // slot w1 also holds PROJ-4, and PROJ-5 whose slice its PR does not close
 		stray      bool     // the record names a member the branch does not hold
 		final      bool
 		open       []tracker.IssueKey
@@ -480,19 +481,28 @@ func TestWorkerGateIntegrationClosesKeyMembers(t *testing.T) {
 		{name: "milestone base", base: "milestone/M01"},
 		{name: "partial slice", base: "main", labels: []string{PartialSliceLabel}, open: []tracker.IssueKey{"PROJ-2"}},
 		{name: "final slice", base: "main", labels: []string{PartialSliceLabel}, final: true},
+		{name: "bundled slot", base: "main", bundle: true, final: true, open: []tracker.IssueKey{"PROJ-5"}},
+		{name: "bundled slot, milestone base", base: "milestone/M01", bundle: true, open: []tracker.IssueKey{"PROJ-5"}},
 		{name: "member not in the branch", base: "main", stray: true, open: []tracker.IssueKey{"PROJ-3"}},
 		{name: "member not in the branch, milestone base", base: "milestone/M01", stray: true, open: []tracker.IssueKey{"PROJ-3"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := slicePRTrain(t)
 			w.setConfig(`{"issues":{"source":"jira"},"test":{"full":["true"]}}`)
+			members, bundle, title := []tracker.IssueKey{"PROJ-1", "PROJ-2"}, "", "PROJ-1 and PROJ-2"
+			if c.bundle {
+				members, bundle, title = append(members, "PROJ-4", "PROJ-5"), `,"bundle":["PROJ-4","PROJ-5"]`, title+" and PROJ-4"
+			}
+			if c.stray {
+				members = append(members, "PROJ-3")
+			}
 			if err := os.WriteFile(RegistryPath(w.dir), []byte(`{"round":55,"slots":[`+
-				`{"name":"w1","branch":"w1","task":"PROJ-1","pr":"https://github.com/o/r/pull/7"},`+
+				`{"name":"w1","branch":"w1","task":"PROJ-1","pr":"https://github.com/o/r/pull/7"`+bundle+`},`+
 				`{"name":"w2","branch":"w2","task":"PROJ-2","pr":"https://github.com/o/r/pull/8"}]}`), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			w.setPRBody("")
-			w.forge("title", "PROJ-1 and PROJ-2")
+			w.forge("title", title)
 			w.forge("head#7", "w1")
 			w.forge("sha#7", w.forgeWord("sha"))
 			if c.base != "main" {
@@ -501,9 +511,10 @@ func TestWorkerGateIntegrationClosesKeyMembers(t *testing.T) {
 				gittest.Run(t, w.dir, "checkout", "-q", "-b", c.base)
 			}
 			stub := &mergeCloseStub{issueStub: issueStub{keyed: true}, issues: map[tracker.IssueKey]*tracker.Issue{}}
-			for _, k := range []tracker.IssueKey{"PROJ-1", "PROJ-2", "PROJ-3"} {
+			for _, k := range []tracker.IssueKey{"PROJ-1", "PROJ-2", "PROJ-3", "PROJ-4", "PROJ-5"} {
 				stub.issues[k] = &tracker.Issue{Key: k, State: "open", Labels: []string{"in-progress"}}
 			}
+			stub.issues["PROJ-5"].Labels = append(stub.issues["PROJ-5"].Labels, PartialSliceLabel)
 			stub.issues["PROJ-2"].Labels = append(stub.issues["PROJ-2"].Labels, c.labels...)
 			e := w.env(false)
 			e.Issues = func(string, tracker.Settings) (Issues, error) { return stub, nil }
@@ -529,10 +540,6 @@ func TestWorkerGateIntegrationClosesKeyMembers(t *testing.T) {
 			if err != nil || res.Verdict != landing.GatePass {
 				t.Fatalf("landing: %+v %v", res, err)
 			}
-			members := []tracker.IssueKey{"PROJ-1", "PROJ-2"}
-			if c.stray {
-				members = append(members, "PROJ-3")
-			}
 			for _, k := range members {
 				is, want := stub.issues[k], "closed"
 				if slices.Contains(c.open, k) {
@@ -552,6 +559,27 @@ func TestWorkerGateIntegrationClosesKeyMembers(t *testing.T) {
 				t.Errorf("warnings: %v", res.Warnings)
 			}
 		})
+	}
+}
+
+// The forge closes numbered issues by the body alone, so the body needs a line
+// for every issue a bundled member PR closes, not only its lead.
+func TestIntegrationPRBodyClosesBundledIssues(t *testing.T) {
+	w := integrationWorld(t)
+	if err := os.WriteFile(RegistryPath(w.dir), []byte(`{"round":55,"slots":[`+
+		`{"name":"w1","branch":"w1","task":"#5","bundle":["#10"],"pr":"https://github.com/o/r/pull/7"},`+
+		`{"name":"w2","branch":"w2","task":"#6","pr":"https://github.com/o/r/pull/8"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.setPRBody("Closes #5\nCloses #6\nCloses #10\n")
+	integrationPR(t, w)
+	reg, err := LoadRegistry(w.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := reg.IntegrationByBranch(intBranch)
+	if body := IntegrationPRBody(rec); !strings.HasSuffix(body, "\nCloses #5\nCloses #10\nCloses #6\n") {
+		t.Errorf("body:\n%s", body)
 	}
 }
 
