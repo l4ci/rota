@@ -69,6 +69,10 @@ func shipFinish(fs *flag.FlagSet) RunFunc {
 		// An explicit merge commit owns the cycle even if its branch remains
 		// at a later tip. Otherwise use the branch, or HEAD once it is gone.
 		t := branchTarget{Dir: dir, Branch: branch, Base: base, CorpusRoot: root}
+		name, _, err := splitRemote(c, dir, branch)
+		if err != nil {
+			return Result{}, err
+		}
 		commit := ""
 		exists, err := r.Verify(ctx, branch+"^{commit}")
 		if err != nil {
@@ -76,10 +80,6 @@ func shipFinish(fs *flag.FlagSet) RunFunc {
 		}
 		if exists && *commitFlag == "" {
 			// A PR into a milestone branch is measured against that branch.
-			name, _, nerr := splitRemote(c, dir, branch)
-			if nerr != nil {
-				return Result{}, nerr
-			}
 			openPRBase(c, &t, name)
 			base = t.Base
 			commit, err = finishRev(c, dir, "--short", branch)
@@ -105,7 +105,7 @@ func shipFinish(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		info, err := reviewScan(c, reviewSpan{branchTarget: t, Head: t.Branch})
+		info, err := reviewScan(c, reviewSpan{branchTarget: t, Name: name, Head: t.Branch})
 		if err != nil {
 			return Result{}, err
 		}

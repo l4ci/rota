@@ -117,7 +117,7 @@ func reviewScan(c *Ctx, t reviewSpan) (reviewInfo, error) {
 		return info, err
 	}
 	if issue {
-		reviewScanIssues(c, t.branchTarget, bodies, &info)
+		reviewScanIssues(c, t, bodies, &info)
 		return info, nil
 	}
 	if ids := backlog.FindItemIDs(bodies, itemid.ItemLetters); ids != nil {
@@ -136,9 +136,9 @@ func reviewScan(c *Ctx, t reviewSpan) (reviewInfo, error) {
 // reviewScanIssues fills info.IDs and info.Intents from the branch's leading
 // issue and the "#N" refs of the commits' closing keywords. A ref the tracker cannot
 // resolve (offline, unknown) stays in IDs without an intent.
-func reviewScanIssues(c *Ctx, t branchTarget, bodies string, info *reviewInfo) {
+func reviewScanIssues(c *Ctx, t reviewSpan, bodies string, info *reviewInfo) {
 	var ids []string
-	if k, ok := worker.BranchIssue(t.Branch); ok {
+	if k, ok := worker.BranchIssue(t.Name); ok {
 		ids = append(ids, k.Ref())
 	}
 	for _, r := range backlog.FindIssueRefs(bodies) {
