@@ -266,6 +266,11 @@ func TestItemSectionSet(t *testing.T) {
 	if d = runOKWith(t, deps, root, 0, "item", "section", "set", "7", "--name", "acceptance", "--body-file", body); get(d, "changed") != false {
 		t.Fatalf("set again: %v", d)
 	}
+	code, env, stderr := rotaRunWith(t, deps, "--json", "-C", root, "item", "section", "set", "7", "--name", "acceptance", "--body-file", bodyFile(t, "- plain\n"))
+	if warns, _ := env["warnings"].([]any); code != 0 || len(warns) != 1 || !strings.Contains(stderr, "no AC-n criteria") {
+		t.Errorf("plain bullets: exit %d, warnings %v (%s)", code, env["warnings"], stderr)
+	}
+	runOKWith(t, deps, root, 0, "item", "section", "set", "7", "--name", "acceptance", "--body-file", body)
 	runOKWith(t, deps, root, ExitUsage, "item", "section", "set", "7", "--name", "acceptance", "--body-file", empty)
 	runOKWith(t, deps, root, ExitUsage, "item", "section", "set", "7", "--body-file", body)
 	runOKWith(t, deps, root, ExitUsage, "item", "section", "set", "7", "--name", "## Acceptance", "--body-file", body)

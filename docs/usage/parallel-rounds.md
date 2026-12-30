@@ -494,12 +494,13 @@ not prove the worker exited.
 `--settled-file <path|->` passes answers already settled by the maintainer verbatim under
 “Settled answers” and preserves them when a slot is re-briefed.
 
-If an issue lacks acceptance criteria, settle them and write criterion bullets into a file,
-then run `rota item section set <ID> --name Acceptance --body-file <file>` before assignment.
-The writer numbers the criteria as `AC-n`. The normal brief quotes that issue section, and
-the reviewer uses the same criteria. Keep existing criteria intact; use `--settled-file` for
-verbatim answers and ordering, overlap and decision notes. Workers mark met criteria on the
-issue after PASS proof (see [Merge approval](#merge-approval)).
+If an issue lacks acceptance criteria, settle them and write each as a `- [ ]` line into a
+file, then run `rota item section set <ID> --name Acceptance --body-file <file>` before assignment.
+The writer numbers those lines as `AC-n` and warns when the section has none. The normal
+brief quotes that issue section, and the reviewer uses the same criteria. Keep existing
+criteria intact; use `--settled-file` for verbatim answers and ordering, overlap and decision
+notes. Workers mark met criteria on the issue after PASS proof (see
+[Merge approval](#merge-approval)).
 
 `--decision-topics` takes comma-separated DECISIONS.md topics, using the same matching rules as
 `rota decisions query`. The brief includes each matching active entry in full, including its
