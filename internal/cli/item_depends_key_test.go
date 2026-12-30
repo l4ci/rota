@@ -46,3 +46,46 @@ func TestItemCreateDependsOnTrackerKey(t *testing.T) {
 		t.Errorf("another project's key: %d %s %s", code, out, errOut)
 	}
 }
+
+// `item create` prints a bare number on GitHub and GitLab, so --depends-on takes
+// it, and stores #N, the only number the round readiness check reads. The other
+// backends have no bare-number ids, so there it stays a refusal.
+func TestItemCreateDependsOnPrintedNumber(t *testing.T) {
+	fake := issueFixture()
+	root, deps := trackerProject(t, issuesConfig), withTracker(t, fake)
+	create := func(args ...string) string {
+		t.Helper()
+		code, env, stderr := rotaRunWith(t, deps, append([]string{"--json", "-C", root, "item", "create"}, args...)...)
+		if code != 0 {
+			t.Fatalf("create %v: exit %d: %s", args, code, stderr)
+		}
+		id, _ := issueGet(issueData(t, env), "id").(string)
+		return id
+	}
+	dependsOn := func(id string) {
+		t.Helper()
+		if body := fake.Issues[len(fake.Issues)-1].Body; !strings.HasSuffix(body, "## Depends on\n\n- #"+id) {
+			t.Errorf("body = %q, want a dependency on #%s", body, id)
+		}
+	}
+
+	first := create("--kind", "tasks", "--title", "Add the new helper")
+	create("--kind", "tasks", "--title", "Move callers to the helper", "--depends-on", first)
+	dependsOn(first)
+
+	batch := filepath.Join(t.TempDir(), "batch.json")
+	write(t, batch, `[{"kind":"tasks","title":"Drop the old helper","dependsOn":"`+first+`"}]`)
+	create("--batch-file", batch)
+	dependsOn(first)
+
+	for name, cfg := range map[string]string{
+		"file": "",
+		"jira": `{"issues": {"source": "jira", "jira": {"project": "PROJ"}}}`,
+	} {
+		code, _, stderr := rotaRunWith(t, deps, "--json", "-C", trackerProject(t, cfg), "item", "create",
+			"--kind", "tasks", "--title", "Wait for a number", "--depends-on", "7")
+		if code != ExitUsage || !strings.Contains(stderr, "not an item reference") {
+			t.Errorf("%s: exit %d: %s", name, code, stderr)
+		}
+	}
+}

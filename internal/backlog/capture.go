@@ -18,13 +18,17 @@ import (
 var (
 	rawBulletID  = regexp.MustCompile(`\*\*\[(` + itemid.IDPattern(1) + `)\]`)
 	dependsRefRe = regexp.MustCompile(`^(?:#\d+|` + itemid.IDPattern(itemid.FileIDDigits) + `)$`)
+	bareNumberRe = regexp.MustCompile(`^\d+$`)
 )
 
 // ParseDependsRefs splits a --depends-on value into item references, rejecting
-// anything the readiness check could not look up. project is the key prefix of
-// a key-based tracker, "" elsewhere: only its own keys (PROJ-123) are readable,
-// and only in upper case, so a key is returned in that spelling.
-func ParseDependsRefs(v, project string) ([]string, error) {
+// anything the readiness check could not look up. On a key-based tracker only
+// the project's own keys (PROJ-123) are readable, and only in upper case, so a
+// key is returned in that spelling. A tracker that numbers its issues prints a
+// new item's ID as a bare number; readiness reads only #N, so it becomes that.
+func ParseDependsRefs(v string, s tracker.Settings) ([]string, error) {
+	project := s.ProjectKey()
+	numbered := CapabilitiesForSource(s.Source).IssueIDs && !tracker.IsOwnSource(s.Source)
 	forms := "#N or an ID like B07"
 	if project != "" {
 		forms = "#N, " + strings.ToUpper(project) + "-N or an ID like B07"
@@ -33,6 +37,8 @@ func ParseDependsRefs(v, project string) ([]string, error) {
 	for _, t := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' }) {
 		if k, ok := tracker.ParseKey(t); ok && project != "" && strings.EqualFold(k.Project(), project) {
 			t = k.String()
+		} else if numbered && bareNumberRe.MatchString(t) {
+			t = "#" + t
 		} else if !dependsRefRe.MatchString(t) {
 			return nil, errf(ErrInvalid, "--depends-on %q is not an item reference (%s)", t, forms)
 		}
@@ -58,8 +64,9 @@ type CaptureRequest struct {
 	// DependsOn is the raw --depends-on value, used when DependsGiven.
 	DependsOn    string
 	DependsGiven bool
-	// Project is the key prefix of the project's key-based tracker, "" elsewhere.
-	Project string
+	// Tracker is the project's tracker settings: they decide which references
+	// DependsOn may hold.
+	Tracker tracker.Settings
 }
 
 // ValidKind reports whether kind is one `item create` accepts.
@@ -114,7 +121,7 @@ func BuildCreateInput(r CaptureRequest) (CreateInput, error) {
 	}
 	in.Body, in.HasBody = r.Body, r.HasBody
 	if r.DependsGiven {
-		refs, err := ParseDependsRefs(r.DependsOn, r.Project)
+		refs, err := ParseDependsRefs(r.DependsOn, r.Tracker)
 		if err != nil {
 			return CreateInput{}, err
 		}
