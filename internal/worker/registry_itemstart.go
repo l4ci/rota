@@ -34,15 +34,17 @@ func (r Registry) ItemStart(issue string) (time.Time, bool) {
 // ClearItemStart forgets an item's clock: its PR merged or it was parked for a
 // human, so a later assignment or transfer to a slot starts afresh.
 func ClearItemStart(root, issue string) error {
-	return Update(root, func(d *Doc) {
-		doc := d.doc
-		m := itemStartsOf(doc)
-		if _, ok := m.Get(issue); !ok {
-			return // setting an empty itemStarts would count as a change
-		}
-		m.Delete(issue)
-		doc.Set("itemStarts", m)
-	})
+	return Update(root, func(d *Doc) { d.DropItemStart(issue) })
+}
+
+// DropItemStart forgets an item's clock within a registry update.
+func (d *Doc) DropItemStart(issue string) {
+	m := itemStartsOf(d.doc)
+	if _, ok := m.Get(issue); !ok {
+		return // setting an empty itemStarts would count as a change
+	}
+	m.Delete(issue)
+	d.doc.Set("itemStarts", m)
 }
 
 func itemStartsOf(doc *jsonx.Object) *jsonx.Object { return objectMapOf(doc, "itemStarts") }

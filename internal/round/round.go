@@ -400,6 +400,8 @@ type Finding struct {
 	// pr is the registry's ref of the queued PR a pr-stale finding is about,
 	// so its repair drops that record and not the issue's other attempt's.
 	pr string
+	// merged says that PR is merged, not closed: its item's books end with it.
+	merged bool
 	// branch is the branch an unregistered-branch finding is about.
 	branch string
 	// support marks an unregistered-branch finding of the support machine's

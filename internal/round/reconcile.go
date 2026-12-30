@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/l4ci/rota/internal/stamp"
 	"slices"
 	"strings"
 
@@ -33,7 +32,7 @@ func (o Outcome) Clean() bool { return len(o.Drift) == 0 && len(o.Repaired) == 0
 // records an unrecorded or superseding open PR, adds a missing in-progress label, removes claim labels from a closed issue,
 // syncs visible claim labels from comment claims and clears a
 // claimId whose claim is gone from the tracker (never the tracker's side) and
-// drops a queued PR record whose PR is merged or closed, parks a slot whose PR is merged and releases an adopted slot whose PR is merged (worktree and branch kept). Every other
+// drops a queued PR record whose PR is merged or closed (with its item's clock), parks a slot whose PR is merged and releases an adopted slot whose PR is merged (worktree and branch kept). Every other
 // kind is only reported (a tab may be a live worker; opening a PR is the
 // worker's act; resetting a slot and removing a label are the orchestrator's).
 // A repair that fails becomes a warning and leaves its finding in Drift.
@@ -254,11 +253,7 @@ func (e Env) repair(ctx context.Context, root string, rep *Report, f Finding) er
 		if f.Slot != "" {
 			return e.parkMerged(ctx, root, f.Slot)
 		}
-		return worker.Update(root, func(doc *worker.Doc) {
-			doc.DropQueued(func(q worker.QueuedPR) bool {
-				return worker.NormID(q.Issue) == worker.NormID(f.Issue) && (f.pr == "" || q.PR == f.pr)
-			})
-		})
+		return e.dropStale(root, f)
 	case ItemTimeout:
 		if e.Board == nil {
 			return fmt.Errorf("no backlog to park %s on", f.Issue)
@@ -295,6 +290,28 @@ func (e Env) repair(ctx context.Context, root string, rep *Report, f Finding) er
 	return fmt.Errorf("%s has no safe repair", f.Kind)
 }
 
+// dropStale drops the queued record a pr-stale finding is about, and no other
+// record of its issue.
+func (e Env) dropStale(root string, f Finding) error {
+	stale := func(q worker.QueuedPR) bool {
+		return queuedIssue(q) == worker.NormID(f.Issue) && (f.pr == "" || q.PR == f.pr)
+	}
+	reg, err := worker.LoadRegistry(root)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, q := range reg.PRs() {
+		if stale(q) {
+			ids = append(ids, heldOf(queuedIssue(q), q.Bundle)...)
+		}
+	}
+	return e.endHold(root, ids, f.merged, nil, func(doc *worker.Doc) error {
+		doc.DropQueued(stale)
+		return nil
+	})
+}
+
 // parkMerged frees a slot that still holds a branch whose PR is merged, as
 // `assign` would: the worktree moves to park/<agent> at the base and the
 // registry drops the issue, claim and PR. Nothing is pushed (the work is in the
@@ -325,18 +342,12 @@ func (e Env) parkMerged(ctx context.Context, root, name string) error {
 	}
 	base := strutil.FirstNonEmpty(s.ParkBase(), e.Base)
 	issue, pr, kind := s.HeldID(), s.PR(), s.Kind()
-	if err := runSteps(e.giveBackSteps(ctx, slotRelease{
-		cause: releaseMerged, root: root, slot: name, id: s.HeldID(), members: s.Bundle(),
-		prepare: []step{{name: "park merged worktree", do: func() error {
-			if _, errOut, code := e.gitOut(ctx, s.Worktree(), "switch", "-q", "-C", worker.ParkBranch(name), base); code != 0 {
-				return fmt.Errorf("could not switch %s to park/%s: %s", name, name, errOut)
-			}
-			return nil
-		}}},
-		finish: &step{name: "free the slot", do: func() error {
-			return freeSlot(root, name, freeSlotOpts{}, stamp.Format(e.Now()))
-		}},
-	}, &released{})); err != nil {
+	if err := e.endSlotHold(root, s, true, func() error {
+		if _, errOut, code := e.gitOut(ctx, s.Worktree(), "switch", "-q", "-C", worker.ParkBranch(name), base); code != 0 {
+			return fmt.Errorf("could not switch %s to park/%s: %s", name, name, errOut)
+		}
+		return nil
+	}, func(*worker.Doc) {}); err != nil {
 		return err
 	}
 	e.noteMergedPark(ctx, root, name, issue, pr, kind)

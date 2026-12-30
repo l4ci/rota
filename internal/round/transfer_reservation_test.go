@@ -3,26 +3,17 @@ package round
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/blockedby"
+	"github.com/l4ci/rota/internal/git"
 )
 
 type transferInterleaveBoard struct {
 	Board
 	duringHandoff func()
-}
-
-type queueInterleaveForge struct {
-	Forge
-	afterState func(int)
-}
-
-func (f *queueInterleaveForge) PRState(ctx context.Context, n int) (string, error) {
-	state, err := f.Forge.PRState(ctx, n)
-	f.afterState(n)
-	return state, err
 }
 
 func TestQueueReservationPreservesConcurrentWinner(t *testing.T) {
@@ -36,9 +27,11 @@ func TestQueueReservationPreservesConcurrentWinner(t *testing.T) {
 			f.be.add("15", "Fourth issue", "M01", false, "## Acceptance\n- [ ] works\n\n## Files\n- internal/fourth.go")
 			fired := false
 			var assertWinner func()
-			f.env.Forge = &queueInterleaveForge{Forge: f.env.Forge, afterState: func(n int) {
-				if n != 8 || fired || gitIn(t, f.wt("dana"), "symbolic-ref", "--short", "HEAD") != "park/dana" {
-					return
+			inner := f.env.Git
+			f.env.Git = func(ctx context.Context, dir string, args ...string) (git.Result, error) {
+				res, err := inner(ctx, dir, args...)
+				if fired || len(args) == 0 || args[0] != "switch" || !slices.Contains(args, "park/dana") {
+					return res, err
 				}
 				// The outer queue has parked, but has not freed its snapshot.
 				// This writer queues the completed PR and takes the receiver.
@@ -59,7 +52,8 @@ func TestQueueReservationPreservesConcurrentWinner(t *testing.T) {
 						t.Errorf("winner checkout changed: %s", got)
 					}
 				}
-			}}
+				return res, err
+			}
 			var err error
 			if operation == "assignment" {
 				_, err = f.assign("15", "dana")
