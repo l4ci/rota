@@ -31,6 +31,7 @@ import (
 	"github.com/l4ci/rota/internal/itemid"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -104,6 +105,7 @@ type migrator struct {
 	msIDs  map[string]bool
 	imap   *jsonx.Object
 	mapRel string
+	frozen bool // BACKLOG.md carries the banner: an earlier run finished
 	res    *Result
 
 	tr      Tracker
@@ -150,7 +152,8 @@ func Run(o Options) (*Result, error) {
 		return nil, ErrUmbrellaMigrate
 	}
 	m := &migrator{o: o, ctx: migrateCtx(o.Ctx), apply: o.Apply, msCache: map[string]bool{}, noMS: map[string]bool{},
-		mapRel: rotatree.IssueMap(o.Root), res: &Result{}}
+		mapRel: rotatree.IssueMap(o.Root), res: &Result{},
+		frozen: strings.HasPrefix(strings.TrimLeftFunc(text, pystr.IsSpace), frozenPrefix)}
 	plans := planCatalog(o.Root)
 	m.items, err = planItems(o.Root, text, o.Warn, plans)
 	if err != nil {
@@ -239,10 +242,10 @@ func Run(o Options) (*Result, error) {
 		return m.res, runErr
 	}
 	if !complete {
-		m.say(fmt.Sprintf("%d items remaining; notes, plans and Related rewrites run once every item exists. re-run to continue", m.pending))
+		m.say(fmt.Sprintf("%d items remaining; notes, plans and ID rewrites run once every item exists. re-run to continue", m.pending))
 		return m.finish(), nil
 	}
-	if !strings.HasPrefix(strings.TrimLeftFunc(text, pystr.IsSpace), frozenPrefix) {
+	if !m.frozen {
 		banner := fmt.Sprintf("%s this backlog moved to the issue tracker on %s (see .rota/issue-map.json). Edit issues, not this file.", frozenPrefix, o.Today())
 		if err := fsio.WriteFileAtomic(backlogPath, []byte(banner+"\n\n"+text)); err != nil {
 			return m.finish(), err
@@ -563,8 +566,8 @@ func (m *migrator) milestoneAvailable(mid string) (bool, error) {
 }
 
 // run is the three phases: milestones, items, then (once every item exists)
-// notes, slice plans, milestone bodies and Related rewrites. It returns false
-// when --limit left items for the next run.
+// item bodies, notes, slice plans, milestone bodies and Related rewrites. It
+// returns false when --limit left items for the next run.
 func (m *migrator) run() (bool, error) {
 	// phase 1: milestones
 	for _, ms := range m.ms {
@@ -650,6 +653,9 @@ func (m *migrator) run() (bool, error) {
 		if len(it.unmapped) > 0 {
 			note += " (Related not migrated: " + strings.Join(it.unmapped, ", ") + ")"
 		}
+		if len(it.unmappedDeps) > 0 {
+			note += " (Depends on not migrated: " + strings.Join(it.unmappedDeps, ", ") + ")"
+		}
 		it, fields := it, fields
 		text := fmt.Sprintf("%s → %s \"%s\" [%s]%s", old, strings.TrimSuffix(it.kind, "s"), it.title,
 			strings.Join(m.labelNames(it), ", "), note)
@@ -687,6 +693,7 @@ func (m *migrator) run() (bool, error) {
 			return false, err
 		}
 		m.created++
+		it.created = true
 		if !m.apply {
 			e := jsonx.NewObject()
 			e.Set("id", old[:1]+"?")
@@ -702,6 +709,9 @@ func (m *migrator) run() (bool, error) {
 	// phase 3
 	for _, it := range m.items {
 		old, nid := it.id, m.entryID(it.id)
+		if err := m.rewriteBody(it); err != nil {
+			return false, err
+		}
 		for _, n := range []struct {
 			kind string
 			text *string
@@ -797,6 +807,53 @@ func (m *migrator) run() (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// rewriteBody puts the new IDs in the body of a created issue. It writes from
+// the source text, not the live body: a body mapped twice would name other
+// items, since old and new IDs overlap. An issue from a run that froze the
+// backlog is the source by now and stays; an adopted issue keeps its own body.
+func (m *migrator) rewriteBody(it *migItem) error {
+	if m.frozen && !it.created || it.adopt > 0 {
+		return nil
+	}
+	in := backlog.CreateInput{Desc: it.desc}
+	if it.body != nil {
+		in.Body, in.HasBody = []byte(*it.body), true
+	}
+	var ids []string
+	for _, id := range dependsIDRe.FindAllString(in.IssueText(), -1) {
+		if m.entry(id) != nil && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return m.step(it.id, "body", "rewrite", fmt.Sprintf("body of %s: %s", it.id, strings.Join(ids, ", ")), func() error {
+		// #N, not B3: readiness reads no one-digit item ID in Depends on.
+		body := mapDepends(string(in.Body), func(id string) string {
+			if e := m.entry(id); e != nil {
+				if n, ok := e.Get("number"); ok {
+					return tracker.RefOf(fmt.Sprint(n))
+				}
+			}
+			return id
+		})
+		in.Desc, in.Body = m.rewrite(in.Desc, false), []byte(m.rewrite(body, false))
+		be, err := m.backend()
+		if err != nil {
+			return err
+		}
+		nid := m.entryID(it.id)
+		err = be.UpdateDetail(nid, func(string) (string, error) {
+			return strings.ReplaceAll(in.IssueText(), "{ID}", nid), nil
+		})
+		if errors.Is(err, backlog.ErrClosed) {
+			return nil // closed since an earlier run: nothing reads its refs, and a refusal would block the freeze
+		}
+		return err
+	})
 }
 
 // adopt maps an item that already has a tracker issue (a `GH: #N` tag) onto

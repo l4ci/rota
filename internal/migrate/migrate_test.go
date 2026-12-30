@@ -15,6 +15,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
@@ -94,6 +95,7 @@ func TestMigratePreviewTouchesNothing(t *testing.T) {
 		`create-issue: F01 → feature "Feature" [type:feature, size:Major]`,
 		`create-issue: T01 → task "Task" [type:task]`,
 		"rewrite: Related on B01: F01 → #?",
+		"rewrite: body of F01: F01",
 		"note: proof on F01",
 		"rewrite: Related on F01: B01 → #?",
 		"note: design on T01",
@@ -778,5 +780,116 @@ func TestMigrateRecordsKeyBeforeFurtherRead(t *testing.T) {
 	}
 	if got := len(f.Fake.Issues); got != 5 { // tracking issue plus 4 items
 		t.Fatalf("%d issues after the re-run, want 5 (no duplicate)", got)
+	}
+}
+
+const dependsBacklog = `# TODO
+
+## Bugs
+- **[B1] [P1] First.** One.
+- **[B2] [P1] Second.** Two, after B1.
+- **[B3] [P1] Third.** Three. Related: [B8]
+
+## Completed
+- ~~**[B8] [P2] Done.** x~~ Done 2026-01-01 [` + "`abc`" + `]
+`
+
+// The IDs have one digit, so old and new ones overlap. The issue IDs restart at the tracker's numbers, so a file-mode ID left in a
+// body names another issue. `## Depends on` takes #N: readiness reads no
+// one-digit "B3" there.
+func TestMigrateRewritesItemBodies(t *testing.T) {
+	files := map[string]string{
+		".rota/BACKLOG.md": dependsBacklog,
+		".rota/bugs/B3.md": "# B3\n\nUnlike B2, not B99. Item {ID}.\n\n## Acceptance\n\n- [ ] works\n\n" +
+			"## Depends on\n\n- B2\n- B8\n- [B8], [B1] (see .rota/bugs/B1.md)\n",
+	}
+	f := &trackertest.MS{Fake: &trackertest.Fake{}}
+	o, _, _ := newMig(t, migProject(t, files), true, f)
+	if _, err := Run(o); err != nil {
+		t.Fatal(err)
+	}
+	// M01 is #1, so B1, B2 and B3 are #2, #3 and #4
+	got := f.Issues[3].Body
+	sec, _ := itembody.Section(got, itembody.DependsHeadRe)
+	if want := "- #3\n- [#2] (see .rota/bugs/#2.md)"; !strings.HasPrefix(strings.TrimSpace(sec), want) {
+		t.Errorf("Depends on = %q, want %q", sec, want)
+	}
+	if strings.Contains(sec, "B") {
+		t.Errorf("an old ID is still in Depends on: %q", sec)
+	}
+	for _, w := range []string{"# B4\n", "Unlike B3, not B99. Item B4.", "Related before migration (not migrated): B8",
+		"Depends on before migration (not migrated): B8", "AC-1"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("body lacks %q: %q", w, got)
+		}
+	}
+	if got := f.Issues[2].Body; !strings.Contains(got, "Two, after B2.") {
+		t.Errorf("description not rewritten: %q", got)
+	}
+
+	// A map with no body step, as a release before the step left it: after the
+	// freeze the issue is the source, so an edit made there stays.
+	mapPath := filepath.Join(o.Root, ".rota", "issue-map.json")
+	b, err := os.ReadFile(mapPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stripped := regexp.MustCompile(`(?m)^\s*"body",?\n`).ReplaceAll(b, nil)
+	if err := os.WriteFile(mapPath, stripped, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.Issues[3].Body = "edited on the tracker"
+	if _, err := Run(o); err != nil {
+		t.Fatal(err)
+	}
+	if f.Issues[3].Body != "edited on the tracker" {
+		t.Errorf("a finished migration rewrote an issue body: %q", f.Issues[3].Body)
+	}
+	f.Issues[3].Body = got
+	// Before the freeze, a body write that landed without its step on record
+	// runs again and must not map the new IDs a second time.
+	if err := os.WriteFile(filepath.Join(o.Root, ".rota", "BACKLOG.md"), []byte(dependsBacklog), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mapPath, stripped, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(o); err != nil {
+		t.Fatal(err)
+	}
+	if f.Issues[3].Body != got {
+		t.Errorf("a second body write mapped the IDs again: %q, want %q", f.Issues[3].Body, got)
+	}
+}
+
+// An issue closed between two runs refuses body edits; the migration still
+// finishes. An item added to a frozen backlog gets its IDs rewritten.
+func TestMigrateRewriteBodyClosedAndLateItems(t *testing.T) {
+	root := migProject(t, map[string]string{".rota/BACKLOG.md": dependsBacklog})
+	f := &trackertest.MS{Fake: &trackertest.Fake{}}
+	o, _, _ := newMig(t, root, true, f)
+	o.Limit = 2
+	if _, err := Run(o); err != nil {
+		t.Fatal(err)
+	}
+	f.Issues[2].State = "closed" // B2, whose description names B1
+	o.Limit = -1
+	if res, err := Run(o); err != nil || !res.Done {
+		t.Fatalf("a closed issue stopped the run: %v", err)
+	}
+	path := filepath.Join(root, ".rota", "BACKLOG.md")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := strings.Replace(string(b), "\n## Completed", "- **[B04] [P1] Late.** After B1.\n\n## Completed", 1)
+	if err := os.WriteFile(path, []byte(late), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(o); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Issues[4].Body; !strings.Contains(got, "After B2.") {
+		t.Errorf("late item body = %q", got)
 	}
 }

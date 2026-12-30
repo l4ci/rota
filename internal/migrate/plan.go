@@ -15,6 +15,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/frontmatter"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
@@ -35,7 +36,10 @@ type migItem struct {
 	proof     *string
 	design    *string
 	plan      *string
-	unmapped  []string
+	unmapped  []string // Related IDs that are not migrated
+	// unmappedDeps are the Depends on IDs that are not migrated.
+	unmappedDeps []string
+	created      bool // this run created the issue
 	// adopt is the number of the tracker issue a `GH: #N` / `GL: #N` tag on
 	// the bullet names; 0 when the item has none and needs a new issue.
 	adopt int
@@ -208,14 +212,27 @@ func planItems(root, backlogText string, warn func(string), plans planFiles) ([]
 		}
 		items = append(items, it)
 	}
-	// Related refs to IDs that are not migrated (completed or archived
-	// items) would dangle and could collide with future issue numbers: drop
-	// them from the field and keep them as one body line.
+	// Related and Depends on refs to IDs that are not migrated (completed or
+	// archived items) would dangle and could collide with future issue numbers:
+	// drop them there and keep them as one body line each.
 	migrating := map[string]bool{}
 	for _, it := range items {
 		migrating[it.id] = true
 	}
 	for _, it := range items {
+		if it.body != nil {
+			b := mapDepends(*it.body, func(id string) string {
+				if migrating[id] {
+					return id
+				}
+				if !slices.Contains(it.unmappedDeps, id) {
+					it.unmappedDeps = append(it.unmappedDeps, id)
+				}
+				return ""
+			})
+			it.body = &b
+			it.noteUnmapped("Depends on", it.unmappedDeps)
+		}
 		rel := it.fields["Related"]
 		var toks []string
 		seen := map[string]bool{}
@@ -244,15 +261,59 @@ func planItems(root, backlogText string, warn func(string), plans planFiles) ([]
 		} else {
 			delete(it.fields, "Related")
 		}
-		line := "Related before migration (not migrated): " + strings.Join(it.unmapped, ", ")
-		if it.body != nil {
-			b := *it.body + "\n\n" + line
-			it.body = &b
-		} else {
-			it.body = &line
-		}
+		it.noteUnmapped("Related", it.unmapped)
 	}
 	return items, nil
+}
+
+// noteUnmapped keeps dropped refs as a line above the body: below it, the line
+// would join the last section, and Depends on reads every ID in it as a ref.
+func (it *migItem) noteUnmapped(where string, ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	text := where + " before migration (not migrated): " + strings.Join(ids, ", ")
+	if it.body != nil {
+		text += "\n\n" + *it.body
+	}
+	it.body = &text
+}
+
+var (
+	dependsIDRe  = regexp.MustCompile(`\b` + itemid.IDPattern(1) + `\b`)
+	dependsRefRe = regexp.MustCompile(`\[?` + dependsIDRe.String() + `\]?(?:,[ \t]*)?`)
+)
+
+// mapDepends replaces every item ID in the Depends on section of body with
+// to(ID), and drops the ones to gives "" with the bullet they leave empty. It
+// reads IDs inside paths too, as the readiness check does.
+func mapDepends(body string, to func(id string) string) string {
+	sec, ok := itembody.Section(body, itembody.DependsHeadRe)
+	if !ok || !dependsIDRe.MatchString(sec) {
+		return body
+	}
+	var kept []string
+	for _, line := range strings.Split(sec, "\n") {
+		out := dependsRefRe.ReplaceAllStringFunc(line, func(ref string) string {
+			id := dependsIDRe.FindString(ref)
+			if n := to(id); n != "" {
+				return strings.Replace(ref, id, n, 1)
+			}
+			return ""
+		})
+		if out != line {
+			out = strings.TrimRight(out, ", \t")
+			if !strings.ContainsFunc(out, pystr.IsWord) {
+				continue
+			}
+		}
+		kept = append(kept, out)
+	}
+	content := strings.Trim(strings.Join(kept, "\n"), "\n")
+	if content == "" {
+		content = "None."
+	}
+	return itembody.SetSection(body, "Depends on", content)
 }
 
 // planMilestones is the planned and active milestones of .rota/milestones with
