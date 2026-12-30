@@ -101,3 +101,10 @@ func TestPlanBundlesRefusesWeakOrUnsafeGroups(t *testing.T) {
 		}
 	}
 }
+
+func TestBundleBriefQuotesAcceptedHeading(t *testing.T) {
+	be := &fakeRemote{details: map[string]string{"#9": "### Acceptance criteria\n- [ ] AC-1: a\n\n### Notes\nn\n"}}
+	if got := bundleBrief(be, []string{"#9"})[0].Acceptance; got != "- [ ] AC-1: a" {
+		t.Errorf("Acceptance = %q", got)
+	}
+}

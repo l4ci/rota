@@ -143,7 +143,7 @@ func TestFollowUpCarriesPatch(t *testing.T) {
 // Appending a different finding must preserve the earlier frame and its raw
 // detail/patch, even when either contains an Acceptance example.
 func TestFileFollowUpsStructuralAcceptance(t *testing.T) {
-	for _, heading := range []string{"## Acceptance", "## Acceptance  \t"} {
+	for _, heading := range []string{"## Acceptance", "## Acceptance  \t", "### Acceptance criteria"} {
 		t.Run(heading, func(t *testing.T) {
 			be, tr := followUpIssues()
 			root := t.TempDir()

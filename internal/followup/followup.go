@@ -13,9 +13,9 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/rotatree"
-	"github.com/l4ci/rota/internal/section"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/verdict"
 )
@@ -160,7 +160,7 @@ func followUpHead(pr string) string {
 // criteria end the Acceptance section, numbered after the highest AC id.
 // ok is false when the body has no Acceptance section to extend.
 func addFollowUps(body string, fs []followUp) (out string, ok bool) {
-	i, _, _, found := section.Locate(body, "Acceptance")
+	i, _, _, found := itembody.Acceptance(body)
 	if !found {
 		return body, false
 	}

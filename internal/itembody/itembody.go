@@ -43,7 +43,7 @@ var headingAliases = map[string]string{"files touched": "files"}
 // with spaces or tabs between words and the aliases declared above.
 func sectionHeading(name string) *regexp.Regexp {
 	name = strings.ToLower(strings.Join(strings.Fields(name), " "))
-	if name == "acceptance" {
+	if AcceptanceHeadRe.MatchString("# " + name) {
 		return AcceptanceHeadRe
 	}
 	if canonical, ok := headingAliases[name]; ok {
@@ -78,6 +78,13 @@ func viewBody(text string) bodyView {
 }
 
 func (v bodyView) heading(head *regexp.Regexp, from int) []int {
+	if head == AcceptanceHeadRe {
+		// Another accepted heading above the canonical one must not hide the
+		// criteria the gates enforce.
+		if loc := v.heading(canonicalAcceptanceRe, from); loc != nil {
+			return loc
+		}
+	}
 	for _, loc := range head.FindAllStringIndex(v.text[from:], -1) {
 		loc[0] += from
 		loc[1] += from
@@ -116,6 +123,21 @@ func Section(text string, head *regexp.Regexp) (string, bool) {
 	}
 	return text[loc[1]:v.sectionEnd(loc[0], loc[1])], true
 }
+
+// Acceptance locates the acceptance section: heading is the offset of its
+// heading line and text[start:end] is the text under it. Section reads the same
+// range; callers that number, append or cut need the offsets.
+func Acceptance(text string) (heading, start, end int, ok bool) {
+	v := viewBody(text)
+	loc := v.heading(AcceptanceHeadRe, 0)
+	if loc == nil {
+		return 0, 0, 0, false
+	}
+	return loc[0], loc[1], v.sectionEnd(loc[0], loc[1]), true
+}
+
+// IsAcceptance reports whether a section name means the acceptance section.
+func IsAcceptance(name string) bool { return sectionHeading(name) == AcceptanceHeadRe }
 
 // Sections is every section under head, in order. A bundle's issue bodies are
 // joined, so the joined text can hold one Files section per issue.
@@ -223,14 +245,14 @@ func appendBullets(body []byte, heading string, items []string) []byte {
 // SetSection replaces the content of the "## name" section of text, or appends
 // the section when text has none. The heading may be of any level and any
 // case; a replaced heading keeps its spelling, a new one is written as
-// "## Name". The acceptance section is the exception: it is found by
-// AcceptanceHeadRe, the grammar readiness reads, and its heading is rewritten
-// to AcceptanceHeading so the criteria numbering finds it. The section ends where sectionEnd says, the rule Section reads by. Everything
+// "## Name". The acceptance section is the exception: any name and heading
+// AcceptanceHeadRe accepts means it, and its heading is written as
+// AcceptanceHeading. The section ends where sectionEnd says, the rule Section reads by. Everything
 // outside it is untouched. content is trimmed of surrounding newlines.
 func SetSection(text, name, content string) string {
 	content = strings.Trim(content, "\n")
-	acceptance := strings.EqualFold(name, "acceptance")
 	head := sectionHeading(name)
+	acceptance := head == AcceptanceHeadRe
 	v := viewBody(text)
 	loc := v.heading(head, 0)
 	if loc != nil && acceptance {
@@ -243,7 +265,11 @@ func SetSection(text, name, content string) string {
 	if loc == nil {
 		r, n := utf8.DecodeRuneInString(name)
 		title := string(unicode.ToUpper(r)) + name[n:]
-		sec := "## " + title + "\n\n" + content + "\n"
+		heading := "## " + title
+		if acceptance {
+			heading = AcceptanceHeading
+		}
+		sec := heading + "\n\n" + content + "\n"
 		if t := strings.TrimRight(text, "\n"); t != "" {
 			return t + "\n\n" + sec
 		}
