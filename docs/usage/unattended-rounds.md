@@ -333,7 +333,7 @@ When the larger of the 5-hour and weekly `used_percentage` reaches `orchestrator
 hook asks for a handoff, then asks the session to run `/exit` so the supervisor can restart it under
 another account, and records which window tripped. (A context crossing differs: the process stays up and
 compacts by itself, or the hook tells the agent to ask you to `/clear` or `/compact` and run `/rota-orchestrate`.) Its retry budget is separate
-from context crossings; `orchestrator.contextGuard: off` does not disable this rule. A session with no rate-limit reading (API billing) is never asked.
+from context crossings: once it is used up, a context crossing still asks for its own handoff. `orchestrator.contextGuard: off` does not disable this rule. A session with no rate-limit reading (API billing) is never asked.
 
 ### The restart
 

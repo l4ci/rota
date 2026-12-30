@@ -50,6 +50,11 @@ func DecideStop(in StopIn, st State, set Settings, ho keepstate.Handoff, handoff
 			usage = &keepstate.UsageHandoff{Window: w, UsedPct: p, ResetsAt: r, At: stamp.Format(now)}
 		}
 	}
+	// A spent usage budget asks for nothing more, so the context rule decides.
+	usageSpent := usage != nil && d.State.OrchestratorUsageHandoff.HandoffFailed
+	if usageSpent {
+		usage = nil
+	}
 	if !ctxTrip && usage == nil {
 		return d
 	}
@@ -73,7 +78,9 @@ func DecideStop(in StopIn, st State, set Settings, ho keepstate.Handoff, handoff
 		d.State.UsageHandoff = usage
 		d.Reason = usageReason(*usage, set.UsageThreshold, handoffPath)
 	} else {
-		d.State.UsageHandoff = nil
+		if !usageSpent { // still over the threshold: an exit must still switch accounts
+			d.State.UsageHandoff = nil
+		}
 		d.Reason = blockReason(*st.ContextPct, set.Threshold, handoffPath, in.AutoCompact)
 	}
 	return d
