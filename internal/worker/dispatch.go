@@ -153,6 +153,12 @@ func recordDispatch(root, slot, handle, task, kind string, round *int, turnSeq i
 	})
 }
 
+// HandOffTask records a task the orchestrator hands to slot itself: a solo
+// round's slot has no pane, so no handle and no turn baseline.
+func HandOffTask(root, slot, task, kind, now string) error {
+	return recordDispatch(root, slot, "", task, kind, nil, 0, now, "")
+}
+
 // Dispatch sends a brief into a worker slot's Claude Code session, on the host
 // that round.dispatch selects.
 //

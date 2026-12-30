@@ -65,7 +65,7 @@ type delivery struct {
 	Brief func() string
 	// Wrap maps a step's failure onto the exit table; nil leaves it as is.
 	Wrap func(error) error
-	// LogRelay records the brief in the slot's relay log once dispatched. A
+	// LogRelay records the brief in the slot's relay log once handed over. A
 	// transfer sets it: its brief is the receiver's only signed message from
 	// the orchestrator, so a PR citing it as a relay passes provenance. An
 	// assignment brief is not a relay.
@@ -122,16 +122,22 @@ func (d *delivery) steps(ctx context.Context, e Env, root string) ([]step, error
 			return nil
 		}},
 	}
+	logRelay := func() error {
+		if !d.LogRelay {
+			return nil
+		}
+		return d.wrap(worker.LogRelay(root, d.Slot, d.Round, e.now(), text))
+	}
 	if solo {
 		// No pane: mark the slot busy and hand the brief back.
 		return append(steps, step{name: "solo hand-off", do: func() error {
-			b, wt, err := e.soloHandOff(ctx, root, d.Slot, text, d.Round)
+			b, wt, err := e.soloHandOff(ctx, root, d.Slot, d.Task, d.Kind, text, d.Round)
 			if err != nil {
 				return d.wrap(err)
 			}
 			d.Host, d.BriefText, d.Worktree = host.Solo, b, wt
 			d.Changed = true
-			return nil
+			return logRelay()
 		}}), nil
 	}
 	// keep: the pane may already hold the brief, so earlier steps stay. A failed
@@ -155,10 +161,7 @@ func (d *delivery) steps(ctx context.Context, e Env, root string) ([]step, error
 			return err
 		}
 		d.Dispatched, d.Changed = true, true
-		if d.LogRelay {
-			return d.wrap(worker.LogRelay(root, d.Slot, rnd, e.now(), d.BriefText))
-		}
-		return nil
+		return logRelay()
 	}}), nil
 }
 

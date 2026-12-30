@@ -245,7 +245,8 @@ func TestTransferLogsTheBriefAsARelay(t *testing.T) {
 }
 
 // A transfer that sends no brief logs no relay, so nothing can be cited: a
-// failed dispatch, solo (the brief is returned, not sent) and --to human.
+// failed dispatch and --to human. Solo returns the brief for the receiver's
+// subagent, so there it is logged (solo_test.go).
 func TestTransferThatSendsNoBriefLogsNoRelay(t *testing.T) {
 	for name, tc := range map[string]struct {
 		to    string
@@ -255,10 +256,6 @@ func TestTransferThatSendsNoBriefLogsNoRelay(t *testing.T) {
 		"failed dispatch": {"dana", func(f *moveFx) {
 			f.wire(func(w *worker.Env) { w.NewHost = func(host.Kind) host.Host { return &failingHost{hostFake: f.host} } })
 		}, true},
-		"solo": {"dana", func(f *moveFx) {
-			setHost(t, f.root, host.Solo)
-			f.env.HostName = host.Solo
-		}, false},
 		"to human": {HumanTarget, func(*moveFx) {}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
