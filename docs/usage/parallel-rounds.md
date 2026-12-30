@@ -1959,7 +1959,8 @@ rota round summary --json
 The quota share column is how many points of headroom the account lost between assign and done,
 read from the account meter. No host reports tokens, so this is a share of the account's window,
 not a token count, and it includes whatever other slots on the same account did in that time.
-Codex slots and accounts with no meter reading show `n/a`: unknown is never printed as 0.
+Codex slots, accounts with no meter reading and slots that `rota round switch` moved in between
+show `n/a`: unknown is never printed as 0. A switched slot's row names the new account.
 On a herdr or tmux round the done reading is taken when the pane reports done (`rota worker done`,
 `worker poll` or `round wait`); under solo it is taken by `rota round report`.
 
