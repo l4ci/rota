@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/blockedby"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
@@ -69,7 +70,7 @@ func ClearWorktree(g Git, branch string, at Checkout) error {
 	}
 	if slices.ContainsFunc(strings.Split(dirty, "\x00"), func(entry string) bool {
 		file, ignored := strings.CutPrefix(entry, "!! ")
-		return strings.TrimSpace(entry) != "" && !(ignored && strings.HasSuffix(file, ".lock") && strings.Contains("/"+file, "/"+rotatree.RelPrefix))
+		return strings.TrimSpace(entry) != "" && !(ignored && fsio.IsLockSidecar(file) && strings.Contains("/"+file, "/"+rotatree.RelPrefix))
 	}) {
 		return &Refusal{By: blockedby.Worktree, Msg: "worktree has uncommitted or ignored files: " + wt, Hint: "preserve the files before retrying ship merge"}
 	}

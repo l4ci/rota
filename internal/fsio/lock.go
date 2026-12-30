@@ -27,6 +27,9 @@ var ErrLockTimeout = errors.New("lock timeout")
 // lockSuffix names a data file's lock sidecar: "<path>" + lockSuffix.
 const lockSuffix = ".lock"
 
+// IsLockSidecar reports whether path has the name of a lock sidecar of Locked.
+func IsLockSidecar(path string) bool { return strings.HasSuffix(path, lockSuffix) }
+
 // LockPath is the lock sidecar Locked takes for path.
 func LockPath(path string) string { return path + lockSuffix }
 
