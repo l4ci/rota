@@ -129,7 +129,7 @@ def checks(output):
 # These exemptions name helpers rather than a CLI command. Their absence of a
 # dedicated smoke scenario is reviewed explicitly; the literal-call check below
 # applies to every command exemption, without an open-ended prose escape hatch.
-HELPER_EXEMPTIONS = {'harvest_hint.go', 'report_keys.go', 'termstatus.go'}
+HELPER_EXEMPTIONS = {'harvest_hint.go', 'termstatus.go'}
 
 
 def literal_smoke_references(commands, scripts):

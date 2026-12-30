@@ -40,7 +40,7 @@ func (r claimLabelRemote) PRState(context.Context, int) (string, error)         
 func (r claimLabelRemote) PRView(context.Context, int) (tracker.PRInfo, error) {
 	return tracker.PRInfo{}, nil
 }
-func (r claimLabelRemote) ClosedNumbers(string) []int { return nil }
+func (r claimLabelRemote) ClosedKeys(tracker.ClosingSource) []tracker.IssueKey { return nil }
 
 type claimLabelListProbe struct {
 	Forge

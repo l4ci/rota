@@ -2,6 +2,7 @@ package tracker
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -48,21 +49,23 @@ func startsWithWord(s string) bool {
 	return n > 0 && pystr.IsWord(r)
 }
 
-// keyClosing is ClosesIssue for a key-based tracker: a PR closes an issue by
-// naming its key in the head branch or the title, as the tracker's own
-// development panel links them.
-type keyClosing struct{}
+// keyClosing is the closing convention of a key-based tracker: a PR closes an
+// issue by naming its key in the head branch or the title, as the tracker's own
+// development panel links them. project is the prefix of the tracker's own keys.
+type keyClosing struct{ project string }
 
 func (keyClosing) ClosesIssue(key IssueKey, c ClosingSource) bool { return ClosesByKey(key, c) }
+
+// ClosedKeys leaves out other prefixes: UTF-8 in a title is no issue.
+func (k keyClosing) ClosedKeys(c ClosingSource) []IssueKey {
+	return slices.DeleteFunc(NamedKeys(c), func(key IssueKey) bool { return !strings.EqualFold(key.Project(), k.project) })
+}
 
 // ClosesByKey is the closing convention of a key-based tracker (Jira, Linear):
 // a PR closes the issue its key names in the head branch or the title,
 // compared without case and not inside a longer key (PROJ-12 is not PROJ-123).
 func ClosesByKey(key IssueKey, c ClosingSource) bool {
-	if key == "" {
-		return false
-	}
-	return hasKey(c.Branch, key) || hasKey(c.Title, key)
+	return slices.ContainsFunc(NamedKeys(c), func(k IssueKey) bool { return strings.EqualFold(string(k), string(key)) })
 }
 
 // reKeyToken finds key-shaped tokens (PROJ-12) not inside a longer word; `-`
@@ -70,11 +73,16 @@ func ClosesByKey(key IssueKey, c ClosingSource) bool {
 // character but a letter or digit.
 var reKeyToken = regexp.MustCompile(`(?:^|[^A-Za-z0-9])([A-Za-z][A-Za-z0-9_]*-[0-9]+)`)
 
-func hasKey(text string, key IssueKey) bool {
-	for _, m := range reKeyToken.FindAllStringSubmatch(text, -1) {
-		if strings.EqualFold(m[1], string(key)) {
-			return true
+// NamedKeys is the distinct key-shaped tokens of a PR's head branch, then its
+// title, whatever their prefix.
+func NamedKeys(c ClosingSource) []IssueKey {
+	var out []IssueKey
+	for _, text := range []string{c.Branch, c.Title} {
+		for _, m := range reKeyToken.FindAllStringSubmatch(text, -1) {
+			if key, ok := ParseKey(m[1]); ok && !slices.Contains(out, key) {
+				out = append(out, key)
+			}
 		}
 	}
-	return false
+	return out
 }

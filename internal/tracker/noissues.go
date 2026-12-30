@@ -44,3 +44,4 @@ func (NoIssues) CommentURL(context.Context, IssueKey, string) (string, error) {
 	return "", ErrNoIssueTracker
 }
 func (NoIssues) ClosesIssue(IssueKey, ClosingSource) bool { return false }
+func (NoIssues) ClosedKeys(ClosingSource) []IssueKey      { return nil }

@@ -135,7 +135,7 @@ func (returnForge) PRState(context.Context, int) (string, error)            { re
 func (returnForge) PRView(context.Context, int) (tracker.PRInfo, error)     { return tracker.PRInfo{}, nil }
 func (returnForge) ListLabels(context.Context) ([]tracker.Label, error)     { return nil, nil }
 func (returnForge) PRSetBase(context.Context, int, string) error            { return nil }
-func (returnForge) ClosedNumbers(string) []int                              { return nil }
+func (returnForge) ClosedKeys(tracker.ClosingSource) []tracker.IssueKey     { return nil }
 func (returnForge) List(context.Context, tracker.ListFilter) ([]tracker.Issue, error) {
 	return nil, nil
 }

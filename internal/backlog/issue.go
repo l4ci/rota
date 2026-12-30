@@ -55,6 +55,7 @@ type Tracker interface {
 	EditComment(ctx context.Context, key tracker.IssueKey, commentID, body string) error
 	DeleteComment(ctx context.Context, key tracker.IssueKey, commentID string) error
 	FindMilestone(ctx context.Context, rotaID string) (title string, ok bool, err error)
+	ClosedKeys(c tracker.ClosingSource) []tracker.IssueKey
 }
 
 // A change to tracker.IssueTracker that breaks the subset fails the build here.

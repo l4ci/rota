@@ -162,8 +162,8 @@ func (f remoteForge) PRView(_ context.Context, n int) (tracker.PRInfo, error) {
 	return tracker.PRInfo{}, &tracker.Error{Kind: tracker.KindNotFound, Message: fmt.Sprintf("no PR %d", n)}
 }
 
-func (f remoteForge) ClosedNumbers(body string) []int {
-	return trackertest.GitHubClosedNumbers(body)
+func (f remoteForge) ClosedKeys(c tracker.ClosingSource) []tracker.IssueKey {
+	return trackertest.GitHubClosedKeys(c)
 }
 
 func (f remoteForge) PRState(_ context.Context, n int) (string, error) {

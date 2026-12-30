@@ -91,8 +91,8 @@ func resolveReportTargets(c *Ctx, t verdictBranch, prRef string, bodies []verdic
 		// A key tracker also closes by a key anywhere in the branch, in any
 		// case, and with a local forge no later read finds it.
 		if keySource {
-			for _, id := range reportKeyItems(t.branch, "") {
-				add(id)
+			for _, key := range tracker.NamedKeys(tracker.ClosingSource{Branch: t.branch}) {
+				add(key.String())
 			}
 		}
 	}

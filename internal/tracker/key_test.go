@@ -3,7 +3,11 @@ package tracker
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
+
+	"github.com/l4ci/rota/internal/connections"
+	"github.com/l4ci/rota/internal/tracker/jiratest"
 )
 
 func TestParseKeyAndSpelling(t *testing.T) {
@@ -101,6 +105,39 @@ func TestClosingConventions(t *testing.T) {
 		}
 		if a.ClosesIssue("PROJ-5", body) {
 			t.Errorf("%s: a key is not closed by a number's keyword or the title", a.Provider())
+		}
+		if got := a.ClosedKeys(body); !slices.Equal(got, []IssueKey{"5"}) {
+			t.Errorf("%s: ClosedKeys = %v, want 5", a.Provider(), got)
+		}
+	}
+}
+
+// ClosedKeys names the issues of the tracker's own project only.
+func TestKeyTrackersClosedKeys(t *testing.T) {
+	jira, _ := fakeJira(t, jiratest.Options{})
+	for _, a := range []IssueTracker{jira, NewLinear(connections.Connection{}, "k", "proj"), NewItsaplan(connections.Connection{}, "k", "proj")} {
+		got := a.ClosedKeys(ClosingSource{Branch: "ben/proj-12-x", Title: "PROJ-7, PROJ-12, XPROJ-3: read UTF-8", Body: "Closes #5, PROJ-9"})
+		if want := []IssueKey{"PROJ-12", "PROJ-7"}; !slices.Equal(got, want) {
+			t.Errorf("%s: ClosedKeys = %v, want %v", a.Provider(), got, want)
+		}
+	}
+	if got := NewNoIssues().ClosedKeys(ClosingSource{Title: "PROJ-7", Body: "Closes #5"}); got != nil {
+		t.Errorf("file: ClosedKeys = %v, want none", got)
+	}
+}
+
+func TestNamedKeys(t *testing.T) {
+	for _, tt := range []struct {
+		name, branch, title string
+		want                []IssueKey
+	}{
+		{"branch then title", "ben/proj-12-fix", "Resolve ENG-8 and PROJ-12", []IssueKey{"PROJ-12", "ENG-8"}},
+		{"case and duplicate", "fix-proj-12", "PROJ-12 proj-12 ENG_2-09", []IssueKey{"PROJ-12", "ENG_2-09"}},
+		{"token boundaries", "ben/2PROJ-12/PROJ-1234", "fix-PROJ-12 and PREFIX_PROJ-4", []IssueKey{"PROJ-1234", "PROJ-12", "PREFIX_PROJ-4"}},
+		{"numbers and malformed", "ben/2132-feature", "close #2132; A--9; 9PROJ-1", nil},
+	} {
+		if got := NamedKeys(ClosingSource{Branch: tt.branch, Title: tt.title}); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: NamedKeys = %v, want %v", tt.name, got, tt.want)
 		}
 	}
 }

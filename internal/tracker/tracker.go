@@ -360,6 +360,10 @@ type IssueReader interface {
 	// closing keyword (`Closes #N`) in the body; a key-based tracker reads the
 	// key in the branch or the PR title.
 	ClosesIssue(key IssueKey, c ClosingSource) bool
+	// ClosedKeys is every issue of this tracker the PR closes by that
+	// convention, in order of first appearance. Use it instead of
+	// Forge.ClosedNumbers, whose numbers name nothing on another issue source.
+	ClosedKeys(c ClosingSource) []IssueKey
 	// Milestones lists by state "open", "closed" or "all" (or "").
 	Milestones(ctx context.Context, state string) ([]Milestone, error)
 	IssuesInMilestone(ctx context.Context, title, state string) ([]Issue, error)

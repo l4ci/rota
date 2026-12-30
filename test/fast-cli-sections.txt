@@ -76,7 +76,6 @@ refusal.go|55_backend.sh
 release.go|14_release.sh 17_misc.sh 62_release_issues.sh 96_release_order.sh
 release_gate.go|77_manual_gates.sh 96_release_order.sh
 repo_edit.go|15_umbrella.sh
-report_keys.go|none: key-tracker closing conventions have CLI package tests but no dedicated smoke scenario
 review.go|09_review.sh 60_review_queue.sh 141_review_depth.sh
 review_package.go|09_review.sh
 review_probe.go|09_review.sh

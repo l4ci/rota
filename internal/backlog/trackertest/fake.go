@@ -346,6 +346,9 @@ func (f *Fake) DeleteComment(_ context.Context, key tracker.IssueKey, id string)
 	return nil
 }
 
+// ClosedKeys is GitHub's closing convention.
+func (f *Fake) ClosedKeys(c tracker.ClosingSource) []tracker.IssueKey { return GitHubClosedKeys(c) }
+
 // FindMilestone returns the first milestone title that starts with rotaID.
 func (f *Fake) FindMilestone(_ context.Context, rotaID string) (string, bool, error) {
 	if err := f.rec("find_milestone", rotaID); err != nil {

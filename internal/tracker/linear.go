@@ -31,11 +31,10 @@ import (
 // rota milestones (#586): the milestone calls fail and FindMilestone finds none.
 type Linear struct {
 	noMilestones
-	keyClosing
+	keyClosing // project is the team's key
 	claimComments
 
 	rest         *REST
-	team         string
 	labelEntries []labels.Entry
 
 	mu     sync.Mutex
@@ -88,7 +87,7 @@ func NewLinear(c connections.Connection, apiKey, team string) *Linear {
 	if site == "" {
 		site = LinearAPI
 	}
-	l := &Linear{noMilestones: noMilestones{"linear", ": Linear projects and cycles are not rota milestones"}, team: strings.ToUpper(strings.TrimSpace(team)), ids: map[IssueKey]string{}}
+	l := &Linear{noMilestones: noMilestones{"linear", ": Linear projects and cycles are not rota milestones"}, keyClosing: keyClosing{project: strings.ToUpper(strings.TrimSpace(team))}, ids: map[IssueKey]string{}}
 	l.claimComments = newClaimComments(l, func(ctx context.Context, _ IssueKey, commentID string) error { return l.deleteComment(ctx, commentID) })
 	l.rest = &REST{Base: site + "/graphql", Auth: func(r *http.Request) { r.Header.Set("Authorization", apiKey) },
 		Classify: func(_, _ string, status int, raw []byte) *Error {
@@ -301,17 +300,17 @@ func (l *Linear) teamInfo(ctx context.Context) (string, error) {
 		} `json:"teams"`
 	}
 	err := l.query(ctx, "Team", `($key: String!) { teams(filter: {key: {eq: $key}}) { nodes { id key states(first: 250) { nodes { id type position } } } } }`,
-		map[string]any{"key": l.team}, &d)
+		map[string]any{"key": l.project}, &d)
 	if err != nil {
 		return "", err
 	}
 	for _, t := range d.Teams.Nodes {
-		if strings.EqualFold(t.Key, l.team) {
+		if strings.EqualFold(t.Key, l.project) {
 			l.teamID, l.states = t.ID, t.States.Nodes
 			return l.teamID, nil
 		}
 	}
-	return "", Unavailable("Linear team %s is not visible to this API key (check issues.linear.team, or the key's access: rota connect test)", l.team)
+	return "", Unavailable("Linear team %s is not visible to this API key (check issues.linear.team, or the key's access: rota connect test)", l.project)
 }
 
 // stateOf is the team's first state of the first type in want that it has,
@@ -326,7 +325,7 @@ func (l *Linear) stateOf(ctx context.Context, want ...string) (string, error) {
 	if best := firstWorkflowState(states, func(s linearState) (string, float64) { return s.Type, s.Position }, want...); best != nil {
 		return best.ID, nil
 	}
-	return "", failed("Linear team %s has no workflow state of type %s", l.team, strings.Join(want, " or "))
+	return "", failed("Linear team %s has no workflow state of type %s", l.project, strings.Join(want, " or "))
 }
 
 type linearLabel struct {
@@ -407,7 +406,7 @@ func (l *Linear) labelIDs(ctx context.Context, names []string, create bool) ([]s
 	}
 	for _, n := range missing() {
 		if !create {
-			return nil, &Error{Kind: KindNotFound, Code: 1, Message: fmt.Sprintf("Linear label %q does not exist for team %s", n, l.team)}
+			return nil, &Error{Kind: KindNotFound, Code: 1, Message: fmt.Sprintf("Linear label %q does not exist for team %s", n, l.project)}
 		}
 		var d struct {
 			IssueLabelCreate struct {
@@ -541,7 +540,7 @@ func (l *Linear) ident(key IssueKey) (string, error) {
 	if _, numbered := k.Number(); !ok || numbered {
 		return "", &Error{Kind: KindNotFound, Code: 1, Message: "not a Linear issue identifier: " + fmt.Sprintf("%q", string(key))}
 	}
-	k, err := projectKey(k, l.team, "Linear")
+	k, err := projectKey(k, l.project, "Linear")
 	return string(k), err
 }
 
@@ -799,7 +798,7 @@ func (l *Linear) RemoveLabels(ctx context.Context, key IssueKey, labels []string
 // filter is the IssueFilter of f on the team.
 func (l *Linear) filter(f ListFilter) map[string]any {
 	closed := []string{"completed", "canceled"}
-	flt := map[string]any{"team": map[string]any{"key": map[string]any{"eq": l.team}}}
+	flt := map[string]any{"team": map[string]any{"key": map[string]any{"eq": l.project}}}
 	switch f.State {
 	case "", "open":
 		flt["state"] = map[string]any{"type": map[string]any{"nin": closed}}

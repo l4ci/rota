@@ -206,8 +206,8 @@ func supportPRID(env round.Env, pr tracker.PR) string {
 	if k, ok := worker.BranchIssue(pr.Branch); ok {
 		return k.String()
 	}
-	if c := env.Forge.ClosedNumbers(pr.Body); len(c) > 0 {
-		return strconv.Itoa(c[0])
+	if keys := env.Forge.ClosedKeys(tracker.ClosingSource{Body: pr.Body, Title: pr.Title, Branch: pr.Branch}); len(keys) > 0 {
+		return keys[0].String()
 	}
 	return roundwatch.SupportBranchID(pr.Branch)
 }
