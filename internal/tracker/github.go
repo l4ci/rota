@@ -797,19 +797,24 @@ func (g *GitHub) PRView(ctx context.Context, pr int) (PRInfo, error) {
 
 // ClosingRefs lists the issue numbers merging the PR closes, as the forge
 // resolves them (closingIssuesReferences): a closing keyword anywhere in the
-// body counts. `gh pr view --json` has no such field in older gh releases, so it
-// goes through GraphQL.
+// body counts. A PR can close issues of other repositories; their numbers mean
+// nothing here, so they are left out. `gh pr view --json` has no such field in
+// older gh releases, so it goes through GraphQL.
 func (g *GitHub) ClosingRefs(ctx context.Context, pr int) ([]int, bool, error) {
-	const q = `query($owner:String!,$repo:String!,$n:Int!,$after:String){repository(owner:$owner,name:$repo){pullRequest(number:$n){closingIssuesReferences(first:50,after:$after){nodes{number} pageInfo{hasNextPage endCursor}}}}}`
+	const q = `query($owner:String!,$repo:String!,$n:Int!,$after:String){repository(owner:$owner,name:$repo){nameWithOwner pullRequest(number:$n){closingIssuesReferences(first:50,after:$after){nodes{number repository{nameWithOwner}} pageInfo{hasNextPage endCursor}}}}}`
 	var out []int
 	err := Pages(ctx, func(cursor string) (string, error) {
 		var d struct {
 			Data struct {
 				Repository struct {
-					PullRequest *struct {
+					NameWithOwner string `json:"nameWithOwner"`
+					PullRequest   *struct {
 						Closing struct {
 							Nodes []struct {
-								Number int `json:"number"`
+								Number     int `json:"number"`
+								Repository struct {
+									NameWithOwner string `json:"nameWithOwner"`
+								} `json:"repository"`
 							} `json:"nodes"`
 							PageInfo pageInfo `json:"pageInfo"`
 						} `json:"closingIssuesReferences"`
@@ -829,7 +834,9 @@ func (g *GitHub) ClosingRefs(ctx context.Context, pr int) ([]int, bool, error) {
 		}
 		closing := d.Data.Repository.PullRequest.Closing
 		for _, n := range closing.Nodes {
-			out = append(out, n.Number)
+			if n.Repository.NameWithOwner == d.Data.Repository.NameWithOwner {
+				out = append(out, n.Number)
+			}
 		}
 		if closing.PageInfo.HasNextPage && closing.PageInfo.EndCursor == "" {
 			return "", failed("cannot read all closing references for PR %d: missing page cursor", pr)

@@ -40,6 +40,8 @@ type closesInput struct {
 	FinalSlice bool
 	Issues     Issues
 	Forge      Forge // nil when there is no forge
+	// ForgeNumbers: the forge's issue numbers are keys of Issues (Env.issueSide).
+	ForgeNumbers bool
 }
 
 // checkCloses refuses a PR whose body does not close the slot's issue (a
@@ -104,7 +106,8 @@ func checkCloses(ctx context.Context, in closesInput) stepOutcome {
 
 // checkClosingItems refuses closing an item with unmet acceptance or a
 // partial-slice parent with slices to come. The forge's closing list includes
-// issues beyond the slot's own. FinalSlice exempts only the partial-slice rule;
+// issues beyond the slot's own; it counts only when its numbers name issues of
+// this source. FinalSlice exempts only the partial-slice rule;
 // when the forge cannot report closing refs, acceptance still checks the
 // slot's own items under the tracker's closing convention.
 func checkClosingItems(ctx context.Context, in closesInput) stepOutcome {
@@ -122,6 +125,9 @@ func checkClosingItems(ctx context.Context, in closesInput) stepOutcome {
 			// capability: only a positive answer refuses, or every gate dies with it.
 			nums, known = nil, false
 			closingErr = err
+		}
+		if !in.ForgeNumbers {
+			nums = nil
 		}
 	}
 	// Judge the slot's keys plus the forge's refs. A milestone merge closes the
@@ -287,7 +293,7 @@ func (runner gateRun) stepCloses(result landing.GateResult, target GateTarget, f
 		}
 		return finish(g.broke(fmt.Sprintf("could not read %s to check it closes %s: %v", g.pr, refList(keys), err)))
 	}
-	in := closesInput{Slot: g.o.Slot, PR: g.pr, Keys: keys, FinalSlice: g.o.FinalSlice, Issues: g.issues,
+	in := closesInput{Slot: g.o.Slot, PR: g.pr, Keys: keys, FinalSlice: g.o.FinalSlice, Issues: g.issues, ForgeNumbers: g.forgeNumbers,
 		Source: tracker.ClosingSource{Body: info.Body, Title: info.Title, Branch: info.Head}}
 	in.Forge = g.forge
 	out := checkCloses(g.ctx, in)
@@ -331,22 +337,32 @@ func (g *gateRun) apply(out stepOutcome) (bool, error) {
 }
 
 // releaseClaimLabels releases the claim labels of every issue the merged PR
-// closes: the numbers its body closes, plus a key-based tracker's issue named
-// in the branch or title instead of a keyword.
+// closes: the numbers its body closes on the forge's own tracker, plus the
+// slot's issues the PR closes by the issue source's convention.
 func (g *gateRun) releaseClaimLabels(src tracker.ClosingSource) {
 	if len(g.closedLabels) == 0 || g.issues == nil {
 		return
 	}
-	var keys []tracker.IssueKey
-	for _, n := range g.forge.ClosedNumbers(src.Body) {
-		keys = append(keys, tracker.NumKey(n))
-	}
+	keys := g.forgeClosedKeys(src.Body)
 	for _, key := range g.bundleKeys() {
 		if !slices.Contains(keys, key) && g.issues.ClosesIssue(key, src) {
 			keys = append(keys, key)
 		}
 	}
 	g.res.Notes = append(g.res.Notes, releaseClaimLabels(g.ctx, releaseInput{Slot: g.o.Slot, Labels: g.closedLabels, Keys: keys, Issues: g.issues})...)
+}
+
+// forgeClosedKeys is the issues a PR body closes by the forge's keywords, as
+// keys of the issue source: none when the source is another tracker, where the
+// forge's numbers name nothing or an unrelated issue.
+func (g *gateRun) forgeClosedKeys(body string) (keys []tracker.IssueKey) {
+	if !g.forgeNumbers {
+		return nil
+	}
+	for _, n := range g.forge.ClosedNumbers(body) {
+		keys = append(keys, tracker.NumKey(n))
+	}
+	return keys
 }
 
 // bundleKeys is the lead issue followed by its bundle members, as keys: nil

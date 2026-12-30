@@ -1042,6 +1042,22 @@ func TestDoneWarnsForGateBodyRefusals(t *testing.T) {
 	}
 }
 
+// Beside a separate issue source the forge's closing numbers are not its keys,
+// so done warns about none of them.
+func TestDoneIgnoresForgeNumbersBesideASeparateIssueSource(t *testing.T) {
+	r := newDoneRig(t, oneSlot, fastCfg)
+	r.pass("7", proof.FastTierCheck)
+	f := doneClosingForge{donePRForge: donePRForge{info: tracker.PRInfo{Body: "Closes #7\nCloses #12\n## Approvals\nNone\n## Rulings\nNone\n## Assumptions\nNone\n", State: "OPEN"}}, nums: []int{7, 12}}
+	r.forge(f.donePRForge)
+	r.deps.Env.Config = memConfig(t, `{"forge":{"provider":"github"},"issues":{"source":"gitlab"},"test":{"fast":["go test ./x"]}}`)
+	r.deps.Env.Forge = func(string, string, tracker.Settings) (Forge, error) { return f, nil }
+	r.deps.Env.Issues = func(string, tracker.Settings) (Issues, error) { return &issueStub{only: "7"}, nil }
+	res, err := r.done(DoneRequest{})
+	if err != nil || !res.Changed || len(res.Warnings) != 0 {
+		t.Fatalf("res %+v err %v, want no warning", res, err)
+	}
+}
+
 // A worker runs done from its worktree: Root is the worktree, where the
 // gitignored registry does not exist, and PoolRoot holds the archive. A relay
 // archived under the PR stays citable (it is what the gate accepts); one never

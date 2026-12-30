@@ -3,6 +3,7 @@ package tracker
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +130,17 @@ func TestGitHubClosingRefs(t *testing.T) {
 	}).ClosingRefs(context.Background(), 7)
 	if err != nil || !known || len(nums) != 2 || nums[0] != 5 || nums[1] != 9 {
 		t.Errorf("got %v %v %v", nums, known, err)
+	}
+	// "Fixes other/repo#45" is a closing reference too, but 45 is not an issue here
+	s = &scripted{answer: func(_ string, args []string) (string, string, int) {
+		if strings.Count(strings.Join(args, " "), "nameWithOwner") != 2 {
+			return `{"data":{"repository":{"pullRequest":{"closingIssuesReferences":{"nodes":[{"number":12},{"number":45}]}}}}}`, "", 0
+		}
+		return `{"data":{"repository":{"nameWithOwner":"o/r","pullRequest":{"closingIssuesReferences":{"nodes":[{"number":12,"repository":{"nameWithOwner":"o/r"}},{"number":45,"repository":{"nameWithOwner":"other/repo"}}]}}}}}`, "", 0
+	}}
+	nums, known, err = newAdapter(t, "github", s).(Forge).ClosingRefs(context.Background(), 7)
+	if err != nil || !known || !slices.Equal(nums, []int{12}) {
+		t.Errorf("with a cross-repository reference: got %v %v %v, want [12]", nums, known, err)
 	}
 	s = &scripted{answer: func(string, []string) (string, string, int) {
 		return `{"data":{"repository":{"pullRequest":null}}}`, "", 0

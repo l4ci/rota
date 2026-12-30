@@ -469,8 +469,9 @@ type Forge interface {
 	// closing keyword, in order of first appearance. It parses the forge's
 	// keyword syntax; reading the issues it names is the issue source's job.
 	ClosedNumbers(body string) []int
-	// ClosingRefs lists the issue numbers merging PR pr closes, as the forge
-	// itself resolves them (a closing keyword anywhere in the body counts).
+	// ClosingRefs lists the issues of this repository that merging PR pr closes,
+	// as the forge itself resolves them (a closing keyword anywhere in the body
+	// counts).
 	// known is false when the forge cannot report it (GitLab): the declared
 	// unsupported result, and callers fall back to the PR text.
 	ClosingRefs(ctx context.Context, pr int) (nums []int, known bool, err error)

@@ -203,6 +203,7 @@ type gateForgeResult struct {
 	provider     string
 	forge        Forge
 	issues       Issues
+	forgeNumbers bool // the forge's issue numbers are keys of issues (Env.issueSide)
 	local        bool
 	cliName      string
 	closedLabels []string
@@ -240,6 +241,7 @@ type gateRun struct {
 	provider                   string
 	forge                      Forge
 	issues                     Issues
+	forgeNumbers               bool
 	local                      bool
 	cliName                    string
 	closedLabels               []string
@@ -267,7 +269,7 @@ func (g gateRun) operation(result landing.GateResult, target GateTarget, forged 
 	e := g.e.checkedScratchHead(target.Branch, target.PR, result.CheckedHead)
 	return gateRun{Env: g.Env, e: e, ctx: g.ctx, root: g.root, o: g.o, in: g.in, resolved: g.resolved, res: &result, target: target,
 		branch: target.Branch, pr: target.PR, prNum: prNumText(target.PR),
-		provider: forged.provider, forge: forged.forge, issues: forged.issues,
+		provider: forged.provider, forge: forged.forge, issues: forged.issues, forgeNumbers: forged.forgeNumbers,
 		local: forged.local, cliName: forged.cliName, closedLabels: forged.closedLabels}
 }
 

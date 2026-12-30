@@ -15,7 +15,7 @@ import (
 func (runner gateRun) stepForge(result landing.GateResult, target GateTarget) (gateForgeResult, landing.GateResult, bool, error) {
 	g := runner.operation(result, target, gateForgeResult{})
 	finish := func(done bool, err error) (gateForgeResult, landing.GateResult, bool, error) {
-		return gateForgeResult{provider: g.provider, forge: g.forge, issues: g.issues, local: g.local, cliName: g.cliName, closedLabels: g.closedLabels}, *g.res, done, err
+		return gateForgeResult{provider: g.provider, forge: g.forge, issues: g.issues, forgeNumbers: g.forgeNumbers, local: g.local, cliName: g.cliName, closedLabels: g.closedLabels}, *g.res, done, err
 	}
 
 	if err := g.in.cfg.RemoteErr; err != nil {
@@ -46,7 +46,7 @@ func (runner gateRun) stepForge(result landing.GateResult, target GateTarget) (g
 		return finish(g.broke(fmt.Sprintf("cannot reach the %s forge: %v", g.provider, refusal.err)))
 	}
 	var err error
-	if g.issues, err = g.e.issueSide(g.forge, g.provider, g.root, g.in.cfg.Tracker); err != nil {
+	if g.issues, g.forgeNumbers, err = g.e.issueSide(g.forge, g.provider, g.root, g.in.cfg.Tracker); err != nil {
 		return finish(g.broke(fmt.Sprintf("cannot reach the issue source: %v", err)))
 	}
 	return finish(false, nil)
@@ -55,7 +55,8 @@ func (runner gateRun) stepForge(result landing.GateResult, target GateTarget) (g
 // stepExternal reads the head branch of a PR no slot owns from the forge, so
 // the later steps judge it like a slot's: freshness, identity, provenance,
 // approval, verify and land. Its issue, for the closes check, is the one its
-// branch name leads with (HeldID), else the first its body closes.
+// branch name leads with (HeldID), else, when the forge's numbers name issues
+// of the issue source, the first its body closes.
 func (runner gateRun) stepExternal(result landing.GateResult, target GateTarget, forged gateForgeResult) (GateTarget, landing.GateResult, bool, error) {
 	g := runner.operation(result, target, forged)
 	finish := func(done bool, err error) (GateTarget, landing.GateResult, bool, error) {
@@ -75,11 +76,12 @@ func (runner gateRun) stepExternal(result landing.GateResult, target GateTarget,
 	}
 	g.branch, g.target.Branch, g.res.Branch = info.Head, info.Head, info.Head
 	// the head branch names the issue of a PR no slot or record owns; a branch
-	// that names none falls back to the first issue the PR body closes
+	// that names none falls back to the first issue the PR body closes, unless
+	// the forge's numbers mean nothing to the issue source
 	g.target.Issue = HeldID(g.target.Task, info.Head, g.target.Name)
 	if g.target.Issue == "" {
-		if closed := g.forge.ClosedNumbers(info.Body); len(closed) > 0 {
-			g.target.Issue = strconv.Itoa(closed[0])
+		if closed := g.forgeClosedKeys(info.Body); len(closed) > 0 {
+			g.target.Issue = closed[0].String()
 		}
 	}
 	g.target.Bundle = nil // a bundle belongs to a slot's lead, not to a branch-derived issue
@@ -306,17 +308,21 @@ func (runner gateRun) stepRefs(result landing.GateResult, branch string, remote 
 // issues.source: none for a file source; the forge adapter itself when the
 // source is that forge's own tracker (github or gitlab matching the forge's
 // provider, forge, or an unmigrated legacy config); else the tracker the source
-// names (Env.Issues).
-func (e Env) issueSide(forge Forge, forgeProvider, dir string, s tracker.Settings) (Issues, error) {
+// names (Env.Issues). forgeNumbers says the source is the forge's own tracker,
+// so an issue number the forge reports is a key of it; beside another tracker
+// that number names nothing there, or an unrelated issue.
+func (e Env) issueSide(forge Forge, forgeProvider, dir string, s tracker.Settings) (is Issues, forgeNumbers bool, err error) {
 	switch s.Source {
 	case config.SourceFile, "":
-		return nil, nil
+		return nil, false, nil
 	case config.SourceForge, config.SourceIssues, forgeProvider:
 		if is, ok := forge.(Issues); ok {
-			return is, nil
+			return is, true, nil
 		}
+		forgeNumbers = true
 	}
-	return e.Issues(dir, s)
+	is, err = e.Issues(dir, s)
+	return is, forgeNumbers, err
 }
 
 // prInfo reads the PR; ok is false when the forge could not be read.

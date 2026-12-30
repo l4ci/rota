@@ -580,16 +580,17 @@ func (j *Jira) transition(ctx context.Context, key IssueKey, want ...string) err
 	return failed("%s has no transition to a status in category %s from its current status (check the project's workflow)", key, strings.Join(want, " or "))
 }
 
-// Close posts comment, labels a not-planned close, then moves the issue to a
-// done-category status (the Adapter.Close order: state last, so a failure
-// leaves the issue open and comment unposted or posted, never closed without
-// it).
+// Close posts comment, labels a not-planned close (a completed one drops an
+// earlier label, or the issue would still read as dropped), then moves the
+// issue to a done-category status (the Adapter.Close order: state last, so a
+// failure leaves the issue open and comment unposted or posted, never closed
+// without it).
 func (j *Jira) Close(ctx context.Context, key IssueKey, reason, comment string) error {
 	return closeInOrder(ctx, j, key, comment, func() error {
 		if reason == CloseNotPlanned {
 			return j.AddLabels(ctx, key, []string{j.notPlanned}, true)
 		}
-		return nil
+		return j.RemoveLabels(ctx, key, []string{j.notPlanned})
 	}, func() error { return j.transition(ctx, key, "done") })
 }
 
