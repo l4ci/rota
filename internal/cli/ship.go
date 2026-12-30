@@ -315,7 +315,7 @@ func shipPR(fs *flag.FlagSet) RunFunc {
 		data.Set("items", given)
 		data.Set("changed", true)
 		for _, id := range pr.Unlinked {
-			c.Warn("this PR will not close %s: its tracker closes by the key in the branch name or PR title; edit the title, or run `rota issues close %s --commit <sha>` after the merge", id, id)
+			c.Warn("this PR will not close %s: its tracker closes by the key in the branch name or PR title; edit the title, or run `rota item complete %s --commit <sha>` after the merge", id, id)
 		}
 		// Solo reviews run before the PR exists. Retry their durable reports
 		// against the PR just created, without changing a successful ship.

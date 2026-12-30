@@ -74,6 +74,9 @@ func TestShipPRItemsOnAKeyBasedTracker(t *testing.T) {
 				if warned != want {
 					t.Errorf("%s warned=%v want %v: %q", key, warned, want, o.stderr)
 				}
+				if cmd := "run `rota item complete " + key + " --commit <sha>` after the merge"; want && !strings.Contains(o.stderr, cmd) {
+					t.Errorf("%s: the warning does not say %q: %q", key, cmd, o.stderr)
+				}
 			}
 		})
 	}
