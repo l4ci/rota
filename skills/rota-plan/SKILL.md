@@ -5,7 +5,7 @@ description: Use when an item or milestone slice is too big to one-shot, or when
 
 # rota-plan — Implementation Plan as Artifact
 
-Write a plan the user signs off on before `/rota-work` runs. Keyed by a backlog item (`#42` on the issue backend; file backend `B07`, `F03`, `T11` keep the `M01-B07` form) or a milestone slice, `M01-S01`. **A milestone is never required.** Issue backend: an item plan is a note on the item's issue, a slice plan lives on the milestone's tracking issue. File backend: `.rota/plans/<key>.md`.
+Write a plan the user signs off on before `/rota-work` runs. Keyed by a backlog item (`#42` on the issue backend, `M01-B07` on the file backend) or a milestone slice, `M01-S01`. **Only a file-backend item plan needs a milestone.** Issue backend: an item plan is a note on the item's issue, a slice plan lives on the milestone's tracking issue. File backend: `.rota/plans/<key>.md`.
 
 Copy this checklist and track your progress:
 ```
@@ -18,7 +18,7 @@ Copy this checklist and track your progress:
 
 ## Step 1 — Resolve target
 
-- **Item** (`#42`, `B07`, …): item mode; the key is the ref as given (`M01-B07` is equally valid for a milestone-tagged item).
+- **Item** (`#42`, `B07`, …): item mode. Issue backend: the key is the ref as given. File backend: it is `<milestone>-<ID>` (`M01-B07`), with the milestone from `rota item field get <ID> --name milestone`. When that is empty the plan cannot be stored: say so before proposing, and offer `/rota-work`, whose brief holds the plan (under `autonomy.level: roundtrip` or `auto`, take it), or a tag (`rota item field set <ID> --name milestone --value <MID>`).
 - **Milestone** (`M01`): slice mode; the next slice number is minted.
 - **Free-form**: find the item with `rota backlog` / `rota item show`; ask only if still ambiguous.
 
@@ -76,7 +76,7 @@ Ask once: *"Confirm this plan? (yes / changes)"*. *yes* writes it; *changes* mea
 ## Step 4 — Write
 
 ```bash
-KEY=$(rota plan add --json '#42' --title "<title>" | jq -r .data.key)                 # item, no milestone needed
+KEY=$(rota plan add --json '#42' --title "<title>" | jq -r .data.key)                 # item (file backend: M01-B07)
 KEY=$(rota plan add --json '#42' --title "<title>" --repos web,api | jq -r .data.key) # Repos: item (multi-repo items pass the full comma-list)
 KEY=$(rota plan add --json --milestone <MID> --slice --title "<title>" | jq -r .data.key) # slice
 ```

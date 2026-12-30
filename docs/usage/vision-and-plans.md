@@ -94,7 +94,7 @@ Milestone bodies written before this shape say `## Acceptance criteria`. `rota m
 `/rota-plan` writes an agreed implementation note for a milestone slice or a single backlog item before [`/rota-work`](running-work.md) runs. On the file backend the plan lives at:
 
 - `.rota/plans/M01-S01.md` for a slice of milestone work
-- `.rota/plans/M01-B07.md` for a single item that warrants its own plan (a milestone tag is optional; the key is the item ID as given)
+- `.rota/plans/M01-B07.md` for a single item that warrants its own plan (the item needs a milestone tag; without one, `/rota-plan` offers `/rota-work` or a tag instead)
 
 With `research.packageCheck` set to `true` (default `false`, see [configuration](configuration.md#researchpackagecheck)), `/rota-plan` also checks each new package it would recommend against its registry, which **makes network calls**. A `missing` package is dropped; a `suspect` one is listed with its reason and enters the plan only after you say yes.
 

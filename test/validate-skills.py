@@ -484,6 +484,19 @@ def prose_rules():
           has(RB, "scratch cwd is not an OS sandbox", "reviewer brief must retain absolute-path access limitations"),
           has(RB, "set `ROTA_BIN`", "reviewer brief must say to set ROTA_BIN for smoke sections"),
           has(RB, "record keeping or process", "reviewer brief must grade record-keeping and process findings as minor, non-blocking (#3663)")]
+    # commands a skill gives must work on the backend it runs on
+    r += [has("skills/rota-learn/topic-size.md", '`rota knowledge query "<topic>" --include-deprecated`',
+              "the split must list deprecated bullets, or it leaves them under the wrong topic"),
+          lacks(sk("plan"), "the key is the ref as given (", "a file-backend plan key needs the item's milestone"),
+          has(sk("plan"), "--name milestone", "Step 1 must read the milestone a file-backend plan key needs"),
+          paired("skills/rota-*/*.md", "tracker call -- issue list", "--output json",
+                 "tracker call passes flags through: give the glab form beside the gh one"),
+          has(sk("go"), "item ID in the subject", "ship finish finds a directly landed item only through its commits"),
+          has(sk("go"), "rota item complete <ID> --commit", "must close an item no commit named"),
+          lacks(sk("init"), "setup --set", "setup --set also writes suggestions nobody confirmed; use rota init and config set"),
+          has("skills/rota-plan/plan-edge-cases.md", "File backend only: `rota plan validate-docs", "validate-docs refuses a tracker backend")]
+    for f in (sk("debug"), "skills/rota-refactor/fix-path.md"):
+        r.append(has(f, "skills/rota-work/sibling-sweep.md", "a dirty tree may be rota's own backlog files: sweep them as rota-work does"))
     # --retro reads the session transcript for evidence
     RR = "skills/references/learn-rare-modes.md"
     r += [has(RR, "~/.codex/sessions/", "--retro Step 1 must locate the Codex transcript"),
@@ -532,6 +545,22 @@ def check_prose(issues):
                     issues.append(f"{p.as_posix()}: {msg}")
 
 
+CONFIG_KEY = re.compile(r"`([a-z]+(?:\.[A-Za-z]+)+)[` ]")
+
+
+def check_config_keys(issues):
+    # config-options.md is generated from the schema and doclint keeps it current, so it lists every key.
+    keys = set(re.findall(r"^\| `([\w.]+)` \|", Path("docs/reference/config-options.md").read_text(encoding="utf-8"), re.M))
+    prefixes = {k.rsplit(".", n)[0] for k in keys for n in range(1, k.count(".") + 1)}
+    sections = {k.split(".")[0] for k in keys}
+    for path in sorted(Path("skills").glob("*/*.md")):
+        for key in CONFIG_KEY.findall(path.read_text(encoding="utf-8")):
+            is_file = key.endswith((".md", ".json"))
+            inside = any(key.startswith(k + ".") for k in keys)  # a field of a map-valued key
+            if key.split(".")[0] in sections and not (is_file or inside or key in keys or key in prefixes):
+                issues.append(f"{path.as_posix()}: names config key '{key}', which the schema does not have")
+
+
 def run_checks(prose=True):
     issues = []
 
@@ -554,6 +583,7 @@ def run_checks(prose=True):
     check_reference_toc(issues)
     if prose:
         check_prose(issues)
+        check_config_keys(issues)
 
     n = len(skill_files) + len(plugin_files)
     if issues:

@@ -6,7 +6,7 @@ Config read only here:
 - `test.full`: shell commands run as gates in `--fix` verification (default `[]`)
 - `refactor.confirmBeforeExecute`: pause before fixing (default `true`)
 
-Before dispatching, run `rota git guard clean --context "/rota-refactor"`.
+Before dispatching, run `rota git guard clean --context "/rota-refactor"`. On exit 1 follow `skills/rota-work/sibling-sweep.md`: commit what it lists, and stop on any user change.
 
 Fix only the findings the user named, or all filed in this run if they said "all". With `refactor.confirmBeforeExecute` true, confirm the list once with a question first.
 

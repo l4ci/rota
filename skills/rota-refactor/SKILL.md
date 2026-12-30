@@ -123,13 +123,14 @@ File one issue per finding, except a batch of small findings, which is one issue
 
 1. **Concrete case.** Name one input or situation and the wrong result or real cost it causes. Drop a finding with no concrete case.
 2. **Re-read at current HEAD.** `git fetch <remote> <base>` (`<base>` from `rota git base`, `<remote>` from `git.remote`), then read the cited lines with `git show <remote>/<base>:<path>`; no checkout. With no remote, read local `<base>`. Drop a finding whose case no longer holds, and update line ranges that moved.
-3. **Recently closed issues.** List them and read those that touch the same files: `rota tracker call -- issue list --state closed --limit 100 --json number,title,closedAt,body` (file-mode backlogs: `git log <remote>/<base> -- <path>`). Drop what they already fixed or decided.
+3. **Recently closed issues.** List them and read those that touch the same files: `rota tracker call -- issue list --state closed --limit 100 --json number,title,closedAt,body` (GitLab: `-- issue list --closed --per-page 100 --output json`; file-mode backlogs: `git log <remote>/<base> -- <path>`). Drop what they already fixed or decided.
 4. **Unused code.** Before you call code unused, search beyond Go callers (or the language's own callers): tests, smoke sections, skill and docs text, embedded files, and verb or flag names registered as strings. A hit that needs the code ends the claim. List where you searched in the body.
 
 **Dedup first.** Fetch refactor issues in every state and compare on files and problem, not title:
 
 ```bash
-rota tracker call -- issue list --label refactor --state all --limit 200 --json number,title,state,body
+rota tracker call -- issue list --label refactor --state all --limit 200 --json number,title,state,body   # GitHub
+rota tracker call -- issue list --label refactor --all --per-page 100 --output json   # GitLab; add --page 2 and up until a page is empty
 ```
 
 - Open match: skip; comment any new evidence.
