@@ -11,11 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/reap"
-	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/round"
 	"github.com/l4ci/rota/internal/skills"
@@ -62,7 +60,7 @@ func reapVerb(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		root = c.deps().reapRoot(c.Context(), root)
+		root = reapRoot(root)
 		// An unreadable registry reads as an empty pool, which strips the
 		// shield from every slot worktree: refuse before listing or deleting.
 		if err := worker.CheckRegistry(root); err != nil {
@@ -152,12 +150,12 @@ func reapCandidateRows(found []reap.Candidate) (rows []any, lines []string) {
 	return rows, lines
 }
 
-// reapRoot is the project reap and doctor's leftover count act on: the main
-// checkout when it holds .rota/, else root. The temp root is always the main
+// reapRoot is the project reap and doctor's leftover count act on: the one in
+// the main checkout when it is there, else root. The temp root is always the main
 // checkout's, and a linked worktree has a .rota/ without the gitignored slot
 // registry, so reading the registry there would hold no slot's temp dir.
-func (d *Deps) reapRoot(ctx context.Context, root string) string {
-	if main, ok, err := rotastate.MainCheckoutVia(ctx, d.Git, root); err == nil && ok && fsio.IsDir(rotatree.Dir(main)) {
+func reapRoot(root string) string {
+	if main, ok := rotatree.MainProject(root); ok {
 		return main
 	}
 	return root
@@ -195,7 +193,7 @@ func (d *Deps) reapInput(ctx context.Context, root string, roster []string) (rea
 		in.SkillCacheKeep = skills.CacheName(version.Get().Version, set.Digest())
 		in.InstalledVersions = d.installedRotaVersions
 	}
-	in.TempRoot, _ = rotatree.FindTempRoot(ctx, d.Git, root)
+	in.TempRoot, _ = rotatree.TempRoot(root)
 	return in, warns, nil
 }
 

@@ -105,7 +105,7 @@ func ConfigLocal(root string) string { return File(MainRoot(root), ConfigLocalFi
 // or both are one directory. It reads git's pointer files, since a path lookup
 // runs no git.
 func MainRoot(root string) string {
-	sub, main := workTree(root)
+	_, sub, main := workTree(root)
 	if there := filepath.Join(main, sub); main != "" && Exists(there) && !sameDir(Dir(root), Dir(there)) {
 		return there
 	}
@@ -116,14 +116,31 @@ func MainRoot(root string) string {
 // worktree of its repository whose top is top. A project below the repository
 // top keeps its place there; one at the top is top itself.
 func InWorktree(root, top string) string {
-	sub, _ := workTree(root)
+	_, sub, _ := workTree(root)
 	return filepath.Join(top, sub)
+}
+
+// MainProject is the main checkout's copy of the nearest project at or above
+// dir in its work tree. ok is false when there is none, also when only a linked
+// worktree holds that project: the next one up is another project.
+func MainProject(dir string) (root string, ok bool) {
+	top, sub, main := workTree(dir)
+	for main != "" {
+		if there := filepath.Join(main, sub); Exists(there) {
+			return there, true
+		}
+		if sub == "." || Exists(filepath.Join(top, sub)) {
+			break
+		}
+		sub = filepath.Dir(sub)
+	}
+	return "", false
 }
 
 // ProjectFiles turns files, paths from the repository top as git names them,
 // into paths from the project at root. A file outside the project is left out.
 func ProjectFiles(root string, files []string) []string {
-	sub, _ := workTree(root)
+	_, sub, _ := workTree(root)
 	if sub == "." {
 		return files
 	}
@@ -136,19 +153,20 @@ func ProjectFiles(root string, files []string) []string {
 	return out
 }
 
-// workTree places dir in its git work tree: sub is dir below the top, "." at
-// the top and outside a repository, and main the top of the repository's main
-// checkout, "" when it has none.
-func workTree(dir string) (sub, main string) {
+// workTree places dir in its git work tree: top is that tree's top, sub is dir
+// below it, "." at the top and outside a repository, and main the top of the
+// repository's main checkout, "" when it has none.
+func workTree(dir string) (top, sub, main string) {
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = real
 	}
-	sub = "."
-	Ascend(dir, func(top string) bool {
-		raw, err := os.ReadFile(filepath.Join(top, ".git"))
+	top, sub = dir, "."
+	Ascend(dir, func(d string) bool {
+		raw, err := os.ReadFile(filepath.Join(d, ".git"))
 		if errors.Is(err, fs.ErrNotExist) {
 			return false
 		}
+		top = d
 		if rel, err := filepath.Rel(top, dir); err == nil {
 			sub = rel
 		}
@@ -168,7 +186,7 @@ func workTree(dir string) (sub, main string) {
 		}
 		return true
 	})
-	return sub, main
+	return top, sub, main
 }
 
 // sameDir reports whether a and b are one directory, as with a symlinked .rota/.

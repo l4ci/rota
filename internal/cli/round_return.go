@@ -132,12 +132,12 @@ func inSlot(c *Ctx, root, slot string) bool {
 // returnRoot is the project root the slot is registered in. A worker runs this
 // verb from its own worktree, and a project that tracks .rota/ gives that
 // worktree a .rota/ of its own with no registry: when the nearest root does not
-// know the slot, the main checkout (the parent of the git common dir) is tried.
+// know the slot, the project in the main checkout is tried.
 func returnRoot(c *Ctx, slot string) (string, error) {
 	root, err := c.Root()
 	if err != nil {
 		return root, err
 	}
-	root, _, err = resolveSlotBase(c, root, "", slot)
+	root, _, err = resolveSlotBase(root, slot)
 	return root, err
 }

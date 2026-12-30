@@ -236,7 +236,7 @@ func hookReadContext(c *Ctx) (hc hookContext, ok bool) {
 func hookGuardBases(c *Ctx, hc hookContext) []string {
 	var bases []string
 	if hc.slot != "" {
-		if _, s, _ := findSlot(c, hc.root, hc.commonDir, hc.slot); s != nil {
+		if _, s, _ := findSlot(hc.root, hc.slot); s != nil {
 			bases = s.ProtectedBases()
 		}
 	}

@@ -65,7 +65,7 @@ func doctorLeftovers(ctx context.Context, run git.Runner, root, temp string, tmp
 // and the default stands for the disk check.
 func (d *Deps) doctorDiskInput(ctx context.Context, in *doctor.Input, cfg any, root string) {
 	if root != "" {
-		in.TempRoot, _ = rotatree.FindTempRoot(ctx, d.Git, root)
+		in.TempRoot, _ = rotatree.TempRoot(root)
 	}
 	min, err := config.Int(cfg, "doctor.minFreeDiskPercent", 0, 100)
 	if err != nil {
@@ -107,7 +107,7 @@ func (d *Deps) doctorReapInput(ctx context.Context, root string) (in *reap.Input
 	if root == "" {
 		return nil, nil
 	}
-	root = d.reapRoot(ctx, root)
+	root = reapRoot(root)
 	if err := worker.CheckRegistry(root); err != nil {
 		return nil, []string{"cleanup unavailable: " + err.Error()}
 	}
@@ -120,7 +120,7 @@ func (d *Deps) doctorReapInput(ctx context.Context, root string) (in *reap.Input
 	ri, _, err := d.reapInput(ctx, root, set.Roster)
 	if err != nil {
 		// No temp root: the old doctor said nothing here, and still says nothing.
-		if tr, _ := rotatree.FindTempRoot(ctx, d.Git, root); tr == "" {
+		if tr, _ := rotatree.TempRoot(root); tr == "" {
 			return nil, nil
 		}
 		return nil, []string{"temp root not checked: " + err.Error()}

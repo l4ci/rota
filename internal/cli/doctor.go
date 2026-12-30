@@ -123,7 +123,7 @@ func doctorInput(ctx context.Context, d *Deps) doctor.Input {
 	cfg := d.Config(root)
 	// Runtime state is shared with sessions and cleanup; project scope stays
 	// at the caller's root even when the linked checkout has its own .rota/.
-	sharedRoot := d.reapRoot(ctx, root)
+	sharedRoot := reapRoot(root)
 	in.Dispatch = config.Dispatch(cfg)
 	in.RegistrySolo = worker.IsSolo(sharedRoot)
 	in.RoundHost = worker.ResolveHost(sharedRoot, worker.ParseHostConfig(cfg), d.Getenv, d.LookPath)

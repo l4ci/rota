@@ -158,11 +158,7 @@ func readTestAuditTelemetry(c *Ctx, root string, cfg any) (suiteaudit.Telemetry,
 		return suiteaudit.Telemetry{}, err
 	}
 	// Gate producers use the main checkout for shared round records.
-	recordRoot := root
-	if main, ok := rotastate.MainCheckout(common); ok {
-		recordRoot = main
-	}
-	telemetry := suiteaudit.ReadTelemetry(recordRoot, checkpoint, seconds, prs)
+	telemetry := suiteaudit.ReadTelemetry(rotatree.MainRoot(root), checkpoint, seconds, prs)
 	if cerr != nil {
 		telemetry.Complete = false
 		telemetry.SuggestMaintenance = false

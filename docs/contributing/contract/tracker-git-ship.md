@@ -81,7 +81,7 @@ rota git tmp-dir
 repo: scoped
 data: {"path": string, "project": bool}
 exit: 2 at an umbrella root without --repo; 5 when the root cannot be created
-note: `path` is the project temp root, `<main checkout>/.rota/tmp`, the same from the main checkout and every linked worktree; it is created (0700, with a `.gitignore` of `*`) on first use. Outside a rota project (no `.rota/` in the main checkout, a bare repository, or not a repository) `path` is the system temp dir and `project` is false. A `.rota` or `.rota/tmp` that is a symlink is not used. New verb (#2499), no old helper.
+note: `path` is the project temp root, `.rota/tmp` of the project in the main checkout (its folder there when it lies below the repository top), the same from the main checkout and every linked worktree; it is created (0700, with a `.gitignore` of `*`) on first use. Outside a rota project (no `.rota/` in the main checkout, a bare repository, or not a repository) `path` is the system temp dir and `project` is false. A `.rota` or `.rota/tmp` that is a symlink is not used. New verb (#2499), no old helper.
 
 ### rota review scope
 rota review scope [<branch>]

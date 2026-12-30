@@ -444,8 +444,10 @@ func TestDoctorDiskCensusWarnings(t *testing.T) {
 			root, sys := t.TempDir(), t.TempDir()
 			tempRoot := filepath.Join(root, ".rota", "tmp")
 			old := filepath.Join(tempRoot, "old-run")
-			if err := os.MkdirAll(old, 0o755); err != nil {
-				t.Fatal(err)
+			for _, dir := range []string{old, filepath.Join(root, ".git")} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
 			}
 			ageTree(t, old, time.Now().Add(-3*time.Hour))
 			check := rotatree.InspectTempRoot(tempRoot)
