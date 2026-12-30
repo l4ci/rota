@@ -391,6 +391,41 @@ func TestIssuesMilestoneAddRefusedTitleCreatesNothing(t *testing.T) {
 	}
 }
 
+// A given ID is finished only over an open milestone of the same title; any
+// other holder of the ID is refused by name and nothing is created.
+func TestIssuesMilestoneAddGivenIDRefusesOtherHolders(t *testing.T) {
+	issue := func(n int, title, state, milestone string) tracker.Issue {
+		return tracker.Issue{Key: tracker.NumKey(n), Title: title, State: state, Milestone: milestone, Labels: []string{"milestone-tracker"}}
+	}
+	open := tracker.Milestone{Number: 1, Title: "M01 — Core", State: "open"}
+	for name, c := range map[string]struct {
+		native []tracker.Milestone
+		issues []tracker.Issue
+		want   string
+	}{
+		"other native title":     {native: []tracker.Milestone{{Number: 1, Title: "M01 — Other", State: "open"}}, want: "M01 — Other"},
+		"closed native":          {native: []tracker.Milestone{{Number: 1, Title: "M01 — Core", State: "closed"}}, want: "closed native milestone"},
+		"second native":          {native: []tracker.Milestone{open, {Number: 2, Title: "M01 - Core", State: "open"}}, want: "M01 - Core"},
+		"other issue title":      {native: []tracker.Milestone{open}, issues: []tracker.Issue{issue(3, "M01 — Other", "open", "M01 — Core")}, want: "#3"},
+		"closed issue":           {native: []tracker.Milestone{open}, issues: []tracker.Issue{issue(3, "M01 — Core", "closed", "M01 — Core")}, want: "closed tracking issue #3"},
+		"issue without a native": {issues: []tracker.Issue{issue(3, "M01 — Core", "open", "")}, want: "#3"},
+		"two issues": {native: []tracker.Milestone{open},
+			issues: []tracker.Issue{issue(3, "M01 — Core", "open", "M01 — Core"), issue(4, "M01 — Core", "open", "M01 — Core")}, want: "#4"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &trackertest.MS{Fake: &trackertest.Fake{Issues: c.issues}, Native: c.native}
+			_, err := msIssues(f).MilestoneAdd("M01", "Core", "s", nil, ms.KindDelivery, "2026-10-02")
+			var ref *RefusedError
+			if !errors.As(err, &ref) || !strings.Contains(ref.Msg, c.want) {
+				t.Fatalf("err = %v, want a refusal naming %q", err, c.want)
+			}
+			if len(f.Native) != len(c.native) || len(f.Issues) != len(c.issues) {
+				t.Errorf("created something: native=%+v issues=%+v", f.Native, f.Issues)
+			}
+		})
+	}
+}
+
 // mustMsStub is ms.StubOn for fixtures with fixed, valid arguments.
 func mustMsStub(id, title, summary string, depends []string, today string) string {
 	s, err := ms.StubOn(id, title, summary, depends, today)

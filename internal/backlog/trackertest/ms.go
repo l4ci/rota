@@ -53,10 +53,14 @@ func (f *MS) Milestones(context.Context, string) ([]tracker.Milestone, error) {
 	return slices.Clone(f.Native), nil
 }
 
-// CreateMilestone adds an open native milestone.
+// CreateMilestone adds an open native milestone; a taken title is refused, as
+// GitHub, GitLab and Jira do.
 func (f *MS) CreateMilestone(_ context.Context, title, desc string) (int, error) {
 	if f.FailMS != nil {
 		return 0, f.FailMS
+	}
+	if slices.ContainsFunc(f.Native, func(m tracker.Milestone) bool { return m.Title == title }) {
+		return 0, &tracker.Error{Kind: tracker.KindFailed, Code: 1, Message: "milestone title already exists: " + title}
 	}
 	n := len(f.Native) + 1
 	f.Native = append(f.Native, tracker.Milestone{Number: n, Title: title, Description: desc, State: "open"})

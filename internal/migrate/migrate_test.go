@@ -413,6 +413,40 @@ func TestMigrateTrackerStopsKeepProgress(t *testing.T) {
 	}
 }
 
+// A run that stopped between the native milestone and its map entry finishes on
+// the re-run with one native milestone and one tracking issue.
+func TestMigrateResumesHalfCreatedMilestone(t *testing.T) {
+	for name, c := range map[string]struct{ stop, clear func(*trackertest.MS) }{
+		"tracking issue not created": {
+			func(f *trackertest.MS) {
+				f.Fake.Fail = map[string]error{"create": &tracker.Error{Kind: tracker.KindRateLimited, Code: 4, Message: "slow down"}}
+			},
+			func(f *trackertest.MS) { f.Fake.Fail = nil },
+		},
+		"tracking issue not read back": {
+			func(f *trackertest.MS) { f.Lag = true },
+			(*trackertest.MS).Settle,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &trackertest.MS{Fake: &trackertest.Fake{}}
+			o, _, _ := newMig(t, migProject(t, nil), true, f)
+			c.stop(f)
+			if _, err := Run(o); err == nil || len(f.Native) != 1 {
+				t.Fatalf("first run: err %v, native %+v; want a stop after the native milestone", err, f.Native)
+			}
+			c.clear(f)
+			res, err := Run(o)
+			if err != nil || !res.Done {
+				t.Fatalf("re-run: %v", err)
+			}
+			if len(f.Native) != 1 || len(f.Issues) != 5 { // tracking issue plus 4 items
+				t.Errorf("native %+v and %d issues, want one M01 and 5 issues", f.Native, len(f.Issues))
+			}
+		})
+	}
+}
+
 func TestMigrateRefusals(t *testing.T) {
 	o, _, _ := newMig(t, t.TempDir(), true, nil)
 	if _, err := Run(o); !errors.Is(err, ErrNothingToMigrate) {
