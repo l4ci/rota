@@ -61,8 +61,8 @@ func releaseDir(c *Ctx) (string, error) {
 // is only at the umbrella root, never in the sub-repo.
 func releaseConfig(c *Ctx, dir string) any { return c.projectConfig(rootOrDir(dir)) }
 
-// releaseCheckout is where the version file and the goreleaser config of the
-// checkout around dir sit: the project root when it is in the same work tree,
+// releaseCheckout is where a configured version file and the goreleaser config
+// of the checkout around dir sit: the project root when it is in the same work tree,
 // else (a sub-repo of an umbrella) the top of dir's own.
 func releaseCheckout(c *Ctx, dir string) string {
 	root := rootOrDir(dir)
@@ -122,11 +122,16 @@ func releaseBumpErr(err error, refused bool) error {
 	return Resolution("%s", err)
 }
 
-// detectRelease finds the version file; file is relative to checkout.
-func detectRelease(c *Ctx, dir string) (checkout, file, version, kind string, err error) {
-	checkout = releaseCheckout(c, dir)
+// detectRelease finds the version file; file is relative to base. A configured
+// file is relative to the checkout, not to where the verb runs; detection stays
+// in dir, so a package of a monorepo is released from its own directory.
+func detectRelease(c *Ctx, dir string) (base, file, version, kind string, err error) {
+	base = dir
 	ov := config.StringIfSet(releaseConfig(c, dir), "release.versionFile")
-	file, version, kind, err = release.Detect(checkout, ov)
+	if ov != "" {
+		base = releaseCheckout(c, dir)
+	}
+	file, version, kind, err = release.Detect(base, ov)
 	if err != nil {
 		err = Resolution("%s", err)
 	}
@@ -148,7 +153,7 @@ func releaseVersion(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
-		checkout, file, version, kind, err := detectRelease(c, dir)
+		base, file, version, kind, err := detectRelease(c, dir)
 		if err != nil {
 			return Result{}, err
 		}
@@ -156,7 +161,7 @@ func releaseVersion(fs *flag.FlagSet) RunFunc {
 		if bump == "" {
 			return Result{Data: data, Text: version}, nil
 		}
-		next, err := release.Bump(checkout, file, kind, bump, true)
+		next, err := release.Bump(base, file, kind, bump, true)
 		if err != nil {
 			if errors.Is(err, release.ErrNotGreater) {
 				return Result{Data: data}, releaseBumpErr(err, false)
@@ -196,11 +201,11 @@ func releaseBump(fs *flag.FlagSet) RunFunc {
 				}
 			}
 		} else {
-			checkout, f, _, k, err := detectRelease(c, dir)
+			base, f, _, k, err := detectRelease(c, dir)
 			if err != nil {
 				return Result{}, err
 			}
-			dir, path = checkout, f
+			dir, path = base, f
 			if kind == "" {
 				kind = k
 			}

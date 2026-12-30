@@ -413,6 +413,24 @@ func TestReleaseConfigFromTheProjectRoot(t *testing.T) {
 	}
 }
 
+// TestReleaseDetectsThePackageInTheWorkingDirectory: with no
+// release.versionFile, a package of a monorepo is released from its directory.
+func TestReleaseDetectsThePackageInTheWorkingDirectory(t *testing.T) {
+	root := newRepo(t, t.TempDir(), "mono", "main")
+	write(t, filepath.Join(root, ".rota", "config.json"), "{}")
+	write(t, filepath.Join(root, "package.json"), `{"version":"9.0.0"}`)
+	foo := filepath.Join(root, "packages", "foo")
+	write(t, filepath.Join(foo, "package.json"), `{"version":"1.0.0"}`)
+	if o := trRun(t, foo, "", "--json", "release", "version", "--level", "minor"); o.code != 0 || releaseData(t, o)["version"] != "1.0.0" || releaseData(t, o)["next"] != "1.1.0" {
+		t.Errorf("version: %+v", o)
+	}
+	o := trRun(t, foo, "", "--json", "release", "bump", "--level", "minor")
+	tree := releaseTree(t, root)
+	if o.code != 0 || releaseData(t, o)["to"] != "1.1.0" || !strings.Contains(tree["packages/foo/package.json"], "1.1.0") || !strings.Contains(tree["package.json"], "9.0.0") {
+		t.Errorf("bump: %+v, files %q", o, tree)
+	}
+}
+
 var releaseHostURLs = []string{
 	"", "git@github.com:l4ci/x.git", "https://github.com/l4ci/x", "HTTPS://GitHub.COM/l4ci/x", "ssh://git@github.com/l4ci/x",
 	"git@gitlab.com:a/b.git", "https://gitlab.com/a/b", "https://github.acme.io/a/b", "git@ghe.github.acme.io:a/b", "https://gitlab.acme.io/a/b",
