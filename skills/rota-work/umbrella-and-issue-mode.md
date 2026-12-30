@@ -37,9 +37,11 @@ Carry the resolved set into Step 5 and Step 10.
 
 The `[UMBRELLA]` line replaces the WORKTREE line under branch isolation; both appear under Layout B worktrees. Subagents MUST `cd` to the named directory before any `git` command (their default cwd targets the wrong `.git/`). For a multi-repo set, dispatch one subagent per sub-repo; each brief lists only its own files, and Step 7 verifies each repo's commit independently.
 
-## Step 7 — Proof (issue mode)
+## Step 7 — Proof
 
-The proof rows go in the item's proof note.
+**Umbrella.** Run `rota proof record` and `rota proof add` inside the item's sub-repo checkout (its worktree under Layout B): the command runs there and the row names its HEAD. From the umbrella root they exit 2.
+
+**Issue mode.** The proof rows go in the item's proof note.
 
 ## Step 7.5 — Commit (umbrella)
 

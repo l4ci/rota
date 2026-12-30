@@ -91,6 +91,36 @@ func gitDir(c *Ctx) (string, error) {
 	return cwd, nil
 }
 
+// workDir is where the code is for a verb whose state lives at root: the
+// checkout, a Layout B worktree included, of the registered sub-repo the working
+// directory is in, else --repo's sub-repo, else root itself. repo names the
+// sub-repo and is "" for root, so in an umbrella "" means no code was named.
+func workDir(c *Ctx, root string) (dir, repo string, err error) {
+	if !repos.Umbrella(root) {
+		return root, "", nil
+	}
+	cwd, err := c.deps().Getwd()
+	if err != nil {
+		return "", "", err
+	}
+	// --repo naming the sub-repo we are in keeps this checkout: a worktree is on
+	// another branch than the main checkout --repo stands for elsewhere.
+	if r, lerr := repos.Lookup(c.deps().Git, cwd, repos.Load(root)); lerr == nil && (c.Repo == "" || c.Repo == r.Name) {
+		top, ok, err := c.deps().Repo(cwd).Toplevel(c.Context())
+		if err != nil {
+			return "", "", gitErr(err)
+		}
+		if ok {
+			return top, r.Name, nil
+		}
+	}
+	if c.Repo != "" {
+		dir, err = c.RepoPath()
+		return dir, c.Repo, err
+	}
+	return root, "", nil
+}
+
 // configuredBase is git.baseBranch of the project that holds dir, or ""
 // when there is none or a stray sub-repo .rota/ masks it (hv-base-branch).
 func configuredBase(d *Deps, dir string) string {

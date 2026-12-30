@@ -10,6 +10,7 @@ import (
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/plan"
 	"github.com/l4ci/rota/internal/proof"
+	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/rotatree"
 )
@@ -152,6 +153,23 @@ func fileProof(root string) proof.Store {
 		},
 		Text: func(id string) (string, bool, error) { return backlog.ProofText(root, id) },
 	})
+}
+
+// proofDir is the checkout a proof of item id is about. In an umbrella that is
+// the item's sub-repo: a commit of the umbrella root or of another sub-repo
+// proves nothing about it, so those are refused (exit 2).
+func proofDir(c *Ctx, root, id string) (string, error) {
+	dir, repo, err := workDir(c, root)
+	if err != nil {
+		return "", err
+	}
+	if repo == "" && repos.Umbrella(root) {
+		return "", Usage("the umbrella root has no code to prove; run it in the item's sub-repo")
+	}
+	if ref, err := backlog.ParseRef(id); err == nil && ref.Repo != "" && ref.Repo != repo {
+		return "", Usage("%s belongs to sub-repo %s, not %s; run it there", id, ref.Repo, repo)
+	}
+	return dir, nil
 }
 
 // proofSha is the commit a proof row names: sha when given, else the HEAD of
