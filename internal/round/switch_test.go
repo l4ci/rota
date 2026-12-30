@@ -288,11 +288,15 @@ func TestSwitchRefusedWhileAGateRuns(t *testing.T) {
 }
 
 // AC-9: a bundle lead switches with its members still bound, and a recorded PR
-// stays the slot's.
+// stays the slot's with its review cursor and relays.
 func TestSwitchKeepsTheBundleAndThePR(t *testing.T) {
 	f := newSwitchFx(t, map[string]float64{"a": 100, "b": 10}, func(o *AssignOpts) { o.Bundle = []string{"13"} })
 	const pr = "https://github.com/o/r/pull/7"
-	if _, err := worker.UpdateSlot(f.root, "ben", func(s *worker.Slot) { s.SetPR(pr) }); err != nil {
+	const cursor = "2026-10-08T10:00:00Z#n1"
+	if _, err := worker.UpdateSlot(f.root, "ben", func(s *worker.Slot) { s.SetPR(pr); s.SetReviewSeen(cursor) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.LogRelay(f.root, "ben", 1, time.Now(), "use the cache"); err != nil {
 		t.Fatal(err)
 	}
 	claim := f.be.claims["13"]
@@ -305,6 +309,9 @@ func TestSwitchKeepsTheBundleAndThePR(t *testing.T) {
 	}
 	if s.PR() != pr {
 		t.Errorf("PR %q, want %q", s.PR(), pr)
+	}
+	if s.ReviewSeen() != cursor || len(s.Relays()) != 2 { // the relay and the switch brief
+		t.Errorf("cursor %q relays %v, want %q and 2 relays", s.ReviewSeen(), s.Relays(), cursor)
 	}
 }
 

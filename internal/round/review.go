@@ -262,6 +262,7 @@ func (e Env) reviewFresh(ctx context.Context, root string, o ReviewOpts, reg wor
 			Tier:       s.Tier(),
 			TierReason: strutil.FirstNonEmpty(s.TierReason(), "kept from "+o.Slot),
 			CapReason:  ledger.CapFresh,
+			ReviewSeen: batch.Cursor,
 		})
 		// A transfer that changed something keeps the bounce, whatever it returned.
 		if terr != nil && !res.Changed {
@@ -286,9 +287,6 @@ func (e Env) reviewFresh(ctx context.Context, root string, o ReviewOpts, reg wor
 			return skip("transfer to %s refused: %s", to, blk.Error())
 		}
 		return false, errors.Join(bres.NotifyErr, rollbackErr(bres.UndoErr))
-	}
-	if _, serr := worker.UpdateSlot(root, to, func(t *worker.Slot) { t.SetReviewSeen(batch.Cursor) }); serr != nil {
-		terr = errors.Join(terr, serr)
 	}
 	out.Fresh = to
 	return true, terr

@@ -780,6 +780,34 @@ func TestWorkerDispatchAssignedCodexRebuildsBrief(t *testing.T) {
 	}
 }
 
+// A recovery dispatch keeps the assignment, so it keeps the PR, the relays sent
+// about it and the review cursor: a comment that arrived during the rework is
+// older than a cursor started at the next done.
+func TestWorkerDispatchRecoveryKeepsThePRAndItsReviewCursor(t *testing.T) {
+	f := newScopeFx(t, "warn", `,"dispatch":"herdr"`)
+	h := &cliHost{herdr: true, inSession: true}
+	f.deps.Host = func(host.Kind) host.Host { return h }
+	if code, out, errOut := rotaInWith(t, f.deps, f.root, "--json", "round", "assign", "2", "--agent", "dana", "--kind", "claude", "--holder-pid", "4242", "--accept-overlap"); code != 0 {
+		t.Fatalf("assign: %d %s %s", code, out, errOut)
+	}
+	const pr, cursor = "https://github.com/o/r/pull/7", "2026-10-08T10:00:00Z#n1"
+	if _, err := worker.UpdateSlot(f.root, "dana", func(s *worker.Slot) { s.SetPR(pr); s.SetReviewSeen(cursor) }); err != nil {
+		t.Fatal(err)
+	}
+	notes := filepath.Join(t.TempDir(), "notes.md")
+	write(t, notes, "recovery notes")
+	if code, out, errOut := rotaInWith(t, f.deps, f.root, "worker", "dispatch", "dana", "--relay", "--body-file", notes); code != 0 {
+		t.Fatalf("relay: %d %s %s", code, out, errOut)
+	}
+	if code, out, errOut := rotaInWith(t, f.deps, f.root, "worker", "dispatch", "dana", "--task", "2", "--body-file", notes); code != 0 {
+		t.Fatalf("recovery: %d %s %s", code, out, errOut)
+	}
+	s := worker.LoadRegistryTolerant(f.root).Slot("dana")
+	if s.PR() != pr || s.ReviewSeen() != cursor || len(s.Relays()) != 1 {
+		t.Errorf("recovery changed the review state: PR %q, cursor %q, %d relays; want %q, %q, 1", s.PR(), s.ReviewSeen(), len(s.Relays()), pr, cursor)
+	}
+}
+
 func TestRoundAssignCodexUnsentEnvelope(t *testing.T) {
 	f := newScopeFx(t, "warn", `,"dispatch":"herdr","tiers":{"codex":{"standard":"gpt-task"}}`)
 	h := &cliHost{herdr: true, inSession: true, sendErr: host.ErrNotSubmitted}

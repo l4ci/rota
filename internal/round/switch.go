@@ -347,11 +347,9 @@ func (e Env) switchAccount(ctx context.Context, root, slot, fromKind, toKind, mo
 }
 
 // switchDispatch relaunches the slot on the rebuilt brief plus what the
-// switch did. A task dispatch resets the slot's PR and relay log for a new
-// task; this is the same task, so both come back once it is sent.
+// switch did. The assignment goes on, so the slot keeps its PR and relay log.
 func (e Env) switchDispatch(ctx context.Context, root string, run *switchRun, res *Switched, note string) error {
 	s := run.slot
-	pr, relays, seen := s.PR(), s.Relays(), s.ReviewSeen()
 	text := run.brief + e.continuation(run, res, note)
 	path, cleanup, err := fsio.WriteTemp(e.Getenv("TMPDIR"), "rota-round-brief-", []byte(text))
 	if err != nil {
@@ -362,21 +360,6 @@ func (e Env) switchDispatch(ctx context.Context, root string, run *switchRun, re
 	if _, err := e.Worker.Dispatch(ctx, root, worker.DispatchOpts{Slot: res.Slot, BodyFile: path, Task: run.id, Round: &rnd,
 		Branch: s.Branch(), Model: run.model, Kind: res.ToKind}); err != nil {
 		return err
-	}
-	if err := editSlot(root, res.Slot, func(sl *worker.Slot) error {
-		if pr != "" {
-			sl.SetPR(pr)
-		}
-		if seen != "" {
-			sl.SetReviewSeen(seen)
-		}
-		fresh := sl.Relays()
-		sl.ResetRelays()
-		sl.AppendRelays(relays)
-		sl.AppendRelays(fresh)
-		return nil
-	}); err != nil {
-		return wrap(err)
 	}
 	// The brief is the slot's signed message from the orchestrator: a PR may cite it.
 	return wrap(worker.LogRelay(root, res.Slot, rnd, e.now(), text))

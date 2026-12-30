@@ -127,7 +127,7 @@ func (r *DispatchResult) warnWrite(slot, what string, err error) {
 
 // recordDispatch writes the handle, state=busy, activeAt (the stall signal of
 // `round reconcile`), the turn baseline (0 clears it) and, for a task, the
-// task id (clearing the previous task's PR and relay log).
+// task id (Slot.Dispatch says what a new task clears).
 func recordDispatch(root, slot, handle, task, kind string, round *int, turnSeq int, now, spawnedAttempt string) error {
 	return Update(root, func(d *Doc) {
 		if round != nil {
@@ -136,7 +136,7 @@ func recordDispatch(root, slot, handle, task, kind string, round *int, turnSeq i
 		for _, s := range d.Slots() {
 			if s.Name() == slot {
 				if task != "" {
-					// The new task resets the relay log, but a PR parked in review
+					// A new task resets the relay log, but a PR parked in review
 					// still needs it for its gate (#3266).
 					d.KeepSlotRelays(s)
 				}
