@@ -47,6 +47,12 @@ for prov in github gitlab; do
         want="Summary line"
       fi
       [ "$(PRBODY "$DB")" = "$want" ] || fail "$prov/$mode: body [$(PRBODY "$DB")]"
+      # rework: the forge refuses a second PR for the head, so the open one is reused
+      git commit -q --allow-empty -m rework
+      env="$(printf 'Other body' | hvj ship pr feat/x --title "Other" --body-file - 2>/dev/null)" || fail "$prov/$mode: second ship pr failed"
+      [ "$(jget data.url <<<"$env")" = "$url" ] && [ "$(jget data.existing <<<"$env")" = true ] || fail "$prov/$mode: open PR not reused [$env]"
+      [ "$(git -C "$P/origin.git" rev-parse feat/x)" = "$(git rev-parse feat/x)" ] || fail "$prov/$mode: rework not pushed"
+      [ "$(PRBODY "$DB")" = "$want" ] || fail "$prov/$mode: the open PR's body changed"
     )
     pass "ship pr $prov / $mode mode"
   done

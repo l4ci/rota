@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -314,7 +315,11 @@ func shipPR(fs *flag.FlagSet) RunFunc {
 			data.Set("number", pr.Number)
 		}
 		data.Set("items", given)
-		data.Set("changed", true)
+		if pr.Existing {
+			data.Set("existing", true)
+			c.Warn("%s already has an open PR; its title and body are unchanged, so add a missing closing line there by hand", branch)
+		}
+		data.Set("changed", pr.Changed)
 		for _, id := range pr.Unlinked {
 			c.Warn("this PR will not close %s: its tracker closes by the key in the branch name or PR title; edit the title, or run `rota item complete %s --commit <sha>` after the merge", id, id)
 		}
@@ -322,12 +327,12 @@ func shipPR(fs *flag.FlagSet) RunFunc {
 		// against the PR just created, without changing a successful ship.
 		if t, err := resolveVerdictBranch(c, []string{branch}); err != nil {
 			setReportStatus(data, err)
-			c.Warn("PR opened; reports pending: %v; retry: rota verdict post %s", err, branch)
+			c.Warn("the PR is open; reports pending: %v; retry: rota verdict post %s", err, branch)
 		} else if reports, err := postLatestVerdictReports(c, t, pr.URL); len(reports) > 0 {
 			data.Set("reports", reports)
 			setReportStatus(data, err)
 			if err != nil {
-				c.Warn("PR opened; reports pending: %v; retry: rota verdict post %s", err, branch)
+				c.Warn("the PR is open; reports pending: %v; retry: rota verdict post %s", err, branch)
 			}
 		}
 		return Result{Data: data, Text: pr.URL}, nil
@@ -336,6 +341,14 @@ func shipPR(fs *flag.FlagSet) RunFunc {
 
 // shipForge maps the forge's failures onto the exit table.
 type shipForge struct{ tracker.Forge }
+
+func (f shipForge) OpenPRs(ctx context.Context) ([]tracker.PR, error) {
+	prs, err := f.Forge.OpenPRs(ctx)
+	if err != nil {
+		return nil, trackerErr(err)
+	}
+	return prs, nil
+}
 
 func (f shipForge) PRCreate(ctx context.Context, s tracker.PRSpec) (string, error) {
 	url, err := f.Forge.PRCreate(ctx, s)
@@ -424,6 +437,14 @@ func shipMerge(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		g := shipGitRunner{c, dir}
+		top, dirty, err := uncommitted(c.Context(), c.deps().Repo(dir), "--no-renames")
+		if err != nil {
+			return Result{}, err
+		}
+		_, owns, err := backlogOwner(c, rootOrDir(dir), top)
+		if err != nil {
+			return Result{}, err
+		}
 		sha, err := ship.MergeBranch(ship.MergePorts{
 			Git:     g,
 			Recover: land.RecoveryGit(c.Context(), c.deps().Git, dir),
@@ -439,6 +460,8 @@ func shipMerge(fs *flag.FlagSet) RunFunc {
 				return clearMerge(c, policy, branch, conf, approvalReq{}, files, nil)
 			},
 			Checkout: ship.Checkout{Cwd: cwd, Dir: dir, Repo: c.Repo},
+			Top:      top,
+			Backlog:  slices.DeleteFunc(dirty, func(p string) bool { return !owns(p) }),
 		}, branch, base, msg)
 		var moved *ship.BranchMovedError
 		if errors.As(err, &moved) {
@@ -618,21 +641,13 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		issueIDs := caps.IssueIDs
-		// git names the top with its links resolved.
-		real, err := filepath.EvalSymlinks(root)
+		real, owns, err := backlogOwner(c, root, top)
 		if err != nil {
-			return Result{}, Unavailable("%v", err)
+			return Result{}, err
 		}
 		untouched, err := resetSparesBacklog(c, top, real)
 		if err != nil {
 			return Result{}, err
-		}
-		var owns func(string) bool
-		if !issueIDs {
-			owns = func(p string) bool {
-				rel, ok := fsio.RelUnderRoot(real, filepath.Join(top, p))
-				return ok && backlog.OwnsPath(filepath.ToSlash(rel))
-			}
 		}
 		plan, err := ship.PlanUndo(g, base, cur, dirty, ship.UndoOpts{
 			Cycle: *cycle, AllowPost: *allowPost, Owns: owns, BacklogUntouched: untouched,
@@ -674,6 +689,23 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		data.Set("changed", true)
 		return Result{Data: data, Text: text}, nil
 	}
+}
+
+// backlogOwner returns the project root with its links resolved, as git names
+// the work tree root top, and whether a path relative to top is a file the
+// backlog's own writes leave dirty. A tracker backlog has none.
+func backlogOwner(c *Ctx, root, top string) (real string, owns func(string) bool, err error) {
+	caps, _, err := c.backendMode(root)
+	if err != nil {
+		return "", nil, err
+	}
+	if real, err = filepath.EvalSymlinks(root); err != nil {
+		return "", nil, Unavailable("%v", err)
+	}
+	return real, func(p string) bool {
+		rel, ok := fsio.RelUnderRoot(real, filepath.Join(top, p))
+		return !caps.IssueIDs && ok && backlog.OwnsPath(filepath.ToSlash(rel))
+	}, nil
 }
 
 // resetSparesBacklog reports whether a reset of the work tree at top leaves the

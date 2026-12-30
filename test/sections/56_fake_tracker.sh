@@ -149,7 +149,13 @@ py() { printf '%s' "$1" | python3 -c "import json,sys; d=json.load(sys.stdin); s
     "d==[{'iid':1,'title':'MR one','description':'D','source_branch':'feat/y','target_branch':'main','source_project_id':1,'target_project_id':1,'sha':'58821b0ea283839e92c7ca4034e6e41f9ae1e942','state':'opened','web_url':'https://gitlab.com/fake/repo/-/merge_requests/1'}]" \
     || fail "glab mr list shape"
   py "$(glab mr view 1 --output json)" "d['source_branch']=='feat/y'" || fail "glab mr view"
-  pass "fake gh pr / glab mr: create, list, view"
+  rc=0; gh pr create --title again --body b --base main --head feat/x >/dev/null 2>"$TMP_FT/err" || rc=$?
+  [ "$rc" = 1 ] && grep -q 'branch "feat/x" into branch "main" already exists:' "$TMP_FT/err" && grep -q 'pull/2$' "$TMP_FT/err" \
+    || fail "gh pr create should refuse a second open PR for one head"
+  rc=0; glab mr create --title again --description D --source-branch feat/y --target-branch main --yes >/dev/null 2>"$TMP_FT/err" || rc=$?
+  [ "$rc" = 1 ] && grep -q 'already exists for this source branch: !1' "$TMP_FT/err" \
+    || fail "glab mr create should refuse a second open MR for one head"
+  pass "fake gh pr / glab mr: create, list, view, refuse a duplicate head"
 
   # checkout / merge / comment / note: merge records a sha and closes linked issues only on base main
   gh pr create --title "PR two" --body "Closes #1" --base dev --head feat/dev >/dev/null
