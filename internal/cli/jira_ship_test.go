@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,14 +11,14 @@ import (
 	"github.com/l4ci/rota/internal/tracker/jiratest"
 )
 
-// Jira closes by the key in the head branch or the PR title, so --items writes
-// no numbered closing line and says when neither names a listed key (#4709).
-func TestShipPRItemsOnAKeyBasedTracker(t *testing.T) {
+// jiraShipFx is a ship repo whose issues live in a fake Jira (PROJ-1, PROJ-2)
+// and whose code lands on f, a github forge.
+func jiraShipFx(t *testing.T, f *forge) (work string, deps *Deps, j tracker.IssueTracker) {
+	t.Helper()
 	shipDeterministic(t)
 	cfg := `{"forge":{"provider":"github"},"issues":{"source":"jira","connection":"work","jira":{"project":"PROJ"}}}`
-	work := shipFixture(t, cfg)
-	f := shipPRForge("https://github.com/fake/repo/pull/1")
-	deps := useForge(t, f)
+	work = shipFixture(t, cfg)
+	deps = useForge(t, f)
 	s := jiratest.New(t, jiratest.Options{})
 	deps.TrackerOptions = append(deps.TrackerOptions, tracker.WithConnections(func(_ context.Context, name string) (connections.Connection, string, error) {
 		return connections.Connection{Name: name, Kind: connections.KindJira, Site: s.URL, User: "me@example.com", Deployment: connections.DeploymentCloud}, "tok", nil
@@ -31,6 +32,14 @@ func TestShipPRItemsOnAKeyBasedTracker(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return work, deps, j
+}
+
+// Jira closes by the key in the head branch or the PR title, so --items writes
+// no numbered closing line and says when neither names a listed key (#4709).
+func TestShipPRItemsOnAKeyBasedTracker(t *testing.T) {
+	f := shipPRForge("https://github.com/fake/repo/pull/1")
+	work, deps, _ := jiraShipFx(t, f)
 
 	for _, tc := range []struct {
 		name, branch, title, items string
@@ -65,6 +74,128 @@ func TestShipPRItemsOnAKeyBasedTracker(t *testing.T) {
 				if warned != want {
 					t.Errorf("%s warned=%v want %v: %q", key, warned, want, o.stderr)
 				}
+			}
+		})
+	}
+}
+
+// jiraPRForge is a github forge with PR 1, which closes the forge's own issue
+// 1 and names no Jira key, and PR 2, whose branch names PROJ-1.
+func jiraPRForge() *forge {
+	merged := false
+	return &forge{answer: func(_ string, args []string) (string, string, int) {
+		joined := strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(joined, "pr list"):
+			return `[{"number":1,"title":"Other","body":"Closes #1","headRefName":"feat/other","baseRefName":"main","url":"https://github.com/fake/repo/pull/1","isCrossRepository":false},
+				{"number":2,"title":"Widen","body":"b","headRefName":"rota/PROJ-1-widen","baseRefName":"main","url":"https://github.com/fake/repo/pull/2","isCrossRepository":false}]`, "", 0
+		case strings.HasPrefix(joined, "pr merge"):
+			merged = true
+		case strings.HasPrefix(joined, "pr view") && merged:
+			return `{"headRefName":"rota/PROJ-1-widen","headRefOid":"feedface","baseRefName":"main","state":"MERGED","mergeCommit":{"oid":"0123456789abcdef"}}`, "", 0
+		case strings.HasPrefix(joined, "pr view"):
+			return `{"headRefName":"rota/PROJ-1-widen","headRefOid":"feedface","baseRefName":"main","state":"OPEN"}`, "", 0
+		case strings.HasPrefix(joined, "api"):
+			return "[]", "", 0
+		}
+		return "", "", 0
+	}}
+}
+
+func mergeCalls(f *forge) (out []string) {
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "gh pr merge") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Without a usable forge both verbs name the forge problem, not a rota bug.
+func TestKeyBasedTrackerPRVerbsNeedAForge(t *testing.T) {
+	for _, tc := range []struct {
+		name, origin, want string
+		merge, queue       int
+	}{
+		{"no forge host", "https://code.example/o/r.git", `"blockedBy": "forge"`, 4, 1},
+		{"local forge", "", "the forge is local", 5, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &forge{answer: func(name string, _ []string) (string, string, int) {
+				if name == "git" && tc.origin != "" {
+					return tc.origin + "\n", "", 0
+				}
+				return "", "", 1
+			}}
+			work, deps, _ := jiraShipFx(t, f)
+			write(t, filepath.Join(work, ".rota", "config.json"), `{"issues":{"source":"jira","connection":"work","jira":{"project":"PROJ"}}}`)
+			for _, run := range []struct {
+				exit int
+				args []string
+			}{{tc.merge, []string{"--json", "ship", "pr-merge", "2"}}, {tc.queue, []string{"--json", "review", "queue"}}} {
+				if o := trRunWith(t, deps, work, "", run.args...); o.code != run.exit || !strings.Contains(o.stdout, tc.want) {
+					t.Errorf("%v: want exit %d and %q, got %+v", run.args, run.exit, tc.want, o)
+				}
+			}
+		})
+	}
+}
+
+// The queue reads issues from Jira and PRs from the forge, and links them by
+// Jira's rule: the forge's "Closes #1" names nothing there.
+func TestReviewQueueOnAKeyBasedTracker(t *testing.T) {
+	work, deps, j := jiraShipFx(t, jiraPRForge())
+	if err := j.AddLabels(context.Background(), "PROJ-1", []string{"needs-review"}, true); err != nil {
+		t.Fatal(err)
+	}
+	o := trRunWith(t, deps, work, "", "--json", "review", "queue")
+	if o.code != 0 {
+		t.Fatalf("%+v", o)
+	}
+	items := data(t, o.stdout)["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("items %v", items)
+	}
+	row := items[0].(map[string]any)
+	prs := row["prs"].([]any)
+	if row["id"] != "PROJ-1" || len(prs) != 1 || prs[0].(map[string]any)["number"] != float64(2) {
+		t.Errorf("row %v", row)
+	}
+}
+
+// A PR that names a Jira key goes through that issue's proof gate, merges on
+// the forge at the judged head, and leaves the issue open.
+func TestShipPRMergeOnAKeyBasedTracker(t *testing.T) {
+	for _, items := range [][]string{nil, {"--items", "PROJ-1"}} {
+		t.Run(strings.Join(items, " "), func(t *testing.T) {
+			f := jiraPRForge()
+			work, deps, j := jiraShipFx(t, f)
+			args := append([]string{"--json", "ship", "pr-merge", "2"}, items...)
+
+			o := trRunWith(t, deps, work, "", args...)
+			if o.code != 4 || !strings.Contains(o.stdout, `"unproven": ["PROJ-1"]`) {
+				t.Fatalf("without proof: %+v", o)
+			}
+			if got := mergeCalls(f); len(got) != 0 {
+				t.Fatalf("merged an unproven PR: %v", got)
+			}
+			if o := trRunWith(t, deps, work, "", "proof", "add", "PROJ-1", "--check", "unit", "--result", "PASS", "--evidence", "ok", "--sha", "abc"); o.code != 0 {
+				t.Fatalf("proof add: %+v", o)
+			}
+
+			o = trRunWith(t, deps, work, "", args...)
+			d := data(t, o.stdout)
+			if o.code != 0 || d["sha"] != "0123456" || len(d["closed"].([]any)) != 0 {
+				t.Fatalf("with proof: %+v", o)
+			}
+			if got := mergeCalls(f); len(got) != 1 || !strings.Contains(got[0], "pr merge 2 ") || !strings.Contains(got[0], "--match-head-commit feedface") {
+				t.Errorf("merge calls %v", got)
+			}
+			if !strings.Contains(o.stdout, "rota issues close PROJ-1 --commit 0123456") {
+				t.Errorf("no word on the open issue: %s", o.stdout)
+			}
+			if is, err := j.Get(context.Background(), "PROJ-1", false); err != nil || is.State != "open" {
+				t.Errorf("PROJ-1 %+v, %v; want it open", is, err)
 			}
 		})
 	}

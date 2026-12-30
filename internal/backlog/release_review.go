@@ -16,13 +16,10 @@ import (
 	"github.com/l4ci/rota/internal/tracker"
 )
 
-// PRTracker is the part of tracker.Adapter the review queue and the PR merge
-// need on top of Tracker: the open PRs and the merge.
-type PRTracker interface {
-	Tracker
+// PRForge is the part of tracker.Forge the review queue and the PR merge need
+// beside the issue Tracker: the open PRs and the merge.
+type PRForge interface {
 	OpenPRs(ctx context.Context) ([]tracker.PR, error)
-	ClosedNumbers(body string) []int
-	ClosesIssue(key tracker.IssueKey, c tracker.ClosingSource) bool
 	PRView(ctx context.Context, pr int) (tracker.PRInfo, error)
 	PRMerge(ctx context.Context, pr int, o tracker.MergeOpts) (string, error)
 	PRFiles(ctx context.Context, pr int) ([]string, error)
@@ -40,7 +37,7 @@ type MergeApprover func(pr tracker.PR, head string, files func() ([]string, erro
 // judged, and returns the merge commit sha. The landing adapter lives outside
 // the item backend, so the caller injects it. A merge the forge refused is the
 // lander's to report; MergePRGated passes its error through.
-type Lander func(ctx context.Context, pt PRTracker, pr int, head string) (string, error)
+type Lander func(ctx context.Context, f PRForge, pr int, head string) (string, error)
 
 // ReleaseTracker is the part of tracker.Adapter the release calls need: the
 // native milestones and the issues in one.
@@ -49,7 +46,28 @@ type ReleaseTracker interface {
 	IssuesInMilestone(ctx context.Context, title, state string) ([]tracker.Issue, error)
 }
 
-func (b *Issues) prTracker() (PRTracker, error) { return capability[PRTracker](b, noPRSupport) }
+// prForge is where the PRs of this backlog are. own says the forge is also the
+// issue tracker (GitHub, GitLab), so a merge there closes the issues it links;
+// Jira, Linear and It's a Plan have no PRs, and theirs are on NewForge.
+func (b *Issues) prForge() (f PRForge, own bool, err error) {
+	tr, err := b.tracker()
+	if err != nil {
+		return nil, false, err
+	}
+	if f, ok := tr.(PRForge); ok {
+		return f, true, nil
+	}
+	if b.NewForge == nil {
+		return nil, false, errors.New(noPRSupport)
+	}
+	f, err = b.NewForge()
+	return f, false, err
+}
+
+// closedBy is the issues of this tracker pr closes, by the tracker's own rule.
+func (b *Issues) closedBy(pr tracker.PR) []tracker.IssueKey {
+	return b.Tracker.ClosedKeys(tracker.ClosingSource{Body: pr.Body, Title: pr.Title, Branch: pr.Branch})
+}
 
 // ---- review queue ----------------------------------------------------------
 
@@ -63,20 +81,20 @@ type QueueEntry struct {
 }
 
 // ReviewQueue lists the open issues labelled needs-review with the open PRs
-// whose body closes them, lowest number first (IssueBackend.review_queue). It
+// that close them, lowest number first (IssueBackend.review_queue). It
 // makes one issue list and one PR list and matches in memory.
 func (b *Issues) ReviewQueue() ([]QueueEntry, error) {
-	pt, err := b.prTracker()
+	forge, _, err := b.prForge()
 	if err != nil {
 		return nil, err
 	}
 	label := config.Label(b.Cfg, "needsReview")
-	list, err := pt.List(b.ctx(), tracker.ListFilter{State: "open", Labels: []string{label}})
+	list, err := b.Tracker.List(b.ctx(), tracker.ListFilter{State: "open", Labels: []string{label}})
 	if err != nil {
 		return nil, err
 	}
 	issues := b.itemsOf(list)
-	prs, err := pt.OpenPRs(b.ctx())
+	prs, err := forge.OpenPRs(b.ctx())
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +103,7 @@ func (b *Issues) ReviewQueue() ([]QueueEntry, error) {
 	for _, is := range issues {
 		linked := []tracker.PR{}
 		for _, pr := range prs {
-			if pt.ClosesIssue(is.Key, tracker.ClosingSource{Body: pr.Body, Title: pr.Title, Branch: pr.Branch}) {
+			if slices.Contains(b.closedBy(pr), is.Key) {
 				linked = append(linked, pr)
 			}
 		}
@@ -106,6 +124,9 @@ type MergeResult struct {
 	Failed []ItemFailure
 	// LeftOpen lists the partial slices a milestone merge did not close.
 	LeftOpen []ItemRef
+	// ToClose lists the linked items still open because their tracker is not
+	// the forge: closing them is the caller's step.
+	ToClose []ItemRef
 	// Refusal is the approver's refusal: nothing merged.
 	Refusal *exitcode.Refusal
 }
@@ -118,7 +139,8 @@ type ItemFailure struct {
 	Label string
 }
 
-// ItemRef is an item as an issue ID plus its type letter.
+// ItemRef is an item as an issue ID plus its type letter; a tracker key
+// (PROJ-123) has no letter.
 type ItemRef struct{ ID, Type string }
 
 // Ref is the old "F12" spelling.
@@ -126,22 +148,23 @@ func (r ItemRef) Ref() string { return r.Type + r.ID }
 
 // MergePRGated merges PR pr and makes sure the items it links end up closed
 // (IssueBackend.merge_pr). Linked is items when non-nil, else every issue the
-// PR body closes. Proof is checked before merging, because a merge into the
-// default branch lets the host close the issue and skip the gate: any open
-// linked item without proof stops the merge, flips to changes-requested with a
+// PR closes by the issue tracker's rule. Proof is checked before merging,
+// because a merge into the default branch lets the host close the issue and
+// skip the gate: any open linked item without proof stops the merge, flips to changes-requested with a
 // feedback comment, and the result lists it as Unproven. Otherwise the PR
 // merges, the linked items the host left open close as done with the merge
 // sha, and the merged branch's claim on each closed item ends. On a milestone branch each item is labelled before it closes, and an
-// open partial slice stays open, as in the worker gate. An unknown PR (items
+// open partial slice stays open, as in the worker gate. An open item of a
+// tracker that is not the forge stays open too (ToClose). An unknown PR (items
 // nil only) or item wraps ErrNotFound; a merge the lander refuses comes back
 // as its own error. approve is the B1 and B3 merge gates (nil: none).
 func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lander Lander) (MergeResult, error) {
-	pt, err := b.prTracker()
+	forge, own, err := b.prForge()
 	if err != nil {
 		return MergeResult{}, err
 	}
 	explicit := items != nil
-	prs, err := pt.OpenPRs(b.ctx())
+	prs, err := forge.OpenPRs(b.ctx())
 	if err != nil {
 		return MergeResult{}, err
 	}
@@ -156,8 +179,8 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 		if found == nil {
 			return MergeResult{}, errf(ErrNotFound, "PR %d is not open", pr)
 		}
-		for _, n := range pt.ClosedNumbers(found.Body) {
-			items = append(items, "#"+strconv.Itoa(n))
+		for _, key := range b.closedBy(*found) {
+			items = append(items, key.Ref())
 		}
 	}
 	var linked []string
@@ -186,12 +209,12 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 	}
 	// Pin the merge to the head the gates below judge: a push after this read
 	// is refused by the forge instead of landing unreviewed.
-	info, err := pt.PRView(b.ctx(), pr)
+	info, err := forge.PRView(b.ctx(), pr)
 	if err != nil {
 		return MergeResult{}, err
 	}
 	if approve != nil {
-		ref, err := approve(*found, info.HeadSHA, func() ([]string, error) { return pt.PRFiles(b.ctx(), pr) })
+		ref, err := approve(*found, info.HeadSHA, func() ([]string, error) { return forge.PRFiles(b.ctx(), pr) })
 		if ref != nil {
 			return MergeResult{Refusal: ref}, nil
 		}
@@ -238,19 +261,19 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 		}
 		return MergeResult{Unproven: itemRefs(unproven)}, nil
 	}
-	sha, err := lander(b.ctx(), pt, pr, info.HeadSHA)
+	sha, err := lander(b.ctx(), forge, pr, info.HeadSHA)
 	if err != nil {
 		return MergeResult{}, err
 	}
 	// The PR is merged: from here an error must not hide the SHA. Try every
 	// item and report which closed and which did not.
-	var closed, leftOpen []string
+	var closed, leftOpen, toClose []string
 	var failed []ItemFailure
 	label := ms.LandedLabel(info.Base)
 	for _, ref := range linked {
 		is, id, err := b.require(ref)
 		if err != nil {
-			failed = append(failed, ItemFailure{ID: ref[1:], Err: err, Label: label}) // the spelling Closed has: ref is "F12", linked by refTag
+			failed = append(failed, ItemFailure{ID: itemRef(ref).ID, Err: err, Label: label}) // the spelling Closed has: ref is "F12", linked by refTag
 			continue
 		}
 		if label != "" {
@@ -261,10 +284,14 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 			// Label first: a closed item without it reads as work on main.
 			if !tracker.HasLabel(b.Tracker, is.Labels, label) {
 				if err := b.Tracker.AddLabels(b.ctx(), is.Key, []string{label}, true); err != nil {
-					failed = append(failed, ItemFailure{ID: id[1:], Err: err, Label: label})
+					failed = append(failed, ItemFailure{ID: itemRef(id).ID, Err: err, Label: label})
 					continue
 				}
 			}
+		}
+		if is.State == "open" && !own {
+			toClose = append(toClose, id)
+			continue
 		}
 		if is.State == "open" {
 			in := CompleteInput{Commit: strutil.ShortSHA(sha), Reason: "done"}
@@ -279,7 +306,7 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 			_, err = b.applyState(is, "") // the host closed it on merge; it leaves the state label behind
 		}
 		if err != nil {
-			failed = append(failed, ItemFailure{ID: id[1:], Err: err, Label: label})
+			failed = append(failed, ItemFailure{ID: itemRef(id).ID, Err: err, Label: label})
 			continue
 		}
 		closed = append(closed, id)
@@ -288,18 +315,25 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 		// worker's and stays; a fork can reuse the branch name.
 		if found.SameRepository {
 			if _, err := b.Release(id, info.Head); err != nil {
-				b.warn("release claim " + info.Head + " on " + id[1:] + ": " + err.Error())
+				b.warn("release claim " + info.Head + " on " + itemRef(id).ID + ": " + err.Error())
 			}
 		}
 	}
-	return MergeResult{SHA: sha, Closed: itemRefs(closed), Failed: failed, LeftOpen: itemRefs(leftOpen)}, nil
+	return MergeResult{SHA: sha, Closed: itemRefs(closed), Failed: failed, LeftOpen: itemRefs(leftOpen), ToClose: itemRefs(toClose)}, nil
 }
 
-// itemRefs splits "F12" spellings into ID and type.
+// itemRef splits a refTag spelling into ID and type.
+func itemRef(tag string) ItemRef {
+	if tracker.IssueKey(tag).Project() != "" {
+		return ItemRef{ID: tag}
+	}
+	return ItemRef{ID: tag[1:], Type: tag[:1]}
+}
+
 func itemRefs(ids []string) []ItemRef {
 	out := make([]ItemRef, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, ItemRef{ID: id[1:], Type: id[:1]})
+		out = append(out, itemRef(id))
 	}
 	return out
 }
@@ -549,6 +583,9 @@ func (u *Umbrella) MergePRGated(pr int, items []string, approve MergeApprover, l
 	}
 	for i := range res.LeftOpen {
 		res.LeftOpen[i].ID = qualifyID(name, res.LeftOpen[i].ID)
+	}
+	for i := range res.ToClose {
+		res.ToClose[i].ID = qualifyID(name, res.ToClose[i].ID)
 	}
 	for i := range res.Failed {
 		res.Failed[i].ID = qualifyID(name, res.Failed[i].ID)

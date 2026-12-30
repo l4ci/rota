@@ -68,6 +68,9 @@ type Issues struct {
 	Cfg     any             // loaded config, for the label names
 	Tracker Tracker         // where the issues come from
 	Ctx     context.Context // for every tracker call; nil is context.Background()
+	// NewForge builds the forge holding the PRs when Tracker has none; see
+	// prForge.
+	NewForge func() (PRForge, error)
 	// NoChildSync stops item writes from refreshing the milestone child list
 	// on the tracking issue. The bulk migration sets it: one list call per
 	// created issue would spend the forge's rate limit, and `rota milestone

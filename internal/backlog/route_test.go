@@ -7,8 +7,8 @@ type plainTracker struct{ Tracker }
 
 func TestCapabilityRefusals(t *testing.T) {
 	b := &Issues{Tracker: plainTracker{}}
-	if _, err := capability[PRTracker](b, noPRSupport); err == nil || err.Error() != noPRSupport {
-		t.Fatalf("PRTracker: err = %v, want %q", err, noPRSupport)
+	if _, _, err := b.prForge(); err == nil || err.Error() != noPRSupport {
+		t.Fatalf("prForge: err = %v, want %q", err, noPRSupport)
 	}
 	if _, err := b.milestoneTracker(); err == nil || err.Error() != noMilestoneSupport {
 		t.Fatalf("milestoneTracker: err = %v, want %q", err, noMilestoneSupport)
