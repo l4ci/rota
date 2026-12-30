@@ -274,6 +274,9 @@ func (f *File) Create(in CreateInput) (CreateResult, error) {
 	if err != nil {
 		return CreateResult{}, err
 	}
+	if title = bulletTitle(title); title == "" {
+		return CreateResult{}, errf(ErrInvalid, "title %q is empty without its '*', which a BACKLOG.md title cannot hold", oneLine(in.Title))
+	}
 	if err := f.requireBacklog(); err != nil {
 		return CreateResult{}, err
 	}
@@ -288,28 +291,13 @@ func (f *File) Create(in CreateInput) (CreateResult, error) {
 	if err != nil {
 		return CreateResult{}, err
 	}
-	head := "- **[" + id + "] "
-	if in.Tag != "" {
-		head += "[" + in.Tag + "] "
-	}
-	head += title
-	if !strings.ContainsRune(".!?", rune(title[len(title)-1])) {
-		head += "."
-	}
-	parts := []string{head + "**"}
-	if desc != "" {
-		parts = append(parts, desc)
-	}
 	res := CreateResult{ID: id, Type: typeLetter(in.Kind)}
 	path := DetailPath(f.Root, id)
 	rel := filepath.ToSlash(DetailPath("", id))
 	if in.hasBody() {
-		parts = append(parts, "Detail: `"+rel+"`")
+		fields = slices.Insert(fields, 0, Field{"Detail", "`" + rel + "`"})
 	}
-	for _, fv := range fields {
-		parts = append(parts, fv.Name+": "+fv.Value)
-	}
-	if err := f.Append(sectionForDir(in.Kind), strings.Join(parts, " ")); err != nil {
+	if err := f.Append(sectionForDir(in.Kind), "- "+openInner(id, in.Tag, title, desc, fields)); err != nil {
 		return CreateResult{}, err
 	}
 	if in.hasBody() {
