@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -27,9 +28,11 @@ type File struct {
 	// Today stamps dated rows (comments); nil is time.Now. The cli injects
 	// Deps.Today so a pinned test clock reaches the write.
 	Today func() time.Time
-	// Warn receives notices for failures after a write has committed (a
-	// milestone sync); nil drops them.
+	// Warn receives notices: failures after a write has committed (a milestone
+	// sync), and an ID that two items share; nil drops them.
 	Warn func(string)
+
+	sharedIDs sync.Once // the shared-ID notice is given once
 }
 
 // Name is "file".
@@ -38,9 +41,10 @@ func (f *File) Name() string { return "file" }
 // Capabilities: BACKLOG.md bullets, no tracker.
 func (f *File) Capabilities() Capabilities { return Capabilities{} }
 
-// Rows reads every open bullet, indented ones too, as the helpers do.
+// Rows reads every open bullet of an item that is not closed, indented ones
+// too, as the helpers do.
 func (f *File) Rows() ([]Row, error) {
-	md, err := f.Markdown(0)
+	md, err := f.openMarkdown()
 	if err != nil {
 		return nil, err
 	}
@@ -67,11 +71,11 @@ func (f *File) rota(parts ...string) string {
 	return rotatree.File(f.Root, parts...)
 }
 
-// Corpus is BACKLOG.md with its trailing newlines trimmed, a newline, then
-// ARCHIVE.md: the text an item ID is looked up in (load_backlog_corpus). A
-// missing or unreadable file counts as empty.
+// Corpus is BACKLOG.md through DropClosed with its trailing newlines trimmed, a
+// newline, then ARCHIVE.md: the text an item ID is looked up in
+// (load_backlog_corpus). A missing or unreadable file counts as empty.
 func (f *File) Corpus() string {
-	primary, _ := fsio.ReadText(f.rota(rotatree.BacklogFile))
+	_, primary, _ := f.readBacklog()
 	archive, _ := fsio.ReadText(f.rota(rotatree.ArchiveFile))
 	return strings.TrimRight(primary, "\n") + "\n" + archive
 }
@@ -105,7 +109,8 @@ func itemFromCorpus(corpus, ref string) (*Item, bool) {
 	}
 	// The closure reason lives on the done marker, which FindOrigin strips.
 	doneLine := doneLine(ref).FindString(corpus)
-	if d, ok := ParseDone(doneLine); ok {
+	// An open bullet that DropClosed kept is another item than the done line's.
+	if d, ok := ParseDone(doneLine); ok && len(activeBullets(corpus, ref)) == 0 {
 		it.Closed, it.Reason, it.Note, it.ClosedAt = true, d.Reason, d.Note, d.Date
 	}
 	return it, true
@@ -120,7 +125,7 @@ func itemFromCorpus(corpus, ref string) (*Item, bool) {
 // bullet) is left out, so that List()[i] always equals Get(List()[i].ID). A
 // missing BACKLOG.md wraps ErrNotFound; a missing ARCHIVE.md is empty.
 func (f *File) List(includeClosed bool) ([]Item, error) {
-	md, err := f.Markdown(0)
+	md, err := f.openMarkdown()
 	if err != nil {
 		return nil, err
 	}
@@ -170,11 +175,21 @@ func doneIDs(text string) []string {
 
 // Markdown returns BACKLOG.md verbatim; closedLimit is ignored.
 func (f *File) Markdown(int) (string, error) {
-	text, err := fsio.ReadText(f.rota(rotatree.BacklogFile))
+	raw, _, err := f.readBacklog()
+	return raw, missingBacklog(err)
+}
+
+// openMarkdown is Markdown through DropClosed.
+func (f *File) openMarkdown() (string, error) {
+	_, open, err := f.readBacklog()
+	return open, missingBacklog(err)
+}
+
+func missingBacklog(err error) error {
 	if errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("%w: .rota/BACKLOG.md does not exist", ErrNotFound)
+		return fmt.Errorf("%w: .rota/BACKLOG.md does not exist", ErrNotFound)
 	}
-	return text, err
+	return err
 }
 
 // Detail returns the content of the item's detail file,

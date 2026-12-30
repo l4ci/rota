@@ -144,11 +144,11 @@ Round workers and umbrella projects skip the verb: read [`round-worker-and-issue
 rota ship finish --json <branch> [--commit <data.sha from Step 6b>]
 ```
 
-One call removes the status entry, completes the still-open referenced items on the file backend (issue backend: `items.skipped`, the PR merge closes them) and decides the nudges. It dispatches nothing; Steps 8 to 9.7 act on its JSON. Exit 4 `blockedBy: "round worker"` or `"umbrella"`: take the reference path above.
+One call removes the status entry, completes the still-open referenced items on the file backend (while the PR is open, one the branch did not close stays open in `items.leftOpen`; issue backend: `items.skipped`, the PR merge closes them) and decides the nudges. It dispatches nothing; Steps 8 to 9.7 act on its JSON. Exit 4 `blockedBy: "round worker"` or `"umbrella"`: take the reference path above.
 
 ## Step 8 — Unproven Items
 
-Exit 4 `blockedBy: "proof missing"`: everything else ran, and `data.items.unproven` stay open. Read [`proof-missing.md`](proof-missing.md). Name `data.items.unknown` in the report.
+Exit 4 `blockedBy: "proof missing"`: everything else ran, and `data.items.unproven` stay open. Read [`proof-missing.md`](proof-missing.md). Name `data.items.unknown` in the report, and `data.items.leftOpen` as still open until the PR lands ([`proof-missing.md`](proof-missing.md), last section, has the close).
 
 ## Step 8.5 — Learn (Nudge or Auto-Invoke)
 

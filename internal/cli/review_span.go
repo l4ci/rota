@@ -27,7 +27,10 @@ type reviewSpan struct {
 	// remote base, since a local one that lags adds other PRs' commits.
 	MeasuredBase string
 	PRNumber     int
-	Since        string
+	// PRPending is whether an open PR may still land the branch: the forge
+	// lists one, or it exists and could not say.
+	PRPending bool
+	Since     string
 }
 
 // isBase compares branch identities even when the revision has a remote prefix.
@@ -104,16 +107,19 @@ func openPRBase(c *Ctx, t *reviewSpan) int {
 	f, err := c.deps().forge(c.Context(), c.projectConfig(root), "", t.Dir)
 	if err != nil {
 		if !errors.Is(err, tracker.ErrLocalForge) && !tracker.IsCLIMissing(err) {
+			t.PRPending = true
 			c.Warn("could not read the open PR for %s, so its base is %s: %v", name, t.Base, err)
 		}
 		return 0
 	}
 	prs, err := f.OpenPRs(c.Context())
 	if err != nil {
+		t.PRPending = true
 		c.Warn("could not read the open PR for %s, so its base is %s: %v", name, t.Base, err)
 		return 0
 	}
 	pr, ok := tracker.BranchPR(prs, name)
+	t.PRPending = ok
 	if !ok || pr.Base == "" || pr.Base == name {
 		return 0
 	}

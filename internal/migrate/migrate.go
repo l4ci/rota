@@ -155,7 +155,11 @@ func Run(o Options) (*Result, error) {
 		mapRel: rotatree.IssueMap(o.Root), res: &Result{},
 		frozen: strings.HasPrefix(strings.TrimLeftFunc(text, pystr.IsSpace), frozenPrefix)}
 	plans := planCatalog(o.Root)
-	m.items, err = planItems(o.Root, text, o.Warn, plans)
+	archive, err := fsio.ReadText(rotatree.File(o.Root, rotatree.ArchiveFile))
+	if err != nil && !os.IsNotExist(err) {
+		return m.res, fmt.Errorf("%w: %w", ErrSourceUnreadable, err)
+	}
+	m.items, err = planItems(o.Root, backlog.DropClosed(text, archive), o.Warn, plans)
 	if err != nil {
 		return m.res, fmt.Errorf("%w: %w", ErrSourceUnreadable, err)
 	}

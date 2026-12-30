@@ -169,7 +169,7 @@ func (f *File) Append(sec, line string) error {
 	}
 	path := f.backlogPath()
 	err := fsio.Locked(path, fsio.LockTimeout, func() error {
-		content, err := fsio.ReadText(path)
+		_, content, err := f.readBacklog()
 		if err != nil {
 			return err
 		}
@@ -393,7 +393,7 @@ func (f *File) SetField(ref, field, value string) (bool, error) {
 	path := f.backlogPath()
 	changed := false
 	err = fsio.Locked(path, fsio.LockTimeout, func() error {
-		content, err := fsio.ReadText(path)
+		_, content, err := f.readBacklog()
 		if err != nil {
 			return err
 		}
@@ -466,7 +466,7 @@ func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
 	path := f.backlogPath()
 	moved, tagged := false, false
 	err := fsio.Locked(path, fsio.LockTimeout, func() error {
-		content, err := fsio.ReadText(path)
+		raw, content, err := f.readBacklog()
 		if err != nil {
 			return err
 		}
@@ -475,7 +475,10 @@ func (f *File) Complete(ref string, in CompleteInput) (bool, error) {
 		if m == nil {
 			archive, _ := fsio.ReadText(f.rota(rotatree.ArchiveFile)) // an archived item is closed too
 			if completed.MatchString(content) || completed.MatchString(archive) {
-				return nil
+				if content == raw {
+					return nil
+				}
+				return fsio.WriteFileAtomic(path, []byte(content))
 			}
 			return errf(ErrNotFound, "[%s] not found", ref)
 		}
@@ -592,61 +595,21 @@ func (f *File) Reopen(ref string) (bool, error) {
 	doneHash, dirName := "", ""
 	err := f.withDocuments(func(docs *documents) error {
 		content := docs.backlog
-		cs, ce, hasC := section.Find(content, "Completed")
-		for _, m := range activeBullets(content, ref) {
-			// A prior reopen may have persisted the active destination but
-			// failed to remove its archived source. Finish that cleanup.
-			if start, end, d, ok := findDoneIn(docs.archive, ref); ok {
-				lineEnd := strings.IndexByte(content[m[0]:], '\n')
-				if lineEnd < 0 {
-					lineEnd = len(content) - m[0]
-				}
-				if content[m[0]:m[0]+lineEnd] == "- "+d.Inner {
-					if strings.HasPrefix(docs.archive[end:], "\n") {
-						end++
-					}
-					if err := f.checkReopenCount(detailDir(ref), d.Hash); err != nil {
-						return err
-					}
-					if err := docs.write(content, docs.archive[:start]+docs.archive[end:], false); err != nil {
-						return err
-					}
-					restored, doneHash, dirName = true, d.Hash, detailDir(ref)
-				}
-			}
+		if len(activeBullets(content, ref)) > 0 {
 			return nil // already active
 		}
-
-		source := ""
-		var done Done
-		archive := docs.archive
-		if hasC {
-			if lstart, lend, d, ok := findDoneIn(content[cs:ce], ref); ok {
-				done = d
-				absStart, absEnd := cs+lstart, cs+lend
-				if strings.HasPrefix(content[absEnd:], "\n") {
-					absEnd++
-				}
-				content = content[:absStart] + content[absEnd:]
-				source = "backlog"
-			}
+		cs, ce, _ := section.Find(content, "Completed")
+		_, _, done, found := findDoneIn(content[cs:ce], ref)
+		if !found {
+			_, _, done, found = findDoneIn(docs.archive, ref)
 		}
-		if source == "" {
-			if raw := docs.archive; raw != "" {
-				if lstart, lend, d, ok := findDoneIn(raw, ref); ok {
-					done = d
-					cut := lend
-					if strings.HasPrefix(raw[lend:], "\n") {
-						cut++
-					}
-					archive = raw[:lstart] + raw[cut:]
-					source = "archive"
-				}
-			}
-		}
-		if source == "" {
+		if !found {
 			return errf(ErrNotFound, "[%s] not found in BACKLOG.md (## Completed) or .rota/ARCHIVE.md", ref)
 		}
+		// Every done line of the item goes, in both documents: one left behind
+		// would still close it. An interrupted Archive or a second close leaves two.
+		content = content[:cs] + cutDone(content[cs:ce], done) + content[ce:]
+		archive := cutDone(docs.archive, done)
 		activeLine := "- " + done.Inner
 		tagged = bulletTagged(done.Inner)
 		dirName = detailDir(ref)
@@ -655,16 +618,6 @@ func (f *File) Reopen(ref string) (bool, error) {
 			return errf(ErrInvalid, "[%s] has unsupported prefix (expected B/F/T)", ref)
 		}
 		content, _ = insertIntoSection(content, target, activeLine, true, reopenLayout)
-		// If Archive was interrupted after its destination write, the same
-		// completed source can still be present in both documents.
-		if source == "backlog" {
-			if start, end, archived, ok := findDoneIn(archive, ref); ok && archived == done {
-				if strings.HasPrefix(archive[end:], "\n") {
-					end++
-				}
-				archive = archive[:start] + archive[end:]
-			}
-		}
 		if err := f.checkReopenCount(dirName, done.Hash); err != nil {
 			return err
 		}
@@ -708,6 +661,24 @@ func findDoneIn(text, id string) (start, end int, d Done, ok bool) {
 		}
 	}
 	return 0, 0, Done{}, false
+}
+
+// cutDone removes from text every done line of the item that d closes. Another
+// item under the same ID keeps its line.
+func cutDone(text string, d Done) string {
+	lines := scanDone(text)
+	slices.Reverse(lines) // back to front, so earlier offsets stay valid
+	for _, l := range lines {
+		if l.ID != d.ID || l.title() != d.title() {
+			continue
+		}
+		tail, crlf := strings.CutPrefix(text[l.End:], "\r\n")
+		if !crlf {
+			tail = strings.TrimPrefix(tail, "\n")
+		}
+		text = text[:l.Start] + tail
+	}
+	return text
 }
 
 // ErrNoDetail is UpdateDetail on a file item that has no detail file. It is
@@ -768,11 +739,11 @@ func activeBullets(content, ref string) [][]int {
 }
 
 // IsActive reports whether BACKLOG.md under root holds id as an active bullet
-// outside ## Completed, the no-op case of uncomplete. It reads unlocked so
-// the no-op leaves no .lock sidecar, which would dirty a tree that does not
-// ignore it.
+// outside ## Completed and no done line closes it, the no-op case of
+// uncomplete. It reads unlocked so the no-op leaves no .lock sidecar, which
+// would dirty a tree that does not ignore it.
 func IsActive(root, id string) bool {
-	content, err := fsio.ReadText(rotatree.Backlog(root))
+	_, content, err := (&File{Root: root}).readBacklog()
 	if err != nil {
 		return false
 	}

@@ -375,6 +375,12 @@ type Done struct {
 	Note   string // text after "reason: ", "" when absent
 }
 
+// title is the title of the completed item, "" when Inner is no bullet.
+func (d Done) title() string {
+	b, _ := ParseOpen("- " + d.Inner)
+	return b.Title
+}
+
 // ParseDone parses a done line, `- ~~**[B07] ...**~~ Done DATE [`hash`]`
 // with an optional "(reason)" or "(reason: note)" suffix.
 func ParseDone(line string) (Done, bool) {

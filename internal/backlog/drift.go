@@ -11,7 +11,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/strutil"
 )
@@ -65,7 +64,7 @@ func reachable(dir, since string) map[string]bool {
 // symbols appeared in the tree after capture. A missing BACKLOG.md, or one
 // with no open items, gives nothing.
 func (f *File) Drift(targets []Target) ([]DriftItem, []SymbolDrift, error) {
-	content, err := fsio.ReadText(f.backlogPath())
+	_, content, err := f.readBacklog()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, nil
 	}
