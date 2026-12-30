@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -601,20 +602,31 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		} else if res.ExitCode == 0 {
 			cur = shipLine(res.Stdout)
 		}
-		dirty, _, err := c.deps().Repo(dir).Dirty(ctx)
-		if err != nil {
-			return Result{}, gitErr(err)
-		}
-
 		root := rootOrDir(dir)
 		g := shipGitRunner{c, dir}
+		top, dirty, err := undoTree(ctx, c.deps().Repo(dir))
+		if err != nil {
+			return Result{}, err
+		}
 		caps, _, err := c.backendMode(root)
 		if err != nil {
 			return Result{}, err
 		}
 		issueIDs := caps.IssueIDs
+		var owns func(string) bool
+		if !issueIDs {
+			// git names the top with its links resolved.
+			real, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				return Result{}, Unavailable("%v", err)
+			}
+			owns = func(p string) bool {
+				rel, ok := fsio.RelUnderRoot(real, filepath.Join(top, p))
+				return ok && backlog.OwnsPath(filepath.ToSlash(rel))
+			}
+		}
 		plan, err := ship.PlanUndo(g, base, cur, dirty, ship.UndoOpts{
-			Cycle: *cycle, AllowPost: *allowPost,
+			Cycle: *cycle, AllowPost: *allowPost, Owns: owns,
 			IDs: func(hashes map[string]bool) ([]string, error) { return backlog.CycleIDs(root, hashes) },
 		})
 		if err != nil {
@@ -622,7 +634,7 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		}
 		short, ids := plan.Short, plan.IDs
 
-		text := shipPlan(short, plan.Subject, base, plan.PostCount, ids, *apply, issueIDs)
+		text := shipPlan(short, plan.Subject, base, plan.PostCount, ids, plan.Keep, *apply, issueIDs)
 		data := jsonx.Obj("applied", *apply, "cycle", short, "subject", pystr.Strip(plan.Subject), "base", base,
 			"items", append([]string{}, ids...))
 		if !*apply {
@@ -631,7 +643,7 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 			return Result{Data: data, Text: text}, nil
 		}
 
-		if err := ship.ApplyUndo(g, plan, func(ids []string) error {
+		if err := ship.ApplyUndo(g, top, plan, func(ids []string) error {
 			// The backend is opened after the reset, so it reads the restored config.
 			b, err := openBacklog(c, root, false, "")
 			if err != nil {
@@ -653,8 +665,28 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 	}
 }
 
+// undoTree reads the root of r's work tree and its uncommitted paths relative to
+// that root: each untracked file by name, and both sides of a rename.
+func undoTree(ctx context.Context, r git.Repo) (top string, dirty []string, err error) {
+	top, ok, err := r.Toplevel(ctx)
+	if err != nil {
+		return "", nil, gitErr(err)
+	}
+	if !ok {
+		return "", nil, Unavailable("git could not name the work tree root of %s", r.Dir)
+	}
+	res, err := r.Run(ctx, "status", "--porcelain", "-z", "-uall", "--no-renames")
+	if err != nil {
+		return "", nil, gitErr(err)
+	}
+	if res.ExitCode != 0 {
+		return "", nil, Unavailable("git status failed: %s", strings.TrimSpace(res.Stderr))
+	}
+	return top, git.StatusPaths(res.Stdout), nil
+}
+
 // shipPlan is the block ship undo prints before it changes anything.
-func shipPlan(short, subject, base string, postCount int, ids []string, apply, issueIDs bool) string {
+func shipPlan(short, subject, base string, postCount int, ids, keep []string, apply, issueIDs bool) string {
 	var b strings.Builder
 	note := ""
 	if postCount > 0 {
@@ -680,6 +712,9 @@ func shipPlan(short, subject, base string, postCount int, ids []string, apply, i
 			sec = t.Section
 		}
 		fmt.Fprintf(&b, "%s%s will be restored to BACKLOG.md (%s)\n", lead, id, sec)
+	}
+	if len(keep) > 0 {
+		fmt.Fprintf(&b, "Backlog:  kept over the reset, uncommitted changes included: %s\n", strings.Join(keep, ", "))
 	}
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "Branch:   deleted by rota ship merge; rerun `git branch <name> %s^2` to keep the work\n", short)

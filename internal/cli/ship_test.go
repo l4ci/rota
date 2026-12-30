@@ -960,6 +960,162 @@ func TestShipUndoRefusals(t *testing.T) {
 	}
 }
 
+// undoCycle ships B01 on the file backend, up to and including the merge, with
+// the project in sub of the repository. complete closes B01 before the merge,
+// as /rota-work does, and commits BACKLOG.md alone; else ship finish closes it.
+func undoCycle(t *testing.T, sub string, complete bool) (root string) {
+	t.Helper()
+	top := workRepo(t, "")
+	ignoreRuntime(t, top)
+	root = top
+	if sub != "" {
+		root = filepath.Join(top, sub)
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gittest.Run(t, top, "mv", ".rota", ".gitignore", sub+"/")
+		gittest.Run(t, top, "commit", "-q", "-m", "move the project")
+	}
+	const branch = "rota/b01-quick-switch-overlay"
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	shipCommit(t, root, "impl.txt", "fix: overlay [B01]", "")
+	finishProve(t, root, "B01")
+	if complete {
+		runOKWith(t, workDeps(""), root, 0, "item", "complete", "B01", "--commit", gittest.Run(t, root, "rev-parse", "--short", "HEAD"))
+		gittest.Run(t, root, "commit", "-q", "-m", "chore: close B01", "--", ".rota/BACKLOG.md")
+	}
+	if o := trRunWith(t, finishDeps(""), root, "merge: B01\n", "ship", "merge", branch, "--body-file", "-"); o.code != 0 {
+		t.Fatalf("ship merge: %+v", o)
+	}
+	if !complete {
+		finishRun(t, finishDeps(""), root, 0, branch)
+	}
+	return root
+}
+
+// ship finish and item complete write tracked backlog files and commit
+// nothing, so undo must accept them, reopen the item and keep every other
+// uncommitted line in them.
+func TestShipUndoKeepsUncommittedBacklog(t *testing.T) {
+	for _, tc := range []struct {
+		name, sub string
+		complete  bool
+		stage     bool
+	}{
+		{name: "ship finish"},
+		{name: "ship finish, everything staged", stage: true},
+		{name: "ship finish in a project below the repository root", sub: "app"},
+		{name: "item complete before the merge", complete: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := undoCycle(t, tc.sub, tc.complete)
+			pre := gittest.Run(t, root, "rev-parse", "HEAD^1")
+			if !tc.complete {
+				body := filepath.Join(t.TempDir(), "body.md")
+				write(t, body, "# {ID}\n\ntrace\n")
+				runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits", "--body-file", body)
+			}
+			if tc.stage {
+				gittest.Run(t, root, "add", ".rota")
+			}
+			before := shipTree(t, root)
+			runOKWith(t, workDeps(""), root, 0, "ship", "undo")
+			if !reflect.DeepEqual(shipTree(t, root), before) {
+				t.Error("the preview changed .rota/")
+			}
+			d := runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--apply")
+			if !reflect.DeepEqual(list(d, "restored"), []any{"B01"}) {
+				t.Errorf("restored %v", get(d, "restored"))
+			}
+			if gittest.Run(t, root, "rev-parse", "HEAD") != pre {
+				t.Error("not reset to the pre-merge commit")
+			}
+			if _, err := os.Stat(filepath.Join(root, "impl.txt")); !os.IsNotExist(err) {
+				t.Errorf("the cycle's code is still there: %v", err)
+			}
+			after := shipTree(t, root)
+			backlog := after[".rota/BACKLOG.md"]
+			if strings.Count(backlog, "[B01]") != 1 || !strings.Contains(backlog, "- **[B01] [P1] Quick switch overlay.** x\n") {
+				t.Errorf("B01 is not open once:\n%s", backlog)
+			}
+			if !strings.Contains(after[".rota/counters.json"], "\"bugs\": 0") {
+				t.Errorf("since_refactor still counts B01: %s", after[".rota/counters.json"])
+			}
+			if !tc.complete && (!strings.Contains(backlog, "- **[B02] [P1] Crash on empty queue.**") || !strings.Contains(after[".rota/bugs/B02.md"], "trace")) {
+				t.Errorf("the item captured after the merge is lost:\n%s\ndetail %q", backlog, after[".rota/bugs/B02.md"])
+			}
+		})
+	}
+}
+
+// shipLaterCycle captures B02 after undoCycle's merge and ships it, leaving its
+// done line uncommitted.
+func shipLaterCycle(t *testing.T, root string) {
+	t.Helper()
+	runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B02", "--branch", "rota/b02")
+	shipCommit(t, root, "queue.txt", "fix: queue [B02]", "")
+	finishProve(t, root, "B02")
+	if o := trRunWith(t, finishDeps(""), root, "merge: B02\n", "ship", "merge", "rota/b02", "--body-file", "-"); o.code != 0 {
+		t.Fatalf("ship merge: %+v", o)
+	}
+	finishRun(t, finishDeps(""), root, 0, "rota/b02")
+}
+
+// Undoing an older cycle discards the later ones too, so their items reopen
+// with it: the kept backlog would otherwise list them as done.
+func TestShipUndoOlderCycleReopensLaterItems(t *testing.T) {
+	root := undoCycle(t, "", false)
+	older := gittest.Run(t, root, "rev-parse", "HEAD")
+	shipLaterCycle(t, root)
+	runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--cycle", older, "--allow-post-merge", "--apply")
+	tree := shipTree(t, root)
+	for _, id := range []string{"B01", "B02"} {
+		if b := tree[".rota/BACKLOG.md"]; strings.Count(b, "["+id+"]") != 1 || !strings.Contains(b, "\n- **["+id+"]") {
+			t.Errorf("%s is not open once:\n%s", id, b)
+		}
+	}
+	if !strings.Contains(tree[".rota/counters.json"], "\"bugs\": 0") {
+		t.Errorf("since_refactor: %s", tree[".rota/counters.json"])
+	}
+}
+
+// With a clean tree the backlog is reset too, and an item captured after the
+// merge goes with it: there is nothing to reopen it in.
+func TestShipUndoOlderCycleOnCleanTree(t *testing.T) {
+	root := undoCycle(t, "", false)
+	older := gittest.Run(t, root, "rev-parse", "HEAD")
+	shipLaterCycle(t, root)
+	gittest.Run(t, root, "commit", "-q", "-m", "chore: close B02", "--", ".rota")
+	d := runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--cycle", older, "--allow-post-merge", "--apply")
+	if !reflect.DeepEqual(list(d, "restored"), []any{"B01"}) {
+		t.Errorf("restored %v", get(d, "restored"))
+	}
+	if b := shipTree(t, root)[".rota/BACKLOG.md"]; !strings.Contains(b, "\n- **[B01]") || strings.Contains(b, "[B02]") {
+		t.Errorf("backlog is not the one before the merge:\n%s", b)
+	}
+	if s := gittest.Run(t, root, "status", "--porcelain"); s != "" {
+		t.Errorf("the tree is dirty: %s", s)
+	}
+}
+
+// Backlog files beside a user change do not make the tree acceptable, and the
+// refusal names only the user's file: stashing the backlog hides the done line.
+func TestShipUndoRefusesUserChangeBesideBacklog(t *testing.T) {
+	root := undoCycle(t, "", false)
+	write(t, filepath.Join(root, "notes.txt"), "mine\n")
+	head, before := gittest.Run(t, root, "rev-parse", "HEAD"), shipTree(t, root)
+	for _, args := range [][]string{{"ship", "undo"}, {"ship", "undo", "--apply"}} {
+		o := trRunWith(t, workDeps(""), root, "", args...)
+		if o.code != 4 || !strings.Contains(o.stderr, "notes.txt") || strings.Contains(o.stderr, "BACKLOG.md") {
+			t.Errorf("%v: %+v", args, o)
+		}
+	}
+	if gittest.Run(t, root, "rev-parse", "HEAD") != head || !reflect.DeepEqual(shipTree(t, root), before) {
+		t.Error("a refused undo changed the repository")
+	}
+}
+
 func TestShipUndoItemFromArchive(t *testing.T) {
 	src := shipCycle(t)
 	// the done line sits in ARCHIVE.md instead of BACKLOG.md ## Completed
@@ -1090,7 +1246,7 @@ func TestShipErrPreservesCleanupFailure(t *testing.T) {
 }
 
 func TestShipPlanRestoreLinePerBackend(t *testing.T) {
-	file := shipPlan("abc", "s", "main", 0, []string{"F03", "B01", "T02"}, false, false)
+	file := shipPlan("abc", "s", "main", 0, []string{"F03", "B01", "T02"}, nil, false, false)
 	for _, w := range []string{
 		"Items:    F03 will be restored to BACKLOG.md (Features)\n",
 		"          B01 will be restored to BACKLOG.md (Bugs)\n",
@@ -1100,7 +1256,7 @@ func TestShipPlanRestoreLinePerBackend(t *testing.T) {
 			t.Errorf("file plan lacks %q:\n%s", w, file)
 		}
 	}
-	tr := shipPlan("abc", "s", "main", 0, []string{"#12", "#7"}, false, true)
+	tr := shipPlan("abc", "s", "main", 0, []string{"#12", "#7"}, nil, false, true)
 	if strings.Contains(tr, "BACKLOG.md") {
 		t.Errorf("tracker plan names BACKLOG.md:\n%s", tr)
 	}

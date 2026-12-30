@@ -3,6 +3,8 @@ package ship
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,7 +44,7 @@ func cycleRepo() *fakeGit {
 		"rev-parse M^1":                                   "P",
 		"rev-parse --short P":                             "ppp",
 		"rev-parse M^2":                                   "T",
-		"log --pretty=%h M^1..M^2":                        "aaa\n\nbbb",
+		"log --pretty=%h M^1..M":                          "mmm\naaa\n\nbbb",
 		"rev-parse --verify abc^{commit}":                 "M",
 		"rev-list --parents -n 1 M":                       "M P T",
 		"log --first-parent --oneline M..main":            "",
@@ -55,7 +57,7 @@ func TestPlanUndoGuards(t *testing.T) {
 		name     string
 		edit     func(*fakeGit)
 		cur      string
-		dirty    bool
+		dirty    []string
 		opts     UndoOpts
 		by       string // expected Refusal.By; "" for another error
 		wantMsg  string
@@ -64,7 +66,9 @@ func TestPlanUndoGuards(t *testing.T) {
 	}{
 		{name: "detached head", cur: "", by: "not on base branch", wantMsg: "currently on (detached HEAD)"},
 		{name: "other branch", cur: "feat", by: "not on base branch", wantMsg: "must run on the base branch (main), currently on feat"},
-		{name: "dirty tree", cur: "main", dirty: true, by: "dirty tree", wantMsg: "uncommitted changes"},
+		{name: "dirty tree", cur: "main", dirty: []string{"a.txt"}, by: "dirty tree", wantMsg: "uncommitted changes in a.txt", wantHint: "git stash push -u -- <path>"},
+		{name: "dirty tree beside an owned file", cur: "main", dirty: []string{"own.md", "a.txt"}, by: "dirty tree", wantMsg: "uncommitted changes in a.txt",
+			opts: UndoOpts{Owns: func(p string) bool { return p == "own.md" }}},
 		{name: "merge lookup fails", cur: "main", wantKind: "git",
 			edit: func(f *fakeGit) { f.fail["log --first-parent --merges --pretty=%H %s main"] = true }},
 		{name: "subject is not a cycle", cur: "main", by: "merge subject", wantMsg: "most recent merge on main is not a rota cycle merge (subject: Merge branch x)",
@@ -80,7 +84,7 @@ func TestPlanUndoGuards(t *testing.T) {
 				f.fail["for-each-ref --format=%(refname:short) --points-at T refs/remotes/"] = true
 			}},
 		{name: "cycle hashes read fails", cur: "main", wantKind: "git",
-			edit: func(f *fakeGit) { f.fail["log --pretty=%h M^1..M^2"] = true }},
+			edit: func(f *fakeGit) { f.fail["log --pretty=%h M^1..M"] = true }},
 		{name: "rev-parse fails", cur: "main", wantKind: "git",
 			edit: func(f *fakeGit) { f.fail["rev-parse --short M"] = true }},
 		{name: "cycle is not a commit", cur: "main", opts: UndoOpts{Cycle: "zzz"}, wantKind: "notfound", wantMsg: "--cycle hash 'zzz' is not a valid commit"},
@@ -132,7 +136,7 @@ func TestPlanUndoGuards(t *testing.T) {
 func TestPlanUndoResolves(t *testing.T) {
 	f := cycleRepo()
 	var got map[string]bool
-	p, err := PlanUndo(f, "main", "main", false, UndoOpts{IDs: func(h map[string]bool) ([]string, error) {
+	p, err := PlanUndo(f, "main", "main", nil, UndoOpts{IDs: func(h map[string]bool) ([]string, error) {
 		got = h
 		return []string{"T01"}, nil
 	}})
@@ -160,7 +164,7 @@ func TestApplyUndo(t *testing.T) {
 	t.Run("reset then restore", func(t *testing.T) {
 		f := &fakeGit{out: map[string]string{"reset --hard M^1": ""}}
 		var restored []string
-		if err := ApplyUndo(f, plan, func(ids []string) error { restored = ids; return nil }); err != nil {
+		if err := ApplyUndo(f, "", plan, func(ids []string) error { restored = ids; return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if len(restored) != 2 || len(f.calls) != 1 {
@@ -169,7 +173,7 @@ func TestApplyUndo(t *testing.T) {
 	})
 	t.Run("reset failure skips restore", func(t *testing.T) {
 		f := &fakeGit{fail: map[string]bool{"reset --hard M^1": true}}
-		err := ApplyUndo(f, plan, func([]string) error { t.Fatal("restore ran after a failed reset"); return nil })
+		err := ApplyUndo(f, "", plan, func([]string) error { t.Fatal("restore ran after a failed reset"); return nil })
 		var ge *GitError
 		if !errors.As(err, &ge) {
 			t.Fatalf("want GitError, got %#v", err)
@@ -178,7 +182,7 @@ func TestApplyUndo(t *testing.T) {
 	t.Run("restore failure is partial", func(t *testing.T) {
 		f := &fakeGit{out: map[string]string{"reset --hard M^1": "", "rev-parse --short HEAD": "ppp"}}
 		boom := errors.New("tracker down")
-		err := ApplyUndo(f, plan, func([]string) error { return boom })
+		err := ApplyUndo(f, "", plan, func([]string) error { return boom })
 		var pe *PartialError
 		if !errors.As(err, &pe) || pe.Head != "ppp" || !errors.Is(err, boom) {
 			t.Fatalf("want PartialError at ppp wrapping boom, got %#v", err)
@@ -189,10 +193,56 @@ func TestApplyUndo(t *testing.T) {
 	})
 	t.Run("no items skips restore", func(t *testing.T) {
 		f := &fakeGit{out: map[string]string{"reset --hard M^1": ""}}
-		if err := ApplyUndo(f, UndoPlan{Merge: "M"}, func([]string) error { t.Fatal("restore ran with no items"); return nil }); err != nil {
+		if err := ApplyUndo(f, "", UndoPlan{Merge: "M"}, func([]string) error { t.Fatal("restore ran with no items"); return nil }); err != nil {
 			t.Fatal(err)
 		}
 	})
+}
+
+// resetGit is a git whose reset --hard replaces one file, brings one back and
+// drops one, then exits with code.
+type resetGit struct {
+	dir  string
+	code int
+}
+
+func (g resetGit) Run(args ...string) (git.Result, error) {
+	if args[0] != "reset" {
+		return git.Result{Stdout: "ppp\n"}, nil
+	}
+	for _, f := range []string{"edited.md", "deleted.md"} {
+		if err := os.WriteFile(filepath.Join(g.dir, f), []byte("old\n"), 0o644); err != nil {
+			return git.Result{}, err
+		}
+	}
+	return git.Result{ExitCode: g.code}, os.RemoveAll(filepath.Join(g.dir, "sub"))
+}
+
+func TestApplyUndoKeepsFiles(t *testing.T) {
+	for _, code := range []int{0, 128} {
+		dir := t.TempDir()
+		added := filepath.Join(dir, "sub", "added.md")
+		if err := os.Mkdir(filepath.Dir(added), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{filepath.Join(dir, "edited.md"), added} {
+			if err := os.WriteFile(f, []byte("mine\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := ApplyUndo(resetGit{dir, code}, dir, UndoPlan{Merge: "M", Keep: []string{"deleted.md", "edited.md", "sub/added.md"}}, nil)
+		if failed := errors.As(err, new(*GitError)); failed != (code != 0) || (err != nil) != failed {
+			t.Errorf("reset exit %d: err = %v", code, err)
+		}
+		for _, f := range []string{filepath.Join(dir, "edited.md"), added} {
+			if b, err := os.ReadFile(f); string(b) != "mine\n" {
+				t.Errorf("reset exit %d: %s = %q, %v", code, f, b, err)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, "deleted.md")); !os.IsNotExist(err) {
+			t.Errorf("reset exit %d: a deleted file came back: %v", code, err)
+		}
+	}
 }
 
 // realGit runs git in a directory, for tests that need a real merge commit.
@@ -237,7 +287,7 @@ func TestPlanUndoLandingSubjects(t *testing.T) {
 			if err := land.MergeLocal(g.Run, strings.TrimSpace(tip.Stdout), tc.subject("work"), g.Run); err != nil {
 				t.Fatal(err)
 			}
-			_, err = PlanUndo(g, "main", "main", false, UndoOpts{})
+			_, err = PlanUndo(g, "main", "main", nil, UndoOpts{})
 			var r *Refusal
 			switch {
 			case tc.refused && (!errors.As(err, &r) || r.By != blockedby.MergeSubject):
@@ -307,7 +357,7 @@ func TestPlanUndoCycleOffBaseHistory(t *testing.T) {
 		m := g.merge("work", "merge: ahead")
 		g.sh("checkout", "-q", "main")
 		for _, allow := range []bool{false, true} {
-			_, err := PlanUndo(g, "main", "main", false, UndoOpts{Cycle: m, AllowPost: allow})
+			_, err := PlanUndo(g, "main", "main", nil, UndoOpts{Cycle: m, AllowPost: allow})
 			wantRefusal(t, err, "not on base history", "not on the first-parent history of main")
 		}
 	})
@@ -317,7 +367,7 @@ func TestPlanUndoCycleOffBaseHistory(t *testing.T) {
 		m := g.merge("work", "merge: inside side")
 		g.sh("checkout", "-q", "main")
 		g.sh("merge", "-q", "--no-ff", "side", "-m", "Merge branch side")
-		_, err := PlanUndo(g, "main", "main", false, UndoOpts{Cycle: m, AllowPost: true})
+		_, err := PlanUndo(g, "main", "main", nil, UndoOpts{Cycle: m, AllowPost: true})
 		wantRefusal(t, err, "not on base history", "not on the first-parent history of main")
 	})
 }
@@ -345,13 +395,13 @@ func TestPlanUndoPostMergeCommits(t *testing.T) {
 			tc.after(g)
 			head := g.sh("rev-parse", "HEAD")
 
-			_, err := PlanUndo(g, "main", "main", false, UndoOpts{})
+			_, err := PlanUndo(g, "main", "main", nil, UndoOpts{})
 			r := wantRefusal(t, err, blockedby.PostMergeCommits, tc.named)
 			if strings.Contains(r.Hint, "git revert") || !strings.Contains(r.Hint, "--allow-post-merge") {
 				t.Errorf("hint = %q", r.Hint)
 			}
 
-			p, err := PlanUndo(g, "main", "main", false, UndoOpts{AllowPost: true})
+			p, err := PlanUndo(g, "main", "main", nil, UndoOpts{AllowPost: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -370,20 +420,20 @@ func TestPlanUndoNoCycleMerge(t *testing.T) {
 	t.Run("plain commit", func(t *testing.T) {
 		g := newUndoRepo(t)
 		g.commit("chore: squashed")
-		_, err := PlanUndo(g, "main", "main", false, UndoOpts{AllowPost: true})
+		_, err := PlanUndo(g, "main", "main", nil, UndoOpts{AllowPost: true})
 		r := wantRefusal(t, err, blockedby.NotAMerge, "HEAD is not a merge commit")
 		if !strings.Contains(r.Hint, "git revert HEAD") {
 			t.Errorf("hint = %q", r.Hint)
 		}
 	})
 	t.Run("root commit", func(t *testing.T) {
-		_, err := PlanUndo(newUndoRepo(t), "main", "main", false, UndoOpts{})
+		_, err := PlanUndo(newUndoRepo(t), "main", "main", nil, UndoOpts{})
 		wantRefusal(t, err, blockedby.NotAMerge, "unexpected HEAD shape (0 parents)")
 	})
 	t.Run("foreign merge", func(t *testing.T) {
 		g := newUndoRepo(t)
 		g.merge("work", "Merge branch x")
-		_, err := PlanUndo(g, "main", "main", false, UndoOpts{})
+		_, err := PlanUndo(g, "main", "main", nil, UndoOpts{})
 		wantRefusal(t, err, blockedby.MergeSubject, "most recent merge on main is not a rota cycle merge (subject: Merge branch x)")
 	})
 }
@@ -393,7 +443,7 @@ func TestPlanUndoCollectsMergeHash(t *testing.T) {
 	g := newUndoRepo(t)
 	m := g.merge("work", "merge: cycle")
 	var got map[string]bool
-	if _, err := PlanUndo(g, "main", "main", false, UndoOpts{IDs: func(h map[string]bool) ([]string, error) {
+	if _, err := PlanUndo(g, "main", "main", nil, UndoOpts{IDs: func(h map[string]bool) ([]string, error) {
 		got = h
 		return nil, nil
 	}}); err != nil {
@@ -408,7 +458,7 @@ func TestPlanUndoCollectsMergeHash(t *testing.T) {
 
 func TestPlanUndoIDsErrorRefuses(t *testing.T) {
 	boom := errors.New("read failed")
-	_, err := PlanUndo(cycleRepo(), "main", "main", false, UndoOpts{IDs: func(map[string]bool) ([]string, error) { return nil, boom }})
+	_, err := PlanUndo(cycleRepo(), "main", "main", nil, UndoOpts{IDs: func(map[string]bool) ([]string, error) { return nil, boom }})
 	if !errors.Is(err, boom) {
 		t.Errorf("err = %v, want the IDs error", err)
 	}
