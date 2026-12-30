@@ -53,6 +53,24 @@ func TestMilestoneActivateCutsBranchFromBase(t *testing.T) {
 	}
 }
 
+func TestMilestoneStatusUnknownLeavesOriginAlone(t *testing.T) {
+	for _, args := range [][]string{{"--to", "active"}, {"--to", "planned"}, {"--to", "shipped", "--force"}, {"--to", "archived", "--branch", "delete"}} {
+		t.Run(args[1], func(t *testing.T) {
+			dir, origin := branchRepo(t)
+			had := args[1] != "active"
+			if had {
+				gittest.Run(t, dir, "push", "-q", "origin", "main:refs/heads/milestone/M07")
+			}
+			if code, out, errOut := rotaIn(t, dir, append([]string{"milestone", "status", "M07"}, args...)...); code != ExitResolution {
+				t.Errorf("exit %d, want %d: %s %s", code, ExitResolution, out, errOut)
+			}
+			if remoteHas(t, origin, "milestone/M07") != had {
+				t.Errorf("milestone/M07 on origin: %t, want %t", !had, had)
+			}
+		})
+	}
+}
+
 func TestMilestoneActivateReusesExistingBranch(t *testing.T) {
 	dir, origin := branchRepo(t)
 	gittest.Run(t, dir, "commit", "-q", "--allow-empty", "-m", "work")

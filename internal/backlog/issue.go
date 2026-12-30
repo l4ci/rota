@@ -235,38 +235,6 @@ func (b *Issues) fields(is Issue, block map[string]string) []Field {
 	return out
 }
 
-// bracketIDs turns "F12, B03" into "[F12], [B03]" so Related matches the file
-// grammar: a bracketed ID, (?<![\[\w])(itemid.IDPattern)(?![\]\w]).
-func bracketIDs(v string) string {
-	var out strings.Builder
-	for i := 0; i < len(v); {
-		r, n := utf8.DecodeRuneInString(v[i:])
-		if n == 1 && strings.IndexByte(itemid.ItemLetters, v[i]) >= 0 {
-			prev, _ := utf8.DecodeLastRuneInString(v[:i])
-			j, digits := i+1, 0
-			for j < len(v) {
-				d, dn := utf8.DecodeRuneInString(v[j:])
-				if !pystr.IsDigit(d) {
-					break
-				}
-				j += dn
-				digits++
-			}
-			next, _ := utf8.DecodeRuneInString(v[j:])
-			before := i == 0 || (prev != '[' && !pystr.IsWord(prev))
-			after := j == len(v) || (next != ']' && !pystr.IsWord(next))
-			if digits > 0 && before && after {
-				out.WriteString("[" + v[i:j] + "]")
-				i = j
-				continue
-			}
-		}
-		out.WriteRune(r)
-		i += n
-	}
-	return out.String()
-}
-
 // bulletInner is `**[F3] [Major] Title.** text Milestone: M07 ...` for one
 // issue (_bullet_inner).
 func (b *Issues) bulletInner(is Issue) string {

@@ -42,6 +42,7 @@ note: `--tag` is P0..P3 for bugs and Major|Minor|Cosmetic for features; tasks ta
 note: when a step after the tracker created the issue fails (setting its body), the failure `data` carries `id`, `type`, `kind` and `changed: true`, and a retry adopts the issue.
 note: missing required or recommended template sections produce one warning each in `data.warnings`, the envelope warnings and stderr, without refusing capture. Each warning names the created item ID, asks the user to add the section to its body and points at `item template` for the skeleton; section presence is checked, not content quality. For a batch, each successful row carries its own optional `warnings`, and `data.warnings` aggregates them prefixed by record number. Raw bullets are checked too. No missing sections means the optional warnings fields are absent.
 note: a field flag given with an empty value (`--related ""`) exits 2, as old did; `--milestone` takes exactly one milestone (a list exits 2); a label the tracker lacks while `autoCreateLabel` is off exits 3. The bullet's fields keep the old helper's order (Related, Milestone, Repos, Subsystem, Captured).
+note: an item ID in `--related` may be bare or bracketed (`F01`, `[F01]`). The file backend stores it bracketed, here and in `item field set`; the readers (`backlog list`, its clusters and `item rm`) accept both.
 
 ### rota item template
 rota item template --kind <bugs|features|tasks> [--tag <tag>]
