@@ -518,3 +518,75 @@ func TestAnswerFoundAtTheStartOfAWaitOutlivesASlotWake(t *testing.T) {
 		t.Errorf("autopilot: %+v %v, want %+v", auto.Result, err, want)
 	}
 }
+
+// A timeout is derived on read, so it can pass while the loop is between two
+// waits: the next wait's first read is then the only one that shows it moved.
+func TestTimeoutBetweenTwoWaitsWakesOnce(t *testing.T) {
+	want := []Change{{Key: EscalationStatusKey("e1"), From: "pending", To: "timed-out"}}
+	o := Opts{Heartbeat: time.Hour, Poll: time.Minute, ForgeEvery: 2 * time.Minute}
+	store := NewSeenStore(t.TempDir())
+	status, slotWakes := "pending", 1
+	setup := func() Env {
+		fc := &fakeClock{now: time.Unix(0, 0)}
+		env := fc.env(func(time.Duration) (*SlotNews, error) {
+			if slotWakes == 0 {
+				return nil, nil
+			}
+			slotWakes--
+			status = "timed-out" // the deadline passes as ben reports
+			return &SlotNews{Slot: "ben", State: "done"}, nil
+		}, func() Snapshot { return Snapshot{{Kind: KindEscalation, ID: "e1"}: "pending"} },
+			func() Snapshot {
+				if status == "" { // answered elsewhere: no longer open
+					return Snapshot{}
+				}
+				return Snapshot{EscalationStatusKey("e1"): status}
+			})
+		env.Seen, env.Mark = store.Seen, store.Mark
+		return env
+	}
+	auto := func() AutopilotResult {
+		t.Helper()
+		res, err := RunAutopilot(context.Background(), setup(), o, AutopilotOpts{
+			Tick: func() (roundtick.Result, error) { return roundtick.Result{}, nil }, Poll: time.Minute,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if res := auto(); res.Reason != ReasonChange || !reflect.DeepEqual(res.Changes, want) {
+		t.Errorf("autopilot: %+v, want %+v", res.Result, want)
+	}
+	if res := auto(); res.Reason != ReasonHeartbeat {
+		t.Errorf("a reported timeout woke the next autopilot watch: %+v", res.Result)
+	}
+	for _, s := range []string{"timed-out", ""} {
+		status = s
+		if res, err := Run(context.Background(), setup(), o); err != nil || res.Reason != ReasonHeartbeat {
+			t.Errorf("status %q: a reported timeout woke the plain watch: %+v %v", s, res, err)
+		}
+	}
+
+	// The plain watch loses it between two calls in the same way.
+	store = NewSeenStore(t.TempDir())
+	status = "timed-out"
+	if res, err := Run(context.Background(), setup(), o); err != nil || res.Reason != ReasonChange || !reflect.DeepEqual(res.Changes, want) {
+		t.Errorf("plain watch: %+v %v, want %+v", res, err, want)
+	}
+
+	// A timeout the wait saw happen is marked too.
+	store = NewSeenStore(t.TempDir())
+	status = "pending"
+	env := setup()
+	env.Wait = func(context.Context, time.Duration) (*SlotNews, error) {
+		status = "timed-out"
+		return nil, ErrNothingToWatch
+	}
+	if res, err := Run(context.Background(), env, o); err != nil || !reflect.DeepEqual(res.Changes, want) {
+		t.Errorf("mid-wait timeout: %+v %v, want %+v", res, err, want)
+	}
+	if res, err := Run(context.Background(), setup(), o); err != nil || res.Reason != ReasonHeartbeat {
+		t.Errorf("the mid-wait timeout woke the next watch: %+v %v", res, err)
+	}
+}
