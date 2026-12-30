@@ -141,8 +141,10 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 	// live round is recorded after it, so a failed resize adds no unready slot.
 	record := func() error {
 		return worker.Update(root, func(doc *worker.Doc) {
+			// On a renewal too: the registry may have been removed, or never
+			// written, under the live lease, and its values count only for its round.
+			doc.SetRound(l.Round)
 			if out != roundlease.Renewed { // taken, reclaimed or numbered
-				doc.SetRound(l.Round)
 				// The layout belongs to one round. The CLI pane is kept: `rota
 				// orchestrate` records it just before the orchestrator runs this.
 				doc.SetLayout("")

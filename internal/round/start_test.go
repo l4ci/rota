@@ -753,6 +753,49 @@ func TestStartRenewKeepsRecordedBase(t *testing.T) {
 	}
 }
 
+// A live lease can outlast the registry's round: the file was removed, or the
+// write after the lease was taken failed. The base an old round left there is
+// not this round's, and the base the retry gives must be kept.
+func TestStartRenewRepairsTheRegistryRound(t *testing.T) {
+	for name, lose := range map[string]func(t *testing.T, root string){
+		"registry removed": func(t *testing.T, root string) {
+			if err := os.Remove(worker.RegistryPath(root)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"round never written": func(t *testing.T, root string) {
+			if err := worker.Update(root, func(d *worker.Doc) { d.SetRound(7); d.SetBase("old") }); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newRepo(t, nil)
+			gittest.Run(t, root, "branch", "dev")
+			gittest.Run(t, root, "branch", "old")
+			e := (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig}).holder(100)
+			start := func(base, want string) {
+				t.Helper()
+				o := startOpts(roundcfg.ScopeMilestone)
+				o.Base = base
+				st, err := e.Start(bg, root, o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if r, _ := worker.LoadRegistryTolerant(root).Round(); st.Base != want || st.Round != 1 || r != 1 {
+					t.Errorf("start --base %q: base %q, round %d, registry round %d; want %q, 1, 1", base, st.Base, st.Round, r, want)
+				}
+			}
+			start("", "main")
+			lose(t, root)
+			start("", "main")
+			lose(t, root)
+			start("dev", "dev")
+			start("", "dev")
+		})
+	}
+}
+
 func TestStartFreshWithoutScopeUsesConfig(t *testing.T) {
 	root := newRepo(t, nil)
 	e := (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
