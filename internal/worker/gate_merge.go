@@ -148,8 +148,9 @@ func (g *gateRun) awaitMerged() (sha string, done bool) {
 		return "", true
 	}
 	src := tracker.ClosingSource{Body: info.Body, Title: info.Title, Branch: info.Head}
-	if g.closeMerged(src) {
-		g.releaseClaimLabels(src)
+	ended := g.endedKeys(src)
+	if g.closeMerged(ended) {
+		g.res.Notes = append(g.res.Notes, releaseClaimLabels(g.ctx, releaseInput{Slot: g.o.Slot, Labels: g.closedLabels, Keys: ended, Issues: g.issues})...)
 	}
 	if sha == "" {
 		sha = g.verified
@@ -267,30 +268,31 @@ func (g *gateRun) skipPartialSlice(issueLabels []string) bool {
 	return !g.o.FinalSlice && tracker.HasLabel(g.issues, issueLabels, PartialSliceLabel)
 }
 
-// closeMerged closes linked milestone issues. On other bases, it closes the
-// slot's issue and bundle on trackers implementing MergeCloser (Jira, Linear).
+// closeMerged closes the issues the landing ends (endedKeys) on a milestone
+// base, and on any base for trackers implementing MergeCloser (Jira, Linear).
 // A failed close is a warning because the PR has already landed. It returns
 // whether every close succeeded, allowing the caller to sweep claim labels;
 // milestone closes also release each successful issue's labels independently.
-func (g *gateRun) closeMerged(src tracker.ClosingSource) bool {
+func (g *gateRun) closeMerged(keys []tracker.IssueKey) bool {
 	if label := milestone.LandedLabel(g.o.Base); label != "" && g.issues != nil {
-		return g.closeOnMilestone(src, label)
+		return g.closeOnMilestone(keys, label)
 	}
 	mc, ok := g.issues.(tracker.MergeCloser)
 	if !ok {
 		return true
 	}
+	pr := g.pr
+	if g.o.Integration != nil { // gated by number: the closing note names the recorded URL
+		pr = g.o.Integration.PR
+	}
 	closed := true
-	for _, key := range g.bundleKeys() { // the lead, then each member the PR names
-		if !g.issues.ClosesIssue(key, src) {
-			continue
-		}
+	for _, key := range keys {
 		is, err := g.issues.Get(g.ctx, key, false)
 		if err == nil && g.skipPartialSlice(is.Labels) {
 			continue
 		}
 		if err == nil {
-			err = mc.CloseAfterMerge(g.ctx, key, g.pr)
+			err = mc.CloseAfterMerge(g.ctx, key, pr)
 		}
 		if err != nil {
 			g.res.Warnings = append(g.res.Warnings, fmt.Sprintf("ISSUE-OPEN %s — %s merged but %s could not be closed, so it keeps its claim for `rota round reconcile`: %v", g.o.Slot, g.pr, key.Ref(), err))

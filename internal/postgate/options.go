@@ -55,6 +55,9 @@ type GateOpts struct {
 	// LandVerifiedBase is the base commit that verify merged: a base that moved
 	// since refuses the merge for the same reason.
 	LandVerifiedBase string
+	// Integration is the record of the integration branch this PR lands, nil for
+	// any other PR: its members' issues end with it.
+	Integration *landing.Integration
 	// HoldsLandLock says the caller already holds the repository's land lock
 	// (the train does, through its landing steps), so the gate does not retake
 	// it. Without it a gate takes the lock itself unless it is CheckOnly.

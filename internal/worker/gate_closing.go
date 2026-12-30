@@ -336,20 +336,42 @@ func (g *gateRun) apply(out stepOutcome) (bool, error) {
 	return false, nil
 }
 
-// releaseClaimLabels releases the claim labels of every issue the merged PR
-// closes: the numbers its body closes on the forge's own tracker, plus the
-// slot's issues the PR closes by the issue source's convention.
-func (g *gateRun) releaseClaimLabels(src tracker.ClosingSource) {
-	if len(g.closedLabels) == 0 || g.issues == nil {
-		return
+// endedKeys is the issues this landing ends: the target's issue and bundle
+// members the PR closes by the issue source's convention, the numbers its body
+// closes on the forge's own tracker, and the key issues of an integration PR's
+// members.
+func (g *gateRun) endedKeys(src tracker.ClosingSource) []tracker.IssueKey {
+	if g.issues == nil {
+		return nil
 	}
-	keys := g.forgeClosedKeys(src.Body)
-	for _, key := range g.bundleKeys() {
-		if !slices.Contains(keys, key) && g.issues.ClosesIssue(key, src) {
+	keys := slices.DeleteFunc(g.bundleKeys(), func(key tracker.IssueKey) bool { return !g.issues.ClosesIssue(key, src) })
+	for _, key := range slices.Concat(g.forgeClosedKeys(src.Body), g.landedMemberKeys()) {
+		if !slices.Contains(keys, key) {
 			keys = append(keys, key)
 		}
 	}
-	g.res.Notes = append(g.res.Notes, releaseClaimLabels(g.ctx, releaseInput{Slot: g.o.Slot, Labels: g.closedLabels, Keys: keys, Issues: g.issues})...)
+	return keys
+}
+
+// landedMemberKeys is the key issues of the integration members whose head the
+// landed PR holds. The merge is the proof, so the PR need not name them; a
+// numbered issue is closed by its `Closes` line in the body instead.
+func (g *gateRun) landedMemberKeys() (keys []tracker.IssueKey) {
+	if g.o.Integration == nil {
+		return nil
+	}
+	for _, m := range g.o.Integration.Members {
+		key, ok := tracker.ParseKey(m.Issue)
+		if _, numbered := key.Number(); !ok || numbered {
+			continue
+		}
+		if held, err := g.isAncestor(g.root, m.Head, g.verified); err != nil || !held {
+			g.res.Warnings = append(g.res.Warnings, fmt.Sprintf("ISSUE-OPEN %s — %s merged, but it is not proven to hold member %s, so %s stays open", g.o.Slot, g.pr, m.Target, key.Ref()))
+			continue
+		}
+		keys = append(keys, key)
+	}
+	return keys
 }
 
 // forgeClosedKeys is the issues a PR body closes by the forge's keywords, as

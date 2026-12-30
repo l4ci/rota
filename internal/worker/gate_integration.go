@@ -56,7 +56,7 @@ func (e Env) landIntegration(ctx context.Context, root string, o GateOpts, branc
 	if !ok {
 		return broke("the integration record of " + branch + " is gone")
 	}
-	o.HoldsLandLock = true
+	o.HoldsLandLock, o.Integration = true, &rec
 	// A PR the forge merged (the record says so, or the forge does after a
 	// retry whose local confirmation failed) is not a new landing: the member
 	// branches may be deleted or moved since, which only a new landing cares about.

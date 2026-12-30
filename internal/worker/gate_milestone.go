@@ -3,7 +3,6 @@ package worker
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/shlex"
@@ -20,18 +19,9 @@ type milestoneCloser interface {
 // closeOnMilestone labels before closing: a label failure leaves the issue
 // open and claimed until manually recovered. Each successful close releases
 // its claim labels. A landed PR still passes with a warning for failed writes.
-func (g *gateRun) closeOnMilestone(src tracker.ClosingSource, label string) bool {
-	keys := g.bundleKeys()
-	for _, key := range g.forgeClosedKeys(src.Body) {
-		if !slices.Contains(keys, key) {
-			keys = append(keys, key)
-		}
-	}
+func (g *gateRun) closeOnMilestone(keys []tracker.IssueKey, label string) bool {
 	closed := true
 	for _, key := range keys {
-		if !g.issues.ClosesIssue(key, src) {
-			continue
-		}
 		is, err := g.issues.Get(g.ctx, key, false)
 		if err == nil && g.skipPartialSlice(is.Labels) {
 			continue
