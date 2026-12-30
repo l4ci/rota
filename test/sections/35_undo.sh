@@ -358,8 +358,9 @@ PYEOF
 ) || exit 1
 
 # ── (l) ship undo --apply: restore fails after the reset → exit 5 saying so ──
-# F03 exists only in the merge commit's Completed line, so after the reset to
-# the pre-merge commit there is nothing for the restore to reopen.
+# F03 exists only in the merge commit's Completed line, so the backlog is kept
+# over the reset. The cycle also broke counters.json, and a reopen that cannot
+# lower the count there refuses.
 (
   cd "$UNDO_TMP"
   build_undo_fixture "$UNDO_TMP"
@@ -377,7 +378,8 @@ p = pathlib.Path(".rota/BACKLOG.md")
 done = f"- ~~**[F03] [Minor] Sample feature.** Body.~~ Done 2026-01-15 [`{sys.argv[1]}`]\n"
 p.write_text(p.read_text().replace("## Completed\n", "## Completed\n" + done))
 PYEOF
-  git add .rota/BACKLOG.md && git commit -q --amend --no-edit
+  echo '{' > .rota/counters.json
+  git add .rota/BACKLOG.md .rota/counters.json && git commit -q --amend --no-edit
   EXPECTED_HEAD=$(git rev-parse HEAD^1)
 
   RC=0; OUT=$(hvj ship undo --apply 2>/dev/null) || RC=$?
