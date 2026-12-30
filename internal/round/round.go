@@ -481,6 +481,16 @@ func (e Env) roundCfgErr() error {
 	return e.baseCfgErr()
 }
 
+// onRoundBase is the env of a round started with --base: that branch stands in
+// for the project base, also when git.baseBranch does not resolve. "" is a
+// round on the project base.
+func (e Env) onRoundBase(base string) Env {
+	if base != "" {
+		e.Base, e.BaseErr = base, ""
+	}
+	return e
+}
+
 // baseCfgErr refuses a set git.baseBranch that does not resolve, with exit 3
 // like `git base`; nil when the base resolved or the key is unset.
 func (e Env) baseCfgErr() error {

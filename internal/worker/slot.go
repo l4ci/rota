@@ -393,15 +393,18 @@ func NewSlot(name, branch, worktree, base, handle string) *Slot {
 
 // Reregister refreshes an existing slot from `pool init`: it migrates the
 // pre-herdr `window` field and never lets an empty handle (herdr) clobber a
-// live handle that dispatch recorded.
+// live handle that dispatch recorded. base is the slot's home: a routed slot
+// stays on its issue's base, since a repeated `round start` meets live work.
 func (s *Slot) Reregister(branch, worktree, base, handle string) {
 	legacy := s.Window()
 	s.o.Delete("window")
-	s.o.Delete("homeBase")
-	s.o.Delete("routedTag")
 	s.o.Set("branch", branch)
 	s.o.Set("worktree", worktree)
-	s.o.Set("base", base)
+	if s.HomeBase() != "" {
+		s.o.Set("homeBase", base)
+	} else {
+		s.o.Set("base", base)
+	}
 	switch {
 	case handle != "":
 	case s.Handle() != "":

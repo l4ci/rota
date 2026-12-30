@@ -198,6 +198,28 @@ func TestWindDownNeedsTheLeaseAndTheBase(t *testing.T) {
 	}
 }
 
+// A round started with --base verifies that branch, not the project's base.
+func TestWindDownVerifiesTheRoundsRecordedBase(t *testing.T) {
+	f := newAssignFixture(t)
+	gittest.Run(t, f.root, "branch", "dev")
+	o := startOpts("")
+	o.Base = "dev"
+	if _, err := f.env.Start(bg, f.root, o); err != nil {
+		t.Fatal(err)
+	}
+	f.verifyWith(t, `["true"]`)
+	var we *exitcode.Error
+	if _, err := f.windDown(nil); !errors.As(err, &we) || we.Exit != exitcode.ExitResolution || !strings.Contains(we.Message, "not the base dev") {
+		t.Fatalf("a root on main must be refused: %v", err)
+	}
+	gittest.Run(t, f.root, "checkout", "-q", "dev")
+	f.env.BaseErr = "git.baseBranch gone" // --base bypasses the key
+	res, err := f.windDown(nil)
+	if err != nil || res.Base != "dev" || res.Verdict != VerdictClean || !reflect.DeepEqual(res.Verified, []string{"true"}) {
+		t.Fatalf("on dev: %v %+v", err, res)
+	}
+}
+
 func TestWindDownWithoutVerifyCommandsSaysSo(t *testing.T) {
 	f := newAssignFixture(t)
 	res, err := f.windDown(nil)
