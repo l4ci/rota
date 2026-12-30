@@ -123,6 +123,35 @@ func TestHerdrKillOfATabHandleThatNowHoldsOtherPanesClosesOnlyThePane(t *testing
 	}
 }
 
+// A `layout split` moves the agent out of its recorded tab before a reconcile
+// records the new one. The one pane left there is not the slot's.
+func TestHerdrKillOfAnAgentThatLeftItsRecordedTabClosesOnlyThePane(t *testing.T) {
+	gone := false
+	f := &fake{handler: func(_ string, a []string) Result {
+		switch {
+		case a[0] == "agent" && a[1] == "get":
+			return Result{Stdout: `{"id":"cli","result":{"agent":{"tab_id":"w1:t1","pane_id":"w1:p57"}}}`}
+		case a[0] == "tab" && a[1] == "get":
+			return Result{Stdout: `{"result":{"tab":{"pane_count":1}}}`}
+		case a[0] == "pane" && a[1] == "close":
+			gone = true
+		case a[0] == "pane" && a[1] == "get" && gone:
+			return Result{ExitCode: 1, Stderr: `{"error":{"code":"pane_not_found"}}`}
+		}
+		return Result{Stdout: `{"id":"cli","result":{"type":"ok"}}`}
+	}}
+	err := New("herdr", deps(f, nil, &clock{})).Kill(context.Background(), "ben", "w1:t7")
+	if f.count("herdr tab close") != 0 {
+		t.Errorf("the tab the agent left was closed:\n%s", f.log())
+	}
+	if err != nil {
+		t.Errorf("Kill = %v", err)
+	}
+	if want := "herdr pane close w1:p57"; !strings.Contains(f.log(), want) {
+		t.Errorf("log = %s\nwant %s", f.log(), want)
+	}
+}
+
 // With no pane of the slot's known, what is left in a shared tab belongs to
 // someone else: Kill closes nothing. An agent there under another name is the
 // slot's to every other reader (MatchAgent), so agent_not_found alone does not

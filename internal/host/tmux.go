@@ -74,8 +74,27 @@ func tmuxTarget(target string) string {
 	return "=" + session + ":" + window
 }
 
-func (t *tmux) pane(ctx context.Context, window string) string {
-	return t.tmux(ctx, "capture-pane", "-pJ", "-t", tmuxTarget(window)).Stdout
+// agentPaneOption is the window option that holds the id of the agent's pane.
+// It lives in tmux, so it ends with the window and never goes stale.
+const agentPaneOption = "@rota_pane"
+
+// agentPane is the target of the agent's own pane for a slot's handle. A window
+// target means the window's active pane, which is a human's once they split it.
+// A window with no recorded pane (the operator's, or one an older rota opened)
+// and a target that is already an id stay as they are.
+func (t *tmux) agentPane(ctx context.Context, handle string) string {
+	if !strings.Contains(handle, ":") {
+		return handle
+	}
+	r := t.tmux(ctx, "show-options", "-wqv", "-t", tmuxTarget(handle), agentPaneOption)
+	if id := strings.TrimSpace(r.Stdout); strings.HasPrefix(id, "%") {
+		return id
+	}
+	return handle
+}
+
+func (t *tmux) pane(ctx context.Context, target string) string {
+	return t.tmux(ctx, "capture-pane", "-pJ", "-t", tmuxTarget(target)).Stdout
 }
 
 // tmuxKeys maps DialogKeys names to tmux send-keys names.
@@ -179,11 +198,16 @@ func (t *tmux) Spawn(ctx context.Context, o SpawnOpts) (string, error) {
 	if err := slotCmd("new-window", t.tmux(ctx, "new-window", "-d", "-t", tmuxTarget(o.Session), "-n", o.Slot, "-c", o.Cwd)); err != nil {
 		return "", err
 	}
-	if err := slotCmd("send-keys", t.tmux(ctx, "send-keys", "-t", tmuxTarget(handle), launch, "C-m")); err != nil {
-		// The window exists: hand it back so the caller records and reaps it.
+	// The window exists: from here a failure hands it back so the caller records
+	// and reaps it. Its one pane is the agent's; record it before anyone splits.
+	if err := slotCmd("set-option", t.tmux(ctx, "set-option", "-wF", "-t", tmuxTarget(handle), agentPaneOption, "#{pane_id}")); err != nil {
 		return handle, err
 	}
-	ready, derr := t.waitReady(ctx, handle, o.BootTimeout)
+	pane := t.agentPane(ctx, handle)
+	if err := slotCmd("send-keys", t.tmux(ctx, "send-keys", "-t", tmuxTarget(pane), launch, "C-m")); err != nil {
+		return handle, err
+	}
+	ready, derr := t.waitReady(ctx, pane, o.BootTimeout)
 	if derr != nil {
 		if ctx.Err() != nil {
 			return handle, derr
@@ -207,16 +231,18 @@ func (t *tmux) Send(ctx context.Context, slot, handle, file string) error {
 // pasting it again. tmux has no native status, so pane text decides.
 func (t *tmux) SubmitPending(ctx context.Context, slot, handle, file string) (bool, error) {
 	text, err := t.d.readFile(file)
-	if err != nil || !briefOnPrompt(t.pane(ctx, handle), text) {
+	pane := t.agentPane(ctx, handle)
+	if err != nil || !briefOnPrompt(t.pane(ctx, pane), text) {
 		return false, nil
 	}
-	return true, t.submitTyped(ctx, handle)
+	return true, t.submitTyped(ctx, pane)
 }
 
 func (t *tmux) sendFile(ctx context.Context, handle, file, buf string) error {
-	read := func() string { return t.draftPane(ctx, handle) }
+	pane := t.agentPane(ctx, handle)
+	read := func() string { return t.draftPane(ctx, pane) }
 	press := func(k string) {
-		t.tmux(ctx, "send-keys", "-t", tmuxTarget(handle), map[string]string{"esc": "Escape"}[k])
+		t.tmux(ctx, "send-keys", "-t", tmuxTarget(pane), map[string]string{"esc": "Escape"}[k])
 	}
 	if err := clearDialog(&t.d, read, press); err != nil {
 		return err
@@ -233,29 +259,29 @@ func (t *tmux) sendFile(ctx context.Context, handle, file, buf string) error {
 	if t.tmux(ctx, "load-buffer", "-b", buf, file).ExitCode != 0 {
 		return ErrNotSubmitted
 	}
-	paste := []string{"paste-buffer", "-b", buf, "-t", tmuxTarget(handle)}
-	if t.rawPaste(ctx, handle) {
-		paste = []string{"paste-buffer", "-r", "-b", buf, "-t", tmuxTarget(handle)}
+	paste := []string{"paste-buffer", "-b", buf, "-t", tmuxTarget(pane)}
+	if t.rawPaste(ctx, handle, pane) {
+		paste = []string{"paste-buffer", "-r", "-b", buf, "-t", tmuxTarget(pane)}
 	}
 	if t.tmux(ctx, paste...).ExitCode != 0 {
 		return ErrNotSubmitted
 	}
 	t.tmux(ctx, "delete-buffer", "-b", buf)
-	return t.submitTyped(ctx, handle)
+	return t.submitTyped(ctx, pane)
 }
 
 // submitTyped presses Enter and confirms pickup against the pane just before
 // each nudge, using the same policy for an initial paste and a pending resend.
-func (t *tmux) submitTyped(ctx context.Context, handle string) error {
+func (t *tmux) submitTyped(ctx context.Context, pane string) error {
 	// The paste, or a chip it renders during the settle before Enter, changes
 	// the pane. The baseline is read inside the nudge, just before each Enter,
 	// so only a change after the submit proves the brief was picked up.
 	var before string
 	return confirmPickup(&t.d, Tmux, func(time.Duration) (bool, error) {
-		return t.pane(ctx, handle) != before, nil
+		return t.pane(ctx, pane) != before, nil
 	}, func() {
-		before = t.pane(ctx, handle)
-		t.tmux(ctx, "send-keys", "-t", tmuxTarget(handle), "C-m")
+		before = t.pane(ctx, pane)
+		t.tmux(ctx, "send-keys", "-t", tmuxTarget(pane), "C-m")
 	})
 }
 
@@ -263,8 +289,8 @@ func (t *tmux) submitTyped(ctx context.Context, handle string) error {
 // its line feeds pasted as they are (harness.RawPaste). The process, not the
 // pane text, decides: a running session shows no stable marker. tmux can
 // report success for an absent exact target, so verify the reported names too.
-func (t *tmux) rawPaste(ctx context.Context, handle string) bool {
-	r := t.tmux(ctx, "display-message", "-p", "-t", tmuxTarget(handle), "#{session_name}:#{window_name}\t#{pane_current_command}")
+func (t *tmux) rawPaste(ctx context.Context, handle, pane string) bool {
+	r := t.tmux(ctx, "display-message", "-p", "-t", tmuxTarget(pane), "#{session_name}:#{window_name}\t#{pane_current_command}")
 	if r.ExitCode != 0 {
 		return false
 	}
@@ -283,7 +309,7 @@ func (t *tmux) ReadPane(ctx context.Context, slot, handle string, lines int) (Pa
 	if handle == "" {
 		return PaneRead{}, nil
 	}
-	args := []string{"capture-pane", "-pJ", "-t", tmuxTarget(handle)}
+	args := []string{"capture-pane", "-pJ", "-t", tmuxTarget(t.agentPane(ctx, handle))}
 	if lines > 0 {
 		args = append(args, "-S", "-")
 	}
@@ -324,14 +350,19 @@ func (t *tmux) draftPane(ctx context.Context, window string) string {
 // pane text and movement alone.
 func (t *tmux) Status(ctx context.Context, slot, handle string) AgentStatus { return AgentStatus{} }
 
-// windowPID is the pane PID of the window with that exact name. Exact match:
+// agentPIDFormat is the pid of the agent's pane (see agentPane), empty when that
+// pane has closed. pane_pid alone is the active pane's, which can be a human's.
+const agentPIDFormat = "#{?" + agentPaneOption + ",#{P:#{?#{==:#{pane_id},#{" + agentPaneOption + "}},#{pane_pid},}},#{pane_pid}}"
+
+// windowPID is the agent's PID in the window with that exact name, 0 when its
+// pane has closed and only others are left. Exact match:
 // a bare -t target would also take a prefix, so `w1` could be answered by
 // `w10`. Only a successful listing without the window, or tmux saying the
 // target or server does not exist, is presentGone; any other failure is
 // presentUnknown. The third result retains a failed query's diagnostic.
 func (t *tmux) windowPID(ctx context.Context, handle string) (int, presence, string) {
 	session, name, _ := strings.Cut(handle, ":")
-	r := t.tmux(ctx, "list-windows", "-t", tmuxTarget(session), "-F", "#{window_name} #{pane_pid}")
+	r := t.tmux(ctx, "list-windows", "-t", tmuxTarget(session), "-F", "#{window_name} "+agentPIDFormat)
 	if r.ExitCode != 0 {
 		if tmuxGone(r.Stderr) {
 			return 0, presentGone, ""
@@ -339,17 +370,16 @@ func (t *tmux) windowPID(ctx context.Context, handle string) (int, presence, str
 		return 0, presentUnknown, strings.TrimSpace(r.Stderr)
 	}
 	for _, line := range strings.Split(r.Stdout, "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 2 && f[0] == name {
-			pid, _ := strconv.Atoi(f[1])
-			return pid, presentYes, ""
+		if window, pid, _ := strings.Cut(line, " "); window == name {
+			n, _ := strconv.Atoi(strings.TrimSpace(pid))
+			return n, presentYes, ""
 		}
 	}
 	return 0, presentGone, ""
 }
 
-// Kill destroys the slot's window and proves it is gone: it records the pane
-// PID and its descendants first (claude plus its MCP children) and fails
+// Kill destroys the slot's window and proves it is gone: it records the agent
+// pane's PID and its descendants first (claude plus its MCP children) and fails
 // unless the window no longer exists and every recorded PID has exited. A
 // swallowed failure here would leave the old session running beside the next
 // one in the same worktree. A query that cannot answer, before or after the

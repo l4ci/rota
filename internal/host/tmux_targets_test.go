@@ -10,7 +10,7 @@ func checkTmuxTarget(t *testing.T, args []string, session, window string) {
 	switch args[0] {
 	case "has-session", "list-windows", "new-window":
 		want = session
-	case "capture-pane", "send-keys", "paste-buffer", "display-message", "kill-window":
+	case "capture-pane", "send-keys", "paste-buffer", "display-message", "kill-window", "set-option", "show-options":
 	default:
 		return
 	}

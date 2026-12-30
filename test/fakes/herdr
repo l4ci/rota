@@ -43,9 +43,13 @@
 F="$FAKE_HERDR"
 printf '%s\n' "$*" >>"$F/log"
 err() { printf '{"error":{"code":"%s","message":"fake"},"id":"cli"}\n' "$1" >&2; exit 1; }
+# An agent that never moved is in the tab its name carries (rota-<slot>-w9-t8).
 agent_json() {
-  printf '{"id":"cli","result":{"type":"%s","agent":{"agent":"claude","agent_status":"%s","pane_id":"w9:p11","tab_id":"w9:t7","focused":false}}}\n' "$1" "$2"
+  local tab=w9:t7
+  [[ "$name" =~ -([a-z0-9]+)-([a-z][0-9]+)$ ]] && tab="${BASH_REMATCH[1]}:${BASH_REMATCH[2]}"
+  printf '{"id":"cli","result":{"type":"%s","agent":{"agent":"claude","agent_status":"%s","pane_id":"w9:p11","tab_id":"%s","focused":false}}}\n' "$1" "$2" "$tab"
 }
+name="${3:-}"
 # herdr 0.9.3 accepts only these agent names; tab ids come from --workspace.
 case "$1 $2" in
   "agent start"|"agent get"|"agent read"|"agent send-keys"|"agent wait"|"agent prompt")
