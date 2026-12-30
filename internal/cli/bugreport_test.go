@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -15,37 +14,9 @@ import (
 
 	"github.com/l4ci/rota/internal/bugreport"
 	"github.com/l4ci/rota/internal/gate"
-	"github.com/l4ci/rota/internal/git"
 )
 
 var brOK = []string{"--confirm", "--confirm-note", "yes, file it"}
-
-func TestBugreportUsesDepsGitForSharedLog(t *testing.T) {
-	root, main := brProject(t, "{}"), brProject(t, "{}")
-	d := testDeps()
-	d.Git = func(context.Context, string, ...string) (git.Result, error) {
-		return git.Result{Stdout: filepath.Join(main, ".git")}, nil
-	}
-	if o := trRunWith(t, d, root, "", "bugreport", "add", "--summary", "shared mistake"); o.code != 0 {
-		t.Fatalf("add: %+v", o)
-	}
-	shared := filepath.Join(main, ".rota", "bugreports.jsonl")
-	if b, err := os.ReadFile(shared); err != nil || !strings.Contains(string(b), "shared mistake") {
-		t.Fatalf("shared log = %q, %v; want record under injected common dir", b, err)
-	}
-	if o := trRunWith(t, d, root, "", "bugreport", "list"); o.code != 0 || !strings.Contains(o.stdout, "shared mistake") {
-		t.Fatalf("list: %+v", o)
-	}
-	if o := trRunWith(t, d, root, "", "bugreport", "dismiss", "bug-1"); o.code != 0 {
-		t.Fatalf("dismiss: %+v", o)
-	}
-	if o := trRunWith(t, d, root, "", "bugreport", "list"); o.code != 0 || strings.Contains(o.stdout, "shared mistake") {
-		t.Fatalf("list after dismiss: %+v", o)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".rota", "bugreports.jsonl")); !os.IsNotExist(err) {
-		t.Fatalf("worker-local log exists: %v", err)
-	}
-}
 
 // brProject is trProject whose git lookups stop above the project: a TMPDIR inside
 // a checkout would otherwise resolve the log to that checkout's real .rota/.
@@ -91,7 +62,7 @@ func TestBugreportAddLeavesACheckoutAboveTMPDIRAlone(t *testing.T) {
 func TestBugreportAddListDraft(t *testing.T) {
 	dir := brProject(t, "{}")
 	addRecord(t, dir)
-	recs, _ := bugreport.Load(context.Background(), git.Exec, dir)
+	recs, _ := bugreport.Load(dir)
 	if len(recs) != 1 || recs[0].Source != bugreport.SourceAgent || recs[0].Verb != "worker done" || recs[0].Expected != "it should accept it" {
 		t.Fatalf("records %+v", recs)
 	}
@@ -146,7 +117,7 @@ func TestBugreportFileIsAManualGate(t *testing.T) {
 		if o.code != 4 || len(f.calls) != 0 {
 			t.Fatalf("%s: unconfirmed filing: %+v calls %q", level, o, f.calls)
 		}
-		if open, _ := bugreport.Open(context.Background(), git.Exec, dir); len(open) != 1 {
+		if open, _ := bugreport.Open(dir); len(open) != 1 {
 			t.Errorf("%s: refusal changed the record: %+v", level, open)
 		}
 		if len(gateAudit(t, dir)) != 0 {
@@ -176,7 +147,7 @@ func TestBugreportFileCreatesTheIssueAndMarksFiled(t *testing.T) {
 	if body := f.stdins[1]; !strings.Contains(body, "## Environment") || strings.Contains(body, "me@example.com") {
 		t.Errorf("filed body:\n%s", body)
 	}
-	recs, _ := bugreport.Load(context.Background(), git.Exec, dir)
+	recs, _ := bugreport.Load(dir)
 	if recs[0].Status != bugreport.StatusFiled || recs[0].Issue != "https://github.com/l4ci/rota/issues/9" {
 		t.Errorf("record %+v", recs[0])
 	}
@@ -192,7 +163,7 @@ func TestBugreportFileSurfacesTheURLWhenTheStatusUpdateFails(t *testing.T) {
 	f := &forge{answer: func(_ string, args []string) (string, string, int) {
 		if args[0] == "issue" {
 			// The issue is created; the bug log then becomes unreadable so the status update fails.
-			log := bugreport.Path(context.Background(), git.Exec, dir)
+			log := bugreport.Path(dir)
 			_ = os.Remove(log)
 			_ = os.MkdirAll(log, 0o755)
 			return "https://github.com/l4ci/rota/issues/9\n", "", 0
@@ -225,7 +196,7 @@ func TestBugreportFileCommentsOnADuplicate(t *testing.T) {
 	if len(f.calls) != 2 || f.calls[1] != "gh issue comment 7 -R l4ci/rota -F -" {
 		t.Fatalf("calls %q", f.calls)
 	}
-	recs, _ := bugreport.Load(context.Background(), git.Exec, dir)
+	recs, _ := bugreport.Load(dir)
 	if recs[0].Status != bugreport.StatusFiled || !strings.Contains(recs[0].Issue, "issues/7") {
 		t.Errorf("record %+v", recs[0])
 	}
@@ -260,7 +231,7 @@ func TestBugreportDismiss(t *testing.T) {
 	if o := trRun(t, dir, "", "bugreport", "dismiss", "bug-1"); o.code != 0 {
 		t.Fatalf("%+v", o)
 	}
-	if open, _ := bugreport.Open(context.Background(), git.Exec, dir); len(open) != 0 {
+	if open, _ := bugreport.Open(dir); len(open) != 0 {
 		t.Errorf("still open: %+v", open)
 	}
 }
@@ -294,7 +265,7 @@ func TestInternalErrorsAndPanicsAreRecorded(t *testing.T) {
 		if code != 70 {
 			t.Fatalf("%s: exit %d", verb, code)
 		}
-		recs, _ := bugreport.Load(context.Background(), git.Exec, dir)
+		recs, _ := bugreport.Load(dir)
 		if len(recs) != 1 || recs[0].Source != bugreport.SourceAuto || recs[0].Verb != "fail" || recs[0].Exit != 70 ||
 			!reflectArgs(recs[0].Args, verb) || recs[0].Error == "" {
 			t.Errorf("%s: records %+v", verb, recs)
@@ -310,7 +281,7 @@ func TestRecordedArgsDropGlobalFlags(t *testing.T) {
 	if code != 70 {
 		t.Fatalf("exit %d", code)
 	}
-	recs, _ := bugreport.Load(context.Background(), git.Exec, dir)
+	recs, _ := bugreport.Load(dir)
 	if len(recs) != 1 || !reflectArgs(recs[0].Args, "plain") {
 		t.Errorf("records %+v", recs)
 	}
@@ -346,7 +317,7 @@ func TestRecordedArgsFollowParserSpans(t *testing.T) {
 		if code := run(tree, recordingDeps(), append([]string{"probe"}, tc.args...), strings.NewReader(""), &so, &se); code != 70 {
 			t.Fatalf("%s: exit %d\n%s%s", tc.name, code, so.String(), se.String())
 		}
-		recs, _ := bugreport.Load(context.Background(), git.Exec, dir)
+		recs, _ := bugreport.Load(dir)
 		if len(recs) != 1 || !reflectArgs(recs[0].Args, tc.want...) {
 			t.Errorf("%s: records %+v, want args %q", tc.name, recs, tc.want)
 		}
@@ -364,7 +335,7 @@ func TestOtherExitCodesAreNotRecorded(t *testing.T) {
 	for _, verb := range []string{"refused", "lock", "leak"} {
 		run(testTree(), recordingDeps(), []string{"fail", verb}, strings.NewReader(""), &so, &se)
 	}
-	if recs, _ := bugreport.Load(context.Background(), git.Exec, dir); len(recs) != 0 {
+	if recs, _ := bugreport.Load(dir); len(recs) != 0 {
 		t.Errorf("recorded %+v", recs)
 	}
 }
@@ -385,7 +356,7 @@ func TestHookStopOffersOncePerSession(t *testing.T) {
 	if code, out, _ := rotaStdin(t, dir, stopPayload(dir, false), "hook", "stop"); code != 0 || out != "" {
 		t.Fatalf("no records: %d %q", code, out)
 	}
-	if _, err := bugreport.Add(context.Background(), git.Exec, dir, bugreport.Env{}, bugreport.Record{Source: bugreport.SourceAgent, Summary: "wrong refusal"}, time.Now()); err != nil {
+	if _, err := bugreport.Add(dir, bugreport.Env{}, bugreport.Record{Source: bugreport.SourceAgent, Summary: "wrong refusal"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	code, out, _ := rotaStdin(t, dir, stopPayload(dir, false), "hook", "stop")
@@ -401,14 +372,14 @@ func TestHookStopOffersOncePerSession(t *testing.T) {
 	if _, out, _ := rotaStdin(t, dir, next, "hook", "stop"); !strings.Contains(out, "/rota-bugreport") {
 		t.Errorf("a new session did not re-offer: %q", out)
 	}
-	if open, _ := bugreport.Open(context.Background(), git.Exec, dir); len(open) != 1 {
+	if open, _ := bugreport.Open(dir); len(open) != 1 {
 		t.Errorf("the offer closed the record: %+v", open)
 	}
 }
 
 func TestHookStopSkipsTheOfferForARoundWorker(t *testing.T) {
 	dir := orchProject(t, false)
-	bugreport.Add(context.Background(), git.Exec, dir, bugreport.Env{}, bugreport.Record{Source: bugreport.SourceAgent, Summary: "x"}, time.Now())
+	bugreport.Add(dir, bugreport.Env{}, bugreport.Record{Source: bugreport.SourceAgent, Summary: "x"}, time.Now())
 	t.Setenv("ROTA_SLOT", "dana")
 	if code, out, _ := rotaStdin(t, dir, stopPayload(dir, false), "hook", "stop"); code != 0 || out != "" {
 		t.Errorf("%d %q", code, out)
@@ -417,7 +388,7 @@ func TestHookStopSkipsTheOfferForARoundWorker(t *testing.T) {
 
 func TestBugreportListRedactsLikeDraft(t *testing.T) {
 	dir := brProject(t, "{}")
-	if _, err := bugreport.Add(context.Background(), git.Exec, dir, bugreport.Env{}, bugreport.Record{Source: bugreport.SourceAgent, Verb: "worker done",
+	if _, err := bugreport.Add(dir, bugreport.Env{}, bugreport.Record{Source: bugreport.SourceAgent, Verb: "worker done",
 		Summary: "broke in " + filepath.Base(dir)}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

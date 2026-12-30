@@ -56,7 +56,7 @@ func knStore(c *Ctx) (knowledge.Store, string, error) {
 	if err != nil {
 		return knowledge.Store{}, "", err
 	}
-	st := knowledge.Store{Root: root, Repos: paths, Now: c.deps().Now, Today: c.deps().Today, Git: c.deps().Git, Config: c.deps().Config}
+	st := knowledge.Store{Root: root, Repos: paths, Now: c.deps().Now, Today: c.deps().Today, Config: c.deps().Config}
 	if c.Repo != "" {
 		return st, c.Repo, nil
 	}

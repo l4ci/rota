@@ -130,6 +130,11 @@ func TestConfigLocalOutsideALinkedWorktreeStaysAtRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(broken, ".git"), []byte("gitdir: /nonexistent/x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	shared := filepath.Join(t.TempDir(), "wt")
+	gittest.Run(t, normal, "worktree", "add", "-q", "-b", "shared", shared)
+	if err := os.Symlink(Dir(normal), Dir(shared)); err != nil {
+		t.Fatal(err)
+	}
 	for name, root := range map[string]string{
 		"main checkout":                  normal,
 		"no repository":                  mkRota(t.TempDir()),
@@ -137,6 +142,7 @@ func TestConfigLocalOutsideALinkedWorktreeStaysAtRoot(t *testing.T) {
 		"worktree of a bare repository":  addWorktree(bare),
 		"main checkout without a .rota/": addWorktree(gittest.NewRepo(t, "main")),
 		"dangling pointer":               broken,
+		"worktree that shares main's":    shared,
 	} {
 		if got, want := ConfigLocal(root), File(root, ConfigLocalFile); got != want {
 			t.Errorf("%s: ConfigLocal = %s, want %s", name, got, want)

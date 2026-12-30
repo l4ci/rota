@@ -1,7 +1,6 @@
 package knowledge
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -14,7 +13,6 @@ import (
 	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
-	"github.com/l4ci/rota/internal/rotastate"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
 )
@@ -35,40 +33,13 @@ type pendingHit struct {
 // checkout into one branch's sidecar.
 var ErrLinkedWorktree = errors.New("linked worktree")
 
-// hitsRoot is the project root whose .rota/ holds the hit buffer: this project
-// in the main checkout, because a linked worktree's own .rota/ is deleted with
-// it. Root itself when there is no git repository or no .rota/ over there.
-func (s Store) hitsRoot() string {
-	if s.Git == nil {
-		return s.Root
-	}
-	ctx := context.Background()
-	main, ok, err := rotastate.MainCheckoutVia(ctx, s.Git, s.Root)
-	if err != nil || !ok {
-		return s.Root
-	}
-	// A project below the repository top keeps its place in the main checkout.
-	prefix, err := s.Git(ctx, s.Root, "rev-parse", "--show-prefix")
-	if err != nil || prefix.ExitCode != 0 {
-		return s.Root
-	}
-	root := filepath.Join(main, strings.TrimSpace(prefix.Stdout))
-	there, err := os.Stat(rotatree.Dir(root))
-	if err != nil || !there.IsDir() {
-		return s.Root
-	}
-	if here, err := os.Stat(rotatree.Dir(s.Root)); err == nil && os.SameFile(here, there) {
-		return s.Root
-	}
-	return root
-}
-
-// HitsPath is the hit buffer of scope, one per repository (see hitsRoot).
+// HitsPath is the hit buffer of scope, in the main checkout, because a linked
+// worktree's own .rota/ is deleted with it.
 func (s Store) HitsPath(scope string) (string, error) {
 	if err := s.check(scope); err != nil {
 		return "", err
 	}
-	return filepath.Join(Store{Root: s.hitsRoot()}.dir(scope), HitsFile), nil
+	return filepath.Join(Store{Root: rotatree.MainRoot(s.Root)}.dir(scope), HitsFile), nil
 }
 
 // readPending returns the buffered hits in order and how many lines it
@@ -368,7 +339,7 @@ func (s Store) foldBeforeEdit(scope string) error {
 // refuseSharedHits refuses in a linked worktree while the main checkout's
 // buffer holds hits for the bullet with this stored title.
 func (s Store) refuseSharedHits(scope, topic, title string) error {
-	root := s.hitsRoot()
+	root := rotatree.MainRoot(s.Root)
 	if root == s.Root {
 		return nil
 	}
@@ -412,7 +383,7 @@ func (s Store) FoldHits(scope string) (FoldResult, error) {
 	if err != nil {
 		return res, err
 	}
-	if root := s.hitsRoot(); root != s.Root {
+	if root := rotatree.MainRoot(s.Root); root != s.Root {
 		return res, fmt.Errorf("%w: hits are folded in the main checkout, not in a linked worktree; run the fold in %s", ErrLinkedWorktree, root)
 	}
 	hp, err := s.HitsPath(scope)

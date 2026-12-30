@@ -11,7 +11,6 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/bugreport"
 	"github.com/l4ci/rota/internal/escalation"
-	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/ledger"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/tracker"
@@ -182,11 +181,7 @@ func (e Env) NeedsYou(ctx context.Context, root string) ([]MaintainerWait, []str
 			}
 		}
 	}
-	run := e.Git
-	if run == nil {
-		run = git.Exec
-	}
-	bugs, err := bugreport.Open(ctx, run, root)
+	bugs, err := bugreport.Open(root)
 	if err != nil {
 		warnings = append(warnings, fmt.Sprintf("maintainer digest bugreports: %v", err))
 	} else {

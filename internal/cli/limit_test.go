@@ -342,7 +342,7 @@ func TestBadLimitsModeIsTheUsersToFix(t *testing.T) {
 			if msg, _ := get(env, "error", "message").(string); !strings.Contains(msg, "limits.mode") {
 				t.Errorf("message does not name the key: %q", msg)
 			}
-			records, err := bugreport.Load(context.Background(), git.Exec, dir)
+			records, err := bugreport.Load(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
