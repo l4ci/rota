@@ -13,6 +13,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog/trackertest"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/limits"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 	"sync"
@@ -649,6 +650,54 @@ func TestReconcileApplyRecordsTheMovedPanesTab(t *testing.T) {
 	}
 	if slices.Contains(kinds(again.Drift)["kit"], TabMoved) {
 		t.Errorf("a second reconcile still drifts: %v", again.Drift)
+	}
+}
+
+// A followed pane is the same session: its usage-limit wait and the proof of
+// which attempt spawned it stay valid under the new handle.
+func TestReconcileApplyKeepsTheLimitWaitOfAMovedPane(t *testing.T) {
+	root, e, _ := movedPane(t)
+	if _, err := worker.UpdateSlot(root, "kit", func(s *worker.Slot) {
+		s.Raw().Set("attempt", "a1")
+		s.Raw().Set("sessionAttempt", "a1")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
+	wait := limits.Entry{Session: "kit", Issue: "56", Attempt: "a1", Handle: "w1:t3", Pane: "w1:p3",
+		ResetsAt: limits.Time(now.Add(-time.Hour)), Status: limits.StatusWaiting}
+	replaced := wait
+	replaced.Handle, replaced.Pane = "w1:t2", "w1:p2" // an earlier terminal of the same assignment
+	unproven := wait
+	unproven.Pane = "" // a legacy row never gains an identity
+	for _, entry := range []*limits.Entry{&wait, &replaced, &unproven} {
+		saved, err := limits.Append(root, *entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		*entry = saved
+	}
+	if _, err := e.Reconcile(bg, root, true); err != nil {
+		t.Fatal(err)
+	}
+	s := worker.LoadRegistryTolerant(root).Slot("kit")
+	if s.Handle() != "w4:p57" || s.SessionAttempt() != "a1" {
+		t.Errorf("handle %q, session attempt %q; want w4:p57 and a1", s.Handle(), s.SessionAttempt())
+	}
+	wait.Handle, wait.Pane = "w4:p57", "w4:p57"
+	if got, want := limits.Load(root), []limits.Entry{wait, replaced, unproven}; !slices.Equal(got, want) {
+		t.Errorf("limits after the follow:\n got %+v\nwant %+v", got, want)
+	}
+	sent := 0
+	w := limits.New(limits.Deps{Root: root, Now: func() time.Time { return now },
+		Targets: func(context.Context) []limits.Target {
+			return []limits.Target{{Session: "kit", Issue: s.HeldID(), Attempt: s.Attempt(), Handle: s.Handle(), Pane: "w4:p57"}}
+		},
+		Send: func(context.Context, limits.Target, string) error { sent++; return nil }})
+	w.Step(bg, nil, false)
+	w.Step(bg, nil, false)
+	if sent != 1 {
+		t.Errorf("resume prompts sent = %d, want 1", sent)
 	}
 }
 

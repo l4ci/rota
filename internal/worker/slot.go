@@ -720,7 +720,8 @@ func (s *Slot) SetFinding(id string) {
 	s.o.Set("finding", id)
 }
 
-// SetHandle records the pane handle; "" clears it.
+// SetHandle records the handle of a new session; "" clears it. A session that
+// only got another handle is FollowHandle's.
 func (s *Slot) SetHandle(h string) {
 	if h == "" || h != s.Handle() {
 		s.o.Delete("sessionAttempt")
@@ -731,6 +732,11 @@ func (s *Slot) SetHandle(h string) {
 	}
 	s.o.Set("handle", h)
 }
+
+// FollowHandle records the new handle of the session the slot already has, so
+// what is known about that session stays. Use limits.FollowSession, which also
+// carries the session's usage-limit records.
+func (s *Slot) FollowHandle(h string) { s.o.Set("handle", h) }
 
 // SessionAttempt proves which assignment spawned the current handle. Binding
 // a new issue precedes killing the old session, so Attempt alone is insufficient.
