@@ -61,21 +61,13 @@ func TestEveryTierOperationSkipsGlossary(t *testing.T) {
 			t.Fatalf("unexpected key shape %q", k)
 		}
 	})
-	t.Run("Add new term", func(t *testing.T) {
-		// Identity preflight (ops.go) and tier init (ops.go) both sit behind the exemption.
+	t.Run("GlossaryWrite", func(t *testing.T) {
+		// "Brand" has an ambiguous-owner record; the generic Add refuses the topic.
 		s, p, raw := glossaryFixture(t)
-		if _, err := s.Add(Umbrella, g, "Brand", "body", "2026-01-02", ""); err != nil {
-			t.Fatalf("Add refused by a tier identity check: %v", err)
-		}
-		if _, err := s.Add(Umbrella, g, "Brand new", "body", "2026-01-02", ""); err != nil {
-			t.Fatal(err)
-		}
-		assertSidecarUnchanged(t, p, raw)
-	})
-	t.Run("Add repeat term", func(t *testing.T) {
-		s, p, raw := glossaryFixture(t)
-		if _, err := s.Add(Umbrella, g, "Fresh", "body", "2026-01-02", ""); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{"Brand", "Fresh"} {
+			if _, _, err := s.GlossaryWrite(Umbrella, Term{Name: name, Definition: "body"}, false, false); err != nil {
+				t.Fatalf("%s refused by a tier identity check: %v", name, err)
+			}
 		}
 		assertSidecarUnchanged(t, p, raw)
 	})

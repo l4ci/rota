@@ -71,6 +71,9 @@ func NormalizeSha(sha string) (string, error) {
 // KNOWLEDGE.md. A bullet whose title already exists (case-insensitive) is a
 // no-op. A new bullet is also registered as provisional in the tier sidecar.
 func (s Store) Add(scope, topic, title, body, date, sha string, paths ...string) (AddResult, error) {
+	if err := refuseGlossary(topic); err != nil {
+		return AddResult{}, err
+	}
 	if err := bulletfmt.CheckTitle(title); err != nil {
 		return AddResult{}, err
 	}
@@ -116,16 +119,9 @@ func (s Store) addLocked(scope, target, topic, title, body, date, sha string) (A
 	if !res.Changed {
 		// A repeat still registers the stored title in the
 		// sidecar, so a bullet that predates tiering gets tracked.
-		return AddResult{}, s.initTierUnlessGlossary(scope, topic, res.Stored)
+		return AddResult{}, s.initTier(scope, topic, res.Stored)
 	}
 	return AddResult{Changed: true}, nil
-}
-
-func (s Store) initTierUnlessGlossary(scope, topic, title string) error {
-	if !tiered(topic) {
-		return nil
-	}
-	return s.initTier(scope, topic, title)
 }
 
 // initTier registers a bullet as provisional.
@@ -159,6 +155,9 @@ func (s Store) preflightTier(scope string, check func(*Sidecar) error) error {
 // are searched and a match in both is ErrAmbiguous. It returns the file
 // that was amended.
 func (s Store) Amend(scope string, explicit bool, topic, fragment, text string) (string, bool, error) {
+	if err := refuseGlossary(topic); err != nil {
+		return "", false, err
+	}
 	var candidates []string
 	if explicit {
 		p, err := s.KnowledgePath(scope)
@@ -294,6 +293,9 @@ func (s Store) RenameTopic(scope, from, to, title string) (RenameResult, error) 
 	}
 	if from == to {
 		return RenameResult{Mode: mode}, nil
+	}
+	if err := refuseGlossary(to); err != nil {
+		return RenameResult{}, err
 	}
 	km, err := s.KnowledgePath(scope)
 	if err != nil {

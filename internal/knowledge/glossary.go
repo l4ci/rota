@@ -43,6 +43,15 @@ var (
 	bulletTop = regexp.MustCompile(`^- \*\*`)
 )
 
+// refuseGlossary keeps bullet content out of the Glossary: a bullet's stamp
+// follows its text, where the term parser would read it as definition.
+func refuseGlossary(topic string) error {
+	if topic == GlossaryTopic {
+		return fmt.Errorf("%w: topic '%s' holds terms, not bullets; use `rota glossary write <term> --def <text>`", ErrInvalid, topic)
+	}
+	return nil
+}
+
 // splitKeep is str.splitlines(keepends=True) for \n-terminated text.
 func splitKeep(s string) []string {
 	out := strings.SplitAfter(s, "\n")

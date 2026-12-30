@@ -85,10 +85,8 @@ func (t *localTopic) Commit(c bulletedit.Change) error {
 
 func (t *localTopic) commitAdd(c bulletedit.Change) error {
 	s := t.s
-	if tiered(t.topic) {
-		if err := s.preflightTier(t.scope, func(sc *Sidecar) error { return sc.checkIdentity(t.topic, c.Title) }); err != nil {
-			return err
-		}
+	if err := s.preflightTier(t.scope, func(sc *Sidecar) error { return sc.checkIdentity(t.topic, c.Title) }); err != nil {
+		return err
 	}
 	rest := strings.TrimLeft(strings.Join(t.lines, "\n"), "\n")
 	body := "\n" + c.Bullet + "\n" + rest
@@ -98,7 +96,7 @@ func (t *localTopic) commitAdd(c bulletedit.Change) error {
 	if err := t.write(body); err != nil {
 		return err
 	}
-	return s.initTierUnlessGlossary(t.scope, t.topic, c.Title)
+	return s.initTier(t.scope, t.topic, c.Title)
 }
 
 func (t *localTopic) commitRemove(c bulletedit.Change) error {
