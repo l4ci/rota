@@ -154,23 +154,50 @@ func (noBounceStore) BounceStore(string) (worker.BounceStore, error) {
 	return nil, errors.New("tracker down")
 }
 
-// The record is what makes the next pass try again, so it outlives a failed
-// clear of the bounce count.
-func TestMergedQueuedPRStaysUntilItsBouncesClear(t *testing.T) {
-	f := newMoveFx(t)
-	f.bounced(t, 1)
-	f.finish(t, "ben", pr7)
-	if _, err := f.assign("13", "ben"); err != nil {
-		t.Fatal(err)
+// A bounce count that could not be cleared leaves the hold as it was, so
+// reconcile keeps reporting it and the first pass that can clear it repairs it.
+func TestMergedPRIsReportedUntilItsBouncesClear(t *testing.T) {
+	for _, tc := range []struct {
+		name, slot string
+		setup      func(*testing.T, *moveFx)
+	}{
+		{"queued record", "", func(t *testing.T, f *moveFx) {
+			f.forge.states = nil
+			if _, err := f.assign("13", "ben"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"slot parked", "ben", func(*testing.T, *moveFx) {}},
+		{"assign refused", "ben", func(t *testing.T, f *moveFx) {
+			real := f.env.Worker
+			f.env.Worker = noBounceStore{real}
+			if _, err := f.assign("13", "ben"); err == nil {
+				t.Fatal("assign must not free ben with the count uncleared")
+			}
+			f.env.Worker = real
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMoveFx(t)
+			f.bounced(t, 1)
+			f.finish(t, "ben", pr7)
+			f.forge.states = map[int]string{7: "merged"}
+			tc.setup(t, f)
+			f.forge.states = map[int]string{7: "merged"}
+			real := f.env.Worker
+			f.env.Worker = noBounceStore{real}
+			for pass := 1; pass <= 2; pass++ {
+				if out := f.reconcileApply(t); !hasKind(kinds(out.Drift)[tc.slot], PRStale) {
+					t.Fatalf("pass %d: the finding must stay: %+v", pass, out.Drift)
+				}
+			}
+			f.assertBooks(t, true, false, 1)
+			f.env.Worker = real
+			f.reconcileApply(t)
+			f.assertBooks(t, false, false, 0)
+			if got := f.slot("ben").HeldID(); got == "12" || len(f.queued()) != 0 {
+				t.Errorf("12 is still held: ben %q, queued %v", got, f.queued())
+			}
+		})
 	}
-	f.forge.states = map[int]string{7: "merged"}
-	real := f.env.Worker
-	f.env.Worker = noBounceStore{real}
-	if out := f.reconcileApply(t); !hasKind(kinds(out.Drift)[""], PRStale) || len(f.queued()) != 1 {
-		t.Fatalf("the finding must stay: %+v", out.Drift)
-	}
-	f.assertBooks(t, true, false, 1)
-	f.env.Worker = real
-	f.reconcileApply(t)
-	f.assertBooks(t, false, false, 0)
 }

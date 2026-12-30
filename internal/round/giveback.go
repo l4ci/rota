@@ -43,7 +43,6 @@ const (
 	releaseReturn   releaseReason = "return"
 	releaseReclaim  releaseReason = "reclaim"
 	releaseWindDown releaseReason = "wind-down"
-	releaseMerged   releaseReason = "merged"
 	releaseHuman    releaseReason = "to human"
 	releaseBundle   releaseReason = "bundle to human"
 	releaseTransfer releaseReason = "to slot"
@@ -102,8 +101,6 @@ func (e Env) giveBackSteps(ctx context.Context, r slotRelease, out *released) []
 	case releaseWindDown:
 		compensate = true
 	case releaseHuman, releaseBundle, releaseNoPR:
-	case releaseMerged:
-		reset, clock = false, false // landing already cleaned the tracker, and finish is endHold
 	case releaseTransfer:
 		sweep, reset, clock = false, false, false // the receiver continues this work
 	default:
@@ -154,7 +151,7 @@ func (e Env) giveBackSteps(ctx context.Context, r slotRelease, out *released) []
 		}
 	}
 	for _, id := range ids {
-		if id == "" || r.be == nil || r.cause == releaseMerged {
+		if id == "" || r.be == nil {
 			continue
 		}
 		got := false
@@ -237,15 +234,16 @@ func (e Env) giveBackSteps(ctx context.Context, r slotRelease, out *released) []
 	}})
 }
 
-// endHold ends one hold on ids, a slot's or a queued PR's. drop removes it from
-// the registry, or changes nothing and says why the caller no longer has it. An
-// item nothing holds after that loses its clock in the same write; when its PR
-// merged, also its best-of record and bounce count, as after a gate landing. An
-// item another slot or queued PR still holds keeps all three.
-func (e Env) endHold(root string, ids []string, merged bool, drop func(*worker.Doc) error) error {
+// endHold ends one hold on ids, a slot's or a queued PR's. move, when set, takes
+// the slot's worktree off its branch; drop then removes the hold from the
+// registry, or changes nothing and says why the caller no longer has it. An item
+// nothing holds after that loses its clock in the same write; when its PR merged,
+// also its best-of record and bounce count, as after a gate landing. An item
+// another slot or queued PR still holds keeps all three.
+func (e Env) endHold(root string, ids []string, merged bool, move func() error, drop func(*worker.Doc) error) error {
 	if merged {
-		// Before the drop: a count that could not be cleared leaves the hold, and
-		// with it the finding that has the next pass try again.
+		// First: reconcile sees a merged PR only through its record or a slot still
+		// on its branch, so a failed clear must leave both for the next pass.
 		reg, err := worker.LoadRegistry(root)
 		if err != nil {
 			return err
@@ -265,6 +263,11 @@ func (e Env) endHold(root string, ids []string, merged bool, drop func(*worker.D
 			if err := store.Clear(id); err != nil {
 				return err
 			}
+		}
+	}
+	if move != nil {
+		if err := move(); err != nil {
+			return err
 		}
 	}
 	var gone error

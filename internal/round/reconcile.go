@@ -307,7 +307,7 @@ func (e Env) dropStale(root string, f Finding) error {
 			ids = append(ids, heldOf(queuedIssue(q), q.Bundle)...)
 		}
 	}
-	return e.endHold(root, ids, f.merged, func(doc *worker.Doc) error {
+	return e.endHold(root, ids, f.merged, nil, func(doc *worker.Doc) error {
 		doc.DropQueued(stale)
 		return nil
 	})
@@ -343,25 +343,19 @@ func (e Env) parkMerged(ctx context.Context, root, name string) error {
 	}
 	base := strutil.FirstNonEmpty(s.ParkBase(), e.Base)
 	issue, pr, kind := s.HeldID(), s.PR(), s.Kind()
-	if err := runSteps(e.giveBackSteps(ctx, slotRelease{
-		cause: releaseMerged, root: root, slot: name, id: s.HeldID(), members: s.Bundle(),
-		prepare: []step{{name: "park merged worktree", do: func() error {
-			if _, errOut, code := e.gitOut(ctx, s.Worktree(), "switch", "-q", "-C", worker.ParkBranch(name), base); code != 0 {
-				return fmt.Errorf("could not switch %s to park/%s: %s", name, name, errOut)
-			}
-			return nil
-		}}},
-		finish: &step{name: "free the slot", do: func() error {
-			return e.endHold(root, heldOf(s.HeldID(), s.Bundle()), true, func(doc *worker.Doc) error {
-				cur := doc.Slot(name)
-				if cur == nil {
-					return fmt.Errorf("slot %s is not in the registry", name)
-				}
-				parkFreedSlot(doc, cur, freeSlotOpts{}, stamp.Format(e.Now()))
-				return nil
-			})
-		}},
-	}, &released{})); err != nil {
+	if err := e.endHold(root, heldOf(issue, s.Bundle()), true, func() error {
+		if _, errOut, code := e.gitOut(ctx, s.Worktree(), "switch", "-q", "-C", worker.ParkBranch(name), base); code != 0 {
+			return fmt.Errorf("could not switch %s to park/%s: %s", name, name, errOut)
+		}
+		return nil
+	}, func(doc *worker.Doc) error {
+		cur := doc.Slot(name)
+		if cur == nil {
+			return fmt.Errorf("slot %s is not in the registry", name)
+		}
+		parkFreedSlot(doc, cur, freeSlotOpts{}, stamp.Format(e.Now()))
+		return nil
+	}); err != nil {
 		return err
 	}
 	e.noteMergedPark(ctx, root, name, issue, pr, kind)
