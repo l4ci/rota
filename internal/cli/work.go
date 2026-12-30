@@ -223,9 +223,15 @@ func workStart(fs *flag.FlagSet) RunFunc {
 				return Result{}, gitErr(err)
 			}
 			if exists {
+				at := ""
+				if path, _, err := workCheckout(ctx, r, root, top, branch); err != nil {
+					return Result{}, err
+				} else if path != "" {
+					at = " --worktree " + shlex.Quote(path)
+				}
 				return blockedRefusal(nil, blockedby.Exists,
 					fmt.Sprintf("branch %s exists but is not registered in status.json", branch),
-					"pass --branch <name> for a fresh branch, or run: rota status add "+branch+" --items "+strings.Join(workIDs(items), ","))
+					"pass --branch <name> for a fresh branch, or run: rota status add "+branch+" --items "+strings.Join(workIDs(items), ",")+at)
 			}
 		}
 

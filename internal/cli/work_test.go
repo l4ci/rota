@@ -503,6 +503,30 @@ func TestWorkStartBranchWithoutEntry(t *testing.T) {
 	}
 }
 
+// The branch may still be checked out in its cycle's worktree: the hinted
+// command must register it there, or the next start cannot check it out.
+func TestWorkStartHintNamesTheWorktree(t *testing.T) {
+	const branch = "rota/b01-quick-switch-overlay"
+	root := workRepo(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	runOKWith(t, workDeps(""), root, 0, "status", "rm", branch) // as ship finish does when the PR opens
+	code, env, _ := rotaRunWith(t, workDeps(""), "--json", "-C", root, "work", "start", "B01")
+	e, _ := env["error"].(*jsonx.Object)
+	if code != ExitRefused || e == nil {
+		t.Fatalf("exit %d: %v", code, env)
+	}
+	hint, _ := get(e, "hint").(string)
+	_, cmd, ok := strings.Cut(hint, "run: rota ")
+	if !ok {
+		t.Fatalf("hint %q", hint)
+	}
+	runOKWith(t, workDeps(""), root, 0, strings.Fields(cmd)...)
+	d := runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	if get(d, "branch") != branch || get(d, "worktree") != ".claude/worktrees/"+branch {
+		t.Fatalf("data %v", d)
+	}
+}
+
 func TestWorkStartRefusals(t *testing.T) {
 	root := workRepo(t, "")
 	runOKWith(t, workDeps(""), root, ExitUsage, "work", "start")
