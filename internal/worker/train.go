@@ -1762,7 +1762,7 @@ func (t *trainRun) verifyLanded(p trainPlan, res *landing.TrainResult) (bool, er
 		verify = p.fullVerify
 	}
 	// A cancel still stops this check, and a stopped check is no finding: it
-	// must not freeze the base.
+	// leaves no failed verification behind, only the note.
 	stopped := func() bool {
 		if t.ctx.Err() == nil {
 			return false

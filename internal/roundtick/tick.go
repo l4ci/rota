@@ -938,6 +938,13 @@ func (e Env) train(ctx context.Context, targets []string, base string) []Merged 
 		}
 		out = append(out, m)
 	}
+	// With every member on the base, no unlanded one carries the failure: the
+	// last landing reports it, as a gate that failed after its merge does.
+	onBase := func(m Merged) bool { return m.Landed || m.AlreadyMerged }
+	if n := len(tr.Landed); n > 0 && !slices.ContainsFunc(out, func(m Merged) bool { return !onBase(m) }) {
+		last := &out[slices.Index(targets, tr.Landed[n-1])]
+		last.Verdict, last.Detail = v, last.Detail+", but "+v+": "+tr.Detail
+	}
 	return out
 }
 

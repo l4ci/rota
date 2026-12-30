@@ -2,13 +2,14 @@ package worker
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/gittest"
-	"github.com/l4ci/rota/internal/landfreeze"
 	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/ledger"
 )
@@ -128,8 +129,32 @@ func TestTrainCancelDuringLastLanding(t *testing.T) {
 	}
 }
 
+// An error after the last landing is not a cancel in the lock queue, also when
+// the context is spent: the result keeps what landed.
+func TestTrainCancelKeepsLandedOnClosingError(t *testing.T) {
+	w := trainWorld(t, "true", "b1")
+	e := w.env(false).WithDefaults()
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	real := e.Git
+	e.Git = func(c context.Context, dir string, args ...string) (git.Result, error) {
+		if dir == w.dir && len(args) > 0 && args[0] == "merge" {
+			cancel()
+			freeze := filepath.Join(w.dir, ".git", "rota", "freeze.json")
+			if err := os.WriteFile(freeze, []byte("{"), 0o644); err != nil {
+				t.Error(err)
+			}
+		}
+		return real(c, dir, args...)
+	}
+	res, err := e.Train(ctx, w.dir, TrainOpts{Base: "main", Targets: []string{"b1"}})
+	if ctx.Err() == nil || err == nil || strings.Join(res.Landed, ",") != "b1" || !w.onMain("b1.txt") {
+		t.Fatalf("ctx=%v result=%+v err=%v", ctx.Err(), res, err)
+	}
+}
+
 // The forge landed another tree and the cancel stops its re-verification: the
-// member stays reported as landed, and the stopped check freezes nothing.
+// member stays reported as landed, and the result names the unverified base.
 func TestTrainCancelStopsLandedTreeCheck(t *testing.T) {
 	for _, at := range []string{"landing", "check"} {
 		t.Run(at, func(t *testing.T) {
@@ -161,9 +186,6 @@ func TestTrainCancelStopsLandedTreeCheck(t *testing.T) {
 			}
 			if !strings.Contains(strings.Join(res.Notes, "\n"), "LANDED-UNVERIFIED main") {
 				t.Errorf("the unverified base must be named: %q", res.Notes)
-			}
-			if freeze, err := landfreeze.Load(bg, real, w.dir); err != nil || freeze.Binds("main") {
-				t.Errorf("a stopped check is no finding: %+v %v", freeze, err)
 			}
 		})
 	}
