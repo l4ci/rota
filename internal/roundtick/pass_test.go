@@ -182,8 +182,8 @@ func TestFollowUpSourcesFromPorts(t *testing.T) {
 		Settings: set,
 		Registry: func() worker.Registry { return worker.LoadRegistryTolerant(root) },
 		Forge:    func(context.Context) (round.ReviewForge, error) { forged++; return nil, nil },
-		List: func(context.Context, round.ReviewForge) ([]round.FollowUp, []string, error) {
-			return []round.FollowUp{{Issue: "#7", PR: "#70", Humans: []string{"alice", "bob"}}}, []string{"slow"}, nil
+		List: func(context.Context, round.ReviewForge) ([]round.FollowUp, []string, []string, error) {
+			return []round.FollowUp{{Issue: "#7", PR: "#70", Humans: []string{"alice", "bob"}}}, []string{"#80"}, []string{"slow"}, nil
 		},
 		Start: func(context.Context, round.FollowUp, string, bool) ([]string, error) {
 			started++
@@ -197,13 +197,13 @@ func TestFollowUpSourcesFromPorts(t *testing.T) {
 		t.Fatalf("receives %v, want the port's answer", err)
 	}
 	reg(`{"round":1,"slots":[{"name":"ben","state":"idle"}]}`)
-	if list, err := src.List(ctx); err != nil || list != nil || forged != 0 {
+	if list, _, err := src.List(ctx); err != nil || list != nil || forged != 0 {
 		t.Fatalf("no queued PR: list %v err %v forge calls %d", list, err, forged)
 	}
 	reg(`{"round":1,"slots":[{"name":"ben","state":"idle"}],"prs":[{"pr":"#70","issue":"#7"}]}`)
-	list, err := src.List(ctx)
-	if err != nil || len(list) != 1 || list[0].Who != "alice, bob" || forged != 1 || !slices.Equal(warns, []string{"slow"}) {
-		t.Fatalf("list %+v err %v forge calls %d warns %q", list, err, forged, warns)
+	list, unread, err := src.List(ctx)
+	if err != nil || len(list) != 1 || !slices.Equal(unread, []string{"#80"}) || list[0].Who != "alice, bob" || forged != 1 || !slices.Equal(warns, []string{"slow"}) {
+		t.Fatalf("list %+v unread %v err %v forge calls %d warns %q", list, unread, err, forged, warns)
 	}
 	if err := src.Start(ctx, list[0], "ben", false); err != nil || started != 1 || warns[1] != "start-warn" {
 		t.Fatalf("start err %v started %d warns %q", err, started, warns)
@@ -228,7 +228,7 @@ func TestFollowUpSourcesForgeErrorFailsTheList(t *testing.T) {
 		Registry: func() worker.Registry { return worker.LoadRegistryTolerant(root) },
 		Forge:    func(context.Context) (round.ReviewForge, error) { return nil, boom },
 	})
-	if _, err := src.List(context.Background()); !errors.Is(err, boom) {
+	if _, _, err := src.List(context.Background()); !errors.Is(err, boom) {
 		t.Fatalf("err %v", err)
 	}
 }

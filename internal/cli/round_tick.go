@@ -464,7 +464,7 @@ func (w *tickWorld) FollowUp() roundtick.FollowUpSources {
 			}
 			return fg, nil
 		},
-		List: func(ctx context.Context, fg round.ReviewForge) ([]round.FollowUp, []string, error) {
+		List: func(ctx context.Context, fg round.ReviewForge) ([]round.FollowUp, []string, []string, error) {
 			return w.renv.FollowUps(ctx, w.root, fg)
 		},
 		Receives: func(ctx context.Context, slot string, reserve bool) error {

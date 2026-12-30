@@ -428,7 +428,7 @@ func Run(ctx context.Context, e Env) (Result, error) {
 	slots := e.Slots()
 	targets := e.slotItems(ctx, &r, slots, nil)
 	if e.Queued != nil {
-		targets = append(targets, e.Queued()...)
+		targets = append(targets, e.queuedTargets(ctx, &r)...)
 	}
 
 	// A stop seen after entry halts the phases that act; the tail below still

@@ -54,7 +54,7 @@ func TestFollowUpsTellPeopleFromAutomation(t *testing.T) {
 		note("5", "project_12_bot_ab12", "pipeline failed", f.later(time.Hour)),
 	}
 	fg.notes = automated
-	got, warns, err := f.env.FollowUps(bg, f.root, fg)
+	got, _, warns, err := f.env.FollowUps(bg, f.root, fg)
 	if err != nil || len(warns) != 0 {
 		t.Fatalf("%v %v", err, warns)
 	}
@@ -63,7 +63,7 @@ func TestFollowUpsTellPeopleFromAutomation(t *testing.T) {
 	}
 
 	fg.notes = append(automated, note("6", "alice", "please handle the empty case", f.later(2*time.Hour)))
-	got, _, err = f.env.FollowUps(bg, f.root, fg)
+	got, _, _, err = f.env.FollowUps(bg, f.root, fg)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("follow-ups %+v %v, want one", got, err)
 	}
@@ -78,7 +78,7 @@ func TestFollowUpsTellPeopleFromAutomation(t *testing.T) {
 
 	// A PR that is no longer open is no follow-up.
 	fg.state = "MERGED"
-	if got, _, _ := f.env.FollowUps(bg, f.root, fg); len(got) != 0 {
+	if got, _, _, _ := f.env.FollowUps(bg, f.root, fg); len(got) != 0 {
 		t.Fatalf("merged PR: %+v", got)
 	}
 }
@@ -91,7 +91,7 @@ func TestFollowUpsIgnoreRotaReviewBounce(t *testing.T) {
 	f, fg := followFx(t)
 	bounce := tracker.Comment{ID: "7", Author: "alice", Body: marker.ReviewBounce("abc123") + "\nplease fix the failing test", CreatedAt: f.later(time.Hour)}
 	fg.notes = []tracker.Comment{bounce}
-	got, warns, err := f.env.FollowUps(bg, f.root, fg)
+	got, _, warns, err := f.env.FollowUps(bg, f.root, fg)
 	if err != nil || len(warns) != 0 {
 		t.Fatalf("%v %v", err, warns)
 	}
@@ -100,7 +100,7 @@ func TestFollowUpsIgnoreRotaReviewBounce(t *testing.T) {
 	}
 
 	fg.notes = append(fg.notes, tracker.Comment{ID: "8", Author: "alice", Body: "and the empty case", CreatedAt: f.later(2 * time.Hour)})
-	got, _, err = f.env.FollowUps(bg, f.root, fg)
+	got, _, _, err = f.env.FollowUps(bg, f.root, fg)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("follow-ups %+v %v, want one", got, err)
 	}
@@ -116,18 +116,19 @@ func (pushErrForge) CanPush(context.Context, string) (bool, error) {
 	return false, errors.New("permission lookup failed")
 }
 
-// A write-access lookup that fails closes the follow-up: no start, a warning.
+// A write-access lookup that fails closes the follow-up: no start, a warning,
+// and the PR is named as unread so the tick holds it.
 func TestFollowUpsFailClosedOnLookupError(t *testing.T) {
 	f, _ := followFx(t)
 	fg := &pushErrForge{reviewForgeFake{head: "abc123", notes: []tracker.Comment{
 		{ID: "6", Author: "alice", Body: "more please", CreatedAt: f.later(time.Hour)},
 	}}}
-	got, warns, err := f.env.FollowUps(bg, f.root, fg)
+	got, unread, warns, err := f.env.FollowUps(bg, f.root, fg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 0 || len(warns) != 1 || !strings.Contains(warns[0], "permission lookup failed") {
-		t.Fatalf("follow-ups %+v warns %v, want none and one warning", got, warns)
+	if len(got) != 0 || len(unread) != 1 || unread[0] != pr7 || len(warns) != 1 || !strings.Contains(warns[0], "permission lookup failed") {
+		t.Fatalf("follow-ups %+v unread %v warns %v, want none, %s and one warning", got, unread, warns, pr7)
 	}
 }
 
@@ -141,7 +142,7 @@ func TestFollowUpsSkipRecordWithoutCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	fg.notes = []tracker.Comment{{ID: "6", Author: "alice", Body: "more please", CreatedAt: f.later(time.Hour)}}
-	if got, _, _ := f.env.FollowUps(bg, f.root, fg); len(got) != 0 {
+	if got, _, _, _ := f.env.FollowUps(bg, f.root, fg); len(got) != 0 {
 		t.Fatalf("a record from before cursors is never a follow-up: %+v", got)
 	}
 }
@@ -163,7 +164,7 @@ func TestIsBotLogin(t *testing.T) {
 func TestContinueTransfersQueuedPR(t *testing.T) {
 	f, fg := followFx(t)
 	fg.notes = []tracker.Comment{{ID: "6", Author: "alice", Body: "please handle the empty case", CreatedAt: f.later(time.Hour)}}
-	list, _, err := f.env.FollowUps(bg, f.root, fg)
+	list, _, _, err := f.env.FollowUps(bg, f.root, fg)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("%+v %v", list, err)
 	}
@@ -203,7 +204,7 @@ func TestContinueAtCapRefuses(t *testing.T) {
 		}
 	}
 	fg.notes = []tracker.Comment{{ID: "6", Author: "alice", Body: "again", CreatedAt: f.later(time.Hour)}}
-	list, _, _ := f.env.FollowUps(bg, f.root, fg)
+	list, _, _, _ := f.env.FollowUps(bg, f.root, fg)
 	if len(list) != 1 {
 		t.Fatalf("%+v", list)
 	}
@@ -239,7 +240,7 @@ func TestTransferReserveSlot(t *testing.T) {
 		t.Fatalf("backlog onto the reserve slot: %v", err)
 	}
 	fg.notes = []tracker.Comment{{ID: "6", Author: "alice", Body: "one more thing", CreatedAt: f.later(time.Hour)}}
-	list, _, _ := f.env.FollowUps(bg, f.root, fg)
+	list, _, _, _ := f.env.FollowUps(bg, f.root, fg)
 	if len(list) != 1 {
 		t.Fatalf("%+v", list)
 	}
@@ -267,13 +268,14 @@ func startOptsWith(set roundcfg.Settings) StartOpts {
 // the verdict as its brief. A gate verdict is no bounce (#2858).
 func TestContinueFailedTransfersWithVerdict(t *testing.T) {
 	f, _ := followFx(t)
+	seen := f.queued()[0].ReviewSeen
 	f.host.sents = nil
 	res, err := f.env.ContinueFailed(bg, f.root, f.be, ContinueFailedOpts{PR: pr7, Why: "stale: main moved under the PR", To: "dana"})
 	if err != nil || !res.Changed {
 		t.Fatalf("%+v %v", res, err)
 	}
-	if d := f.slot("dana"); d.HeldID() != "12" || d.PR() != pr7 {
-		t.Fatalf("dana: held %q pr %q", d.HeldID(), d.PR())
+	if d := f.slot("dana"); d.HeldID() != "12" || d.PR() != pr7 || d.ReviewSeen() != seen {
+		t.Fatalf("dana: held %q pr %q seen %q, want the record's cursor %q", d.HeldID(), d.PR(), d.ReviewSeen(), seen)
 	}
 	if len(f.queued()) != 0 {
 		t.Fatalf("the queued record moved with the PR: %+v", f.queued())

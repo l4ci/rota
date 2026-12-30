@@ -83,3 +83,31 @@ func TestAssignStartsWithoutTheLastAssignmentsReviewState(t *testing.T) {
 		t.Errorf("task %q PR %q seen %q relays %v", s.Task(), s.PR(), s.ReviewSeen(), s.Relays())
 	}
 }
+
+// A PR taken from the review queue by hand goes on from the record's cursor,
+// so a comment made during the rework is still relayed after the receiver's
+// done, as after a transfer from a slot.
+func TestTransferOfAQueuedPRKeepsItsReviewCursor(t *testing.T) {
+	f, fg := followFx(t)
+	seen := f.queued()[0].ReviewSeen
+	if _, err := f.transfer("12", "dana", nil); err != nil {
+		t.Fatal(err)
+	}
+	fg.notes = []tracker.Comment{{ID: "2", Author: "alice", Body: "also drop the log", CreatedAt: f.later(time.Hour)}}
+	if _, err := worker.UpdateSlot(f.root, "dana", func(s *worker.Slot) {
+		s.BaselineReview(f.later(2 * time.Hour))
+		_ = s.MarkState("done", "")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.slot("dana").ReviewSeen(); got != seen {
+		t.Errorf("dana's cursor is %q, want the queued record's %q", got, seen)
+	}
+	got, err := f.env.ReviewRelay(bg, f.root, ReviewOpts{Slot: "dana", Forge: fg, MaxBounces: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Items != 1 {
+		t.Errorf("relayed %d comments, want the one made during the rework: %+v", got.Items, got)
+	}
+}

@@ -26,8 +26,9 @@ type FollowUp struct {
 // FollowUpSources are the seams of the follow-up step (#2580). A nil List
 // means the round has none.
 type FollowUpSources struct {
-	// List is the follow-ups waiting, oldest human input first.
-	List func(ctx context.Context) ([]FollowUp, error)
+	// List is the follow-ups waiting, oldest human input first, and the refs of
+	// the queued PRs whose review input could not be read.
+	List func(ctx context.Context) (list []FollowUp, unread []string, err error)
 	// Auto is round.reviewLoop auto: only then does the autopilot hand review
 	// input to a worker, so only then does it start a follow-up.
 	Auto bool
@@ -61,8 +62,9 @@ type FollowUpPorts struct {
 	Forge func(ctx context.Context) (round.ReviewForge, error)
 	// Receives says why a transfer would refuse slot (round.Env.Receives).
 	Receives func(ctx context.Context, slot string, reserve bool) error
-	// List reads the follow-ups through the forge, with the warnings it raised.
-	List func(ctx context.Context, f round.ReviewForge) ([]round.FollowUp, []string, error)
+	// List reads the follow-ups through the forge (round.Env.FollowUps), with
+	// the PRs it could not read and the warnings it raised.
+	List func(ctx context.Context, f round.ReviewForge) (list []round.FollowUp, unread, warns []string, err error)
 	// Start continues one follow-up in slot and returns the warnings it raised.
 	Start func(ctx context.Context, f round.FollowUp, slot string, reserve bool) ([]string, error)
 	// StartFailed continues the queued PR pr, whose head failed the gate with
@@ -80,15 +82,15 @@ func NewFollowUpSources(p FollowUpPorts) FollowUpSources {
 		Size:     p.Settings.FollowupReserve,
 		Reserve:  func() []string { return round.Reserve(p.Registry(), p.Settings) },
 		Receives: p.Receives,
-		List: func(ctx context.Context) ([]FollowUp, error) {
+		List: func(ctx context.Context) ([]FollowUp, []string, error) {
 			if len(p.Registry().PRs()) == 0 {
-				return nil, nil
+				return nil, nil, nil
 			}
 			fg, err := p.Forge(ctx)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			list, warns, err := p.List(ctx, fg)
+			list, unread, warns, err := p.List(ctx, fg)
 			for _, warn := range warns {
 				p.Warn(warn)
 			}
@@ -96,7 +98,7 @@ func NewFollowUpSources(p FollowUpPorts) FollowUpSources {
 			for _, u := range list {
 				out = append(out, FollowUp{Issue: u.Issue, PR: u.PR, Who: strings.Join(u.Humans, ", "), Item: u})
 			}
-			return out, err
+			return out, unread, err
 		},
 		Start: func(ctx context.Context, f FollowUp, slot string, reserve bool) error {
 			warns, err := p.Start(ctx, f.Item, slot, reserve)
@@ -116,6 +118,41 @@ func NewFollowUpSources(p FollowUpPorts) FollowUpSources {
 		}
 	}
 	return s
+}
+
+// queuedTargets are the queued PRs the tick may merge. Under auto, one with a
+// follow-up waiting is held, as slotItems holds a done slot with review input:
+// a merge would land it without what the person asked for. So is one whose
+// input could not be read; a failed poll holds them all. The follow-up step
+// then works from this same read of the list.
+func (e *Env) queuedTargets(ctx context.Context, r *Result) []string {
+	queued := e.Queued()
+	src := e.FollowUp
+	if len(queued) == 0 || !src.Auto || src.List == nil || e.Role == roundcfg.RoleSupport {
+		return queued
+	}
+	list, unread, err := src.List(ctx)
+	e.FollowUp.List = func(context.Context) ([]FollowUp, []string, error) { return list, unread, err }
+	var out, held []string
+	hold := func(ref, why string) {
+		r.hold(ref, why)
+		held = append(held, ref)
+	}
+	for _, ref := range queued {
+		switch {
+		case err != nil:
+			hold(ref, "the follow-up poll failed, so review input may wait on it")
+		case slices.ContainsFunc(list, func(f FollowUp) bool { return samePR(f.PR, ref) }):
+			hold(ref, "a person's review input waits on it")
+		case slices.ContainsFunc(unread, func(pr string) bool { return samePR(pr, ref) }):
+			hold(ref, "could not read its review input")
+		default:
+			out = append(out, ref)
+		}
+	}
+	// The merge step does not look at a held PR, so its reported items stay reported.
+	e.keepReported(r, func(_, target string) bool { return slices.Contains(held, target) })
+	return out
 }
 
 // followUps starts the waiting follow-ups before any backlog work and returns
@@ -145,7 +182,7 @@ func (e Env) askedFollowUps(ctx context.Context, r *Result, started int, taken [
 	if src.List == nil || src.Start == nil || e.Role == roundcfg.RoleSupport {
 		return started, taken, nil
 	}
-	list, err := src.List(ctx)
+	list, _, err := src.List(ctx)
 	if err != nil {
 		r.NeedsYou = append(r.NeedsYou, Item{Kind: "followup", Target: "poll", Why: "the follow-up poll failed: " + strutil.FirstLine(err.Error())})
 		return started, taken, nil

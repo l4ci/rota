@@ -1191,7 +1191,9 @@ whose worker is busy, blocked or has uncommitted files is never taken.
   `!N`, `MR N`, `PR N` or a URL on GitLab, where `#N` is an issue. Otherwise the relay
   belongs to the slot's current issue, or its newest queued PR when the slot is parked.
 - **Bounce it**: `rota round transfer <issue> --to <free slot> --settled-file <gap>` checks the
-  branch out in that slot, moves the PR back onto it and dispatches the follow-up. Use
+  branch out in that slot, moves the PR back onto it and dispatches the follow-up. The review loop
+  still counts PR comments that arrived after the PR went to review as new, so one you put in the file
+  comes back once after the worker's done. Use
   `--kind <harness>` and `--model <id>` to override the receiver's harness and model.
   Transfer uses the same precedence and launch checks as `round assign`: flags override
   issue labels, which otherwise apply to the target slot. These flags require a slot target;
@@ -1271,6 +1273,9 @@ follow-up is done (its PR goes back to review). A slot that `round transfer` wou
 example one with uncommitted changes, is passed over. A reserve slot that holds work drains like any slot
 past `round.slots`, so restarting the watch or the round loses nothing. `round status` shows a busy
 reserve slot as `draining` and an idle one as a plain idle row.
+
+Under `auto` the tick does not merge a PR while a follow-up waits on it or while its review input
+cannot be read, just as it does not merge a `done` slot with review input it could not relay. Under `manual` the PR still merges.
 
 A follow-up that cannot start stays pending and the tick lists it as a `followup` item with the
 reason: no idle slot and no reserve, the reserve busy, a roster too short for the reserve, accounts

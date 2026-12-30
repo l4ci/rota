@@ -861,12 +861,12 @@ func TestReportedItemsOutliveATickThatSkipsTheirStep(t *testing.T) {
 		}},
 		{name: "review facts unreadable", skip: func(_ *fake, e *Env) { e.Review = fakeReview{factsErr: errors.New("forge: 502")} }},
 		{name: "follow-up poll fails", skip: func(_ *fake, e *Env) {
-			e.FollowUp.List = func(context.Context) ([]FollowUp, error) { return nil, errors.New("forge: 502") }
+			e.FollowUp.List = func(context.Context) ([]FollowUp, []string, error) { return nil, nil, errors.New("forge: 502") }
 		}},
 		{name: "a gate stops the follow-ups part way", skip: func(_ *fake, e *Env) {
 			e.FollowUp.Auto = true
-			e.FollowUp.List = func(context.Context) ([]FollowUp, error) {
-				return []FollowUp{{Issue: "#29", PR: "#28"}, {Issue: "#30", PR: "#31"}}, nil
+			e.FollowUp.List = func(context.Context) ([]FollowUp, []string, error) {
+				return []FollowUp{{Issue: "#29", PR: "#28"}, {Issue: "#30", PR: "#31"}}, nil, nil
 			}
 			e.FollowUp.Start = func(context.Context, FollowUp, string, bool) error {
 				return &round.BlockedError{By: blockedby.GateRunning, Msg: "ben"}
@@ -875,7 +875,7 @@ func TestReportedItemsOutliveATickThatSkipsTheirStep(t *testing.T) {
 		// The steps ran and found nothing: the items are gone, and news when they return.
 		{name: "items gone", skip: func(f *fake, e *Env) {
 			f.cands, e.Review = nil, fakeReview{}
-			e.FollowUp.List = func(context.Context) ([]FollowUp, error) { return nil, nil }
+			e.FollowUp.List = func(context.Context) ([]FollowUp, []string, error) { return nil, nil, nil }
 		}, again: []string{"architecture-review", "autopilot-hold", "followup"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -885,7 +885,9 @@ func TestReportedItemsOutliveATickThatSkipsTheirStep(t *testing.T) {
 				e := f.env()
 				e.Review = fakeReview{due: true, mint: func() ([]string, error) { return nil, errors.New("tracker down") }}
 				e.FollowUp = FollowUpSources{
-					List:  func(context.Context) ([]FollowUp, error) { return []FollowUp{{Issue: "#30", PR: "#31"}}, nil },
+					List: func(context.Context) ([]FollowUp, []string, error) {
+						return []FollowUp{{Issue: "#30", PR: "#31"}}, nil, nil
+					},
 					Start: func(context.Context, FollowUp, string, bool) error { return nil },
 				}
 				e.Reported = reported
