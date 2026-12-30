@@ -79,9 +79,9 @@ func (runner gateRun) stepExternal(result landing.GateResult, target GateTarget,
 	// that names none falls back to the first issue the PR body closes, unless
 	// the forge's numbers mean nothing to the issue source
 	g.target.Issue = HeldID(g.target.Task, info.Head, g.target.Name)
-	if g.target.Issue == "" && g.forgeNumbers {
-		if closed := g.forge.ClosedNumbers(info.Body); len(closed) > 0 {
-			g.target.Issue = strconv.Itoa(closed[0])
+	if g.target.Issue == "" {
+		if closed := g.forgeClosedKeys(info.Body); len(closed) > 0 {
+			g.target.Issue = closed[0].String()
 		}
 	}
 	g.target.Bundle = nil // a bundle belongs to a slot's lead, not to a branch-derived issue

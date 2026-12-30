@@ -798,8 +798,8 @@ func (g *GitHub) PRView(ctx context.Context, pr int) (PRInfo, error) {
 // ClosingRefs lists the issue numbers merging the PR closes, as the forge
 // resolves them (closingIssuesReferences): a closing keyword anywhere in the
 // body counts. A PR can close issues of other repositories; their numbers mean
-// nothing here, so they are left out. `gh pr view --json` has no such field in older gh releases, so it
-// goes through GraphQL.
+// nothing here, so they are left out. `gh pr view --json` has no such field in
+// older gh releases, so it goes through GraphQL.
 func (g *GitHub) ClosingRefs(ctx context.Context, pr int) ([]int, bool, error) {
 	const q = `query($owner:String!,$repo:String!,$n:Int!,$after:String){repository(owner:$owner,name:$repo){nameWithOwner pullRequest(number:$n){closingIssuesReferences(first:50,after:$after){nodes{number repository{nameWithOwner}} pageInfo{hasNextPage endCursor}}}}}`
 	var out []int

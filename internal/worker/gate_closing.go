@@ -343,18 +343,26 @@ func (g *gateRun) releaseClaimLabels(src tracker.ClosingSource) {
 	if len(g.closedLabels) == 0 || g.issues == nil {
 		return
 	}
-	var keys []tracker.IssueKey
-	if g.forgeNumbers {
-		for _, n := range g.forge.ClosedNumbers(src.Body) {
-			keys = append(keys, tracker.NumKey(n))
-		}
-	}
+	keys := g.forgeClosedKeys(src.Body)
 	for _, key := range g.bundleKeys() {
 		if !slices.Contains(keys, key) && g.issues.ClosesIssue(key, src) {
 			keys = append(keys, key)
 		}
 	}
 	g.res.Notes = append(g.res.Notes, releaseClaimLabels(g.ctx, releaseInput{Slot: g.o.Slot, Labels: g.closedLabels, Keys: keys, Issues: g.issues})...)
+}
+
+// forgeClosedKeys is the issues a PR body closes by the forge's keywords, as
+// keys of the issue source: none when the source is another tracker, where the
+// forge's numbers name nothing or an unrelated issue.
+func (g *gateRun) forgeClosedKeys(body string) (keys []tracker.IssueKey) {
+	if !g.forgeNumbers {
+		return nil
+	}
+	for _, n := range g.forge.ClosedNumbers(body) {
+		keys = append(keys, tracker.NumKey(n))
+	}
+	return keys
 }
 
 // bundleKeys is the lead issue followed by its bundle members, as keys: nil
