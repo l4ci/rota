@@ -782,7 +782,6 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 			return nil
 		}
 	}
-	w := e.Worker
 	var mine ownership
 	steps := []step{
 		{name: "queue the slot's PR", skip: func() bool { return !run.queue }, do: func() error {
@@ -841,11 +840,7 @@ func (e Env) assignSteps(ctx context.Context, root string, be Board, o AssignOpt
 	steps = append(steps, []step{
 		// 7. The slot onto its issue branch.
 		{name: "reset the slot onto its branch", do: func() error {
-			// The base first: the reset and every later verb read the slot's.
-			if err := editSlot(root, agent, func(s *worker.Slot) error { s.RouteBase(run.base); s.SetRoutedTag(run.tag); return nil }); err != nil {
-				return err
-			}
-			if _, err := w.ResetFrom(root, agent, id, res.Branch, run.from, false); err != nil {
+			if err := e.cutOnRoute(root, agent, id, res.Branch, run.base, run.tag, run.from); err != nil {
 				var we *exitcode.Error
 				if errors.As(err, &we) && we.Exit == exitcode.ExitRefused {
 					return blocked(blockedby.SlotBusy, "%s", we.Message)

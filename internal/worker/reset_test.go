@@ -581,6 +581,30 @@ func TestResetFromIgnoresCommitsOnThePlainBase(t *testing.T) {
 	}
 }
 
+// A slot routed to a milestone parks on its registered base: a commit that
+// landed there only is not its work, one that landed nowhere still is.
+func TestResetParksARoutedSlotOnItsRegisteredBase(t *testing.T) {
+	b := milestoneProject(t)
+	gittest.Run(t, b, "branch", "-q", "milestone/M02", "origin/milestone/M02")
+	commitIn(t, wt(b), "activation.txt")
+	tip := gittest.Run(t, wt(b), "rev-parse", "HEAD")
+	gittest.Run(t, b, "push", "-q", "origin", tip+":main")
+	if _, err := UpdateSlot(b, "w1", func(s *Slot) { s.RouteBase("milestone/M02") }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (Env{Config: diskConfig}).ResetTo(b, "w1", "", "park/w1", false); err != nil {
+		t.Fatalf("slot with a base-only commit refused: %v", err)
+	}
+	if got := gittest.Run(t, wt(b), "rev-parse", "HEAD"); got != tip {
+		t.Errorf("parked at %s, want the registered base %s", got, tip)
+	}
+	commitIn(t, wt(b), "mine.txt")
+	_, err := (Env{Config: diskConfig}).ResetTo(b, "w1", "", "park/w1", false)
+	if we, ok := err.(*exitcode.Error); !ok || we.Exit != exitcode.ExitRefused || !strings.Contains(we.Message, "add mine.txt") {
+		t.Fatalf("unmerged work must refuse: %v", err)
+	}
+}
+
 // A commit on neither the project base nor the milestone is still unmerged,
 // and the refusal does not offer a reap that re-provisioning would undo.
 func TestResetFromStillRefusesUnpushedWork(t *testing.T) {

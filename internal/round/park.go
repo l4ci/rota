@@ -99,7 +99,7 @@ func (e Env) refuseUnsafePark(ctx context.Context, root, verb string, s *worker.
 // dirty paths by name, never -A, and commits `wip: parked from <slot> (rota
 // round <verb>)`), pushes the work branch to origin (`git push -u origin
 // <branch>`, no force) and only after the push succeeded switches the worktree
-// to park/<agent> at the base. A failed push or a rejected commit leaves the
+// to park/<agent> at the slot's registered base. A failed push or a rejected commit leaves the
 // slot as found (exit 5): a salvage commit already made is taken back.
 //
 // A slot already off its work branch (a repeated call) only pushes again; a
@@ -125,6 +125,7 @@ func (e Env) Park(ctx context.Context, root, name, verb string) (Parked, error) 
 		return p, err
 	}
 	base := strutil.FirstNonEmpty(s.Base(), e.Base)
+	parkBase := strutil.FirstNonEmpty(s.ParkBase(), e.Base)
 	parkBr := worker.ParkBranch(name)
 	cur, curErr, curCode := e.gitOut(ctx, wt, "symbolic-ref", "--short", "-q", "HEAD")
 	if curCode > 1 { // 1 is a detached HEAD; anything else is a read that failed, so the slot is not freed on a guess
@@ -177,8 +178,8 @@ func (e Env) Park(ctx context.Context, root, name, verb string) (Parked, error) 
 		if now, _, code := e.gitOut(ctx, wt, "symbolic-ref", "--short", "-q", "HEAD"); code != 0 || now != branch {
 			return p, unavailable("slot %s worktree moved off %s while it was parked: left as found", name, branch)
 		}
-		if _, errOut, code := e.gitOut(ctx, wt, "switch", "-q", "-C", parkBr, base); code != 0 {
-			return p, unavailable("could not switch %s to %s at %s: %s", name, parkBr, base, errOut)
+		if _, errOut, code := e.gitOut(ctx, wt, "switch", "-q", "-C", parkBr, parkBase); code != 0 {
+			return p, unavailable("could not switch %s to %s at %s: %s", name, parkBr, parkBase, errOut)
 		}
 		p.Moved = true
 		e.Worker.ClearLabel(ctx, root, name)

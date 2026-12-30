@@ -7,6 +7,7 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/milestone"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // milestoneTarget is the first active milestone the issue is tagged to, "" for
@@ -55,6 +56,26 @@ func (e Env) milestoneBase(ctx context.Context, root string, be Board, it *backl
 		return "", fmt.Sprintf("%s is tagged to active milestone %s, but %s has no %s: it keeps the round base (run `rota milestone status %s --to active` to cut it)", it.ID, id, remote, branch, id), nil
 	}
 	return branch, "", nil
+}
+
+// cutOnRoute points the slot at the issue's base and tag, then resets it onto
+// branch cut from the given start point ("" for the slot's base). The base goes
+// first: the reset and every later verb read the slot's.
+func (e Env) cutOnRoute(root, agent, id, branch, base, tag, from string) error {
+	s := worker.LoadRegistryTolerant(root).Slot(agent)
+	// An unbound slot still routed to an earlier issue's base (parked by an older
+	// version, or left by a failed assign) goes home first: re-routing it would
+	// lose the base its landed commits are judged against.
+	if s != nil && s.ClaimID() == "" && s.HomeBase() != "" {
+		if _, err := e.Worker.ResetTo(root, agent, "", worker.ParkBranch(agent), false); err != nil {
+			return err
+		}
+	}
+	if err := editSlot(root, agent, func(s *worker.Slot) error { s.RouteBase(base); s.SetRoutedTag(tag); return nil }); err != nil {
+		return err
+	}
+	_, err := e.Worker.ResetFrom(root, agent, id, branch, from, false)
+	return err
 }
 
 // fetchBase fetches <remote>/<base> and keeps a local <base> beside it (the
