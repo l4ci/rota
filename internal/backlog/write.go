@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/l4ci/rota/internal/acceptance"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/fsio"
 	gitx "github.com/l4ci/rota/internal/git"
@@ -223,7 +224,7 @@ func checkCreate(in CreateInput, fileMode bool) (title, desc string, fields []Fi
 	if title = oneLine(strutil.Sanitize(oneLine(in.Title), false)); title == "" {
 		return "", "", nil, errf(ErrInvalid, "--title is required")
 	}
-	desc = pystr.Strip(strutil.Sanitize(in.Desc, true))
+	desc = in.cleanDesc()
 	if err := CheckTag(in.Kind, in.Tag); err != nil {
 		return "", "", nil, err
 	}
@@ -263,6 +264,22 @@ func checkCreate(in CreateInput, fileMode bool) (title, desc string, fields []Fi
 // whitespace) counts as none on every backend.
 func (in CreateInput) hasBody() bool {
 	return in.HasBody && pystr.Strip(string(in.Body)) != ""
+}
+
+func (in CreateInput) cleanDesc() string { return pystr.Strip(strutil.Sanitize(in.Desc, true)) }
+
+// IssueText is the text Create gives the issue above its fields block, with
+// "{ID}" still in place.
+func (in CreateInput) IssueText() string {
+	var parts []string
+	if desc := in.cleanDesc(); desc != "" {
+		parts = append(parts, desc)
+	}
+	if in.hasBody() {
+		body, _ := acceptance.Number(strings.Trim(string(in.Body), "\n"))
+		parts = append(parts, body)
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // Create captures one item: it mints the ID, appends the bullet (Since

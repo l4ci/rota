@@ -479,10 +479,10 @@ func addMigrate(all *[]dsc) {
 	dboth(all, m("map/empty-object", mfx(map[string]string{".rota/issue-map.json": "{}\n"}), dseed, mig(0)))
 	dboth(all, m("map/foreign-keys-kept", mfx(map[string]string{".rota/issue-map.json": `{"X9": {"id": "X9", "number": 1, "url": "u", "done": []}}`}), dseed, mig(0, "--apply")))
 	fullMap := `{
-  "B01": {"id": "B7", "number": 7, "url": "u", "done": ["proof", "related"]}, "B02": {"id": "B8", "number": 8, "url": "u", "done": ["plan", "related"]},
-  "B03": {"id": "B9", "number": 9, "url": "u", "done": []}, "B04": {"id": "B10", "number": 10, "url": "u", "done": []},
-  "F01": {"id": "F11", "number": 11, "url": "u", "done": ["plan", "related"]}, "F02": {"id": "F12", "number": 12, "url": "u", "done": ["design", "related"]},
-  "T01": {"id": "T13", "number": 13, "url": "u", "done": []}, "T02": {"id": "T14", "number": 14, "url": "u", "done": ["related"]}
+  "B01": {"id": "B7", "number": 7, "url": "u", "done": ["body", "proof", "related"]}, "B02": {"id": "B8", "number": 8, "url": "u", "done": ["body", "plan", "related"]},
+  "B03": {"id": "B9", "number": 9, "url": "u", "done": ["body"]}, "B04": {"id": "B10", "number": 10, "url": "u", "done": ["body"]},
+  "F01": {"id": "F11", "number": 11, "url": "u", "done": ["body", "plan", "related"]}, "F02": {"id": "F12", "number": 12, "url": "u", "done": ["body", "design", "related"]},
+  "T01": {"id": "T13", "number": 13, "url": "u", "done": ["body"]}, "T02": {"id": "T14", "number": 14, "url": "u", "done": ["body", "related"]}
 }`
 	dboth(all, m("map/all-migrated-freezes", mfx(map[string]string{".rota/issue-map.json": fullMap}), dseed, mig(0, "--apply").ch(true)))
 	frozen := "> Frozen: this backlog moved to the issue tracker on 2026-01-01 (see .rota/issue-map.json). Edit issues, not this file.\n\n"

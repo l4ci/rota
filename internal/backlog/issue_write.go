@@ -156,7 +156,7 @@ func (b *Issues) milestoneTitle(value string) (string, error) {
 // is the issue number; the "{ID}" placeholder in the body becomes "F42" (the
 // type letter and the number), the spelling commits and PR bodies carry.
 func (b *Issues) Create(in CreateInput) (CreateResult, error) {
-	title, desc, fields, err := checkCreate(in, false)
+	title, _, fields, err := checkCreate(in, false)
 	if err != nil {
 		return CreateResult{}, err
 	}
@@ -191,15 +191,7 @@ func (b *Issues) Create(in CreateInput) (CreateResult, error) {
 		}
 		values["Since"] = oneLine(in.Since)
 	}
-	var parts []string
-	if desc != "" {
-		parts = append(parts, desc)
-	}
-	if in.hasBody() {
-		body, _ := acceptance.Number(strings.Trim(string(in.Body), "\n"))
-		parts = append(parts, body)
-	}
-	full := RenderFieldsBlock(strings.Join(parts, "\n\n"), names, values)
+	full := RenderFieldsBlock(in.IssueText(), names, values)
 	if err := tr.EnsureLabels(b.ctx(), labels, b.AutoCreate()); err != nil {
 		return CreateResult{}, err
 	}
