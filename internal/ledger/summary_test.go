@@ -1,11 +1,16 @@
 package ledger
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/l4ci/rota/internal/gate"
+	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/jsonx"
 )
 
@@ -274,6 +279,83 @@ func TestSummaryOwnerlessBounceMakesNoDashTotal(t *testing.T) {
 	}
 	for _, tot := range append(append([]Total{}, s.Slots...), s.Accounts...) {
 		t.Errorf("unexpected total %+v", tot)
+	}
+}
+
+// Filing an issue is not an assignment: with a row of its own, the create took
+// the slotless merge of a queued PR from the slot that did the work.
+func TestSummaryCreateIsNoAssignment(t *testing.T) {
+	es := []Entry{
+		{TS: at(0), Kind: KindCreate, Round: 2, Issue: "12", Detail: CreateDetail("a title", "gh")},
+		{TS: at(5), Kind: KindAssign, Round: 2, Issue: "12", Slot: "ben", Account: "a", Harness: "claude"},
+		{TS: at(30), Kind: KindMerge, Round: 2, Issue: "12", PR: "#7"}, // queued PR: no slot
+		{TS: at(31), Kind: KindCreate, Round: 2, Issue: "13", Detail: CreateDetail("a follow-up", "gh")},
+	}
+	s := Fold(es, nil, 2)
+	if len(s.Issues) != 1 {
+		t.Errorf("want one row, the assignment, got %+v", s.Issues)
+	}
+	if r := row(t, s, "12", "ben"); !r.Merged || r.Outcome != OutcomeMerged || r.PR != "#7" {
+		t.Errorf("ben row = %+v, want merged", r)
+	}
+	if len(s.Slots) != 1 || s.Slots[0].Name != "ben" || s.Slots[0].Merged != 1 {
+		t.Errorf("slot totals = %+v, want ben with one merge", s.Slots)
+	}
+}
+
+// The assign and done readings of a switched slot come from two accounts'
+// meters, so their difference is no spend of either.
+func TestSummarySwitchMovesTheRowToTheNewAccount(t *testing.T) {
+	es := []Entry{
+		{TS: at(0), Kind: KindAssign, Round: 2, Issue: "12", Slot: "ben", Account: "a", Harness: "claude", Detail: hr(80)},
+		{TS: at(10), Kind: KindSwitch, Round: 2, Issue: "12", Slot: "ben", Account: "b", Harness: "codex", Detail: SwitchDetail("a", "claude", "")},
+		{TS: at(30), Kind: KindDone, Round: 2, Issue: "12", Slot: "ben", Account: "b", Harness: "codex", Detail: hr(60)},
+	}
+	s := Fold(es, nil, 2)
+	r := row(t, s, "12", "ben")
+	if r.Account != "b" || r.Harness != harness.Codex {
+		t.Errorf("row runs on %s/%s, want b/codex", r.Account, r.Harness)
+	}
+	if r.QuotaShare != nil {
+		t.Errorf("quota share = %v, want unknown: the readings are from two meters", *r.QuotaShare)
+	}
+	if len(s.Issues) != 1 || len(s.Accounts) != 1 || s.Accounts[0].Name != "b" || s.Accounts[0].QuotaShare != nil {
+		t.Errorf("issues %+v accounts %+v, want one row on b", s.Issues, s.Accounts)
+	}
+}
+
+// Every Kind constant has a rule in foldRules. The constants are read from the
+// source, so one the table forgot is still seen.
+func TestEveryKindHasAFoldRule(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "ledger.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, d := range f.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			vs := spec.(*ast.ValueSpec)
+			for i, n := range vs.Names {
+				if !strings.HasPrefix(n.Name, "Kind") {
+					continue
+				}
+				seen++
+				kind, err := strconv.Unquote(vs.Values[i].(*ast.BasicLit).Value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, ok := foldRules[kind]; !ok {
+					t.Errorf("%s (%q) has no rule in foldRules: say whether Fold skips it or gives it a row", n.Name, kind)
+				}
+			}
+		}
+	}
+	if seen != len(foldRules) {
+		t.Errorf("ledger.go declares %d Kind constants, foldRules has %d rules", seen, len(foldRules))
 	}
 }
 

@@ -170,6 +170,40 @@ func (f *folder) row(e Entry) *IssueRow {
 	return r
 }
 
+// foldRule says what an entry of one kind does to the round's rows.
+type foldRule int
+
+const (
+	foldSkip foldRule = iota // telemetry: no row, and no part of the round's time span
+	foldSpan                 // extends the time span only
+	foldRow                  // folds into its assignment's row, opening it when there is none
+)
+
+// foldRules decides every kind. An unlisted kind is skipped, so a new one
+// cannot become an assignment row by default; a test fails until it is listed.
+var foldRules = map[string]foldRule{
+	KindBaseCheck:    foldSkip,
+	KindCreate:       foldSkip,
+	KindEscape:       foldSkip,
+	KindHold:         foldSkip,
+	KindReview:       foldSkip,
+	KindVerification: foldSkip,
+	KindTrain:        foldSpan, // a train outcome has no issue or slot of its own
+	KindAdopt:        foldRow,
+	KindAssign:       foldRow,
+	KindBlocked:      foldRow,
+	KindBounce:       foldRow,
+	KindDone:         foldRow,
+	KindGate:         foldRow,
+	KindLimited:      foldRow,
+	KindMerge:        foldRow,
+	KindPark:         foldRow,
+	KindPick:         foldRow,
+	KindReviewReply:  foldRow,
+	KindSwitch:       foldRow,
+	KindTransfer:     foldRow,
+}
+
 // Fold builds the summary of one round: the ledger entries of that round
 // (round 0 is a solo round with no lease) and the audit lines that fall inside
 // the time span its entries cover.
@@ -189,9 +223,9 @@ func Fold(entries []Entry, audit []gate.Record, round int) Summary {
 				s.Escapes++
 				escaped[key] = true
 			}
-			continue
 		}
-		if e.Kind == KindBaseCheck || e.Kind == KindVerification || e.Kind == KindReview || e.Kind == KindHold {
+		rule := foldRules[e.Kind]
+		if rule == foldSkip {
 			continue
 		}
 		switch {
@@ -216,8 +250,8 @@ func Fold(entries []Entry, audit []gate.Record, round int) Summary {
 			}
 		}
 		ts := e.TS
-		if e.Kind == KindTrain {
-			continue // a train outcome has no issue or slot of its own
+		if rule == foldSpan {
+			continue
 		}
 		if e.Kind == KindBounce && e.Slot == "" && f.find(e) == nil {
 			continue // no owner: a row would total under "-"
@@ -238,6 +272,9 @@ func Fold(entries []Entry, audit []gate.Record, round int) Summary {
 				r.AssignedAt = &ts
 				r.HeadroomStart = floatPtr(e)
 			}
+		case KindSwitch:
+			// The start reading is of the account the slot left: no burn spans two meters.
+			r.Account, r.Harness, r.HeadroomStart = e.Account, e.Harness, nil
 		case KindDone:
 			r.DoneAt = &ts
 			r.HeadroomEnd = floatPtr(e)
