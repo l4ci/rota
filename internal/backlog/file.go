@@ -1,6 +1,7 @@
 package backlog
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/itemid"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/l4ci/rota/internal/counter"
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/section"
 )
@@ -109,6 +111,44 @@ func itemFromCorpus(corpus, ref string) (*Item, bool) {
 		it.Closed, it.Reason, it.Note, it.ClosedAt = true, d.Reason, d.Note, d.Date
 	}
 	return it, true
+}
+
+// Absent is the ids that a branch cut from commit would not hold, counting the
+// repo-relative files in swept, which the caller commits there first. Only items
+// in files that git tracks can differ between commits, so an issue backend and
+// an untracked backlog lack none. r.Dir is the project root.
+func Absent(ctx context.Context, r git.Repo, be Backend, commit string, swept, ids []string) ([]string, error) {
+	if be.Capabilities().IssueIDs {
+		return nil, nil
+	}
+	prefix, _, err := r.Output(ctx, "rev-parse", "--show-prefix")
+	if err != nil {
+		return nil, err
+	}
+	primary := prefix + rotatree.Rel(rotatree.BacklogFile)
+	if tracked, _, err := r.Output(ctx, "ls-files", "--", rotatree.Rel(rotatree.BacklogFile)); err != nil {
+		return nil, err
+	} else if tracked == "" && !slices.Contains(swept, primary) {
+		return nil, nil
+	}
+	var corpus strings.Builder
+	for _, name := range rotatree.DoneSources() {
+		var text string
+		var err error
+		if rel := prefix + rotatree.Rel(name); slices.Contains(swept, rel) {
+			text, _ = fsio.ReadText(rotatree.File(r.Dir, name))
+		} else if text, _, err = r.Output(ctx, "show", commit+":"+rel); err != nil {
+			return nil, err
+		}
+		corpus.WriteString(text + "\n")
+	}
+	var absent []string
+	for _, id := range ids {
+		if _, _, ok := FindOrigin(corpus.String(), id); !ok {
+			absent = append(absent, id)
+		}
+	}
+	return absent, nil
 }
 
 // List returns the open items in BACKLOG.md order, then, with includeClosed,

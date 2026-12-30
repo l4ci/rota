@@ -45,6 +45,8 @@ type Worker interface {
 	SweepSlot(ctx context.Context, root, slot string)
 	KillSlot(ctx context.Context, root, slot string) error
 	ResetTo(root, slot, task, newBranch string, checkOnly bool) (worker.ResetResult, error)
+	// StartBase is the ref ResetTo cuts a branch from when the slot's base is base.
+	StartBase(root, slot, base string) (string, error)
 	ResetFrom(root, slot, task, newBranch, from string, checkOnly bool) (worker.ResetResult, error)
 	ReleaseExternal(root, name string, prune bool) error
 	// CoreConsumed says the slot's saved Core delivery was demonstrably acted on.
