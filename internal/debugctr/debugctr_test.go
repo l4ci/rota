@@ -23,6 +23,12 @@ func repo(t *testing.T) string {
 	return dir
 }
 
+func openRepo(t *testing.T) (*Counter, error) {
+	t.Helper()
+	dir := repo(t)
+	return Open(dir, dir, "", nil)
+}
+
 func exitOf(err error) int {
 	var ae *exitcode.Error
 	if errors.As(err, &ae) {
@@ -36,7 +42,7 @@ var ts = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{6})?\+00:0
 // The state file is shared with older plugin versions, so its bytes are pinned:
 // key order, two-space indent, \u escapes, trailing newline, ISO timestamps.
 func TestStateFileBytes(t *testing.T) {
-	c, err := Open(repo(t), nil)
+	c, err := openRepo(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +91,7 @@ func TestStateFileBytes(t *testing.T) {
 }
 
 func TestSummaryBytes(t *testing.T) {
-	c, _ := Open(repo(t), nil)
+	c, _ := openRepo(t)
 	c.Init("B07")
 	long := ""
 	for i := 0; i < 130; i++ {
@@ -109,7 +115,7 @@ func TestSummaryBytes(t *testing.T) {
 }
 
 func TestRawMissingSessionIsExit3(t *testing.T) {
-	c, _ := Open(repo(t), nil)
+	c, _ := openRepo(t)
 	if _, err := c.Raw(); exitOf(err) != 3 {
 		t.Errorf("raw: %v", err)
 	}
@@ -117,7 +123,7 @@ func TestRawMissingSessionIsExit3(t *testing.T) {
 
 func TestOpenOutsideGitIsExit5(t *testing.T) {
 	dir := gittest.TempDir(t)
-	if _, err := Open(dir, nil); exitOf(err) != 5 {
+	if _, err := Open(dir, dir, "", nil); exitOf(err) != 5 {
 		t.Errorf("got %v", err)
 	}
 }
@@ -127,7 +133,7 @@ func TestOpenOutsideGitIsExit5(t *testing.T) {
 func TestOpenDetachedHeadIsRefused(t *testing.T) {
 	dir := repo(t)
 	gittest.Run(t, dir, "checkout", "-q", "--detach")
-	c, err := Open(dir, nil)
+	c, err := Open(dir, dir, "", nil)
 	if exitOf(err) != 4 {
 		t.Fatalf("got exit %d (%v), counter %v", exitOf(err), err, c)
 	}
@@ -138,7 +144,7 @@ func TestOpenDetachedHeadIsRefused(t *testing.T) {
 
 // Two concurrent inits: exactly one may report created.
 func TestInitConcurrent(t *testing.T) {
-	c, _ := Open(repo(t), nil)
+	c, _ := openRepo(t)
 	var created atomic.Int32
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
@@ -161,7 +167,7 @@ func TestInitConcurrent(t *testing.T) {
 // TestTimestampsComeFromTheInjectedClock fixes the clock and asserts the
 // stamped bytes; the microsecond rule is tested in stamp.
 func TestTimestampsComeFromTheInjectedClock(t *testing.T) {
-	c, err := Open(repo(t), nil)
+	c, err := openRepo(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +182,7 @@ func TestTimestampsComeFromTheInjectedClock(t *testing.T) {
 }
 
 func TestPendingAttemptRule(t *testing.T) {
-	c, _ := Open(repo(t), nil)
+	c, _ := openRepo(t)
 	if _, _, err := c.PendingAttempt(); exitOf(err) != 3 {
 		t.Fatalf("no session file: %v", err)
 	}
@@ -200,7 +206,7 @@ func TestPendingAttemptRule(t *testing.T) {
 }
 
 func TestBugID(t *testing.T) {
-	c, _ := Open(repo(t), nil)
+	c, _ := openRepo(t)
 	if _, err := c.BugID(); exitOf(err) != 3 {
 		t.Fatalf("bug id without file: %v", err)
 	}
@@ -219,7 +225,7 @@ func TestBugID(t *testing.T) {
 // A partial file (older helper, hand edit) keeps absent keys absent in Show
 // and renders the old Summary fallbacks.
 func TestLoadPartialFile(t *testing.T) {
-	c, _ := Open(repo(t), nil)
+	c, _ := openRepo(t)
 	os.MkdirAll(filepath.Dir(c.Path), 0o777)
 	os.WriteFile(c.Path, []byte(`{"failed_fixes": 2, "hypothesis_cycles": 3, "attempts": [{"n": 1, "outcome": "pending", "hypothesis": "h"}]}`), 0o666)
 	s, err := c.Load()

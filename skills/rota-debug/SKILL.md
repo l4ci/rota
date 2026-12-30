@@ -45,7 +45,7 @@ Branch `rota/fix-<n>-<slug>` (`git checkout -b`; for a worktree, `git worktree a
 rota debug counter init <ID>
 ```
 
-Exit 4 (`data.blockedBy` `iron law`) means the bug already has 3 failed fixes: go to *Iron Law stop* without reproducing.
+In an umbrella, run every `rota debug` and `rota proof` call of this cycle inside the bug's sub-repo checkout: its branch keys the counter. Exit 4 (`data.blockedBy` `iron law`) means the bug already has 3 failed fixes: go to *Iron Law stop* without reproducing.
 
 ## Step 3 — Build the feedback loop
 

@@ -143,7 +143,7 @@ Most skills delegate umbrella resolution to the underlying verbs and stay umbrel
 - **`/rota-plan`** records the target sub-repo in plan frontmatter (`repo: <name>`) when invoked with `--repo` or when the item carries `Repos:`. Slice and milestone plans stay umbrella-flat.
 - **`/rota-spike`** runs the spike branch in the resolved sub-repo (`spike/<name>` lives in that repo's `.git/`); the spike file stays at `<umbrella>/.rota/spikes/<name>.md` with a `repo: <name>` frontmatter line.
 - **`/rota-work --preview`** displays the resolved sub-repo for items with `Repos:` in its peek output.
-- **`/rota-debug`** routes its single fix-commit to the sub-repo resolved from the bug's `Repos:` tag.
+- **`/rota-debug`** routes its single fix-commit to the sub-repo resolved from the bug's `Repos:` tag. Run its `rota debug counter` and `rota debug verdict` calls in that sub-repo's checkout or worktree: its branch keys the attempt log, `.rota/debug/<branch>@<repo>.json` at the umbrella.
 - **`/rota-review`** scopes its branch inspection to the sub-repo via `rota review scope --repo <name>`. `BACKLOG.md` and `ARCHIVE.md` lookups stay at the umbrella.
 - **`/rota-ship`** threads `--repo` through `rota ship merge` / `rota ship pr` so the merge or PR runs in the correct sub-repo. Each run ships one sub-repo's branch (at the umbrella root `--repo` is required, exit 2 without it). For an item that spans several repos on the file backend, nothing opens linked PRs across repos or links them to each other: ship each repo's branch separately, one PR (or merge) per repo.
 - **`/rota-refactor`** runs once per sub-repo with `--repo <name>` (`rota refactor targets --json` lists them), so each finding is filed on the tracker that owns the code.

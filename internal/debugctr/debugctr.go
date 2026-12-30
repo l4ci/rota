@@ -1,8 +1,8 @@
 // Package debugctr ports the retired debug-counter helper: the persistent fix-attempt
 // counter behind /rota-debug's Iron Law. State lives in
 // .rota/debug/<session>.json, where session is the current git branch with
-// "/" replaced by "-". The file keeps its old snake_case keys so rota and the
-// old helper can share it.
+// "/" replaced by "-", plus "@<repo>" in an umbrella's sub-repo. The file keeps
+// its old snake_case keys so rota and the old helper can share it.
 package debugctr
 
 import (
@@ -25,20 +25,24 @@ import (
 type Counter struct {
 	Session string
 	Path    string
+	// Dir is the checkout whose branch keys the session.
+	Dir string
 	// Now stamps started_at and ended_at; nil is the wall clock.
 	Now func() time.Time
 }
 
-// Open derives the session from the current branch of the git repository
-// at root and returns its Counter. Not being in a git repository is exit 5;
-// a detached HEAD has no branch to key by and is refused (exit 4).
-func Open(root string, now func() time.Time) (*Counter, error) {
-	repo := git.Repo{Dir: root}
+// Open derives the session from the current branch of the git checkout at dir
+// and returns its Counter, whose file lives under root. repo names dir's
+// sub-repo in an umbrella, "" elsewhere: two sub-repos can be on branches of one
+// name. Not being in a git repository is exit 5; a detached HEAD has no branch
+// to key by and is refused (exit 4).
+func Open(root, dir, repo string, now func() time.Time) (*Counter, error) {
+	checkout := git.Repo{Dir: dir}
 	ctx := context.Background()
-	if ok, err := repo.IsRepo(ctx); err != nil || !ok {
+	if ok, err := checkout.IsRepo(ctx); err != nil || !ok {
 		return nil, exitcode.Errf(exitcode.ExitUnavailable, "not in a git repository (a debug session is keyed by the current branch)")
 	}
-	branch, err := repo.CurrentBranch(ctx)
+	branch, err := checkout.CurrentBranch(ctx)
 	if err != nil {
 		return nil, exitcode.Errf(exitcode.ExitUnavailable, "not in a git repository (a debug session is keyed by the current branch)")
 	}
@@ -46,8 +50,11 @@ func Open(root string, now func() time.Time) (*Counter, error) {
 		return nil, exitcode.Errf(exitcode.ExitRefused, "HEAD is detached: a debug session is keyed by the current branch").
 			WithHint("check out a branch first")
 	}
+	if repo != "" {
+		branch += "@" + repo
+	}
 	session := strings.ReplaceAll(branch, "/", "-")
-	return &Counter{Session: session, Path: rotatree.File(root, rotatree.DebugDir, session+".json"), Now: now}, nil
+	return &Counter{Session: session, Dir: dir, Path: rotatree.File(root, rotatree.DebugDir, session+".json"), Now: now}, nil
 }
 
 func (c *Counter) nowISO() string {

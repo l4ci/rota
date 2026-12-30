@@ -99,6 +99,44 @@ func TestUmbrellaProofRunsInTheSubRepo(t *testing.T) {
 	}
 }
 
+// The counter's state lives at the umbrella root; the branch that keys it, and
+// the commit a verdict names, are the sub-repo's.
+func TestUmbrellaDebugCounterUsesTheSubRepo(t *testing.T) {
+	root, wt, deps, _ := umbrellaCheckouts(t)
+	web := filepath.Join(root, "web")
+	session := func(dir, want string, args ...string) {
+		t.Helper()
+		d := debugIssueRun(t, deps, dir, 0, append([]string{"counter", "init"}, args...)...)
+		if issueGet(d, "session") != want {
+			t.Errorf("init %v in %s: session %v, want %s", args, dir, issueGet(d, "session"), want)
+		}
+		if _, err := os.Stat(filepath.Join(root, ".rota", "debug", want+".json")); err != nil {
+			t.Error(err)
+		}
+	}
+	session(filepath.Join(web, "src"), "main@web", "web:2")
+	session(root, "main@api", "api:1", "--repo", "api") // same branch name, own session
+	session(wt, "fix-x@api", "api:3")
+	// fail and clear take no --repo, so --repo in a worktree must key as they do.
+	session(wt, "fix-x@api", "api:3", "--repo", "api")
+
+	debugIssueRun(t, deps, wt, 0, "counter", "record-attempt", "--hypothesis", "h", "--commit", "abc")
+	d := debugIssueRun(t, deps, wt, 0, "verdict", "api:3", "--verdict", "FAIL")
+	if sha, _ := issueGet(d, "sha").(string); sha == "" || !strings.HasPrefix(sha, abbrevHead(t, wt)) {
+		t.Errorf("verdict sha %q is not the worktree's HEAD", sha)
+	}
+	if issueGet(d, "attempt") == nil {
+		t.Errorf("verdict left the attempt open: %v", d)
+	}
+	debugIssueRun(t, deps, wt, 0, "counter", "show")
+	debugIssueRun(t, deps, wt, 0, "counter", "summary")
+	debugIssueRun(t, deps, wt, 0, "counter", "clear")
+	debugIssueRun(t, deps, web, 0, "counter", "show")
+	if code, _, _ := rotaRunWith(t, deps, "--json", "-C", root, "debug", "counter", "show"); code != ExitUnavailable {
+		t.Errorf("at the git-less root: exit %d, want %d", code, ExitUnavailable)
+	}
+}
+
 // {files} diffs against the remote the umbrella configures: the sub-repo has no
 // config to read git.remote from.
 func TestUmbrellaProofFilesUseTheConfiguredRemote(t *testing.T) {

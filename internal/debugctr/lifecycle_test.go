@@ -15,7 +15,7 @@ import (
 func TestClearOrdersAfterSessionWriter(t *testing.T) {
 	for _, operation := range []string{"init", "record", "fail", "pass"} {
 		t.Run(operation, func(t *testing.T) {
-			c, err := Open(repo(t), nil)
+			c, err := openRepo(t)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +106,7 @@ func TestClearOrdersAfterSessionWriter(t *testing.T) {
 func TestAttemptAfterClearChecksSessionUnderLock(t *testing.T) {
 	for _, operation := range []string{"record", "fail", "pass"} {
 		t.Run(operation, func(t *testing.T) {
-			c, err := Open(repo(t), nil)
+			c, err := openRepo(t)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -35,7 +35,7 @@ func TestDebugIssueAliases(t *testing.T) {
 	}
 	deps := withTracker(t, issueFixture())
 	debugIssueRun(t, deps, root, 0, "counter", "init", "#9")
-	ctr, err := debugctr.Open(root, nil)
+	ctr, err := debugctr.Open(root, root, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestDebugLegacyAliases(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps := withTracker(t, issueFixture())
-	ctr, err := debugctr.Open(root, nil)
+	ctr, err := debugctr.Open(root, root, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestCounterSummaryIsReadOnlyAndSurvivesTrackerFailure(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".rota", "config.json"), []byte(issuesConfig), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ctr, err := debugctr.Open(root, nil)
+	ctr, err := debugctr.Open(root, root, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
