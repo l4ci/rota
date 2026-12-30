@@ -114,6 +114,19 @@ func renamedView(f *migrationFile) *jsonx.Object {
 	return view
 }
 
+// earlierStepsView is f's document as the round-key, accounts and merges steps
+// leave it: the view the scope step plans on. below is the harnesses list the
+// layers under f supply; the second result is that list for the next layer up.
+// A step that finds a conflict leaves the document as it is and refuses itself.
+func earlierStepsView(f *migrationFile, below []any) (*jsonx.Object, []any) {
+	view, _, _ := migrateAccountsDoc(renamedView(f))
+	view, _, _ = migrateMergesDoc(view, below)
+	if h, _ := Lookup(view, "round.harnesses"); len(asList(h)) > 0 {
+		below = asList(h)
+	}
+	return view, below
+}
+
 // layerFiles is the config layers of root, global first when globalDir is set.
 func layerFiles(root, globalDir string, create bool) []*migrationFile {
 	files := []*migrationFile{

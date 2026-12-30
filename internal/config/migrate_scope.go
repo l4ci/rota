@@ -39,9 +39,9 @@ func (m ScopeMigration) Changed() bool { return len(m.Changes) > 0 }
 // is. Under apply config.local.json is written first (created holding only the
 // moved keys when it is missing), then config.json, so a run cut short is
 // finished by the next; a second run plans nothing. A malformed file is
-// ErrCorrupt naming it, and nothing is written. The step plans on the files as
-// the round-key rename (MigrateRoundKeys) leaves them, so a preview that also
-// renames old work.* names lists what --apply, which renames first, does.
+// ErrCorrupt naming it, and nothing is written. The step plans on every
+// layer as the earlier steps leave it (earlierStepsView), so a preview lists
+// what --apply, which runs them first, does.
 func MigrateScopeFiles(env cfgdir.Env, root string, apply bool, keep []string) (ScopeMigration, error) {
 	var m ScopeMigration
 	err := migrateLayerFiles(layerFiles(root, "", true), apply, func(files []*migrationFile) error {
@@ -55,28 +55,21 @@ func migrateScopePlan(env cfgdir.Env, project, localFile *migrationFile, keep []
 	if cfg == nil {
 		return nil
 	}
-	// The view the earlier steps leave: the work.* rename and the merges step.
-	// Under apply they already ran, so this is a no-op; in a preview it makes
-	// the plan the one --apply writes. A merges conflict leaves a file as it is:
-	// the merges step reports it.
+	// Every layer as the earlier steps leave it. Under apply they already ran,
+	// so this is a no-op; in a preview it makes the plan the one --apply writes.
 	global := globalLayer(env)
 	var below []any
-	if h, ok := walk(global, "round.harnesses"); ok {
-		below = asList(h)
+	if dir := globalConfigDir(env); dir != "" {
+		// Read whole: the layer holds schema keys only, so not the old names.
+		if doc := readObject(GlobalPath(dir)); doc != nil {
+			doc, below = earlierStepsView(&migrationFile{layer: layerGlobal, doc: doc}, nil)
+			global = globalObject(globalValues(doc))
+		}
 	}
-	cfg, _, _ = MigrateRoundKeys(cfg)
-	if out, _, c := migrateMergesDoc(cfg, below); len(c) == 0 {
-		cfg = out
-	}
-	if h, _ := Lookup(cfg, "round.harnesses"); len(asList(h)) > 0 {
-		below = asList(h)
-	}
+	cfg, below = earlierStepsView(project, below)
 	l := layers{global: global, project: cloneObject(cfg)}
 	if loc != nil {
-		loc, _, _ = MigrateRoundKeys(loc)
-		if out, _, c := migrateMergesDoc(loc, below); len(c) == 0 {
-			loc = out
-		}
+		loc, _ = earlierStepsView(localFile, below)
 		l.local = cloneObject(loc)
 	}
 	merged := mergeLayers(&l)

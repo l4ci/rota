@@ -75,8 +75,13 @@ func globalLayerErr(env cfgdir.Env) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return globalObject(vals), nil
+}
+
+// globalObject nests LoadGlobal's values; no values are no layer (nil).
+func globalObject(vals map[string]any) any {
 	if len(vals) == 0 {
-		return nil, nil
+		return nil
 	}
 	obj := jsonx.NewObject()
 	for _, k := range Keys {
@@ -84,7 +89,7 @@ func globalLayerErr(env cfgdir.Env) (any, error) {
 			obj = fillKey(obj, "", strings.Split(k.Name, "."), v)
 		}
 	}
-	return obj, nil
+	return obj
 }
 
 // globalLayer is the global layer; a corrupt file warns once and is skipped.

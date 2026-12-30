@@ -100,13 +100,18 @@ func LoadGlobal(dir string) (map[string]any, error) {
 	if !ok {
 		return nil, globalCorrupt{GlobalPath(dir)}
 	}
+	return globalValues(cfg), nil
+}
+
+// globalValues is what a global document supplies to projects, by schema key.
+func globalValues(cfg *jsonx.Object) map[string]any {
 	vals := map[string]any{}
 	for _, k := range Keys {
 		if v, ok := walk(cfg, k.Name); ok && GlobalKeyError(k.Name) == nil {
 			vals[k.Name] = v
 		}
 	}
-	return vals, nil
+	return vals
 }
 
 // updateGlobal is a strict locked update of the global config under dir. With
