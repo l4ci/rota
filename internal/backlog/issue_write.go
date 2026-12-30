@@ -160,6 +160,9 @@ func (b *Issues) Create(in CreateInput) (CreateResult, error) {
 	if err != nil {
 		return CreateResult{}, err
 	}
+	if in, err = in.withDependsOn(b.Repo); err != nil {
+		return CreateResult{}, err
+	}
 	tr, err := b.tracker()
 	if err != nil {
 		return CreateResult{}, err

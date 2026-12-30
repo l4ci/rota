@@ -26,12 +26,16 @@ var (
 // the project's own keys (PROJ-123) are readable, and only in upper case, so a
 // key is returned in that spelling. A tracker that numbers its issues prints a
 // new item's ID as a bare number; readiness reads only #N, so it becomes that.
+// An umbrella's <repo>:<N> stays qualified until Create knows the sub-repo the
+// item goes to (CreateInput.withDependsOn).
 func ParseDependsRefs(v string, s tracker.Settings) ([]string, error) {
 	project := s.ProjectKey()
 	numbered := CapabilitiesForSource(s.Source).IssueIDs && !tracker.IsOwnSource(s.Source)
 	forms := "#N or an ID like B07"
 	if project != "" {
 		forms = "#N, " + strings.ToUpper(project) + "-N or an ID like B07"
+	} else if numbered {
+		forms = "#N, <repo>:N or an ID like B07"
 	}
 	var refs []string
 	for _, t := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' }) {
@@ -40,7 +44,11 @@ func ParseDependsRefs(v string, s tracker.Settings) ([]string, error) {
 		} else if numbered && bareNumberRe.MatchString(t) {
 			t = "#" + t
 		} else if !dependsRefRe.MatchString(t) {
-			return nil, errf(ErrInvalid, "--depends-on %q is not an item reference (%s)", t, forms)
+			ref, err := CanonicalRef(t)
+			if err != nil || !numbered || !strings.Contains(ref, ":") {
+				return nil, errf(ErrInvalid, "--depends-on %q is not an item reference (%s)", t, forms)
+			}
+			t = ref
 		}
 		refs = append(refs, t)
 	}
@@ -103,8 +111,8 @@ func CheckTitleWords(title string) error {
 	return nil
 }
 
-// BuildCreateInput validates one capture and folds the fields and the Depends
-// on section into a CreateInput. Bad input wraps ErrInvalid.
+// BuildCreateInput validates one capture and folds the fields and the
+// dependencies into a CreateInput. Bad input wraps ErrInvalid.
 func BuildCreateInput(r CaptureRequest) (CreateInput, error) {
 	if err := CheckTitle(r.Title); err != nil {
 		return CreateInput{}, err
@@ -128,8 +136,7 @@ func BuildCreateInput(r CaptureRequest) (CreateInput, error) {
 		if itembody.HasDependsOn(in.Body) {
 			return CreateInput{}, errf(ErrInvalid, "--depends-on conflicts with the ## Depends on section already in --body-file")
 		}
-		in.Body = itembody.AppendDependsOn(in.Body, refs)
-		in.HasBody = true
+		in.DependsOn = refs
 	}
 	return in, nil
 }

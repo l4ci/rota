@@ -17,6 +17,7 @@ import (
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/fsio"
 	gitx "github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/jsonx"
 	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/pystr"
@@ -42,6 +43,9 @@ type CreateInput struct {
 	Fields  []Field
 	Body    []byte // detail file content; used only when HasBody
 	HasBody bool
+	// DependsOn are the items that must close first, as ParseDependsRefs gives
+	// them; Create appends them to the body as its "## Depends on" section.
+	DependsOn []string
 	// Since is a file-backend Since: anchor the issue backend keeps in its
 	// fields block (IssueBackend.create(since=), migration only). The file
 	// backend stamps its own and ignores this.
@@ -266,6 +270,27 @@ func (in CreateInput) hasBody() bool {
 	return in.HasBody && pystr.Strip(string(in.Body)) != ""
 }
 
+// withDependsOn is in with DependsOn written into the body of an item that goes
+// to sub-repo repo ("" outside an umbrella). Readiness looks a dependency up as
+// #N on the item's own tracker, so an item of another sub-repo is refused.
+func (in CreateInput) withDependsOn(repo string) (CreateInput, error) {
+	if len(in.DependsOn) == 0 {
+		return in, nil
+	}
+	refs := make([]string, len(in.DependsOn))
+	for i, ref := range in.DependsOn {
+		if owner, n, qualified := strings.Cut(ref, ":"); !qualified {
+			refs[i] = ref
+		} else if owner == repo {
+			refs[i] = "#" + n
+		} else {
+			return in, errf(ErrInvalid, "--depends-on %q is an item of another sub-repo; cross-repo dependencies are not tracked, link it with --related", ref)
+		}
+	}
+	in.Body, in.HasBody = itembody.AppendDependsOn(in.Body, refs), true
+	return in, nil
+}
+
 func (in CreateInput) cleanDesc() string { return pystr.Strip(strutil.Sanitize(in.Desc, true)) }
 
 // IssueText is the text Create gives the issue above its fields block, with
@@ -289,6 +314,9 @@ func (in CreateInput) IssueText() string {
 func (f *File) Create(in CreateInput) (CreateResult, error) {
 	title, desc, fields, err := checkCreate(in, true)
 	if err != nil {
+		return CreateResult{}, err
+	}
+	if in, err = in.withDependsOn(""); err != nil {
 		return CreateResult{}, err
 	}
 	if title = bulletTitle(title); title == "" {

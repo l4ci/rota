@@ -187,7 +187,7 @@ func itemCreate(fs *flag.FlagSet) RunFunc {
 	tag := fs.String("tag", "", "P0..P3 (bugs) or Major|Minor|Cosmetic (features)")
 	desc := fs.String("desc", "", "one-line description")
 	bodyFile := fs.String("body-file", "", "detail file content, path or - for stdin")
-	dependsOn := fs.String("depends-on", "", "items that must close first, comma or space separated (#N, a bare N on a tracker that numbers its issues, a tracker key like PROJ-123, or an ID like B07); written as a ## Depends on section")
+	dependsOn := fs.String("depends-on", "", "items that must close first, comma or space separated (#N, a bare N on a tracker that numbers its issues, <repo>:N in an umbrella for an item of the same sub-repo, a tracker key like PROJ-123, or an ID like B07); written as a ## Depends on section")
 	rawFile := fs.String("raw-file", "", "a preformatted bullet to append verbatim, path or - for stdin")
 	batchFile := fs.String("batch-file", "", "a JSON array of records (kind, title, tag, desc, body, dependsOn, related, milestone, repos, subsystem, captured), filed in order; path or - for stdin")
 	force := fs.Bool("force", false, "file even when the title was filed in the last 10 minutes, or a batch holds more than 25 records")

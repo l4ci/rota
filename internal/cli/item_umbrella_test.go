@@ -317,3 +317,46 @@ func TestUmbrellaPlanAndDesignTakeQualifiedIDs(t *testing.T) {
 		runOKWith(t, deps, root, want, "design", "show", ref)
 	}
 }
+
+// The ID item create prints is what the next create takes as --depends-on. It
+// is stored as #N, the form readiness reads; another sub-repo's item is refused.
+func TestUmbrellaCreateDependsOnPrintedID(t *testing.T) {
+	root, deps, fakes, _ := umbrellaProject(t)
+	create := func(want int, dir string, extra ...string) (string, string) {
+		t.Helper()
+		code, env, stderr := rotaRunWith(t, deps, append([]string{"--json", "-C", filepath.Join(root, dir), "item", "create"}, extra...)...)
+		if code != want {
+			t.Fatalf("%v: exit %d, want %d: %s", extra, code, want, stderr)
+		}
+		if code != 0 {
+			return "", stderr
+		}
+		id, _ := issueGet(issueData(t, env), "id").(string)
+		return id, stderr
+	}
+	body := func() string { is := fakes["api"].Issues; return is[len(is)-1].Body }
+	first, _ := create(0, "api", "--kind", "features", "--title", "Api export here")
+	if first != "api:2" {
+		t.Fatalf("first id %q", first)
+	}
+	create(0, "api", "--kind", "tasks", "--title", "Follow the export", "--depends-on", first+", api#1 #1")
+	if want := "## Depends on\n\n- #2\n- #1\n- #1"; !strings.Contains(body(), want) {
+		t.Errorf("body %q, want %q", body(), want)
+	}
+	create(0, "", "--kind", "tasks", "--title", "Follow from the root", "--repos", "api", "--depends-on", first)
+	if !strings.Contains(body(), "- #2") {
+		t.Errorf("body from the root %q", body())
+	}
+	create(0, "", "--batch-file", guardBatch(t, `[{"kind":"tasks","title":"Batch follows the export","repos":"api","dependsOn":"api:2"}]`))
+	if !strings.Contains(body(), "- #2") {
+		t.Errorf("batch body %q", body())
+	}
+
+	web, api := len(fakes["web"].Issues), len(fakes["api"].Issues)
+	if _, stderr := create(ExitUsage, "web", "--kind", "tasks", "--title", "Web follows the api", "--depends-on", first); !strings.Contains(stderr, "--related") {
+		t.Errorf("cross-repo refusal names no way out: %s", stderr)
+	}
+	if len(fakes["web"].Issues) != web || len(fakes["api"].Issues) != api {
+		t.Error("a refused dependency filed an item")
+	}
+}
