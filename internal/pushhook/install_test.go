@@ -125,11 +125,11 @@ func TestInstallPreservesProjectHooksAndWorktreeConfig(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, name := range []string{"custom-hook", "pre-commit"} {
-				got, err := os.ReadFile(filepath.Join(dir, name))
-				if err != nil || string(got) != launcher(filepath.Join(project, name)) {
-					t.Fatalf("%s launcher = %q, %v", name, got, err)
-				}
+			if got, err := os.Readlink(filepath.Join(dir, "custom-hook")); err != nil || got != filepath.Join(project, "custom-hook") {
+				t.Fatalf("custom-hook link = %q, %v", got, err)
+			}
+			if got, err := os.ReadFile(filepath.Join(dir, "pre-commit")); err != nil || string(got) != launcher(filepath.Join(project, "pre-commit")) {
+				t.Fatalf("pre-commit launcher = %q, %v", got, err)
 			}
 			// A standard hook added later runs without reinstalling.
 			fakeRota(t, project, "pre-commit", "echo late-commit")
@@ -252,6 +252,38 @@ sh -e "$s" "$@"
 			r := commit(t, wt)
 			if r.ExitCode == 0 || !strings.Contains(r.Stderr, "project-pre-commit") || !strings.Contains(r.Stderr, "project-commit-msg subject") {
 				t.Fatalf("commit exit %d, stderr %q; want the project's hooks to run and refuse", r.ExitCode, r.Stderr)
+			}
+		})
+	}
+}
+
+// A hook may also find its helpers through git, which answers with rota's
+// directory: files there that git does not run must stay the project's own.
+func TestHelpersStayReachableThroughGitPath(t *testing.T) {
+	for _, tc := range []struct {
+		name, helper, call string
+		mode               os.FileMode
+	}{
+		{"sourced file", "common.sh", `. "$(git rev-parse --git-path hooks)/common.sh"; check`, 0o644},
+		{"file in a directory", "lib/check", `"$(git rev-parse --git-path hooks)/lib/check"`, 0o755},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, wt := hookRepo(t)
+			gittest.Run(t, root, "config", "core.hooksPath", ".githooks")
+			fakeRota(t, filepath.Join(wt, ".githooks"), "pre-commit", tc.call)
+			body := "#!/bin/sh\necho check-ran >&2; exit 1\n"
+			if tc.mode == 0o644 {
+				body = "check() { echo check-ran >&2; exit 1; }\n"
+			}
+			gittest.Write(t, wt, ".githooks/"+tc.helper, body)
+			if err := os.Chmod(filepath.Join(wt, ".githooks", tc.helper), tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range []string{"install", "reinstall"} {
+				install(t, root, wt)
+				if r := commit(t, wt); r.ExitCode == 0 || !strings.Contains(r.Stderr, "check-ran") {
+					t.Errorf("%s: commit exit %d, stderr %q; want the helper to run and refuse", step, r.ExitCode, r.Stderr)
+				}
 			}
 		})
 	}

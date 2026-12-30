@@ -192,8 +192,10 @@ func forwardProjectHooks(dir, project, saved string) error {
 		launch[name] = true
 	}
 	for _, ent := range entries {
-		if name := ent.Name(); name != "pre-push" && !slices.Contains(linked, name) {
-			launch[name] = true
+		// Anything else is linked: a hook may reach its helpers through
+		// git rev-parse --git-path hooks, and a launcher would hide them.
+		if name := ent.Name(); name != "pre-push" {
+			launch[name] = slices.Contains(launched, name) || slices.Contains(frequent, name)
 		}
 	}
 	for name, run := range launch {
