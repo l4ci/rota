@@ -97,3 +97,27 @@ func TestUsageMarkerPicksNewestForRootAfterSince(t *testing.T) {
 		t.Fatal("marker found though every handoff is before since")
 	}
 }
+
+func TestUsageMarkerFindsASessionThatMovedOffTheRoot(t *testing.T) {
+	cd, root := t.TempDir(), t.TempDir()
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	dump := func(cwd string) {
+		t.Helper()
+		in := `{"session_id":"orch","cwd":"` + cwd + `","workspace":{"project_dir":"` + root + `"}}`
+		if err := Dump(cd, mustPayload(t, []byte(in)), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dump(root)
+	path, _ := StatePath(cd, "orch")
+	if err := UpdateState(path, func(st State, _ bool) State {
+		st.UsageHandoff = &keepstate.UsageHandoff{Window: "five_hour", UsedPct: 92, At: now.Format(time.RFC3339)}
+		return st
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dump(filepath.Join(root, "docs")) // the last refresh before the exit, after a `cd`
+	if got, ok := UsageMarker(cd, root)(now); !ok || got.Window != "five_hour" {
+		t.Fatalf("marker = %+v, %v; want the orchestrator's handoff", got, ok)
+	}
+}

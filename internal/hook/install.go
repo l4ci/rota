@@ -174,6 +174,7 @@ func Install(in InstallIn) (InstallOut, error) {
 			if from == in.Scope {
 				oo.Set("command", wrapper)
 				oo.Set(WrappedKey, origCmd)
+				oo.Delete(WrappedFromKey) // a changed shadow entry now wraps its own command
 				return
 			}
 			n := jsonx.NewObject()
@@ -325,7 +326,9 @@ func hasUnmarked(g *jsonx.Object) bool {
 }
 
 // Uninstall removes exactly what Install marked from o and restores a wrapped
-// statusline. It returns what it removed (event names, and "statusLine").
+// statusline; one the user changed since the wrap keeps its command. It returns
+// what it removed (event names, "statusLine", or "rotaWrapped" when only the
+// saved original went).
 func Uninstall(o *jsonx.Object) []string {
 	var removed []string
 	if o == nil {
@@ -360,15 +363,22 @@ func Uninstall(o *jsonx.Object) []string {
 	}
 	if entry, cmd, ok := StatusLine(o); ok {
 		so, _ := entry.(*jsonx.Object)
-		if orig, has := getAny(so, WrappedKey).(string); has && so != nil {
-			if _, shadow := so.Get(WrappedFromKey); shadow {
-				o.Delete(statusLineKey)
-			} else {
-				so.Set("command", orig)
+		orig, wrapped := getAny(so, WrappedKey).(string)
+		_, shadow := getAny(so, WrappedFromKey).(string)
+		switch {
+		case !IsOurs(StatusLineEntry, cmd):
+			// Changed since the wrap: the entry is the user's, only the saved
+			// original in it is rota's.
+			if wrapped {
 				so.Delete(WrappedKey)
+				so.Delete(WrappedFromKey)
+				removed = append(removed, WrappedKey)
 			}
+		case wrapped && !shadow:
+			so.Set("command", orig)
+			so.Delete(WrappedKey)
 			removed = append(removed, statusLineKey)
-		} else if IsOurs(StatusLineEntry, cmd) {
+		default:
 			o.Delete(statusLineKey)
 			removed = append(removed, statusLineKey)
 		}

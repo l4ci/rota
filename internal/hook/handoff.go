@@ -18,7 +18,7 @@ const HandoffMarker = "<!-- rota-handoff: orchestrator -->"
 const InjectPrefix = "Handoff from the previous orchestrator session, now consumed:"
 
 // NotePath is the absolute `.rota/handoff/<branch>.md` under root, the path
-// `rota status handoff <branch> --canonical` returns. "" when the branch has
+// `rota status handoff <branch> --canonical` returns without --repo. "" when the branch has
 // no valid handoff path, so a caller reads no note rather than one filed under
 // a guessed name.
 func NotePath(root, branch string) string {
@@ -175,6 +175,7 @@ type HandoffFacts struct {
 	Role   HandoffRole
 	Root   string
 	Branch string // checked-out branch; "" on a detached HEAD
+	Repo   string // registered sub-repo of a work session; "" outside an umbrella
 	Base   string // resolved base branch; "" when none resolves
 }
 
@@ -186,7 +187,24 @@ func ResolveHandoff(f HandoffFacts) string {
 	case RoleOrchestrator:
 		return NotePath(f.Root, f.Base)
 	case RoleWorkSession:
-		return NotePath(f.Root, f.Branch)
+		return workNotePath(f)
 	}
 	return ""
+}
+
+// workNotePath is the note status.Handoff finds, else the path it would be
+// written to: /rota-pause keys the note by repo only when the stream names one,
+// so a flat note counts in a sub-repo too.
+func workNotePath(f HandoffFacts) string {
+	if f.Branch == "" {
+		return ""
+	}
+	rel, exists, err := status.Handoff(f.Root, f.Branch, f.Repo, false)
+	if err == nil && !exists {
+		rel, _, err = status.Handoff(f.Root, f.Branch, f.Repo, true)
+	}
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(f.Root, filepath.FromSlash(rel))
 }

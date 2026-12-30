@@ -22,6 +22,9 @@ type Payload struct {
 	// workspace.current_dir. "" when it names none; callers pick their own
 	// fallback.
 	Cwd string
+	// ProjectDir is workspace.project_dir, the directory the session was
+	// launched in; it stays when `cd` moves Cwd. "" when absent.
+	ProjectDir string
 }
 
 // ParsePayload decodes input, which must be a JSON object.
@@ -36,6 +39,7 @@ func ParsePayload(input []byte) (Payload, error) {
 	if p.Cwd, _ = m["cwd"].(string); p.Cwd == "" {
 		p.Cwd = p.String("workspace", "current_dir")
 	}
+	p.ProjectDir = p.String("workspace", "project_dir")
 	return p, nil
 }
 

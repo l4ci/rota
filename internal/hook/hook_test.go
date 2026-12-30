@@ -274,6 +274,55 @@ func TestWrapRoundTripIsByteExact(t *testing.T) {
 	}
 }
 
+// The user put another command into the entry rota wrapped: it is theirs again,
+// and uninstall must not trade it for the command saved at wrap time.
+func TestUninstallKeepsAStatuslineChangedAfterTheWrap(t *testing.T) {
+	for name, scopes := range map[string][2]Scope{
+		"own entry":    {ScopeProjectLocal, ScopeProjectLocal},
+		"shadow entry": {ScopeProjectLocal, ScopeUser},
+	} {
+		t.Run(name, func(t *testing.T) {
+			local := jsonx.NewObject()
+			files := map[Scope]*jsonx.Object{ScopeProjectLocal: local}
+			files[scopes[1]] = parse(t, original)
+			local = files[ScopeProjectLocal]
+			if out, err := Install(InstallIn{Scope: scopes[0], Wrap: true, Files: files}); err != nil || out.Statusline != SLWrapped {
+				t.Fatalf("%+v %v", out, err)
+			}
+			entry, _, _ := StatusLine(local)
+			entry.(*jsonx.Object).Set("command", "new.sh")
+			if rm := Uninstall(local); len(rm) == 0 {
+				t.Error("the caller writes the file only when something was removed")
+			}
+			if _, cmd, _ := StatusLine(local); cmd != "new.sh" {
+				t.Errorf("command = %q, want new.sh", cmd)
+			}
+			if got := dump(t, local); strings.Contains(got, WrappedKey) {
+				t.Errorf("rota's keys left:\n%s", got)
+			}
+		})
+	}
+}
+
+// A shadow entry the user changed and then wrapped again saves a command of its
+// own scope, so uninstall restores it instead of deleting the entry.
+func TestRewrapOfAChangedShadowEntryRestoresItsCommand(t *testing.T) {
+	local := jsonx.NewObject()
+	in := InstallIn{Scope: ScopeProjectLocal, Wrap: true, Files: map[Scope]*jsonx.Object{ScopeProjectLocal: local, ScopeUser: parse(t, original)}}
+	if _, err := Install(in); err != nil {
+		t.Fatal(err)
+	}
+	entry, _, _ := StatusLine(local)
+	entry.(*jsonx.Object).Set("command", "new.sh")
+	if out, err := Install(in); err != nil || out.Statusline != SLWrapped {
+		t.Fatalf("%+v %v", out, err)
+	}
+	Uninstall(local)
+	if _, cmd, _ := StatusLine(local); cmd != "new.sh" {
+		t.Errorf("command = %q, want new.sh", cmd)
+	}
+}
+
 func TestInstallFreshAndUninstall(t *testing.T) {
 	o := jsonx.NewObject()
 	out, err := Install(InstallIn{Scope: ScopeProject, Files: map[Scope]*jsonx.Object{ScopeProject: o}})

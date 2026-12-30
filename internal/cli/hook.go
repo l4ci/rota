@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/bugreport"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/hook"
@@ -190,7 +191,7 @@ func hookSetupFor(c *Ctx, needLeaseFree, anySession bool) (hc hookContext, ok bo
 	case hc.who.Orchestrator || !anySession:
 		hc.handoff = hook.ResolveHandoff(orchestratorFacts(c.deps(), hc.root, hc.cfg))
 	case config.ContextGuard(hc.cfg) == hook.GuardAuto || config.ContextGuard(hc.cfg) == hook.GuardWarn:
-		// A work session pauses to .rota/handoff/<its branch>.md, where
+		// A work session pauses to .rota/handoff/<its branch>[@<repo>].md, where
 		// /rota-pause writes it; both guard modes ask only when it resolves.
 		hc.handoff = hook.ResolveHandoff(workSessionFacts(c.deps(), hc.root, hc.cwd))
 	}
@@ -245,10 +246,12 @@ func hookGuardBases(c *Ctx, hc hookContext) []string {
 	return bases
 }
 
-// workSessionFacts reads the branch checked out in cwd; "" on a detached HEAD.
+// workSessionFacts reads the branch checked out in cwd ("" on a detached HEAD)
+// and the registered sub-repo that holds cwd.
 func workSessionFacts(d *Deps, root, cwd string) hook.HandoffFacts {
 	branch, _ := d.Repo(cwd).CurrentBranch(context.Background())
-	return hook.HandoffFacts{Role: hook.RoleWorkSession, Root: root, Branch: branch}
+	repo := backlog.CwdSubRepo(d.Git, cwd, repos.Load(root))
+	return hook.HandoffFacts{Role: hook.RoleWorkSession, Root: root, Branch: branch, Repo: repo}
 }
 
 // noHandoffBaseMsg says why the orchestrator handoff resolved no path: the named key when

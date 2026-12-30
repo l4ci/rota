@@ -59,7 +59,8 @@ With a statusline already set, plain `install` refuses (exit 4). `--wrap-statusl
   bar looks the same.
 - If a higher-precedence settings file than the one being written sets the statusline, it is left alone
   (`present`), because a wrapper there would never run. Install into that scope to wrap it.
-- `rota hook uninstall` removes the hooks and puts your command back.
+- `rota hook uninstall` removes the hooks and puts your command back. If you changed the statusline
+  command after the wrap, it keeps yours and drops only `rotaWrapped`.
 - The file is rewritten as two-space JSON. If it already is, the round trip is byte for byte.
 
 ### What happens at the threshold

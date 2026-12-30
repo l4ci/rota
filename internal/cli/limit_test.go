@@ -502,6 +502,32 @@ func TestOrchestratorDataIsTheNewestSessionFileOfTheRoot(t *testing.T) {
 	}
 }
 
+// A session belongs to the directory it was launched in: the statusline cwd
+// follows every `cd`, so it must neither hide the orchestrator nor turn a slot's
+// session into it.
+func TestOrchestratorDataFollowsTheLaunchDirectory(t *testing.T) {
+	dir := limProject(t)
+	cd, _ := rotastatetest.CommonDir(dir)
+	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
+	slot := filepath.Join(dir, ".worktrees", "ben")
+	write := func(id, cwd, project string, at time.Time, used int) {
+		payload := `{"session_id":"` + id + `","cwd":"` + cwd + `","workspace":{"current_dir":"` + cwd + `","project_dir":"` + project + `"},"rate_limits":{"five_hour":{"used_percentage":` + strconv.Itoa(used) + `,"resets_at":` + strconv.FormatInt(now.Add(time.Hour).Unix(), 10) + `}}}`
+		if err := hook.Dump(cd, mustPayload(t, payload), at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := orchestratorData(cd, dir, 120*time.Second)
+	write("old", dir, dir, now.Add(-time.Hour), 100)
+	write("moved", filepath.Join(dir, "docs"), dir, now.Add(-10*time.Second), 40)
+	if d := read(now); !d.Known || d.Limited {
+		t.Fatalf("the orchestrator below the root must win over an older spent session: %+v", d)
+	}
+	write("slot", dir, slot, now.Add(-time.Second), 100)
+	if d := read(now); !d.Known || d.Limited {
+		t.Fatalf("a slot's session that moved to the root is not the orchestrator: %+v", d)
+	}
+}
+
 // The watcher hands its receiver straight to round.Transfer. Through the
 // IdleSlot callback buildLimits wires, a busy slot, an adopted slot and a slot
 // outside the roster must never be picked, and the idle one on the account is.

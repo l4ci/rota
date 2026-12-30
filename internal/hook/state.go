@@ -30,6 +30,7 @@ const lockWait = 2 * time.Second
 type State struct {
 	SessionID  string          `json:"sessionId"`
 	Cwd        string          `json:"cwd"`
+	ProjectDir string          `json:"projectDir,omitempty"`
 	UpdatedAt  string          `json:"updatedAt"`
 	ContextPct *float64        `json:"contextPct,omitempty"`
 	RateLimits json.RawMessage `json:"rateLimits,omitempty"`
@@ -71,6 +72,15 @@ func StatePath(commonDir, sessionID string) (string, error) {
 	return filepath.Join(rotastate.SessionDir(commonDir), sessionID+".json"), nil
 }
 
+// home is the directory the session belongs to: where it was launched, since
+// Cwd follows every `cd`. A payload that names no launch directory leaves Cwd.
+func (st State) home() string {
+	if st.ProjectDir != "" {
+		return st.ProjectDir
+	}
+	return st.Cwd
+}
+
 // ReadState loads a state file. found is false for a missing file; a file
 // that does not parse is an error.
 func ReadState(path string) (State, bool, error) {
@@ -99,11 +109,11 @@ func sessions(commonDir string) []State {
 // returns the RFC3339 time that ranks a session, and false to skip it: the
 // callers rank by different fields (UpdatedAt for limits, UsageHandoff.At for
 // keepalive), so a session that lacks the field must not mask an older one
-// that has it. A session whose cwd is another directory, or whose time does
+// that has it. A session that belongs to another directory, or whose time does
 // not parse, is skipped; a tie keeps the first one read.
 func NewestAtRoot(commonDir, root string, at func(State) (string, bool)) (best State, bestAt time.Time, ok bool) {
 	for _, st := range sessions(commonDir) {
-		if !fsio.SameDir(st.Cwd, root) {
+		if !fsio.SameDir(st.home(), root) {
 			continue
 		}
 		raw, use := at(st)
@@ -194,7 +204,7 @@ func Dump(commonDir string, payload Payload, now time.Time) error {
 	if err := json.Compact(&raw, bytes.TrimSpace(payload.Raw)); err != nil {
 		return err
 	}
-	in, cwd := payload.Fields, payload.Cwd
+	in := payload.Fields
 	var rl json.RawMessage
 	if v, ok := in["rate_limits"]; ok && v != nil {
 		rl, _ = json.Marshal(v)
@@ -203,7 +213,7 @@ func Dump(commonDir string, payload Payload, now time.Time) error {
 		return err
 	}
 	err = UpdateState(path, func(st State, _ bool) State {
-		st.SessionID, st.Cwd = id, cwd
+		st.SessionID, st.Cwd, st.ProjectDir = id, payload.Cwd, payload.ProjectDir
 		st.UpdatedAt = stamp.Format(now)
 		st.ContextPct = ContextPct(in)
 		st.RateLimits = rl
