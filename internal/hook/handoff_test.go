@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/l4ci/rota/internal/gittest"
 )
 
 func TestReadNoteReadsOnceAndKnowsItsMarker(t *testing.T) {
@@ -57,6 +59,25 @@ func TestNoteConsumeArchivesTheBodyAlreadyRead(t *testing.T) {
 	}
 	if _, err := n.Consume(); err == nil {
 		t.Fatal("second consume must fail")
+	}
+}
+
+// A work session's note is the main checkout's, since the worktree goes with the
+// cycle. The orchestrator's stays with the checkout the orchestrator runs in.
+func TestResolveHandoffInACycleWorktree(t *testing.T) {
+	root := gittest.NewRepo(t, "main")
+	wt := filepath.Join(root, ".claude", "worktrees", "rota", "b01-x")
+	gittest.Run(t, root, "worktree", "add", "-q", "-b", "rota/b01-x", wt)
+	for _, d := range []string{root, wt} {
+		if err := os.MkdirAll(filepath.Join(d, ".rota"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := ResolveHandoff(HandoffFacts{Role: RoleWorkSession, Root: wt, Branch: "rota/b01-x"}), NotePath(root, "rota/b01-x"); got != want {
+		t.Errorf("work session: %q, want %q", got, want)
+	}
+	if got, want := ResolveHandoff(HandoffFacts{Role: RoleOrchestrator, Root: wt, Base: "main"}), NotePath(wt, "main"); got != want {
+		t.Errorf("orchestrator: %q, want %q", got, want)
 	}
 }
 

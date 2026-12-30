@@ -59,7 +59,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		if len(refs) == 0 {
 			return Result{}, Usage("work start needs an item ID")
 		}
-		root, err := backlogScope(c)
+		root, err := statusScope(c)
 		if err != nil {
 			return Result{}, err
 		}
@@ -92,6 +92,14 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		ctx := c.Context()
+		holder := "" // the branch whose backlog the items were read from
+		if main := rotatree.StateRoot(root); main != root {
+			// Another cycle's worktree is no place to start one: go on as the main checkout.
+			if holder, err = c.deps().Repo(dir).CurrentBranch(ctx); err != nil {
+				return Result{}, gitErr(err)
+			}
+			root, dir = main, main
+		}
 		r := c.deps().Repo(dir)
 		isRepo, err := r.IsRepo(ctx)
 		if err != nil {
@@ -236,14 +244,17 @@ func workStart(fs *flag.FlagSet) RunFunc {
 						Failed("uncommitted changes that cannot move from the current checkout to %s (%s); %s", base, strings.Join(stuck, ", "), advice)
 				}
 			}
+			if holder == "" {
+				holder = cur
+			}
 			absent, err := workAbsent(ctx, c.deps().Repo(root), be, start, own, items)
 			if err != nil {
 				return Result{}, err
 			}
 			if len(absent) > 0 {
 				return Result{Data: jsonx.Obj("absent", absent, "changed", false)},
-					Failed("the backlog on %s does not hold %s, only %s does", base, strings.Join(absent, ", "), workHere(cur)).
-						WithHint("land " + workHere(cur) + " and update " + base + ", then run work start again")
+					Failed("the backlog on %s does not hold %s, only %s does", base, strings.Join(absent, ", "), workHere(holder)).
+						WithHint("land " + workHere(holder) + " and update " + base + ", then run work start again")
 			}
 		}
 
@@ -274,7 +285,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 
 		swept := []string{}
 		if addWorktree {
-			// Recorded relative to the project root, where ship merge resolves it.
+			// Recorded relative to the main checkout, where ship merge resolves it.
 			worktree = rotatree.CycleWorktreeRoot + "/" + branch
 		}
 		if fresh {

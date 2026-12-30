@@ -150,6 +150,43 @@ func TestConfigLocalOutsideALinkedWorktreeStaysAtRoot(t *testing.T) {
 	}
 }
 
+func TestStatusInALinkedWorktree(t *testing.T) {
+	repo := gittest.NewRepo(t, "main")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(repo, link); err != nil {
+		t.Fatal(err)
+	}
+	add := func(wt string) string {
+		t.Helper()
+		gittest.Run(t, repo, "worktree", "add", "-q", "--detach", wt)
+		return wt
+	}
+	cycle := add(filepath.Join(repo, CycleWorktreeRoot, "rota", "b01-x"))
+	slot := add(filepath.Join(repo, WorktreeRoot, "ben"))
+	legacy := add(filepath.Join(repo, CycleWorktreeRoot, "rota-worker", "w1"))
+	other := add(filepath.Join(t.TempDir(), "side"))
+	app := filepath.Join(repo, "app") // a project below the repository top
+	appCycle := filepath.Join(add(filepath.Join(app, CycleWorktreeRoot, "rota", "t01-y")), "app")
+	for _, d := range []string{repo, app, cycle, appCycle, slot, legacy, other} {
+		if err := os.MkdirAll(Dir(d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for root, want := range map[string]string{
+		repo:     repo,
+		cycle:    repo,
+		appCycle: app,
+		slot:     slot,
+		legacy:   legacy,
+		other:    other,
+		filepath.Join(link, CycleWorktreeRoot, "rota", "b01-x"): repo,
+	} {
+		if got := Status(root); got != File(want, StatusFile) {
+			t.Errorf("Status(%s) = %s, want the file of %s", root, got, want)
+		}
+	}
+}
+
 func TestConfigLocalFollowsARelativeWorktreePointer(t *testing.T) {
 	repo := gittest.NewRepo(t, "main")
 	wt := filepath.Join(repo, ".worktrees", "ben")

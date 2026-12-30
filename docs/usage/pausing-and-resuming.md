@@ -12,7 +12,7 @@ Long sessions hit `/clear` or get interrupted. `/rota-pause` writes what was in 
 - You're stepping away mid-[`/rota-work`](running-work.md) or mid-debug without a clean stopping point.
 - A long investigation needs to survive a session boundary.
 
-**What happens:** the skill resolves the active branch, asks how you want to handle uncommitted work (wip commit, stash, or leave dirty), then writes the handoff note. One note per branch; re-pausing overwrites the previous one.
+**What happens:** the skill resolves the active branch, asks how you want to handle uncommitted work (wip commit, stash, or leave dirty), then writes the handoff note. One note per branch; re-pausing overwrites the previous one. From a cycle's worktree under `.claude/worktrees/` the note goes to the main checkout's `.rota/handoff/`, so it stays when the worktree is removed.
 
 The note's shape:
 

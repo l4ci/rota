@@ -26,6 +26,10 @@ const WorktreeRoot = ".worktrees"
 // work.isolation worktree, one per branch; gitignored like WorktreeRoot.
 const CycleWorktreeRoot = ".claude/worktrees"
 
+// legacySlotRoot is where slot worktrees lived before WorktreeRoot; a pool may
+// still hold some there.
+const legacySlotRoot = CycleWorktreeRoot + "/rota-worker"
+
 // DirName is the state directory at a project root.
 const DirName = ".rota"
 
@@ -136,6 +140,24 @@ func MainRoot(root string) string {
 	return found
 }
 
+// StateRoot is the project whose work streams root shows and changes: its
+// status.json and its handoff notes. A cycle's worktree is a second view of the
+// main checkout's project. Any other worktree keeps its own state: a round slot
+// must neither show nor change the streams of the orchestrator's checkout.
+func StateRoot(root string) string {
+	main := MainRoot(root)
+	real, err := filepath.EvalSymlinks(root) // git's pointer files hold resolved paths
+	if err != nil {
+		return root
+	}
+	rel, err := filepath.Rel(main, real)
+	rel = filepath.ToSlash(rel) + "/"
+	if err != nil || !strings.HasPrefix(rel, CycleWorktreeRoot+"/") || strings.HasPrefix(rel, legacySlotRoot+"/") {
+		return root
+	}
+	return main
+}
+
 // sameDir reports whether a and b are one directory, as with a symlinked .rota/.
 func sameDir(a, b string) bool {
 	ia, errA := os.Stat(a)
@@ -159,7 +181,7 @@ func Workers(root string) string { return File(root, WorkersFile) }
 func Repos(root string) string { return File(root, ReposFile) }
 
 // Status is the status.json runtime file.
-func Status(root string) string { return File(root, StatusFile) }
+func Status(root string) string { return File(StateRoot(root), StatusFile) }
 
 // Verdicts is the review verdict store. Every worktree shares it: a FAIL
 // recorded in one must block a merge run from the main checkout.
