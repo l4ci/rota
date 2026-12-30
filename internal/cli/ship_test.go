@@ -1081,6 +1081,41 @@ func TestShipUndoOlderCycleReopensLaterItems(t *testing.T) {
 	}
 }
 
+// A gitignored .rota/ leaves the tree clean, but the reset does not touch it:
+// the done lines of the later cycle stay, so its item reopens too.
+func TestShipUndoOlderCycleWithIgnoredBacklog(t *testing.T) {
+	root := workRepo(t, "")
+	write(t, filepath.Join(root, ".gitignore"), ".rota/\n")
+	gittest.Run(t, root, "rm", "-r", "-q", "--cached", ".rota")
+	gittest.Run(t, root, "commit", "-q", "-am", "keep .rota local")
+	pre := gittest.Run(t, root, "rev-parse", "HEAD")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01", "--branch", "rota/b01")
+	shipCommit(t, root, "impl.txt", "fix: overlay [B01]", "")
+	finishProve(t, root, "B01")
+	if o := trRunWith(t, finishDeps(""), root, "merge: B01\n", "ship", "merge", "rota/b01", "--body-file", "-"); o.code != 0 {
+		t.Fatalf("ship merge: %+v", o)
+	}
+	finishRun(t, finishDeps(""), root, 0, "rota/b01")
+	older := gittest.Run(t, root, "rev-parse", "HEAD")
+	shipLaterCycle(t, root)
+	if s := gittest.Run(t, root, "status", "--porcelain"); s != "" {
+		t.Fatalf("the tree is dirty: %s", s)
+	}
+	d := runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--cycle", older, "--allow-post-merge", "--apply")
+	if want := []any{"B01", "B02"}; !sameIDs(list(d, "restored"), want) {
+		t.Errorf("restored %v, want %v", list(d, "restored"), want)
+	}
+	if got := gittest.Run(t, root, "rev-parse", "HEAD"); got != pre {
+		t.Errorf("HEAD is %s, want %s", got, pre)
+	}
+	b := shipTree(t, root)[".rota/BACKLOG.md"]
+	for _, id := range []string{"B01", "B02"} {
+		if strings.Count(b, "["+id+"]") != 1 || !strings.Contains(b, "\n- **["+id+"]") {
+			t.Errorf("%s is not open once:\n%s", id, b)
+		}
+	}
+}
+
 // With a clean tree the backlog is reset too, and an item captured after the
 // merge goes with it: there is nothing to reopen it in.
 func TestShipUndoOlderCycleOnCleanTree(t *testing.T) {

@@ -22,6 +22,7 @@ import (
 	"github.com/l4ci/rota/internal/proof"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/repos"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/ship"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/verdict"
@@ -619,7 +620,10 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, Unavailable("%v", err)
 		}
-		_, inside := fsio.RelUnderRoot(top, real)
+		untouched, err := resetSparesBacklog(c, top, real)
+		if err != nil {
+			return Result{}, err
+		}
 		var owns func(string) bool
 		if !issueIDs {
 			owns = func(p string) bool {
@@ -628,7 +632,7 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 			}
 		}
 		plan, err := ship.PlanUndo(g, base, cur, dirty, ship.UndoOpts{
-			Cycle: *cycle, AllowPost: *allowPost, Owns: owns, BacklogOutside: !inside,
+			Cycle: *cycle, AllowPost: *allowPost, Owns: owns, BacklogUntouched: untouched,
 			IDs: func(hashes map[string]bool) ([]string, error) { return backlog.CycleIDs(root, hashes) },
 		})
 		if err != nil {
@@ -665,6 +669,27 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		data.Set("changed", true)
 		return Result{Data: data, Text: text}, nil
 	}
+}
+
+// resetSparesBacklog reports whether a reset of the work tree at top leaves the
+// done lines of the project at root alone: git tracks none of their files there.
+func resetSparesBacklog(c *Ctx, top, root string) (bool, error) {
+	args := []string{"--literal-pathspecs", "ls-files", "--"}
+	for _, name := range rotatree.DoneSources() {
+		rel, inside := fsio.RelUnderRoot(top, rotatree.File(root, name))
+		if !inside {
+			return true, nil
+		}
+		args = append(args, rel)
+	}
+	res, err := shipGit(c, top, args...)
+	if err != nil {
+		return false, err
+	}
+	if res.ExitCode != 0 {
+		return false, Unavailable("git ls-files failed: %s", strings.TrimSpace(res.Stderr))
+	}
+	return res.Stdout == "", nil
 }
 
 // shipPlan is the block ship undo prints before it changes anything.
