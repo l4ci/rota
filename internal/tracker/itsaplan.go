@@ -38,9 +38,8 @@ type Itsaplan struct {
 	keyClosing
 	claimComments
 
-	rest    *REST
-	site    string
-	project string
+	rest *REST
+	site string
 
 	mu   sync.Mutex
 	meta *itsaplanMeta
@@ -78,8 +77,8 @@ func NewItsaplan(c connections.Connection, apiKey, project string) *Itsaplan {
 	site := strings.TrimRight(c.Site, "/")
 	t := &Itsaplan{
 		noMilestones: noMilestones{provider: "itsaplan"},
+		keyClosing:   keyClosing{project: strings.ToUpper(strings.TrimSpace(project))},
 		site:         site,
-		project:      strings.ToUpper(strings.TrimSpace(project)),
 		rest: &REST{Base: site, Auth: func(r *http.Request) { r.Header.Set("x-api-key", apiKey) },
 			Client: &http.Client{Timeout: RESTTimeout, CheckRedirect: sameHostRedirect}},
 		ids: map[IssueKey]int{},

@@ -11,9 +11,9 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 )
 
-// openPRIssues maps an issue number to the lowest-numbered open PR, keeping
-// its head branch. The PR resolves it by a head `<agent>/<issue>-<slug>` or its body
-// closes the issue (`Closes #N`). One OpenPRs call serves every issue. File
+// openPRIssues maps an issue to the lowest-numbered open PR, keeping its head
+// branch. The PR resolves it by a head `<agent>/<issue>-<slug>` or closes it by
+// the issue source's convention (ClosedKeys). One OpenPRs call serves every issue. File
 // mode and a missing forge have no open PRs to read, so the map is nil.
 func (e Env) openPRIssues(ctx context.Context, be backlog.Backend) (map[tracker.IssueKey]tracker.PR, error) {
 	return e.openPRIssuesExcept(ctx, be, "")
@@ -59,8 +59,8 @@ func (e Env) issuesOfPRs(prs []tracker.PR, skip string) map[tracker.IssueKey]tra
 		if n, ok := worker.BranchIssue(pr.Branch); ok {
 			note(n, pr)
 		}
-		for _, n := range e.Forge.ClosedNumbers(pr.Body) {
-			note(tracker.NumKey(n), pr)
+		for _, key := range e.Forge.ClosedKeys(tracker.ClosingSource{Body: pr.Body, Title: pr.Title, Branch: pr.Branch}) {
+			note(key, pr)
 		}
 	}
 	return out

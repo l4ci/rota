@@ -36,6 +36,14 @@ func (b *base) ClosesIssue(key IssueKey, c ClosingSource) bool {
 	return ok && slices.Contains(b.closing(c.Body), n)
 }
 
+func (b *base) ClosedKeys(c ClosingSource) []IssueKey {
+	var out []IssueKey
+	for _, n := range b.closing(c.Body) {
+		out = append(out, NumKey(n))
+	}
+	return out
+}
+
 // run makes one call; stdin carries body only when an argument is exactly "-".
 // A failed call is KindNotFound when the CLI says the object does not exist.
 func (b *base) run(ctx context.Context, args []string, body string) (string, error) {

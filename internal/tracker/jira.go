@@ -19,6 +19,7 @@ import (
 
 	"github.com/l4ci/rota/internal/connections"
 	"github.com/l4ci/rota/internal/marker"
+	"github.com/l4ci/rota/internal/stamp"
 )
 
 // Jira is the issue tracker of issues.source jira, over the REST API of a
@@ -39,7 +40,6 @@ type Jira struct {
 
 	rest       *REST
 	site       string
-	project    string
 	cloud      bool
 	notPlanned string
 
@@ -76,7 +76,7 @@ func NewJira(c connections.Connection, secret, project, notPlannedLabel string) 
 	}
 	site := strings.TrimRight(c.Site, "/")
 	cloud := c.WithDefaults().Deployment != connections.DeploymentDataCenter
-	j := &Jira{site: site, project: strings.ToUpper(project), cloud: cloud, notPlanned: notPlannedLabel}
+	j := &Jira{keyClosing: keyClosing{project: strings.ToUpper(project)}, site: site, cloud: cloud, notPlanned: notPlannedLabel}
 	j.claimComments = newClaimComments(j, j.DeleteComment)
 	version, auth := "2", "Bearer "+secret
 	if j.cloud {
@@ -274,7 +274,10 @@ func (j *Jira) norm(d jiraIssue) Issue {
 		is.Milestone = f.FixVersions[0].Name
 	}
 	if f.Status.StatusCategory.Key == "done" {
-		is.State, is.ClosedAt, is.StateReason = "closed", f.ResolutionDate, CloseCompleted
+		is.State, is.StateReason = "closed", CloseCompleted
+		if at := jiraTime(f.ResolutionDate); !at.IsZero() {
+			is.ClosedAt = stamp.Format(at)
+		}
 		if hasLabel(jiraLabelRule, f.Labels, j.notPlanned) {
 			is.StateReason = CloseNotPlanned
 		}

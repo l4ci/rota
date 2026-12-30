@@ -37,10 +37,15 @@ func linearSource(t *testing.T, dir string) (*lineartest.Server, tracker.Option,
 	return s, conn, it
 }
 
-// AC-2: `round assign` on a Linear identifier claims by a plain comment,
-// labels and assigns the issue, branches from the identifier, and leaves no
-// marker in any comment.
-func TestLinearRoundAssign(t *testing.T) {
+// linearFx is a round repo on the fake Linear: ENG-1 is ready and slot dana idle.
+type linearFx struct {
+	*scopeFx
+	s  *lineartest.Server
+	it tracker.IssueTracker
+}
+
+func newLinearFx(t *testing.T) *linearFx {
+	t.Helper()
 	fx := newScopeFx(t, "warn", "")
 	s, conn, it := linearSource(t, fx.root)
 	fx.deps.TrackerOptions = append(fx.deps.TrackerOptions, conn)
@@ -52,7 +57,15 @@ func TestLinearRoundAssign(t *testing.T) {
 	if err != nil || key != "ENG-1" {
 		t.Fatal(key, err)
 	}
+	return &linearFx{fx, s, it}
+}
 
+// AC-2: `round assign` on a Linear identifier claims by a plain comment,
+// labels and assigns the issue, branches from the identifier, and leaves no
+// marker in any comment.
+func TestLinearRoundAssign(t *testing.T) {
+	fx := newLinearFx(t)
+	s, it := fx.s, fx.it
 	code, out, errOut := rotaInWith(t, fx.deps, fx.root, "--json", "round", "assign", "ENG-1", "--agent", "dana", "--holder-pid", "4242")
 	if code != 0 {
 		t.Fatalf("assign: %d %s %s", code, out, errOut)
@@ -73,6 +86,56 @@ func TestLinearRoundAssign(t *testing.T) {
 		if strings.Contains(c, "<!--") || strings.Contains(c, "rota:") {
 			t.Errorf("marker comment: %q", c)
 		}
+	}
+}
+
+// An open PR that closes a Linear issue by the tracker's own convention (its
+// key in the head branch or title, in any case) holds the issue; the forge's
+// issue numbers mean nothing here.
+func TestLinearRoundSeesOpenPRs(t *testing.T) {
+	for _, tc := range []struct {
+		name, prs string
+		held      bool
+	}{
+		{"lower-case branch", `[{"number":9,"title":"fix login","headRefName":"volker/eng-1-fix-login"}]`, true},
+		{"title only", `[{"number":9,"title":"ENG-1: fix login","headRefName":"login"}]`, true},
+		{"other words", `[{"number":9,"title":"ENG-12: read UTF-8","body":"Closes #1, ENG-1","headRefName":"login"}]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newLinearFx(t)
+			fx.prs = tc.prs
+			_, out, errOut := rotaInWith(t, fx.deps, fx.root, "--json", "round", "candidates")
+			cs, _ := data(t, out)["candidates"].([]any)
+			if len(cs) != 1 {
+				t.Fatalf("candidates: %s %s", out, errOut)
+			}
+			if c := cs[0].(map[string]any); (c["openPr"] == float64(9)) != tc.held || c["ready"] == tc.held {
+				t.Errorf("candidate %v, want held %v", c, tc.held)
+			}
+			want := 0
+			if tc.held {
+				want = 4
+			}
+			code, out, errOut := rotaInWith(t, fx.deps, fx.root, "--json", "round", "assign", "ENG-1", "--agent", "dana", "--holder-pid", "4242")
+			if code != want || tc.held && !strings.Contains(out, "open PR") {
+				t.Errorf("assign: %d, want %d: %s %s", code, want, out, errOut)
+			}
+		})
+	}
+}
+
+// A forge issue number in the PR body is no second issue of the bundle, so the
+// orphaned PR is adopted.
+func TestLinearTransferAdoptsOrphanWithForgeNumber(t *testing.T) {
+	fx := newLinearFx(t)
+	fx.prs = `[{"number":9,"title":"fix login","body":"Closes #5","headRefName":"kit/ENG-1-fix-login","isCrossRepository":false}]`
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	gittest.Run(t, fx.root, "init", "-q", "--bare", origin)
+	gittest.Run(t, fx.root, "remote", "add", "origin", origin)
+	gittest.Run(t, fx.root, "push", "-q", "origin", "HEAD:refs/heads/kit/ENG-1-fix-login")
+	code, out, errOut := rotaInWith(t, fx.deps, fx.root, "--json", "round", "transfer", "ENG-1", "--to", "dana", "--holder-pid", "4242")
+	if code != 0 {
+		t.Fatalf("transfer: %d %s %s", code, out, errOut)
 	}
 }
 

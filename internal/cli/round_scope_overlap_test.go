@@ -26,6 +26,7 @@ type scopeFx struct {
 	issues map[string]string
 	deps   *Deps
 	git    []string // git calls, in order
+	prs    string   // the open PRs `gh pr list` answers, "" for none
 }
 
 // autopilotOn sets autonomy.level auto, which turns the round tick on.
@@ -121,6 +122,8 @@ func newScopeFx(t *testing.T, overlap string, extraCfg string) *scopeFx {
 			return proc.Result{Stdout: "[" + issues["1"] + "," + issues["2"] + "]"}, nil
 		case len(cmd.Args) > 2 && cmd.Args[0] == "issue" && cmd.Args[1] == "view":
 			return proc.Result{Stdout: issues[cmd.Args[2]]}, nil
+		case strings.HasPrefix(joined, "pr list --state open") && fx.prs != "":
+			return proc.Result{Stdout: fx.prs}, nil
 		}
 		return proc.Result{Stdout: "[]"}, nil
 	}, func(n string) (string, error) { return "/fake/" + n, nil })}

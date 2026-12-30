@@ -85,7 +85,7 @@ type Forge interface {
 	PRState(ctx context.Context, pr int) (string, error)
 	PRView(ctx context.Context, pr int) (tracker.PRInfo, error)
 	PRSetBase(ctx context.Context, pr int, base string) error
-	ClosedNumbers(body string) []int
+	ClosedKeys(c tracker.ClosingSource) []tracker.IssueKey
 	List(ctx context.Context, f tracker.ListFilter) ([]tracker.Issue, error)
 	Get(ctx context.Context, key tracker.IssueKey, withComments bool) (tracker.Issue, error)
 	AddLabels(ctx context.Context, key tracker.IssueKey, labels []string, autoCreate bool) error

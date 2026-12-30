@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/backlog/trackertest"
+	"github.com/l4ci/rota/internal/connections"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/round"
@@ -73,8 +74,8 @@ func (f *swForge) PRView(_ context.Context, n int) (tracker.PRInfo, error) {
 	return tracker.PRInfo{State: "OPEN", HeadSHA: f.heads[n]}, nil
 }
 
-func (f *swForge) ClosedNumbers(body string) []int {
-	return trackertest.GitHubClosedNumbers(body)
+func (f *swForge) ClosedKeys(c tracker.ClosingSource) []tracker.IssueKey {
+	return trackertest.GitHubClosedKeys(c)
 }
 func (f *swForge) AddLabels(context.Context, tracker.IssueKey, []string, bool) error { return nil }
 func (f *swForge) RemoveLabels(context.Context, tracker.IssueKey, []string) error    { return nil }
@@ -166,6 +167,15 @@ func TestWatchWakesOnSupportPRHeadWithoutLabel(t *testing.T) {
 	f.heads[9] = "bbb222"
 	if got := supportKeys(pass())[roundwatch.SupportKey("7", "pr-head")]; got != "bbb222" {
 		t.Fatalf("moved head = %q", got)
+	}
+}
+
+// On a key-based issue source a support PR is named by the issue it closes
+// there, not by a forge number in its body.
+func TestSupportPRIDUsesTheIssueSource(t *testing.T) {
+	env := round.Env{Forge: bothSides{nil, tracker.NewLinear(connections.Connection{}, "k", "ENG")}}
+	if got := supportPRID(env, tracker.PR{Branch: "mac-ben/eng-7-export", Body: "Closes #5"}); got != "ENG-7" {
+		t.Errorf("supportPRID = %q, want ENG-7", got)
 	}
 }
 

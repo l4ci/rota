@@ -46,7 +46,7 @@ func TestAssumedForgeRefusesEveryWrite(t *testing.T) {
 	}
 	// The read set is a decision: adding to IssueReader must be deliberate.
 	slices.Sort(reads)
-	want := []string{"CheckAuth", "ClosesIssue", "CommentURL", "Comments", "FindMilestone", "Get", "IssuesInMilestone", "LabelMatcher", "List", "Milestones", "Provider"}
+	want := []string{"CheckAuth", "ClosedKeys", "ClosesIssue", "CommentURL", "Comments", "FindMilestone", "Get", "IssuesInMilestone", "LabelMatcher", "List", "Milestones", "Provider"}
 	if !slices.Equal(reads, want) {
 		t.Fatalf("IssueReader methods = %v, want %v", reads, want)
 	}

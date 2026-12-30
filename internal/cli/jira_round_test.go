@@ -161,6 +161,18 @@ func TestJiraRoundAssignOverlapBlocks(t *testing.T) {
 	}
 }
 
+// A closed Jira issue counts toward the architecture review.
+func TestJiraRefactorAgeCountsClosedIssues(t *testing.T) {
+	f := newJiraFx(t, "dana")
+	if err := f.it.Close(context.Background(), f.create(t, "Widen the seam", ""), tracker.CloseCompleted, ""); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := rotaInWith(t, f.deps, f.root, "--json", "refactor", "age")
+	if code != 0 || data(t, out)["closed"] != float64(1) {
+		t.Fatalf("refactor age: %d %s %s, want closed 1", code, out, errOut)
+	}
+}
+
 // prForge is the gate's forge for one PR; the gate calls nothing else on a
 // check-only run, and an embedded nil interface panics if that changes.
 type prForge struct {

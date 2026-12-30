@@ -568,12 +568,13 @@ The autopilot skips that refusal and continues to the next candidate.
   entries there is nothing to balance.
 - **Overlap.** `--accept-overlap` skips the file-overlap check only. Say which PR merges first in
   the second worker's brief.
-- **Open PR.** An issue an open PR already resolves (head branch `<agent>/<issue>-*` or `Closes #N`)
+- **Open PR.** An issue an open PR already resolves (head branch `<agent>/<issue>-*`, `Closes #N`, or on
+  Jira, Linear and It's a Plan the issue key anywhere in the head branch or title)
   is `not ready: waiting on open PR #M` in `round candidates`, and `assign` refuses it. `--accept-open-pr`
   assigns it again for a deliberate redo when the head belongs to the target agent. If the head
   is another agent's round branch, assign still refuses with `blockedBy: open PR`, naming the head
   and `rota round transfer <ID> --to <agent>` to pick it up; it creates no branch, claim or binding.
-  PRs matched only by `Closes #N` with a head outside the round-branch naming scheme keep the
+  PRs matched only by `Closes #N` or the issue key, with a head outside the round-branch naming scheme keep the
   existing redo behavior. An accepted redo binds the slot and waits for its worker's own done.
 - **Orphaned PR.** A PR is left behind when its slot is reaped or its claim released, so no
   slot or queued record holds the issue. `rota round transfer <ID> --to <slot>` adopts it, and so
