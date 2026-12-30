@@ -308,7 +308,7 @@ rc=0; OUT=$(hvj status show rota/sh-a) || rc=$?
 pass "status show of a branch with no entry is exit 0 with active false"
 
 rc=0; OUT=$(hvj status show 2>/dev/null) || rc=$?
-[ "$rc" = "2" ] && [ "$(jget error.code <<<"$OUT")" = "usage" ] || fail "status show without a branch: expected usage exit 2, got $rc: $OUT"
+[ "$rc" = "0" ] && [[ "$(jget data.entries <<<"$OUT")" == "["* ]] || fail "status show without a branch: expected exit 0 and a list, got $rc: $OUT"
 rc=0; OUT=$(hvj status show rota/a rota/b 2>/dev/null) || rc=$?
 [ "$rc" = "2" ] && [ "$(jget error.code <<<"$OUT")" = "usage" ] || fail "status show with two branches: expected usage exit 2, got $rc: $OUT"
 rc=0; OUT=$(hvj status show rota/a --repo web 2>/dev/null) || rc=$?

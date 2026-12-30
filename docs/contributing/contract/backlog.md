@@ -371,14 +371,15 @@ old: hv-status-remove [--repo <r>] <branch> (`--repo` must come first)
 shim: count entries and check the handoff path before and after for `removed` and `handoffRemoved`; `changed` is `removed > 0 || handoffRemoved`. Without `--repo`, only entries with repo null are removed; umbrella-tagged entries stay. Also deletes the branch's handoff note.
 
 ### rota status show
-rota status show <branch>
+rota status show [<branch>]
 repo: scoped
 data: {"branch": string, "active": bool, "repo": string|null, "items": []string, "worktree": string|null, "startedAt"?: string}
-exit: implied only. A branch with no entry returns `active: false`.
+exit: implied only. A branch with no entry returns `active: false`; no active stream gives an empty `entries`.
 old: hv-status-repo-for <branch>
 shim: old returns only the repo name, so the shim reads the matching entry from `.rota/status.json` (first entry by branch) and fills the rest; an empty stdout with no entry gives `active: false`.
 note: not-active is `active: false` with exit 0, not 3, because skills call this to read the repo name and old returned empty.
 note: the global `--repo` narrows the match to that (branch, repo) pair, which the old helper could not do.
+note: without a branch the data is `{"entries": [{"branch": string, "repo": string|null, "items": []string, "worktree": string|null, "startedAt": string}]}`, every entry in file order (with `--repo`, that sub-repo's), so a branch active in several sub-repos has one entry for each. The text is one tab-separated line per entry in that field order, with `-` for an empty field.
 
 ### rota status handoff
 rota status handoff <branch> [--canonical]

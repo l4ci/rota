@@ -190,7 +190,7 @@ func TestBacklogUsageErrors(t *testing.T) {
 		{"backlog", "ids"}, {"backlog", "milestones"}, {"backlog", "stale"}, {"backlog", "stale", "--kind", "plans"},
 		{"backlog", "archive", "--days", "-1"}, {"status", "add", "b"}, {"status", "add", "b", "--items", "B01", "--repos", ""},
 		{"status", "add", "b", "--items", "B01", "--worktree", "a", "--worktrees", "b,c"},
-		{"status", "rm"}, {"status", "show"}, {"status", "handoff"},
+		{"status", "rm"}, {"status", "show", "a", "b"}, {"status", "handoff"},
 		{"refactor", "targets", "--repo", "web"}, {"summary", "extra"},
 	} {
 		if code, env, _ := rotaRun(t, append([]string{"--json", "-C", root}, argv...)...); code != ExitUsage || env["ok"] != false {
@@ -262,6 +262,46 @@ func TestBacklogStatusLifecycle(t *testing.T) {
 	}
 	if code, env = run("status", "rm", "feat/x"); code != 0 || get(dataOf(env), "changed") != false {
 		t.Errorf("second rm: %d %v", code, env)
+	}
+}
+
+// The skills list the active streams with a bare `status show`; an umbrella
+// wave needs every (branch, repo) entry of one branch.
+func TestStatusShowWithoutBranchListsEveryStream(t *testing.T) {
+	root := trackerProject(t, "")
+	os.MkdirAll(filepath.Join(root, "web"), 0o755)
+	os.MkdirAll(filepath.Join(root, "api"), 0o755)
+	os.WriteFile(filepath.Join(root, ".rota", "repos.json"), []byte(`{"repos":[{"name":"web","path":"web"},{"name":"api","path":"api"}]}`), 0o644)
+	run := func(argv ...string) map[string]any {
+		t.Helper()
+		code, env, stderr := rotaRun(t, append([]string{"--json", "-C", root}, argv...)...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d: %s", argv, code, stderr)
+		}
+		return env
+	}
+	streams := func(argv ...string) []string {
+		t.Helper()
+		out := []string{}
+		for _, e := range get(dataOf(run(append([]string{"status", "show"}, argv...)...)), "entries").([]any) {
+			if get(e, "startedAt") == "" {
+				t.Errorf("no startedAt: %v", e)
+			}
+			out = append(out, fmt.Sprint(get(e, "branch"), " ", get(e, "repo"), " ", get(e, "items"), " ", get(e, "worktree")))
+		}
+		return out
+	}
+	if got := streams(); len(got) != 0 {
+		t.Errorf("no streams: %q", got)
+	}
+	run("status", "add", "feat/x", "--items", "B01,T01", "--worktree", "../wt")
+	run("status", "add", "feat/wave", "--items", "B02", "--repos", "web,api")
+	want := []string{"feat/x <nil> [B01 T01] ../wt", "feat/wave web [B02] <nil>", "feat/wave api [B02] <nil>"}
+	if got := streams(); !reflect.DeepEqual(got, want) {
+		t.Errorf("all streams = %q, want %q", got, want)
+	}
+	if got := streams("--repo", "api"); !reflect.DeepEqual(got, want[2:]) {
+		t.Errorf("--repo api = %q, want %q", got, want[2:])
 	}
 }
 
