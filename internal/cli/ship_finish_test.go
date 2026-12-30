@@ -128,6 +128,64 @@ func TestShipFinishPRPath(t *testing.T) {
 	}
 }
 
+// In worktree isolation finish runs from the root, whose backlog does not hold
+// what the branch did. Until the PR lands, an item must not be closed there.
+func TestShipFinishLeavesTheBaseAloneWhileThePRIsOpen(t *testing.T) {
+	const branch = "rota/b01-quick-switch-overlay"
+	openPR := `[{"number":9,"title":"t","isCrossRepository":false,"headRefName":"` + branch + `","baseRefName":"main","url":"u","body":""}]`
+	for _, tc := range []struct {
+		name         string
+		prs          string // "" is a forge that cannot be read
+		close, prove bool
+		code         int
+		list         string // the items list that must name B01
+	}{
+		{name: "closed on the branch", prs: openPR, close: true, prove: true, list: "alreadyDone"},
+		{name: "closed on the branch, no PR", prs: "[]", close: true, prove: true, list: "alreadyDone"},
+		{name: "not closed on the branch", prs: openPR, prove: true, list: "leftOpen"},
+		{name: "not closed, forge unreadable", prove: true, list: "leftOpen"},
+		{name: "not closed and no proof", prs: openPR, code: 4, list: "unproven"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := workRepo(t, `{"issues": {"source": "file"}, "forge": {"provider": "github"}, "work": {"isolation": "worktree"}}`)
+			ignoreRuntime(t, root)
+			runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+			wt := filepath.Join(root, ".claude", "worktrees", branch)
+			gittest.Commit(t, wt, "fix overlay [B01]", "b01.txt", "x\n")
+			if tc.prove {
+				finishProve(t, root, "B01")
+				finishProve(t, wt, "B01")
+			}
+			if tc.close {
+				runOKWith(t, workDeps(""), wt, 0, "item", "complete", "B01", "--commit", "HEAD")
+				gittest.Run(t, wt, "commit", "-q", "-am", "chore: close B01")
+			}
+			before, _ := os.ReadFile(filepath.Join(root, ".rota", "BACKLOG.md"))
+
+			d := spanForgeDeps(finishDeps(""), tc.prs)
+			items := sub(finishRun(t, d, root, tc.code, branch), "items")
+			for _, list := range []string{"completed", "alreadyDone", "leftOpen", "unproven", "unknown"} {
+				want := []any{}
+				if list == tc.list {
+					want = []any{"B01"}
+				}
+				if !reflect.DeepEqual(items[list], want) {
+					t.Errorf("items.%s = %v, want %v", list, items[list], want)
+				}
+			}
+			if after, _ := os.ReadFile(filepath.Join(root, ".rota", "BACKLOG.md")); string(after) != string(before) {
+				t.Errorf("finish changed the base backlog:\n%s", after)
+			}
+			if tc.list == "leftOpen" {
+				o := trRunWith(t, d, root, "", "ship", "finish", branch)
+				if !strings.Contains(o.stdout, "left open until the PR lands: B01") {
+					t.Errorf("the text does not name the open item: %q", o.stdout)
+				}
+			}
+		})
+	}
+}
+
 func TestShipFinishAfterMerge(t *testing.T) {
 	work := finishFixture(t, 5, false)
 	finishProve(t, work, "F71")

@@ -11,7 +11,9 @@ import (
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/cycle"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/proof"
 	"github.com/l4ci/rota/internal/repos"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/status"
 	"github.com/l4ci/rota/internal/verdict"
 )
@@ -120,7 +122,14 @@ func shipFinish(fs *flag.FlagSet) RunFunc {
 			return backlogFail(err)
 		}
 
-		items, unproven, err := finishItems(c, root, info.IDs, commit)
+		// Before the landing, the branch may hold the close already.
+		var closed map[string]bool
+		if exists && *commitFlag == "" {
+			if closed, err = closedAt(c, root, t.Head); err != nil {
+				return Result{}, err
+			}
+		}
+		items, unproven, leftOpen, err := finishItems(c, root, info.IDs, commit, closed, t.PRPending)
 		if err != nil {
 			return backlogFail(err)
 		}
@@ -171,6 +180,9 @@ func shipFinish(fs *flag.FlagSet) RunFunc {
 			"learn", learnObj, "docs", docsObj, "release", relObj, "autonomy", autonomy, "changed", done)
 		text := fmt.Sprintf("finished %s at %s: %d items, %d files; learn %s, docs %s, release %s",
 			branch, commit, sig.Items, sig.Files, learn.Action, docs.Action, finishAction(relObj))
+		if len(leftOpen) > 0 {
+			text += fmt.Sprintf("\nleft open until the PR lands: %s (then: rota item complete <ID> --commit <merge sha>)", strings.Join(leftOpen, ", "))
+		}
 		if len(unproven) > 0 {
 			data.Set("blockedBy", blockedby.ProofMissing)
 			return Result{Data: data, Text: text}, Refused("no proof row for %s", strings.Join(unproven, ", ")).
@@ -200,32 +212,76 @@ func finishRev(c *Ctx, dir string, args ...string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
+// closedAt is the items that the backlog committed at rev holds as closed.
+func closedAt(c *Ctx, root, rev string) (map[string]bool, error) {
+	var texts []string
+	for _, name := range rotatree.DoneSources() {
+		// "./" reads the path from the project root, wherever that is in the repository.
+		text, _, err := c.deps().Repo(root).Output(c.Context(), "show", rev+":./"+rotatree.Rel(name))
+		if err != nil {
+			return nil, gitErr(err)
+		}
+		texts = append(texts, text)
+	}
+	return backlog.ClosedIDs(texts[0], texts[1]), nil
+}
+
 // finishItems completes the referenced items on the file backend, continuing
-// past each; unproven lists the ones with no proof row.
-func finishItems(c *Ctx, root string, ids []string, commit string) (*jsonx.Object, []string, error) {
-	completed, already, unproven, unknown := []string{}, []string{}, []string{}, []string{}
-	o := jsonx.NewObject()
+// past each; unproven lists the ones with no proof row. closed is the items the
+// unmerged branch closed: its landing brings their done line, and a second one
+// here would conflict with it. While the PR is pending, the other items stay
+// open (leftOpen), since a close here would claim code that has not landed.
+func finishItems(c *Ctx, root string, ids []string, commit string, closed map[string]bool, pending bool) (o *jsonx.Object, unproven, leftOpen []string, err error) {
+	completed, already, unknown := []string{}, []string{}, []string{}
+	unproven, leftOpen = []string{}, []string{}
+	o = jsonx.NewObject()
 	set := func(skipped any) {
 		o.Set("referenced", append([]string{}, ids...))
 		o.Set("completed", completed)
 		o.Set("alreadyDone", already)
+		o.Set("leftOpen", leftOpen)
 		o.Set("unproven", unproven)
 		o.Set("unknown", unknown)
 		o.Set("skipped", skipped)
 	}
 	issue, err := c.issueBackend(root)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if issue {
 		set("issue backend")
-		return o, nil, nil
+		return o, nil, nil, nil
 	}
 	be, err := openBacklog(c, root, false, "")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, id := range ids {
+		if closed[id] {
+			already = append(already, id)
+			continue
+		}
+		if pending {
+			it, err := be.Get(id)
+			if errors.Is(err, backlog.ErrNotFound) {
+				unknown = append(unknown, id)
+				continue
+			} else if err != nil {
+				return nil, nil, nil, err
+			}
+			text, _, err := backlog.ProofText(root, id)
+			switch {
+			case err != nil:
+				return nil, nil, nil, err
+			case it.Closed:
+				already = append(already, id)
+			case proof.CountRows(text) == 0:
+				unproven = append(unproven, id)
+			default:
+				leftOpen = append(leftOpen, id)
+			}
+			continue
+		}
 		changed, err := be.Complete(id, backlog.CompleteInput{Commit: commit, Date: todayDate(c), Reason: "done"})
 		switch {
 		case errors.Is(err, backlog.ErrProofMissing):
@@ -233,7 +289,7 @@ func finishItems(c *Ctx, root string, ids []string, commit string) (*jsonx.Objec
 		case errors.Is(err, backlog.ErrNotFound):
 			unknown = append(unknown, id)
 		case err != nil:
-			return nil, nil, err
+			return nil, nil, nil, err
 		case changed:
 			completed = append(completed, id)
 		default:
@@ -241,7 +297,7 @@ func finishItems(c *Ctx, root string, ids []string, commit string) (*jsonx.Objec
 		}
 	}
 	set(nil)
-	return o, unproven, nil
+	return o, unproven, leftOpen, nil
 }
 
 // finishDebugCycles is the most failed debug verdicts recorded for any one of
