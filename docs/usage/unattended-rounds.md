@@ -281,7 +281,8 @@ open, say), the entry is `failed` and raised as below. A pane still limited afte
 for one limit. Past that the entry is `failed` and the loop posts an escalation on issue
 `orchestrator.escalateIssue`, or raises a host notification when that is unset.
 
-Stop the watcher with Ctrl-C or SIGTERM. The waiting entries stay waiting, and the next watcher resumes
+Stop the watcher with Ctrl-C or SIGTERM. A resume already being sent to a slot finishes first, which can take a
+minute or more. The waiting entries stay waiting, and the next watcher resumes
 any whose reset has already passed and whose recipient still matches.
 
 A worker wait belongs to its assignment attempt, issue, terminal handle, pane, account and harness.
