@@ -377,10 +377,17 @@ func (e Env) absentRefusal(ctx context.Context, root string, be Board, slot *wor
 	if err != nil {
 		return err
 	}
-	// A review is assigned right after the round mints it, before any commit
-	// could hold it, and its worker needs no proof row on it.
+	// Rota files a review or an interaction item in the main checkout and assigns
+	// it from there: the branch its slot is cut from cannot hold it yet.
+	reg, err := worker.LoadRegistry(root)
+	if err != nil {
+		return err
+	}
 	minted := MintedReviews(root)
-	absent = slices.DeleteFunc(absent, func(id string) bool { return minted[worker.NormID(id)] })
+	absent = slices.DeleteFunc(absent, func(id string) bool {
+		_, interaction := reg.IntegrationForItem(id)
+		return interaction || minted[worker.NormID(id)]
+	})
 	if len(absent) == 0 {
 		return nil
 	}

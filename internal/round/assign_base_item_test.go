@@ -9,6 +9,7 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/landing"
 	"github.com/l4ci/rota/internal/roundcfg"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -139,5 +140,25 @@ func TestAssignRefusesAnItemTheMilestoneBranchLacks(t *testing.T) {
 	mustRefuseAbsent(t, f, err, "T02")
 	if !strings.Contains(err.Error(), "origin/milestone/M01") {
 		t.Errorf("the refusal names the milestone branch: %v", err)
+	}
+}
+
+// The train files an interaction item in the main checkout and its slot is cut
+// from the integration branch, which cannot hold it.
+func TestAssignTakesAnInteractionItemTheTrainFiled(t *testing.T) {
+	f, be := fileAssignFixture(t)
+	const branch = "integration/r1-a"
+	origin := gittest.TempDir(t)
+	gittest.Run(t, origin, "init", "-q", "--bare")
+	gittest.Run(t, f.root, "remote", "add", "origin", origin)
+	gittest.Run(t, f.root, "push", "-q", "origin", "main", "main:refs/heads/"+branch)
+	if err := worker.RecordIntegration(f.root, landing.Integration{Name: "a", Branch: branch, Round: 1, Base: "main", Items: []string{"T02"}}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.env.Assign(bg, f.root, be, AssignOpts{ID: "T02", Agent: "ben"}); err != nil || !res.Dispatched {
+		t.Fatalf("an interaction item is assigned: %+v %v", res, err)
+	}
+	if base := worker.LoadRegistryTolerant(f.root).Slot("ben").Base(); base != branch {
+		t.Errorf("the slot's base is %q, want %s", base, branch)
 	}
 }
