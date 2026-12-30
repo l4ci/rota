@@ -286,15 +286,12 @@ wait:
 		last = rows
 		wake := -1
 		for i, r := range rows {
-			// The question's own row: TakeQuestion returns it, never the pane.
-			if targets[i].evSeq > 0 && targets[i].ev.IsQuestion() {
-				continue
-			}
 			// One probe is not proof: a slot about to be reported as lost
-			// contact is probed once more first, and a live read ends it.
+			// contact is probed once more first, and a live read ends it. The
+			// target is probed in place: the row means nothing without its facts.
 			if r.State == StateUnverifiable && !reprobed[r.Name] && overdue(r.Name) {
 				reprobed[r.Name] = true
-				again, _, _ := e.classify(ctx, h, []pollTarget{targetOf(targets, r.Name)}, o.Settle, o.Lines, memo)
+				again, moving, _ := e.classify(ctx, h, targets[i:i+1], o.Settle, o.Lines, memo)
 				if ctx.Err() != nil {
 					return stop()
 				}
@@ -302,6 +299,11 @@ wait:
 					r = again[0]
 					rows[i] = r
 				}
+				settling = settling || moving
+			}
+			// The question's own row: TakeQuestion returns it, never the pane.
+			if targets[i].evSeq > 0 && targets[i].ev.IsQuestion() {
+				continue
 			}
 			// A transition to unverifiable starts a new outage clock when
 			// recorded below. A long-running busy state cannot make it due.
