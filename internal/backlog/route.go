@@ -89,8 +89,8 @@ func (u *Umbrella) each(names []string, call func(name string, s *Issues) error)
 func qualifyID(repo, id string) string { return repo + ":" + id }
 
 // Tracker capabilities beyond Tracker. A tracker declares one by implementing
-// its interface; capability is the single place the backend looks that up and
-// words the refusal.
+// its interface; capability looks that up and words the refusal. Pull requests
+// have their own lookup, prForge, since the forge can stand in for the tracker.
 
 // MilestoneCreator is the part of tracker.Adapter that creates a native milestone.
 type MilestoneCreator interface {

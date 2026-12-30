@@ -70,7 +70,7 @@ func TestCompleteReadsOneTrustedSnapshot(t *testing.T) {
 
 func TestMergeKeepsPreMergeNoteSnapshot(t *testing.T) {
 	b, f := snapshotIssues(t)
-	lander := func(ctx context.Context, pt PRTracker, pr int, head string) (string, error) {
+	lander := func(ctx context.Context, pt PRForge, pr int, head string) (string, error) {
 		sha, err := stubLander(ctx, pt, pr, head)
 		// A note edit after landing cannot undo the merge. Bookkeeping must
 		// use the gate already checked before the merge, even on a host that
@@ -115,7 +115,7 @@ func TestMergeGatesItemReopenedDuringLanding(t *testing.T) {
 	b, f := snapshotIssues(t)
 	f.Issues[0].State = "closed"
 	f.Issues[0].Comments = nil
-	lander := func(ctx context.Context, pt PRTracker, pr int, head string) (string, error) {
+	lander := func(ctx context.Context, pt PRForge, pr int, head string) (string, error) {
 		sha, err := stubLander(ctx, pt, pr, head)
 		f.Issues[0].State = "open"
 		return sha, err

@@ -31,7 +31,9 @@ type Umbrella struct {
 	// sub-repo's checkout). It is called at most once per sub-repo, on first
 	// use, so a sub-repo whose forge is down fails only the verbs that reach it.
 	NewTracker func(dir string) (Tracker, error)
-	Ctx        context.Context // for every tracker call; nil is context.Background()
+	// NewForge builds the forge of one sub-repo; see Issues.NewForge.
+	NewForge func(dir string) (PRForge, error)
+	Ctx      context.Context // for every tracker call; nil is context.Background()
 	// Today is the day clock of milestone created dates; nil is time.Now.
 	Today func() time.Time
 	// Scope narrows reads and bare-reference resolution to one sub-repo (the
@@ -104,6 +106,9 @@ func (u *Umbrella) sub(name string) (*Issues, error) {
 		return nil, err
 	}
 	s := &Issues{Cfg: u.Cfg, Tracker: tr, Ctx: u.Ctx, Repo: name, CountProof: u.CountProof, LookupProof: u.LookupProof, NoteLimit: u.NoteLimit, Warn: u.Warn}
+	if u.NewForge != nil {
+		s.NewForge = func() (PRForge, error) { return u.NewForge(r.Path) }
+	}
 	// The clock is read through the umbrella at use time, so a sub-repo built
 	// before a Today assignment still sees it.
 	s.Today = func() time.Time {

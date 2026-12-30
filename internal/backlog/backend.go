@@ -190,6 +190,9 @@ type Options struct {
 	// NewTracker builds the tracker for the project root (issues) or one
 	// sub-repo directory (umbrella). It is not called in file mode.
 	NewTracker func(ctx context.Context, dir string) (Tracker, error)
+	// NewForge builds the forge of the same directory, for a tracker without
+	// pull requests of its own. It is called when a verb first needs a PR.
+	NewForge func(ctx context.Context, dir string) (PRForge, error)
 	// CountProof counts the proof rows in an item's text. The row format
 	// belongs to the proof package, which imports backlog, so the caller
 	// injects it; a backend without it refuses to complete an item as done.
@@ -224,6 +227,9 @@ func Open(ctx context.Context, root string, cfg any, opts Options) (Backend, err
 	}
 	if repos.Umbrella(root) {
 		u := NewUmbrella(root, cfg, func(dir string) (Tracker, error) { return opts.NewTracker(ctx, dir) })
+		if opts.NewForge != nil {
+			u.NewForge = func(dir string) (PRForge, error) { return opts.NewForge(ctx, dir) }
+		}
 		u.Ctx = ctx
 		u.CountProof = opts.CountProof
 		u.LookupProof = opts.LookupProof
@@ -240,7 +246,11 @@ func Open(ctx context.Context, root string, cfg any, opts Options) (Backend, err
 	if err != nil {
 		return nil, err
 	}
-	return &Issues{Cfg: cfg, Tracker: tr, Ctx: ctx, CountProof: opts.CountProof, LookupProof: opts.LookupProof, NoteLimit: opts.NoteLimit, Today: opts.Today, Warn: opts.Warn}, nil
+	b := &Issues{Cfg: cfg, Tracker: tr, Ctx: ctx, CountProof: opts.CountProof, LookupProof: opts.LookupProof, NoteLimit: opts.NoteLimit, Today: opts.Today, Warn: opts.Warn}
+	if opts.NewForge != nil {
+		b.NewForge = func() (PRForge, error) { return opts.NewForge(ctx, root) }
+	}
+	return b, nil
 }
 
 var (

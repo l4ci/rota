@@ -40,11 +40,6 @@ func (f *rrFake) OpenPRs(context.Context) ([]tracker.PR, error) {
 	return slices.Clone(f.PRs), nil
 }
 
-func (f *rrFake) ClosesIssue(key tracker.IssueKey, c tracker.ClosingSource) bool {
-	n, ok := key.Number()
-	return ok && slices.Contains(f.ClosedNumbers(c.Body), n)
-}
-
 func (f *rrFake) ClosedNumbers(body string) []int {
 	return trackertest.GitHubClosedNumbers(body)
 }
@@ -626,14 +621,14 @@ func TestIssuesMergePRHostClosed(t *testing.T) {
 }
 
 // stubLander merges through the tracker pinned to head, as the landing adapter does.
-func stubLander(ctx context.Context, pt PRTracker, pr int, head string) (string, error) {
+func stubLander(ctx context.Context, pt PRForge, pr int, head string) (string, error) {
 	return pt.PRMerge(ctx, pr, tracker.MergeOpts{HeadSHA: head, DeleteBranch: true})
 }
 
 func TestIssuesMergePRGatedPassesTheLanderErrorThrough(t *testing.T) {
 	b, _ := rrOne(t)
 	refused := errors.New("refused")
-	_, err := b.MergePRGated(23, nil, nil, func(context.Context, PRTracker, int, string) (string, error) { return "", refused })
+	_, err := b.MergePRGated(23, nil, nil, func(context.Context, PRForge, int, string) (string, error) { return "", refused })
 	if !errors.Is(err, refused) {
 		t.Fatalf("want the lander's error, got %v", err)
 	}
@@ -884,7 +879,7 @@ func TestUmbrellaReleaseClosePartialFailure(t *testing.T) {
 func TestIssuesMergePRReportsMergeWhenAnItemCloseFails(t *testing.T) {
 	b, f := rrOne(t)
 	// PR 25 closes #1 and #2. Losing #1 while the merge runs makes its close fail.
-	lander := func(ctx context.Context, pt PRTracker, pr int, head string) (string, error) {
+	lander := func(ctx context.Context, pt PRForge, pr int, head string) (string, error) {
 		f.Fake.Issues = slices.DeleteFunc(f.Fake.Issues, func(is tracker.Issue) bool { return is.Num() == 1 })
 		return stubLander(ctx, pt, pr, head)
 	}
@@ -921,7 +916,7 @@ func TestUmbrellaMergePRQualifiesLeftOpenItems(t *testing.T) {
 func TestUmbrellaMergePRQualifiesFailedItems(t *testing.T) {
 	u, f := rrUmbrella(t)
 	u.Scope = "gl"
-	lander := func(ctx context.Context, pt PRTracker, pr int, head string) (string, error) {
+	lander := func(ctx context.Context, pt PRForge, pr int, head string) (string, error) {
 		f["gl"].Fake.Issues = slices.DeleteFunc(f["gl"].Fake.Issues, func(is tracker.Issue) bool { return is.Num() == 1 })
 		return stubLander(ctx, pt, pr, head)
 	}

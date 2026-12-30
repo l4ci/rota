@@ -549,6 +549,9 @@ func shipPRMerge(fs *flag.FlagSet) RunFunc {
 		for _, r := range merged.LeftOpen {
 			c.Warn("%s stays open: it is labelled %s; remove the label before its final slice merges", r.ID, labels.PartialSlice)
 		}
+		for _, r := range merged.ToClose {
+			c.Warn("%s stays open: its tracker does not close it on a merge; if this PR finishes it, run `rota item complete %s --commit %s`", r.ID, r.ID, merged.SHA)
+		}
 		if len(merged.Failed) > 0 {
 			// The PR is merged; only the bookkeeping is unfinished. Say so,
 			// keep the SHA and exit failed so the caller finishes the close.

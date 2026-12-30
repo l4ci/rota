@@ -145,6 +145,9 @@ func openBacklogVia(c *Ctx, root string, fileOnly bool, hint string, via func(co
 			}
 			return tr, err
 		},
+		NewForge: func(ctx context.Context, dir string) (backlog.PRForge, error) {
+			return c.deps().forge(ctx, cfg, "", dir)
+		},
 	})
 }
 
