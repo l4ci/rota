@@ -246,6 +246,21 @@ func TestMigrateSeenMergesExistingStamp(t *testing.T) {
 	}
 }
 
+func TestMigrateSeenMergesIntoAWrappedBulletsLastLineStamp(t *testing.T) {
+	f := migrateFixture(t, "", "# Go\n\n"+
+		"- **After body** — A (seen on Godot 4.5)\n  more <!-- 2026-01-01 source:x seen:swift@6 -->\n"+
+		"- **Alone** — B (seen on Godot 4.5)\n  more\n\t<!-- 2026-01-02 source:x -->\n")
+	if _, err := f.clone().MigrateSeen(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	const want = "# Go\n\n" +
+		"- **After body** — A\n  more <!-- 2026-01-01 source:x seen:swift@6,godot@4.5 -->\n" +
+		"- **Alone** — B\n  more\n\t<!-- 2026-01-02 source:x seen:godot@4.5 -->\n"
+	if got := goFile(t, f); got != want {
+		t.Errorf("file = %q\nwant %q", got, want)
+	}
+}
+
 func TestMigrateSeenInfersToolFromTopic(t *testing.T) {
 	f := migrateFixture(t, "", migrateGo)
 	rep, err := f.clone().MigrateSeen(context.Background(), false)

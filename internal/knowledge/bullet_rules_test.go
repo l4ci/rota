@@ -48,13 +48,19 @@ func TestReplaceEveryOccurrenceKeepsStamp(t *testing.T) {
 
 func TestReplaceNeverSearchesTheStamp(t *testing.T) {
 	const in = "## A\n\n- **One** body <!-- 2026-01-01 sha:abc1234 -->\n"
-	for _, old := range []string{"2026-01-01", "sha:abc1234", "body <!--"} {
-		s, km := rulesStore(t, in)
-		if _, err := s.Replace("", "A", old, "x"); !errors.Is(err, ErrNotFound) {
-			t.Errorf("old %q: err = %v, want ErrNotFound", old, err)
-		}
-		if got := readKM(t, km); got != in {
-			t.Errorf("old %q: file changed: %q", old, got)
+	for _, in := range []string{
+		in,
+		"## A\n\n- **One** first\n  body <!-- 2026-01-01 sha:abc1234 -->\n",
+		"## A\n\n- **One** body\n  <!-- 2026-01-01 sha:abc1234 -->\n",
+	} {
+		for _, old := range []string{"2026-01-01", "sha:abc1234", "body <!--"} {
+			s, km := rulesStore(t, in)
+			if _, err := s.Replace("", "A", old, "x"); !errors.Is(err, ErrNotFound) {
+				t.Errorf("%q: old %q: err = %v, want ErrNotFound", in, old, err)
+			}
+			if got := readKM(t, km); got != in {
+				t.Errorf("%q: old %q: file changed: %q", in, old, got)
+			}
 		}
 	}
 	s, km := rulesStore(t, in)
@@ -63,6 +69,30 @@ func TestReplaceNeverSearchesTheStamp(t *testing.T) {
 	}
 	if got, want := readKM(t, km), "## A\n\n- **One** text <!-- 2026-01-01 sha:abc1234 -->\n"; got != want {
 		t.Errorf("got %q want %q", got, want)
+	}
+}
+
+func TestReplaceKeepsAWrappedBulletsLastLineStamp(t *testing.T) {
+	const stamp = "<!-- 2026-01-01 sha:abc1234 -->"
+	for _, tc := range []struct{ name, bullet, old, want string }{
+		{"stamp after body", "- **One** — abc\n  so abc " + stamp + "\n", "abc", "- **One** — X\n  so X " + stamp + "\n"},
+		{"stamp alone", "- **One** — abc\n  abc\n\t" + stamp + "\n", "abc", "- **One** — X\n  X\n\t" + stamp + "\n"},
+		{"comment on the first line too", "- **One** — abc <!-- abc -->\n  abc " + stamp + "\n", "abc", "- **One** — X <!-- abc -->\n  X " + stamp + "\n"},
+		{"blank line after the stamp", "- **One** — abc\n  abc " + stamp + "\n  \n", "abc", "- **One** — X\n  X " + stamp + "\n  \n"},
+		{"collapsed wrap", "- **One** — abc\n  abc " + stamp + "\n", "abc\n  abc", "- **One** — X " + stamp + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const head = "## A\n\n"
+			// Two's stamp holds the fragment as well: it must not make it ambiguous.
+			const tail = "- **Two** — kept\n  wrapped <!-- 2026-01-02 sha:abc5678 -->\n"
+			s, km := rulesStore(t, head+tc.bullet+tail)
+			if _, err := s.Replace("", "A", tc.old, "X"); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := readKM(t, km), head+tc.want+tail; got != want {
+				t.Errorf("got %q want %q", got, want)
+			}
+		})
 	}
 }
 

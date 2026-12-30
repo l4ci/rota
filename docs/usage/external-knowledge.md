@@ -170,7 +170,7 @@ rota knowledge rm --external --topic Godot --title "Tween leak"
 | `replace --old X --new Y` | Title and body text. A stamp is never matched: an `--old` that sits only in it, or spans body and stamp, matches nothing. A case-only title change is allowed. | 3 for no match; 4 for several bullets, a `--new` with `-->` or a line break, or a new title another bullet of the topic family holds (README, subtopics and stray flat file) |
 | `rm --title S` | Deletes the bullet. | 3 for an unknown title; 4 for several with that title |
 
-For both local and external knowledge, `replace --old` can cross continuation lines when it includes their exact newlines and indentation. The replacement can collapse the wrap; the first line's stamp stays as written. `--new` must still be a single line.
+For both local and external knowledge, `replace --old` can cross continuation lines when it includes their exact newlines and indentation. The replacement can collapse the wrap; the stamp stays as written, on the first line or the last non-blank one. `--new` must still be a single line.
 
 On a wrapped bullet, the whole stamp can end the first line or the last non-blank continuation line. External `amend` appends text before that stamp and updates its date or `seen:` list there. Queries use the same stamp for recheck markers, and stats read its date. An unstamped bullet still gets appended text on its first line.
 
