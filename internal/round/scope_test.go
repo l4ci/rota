@@ -222,3 +222,29 @@ func scopesOf(be backlog.Backend, id string) []string {
 	s, _ := ItemScopeSource(be, id)
 	return s
 }
+
+// A bullet inside a code fence is an example, not a declaration: it must not
+// clash with an in-flight item, block on a dependency or join the footprint.
+func TestAssessIgnoresFencedDeclarations(t *testing.T) {
+	be := &fakeRemote{}
+	be.add("7", "Open item", "M01", false, "## Acceptance\n- [ ] ok\n")
+	be.add("8", "Item", "M01", false, "## Acceptance\n- [ ] ok\n\n## Out of scope\n- none\n\n"+
+		"## Touches\n- a\n```\n- b\n```\n\n## Depends on\n~~~\n- #7\n~~~\n\n## Files\n- docs/a.md\n```\n- docs/b.md\n```\n")
+	for name, held := range map[string]InFlight{
+		"scope": {Slot: "ben", Issue: "9", Scopes: []string{"b"}, ScopeSource: SourceTouches},
+		"path":  {Slot: "ben", Issue: "9", Paths: []string{"docs/b.md"}},
+	} {
+		r, err := AssessScoped(be, "8", nil, nil, []InFlight{held}, false, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range r.Checks {
+			if (c.Name == CheckOverlap || c.Name == CheckDependencies) && !c.OK {
+				t.Errorf("%s: %s refused on a fenced example: %v", name, c.Name, c.Detail)
+			}
+		}
+		if len(r.Overlaps) != 0 {
+			t.Errorf("%s: overlaps = %+v, want none", name, r.Overlaps)
+		}
+	}
+}

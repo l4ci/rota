@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
-	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/exitmap"
 	"github.com/l4ci/rota/internal/itembody"
 	"github.com/l4ci/rota/internal/overlap"
@@ -146,7 +145,8 @@ func dependencies(text, project string) (refs, unverifiable []string) {
 		return nil, nil
 	}
 	seen := map[string]bool{}
-	for _, line := range strings.Split(sec, "\n") {
+	for _, l := range itembody.Lines(sec) {
+		line := l.Raw // listKeyRe reads the list marker
 		for _, f := range foreignRefRe.FindAllString(line, -1) {
 			unverifiable = append(unverifiable, strings.TrimRight(f, ".,;:)"))
 		}
@@ -187,17 +187,11 @@ func dependencies(text, project string) (refs, unverifiable []string) {
 func footprint(body, extra string, tracked, shared []string) []string {
 	var out []string
 	if sec, ok := itembody.Section(body, itembody.FilesHeadRe); ok {
-		for _, line := range strings.Split(sec, "\n") {
-			line = strings.TrimSpace(line)
-			item, ok := bulletfmt.CutMarker(line, bulletfmt.DashStar)
-			if !ok {
+		for _, l := range itembody.Lines(sec) {
+			if !l.Bullet || l.Text == "" {
 				continue
 			}
-			line = strings.TrimSpace(item)
-			if line == "" {
-				continue
-			}
-			tok := strings.Fields(line)[0]
+			tok := strings.Fields(l.Text)[0]
 			if tok = pathglob.Clean(strings.Trim(tok, "`,;")); tok != "" {
 				out = append(out, tok)
 			}

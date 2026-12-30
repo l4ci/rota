@@ -139,49 +139,43 @@ func Entry(line string) string {
 	return strings.ToLower(strings.TrimSpace(strings.Trim(strings.TrimSpace(line), "`")))
 }
 
-// bulletLines iterates unfenced section lines, trimming whitespace and an
-// optional dash/star marker. Bare lines remain available to Change and Try it;
-// line is the original zero-based line index, including skipped literal lines.
-type bulletLines struct {
-	lines     []string
-	fenced    map[int]bool
-	pos, line int
-	text      string
-	bullet    bool
+// Line is one section line outside a code fence. Raw is the line as written;
+// Text is trimmed and without its dash/star marker, whose presence Bullet
+// reports. Index is the zero-based line in the section, fenced lines counted.
+type Line struct {
+	Index     int
+	Raw, Text string
+	Bullet    bool
 }
 
-func readBulletLines(section string) *bulletLines {
-	return &bulletLines{lines: strings.SplitAfter(section, "\n"), fenced: viewBody(section).fenced, line: -1}
-}
-
-func (r *bulletLines) next() bool {
-	for r.line++; r.line < len(r.lines); r.line++ {
-		raw := r.lines[r.line]
-		literal := r.fenced[r.pos]
-		r.pos += len(raw)
-		if literal {
-			continue
+// Lines is the one line walk of a section: a fenced line is an example, never a
+// declaration. Bare lines stay, since Change, Try it and Depends on read them.
+func Lines(section string) []Line {
+	fenced := viewBody(section).fenced
+	var out []Line
+	pos := 0
+	for i, raw := range strings.Split(section, "\n") {
+		if !fenced[pos] {
+			l := Line{Index: i, Raw: raw, Text: strings.TrimSpace(raw)}
+			if item, ok := bulletfmt.CutMarker(l.Text, bulletfmt.DashStar); ok {
+				l.Text, l.Bullet = strings.TrimSpace(item), true
+			}
+			out = append(out, l)
 		}
-		r.text = strings.TrimSpace(raw)
-		item, bullet := bulletfmt.CutMarker(r.text, bulletfmt.DashStar)
-		r.bullet = bullet
-		if bullet {
-			r.text = strings.TrimSpace(item)
-		}
-		return true
+		pos += len(raw) + 1
 	}
-	return false
+	return out
 }
 
 // Entries lists the bullet entries of a section, normalised by Entry,
 // deduplicated and sorted. It returns nil when there are none.
 func Entries(section string) []string {
 	var entries []string
-	for r := readBulletLines(section); r.next(); {
-		if !r.bullet {
+	for _, l := range Lines(section) {
+		if !l.Bullet {
 			continue
 		}
-		e := Entry(r.text)
+		e := Entry(l.Text)
 		if e == "" {
 			continue
 		}
@@ -313,11 +307,11 @@ var lineSuffixRe = regexp.MustCompile(`(?::\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)+$`)
 // otherwise (a Files section) a bullet with no backticks gives its first word.
 func BulletPaths(section string, pathLike bool) []string {
 	var out []string
-	for r := readBulletLines(section); r.next(); {
-		if !r.bullet {
+	for _, l := range Lines(section) {
+		if !l.Bullet {
 			continue
 		}
-		line := r.text
+		line := l.Text
 		line = strings.TrimPrefix(strings.TrimPrefix(line, "[ ] "), "[x] ")
 		// backticked tokens, plus the bare words outside the backticks
 		var toks []string

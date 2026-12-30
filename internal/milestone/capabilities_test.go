@@ -19,6 +19,7 @@ func TestCapabilities(t *testing.T) {
 		{"spaces in tag", "## Capabilities\n- thing  ( modified )\n", []Capability{{"thing", "modified"}}},
 		{"duplicate keeps first", "## Capabilities\n- a (new)\n- A (removed)\n", []Capability{{"a", "new"}}},
 		{"placeholder skipped", "## Capabilities\n\n- _(one contract per bullet)_\n", nil},
+		{"fenced example skipped", "## Capabilities\n- a (new)\n```\n- b\n```\n", []Capability{{"a", "new"}}},
 		{"sorted", "## Capabilities\n- b\n- a (new)\n- c (removed)\n", []Capability{{"a", "new"}, {"b", "modified"}, {"c", "removed"}}},
 	}
 	for _, tc := range tests {

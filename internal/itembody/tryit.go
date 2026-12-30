@@ -32,24 +32,24 @@ func ParseTryIt(body string) (steps []TryStep, ok bool, err error) {
 	}
 	sec := body[loc[1]:v.sectionEnd(loc[0], loc[1])]
 	first := strings.Count(body[:loc[1]], "\n") + 1 // the line the section text starts on
-	for r := readBulletLines(sec); r.next(); {
-		text := r.text
+	for _, l := range Lines(sec) {
+		text := l.Text
 		if rest, isExpect := strings.CutPrefix(text, "expect:"); isExpect {
 			sub := unquote(rest)
 			switch {
 			case len(steps) == 0:
-				return nil, true, fmt.Errorf("Try it line %d: expect: comes before any step", first+r.line)
+				return nil, true, fmt.Errorf("Try it line %d: expect: comes before any step", first+l.Index)
 			case sub == "":
-				return nil, true, fmt.Errorf("Try it line %d: expect: has no text", first+r.line)
+				return nil, true, fmt.Errorf("Try it line %d: expect: has no text", first+l.Index)
 			}
 			steps[len(steps)-1].Expect = append(steps[len(steps)-1].Expect, sub)
 			continue
 		}
-		if !r.bullet {
+		if !l.Bullet {
 			continue
 		}
 		if run := unquote(text); run != "" {
-			steps = append(steps, TryStep{Run: run, Line: first + r.line})
+			steps = append(steps, TryStep{Run: run, Line: first + l.Index})
 		}
 	}
 	return steps, true, nil
