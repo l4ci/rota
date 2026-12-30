@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"github.com/l4ci/rota/internal/bugreport"
 	"github.com/l4ci/rota/internal/keepstate"
 	"github.com/l4ci/rota/internal/usagelimit"
@@ -18,6 +20,7 @@ import (
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/hook"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/jsonx"
@@ -37,6 +40,8 @@ type limFake struct {
 	// slow is how long a capture takes; a cancelled capture reads nothing, as
 	// tmux killed by its context does.
 	slow time.Duration
+	// sendErr is what a slot-addressed Send answers instead of delivering.
+	sendErr error
 }
 
 func (f *limFake) Kind() host.Kind { return host.Tmux }
@@ -62,6 +67,20 @@ func (f *limFake) SendPane(_ context.Context, pane, text string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, pane+": "+text)
+	return nil
+}
+
+func (f *limFake) Send(_ context.Context, _, handle, file string) error {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sendErr != nil {
+		return f.sendErr
+	}
+	f.sent = append(f.sent, handle+": "+string(b))
 	return nil
 }
 
@@ -588,11 +607,115 @@ func TestLimitWatcherBindsPersistedWaitToRegistryRecipient(t *testing.T) {
 			rig.W.Step(context.Background(), nil, false)
 			entries = limits.Load(dir)
 			if change == "same" {
-				if len(f.sent) != 1 || f.sent[0] != "old-terminal: Continue." || entries[0].Status != limits.StatusResumed {
+				if len(f.sent) != 1 || f.sent[0] != "old-terminal: <rota-relay n=\"1\" round=\"1\" from=\"orchestrator\">\nContinue.\n</rota-relay>\n" || entries[0].Status != limits.StatusResumed {
 					t.Fatalf("matching recipient did not resume: %v, %+v", f.sent, entries)
 				}
 			} else if len(f.sent) != 0 || entries[0] != old {
 				t.Fatalf("replacement received old action: %v, %+v", f.sent, entries)
+			}
+		})
+	}
+}
+
+// A codex or opencode session blocks text its slot's key did not sign, so a
+// resume counts only when the prompt check would let the sent text through.
+func TestLimitResumeReachesASlotThatChecksItsPrompts(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 32)
+	for _, tc := range []struct {
+		name, kind string
+		slotDir    func(commonDir, slot string) string
+		noKey      bool
+		sendErr    error
+		status     string
+	}{
+		{name: "codex", kind: harness.Codex, slotDir: harness.CodexSlotDir, status: limits.StatusResumed},
+		{name: "opencode", kind: harness.OpenCode, slotDir: harness.OpencodeSlotDir, status: limits.StatusResumed},
+		{name: "codex without a key", kind: harness.Codex, noKey: true, status: limits.StatusFailed},
+		{name: "opencode without a key", kind: harness.OpenCode, noKey: true, status: limits.StatusFailed},
+		{name: "not submitted", kind: harness.Codex, slotDir: harness.CodexSlotDir, sendErr: host.ErrNotSubmitted, status: limits.StatusFailed},
+		{name: "queued", kind: harness.Codex, slotDir: harness.CodexSlotDir, sendErr: host.ErrQueued, status: limits.StatusResumed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := limProject(t)
+			cd, err := rotastatetest.CommonDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.noKey {
+				home := tc.slotDir(cd, "ben")
+				if err := os.MkdirAll(home, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(home, harness.PromptKeyFile), []byte(hex.EncodeToString(key)+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := worker.NewSlot("ben", "ben/67-work", filepath.Join(dir, ".worktrees", "ben"), "main", "term")
+			s.Raw().Set("task", "67")
+			s.Raw().Set("attempt", "attempt-1")
+			s.Raw().Set("kind", tc.kind)
+			if err := worker.Update(dir, func(d *worker.Doc) { d.SetSlots([]*worker.Slot{s}) }); err != nil {
+				t.Fatal(err)
+			}
+			deps, f := limDeps()
+			f.sendErr = tc.sendErr
+			deps.Getenv = func(string) string { return "" }
+			now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+			deps.Now = func() time.Time { return now }
+			set := limits.Settings{Mode: limits.ModeSleep, Fallback: time.Hour, Margin: time.Minute, MaxResumes: 3, Prompt: "Continue where you left off."}
+			rig, err := buildLimits(context.Background(), &Ctx{Deps: deps}, dir, config.Load(cfgdir.OSEnv(), dir), set, os.Getpid(), time.Second, nil, func(string, ...any) {})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rig.Cancel()
+			rig.W.Meter = nil
+			notices := 0
+			rig.W.Notify = func(string, string) { notices++ }
+			const banner = "You've hit your usage limit.\n"
+			f.panes["term"] = banner
+			rig.W.Step(context.Background(), nil, true)
+			now = now.Add(time.Hour + time.Minute)
+			rig.W.Step(context.Background(), nil, false)
+
+			got := limits.Load(dir)
+			if len(got) != 1 || got[0].Status != tc.status {
+				t.Fatalf("entries %+v, want one %s", got, tc.status)
+			}
+			if tc.status == limits.StatusFailed {
+				if len(f.sent) != 0 || notices != 1 || got[0].Cycles != 0 {
+					t.Fatalf("a resume that did not arrive must be raised: sent %q, notices %d, %+v", f.sent, notices, got[0])
+				}
+				return
+			}
+			if tc.sendErr != nil {
+				return
+			}
+			if len(f.sent) != 1 {
+				t.Fatalf("sent %q", f.sent)
+			}
+			first := strings.TrimPrefix(f.sent[0], "term: ")
+			if ok, why := harness.CheckPrompt(key, first); !ok || !strings.Contains(first, set.Prompt) {
+				t.Fatalf("the session's prompt check blocks the resume (%s): %q", why, first)
+			}
+			if slot := worker.LoadRegistryTolerant(dir).Slot("ben"); len(slot.Relays()) != 0 || slot.RelayPending() != 0 {
+				t.Errorf("a resume is not a relay to log or wait for: %v", slot.Raw())
+			}
+
+			// The echoed resume answers the banner above it. A banner below it is
+			// the next cycle, whose payload must differ from the first: hosts read
+			// an identical one as already delivered.
+			f.panes["term"] = banner + first + "\n"
+			now = now.Add(time.Minute)
+			rig.W.Step(context.Background(), nil, true)
+			if got := limits.Load(dir); len(got) != 1 || got[0].Status != limits.StatusResumed {
+				t.Fatalf("an answered banner started a cycle: %+v", got)
+			}
+			f.panes["term"] += "\n" + banner
+			rig.W.Step(context.Background(), nil, true)
+			now = now.Add(time.Hour + time.Minute)
+			rig.W.Step(context.Background(), nil, false)
+			if got := limits.Load(dir); len(got) != 1 || got[0].Cycles != 2 || len(f.sent) != 2 || f.sent[1] == f.sent[0] {
+				t.Fatalf("second cycle: %+v, sent %q", got, f.sent)
 			}
 		})
 	}
