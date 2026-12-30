@@ -265,3 +265,10 @@ func TestNestedProjectsKeepTheirOwnVerifiedBase(t *testing.T) {
 	check(w, "reused")
 	check(&atTop, "reused")
 }
+
+// The vacuous check and test.small spell their files as {files} everywhere does.
+func TestTestTemplateFilesAreNoOptions(t *testing.T) {
+	if got := expandTestTemplate("sh {files}", []string{"--version", "a b"}, nil, nil); got != "sh './--version' 'a b'" {
+		t.Errorf("vacuous command: %s", got)
+	}
+}

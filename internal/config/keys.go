@@ -224,7 +224,7 @@ var Keys = []Key{
 	k("release.nudgeAfterCommits", ScopeProject, num("10"), false, TypeInt, "Commits since the last release tag before rota release pending suggests /rota-release."),
 	k("release.nudgeAfterDays", ScopeProject, num("14"), false, TypeInt, "Days since the last release tag before rota release pending suggests /rota-release."),
 	// Test tiers (replace refactor.verifyCommands).
-	k("test.fast", ScopeProject, []any{}, true, TypeList, "Shell commands for the quick per-task and worker checks. {files} expands to the changed files, single-quoted; put -- before it."),
+	k("test.fast", ScopeProject, []any{}, true, TypeList, "Shell commands for the quick per-task and worker checks. {files} expands to the changed files, single-quoted."),
 	k("test.full", ScopeProject, []any{}, true, TypeList, "Shell commands for the full suite, run by rota worker gate and the merge train on the merged tree. Empty with test.e2e also empty: the gate refuses to merge without --no-verify."),
 	k("test.e2e", ScopeProject, []any{}, true, TypeList, "Shell commands for slow end-to-end checks, run by the gate and merge train after test.full passes. Empty skips the step."),
 	bounded(k("test.audit.maxFullGateSeconds", ScopeProject, num("0"), false, TypeInt, "Suggest a test-maintenance round when the latest recorded test.full duration after the last audit exceeds this many seconds. 0 disables the duration trigger."), 0, MaxInt),

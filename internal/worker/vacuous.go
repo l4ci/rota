@@ -16,6 +16,7 @@ import (
 
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/proof"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/shlex"
 )
@@ -205,7 +206,7 @@ func expandTestTemplate(template string, files, packages, names []string) string
 		return strings.Join(out, " ")
 	}
 	re := "^(" + strings.Join(names, "|") + ")$"
-	return strings.NewReplacer("{files}", quote(files), "{packages}", quote(packages), "{tests}", shlex.QuoteAlways(re)).Replace(template)
+	return strings.NewReplacer("{files}", proof.QuoteFiles(files), "{packages}", quote(packages), "{tests}", shlex.QuoteAlways(re)).Replace(template)
 }
 
 func (g *gateRun) vacuousRun(before, after string) (bool, error) {

@@ -156,3 +156,13 @@ func TestHookGuardFindsTheSlotFromAnInnerProject(t *testing.T) {
 		})
 	}
 }
+
+// A path that looks like an option reaches the command as a file.
+func TestNestedProjectFilesAreNoOptions(t *testing.T) {
+	_, wtApp := nestedSlot(t, `"test":{"fast":["ls {files}"]}`)
+	write(t, filepath.Join(wtApp, "--version"), "x\n")
+	code, out, errOut := rotaIn(t, wtApp, "test", "run", "fast", "--base", "main", "--json")
+	if want := "ls 'a.go' './--version'"; code != 0 || !strings.Contains(out, want) {
+		t.Errorf("test run: %d %s %s, want %s", code, out, errOut, want)
+	}
+}
