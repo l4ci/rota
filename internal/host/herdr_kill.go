@@ -13,7 +13,9 @@ import (
 // fails unless `tab get` reports not-found and every recorded PID has exited. Closed tab
 // ids are never reused, so a not-found `tab get` is unambiguous; any other failure proves nothing. `/exit` is a
 // client-side command, so there is no wait: it produces no turn to observe;
-// it lets Claude Code flush its session first.
+// it lets Claude Code flush its session first. A shared tab where herdr names no
+// pane for the agent stays open: there the proof is agent_not_found and no agent
+// under another name in the tab.
 func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 	if handle == "" {
 		return nil
@@ -84,18 +86,38 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 			if target != "" {
 				return h.probe(ctx, kind, target)
 			}
-			// A shared tab with no known pane of the slot's stays open, so it
-			// proves nothing: only herdr's agent_not_found does.
-			if failedStatus(ag).State == StatusGone {
-				return presentGone
+			// A shared tab with no known pane of the slot's stays open, so its
+			// agents are asked for instead.
+			if failedStatus(ag).State != StatusGone {
+				return presentUnknown
 			}
-			return presentUnknown
+			return h.tabAgent(ctx, handle)
 		},
 	})
 	if err != nil {
 		return err
 	}
 	return out.err(slot, "herdr", "tab "+handle)
+}
+
+// tabAgent says whether any pane of the tab reports an agent, whatever its name.
+// A list that failed or does not show the tab is unknown.
+func (h *herdr) tabAgent(ctx context.Context, tab string) presence {
+	panes, err := h.listPanes(ctx)
+	if err != nil {
+		return presentUnknown
+	}
+	found := presentUnknown
+	for _, p := range panes {
+		if p.TabID != tab {
+			continue
+		}
+		if p.reportsAgent() {
+			return presentYes
+		}
+		found = presentGone
+	}
+	return found
 }
 
 // CloseWorkspace implements WorkspaceCloser.

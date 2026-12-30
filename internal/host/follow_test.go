@@ -122,20 +122,30 @@ func TestHerdrKillOfATabHandleThatNowHoldsOtherPanesClosesOnlyThePane(t *testing
 }
 
 // With no pane of the slot's known, what is left in a shared tab belongs to
-// someone else: Kill closes nothing, and only herdr's own agent_not_found proves
-// the session gone.
+// someone else: Kill closes nothing. An agent there under another name is the
+// slot's to every other reader (MatchAgent), so agent_not_found alone does not
+// prove the session gone.
 func TestHerdrKillWithoutAnAgentPaneLeavesASharedTabAlone(t *testing.T) {
 	notFound := Result{ExitCode: 1, Stderr: herdrErr("agent_not_found")}
+	down := Result{ExitCode: 1, Stderr: "host transport unreachable"}
 	shared := Result{Stdout: `{"result":{"tab":{"pane_count":2}}}`}
+	panes := func(second string) Result {
+		return Result{Stdout: `{"result":{"panes":[{"pane_id":"w1:p7","tab_id":"w1:t7","agent_status":"unknown"},` + second + `]}}`}
+	}
+	vim := panes(`{"pane_id":"w1:p8","tab_id":"w1:t7","agent_status":"unknown"},{"pane_id":"w1:p9","tab_id":"w1:t8","agent":"claude","agent_status":"idle"}`)
 	for name, tc := range map[string]struct {
-		agentGet, tabGet Result
-		wantErr          string
+		agentGet, tabGet, paneList Result
+		wantErr                    string
 	}{
-		"agent gone, tab shared":         {notFound, shared, ""},
-		"agent gone, count unreadable":   {notFound, Result{Stdout: `{"result":{"tab":{}}}`}, ""},
-		"agent query failed, tab shared": {Result{ExitCode: 1, Stderr: "host transport unreachable"}, shared, "no process evidence"},
-		"agent stale, tab shared":        {Result{ExitCode: 1, Stderr: herdrErr("agent_pane_not_found")}, shared, "could not be verified"},
-		"agent without a pane id":        {Result{Stdout: `{"result":{"agent":{}}}`}, shared, "could not be verified"},
+		"agent gone, tab shared":         {notFound, shared, vim, ""},
+		"agent gone, count unreadable":   {notFound, Result{Stdout: `{"result":{"tab":{}}}`}, vim, ""},
+		"unnamed agent in the tab":       {notFound, shared, panes(`{"pane_id":"w1:p8","tab_id":"w1:t7","agent":"claude","agent_status":"idle"}`), "still running"},
+		"unrecognized agent in the tab":  {notFound, shared, panes(`{"pane_id":"w1:p8","tab_id":"w1:t7","agent_status":"working"}`), "still running"},
+		"pane list failed":               {notFound, shared, down, "could not be verified"},
+		"pane list without the tab":      {notFound, shared, Result{Stdout: `{"result":{}}`}, "could not be verified"},
+		"agent query failed, tab shared": {down, shared, vim, "no process evidence"},
+		"agent stale, tab shared":        {Result{ExitCode: 1, Stderr: herdrErr("agent_pane_not_found")}, shared, vim, "could not be verified"},
+		"agent without a pane id":        {Result{Stdout: `{"result":{"agent":{}}}`}, shared, vim, "could not be verified"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fake{handler: func(_ string, a []string) Result {
@@ -144,6 +154,8 @@ func TestHerdrKillWithoutAnAgentPaneLeavesASharedTabAlone(t *testing.T) {
 					return tc.agentGet
 				case "tab get":
 					return tc.tabGet
+				case "pane list":
+					return tc.paneList
 				}
 				return Result{}
 			}}
