@@ -475,7 +475,8 @@ type TierSetResult struct {
 
 // TierSet puts the bullet titled title on tier. The title is read as Hit reads
 // it (storedTitle): one naming no bullet is refused and writes nothing.
-// Glossary is a no-op.
+// Glossary is a no-op. In a linked worktree, putting a bullet with buffered hits
+// on provisional is ErrLinkedWorktree.
 func (s Store) TierSet(scope, topic, title, tier string) (TierSetResult, error) {
 	res := TierSetResult{Title: title}
 	if !tiered(topic) {
@@ -497,10 +498,14 @@ func (s Store) TierSet(scope, topic, title, tier string) (TierSetResult, error) 
 		if err := s.preflightTier(scope, func(sc *Sidecar) error { return sc.checkIdentity(topic, res.Title) }); err != nil {
 			return err
 		}
-		// Buffered hits predate this write: fold them first so the set is not
-		// replayed over by hits that were already counted (a demotion would
-		// otherwise promote again on read).
-		if _, err := s.FoldHits(scope); err != nil {
+		// Buffered hits predate this write, and a demotion would promote again when
+		// they are replayed: fold them first, or refuse where the fold is not ours.
+		if tier == Provisional {
+			if err := s.refuseSharedHits(scope, topic, res.Title); err != nil {
+				return err
+			}
+		}
+		if err := s.foldBeforeEdit(scope); err != nil {
 			return err
 		}
 		return Update(p, func(sc *Sidecar) (bool, error) {

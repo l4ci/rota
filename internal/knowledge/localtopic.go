@@ -85,10 +85,8 @@ func (t *localTopic) Commit(c bulletedit.Change) error {
 
 func (t *localTopic) commitAdd(c bulletedit.Change) error {
 	s := t.s
-	if tiered(t.topic) {
-		if err := s.preflightTier(t.scope, func(sc *Sidecar) error { return sc.checkIdentity(t.topic, c.Title) }); err != nil {
-			return err
-		}
+	if err := s.preflightTier(t.scope, func(sc *Sidecar) error { return sc.checkIdentity(t.topic, c.Title) }); err != nil {
+		return err
 	}
 	rest := strings.TrimLeft(strings.Join(t.lines, "\n"), "\n")
 	body := "\n" + c.Bullet + "\n" + rest
@@ -98,7 +96,7 @@ func (t *localTopic) commitAdd(c bulletedit.Change) error {
 	if err := t.write(body); err != nil {
 		return err
 	}
-	return s.initTierUnlessGlossary(t.scope, t.topic, c.Title)
+	return s.initTier(t.scope, t.topic, c.Title)
 }
 
 func (t *localTopic) commitRemove(c bulletedit.Change) error {
@@ -108,7 +106,7 @@ func (t *localTopic) commitRemove(c bulletedit.Change) error {
 	}
 	// Buffered hits are keyed by this bullet: fold them before the write
 	// so a failed fold changes nothing and no later fold recreates the entry.
-	if _, err := s.FoldHits(scope); err != nil {
+	if err := s.foldBeforeEdit(scope); err != nil {
 		return err
 	}
 	return s.dropContradictions(scope, topic, title, func() error {
@@ -152,7 +150,7 @@ func (t *localTopic) commitReplace(c bulletedit.Change) error {
 	edit := func() error {
 		if retier != nil {
 			// Buffered hits are keyed by the old title: fold them before the write.
-			if _, err := s.FoldHits(scope); err != nil {
+			if err := s.foldBeforeEdit(scope); err != nil {
 				return err
 			}
 		}

@@ -398,6 +398,36 @@ func TestPartialFoldRecoveryKeepsDeferredHits(t *testing.T) {
 	}
 }
 
+// A bullet removed or retitled through git leaves its buffered hits without an
+// owner: counting them would track a title no verb can remove.
+func TestFoldHitsDropsHitsWithoutABullet(t *testing.T) {
+	s := lockedStore(t)
+	writeBullets(t, s, "## Arch\n\n- **bullet** — a\n- **Gone** — b\n\n## Old\n\n- **Moved** — c\n")
+	for _, h := range [][2]string{{"Arch", "bullet"}, {"Arch", "Gone"}, {"Old", "Moved"}, {"Arch", "bullet"}} {
+		if _, err := s.Hit(Umbrella, h[0], h[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The pull: one bullet gone, its topic-mate recased, one topic gone.
+	writeBullets(t, s, "## Arch\n\n- **Bullet** — a\n")
+	check := func(when string) {
+		t.Helper()
+		list, err := s.TierList(Umbrella, "")
+		if err != nil || len(list) != 1 || list[0].Title != "Bullet" || list[0].Hits != 2 {
+			t.Errorf("%s: records = %+v err=%v, want only Bullet with 2 hits", when, list, err)
+		}
+	}
+	check("buffered")
+	res, err := s.FoldHits(Umbrella)
+	if err != nil || res.Hits != 2 || res.Dropped != 2 {
+		t.Errorf("fold = %+v err=%v, want 2 hits and 2 dropped", res, err)
+	}
+	check("folded")
+	if res, err := s.FoldHits(Umbrella); err != nil || res != (FoldResult{}) {
+		t.Errorf("second fold = %+v err=%v, want nothing left", res, err)
+	}
+}
+
 func TestClaimPreservesLiveBufferOnRenameFailure(t *testing.T) {
 	// The live basename fits the filesystem limit; adding the unique claim
 	// suffix exceeds it. This makes the real rename fail without a test seam.

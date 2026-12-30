@@ -288,6 +288,46 @@ func TestGlossaryWriteKeepsUnparsedLinesVerbatim(t *testing.T) {
 	}
 }
 
+// The dated-bullet grammar puts the stamp after the text, where the term parser
+// reads it as definition: only the glossary verbs may write term content.
+func TestBulletWritesRefuseTheGlossary(t *testing.T) {
+	const md = "# K\n\n## Arch\n\n- **bullet** — body <!-- 2026-01-01 -->\n"
+	const glossary = "\n## Glossary\n\n- **Worker** — a standing agent\n  - **Aliases:** _none_\n  <!-- 2026-01-01 -->\n"
+	for _, tc := range []struct {
+		name, md string
+		write    func(Store) error
+	}{
+		{"add", md + glossary, func(s Store) error {
+			_, err := s.Add(Umbrella, GlossaryTopic, "Slot", "a seat", "2026-01-02", "")
+			return err
+		}},
+		{"amend", md + glossary, func(s Store) error {
+			_, _, err := s.Amend(Umbrella, false, GlossaryTopic, "a standing agent", "in its own worktree")
+			return err
+		}},
+		{"move a bullet", md + glossary, func(s Store) error {
+			_, err := s.RenameTopic(Umbrella, "Arch", GlossaryTopic, "bullet")
+			return err
+		}},
+		{"rename a topic", md, func(s Store) error {
+			_, err := s.RenameTopic(Umbrella, "Arch", GlossaryTopic, "")
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := lockedStore(t)
+			writeBullets(t, s, tc.md)
+			if err := tc.write(s); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "rota glossary write") {
+				t.Errorf("err = %v, want ErrInvalid naming rota glossary write", err)
+			}
+			km, _ := s.KnowledgePath(Umbrella)
+			if got := mustRead(t, km); got != tc.md {
+				t.Errorf("file changed:\n%s", got)
+			}
+		})
+	}
+}
+
 // A write that provides --not replaces the Not list; an empty value clears it
 // and an omitted flag leaves it alone.
 func TestGlossaryWriteNotsReplaceOrClear(t *testing.T) {

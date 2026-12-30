@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/strutil"
@@ -35,6 +36,9 @@ type Store struct {
 	Now func() time.Time
 	// Today is the clock that dates new entries; nil falls back to Now.
 	Today func() time.Time
+	// Git finds the main checkout, whose .rota/ holds the hit buffer of every
+	// worktree; nil keeps the buffer under Root.
+	Git git.Runner
 	// Config returns the merged project config; nil is no config (the schema defaults).
 	Config func(root string) any
 }

@@ -174,7 +174,7 @@ State travels with the repo, so collaborators share the same `BACKLOG.md`, `KNOW
 | `.rota/train-cache.json` | Per-developer merge train verdict cache; keyed by local shas, so tracked it would only churn |
 | `.rota/receipts.json` | Per-developer request-id receipts of the round verbs; a retry returns the first result, so it is machine-local state |
 | `.rota/workers.json` | Per-developer worker slot registry (tab handles, account config dirs, claims); machine-specific |
-| `.rota/**/knowledge-hits.jsonl*` | Per-developer buffer of `rota knowledge hit`; keeps a consulted bullet from dirtying the tracked sidecar. `rota knowledge tier fold` applies it and empties it |
+| `.rota/**/knowledge-hits.jsonl*` | Per-developer buffer of `rota knowledge hit`, kept in the main checkout for all its worktrees; keeps a consulted bullet from dirtying the tracked sidecar. `rota knowledge tier fold` applies it and empties it |
 | `.rota/**/*.proof` | File-mode proof rows of one item (`rota proof record`), beside its detail file. Kept off the tree so recording proof never dirties a worktree, so file-mode proof is not in git history |
 | `.rota/**/*.lock` | Transient advisory lockfiles guarding sidecar read-modify-write |
 

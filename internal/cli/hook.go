@@ -417,7 +417,7 @@ func hookGuard(c *Ctx, args []string) (Result, error) {
 
 // hookGuardFor consumes the setup snapshot without re-reading cwd or identity.
 func hookGuardFor(c *Ctx, hc hookContext) (Result, error) {
-	st := knowledge.Store{Root: hc.root, Repos: repos.Paths(hc.root), Config: func(root string) any {
+	st := knowledge.Store{Root: hc.root, Repos: repos.Paths(hc.root), Git: c.deps().Git, Config: func(root string) any {
 		if root == hc.root {
 			return hc.cfg
 		}

@@ -1,16 +1,22 @@
 package knowledge
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/l4ci/rota/internal/bulletfmt"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/rotastate"
+	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/section"
 )
 
 // HitsFile is the gitignored, per-developer buffer of hits not yet folded into
@@ -25,12 +31,44 @@ type pendingHit struct {
 	Date  string `json:"date"`
 }
 
-// HitsPath is the hit buffer of scope.
+// ErrLinkedWorktree: a fold in a linked worktree would move the hits of every
+// checkout into one branch's sidecar.
+var ErrLinkedWorktree = errors.New("linked worktree")
+
+// hitsRoot is the project root whose .rota/ holds the hit buffer: this project
+// in the main checkout, because a linked worktree's own .rota/ is deleted with
+// it. Root itself when there is no git repository or no .rota/ over there.
+func (s Store) hitsRoot() string {
+	if s.Git == nil {
+		return s.Root
+	}
+	ctx := context.Background()
+	main, ok, err := rotastate.MainCheckoutVia(ctx, s.Git, s.Root)
+	if err != nil || !ok {
+		return s.Root
+	}
+	// A project below the repository top keeps its place in the main checkout.
+	prefix, err := s.Git(ctx, s.Root, "rev-parse", "--show-prefix")
+	if err != nil || prefix.ExitCode != 0 {
+		return s.Root
+	}
+	root := filepath.Join(main, strings.TrimSpace(prefix.Stdout))
+	there, err := os.Stat(rotatree.Dir(root))
+	if err != nil || !there.IsDir() {
+		return s.Root
+	}
+	if here, err := os.Stat(rotatree.Dir(s.Root)); err == nil && os.SameFile(here, there) {
+		return s.Root
+	}
+	return root
+}
+
+// HitsPath is the hit buffer of scope, one per repository (see hitsRoot).
 func (s Store) HitsPath(scope string) (string, error) {
 	if err := s.check(scope); err != nil {
 		return "", err
 	}
-	return filepath.Join(s.dir(scope), HitsFile), nil
+	return filepath.Join(Store{Root: s.hitsRoot()}.dir(scope), HitsFile), nil
 }
 
 // readPending returns the buffered hits in order and how many lines it
@@ -62,6 +100,46 @@ func bumpHit(sc *Sidecar, h pendingHit, threshold int, contradicted map[[2]strin
 		promoted = true
 	}
 	return e, promoted, false, nil
+}
+
+// hitOwners maps a hit's identity to the title its bullet has now.
+type hitOwners map[[2]string]string
+
+// hitOwners reads scope's current bullets. A hit is checked against its bullet
+// when it is buffered and again here, because a pull can remove or retitle the
+// bullet in between.
+func (s Store) hitOwners(scope string) (hitOwners, error) {
+	km, err := s.KnowledgePath(scope)
+	if err != nil {
+		return nil, err
+	}
+	content, err := ReadFile(km)
+	if err != nil {
+		return nil, err
+	}
+	m := hitOwners{}
+	for _, t := range section.Topics(content) {
+		for _, b := range bulletfmt.Bullets(t.Body) {
+			if folded := contraKey(t.Name, b.Title); m[folded] == "" {
+				m[folded] = b.Title
+			}
+			m[[2]string{t.Name, b.Title}] = b.Title // an exact title wins over a case variant
+		}
+	}
+	return m, nil
+}
+
+// resolve gives h the stored title of its bullet; false means no bullet holds it.
+func (m hitOwners) resolve(h pendingHit) (pendingHit, bool) {
+	title := m[[2]string{h.Topic, h.Title}]
+	if title == "" {
+		title = m[contraKey(h.Topic, h.Title)]
+	}
+	if title == "" {
+		return h, false
+	}
+	h.Title = title
+	return h, true
 }
 
 func (s Store) contradicted() (map[[2]string]bool, error) {
@@ -230,7 +308,15 @@ func (s Store) effective(scope string) (*Sidecar, error) {
 		if err != nil {
 			return nil, err
 		}
+		owners, err := s.hitOwners(scope)
+		if err != nil {
+			return nil, err
+		}
 		for _, h := range hits {
+			h, owned := owners.resolve(h)
+			if !owned {
+				continue // the fold drops it
+			}
 			if err := sc.checkIdentity(h.Topic, h.Title); err != nil {
 				// Leave this hit buffered; a read of its owner still refuses through Get.
 				// Replaying it must not prevent an unrelated key from being read.
@@ -249,6 +335,7 @@ type FoldResult struct {
 	Hits    int  // buffered hits applied
 	Changed bool // the tracked sidecar was rewritten
 	Skipped int  // buffer lines dropped as malformed
+	Dropped int  // hits dropped because no bullet holds their title
 }
 
 // claim renames the live buffer to a uniquely named claimed file, so hits
@@ -269,15 +356,64 @@ func claim(hp string) (string, error) {
 	return dst, nil
 }
 
-// FoldHits applies hits whose owners are unambiguous and keeps the others
-// buffered for repair. A receipt atomically records applied counts and any
-// remainder before the claimed file is rewritten; recovery never replays the
-// applied hits or loses the remainder.
+// foldBeforeEdit folds the hits an edit of a bullet's identity or tier would
+// strand. A linked worktree leaves the shared buffer to the main checkout's fold.
+func (s Store) foldBeforeEdit(scope string) error {
+	if _, err := s.FoldHits(scope); err != nil && !errors.Is(err, ErrLinkedWorktree) {
+		return err
+	}
+	return nil
+}
+
+// refuseSharedHits refuses in a linked worktree while the main checkout's
+// buffer holds hits for the bullet with this stored title.
+func (s Store) refuseSharedHits(scope, topic, title string) error {
+	root := s.hitsRoot()
+	if root == s.Root {
+		return nil
+	}
+	p, err := s.TierPath(scope)
+	if err != nil {
+		return err
+	}
+	sc, err := LoadSidecar(p)
+	if err != nil {
+		return err
+	}
+	hp, err := s.HitsPath(scope)
+	if err != nil {
+		return err
+	}
+	hits, err := unfoldedHits(sc, hp)
+	if err != nil {
+		return err
+	}
+	owners, err := s.hitOwners(scope)
+	if err != nil {
+		return err
+	}
+	for _, h := range hits {
+		if h, owned := owners.resolve(h); owned && h.Topic == topic && h.Title == title {
+			return fmt.Errorf("%w: buffered hits for '%s' would promote it again; set the tier in the main checkout: %s", ErrLinkedWorktree, title, root)
+		}
+	}
+	return nil
+}
+
+// FoldHits applies hits whose owners are unambiguous, drops hits no bullet
+// holds and keeps the ambiguous ones buffered for repair. It reads KNOWLEDGE.md
+// without its lock, which the identity edits that call it already hold. A
+// receipt atomically records applied counts and any remainder before the claimed
+// file is rewritten; recovery never replays the applied hits or loses the
+// remainder. A linked worktree is refused with ErrLinkedWorktree.
 func (s Store) FoldHits(scope string) (FoldResult, error) {
 	var res FoldResult
 	p, err := s.TierPath(scope)
 	if err != nil {
 		return res, err
+	}
+	if root := s.hitsRoot(); root != s.Root {
+		return res, fmt.Errorf("%w: hits are folded in the main checkout, not in a linked worktree; run the fold in %s", ErrLinkedWorktree, root)
 	}
 	hp, err := s.HitsPath(scope)
 	if err != nil {
@@ -324,6 +460,10 @@ func (s Store) FoldHits(scope string) (FoldResult, error) {
 		if err != nil {
 			return err
 		}
+		owners, err := s.hitOwners(scope)
+		if err != nil {
+			return err
+		}
 		th := s.PromoteThreshold()
 		for _, c := range pending {
 			name := filepath.Base(c)
@@ -336,8 +476,13 @@ func (s Store) FoldHits(scope string) (FoldResult, error) {
 			var remaining []pendingHit
 			if err := Update(p, func(sc *Sidecar) (bool, error) {
 				for _, h := range hits {
+					h, owned := owners.resolve(h)
 					if err := sc.checkIdentity(h.Topic, h.Title); err != nil {
 						remaining = append(remaining, h)
+						continue
+					}
+					if !owned {
+						res.Dropped++
 						continue
 					}
 					if _, _, _, err := bumpHit(sc, h, th, cm); err != nil {
