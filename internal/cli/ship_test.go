@@ -14,6 +14,7 @@ import (
 
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/golden"
+	"github.com/l4ci/rota/internal/initproj"
 	"github.com/l4ci/rota/internal/tracker"
 )
 
@@ -1113,6 +1114,54 @@ func TestShipUndoRefusesUserChangeBesideBacklog(t *testing.T) {
 	}
 	if gittest.Run(t, root, "rev-parse", "HEAD") != head || !reflect.DeepEqual(shipTree(t, root), before) {
 		t.Error("a refused undo changed the repository")
+	}
+}
+
+// oldIgnoreWorktrees is a project with worktree isolation whose .gitignore was
+// written before rota ignored .claude/worktrees/, with B01 and B02 started.
+func oldIgnoreWorktrees(t *testing.T) (root string) {
+	t.Helper()
+	root = workRepo(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
+	write(t, filepath.Join(root, ".gitignore"), strings.ReplaceAll(initproj.MergeGitignore("", false), ".claude/worktrees/\n", ""))
+	write(t, filepath.Join(root, ".rota", "BACKLOG.md"), "# TODO\n\n## Bugs\n- **[B01] [P1] First.** x\n- **[B02] [P1] Second.** x\n\n## Completed\n")
+	gittest.Run(t, root, "commit", "-q", "-am", "items")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B02")
+	if s := gittest.Run(t, root, "status", "--porcelain"); s != "?? .claude/" {
+		t.Fatalf("the worktrees are not the only untracked files: %q", s)
+	}
+	return root
+}
+
+// Another cycle's open worktree is not a user change, so it does not stop the
+// undo and survives it. A loose file beside it is one, and is the only path named.
+func TestShipUndoBesideOpenWorktree(t *testing.T) {
+	root := oldIgnoreWorktrees(t)
+	pre := gittest.Run(t, root, "rev-parse", "HEAD")
+	const first, second = ".claude/worktrees/rota/b01-first", ".claude/worktrees/rota/b02-second"
+	shipCommit(t, filepath.Join(root, first), "impl.txt", "fix: first [B01]", "")
+	finishProve(t, root, "B01")
+	if o := trRunWith(t, finishDeps(""), root, "merge: B01\n", "ship", "merge", "rota/b01-first", "--body-file", "-"); o.code != 0 {
+		t.Fatalf("ship merge: %+v", o)
+	}
+	finishRun(t, finishDeps(""), root, 0, "rota/b01-first")
+
+	notes := filepath.Join(root, ".claude", "worktrees", "notes.md")
+	write(t, notes, "mine\n")
+	if o := trRunWith(t, workDeps(""), root, "", "ship", "undo"); o.code != 4 || !strings.Contains(o.stderr, "uncommitted changes in .claude/worktrees/notes.md\n") {
+		t.Errorf("beside a loose file: %+v", o)
+	}
+	if err := os.Remove(notes); err != nil {
+		t.Fatal(err)
+	}
+	if d := runOKWith(t, workDeps(""), root, 0, "ship", "undo", "--apply"); !reflect.DeepEqual(list(d, "restored"), []any{"B01"}) {
+		t.Errorf("restored %v", get(d, "restored"))
+	}
+	if got := gittest.Run(t, root, "rev-parse", "HEAD"); got != pre {
+		t.Errorf("HEAD is %s, want %s", got, pre)
+	}
+	if got := gittest.Run(t, filepath.Join(root, second), "rev-parse", "--abbrev-ref", "HEAD"); got != "rota/b02-second" {
+		t.Errorf("the open worktree is on %q", got)
 	}
 }
 

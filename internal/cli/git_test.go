@@ -121,6 +121,37 @@ func TestGitGuardCleanRefusesBacklogFiles(t *testing.T) {
 	}
 }
 
+// An open cycle's worktree is not a user change, from any directory of the
+// project. A loose file beside it and a worktree in the index are.
+func TestGitGuardCleanBesideOpenWorktree(t *testing.T) {
+	root := oldIgnoreWorktrees(t)
+	guard := func(dir, state string, code int) {
+		t.Helper()
+		if o := trRun(t, dir, "", "git", "guard", "clean"); o.code != code {
+			t.Errorf("%s: %+v, want exit %d", state, o, code)
+		}
+	}
+	guard(root, "open worktrees", 0)
+	guard(filepath.Join(root, ".rota"), "open worktrees, from a subdirectory", 0)
+	notes := filepath.Join(root, ".claude", "worktrees", "notes.md")
+	write(t, notes, "mine\n")
+	guard(root, "loose file", ExitFailed)
+	if err := os.Remove(notes); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, root, "add", ".claude/worktrees/rota/b01-first")
+	guard(root, "worktree in the index", ExitFailed)
+}
+
+// The umbrella walk applies the same rule to each sub-repo.
+func TestGitGuardCleanUmbrellaBesideOpenWorktree(t *testing.T) {
+	u := umbrella(t)
+	web := filepath.Join(u, "web")
+	gittest.Run(t, web, "worktree", "add", "-q", "-b", "rota/b01", ".claude/worktrees/rota/b01")
+	runGitCases(t, []gitCase{{name: "worktree in web", dir: u, args: []string{"git", "guard", "clean"}, code: 1,
+		data: map[string]any{"clean": false, "greenfield": false, "dirtyRepos": []any{"ghost (not a git repo at ghost)"}}}})
+}
+
 func TestGitGuardClean(t *testing.T) {
 	d := t.TempDir()
 	clean := newRepo(t, d, "clean", "main")

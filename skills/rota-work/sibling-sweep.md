@@ -9,6 +9,8 @@ Exit 1 from `rota git guard clean` (dirty tree): if **every** dirty path in `git
 - the target item's own fresh artifacts from the `/rota-brainstorm` → `/rota-plan` → `/rota-work` chain (file backend): `.rota/designs/<ID>.md` and `.rota/plans/<milestone>-<ID>.md` (e.g. `.rota/designs/B07.md` and `.rota/plans/M01-B07.md`). File plans always require a milestone; the item ID is `B07` in both paths. Match the target's ID exactly: another item's or a slice's design/plan is a user change. Commit them as `chore: capture <ID> design` / `chore: capture <ID> plan` (one commit each, or one `chore: capture <ID> design and plan`), or
 - the files rota's own backlog verbs wrote (file backend): `.rota/BACKLOG.md`, `.rota/ARCHIVE.md`, `.rota/counters.json`, `.rota/{bugs,features,tasks}/<ID>.md` and `.rota/milestones/<MID>.md`. Commit them as `chore: record backlog changes`.
 
+An untracked directory that `git worktree list` names is another cycle's checkout, not a change: the guard skips it. Leave it in place, never stage it.
+
 Stage by name:
 
 ```bash

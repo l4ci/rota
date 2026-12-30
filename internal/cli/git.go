@@ -5,6 +5,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/config"
@@ -243,6 +245,56 @@ func gitBase(c *Ctx, args []string) (Result, error) {
 	return Result{Data: jsonx.Obj("base", base), Text: base}, nil
 }
 
+// uncommitted reads the root of r's work tree and its uncommitted paths relative
+// to that root, each untracked file by name. It leaves out the repository's own
+// untracked linked worktrees: a project whose .gitignore predates the worktree
+// line shows each open cycle's worktree, and that is not a user change.
+func uncommitted(ctx context.Context, r git.Repo, statusArgs ...string) (top string, paths []string, err error) {
+	top, ok, err := r.Toplevel(ctx)
+	if err != nil {
+		return "", nil, gitErr(err)
+	}
+	if !ok {
+		return "", nil, Unavailable("git could not name the work tree root of %s", r.Dir)
+	}
+	res, err := r.Run(ctx, append([]string{"status", "--porcelain", "-z", "-uall"}, statusArgs...)...)
+	if err != nil {
+		return "", nil, gitErr(err)
+	}
+	if res.ExitCode != 0 {
+		return "", nil, Unavailable("git status failed: %s", strings.TrimSpace(res.Stderr))
+	}
+	paths = git.StatusPaths(res.Stdout)
+	if len(paths) == 0 {
+		return top, nil, nil
+	}
+	wts, err := r.Run(ctx, "worktree", "list", "--porcelain")
+	if err != nil {
+		return "", nil, gitErr(err)
+	}
+	if wts.ExitCode != 0 {
+		return "", nil, Unavailable("git worktree list failed: %s", strings.TrimSpace(wts.Stderr))
+	}
+	linked := map[string]bool{}
+	for _, w := range git.ParseWorktrees(wts.Stdout) {
+		linked[filepath.Clean(w.Path)] = true
+	}
+	// Only an untracked directory ends in "/": a worktree in the index is a change.
+	return top, slices.DeleteFunc(paths, func(p string) bool {
+		return strings.HasSuffix(p, "/") && linked[filepath.Join(top, p)]
+	}), nil
+}
+
+// guardDirty is Repo.Dirty by the rule of uncommitted. Dirty answers first, so
+// a user's status.showUntrackedFiles still counts.
+func guardDirty(ctx context.Context, r git.Repo) (dirty, ok bool, err error) {
+	if dirty, ok, err = r.Dirty(ctx); !dirty {
+		return false, ok, err
+	}
+	_, paths, err := uncommitted(ctx, r)
+	return len(paths) > 0, err == nil, err
+}
+
 func gitGuardClean(fs *flag.FlagSet) RunFunc {
 	context_ := fs.String("context", "this command", "what the check guards, for the message")
 	return func(c *Ctx, args []string) (Result, error) {
@@ -266,7 +318,7 @@ func gitGuardClean(fs *flag.FlagSet) RunFunc {
 			return Result{}, gitErr(err)
 		}
 		if isRepo {
-			dirty, _, err := r.Dirty(ctx)
+			dirty, _, err := guardDirty(ctx, r)
 			if err != nil {
 				return Result{}, gitErr(err)
 			}
@@ -294,7 +346,7 @@ func gitGuardClean(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		for _, repo := range list {
-			d, ok, err := c.deps().Repo(repo.Path).Dirty(ctx)
+			d, ok, err := guardDirty(ctx, c.deps().Repo(repo.Path))
 			switch {
 			case err != nil && errors.Is(err, git.ErrNoGit):
 				return Result{}, gitErr(err)

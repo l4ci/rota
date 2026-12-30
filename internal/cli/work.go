@@ -317,38 +317,17 @@ func workClaims(be backlog.Backend, items []*workItem, branch string) (changed b
 }
 
 // workClassify splits the dirty paths into tool siblings, rota's own backlog
-// files, per-item design and plan artifacts, and everything else. The repository's own untracked
-// linked worktrees are left out. r.Dir is the work tree root.
+// files, per-item design and plan artifacts, and everything else. r.Dir is the
+// work tree root.
 func workClassify(ctx context.Context, r git.Repo, ids []string) (tool, own []string, artifacts map[string][]string, user []string, err error) {
 	artifacts = map[string][]string{}
-	res, err := r.Run(ctx, "status", "--porcelain", "-z", "-uall")
+	_, paths, err := uncommitted(ctx, r)
 	if err != nil {
-		return nil, nil, nil, nil, gitErr(err)
+		return nil, nil, nil, nil, err
 	}
-	if res.ExitCode != 0 {
-		return nil, nil, nil, nil, Unavailable("git status failed: %s", strings.TrimSpace(res.Stderr))
-	}
-	paths := git.StatusPaths(res.Stdout)
 	if len(paths) == 0 {
 		return nil, nil, artifacts, nil, nil
 	}
-	// A project whose .gitignore predates the worktree line shows each earlier
-	// cycle's worktree as an untracked directory; it is not a user change.
-	wts, err := r.Run(ctx, "worktree", "list", "--porcelain")
-	if err != nil {
-		return nil, nil, nil, nil, gitErr(err)
-	}
-	if wts.ExitCode != 0 {
-		return nil, nil, nil, nil, Unavailable("git worktree list failed: %s", strings.TrimSpace(wts.Stderr))
-	}
-	linked := map[string]bool{}
-	for _, w := range git.ParseWorktrees(wts.Stdout) {
-		linked[filepath.Clean(w.Path)] = true
-	}
-	// Only an untracked directory ends in "/": a worktree in the index is a change.
-	paths = slices.DeleteFunc(paths, func(p string) bool {
-		return strings.HasSuffix(p, "/") && linked[filepath.Join(r.Dir, p)]
-	})
 	lsr, err := r.Run(ctx, "ls-files", "-z")
 	if err != nil {
 		return nil, nil, nil, nil, gitErr(err)

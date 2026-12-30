@@ -604,7 +604,8 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		}
 		root := rootOrDir(dir)
 		g := shipGitRunner{c, dir}
-		top, dirty, err := undoTree(ctx, c.deps().Repo(dir))
+		// Both sides of a rename: the reset touches both.
+		top, dirty, err := uncommitted(ctx, c.deps().Repo(dir), "--no-renames")
 		if err != nil {
 			return Result{}, err
 		}
@@ -663,26 +664,6 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 		data.Set("changed", true)
 		return Result{Data: data, Text: text}, nil
 	}
-}
-
-// undoTree reads the root of r's work tree and its uncommitted paths relative to
-// that root: each untracked file by name, and both sides of a rename.
-func undoTree(ctx context.Context, r git.Repo) (top string, dirty []string, err error) {
-	top, ok, err := r.Toplevel(ctx)
-	if err != nil {
-		return "", nil, gitErr(err)
-	}
-	if !ok {
-		return "", nil, Unavailable("git could not name the work tree root of %s", r.Dir)
-	}
-	res, err := r.Run(ctx, "status", "--porcelain", "-z", "-uall", "--no-renames")
-	if err != nil {
-		return "", nil, gitErr(err)
-	}
-	if res.ExitCode != 0 {
-		return "", nil, Unavailable("git status failed: %s", strings.TrimSpace(res.Stderr))
-	}
-	return top, git.StatusPaths(res.Stdout), nil
 }
 
 // shipPlan is the block ship undo prints before it changes anything.
