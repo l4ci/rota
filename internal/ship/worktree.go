@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/l4ci/rota/internal/blockedby"
+	"github.com/l4ci/rota/internal/debugsession"
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/repos"
@@ -62,15 +63,16 @@ func ClearWorktree(g Git, branch string, at Checkout) error {
 	}
 	// Include ignored files: git worktree remove otherwise silently deletes
 	// ignored scratch files. Never use --force, including after this check.
-	// Only rota's lock sidecars are skipped, since they hold no content; its
-	// other ignored files can be the only copy of notes or of a verdict.
+	// Only rota's lock sidecars and debug marker are skipped, since they hold no
+	// content; its other ignored files can be the only copy of notes or a verdict.
 	dirty, err := outAs(g, "status "+wt, "-C", wt, "status", "--porcelain", "--untracked-files=all", "--ignored", "-z")
 	if err != nil {
 		return err
 	}
 	if slices.ContainsFunc(strings.Split(dirty, "\x00"), func(entry string) bool {
 		file, ignored := strings.CutPrefix(entry, "!! ")
-		return strings.TrimSpace(entry) != "" && !(ignored && fsio.IsLockSidecar(file) && strings.Contains("/"+file, "/"+rotatree.RelPrefix))
+		empty := fsio.IsLockSidecar(file) && strings.Contains("/"+file, "/"+rotatree.RelPrefix) || debugsession.IsMarker(filepath.Join(wt, file))
+		return strings.TrimSpace(entry) != "" && !(ignored && empty)
 	}) {
 		return &Refusal{By: blockedby.Worktree, Msg: "worktree has uncommitted or ignored files: " + wt, Hint: "preserve the files before retrying ship merge"}
 	}

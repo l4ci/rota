@@ -198,6 +198,46 @@ func TestShipMergeSeesAFailRecordedInTheCycleWorktree(t *testing.T) {
 	}
 }
 
+// Closing a debug session leaves only the .gitignore rota wrote beside it, so
+// nothing is left to preserve. An open session, or a marker someone edited, is.
+func TestShipMergeAfterADebugSessionInTheCycleWorktree(t *testing.T) {
+	for name, tc := range map[string]struct {
+		open   bool
+		marker string
+		code   int
+	}{
+		"closed":        {code: 0},
+		"open":          {open: true, code: ExitRefused},
+		"edited marker": {marker: "*\n# keep\n", code: ExitRefused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, branch, wt := cycleWorktree(t)
+			if o := trRunWith(t, workDeps(""), wt, "## Symptom\n", "debug", "session", "put", "fix-1", "--body-file", "-"); o.code != 0 {
+				t.Fatalf("session put: %+v", o)
+			}
+			marker := filepath.Join(wt, ".rota", "debug", ".gitignore")
+			if _, err := os.Stat(marker); err != nil {
+				t.Fatalf("the session was not kept in the worktree: %v", err)
+			}
+			if !tc.open {
+				if o := trRunWith(t, workDeps(""), wt, "", "debug", "session", "rm", "fix-1"); o.code != 0 {
+					t.Fatalf("session rm: %+v", o)
+				}
+			}
+			if tc.marker != "" {
+				write(t, marker, tc.marker)
+			}
+			o := trRunWith(t, workDeps(""), root, "merge: work", "ship", "merge", branch, "--body-file", "-", "--json")
+			if o.code != tc.code || (tc.code != 0) != strings.Contains(o.stdout, `"blockedBy": "worktree"`) {
+				t.Errorf("ship merge: %+v", o)
+			}
+			if _, err := os.Stat(wt); os.IsNotExist(err) != (tc.code == 0) {
+				t.Errorf("worktree after exit %d: %v", o.code, err)
+			}
+		})
+	}
+}
+
 // Rota's gitignored files in the worktree can hold the only copy of someone's
 // notes, or a FAIL an older rota stored there: the merge must not delete them.
 func TestShipMergeKeepsRotaStateLeftInTheCycleWorktree(t *testing.T) {
