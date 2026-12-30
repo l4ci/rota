@@ -892,7 +892,7 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 	needSettle := false
 	for i, t := range targets {
 		s := &samples[i]
-		targets[i].relayObserved = t.relayPending > 0 && relayMarkerVisible(s.pane.Text, lines, t.relayPending)
+		targets[i].relayObserved = t.relayObserved || t.relayPending > 0 && relayMarkerVisible(s.pane.Text, lines, t.relayPending)
 		s.unsent = t.unsent && t.relayPending == 0 && !t.eventAfterDispatch()
 		needSettle = needSettle || !s.finished
 	}

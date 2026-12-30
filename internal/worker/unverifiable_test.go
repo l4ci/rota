@@ -180,32 +180,128 @@ func TestWaitOnEventsReturnsAnUnverifiableSlotWhenItComesDue(t *testing.T) {
 }
 
 // flakyStatusHost answers its first Status call as unverifiable and every
-// later one as working: one probe lost contact, the next one did not.
+// later one as set: one probe lost contact, the next one did not.
 type flakyStatusHost struct {
 	watcherHost
 	mu    sync.Mutex
 	calls int
+	lost  string // what the pane reads until contact is back
+}
+
+func (f *flakyStatusHost) ReadPane(ctx context.Context, slot, handle string, lines int) (host.PaneRead, error) {
+	read, err := f.watcherHost.ReadPane(ctx, slot, handle, lines)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.calls == 0 {
+		read.Text = f.lost
+	}
+	return read, err
 }
 
 func (f *flakyStatusHost) Capabilities() host.Capabilities { return host.CapabilitiesOf(f) }
-func (f *flakyStatusHost) Status(context.Context, string, string) host.AgentStatus {
+func (f *flakyStatusHost) Status(ctx context.Context, slot, handle string) host.AgentStatus {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	if f.calls == 1 {
 		return host.AgentStatus{State: host.StatusUnverifiable, Reason: "host-unreachable"}
 	}
-	return host.AgentStatus{State: "working"}
+	return f.watcherHost.Status(ctx, slot, handle)
+}
+
+const lostAfter = 30 * time.Minute
+
+// lostSlot is a slot out of contact for longer than lostAfter, whose host
+// answers again on the second probe with the given native status.
+func lostSlot(t *testing.T, text string, native host.AgentStatus, before func(*Slot)) (string, *flakyStatusHost, Env) {
+	t.Helper()
+	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
+	h := &flakyStatusHost{watcherHost: watcherHost{newWaitHost("herdr")}}
+	h.set("w1", text, native)
+	e := envWith(h)
+	if err := Update(dir, func(d *Doc) {
+		s := d.Slot("w1")
+		if before != nil {
+			before(s)
+		}
+		s.Raw().Set("state", "unverifiable")
+		s.Raw().Set("activeAt", stamp.Format(e.Now().Add(-40*time.Minute)))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return dir, h, e
 }
 
 // #5369 AC-3: a slot one probe reports unverifiable past the threshold is
 // probed again before the wait returns it; a live second read ends it.
 func TestWaitProbesAnOverdueUnverifiableSlotAgainBeforeReturningIt(t *testing.T) {
-	dir := waitProject(t, 1, map[string]string{"w1": "w9:t1"})
-	h := &flakyStatusHost{watcherHost: watcherHost{newWaitHost("herdr")}}
-	h.set("w1", "working...\n", host.AgentStatus{})
-	e := envWith(h)
-	after := 30 * time.Minute
+	dir, h, e := lostSlot(t, "working...\n", working, nil)
+	res, err := e.Wait(bg, dir, WaitOpts{Timeout: 200 * time.Millisecond, UnverifiableAfter: lostAfter})
+	if err != nil || !res.TimedOut {
+		t.Fatalf("one lost probe was reported: %+v %v", res, err)
+	}
+	if h.calls < 2 {
+		t.Errorf("status probed %d times, want a second probe before reporting", h.calls)
+	}
+}
+
+// The second probe's row and what it proves about the question belong together:
+// a returned question that the live pane still shows is neither news nor answered.
+func TestWaitSecondProbeKeepsAReturnedQuestion(t *testing.T) {
+	ask := func(s *Slot) {
+		s.SetEvent(EventQuestion, "Which next?", stamp.Format(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+		s.markEvent("returned", true)
+	}
+	for name, text := range map[string]string{"idle": "", "asked line": askedLine} {
+		t.Run(name, func(t *testing.T) {
+			dir, h, e := lostSlot(t, text, resting, ask)
+			res, err := e.Wait(bg, dir, WaitOpts{Timeout: 200 * time.Millisecond, UnverifiableAfter: lostAfter})
+			if err != nil || !res.TimedOut {
+				t.Errorf("a returned question woke the wait again: %+v %v", res, err)
+			}
+			if h.calls < 2 {
+				t.Errorf("status probed %d times, want a second probe", h.calls)
+			}
+			if s := LoadRegistryTolerant(dir).Slot("w1"); !HasQuestion(s) || s.Event().Body != "Which next?" {
+				t.Errorf("the open question is gone: %+v", s.Event())
+			}
+		})
+	}
+	t.Run("new sentinel", func(t *testing.T) {
+		dir, h, e := lostSlot(t, "ROTA-DONE w1 "+newPRURL+"\n", resting, ask)
+		res, err := e.Wait(bg, dir, WaitOpts{Timeout: 5 * time.Second, UnverifiableAfter: lostAfter})
+		if err != nil || res.State != StateDone || res.Evidence != newPRURL {
+			t.Errorf("a new done must wake the wait: %+v %v", res, err)
+		}
+		if h.calls < 2 {
+			t.Errorf("status probed %d times, want a second probe", h.calls)
+		}
+		if HasQuestion(LoadRegistryTolerant(dir).Slot("w1")) {
+			t.Error("a new done did not retire the question")
+		}
+	})
+}
+
+// A pane that moves during the second probe under an idle status sends no event
+// when it rests, so the wait must classify it again by itself (#211).
+func TestWaitRechecksAPaneThatMovedOnTheSecondProbe(t *testing.T) {
+	dir, h, e := lostSlot(t, "", resting, nil)
+	captures := 0
+	h.onCapture = func(string) {
+		if captures++; captures == 4 { // the second probe's second read
+			h.set("w1", "finished\n", resting)
+		}
+	}
+	res, err := e.Wait(bg, dir, WaitOpts{Timeout: 2 * time.Second, UnverifiableAfter: lostAfter})
+	if err != nil || res.State != StateIdle || res.Source != SourcePoll {
+		t.Errorf("want IDLE from a re-check, got %+v %v", res, err)
+	}
+}
+
+// A relay line only the first probe saw was still seen in this pass.
+func TestWaitSecondProbeKeepsASeenRelayLine(t *testing.T) {
+	dir, h, e := lostSlot(t, "scrolled past it\n", working, nil)
+	relayRaceSlot(t, dir, 1)
 	if err := Update(dir, func(d *Doc) {
 		s := d.Slot("w1")
 		s.Raw().Set("state", "unverifiable")
@@ -213,11 +309,11 @@ func TestWaitProbesAnOverdueUnverifiableSlotAgainBeforeReturningIt(t *testing.T)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.Wait(bg, dir, WaitOpts{Timeout: 200 * time.Millisecond, UnverifiableAfter: after})
-	if err != nil || !res.TimedOut {
-		t.Fatalf("one lost probe was reported: %+v %v", res, err)
+	h.lost = relayEcho(1)
+	if res, err := e.Wait(bg, dir, WaitOpts{Timeout: 200 * time.Millisecond, UnverifiableAfter: lostAfter}); err != nil || !res.TimedOut {
+		t.Fatalf("%+v %v", res, err)
 	}
-	if h.calls < 2 {
-		t.Errorf("status probed %d times, want a second probe before reporting", h.calls)
+	if h.calls < 2 || !LoadRegistryTolerant(dir).Slot("w1").RelayMarkerSeen() {
+		t.Errorf("after %d probes the seen relay line was not recorded", h.calls)
 	}
 }
