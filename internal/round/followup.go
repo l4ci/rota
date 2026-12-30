@@ -53,15 +53,18 @@ func isBotLogin(login string) bool { return botLogin.MatchString(strings.ToLower
 // stranger comments and a review-bounce ride along in the mail; approvals,
 // verdicts and other marked comments are not review input. A record without a cursor (queued before cursors were kept)
 // or whose PR is not open is skipped. A PR the forge cannot read is skipped
-// with a warning, so one bad PR does not hold the others.
-func (e Env) FollowUps(ctx context.Context, root string, f ReviewForge) ([]FollowUp, []string, error) {
+// with a warning, so one bad PR does not hold the others; unread names it, since
+// input may wait on it.
+func (e Env) FollowUps(ctx context.Context, root string, f ReviewForge) (out []FollowUp, unread, warns []string, err error) {
 	reg, err := worker.LoadRegistry(root)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	trust := worker.NewMarkerTrust(ctx, f)
-	var out []FollowUp
-	var warns []string
+	failed := func(pr string, err error) {
+		unread = append(unread, pr)
+		warns = append(warns, fmt.Sprintf("follow-up poll of %s: %v", pr, err))
+	}
 	for _, q := range reg.PRs() {
 		if q.ReviewSeen == "" {
 			continue
@@ -72,7 +75,7 @@ func (e Env) FollowUps(ctx context.Context, root string, f ReviewForge) ([]Follo
 		}
 		info, err := f.PRView(ctx, n)
 		if err != nil {
-			warns = append(warns, fmt.Sprintf("follow-up poll of %s: %v", q.PR, err))
+			failed(q.PR, err)
 			continue
 		}
 		if !strings.EqualFold(info.State, "OPEN") {
@@ -80,7 +83,7 @@ func (e Env) FollowUps(ctx context.Context, root string, f ReviewForge) ([]Follo
 		}
 		b, err := worker.PendingReview(ctx, f, q.ReviewSlot(), nil, info.HeadSHA, e.Now())
 		if err != nil {
-			warns = append(warns, fmt.Sprintf("follow-up poll of %s: %v", q.PR, err))
+			failed(q.PR, err)
 			continue
 		}
 		u := FollowUp{Issue: q.Issue, PR: q.PR, From: q.From, Head: info.HeadSHA, Seen: q.ReviewSeen, Batch: b}
@@ -91,7 +94,7 @@ func (e Env) FollowUps(ctx context.Context, root string, f ReviewForge) ([]Follo
 			}
 			w, err := trust.Writer(it.Author)
 			if err != nil {
-				warns = append(warns, fmt.Sprintf("follow-up poll of %s: %v", q.PR, err))
+				failed(q.PR, err)
 				u.Humans = nil
 				break
 			}
@@ -110,7 +113,7 @@ func (e Env) FollowUps(ctx context.Context, root string, f ReviewForge) ([]Follo
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
-	return out, warns, nil
+	return out, unread, warns, nil
 }
 
 // ContinueOpts are the inputs of Continue.

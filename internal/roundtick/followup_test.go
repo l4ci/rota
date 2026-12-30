@@ -30,7 +30,7 @@ type fu struct {
 
 func (x *fu) wire(f *fake, e *Env) {
 	e.FollowUp = FollowUpSources{
-		List:    func(context.Context) ([]FollowUp, error) { return x.list, nil },
+		List:    func(context.Context) ([]FollowUp, []string, error) { return x.list, nil, nil },
 		Auto:    !x.manual,
 		Reserve: func() []string { return x.reserve },
 		Size:    x.size,
@@ -584,5 +584,82 @@ func TestFollowUpsPreserveEarlierDeferral(t *testing.T) {
 	}
 	if r.Deferred != "gate running, deferred: earlier gate" {
 		t.Fatalf("deferred %q, want the earlier gate reason preserved", r.Deferred)
+	}
+}
+
+// Under round.reviewLoop auto a queued PR with a person's request on it does
+// not merge, as a done slot with review input does not: the request waits for a
+// slot. Under manual it is a report only.
+func TestQueuedPRWithWaitingFollowUp(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		manual   bool
+		listErr  error
+		unread   []string // PRs whose review input could not be read
+		idle     bool
+		observe  bool
+		landed   []string // the targets the gate or train got
+		followup string   // the item that remains
+	}{
+		{name: "auto holds it", landed: []string{"#11"}, followup: "#3"},
+		{name: "auto starts it", idle: true, landed: []string{"#11"}},
+		{name: "auto proposes no merge of it", observe: true, landed: []string{"#11"}, followup: "#3"},
+		{name: "auto with a failed poll holds every queued PR", listErr: errors.New("forge: 502"), followup: "poll"},
+		{name: "auto holds only the PR it could not read", unread: []string{"#10"}, landed: []string{"#11"}},
+		{name: "manual merges a PR it could not read", manual: true, unread: []string{"#10"}, landed: []string{"#10", "#11"}},
+		{name: "manual merges it", manual: true, landed: []string{"#10", "#11"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fake{slots: []Slot{{Name: "ben", State: "working", Issue: "#4"}}, queued: []string{"#10", "#11"}}
+			if tc.idle {
+				f.slots = append(f.slots, Slot{Name: "dana", State: "idle"})
+			}
+			x := &fu{manual: tc.manual}
+			e := f.env()
+			e.Observe = tc.observe
+			x.wire(f, &e)
+			var landed []string
+			reads := 0
+			e.FollowUp.List = func(context.Context) ([]FollowUp, []string, error) {
+				reads++
+				if tc.listErr != nil || slices.Contains(landed, "#10") { // a merged PR is no follow-up
+					return nil, nil, tc.listErr
+				}
+				if tc.unread != nil {
+					return nil, tc.unread, nil
+				}
+				return []FollowUp{{Issue: "#3", PR: "#10", Who: "alice"}}, nil, nil
+			}
+			e.RunGate = func(_ context.Context, target, _ string) GateRun {
+				landed = append(landed, target)
+				return GateRun{Result: landing.GateResult{Verdict: landing.GatePass}}
+			}
+			e.RunTrain = func(_ context.Context, targets []string, _ string) TrainRun {
+				landed = append(landed, targets...)
+				return TrainRun{Result: landing.TrainResult{Verdict: landing.GatePass}}
+			}
+			r, err := Run(context.Background(), e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range r.Proposed {
+				if p.Action.Action == "gate" || p.Action.Action == "train" {
+					landed = append(landed, strings.Split(p.Target, ",")...)
+				}
+			}
+			if !slices.Equal(landed, tc.landed) {
+				t.Errorf("merge targets %v, want %v", landed, tc.landed)
+			}
+			got := needs(r, "followup")
+			if tc.followup == "" && len(got) != 0 || tc.followup != "" && (len(got) != 1 || !strings.HasPrefix(got[0], tc.followup+": ")) {
+				t.Errorf("followup items %v, want %q", got, tc.followup)
+			}
+			if want := tc.idle; (len(x.started) == 1) != want {
+				t.Errorf("started %v, want a start: %v", x.started, want)
+			}
+			if reads != 1 {
+				t.Errorf("the follow-up list was read %d times, want once", reads)
+			}
+		})
 	}
 }

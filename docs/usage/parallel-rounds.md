@@ -1272,6 +1272,9 @@ example one with uncommitted changes, is passed over. A reserve slot that holds 
 past `round.slots`, so restarting the watch or the round loses nothing. `round status` shows a busy
 reserve slot as `draining` and an idle one as a plain idle row.
 
+Under `auto` the tick does not merge a PR while a follow-up waits on it or while its review input
+cannot be read, just as it does not merge a `done` slot with review input it could not relay. Under `manual` the PR still merges.
+
 A follow-up that cannot start stays pending and the tick lists it as a `followup` item with the
 reason: no idle slot and no reserve, the reserve busy, a roster too short for the reserve, accounts
 cooling down, `round.reviewLoop: manual`, the bounce cap, or the transfer's refusal.

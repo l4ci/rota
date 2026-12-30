@@ -99,7 +99,7 @@ func TestContinueFreezeKeepsQueuedWork(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f, fg := followFx(t)
 			fg.notes = []tracker.Comment{{ID: "6", Author: "alice", Body: "handle the empty case", CreatedAt: f.later(time.Hour)}}
-			list, _, err := f.env.FollowUps(bg, f.root, fg)
+			list, _, _, err := f.env.FollowUps(bg, f.root, fg)
 			if err != nil || len(list) != 1 {
 				t.Fatalf("follow-ups: %+v %v", list, err)
 			}

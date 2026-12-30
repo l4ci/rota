@@ -504,11 +504,11 @@ func TestLandingLeavesASlotThatTookAFollowUp(t *testing.T) {
 		e.Slots = func() []Slot { return slices.Clone(f.slots) } // a fresh read, as the registry gives
 		e.Active = func() []string { return []string{"ben"} }
 		e.FollowUp = FollowUpSources{Auto: true, Size: 1, Reserve: func() []string { return []string{"kit"} },
-			List: func(context.Context) ([]FollowUp, error) {
+			List: func(context.Context) ([]FollowUp, []string, error) {
 				if b.spawned == 0 || !slices.Contains(f.queued, "#11") {
-					return nil, nil
+					return nil, nil, nil
 				}
-				return []FollowUp{{Issue: "#5", PR: "#11"}}, nil
+				return []FollowUp{{Issue: "#5", PR: "#11"}}, nil, nil
 			},
 			Start: func(_ context.Context, u FollowUp, slot string, _ bool) error {
 				f.queued = []string{"#12"}
