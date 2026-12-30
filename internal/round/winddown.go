@@ -102,20 +102,22 @@ func (r WoundDown) Over() bool { return r.Verdict != VerdictVerifyFailed && !r.R
 // so the repo is never freed while the base is red, and a slot that holds work
 // is reported and left alone, never discarded. Parking happens either way.
 func (e Env) WindDown(ctx context.Context, root string, be Board, o WindDownOpts) (res WoundDown, err error) {
-	// Tolerant: the strict read below refuses an unreadable registry before
-	// anything is parked, after the warnings and the verify have reported.
-	e = e.onRoundBase(worker.LoadRegistryTolerant(root).Base())
-	res.Base = e.Base
-	// Refuse before parking anything: the merge evidence below reads Status.
-	if err := e.roundCfgErr(); err != nil {
-		return res, err
-	}
 	cd, err := e.commonDir(ctx, root)
 	if err != nil {
 		return res, err
 	}
 	lease, _, held, err := e.Lease.Holds(cd, e.HolderPID, e.getenv())
 	if err != nil {
+		return res, err
+	}
+	if held {
+		// Tolerant: the strict read below refuses an unreadable registry before
+		// anything is parked, after the warnings and the verify have reported.
+		e = e.onRoundBase(recordedBase(worker.LoadRegistryTolerant(root), lease))
+	}
+	res.Base = e.Base
+	// Refuse before parking anything: the merge evidence below reads Status.
+	if err := e.roundCfgErr(); err != nil {
 		return res, err
 	}
 	if !held {

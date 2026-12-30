@@ -220,6 +220,38 @@ func TestWindDownVerifiesTheRoundsRecordedBase(t *testing.T) {
 	}
 }
 
+// The registry keeps the last round's record after its lease is gone: a lease
+// of another round, or one taken without a number, must not verify its base.
+func TestWindDownIgnoresTheBaseOfAnotherRound(t *testing.T) {
+	for name, round := range map[string]int{"unnumbered lease": 0, "later round": 2} {
+		t.Run(name, func(t *testing.T) {
+			f := newAssignFixture(t)
+			gittest.Run(t, f.root, "branch", "dev")
+			o := startOpts("")
+			o.Base = "dev"
+			if _, err := f.env.Start(bg, f.root, o); err != nil {
+				t.Fatal(err)
+			}
+			cd, err := f.env.commonDir(bg, f.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := f.env.Lease.Discover(100, noEnv)
+			if ok, err := f.env.Lease.Release(cd, h); err != nil || !ok {
+				t.Fatalf("release: %v %v", ok, err)
+			}
+			if _, _, _, err := f.env.Lease.Acquire(cd, f.root, h, round); err != nil {
+				t.Fatal(err)
+			}
+			f.verifyWith(t, `["true"]`)
+			res, err := f.windDown(nil)
+			if err != nil || res.Base != "main" || res.Verdict != VerdictClean {
+				t.Fatalf("on main: %v %+v", err, res)
+			}
+		})
+	}
+}
+
 func TestWindDownWithoutVerifyCommandsSaysSo(t *testing.T) {
 	f := newAssignFixture(t)
 	res, err := f.windDown(nil)
