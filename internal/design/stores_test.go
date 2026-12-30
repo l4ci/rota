@@ -22,7 +22,7 @@ func stores(t *testing.T) map[string]struct {
 		id string
 	}{
 		"files": {Files(project(t)), "B07"},
-		"notes": {NewNotes(t.TempDir(), func() (artifact.Notes, error) { return notes, nil }), "B7"},
+		"notes": {NewNotes(artifact.NoteLocks{Dir: t.TempDir()}, func() (artifact.Notes, error) { return notes, nil }), "B7"},
 	}
 }
 
@@ -95,7 +95,7 @@ func TestNotesStoreItemRefs(t *testing.T) {
 	} {
 		t.Run(c.id, func(t *testing.T) {
 			notes := artifacttest.NewNotes()
-			st := NewNotes(t.TempDir(), func() (artifact.Notes, error) { return notes, nil })
+			st := NewNotes(artifact.NoteLocks{Dir: t.TempDir()}, func() (artifact.Notes, error) { return notes, nil })
 			if err := Add(st, c.id, "T", testDay); err != nil {
 				t.Fatalf("add: %v", err)
 			}
@@ -122,7 +122,7 @@ func TestNotesStoreItemRefs(t *testing.T) {
 // A malformed reference is exit 2 from every verb before the store opens the
 // item's notes, so the tracker is never reached.
 func TestNotesStoreRejectsMalformedBeforeTracker(t *testing.T) {
-	st := NewNotes(t.TempDir(), func() (artifact.Notes, error) {
+	st := NewNotes(artifact.NoteLocks{Dir: t.TempDir()}, func() (artifact.Notes, error) {
 		t.Fatal("tracker reached")
 		return nil, nil
 	})

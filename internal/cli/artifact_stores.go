@@ -52,7 +52,7 @@ func openDesign(c *Ctx, id string) (design.Store, *who, error) {
 	w := &who{ID: id, Type: itemid.ItemType(id)}
 	if issue {
 		open := itemNotes(c, id, w)
-		return design.NewNotes(itemNoteLockDir(c, root), func() (artifact.Notes, error) {
+		return design.NewNotes(itemNoteLocks(c, root, scopedBacklog(c)), func() (artifact.Notes, error) {
 			c.deps().freshReads()
 			return open()
 		}), w, nil
@@ -74,7 +74,7 @@ func openProofOn(c *Ctx, backlogOf backlogOpener, id string) (root string, st pr
 	w = &who{ID: id, Type: itemid.ItemType(id)}
 	if issue {
 		open := itemNotesOn(backlogOf, id, w)
-		return root, proof.NewNotes(itemNoteLockDir(c, root), func() (artifact.Notes, error) {
+		return root, proof.NewNotes(itemNoteLocks(c, root, backlogOf), func() (artifact.Notes, error) {
 			// Update calls this under its append lock. The command may have
 			// run for hours since validation read the note, and another
 			// process may have appended meanwhile. Read the current note,
@@ -84,6 +84,20 @@ func openProofOn(c *Ctx, backlogOf backlogOpener, id string) (root string, st pr
 		}), w, nil
 	}
 	return root, fileProof(root), w, nil
+}
+
+// itemNoteLocks are the locks of the item notes. In an umbrella one item goes by
+// "1" and "api:1", so its lock takes the ID the backlog resolves; elsewhere the
+// spelling settles it and the extra tracker read is saved.
+func itemNoteLocks(c *Ctx, root string, open backlogOpener) artifact.NoteLocks {
+	locks := artifact.NoteLocks{Dir: itemNoteLockDir(c, root)}
+	if repos.Umbrella(root) {
+		locks.Resolve = func(ref string) (string, error) {
+			_, id, _, err := itemOpenOn(open, ref)
+			return id, err
+		}
+	}
+	return locks
 }
 
 // itemNoteLockDir is where item-note lockfiles live: the rota state dir under
@@ -118,7 +132,7 @@ func openPlans(c *Ctx) (root string, st plan.Store, err error) {
 		}
 		return be, nil
 	}
-	return root, plan.NewNotes(itemNoteLockDir(c, root), item, slices, func(msg string) { c.Warn("%s", msg) }), nil
+	return root, plan.NewNotes(itemNoteLocks(c, root, scopedBacklog(c)), item, slices, func(msg string) { c.Warn("%s", msg) }), nil
 }
 
 // openItems is where plan uncertain looks for open item id.

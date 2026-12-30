@@ -130,3 +130,18 @@ func ParseRef(s string) (Ref, error) {
 	}
 	return Ref{Letter: letter, Number: n}, nil
 }
+
+// CanonicalRef is the one spelling of an item reference that keys a note or a
+// record: itemid.IssueRef.ID when unqualified, "<repo>:<number>" when it names
+// a sub-repo. Like itemid.ParseIssueRef it takes the text exactly, so a
+// reference that holds whitespace is not one.
+func CanonicalRef(s string) (string, error) {
+	if ref, err := itemid.ParseIssueRef(s); err == nil {
+		return ref.ID, nil
+	}
+	ref, err := ParseRef(s)
+	if err != nil || ref.Repo == "" || pystr.Strip(s) != s {
+		return "", errf(ErrInvalid, "not an item reference: %q", s)
+	}
+	return qualifyID(ref.Repo, strconv.Itoa(ref.Number)), nil
+}

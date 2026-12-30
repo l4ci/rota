@@ -36,6 +36,9 @@ type Gates struct {
 	// verbs that repair it, refuse it on their own (init), never load it, or
 	// load it and degrade silently (hook, skills). Inherited.
 	ConfigExempt bool
+	// UmbrellaScope lets --repo take the word umbrella, the shared knowledge
+	// file at the root (knCheckScope). Inherited.
+	UmbrellaScope bool
 }
 
 // merge folds the group policy g under child: a boolean is set when either
@@ -46,6 +49,7 @@ func (g Gates) merge(child Gates) Gates {
 		TrackedRoleExempt: g.TrackedRoleExempt || child.TrackedRoleExempt,
 		RoundMachine:      g.RoundMachine || child.RoundMachine,
 		ConfigExempt:      g.ConfigExempt || child.ConfigExempt,
+		UmbrellaScope:     g.UmbrellaScope || child.UmbrellaScope,
 		RoundKeys:         g.RoundKeys,
 	}
 	if child.RoundKeys != RoundKeysWarn {

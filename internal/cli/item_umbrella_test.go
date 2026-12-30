@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"github.com/l4ci/rota/internal/tracker"
 	"os"
 	"path/filepath"
@@ -268,5 +269,125 @@ func TestUmbrellaArchiveUntagsEverySubRepo(t *testing.T) {
 		if is.Milestone != "" {
 			t.Errorf("api#%s keeps milestone %q", is.Key, is.Milestone)
 		}
+	}
+}
+
+// The ID item create prints names the item in every plan and design verb too,
+// also where the bare number is ambiguous.
+func TestUmbrellaPlanAndDesignTakeQualifiedIDs(t *testing.T) {
+	const acceptance = "## Acceptance\n\n- [ ] AC-1: export records parse\n- [ ] AC-2: export records print\n"
+	for _, ref := range []string{"api:1", "api:F1", "api#1"} {
+		t.Run(ref, func(t *testing.T) {
+			root, deps, fakes, _ := umbrellaProject(t)
+			fakes["api"].Issues[0].Body = acceptance
+			web := fmt.Sprintf("%+v", fakes["web"].Issues)
+			run := func(want int, argv ...string) string {
+				t.Helper()
+				return fmt.Sprint(runOKWith(t, deps, root, want, argv...))
+			}
+			run(0, "design", "add", ref, "--title", "Export design")
+			run(ExitRefused, "design", "add", "api:1", "--title", "Export design")
+			run(0, "design", "put", ref, "--body-file", bodyFile(t, "# Export design text\n"))
+			if d := runOKWith(t, deps, root, 0, "design", "show", ref); get(d, "id") != "api:1" || get(d, "body") != "# Export design text\n" {
+				t.Errorf("design show: %v", d)
+			}
+
+			run(0, "plan", "add", ref, "--title", "Export plan", "--design", ref)
+			run(ExitRefused, "plan", "add", "api:1", "--title", "Export plan")
+			if d := runOKWith(t, deps, root, 0, "plan", "show", ref); !strings.Contains(fmt.Sprint(get(d, "body")), "design: note:api:1:design\n") {
+				t.Errorf("plan show: %v", d)
+			}
+			run(0, "plan", "put", ref, "--body-file", bodyFile(t, splitPlan))
+			run(0, "plan", "check", ref)
+			run(0, "proof", "add", ref, "--check", "go test", "--result", "PASS", "--evidence", "ok", "--sha", "abc1234")
+			if d := runOKWith(t, deps, root, 0, "plan", "pass", ref, "AC-1", "--proof", "abc1234:go test"); get(d, "item") != "api:1" {
+				t.Errorf("plan pass: %v", d)
+			}
+			run(0, "plan", "rm", ref)
+			run(ExitResolution, "plan", "show", ref)
+			run(0, "design", "rm", ref)
+			if got := fmt.Sprintf("%+v", fakes["web"].Issues); got != web {
+				t.Errorf("web's item 1 changed:\n%s\nwas\n%s", got, web)
+			}
+		})
+	}
+	root, deps, _, _ := umbrellaProject(t)
+	for ref, want := range map[string]int{"nope:1": ExitResolution, " api:1": ExitUsage, "api: 1": ExitUsage, "api:x": ExitUsage} {
+		runOKWith(t, deps, root, want, "plan", "show", ref)
+		runOKWith(t, deps, root, want, "design", "show", ref)
+	}
+}
+
+// The ID item create prints is what the next create takes as --depends-on. It
+// is stored as #N, the form readiness reads; another sub-repo's item is refused.
+func TestUmbrellaCreateDependsOnPrintedID(t *testing.T) {
+	root, deps, fakes, _ := umbrellaProject(t)
+	create := func(want int, dir string, extra ...string) (string, string) {
+		t.Helper()
+		code, env, stderr := rotaRunWith(t, deps, append([]string{"--json", "-C", filepath.Join(root, dir), "item", "create"}, extra...)...)
+		if code != want {
+			t.Fatalf("%v: exit %d, want %d: %s", extra, code, want, stderr)
+		}
+		if code != 0 {
+			return "", stderr
+		}
+		id, _ := issueGet(issueData(t, env), "id").(string)
+		return id, stderr
+	}
+	body := func() string { is := fakes["api"].Issues; return is[len(is)-1].Body }
+	first, _ := create(0, "api", "--kind", "features", "--title", "Api export here")
+	if first != "api:2" {
+		t.Fatalf("first id %q", first)
+	}
+	create(0, "api", "--kind", "tasks", "--title", "Follow the export", "--depends-on", first+", api#1 #1")
+	if want := "## Depends on\n\n- #2\n- #1\n- #1"; !strings.Contains(body(), want) {
+		t.Errorf("body %q, want %q", body(), want)
+	}
+	create(0, "", "--kind", "tasks", "--title", "Follow from the root", "--repos", "api", "--depends-on", first)
+	if !strings.Contains(body(), "- #2") {
+		t.Errorf("body from the root %q", body())
+	}
+	create(0, "", "--batch-file", guardBatch(t, `[{"kind":"tasks","title":"Batch follows the export","repos":"api","dependsOn":"api:2"}]`))
+	if !strings.Contains(body(), "- #2") {
+		t.Errorf("batch body %q", body())
+	}
+
+	web, api := len(fakes["web"].Issues), len(fakes["api"].Issues)
+	if _, stderr := create(ExitUsage, "web", "--kind", "tasks", "--title", "Web follows the api", "--depends-on", first); !strings.Contains(stderr, "--related") {
+		t.Errorf("cross-repo refusal names no way out: %s", stderr)
+	}
+	if len(fakes["web"].Issues) != web || len(fakes["api"].Issues) != api {
+		t.Error("a refused dependency filed an item")
+	}
+}
+
+// Two spellings of one item are one note, so their writers must meet on one
+// lock: the lockfiles left behind name the item once per note kind.
+func TestUmbrellaNoteLocksUseTheResolvedID(t *testing.T) {
+	root, deps, _, _ := umbrellaProject(t)
+	api := filepath.Join(root, "api")
+	write := func(dir, ref string) {
+		t.Helper()
+		runOKWith(t, deps, dir, 0, "design", "put", ref, "--body-file", bodyFile(t, "# Design via "+ref+"\n"))
+		runOKWith(t, deps, dir, 0, "plan", "put", ref, "--body-file", bodyFile(t, "# Plan via "+ref+"\n"))
+		runOKWith(t, deps, dir, 0, "proof", "add", ref, "--check", "via "+ref, "--result", "PASS", "--evidence", "ok", "--sha", "abc1234")
+	}
+	runOKWith(t, deps, root, 0, "design", "add", "api:1", "--title", "Export design")
+	runOKWith(t, deps, root, 0, "plan", "add", "api:1", "--title", "Export plan")
+	write(root, "api:1")
+	write(root, "api:F1")
+	write(api, "1")
+	write(api, "#1")
+
+	locks, err := filepath.Glob(filepath.Join(itemNoteLockDir(&Ctx{Deps: deps}, root), "*.notes*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, l := range locks {
+		names = append(names, strings.TrimSuffix(filepath.Base(l), ".lock"))
+	}
+	if got := strings.Join(names, " "); got != "design-api:1.notes plan-api:1.notes proof-api:1.notes" {
+		t.Errorf("lockfiles %q", got)
 	}
 }

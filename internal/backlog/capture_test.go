@@ -24,7 +24,7 @@ func TestParseDependsRefs(t *testing.T) {
 	if err != nil || strings.Join(refs, "|") != "#12|B07|F03" {
 		t.Fatalf("refs = %v, %v", refs, err)
 	}
-	for _, bad := range []string{"", " ", "nope", "#x", "PROJ-12", "7"} {
+	for _, bad := range []string{"", " ", "nope", "#x", "PROJ-12", "7", "api:3"} {
 		if _, err := ParseDependsRefs(bad, file); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%q: err = %v, want ErrInvalid", bad, err)
 		}
@@ -33,7 +33,11 @@ func TestParseDependsRefs(t *testing.T) {
 	if err != nil || strings.Join(refs, "|") != "#42|#12|#7" {
 		t.Fatalf("numbered refs = %v, %v", refs, err)
 	}
-	for _, bad := range []string{"nope", "#x", "42x", "PROJ-12"} {
+	refs, err = ParseDependsRefs("api:3 web#4,api:F5", github)
+	if err != nil || strings.Join(refs, "|") != "api:3|web:4|api:5" {
+		t.Fatalf("umbrella refs = %v, %v", refs, err)
+	}
+	for _, bad := range []string{"nope", "#x", "42x", "PROJ-12", "api:x", "api:PROJ-3"} {
 		if _, err := ParseDependsRefs(bad, github); !errors.Is(err, ErrInvalid) {
 			t.Errorf("numbered %q: err = %v, want ErrInvalid", bad, err)
 		}
@@ -52,7 +56,7 @@ func TestParseDependsRefs(t *testing.T) {
 func TestBuildCreateInput(t *testing.T) {
 	in, err := BuildCreateInput(CaptureRequest{Kind: "bugs", Title: "T", Fields: map[string]string{"milestone": "M1"},
 		Given: map[string]bool{"milestone": true}, DependsOn: "#3", DependsGiven: true})
-	if err != nil || !in.HasBody || !strings.Contains(string(in.Body), "#3") || len(in.Fields) != 1 {
+	if err != nil || strings.Join(in.DependsOn, "|") != "#3" || len(in.Fields) != 1 {
 		t.Fatalf("in = %+v, %v", in, err)
 	}
 	cases := map[string]CaptureRequest{

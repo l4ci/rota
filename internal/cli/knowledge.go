@@ -45,11 +45,24 @@ func knowledgeCommands() *Command {
 	}}
 }
 
+// knCheckScope checks --repo as a knowledge scope: in an umbrella the word
+// umbrella names the shared root file; anything else must be a registered
+// sub-repo (exit 3, also outside umbrella mode).
+func knCheckScope(c *Ctx) error {
+	if c.Repo == knowledge.Umbrella {
+		if _, paths, err := c.Repos(); err != nil || len(paths) > 0 {
+			return err
+		}
+	}
+	_, err := c.RepoPath()
+	return err
+}
+
 // knStore builds the knowledge store for the project, plus the scope the verb
 // acts on: --repo when given, else the sub-repo the working directory belongs
 // to, else the umbrella.
 func knStore(c *Ctx) (knowledge.Store, string, error) {
-	if _, err := c.RepoPath(); err != nil { // exit 3 outside umbrella mode or for an unknown name
+	if err := knCheckScope(c); err != nil {
 		return knowledge.Store{}, "", err
 	}
 	root, paths, err := c.Repos()

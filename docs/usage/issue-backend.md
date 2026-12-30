@@ -186,7 +186,8 @@ Every plan verb resolves a key by its storage owner. The same rule applies to
 | Slice | The full milestone and slice key, such as `M01-S02` | The same full key, on the milestone tracking issue |
 
 File item plans require a milestone and zero-padded units when added. Tracker
-item plans also accept bare references such as `'#7'` and `PROJ-123`; a supplied
+item plans also accept item references such as `'#7'`, `PROJ-123` and, in an
+umbrella, `web:7`; a supplied
 milestone does not select another plan or validate membership. Adding an existing
 plan refuses with exit 4. Thus a second file plan under another milestone is
 distinct, while a second note plan on the same item is refused.

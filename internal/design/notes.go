@@ -1,31 +1,31 @@
 package design
 
 import (
-	"github.com/l4ci/rota/internal/itemid"
-
 	"github.com/l4ci/rota/internal/artifact"
+	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/itemid"
 )
 
 // notes keeps each design as the `design` note of the item's issue.
 type notes struct {
-	lockDir string
-	open    func() (artifact.Notes, error)
+	locks artifact.NoteLocks
+	open  func() (artifact.Notes, error)
 }
 
 // NewNotes is the issue-mode store. open resolves the item's notes on first
 // use, so an ID the module rejects never reaches the tracker. Every
-// mutation locks the design under lockDir, shared through the git common
+// mutation locks the design under locks, shared through the git common
 // state directory. open must refresh cached reads when called under the lock.
-func NewNotes(lockDir string, open func() (artifact.Notes, error)) Store {
-	return notes{lockDir, open}
+func NewNotes(locks artifact.NoteLocks, open func() (artifact.Notes, error)) Store {
+	return notes{locks, open}
 }
 
 // CheckID: the item references the issue backend resolves, a number, a lettered
-// number or a tracker key.
+// number or a tracker key, or an umbrella's <repo>:<number>.
 func (notes) CheckID(id string) error {
-	if _, err := itemid.ParseIssueRef(id); err != nil {
-		return exitcode.Errf(exitcode.ExitUsage, "ID must be an issue number or tracker key: N, #N, [%s]N or PROJ-123 (e.g. 233, #233, B7); designs are per-item, not per-slice or per-milestone, got %q", itemid.ItemLetters, id)
+	if _, err := backlog.CanonicalRef(id); err != nil {
+		return exitcode.Errf(exitcode.ExitUsage, "ID must be an issue number or tracker key: N, #N, [%s]N, PROJ-123 or <repo>:N (e.g. 233, #233, B7, web:7); designs are per-item, not per-slice or per-milestone, got %q", itemid.ItemLetters, id)
 	}
 	return nil
 }
@@ -40,7 +40,7 @@ func (s notes) docs() artifact.NoteDocs {
 			return nil, "", err
 		}
 		return artifact.ItemNote{Notes: n, Ref: id, Kind: "design"}, id, nil
-	}, LockPath: func(id string) string { return artifact.NoteLockPath(s.lockDir, normID(id), "design") }}
+	}, LockPath: func(id string) (string, error) { return s.locks.Path(normID(id), "design") }}
 }
 
 func (s notes) Create(id, text string) error { return s.docs().Create(id, text) }

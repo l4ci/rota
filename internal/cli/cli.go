@@ -425,7 +425,13 @@ func runWithContext(ctx context.Context, root *Command, deps *Deps, args []strin
 	// An unregistered --repo is exit 3 on every repo-scoped verb, ahead of
 	// the verb's own checks (contract rule 9).
 	if c.Repo != "" {
-		if _, err := c.RepoPath(); err != nil {
+		var err error
+		if gates.UmbrellaScope {
+			err = knCheckScope(c)
+		} else {
+			_, err = c.RepoPath()
+		}
+		if err != nil {
 			return fail(c, stdout, err)
 		}
 	}

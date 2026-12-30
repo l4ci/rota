@@ -30,7 +30,7 @@ type Store interface {
 	// Resolve is the key rule every verb applies before it touches the store:
 	// the plan the key names, or exit 2. A file plan needs its milestone
 	// (M01-B07); on the issue backend an item has one plan, whatever its
-	// milestone, so a bare item reference (#7, B7, PROJ-123) names it too.
+	// milestone, so an item reference (#7, B7, PROJ-123, web:7) names it too.
 	Resolve(key string) (Ref, error)
 	// CheckNew is the extra rule when a plan is added: file plans are minted
 	// as B07 and S02, so a shorter unit is a typo there.
@@ -52,8 +52,8 @@ type Store interface {
 type Ref struct {
 	Milestone string
 	Slice     bool
-	Unit      string          // the slice unit, S03
-	Item      itemid.IssueRef // the item of an item plan
+	Unit      string // the slice unit, S03
+	Item      string // the item of an item plan, as backlog.CanonicalRef spells it
 }
 
 // UnitID is the unit of the plan: the slice unit or the item's ID.
@@ -61,7 +61,7 @@ func (r Ref) UnitID() string {
 	if r.Slice {
 		return r.Unit
 	}
-	return r.Item.ID
+	return r.Item
 }
 
 // Kind is "slice" or "item".
@@ -77,7 +77,7 @@ var (
 )
 
 // Resolve reads a plan key: M01-S02 (a slice), M01-B07 (an item under a
-// milestone), or an item reference the backlog reads (#7, B7, PROJ-123). It
+// milestone), or an item reference the backlog reads (#7, B7, PROJ-123, web:7). It
 // is the one place a key is split; an item's identity comes from the
 // backlog's own grammar, so tracker keys keep their hyphen. Milestone-less
 // refs are only valid where Store.Resolve allows them.
@@ -86,12 +86,12 @@ func Resolve(key string) (Ref, bool) {
 		if m[2] != "" {
 			return Ref{Milestone: m[1], Slice: true, Unit: m[2]}, true
 		}
-		if it, err := itemid.ParseIssueRef(m[3]); err == nil {
+		if it, err := backlog.CanonicalRef(m[3]); err == nil {
 			return Ref{Milestone: m[1], Item: it}, true
 		}
 		return Ref{}, false
 	}
-	if it, err := itemid.ParseIssueRef(key); err == nil {
+	if it, err := backlog.CanonicalRef(key); err == nil {
 		return Ref{Item: it}, true
 	}
 	return Ref{}, false

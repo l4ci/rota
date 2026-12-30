@@ -289,7 +289,7 @@ errors. Document stat or removal errors from `plan rm`, `design rm` and
 
 | Usage | What it does |
 |---|---|
-| `rota plan add <milestone>-<unit> --title <text> [--design <ID>] [--repos a,b] [--milestone <M01> [--slice]]` | create a plan stub (issue mode: `<#N>` or `<B7>` item key, milestone optional); refuses (exit 2, nothing written) a title that front matter could not read back, as `design add` does; `--slice` with `--milestone` drops the key and mints the next `S<NN>` one |
+| `rota plan add <milestone>-<unit> --title <text> [--design <ID>] [--repos a,b] [--milestone <M01> [--slice]]` | create a plan stub (issue mode: `<#N>`, `<B7>` or, in an umbrella, `<repo>:<N>` item key, milestone optional); refuses (exit 2, nothing written) a title that front matter could not read back, as `design add` does; `--slice` with `--milestone` drops the key and mints the next `S<NN>` one |
 | `rota plan list [--milestone M01]` | list plans |
 | `rota plan show <key>` | print a plan |
 | `rota plan put <key> --body-file <path\|->` | replace a plan's text; refuses (exit 2, nothing written) a blank body |

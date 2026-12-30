@@ -19,7 +19,7 @@ func (f trustedFake) NoteGetTrusted(ref, kind string) (string, bool, []string, e
 func TestNotesReadAndUpdateSeeOnlyTrusted(t *testing.T) {
 	n := artifacttest.NewNotes()
 	n.NotePut("1", "proof", "## Proof\n- trusted row\n- mallory row\n")
-	s := NewNotes(t.TempDir(), func() (artifact.Notes, error) { return trustedFake{n}, nil }).(*notes)
+	s := NewNotes(artifact.NoteLocks{Dir: t.TempDir()}, func() (artifact.Notes, error) { return trustedFake{n}, nil }).(*notes)
 	text, ok, err := s.Read("1")
 	if err != nil || !ok || text != "## Proof\n- trusted row\n" {
 		t.Fatalf("Read = %q %v %v", text, ok, err)

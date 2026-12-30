@@ -168,7 +168,7 @@ data: {"key": string, "changed": bool}
 exit: 2 when <key> is malformed, --body-file is missing or unreadable, or the body is blank (nothing written); 3 when the plan doesn't exist (hint: rota plan add); tracker
 old: hv-plan-put <key> --body-file <path|->
 shim: `changed` compares `hv-plan-show <key>` before and after.
-note: every plan verb takes the key shape `M\d{2,}-(S\d+|[BFT]\d+)` (issue mode also `#N` and `[BFT]\d+` for item plans), tighter than the `[A-Z]\d+` old `put` and `rm` accepted.
+note: every plan verb takes the key shape `M\d{2,}-(S\d+|[BFT]\d+)` (issue mode also `#N`, `[BFT]\d+` and an umbrella's `<repo>:<N>` for item plans), tighter than the `[A-Z]\d+` old `put` and `rm` accepted.
 
 ### rota plan rm
 rota plan rm <key>
@@ -191,7 +191,7 @@ data: {"key": string, "item": string, "ac": string, "proof": string, "changed": 
 exit: 2 when <key> is malformed or a slice key, <AC-id> is not `AC-<n>`, the item has no such criterion or repeats an id, or `--proof` lacks a sha or a check, or `--proof` and `--decision` are both given; 3 when the item doesn't exist; 4 when no proof row matches `<sha>:<check>` or the latest match is FAIL (data `{"blockedBy": "proof", "changed": false}`), and under the file backend (data `{"blockedBy": "backend", "changed": false}`); 4 with `--decision` (data `{"blockedBy": "unmet acceptance", "changed": false}`) when the backend cannot report who has write access (only GitHub can), when the comment is not a decision-marker comment by an author with write access, or when that author's access could not be looked up; tracker
 old: none (new)
 note: the only way to mark an acceptance criterion met. The mark goes in the item's `acceptance` note (`- AC-<n> [v1] · <date> · <sha> · <check> · sha256:<hex of the criterion text>`), never in the body. Older rows without `[v1]` hold the criterion text and are still read. `--proof` splits on the first `:`, so the check may contain colons; it must equal a `check` that `rota proof show` prints, and the sha matches a row's sha as a prefix either way (7 characters or more). The latest matching row decides, so a FAIL recorded after a PASS refuses until a re-run records the PASS again. The marks and the proof rows count only from the current user or an author with push access (#4983); the refusal names the authors left out, and a rewrite of the note touches only the counted parts. `--decision <comment>` (an id or a `#issuecomment-<id>` URL) is the alternative to `--proof`: it writes the mark as `- AC-<n> [v1] · <date> · decision · <comment id> · sha256:<hex>` and the criterion counts as met while that comment stays a decision-marker comment by an author with write access. Re-passing a criterion replaces its mark; `changed` is false when nothing differs.
-note: `<key>` names the item (`M01-B07` is B07; `#7`, `B7` and a tracker key such as `PROJ-123` also work); the issue backend is required because item notes live there. A body captured without ids is numbered (`AC-1`, `AC-2`, … in order, existing ids kept) in the same call, after the proof check passes. `rota item create` numbers new bodies on the issue backend.
+note: `<key>` names the item (`M01-B07` is B07; `#7`, `B7`, a tracker key such as `PROJ-123` and an umbrella's `web:7` also work); the issue backend is required because item notes live there. A body captured without ids is numbered (`AC-1`, `AC-2`, … in order, existing ids kept) in the same call, after the proof check passes. `rota item create` numbers new bodies on the issue backend.
 note: the `acceptance` note kind is reserved: `rota item note show` reads it, `rota item note add` and `rm` exit 2.
 note: acceptance marking reads fresh notes, merges the mark and writes the note under one per-item lock in the repository's shared git state directory (or `.rota` outside git). Overlapping invocations, including linked worktrees, preserve unrelated marks. Coordination is local to the repository on this machine; it does not serialize writers on other machines. Tracker I/O holds the lock; a wait exceeding 10 seconds fails without writing a stale snapshot.
 
@@ -263,7 +263,7 @@ data: {"id": string, "type": "B"|"F"|"T", "changed": bool}
 exit: 2 when <ID> is malformed, --body-file is missing or unreadable, or the body is blank (nothing written); 3 when the design doesn't exist (hint: rota design add); tracker
 old: hv-design-put <ID> --body-file <path|->
 shim: `changed` compares `hv-design-show <ID>` before and after.
-note: every design verb takes `[BFT]\d{2,}` in file mode and `[BFT]\d+` in issue mode, which tightens old `put` in file mode. The body is stored whole with no validation, as before.
+note: every design verb takes `[BFT]\d{2,}` in file mode and `[BFT]\d+` or an umbrella's `<repo>:<N>` in issue mode, which tightens old `put` in file mode. The body is stored whole with no validation, as before.
 note: issue-mode design creation, replacement, removal and Store callback updates share one canonical item-note lock. The slot opens fresh after acquisition, so multipart writes cannot interleave with another participating mutation, including aliases and linked worktrees. Separate clones and external tracker edits remain outside that lock.
 
 ### rota design rm

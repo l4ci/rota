@@ -154,10 +154,10 @@ func documentStores(t *testing.T, kind string) (documentStore, documentStore, st
 	lockDir := t.TempDir() // the git-common state dir shared by both stores
 	open := func() (artifact.Notes, error) { return &backlog.Issues{Tracker: f, NoteLimit: "80"}, nil }
 	if kind == "design" {
-		return design.NewNotes(lockDir, open), design.NewNotes(lockDir, open), "42", "#42", f
+		return design.NewNotes(artifact.NoteLocks{Dir: lockDir}, open), design.NewNotes(artifact.NoteLocks{Dir: lockDir}, open), "42", "#42", f
 	}
 	makePlan := func() plan.Store {
-		return plan.NewNotes(lockDir, func(string) (artifact.Notes, error) { return open() },
+		return plan.NewNotes(artifact.NoteLocks{Dir: lockDir}, func(string) (artifact.Notes, error) { return open() },
 			func() (plan.SliceStore, error) { return &backlog.Issues{Tracker: f, NoteLimit: "80"}, nil }, nil)
 	}
 	if kind == "slice" {

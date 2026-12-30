@@ -9,7 +9,6 @@ import (
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/itembody"
-	"github.com/l4ci/rota/internal/itemid"
 )
 
 var splitTaskID = regexp.MustCompile(`^T[1-9][0-9]*$`)
@@ -17,20 +16,6 @@ var splitChild = regexp.MustCompile(`^\s*[-*] Split child: (\S+)\s*$`)
 
 // ValidTaskID checks the task selector before a caller reaches the tracker.
 func ValidTaskID(id string) bool { return splitTaskID.MatchString(id) }
-
-// SplitChildID normalizes the unqualified or umbrella reference stored in a
-// split record. Umbrella repo names retain their case, as backlog.ParseRef does.
-func SplitChildID(raw string) (string, error) {
-	if ref, err := itemid.ParseIssueRef(raw); err == nil {
-		return ref.ID, nil
-	}
-	if strings.TrimSpace(raw) == raw {
-		if ref, err := backlog.ParseRef(raw); err == nil && ref.Repo != "" {
-			return fmt.Sprintf("%s:%d", ref.Repo, ref.Number), nil
-		}
-	}
-	return "", exitcode.Errf(exitcode.ExitUsage, "not an issue reference: %q", raw)
-}
 
 // SplitTask is one task's raw span and the criteria it serves. Child is set
 // when a previous split already replaced its instructions with a delegation.
@@ -65,7 +50,7 @@ func TaskForSplit(body, criteriaBody, id string) (SplitTask, error) {
 				t.honors = append(t.honors, hm[1])
 			}
 			if cm := splitChild.FindStringSubmatch(line); cm != nil {
-				child, err := SplitChildID(cm[1])
+				child, err := backlog.CanonicalRef(cm[1])
 				if err != nil || t.Child != "" {
 					return SplitTask{}, exitcode.Errf(exitcode.ExitRefused, "%s has an invalid or repeated Split child record", id)
 				}
