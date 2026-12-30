@@ -108,11 +108,14 @@ echo "F21: per-sub-repo CLAUDE.md block"
   || fail "F21[6]: web/CLAUDE.md must exist after block knowledge --repo web"
 grep -q "Architecture" "$TMP_UK/web/CLAUDE.md" \
   || fail "F21[6]: web/CLAUDE.md knowledge block must list 'Architecture'"
-# Umbrella scope is the umbrella root with no --repo (`--repo umbrella` is not a registered sub-repo: exit 3).
+# Umbrella scope is the umbrella root with no --repo, or `--repo umbrella` from anywhere in the umbrella.
 UMBRELLA_BLOCK_RC=0
-( cd "$TMP_UK" && hvj block knowledge --repo umbrella >/dev/null 2>&1 ) || UMBRELLA_BLOCK_RC=$?
-[ "$UMBRELLA_BLOCK_RC" -eq 3 ] \
-  || fail "F21[6]: block knowledge --repo umbrella must exit 3 (not a registered sub-repo), got $UMBRELLA_BLOCK_RC"
+( cd "$TMP_UK/web" && hvj block knowledge --repo umbrella >/dev/null 2>&1 ) || UMBRELLA_BLOCK_RC=$?
+[ "$UMBRELLA_BLOCK_RC" -eq 0 ] \
+  || fail "F21[6]: block knowledge --repo umbrella from web must exit 0, got $UMBRELLA_BLOCK_RC"
+[ -f "$TMP_UK/CLAUDE.md" ] \
+  || fail "F21[6]: block knowledge --repo umbrella from web must write the umbrella CLAUDE.md"
+rm "$TMP_UK/CLAUDE.md"
 UMBRELLA_BLOCK_RC=0
 ( cd "$TMP_UK" && hvj block knowledge >/dev/null 2>&1 ) || UMBRELLA_BLOCK_RC=$?
 [ "$UMBRELLA_BLOCK_RC" -eq 0 ] \
