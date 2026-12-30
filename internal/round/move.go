@@ -1262,7 +1262,8 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 				res.Changed = true
 			}
 			return wrap(err)
-		}})
+		}},
+		e.startClockStep(root, id))
 	// The account, the pointer brief and the hand-off.
 	ds, err := d.steps(ctx, e, root)
 	if err != nil {

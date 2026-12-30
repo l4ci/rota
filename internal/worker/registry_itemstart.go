@@ -32,7 +32,7 @@ func (r Registry) ItemStart(issue string) (time.Time, bool) {
 }
 
 // ClearItemStart forgets an item's clock: its PR merged or it was parked for a
-// human, so a later assignment starts afresh.
+// human, so a later assignment or transfer to a slot starts afresh.
 func ClearItemStart(root, issue string) error {
 	return Update(root, func(d *Doc) {
 		doc := d.doc

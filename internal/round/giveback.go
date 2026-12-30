@@ -215,8 +215,9 @@ func (e Env) giveBackSteps(ctx context.Context, r slotRelease, out *released) []
 		}})
 	}
 	steps = append(steps, r.afterState...)
-	// The item goes back to the pool, so its next assign starts a new clock; a
-	// transfer between slots skips this part and keeps it (#4997).
+	// The item goes back to the pool, so startClockStep starts a new clock when
+	// a slot next gets it; a transfer between slots skips this part and keeps
+	// it (#4997).
 	for _, id := range ids {
 		if !clock || id == "" {
 			continue
@@ -233,6 +234,14 @@ func (e Env) giveBackSteps(ctx context.Context, r slotRelease, out *released) []
 			parkFreedSlot(doc, doc.Slot(r.slot), freeSlotOpts{keepRelays: true, spent: spent, gone: gone}, stamp.Format(e.Now()))
 		}))
 	}})
+}
+
+// startClockStep starts the clock of an item a slot was just given, by assign
+// or transfer. An item whose clock still runs keeps it.
+func (e Env) startClockStep(root, id string) step {
+	return step{name: "start the item clock", do: func() error {
+		return worker.RecordItemStart(root, worker.NormID(id), e.now())
+	}}
 }
 
 // freeSlotOpts makes each release path's retention policy explicit.

@@ -262,7 +262,7 @@ Applies to `/rota-refactor --fix` only; the default findings run files issues an
 
 ## round.itemTimeoutMinutes: wall-clock cap per item
 
-Affects rounds only. Integer 0 or more, silent default `0` (off). Counted per item from its first assignment, not per slot, so handing the item to another worker does not reset it. Once an item is past the limit, `rota round reconcile` reports an `item-timeout` finding; `rota round reconcile --apply` parks the item for a human: the slot is freed, the issue gets the `needs-human` label and a comment naming the limit, and the PR stays open. Parking needs the round lease.
+Affects rounds only. Integer 0 or more, silent default `0` (off). Counted per item from its first assignment, not per slot, so handing the item to another worker does not reset it. Parking the item for a human, `round return` and `round reclaim` stop the count; it starts again from zero when a worker next gets the item. Once an item is past the limit, `rota round reconcile` reports an `item-timeout` finding; `rota round reconcile --apply` parks the item for a human: the slot is freed, the issue gets the `needs-human` label and a comment naming the limit, and the PR stays open. Parking needs the round lease.
 
 ```bash
 rota config set round.itemTimeoutMinutes 240
