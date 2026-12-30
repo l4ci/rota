@@ -91,6 +91,30 @@ func TestGateBehaviourPassRecordsAndComments(t *testing.T) {
 	}
 }
 
+// The review poll tells rota's comments from a reviewer's by the marker alone,
+// so an unmarked transcript would be relayed to the worker as review input.
+func TestGateBehaviourCommentIsNotReviewInput(t *testing.T) {
+	for _, step := range []string{"echo ok", "exit 3"} {
+		t.Run(step, func(t *testing.T) {
+			w, gate := behaviourWorld(t, "## Try it\n\n- "+step+"\n")
+			if _, err := gate(GateOpts{}); err != nil {
+				t.Fatal(err)
+			}
+			note := w.forgeWord("note")
+			if !strings.HasPrefix(note, "### Behaviour run: ") {
+				t.Fatalf("no behaviour comment posted: %q", note)
+			}
+			s := reviewSlot()
+			s.BaselineReview(at(1))
+			f := fakeReviewForge{notes: []tracker.Comment{{ID: "1", Author: "rev", Body: note, CreatedAt: at(5)}}}
+			b, err := PendingReview(context.Background(), f, s, nil, "", testNow)
+			if err != nil || !b.Empty() {
+				t.Errorf("the gate's own transcript is review input: %+v %v", b.Items, err)
+			}
+		})
+	}
+}
+
 func TestGateBehaviourNonZeroExitLandsNothing(t *testing.T) {
 	w, gate := behaviourWorld(t, "## Try it\n\n- echo ok\n- echo boom; exit 3\n- echo never\n")
 	res, err := gate(GateOpts{})

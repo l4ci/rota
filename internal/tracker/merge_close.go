@@ -1,6 +1,10 @@
 package tracker
 
-import "context"
+import (
+	"context"
+
+	"github.com/l4ci/rota/internal/marker"
+)
 
 // closeAfterMerge leaves an already-done issue alone and otherwise closes it
 // with the merged PR's note. Each adapter supplies its native done check.
@@ -16,5 +20,5 @@ func closeAfterMerge(ctx context.Context, key IssueKey, pr string, close func(co
 	if err != nil || closed {
 		return err
 	}
-	return close(ctx, key, CloseCompleted, "Closed by rota: "+pr+" merged.")
+	return close(ctx, key, CloseCompleted, "Closed by rota: "+pr+" merged.\n\n"+marker.Line("done"))
 }

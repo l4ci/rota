@@ -7,33 +7,33 @@
 {"name":"close/bad-number/gitlab","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"rota issues close: issue must be a number or a key like PROJ-123, got \"x1\""},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
 {"name":"close/commit-unknown/github","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"commit 'deadbeef' not found in current repository"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
 {"name":"close/commit-unknown/gitlab","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"commit 'deadbeef' not found in current repository"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
-{"name":"close/empty-item/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"a4bff553632cb92a"}]}
-{"name":"close/empty-item/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"a03c5896827cc8ca"}]}
+{"name":"close/empty-item/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"3bc10280848582c3"}]}
+{"name":"close/empty-item/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"4be7b16f2033d22b"}]}
 {"name":"close/forge-fails/github","steps":[{"exit":5,"env":{"error":{"code":"unavailable","exit":5,"message":"fake gh: simulated failure"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
-{"name":"close/forge-fails/gitlab","steps":[{"exit":5,"env":{"error":{"code":"unavailable","exit":5,"message":"fake glab: simulated failure"},"ok":false},"db":"95bd5160ba156f87"}]}
-{"name":"close/item-with-space/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"b26feb7fcc29a5d3"}]}
-{"name":"close/item-with-space/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"53680af5365392eb"}]}
+{"name":"close/forge-fails/gitlab","steps":[{"exit":5,"env":{"error":{"code":"unavailable","exit":5,"message":"fake glab: simulated failure"},"ok":false},"db":"b5673b77874ec0eb"}]}
+{"name":"close/item-with-space/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"5ddf8bce7e29dd50"}]}
+{"name":"close/item-with-space/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"5ffd684d04dc772a"}]}
 {"name":"close/missing-commit/github","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"rota issues close: --commit is required"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
 {"name":"close/missing-commit/gitlab","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"rota issues close: --commit is required"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
 {"name":"close/missing-issue/github","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"issue #99 not found"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
 {"name":"close/missing-issue/gitlab","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"issue #99 not found"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
 {"name":"close/no-number/github","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"issues close takes one issue number or key"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
 {"name":"close/no-number/gitlab","steps":[{"exit":2,"env":{"error":{"code":"usage","exit":2,"message":"issues close takes one issue number or key"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
-{"name":"close/plain/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"a4bff553632cb92a"}]}
-{"name":"close/plain/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"a03c5896827cc8ca"}]}
+{"name":"close/plain/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"3bc10280848582c3"}]}
+{"name":"close/plain/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"4be7b16f2033d22b"}]}
 {"name":"close/rate-limited/github","steps":[{"exit":6,"env":{"error":{"code":"retry","exit":6,"message":"github secondary rate limit — stopped; wait several minutes before retrying"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
-{"name":"close/rate-limited/gitlab","steps":[{"exit":6,"env":{"error":{"code":"retry","exit":6,"message":"gitlab secondary rate limit — stopped; wait several minutes before retrying"},"ok":false},"db":"95bd5160ba156f87"}]}
-{"name":"close/ref-name/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"HEAD","issue":1},"ok":true},"db":"a4bff553632cb92a"}]}
-{"name":"close/ref-name/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"HEAD","issue":1},"ok":true},"db":"a03c5896827cc8ca"}]}
+{"name":"close/rate-limited/gitlab","steps":[{"exit":6,"env":{"error":{"code":"retry","exit":6,"message":"gitlab secondary rate limit — stopped; wait several minutes before retrying"},"ok":false},"db":"b5673b77874ec0eb"}]}
+{"name":"close/ref-name/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"HEAD","issue":1},"ok":true},"db":"3bc10280848582c3"}]}
+{"name":"close/ref-name/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"HEAD","issue":1},"ok":true},"db":"4be7b16f2033d22b"}]}
 {"name":"close/repo-unknown","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"--repo nope is not registered in .rota/repos.json"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
-{"name":"close/short-sha/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"4f569d5","issue":6},"ok":true},"db":"2c5928ab5d1a3855"}]}
-{"name":"close/short-sha/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"4f569d5","issue":6},"ok":true},"db":"c696919ec6a6be1b"}]}
-{"name":"close/twice/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"a03c5896827cc8ca"},{"exit":0,"env":{"data":{"changed":false,"commit":"3ffed08","issue":1},"ok":true},"db":"a03c5896827cc8ca"}]}
-{"name":"close/umbrella-api","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3b975af","issue":2},"ok":true},"db":"426ceffdf81ec196"}]}
-{"name":"close/umbrella-web","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"b23e6b9","issue":1},"ok":true},"db":"bbc5f45cfd2720a7"}]}
+{"name":"close/short-sha/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"4f569d5","issue":6},"ok":true},"db":"54fdc2251415b9f0"}]}
+{"name":"close/short-sha/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"4f569d5","issue":6},"ok":true},"db":"c87aebe897a7e1cf"}]}
+{"name":"close/twice/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":1},"ok":true},"db":"4be7b16f2033d22b"},{"exit":0,"env":{"data":{"changed":false,"commit":"3ffed08","issue":1},"ok":true},"db":"4be7b16f2033d22b"}]}
+{"name":"close/umbrella-api","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3b975af","issue":2},"ok":true},"db":"6f784015aef60718"}]}
+{"name":"close/umbrella-web","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"b23e6b9","issue":1},"ok":true},"db":"425055a05f59b6ac"}]}
 {"name":"close/unknown-provider","steps":[{"exit":3,"env":{"error":{"code":"resolution","exit":3,"message":"cannot close upstream issue (issues.source does not name a tracker, and the forge is local: no origin remote, or forge.provider local)"},"ok":false},"db":"c7ec7d64d1f5c1d8"}]}
-{"name":"close/with-item/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":2},"ok":true},"db":"23a4e1ee5db94f24"}]}
-{"name":"close/with-item/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":2},"ok":true},"db":"ee6b18621b8cfb5b"}]}
+{"name":"close/with-item/github","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":2},"ok":true},"db":"a41047fde1d7f873"}]}
+{"name":"close/with-item/gitlab","steps":[{"exit":0,"env":{"data":{"changed":true,"commit":"3ffed08","issue":2},"ok":true},"db":"e6e74114c6a9b33b"}]}
 {"name":"imported/all","steps":[{"exit":0,"env":{"data":{"entries":[{"issue":12,"itemId":"B01","provider":"github","repo":null,"status":"open"},{"issue":7,"itemId":"B02","provider":"gitlab","repo":"web","status":"open"},{"issue":5,"itemId":"B03","provider":"github","repo":"web","status":"open"},{"issue":5,"itemId":"B03","provider":"github","repo":"api","status":"open"},{"issue":20,"itemId":"F01","provider":"github","repo":null,"status":"open"},{"issue":8,"itemId":"F01","provider":"gitlab","repo":null,"status":"open"},{"issue":4,"itemId":"T01","provider":"github","repo":"api","status":"open"},{"issue":3,"itemId":"T01","provider":"gitlab","repo":"api","status":"open"},{"issue":50,"itemId":"B05","provider":"github","repo":"web~~ Done 2026-05-15 [`e4abdbe`]","status":"archived"},{"issue":51,"itemId":"F05","provider":"gitlab","repo":null,"status":"archived"},{"issue":13,"itemId":"B01","provider":"github","repo":null,"status":"open"},{"issue":8,"itemId":"F01","provider":"gitlab","repo":"web","status":"open"},{"issue":70,"itemId":"T09","provider":"github","repo":null,"status":"open"}]},"ok":true},"db":"c7ec7d64d1f5c1d8"}]}
 {"name":"imported/archive-and-open-same-key","steps":[{"exit":0,"env":{"data":{"entries":[{"issue":5,"itemId":"B01","provider":"github","repo":null,"status":"open"}]},"ok":true}}]}
 {"name":"imported/empty-backlog","steps":[{"exit":0,"env":{"data":{"entries":[]},"ok":true}}]}

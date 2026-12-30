@@ -8,6 +8,7 @@ import (
 
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/ledger"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
@@ -160,8 +161,8 @@ func (e Env) Pick(ctx context.Context, root string, be Board, o PickOpts) (res P
 		}
 	}
 	if toClose {
-		comment := fmt.Sprintf("Closed by `rota round pick`: %s is best-of:2 and the orchestrator picked #%d (slot %s).\n\nReason:\n%s\n\nBranch `%s` stays for salvage until `rota reap`.",
-			tracker.RefOf(id), want, res.Winner.Slot, reason, lv.Branch)
+		comment := fmt.Sprintf("Closed by `rota round pick`: %s is best-of:2 and the orchestrator picked #%d (slot %s).\n\nReason:\n%s\n\nBranch `%s` stays for salvage until `rota reap`.\n\n%s",
+			tracker.RefOf(id), want, res.Winner.Slot, reason, lv.Branch, marker.Line("closed"))
 		if err := closer.PRClose(ctx, loserN, comment); err != nil {
 			return res, wrap(err)
 		}

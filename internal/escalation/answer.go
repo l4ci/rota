@@ -9,12 +9,13 @@ import (
 )
 
 // IsAnswer is the answer rule for one comment body: any comment without a rota
-// marker. The author decides nothing, because the orchestrator and the human
-// usually post as the same account; rota marks every comment it posts instead.
+// marker that is not a key tracker's plain claim. The author decides nothing,
+// because the orchestrator and the human usually post as the same account; rota
+// marks every other comment it posts instead.
 // To change what counts as an answer, change this function; everything else
 // goes through it.
 func IsAnswer(body string) bool {
-	return !marker.Has(body) && !hasDeliveryReference(body)
+	return !marker.Has(body) && !hasDeliveryReference(body) && !tracker.IsPlainClaim(body)
 }
 
 // FindAnswer applies the rule to a thread's comments, oldest first: the answer
