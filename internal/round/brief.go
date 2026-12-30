@@ -31,10 +31,18 @@ func pointerBrief(agent, id, branch, brief string, siblings []string, decisions,
 	fmt.Fprintf(&b, "Then read issue %s and its whole thread yourself. Dispute the ticket before implementing if it is wrong, already decided or contradicts the code: say so instead of building it.\n\n", id)
 	if len(bundle) > 0 {
 		refs := make([]string, len(bundle))
+		var keys []tracker.IssueKey // of a key tracker, which closes nothing by the body
 		for i, x := range bundle {
 			refs[i] = tracker.RefOf(x.ID)
+			if key, ok := tracker.ParseKey(x.ID); ok && key.Project() != "" {
+				keys = append(keys, key)
+			}
 		}
-		fmt.Fprintf(&b, "This assignment is a bundle of %s. Read each issue and its whole thread and dispute each one the same way. Build them all on this one branch and open ONE PR whose body has a `Closes #N` line for every one of them. Record proof for each issue id (`rota proof record <ID> -- <test command>`, once per id): `rota worker done` refuses while any of them lacks its PASS row at HEAD. A bundle lands or bounces as a unit.\n\n", strings.Join(refs, ", "))
+		closing := "whose body has a `Closes #N` line for every one of them"
+		if len(keys) > 0 {
+			closing = "that closes every one of them: " + tracker.CloseStep(keys)
+		}
+		fmt.Fprintf(&b, "This assignment is a bundle of %s. Read each issue and its whole thread and dispute each one the same way. Build them all on this one branch and open ONE PR %s. Record proof for each issue id (`rota proof record <ID> -- <test command>`, once per id): `rota worker done` refuses while any of them lacks its PASS row at HEAD. A bundle lands or bounces as a unit.\n\n", strings.Join(refs, ", "), closing)
 	}
 	fmt.Fprintf(&b, "Your branch is %s; your worktree is already on it.\n", branch)
 	remote := t.Remote
@@ -51,7 +59,11 @@ func pointerBrief(agent, id, branch, brief string, siblings []string, decisions,
 		fmt.Fprintf(&b, "Sibling issues running now: %s.\n", strings.Join(siblings, ", "))
 	}
 	if t.Sibling != "" {
-		fmt.Fprintf(&b, "\nThis issue is labelled %s: slot %s builds it too, on branch %s. Do not read, fetch, check out or diff that branch or its PR: your attempt must stand on its own. Your PR body still says `Closes %s`; the orchestrator picks one PR and closes the other.\n", BestOfLabel, t.Sibling, t.SiblingBranch, tracker.RefOf(id))
+		closing := "Your PR body still says `Closes " + tracker.RefOf(id) + "`"
+		if key, ok := tracker.ParseKey(id); ok && key.Project() != "" {
+			closing = "Your PR still closes the issue: " + tracker.CloseStep([]tracker.IssueKey{key})
+		}
+		fmt.Fprintf(&b, "\nThis issue is labelled %s: slot %s builds it too, on branch %s. Do not read, fetch, check out or diff that branch or its PR: your attempt must stand on its own. %s; the orchestrator picks one PR and closes the other.\n", BestOfLabel, t.Sibling, t.SiblingBranch, closing)
 	}
 	b.WriteString(t.text())
 	if len(bundle) > 0 {

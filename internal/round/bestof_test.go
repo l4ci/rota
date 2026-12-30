@@ -79,6 +79,18 @@ func TestAssignBestOfBindsTwoSlots(t *testing.T) {
 	}
 }
 
+func TestBestOfBriefSaysHowThePRCloses(t *testing.T) {
+	for id, want := range map[string]string{
+		"#12":    "Your PR body still says `Closes #12`; the orchestrator picks",
+		"PROJ-3": "Your PR still closes the issue: put PROJ-3 in the PR title or branch; the orchestrator picks",
+	} {
+		got := pointerBrief("ben", id, "ben/x", "/c.md", nil, "", "", "", "", "", "", nil, tierBrief{Kind: "claude", Tier: "standard", Sibling: "dana", SiblingBranch: "dana/x"})
+		if !strings.Contains(got, want) {
+			t.Errorf("%s: brief lacks %q:\n%s", id, want, got)
+		}
+	}
+}
+
 func TestAssignBestOfGetsDistinctSmokeSections(t *testing.T) {
 	f := smokeFixture(t)
 	f.labelled("15", BestOfLabel)

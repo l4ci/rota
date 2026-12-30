@@ -430,3 +430,135 @@ func TestIntegrationDepthNoneFixAsksForNoVerdict(t *testing.T) {
 		t.Fatalf("depth none must not ask for a verdict: %+v %v", res, err)
 	}
 }
+
+// mergeCloseStub is a key tracker that closes nothing on a merge by itself: it
+// keeps each issue's state and labels, and records who the gate closed.
+type mergeCloseStub struct {
+	issueStub
+	issues map[tracker.IssueKey]*tracker.Issue
+}
+
+func (s *mergeCloseStub) Get(_ context.Context, k tracker.IssueKey, _ bool) (tracker.Issue, error) {
+	is := *s.issues[k]
+	is.Labels = slices.Clone(is.Labels)
+	return is, nil
+}
+
+func (s *mergeCloseStub) AddLabels(_ context.Context, k tracker.IssueKey, add []string, _ bool) error {
+	s.issues[k].Labels = append(s.issues[k].Labels, add...)
+	return nil
+}
+
+func (s *mergeCloseStub) RemoveLabels(_ context.Context, k tracker.IssueKey, drop []string) error {
+	s.issues[k].Labels = slices.DeleteFunc(s.issues[k].Labels, func(l string) bool { return slices.Contains(drop, l) })
+	return nil
+}
+
+func (s *mergeCloseStub) Close(_ context.Context, k tracker.IssueKey, _, _ string) error {
+	s.issues[k].State = "closed"
+	return nil
+}
+
+func (s *mergeCloseStub) CloseAfterMerge(_ context.Context, k tracker.IssueKey, pr string) error {
+	s.writes = append(s.writes, "merged "+k.String()+" "+pr)
+	s.issues[k].State = "closed"
+	return nil
+}
+
+// On a key tracker the body of the integration PR closes nothing, so the gate
+// closes the issue of every member the landed branch holds, and only those.
+func TestWorkerGateIntegrationClosesKeyMembers(t *testing.T) {
+	const pr9 = "https://github.com/o/r/pull/9"
+	for _, c := range []struct {
+		name, base string
+		labels     []string // extra labels of PROJ-2
+		stray      bool     // the record names a member the branch does not hold
+		final      bool
+		open       []tracker.IssueKey
+	}{
+		{name: "main", base: "main"},
+		{name: "milestone base", base: "milestone/M01"},
+		{name: "partial slice", base: "main", labels: []string{PartialSliceLabel}, open: []tracker.IssueKey{"PROJ-2"}},
+		{name: "final slice", base: "main", labels: []string{PartialSliceLabel}, final: true},
+		{name: "member not in the branch", base: "main", stray: true, open: []tracker.IssueKey{"PROJ-3"}},
+		{name: "member not in the branch, milestone base", base: "milestone/M01", stray: true, open: []tracker.IssueKey{"PROJ-3"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := slicePRTrain(t)
+			w.setConfig(`{"issues":{"source":"jira"},"test":{"full":["true"]}}`)
+			if err := os.WriteFile(RegistryPath(w.dir), []byte(`{"round":55,"slots":[`+
+				`{"name":"w1","branch":"w1","task":"PROJ-1","pr":"https://github.com/o/r/pull/7"},`+
+				`{"name":"w2","branch":"w2","task":"PROJ-2","pr":"https://github.com/o/r/pull/8"}]}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			w.setPRBody("")
+			w.forge("title", "PROJ-1 and PROJ-2")
+			w.forge("head#7", "w1")
+			w.forge("sha#7", w.forgeWord("sha"))
+			if c.base != "main" {
+				w.forge("base", c.base)
+				gittest.Run(t, w.dir, "push", "-q", "origin", "main:refs/heads/"+c.base)
+				gittest.Run(t, w.dir, "checkout", "-q", "-b", c.base)
+			}
+			stub := &mergeCloseStub{issueStub: issueStub{keyed: true}, issues: map[tracker.IssueKey]*tracker.Issue{}}
+			for _, k := range []tracker.IssueKey{"PROJ-1", "PROJ-2", "PROJ-3"} {
+				stub.issues[k] = &tracker.Issue{Key: k, State: "open", Labels: []string{"in-progress"}}
+			}
+			stub.issues["PROJ-2"].Labels = append(stub.issues["PROJ-2"].Labels, c.labels...)
+			e := w.env(false)
+			e.Issues = func(string, tracker.Settings) (Issues, error) { return stub, nil }
+			if res, err := e.Train(bg, w.dir, TrainOpts{Targets: []string{"7", "8"}, Base: c.base, Integration: "a"}); err != nil || res.Verdict != landing.GatePass {
+				t.Fatalf("integration train: %+v %v", res, err)
+			}
+			if err := UpdateIntegration(w.dir, intBranch, func(it *landing.Integration) {
+				it.PR = pr9
+				if c.stray {
+					stray := strings.TrimSpace(gittest.Run(t, w.dir, "commit-tree", "-m", "stray", "HEAD^{tree}"))
+					it.Members = append(it.Members, landing.IntegrationMember{Target: "10", Issue: "PROJ-3", Head: stray})
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			reg, _ := LoadRegistry(w.dir)
+			rec, _ := reg.IntegrationByBranch(intBranch)
+			w.forge("body#9", IntegrationPRBody(rec))
+			w.forge("title", "Integrate "+intBranch+": 7, 8")
+			w.pointPR9()
+
+			res, err := e.Gate(bg, w.dir, GateOpts{Slot: "9", Base: c.base, FinalSlice: c.final})
+			if err != nil || res.Verdict != landing.GatePass {
+				t.Fatalf("landing: %+v %v", res, err)
+			}
+			members := []tracker.IssueKey{"PROJ-1", "PROJ-2"}
+			if c.stray {
+				members = append(members, "PROJ-3")
+			}
+			for _, k := range members {
+				is, want := stub.issues[k], "closed"
+				if slices.Contains(c.open, k) {
+					want = "open"
+				}
+				if is.State != want || slices.Contains(is.Labels, "in-progress") != (want == "open") {
+					t.Errorf("%s: state %s labels %v, want %s", k, is.State, is.Labels, want)
+				}
+				if c.base != "main" && slices.Contains(is.Labels, "on-milestone/M01") != (want == "closed") {
+					t.Errorf("%s: milestone label: %v", k, is.Labels)
+				}
+				if c.base == "main" && slices.Contains(stub.writes, "merged "+k.String()+" "+pr9) != (want == "closed") {
+					t.Errorf("%s: closes %v", k, stub.writes)
+				}
+			}
+			if warned := strings.Contains(strings.Join(res.Warnings, "\n"), "PROJ-3"); warned != c.stray {
+				t.Errorf("warnings: %v", res.Warnings)
+			}
+		})
+	}
+}
+
+// A key in a closing keyword closes nothing, so the body says it plainly.
+func TestIntegrationPRBodyNamesKeysPlainly(t *testing.T) {
+	body := IntegrationPRBody(landing.Integration{Branch: intBranch, Base: "main", Members: []landing.IntegrationMember{{PR: "#7", Issue: "PROJ-1"}, {PR: "#8", Issue: "#6"}}})
+	if !strings.Contains(body, "\nPROJ-1\n") || strings.Contains(body, "Closes #PROJ") || !strings.Contains(body, "Closes #6\n") {
+		t.Errorf("body:\n%s", body)
+	}
+}

@@ -86,22 +86,13 @@ func checkCloses(ctx context.Context, in closesInput) stepOutcome {
 	if len(open) == 1 {
 		them = it
 	}
+	lacks := fmt.Sprintf("the branch and title of %s do not name", in.PR)
 	if _, numbered := open[0].Number(); numbered {
-		lines := "a line `Closes " + open[0].Ref() + "`"
-		if len(open) > 1 {
-			var each []string
-			for _, k := range open {
-				each = append(each, "`Closes "+k.Ref()+"`")
-			}
-			lines = "the lines " + strings.Join(each, ", ")
-		}
-		return stepOutcome{Verdict: landing.GateNotClosing, Notes: out.Notes,
-			Msg:  fmt.Sprintf("GATE %s refused — the body of %s does not close %s, so the merge would leave %s open and claimed; nothing landed", in.Slot, in.PR, refs, them),
-			Hint: fmt.Sprintf("add %s to the PR body, or label %s %s if this PR lands only part of %s", lines, refs, PartialSliceLabel, them)}
+		lacks = fmt.Sprintf("the body of %s does not close", in.PR)
 	}
 	return stepOutcome{Verdict: landing.GateNotClosing, Notes: out.Notes,
-		Msg:  fmt.Sprintf("GATE %s refused — the branch and title of %s do not name %s, so the merge would leave %s open and claimed; nothing landed", in.Slot, in.PR, refs, them),
-		Hint: fmt.Sprintf("put %s in the PR title or branch, or label %s %s if this PR lands only part of %s", refs, refs, PartialSliceLabel, them)}
+		Msg:  fmt.Sprintf("GATE %s refused — %s %s, so the merge would leave %s open and claimed; nothing landed", in.Slot, lacks, refs, them),
+		Hint: fmt.Sprintf("%s, or label %s %s if this PR lands only part of %s", tracker.CloseStep(open), refs, PartialSliceLabel, them)}
 }
 
 // checkClosingItems refuses closing an item with unmet acceptance or a
@@ -336,20 +327,42 @@ func (g *gateRun) apply(out stepOutcome) (bool, error) {
 	return false, nil
 }
 
-// releaseClaimLabels releases the claim labels of every issue the merged PR
-// closes: the numbers its body closes on the forge's own tracker, plus the
-// slot's issues the PR closes by the issue source's convention.
-func (g *gateRun) releaseClaimLabels(src tracker.ClosingSource) {
-	if len(g.closedLabels) == 0 || g.issues == nil {
-		return
+// endedKeys is the issues this landing ends: the target's issue and bundle
+// members the PR closes by the issue source's convention, the numbers its body
+// closes on the forge's own tracker, and the key issues of an integration PR's
+// members.
+func (g *gateRun) endedKeys(src tracker.ClosingSource) []tracker.IssueKey {
+	if g.issues == nil {
+		return nil
 	}
-	keys := g.forgeClosedKeys(src.Body)
-	for _, key := range g.bundleKeys() {
-		if !slices.Contains(keys, key) && g.issues.ClosesIssue(key, src) {
+	keys := slices.DeleteFunc(g.bundleKeys(), func(key tracker.IssueKey) bool { return !g.issues.ClosesIssue(key, src) })
+	for _, key := range slices.Concat(g.forgeClosedKeys(src.Body), g.landedMemberKeys()) {
+		if !slices.Contains(keys, key) {
 			keys = append(keys, key)
 		}
 	}
-	g.res.Notes = append(g.res.Notes, releaseClaimLabels(g.ctx, releaseInput{Slot: g.o.Slot, Labels: g.closedLabels, Keys: keys, Issues: g.issues})...)
+	return keys
+}
+
+// landedMemberKeys is the key issues of the integration members whose head the
+// landed PR holds. The merge is the proof, so the PR need not name them; a
+// numbered issue is closed by its `Closes` line in the body instead.
+func (g *gateRun) landedMemberKeys() (keys []tracker.IssueKey) {
+	if g.o.Integration == nil {
+		return nil
+	}
+	for _, m := range g.o.Integration.Members {
+		key, ok := tracker.ParseKey(m.Issue)
+		if _, numbered := key.Number(); !ok || numbered {
+			continue
+		}
+		if held, err := g.isAncestor(g.root, m.Head, g.verified); err != nil || !held {
+			g.res.Warnings = append(g.res.Warnings, fmt.Sprintf("ISSUE-OPEN %s — %s merged, but it is not proven to hold member %s, so %s stays open", g.o.Slot, g.pr, m.Target, key.Ref()))
+			continue
+		}
+		keys = append(keys, key)
+	}
+	return keys
 }
 
 // forgeClosedKeys is the issues a PR body closes by the forge's keywords, as

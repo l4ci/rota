@@ -1455,7 +1455,7 @@ The gate refuses before it merges anything (exit 4, nothing lands) in these case
   refuses the same way, even when its verdict is CONCERNS; a newer record at a new head clears it.
 - **A missing `## Assumptions` or `## Rulings` heading** (`blockedBy: assumptions-missing` or
   `blockedBy: rulings-missing`). Add the heading to the PR body and retry.
-- **No `Closes #N`** in the PR body (`blockedBy: closes`), unless the issue is labelled `partial-slice`.
+- **No `Closes #N`** in the PR body, or on Jira, Linear and It's a Plan no issue key in the branch or PR title (`blockedBy: closes`), unless the issue is labelled `partial-slice`.
 - **An unpicked best-of attempt** (`blockedBy: best-of-unpicked`).
 - **A missing review verdict.** The depth `ship.review` resolves for the branch (diff size, the issue's labels) decides what must be on record: `full` both the Spec and Standards verdicts, `light` the Spec verdict (the Standards verdict when the slot has no issue), `none` nothing (`blockedBy: review-missing`). Run `/rota-review`, which records them.
 - **Nothing to verify with.** When `test.full` and `test.e2e` are both empty and `test.fullWhere` is
@@ -1696,7 +1696,7 @@ A member that conflicts, or a red test that passes on each member alone, is an i
 
 Review covers only the fix commits, the first-parent commits on the branch that rota did not merge itself. A tip with none needs no review. Otherwise the gate wants the verdicts its review depth asks for, recorded at a commit after which only rota's merges follow. `rota review package integration/r<round>-<name>` defaults `--since` to just before the first fix. Review depth, scope, brief, scaffolding and change classification use the same fix range.
 
-A green train opens one PR from the branch to the base, with `## Assumptions`, `## Rulings` and a `Closes #N` line per member issue, and prints it; a rerun rewrites that body, so a member it added is closed too. A train run with `--no-verify` builds and pushes the branch and skips the verify even when `test.full` is set (note `NO-VERIFY`); like one with an empty `test.full`, it records no verified tip (`INTEGRATION-UNVERIFIED`). The gate then verifies the final tip itself and refuses a red one, so an unverified tip never lands. That gives the order build, look, refs, verify: `train --no-verify`, the look verdict, `rota worker refs`, then the gate, with no manual `train cancel`. Land it with `rota worker gate <PR> --base <branch>`, not the merge button. When the head is the tip the train verified and the base has not moved since, the gate lands without a second verify (`INTEGRATION-VERIFIED`). Otherwise it merges the base and verifies again (`INTEGRATION-REVERIFY`). A pending member, or one whose branch moved or is gone since its merge, refuses the landing (`stale`) until a rerun of the train. A plain train refuses the integration PR as a member: only the gate lands it. On landing the member PRs leave the review queue, their issues close through the `Closes` lines, the slots that held them are parked, and the record is marked landed, so `rota round reconcile` has nothing to repair.
+A green train opens one PR from the branch to the base, with `## Assumptions`, `## Rulings` and a `Closes #N` line per member issue (on Jira, Linear and It's a Plan the bare key), and prints it; a rerun rewrites that body, so a member it added is closed too. A train run with `--no-verify` builds and pushes the branch and skips the verify even when `test.full` is set (note `NO-VERIFY`); like one with an empty `test.full`, it records no verified tip (`INTEGRATION-UNVERIFIED`). The gate then verifies the final tip itself and refuses a red one, so an unverified tip never lands. That gives the order build, look, refs, verify: `train --no-verify`, the look verdict, `rota worker refs`, then the gate, with no manual `train cancel`. Land it with `rota worker gate <PR> --base <branch>`, not the merge button. When the head is the tip the train verified and the base has not moved since, the gate lands without a second verify (`INTEGRATION-VERIFIED`). Otherwise it merges the base and verifies again (`INTEGRATION-REVERIFY`). A pending member, or one whose branch moved or is gone since its merge, refuses the landing (`stale`) until a rerun of the train. A plain train refuses the integration PR as a member: only the gate lands it. On landing the member PRs leave the review queue, their issues close (through the `Closes` lines, or on Jira, Linear and It's a Plan by the gate itself, for each member whose merged head the landed PR holds), the slots that held them are parked, and the record is marked landed, so `rota round reconcile` has nothing to repair.
 
 In practice:
 
@@ -1733,7 +1733,7 @@ pins one, the attempts get one of each. Each brief names the other slot and tell
 to read its branch. Only `best-of:2` is supported; any other `best-of:` label is refused.
 
 `rota round status` shows each attempt with its sibling (`404 (best-of: ben)`). Both PRs say
-`Closes #<ID>`, and `rota worker gate` refuses either one (`blockedBy: best-of-unpicked`) until
+`Closes #<ID>` (or name the issue key), and `rota worker gate` refuses either one (`blockedBy: best-of-unpicked`) until
 you pick:
 
 ```sh
@@ -1800,7 +1800,8 @@ size:Cosmetic, depend on none of the others, carry no `decision:*` or `needs-hum
 number at most `round.bundleMax` including the lead. The lowest issue number leads, and the tick
 output names the bundle and the shared paths. Size:Major items are never auto-bundled.
 
-The worker opens one PR with a `Closes #N` line for every issue and records proof per issue;
+The worker opens one PR with a `Closes #N` line for every issue (on Jira, Linear and It's a Plan, every
+key in the PR title) and records proof per issue;
 `rota worker done` refuses while any issue lacks its PASS row. `rota review depth` lists the
 bundle and resolves to the highest depth any of its issues needs, so review each issue's
 acceptance. The gate refuses (`blockedBy: closes`) a PR that does not close every one. A bundle

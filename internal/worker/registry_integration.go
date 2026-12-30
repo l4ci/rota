@@ -9,6 +9,7 @@ import (
 
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/strutil"
+	"github.com/l4ci/rota/internal/tracker"
 )
 
 // IntegrationBranch names the integration branch of a round.
@@ -162,8 +163,9 @@ func decodeIntegration(raw any) (landing.Integration, error) {
 }
 
 // IntegrationPRBody is the body of the PR that lands an integration branch:
-// its members, the required decision sections, and one Closes line per member
-// issue, so landing the one PR ends them all.
+// its members, the required decision sections, and one line per member issue: a
+// Closes line for a numbered one, so the merge ends it, and the bare key
+// otherwise, since a key tracker reads no body and the gate closes it.
 func IntegrationPRBody(it landing.Integration) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Integration branch `%s` of round %d: lands these reviewed PRs on `%s` together.\n\n", it.Branch, it.Round, it.Base)
@@ -174,7 +176,12 @@ func IntegrationPRBody(it landing.Integration) string {
 	b.WriteString("## Assumptions\n\nNone of its own: each member PR and each interaction fix PR into the branch states its own.\n\n")
 	fmt.Fprintf(&b, "## Rulings\n\nNone of its own: rota merged the members `--no-ff` and merged `%s` in; every other first-parent commit on the branch is a fix, reviewed before this PR lands.\n\n", it.Base)
 	for _, m := range it.Members {
-		if m.Issue != "" {
+		if m.Issue == "" {
+			continue
+		}
+		if key, ok := tracker.ParseKey(m.Issue); ok && key.Project() != "" {
+			fmt.Fprintf(&b, "%s\n", key)
+		} else {
 			fmt.Fprintf(&b, "Closes #%s\n", strings.TrimPrefix(m.Issue, "#"))
 		}
 	}
