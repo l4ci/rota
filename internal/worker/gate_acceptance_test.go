@@ -70,7 +70,7 @@ func TestCheckClosesUnmetAcceptance(t *testing.T) {
 				}
 			}
 			issues := &acceptanceIssues{items: map[tracker.IssueKey]tracker.Issue{key: is}}
-			out := checkCloses(context.Background(), closesInput{Slot: "kit", PR: "https://github.com/o/r/pull/12", Keys: keys(5), Source: tracker.ClosingSource{Body: body}, Issues: issues, Forge: rep, FinalSlice: tc.final})
+			out := checkCloses(context.Background(), closesInput{Slot: "kit", PR: "https://github.com/o/r/pull/12", Keys: keys(5), Source: tracker.ClosingSource{Body: body}, Issues: issues, Forge: rep, ForgeNumbers: true, FinalSlice: tc.final})
 			if out.Verdict != tc.want || out.Broke != "" {
 				t.Fatalf("outcome %+v, want verdict %q", out, tc.want)
 			}
@@ -112,7 +112,7 @@ func TestCheckClosesIgnoresNotesFromAnAuthorWithoutPush(t *testing.T) {
 	}}
 	issues := &acceptanceIssues{items: map[tracker.IssueKey]tracker.Issue{key: is}}
 	rep := &seamReporter{nums: []int{5}, known: true}
-	out := checkCloses(context.Background(), closesInput{Slot: "kit", PR: "https://github.com/o/r/pull/12", Keys: keys(5), Source: tracker.ClosingSource{Body: "Closes #5"}, Issues: issues, Forge: rep})
+	out := checkCloses(context.Background(), closesInput{Slot: "kit", PR: "https://github.com/o/r/pull/12", Keys: keys(5), Source: tracker.ClosingSource{Body: "Closes #5"}, Issues: issues, Forge: rep, ForgeNumbers: true})
 	if out.Verdict != "unmet acceptance" || !strings.Contains(out.Msg, "mallory") {
 		t.Fatalf("outcome %+v: want unmet acceptance naming mallory", out)
 	}
@@ -128,7 +128,7 @@ func TestCheckClosesRefusesIncompleteAcceptanceNote(t *testing.T) {
 		{ID: "2", Author: "maintainer", Body: "<!-- rota:proof -->\n## Proof\n- 2026-12-11 · tests · PASS · abc1234 · ok\n"},
 	}}
 	issues := &acceptanceIssues{items: map[tracker.IssueKey]tracker.Issue{key: is}}
-	out := checkCloses(context.Background(), closesInput{Slot: "kit", PR: "https://github.com/o/r/pull/12", Keys: keys(5), Source: tracker.ClosingSource{Body: "Closes #5"}, Issues: issues, Forge: &seamReporter{nums: []int{5}, known: true}})
+	out := checkCloses(context.Background(), closesInput{Slot: "kit", PR: "https://github.com/o/r/pull/12", Keys: keys(5), Source: tracker.ClosingSource{Body: "Closes #5"}, Issues: issues, Forge: &seamReporter{nums: []int{5}, known: true}, ForgeNumbers: true})
 	if out.Broke == "" || !strings.Contains(out.Broke, "incomplete") {
 		t.Fatalf("gate accepted a torn acceptance note: %+v", out)
 	}

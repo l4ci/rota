@@ -126,13 +126,17 @@ func TestGateInvalidForgeProviderIsACorruptConfig(t *testing.T) {
 type issueStub struct {
 	labels []string
 	gets   []tracker.IssueKey
-	keyed  bool // closes by key in the branch or title (Jira, Linear), not by keyword
+	keyed  bool             // closes by key in the branch or title (Jira, Linear), not by keyword
+	only   tracker.IssueKey // the one issue it holds; empty answers for any key
 }
 
 func (s *issueStub) LabelMatcher() tracker.LabelMatcher { return tracker.LabelMatcher{} }
 
 func (s *issueStub) Get(_ context.Context, n tracker.IssueKey, _ bool) (tracker.Issue, error) {
 	s.gets = append(s.gets, n)
+	if s.only != "" && n != s.only {
+		return tracker.Issue{}, fmt.Errorf("issue %s not found", n)
+	}
 	return tracker.Issue{Key: n, State: "open", Labels: s.labels}, nil
 }
 func (s *issueStub) RemoveLabels(context.Context, tracker.IssueKey, []string) error { return nil }
@@ -175,6 +179,49 @@ func TestGateClosingCheckReadsTheIssueSource(t *testing.T) {
 			}
 			if gotSource != "gitlab" || len(stub.gets) == 0 || stub.gets[0] != tracker.NumKey(5) {
 				t.Errorf("tracker built for %q, asked %v", gotSource, stub.gets)
+			}
+		})
+	}
+}
+
+// The forge's issue numbers are not keys of an issue source beside it: the gate
+// neither judges, adopts nor releases an issue by them.
+func TestGateKeepsForgeNumbersOutOfASeparateIssueSource(t *testing.T) {
+	for _, c := range []struct {
+		name, source, slot, task, title, body, refs string
+		issue                                       tracker.IssueKey
+	}{
+		{name: "key tracker", source: "jira", slot: "w1", task: "PROJ-7", title: "PROJ-7 widen", body: "Closes #12\n", refs: "12", issue: "PROJ-7"},
+		{name: "another forge's numbers", source: "gitlab", slot: "w1", task: "#5", title: "widen", body: "Closes #5\nCloses #12\n", refs: "5,12", issue: "5"},
+		{name: "claim release", source: "jira", slot: "w1", task: "PROJ-7", title: "PROJ-7 widen", body: "Closes #12\n", issue: "PROJ-7"},
+		{name: "external PR", source: "jira", slot: "7", title: "widen", body: "Closes #12\n", refs: "12"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t, ghURL)
+			w.setConfig(fmt.Sprintf(`{"issues":{"source":%q},"test":{"full":["true"]}}`, c.source))
+			slots := `{"slots":[]}`
+			if c.task != "" {
+				slots = fmt.Sprintf(`{"slots":[{"name":"w1","branch":"w1","task":%q,"pr":%q}]}`, c.task, ghURL)
+			}
+			if err := os.WriteFile(filepath.Join(w.dir, ".rota", "workers.json"), []byte(slots), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			w.setPRBody(c.body)
+			w.forge("title", c.title)
+			w.forge("head", "w1")
+			w.forge("closingRefs", c.refs)
+			stub := &issueStub{keyed: c.source == "jira", only: "PROJ-7"}
+			if c.issue != "" {
+				stub.only = c.issue
+			}
+			e := w.env(false)
+			e.Issues = func(string, tracker.Settings) (Issues, error) { return stub, nil }
+			res, err := e.Gate(bg, w.dir, GateOpts{Slot: c.slot, Base: "main"})
+			if err != nil || res.Verdict != landing.GatePass || res.Issue != string(c.issue) {
+				t.Errorf("verdict %q issue %q (%v), want pass on %q: %+v", res.Verdict, res.Issue, err, c.issue, res)
+			}
+			if slices.Contains(stub.gets, tracker.NumKey(12)) || hasNote(res, "LABEL-KEPT") {
+				t.Errorf("forge #12 reached the issue source: read %v, notes %q", stub.gets, res.Notes)
 			}
 		})
 	}

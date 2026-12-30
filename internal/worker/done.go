@@ -257,11 +257,12 @@ func donePRSections(env Env, req DoneRequest, dp DoneDeps, reg Registry, sl *Slo
 	cfg := env.GateConfig(req.Root)
 	forge, provider, refusal := env.openForge(env.Ctx, req.Root, pr.URL, cfg, tracker.ForgeReader)
 	var issues Issues
+	var forgeNumbers bool
 	if refusal == nil {
 		// An unreadable tracker leaves the closing check to the gate and the
 		// support offer unread, like the other advisory reads.
-		if is, err := env.issueSide(forge, provider, req.Root, cfg.Tracker); err == nil {
-			issues = is
+		if is, own, err := env.issueSide(forge, provider, req.Root, cfg.Tracker); err == nil {
+			issues, forgeNumbers = is, own
 		}
 	}
 	if approvals {
@@ -271,7 +272,7 @@ func donePRSections(env Env, req DoneRequest, dp DoneDeps, reg Registry, sl *Slo
 		}
 	}
 	if issues != nil {
-		doneClosesWarning(env, dp, sl, pr, req.FinalSlice, res, forge, issues)
+		doneClosesWarning(env, dp, sl, pr, req.FinalSlice, res, forge, issues, forgeNumbers)
 	}
 	return pr.URL
 }
@@ -279,12 +280,12 @@ func donePRSections(env Env, req DoneRequest, dp DoneDeps, reg Registry, sl *Slo
 // doneClosesWarning runs the gate's closing check on the PR. The partial-slice
 // rule needs the forge's closing references: a forge or tracker that cannot be
 // opened leaves the check to the gate, like the other advisory reads.
-func doneClosesWarning(env Env, dp DoneDeps, sl *Slot, pr donePR, finalSlice bool, res *DoneResult, forge Forge, issues Issues) {
+func doneClosesWarning(env Env, dp DoneDeps, sl *Slot, pr donePR, finalSlice bool, res *DoneResult, forge Forge, issues Issues, forgeNumbers bool) {
 	keys := bundleKeys(HeldID(sl.Task(), sl.Branch(), sl.Name()), sl.Bundle())
 	if keys == nil {
 		return
 	}
-	out := checkCloses(env.Ctx, closesInput{Slot: sl.Name(), PR: pr.URL, Keys: keys, FinalSlice: finalSlice, Issues: issues, Forge: forge,
+	out := checkCloses(env.Ctx, closesInput{Slot: sl.Name(), PR: pr.URL, Keys: keys, FinalSlice: finalSlice, Issues: issues, Forge: forge, ForgeNumbers: forgeNumbers,
 		Source: tracker.ClosingSource{Body: pr.Body, Title: pr.Title, Branch: pr.Branch}})
 	switch {
 	case out.Verdict != "":

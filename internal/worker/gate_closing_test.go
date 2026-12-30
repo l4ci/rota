@@ -110,7 +110,7 @@ func TestCheckCloses(t *testing.T) {
 			in := closesInput{Slot: "w1", PR: "https://github.com/o/r/pull/12", Keys: c.keys, FinalSlice: c.final,
 				Issues: &seamIssues{labels: c.labels, closed: c.closed}, Source: tracker.ClosingSource{Body: c.body}}
 			if c.rep != nil {
-				in.Forge = c.rep
+				in.Forge, in.ForgeNumbers = c.rep, true
 			}
 			out := checkCloses(context.Background(), in)
 			if out.Verdict != c.verdict || out.Broke != "" {
@@ -198,7 +198,7 @@ func TestCheckClosesTrackerLabelCase(t *testing.T) {
 				t.Fatalf("Refs outcome = %+v, want partial-slice exemption=%v", out, fold)
 			}
 			in.Source.Body = "Closes #5"
-			in.Forge = &seamReporter{nums: []int{5}, known: true}
+			in.Forge, in.ForgeNumbers = &seamReporter{nums: []int{5}, known: true}, true
 			out = checkCloses(context.Background(), in)
 			if out.Broke != "" || (out.Verdict == landing.GateNotClosing) != fold {
 				t.Fatalf("Closes outcome = %+v, want partial-slice refusal=%v", out, fold)
