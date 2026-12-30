@@ -166,10 +166,23 @@ func TestTickInterpretsTrainRuns(t *testing.T) {
 			say:  []string{"BOUNCE-COUNT ben — book one\nmore", "BOUNCE-COUNT dana — book two"},
 		},
 		{
-			name: "unexpected error discards members and culprit",
+			name: "unexpected error keeps landed members and blames nobody",
 			run:  TrainRun{Result: landing.TrainResult{Verdict: landing.GatePass, Culprit: "dana", Members: []landing.TrainMember{{Target: "ben", Landed: true}}}, Err: errors.New("git failed\nmore"), Book: book},
-			need: []Item{{Kind: "gate-failed", Target: "ben", Why: "train-error: git failed"}, {Kind: "gate-failed", Target: "dana", Why: "train-error: git failed"}},
+			did:  []Action{{Action: "merge", Target: "ben", Detail: "train into main"}},
+			need: []Item{{Kind: "gate-failed", Target: "dana", Why: "train-error: git failed"}},
 			say:  []string{"BOUNCE-COUNT ben — book one\nmore", "BOUNCE-COUNT dana — book two"},
+		},
+		{
+			name: "unexpected error after the last landing",
+			run:  TrainRun{Result: landing.TrainResult{Verdict: landing.GatePass, Members: []landing.TrainMember{{Target: "ben", Landed: true}, {Target: "dana", Landed: true}}}, Err: errors.New("cannot clear freeze\nmore")},
+			did:  []Action{{Action: "merge", Target: "ben", Detail: "train into main"}, {Action: "merge", Target: "dana", Detail: "train into main, but train-error: cannot clear freeze"}},
+			need: []Item{{Kind: "gate-failed", Target: "dana", Why: "landed train into main, but train-error: cannot clear freeze"}},
+		},
+		{
+			name: "red base after the last landing",
+			run:  TrainRun{Result: landing.TrainResult{Verdict: landing.GateVerifyFailed, Err: "landed train base is red\nmore", Members: []landing.TrainMember{{Target: "ben", Landed: true}, {Target: "dana", Landed: true}}}},
+			did:  []Action{{Action: "merge", Target: "ben", Detail: "train into main"}, {Action: "merge", Target: "dana", Detail: "train into main, but verify-failed: landed train base is red"}},
+			need: []Item{{Kind: "gate-failed", Target: "dana", Why: "landed train into main, but verify-failed: landed train base is red"}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

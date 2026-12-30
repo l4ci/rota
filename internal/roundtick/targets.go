@@ -116,17 +116,17 @@ func (e Env) trainTargets(ctx context.Context, targets []string, base string) tr
 		}
 	}
 	out := trainOutcome{Verdict: failedVerdict(r.Verdict, run.Err, run.Refused), Detail: failureDetail(run.Err, r.Err)}
+	for _, m := range r.Members {
+		if m.Landed { // on the base however the train ended
+			out.Landed = append(out.Landed, m.Target)
+		}
+	}
 	if run.Err != nil && !run.Refused {
-		return out // died on an error: nothing of the result is reported
+		return out // died on an error: nobody is blamed
 	}
 	out.BaseDue = r.Verdict == landing.GateBaseDue
 	out.AlreadyMerged = r.AlreadyMerged
 	out.Culprit, out.Interaction, out.Unreproduced = r.Culprit, r.Interaction, r.Unreproduced
-	for _, m := range r.Members {
-		if m.Landed {
-			out.Landed = append(out.Landed, m.Target)
-		}
-	}
 	return out
 }
 

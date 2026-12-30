@@ -2,6 +2,8 @@ package worker
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +99,95 @@ func TestTrainCancelAtRefRead(t *testing.T) {
 	}
 	if w.onMain("b1.txt") {
 		t.Fatal("cancelled planning landed a member")
+	}
+}
+
+// A cancel during the last landing has nothing left to stop: the train ends as
+// the pass it is, with its landed members and its verified base recorded.
+func TestTrainCancelDuringLastLanding(t *testing.T) {
+	w := trainWorld(t, "true", "b1")
+	e := w.env(false).WithDefaults()
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	real := e.Git
+	e.Git = func(c context.Context, dir string, args ...string) (git.Result, error) {
+		if dir == w.dir && len(args) > 0 && args[0] == "merge" {
+			cancel()
+		}
+		return real(c, dir, args...)
+	}
+	res, err := e.Train(ctx, w.dir, TrainOpts{Base: "main", Targets: []string{"b1"}})
+	if ctx.Err() == nil || !w.onMain("b1.txt") {
+		t.Fatalf("the cancel must arrive while b1 lands: ctx=%v result=%+v", ctx.Err(), res)
+	}
+	if err != nil || res.Verdict != landing.GatePass || strings.Join(res.Landed, ",") != "b1" || !res.Changed || res.SHA == "" {
+		t.Fatalf("a train whose last member landed is a pass: result=%+v err=%v", res, err)
+	}
+	head := gittest.Run(t, w.dir, "rev-parse", "HEAD")
+	if rec, ok, note, err := MatchVerifiedBase(bg, real, w.dir, "main", []string{"true"}); err != nil || !ok || rec.Commit != strings.TrimSpace(head) {
+		t.Errorf("verified base not recorded at %s: %+v %v %q %v", head, rec, ok, note, err)
+	}
+}
+
+// An error after the last landing is not a cancel in the lock queue, also when
+// the context is spent: the result keeps what landed.
+func TestTrainCancelKeepsLandedOnClosingError(t *testing.T) {
+	w := trainWorld(t, "true", "b1")
+	e := w.env(false).WithDefaults()
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	real := e.Git
+	e.Git = func(c context.Context, dir string, args ...string) (git.Result, error) {
+		if dir == w.dir && len(args) > 0 && args[0] == "merge" {
+			cancel()
+			freeze := filepath.Join(w.dir, ".git", "rota", "freeze.json")
+			if err := os.WriteFile(freeze, []byte("{"), 0o644); err != nil {
+				t.Error(err)
+			}
+		}
+		return real(c, dir, args...)
+	}
+	res, err := e.Train(ctx, w.dir, TrainOpts{Base: "main", Targets: []string{"b1"}})
+	if ctx.Err() == nil || err == nil || strings.Join(res.Landed, ",") != "b1" || !w.onMain("b1.txt") {
+		t.Fatalf("ctx=%v result=%+v err=%v", ctx.Err(), res, err)
+	}
+}
+
+// The forge landed another tree and the cancel stops its re-verification: the
+// member stays reported as landed, and the result names the unverified base.
+func TestTrainCancelStopsLandedTreeCheck(t *testing.T) {
+	for _, at := range []string{"landing", "check"} {
+		t.Run(at, func(t *testing.T) {
+			w := tierWorld(t, map[string]string{"README.md": "updated docs"})
+			w.setConfig(`{"test":{"docs":["docs"],"full":["full"]}}`)
+			w.forge("pushBeforeMerge", "other.txt")
+			ctx, cancel := context.WithCancel(bg)
+			defer cancel()
+			e := w.env(false).WithDefaults()
+			real := e.Git
+			e.Git = func(c context.Context, dir string, args ...string) (git.Result, error) {
+				if at == "landing" && c.Done() == nil && args[0] == "fetch" { // only the member landing is shielded
+					cancel()
+				}
+				return real(c, dir, args...)
+			}
+			e.Shell = func(c context.Context, _, cmd string) (string, int) {
+				if cmd == "full" {
+					cancel()
+				}
+				if c.Err() != nil {
+					return "", ExitNotStarted
+				}
+				return "ok\n", 0
+			}
+			res, err := e.Train(ctx, w.dir, TrainOpts{Base: "main", Targets: []string{"w1"}})
+			if ctx.Err() == nil || err != nil || res.Verdict != landing.GateCancelled || strings.Join(res.Landed, ",") != "w1" || !res.Changed {
+				t.Fatalf("ctx=%v result=%+v err=%v", ctx.Err(), res, err)
+			}
+			if !strings.Contains(strings.Join(res.Notes, "\n"), "LANDED-UNVERIFIED main") {
+				t.Errorf("the unverified base must be named: %q", res.Notes)
+			}
+		})
 	}
 }
 

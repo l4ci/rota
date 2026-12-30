@@ -109,11 +109,9 @@ func (e Env) Run(ctx context.Context, root string, req Request) Result {
 		captured, captureErr = e.captureCleanup(ctx, root, o.Targets)
 	}
 	r, err := e.Runner.Train(ctx, root, o)
-	if r.Verdict == landing.GateCancelled {
-		// The cancel stopped the train, not its bookkeeping: the reports of the
-		// members that landed still go out.
-		ctx = context.WithoutCancel(ctx)
-	}
+	// A cancel stops the train, not its bookkeeping, and may arrive during the
+	// last landing of a pass: the reports of the landed members still go out.
+	ctx = context.WithoutCancel(ctx)
 	run := TrainRun{Result: r, Err: err, Refused: r.Refused(err)}
 	if o.Plan {
 		return Result{Train: run}

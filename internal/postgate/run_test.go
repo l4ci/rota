@@ -138,6 +138,25 @@ func TestRunTrainBooksLandedMembersWhenALaterMemberStopsIt(t *testing.T) {
 	}
 }
 
+// A cancel that arrives while the last member lands leaves a pass on a spent
+// context; what landed is still reported.
+func TestRunTrainReportsLandedMembersAfterACancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reports := 0
+	e := Env{Book: &fakeBook{targets: map[string]GateTarget{"a": {Name: "dana", Issue: "1"}}}, Git: headGit, Runner: fakeRunner{train: func(context.Context, TrainOpts) (TrainResult, error) {
+		cancel()
+		return TrainResult{Verdict: landing.GatePass, Members: []landing.TrainMember{{Target: "a", Branch: "feature", Landed: true, MergeCommit: "def5678"}}}, nil
+	}}, Report: func(ctx context.Context, _ string, _ Report) error {
+		reports++
+		return ctx.Err()
+	}}
+	run := e.Run(ctx, "root", Request{Train: &TrainOpts{Targets: []string{"a"}}}).Train
+	if run.Err != nil || reports != 1 || len(run.Warnings) != 0 {
+		t.Fatalf("reports=%d run=%+v", reports, run)
+	}
+}
+
 func TestRunTrainEndsResolvedExternalItem(t *testing.T) {
 	for _, tc := range []struct {
 		name, snapshot, resolved, slot, want string

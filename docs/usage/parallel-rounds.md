@@ -1629,7 +1629,8 @@ The id is the `requestId` the train printed (pass your own with `--request-id` t
 and `rota round status` lists each running train with it. Ctrl-C or SIGTERM on the train does the
 same. The train stops its test commands and anything they started, removes its scratch tree, frees
 the land lock and answers with verdict `cancelled`: the members that landed before the cancel (none
-if it was still verifying), and the path of the verify log, which it keeps. A cancel blames no
+if it was still verifying), and the path of the verify log, which it keeps. A cancel that arrives
+while the last member lands stops nothing, and the train ends as a normal pass. A cancel blames no
 member and counts no bounce; `rota receipt show <id>` reports it as `cancelled`. There is no resume:
 run the train again.
 
