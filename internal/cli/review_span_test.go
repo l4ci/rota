@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -97,5 +99,86 @@ func TestIntegrationSinceRefusesAnUnreadableRegistry(t *testing.T) {
 	write(t, worker.RegistryPath(plain), "{not json")
 	if _, err := integrationSince(c, plain, "feat/x", "HEAD"); !errors.Is(err, fsio.ErrUnreadable) {
 		t.Fatalf("err = %v, want an unreadable-registry error", err)
+	}
+}
+
+const stalePR = `[{"number":9,"title":"t","headRefName":"feat/r","baseRefName":"main","url":"u","body":"","isCrossRepository":false}]`
+
+// spanFiles runs the verbs that share the review span on branch and fails when
+// one of them does not measure exactly want against base.
+func spanFiles(t *testing.T, deps *Deps, repo, branch, base string, want []string) {
+	t.Helper()
+	run := func(args ...string) map[string]any {
+		t.Helper()
+		o := trRunWith(t, deps, repo, "", append(args, branch, "--json")...)
+		if o.code != 0 {
+			t.Fatalf("%v: exit %d %s", args, o.code, o.stderr)
+		}
+		return envelope(t, o.stdout)["data"].(map[string]any)
+	}
+	d := run("review", "scope")
+	got := []string{}
+	for _, f := range d["touchedFiles"].([]any) {
+		got = append(got, f.(string))
+	}
+	if !reflect.DeepEqual(got, want) || d["base"] != base {
+		t.Errorf("scope: base %v files %v, want %s %v", d["base"], got, base, want)
+	}
+	for _, verb := range [][]string{{"review", "depth"}, {"change", "classify"}} {
+		if d := run(verb...); d["changedLines"] != float64(len(want)) || d["base"] != base {
+			t.Errorf("%v: base %v changedLines %v, want %s %d", verb, d["base"], d["changedLines"], base, len(want))
+		}
+	}
+	d = run("review", "package")
+	body, err := os.ReadFile(d["path"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d["files"] != float64(len(want)) || !strings.HasPrefix(string(body), "# Review package: "+branch+" vs "+base+"\n") {
+		t.Errorf("package: %v files, want %d against %s:\n%s", d["files"], len(want), base, body)
+	}
+}
+
+// A branch that merged origin/main while local main lags carries none of the
+// base's commits in its span, as at the gate; the reported base stays the name.
+func TestReviewSpanStaleLocalBase(t *testing.T) {
+	for name, prs := range map[string]string{"no PR": "[]", "open PR": stalePR} {
+		t.Run(name, func(t *testing.T) {
+			repo, _ := reviewStaleBase(t)
+			write(t, filepath.Join(repo, ".rota", "config.json"), `{"forge": {"provider": "github"}}`)
+			spanFiles(t, spanForgeDeps(testDeps(), prs), repo, "feat/r", "main", []string{"fix.txt", "own.txt"})
+
+			// An explicit base is measured as given.
+			o := trRunWith(t, spanForgeDeps(testDeps(), prs), repo, "", "change", "classify", "feat/r", "--base", "main", "--json")
+			if d := envelope(t, o.stdout)["data"].(map[string]any); d["changedLines"] != float64(3) {
+				t.Errorf("explicit base: %v", d)
+			}
+		})
+	}
+}
+
+// Without a PR, landings not pushed yet belong to the base, not to the branch.
+func TestReviewSpanUnpushedLocalBase(t *testing.T) {
+	repo, _ := reviewStaleBase(t)
+	write(t, filepath.Join(repo, ".rota", "config.json"), `{"forge": {"provider": "github"}}`)
+	gittest.Run(t, repo, "checkout", "-q", "main")
+	gittest.Run(t, repo, "merge", "-q", "--ff-only", "origin/main")
+	write(t, filepath.Join(repo, "landed.txt"), "landed")
+	gittest.Run(t, repo, "add", "landed.txt")
+	gittest.Run(t, repo, "commit", "-q", "-m", "local landing")
+	gittest.Run(t, repo, "checkout", "-q", "-b", "feat/s")
+	write(t, filepath.Join(repo, "s.txt"), "s")
+	gittest.Run(t, repo, "add", "s.txt")
+	gittest.Run(t, repo, "commit", "-q", "-m", "own work")
+	spanFiles(t, spanForgeDeps(testDeps(), "[]"), repo, "feat/s", "main", []string{"s.txt"})
+}
+
+// ship finish counts the open PR's files over the same span.
+func TestShipFinishStaleLocalBase(t *testing.T) {
+	repo, _ := reviewStaleBase(t)
+	write(t, filepath.Join(repo, ".rota", "config.json"), `{"forge": {"provider": "github"}, "issues": {"source": "file"}}`)
+	d := finishRun(t, spanForgeDeps(finishDeps(""), stalePR), repo, 0, "feat/r")
+	if files := d["signals"].(map[string]any)["files"]; d["base"] != "main" || files != float64(2) {
+		t.Errorf("finish: base %v files %v, want main 2", d["base"], files)
 	}
 }

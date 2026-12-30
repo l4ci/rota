@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -107,6 +108,18 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			return Result{}, Resolution(noBaseMsg)
 		}
 
+		// Status paths are relative to the work tree root, so every git call
+		// below runs there. The base above is read from dir: a project below
+		// the root has its own git.baseBranch.
+		top, ok, err := r.Toplevel(ctx)
+		if err != nil {
+			return Result{}, gitErr(err)
+		}
+		if !ok {
+			return Result{}, Unavailable("git could not name the work tree root of %s", dir)
+		}
+		r = c.deps().Repo(top)
+
 		branch := *branchFlag
 		if branch == "" {
 			branch = worker.BranchName("rota", items[0].id, items[0].title)
@@ -200,11 +213,12 @@ func workStart(fs *flag.FlagSet) RunFunc {
 				}
 			}
 			if isolation == "worktree" {
+				// Recorded relative to the project root, where ship merge resolves it.
 				worktree = ".claude/worktrees/" + branch
 				if err := workGit(ctx, r, "branch", branch); err != nil {
 					return Result{}, err
 				}
-				if err := workGit(ctx, r, "worktree", "add", worktree, branch); err != nil {
+				if err := workGit(ctx, r, "worktree", "add", filepath.Join(root, worktree), branch); err != nil {
 					return Result{}, err
 				}
 			} else if err := workGit(ctx, r, "checkout", "-q", "-b", branch); err != nil {

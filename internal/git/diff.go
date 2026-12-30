@@ -66,8 +66,9 @@ func RemoteRef(ctx context.Context, run Runner, dir, remote, base string) (strin
 }
 
 // RemoteBase is the ref to measure work against: <remote>/<base> when it exists,
-// else base itself. A strictly-ahead variant lives with {files} in
-// internal/cli/testrun.go, which must not pull upstream commits into a list.
+// else base itself. A strictly-ahead variant (remoteBase in
+// internal/cli/testrun.go) serves {files} and the review of a branch with no PR,
+// which must not pull in commits the local base already holds.
 func RemoteBase(ctx context.Context, run Runner, dir, remote, base string) string {
 	if ref, ok := RemoteRef(ctx, run, dir, remote, base); ok {
 		return ref

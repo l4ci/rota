@@ -85,7 +85,7 @@ func reviewPackage(fs *flag.FlagSet) RunFunc {
 				return Result{}, err
 			}
 		} else {
-			if _, err := reviewGit(ctx, c.deps(), t.Dir, "merge-base", t.Base, head); err != nil {
+			if _, err := reviewGit(ctx, c.deps(), t.Dir, "merge-base", t.measuredBase(), head); err != nil {
 				return Result{}, Resolution("'%s' and base '%s' share no history", t.Branch, t.Base)
 			}
 		}

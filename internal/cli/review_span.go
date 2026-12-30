@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -19,10 +21,13 @@ type reviewSpan struct {
 	// Name is the branch's identity (its leading issue, PR and registry
 	// lookups), without a remote prefix. Branch and Head are what git reads:
 	// `<remote>/<name>` or a commit SHA carries no identity.
-	Name     string
-	Head     string
-	PRNumber int
-	Since    string
+	Name string
+	Head string
+	// MeasuredBase is the ref the range starts from when it is not Base: the
+	// remote base, since a local one that lags adds other PRs' commits.
+	MeasuredBase string
+	PRNumber     int
+	Since        string
 }
 
 // isBase compares branch identities even when the revision has a remote prefix.
@@ -31,19 +36,19 @@ func (t reviewSpan) isBase(c *Ctx, base string) (bool, error) {
 	return t.Name == name, err
 }
 
+func (t reviewSpan) measuredBase() string {
+	return strutil.FirstNonEmpty(t.MeasuredBase, t.Base)
+}
+
 func (t reviewSpan) logSpan(head string) string {
-	from := t.Base
-	if t.Since != "" {
-		from = t.Since
-	}
-	return from + ".." + head
+	return strutil.FirstNonEmpty(t.Since, t.measuredBase()) + ".." + head
 }
 
 func (t reviewSpan) diffSpan(head string) string {
 	if t.Since != "" {
 		return t.Since + ".." + head
 	}
-	return t.Base + "..." + head
+	return t.measuredBase() + "..." + head
 }
 
 func resolveReviewSpan(c *Ctx, args []string, base, since string) (reviewSpan, error) {
@@ -61,8 +66,14 @@ func resolveReviewSpan(c *Ctx, args []string, base, since string) (reviewSpan, e
 	}
 	if base != "" {
 		t.Base = base
-	} else {
-		t.PRNumber = openPRBase(c, &t.branchTarget, t.Name)
+	} else if t.PRNumber = openPRBase(c, &t); t.PRNumber == 0 {
+		// No PR yet: landings not pushed belong to the base, so the remote
+		// base counts only when it is ahead.
+		remote, err := gitRemoteHere(c)
+		if err != nil {
+			return t, err
+		}
+		t.MeasuredBase = remoteBase(c.Context(), c.deps().Repo(t.Dir), remote, t.Base)
 	}
 	head, err := reviewGit(c.Context(), c.deps(), t.Dir, "rev-parse", "--verify", t.Branch+"^{commit}")
 	if err != nil {
@@ -77,13 +88,15 @@ func resolveReviewSpan(c *Ctx, args []string, base, since string) (reviewSpan, e
 	return t, nil
 }
 
-// openPRBase points t.Base at the base branch of t.Branch's open PR and returns
+// openPRBase points t.Base at the base branch of t.Name's open PR and returns
 // the PR number, so a PR into a milestone branch is measured against that branch
-// and not against main. It returns 0 and leaves t.Base alone when there is no
+// and not against main. The range starts at the remote base when there is one,
+// as at the gate. It returns 0 and leaves t alone when there is no
 // open PR, there is no forge to ask (local forge, no CLI) or the PR's base is
 // not a ref in this checkout. A forge that exists but fails is a warning: the
 // span then falls back to the project base, and the caller must hear that.
-func openPRBase(c *Ctx, t *branchTarget, name string) int {
+func openPRBase(c *Ctx, t *reviewSpan) int {
+	name := t.Name
 	root, err := backlogScope(c)
 	if err != nil {
 		return 0
@@ -112,6 +125,7 @@ func openPRBase(c *Ctx, t *branchTarget, name string) int {
 	for _, ref := range []string{pr.Base, remote + "/" + pr.Base} {
 		if ok, err := r.Verify(c.Context(), ref+"^{commit}"); err == nil && ok {
 			t.Base = ref
+			t.MeasuredBase = git.RemoteBase(c.Context(), c.deps().Git, t.Dir, remote, pr.Base)
 			return pr.Number
 		}
 	}

@@ -693,3 +693,25 @@ func TestTrainNudgeSkipsUnusedBaseAndLandLock(t *testing.T) {
 		t.Fatalf("nudges = %+v, common dir lookups = %d (waiting alone %d), default base lookups = %d", got, common, waitReads, bases)
 	}
 }
+
+// The tick's readiness resolves the depth over the gate's span: a risky file
+// that came in with origin/main asks for no review of this PR.
+func TestWaitingPRsStaleLocalBase(t *testing.T) {
+	repo, _ := reviewStaleBase(t)
+	write(t, filepath.Join(repo, ".rota", "config.json"),
+		`{"forge": {"provider": "github"}, "ship": {"review": {"default": "none"}}, "change": {"riskyPaths": ["basefile.txt"]}, "round": {"trainMax": 2}}`)
+	addRegistryRows(t, repo, map[string][]map[string]any{
+		"slots": {{"name": "a", "state": "done", "branch": "feat/r", "pr": "#9"}},
+	})
+	deps := testDeps()
+	deps.TrackerOptions = []tracker.Option{tracker.WithExec(func(_ context.Context, cmd proc.Cmd) (proc.Result, error) {
+		if len(cmd.Args) > 1 && cmd.Args[0] == "pr" && cmd.Args[1] == "view" {
+			return proc.Result{Stdout: `{"headRefName":"feat/r","baseRefName":"main","state":"OPEN","body":""}`}, nil
+		}
+		return proc.Result{Stdout: stalePR}, nil
+	}, func(n string) (string, error) { return "/fake/" + n, nil })}
+	got := waitingPRs(&Ctx{Deps: deps, ctx: context.Background(), Stderr: io.Discard}, repo, "")
+	if len(got) != 1 || !got[0].Reviewed || got[0].Base != "main" {
+		t.Errorf("waiting = %+v, want #9 ready on main", got)
+	}
+}
