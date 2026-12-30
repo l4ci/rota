@@ -736,17 +736,26 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 	round := e.SigningRound(ctx, root, intOr0(o.Round))
 	// relaySeq numbers the relay within the session it goes into, whichever log
 	// records it: it rides on the relay element's opening line, which is how the
-	// classifier tells this relay's echo from an earlier one's (#1017). The
-	// slot keeps the last number sent; a log longer than that (a registry from
-	// before the field) still counts.
-	relaySeq := max(len(s.Relays()), s.RelaySeq())
-	if relayQueued {
-		relaySeq = max(len(reg.QueuedFrom(o.Slot).Relays), s.RelaySeq())
+	// classifier tells this relay's echo from an earlier one's (#1017).
+	relaySeq := 0
+	if found, err := UpdateSlotDoc(root, o.Slot, func(d *Doc, s *Slot) {
+		log := s.Relays()
+		if t.relayPR != "" {
+			if q := d.QueuedPR(t.relayPR); q != nil {
+				log = q.Relays
+			}
+		} else if relayQueued {
+			if q := d.QueuedFrom(o.Slot); q != nil {
+				log = q.Relays
+			}
+		}
+		relaySeq = s.nextRelaySeq(len(log))
+		s.SetRelayPending(relaySeq, stamp.Format(e.Now()))
+	}); err != nil {
+		return res, err
+	} else if !found {
+		return res, fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' is not in the pool", o.Slot))
 	}
-	if t.relayPR != "" {
-		relaySeq = max(len(reg.QueuedPR(t.relayPR).Relays), s.RelaySeq())
-	}
-	relaySeq++
 	// A relay also carries a note: the worker writes its own PR body and cannot
 	// otherwise tell a relay from the maintainer typing in its pane.
 	note := fmt.Sprintf("[ORCHESTRATOR RELAY — this text was forwarded by the /rota-work orchestrator.\n"+
@@ -754,9 +763,6 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 		"body, attribute it as 'orchestrator relay round %d', never as a maintainer\n"+
 		"sign-off in your session.]\n\n", round)
 	out := signBrief(hz, signKey, round, relaySeq, note, string(t.brief))
-	if _, err := UpdateSlot(root, o.Slot, func(s *Slot) { s.SetRelayPending(relaySeq, stamp.Format(e.Now())) }); err != nil {
-		return res, err
-	}
 	// A relay reuses the session, so a brief an earlier send left unsent on the
 	// prompt line is still there: submit it rather than type a second copy.
 	sendErr := e.sendTracked(ctx, root, o, t, out, s.Unsent())
