@@ -706,6 +706,42 @@ func TestHookStopContextGuardAutoPassesOnBranchHandoff(t *testing.T) {
 	}
 }
 
+// In an umbrella /rota-pause files the note under <branch>@<repo>.md when the
+// stream records its sub-repo, else under <branch>.md; either one is the handoff.
+func TestHookStopContextGuardAutoPassesOnSubRepoHandoff(t *testing.T) {
+	for _, name := range []string{"x@web.md", "x.md"} {
+		t.Run(name, func(t *testing.T) {
+			dir := guardProject(t, "auto")
+			os.WriteFile(filepath.Join(dir, ".rota", "repos.json"), []byte(`{"repos":[{"name":"web","path":"web"}]}`), 0o644)
+			web := filepath.Join(dir, "web")
+			if err := os.MkdirAll(web, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			gittest.Init(t, web, "feature/x")
+			gittest.Run(t, web, "commit", "-q", "--allow-empty", "-m", "x")
+			pinDir(t, web, func(d *Deps) { pinHolder(d, os.Getpid()); pinNow(d, "2026-10-03T12:00:00Z") })
+			dumpAt(t, web, 80)
+			if _, out, _ := rotaStdin(t, web, stopPayload(web, false), "hook", "stop"); !strings.Contains(out, "block") {
+				t.Fatalf("no note yet must block: %q", out)
+			}
+			note := filepath.Join(dir, ".rota", "handoff", "feature", name)
+			os.MkdirAll(filepath.Dir(note), 0o755)
+			os.WriteFile(note, []byte("paused\n"), 0o644)
+			if _, out, _ := rotaStdin(t, web, stopPayload(web, true), "hook", "stop"); out != "" {
+				t.Errorf("the note /rota-pause wrote must pass: %q", out)
+			}
+			cd, err := rotastatetest.CommonDir(web)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, _ := hook.StatePath(cd, "s1")
+			if st, _, err := hook.ReadState(p); err != nil || !st.GuardHandoff.HandoffWritten {
+				t.Errorf("handoff not latched as written: %+v %v", st.GuardHandoff, err)
+			}
+		})
+	}
+}
+
 // A detached HEAD has no handoff note path, so neither guard mode asks for a
 // /rota-pause that could not write one; a branch brings the guard back.
 func TestHookContextGuardDetachedHeadIsSilent(t *testing.T) {

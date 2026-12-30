@@ -77,6 +77,9 @@ func TestResolveHandoff(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", name, got, c.want)
 		}
 	}
+	if got := ResolveHandoff(HandoffFacts{Role: RoleWorkSession, Root: root, Branch: "feat", Repo: "web"}); got != filepath.Join(root, ".rota", "handoff", "feat@web.md") {
+		t.Errorf("sub-repo path before any note = %q", got)
+	}
 	if got := ResolveHandoff(HandoffFacts{Role: RoleWorkSession, Root: root, Branch: "feat"}); !strings.HasSuffix(got, filepath.Join(".rota", "handoff", "feat.md")) {
 		t.Errorf("work session path = %q", got)
 	}
