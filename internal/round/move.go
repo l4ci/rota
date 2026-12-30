@@ -463,8 +463,12 @@ type TransferOpts struct {
 	// Continue sets it, for a follow-up a person asked for.
 	Reserve bool
 	// ReviewSeen is the receiver's review cursor, set with the queued PR it
-	// adopts so the review input in its brief is not relayed again; "" leaves none.
+	// adopts so the review input it is given is not relayed again; "" leaves none.
 	ReviewSeen string
+	// Review is waiting review input (ReviewRelayText), posted to the receiver's
+	// inbox as a REVIEW mail. It is third-party text, so it never goes in
+	// Decisions, which the brief shows as settled. "" posts none.
+	Review string
 	// CapReason says why an item at the bounce cap moves: ledger.CapAmbiguousCriteria
 	// (to the human, after the criteria audit) or ledger.CapTier (to a stronger
 	// worker) or ledger.CapFresh (to a fresh context at round.freshAt, below
@@ -1251,6 +1255,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 			if attemptBase == "" {
 				attemptBase = e.branchTip(ctx, root, run.branch)
 			}
+			mailRound := e.Worker.SigningRound(ctx, root, rnd)
 			err := editSlot(root, o.To, func(s *worker.Slot) error {
 				s.Bind(worker.Binding{Task: id, ClaimID: res.ClaimID, Kind: run.kind, KindSource: run.kindSource, Tier: run.tier, Model: run.model, TierReason: run.reason, SmokeSection: run.smoke, Attempt: attempt, AttemptBase: attemptBase, Bundle: run.bundle})
 				if findingStart != nil {
@@ -1261,6 +1266,9 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 				s.SetBranch(run.branch)
 				s.SetBriefContext(run.decisions, nil)
 				s.SetBriefDecisionContext(run.decisionContext)
+				if o.Review != "" { // with the binding, so a resumed transfer still has it
+					s.PostMail(worker.Mail{Round: mailRound, At: stamp.Format(e.Now()), Kind: worker.MailReview, Text: o.Review})
+				}
 				s.SetAwaitingDone(true) // the branch's PR is the sender's: only this worker's own done counts
 				return nil
 			})

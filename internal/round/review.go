@@ -204,34 +204,31 @@ func relayCause(batch worker.ReviewBatch) string {
 	return ledger.CauseReviewComments
 }
 
-// freshBrief is the transfer's settled answers file: the findings still open and
-// the waiting comments as a relay quotes them, not the relay history. It moves the
-// receiver's cursor past batch, so all of batch must be in it. A verdict in batch
-// already lists the findings.
-func freshBrief(pr string, findings []string, batch worker.ReviewBatch) string {
+// freshInput splits batch for a fresh transfer, whose cursor moves past all of it:
+// brief is the settled answers file, with the findings still open and not the relay
+// history, and mail is the waiting comments as a relay quotes them, "" for none. A
+// verdict in batch already lists the findings.
+func freshInput(pr string, findings []string, batch worker.ReviewBatch) (brief, mail string) {
 	open := batch.Verdict
 	if open == "" {
 		open = "- " + strings.Join(findings, "\n- ")
 	}
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "You start with a fresh context. Earlier rounds of review on %s left these findings NOT ADDRESSED:\n%s\n", prLabel(pr), open)
-	if len(batch.Items) == 0 {
-		sb.WriteString("\nFix them and nothing else.\n")
-	} else {
-		sb.WriteString("\nFix them, and what holds of the review input below. Change nothing beyond that.\n\n")
+	scope := "Fix them and nothing else."
+	if len(batch.Items) > 0 {
+		scope = "Fix them, and what holds of the review input in your inbox. Change nothing beyond that."
 		batch.Verdict = ""
-		sb.WriteString(ReviewRelayText(batch))
+		mail = ReviewRelayText(batch)
 	}
-	fmt.Fprintf(&sb, "\nReview: %s\n", prLabel(pr))
-	return sb.String()
+	return fmt.Sprintf("You start with a fresh context. Earlier rounds of review on %s left these findings NOT ADDRESSED:\n%s\n\n%s\n\nReview: %s\n",
+		prLabel(pr), open, scope, prLabel(pr)), mail
 }
 
 // reviewFresh is the relay that lands on round.freshAt: instead of resuming a
 // context that already holds the wrong model of the problem, the branch moves
-// to a free slot at the same tier with a brief of the open findings and batch. It
-// counts as the bounce. moved is false when the transfer was skipped (no free slot,
-// nothing open to carry, the transfer refused) and the caller relays in place;
-// out.FreshSkipped says why.
+// to a free slot at the same tier with a brief of the open findings and batch's
+// comments in its inbox. It counts as the bounce. moved is false when the transfer
+// was skipped (no free slot, nothing open to carry, the transfer refused) and the
+// caller relays in place; out.FreshSkipped says why.
 func (e Env) reviewFresh(ctx context.Context, root string, o ReviewOpts, reg worker.Registry, store worker.BounceStore, s *worker.Slot, batch worker.ReviewBatch, head, issue string, out *Relayed) (moved bool, err error) {
 	skip := func(format string, a ...any) (bool, error) {
 		out.FreshSkipped = fmt.Sprintf(format, a...)
@@ -256,10 +253,11 @@ func (e Env) reviewFresh(ctx context.Context, root string, o ReviewOpts, reg wor
 	prev := out.Bounces
 	var res Transferred
 	var terr error
+	brief, mail := freshInput(out.PR, o.OpenFindings, batch)
 	why := e.Worker.BounceFacts(root, o.VerdictRepo, s.Branch(), head, relayCause(batch))
 	bres, err := worker.Bounce(store, nil, issue, o.Slot, why, o.MaxBounces, func(rec worker.BounceRecord) error {
 		res, terr = e.Transfer(ctx, root, o.Board, TransferOpts{
-			Issue: issue, To: to, Decisions: freshBrief(out.PR, o.OpenFindings, batch),
+			Issue: issue, To: to, Decisions: brief, Review: mail,
 			Note:       fmt.Sprintf("bounce %d of round.freshAt %d: review input on %s moves to a fresh context", rec.N, o.FreshAt, prLabel(out.PR)),
 			Tier:       s.Tier(),
 			TierReason: strutil.FirstNonEmpty(s.TierReason(), "kept from "+o.Slot),

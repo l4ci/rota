@@ -157,8 +157,8 @@ func TestIsBotLogin(t *testing.T) {
 	}
 }
 
-// AC-2, AC-5: Continue moves the queued PR onto the receiver with the review as
-// its brief, counts the bounce and starts the receiver's cursor at the batch,
+// AC-2, AC-5: Continue moves the queued PR onto the receiver with the review in
+// its inbox, counts the bounce and starts the receiver's cursor at the batch,
 // so the same input is not a follow-up again.
 func TestContinueTransfersQueuedPR(t *testing.T) {
 	f, fg := followFx(t)
@@ -182,9 +182,10 @@ func TestContinueTransfersQueuedPR(t *testing.T) {
 	if n := worker.LoadRegistryTolerant(f.root).Bounces("12"); n != 1 {
 		t.Fatalf("bounces %d, want 1", n)
 	}
-	if len(f.host.sents) == 0 || !strings.Contains(f.host.sents[len(f.host.sents)-1], "please handle the empty case") {
-		t.Fatalf("brief lacks the review input: %v", f.host.sents)
+	if len(f.host.sents) == 0 {
+		t.Fatal("no brief sent")
 	}
+	wantReviewByMail(t, d, f.host.sents[len(f.host.sents)-1], "please handle the empty case")
 	// AC-6: the same snapshot again is refused, not started twice.
 	if _, err := f.env.Continue(bg, f.root, f.be, ContinueOpts{FollowUp: list[0], To: "nia", MaxBounces: 3}); err == nil {
 		t.Fatal("a second start of the same follow-up must refuse")
