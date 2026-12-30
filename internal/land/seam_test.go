@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/git"
+	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/tracker"
 )
@@ -36,6 +37,7 @@ func TestMergeForgeThroughTheAdapters(t *testing.T) {
 	cases := []struct {
 		name            string
 		provider        string
+		remote          string // git.remote; "" is unset
 		merge, read     reply
 		fetch, ancestor reply
 		want            int
@@ -52,6 +54,8 @@ func TestMergeForgeThroughTheAdapters(t *testing.T) {
 		{name: "gitlab merge commit", provider: "gitlab", merge: ok, read: view(`{"state":"merged","merge_commit_sha":"mmmm"}`), want: landed, sha: "mmmm"},
 		{name: "gitlab squash", provider: "gitlab", merge: ok, read: view(`{"state":"merged","merge_commit_sha":null,"squash_commit_sha":"ssss"}`), want: landed, sha: "ssss"},
 		{name: "gitlab fast-forward on base", provider: "gitlab", merge: ok, read: ff, fetch: ok, ancestor: ok, want: landed, sha: head},
+		{name: "gitlab fast-forward on a configured remote", provider: "gitlab", remote: "upstream", merge: ok, read: ff, fetch: ok, ancestor: ok, want: landed, sha: head},
+		{name: "gitlab head not on the configured remote", provider: "gitlab", remote: "upstream", merge: ok, read: ff, fetch: ok, ancestor: reply{code: 1}, want: unconfirmed, sha: head, errHas: "not on upstream/main"},
 		{name: "gitlab rejected", provider: "gitlab", merge: broke, want: refused, errHas: "boom"},
 		{name: "gitlab read fails", provider: "gitlab", merge: ok, read: broke, want: unconfirmed, errHas: "boom"},
 		{name: "gitlab merged without identity", provider: "gitlab", merge: ok, read: view(`{"state":"merged"}`), want: unconfirmed, errHas: "cannot read the merge commit"},
@@ -62,6 +66,10 @@ func TestMergeForgeThroughTheAdapters(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			remote := c.remote
+			if remote == "" {
+				remote = "origin"
+			}
 			answer := func(r reply) (proc.Result, error) {
 				if r.code != 0 {
 					return proc.Result{Stderr: r.out, ExitCode: r.code}, nil
@@ -81,16 +89,17 @@ func TestMergeForgeThroughTheAdapters(t *testing.T) {
 			run := func(ctx context.Context, _ string, args ...string) (git.Result, error) {
 				r := broke
 				switch strings.Join(args, " ") {
-				case "fetch -q origin":
+				case "fetch -q " + remote:
 					r = c.fetch
-				case "merge-base --is-ancestor " + head + " origin/main":
+				case "merge-base --is-ancestor " + head + " " + remote + "/main":
 					r = c.ancestor
 				default:
 					t.Errorf("unexpected git %q", args)
 				}
 				return git.Result{Stderr: r.out, ExitCode: r.code}, nil
 			}
-			a, err := tracker.New(context.Background(), tracker.Settings{Provider: c.provider}, "", "/repo",
+			cfg := jsonx.Obj("forge", jsonx.Obj("provider", c.provider), "git", jsonx.Obj("remote", c.remote))
+			a, err := tracker.New(context.Background(), tracker.SettingsFromConfig(cfg), "", "/repo",
 				tracker.WithExec(exec, func(string) (string, error) { return "/fake", nil }), tracker.WithGit(run), func(c *tracker.CLI) { c.Sleep = func(time.Duration) {} })
 			if err != nil {
 				t.Fatal(err)

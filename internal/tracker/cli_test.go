@@ -344,7 +344,7 @@ func TestSettingsFromConfig(t *testing.T) {
 		}
 		return v
 	}
-	def := Settings{Provider: "auto", Source: "file", RetryWait: 60 * time.Second, NotPlannedLabel: "not-planned"}
+	def := Settings{Provider: "auto", Source: "file", RetryWait: 60 * time.Second, NotPlannedLabel: "not-planned", Remote: "origin"}
 	for _, c := range []struct {
 		cfg  any
 		want Settings
@@ -352,11 +352,11 @@ func TestSettingsFromConfig(t *testing.T) {
 		{nil, def},
 		{parse(`{}`), def},
 		{parse(`{"forge":{"provider":null},"issues":{"source":null}}`), def},
-		{parse(`{"forge":{"provider":"gitlab"},"issues":{"source":"jira","labels":{"notPlanned":"wontfix"}}}`),
-			Settings{Provider: "gitlab", Source: "jira", RetryWait: 60 * time.Second, NotPlannedLabel: "wontfix"}},
+		{parse(`{"forge":{"provider":"gitlab"},"git":{"remote":"upstream"},"issues":{"source":"jira","labels":{"notPlanned":"wontfix"}}}`),
+			Settings{Provider: "gitlab", Source: "jira", RetryWait: 60 * time.Second, NotPlannedLabel: "wontfix", Remote: "upstream"}},
 		// an unmigrated legacy config keeps deciding
 		{parse(`{"backlog":{"backend":"issues"},"issues":{"provider":"gitlab"}}`),
-			Settings{Provider: "gitlab", Source: "gitlab", RetryWait: 60 * time.Second, NotPlannedLabel: "not-planned"}},
+			Settings{Provider: "gitlab", Source: "gitlab", RetryWait: 60 * time.Second, NotPlannedLabel: "not-planned", Remote: "origin"}},
 	} {
 		c.want.Labels, _ = config.ResolvedLabels(c.cfg)
 		if got := SettingsFromConfig(c.cfg); !reflect.DeepEqual(got, c.want) {

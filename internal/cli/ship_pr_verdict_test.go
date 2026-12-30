@@ -155,6 +155,50 @@ func TestShipPRMergeRecoversUmbrellaPRVerdict(t *testing.T) {
 	}
 }
 
+// A GitLab fast-forward has no merge commit, so ship pr-merge confirms it on
+// the remote that ship pr pushed to: git.remote, not origin.
+func TestShipPRMergeConfirmsFastForwardOnGitRemote(t *testing.T) {
+	const head = "feedface00000000000000000000000000000001"
+	run := func(t *testing.T, remote string) (trOut, *forge) {
+		root := newRepo(t, t.TempDir(), "proj", "main")
+		write(t, filepath.Join(root, ".rota", "config.json"), `{"forge":{"provider":"gitlab"},"issues":{"source":"gitlab"},"git":{"remote":"`+remote+`"}}`)
+		f := &forge{}
+		f.answer = func(name string, args []string) (string, string, int) {
+			call := name + " " + strings.Join(args, " ")
+			switch {
+			case strings.HasPrefix(call, "glab mr list"):
+				return `[{"iid":34,"source_branch":"feat/x","target_branch":"main","source_project_id":1,"target_project_id":2}]`, "", 0
+			case strings.HasPrefix(call, "glab api projects/:id/merge_requests/34"):
+				return `{"source_branch":"feat/x","sha":"` + head + `","target_branch":"main","state":"opened"}`, "", 0
+			case strings.HasPrefix(call, "glab mr merge 34"), call == "git fetch -q upstream",
+				call == "git merge-base --is-ancestor "+head+" upstream/main":
+				return "", "", 0
+			case strings.HasPrefix(call, "glab mr view 34"):
+				return `{"state":"merged","sha":"` + head + `","target_branch":"main","merge_commit_sha":null,"squash_commit_sha":null}`, "", 0
+			}
+			return "", "unexpected call: " + call, 1
+		}
+		return trRunWith(t, useForge(t, f), root, "", "ship", "pr-merge", "34", "--json"), f
+	}
+	t.Run("upstream", func(t *testing.T) {
+		out, f := run(t, "upstream")
+		if out.code != 0 || data(t, out.stdout)["sha"] != "feedfac" {
+			t.Fatalf("landed merge not confirmed: %+v\ncalls: %q", out, f.calls)
+		}
+	})
+	t.Run("invalid", func(t *testing.T) {
+		out, f := run(t, "bad remote")
+		if out.code != 4 || !strings.Contains(out.stderr, "git.remote") {
+			t.Errorf("invalid git.remote: %+v, want exit 4 naming the key", out)
+		}
+		for _, call := range f.calls {
+			if strings.HasPrefix(call, "glab mr merge") {
+				t.Errorf("merged with an invalid git.remote: %q", call)
+			}
+		}
+	})
+}
+
 func TestShipLandingRejectsConcernsHold(t *testing.T) {
 	t.Setenv("ROTA_SLOT", "")
 	t.Run("merge", func(t *testing.T) {

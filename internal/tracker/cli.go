@@ -38,6 +38,7 @@ type CLI struct {
 	Provider  string // github | gitlab
 	Dir       string // where the CLI runs; "" is the process cwd
 	RetryWait time.Duration
+	Remote    string        // git.remote, where a landed PR's base is read; "" is origin
 	Timeout   time.Duration // per attempt; 0 is DefaultTimeout
 
 	// Exec starts the forge CLI; nil is proc.Run. A nil Stdin gives the process
