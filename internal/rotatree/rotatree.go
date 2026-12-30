@@ -7,10 +7,15 @@
 package rotatree
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/l4ci/rota/internal/fsio"
+	"github.com/l4ci/rota/internal/rotastate"
 )
 
 // WorktreeRoot is where slot worktrees live under a project root: inside the
@@ -90,8 +95,53 @@ func Rel(parts ...string) string { return path.Join(append([]string{DirName}, pa
 // Config is the tracked config.json.
 func Config(root string) string { return File(root, ConfigFile) }
 
-// ConfigLocal is the per-developer config overlay.
-func ConfigLocal(root string) string { return File(root, ConfigLocalFile) }
+// ConfigLocal is the per-developer config overlay. It is gitignored, so a
+// linked worktree never has its own: every worktree shares the main checkout's.
+func ConfigLocal(root string) string { return File(mainRoot(root), ConfigLocalFile) }
+
+// mainRoot is the project at root as the main checkout holds it when root lies
+// in a linked worktree, else root itself: also when the main checkout has no
+// .rota/ there. It reads git's pointer files, since a path lookup runs no git.
+func mainRoot(root string) string {
+	found := root
+	Ascend(root, func(dir string) bool {
+		raw, err := os.ReadFile(filepath.Join(dir, ".git"))
+		if errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+		// Only a linked worktree's git dir has a commondir file; a submodule's
+		// has none, and a main checkout's .git is no file.
+		gitDir, ok := strings.CutPrefix(string(raw), "gitdir: ")
+		if err != nil || !ok {
+			return true
+		}
+		gitDir = pointerPath(dir, gitDir)
+		common, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
+		if err != nil {
+			return true
+		}
+		main, ok := rotastate.MainCheckout(pointerPath(gitDir, string(common)))
+		if !ok {
+			return true
+		}
+		// A project below the repository top keeps its place in the main checkout.
+		sub, err := filepath.Rel(dir, root)
+		if there := filepath.Join(main, sub); err == nil && Exists(there) {
+			found = there
+		}
+		return true
+	})
+	return found
+}
+
+// pointerPath is the path a git pointer file in dir holds, relative or absolute.
+func pointerPath(dir, text string) string {
+	p := strings.TrimRight(text, "\r\n")
+	if filepath.IsAbs(p) {
+		return filepath.Clean(p)
+	}
+	return filepath.Join(dir, p)
+}
 
 // Workers is the worker slot registry.
 func Workers(root string) string { return File(root, WorkersFile) }

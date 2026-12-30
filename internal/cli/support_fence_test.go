@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/l4ci/rota/internal/config"
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/tracker"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -236,6 +238,33 @@ func TestSupportFenceRefusesMalformedLocalConfig(t *testing.T) {
 	msg, _ := envObj(env, "error")["message"].(string)
 	if !strings.Contains(msg, "config.local.json") {
 		t.Errorf("message = %q", msg)
+	}
+}
+
+// The role belongs to the machine, so the fence stands in a worker slot too,
+// where the gitignored config.local.json does not exist.
+func TestSupportFenceHoldsInLinkedWorktree(t *testing.T) {
+	root := supportProject(t)
+	gittest.Run(t, root, "init", "-q", "-b", "main")
+	gittest.Run(t, root, "add", filepath.Join(".rota", "config.json"))
+	gittest.Run(t, root, "commit", "-q", "-m", "config")
+	wt := filepath.Join(root, ".worktrees", "ben")
+	gittest.Run(t, root, "worktree", "add", "-q", "-b", "park/ben", wt)
+
+	code, env, _ := rotaRun(t, "--json", "-C", wt, "test", "lock", "--", "true")
+	if code != ExitRefused || envObj(env, "data")["blockedBy"] != "role" {
+		t.Errorf("test lock: exit %d, want %d blocked by role: %v", code, ExitRefused, env)
+	}
+	if code, env, _ := rotaRun(t, "--json", "-C", wt, "config", "show", "round.role"); code != ExitOK {
+		t.Errorf("config show: exit %d: %v", code, env)
+	}
+	defs, _ := setupSuggestions(&Ctx{Deps: testDeps()}, wt, wt, nil)
+	if got := defs[config.RoundRoleKey]; got != "support" {
+		t.Errorf("setup in the worktree starts from role %q, want support", got)
+	}
+	writeLocalConfig(t, root, `{"round":`)
+	if code, env, _ := rotaRun(t, "--json", "-C", wt, "test", "lock", "--", "true"); code != ExitUnavailable {
+		t.Errorf("malformed local config: exit %d, want %d: %v", code, ExitUnavailable, env)
 	}
 }
 

@@ -1,11 +1,13 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/l4ci/rota/internal/cfgdir"
+	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/golden"
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/rotatree"
@@ -115,5 +117,58 @@ func TestWalkKey(t *testing.T) {
 		if wv, wok := walk(cfg, c.key); wok != ok || wv != v {
 			t.Errorf("walk %q diverges from nullAbsent", c.key)
 		}
+	}
+}
+
+// config.local.json is gitignored, so git worktree add never brings it along:
+// a linked worktree reads and writes the main checkout's.
+func TestLinkedWorktreeUsesTheMainCheckoutsLocalConfig(t *testing.T) {
+	for _, sub := range []string{"", "nested/app"} {
+		t.Run("project at "+sub, func(t *testing.T) {
+			repo := gittest.NewRepo(t, "main")
+			main := filepath.Join(repo, sub)
+			writeFile := func(path, body string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeFile(rotatree.Config(main), `{"docs":{"path":"tracked"}}`)
+			gittest.Run(t, repo, "add", ".")
+			gittest.Run(t, repo, "commit", "-q", "-m", "config")
+			linked := filepath.Join(repo, ".worktrees", "ben")
+			gittest.Run(t, repo, "worktree", "add", "-q", "-b", "park/ben", linked)
+			wt := filepath.Join(linked, sub)
+			mainLocal := rotatree.File(main, rotatree.ConfigLocalFile)
+			writeFile(mainLocal, `{"test":{"slots":2}}`)
+			writeFile(rotatree.Config(wt), `{"docs":{"path":"branch"}}`)
+
+			show := func(key, value, source string) {
+				t.Helper()
+				es, err := Show(cfgdir.OSEnv(), wt, key, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := fmt.Sprint(es[0].Value); got != value || es[0].Source != source {
+					t.Errorf("%s in the worktree = %s (%s), want %s (%s)", key, got, es[0].Source, value, source)
+				}
+			}
+			show("test.slots", "2", "local")
+			show("docs.path", "branch", "project")
+
+			if _, err := SetIn(wt, "test.slots", "3", LayerLocal); err != nil {
+				t.Fatal(err)
+			}
+			show("test.slots", "3", "local")
+			if v, _ := Lookup(Load(cfgdir.OSEnv(), main), "test.slots"); fmt.Sprint(v) != "3" {
+				t.Errorf("main reads test.slots %v after a set in the worktree, want 3", v)
+			}
+			if _, err := os.Stat(rotatree.File(wt, rotatree.ConfigLocalFile)); !os.IsNotExist(err) {
+				t.Errorf("the set left a second local config in the worktree (%v)", err)
+			}
+		})
 	}
 }
