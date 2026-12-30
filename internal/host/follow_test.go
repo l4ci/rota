@@ -121,6 +121,68 @@ func TestHerdrKillOfATabHandleThatNowHoldsOtherPanesClosesOnlyThePane(t *testing
 	}
 }
 
+// With no pane of the slot's known, what is left in a shared tab belongs to
+// someone else: Kill closes nothing, and only herdr's own agent_not_found proves
+// the session gone.
+func TestHerdrKillWithoutAnAgentPaneLeavesASharedTabAlone(t *testing.T) {
+	notFound := Result{ExitCode: 1, Stderr: herdrErr("agent_not_found")}
+	shared := Result{Stdout: `{"result":{"tab":{"pane_count":2}}}`}
+	for name, tc := range map[string]struct {
+		agentGet, tabGet Result
+		wantErr          string
+	}{
+		"agent gone, tab shared":         {notFound, shared, ""},
+		"agent gone, count unreadable":   {notFound, Result{Stdout: `{"result":{"tab":{}}}`}, ""},
+		"agent query failed, tab shared": {Result{ExitCode: 1, Stderr: "host transport unreachable"}, shared, "no process evidence"},
+		"agent stale, tab shared":        {Result{ExitCode: 1, Stderr: herdrErr("agent_pane_not_found")}, shared, "could not be verified"},
+		"agent without a pane id":        {Result{Stdout: `{"result":{"agent":{}}}`}, shared, "could not be verified"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fake{handler: func(_ string, a []string) Result {
+				switch a[0] + " " + a[1] {
+				case "agent get":
+					return tc.agentGet
+				case "tab get":
+					return tc.tabGet
+				}
+				return Result{}
+			}}
+			err := New("herdr", deps(f, nil, &clock{})).Kill(context.Background(), "ben", "w1:t7")
+			if tc.wantErr == "" && err != nil {
+				t.Errorf("Kill = %v, want nil", err)
+			}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Errorf("Kill = %v, want %q", err, tc.wantErr)
+			}
+			if f.count("herdr tab close")+f.count("herdr pane close") != 0 {
+				t.Errorf("closed something in a shared tab:\n%s", f.log())
+			}
+		})
+	}
+}
+
+// A bare shell the agent left alone in its tab does not remain.
+func TestHerdrKillWithoutAnAgentClosesATabOfOnePane(t *testing.T) {
+	closed := false
+	f := &fake{handler: func(_ string, a []string) Result {
+		switch a[0] + " " + a[1] {
+		case "agent get":
+			return Result{ExitCode: 1, Stderr: herdrErr("agent_not_found")}
+		case "tab close":
+			closed = true
+		case "tab get":
+			if closed {
+				return Result{ExitCode: 1, Stderr: herdrErr("tab_not_found")}
+			}
+			return Result{Stdout: `{"result":{"tab":{"pane_count":1}}}`}
+		}
+		return Result{}
+	}}
+	if err := New("herdr", deps(f, nil, &clock{})).Kill(context.Background(), "ben", "w1:t7"); err != nil || !closed {
+		t.Errorf("Kill = %v, closed = %v, want the tab closed", err, closed)
+	}
+}
+
 func TestHerdrSnapshotReadsPaneAndTabPaneCount(t *testing.T) {
 	f := &fake{handler: func(string, []string) Result {
 		return Result{Stdout: `{"id":"cli:api:snapshot","result":{"snapshot":{

@@ -59,9 +59,9 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 				pane = handle
 			}
 			// A tab handle recorded while the pane was alone goes stale when other
-			// panes join that tab. Ask at kill time; a count that cannot be read is
-			// not proof the tab is the slot's own.
-			if !paneOnly && pane != "" {
+			// panes join that tab. Ask at kill time, also when the agent is gone:
+			// a count that cannot be read is not proof the tab is the slot's own.
+			if !paneOnly {
 				// A tab herdr says is already gone holds nothing to protect.
 				if n, gone, ok := h.tabPanes(ctx, handle); !gone && (!ok || n != 1) {
 					paneOnly = true
@@ -80,7 +80,17 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 			}
 			return nil
 		},
-		gone: func() presence { return h.probe(ctx, kind, target) },
+		gone: func() presence {
+			if target != "" {
+				return h.probe(ctx, kind, target)
+			}
+			// A shared tab with no known pane of the slot's stays open, so it
+			// proves nothing: only herdr's agent_not_found does.
+			if failedStatus(ag).State == StatusGone {
+				return presentGone
+			}
+			return presentUnknown
+		},
 	})
 	if err != nil {
 		return err
