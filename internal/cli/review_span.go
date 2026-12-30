@@ -16,10 +16,13 @@ type reviewSpan struct {
 	// Scaffolding permits an explicit span even when that base cannot resolve.
 	DefaultBase    string
 	DefaultBaseErr error
-	Name           string // branch name without a remote prefix, for PR and registry lookups
-	Head           string
-	PRNumber       int
-	Since          string
+	// Name is the branch's identity (its leading issue, PR and registry
+	// lookups), without a remote prefix. Branch and Head are what git reads:
+	// `<remote>/<name>` or a commit SHA carries no identity.
+	Name     string
+	Head     string
+	PRNumber int
+	Since    string
 }
 
 // isBase compares branch identities even when the revision has a remote prefix.

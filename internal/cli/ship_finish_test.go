@@ -252,6 +252,51 @@ func TestShipFinishCountsDebugVerdictsForIssueRefs(t *testing.T) {
 	}
 }
 
+// The branch's leading issue counts however finish reads the cycle: from the
+// branch, from the merge at HEAD once it is gone, or from an explicit merge.
+func TestShipFinishCountsTheLeadingIssue(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		merge, delete bool
+		explicit      bool
+	}{
+		{name: "branch"},
+		{name: "merged and deleted", merge: true, delete: true},
+		{name: "explicit merge, branch deleted", merge: true, delete: true, explicit: true},
+		{name: "explicit merge, branch kept", merge: true, explicit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := finishFixture(t, 1, false)
+			shipBranchOf(t, work, "kit/9-crash", [3]string{"fix.txt", "fix: the bug", ""})
+			if tc.merge {
+				gittest.Run(t, work, "merge", "-q", "--no-ff", "-m", "Merge the fix", "kit/9-crash")
+			}
+			if tc.delete {
+				gittest.Run(t, work, "branch", "-q", "-D", "kit/9-crash")
+			}
+			write(t, filepath.Join(work, ".rota", "config.json"), issuesConfig)
+			for i := 0; i < 2; i++ {
+				if _, err := verdict.AddItem(work, "9", verdict.NewRecord(verdict.DebugFix, verdict.Fail, "abc1234", verdict.Body{}, testNow)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if o := trRun(t, work, "", "status", "add", "kit/9-crash", "--items", "9"); o.code != 0 {
+				t.Fatalf("status add: %+v", o)
+			}
+			args := []string{"kit/9-crash"}
+			if tc.explicit {
+				args = append(args, "--commit", gittest.Run(t, work, "rev-parse", "HEAD"))
+			}
+
+			data := finishRun(t, finishWith(withTracker(t, issueFixture()), ""), work, 0, args...)
+			sg, learn := sub(data, "signals"), sub(data, "learn")
+			if sg["items"] != float64(1) || sg["files"] != float64(1) || sg["debugCycles"] != float64(2) || learn["action"] != "fire" {
+				t.Errorf("signals %v, learn %v, want 1 item, 1 file, 2 debug cycles and fire", sg, learn)
+			}
+		})
+	}
+}
+
 func TestShipFinishUmbrella(t *testing.T) {
 	u := umbrella(t)
 	shipBranchOf(t, filepath.Join(u, "svc"), "feat/x", [3]string{"x.txt", "feat: x", ""})

@@ -605,6 +605,35 @@ func TestReviewScopeIssueMode(t *testing.T) {
 	}
 }
 
+// The leading issue comes from the bare name, so a branch that exists only on
+// the remote reports it like a local one.
+func TestReviewScopeIssueModeRemoteOnlyBranch(t *testing.T) {
+	root := newRepo(t, t.TempDir(), "proj", "main")
+	write(t, filepath.Join(root, ".rota", "config.json"), issuesConfig)
+	gittest.Run(t, root, "commit", "-q", "--allow-empty", "-m", "base")
+	gittest.Run(t, root, "checkout", "-q", "-b", "kit/7-export")
+	gittest.Run(t, root, "commit", "-q", "--allow-empty", "-m", "Add export")
+	gittest.Run(t, root, "checkout", "-q", "main")
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	gittest.Run(t, root, "init", "-q", "--bare", origin)
+	gittest.Run(t, root, "remote", "add", "origin", origin)
+	gittest.Run(t, root, "push", "-q", "origin", "kit/7-export")
+	gittest.Run(t, root, "fetch", "-q", "origin")
+	gittest.Run(t, root, "branch", "-q", "-D", "kit/7-export")
+
+	o := trRunWith(t, reviewIssueDeps(t), root, "", "review", "scope", "kit/7-export", "--json")
+	if o.code != 0 {
+		t.Fatalf("exit %d %s%s", o.code, o.stdout, o.stderr)
+	}
+	d := envelope(t, o.stdout)["data"].(map[string]any)
+	if !reflect.DeepEqual(d["referencedIds"], []any{"#7"}) || len(d["intents"].([]any)) != 1 {
+		t.Errorf("referencedIds %v, intents %v, want #7 with its intent", d["referencedIds"], d["intents"])
+	}
+	if d["branch"] != "origin/kit/7-export" {
+		t.Errorf("branch %v, want the revision git read", d["branch"])
+	}
+}
+
 func TestReviewPackage(t *testing.T) {
 	plain, umb := reviewProject(t)
 	o := trRun(t, plain, "", "review", "package", "feat/x", "--json")
