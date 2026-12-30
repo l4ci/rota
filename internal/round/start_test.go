@@ -680,6 +680,33 @@ func TestStartFailedResizeKeepsTheLiveRound(t *testing.T) {
 	}
 }
 
+// A restarted orchestrator must not move a slot off its issue's milestone
+// branch, nor forget the tag base drift is judged by.
+func TestStartRenewKeepsASlotsRoute(t *testing.T) {
+	for name, route := range map[string]struct{ base, tag, wantHome string }{
+		"milestone issue": {"milestone/M01", "M01", "main"},
+		"untagged issue":  {"", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAssignFixture(t)
+			if _, err := f.assign("12", "ben", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := editSlot(f.root, "ben", func(s *worker.Slot) error { s.RouteBase(route.base); s.SetRoutedTag(route.tag); return nil }); err != nil {
+				t.Fatal(err)
+			}
+			want := worker.LoadRegistryTolerant(f.root).Slot("ben").Base()
+			if _, err := f.env.Start(bg, f.root, startOpts("")); err != nil {
+				t.Fatal(err)
+			}
+			s := worker.LoadRegistryTolerant(f.root).Slot("ben")
+			if tag, ok := s.RoutedTag(); s.Base() != want || s.HomeBase() != route.wantHome || !ok || tag != route.tag {
+				t.Errorf("base %q, home %q, tag %q %v; want %q, %q, %q", s.Base(), s.HomeBase(), tag, ok, want, route.wantHome, route.tag)
+			}
+		})
+	}
+}
+
 func TestStartFreshWithoutScopeUsesConfig(t *testing.T) {
 	root := newRepo(t, nil)
 	e := (Env{Git: git.Exec, Base: "main", Lease: fakeLease("h", 100)}).WithWorkerEnv(worker.Env{Getenv: noEnv, Config: diskConfig})
