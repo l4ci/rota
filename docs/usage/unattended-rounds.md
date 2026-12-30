@@ -269,7 +269,8 @@ already working keep going. Slots fill again by themselves once an account's win
 A Claude account is cooling when its meter shows a spent window with a reset ahead (`round.accounts`). A Codex
 account is cooling while a quota window is spent with a reset ahead or the limit log holds a waiting entry for it (a
 `codex` entry in `round.accounts`). An unconfigured pool never counts as cooling, an account whose usage cannot be
-read counts as free, and only the harnesses a round may use count (`round.harnesses`, else every harness with a
+read counts as free. The cap in `round status` and at the start of a tick reads only the limit log for Codex: a spent
+window with no log entry shows first when an assign is refused. Only the harnesses a round may use count (`round.harnesses`, else every harness with a
 `round.accounts` entry).
 
 ### Resuming
