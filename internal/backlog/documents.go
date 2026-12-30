@@ -32,29 +32,29 @@ type documents struct {
 	archiveExists    bool
 }
 
-// ClosedIDs is the one rule for "closed" on the file backend: the IDs with a
-// done line in ## Completed of backlog or in archive.
-func ClosedIDs(backlog, archive string) map[string]bool {
-	closed := map[string]bool{}
-	for _, id := range append(doneIDs(archive), doneIDs(section.Body(backlog, "Completed"))...) {
-		closed[id] = true
+// splitClosed is the one rule for "closed" on the file backend: a done line in
+// ## Completed or in archive closes the item with its ID and title. open is
+// backlog without the open bullets of those items, and closed their IDs. The ID
+// alone does not decide, since two checkouts can give out the same one: an open
+// bullet with another title is another item and stays. shared is such IDs.
+func splitClosed(backlog, archive string) (open string, closed map[string]bool, shared []string) {
+	closed = map[string]bool{}
+	titles := map[string]bool{}
+	for _, l := range append(scanDone(archive), scanDone(section.Body(backlog, "Completed"))...) {
+		closed[l.ID] = true
+		titles[l.ID+" "+l.title()] = true
 	}
-	return closed
-}
-
-// DropClosed is backlog without the open bullets of closed items. A squash
-// merge leaves such a bullet: git keeps the one the base recorded beside the
-// done line the branch brought. Every reader goes through here, so a writer
-// that starts from this text also removes the bullet from the file.
-func DropClosed(backlog, archive string) string {
-	closed := ClosedIDs(backlog, archive)
 	cs, ce, _ := section.Find(backlog, "Completed")
 	spans := pystr.SplitlinesSpans(backlog)
 	var b strings.Builder
 	copied := 0
 	for i, sp := range spans {
-		open, ok := ParseOpen(pystr.Strip(backlog[sp[0]:sp[1]]))
-		if !ok || !closed[open.ID] || (sp[0] >= cs && sp[0] < ce) {
+		o, ok := ParseOpen(pystr.Strip(backlog[sp[0]:sp[1]]))
+		if !ok || !closed[o.ID] || (sp[0] >= cs && sp[0] < ce) {
+			continue
+		}
+		if !titles[o.ID+" "+o.Title] {
+			shared = append(shared, o.ID)
 			continue
 		}
 		b.WriteString(backlog[copied:sp[0]])
@@ -63,7 +63,37 @@ func DropClosed(backlog, archive string) string {
 			copied = spans[i+1][0]
 		}
 	}
-	return b.String() + backlog[copied:]
+	for _, id := range shared {
+		delete(closed, id)
+	}
+	return b.String() + backlog[copied:], closed, shared
+}
+
+// ClosedIDs is the IDs that name only closed items (see splitClosed).
+func ClosedIDs(backlog, archive string) map[string]bool {
+	_, closed, _ := splitClosed(backlog, archive)
+	return closed
+}
+
+// DropClosed is backlog without the open bullets of closed items. A squash
+// merge leaves such a bullet: git keeps the one the base recorded beside the
+// done line the branch brought. Every reader goes through here, so a writer
+// that starts from this text also removes the bullet from the file.
+func DropClosed(backlog, archive string) string {
+	open, _, _ := splitClosed(backlog, archive)
+	return open
+}
+
+// dropClosed is DropClosed with a warning, once per backend, for each open item
+// that shares its ID with a closed one.
+func (f *File) dropClosed(backlog, archive string) string {
+	open, _, shared := splitClosed(backlog, archive)
+	if len(shared) > 0 && f.Warn != nil {
+		f.sharedIDs.Do(func() {
+			f.Warn("open and completed items share an ID: " + strings.Join(shared, ", ") + "; give the open one a new ID in .rota/BACKLOG.md")
+		})
+	}
+	return open
 }
 
 // readBacklog is BACKLOG.md as the file holds it, and through DropClosed.
@@ -73,7 +103,7 @@ func (f *File) readBacklog() (raw, open string, err error) {
 		return "", "", err
 	}
 	archive, _ := fsio.ReadText(f.archivePath())
-	return raw, DropClosed(raw, archive), nil
+	return raw, f.dropClosed(raw, archive), nil
 }
 
 func (f *File) readDocuments() (*documents, error) {
@@ -92,7 +122,7 @@ func (f *File) readDocuments() (*documents, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &documents{f: f, raw: raw, backlog: DropClosed(raw, archive), archive: archive, archiveExists: archiveExists}, nil
+	return &documents{f: f, raw: raw, backlog: f.dropClosed(raw, archive), archive: archive, archiveExists: archiveExists}, nil
 }
 
 // writeAtomic is the transfer write; a seam for tests, which fail a chosen path.

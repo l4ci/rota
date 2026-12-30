@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -27,9 +28,11 @@ type File struct {
 	// Today stamps dated rows (comments); nil is time.Now. The cli injects
 	// Deps.Today so a pinned test clock reaches the write.
 	Today func() time.Time
-	// Warn receives notices for failures after a write has committed (a
-	// milestone sync); nil drops them.
+	// Warn receives notices: failures after a write has committed (a milestone
+	// sync), and an ID that two items share; nil drops them.
 	Warn func(string)
+
+	sharedIDs sync.Once // the shared-ID notice is given once
 }
 
 // Name is "file".
@@ -106,7 +109,8 @@ func itemFromCorpus(corpus, ref string) (*Item, bool) {
 	}
 	// The closure reason lives on the done marker, which FindOrigin strips.
 	doneLine := doneLine(ref).FindString(corpus)
-	if d, ok := ParseDone(doneLine); ok {
+	// An open bullet that DropClosed kept is another item than the done line's.
+	if d, ok := ParseDone(doneLine); ok && len(activeBullets(corpus, ref)) == 0 {
 		it.Closed, it.Reason, it.Note, it.ClosedAt = true, d.Reason, d.Note, d.Date
 	}
 	return it, true

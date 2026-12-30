@@ -598,22 +598,18 @@ func (f *File) Reopen(ref string) (bool, error) {
 		if len(activeBullets(content, ref)) > 0 {
 			return nil // already active
 		}
-		// Every done line goes, in both documents: one left behind would still
-		// close the item. An interrupted Archive or a second close leaves two.
-		var done Done
-		found := false
-		if cs, ce, ok := section.Find(content, "Completed"); ok {
-			var body string
-			body, done, found = cutDone(content[cs:ce], ref)
-			content = content[:cs] + body + content[ce:]
-		}
-		archive, archived, inArchive := cutDone(docs.archive, ref)
+		cs, ce, _ := section.Find(content, "Completed")
+		_, _, done, found := findDoneIn(content[cs:ce], ref)
 		if !found {
-			done = archived
+			_, _, done, found = findDoneIn(docs.archive, ref)
 		}
-		if !found && !inArchive {
+		if !found {
 			return errf(ErrNotFound, "[%s] not found in BACKLOG.md (## Completed) or .rota/ARCHIVE.md", ref)
 		}
+		// Every done line of the item goes, in both documents: one left behind
+		// would still close it. An interrupted Archive or a second close leaves two.
+		content = content[:cs] + cutDone(content[cs:ce], done) + content[ce:]
+		archive := cutDone(docs.archive, done)
 		activeLine := "- " + done.Inner
 		tagged = bulletTagged(done.Inner)
 		dirName = detailDir(ref)
@@ -667,18 +663,22 @@ func findDoneIn(text, id string) (start, end int, d Done, ok bool) {
 	return 0, 0, Done{}, false
 }
 
-// cutDone removes every done line of id from text and returns the first.
-func cutDone(text, id string) (rest string, first Done, ok bool) {
-	for {
-		start, end, d, found := findDoneIn(text, id)
-		if !found {
-			return text, first, ok
+// cutDone removes from text every done line of the item that d closes. Another
+// item under the same ID keeps its line.
+func cutDone(text string, d Done) string {
+	lines := scanDone(text)
+	slices.Reverse(lines) // back to front, so earlier offsets stay valid
+	for _, l := range lines {
+		if l.ID != d.ID || l.title() != d.title() {
+			continue
 		}
-		if !ok {
-			first, ok = d, true
+		tail, crlf := strings.CutPrefix(text[l.End:], "\r\n")
+		if !crlf {
+			tail = strings.TrimPrefix(tail, "\n")
 		}
-		text = text[:start] + strings.TrimPrefix(text[end:], "\n")
+		text = text[:l.Start] + tail
 	}
+	return text
 }
 
 // ErrNoDetail is UpdateDetail on a file item that has no detail file. It is

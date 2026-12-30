@@ -442,3 +442,64 @@ func TestReopenRemovesEveryDoneLine(t *testing.T) {
 		t.Errorf("Rows = %v, %v, want the reopened item", rows, err)
 	}
 }
+
+// Two checkouts can give out one ID, so a done line may name another item than
+// the open bullet. That bullet is open work: it stays listed and in the file.
+func TestDoneLineOfAnotherItemKeepsTheOpenBullet(t *testing.T) {
+	const (
+		beta  = "- **[B02] [P2] Beta.** open work\n"
+		alpha = "- ~~**[B02] [P2] Alpha.** x~~ Done 2026-01-01 [`abc1234`]\n"
+	)
+	setup := func(t *testing.T) (*File, *[]string) {
+		t.Helper()
+		f, _ := proj(t, map[string]string{
+			".rota/BACKLOG.md":  "# TODO\n\n## Bugs\n" + beta + "\n## Completed\n" + alpha,
+			".rota/bugs/B02.md": "## Proof\n- ok\n",
+		})
+		var warns []string
+		f.Warn = func(s string) { warns = append(warns, s) }
+		return f, &warns
+	}
+	t.Run("reads", func(t *testing.T) {
+		f, warns := setup(t)
+		for range 2 {
+			if rows, err := f.Rows(); err != nil || len(rows) != 1 || rows[0].Title != "Beta" {
+				t.Errorf("Rows = %v, %v, want Beta", rows, err)
+			}
+		}
+		if it, err := f.Get("B02"); err != nil || it.Closed || it.Title != "Beta" {
+			t.Errorf("Get = %+v, %v, want Beta open", it, err)
+		}
+		if ClosedIDs(read(t, f, ".rota/BACKLOG.md"), "")["B02"] {
+			t.Error("ClosedIDs holds B02, which is open")
+		}
+		if len(*warns) != 1 || !strings.Contains((*warns)[0], "B02") {
+			t.Errorf("warnings = %q, want one that names B02", *warns)
+		}
+	})
+	t.Run("another write keeps it", func(t *testing.T) {
+		f, _ := setup(t)
+		if err := f.Append("Bugs", "- **[B03] [P2] Gamma.** z"); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, f, ".rota/BACKLOG.md"); !strings.Contains(got, beta) || !strings.Contains(got, alpha) {
+			t.Errorf("the write lost a B02 line:\n%s", got)
+		}
+	})
+	t.Run("complete and reopen touch one item", func(t *testing.T) {
+		f, _ := setup(t)
+		if changed, err := f.Complete("B02", CompleteInput{Commit: "fff0000", Date: "2026-02-02", Reason: "done"}); err != nil || !changed {
+			t.Fatalf("Complete = %v, %v, want Beta closed", changed, err)
+		}
+		if changed, err := f.Reopen("B02"); err != nil || !changed {
+			t.Fatalf("Reopen = %v, %v", changed, err)
+		}
+		got := read(t, f, ".rota/BACKLOG.md")
+		if strings.Count(got, "Alpha") != 1 || strings.Count(got, "Beta") != 1 {
+			t.Errorf("want both items kept:\n%s", got)
+		}
+		if rows, err := f.Rows(); err != nil || len(rows) != 1 {
+			t.Errorf("Rows = %v, %v, want the reopened item", rows, err)
+		}
+	})
+}
