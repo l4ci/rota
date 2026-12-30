@@ -444,6 +444,12 @@ func waitingPRsWithState(c *Ctx, root string, state roundtick.State, baseOverrid
 				}
 				base = defBase
 			}
+			remote, err := gitRemote(c, root)
+			if err != nil {
+				return worker.ReviewDepth{}, err
+			}
+			// The gate's span: a local base that lags would add other PRs' files.
+			base = git.RemoteBase(c.Context(), c.deps().Git, root, remote, base)
 			inputs, err := worker.BuildReviewInputs(c.Context(), worker.ReviewInputOptions{
 				Config: worker.ParseGateConfig(cfg), Root: root, Dir: root, Branch: branch,
 				Span: base + "..." + branch, Git: c.deps().Git, TargetPRBody: prBody(pr),

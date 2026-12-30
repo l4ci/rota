@@ -146,10 +146,12 @@ func TestReviewPackageSinceKeepsSideBranchMerge(t *testing.T) {
 	}
 }
 
-// The base merged into the branch is origin/main, ahead of a stale local main:
-// it still counts as a base merge and stays out of the package.
-func TestReviewPackageSinceBaseMergeFromRemoteBase(t *testing.T) {
-	repo := newRepo(t, t.TempDir(), "repo", "main")
+// reviewStaleBase builds feat/r (own.txt, fix.txt) that merged an origin/main
+// carrying basefile.txt, while local main is still behind origin/main. since is
+// the commit before the merge.
+func reviewStaleBase(t *testing.T) (repo, since string) {
+	t.Helper()
+	repo = newRepo(t, t.TempDir(), "repo", "main")
 	bare := filepath.Join(t.TempDir(), "origin.git")
 	gittest.Run(t, repo, "init", "-q", "--bare", bare)
 	gittest.Run(t, repo, "remote", "add", "origin", bare)
@@ -158,7 +160,7 @@ func TestReviewPackageSinceBaseMergeFromRemoteBase(t *testing.T) {
 	write(t, filepath.Join(repo, "own.txt"), "own")
 	gittest.Run(t, repo, "add", "own.txt")
 	gittest.Run(t, repo, "commit", "-q", "-m", "own work")
-	since := strings.TrimSpace(gittest.Run(t, repo, "rev-parse", "HEAD"))
+	since = strings.TrimSpace(gittest.Run(t, repo, "rev-parse", "HEAD"))
 	gittest.Run(t, repo, "checkout", "-q", "main")
 	stale := strings.TrimSpace(gittest.Run(t, repo, "rev-parse", "HEAD"))
 	write(t, filepath.Join(repo, "basefile.txt"), "from base")
@@ -171,6 +173,13 @@ func TestReviewPackageSinceBaseMergeFromRemoteBase(t *testing.T) {
 	write(t, filepath.Join(repo, "fix.txt"), "the fix")
 	gittest.Run(t, repo, "add", "fix.txt")
 	gittest.Run(t, repo, "commit", "-q", "-m", "fix review finding")
+	return repo, since
+}
+
+// The base merged into the branch is origin/main, ahead of a stale local main:
+// it still counts as a base merge and stays out of the package.
+func TestReviewPackageSinceBaseMergeFromRemoteBase(t *testing.T) {
+	repo, since := reviewStaleBase(t)
 	o := trRun(t, repo, "", "review", "package", "feat/r", "--since", since, "--json")
 	if o.code != 0 {
 		t.Fatalf("package: exit %d %s", o.code, o.stderr)

@@ -123,11 +123,11 @@ func testRun(fs *flag.FlagSet) RunFunc {
 }
 
 // remoteBase prefers <name>/<base> over a local base it is strictly ahead of,
-// so a lagging local branch does not pull upstream commits into {files}. It
-// returns base when there is no such remote ref or local is not behind it.
+// so a lagging local branch does not pull upstream commits into {files} or the
+// review span of a branch with no PR. It returns base when there is no such remote ref or local is not behind it.
 // It stays apart from git.RemoteBase on purpose: that one takes origin/<base>
 // whenever it exists, which suits "how far ahead is this branch" counts but
-// would widen {files} with commits the local base already holds.
+// would widen both with commits the local base already holds.
 func remoteBase(ctx context.Context, repo git.Repo, name, base string) string {
 	remote := name + "/" + base
 	if found, err := repo.Verify(ctx, "refs/remotes/"+remote); err != nil || !found {
