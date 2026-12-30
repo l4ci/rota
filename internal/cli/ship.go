@@ -758,7 +758,7 @@ func shipPlan(short, subject, base string, postCount int, ids, keep []string, ap
 		fmt.Fprintf(&b, "%s%s will be restored to BACKLOG.md (%s)\n", lead, id, sec)
 	}
 	if len(keep) > 0 {
-		fmt.Fprintf(&b, "Backlog:  kept over the reset, uncommitted changes included: %s\n", strings.Join(keep, ", "))
+		fmt.Fprintf(&b, "Backlog:  kept over the reset as it is now: %s\n", strings.Join(keep, ", "))
 	}
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "Branch:   deleted by rota ship merge; rerun `git branch <name> %s^2` to keep the work\n", short)
