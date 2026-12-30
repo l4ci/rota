@@ -111,7 +111,7 @@ func TestQueuedFindingsOwnInputs(t *testing.T) {
 		want              []Finding
 		wantNotes         statusNotes
 	}{
-		{"merged", "merged", "", nil, []Finding{{Kind: PRStale, Issue: "7", Detail: "PR #7 in review is merged", Repair: "drop it from review", pr: "7"}}, nil},
+		{"merged", "merged", "", nil, []Finding{{Kind: PRStale, Issue: "7", Detail: "PR #7 in review is merged", Repair: "drop it from review", pr: "7", merged: true}}, nil},
 		{"closed", "closed", "", nil, []Finding{{Kind: PRStale, Issue: "7", Detail: "PR #7 in review is closed", Repair: "drop it from review", pr: "7"}}, nil},
 		{"mismatched head", "open", "other/8-work", nil, []Finding{{Kind: QueuedBranchMismatch, Issue: "7", Detail: "queued record names branch kit/7-work but PR #7 is headed by other/8-work; drop the record and re-queue it with the right branch"}}, nil},
 		{"state failed", "", "", errors.New("offline"), nil, statusNotes{{message: "PR #7 state: offline"}}},

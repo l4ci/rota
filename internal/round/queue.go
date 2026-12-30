@@ -186,9 +186,10 @@ func busyMsg(name, held, why string) string {
 // queuePR frees a parkable slot by queuing its PR: the branch is pushed and the
 // worktree moves to park/<agent> (no salvage commit, it has no dirty paths),
 // then in one registry write the record is appended and the slot freed like
-// freeSlot does. A PR the forge already shows merged leaves no record, the work
-// is in; any other forge answer, or none, keeps it. The issue's claim and
-// in-progress state stay: it is still taken. No handoff comment.
+// freeSlot does. A PR the forge already shows merged leaves no record and ends
+// the item's books (endHold), the work is in; any other forge answer, or none,
+// keeps it. The issue's claim and in-progress state stay: it is still taken. No
+// handoff comment.
 func (e Env) queuePR(ctx context.Context, root string, be Board, name string) error {
 	reg, err := worker.LoadRegistry(root)
 	if err != nil {
@@ -235,29 +236,23 @@ func (e Env) queuePR(ctx context.Context, root string, be Board, name string) er
 		// Input the worker already had is not a follow-up (#2580).
 		ReviewSeen: strutil.FirstNonEmpty(s.ReviewSeen(), worker.ReviewBaseline(e.Now())),
 	}
-	var held string
-	freed := false
-	if err := worker.Update(root, func(doc *worker.Doc) {
-		current := doc.Slot(name)
-		if current == nil {
-			return
+	if err := e.endHold(root, heldOf(s.HeldID(), s.Bundle()), merged, func(doc *worker.Doc) error {
+		current, held := doc.Slot(name), ""
+		if current != nil {
+			held = current.HeldID()
 		}
-		held = current.HeldID()
 		// Park ran outside the registry lock. A caller that has since taken
 		// the slot owns its binding: neither queue nor free this stale snapshot.
-		if held != s.HeldID() || current.ClaimID() != s.ClaimID() {
-			return
+		if current == nil || held != s.HeldID() || current.ClaimID() != s.ClaimID() {
+			return blocked(blockedby.SlotBusy, "slot %s changed while queuing its PR: it holds %s", name, strutil.FirstNonEmpty(held, "nothing"))
 		}
 		if !merged {
-			doc.QueuePR(rec)
+			doc.QueuePR(rec) // still a hold on the item, so its clock runs on
 		}
 		parkFreedSlot(doc, current, freeSlotOpts{}, stamp.Format(e.Now()))
-		freed = true
+		return nil
 	}); err != nil {
 		return err
-	}
-	if !freed {
-		return blocked(blockedby.SlotBusy, "slot %s changed while queuing its PR: it holds %s", name, strutil.FirstNonEmpty(held, "nothing"))
 	}
 	if merged {
 		e.noteMergedPark(ctx, root, name, s.HeldID(), pr, s.Kind())

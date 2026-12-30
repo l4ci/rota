@@ -3,6 +3,7 @@ package round
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/l4ci/rota/internal/stamp"
 	"github.com/l4ci/rota/internal/worker"
@@ -102,7 +103,7 @@ func (e Env) giveBackSteps(ctx context.Context, r slotRelease, out *released) []
 		compensate = true
 	case releaseHuman, releaseBundle, releaseNoPR:
 	case releaseMerged:
-		reset = false // landing already cleaned the tracker
+		reset, clock = false, false // landing already cleaned the tracker, and finish is endHold
 	case releaseTransfer:
 		sweep, reset, clock = false, false, false // the receiver continues this work
 	default:
@@ -234,6 +235,58 @@ func (e Env) giveBackSteps(ctx context.Context, r slotRelease, out *released) []
 			parkFreedSlot(doc, doc.Slot(r.slot), freeSlotOpts{keepRelays: true, spent: spent, gone: gone}, stamp.Format(e.Now()))
 		}))
 	}})
+}
+
+// endHold ends one hold on ids, a slot's or a queued PR's. drop removes it from
+// the registry, or changes nothing and says why the caller no longer has it. An
+// item nothing holds after that loses its clock in the same write; when its PR
+// merged, also its best-of record and bounce count, as after a gate landing. An
+// item another slot or queued PR still holds keeps all three.
+func (e Env) endHold(root string, ids []string, merged bool, drop func(*worker.Doc) error) error {
+	if merged {
+		// Before the drop: a count that could not be cleared leaves the hold, and
+		// with it the finding that has the next pass try again.
+		reg, err := worker.LoadRegistry(root)
+		if err != nil {
+			return err
+		}
+		store, err := e.Worker.BounceStore(root)
+		if err != nil {
+			return err
+		}
+		held := map[string]int{}
+		for _, id := range registryHeld(reg) {
+			held[id]++
+		}
+		for _, id := range ids {
+			if held[id] > 1 {
+				continue
+			}
+			if err := store.Clear(id); err != nil {
+				return err
+			}
+		}
+	}
+	var gone error
+	err := worker.Update(root, func(doc *worker.Doc) {
+		if gone = drop(doc); gone != nil {
+			return
+		}
+		held := registryHeld(doc.Registry)
+		for _, id := range ids {
+			if slices.Contains(held, id) {
+				continue
+			}
+			doc.DropItemStart(id)
+			if merged {
+				doc.DropBestOf(id)
+			}
+		}
+	})
+	if err != nil {
+		return err
+	}
+	return gone
 }
 
 // startClockStep starts the clock of an item that becomes a slot's task, by

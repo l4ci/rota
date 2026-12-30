@@ -221,7 +221,7 @@ func queuedFindings(ctx context.Context, forge Forge, forgeOK bool, queued []wor
 			case err != nil:
 				notes.warn(fmt.Sprintf("PR #%d state: %v", n, err))
 			case st == "merged" || st == "closed":
-				findings = append(findings, Finding{Kind: PRStale, Issue: q.Issue, Detail: fmt.Sprintf("PR #%d in review is %s", n, st), Repair: "drop it from review", pr: q.PR})
+				findings = append(findings, Finding{Kind: PRStale, Issue: q.Issue, Detail: fmt.Sprintf("PR #%d in review is %s", n, st), Repair: "drop it from review", pr: q.PR, merged: st == "merged"})
 			case q.Branch != "":
 				// A record can pair a PR with another issue's branch (#648); the gate would read the wrong head.
 				switch info, err := forge.PRView(ctx, n); {
