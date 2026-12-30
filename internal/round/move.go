@@ -1188,6 +1188,10 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 				decisions: run.decisions, decisionContext: run.decisionContext, bundle: run.bundle, noHandoffNote: true,
 				tier: briefFacts{kind: run.kind, tier: run.tier, model: run.model, reason: run.reason, pick: run.pick, decision: run.decision,
 					review: deliver == DeliverReview, smoke: run.smoke, attempt: attempt, base: run.base}.tierBrief(e.Round)})
+			if rec == nil && e.nothingToContinue(ctx, root, run) {
+				text += fmt.Sprintf("\nThis issue was handed to you by %s with no pushed work: %s is a new branch, already checked out in your worktree. If the issue has a rota:handoff comment, read it first.\n", res.From, run.branch)
+				return text
+			}
 			text += fmt.Sprintf("\nThis issue was handed to you by %s. Read its latest rota:handoff comment first (it ends with a `%s` marker), then continue from the pushed work on %s, already checked out in your worktree.\n",
 				res.From, marker.Handoff(res.From, rnd), run.branch)
 			if rec != nil {
@@ -1368,6 +1372,60 @@ func (e Env) headLine(ctx context.Context, wt, ref string) string {
 	return out
 }
 
+// nothingToContinue says the receiver's checkout holds no commit its base lacks.
+// Read from git, not from the plan: a resumed transfer no longer knows whether
+// its branch was cut fresh. Unsure is no: the brief then names the branch as work.
+func (e Env) nothingToContinue(ctx context.Context, root string, run *transferRun) bool {
+	wt, base := run.to.Worktree(), strutil.FirstNonEmpty(run.base, run.to.ParkBase())
+	remote, err := e.remote(root)
+	if err != nil {
+		return false
+	}
+	n, _, code := e.gitOut(ctx, wt, "rev-list", "--count", "HEAD", "--not", base, git.RemoteBase(ctx, e.Git, wt, remote, base))
+	return code == 0 && n == "0"
+}
+
+// handedOffBranch is the pushed branch the issue's latest handoff comment names,
+// fetched, "" when there is none to continue: another issue's branch, one a slot
+// or queued PR still works on (a bundle that went on without this issue), or one
+// the remote no longer has. A local copy with commits the remote lacks refuses:
+// the check-out resets it onto the remote's.
+func (e Env) handedOffBranch(ctx context.Context, root string, be Board, it *backlog.Item) (string, error) {
+	branch := latestHandoffBranch(be, it.ID)
+	if key, ok := worker.BranchIssue(branch); !ok || key != it.IssueKey() {
+		return "", nil
+	}
+	reg, err := worker.LoadRegistry(root)
+	if err != nil {
+		return "", err
+	}
+	if slices.ContainsFunc(reg.Slots(), func(s *worker.Slot) bool { return s.Branch() == branch }) ||
+		slices.ContainsFunc(reg.PRs(), func(q worker.QueuedPR) bool { return q.Branch == branch }) {
+		return "", nil
+	}
+	remote, err := e.remote(root)
+	if err != nil {
+		return "", blocked(blockedby.Fetch, "%v", err)
+	}
+	_, errOut, code := e.gitOut(ctx, root, "ls-remote", "--exit-code", "--heads", remote, "refs/heads/"+branch)
+	if code == 2 {
+		return "", nil
+	}
+	tracking := "refs/remotes/" + remote + "/" + branch
+	if code == 0 {
+		_, errOut, code = e.gitOut(ctx, root, "fetch", "-q", remote, "--", "refs/heads/"+branch+":"+tracking)
+	}
+	if code != 0 {
+		return "", blocked(blockedby.Fetch, "could not fetch %s from %s: %s", branch, remote, errOut)
+	}
+	if _, _, code := e.gitOut(ctx, root, "rev-parse", "--verify", "-q", "refs/heads/"+branch); code == 0 {
+		if pushed, err := e.isAncestor(ctx, root, "refs/heads/"+branch, tracking); err != nil || !pushed {
+			return "", blocked(blockedby.SlotBusy, "the local %s has commits that %s lacks: push them or delete the local branch, and retry", branch, remote)
+		}
+	}
+	return branch, nil
+}
+
 // checkout puts the pushed work branch into the receiver's worktree: after the
 // reset guard's clean check, `git switch -C <branch> origin/<branch>`. With no
 // work branch to continue (the sender was parked already) it cuts the issue's
@@ -1407,7 +1465,7 @@ func (e Env) checkout(ctx context.Context, root string, run *transferRun) error 
 // refuse the receiver's check-out after the claim had moved. A branch the sender
 // holds parks off with it. A queued PR's branch still on its freed sender's
 // worktree is detached there (run.detach). A human-held issue's branch comes from
-// its open PR.
+// its open PR, else from its latest handoff comment.
 func (e Env) planBranchCheckout(ctx context.Context, root string, be Board, run *transferRun) error {
 	switch {
 	case run.sender != nil:
@@ -1421,6 +1479,8 @@ func (e Env) planBranchCheckout(ctx context.Context, root string, be Board, run 
 		}
 		if pr := prs[run.it.IssueKey()]; worker.RoundBranch(pr.Branch) {
 			run.branch = pr.Branch
+		} else if run.branch, err = e.handedOffBranch(ctx, root, be, run.it); err != nil {
+			return wrap(err)
 		}
 	}
 	if run.branch == "" || worker.IsPark(run.branch) || run.branch == run.to.Base() {

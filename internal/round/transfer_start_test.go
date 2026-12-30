@@ -3,9 +3,11 @@ package round
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 func (f *moveFx) has(slot, file string) bool {
@@ -36,6 +38,7 @@ func TestTransferCutsAFreshBranchFromTheMilestone(t *testing.T) {
 	f := newMoveFx(t)
 	f.divergeMilestone(t)
 	f.needsHuman("13", 13)
+	f.host.sent = ""
 	if _, err := f.transfer("13", "dana", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -44,5 +47,91 @@ func TestTransferCutsAFreshBranchFromTheMilestone(t *testing.T) {
 	}
 	if b := f.slot("dana").Base(); b != "milestone/M01" {
 		t.Errorf("receiver base = %q", b)
+	}
+	if strings.Contains(f.host.sent, "continue from the pushed work") || !strings.Contains(f.host.sent, "new branch") {
+		t.Errorf("no work was pushed, the brief must say the branch is new:\n%s", f.host.sent)
+	}
+}
+
+// Work handed to the human before a PR existed is on the branch its handoff
+// comment names: the receiver continues it.
+func TestTransferFromTheHumanContinuesTheHandedOffBranchWithoutAPR(t *testing.T) {
+	f := newMoveFx(t)
+	branch := f.slot("ben").Branch()
+	if _, err := f.transfer("12", HumanTarget, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.host.sent = ""
+	res, err := f.transfer("12", "dana", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cur := gitIn(t, f.wt("dana"), "symbolic-ref", "--short", "HEAD"); cur != branch || res.Branch != branch {
+		t.Errorf("dana is on %s (reported %s), want %s", cur, res.Branch, branch)
+	}
+	if !f.has("dana", "ben-work.txt") {
+		t.Error("ben's pushed work is missing")
+	}
+	if !strings.Contains(f.host.sent, "continue from the pushed work on "+branch) {
+		t.Errorf("the brief must name the branch:\n%s", f.host.sent)
+	}
+}
+
+// A handed-off branch that is gone from the remote, or that a slot still works
+// on (its bundle went on without this issue), is not continued.
+func TestTransferFromTheHumanCutsAFreshBranchWhenTheHandedOffOneIsNotFree(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		mod  func(*testing.T, *moveFx, string)
+	}{
+		{"deleted on the remote", func(t *testing.T, f *moveFx, branch string) {
+			gittest.Run(t, f.root, "push", "-q", "origin", "--delete", branch)
+		}},
+		{"held by a slot", func(t *testing.T, f *moveFx, branch string) {
+			gittest.Run(t, f.wt("ben"), "switch", "-q", branch)
+			if err := editSlot(f.root, "ben", func(s *worker.Slot) error { s.SetTask("14"); s.SetBranch(branch); return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newMoveFx(t)
+			branch := f.slot("ben").Branch()
+			if _, err := f.transfer("12", HumanTarget, nil); err != nil {
+				t.Fatal(err)
+			}
+			c.mod(t, f, branch)
+			f.host.sent = ""
+			res, err := f.transfer("12", "dana", func(o *TransferOpts) { o.AcceptOverlap = true })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Branch == branch || !strings.HasPrefix(res.Branch, "dana/12-") {
+				t.Errorf("branch = %s, want a fresh one", res.Branch)
+			}
+			if strings.Contains(f.host.sent, "continue from the pushed work") {
+				t.Errorf("no work was pushed on the new branch:\n%s", f.host.sent)
+			}
+		})
+	}
+}
+
+// The check-out resets the local branch onto the remote's: commits only the
+// local copy has must refuse before anything moves.
+func TestTransferFromTheHumanRefusesAHandedOffBranchWithUnpushedCommits(t *testing.T) {
+	f := newMoveFx(t)
+	branch := f.slot("ben").Branch()
+	if _, err := f.transfer("12", HumanTarget, nil); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Run(t, f.wt("ben"), "switch", "-q", branch)
+	f.commit(t, "ben", "human-work.txt")
+	tip := gitIn(t, f.root, "rev-parse", branch)
+	gittest.Run(t, f.wt("ben"), "switch", "-q", "park/ben")
+	if _, err := f.transfer("12", "dana", nil); err == nil || !strings.Contains(err.Error(), "commits that origin lacks") {
+		t.Fatalf("want a refusal naming the unpushed commits, got %v", err)
+	}
+	if got := gitIn(t, f.root, "rev-parse", branch); got != tip || f.slot("dana").Task() != "" {
+		t.Errorf("something moved: %s at %s (was %s), dana holds %q", branch, got, tip, f.slot("dana").Task())
 	}
 }
