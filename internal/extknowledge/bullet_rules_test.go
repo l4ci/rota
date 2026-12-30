@@ -48,13 +48,19 @@ func TestReplaceEveryOccurrenceKeepsStamp(t *testing.T) {
 // rota:tree-scan
 func TestReplaceNeverSearchesTheStamp(t *testing.T) {
 	const in = "# Go\n\n- **One** — body <!-- 2026-01-01 source:rota -->\n"
-	for _, old := range []string{"2026-01-01", "source:rota", "body <!--"} {
+	for _, in := range []string{
+		in,
+		"# Go\n\n- **One** — first\n  body <!-- 2026-01-01 source:rota -->\n",
+		"# Go\n\n- **One** — body\n  <!-- 2026-01-01 source:rota -->\n",
+	} {
 		f := rulesFixture(t, in)
-		if _, err := f.clone().Replace(context.Background(), ReplaceIn{Topic: "Go", Old: old, New: "x"}); !errorsIs(err, ErrNotFound) {
-			t.Errorf("old %q: err = %v, want ErrNotFound", old, err)
-		}
-		if got := goFile(t, f); got != in {
-			t.Errorf("old %q: file changed: %q", old, got)
+		for _, old := range []string{"2026-01-01", "source:rota", "body <!--"} {
+			if _, err := f.clone().Replace(context.Background(), ReplaceIn{Topic: "Go", Old: old, New: "x"}); !errorsIs(err, ErrNotFound) {
+				t.Errorf("%q: old %q: err = %v, want ErrNotFound", in, old, err)
+			}
+			if got := goFile(t, f); got != in {
+				t.Errorf("%q: old %q: file changed: %q", in, old, got)
+			}
 		}
 	}
 	f := rulesFixture(t, in)
@@ -63,6 +69,33 @@ func TestReplaceNeverSearchesTheStamp(t *testing.T) {
 	}
 	if got, want := goFile(t, f), "# Go\n\n- **One** — text <!-- 2026-01-01 source:rota -->\n"; got != want {
 		t.Errorf("got %q want %q", got, want)
+	}
+}
+
+func TestReplaceKeepsAWrappedBulletsLastLineStamp(t *testing.T) {
+	const stamp = "<!-- 2026-01-01 source:abc seen:abc@27 -->"
+	for _, tc := range []struct{ name, bullet, old, want string }{
+		{"stamp after body", "- **One** — abc\n  so abc " + stamp + "\n", "abc", "- **One** — X\n  so X " + stamp + "\n"},
+		{"stamp alone", "- **One** — abc\n  abc\n\t" + stamp + "\n", "abc", "- **One** — X\n  X\n\t" + stamp + "\n"},
+		{"comment on the first line too", "- **One** — abc <!-- abc -->\n  abc " + stamp + "\n", "abc", "- **One** — X <!-- abc -->\n  X " + stamp + "\n"},
+		{"blank line after the stamp", "- **One** — abc\n  abc " + stamp + "\n  \n", "abc", "- **One** — X\n  X " + stamp + "\n  \n"},
+		{"collapsed wrap", "- **One** — abc\n  abc " + stamp + "\n", "abc\n  abc", "- **One** — X " + stamp + "\n"},
+		{"first-line stamp stays last after a collapse", "- **One** — abc " + stamp + "\n  abc <!-- note -->\n", "abc\n  abc", "- **One** — X <!-- note --> " + stamp + "\n"},
+		{"comment below a first-line stamp is body", "- **One** — first " + stamp + "\n  see <!-- note abc -->\n", "note abc", "- **One** — first " + stamp + "\n  see <!-- X -->\n"},
+		{"collapse keeps the dated comment last", "- **One** — abc <!-- note -->\n  abc " + stamp + "\n", "abc\n  abc", "- **One** — X <!-- note --> " + stamp + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const head = "# Go\n\n"
+			// Two's stamp holds the fragment as well: it must not make it ambiguous.
+			const tail = "- **Two** — kept\n  wrapped <!-- 2026-01-02 source:abc -->\n"
+			f := rulesFixture(t, head+tc.bullet+tail)
+			if _, err := f.clone().Replace(context.Background(), ReplaceIn{Topic: "Go", Old: tc.old, New: "X"}); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := goFile(t, f), head+tc.want+tail; got != want {
+				t.Errorf("got %q want %q", got, want)
+			}
+		})
 	}
 }
 

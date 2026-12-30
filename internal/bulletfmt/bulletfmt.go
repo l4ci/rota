@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/mdfence"
@@ -260,7 +261,7 @@ func EndOffset(text string, a int) int {
 	return a + lineStart(lines, End(lines, 0))
 }
 
-// stampTail is the final "<!-- … -->" comment of a bullet's first line.
+// stampTail is the final "<!-- … -->" comment of a line.
 var stampTail = regexp.MustCompile(`\s*<!--[^>]*-->\s*$`)
 
 // SplitStamp splits a bullet line into its text and its final "<!-- … -->"
@@ -269,6 +270,17 @@ var stampTail = regexp.MustCompile(`\s*<!--[^>]*-->\s*$`)
 func SplitStamp(line string) (text, stamp string) {
 	stamp = stampTail.FindString(line)
 	return strings.TrimSuffix(line, stamp), stamp
+}
+
+// StampLines is the indexes of the two lines of a nonempty bullet span that can
+// end in its stamp: the first and the last non-blank one, equal when the span
+// has one such line. Which of the two holds the stamp stays with each store.
+func StampLines(span []string) [2]int {
+	last := len(span) - 1
+	for last > 0 && strings.TrimSpace(span[last]) == "" {
+		last--
+	}
+	return [2]int{0, last}
 }
 
 // DatePattern is a stamp date, YYYY-MM-DD, as a regexp fragment for a store
@@ -286,6 +298,9 @@ func StampFields(stamp string) []string {
 	inner := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(stamp), "<!--"), "-->"))
 	return strings.Fields(inner)
 }
+
+// hasDate reports whether a stamp holds a date token.
+func hasDate(stamp string) bool { return slices.ContainsFunc(StampFields(stamp), IsDate) }
 
 // Parts is a bullet line split into its title, body and stamp.
 type Parts struct {
@@ -322,15 +337,15 @@ func Parse(line string) Parts {
 //
 //   - A bullet starts at a column-0 "- " line. An indented "- " line is a
 //     continuation of the bullet above it (see continues), never a bullet.
-//   - A bullet's text is its first line without the stamp, plus its
-//     continuation lines, so wrapped bullets match as a whole. The stamp is
-//     never searched.
+//   - A bullet's text is its line plus its continuation lines, so wrapped
+//     bullets match as a whole. The final comment of the first line and a stamp
+//     that ends the last line are never searched (see fragmentText).
 //
 // More than one index means the fragment is ambiguous, and the caller refuses.
 func SelectFragment(lines []string, fragment string) []int {
 	var hits []int
 	for _, sp := range Spans(lines) {
-		text, _ := fragmentText(lines[sp.Start:sp.End])
+		text, _, _ := fragmentText(lines[sp.Start:sp.End])
 		if strings.Contains(text, fragment) {
 			hits = append(hits, sp.Start)
 		}
@@ -339,24 +354,33 @@ func SelectFragment(lines []string, fragment string) []int {
 }
 
 // ReplaceIn swaps every old for new in the newline-joined text SelectFragment
-// matched, leaving the first line's stamp untouched. It returns a new slice.
+// matched, leaving the stamps it left out untouched. It returns a new slice.
 func ReplaceIn(block []string, old, new string) []string {
 	if len(block) == 0 {
 		return []string{}
 	}
-	text, stamp := fragmentText(block)
+	text, first, tail := fragmentText(block)
 	out := strings.Split(strings.ReplaceAll(text, old, new), "\n")
-	out[0] += stamp
-	return out
+	out[0] += first
+	return strings.Split(strings.Join(out, "\n")+tail, "\n")
 }
 
 // fragmentText is the searchable and editable text of a nonempty bullet span.
-func fragmentText(block []string) (text, stamp string) {
-	text, stamp = SplitStamp(block[0])
-	if len(block) > 1 {
-		text += "\n" + strings.Join(block[1:], "\n")
+// first is the comment cut from the end of its first line; tail is the one cut
+// from its last non-blank line, with the blank lines below it. Below a
+// first-line comment only a dated last one is the stamp, and only when the first
+// has no date: any other is body, so a collapsed wrap keeps the stamp last.
+func fragmentText(block []string) (text, first, tail string) {
+	lines := append([]string(nil), block...)
+	lines[0], first = SplitStamp(lines[0])
+	if last := StampLines(block)[1]; last > 0 {
+		body, stamp := SplitStamp(lines[last])
+		if stamp != "" && (first == "" || hasDate(stamp) && !hasDate(first)) {
+			tail = strings.Join(append([]string{stamp}, lines[last+1:]...), "\n")
+			lines = append(lines[:last], body)
+		}
 	}
-	return text, stamp
+	return strings.Join(lines, "\n"), first, tail
 }
 
 // lineStart is the offset of lines[i] in strings.Join(lines, "\n"); an i past

@@ -94,14 +94,13 @@ func (c Clone) migrateSeen(ctx context.Context, apply bool) (MigrateReport, erro
 		for _, b := range f.bullets() {
 			i := b.Line
 			l := lines[i]
-			nl, ch, reviews, err := migrateLine(f.Topic, l)
+			ch, reviews, err := migrateBullet(f.Topic, lines, b)
 			if err != nil {
 				return MigrateReport{}, err
 			}
 			rep.ManualReview = append(rep.ManualReview, reviews...)
 			if ch != nil {
 				rep.Changes = append(rep.Changes, *ch)
-				lines[i] = nl
 				touched = true
 			}
 			for _, continuation := range lines[i+1 : bulletfmt.End(lines, i)] {
@@ -129,19 +128,20 @@ func (c Clone) migrateSeen(ctx context.Context, apply bool) (MigrateReport, erro
 	return rep, err
 }
 
-// migrateLine rewrites one bullet line. ch is nil when the line is unchanged.
-// A malformed seen: token already in the stamp is an error: merging over it
-// would read it as "no prior versions" and drop it.
-func migrateLine(t Topic, line string) (out string, ch *MigrateChange, reviews []MigrateReview, err error) {
-	title := bulletedit.TitleOrLine(line)
-	body, stamp := bulletfmt.SplitStamp(line)
+// migrateBullet moves the suffix that ends b's first line into b's stamp, which
+// may sit on a later line, and edits lines in place. ch is nil when it changes
+// nothing. A malformed seen: token already in the stamp is an error: merging
+// over it would read it as "no prior versions" and drop it.
+func migrateBullet(t Topic, lines []string, b bullet) (ch *MigrateChange, reviews []MigrateReview, err error) {
+	title := bulletedit.TitleOrLine(lines[b.Line])
+	body, _ := bulletfmt.SplitStamp(lines[b.Line])
 	text := strings.TrimRight(body, " ")
 	m := trailingSeenRe.FindStringSubmatchIndex(text)
 	if m == nil {
 		for _, s := range anySeenRe.FindAllString(text, -1) {
 			reviews = append(reviews, MigrateReview{t.Name, title, s + " is not trailing"})
 		}
-		return line, nil, reviews, nil
+		return nil, reviews, nil
 	}
 	rest, raw, dot := text[:m[0]], text[m[2]:m[3]], text[m[4]:m[5]]
 	for _, s := range anySeenRe.FindAllString(rest, -1) {
@@ -150,22 +150,16 @@ func migrateLine(t Topic, line string) (out string, ch *MigrateChange, reviews [
 	found, inferred, err := parseSuffix(raw, t.toolSlug())
 	if err != nil {
 		reviews = append(reviews, MigrateReview{t.Name, title, "(seen on " + raw + "): " + err.Error()})
-		return line, nil, reviews, nil
+		return nil, reviews, nil
 	}
-	var have Seen
-	if stamp != "" {
-		b := bullet{}
-		parseStamp(&b, strings.TrimSpace(stamp))
-		if b.SeenErr != nil {
-			return line, nil, reviews, fmt.Errorf("topic %s bullet %q: bad seen stamp: %w", t.Name, title, b.SeenErr)
-		}
-		have = b.Seen
+	if b.SeenErr != nil {
+		return nil, reviews, fmt.Errorf("topic %s bullet %q: bad seen stamp: %w", t.Name, title, b.SeenErr)
 	}
-	merged := append(Seen{}, have...)
+	merged := append(Seen{}, b.Seen...)
 	conflict := false
 	for _, tv := range found {
 		kept := false
-		for _, h := range have {
+		for _, h := range b.Seen {
 			if h.Tool == tv.Tool {
 				kept = true
 				if h.Version != tv.Version {
@@ -179,13 +173,21 @@ func migrateLine(t Topic, line string) (out string, ch *MigrateChange, reviews [
 		}
 	}
 	if conflict {
-		return line, nil, reviews, nil
+		return nil, reviews, nil
 	}
 	if dot != "" && !strings.HasSuffix(rest, ".") && !strings.HasSuffix(rest, "!") && !strings.HasSuffix(rest, "?") {
 		rest += "."
 	}
-	out = rest + " " + editStamp(strings.TrimSpace(stamp), "", &merged)
-	return out, &MigrateChange{Topic: t.Name, Title: title, Seen: merged.String(), Inferred: inferred}, reviews, nil
+	old := strings.TrimSpace(b.Stamp)
+	stamp := editStamp(old, "", &merged)
+	if b.StampLine == b.Line {
+		lines[b.Line] = rest + " " + stamp
+	} else {
+		lines[b.Line] = rest
+		at := &lines[b.StampLine]
+		*at = strings.TrimSuffix(strings.TrimRight(*at, " \t\r"), old) + stamp
+	}
+	return &MigrateChange{Topic: t.Name, Title: title, Seen: merged.String(), Inferred: inferred}, reviews, nil
 }
 
 // parseSuffix reads "Swift 6, macOS 26" into tool versions. A part that is

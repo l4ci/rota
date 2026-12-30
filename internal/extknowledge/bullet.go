@@ -70,14 +70,9 @@ type bullet struct {
 	SeenErr error
 }
 
-// stampLine finds the whole stamp on the first or last non-blank line of a
-// bullet span. An unstamped span keeps edits on its first line.
+// stampLine is the line of a bullet span that holds its stamp. An unstamped span keeps edits on its first line.
 func stampLine(lines []string) int {
-	last := len(lines) - 1
-	for last > 0 && strings.TrimSpace(lines[last]) == "" {
-		last--
-	}
-	for _, at := range []int{0, last} {
+	for _, at := range bulletfmt.StampLines(lines) {
 		if bulletfmt.Parse(lines[at]).Stamp != "" {
 			return at
 		}
