@@ -130,7 +130,7 @@ func (e Env) NeedsYou(ctx context.Context, root string) ([]MaintainerWait, []str
 		approvalSeen[key] = true
 		for _, esc := range escalation.FromRegistry(reg) {
 			same := (ok && esc.Kind == "pr" && esc.Number == n) || (!ok && esc.Kind == "issue" && worker.NormID(esc.IssueKey().String()) == worker.NormID(issue))
-			if same && strings.HasPrefix(esc.Title, "Merge approval: ") && esc.Status == escalation.StatusAnswered && esc.Answer != nil {
+			if same && landing.AsksForMerge(esc.Title) && esc.Status == escalation.StatusAnswered && esc.Answer != nil {
 				answered, err := stamp.Parse(esc.Answer.SeenAt)
 				if err == nil && !answered.Before(g.TS) {
 					return

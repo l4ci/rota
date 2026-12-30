@@ -72,9 +72,10 @@ func (a MergeApproval) Check(target string, files func() ([]string, error), thre
 
 // ApprovalEntry is the part of an escalation the approval rule reads: the
 // escalation package owns the record, the gate needs only its thread, its
-// answer and its status as reported.
+// question, its answer and its status as reported.
 type ApprovalEntry struct {
 	Kind, Ref string
+	Title     string                     // what the escalation asks
 	Answered  bool                       // stored status is answered
 	Answer    *string                    // the answer's body, nil when unanswered
 	Status    func(now time.Time) string // the status as reported (pending, timed-out, answered)
@@ -90,7 +91,7 @@ type ApprovalReader interface {
 }
 
 // Confirmation turns --approval <id> into the confirmation the gate takes:
-// the answered escalation on this merge's thread whose answer approves. A
+// the answered approval request on this merge's thread whose answer approves. A
 // refusal is a value, an error is a step that could not run.
 func (a MergeApproval) Confirmation(id string, th landing.ApprovalThread) (gatepolicy.Confirm, *exitcode.Refusal, error) {
 	e, ok, err := a.Answers.Entry(id)
@@ -102,6 +103,8 @@ func (a MergeApproval) Confirmation(id string, th landing.ApprovalThread) (gatep
 		return gatepolicy.Confirm{}, approvalError(exitcode.ExitResolution, "no escalation %s", id), nil
 	case e.Kind != th.Kind || e.Ref != th.Ref():
 		return gatepolicy.Confirm{}, approvalError(exitcode.ExitUsage, "escalation %s is on %s %s, not on this merge's approval thread (%s %s)", id, e.Kind, e.Ref, th.Kind, th.Ref()), nil
+	case !landing.AsksForMerge(e.Title):
+		return gatepolicy.Confirm{}, approvalError(exitcode.ExitUsage, "escalation %s asks %q, not for the merge; ask with --escalate", id, e.Title), nil
 	case !e.Answered:
 		status := e.Status(a.Now())
 		return gatepolicy.Confirm{}, a.refuse(fmt.Sprintf("escalation %s is %s; no approval yet", id, status),
@@ -143,10 +146,10 @@ func (a MergeApproval) refuse(msg string, fields ...any) *exitcode.Refusal {
 func TargetApprovalThread(t GateTarget) (landing.ApprovalThread, error) {
 	slot := t.Name
 	if n, ok := PRRefNumber(t.PR); ok {
-		return landing.ApprovalThread{Kind: "pr", Number: n, Slot: slot, Title: fmt.Sprintf("Merge approval: PR #%d", n)}, nil
+		return landing.ApprovalThread{Kind: "pr", Number: n, Slot: slot, Title: landing.ApprovalTitle(fmt.Sprintf("PR #%d", n))}, nil
 	}
 	if k, ok := tracker.ParseKey(t.Issue); ok {
-		th := landing.ApprovalThread{Kind: "issue", Slot: slot, Title: fmt.Sprintf("Merge approval: %s (%s)", slot, t.Branch)}
+		th := landing.ApprovalThread{Kind: "issue", Slot: slot, Title: landing.ApprovalTitle(fmt.Sprintf("%s (%s)", slot, t.Branch))}
 		if n, isNum := k.Number(); isNum {
 			th.Number = n
 		} else {
@@ -162,8 +165,9 @@ func TargetApprovalThread(t GateTarget) (landing.ApprovalThread, error) {
 // escalation registry and the thread it posts on. The cli wires the real one,
 // a test a fake.
 type ApprovalEscalator interface {
-	// Pending is the entry already waiting on the thread, if any; an error
-	// means the registry could not be read.
+	// Pending is the approval request already waiting on the thread, if any; an
+	// error means the registry could not be read, or that another question is
+	// pending there and must be answered first.
 	Pending(th landing.ApprovalThread) (entry any, ok bool, err error)
 	// Send posts body on the thread and returns the new entry and any
 	// warnings the send raised.

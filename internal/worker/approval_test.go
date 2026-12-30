@@ -293,12 +293,12 @@ func TestTrainApprovalThreadFromRegistry(t *testing.T) {
 }
 
 func answeredOn(kind string, n int, body string) ApprovalEntry {
-	return ApprovalEntry{Kind: kind, Ref: "#" + strconv.Itoa(n), Answered: true, Answer: &body,
+	return ApprovalEntry{Kind: kind, Ref: "#" + strconv.Itoa(n), Title: "Merge approval: PR #7", Answered: true, Answer: &body,
 		Status: func(time.Time) string { return "answered" }}
 }
 
 func pendingOn(kind string, n int, status string) ApprovalEntry {
-	return ApprovalEntry{Kind: kind, Ref: "#" + strconv.Itoa(n), Status: func(time.Time) string { return status }}
+	return ApprovalEntry{Kind: kind, Ref: "#" + strconv.Itoa(n), Title: "Merge approval: PR #7", Status: func(time.Time) string { return status }}
 }
 
 type fakeAnswers struct {
@@ -328,11 +328,14 @@ func (fakeAnswers) Approves(answer string) bool { return answer == "approve" }
 
 func TestMergeApprovalConfirmation(t *testing.T) {
 	th := landing.ApprovalThread{Kind: "pr", Number: 7}
+	question := answeredOn("pr", 7, "approve")
+	question.Title = "Drop the old flag?"
 	answers := fakeAnswers{entries: map[string]ApprovalEntry{
 		"ok":       answeredOn("pr", 7, "approve"),
 		"declined": answeredOn("pr", 7, "hold"),
 		"pending":  pendingOn("pr", 7, "timed-out"),
 		"other":    answeredOn("issue", 7, "approve"),
+		"question": question,
 	}}
 	for _, tc := range []struct {
 		id        string
@@ -344,6 +347,7 @@ func TestMergeApprovalConfirmation(t *testing.T) {
 		{id: "pending", exit: exitcode.ExitRefused, blockedBy: blockedby.ApprovalPending, msg: "escalation pending is timed-out; no approval yet"},
 		{id: "declined", exit: exitcode.ExitRefused, blockedBy: blockedby.ApprovalDeclined, msg: "escalation declined was answered without approving the merge"},
 		{id: "other", exit: exitcode.ExitUsage, msg: "escalation other is on issue #7, not on this merge's approval thread (pr #7)"},
+		{id: "question", exit: exitcode.ExitUsage, msg: `escalation question asks "Drop the old flag?", not for the merge; ask with --escalate`},
 		{id: "none", exit: exitcode.ExitResolution, msg: "no escalation none"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
