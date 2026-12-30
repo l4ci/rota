@@ -286,3 +286,63 @@ func TestAddRestoresPassAfterFail(t *testing.T) {
 		t.Fatalf("rows=%d proves=%v, want 3 rows and a proving latest PASS", len(rows), Proves(rows, sha, "c"))
 	}
 }
+
+// Rows and queries spell one command with different quotes: rows from before
+// words were stored bare, a check pasted into quotes, a test.fast line.
+func TestProvesAcrossQuoting(t *testing.T) {
+	const sha = "abcdef1234567"
+	for _, tc := range []struct {
+		name, row, check string
+		want             bool
+	}{
+		{"quoted row, bare check", "'rota' 'test' 'run' 'fast'", "rota test run fast", true},
+		{"bare row, quoted check", "rota test run fast", "'rota' 'test' 'run' 'fast'", true},
+		{"single and double quotes", "'go' 'test' '-run' 'A|B c'", `go test -run "A|B c"`, true},
+		{"embedded quote", `'echo' 'it'\''s'`, `echo "it's"`, true},
+		{"quoted space", "'echo' 'a b'", "echo a b", false},
+		{"empty word", "'echo' ''", "echo", false},
+		{"quoted operator", "'true' '&&' 'false'", "true && false", false},
+		{"quoted expansion", "'echo' '$HOME'", `echo "$HOME"`, false},
+		{"quoted glob", "'ls' '*'", "ls *", false},
+		{"script as typed", "a && b | c", "a  && b | c", true},
+		{"unbalanced as typed", "it's done", "it's done", true},
+	} {
+		if got := Proves([]Row{{Check: tc.row, Result: "PASS", Sha: sha}}, sha, tc.check); got != tc.want {
+			t.Errorf("%s: Proves(%s, %s) = %v, want %v", tc.name, tc.row, tc.check, got, tc.want)
+		}
+	}
+}
+
+// The latest row decides whichever way it was quoted, for a reader and for the
+// duplicate check: a PASS after a differently quoted FAIL is a new row.
+func TestLatestRowDecidesAcrossQuoting(t *testing.T) {
+	st, sha := flat(t), "abcdef1234567"
+	for i, s := range []struct{ check, result string }{
+		{"go test", "PASS"}, {"'go' 'test'", "FAIL"}, {"go test", "PASS"},
+	} {
+		_, changed, err := Add(st, "B07", proofDay, AddOpts{s.check, s.result, "e", sha})
+		if err != nil || !changed {
+			t.Fatalf("step %d: changed=%v err=%v, want a new row", i, changed, err)
+		}
+		rows, _, _ := Show(st, "B07")
+		if got := Proves(rows, sha, "go test"); got != (s.result == "PASS") {
+			t.Errorf("step %d: Proves = %v after %s", i, got, s.result)
+		}
+	}
+}
+
+func TestMissingFastProofAcrossQuoting(t *testing.T) {
+	const sha = "abcdef1234567"
+	for _, tc := range []struct {
+		check   string
+		missing int
+	}{
+		{"'true' 'ok'", 1}, {"true ok", 1},
+		{"'rota' 'test' 'run' 'fast'", 0}, {FastTierCheck, 0},
+	} {
+		rows := []Row{{Check: tc.check, Result: "PASS", Sha: sha}}
+		if got := MissingFastProof(rows, sha, []string{"true ok", "true other"}); len(got) != tc.missing {
+			t.Errorf("%s: missing %q, want %d", tc.check, got, tc.missing)
+		}
+	}
+}

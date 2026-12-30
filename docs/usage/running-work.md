@@ -120,7 +120,9 @@ After each task, `/rota-work` checks the diff against the brief, then writes pro
 
 On the issue backend, mark acceptance after recording PASS proof and before shipping:
 `rota plan pass '#2150' AC-1 --proof '<sha>:<check>'`. Use the sha and check from
-`rota proof show 2150`, and repeat for each verified criterion. Leave unmet criteria
+`rota proof show 2150`, and repeat for each verified criterion. When the check itself
+contains quotes, put the whole value in double quotes instead:
+`--proof "<sha>:go test ./x -run 'A|B'"`. Leave unmet criteria
 unmarked and state their ids and reasons. In a round, report them with
 `worker done --outcome partial --summary-file <f>` on the summary's third line;
 `--outcome done` refuses while explicit criteria on tracker items the PR closes remain unmet.

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -583,9 +584,11 @@ func TestProofRecordFeedsWorkerDone(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		args  []string
+		fast  string // test.fast; "true {files}" when empty
 		fail  bool
 		stale bool
 	}{
+		{name: "configured line as argv", args: []string{"true", "ok"}, fast: "true ok"},
 		{name: "argv tier", args: []string{"rota", "test", "run", "fast"}},
 		{name: "shell tier", args: []string{"rota test run fast"}},
 		{name: "withdrawn tier", args: []string{"rota", "test", "run", "fast"}, fail: true},
@@ -593,7 +596,7 @@ func TestProofRecordFeedsWorkerDone(t *testing.T) {
 		{name: "individual command", args: []string{"true {files}"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := doneProject(t, "true {files}")
+			dir := doneProject(t, cmp.Or(tc.fast, "true {files}"))
 			gittest.Run(t, dir, "branch", "proof-base")
 			write(t, filepath.Join(dir, "it's here.txt"), "changed")
 			gittest.Run(t, dir, "add", "it's here.txt")

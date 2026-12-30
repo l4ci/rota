@@ -104,7 +104,7 @@ func TestProofRecord(t *testing.T) {
 		t.Errorf("evidence: %q", ev)
 	}
 	code, out, _ = rotaIn(t, dir, "proof", "record", "B07", "--json", "--", "echo", "out; exit 3")
-	if code != 0 || data(t, out)["check"] != "'echo' 'out; exit 3'" {
+	if code != 0 || data(t, out)["check"] != "echo 'out; exit 3'" {
 		t.Errorf("multi-arg quoting: %d %s", code, out)
 	}
 	code, out, _ = rotaIn(t, dir, "proof", "record", "B07", "--json", "--", "sh -c 'exit 3'")

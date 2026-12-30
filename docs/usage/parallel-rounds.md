@@ -1383,7 +1383,8 @@ that omission when there are no relays.
 On the issue backend, before reporting done, workers mark each verified `AC-n` on the lead and every open
 bundle member with `rota plan pass <ID> AC-n --proof '<sha>:<check>'` (use an issue key
 such as `'#2150'`). The sha and check must name a recorded PASS row from
-`rota proof show <ID>`; proof rows alone do not mark acceptance. A plain done or
+`rota proof show <ID>`. When the check itself contains quotes, put the whole value in double
+quotes instead. Proof rows alone do not mark acceptance. A plain done or
 `--outcome done` refuses (exit 4) while explicit criteria on tracker items the PR closes are unmet, listing them and
 their marking commands. Changed criterion text or withdrawn proof makes a mark unmet
 again. When PR closing information cannot be read (for example, with a local origin),

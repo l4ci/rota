@@ -1,6 +1,8 @@
 package proof
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/shlex"
@@ -20,7 +22,8 @@ func HasFiles(cmds []string) bool {
 }
 
 // Commands spells commands as the shell lines that run and that proof rows
-// store. One argument is already a shell line; several are quoted separately.
+// store. One argument is already a shell line; several are quoted separately,
+// and only where the shell needs it, so a user can paste the line back.
 // Every {files} expands to the supplied paths, each single-quoted. A whole
 // {files} argument stays a list (and disappears for an empty file set).
 // Selecting the files belongs to the caller, not to proof.
@@ -48,8 +51,8 @@ func ShellLines(cmds []string) [][]string {
 }
 
 // recordedCommand is the shell line that ran: one argument is a shell line
-// already; several are quoted one by one. {files} expands to list, which is
-// already quoted, and stays unquoted when it is a whole argument.
+// already; several are quoted one by one where needed. {files} expands to list,
+// which is already quoted, and stays unquoted when it is a whole argument.
 func recordedCommand(args []string, list string) string {
 	if len(args) == 1 {
 		return strings.ReplaceAll(args[0], filesToken, list)
@@ -62,10 +65,32 @@ func recordedCommand(args []string, list string) string {
 				parts = append(parts, list)
 			}
 		default:
-			parts = append(parts, shlex.QuoteAlways(strings.ReplaceAll(a, filesToken, list)))
+			parts = append(parts, shlex.Quote(strings.ReplaceAll(a, filesToken, list)))
 		}
 	}
 	return strings.Join(parts, " ")
+}
+
+// plainCommand matches a line whose quotes only delimit words: nothing outside
+// them is shell syntax, and no double quotes hold an expansion or escape.
+// Every quote it matches is closed, so shlex.Split cannot fail on it.
+var plainCommand = regexp.MustCompile(`^(?:[\w@%+=:,./\s-]|\\.|'[^']*'|"[^"$\\\x60]*")*$`)
+
+// sameCheck is the one rule for whether two checks are the same command: equal
+// text with whitespace collapsed, or equal words however they were quoted. A
+// line with shell syntax equals only itself, since '&&' in quotes is a word and
+// && is not.
+func sameCheck(a, b string) bool {
+	a, b = one(a), one(b)
+	if a == b {
+		return true
+	}
+	if !plainCommand.MatchString(a) || !plainCommand.MatchString(b) {
+		return false
+	}
+	aw, _ := shlex.Split(a)
+	bw, _ := shlex.Split(b)
+	return slices.Equal(aw, bw)
 }
 
 // FastTierCheck is the check `rota proof record <ID> -- rota test run fast`
@@ -73,14 +98,11 @@ func recordedCommand(args []string, list string) string {
 const FastTierCheck = "rota test run fast"
 
 // MissingFastProof lists the fast commands without a PASS at head, unless a
-// row proves the whole tier. Both record spellings of the tier are derived
-// here, beside the command spelling used to write them. The latest row for
-// each check decides; FAIL rows and rows at another sha prove nothing.
+// row proves the whole tier. The latest row for each check decides; FAIL rows
+// and rows at another sha prove nothing.
 func MissingFastProof(rows []Row, head string, want []string) (missing []string) {
-	for _, form := range Commands(nil, []string{FastTierCheck}, strings.Fields(FastTierCheck)) {
-		if Proves(rows, head, form) {
-			return nil
-		}
+	if Proves(rows, head, FastTierCheck) {
+		return nil
 	}
 	for _, check := range want {
 		if !Proves(rows, head, check) {
