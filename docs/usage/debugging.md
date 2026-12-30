@@ -33,7 +33,7 @@ rota debug session rm <slug>
 
 If the root cause was non-obvious (required extra verification rounds, or contradicted the initial hypothesis, or touched a known-tricky subsystem), the skill nudges you to run [`/rota-learn`](learning.md) so the insight lands in `KNOWLEDGE.md`.
 
-`/rota-debug` uses the same `work.isolation` setting (`branch` or `worktree`) as `/rota-work`. It refuses to start on a dirty working tree; stash or commit first. The backlog files a capture just wrote do not count.
+`/rota-debug` uses the same `work.isolation` setting (`branch` or `worktree`) as `/rota-work`. It refuses to start on a dirty working tree; stash or commit first.
 
 ## The cycle
 

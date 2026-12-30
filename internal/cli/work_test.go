@@ -215,6 +215,15 @@ func TestWorkStartSweepsSiblings(t *testing.T) {
 	}
 }
 
+// ignoreRuntime commits the .gitignore rota init writes: item and proof verbs
+// also write runtime files, which must not count as user changes.
+func ignoreRuntime(t *testing.T, root string) {
+	t.Helper()
+	write(t, filepath.Join(root, ".gitignore"), initproj.MergeGitignore("", false))
+	gittest.Run(t, root, "add", ".gitignore")
+	gittest.Run(t, root, "commit", "-q", "-m", "ignore runtime files", "--", ".gitignore")
+}
+
 // The verbs /rota-capture, /rota-ship and /rota-work run before work start leave
 // rota's own backlog files dirty. work start commits those and nothing else.
 func TestWorkStartSweepsBacklogFiles(t *testing.T) {
@@ -258,10 +267,7 @@ func TestWorkStartSweepsBacklogFiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := tc.setup(t)
-			// What rota init ignores: the setup verbs also write runtime files.
-			write(t, filepath.Join(root, ".gitignore"), initproj.MergeGitignore("", false))
-			gittest.Run(t, root, "add", ".gitignore")
-			gittest.Run(t, root, "commit", "-q", "-m", "ignore runtime files", "--", ".gitignore")
+			ignoreRuntime(t, root)
 			before, err := os.ReadFile(filepath.Join(root, ".rota", "BACKLOG.md"))
 			if err != nil {
 				t.Fatal(err)
@@ -289,6 +295,32 @@ func TestWorkStartSweepsBacklogFiles(t *testing.T) {
 				t.Fatalf("BACKLOG.md changed:\n%s", after)
 			}
 		})
+	}
+}
+
+// The worktree is cut from HEAD, so the captured item is there only when the
+// sweep committed it first.
+func TestWorkStartWorktreeHoldsCapturedItem(t *testing.T) {
+	root := workRepo(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
+	ignoreRuntime(t, root)
+	runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+	d := runOKWith(t, workDeps(""), root, 0, "work", "start", "B02")
+	wt, _ := get(d, "worktree").(string)
+	finishProve(t, filepath.Join(root, wt), "B02")
+}
+
+// A removed item's detail file may be deleted in the index already, where git
+// add no longer finds it.
+func TestWorkStartSweepsStagedDeletion(t *testing.T) {
+	root := workRepo(t, "")
+	detail := filepath.Join(root, ".rota", "bugs", "B02.md")
+	write(t, detail, "trace\n")
+	gittest.Run(t, root, "add", ".rota/bugs/B02.md")
+	gittest.Run(t, root, "commit", "-q", "-m", "detail")
+	gittest.Run(t, root, "rm", "-q", ".rota/bugs/B02.md")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	if out := gittest.Run(t, root, "status", "--porcelain"); out != "" {
+		t.Fatalf("tree still dirty: %q", out)
 	}
 }
 

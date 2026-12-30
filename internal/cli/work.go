@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -381,8 +382,16 @@ func workArtifactNames(paths []string) string {
 }
 
 func workCommit(ctx context.Context, r git.Repo, paths []string, msg string) error {
-	if err := workGit(ctx, r, append([]string{"add", "--"}, paths...)...); err != nil {
-		return err
+	// git add fails on a path whose deletion is already staged. The commit below
+	// takes a deletion by name, staged or not, so only files on disk need the add.
+	onDisk := slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
+		_, err := os.Lstat(filepath.Join(r.Dir, p))
+		return os.IsNotExist(err)
+	})
+	if len(onDisk) > 0 {
+		if err := workGit(ctx, r, append([]string{"add", "--"}, onDisk...)...); err != nil {
+			return err
+		}
 	}
 	return workGit(ctx, r, append([]string{"commit", "-q", "-m", msg, "--"}, paths...)...)
 }
