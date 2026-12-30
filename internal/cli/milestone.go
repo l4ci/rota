@@ -268,8 +268,14 @@ func milestoneStatus(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return Result{}, err
 		}
+		// The branch step pushes and deletes on origin before the status write, so
+		// an unknown milestone has to fail here.
+		body, err := st.Show(id)
+		if err != nil {
+			return milestoneFail(err, "")
+		}
 		if *to == "shipped" && !*force {
-			res, err := milestoneShipAudit(c, st, id)
+			res, err := milestoneShipAudit(c, id, body)
 			if err != nil {
 				return res, err
 			}
@@ -311,11 +317,7 @@ func milestoneStatus(fs *flag.FlagSet) RunFunc {
 // milestoneShipAudit refuses (exit 4, nothing changed) to ship a milestone
 // that still has open child items, the set `milestone check` reads, or
 // unticked criteria in its own body.
-func milestoneShipAudit(c *Ctx, st ms.Store, id string) (Result, error) {
-	body, err := st.Show(id)
-	if err != nil {
-		return milestoneFail(err, "")
-	}
+func milestoneShipAudit(c *Ctx, id, body string) (Result, error) {
 	kids, err := milestoneChildren(c, id)
 	if err != nil {
 		return backlogFail(err)
