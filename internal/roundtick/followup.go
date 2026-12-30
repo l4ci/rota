@@ -129,10 +129,14 @@ func NewFollowUpSources(p FollowUpPorts) FollowUpSources {
 // assign skips.
 func (e Env) followUps(ctx context.Context, r *Result, used int, took []string) (started int, taken []string, err error) {
 	started, taken = used, slices.Clone(took)
-	if started, taken, err = e.askedFollowUps(ctx, r, started, taken); err != nil || r.Deferred != "" {
-		return started, taken, err
+	started, taken, err = e.askedFollowUps(ctx, r, started, taken)
+	if err == nil && r.Deferred == "" {
+		started, taken, err = e.failedFollowUps(ctx, r, started, taken)
 	}
-	return e.failedFollowUps(ctx, r, started, taken)
+	if err != nil || r.Deferred != "" {
+		r.unread["followup"] = true // the step ended before it saw every follow-up
+	}
+	return started, taken, err
 }
 
 // askedFollowUps starts the follow-ups people asked for (#2580).
@@ -146,6 +150,7 @@ func (e Env) askedFollowUps(ctx context.Context, r *Result, started int, taken [
 		r.NeedsYou = append(r.NeedsYou, Item{Kind: "followup", Target: "poll", Why: "the follow-up poll failed: " + strutil.FirstLine(err.Error())})
 		return started, taken, nil
 	}
+	delete(r.unread, "followup")
 	pending := func(f FollowUp, why string) {
 		r.NeedsYou = append(r.NeedsYou, Item{Kind: "followup", Target: f.Issue, Why: fmt.Sprintf("%s on %s waits: %s", strutil.FirstNonEmpty(f.Who, "review input"), f.PR, why)})
 	}

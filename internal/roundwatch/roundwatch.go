@@ -178,6 +178,7 @@ type Env struct {
 	// baseline is Seen, not the first poll: a support PR or comment that is
 	// already there when the watch starts and was never reported is news (the
 	// 2026-10 report: a start-time baseline swallowed two open support PRs).
+	// The record also holds the reported escalation timeouts (newlySettled).
 	// Both nil: the first poll is the baseline, as for every other entry.
 	Seen func() Snapshot
 	Mark func(Snapshot)
@@ -198,13 +199,16 @@ type Opts struct {
 // heartbeat passes or ctx ends. Registry/forge changes compare with the start
 // baseline; typed questions share Wait's delivery cursor, so arrivals between
 // watches remain pending. Support entries use their persisted seen baseline.
-// An answer the first forge read finds returns at once.
+// An answer or an unreported timeout the first forge read finds returns at once.
 func Run(ctx context.Context, env Env, o Opts) (Result, error) {
 	start := env.Now()
 	base := env.Local()
 	if o.ForgeEvery > 0 {
 		forge := env.Forge(ctx)
-		if ch := foundAnswers(base, forge); len(ch) > 0 {
+		if ch := newlySettled(base, forge, env.Seen); len(ch) > 0 {
+			if env.Mark != nil {
+				env.Mark(timeoutsOnly(forge))
+			}
 			return Result{Reason: ReasonChange, Changes: ch, Waited: env.Now().Sub(start)}, nil
 		}
 		base = merge(base, forge)
@@ -214,7 +218,7 @@ func Run(ctx context.Context, env Env, o Opts) (Result, error) {
 		for k := range supportOnly(base) {
 			delete(base, k)
 		}
-		base = merge(base, env.Seen())
+		base = merge(base, supportOnly(env.Seen()))
 	}
 	for {
 		elapsed := env.Now().Sub(start)
@@ -250,22 +254,37 @@ func Run(ctx context.Context, env Env, o Opts) (Result, error) {
 		}
 		if ch := supportNews(Diff(base, cur), env.Seen != nil); len(ch) > 0 {
 			if env.Mark != nil {
-				env.Mark(supportOnly(cur))
+				env.Mark(merge(supportOnly(cur), timeoutsOnly(cur)))
 			}
 			return Result{Reason: ReasonChange, Changes: ch, Waited: env.Now().Sub(start)}, nil
 		}
 	}
 }
 
-// foundAnswers lists the escalations that local still has pending and forge
-// reports answered. The read that finds an answer stores it, so no later read
-// can tell it from one already reported.
-func foundAnswers(local, forge Snapshot) []Change {
+// newlySettled lists the escalations that local still has pending and the
+// first forge read reports answered, or timed out with no record of it in
+// seen. The read that finds an answer stores it, so it shows once; a timeout
+// is never stored, so only the seen record tells a reported one. Without seen
+// a timeout is part of the baseline.
+func newlySettled(local, forge Snapshot, seen func() Snapshot) []Change {
 	var out []Change
 	for _, c := range Diff(nil, forge) {
 		stored := local[Key{Kind: KindEscalation, ID: c.Key.ID}]
-		if c.Key.Kind == KindEscalationStatus && c.To == escalation.StatusAnswered && stored == escalation.StatusPending {
+		if c.Key.Kind != KindEscalationStatus || stored != escalation.StatusPending {
+			continue
+		}
+		if c.To == escalation.StatusAnswered || c.To == escalation.StatusTimedOut && seen != nil && seen()[c.Key] != c.To {
 			out = append(out, Change{Key: c.Key, From: stored, To: c.To})
+		}
+	}
+	return out
+}
+
+func timeoutsOnly(m Snapshot) Snapshot {
+	out := Snapshot{}
+	for k, v := range m {
+		if k.Kind == KindEscalationStatus && v == escalation.StatusTimedOut {
+			out[k] = v
 		}
 	}
 	return out

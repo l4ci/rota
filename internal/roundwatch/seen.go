@@ -10,7 +10,8 @@ import (
 )
 
 // SeenFile keeps what the support entries said when a watch last returned
-// them (Env.Seen); it lives beside the watch marker.
+// them, and the escalation timeouts it returned (Env.Seen); it lives beside
+// the watch marker.
 const SeenFile = "round-watch-seen.json"
 
 // SeenStore is the record behind Env.Seen and Env.Mark, kept under a common dir.
