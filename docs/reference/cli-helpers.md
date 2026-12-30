@@ -205,7 +205,7 @@ exit codes and repo scope: [verb contract](../contributing/contract/README.md).
 | `rota knowledge hit --topic <T> --title <S> [--external]` | register a consulted bullet (exit 3, nothing recorded, when a local bullet is missing from `KNOWLEDGE.md`); buffered in the gitignored `knowledge-hits.jsonl` until `tier fold`; `--external` appends to a per-machine log in the rota state dir instead (no clone write, no network, exit 3 when the bullet is not in the base) and `stats --external` reports the counts |
 | `rota knowledge tier get --topic <T> --title <S>` | show one bullet's tier |
 | `rota knowledge tier set --topic <T> --title <S> --tier provisional\|confirmed\|deprecated` | set one bullet's tier |
-| `rota knowledge tier fold` | fold buffered hits into the tracked sidecar and empty the buffer |
+| `rota knowledge tier fold` | fold buffered hits into the tracked sidecar and empty the buffer (main checkout only; exit 4 in a linked worktree) |
 | `rota knowledge tier list [--tier provisional\|confirmed\|deprecated]` | list tracked bullets |
 | `rota knowledge contradiction add --topic <T> --title <S> --text <text>` | queue a contradiction candidate |
 | `rota knowledge contradiction list` | list the queue |

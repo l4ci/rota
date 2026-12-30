@@ -1,9 +1,11 @@
 package knowledge
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +13,8 @@ import (
 
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/rotastate"
+	"github.com/l4ci/rota/internal/rotatree"
 )
 
 // HitsFile is the gitignored, per-developer buffer of hits not yet folded into
@@ -25,12 +29,44 @@ type pendingHit struct {
 	Date  string `json:"date"`
 }
 
-// HitsPath is the hit buffer of scope.
+// ErrLinkedWorktree: a fold in a linked worktree would move the hits of every
+// checkout into one branch's sidecar.
+var ErrLinkedWorktree = errors.New("linked worktree")
+
+// hitsRoot is the project root whose .rota/ holds the hit buffer: this project
+// in the main checkout, because a linked worktree's own .rota/ is deleted with
+// it. Root itself when there is no git repository or no .rota/ over there.
+func (s Store) hitsRoot() string {
+	if s.Git == nil {
+		return s.Root
+	}
+	ctx := context.Background()
+	main, ok, err := rotastate.MainCheckoutVia(ctx, s.Git, s.Root)
+	if err != nil || !ok {
+		return s.Root
+	}
+	// A project below the repository top keeps its place in the main checkout.
+	prefix, err := s.Git(ctx, s.Root, "rev-parse", "--show-prefix")
+	if err != nil || prefix.ExitCode != 0 {
+		return s.Root
+	}
+	root := filepath.Join(main, strings.TrimSpace(prefix.Stdout))
+	there, err := os.Stat(rotatree.Dir(root))
+	if err != nil || !there.IsDir() {
+		return s.Root
+	}
+	if here, err := os.Stat(rotatree.Dir(s.Root)); err == nil && os.SameFile(here, there) {
+		return s.Root
+	}
+	return root
+}
+
+// HitsPath is the hit buffer of scope, one per repository (see hitsRoot).
 func (s Store) HitsPath(scope string) (string, error) {
 	if err := s.check(scope); err != nil {
 		return "", err
 	}
-	return filepath.Join(s.dir(scope), HitsFile), nil
+	return filepath.Join(Store{Root: s.hitsRoot()}.dir(scope), HitsFile), nil
 }
 
 // readPending returns the buffered hits in order and how many lines it
@@ -269,15 +305,28 @@ func claim(hp string) (string, error) {
 	return dst, nil
 }
 
+// foldBeforeEdit folds the hits an edit of a bullet's identity or tier would
+// strand. A linked worktree leaves the shared buffer to the main checkout's fold.
+func (s Store) foldBeforeEdit(scope string) error {
+	if _, err := s.FoldHits(scope); err != nil && !errors.Is(err, ErrLinkedWorktree) {
+		return err
+	}
+	return nil
+}
+
 // FoldHits applies hits whose owners are unambiguous and keeps the others
 // buffered for repair. A receipt atomically records applied counts and any
 // remainder before the claimed file is rewritten; recovery never replays the
-// applied hits or loses the remainder.
+// applied hits or loses the remainder. A linked worktree is refused with
+// ErrLinkedWorktree.
 func (s Store) FoldHits(scope string) (FoldResult, error) {
 	var res FoldResult
 	p, err := s.TierPath(scope)
 	if err != nil {
 		return res, err
+	}
+	if root := s.hitsRoot(); root != s.Root {
+		return res, fmt.Errorf("%w: hits are folded in the main checkout, not in a linked worktree; run the fold in %s", ErrLinkedWorktree, root)
 	}
 	hp, err := s.HitsPath(scope)
 	if err != nil {

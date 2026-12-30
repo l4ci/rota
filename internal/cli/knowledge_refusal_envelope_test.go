@@ -73,6 +73,7 @@ func TestKnowledgeFailCoversEveryExit4Sentinel(t *testing.T) {
 		{knowledge.ErrExists, "exists", false},
 		{knowledge.ErrMultiMatch, "ambiguous", false},
 		{knowledge.ErrAliasCollision, "alias-collision", false},
+		{knowledge.ErrLinkedWorktree, "worktree", false},
 		{extknowledge.ErrBusy, "busy", true},
 		{extknowledge.ErrDirty, "dirty", true},
 		{extknowledge.ErrDiverged, "diverged", true},
@@ -80,8 +81,8 @@ func TestKnowledgeFailCoversEveryExit4Sentinel(t *testing.T) {
 	} {
 		fails := map[string]func(error) (Result, error){"project": knFail, "external": extFail}
 		switch tc.sentinel {
-		case knowledge.ErrAliasCollision:
-			delete(fails, "external") // glossary-only: the external store never raises it
+		case knowledge.ErrAliasCollision, knowledge.ErrLinkedWorktree:
+			delete(fails, "external") // project-only: the external store never raises it
 		case extknowledge.ErrBusy, extknowledge.ErrDirty, extknowledge.ErrDiverged, extknowledge.ErrIdentity:
 			delete(fails, "project") // clone-only: the project store has no clone
 		}

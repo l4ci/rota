@@ -500,7 +500,7 @@ func (s Store) TierSet(scope, topic, title, tier string) (TierSetResult, error) 
 		// Buffered hits predate this write: fold them first so the set is not
 		// replayed over by hits that were already counted (a demotion would
 		// otherwise promote again on read).
-		if _, err := s.FoldHits(scope); err != nil {
+		if err := s.foldBeforeEdit(scope); err != nil {
 			return err
 		}
 		return Update(p, func(sc *Sidecar) (bool, error) {

@@ -352,7 +352,7 @@ func (s Store) renameLocked(scope, km, sidecar, from, to, title, mode string) (R
 		return s.rekeyContradictions(scope, from, title, to, "", func() error {
 			// Fold old-identity hits before changing the owner, while both the
 			// markdown and contradiction queue still describe the old identity.
-			if _, err := s.FoldHits(scope); err != nil {
+			if err := s.foldBeforeEdit(scope); err != nil {
 				return err
 			}
 			if err := writeText(km, next); err != nil {

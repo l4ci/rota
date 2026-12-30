@@ -1,0 +1,93 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/l4ci/rota/internal/gittest"
+)
+
+// knWorktree is a fixture project committed in git, plus a linked worktree of
+// it. sub places the project below the repository top.
+func knWorktree(t *testing.T, sub string) (main, wt string) {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(base, "main")
+	knWrite(t, filepath.Join(repo, sub, ".rota", "KNOWLEDGE.md"), knFixtureKnowledge)
+	knWrite(t, filepath.Join(repo, sub, ".rota", "knowledge-tier.json"), knFixtureTier)
+	knWrite(t, filepath.Join(repo, ".gitignore"), "knowledge-hits.jsonl*\n*.lock\n")
+	gittest.Run(t, repo, "init", "-q", "-b", "main")
+	gittest.Run(t, repo, "add", ".")
+	gittest.Run(t, repo, "commit", "-q", "-m", "i")
+	linked := filepath.Join(base, "wt")
+	gittest.Run(t, repo, "worktree", "add", "-q", "-b", "w", linked)
+	return filepath.Join(repo, sub), filepath.Join(linked, sub)
+}
+
+func knOK(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	got := knNew(t, dir, "", args...)
+	if got.rc != 0 {
+		t.Fatalf("%v = %+v", args, got)
+	}
+	return got.stdout
+}
+
+// A worker's hit must reach the buffer the main checkout folds: the worktree's
+// own .rota/ goes away with it.
+func TestKnowledgeWorktreeHitFoldsInMainCheckout(t *testing.T) {
+	for _, sub := range []string{"", "nested/app"} {
+		t.Run("project at "+sub, func(t *testing.T) {
+			main, wt := knWorktree(t, sub)
+			if sub != "" {
+				// The repository top is another project: its buffer is not ours.
+				top := strings.TrimSuffix(main, string(filepath.Separator)+filepath.FromSlash(sub))
+				knWrite(t, filepath.Join(top, ".rota", "KNOWLEDGE.md"), "# Other\n")
+			}
+			knOK(t, wt, "knowledge", "hit", "--topic", "Architecture", "--title", "Beta rule")
+			if got := knOK(t, wt, "knowledge", "tier", "get", "--topic", "Architecture", "--title", "Beta rule"); !strings.Contains(got, "hits=2") {
+				t.Errorf("worktree read misses the shared hit: %q", got)
+			}
+			if got := knOK(t, main, "knowledge", "tier", "fold"); !strings.Contains(got, "folded 1 hit(s)") {
+				t.Errorf("main fold = %q, want the worktree's hit", got)
+			}
+			if out := gittest.Run(t, wt, "status", "--porcelain"); strings.TrimSpace(out) != "" {
+				t.Errorf("hit dirtied the worktree: %q", out)
+			}
+		})
+	}
+}
+
+// A fold in a worktree would move everyone's hits into a branch's sidecar.
+func TestKnowledgeWorktreeLeavesTheSharedBuffer(t *testing.T) {
+	main, wt := knWorktree(t, "")
+	hit := func(title string) { knOK(t, main, "knowledge", "hit", "--topic", "Architecture", "--title", title) }
+	hit("Alpha rule")
+	hit("Beta rule")
+	hit("Old rule")
+	hp := filepath.Join(main, ".rota", "knowledge-hits.jsonl")
+	before, err := os.ReadFile(hp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := knNew(t, wt, "", "--json", "knowledge", "tier", "fold")
+	if got.rc != ExitRefused || !strings.Contains(got.stdout, `"blockedBy": "worktree"`) || !strings.Contains(got.stdout+got.stderr, main) {
+		t.Errorf("fold in a worktree = %+v, want a refusal naming %s", got, main)
+	}
+	knOK(t, wt, "knowledge", "rm", "--topic", "Architecture", "--title", "Beta rule")
+	knOK(t, wt, "knowledge", "replace", "--topic", "Architecture", "--old", "**Alpha rule**", "--new", "**Alpha law**")
+	knOK(t, wt, "knowledge", "rename-topic", "--from", "Architecture", "--to", "Build", "--title", "Old rule")
+	knOK(t, wt, "knowledge", "tier", "set", "--topic", "Build", "--title", "Old rule", "--tier", "confirmed")
+	after, err := os.ReadFile(hp)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("shared buffer = %q (%v), want it untouched: %q", after, err, before)
+	}
+	if got := knOK(t, main, "knowledge", "tier", "fold"); !strings.Contains(got, "folded 3 hit(s)") {
+		t.Errorf("main fold = %q", got)
+	}
+}

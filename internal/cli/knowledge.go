@@ -56,7 +56,7 @@ func knStore(c *Ctx) (knowledge.Store, string, error) {
 	if err != nil {
 		return knowledge.Store{}, "", err
 	}
-	st := knowledge.Store{Root: root, Repos: paths, Now: c.deps().Now, Today: c.deps().Today, Config: c.deps().Config}
+	st := knowledge.Store{Root: root, Repos: paths, Now: c.deps().Now, Today: c.deps().Today, Git: c.deps().Git, Config: c.deps().Config}
 	if c.Repo != "" {
 		return st, c.Repo, nil
 	}
@@ -74,7 +74,7 @@ func knErr(err error) error {
 		return nil
 	case errors.Is(err, knowledge.ErrScope), errors.Is(err, knowledge.ErrNotFound):
 		return Resolution("%s", trimSentinel(err))
-	case errors.Is(err, knowledge.ErrExists), errors.Is(err, knowledge.ErrInvalid), errors.Is(err, knowledge.ErrAliasCollision), errors.Is(err, knowledge.ErrMultiMatch):
+	case errors.Is(err, knowledge.ErrExists), errors.Is(err, knowledge.ErrInvalid), errors.Is(err, knowledge.ErrAliasCollision), errors.Is(err, knowledge.ErrMultiMatch), errors.Is(err, knowledge.ErrLinkedWorktree):
 		return Refused("%s", trimSentinel(err))
 	case errors.Is(err, knowledge.ErrAmbiguous), errors.Is(err, knowledge.ErrManifest):
 		return Usage("%s", trimSentinel(err))
@@ -84,7 +84,7 @@ func knErr(err error) error {
 
 // trimSentinel drops the "sentinel: " prefix wrapping adds to a message.
 func trimSentinel(err error) string {
-	for _, s := range []error{knowledge.ErrScope, knowledge.ErrNotFound, knowledge.ErrExists, knowledge.ErrInvalid, knowledge.ErrAmbiguous, knowledge.ErrAliasCollision, knowledge.ErrMultiMatch, knowledge.ErrManifest} {
+	for _, s := range []error{knowledge.ErrScope, knowledge.ErrNotFound, knowledge.ErrExists, knowledge.ErrInvalid, knowledge.ErrAmbiguous, knowledge.ErrAliasCollision, knowledge.ErrMultiMatch, knowledge.ErrManifest, knowledge.ErrLinkedWorktree} {
 		if errors.Is(err, s) {
 			return strings.TrimPrefix(err.Error(), s.Error()+": ")
 		}
@@ -766,6 +766,7 @@ var knRefusals = []struct {
 	{knowledge.ErrExists, blockedby.Exists},
 	{knowledge.ErrMultiMatch, blockedby.Ambiguous},
 	{knowledge.ErrInvalid, blockedby.Invalid},
+	{knowledge.ErrLinkedWorktree, blockedby.Worktree},
 	// The external clone's own refusals; the project store never raises them.
 	{extknowledge.ErrBusy, blockedby.Busy},
 	{extknowledge.ErrDirty, blockedby.Dirty},
