@@ -560,6 +560,17 @@ func TestWorkStartTrackerClaimedByOther(t *testing.T) {
 	if gittest.Run(t, root, "branch", "--list", "rota/*") != "" {
 		t.Fatal("a branch was created")
 	}
+	// The refusal names the holder and the command that ends a finished claim.
+	_, env, _ := rotaRunWith(t, deps, "--json", "-C", root, "work", "start", "7")
+	e, _ := env["error"].(*jsonx.Object)
+	if msg, _ := get(e, "message").(string); !strings.Contains(msg, "7 by bob") {
+		t.Errorf("message %q does not name the holder", msg)
+	}
+	if hint, _ := get(e, "hint").(string); !strings.Contains(hint, "rota item release 7 --as bob") {
+		t.Errorf("hint %q does not name the release", hint)
+	}
+	runOKWith(t, deps, root, 0, "item", "release", "7", "--as", "bob")
+	runOKWith(t, deps, root, 0, "work", "start", "7")
 }
 
 func TestWorkClassifyListsRenameDestinationsOnly(t *testing.T) {

@@ -130,8 +130,8 @@ func (r ItemRef) Ref() string { return r.Type + r.ID }
 // default branch lets the host close the issue and skip the gate: any open
 // linked item without proof stops the merge, flips to changes-requested with a
 // feedback comment, and the result lists it as Unproven. Otherwise the PR
-// merges and the linked items the host left open close as done with the merge
-// sha. On a milestone branch each item is labelled before it closes, and an
+// merges, the linked items the host left open close as done with the merge
+// sha, and the merged branch's claim on each closed item ends. On a milestone branch each item is labelled before it closes, and an
 // open partial slice stays open, as in the worker gate. An unknown PR (items
 // nil only) or item wraps ErrNotFound; a merge the lander refuses comes back
 // as its own error. approve is the B1 and B3 merge gates (nil: none).
@@ -283,6 +283,14 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 			continue
 		}
 		closed = append(closed, id)
+		// The merged branch's own claim (`work start` claims as the branch) is
+		// finished, so a reopened item is free. Any other claim may be a live
+		// worker's and stays; a fork can reuse the branch name.
+		if found.SameRepository {
+			if _, err := b.Release(id, info.Head); err != nil {
+				b.warn("release claim " + info.Head + " on " + id[1:] + ": " + err.Error())
+			}
+		}
 	}
 	return MergeResult{SHA: sha, Closed: itemRefs(closed), Failed: failed, LeftOpen: itemRefs(leftOpen)}, nil
 }

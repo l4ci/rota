@@ -19,6 +19,7 @@ import (
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/repos"
 	"github.com/l4ci/rota/internal/rotatree"
+	"github.com/l4ci/rota/internal/shlex"
 	"github.com/l4ci/rota/internal/status"
 	"github.com/l4ci/rota/internal/worker"
 )
@@ -34,6 +35,7 @@ func workCommands() *Command {
 type workItem struct {
 	id, title string
 	claim     string // claimed | held | none | dropped
+	holder    string // the claim that holds a dropped item
 	missing   []string
 }
 
@@ -180,8 +182,15 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		}
 		if be.Capabilities().ClaimWrites && !slices.ContainsFunc(items, func(w *workItem) bool { return w.claim != "dropped" }) {
 			d := jsonx.Obj("branch", branch, "items", itemsOut())
+			held, release := make([]string, len(items)), make([]string, len(items))
+			for i, it := range items {
+				held[i] = it.id + " by " + it.holder
+				// Quoted: anyone who can comment can post a claim.
+				release[i] = "rota item release " + it.id + " --as " + shlex.Quote(it.holder)
+			}
 			return blockedRefusal(d, blockedby.Claimed,
-				fmt.Sprintf("every item is claimed by another worker (%s)", strings.Join(workIDs(items), ", ")), "")
+				fmt.Sprintf("every item is claimed by another worker (%s)", strings.Join(held, ", ")),
+				"only if that work is finished or abandoned, release the claim: "+strings.Join(release, "; "))
 		}
 		changed := claimed
 
@@ -277,7 +286,7 @@ func workIsolation(c *Ctx, root string) string {
 
 // workClaims reads each item's readiness and, on a tracker, claims it as
 // branch. A claim already held under branch is "held" (no write); one another
-// worker holds is "dropped". changed is true when a claim was written.
+// worker holds is "dropped", with its holder. changed is true when a claim was written.
 func workClaims(be backlog.Backend, items []*workItem, branch string) (changed bool, err error) {
 	if !be.Capabilities().ClaimWrites {
 		return false, nil
@@ -294,14 +303,14 @@ func workClaims(be backlog.Backend, items []*workItem, branch string) (changed b
 				continue
 			}
 		}
-		won, _, err := wf.Claim(it.id, branch)
+		won, holder, err := wf.Claim(it.id, branch)
 		switch {
 		case err != nil:
 			return changed, err
 		case won:
 			it.claim, changed = "claimed", true
 		default:
-			it.claim = "dropped"
+			it.claim, it.holder = "dropped", holder
 		}
 	}
 	return changed, nil
