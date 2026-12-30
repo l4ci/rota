@@ -68,6 +68,25 @@ func ClosesByKey(key IssueKey, c ClosingSource) bool {
 	return slices.ContainsFunc(NamedKeys(c), func(k IssueKey) bool { return strings.EqualFold(string(k), string(key)) })
 }
 
+// CloseStep tells the author of a PR how to make it close keys, all of one
+// tracker: a closing keyword each in the body for numbered issues, the keys in
+// the title or branch on a key-based tracker, which reads no body.
+func CloseStep(keys []IssueKey) string {
+	refs, lines := make([]string, len(keys)), make([]string, len(keys))
+	numbered := false
+	for i, k := range keys {
+		refs[i], lines[i] = k.Ref(), "`Closes "+k.Ref()+"`"
+		_, numbered = k.Number()
+	}
+	switch {
+	case !numbered:
+		return "put " + strings.Join(refs, ", ") + " in the PR title or branch"
+	case len(keys) == 1:
+		return "add a line " + lines[0] + " to the PR body"
+	}
+	return "add the lines " + strings.Join(lines, ", ") + " to the PR body"
+}
+
 // reKeyToken finds key-shaped tokens (PROJ-12) not inside a longer word; `-`
 // and `_` may precede one (fix-PROJ-12), so the leading boundary is any
 // character but a letter or digit.

@@ -69,6 +69,24 @@ func TestAssignBundleBindsLeadAndMembers(t *testing.T) {
 	}
 }
 
+// A key tracker reads the PR's title and branch, not its body, and the branch
+// names only the lead: the brief must send every key to the title.
+func TestAssignBundleBriefOnAKeyTracker(t *testing.T) {
+	f := newAssignFixture(t)
+	for _, id := range []string{"PROJ-3", "PROJ-4"} {
+		f.be.add(id, "Item "+id, "M01", false, "## Acceptance\n- [ ] works\n")
+	}
+	if _, err := f.assign("PROJ-3", "ben", bundleOf("PROJ-4")); err != nil {
+		t.Fatal(err)
+	}
+	if want := "open ONE PR that closes every one of them: put PROJ-3, PROJ-4 in the PR title"; !strings.Contains(f.host.sent, want) {
+		t.Errorf("brief lacks %q:\n%s", want, f.host.sent)
+	}
+	if strings.Contains(f.host.sent, "Closes #") {
+		t.Errorf("brief asks for a closing keyword:\n%s", f.host.sent)
+	}
+}
+
 func TestAssignBundleRefusals(t *testing.T) {
 	// One refused call per case: nothing is claimed, marked or dispatched.
 	cases := []struct {

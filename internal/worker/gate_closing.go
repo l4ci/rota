@@ -86,22 +86,13 @@ func checkCloses(ctx context.Context, in closesInput) stepOutcome {
 	if len(open) == 1 {
 		them = it
 	}
+	lacks := fmt.Sprintf("the branch and title of %s do not name", in.PR)
 	if _, numbered := open[0].Number(); numbered {
-		lines := "a line `Closes " + open[0].Ref() + "`"
-		if len(open) > 1 {
-			var each []string
-			for _, k := range open {
-				each = append(each, "`Closes "+k.Ref()+"`")
-			}
-			lines = "the lines " + strings.Join(each, ", ")
-		}
-		return stepOutcome{Verdict: landing.GateNotClosing, Notes: out.Notes,
-			Msg:  fmt.Sprintf("GATE %s refused — the body of %s does not close %s, so the merge would leave %s open and claimed; nothing landed", in.Slot, in.PR, refs, them),
-			Hint: fmt.Sprintf("add %s to the PR body, or label %s %s if this PR lands only part of %s", lines, refs, PartialSliceLabel, them)}
+		lacks = fmt.Sprintf("the body of %s does not close", in.PR)
 	}
 	return stepOutcome{Verdict: landing.GateNotClosing, Notes: out.Notes,
-		Msg:  fmt.Sprintf("GATE %s refused — the branch and title of %s do not name %s, so the merge would leave %s open and claimed; nothing landed", in.Slot, in.PR, refs, them),
-		Hint: fmt.Sprintf("put %s in the PR title or branch, or label %s %s if this PR lands only part of %s", refs, refs, PartialSliceLabel, them)}
+		Msg:  fmt.Sprintf("GATE %s refused — %s %s, so the merge would leave %s open and claimed; nothing landed", in.Slot, lacks, refs, them),
+		Hint: fmt.Sprintf("%s, or label %s %s if this PR lands only part of %s", tracker.CloseStep(open), refs, PartialSliceLabel, them)}
 }
 
 // checkClosingItems refuses closing an item with unmet acceptance or a

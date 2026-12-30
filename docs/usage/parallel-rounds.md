@@ -1452,7 +1452,7 @@ The gate refuses before it merges anything (exit 4, nothing lands) in these case
   refuses the same way, even when its verdict is CONCERNS; a newer record at a new head clears it.
 - **A missing `## Assumptions` or `## Rulings` heading** (`blockedBy: assumptions-missing` or
   `blockedBy: rulings-missing`). Add the heading to the PR body and retry.
-- **No `Closes #N`** in the PR body (`blockedBy: closes`), unless the issue is labelled `partial-slice`.
+- **No `Closes #N`** in the PR body, or on Jira, Linear and It's a Plan no issue key in the branch or PR title (`blockedBy: closes`), unless the issue is labelled `partial-slice`.
 - **An unpicked best-of attempt** (`blockedBy: best-of-unpicked`).
 - **A missing review verdict.** The depth `ship.review` resolves for the branch (diff size, the issue's labels) decides what must be on record: `full` both the Spec and Standards verdicts, `light` the Spec verdict (the Standards verdict when the slot has no issue), `none` nothing (`blockedBy: review-missing`). Run `/rota-review`, which records them.
 - **Nothing to verify with.** When `test.full` and `test.e2e` are both empty and `test.fullWhere` is
@@ -1730,7 +1730,7 @@ pins one, the attempts get one of each. Each brief names the other slot and tell
 to read its branch. Only `best-of:2` is supported; any other `best-of:` label is refused.
 
 `rota round status` shows each attempt with its sibling (`404 (best-of: ben)`). Both PRs say
-`Closes #<ID>`, and `rota worker gate` refuses either one (`blockedBy: best-of-unpicked`) until
+`Closes #<ID>` (or name the issue key), and `rota worker gate` refuses either one (`blockedBy: best-of-unpicked`) until
 you pick:
 
 ```sh
@@ -1797,7 +1797,8 @@ size:Cosmetic, depend on none of the others, carry no `decision:*` or `needs-hum
 number at most `round.bundleMax` including the lead. The lowest issue number leads, and the tick
 output names the bundle and the shared paths. Size:Major items are never auto-bundled.
 
-The worker opens one PR with a `Closes #N` line for every issue and records proof per issue;
+The worker opens one PR with a `Closes #N` line for every issue (on Jira, Linear and It's a Plan, every
+key in the PR title) and records proof per issue;
 `rota worker done` refuses while any issue lacks its PASS row. `rota review depth` lists the
 bundle and resolves to the highest depth any of its issues needs, so review each issue's
 acceptance. The gate refuses (`blockedBy: closes`) a PR that does not close every one. A bundle

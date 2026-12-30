@@ -28,14 +28,14 @@ Work only this task, then stop.
   than implement the conflict.
 - Bundle. If your brief says the assignment is a bundle, you hold a lead issue plus
   members: read and dispute each one, build them all on the one branch the brief names
-  and open one PR with a `Closes #<issue>` line for every issue. Record proof per issue id
+  and open one PR that closes every issue the way the brief says. Record proof per issue id
   (`rota proof record <ID> -- ...` once for each); `rota worker done` refuses while any
   of them lacks its PASS row at HEAD, and the gate refuses a PR that does not close every
   one. The bundle lands or bounces as a unit. If one member cannot be built, say so
   (`ROTA-BLOCKED`): the orchestrator can transfer it to the human, which drops it.
 - Best-of. If your brief says the issue is labelled `best-of:2`, another slot builds
   the same issue at the same time. Do not read, fetch, check out or diff its branch or
-  its PR: your attempt stands on its own. Your PR still says `Closes #<issue>`; the
+  its PR: your attempt stands on its own. Your PR still closes the issue; the
   orchestrator picks one PR (`rota round pick`) and closes the other.
 - Stay inside the item's `## Out of scope` section, which the brief repeats when the
   item has one. Never drop part of the ticket as out of scope on your own, and never
@@ -182,7 +182,8 @@ Work only this task, then stop.
      `blockedBy: closes`), since the merge would leave the issue open and claimed. A PR
      that lands only part of the issue says `Refs #<issue>` instead, and the issue
      carries the `partial-slice` label (ask the orchestrator to set it). Its outcome is `done`
-     (see *Outcome*), so it lands without a relay.
+     (see *Outcome*), so it lands without a relay. An issue with a key (`PROJ-12`: Jira,
+     Linear, It's a Plan) has no keyword: the PR title or the branch names the key instead.
 - Pre-flight. After the proof record and before `rota worker done`, run the tier your brief
   assigns you: `rota test run fast` (recorded at HEAD, step 4 above), or `rota test run full`
   when `test.fast` is empty, plus any command an acceptance bullet names. When `test.fast` is
