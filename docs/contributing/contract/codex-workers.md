@@ -237,7 +237,7 @@ repo: none
 data: {"scope": string, "settingsPath": string, "removed": []string, "changed": bool}
 exit: 5 when the settings file cannot be read or does not parse, or is a symlink rota refuses to write through (as for `install`). Otherwise implied only. Nothing marked by `# rota-hook` is `changed: false`.
 old: none (new in D1)
-note: removes exactly the entries `install` marked and restores a wrapped statusline from `rotaWrapped`. Entries the user added to the same arrays stay.
+note: removes exactly the entries `install` marked and restores a wrapped statusline from `rotaWrapped`. When the statusLine command is no longer rota's, the entry is the user's: its command stays, only `rotaWrapped` and `rotaWrappedFrom` go, and `removed` names `rotaWrapped`. Entries the user added to the same arrays stay.
 
 #### Config
 One key, a silent default (not seeded by init), under `orchestrator`: `handoffThreshold` (integer percent, 1 to 100, default **75**). The state age limit (120 s), the handoff age limit (900 s) and the block cap (2) are fixed constants, not keys. Documented in the five places the project rules name, and read through one `internal/` accessor so the hooks and doctor agree; an out-of-range value exits 70 for every verb that reads it, and the hooks treat it as a pass, never a block.
