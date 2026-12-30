@@ -339,9 +339,22 @@ func (e Env) StartBase(root, slot, base string) (string, error) {
 	if _, code := e.git(root, "fetch", "-q", name, base); code != 0 {
 		return "", fail(exitcode.ExitUnavailable, fmt.Sprintf("could not fetch %s before checking slot '%s'; not resetting it", remote, slot))
 	}
+	return e.FetchedBase(root, base)
+}
+
+// FetchedBase is StartBase without the fetch.
+func (e Env) FetchedBase(root, base string) (string, error) {
+	name, err := e.Remote(root)
+	if err != nil {
+		return "", fail(exitcode.ExitRefused, err.Error())
+	}
+	remote := name + "/" + base
+	if _, code := e.git(root, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote+"^{commit}"); code != 0 {
+		return base, nil
+	}
 	behind, err := e.isAncestor(root, base, remote)
 	if err != nil {
-		return "", fail(exitcode.ExitUnavailable, fmt.Sprintf("could not compare %s with %s before resetting slot '%s'", base, remote, slot))
+		return "", fail(exitcode.ExitUnavailable, fmt.Sprintf("could not compare %s with %s before cutting a branch", base, remote))
 	}
 	if behind {
 		return remote, nil

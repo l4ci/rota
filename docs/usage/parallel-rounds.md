@@ -36,7 +36,7 @@ a round is the same idea with the assignment, waiting and merging done by verbs.
    `round.dispatch` at the default `rota init` writes (`subagent`) and `rota round start` detects the
    host from where it runs, falling back to [solo mode](#solo-mode). Set `herdr` or `tmux` only
    to force one.
-2. **A backlog.** With `issues.source` set to `github` or `gitlab`, rounds take GitHub (`gh`) or GitLab (`glab`) issues, authenticated. On the file backend (the default) they take `.rota/BACKLOG.md` items and the orchestrator completes them at merge. Commit captured items on the base, or on the milestone branch for an item of an active milestone, before you assign them: a worker reads its item from its own branch, so `rota round assign` refuses one that is only in your working tree. Either way, workers open a PR against the base and the merge gate merges through the forge, so a project with an `origin` remote needs `gh` or `glab` installed and logged in on the file backend too (`rota doctor` checks it). With `forge.provider: local` (or no `origin` remote under `auto`) there is no PR: workers merge directly (`rota ship strategy` answers `direct`) and the gate never looks for one. See [issue backend](issue-backend.md).
+2. **A backlog.** With `issues.source` set to `github` or `gitlab`, rounds take GitHub (`gh`) or GitLab (`glab`) issues, authenticated. On the file backend (the default) they take `.rota/BACKLOG.md` items and the orchestrator completes them at merge. Commit captured items on the base, or on the milestone branch for an item of an active milestone, before you assign them: a worker reads its item from its own branch, so `rota round candidates` lists one that is only in your working tree as not ready, `rota round assign` refuses it and the autopilot names it in `needsYou`. Either way, workers open a PR against the base and the merge gate merges through the forge, so a project with an `origin` remote needs `gh` or `glab` installed and logged in on the file backend too (`rota doctor` checks it). With `forge.provider: local` (or no `origin` remote under `auto`) there is no PR: workers merge directly (`rota ship strategy` answers `direct`) and the gate never looks for one. See [issue backend](issue-backend.md).
 3. **Accounts, if you have more than one.** `round.accounts` maps slots to separate
    config homes (`kind: "claude"` entries set `CLAUDE_CONFIG_DIR`), so workers draw on different usage limits and `rota round assign` can avoid a
    cooling account. The entries are paths on your machine, so they go in `.rota/config.local.json`
@@ -408,7 +408,7 @@ rota round candidates                         # re-read the board with readiness
 
 ### Picking issues
 
-Candidates carry four checks:
+Candidates carry four checks, and a fifth when an item on the file backend fails it:
 
 - `criteria`: acceptance criteria, or a design or plan note. Acceptance criteria in the `assign --settled-file` text count too.
 - `template`: every feature, including Cosmetic, has Acceptance and Out of scope headings. Missing headings are named; an assign `--settled-file` brief can supply them. Fresh assignment enforces this check; resuming a slot's own issue or deliberately redoing an existing open PR does not enforce it again. Research and decision items are exempt. Bugs and tasks have no required template sections. This checks presence only, so an empty heading or "nothing noted" counts. Existing items need no migration: add the missing headings to the body or supply them in the brief. `rota item ready` reports the same required headings.
@@ -424,6 +424,8 @@ Candidates carry four checks:
   both. `assign` copies the issue's `## Touches` into the worker brief after `## Out of scope`.
   Entries that resemble brief sentinels are withheld, with a count and a notice to read the issue;
   they still participate in overlap checks.
+- `on-base`: the base a worker's branch is cut from (or the milestone branch) lacks the item. Commit the
+  `.rota/` backlog files on the branch the check names. `candidates` compares with the last fetched refs.
 
 Every candidate has one of four scope sources, shown as `scopeSource` in `rota round candidates --json`:
 

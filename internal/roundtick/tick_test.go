@@ -966,6 +966,29 @@ func TestTickSkipsAutopilotHolds(t *testing.T) {
 	}
 }
 
+// An item its worker could not read keeps the slot idle until a person commits
+// it, so the tick names it, as news once. Any other unready item stays silent.
+func TestTickNamesAnItemTheBaseLacks(t *testing.T) {
+	off := round.Candidate{ID: "B01", Readiness: round.Readiness{Checks: []round.Check{{Name: round.CheckOnBase, Detail: []string{"the backlog on main does not hold B01"}}}}}
+	also := off
+	also.ID, also.OpenPR = "B02", 7
+	f := &fake{slots: []Slot{{Name: "ben", State: "idle"}}, cands: []round.Candidate{off, also, cand("B03", false)}}
+	e := f.env()
+	for i, news := range []int{1, 0} {
+		r, err := Run(context.Background(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(f.assigned) != 0 || len(r.NeedsYou) != 1 || r.NeedsYou[0].Kind != "candidate-hold" || r.NeedsYou[0].Target != "B01" || !strings.Contains(r.NeedsYou[0].Why, "does not hold B01") {
+			t.Fatalf("tick %d: assigned %v, needs you %+v, want B01 held and named", i+1, f.assigned, r.NeedsYou)
+		}
+		if len(r.New) != news {
+			t.Errorf("tick %d: new %+v, want %d", i+1, r.New, news)
+		}
+		e.Reported = r.Reported
+	}
+}
+
 // A tick that does not reach a step says nothing about that step's items: the
 // next tick that does must not report them as new again.
 func TestReportedItemsOutliveATickThatSkipsTheirStep(t *testing.T) {
