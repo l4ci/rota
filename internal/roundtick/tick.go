@@ -908,6 +908,9 @@ func excludedIdx(cs []landing.TrainCulprit, target string) int {
 
 func (e Env) train(ctx context.Context, targets []string, base string) []Merged {
 	tr := e.trainTargets(ctx, targets, base)
+	if tr.refusedOne() && slices.Contains(targets, tr.Culprit) {
+		return e.landWithoutCulprit(ctx, targets, base, tr)
+	}
 	out := make([]Merged, 0, len(targets))
 	if tr.Done {
 		for _, t := range targets {
@@ -960,6 +963,30 @@ func (e Env) train(ctx context.Context, targets []string, base string) []Merged 
 		last.Verdict, last.Detail = v, last.Detail+", but "+v+": "+tr.Detail
 	}
 	return out
+}
+
+// landWithoutCulprit reports the refused member and lands the others in the same
+// pass. Each call drops one member, so a member is refused at most once.
+func (e Env) landWithoutCulprit(ctx context.Context, targets []string, base string, tr trainOutcome) []Merged {
+	stopped := e.stopped() != nil
+	var out []Merged
+	var rest []string
+	for _, t := range targets {
+		switch {
+		case t == tr.Culprit:
+			out = append(out, Merged{Target: t, Verdict: tr.Verdict, Hold: landing.ClassifyVerdict(tr.Verdict).Hold, Detail: tr.Detail})
+		case slices.Contains(tr.BuiltOnCulprit, t):
+			out = append(out, Merged{Target: t, Skip: true, Detail: "cannot land without the commits of " + tr.Culprit + ", which was refused"})
+		case stopped:
+			out = append(out, Merged{Target: t, Held: stopHold})
+		default:
+			rest = append(rest, t)
+		}
+	}
+	if len(rest) == 0 {
+		return out
+	}
+	return append(out, e.landMembers(ctx, rest, base)...)
 }
 
 // review mints the due architecture reviews. A failed facts read or mint is

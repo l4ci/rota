@@ -78,7 +78,7 @@ func TestTickNudgeTrainsOnTheTicksBase(t *testing.T) {
 			}
 			gittest.Run(t, root, "branch", "cycle/x", "main")
 			gittest.Run(t, root, "push", "origin", "cycle/x")
-			head := queueSecondPR(t, c, root)
+			head := queueSecondPR(t, c, root, "ben/1-fill")
 			if _, err := verdict.AddBranch(root, "dana/2-fill", verdict.NewRecord(verdict.ReviewSpec, verdict.Pass, head, verdict.Body{}, nudgeReviewedAt)); err != nil {
 				t.Fatal(err)
 			}

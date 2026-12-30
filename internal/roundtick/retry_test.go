@@ -145,13 +145,14 @@ func TestTickTransientRefusalRetriesSameHead(t *testing.T) {
 				loadState(t, cd, 40).Apply(&e)
 				// The external condition clears, with the slot still done at X.
 				f.gateOut, f.trainOut = nil, nil
+				f.gated, f.trained = nil, nil
 				second, err := Run(context.Background(), e)
 				landedBen := false
 				for _, a := range second.Did {
 					landedBen = landedBen || a.Action == "merge" && a.Target == "ben"
 				}
-				if err != nil || len(f.gated)+len(f.trained) != 2 || !landedBen {
-					t.Fatalf("transient %s prevented retry at unchanged head: attempts=%d result=%+v err=%v", v, len(f.gated)+len(f.trained), second, err)
+				if err != nil || len(f.gated)+len(f.trained) != 1 || !landedBen {
+					t.Fatalf("transient %s prevented retry at unchanged head: second tick attempts=%d result=%+v err=%v", v, len(f.gated)+len(f.trained), second, err)
 				}
 			})
 		}

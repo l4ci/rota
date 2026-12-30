@@ -6,6 +6,7 @@ import (
 	"github.com/l4ci/rota/internal/gittest"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +50,7 @@ func fillTickFixture(t *testing.T, review string, reviewed, clocked bool) (*Ctx,
 	previous := trackerExec(f.deps)
 	f.deps.TrackerOptions = append(f.deps.TrackerOptions, tracker.WithExec(func(ctx context.Context, cmd proc.Cmd) (proc.Result, error) {
 		if len(cmd.Args) >= 2 && cmd.Args[0] == "pr" && (cmd.Args[1] == "view" || cmd.Args[1] == "list") {
-			pr := map[string]any{"number": 11, "headRefName": "ben/1-fill", "headRefOid": head, "baseRefName": "main", "state": "OPEN", "body": "Closes #1\n\nDoor: two-way.", "url": "https://github.com/o/r/pull/11"}
+			pr := map[string]any{"number": 11, "headRefName": "ben/1-fill", "headRefOid": head, "baseRefName": "main", "state": "OPEN", "body": "Closes #1\n\nDoor: two-way.\n\n## Assumptions\nNone\n\n## Rulings\nNone", "url": "https://github.com/o/r/pull/11"}
 			var value any = pr
 			if cmd.Args[1] == "list" {
 				value = []any{pr}
@@ -131,7 +132,7 @@ func TestAutopilotTrainFillRejectsQueuedMissingReview(t *testing.T) {
 	if _, err := config.Set(root, config.RoundTrainMaxKey, "2"); err != nil {
 		t.Fatal(err)
 	}
-	queueSecondPR(t, c, root)
+	queueSecondPR(t, c, root, "ben/1-fill")
 	set, err := c.deps().roundSettings(root, roundConfigRequired)
 	if err != nil {
 		t.Fatal(err)
@@ -152,11 +153,62 @@ func TestAutopilotTrainFillRejectsQueuedMissingReview(t *testing.T) {
 	}
 }
 
-// queueSecondPR adds dana/2-fill as queued PR #12, unreviewed, to a
+// With train fill off a PR with a FAIL verdict is due on every tick. The real
+// train names it, and the other PR gets its own gate in the same tick unless it
+// carries the refused commits.
+func TestAutopilotGatesTheRestOfARefusedTrain(t *testing.T) {
+	for _, tc := range []struct {
+		from  string
+		gated bool
+	}{{"main", true}, {"ben/1-fill", false}} {
+		t.Run("cut from "+tc.from, func(t *testing.T) {
+			c, root, _ := fillTickFixture(t, `"light"`, true, true)
+			for _, key := range []string{config.RoundTrainMaxKey, "round.trainFillMinutes"} {
+				if _, err := config.Set(root, key, "0"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			head := queueSecondPR(t, c, root, tc.from)
+			at, _ := time.Parse(time.RFC3339, "2026-10-27T08:55:00Z")
+			ben, err := c.deps().Git(context.Background(), root, "rev-parse", "ben/1-fill")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for branch, rec := range map[string]verdict.Record{
+				"ben/1-fill":  verdict.NewRecord(verdict.ReviewQuality, verdict.Fail, strings.TrimSpace(ben.Stdout), verdict.Body{}, at),
+				"dana/2-fill": verdict.NewRecord(verdict.ReviewSpec, verdict.Pass, head, verdict.Body{}, at),
+			} {
+				if _, err := verdict.AddBranch(root, branch, rec); err != nil {
+					t.Fatal(err)
+				}
+			}
+			set, err := c.deps().roundSettings(root, roundConfigRequired)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := runAutopilotTick(c, root, set, "", scopePID, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			said := func(items []roundtick.Item, target, why string) bool {
+				return slices.ContainsFunc(items, func(it roundtick.Item) bool { return it.Target == target && strings.HasPrefix(it.Why, why) })
+			}
+			if !said(r.NeedsYou, "ben", "verdict-blocked: ") {
+				t.Fatalf("ben is not reported as refused: %+v", r.NeedsYou)
+			}
+			// The fixture has no full tier, so the lone gate ends on no-verify.
+			if gated, held := said(r.NeedsYou, "#12", "no-verify: "), said(r.Holds, "#12", "cannot land without the commits of ben"); gated != tc.gated || held == tc.gated {
+				t.Fatalf("gated %t held %t, want gated %t: needsYou %+v holds %+v", gated, held, tc.gated, r.NeedsYou, r.Holds)
+			}
+		})
+	}
+}
+
+// queueSecondPR adds dana/2-fill, cut from from, as queued PR #12, unreviewed, to a
 // fillTickFixture and returns its head.
-func queueSecondPR(t *testing.T, c *Ctx, root string) string {
+func queueSecondPR(t *testing.T, c *Ctx, root, from string) string {
 	t.Helper()
-	gittest.Run(t, root, "branch", "dana/2-fill", "ben/1-fill")
+	gittest.Run(t, root, "branch", "dana/2-fill", from)
 	gittest.Run(t, root, "push", "origin", "dana/2-fill")
 	r, err := c.deps().Git(context.Background(), root, "rev-parse", "dana/2-fill")
 	if err != nil || r.ExitCode != 0 {
@@ -166,7 +218,7 @@ func queueSecondPR(t *testing.T, c *Ctx, root string) string {
 	addRegistryRows(t, root, map[string][]map[string]any{"prs": {{"branch": "dana/2-fill", "pr": "#12", "base": "main", "issue": "2"}}})
 	previous := trackerExec(c.deps())
 	c.Deps.TrackerOptions = append(c.Deps.TrackerOptions, tracker.WithExec(func(ctx context.Context, cmd proc.Cmd) (proc.Result, error) {
-		pr := map[string]any{"number": 12, "headRefName": "dana/2-fill", "headRefOid": head, "baseRefName": "main", "state": "OPEN", "body": "Closes #2", "url": "https://github.com/o/r/pull/12"}
+		pr := map[string]any{"number": 12, "headRefName": "dana/2-fill", "headRefOid": head, "baseRefName": "main", "state": "OPEN", "body": "Closes #2\n\n## Assumptions\nNone\n\n## Rulings\nNone", "url": "https://github.com/o/r/pull/12"}
 		if len(cmd.Args) >= 3 && cmd.Args[0] == "pr" && cmd.Args[1] == "view" && (cmd.Args[2] == "12" || cmd.Args[2] == "dana/2-fill") {
 			b, err := json.Marshal(pr)
 			return proc.Result{Stdout: string(b)}, err
