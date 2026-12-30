@@ -315,16 +315,20 @@ func (b *Issues) MilestoneStatus(mid, status string) (bool, error) {
 	changed := false
 	summary := ""
 	if status == "shipped" && (is.State != "closed" || is.StateReason != tracker.CloseCompleted) {
-		children, err := mt.List(b.ctx(), tracker.ListFilter{State: "closed", Milestone: is.Milestone})
+		children, err := b.closedIn(is.Milestone)
 		if err != nil {
 			return changed, err
 		}
-		sort.SliceStable(children, func(i, j int) bool { return tracker.CompareKeys(children[i].Key, children[j].Key) < 0 })
 		var closed []string
 		for _, child := range children {
-			if is.Milestone != "" && child.Milestone == is.Milestone && child.State == "closed" && !tracker.HasLabel(b.Tracker, child.Labels, config.Label(b.Cfg, "milestoneTracker")) {
-				closed = append(closed, ms.ClosedItemBullet(child.Key.Ref(), oneLine(child.Title), ""))
+			closed = append(closed, ms.ClosedItemBullet(child.Key.Ref(), oneLine(child.Title), ""))
+		}
+		if b.ClosedElsewhere != nil {
+			more, err := b.ClosedElsewhere(mid)
+			if err != nil {
+				return changed, err
 			}
+			closed = append(closed, more...)
 		}
 		summary = ms.ShippedSummary(is.Body, closed)
 	}
@@ -391,6 +395,21 @@ func (b *Issues) MilestoneStatus(mid, status string) (bool, error) {
 		changed = true
 	}
 	return changed, nil
+}
+
+// closedIn is the closed items of the native milestone called title, by issue
+// number; none when title is empty.
+func (b *Issues) closedIn(title string) ([]Issue, error) {
+	if title == "" {
+		return nil, nil
+	}
+	found, err := b.Tracker.List(b.ctx(), tracker.ListFilter{State: "closed", Milestone: title})
+	if err != nil {
+		return nil, err
+	}
+	out := slices.DeleteFunc(b.itemsOf(found), func(is Issue) bool { return is.Milestone != title || is.State != "closed" })
+	sortByKey(out)
+	return out, nil
 }
 
 // nativeMilestone is the native milestone of mid: the issue's own, else the

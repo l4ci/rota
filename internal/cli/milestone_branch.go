@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/backlog"
@@ -198,23 +199,12 @@ func untagMilestone(c *Ctx, id string) error {
 	if err != nil {
 		return err
 	}
-	rows, _, _, err := backlog.OpenRows(be)
+	rows, err := backlog.MilestoneRows(be, id)
 	if err != nil {
 		return err
 	}
 	for _, r := range rows {
-		var keep []string
-		hit := false
-		for _, m := range ms.IDs(r.Fields.Get("milestone")) {
-			if m == id {
-				hit = true
-				continue
-			}
-			keep = append(keep, m)
-		}
-		if !hit {
-			continue
-		}
+		keep := slices.DeleteFunc(ms.IDs(r.Fields.Get("milestone")), func(m string) bool { return m == id })
 		if _, err := be.SetField(r.ID, "milestone", strings.Join(keep, ", ")); err != nil {
 			return err
 		}

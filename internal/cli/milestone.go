@@ -495,21 +495,17 @@ func milestoneChildren(c *Ctx, id string) ([]ms.Child, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, _, _, err := backlog.OpenRows(be)
+	rows, err := backlog.MilestoneRows(be, id)
 	if err != nil {
 		return nil, err
 	}
-	types := map[string]string{}
-	for _, r := range rows {
-		types[r.ID] = r.Type
-	}
 	var kids []ms.Child
-	for _, cid := range backlog.IDsByMilestone(rows, id) {
-		text, _, err := be.Detail(cid)
+	for _, r := range rows {
+		text, _, err := be.Detail(r.ID)
 		if err != nil {
 			return nil, err
 		}
-		kids = append(kids, ms.Child{ID: cid, Type: types[cid], Body: text})
+		kids = append(kids, ms.Child{ID: r.ID, Type: r.Type, Body: text})
 	}
 	return kids, nil
 }

@@ -222,3 +222,51 @@ func TestUmbrellaBacklogListQualifiesIDs(t *testing.T) {
 		t.Errorf("--repo api: exit %d %v", code, env)
 	}
 }
+
+// milestoneUmbrella is umbrellaProject on milestone-capable trackers, with M07
+// native in both sub-repos and one open M07 item, api#5, outside the home repo.
+func milestoneUmbrella(t *testing.T) (root string, deps *Deps, subs map[string]*trackertest.MS) {
+	t.Helper()
+	root, deps, fakes, _ := umbrellaProject(t)
+	fakes["api"].Milestones = []string{"M07 — Title"}
+	fakes["api"].Issues = append(fakes["api"].Issues, backlog.Issue{Key: tracker.NumKey(5), Title: "Api M07 feat",
+		Labels: []string{"type:feature"}, Milestone: "M07 — Title", State: "open"})
+	subs = map[string]*trackertest.MS{}
+	for name, f := range fakes {
+		subs[name] = &trackertest.MS{Fake: f, Native: []tracker.Milestone{{Number: 1, Title: "M07 — Title", State: "open"}}}
+	}
+	deps.NewTracker = func(_ context.Context, dir string, _ any) (backlog.Tracker, error) {
+		return subs[filepath.Base(dir)], nil
+	}
+	return root, deps, subs
+}
+
+// A milestone spans every sub-repo and its status write closes the native
+// milestone in each, so the audit covers them all from any directory.
+func TestUmbrellaShipAuditCoversEverySubRepo(t *testing.T) {
+	for _, cwd := range []string{"", "web"} {
+		root, deps, subs := milestoneUmbrella(t)
+		code, env, stderr := rotaRunWith(t, deps, "--json", "-C", filepath.Join(root, cwd), "milestone", "status", "M07", "--to", "shipped")
+		if code != ExitRefused {
+			t.Fatalf("in %q: exit %d, want %d: %s", cwd, code, ExitRefused, stderr)
+		}
+		if open, _ := issueGet(issueData(t, env), "open").([]any); len(open) != 1 || open[0] != "api:5" {
+			t.Errorf("in %q: open %v, want [api:5]", cwd, open)
+		}
+		if subs["api"].Native[0].State != "open" {
+			t.Errorf("in %q: a refused ship closed api's native milestone", cwd)
+		}
+	}
+}
+
+func TestUmbrellaArchiveUntagsEverySubRepo(t *testing.T) {
+	root, deps, subs := milestoneUmbrella(t)
+	if code, _, stderr := rotaRunWith(t, deps, "--json", "-C", filepath.Join(root, "web"), "milestone", "status", "M07", "--to", "archived"); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	for _, is := range subs["api"].Issues {
+		if is.Milestone != "" {
+			t.Errorf("api#%s keeps milestone %q", is.Key, is.Milestone)
+		}
+	}
+}

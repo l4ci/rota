@@ -84,6 +84,9 @@ type Issues struct {
 	// with a rota milestone ID the tracker has no native milestone for, it
 	// creates it and returns its title; ok false leaves the ID unknown.
 	OnMissingMilestone func(mid string) (title string, ok bool, err error)
+	// ClosedElsewhere is the umbrella hook for a shipped milestone's summary:
+	// the bullets of its closed items in the other sub-repos.
+	ClosedElsewhere func(mid string) ([]string, error)
 	// NoteLimit is the ROTA_NOTE_LIMIT value as the caller read it; "" is the
 	// default. The cli edge reads the environment and passes it in.
 	NoteLimit string
@@ -107,7 +110,10 @@ func (b *Issues) Capabilities() Capabilities {
 }
 
 // Rows lists the open issues.
-func (b *Issues) Rows() ([]Row, error) { return issueRows(b, false, config.Label(b.Cfg, "onHold")) }
+func (b *Issues) Rows() ([]Row, error) {
+	items, err := b.List(false)
+	return issueRows(items, false, config.Label(b.Cfg, "onHold")), err
+}
 
 // Letter is the item type of an issue: the letter of the first type label it
 // carries, else "T" (_letter).
