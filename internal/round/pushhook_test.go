@@ -9,9 +9,8 @@ import (
 func TestTransferCheckoutRestoresPushHook(t *testing.T) {
 	f := newMoveFx(t)
 	s := f.slot("ben")
-	branch := s.Branch()
 	gitIn(t, s.Worktree(), "config", "--worktree", "--unset", "core.hooksPath")
-	if err := f.env.checkout(bg, f.root, s, "12", "continue", &branch, ""); err != nil {
+	if err := f.env.checkout(bg, f.root, &transferRun{to: s, id: "12", it: f.be.items["12"], branch: s.Branch()}); err != nil {
 		t.Fatal(err)
 	}
 	r, err := git.Exec(bg, s.Worktree(), "config", "--worktree", "--get", "core.hooksPath")

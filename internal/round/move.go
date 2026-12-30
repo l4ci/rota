@@ -545,7 +545,8 @@ type transferRun struct {
 	parked           Parked
 	// base and tag route the receiver as assign routes a slot: the milestone
 	// branch the issue targets ("" for the slot's own base) and its milestone tag.
-	base, tag string
+	// start is the ref a fresh branch is cut from ("" for the slot's own base).
+	base, tag, start string
 }
 
 // Transfer is the orchestrator's verb to move an issue from the slot holding it
@@ -955,7 +956,7 @@ func (e Env) planTransferRun(ctx context.Context, root string, be Board, o Trans
 			}
 		}
 		if run.base != "" { // the slot's verbs read the local base branch
-			if _, err := e.fetchBase(ctx, root, run.base); err != nil {
+			if run.start, err = e.fetchBase(ctx, root, run.base); err != nil {
 				return nil, wrap(err)
 			}
 		}
@@ -1204,7 +1205,7 @@ func (e Env) transferToSlotSteps(ctx context.Context, root string, be Board, o T
 		// The check-out runs before the claim moves: a failure here leaves the
 		// claim on the sender, so the gate does not refuse claim-lost.
 		step{name: "check out the branch", skip: moved, do: func() error {
-			if err := e.checkout(ctx, root, run.to, id, run.it.Title, &run.branch, run.checkoutBase); err != nil {
+			if err := e.checkout(ctx, root, run); err != nil {
 				return wrap(err)
 			}
 			res.Branch = run.branch
@@ -1370,33 +1371,33 @@ func (e Env) headLine(ctx context.Context, wt, ref string) string {
 // checkout puts the pushed work branch into the receiver's worktree: after the
 // reset guard's clean check, `git switch -C <branch> origin/<branch>`. With no
 // work branch to continue (the sender was parked already) it cuts the issue's
-// usual branch from the base instead.
-func (e Env) checkout(ctx context.Context, root string, to *worker.Slot, id, title string, branch *string, guardBase string) error {
-	name, wt := to.Name(), to.Worktree()
-	if *branch == "" || worker.IsPark(*branch) || *branch == to.Base() {
-		*branch = worker.BranchName(name, id, title)
-		_, err := e.Worker.ResetTo(root, name, id, *branch, false)
-		return err
+// usual branch from the base the issue routes to instead.
+func (e Env) checkout(ctx context.Context, root string, run *transferRun) error {
+	name, wt := run.to.Name(), run.to.Worktree()
+	if run.branch == "" || worker.IsPark(run.branch) || run.branch == run.to.Base() {
+		run.branch = worker.BranchName(name, run.id, run.it.Title)
+		return e.cutOnRoute(root, name, run.id, run.branch, run.base, run.tag, run.start)
 	}
-	if _, err := e.Worker.ResetFrom(root, name, id, *branch, guardBase, true); err != nil {
+	branch := run.branch
+	if _, err := e.Worker.ResetFrom(root, name, run.id, branch, run.checkoutBase, true); err != nil {
 		return err
 	}
 	if err := pushhook.Install(ctx, e.Git, root, wt); err != nil {
 		return err
 	}
-	if cur, _, _ := e.gitOut(ctx, wt, "symbolic-ref", "--short", "-q", "HEAD"); cur == *branch {
+	if cur, _, _ := e.gitOut(ctx, wt, "symbolic-ref", "--short", "-q", "HEAD"); cur == branch {
 		return nil
 	}
 	remoteName, err := e.remote(root)
 	if err != nil {
 		return err
 	}
-	start := remoteName + "/" + *branch
+	start := remoteName + "/" + branch
 	if _, _, code := e.gitOut(ctx, wt, "rev-parse", "--verify", "-q", "refs/remotes/"+start); code != 0 {
-		start = *branch
+		start = branch
 	}
-	if _, errOut, code := e.gitOut(ctx, wt, "switch", "-q", "-C", *branch, start); code != 0 {
-		return unavailable("could not check out %s in %s: %s", *branch, filepath.Base(wt), errOut)
+	if _, errOut, code := e.gitOut(ctx, wt, "switch", "-q", "-C", branch, start); code != 0 {
+		return unavailable("could not check out %s in %s: %s", branch, filepath.Base(wt), errOut)
 	}
 	return nil
 }
