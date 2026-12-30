@@ -102,7 +102,8 @@ type Deps struct {
 	// Move is where a limited slot's issue can go; nil means switching is
 	// not available and every limit sleeps.
 	Move Mover
-	// Send types the prompt into the target's pane and submits it.
+	// Send submits the prompt to the target's session. An error means it is not
+	// known to have arrived, and the entry fails.
 	Send func(ctx context.Context, t Target, prompt string) error
 	// Escalate posts on the issue thread; returns the escalation id.
 	Escalate func(issue tracker.IssueKey, title, body string) (id string, warnings []string, err error)
@@ -552,7 +553,7 @@ func (w *Watcher) resumeDue(ctx context.Context, now time.Time, targets []Target
 			continue
 		}
 		if err := w.Send(ctx, t, w.Settings.Prompt); err != nil {
-			w.fail(&e, now, fmt.Sprintf("the resume prompt was not typed: %v", err))
+			w.fail(&e, now, fmt.Sprintf("the resume prompt could not be delivered: %v", err))
 			continue
 		}
 		e.Cycles++

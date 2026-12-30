@@ -772,6 +772,14 @@ func (s *Slot) RelaySeq() int {
 	return n
 }
 
+// takeRelaySeq uses up the session's next number for text that is not a relay
+// to wait for.
+func (s *Slot) takeRelaySeq() int {
+	k := max(len(s.Relays()), s.RelaySeq()) + 1
+	s.o.Set("relaySeq", k)
+	return k
+}
+
 // retractRelaySeq takes back relay k, which never reached the session, so the
 // retry carries the same number. Only the last number sent is taken back.
 func (s *Slot) retractRelaySeq(k int) {

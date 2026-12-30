@@ -310,6 +310,52 @@ func signBrief(hz harness.Prompt, key []byte, round, seq int, preamble, brief st
 	return hz.Sign(key, harness.WrapRelay(round, seq, preamble+brief))
 }
 
+// sessionSigner is the signer of the slot's recorded harness and the key its
+// running session checks prompts with, nil for a harness that checks none.
+func (e Env) sessionSigner(ctx context.Context, root string, s *Slot) (harness.Prompt, []byte, error) {
+	hz, ok := harness.LookupPrompt(s.Kind())
+	if !ok {
+		hz = harness.ResolvePrompt("")
+	}
+	key, err := hz.RelayKey(func() (string, error) { return CommonDir(ctx, e.Git, root) }, s.Name())
+	if err != nil {
+		return nil, nil, asError(err)
+	}
+	return hz, key, nil
+}
+
+// SendResume sends rota's own usage-limit resume prompt into the session handle
+// of a slot, wrapped and signed like a relay so the session accepts it. It
+// answers no question and approves nothing, so it is not logged in relays[] and
+// no done line waits for its echo. nil means the host confirmed the delivery.
+func (e Env) SendResume(ctx context.Context, root string, h host.Host, slot, handle, prompt string) error {
+	e = e.WithDefaults()
+	reg, err := LoadRegistry(root)
+	if err != nil {
+		return err
+	}
+	s := reg.Slot(slot)
+	if s == nil || s.PaneHandle() != handle {
+		return fail(exitcode.ExitResolution, fmt.Sprintf("slot '%s' no longer runs session %s", slot, handle))
+	}
+	hz, key, err := e.sessionSigner(ctx, root, s)
+	if err != nil {
+		return err
+	}
+	// The number keeps the payloads of two cycles apart: a host would read the
+	// echo of an identical earlier one as delivery.
+	seq := 0
+	if _, err := UpdateSlot(root, slot, func(s *Slot) { seq = s.takeRelaySeq() }); err != nil {
+		return err
+	}
+	out := signBrief(hz, key, e.SigningRound(ctx, root, 0), seq, "", prompt)
+	err = e.sendSigned(ctx, &dispatchTarget{h: h, handle: handle}, slot, out, false)
+	if errors.Is(err, host.ErrQueued) || errors.Is(err, host.ErrSubmitted) {
+		return nil
+	}
+	return err
+}
+
 // sendSigned writes the signed payload to a temp file and hands it to the host.
 // resubmit, when the host can, submits a brief an earlier send left on the
 // prompt line instead of typing a second copy.
@@ -672,13 +718,9 @@ func (e Env) DispatchRelay(ctx context.Context, root string, o DispatchOpts) (Di
 		return result, err
 	}
 	// A relay is signed by the key of the session it goes into.
-	hz, ok := harness.LookupPrompt(s.Kind())
-	if !ok {
-		hz = harness.ResolvePrompt("")
-	}
-	signKey, err := hz.RelayKey(func() (string, error) { return CommonDir(ctx, e.Git, root) }, o.Slot)
+	hz, signKey, err := e.sessionSigner(ctx, root, s)
 	if err != nil {
-		return res, asError(err)
+		return res, err
 	}
 	res.Handle = t.handle
 	// The pane may have moved to another tab since the handle was recorded;

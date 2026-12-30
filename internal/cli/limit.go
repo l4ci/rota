@@ -150,7 +150,12 @@ func buildLimits(ctx context.Context, c *Ctx, root string, cfg any, set limits.S
 			return limits.PickAccount(ctx, src, limits.Load(root), kind, exclude, c.deps().Now())
 		},
 		Send: func(ctx context.Context, t limits.Target, prompt string) error {
-			return ph.SendPane(ctx, t.Pane, prompt)
+			if t.Orchestrator {
+				return ph.SendPane(ctx, t.Pane, prompt)
+			}
+			// Finished once begun: a send cut by a signal would mark a prompt
+			// that may have arrived as failed.
+			return c.deps().workerEnv().SendResume(context.WithoutCancel(ctx), root, h, t.Session, t.Handle, prompt)
 		},
 		Escalate: escalateFunc(ctx, c, root),
 		Notify:   func(title, body string) { keepaliveNotify(context.WithoutCancel(ctx), c, root, title, body) },

@@ -67,7 +67,14 @@ nlim() { python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get
 reset_log() { python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.pop("limits",None); json.dump(d,open(p,"w"),indent=2)' "${LMREG:-$REG}"; }
 set_slot() { python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); [s.__setitem__(sys.argv[3], json.loads(sys.argv[4])) for s in d["slots"] if s["name"]==sys.argv[2]]; json.dump(d,open(p,"w"),indent=2)' "$REG" "$1" "$2" "$3"; }
 dbq() { fake_issue "$TMP_LM/db.json" "$1" comments; }
-sent() { grep -c -F -- "-l -- $PROMPT" "$FK/tmux/log" || true; } # resume prompts typed into any pane
+sent() { grep -c -F -- "-l -- $PROMPT" "$FK/tmux/log" || true; } # resume prompts typed into the orchestrator's pane
+# A slot's resume is pasted by Host.Send as a relay element; callers clear the log after a dispatch, which pastes a brief.
+pasted() { grep -c -F -- "paste-buffer -b rota-ben " "$FK/tmux/log" || true; }
+resume_is() { # resume_is <n>: the last pasted payload is ben's resume number n, whole
+  [ "$(cat "$FK/tmux/payload")" = "<rota-relay n=\"$1\" round=\"1\" from=\"orchestrator\">
+$PROMPT
+</rota-relay>" ]
+}
 
 # Safety: gh and tmux must be the fakes, claude is never named.
 [ "$(lm sh -c 'command -v gh')" = "$FK/bin/gh" ] || fail "D3: gh must resolve to the fake"
@@ -103,13 +110,13 @@ CD="$(git -C "$PROJ" rev-parse --path-format=absolute --git-common-dir)"
 # --- sleep mode: a slot's limit waits for the meter's reset, then resumes --------------
 lm_cfg ',"limits":{"mode":"sleep"}'
 usage_fix a 100 "2026-10-03T14:00:00+00:00"; usage_fix b 10 null
-pane "$LIMIT_MSG"
+pane "$LIMIT_MSG"; : > "$FK/tmux/log"
 RC=0; OUT="$(watch_)" || RC=$?
 [ "$RC" = "0" ] && [ "$(jget data.waiting <<<"$OUT")" = "1" ] && [ "$(jget data.changed <<<"$OUT")" = "true" ] || fail "D3: sleep mode: rc=$RC $OUT"
 [ "$(lim l1 session)" = "ben" ] && [ "$(lim l1 source)" = "data" ] && [ "$(lim l1 window)" = "five_hour" ] && [ "$(lim l1 resetsAt)" = "2026-10-03T14:00:00Z" ] || fail "D3: the entry must take the meter's reset: $(cat "$REG")"
 [ "$(lim l1 status)" = "waiting" ] && [ "$(lim l1 action)" = "sleep" ] && [ "$(lim l1 account)" = "a" ] || fail "D3: sleep entry: $(cat "$REG")"
 case "$(lim l1 note)" in *"limits.mode is sleep"*) ;; *) fail "D3: the entry must say why it sleeps: $(lim l1 note)" ;; esac
-[ "$(sent)" = "0" ] && [ "$(slot_field "$REG" ben task)" = "1" ] || fail "D3: nothing must be typed or moved before the reset"
+[ "$(pasted)" = "0" ] && [ "$(slot_field "$REG" ben task)" = "1" ] || fail "D3: nothing must be typed or moved before the reset"
 OUT="$(hvlm round status)" || vfail
 [ "$(jget 'data.limits[0].id' <<<"$OUT")" = "l1" ] && [ "$(jget 'data.limits[0].status' <<<"$OUT")" = "waiting" ] || fail "D3: round status must list the waiting limit: $OUT"
 OUT="$(hvlm round reconcile)" || vfail
@@ -117,11 +124,11 @@ OUT="$(hvlm round reconcile)" || vfail
 OUT="$(hvlm limit status)" || vfail
 [ "$(jget 'data.limits[0].id' <<<"$OUT")" = "l1" ] && [ "$(jget data.watching <<<"$OUT")" = "false" ] || fail "D3: status reads the log back: $OUT"
 LMNOW="2026-10-03T14:00:30Z" watch_ >/dev/null || true # past the reset, inside the margin
-[ "$(sent)" = "0" ] && [ "$(lim l1 status)" = "waiting" ] || fail "D3: no prompt before the reset plus the margin"
+[ "$(pasted)" = "0" ] && [ "$(lim l1 status)" = "waiting" ] || fail "D3: no prompt before the reset plus the margin"
 LMNOW="2026-10-03T14:01:30Z"
 RC=0; OUT="$(watch_)" || RC=$?
 [ "$RC" = "0" ] && [ "$(jget data.resumed <<<"$OUT")" = "1" ] && [ "$(jget data.waiting <<<"$OUT")" = "0" ] || fail "D3: resume: rc=$RC $OUT"
-[ "$(sent)" = "1" ] && grep -q -F -- "send-keys -t =rota:=ben -l -- $PROMPT" "$FK/tmux/log" || fail "D3: the prompt must be typed once into ben's pane: $(grep send-keys "$FK/tmux/log")"
+[ "$(pasted)" = "1" ] && [ "$(sent)" = "0" ] && resume_is 1 || fail "D3: the prompt must be pasted once into ben's pane as a relay element: $(cat "$FK/tmux/log" "$FK/tmux/payload")"
 [ "$(lim l1 status)" = "resumed" ] && [ "$(lim l1 cycles)" = "1" ] && [ "$(lim l1 resolvedAt)" = "2026-10-03T14:01:30Z" ] || fail "D3: resumed entry: $(cat "$REG")"
 pass "D3: sleep mode logs a waiting entry with the meter's reset, types nothing early, then types the prompt once and marks it resumed"
 
@@ -173,14 +180,14 @@ watch_ >/dev/null || true
 [ "$(lim l1 session)" = "ben" ] && [ "$(lim l1 source)" = "text" ] && [ "$(lim l1 window)" = "unknown" ] && [ "$(lim l1 resetsAt)" = "2026-10-03T12:30:00Z" ] || fail "D3: text without a time falls back to the fixed 1800 s sleep: $(cat "$REG")"
 : > "$FK/tmux/log"
 LMNOW="2026-10-03T12:31:30Z" watch_ >/dev/null || true
-[ "$(sent)" = "1" ] && [ "$(lim l1 cycles)" = "1" ] && [ "$(lim l1 status)" = "waiting" ] || fail "D3: the static pane is still limited after the prompt, so a new cycle starts: $(cat "$REG")"
+[ "$(pasted)" = "1" ] && resume_is 1 && [ "$(lim l1 cycles)" = "1" ] && [ "$(lim l1 status)" = "waiting" ] || fail "D3: the static pane is still limited after the prompt, so a new cycle starts: $(cat "$REG")"
 [ "$(lim l1 resetsAt)" = "2026-10-03T13:01:30Z" ] || fail "D3: the next cycle sleeps the fallback again: $(cat "$REG")"
 LMNOW="2026-10-03T13:03:00Z" watch_ >/dev/null || true
-[ "$(sent)" = "2" ] && [ "$(lim l1 cycles)" = "2" ] && [ "$(lim l1 status)" = "waiting" ] || fail "D3: a second cycle after the second prompt: $(cat "$REG")"
+[ "$(pasted)" = "2" ] && resume_is 2 && [ "$(lim l1 cycles)" = "2" ] && [ "$(lim l1 status)" = "waiting" ] || fail "D3: a second cycle after the second prompt: $(cat "$REG")"
 LMNOW="2026-10-03T13:34:30Z"
 RC=0; OUT="$(watch_)" || RC=$?
 [ "$RC" = "1" ] && [ "$(jget data.failed <<<"$OUT")" = "1" ] || fail "D3: past the resume cap the run must exit 1 with a failed entry, rc=$RC: $OUT"
-[ "$(sent)" = "3" ] && [ "$(lim l1 status)" = "failed" ] && [ "$(lim l1 cycles)" = "3" ] || fail "D3: failed entry after three prompts: $(cat "$REG")"
+[ "$(pasted)" = "3" ] && resume_is 3 && [ "$(lim l1 status)" = "failed" ] && [ "$(lim l1 cycles)" = "3" ] || fail "D3: failed entry after three prompts: $(cat "$REG")"
 case "$(lim l1 note)" in *"still limited after 3 resume"*"Escalation e1"*) ;; *) fail "D3: the note must name the failure and the escalation: $(lim l1 note)" ;; esac
 case "$(dbq 3)" in *"Usage limit not resolved: ben"*"rota:escalation e1"*) ;; *) fail "D3: the escalation comment is missing on issue 3: $(dbq 3)" ;; esac
 RC=0; OUT="$(LMNOW="2026-10-03T13:40:00Z" watch_)" || RC=$?
