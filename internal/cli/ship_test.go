@@ -1063,18 +1063,34 @@ func shipLaterCycle(t *testing.T, root, subject string) {
 	finishRun(t, finishDeps(""), root, 0, "rota/b02")
 }
 
-// rebasedCycle ships B01 as undoCycle does with complete, but main moves before
-// the merge, so the branch is rebased and the done line names a replaced commit.
-func rebasedCycle(t *testing.T) (root string) {
+// closedB01 closes B01 on rota/b01 as /rota-work does before the merge, and
+// returns the task commit its done line names.
+func closedB01(t *testing.T) (root, task string) {
 	t.Helper()
 	root = workRepo(t, "")
 	ignoreRuntime(t, root)
 	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01", "--branch", "rota/b01")
 	shipCommit(t, root, "impl.txt", "fix: overlay [B01]", "")
 	finishProve(t, root, "B01")
-	task := gittest.Run(t, root, "rev-parse", "--short", "HEAD")
+	task = gittest.Run(t, root, "rev-parse", "--short", "HEAD")
 	runOKWith(t, workDeps(""), root, 0, "item", "complete", "B01", "--commit", task)
 	gittest.Run(t, root, "commit", "-q", "-m", "chore: close B01", "--", ".rota/BACKLOG.md")
+	return root, task
+}
+
+func mergeB01(t *testing.T, root string) {
+	t.Helper()
+	if o := trRunWith(t, finishDeps(""), root, "merge: B01\n", "ship", "merge", "rota/b01", "--body-file", "-"); o.code != 0 {
+		t.Fatalf("ship merge: %+v", o)
+	}
+	finishRun(t, finishDeps(""), root, 0, "rota/b01")
+}
+
+// rebasedCycle ships B01, but main moves before the merge, so the branch is
+// rebased and the done line names a replaced commit.
+func rebasedCycle(t *testing.T) string {
+	t.Helper()
+	root, task := closedB01(t)
 	gittest.Run(t, root, "stash", "-q")
 	gittest.Run(t, root, "checkout", "-q", "main")
 	shipCommit(t, root, "hotfix.txt", "fix: hotfix", "")
@@ -1084,10 +1100,7 @@ func rebasedCycle(t *testing.T) (root string) {
 	if now := gittest.Run(t, root, "rev-parse", "--short", "HEAD~1"); now == task {
 		t.Fatalf("the rebase kept %s", task)
 	}
-	if o := trRunWith(t, finishDeps(""), root, "merge: B01\n", "ship", "merge", "rota/b01", "--body-file", "-"); o.code != 0 {
-		t.Fatalf("ship merge: %+v", o)
-	}
-	finishRun(t, finishDeps(""), root, 0, "rota/b01")
+	mergeB01(t, root)
 	return root
 }
 
@@ -1105,12 +1118,26 @@ func TestShipUndoRebasedCycle(t *testing.T) {
 }
 
 // An item an earlier cycle closed stays closed when the undone cycle only names
-// it, also when that earlier cycle was itself rebased.
+// it, also when the commit in its done line was replaced before that cycle landed.
 func TestShipUndoKeepsMentionedOlderItem(t *testing.T) {
 	for name, older := range map[string]func(*testing.T) string{
 		"merged as committed": func(t *testing.T) string { return undoCycle(t, "", true) },
 		"closed by finish":    func(t *testing.T) string { return undoCycle(t, "", false) },
 		"rebased":             rebasedCycle,
+		"reworded": func(t *testing.T) string {
+			root, _ := closedB01(t)
+			gittest.Run(t, root, "reset", "-q", "--soft", "main")
+			gittest.Run(t, root, "commit", "-q", "-m", "fix: quick overlay [B01]")
+			mergeB01(t, root)
+			return root
+		},
+		"squashed onto main": func(t *testing.T) string {
+			root, _ := closedB01(t)
+			gittest.Run(t, root, "checkout", "-q", "main")
+			gittest.Run(t, root, "merge", "-q", "--squash", "rota/b01")
+			gittest.Run(t, root, "commit", "-q", "-m", "Quick overlay (#12)")
+			return root
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := older(t)

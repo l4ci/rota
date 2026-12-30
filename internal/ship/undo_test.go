@@ -44,7 +44,7 @@ func cycleRepo() *fakeGit {
 		"rev-parse M^1":                                   "P",
 		"rev-parse --short P":                             "ppp",
 		"rev-parse M^2":                                   "T",
-		"log --pretty=%h M^1..M":                          "mmm\naaa\n\nbbb",
+		"log --format=%h %at %ae %s M^1..M":               "mmm 1 a@b merge: cycle 1\naaa 1 a@b x\nbbb 1 a@b y",
 		"log --no-merges --format=%B M^1..M":              "work",
 		"rev-parse --verify abc^{commit}":                 "M",
 		"rev-list --parents -n 1 M":                       "M P T",
@@ -85,7 +85,7 @@ func TestPlanUndoGuards(t *testing.T) {
 				f.fail["for-each-ref --format=%(refname:short) --points-at T refs/remotes/"] = true
 			}},
 		{name: "cycle hashes read fails", cur: "main", wantKind: "git",
-			edit: func(f *fakeGit) { f.fail["log --pretty=%h M^1..M"] = true }},
+			edit: func(f *fakeGit) { f.fail["log --format=%h %at %ae %s M^1..M"] = true }},
 		{name: "rev-parse fails", cur: "main", wantKind: "git",
 			edit: func(f *fakeGit) { f.fail["rev-parse --short M"] = true }},
 		{name: "cycle is not a commit", cur: "main", opts: UndoOpts{Cycle: "zzz"}, wantKind: "notfound", wantMsg: "--cycle hash 'zzz' is not a valid commit"},
@@ -152,7 +152,7 @@ func TestPlanUndoResolves(t *testing.T) {
 		t.Errorf("plan = %+v, want %+v", p, want)
 	}
 	if got[""] || !got["aaa"] || !got["bbb"] || !got["mmm"] {
-		t.Errorf("undone = %v, want aaa, bbb and mmm (blank lines skipped)", got)
+		t.Errorf("undone = %v, want aaa, bbb and mmm only", got)
 	}
 	for _, c := range f.calls {
 		if strings.HasPrefix(c, "reset") {
