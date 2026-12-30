@@ -161,8 +161,9 @@ func Repos(root string) string { return File(root, ReposFile) }
 // Status is the status.json runtime file.
 func Status(root string) string { return File(root, StatusFile) }
 
-// Verdicts is the review verdict store.
-func Verdicts(root string) string { return File(root, VerdictsFile) }
+// Verdicts is the review verdict store. Every worktree shares it: a FAIL
+// recorded in one must block a merge run from the main checkout.
+func Verdicts(root string) string { return File(MainRoot(root), VerdictsFile) }
 
 // TrainCache is the merge train verdict cache (gitignored).
 func TrainCache(root string) string { return File(root, TrainCacheFile) }

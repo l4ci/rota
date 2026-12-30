@@ -17,7 +17,7 @@ import (
 )
 
 // DoneRequest is `rota worker done` with its flags parsed. Root is the nearest
-// project root (config and proof); PoolRoot holds the gitignored registry.
+// project root (tracked config); PoolRoot holds the gitignored registry.
 type DoneRequest struct {
 	Root, PoolRoot, Slot string
 	// Attempt is the id from the worker's brief; "" applies no fence.

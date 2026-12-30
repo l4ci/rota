@@ -318,7 +318,7 @@ func worktreeProject(t *testing.T) (root string, g *fakeGit) {
 		t.Fatal(err)
 	}
 	list := "worktree " + root + "\nbranch refs/heads/main\n\nworktree /wt/feat\nbranch refs/heads/feat\n"
-	g = &fakeGit{out: map[string]string{"worktree list --porcelain": list, "worktree remove /wt/feat": "", "-C /wt/feat status --porcelain --untracked-files=all --ignored": ""}}
+	g = &fakeGit{out: map[string]string{"worktree list --porcelain": list, "worktree remove /wt/feat": "", "-C /wt/feat status --porcelain --untracked-files=all --ignored -z": ""}}
 	return root, g
 }
 
@@ -485,7 +485,7 @@ func (f fakeOwners) Repo(string) string                         { return "app" }
 func TestClearWorktreeInjectedOwners(t *testing.T) {
 	list := "worktree /proj\nbranch refs/heads/main\n\nworktree /wt/feat\nbranch refs/heads/feat\n"
 	newGit := func() *fakeGit {
-		return &fakeGit{out: map[string]string{"worktree list --porcelain": list, "worktree remove /wt/feat": "", "-C /wt/feat status --porcelain --untracked-files=all --ignored": ""}}
+		return &fakeGit{out: map[string]string{"worktree list --porcelain": list, "worktree remove /wt/feat": "", "-C /wt/feat status --porcelain --untracked-files=all --ignored -z": ""}}
 	}
 	cycle := Cycle{Branch: "feat", Repo: "app", Worktree: "/wt/feat"}
 	for _, c := range []struct {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/gittest"
+	"github.com/l4ci/rota/internal/initproj"
 	"github.com/l4ci/rota/internal/status"
 )
 
@@ -139,5 +140,54 @@ func TestShipMergeProtectsWorktrees(t *testing.T) {
 				t.Errorf("refused merge changed main")
 			}
 		})
+	}
+}
+
+// cycleWorktree starts B01 as a work.isolation worktree cycle and commits a
+// change for it, so the state the cycle records comes from the worktree.
+func cycleWorktree(t *testing.T) (root, branch, wt string) {
+	t.Helper()
+	shipDeterministic(t)
+	root = workRepo(t, `{"forge": {"provider": "local"}, "issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
+	write(t, filepath.Join(root, ".gitignore"), initproj.MergeGitignore("", false))
+	gittest.Run(t, root, "commit", "-q", "-am", "ignore")
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	branch = "rota/b01-quick-switch-overlay"
+	wt = filepath.Join(root, ".claude", "worktrees", branch)
+	shipCommit(t, wt, "fix.txt", "fix: overlay [B01]", "")
+	return root, branch, wt
+}
+
+func TestShipLandsACycleProvenInItsWorktree(t *testing.T) {
+	root, branch, wt := cycleWorktree(t)
+	if o := trRunWith(t, workDeps(""), wt, "", "proof", "record", "B01", "--", "test", "-f", "fix.txt"); o.code != 0 {
+		t.Fatalf("proof record: %+v", o)
+	}
+	// The write must take the lock that writers in the main checkout take.
+	sidecar := filepath.Join(".rota", "bugs", "B01.proof.lock")
+	if _, err := os.Stat(filepath.Join(root, sidecar)); err != nil {
+		t.Errorf("main checkout's lock not taken: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(wt, sidecar)); !os.IsNotExist(err) {
+		t.Errorf("the worktree has a lock of its own: %v", err)
+	}
+	// A verb that locks a tracked file leaves its lock sidecar in the worktree.
+	write(t, filepath.Join(wt, ".rota", "BACKLOG.md.lock"), "")
+	if o := trRunWith(t, workDeps(""), root, "merge: work", "ship", "merge", branch, "--body-file", "-"); o.code != 0 {
+		t.Fatalf("ship merge: %+v", o)
+	}
+	if o := trRunWith(t, workDeps(""), root, "", "ship", "finish", branch, "--json"); o.code != 0 || !strings.Contains(o.stdout, `"completed": ["B01"]`) {
+		t.Fatalf("ship finish: %+v", o)
+	}
+}
+
+func TestShipMergeSeesAFailRecordedInTheCycleWorktree(t *testing.T) {
+	root, branch, wt := cycleWorktree(t)
+	if o := trRunWith(t, workDeps(""), wt, "", "verdict", "add", branch, "--kind", "review-quality", "--verdict", "FAIL"); o.code != 0 {
+		t.Fatalf("verdict add: %+v", o)
+	}
+	o := trRunWith(t, workDeps(""), root, "merge: work", "ship", "merge", branch, "--body-file", "-", "--json")
+	if o.code != ExitRefused || !strings.Contains(o.stdout, `"blockedBy": "verdict"`) {
+		t.Errorf("merge over a FAIL: %+v", o)
 	}
 }

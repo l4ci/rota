@@ -46,14 +46,15 @@ func OwnsPath(p string) bool {
 
 // ProofPath is the file-mode proof sidecar of an item,
 // <root>/.rota/<bugs|features|tasks>/<ID>.proof, "" when the ID's prefix has
-// no detail directory. It is gitignored: proof rows are per-checkout facts and
-// must not dirty the worktree the dirty checks (worker done, assign, ship) read.
+// no detail directory. It is gitignored, so a row does not dirty the worktree
+// the dirty checks (worker done, assign, ship) read, and every worktree shares
+// it: the main checkout closes an item whose proof ran in a cycle worktree.
 func ProofPath(root, id string) string {
 	dir := detailDir(id)
 	if dir == "" {
 		return ""
 	}
-	return rotatree.File(root, dir, id+".proof")
+	return rotatree.File(rotatree.MainRoot(root), dir, id+".proof")
 }
 
 // detailDir is the directory of an ID's upper-cased first rune. Registry

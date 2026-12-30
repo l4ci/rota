@@ -47,7 +47,7 @@ func workerDone(fs *flag.FlagSet) RunFunc {
 		}
 		// The pool registry is gitignored and lives in the main checkout, so a
 		// worker running this from its own worktree resolves it through the
-		// git common dir. Config and proof stay with the nearest root.
+		// git common dir. Tracked config stays with the nearest root.
 		poolRoot, err := returnRoot(c, slotName)
 		if err != nil {
 			return Result{}, err
