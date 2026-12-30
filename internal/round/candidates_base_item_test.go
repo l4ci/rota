@@ -2,6 +2,7 @@ package round
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -146,5 +147,78 @@ func TestCandidatesReadABaseOnce(t *testing.T) {
 	listed(t, f, be, "T02")
 	if reads != 1 {
 		t.Errorf("the base's backlog was read %d times, want 1", reads)
+	}
+}
+
+// landElsewhere commits the checkout's backlog on branch from another clone, as
+// a PR merged on the forge does, so the refs here are stale.
+func landElsewhere(t *testing.T, root, branch string) {
+	t.Helper()
+	clone := gittest.TempDir(t)
+	gittest.Run(t, clone, "clone", "-q", "-b", branch, gittest.Run(t, root, "remote", "get-url", "origin"), "c")
+	clone = filepath.Join(clone, "c")
+	for _, rel := range []string{".rota/BACKLOG.md", ".rota/tasks/T02.md"} {
+		b, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gittest.Write(t, clone, rel, string(b))
+	}
+	commitBacklog(t, clone)
+	gittest.Run(t, clone, "push", "-q", "origin", branch)
+}
+
+// A listing that may fetch does not hold an item on a stale ref. One that may
+// not says that a fetch can release it.
+func TestCandidatesRefreshAStaleBaseBeforeTheyHold(t *testing.T) {
+	for _, branch := range []string{"main", "milestone/M01"} {
+		for _, known := range []bool{true, false} {
+			if branch == "main" && !known {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s known %v", branch, known), func(t *testing.T) {
+				f, be := fileAssignFixture(t)
+				pushedOrigin(t, f.root, "main")
+				if branch != "main" {
+					path := filepath.Join(f.root, ".rota", "BACKLOG.md")
+					text, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					gittest.Write(t, f.root, ".rota/BACKLOG.md", strings.Replace(string(text), "Detail: .rota/tasks/T02.md", "Milestone: M01. Detail: .rota/tasks/T02.md", 1))
+					gittest.Run(t, f.root, "push", "-q", "origin", "main:refs/heads/"+branch)
+				}
+				landElsewhere(t, f.root, branch)
+				if !known {
+					gittest.Run(t, f.root, "update-ref", "-d", "refs/remotes/origin/"+branch)
+				}
+				mustHoldAbsent(t, listed(t, f, be, "T02"), "fetch")
+				f.env.FetchBases = true
+				if c := listed(t, f, be, "T02"); !c.Ready() {
+					t.Errorf("origin's %s holds the item: %+v", branch, c.Checks)
+				}
+			})
+		}
+	}
+}
+
+func TestCandidatesKeepTheHoldWhenTheFetchFails(t *testing.T) {
+	f, be := fileAssignFixture(t)
+	pushedOrigin(t, f.root, "main")
+	gittest.Run(t, f.root, "remote", "set-url", "origin", filepath.Join(f.root, "gone"))
+	f.env.FetchBases = true
+	mustHoldAbsent(t, listed(t, f, be, "T02"), "main")
+}
+
+// A base that exists only on origin cannot be compared: that holds the items
+// and does not hide the board.
+func TestCandidatesListWithoutALocalBase(t *testing.T) {
+	f, be := fileAssignFixture(t)
+	pushedOrigin(t, f.root, "main")
+	gittest.Run(t, f.root, "checkout", "-q", "-b", "dev")
+	gittest.Run(t, f.root, "branch", "-q", "-D", "main")
+	mustHold := listed(t, f, be, "T01")
+	if mustHold.Ready() || !strings.Contains(strings.Join(mustHold.NotReady(), "; "), "could not compare main with origin/main") {
+		t.Errorf("the item names the read that failed: %+v", mustHold.Checks)
 	}
 }

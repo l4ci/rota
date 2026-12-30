@@ -106,6 +106,7 @@ func runTick(c *Ctx, root string, set roundcfg.Settings, baseOverride string, pi
 		return roundtick.Result{}, err
 	}
 	renv = withBoard(c, root, renv)
+	renv.FetchBases = !observe
 	board, err := openBacklog(c, root, false, "")
 	if err != nil {
 		_, ferr := backlogFail(err)

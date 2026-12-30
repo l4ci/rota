@@ -425,7 +425,8 @@ Candidates carry four checks, and a fifth when an item on the file backend fails
   Entries that resemble brief sentinels are withheld, with a count and a notice to read the issue;
   they still participate in overlap checks.
 - `on-base`: the base a worker's branch is cut from (or the milestone branch) lacks the item. Commit the
-  `.rota/` backlog files on the branch the check names. `candidates` compares with the last fetched refs.
+  `.rota/` backlog files on the branch the check names. `candidates` compares with the last
+  fetched refs, so run `git fetch` first if the files landed on the remote. The autopilot fetches by itself.
 
 Every candidate has one of four scope sources, shown as `scopeSource` in `rota round candidates --json`:
 

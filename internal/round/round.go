@@ -115,6 +115,10 @@ type Env struct {
 	// workflow labels. Only `round reconcile` sets it; status, watch and the
 	// autopilot tick read closed issues by the in-progress label alone.
 	SweepClosedClaims bool
+	// FetchBases lets Candidates fetch the base of an item it would hold as not
+	// on it. Only the autopilot tick sets it: it never assigns a held item, so
+	// nothing else would refresh the ref that holds it.
+	FetchBases bool
 	// Base is the branch slots are cut from when a slot records none.
 	Base  string
 	Label string
