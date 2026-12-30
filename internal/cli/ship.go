@@ -614,20 +614,21 @@ func shipUndo(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		issueIDs := caps.IssueIDs
+		// git names the top with its links resolved.
+		real, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return Result{}, Unavailable("%v", err)
+		}
+		_, inside := fsio.RelUnderRoot(top, real)
 		var owns func(string) bool
 		if !issueIDs {
-			// git names the top with its links resolved.
-			real, err := filepath.EvalSymlinks(root)
-			if err != nil {
-				return Result{}, Unavailable("%v", err)
-			}
 			owns = func(p string) bool {
 				rel, ok := fsio.RelUnderRoot(real, filepath.Join(top, p))
 				return ok && backlog.OwnsPath(filepath.ToSlash(rel))
 			}
 		}
 		plan, err := ship.PlanUndo(g, base, cur, dirty, ship.UndoOpts{
-			Cycle: *cycle, AllowPost: *allowPost, Owns: owns,
+			Cycle: *cycle, AllowPost: *allowPost, Owns: owns, BacklogOutside: !inside,
 			IDs: func(hashes map[string]bool) ([]string, error) { return backlog.CycleIDs(root, hashes) },
 		})
 		if err != nil {

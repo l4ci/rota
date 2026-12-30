@@ -36,6 +36,9 @@ type UndoOpts struct {
 	// Owns reports whether a path, relative to the work tree root, is a file the
 	// backlog's own writes leave dirty. Nil means none.
 	Owns func(path string) bool
+	// BacklogOutside means the backlog is not in the work tree that is reset, as
+	// in an umbrella, so it survives the reset whatever dirty holds.
+	BacklogOutside bool
 	// IDs lists the item IDs whose done lines carry one of the short hashes to
 	// reopen. Nil means none; the backlog stays with the caller. An error
 	// (an unreadable source) refuses the plan: no ids is not the same as unknown ids.
@@ -156,10 +159,11 @@ func PlanUndo(g Git, base, cur string, dirty []string, o UndoOpts) (UndoPlan, er
 	}
 
 	// The cycle's own commits and the merge, which `ship finish --commit <merge>`
-	// records. A kept backlog also holds later cycles' done lines, whose commits
-	// go too; a reset one has lost those lines, so there is nothing to reopen.
+	// records. A backlog that survives the reset also holds later cycles' done
+	// lines, whose commits go too; a reset one has lost those lines, so there is
+	// nothing to reopen.
 	last := merge
-	if len(dirty) > 0 {
+	if len(dirty) > 0 || o.BacklogOutside {
 		last = base
 	}
 	hashes := map[string]bool{}

@@ -274,7 +274,7 @@ old: hv-undo [--cycle <hash>] [--force] [--allow-post-merge]  (`--apply` is the 
 shim: without --apply, `applied: false`: the `Undo plan for last cycle:` block gives `cycle`, `subject`, `base` and `items`. With --apply, `applied: true`, `restoredTo` and `restored` come from `Undone cycle <sha7>. Reset <base> to <sha7>. Restored: <ids|none>.` `changed` is true only when applied. Old exit 1 is split by message (no cycle becomes 3, the rest become 4); old exit 2 (dirty tree, not a merge, bad HEAD shape) becomes 4; old exit 1 for invalid args becomes 2.
 note: text mode prints the plan block or the final `Undone cycle` line.
 note: on the file backend an uncommitted change in rota's own backlog files (`backlog.OwnsPath`, listed under `rota work start`) does not refuse. `ship finish` and `item complete` write those files and commit nothing. When one is dirty, every backlog file that is dirty or differs from the commit before the merge keeps its working content over the reset (the plan block names them on a `Backlog:` line), and the items reopen in that content, uncommitted. With no dirty backlog file they are reset like the rest of the tree.
-note: `items` holds each item whose done line names one of the cycle's own commits or the merge. When the backlog is kept over the reset, it also holds the items of later cycles that --allow-post-merge discards.
+note: `items` holds each item whose done line names one of the cycle's own commits or the merge. When the backlog survives the reset (it is kept as above, or it is at an umbrella root, outside the sub-repo that is reset), it also holds the items of later cycles that --allow-post-merge discards.
 
 ### rota release version
 rota release version [--level patch|minor|major | --to <X.Y.Z>]

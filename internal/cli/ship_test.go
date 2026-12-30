@@ -1281,6 +1281,51 @@ func TestShipUndoRepo(t *testing.T) {
 	}
 }
 
+// The umbrella's backlog is outside the sub-repo that is reset, so it keeps the
+// done lines of the later cycles the reset discards: their items reopen too.
+func TestShipUndoOlderCycleInUmbrella(t *testing.T) {
+	u := umbrella(t)
+	svc := filepath.Join(u, "svc")
+	backlog := filepath.Join(u, ".rota", "BACKLOG.md")
+	write(t, backlog, "# TODO\n\n## Bugs\n\n- **[B01] [P1] First.** x\n- **[B02] [P1] Second.** x\n\n## Completed\n")
+	pre := gittest.Run(t, svc, "rev-parse", "HEAD")
+	var merges []string
+	for _, id := range []string{"B01", "B02"} {
+		gittest.Run(t, svc, "checkout", "-q", "-b", "rota/"+id)
+		shipCommit(t, svc, id+".txt", "fix: "+id, "")
+		runOKWith(t, workDeps(""), u, 0, "item", "complete", id, "--no-proof", "--commit", gittest.Run(t, svc, "rev-parse", "--short", "HEAD"))
+		if o := trRunWith(t, finishDeps(""), u, "merge: "+id+"\n", "ship", "merge", "rota/"+id, "--repo", "svc", "--body-file", "-"); o.code != 0 {
+			t.Fatalf("ship merge: %+v", o)
+		}
+		merges = append(merges, gittest.Run(t, svc, "rev-parse", "HEAD"))
+	}
+	undo := []string{"ship", "undo", "--repo", "svc", "--cycle", merges[0], "--allow-post-merge"}
+	both := []any{"B02", "B01"}
+	if d := runOKWith(t, workDeps(""), u, 0, undo...); !sameIDs(list(d, "items"), both) {
+		t.Errorf("the preview names %v, want %v", list(d, "items"), both)
+	}
+	if d := runOKWith(t, workDeps(""), u, 0, append(undo, "--apply")...); !sameIDs(list(d, "restored"), both) {
+		t.Errorf("restored %v, want %v", list(d, "restored"), both)
+	}
+	if got := gittest.Run(t, svc, "rev-parse", "HEAD"); got != pre {
+		t.Errorf("svc is at %s, want %s", got, pre)
+	}
+	b, err := os.ReadFile(backlog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"B01", "B02"} {
+		if strings.Count(string(b), "["+id+"]") != 1 || !strings.Contains(string(b), "\n- **["+id+"]") {
+			t.Errorf("%s is not open once:\n%s", id, b)
+		}
+	}
+}
+
+// sameIDs compares two ID lists without their order.
+func sameIDs(got, want []any) bool {
+	return len(got) == len(want) && !slices.ContainsFunc(want, func(id any) bool { return !slices.Contains(got, id) })
+}
+
 func TestShipErrPreservesCleanupFailure(t *testing.T) {
 	original := Unavailable("merge interrupted")
 	failure := &land.CleanupError{Merge: original, Cleanup: fmt.Errorf("git merge --abort failed: index locked")}
