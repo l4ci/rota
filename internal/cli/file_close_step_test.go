@@ -9,6 +9,9 @@ import (
 	"github.com/l4ci/rota"
 	"github.com/l4ci/rota/internal/gittest"
 	"github.com/l4ci/rota/internal/initproj"
+	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/tracker"
+	"github.com/l4ci/rota/internal/worker"
 )
 
 // skillText is the part of an embedded skill file from start up to end (the
@@ -92,12 +95,67 @@ func closeItem(t *testing.T, dir string) {
 }
 
 func TestShipMergeAfterTheDocumentedCloseInAWorktree(t *testing.T) {
-	root, branch, wt := cycleWorktree(t)
-	seedCloseItem(t, wt)
-	closeItem(t, wt)
-	commitClose(t, wt, "file-backend-close.md")
-	if o := trRunWith(t, workDeps(""), root, "merge: work", "ship", "merge", branch, "--body-file", "-"); o.code != 0 {
-		t.Fatalf("ship merge: %+v\nleft in the worktree:\n%s", o, gittest.Run(t, wt, "status", "--porcelain", "-uall"))
+	for name, text := range map[string]string{
+		"rota-work":  skillText(t, "rota-work/SKILL.md", "## Step 9", "\n## "),
+		"rota-debug": skillText(t, "rota-debug/SKILL.md", "**File backend:** `rota item complete", "\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, branch, wt := cycleWorktree(t)
+			seedCloseItem(t, wt)
+			closeItem(t, wt)
+			commitClose(t, wt, text)
+			if o := trRunWith(t, workDeps(""), root, "merge: work", "ship", "merge", branch, "--body-file", "-"); o.code != 0 {
+				t.Fatalf("ship merge: %+v\nleft in the worktree:\n%s", o, gittest.Run(t, wt, "status", "--porcelain", "-uall"))
+			}
+		})
+	}
+}
+
+// The gate merges on the forge and fast-forwards the local base, so a close
+// that is committed but not pushed leaves the next PR merged and unverified.
+func TestGateAfterTheDocumentedRoundClose(t *testing.T) {
+	dir := workerProject(t, `{"forge":{"provider":"github"},"ship":{"review":"none"},"test":{"full":["test -f feature.txt"]}}`)
+	write(t, filepath.Join(dir, ".gitignore"), initproj.MergeGitignore("", false))
+	gittest.Run(t, dir, "add", ".gitignore")
+	seedCloseItem(t, dir)
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	gittest.Run(t, dir, "init", "-q", "--bare", "-b", "main", origin)
+	gittest.Run(t, dir, "remote", "add", "origin", origin)
+	gittest.Run(t, dir, "push", "-q", "origin", "main")
+	deps := useForge(t, &forge{answer: func(_ string, args []string) (string, string, int) {
+		switch call := strings.Join(args, " "); {
+		case strings.HasPrefix(call, "pr view "):
+			return `{"headRefName":"rota-worker/w1","body":""}`, "", 0
+		case strings.HasPrefix(call, "api user"):
+			return `{"login":"rota-user"}`, "", 0
+		case strings.Contains(call, "-X POST"):
+			return `{"id":1}`, "", 0
+		}
+		return "[]", "", 0
+	}})
+	if code, out, errs := rotaInWith(t, deps, dir, "worker", "pool", "init", "--slots", "1", "--base", "main"); code != 0 {
+		t.Fatalf("pool: %d %s %s", code, out, errs)
+	}
+	wt := filepath.Join(dir, ".worktrees", "w1")
+	gittest.Commit(t, wt, "feature", "feature.txt", "feature\n")
+	gittest.Run(t, wt, "push", "-q", "origin", "HEAD")
+	if _, err := worker.UpdateSlot(dir, "w1", func(s *worker.Slot) { s.SetPR("https://github.com/o/r/pull/7") }); err != nil {
+		t.Fatal(err)
+	}
+	f := &landedCommitForge{t: t, origin: origin, head: gittest.Run(t, wt, "rev-parse", "HEAD")}
+	deps.WorkerEnv = func() worker.Env {
+		return worker.Env{Forge: func(string, string, tracker.Settings) (worker.Forge, error) { return f, nil }}
+	}
+
+	closeItem(t, dir)
+	text := skillText(t, "rota-orchestrate/merge-train-and-approval.md", "**Completing items.**", "\n")
+	commitClose(t, dir, text)
+	if strings.Contains(text, "push the base") {
+		gittest.Run(t, dir, "push", "-q", "origin", "main")
+	}
+	code, out, errs := rotaInWith(t, deps, dir, "worker", "gate", "w1", "--base", "main", "--no-assign-check", "--json")
+	if d := data(t, out); code != 0 || d["verdict"] != landing.GatePass {
+		t.Fatalf("the next gate: exit %d\n%s%s", code, out, errs)
 	}
 }
 
