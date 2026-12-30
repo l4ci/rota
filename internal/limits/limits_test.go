@@ -559,8 +559,10 @@ func TestParseReset(t *testing.T) {
 		{"resets 3pm (Europe/Berlin)", time.UTC, "2026-10-03T13:00:00Z", true},
 		{"resets 3pm", berlin, "2026-10-03T13:00:00Z", true},
 		{"resets Oct 5, 3pm", time.UTC, "2026-10-05T15:00:00Z", true},
-		{"resets Oct 20, 3pm", time.UTC, "", false}, // more than 8 days ahead
-		{"resets Oct 1, 3pm", time.UTC, "", false},  // next year, far ahead
+		{"try again at Oct 9th, 2026 9:05 AM.", time.UTC, "2026-10-09T09:05:00Z", true}, // Codex, reset not today
+		{"try again at Oct 5th, 2025 9:05 AM.", time.UTC, "", false},                    // the printed year counts
+		{"resets Oct 20, 3pm", time.UTC, "", false},                                     // more than 8 days ahead
+		{"resets Oct 1, 3pm", time.UTC, "", false},                                      // next year, far ahead
 		{"resets in 2 hours", time.UTC, "", false},
 		{"resets at 25:00", time.UTC, "", false},
 		{"resets at 13pm", time.UTC, "", false},
