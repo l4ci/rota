@@ -69,7 +69,7 @@ func (e Env) Start(ctx context.Context, root string, o StartOpts) (Started, erro
 	// roundBase is the round's own base, "" when it runs on the project's.
 	roundBase := o.Base
 	if roundBase == "" && renews {
-		roundBase = reg.Base()
+		roundBase = recordedBase(reg, cur)
 	}
 	e = e.onRoundBase(roundBase)
 	if err := e.baseCfgErr(); err != nil {

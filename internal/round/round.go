@@ -491,6 +491,16 @@ func (e Env) onRoundBase(base string) Env {
 	return e
 }
 
+// recordedBase is the --base the registry recorded for l's round, "" when none.
+// The record outlives its round, so a lease of another round or without a
+// number does not read it.
+func recordedBase(reg worker.Registry, l roundlease.Lease) string {
+	if n, ok := reg.Round(); ok && n == l.Round {
+		return reg.Base()
+	}
+	return ""
+}
+
 // baseCfgErr refuses a set git.baseBranch that does not resolve, with exit 3
 // like `git base`; nil when the base resolved or the key is unset.
 func (e Env) baseCfgErr() error {
