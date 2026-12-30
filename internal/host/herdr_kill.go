@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -13,7 +14,9 @@ import (
 // fails unless `tab get` reports not-found and every recorded PID has exited. Closed tab
 // ids are never reused, so a not-found `tab get` is unambiguous; any other failure proves nothing. `/exit` is a
 // client-side command, so there is no wait: it produces no turn to observe;
-// it lets Claude Code flush its session first.
+// it lets Claude Code flush its session first. When herdr names no pane
+// for the agent, a tab that is shared or runs another program stays open: there
+// the proof is agent_not_found and no agent under another name in the tab.
 func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 	if handle == "" {
 		return nil
@@ -59,11 +62,13 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 				pane = handle
 			}
 			// A tab handle recorded while the pane was alone goes stale when other
-			// panes join that tab. Ask at kill time; a count that cannot be read is
-			// not proof the tab is the slot's own.
-			if !paneOnly && pane != "" {
+			// panes join that tab. Ask at kill time, also when the agent is gone:
+			// a count that cannot be read is not proof the tab is the slot's own.
+			// Nor is a count of 1 when the slot's pane is not known: the sweep before
+			// a kill can have closed it and left only the pane that joined.
+			if !paneOnly {
 				// A tab herdr says is already gone holds nothing to protect.
-				if n, gone, ok := h.tabPanes(ctx, handle); !gone && (!ok || n != 1) {
+				if n, gone, ok := h.tabPanes(ctx, handle); !gone && (!ok || n != 1 || (pane == "" && !h.loneLeftover(ctx, handle))) {
 					paneOnly = true
 				}
 			}
@@ -80,12 +85,51 @@ func (h *herdr) Kill(ctx context.Context, slot, handle string) error {
 			}
 			return nil
 		},
-		gone: func() presence { return h.probe(ctx, kind, target) },
+		gone: func() presence {
+			if target != "" {
+				return h.probe(ctx, kind, target)
+			}
+			// A tab left open with no known pane of the slot's stays, so its
+			// agents are asked for instead.
+			if failedStatus(ag).State != StatusGone {
+				return presentUnknown
+			}
+			return h.tabAgent(ctx, handle)
+		},
 	})
 	if err != nil {
 		return err
 	}
 	return out.err(slot, "herdr", "tab "+handle)
+}
+
+// panesIn lists the tab's panes; none when the list failed or does not show the
+// tab, so an empty result proves nothing.
+func (h *herdr) panesIn(ctx context.Context, tab string) []herdrPane {
+	panes, err := h.listPanes(ctx)
+	if err != nil {
+		return nil
+	}
+	return slices.DeleteFunc(panes, func(p herdrPane) bool { return p.TabID != tab })
+}
+
+// tabAgent says whether any pane of the tab reports an agent, whatever its name.
+func (h *herdr) tabAgent(ctx context.Context, tab string) presence {
+	panes := h.panesIn(ctx, tab)
+	switch {
+	case len(panes) == 0:
+		return presentUnknown
+	case slices.ContainsFunc(panes, herdrPane.reportsAgent):
+		return presentYes
+	}
+	return presentGone
+}
+
+// loneLeftover is true when the tab's one pane is what a slot leaves behind: an
+// agent, or a bare shell. Anything else is a program someone else runs there.
+func (h *herdr) loneLeftover(ctx context.Context, tab string) bool {
+	panes := h.panesIn(ctx, tab)
+	return len(panes) == 1 && (panes[0].reportsAgent() || h.onlyShells(ctx, panes[0].PaneID))
 }
 
 // CloseWorkspace implements WorkspaceCloser.

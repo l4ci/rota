@@ -38,5 +38,10 @@ func (h *herdr) listPanes(ctx context.Context) ([]herdrPane, error) {
 // agentless is true when herdr reports no agent for the pane and its
 // foreground processes were read and are all shells.
 func (h *herdr) agentless(ctx context.Context, p herdrPane) bool {
-	return p.Agent == "" && (p.Status == "unknown" || p.Status == "") && h.onlyShells(ctx, p.PaneID)
+	return !p.reportsAgent() && h.onlyShells(ctx, p.PaneID)
+}
+
+// reportsAgent is true when herdr names or tracks an agent in the pane.
+func (p herdrPane) reportsAgent() bool {
+	return p.Agent != "" || (p.Status != "unknown" && p.Status != "")
 }
