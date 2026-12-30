@@ -1006,7 +1006,8 @@ var _ SectionEditor = (*Issues)(nil)
 
 // SetSection replaces or adds one section of the issue body, keeping the
 // fields block. The body is read first; a failed read writes nothing. An
-// acceptance section gets its criteria numbered, as at capture.
+// acceptance section gets its criteria numbered, as at capture, and a warning
+// when it has none.
 func (b *Issues) SetSection(ref, name, content string) (bool, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || strings.ContainsAny(name, "\r\n") || strings.HasPrefix(name, "#") {
@@ -1019,14 +1020,22 @@ func (b *Issues) SetSection(ref, name, content string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return b.editBody(is.Key, is.Body, func(d *BodyDoc) (bool, error) {
+	noCriteria := false
+	changed, err := b.editBody(is.Key, is.Body, func(d *BodyDoc) (bool, error) {
 		number := itembody.IsAcceptance(d.Text, name)
 		d.Text = itembody.SetSection(d.Text, name, strings.ReplaceAll(content, "\r\n", "\n"))
 		if number {
 			d.Text, _ = acceptance.Number(d.Text)
+			crits, _ := acceptance.Parse(d.Text)
+			noCriteria = len(crits) == 0
 		}
 		return true, nil
 	})
+	if err == nil && noCriteria {
+		// Legal, but `plan pass` and the merge gate then have nothing to check.
+		b.warn("the acceptance section has no AC-n criteria: only `- [ ]` lines are numbered")
+	}
+	return changed, err
 }
 
 // Status is the read-back of one issue and its comments (IssueBackend.status).

@@ -584,6 +584,37 @@ func TestIssuesSetSection(t *testing.T) {
 	}
 }
 
+// Only checkbox lines get an AC-n id, so an acceptance section without one is
+// written but says that nothing can be marked or gated.
+func TestIssuesSetSectionWarnsWithoutCriteria(t *testing.T) {
+	for _, c := range []struct {
+		name, section, content string
+		editErr                error
+		warns                  int
+	}{
+		{"plain bullets", "Acceptance", "- b.txt says beta", nil, 1},
+		{"heading variant", "acceptance criteria", "- b.txt says beta", nil, 1},
+		{"checkbox", "Acceptance", "- [ ] b.txt says beta", nil, 0},
+		{"mixed", "Acceptance", "- context\n- [ ] b.txt says beta", nil, 0},
+		{"other section", "Pointers", "- b.txt", nil, 0},
+		{"failed write", "Acceptance", "- b.txt says beta", errors.New("edit boom"), 0},
+	} {
+		b, tr := newIssues(t, `{}`, open(1))
+		if c.editErr != nil {
+			tr.Fail = map[string]error{"edit": c.editErr}
+		}
+		var warned []string
+		b.Warn = func(m string) { warned = append(warned, m) }
+		changed, err := b.SetSection("1", c.section, c.content)
+		if !errors.Is(err, c.editErr) || changed != (c.editErr == nil) {
+			t.Errorf("%s: %v, %v", c.name, changed, err)
+		}
+		if len(warned) != c.warns || (c.warns > 0 && !strings.Contains(warned[0], "- [ ]")) {
+			t.Errorf("%s: warnings %q, want %d naming the `- [ ]` form", c.name, warned, c.warns)
+		}
+	}
+}
+
 func TestIssuesReleaseByHandMarksStatus(t *testing.T) {
 	b, _ := newIssues(t, `{}`, open(1, "", "keep"))
 	if won, _, err := b.Claim("1", "alice"); !won || err != nil {
