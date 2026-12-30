@@ -4,11 +4,15 @@
 package ship
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/l4ci/rota/internal/blockedby"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/land"
 	"github.com/l4ci/rota/internal/pystr"
 )
@@ -20,7 +24,7 @@ type PartialError struct {
 }
 
 func (e *PartialError) Error() string {
-	return fmt.Sprintf("the reset already happened (HEAD is now %s), but restoring an item failed: %v", e.Head, e.Err)
+	return fmt.Sprintf("the reset already happened (HEAD is now %s), but restoring the backlog failed: %v", e.Head, e.Err)
 }
 
 func (e *PartialError) Unwrap() error { return e.Err }
@@ -29,8 +33,11 @@ func (e *PartialError) Unwrap() error { return e.Err }
 type UndoOpts struct {
 	Cycle     string // merge commit to undo; "" means the newest cycle merge on base
 	AllowPost bool   // permit commits made after the merge
-	// IDs lists the item IDs whose done lines carry one of the cycle's short
-	// hashes. Nil means none; the backlog stays with the caller. An error
+	// Owns reports whether a path, relative to the work tree root, is a file the
+	// backlog's own writes leave dirty. Nil means none.
+	Owns func(path string) bool
+	// IDs lists the item IDs whose done lines carry one of the short hashes the
+	// reset discards. Nil means none; the backlog stays with the caller. An error
 	// (an unreadable source) refuses the plan: no ids is not the same as unknown ids.
 	IDs func(hashes map[string]bool) ([]string, error)
 }
@@ -45,20 +52,30 @@ type UndoPlan struct {
 	PreShort  string
 	PostCount int // first-parent commits after the merge
 	IDs       []string
+	// Keep lists the backlog files, relative to the work tree root, that
+	// ApplyUndo carries over the reset. Empty unless one of them is dirty.
+	Keep []string
 }
 
 // PlanUndo resolves the cycle merge on base and applies every guard, running
 // only read-only git. cur is the checked-out branch ("" when detached) and
-// dirty reports uncommitted changes; the caller reads both.
-func PlanUndo(g Git, base, cur string, dirty bool, o UndoOpts) (UndoPlan, error) {
+// dirty lists the uncommitted paths, relative to the work tree root; the caller
+// reads both.
+func PlanUndo(g Git, base, cur string, dirty []string, o UndoOpts) (UndoPlan, error) {
 	if cur != base {
 		if cur == "" {
 			cur = "(detached HEAD)"
 		}
 		return UndoPlan{}, &Refusal{By: blockedby.NotOnBaseBranch, Msg: fmt.Sprintf("must run on the base branch (%s), currently on %s", base, cur)}
 	}
-	if dirty {
-		return UndoPlan{}, &Refusal{By: blockedby.DirtyTreeShip, Msg: "uncommitted changes: stash (`git stash`) or commit before running ship undo"}
+	owns := o.Owns
+	if owns == nil {
+		owns = func(string) bool { return false }
+	}
+	if foreign := slices.DeleteFunc(slices.Clone(dirty), owns); len(foreign) > 0 {
+		// By name: a stash of the whole tree also hides the uncommitted done lines.
+		return UndoPlan{}, &Refusal{By: blockedby.DirtyTreeShip, Msg: "uncommitted changes in " + listSome(foreign),
+			Hint: "stash them by name (`git stash push -u -- <path>`) before running ship undo"}
 	}
 
 	var merge, subject string
@@ -124,7 +141,7 @@ func PlanUndo(g Git, base, cur string, dirty bool, o UndoOpts) (UndoPlan, error)
 		p.PostCount = len(strings.Split(post, "\n"))
 	}
 	if p.PostCount > 0 && !o.AllowPost {
-		return UndoPlan{}, &Refusal{By: blockedby.PostMergeCommits, Msg: fmt.Sprintf("%d commit(s) on %s after the cycle merge %s: %s", p.PostCount, base, p.Short, listCommits(post)),
+		return UndoPlan{}, &Refusal{By: blockedby.PostMergeCommits, Msg: fmt.Sprintf("%d commit(s) on %s after the cycle merge %s: %s", p.PostCount, base, p.Short, listSome(strings.Split(post, "\n"))),
 			Hint: "pass --allow-post-merge to discard them, or reset manually first"}
 	}
 
@@ -138,9 +155,10 @@ func PlanUndo(g Git, base, cur string, dirty bool, o UndoOpts) (UndoPlan, error)
 			strings.Join(strings.Split(refs, "\n"), ", "))}
 	}
 
-	// The merge's own hash is what `ship finish --commit <merge>` records.
-	hashes := map[string]bool{p.Short: true}
-	hs, err := out(g, "log", "--pretty=%h", merge+"^1.."+merge+"^2")
+	// Every commit the reset discards: the cycle's own, the merge itself (`ship
+	// finish --commit <merge>` records it) and any later cycle's.
+	hashes := map[string]bool{}
+	hs, err := out(g, "log", "--pretty=%h", merge+"^1.."+base)
 	if err != nil {
 		return UndoPlan{}, err
 	}
@@ -153,6 +171,21 @@ func PlanUndo(g Git, base, cur string, dirty bool, o UndoOpts) (UndoPlan, error)
 		if p.IDs, err = o.IDs(hashes); err != nil {
 			return UndoPlan{}, err
 		}
+	}
+	if len(dirty) > 0 {
+		// All of the backlog or none: a done line and its count can sit on both
+		// sides of a commit, and a reopen needs the two together.
+		changed, err := out(g, "diff", "--name-only", "--no-renames", "-z", merge+"^1", base)
+		if err != nil {
+			return UndoPlan{}, err
+		}
+		p.Keep = slices.Clone(dirty)
+		for _, f := range strings.Split(changed, "\x00") {
+			if owns(f) && !slices.Contains(p.Keep, f) {
+				p.Keep = append(p.Keep, f)
+			}
+		}
+		slices.Sort(p.Keep)
 	}
 	return p, nil
 }
@@ -187,28 +220,71 @@ func latestCycleMerge(g Git, base string) (merge, subject string, err error) {
 	}
 }
 
-// listCommits joins `log --oneline` output into one line, naming at most ten.
-func listCommits(log string) string {
+// listSome joins entries into one line, naming at most ten.
+func listSome(entries []string) string {
 	const most = 10
-	lines := strings.Split(log, "\n")
-	if more := len(lines) - most; more > 0 {
-		lines = append(lines[:most], fmt.Sprintf("and %d more", more))
+	if more := len(entries) - most; more > 0 {
+		entries = append(slices.Clone(entries[:most]), fmt.Sprintf("and %d more", more))
 	}
-	return strings.Join(lines, ", ")
+	return strings.Join(entries, ", ")
 }
 
-// ApplyUndo resets the base branch to the commit before the merge, then
-// calls restore with the plan's item IDs. The caller has already checked out
-// base. A restore failure after the reset is a *PartialError.
-func ApplyUndo(g Git, p UndoPlan, restore func(ids []string) error) error {
-	if _, err := out(g, "reset", "--hard", p.Merge+"^1"); err != nil {
+// ApplyUndo resets the base branch to the commit before the merge, puts the
+// plan's Keep files back as they were, then calls restore with the plan's item
+// IDs. The caller has already checked out base; top is its work tree root. A
+// failure after the reset is a *PartialError.
+func ApplyUndo(g Git, top string, p UndoPlan, restore func(ids []string) error) error {
+	putBack, err := holdFiles(top, p.Keep)
+	if err != nil {
 		return err
 	}
-	if len(p.IDs) > 0 && restore != nil {
-		if err := restore(p.IDs); err != nil {
-			head, _ := out(g, "rev-parse", "--short", "HEAD")
-			return &PartialError{Head: head, Err: err}
-		}
+	if _, err := out(g, "reset", "--hard", p.Merge+"^1"); err != nil {
+		// A reset can fail half way, with some of the files already replaced.
+		return errors.Join(err, putBack())
+	}
+	err = putBack()
+	if err == nil && len(p.IDs) > 0 && restore != nil {
+		err = restore(p.IDs)
+	}
+	if err != nil {
+		head, _ := out(g, "rev-parse", "--short", "HEAD")
+		return &PartialError{Head: head, Err: err}
 	}
 	return nil
+}
+
+// holdFiles reads paths under top; putBack writes each back as it was read and
+// removes the ones that did not exist. One failed file does not stop the rest.
+func holdFiles(top string, paths []string) (putBack func() error, err error) {
+	held := map[string][]byte{}
+	for _, p := range paths {
+		b, err := os.ReadFile(filepath.Join(top, p))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fsio.Unreadable(err)
+		}
+		held[p] = b
+	}
+	return func() error {
+		var errs []error
+		for _, p := range paths {
+			file := filepath.Join(top, p)
+			b, existed := held[p]
+			if !existed {
+				if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+					errs = append(errs, err)
+				}
+				continue
+			}
+			// The reset removes a directory it emptied.
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				errs = append(errs, err)
+			} else if err := fsio.WriteFileAtomic(file, b); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		return errors.Join(errs...)
+	}, nil
 }

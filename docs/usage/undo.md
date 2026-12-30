@@ -8,7 +8,7 @@
 /rota-ship --undo
 ```
 
-With no arguments, `/rota-ship --undo` targets the most recent `merge: ...` commit on the first-parent history of the base branch. The skill prints a preview, asks for confirmation, and only writes after you pick *Apply*. To target an older cycle, invoke the engine directly: `rota ship undo --cycle <hash>` (rare; every commit after that merge, later cycles included, then needs `--allow-post-merge`).
+With no arguments, `/rota-ship --undo` targets the most recent `merge: ...` commit on the first-parent history of the base branch. The skill prints a preview, asks for confirmation, and only writes after you pick *Apply*. To target an older cycle, invoke the engine directly: `rota ship undo --cycle <hash>` (rare; every commit after that merge, later cycles included, then needs `--allow-post-merge`, and the items of those later cycles reopen too).
 
 ## Worked example
 
@@ -64,7 +64,9 @@ Not restored, by design: handoff files (`.rota/handoff/<branch>.md` are gitignor
 
 `/rota-ship --undo` enforces five guards before it will apply anything.
 
-**Clean tree required.** A dirty working tree is refused (exit 4). Commit, stash, or discard your in-flight changes before rolling back; `git reset --hard` cannot run safely otherwise.
+**No uncommitted user changes.** An uncommitted change outside rota's own backlog files is refused (exit 4) and named. Stash it by name (`git stash push -u -- <path>`) or discard it before rolling back; `git reset --hard` cannot run safely otherwise. Do not stash the whole tree: that also hides the uncommitted done line of the cycle, and the item stays completed.
+
+Uncommitted changes in the backlog files are accepted, because closing an item writes them and commits nothing. These files are `.rota/BACKLOG.md`, `.rota/ARCHIVE.md`, `.rota/counters.json`, the item detail files and the milestone files. When one of them is dirty, the whole backlog keeps its current content over the reset, and the preview lists the files. Items you captured after the merge stay, and the result is uncommitted.
 
 **Base branch required.** `/rota-ship --undo` must run on the base branch (whatever [`rota git base`](../reference/cli-helpers.md) returns, usually `main` or `master`). Running from a feature branch refuses with a pointer to switch first.
 
