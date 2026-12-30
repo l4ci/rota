@@ -61,7 +61,7 @@ func (f *rrFake) PRView(_ context.Context, pr int) (tracker.PRInfo, error) {
 	info := tracker.PRInfo{HeadSHA: rrHead}
 	for _, p := range f.PRs {
 		if p.Number == pr {
-			info.Base = p.Base
+			info.Base, info.Head = p.Base, p.Branch
 		}
 	}
 	return info, nil
@@ -533,6 +533,64 @@ func TestIssuesMergePROnMilestoneBase(t *testing.T) {
 			t.Fatalf("F1 state=%s labels=%v, want open without %s", is.State, is.Labels, label)
 		}
 	})
+}
+
+// The merge ends the claim of the merged branch, so a reopened item is free.
+// Every other claim stays: its worker may still be on the item.
+func TestIssuesMergePREndsTheMergedBranchsClaim(t *testing.T) {
+	const branch = "rota/1-one"
+	for _, c := range []struct {
+		name       string
+		claim      string
+		fork       bool
+		hostCloses bool
+		partial    bool
+		commentErr bool
+		wantHeld   bool
+	}{
+		{name: "merged branch", claim: branch},
+		{name: "merged branch, host closed the item", claim: branch, hostCloses: true},
+		{name: "another worker's claim", claim: "ben@3", wantHeld: true},
+		{name: "same branch name in a fork", claim: branch, fork: true, wantHeld: true},
+		{name: "partial slice stays open", claim: branch, partial: true, wantHeld: true},
+		{name: "a failed release does not fail the merge", claim: branch, hostCloses: true, commentErr: true, wantHeld: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b, f := rrBackend(t, rrSeed{Cfg: defaultCfg, Issues: rrIssues(), Comments: rrComments(), PRs: rrPRs(), HostCloses: c.hostCloses})
+			var warned []string
+			b.Warn = func(m string) { warned = append(warned, m) }
+			for i := range f.PRs {
+				if f.PRs[i].Number == 20 {
+					f.PRs[i].Branch, f.PRs[i].SameRepository = branch, !c.fork
+					if c.partial {
+						f.PRs[i].Base = "milestone/M02"
+						f.Fake.Issues[0].Labels = append(f.Fake.Issues[0].Labels, "partial-slice")
+					}
+				}
+			}
+			if won, _, err := b.Claim("1", c.claim); err != nil || !won {
+				t.Fatalf("claim: %v %v", won, err)
+			}
+			if c.commentErr {
+				f.Fake.Fail["add_comment"] = errors.New("comments locked")
+			}
+			res, err := b.MergePRGated(20, nil, nil, stubLander)
+			if err != nil || res.SHA != rrSHA || len(res.Failed) != 0 || len(res.Closed) == 0 != c.partial {
+				t.Fatalf("merge: %+v %v", res, err)
+			}
+			delete(f.Fake.Fail, "add_comment")
+			if (len(warned) != 0) != c.commentErr {
+				t.Fatalf("warnings %q", warned)
+			}
+			if _, err := b.Reopen("1"); err != nil {
+				t.Fatal(err)
+			}
+			won, holder, err := b.Claim("1", "rota/again")
+			if err != nil || won == c.wantHeld || c.wantHeld && holder != c.claim {
+				t.Fatalf("claim after the reopen: won=%v holder=%q err=%v, want held=%v", won, holder, err, c.wantHeld)
+			}
+		})
+	}
 }
 
 func TestIssuesMergePRProofReadError(t *testing.T) {
