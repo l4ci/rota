@@ -214,6 +214,64 @@ func TestWorkStartSweepsSiblings(t *testing.T) {
 	}
 }
 
+// From a tracked subdirectory the verb sweeps, commits and places the worktree
+// as it does from the project root.
+func TestWorkStartFromSubdirectory(t *testing.T) {
+	setup := func(t *testing.T, cfg string) (root, sub string) {
+		root = workRepo(t, cfg)
+		sub = filepath.Join(root, "src")
+		write(t, filepath.Join(sub, "Bar.gd"), "extends Node\n")
+		gittest.Run(t, root, "add", "src/Bar.gd")
+		gittest.Run(t, root, "commit", "-q", "-m", "src")
+		return root, sub
+	}
+	t.Run("sweep", func(t *testing.T) {
+		root, sub := setup(t, "")
+		write(t, filepath.Join(sub, "Bar.gd.import"), "uid://x\n")
+		write(t, filepath.Join(root, ".rota", "designs", "B01.md"), "design\n")
+		d := runOKWith(t, workDeps(""), sub, 0, "work", "start", "B01")
+		if want := []any{"src/Bar.gd.import", ".rota/designs/B01.md"}; !reflect.DeepEqual(list(d, "swept"), want) {
+			t.Fatalf("swept %v, want %v", get(d, "swept"), want)
+		}
+		if out := gittest.Run(t, root, "status", "--porcelain"); out != "" {
+			t.Fatalf("tree still dirty: %q", out)
+		}
+	})
+	t.Run("worktree", func(t *testing.T) {
+		root, sub := setup(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
+		d := runOKWith(t, workDeps(""), sub, 0, "work", "start", "B01")
+		wt := ".claude/worktrees/rota/b01-quick-switch-overlay"
+		if get(d, "worktree") != wt {
+			t.Fatalf("data %v", d)
+		}
+		if _, err := os.Stat(filepath.Join(root, wt, "Foo.gd")); err != nil {
+			t.Fatalf("recorded worktree missing: %v", err)
+		}
+	})
+}
+
+// A project below the repository root keeps its own git.baseBranch and its
+// worktree under the project, where ship merge looks for the recorded path.
+func TestWorkStartNestedProject(t *testing.T) {
+	top := gittest.TempDir(t)
+	gittest.Init(t, top, "main")
+	root := filepath.Join(top, "app")
+	write(t, filepath.Join(root, ".rota", "config.json"), `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}, "git": {"baseBranch": "dev"}}`+"\n")
+	write(t, filepath.Join(root, ".rota", "BACKLOG.md"), "# TODO\n\n## Bugs\n- **[B01] [P1] Quick switch overlay.** x\n\n## Completed\n")
+	write(t, filepath.Join(root, ".gitignore"), ".rota/status.json\n.rota/**/*.lock\n")
+	gittest.Run(t, top, "add", "-A")
+	gittest.Run(t, top, "commit", "-q", "-m", "seed")
+	gittest.Run(t, top, "branch", "dev")
+	d := runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	wt, _ := get(d, "worktree").(string)
+	if get(d, "base") != "dev" || wt != ".claude/worktrees/rota/b01-quick-switch-overlay" {
+		t.Fatalf("data %v", d)
+	}
+	if _, err := os.Stat(filepath.Join(root, wt)); err != nil {
+		t.Fatalf("recorded worktree missing: %v", err)
+	}
+}
+
 func TestWorkStartRefusesUnrelatedPlans(t *testing.T) {
 	for _, key := range []string{"M01-B02", "M01-S01"} {
 		t.Run(key, func(t *testing.T) {
