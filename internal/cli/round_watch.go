@@ -215,7 +215,7 @@ func watchForge(ctx context.Context, c *Ctx, root string, w *watchWarned) roundw
 			continue
 		}
 		if o := reviewStep(c, root, set, s.Name()); o.Pending {
-			out[roundwatch.ReviewKey(s.Name())] = o.Detail
+			out[roundwatch.ReviewKey(s.Name())] = roundwatch.ReviewValue(o.Detail, o.Batch)
 		}
 	}
 	for k, v := range supportSnapshot(ctx, renv, root) {

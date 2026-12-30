@@ -9,8 +9,8 @@ import (
 	"github.com/l4ci/rota/internal/rotastate"
 )
 
-// SeenFile keeps what the support entries said when a watch last returned
-// them, and the escalation timeouts it returned (Env.Seen); it lives beside
+// SeenFile keeps what the support and review entries said when a watch last
+// returned them, and the escalation timeouts it returned (Env.Seen); it lives beside
 // the watch marker.
 const SeenFile = "round-watch-seen.json"
 

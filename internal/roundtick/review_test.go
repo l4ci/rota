@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/round"
 	"slices"
 	"strings"
 	"testing"
@@ -151,12 +152,12 @@ func TestReviewStepManual(t *testing.T) {
 		warned  bool
 	}{
 		{name: "nothing waiting", want: ReviewOutcome{}},
-		{name: "reports without holding", summary: "1 from rev u/9", want: ReviewOutcome{Pending: true, Detail: "1 from rev u/9"}},
+		{name: "reports without holding", summary: "1 from rev u/9", want: ReviewOutcome{Pending: true, Detail: "1 from rev u/9", Batch: "b1"}},
 		{name: "poll failure holds nothing", err: boom, want: ReviewOutcome{}, warned: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, warned := reviewSrc(false)
-			s.Poll = func(context.Context) (string, error) { return tc.summary, tc.err }
+			s.Poll = func(context.Context) (string, string, error) { return tc.summary, tc.want.Batch, tc.err }
 			if got := ReviewStep(context.Background(), s); got != tc.want {
 				t.Fatalf("got %+v want %+v", got, tc.want)
 			}
@@ -205,14 +206,14 @@ func TestPendingSummary(t *testing.T) {
 		{name: "view failure", f: reviewFake{viewErr: boom, notes: note}, s: slot, err: boom},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := PendingSummary(context.Background(), tc.f, tc.s, nil, at)
+			got, _, err := PendingSummary(context.Background(), tc.f, tc.s, nil, at)
 			if got != tc.want || !errors.Is(err, tc.err) {
 				t.Fatalf("got %q, %v want %q, %v", got, err, tc.want, tc.err)
 			}
 		})
 	}
 	// A slot without a PR is not polled for review input.
-	if got, _ := PendingSummary(context.Background(), reviewFake{state: "OPEN", notes: note}, noPR, nil, at); got != "" {
+	if got, _, _ := PendingSummary(context.Background(), reviewFake{state: "OPEN", notes: note}, noPR, nil, at); got != "" {
 		t.Fatalf("slot without a PR reported %q", got)
 	}
 }
@@ -229,10 +230,10 @@ func TestReviewStepAuto(t *testing.T) {
 	}{
 		{name: "nothing", res: RelayResult{Nothing: true}, want: ReviewOutcome{}},
 		{name: "relayed", res: RelayResult{Items: 2, Bounces: 1}, want: ReviewOutcome{Relayed: true, Detail: "2 item(s), bounce 1 of 3 u/9"}},
-		{name: "at the cap", res: RelayResult{Items: 2, AtCap: true}, err: boom, want: ReviewOutcome{Pending: true, Hold: true, Detail: "2 item(s) waiting on u/9; the item is at the bounce cap"}},
+		{name: "at the cap", res: RelayResult{Items: 2, AtCap: true, Batch: "b1"}, err: boom, want: ReviewOutcome{Pending: true, Hold: true, Batch: "b1", Detail: "2 item(s) waiting on u/9; the item is at the bounce cap"}},
 		{name: "poll failed", err: boom, want: ReviewOutcome{Hold: true}, warned: true},
 		{name: "setup failed", setup: boom, want: ReviewOutcome{Hold: true}, warned: true},
-		{name: "relay refused", res: RelayResult{Items: 1}, err: boom, want: ReviewOutcome{Pending: true, Hold: true, Detail: "1 item(s) not relayed u/9: run `rota round review-relay nia` for the error"}, warned: true},
+		{name: "relay refused", res: RelayResult{Items: 1, Batch: "b1"}, err: boom, want: ReviewOutcome{Pending: true, Hold: true, Batch: "b1", Detail: "1 item(s) not relayed u/9: run `rota round review-relay nia` for the error"}, warned: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, warned := reviewSrc(true)
@@ -315,10 +316,10 @@ func TestReviewReadinessOfMapsEveryVerdict(t *testing.T) {
 
 func TestRelayResultOfMarksTheBounceCap(t *testing.T) {
 	capped := &exitcode.Error{Exit: 4, Message: "cap", Data: worker.BlockData{BlockedBy: blockedby.MaxBounces}}
-	if got := RelayResultOf(false, 2, 3, capped); !got.AtCap || got.Items != 2 || got.Bounces != 3 {
+	if got := RelayResultOf(round.Relayed{Items: 2, Bounces: 3, Batch: "b1"}, capped); !got.AtCap || got.Items != 2 || got.Bounces != 3 || got.Batch != "b1" {
 		t.Fatalf("capped = %+v", got)
 	}
-	if got := RelayResultOf(true, 0, 0, errors.New("other")); got.AtCap || !got.Nothing {
+	if got := RelayResultOf(round.Relayed{Nothing: true}, errors.New("other")); got.AtCap || !got.Nothing {
 		t.Fatalf("plain error = %+v", got)
 	}
 }
@@ -335,7 +336,7 @@ func TestPendingSummaryStaleFailVerdict(t *testing.T) {
 		"current head": {"abc1234def", "review verdict FAIL https://github.com/o/r/pull/9"},
 		"unknown head": {"", "review verdict FAIL https://github.com/o/r/pull/9"},
 	} {
-		got, err := PendingSummary(context.Background(), reviewFake{state: "OPEN", head: tc.head}, slot, v, at.Add(-time.Hour))
+		got, _, err := PendingSummary(context.Background(), reviewFake{state: "OPEN", head: tc.head}, slot, v, at.Add(-time.Hour))
 		if err != nil || got != tc.want {
 			t.Errorf("%s: got %q, %v want %q", name, got, err, tc.want)
 		}

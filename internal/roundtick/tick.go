@@ -76,6 +76,8 @@ type ReviewOutcome struct {
 	// caller has already warned.
 	Hold   bool
 	Detail string
+	// Batch names a Pending outcome's input, which Detail only counts.
+	Batch string
 }
 
 // Reviewer is the adapter behind the architecture review. Facts reads the

@@ -220,11 +220,11 @@ func TestWatchForgeReportsReviewInputOnADoneSlot(t *testing.T) {
 	deps := useReviewForge(f)
 	c := &Ctx{Deps: deps, ctx: context.Background(), Stderr: io.Discard}
 	key := roundwatch.ReviewKey("nia")
-	if got := watchForge(context.Background(), c, dir, &watchWarned{})[key]; got != "1 from rev https://github.com/o/r/pull/9" {
+	if got := watchForge(context.Background(), c, dir, &watchWarned{})[key]; got != "1 from rev https://github.com/o/r/pull/9 (batch 2026-10-08T10:00:00Z#n1)" {
 		t.Fatalf("review key %q", got)
 	}
 	// Polling again reports the same thing: nothing consumed the batch.
-	if got := watchForge(context.Background(), c, dir, &watchWarned{})[key]; got != "1 from rev https://github.com/o/r/pull/9" {
+	if got := watchForge(context.Background(), c, dir, &watchWarned{})[key]; got != "1 from rev https://github.com/o/r/pull/9 (batch 2026-10-08T10:00:00Z#n1)" {
 		t.Fatalf("second poll %q", got)
 	}
 	// The worker's own reply and a consumed cursor are not review input.
@@ -442,7 +442,7 @@ func TestWorkerDispatchRelayConsumesWhatItCarried(t *testing.T) {
 		t.Fatalf("relay: %d %s", code, errOut)
 	}
 	handBack(t, dir) // the worker reworks and hands the PR back
-	if got := watchForge(context.Background(), c, dir, &watchWarned{})[key]; got != "1 from rev "+prURL {
+	if got := watchForge(context.Background(), c, dir, &watchWarned{})[key]; got != "1 from rev "+prURL+" (batch 2026-10-08T10:01:00Z#n2)" {
 		t.Fatalf("only the later comment is pending: %q", got)
 	}
 	// With the later comment gone, nothing is pending: the relayed one was consumed.
@@ -584,7 +584,7 @@ func TestWorkerDispatchReviewThroughLeavesUndatedInputPending(t *testing.T) {
 		t.Fatalf("relay: %d %s", code, errOut)
 	}
 	handBack(t, dir)
-	if got := watchForge(context.Background(), c, dir, &watchWarned{})[key]; got != "1 from rev "+prURL {
+	if got := watchForge(context.Background(), c, dir, &watchWarned{})[key]; got != "1 from rev "+prURL+" (batch 0001-01-01T00:00:00Z#n1)" {
 		t.Fatalf("undated input consumed: %q", got)
 	}
 	if got := worker.LoadRegistryTolerant(dir).Slot("w1").ReviewSeen(); got != "" {
