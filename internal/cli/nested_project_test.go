@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -164,5 +165,33 @@ func TestNestedProjectFilesAreNoOptions(t *testing.T) {
 	code, out, errOut := rotaIn(t, wtApp, "test", "run", "fast", "--base", "main", "--json")
 	if want := "ls 'a.go' './--version'"; code != 0 || !strings.Contains(out, want) {
 		t.Errorf("test run: %d %s %s, want %s", code, out, errOut, want)
+	}
+}
+
+// The files rota's backlog verbs leave dirty are swept in a nested project too;
+// those of a project around it are not this project's.
+func TestNestedProjectSweepsItsBacklogFiles(t *testing.T) {
+	app, _ := nestedSlot(t, `"test":{}`)
+	repo := filepath.Dir(app)
+	write(t, filepath.Join(repo, ".rota", "BACKLOG.md"), "# Backlog\n")
+	write(t, filepath.Join(repo, "Foo.gd"), "extends Node\n")
+	gittest.Run(t, repo, "add", ".rota/BACKLOG.md", "Foo.gd")
+	gittest.Run(t, repo, "commit", "-q", "-m", "a project at the top")
+	runOKWith(t, workDeps(""), app, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+	write(t, filepath.Join(repo, "Foo.gd.import"), "x\n") // a tool sibling matches anywhere in the repository
+
+	write(t, filepath.Join(repo, ".rota", "BACKLOG.md"), "# Backlog\n\nedited\n")
+	d := runOKWith(t, workDeps(""), app, ExitFailed, "work", "start", "B08")
+	if !reflect.DeepEqual(list(d, "dirty"), []any{".rota/BACKLOG.md"}) {
+		t.Fatalf("dirty %v, want the other project's backlog only", get(d, "dirty"))
+	}
+	gittest.Run(t, repo, "checkout", "-q", "--", ".rota/BACKLOG.md")
+
+	d = runOKWith(t, workDeps(""), app, 0, "work", "start", "B08")
+	if !reflect.DeepEqual(list(d, "swept"), []any{"Foo.gd.import", "app/.rota/BACKLOG.md"}) {
+		t.Fatalf("swept %v", get(d, "swept"))
+	}
+	if got := gittest.Run(t, repo, "log", "-1", "--format=%s", "main"); got != "chore: record backlog changes" {
+		t.Fatalf("last commit on main %q", got)
 	}
 }

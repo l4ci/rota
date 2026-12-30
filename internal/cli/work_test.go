@@ -503,6 +503,30 @@ func TestWorkStartBranchWithoutEntry(t *testing.T) {
 	}
 }
 
+// The branch may still be checked out in its cycle's worktree: the hinted
+// command must register it there, or the next start cannot check it out.
+func TestWorkStartHintNamesTheWorktree(t *testing.T) {
+	const branch = "rota/b01-quick-switch-overlay"
+	root := workRepo(t, `{"issues": {"source": "file"}, "work": {"isolation": "worktree"}}`)
+	runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	runOKWith(t, workDeps(""), root, 0, "status", "rm", branch) // as ship finish does when the PR opens
+	code, env, _ := rotaRunWith(t, workDeps(""), "--json", "-C", root, "work", "start", "B01")
+	e, _ := env["error"].(*jsonx.Object)
+	if code != ExitRefused || e == nil {
+		t.Fatalf("exit %d: %v", code, env)
+	}
+	hint, _ := get(e, "hint").(string)
+	_, cmd, ok := strings.Cut(hint, "run: rota ")
+	if !ok {
+		t.Fatalf("hint %q", hint)
+	}
+	runOKWith(t, workDeps(""), root, 0, strings.Fields(cmd)...)
+	d := runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+	if get(d, "branch") != branch || get(d, "worktree") != ".claude/worktrees/"+branch {
+		t.Fatalf("data %v", d)
+	}
+}
+
 func TestWorkStartRefusals(t *testing.T) {
 	root := workRepo(t, "")
 	runOKWith(t, workDeps(""), root, ExitUsage, "work", "start")
@@ -630,6 +654,162 @@ func TestWorkStartCutsFromBase(t *testing.T) {
 			}
 		})
 	}
+}
+
+// remoteAhead gives root an origin whose main holds helper.txt, a commit that
+// the local main and refs/remotes/origin/main do not have, as after a PR merge on
+// the forge. It returns the origin's path.
+func remoteAhead(t *testing.T, root string) string {
+	t.Helper()
+	bare := filepath.Join(gittest.TempDir(t), "origin.git")
+	gittest.Run(t, root, "init", "-q", "--bare", "-b", "main", bare)
+	gittest.Run(t, root, "remote", "add", "origin", bare)
+	gittest.Run(t, root, "push", "-q", "origin", "main")
+	gittest.Run(t, root, "fetch", "-q", "origin")
+	other := filepath.Join(gittest.TempDir(t), "other")
+	gittest.Run(t, root, "clone", "-q", bare, other)
+	gittest.Commit(t, other, "landed on the forge", "helper.txt", "x\n")
+	gittest.Run(t, other, "push", "-q", "origin", "main")
+	return bare
+}
+
+// Nothing moves the local base when a PR lands on the forge, so the next cycle
+// starts at the remote base.
+func TestWorkStartCutsFromRemoteBaseAhead(t *testing.T) {
+	const branch = "rota/t01-add-retry"
+	holds := func(t *testing.T, root, ref, path string) bool {
+		t.Helper()
+		return gittest.Run(t, root, "ls-tree", "--name-only", ref, path) == path
+	}
+	for _, isolation := range []string{"branch", "worktree"} {
+		t.Run(isolation, func(t *testing.T) {
+			root := workRepoTwo(t, `{"issues": {"source": "file"}, "work": {"isolation": "`+isolation+`"}}`)
+			remoteAhead(t, root)
+			d := runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+			if get(d, "base") != "main" || !holds(t, root, branch, "helper.txt") {
+				t.Fatalf("the branch lacks what landed on origin/main: %v", d)
+			}
+			// ship measures the cycle from main: what landed is not its work.
+			if got := gittest.Run(t, root, "rev-list", "--count", "main.."+branch); got != "0" {
+				t.Fatalf("%s commits past the base on the new branch", got)
+			}
+			if got := gittest.Run(t, root, "status", "--porcelain", "--untracked-files=no"); got != "" {
+				t.Fatalf("root checkout: %q", got)
+			}
+		})
+	}
+	t.Run("base not checked out", func(t *testing.T) {
+		root := workRepoTwo(t, "")
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+		remoteAhead(t, root)
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+		if !holds(t, root, branch, "helper.txt") || !holds(t, root, "main", "helper.txt") {
+			t.Fatal("the branch or main lacks what landed on origin/main")
+		}
+	})
+	t.Run("base checked out elsewhere", func(t *testing.T) {
+		root := workRepoTwo(t, "")
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+		remoteAhead(t, root)
+		gittest.Run(t, root, "worktree", "add", "-q", filepath.Join(gittest.TempDir(t), "wt"), "main")
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+		if !holds(t, root, branch, "helper.txt") || holds(t, root, "main", "helper.txt") {
+			t.Fatal("want the branch at origin/main, and main left to its work tree")
+		}
+	})
+	t.Run("item removed on the remote base", func(t *testing.T) {
+		root := workRepoTwo(t, "")
+		remoteAhead(t, root)
+		gittest.Run(t, root, "fetch", "-q", "origin")
+		gittest.Run(t, root, "checkout", "-q", "-b", "landed", "origin/main")
+		gittest.Commit(t, root, "drop T01", ".rota/BACKLOG.md", "# TODO\n")
+		gittest.Run(t, root, "push", "-q", "origin", "HEAD:main")
+		gittest.Run(t, root, "checkout", "-q", "main")
+		code, _, stderr := rotaRunWith(t, workDeps(""), "-C", root, "work", "start", "T01")
+		if code != ExitFailed || !strings.Contains(stderr, "the backlog on origin/main does not hold T01") || !strings.Contains(stderr, "git merge origin/main") {
+			t.Fatalf("exit %d: %s", code, stderr)
+		}
+	})
+	for _, from := range []string{"main", "rota/b01-quick-switch-overlay"} {
+		t.Run("sweep from "+from, func(t *testing.T) {
+			root := workRepoTwo(t, "")
+			if from != "main" {
+				runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+			}
+			remoteAhead(t, root)
+			runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+			runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+			if !holds(t, root, branch, "helper.txt") {
+				t.Fatal("the branch lacks what landed on origin/main")
+			}
+			if got := gittest.Run(t, root, "log", "--format=%s", "origin/main..main"); got != "chore: record backlog changes" {
+				t.Fatalf("on main past origin/main: %q, want the sweep only", got)
+			}
+			if got := gittest.Run(t, root, "rev-list", "--count", "main.."+branch); got != "0" {
+				t.Fatalf("%s commits past the base on the new branch", got)
+			}
+		})
+	}
+	// The usual end of a PR cycle: its branch holds the close that landed, and the
+	// next item is captured there. Only the old local base has another BACKLOG.md.
+	t.Run("sweep over a landed backlog change", func(t *testing.T) {
+		root := workRepoTwo(t, "")
+		remoteAhead(t, root)
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+		gittest.Run(t, root, "pull", "-q", "--ff-only", "origin", "main")
+		finishProve(t, root, "B01")
+		gittest.Commit(t, root, "fix [B01]", "b01.txt", "x\n")
+		runOKWith(t, workDeps(""), root, 0, "item", "complete", "B01", "--commit", "HEAD")
+		gittest.Run(t, root, "commit", "-q", "-am", "chore: close B01")
+		gittest.Run(t, root, "push", "-q", "origin", "HEAD:main")
+		runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "T01")
+		if !holds(t, root, branch, "b01.txt") {
+			t.Fatal("the branch lacks what landed on origin/main")
+		}
+	})
+	t.Run("sweep the remote base cannot take", func(t *testing.T) {
+		root := workRepoTwo(t, "")
+		main := gittest.Run(t, root, "rev-parse", "main")
+		remoteAhead(t, root)
+		gittest.Run(t, root, "fetch", "-q", "origin")
+		gittest.Run(t, root, "checkout", "-q", "-b", "landed", "origin/main")
+		gittest.Commit(t, root, "backlog on the forge", ".rota/BACKLOG.md", "# TODO\n\n## Tasks\n- **[T01] Add retry.** landed\n")
+		gittest.Run(t, root, "push", "-q", "origin", "HEAD:main")
+		gittest.Run(t, root, "checkout", "-q", "main")
+		runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+		code, env, stderr := rotaRunWith(t, workDeps(""), "--json", "-C", root, "work", "start", "T01")
+		d, _ := env["data"].(*jsonx.Object)
+		if code != ExitFailed || !reflect.DeepEqual(list(d, "dirty"), []any{".rota/BACKLOG.md"}) || !strings.Contains(stderr, "git merge origin/main") {
+			t.Fatalf("exit %d, %v %s", code, env, stderr)
+		}
+		if got := gittest.Run(t, root, "rev-parse", "main"); got != main {
+			t.Fatalf("main moved to %s", got)
+		}
+	})
+	t.Run("base with own commits", func(t *testing.T) {
+		root := workRepoTwo(t, "")
+		remoteAhead(t, root)
+		gittest.Commit(t, root, "local only", "local.txt", "x\n")
+		code, _, stderr := rotaRunWith(t, workDeps(""), "--json", "-C", root, "work", "start", "T01")
+		if code != 0 || !holds(t, root, branch, "local.txt") || holds(t, root, branch, "helper.txt") {
+			t.Fatalf("exit %d, not cut from main: %s", code, stderr)
+		}
+		if !strings.Contains(stderr, "main and origin/main have diverged") {
+			t.Fatalf("no warning: %q", stderr)
+		}
+	})
+	t.Run("offline", func(t *testing.T) {
+		root := workRepoTwo(t, "")
+		bare := remoteAhead(t, root)
+		if err := os.RemoveAll(bare); err != nil {
+			t.Fatal(err)
+		}
+		code, _, stderr := rotaRunWith(t, workDeps(""), "--json", "-C", root, "work", "start", "T01")
+		if code != 0 || !strings.Contains(stderr, "could not fetch origin/main") {
+			t.Fatalf("exit %d: %q", code, stderr)
+		}
+	})
 }
 
 // With nothing to record on the base, a worktree cycle leaves the root checkout alone.
@@ -1029,7 +1209,7 @@ func TestWorkClassifyListsRenameDestinationsOnly(t *testing.T) {
 	// Staged rename ("R ").
 	gittest.Run(t, root, "mv", "old staged é.txt", "new staged é.txt")
 
-	tool, own, artifacts, user, err := workClassify(context.Background(), testDeps().Repo(root), nil)
+	tool, own, artifacts, user, err := workClassify(context.Background(), testDeps().Repo(root), "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
