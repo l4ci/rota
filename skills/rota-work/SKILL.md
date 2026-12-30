@@ -59,7 +59,7 @@ rota work start --json <ID>[,<ID>...] [--branch <name>]
 One call guards the tree (sweeping tool siblings, rota's own backlog files and the target's fresh design/plan file into `chore:` commits), names the branch `rota/<id>-<slug>`, cuts it or its worktree from the base (`data.base`) per `work.isolation`, registers it, and on a tracker claims each item. An item already in work, `changes-requested` included, resumes its own branch. A rerun changes nothing.
 
 - `items[].claim` `dropped`: another worker or branch holds it; drop it. `ready: false`: warn with `missing`. Tracker: load each item per *Resuming an item* in `references/issue-mode.md`; a `changes-requested` item follows *Handling review feedback* in `references/worker-contract.md`.
-- Exit 1 (`data.dirty`, `data.absent` for an item the base does not hold, or no commit yet: [`sibling-sweep.md`](sibling-sweep.md)) or 3: surface and stop. Exit 4 `exists`: rerun with `--branch`; `active`: rerun without `--branch`; `claimed`: stop; `umbrella`, `round worker`, or a brief with no ID: the step-by-step path in [`umbrella-and-issue-mode.md`](umbrella-and-issue-mode.md).
+- Exit 1 (`data.dirty`, `data.absent` for an item the base does not hold, or no commit yet: [`sibling-sweep.md`](sibling-sweep.md)) or 3: surface and stop. Exit 4 `exists`: rerun with `--branch`; `active`: rerun without `--branch`; `claimed`: stop; `worktree`: you are in another item's worktree, so stop and pass on the hint; `umbrella`, `round worker`, or a brief with no ID: the step-by-step path in [`umbrella-and-issue-mode.md`](umbrella-and-issue-mode.md).
 
 The main session stays at the repo root; subagents `cd` into `data.worktree` (when set) and use absolute paths.
 

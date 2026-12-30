@@ -42,7 +42,7 @@ func statusBranches(t *testing.T, dir string) string {
 }
 
 // A cycle worktree is a second view of the project: it shows and changes the
-// streams of the main checkout, and a cycle started there is the main checkout's.
+// streams of the main checkout.
 func TestCycleWorktreeSharesStatus(t *testing.T) {
 	root, wt := t01Worktree(t)
 	if got := statusBranches(t, wt); got != t01Branch {
@@ -54,23 +54,89 @@ func TestCycleWorktreeSharesStatus(t *testing.T) {
 	if d := runOKWith(t, workDeps(""), wt, 0, "work", "start", "T01"); get(d, "changed") != false || get(d, "branch") != t01Branch {
 		t.Errorf("rerun in the worktree: %v", d)
 	}
-	write(t, filepath.Join(wt, "wip.txt"), "T01 work in progress\n")
-	const b01, b01Tree = "rota/b01-quick-switch-overlay", ".claude/worktrees/rota/b01-quick-switch-overlay"
-	if d := runOKWith(t, workDeps(""), wt, 0, "work", "start", "B01"); get(d, "worktree") != b01Tree {
-		t.Errorf("B01 started from the worktree: %v", d)
-	}
-	if _, err := os.Stat(filepath.Join(root, b01Tree, "Foo.gd")); err != nil {
-		t.Errorf("B01's worktree is not below the main checkout: %v", err)
-	}
-	if got := statusBranches(t, root); got != t01Branch+" "+b01 {
-		t.Errorf("status show in the main checkout: %q", got)
-	}
-	if got := gittest.Run(t, wt, "branch", "--show-current"); got != t01Branch {
-		t.Errorf("T01's worktree moved to %q", got)
-	}
-	runOKWith(t, workDeps(""), wt, 0, "status", "rm", b01)
-	if got := statusBranches(t, root); got != t01Branch {
+	runOKWith(t, workDeps(""), wt, 0, "status", "rm", t01Branch)
+	if got := statusBranches(t, root); got != "" {
 		t.Errorf("after status rm in the worktree the main checkout lists %q", got)
+	}
+}
+
+// Another item's cycle starts in the main checkout, where its files are swept and
+// its branch or worktree is made. From here nothing moves there.
+func TestCycleWorktreeStartsOnlyItsOwnItem(t *testing.T) {
+	refused := func(t *testing.T, root, wt, item string, extra ...string) {
+		t.Helper()
+		state := func() string {
+			return strings.Join([]string{gittest.Run(t, root, "status", "--porcelain", "--branch"), gittest.Run(t, root, "for-each-ref"),
+				gittest.Run(t, root, "worktree", "list"), statusBranches(t, root), gittest.Run(t, wt, "status", "--porcelain", "--branch")}, "\n")
+		}
+		before := state()
+		args := append([]string{"--json", "-C", wt, "work", "start", item}, extra...)
+		code, env, _ := rotaRunWith(t, workDeps(""), args...)
+		d, _ := env["data"].(*jsonx.Object)
+		e, _ := env["error"].(*jsonx.Object)
+		if code != ExitRefused || d == nil || e == nil || get(d, "blockedBy") != "worktree" || get(d, "changed") != false {
+			t.Errorf("%v: exit %d, %v", args, code, env)
+		} else if hint, _ := get(e, "hint").(string); !strings.Contains(hint, "rota -C "+root+" work start "+item) {
+			t.Errorf("%v: hint %q", args, hint)
+		}
+		if after := state(); after != before {
+			t.Errorf("%v changed something:\n%s\nbefore:\n%s", args, after, before)
+		}
+	}
+	for _, isolation := range []string{"branch", "worktree"} {
+		t.Run(isolation, func(t *testing.T) {
+			root, wt := t01Worktree(t)
+			write(t, filepath.Join(root, ".rota", "config.local.json"), `{"work": {"isolation": "`+isolation+`"}}`+"\n")
+			gittest.Run(t, root, "checkout", "-q", "-b", "feature")
+			// B02 is known, and still uncommitted, in the main checkout only.
+			runOKWith(t, workDeps(""), root, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
+			refused(t, root, wt, "B01")
+			refused(t, root, wt, "B02")
+			refused(t, root, wt, "T01,B01")
+			refused(t, root, wt, "B01", "--branch", t01Branch)
+		})
+	}
+	t.Run("in work in the main checkout", func(t *testing.T) {
+		root, wt := t01Worktree(t)
+		write(t, filepath.Join(root, ".rota", "config.local.json"), `{"work": {"isolation": "branch"}}`+"\n")
+		runOKWith(t, workDeps(""), root, 0, "work", "start", "B01")
+		gittest.Run(t, root, "checkout", "-q", "main")
+		refused(t, root, wt, "B01")
+	})
+	t.Run("tracker", func(t *testing.T) {
+		root := workRepo(t, `{"issues": {"source": "github"}, "work": {"isolation": "worktree"}}`)
+		ignoreRuntime(t, root)
+		fake := flowFixture()
+		deps := workDeps("")
+		deps.NewTracker = withTracker(t, fake).NewTracker
+		wt := filepath.Join(root, ".claude", "worktrees", "rota", "9-other")
+		gittest.Run(t, root, "worktree", "add", "-q", "-b", "rota/9-other", wt)
+		if d := runOKWith(t, deps, wt, ExitRefused, "work", "start", "7"); get(d, "blockedBy") != "worktree" {
+			t.Errorf("data %v", d)
+		}
+		if d := runOKWith(t, deps, root, 0, "item", "show", "7"); get(d, "claimedBy") != nil {
+			t.Errorf("the refusal left a claim: %v", d)
+		}
+	})
+}
+
+// ship finish drops the entry when the PR opens. A review that asks for changes
+// is worked on in the same worktree, which is registered as before.
+func TestCycleWorktreeResumesItsClaim(t *testing.T) {
+	root := workRepo(t, `{"issues": {"source": "github"}, "work": {"isolation": "worktree"}}`)
+	ignoreRuntime(t, root)
+	deps := workDeps("")
+	deps.NewTracker = withTracker(t, flowFixture()).NewTracker
+	rel, _ := get(runOKWith(t, deps, root, 0, "work", "start", "7"), "worktree").(string)
+	wt := filepath.Join(root, rel)
+	gittest.Commit(t, wt, "export #7", "export.txt", "x\n")
+	runOKWith(t, deps, root, 0, "status", "rm", "rota/7-add-export")
+	d := runOKWith(t, deps, wt, 0, "work", "start", "7")
+	if get(d, "worktree") != rel || get(d, "isolation") != "worktree" {
+		t.Errorf("data %v", d)
+	}
+	if e, ok := status.Find(root, "rota/7-add-export", ""); !ok || e.Worktree != rel {
+		t.Errorf("status entry %v %v", e, ok)
 	}
 }
 
@@ -93,37 +159,15 @@ func TestWorkStartInAForeignWorktreeLeavesTheMainCheckout(t *testing.T) {
 	}
 }
 
-// Also under branch isolation, a cycle started from a cycle's worktree leaves
-// both checkouts where they are.
-func TestCycleWorktreeStartUnderBranchIsolation(t *testing.T) {
+// A stream recorded without its worktree is still the caller's own.
+func TestCycleWorktreeRerunWithoutRecordedWorktree(t *testing.T) {
 	root, wt := t01Worktree(t)
-	write(t, filepath.Join(root, ".rota", "config.local.json"), `{"work": {"isolation": "branch"}}`+"\n")
-	d := runOKWith(t, workDeps(""), wt, 0, "work", "start", "B01")
-	if get(d, "isolation") != "worktree" || get(d, "worktree") != ".claude/worktrees/rota/b01-quick-switch-overlay" {
+	runOKWith(t, workDeps(""), root, 0, "status", "add", t01Branch, "--items", "T01")
+	if d := runOKWith(t, workDeps(""), wt, 0, "work", "start", "T01"); get(d, "branch") != t01Branch || get(d, "changed") != false {
 		t.Errorf("data %v", d)
 	}
 	if got := gittest.Run(t, root, "branch", "--show-current"); got != "main" {
 		t.Errorf("main checkout moved to %q", got)
-	}
-	if got := gittest.Run(t, wt, "branch", "--show-current"); got != t01Branch {
-		t.Errorf("T01's worktree moved to %q", got)
-	}
-}
-
-// The item is found in the worktree's backlog, but the cycle starts on the base.
-func TestCycleWorktreeStartRefusesItemOnlyThere(t *testing.T) {
-	root, wt := t01Worktree(t)
-	runOKWith(t, workDeps(""), wt, 0, "item", "create", "--kind", "bugs", "--title", "Crash on empty queue", "--tag", "P1", "--desc", "It exits")
-	code, env, _ := rotaRunWith(t, workDeps(""), "--json", "-C", wt, "work", "start", "B02")
-	e, _ := env["error"].(*jsonx.Object)
-	if code != ExitFailed || e == nil {
-		t.Fatalf("exit %d, %v", code, env)
-	}
-	if hint, _ := get(e, "hint").(string); !strings.Contains(hint, "commit it there") || !strings.Contains(hint, "land "+t01Branch) {
-		t.Errorf("hint %q", hint)
-	}
-	if got := gittest.Run(t, root, "branch", "--list", "rota/b02*"); got != "" {
-		t.Errorf("branch created: %s", got)
 	}
 }
 

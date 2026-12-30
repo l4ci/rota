@@ -69,5 +69,5 @@ directory of a cycle you record them from, so the next session, `rota ship merge
 
 > [!IMPORTANT]
 > Don't run `rota init` or `rota config set` from inside a worktree. Those write to
-> `.rota/` and must run in the main worktree. `/rota-work` runs, with or without an argument, are fine
-> in either place.
+> `.rota/` and must run in the main worktree. Start a new item from the main worktree too: inside a cycle's
+> worktree `/rota-work` resumes that cycle's item, and for any other item it stops and names the main worktree.

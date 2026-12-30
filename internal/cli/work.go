@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -78,9 +79,20 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return backlogFail(err)
 		}
+		// A cycle's worktree is for that cycle: another one starts in the main
+		// checkout, which someone else may be working in, so not from here.
+		main := rotatree.StateRoot(root)
+		elsewhere := func(ref string) (Result, error) {
+			return blockedRefusal(nil, blockedby.Worktree,
+				fmt.Sprintf("%s is not the item of this cycle's worktree %s", ref, root),
+				"start it in the main checkout: rota -C "+shlex.Quote(main)+" work start "+shlex.Quote(strings.Join(refs, ",")))
+		}
 		items := make([]*workItem, 0, len(refs))
 		for _, ref := range refs {
 			it, err := be.Get(ref)
+			if main != root && errors.Is(err, backlog.ErrNotFound) {
+				return elsewhere(ref) // captured after this branch was cut
+			}
 			if err != nil {
 				return backlogFail(err)
 			}
@@ -92,15 +104,6 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		ctx := c.Context()
-		holder := "" // the branch whose backlog the items were read from
-		if main := rotatree.StateRoot(root); main != root {
-			// Another cycle's worktree is no place to start one: go on as the main checkout.
-			if holder, err = c.deps().Repo(dir).CurrentBranch(ctx); err != nil {
-				return Result{}, gitErr(err)
-			}
-			holder = workHere(holder)
-			root, dir = main, main
-		}
 		r := c.deps().Repo(dir)
 		isRepo, err := r.IsRepo(ctx)
 		if err != nil {
@@ -157,6 +160,9 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			if err != nil {
 				return Result{}, err
 			}
+			if main != root && (own == "" || own != cur) {
+				return elsewhere(it.id)
+			}
 			if branch == "" {
 				branch = own
 			}
@@ -189,9 +195,6 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		entry, registered := status.Find(root, branch, c.Repo)
 		fresh := !registered && !resumed
 		isolation, worktree := workIsolation(c, root), ""
-		if holder != "" {
-			isolation = "worktree" // the caller is not in the main checkout: do not switch its branch
-		}
 		addWorktree := !registered && isolation == "worktree"
 		if registered {
 			isolation = "branch"
@@ -203,6 +206,9 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			path, found, err := workCheckout(ctx, r, root, top, branch)
 			if err != nil {
 				return Result{}, err
+			}
+			if main != root {
+				path = rotatree.CycleWorktreeRoot + "/" + branch // this worktree, as the main checkout names it
 			}
 			if found {
 				isolation, worktree, addWorktree = "branch", path, false
@@ -248,20 +254,14 @@ func workStart(fs *flag.FlagSet) RunFunc {
 						Failed("uncommitted changes that cannot move from the current checkout to %s (%s); %s", base, strings.Join(stuck, ", "), advice)
 				}
 			}
-			hint := "land "
-			if holder == "" {
-				holder = cur
-			} else {
-				hint = "commit it there if it is not committed, land "
-			}
 			absent, err := workAbsent(ctx, c.deps().Repo(root), be, start, own, items)
 			if err != nil {
 				return Result{}, err
 			}
 			if len(absent) > 0 {
 				return Result{Data: jsonx.Obj("absent", absent, "changed", false)},
-					Failed("the backlog on %s does not hold %s, only %s does", base, strings.Join(absent, ", "), workHere(holder)).
-						WithHint(hint + workHere(holder) + " and update " + base + ", then run work start again")
+					Failed("the backlog on %s does not hold %s, only %s does", base, strings.Join(absent, ", "), workHere(cur)).
+						WithHint("land " + workHere(cur) + " and update " + base + ", then run work start again")
 			}
 		}
 
@@ -292,7 +292,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 
 		swept := []string{}
 		if addWorktree {
-			// Recorded relative to the main checkout, where ship merge resolves it.
+			// Recorded relative to the project root, where ship merge resolves it.
 			worktree = rotatree.CycleWorktreeRoot + "/" + branch
 		}
 		if fresh {
