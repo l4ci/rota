@@ -780,10 +780,10 @@ func IsActive(root, id string) bool {
 }
 
 // CycleIDs lists the item IDs whose done line in BACKLOG.md or ARCHIVE.md
-// under root carries one of the cycle's short hashes, first seen first. A
-// missing file holds no ids; any other read failure is returned
-// (fsio.ErrUnreadable), since a caller must not act on a source it could not read.
-func CycleIDs(root string, hashes map[string]bool) ([]string, error) {
+// under root is accepted by undone, first seen first. A missing file holds no
+// ids; any other read failure is returned (fsio.ErrUnreadable), since a caller
+// must not act on a source it could not read, and so is an error of undone.
+func CycleIDs(root string, undone func(id, hash string) (bool, error)) ([]string, error) {
 	var ids []string
 	seen := map[string]bool{}
 	for _, name := range rotatree.DoneSources() {
@@ -795,7 +795,14 @@ func CycleIDs(root string, hashes map[string]bool) ([]string, error) {
 			return nil, err
 		}
 		for _, l := range scanDone(text) {
-			if l.ID != "" && hashes[l.Hash] && !seen[l.ID] {
+			if l.ID == "" || seen[l.ID] {
+				continue
+			}
+			ok, err := undone(l.ID, l.Hash)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
 				seen[l.ID] = true
 				ids = append(ids, l.ID)
 			}

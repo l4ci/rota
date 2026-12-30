@@ -56,6 +56,8 @@ Re-run [`/rota-work` (no argument)](picking-work.md) and `[F42]` shows up under 
 
 Entries that `/rota-work` already moved to `.rota/ARCHIVE.md` are restored too: the cycle's done lines are found in `## Completed` and in `ARCHIVE.md`, and an archived one is moved out of `ARCHIVE.md` back to its type section. Other `ARCHIVE.md` entries are left alone.
 
+An item also reopens when you rebased the branch after closing it, so that its done line names a commit the rebase replaced. For this, a commit of the cycle must name the item (`[F42]`), and your clone must still have the replaced commit. In another clone, after git has pruned that commit, or when you squashed or reworded it, the item stays completed and the preview does not list it; run `rota item reopen F42` after the undo.
+
 Preserved untouched: the git reflog (the merge commit is still recoverable for 90 days via `git reflog`) and git objects generally. The merged branch's commits stay reachable through the reflog.
 
 Not restored, by design: handoff files (`.rota/handoff/<branch>.md` are gitignored per-developer scratch and were lost when the branch was deleted at merge time), plan files (`.rota/plans/<key>.md` are tracked; `/rota-work` removes a milestone-tagged item's plan when the item ships, and `undo` does not bring it back; recover it from the merge's second parent or the reflog), and the merged branch itself (direct-merge deletes it at ship time). The dry-run preview prints the literal `git branch …` command needed to recreate the branch from `<merge>^2` if you want to keep iterating on the same line of work.
