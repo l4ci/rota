@@ -173,7 +173,7 @@ func TestMigrateConfigScope(t *testing.T) {
 	code, out := textRun(t, "-C", root, "migrate", "config")
 	for _, want := range []string{
 		`delete round.dispatch (equals global; stays "tmux")`,
-		`delete round.accounts (equals default; stays [{"name": "g", "configDir": "/g"}])`,
+		`delete round.accounts (equals default; stays [{"kind": "claude", "name": "g", "dir": "/g"}])`,
 		`delete round.slots (config.local.json already holds it; stays 2)`,
 		`move round.portBase -> config.local.json (stays 21000)`,
 		`move orchestrator.model -> config.local.json (stays "sonnet")`,
@@ -359,6 +359,53 @@ func TestMigrateConfigPreviewMatchesApply(t *testing.T) {
 	sort.Strings(al)
 	if !reflect.DeepEqual(pl, al) || len(pl) < 3 {
 		t.Errorf("preview != apply\npreview:\n%s\napply:\n%s", preview, applied)
+	}
+}
+
+// The scope step plans on what the accounts and merges steps leave in every
+// layer, the global one included, so its preview lines are the ones --apply
+// reports.
+func TestMigrateConfigPreviewScopeSeesEarlierSteps(t *testing.T) {
+	const codex = `{"round":{"codexAccounts":[{"name":"c","codexHome":"/c"}]}}`
+	const command = `{"round":{"workerCommand":"claude --x"}}`
+	for _, tc := range []struct{ name, global, project, local, action, reason string }{
+		{"tracked accounts move", "", codex, "", "move", "machine key"},
+		{"tracked accounts join the local list", "", codex, `{"round":{"opencodeAccounts":[{"name":"o","configDir":"/o"}]}}`, "move", "machine key"},
+		{"tracked accounts equal the global ones", codex, codex, "", "delete", "equals global"},
+		{"tracked command equals the global one", command, command, "", "delete", "equals global"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gdir := isolateGlobal(t)
+			if tc.global != "" {
+				writeFile(t, config.GlobalPath(gdir), tc.global)
+			}
+			root := trackerProject(t, tc.project+"\n")
+			if tc.local != "" {
+				writeFile(t, filepath.Join(root, ".rota", "config.local.json"), tc.local+"\n")
+			}
+			_, pre, _ := rotaRun(t, "--json", "-C", root, "migrate", "config")
+			_, app, _ := rotaRun(t, "--json", "-C", root, "migrate", "config", "--apply")
+			p, _ := jsonx.MarshalCompact(get(dataOf(pre), "scope"))
+			a, _ := jsonx.MarshalCompact(get(dataOf(app), "scope"))
+			if string(p) != string(a) {
+				t.Errorf("preview scope %s\napply scope %s", p, a)
+			}
+			if !strings.Contains(string(a), `"action": "`+tc.action+`", "reason": "`+tc.reason+`"`) {
+				t.Errorf("apply scope %s, want %s (%s)", a, tc.action, tc.reason)
+			}
+		})
+	}
+}
+
+// --keep read off the preview holds the folded account list in config.json.
+func TestMigrateConfigKeepFoldedAccounts(t *testing.T) {
+	isolateGlobal(t)
+	root := trackerProject(t, `{"round":{"codexAccounts":[{"name":"c","codexHome":"/c"}]}}`+"\n")
+	if code, out := textRun(t, "-C", root, "migrate", "config", "--apply", "--keep", "round.accounts"); code != 0 || strings.Contains(out, "move round.accounts") {
+		t.Fatalf("--keep round.accounts: %d %q", code, out)
+	}
+	if cfg := readConfig(t, root); !strings.Contains(cfg, `"dir": "/c"`) {
+		t.Errorf("--keep moved the accounts out of config.json:\n%s", cfg)
 	}
 }
 

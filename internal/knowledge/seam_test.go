@@ -115,6 +115,56 @@ func TestGlossaryImportRefusesInvalidNamesWithoutWriting(t *testing.T) {
 	}
 }
 
+// The reader ends an entry at a paragraph break and at a bullet line, so text
+// that carries one would lose the alias and date lines written after it.
+func TestGlossaryRefusesTextTheReaderCannotParseBack(t *testing.T) {
+	for name, term := range map[string]Term{
+		"definition with a paragraph break": {Definition: "an agent\n\nIt holds one slot.", Aliases: []string{"agent"}},
+		"definition with a bullet line":     {Definition: "an agent\n- **X** — y"},
+		"definition with a stamp closer":    {Definition: "an agent --> b"},
+		"alias with a line break":           {Definition: "d", Aliases: []string{"ok", "a\n\nb"}},
+		"not with a line break":             {Definition: "d", Nots: []string{"a\n\nb"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, km, agents := glossaryNameStore(t)
+			before, block := mustRead(t, km), mustRead(t, agents)
+			term.Name = "Worker"
+			_, changed, err := s.GlossaryWrite(Umbrella, term, false, true)
+			if !errors.Is(err, bulletfmt.ErrInvalid) || changed {
+				t.Errorf("changed=%v err=%v, want ErrInvalid and no change", changed, err)
+			}
+			if mustRead(t, km) != before || mustRead(t, agents) != block {
+				t.Errorf("refused write changed knowledge or instructions:\n%s", mustRead(t, km))
+			}
+		})
+	}
+	for _, row := range []string{"Bad\ta\rb\t\t", "Bad\td --> e\t\t", "Bad\td\tx --> y\t", "Bad\td\t\tx\ry"} {
+		t.Run("import "+row, func(t *testing.T) {
+			s, km, agents := glossaryNameStore(t)
+			before, block := mustRead(t, km), mustRead(t, agents)
+			_, changed, err := s.GlossaryImport(Umbrella, "Good\tvalid\n"+row+"\n", false)
+			if !errors.Is(err, bulletfmt.ErrInvalid) || changed || !strings.Contains(err.Error(), "line 2") {
+				t.Errorf("changed=%v err=%v, want ErrInvalid naming line 2 and no change", changed, err)
+			}
+			if mustRead(t, km) != before || mustRead(t, agents) != block {
+				t.Error("refused batch changed knowledge or instructions")
+			}
+		})
+	}
+}
+
+// A line break at the end of a definition loses nothing: it is trimmed, as
+// knowledge add trims its body.
+func TestGlossaryWriteTrimsTrailingLineBreak(t *testing.T) {
+	s, km, _ := glossaryNameStore(t)
+	if _, _, err := s.GlossaryWrite(Umbrella, Term{Name: "Worker", Definition: "an agent\n\n", Aliases: []string{"agent"}}, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustRead(t, km); !strings.Contains(got, "- **Worker** — an agent\n  - **Aliases:** agent\n") {
+		t.Errorf("trailing break kept:\n%s", got)
+	}
+}
+
 func TestAcceptedGlossaryNamesSurviveLaterWrites(t *testing.T) {
 	for _, name := range []string{"Slot", "  Padded name  ", "Déploiement 日本語", "A:B - C — D", "<tag> [name] #1", "a\tb"} {
 		for _, via := range []string{"write", "import"} {
