@@ -25,7 +25,9 @@ type GateResult struct {
 	Base       string
 	// Issue is the item the gate acted on, resolved once from the target: the
 	// queued record's, else the one the slot held. "" when it cannot be told.
-	Issue  string
+	Issue string
+	// Bundle is the target's other bundled issues that its PR closes.
+	Bundle []string
 	Branch string
 	SHA    string
 	// MergeCommit is set to SHA where SHA names a merge commit rather than the
@@ -104,6 +106,8 @@ type TrainMember struct {
 	// merges it, never a head pushed after the check. ResolvedIssue is the item that
 	// gate resolved, also for an external PR no slot holds.
 	CheckedHead, ResolvedIssue string `json:"-"`
+	// Bundle is the other bundled issues the PR closes, as that gate read them.
+	Bundle []string `json:"-"`
 }
 
 // Issue is the item the member's check-only gate resolved, "" when unknown.
@@ -289,11 +293,21 @@ type IntegrationMember struct {
 	PR     string `json:"pr"`
 	Branch string `json:"branch,omitempty"`
 	Issue  string `json:"issue,omitempty"`
-	Head   string `json:"head"`
+	// Bundle is the other issues the PR closes when its slot held a bundle.
+	Bundle []string `json:"bundle,omitempty"`
+	Head   string   `json:"head"`
 	// Pending is a member whose merge conflicted: an interaction item resolves
 	// it on the branch, and Conflicts are the paths git named.
 	Pending   bool     `json:"pending,omitempty"`
 	Conflicts []string `json:"conflicts,omitempty"`
+}
+
+// Issues is every issue the member's PR closes, the lead first.
+func (m IntegrationMember) Issues() []string {
+	if m.Issue == "" {
+		return nil
+	}
+	return append([]string{m.Issue}, m.Bundle...)
 }
 
 // OntoName is the name of the integration branch this one is stacked on.

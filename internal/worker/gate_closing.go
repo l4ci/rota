@@ -287,6 +287,11 @@ func (runner gateRun) stepCloses(result landing.GateResult, target GateTarget, f
 	in := closesInput{Slot: g.o.Slot, PR: g.pr, Keys: keys, FinalSlice: g.o.FinalSlice, Issues: g.issues, ForgeNumbers: g.forgeNumbers,
 		Source: tracker.ClosingSource{Body: info.Body, Title: info.Title, Branch: info.Head}}
 	in.Forge = g.forge
+	for _, key := range keys[1:] { // an integration train records them with the member
+		if g.issues.ClosesIssue(key, in.Source) {
+			g.res.Bundle = append(g.res.Bundle, key.String())
+		}
+	}
 	out := checkCloses(g.ctx, in)
 	if out.Verdict == landing.GateNotClosing {
 		g.res.SHA, _ = g.git(g.root, "rev-parse", "--short=7", g.headRef)
@@ -352,15 +357,20 @@ func (g *gateRun) landedMemberKeys() (keys []tracker.IssueKey) {
 		return nil
 	}
 	for _, m := range g.o.Integration.Members {
-		key, ok := tracker.ParseKey(m.Issue)
-		if _, numbered := key.Number(); !ok || numbered {
+		var ended []tracker.IssueKey
+		for _, id := range m.Issues() {
+			if key, ok := tracker.ParseKey(id); ok && key.Project() != "" {
+				ended = append(ended, key)
+			}
+		}
+		if len(ended) == 0 {
 			continue
 		}
 		if held, err := g.isAncestor(g.root, m.Head, g.verified); err != nil || !held {
-			g.res.Warnings = append(g.res.Warnings, fmt.Sprintf("ISSUE-OPEN %s — %s merged, but it is not proven to hold member %s, so %s stays open", g.o.Slot, g.pr, m.Target, key.Ref()))
+			g.res.Warnings = append(g.res.Warnings, fmt.Sprintf("ISSUE-OPEN %s — %s merged, but it is not proven to hold member %s, so these stay open: %s", g.o.Slot, g.pr, m.Target, refList(ended)))
 			continue
 		}
-		keys = append(keys, key)
+		keys = append(keys, ended...)
 	}
 	return keys
 }
