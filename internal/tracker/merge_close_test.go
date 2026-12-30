@@ -84,7 +84,7 @@ func TestCloseAfterMerge(t *testing.T) {
 						t.Errorf("state = %q, want closed", issue.State)
 					}
 					if state == "open" {
-						if issue.StateReason != CloseCompleted || len(issue.Comments) != 1 || issue.Comments[0].Body != "Closed by rota: https://example.test/pr/9 merged." {
+						if issue.StateReason != CloseCompleted || len(issue.Comments) != 1 || issue.Comments[0].Body != "Closed by rota: https://example.test/pr/9 merged.\n\n<!-- rota:done -->" {
 							t.Errorf("closed issue: reason %q, comments %+v", issue.StateReason, issue.Comments)
 						}
 					} else if len(issue.Comments) != 0 {

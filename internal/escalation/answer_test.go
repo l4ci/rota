@@ -16,6 +16,8 @@ func TestIsAnswer(t *testing.T) {
 		{"html comment that is not rota's", "ok <!-- note -->", true},
 		{"rota escalation marker", "**rota escalation e1**: q\n<!-- rota:escalation e1 -->", false},
 		{"other rota marker", "Claimed by dana\n<!-- rota:claim dana -->", false},
+		{"plain claim of a key tracker", "Claimed by nia@4", false},
+		{"prose that opens like a claim", "Claimed by nobody in particular", true},
 		{"marker mid-body", "hello\n<!-- rota:comment feedback -->\nmore", false},
 	} {
 		if got := IsAnswer(c.body); got != c.want {
@@ -37,6 +39,7 @@ func TestFindAnswer(t *testing.T) {
 		{"answer after", []tracker.Comment{cm("9", "m: early"), esc, cm("11", "m: yes")}, "11", true, true},
 		{"first of several wins", []tracker.Comment{esc, cm("11", "m: one"), cm("12", "m: two")}, "11", true, true},
 		{"skips rota comments", []tracker.Comment{esc, cm("11", "<!-- rota:claim x -->\nClaimed"), cm("12", "two")}, "12", true, true},
+		{"skips a plain claim", []tracker.Comment{esc, cm("11", "Claimed by nia@4"), cm("12", "two")}, "12", true, true},
 		{"before escalation ignored", []tracker.Comment{cm("9", "m: early"), esc}, "", false, true},
 		{"rota marker never answers", []tracker.Comment{esc, cm("11", "m: x\n<!-- rota:escalation e2 -->"), cm("12", "m: real")}, "12", true, true},
 		{"no answer", []tracker.Comment{esc, cm("11", "<!-- rota:comment feedback -->\nnote")}, "", false, true},

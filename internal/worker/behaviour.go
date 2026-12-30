@@ -13,6 +13,7 @@ import (
 
 	"github.com/l4ci/rota/internal/backlog"
 	"github.com/l4ci/rota/internal/itembody"
+	"github.com/l4ci/rota/internal/marker"
 	"github.com/l4ci/rota/internal/proc"
 	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/strutil"
@@ -395,6 +396,8 @@ func (g *gateRun) commentBehaviour(ref string, pass bool, n int, transcript, pat
 	if cut {
 		fmt.Fprintf(&b, "Truncated; the full transcript is %s on the gate host.\n", path)
 	}
+	// The marker keeps the review poll from relaying rota's own transcript.
+	b.WriteString("\n" + marker.Line("behaviour"))
 	if _, err := g.forge.AddMRNote(g.ctx, num, b.String()); err != nil {
 		g.res.Warnings = append(g.res.Warnings, fmt.Sprintf("BEHAVIOUR-COMMENT %s — the behaviour run's comment on PR %s did not post: %v", g.o.Slot, g.prNum, err))
 	}

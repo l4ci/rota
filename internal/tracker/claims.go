@@ -24,6 +24,13 @@ func claimOf(body string) (string, bool) {
 	return id, true
 }
 
+// IsPlainClaim reports whether body is a claim comment of a key tracker, which
+// rota posts without a marker, so marker.Has cannot tell it from a person's.
+func IsPlainClaim(body string) bool {
+	_, ok := claimOf(body)
+	return ok
+}
+
 // claimComments keeps claims as plain comments on a tracker with no claim
 // record of its own. The adapter supplies only the comment fetch and delete;
 // the claim rules (earliest comment of an id holds its place, a drop takes
