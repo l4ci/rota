@@ -518,7 +518,12 @@ func setupSuggestions(c *Ctx, dir, proj string, given map[string]string) (defs m
 		switch {
 		case stored:
 			defs[p.Key] = cur.Value
-			if hasSig && sig.Value != cur.Value {
+			switch {
+			case !hasSig || sig.Value == cur.Value:
+			case p.Key == "issues.source" && sig.Value == "file":
+				// The forge CLI is not ready: no reason to leave a stored tracker.
+				delete(sigs, p.Key)
+			default:
 				sigs[p.Key] = setupSignal{sig.Value, fmt.Sprintf("%s; current %s in %s", sig.Evidence, cur.Value, cur.Evidence)}
 			}
 		case hasGlobal:
@@ -646,7 +651,7 @@ func setupList(defs map[string]string, sigs map[string]setupSignal) Result {
 		qs = append(qs, q)
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", "answer with: rota setup --set <key>=<value> (repeatable); rota setup --yes takes the suggestions, else the defaults")
+	lines = append(lines, "", "answer with: rota setup --set <key>=<value> (repeatable); rota setup --yes takes the defaults shown")
 	return Result{Data: jsonx.Obj("questions", qs), Text: strings.Join(lines, "\n")}
 }
 

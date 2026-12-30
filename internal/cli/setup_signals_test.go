@@ -204,6 +204,44 @@ func TestSetupListKeepsSuggestionsAfterInit(t *testing.T) {
 	check(out, "ship.review", "light", "")
 }
 
+// A forge CLI that is not ready is no reason to leave the tracker a project
+// already uses, so "file" is suggested only while nothing better is stored.
+func TestSetupListKeepsStoredTrackerWithoutForgeCLI(t *testing.T) {
+	for name, opts := range map[string]signalOpts{
+		"missing":    {},
+		"signed out": {onPath: []string{"gh"}, authRC: 1},
+	} {
+		for _, source := range []string{"github", "jira"} {
+			t.Run(name+"/"+source, func(t *testing.T) {
+				dir := signalRepo(t, "git@github.com:acme/x.git")
+				writeFile(t, filepath.Join(dir, ".rota", "config.json"), `{"issues":{"source":"`+source+`"}}`)
+				code, out, _ := signalRunWith(t, dir, opts, "--list", "--json")
+				if code != 0 {
+					t.Fatalf("exit %d: %s", code, out)
+				}
+				if got, ev, has := sugg(t, out, "issues.source"); has {
+					t.Errorf("suggestion = %q (%s), want none", got, ev)
+				}
+				if got := str(listQuestion(t, out, "issues.source"), "default"); got != source {
+					t.Errorf("default = %q, want the stored %q", got, source)
+				}
+			})
+		}
+	}
+}
+
+// --yes keeps a stored value over a differing suggestion, so the footer names
+// the defaults the list shows.
+func TestSetupListFooterNamesDefaults(t *testing.T) {
+	code, out, _ := signalRun(t, t.TempDir(), nil, "--list")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if want := "rota setup --yes takes the defaults shown"; !strings.Contains(out, want) {
+		t.Errorf("footer lacks %q:\n%s", want, out)
+	}
+}
+
 // A stored value beats the global one, so the global neither replaces the
 // project signal nor stops its probe.
 func TestSetupListStoredBeatsGlobal(t *testing.T) {
