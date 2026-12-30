@@ -40,7 +40,7 @@ func backlogCommands() []*Command {
 		{Name: "status", Summary: "active work streams", Subs: []*Command{
 			{Name: "add", Fence: fenceAllowed, Summary: "record an active work stream", Repo: true, Verb: statusAdd},
 			{Name: "rm", Fence: fenceAllowed, Summary: "end a work stream and drop its handoff note", Repo: true, Verb: statusRm},
-			{Name: "show", Fence: fenceAllowed, ReadOnly: true, Summary: "which repo a branch's stream is in", Repo: true, Verb: statusShow},
+			{Name: "show", Fence: fenceAllowed, ReadOnly: true, Summary: "the active streams, or one branch's stream", Repo: true, Verb: statusShow},
 			{Name: "handoff", Fence: fenceAllowed, ReadOnly: true, Summary: "path of a branch's handoff note", Repo: true, Verb: statusHandoff},
 		}},
 		{Name: "refactor", Summary: "refactor cycle bookkeeping", Subs: []*Command{
@@ -592,12 +592,24 @@ func statusRm(fs *flag.FlagSet) RunFunc {
 
 func statusShow(fs *flag.FlagSet) RunFunc {
 	return func(c *Ctx, args []string) (Result, error) {
-		if err := argCount(args, 1, 1, "status show takes one branch"); err != nil {
+		if err := argCount(args, 0, 1, "status show takes at most one branch"); err != nil {
 			return Result{}, err
 		}
 		root, err := backlogScope(c)
 		if err != nil {
 			return Result{}, err
+		}
+		if len(args) == 0 {
+			entries, lines := []any{}, []string{}
+			for _, e := range status.Entries(root) {
+				if c.Repo != "" && e.Repo != c.Repo {
+					continue
+				}
+				entries = append(entries, jsonx.Obj("branch", e.Branch, "repo", nullStr(e.Repo), "items", e.Items,
+					"worktree", nullStr(e.Worktree), "startedAt", e.StartedAt))
+				lines = append(lines, strings.Join([]string{e.Branch, dash(e.Repo), dash(strings.Join(e.Items, ",")), dash(e.Worktree), dash(e.StartedAt)}, "\t"))
+			}
+			return Result{Data: jsonx.Obj("entries", entries), Text: strings.Join(lines, "\n")}, nil
 		}
 		branch := args[0]
 		e, ok := status.Find(root, branch, c.Repo)

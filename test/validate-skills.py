@@ -417,11 +417,11 @@ def prose_rules():
     CALLOUT = "**always manual** — never auto-invoked, regardless of `autonomy.level`"
     # handoff / feature-branch guard calls
     r += [has("skills/rota-work/no-argument-mode.md", "rota status handoff", "must call rota status handoff"),
-          has(sk("ship"), "rota git guard feature-branch", "must call rota git guard feature-branch"),
+          has(sk("ship"), "rota git guard feature-branch <branch>", "must pass the branch to rota git guard feature-branch: a worktree cycle ships from the base checkout"),
           has(sk("pause"), "rota git guard feature-branch", "must call rota git guard feature-branch")]
     # map / backlog touchpoints
     r += [has(sk("work"), r"rota map stats --cap|rota map index", "has no map touchpoint", True),
-          has("skills/rota-work/no-argument-mode.md", "rota backlog stale", "missing the stale-summary call"),
+          has("skills/rota-work/no-argument-mode.md", "rota backlog stale --kind", "the stale-summary call must pass the mandatory --kind"),
           has(sk("capture"), "Subsystem:", "missing the Subsystem field")]
     # config verbs and the positional-args doc (F09, F78)
     r += [has(sk("ship"), "rota config set", "missing rota config set call"),

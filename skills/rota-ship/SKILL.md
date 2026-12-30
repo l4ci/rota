@@ -52,8 +52,10 @@ Read `.rota/config.json` (`rota config show`):
 
 ## Step 1 — Branch Check
 
+`<branch>` is the one `/rota-work` handed over or the user named, else the current branch (`git rev-parse --abbrev-ref HEAD`). A `work.isolation: worktree` cycle ships from the repo root, which stays on the base branch.
+
 ```bash
-rota git guard feature-branch
+rota git guard feature-branch <branch>
 ```
 
 Exit 1 (`data.reason` `base` or `detached`): pass the message through and stop.

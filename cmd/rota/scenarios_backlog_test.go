@@ -674,7 +674,9 @@ func suiteBacklog(t *testing.T) {
 			check: eqCheck("data.active", false)},
 		scn{name: "status-show/repo-unregistered", goOnly: true, want: 3, fx: umbFx, argv: j("status", "show", "feat/x", "--repo", "nope")},
 		scn{name: "status-show/no-hv", goOnly: true, want: 3, fx: fx{noHV: true}, argv: j("status", "show", "b")},
-		scn{name: "status-show/no-branch", goOnly: true, want: 2, argv: j("status", "show")},
+		scn{name: "status-show/no-branch-lists-all", goOnly: true, want: 0, fx: st(stTwo), argv: j("status", "show"),
+			check: both(eqCheck("data.entries.0.branch", "feat/x"), eqCheck("data.entries.0.worktree", "../wt-x"))},
+		scn{name: "status-show/two-branches", goOnly: true, want: 2, argv: j("status", "show", "a", "b")},
 	)
 
 	// ---- status handoff

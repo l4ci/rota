@@ -160,7 +160,7 @@ exit codes and repo scope: [verb contract](../contributing/contract/README.md).
 |---|---|
 | `rota status add <branch> --items <csv> [--worktree <path> \| --repos <csv> --worktrees <csv>] [--if-absent]` | record an active work stream; in umbrella mode `--repos` names the sub-repos and `--worktrees` gives one path per name |
 | `rota status rm <branch>` | end a work stream and drop its handoff note |
-| `rota status show <branch>` | which repo a branch's stream is in |
+| `rota status show [<branch>]` | every active stream (branch, repo, items, worktree, start time), or one branch's stream |
 | `rota status handoff <branch> [--canonical]` | path of a branch's handoff note |
 
 ## `rota work`
