@@ -14,6 +14,7 @@ import (
 	"github.com/l4ci/rota/internal/stamp"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,8 +70,26 @@ func entryOf(o *jsonx.Object) Entry {
 // Entries lists the active entries of status.json; a missing or corrupt file,
 // or an "active" that is not a list, gives none. Entries that are not
 // objects are skipped.
-func Entries(root string) []Entry {
-	doc, ok := fsio.LoadJSON(Path(root), nil).(*jsonx.Object)
+func Entries(root string) []Entry { return entriesIn(Path(root)) }
+
+// Unread lists the entries in root's own status.json that no verb reads, because
+// root uses the main checkout's file and that one does not have them. file is
+// their path. Rota wrote them before cycle worktrees shared the file.
+func Unread(root string) (file string, left []Entry) {
+	if file = rotatree.File(root, rotatree.StatusFile); file == Path(root) {
+		return file, nil
+	}
+	shared := Entries(root)
+	for _, e := range entriesIn(file) {
+		if !slices.ContainsFunc(shared, func(s Entry) bool { return s.Branch == e.Branch && s.Repo == e.Repo }) {
+			left = append(left, e)
+		}
+	}
+	return file, left
+}
+
+func entriesIn(path string) []Entry {
+	doc, ok := fsio.LoadJSON(path, nil).(*jsonx.Object)
 	if !ok {
 		return nil
 	}
@@ -254,7 +273,7 @@ func Find(root, branch, repo string) (Entry, bool) {
 var ErrEscapes = errors.New("branch name escapes .rota/handoff")
 
 // HandoffPath is the canonical handoff note path, relative to the project
-// root with forward slashes: .rota/handoff/<branch>[@<repo>].md. A "/" in the
+// root (rotatree.StateRoot) with forward slashes: .rota/handoff/<branch>[@<repo>].md. A "/" in the
 // branch stays literal.
 func HandoffPath(branch, repo string) (string, error) {
 	name := branch
@@ -269,7 +288,7 @@ func HandoffPath(branch, repo string) (string, error) {
 }
 
 func isFile(root, rel string) bool {
-	fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+	fi, err := os.Stat(filepath.Join(rotatree.StateRoot(root), filepath.FromSlash(rel)))
 	return err == nil && fi.Mode().IsRegular()
 }
 
@@ -310,7 +329,7 @@ func RemoveHandoff(root, branch, repo string) (removed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	p := filepath.Join(root, filepath.FromSlash(rel))
+	p := filepath.Join(rotatree.StateRoot(root), filepath.FromSlash(rel))
 	if _, err := os.Lstat(p); err != nil {
 		return false, nil
 	}

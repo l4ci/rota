@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/l4ci/rota/internal/blockedby"
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/cycle"
+	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
 	ms "github.com/l4ci/rota/internal/milestone"
@@ -58,7 +60,7 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		if len(refs) == 0 {
 			return Result{}, Usage("work start needs an item ID")
 		}
-		root, err := backlogScope(c)
+		root, err := statusScope(c)
 		if err != nil {
 			return Result{}, err
 		}
@@ -77,9 +79,20 @@ func workStart(fs *flag.FlagSet) RunFunc {
 		if err != nil {
 			return backlogFail(err)
 		}
+		// A cycle's worktree is for that cycle: another one starts in the main
+		// checkout, which someone else may be working in, so not from here.
+		main := rotatree.StateRoot(root)
+		elsewhere := func(ref string) (Result, error) {
+			return blockedRefusal(nil, blockedby.Worktree,
+				fmt.Sprintf("%s is not the item of this cycle's worktree %s", ref, root),
+				"start it in the main checkout: rota -C "+shlex.Quote(main)+" work start "+shlex.Quote(strings.Join(refs, ",")))
+		}
 		items := make([]*workItem, 0, len(refs))
 		for _, ref := range refs {
 			it, err := be.Get(ref)
+			if main != root && errors.Is(err, backlog.ErrNotFound) {
+				return elsewhere(ref) // captured after this branch was cut
+			}
 			if err != nil {
 				return backlogFail(err)
 			}
@@ -147,6 +160,9 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			if err != nil {
 				return Result{}, err
 			}
+			if main != root && (own == "" || own != cur) {
+				return elsewhere(it.id)
+			}
 			if branch == "" {
 				branch = own
 			}
@@ -191,6 +207,9 @@ func workStart(fs *flag.FlagSet) RunFunc {
 			if err != nil {
 				return Result{}, err
 			}
+			if main != root {
+				path = rotatree.CycleWorktreeRoot + "/" + branch // this worktree, as the main checkout names it
+			}
 			if found {
 				isolation, worktree, addWorktree = "branch", path, false
 				if path != "" {
@@ -226,9 +245,23 @@ func workStart(fs *flag.FlagSet) RunFunc {
 					return Result{}, err
 				}
 				if len(stuck) > 0 {
+					advice := "commit or stash them before running /rota-work"
+					if slices.ContainsFunc(stuck, func(p string) bool { return slices.Contains(own, p) }) {
+						// A commit here alone would leave the captured item off the base.
+						advice = "commit them here, then land " + workHere(cur) + " and update " + base + " before running /rota-work"
+					}
 					return Result{Data: jsonx.Obj("dirty", stuck, "changed", false)},
-						Failed("uncommitted changes that cannot move from the current checkout to %s (%s); commit or stash them before running /rota-work", base, strings.Join(stuck, ", "))
+						Failed("uncommitted changes that cannot move from the current checkout to %s (%s); %s", base, strings.Join(stuck, ", "), advice)
 				}
+			}
+			absent, err := workAbsent(ctx, c.deps().Repo(root), be, start, own, items)
+			if err != nil {
+				return Result{}, err
+			}
+			if len(absent) > 0 {
+				return Result{Data: jsonx.Obj("absent", absent, "changed", false)},
+					Failed("the backlog on %s does not hold %s, only %s does", base, strings.Join(absent, ", "), workHere(cur)).
+						WithHint("land " + workHere(cur) + " and update " + base + ", then run work start again")
 			}
 		}
 
@@ -560,6 +593,51 @@ func workStuck(ctx context.Context, r git.Repo, root, base, start string, tool, 
 		}
 	}
 	return stuck, nil
+}
+
+// workHere names the branch cur for a message, also on a detached HEAD.
+func workHere(cur string) string {
+	if cur == "" {
+		return "the current checkout"
+	}
+	return cur
+}
+
+// workAbsent is the kept items that a branch cut from start would not hold,
+// counting the swept files own, which are committed there first. Only items in
+// files that git tracks can differ between commits. r.Dir is the project root.
+func workAbsent(ctx context.Context, r git.Repo, be backlog.Backend, start string, own []string, items []*workItem) ([]string, error) {
+	if be.Capabilities().IssueIDs {
+		return nil, nil
+	}
+	prefix, _, err := r.Output(ctx, "rev-parse", "--show-prefix")
+	if err != nil {
+		return nil, gitErr(err)
+	}
+	primary := rotatree.Rel(rotatree.BacklogFile)
+	if tracked, _, err := r.Output(ctx, "ls-files", "--", primary); err != nil {
+		return nil, gitErr(err)
+	} else if tracked == "" && !slices.Contains(own, prefix+primary) {
+		return nil, nil
+	}
+	var corpus strings.Builder
+	for _, name := range rotatree.DoneSources() {
+		var text string
+		var err error
+		if rel := prefix + rotatree.Rel(name); slices.Contains(own, rel) {
+			text, _ = fsio.ReadText(rotatree.File(r.Dir, name))
+		} else if text, _, err = r.Output(ctx, "show", start+":"+rel); err != nil {
+			return nil, gitErr(err)
+		}
+		corpus.WriteString(text + "\n")
+	}
+	var absent []string
+	for _, id := range workIDs(workKept(items)) {
+		if _, _, ok := backlog.FindOrigin(corpus.String(), id); !ok {
+			absent = append(absent, id)
+		}
+	}
+	return absent, nil
 }
 
 // workArtifactNames is "design", "plan" or "design and plan" for paths.

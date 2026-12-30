@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/keepstate"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/status"
 )
 
@@ -206,5 +207,5 @@ func workNotePath(f HandoffFacts) string {
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(f.Root, filepath.FromSlash(rel))
+	return filepath.Join(rotatree.StateRoot(f.Root), filepath.FromSlash(rel))
 }

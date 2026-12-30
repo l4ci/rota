@@ -51,19 +51,23 @@ See [running work](running-work.md) for the full `/rota-work` lifecycle.
 
 ## How status.json stays consistent
 
-Both sessions write to the same `.rota/status.json` in the main worktree,
-but each owns different entries (one per active branch), so they don't
+Both sessions write to the same `.rota/status.json` in the main worktree, also when a session
+runs inside a cycle's worktree `.claude/worktrees/<branch-name>`, but each owns different entries (one per active branch), so they don't
 conflict under normal operation. `/rota-work` (no argument) in a third terminal sees both
 streams as "In Progress" and skips those items. If it runs while another `/rota-work` is
 mid-update, the last writer wins; the next run reconciles drift by validating status
 against actual git state. See [picking work](picking-work.md).
 
-Review verdicts and file-backend proof rows also live in the main worktree's `.rota/`, whichever
-directory you record them from, so `rota ship merge` and `rota ship finish` see them.
+A worktree you made elsewhere, one that Claude Code made for a session or agent, and a round worker's slot under `.worktrees/`, keep a `status.json` of their own.
+Older rota versions also kept one inside each cycle worktree. If it still lists a stream the main
+worktree does not have, rota names the file and the stream and leaves the file alone.
+
+`/rota-pause` notes for a cycle's branch, review verdicts and file-backend proof rows also live in the main worktree's `.rota/`, whichever
+directory of a cycle you record them from, so the next session, `rota ship merge` and `rota ship finish` see them.
 
 ## Caveats
 
 > [!IMPORTANT]
 > Don't run `rota init` or `rota config set` from inside a worktree. Those write to
-> `.rota/` and must run in the main worktree. `/rota-work` runs, with or without an argument, are fine
-> in either place.
+> `.rota/` and must run in the main worktree. Start a new item from the main worktree too: inside a cycle's
+> worktree `/rota-work` resumes that cycle's item, and for any other item it stops and names the main worktree.

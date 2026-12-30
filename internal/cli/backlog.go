@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"github.com/l4ci/rota/internal/itemid"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -16,6 +18,7 @@ import (
 	"github.com/l4ci/rota/internal/jsonx"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/repos"
+	"github.com/l4ci/rota/internal/rotatree"
 	"github.com/l4ci/rota/internal/stale"
 	"github.com/l4ci/rota/internal/status"
 )
@@ -68,7 +71,7 @@ func backlogList(fs *flag.FlagSet) RunFunc {
 		if err := argCount(args, 0, 0, "backlog list takes no positional arguments"); err != nil {
 			return Result{}, err
 		}
-		root, err := backlogScope(c)
+		root, err := statusScope(c)
 		if err != nil {
 			return Result{}, err
 		}
@@ -484,6 +487,26 @@ func summaryVerb(fs *flag.FlagSet) RunFunc {
 
 // ---- status ----------------------------------------------------------------------
 
+// statusScope is backlogScope for the verbs that read or write work streams. It
+// names the streams an older rota left in a cycle worktree's own status.json.
+func statusScope(c *Ctx) (string, error) {
+	root, err := backlogScope(c)
+	if err != nil {
+		return "", err
+	}
+	file, left := status.Unread(root)
+	if len(left) == 0 {
+		return root, nil
+	}
+	names := make([]string, len(left))
+	for i, e := range left {
+		names[i] = e.Branch + " (" + strings.Join(e.Items, ",") + ")"
+	}
+	c.Warn("%s lists work streams that rota no longer reads there: %s; record one in the main checkout with rota status add <branch> --items <IDs> [--worktree <absolute path>], or delete the file",
+		file, strings.Join(names, ", "))
+	return root, nil
+}
+
 func statusAdd(fs *flag.FlagSet) RunFunc {
 	items := fs.String("items", "", "item IDs, comma-separated")
 	worktree := fs.String("worktree", "", "worktree path (one repo)")
@@ -495,7 +518,7 @@ func statusAdd(fs *flag.FlagSet) RunFunc {
 			return Result{}, err
 		}
 		branch := args[0]
-		root, err := backlogScope(c)
+		root, err := statusScope(c)
 		if err != nil {
 			return Result{}, err
 		}
@@ -566,7 +589,7 @@ func statusRm(fs *flag.FlagSet) RunFunc {
 		if err := argCount(args, 1, 1, "status rm takes one branch"); err != nil {
 			return Result{}, err
 		}
-		root, err := backlogScope(c)
+		root, err := statusScope(c)
 		if err != nil {
 			return Result{}, err
 		}
@@ -595,7 +618,7 @@ func statusShow(fs *flag.FlagSet) RunFunc {
 		if err := argCount(args, 0, 1, "status show takes at most one branch"); err != nil {
 			return Result{}, err
 		}
-		root, err := backlogScope(c)
+		root, err := statusScope(c)
 		if err != nil {
 			return Result{}, err
 		}
@@ -627,7 +650,7 @@ func statusHandoff(fs *flag.FlagSet) RunFunc {
 		if err := argCount(args, 1, 1, "status handoff takes one branch"); err != nil {
 			return Result{}, err
 		}
-		root, err := backlogScope(c)
+		root, err := statusScope(c)
 		if err != nil {
 			return Result{}, err
 		}
@@ -638,6 +661,17 @@ func statusHandoff(fs *flag.FlagSet) RunFunc {
 		p, exists, err := status.Handoff(root, branch, c.Repo, *canonical)
 		if err != nil {
 			return Result{}, Usage("%s", err.Error())
+		}
+		if main := rotatree.StateRoot(root); main != root {
+			if p != "" {
+				p = filepath.Join(main, filepath.FromSlash(p)) // the caller stands in the worktree
+			}
+			if rel, err := status.HandoffPath(branch, c.Repo); err == nil {
+				own := filepath.Join(root, filepath.FromSlash(rel))
+				if _, err := os.Stat(own); err == nil {
+					c.Warn("%s is a handoff note that rota no longer reads there; move it to %s", own, filepath.Join(main, filepath.FromSlash(rel)))
+				}
+			}
 		}
 		return Result{Data: jsonx.Obj("branch", branch, "path", nullStr(p), "exists", exists), Text: p}, nil
 	}

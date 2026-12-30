@@ -26,6 +26,10 @@ const WorktreeRoot = ".worktrees"
 // work.isolation worktree, one per branch; gitignored like WorktreeRoot.
 const CycleWorktreeRoot = ".claude/worktrees"
 
+// legacySlotRoot is where slot worktrees lived before WorktreeRoot; a pool may
+// still hold some there.
+const legacySlotRoot = CycleWorktreeRoot + "/rota-worker"
+
 // DirName is the state directory at a project root.
 const DirName = ".rota"
 
@@ -214,6 +218,44 @@ func workTree(dir string) (top, sub, main string) {
 	return top, sub, main
 }
 
+// StateRoot is the project whose work streams root shows and changes: its
+// status.json and its handoff notes. A cycle's worktree is a second view of the
+// main checkout's project. Any other worktree keeps its own state: a round slot
+// must neither show nor change the streams of the orchestrator's checkout, and
+// Claude Code's own worktrees beside the cycles belong to another session.
+func StateRoot(root string) string {
+	main := MainRoot(root)
+	if main == root {
+		return root
+	}
+	top, _, _ := workTree(root)
+	rel, err := filepath.Rel(main, top)
+	branch, below := strings.CutPrefix(filepath.ToSlash(rel), CycleWorktreeRoot+"/")
+	if err != nil || !below || strings.HasPrefix(CycleWorktreeRoot+"/"+branch, legacySlotRoot+"/") || worktreeBranch(top) != branch {
+		return root
+	}
+	return main
+}
+
+// worktreeBranch is the branch checked out in the linked worktree at top, also
+// while a rebase has detached its HEAD; "" when there is none. A cycle's
+// worktree is the one whose path below CycleWorktreeRoot is its branch.
+func worktreeBranch(top string) string {
+	raw, _ := os.ReadFile(filepath.Join(top, ".git"))
+	pointer, ok := strings.CutPrefix(string(raw), "gitdir: ")
+	if !ok {
+		return ""
+	}
+	gitDir := pointerPath(top, pointer)
+	for _, name := range []string{"HEAD", "rebase-merge/head-name", "rebase-apply/head-name"} {
+		raw, _ := os.ReadFile(filepath.Join(gitDir, name))
+		if b, ok := strings.CutPrefix(strings.TrimPrefix(strings.TrimSpace(string(raw)), "ref: "), "refs/heads/"); ok {
+			return b
+		}
+	}
+	return ""
+}
+
 // sameDir reports whether a and b are one directory, as with a symlinked .rota/.
 func sameDir(a, b string) bool {
 	ia, errA := os.Stat(a)
@@ -237,7 +279,7 @@ func Workers(root string) string { return File(root, WorkersFile) }
 func Repos(root string) string { return File(root, ReposFile) }
 
 // Status is the status.json runtime file.
-func Status(root string) string { return File(root, StatusFile) }
+func Status(root string) string { return File(StateRoot(root), StatusFile) }
 
 // Verdicts is the review verdict store. Every worktree shares it: a FAIL
 // recorded in one must block a merge run from the main checkout.
