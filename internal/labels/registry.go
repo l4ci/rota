@@ -105,7 +105,7 @@ func definitions() []definition {
 		fixed(TypeTask, "A maintenance or supporting task.", "c5def5", "type", "issues.labels.types.task", "item create; migrate", "backlog type", "type change"),
 		family(PriorityPrefix, "Bug priority; lower numbers are more urgent.", "d93f0b", "priority", "issues.labels.priorityPrefix", "item create; migrate", "backlog ordering", "priority change", "0", "1", "2", "3"),
 		family(SizePrefix, "Feature implementation size.", "0052cc", "size", "issues.labels.sizePrefix", "item create; migrate", "backlog; round tier; review depth", "size change", "Major", "Minor", "Cosmetic"),
-		open(OnMilestonePrefix, "Work merged into a milestone branch and awaiting release.", "0052cc", "milestone", "merge gate", "cross-milestone dependency checks; release", "milestone release cleanup"),
+		open(OnMilestonePrefix, "Work merged into a milestone branch and awaiting release.", "0052cc", "milestone", "merge gate; ship pr-merge", "cross-milestone dependency checks; release", "milestone release cleanup"),
 		open(ClaimPrefix, "Worker and machine holding an open issue.", "1d76db", "claim", "item claim", "round claim arbitration; doctor", "release, return or completed merge"),
 		family(HarnessPrefix, "Harness selected for this issue.", "5319e7", "routing", "", "maintainer; round assign", "round worker selection", "explicit routing change", HarnessNames()...),
 		open(ModelPrefix, "Model selected for this issue.", "5319e7", "routing", "maintainer", "round worker selection", "explicit routing change"),

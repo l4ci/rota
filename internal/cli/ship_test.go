@@ -673,6 +673,50 @@ func TestShipPRMergeRefused(t *testing.T) {
 	}
 }
 
+// Closing by hand without the milestone label would hide that the work is not
+// on main, so the hint names the label first.
+func TestShipPRMergeMilestoneLabelFailureHint(t *testing.T) {
+	f := a8Fixture()
+	for i := range f.prs {
+		f.prs[i].Base = "milestone/M01"
+	}
+	f.Fake.Fail = map[string]error{"add_labels": &tracker.Error{Kind: tracker.KindFailed, Code: 1, Message: "no label access"}}
+	o := trRunIn(t, f, "", "--json", "ship", "pr-merge", "10")
+	if o.code != 1 || !strings.Contains(o.stdout+o.stderr, "--add on-milestone/M01, then rota item complete") {
+		t.Fatalf("result %+v", o)
+	}
+	if is := f.Fake.Issues[0]; is.State != "open" {
+		t.Fatalf("issue 1 %+v", is)
+	}
+}
+
+// An open partial slice survives a milestone merge: the verb says which item
+// and why, in text and in the envelope.
+func TestShipPRMergeNamesPartialSliceLeftOpen(t *testing.T) {
+	for _, mode := range []string{"", "--json"} {
+		f := a8Fixture()
+		for i := range f.prs {
+			f.prs[i].Base = "milestone/M01"
+		}
+		f.Fake.Issues[0].Labels = append(f.Fake.Issues[0].Labels, "partial-slice")
+		args := []string{"ship", "pr-merge", "10"}
+		if mode != "" {
+			args = append([]string{mode}, args...)
+		}
+		o := trRunIn(t, f, "", args...)
+		out := o.stderr
+		if mode != "" {
+			out = o.stdout
+		}
+		if o.code != 0 || !strings.Contains(out, "1 stays open: it is labelled partial-slice") {
+			t.Errorf("%q: %+v", mode, o)
+		}
+		if is := f.Fake.Issues[0]; is.State != "open" {
+			t.Errorf("%q: issue 1 %+v", mode, is)
+		}
+	}
+}
+
 // A request the forge accepted but could not confirm is no refusal: the verb
 // says so and claims nothing about whether the merge landed.
 func TestShipPRMergeUnconfirmed(t *testing.T) {

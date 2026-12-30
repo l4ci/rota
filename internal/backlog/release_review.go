@@ -8,7 +8,9 @@ import (
 
 	"github.com/l4ci/rota/internal/config"
 	"github.com/l4ci/rota/internal/exitcode"
+	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/marker"
+	ms "github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/pystr"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
@@ -102,6 +104,8 @@ type MergeResult struct {
 	Unproven []ItemRef
 	// Failed lists the linked items whose close failed after the merge landed.
 	Failed []ItemFailure
+	// LeftOpen lists the partial slices a milestone merge did not close.
+	LeftOpen []ItemRef
 	// Refusal is the approver's refusal: nothing merged.
 	Refusal *exitcode.Refusal
 }
@@ -110,6 +114,8 @@ type MergeResult struct {
 type ItemFailure struct {
 	ID  string
 	Err error
+	// Label must be on the item before it closes; empty off a milestone branch.
+	Label string
 }
 
 // ItemRef is an item as an issue ID plus its type letter.
@@ -125,9 +131,10 @@ func (r ItemRef) Ref() string { return r.Type + r.ID }
 // linked item without proof stops the merge, flips to changes-requested with a
 // feedback comment, and the result lists it as Unproven. Otherwise the PR
 // merges and the linked items the host left open close as done with the merge
-// sha. An unknown PR (items nil only) or item wraps ErrNotFound; a merge the
-// lander refuses comes back as its own error. approve is the B1 and B3 merge
-// gates (nil: none).
+// sha. On a milestone branch each item is labelled before it closes, and an
+// open partial slice stays open, as in the worker gate. An unknown PR (items
+// nil only) or item wraps ErrNotFound; a merge the lander refuses comes back
+// as its own error. approve is the B1 and B3 merge gates (nil: none).
 func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lander Lander) (MergeResult, error) {
 	pt, err := b.prTracker()
 	if err != nil {
@@ -237,13 +244,27 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 	}
 	// The PR is merged: from here an error must not hide the SHA. Try every
 	// item and report which closed and which did not.
-	var closed []string
+	var closed, leftOpen []string
 	var failed []ItemFailure
+	label := ms.LandedLabel(info.Base)
 	for _, ref := range linked {
 		is, id, err := b.require(ref)
 		if err != nil {
-			failed = append(failed, ItemFailure{ID: ref[1:], Err: err}) // the spelling Closed has: ref is "F12", linked by refTag
+			failed = append(failed, ItemFailure{ID: ref[1:], Err: err, Label: label}) // the spelling Closed has: ref is "F12", linked by refTag
 			continue
+		}
+		if label != "" {
+			if is.State == "open" && tracker.HasLabel(b.Tracker, is.Labels, labels.PartialSlice) {
+				leftOpen = append(leftOpen, id)
+				continue
+			}
+			// Label first: a closed item without it reads as work on main.
+			if !tracker.HasLabel(b.Tracker, is.Labels, label) {
+				if err := b.Tracker.AddLabels(b.ctx(), is.Key, []string{label}, true); err != nil {
+					failed = append(failed, ItemFailure{ID: id[1:], Err: err, Label: label})
+					continue
+				}
+			}
 		}
 		if is.State == "open" {
 			in := CompleteInput{Commit: strutil.ShortSHA(sha), Reason: "done"}
@@ -258,12 +279,12 @@ func (b *Issues) MergePRGated(pr int, items []string, approve MergeApprover, lan
 			_, err = b.applyState(is, "") // the host closed it on merge; it leaves the state label behind
 		}
 		if err != nil {
-			failed = append(failed, ItemFailure{ID: id[1:], Err: err})
+			failed = append(failed, ItemFailure{ID: id[1:], Err: err, Label: label})
 			continue
 		}
 		closed = append(closed, id)
 	}
-	return MergeResult{SHA: sha, Closed: itemRefs(closed), Failed: failed}, nil
+	return MergeResult{SHA: sha, Closed: itemRefs(closed), Failed: failed, LeftOpen: itemRefs(leftOpen)}, nil
 }
 
 // itemRefs splits "F12" spellings into ID and type.
@@ -517,6 +538,9 @@ func (u *Umbrella) MergePRGated(pr int, items []string, approve MergeApprover, l
 	}
 	for i := range res.Unproven {
 		res.Unproven[i].ID = qualifyID(name, res.Unproven[i].ID)
+	}
+	for i := range res.LeftOpen {
+		res.LeftOpen[i].ID = qualifyID(name, res.LeftOpen[i].ID)
 	}
 	for i := range res.Failed {
 		res.Failed[i].ID = qualifyID(name, res.Failed[i].ID)

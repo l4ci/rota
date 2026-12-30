@@ -16,6 +16,7 @@ import (
 	"github.com/l4ci/rota/internal/fsio"
 	"github.com/l4ci/rota/internal/git"
 	"github.com/l4ci/rota/internal/jsonx"
+	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/land"
 	"github.com/l4ci/rota/internal/proof"
 	"github.com/l4ci/rota/internal/pystr"
@@ -538,6 +539,9 @@ func shipPRMerge(fs *flag.FlagSet) RunFunc {
 			closed = append(closed, r.ID)
 			lines = append(lines, "closed "+r.Ref())
 		}
+		for _, r := range merged.LeftOpen {
+			c.Warn("%s stays open: it is labelled %s; remove the label before its final slice merges", r.ID, labels.PartialSlice)
+		}
 		if len(merged.Failed) > 0 {
 			// The PR is merged; only the bookkeeping is unfinished. Say so,
 			// keep the SHA and exit failed so the caller finishes the close.
@@ -549,6 +553,9 @@ func shipPRMerge(fs *flag.FlagSet) RunFunc {
 			e := Failed("PR %s merged as %s but %d linked item(s) did not close: %s",
 				args[0], merged.SHA, len(failed), strings.Join(failed, ", "))
 			e.Hint = "the PR is merged; close the listed items with rota item complete"
+			if label := merged.Failed[0].Label; label != "" { // one base, so one label for all
+				e.Hint = "the PR is merged; for each listed item run rota issues label <id> --add " + label + ", then rota item complete"
+			}
 			return Result{Data: jsonx.Obj("pr", pr, "merged", true, "sha", merged.SHA, "closed", closed, "failed", failed, "changed", true),
 				Text: strings.Join(lines, "\n")}, e
 		}

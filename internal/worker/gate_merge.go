@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/l4ci/rota/internal/git"
-	"github.com/l4ci/rota/internal/labels"
 	"github.com/l4ci/rota/internal/land"
 	"github.com/l4ci/rota/internal/land/forgeconfirm"
 	"github.com/l4ci/rota/internal/landing"
+	"github.com/l4ci/rota/internal/milestone"
 	"github.com/l4ci/rota/internal/strutil"
 	"github.com/l4ci/rota/internal/tracker"
 	"strconv"
@@ -273,8 +273,8 @@ func (g *gateRun) skipPartialSlice(issueLabels []string) bool {
 // whether every close succeeded, allowing the caller to sweep claim labels;
 // milestone closes also release each successful issue's labels independently.
 func (g *gateRun) closeMerged(src tracker.ClosingSource) bool {
-	if id, ok := strings.CutPrefix(g.o.Base, "milestone/"); ok && id != "" && g.issues != nil {
-		return g.closeOnMilestone(src, labels.OnMilestonePrefix+id)
+	if label := milestone.LandedLabel(g.o.Base); label != "" && g.issues != nil {
+		return g.closeOnMilestone(src, label)
 	}
 	mc, ok := g.issues.(tracker.MergeCloser)
 	if !ok {

@@ -347,7 +347,7 @@ func (f *a8Forge) PRView(_ context.Context, number int) (tracker.PRInfo, error) 
 			if head == "" {
 				head = "feedface00000000000000000000000000000001"
 			}
-			return tracker.PRInfo{Head: pr.Branch, HeadSHA: head}, nil
+			return tracker.PRInfo{Head: pr.Branch, HeadSHA: head, Base: pr.Base}, nil
 		}
 	}
 	return tracker.PRInfo{}, nil

@@ -57,8 +57,14 @@ func (f *rrFake) PRFiles(context.Context, int) ([]string, error) { return nil, n
 const rrHead = "feedface00000000000000000000000000000001"
 
 // PRView is not recorded: the parity scenarios key on the Python call list.
-func (f *rrFake) PRView(context.Context, int) (tracker.PRInfo, error) {
-	return tracker.PRInfo{HeadSHA: rrHead}, nil
+func (f *rrFake) PRView(_ context.Context, pr int) (tracker.PRInfo, error) {
+	info := tracker.PRInfo{HeadSHA: rrHead}
+	for _, p := range f.PRs {
+		if p.Number == pr {
+			info.Base = p.Base
+		}
+	}
+	return info, nil
 }
 
 func (f *rrFake) PRMerge(_ context.Context, pr int, o tracker.MergeOpts) (string, error) {
@@ -473,6 +479,62 @@ func TestIssuesMergePR(t *testing.T) {
 	}
 }
 
+// A PR that lands on milestone/<id> is not on main yet: its items carry
+// on-milestone/<id>, the only thing the cross-milestone check trusts on a
+// closed issue.
+func TestIssuesMergePROnMilestoneBase(t *testing.T) {
+	const label = "on-milestone/M02"
+	seed := func(t *testing.T, base string, hostCloses bool) (*Issues, *rrFake) {
+		b, f := rrBackend(t, rrSeed{Cfg: defaultCfg, Issues: rrIssues(), Comments: rrComments(), PRs: rrPRs(), HostCloses: hostCloses})
+		for i := range f.PRs {
+			f.PRs[i].Base = base
+		}
+		return b, f
+	}
+	for _, c := range []struct {
+		name, base string
+		hostCloses bool
+		want       bool
+	}{
+		{"milestone base", "milestone/M02", false, true},
+		{"already closed", "milestone/M02", true, true},
+		{"normal base", "main", false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b, f := seed(t, c.base, c.hostCloses)
+			res, err := b.MergePRGated(20, nil, nil, stubLander)
+			if err != nil || len(res.Closed) != 1 || len(res.Failed) != 0 {
+				t.Fatalf("merge: %+v %v", res, err)
+			}
+			if is := rrIssue(f, 1); is.State != "closed" || slices.Contains(is.Labels, label) != c.want {
+				t.Fatalf("F1 state=%s labels=%v, want closed, %s=%v", is.State, is.Labels, label, c.want)
+			}
+		})
+	}
+	t.Run("label failure leaves the item open", func(t *testing.T) {
+		b, f := seed(t, "milestone/M02", false)
+		f.Fake.Fail["add_labels"] = errors.New("no label access")
+		res, err := b.MergePRGated(20, nil, nil, stubLander)
+		if err != nil || res.SHA != rrSHA || len(res.Closed) != 0 || len(res.Failed) != 1 || res.Failed[0].ID != "1" {
+			t.Fatalf("merge: %+v %v", res, err)
+		}
+		if is := rrIssue(f, 1); is.State != "open" {
+			t.Fatalf("F1 closed without its label: %+v", is)
+		}
+	})
+	t.Run("partial slice stays open", func(t *testing.T) {
+		b, f := seed(t, "milestone/M02", false)
+		f.Fake.Issues[0].Labels = append(f.Fake.Issues[0].Labels, "partial-slice")
+		res, err := b.MergePRGated(20, nil, nil, stubLander)
+		if err != nil || res.SHA != rrSHA || len(res.Closed) != 0 || len(res.Failed) != 0 || len(res.LeftOpen) != 1 || res.LeftOpen[0].Ref() != "F1" {
+			t.Fatalf("merge: %+v %v", res, err)
+		}
+		if is := rrIssue(f, 1); is.State != "open" || slices.Contains(is.Labels, label) {
+			t.Fatalf("F1 state=%s labels=%v, want open without %s", is.State, is.Labels, label)
+		}
+	})
+}
+
 func TestIssuesMergePRProofReadError(t *testing.T) {
 	b, f := rrOne(t)
 	want := errors.New("proof comments unavailable")
@@ -780,6 +842,20 @@ func TestIssuesMergePRReportsMergeWhenAnItemCloseFails(t *testing.T) {
 	}
 	if len(res.Failed) != 1 || res.Failed[0].ID != "1" || res.Failed[0].Err == nil {
 		t.Fatalf("failed %+v", res.Failed)
+	}
+}
+
+// In an umbrella a partial slice left open is qualified like the closed ones.
+func TestUmbrellaMergePRQualifiesLeftOpenItems(t *testing.T) {
+	u, f := rrUmbrella(t)
+	u.Scope = "gl"
+	for i := range f["gl"].PRs {
+		f["gl"].PRs[i].Base = "milestone/M02"
+	}
+	f["gl"].Fake.Issues[0].Labels = append(f["gl"].Fake.Issues[0].Labels, "partial-slice")
+	res, err := u.MergePRGated(25, nil, nil, stubLander)
+	if err != nil || len(res.Closed) != 1 || res.Closed[0].ID != "gl:2" || len(res.LeftOpen) != 1 || res.LeftOpen[0].ID != "gl:1" {
+		t.Fatalf("merge: %+v %v", res, err)
 	}
 }
 
