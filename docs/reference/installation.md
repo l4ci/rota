@@ -26,7 +26,7 @@ Needs [Homebrew](https://brew.sh) (macOS or Linux). See [verifying a release](#v
 
 ### Install script
 
-No Homebrew? This works on any linux or macOS machine.
+No Homebrew? This works on any supported Linux or macOS machine.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/l4ci/rota/main/install.sh | sh
