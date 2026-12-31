@@ -126,7 +126,7 @@ Two inputs behave differently from Python, on purpose:
 
 ## Build and packaging
 
-- The Go module is `github.com/l4ci/rota`, at the repo root. Releases are 0.x, so the path has no `/vN` suffix; Go requires one only from v2 on. Code lives in `cmd/rota` and `internal/`, uses only the standard library, and builds with Go 1.22.
+- The Go module is `github.com/l4ci/rota`, at the repo root. Releases are 0.x, so the path has no `/vN` suffix; Go requires one only from v2 on. Code lives in `cmd/rota` and `internal/`, uses only the standard library, and builds with Go 1.27.
 - Users get the binary from `install.sh` (a `curl | sh` script that checks the download against `checksums.txt` and fails closed) or from the Homebrew tap `l4ci/tap`. `go install` works but is not advertised. `rota skills install` then puts the skills in place.
 - `.goreleaser.yaml` builds linux and darwin, amd64 and arm64, as bare binaries named `rota_<os>_<arch>`, tarballs, and `checksums.txt`. There is no Windows build, because the sidecar lock uses `flock`.
 - The binary carries the skills and the `references/` they cite, and `rota skills install` copies them for Claude Code and Codex (F6a, #230; see the verb contract's "F6a: embedded skills"). The `bin/rota` launcher is gone, so no verb downloads a binary at run time. A Claude Code plugin still ships (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`): it carries the skills from the release tag, and its one own skill, `/rota:rota-install` (`plugin/skills/rota-install/`), installs the binary at the plugin's version through Homebrew or `install.sh` when the user runs it.

@@ -20,7 +20,7 @@ import (
 
 func runCancelled(t *testing.T, ctx context.Context, dir string, args ...string) (int, string, string) {
 	t.Helper()
-	chdirForTest(t, dir)
+	t.Chdir(dir)
 	var so, se bytes.Buffer
 	code := runWithContext(ctx, testTree(), recordingDeps(), args, strings.NewReader(""), &so, &se)
 	return code, so.String(), se.String()

@@ -119,7 +119,7 @@ func TestInterruptedConnectRemoveExits130(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	e.d.Keychain = func() connections.Store { return &cancelKeychain{cancel: cancel} }
-	chdirForTest(t, t.TempDir())
+	t.Chdir(t.TempDir())
 	var so, se bytes.Buffer
 	if code := runWithContext(ctx, Tree(), e.d, []string{"connect", "remove", "work"}, strings.NewReader(""), &so, &se); code != ExitInterrupted {
 		t.Errorf("exit %d, want %d; %q", code, ExitInterrupted, se.String())
@@ -145,7 +145,7 @@ func TestInterruptedReviewDepthExits130(t *testing.T) {
 		}
 		return proc.Result{Stdout: "[]"}, nil
 	}, func(n string) (string, error) { return "/fake/" + n, nil })}
-	chdirForTest(t, root)
+	t.Chdir(root)
 	var so, se bytes.Buffer
 	if code := runWithContext(ctx, Tree(), deps, []string{"review", "depth", "nia/6-small", "--json"}, strings.NewReader(""), &so, &se); code != ExitInterrupted {
 		t.Errorf("exit %d, want %d; %q %q", code, ExitInterrupted, so.String(), se.String())

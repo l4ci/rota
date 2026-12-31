@@ -14,6 +14,8 @@ The agent reads [install.md](https://github.com/l4ci/rota/blob/main/install.md) 
 
 ## 📦 The binary
 
+The binary runs on Linux and on macOS 13 (Ventura) or later, on amd64 and arm64.
+
 ### Homebrew
 
 ```bash
