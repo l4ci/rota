@@ -25,13 +25,25 @@ func TestResolveLinkTimeWins(t *testing.T) {
 }
 
 func TestResolveFromBuildInfo(t *testing.T) {
-	bi := &debug.BuildInfo{Main: debug.Module{Version: "v5.0.0"}, Settings: []debug.BuildSetting{
-		{Key: "vcs.revision", Value: "0123456789abcdef"},
-		{Key: "vcs.time", Value: "2026-10-02T10:00:00Z"},
-	}}
-	got := resolve("", "", "", bi)
-	if got.Version != "5.0.0" || got.Commit != "0123456" || got.Date != "2026-10-02T10:00:00Z" {
+	// `go install <module>@v5.0.0` builds from the module cache: no VCS stamp.
+	got := resolve("", "", "", &debug.BuildInfo{Main: debug.Module{Version: "v5.0.0"}})
+	if got.Version != "5.0.0" || got.Commit != "" || got.Date != "" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// Go stamps a version from Git into a checkout build. It is not a release, on a
+// tagged commit either.
+func TestResolveCheckoutBuildIsDev(t *testing.T) {
+	for _, v := range []string{"v5.0.0", "v5.0.0+dirty", "v5.0.1-0.20261002100000-0123456789ab", "(devel)"} {
+		bi := &debug.BuildInfo{Main: debug.Module{Version: v}, Settings: []debug.BuildSetting{
+			{Key: "vcs.revision", Value: "0123456789abcdef"},
+			{Key: "vcs.time", Value: "2026-10-02T10:00:00Z"},
+		}}
+		got := resolve("", "", "", bi)
+		if got.Version != "dev" || got.Commit != "0123456" || got.Date != "2026-10-02T10:00:00Z" {
+			t.Errorf("%s: got %+v", v, got)
+		}
 	}
 }
 
