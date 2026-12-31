@@ -289,7 +289,7 @@ func knAdd(fs *flag.FlagSet) RunFunc {
 		}
 		normSha, err := knowledge.NormalizeSha(*sha)
 		if err != nil {
-			return Result{}, Usage(err.Error())
+			return Result{}, Usage("%s", err)
 		}
 		seenList, err := extSeen(c, *seen)
 		if err != nil {

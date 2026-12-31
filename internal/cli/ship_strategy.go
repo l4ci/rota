@@ -39,7 +39,7 @@ func shipStrategy(*flag.FlagSet) RunFunc {
 		}
 		landing, err := ship.Strategy(caps, forge, config.StringIfSet(cfg, "work.mergeStrategy"))
 		if errors.Is(err, ship.ErrTrackerNeedsLocalForge) {
-			return Result{Data: jsonx.Obj("strategy", "", "forge", forge, "changed", false)}, Resolution(err.Error())
+			return Result{Data: jsonx.Obj("strategy", "", "forge", forge, "changed", false)}, Resolution("%s", err)
 		}
 		return Result{Data: jsonx.Obj("strategy", landing.Strategy, "forge", forge, "reason", landing.Reason),
 			Text: landing.Strategy + " (" + landing.Reason + ")"}, nil

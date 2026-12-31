@@ -1,6 +1,9 @@
 package cli
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRoundAcceptExitCodes(t *testing.T) {
 	deps := testDeps()
@@ -26,5 +29,13 @@ func TestRoundAcceptRefusesMalformedIssues(t *testing.T) {
 	// Blank means absent: the verb goes on to resolve the item (unknown, exit 3).
 	if code, _, errOut := rotaInWith(t, deps, dir, "round", "accept", "B01", "--issues", "  "); code != 3 {
 		t.Errorf("blank --issues: exit %d, want 3: %s", code, errOut)
+	}
+}
+
+// The refusal quotes the text as typed: a % in it is no format verb.
+func TestRoundAcceptQuotesPercentInIssues(t *testing.T) {
+	code, _, stderr := rotaInWith(t, testDeps(), workerProject(t, `{}`), "round", "accept", "B01", "--issues", "100%done")
+	if code != 2 || !strings.Contains(stderr, `got "100%done"`) {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
 }

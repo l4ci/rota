@@ -412,7 +412,7 @@ func accountPick(fs *flag.FlagSet) RunFunc {
 		d.Set("found", found)
 		if !found {
 			if why := c.deps().WorkerAccounts().NoPickReason(ctx, root, skip); why != "" {
-				return Result{Data: d}, Failed(why)
+				return Result{Data: d}, Failed("%s", why)
 			}
 			return Result{Data: d}, Failed("every configured account is cooling down, or none is configured")
 		}

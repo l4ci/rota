@@ -110,7 +110,7 @@ func TestLedgerNoteReportsAWriteFailure(t *testing.T) {
 	var out bytes.Buffer
 	(Env{Config: diskConfig, Stderr: &out, Now: func() time.Time { return ledgerNow }}).Ledger().Note(dir, ledger.Entry{Kind: ledger.KindBounce, Issue: "12"}) // must not panic or fail the verb
 	if !strings.Contains(out.String(), ledger.Path(dir)) || strings.Count(out.String(), "\n") != 1 {
-		t.Errorf("stderr = %q, want one line naming %s", out, ledger.Path(dir))
+		t.Errorf("stderr = %q, want one line naming %s", &out, ledger.Path(dir))
 	}
 }
 
