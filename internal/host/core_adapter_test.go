@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/harness"
+	"github.com/l4ci/rota/internal/testutil/sockpair"
 )
 
 // The fake speaks actual named Core RPC, with no executable dependency.
@@ -38,7 +39,10 @@ func coreFixtureAt(t *testing.T, dir string) (Host, *coreFake) {
 	}, Getenv: func(k string) string {
 		return map[string]string{"HC_TERMINAL_SOCKET": "/fixture.sock", "HC_TERMINAL_ID": "t1", "ROTA_CORE_STATE_DIR": dir, "PATH": "/fixture/codex/bin:/usr/bin", "TERM": "xterm-256color"}[k]
 	}, Dial: func(ctx context.Context, path string) (net.Conn, error) {
-		a, b := net.Pipe()
+		a, b, err := sockpair.New()
+		if err != nil {
+			return nil, err
+		}
 		go f.serve(b)
 		return a, nil
 	}, Alive: func(int) bool { return false }, Tree: func(p int) []int { return []int{p} },
