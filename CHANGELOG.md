@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.47.0 — 2026-12-31
+
+Built with Go 1.27, which clears the known Go vulnerabilities from the binary and needs macOS 13
+
+## Before you update
+
+- **macOS 13 (Ventura) or later.** Go 1.27 no longer supports older versions. The install script and Homebrew do not check this for you. On macOS 12 or older, stay on 0.46.1: `curl -fsSL https://raw.githubusercontent.com/l4ci/rota/main/install.sh | sh -s -- --version 0.46.1`
+- **Building from source needs Go 1.27.5.** Go 1.21 and later download it on their own unless you set `GOTOOLCHAIN=local`. The released binaries need no Go.
+
+Nothing changes in your projects or your config.
+
+## Security
+
+Earlier releases were built with Go 1.22, which no longer gets security fixes. `govulncheck` lists 70 known vulnerabilities in the Go standard library code inside the 0.46.1 binary, and none in this one. We did not check which of the 70 an attacker could reach through rota. ([#6072](https://github.com/l4ci/rota/pull/6072))
+
+## Fixes
+
+- A percent sign in what you typed no longer garbles the error message, for example in `rota round accept --issues`.
+- A build from a checkout reports `dev` with any Go version. Go 1.24 and later wrote a version number into it, so `rota update` compared an unreleased build with the latest release.
+
+## Stats
+
+10 commits, 54 files changed, +471 −308 lines
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.46.1...v0.47.0
+
 ## v0.46.1 — 2026-12-31
 
 Solo cycles run from capture to undo without manual commits, and rounds no longer lose landings, review comments or questions
