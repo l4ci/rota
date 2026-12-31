@@ -42,5 +42,7 @@ func init() {
 	}
 	os.Remove(d)
 	os.Unsetenv("ROTA_CONFIG_DIR")
+	os.Unsetenv("GOTMPDIR")                     // t.TempDir prefers it to TMPDIR; the gate points it into the checkout
+	os.Setenv("TEST_TELEMETRY_DIR", os.DevNull) // a go child would write telemetry under XDG_CONFIG_HOME
 	os.Setenv("XDG_CONFIG_HOME", filepath.Join(d, "nonexistent"))
 }

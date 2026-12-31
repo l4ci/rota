@@ -42,7 +42,7 @@ func roundFreeze(fs *flag.FlagSet) RunFunc {
 			return Result{}, Usage("freeze clear requires --reason <text>")
 		}
 		if err := landfreeze.ValidateRepair(*issue, *pr); err != nil {
-			return Result{}, Usage(err.Error())
+			return Result{}, Usage("%s", err)
 		}
 		root, err := c.Root()
 		if err != nil {

@@ -241,3 +241,13 @@ func TestDecide(t *testing.T) {
 		})
 	}
 }
+
+// Go 1.26 and later refuse a host with two ports, which the PR URL pattern takes.
+func TestSamePRRefusesUnparsableHost(t *testing.T) {
+	const bad, good = "https://h:80:80/o/r/pull/3", "https://h/o/r/pull/3"
+	for _, p := range [][2]string{{bad, good}, {good, bad}, {bad, bad}} {
+		if samePR(p[0], p[1]) {
+			t.Errorf("samePR(%q, %q) = true, want false", p[0], p[1])
+		}
+	}
+}

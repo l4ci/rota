@@ -242,24 +242,10 @@ func recordingDeps() *Deps {
 	return d
 }
 
-// chdirForTest enters dir and restores the old directory when the test ends, even on t.Fatalf.
-// t.Chdir needs go 1.24; go.mod is at 1.22.
-func chdirForTest(t *testing.T, dir string) {
-	t.Helper()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chdir(wd) })
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestInternalErrorsAndPanicsAreRecorded(t *testing.T) {
 	for _, verb := range []string{"plain", "panic"} {
 		dir := brProject(t, "{}")
-		chdirForTest(t, dir)
+		t.Chdir(dir)
 		var so, se bytes.Buffer
 		code := run(testTree(), recordingDeps(), []string{"fail", verb}, strings.NewReader(""), &so, &se)
 		if code != 70 {
@@ -275,7 +261,7 @@ func TestInternalErrorsAndPanicsAreRecorded(t *testing.T) {
 
 func TestRecordedArgsDropGlobalFlags(t *testing.T) {
 	dir := brProject(t, "{}")
-	chdirForTest(t, ".") // -C changes the process directory; restore it
+	t.Chdir(".") // -C changes the process directory; restore it
 	var so, se bytes.Buffer
 	code := run(testTree(), recordingDeps(), []string{"--json", "-C", dir, "fail", "plain", "--json", "--cwd", dir}, strings.NewReader(""), &so, &se)
 	if code != 70 {
@@ -312,7 +298,7 @@ func TestRecordedArgsFollowParserSpans(t *testing.T) {
 		{"separator ends parsing", []string{"one", "--", "--json", "-C", "x"}, []string{"one", "--", "--json", "-C", "x"}},
 	} {
 		dir := brProject(t, "{}")
-		chdirForTest(t, dir)
+		t.Chdir(dir)
 		var so, se bytes.Buffer
 		if code := run(tree, recordingDeps(), append([]string{"probe"}, tc.args...), strings.NewReader(""), &so, &se); code != 70 {
 			t.Fatalf("%s: exit %d\n%s%s", tc.name, code, so.String(), se.String())
@@ -330,7 +316,7 @@ func reflectArgs(got []string, want ...string) bool {
 
 func TestOtherExitCodesAreNotRecorded(t *testing.T) {
 	dir := brProject(t, "{}")
-	chdirForTest(t, dir)
+	t.Chdir(dir)
 	var so, se bytes.Buffer
 	for _, verb := range []string{"refused", "lock", "leak"} {
 		run(testTree(), recordingDeps(), []string{"fail", verb}, strings.NewReader(""), &so, &se)

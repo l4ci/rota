@@ -14,6 +14,8 @@ The agent reads [install.md](https://github.com/l4ci/rota/blob/main/install.md) 
 
 ## 📦 The binary
 
+The binary runs on Linux and on macOS 13 (Ventura) or later, on amd64 and arm64.
+
 ### Homebrew
 
 ```bash
@@ -24,7 +26,7 @@ Needs [Homebrew](https://brew.sh) (macOS or Linux). See [verifying a release](#v
 
 ### Install script
 
-No Homebrew? This works on any linux or macOS machine.
+No Homebrew? This works on any supported Linux or macOS machine.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/l4ci/rota/main/install.sh | sh

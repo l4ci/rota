@@ -97,9 +97,9 @@ func samePR(a, b string) bool {
 	ar, aURL := tracker.ParsePRURL(a)
 	br, bURL := tracker.ParsePRURL(b)
 	if aURL && bURL {
-		au, _ := url.Parse(a)
-		bu, _ := url.Parse(b)
-		if ar.Provider != br.Provider || ar.Repo != br.Repo || !strings.EqualFold(au.Host, bu.Host) {
+		au, aErr := url.Parse(a)
+		bu, bErr := url.Parse(b)
+		if aErr != nil || bErr != nil || ar.Provider != br.Provider || ar.Repo != br.Repo || !strings.EqualFold(au.Host, bu.Host) {
 			return false
 		}
 	}

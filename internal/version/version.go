@@ -1,6 +1,7 @@
 // Package version reports the rota build: release builds get Version, Commit
-// and Date through -ldflags -X; `go install` and `go build` builds fall back
-// to the module version and VCS stamp in the embedded build info.
+// and Date through -ldflags -X; `go install <module>@<version>` falls back to
+// the module version in the embedded build info. A build in a checkout is "dev",
+// with Commit and Date from the VCS stamp.
 package version
 
 import (
@@ -51,12 +52,11 @@ func readBuildInfo() *debug.BuildInfo {
 func resolve(ver, commit, date string, bi *debug.BuildInfo) Info {
 	info := Info{Version: ver, Commit: commit, Date: date, GoVersion: runtime.Version()}
 	if bi != nil {
-		if info.Version == "" && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
-			info.Version = trimV(bi.Main.Version)
-		}
+		checkout := false // only a build in a checkout has a VCS stamp
 		for _, s := range bi.Settings {
 			switch s.Key {
 			case "vcs.revision":
+				checkout = true
 				if info.Commit == "" {
 					info.Commit = s.Value
 				}
@@ -65,6 +65,9 @@ func resolve(ver, commit, date string, bi *debug.BuildInfo) Info {
 					info.Date = s.Value
 				}
 			}
+		}
+		if v := bi.Main.Version; info.Version == "" && !checkout && v != "" && v != "(devel)" {
+			info.Version = trimV(v)
 		}
 	}
 	if info.Version == "" {

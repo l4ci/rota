@@ -55,7 +55,7 @@ func TestWindDownReportsStatusReadFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, _, _ := startedRound(t, `"true"`)
-			chdirForTest(t, dir)
+			t.Chdir(dir)
 			d := testDeps()
 			orig := d.RoundEnv
 			d.RoundEnv = func(ctx context.Context, root string, o RoundOpts) round.Env {
@@ -183,7 +183,7 @@ func TestWindDownOffersBugreports(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		chdirForTest(t, dir)
+		t.Chdir(dir)
 		d := testDeps()
 		d.LeaseEnv = func() roundlease.Env { return le }
 		var so, se strings.Builder
@@ -221,7 +221,7 @@ func TestWindDownVerifyFailureKeepsTickStateAndReceipts(t *testing.T) {
 	if err := os.WriteFile(rp, []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	chdirForTest(t, dir)
+	t.Chdir(dir)
 	d := testDeps()
 	d.LeaseEnv = func() roundlease.Env { return le }
 	var so, se strings.Builder
@@ -405,7 +405,7 @@ func TestWindDownVerifiedBaseJSONAndReverify(t *testing.T) {
 			if err := worker.RecordVerifiedBase(context.Background(), git.Exec, dir, rec); err != nil {
 				t.Fatal(err)
 			}
-			chdirForTest(t, dir)
+			t.Chdir(dir)
 			d := testDeps()
 			d.LeaseEnv = func() roundlease.Env { return le }
 			args := []string{"round", "wind-down", "--json", "--holder-pid", strconv.Itoa(os.Getpid())}
@@ -445,7 +445,7 @@ func TestWindDownVerifiedBaseJSONAndReverify(t *testing.T) {
 
 func TestWindDownRefusesNoVerifyWithReverify(t *testing.T) {
 	dir := workerProject(t, `{"test":{"full":["touch ran-marker"]}}`)
-	chdirForTest(t, dir)
+	t.Chdir(dir)
 	var so, se strings.Builder
 	code := mainWith(testDeps(), []string{"round", "wind-down", "--no-verify", "--reverify"}, strings.NewReader(""), &so, &se)
 	if code != ExitUsage || !strings.Contains(se.String(), "--no-verify") || !strings.Contains(se.String(), "--reverify") {
@@ -475,7 +475,7 @@ func TestWindDownWithBrokenTrackerKeepsClaims(t *testing.T) {
 			if err := os.WriteFile(cfg, []byte(broken), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			chdirForTest(t, dir)
+			t.Chdir(dir)
 			d := testDeps()
 			d.NewTracker = func(context.Context, string, any) (backlog.Tracker, error) { return nil, errors.New("tracker offline") }
 			orig := d.RoundEnv

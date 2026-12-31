@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/host"
+	"github.com/l4ci/rota/internal/testutil/bufpipe"
 )
 
 type Server struct {
@@ -40,7 +41,7 @@ func New(t testing.TB, app string) (*Server, host.Host) {
 			if path != "/fixture-core.sock" {
 				return nil, fmt.Errorf("unexpected endpoint %s", path)
 			}
-			a, b := net.Pipe()
+			a, b := bufpipe.New()
 			go s.serve(b)
 			return a, nil
 		},

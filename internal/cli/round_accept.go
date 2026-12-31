@@ -23,7 +23,7 @@ func roundAccept(fs *flag.FlagSet) RunFunc {
 		var refs []string
 		if raw := strings.TrimSpace(*issues); raw != "" {
 			if !worker.ParseReviewResult("issues:" + raw).Complete() {
-				return Result{}, Usage(fmt.Sprintf("--issues must be issue numbers or keys like #139,PROJ-140, or none for no findings, got %q", *issues))
+				return Result{}, Usage("--issues must be issue numbers or keys like #139,PROJ-140, or none for no findings, got %q", *issues)
 			}
 			for _, ref := range strings.Split(raw, ",") {
 				refs = append(refs, strings.TrimSpace(ref))
