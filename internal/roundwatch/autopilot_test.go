@@ -590,3 +590,82 @@ func TestTimeoutBetweenTwoWaitsWakesOnce(t *testing.T) {
 		t.Errorf("the mid-wait timeout woke the next watch: %+v %v", res, err)
 	}
 }
+
+// holdRun runs an hour's watch over tick, which gets the clock and the call
+// number. It returns how often the watch ended its own heartbeat.
+func holdRun(t *testing.T, tick func(fc *fakeClock, call int) roundtick.Result) (res AutopilotResult, calls, heartbeats int) {
+	t.Helper()
+	fc := &fakeClock{now: time.Unix(0, 0)}
+	env := fc.env(func(time.Duration) (*SlotNews, error) { return nil, nil }, empty, empty)
+	env.OnHeartbeat = func() { heartbeats++ }
+	res, err := RunAutopilot(context.Background(), env, Opts{Heartbeat: time.Hour, Poll: time.Minute}, AutopilotOpts{
+		Tick: func() (roundtick.Result, error) {
+			if calls++; calls > 5 {
+				t.Fatal("the watch spins")
+			}
+			return tick(fc, calls), nil
+		},
+		TrainFill: true,
+		Poll:      time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res, calls, heartbeats
+}
+
+// #5988 AC-1: the watch ticks when the hold ends, and that tick lands the PR.
+func TestAutopilotTicksWhenTheHoldEnds(t *testing.T) {
+	due := time.Unix(0, 0).Add(5 * time.Minute)
+	res, calls, heartbeats := holdRun(t, func(fc *fakeClock, _ int) roundtick.Result {
+		if fc.now.Before(due) {
+			return roundtick.Result{HoldEnds: due}
+		}
+		return roundtick.Result{Did: []roundtick.Action{{Action: roundtick.ActionMerge, Target: "#9"}}}
+	})
+	if res.Reason != ReasonChange || res.Waited != 5*time.Minute || calls != 2 || heartbeats != 0 {
+		t.Fatalf("res=%+v calls=%d heartbeats=%d", res, calls, heartbeats)
+	}
+}
+
+// #5988 AC-2, AC-4: the extra tick is not the heartbeat, which keeps its
+// deadline; a hold with no end, an ended one or a later one adds no tick.
+func TestAutopilotHoldKeepsTheHeartbeat(t *testing.T) {
+	start := time.Unix(0, 0)
+	for _, tc := range []struct {
+		name  string
+		ends  time.Time
+		calls int
+	}{
+		{"ends before the heartbeat", start.Add(5 * time.Minute), 3},
+		{"no end", time.Time{}, 2},
+		{"ended before the tick", start.Add(-time.Minute), 2},
+		{"ends as the tick starts", start, 2},
+		{"ends after the heartbeat", start.Add(2 * time.Hour), 2},
+	} {
+		res, calls, heartbeats := holdRun(t, func(_ *fakeClock, call int) roundtick.Result {
+			if call == 1 || tc.calls == 2 {
+				return roundtick.Result{HoldEnds: tc.ends}
+			}
+			return roundtick.Result{}
+		})
+		if res.Reason != ReasonHeartbeat || res.Waited != time.Hour || calls != tc.calls || heartbeats != 1 {
+			t.Errorf("%s: res=%+v calls=%d heartbeats=%d", tc.name, res, calls, heartbeats)
+		}
+	}
+}
+
+// #5988: a hold that ends while the tick still runs is due at once.
+func TestAutopilotTicksAgainWhenTheHoldEndedDuringTheTick(t *testing.T) {
+	res, calls, _ := holdRun(t, func(fc *fakeClock, call int) roundtick.Result {
+		if call == 1 {
+			due := fc.now.Add(time.Second)
+			fc.now = fc.now.Add(time.Minute)
+			return roundtick.Result{HoldEnds: due}
+		}
+		return roundtick.Result{Did: []roundtick.Action{{Action: roundtick.ActionMerge, Target: "#9"}}}
+	})
+	if res.Reason != ReasonChange || res.Waited != time.Minute || calls != 2 {
+		t.Fatalf("res=%+v calls=%d", res, calls)
+	}
+}

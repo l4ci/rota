@@ -914,8 +914,8 @@ type Event struct {
 	// Notified is set once the poll raised the host notification for it.
 	Notified bool
 	// The rest is a question's: Returned once a watch or wait returned it,
-	// Rested the pane reading the asking turn came to rest on, Reported the PR
-	// the slot had already reported done before it asked.
+	// Rested the pane reading the asking turn came to rest on, Reported the done
+	// evidence from before it asked (reportedDone).
 	Returned         bool
 	Rested, Reported string
 }
@@ -946,9 +946,14 @@ func (s *Slot) SetEvent(kind, body, now string) {
 	if body != "" {
 		e.Set("body", body)
 	}
+	prev := s.Event()
 	s.o.Set("event", e)
-	if s.Event().IsQuestion() && s.PR() != "" && (IsDone(s.State()) || len(s.Relays()) > 0) {
-		e.Set("reported", s.PR())
+	old := reportedDone(s)
+	if old == "" && prev.IsQuestion() {
+		old = prev.Reported // no done was read since: the first question's still stands
+	}
+	if old != "" && s.Event().IsQuestion() {
+		e.Set("reported", old)
 	}
 	s.o.Set("activeAt", now)
 }

@@ -1,9 +1,12 @@
 package worker
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/l4ci/rota/internal/harness"
 	"github.com/l4ci/rota/internal/host"
 	"github.com/l4ci/rota/internal/stamp"
 )
@@ -194,5 +197,150 @@ func TestPaneStateIsReturnedOnceBesideQuestion(t *testing.T) {
 				t.Fatal("the question is gone")
 			}
 		})
+	}
+}
+
+func (f questionFx) keepsQuestion() {
+	f.t.Helper()
+	if s := f.slot(); !HasQuestion(s) || s.Event().Body != "Which next?" {
+		f.t.Fatalf("the question is gone: %+v", s.Event())
+	}
+}
+
+func (f questionFx) poll() PollRow {
+	f.t.Helper()
+	res, err := f.e.Poll(bg, f.dir, PollOpts{Slot: "w1"})
+	if err != nil || len(res.Slots) != 1 {
+		f.t.Fatalf("poll: %+v %v", res, err)
+	}
+	return res.Slots[0]
+}
+
+// A login or model problem is the provider's text, not the question's: it is
+// returned once with its own reason, and proves nothing about the turn.
+func TestProviderFaultIsReportedBesideQuestion(t *testing.T) {
+	for _, tc := range []struct{ name, kind, text, reason string }{
+		{"logged out", harness.Claude, "Login expired · Please run /login\n", "slot is logged out"},
+		{"refused model", harness.OpenCode, opencodePane(t, "invalid-model"), "model opencode-go/qwen3.6-plus was refused"},
+	} {
+		for _, rested := range []bool{false, true} {
+			for _, native := range []host.AgentStatus{{}, resting, working} {
+				t.Run(fmt.Sprintf("%s/rested=%v/native=%s", tc.name, rested, native.State), func(t *testing.T) {
+					f := deliveredQuestion(t, func(s *Slot) { s.Raw().Set("kind", tc.kind) })
+					if rested {
+						f.reads(askedLine, resting)
+					}
+					before := f.slot().Event().Rested
+					f.h.set("w1", tc.text, native)
+					if row := f.poll(); row.State != StateBlocked || !strings.HasPrefix(row.Evidence, tc.reason) {
+						t.Fatalf("poll hides the fault: %+v", row)
+					}
+					if res := f.wait(); res.State != StateBlocked || !strings.HasPrefix(res.Evidence, tc.reason) {
+						t.Fatalf("wait hides the fault: %+v", res)
+					}
+					for range 3 {
+						f.reads(tc.text, native)
+					}
+					if row := f.poll(); !strings.HasPrefix(row.Evidence, tc.reason) {
+						t.Fatalf("later poll hides the fault: %+v", row)
+					}
+					f.reads(tc.text, native)
+					// Status is the third reader that can record a rest.
+					if err := MarkQuestionRest(f.dir, f.slot(), tc.text, host.StatusIdle); err != nil {
+						t.Fatal(err)
+					}
+					f.keepsQuestion()
+					if got := f.slot().Event().Rested; got != before {
+						t.Fatalf("the fault counted as the asking turn's rest: %q", got)
+					}
+					f.reads(askedLine, resting)
+					f.keepsQuestion()
+				})
+			}
+		}
+	}
+}
+
+// reported is a slot without a PR whose done a poll recorded before it asked.
+func reported(evidence string) func(*Slot) {
+	return func(s *Slot) {
+		s.MarkState("done", "")
+		s.SetReviewResult(ParseReviewResult(evidence))
+		if id, ok := ParseFindingDone(evidence); ok {
+			s.SetFinding(id)
+		}
+	}
+}
+
+// A done without a PR is as old as one with: only a different one is news.
+func TestOldDoneWithoutPRDoesNotRetireQuestion(t *testing.T) {
+	for _, old := range []string{"issues:#41", "issues: 41, #42", "issues:none", "finding:c_41", "finding: c_41"} {
+		t.Run(old, func(t *testing.T) {
+			f := deliveredQuestion(t, reported(old))
+			for range 3 {
+				f.reads("ROTA-DONE w1 "+old+"\n", resting)
+			}
+			f.keepsQuestion()
+			f.h.set("w1", "ROTA-DONE w1 "+old+"\nROTA-DONE w1 issues:#43\n", resting)
+			if res := f.wait(); res.State != StateDone || res.Evidence != "issues:#43" {
+				t.Fatalf("a done printed after the question is hidden: %+v", res)
+			}
+			if HasQuestion(f.slot()) {
+				t.Fatal("a done printed after the question did not retire it")
+			}
+		})
+	}
+}
+
+// The slot is blocked, not done, when it asks again.
+func TestOldDoneDoesNotRetireSecondQuestion(t *testing.T) {
+	f := deliveredQuestion(t, func(s *Slot) {
+		reported("issues:#41")(s)
+		s.SetEvent(EventQuestion, "First?", "")
+		s.MarkState("blocked", "")
+	})
+	for range 2 {
+		f.reads("ROTA-DONE w1 issues:#41\n", resting)
+	}
+	f.keepsQuestion()
+}
+
+// The first question holds what was reported before the turn; a second one that
+// replaces it before any read keeps that.
+func TestSecondQuestionKeepsUnreadDoneBaseline(t *testing.T) {
+	f := deliveredQuestion(t, func(s *Slot) {
+		s.SetEvent(EventDone, "", "")
+		s.MarkState("done", "")
+		s.SetEvent(EventQuestion, "First?", "")
+		s.MarkState("blocked", "")
+	})
+	f.h.set("w1", "ROTA-DONE w1 issues:#41\n", resting)
+	if res := f.wait(); res.State != StateDone || res.Evidence != "issues:#41" {
+		t.Fatalf("unread report: %+v", res)
+	}
+	f.keepsQuestion()
+}
+
+// `worker done` records no issues. When nothing read the ROTA-DONE before the
+// question, the first read reports it, and it still is not an answer.
+func TestUnreadDoneBeforeQuestionIsReportedAndKeepsIt(t *testing.T) {
+	f := deliveredQuestion(t, func(s *Slot) {
+		s.SetEvent(EventDone, "", "")
+		s.MarkState("done", "")
+	})
+	f.h.set("w1", "ROTA-DONE w1 issues:#41\n", resting)
+	if res := f.wait(); res.State != StateDone || res.Evidence != "issues:#41" {
+		t.Fatalf("unread report: %+v", res)
+	}
+	if got := f.slot().Issues(); len(got) != 1 || got[0] != "#41" {
+		t.Fatalf("issues not recorded: %v", got)
+	}
+	for range 3 {
+		f.reads("ROTA-DONE w1 issues:#41\n", resting)
+	}
+	f.keepsQuestion()
+	f.h.set("w1", "ROTA-DONE w1 issues:#42\n", resting)
+	if res := f.wait(); res.State != StateDone || res.Evidence != "issues:#42" || HasQuestion(f.slot()) {
+		t.Fatalf("a later done: %+v, question %v", res, HasQuestion(f.slot()))
 	}
 }

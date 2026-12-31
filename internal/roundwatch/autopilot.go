@@ -163,6 +163,7 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 		}
 	}()
 	for {
+		tickedAt := env.Now()
 		tr, err := a.Tick()
 		var typed []string
 		var qerr error
@@ -202,6 +203,13 @@ func runAutopilot(ctx context.Context, env Env, o Opts, a AutopilotOpts, quiet *
 		wo := o
 		wo.Heartbeat = left
 		we := env
+		// The train-fill hold ends by time alone, so wait only until then. An
+		// end that passed during the tick is due at once; one from before the
+		// tick adds nothing, or the watch would spin.
+		if ends := tr.HoldEnds; ends.After(tickedAt) && ends.Before(deadline) {
+			wo.Heartbeat = ends.Sub(env.Now())
+			we.OnHeartbeat = nil // the watch goes on: keep what it has seen
+		}
 		if a.Landing != nil {
 			we.Local = watchLanding(env.Local, a.Landing, tr.Landing != nil)
 		}
