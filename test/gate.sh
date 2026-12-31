@@ -107,7 +107,7 @@ mkdir "$GATE_TMP" || exit 1
 export TMPDIR="$GATE_TMP"
 # Compiled test binaries and the runners' rota builds go under the project temp
 # root (#2499), in a private dir this run removes. GOTMPDIR keeps go test's
-# binaries out of TMPDIR; t.TempDir() fixtures still use TMPDIR above.
+# binaries out of TMPDIR. testiso drops it, so t.TempDir() uses TMPDIR above.
 ROTA_GATE_BIN="$(mktemp -d "$PROJECT_TMP/rota-gate-bin-XXXXXX")" || exit 1
 mark_gate_scratch "$ROTA_GATE_BIN"
 mkdir "$ROTA_GATE_BIN/gotmp" || exit 1

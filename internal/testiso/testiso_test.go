@@ -131,6 +131,37 @@ func TestGitCeilingStopsAtTMPDIR(t *testing.T) {
 	}
 }
 
+// The gate points GOTMPDIR into the checkout. t.TempDir would follow it there,
+// where git finds the repository around it.
+func TestTempDirIgnoresGOTMPDIR(t *testing.T) {
+	if want := os.Getenv("TESTISO_TMPDIR_CHILD"); want != "" {
+		if d := t.TempDir(); !strings.HasPrefix(d, want+string(filepath.Separator)) {
+			t.Fatalf("t.TempDir() = %s, want it under TMPDIR %s", d, want)
+		}
+		return
+	}
+	tmp := t.TempDir()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestTempDirIgnoresGOTMPDIR$")
+	cmd.Env = append(os.Environ(), "TESTISO_TMPDIR_CHILD="+tmp, "TMPDIR="+tmp, "GOTMPDIR="+t.TempDir())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("child: %v\n%s", err, out)
+	}
+}
+
+// The go command writes telemetry under the user config dir, which init says
+// does not exist. A write would create it again and leave it behind.
+func TestGoCommandLeavesNoConfigDir(t *testing.T) {
+	if out, err := exec.Command("go", "version").CombinedOutput(); err != nil {
+		t.Fatalf("go version: %v\n%s", err, out)
+	}
+	if d := os.Getenv("XDG_CONFIG_HOME"); d == "" {
+		t.Fatal("XDG_CONFIG_HOME is not set")
+	} else if _, err := os.Stat(d); !os.IsNotExist(err) {
+		os.RemoveAll(filepath.Dir(d))
+		t.Fatalf("the go command wrote to %s (%v)", d, err)
+	}
+}
+
 // Compare the real shell entry point with the tripwire's Go scrub on a fixed
 // environment. The explicit survivors also catch both paths dropping too much.
 // rota:tree-scan
