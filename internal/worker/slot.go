@@ -946,8 +946,13 @@ func (s *Slot) SetEvent(kind, body, now string) {
 	if body != "" {
 		e.Set("body", body)
 	}
+	prev := s.Event()
 	s.o.Set("event", e)
-	if old := reportedDone(s); old != "" && s.Event().IsQuestion() {
+	old := reportedDone(s)
+	if old == "" && prev.IsQuestion() {
+		old = prev.Reported // no done was read since: the first question's still stands
+	}
+	if old != "" && s.Event().IsQuestion() {
 		e.Set("reported", old)
 	}
 	s.o.Set("activeAt", now)

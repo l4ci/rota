@@ -305,6 +305,22 @@ func TestOldDoneDoesNotRetireSecondQuestion(t *testing.T) {
 	f.keepsQuestion()
 }
 
+// The first question holds what was reported before the turn; a second one that
+// replaces it before any read keeps that.
+func TestSecondQuestionKeepsUnreadDoneBaseline(t *testing.T) {
+	f := deliveredQuestion(t, func(s *Slot) {
+		s.SetEvent(EventDone, "", "")
+		s.MarkState("done", "")
+		s.SetEvent(EventQuestion, "First?", "")
+		s.MarkState("blocked", "")
+	})
+	f.h.set("w1", "ROTA-DONE w1 issues:#41\n", resting)
+	if res := f.wait(); res.State != StateDone || res.Evidence != "issues:#41" {
+		t.Fatalf("unread report: %+v", res)
+	}
+	f.keepsQuestion()
+}
+
 // `worker done` records no issues. When nothing read the ROTA-DONE before the
 // question, the first read reports it, and it still is not an answer.
 func TestUnreadDoneBeforeQuestionIsReportedAndKeepsIt(t *testing.T) {

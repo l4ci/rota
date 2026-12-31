@@ -655,7 +655,8 @@ release or reassignment does, and in a solo round so does `rota round report` wi
 state but `blocked`. A refused relay leaves it intact. An answer typed into the pane counts
 once rota has seen the worker rest and then work again, or print a new sentinel; the turn
 that sent the question never answers it. The question hides no other report from the pane:
-a new `ROTA-DONE`, a usage limit or a permission prompt still wakes the watch, once.
+a new `ROTA-DONE`, a usage limit, a permission prompt, a logged-out session or a refused
+model still wakes the watch, once.
 `rota round assign` and `transfer` give no new work to a slot whose question is unanswered.
 A pending relay keeps the merged PR
 from being treated as completed work to park. A relayed worker that rests without reporting
