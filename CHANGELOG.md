@@ -1,5 +1,76 @@
 # Changelog
 
+## v0.46.1 — 2026-12-31
+
+Solo cycles run from capture to undo without manual commits, and rounds no longer lose landings, review comments or questions
+
+## Before you update
+
+Almost everything here is a fix, but some commands now act differently or refuse. If you use worktree isolation, finish your open cycles first. Rota now keeps their state in the main checkout and does not move what an older version left in a worktree: proof, verdicts, handoff notes, active work streams and knowledge hits. `rota status show` names the streams it no longer reads.
+
+- **`rota work start` cuts the branch from the base.** It used to start from whatever was checked out, so a second cycle carried the first one's commits. It fetches the base first. In a cycle worktree it only resumes that worktree's item. ([#6051](https://github.com/l4ci/rota/pull/6051), [#6058](https://github.com/l4ci/rota/pull/6058), [#6062](https://github.com/l4ci/rota/pull/6062))
+- **`rota work start` commits rota's own backlog files** as `chore: record backlog changes` instead of stopping on them. A hand edit in those files goes into the same commit. ([#6034](https://github.com/l4ci/rota/pull/6034))
+- **More acceptance headings count.** Unmet `AC-n` lines under `## Acceptance criteria` or `### Acceptance` now stop `rota item complete` and the merge gate, as they already did under `## Acceptance`. ([#5990](https://github.com/l4ci/rota/pull/5990))
+- **`rota milestone status <id> --to shipped` refuses while the milestone branch has unmerged commits.** It used to delete the branch. A squash-merged branch needs `--force`. ([#6008](https://github.com/l4ci/rota/pull/6008))
+- **`rota round assign` refuses an item the worker could not read** (file backlogs). Commit the `.rota/` backlog files on the base first. ([#6064](https://github.com/l4ci/rota/pull/6064), [#6067](https://github.com/l4ci/rota/pull/6067))
+- **A slot with an unanswered question gets no new work.** The refusal quotes the question. ([#5985](https://github.com/l4ci/rota/pull/5985))
+- **`--approval` takes only an answer to a merge request.** A "yes" to some other question on the PR no longer clears the merge gate. ([#6007](https://github.com/l4ci/rota/pull/6007))
+- **`rota ship finish` leaves file-backlog items open while the PR is open.** Close them after the merge with `rota item complete <ID> --commit <sha>`. ([#6063](https://github.com/l4ci/rota/pull/6063))
+- **`rota release publish` no longer expects rota's own binaries in every GitHub draft.** It checks the asset names you list in the new key `release.assets`, and nothing while that list is empty. If the list names a `.minisig` file, every attached asset needs a signature. If you relied on the old check, set the key. ([#6021](https://github.com/l4ci/rota/pull/6021))
+- **`release.versionFile` also applies in subdirectories and in every sub-repo of an umbrella.** A sub-repo without that file exits 3. ([#5999](https://github.com/l4ci/rota/pull/5999))
+- **All worktrees read the main checkout's `.rota/config.local.json`.** A copy inside a worktree is ignored. ([#6032](https://github.com/l4ci/rota/pull/6032))
+
+## Working alone
+
+- Capture, start, ship and undo work one after the other on a file backlog, with no manual commit or stash in between. `rota ship undo` works right after `rota ship finish` and keeps items you captured during the cycle.
+- With worktree isolation you can start a second item while the first is open. Proof, verdicts and active work are shared with the main checkout.
+- `rota ship pr` pushes to the open PR and returns it instead of failing.
+- `rota work start` picks up an item on its existing branch, also after a title change or a review that asked for changes.
+
+## Rounds
+
+- Every PR that reached the base is recorded as landed, also after a cancel, an error or a red check that follows the merge. If one member of a train is refused, the autopilot lands the others.
+- Review comments survive a move to another slot, the wait in the queue and a new worker session. The autopilot no longer merges a queued PR past a requested change.
+- A worker's question reaches the watch once, with its full text. A login problem or a refused model shows up next to an open question, and an older `ROTA-DONE` no longer closes it. ([#5989](https://github.com/l4ci/rota/issues/5989))
+- The autopilot lands a lone PR when `round.trainFillMinutes` is over. Before, the PR could wait for the next heartbeat. ([#5988](https://github.com/l4ci/rota/issues/5988))
+- The autopilot also wakes for support PRs and for escalations that were answered or timed out.
+- Codex and OpenCode workers accept the resume prompt after a usage limit resets.
+- Under tmux and herdr, relays reach the worker after you split its window, and rota keeps a tab open while it holds your other panes.
+- Project git hooks run in worker worktrees again, husky 9 included. Existing worktrees pick this up at the next `rota round start`.
+
+## Trackers, umbrellas and subfolders
+
+- Jira, Linear and It's a Plan: `rota ship pr-merge` and `rota review queue` work instead of exiting 70, and landing an integration PR closes its member issues.
+- GitLab: merges are confirmed on `git.remote`, and relays recognise `!7` and `MR 7`.
+- A project in a subfolder of its repository works in rounds and at the gate.
+- In an umbrella, plans, designs and `--depends-on` accept IDs like `api:3`, and shipping a milestone checks every sub-repo.
+- `rota migrate issues` rewrites old IDs in issue bodies and can continue after an interruption.
+
+## If you script rota
+
+- Exit codes: `rota status show` without a branch lists all active streams and exits 0 (was 2). `rota ship pr` with an open PR exits 0 (was 5) and sets `existing: true`. `rota ship merge` blocked by backlog files exits 4 with `blockedBy: "dirty tree"` (was 5). `rota ship undo` with only backlog files changed exits 0 (was 4).
+- New refusals, all exit 4: `rota knowledge tier fold` in a linked worktree; `rota knowledge add`, `append` and a rename into the `Glossary` topic; glossary definitions with more than one line; `rota ship pr-merge` with an invalid `git.remote`. In an umbrella, `rota proof record` outside a sub-repo exits 2.
+- `rota round status` reports `state: "blocked"` for a slot with an open question; `hostState` still has the host's own state.
+- `rota worker train` reports `changed: true` when it landed a member before a refusal.
+- `rota knowledge`, `glossary` and `block` accept `--repo umbrella`, and `rota knowledge tier fold` reports `dropped`.
+- `rota round start` keeps the round's `--base` when you run it again.
+- `rota ship finish` has `items.leftOpen`. `rota work start` has `absent` and `activeBranch`, and `swept` lists backlog files. `rota round candidates` has a check named `on-base` on file backlogs.
+- Proof rows read `true ok` instead of `'true' 'ok'`. Old rows still match.
+
+There is one new config key, `release.assets`. Existing defaults are unchanged and no config needs a migration.
+
+## Known limits
+
+- With several projects in one repository, a landing freeze covers the base for all of them.
+- On file backlogs, the worker of an integration train's interaction item cannot record proof yet. ([#6069](https://github.com/l4ci/rota/issues/6069))
+- Filing an item inside a cycle worktree can make `rota ship merge` stop on `.rota/ledger.jsonl`. Move that file away and run it again. ([#6068](https://github.com/l4ci/rota/issues/6068))
+
+## Stats
+
+201 non-merge commits, 598 files changed, +20,852 −3,612 lines since v0.46.0.
+
+**Full changelog:** https://github.com/l4ci/rota/compare/v0.46.0...v0.46.1
+
 ## v0.46.0 — 2026-12-28
 
 Landings no longer hold up a round, and small review fixes can wait in line
