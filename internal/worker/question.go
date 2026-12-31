@@ -3,6 +3,7 @@ package worker
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/l4ci/rota/internal/exitcode"
 	"github.com/l4ci/rota/internal/host"
@@ -66,6 +67,10 @@ func TakeQuestion(root string, selection []string) (news *WaitResult, typed []st
 // proves nothing.
 func (t *pollTarget) observeTurn(st, ev string, moved bool, native string) {
 	t.reading = seenKey(st, ev)
+	if t.fault {
+		t.rested, t.working = false, false
+		return
+	}
 	atRest := native == host.StatusIdle || native == host.StatusDone
 	t.working = native == host.StatusWorking || st == StateBusy && !atRest
 	t.rested = !t.working && !moved && (st == StateDone || st == StateBlocked || st == StateIdle)
@@ -82,8 +87,8 @@ func (t pollTarget) weigh(row PollRow) (PollRow, bool) {
 
 // questionRow reads a pane row beside a standing question. Text the asking turn
 // left on screen is the question itself: a rest with no sentinel, its own
-// ROTA-BLOCKED line, a done reported before it asked. Any other row is the
-// pane's own.
+// ROTA-BLOCKED line, a done reported before it asked. Any other row, a provider
+// fault included, is the pane's own.
 func (t pollTarget) questionRow(row PollRow) (PollRow, bool) {
 	own := false
 	switch row.State {
@@ -92,9 +97,9 @@ func (t pollTarget) questionRow(row PollRow) (PollRow, bool) {
 	case StateBusy:
 		own = row.Evidence == relayEchoEvidence
 	case StateBlocked:
-		own = t.ev.Rested == "" || row.Evidence == t.ev.Body || seenKey(row.State, row.Evidence) == t.ev.Rested
+		own = !t.fault && (t.ev.Rested == "" || row.Evidence == t.ev.Body || seenKey(row.State, row.Evidence) == t.ev.Rested)
 	case StateDone: // past a pending relay's echo it is always newer
-		own = t.relayPending == 0 && (row.Evidence == t.ev.Reported || t.seen == rowKey(t, row))
+		own = t.relayPending == 0 && (sameReport(row.Evidence, t.ev.Reported) || t.seen == rowKey(t, row))
 	}
 	if own {
 		return PollRow{t.name, StateBlocked, t.ev.Body}, true
@@ -102,11 +107,49 @@ func (t pollTarget) questionRow(row PollRow) (PollRow, bool) {
 	return row, false
 }
 
+// reportUnread is Event.Reported of a question from a done slot whose report no
+// poll or wait had read: `worker done` records no issues. The first done row
+// read beside the question is returned, and recorded here in its place.
+const reportUnread = "?"
+
+// reportedDone is the evidence of the done the slot reported before now, "" for
+// none. A PR can be recorded without a report, issues and a finding cannot.
+func reportedDone(s *Slot) string {
+	if s.PR() != "" && (IsDone(s.State()) || len(s.Relays()) > 0) {
+		return s.PR()
+	}
+	if r := s.ReviewResult(); r.NoFindings() {
+		return "issues:none"
+	} else if r.Complete() {
+		return "issues:" + strings.Join(r.Issues(), ",")
+	}
+	if id := s.Finding(); id != "" {
+		return "finding:" + id
+	}
+	if IsDone(s.State()) {
+		return reportUnread
+	}
+	return ""
+}
+
+// sameReport: evidence names what reported does, however the worker spelled it.
+func sameReport(evidence, reported string) bool {
+	if r := ParseReviewResult(evidence); r.Complete() {
+		return r.Equal(ParseReviewResult(reported))
+	}
+	if id, ok := ParseFindingDone(evidence); ok {
+		old, _ := ParseFindingDone(reported)
+		return id == old
+	}
+	return evidence == reported
+}
+
 // MarkQuestionRest records that the host reports the session of before at rest,
 // with pane as its text, for the question before holds.
 func MarkQuestionRest(root string, before *Slot, pane, native string) error {
 	t := slotTarget(before)
-	st, ev := ClassifyFor(t.kind, pane, false, 60, host.AgentStatus{State: native})
+	st, ev, fault := classifyFor(t.kind, pane, false, 60, host.AgentStatus{State: native})
+	t.fault = fault
 	if t.observeTurn(st, ev, false, native); !t.rested {
 		return nil
 	}
@@ -122,8 +165,8 @@ func MarkQuestionRest(root string, before *Slot, pane, native string) error {
 // was answered where rota could not see it (typed into the pane). That is a
 // sentinel the asking turn did not print, or work after its rest; work with no
 // rest before it may still be the asking turn. A question no watch has returned
-// is never spent this way.
+// is never spent this way, and a done that may predate the question is no proof.
 func (t pollTarget) questionSpent(r PollRow) bool {
-	newSentinel := t.evSeq == 0 && (r.State == StateDone || r.State == StateBlocked)
+	newSentinel := t.evSeq == 0 && (r.State == StateDone && t.ev.Reported != reportUnread || r.State == StateBlocked && !t.fault)
 	return t.ev.Returned && (newSentinel || t.ev.Rested != "" && t.working)
 }

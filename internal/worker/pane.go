@@ -255,13 +255,37 @@ func firstMatch(res []*regexp.Regexp, s string) (string, bool) {
 // the host's state and failure evidence, zero under hosts without native
 // status. moved says the pane changed between the two captures.
 func ClassifyFor(kind, text string, moved bool, lines int, native host.AgentStatus) (state, evidence string) {
+	state, evidence, _ = classifyFor(kind, text, moved, lines, native)
+	return
+}
+
+// classifyFor is ClassifyFor that also says whether the row is a provider fault.
+func classifyFor(kind, text string, moved bool, lines int, native host.AgentStatus) (state, evidence string, fault bool) {
 	p, _ := harness.LookupPane(kind)
-	return ClassifyPane(p, text, moved, lines, native)
+	return classifyPane(p, text, moved, lines, native)
 }
 
 // ClassifyPane is ClassifyFor for the Pane that wrote the text; nil reads with
 // no harness vocabulary.
 func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native host.AgentStatus) (state, evidence string) {
+	state, evidence, _ = classifyPane(p, text, moved, lines, native)
+	return
+}
+
+// stateProviderFault is paneRow's word for a session the provider will not
+// serve: no login, or a refused model. It leaves this file as StateBlocked with
+// fault set, so no reader has to know such a row by its wording.
+const stateProviderFault = "PROVIDER-FAULT"
+
+func classifyPane(p harness.Pane, text string, moved bool, lines int, native host.AgentStatus) (state, evidence string, fault bool) {
+	state, evidence = paneRow(p, text, moved, lines, native)
+	if state == stateProviderFault {
+		return StateBlocked, evidence, true
+	}
+	return state, evidence, false
+}
+
+func paneRow(p harness.Pane, text string, moved bool, lines int, native host.AgentStatus) (state, evidence string) {
 	rules := harness.RulesOf(p)
 	tail := pystr.TailText(text, lines)
 	relay := usagelimit.MayHaveRelay(tail)
@@ -315,7 +339,7 @@ func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native hos
 	}
 	if rules.LoggedOut != nil {
 		if m := rules.LoggedOut.FindString(dialog); m != "" {
-			return StateBlocked, "slot is logged out (\"" + strings.TrimSpace(m) + "\"): " + rules.LoggedOutAdvice
+			return stateProviderFault, "slot is logged out (\"" + strings.TrimSpace(m) + "\"): " + rules.LoggedOutAdvice
 		}
 	}
 	// A dialog for a tier model the provider does not list: the TUI falls back
@@ -323,7 +347,7 @@ func ClassifyPane(p harness.Pane, text string, moved bool, lines int, native hos
 	// is on the wrong one.
 	if rules.BadModel != nil {
 		if m := rules.BadModel.FindStringSubmatch(tail); m != nil {
-			return StateBlocked, "model " + m[1] + " was refused — fix round.tiers (provider/model ids)"
+			return stateProviderFault, "model " + m[1] + " was refused — fix round.tiers (provider/model ids)"
 		}
 	}
 	activity := !registered || activityHints.possible(own)

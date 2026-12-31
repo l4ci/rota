@@ -642,6 +642,9 @@ func recordRow(s *Slot, r PollRow, t pollTarget, now time.Time, queued Registry)
 		s.SetAwaitingDone(false) // the receiver of a transfer reported for itself
 	}
 	rearm(s, r, t)
+	if ev := s.Event(); r.State == StateDone && ev.IsQuestion() && ev.Reported == reportUnread {
+		s.markEvent("reported", r.Evidence)
+	}
 	// A promoted done stays marked until a real one answers it, so the next
 	// poll's real ROTA-DONE (prev already done, no relay pending) still counts.
 	s.SetDonePromoted(r.State == StateDone && (t.promoted || wasPromoted && r.Evidence == relayEchoEvidence))
@@ -714,6 +717,9 @@ type pollTarget struct {
 	// the turn: at rest, or running. classify sets all three.
 	reading         string
 	rested, working bool
+	// fault: the row is a login or model problem (classifyFor), not the worker's
+	// own words, so it says nothing about the turn. classify sets it.
+	fault bool
 	// promoted: the row's DONE came from the forge (promoteIdleWithPR), not from
 	// a ROTA-DONE sentinel or a worker event: it proves nothing about a delivery.
 	promoted bool
@@ -946,7 +952,8 @@ func (e Env) classify(ctx context.Context, h host.Host, targets []pollTarget, se
 			readSecond(i)
 		}
 		native := withReadFailure(s.native, s.err)
-		st, ev := ClassifyFor(t.kind, s.pane.Text, s.moved, lines, native)
+		st, ev, fault := classifyFor(t.kind, s.pane.Text, s.moved, lines, native)
+		t.fault, targets[i].fault = fault, fault
 		st, ev = widenForSentinel(memo, ctx, h, t, st, ev, s.pane, lines, native)
 		t.relayMarker = t.relayPending > 0 && relayMarkerVisible(s.pane.Text, lines, t.relayPending)
 		targets[i].relayMarker = t.relayMarker
