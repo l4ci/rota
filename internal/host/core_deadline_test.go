@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/l4ci/rota/internal/harness"
-	"github.com/l4ci/rota/internal/testutil/sockpair"
+	"github.com/l4ci/rota/internal/testutil/bufpipe"
 )
 
 // deadlineConn records SetDeadline calls on a real pipe-backed conn.
@@ -26,10 +26,7 @@ func (c *deadlineConn) SetDeadline(t time.Time) error {
 
 func TestCoreCallRefreshesDeadlinePerRPC(t *testing.T) {
 	f := &coreFake{screen: "› \n", status: "idle", pid: 42, core: "c", state: "live", cols: 100, rows: 30}
-	a, b, err := sockpair.New()
-	if err != nil {
-		t.Fatal(err)
-	}
+	a, b := bufpipe.New()
 	go f.serve(b)
 	dc := &deadlineConn{Conn: a}
 	defer dc.Close()

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/l4ci/rota/internal/host"
-	"github.com/l4ci/rota/internal/testutil/sockpair"
+	"github.com/l4ci/rota/internal/testutil/bufpipe"
 	"net"
 	"strings"
 	"testing"
@@ -29,10 +29,7 @@ func TestCoreDoctorReportsEndpointIdentityWithoutBinary(t *testing.T) {
 			if path != "/associated.sock" {
 				t.Errorf("dialed disconnected endpoint: %s", path)
 			}
-			a, b, err := sockpair.New()
-			if err != nil {
-				return nil, err
-			}
+			a, b := bufpipe.New()
 			go func() {
 				defer b.Close()
 				dec := json.NewDecoder(b)
