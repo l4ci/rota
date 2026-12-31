@@ -1,6 +1,7 @@
 package roundcfg
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -139,5 +140,26 @@ func TestTrainFillGroup(t *testing.T) {
 	gs := TrainFill{Max: 2}.Group([]FillPR{{ID: "1", Base: "b"}, {ID: "2", Base: "a"}, {ID: "3", Base: "b"}})
 	if len(gs) != 2 || gs[0].Base != "b" || gs[1].Base != "a" || len(gs[0].All) != 2 {
 		t.Errorf("bases keep first-seen order: %+v", gs)
+	}
+}
+
+func TestTrainFillDecideHoldEnds(t *testing.T) {
+	now := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
+	ready := func(age time.Duration) FillCandidate { return FillCandidate{ID: "1", Ready: now.Add(-age)} }
+	for _, tc := range []struct {
+		name  string
+		fill  TrainFill
+		cands []FillCandidate
+		want  time.Time
+	}{
+		{"oldest sets the end", TrainFill{Minutes: 5}, []FillCandidate{ready(time.Minute), ready(2 * time.Minute)}, now.Add(3 * time.Minute)},
+		{"no age rule", TrainFill{Max: 3}, []FillCandidate{ready(time.Minute)}, time.Time{}},
+		{"unknown ready time", TrainFill{Minutes: 5}, []FillCandidate{{ID: "1"}}, time.Time{}},
+		{"threshold beyond a duration", TrainFill{Minutes: math.MaxInt}, []FillCandidate{ready(time.Minute)}, time.Time{}},
+		{"due base", TrainFill{Minutes: 5}, []FillCandidate{ready(5 * time.Minute)}, time.Time{}},
+	} {
+		if got := tc.fill.Decide("main", tc.cands, 0, now).HoldEnds; !got.Equal(tc.want) {
+			t.Errorf("%s: HoldEnds = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

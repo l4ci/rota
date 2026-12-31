@@ -2,6 +2,7 @@ package roundcfg
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"time"
 
@@ -119,6 +120,9 @@ type FillDecision struct {
 	Holding string
 	// Count is how many candidates waited, before any trim.
 	Count int
+	// HoldEnds is when the age rule fires for a held base; zero when it
+	// never does.
+	HoldEnds time.Time
 }
 
 // Decide is the one due-and-trim decision for a base. limit caps the PRs
@@ -149,6 +153,11 @@ func (f TrainFill) Decide(base string, cands []FillCandidate, limit int, now tim
 	d.Reason = f.Due(len(all), oldest, now)
 	if d.Reason == "" {
 		d.Holding = f.Holding(base, len(all), oldest, now)
+		// A threshold past what a duration holds never ends, as far as a
+		// timer goes (see Due).
+		if f.Minutes > 0 && !oldest.IsZero() && int64(f.Minutes) <= int64(math.MaxInt64/time.Minute) {
+			d.HoldEnds = oldest.Add(time.Duration(f.Minutes) * time.Minute)
+		}
 		return d
 	}
 	d.Wait = f.Wait(oldest, now)

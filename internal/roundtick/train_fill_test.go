@@ -185,3 +185,20 @@ func TestTickTrainFillKeepsOldestReady(t *testing.T) {
 		t.Fatalf("oldest-ready selection: %v", f.trained)
 	}
 }
+
+func TestTickHoldEndsIsTheEarliestBase(t *testing.T) {
+	now := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	ages := map[string]time.Duration{"#1": 10 * time.Minute, "#2": 30 * time.Minute, "#3": 20 * time.Minute}
+	f := &fake{queued: []string{"#1", "#2", "#3"}, baseOf: func(ref string) string { return ref }}
+	e := f.env()
+	e.TrainFill = roundcfg.TrainFill{Minutes: 60}
+	e.Now = func() time.Time { return now }
+	e.ReadySince = func(target string) time.Time { return now.Add(-ages[target]) }
+	r, err := Run(context.Background(), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := now.Add(30 * time.Minute); !r.HoldEnds.Equal(want) {
+		t.Fatalf("HoldEnds = %v, want %v", r.HoldEnds, want)
+	}
+}

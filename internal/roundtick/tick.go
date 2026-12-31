@@ -279,6 +279,9 @@ type Result struct {
 	// It is available for status and heartbeats without being a wake reason.
 	FillStatus []string
 	Filling    map[string]string
+	// HoldEnds is the earliest time a base on hold becomes due by age, zero
+	// when none will. The autopilot watch ticks then.
+	HoldEnds time.Time
 	// Capped is why the tick filled no slot: the quota cap (Env.Capped).
 	Capped string
 	// BatchFull is true when round.batch items are open: the tick assigned
@@ -825,6 +828,9 @@ func (e Env) mergeAll(ctx context.Context, r *Result, targets []string, do func(
 					e.noteHold(t, ledger.WaitTrainFill)
 				}
 				r.FillStatus = append(r.FillStatus, d.Holding)
+				if !d.HoldEnds.IsZero() && (r.HoldEnds.IsZero() || d.HoldEnds.Before(r.HoldEnds)) {
+					r.HoldEnds = d.HoldEnds
+				}
 				r.Filling[b] = key
 				if e.Filling[b] != key {
 					r.Holding = append(r.Holding, d.Holding)
